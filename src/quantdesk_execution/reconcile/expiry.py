@@ -2,8 +2,8 @@
 
   * no openings after 15:00 (the guard: EXPIRY_NO_OPENINGS);
   * flat by 15:10: every option position expiring today is flattened by the 15:10 check;
-  * do-not-exercise on anything still held at the 15:12 sweep, and an evening reconcile of exercises (the EOD job
-    reads the broker's non-trade activities and pages on any exercise or assignment).
+  * do-not-exercise on anything still held at the 15:12 sweep. An exercise or assignment (a non-trade activity,
+    not a stream event) shows up as an unknown stock position at the next poll, which pages and disarms.
 
 The broker's own cut-off for new opening orders on same-day contracts is 15:15 ET (15:30 for broad-based ETFs), and its
 FAQ asks for DNE instructions before 15:00 ET; our 15:00 opening cut-off is inside both, and the 15:12 DNE sweep is a
