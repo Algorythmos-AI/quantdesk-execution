@@ -119,7 +119,12 @@ class Sender:
         return o
 
     def cancel(self, broker_id: str) -> bool:
-        """Ask for a cancel. False when the request could not be sent (the caller tries again)."""
+        """Ask for a cancel. False when the request could not be sent (the caller tries again), and when this
+        gateway does not hold the lease: one writer per account, for cancels too (H2)."""
+        try:
+            self.lease.assert_held()
+        except Exception:  # noqa: BLE001 — LeaseError or an unreachable store: no lease, no write
+            return False
         cid = self.ob.by_broker_id.get(broker_id)
         if cid is not None:
             self.ob.cancel_requested(self.ob.legs[cid])

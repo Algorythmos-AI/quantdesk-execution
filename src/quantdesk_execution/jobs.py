@@ -3,7 +3,12 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from pathlib import Path
+
+from quantdesk_core import ledger
+from quantdesk_core.errors import FailClosedError
+from quantdesk_core.hc import HealthChecks
 
 from quantdesk_execution.broker.base import Broker, TransportError
 from quantdesk_execution.gateway import Gateway
@@ -11,21 +16,70 @@ from quantdesk_execution.reconcile import eod
 from quantdesk_execution.risk.latches import durable_write
 
 OK, FAILED, REFUSED = 0, 1, 3
+HC_SLUG = "qd-execution"
+
+
+def dead_mans_switch(log: Callable[..., None]) -> HealthChecks | None:
+    """healthchecks.io, pinged by the serve loop every minute while the journal is healthy (#636). The check and its
+    2-minute grace are configured off the host (quantdesk-infra monitoring/healthchecks.md). Without the ping key
+    (`qd_hc_ping_key`) the gateway still runs, and says so in its log: the off-host watchdog then pages on silence."""
+    try:
+        return HealthChecks.from_secrets("execution")
+    except Exception:  # noqa: BLE001
+        log("hc_unavailable")
+        return None
 
 
 def write_health(gw: Gateway, path: Path, version: str) -> None:
     durable_write(path, json.dumps(gw.health_doc(version)))
 
 
-def arm_window_check(gw: Gateway) -> int:
-    """09:20 NY: would an arming be accepted now? Runs the pre-arm checks without arming. 0 ready, 3 not ready."""
-    gw.poll()
-    if gw.arming is None:
-        from quantdesk_execution.runtime import log
+def readiness_codes(gw: Gateway) -> list[str]:
+    """Why an arming would be refused now, computed from reads only: no poll, no sync, no send, no cancel."""
+    codes: list[str] = []
+    try:
+        acct = gw.b.account()
+    except TransportError:
+        return ["BROKER_UNREADABLE"]
+    codes += gw.policy.violations(gw.account_ref, acct.account_number)
+    if not acct.tradable:
+        codes.append("ACCOUNT_NOT_TRADABLE")
+    if ledger.verify_chain(gw.j.path):
+        codes.append("JOURNAL_CHAIN_BROKEN")
+    if eod.blocked(gw.data_dir):
+        codes.append("RECONCILE_BLOCK")
+    if not gw.contracts_ok():
+        codes.append("CONTRACT_MISMATCH")
+    try:
+        if gw.latches.active(gw.ny_date()):
+            codes.append("LATCHED")
+    except (OSError, ValueError):
+        codes.append("LATCHED")
+    cal = gw.market.calendar()
+    try:
+        if cal is None or cal.session_for(gw.ny_date()) is None:
+            codes.append("NO_SESSION_TODAY")
+    except FailClosedError:
+        codes.append("CALENDAR_NOT_COVERED")
+    try:
+        cur = gw.lease.store.current(gw.account_ref)
+    except Exception:  # noqa: BLE001 — the lease store unreadable is not ready
+        cur = None
+    if cur is None or cur[0] != gw.lease.holder or not cur[2]:
+        codes.append("GATEWAY_NOT_RUNNING")
+    return codes
 
-        log("arm_window_check", ready=False, codes=["NOT_ARMED", *gw.arm_refused])
-        return REFUSED if gw.arm_refused or gw.reconcile_codes else OK
-    return OK if gw.armed() else REFUSED
+
+def arm_window_check(gw: Gateway) -> int:
+    """09:20 NY: would an arming be accepted? Read-only. 0 ready, 3 not ready (each reason logged and paged)."""
+    from quantdesk_execution.runtime import log
+
+    codes = readiness_codes(gw)
+    log("arm_window_check", ready=not codes, codes=codes)
+    if codes:
+        gw.page("ARM_WINDOW_NOT_READY")
+        return REFUSED
+    return OK
 
 
 def eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path) -> int:

@@ -139,6 +139,7 @@ class OMS:
         if t.state in ("entering", "absent"):
             self._sync_entry(t)
         if t.state in ("open", "exiting"):
+            self._late_entry_fills(t)
             self.protect(t, positions, open_orders)
 
     def _sync_entry(self, t: Trade) -> None:
@@ -192,6 +193,21 @@ class OMS:
                     self.note(t, "ENTRY_TTL_EXPIRED")
                 elif t.filled_qty > 0:
                     self._partial(t, leg.broker_id)
+
+    def _late_entry_fills(self, t: Trade) -> None:
+        """An open trade whose entry is not known terminal (the H1 timer ran out before the cancel was confirmed):
+        keep cancelling it and keep booking its fills, so a late fill is protected, never an unknown position."""
+        leg = self.s.ob.legs.get(t.entry_cid)
+        if leg is None or leg.terminal or not leg.broker_id:
+            return
+        try:
+            self.s.read_id(leg.broker_id)
+        except TransportError:
+            return
+        if not leg.terminal:
+            self.s.cancel(leg.broker_id)
+        if self._book_entry(t):
+            self.note(t, "ENTRY_FILL_AFTER_OPEN", t.filled_qty)
 
     def _partial(self, t: Trade, entry_broker_id: str) -> None:
         """H1: a partial fill is not protected by the OTO leg. Cancel the rest, CONFIRM, then a standalone stop."""

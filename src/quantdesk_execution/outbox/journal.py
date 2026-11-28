@@ -33,8 +33,9 @@ class JournalError(RuntimeError):
 
 
 class Journal:
-    def __init__(self, path: Path, on_failure: Callable[[str], None] | None = None) -> None:
+    def __init__(self, path: Path, on_failure: Callable[[str], None] | None = None, *, read_only: bool = False) -> None:
         self.path = path
+        self.read_only = read_only  # a scheduled job reads the gateway's journal; only the gateway writes it
         self._on_failure = on_failure
         self.healthy = True
         self.backlog: list[dict[str, Any]] = []
@@ -51,6 +52,8 @@ class Journal:
         name = SCHEMAS.get(str(doc.get("schema")))
         if name is None or contracts.errors(name, dict(doc)):
             raise ValueError(f"not a valid {name or 'journal'} document")  # a code bug, not a disk failure
+        if self.read_only:
+            return self.seq
         if not self.healthy:
             self.backlog.append(dict(doc))
             raise JournalError("journal unhealthy")

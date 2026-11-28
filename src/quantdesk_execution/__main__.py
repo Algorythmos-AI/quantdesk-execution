@@ -52,7 +52,7 @@ def main(argv: list[str]) -> int:
     from quantdesk_execution.runtime import build, log
 
     try:
-        gw, broker, secrets = build(settings, dict(environ()))
+        gw, broker, secrets = build(settings, dict(environ()), job=argv[0] != "serve")
     except FailClosedError as e:
         log("refused_to_start", codes=list(e.codes))
         return REFUSED
@@ -83,10 +83,15 @@ def main(argv: list[str]) -> int:
         threading.Thread(target=stream.run, args=(stop,), name="trade-updates", daemon=True).start()
         srv = Server(gw, EngineKeys.parse(secrets.qd_engine_keys), __version__, settings.internal_port)
         srv.start()
+        hc = jobs.dead_mans_switch(log)
+        last_ping = 0.0
         while not stop.is_set():
             try:
                 gw.poll()
                 jobs.write_health(gw, settings.paths.health, __version__)
+                if hc is not None and time.monotonic() - last_ping >= 60 and gw.j.healthy:
+                    hc.ping_async(jobs.HC_SLUG)  # off-host: silence pages within 2 minutes (#636)
+                    last_ping = time.monotonic()
             except Exception as e:  # noqa: BLE001 — the loop never dies; the broker-side stops are the backstop
                 log("poll_failed", error=e.__class__.__name__)
             stop.wait(2.0 if gw.stream_healthy else 1.0)

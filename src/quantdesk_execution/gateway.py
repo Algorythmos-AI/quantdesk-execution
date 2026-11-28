@@ -48,13 +48,14 @@ from quantdesk_execution.outbox.journal import Journal, JournalError
 from quantdesk_execution.protect.stocks import entry_request
 from quantdesk_execution.reconcile import eod
 from quantdesk_execution.reconcile.expiry import expiring_today
-from quantdesk_execution.reconcile.poll import reconcile
+from quantdesk_execution.reconcile.poll import BLOCKING, reconcile
 from quantdesk_execution.risk import guard
 from quantdesk_execution.risk.latches import Latches
 from quantdesk_execution.risk.limits import Limits
 from quantdesk_execution.types import Account, AssetClass, BrokerOrder, OrderRequest, Position, StopLoss
 
 STALE_VIEW_S = 10.0
+POSITION_FINDINGS = frozenset({"UNKNOWN_POSITION", "POSITION_SHORTFALL", "SHORT_POSITION"})
 
 
 class RelayBudgetError(RuntimeError):
@@ -133,6 +134,9 @@ class Gateway:
         self.market_halt = True
         self.stream_healthy = False
         self._paged: set[str] = set()
+        self._journal_arm: str | None = None  # the last arm record accepted before a restart
+        self._journal_disarms: dict[str, str] = {}  # and the disarms journalled after it: a restart keeps them
+        self._position_findings: set[str] = set()
         j_on_fail = journal._on_failure
         if j_on_fail is None:
             journal._on_failure = lambda why: self.disarm(DisarmReason.JOURNAL_FAILURE)
@@ -143,8 +147,13 @@ class Gateway:
         recs = self.j.records() if self.j.path.exists() else []
         self.oms.s.ob.replay(recs)
         for r in recs:
+            body = {k: v for k, v in r.items() if k != ledger.CHAIN_KEY}
             if r.get("schema") == "quantdesk/intent@1":
-                self.intents[r["intent_id"]] = {k: v for k, v in r.items() if k != ledger.CHAIN_KEY}
+                self.intents[r["intent_id"]] = body
+            elif r.get("schema") == "quantdesk/control@1" and r.get("type") == "arm":
+                self._journal_arm, self._journal_disarms = canonical_json(body), {}
+            elif r.get("schema") == "quantdesk/control@1" and r.get("type") == "disarm" and self._journal_arm:
+                self._journal_disarms[str(r["reason_code"])] = str(r["ts"])
 
     def _page_once(self, code: str) -> None:
         if code not in self._paged:
@@ -226,8 +235,7 @@ class Gateway:
             return
         raw = canonical_json(dict(doc))
         if raw == self.arm_seen:
-            return
-        self.arm_seen = raw
+            return  # already accepted; a refused record is checked again on every poll until it passes or changes
         try:
             rec = ArmingRecord.from_dict(doc)
         except ArmingError:
@@ -236,17 +244,25 @@ class Gateway:
             return
         if self.arming is not None and rec.issued_at <= self.arming.issued_at:
             return
+        if raw == self._journal_arm:
+            # accepted before a restart: restored as it was, disarms included (a restart never re-arms a session)
+            self.arm_seen, self.arming, self.arm_refused = raw, rec, []
+            self.disarmed = dict(self._journal_disarms)
+            self._marker(self.armed())
+            return
         codes = self.pre_arm_codes(rec, account)
         if codes:
+            if codes != self.arm_refused:
+                self.page("ARM_REFUSED")
             self.arm_refused = codes
-            self.page("ARM_REFUSED")
             return
         try:
             self.j.append(dict(doc))
         except JournalError:
             self.arm_refused = ["JOURNAL_FAILURE"]
             return
-        self.arming, self.arm_refused, self.disarmed = rec, [], {}
+        self.arm_seen, self.arming, self.arm_refused, self.disarmed = raw, rec, [], {}
+        self._journal_arm, self._journal_disarms = raw, {}
         self._marker(True)
 
     # ---- time and calendar ---------------------------------------------------------------------------------------
@@ -320,14 +336,12 @@ class Gateway:
             self.oms.s.resolver.sweep()
             if account is not None:
                 for t in list(self.oms.active()):
-                    self.oms.sync(t, self.positions, self.open_orders)
+                    try:
+                        self.oms.sync(t, self.positions, self.open_orders)
+                    except Exception as e:  # noqa: BLE001 — one trade's failure (a lost lease) never stops the poll
+                        self._page_once(getattr(e, "code", "TRADE_SYNC_FAILED"))
                 self.kill.apply(list(self.engines), self.positions, self.open_orders, self.market_halt)
-                rep = reconcile(self.oms, self.positions, self.open_orders)
-                self.reconcile_clean, self.reconcile_codes = rep.clean, rep.codes
-                for c in rep.codes:
-                    self._page_once(c)
-                if not rep.clean and self.arming is not None:
-                    self.disarm(DisarmReason.RECONCILE_MISMATCH)
+                self._reconcile()
                 self._latches(account)
                 self._session_rules()
                 self._expiry_rules()
@@ -338,6 +352,30 @@ class Gateway:
                 self._page_once("LEASE_LOST")
             if not self.j.healthy:
                 self.j.try_recover()
+
+    def _reconcile(self) -> None:
+        """Reconcile on a fresh read (taken after this poll's own syncs), and let a position finding block only when
+        the previous poll saw it too: one position read lagging a fill is not a mismatch (production's two-read rule).
+        Order findings block at once."""
+        try:
+            self.positions = {p.symbol: p for p in self.b.positions()}
+            self.open_orders = self.b.open_orders()
+        except TransportError:
+            self.reconcile_clean = False
+            self.reconcile_codes = ["BROKER_UNREADABLE"]
+            return
+        rep = reconcile(self.oms, self.positions, self.open_orders)
+        found = {c for c in rep.codes if c in POSITION_FINDINGS}
+        confirmed = found & self._position_findings
+        self._position_findings = found
+        codes = [c for c in rep.codes if c not in POSITION_FINDINGS or c in confirmed]
+        pending = sorted(found - confirmed)
+        self.reconcile_codes = codes + [f"{c}_UNCONFIRMED"[:32] for c in pending]
+        self.reconcile_clean = not any(c in BLOCKING for c in codes) and not pending
+        for c in codes:
+            self._page_once(c)
+        if any(c in BLOCKING for c in codes) and self.arming is not None:
+            self.disarm(DisarmReason.RECONCILE_MISMATCH)
 
     def _latches(self, account: Account) -> None:
         arm = self.arming
@@ -416,8 +454,8 @@ class Gateway:
 
     # ---- intents -------------------------------------------------------------------------------------------------
     def heartbeat(self, engine: str) -> None:
-        with self.lock:
-            self.hb.beat(engine)
+        """Lock-free on purpose: a long exit holding the gateway lock must never make an engine look dead."""
+        self.hb.beat(engine)
 
     def submit(self, intent: Mapping[str, Any], engine: str) -> Result:
         with self.lock:

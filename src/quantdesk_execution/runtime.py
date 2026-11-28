@@ -56,7 +56,11 @@ class BrokerMarket:
             return None
 
 
-def build(settings: Settings, environ: dict[str, str]) -> tuple[Gateway, AlpacaBroker, ExecutionSecrets]:
+def build(
+    settings: Settings, environ: dict[str, str], *, job: bool = False
+) -> tuple[Gateway, AlpacaBroker, ExecutionSecrets]:
+    """The gateway. With `job` (a scheduled job, a second process beside `serve`) the journal is read-only and the
+    lease is never taken, so nothing the job does can send or cancel an order (one writer per account, H2)."""
     live_flag_from(environ, "QD_LIVE")  # #715: a value that is not plainly off refuses to start; nothing turns it on
     secrets = ExecutionSecrets.load()  # files under /run/secrets only (#680: one key, no fallback)
     p = settings.paths
@@ -72,7 +76,7 @@ def build(settings: Settings, environ: dict[str, str]) -> tuple[Gateway, AlpacaB
             pager.fire(code.lower(), "QD execution", f"execution: {code.lower()}", 5)
 
     broker = AlpacaBroker(secrets.qd_alpaca_live_key_id, secrets.qd_alpaca_live_secret_key, Environment.LIVE)
-    journal = Journal(p.journal)
+    journal = Journal(p.journal, read_only=job)
     outbox = Outbox(journal, settings.account_ref, utcnow)
 
     def connect() -> Any:
