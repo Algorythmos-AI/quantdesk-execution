@@ -1,0 +1,39 @@
+"""Static limits that are not dollar figures. Every dollar limit is the owner's and comes from the arming record
+(`quantdesk_core.safety.ArmingRecord`): engine budgets, per-trade, per-day and per-week loss, positions, gross."""
+
+from __future__ import annotations
+
+import datetime as dt
+from dataclasses import dataclass
+from decimal import Decimal
+
+
+@dataclass(frozen=True)
+class Limits:
+    equity_fraction: Decimal = Decimal("0.25")  # one entry never commits more than this share of equity
+    gap_through_factor: Decimal = Decimal(2)  # a stock stop is assumed to gap through to twice its distance
+    concentration_fraction: Decimal = Decimal("0.5")  # one symbol never holds more than this share of max gross
+    max_quote_age_stock_s: float = 2.0
+    max_quote_age_option_s: float = 5.0
+    future_tolerance_s: float = 1.0  # a quote stamped later than now plus this is refused (#725)
+    max_spread_stock_pct: Decimal = Decimal("0.5")
+    max_spread_option_pct: Decimal = Decimal(15)
+    collar_stock_pct: Decimal = Decimal("1.0")  # fat-finger: a limit this far from the NBBO mid is refused
+    collar_option_pct: Decimal = Decimal(10)
+    max_orders_per_minute: int = 30
+    exit_order_backstop_per_minute: int = 120  # exits are never capped by the entry rate, only by this backstop
+    opening_minute: dt.timedelta = dt.timedelta(minutes=1)
+    flat_before_close: dt.timedelta = dt.timedelta(minutes=10)
+    option_last_open_et: str = "15:00"  # expiry day: no openings after this (H8)
+    option_flat_et: str = "15:10"  # expiry day: flat by this
+    heartbeat_max_s: float = 30.0
+    correlated_loss_usd: Decimal = Decimal(0)  # two engines each down more than this on one day: both off
+
+    def max_quote_age_s(self, option: bool) -> float:
+        return self.max_quote_age_option_s if option else self.max_quote_age_stock_s
+
+    def max_spread_pct(self, option: bool) -> Decimal:
+        return self.max_spread_option_pct if option else self.max_spread_stock_pct
+
+    def collar_pct(self, option: bool) -> Decimal:
+        return self.collar_option_pct if option else self.collar_stock_pct
