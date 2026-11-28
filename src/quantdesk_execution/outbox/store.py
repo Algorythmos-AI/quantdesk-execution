@@ -1,0 +1,293 @@
+"""The outbox: the gateway's memory of every leg it sent, rebuilt from the journal on every start.
+
+Order of records for one leg (each fsynced before the next step happens):
+
+    sent              written BEFORE the HTTP request: a crash after it leaves a leg the restart must resolve
+    broker_response   the broker's answer (or `TRANSPORT_UNKNOWN` when there was none)
+    fill / partial_fill / cancel_requested / cancel_confirmed / rejected
+    pending_unresolved   a lookup after an unknown outcome answered 404 (never "absent" on one 404, C1)
+    resolved          settled: by broker evidence, or `ABSENT_AFTER_WINDOW` when the bounded window ran out
+
+`replay` rebuilds every leg from those records. A leg whose last record is `sent` comes back UNKNOWN: the resolver
+looks it up by id before anything else is sent for its intent.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
+from decimal import Decimal
+from typing import Any
+
+from quantdesk_core.clock import parse_ts
+from quantdesk_core.ids import CLIENT_ORDER_ID_RE, canonical_json
+
+from quantdesk_execution.outbox.journal import Journal, JournalError, order_event
+from quantdesk_execution.outbox.machine import LIVE, TERMINAL, UNRESOLVED, S, from_broker, merge, step
+from quantdesk_execution.types import AssetClass, BrokerOrder, OrderRequest, StopLoss
+
+LEG_KINDS = {"e": "entry", "p": "protect", "x": "exit", "f": "flatten"}
+
+
+def request_json(kind: str, req: OrderRequest) -> str:
+    def s(x: Decimal | None) -> str | None:
+        return None if x is None else str(x)
+
+    return canonical_json(
+        {
+            "kind": kind,
+            "client_order_id": req.client_order_id,
+            "symbol": req.symbol,
+            "side": req.side,
+            "qty": req.qty,
+            "type": req.type,
+            "tif": req.tif,
+            "asset_class": str(req.asset_class),
+            "limit_price": s(req.limit_price),
+            "stop_price": s(req.stop_price),
+            "stop_loss": None
+            if req.stop_loss is None
+            else {"stop_price": s(req.stop_loss.stop_price), "limit_price": s(req.stop_loss.limit_price)},
+        }
+    )
+
+
+def request_from_json(raw: str) -> tuple[str, OrderRequest]:
+    d = json.loads(raw)
+
+    def dec(x: Any) -> Decimal | None:
+        return None if x is None else Decimal(x)
+
+    sl = d.get("stop_loss")
+    stop_loss = None
+    if sl is not None:
+        sp = dec(sl["stop_price"])
+        assert sp is not None
+        stop_loss = StopLoss(sp, dec(sl["limit_price"]))
+    return str(d["kind"]), OrderRequest(
+        client_order_id=d["client_order_id"],
+        symbol=d["symbol"],
+        side=d["side"],
+        qty=int(d["qty"]),
+        type=d["type"],
+        tif=d["tif"],
+        asset_class=AssetClass(d["asset_class"]),
+        limit_price=dec(d["limit_price"]),
+        stop_price=dec(d["stop_price"]),
+        stop_loss=stop_loss,
+    )
+
+
+@dataclass
+class Leg:
+    cid: str
+    intent_id: str
+    engine: str
+    kind: str
+    request: OrderRequest
+    sent_at: dt.datetime
+    state: S = S.PLANNED
+    broker_id: str | None = None
+    filled_qty: int = 0
+    avg_price: Decimal | None = None
+    status: str | None = None
+    group_id: str | None = None
+    pending_since: dt.datetime | None = None
+    lookups: int = 0
+    reopened: bool = False
+    history: list[str] = field(default_factory=list)
+
+    @property
+    def unresolved(self) -> bool:
+        return self.state in UNRESOLVED
+
+    @property
+    def live(self) -> bool:
+        return self.state in LIVE
+
+    @property
+    def terminal(self) -> bool:
+        return self.state in TERMINAL
+
+
+def _cid_parts(cid: str) -> tuple[str, str]:
+    m = CLIENT_ORDER_ID_RE.fullmatch(cid)
+    if m is None:
+        raise ValueError("not a QuantDesk client order id")
+    return m.group(1), LEG_KINDS[m.group(2)]
+
+
+class Outbox:
+    def __init__(self, journal: Journal, account_ref: str, now: Callable[[], dt.datetime]) -> None:
+        self.j, self.account_ref, self.now = journal, account_ref, now
+        self.legs: dict[str, Leg] = {}
+        self.by_broker_id: dict[str, str] = {}
+
+    # ---- writing ---------------------------------------------------------------------------------------------
+    def _write(self, leg: Leg, event: str, *, must: bool = False, **kw: Any) -> None:
+        doc = order_event(
+            event,
+            seq=self.j.seq,
+            intent_id=leg.intent_id,
+            engine=leg.engine,
+            account_ref=self.account_ref,
+            client_order_id=leg.cid,
+            now=self.now(),
+            **kw,
+        )
+        leg.history.append(event)
+        try:
+            self.j.append(doc)
+        except JournalError:
+            if must:
+                raise
+
+    def sent(self, kind: str, intent_id: str, engine: str, req: OrderRequest, *, must_journal: bool) -> Leg:
+        """Record a leg before it is sent. With `must_journal` (entries) a journal failure raises and nothing is sent."""
+        if req.client_order_id in self.legs:
+            raise ValueError("a client order id is sent once")
+        leg = Leg(req.client_order_id, intent_id, engine, kind, req, self.now())
+        leg.state = step(leg.state, S.SENT)
+        self.legs[leg.cid] = leg
+        try:
+            self._write(leg, "sent", must=True, raw=request_json(kind, req))
+        except JournalError:
+            if must_journal:
+                del self.legs[leg.cid]
+                raise
+        return leg
+
+    def unknown(self, leg: Leg) -> None:
+        leg.state = step(leg.state, S.UNKNOWN)
+        self._write(leg, "broker_response", reason_code="TRANSPORT_UNKNOWN")
+
+    def refused(self, leg: Leg, code: str) -> None:
+        leg.state = step(leg.state, S.REFUSED)
+        self._write(leg, "rejected", reason_code=code[:32])
+
+    def evidence(self, cid: str, o: BrokerOrder, source: str = "POLL") -> int:
+        """Apply the broker's view of a leg. Returns the newly filled quantity (0 when nothing new). Idempotent:
+        the same evidence twice changes nothing and books nothing twice."""
+        leg = self.legs.get(cid)
+        if leg is None:
+            return 0
+        before_state, before_fill = leg.state, leg.filled_qty
+        was_unresolved = leg.state in UNRESOLVED or leg.state is S.ABSENT
+        new = merge(leg.state, from_broker(o))
+        if leg.state is S.ABSENT and new is not S.ABSENT:
+            leg.reopened = True
+        leg.state = new
+        if o.id:
+            leg.broker_id = o.id
+            self.by_broker_id[o.id] = cid
+        leg.status = o.status
+        leg.group_id = o.group_id or leg.group_id
+        delta = max(o.filled_qty - leg.filled_qty, 0)
+        if delta:
+            leg.filled_qty = o.filled_qty
+            leg.avg_price = o.filled_avg_price or leg.avg_price
+        if before_state is S.SENT:
+            self._write(leg, "broker_response", order=o)
+        if delta and leg.avg_price is not None:
+            ev = "fill" if leg.state is S.FILLED or leg.filled_qty >= leg.request.qty else "partial_fill"
+            self._write(leg, ev, order=o, avg_price=float(leg.avg_price), qty_filled=leg.filled_qty)
+        if leg.state is S.CANCELED and before_state is not S.CANCELED:
+            self._write(leg, "cancel_confirmed", order=o)
+        elif leg.state in (S.REJECTED, S.EXPIRED) and before_state is not leg.state:
+            self._write(leg, "rejected", order=o, reason_code="BROKER_" + leg.state.value.upper())
+        if was_unresolved and leg.state not in UNRESOLVED and leg.state is not S.ABSENT:
+            self._write(leg, "resolved", order=o, reason_code=("LATE_" if leg.reopened else "FOUND_") + source[:20])
+        if before_state == leg.state and before_fill == leg.filled_qty:
+            return 0
+        return delta
+
+    def cancel_requested(self, leg: Leg) -> None:
+        if leg.state in (S.WORKING, S.PARTIAL, S.CANCEL_REQUESTED):
+            leg.state = step(leg.state, S.CANCEL_REQUESTED)
+            self._write(leg, "cancel_requested", broker_order_id=leg.broker_id)
+
+    def pending(self, leg: Leg) -> None:
+        if leg.state is S.UNKNOWN:
+            leg.state = step(leg.state, S.PENDING_UNRESOLVED)
+            leg.pending_since = self.now()
+            self._write(leg, "pending_unresolved", reason_code="NOT_FOUND_AFTER_TIMEOUT")
+
+    def absent(self, leg: Leg) -> None:
+        leg.state = step(leg.state, S.ABSENT)
+        self._write(leg, "resolved", reason_code="ABSENT_AFTER_WINDOW")
+
+    # ---- reading ---------------------------------------------------------------------------------------------
+    def for_intent(self, intent_id: str) -> list[Leg]:
+        return [x for x in self.legs.values() if x.intent_id == intent_id]
+
+    def unresolved(self) -> list[Leg]:
+        return [x for x in self.legs.values() if x.unresolved]
+
+    def next_seq(self, intent_id: str, kind: str) -> int:
+        return sum(1 for x in self.legs.values() if x.intent_id == intent_id and x.kind == kind)
+
+    # ---- restart ---------------------------------------------------------------------------------------------
+    def replay(self, records: Iterable[dict[str, Any]]) -> None:
+        """Rebuild every leg from the journal. Writes nothing."""
+        for r in records:
+            if r.get("schema") != "quantdesk/order_event@1" or not r.get("client_order_id"):
+                continue
+            cid, ev = str(r["client_order_id"]), r["event"]
+            if ev == "sent":
+                kind, req = request_from_json(str(r["raw"]))
+                self.legs[cid] = Leg(cid, r["intent_id"], r["engine"], kind, req, parse_ts(r["ts"]), state=S.SENT)
+                continue
+            leg = self.legs.get(cid)
+            if leg is None:
+                continue
+            leg.history.append(ev)
+            if r.get("broker_order_id"):
+                leg.broker_id = r["broker_order_id"]
+                self.by_broker_id[leg.broker_id] = cid
+            if r.get("qty_filled") is not None:
+                leg.filled_qty = max(leg.filled_qty, int(r["qty_filled"]))
+            if r.get("avg_price") is not None:
+                leg.avg_price = Decimal(str(r["avg_price"]))
+            status = r.get("broker_status")
+            if status:
+                leg.status = status
+            leg.state = _replayed(leg.state, ev, r.get("reason_code"), status, leg)
+            if leg.state is S.PENDING_UNRESOLVED and leg.pending_since is None:
+                leg.pending_since = parse_ts(r["ts"])
+
+
+def _replayed(cur: S, ev: str, reason: str | None, status: str | None, leg: Leg) -> S:
+    if ev == "broker_response" and reason == "TRANSPORT_UNKNOWN":
+        return S.UNKNOWN
+    if ev == "pending_unresolved":
+        return S.PENDING_UNRESOLVED
+    if ev == "resolved" and reason == "ABSENT_AFTER_WINDOW":
+        return S.ABSENT
+    if ev == "rejected" and status is None and leg.broker_id is None:
+        return S.REFUSED
+    if ev == "cancel_requested":
+        return S.CANCEL_REQUESTED if cur not in TERMINAL else cur
+    if status:
+        snap = BrokerOrder(
+            id=leg.broker_id or "",
+            client_order_id=leg.cid,
+            symbol=leg.request.symbol,
+            side=leg.request.side,
+            qty=leg.request.qty,
+            filled_qty=leg.filled_qty,
+            type=leg.request.type,
+            limit_price=None,
+            stop_price=None,
+            tif=leg.request.tif,
+            status=status,
+        )
+        target = from_broker(snap)
+        if cur is S.ABSENT and target is not S.ABSENT:
+            leg.reopened = True
+        try:
+            return merge(cur, target)
+        except Exception:  # noqa: BLE001 — a journal written by this code always replays; keep the later state
+            return target
+    return cur
