@@ -56,6 +56,11 @@ warn_unreachable = true
 explicit_package_bases = true
 
 [[tool.mypy.overrides]]
+module = ["unit.*", "chaos.*", "property.*", "doubles.*", "tests.*"]
+warn_unreachable = false
+disable_error_code = ["comparison-overlap"]
+
+[[tool.mypy.overrides]]
 module = ["psycopg", "psycopg.*"]
 ignore_missing_imports = true
 
