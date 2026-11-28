@@ -1,0 +1,317 @@
+"""A test rig: the real gateway, OMS, outbox, journal, guard and kill controller around the broker double, an
+in-memory lease store, fixed quotes and a calendar. The clock moves only when a sleep is asked for."""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+from quantdesk_core.clock import ET, Calendar
+from quantdesk_core.ids import canonical_json, intent_id, intent_terms
+from quantdesk_core.kill import KillFiles, KillState
+from quantdesk_core.safety import AccountPolicy
+
+from doubles.fake_broker import ACCOUNT, FakeBroker
+from quantdesk_execution.gateway import Gateway
+from quantdesk_execution.lease.lease import Held, Lease
+from quantdesk_execution.oms.manager import OMS, OmsConfig
+from quantdesk_execution.oms.sender import Sender
+from quantdesk_execution.oms.trades import Trade, TradeStore
+from quantdesk_execution.outbox.journal import Journal
+from quantdesk_execution.outbox.store import Outbox
+from quantdesk_execution.risk.latches import Latches
+from quantdesk_execution.risk.limits import Limits
+from quantdesk_execution.types import Quote
+
+DAY = dt.date(2026, 12, 1)  # a Tuesday
+T0 = dt.datetime(2026, 12, 1, 10, 30, tzinfo=ET)
+OCC = "ABC261204C00020000"  # expires Friday 2026-12-04
+
+
+def calendar() -> Calendar:
+    rows = []
+    d = dt.date(2026, 11, 23)
+    while d <= dt.date(2026, 12, 31):
+        if d.weekday() < 5 and d not in (dt.date(2026, 11, 26), dt.date(2026, 12, 25)):
+            close = "13:00" if d in (dt.date(2026, 11, 27), dt.date(2026, 12, 24)) else "16:00"
+            rows.append({"date": d.isoformat(), "open": "09:30", "close": close})
+        d += dt.timedelta(days=1)
+    return Calendar(rows, dt.date(2026, 11, 23), dt.date(2026, 12, 31))
+
+
+class Clock:
+    def __init__(self, t: dt.datetime) -> None:
+        self.t = t
+        self.on_sleep: list[Callable[[], None]] = []
+
+    def __call__(self) -> dt.datetime:
+        return self.t
+
+    def sleep(self, s: float) -> None:
+        self.t += dt.timedelta(seconds=s)
+        for f in list(self.on_sleep):
+            f()
+
+
+class MemoryLeaseStore:
+    def __init__(self, clock: Clock) -> None:
+        self.clock = clock
+        self.rows: dict[str, list[Any]] = {}
+        self.down = False
+
+    def acquire(self, account_ref: str, holder: str, ttl: dt.timedelta) -> Held | None:
+        if self.down:
+            raise ConnectionError("db down")
+        now = self.clock()
+        row = self.rows.get(account_ref)
+        if row is None:
+            self.rows[account_ref] = [holder, 1, now + ttl]
+        elif row[0] == holder and row[2] > now:
+            row[2] = now + ttl
+        elif row[2] <= now or row[0] == holder:
+            self.rows[account_ref] = [holder, row[1] + 1, now + ttl]
+        else:
+            return None
+        r = self.rows[account_ref]
+        return Held(r[1], r[2])
+
+    def current(self, account_ref: str) -> tuple[str, int, bool] | None:
+        if self.down:
+            raise ConnectionError("db down")
+        r = self.rows.get(account_ref)
+        return None if r is None else (r[0], r[1], r[2] > self.clock())
+
+
+class Quotes:
+    def __init__(self, clock: Clock) -> None:
+        self.clock = clock
+        self.q: dict[str, dict[str, Any]] = {}
+
+    def set(
+        self,
+        symbol: str,
+        bid: str,
+        ask: str,
+        *,
+        feed: str | None = None,
+        age_s: float = 0.1,
+        halted: bool = False,
+        ts: dt.datetime | None = None,
+    ) -> None:
+        self.q[symbol] = {
+            "bid": Decimal(bid),
+            "ask": Decimal(ask),
+            "feed": feed,
+            "age": age_s,
+            "halted": halted,
+            "ts": ts,
+        }
+
+    def quote(self, symbol: str, option: bool) -> Quote | None:
+        d = self.q.get(symbol)
+        if d is None:
+            return None
+        ts = d["ts"] or self.clock() - dt.timedelta(seconds=d["age"])
+        return Quote(symbol, d["bid"], d["ask"], ts, d["feed"] or ("opra" if option else "sip"), d["halted"])
+
+
+@dataclass
+class Market:
+    halt: bool = False
+    cal: Calendar | None = field(default_factory=calendar)
+
+    def market_halt(self) -> bool:
+        return self.halt
+
+    def calendar(self) -> Calendar | None:
+        return self.cal
+
+
+class Rig:
+    def __init__(
+        self,
+        tmp: Path,
+        *,
+        now: dt.datetime = T0,
+        engines: tuple[str, ...] = ("gap_hunter", "options_clone"),
+        cfg: OmsConfig | None = None,
+        limits: Limits | None = None,
+    ) -> None:
+        self.tmp = tmp
+        self.clock = Clock(now)
+        self.b = FakeBroker(self.clock)
+        self.pages: list[str] = []
+        self.quotes = Quotes(self.clock)
+        self.market = Market()
+        self.lease_store = MemoryLeaseStore(self.clock)
+        self.data = tmp / "data"
+        self.control = tmp / "control"
+        (self.control / "kill").mkdir(parents=True, exist_ok=True)
+        self.data.mkdir(parents=True, exist_ok=True)
+        self.engines = engines
+        self.cfg = cfg or OmsConfig(sell_timeout_s=2.0, poll_s=0.5, h1_timer_s=10.0)
+        self.limits = limits
+        self.contracts_ok = True
+        self.build()
+
+    def page(self, code: str) -> None:
+        self.pages.append(code)
+
+    def build(self) -> None:
+        self.journal = Journal(self.data / "journal" / "execution.jsonl")
+        self.outbox = Outbox(self.journal, "live-main", self.clock)
+        self.lease = Lease(self.lease_store, "live-main", "execution")
+        self.sender = Sender(
+            self.b, self.outbox, self.lease, page=self.page, sleep=self.clock.sleep, confirm_polls=4, poll_s=0.25
+        )
+        self.oms = OMS(
+            self.sender,
+            TradeStore(self.data / "trades"),
+            self.quotes,
+            now=self.clock,
+            page=self.page,
+            cfg=self.cfg,
+            sleep=self.clock.sleep,
+        )
+        self.gw = Gateway(
+            broker=self.b,
+            oms=self.oms,
+            journal=self.journal,
+            lease=self.lease,
+            quotes=self.quotes,
+            market=self.market,
+            policy=AccountPolicy(allow={"live-main": ACCOUNT}, deny=frozenset({"PA3VG00001"})),
+            account_ref="live-main",
+            engines=self.engines,
+            data_dir=self.data,
+            kill_root=self.control / "kill",
+            arm_file=self.control / "arm.json",
+            latches=Latches(self.data / "latches"),
+            page=self.page,
+            now=self.clock,
+            limits=self.limits,
+            contracts_ok=lambda: self.contracts_ok,
+        )
+
+    def restart(self) -> None:
+        """A new process on the same disk and the same broker."""
+        self.build()
+
+    # ---- owner actions ---------------------------------------------------------------------------------------
+    def arm_doc(self, **over: Any) -> dict[str, Any]:
+        doc: dict[str, Any] = {
+            "schema": "quantdesk/control@1",
+            "type": "arm",
+            "account_ref": "live-main",
+            "env": "live",
+            "budgets": [{"engine": e, "usd": 5000} for e in self.engines],
+            "per_trade_max_loss_usd": 200,
+            "per_day_max_loss_usd": 500,
+            "per_week_max_loss_usd": 1000,
+            "max_positions": 4,
+            "max_gross_usd": 20000,
+            "issued_at": (self.clock() - dt.timedelta(minutes=5)).isoformat(),
+            "expires_at": (self.clock() + dt.timedelta(hours=6)).isoformat(),
+            "actor": "owner",
+        }
+        doc.update(over)
+        return doc
+
+    def arm(self, **over: Any) -> None:
+        for e in self.engines:
+            self.gw.heartbeat(e)
+        self.gw.poll()  # reconcile once so the arming's reconcile check has a view
+        (self.control / "arm.json").write_text(json.dumps(self.arm_doc(**over)))
+        self.gw.poll()
+
+    def kill(self, state: int, engine: str | None = None) -> None:
+        kf = KillFiles(self.control / "kill", engine or self.engines[0])
+        kf.set(KillState(state), "engine" if engine else "root", "owner", "TEST", self.clock())
+
+    def beat(self) -> None:
+        for e in self.engines:
+            self.gw.heartbeat(e)
+
+    # ---- engine intents --------------------------------------------------------------------------------------
+    def intent(
+        self,
+        kind: str = "entry",
+        *,
+        engine: str = "gap_hunter",
+        symbol: str = "ABC",
+        option: bool = False,
+        qty: int = 10,
+        limit: float | None = 20.0,
+        stop: float | None = 19.0,
+        stop_limit: float | None = None,
+        otype: str = "limit",
+        trigger: float | None = None,
+        ttl: int | None = 60,
+        decision_ts: str | None = None,
+        max_loss: float = 200,
+        reason: str = "SETUP",
+        day: dt.date | None = None,
+    ) -> dict[str, Any]:
+        no_prot = kind in ("exit", "flatten") or stop is None
+        prot = None if no_prot else {"stop_price": stop, "stop_limit_price": stop_limit}
+        doc: dict[str, Any] = {
+            "schema": "quantdesk/intent@1",
+            "engine": engine,
+            "account_ref": "live-main",
+            "asset_class": "option" if option else "stock",
+            "symbol": symbol,
+            "occ": OCC if option else None,
+            "side": "buy" if kind == "entry" else "sell",
+            "kind": kind,
+            "order": {
+                "type": otype,
+                "limit_price": limit if otype in ("limit", "stop_limit") else None,
+                "stop_price": trigger if otype in ("stop_limit", "stop") else None,
+                "tif": "day",
+                "ttl_s": ttl,
+            },
+            "qty": qty,
+            "protection": prot,
+            "risk": {
+                "max_loss_usd": max_loss,
+                "decision_price": limit or 20.0,
+                "decision_ts": decision_ts or self.clock().isoformat(),
+            },
+            "reason_code": reason,
+            "created_at": self.clock().isoformat(),
+        }
+        doc["intent_id"] = intent_id(engine, day or self.clock().date(), canonical_json(intent_terms(doc)))
+        return doc
+
+    def fill_sells_when_sleeping(self, symbol: str, kind: str = "limit", price: str | None = None) -> None:
+        """The market takes our working sells of `kind` (at their limit, or at `price`) whenever the gateway waits."""
+
+        def take() -> None:
+            for x in self.b.working(symbol):
+                if x.type == kind and x.side == "sell":
+                    self.b.fill(x.id, price or str(x.limit))
+
+        self.clock.on_sleep.append(take)
+
+    def submit(self, doc: dict[str, Any], engine: str | None = None) -> Any:
+        return self.gw.submit(doc, engine or doc["engine"])
+
+    def trade(self, intent_doc: dict[str, Any]) -> Trade:
+        return self.oms.trades[intent_doc["intent_id"]]
+
+    def entered(self, *, qty: int = 10, fill: bool = True, **kw: Any) -> tuple[dict[str, Any], Trade]:
+        """An armed stock entry, filled completely: the OTO leg is live."""
+        self.quotes.set(kw.get("symbol", "ABC"), "19.99", "20.01")
+        doc = self.intent(qty=qty, **kw)
+        r = self.submit(doc)
+        assert r.status == "accepted", r.codes
+        t = self.trade(doc)
+        if fill:
+            self.b.fill(t.entry_cid, "20.00")
+            self.gw.poll()
+        return doc, t
