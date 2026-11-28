@@ -24,6 +24,7 @@ class ExecutionSecrets(FileSecrets):
     qd_alpaca_live_secret_key: SecretStr
     qd_execution_db_password: SecretStr
     qd_publish_key: SecretStr  # signs execution's calls to quantdesk-api (key id QD_API_KEY_ID)
+    qd_engine_keys: SecretStr  # JSON {key id: {engine, key}}: the engines' machine keys for /v1/* (docs/engine-api.md)
 
 
 @dataclass(frozen=True)
@@ -54,10 +55,6 @@ class Paths:
     @property
     def lock(self) -> Path:
         return self.data / "gateway.lock"
-
-    @property
-    def sockets(self) -> Path:
-        return self.data / "intents"
 
     @property
     def kill_root(self) -> Path:
@@ -96,7 +93,7 @@ class Settings:
             db_host=environ.get("QD_DB_HOST", "postgres"),
             db_name=environ.get("QD_DB_NAME", "quantdesk"),
             db_user=environ.get("QD_DB_USER", "qd_execution"),
-            internal_port=int(environ.get("QD_INTERNAL_PORT", "8000")),
+            internal_port=int(environ.get("QD_PORT", "8000")),
             paths=Paths(Path(environ.get("QD_DATA", "/data")), Path(environ.get("QD_CONTROL", "/control"))),
         )
 

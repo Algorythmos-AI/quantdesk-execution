@@ -29,6 +29,7 @@ from quantdesk_core.config import Environment, Host, base_url_for
 from quantdesk_core.errors import FailClosedError
 
 from quantdesk_execution.broker.base import (
+    RELAY_PATHS,
     BrokerRejected,
     DuplicateOrder,
     RateLimited,
@@ -291,6 +292,11 @@ class AlpacaBroker:
                 return out
             q["page_token"] = str(raw[-1].get("id", ""))
         raise TransportError("PAGING_RUNAWAY")
+
+    def relay(self, path: str, params: dict[str, str]) -> object:
+        if path not in RELAY_PATHS:
+            raise BrokerRejected(None, "not a relayed route")
+        return self._read(path, params)
 
     def calendar(self, start: dt.date, end: dt.date) -> list[dict[str, str]]:
         raw = self._read("/v2/calendar", {"start": start.isoformat(), "end": end.isoformat()})

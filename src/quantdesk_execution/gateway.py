@@ -19,7 +19,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, ClassVar, Protocol
 
 from quantdesk_core import contracts, ledger
 from quantdesk_core.clock import Calendar, ClockError, SkewMonitor, et, is_expiry_day, occ_expiry, to_utc_iso
@@ -35,6 +35,7 @@ from quantdesk_core.ids import (
 )
 from quantdesk_core.safety import AccountPolicy, ArmingError, ArmingRecord, DisarmReason, arming_violations
 
+from quantdesk_execution.broker import statuses
 from quantdesk_execution.broker.base import Broker, TransportError
 from quantdesk_execution.broker.stream import TradeUpdate
 from quantdesk_execution.broker.ticks import to_tick
@@ -54,6 +55,10 @@ from quantdesk_execution.risk.limits import Limits
 from quantdesk_execution.types import Account, AssetClass, BrokerOrder, OrderRequest, Position, StopLoss
 
 STALE_VIEW_S = 10.0
+
+
+class RelayBudgetError(RuntimeError):
+    code = "RELAY_BUDGET"
 
 
 @dataclass
@@ -107,6 +112,7 @@ class Gateway:
         self.arm_source_ok = False
         self._relay_lock = threading.Lock()
         self._relay: dict[str, tuple[dt.datetime, Any]] = {}
+        self._relay_calls: list[dt.datetime] = []
         self.lim: Limits = limits or Limits()
         self.hb = heartbeats or Heartbeats(self.lim.heartbeat_max_s)
         self.kill = KillController(kill_root, oms, page, self.hb)
@@ -595,35 +601,147 @@ class Gateway:
         return Result("accepted", [], {"flat": done, "state": t.state})
 
     # ---- the internal relay for market-data (it may not reach the trading host) ------------------------------------
-    def _cached(self, key: str, ttl_s: float, fetch: Callable[[], Any]) -> Any:
+    RELAY_TTL_S: ClassVar[dict[str, float]] = {
+        "/v2/calendar": 3600.0,
+        "/v2/clock": 1.0,
+        "/v2/options/contracts": 60.0,
+        "/v2/assets": 300.0,
+    }
+    RELAY_PER_MIN = 40  # the relay's share of the account's 200 trading-API calls a minute; the rest is the desk's
+
+    def relay(self, path: str, params: Mapping[str, str]) -> Any:
+        """The broker's body for one relayed read, as given (no key leaves this process). Cached with a short TTL and
+        counted: past RELAY_PER_MIN fresh reads a minute the answer is `RelayBudgetError` (503 to the caller)."""
+        if path not in self.RELAY_TTL_S:
+            raise ValueError("NOT_RELAYED")
+        key = path + "?" + "&".join(f"{k}={v}" for k, v in sorted(params.items()))
         with self._relay_lock:
             hit = self._relay.get(key)
-            if hit is not None and (self.now() - hit[0]).total_seconds() < ttl_s:
+            if hit is not None and (self.now() - hit[0]).total_seconds() < self.RELAY_TTL_S[path]:
                 return hit[1]
-        val = fetch()
+            cut = self.now() - dt.timedelta(minutes=1)
+            self._relay_calls = [t for t in self._relay_calls if t > cut]
+            if len(self._relay_calls) >= self.RELAY_PER_MIN:
+                raise RelayBudgetError("RELAY_BUDGET")
+            self._relay_calls.append(self.now())
+        val = self.b.relay(path, dict(params))
         with self._relay_lock:
             self._relay[key] = (self.now(), val)
         return val
 
-    def relay_calendar(self, start: dt.date, end: dt.date) -> list[dict[str, str]]:
-        """The broker's calendar rows, as given (read-only relay; no key leaves this process). Raises TransportError."""
-        if end < start or (end - start).days > 400:
-            raise ValueError("CALENDAR_RANGE")
-        rows: list[dict[str, str]] = self._cached(f"cal:{start}:{end}", 3600, lambda: self.b.calendar(start, end))
-        return rows
-
-    def relay_clock(self) -> dict[str, Any]:
-        def fetch() -> dict[str, Any]:
-            c = self.b.clock()
+    # ---- what an engine may read about itself --------------------------------------------------------------------
+    def intent_view(self, intent_id: str, engine: str) -> dict[str, Any] | None:
+        with self.lock:
+            doc = self.intents.get(intent_id)
+            if doc is None or doc.get("engine") != engine:
+                return None
+            t = self.oms.trades.get(intent_id)
+            legs = [
+                {
+                    "client_order_id": leg.cid,
+                    "kind": leg.kind,
+                    "state": leg.state.value,
+                    "broker_status": leg.status,
+                    "qty": leg.request.qty,
+                    "filled_qty": leg.filled_qty,
+                    "avg_price": None if leg.avg_price is None else float(leg.avg_price),
+                }
+                for leg in self.oms.s.ob.for_intent(intent_id)
+            ]
             return {
-                "timestamp": c.timestamp.isoformat(),
-                "is_open": c.is_open,
-                "next_open": c.next_open.isoformat(),
-                "next_close": c.next_close.isoformat(),
+                "intent_id": intent_id,
+                "kind": doc["kind"],
+                "state": t.state if t is not None else ("sent" if legs else "received"),
+                "filled_qty": t.filled_qty if t is not None else 0,
+                "avg_entry": None if t is None or t.avg_entry is None else float(t.avg_entry),
+                "held": t.held if t is not None else 0,
+                "legs": legs,
             }
 
-        doc: dict[str, Any] = self._cached("clock", 1.0, fetch)
-        return doc
+    def engine_state(self, engine: str) -> dict[str, Any]:
+        """Everything an engine needs to trade without quantdesk-api: arming, kill, budget, its own positions with
+        broker protection, working orders, last fills, journal and reconcile status. Numbers and codes only."""
+        with self.lock:
+            arm = self.arming
+            kill = self.kill.reading(engine, self.market_halt)
+            trades = self.oms.active(engine)
+            used = sum(((t.avg_entry or t.entry_limit) * (t.held or t.qty) * t.multiplier for t in trades), Decimal(0))
+            budget = arm.budget_for(engine) if arm is not None else Decimal(0)
+            mine = {leg.broker_id for leg in self.oms.s.ob.legs.values() if leg.engine == engine and leg.broker_id}
+            stop_ids = {t.stop_broker_id for t in trades if t.stop_broker_id}
+            positions = []
+            for t in trades:
+                if t.held <= 0:
+                    continue
+                stop = next((o for o in self.open_orders if o.id == t.stop_broker_id), None)
+                protected = stop is not None and statuses.is_resting_protection(stop) and stop.remaining >= t.held
+                positions.append(
+                    {
+                        "intent_id": t.trade_id,
+                        "asset_class": str(t.asset_class),
+                        "symbol": t.underlying,
+                        "occ": t.symbol if t.option else None,
+                        "qty": t.held,
+                        "avg_price": None if t.avg_entry is None else float(t.avg_entry),
+                        "stop_price": float(t.stop_price),
+                        "protected_at_broker": protected,
+                        "stop_order_ids": [t.stop_broker_id] if t.stop_broker_id else [],
+                    }
+                )
+            working = []
+            for o in self.open_orders:
+                if (o.id in mine or o.id in stop_ids) and statuses.can_fill(o.status):
+                    cid = self.oms.s.ob.by_broker_id.get(o.id)
+                    leg = self.oms.s.ob.legs.get(cid) if cid else None
+                    working.append(
+                        {
+                            "client_order_id": cid,
+                            "broker_order_id": o.id,
+                            "kind": leg.kind if leg is not None else "protect",
+                            "side": o.side,
+                            "type": o.type,
+                            "qty": o.qty,
+                            "filled_qty": o.filled_qty,
+                            "limit_price": None if o.limit_price is None else float(o.limit_price),
+                            "stop_price": None if o.stop_price is None else float(o.stop_price),
+                            "broker_status": o.status,
+                        }
+                    )
+            fills = [
+                {
+                    "client_order_id": leg.cid,
+                    "kind": leg.kind,
+                    "filled_qty": leg.filled_qty,
+                    "avg_price": float(leg.avg_price) if leg.avg_price is not None else None,
+                }
+                for leg in self.oms.s.ob.legs.values()
+                if leg.engine == engine and leg.filled_qty
+            ][-20:]
+            return {
+                "schema": "quantdesk-execution/engine_state@1",
+                "as_of": to_utc_iso(self.now()),
+                "engine": engine,
+                "armed": self.armed() and budget > 0,
+                "arm_expires_at": to_utc_iso(arm.expires_at) if arm is not None else None,
+                "disarmed_codes": sorted(self.disarmed),
+                "kill_state": int(kill.state) if kill.state is not None else None,
+                "kill_unreadable": kill.unreadable,
+                "budget_usd": float(budget),
+                "used_usd": float(used),
+                "left_usd": float(budget - used),
+                "positions": positions,
+                "working_orders": working,
+                "last_fills": fills,
+                "ledger_ok": self.j.healthy,
+                "reconcile": self.reconcile_state(),
+            }
+
+    def reconcile_state(self) -> dict[str, Any]:
+        return {
+            "clean": self.reconcile_clean,
+            "codes": list(self.reconcile_codes),
+            "as_of": to_utc_iso(self.last_view) if self.last_view is not None else None,
+        }
 
     # ---- health --------------------------------------------------------------------------------------------------
     def health_doc(self, version: str) -> dict[str, Any]:

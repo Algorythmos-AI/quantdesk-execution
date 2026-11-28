@@ -69,7 +69,7 @@ def main(argv: list[str]) -> int:
         from quantdesk_core.config import Environment
 
         from quantdesk_execution.broker.stream import TradeUpdatesStream
-        from quantdesk_execution.intent_server import IntentServer
+        from quantdesk_execution.http_api import EngineKeys, Server
 
         stop = threading.Event()
         signal.signal(signal.SIGTERM, lambda *_: stop.set())
@@ -81,7 +81,7 @@ def main(argv: list[str]) -> int:
             on_state=gw.on_stream_state,
         )
         threading.Thread(target=stream.run, args=(stop,), name="trade-updates", daemon=True).start()
-        srv = IntentServer(gw, settings.paths.sockets, settings.engines, __version__, settings.internal_port)
+        srv = Server(gw, EngineKeys.parse(secrets.qd_engine_keys), __version__, settings.internal_port)
         srv.start()
         while not stop.is_set():
             try:

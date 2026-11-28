@@ -25,6 +25,8 @@ from typing import Protocol
 
 from quantdesk_execution.types import Account, BrokerClock, BrokerOrder, Fill, OrderRequest, Position
 
+RELAY_PATHS = ("/v2/calendar", "/v2/clock", "/v2/options/contracts", "/v2/assets")
+
 
 class BrokerError(Exception):
     """Base for broker errors. `code` is a fixed reason code, safe to log."""
@@ -93,6 +95,10 @@ class Broker(Protocol):
         ...
 
     def do_not_exercise(self, contract: str) -> None: ...
+
+    def relay(self, path: str, params: dict[str, str]) -> object:
+        """A read of one of the routes market-data needs and may not reach itself (`RELAY_PATHS`), as given."""
+        ...
 
     def calendar(self, start: dt.date, end: dt.date) -> list[dict[str, str]]:
         """The broker's session rows `{date, open, close}` (HH:MM, New York) for [start, end]."""
