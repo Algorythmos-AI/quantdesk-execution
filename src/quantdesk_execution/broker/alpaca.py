@@ -292,6 +292,17 @@ class AlpacaBroker:
             q["page_token"] = str(raw[-1].get("id", ""))
         raise TransportError("PAGING_RUNAWAY")
 
+    def calendar(self, start: dt.date, end: dt.date) -> list[dict[str, str]]:
+        raw = self._read("/v2/calendar", {"start": start.isoformat(), "end": end.isoformat()})
+        if not isinstance(raw, list):
+            raise TransportError("BAD_CALENDAR")
+        out = []
+        for r in raw:
+            if not isinstance(r, Mapping) or not all(isinstance(r.get(k), str) for k in ("date", "open", "close")):
+                raise TransportError("BAD_CALENDAR")
+            out.append({"date": r["date"], "open": r["open"][:5], "close": r["close"][:5]})
+        return out
+
     # ---- sends (never retried) -----------------------------------------------------------------------------------
     def _send(self, method: str, path: str, body: Mapping[str, Any] | None = None) -> httpx.Response:
         try:

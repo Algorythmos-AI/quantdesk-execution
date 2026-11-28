@@ -81,7 +81,7 @@ def main(argv: list[str]) -> int:
             on_state=gw.on_stream_state,
         )
         threading.Thread(target=stream.run, args=(stop,), name="trade-updates", daemon=True).start()
-        srv = IntentServer(gw, settings.paths.sockets, settings.engines, __version__, settings.health_port)
+        srv = IntentServer(gw, settings.paths.sockets, settings.engines, __version__, settings.internal_port)
         srv.start()
         while not stop.is_set():
             try:

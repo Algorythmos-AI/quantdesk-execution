@@ -94,6 +94,8 @@ def _quote_codes(ask: EntryAsk, ctx: EntryContext, lim: Limits) -> list[str]:
         out.append("QUOTE_BEFORE_OPEN")  # M7: the gap at the open is priced on a quote from the session
     if q.halted:
         out.append("HALTED")
+    if not q.usable:
+        out.append("QUOTE_NOT_USABLE")
     if q.bid <= 0 or q.ask <= 0 or q.ask <= q.bid:
         out.append("QUOTE_CROSSED_OR_LOCKED")
         return out

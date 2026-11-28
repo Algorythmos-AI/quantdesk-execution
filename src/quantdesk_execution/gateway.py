@@ -3,7 +3,7 @@
 Every public method takes `self.lock`, so an intent and a poll never interleave. One gateway process runs per
 account (the lease, H2, and a host-local process lock).
 
-Arming (plan section 4). The owner's arm record is read from the control folder. It is accepted only when every
+Arming (plan section 4). The owner's arm record is read from quantdesk-api (`GET /control/state`, `arm_source`). It is accepted only when every
 pre-arm check passes: the journal chain verifies, no end-of-day reconcile block exists, the vendored contracts match
 their lock and core's, the lease is held, reconciliation is clean, the calendar covers today, and the broker account
 is the one the record names. Each later poll re-checks the account and the window. Any of these DISARMS for the rest
@@ -14,7 +14,6 @@ contract-hash mismatch. Disarmed means close and cancel only; exits and protecti
 from __future__ import annotations
 
 import datetime as dt
-import json
 import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -26,7 +25,14 @@ from quantdesk_core import contracts, ledger
 from quantdesk_core.clock import Calendar, ClockError, SkewMonitor, et, is_expiry_day, occ_expiry, to_utc_iso
 from quantdesk_core.config import Environment
 from quantdesk_core.errors import FailClosedError
-from quantdesk_core.ids import IdError, client_order_id, compare_terms, parse_intent_id, verify_intent_id
+from quantdesk_core.ids import (
+    IdError,
+    canonical_json,
+    client_order_id,
+    compare_terms,
+    parse_intent_id,
+    verify_intent_id,
+)
 from quantdesk_core.safety import AccountPolicy, ArmingError, ArmingRecord, DisarmReason, arming_violations
 
 from quantdesk_execution.broker.base import Broker, TransportError
@@ -83,7 +89,7 @@ class Gateway:
         engines: tuple[str, ...],
         data_dir: Path,
         kill_root: Path,
-        arm_file: Path,
+        arm_source: Callable[[], Mapping[str, Any] | None],
         latches: Latches,
         page: Callable[[str], None],
         now: Callable[[], dt.datetime],
@@ -91,10 +97,16 @@ class Gateway:
         heartbeats: Heartbeats | None = None,
         skew: SkewMonitor | None = None,
         contracts_ok: Callable[[], bool] | None = None,
+        report_disarm: Callable[[Mapping[str, Any]], bool] | None = None,
+        arrival: Callable[[str, str | None, str | None], bool] | None = None,
     ) -> None:
         self.b, self.oms, self.j, self.lease, self.quotes, self.market = broker, oms, journal, lease, quotes, market
         self.policy, self.account_ref, self.engines = policy, account_ref, engines
-        self.data_dir, self.arm_file, self.latches, self.page, self.now = data_dir, arm_file, latches, page, now
+        self.data_dir, self.arm_source, self.latches, self.page, self.now = data_dir, arm_source, latches, page, now
+        self.report_disarm, self.arrival = report_disarm, arrival
+        self.arm_source_ok = False
+        self._relay_lock = threading.Lock()
+        self._relay: dict[str, tuple[dt.datetime, Any]] = {}
         self.lim: Limits = limits or Limits()
         self.hb = heartbeats or Heartbeats(self.lim.heartbeat_max_s)
         self.kill = KillController(kill_root, oms, page, self.hb)
@@ -145,19 +157,20 @@ class Gateway:
             self.disarmed[code] = to_utc_iso(self.now())
             self._marker(False)
             self.page(f"DISARMED_{code}")
+            rec = {
+                "schema": "quantdesk/control@1",
+                "type": "disarm",
+                "account_ref": self.account_ref,
+                "reason_code": code if code in DisarmReason.__members__ else "OWNER",
+                "actor": "execution",
+                "ts": to_utc_iso(self.now()),
+            }
             try:
-                self.j.append(
-                    {
-                        "schema": "quantdesk/control@1",
-                        "type": "disarm",
-                        "account_ref": self.account_ref,
-                        "reason_code": code if code in DisarmReason.__members__ else "OWNER",
-                        "actor": "execution",
-                        "ts": to_utc_iso(self.now()),
-                    }
-                )
+                self.j.append(rec)
             except JournalError:
                 pass
+            if self.report_disarm is not None and not self.report_disarm(rec):
+                self._page_once("DISARM_REPORT_FAILED")  # the api shows armed until it hears; the gateway is not
 
     def _marker(self, on: bool) -> None:
         p = self.data_dir / "armed"
@@ -194,15 +207,24 @@ class Gateway:
 
     def _read_arm(self, account: Account | None) -> None:
         try:
-            raw = self.arm_file.read_text(encoding="utf-8") if self.arm_file.exists() else None
-        except OSError:
-            raw = None
-        if raw is None or raw == self.arm_seen:
+            doc = self.arm_source()
+        except Exception:  # noqa: BLE001 — an arming source that cannot be read arms nothing: entries off
+            self.arm_source_ok = False
+            self._page_once("ARM_SOURCE_UNREACHABLE")
+            return
+        self.arm_source_ok = True
+        if doc is None:
+            if self.arming is not None:  # the owner disarmed through the api (or the window ended there)
+                self.arming = None
+                self._marker(False)
+            return
+        raw = canonical_json(dict(doc))
+        if raw == self.arm_seen:
             return
         self.arm_seen = raw
         try:
-            rec = ArmingRecord.from_dict(json.loads(raw))
-        except (ValueError, ArmingError):
+            rec = ArmingRecord.from_dict(doc)
+        except ArmingError:
             self.arm_refused = ["ARM_INVALID"]
             self._page_once("ARM_REFUSED")
             return
@@ -214,7 +236,7 @@ class Gateway:
             self.page("ARM_REFUSED")
             return
         try:
-            self.j.append(json.loads(raw))
+            self.j.append(dict(doc))
         except JournalError:
             self.arm_refused = ["JOURNAL_FAILURE"]
             return
@@ -426,9 +448,14 @@ class Gateway:
             if entry:
                 return Result("refused", ["JOURNAL_FAILURE"])  # H4: entries stop; exits still go out
         self.intents[intent["intent_id"]] = intent
-        if entry:
-            return self._entry(intent)
-        return self._manage(intent)
+        res = self._entry(intent) if entry else self._manage(intent)
+        if res.status == "accepted" and self.arrival is not None:
+            occ = intent["occ"]
+            try:
+                self.arrival(intent["intent_id"], None if occ else intent["symbol"], occ)
+            except Exception:  # noqa: BLE001 — a TCA mark never affects an order
+                self._page_once("ARRIVAL_MARK_FAILED")
+        return res
 
     def _symbol(self, intent: Mapping[str, Any]) -> str:
         return str(intent["occ"] if intent["asset_class"] == "option" else intent["symbol"])
@@ -463,7 +490,7 @@ class Gateway:
         ctx = guard.EntryContext(
             now=self.now(),
             arming=self.arming,
-            disarmed_codes=list(self.disarmed),
+            disarmed_codes=[*self.disarmed, *([] if self.arm_source_ok else ["ARM_SOURCE_UNREACHABLE"])],
             account=account,
             env=Environment.LIVE,
             policy=self.policy,
@@ -566,6 +593,37 @@ class Gateway:
         except Exception as e:  # noqa: BLE001 — an exit that could not run is retried by the engine; never a crash
             return Result("refused", [getattr(e, "code", "EXIT_FAILED")])
         return Result("accepted", [], {"flat": done, "state": t.state})
+
+    # ---- the internal relay for market-data (it may not reach the trading host) ------------------------------------
+    def _cached(self, key: str, ttl_s: float, fetch: Callable[[], Any]) -> Any:
+        with self._relay_lock:
+            hit = self._relay.get(key)
+            if hit is not None and (self.now() - hit[0]).total_seconds() < ttl_s:
+                return hit[1]
+        val = fetch()
+        with self._relay_lock:
+            self._relay[key] = (self.now(), val)
+        return val
+
+    def relay_calendar(self, start: dt.date, end: dt.date) -> list[dict[str, str]]:
+        """The broker's calendar rows, as given (read-only relay; no key leaves this process). Raises TransportError."""
+        if end < start or (end - start).days > 400:
+            raise ValueError("CALENDAR_RANGE")
+        rows: list[dict[str, str]] = self._cached(f"cal:{start}:{end}", 3600, lambda: self.b.calendar(start, end))
+        return rows
+
+    def relay_clock(self) -> dict[str, Any]:
+        def fetch() -> dict[str, Any]:
+            c = self.b.clock()
+            return {
+                "timestamp": c.timestamp.isoformat(),
+                "is_open": c.is_open,
+                "next_open": c.next_open.isoformat(),
+                "next_close": c.next_close.isoformat(),
+            }
+
+        doc: dict[str, Any] = self._cached("clock", 1.0, fetch)
+        return doc
 
     # ---- health --------------------------------------------------------------------------------------------------
     def health_doc(self, version: str) -> dict[str, Any]:

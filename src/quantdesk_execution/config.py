@@ -23,6 +23,7 @@ class ExecutionSecrets(FileSecrets):
     qd_alpaca_live_key_id: SecretStr
     qd_alpaca_live_secret_key: SecretStr
     qd_execution_db_password: SecretStr
+    qd_publish_key: SecretStr  # signs execution's calls to quantdesk-api (key id QD_API_KEY_ID)
 
 
 @dataclass(frozen=True)
@@ -60,15 +61,13 @@ class Paths:
 
     @property
     def kill_root(self) -> Path:
-        return self.control / "kill"
-
-    @property
-    def arm_file(self) -> Path:
-        return self.control / "arm.json"
+        """Core's kill files: `<control>/ROOT` and `<control>/<engine>`, written by quantdesk-api."""
+        return self.control
 
     @property
     def account_policy(self) -> Path:
-        return self.control / "accounts.json"
+        """The owner's account allow/deny file (core `AccountPolicy`), placed by the owner on the host."""
+        return self.data / "policy" / "accounts.json"
 
 
 @dataclass(frozen=True)
@@ -77,10 +76,12 @@ class Settings:
     engines: tuple[str, ...]
     holder: str
     market_data_url: str
+    api_url: str
+    api_key_id: str
     db_host: str
     db_name: str
     db_user: str
-    health_port: int
+    internal_port: int
     paths: Paths
 
     @classmethod
@@ -89,11 +90,13 @@ class Settings:
             account_ref=environ.get("QD_ACCOUNT_REF", "live-main"),
             engines=tuple(e for e in environ.get("QD_ENGINES", "gap_hunter,options_clone").split(",") if e),
             holder=environ.get("QD_HOLDER", "execution"),
-            market_data_url=environ.get("QD_MARKET_DATA_URL", "http://market-data:8200"),
+            market_data_url=environ.get("QD_MARKET_DATA_URL", "http://market-data:8081"),
+            api_url=environ.get("QD_API_URL", "http://api:8000"),
+            api_key_id=environ.get("QD_API_KEY_ID", "gateway-1"),
             db_host=environ.get("QD_DB_HOST", "postgres"),
             db_name=environ.get("QD_DB_NAME", "quantdesk"),
             db_user=environ.get("QD_DB_USER", "qd_execution"),
-            health_port=int(environ.get("QD_HEALTH_PORT", "8100")),
+            internal_port=int(environ.get("QD_INTERNAL_PORT", "8000")),
             paths=Paths(Path(environ.get("QD_DATA", "/data")), Path(environ.get("QD_CONTROL", "/control"))),
         )
 

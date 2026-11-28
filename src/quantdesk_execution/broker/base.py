@@ -94,6 +94,10 @@ class Broker(Protocol):
 
     def do_not_exercise(self, contract: str) -> None: ...
 
+    def calendar(self, start: dt.date, end: dt.date) -> list[dict[str, str]]:
+        """The broker's session rows `{date, open, close}` (HH:MM, New York) for [start, end]."""
+        ...
+
 
 def by_client_id(orders: Sequence[BrokerOrder]) -> dict[str, BrokerOrder]:
     return {o.client_order_id: o for o in orders}

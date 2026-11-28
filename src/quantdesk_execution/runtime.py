@@ -9,10 +9,12 @@ import sys
 from typing import Any
 
 from quantdesk_core.alerts import Alerts, Pager
+from quantdesk_core.clock import Calendar
 from quantdesk_core.config import Environment
 from quantdesk_core.safety import AccountPolicy, live_flag_from
 
 from quantdesk_execution import __version__
+from quantdesk_execution.api_client import ApiClient
 from quantdesk_execution.broker.alpaca import AlpacaBroker
 from quantdesk_execution.config import ExecutionSecrets, Settings
 from quantdesk_execution.gateway import Gateway
@@ -34,6 +36,24 @@ def log(event: str, **fields: Any) -> None:
 
 def utcnow() -> dt.datetime:
     return dt.datetime.now(dt.UTC)
+
+
+class BrokerMarket:
+    """The calendar from the broker (the trading host is execution's own egress), halts from market-data."""
+
+    def __init__(self, broker: AlpacaBroker, md: MarketData, now: Any) -> None:
+        self.b, self.md, self.now = broker, md, now
+
+    def market_halt(self) -> bool:
+        return self.md.market_halt()
+
+    def calendar(self) -> Calendar | None:
+        today = self.now().date()
+        start, end = today - dt.timedelta(days=10), today + dt.timedelta(days=45)
+        try:
+            return Calendar(self.b.calendar(start, end), start, end)
+        except Exception:  # noqa: BLE001 — no calendar is no entries (M4), never a weekday guess
+            return None
 
 
 def build(settings: Settings, environ: dict[str, str]) -> tuple[Gateway, AlpacaBroker, ExecutionSecrets]:
@@ -70,6 +90,7 @@ def build(settings: Settings, environ: dict[str, str]) -> tuple[Gateway, AlpacaB
     lease = Lease(PostgresLeaseStore(connect), settings.account_ref, settings.holder)
     sender = Sender(broker, outbox, lease, page=page)
     md = MarketData(settings.market_data_url)
+    api = ApiClient(settings.api_url, settings.api_key_id, secrets.qd_publish_key)
     oms = OMS(sender, TradeStore(p.trades), md, now=utcnow, page=page)
     gw = Gateway(
         broker=broker,
@@ -77,13 +98,15 @@ def build(settings: Settings, environ: dict[str, str]) -> tuple[Gateway, AlpacaB
         journal=journal,
         lease=lease,
         quotes=md,
-        market=md,
+        market=BrokerMarket(broker, md, utcnow),
         policy=AccountPolicy.from_file(p.account_policy),
         account_ref=settings.account_ref,
         engines=settings.engines,
         data_dir=p.data,
         kill_root=p.kill_root,
-        arm_file=p.arm_file,
+        arm_source=lambda: api.arm_record(settings.account_ref),
+        report_disarm=api.report_disarm,
+        arrival=md.arrival,
         latches=Latches(p.latches),
         page=page,
         now=utcnow,

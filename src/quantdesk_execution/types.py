@@ -152,6 +152,7 @@ class Quote:
     ts: dt.datetime
     feed: str
     halted: bool = False
+    usable: bool = True  # market-data's own "fit to enter on" flag; anything else refuses an entry
 
     @property
     def mid(self) -> Decimal:

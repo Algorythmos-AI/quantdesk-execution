@@ -1,0 +1,78 @@
+"""quantdesk-api, as execution uses it (that repo's control and ingest contracts).
+
+    GET  /control/state   the owner's arming, as the api's audit chain holds it: `arms[]` of
+                          `{account_ref, armed, record, seq}`. Execution arms only from a record with `armed: true`.
+    POST /ingest/disarm   execution's own disarms (a latch, a journal failure, ...), a control@1 `disarm` record.
+
+Machine auth is core's: `x-qd-timestamp`, `x-qd-key-id`, `x-qd-signature` = HMAC-SHA256 over `<ts>.<body>`. A GET
+has no body and signs its request line `GET <path>[?<query>]`. The key is the secret file `qd_publish_key`; its id
+(`QD_API_KEY_ID`, default `gateway-1`) is scoped by the api to execution's documents and the control read.
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable, Mapping
+from typing import Any
+
+import httpx
+from pydantic import SecretStr
+from quantdesk_core.ids import canonical_json
+from quantdesk_core.publish import KEY_HEADER, SIG_HEADER, TS_HEADER, sign
+
+
+class ApiError(RuntimeError):
+    code = "API_UNREACHABLE"
+
+
+class ApiClient:
+    def __init__(
+        self,
+        base: str,
+        key_id: str,
+        key: SecretStr,
+        *,
+        transport: httpx.BaseTransport | None = None,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
+        self._c = httpx.Client(
+            base_url=base, timeout=httpx.Timeout(3.0), follow_redirects=False, transport=transport, trust_env=False
+        )
+        self.key_id, self._key, self._clock = key_id, key, clock
+
+    def _headers(self, signed: bytes) -> dict[str, str]:
+        ts = int(self._clock())
+        return {TS_HEADER: str(ts), KEY_HEADER: self.key_id, SIG_HEADER: sign(signed, self._key, ts)}
+
+    def control_state(self) -> dict[str, Any]:
+        path = "/control/state"
+        try:
+            r = self._c.get(path, headers=self._headers(f"GET {path}".encode()))
+        except httpx.HTTPError as e:
+            raise ApiError("API_UNREACHABLE") from e
+        if r.status_code != 200:
+            raise ApiError(f"API_HTTP_{r.status_code}")
+        doc = r.json()
+        if not isinstance(doc, dict):
+            raise ApiError("API_SHAPE")
+        return doc
+
+    def arm_record(self, account_ref: str) -> Mapping[str, Any] | None:
+        """The arm record for `account_ref` when the api says it is armed; None when it is not. Raises ApiError."""
+        for a in self.control_state().get("arms", []):
+            if isinstance(a, dict) and a.get("account_ref") == account_ref:
+                rec = a.get("record")
+                return rec if a.get("armed") is True and isinstance(rec, dict) else None
+        return None
+
+    def report_disarm(self, record: Mapping[str, Any]) -> bool:
+        body = canonical_json(dict(record)).encode()
+        try:
+            r = self._c.post(
+                "/ingest/disarm",
+                content=body,
+                headers={**self._headers(body), "Content-Type": "application/json"},
+            )
+        except httpx.HTTPError:
+            return False
+        return r.status_code == 200
