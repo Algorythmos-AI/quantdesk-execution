@@ -170,14 +170,24 @@ def test_m3_fill_activities_are_paged_to_the_end() -> None:
             }
             for i in range(100)
         ],
-        [],
+        [
+            {
+                "id": "a100",
+                "order_id": "o",
+                "symbol": "ABC",
+                "side": "buy",
+                "qty": "1",
+                "price": "20",
+                "transaction_time": "2026-12-01T15:00:00Z",
+            }
+        ],
     ]
 
     def h(req: httpx.Request) -> httpx.Response:
         assert req.url.path == "/v2/account/activities/FILL"
         return httpx.Response(200, json=pages.pop(0))
 
-    assert len(broker(h).fills(dt.date(2026, 12, 1))) == 100
+    assert len(broker(h).fills(dt.date(2026, 12, 1))) == 101
 
 
 # ---- M4: the calendar --------------------------------------------------------------------------------------------

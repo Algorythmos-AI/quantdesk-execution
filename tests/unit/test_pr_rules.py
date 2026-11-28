@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import re
 from decimal import Decimal
 from pathlib import Path
 
@@ -191,6 +192,7 @@ def test_pr637_pages_carry_no_symbol_price_or_account(tmp_path: Path) -> None:
     r.b.pos["XYZ"] = [5, Decimal(10), r.b.pos["ABC"][2]]
     r.gw.poll()
     assert r.pages
-    for code in r.pages:
+    for code in r.pages:  # a page is a fixed reason code, never text built from orders or positions
+        assert re.fullmatch(r"[A-Z0-9_]{2,40}", code), code
         title, msg = render("QD execution", f"execution: {code.lower()}")
-        assert is_page_safe(title) and is_page_safe(msg) and "ABC" not in msg and "XYZ" not in msg
+        assert is_page_safe(title) and is_page_safe(msg)

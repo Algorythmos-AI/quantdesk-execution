@@ -3,9 +3,14 @@ per-engine intent sockets, and the calendar and clock relay."""
 
 from __future__ import annotations
 
+import contextlib
 import http.client
 import json
 import socket
+import socketserver
+import threading
+import time
+from collections.abc import Iterator
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -17,7 +22,7 @@ from quantdesk_core.publish import sign
 
 from doubles.rig import Rig
 from quantdesk_execution.api_client import ApiClient
-from quantdesk_execution.intent_server import IntentServer, _handler, _UnixHTTPServer
+from quantdesk_execution.http_api import EngineKeys, handler
 from quantdesk_execution.quotes import MarketData
 
 
@@ -120,47 +125,121 @@ def test_market_data_quotes_fail_closed_on_unknown_halts_and_unusable_quotes() -
     assert md.arrival("qd-x", "ABC", None) is True
 
 
-def test_each_engine_has_its_own_socket_and_cannot_post_as_another(tmp_path: Path) -> None:
-    r = Rig(tmp_path)
-    r.arm()
-    r.quotes.set("ABC", "19.99", "20.01")
-    sock_dir = Path("/tmp") / f"qd-{abs(hash(tmp_path)) % 10**8}"  # AF_UNIX paths are short
-    srv = IntentServer(r.gw, sock_dir, r.engines, "0.1.0", None)
-    srv.start()
-    try:
-        gh, oc = str(sock_dir / "gap_hunter" / "intents.sock"), str(sock_dir / "options_clone" / "intents.sock")
-        assert _call(gh, "POST", "/v1/heartbeat", {})[0] == 200
-        code, ans = _call(oc, "POST", "/v1/intents", r.intent())  # a gap_hunter intent on the clone's socket
-        assert code == 200 and ans["codes"] == ["ENGINE_NOT_AUTHENTICATED"]
-        code, ans = _call(gh, "POST", "/v1/intents", r.intent())
-        assert ans["status"] == "accepted"
-        assert _call(gh, "GET", "/health")[1]["schema"] == "quantdesk/health@1"
-    finally:
-        srv.stop()
-        for p in sorted(sock_dir.rglob("*"), reverse=True):
-            p.unlink() if p.is_file() or p.is_socket() else p.rmdir()
-        sock_dir.rmdir()
+class _UnixHTTPServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+    """The API's handler on a Unix socket: the tests block every TCP connect, and the handler is transport-blind."""
+
+    daemon_threads = True
+
+    def get_request(self) -> tuple[socket.socket, Any]:
+        req, _ = super().get_request()
+        return req, ("test", 0)
 
 
-def test_the_internal_listener_relays_calendar_and_clock_and_takes_no_post(tmp_path: Path) -> None:
-    r = Rig(tmp_path)
-    path = f"/tmp/qd-int-{abs(hash(tmp_path)) % 10**8}.sock"
-    srv = _UnixHTTPServer(path, _handler(r.gw, None, "0.1.0"))
-    import threading
+KEYS = EngineKeys({"gh-1": ("gap_hunter", SecretStr("k-gh")), "oc-1": ("options_clone", SecretStr("k-oc"))})
 
+
+@contextlib.contextmanager
+def served(r: Rig) -> Iterator[str]:
+    path = f"/tmp/qd-api-{abs(hash(r.tmp)) % 10**8}.sock"
+    srv = _UnixHTTPServer(path, handler(r.gw, KEYS, "0.1.0"))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:
-        code, rows = _call(path, "GET", "/calendar?start=2026-12-21&end=2026-12-26")
-        assert code == 200 and [x["date"] for x in rows] == ["2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24"]
-        assert rows[-1]["close"] == "13:00"
-        code, clock = _call(path, "GET", "/clock")
-        assert code == 200 and set(clock) == {"timestamp", "is_open", "next_open", "next_close"}
-        assert _call(path, "GET", "/calendar?start=bad")[0] == 400
-        assert _call(path, "POST", "/v1/intents", r.intent())[0] == 405
-        r.b.fail_reads = 99
-        r.gw._relay.clear()
-        assert _call(path, "GET", "/calendar?start=2026-12-01&end=2026-12-02")[0] == 503
+        yield path
     finally:
         srv.shutdown()
         srv.server_close()
         Path(path).unlink(missing_ok=True)
+
+
+def signed(path: str, method: str, url: str, kid: str | None, body: Any = None) -> tuple[int, Any]:
+    raw = b"" if body is None else json.dumps(body).encode()
+    ts = int(time.time())
+    headers = {"Content-Type": "application/json"}
+    if kid is not None:
+        key = KEYS.by_id[kid][1]
+        what = raw if method == "POST" else f"GET {url}".encode()
+        headers |= {"x-qd-timestamp": str(ts), "x-qd-key-id": kid, "x-qd-signature": sign(what, key, ts)}
+    c = UnixConn(path)
+    c.request(method, url, body=raw if method == "POST" else None, headers=headers)
+    resp = c.getresponse()
+    return resp.status, json.loads(resp.read())
+
+
+def test_the_engine_api_authenticates_by_key_and_maps_answers_to_status_codes(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    r.quotes.set("ABC", "19.99", "20.01")
+    with served(r) as p:
+        doc = r.intent()
+        assert signed(p, "POST", "/v1/intents", None, doc)[0] == 401
+        assert signed(p, "POST", "/v1/intents", "oc-1", doc)[1]["codes"] == ["ENGINE_NOT_AUTHENTICATED"]
+        code, ans = signed(p, "POST", "/v1/intents", "gh-1", doc)
+        assert code == 202 and ans["status"] == "accepted"
+        again = {**doc, "created_at": "2026-12-01T10:30:05-05:00"}
+        assert signed(p, "POST", "/v1/intents", "gh-1", again)[0] == 200
+        bad = {**doc, "qty": 3}
+        assert signed(p, "POST", "/v1/intents", "gh-1", bad)[0] == 409
+        refused = r.intent(symbol="XYZ", limit=10.0, stop=9.5)  # no quote for XYZ
+        code, ans = signed(p, "POST", "/v1/intents", "gh-1", refused)
+        assert code == 422 and "QUOTE_MISSING" in ans["codes"]
+        assert signed(p, "POST", "/v1/heartbeat", "gh-1", {})[0] == 200
+        code, view = signed(p, "GET", f"/v1/intents/{doc['intent_id']}", "gh-1")
+        assert code == 200 and view["state"] == "entering" and view["legs"][0]["client_order_id"].endswith("-e0")
+        assert signed(p, "GET", f"/v1/intents/{doc['intent_id']}", "oc-1")[0] == 404
+        assert signed(p, "GET", "/v1/state/options_clone", "gh-1")[0] == 403
+
+
+def test_a_replayed_post_is_refused(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    with served(r) as p:
+        ts = int(time.time())
+        raw = b"{}"
+        h = {
+            "x-qd-timestamp": str(ts),
+            "x-qd-key-id": "gh-1",
+            "x-qd-signature": sign(raw, KEYS.by_id["gh-1"][1], ts),
+            "Content-Type": "application/json",
+        }
+        out = []
+        for _ in range(2):
+            c = UnixConn(p)
+            c.request("POST", "/v1/heartbeat", body=raw, headers=h)
+            out.append(c.getresponse().status)
+        assert out == [200, 401]
+
+
+def test_the_engine_state_holds_everything_an_engine_needs_to_trade(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    _, t = r.entered()
+    with served(r) as p:
+        code, st = signed(p, "GET", "/v1/state/gap_hunter", "gh-1")
+    assert code == 200 and st["armed"] and st["kill_state"] is None and st["ledger_ok"]
+    (pos,) = st["positions"]
+    assert pos["qty"] == 10 and pos["protected_at_broker"] and pos["stop_order_ids"] == [t.stop_broker_id]
+    assert st["budget_usd"] == 5000 and st["left_usd"] == 4800 and st["reconcile"]["clean"]
+    assert any(w["broker_order_id"] == t.stop_broker_id for w in st["working_orders"])
+
+
+def test_the_relays_serve_the_broker_bodies_cached_and_within_a_budget(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    with served(r) as p:
+        code, rows = signed(p, "GET", "/calendar?start=2026-12-21&end=2026-12-26", None)
+        assert code == 200 and [x["date"] for x in rows] == ["2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24"]
+        assert signed(p, "GET", "/calendar?start=2026-12-21&end=2026-12-26", None)[0] == 200
+        assert len([x for x in r.b.relayed if x[0] == "/v2/calendar"]) == 1  # cached
+        assert set(signed(p, "GET", "/clock", None)[1]) == {"timestamp", "is_open", "next_open", "next_close"}
+        code, body = signed(p, "GET", "/option/contracts/ABC?expiration_date=2026-12-04&evil=1", None)
+        assert code == 200 and body["option_contracts"]
+        assert r.b.relayed[-1] == (
+            "/v2/options/contracts",
+            {"underlying_symbols": "ABC", "expiration_date": "2026-12-04"},
+        )
+        assert signed(p, "GET", "/assets?status=active&asset_class=us_equity", None)[0] == 200
+        assert signed(p, "GET", "/calendar?start=bad", None)[0] == 400
+        assert signed(p, "POST", "/calendar", None, {})[0] == 405
+        r.gw.RELAY_PER_MIN = len(r.gw._relay_calls)
+        assert signed(p, "GET", "/assets?status=inactive", None)[1]["codes"] == ["RELAY_BUDGET"]
+        r.gw.RELAY_PER_MIN = 40
+        r.b.fail_reads = 99
+        assert signed(p, "GET", "/assets?status=x", None)[0] == 503

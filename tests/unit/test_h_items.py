@@ -36,7 +36,7 @@ def test_h1_no_stop_is_sent_while_the_cancel_of_the_buy_is_unconfirmed(tmp_path:
     r.b.slow_cancel = True
     r.b.fill(t.entry_cid, "20.00", qty=4)
     r.gw.poll()
-    assert not [c for c in r.b.placed if "-p" in c]  # a stop now would be refused as a wash trade (403)
+    assert not [c for c in r.outbox.legs if "-p" in c]  # a stop now would be refused as a wash trade (403)
     assert r.b.rec(t.entry_cid).status == "partially_filled"
     r.b.settle()
     r.gw.poll()
@@ -95,7 +95,7 @@ def test_h3_a_duplicate_intent_id_with_different_terms_is_refused(tmp_path: Path
     bad = {**doc, "qty": 11}
     bad["intent_id"] = doc["intent_id"]
     res = r.submit(bad)
-    assert (res.status == "refused" and res.codes == ["INTENT_INVALID"]) or "ID_TERMS_MISMATCH" in res.codes
+    assert res.status == "refused" and res.codes in (["ID_TERMS_MISMATCH"], ["DUPLICATE_TERMS_DIFFER"])
     assert len(r.b.placed) == 1
 
 

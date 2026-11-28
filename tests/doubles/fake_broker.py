@@ -82,6 +82,7 @@ class FakeBroker:
         self.refuse_all_sells = False
         self.wash_trade = True
         self.dne: list[str] = []
+        self.relayed: list[tuple[str, dict[str, str]]] = []
         self.placed: list[str] = []
         self.fill_log: list[Fill] = []
         self.clock_skew = dt.timedelta(0)
@@ -319,6 +320,23 @@ class FakeBroker:
                 )
             d += dt.timedelta(days=1)
         return out
+
+    def relay(self, path: str, params: dict[str, str]) -> object:
+        self._reads()
+        self.relayed.append((path, dict(params)))
+        if path == "/v2/calendar":
+            return self.calendar(dt.date.fromisoformat(params["start"]), dt.date.fromisoformat(params["end"]))
+        if path == "/v2/clock":
+            c = self.clock()
+            return {
+                "timestamp": c.timestamp.isoformat(),
+                "is_open": True,
+                "next_open": c.next_open.isoformat(),
+                "next_close": c.next_close.isoformat(),
+            }
+        if path == "/v2/options/contracts":
+            return {"option_contracts": [{"symbol": "ABC261204C00020000"}], "next_page_token": None}
+        return [{"symbol": "ABC", "status": "active"}]
 
     def do_not_exercise(self, contract: str) -> None:
         self.dne.append(contract)
