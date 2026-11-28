@@ -1,0 +1,93 @@
+"""Building the live gateway from its secrets, paths and settings. Only `__main__` calls this."""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+import logging
+import sys
+from typing import Any
+
+from quantdesk_core.alerts import Alerts, Pager
+from quantdesk_core.config import Environment
+from quantdesk_core.safety import AccountPolicy, live_flag_from
+
+from quantdesk_execution import __version__
+from quantdesk_execution.broker.alpaca import AlpacaBroker
+from quantdesk_execution.config import ExecutionSecrets, Settings
+from quantdesk_execution.gateway import Gateway
+from quantdesk_execution.lease.lease import Lease, PostgresLeaseStore
+from quantdesk_execution.oms.manager import OMS
+from quantdesk_execution.oms.sender import Sender
+from quantdesk_execution.oms.trades import TradeStore
+from quantdesk_execution.outbox.journal import Journal
+from quantdesk_execution.outbox.store import Outbox
+from quantdesk_execution.quotes import MarketData
+from quantdesk_execution.risk.latches import Latches
+
+
+def log(event: str, **fields: Any) -> None:
+    """One structured JSON line per event, no secrets (callers pass codes and counts only)."""
+    sys.stdout.write(json.dumps({"ts": dt.datetime.now(dt.UTC).isoformat(), "event": event, **fields}) + "\n")
+    sys.stdout.flush()
+
+
+def utcnow() -> dt.datetime:
+    return dt.datetime.now(dt.UTC)
+
+
+def build(settings: Settings, environ: dict[str, str]) -> tuple[Gateway, AlpacaBroker, ExecutionSecrets]:
+    live_flag_from(environ, "QD_LIVE")  # #715: a value that is not plainly off refuses to start; nothing turns it on
+    secrets = ExecutionSecrets.load()  # files under /run/secrets only (#680: one key, no fallback)
+    p = settings.paths
+    try:
+        pager: Pager | None = Pager(Alerts.from_secrets(p.data / "alerts"))
+    except Exception:  # noqa: BLE001 — no pager is logged loudly; trading safety does not depend on it
+        pager = None
+        log("pager_unavailable")
+
+    def page(code: str) -> None:
+        log("page", code=code)
+        if pager is not None:
+            pager.fire(code.lower(), "QD execution", f"execution: {code.lower()}", 5)
+
+    broker = AlpacaBroker(secrets.qd_alpaca_live_key_id, secrets.qd_alpaca_live_secret_key, Environment.LIVE)
+    journal = Journal(p.journal)
+    outbox = Outbox(journal, settings.account_ref, utcnow)
+
+    def connect() -> Any:
+        import psycopg
+
+        return psycopg.connect(
+            host=settings.db_host,
+            dbname=settings.db_name,
+            user=settings.db_user,
+            password=secrets.qd_execution_db_password.get_secret_value(),
+            autocommit=True,
+            connect_timeout=5,
+        )
+
+    lease = Lease(PostgresLeaseStore(connect), settings.account_ref, settings.holder)
+    sender = Sender(broker, outbox, lease, page=page)
+    md = MarketData(settings.market_data_url)
+    oms = OMS(sender, TradeStore(p.trades), md, now=utcnow, page=page)
+    gw = Gateway(
+        broker=broker,
+        oms=oms,
+        journal=journal,
+        lease=lease,
+        quotes=md,
+        market=md,
+        policy=AccountPolicy.from_file(p.account_policy),
+        account_ref=settings.account_ref,
+        engines=settings.engines,
+        data_dir=p.data,
+        kill_root=p.kill_root,
+        arm_file=p.arm_file,
+        latches=Latches(p.latches),
+        page=page,
+        now=utcnow,
+    )
+    log("built", version=__version__)
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    return gw, broker, secrets
