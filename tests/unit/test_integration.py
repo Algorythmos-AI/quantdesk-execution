@@ -243,3 +243,26 @@ def test_the_relays_serve_the_broker_bodies_cached_and_within_a_budget(tmp_path:
         r.gw.RELAY_PER_MIN = 40
         r.b.fail_reads = 99
         assert signed(p, "GET", "/assets?status=x", None)[0] == 503
+
+
+def test_the_scheduled_jobs_are_read_only_they_send_and_cancel_nothing(tmp_path: Path) -> None:
+    from quantdesk_execution import jobs
+
+    r = Rig(tmp_path)
+    r.arm()
+    _, t = r.entered()
+    r.b.cancel(t.stop_broker_id)  # a missing stop the serving gateway would re-rest
+    lines = len(r.journal.records())
+    placed, statuses_before = list(r.b.placed), {o.id: o.status for o in r.b.orders.values()}
+    serve = r.gw
+    r.build(job=True)  # a second process on the same disk: `docker compose run --rm job ...`
+    assert jobs.arm_window_check(r.gw) == jobs.OK  # serve holds the lease and every check passes
+    assert jobs.readiness_codes(r.gw) == []
+    assert jobs.eod_reconcile(r.gw, r.b, r.data) in (jobs.OK, jobs.REFUSED)
+    jobs.expiry_sweep(r.gw)
+    r.gw.poll()  # even a poll from a job process cannot write
+    assert r.b.placed == placed and {o.id: o.status for o in r.b.orders.values()} == statuses_before
+    assert len(r.journal.records()) == lines
+    assert serve.lease.ok()
+    r.clock.sleep(600)  # serve has stopped renewing: the lease runs out
+    assert "GATEWAY_NOT_RUNNING" in jobs.readiness_codes(r.gw)

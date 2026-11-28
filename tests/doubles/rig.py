@@ -166,10 +166,12 @@ class Rig:
     def page(self, code: str) -> None:
         self.pages.append(code)
 
-    def build(self) -> None:
-        self.journal = Journal(self.data / "journal" / "execution.jsonl")
+    def build(self, job: bool = False) -> None:
+        self.journal = Journal(self.data / "journal" / "execution.jsonl", read_only=job)
         self.outbox = Outbox(self.journal, "live-main", self.clock)
         self.lease = Lease(self.lease_store, "live-main", "execution")
+        if job:
+            self.lease.acquire = lambda: False  # type: ignore[method-assign]  # a job never takes the lease
         self.sender = Sender(
             self.b, self.outbox, self.lease, page=self.page, sleep=self.clock.sleep, confirm_polls=4, poll_s=0.25
         )

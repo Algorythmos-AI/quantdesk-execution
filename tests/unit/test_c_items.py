@@ -229,13 +229,11 @@ def test_c4_kill_3_uses_a_market_order_only_as_the_last_resort(tmp_path: Path) -
 def test_c5_an_unknown_position_turns_entries_off_pages_and_is_never_sold(tmp_path: Path) -> None:
     r = Rig(tmp_path)
     r.arm()
-    r.b.pos["XYZ"] = [
-        5,
-        Decimal(10),
-        r.b.pos.get("ABC", [0, 0, None])[2] or __import__("quantdesk_execution.types").types.AssetClass.STOCK,
-    ]
+    r.b.pos["XYZ"] = [5, Decimal(10), AssetClass.STOCK]
     r.gw.poll()
-    assert "UNKNOWN_POSITION" in r.pages and not r.gw.armed()
+    assert not r.gw.reconcile_clean and r.gw.armed()  # entries off at once; one read is not yet a mismatch
+    r.gw.poll()
+    assert "UNKNOWN_POSITION" in r.pages and not r.gw.armed()  # seen twice: paged and disarmed
     r.quotes.set("ABC", "19.99", "20.01")
     res = r.submit(r.intent())
     assert res.status == "refused" and "RECONCILE_UNCLEAN" in res.codes

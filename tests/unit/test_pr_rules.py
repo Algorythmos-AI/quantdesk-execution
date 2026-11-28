@@ -8,6 +8,7 @@ import json
 import re
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 import pytest
 from quantdesk_core import ledger
@@ -67,6 +68,27 @@ def test_pr713_a_flat_read_while_our_fills_say_we_hold_is_not_a_close(tmp_path: 
     assert t.state == "open" and t.held == 4 and any(n[1] == "FLAT_READ_LAGGING" for n in t.notes)
     r.gw.poll()
     assert [s.qty for s in r.b.resting_stops("ABC")] == [4]
+    assert r.gw.armed() and r.gw.reconcile_clean  # a lagging read never disarmed the session
+
+
+def test_pr717_a_fill_landing_between_the_reads_of_one_poll_does_not_disarm(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    _, t = r.entered(fill=False)
+    real = r.b.positions
+    calls = {"n": 0}
+
+    def positions() -> list[Any]:
+        calls["n"] += 1
+        if calls["n"] == 2:  # between the poll's view and its reconcile read, the entry fills
+            r.b.fill(t.entry_cid, "20.00")
+        return real()
+
+    r.b.positions = positions  # type: ignore[method-assign]
+    r.gw.poll()
+    r.b.positions = real  # type: ignore[method-assign]
+    r.gw.poll()
+    assert r.gw.armed() and r.gw.reconcile_clean and t.state == "open" and t.filled_qty == 10
 
 
 def test_pr715_a_live_flag_that_is_not_plainly_off_refuses_to_start(tmp_path: Path) -> None:
@@ -190,6 +212,7 @@ def test_pr637_pages_carry_no_symbol_price_or_account(tmp_path: Path) -> None:
     r.arm()
     r.entered()
     r.b.pos["XYZ"] = [5, Decimal(10), r.b.pos["ABC"][2]]
+    r.gw.poll()
     r.gw.poll()
     assert r.pages
     for code in r.pages:  # a page is a fixed reason code, never text built from orders or positions
