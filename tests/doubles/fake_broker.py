@@ -306,6 +306,20 @@ class FakeBroker:
         self._reads()
         return [f for f in self.fill_log if f.at.date() == date]
 
+    def calendar(self, start: dt.date, end: dt.date) -> list[dict[str, str]]:
+        self._reads()
+        from doubles.rig import calendar
+
+        cal, out = calendar(), []
+        d = start
+        while d <= end:
+            if cal.covers(d) and (sess := cal.session_for(d)) is not None:
+                out.append(
+                    {"date": d.isoformat(), "open": sess.open.strftime("%H:%M"), "close": sess.close.strftime("%H:%M")}
+                )
+            d += dt.timedelta(days=1)
+        return out
+
     def do_not_exercise(self, contract: str) -> None:
         self.dne.append(contract)
 

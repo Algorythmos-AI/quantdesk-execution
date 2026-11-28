@@ -151,7 +151,11 @@ class Rig:
         self.lease_store = MemoryLeaseStore(self.clock)
         self.data = tmp / "data"
         self.control = tmp / "control"
-        (self.control / "kill").mkdir(parents=True, exist_ok=True)
+        self.control.mkdir(parents=True, exist_ok=True)
+        self.arm_record: dict[str, Any] | None = None
+        self.arm_down = False
+        self.disarm_reports: list[dict[str, Any]] = []
+        self.arrivals: list[tuple[str, str | None, str | None]] = []
         self.data.mkdir(parents=True, exist_ok=True)
         self.engines = engines
         self.cfg = cfg or OmsConfig(sell_timeout_s=2.0, poll_s=0.5, h1_timer_s=10.0)
@@ -189,14 +193,29 @@ class Rig:
             account_ref="live-main",
             engines=self.engines,
             data_dir=self.data,
-            kill_root=self.control / "kill",
-            arm_file=self.control / "arm.json",
+            kill_root=self.control,
+            arm_source=self._arm_source,
             latches=Latches(self.data / "latches"),
             page=self.page,
             now=self.clock,
             limits=self.limits,
             contracts_ok=lambda: self.contracts_ok,
+            report_disarm=self._report,
+            arrival=self._arrival,
         )
+
+    def _arm_source(self) -> dict[str, Any] | None:
+        if self.arm_down:
+            raise ConnectionError("api unreachable")
+        return self.arm_record
+
+    def _report(self, rec: Any) -> bool:
+        self.disarm_reports.append(dict(rec))
+        return True
+
+    def _arrival(self, intent_id: str, symbol: str | None, occ: str | None) -> bool:
+        self.arrivals.append((intent_id, symbol, occ))
+        return True
 
     def restart(self) -> None:
         """A new process on the same disk and the same broker."""
@@ -226,11 +245,11 @@ class Rig:
         for e in self.engines:
             self.gw.heartbeat(e)
         self.gw.poll()  # reconcile once so the arming's reconcile check has a view
-        (self.control / "arm.json").write_text(json.dumps(self.arm_doc(**over)))
+        self.arm_record = json.loads(json.dumps(self.arm_doc(**over)))
         self.gw.poll()
 
     def kill(self, state: int, engine: str | None = None) -> None:
-        kf = KillFiles(self.control / "kill", engine or self.engines[0])
+        kf = KillFiles(self.control, engine or self.engines[0])
         kf.set(KillState(state), "engine" if engine else "root", "owner", "TEST", self.clock())
 
     def beat(self) -> None:
