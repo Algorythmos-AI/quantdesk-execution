@@ -1,0 +1,35 @@
+name: mutation
+
+# Mutation testing on the gateway's safety modules (plan section 9), threshold 80 %. A CI job only: never run on the Mac.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 10 * * 6"
+  pull_request:
+    paths: ["src/quantdesk_execution/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  mutmut:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v5
+      - name: Install (hash-locked) and quantdesk-core at core.pin
+        env:
+          CORE_READ_TOKEN: ${{ secrets.CORE_READ_TOKEN }}
+        run: |
+          uv venv .venv --python 3.12
+          uv pip install --python .venv/bin/python --require-hashes -r requirements-mutation.txt
+          git config --global url."https://x-access-token:${CORE_READ_TOKEN}@github.com/".insteadOf "https://github.com/"
+          uv pip install --python .venv/bin/python --no-deps "quantdesk-core @ git+https://github.com/Algorythmos-AI/quantdesk-core@$(cat core.pin)"
+      - name: Mutate outbox, risk, kill, oms, protect, reconcile, statuses, ticks
+        run: .venv/bin/mutmut run || true
+      - name: Threshold 80 %
+        run: PATH=.venv/bin:$PATH .venv/bin/python scripts/mutation_gate.py --min 80 | tee -a "$GITHUB_STEP_SUMMARY"
