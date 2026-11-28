@@ -97,6 +97,7 @@ class Leg:
     pending_since: dt.datetime | None = None
     lookups: int = 0
     reopened: bool = False
+    reason: str = ""
     history: list[str] = field(default_factory=list)
 
     @property
@@ -165,7 +166,8 @@ class Outbox:
 
     def refused(self, leg: Leg, code: str) -> None:
         leg.state = step(leg.state, S.REFUSED)
-        self._write(leg, "rejected", reason_code=code[:32])
+        leg.reason = code[:32]
+        self._write(leg, "rejected", reason_code=leg.reason)
 
     def evidence(self, cid: str, o: BrokerOrder, source: str = "POLL") -> int:
         """Apply the broker's view of a leg. Returns the newly filled quantity (0 when nothing new). Idempotent:
@@ -174,6 +176,7 @@ class Outbox:
         if leg is None:
             return 0
         before_state, before_fill = leg.state, leg.filled_qty
+        written_before = len(leg.history)
         was_unresolved = leg.state in UNRESOLVED or leg.state is S.ABSENT
         new = merge(leg.state, from_broker(o))
         if leg.state is S.ABSENT and new is not S.ABSENT:
@@ -201,6 +204,8 @@ class Outbox:
             self._write(leg, "resolved", order=o, reason_code=("LATE_" if leg.reopened else "FOUND_") + source[:20])
         if before_state == leg.state and before_fill == leg.filled_qty:
             return 0
+        if len(leg.history) == written_before:  # a change no event above recorded: journal the status itself
+            self._write(leg, "broker_response", order=o)
         return delta
 
     def cancel_requested(self, leg: Leg) -> None:

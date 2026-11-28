@@ -275,7 +275,7 @@ class OMS:
             if t.held <= 0:
                 self._closed(t, "stop")
                 return
-        elif t.stop_broker_id or t.stop_cid:
+        elif (t.stop_broker_id or t.stop_cid) and t.stop_deferred is None:  # a deferred move expects it gone
             t.rerests += 1
             self.note(t, "PROTECT_MISSING", t.rerests)
             self.page("PROTECT_MISSING")
@@ -301,8 +301,12 @@ class OMS:
         leg = self.s.send("protect", t.trade_id, t.engine, req, entry=False)
         t.protect_cids.append(leg.cid)
         if leg.state is S.REFUSED:
+            if leg.reason == "BROKER_RATE_LIMITED":  # transient: tried again next poll, never a reason to give up
+                self.note(t, "STOP_RATE_LIMITED")
+                self.page("BROKER_RATE_LIMITED")
+                return
             t.rerests += 1
-            self.note(t, "STOP_REFUSED_BY_BROKER", leg.history[-1] if leg.history else "")
+            self.note(t, "STOP_REFUSED_BY_BROKER", leg.reason)
             if t.rerests > self.cfg.max_rerest:
                 t.protect_given_up = True
                 self._give_up(t, positions, open_orders)
