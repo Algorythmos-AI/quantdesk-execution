@@ -1,0 +1,43 @@
+"""Price increments (audit M3). Alpaca refuses sub-penny prices: at most 2 decimals at or above $1.00 and 4 below
+(docs/alpaca-facts.md). Options are priced in cents here; the exchange's nickel classes are refused by the broker
+and surface as a refusal, never as a guessed price.
+
+Rounding always moves a price in the safe direction, which the caller names: a buy limit rounds down (never pay more
+than asked), a sell limit rounds up (never sell for less than asked), and a protective sell stop rounds up (it
+triggers no later than asked). A marketable exit limit names its own direction (it should cross, so it rounds to cross).
+"""
+
+from __future__ import annotations
+
+from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
+from typing import Final, Literal
+
+from quantdesk_execution.types import AssetClass
+
+CENT: Final = Decimal("0.01")
+SUB: Final = Decimal("0.0001")
+ONE: Final = Decimal(1)
+Direction = Literal["up", "down"]
+
+
+def increment(price: Decimal, asset_class: AssetClass) -> Decimal:
+    if asset_class is AssetClass.OPTION:
+        return CENT
+    return CENT if price >= ONE else SUB
+
+
+def to_tick(price: Decimal, asset_class: AssetClass, direction: Direction) -> Decimal:
+    """`price` on the broker's grid, moved `direction`. Raises ValueError for a price that is not positive."""
+    if not isinstance(price, Decimal) or not price.is_finite() or price <= 0:
+        raise ValueError("a price must be a positive Decimal")
+    inc = increment(price, asset_class)
+    q = price.quantize(inc, rounding=ROUND_CEILING if direction == "up" else ROUND_FLOOR)
+    if q <= 0:
+        q = inc
+    if asset_class is AssetClass.STOCK and price >= ONE > q:  # rounding down across $1.00 changes the grid
+        q = Decimal("0.9999")
+    return q
+
+
+def on_tick(price: Decimal, asset_class: AssetClass) -> bool:
+    return price == price.quantize(increment(price, asset_class))
