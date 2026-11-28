@@ -1,0 +1,114 @@
+# Ported from trading-lab-research@96b66c09 src/wt/oms/manager.py (reconcile) + src/wt/oms/options.py (reconcile); changes: buys and sells vs the outbox, OTO legs by group id, unknowns never adopted (C5).
+"""Reconciliation at arming and on every poll: the broker's positions and open orders against the outbox and trades.
+
+Findings (each a reason code; any of them makes the view UNCLEAN, which turns entries off until the owner looks):
+
+  UNKNOWN_POSITION        a position no trade holds, or more than the trades hold. Never adopted, never sold (C5).
+  POSITION_SHORTFALL      the account holds less than the trades' own fills (a lot taken by hand, or a lag).
+  SHORT_POSITION          a short: this account must never be short.
+  UNKNOWN_ORDER           a working order that is neither ours (id prefix) nor an OTO leg of ours (group id).
+  STRAY_ORDER_CANCELLED   one of OUR working orders the outbox does not know: a buy is cancelled at once.
+  EXCESS_SELLS_CANCELLED  our resting sells exceed the position (they could open a short): the newest are cancelled.
+  UNKNOWN_LEG_EVIDENCE    an order carrying one of our client ids that differs from what the outbox sent (H3).
+
+Late evidence: an order with our client id seen here is applied to its leg (a fill after ABSENT is booked once, C1).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+
+from quantdesk_core.ids import is_ours
+
+from quantdesk_execution.broker import statuses
+from quantdesk_execution.oms.manager import OMS
+from quantdesk_execution.types import BrokerOrder, Position
+
+
+@dataclass
+class Report:
+    codes: list[str] = field(default_factory=list)
+    cancelled: list[str] = field(default_factory=list)
+
+    @property
+    def clean(self) -> bool:
+        return not any(c in BLOCKING for c in self.codes)
+
+
+BLOCKING = frozenset(
+    {"UNKNOWN_POSITION", "POSITION_SHORTFALL", "SHORT_POSITION", "UNKNOWN_ORDER", "UNKNOWN_LEG_EVIDENCE"}
+)
+
+
+def reconcile(oms: OMS, positions: Mapping[str, Position], open_orders: list[BrokerOrder]) -> Report:
+    rep = Report()
+    ob = oms.s.ob
+    trades = [t for t in oms.trades.values() if t.active]
+    groups = {t.group_id for t in oms.trades.values() if t.group_id} | {
+        x.group_id for x in ob.legs.values() if x.group_id
+    }
+    leg_ids = {t.stop_broker_id for t in oms.trades.values() if t.stop_broker_id}
+
+    # orders
+    for o in open_orders:
+        if not statuses.can_fill(o.status):
+            continue
+        ours = is_ours(o.client_order_id) or (o.group_id is not None and o.group_id in groups) or o.id in leg_ids
+        if not ours:
+            rep.codes.append("UNKNOWN_ORDER")
+            continue
+        leg = ob.legs.get(o.client_order_id)
+        if leg is not None:
+            if not leg.request.same_terms(o):
+                rep.codes.append("UNKNOWN_LEG_EVIDENCE")
+                continue
+            ob.evidence(leg.cid, o, "RECONCILE")
+            continue
+        if is_ours(o.client_order_id) and o.side == "buy":
+            if oms.s.cancel(o.id):
+                rep.cancelled.append(o.id)
+            rep.codes.append("STRAY_ORDER_CANCELLED")
+
+    # positions
+    held: dict[str, int] = {}
+    for t in trades:
+        if t.held:
+            held[t.symbol] = held.get(t.symbol, 0) + t.held
+    for sym, p in positions.items():
+        if p.qty < 0:
+            rep.codes.append("SHORT_POSITION")
+        elif p.qty > held.get(sym, 0):
+            rep.codes.append("UNKNOWN_POSITION")
+    for sym, q in held.items():
+        got = positions.get(sym)
+        if got is None or got.qty < q:
+            rep.codes.append("POSITION_SHORTFALL")
+
+    # excess sells: ours resting beyond the position could open a short
+    for sym in {o.symbol for o in open_orders}:
+        pos = positions.get(sym)
+        have = max(pos.qty, 0) if pos is not None else 0
+        sells = sorted(
+            (
+                o
+                for o in open_orders
+                if o.symbol == sym
+                and o.side == "sell"
+                and statuses.can_fill(o.status)
+                and o.id not in oms.s.gone
+                and (is_ours(o.client_order_id) or o.id in leg_ids or (o.group_id or "") in groups)
+                and o.status != "held"
+            ),
+            key=lambda o: o.submitted_at.isoformat() if o.submitted_at else "",
+        )
+        resting = sum(o.remaining for o in sells)
+        for o in reversed(sells):
+            if resting <= have:
+                break
+            if oms.s.cancel(o.id):
+                rep.cancelled.append(o.id)
+                resting -= o.remaining
+                rep.codes.append("EXCESS_SELLS_CANCELLED")
+    rep.codes = list(dict.fromkeys(rep.codes))
+    return rep

@@ -1,0 +1,152 @@
+# Ported from trading-lab-research@96b66c09 src/wt/oms/manager.py (TradePlan, PlanStore) + src/wt/oms/options.py (OptionPlan); changes: one trade type keyed by entry intent id, Decimal, no setup fields.
+"""A trade: one entry intent and everything sent to manage the position it opened.
+
+The trade file is saved atomically and fsynced before an order is sent and after every change, so a restart resumes
+from what was last true. The outbox journal is the record of every order; the trade file is the record of which
+order plays which part (entry, stop, exits).
+
+States: entering -> open -> exiting -> closed, or entering -> aborted (nothing filled), or entering -> absent (the
+entry's outcome could not be found within the window; reopened if the broker later reports a fill).
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+import os
+from dataclasses import dataclass, field
+from decimal import Decimal
+from pathlib import Path
+from typing import Any, Final
+
+from quantdesk_execution.types import AssetClass
+
+ACTIVE: Final = ("entering", "open", "exiting", "absent")
+DONE: Final = ("closed", "aborted")
+DECIMALS: Final = ("entry_limit", "stop_price", "stop_limit", "avg_entry", "stop_deferred")
+
+
+@dataclass
+class Trade:
+    trade_id: str  # the entry intent id
+    engine: str
+    asset_class: AssetClass
+    symbol: str  # the stock symbol, or the OCC contract for an option
+    underlying: str
+    date: str  # New York session date, YYYY-MM-DD
+    qty: int  # the size sent
+    entry_cid: str
+    entry_limit: Decimal
+    stop_price: Decimal
+    stop_limit: Decimal | None
+    ttl_s: int | None
+    entry_sent_at: str
+    state: str = "entering"
+    filled_qty: int = 0
+    avg_entry: Decimal | None = None
+    sells: dict[str, list[str]] = field(default_factory=dict)  # broker order id -> [filled qty, avg price]
+    stop_cid: str = ""  # our standalone stop (`-p<n>`), when one rests
+    stop_broker_id: str = ""  # the resting stop's broker id: the OTO leg's, or ours
+    stop_is_leg: bool = False
+    group_id: str = ""
+    exit_cids: list[str] = field(default_factory=list)
+    protect_cids: list[str] = field(default_factory=list)
+    rerests: int = 0
+    protect_given_up: bool = False
+    h1_started_at: str = ""  # a partial entry fill started the H1 sequence at this time
+    exit_hold_stop: str = ""
+    exit_hold_until: str = ""  # DEC-0071: a stop an exit asked to cancel is not replaced before this
+    stop_deferred: Decimal | None = None  # DEC-0075: a raised stop waiting for the old one's cancel
+    exit_reason: str = ""
+    notes: list[list[Any]] = field(default_factory=list)
+
+    @property
+    def active(self) -> bool:
+        return self.state in ACTIVE
+
+    @property
+    def sold_qty(self) -> int:
+        return sum(int(q) for q, _ in self.sells.values())
+
+    @property
+    def exit_value(self) -> Decimal:
+        return sum((int(q) * Decimal(px) for q, px in self.sells.values()), Decimal(0))
+
+    def book_sell(self, broker_id: str, filled_qty: int, avg: Decimal | None) -> int:
+        """Record a sell order's cumulative fill (idempotent: the same report twice books nothing). Returns the new
+        quantity booked."""
+        if not broker_id or filled_qty <= 0 or avg is None:
+            return 0
+        before = int(self.sells.get(broker_id, ["0", "0"])[0])
+        if filled_qty <= before:
+            return 0
+        self.sells[broker_id] = [str(filled_qty), str(avg)]
+        return filled_qty - before
+
+    @property
+    def held(self) -> int:
+        """Shares or contracts this trade holds, from its own fills (never the account's row)."""
+        return max(self.filled_qty - self.sold_qty, 0)
+
+    @property
+    def option(self) -> bool:
+        return self.asset_class is AssetClass.OPTION
+
+    @property
+    def multiplier(self) -> int:
+        return 100 if self.option else 1
+
+    def realised(self) -> Decimal:
+        """Dollars realised on the shares sold so far (fees aside)."""
+        if self.avg_entry is None or not self.sold_qty:
+            return Decimal(0)
+        return (self.exit_value - self.avg_entry * self.sold_qty) * self.multiplier
+
+
+def _encode(t: Trade) -> dict[str, Any]:
+    d = dataclasses.asdict(t)
+    for k in DECIMALS:
+        d[k] = None if d[k] is None else str(d[k])
+    d["asset_class"] = str(t.asset_class)
+    return d
+
+
+def _decode(d: dict[str, Any]) -> Trade:
+    known = {f.name for f in dataclasses.fields(Trade)}
+    d = {k: v for k, v in d.items() if k in known}
+    for k in DECIMALS:
+        if d.get(k) is not None:
+            d[k] = Decimal(str(d[k]))
+    d["asset_class"] = AssetClass(d["asset_class"])
+    return Trade(**d)
+
+
+class TradeStore:
+    """One JSON file per trade under `root`, written atomically and fsynced with its folder."""
+
+    def __init__(self, root: Path) -> None:
+        self.root = root
+
+    def path(self, trade_id: str) -> Path:
+        return self.root / f"{trade_id}.json"
+
+    def save(self, t: Trade) -> None:
+        self.root.mkdir(parents=True, exist_ok=True)
+        dst = self.path(t.trade_id)
+        tmp = dst.with_name(f".{dst.name}.tmp")
+        with tmp.open("w", encoding="utf-8") as fh:
+            fh.write(json.dumps(_encode(t), indent=1, sort_keys=True))
+            fh.flush()
+            os.fsync(fh.fileno())
+        tmp.replace(dst)
+        fd = os.open(self.root, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+    def load_all(self) -> list[Trade]:
+        """Every trade on disk, oldest first. A file that cannot be read raises: the gateway must not guess."""
+        if not self.root.exists():
+            return []
+        return [_decode(json.loads(f.read_text(encoding="utf-8"))) for f in sorted(self.root.glob("qd-*.json"))]

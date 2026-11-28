@@ -1,0 +1,153 @@
+# Ported from trading-lab-research@96b66c09 src/wt/ops/lease.py; changes: Postgres row lease with a fencing token per account_ref instead of an R2 object, checked before every send, store time not host time, any doubt refuses.
+"""The account lease (H2): at most one gateway may send orders for an account, and a gateway that has lost the lease
+can never send one, even if it does not know yet.
+
+Table `qd_execution_lease (account_ref text primary key, holder text, token bigint, expires_at timestamptz)`.
+
+  * acquire: in one statement, take the row when it is absent, ours, or expired; the token goes up by one on every
+    change of holder. Time is the database's (`now()`), never this host's clock.
+  * check (before EVERY send): the row must still name us, with our token, unexpired. Anything else (another holder,
+    a higher token, an expired row, the database unreachable) raises `LeaseError`: entries go off, nothing is sent.
+  * A session-level advisory lock on the same account is held alongside, so two live connections cannot both
+    believe they hold it even inside one TTL.
+
+The store is behind a small protocol; the Postgres one ships, tests use a double under tests/.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import hashlib
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any, Final, Protocol
+
+from quantdesk_core.clock import to_utc_iso
+
+TTL: Final = dt.timedelta(minutes=2)
+SCHEMA_SQL: Final = """
+CREATE TABLE IF NOT EXISTS qd_execution_lease (
+    account_ref text PRIMARY KEY,
+    holder      text NOT NULL,
+    token       bigint NOT NULL,
+    expires_at  timestamptz NOT NULL
+)"""
+ACQUIRE_SQL: Final = """
+INSERT INTO qd_execution_lease AS l (account_ref, holder, token, expires_at)
+VALUES (%(ref)s, %(holder)s, 1, now() + %(ttl)s::interval)
+ON CONFLICT (account_ref) DO UPDATE
+   SET holder = EXCLUDED.holder,
+       token = CASE WHEN l.holder = EXCLUDED.holder AND l.expires_at > now() THEN l.token ELSE l.token + 1 END,
+       expires_at = EXCLUDED.expires_at
+ WHERE l.holder = EXCLUDED.holder OR l.expires_at <= now()
+RETURNING token, expires_at"""
+CHECK_SQL: Final = "SELECT holder, token, expires_at > now() FROM qd_execution_lease WHERE account_ref = %(ref)s"
+
+
+class LeaseError(RuntimeError):
+    code = "LEASE_NOT_HELD"
+
+
+@dataclass(frozen=True)
+class Held:
+    token: int
+    expires_at: dt.datetime
+
+
+class LeaseStore(Protocol):
+    def acquire(self, account_ref: str, holder: str, ttl: dt.timedelta) -> Held | None:
+        """Take or renew the lease. None when another holder has it."""
+        ...
+
+    def current(self, account_ref: str) -> tuple[str, int, bool] | None:
+        """(holder, token, unexpired) as stored, or None when there is no row."""
+        ...
+
+
+def advisory_key(account_ref: str) -> int:
+    return int.from_bytes(hashlib.sha256(f"qd-lease|{account_ref}".encode()).digest()[:8], "big", signed=True)
+
+
+class PostgresLeaseStore:
+    """The lease in Postgres. `connect` returns a psycopg connection (autocommit) using the execution role."""
+
+    def __init__(self, connect: Callable[[], Any]) -> None:
+        self._connect = connect
+        self._conn: Any = None
+
+    def _c(self) -> Any:
+        if self._conn is None or getattr(self._conn, "closed", True):
+            self._conn = self._connect()
+            self._conn.execute(SCHEMA_SQL)
+        return self._conn
+
+    def acquire(self, account_ref: str, holder: str, ttl: dt.timedelta) -> Held | None:
+        c = self._c()
+        got = c.execute("SELECT pg_try_advisory_lock(%(k)s)", {"k": advisory_key(account_ref)}).fetchone()
+        if not got or not got[0]:
+            return None
+        row = c.execute(
+            ACQUIRE_SQL, {"ref": account_ref, "holder": holder, "ttl": f"{int(ttl.total_seconds())} seconds"}
+        ).fetchone()
+        return None if row is None else Held(int(row[0]), row[1])
+
+    def current(self, account_ref: str) -> tuple[str, int, bool] | None:
+        row = self._c().execute(CHECK_SQL, {"ref": account_ref}).fetchone()
+        return None if row is None else (str(row[0]), int(row[1]), bool(row[2]))
+
+
+class Lease:
+    """This gateway's hold on one account's lease. `assert_held` before every send."""
+
+    def __init__(self, store: LeaseStore, account_ref: str, holder: str, ttl: dt.timedelta = TTL) -> None:
+        self.store, self.account_ref, self.holder, self.ttl = store, account_ref, holder, ttl
+        self.token: int | None = None
+
+    def acquire(self) -> bool:
+        try:
+            h = self.store.acquire(self.account_ref, self.holder, self.ttl)
+        except Exception:  # noqa: BLE001 — a store that cannot be reached holds nothing for us
+            h = None
+        if h is None:
+            self.token = None
+            return False
+        if self.token is not None and h.token != self.token:
+            self.token = h.token  # we lost it in between: the old token is dead, and so is anything queued under it
+        self.token = h.token
+        return True
+
+    def assert_held(self) -> None:
+        if self.token is None:
+            raise LeaseError("LEASE_NOT_HELD")
+        try:
+            cur = self.store.current(self.account_ref)
+        except Exception as e:
+            raise LeaseError("LEASE_STORE_UNREACHABLE") from e
+        if cur is None:
+            raise LeaseError("LEASE_MISSING")
+        holder, token, live = cur
+        if holder != self.holder or token != self.token:
+            self.token = None
+            raise LeaseError("LEASE_FENCED")
+        if not live:
+            raise LeaseError("LEASE_EXPIRED")
+
+    def ok(self) -> bool:
+        try:
+            self.assert_held()
+        except LeaseError:
+            return False
+        return True
+
+    def record(self) -> dict[str, Any] | None:
+        """The control@1 `lease` record for the journal."""
+        if self.token is None:
+            return None
+        return {
+            "schema": "quantdesk/control@1",
+            "type": "lease",
+            "account_ref": self.account_ref,
+            "holder": self.holder,
+            "token": self.token,
+            "expires_at": to_utc_iso(dt.datetime.now(dt.UTC) + self.ttl),
+        }
