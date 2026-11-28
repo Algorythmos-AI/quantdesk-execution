@@ -1,0 +1,88 @@
+[build-system]
+requires = ["hatchling==1.27.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "quantdesk-execution"
+version = "0.1.0"
+description = "QuantDesk order gateway: the only holder of the live trading key. Outbox, broker-side stops, dollar limits, kill states, reconciliation."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.12,<3.13"
+authors = [{ name = "Algorythmos Pty Ltd" }]
+dependencies = [
+    "quantdesk-core @ git+https://github.com/Algorythmos-AI/quantdesk-core@bee9247ec35bec6dbc9809bcd70e440ed2dfeb7d",
+    "httpx>=0.27,<1",
+    "websockets>=15,<17",
+    "psycopg[binary]>=3.2,<4",
+]
+
+[project.optional-dependencies]
+dev = [
+    "hypothesis>=6.112,<7",
+    "mypy>=1.13,<2",
+    "pytest>=8.3,<9",
+    "ruff>=0.7,<1",
+    "types-jsonschema>=4.23",
+]
+mutation = [
+    "mutmut>=3.2,<4",
+]
+
+[tool.hatch.metadata]
+allow-direct-references = true
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/quantdesk_execution"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"contracts" = "quantdesk_execution/_contracts"
+
+[tool.hatch.build.targets.sdist]
+include = ["src/quantdesk_execution", "contracts", "README.md", "LICENSE"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src", "scripts", "tests"]
+testpaths = ["tests"]
+addopts = "-q --strict-markers -p no:cacheprovider"
+xfail_strict = true
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+mypy_path = "src:scripts:tests"
+files = ["src", "scripts", "tests"]
+warn_unreachable = true
+explicit_package_bases = true
+
+[[tool.mypy.overrides]]
+module = ["psycopg", "psycopg.*"]
+ignore_missing_imports = true
+
+[tool.mutmut]
+paths_to_mutate = [
+    "src/quantdesk_execution/outbox/",
+    "src/quantdesk_execution/risk/",
+    "src/quantdesk_execution/kill/",
+    "src/quantdesk_execution/oms/",
+    "src/quantdesk_execution/protect/",
+    "src/quantdesk_execution/reconcile/",
+    "src/quantdesk_execution/broker/statuses.py",
+    "src/quantdesk_execution/broker/ticks.py",
+]
+tests_dir = ["tests/"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+src = ["src", "scripts", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "BLE", "RUF", "PL", "SIM", "DTZ", "PTH", "N"]
+ignore = ["PLR0913", "PLR2004", "PLR0911", "PLR0912", "PLR0915", "PLR0917", "S101", "PLC0415", "N818", "SIM105"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S", "PLR", "DTZ001", "PTH", "BLE001"]
+
+[tool.ruff.lint.pycodestyle]
+max-line-length = 240   # the one-line "Ported from" provenance headers; code itself stays within line-length

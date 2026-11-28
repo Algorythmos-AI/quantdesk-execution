@@ -1,0 +1,10 @@
+# Runtime dependencies, hash-locked into requirements.txt by `make lock`.
+# quantdesk-core is NOT here: a git dependency cannot carry a hash, so it is pinned by commit sha in core.pin and
+# installed with --no-deps (its own dependencies are listed below and hash-locked).
+httpx>=0.27,<1
+websockets>=15,<17
+psycopg[binary]>=3.2,<4
+# quantdesk-core's own dependencies (from its pyproject at the pinned sha)
+jsonschema>=4.23,<5
+pydantic>=2.9,<3
+pydantic-settings>=2.6,<3
