@@ -168,6 +168,7 @@ listed at the end.
 
 ## PR #717
 
+- `test_pr717_a_fill_landing_between_the_reads_of_one_poll_does_not_disarm` (unit/test_pr_rules.py)
 - `test_pr717_a_broken_journal_chain_refuses_arming` (unit/test_pr_rules.py)
 
 ## PR #718/#720
@@ -233,6 +234,7 @@ listed at the end.
 - `test_a_replayed_post_is_refused` (unit/test_integration.py)
 - `test_the_engine_state_holds_everything_an_engine_needs_to_trade` (unit/test_integration.py)
 - `test_the_relays_serve_the_broker_bodies_cached_and_within_a_budget` (unit/test_integration.py)
+- `test_the_scheduled_jobs_are_read_only_they_send_and_cancel_nothing` (unit/test_integration.py)
 - `test_arm_enter_fill_and_the_oto_leg_protects` (unit/test_smoke.py)
 - `test_the_stream_authenticates_listens_and_delivers_each_update_once` (unit/test_stream.py)
 - `test_an_unauthorized_or_dropped_stream_reconnects_with_backoff_and_reports_down` (unit/test_stream.py)

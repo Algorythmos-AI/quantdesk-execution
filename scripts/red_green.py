@@ -605,8 +605,8 @@ BREAKS: list[Break] = [
         "gateway.py",
         "pages carry symbols",
         (
-            "                for c in rep.codes:\n                    self._page_once(c)",
-            '                for c in rep.codes:\n                    self._page_once(c + " " + ",".join(self.positions))',
+            "        for c in codes:\n            self._page_once(c)",
+            '        for c in codes:\n            self._page_once(c + " " + ",".join(self.positions))',
         ),
     ),
 ]
