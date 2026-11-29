@@ -23,11 +23,14 @@ jobs:
       - uses: astral-sh/setup-uv@v5
       - name: Install (hash-locked) and quantdesk-core at core.pin
         env:
-          CORE_READ_TOKEN: ${{ secrets.CORE_READ_TOKEN }}
+          QD_CORE_READ_TOKEN: ${{ secrets.QD_CORE_READ_TOKEN }}
         run: |
           uv venv .venv --python 3.12
           uv pip install --python .venv/bin/python --require-hashes -r requirements-mutation.txt
-          git config --global url."https://x-access-token:${CORE_READ_TOKEN}@github.com/".insteadOf "https://github.com/"
+          # Optional token: empty/unset while quantdesk-core is public (plain https).
+          if [ -n "${QD_CORE_READ_TOKEN:-}" ]; then
+            git config --global url."https://x-access-token:${QD_CORE_READ_TOKEN}@github.com/".insteadOf "https://github.com/"
+          fi
           uv pip install --python .venv/bin/python --no-deps "quantdesk-core @ git+https://github.com/Algorythmos-AI/quantdesk-core@$(cat core.pin)"
       - name: Mutate outbox, risk, kill, oms, protect, reconcile, statuses, ticks
         run: .venv/bin/mutmut run || true
