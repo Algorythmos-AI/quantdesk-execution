@@ -1,6 +1,6 @@
 # Reconciliation
 
-The broker is the source of truth. Three reconciliations run.
+The broker is the source of truth. These reconciliations run.
 
 ## 1. At arming and on every poll (`reconcile/poll.py`)
 
@@ -38,15 +38,44 @@ All measured back from the session's close, so a half day moves them too (a 16:0
 **14:55** the gateway itself sends do-not-exercise for anything still held, and the `expiry-sweep` job (14:55, and
 11:55 for half days) is the backstop. Alpaca asks for DNE before 15:00 ET.
 
-## 4. Option deliveries (E14)
+## 4. Option deliveries (E14): protected, never sold on their own
 
 Exercises and assignments are non-trade activities (OPEXC, OPASN, OPEXP and the paired stock OPTRD), never stream
-events. The 16:45 job reads them and records each stock delivery in `/data/deliveries.json` with a page. From then on
-a recorded delivery is a known position (not `UNKNOWN_POSITION`), and in the next session, after the opening minute,
-the gateway closes a long delivery with collared limits (never at market) under its own internal trade (engine
-`execution`). A short delivery is paged for the owner and not touched.
+events, and Alpaca may post them the next morning. Two jobs read them: **16:45** (`eod-reconcile`, the session's own)
+and **07:00** New York (`deliveries-read`, the previous session's, from the calendar). Each stock delivery is recorded
+in `/data/deliveries.json` under its own id, `dlv-YYYYMMDD-nnnn` (`{id: {symbol, qty, date}}`), and paged
+`OPTION_DELIVERY`. From then on a recorded delivery is a known position (not `UNKNOWN_POSITION`) held by an internal
+trade (engine `execution`).
+
+The gateway **never sells a delivery by itself**. It rests a plain protective stop on it and waits for the owner:
+
+- the owner's `close_delivery` control appears in `GET /control/state` as `close_deliveries`:
+  `[{"seq", "hash", "engine": "execution", "symbol_ref": "<delivery id>", "qty", "ts"}]`;
+- requests are handled in `seq` order, each once: the highest `seq` acted on is journalled (`intent_received` with
+  `raw {"close_delivery_seq": n}`), so a restart never acts on one twice;
+- only the referenced delivery is sold, at most `qty` and never more than it holds, with a collared limit (never at
+  market), and only while the symbol's halt state is `trading` (otherwise the request waits, in order);
+- a request naming no recorded delivery is journalled `NO_SUCH_DELIVERY` and skipped.
+
+A short delivery is paged for the owner and not touched.
+
+## 5. Deposits and withdrawals (E24)
+
+Cash movements are not P&L. The day latch subtracts today's deposits less withdrawals (`CSD`, `CSW` activities), read
+once at arming (unreadable: no adjustment, paged `CASH_FLOWS_UNREADABLE`); the 16:45 job reads them again before it
+records the day's P&L for the week latch. A movement made during the session is seen only by the evening job: do not
+move cash while armed.
 
 ## Excess sells (E4)
 
-An excess sell is cancelled only when two consecutive polls saw it: one positions read lagging a fill never cancels a
-live stop. Open orders are read before positions in every poll for the same reason.
+An excess sell is cancelled only when **two consecutive polls** saw it, and then only after **one fresh positions read
+and one fresh open-orders read** still show the excess: a positions read lagging a fill never cancels a live stop.
+The OTO leg of an entry still working at the broker (same `group_id` as a live entry leg) is never cancelled as excess:
+its own trade's fills are the truth. Open orders are read before positions in every poll for the same reason.
+
+## When the broker cannot be read (D5, E8)
+
+Every read to an unreachable or 5xx broker backs off per endpoint, 2 s doubling to 60 s, and each failed attempt
+counts against the budget. An outage longer than 60 s pages `BROKER_UNREACHABLE` once (resolved when reads come back).
+Entries are refused meanwhile (`BROKER_VIEW_STALE`); exits are accepted while the last view is fresh enough and
+deferred otherwise.

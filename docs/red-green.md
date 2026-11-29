@@ -85,14 +85,11 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | E6 | `test_e6_a_flatten_without_market_data_pages_at_once_and_closes_on_the_broker_mark_after_5_minutes` | the deferral has no bound (`oms/manager.py`) | yes | yes |
 | E6 | `test_e6_a_positive_halt_is_waited_out_whatever_the_time` | a halt is sold into (`oms/manager.py`) | yes | yes |
 | E7 | `test_e7_the_opening_minute_guard_is_wired_in_every_gateway` | the guard not wired (`gateway.py`) | yes | yes |
-| E8 | `test_e8_lost_data_entitlement_disarms` | entitlement unread (`gateway.py`) | yes | yes |
 | E9 | `test_e9_expiry_day_times_are_14_30_14_45_14_55_and_follow_a_half_day` | openings until 15:00 (`risk/limits.py`) | yes | yes |
 | E10 | `test_e10_option_prices_go_out_on_a_valid_grid_and_an_option_is_never_sold_at_market` | options priced in cents (`broker/ticks.py`) | yes | yes |
 | E11 | `test_e11_with_the_lease_store_down_exits_and_stops_still_go_out_but_entries_do_not` | no close-only mode (`lease/lease.py`) | yes | yes |
 | E11 | `test_e11_every_process_has_its_own_holder_and_a_takeover_gets_a_new_token` | one holder name for every process (`lease/lease.py`) | yes | yes |
 | E12 | `test_e12_without_a_journal_nothing_arms_and_init_creates_one_once` | a missing journal arms (`gateway.py`) | yes | yes |
-| E13 | `test_e13_a_stop_limit_crossed_and_unfilled_for_10_s_is_closed_with_a_collared_limit` | a gapped stop-limit is trusted (`oms/manager.py`) | yes | yes |
-| E14 | `test_e14_an_exercise_delivery_is_known_paged_and_closed_in_the_next_session` | deliveries unknown (`reconcile/poll.py`) | yes | yes |
 | E16 | `test_e16_a_parent_that_fills_after_the_h1_timer_has_its_oto_leg_adopted` | a late OTO leg orphaned (`oms/manager.py`) | yes | yes |
 | E17 | `test_e17_arming_needs_the_calendar_to_cover_today` | coverage unchecked at arming (`gateway.py`) | yes | yes |
 | E22 | `test_e22_a_cancel_intent_withdraws_the_entry_and_never_exits` | a cancel reaches a filled entry (`gateway.py`) | yes | yes |
@@ -107,3 +104,48 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | G12 | `test_g12_a_restored_arming_is_checked_again` | a restore skips the checks (`gateway.py`) | yes | yes |
 | G13 | `test_g13_an_exit_never_sells_more_than_the_account_holds` | no shortfall check (`oms/manager.py`) | yes | yes |
 | G15 | `test_g15_a_contract_mismatch_disarms` | a mismatch never disarms (`gateway.py`) | yes | yes |
+| A1 | `test_a1_an_exit_intent_shows_its_own_legs_and_fills` | legs filed under the entry only (`gateway.py`) | yes | yes |
+| A1 | `test_a1_the_entry_record_names_its_protective_stop` | the OTO stop unlisted (`gateway.py`) | yes | yes |
+| A2 | `test_a2_a_refused_intent_reposted_is_refused_again_with_the_same_reason` | a refused re-post is a duplicate (`gateway.py`) | yes | yes |
+| A3 | `test_a3_protect_at_an_unchanged_level_is_already_protected` | an unchanged protect refused (`gateway.py`) | yes | yes |
+| A4 | `test_a4_an_exit_with_reason_dne_expiry_sends_do_not_exercise` | DNE_EXPIRY ignored (`gateway.py`) | yes | yes |
+| A5 | `test_a5_kill_state_is_an_integer` | kill_state null (`gateway.py`) | yes | yes |
+| E5 | `test_e5_an_entry_refused_403_but_placed_is_resolved_by_id_and_the_engine_hears_503_until_known` | a 403 entry is final (`oms/sender.py`) | yes | yes |
+| E5 | `test_e5_a_lookup_that_finds_other_terms_is_not_evidence` | other terms taken as ours (`oms/sender.py`) | yes | yes |
+| B-b | `test_bb_no_market_order_while_the_halt_state_is_only_unknown` | unknown halt treated as trading (`oms/manager.py`) | yes | yes |
+| B-b | `test_bb_repeated_sell_refusals_page_once_and_stop` | refusals loop (`oms/manager.py`) | yes | yes |
+| B-c | `test_bc_the_close_only_window_ends_10_s_before_the_row_can_be_taken` | no margin (`lease/lease.py`) | yes | yes |
+| B-c | `test_bc_the_lease_holder_cannot_be_set_from_the_environment` | holder from the environment (`config.py`) | yes | yes |
+| B-d | `test_bd_a_stale_view_never_sells_what_a_fresh_read_says_is_gone` | sells sized on the stale view (`oms/manager.py`) | yes | yes |
+| B-e | `test_be_a_stop_limit_with_only_a_bid_through_its_stop_is_left_alone` | a bid counts as a trade (`oms/manager.py`) | yes | yes |
+| B-f | `test_bf_reads_can_never_use_the_protective_window_and_relays_have_their_own` | reads borrow the protective window (`broker/budget.py`) | yes | yes |
+| B-f | `test_bf_a_poll_never_holds_the_lock_across_broker_calls_for_more_than_5_s` | no lock budget (`gateway.py`) | yes | yes |
+| E2 | `test_e2_page_keys_carry_the_new_york_date` | page key without the date (`runtime.py`) | yes | yes |
+| E4 | `test_e4_the_oto_leg_of_a_live_entry_is_never_cancelled_as_excess` | a live entry's leg cancelled (`reconcile/poll.py`) | yes | yes |
+| E8 | `test_e8_three_failed_entitlement_reads_turn_entries_off_and_a_good_read_turns_them_on` | entitlement never pauses entries (`gateway.py`) | yes | yes |
+| E13 | `test_e13_a_stop_limit_traded_through_and_unfilled_for_10_s_is_replaced_by_a_plain_stop` | a gapped stop-limit kept (`oms/manager.py`) | yes | yes |
+| E13 | `test_e13_stocks_protect_with_a_plain_stop_by_default` | stock stop-limits by default (`gateway.py`) | yes | yes |
+| E14 | `test_e14_a_delivery_is_protected_and_closed_only_on_the_owners_request` | requests acted on twice (`gateway.py`) | yes | yes |
+| E14 | `test_e14_the_0700_read_finds_the_previous_sessions_deliveries` | the morning read uses today (`jobs.py`) | yes | yes |
+| E24 | `test_e24_a_deposit_before_arming_does_not_mask_a_loss` | deposits count as P&L (`gateway.py`) | yes | yes |
+| D5 | `test_d5_reads_back_off_when_the_broker_is_unreachable_and_page_after_60_s` | no back-off (`broker/alpaca.py`) | yes | yes |
+| D5 | `test_d5_the_gateway_pages_a_broker_outage_past_60_s` | no outage page (`gateway.py`) | yes | yes |
+| G-E1 | `test_g_e1_the_stop_is_sized_to_what_is_actually_held` | stop sized to t.held (`oms/manager.py`) | yes | yes |
+| G-E3 | `test_g_e3_a_view_older_than_30_s_is_never_used` | snapshot age unbounded (`gateway.py`) | yes | yes |
+| G-E3 | `test_g_e3_the_resolver_looks_up_at_most_5_legs_a_minute` | resolver cap removed (`outbox/resolver.py`) | yes | yes |
+| G-E8 | `test_g_e8_an_unreadable_entitlement_is_not_ok` | unreadable = ok (`quotes.py`) | yes | yes |
+| G-E10 | `test_g_e10_a_given_up_trade_tries_one_close_a_minute` | give-up unbounded (`oms/manager.py`) | yes | yes |
+| G-E12 | `test_g_e12_a_torn_journal_starts_close_only` | a torn journal is healthy (`outbox/journal.py`) | yes | yes |
+| G-E13 | `test_g_e13_a_halted_quote_never_replaces_a_stop_limit` | a halted quote counts (`oms/manager.py`) | yes | yes |
+| G-E14 | `test_g_e14_a_short_delivery_is_never_touched` | short deliveries handled (`gateway.py`) | yes | yes |
+| G-E16 | `test_g_e16_a_late_leg_is_adopted_only_while_it_can_fill` | dead legs adopted (`oms/manager.py`) | yes | yes |
+| G-E18 | `test_g_e18_a_disarm_is_written_to_its_own_file` | disarm file never written (`gateway.py`) | yes | yes |
+| G-E19 | `test_g_e19_protective_stop_limits_round_their_limit_down` | OTO limit rounded up (`protect/stocks.py`) | yes | yes |
+| PAGER | `test_pager_check_a_lost_page_turns_entries_off_and_a_good_check_turns_them_on` | a lost page leaves entries on (`gateway.py`) | yes | yes |
+| G-E19 | `test_g_e19_protective_stop_limits_round_their_limit_down` | standalone stop-limit rounded up (`protect/orders.py`) | yes | yes |
+| G-E20 | `test_g_e20_qty_available_bounds_a_sell` | qty_available ignored (`oms/manager.py`) | yes | yes |
+| G-E21 | `test_g_e21_a_refused_send_is_looked_up_once_by_id` | no lookup after a refusal (`oms/sender.py`) | yes | yes |
+| G-E22 | `test_g_e22_a_cancel_from_another_engine_is_refused` | another engine's cancel accepted (`gateway.py`) | yes | yes |
+| G-E23 | `test_g_e23_the_internal_engine_never_trips_the_correlated_latch` | the internal engine latches (`gateway.py`) | yes | yes |
+| G-E25 | `test_g_e25_the_live_key_client_trusts_nothing_from_the_environment` | environment trusted (`broker/alpaca.py`) | yes | yes |
+| G-E26 | `test_g_e26_lease_queries_carry_a_statement_timeout` | no statement timeout (`lease/lease.py`) | yes | yes |

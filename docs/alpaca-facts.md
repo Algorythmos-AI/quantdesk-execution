@@ -33,14 +33,14 @@ direction and must be confirmed by the owner (with Alpaca support or a paper-pro
 
 | Fact | What the code assumes | Who confirms |
 |---|---|---|
-| The Trading API allows 200 requests a minute per account | the gateway budgets itself at 120 a minute (100 for routine reads, 20 kept for sends, cancels and protective lookups) and the relays at 40 (`broker/budget.py`); a 429 cools reads down and is never retried at once | owner (Alpaca support) |
+| The Trading API allows 200 requests a minute per account | three separate one-minute windows, 160 in all (`broker/budget.py`): **routine 100** (reads and entry sends; order lookups by id use it first, then protective), **protective 20** reserved for stop sends, sell sends and cancels (it may borrow from routine, never the other way), **relay 40** for market-data's relays only. Failed attempts count. A 429 cools the windows down and is never retried at once; reads to an unreachable or 5xx broker back off per endpoint, 2 s doubling to 60 s (D5) | owner (Alpaca support) |
 | `GET /v2/orders:by_client_order_id` answers 404 for an unknown id (the spec shows only 200) | a 404 is evidence, never proof: pending, history search, bounded window (C1) | paper experiment 4 (plan section 10) |
 | An OTO parent may be a stop-limit | supported, but an engine should prefer limit entries until confirmed; a refusal is a 4xx and the trade aborts | paper experiment 1 |
 | What happens to an OTO's held leg when the parent is partially filled and then cancelled | the held leg is cancelled with its group (fact 1); the gateway confirms the leg terminal before a standalone stop | paper experiment 1 |
 | Option tick sizes ($0.05 above $3 for non-penny classes) | prices go out in cents; a refused tick is a 4xx refusal, never a guessed price | owner |
 | A 429 on a send means "not processed" | NOT assumed: a send answered 429 is an unknown outcome, resolved by id before anything else (E5); if it was placed it is managed like any order | paper experiment 6 |
 | DNE on a live account: the API reference lists `POST /v2/positions/{id}/do-not-exercise`, the Options Trading page says "contact our support team" | the gateway sends the API call at 14:55 and pages any refusal; flatten at 14:45 is the primary rule | owner (Alpaca support) |
-| What status a triggered but unfilled stop-limit shows | the gateway watches the quote: a stop-limit whose stop the bid has crossed for 10 s is closed with a collared limit (E13) | paper experiment 5 |
+| What status a triggered but unfilled stop-limit shows | stocks rest a plain stop by default; a stop-limit only by config. For one, the gateway watches the last trade print (never the bid): a print at or below the stop, and the order still unfilled 10 s later, replaces it with a plain stop (E13) | paper experiment 5 |
 | Option ticks per class (penny or nickel) | prices go out on the coarser grid of each band: $0.05 under $3, $0.10 from $3, valid on both (E10) | owner |
 | The Broker-API options page says "market and limit" while the Trading-API page lists stop and stop-limit for single legs | the Trading-API page (fact 5) is the one that applies; paper experiment 2 confirms an option stop rests and triggers | paper experiment 2 |
 

@@ -1,7 +1,7 @@
 # Tests by audit item
 
-Every C/H/M item, every PR rule that touches execution, and every finding of the adversarial review (E1-E22,
-G1-G15) has at least one named test. Each named test was shown red (its guard broken) and then green:
+Every C/H/M item, every PR rule that touches execution, and every finding of the adversarial review (E1-E30,
+G1-G15) and of the re-review has at least one named test. Each named test was shown red (its guard broken) and then green:
 [red-green.md](red-green.md). Items owned by other repositories are listed at the end.
 
 ## C1
@@ -354,6 +354,147 @@ G1-G15) has at least one named test. Each named test was shown red (its guard br
 - `test_the_stream_authenticates_listens_and_delivers_each_update_once` (unit/test_stream.py)
 - `test_an_unauthorized_or_dropped_stream_reconnects_with_backoff_and_reports_down` (unit/test_stream.py)
 - `test_stream_updates_resolve_legs_and_a_reconnect_re_reads_every_unresolved_leg` (unit/test_stream.py)
+
+## Re-review (A, B, C, D5)
+
+The re-review's items, its reviewer-GREEN guards (`G-E*`) and the core re-pin's Pager.check. Tests in
+unit/test_rereview.py unless noted; E4, E8, E13 and E14 also in unit/test_review_fixes.py.
+
+### Re-review A1
+
+- `test_a1_an_exit_intent_shows_its_own_legs_and_fills`
+- `test_a1_the_entry_record_names_its_protective_stop`
+
+### Re-review A2
+
+- `test_a2_a_refused_intent_reposted_is_refused_again_with_the_same_reason`
+
+### Re-review A3
+
+- `test_a3_protect_at_an_unchanged_level_is_already_protected`
+
+### Re-review A4
+
+- `test_a4_an_exit_with_reason_dne_expiry_sends_do_not_exercise`
+
+### Re-review A5
+
+- `test_a5_kill_state_is_an_integer`
+
+### Re-review E5
+
+- `test_e5_an_entry_refused_403_but_placed_is_resolved_by_id_and_the_engine_hears_503_until_known`
+- `test_e5_a_lookup_that_finds_other_terms_is_not_evidence`
+
+### Re-review B (b)
+
+- `test_bb_no_market_order_while_the_halt_state_is_only_unknown`
+- `test_bb_repeated_sell_refusals_page_once_and_stop`
+
+### Re-review B (c)
+
+- `test_bc_the_close_only_window_ends_10_s_before_the_row_can_be_taken`
+- `test_bc_the_lease_holder_cannot_be_set_from_the_environment`
+
+### Re-review B (d)
+
+- `test_bd_a_stale_view_never_sells_what_a_fresh_read_says_is_gone`
+
+### Re-review B (e)
+
+- `test_be_a_stop_limit_with_only_a_bid_through_its_stop_is_left_alone`
+
+### Re-review B (f)
+
+- `test_bf_reads_can_never_use_the_protective_window_and_relays_have_their_own`
+- `test_bf_a_kill_3_flatten_sends_one_sell_per_position_per_poll`
+- `test_bf_a_poll_never_holds_the_lock_across_broker_calls_for_more_than_5_s`
+
+### Re-review E2
+
+- `test_e2_page_keys_carry_the_new_york_date`
+
+### Re-review E4
+
+- `test_e4_the_oto_leg_of_a_live_entry_is_never_cancelled_as_excess`
+
+### Re-review E24
+
+- `test_e24_a_deposit_before_arming_does_not_mask_a_loss`
+
+### Re-review D5
+
+- `test_d5_reads_back_off_when_the_broker_is_unreachable_and_page_after_60_s`
+- `test_d5_the_gateway_pages_a_broker_outage_past_60_s`
+
+### Re-review guard E1
+
+- `test_g_e1_the_stop_is_sized_to_what_is_actually_held`
+
+### Re-review guard E3
+
+- `test_g_e3_a_view_older_than_30_s_is_never_used`
+- `test_g_e3_the_resolver_looks_up_at_most_5_legs_a_minute`
+
+### Re-review guard E8
+
+- `test_g_e8_an_unreadable_entitlement_is_not_ok`
+
+### Re-review guard E10
+
+- `test_g_e10_a_given_up_trade_tries_one_close_a_minute`
+
+### Re-review guard E12
+
+- `test_g_e12_a_torn_journal_starts_close_only`
+
+### Re-review guard E13
+
+- `test_g_e13_a_halted_quote_never_replaces_a_stop_limit`
+
+### Re-review guard E14
+
+- `test_g_e14_a_short_delivery_is_never_touched`
+
+### Re-review guard E16
+
+- `test_g_e16_a_late_leg_is_adopted_only_while_it_can_fill`
+
+### Re-review guard E18
+
+- `test_g_e18_a_disarm_is_written_to_its_own_file`
+
+### Re-review guard E19
+
+- `test_g_e19_protective_stop_limits_round_their_limit_down`
+
+### Re-review guard E20
+
+- `test_g_e20_qty_available_bounds_a_sell`
+
+### Re-review guard E21
+
+- `test_g_e21_a_refused_send_is_looked_up_once_by_id`
+
+### Re-review guard E22
+
+- `test_g_e22_a_cancel_from_another_engine_is_refused`
+
+### Re-review guard E23
+
+- `test_g_e23_the_internal_engine_never_trips_the_correlated_latch`
+
+### Re-review guard E25
+
+- `test_g_e25_the_live_key_client_trusts_nothing_from_the_environment`
+
+### Re-review guard E26
+
+- `test_g_e26_lease_queries_carry_a_statement_timeout`
+
+### Pager.check (core bf506f0)
+
+- `test_pager_check_a_lost_page_turns_entries_off_and_a_good_check_turns_them_on`
 
 ## Owned elsewhere
 
