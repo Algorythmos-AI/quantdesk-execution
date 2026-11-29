@@ -61,6 +61,11 @@ class Trade:
     flatten_deferred_since: str = ""  # E6: a flatten first deferred at this time (no quote, or a halt)
     give_up_at: str = ""  # E10: the last close tried after protection could not rest
     stop_crossed_at: str = ""  # E13: a stop-limit's stop was first seen crossed at this time
+    flatten_attempts: int = 0  # one collared sell per poll; the collar widens with each (review B f)
+    exit_sent_at: str = ""  # the working sell's send time: it is cancelled after sell_timeout_s
+    sell_refusals: int = 0
+    sell_blocked: bool = False  # refused 3 times: paged once, no more sells until the owner acts (review B b)
+    page_no: int = 0  # the trade's number that day: pages about one trade never silence another's (E2)
     notes: list[list[Any]] = field(default_factory=list)
 
     @property

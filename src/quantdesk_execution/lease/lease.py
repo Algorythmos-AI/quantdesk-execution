@@ -30,6 +30,7 @@ from typing import Any, Final, Protocol
 from quantdesk_core.clock import to_utc_iso
 
 TTL: Final = dt.timedelta(minutes=2)
+SAFETY_MARGIN_S: Final = 10.0  # the local close-only window ends this long before the row can be taken over
 SCHEMA_SQL: Final = """
 CREATE TABLE IF NOT EXISTS qd_execution_lease (
     account_ref text PRIMARY KEY,
@@ -131,6 +132,7 @@ class Lease:
         self._held_until = 0.0
 
     def acquire(self) -> bool:
+        started = self._mono()  # the local window starts BEFORE the round trip, less a margin (re-review B c)
         try:
             h = self.store.acquire(self.account_ref, self.holder, self.ttl)
         except Exception:  # noqa: BLE001 — a store that cannot be reached holds nothing for us
@@ -139,7 +141,7 @@ class Lease:
             self.token = None
             return False
         self.token = h.token
-        self._held_until = self._mono() + self.ttl.total_seconds()
+        self._held_until = started + self.ttl.total_seconds() - SAFETY_MARGIN_S
         return True
 
     def assert_held(self) -> None:

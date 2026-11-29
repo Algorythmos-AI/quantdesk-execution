@@ -54,15 +54,18 @@ class Sender:
         self.sent_times: list[float] = []
         self.gone: set[str] = set()  # broker ids read back terminal: never counted as resting again
         self._open: dict[str, BrokerOrder] = {}
+        self.past_deadline: Callable[[], bool] = lambda: False  # set by the OMS: the poll's 5 s lock budget
         self._done: dict[str, BrokerOrder] = {}
 
-    def send(self, kind: str, intent_id: str, engine: str, req: OrderRequest, *, entry: bool) -> Leg:
+    def send(
+        self, kind: str, intent_id: str, engine: str, req: OrderRequest, *, entry: bool, requested_by: str | None = None
+    ) -> Leg:
         if entry:
             self.lease.assert_held()  # raises: no entry is written or sent without the lease (H2)
         else:
             self.lease.assert_may_reduce()  # exits and stops go out in close-only mode too (E11)
         try:
-            leg = self.ob.sent(kind, intent_id, engine, req, must_journal=entry)
+            leg = self.ob.sent(kind, intent_id, engine, req, must_journal=entry, requested_by=requested_by)
         except JournalError as e:
             raise EntryJournalRefused("JOURNAL_FAILURE") from e
         self.sent_times.append(time.monotonic())
@@ -80,6 +83,12 @@ class Sender:
                 found = None
             if found is not None and leg.request.same_terms(found):
                 self.ob.evidence(leg.cid, found, "DUPLICATE")
+            elif entry:
+                # E5 (re-review): an entry refused with a 4xx may still have been placed (an undocumented answer, a
+                # lagging lookup): it is resolved by id over the same window as a timeout before it is "not placed"
+                leg.reason = f"BROKER_REJECTED_{e.status or 0}"
+                self.ob.unknown(leg)
+                self.resolver.resolve(leg)
             else:
                 self.ob.refused(leg, f"BROKER_REJECTED_{e.status or 0}")
         except TransportError as e:
@@ -106,6 +115,11 @@ class Sender:
             return
         self.ob.refused(leg, "DUPLICATE_TERMS_DIFFER")
         self.page("DUPLICATE_TERMS_DIFFER")
+
+    def budget_room(self, n: int) -> bool:
+        """Whether `n` more protective sends or cancels fit in this minute's budget (a broker without one: yes)."""
+        budget = getattr(self.b, "budget", None)
+        return True if budget is None else bool(budget.room(n, protective=True))
 
     def orders_last_minute(self) -> int:
         cut = time.monotonic() - 60
@@ -201,5 +215,7 @@ class Sender:
                 if statuses.is_terminal(o.status):
                     return True, o
             if i < self.confirm_polls - 1:
+                if self.past_deadline():
+                    break  # not confirmed in this poll: the caller treats it as unconfirmed and the next poll goes on
                 self.sleep(self.poll_s)
         return False, last

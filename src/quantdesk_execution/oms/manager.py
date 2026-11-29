@@ -22,7 +22,7 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Protocol
+from typing import Any, Protocol
 
 from quantdesk_core.clock import to_utc_iso
 from quantdesk_core.ids import client_order_id
@@ -38,6 +38,7 @@ from quantdesk_execution.risk.guard import exit_codes
 from quantdesk_execution.types import BrokerOrder, OrderRequest, Position, Quote
 
 FLATTEN_WAIT = dt.timedelta(minutes=5)
+MAX_SELL_REFUSALS = 3
 LAST_CALL = dt.timedelta(minutes=5)
 GIVE_UP_EVERY = dt.timedelta(seconds=60)
 STOP_LIMIT_GRACE = dt.timedelta(seconds=10)
@@ -77,6 +78,8 @@ class OMS:
         self.sleep, self.opening_minute, self.session_close = sleep, opening_minute, session_close
         self.trades: dict[str, Trade] = {t.trade_id: t for t in store.load_all()}
         self._closing: set[str] = set()  # trades inside flatten(): protect() must not start another one
+        self.deadline: dt.datetime | None = None
+        sender.past_deadline = self.past_deadline
 
     # ---- plumbing ----------------------------------------------------------------------------------------------
     def save(self, t: Trade) -> None:
@@ -147,7 +150,10 @@ class OMS:
         if t.state in ("open", "exiting"):
             self._late_entry_fills(t)
             self._book_sell_legs(t)
-            self.protect(t, positions, open_orders)
+            if self._working_sell(t) is not None:
+                self._resume_exit(t, positions, open_orders)
+            if t.state in ("open", "exiting"):
+                self.protect(t, positions, open_orders)
 
     def _sync_entry(self, t: Trade) -> None:
         leg = self.s.ob.legs.get(t.entry_cid)
@@ -165,7 +171,7 @@ class OMS:
         if t.state == "absent":
             t.state = "entering"
             self.note(t, "ENTRY_LATE_EVIDENCE")
-            self.page("LATE_FILL_AFTER_ABSENT")
+            self._tpage(t, "LATE_FILL_AFTER_ABSENT")
         try:
             parent = self.s.view(leg.broker_id) if leg.broker_id else self.s.read(leg)
         except TransportError:
@@ -274,7 +280,7 @@ class OMS:
         started = dt.datetime.fromisoformat(t.h1_started_at)
         if self.now() - started >= dt.timedelta(seconds=self.cfg.h1_timer_s):
             self.note(t, "H1_TIMER_EXPIRED")
-            self.page("H1_PROTECTION_TIMEOUT")
+            self._tpage(t, "H1_PROTECTION_TIMEOUT")
             t.state = "open"
             t.protect_given_up = True
             self.save(t)
@@ -289,7 +295,10 @@ class OMS:
         return n
 
     def protect(self, t: Trade, positions: Mapping[str, Position], open_orders: list[BrokerOrder]) -> None:
-        """Keep one resting stop for the trade's lots (#716). Called every poll."""
+        """Keep one resting stop for the trade's lots (#716). Called every poll. Never under a working sell: the stop
+        goes back once that sell has ended (review B b)."""
+        if self._working_sell(t) is not None:
+            return
         if t.stop_cid and not t.stop_broker_id:
             sleg = self.s.ob.legs.get(t.stop_cid)
             if sleg is not None and sleg.broker_id:
@@ -332,7 +341,7 @@ class OMS:
         elif (t.stop_broker_id or t.stop_cid) and t.stop_deferred is None and not self._rate_limited(t.stop_cid):
             t.rerests += 1
             self.note(t, "PROTECT_MISSING", t.rerests)
-            self.page("PROTECT_MISSING")
+            self._tpage(t, "PROTECT_MISSING")
         t.stop_broker_id, t.stop_cid, t.stop_is_leg = "", "", False
         if t.protect_given_up:
             self._give_up(t, positions, open_orders)
@@ -355,10 +364,10 @@ class OMS:
         qty = min(t.held, room)
         if qty <= 0:
             self.note(t, "STOP_NO_ROOM", pos.qty, others)
-            self.page("UNPROTECTED_NO_ROOM")
+            self._tpage(t, "UNPROTECTED_NO_ROOM")
             return
         if qty < t.held:
-            self.page("PROTECTED_SHORTFALL")
+            self._tpage(t, "PROTECTED_SHORTFALL")
         codes = exit_codes("sell", qty, pos.qty, pos.qty - room)
         if codes:
             self.note(t, "STOP_REFUSED_BY_GUARD", *codes)
@@ -386,12 +395,13 @@ class OMS:
     def _stop_limit_watch(
         self, t: Trade, cur: BrokerOrder, positions: Mapping[str, Position], open_orders: list[BrokerOrder]
     ) -> None:
-        """E13: a stop-limit whose stop the market has crossed but which has not filled within 10 s (the price gapped
-        through its limit) is no protection: it is replaced by a collared marketable limit."""
+        """E13 (re-review B e): a stop-limit whose stop has TRADED through (a print at or below the stop, not a bid
+        dipping in a wide spread) and which has not filled within 10 s is no protection: it is replaced by a PLAIN
+        stop (cancel, confirm, rest). Never a collared limit or a market order."""
         if cur.type != "stop_limit" or cur.stop_price is None:
             return
         q = self._quote(t)
-        crossed = q is not None and not q.halted and q.bid <= cur.stop_price
+        crossed = q is not None and not q.halted and q.last_trade is not None and q.last_trade <= cur.stop_price
         if not crossed:
             if t.stop_crossed_at:
                 t.stop_crossed_at = ""
@@ -403,8 +413,23 @@ class OMS:
             return
         if self.now() - dt.datetime.fromisoformat(t.stop_crossed_at) >= STOP_LIMIT_GRACE:
             self.note(t, "STOP_LIMIT_UNFILLED")
-            self.page("STOP_LIMIT_UNFILLED")
-            self.flatten(t, "STOP_LIMIT_UNFILLED", positions, open_orders)
+            self._tpage(t, "STOP_LIMIT_UNFILLED")
+            if self._cancel_stop(t):
+                t.stop_limit, t.stop_crossed_at = None, ""  # from now on a plain stop protects this trade
+                self.save(t)
+                self.protect(t, positions, open_orders)
+
+    def _tpage(self, t: Trade, code: str) -> None:
+        """A page about one trade: the code plus the trade's number that day, so one trade's page never silences
+        another's under the pager's day key (E2)."""
+        if not t.page_no:
+            t.page_no = 1 + sum(1 for x in self.trades.values() if x.date == t.date and x.page_no)
+            self.save(t)
+        self.page(f"{code}_T{t.page_no}")
+
+    def past_deadline(self) -> bool:
+        """The poll's lock budget (5 s) has run out: a loop stops and the next poll carries on (re-review B f)."""
+        return self.deadline is not None and self.now() >= self.deadline
 
     def _rate_limited(self, cid: str) -> bool:
         """The last stop's send met a 429 and was never found: a rate limit, not a broker that keeps ending stops."""
@@ -415,7 +440,7 @@ class OMS:
         """Protection cannot be rested: page and close (C2), and keep managing the trade until it is flat (#635)."""
         if t.trade_id in self._closing:
             return
-        self.page("PROTECT_FAILED_CLOSING")
+        self._tpage(t, "PROTECT_FAILED_CLOSING")
         last = dt.datetime.fromisoformat(t.give_up_at) if t.give_up_at else None
         if last is not None and self.now() - last < GIVE_UP_EVERY:
             return  # one collared close a minute, never a loop of sends (E10)
@@ -462,17 +487,37 @@ class OMS:
         *,
         kind: str = "exit",
         market: bool = False,
-        force: bool = False,
+        requester: str | None = None,
     ) -> bool:
-        """Sell up to `qty` of the trade's lots. True once the trade is flat."""
+        """Sell up to `qty` of the trade's lots. True once the trade is flat.
+
+        Order of work (review B): every check that could stop the sell runs BEFORE the stop is cancelled (halt state,
+        a price, the send budget, the repeated-refusal block); then the stop is cancelled and confirmed; then ONE fresh
+        positions read sizes the sell (never above the broker's `qty_available`, never on a stale view); then the
+        sell. It waits for a fill only until the poll's deadline: a sell still working then is followed by the next
+        polls, and its stop goes back only once it has ended."""
         if t.state not in ("open", "exiting"):
             return t.state == "closed"
-        q = self._quote(t)
-        if q is not None and q.halted and (q.halt_state == "halted" or not force):
-            self.note(t, "EXIT_DEFERRED_HALT")  # nothing exits into a halt (H6)
+        if self._working_sell(t) is not None:
+            return self._resume_exit(t, positions, open_orders)
+        if t.sell_blocked:
+            self.note(t, "SELL_BLOCKED")
             return False
-        if market and (q is None or self.opening_minute()):
-            self.note(t, "MARKET_REFUSED")
+        q = self._quote(t)
+        if q is not None and q.halted:
+            self.note(t, "EXIT_DEFERRED_HALT")  # nothing exits into a halt or an unknown halt state (H6)
+            return False
+        if market and (q is None or q.halt_state != "trading" or self.opening_minute()):
+            self.note(t, "MARKET_REFUSED")  # a market order only on a symbol positively trading (review B b)
+            return False
+        px = limit
+        if px is None and not market:
+            if q is None:
+                self.note(t, "EXIT_NO_QUOTE")
+                return False
+            px = collared_sell_price(q, self._collar(t), t.asset_class)
+        if not self.s.budget_room(3):  # cancel, sell and a re-rest must all fit: never cancel a stop on a guess
+            self.note(t, "EXIT_DEFERRED_BUDGET")
             return False
         stop_id = t.stop_broker_id
         if not self._cancel_stop(t):
@@ -485,12 +530,21 @@ class OMS:
         if t.held <= 0:
             self._closed(t, "stop")
             return True
-        qty = min(qty, t.held)
-        pos = positions.get(t.symbol)
-        if pos is None or pos.qty < t.held:
+        try:
+            fresh = self.s.b.position(t.symbol)  # review B d: one fresh read before any sell
+        except TransportError:
+            self._tpage(t, "SELL_NO_FRESH_POSITION")
+            self.protect(t, positions, open_orders)
+            return False
+        if fresh is None or fresh.qty < t.held:
             # the account holds less than the trade's own lots: never sell what is not ours (lot taken by hand)
-            self.page("EXIT_POSITION_SHORTFALL")
+            self._tpage(t, "EXIT_POSITION_SHORTFALL")
             self.note(t, "EXIT_POSITION_SHORTFALL")
+            self.protect(t, {**positions, **({t.symbol: fresh} if fresh else {})}, open_orders)
+            return False
+        qty = min(qty, t.held, fresh.qty_available)
+        if qty <= 0:
+            self.note(t, "EXIT_NOTHING_AVAILABLE")
             self.protect(t, positions, open_orders)
             return False
         t.state, t.exit_reason = "exiting", reason
@@ -498,7 +552,8 @@ class OMS:
         if qty < t.held:  # a partial: the remainder's stop rests before the sell goes out (multi.partial_exit)
             rem = t.held - qty
             req = stop_request(self._cid(t, "protect"), t.symbol, rem, t.asset_class, t.stop_price, t.stop_limit)
-            sleg = self.s.send("protect", t.trade_id, t.engine, req, entry=False)
+            sleg = self.s.send("protect", t.trade_id, t.engine, req, entry=False, requested_by=requester)
+            t.protect_cids.append(sleg.cid)
             if sleg.state is S.REFUSED:
                 t.state = "open"
                 self.note(t, "PARTIAL_REMAINDER_STOP_REFUSED")
@@ -508,32 +563,38 @@ class OMS:
         if market:
             req = sell_request(self._cid(t, kind), t.symbol, qty, t.asset_class, None, "market")
         else:
-            px = limit
-            if px is None:
-                if q is None:
-                    self.note(t, "EXIT_NO_QUOTE")
-                    t.state = "open"
-                    self.protect(t, positions, open_orders)
-                    return False
-                px = collared_sell_price(q, self._collar(t), t.asset_class)
+            assert px is not None
             req = sell_request(self._cid(t, kind), t.symbol, qty, t.asset_class, px)
-        resting = self._resting_sells(t.symbol, [o for o in open_orders if o.id != t.stop_broker_id])
-        codes = exit_codes("sell", qty, pos.qty - (t.held - qty if qty < t.held else 0), resting)
-        if codes:
-            self.note(t, "EXIT_REFUSED_BY_GUARD", *codes)
-            t.state = "open"
-            self.protect(t, positions, open_orders)
-            return False
-        leg = self.s.send(kind, t.trade_id, t.engine, req, entry=False)
+        leg = self.s.send(kind, t.trade_id, t.engine, req, entry=False, requested_by=requester)
         t.exit_cids.append(leg.cid)
+        t.exit_sent_at = to_utc_iso(self.now())
         self.save(t)
         if leg.state is S.REFUSED:
-            self.note(t, "EXIT_REFUSED_BY_BROKER")
+            t.sell_refusals += 1
+            self.note(t, "EXIT_REFUSED_BY_BROKER", leg.reason)
+            if t.sell_refusals >= MAX_SELL_REFUSALS and not t.sell_blocked:
+                t.sell_blocked = True  # page once and stop looping: the owner decides (review B b)
+                self._tpage(t, "SELL_REFUSED_REPEATEDLY")
             t.state = "open"
             self.protect(t, positions, open_orders)
             return False
-        waited = 0.0
-        while waited < self.cfg.sell_timeout_s:
+        return self._resume_exit(t, positions, open_orders)
+
+    def _working_sell(self, t: Trade) -> Any:
+        for cid in reversed(t.exit_cids):
+            leg = self.s.ob.legs.get(cid)
+            if leg is not None and not leg.terminal and leg.state is not S.ABSENT:
+                return leg
+        return None
+
+    def _resume_exit(self, t: Trade, positions: Mapping[str, Position], open_orders: list[BrokerOrder]) -> bool:
+        """Follow the working sell until it fills, its time runs out (then cancel, confirm, re-protect), or the
+        poll's deadline comes (then the next poll goes on). The stop is never put back under a working sell."""
+        leg = self._working_sell(t)
+        if leg is None:
+            return t.held <= 0
+        sent = dt.datetime.fromisoformat(t.exit_sent_at) if t.exit_sent_at else self.now()
+        while True:
             if leg.unresolved:
                 self.s.resolver.resolve(leg)
             elif leg.broker_id:
@@ -541,21 +602,26 @@ class OMS:
                     self.s.read_id(leg.broker_id)
                 except TransportError:
                     pass
-            if leg.state is S.FILLED:
+            if leg.terminal or leg.state is S.ABSENT:
                 break
+            if self.now() - sent >= dt.timedelta(seconds=self.cfg.sell_timeout_s):
+                if leg.broker_id:
+                    self.s.cancel(leg.broker_id)
+                    ok, _ = self.s.confirm_terminal(leg.broker_id)
+                    if not ok:
+                        self.note(t, "EXIT_CANCEL_UNCONFIRMED")
+                        if leg.broker_id:
+                            self._book_leg(t, leg.broker_id)
+                        return False  # the next poll follows it again
+                break
+            if self.past_deadline():
+                self.note(t, "EXIT_WORKING")
+                return False
             self.sleep(self.cfg.poll_s)
-            waited += self.cfg.poll_s
-        if leg.state is not S.FILLED and leg.broker_id:
-            self.s.cancel(leg.broker_id)
-            ok, _ = self.s.confirm_terminal(leg.broker_id)
-            if not ok:
-                self.note(t, "EXIT_CANCEL_UNCONFIRMED")
-                self._book_leg(t, leg.broker_id)
-                return False  # the next poll's protect() sees what is left
         if leg.broker_id:
             self._book_leg(t, leg.broker_id)
         if t.held <= 0:
-            self._closed(t, reason)
+            self._closed(t, t.exit_reason or "exit")
             return True
         t.state = "open"
         self.save(t)
@@ -569,19 +635,31 @@ class OMS:
             t.book_sell(broker_id, leg.filled_qty, leg.avg_price)
             self.save(t)
 
-    def flatten(self, t: Trade, reason: str, positions: Mapping[str, Position], open_orders: list[BrokerOrder]) -> bool:
-        """Close everything the trade holds: collared marketable limits, widening; a market order only as the last
-        resort, never into a halt (C4, H6)."""
+    def flatten(
+        self,
+        t: Trade,
+        reason: str,
+        positions: Mapping[str, Position],
+        open_orders: list[BrokerOrder],
+        requester: str | None = None,
+    ) -> bool:
+        """Close everything the trade holds, ONE collared sell per poll (review B f): the collar widens poll by poll;
+        a market order only after every collar, only on a stock, and only while the symbol is positively trading."""
         if t.trade_id in self._closing:
             return False
         self._closing.add(t.trade_id)
         try:
-            return self._flatten(t, reason, positions, open_orders)
+            return self._flatten(t, reason, positions, open_orders, requester)
         finally:
             self._closing.discard(t.trade_id)
 
     def _flatten(
-        self, t: Trade, reason: str, positions: Mapping[str, Position], open_orders: list[BrokerOrder]
+        self,
+        t: Trade,
+        reason: str,
+        positions: Mapping[str, Position],
+        open_orders: list[BrokerOrder],
+        requester: str | None,
     ) -> bool:
         if t.state in ("entering", "absent"):
             leg = self.s.ob.legs.get(t.entry_cid)
@@ -593,40 +671,53 @@ class OMS:
                 self._partial(t, leg.broker_id if leg is not None and leg.broker_id else "")
             if t.state != "open":
                 return t.state in ("aborted", "closed")
-        force = False
+        if self._working_sell(t) is not None:
+            return self._resume_exit(t, positions, open_orders)
         q = self._quote(t)
         if q is None or q.halted:
-            # E6: page at once; wait while the symbol is POSITIVELY halted; otherwise (no quote, or a halt state that
-            # is only unknown) wait at most FLATTEN_WAIT, or until the close minus 5 minutes, then close on the
-            # broker's own mark with a collared limit
+            # E6: page at once and wait while the halt state is not `trading`; with no quote at all, after the bound
+            # one collared limit on the broker's mark (a fresh read), never a market order (review B b)
             if not t.flatten_deferred_since:
                 t.flatten_deferred_since = to_utc_iso(self.now())
                 self.save(t)
-            self.page("FLATTEN_DEFERRED")
+            self._tpage(t, "FLATTEN_DEFERRED")
             since = dt.datetime.fromisoformat(t.flatten_deferred_since)
             close = self.session_close()
             late = self.now() - since >= FLATTEN_WAIT or (close is not None and self.now() >= close - LAST_CALL)
-            positively = q is not None and q.halt_state == "halted"
-            if positively or not late:
-                self.note(t, "FLATTEN_DEFERRED", "HALTED" if positively else ("HALT_UNKNOWN" if q else "NO_QUOTE"))
+            if q is not None or not late:
+                self.note(t, "FLATTEN_DEFERRED", "HALT" if q is not None else "NO_QUOTE")
                 return False
-            mark = q.bid if q is not None else (positions[t.symbol].current_price if t.symbol in positions else None)
+            try:
+                fresh = self.s.b.position(t.symbol)
+            except TransportError:
+                fresh = None
+            mark = fresh.current_price if fresh is not None else None
             if mark is None or mark <= 0:
                 self.note(t, "FLATTEN_NO_PRICE")
                 return False
-            q = Quote(t.symbol, mark, mark, self.now(), "broker", halted=False)
-            force = True
             self.note(t, "FLATTEN_ON_BROKER_MARK")
-        for collar in self.cfg.flatten_collars_pct:
-            px = collared_sell_price(q, collar, t.asset_class)
-            if self.exit(t, t.held, px, reason, positions, open_orders, kind="flatten", force=force):
-                return True
-        if t.option:
-            return False  # E10: an option is never sold at market; the next poll tries the collars again
-        return self.exit(t, t.held, None, reason, positions, open_orders, kind="flatten", market=True, force=force)
+            px = collared_sell_price(
+                Quote(t.symbol, mark, mark, self.now(), "broker"), self.cfg.flatten_collars_pct[-1], t.asset_class
+            )
+            return self.exit(t, t.held, px, reason, positions, open_orders, kind="flatten", requester=requester)
+        collars = self.cfg.flatten_collars_pct
+        n = t.flatten_attempts
+        t.flatten_attempts += 1
+        self.save(t)
+        if n < len(collars) or t.option:
+            px = collared_sell_price(q, collars[min(n, len(collars) - 1)], t.asset_class)
+            return self.exit(t, t.held, px, reason, positions, open_orders, kind="flatten", requester=requester)
+        return self.exit(
+            t, t.held, None, reason, positions, open_orders, kind="flatten", market=True, requester=requester
+        )
 
     def move_stop(
-        self, t: Trade, new_stop: Decimal, positions: Mapping[str, Position], open_orders: list[BrokerOrder]
+        self,
+        t: Trade,
+        new_stop: Decimal,
+        positions: Mapping[str, Position],
+        open_orders: list[BrokerOrder],
+        requester: str | None = None,
     ) -> str:
         """Raise the trade's stop. Never lowers it. Returns a reason code ("" when the new stop rests)."""
         if t.state != "open":

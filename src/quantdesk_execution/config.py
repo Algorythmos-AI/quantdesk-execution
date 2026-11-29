@@ -90,7 +90,7 @@ class Settings:
         return cls(
             account_ref=environ.get("QD_ACCOUNT_REF", "live-main"),
             engines=tuple(e for e in environ.get("QD_ENGINES", "gap_hunter,options_clone").split(",") if e),
-            holder=environ.get("QD_HOLDER") or holder_id(),
+            holder=holder_id(),  # never configurable: a shared holder name would share a fencing token (E11)
             market_data_url=environ.get("QD_MARKET_DATA_URL", "http://market-data:8081"),
             api_url=environ.get("QD_API_URL", "http://api:8000"),
             api_key_id=environ.get("QD_API_KEY_ID", "gateway-1"),

@@ -30,6 +30,7 @@ class Limits:
     option_flat_before_close: dt.timedelta = dt.timedelta(minutes=75)
     option_dne_before_close: dt.timedelta = dt.timedelta(minutes=65)
     heartbeat_max_s: float = 30.0
+    stock_stop_limit: bool = False  # stocks protect with a plain stop unless the owner's config enables stop-limits
     correlated_loss_usd: Decimal = Decimal(50)  # E23: two engines each down more than this on one day: both off
 
     def max_quote_age_s(self, option: bool) -> float:

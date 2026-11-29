@@ -51,6 +51,9 @@ class MarketData:
                 halted=halt.get("state") != "trading",
                 usable=bool(d.get("usable")),
                 halt_state=str(halt.get("state") or "unknown"),
+                last_trade=Decimal(str(d["last"]["price"]))
+                if isinstance(d.get("last"), dict) and d["last"].get("price")
+                else None,
             )
         except (httpx.HTTPError, KeyError, TypeError, ValueError, AttributeError, InvalidOperation, FailClosedError):
             return None

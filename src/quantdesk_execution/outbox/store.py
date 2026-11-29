@@ -31,13 +31,14 @@ from quantdesk_execution.types import AssetClass, BrokerOrder, OrderRequest, Sto
 LEG_KINDS = {"e": "entry", "p": "protect", "x": "exit", "f": "flatten"}
 
 
-def request_json(kind: str, req: OrderRequest) -> str:
+def request_json(kind: str, req: OrderRequest, requested_by: str | None = None) -> str:
     def s(x: Decimal | None) -> str | None:
         return None if x is None else str(x)
 
     return canonical_json(
         {
             "kind": kind,
+            "requested_by": requested_by,
             "client_order_id": req.client_order_id,
             "symbol": req.symbol,
             "side": req.side,
@@ -54,7 +55,7 @@ def request_json(kind: str, req: OrderRequest) -> str:
     )
 
 
-def request_from_json(raw: str) -> tuple[str, OrderRequest]:
+def request_from_json(raw: str) -> tuple[str, OrderRequest, str | None]:
     d = json.loads(raw)
 
     def dec(x: Any) -> Decimal | None:
@@ -66,17 +67,21 @@ def request_from_json(raw: str) -> tuple[str, OrderRequest]:
         sp = dec(sl["stop_price"])
         assert sp is not None
         stop_loss = StopLoss(sp, dec(sl["limit_price"]))
-    return str(d["kind"]), OrderRequest(
-        client_order_id=d["client_order_id"],
-        symbol=d["symbol"],
-        side=d["side"],
-        qty=int(d["qty"]),
-        type=d["type"],
-        tif=d["tif"],
-        asset_class=AssetClass(d["asset_class"]),
-        limit_price=dec(d["limit_price"]),
-        stop_price=dec(d["stop_price"]),
-        stop_loss=stop_loss,
+    return (
+        str(d["kind"]),
+        OrderRequest(
+            client_order_id=d["client_order_id"],
+            symbol=d["symbol"],
+            side=d["side"],
+            qty=int(d["qty"]),
+            type=d["type"],
+            tif=d["tif"],
+            asset_class=AssetClass(d["asset_class"]),
+            limit_price=dec(d["limit_price"]),
+            stop_price=dec(d["stop_price"]),
+            stop_loss=stop_loss,
+        ),
+        d.get("requested_by"),
     )
 
 
@@ -98,6 +103,9 @@ class Leg:
     lookups: int = 0
     reopened: bool = False
     reason: str = ""
+    requested_by: str | None = (
+        None  # the intent that asked for this leg (an exit, flatten, protect); None: the trade's own
+    )
     history: list[str] = field(default_factory=list)
 
     @property
@@ -145,15 +153,24 @@ class Outbox:
             if must:
                 raise
 
-    def sent(self, kind: str, intent_id: str, engine: str, req: OrderRequest, *, must_journal: bool) -> Leg:
+    def sent(
+        self,
+        kind: str,
+        intent_id: str,
+        engine: str,
+        req: OrderRequest,
+        *,
+        must_journal: bool,
+        requested_by: str | None = None,
+    ) -> Leg:
         """Record a leg before it is sent. With `must_journal` (entries) a journal failure raises and nothing is sent."""
         if req.client_order_id in self.legs:
             raise ValueError("a client order id is sent once")
-        leg = Leg(req.client_order_id, intent_id, engine, kind, req, self.now())
+        leg = Leg(req.client_order_id, intent_id, engine, kind, req, self.now(), requested_by=requested_by)
         leg.state = step(leg.state, S.SENT)
         self.legs[leg.cid] = leg
         try:
-            self._write(leg, "sent", must=True, raw=request_json(kind, req))
+            self._write(leg, "sent", must=True, raw=request_json(kind, req, requested_by))
         except JournalError:
             if must_journal:
                 del self.legs[leg.cid]
@@ -241,8 +258,10 @@ class Outbox:
                 continue
             cid, ev = str(r["client_order_id"]), r["event"]
             if ev == "sent":
-                kind, req = request_from_json(str(r["raw"]))
-                self.legs[cid] = Leg(cid, r["intent_id"], r["engine"], kind, req, parse_ts(r["ts"]), state=S.SENT)
+                kind, req, by = request_from_json(str(r["raw"]))
+                self.legs[cid] = Leg(
+                    cid, r["intent_id"], r["engine"], kind, req, parse_ts(r["ts"]), state=S.SENT, requested_by=by
+                )
                 continue
             leg = self.legs.get(cid)
             if leg is None:

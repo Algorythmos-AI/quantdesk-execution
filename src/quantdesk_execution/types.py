@@ -155,6 +155,7 @@ class Quote:
     halted: bool = False
     usable: bool = True  # market-data's own "fit to enter on" flag; anything else refuses an entry
     halt_state: str = "trading"  # trading | halted | unknown (market-data's word; `halted` is any but trading)
+    last_trade: Decimal | None = None  # the last print, when market-data gives one (E13 needs a trade, not a bid)
 
     @property
     def mid(self) -> Decimal:
