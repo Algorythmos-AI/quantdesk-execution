@@ -51,6 +51,8 @@ class Sender:
         self.confirm_polls, self.poll_s = confirm_polls, poll_s
         self.sent_times: list[float] = []
         self.gone: set[str] = set()  # broker ids read back terminal: never counted as resting again
+        self._open: dict[str, BrokerOrder] = {}
+        self._done: dict[str, BrokerOrder] = {}
 
     def send(self, kind: str, intent_id: str, engine: str, req: OrderRequest, *, entry: bool) -> Leg:
         self.lease.assert_held()  # raises: nothing is written or sent without the lease (H2)
@@ -114,8 +116,45 @@ class Sender:
                 self.gone.add(o.id)
         return o
 
+    def snapshot(self, open_orders: list[BrokerOrder]) -> None:
+        """This poll's open-orders list: per-order lookups are answered from it (E3). An order that has left the
+        list has changed (filled, cancelled, expired): that is when it is looked up, once; a terminal answer is kept."""
+        self._open = {o.id: o for o in open_orders}
+        for o in open_orders:
+            self._apply(o)
+
+    def stream(self, o: BrokerOrder) -> None:
+        """A trade_updates event: the freshest view of that order, until the next snapshot."""
+        if o.id:
+            self._open[o.id] = o
+            if statuses.is_terminal(o.status):
+                self._open.pop(o.id, None)
+                self._done[o.id] = o
+            self._apply(o)
+
+    def _apply(self, o: BrokerOrder) -> None:
+        cid = self.ob.by_broker_id.get(o.id)
+        if cid is None and o.client_order_id in self.ob.legs:
+            cid = o.client_order_id
+        if cid is not None and self.ob.legs[cid].request.same_terms(o):
+            self.ob.evidence(cid, o, "POLL")
+        if statuses.is_terminal(o.status):
+            self.gone.add(o.id)
+
+    def view(self, broker_id: str) -> BrokerOrder | None:
+        """The order as this poll knows it: from the snapshot or the stream, else one lookup (E3)."""
+        if broker_id in self._done:
+            return self._done[broker_id]
+        if broker_id in self._open:
+            return self._open[broker_id]
+        return self.read_id(broker_id)
+
     def read_id(self, broker_id: str) -> BrokerOrder | None:
+        """A fresh lookup by broker id (priority: used by protective and kill paths, and for changed orders)."""
         o = self.b.get(broker_id)
+        if o is not None and statuses.is_terminal(o.status):
+            self._done[o.id] = o
+            self._open.pop(o.id, None)
         if o is not None:
             for leg in o.legs:
                 if statuses.is_terminal(leg.status):

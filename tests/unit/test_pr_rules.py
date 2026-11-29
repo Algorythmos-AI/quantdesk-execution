@@ -75,18 +75,18 @@ def test_pr717_a_fill_landing_between_the_reads_of_one_poll_does_not_disarm(tmp_
     r = Rig(tmp_path)
     r.arm()
     _, t = r.entered(fill=False)
-    real = r.b.positions
-    calls = {"n": 0}
+    real = r.b.open_orders
 
-    def positions() -> list[Any]:
-        calls["n"] += 1
-        if calls["n"] == 2:  # between the poll's view and its reconcile read, the entry fills
-            r.b.fill(t.entry_cid, "20.00")
-        return real()
+    def orders_then_fill() -> list[Any]:
+        out = real()
+        if t.filled_qty == 0 and r.b.rec(t.entry_cid).status != "filled":
+            r.b.fill(t.entry_cid, "20.00")  # fills after the orders read, before the positions read
+        return out
 
-    r.b.positions = positions  # type: ignore[method-assign]
+    r.b.open_orders = orders_then_fill  # type: ignore[method-assign]
     r.gw.poll()
-    r.b.positions = real  # type: ignore[method-assign]
+    assert r.gw.armed()  # 10 shares the orders list did not explain yet: entries off, nothing disarmed
+    r.b.open_orders = real  # type: ignore[method-assign]
     r.gw.poll()
     assert r.gw.armed() and r.gw.reconcile_clean and t.state == "open" and t.filled_qty == 10
 

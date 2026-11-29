@@ -47,6 +47,9 @@ class BrokerMarket:
     def market_halt(self) -> bool:
         return self.md.market_halt()
 
+    def entitlement_ok(self) -> bool:
+        return self.md.entitlement_ok()
+
     def calendar(self) -> Calendar | None:
         today = self.now().date()
         start, end = today - dt.timedelta(days=10), today + dt.timedelta(days=45)

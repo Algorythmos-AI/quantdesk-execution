@@ -10,6 +10,7 @@ import socket
 import socketserver
 import threading
 import time
+import uuid
 from collections.abc import Iterator
 from decimal import Decimal
 from pathlib import Path
@@ -140,7 +141,8 @@ KEYS = EngineKeys({"gh-1": ("gap_hunter", SecretStr("k-gh")), "oc-1": ("options_
 
 @contextlib.contextmanager
 def served(r: Rig) -> Iterator[str]:
-    path = f"/tmp/qd-api-{abs(hash(r.tmp)) % 10**8}.sock"
+    path = f"/tmp/qd-api-{uuid.uuid4().hex[:12]}.sock"  # unique per use: no stale socket from another run (E28)
+    Path(path).unlink(missing_ok=True)
     srv = _UnixHTTPServer(path, handler(r.gw, KEYS, "0.1.0"))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:

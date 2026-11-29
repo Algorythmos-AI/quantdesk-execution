@@ -82,6 +82,8 @@ def test_port_excess_resting_sells_are_cancelled_so_no_short_can_open(tmp_path: 
     held(r)
     r.b.pos["ABC"][0] = 0  # closed outside the gateway (a manual flatten)
     r.gw.poll()
+    assert r.b.resting_stops("ABC")  # one read is not enough to cancel a stop (E4)
+    r.gw.poll()
     assert "EXCESS_SELLS_CANCELLED" in r.gw.reconcile_codes and not r.b.resting_stops("ABC")
 
 

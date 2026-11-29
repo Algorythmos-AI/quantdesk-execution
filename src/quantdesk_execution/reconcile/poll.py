@@ -30,6 +30,7 @@ from quantdesk_execution.types import BrokerOrder, Position
 class Report:
     codes: list[str] = field(default_factory=list)
     cancelled: list[str] = field(default_factory=list)
+    excess: set[str] = field(default_factory=set)
 
     @property
     def clean(self) -> bool:
@@ -41,7 +42,14 @@ BLOCKING = frozenset(
 )
 
 
-def reconcile(oms: OMS, positions: Mapping[str, Position], open_orders: list[BrokerOrder]) -> Report:
+def reconcile(
+    oms: OMS,
+    positions: Mapping[str, Position],
+    open_orders: list[BrokerOrder],
+    confirmed_excess: set[str] | None = None,
+) -> Report:
+    """`confirmed_excess`: the symbols whose excess sells the previous poll saw. Only those are cancelled now (E4);
+    the others are reported in `Report.excess` for the next poll. None (a direct call) cancels at once."""
     rep = Report()
     ob = oms.s.ob
     trades = [t for t in oms.trades.values() if t.active]
@@ -103,7 +111,11 @@ def reconcile(oms: OMS, positions: Mapping[str, Position], open_orders: list[Bro
             key=lambda o: o.submitted_at.isoformat() if o.submitted_at else "",
         )
         resting = sum(o.remaining for o in sells)
-        for o in reversed(sells):
+        if resting > have:
+            rep.excess.add(sym)
+        if confirmed_excess is not None and sym not in confirmed_excess:
+            continue  # seen once: a lagging position read is not a reason to cancel a stop (E4)
+        for o in reversed(sells):  # seen on two polls: two consistent reads, not a lag
             if resting <= have:
                 break
             if oms.s.cancel(o.id):

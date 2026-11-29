@@ -123,6 +123,11 @@ class Quotes:
 @dataclass
 class Market:
     halt: bool = False
+    entitled: bool = True
+
+    def entitlement_ok(self) -> bool:
+        return self.entitled
+
     cal: Calendar | None = field(default_factory=calendar)
 
     def market_halt(self) -> bool:

@@ -55,6 +55,8 @@ from quantdesk_execution.risk.limits import Limits
 from quantdesk_execution.types import Account, AssetClass, BrokerOrder, OrderRequest, Position, StopLoss
 
 STALE_VIEW_S = 10.0
+SNAPSHOT_MAX_AGE_S = 30.0
+CLOCK_EVERY_S = 30.0
 POSITION_FINDINGS = frozenset({"UNKNOWN_POSITION", "POSITION_SHORTFALL", "SHORT_POSITION"})
 
 
@@ -76,6 +78,8 @@ class MarketView(Protocol):
     """What the gateway needs from market data besides quotes."""
 
     def market_halt(self) -> bool: ...
+
+    def entitlement_ok(self) -> bool: ...
 
     def calendar(self) -> Calendar | None: ...
 
@@ -105,6 +109,7 @@ class Gateway:
         contracts_ok: Callable[[], bool] | None = None,
         report_disarm: Callable[[Mapping[str, Any]], bool] | None = None,
         arrival: Callable[[str, str | None, str | None], bool] | None = None,
+        resolve: Callable[[str], None] | None = None,
     ) -> None:
         self.b, self.oms, self.j, self.lease, self.quotes, self.market = broker, oms, journal, lease, quotes, market
         self.policy, self.account_ref, self.engines = policy, account_ref, engines
@@ -137,6 +142,14 @@ class Gateway:
         self._journal_arm: str | None = None  # the last arm record accepted before a restart
         self._journal_disarms: dict[str, str] = {}  # and the disarms journalled after it: a restart keeps them
         self._position_findings: set[str] = set()
+        self._excess_prev: set[str] = set()
+        self._firing: set[str] = set()
+        self._firing_now: set[str] = set()
+        self._day: dt.date | None = None
+        self._clock_at: dt.datetime | None = None
+        self.last_account: Account | None = None
+        self.resolve = resolve
+        oms.opening_minute = self.in_opening_minute  # E7: wired here, so every gateway (and every test) has it
         j_on_fail = journal._on_failure
         if j_on_fail is None:
             journal._on_failure = lambda why: self.disarm(DisarmReason.JOURNAL_FAILURE)
@@ -156,9 +169,38 @@ class Gateway:
                 self._journal_disarms[str(r["reason_code"])] = str(r["ts"])
 
     def _page_once(self, code: str) -> None:
+        """An event page: once per code per New York day (the pager's key carries the date, so the owner hears
+        about it again tomorrow, E2)."""
         if code not in self._paged:
             self._paged.add(code)
             self.page(code)
+
+    def _condition(self, code: str) -> None:
+        """A condition page: fired while the condition holds this poll, resolved by `_resolve_cleared` when it
+        stops (E2). Paged once per day while it persists."""
+        self._firing_now.add(code)
+        self._page_once(code)
+
+    def _resolve_cleared(self) -> None:
+        for code in self._firing - self._firing_now:
+            if self.resolve is not None:
+                self.resolve(code)
+            self._paged.discard(code)
+        self._firing, self._firing_now = self._firing_now, set()
+
+    def _new_day(self) -> None:
+        d = self.ny_date()
+        if d != self._day:
+            self._day = d
+            self._paged.clear()  # the pager's keys carry the date too; a new session pages persistent faults again
+
+    def _snapshot_usable(self) -> bool:
+        return self.last_view is not None and (self.now() - self.last_view).total_seconds() <= SNAPSHOT_MAX_AGE_S
+
+    def in_opening_minute(self) -> bool:
+        """E7: the first minute of the session, when no market order is sent."""
+        s = self._session()
+        return s is not None and s.open <= self.now() < s.open + self.lim.opening_minute
 
     # ---- arming --------------------------------------------------------------------------------------------------
     def armed(self) -> bool:
@@ -291,18 +333,27 @@ class Gateway:
 
     # ---- the broker view -----------------------------------------------------------------------------------------
     def _view(self) -> Account | None:
+        """One account, one open-orders and one positions read (orders first, so a fill landing in between shows as
+        a position the next read confirms, never as an excess sell, E4), and the broker clock every 30 s (E3)."""
         try:
             account = self.b.account()
-            clock = self.b.clock()
-            self.positions = {p.symbol: p for p in self.b.positions()}
-            self.open_orders = self.b.open_orders()
+            open_orders = self.b.open_orders()
+            positions = {p.symbol: p for p in self.b.positions()}
+            clock = None
+            if self._clock_at is None or (self.now() - self._clock_at).total_seconds() >= CLOCK_EVERY_S:
+                clock = self.b.clock()
+                self._clock_at = self.now()
         except TransportError:
             return None
-        try:
-            self.skew.observe(clock.timestamp, self.now())
-        except ClockError:
-            self.disarm(DisarmReason.CLOCK_SKEW)
+        self.open_orders, self.positions = open_orders, positions
+        self.oms.s.snapshot(open_orders)
+        if clock is not None:
+            try:
+                self.skew.observe(clock.timestamp, self.now())
+            except ClockError:
+                self.disarm(DisarmReason.CLOCK_SKEW)
         self.last_view = self.now()
+        self.last_account = account
         return account
 
     def view_fresh(self) -> bool:
@@ -315,6 +366,7 @@ class Gateway:
             cid = u.order.client_order_id if u.order.client_order_id in ob.legs else ob.by_broker_id.get(u.order.id)
             if cid is not None and ob.legs[cid].request.same_terms(u.order):
                 ob.evidence(cid, u.order, "STREAM")
+            self.oms.s.stream(u.order)
 
     def on_stream_state(self, up: bool) -> None:
         with self.lock:
@@ -326,26 +378,37 @@ class Gateway:
     # ---- the poll ------------------------------------------------------------------------------------------------
     def poll(self) -> None:
         with self.lock:
+            self._new_day()
             lease_ok = self.lease.acquire()
             if self.calendar is None or not self._calendar_ok():
                 self.calendar = self.market.calendar()
             self.market_halt = self.market.market_halt()
+            if not self.market.entitlement_ok():  # E8: SIP and OPRA not proven: no new risk this session
+                self._condition("ENTITLEMENT_LOST")
+                if self.arming is not None:
+                    self.disarm(DisarmReason.ENTITLEMENT_LOST)
             account = self._view()
             self._read_arm(account)
             if not self.contracts_ok():
                 self.disarm(DisarmReason.CONTRACT_MISMATCH)
             self.oms.s.resolver.sweep()
-            if account is not None:
+            # the protective paths run on this poll's view, or on the last one when it is under 30 s old (a 429 or a
+            # timeout never skips a stop, a kill or the session-end flatten, E3); reconcile and latches need a fresh one
+            if account is not None or self._snapshot_usable():
                 for t in list(self.oms.active()):
                     try:
                         self.oms.sync(t, self.positions, self.open_orders)
                     except Exception as e:  # noqa: BLE001 — one trade's failure (a lost lease) never stops the poll
                         self._page_once(getattr(e, "code", "TRADE_SYNC_FAILED"))
                 self.kill.apply(list(self.engines), self.positions, self.open_orders, self.market_halt)
-                self._reconcile()
-                self._latches(account)
                 self._session_rules()
                 self._expiry_rules()
+            else:
+                self._condition("BROKER_VIEW_STALE")
+            if account is not None:
+                self._reconcile()
+                self._latches(account)
+            self._resolve_cleared()
             if self.arming is not None and self.now() >= self.arming.expires_at:
                 self.arming = None
                 self._marker(False)
@@ -355,17 +418,11 @@ class Gateway:
                 self.j.try_recover()
 
     def _reconcile(self) -> None:
-        """Reconcile on a fresh read (taken after this poll's own syncs), and let a position finding block only when
-        the previous poll saw it too: one position read lagging a fill is not a mismatch (production's two-read rule).
-        Order findings block at once."""
-        try:
-            self.positions = {p.symbol: p for p in self.b.positions()}
-            self.open_orders = self.b.open_orders()
-        except TransportError:
-            self.reconcile_clean = False
-            self.reconcile_codes = ["BROKER_UNREADABLE"]
-            return
-        rep = reconcile(self.oms, self.positions, self.open_orders)
+        """Reconcile this poll's view, and let a position finding block only when the previous poll saw it too: one
+        position read lagging a fill is not a mismatch (production's two-read rule). Excess sells are cancelled
+        only when the previous poll saw them too (E4). Order findings block at once."""
+        rep = reconcile(self.oms, self.positions, self.open_orders, confirmed_excess=self._excess_prev)
+        self._excess_prev = rep.excess
         found = {c for c in rep.codes if c in POSITION_FINDINGS}
         confirmed = found & self._position_findings
         self._position_findings = found
@@ -374,7 +431,7 @@ class Gateway:
         self.reconcile_codes = codes + [f"{c}_UNCONFIRMED"[:32] for c in pending]
         self.reconcile_clean = not any(c in BLOCKING for c in codes) and not pending
         for c in codes:
-            self._page_once(c)
+            self._condition(c)
         if any(c in BLOCKING for c in codes) and self.arming is not None:
             self.disarm(DisarmReason.RECONCILE_MISMATCH)
 

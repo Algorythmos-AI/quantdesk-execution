@@ -99,6 +99,8 @@ def test_chaos_a_clock_jump_disarms_and_exits_still_work(tmp_path: Path) -> None
     r.arm()
     r.entered()
     r.b.clock_skew = dt.timedelta(seconds=5)
+    r.clock.sleep(31)  # the broker clock is read every 30 s (E3)
+    r.beat()
     r.gw.poll()
     assert "CLOCK_SKEW" in r.gw.disarmed and not (r.data / "armed").exists()
     r.quotes.set("XYZ", "9.99", "10.01")

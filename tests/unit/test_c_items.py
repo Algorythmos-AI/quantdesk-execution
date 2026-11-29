@@ -56,10 +56,10 @@ def test_c1_one_404_after_a_timeout_keeps_the_leg_pending_and_blocks_more_entrie
     doc = r.intent()
     r.submit(doc)
     assert r.outbox.legs[r.trade(doc).entry_cid].state is S.PENDING_UNRESOLVED
-    r.b.rec(r.trade(doc).entry_cid).hidden = False
     second = r.submit(r.intent(symbol="XYZ", limit=10.0, stop=9.5))
     assert second.status == "refused" and "OUTCOME_UNKNOWN" in second.codes
-    r.gw.poll()  # the next lookup finds it
+    r.b.rec(r.trade(doc).entry_cid).hidden = False
+    r.gw.poll()  # the next view finds it in the open-orders list
     assert r.outbox.legs[r.trade(doc).entry_cid].state is S.WORKING
 
 

@@ -140,6 +140,7 @@ class OMS:
             self._sync_entry(t)
         if t.state in ("open", "exiting"):
             self._late_entry_fills(t)
+            self._book_sell_legs(t)
             self.protect(t, positions, open_orders)
 
     def _sync_entry(self, t: Trade) -> None:
@@ -160,7 +161,7 @@ class OMS:
             self.note(t, "ENTRY_LATE_EVIDENCE")
             self.page("LATE_FILL_AFTER_ABSENT")
         try:
-            parent = self.s.read_id(leg.broker_id) if leg.broker_id else self.s.read(leg)
+            parent = self.s.view(leg.broker_id) if leg.broker_id else self.s.read(leg)
         except TransportError:
             return
         self._book_entry(t)
@@ -193,6 +194,27 @@ class OMS:
                     self.note(t, "ENTRY_TTL_EXPIRED")
                 elif t.filled_qty > 0:
                     self._partial(t, leg.broker_id)
+
+    def _book_sell_legs(self, t: Trade) -> None:
+        """E1: every exit, flatten and protect leg of the trade is followed to its terminal state, and its fills
+        reduce the trade, whenever they land (an exit whose cancel was unconfirmed can fill a poll later)."""
+        for cid in [*t.exit_cids, *t.protect_cids]:
+            leg = self.s.ob.legs.get(cid)
+            if leg is None or not leg.broker_id:
+                continue
+            if not leg.terminal:
+                try:
+                    self.s.view(leg.broker_id)
+                except TransportError:
+                    continue
+            if (
+                leg.filled_qty
+                and leg.avg_price is not None
+                and t.book_sell(leg.broker_id, leg.filled_qty, leg.avg_price)
+            ):
+                self.note(t, "SELL_FILL_BOOKED", leg.kind, leg.filled_qty)
+        if t.held <= 0:
+            self._closed(t, t.exit_reason or "exit")
 
     def _late_entry_fills(self, t: Trade) -> None:
         """An open trade whose entry is not known terminal (the H1 timer ran out before the cancel was confirmed):
@@ -264,7 +286,7 @@ class OMS:
         cur: BrokerOrder | None = None
         if t.stop_broker_id:
             try:
-                cur = self.s.read_id(t.stop_broker_id)
+                cur = self.s.view(t.stop_broker_id)
             except TransportError:
                 return
             if cur is not None:
@@ -272,7 +294,9 @@ class OMS:
         if t.held <= 0:
             self._closed(t, "stop")
             return
-        if cur is not None and statuses.is_resting_protection(cur) and cur.remaining == t.held:
+        pos_now = positions.get(t.symbol)
+        target = min(t.held, pos_now.qty) if pos_now is not None and pos_now.qty > 0 else t.held
+        if cur is not None and statuses.is_resting_protection(cur) and cur.remaining == target:
             return  # protected at the broker
         if cur is not None and cur.status == "held":
             return  # an OTO leg before the parent completes: H1 handles it, never counted as protection
@@ -308,12 +332,25 @@ class OMS:
         if pos is None or pos.qty <= 0:
             self.note(t, "FLAT_READ_LAGGING")  # our fills say we hold: a lagging read, not a close (#713/#717)
             return
-        codes = exit_codes("sell", t.held, pos.qty, self._resting_sells(t.symbol, open_orders))
+        others = self._resting_sells(
+            t.symbol, [o for o in open_orders if o.id not in (t.stop_broker_id, cur.id if cur else "")]
+        )
+        # E1/E20: protect what is actually there. Never more than the position less other resting sells (no short),
+        # and the broker's own qty_available, when larger, is allowed (our own count can lag a cancel).
+        room = max(pos.qty - others, min(pos.qty_available, pos.qty))
+        qty = min(t.held, room)
+        if qty <= 0:
+            self.note(t, "STOP_NO_ROOM", pos.qty, others)
+            self.page("UNPROTECTED_NO_ROOM")
+            return
+        if qty < t.held:
+            self.page("PROTECTED_SHORTFALL")
+        codes = exit_codes("sell", qty, pos.qty, pos.qty - room)
         if codes:
             self.note(t, "STOP_REFUSED_BY_GUARD", *codes)
             return
         price = max(t.stop_price, t.stop_deferred or Decimal(0))
-        req = stop_request(self._cid(t, "protect"), t.symbol, t.held, t.asset_class, price, t.stop_limit)
+        req = stop_request(self._cid(t, "protect"), t.symbol, qty, t.asset_class, price, t.stop_limit)
         leg = self.s.send("protect", t.trade_id, t.engine, req, entry=False)
         t.protect_cids.append(leg.cid)
         if leg.state is S.REFUSED:

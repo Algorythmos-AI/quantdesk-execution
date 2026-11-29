@@ -60,6 +60,13 @@ class MarketData:
         except (httpx.HTTPError, KeyError, TypeError, ValueError):
             return True
 
+    def entitlement_ok(self) -> bool:
+        """market-data's `/entitlement`: SIP and OPRA both proven (E8). Unreadable is not proven."""
+        try:
+            return self._get("/entitlement").get("ok") is True
+        except (httpx.HTTPError, AttributeError, TypeError, ValueError):
+            return False
+
     def arrival(self, intent_id: str, symbol: str | None, occ: str | None) -> bool:
         body = {"intent_id": intent_id, **({"occ": occ} if occ else {"symbol": symbol})}
         try:
