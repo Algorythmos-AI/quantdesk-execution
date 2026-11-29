@@ -1,8 +1,8 @@
 # Tests by audit item
 
-Every C/H/M item and every PR rule that touches execution has at least one named test. Each named test was
-shown red (its guard broken) and then green: [red-green.md](red-green.md). Items owned by other repositories are
-listed at the end.
+Every C/H/M item, every PR rule that touches execution, and every finding of the adversarial review (E1-E22,
+G1-G15) has at least one named test. Each named test was shown red (its guard broken) and then green:
+[red-green.md](red-green.md). Items owned by other repositories are listed at the end.
 
 ## C1
 
@@ -83,8 +83,8 @@ listed at the end.
 
 ## H8
 
-- `test_h8_no_option_openings_after_15_00_on_the_expiry_day` (unit/test_h_items.py)
-- `test_h8_options_expiring_today_are_flat_by_15_10` (unit/test_h_items.py)
+- `test_h8_no_option_openings_after_14_30_on_the_expiry_day` (unit/test_h_items.py)
+- `test_h8_options_expiring_today_are_flat_by_14_45` (unit/test_h_items.py)
 - `test_h8_the_sweep_sends_do_not_exercise_for_anything_still_held` (unit/test_h_items.py)
 
 ## M1
@@ -182,6 +182,121 @@ listed at the end.
 ## PR #725
 
 - `test_pr725_a_future_dated_quote_fails_closed` (unit/test_pr_rules.py)
+
+## Review E1
+
+- `test_e1_an_exit_that_fills_after_its_cancel_went_unconfirmed_reduces_the_trade_and_the_rest_is_protected` (unit/test_review_fixes.py)
+
+## Review E2
+
+- `test_e2_a_persistent_condition_pages_again_the_next_day_and_is_resolved_when_it_clears` (unit/test_review_fixes.py)
+
+## Review E3
+
+- `test_e3_one_poll_reads_open_orders_and_positions_once_and_looks_up_nothing_unchanged` (unit/test_review_fixes.py)
+- `test_e3_a_poll_whose_view_fails_still_runs_the_kill_and_protective_paths` (unit/test_review_fixes.py)
+
+## Review E4
+
+- `test_e4_an_excess_sell_seen_on_one_read_only_is_never_cancelled` (unit/test_review_fixes.py)
+
+## Review E5
+
+- `test_e5_an_entry_answered_429_that_was_placed_is_found_and_protected` (unit/test_review_fixes.py)
+
+## Review E6
+
+- `test_e6_a_flatten_without_market_data_pages_at_once_and_closes_on_the_broker_mark_after_5_minutes` (unit/test_review_fixes.py)
+- `test_e6_a_positive_halt_is_waited_out_whatever_the_time` (unit/test_review_fixes.py)
+
+## Review E7
+
+- `test_e7_the_opening_minute_guard_is_wired_in_every_gateway` (unit/test_review_fixes.py)
+
+## Review E8
+
+- `test_e8_lost_data_entitlement_disarms` (unit/test_review_fixes.py)
+
+## Review E9
+
+- `test_e9_expiry_day_times_are_14_30_14_45_14_55_and_follow_a_half_day` (unit/test_review_fixes.py)
+
+## Review E10
+
+- `test_e10_option_prices_go_out_on_a_valid_grid_and_an_option_is_never_sold_at_market` (unit/test_review_fixes.py)
+
+## Review E11
+
+- `test_e11_with_the_lease_store_down_exits_and_stops_still_go_out_but_entries_do_not` (unit/test_review_fixes.py)
+- `test_e11_every_process_has_its_own_holder_and_a_takeover_gets_a_new_token` (unit/test_review_fixes.py)
+
+## Review E12
+
+- `test_e12_without_a_journal_nothing_arms_and_init_creates_one_once` (unit/test_review_fixes.py)
+
+## Review E13
+
+- `test_e13_a_stop_limit_crossed_and_unfilled_for_10_s_is_closed_with_a_collared_limit` (unit/test_review_fixes.py)
+
+## Review E14
+
+- `test_e14_an_exercise_delivery_is_known_paged_and_closed_in_the_next_session` (unit/test_review_fixes.py)
+
+## Review E16
+
+- `test_e16_a_parent_that_fills_after_the_h1_timer_has_its_oto_leg_adopted` (unit/test_review_fixes.py)
+
+## Review E17
+
+- `test_e17_arming_needs_the_calendar_to_cover_today` (unit/test_review_fixes.py)
+
+## Review E22
+
+- `test_e22_a_cancel_intent_withdraws_the_entry_and_never_exits` (unit/test_review_fixes.py)
+
+## Review G1
+
+- `test_g1_a_gateway_fenced_out_cannot_cancel` (unit/test_review_fixes.py)
+
+## Review G3
+
+- `test_g3_no_second_stop_while_the_last_one_is_unresolved` (unit/test_review_fixes.py)
+
+## Review G4
+
+- `test_g4_an_exit_never_sells_into_shares_already_committed_to_resting_sells` (unit/test_review_fixes.py)
+
+## Review G5
+
+- `test_g5_a_restart_keeps_the_sessions_disarms` (unit/test_review_fixes.py)
+
+## Review G6
+
+- `test_g6_a_jobs_journal_never_writes` (unit/test_review_fixes.py)
+
+## Review G8
+
+- `test_g8_an_untradable_account_cannot_enter` (unit/test_review_fixes.py)
+
+## Review G10
+
+- `test_g10_every_trade_is_flat_by_the_close_minus_10_minutes` (unit/test_review_fixes.py)
+
+## Review G11
+
+- `test_g11_arming_needs_the_lease` (unit/test_review_fixes.py)
+
+## Review G12
+
+- `test_g12_a_restored_arming_is_checked_again` (unit/test_review_fixes.py)
+
+## Review G13
+
+- `test_g13_an_exit_never_sells_more_than_the_account_holds` (unit/test_review_fixes.py)
+
+## Review G15
+
+- `test_g15_a_contract_mismatch_disarms` (unit/test_review_fixes.py)
 
 ## Chaos
 

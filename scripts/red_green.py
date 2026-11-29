@@ -71,8 +71,8 @@ BREAKS: list[Break] = [
         "oms/manager.py",
         "options get no stop",
         (
-            '        if t.held <= 0:\n            self._closed(t, "stop")\n            return\n        if cur is not None and statuses.is_resting_protection(cur) and cur.remaining == t.held:',
-            '        if t.option:\n            return\n        if t.held <= 0:\n            self._closed(t, "stop")\n            return\n        if cur is not None and statuses.is_resting_protection(cur) and cur.remaining == t.held:',
+            "        pos_now = positions.get(t.symbol)\n",
+            "        if t.option:\n            return\n        pos_now = positions.get(t.symbol)\n",
         ),
     ),
     b(
@@ -126,8 +126,8 @@ BREAKS: list[Break] = [
         f"{C}::test_c4_kill_3_never_sells_into_a_halt",
         "oms/manager.py",
         "flatten sells into a halt",
-        ("        if q is not None and q.halted:\n", "        if False:\n"),
-        ("            if q is None or q.halted:\n", "            if q is None:\n"),
+        ('        if q is not None and q.halted and (q.halt_state == "halted" or not force):', "        if False:"),
+        ("        if q is None or q.halted:\n            # E6", "        if q is None:\n            # E6"),
     ),
     b(
         "C4",
@@ -135,7 +135,7 @@ BREAKS: list[Break] = [
         "oms/manager.py",
         "no last resort",
         (
-            '        return self.exit(t, t.held, None, reason, positions, open_orders, kind="flatten", market=True)',
+            '        return self.exit(t, t.held, None, reason, positions, open_orders, kind="flatten", market=True, force=force)',
             "        return False",
         ),
     ),
@@ -247,7 +247,7 @@ BREAKS: list[Break] = [
         f"{H}::test_h3_a_duplicate_intent_id_with_different_terms_is_refused",
         "gateway.py",
         "ids not verified and duplicates not compared",
-        ("            verify_intent_id(intent)\n", "            pass\n"),
+        ("            verify_intent_id(intent, session_date=self.ny_date())\n", "            pass\n"),
         ("            if diff:", "            if False:"),
     ),
     b(
@@ -262,7 +262,10 @@ BREAKS: list[Break] = [
         f"{H}::test_h3_a_taken_client_order_id_with_other_terms_is_never_taken_as_ours",
         "oms/sender.py",
         "a taken id is ours whatever its terms",
-        ("        if found is not None and leg.request.same_terms(found):", "        if found is not None:"),
+        (
+            '        if found is not None and leg.request.same_terms(found):\n            self.ob.evidence(leg.cid, found, "DUPLICATE")\n            return',
+            '        if found is not None:\n            self.ob.evidence(leg.cid, found, "DUPLICATE")\n            return',
+        ),
     ),
     b(
         "H4",
@@ -290,7 +293,7 @@ BREAKS: list[Break] = [
         "oms/manager.py",
         "no poll fallback",
         (
-            "            parent = self.s.read_id(leg.broker_id) if leg.broker_id else self.s.read(leg)",
+            "            parent = self.s.view(leg.broker_id) if leg.broker_id else self.s.read(leg)",
             "            parent = None",
         ),
     ),
@@ -306,7 +309,7 @@ BREAKS: list[Break] = [
         f"{H}::test_h6_nothing_exits_into_a_halt",
         "oms/manager.py",
         "exits ignore halts",
-        ("        if q is not None and q.halted:\n", "        if False:\n"),
+        ('        if q is not None and q.halted and (q.halt_state == "halted" or not force):', "        if False:"),
     ),
     b(
         "H6",
@@ -352,7 +355,7 @@ BREAKS: list[Break] = [
         "risk/guard.py",
         "no expiry cut-off",
         (
-            "    if ask.option and ctx.expiry_day and s is not None and ctx.now >= et(s.date, lim.option_last_open_et):",
+            "    if ask.option and ctx.expiry_day and s is not None and ctx.now >= s.close - lim.option_no_open_before_close:",
             "    if False:",
         ),
     ),
@@ -416,7 +419,10 @@ BREAKS: list[Break] = [
         f"{M}::test_m3_prices_go_out_on_the_tick_grid_in_the_safe_direction",
         "broker/ticks.py",
         "no tick rounding",
-        ('    q = price.quantize(inc, rounding=ROUND_CEILING if direction == "up" else ROUND_FLOOR)', "    q = price"),
+        (
+            '    q = (price / inc).to_integral_value(rounding=ROUND_CEILING if direction == "up" else ROUND_FLOOR) * inc',
+            "    q = price",
+        ),
     ),
     b(
         "M3",
@@ -532,7 +538,7 @@ BREAKS: list[Break] = [
         f"{P}::test_pr717_a_broken_journal_chain_refuses_arming",
         "gateway.py",
         "the chain unchecked",
-        ("        if ledger.verify_chain(self.j.path):", "        if False:"),
+        ("        chain = ledger.verify_chain(self.j.path)", "        chain: list[str] = []"),
     ),
     b(
         "#714",
@@ -540,8 +546,8 @@ BREAKS: list[Break] = [
         "gateway.py",
         "nothing managed after the close",
         (
-            "            if account is not None:\n                for t in",
-            "            s0 = self._session()\n            if account is not None and s0 is not None and self.now() < s0.close:\n                for t in",
+            "            if account is not None or self._snapshot_usable():\n                for t in",
+            "            s0 = self._session()\n            if (account is not None or self._snapshot_usable()) and s0 is not None and self.now() < s0.close:\n                for t in",
         ),
     ),
     b(
@@ -605,8 +611,8 @@ BREAKS: list[Break] = [
         "gateway.py",
         "pages carry symbols",
         (
-            "        for c in codes:\n            self._page_once(c)",
-            '        for c in codes:\n            self._page_once(c + " " + ",".join(self.positions))',
+            "        for c in codes:\n            self._condition(c)",
+            '        for c in codes:\n            self._condition(c + " " + ",".join(self.positions))',
         ),
     ),
 ]
