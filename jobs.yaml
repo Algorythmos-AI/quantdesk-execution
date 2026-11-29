@@ -12,13 +12,13 @@ jobs:
     memory_max: 256M
     description: "Would an arming be accepted now: journal chain, reconcile block, lease, contracts, calendar"
   - name: expiry-sweep
-    calendar: "Mon..Fri 15:12"
+    calendar: "Mon..Fri 11:55,14:55"
     project: execution
     service: job
     args: ["expiry-sweep"]
     timeout_s: 120
     memory_max: 256M
-    description: "Expiry day: do-not-exercise on any option still held that expires today (H8)"
+    description: "Expiry day backstop: do-not-exercise on any option still held that expires today (H8)"
   - name: eod-reconcile
     calendar: "Mon..Fri 16:45"
     project: execution

@@ -1,13 +1,13 @@
 """Expiry-day rules for options (H8), New York time, on the contract's last trading day (core calendar):
 
-  * no openings after 15:00 (the guard: EXPIRY_NO_OPENINGS);
-  * flat by 15:10: every option position expiring today is flattened by the 15:10 check;
-  * do-not-exercise on anything still held at the 15:12 sweep. An exercise or assignment (a non-trade activity,
+  * no openings after 14:30 (the guard: EXPIRY_NO_OPENINGS);
+  * flat by 14:45: every option position expiring today is flattened from then on;
+  * do-not-exercise at 14:55 on anything still held (the gateway itself, and the 14:55 job as a backstop).
+On a half day each is measured back from the close the same way (13:00 close: 11:30, 11:45, 11:55). An exercise or assignment (a non-trade activity,
     not a stream event) shows up as an unknown stock position at the next poll, which pages and disarms.
 
 The broker's own cut-off for new opening orders on same-day contracts is 15:15 ET (15:30 for broad-based ETFs), and its
-FAQ asks for DNE instructions before 15:00 ET; our 15:00 opening cut-off is inside both, and the 15:12 DNE sweep is a
-backstop after the 15:10 flatten (docs/alpaca-facts.md records the conflict).
+FAQ asks for DNE instructions before 15:00 ET: every time here is inside both (docs/alpaca-facts.md).
 """
 
 from __future__ import annotations

@@ -18,6 +18,11 @@ from __future__ import annotations
 
 import datetime as dt
 import hashlib
+import os
+import re
+import secrets
+import socket
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Final, Protocol
@@ -83,6 +88,7 @@ class PostgresLeaseStore:
 
     def acquire(self, account_ref: str, holder: str, ttl: dt.timedelta) -> Held | None:
         c = self._c()
+        c.execute("SET statement_timeout = 2000")  # E26: a blocked lease query never hangs the poll
         got = c.execute("SELECT pg_try_advisory_lock(%(k)s)", {"k": advisory_key(account_ref)}).fetchone()
         if not got or not got[0]:
             return None
@@ -96,12 +102,33 @@ class PostgresLeaseStore:
         return None if row is None else (str(row[0]), int(row[1]), bool(row[2]))
 
 
-class Lease:
-    """This gateway's hold on one account's lease. `assert_held` before every send."""
+def holder_id(base: str = "execution") -> str:
+    """E11: unique per process (host, pid and a random suffix), so a second gateway can never pass as the first
+    and every new process takes a new fencing token."""
+    host = re.sub(r"[^a-z0-9.-]", "-", socket.gethostname().lower())[:24] or "host"
+    return f"{base}.{host}.{os.getpid()}.{secrets.token_hex(3)}"[:64]
 
-    def __init__(self, store: LeaseStore, account_ref: str, holder: str, ttl: dt.timedelta = TTL) -> None:
+
+class Lease:
+    """This gateway's hold on one account's lease.
+
+    `assert_held` before every entry: the store must name us, with our token, unexpired.
+    `assert_may_reduce` before every exit, stop and cancel: refused only when the store shows ANOTHER writer (a
+    different holder or a higher token). When the store cannot be read, a gateway whose own lease has not yet run out
+    by its own clock keeps reducing risk (close-only mode, E11): entries stop, stops and exits still go out."""
+
+    def __init__(
+        self,
+        store: LeaseStore,
+        account_ref: str,
+        holder: str,
+        ttl: dt.timedelta = TTL,
+        monotonic: Callable[[], float] = time.monotonic,
+    ) -> None:
         self.store, self.account_ref, self.holder, self.ttl = store, account_ref, holder, ttl
         self.token: int | None = None
+        self._mono = monotonic
+        self._held_until = 0.0
 
     def acquire(self) -> bool:
         try:
@@ -111,9 +138,8 @@ class Lease:
         if h is None:
             self.token = None
             return False
-        if self.token is not None and h.token != self.token:
-            self.token = h.token  # we lost it in between: the old token is dead, and so is anything queued under it
         self.token = h.token
+        self._held_until = self._mono() + self.ttl.total_seconds()
         return True
 
     def assert_held(self) -> None:
@@ -131,6 +157,25 @@ class Lease:
             raise LeaseError("LEASE_FENCED")
         if not live:
             raise LeaseError("LEASE_EXPIRED")
+
+    def assert_may_reduce(self) -> None:
+        """Raises LeaseError only when another writer is known to hold the account (E11)."""
+        try:
+            cur = self.store.current(self.account_ref)
+        except Exception:  # noqa: BLE001 — store unreachable: our own unexpired lease still allows risk reduction
+            if self.token is not None and self._mono() < self._held_until:
+                return
+            raise LeaseError("LEASE_STORE_UNREACHABLE") from None
+        if cur is None:
+            if self.token is not None and self._mono() < self._held_until:
+                return
+            raise LeaseError("LEASE_MISSING")
+        holder, token, _ = cur
+        if holder != self.holder or (self.token is not None and token != self.token):
+            self.token = None
+            raise LeaseError("LEASE_FENCED")
+        if self.token is None and self._mono() >= self._held_until:
+            raise LeaseError("LEASE_NOT_HELD")
 
     def ok(self) -> bool:
         try:

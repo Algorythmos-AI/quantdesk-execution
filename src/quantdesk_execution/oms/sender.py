@@ -29,6 +29,8 @@ from quantdesk_execution.types import BrokerOrder, OrderRequest
 class LeaseCheck(Protocol):
     def assert_held(self) -> None: ...
 
+    def assert_may_reduce(self) -> None: ...
+
 
 class EntryJournalRefused(RuntimeError):
     code = "JOURNAL_FAILURE"
@@ -55,7 +57,10 @@ class Sender:
         self._done: dict[str, BrokerOrder] = {}
 
     def send(self, kind: str, intent_id: str, engine: str, req: OrderRequest, *, entry: bool) -> Leg:
-        self.lease.assert_held()  # raises: nothing is written or sent without the lease (H2)
+        if entry:
+            self.lease.assert_held()  # raises: no entry is written or sent without the lease (H2)
+        else:
+            self.lease.assert_may_reduce()  # exits and stops go out in close-only mode too (E11)
         try:
             leg = self.ob.sent(kind, intent_id, engine, req, must_journal=entry)
         except JournalError as e:
@@ -170,8 +175,8 @@ class Sender:
         """Ask for a cancel. False when the request could not be sent (the caller tries again), and when this
         gateway does not hold the lease: one writer per account, for cancels too (H2)."""
         try:
-            self.lease.assert_held()
-        except Exception:  # noqa: BLE001 — LeaseError or an unreachable store: no lease, no write
+            self.lease.assert_may_reduce()
+        except Exception:  # noqa: BLE001 — another writer holds the account: no write
             return False
         cid = self.ob.by_broker_id.get(broker_id)
         if cid is not None:

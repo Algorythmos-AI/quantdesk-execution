@@ -17,7 +17,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
 
-from quantdesk_core.clock import Session, et
+from quantdesk_core.clock import Session
 from quantdesk_core.kill import KillReading
 from quantdesk_core.safety import AccountPolicy, ArmingRecord, arming_violations
 
@@ -141,7 +141,7 @@ def entry(ask: EntryAsk, ctx: EntryContext, lim: Limits) -> Decision:
         codes.append("MARKET_CLOSED")
     elif not (s.open <= ctx.now < s.close - lim.flat_before_close):
         codes.append("OUTSIDE_ENTRY_WINDOW")
-    if ask.option and ctx.expiry_day and s is not None and ctx.now >= et(s.date, lim.option_last_open_et):
+    if ask.option and ctx.expiry_day and s is not None and ctx.now >= s.close - lim.option_no_open_before_close:
         codes.append("EXPIRY_NO_OPENINGS")  # H8
     if ctx.orders_last_minute >= lim.max_orders_per_minute:
         codes.append("ORDER_RATE")

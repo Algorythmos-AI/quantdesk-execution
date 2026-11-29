@@ -24,10 +24,13 @@ class Limits:
     exit_order_backstop_per_minute: int = 120  # exits are never capped by the entry rate, only by this backstop
     opening_minute: dt.timedelta = dt.timedelta(minutes=1)
     flat_before_close: dt.timedelta = dt.timedelta(minutes=10)
-    option_last_open_et: str = "15:00"  # expiry day: no openings after this (H8)
-    option_flat_et: str = "15:10"  # expiry day: flat by this
+    # expiry day (H8, E9): measured back from the session's close, so a 13:00 half day moves them too.
+    # A 16:00 close gives 14:30 no openings, 14:45 flat, 14:55 do-not-exercise (Alpaca asks for DNE before 15:00).
+    option_no_open_before_close: dt.timedelta = dt.timedelta(minutes=90)
+    option_flat_before_close: dt.timedelta = dt.timedelta(minutes=75)
+    option_dne_before_close: dt.timedelta = dt.timedelta(minutes=65)
     heartbeat_max_s: float = 30.0
-    correlated_loss_usd: Decimal = Decimal(0)  # two engines each down more than this on one day: both off
+    correlated_loss_usd: Decimal = Decimal(50)  # E23: two engines each down more than this on one day: both off
 
     def max_quote_age_s(self, option: bool) -> float:
         return self.max_quote_age_option_s if option else self.max_quote_age_stock_s

@@ -186,7 +186,7 @@ class Rig:
             Journal.create(jp, "live-main", self.clock())  # what `python -m quantdesk_execution init` does
         self.journal = Journal(jp, read_only=job)
         self.outbox = Outbox(self.journal, "live-main", self.clock)
-        self.lease = Lease(self.lease_store, "live-main", "execution")
+        self.lease = Lease(self.lease_store, "live-main", "execution", monotonic=lambda: self.clock().timestamp())
         if job:
             self.lease.acquire = lambda: False  # type: ignore[method-assign]  # a job never takes the lease
         self.sender = Sender(

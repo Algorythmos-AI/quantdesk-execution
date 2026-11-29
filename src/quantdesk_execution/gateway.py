@@ -147,9 +147,11 @@ class Gateway:
         self._firing_now: set[str] = set()
         self._day: dt.date | None = None
         self._clock_at: dt.datetime | None = None
+        self._dne_done: dt.date | None = None
         self.last_account: Account | None = None
         self.resolve = resolve
         oms.opening_minute = self.in_opening_minute  # E7: wired here, so every gateway (and every test) has it
+        oms.session_close = self._close_at
         j_on_fail = journal._on_failure
         if j_on_fail is None:
             journal._on_failure = lambda why: self.disarm(DisarmReason.JOURNAL_FAILURE)
@@ -196,6 +198,10 @@ class Gateway:
 
     def _snapshot_usable(self) -> bool:
         return self.last_view is not None and (self.now() - self.last_view).total_seconds() <= SNAPSHOT_MAX_AGE_S
+
+    def _close_at(self) -> dt.datetime | None:
+        s = self._session()
+        return None if s is None else s.close
 
     def in_opening_minute(self) -> bool:
         """E7: the first minute of the session, when no market order is sent."""
@@ -256,7 +262,7 @@ class Gateway:
             codes.append("LEASE_NOT_HELD")
         if not self.reconcile_clean:
             codes.append("RECONCILE_UNCLEAN")
-        if self._session() is None and self.calendar is None:
+        if not self._calendar_ok():  # E17
             codes.append("CALENDAR_NOT_COVERED")
         if self.latches.active(self.ny_date()):
             codes.append("LATCHED")
@@ -474,7 +480,13 @@ class Gateway:
         if self.calendar is None:
             return
         s = self._session()
-        if s is None or self.now() < et(s.date, self.lim.option_flat_et):
+        if s is None:
+            return
+        if self.now() >= s.close - self.lim.option_dne_before_close and self._dne_done != s.date:
+            self._dne_done = s.date
+            if self.dne_sweep():  # E9: the gateway sends DNE itself at 14:55 (half days: close - 65 min)
+                self._page_once("DNE_SENT")
+        if self.now() < s.close - self.lim.option_flat_before_close:
             return
         for t in list(self.oms.active()):
             if t.option and self._is_expiry(t.symbol):
