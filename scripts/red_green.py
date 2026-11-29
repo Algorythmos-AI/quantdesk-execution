@@ -897,7 +897,7 @@ BREAKS += [
         "unit/test_rereview.py::test_a2_a_refused_intent_reposted_is_refused_again_with_the_same_reason",
         "gateway.py",
         "a refused re-post is a duplicate",
-        ('            if done is not None and done.status == "refused":', "            if False:"),
+        ('            if done is not None and done.status == "refused" and not retry:', "            if False:"),
     ),
     b(
         "A3",
@@ -1218,6 +1218,16 @@ BREAKS += [
         "gateway.py",
         "a passing refusal blocks the exit all day",
         ("                and bool(RETRY_ON_REPOST & set(done.codes))", "                and False"),
+    ),
+    b(
+        "G-E5",
+        "unit/test_rereview.py::test_g_e5_a_lookup_never_takes_an_order_with_other_terms_as_evidence",
+        "outbox/resolver.py",
+        "lookup accepts other terms",
+        (
+            "            if o.client_order_id != leg.cid or not leg.request.same_terms(o):",
+            "            if o.client_order_id != leg.cid:",
+        ),
     ),
     b(
         "PAGER",

@@ -591,3 +591,18 @@ def test_a_an_exit_refused_for_a_lasting_reason_is_refused_again(tmp_path: Path)
     assert r.submit(doc).codes == ["NO_TRADE"]
     r.entered()
     assert r.submit(doc).codes == ["NO_TRADE"]  # the record answers: NO_TRADE is not a passing reason
+
+
+def test_g_e5_a_lookup_never_takes_an_order_with_other_terms_as_evidence() -> None:
+    from types import SimpleNamespace
+
+    from quantdesk_execution.outbox.resolver import Resolver
+
+    seen: list[str] = []
+    found = SimpleNamespace(client_order_id="c0", qty=99)
+    leg = SimpleNamespace(
+        cid="c0", state=S.PENDING_UNRESOLVED, request=SimpleNamespace(same_terms=lambda o: o.qty == 10)
+    )
+    ob = SimpleNamespace(evidence=lambda cid, o, how: seen.append(how))
+    res = Resolver(SimpleNamespace(get_by_client_id=lambda cid: found), ob)  # type: ignore[arg-type]
+    assert res.resolve(leg) is S.PENDING_UNRESOLVED and not seen  # type: ignore[arg-type]  # H3: a different order under our id
