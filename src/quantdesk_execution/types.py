@@ -59,6 +59,7 @@ class Position:
     qty_available: int  # shares not tied up in open orders (the broker's own figure)
     avg_entry_price: Decimal
     asset_class: AssetClass
+    current_price: Decimal | None = None  # the broker's mark: the price of last resort for a collared close (E6)
 
 
 @dataclass(frozen=True)

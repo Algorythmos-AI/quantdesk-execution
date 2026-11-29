@@ -76,6 +76,7 @@ class FakeBroker:
         self.fail_gets = 0
         self.fail_reads = 0
         self.rate_limit_places = 0
+        self.local_budget_refusals = 0
         self.slow_cancel = False
         self.pending_cancel: set[str] = set()
         self.refuse_stop_types: set[str] = set()
@@ -209,9 +210,12 @@ class FakeBroker:
     def place(self, req: OrderRequest) -> BrokerOrder:
         for f in self.on_place:
             f(req)
-        if self.rate_limit_places > 0:
+        if self.rate_limit_places > 0:  # Alpaca's 429: refused, but the gateway cannot know that
             self.rate_limit_places -= 1
-            raise RateLimited("too many requests")
+            raise TransportError("HTTP 429")
+        if self.local_budget_refusals > 0:
+            self.local_budget_refusals -= 1
+            raise RateLimited("local budget")
         mode, self.fail_next_place = self.fail_next_place, None
         if mode == "never_arrived":
             raise TransportError("timeout")

@@ -291,7 +291,7 @@ class OMS:
             if t.held <= 0:
                 self._closed(t, "stop")
                 return
-        elif (t.stop_broker_id or t.stop_cid) and t.stop_deferred is None:  # a deferred move expects it gone
+        elif (t.stop_broker_id or t.stop_cid) and t.stop_deferred is None and not self._rate_limited(t.stop_cid):
             t.rerests += 1
             self.note(t, "PROTECT_MISSING", t.rerests)
             self.page("PROTECT_MISSING")
@@ -331,6 +331,11 @@ class OMS:
             t.stop_price, t.stop_deferred = price, None
         t.stop_cid, t.stop_broker_id = leg.cid, leg.broker_id or ""
         self.note(t, "PROTECTED", t.held)
+
+    def _rate_limited(self, cid: str) -> bool:
+        """The last stop's send met a 429 and was never found: a rate limit, not a broker that keeps ending stops."""
+        leg = self.s.ob.legs.get(cid) if cid else None
+        return leg is not None and leg.state is S.ABSENT and leg.reason.startswith("HTTP 429")
 
     def _give_up(self, t: Trade, positions: Mapping[str, Position], open_orders: list[BrokerOrder]) -> None:
         """Protection cannot be rested: page and close (C2), and keep managing the trade until it is flat (#635)."""

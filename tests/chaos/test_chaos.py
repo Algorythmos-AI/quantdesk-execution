@@ -133,13 +133,18 @@ def test_chaos_a_429_storm_refuses_entries_and_never_gives_up_on_protection(tmp_
     r.arm()
     _, t = r.entered()
     r.b.cancel(t.stop_broker_id)
-    r.b.rate_limit_places = 8
-    for _ in range(8):
-        r.gw.poll()
-    assert not t.protect_given_up and "BROKER_RATE_LIMITED" in r.pages
+    r.b.rate_limit_places = 3  # three stop sends answered 429 (not placed, but the gateway cannot know that)
     r.quotes.set("XYZ", "9.99", "10.01")
-    r.gw.poll()
-    assert [s.qty for s in r.b.resting_stops("ABC")] == [10]
+    r.gw.poll()  # the first stop send meets a 429: its outcome is unknown, so entries wait
+    assert "OUTCOME_UNKNOWN" in r.submit(r.intent(symbol="XYZ", limit=10.0, stop=9.5)).codes
+    for _ in range(24):
+        r.clock.sleep(30)
+        r.beat()
+        r.gw.poll()
+        if r.b.resting_stops("ABC"):
+            break
+    assert not t.protect_given_up and [s.qty for s in r.b.resting_stops("ABC")] == [10]
+    assert len([c for c in r.outbox.legs if "-p" in c]) == 4  # never two stops at once: each 429 resolved first
 
 
 def test_chaos_a_halt_during_a_kill_3_flatten_waits_then_closes_with_collars(tmp_path: Path) -> None:

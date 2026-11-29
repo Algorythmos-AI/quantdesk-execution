@@ -28,11 +28,14 @@ WINDOW: Final = dt.timedelta(seconds=120)
 MIN_LOOKUPS: Final = 3
 HISTORY_MARGIN: Final = dt.timedelta(seconds=60)
 LATE_WATCH: Final = dt.timedelta(hours=8)  # ABSENT legs are still searched for this long (a session)
+MAX_PER_MIN: Final = 5  # lookups of unresolved or ABSENT legs, across all of them (E3)
 
 
 class Resolver:
     def __init__(self, broker: Broker, outbox: Outbox) -> None:
         self.b, self.ob = broker, outbox
+        self._next: dict[str, dt.datetime] = {}
+        self._recent: list[dt.datetime] = []
 
     def resolve(self, leg: Leg) -> S:
         """One pass on one leg. Raises nothing for a transport failure: the leg stays as it is for the next pass."""
@@ -68,12 +71,33 @@ class Resolver:
                 return True
         return False
 
+    def due(self, leg: Leg) -> bool:
+        """Lookups back off per leg (2, 4, 8 ... s, at most one a minute; ABSENT legs once a minute) and are capped
+        at MAX_PER_MIN across all legs (E3): a leg that is not due waits for a later poll."""
+        now = self.ob.now()
+        nxt = self._next.get(leg.cid)
+        if nxt is not None and now < nxt:
+            return False
+        self._recent = [t for t in self._recent if now - t < dt.timedelta(minutes=1)]
+        return len(self._recent) < MAX_PER_MIN
+
+    def _booked(self, leg: Leg) -> None:
+        now = self.ob.now()
+        self._recent.append(now)
+        step = 60.0 if leg.state is S.ABSENT else min(2.0 ** max(leg.lookups, 1), 60.0)
+        self._next[leg.cid] = now + dt.timedelta(seconds=step)
+
     def sweep(self) -> list[Leg]:
-        """Resolve every unresolved leg, and look once more for ABSENT legs still inside LATE_WATCH."""
+        """Resolve the unresolved legs that are due, and look again for ABSENT legs still inside LATE_WATCH."""
         now = self.ob.now()
         out = []
         for leg in list(self.ob.legs.values()):
-            if leg.unresolved or (leg.state is S.ABSENT and now - leg.sent_at < LATE_WATCH):
+            if (leg.unresolved or (leg.state is S.ABSENT and now - leg.sent_at < LATE_WATCH)) and self.due(leg):
                 self.resolve(leg)
+                self._booked(leg)
                 out.append(leg)
         return out
+
+    def wake(self) -> None:
+        """After the stream reconnects: every leg is due again (events sent meanwhile are not replayed)."""
+        self._next.clear()

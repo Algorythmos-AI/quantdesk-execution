@@ -36,6 +36,8 @@ def test_c1_timeout_404_late_fill_resolves_once(tmp_path: Path) -> None:
     rec = r.b.rec(t.entry_cid)
     rec.lag, rec.hidden = 0, False  # the broker finally shows it, filled
     r.b.fill(t.entry_cid, "20.00")
+    r.clock.sleep(61)  # an ABSENT leg is looked for once a minute (E3)
+    r.beat()
     r.gw.poll()
     r.gw.poll()
     assert leg.state is S.FILLED and leg.reopened and t.state == "open" and t.filled_qty == 10

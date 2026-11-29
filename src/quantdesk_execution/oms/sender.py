@@ -63,11 +63,20 @@ class Sender:
             o = self.b.place(req)
         except DuplicateOrder:
             self._duplicate(leg)
-        except RateLimited:
+        except RateLimited:  # refused by the local budget before anything was sent
             self.ob.refused(leg, "BROKER_RATE_LIMITED")
         except BrokerRejected as e:
-            self.ob.refused(leg, f"BROKER_REJECTED_{e.status or 0}")
-        except TransportError:
+            # E21: a duplicate may come back under another code or wording; one lookup by id settles it
+            try:
+                found = self.b.get_by_client_id(leg.cid)
+            except TransportError:
+                found = None
+            if found is not None and leg.request.same_terms(found):
+                self.ob.evidence(leg.cid, found, "DUPLICATE")
+            else:
+                self.ob.refused(leg, f"BROKER_REJECTED_{e.status or 0}")
+        except TransportError as e:
+            leg.reason = str(e)[:32]  # "HTTP 429", "ReadTimeout", ...: why the outcome is unknown
             self.ob.unknown(leg)
             self.resolver.resolve(leg)
         else:

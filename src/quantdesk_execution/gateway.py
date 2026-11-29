@@ -320,7 +320,8 @@ class Gateway:
         with self.lock:
             self.stream_healthy = up
             if up:
-                self.oms.s.resolver.sweep()  # events sent while disconnected are not replayed: re-read by id
+                self.oms.s.resolver.wake()  # events sent while disconnected are not replayed: re-read by id
+                self.oms.s.resolver.sweep()
 
     # ---- the poll ------------------------------------------------------------------------------------------------
     def poll(self) -> None:

@@ -25,7 +25,7 @@ from urllib.parse import quote
 import httpx
 from pydantic import SecretStr
 from quantdesk_core.clock import parse_ts
-from quantdesk_core.config import Environment, Host, base_url_for
+from quantdesk_core.config import Environment, Host, base_url_for, internal_proxy_url
 from quantdesk_core.errors import FailClosedError
 
 from quantdesk_execution.broker.base import (
@@ -35,6 +35,7 @@ from quantdesk_execution.broker.base import (
     RateLimited,
     TransportError,
 )
+from quantdesk_execution.broker.budget import BudgetExhausted, RateBudget
 from quantdesk_execution.broker.ticks import to_tick
 from quantdesk_execution.types import (
     Account,
@@ -78,6 +79,15 @@ def _ts(x: object) -> dt.datetime | None:
         return None
 
 
+def _retry_after(r: httpx.Response) -> float:
+    for h in ("retry-after", "x-ratelimit-reset"):
+        v = r.headers.get(h)
+        if v and v.isdigit():
+            n = float(v)
+            return n - time.time() if n > 1e9 else n
+    return 5.0
+
+
 def parse_order(o: Mapping[str, Any]) -> BrokerOrder:
     side: Side = "buy" if o.get("side") == "buy" else "sell"
     legs = tuple(parse_order(x) for x in (o.get("legs") or []) if isinstance(x, Mapping))
@@ -116,6 +126,7 @@ def parse_position(p: Mapping[str, Any]) -> Position:
         qty=q,
         qty_available=_int(p.get("qty_available")),
         avg_entry_price=_dec(p.get("avg_entry_price")) or Decimal(0),
+        current_price=_dec(p.get("current_price")),
         asset_class=_asset(p.get("asset_class")),
     )
 
@@ -160,14 +171,19 @@ class AlpacaBroker:
         *,
         transport: httpx.BaseTransport | None = None,
         sleep: Callable[[float], None] = time.sleep,
+        proxy: str | None = None,
+        budget: RateBudget | None = None,
     ) -> None:
         self.base = base_url_for(env, Host.TRADING)  # raises ConfigError for anything but Environment.LIVE
         self._sleep = sleep
+        self.budget = budget or RateBudget()
         self._c = httpx.Client(
             base_url=self.base,
             timeout=TIMEOUT,
             follow_redirects=False,
             transport=transport,
+            trust_env=False,  # no SSL_CERT_*, .netrc or proxy from the environment near the live key (E25)
+            proxy=internal_proxy_url(proxy) if proxy is not None else None,
             headers={
                 "APCA-API-KEY-ID": key_id.get_secret_value(),
                 "APCA-API-SECRET-KEY": secret.get_secret_value(),
@@ -179,9 +195,15 @@ class AlpacaBroker:
         self._c.close()
 
     # ---- plumbing ------------------------------------------------------------------------------------------------
-    def _read(self, path: str, params: Mapping[str, Any] | None = None, *, none_on_404: bool = False) -> Any:
+    def _read(
+        self, path: str, params: Mapping[str, Any] | None = None, *, none_on_404: bool = False, priority: bool = False
+    ) -> Any:
         last = "BROKER_TRANSPORT"
         for attempt in range(READ_ATTEMPTS):
+            try:
+                self.budget.take(priority)
+            except BudgetExhausted as e:
+                raise TransportError("RATE_BUDGET") from e
             try:
                 r = self._c.get(path, params=dict(params or {}))
             except httpx.HTTPError as e:
@@ -196,7 +218,10 @@ class AlpacaBroker:
                         return r.json()
                     except ValueError as e:
                         raise TransportError("BAD_JSON") from e
-                if r.status_code != 429 and r.status_code < 500:
+                if r.status_code == 429:  # never retried at once: the budget cools down, the next poll asks again
+                    self.budget.cool_down(_retry_after(r))
+                    raise TransportError("HTTP 429")
+                if r.status_code < 500:
                     raise BrokerRejected(r.status_code, "read refused")
                 last = f"HTTP {r.status_code}"
             if attempt < READ_ATTEMPTS - 1:
@@ -259,11 +284,15 @@ class AlpacaBroker:
         return self._paged_orders({"status": "all", "after": after.astimezone(dt.UTC).isoformat()})
 
     def get_by_client_id(self, client_order_id: str) -> BrokerOrder | None:
-        o = self._read("/v2/orders:by_client_order_id", {"client_order_id": client_order_id}, none_on_404=True)
+        o = self._read(
+            "/v2/orders:by_client_order_id", {"client_order_id": client_order_id}, none_on_404=True, priority=True
+        )
         return None if o is None else parse_order(o)
 
     def get(self, broker_order_id: str) -> BrokerOrder | None:
-        o = self._read(f"/v2/orders/{quote(broker_order_id, safe='')}", {"nested": "true"}, none_on_404=True)
+        o = self._read(
+            f"/v2/orders/{quote(broker_order_id, safe='')}", {"nested": "true"}, none_on_404=True, priority=True
+        )
         return None if o is None else parse_order(o)
 
     def fills(self, date: dt.date) -> list[Fill]:
@@ -312,6 +341,10 @@ class AlpacaBroker:
     # ---- sends (never retried) -----------------------------------------------------------------------------------
     def _send(self, method: str, path: str, body: Mapping[str, Any] | None = None) -> httpx.Response:
         try:
+            self.budget.take(priority=True)
+        except BudgetExhausted as e:
+            raise RateLimited("local budget") from e  # not sent at all: nothing to resolve
+        try:
             r = self._c.request(method, path, json=dict(body) if body is not None else None)
         except httpx.HTTPError as e:
             raise TransportError(e.__class__.__name__) from e
@@ -328,7 +361,8 @@ class AlpacaBroker:
                 raise TransportError("BAD_JSON") from e
         msg = r.text[:200]
         if r.status_code == 429:
-            raise RateLimited(msg)
+            self.budget.cool_down(_retry_after(r))
+            raise TransportError("HTTP 429")  # E5: "not processed" is unverified, so it is resolved by id
         if r.status_code == 422 and "client_order_id" in msg.lower():
             raise DuplicateOrder(422, msg)
         if 400 <= r.status_code < 500:
