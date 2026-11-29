@@ -29,7 +29,7 @@ def test_chaos_a_crash_between_the_outbox_write_and_the_send_never_doubles_or_gu
         raise Crash
 
     r.b.on_place.append(die)
-    doc = r.intent(ttl=None)
+    doc = r.intent(ttl=600)
     with pytest.raises(Crash):
         r.submit(doc)
     r.b.on_place.clear()
@@ -50,7 +50,7 @@ def test_chaos_timeout_then_404_then_a_late_fill_across_a_restart_is_booked_once
     r.arm()
     r.quotes.set("ABC", "19.99", "20.01")
     r.b.fail_next_place, r.b.lookup_lag, r.b.hide_new = "lost_response", 10_000, True
-    doc = r.intent(ttl=None)
+    doc = r.intent(ttl=600)
     r.submit(doc)
     cid = r.trade(doc).entry_cid
     r.restart()

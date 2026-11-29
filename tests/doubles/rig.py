@@ -161,13 +161,17 @@ class Rig:
         self.cfg = cfg or OmsConfig(sell_timeout_s=2.0, poll_s=0.5, h1_timer_s=10.0)
         self.limits = limits
         self.contracts_ok = True
+        self.init_journal = True
         self.build()
 
     def page(self, code: str) -> None:
         self.pages.append(code)
 
     def build(self, job: bool = False) -> None:
-        self.journal = Journal(self.data / "journal" / "execution.jsonl", read_only=job)
+        jp = self.data / "journal" / "execution.jsonl"
+        if not jp.exists() and not job and self.init_journal:
+            Journal.create(jp, "live-main", self.clock())  # what `python -m quantdesk_execution init` does
+        self.journal = Journal(jp, read_only=job)
         self.outbox = Outbox(self.journal, "live-main", self.clock)
         self.lease = Lease(self.lease_store, "live-main", "execution")
         if job:
@@ -237,11 +241,15 @@ class Rig:
             "max_positions": 4,
             "max_gross_usd": 20000,
             "issued_at": (self.clock() - dt.timedelta(minutes=5)).isoformat(),
-            "expires_at": (self.clock() + dt.timedelta(hours=6)).isoformat(),
+            "expires_at": self._arm_end().isoformat(),
             "actor": "owner",
         }
         doc.update(over)
         return doc
+
+    def _arm_end(self) -> dt.datetime:
+        ny = self.clock().astimezone(ET)
+        return min(ny + dt.timedelta(hours=6), ny.replace(hour=16, minute=30, second=0, microsecond=0))
 
     def arm(self, **over: Any) -> None:
         for e in self.engines:
@@ -277,6 +285,7 @@ class Rig:
         max_loss: float = 200,
         reason: str = "SETUP",
         day: dt.date | None = None,
+        target: str | None = None,
     ) -> dict[str, Any]:
         no_prot = kind in ("exit", "flatten") or stop is None
         prot = None if no_prot else {"stop_price": stop, "stop_limit_price": stop_limit}
@@ -306,6 +315,10 @@ class Rig:
             "reason_code": reason,
             "created_at": self.clock().isoformat(),
         }
+        if kind == "cancel":
+            for k in ("order", "qty", "protection"):
+                doc.pop(k)
+            doc["target_intent_id"] = target
         doc["intent_id"] = intent_id(engine, day or self.clock().date(), canonical_json(intent_terms(doc)))
         return doc
 

@@ -84,7 +84,7 @@ def test_any_evidence_sequence_books_each_fill_once_and_replays_identically(
     seq: list[tuple[str, int]], lost: bool
 ) -> None:
     with tempfile.TemporaryDirectory() as d:
-        j = Journal(Path(d) / "j.jsonl")
+        j = Journal.create(Path(d) / "j.jsonl", "live-main", NOW)
         ob = Outbox(j, "live-main", lambda: NOW)
         leg = ob.sent("entry", CID[:-3], "gap_hunter", REQ, must_journal=True)
         if lost:

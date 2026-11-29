@@ -23,7 +23,7 @@ def test_c1_timeout_404_late_fill_resolves_once(tmp_path: Path) -> None:
     r.arm()
     r.quotes.set("ABC", "19.99", "20.01")
     r.b.fail_next_place, r.b.lookup_lag, r.b.hide_new = "lost_response", 10_000, True
-    doc = r.intent(ttl=None)
+    doc = r.intent(ttl=600)
     assert r.submit(doc).status == "accepted"
     t = r.trade(doc)
     leg = r.outbox.legs[t.entry_cid]

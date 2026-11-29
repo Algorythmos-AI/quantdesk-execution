@@ -12,6 +12,7 @@ in `backlog`, written first when the journal recovers.
 from __future__ import annotations
 
 import datetime as dt
+import json
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any, Final
@@ -39,7 +40,49 @@ class Journal:
         self._on_failure = on_failure
         self.healthy = True
         self.backlog: list[dict[str, Any]] = []
-        self.seq = len(ledger.read(path)) if path.exists() else 0  # raises LedgerChainError on a broken chain
+        self.problems = ledger.verify_chain(path)  # "missing" for no journal (E12): never an empty, valid chain
+        self.missing = self.problems == ["missing"] or not path.exists()
+        self._records = self._lenient()
+        self.seq = len(self._records)
+        if self.problems:
+            # a missing journal is created only by `init` (E12); a broken or torn one is kept as it is for the
+            # owner and the gateway runs close-only: no entries, no arming, exits and protection still go out
+            self.healthy = False
+
+    @classmethod
+    def create(cls, path: Path, account_ref: str, now: dt.datetime) -> Journal:
+        """The one way a journal starts (`python -m quantdesk_execution init`): a genesis line that is a disarm, so a
+        new journal is never armed. Refuses when anything is already at `path`."""
+        ledger.create(
+            path,
+            {
+                "schema": "quantdesk/control@1",
+                "type": "disarm",
+                "account_ref": account_ref,
+                "reason_code": "OWNER",
+                "actor": "execution",
+                "ts": to_utc_iso(now),
+            },
+        )
+        return cls(path)
+
+    def _lenient(self) -> list[dict[str, Any]]:
+        """Every complete, parseable line, in order (a torn last line is left out). Used to replay a journal whose
+        chain is broken, so open positions are still managed; arming stays refused until the owner has looked."""
+        try:
+            data = self.path.read_bytes()
+        except OSError:
+            return []
+        out = []
+        lines = data.split(b"\n")
+        for raw in lines[:-1]:  # the part after the last newline is torn (or empty)
+            try:
+                d = json.loads(raw)
+            except ValueError:
+                continue
+            if isinstance(d, dict):
+                out.append(d)
+        return out
 
     def _fail(self, why: str) -> None:
         first = self.healthy
@@ -70,6 +113,8 @@ class Journal:
         """Write the backlog in order. True when the journal is healthy again (the owner re-arms; this never does)."""
         if self.healthy:
             return True
+        if self.problems:
+            return False  # a missing or broken chain is the owner's to look at, never written over
         try:
             while self.backlog:
                 ledger.append(self.path, self.backlog[0])
@@ -81,7 +126,10 @@ class Journal:
         return True
 
     def records(self) -> list[dict[str, Any]]:
-        return ledger.read(self.path)
+        """The journal's records: verified when the chain is intact, the readable lines when it is not."""
+        if not self.problems:
+            return ledger.read(self.path)
+        return self._lenient()
 
 
 def order_event(
