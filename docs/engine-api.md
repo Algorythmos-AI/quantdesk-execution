@@ -37,7 +37,8 @@ Idempotent on `intent_id`.
 
 What each `kind` does:
 
-- `entry`: a buy, `order.type` `limit` or `stop_limit`, `protection.stop_price` required. Stocks go out as an OTO with
+- `entry`: a buy, `order.type` `limit` or `stop_limit`, `order.tif` `day`, `order.ttl_s` 1..600,
+  `protection.stop_price` required. Stocks go out as an OTO with
   the stop leg; options as a limit, with a single-leg stop rested after the fill. `order.ttl_s` is the entry's life:
   when it runs out unfilled the gateway cancels it.
 - `protect`: raise the trade's stop to `protection.stop_price` (never lowered: `STOP_NOT_RAISED`).
@@ -47,9 +48,11 @@ What each `kind` does:
 
 A trade is found by `(engine, symbol)` for stocks and `(engine, occ)` for options; `NO_TRADE` when there is none.
 
-**Withdrawing an entry.** core's intent contract has no `cancel` kind yet (it is coming, with `target_intent_id`).
-Until it ships, an entry is withdrawn by its `ttl_s`: give every entry the shortest life it needs; the gateway
-cancels it, confirms the cancel, and honours any fill that landed meanwhile (it is then protected like any other).
+**Withdrawing an entry.** `kind: cancel` with `target_intent_id` (core 20e56707): the gateway cancels the target
+entry's working order, confirms it, and answers 202 `{"status": "accepted", "confirmed": true, "filled_qty": n}`. A
+fill that landed meanwhile is honoured and protected like any other. A cancel never exits a position: with no working
+entry the answer is 422 `NO_WORKING_ENTRY` (or `NO_SUCH_INTENT`), journalled as `cancel_refused`. Every entry also
+carries `ttl_s` (1 to 600 s, `tif: day`, core's rule): when it runs out unfilled the gateway cancels it.
 
 Refusal codes an engine will see, by family:
 
@@ -129,8 +132,8 @@ not disarmed, and the engine has a budget. `client_order_id` is null for an OTO 
 ## Read-only relays for market-data (no caller credential)
 
 market-data may not reach the trading host; execution relays four reads. Bodies are the broker's, unchanged. Each is
-cached (calendar 1 h, clock 1 s, option contracts 60 s, assets 5 min) and fresh reads are capped at 40 a minute, part
-of the account's trading-API budget: past that the answer is 503 `RELAY_BUDGET`. Any broker failure is 503
+cached (calendar 1 h, clock 1 s, option contracts 60 s, assets 5 min) and fresh reads are capped at 40 a minute, on top
+of the gateway's own 120 (docs/alpaca-facts.md): past that the answer is 503 `RELAY_BUDGET`. Any broker failure is 503
 `UPSTREAM_UNAVAILABLE`; a malformed query is 400.
 
 | Route | Broker route | Query passed through |
@@ -151,4 +154,6 @@ of the account's trading-API budget: past that the answer is 503 `RELAY_BUDGET`.
 | market-data | `POST /arrival` `{"intent_id", "symbol"}` or `{"intent_id", "occ"}` | when an intent is accepted (TCA); failure never affects the order |
 | api `http://api:8000` | `GET /control/state` (signed request line, key `qd_publish_key`, id `QD_API_KEY_ID`, default `gateway-1`) | every poll: the arming record |
 | api | `POST /ingest/disarm` (a control@1 `disarm` record) | whenever execution disarms itself |
+| api | `POST /ingest/snapshot`, `/ingest/order_events` (up to 500, `intent_received.raw` holds the intent JSON), `/ingest/health` | every 60 s |
+| market-data | `GET /entitlement` | every poll: not `ok` disarms (E8) |
 | Alpaca `api.alpaca.markets` | REST and `wss://api.alpaca.markets/stream` | through `HTTPS_PROXY` |

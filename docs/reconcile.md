@@ -33,8 +33,20 @@ postmortem is written, plan section 9). The job also records the day's P&L (equi
 
 ## 3. Expiry day (H8)
 
-15:00 no option openings; 15:10 options expiring today are flattened; 15:12 `expiry-sweep` sends do-not-exercise for
-anything still held (exit 3 when it had to: that is abnormal after the 15:10 flatten). Exercises and assignments are
-non-trade activities (OPEXC, OPASN, OPEXP), not stream events. **Not built yet:** the evening read of those
-activities; until it is, an exercise shows as an UNKNOWN_POSITION (the underlying's shares) at the next poll, which
-pages and disarms.
+All measured back from the session's close, so a half day moves them too (a 16:00 close gives the times below; a
+13:00 close gives 11:30, 11:45, 11:55): **14:30** no option openings; **14:45** options expiring today are flattened;
+**14:55** the gateway itself sends do-not-exercise for anything still held, and the `expiry-sweep` job (14:55, and
+11:55 for half days) is the backstop. Alpaca asks for DNE before 15:00 ET.
+
+## 4. Option deliveries (E14)
+
+Exercises and assignments are non-trade activities (OPEXC, OPASN, OPEXP and the paired stock OPTRD), never stream
+events. The 16:45 job reads them and records each stock delivery in `/data/deliveries.json` with a page. From then on
+a recorded delivery is a known position (not `UNKNOWN_POSITION`), and in the next session, after the opening minute,
+the gateway closes a long delivery with collared limits (never at market) under its own internal trade (engine
+`execution`). A short delivery is paged for the owner and not touched.
+
+## Excess sells (E4)
+
+An excess sell is cancelled only when two consecutive polls saw it: one positions read lagging a fill never cancels a
+live stop. Open orders are read before positions in every poll for the same reason.

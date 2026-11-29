@@ -38,7 +38,8 @@ make red-green      # re-runs the red/green proof (about 3 minutes); never neede
 
 Mutation testing (`mutmut`, threshold 80 %, `scripts/mutation_gate.py`) runs in CI only (`.github/workflows/mutation.yml`).
 
-`python -m quantdesk_execution serve` runs the gateway; `arm-window-check`, `eod-reconcile` and `expiry-sweep` are the
+`python -m quantdesk_execution init` starts the journal once, on a new `/data` (the gateway never creates one: a
+missing journal refuses arming). `python -m quantdesk_execution serve` runs the gateway; `arm-window-check`, `eod-reconcile` and `expiry-sweep` are the
 scheduled jobs (`jobs.yaml`); `health` is the image's HEALTHCHECK. Exit codes: 0 ok, 1 failed, 2 usage, 3 refused.
 
 ## How it is deployed
@@ -52,8 +53,8 @@ which refuses while armed or in session. Configuration:
 |---|---|
 | Secrets (files) | `/run/secrets/qd_alpaca_live_key_id`, `qd_alpaca_live_secret_key`, `qd_execution_db_password`, `qd_publish_key`, `qd_engine_keys` |
 | State | `/data` (journal `journal/execution.jsonl`, trades, latches, `armed` marker, `reconcile_block.json`, `health.json`, the owner's `policy/accounts.json`) |
-| Owner controls | `/control` (read-only): core's kill files `ROOT` and `<engine>`; the arming comes from quantdesk-api `GET /control/state` |
-| Settings | `QD_ACCOUNT_REF` (`live-main`), `QD_ENGINES`, `QD_PORT` (8000), `QD_API_URL`, `QD_API_KEY_ID`, `QD_MARKET_DATA_URL`, `QD_DB_HOST/NAME/USER`, `QD_LIVE` (may only ever be unset or off) |
+| Owner controls | `/control` (read-write: core's kill-file lock lives there): core's kill files `ROOT` and `<engine>`; the arming comes from quantdesk-api `GET /control/state` |
+| Settings | `QD_ACCOUNT_REF` (`live-main`), `QD_ENGINES`, `QD_PORT` (8000), `QD_API_URL`, `QD_API_KEY_ID`, `QD_MARKET_DATA_URL`, `QD_PROXY_URL` (the egress proxy, passed explicitly: no client reads `HTTPS_PROXY`), `QD_DB_HOST/NAME/USER`, `QD_LIVE` (may only ever be unset or off) |
 
 ## What it never does
 

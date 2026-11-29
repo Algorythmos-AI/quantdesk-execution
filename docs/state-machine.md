@@ -43,13 +43,13 @@ with a fill→PARTIAL, everything else (including statuses outside the enum, and
 |---|---|---|---|
 | PLANNED | SENT | the send is about to happen (fsynced first; an entry is refused if this write fails) | `sent` (raw = request) |
 | SENT | WORKING / PARTIAL / FILLED / CANCELED / EXPIRED / REJECTED | the broker's answer | `broker_response` (+ `fill`/`partial_fill`) |
-| SENT | REFUSED | 4xx, 429, duplicate id with other terms | `rejected` (reason code) |
-| SENT | UNKNOWN | no usable answer | `broker_response` reason `TRANSPORT_UNKNOWN` |
+| SENT | REFUSED | a 4xx (looked up by id once first, E21), a duplicate id with other terms, the local budget | `rejected` (reason code) |
+| SENT | UNKNOWN | no usable answer: timeout, reset, 5xx, redirect, and a 429 (E5) | `broker_response` reason `TRANSPORT_UNKNOWN` |
 | UNKNOWN | evidence | found by id | `resolved` reason `FOUND_*` |
 | UNKNOWN | PENDING_UNRESOLVED | the lookup answered 404 | `pending_unresolved` reason `NOT_FOUND_AFTER_TIMEOUT` |
 | PENDING_UNRESOLVED | evidence | stream, lookup or history search | `resolved` reason `FOUND_*` |
-| PENDING_UNRESOLVED | ABSENT | 120 s and 3 lookups, all 404 | `resolved` reason `ABSENT_AFTER_WINDOW` |
-| ABSENT | evidence | a late report (searched for 8 h) | `resolved` reason `LATE_*`, `fill` |
+| PENDING_UNRESOLVED | ABSENT | 120 s and 3 lookups, all 404 (lookups back off 2, 4, 8 ... s; at most 5 a minute across legs, E3) | `resolved` reason `ABSENT_AFTER_WINDOW` |
+| ABSENT | evidence | a late report (looked for once a minute for 8 h, and in every poll's open-orders list) | `resolved` reason `LATE_*`, `fill` |
 | WORKING | PARTIAL / FILLED / CANCELED / EXPIRED / REJECTED / WORKING | evidence | `partial_fill` / `fill` / `cancel_confirmed` / `rejected` / `broker_response` |
 | WORKING, PARTIAL | CANCEL_REQUESTED | a cancel was sent | `cancel_requested` |
 | PARTIAL | PARTIAL / FILLED / CANCELED / EXPIRED / REJECTED | evidence (never back to WORKING) | as above |

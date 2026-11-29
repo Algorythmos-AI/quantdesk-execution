@@ -220,10 +220,10 @@ def test_h7_the_fat_finger_collar_blocks_the_entry(tmp_path: Path) -> None:
 
 
 # ---- H8: expiry day ---------------------------------------------------------------------------------------------
-EXPIRY = dt.datetime(2026, 12, 4, 15, 1, tzinfo=ET)
+EXPIRY = dt.datetime(2026, 12, 4, 14, 31, tzinfo=ET)
 
 
-def test_h8_no_option_openings_after_15_00_on_the_expiry_day(tmp_path: Path) -> None:
+def test_h8_no_option_openings_after_14_30_on_the_expiry_day(tmp_path: Path) -> None:
     r = Rig(tmp_path, now=EXPIRY)
     r.arm()
     r.quotes.set(OCC, "1.95", "2.05")
@@ -231,7 +231,7 @@ def test_h8_no_option_openings_after_15_00_on_the_expiry_day(tmp_path: Path) -> 
     assert "EXPIRY_NO_OPENINGS" in res.codes
 
 
-def test_h8_options_expiring_today_are_flat_by_15_10(tmp_path: Path) -> None:
+def test_h8_options_expiring_today_are_flat_by_14_45(tmp_path: Path) -> None:
     r = Rig(tmp_path, now=dt.datetime(2026, 12, 4, 14, 0, tzinfo=ET))
     r.arm()
     r.quotes.set(OCC, "1.95", "2.05")
@@ -240,7 +240,7 @@ def test_h8_options_expiring_today_are_flat_by_15_10(tmp_path: Path) -> None:
     t = r.trade(doc)
     r.b.fill(t.entry_cid, "2.00")
     r.gw.poll()
-    r.clock.t = dt.datetime(2026, 12, 4, 15, 10, tzinfo=ET)
+    r.clock.t = dt.datetime(2026, 12, 4, 14, 45, tzinfo=ET)
     r.beat()
     r.quotes.set(OCC, "1.95", "2.05")
     r.fill_sells_when_sleeping(OCC)

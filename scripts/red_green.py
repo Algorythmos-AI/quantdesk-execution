@@ -348,7 +348,7 @@ BREAKS: list[Break] = [
     ),
     b(
         "H8",
-        f"{H}::test_h8_no_option_openings_after_15_00_on_the_expiry_day",
+        f"{H}::test_h8_no_option_openings_after_14_30_on_the_expiry_day",
         "risk/guard.py",
         "no expiry cut-off",
         (
@@ -358,9 +358,9 @@ BREAKS: list[Break] = [
     ),
     b(
         "H8",
-        f"{H}::test_h8_options_expiring_today_are_flat_by_15_10",
+        f"{H}::test_h8_options_expiring_today_are_flat_by_14_45",
         "gateway.py",
-        "no 15:10 flatten",
+        "no 14:45 flatten",
         (
             '                self.oms.flatten(t, "EXPIRY_FLAT", self.positions, self.open_orders)',
             "                pass",

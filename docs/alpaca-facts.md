@@ -24,7 +24,7 @@ direction and must be confirmed by the owner (with Alpaca support or a paper-pro
 | 14 | Wash-trade protection: an order that could execute against the account's own opposite-side open order is rejected with HTTP 403. A sell market or stop always washes against a working buy; a sell limit or stop-limit when the buy's limit is at or above it. Bracket, OCO and trailing stops are exempt; OTO is not in the exempt list. The message text is not documented. | H1: no standalone stop until the parent buy's cancel is confirmed; a 403 is never told apart by its text | https://docs.alpaca.markets/us/docs/user-protection |
 | 15 | `GET /v2/account/activities/FILL`: `date`, `after`, `until`, `direction`, `page_size` 1-100, `page_token` (last id); FILL rows have `id`, `transaction_time`, `type` (fill / partial_fill), `price`, `qty`, `side`, `symbol`, `order_id`, `cum_qty`, `leaves_qty`. | `broker/alpaca.py::fills`, `reconcile/eod.py` | Trading API reference: GET /v2/account/activities/{activity_type} |
 | 16 | `POST /v2/positions/{symbol_or_contract_id}/do-not-exercise` stops the automatic exercise of an ITM long option (auto-exercise is the default at $0.01 ITM). | `gateway.dne_sweep` (H8) | Trading API reference: POST /v2/positions/{symbol_or_contract_id}/do-not-exercise; https://docs.alpaca.markets/us/docs/options-trading (Expiration) |
-| 17 | Expiry day: new opening orders on same-day contracts stop at 15:15 ET (15:30 for broad-based ETFs such as SPY and QQQ); auto-liquidation from 15:30 (15:45); closing orders stay allowed. | H8: our openings stop at 15:00, flat by 15:10 | https://docs.alpaca.markets/us/docs/options-expiration-0-dte-faq-1 |
+| 17 | Expiry day: new opening orders on same-day contracts stop at 15:15 ET (15:30 for broad-based ETFs such as SPY and QQQ); auto-liquidation from 15:30 (15:45); closing orders stay allowed. | H8: our openings stop at 14:30, flat by 14:45, DNE at 14:55 (all from the close) | https://docs.alpaca.markets/us/docs/options-expiration-0-dte-faq-1 |
 | 18 | `GET /v2/account`: `equity`, `last_equity` (previous session's 16:00 equity), `buying_power`, `options_buying_power`, `trading_blocked`, `account_blocked`, `status`, `account_number`. `pattern_day_trader` and `daytrade_count` are not in the schema. | sizing (C6), latches, M5 | Trading API reference: GET /v2/account; https://docs.alpaca.markets/us/docs/understanding-finras-new-intraday-margin-rule-and-the-end-of-pdt-1 |
 | 19 | `GET /v2/clock`: `timestamp`, `is_open`, `next_open`, `next_close`; 429 responses carry `X-RateLimit-*` headers. | clock skew (core `SkewMonitor`), the relay | Trading API reference: GET /v2/clock |
 | 20 | Option exercise, assignment and expiry are non-trade activities (OPEXC, OPASN, OPEXP, OPTRD), not stream events; they must be polled. | the EOD reconcile reads activities | https://docs.alpaca.markets/us/docs/options-trading-overview; https://docs.alpaca.markets/us/docs/options-trading (Assignment) |
@@ -33,17 +33,19 @@ direction and must be confirmed by the owner (with Alpaca support or a paper-pro
 
 | Fact | What the code assumes | Who confirms |
 |---|---|---|
-| The Trading API allows 200 requests a minute per account | the relay takes at most 40 fresh reads a minute; sends are never retried | owner (Alpaca support) |
+| The Trading API allows 200 requests a minute per account | the gateway budgets itself at 120 a minute (100 for routine reads, 20 kept for sends, cancels and protective lookups) and the relays at 40 (`broker/budget.py`); a 429 cools reads down and is never retried at once | owner (Alpaca support) |
 | `GET /v2/orders:by_client_order_id` answers 404 for an unknown id (the spec shows only 200) | a 404 is evidence, never proof: pending, history search, bounded window (C1) | paper experiment 4 (plan section 10) |
 | An OTO parent may be a stop-limit | supported, but an engine should prefer limit entries until confirmed; a refusal is a 4xx and the trade aborts | paper experiment 1 |
 | What happens to an OTO's held leg when the parent is partially filled and then cancelled | the held leg is cancelled with its group (fact 1); the gateway confirms the leg terminal before a standalone stop | paper experiment 1 |
 | Option tick sizes ($0.05 above $3 for non-penny classes) | prices go out in cents; a refused tick is a 4xx refusal, never a guessed price | owner |
-| A 429 on a send means "not processed" | treated as refused, retried by the next poll for protection; reconcile would find any order that did arrive | paper experiment 6 |
+| A 429 on a send means "not processed" | NOT assumed: a send answered 429 is an unknown outcome, resolved by id before anything else (E5); if it was placed it is managed like any order | paper experiment 6 |
+| DNE on a live account: the API reference lists `POST /v2/positions/{id}/do-not-exercise`, the Options Trading page says "contact our support team" | the gateway sends the API call at 14:55 and pages any refusal; flatten at 14:45 is the primary rule | owner (Alpaca support) |
+| What status a triggered but unfilled stop-limit shows | the gateway watches the quote: a stop-limit whose stop the bid has crossed for 10 s is closed with a collared limit (E13) | paper experiment 5 |
+| Option ticks per class (penny or nickel) | prices go out on the coarser grid of each band: $0.05 under $3, $0.10 from $3, valid on both (E10) | owner |
 | The Broker-API options page says "market and limit" while the Trading-API page lists stop and stop-limit for single legs | the Trading-API page (fact 5) is the one that applies; paper experiment 2 confirms an option stop rests and triggers | paper experiment 2 |
 
 ## Conflicts recorded
 
-- **DNE timing.** The expiry FAQ asks for do-not-exercise instructions before **15:00 ET**; later requests are best
-  effort. This repository's sweep is scheduled at 15:12 (as specified). It is a backstop: the 15:10 flatten means
-  nothing should be held at 15:12. Recommendation for the owner: move the sweep to 14:55, or add a 14:55 run.
-- **Opening cut-off.** The broker stops openings at 15:15 (15:30 for broad ETFs); ours stop at 15:00, inside both.
+- **DNE timing.** The expiry FAQ asks for do-not-exercise instructions before **15:00 ET**. Resolved: the gateway
+  sends DNE at 14:55 (close minus 65 minutes), after its 14:45 flatten; the 14:55 job is a backstop.
+- **Opening cut-off.** The broker stops openings at 15:15 (15:30 for broad ETFs); ours stop at 14:30, inside both.

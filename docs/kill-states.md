@@ -18,13 +18,20 @@ engine. The effective state is the higher of the two. The gateway applies it eve
    the stop is rested again, so the position is never bare;
 4. a market order only as the last resort, never while the symbol is halted (`halt.state` other than `trading`,
    unknown included) and never in the opening minute;
-5. nothing exits into a halt (H6): the flatten waits, the broker-side stop protects meanwhile, and on resumption the
-   collared limits run.
+5. nothing exits into a halt (H6): while the symbol is **positively** halted the flatten waits (the broker-side stop
+   protects meanwhile) and pages `FLATTEN_DEFERRED` at once; when the halt state is only unknown, or market-data is
+   unreachable, it waits at most 5 minutes (or until the close minus 5 minutes) and then closes with collared limits
+   on the broker's own mark (E6);
+6. an option is never sold at market: only collared limits, tried again on the next poll (E10).
 
 **Other sources of state 1:**
 - an unreadable kill file or folder (core: state 1 with `unreadable`, paged; never escalated to 2 or 3);
 - an engine heartbeat older than 30 s (`POST /v1/heartbeat`): that engine's working entries are cancelled;
 - a market-wide circuit breaker (market-data's `market_wide.halted`, or an unreadable answer): every engine (H6).
+
+**Close-only mode (E11).** When the lease store cannot be read, a gateway whose own lease has not run out keeps
+reducing risk: entries stop, but stops, exits, flattens and cancels still go out. Only another writer (a different
+holder or a higher fencing token) stops everything.
 
 **What a kill never does:** block an exit, a stop or a flatten (#712); clear itself (only the owner clears, with a
 reason code, through the api); adopt or sell a position the gateway did not open (C5).
