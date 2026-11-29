@@ -612,6 +612,273 @@ BREAKS: list[Break] = [
 ]
 
 
+# ---- the adversarial review (E1-E22) and the guards it found untested (G1-G15) ---------------------------------
+R = "unit/test_review_fixes.py"
+BREAKS += [
+    b(
+        "E1",
+        f"{R}::test_e1_an_exit_that_fills_after_its_cancel_went_unconfirmed_reduces_the_trade_and_the_rest_is_protected",
+        "oms/manager.py",
+        "sell legs not followed",
+        ("        for cid in [*t.exit_cids, *t.protect_cids]:", "        for cid in []:"),
+    ),
+    b(
+        "E2",
+        f"{R}::test_e2_a_persistent_condition_pages_again_the_next_day_and_is_resolved_when_it_clears",
+        "gateway.py",
+        "pages latched for ever",
+        ("            self._paged.clear()", "            pass"),
+        ("            if self.resolve is not None:\n                self.resolve(code)", "            pass"),
+    ),
+    b(
+        "E3",
+        f"{R}::test_e3_one_poll_reads_open_orders_and_positions_once_and_looks_up_nothing_unchanged",
+        "gateway.py",
+        "orders and positions read twice",
+        (
+            "        self.open_orders, self.positions = open_orders, positions",
+            "        self.open_orders, self.positions = self.b.open_orders(), {p.symbol: p for p in self.b.positions()}",
+        ),
+    ),
+    b(
+        "E3",
+        f"{R}::test_e3_a_poll_whose_view_fails_still_runs_the_kill_and_protective_paths",
+        "gateway.py",
+        "a failed view skips the kill",
+        ("            if account is not None or self._snapshot_usable():", "            if account is not None:"),
+    ),
+    b(
+        "E4",
+        f"{R}::test_e4_an_excess_sell_seen_on_one_read_only_is_never_cancelled",
+        "gateway.py",
+        "excess on one read",
+        ("confirmed_excess=self._excess_prev,", "confirmed_excess=None,"),
+    ),
+    b(
+        "E5",
+        f"{R}::test_e5_an_entry_answered_429_that_was_placed_is_found_and_protected",
+        "oms/sender.py",
+        "a 429 is a refusal",
+        (
+            "            self.ob.unknown(leg)\n            self.resolver.resolve(leg)",
+            '            self.ob.refused(leg, "HTTP_429")',
+        ),
+    ),
+    b(
+        "E6",
+        f"{R}::test_e6_a_flatten_without_market_data_pages_at_once_and_closes_on_the_broker_mark_after_5_minutes",
+        "oms/manager.py",
+        "the deferral has no bound",
+        (
+            "            late = self.now() - since >= FLATTEN_WAIT or (close is not None and self.now() >= close - LAST_CALL)",
+            "            late = False",
+        ),
+    ),
+    b(
+        "E6",
+        f"{R}::test_e6_a_positive_halt_is_waited_out_whatever_the_time",
+        "oms/manager.py",
+        "a halt is sold into",
+        ("            if positively or not late:", "            if not late:"),
+        ('(q.halt_state == "halted" or not force)', "(not force)"),
+    ),
+    b(
+        "E7",
+        f"{R}::test_e7_the_opening_minute_guard_is_wired_in_every_gateway",
+        "gateway.py",
+        "the guard not wired",
+        ("        oms.opening_minute = self.in_opening_minute", "        pass"),
+    ),
+    b(
+        "E8",
+        f"{R}::test_e8_lost_data_entitlement_disarms",
+        "gateway.py",
+        "entitlement unread",
+        ("            if not self.market.entitlement_ok():", "            if False:"),
+    ),
+    b(
+        "E9",
+        f"{R}::test_e9_expiry_day_times_are_14_30_14_45_14_55_and_follow_a_half_day",
+        "risk/limits.py",
+        "openings until 15:00",
+        (
+            "option_no_open_before_close: dt.timedelta = dt.timedelta(minutes=90)",
+            "option_no_open_before_close: dt.timedelta = dt.timedelta(minutes=60)",
+        ),
+    ),
+    b(
+        "E10",
+        f"{R}::test_e10_option_prices_go_out_on_a_valid_grid_and_an_option_is_never_sold_at_market",
+        "broker/ticks.py",
+        "options priced in cents",
+        ("        return NICKEL if price < THREE else DIME", "        return CENT"),
+    ),
+    b(
+        "E11",
+        f"{R}::test_e11_with_the_lease_store_down_exits_and_stops_still_go_out_but_entries_do_not",
+        "lease/lease.py",
+        "no close-only mode",
+        (
+            '            if self.token is not None and self._mono() < self._held_until:\n                return\n            raise LeaseError("LEASE_STORE_UNREACHABLE") from None',
+            '            raise LeaseError("LEASE_STORE_UNREACHABLE") from None',
+        ),
+    ),
+    b(
+        "E11",
+        f"{R}::test_e11_every_process_has_its_own_holder_and_a_takeover_gets_a_new_token",
+        "lease/lease.py",
+        "one holder name for every process",
+        ('    return f"{base}.{host}.{os.getpid()}.{secrets.token_hex(3)}"[:64]', "    return base"),
+    ),
+    b(
+        "E12",
+        f"{R}::test_e12_without_a_journal_nothing_arms_and_init_creates_one_once",
+        "gateway.py",
+        "a missing journal arms",
+        (
+            '        if chain == ["missing"]:\n            codes.append("JOURNAL_MISSING")',
+            "        if False:\n            pass",
+        ),
+    ),
+    b(
+        "E13",
+        f"{R}::test_e13_a_stop_limit_crossed_and_unfilled_for_10_s_is_closed_with_a_collared_limit",
+        "oms/manager.py",
+        "a gapped stop-limit is trusted",
+        (
+            "        if self.now() - dt.datetime.fromisoformat(t.stop_crossed_at) >= STOP_LIMIT_GRACE:",
+            "        if False:",
+        ),
+    ),
+    b(
+        "E14",
+        f"{R}::test_e14_an_exercise_delivery_is_known_paged_and_closed_in_the_next_session",
+        "reconcile/poll.py",
+        "deliveries unknown",
+        ("+ max((deliveries or {}).get(sym, 0), 0)", "+ 0"),
+    ),
+    b(
+        "E16",
+        f"{R}::test_e16_a_parent_that_fills_after_the_h1_timer_has_its_oto_leg_adopted",
+        "oms/manager.py",
+        "a late OTO leg orphaned",
+        ("        if leg.state is S.FILLED and not t.option and not t.stop_broker_id:", "        if False:"),
+    ),
+    b(
+        "E17",
+        f"{R}::test_e17_arming_needs_the_calendar_to_cover_today",
+        "gateway.py",
+        "coverage unchecked at arming",
+        ("        if not self._calendar_ok():  # E17", "        if self.calendar is None:  # E17"),
+    ),
+    b(
+        "E22",
+        f"{R}::test_e22_a_cancel_intent_withdraws_the_entry_and_never_exits",
+        "gateway.py",
+        "a cancel reaches a filled entry",
+        (
+            '        elif leg is None or leg.terminal or not leg.broker_id or t.state not in ("entering", "absent"):',
+            "        elif leg is None or not leg.broker_id:",
+        ),
+    ),
+    b(
+        "G1",
+        f"{R}::test_g1_a_gateway_fenced_out_cannot_cancel",
+        "oms/sender.py",
+        "cancel without the lease",
+        (
+            "            self.lease.assert_may_reduce()\n        except Exception:  # noqa: BLE001 — another writer holds the account: no write",
+            "            pass\n        except Exception:  # noqa: BLE001 — another writer holds the account: no write",
+        ),
+    ),
+    b(
+        "G3",
+        f"{R}::test_g3_no_second_stop_while_the_last_one_is_unresolved",
+        "oms/manager.py",
+        "a second stop on an unresolved one",
+        ("            elif sleg is not None and sleg.unresolved:", "            elif False:"),
+    ),
+    b(
+        "G4",
+        f"{R}::test_g4_an_exit_never_sells_into_shares_already_committed_to_resting_sells",
+        "risk/guard.py",
+        "resting sells ignored",
+        ("        elif qty > position_qty - resting_sells:", "        elif qty > position_qty:"),
+    ),
+    b(
+        "G5",
+        f"{R}::test_g5_a_restart_keeps_the_sessions_disarms",
+        "gateway.py",
+        "a restart forgets disarms",
+        (
+            "            self.disarmed = {**self._journal_disarms, **self._saved_disarms(raw)}",
+            "            self.disarmed = {}",
+        ),
+    ),
+    b(
+        "G6",
+        f"{R}::test_g6_a_jobs_journal_never_writes",
+        "outbox/journal.py",
+        "a job's journal writes",
+        ("        if self.read_only:\n            return self.seq\n", ""),
+    ),
+    b(
+        "G8",
+        f"{R}::test_g8_an_untradable_account_cannot_enter",
+        "risk/guard.py",
+        "an untradable account passes",
+        ('        if not acct.tradable:\n            codes.append("ACCOUNT_NOT_TRADABLE")', "        pass"),
+    ),
+    b(
+        "G10",
+        f"{R}::test_g10_every_trade_is_flat_by_the_close_minus_10_minutes",
+        "gateway.py",
+        "no session-end flatten",
+        (
+            '                self.oms.flatten(t, "SESSION_END", self.positions, self.open_orders)',
+            "                pass",
+        ),
+    ),
+    b(
+        "G11",
+        f"{R}::test_g11_arming_needs_the_lease",
+        "gateway.py",
+        "arming without the lease",
+        (
+            '        if not self.lease.acquire():\n            codes.append("LEASE_NOT_HELD")',
+            "        if False:\n            pass",
+        ),
+    ),
+    b(
+        "G12",
+        f"{R}::test_g12_a_restored_arming_is_checked_again",
+        "gateway.py",
+        "a restore skips the checks",
+        (
+            "            codes = self.pre_arm_codes(rec, account)\n            if codes:\n                if codes != self.arm_refused:",
+            "            codes: list[str] = []\n            if codes:\n                if codes != self.arm_refused:",
+        ),
+    ),
+    b(
+        "G13",
+        f"{R}::test_g13_an_exit_never_sells_more_than_the_account_holds",
+        "oms/manager.py",
+        "no shortfall check",
+        ("        if pos is None or pos.qty < t.held:", "        if pos is None:"),
+    ),
+    b(
+        "G15",
+        f"{R}::test_g15_a_contract_mismatch_disarms",
+        "gateway.py",
+        "a mismatch never disarms",
+        (
+            "            if not self.contracts_ok():\n                self.disarm(DisarmReason.CONTRACT_MISMATCH)",
+            "            pass",
+        ),
+    ),
+]
+
+
 def run(test: str) -> bool:
     r = subprocess.run(
         [PY, "-m", "pytest", "-q", "-x", "-o", "addopts=", f"tests/{test}"],

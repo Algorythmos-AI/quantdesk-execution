@@ -105,12 +105,13 @@ def test_e4_an_excess_sell_seen_on_one_read_only_is_never_cancelled(tmp_path: Pa
     r = Rig(tmp_path)
     r.arm()
     _, t = r.entered()
+    leg_id = t.stop_broker_id
     real = r.b.positions
     r.b.positions = lambda: []  # type: ignore[method-assign]  # one lagging read
     r.gw.poll()
     r.b.positions = real  # type: ignore[method-assign]
     r.gw.poll()
-    assert r.b.orders[t.stop_broker_id].status == "new" and "EXCESS_SELLS_CANCELLED" not in r.gw.reconcile_codes
+    assert r.b.orders[leg_id].status == "new" and t.stop_broker_id == leg_id
 
 
 # ---- E5 -------------------------------------------------------------------------------------------------------
@@ -157,6 +158,7 @@ def test_e6_a_positive_halt_is_waited_out_whatever_the_time(tmp_path: Path) -> N
     r.beat()
     r.gw.poll()
     assert t.state == "open" and r.b.orders[t.stop_broker_id].status == "new"
+    assert not [o for o in r.b.orders.values() if o.type == "limit" and o.side == "sell"]  # nothing sent into it
 
 
 # ---- E7 / E8 ----------------------------------------------------------------------------------------------------
@@ -285,9 +287,11 @@ def test_e14_an_exercise_delivery_is_known_paged_and_closed_in_the_next_session(
     r.b.pos["ABC"] = [100, Decimal(20), AssetClass.STOCK]
     jobs.eod_reconcile(r.gw, r.b, r.data)
     assert "OPTION_DELIVERY" in r.pages and json.loads((r.data / "deliveries.json").read_text()) == {"ABC": 100}
-    r.clock.t = dt.datetime(2026, 12, 7, 9, 31, 30, tzinfo=ET)  # Monday, after the opening minute
+    r.clock.t = dt.datetime(2026, 12, 7, 9, 30, 10, tzinfo=ET)  # Monday, inside the opening minute
     r.arm()
-    assert "UNKNOWN_POSITION" not in r.gw.reconcile_codes
+    assert r.gw.armed() and r.gw.reconcile_clean  # a known delivery is not an unknown position
+    r.clock.t = dt.datetime(2026, 12, 7, 9, 31, 30, tzinfo=ET)  # after the opening minute: it is closed
+    r.beat()
     r.quotes.set("ABC", "19.00", "19.02")
     r.fill_sells_when_sleeping("ABC")
     r.gw.poll()
