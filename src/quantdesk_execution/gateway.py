@@ -13,7 +13,9 @@ contract-hash mismatch. Disarmed means close and cancel only; exits and protecti
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
+import json
 import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -44,13 +46,13 @@ from quantdesk_execution.lease.lease import Lease
 from quantdesk_execution.oms.manager import OMS, QuoteSource
 from quantdesk_execution.oms.sender import EntryJournalRefused
 from quantdesk_execution.oms.trades import Trade
-from quantdesk_execution.outbox.journal import Journal, JournalError
+from quantdesk_execution.outbox.journal import Journal, JournalError, order_event
 from quantdesk_execution.protect.stocks import entry_request
 from quantdesk_execution.reconcile import eod
 from quantdesk_execution.reconcile.expiry import expiring_today
 from quantdesk_execution.reconcile.poll import BLOCKING, reconcile
 from quantdesk_execution.risk import guard
-from quantdesk_execution.risk.latches import Latches
+from quantdesk_execution.risk.latches import Latches, durable_write
 from quantdesk_execution.risk.limits import Limits
 from quantdesk_execution.types import Account, AssetClass, BrokerOrder, OrderRequest, Position, StopLoss
 
@@ -232,8 +234,27 @@ class Gateway:
                 self.j.append(rec)
             except JournalError:
                 pass
+            self._persist_disarms()
             if self.report_disarm is not None and not self.report_disarm(rec):
                 self._page_once("DISARM_REPORT_FAILED")  # the api shows armed until it hears; the gateway is not
+
+    def _persist_disarms(self) -> None:
+        """E18: the session's disarms in their own durable file too, so a disarm survives a restart even when the
+        journal (the JOURNAL_FAILURE case) could not record it."""
+        try:
+            durable_write(
+                self.data_dir / "disarms.json",
+                json.dumps({"arm": self.arm_seen or self._journal_arm, "codes": self.disarmed}, sort_keys=True),
+            )
+        except OSError:
+            self._page_once("DISARM_FILE_UNWRITABLE")
+
+    def _saved_disarms(self, raw: str) -> dict[str, str]:
+        try:
+            d = json.loads((self.data_dir / "disarms.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return dict(d.get("codes") or {}) if d.get("arm") == raw else {}
 
     def _marker(self, on: bool) -> None:
         p = self.data_dir / "armed"
@@ -250,7 +271,10 @@ class Gateway:
         if account is None:
             return ["ACCOUNT_UNREADABLE"]
         codes += arming_violations(rec, self.now(), account.account_number, Environment.LIVE, self.policy)
-        if ledger.verify_chain(self.j.path):
+        chain = ledger.verify_chain(self.j.path)
+        if chain == ["missing"]:
+            codes.append("JOURNAL_MISSING")  # E12: created only by `init`, never by arming
+        elif chain:
             codes.append("JOURNAL_CHAIN_BROKEN")
         if not self.j.healthy:
             codes.append("JOURNAL_FAILURE")
@@ -293,9 +317,16 @@ class Gateway:
         if self.arming is not None and rec.issued_at <= self.arming.issued_at:
             return
         if raw == self._journal_arm:
-            # accepted before a restart: restored as it was, disarms included (a restart never re-arms a session)
+            # accepted before a restart: restored with its disarms (journal and file, E18), and only when the
+            # pre-arm checks still pass (E18/G12): a restart never re-arms a session
+            codes = self.pre_arm_codes(rec, account)
+            if codes:
+                if codes != self.arm_refused:
+                    self.page("ARM_REFUSED")
+                self.arm_refused = codes
+                return
             self.arm_seen, self.arming, self.arm_refused = raw, rec, []
-            self.disarmed = dict(self._journal_disarms)
+            self.disarmed = {**self._journal_disarms, **self._saved_disarms(raw)}
             self._marker(self.armed())
             return
         codes = self.pre_arm_codes(rec, account)
@@ -540,12 +571,10 @@ class Gateway:
         if engine not in self.engines:
             return Result("refused", ["ENGINE_UNKNOWN"])
         try:
-            verify_intent_id(intent)
-            _, day, _ = parse_intent_id(intent["intent_id"])
+            verify_intent_id(intent, session_date=self.ny_date())
+            parse_intent_id(intent["intent_id"])
         except IdError as e:
-            return Result("refused", list(e.codes))
-        if day != self.ny_date():
-            return Result("refused", ["INTENT_NOT_TODAY"])
+            return Result("refused", ["INTENT_NOT_TODAY"] if "ID_DATE_MISMATCH" in e.codes else list(e.codes))
         if intent["account_ref"] != self.account_ref:
             return Result("refused", ["ACCOUNT_REF_MISMATCH"])
         prior = self.intents.get(intent["intent_id"])
@@ -558,10 +587,25 @@ class Gateway:
         entry = intent["kind"] == "entry"
         try:
             self.j.append(intent)
+            # the api prices trades from the intent itself: it rides in intent_received's raw (api convention)
+            self.j.append(
+                order_event(
+                    "intent_received",
+                    seq=self.j.seq,
+                    intent_id=intent["intent_id"],
+                    engine=engine,
+                    account_ref=self.account_ref,
+                    client_order_id=None,
+                    now=self.now(),
+                    raw=canonical_json(intent),
+                )
+            )
         except JournalError:
             if entry:
                 return Result("refused", ["JOURNAL_FAILURE"])  # H4: entries stop; exits still go out
         self.intents[intent["intent_id"]] = intent
+        if intent["kind"] == "cancel":
+            return self._cancel_intent(intent)
         res = self._entry(intent) if entry else self._manage(intent)
         if res.status == "accepted" and self.arrival is not None:
             occ = intent["occ"]
@@ -679,12 +723,44 @@ class Gateway:
             return Result("refused", [getattr(e, "code", "SEND_FAILED")])
         return Result("accepted", [], {"intent_id": t.trade_id, "qty": qty, "state": t.state})
 
+    def _cancel_intent(self, intent: dict[str, Any]) -> Result:
+        """E22: `kind: cancel` withdraws the target entry's working order, only that: it never exits a position.
+        A fill that landed meanwhile is honoured and protected like any other."""
+        t = self.oms.trades.get(str(intent.get("target_intent_id")))
+        leg = self.oms.s.ob.legs.get(t.entry_cid) if t is not None else None
+        code = ""
+        if t is None or t.engine != intent["engine"]:
+            code = "NO_SUCH_INTENT"
+        elif leg is None or leg.terminal or not leg.broker_id or t.state not in ("entering", "absent"):
+            code = "NO_WORKING_ENTRY"
+        if code:
+            with contextlib.suppress(JournalError):
+                self.j.append(
+                    order_event(
+                        "cancel_refused",
+                        seq=self.j.seq,
+                        intent_id=intent["intent_id"],
+                        engine=intent["engine"],
+                        account_ref=self.account_ref,
+                        client_order_id=None,
+                        now=self.now(),
+                        reason_code=code,
+                    )
+                )
+            return Result("refused", [code])
+        assert leg is not None and leg.broker_id is not None and t is not None
+        if not self.oms.s.cancel(leg.broker_id):
+            return Result("refused", ["CANCEL_NOT_SENT"])
+        ok, _ = self.oms.s.confirm_terminal(leg.broker_id)
+        self.oms._book_entry(t)
+        return Result("accepted", [], {"confirmed": ok, "filled_qty": t.filled_qty})
+
     def _manage(self, intent: dict[str, Any]) -> Result:
         symbol = self._symbol(intent)
         t = self.oms.find(intent["engine"], symbol)
         if t is None:
             return Result("refused", ["NO_TRADE"])
-        if self._view() is None:
+        if self._view() is None and not self._snapshot_usable():
             return Result("refused", ["BROKER_UNREADABLE"])
         try:
             if intent["kind"] == "protect":
