@@ -155,7 +155,7 @@ def order_body(req: OrderRequest) -> dict[str, Any]:
         body["order_class"] = "oto"
         leg: dict[str, Any] = {"stop_price": px(req.stop_loss.stop_price, "up")}
         if req.stop_loss.limit_price is not None:
-            leg["limit_price"] = px(req.stop_loss.limit_price, "up")
+            leg["limit_price"] = px(req.stop_loss.limit_price, "down")
         body["stop_loss"] = leg
     return body
 

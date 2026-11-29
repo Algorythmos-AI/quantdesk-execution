@@ -44,7 +44,7 @@ def entry_request(
         stop_price=to_tick(trigger, AssetClass.STOCK, "down") if t == "stop_limit" and trigger is not None else None,
         stop_loss=StopLoss(
             to_tick(stop, AssetClass.STOCK, "up"),
-            None if stop_limit is None else to_tick(stop_limit, AssetClass.STOCK, "up"),
+            None if stop_limit is None else to_tick(stop_limit, AssetClass.STOCK, "down"),  # E19: room to fill
         ),
     )
 

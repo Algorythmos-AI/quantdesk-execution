@@ -77,11 +77,19 @@ def parse_update(data: Mapping[str, Any]) -> TradeUpdate | None:
     )
 
 
-def _ws_connect(url: str) -> Conn:
-    from websockets.sync.client import connect  # imported here: the module stays importable without a socket
+def ws_connector(proxy: str | None) -> Callable[[str], Conn]:
+    """The websocket client through the egress proxy, given explicitly (never taken from the environment)."""
 
-    c: Conn = connect(url, open_timeout=10, close_timeout=5, max_size=2**20)  # proxy from HTTPS_PROXY by default
-    return c
+    def connect_(url: str) -> Conn:
+        from websockets.sync.client import connect  # imported here: the module stays importable without a socket
+
+        c: Conn = connect(url, open_timeout=10, close_timeout=5, max_size=2**20, proxy=proxy)
+        return c
+
+    return connect_
+
+
+_ws_connect = ws_connector(None)
 
 
 class TradeUpdatesStream:

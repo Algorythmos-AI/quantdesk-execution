@@ -58,6 +58,9 @@ class Trade:
     exit_hold_until: str = ""  # DEC-0071: a stop an exit asked to cancel is not replaced before this
     stop_deferred: Decimal | None = None  # DEC-0075: a raised stop waiting for the old one's cancel
     exit_reason: str = ""
+    flatten_deferred_since: str = ""  # E6: a flatten first deferred at this time (no quote, or a halt)
+    give_up_at: str = ""  # E10: the last close tried after protection could not rest
+    stop_crossed_at: str = ""  # E13: a stop-limit's stop was first seen crossed at this time
     notes: list[list[Any]] = field(default_factory=list)
 
     @property

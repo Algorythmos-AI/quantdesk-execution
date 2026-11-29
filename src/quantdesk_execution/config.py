@@ -79,6 +79,7 @@ class Settings:
     db_name: str
     db_user: str
     internal_port: int
+    proxy_url: str | None  # the egress proxy, passed explicitly (core clients ignore the environment)
     paths: Paths
 
     @classmethod
@@ -94,6 +95,7 @@ class Settings:
             db_name=environ.get("QD_DB_NAME", "quantdesk"),
             db_user=environ.get("QD_DB_USER", "qd_execution"),
             internal_port=int(environ.get("QD_PORT", "8000")),
+            proxy_url=environ.get("QD_PROXY_URL") or None,
             paths=Paths(Path(environ.get("QD_DATA", "/data")), Path(environ.get("QD_CONTROL", "/control"))),
         )
 

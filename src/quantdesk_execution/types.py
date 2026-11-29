@@ -154,6 +154,7 @@ class Quote:
     feed: str
     halted: bool = False
     usable: bool = True  # market-data's own "fit to enter on" flag; anything else refuses an entry
+    halt_state: str = "trading"  # trading | halted | unknown (market-data's word; `halted` is any but trading)
 
     @property
     def mid(self) -> Decimal:

@@ -181,6 +181,8 @@ def test_pr635_a_trade_whose_protection_failed_is_still_managed(tmp_path: Path) 
     r.gw.poll()
     assert t.state == "open"
     r.quotes.set("ABC", "19.99", "20.01")
+    r.clock.sleep(61)
+    r.beat()
     r.fill_sells_when_sleeping("ABC")
     r.gw.poll()
     assert t.state == "closed"

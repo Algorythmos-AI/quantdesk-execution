@@ -15,6 +15,9 @@ from typing import Final, Literal
 from quantdesk_execution.types import AssetClass
 
 CENT: Final = Decimal("0.01")
+NICKEL: Final = Decimal("0.05")
+DIME: Final = Decimal("0.10")
+THREE: Final = Decimal(3)
 SUB: Final = Decimal("0.0001")
 ONE: Final = Decimal(1)
 Direction = Literal["up", "down"]
@@ -22,7 +25,9 @@ Direction = Literal["up", "down"]
 
 def increment(price: Decimal, asset_class: AssetClass) -> Decimal:
     if asset_class is AssetClass.OPTION:
-        return CENT
+        # E10: the exchange grid is a penny or a nickel under $3 and a nickel or a dime from $3, by class. With no
+        # per-contract tick from the chain, the gateway uses the coarser grid of each band, valid on both.
+        return NICKEL if price < THREE else DIME
     return CENT if price >= ONE else SUB
 
 

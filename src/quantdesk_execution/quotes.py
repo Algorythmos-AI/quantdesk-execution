@@ -50,6 +50,7 @@ class MarketData:
                 feed=str(d["feed"]),
                 halted=halt.get("state") != "trading",
                 usable=bool(d.get("usable")),
+                halt_state=str(halt.get("state") or "unknown"),
             )
         except (httpx.HTTPError, KeyError, TypeError, ValueError, AttributeError, InvalidOperation, FailClosedError):
             return None

@@ -9,7 +9,7 @@ import sys
 from typing import Any
 
 from quantdesk_core.alerts import Alerts, Pager
-from quantdesk_core.clock import Calendar
+from quantdesk_core.clock import ET, Calendar
 from quantdesk_core.config import Environment
 from quantdesk_core.safety import AccountPolicy, live_flag_from
 
@@ -68,17 +68,29 @@ def build(
     secrets = ExecutionSecrets.load()  # files under /run/secrets only (#680: one key, no fallback)
     p = settings.paths
     try:
-        pager: Pager | None = Pager(Alerts.from_secrets(p.data / "alerts"))
+        pager: Pager | None = Pager(Alerts.from_secrets(p.data / "alerts", proxy=settings.proxy_url))
     except Exception:  # noqa: BLE001 — no pager is logged loudly; trading safety does not depend on it
         pager = None
         log("pager_unavailable")
 
+    def key(code: str) -> str:
+        # E2: keyed by the New York date, so a condition that persists pages again each session, and a fresh fault
+        # after a restart next week is never silenced by an old latch on the /data volume
+        return f"{code.lower()}:{utcnow().astimezone(ET).date().isoformat()}"
+
     def page(code: str) -> None:
         log("page", code=code)
         if pager is not None:
-            pager.fire(code.lower(), "QD execution", f"execution: {code.lower()}", 5)
+            pager.fire(key(code), "QD execution", f"execution: {code.lower()}", 5)
 
-    broker = AlpacaBroker(secrets.qd_alpaca_live_key_id, secrets.qd_alpaca_live_secret_key, Environment.LIVE)
+    def resolve(code: str) -> None:
+        log("resolved", code=code)
+        if pager is not None:
+            pager.resolve(key(code), "QD execution", f"execution: {code.lower()} cleared")
+
+    broker = AlpacaBroker(
+        secrets.qd_alpaca_live_key_id, secrets.qd_alpaca_live_secret_key, Environment.LIVE, proxy=settings.proxy_url
+    )
     journal = Journal(p.journal, read_only=job)
     outbox = Outbox(journal, settings.account_ref, utcnow)
 
@@ -113,6 +125,7 @@ def build(
         kill_root=p.kill_root,
         arm_source=lambda: api.arm_record(settings.account_ref),
         report_disarm=api.report_disarm,
+        resolve=resolve,
         arrival=md.arrival,
         latches=Latches(p.latches),
         page=page,

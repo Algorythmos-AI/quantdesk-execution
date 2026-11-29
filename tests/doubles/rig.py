@@ -117,7 +117,15 @@ class Quotes:
         if d is None:
             return None
         ts = d["ts"] or self.clock() - dt.timedelta(seconds=d["age"])
-        return Quote(symbol, d["bid"], d["ask"], ts, d["feed"] or ("opra" if option else "sip"), d["halted"])
+        return Quote(
+            symbol,
+            d["bid"],
+            d["ask"],
+            ts,
+            d["feed"] or ("opra" if option else "sip"),
+            d["halted"],
+            halt_state="halted" if d["halted"] else "trading",
+        )
 
 
 @dataclass

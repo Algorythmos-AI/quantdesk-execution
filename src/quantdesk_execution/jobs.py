@@ -19,12 +19,12 @@ OK, FAILED, REFUSED = 0, 1, 3
 HC_SLUG = "qd-execution"
 
 
-def dead_mans_switch(log: Callable[..., None]) -> HealthChecks | None:
+def dead_mans_switch(log: Callable[..., None], proxy: str | None = None) -> HealthChecks | None:
     """healthchecks.io, pinged by the serve loop every minute while the journal is healthy (#636). The check and its
     2-minute grace are configured off the host (quantdesk-infra monitoring/healthchecks.md). Without the ping key
     (`qd_hc_ping_key`) the gateway still runs, and says so in its log: the off-host watchdog then pages on silence."""
     try:
-        return HealthChecks.from_secrets("execution")
+        return HealthChecks.from_secrets("execution", proxy=proxy)
     except Exception:  # noqa: BLE001
         log("hc_unavailable")
         return None

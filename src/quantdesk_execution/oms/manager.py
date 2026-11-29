@@ -37,6 +37,11 @@ from quantdesk_execution.protect.stocks import stop_leg
 from quantdesk_execution.risk.guard import exit_codes
 from quantdesk_execution.types import BrokerOrder, OrderRequest, Position, Quote
 
+FLATTEN_WAIT = dt.timedelta(minutes=5)
+LAST_CALL = dt.timedelta(minutes=5)
+GIVE_UP_EVERY = dt.timedelta(seconds=60)
+STOP_LIMIT_GRACE = dt.timedelta(seconds=10)
+
 
 class QuoteSource(Protocol):
     def quote(self, symbol: str, option: bool) -> Quote | None: ...
@@ -66,9 +71,10 @@ class OMS:
         cfg: OmsConfig = OmsConfig(),
         sleep: Callable[[float], None] = time.sleep,
         opening_minute: Callable[[], bool] = lambda: False,
+        session_close: Callable[[], dt.datetime | None] = lambda: None,
     ) -> None:
         self.s, self.store, self.quotes, self.now, self.page, self.cfg = sender, store, quotes, now, page, cfg
-        self.sleep, self.opening_minute = sleep, opening_minute
+        self.sleep, self.opening_minute, self.session_close = sleep, opening_minute, session_close
         self.trades: dict[str, Trade] = {t.trade_id: t for t in store.load_all()}
         self._closing: set[str] = set()  # trades inside flatten(): protect() must not start another one
 
@@ -230,6 +236,13 @@ class OMS:
             self.s.cancel(leg.broker_id)
         if self._book_entry(t):
             self.note(t, "ENTRY_FILL_AFTER_OPEN", t.filled_qty)
+        if leg.state is S.FILLED and not t.option and not t.stop_broker_id:
+            # E16: the parent completed after the H1 timer: its OTO leg is live and is this trade's stop
+            parent = self.s.read_id(leg.broker_id)
+            sl = stop_leg(parent) if parent is not None else None
+            if sl is not None and statuses.can_fill(sl.status):
+                t.stop_broker_id, t.stop_is_leg, t.group_id = sl.id, True, sl.group_id or t.group_id
+                self.note(t, "OTO_LEG_ADOPTED")
 
     def _partial(self, t: Trade, entry_broker_id: str) -> None:
         """H1: a partial fill is not protected by the OTO leg. Cancel the rest, CONFIRM, then a standalone stop."""
@@ -297,6 +310,7 @@ class OMS:
         pos_now = positions.get(t.symbol)
         target = min(t.held, pos_now.qty) if pos_now is not None and pos_now.qty > 0 else t.held
         if cur is not None and statuses.is_resting_protection(cur) and cur.remaining == target:
+            self._stop_limit_watch(t, cur, positions, open_orders)
             return  # protected at the broker
         if cur is not None and cur.status == "held":
             return  # an OTO leg before the parent completes: H1 handles it, never counted as protection
@@ -369,6 +383,29 @@ class OMS:
         t.stop_cid, t.stop_broker_id = leg.cid, leg.broker_id or ""
         self.note(t, "PROTECTED", t.held)
 
+    def _stop_limit_watch(
+        self, t: Trade, cur: BrokerOrder, positions: Mapping[str, Position], open_orders: list[BrokerOrder]
+    ) -> None:
+        """E13: a stop-limit whose stop the market has crossed but which has not filled within 10 s (the price gapped
+        through its limit) is no protection: it is replaced by a collared marketable limit."""
+        if cur.type != "stop_limit" or cur.stop_price is None:
+            return
+        q = self._quote(t)
+        crossed = q is not None and not q.halted and q.bid <= cur.stop_price
+        if not crossed:
+            if t.stop_crossed_at:
+                t.stop_crossed_at = ""
+                self.save(t)
+            return
+        if not t.stop_crossed_at:
+            t.stop_crossed_at = to_utc_iso(self.now())
+            self.save(t)
+            return
+        if self.now() - dt.datetime.fromisoformat(t.stop_crossed_at) >= STOP_LIMIT_GRACE:
+            self.note(t, "STOP_LIMIT_UNFILLED")
+            self.page("STOP_LIMIT_UNFILLED")
+            self.flatten(t, "STOP_LIMIT_UNFILLED", positions, open_orders)
+
     def _rate_limited(self, cid: str) -> bool:
         """The last stop's send met a 429 and was never found: a rate limit, not a broker that keeps ending stops."""
         leg = self.s.ob.legs.get(cid) if cid else None
@@ -379,6 +416,11 @@ class OMS:
         if t.trade_id in self._closing:
             return
         self.page("PROTECT_FAILED_CLOSING")
+        last = dt.datetime.fromisoformat(t.give_up_at) if t.give_up_at else None
+        if last is not None and self.now() - last < GIVE_UP_EVERY:
+            return  # one collared close a minute, never a loop of sends (E10)
+        t.give_up_at = to_utc_iso(self.now())
+        self.save(t)
         self.flatten(t, "PROTECT_FAILED", positions, open_orders)
 
     def _closed(self, t: Trade, reason: str) -> None:
@@ -420,12 +462,13 @@ class OMS:
         *,
         kind: str = "exit",
         market: bool = False,
+        force: bool = False,
     ) -> bool:
         """Sell up to `qty` of the trade's lots. True once the trade is flat."""
         if t.state not in ("open", "exiting"):
             return t.state == "closed"
         q = self._quote(t)
-        if q is not None and q.halted:
+        if q is not None and q.halted and (q.halt_state == "halted" or not force):
             self.note(t, "EXIT_DEFERRED_HALT")  # nothing exits into a halt (H6)
             return False
         if market and (q is None or self.opening_minute()):
@@ -550,15 +593,37 @@ class OMS:
                 self._partial(t, leg.broker_id if leg is not None and leg.broker_id else "")
             if t.state != "open":
                 return t.state in ("aborted", "closed")
-        for collar in self.cfg.flatten_collars_pct:
-            q = self._quote(t)
-            if q is None or q.halted:
-                self.note(t, "FLATTEN_DEFERRED", "HALT" if q is not None else "NO_QUOTE")
+        force = False
+        q = self._quote(t)
+        if q is None or q.halted:
+            # E6: page at once; wait while the symbol is POSITIVELY halted; otherwise (no quote, or a halt state that
+            # is only unknown) wait at most FLATTEN_WAIT, or until the close minus 5 minutes, then close on the
+            # broker's own mark with a collared limit
+            if not t.flatten_deferred_since:
+                t.flatten_deferred_since = to_utc_iso(self.now())
+                self.save(t)
+            self.page("FLATTEN_DEFERRED")
+            since = dt.datetime.fromisoformat(t.flatten_deferred_since)
+            close = self.session_close()
+            late = self.now() - since >= FLATTEN_WAIT or (close is not None and self.now() >= close - LAST_CALL)
+            positively = q is not None and q.halt_state == "halted"
+            if positively or not late:
+                self.note(t, "FLATTEN_DEFERRED", "HALTED" if positively else ("HALT_UNKNOWN" if q else "NO_QUOTE"))
                 return False
+            mark = q.bid if q is not None else (positions[t.symbol].current_price if t.symbol in positions else None)
+            if mark is None or mark <= 0:
+                self.note(t, "FLATTEN_NO_PRICE")
+                return False
+            q = Quote(t.symbol, mark, mark, self.now(), "broker", halted=False)
+            force = True
+            self.note(t, "FLATTEN_ON_BROKER_MARK")
+        for collar in self.cfg.flatten_collars_pct:
             px = collared_sell_price(q, collar, t.asset_class)
-            if self.exit(t, t.held, px, reason, positions, open_orders, kind="flatten"):
+            if self.exit(t, t.held, px, reason, positions, open_orders, kind="flatten", force=force):
                 return True
-        return self.exit(t, t.held, None, reason, positions, open_orders, kind="flatten", market=True)
+        if t.option:
+            return False  # E10: an option is never sold at market; the next poll tries the collars again
+        return self.exit(t, t.held, None, reason, positions, open_orders, kind="flatten", market=True, force=force)
 
     def move_stop(
         self, t: Trade, new_stop: Decimal, positions: Mapping[str, Position], open_orders: list[BrokerOrder]

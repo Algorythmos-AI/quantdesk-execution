@@ -63,6 +63,8 @@ def test_h1_when_the_timer_runs_out_it_pages_and_closes_the_filled_shares_with_a
     r.gw.poll()  # the buy may still work: a sell against it is a wash trade (403); it is paged, not forced
     assert "H1_PROTECTION_TIMEOUT" in r.pages and t.held == 4 and not sells
     r.b.settle()  # the cancel lands
+    r.clock.sleep(61)  # one collared close a minute, never a loop of sends
+    r.beat()
     r.gw.poll()
     assert sells and t.held == 0 and t.state == "closed"
 
