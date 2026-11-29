@@ -85,6 +85,8 @@ class FakeBroker:
         self.dne: list[str] = []
         self.relayed: list[tuple[str, dict[str, str]]] = []
         self.nta: list[dict[str, str]] = []
+        self.calls: dict[str, int] = {}
+        self.marks: dict[str, Decimal] = {}
         self.placed: list[str] = []
         self.fill_log: list[Fill] = []
         self.clock_skew = dt.timedelta(0)
@@ -117,6 +119,9 @@ class FakeBroker:
             submitted_at=r.submitted_at,
         )
 
+    def _count(self, name: str) -> None:
+        self.calls[name] = self.calls.get(name, 0) + 1
+
     def _reads(self) -> None:
         if self.fail_reads > 0:
             self.fail_reads -= 1
@@ -143,6 +148,7 @@ class FakeBroker:
 
     # ---- the Broker protocol ---------------------------------------------------------------------------------
     def account(self) -> Account:
+        self._count("account")
         self._reads()
         return Account(
             self.account_number,
@@ -156,11 +162,13 @@ class FakeBroker:
         )
 
     def clock(self) -> BrokerClock:
+        self._count("clock")
         self._reads()
         n = self.now() - self.clock_skew
         return BrokerClock(n, True, n, n)
 
     def positions(self) -> list[Position]:
+        self._count("positions")
         self._reads()
         out = []
         for sym, (q, avg, asset) in self.pos.items():
@@ -171,10 +179,11 @@ class FakeBroker:
                 for r in self.orders.values()
                 if r.symbol == sym and r.side == "sell" and statuses.can_fill(r.status) and r.status != "held"
             )
-            out.append(Position(sym, q, max(q - committed, 0), avg, asset))
+            out.append(Position(sym, q, max(q - committed, 0), avg, asset, self.marks.get(sym, avg)))
         return out
 
     def open_orders(self) -> list[BrokerOrder]:
+        self._count("open_orders")
         self._reads()
         return [
             self.view(r)
@@ -202,6 +211,7 @@ class FakeBroker:
         return self.view(r)
 
     def get(self, broker_order_id: str) -> BrokerOrder | None:
+        self._count("get")
         if self.fail_gets > 0:
             self.fail_gets -= 1
             raise TransportError("lookup timeout")
@@ -281,6 +291,8 @@ class FakeBroker:
             r.legs.append(leg.id)
         if mode == "lost_response":
             raise TransportError("response lost")
+        if mode == "429_placed":  # answered 429 although it was placed (E5)
+            raise TransportError("HTTP 429")
         if mode == "5xx":
             raise TransportError("HTTP 503")
         return self.view(r)

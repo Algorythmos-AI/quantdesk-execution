@@ -513,11 +513,11 @@ class Gateway:
             if pos.qty < 0 or qty < 0:
                 self._condition("SHORT_DELIVERY")
                 continue
-            if (
-                s is None
-                or not (s.open + self.lim.opening_minute <= self.now() < s.close)
-                or self.oms.find("execution", sym)
-            ):
+            if s is None or not (s.open + self.lim.opening_minute <= self.now() < s.close):
+                continue
+            existing = self.oms.find("execution", sym)
+            if existing is not None:
+                self.oms.flatten(existing, "DELIVERY_CLOSE", self.positions, self.open_orders)
                 continue
             self._page_once("DELIVERY_CLOSING")
             t = Trade(

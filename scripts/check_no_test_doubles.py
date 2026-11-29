@@ -14,6 +14,9 @@ import sys
 from pathlib import Path
 
 FORBIDDEN = re.compile(r"fake|stub|shadow|sim", re.IGNORECASE)
+# E30 (this repository): names inside shipped files too, not only file names
+CLASS_DOUBLE = re.compile(r"^\s*class\s+\w*(Fake|Stub|Sim|Mock|Dummy)\w*", re.MULTILINE)
+IMPORT_DOUBLE = re.compile(r"^\s*(from|import)\s+(tests|doubles|unittest\.mock|mock)\b", re.MULTILINE)
 TEST_DIRS = frozenset({"tests", "test"})
 
 
@@ -27,6 +30,12 @@ def offenders(root: Path) -> list[str]:
             out.append(f"{rel}: a test folder")
         elif FORBIDDEN.search(p.stem if p.is_file() else p.name) and p.suffix not in {".pyc"}:
             out.append(f"{rel}: a test-double name")
+        elif p.is_file() and p.suffix == ".py":
+            text = p.read_text(encoding="utf-8", errors="replace")
+            if CLASS_DOUBLE.search(text):
+                out.append(f"{rel}: a test-double class")
+            if IMPORT_DOUBLE.search(text):
+                out.append(f"{rel}: imports test code")
     return out
 
 

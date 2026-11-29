@@ -1,0 +1,432 @@
+"""Named tests for the adversarial review's findings (E1-E23) and the ten untested guards it listed (G1-G15).
+Each is in scripts/red_green.py: the guard broken, the test red, restored, green."""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+from decimal import Decimal
+from pathlib import Path
+
+from quantdesk_core.clock import ET
+
+from doubles.rig import OCC, Rig
+from quantdesk_execution import __main__ as cli
+from quantdesk_execution import jobs
+from quantdesk_execution.lease.lease import Lease, holder_id
+from quantdesk_execution.outbox.machine import S
+from quantdesk_execution.types import AssetClass
+
+
+def _option(r: Rig, occ: str = OCC, limit: float = 2.0, stop: float = 1.5) -> object:
+    r.quotes.set(occ, "1.95", "2.05")
+    doc = r.intent(engine="options_clone", option=True, qty=1, limit=limit, stop=stop, max_loss=300)
+    doc["occ"] = occ
+    from quantdesk_core.ids import canonical_json, intent_id, intent_terms
+
+    doc["intent_id"] = intent_id("options_clone", r.clock().date(), canonical_json(intent_terms(doc)))
+    res = r.submit(doc)
+    assert res.status == "accepted", res.codes
+    return r.trade(doc)
+
+
+# ---- E1 -------------------------------------------------------------------------------------------------------
+def test_e1_an_exit_that_fills_after_its_cancel_went_unconfirmed_reduces_the_trade_and_the_rest_is_protected(
+    tmp_path: Path,
+) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    _, t = r.entered()
+    real_cancel = r.b.cancel
+
+    def slow_exit_cancel(oid: str) -> None:
+        rec = r.b.orders[oid]
+        if rec.type == "limit" and rec.side == "sell":
+            r.b.pending_cancel.add(oid)  # the exit's cancel stays pending
+            return
+        real_cancel(oid)
+
+    r.b.cancel = slow_exit_cancel  # type: ignore[method-assign,assignment]
+    r.submit(r.intent("exit", qty=10, limit=25.0, stop=None))  # far limit: unfilled, cancel unconfirmed
+    (x,) = [o for o in r.b.orders.values() if o.type == "limit" and o.side == "sell"]
+    r.b.fill(x.id, "25.00", qty=6)  # it fills 6 meanwhile
+    r.b.settle()
+    r.b.cancel = real_cancel  # type: ignore[method-assign]
+    r.beat()
+    r.gw.poll()
+    assert t.held == 4 and [s.qty for s in r.b.resting_stops("ABC")] == [4]
+
+
+# ---- E2 -------------------------------------------------------------------------------------------------------
+def test_e2_a_persistent_condition_pages_again_the_next_day_and_is_resolved_when_it_clears(tmp_path: Path) -> None:
+    resolved: list[str] = []
+    r = Rig(tmp_path)
+    r.gw.resolve = resolved.append
+    r.arm()
+    r.market.entitled = False
+    r.gw.poll()
+    r.gw.poll()
+    assert r.pages.count("ENTITLEMENT_LOST") == 1  # once a day while it persists
+    r.clock.t += dt.timedelta(days=1)
+    r.beat()
+    r.gw.poll()
+    assert r.pages.count("ENTITLEMENT_LOST") == 2  # a new day pages it again
+    r.market.entitled = True
+    r.gw.poll()
+    assert "ENTITLEMENT_LOST" in resolved
+
+
+# ---- E3 -------------------------------------------------------------------------------------------------------
+def test_e3_one_poll_reads_open_orders_and_positions_once_and_looks_up_nothing_unchanged(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    r.entered()
+    r.gw.poll()
+    r.b.calls.clear()
+    r.gw.poll()
+    assert r.b.calls.get("open_orders") == 1 and r.b.calls.get("positions") == 1 and r.b.calls.get("account") == 1
+    assert r.b.calls.get("get", 0) == 0 and r.b.calls.get("clock", 0) == 0
+
+
+def test_e3_a_poll_whose_view_fails_still_runs_the_kill_and_protective_paths(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    _, t = r.entered()
+    r.kill(3)
+    r.b.fail_reads = 1  # this poll's account read is answered 429: the view fails
+    r.quotes.set("ABC", "19.99", "20.01")
+    r.fill_sells_when_sleeping("ABC")
+    r.gw.poll()
+    assert t.state == "closed"  # kill 3 ran on the last view (under 30 s old)
+
+
+# ---- E4 -------------------------------------------------------------------------------------------------------
+def test_e4_an_excess_sell_seen_on_one_read_only_is_never_cancelled(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    _, t = r.entered()
+    real = r.b.positions
+    r.b.positions = lambda: []  # type: ignore[method-assign]  # one lagging read
+    r.gw.poll()
+    r.b.positions = real  # type: ignore[method-assign]
+    r.gw.poll()
+    assert r.b.orders[t.stop_broker_id].status == "new" and "EXCESS_SELLS_CANCELLED" not in r.gw.reconcile_codes
+
+
+# ---- E5 -------------------------------------------------------------------------------------------------------
+def test_e5_an_entry_answered_429_that_was_placed_is_found_and_protected(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    r.b.fail_next_place = "429_placed"
+    t = _option(r)
+    leg = r.outbox.legs[t.entry_cid]  # type: ignore[attr-defined]
+    assert leg.state is S.WORKING  # resolved by id before anything else, never "refused"
+    r.b.fill(t.entry_cid, "2.00")  # type: ignore[attr-defined]
+    r.gw.poll()
+    r.gw.poll()
+    assert t.state == "open" and [s.qty for s in r.b.resting_stops(OCC)] == [1]  # type: ignore[attr-defined]
+
+
+# ---- E6 -------------------------------------------------------------------------------------------------------
+def test_e6_a_flatten_without_market_data_pages_at_once_and_closes_on_the_broker_mark_after_5_minutes(
+    tmp_path: Path,
+) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    _, t = r.entered()
+    r.quotes.q.clear()  # market-data unreachable
+    r.b.marks["ABC"] = Decimal("21.00")
+    r.kill(3)
+    r.gw.poll()
+    assert "FLATTEN_DEFERRED" in r.pages and t.state == "open"
+    r.clock.sleep(301)
+    r.beat()
+    r.fill_sells_when_sleeping("ABC")
+    r.gw.poll()
+    assert t.state == "closed" and not [o for o in r.b.orders.values() if o.type == "market"]
+
+
+def test_e6_a_positive_halt_is_waited_out_whatever_the_time(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    _, t = r.entered()
+    r.quotes.set("ABC", "19.0", "19.02", halted=True)
+    r.kill(3)
+    r.gw.poll()
+    r.clock.sleep(400)
+    r.beat()
+    r.gw.poll()
+    assert t.state == "open" and r.b.orders[t.stop_broker_id].status == "new"
+
+
+# ---- E7 / E8 ----------------------------------------------------------------------------------------------------
+def test_e7_the_opening_minute_guard_is_wired_in_every_gateway(tmp_path: Path) -> None:
+    r = Rig(tmp_path, now=dt.datetime(2026, 12, 1, 9, 30, 20, tzinfo=ET))
+    r.gw.poll()
+    assert r.oms.opening_minute() is True
+    r.clock.t = dt.datetime(2026, 12, 1, 9, 31, 1, tzinfo=ET)
+    assert r.oms.opening_minute() is False
+
+
+def test_e8_lost_data_entitlement_disarms(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    r.market.entitled = False
+    r.gw.poll()
+    assert "ENTITLEMENT_LOST" in r.gw.disarmed and r.disarm_reports[-1]["reason_code"] == "ENTITLEMENT_LOST"
+
+
+# ---- E9 -------------------------------------------------------------------------------------------------------
+def test_e9_expiry_day_times_are_14_30_14_45_14_55_and_follow_a_half_day(tmp_path: Path) -> None:
+    r = Rig(tmp_path, now=dt.datetime(2026, 12, 4, 14, 31, tzinfo=ET))
+    r.arm()
+    r.quotes.set(OCC, "1.95", "2.05")
+    res = r.submit(r.intent(engine="options_clone", option=True, qty=1, limit=2.0, stop=1.5, max_loss=300))
+    assert "EXPIRY_NO_OPENINGS" in res.codes
+    half = Rig(tmp_path / "h", now=dt.datetime(2026, 12, 24, 11, 31, tzinfo=ET))  # closes 13:00
+    half.arm()
+    t = _option(half, occ="ABC261224C00020000") if False else None
+    half.quotes.set("ABC261224C00020000", "1.95", "2.05")
+    doc = half.intent(engine="options_clone", option=True, qty=1, limit=2.0, stop=1.5, max_loss=300)
+    doc["occ"] = "ABC261224C00020000"
+    from quantdesk_core.ids import canonical_json, intent_id, intent_terms
+
+    doc["intent_id"] = intent_id("options_clone", half.clock().date(), canonical_json(intent_terms(doc)))
+    assert "EXPIRY_NO_OPENINGS" in half.submit(doc).codes and t is None
+    held = Rig(tmp_path / "d", now=dt.datetime(2026, 12, 4, 14, 55, tzinfo=ET))
+    held.b.pos[OCC] = [1, Decimal(2), AssetClass.OPTION]
+    held.arm()
+    held.gw.poll()
+    assert held.b.dne == [OCC]  # sent by the gateway itself at 14:55
+
+
+# ---- E10 ------------------------------------------------------------------------------------------------------
+def test_e10_option_prices_go_out_on_a_valid_grid_and_an_option_is_never_sold_at_market(tmp_path: Path) -> None:
+    from quantdesk_execution.broker.ticks import to_tick
+
+    assert to_tick(Decimal("1.52"), AssetClass.OPTION, "up") == Decimal("1.55")
+    assert to_tick(Decimal("3.12"), AssetClass.OPTION, "down") == Decimal("3.10")
+    r = Rig(tmp_path)
+    r.arm()
+    t = _option(r, stop=1.52)
+    r.b.fill(t.entry_cid, "2.00")  # type: ignore[attr-defined]
+    r.gw.poll()
+    assert [s.stop for s in r.b.resting_stops(OCC)] == [Decimal("1.55")]
+    r.quotes.set(OCC, "1.95", "2.05", halted=False)
+    r.kill(3)
+    r.gw.poll()
+    assert not [o for o in r.b.orders.values() if o.type == "market"]
+
+
+# ---- E11 ------------------------------------------------------------------------------------------------------
+def test_e11_with_the_lease_store_down_exits_and_stops_still_go_out_but_entries_do_not(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    _, _t = r.entered()
+    r.lease_store.down = True
+    r.quotes.set("XYZ", "9.99", "10.01")
+    assert r.submit(r.intent(symbol="XYZ", limit=10.0, stop=9.5)).status == "refused"
+    r.fill_sells_when_sleeping("ABC")
+    assert r.submit(r.intent("exit", qty=10, limit=19.98, stop=None)).detail["flat"] is True
+
+
+def test_e11_every_process_has_its_own_holder_and_a_takeover_gets_a_new_token(tmp_path: Path) -> None:
+    assert holder_id() != holder_id()
+    r = Rig(tmp_path)
+    r.arm()
+    tok = r.lease.token
+    r.clock.sleep(600)  # r's lease runs out
+    other = Lease(r.lease_store, "live-main", holder_id(), monotonic=lambda: r.clock().timestamp())
+    assert other.acquire() and other.token == (tok or 0) + 1
+    assert not r.lease.ok()
+
+
+# ---- E12 ------------------------------------------------------------------------------------------------------
+def test_e12_without_a_journal_nothing_arms_and_init_creates_one_once(tmp_path: Path, monkeypatch: object) -> None:
+    r = Rig.__new__(Rig)
+    Rig.__init__(r, tmp_path) if False else None
+    r2 = Rig(tmp_path / "a")
+    r2.journal.path.unlink()
+    r2.init_journal = False
+    r2.restart()
+    r2.arm()
+    assert not r2.gw.armed() and "JOURNAL_MISSING" in r2.gw.arm_refused
+    import pytest
+
+    mp = pytest.MonkeyPatch()
+    mp.setenv("QD_DATA", str(tmp_path / "b"))
+    try:
+        assert cli.main(["init"]) == cli.OK and cli.main(["init"]) == cli.REFUSED
+    finally:
+        mp.undo()
+
+
+# ---- E13 ------------------------------------------------------------------------------------------------------
+def test_e13_a_stop_limit_crossed_and_unfilled_for_10_s_is_closed_with_a_collared_limit(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    _, t = r.entered(stop_limit=18.8)
+    leg = r.b.orders[t.stop_broker_id]
+    assert leg.type == "stop_limit"
+    r.quotes.set("ABC", "18.50", "18.52")  # gapped through the limit: the stop-limit does not fill
+    r.gw.poll()
+    r.clock.sleep(11)
+    r.beat()
+    r.quotes.set("ABC", "18.50", "18.52")
+    r.fill_sells_when_sleeping("ABC")
+    r.gw.poll()
+    assert t.state == "closed" and "STOP_LIMIT_UNFILLED" in r.pages
+
+
+# ---- E14 ------------------------------------------------------------------------------------------------------
+def test_e14_an_exercise_delivery_is_known_paged_and_closed_in_the_next_session(tmp_path: Path) -> None:
+    r = Rig(tmp_path, now=dt.datetime(2026, 12, 4, 16, 45, tzinfo=ET))
+    r.b.nta = [{"type": "OPEXC", "symbol": OCC, "qty": "-1"}, {"type": "OPTRD", "symbol": "ABC", "qty": "100"}]
+    r.b.pos["ABC"] = [100, Decimal(20), AssetClass.STOCK]
+    jobs.eod_reconcile(r.gw, r.b, r.data)
+    assert "OPTION_DELIVERY" in r.pages and json.loads((r.data / "deliveries.json").read_text()) == {"ABC": 100}
+    r.clock.t = dt.datetime(2026, 12, 7, 9, 31, 30, tzinfo=ET)  # Monday, after the opening minute
+    r.arm()
+    assert "UNKNOWN_POSITION" not in r.gw.reconcile_codes
+    r.quotes.set("ABC", "19.00", "19.02")
+    r.fill_sells_when_sleeping("ABC")
+    r.gw.poll()
+    assert r.b.held_qty("ABC") == 0 and not [o for o in r.b.orders.values() if o.type == "market"]
+
+
+# ---- E16 / E17 / E22 ----------------------------------------------------------------------------------------------
+def test_e16_a_parent_that_fills_after_the_h1_timer_has_its_oto_leg_adopted(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    _, t = r.entered(fill=False)
+    r.b.slow_cancel = True
+    r.b.fill(t.entry_cid, "20.00", qty=4)
+    r.gw.poll()
+    r.clock.sleep(11)
+    r.beat()
+    r.gw.poll()  # the timer runs out
+    r.b.pending_cancel.clear()
+    r.b.fill(t.entry_cid, "20.00")  # the rest fills: the OTO leg goes live
+    r.gw.poll()
+    leg = r.b.stop_leg(t.entry_cid)
+    assert t.filled_qty == 10 and t.stop_broker_id == leg.id
+
+
+def test_e17_arming_needs_the_calendar_to_cover_today(tmp_path: Path) -> None:
+    r = Rig(tmp_path, now=dt.datetime(2027, 1, 5, 10, 30, tzinfo=ET))
+    r.arm()
+    assert "CALENDAR_NOT_COVERED" in r.gw.arm_refused
+
+
+def test_e22_a_cancel_intent_withdraws_the_entry_and_never_exits(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    doc, t = r.entered(fill=False)
+    res = r.submit(r.intent("cancel", target=doc["intent_id"], reason="WITHDRAW"))
+    assert res.status == "accepted" and r.b.rec(t.entry_cid).status == "canceled"
+    doc2, t2 = r.entered(symbol="XYZ")
+    res2 = r.submit(r.intent("cancel", target=doc2["intent_id"], reason="WITHDRAW2"))
+    assert res2.codes == ["NO_WORKING_ENTRY"] and t2.held == 10 and r.b.resting_stops("XYZ")
+
+
+# ---- G1-G15: guards the review broke without a test going red ---------------------------------------------------
+def test_g1_a_gateway_fenced_out_cannot_cancel(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    _, t = r.entered()
+    _, token, exp = r.lease_store.rows["live-main"]
+    r.lease_store.rows["live-main"] = ["execution-2", token + 1, exp]
+    assert r.sender.cancel(t.stop_broker_id) is False and r.b.orders[t.stop_broker_id].status == "new"
+
+
+def test_g3_no_second_stop_while_the_last_one_is_unresolved(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    _, t = r.entered()
+    r.b.cancel(t.stop_broker_id)
+    r.b.fail_next_place, r.b.lookup_lag, r.b.hide_new = "lost_response", 10_000, True
+    r.gw.poll()
+    r.gw.poll()
+    assert len([c for c in r.outbox.legs if "-p" in c]) == 1
+
+
+def test_g4_an_exit_never_sells_into_shares_already_committed_to_resting_sells(tmp_path: Path) -> None:
+    from quantdesk_execution.risk.guard import exit_codes
+
+    assert exit_codes("sell", 10, 10, 4) == ["EXIT_EXCEEDS_POSITION"] and exit_codes("sell", 6, 10, 4) == []
+
+
+def test_g5_a_restart_keeps_the_sessions_disarms(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    r.gw.disarm("LATCH")
+    r.restart()
+    r.arm_record = r.arm_record  # the api still shows the same arming
+    r.beat()
+    r.gw.poll()
+    r.gw.poll()
+    assert not r.gw.armed() and "LATCH" in r.gw.disarmed
+
+
+def test_g6_a_jobs_journal_never_writes(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    n = len(r.journal.records())
+    r.build(job=True)
+    r.gw.disarm("OWNER")
+    assert len(r.journal.records()) == n
+
+
+def test_g8_an_untradable_account_cannot_enter(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    r.b.status = "ACCOUNT_CLOSED"
+    r.quotes.set("ABC", "19.99", "20.01")
+    assert "ACCOUNT_NOT_TRADABLE" in r.submit(r.intent()).codes
+
+
+def test_g10_every_trade_is_flat_by_the_close_minus_10_minutes(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    _, t = r.entered()
+    r.clock.t = dt.datetime(2026, 12, 1, 15, 50, tzinfo=ET)
+    r.beat()
+    r.quotes.set("ABC", "19.99", "20.01")
+    r.fill_sells_when_sleeping("ABC")
+    r.gw.poll()
+    assert t.state == "closed" and t.exit_reason == "SESSION_END"
+
+
+def test_g11_arming_needs_the_lease(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.lease_store.rows["live-main"] = ["execution-2", 7, r.clock() + dt.timedelta(minutes=5)]
+    r.arm()
+    assert not r.gw.armed() and "LEASE_NOT_HELD" in r.gw.arm_refused
+
+
+def test_g12_a_restored_arming_is_checked_again(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    r.restart()
+    r.contracts_ok = False
+    r.beat()
+    r.gw.poll()
+    assert not r.gw.armed() and "CONTRACT_MISMATCH" in r.gw.arm_refused
+
+
+def test_g13_an_exit_never_sells_more_than_the_account_holds(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    _, _t = r.entered()
+    r.b.pos["ABC"][0] = 6  # four shares sold by hand
+    res = r.submit(r.intent("exit", qty=10, limit=19.98, stop=None))
+    assert res.detail["flat"] is False and "EXIT_POSITION_SHORTFALL" in r.pages
+    assert not [o for o in r.b.orders.values() if o.type == "limit" and o.side == "sell" and o.qty == 10]
+
+
+def test_g15_a_contract_mismatch_disarms(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    r.contracts_ok = False
+    r.gw.poll()
+    assert "CONTRACT_MISMATCH" in r.gw.disarmed

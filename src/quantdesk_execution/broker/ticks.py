@@ -36,7 +36,8 @@ def to_tick(price: Decimal, asset_class: AssetClass, direction: Direction) -> De
     if not isinstance(price, Decimal) or not price.is_finite() or price <= 0:
         raise ValueError("a price must be a positive Decimal")
     inc = increment(price, asset_class)
-    q = price.quantize(inc, rounding=ROUND_CEILING if direction == "up" else ROUND_FLOOR)
+    q = (price / inc).to_integral_value(rounding=ROUND_CEILING if direction == "up" else ROUND_FLOOR) * inc
+    q = q.quantize(SUB if inc == SUB else CENT)
     if q <= 0:
         q = inc
     if asset_class is AssetClass.STOCK and price >= ONE > q:  # rounding down across $1.00 changes the grid
@@ -45,4 +46,4 @@ def to_tick(price: Decimal, asset_class: AssetClass, direction: Direction) -> De
 
 
 def on_tick(price: Decimal, asset_class: AssetClass) -> bool:
-    return price == price.quantize(increment(price, asset_class))
+    return price % increment(price, asset_class) == 0

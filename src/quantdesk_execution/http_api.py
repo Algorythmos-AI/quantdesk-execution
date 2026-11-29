@@ -192,17 +192,18 @@ def handler(
 
         # ---- POST ------------------------------------------------------------------------------------------------
         def do_POST(self) -> None:
-            if self.path not in ("/v1/intents", "/v1/heartbeat"):
-                self._err(404 if self.path.startswith("/v1/") else 405, "NOT_FOUND")
-                return
             try:
                 n = int(self.headers.get("Content-Length", "0"))
             except ValueError:
                 n = -1
             if not 0 <= n <= MAX_BODY:
+                self.close_connection = True
                 self._err(413, "BODY_TOO_LARGE")
                 return
-            body = self.rfile.read(n)
+            body = self.rfile.read(n)  # read before any answer: a refusal never resets the caller mid-send (E28)
+            if self.path not in ("/v1/intents", "/v1/heartbeat"):
+                self._err(404 if self.path.startswith("/v1/") else 405, "NOT_FOUND")
+                return
             engine = self._engine(body)
             if engine is None:
                 self._err(401, "UNAUTHENTICATED")
