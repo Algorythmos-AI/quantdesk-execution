@@ -35,7 +35,7 @@ from quantdesk_execution.broker.base import (
     RateLimited,
     TransportError,
 )
-from quantdesk_execution.broker.budget import BudgetExhausted, RateBudget
+from quantdesk_execution.broker.budget import BudgetExhausted, Pool, RateBudget
 from quantdesk_execution.broker.ticks import to_tick
 from quantdesk_execution.types import (
     Account,
@@ -49,7 +49,7 @@ from quantdesk_execution.types import (
 )
 
 TIMEOUT: Final = httpx.Timeout(10.0, connect=3.05)
-READ_ATTEMPTS: Final = 3
+BACKOFF_MAX_S: Final = 60.0
 PAGE: Final = 500
 ACTIVITY_PAGE: Final = 100
 MAX_PAGES: Final = 200  # a runaway pager is a broker fault, not a reason to loop for ever
@@ -173,10 +173,15 @@ class AlpacaBroker:
         sleep: Callable[[float], None] = time.sleep,
         proxy: str | None = None,
         budget: RateBudget | None = None,
+        monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
         self.base = base_url_for(env, Host.TRADING)  # raises ConfigError for anything but Environment.LIVE
         self._sleep = sleep
-        self.budget = budget or RateBudget()
+        self.budget = budget or RateBudget(monotonic=monotonic)
+        self._mono = monotonic
+        self._backoff: dict[str, float] = {}
+        self._next_try: dict[str, float] = {}
+        self._down_since: dict[str, float] = {}
         self._c = httpx.Client(
             base_url=self.base,
             timeout=TIMEOUT,
@@ -195,38 +200,63 @@ class AlpacaBroker:
         self._c.close()
 
     # ---- plumbing ------------------------------------------------------------------------------------------------
+    def _endpoint(self, path: str) -> str:
+        parts = path.split("/")
+        return "/".join(parts[:3]) if len(parts) > 2 else path  # /v2/orders/<id> and /v2/orders share a back-off
+
+    def outage_s(self) -> float:
+        """How long the broker has been unreachable (or answering 5xx) on any endpoint; 0 when it is not."""
+        now = self._mono()
+        return max((now - since for since in self._down_since.values()), default=0.0)
+
     def _read(
-        self, path: str, params: Mapping[str, Any] | None = None, *, none_on_404: bool = False, priority: bool = False
+        self, path: str, params: Mapping[str, Any] | None = None, *, none_on_404: bool = False, pool: Pool = "routine"
     ) -> Any:
-        last = "BROKER_TRANSPORT"
-        for attempt in range(READ_ATTEMPTS):
-            try:
-                self.budget.take(priority)
-            except BudgetExhausted as e:
-                raise TransportError("RATE_BUDGET") from e
-            try:
-                r = self._c.get(path, params=dict(params or {}))
-            except httpx.HTTPError as e:
-                last = e.__class__.__name__
-            else:
-                if r.is_redirect:
-                    raise TransportError("REDIRECT_REFUSED")
-                if r.status_code == 404 and none_on_404:
-                    return None
-                if r.status_code < 300:
-                    try:
-                        return r.json()
-                    except ValueError as e:
-                        raise TransportError("BAD_JSON") from e
-                if r.status_code == 429:  # never retried at once: the budget cools down, the next poll asks again
-                    self.budget.cool_down(_retry_after(r))
-                    raise TransportError("HTTP 429")
-                if r.status_code < 500:
-                    raise BrokerRejected(r.status_code, "read refused")
-                last = f"HTTP {r.status_code}"
-            if attempt < READ_ATTEMPTS - 1:
-                self._sleep(0.5 * (2**attempt))
-        raise TransportError(last)
+        """One attempt. A transport error or a 5xx starts a per-endpoint exponential back-off (2 s doubling to 60 s,
+        stack-run D5): until it ends, reads of that endpoint fail at once without opening a connection. Every attempt,
+        failed or not, is counted by the budget."""
+        ep = self._endpoint(path)
+        now = self._mono()
+        if now < self._next_try.get(ep, 0.0):
+            raise TransportError("BACKING_OFF")
+        try:
+            self.budget.take(pool)
+        except BudgetExhausted as e:
+            raise TransportError("RATE_BUDGET") from e
+        try:
+            r = self._c.get(path, params=dict(params or {}))
+        except httpx.HTTPError as e:
+            self._failed(ep)
+            raise TransportError(e.__class__.__name__) from e
+        if r.is_redirect:
+            raise TransportError("REDIRECT_REFUSED")
+        if r.status_code >= 500:
+            self._failed(ep)
+            raise TransportError(f"HTTP {r.status_code}")
+        self._ok(ep)
+        if r.status_code == 404 and none_on_404:
+            return None
+        if r.status_code == 429:  # never retried at once: the budget cools down, the next poll asks again
+            self.budget.cool_down(_retry_after(r))
+            raise TransportError("HTTP 429")
+        if r.status_code >= 300:
+            raise BrokerRejected(r.status_code, "read refused")
+        try:
+            return r.json()
+        except ValueError as e:
+            raise TransportError("BAD_JSON") from e
+
+    def _failed(self, ep: str) -> None:
+        now = self._mono()
+        step = min(self._backoff.get(ep, 1.0) * 2, BACKOFF_MAX_S)
+        self._backoff[ep] = step
+        self._next_try[ep] = now + step
+        self._down_since.setdefault(ep, now)
+
+    def _ok(self, ep: str) -> None:
+        self._backoff.pop(ep, None)
+        self._next_try.pop(ep, None)
+        self._down_since.pop(ep, None)
 
     # ---- reads ---------------------------------------------------------------------------------------------------
     def account(self) -> Account:
@@ -285,13 +315,13 @@ class AlpacaBroker:
 
     def get_by_client_id(self, client_order_id: str) -> BrokerOrder | None:
         o = self._read(
-            "/v2/orders:by_client_order_id", {"client_order_id": client_order_id}, none_on_404=True, priority=True
+            "/v2/orders:by_client_order_id", {"client_order_id": client_order_id}, none_on_404=True, pool="lookup"
         )
         return None if o is None else parse_order(o)
 
     def get(self, broker_order_id: str) -> BrokerOrder | None:
         o = self._read(
-            f"/v2/orders/{quote(broker_order_id, safe='')}", {"nested": "true"}, none_on_404=True, priority=True
+            f"/v2/orders/{quote(broker_order_id, safe='')}", {"nested": "true"}, none_on_404=True, pool="lookup"
         )
         return None if o is None else parse_order(o)
 
@@ -322,6 +352,14 @@ class AlpacaBroker:
             q["page_token"] = str(raw[-1].get("id", ""))
         raise TransportError("PAGING_RUNAWAY")
 
+    def cash_flows(self, date: dt.date) -> Decimal:
+        raw = self._read(
+            "/v2/account/activities", {"activity_types": "CSD,CSW", "date": date.isoformat(), "page_size": 100}
+        )
+        if not isinstance(raw, list):
+            raise TransportError("BAD_ACTIVITIES")
+        return sum((_dec(a.get("net_amount")) or Decimal(0) for a in raw if isinstance(a, Mapping)), Decimal(0))
+
     def option_events(self, date: dt.date) -> list[dict[str, str]]:
         out: list[dict[str, str]] = []
         q: dict[str, Any] = {
@@ -351,7 +389,12 @@ class AlpacaBroker:
     def relay(self, path: str, params: dict[str, str]) -> object:
         if path not in RELAY_PATHS:
             raise BrokerRejected(None, "not a relayed route")
-        return self._read(path, params)
+        return self._read(path, params, pool="relay")
+
+    def position(self, symbol: str) -> Position | None:
+        """One fresh position read before a sell (review B d). None when the account holds none (404)."""
+        p = self._read(f"/v2/positions/{quote(symbol, safe='')}", none_on_404=True, pool="protect")
+        return None if p is None else parse_position(p)
 
     def calendar(self, start: dt.date, end: dt.date) -> list[dict[str, str]]:
         raw = self._read("/v2/calendar", {"start": start.isoformat(), "end": end.isoformat()})
@@ -365,9 +408,11 @@ class AlpacaBroker:
         return out
 
     # ---- sends (never retried) -----------------------------------------------------------------------------------
-    def _send(self, method: str, path: str, body: Mapping[str, Any] | None = None) -> httpx.Response:
+    def _send(
+        self, method: str, path: str, body: Mapping[str, Any] | None = None, pool: Pool = "protect"
+    ) -> httpx.Response:
         try:
-            self.budget.take(priority=True)
+            self.budget.take(pool)
         except BudgetExhausted as e:
             raise RateLimited("local budget") from e  # not sent at all: nothing to resolve
         try:
@@ -379,7 +424,7 @@ class AlpacaBroker:
         return r
 
     def place(self, req: OrderRequest) -> BrokerOrder:
-        r = self._send("POST", "/v2/orders", order_body(req))
+        r = self._send("POST", "/v2/orders", order_body(req), "routine" if req.side == "buy" else "protect")
         if r.status_code < 300:
             try:
                 return parse_order(r.json())

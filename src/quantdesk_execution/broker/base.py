@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import datetime as dt
 from collections.abc import Sequence
+from decimal import Decimal
 from typing import Protocol
 
 from quantdesk_execution.types import Account, BrokerClock, BrokerOrder, Fill, OrderRequest, Position
@@ -84,6 +85,10 @@ class Broker(Protocol):
 
     def get_by_client_id(self, client_order_id: str) -> BrokerOrder | None: ...
 
+    def position(self, symbol: str) -> Position | None:
+        """A fresh read of one position (None: none held). Raises TransportError when it cannot be read."""
+        ...
+
     def get(self, broker_order_id: str) -> BrokerOrder | None: ...
 
     def place(self, req: OrderRequest) -> BrokerOrder: ...
@@ -99,6 +104,10 @@ class Broker(Protocol):
     def option_events(self, date: dt.date) -> list[dict[str, str]]:
         """The day's option exercise, assignment and expiry activities and their paired stock trades (OPEXC, OPASN,
         OPEXP, OPTRD): `{type, symbol, qty}` each (E14). Non-trade activities are not stream events."""
+        ...
+
+    def cash_flows(self, date: dt.date) -> Decimal:
+        """Net deposits less withdrawals (CSD, CSW activities) on `date` (E24)."""
         ...
 
     def relay(self, path: str, params: dict[str, str]) -> object:
