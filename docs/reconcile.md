@@ -77,5 +77,6 @@ its own trade's fills are the truth. Open orders are read before positions in ev
 
 Every read to an unreachable or 5xx broker backs off per endpoint, 2 s doubling to 60 s, and each failed attempt
 counts against the budget. An outage longer than 60 s pages `BROKER_UNREACHABLE` once (resolved when reads come back).
-Entries are refused meanwhile (`BROKER_VIEW_STALE`); exits are accepted while the last view is fresh enough and
-deferred otherwise.
+Entries are refused meanwhile (`BROKER_VIEW_STALE`); exits are accepted while the last view is under 30 s old, and
+refused `BROKER_UNREADABLE` otherwise (a re-post of that exit is run again, docs/engine-api.md); stops already
+resting at the broker protect meanwhile.

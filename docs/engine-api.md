@@ -57,7 +57,7 @@ again. It answers what the first post came to, also after a gateway restart (ans
 | The first post was | A re-post answers |
 |---|---|
 | accepted | 200 `{"status": "duplicate", "codes": [], "intent_id": "..."}` |
-| refused (422) | **422 with the same codes** |
+| refused (422) | **422 with the same codes**; except an `exit`, `flatten` or `protect` refused only for a passing reason (`BROKER_UNREADABLE`, `EXIT_FAILED`, `LEASE_STORE_UNREACHABLE`, `LEASE_EXPIRED`, `LEASE_NOT_HELD`, `LEASE_MISSING`), which is **run again**: an identical exit has the same id all day, and a recorded refusal must never block it |
 | an entry whose outcome was unknown (503) | its outcome now: 422 if the broker refused it or it was never placed, 503 again while it is still being resolved, 200 `duplicate` once it is working |
 | an entry since aborted, or found absent with nothing filled | 422 `NOT_PLACED` (or the broker's reason) |
 
@@ -145,13 +145,13 @@ size families ever blocks one (#712):
 | Code | Kinds | Meaning |
 |---|---|---|
 | `NO_TRADE` | exit, flatten, protect | no open trade for `(engine, symbol)` / `(engine, occ)` |
-| `BROKER_UNREADABLE` | exit, flatten, protect | the broker cannot be read and the last view is older than its limit |
+| `BROKER_UNREADABLE` | exit, flatten, protect | the broker cannot be read and the last view is older than its limit; re-post it (re-signed) |
 | `LEASE_NOT_HELD`, `LEASE_EXPIRED`, `LEASE_FENCED`, `LEASE_MISSING`, `LEASE_STORE_UNREACHABLE` | exit, flatten, protect | another writer holds the account (H2), or this gateway's own lease has run out; while its own lease is current, an unreadable lease store does not stop risk reduction |
 | `NOT_OPEN` | protect | the trade is not open (still entering, exiting, or closed) |
 | `STOP_NOT_RAISED` | protect | the new stop is below the current one |
 | `STOP_MOVE_DEFERRED` | protect | the old stop's cancel is not confirmed yet: the higher level is remembered and rested once it is; do not re-post (a re-post gets the same answer) |
 | `STOP_MOVE_REFUSED` | protect | the broker refused the new stop; the old level was rested again |
-| `EXIT_FAILED` | exit, flatten | an unexpected error; nothing was left bare; retry with a new intent |
+| `EXIT_FAILED` | exit, flatten | an unexpected error; nothing was left bare; re-post it (re-signed) |
 
 An exit or flatten that cannot go out now (a halt, no quote, the budget, a stop cancel not confirmed yet, a shortfall,
 sells blocked) is **accepted** with `"flat": false`: the stop stays resting and the gateway carries on at the next

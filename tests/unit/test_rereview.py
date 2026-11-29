@@ -565,3 +565,29 @@ def test_bd_an_exit_after_a_partial_stop_fill_sells_only_the_rest(tmp_path: Path
     r.submit(r.intent("exit", qty=10, limit=18.0, stop=None))
     assert "EXIT_POSITION_SHORTFALL" not in r.pages
     assert [o.qty for o in r.b.orders.values() if o.side == "sell" and o.type == "limit"] == [6]
+
+
+def test_a_an_exit_refused_for_a_passing_reason_goes_out_when_re_posted(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    r.entered()
+    r.clock.sleep(60)  # the last view is too old to use
+    r.b.fail_reads = 1000
+    doc = r.intent("exit", qty=10, limit=18.0, stop=None)
+    assert r.submit(doc).codes == ["BROKER_UNREADABLE"]
+    r.b.fail_reads = 0
+    res = r.submit(doc)  # the same exit, the same id: tried again, not answered from the record
+    assert res.status == "accepted"
+    r.beat()
+    r.gw.poll()
+    r.submit(doc)
+    assert [o.qty for o in r.b.orders.values() if o.side == "sell" and o.type == "limit"] == [10]
+
+
+def test_a_an_exit_refused_for_a_lasting_reason_is_refused_again(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    doc = r.intent("exit", qty=10, limit=18.0, stop=None)
+    assert r.submit(doc).codes == ["NO_TRADE"]
+    r.entered()
+    assert r.submit(doc).codes == ["NO_TRADE"]  # the record answers: NO_TRADE is not a passing reason

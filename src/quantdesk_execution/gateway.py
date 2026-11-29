@@ -22,7 +22,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path
-from typing import Any, ClassVar, Protocol
+from typing import Any, ClassVar, Final, Protocol
 
 from quantdesk_core import contracts, ledger
 from quantdesk_core.clock import Calendar, ClockError, SkewMonitor, et, is_expiry_day, occ_expiry, to_utc_iso
@@ -62,6 +62,12 @@ from quantdesk_execution.types import Account, AssetClass, BrokerOrder, OrderReq
 
 STALE_VIEW_S = 10.0
 BROKER_OUTAGE_PAGE_S = 60.0
+REDUCING_KINDS: Final = frozenset({"exit", "flatten", "protect"})
+# refusals that pass by themselves: a re-post of a risk-reducing intent refused for one of these is run again
+RETRY_ON_REPOST: Final = frozenset(
+    {"BROKER_UNREADABLE", "EXIT_FAILED", "LEASE_STORE_UNREACHABLE", "LEASE_EXPIRED", "LEASE_NOT_HELD", "LEASE_MISSING"}
+)
+
 LOCK_BUDGET_S = 5.0  # a poll or an intent never holds the gateway lock across broker calls for longer (re-review B f)
 ENTITLEMENT_FAILS = 3
 ENTITLEMENT_WINDOW_S = 90.0
@@ -755,31 +761,41 @@ class Gateway:
                 self.page("DUPLICATE_TERMS_DIFFER")
                 return Result("refused", ["DUPLICATE_TERMS_DIFFER"])  # H3
             done = self.results.get(intent["intent_id"])
-            if done is not None and done.status == "refused":
+            retry = (
+                done is not None
+                and done.status == "refused"
+                and intent["kind"] in REDUCING_KINDS
+                and bool(RETRY_ON_REPOST & set(done.codes))
+            )
+            if done is not None and done.status == "refused" and not retry:
                 return Result("refused", list(done.codes))  # a re-post of a refused intent is refused again (review A)
-            t = self.oms.trades.get(intent["intent_id"])
-            if t is not None:
-                out = self._entry_outcome(t)
-                if out.status != "accepted":
-                    self.results[intent["intent_id"]] = out
-                    return out
-            return Result("duplicate", [], {"intent_id": intent["intent_id"]})
+            if not retry:
+                t = self.oms.trades.get(intent["intent_id"])
+                if t is not None:
+                    out = self._entry_outcome(t)
+                    if out.status != "accepted":
+                        self.results[intent["intent_id"]] = out
+                        return out
+                return Result("duplicate", [], {"intent_id": intent["intent_id"]})
+            # an exit, flatten or protect refused only for a passing reason is tried again: an identical exit has
+            # the same id all day, so a cached refusal would block it for the session (#712)
         entry = intent["kind"] == "entry"
         try:
-            self.j.append(intent)
-            # the api prices trades from the intent itself: it rides in intent_received's raw (api convention)
-            self.j.append(
-                order_event(
-                    "intent_received",
-                    seq=self.j.seq,
-                    intent_id=intent["intent_id"],
-                    engine=engine,
-                    account_ref=self.account_ref,
-                    client_order_id=None,
-                    now=self.now(),
-                    raw=canonical_json(intent),
+            if prior is None:  # a re-post run again is in the journal already
+                self.j.append(intent)
+                # the api prices trades from the intent itself: it rides in intent_received's raw (api convention)
+                self.j.append(
+                    order_event(
+                        "intent_received",
+                        seq=self.j.seq,
+                        intent_id=intent["intent_id"],
+                        engine=engine,
+                        account_ref=self.account_ref,
+                        client_order_id=None,
+                        now=self.now(),
+                        raw=canonical_json(intent),
+                    )
                 )
-            )
         except JournalError:
             if entry:
                 return Result("refused", ["JOURNAL_FAILURE"])  # H4: entries stop; exits still go out

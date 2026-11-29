@@ -1213,6 +1213,13 @@ BREAKS += [
         ("        if (pre is None or pre.qty < t.held) and t.stop_broker_id:", "        if False:"),
     ),
     b(
+        "A3",
+        "unit/test_rereview.py::test_a_an_exit_refused_for_a_passing_reason_goes_out_when_re_posted",
+        "gateway.py",
+        "a passing refusal blocks the exit all day",
+        ("                and bool(RETRY_ON_REPOST & set(done.codes))", "                and False"),
+    ),
+    b(
         "PAGER",
         "unit/test_rereview.py::test_pager_check_a_lost_page_turns_entries_off_and_a_good_check_turns_them_on",
         "gateway.py",

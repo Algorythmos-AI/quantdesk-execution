@@ -9,7 +9,7 @@ stateDiagram-v2
     [*] --> PLANNED
     PLANNED --> SENT: journal "sent" (fsynced) BEFORE the request
     SENT --> WORKING: ack
-    SENT --> REFUSED: 4xx (nothing placed)
+    SENT --> REFUSED: 4xx on a sell or stop (nothing placed)
     SENT --> UNKNOWN: timeout / reset / 5xx / redirect
     UNKNOWN --> PENDING_UNRESOLVED: lookup 404 (never absent on one 404)
     UNKNOWN --> WORKING: found
@@ -43,7 +43,8 @@ with a fill→PARTIAL, everything else (including statuses outside the enum, and
 |---|---|---|---|
 | PLANNED | SENT | the send is about to happen (fsynced first; an entry is refused if this write fails) | `sent` (raw = request) |
 | SENT | WORKING / PARTIAL / FILLED / CANCELED / EXPIRED / REJECTED | the broker's answer | `broker_response` (+ `fill`/`partial_fill`) |
-| SENT | REFUSED | a 4xx (looked up by id once first, E21), a duplicate id with other terms, the local budget | `rejected` (reason code) |
+| SENT | REFUSED | a 4xx on a sell, stop or cancel (looked up by id once first, E21), a duplicate id with other terms, the local budget | `rejected` (reason code) |
+| SENT | UNKNOWN | a 4xx on an **entry** (a 403 can come back for an order the broker placed, re-review E5): resolved by id; ABSENT ends it with reason `BROKER_REJECTED_<status>` | `broker_response` |
 | SENT | UNKNOWN | no usable answer: timeout, reset, 5xx, redirect, and a 429 (E5) | `broker_response` reason `TRANSPORT_UNKNOWN` |
 | UNKNOWN | evidence | found by id | `resolved` reason `FOUND_*` |
 | UNKNOWN | PENDING_UNRESOLVED | the lookup answered 404 | `pending_unresolved` reason `NOT_FOUND_AFTER_TIMEOUT` |
