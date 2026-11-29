@@ -111,7 +111,9 @@ def eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path) -> int:
 
 
 def expiry_sweep(gw: Gateway) -> int:
-    """15:12 NY on an expiry day: do-not-exercise on every option still held that expires today (H8)."""
+    """11:55 and 14:55 NY (the backstop to the gateway's own sweep): on an expiry day, at or after the session's DNE
+    time (close - 65 min: 14:55, or 11:55 on a 13:00 half day), do-not-exercise on every option still held that
+    expires today (H8)."""
     cal = gw.market.calendar()
     try:
         sess = cal.session_for(gw.ny_date()) if cal is not None else None

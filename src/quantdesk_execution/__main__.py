@@ -4,8 +4,9 @@
     1  failed (an error, or the check could not be completed)
     3  refused: the check ran and the answer is no (not armed-ready, a reconcile mismatch, ...)
 
-Commands: `serve` (the gateway), `arm-window-check` (09:20 NY), `eod-reconcile` (16:45 NY), `expiry-sweep`
-(15:12 NY), `health` (the image's HEALTHCHECK: reads /data/health.json).
+Commands: `serve` (the gateway), `init` (start the journal once), `arm-window-check` (09:20 NY), `eod-reconcile`
+(16:45 NY), `expiry-sweep` (11:55 and 14:55 NY; acts from close - 65 min), `health` (the image's HEALTHCHECK: reads
+/data/health.json).
 """
 
 from __future__ import annotations

@@ -46,6 +46,10 @@ What each `kind` does:
   null. A partial exit rests the remainder's stop first.
 - `flatten`: close everything the trade holds (collared limits, a market order only as the last resort).
 
+**Expiry day (options).** Times are measured back from the session close: no openings at close−90 min, flat at
+close−75, do-not-exercise at close−65. A 16:00 close gives 14:30, 14:45, 14:55; a 13:00 half day gives 11:30, 11:45,
+11:55.
+
 A trade is found by `(engine, symbol)` for stocks and `(engine, occ)` for options; `NO_TRADE` when there is none.
 
 **Withdrawing an entry.** `kind: cancel` with `target_intent_id` (core 20e56707): the gateway cancels the target

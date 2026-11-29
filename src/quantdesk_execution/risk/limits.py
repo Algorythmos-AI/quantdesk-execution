@@ -28,7 +28,7 @@ class Limits:
     # A 16:00 close gives 14:30 no openings, 14:45 flat, 14:55 do-not-exercise (Alpaca asks for DNE before 15:00).
     option_no_open_before_close: dt.timedelta = dt.timedelta(minutes=90)
     option_flat_before_close: dt.timedelta = dt.timedelta(minutes=75)
-    option_dne_before_close: dt.timedelta = dt.timedelta(minutes=65)
+    option_dne_before_close: dt.timedelta = dt.timedelta(minutes=30)
     heartbeat_max_s: float = 30.0
     correlated_loss_usd: Decimal = Decimal(50)  # E23: two engines each down more than this on one day: both off
 

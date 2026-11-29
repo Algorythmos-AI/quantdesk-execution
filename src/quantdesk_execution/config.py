@@ -4,8 +4,9 @@ Secrets are files under /run/secrets (core `FileSecrets`; names start `qd_`): th
 password. Nothing is read from the environment for a secret and there is no dotenv. The environment is LIVE: core
 defines no other, and this package has no setting that could select one (audit M1, #680: one key, no fallback).
 
-Paths follow quantdesk-infra's contract: state under /data (read-write), owner controls under /control (read-only
-here). Non-secret settings come from environment variables with fixed defaults.
+Paths follow quantdesk-infra's contract: state under /data (read-write), owner controls under /control (mounted
+read-write for execution: core's kill files and their lock live there; the api writes the owner's kills). Non-secret
+settings come from environment variables with fixed defaults.
 """
 
 from __future__ import annotations
