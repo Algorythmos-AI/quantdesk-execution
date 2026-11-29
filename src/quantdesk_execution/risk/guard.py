@@ -1,0 +1,198 @@
+# Ported from trading-lab-research@96b66c09 src/wt/risk/pretrade.py + src/wt/risk/options_guard.py; changes: live arming not paper lock, every check blocking (H7), sizing from fresh broker numbers, exits gated by quantity only.
+"""The pre-trade guard. Two questions, kept apart on purpose:
+
+`entry(...)` - may this entry be sent, and how big? Every check applies and every check blocks (#713: an entry is
+never sent without this guard). The answer is a list of reason codes (empty = allowed) and the size.
+
+`exit_codes(...)` - may this exit, stop or flatten be sent? Only what could do harm is refused: a quantity that is
+not positive, a sell larger than the position's available quantity (an accidental short), a buy that is not covering.
+Caps, latches, kills, arming and market hours NEVER block an exit (#712). A halt does not refuse an exit; it defers
+it (nothing exits into a halt, H6), which the caller handles.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from decimal import Decimal
+
+from quantdesk_core.clock import Session
+from quantdesk_core.kill import KillReading
+from quantdesk_core.safety import AccountPolicy, ArmingRecord, arming_violations
+
+from quantdesk_execution.risk.limits import Limits
+from quantdesk_execution.risk.sizing import Size, SizeInputs, size
+from quantdesk_execution.types import Account, Quote
+
+
+@dataclass(frozen=True)
+class EntryContext:
+    """Everything the guard needs, gathered fresh by the gateway for this one entry."""
+
+    now: dt.datetime
+    arming: ArmingRecord | None
+    disarmed_codes: Sequence[str]  # why the session is disarmed (journal failure, latch, reconcile, skew, ...)
+    account: Account | None  # read fresh for this order (C6); None when it could not be read
+    env: object
+    policy: AccountPolicy
+    kill: KillReading
+    latches: Sequence[str]
+    lease_ok: bool
+    reconcile_clean: bool
+    broker_view_fresh: bool  # the stream is up, or the last poll is recent (H5)
+    heartbeat_ok: bool
+    session: Session | None
+    calendar_ok: bool
+    quote: Quote | None
+    engine_committed_usd: Decimal
+    gross_usd: Decimal
+    symbol_usd: Decimal
+    open_positions: int
+    engine_unresolved: int  # legs of this engine whose outcome is unknown
+    orders_last_minute: int
+    holds_symbol: bool  # the account already holds this symbol or contract
+    expiry_day: bool  # an option on its last trading day
+    market_halt: bool  # a market-wide circuit breaker is in force (kill 1, H6)
+    extra: Mapping[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class EntryAsk:
+    engine: str
+    option: bool
+    side: str
+    qty: int
+    limit_price: Decimal
+    stop_price: Decimal | None  # the protective stop (None is refused)
+    engine_max_loss: Decimal
+
+
+@dataclass(frozen=True)
+class Decision:
+    codes: tuple[str, ...]
+    size: Size | None
+
+    @property
+    def ok(self) -> bool:
+        return not self.codes and self.size is not None and self.size.qty > 0
+
+
+def _quote_codes(ask: EntryAsk, ctx: EntryContext, lim: Limits) -> list[str]:
+    q = ctx.quote
+    if q is None:
+        return ["QUOTE_MISSING"]
+    out = []
+    if q.feed != ("opra" if ask.option else "sip"):
+        out.append("QUOTE_FEED_NOT_ALLOWED")  # #718/#720: SIP and OPRA only, never iex or indicative
+    age = (ctx.now - q.ts).total_seconds()
+    if age < -lim.future_tolerance_s:
+        out.append("QUOTE_FUTURE_DATED")  # #725
+    elif age > lim.max_quote_age_s(ask.option):
+        out.append("QUOTE_STALE")
+    if ctx.session is not None and q.ts < ctx.session.open <= ctx.now:
+        out.append("QUOTE_BEFORE_OPEN")  # M7: the gap at the open is priced on a quote from the session
+    if q.halted:
+        out.append("HALTED")
+    if not q.usable:
+        out.append("QUOTE_NOT_USABLE")
+    if q.bid <= 0 or q.ask <= 0 or q.ask <= q.bid:
+        out.append("QUOTE_CROSSED_OR_LOCKED")
+        return out
+    mid = q.mid
+    if (q.ask - q.bid) / mid * 100 > lim.max_spread_pct(ask.option):
+        out.append("SPREAD_TOO_WIDE")
+    if abs(ask.limit_price / mid - 1) * 100 > lim.collar_pct(ask.option):
+        out.append("PRICE_COLLAR")
+    return out
+
+
+def entry(ask: EntryAsk, ctx: EntryContext, lim: Limits) -> Decision:
+    codes: list[str] = []
+    acct = ctx.account
+    if acct is None:
+        codes.append("ACCOUNT_UNREADABLE")
+    else:
+        codes += arming_violations(ctx.arming, ctx.now, acct.account_number, ctx.env, ctx.policy)
+        if not acct.tradable:
+            codes.append("ACCOUNT_NOT_TRADABLE")
+    codes += [f"DISARMED_{c}"[:32] for c in ctx.disarmed_codes]
+    if not ctx.kill.entries_allowed:
+        codes.append("KILL_UNREADABLE" if ctx.kill.unreadable else f"KILL_{int(ctx.kill.state or 1)}")
+    codes += ["LATCH_" + x.split(":")[0].upper() for x in ctx.latches]
+    for ok, code in (
+        (ctx.lease_ok, "LEASE_NOT_HELD"),
+        (ctx.reconcile_clean, "RECONCILE_UNCLEAN"),
+        (ctx.broker_view_fresh, "BROKER_VIEW_STALE"),
+        (ctx.heartbeat_ok, "ENGINE_HEARTBEAT_LOST"),
+        (ctx.calendar_ok, "CALENDAR_NOT_COVERED"),
+        (not ctx.market_halt, "MARKET_WIDE_HALT"),
+        (ctx.engine_unresolved == 0, "OUTCOME_UNKNOWN"),
+        (not ctx.holds_symbol, "ALREADY_HELD"),
+    ):
+        if not ok:
+            codes.append(code)
+    if ask.side != "buy":
+        codes.append("ENTRY_NOT_A_BUY")
+    if ask.stop_price is None or ask.stop_price <= 0:
+        codes.append("ENTRY_WITHOUT_PROTECTION")
+    s = ctx.session
+    if s is None:
+        codes.append("MARKET_CLOSED")
+    elif not (s.open <= ctx.now < s.close - lim.flat_before_close):
+        codes.append("OUTSIDE_ENTRY_WINDOW")
+    if ask.option and ctx.expiry_day and s is not None and ctx.now >= s.close - lim.option_no_open_before_close:
+        codes.append("EXPIRY_NO_OPENINGS")  # H8
+    if ctx.orders_last_minute >= lim.max_orders_per_minute:
+        codes.append("ORDER_RATE")
+    codes += _quote_codes(ask, ctx, lim)
+    sz: Size | None = None
+    arm = ctx.arming
+    if acct is not None and arm is not None and ask.stop_price is not None:
+        if ctx.open_positions >= arm.max_positions:
+            codes.append("MAX_POSITIONS")
+        mult = 100 if ask.option else 1
+        sz = size(
+            SizeInputs(
+                asked=ask.qty,
+                price=ask.limit_price,
+                stop=ask.stop_price,
+                multiplier=mult,
+                option=ask.option,
+                budget_left=arm.budget_for(ask.engine) - ctx.engine_committed_usd,
+                equity=acct.equity,
+                equity_fraction=lim.equity_fraction,
+                buying_power=acct.options_buying_power if ask.option else acct.buying_power,
+                per_trade_max_loss=min(arm.per_trade_max_loss_usd, ask.engine_max_loss),
+                gap_through_factor=lim.gap_through_factor,
+                gross_left=arm.max_gross_usd - ctx.gross_usd,
+            )
+        )
+        conc_left = arm.max_gross_usd * lim.concentration_fraction - ctx.symbol_usd
+        if sz.qty > 0 and sz.qty * ask.limit_price * mult > conc_left:
+            codes.append("CONCENTRATION")
+        if sz.qty <= 0:
+            codes.append("SIZE_ZERO")
+    return Decision(tuple(dict.fromkeys(codes)), sz)
+
+
+def exit_codes(side: str, qty: int, position_qty: int, resting_sells: int) -> list[str]:
+    """Why an exit, stop or flatten must not go out; empty = send it. Nothing here is a cap (#712).
+
+    `resting_sells` counts sells still working at the broker in this symbol, excluding any the gateway has read back
+    as cancelled (the open-orders list lags a cancel). A sell must fit in position - resting sells: it can never open
+    a short."""
+    out = []
+    if qty <= 0:
+        out.append("QTY_NOT_POSITIVE")
+    if position_qty > 0:
+        if side != "sell":
+            out.append("EXIT_WRONG_SIDE")
+        elif qty > position_qty - resting_sells:
+            out.append("EXIT_EXCEEDS_POSITION")
+    elif position_qty < 0:
+        if side != "buy" or qty > -position_qty:
+            out.append("EXIT_EXCEEDS_POSITION")
+    else:
+        out.append("NO_POSITION")
+    return out

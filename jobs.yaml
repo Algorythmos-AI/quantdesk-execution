@@ -1,0 +1,37 @@
+# Scheduled work of quantdesk-execution, in quantdesk-infra's jobs.schema.json shape. qd-render-units turns each job
+# into qd-execution-<name>.timer/.service running `docker compose -p qd-execution run --rm job <args>`. Calendars are
+# New York time (no zone suffix: infra always reads them in America/New_York). Exit codes: 0 ok, 3 refused (pages),
+# 1 failed (pages).
+jobs:
+  - name: arm-window-check
+    calendar: "Mon..Fri 09:20"
+    project: execution
+    service: job
+    args: ["arm-window-check"]
+    timeout_s: 120
+    memory_max: 256M
+    description: "Would an arming be accepted now: journal chain, reconcile block, lease, contracts, calendar"
+  - name: expiry-sweep
+    calendar: "Mon..Fri 11:55,14:55"
+    project: execution
+    service: job
+    args: ["expiry-sweep"]
+    timeout_s: 120
+    memory_max: 256M
+    description: "Expiry day backstop: do-not-exercise on any option still held that expires today (H8)"
+  - name: eod-reconcile
+    calendar: "Mon..Fri 16:45"
+    project: execution
+    service: job
+    args: ["eod-reconcile"]
+    timeout_s: 600
+    memory_max: 512M
+    description: "Journal fills against the broker's FILL activities; a mismatch blocks the next arming"
+  - name: deliveries-read
+    calendar: "Mon..Fri 07:00"
+    project: execution
+    service: job
+    args: ["deliveries-read"]
+    timeout_s: 120
+    memory_max: 256M
+    description: "The previous session's option exercises and assignments (posted next day): recorded and paged"

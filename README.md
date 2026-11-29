@@ -1,2 +1,66 @@
 # quantdesk-execution
-QuantDesk: order gateway — the only holder of the live trading key; outbox, broker-side stops, dollar limits, kill states (Python)
+
+The order gateway of QuantDesk, a live-money trading platform on Alpaca, and **the only service that holds the live
+trading key**. Engines (gap-hunter, options-clone) send intents; this service checks them against the owner's arming
+and dollar limits, journals them in an fsynced, hash-chained outbox, sends them to the broker, keeps every position
+protected **at the broker**, and reconciles with the broker's own records.
+
+There is no shadow mode, no paper profile, no simulator and no dry run. The only environment is
+`quantdesk_core.config.Environment.LIVE`; this package holds no broker host of its own. Test doubles live under
+`tests/` only, and CI proves none ships in the image.
+
+## What it does
+
+| Area | Module | Plan item |
+|---|---|---|
+| The live Alpaca adapter (stocks and options), the trade_updates stream, statuses, ticks | `broker/` | M1-M6 |
+| Outbox: journal, leg state machine, restart replay, timeout/404 resolution | `outbox/` | C1, H3, H4 |
+| Orders: trades, the one send path, exits, stop moves | `oms/` | C1, #713 |
+| Protection: OTO entries, the partial-fill sequence, option stops verified and re-rested | `protect/`, `oms/manager.py` | C2, C3, H1, #716 |
+| Sizing, the pre-trade guard, dollar latches | `risk/` | C6, H6, H7, #712 |
+| Kill states 1/2/3, heartbeats, market-wide halts | `kill/` | C4, #709 |
+| The account lease with a fencing token | `lease/` | H2 |
+| Reconciliation: every poll, end of day, expiry day | `reconcile/` | C5, H8 |
+| Arming, intents, the poll loop | `gateway.py` | section 4 |
+| The engine API and the relays for market-data | `http_api.py` | docs/engine-api.md |
+
+Documents: [engine API](docs/engine-api.md) · [state machine](docs/state-machine.md) ·
+[kill states](docs/kill-states.md) · [reconciliation](docs/reconcile.md) · [Alpaca facts](docs/alpaca-facts.md) ·
+[tests by audit item](docs/tests.md) · [red/green proof](docs/red-green.md).
+
+## Running it
+
+```
+make bootstrap      # into the shared venv ../.venv: hash-locked deps, then quantdesk-core at core.pin
+make ci             # ruff, mypy --strict, pytest (network blocked), contracts lock, core pin, no test doubles, no paper host
+make red-green      # re-runs the red/green proof (about 9 minutes); never needed for CI
+```
+
+Mutation testing (`mutmut`, threshold 80 %, `scripts/mutation_gate.py`) runs in CI only (`.github/workflows/mutation.yml`).
+
+`python -m quantdesk_execution init` starts the journal once, on a new `/data` (the gateway never creates one: a
+missing journal refuses arming). `python -m quantdesk_execution serve` runs the gateway; `arm-window-check`, `deliveries-read` (07:00),
+`eod-reconcile` (16:45) and `expiry-sweep` are the scheduled jobs (`jobs.yaml`); `health` is the image's HEALTHCHECK. Exit codes: 0 ok, 1 failed, 2 usage, 3 refused.
+
+## How it is deployed
+
+CI builds the image (`Dockerfile`, python:3.12-slim, uid 10020, no build tools in the final stage), scans it (Trivy),
+writes an SBOM (syft), checks it holds no tests and no test double, and pushes `ghcr.io/algorythmos-ai/quantdesk-execution`
+on `integration` and `main`, pinned by digest. The owner deploys with `sudo qd-deploy execution <digest>` (quantdesk-infra),
+which refuses while armed or in session. Configuration:
+
+| What | Where |
+|---|---|
+| Secrets (files) | `/run/secrets/qd_alpaca_live_key_id`, `qd_alpaca_live_secret_key`, `qd_execution_db_password`, `qd_publish_key`, `qd_engine_keys` |
+| State | `/data` (journal `journal/execution.jsonl`, trades, latches, `armed` marker, `reconcile_block.json`, `deliveries.json`, `health.json`, the owner's `policy/accounts.json`) |
+| Owner controls | `/control` (read-write: core's kill-file lock lives there): core's kill files `ROOT` and `<engine>`; the arming comes from quantdesk-api `GET /control/state` |
+| Settings | `QD_ACCOUNT_REF` (`live-main`), `QD_ENGINES`, `QD_PORT` (8000), `QD_API_URL`, `QD_API_KEY_ID`, `QD_MARKET_DATA_URL`, `QD_PROXY_URL` (the egress proxy, passed explicitly: no client reads `HTTPS_PROXY`), `QD_DB_HOST/NAME/USER`, `QD_LIVE` (may only ever be unset or off). The lease holder id is derived per process; there is no override |
+
+## What it never does
+
+- trade anything but the one live account the owner's arming names; a paper account, a denylisted account or an
+  account the policy does not map is refused before every order;
+- arm itself, raise a dollar limit, clear a latch, a kill or a reconcile block: those are the owner's;
+- adopt or sell a position it did not open, or sell an option delivery without the owner's `close_delivery`; send an entry without the guard; let a cap, latch or kill block an exit;
+- retry a send, treat a single 404 as "never placed", follow a redirect, or read a PDT field;
+- put a symbol, price or account number in a page.
