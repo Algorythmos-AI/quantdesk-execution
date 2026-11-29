@@ -1206,6 +1206,13 @@ BREAKS += [
         ),
     ),
     b(
+        "B-d",
+        "unit/test_rereview.py::test_bd_an_exit_racing_a_stop_fill_closes_the_trade_and_pages_no_shortfall",
+        "oms/manager.py",
+        "a filled stop judged a shortfall",
+        ("        if (pre is None or pre.qty < t.held) and t.stop_broker_id:", "        if False:"),
+    ),
+    b(
         "PAGER",
         "unit/test_rereview.py::test_pager_check_a_lost_page_turns_entries_off_and_a_good_check_turns_them_on",
         "gateway.py",

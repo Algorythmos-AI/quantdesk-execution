@@ -524,6 +524,20 @@ class OMS:
         except TransportError:
             self.note(t, "EXIT_DEFERRED_NO_FRESH_POSITION")
             return False
+        if (pre is None or pre.qty < t.held) and t.stop_broker_id:
+            # the stop may have filled since the last poll booked it: its fills first, then judge the shortfall
+            try:
+                cur = self.s.read_id(t.stop_broker_id)
+            except TransportError:
+                cur = None
+            if cur is not None:
+                self._book_sell(t, cur)
+                if statuses.is_terminal(cur.status):
+                    t.stop_broker_id, t.stop_cid, t.stop_is_leg = "", "", False
+                    self.save(t)
+            if t.held <= 0:
+                self._closed(t, "stop")
+                return True
         if pre is None or pre.qty < t.held:
             # less than the trade's own lots (taken by hand, or a fill the view has not shown yet): the stop stays,
             # nothing is sold, and the next poll looks again; no cancel and re-rest churn on every poll

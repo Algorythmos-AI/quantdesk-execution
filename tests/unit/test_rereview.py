@@ -544,3 +544,24 @@ def test_pager_check_a_lost_page_turns_entries_off_and_a_good_check_turns_them_o
     lost["on"] = False
     r.quotes.set("XYZ", "9.99", "10.01")
     assert r.submit(r.intent(symbol="XYZ", limit=10.0, stop=9.5)).status == "accepted"
+
+
+def test_bd_an_exit_racing_a_stop_fill_closes_the_trade_and_pages_no_shortfall(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    _, t = r.entered()
+    r.b.fill(t.stop_broker_id, "19.00")  # the stop fills; no poll has booked it yet
+    res = r.submit(r.intent("exit", qty=10, limit=18.0, stop=None))
+    assert res.status == "accepted" and t.state == "closed" and t.held == 0
+    assert "EXIT_POSITION_SHORTFALL" not in r.pages
+    assert not [o for o in r.b.orders.values() if o.side == "sell" and o.type == "limit"]
+
+
+def test_bd_an_exit_after_a_partial_stop_fill_sells_only_the_rest(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    _, t = r.entered()
+    r.b.fill(t.stop_broker_id, "19.00", qty=4)  # a stop-limit part-filled before the exit arrives
+    r.submit(r.intent("exit", qty=10, limit=18.0, stop=None))
+    assert "EXIT_POSITION_SHORTFALL" not in r.pages
+    assert [o.qty for o in r.b.orders.values() if o.side == "sell" and o.type == "limit"] == [6]
