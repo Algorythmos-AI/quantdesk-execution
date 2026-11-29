@@ -34,6 +34,12 @@ def log(event: str, **fields: Any) -> None:
     sys.stdout.flush()
 
 
+def page_key(code: str, now: dt.datetime) -> str:
+    """E2: keyed by the New York date, so a condition that persists pages again each session, and a fresh fault after
+    a restart next week is never silenced by an old latch on the /data volume."""
+    return f"{code.lower()}:{now.astimezone(ET).date().isoformat()}"
+
+
 def utcnow() -> dt.datetime:
     return dt.datetime.now(dt.UTC)
 
@@ -74,9 +80,7 @@ def build(
         log("pager_unavailable")
 
     def key(code: str) -> str:
-        # E2: keyed by the New York date, so a condition that persists pages again each session, and a fresh fault
-        # after a restart next week is never silenced by an old latch on the /data volume
-        return f"{code.lower()}:{utcnow().astimezone(ET).date().isoformat()}"
+        return page_key(code, utcnow())
 
     def page(code: str) -> None:
         log("page", code=code)

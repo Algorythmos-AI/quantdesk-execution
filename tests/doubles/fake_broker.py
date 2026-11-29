@@ -199,6 +199,7 @@ class FakeBroker:
         ]
 
     def get_by_client_id(self, client_order_id: str) -> BrokerOrder | None:
+        self._count("get_by_client_id")
         if self.fail_gets > 0:
             self.fail_gets -= 1
             raise TransportError("lookup timeout")
@@ -294,6 +295,8 @@ class FakeBroker:
             raise TransportError("response lost")
         if mode == "429_placed":  # answered 429 although it was placed (E5)
             raise TransportError("HTTP 429")
+        if mode == "403_placed":  # an undocumented refusal although it was placed (re-review E5)
+            raise BrokerRejected(403, "forbidden")
         if mode == "5xx":
             raise TransportError("HTTP 503")
         return self.view(r)

@@ -331,7 +331,7 @@ def test_e14_the_0700_read_finds_the_previous_sessions_deliveries(tmp_path: Path
     r = Rig(tmp_path, now=dt.datetime(2026, 12, 7, 7, 0, tzinfo=ET))
     r.b.nta = [{"type": "OPTRD", "symbol": "ABC", "qty": "100"}]
     assert jobs.deliveries_read(r.gw, r.b, r.data) == jobs.REFUSED
-    assert list(json.loads((r.data / "deliveries.json").read_text()).values())[0]["date"] == "2026-12-04"
+    assert next(iter(json.loads((r.data / "deliveries.json").read_text()).values()))["date"] == "2026-12-04"
 
 
 # ---- E16 / E17 / E22 ----------------------------------------------------------------------------------------------
