@@ -322,6 +322,32 @@ class AlpacaBroker:
             q["page_token"] = str(raw[-1].get("id", ""))
         raise TransportError("PAGING_RUNAWAY")
 
+    def option_events(self, date: dt.date) -> list[dict[str, str]]:
+        out: list[dict[str, str]] = []
+        q: dict[str, Any] = {
+            "activity_types": "OPEXC,OPASN,OPEXP,OPTRD",
+            "date": date.isoformat(),
+            "direction": "asc",
+            "page_size": ACTIVITY_PAGE,
+        }
+        for _ in range(MAX_PAGES):
+            raw = self._read("/v2/account/activities", q)
+            if not isinstance(raw, list):
+                raise TransportError("BAD_ACTIVITIES")
+            for a in raw:
+                if isinstance(a, Mapping):
+                    out.append(
+                        {
+                            "type": str(a.get("activity_type", "")),
+                            "symbol": str(a.get("symbol", "")),
+                            "qty": str(a.get("qty", "0")),
+                        }
+                    )
+            if len(raw) < ACTIVITY_PAGE:
+                return out
+            q["page_token"] = str(raw[-1].get("id", ""))
+        raise TransportError("PAGING_RUNAWAY")
+
     def relay(self, path: str, params: dict[str, str]) -> object:
         if path not in RELAY_PATHS:
             raise BrokerRejected(None, "not a relayed route")

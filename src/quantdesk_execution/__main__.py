@@ -37,16 +37,26 @@ def _health(path: Path, max_age_s: float = 60.0, now: dt.datetime | None = None)
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) != 1 or argv[0] not in ("serve", "arm-window-check", "eod-reconcile", "expiry-sweep", "health"):
-        sys.stderr.write(
-            "usage: python -m quantdesk_execution serve|arm-window-check|eod-reconcile|expiry-sweep|health\n"
-        )
+    commands = ("serve", "init", "arm-window-check", "eod-reconcile", "expiry-sweep", "health")
+    if len(argv) != 1 or argv[0] not in commands:
+        sys.stderr.write("usage: python -m quantdesk_execution " + "|".join(commands) + "\n")
         return USAGE
     from quantdesk_execution.config import Settings, environ
 
     settings = Settings.from_environ(environ())
     if argv[0] == "health":
         return _health(settings.paths.health)
+    if argv[0] == "init":  # E12: the one way a journal starts; refuses when one exists
+        from quantdesk_core.ledger import LedgerWriteError
+
+        from quantdesk_execution.outbox.journal import Journal
+
+        try:
+            Journal.create(settings.paths.journal, settings.account_ref, dt.datetime.now(dt.UTC))
+        except LedgerWriteError:
+            sys.stderr.write("a journal already exists (or cannot be written): nothing was changed\n")
+            return REFUSED
+        return OK
     from quantdesk_execution import __version__, jobs
     from quantdesk_execution.lease.locks import process_lock
     from quantdesk_execution.runtime import build, log
@@ -85,13 +95,18 @@ def main(argv: list[str]) -> int:
         srv = Server(gw, EngineKeys.parse(secrets.qd_engine_keys), __version__, settings.internal_port)
         srv.start()
         hc = jobs.dead_mans_switch(log, settings.proxy_url)
+        from quantdesk_execution.api_client import ApiClient
+
+        api = ApiClient(settings.api_url, settings.api_key_id, secrets.qd_publish_key)
         last_ping = 0.0
         while not stop.is_set():
             try:
                 gw.poll()
                 jobs.write_health(gw, settings.paths.health, __version__)
-                if hc is not None and time.monotonic() - last_ping >= 60 and gw.j.healthy:
-                    hc.ping_async(jobs.HC_SLUG)  # off-host: silence pages within 2 minutes (#636)
+                if time.monotonic() - last_ping >= 60:
+                    if hc is not None and gw.j.healthy:
+                        hc.ping_async(jobs.HC_SLUG)  # off-host: silence pages within 2 minutes (#636)
+                    threading.Thread(target=jobs.publish, args=(gw, api, __version__), daemon=True).start()
                     last_ping = time.monotonic()
             except Exception as e:  # noqa: BLE001 — the loop never dies; the broker-side stops are the backstop
                 log("poll_failed", error=e.__class__.__name__)

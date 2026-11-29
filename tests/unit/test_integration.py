@@ -97,7 +97,10 @@ def test_the_api_client_signs_the_get_request_line_and_reads_the_arm(tmp_path: P
     assert g.headers["x-qd-signature"] == sign(b"GET /control/state", key, 1764421800)
     assert c.report_disarm({"type": "disarm"}) is True
     p = seen[1]
-    assert p.url.path == "/ingest/disarm" and p.headers["x-qd-signature"] == sign(p.content, key, 1764421800)
+    assert p.url.path == "/ingest/disarm" and p.headers["x-qd-signature"] == sign(
+        p.content, key, int(p.headers["x-qd-timestamp"])
+    )
+    assert int(p.headers["x-qd-timestamp"]) > 1764421800  # every send has its own second (the api's replay rule)
 
 
 def test_market_data_quotes_fail_closed_on_unknown_halts_and_unusable_quotes() -> None:

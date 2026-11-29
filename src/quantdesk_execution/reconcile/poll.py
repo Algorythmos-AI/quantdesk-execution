@@ -47,6 +47,7 @@ def reconcile(
     positions: Mapping[str, Position],
     open_orders: list[BrokerOrder],
     confirmed_excess: set[str] | None = None,
+    deliveries: Mapping[str, int] | None = None,
 ) -> Report:
     """`confirmed_excess`: the symbols whose excess sells the previous poll saw. Only those are cancelled now (E4);
     the others are reported in `Report.excess` for the next poll. None (a direct call) cancels at once."""
@@ -86,7 +87,7 @@ def reconcile(
     for sym, p in positions.items():
         if p.qty < 0:
             rep.codes.append("SHORT_POSITION")
-        elif p.qty > held.get(sym, 0):
+        elif p.qty > held.get(sym, 0) + max((deliveries or {}).get(sym, 0), 0):
             rep.codes.append("UNKNOWN_POSITION")
     for sym, q in held.items():
         got = positions.get(sym)

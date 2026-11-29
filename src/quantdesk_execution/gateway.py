@@ -13,6 +13,7 @@ contract-hash mismatch. Disarmed means close and cancel only; exits and protecti
 
 from __future__ import annotations
 
+import collections
 import contextlib
 import datetime as dt
 import json
@@ -32,6 +33,7 @@ from quantdesk_core.ids import (
     canonical_json,
     client_order_id,
     compare_terms,
+    intent_id,
     parse_intent_id,
     verify_intent_id,
 )
@@ -48,7 +50,7 @@ from quantdesk_execution.oms.sender import EntryJournalRefused
 from quantdesk_execution.oms.trades import Trade
 from quantdesk_execution.outbox.journal import Journal, JournalError, order_event
 from quantdesk_execution.protect.stocks import entry_request
-from quantdesk_execution.reconcile import eod
+from quantdesk_execution.reconcile import deliveries, eod
 from quantdesk_execution.reconcile.expiry import expiring_today
 from quantdesk_execution.reconcile.poll import BLOCKING, reconcile
 from quantdesk_execution.risk import guard
@@ -150,6 +152,8 @@ class Gateway:
         self._day: dt.date | None = None
         self._clock_at: dt.datetime | None = None
         self._dne_done: dt.date | None = None
+        self._published_seq = -1
+        self._stream_q: collections.deque[TradeUpdate] = collections.deque()
         self.last_account: Account | None = None
         self.resolve = resolve
         oms.opening_minute = self.in_opening_minute  # E7: wired here, so every gateway (and every test) has it
@@ -398,7 +402,18 @@ class Gateway:
 
     # ---- stream --------------------------------------------------------------------------------------------------
     def on_trade_update(self, u: TradeUpdate) -> None:
-        with self.lock:
+        """The stream thread never waits on the gateway lock (a long exit holds it): an update is applied at once
+        when the lock is free, else queued and applied at the start of the next poll."""
+        if not self.lock.acquire(blocking=False):
+            self._stream_q.append(u)
+            return
+        try:
+            self._apply_update(u)
+        finally:
+            self.lock.release()
+
+    def _apply_update(self, u: TradeUpdate) -> None:
+        if True:
             ob = self.oms.s.ob
             cid = u.order.client_order_id if u.order.client_order_id in ob.legs else ob.by_broker_id.get(u.order.id)
             if cid is not None and ob.legs[cid].request.same_terms(u.order):
@@ -415,6 +430,8 @@ class Gateway:
     # ---- the poll ------------------------------------------------------------------------------------------------
     def poll(self) -> None:
         with self.lock:
+            while self._stream_q:
+                self._apply_update(self._stream_q.popleft())
             self._new_day()
             lease_ok = self.lease.acquire()
             if self.calendar is None or not self._calendar_ok():
@@ -458,7 +475,14 @@ class Gateway:
         """Reconcile this poll's view, and let a position finding block only when the previous poll saw it too: one
         position read lagging a fill is not a mismatch (production's two-read rule). Excess sells are cancelled
         only when the previous poll saw them too (E4). Order findings block at once."""
-        rep = reconcile(self.oms, self.positions, self.open_orders, confirmed_excess=self._excess_prev)
+        self._deliveries()
+        rep = reconcile(
+            self.oms,
+            self.positions,
+            self.open_orders,
+            confirmed_excess=self._excess_prev,
+            deliveries=deliveries.load(self.data_dir),
+        )
         self._excess_prev = rep.excess
         found = {c for c in rep.codes if c in POSITION_FINDINGS}
         confirmed = found & self._position_findings
@@ -471,6 +495,54 @@ class Gateway:
             self._condition(c)
         if any(c in BLOCKING for c in codes) and self.arming is not None:
             self.disarm(DisarmReason.RECONCILE_MISMATCH)
+
+    def _deliveries(self) -> None:
+        """E14: close a long stock delivery from an exercise with collared limits, after the opening minute; page a
+        short one for the owner. Cleared from the file once flat."""
+        known = deliveries.load(self.data_dir)
+        if not known:
+            return
+        s = self._session()
+        changed = False
+        for sym, qty in list(known.items()):
+            pos = self.positions.get(sym)
+            if pos is None or pos.qty == 0:
+                known.pop(sym)
+                changed = True
+                continue
+            if pos.qty < 0 or qty < 0:
+                self._condition("SHORT_DELIVERY")
+                continue
+            if (
+                s is None
+                or not (s.open + self.lim.opening_minute <= self.now() < s.close)
+                or self.oms.find("execution", sym)
+            ):
+                continue
+            self._page_once("DELIVERY_CLOSING")
+            t = Trade(
+                trade_id=intent_id("execution", self.ny_date(), canonical_json({"delivery": sym, "qty": pos.qty})),
+                engine="execution",
+                asset_class=AssetClass.STOCK,
+                symbol=sym,
+                underlying=sym,
+                date=self.ny_date().isoformat(),
+                qty=pos.qty,
+                entry_cid="",
+                entry_limit=pos.avg_entry_price,
+                stop_price=pos.avg_entry_price * Decimal("0.9"),
+                stop_limit=None,
+                ttl_s=None,
+                entry_sent_at=to_utc_iso(self.now()),
+                state="open",
+                filled_qty=pos.qty,
+                avg_entry=pos.avg_entry_price,
+            )
+            self.oms.trades[t.trade_id] = t
+            self.oms.save(t)
+            self.oms.flatten(t, "DELIVERY_CLOSE", self.positions, self.open_orders)
+        if changed:
+            deliveries.save(self.data_dir, known)
 
     def _latches(self, account: Account) -> None:
         arm = self.arming
@@ -919,6 +991,91 @@ class Gateway:
                 "ledger_ok": self.j.healthy,
                 "reconcile": self.reconcile_state(),
             }
+
+    # ---- publishing to quantdesk-api (every 60 s from the serve loop) -----------------------------------------
+    def snapshot_doc(self) -> dict[str, Any]:
+        """snapshot@1 for the console: numbers and codes only."""
+        engines = []
+        for e in self.engines:
+            st = self.engine_state(e)
+            engines.append(
+                {
+                    "engine": e,
+                    "armed": st["armed"],
+                    "kill_state": st["kill_state"] or 0,
+                    "budget_usd": st["budget_usd"],
+                    "used_usd": st["used_usd"],
+                    "left_usd": st["left_usd"],
+                    "latches": [c.split(":")[0].upper()[:32] for c in self.latches.active(self.ny_date(), e)],
+                    "positions": [
+                        {
+                            k: p[k]
+                            for k in (
+                                "asset_class",
+                                "symbol",
+                                "occ",
+                                "qty",
+                                "avg_price",
+                                "protected_at_broker",
+                                "stop_order_ids",
+                            )
+                        }
+                        for p in st["positions"]
+                    ],
+                    "working_orders": [
+                        {
+                            k: w[k]
+                            for k in (
+                                "client_order_id",
+                                "broker_order_id",
+                                "kind",
+                                "side",
+                                "type",
+                                "qty",
+                                "limit_price",
+                                "stop_price",
+                                "broker_status",
+                            )
+                        }
+                        for w in st["working_orders"]
+                        if w["client_order_id"] is not None and w["type"] in ("limit", "stop_limit", "stop", "market")
+                    ],
+                    "health": {
+                        "status": "ok" if st["ledger_ok"] and st["reconcile"]["clean"] else "degraded",
+                        "codes": sorted(set(st["reconcile"]["codes"]))[:32],
+                    },
+                    "slo": {
+                        "order_ack_p95_ms": None,
+                        "journal_lag_ms": None,
+                        "quote_age_ms": None,
+                        "heartbeat_age_s": None,
+                    },
+                }
+            )
+        kill = max((x["kill_state"] for x in engines), default=0)
+        return {
+            "schema": "quantdesk/snapshot@1",
+            "as_of": to_utc_iso(self.now()),
+            "account_ref": self.account_ref,
+            "armed": self.armed(),
+            "arm_expires_at": to_utc_iso(self.arming.expires_at) if self.arming is not None else None,
+            "kill_state": kill,
+            "engines": engines,
+        }
+
+    def new_order_events(self, limit: int = 500) -> list[dict[str, Any]]:
+        """The order events journalled since the last publish (`mark_published` moves the mark)."""
+        out = []
+        for r in self.j.records():
+            if r.get("schema") == "quantdesk/order_event@1" and int(r.get("seq", -1)) > self._published_seq:
+                out.append({k: v for k, v in r.items() if k != ledger.CHAIN_KEY})
+                if len(out) >= limit:
+                    break
+        return out
+
+    def mark_published(self, events: list[dict[str, Any]]) -> None:
+        if events:
+            self._published_seq = max(self._published_seq, *(int(e["seq"]) for e in events))
 
     def reconcile_state(self) -> dict[str, Any]:
         return {

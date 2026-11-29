@@ -96,6 +96,11 @@ class Broker(Protocol):
 
     def do_not_exercise(self, contract: str) -> None: ...
 
+    def option_events(self, date: dt.date) -> list[dict[str, str]]:
+        """The day's option exercise, assignment and expiry activities and their paired stock trades (OPEXC, OPASN,
+        OPEXP, OPTRD): `{type, symbol, qty}` each (E14). Non-trade activities are not stream events."""
+        ...
+
     def relay(self, path: str, params: dict[str, str]) -> object:
         """A read of one of the routes market-data needs and may not reach itself (`RELAY_PATHS`), as given."""
         ...

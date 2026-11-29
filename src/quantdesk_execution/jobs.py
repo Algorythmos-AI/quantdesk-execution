@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 from quantdesk_core import ledger
 from quantdesk_core.errors import FailClosedError
@@ -12,7 +13,7 @@ from quantdesk_core.hc import HealthChecks
 
 from quantdesk_execution.broker.base import Broker, TransportError
 from quantdesk_execution.gateway import Gateway
-from quantdesk_execution.reconcile import eod
+from quantdesk_execution.reconcile import deliveries, eod
 from quantdesk_execution.risk.latches import durable_write
 
 OK, FAILED, REFUSED = 0, 1, 3
@@ -93,6 +94,15 @@ def eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path) -> int:
         return FAILED
     res = eod.compare(eod.journal_fills(gw.oms.s.ob, list(gw.oms.trades.values()), day), got, day)
     gw.latches.record_day(day, acct.equity - acct.last_equity)
+    try:
+        events = broker.option_events(day)
+    except TransportError:
+        gw.page("EOD_OPTION_EVENTS_UNREADABLE")
+        events = []
+    delivered = deliveries.from_events(events)
+    if delivered:  # E14: an exercise or assignment delivered stock: known, paged, closed in the next session
+        deliveries.save(data_dir, {**deliveries.load(data_dir), **delivered})
+        gw.page("OPTION_DELIVERY")
     if not res.ok:
         eod.write_block(data_dir, res)
         gw.page("RECONCILE_MISMATCH")
@@ -112,3 +122,18 @@ def expiry_sweep(gw: Gateway) -> int:
     gw.calendar = cal or gw.calendar
     done = gw.dne_sweep()
     return REFUSED if done else OK
+
+
+def publish(gw: Gateway, api: Any, version: str) -> None:
+    """Snapshot, new order events and health to quantdesk-api (api convention: every 60 s, key gateway-1).
+    Never raises: the api being down changes nothing for trading; the events are sent again next time."""
+    try:
+        with gw.lock:
+            snap, events, health = gw.snapshot_doc(), gw.new_order_events(), gw.health_doc(version)
+        api.ingest("snapshot", snap)
+        api.ingest("health", health)
+        if events and api.ingest("order_events", events):
+            with gw.lock:
+                gw.mark_published(events)
+    except Exception:  # noqa: BLE001
+        return

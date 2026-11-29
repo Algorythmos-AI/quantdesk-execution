@@ -84,6 +84,7 @@ class FakeBroker:
         self.wash_trade = True
         self.dne: list[str] = []
         self.relayed: list[tuple[str, dict[str, str]]] = []
+        self.nta: list[dict[str, str]] = []
         self.placed: list[str] = []
         self.fill_log: list[Fill] = []
         self.clock_skew = dt.timedelta(0)
@@ -341,6 +342,10 @@ class FakeBroker:
         if path == "/v2/options/contracts":
             return {"option_contracts": [{"symbol": "ABC261204C00020000"}], "next_page_token": None}
         return [{"symbol": "ABC", "status": "active"}]
+
+    def option_events(self, date: dt.date) -> list[dict[str, str]]:
+        self._reads()
+        return list(self.nta)
 
     def do_not_exercise(self, contract: str) -> None:
         self.dne.append(contract)

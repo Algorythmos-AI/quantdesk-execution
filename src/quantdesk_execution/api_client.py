@@ -39,9 +39,11 @@ class ApiClient:
             base_url=base, timeout=httpx.Timeout(3.0), follow_redirects=False, transport=transport, trust_env=False
         )
         self.key_id, self._key, self._clock = key_id, key, clock
+        self._last_ts = 0
 
     def _headers(self, signed: bytes) -> dict[str, str]:
-        ts = int(self._clock())
+        ts = max(int(self._clock()), self._last_ts + 1)
+        self._last_ts = ts
         return {TS_HEADER: str(ts), KEY_HEADER: self.key_id, SIG_HEADER: sign(signed, self._key, ts)}
 
     def control_state(self) -> dict[str, Any]:
@@ -64,6 +66,17 @@ class ApiClient:
                 rec = a.get("record")
                 return rec if a.get("armed") is True and isinstance(rec, dict) else None
         return None
+
+    def ingest(self, doc: str, body: object) -> bool:
+        """POST /ingest/{snapshot|order_events|health}: signed, one second per send (the api's replay rule)."""
+        raw = canonical_json(body).encode()
+        try:
+            r = self._c.post(
+                f"/ingest/{doc}", content=raw, headers={**self._headers(raw), "Content-Type": "application/json"}
+            )
+        except httpx.HTTPError:
+            return False
+        return r.status_code in (200, 409)
 
     def report_disarm(self, record: Mapping[str, Any]) -> bool:
         body = canonical_json(dict(record)).encode()
