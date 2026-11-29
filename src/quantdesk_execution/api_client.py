@@ -78,6 +78,11 @@ class ApiClient:
             return False
         return r.status_code in (200, 409)
 
+    def close_deliveries(self) -> list[dict[str, Any]]:
+        """The owner's close_delivery requests of the last 24 h, oldest first (quantdesk-api README)."""
+        reqs = self.control_state().get("close_deliveries") or []
+        return [r for r in reqs if isinstance(r, dict)]
+
     def report_disarm(self, record: Mapping[str, Any]) -> bool:
         body = canonical_json(dict(record)).encode()
         try:

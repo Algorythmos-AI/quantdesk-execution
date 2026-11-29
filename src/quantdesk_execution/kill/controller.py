@@ -45,11 +45,13 @@ class Heartbeats:
 
 
 class KillController:
-    def __init__(self, root: Path, oms: OMS, page: Callable[[str], None], heartbeats: Heartbeats) -> None:
-        self.root, self.oms, self.page, self.hb = root, oms, page, heartbeats
+    def __init__(
+        self, root: Path, oms: OMS, page: Callable[[str], None], heartbeats: Heartbeats, engines: tuple[str, ...]
+    ) -> None:
+        self.root, self.oms, self.page, self.hb, self.engines = root, oms, page, heartbeats, engines
 
     def reading(self, engine: str, market_halt: bool = False) -> KillReading:
-        r = KillFiles(self.root, engine).read()
+        r = KillFiles(self.root, engine, engines=self.engines).read()
         floor = KillState.NO_ENTRIES if (market_halt or not self.hb.ok(engine)) else None
         if floor is not None and (r.state is None or r.state < floor):
             return KillReading(floor, r.source if r.state is not None else "gateway", r.unreadable)

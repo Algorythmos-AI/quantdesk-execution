@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -93,19 +94,43 @@ def eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path) -> int:
         gw.page("EOD_RECONCILE_BROKER_UNREADABLE")
         return FAILED
     res = eod.compare(eod.journal_fills(gw.oms.s.ob, list(gw.oms.trades.values()), day), got, day)
-    gw.latches.record_day(day, acct.equity - acct.last_equity)
+    try:
+        flows = broker.cash_flows(day)  # E24: deposits and withdrawals are not P&L
+    except TransportError:
+        flows = Decimal(0)
+        gw.page("EOD_CASH_FLOWS_UNREADABLE")
+    gw.latches.record_day(day, acct.equity - acct.last_equity - flows)
     try:
         events = broker.option_events(day)
     except TransportError:
         gw.page("EOD_OPTION_EVENTS_UNREADABLE")
         events = []
-    delivered = deliveries.from_events(events)
-    if delivered:  # E14: an exercise or assignment delivered stock: known, paged, closed in the next session
-        deliveries.save(data_dir, {**deliveries.load(data_dir), **delivered})
-        gw.page("OPTION_DELIVERY")
+    if deliveries.record(data_dir, day, deliveries.from_events(events)):
+        gw.page("OPTION_DELIVERY")  # E14: protected by a plain stop next session; closed only by the owner
     if not res.ok:
         eod.write_block(data_dir, res)
         gw.page("RECONCILE_MISMATCH")
+        return REFUSED
+    return OK
+
+
+def deliveries_read(gw: Gateway, broker: Broker, data_dir: Path) -> int:
+    """07:00 NY: the previous session's exercises and assignments, which Alpaca posts the next day (E14)."""
+    cal = gw.market.calendar()
+    try:
+        prev = cal.previous_session(gw.ny_date()).date if cal is not None else None
+    except FailClosedError:
+        prev = None
+    if prev is None:
+        gw.page("DELIVERIES_NO_CALENDAR")
+        return FAILED
+    try:
+        events = broker.option_events(prev) + broker.option_events(gw.ny_date())
+    except TransportError:
+        gw.page("DELIVERIES_UNREADABLE")
+        return FAILED
+    if deliveries.record(data_dir, prev, deliveries.from_events(events)):
+        gw.page("OPTION_DELIVERY")
         return REFUSED
     return OK
 

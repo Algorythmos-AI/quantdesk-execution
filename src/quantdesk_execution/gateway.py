@@ -49,6 +49,8 @@ from quantdesk_execution.oms.manager import OMS, QuoteSource
 from quantdesk_execution.oms.sender import EntryJournalRefused
 from quantdesk_execution.oms.trades import Trade
 from quantdesk_execution.outbox.journal import Journal, JournalError, order_event
+from quantdesk_execution.outbox.machine import S
+from quantdesk_execution.protect.orders import collared_sell_price
 from quantdesk_execution.protect.stocks import entry_request
 from quantdesk_execution.reconcile import deliveries, eod
 from quantdesk_execution.reconcile.expiry import expiring_today
@@ -59,6 +61,10 @@ from quantdesk_execution.risk.limits import Limits
 from quantdesk_execution.types import Account, AssetClass, BrokerOrder, OrderRequest, Position, StopLoss
 
 STALE_VIEW_S = 10.0
+BROKER_OUTAGE_PAGE_S = 60.0
+LOCK_BUDGET_S = 5.0  # a poll or an intent never holds the gateway lock across broker calls for longer (re-review B f)
+ENTITLEMENT_FAILS = 3
+ENTITLEMENT_WINDOW_S = 90.0
 SNAPSHOT_MAX_AGE_S = 30.0
 CLOCK_EVERY_S = 30.0
 POSITION_FINDINGS = frozenset({"UNKNOWN_POSITION", "POSITION_SHORTFALL", "SHORT_POSITION"})
@@ -114,6 +120,8 @@ class Gateway:
         report_disarm: Callable[[Mapping[str, Any]], bool] | None = None,
         arrival: Callable[[str, str | None, str | None], bool] | None = None,
         resolve: Callable[[str], None] | None = None,
+        controls: Callable[[], list[dict[str, Any]]] | None = None,
+        pager_check: Callable[[], None] | None = None,
     ) -> None:
         self.b, self.oms, self.j, self.lease, self.quotes, self.market = broker, oms, journal, lease, quotes, market
         self.policy, self.account_ref, self.engines = policy, account_ref, engines
@@ -125,7 +133,7 @@ class Gateway:
         self._relay_calls: list[dt.datetime] = []
         self.lim: Limits = limits or Limits()
         self.hb = heartbeats or Heartbeats(self.lim.heartbeat_max_s)
-        self.kill = KillController(kill_root, oms, page, self.hb)
+        self.kill = KillController(kill_root, oms, page, self.hb, engines)
         self.skew = skew or SkewMonitor()
         self.contracts_ok = contracts_ok or _contracts_ok
         self.lock = threading.RLock()
@@ -134,6 +142,11 @@ class Gateway:
         self.disarmed: dict[str, str] = {}
         self.arm_refused: list[str] = []
         self.intents: dict[str, dict[str, Any]] = {}
+        self.results: dict[str, Result] = {}  # every answered intent: re-posts get the same answer (review A)
+        self._close_seq = 0
+        self.cash_flows = Decimal(0)
+        self.controls = controls
+        self.pager_check = pager_check
         self.calendar: Calendar | None = None
         self.reconcile_clean = False
         self.reconcile_codes: list[str] = []
@@ -153,6 +166,9 @@ class Gateway:
         self._clock_at: dt.datetime | None = None
         self._dne_done: dt.date | None = None
         self._published_seq = -1
+        self._ent_fails = 0
+        self._ent_first: dt.datetime | None = None
+        self.entries_off: set[str] = set()  # pauses that end by themselves (entitlement), unlike a disarm
         self._stream_q: collections.deque[TradeUpdate] = collections.deque()
         self.last_account: Account | None = None
         self.resolve = resolve
@@ -171,6 +187,11 @@ class Gateway:
             body = {k: v for k, v in r.items() if k != ledger.CHAIN_KEY}
             if r.get("schema") == "quantdesk/intent@1":
                 self.intents[r["intent_id"]] = body
+            elif r.get("event") == "intent_received" and r.get("engine") == "execution" and r.get("raw"):
+                with contextlib.suppress(ValueError, TypeError):
+                    self._close_seq = max(self._close_seq, int(json.loads(r["raw"]).get("close_delivery_seq", 0)))
+            elif r.get("event") == "rejected" and r.get("client_order_id") is None and r.get("reason_code"):
+                self.results[r["intent_id"]] = Result("refused", [str(r["reason_code"])])
             elif r.get("schema") == "quantdesk/control@1" and r.get("type") == "arm":
                 self._journal_arm, self._journal_disarms = canonical_json(body), {}
             elif r.get("schema") == "quantdesk/control@1" and r.get("type") == "disarm" and self._journal_arm:
@@ -201,6 +222,24 @@ class Gateway:
         if d != self._day:
             self._day = d
             self._paged.clear()  # the pager's keys carry the date too; a new session pages persistent faults again
+
+    def _entitlement(self) -> None:
+        """E8 (re-review): three failed `/entitlement` reads in a row spanning at least 90 s turn entries OFF (code
+        ENTITLEMENT_LOST, paged); the next good read turns them back on. Not a disarm: a latch or a disarm ends the
+        session for the day; this only pauses entries while market-data cannot prove SIP and OPRA."""
+        if self.market.entitlement_ok():
+            self._ent_fails, self._ent_first = 0, None
+            self.entries_off.discard("ENTITLEMENT_LOST")
+            return
+        self._ent_fails += 1
+        self._ent_first = self._ent_first or self.now()
+        if (
+            self._ent_fails >= ENTITLEMENT_FAILS
+            and (self.now() - self._ent_first).total_seconds() >= ENTITLEMENT_WINDOW_S
+        ):
+            self.entries_off.add("ENTITLEMENT_LOST")
+        if "ENTITLEMENT_LOST" in self.entries_off:
+            self._condition("ENTITLEMENT_LOST")
 
     def _snapshot_usable(self) -> bool:
         return self.last_view is not None and (self.now() - self.last_view).total_seconds() <= SNAPSHOT_MAX_AGE_S
@@ -345,6 +384,7 @@ class Gateway:
             self.arm_refused = ["JOURNAL_FAILURE"]
             return
         self.arm_seen, self.arming, self.arm_refused, self.disarmed = raw, rec, [], {}
+        self._read_flows()
         self._journal_arm, self._journal_disarms = raw, {}
         self._marker(True)
 
@@ -430,6 +470,7 @@ class Gateway:
     # ---- the poll ------------------------------------------------------------------------------------------------
     def poll(self) -> None:
         with self.lock:
+            self.oms.deadline = self.now() + dt.timedelta(seconds=LOCK_BUDGET_S)
             while self._stream_q:
                 self._apply_update(self._stream_q.popleft())
             self._new_day()
@@ -437,11 +478,11 @@ class Gateway:
             if self.calendar is None or not self._calendar_ok():
                 self.calendar = self.market.calendar()
             self.market_halt = self.market.market_halt()
-            if not self.market.entitlement_ok():  # E8: SIP and OPRA not proven: no new risk this session
-                self._condition("ENTITLEMENT_LOST")
-                if self.arming is not None:
-                    self.disarm(DisarmReason.ENTITLEMENT_LOST)
+            self._entitlement()
             account = self._view()
+            outage = getattr(self.b, "outage_s", None)
+            if outage is not None and outage() > BROKER_OUTAGE_PAGE_S:
+                self._condition("BROKER_UNREACHABLE")  # one page when an outage passes 60 s (stack-run D5)
             self._read_arm(account)
             if not self.contracts_ok():
                 self.disarm(DisarmReason.CONTRACT_MISMATCH)
@@ -481,7 +522,7 @@ class Gateway:
             self.positions,
             self.open_orders,
             confirmed_excess=self._excess_prev,
-            deliveries=deliveries.load(self.data_dir),
+            deliveries=deliveries.by_symbol(deliveries.load(self.data_dir)),
         )
         self._excess_prev = rep.excess
         found = {c for c in rep.codes if c in POSITION_FINDINGS}
@@ -497,31 +538,26 @@ class Gateway:
             self.disarm(DisarmReason.RECONCILE_MISMATCH)
 
     def _deliveries(self) -> None:
-        """E14: close a long stock delivery from an exercise with collared limits, after the opening minute; page a
-        short one for the owner. Cleared from the file once flat."""
+        """Deliveries (re-review B a): protect a long one with a plain stop; close only on the owner's control."""
         known = deliveries.load(self.data_dir)
         if not known:
             return
         s = self._session()
         changed = False
-        for sym, qty in list(known.items()):
+        for did, d in list(known.items()):
+            sym = str(d["symbol"])
             pos = self.positions.get(sym)
             if pos is None or pos.qty == 0:
-                known.pop(sym)
+                known.pop(did)
                 changed = True
                 continue
-            if pos.qty < 0 or qty < 0:
+            if pos.qty < 0 or int(d["qty"]) < 0:
                 self._condition("SHORT_DELIVERY")
                 continue
-            if s is None or not (s.open + self.lim.opening_minute <= self.now() < s.close):
+            if s is None or not (s.open <= self.now() < s.close) or self.oms.find("execution", sym) is not None:
                 continue
-            existing = self.oms.find("execution", sym)
-            if existing is not None:
-                self.oms.flatten(existing, "DELIVERY_CLOSE", self.positions, self.open_orders)
-                continue
-            self._page_once("DELIVERY_CLOSING")
             t = Trade(
-                trade_id=intent_id("execution", self.ny_date(), canonical_json({"delivery": sym, "qty": pos.qty})),
+                trade_id=intent_id("execution", self.ny_date(), canonical_json({"delivery": did})),
                 engine="execution",
                 asset_class=AssetClass.STOCK,
                 symbol=sym,
@@ -530,19 +566,75 @@ class Gateway:
                 qty=pos.qty,
                 entry_cid="",
                 entry_limit=pos.avg_entry_price,
-                stop_price=pos.avg_entry_price * Decimal("0.9"),
+                stop_price=(pos.avg_entry_price * Decimal("0.9")).quantize(Decimal("0.01")),
                 stop_limit=None,
                 ttl_s=None,
                 entry_sent_at=to_utc_iso(self.now()),
                 state="open",
                 filled_qty=pos.qty,
                 avg_entry=pos.avg_entry_price,
+                exit_reason="",
             )
+            t.notes.append([to_utc_iso(self.now()), "DELIVERY", did])
             self.oms.trades[t.trade_id] = t
-            self.oms.save(t)
-            self.oms.flatten(t, "DELIVERY_CLOSE", self.positions, self.open_orders)
+            self.oms.save(t)  # protect() rests its plain stop this poll; nothing sells it but the owner
+            self._page_once("DELIVERY_PROTECTED")
         if changed:
             deliveries.save(self.data_dir, known)
+        self._close_requests(known)
+
+    def _close_requests(self, known: dict[str, dict[str, Any]]) -> None:
+        """The owner's close_delivery requests, each once (highest seq journalled), only while trading."""
+        if self.controls is None:
+            return
+        try:
+            reqs = self.controls()
+        except Exception:  # noqa: BLE001 — no answer: nothing is closed
+            return
+        for r in sorted(reqs, key=lambda x: int(x.get("seq", 0))):
+            seq = int(r.get("seq", 0))
+            if seq <= self._close_seq or r.get("engine") != "execution":
+                continue
+            d = known.get(str(r.get("symbol_ref")))
+            t = self.oms.find("execution", str(d["symbol"])) if d is not None else None
+            if t is None:
+                self._mark_close_seq(seq, "NO_SUCH_DELIVERY")
+                continue
+            q = self.quotes.quote(t.symbol, False)
+            if q is None or q.halt_state != "trading":
+                return  # waits, in order, until the symbol is positively trading
+            qty = min(int(Decimal(str(r.get("qty", 0)))), t.held)
+            if qty > 0:
+                px = collared_sell_price(q, self.oms.cfg.collar_stock_pct, AssetClass.STOCK)
+                self.oms.exit(t, qty, px, "CLOSE_DELIVERY", self.positions, self.open_orders)
+            self._mark_close_seq(seq, "CLOSE_DELIVERY")
+
+    def _mark_close_seq(self, seq: int, code: str) -> None:
+        self._close_seq = seq
+        with contextlib.suppress(JournalError):
+            self.j.append(
+                order_event(
+                    "intent_received",
+                    seq=self.j.seq,
+                    intent_id=intent_id("execution", self.ny_date(), canonical_json({"close_delivery_seq": seq})),
+                    engine="execution",
+                    account_ref=self.account_ref,
+                    client_order_id=None,
+                    now=self.now(),
+                    reason_code=code,
+                    raw=canonical_json({"close_delivery_seq": seq}),
+                )
+            )
+
+    def _read_flows(self) -> None:
+        """E24: today's deposits less withdrawals, read once at arming, so a deposit before arming never masks a loss
+        in the day latch (one made during the session still does until the evening job: do not move cash while
+        armed)."""
+        try:
+            self.cash_flows = self.b.cash_flows(self.ny_date())
+        except Exception:  # noqa: BLE001 — unreadable: no adjustment, and paged
+            self.cash_flows = Decimal(0)
+            self._page_once("CASH_FLOWS_UNREADABLE")
 
     def _latches(self, account: Account) -> None:
         arm = self.arming
@@ -551,14 +643,14 @@ class Gateway:
         realised: dict[str, Decimal] = {}
         today = self.ny_date().isoformat()
         for t in self.oms.trades.values():
-            if t.date == today:
+            if t.date == today and t.engine in self.engines:  # the internal `execution` trades are not an engine
                 realised[t.engine] = realised.get(t.engine, Decimal(0)) + t.realised()
         try:
             active = self.latches.check(
                 self.ny_date(),
                 self.now(),
                 equity=account.equity,
-                last_equity=account.last_equity,
+                last_equity=account.last_equity + self.cash_flows,
                 per_day=arm.per_day_max_loss_usd,
                 per_week=arm.per_week_max_loss_usd,
                 per_trade=arm.per_trade_max_loss_usd,
@@ -602,6 +694,13 @@ class Gateway:
             return is_expiry_day(occ_expiry(contract), self.ny_date(), self.calendar)
         except FailClosedError:
             return True
+
+    def _dne_now(self, contract: str) -> None:
+        """An engine's exit with reason DNE_EXPIRY also sends do-not-exercise for that contract at once."""
+        try:
+            self.b.do_not_exercise(contract)
+        except Exception:  # noqa: BLE001 — a refused DNE is paged; the 14:55 sweep tries again
+            self._page_once("DNE_REFUSED")
 
     def dne_sweep(self) -> list[str]:
         """Do-not-exercise on every option still held that expires today (H8). Returns the contracts instructed."""
@@ -655,6 +754,15 @@ class Gateway:
             if diff:
                 self.page("DUPLICATE_TERMS_DIFFER")
                 return Result("refused", ["DUPLICATE_TERMS_DIFFER"])  # H3
+            done = self.results.get(intent["intent_id"])
+            if done is not None and done.status == "refused":
+                return Result("refused", list(done.codes))  # a re-post of a refused intent is refused again (review A)
+            t = self.oms.trades.get(intent["intent_id"])
+            if t is not None:
+                out = self._entry_outcome(t)
+                if out.status != "accepted":
+                    self.results[intent["intent_id"]] = out
+                    return out
             return Result("duplicate", [], {"intent_id": intent["intent_id"]})
         entry = intent["kind"] == "entry"
         try:
@@ -676,9 +784,28 @@ class Gateway:
             if entry:
                 return Result("refused", ["JOURNAL_FAILURE"])  # H4: entries stop; exits still go out
         self.intents[intent["intent_id"]] = intent
+        self.oms.deadline = self.now() + dt.timedelta(seconds=LOCK_BUDGET_S)
         if intent["kind"] == "cancel":
-            return self._cancel_intent(intent)
-        res = self._entry(intent) if entry else self._manage(intent)
+            res = self._cancel_intent(intent)
+        elif entry:
+            res = self._entry(intent)
+        else:
+            res = self._manage(intent)
+        self.results[intent["intent_id"]] = res
+        if res.status == "refused" and res.codes:
+            with contextlib.suppress(JournalError):  # so a restart still answers a re-post with the same refusal
+                self.j.append(
+                    order_event(
+                        "rejected",
+                        seq=self.j.seq,
+                        intent_id=intent["intent_id"],
+                        engine=engine,
+                        account_ref=self.account_ref,
+                        client_order_id=None,
+                        now=self.now(),
+                        reason_code=res.codes[0][:32],
+                    )
+                )
         if res.status == "accepted" and self.arrival is not None:
             occ = intent["occ"]
             try:
@@ -690,9 +817,22 @@ class Gateway:
     def _symbol(self, intent: Mapping[str, Any]) -> str:
         return str(intent["occ"] if intent["asset_class"] == "option" else intent["symbol"])
 
+    def _pages_ok(self) -> None:
+        """core's Pager.check: a priority-5 page that could be neither sent nor spooled turns entries OFF until a page
+        goes through again (the owner would not hear about the next problem)."""
+        if self.pager_check is None:
+            return
+        try:
+            self.pager_check()
+        except Exception:  # noqa: BLE001 — PageLostError
+            self.entries_off.add("PAGE_LOST")
+            return
+        self.entries_off.discard("PAGE_LOST")
+
     def _entry(self, intent: dict[str, Any]) -> Result:
         option = intent["asset_class"] == "option"
         symbol = self._symbol(intent)
+        self._pages_ok()
         account = self._view()  # read fresh for this order (C6)
         ac = AssetClass.OPTION if option else AssetClass.STOCK
         order, prot = intent["order"], intent["protection"]
@@ -720,7 +860,11 @@ class Gateway:
         ctx = guard.EntryContext(
             now=self.now(),
             arming=self.arming,
-            disarmed_codes=[*self.disarmed, *([] if self.arm_source_ok else ["ARM_SOURCE_UNREACHABLE"])],
+            disarmed_codes=[
+                *self.disarmed,
+                *([] if self.arm_source_ok else ["ARM_SOURCE_UNREACHABLE"]),
+                *sorted(self.entries_off),
+            ],
             account=account,
             env=Environment.LIVE,
             policy=self.policy,
@@ -758,6 +902,8 @@ class Gateway:
         qty = d.size.qty
         cid = client_order_id(intent["intent_id"], "entry", 0)
         stop_limit = None if prot["stop_limit_price"] is None else Decimal(str(prot["stop_limit_price"]))
+        if not option and not self.lim.stock_stop_limit:
+            stop_limit = None  # re-review B e: a stock's protection is a plain stop by default
         req: OrderRequest
         if option:
             req = OrderRequest(cid, symbol, "buy", qty, "limit", "day", ac, limit_price=to_tick(limit, ac, "down"))
@@ -793,7 +939,18 @@ class Gateway:
             t.state = "aborted"
             self.oms.save(t)
             return Result("refused", [getattr(e, "code", "SEND_FAILED")])
-        return Result("accepted", [], {"intent_id": t.trade_id, "qty": qty, "state": t.state})
+        return self._entry_outcome(t)
+
+    def _entry_outcome(self, t: Trade) -> Result:
+        """202 only once the broker's answer is known (re-review E5): placed and working -> accepted; refused or
+        never placed -> refused with the reason; still being resolved -> unknown (503 OUTCOME_UNKNOWN)."""
+        leg = self.oms.s.ob.legs.get(t.entry_cid)
+        if leg is None or t.state == "aborted" or (leg.state is S.ABSENT and leg.filled_qty == 0):
+            reason = leg.reason if leg is not None and leg.reason else "NOT_PLACED"
+            return Result("refused", [reason[:32] if reason.isupper() else "NOT_PLACED"])
+        if leg.unresolved:
+            return Result("unknown", ["OUTCOME_UNKNOWN"], {"intent_id": t.trade_id})
+        return Result("accepted", [], {"intent_id": t.trade_id, "qty": t.qty, "state": t.state})
 
     def _cancel_intent(self, intent: dict[str, Any]) -> Result:
         """E22: `kind: cancel` withdraws the target entry's working order, only that: it never exits a position.
@@ -835,13 +992,17 @@ class Gateway:
         if self._view() is None and not self._snapshot_usable():
             return Result("refused", ["BROKER_UNREADABLE"])
         try:
+            iid = intent["intent_id"]
             if intent["kind"] == "protect":
-                code = self.oms.move_stop(
-                    t, Decimal(str(intent["protection"]["stop_price"])), self.positions, self.open_orders
-                )
+                new = Decimal(str(intent["protection"]["stop_price"]))
+                if new == t.stop_price:
+                    return Result("already_protected", [], {"stop_price": float(t.stop_price), "state": t.state})
+                code = self.oms.move_stop(t, new, self.positions, self.open_orders, requester=iid)
                 return Result("accepted" if not code else "refused", [code] if code else [])
+            if intent["reason_code"] == "DNE_EXPIRY" and t.option:
+                self._dne_now(t.symbol)
             if intent["kind"] == "flatten":
-                done = self.oms.flatten(t, intent["reason_code"], self.positions, self.open_orders)
+                done = self.oms.flatten(t, intent["reason_code"], self.positions, self.open_orders, requester=iid)
             else:
                 lp = intent["order"]["limit_price"]
                 done = self.oms.exit(
@@ -851,6 +1012,7 @@ class Gateway:
                     intent["reason_code"],
                     self.positions,
                     self.open_orders,
+                    requester=iid,
                 )
         except Exception as e:  # noqa: BLE001 — an exit that could not run is retried by the engine; never a crash
             return Result("refused", [getattr(e, "code", "EXIT_FAILED")])
@@ -887,30 +1049,67 @@ class Gateway:
 
     # ---- what an engine may read about itself --------------------------------------------------------------------
     def intent_view(self, intent_id: str, engine: str) -> dict[str, Any] | None:
+        """Every intent's own record (review A): the legs IT asked for and their fills. An entry also lists its
+        protective stop (an OTO leg has no client order id: it is named by broker id) and its stop's id."""
         with self.lock:
             doc = self.intents.get(intent_id)
             if doc is None or doc.get("engine") != engine:
                 return None
-            t = self.oms.trades.get(intent_id)
-            legs = [
-                {
-                    "client_order_id": leg.cid,
-                    "kind": leg.kind,
-                    "state": leg.state.value,
-                    "broker_status": leg.status,
-                    "qty": leg.request.qty,
-                    "filled_qty": leg.filled_qty,
-                    "avg_price": None if leg.avg_price is None else float(leg.avg_price),
-                }
-                for leg in self.oms.s.ob.for_intent(intent_id)
+            ob = self.oms.s.ob
+            entry = doc["kind"] == "entry"
+            t = self.oms.trades.get(intent_id) if entry else None
+            mine = [
+                x
+                for x in ob.legs.values()
+                if (entry and x.intent_id == intent_id and x.requested_by in (None, intent_id))
+                or (not entry and x.requested_by == intent_id)
             ]
+            legs: list[dict[str, Any]] = [
+                {
+                    "client_order_id": x.cid,
+                    "broker_order_id": x.broker_id,
+                    "kind": x.kind,
+                    "state": x.state.value,
+                    "broker_status": x.status,
+                    "qty": x.request.qty,
+                    "filled_qty": x.filled_qty,
+                    "avg_price": None if x.avg_price is None else float(x.avg_price),
+                }
+                for x in mine
+            ]
+            if t is not None and t.stop_is_leg and t.stop_broker_id:
+                o = self.oms.s._open.get(t.stop_broker_id) or self.oms.s._done.get(t.stop_broker_id)
+                sold_q, sold_px = t.sells.get(t.stop_broker_id, ["0", ""])
+                legs.append(
+                    {
+                        "client_order_id": None,
+                        "broker_order_id": t.stop_broker_id,
+                        "kind": "protect",
+                        "state": "oto_leg",
+                        "broker_status": o.status if o is not None else None,
+                        "qty": o.qty if o is not None else t.held,
+                        "filled_qty": int(sold_q),
+                        "avg_price": float(sold_px) if sold_px else None,
+                    }
+                )
+            res = self.results.get(intent_id)
+            sold = sum(x["filled_qty"] for x in legs if x["kind"] in ("exit", "flatten", "protect"))
             return {
                 "intent_id": intent_id,
                 "kind": doc["kind"],
-                "state": t.state if t is not None else ("sent" if legs else "received"),
-                "filled_qty": t.filled_qty if t is not None else 0,
+                "status": res.status if res is not None else "received",
+                "codes": list(res.codes) if res is not None else [],
+                "state": t.state
+                if t is not None
+                else (
+                    "working"
+                    if any(not ob.legs[x["client_order_id"]].terminal for x in legs if x["client_order_id"])
+                    else ("done" if legs else (res.status if res else "received"))
+                ),
+                "filled_qty": t.filled_qty if t is not None else sold,
                 "avg_entry": None if t is None or t.avg_entry is None else float(t.avg_entry),
-                "held": t.held if t is not None else 0,
+                "held": t.held if t is not None else None,
+                "stop_order_id": (t.stop_broker_id or None) if t is not None else None,
                 "legs": legs,
             }
 
@@ -980,7 +1179,7 @@ class Gateway:
                 "armed": self.armed() and budget > 0,
                 "arm_expires_at": to_utc_iso(arm.expires_at) if arm is not None else None,
                 "disarmed_codes": sorted(self.disarmed),
-                "kill_state": int(kill.state) if kill.state is not None else None,
+                "kill_state": int(kill.state) if kill.state is not None else 0,
                 "kill_unreadable": kill.unreadable,
                 "budget_usd": float(budget),
                 "used_usd": float(used),

@@ -73,6 +73,12 @@ def reconcile(
                 rep.codes.append("UNKNOWN_LEG_EVIDENCE")
                 continue
             ob.evidence(leg.cid, o, "RECONCILE")
+            t_of = oms.trades.get(leg.intent_id)
+            if o.side == "buy" and (leg.state.value == "refused" or (t_of is not None and t_of.state == "aborted")):
+                # E5: a working order of an entry the gateway believed refused or aborted: never left to fill
+                if oms.s.cancel(o.id):
+                    rep.cancelled.append(o.id)
+                rep.codes.append("STRAY_ORDER_CANCELLED")
             continue
         if is_ours(o.client_order_id) and o.side == "buy":
             if oms.s.cancel(o.id):
@@ -116,9 +122,26 @@ def reconcile(
             rep.excess.add(sym)
         if confirmed_excess is not None and sym not in confirmed_excess:
             continue  # seen once: a lagging position read is not a reason to cancel a stop (E4)
-        for o in reversed(sells):  # seen on two polls: two consistent reads, not a lag
+        if resting <= have:
+            continue
+        # E4 (re-review): two polls saw it; before cancelling anything, one fresh positions read and one fresh
+        # open-orders read must still show the excess
+        try:
+            fresh_pos = oms.s.b.position(sym)
+            fresh_ids = {x.id for x in oms.s.b.open_orders() if x.symbol == sym and statuses.can_fill(x.status)}
+        except Exception:  # noqa: BLE001, S112 — a fresh view that cannot be read cancels nothing
+            continue
+        have = max(fresh_pos.qty, 0) if fresh_pos is not None else 0
+        sells = [o for o in sells if o.id in fresh_ids]
+        resting = sum(o.remaining for o in sells)
+        live_groups = {  # the group of an entry still working at the broker
+            leg.group_id for leg in ob.legs.values() if leg.kind == "entry" and leg.group_id and not leg.terminal
+        }
+        for o in reversed(sells):
             if resting <= have:
                 break
+            if o.group_id and o.group_id in live_groups:
+                continue  # never the OTO leg of a live entry: its own trade's fills are the truth
             if oms.s.cancel(o.id):
                 rep.cancelled.append(o.id)
                 resting -= o.remaining

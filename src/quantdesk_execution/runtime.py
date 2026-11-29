@@ -81,7 +81,10 @@ def build(
     def page(code: str) -> None:
         log("page", code=code)
         if pager is not None:
-            pager.fire(key(code), "QD execution", f"execution: {code.lower()}", 5)
+            try:
+                pager.fire(key(code), "QD execution", f"execution: {code.lower()}", 5)
+            except Exception:  # noqa: BLE001 — PageLostError: surfaced again by Pager.check at the next entry
+                log("page_lost", code=code)
 
     def resolve(code: str) -> None:
         log("resolved", code=code)
@@ -126,6 +129,8 @@ def build(
         arm_source=lambda: api.arm_record(settings.account_ref),
         report_disarm=api.report_disarm,
         resolve=resolve,
+        controls=api.close_deliveries,
+        pager_check=pager.check if pager is not None else None,
         arrival=md.arrival,
         latches=Latches(p.latches),
         page=page,

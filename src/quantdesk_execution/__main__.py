@@ -38,7 +38,7 @@ def _health(path: Path, max_age_s: float = 60.0, now: dt.datetime | None = None)
 
 
 def main(argv: list[str]) -> int:
-    commands = ("serve", "init", "arm-window-check", "eod-reconcile", "expiry-sweep", "health")
+    commands = ("serve", "init", "arm-window-check", "eod-reconcile", "deliveries-read", "expiry-sweep", "health")
     if len(argv) != 1 or argv[0] not in commands:
         sys.stderr.write("usage: python -m quantdesk_execution " + "|".join(commands) + "\n")
         return USAGE
@@ -71,6 +71,8 @@ def main(argv: list[str]) -> int:
         return jobs.arm_window_check(gw)
     if argv[0] == "eod-reconcile":
         return jobs.eod_reconcile(gw, broker, settings.paths.data)
+    if argv[0] == "deliveries-read":
+        return jobs.deliveries_read(gw, broker, settings.paths.data)
     if argv[0] == "expiry-sweep":
         return jobs.expiry_sweep(gw)
     with process_lock(settings.paths.lock) as got:

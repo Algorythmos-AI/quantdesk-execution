@@ -226,8 +226,10 @@ def handler(
             res = gw.submit(doc, engine)
             if res.status == "accepted":
                 code = 202
-            elif res.status == "duplicate":
+            elif res.status in ("duplicate", "already_protected"):
                 code = 200
+            elif res.status == "unknown":
+                code = 503  # OUTCOME_UNKNOWN: re-post the same intent later to learn the outcome
             elif CONFLICT & set(res.codes):
                 code = 409
             elif "INTENT_INVALID" in res.codes:
