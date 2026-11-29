@@ -519,6 +519,17 @@ class OMS:
         if not self.s.budget_room(3):  # cancel, sell and a re-rest must all fit: never cancel a stop on a guess
             self.note(t, "EXIT_DEFERRED_BUDGET")
             return False
+        try:
+            pre = self.s.b.position(t.symbol)  # review B d: the account still holds the lots before the stop goes
+        except TransportError:
+            self.note(t, "EXIT_DEFERRED_NO_FRESH_POSITION")
+            return False
+        if pre is None or pre.qty < t.held:
+            # less than the trade's own lots (taken by hand, or a fill the view has not shown yet): the stop stays,
+            # nothing is sold, and the next poll looks again; no cancel and re-rest churn on every poll
+            self._tpage(t, "EXIT_POSITION_SHORTFALL")
+            self.note(t, "EXIT_POSITION_SHORTFALL")
+            return False
         stop_id = t.stop_broker_id
         if not self._cancel_stop(t):
             if t.exit_hold_stop != stop_id:  # the hold starts once per stop and is never extended (DEC-0071)

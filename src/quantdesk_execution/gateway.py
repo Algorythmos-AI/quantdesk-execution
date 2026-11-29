@@ -863,7 +863,6 @@ class Gateway:
             disarmed_codes=[
                 *self.disarmed,
                 *([] if self.arm_source_ok else ["ARM_SOURCE_UNREACHABLE"]),
-                *sorted(self.entries_off),
             ],
             account=account,
             env=Environment.LIVE,
@@ -897,6 +896,8 @@ class Gateway:
             engine_max_loss=Decimal(str(intent["risk"]["max_loss_usd"])),
         )
         d = guard.entry(ask, ctx, self.lim)
+        if self.entries_off:  # pauses that end by themselves: their own codes, never DISARMED_* (re-review C E8)
+            return Result("refused", list(dict.fromkeys([*sorted(self.entries_off), *d.codes])))
         if not d.ok or d.size is None:
             return Result("refused", list(d.codes) or ["SIZE_ZERO"])
         qty = d.size.qty
@@ -1179,6 +1180,7 @@ class Gateway:
                 "armed": self.armed() and budget > 0,
                 "arm_expires_at": to_utc_iso(arm.expires_at) if arm is not None else None,
                 "disarmed_codes": sorted(self.disarmed),
+                "entries_off_codes": sorted(self.entries_off),
                 "kill_state": int(kill.state) if kill.state is not None else 0,
                 "kill_unreadable": kill.unreadable,
                 "budget_usd": float(budget),

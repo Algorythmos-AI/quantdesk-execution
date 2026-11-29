@@ -185,8 +185,9 @@ def test_e8_three_failed_entitlement_reads_turn_entries_off_and_a_good_read_turn
         r.beat()
         r.gw.poll()
     r.quotes.set("XYZ", "9.99", "10.01")
-    assert "DISARMED_ENTITLEMENT_LOST" in r.submit(r.intent(symbol="XYZ", limit=10.0, stop=9.5)).codes
+    assert "ENTITLEMENT_LOST" in r.submit(r.intent(symbol="XYZ", limit=10.0, stop=9.5)).codes
     assert not r.gw.disarmed and r.gw.armed()
+    assert r.gw.engine_state("gap_hunter")["entries_off_codes"] == ["ENTITLEMENT_LOST"]
     r.market.entitled = True
     r.gw.poll()
     r.quotes.set("QQQ", "9.99", "10.01")
@@ -318,13 +319,13 @@ def test_e14_a_delivery_is_protected_and_closed_only_on_the_owners_request(tmp_p
     r.gw.poll()
     assert r.gw.reconcile_clean and r.b.held_qty("ABC") == 100  # never sold on its own
     assert [(s.type, s.qty) for s in r.b.resting_stops("ABC")] == [("stop", 100)]
-    r.close_requests = [{"seq": 41, "hash": "h", "engine": "execution", "symbol_ref": did, "qty": 100, "ts": "x"}]
-    r.gw.poll()
-    r.gw.poll()
-    assert r.b.held_qty("ABC") == 0 and not [o for o in r.b.orders.values() if o.type == "market"]
-    n = len(r.b.placed)
-    r.gw.poll()
-    assert len(r.b.placed) == n  # each request once
+    r.close_requests = [{"seq": 41, "hash": "h", "engine": "execution", "symbol_ref": did, "qty": 40, "ts": "x"}]
+    for _ in range(4):
+        r.gw.poll()
+        r.clock.sleep(11)
+        r.beat()
+    assert not [o for o in r.b.orders.values() if o.type == "market"]
+    assert r.b.held_qty("ABC") == 60  # the 40 asked for, once: a request is acted on a single time
 
 
 def test_e14_the_0700_read_finds_the_previous_sessions_deliveries(tmp_path: Path) -> None:

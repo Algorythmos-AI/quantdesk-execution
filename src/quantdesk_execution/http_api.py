@@ -5,15 +5,17 @@ Engine routes, authenticated with the engine's machine key (core's HMAC headers 
 `x-qd-signature`; a POST signs `<ts>.<body>`, a GET signs `<ts>.GET <path>[?<query>]`; ±300 s; a POST signature is
 accepted once). The key decides the engine: an intent, a heartbeat or a read for any other engine is refused.
 
-    POST /v1/intents               202 accepted | 200 duplicate (same terms) | 409 duplicate, different terms
-                                   | 422 refused (reason codes) | 400 malformed | 401 unauthenticated
+    POST /v1/intents               202 accepted | 200 duplicate or already_protected | 409 duplicate, different terms
+                                   | 422 refused (reason codes; a re-post of a refused intent gets them again)
+                                   | 503 OUTCOME_UNKNOWN | 400 NOT_JSON, NOT_AN_OBJECT, INTENT_INVALID
+                                   | 401 UNAUTHENTICATED, REPLAYED | 413 BODY_TOO_LARGE | 405 outside /v1/
     POST /v1/heartbeat             200
     GET  /v1/intents/{intent_id}   200 lifecycle and fills | 404
     GET  /v1/state/{engine}        200 the engine's state (engine_state@1) | 403 another engine's
     GET  /v1/reconcile/{engine}    200 the reconcile part of the state
 
 Read-only relays for quantdesk-market-data, which may not reach the trading host (no caller credential; bodies as
-the broker gives them; cached; counted against the account's trading-API budget):
+the broker gives them; cached; a relay budget of their own, 40 a minute):
 
     GET /calendar?start=&end=      /v2/calendar          GET /clock               /v2/clock
     GET /option/contracts/{root}   /v2/options/contracts GET /assets?status=&asset_class=   /v2/assets

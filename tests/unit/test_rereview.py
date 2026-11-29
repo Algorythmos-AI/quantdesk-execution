@@ -175,12 +175,14 @@ def test_bd_a_stale_view_never_sells_what_a_fresh_read_says_is_gone(tmp_path: Pa
     r = Rig(tmp_path)
     r.arm()
     _, t = r.entered()
-    r.b.pos["ABC"][0] = 0  # closed by hand in the app
-    r.b.cancel(t.stop_broker_id)
-    r.b.fail_reads = 1  # this poll's view fails: the 30 s old one says 10 shares
+    stop = t.stop_broker_id
+    r.b.position = lambda symbol: None  # type: ignore[method-assign]  # closed by hand: the view lags
     r.kill(3)
-    r.gw.poll()
+    for _ in range(3):
+        r.gw.poll()
     assert not [o for o in r.b.orders.values() if o.side == "sell" and o.type in ("limit", "market")]
+    assert r.b.orders[stop].status == "new"  # the stop was never cancelled on the stale view
+    assert "EXIT_POSITION_SHORTFALL" in r.pages
 
 
 def test_be_a_stop_limit_with_only_a_bid_through_its_stop_is_left_alone(tmp_path: Path) -> None:
@@ -256,16 +258,15 @@ def test_e4_the_oto_leg_of_a_live_entry_is_never_cancelled_as_excess(tmp_path: P
     r.arm()
     _, t = r.entered(fill=False)
     r.b.fill(t.entry_cid, "20.00", qty=4)
-    real = r.b.positions
-    r.b.positions = lambda: []  # type: ignore[method-assign]
+    r.b.stop_leg(t.entry_cid).status = "new"  # the OTO leg is working while the entry still is (not "held")
+    before = r.b.stop_leg(t.entry_cid).status
+    r.b.positions = lambda: []  # type: ignore[method-assign]  # every read lags the partial fill
+    r.b.position = lambda symbol: None  # type: ignore[method-assign]
     r.b.slow_cancel = True
     for _ in range(3):
         r.gw.poll()
-    r.b.positions = real  # type: ignore[method-assign]
-    assert (
-        r.b.stop_leg(t.entry_cid).status in ("held", "canceled")
-        and "EXCESS_SELLS_CANCELLED" not in r.gw.reconcile_codes
-    )
+    assert r.b.stop_leg(t.entry_cid).status == before != "canceled"
+    assert "EXCESS_SELLS_CANCELLED" not in r.gw.reconcile_codes
 
 
 def test_e24_a_deposit_before_arming_does_not_mask_a_loss(tmp_path: Path) -> None:
@@ -326,17 +327,20 @@ def test_g_e3_a_view_older_than_30_s_is_never_used(tmp_path: Path) -> None:
     assert not r.b.resting_stops("ABC") and "BROKER_VIEW_STALE" in r.pages
 
 
-def test_g_e3_the_resolver_looks_up_at_most_5_legs_a_minute(tmp_path: Path) -> None:
-    r = Rig(tmp_path)
-    r.arm()
-    r.b.lookup_lag, r.b.hide_new = 10_000, True
-    for i in range(8):
-        r.quotes.set(f"S{i}", "9.99", "10.01")
-        r.b.fail_next_place = "lost_response"
-        r.submit(r.intent(symbol=f"S{i}", limit=10.0, stop=9.5, engine="gap_hunter" if i % 2 else "options_clone"))
-    r.b.calls.clear()
-    r.gw.poll()
-    assert r.oms.s.resolver._recent.__len__() <= 5
+def test_g_e3_the_resolver_looks_up_at_most_5_legs_a_minute() -> None:
+    from types import SimpleNamespace
+
+    from quantdesk_execution.outbox.resolver import Resolver
+
+    now = dt.datetime(2026, 12, 1, 15, 0, tzinfo=dt.UTC)
+    legs = {
+        f"c{i}": SimpleNamespace(cid=f"c{i}", unresolved=True, state=S.PENDING_UNRESOLVED, sent_at=now, lookups=0)
+        for i in range(8)
+    }
+    ob = SimpleNamespace(legs=legs, now=lambda: now)
+    res = Resolver(None, ob)  # type: ignore[arg-type]
+    res.resolve = lambda leg: leg.state  # type: ignore[method-assign]
+    assert len(res.sweep()) == 5  # eight legs unresolved: five lookups this minute, the rest wait
 
 
 def test_g_e8_an_unreadable_entitlement_is_not_ok() -> None:
@@ -412,6 +416,7 @@ def test_g_e16_a_late_leg_is_adopted_only_while_it_can_fill(tmp_path: Path) -> N
     r.b.stop_leg(t.entry_cid).status = "canceled"  # the leg is already gone
     r.gw.poll()
     assert t.stop_broker_id != r.b.stop_leg(t.entry_cid).id
+    assert not [n for n in t.notes if n[1] == "OTO_LEG_ADOPTED"]  # a dead leg is never taken as the stop
 
 
 def test_g_e18_a_disarm_is_written_to_its_own_file(tmp_path: Path) -> None:
@@ -438,6 +443,10 @@ def test_g_e19_protective_stop_limits_round_their_limit_down() -> None:
         )
     )
     assert body["stop_loss"]["limit_price"] == "18.80"
+    from quantdesk_execution.protect.stocks import entry_request
+
+    oto = entry_request("c", "ABC", 1, "limit", Decimal(20), None, Decimal("19.00"), Decimal("18.805"), "day")
+    assert oto.stop_loss is not None and oto.stop_loss.limit_price == Decimal("18.80")
     req = stop_request("c", "ABC", 1, AssetClass.STOCK, Decimal("19.00"), Decimal("18.805"))
     assert req.limit_price == Decimal("18.80")
 
@@ -481,10 +490,12 @@ def test_g_e23_the_internal_engine_never_trips_the_correlated_latch(tmp_path: Pa
     r = Rig(tmp_path)
     r.arm()
     _, t = r.entered()
-    t.engine = "execution"
-    t.sells = {"b-x": ["10", "10.00"]}  # a big realised loss on an internal trade
+    t.sells = {"b-x": ["10", "13.00"]}  # one engine down 70, past the correlated 50 but not its own latch
+    _, u = r.entered(symbol="XYZ")
+    u.engine = "execution"
+    u.sells = {"b-y": ["10", "13.00"]}  # and an internal (delivery) trade down 70
     r.gw.poll()
-    assert "LATCH" not in r.gw.disarmed
+    assert "LATCH" not in r.gw.disarmed  # one engine losing is not a correlated loss
 
 
 def test_g_e25_the_live_key_client_trusts_nothing_from_the_environment() -> None:
@@ -513,3 +524,23 @@ def test_g_e26_lease_queries_carry_a_statement_timeout() -> None:
 
     PostgresLeaseStore(Conn).acquire("live-main", "h", dt.timedelta(minutes=2))
     assert any("statement_timeout" in x for x in seen)
+
+
+def test_pager_check_a_lost_page_turns_entries_off_and_a_good_check_turns_them_on(tmp_path: Path) -> None:
+    from quantdesk_core.alerts import PageLostError
+
+    r = Rig(tmp_path)
+    r.arm()
+    lost = {"on": True}
+
+    def check() -> None:
+        if lost["on"]:
+            raise PageLostError()
+
+    r.gw.pager_check = check
+    r.quotes.set("ABC", "19.99", "20.01")
+    res = r.submit(r.intent())
+    assert res.status == "refused" and res.codes[0] == "PAGE_LOST" and not r.gw.disarmed
+    lost["on"] = False
+    r.quotes.set("XYZ", "9.99", "10.01")
+    assert r.submit(r.intent(symbol="XYZ", limit=10.0, stop=9.5)).status == "accepted"

@@ -126,7 +126,10 @@ BREAKS: list[Break] = [
         f"{C}::test_c4_kill_3_never_sells_into_a_halt",
         "oms/manager.py",
         "flatten sells into a halt",
-        ('        if q is not None and q.halted and (q.halt_state == "halted" or not force):', "        if False:"),
+        (
+            '        if q is not None and q.halted:\n            self.note(t, "EXIT_DEFERRED_HALT")',
+            '        if False:\n            self.note(t, "EXIT_DEFERRED_HALT")',
+        ),
         ("        if q is None or q.halted:\n            # E6", "        if q is None:\n            # E6"),
     ),
     b(
@@ -135,8 +138,8 @@ BREAKS: list[Break] = [
         "oms/manager.py",
         "no last resort",
         (
-            '        return self.exit(t, t.held, None, reason, positions, open_orders, kind="flatten", market=True, force=force)',
-            "        return False",
+            '            t, t.held, None, reason, positions, open_orders, kind="flatten", market=True, requester=requester\n',
+            '            t, t.held, None, reason, positions, open_orders, kind="flatten", market=False, requester=requester\n',
         ),
     ),
     b(
@@ -309,7 +312,10 @@ BREAKS: list[Break] = [
         f"{H}::test_h6_nothing_exits_into_a_halt",
         "oms/manager.py",
         "exits ignore halts",
-        ('        if q is not None and q.halted and (q.halt_state == "halted" or not force):', "        if False:"),
+        (
+            '        if q is not None and q.halted:\n            self.note(t, "EXIT_DEFERRED_HALT")',
+            '        if False:\n            self.note(t, "EXIT_DEFERRED_HALT")',
+        ),
     ),
     b(
         "H6",
@@ -474,7 +480,7 @@ BREAKS: list[Break] = [
         f"{M}::test_m7_no_market_order_in_the_opening_minute",
         "oms/manager.py",
         "market in the opening minute",
-        ("        if market and (q is None or self.opening_minute()):", "        if market and q is None:"),
+        ('q.halt_state != "trading" or self.opening_minute()):', 'q.halt_state != "trading"):'),
     ),
     b(
         "#709",
@@ -627,6 +633,10 @@ BREAKS += [
         "oms/manager.py",
         "sell legs not followed",
         ("        for cid in [*t.exit_cids, *t.protect_cids]:", "        for cid in []:"),
+        (
+            "            t.book_sell(broker_id, leg.filled_qty, leg.avg_price)\n            self.save(t)",
+            "            pass",
+        ),
     ),
     b(
         "E2",
@@ -685,8 +695,11 @@ BREAKS += [
         f"{R}::test_e6_a_positive_halt_is_waited_out_whatever_the_time",
         "oms/manager.py",
         "a halt is sold into",
-        ("            if positively or not late:", "            if not late:"),
-        ('(q.halt_state == "halted" or not force)', "(not force)"),
+        ("            if q is not None or not late:", "            if not late:"),
+        (
+            '        if q is not None and q.halted:\n            self.note(t, "EXIT_DEFERRED_HALT")',
+            '        if False:\n            self.note(t, "EXIT_DEFERRED_HALT")',
+        ),
     ),
     b(
         "E7",
@@ -694,13 +707,6 @@ BREAKS += [
         "gateway.py",
         "the guard not wired",
         ("        oms.opening_minute = self.in_opening_minute", "        pass"),
-    ),
-    b(
-        "E8",
-        f"{R}::test_e8_lost_data_entitlement_disarms",
-        "gateway.py",
-        "entitlement unread",
-        ("            if not self.market.entitlement_ok():", "            if False:"),
     ),
     b(
         "E9",
@@ -745,23 +751,6 @@ BREAKS += [
             '        if chain == ["missing"]:\n            codes.append("JOURNAL_MISSING")',
             "        if False:\n            pass",
         ),
-    ),
-    b(
-        "E13",
-        f"{R}::test_e13_a_stop_limit_crossed_and_unfilled_for_10_s_is_closed_with_a_collared_limit",
-        "oms/manager.py",
-        "a gapped stop-limit is trusted",
-        (
-            "        if self.now() - dt.datetime.fromisoformat(t.stop_crossed_at) >= STOP_LIMIT_GRACE:",
-            "        if False:",
-        ),
-    ),
-    b(
-        "E14",
-        f"{R}::test_e14_an_exercise_delivery_is_known_paged_and_closed_in_the_next_session",
-        "reconcile/poll.py",
-        "deliveries unknown",
-        ("+ max((deliveries or {}).get(sym, 0), 0)", "+ 0"),
     ),
     b(
         "E16",
@@ -870,7 +859,8 @@ BREAKS += [
         f"{R}::test_g13_an_exit_never_sells_more_than_the_account_holds",
         "oms/manager.py",
         "no shortfall check",
-        ("        if pos is None or pos.qty < t.held:", "        if pos is None:"),
+        ("        if pre is None or pre.qty < t.held:", "        if pre is None:"),
+        ("        if fresh is None or fresh.qty < t.held:", "        if fresh is None:"),
     ),
     b(
         "G15",
@@ -881,6 +871,398 @@ BREAKS += [
             "            if not self.contracts_ok():\n                self.disarm(DisarmReason.CONTRACT_MISMATCH)",
             "            pass",
         ),
+    ),
+]
+
+
+# ---- the re-review (engine contract, behaviours, partial fixes, D5) and the guards it found untested ----------
+BREAKS += [
+    b(
+        "A1",
+        "unit/test_rereview.py::test_a1_an_exit_intent_shows_its_own_legs_and_fills",
+        "gateway.py",
+        "legs filed under the entry only",
+        ("or (not entry and x.requested_by == intent_id)", "or False"),
+    ),
+    b(
+        "A1",
+        "unit/test_rereview.py::test_a1_the_entry_record_names_its_protective_stop",
+        "gateway.py",
+        "the OTO stop unlisted",
+        ("if t is not None and t.stop_is_leg and t.stop_broker_id:", "if False:"),
+        ('"stop_order_id": (t.stop_broker_id or None) if t is not None else None,', '"stop_order_id": None,'),
+    ),
+    b(
+        "A2",
+        "unit/test_rereview.py::test_a2_a_refused_intent_reposted_is_refused_again_with_the_same_reason",
+        "gateway.py",
+        "a refused re-post is a duplicate",
+        ('            if done is not None and done.status == "refused":', "            if False:"),
+    ),
+    b(
+        "A3",
+        "unit/test_rereview.py::test_a3_protect_at_an_unchanged_level_is_already_protected",
+        "gateway.py",
+        "an unchanged protect refused",
+        ("                if new == t.stop_price:", "                if False:"),
+    ),
+    b(
+        "A4",
+        "unit/test_rereview.py::test_a4_an_exit_with_reason_dne_expiry_sends_do_not_exercise",
+        "gateway.py",
+        "DNE_EXPIRY ignored",
+        ('            if intent["reason_code"] == "DNE_EXPIRY" and t.option:', "            if False:"),
+    ),
+    b(
+        "A5",
+        "unit/test_rereview.py::test_a5_kill_state_is_an_integer",
+        "gateway.py",
+        "kill_state null",
+        (
+            '"kill_state": int(kill.state) if kill.state is not None else 0,',
+            '"kill_state": int(kill.state) if kill.state is not None else None,',
+        ),
+    ),
+    b(
+        "E5",
+        "unit/test_rereview.py::test_e5_an_entry_refused_403_but_placed_is_resolved_by_id_and_the_engine_hears_503_until_known",
+        "oms/sender.py",
+        "a 403 entry is final",
+        (
+            "            elif entry:\n                # E5 (re-review)",
+            "            elif False:\n                # E5 (re-review)",
+        ),
+    ),
+    b(
+        "E5",
+        "unit/test_rereview.py::test_e5_a_lookup_that_finds_other_terms_is_not_evidence",
+        "oms/sender.py",
+        "other terms taken as ours",
+        (
+            '        if found is not None and leg.request.same_terms(found):\n            self.ob.evidence(leg.cid, found, "DUPLICATE")\n            return',
+            '        if found is not None:\n            self.ob.evidence(leg.cid, found, "DUPLICATE")\n            return',
+        ),
+    ),
+    b(
+        "B-b",
+        "unit/test_rereview.py::test_bb_no_market_order_while_the_halt_state_is_only_unknown",
+        "oms/manager.py",
+        "unknown halt treated as trading",
+        (
+            'if market and (q is None or q.halt_state != "trading" or self.opening_minute()):',
+            "if market and (q is None or self.opening_minute()):",
+        ),
+        (
+            '        if q is not None and q.halted:\n            self.note(t, "EXIT_DEFERRED_HALT")',
+            '        if q is not None and q.halt_state == "halted":\n            self.note(t, "EXIT_DEFERRED_HALT")',
+        ),
+        (
+            "        if q is None or q.halted:\n            # E6",
+            '        if q is None or q.halt_state == "halted":\n            # E6',
+        ),
+    ),
+    b(
+        "B-b",
+        "unit/test_rereview.py::test_bb_repeated_sell_refusals_page_once_and_stop",
+        "oms/manager.py",
+        "refusals loop",
+        ("            if t.sell_refusals >= MAX_SELL_REFUSALS and not t.sell_blocked:", "            if False:"),
+    ),
+    b(
+        "B-c",
+        "unit/test_rereview.py::test_bc_the_close_only_window_ends_10_s_before_the_row_can_be_taken",
+        "lease/lease.py",
+        "no margin",
+        (
+            "self._held_until = started + self.ttl.total_seconds() - SAFETY_MARGIN_S",
+            "self._held_until = started + self.ttl.total_seconds()",
+        ),
+    ),
+    b(
+        "B-c",
+        "unit/test_rereview.py::test_bc_the_lease_holder_cannot_be_set_from_the_environment",
+        "config.py",
+        "holder from the environment",
+        ("            holder=holder_id(),", '            holder=environ.get("QD_HOLDER") or holder_id(),'),
+    ),
+    b(
+        "B-d",
+        "unit/test_rereview.py::test_bd_a_stale_view_never_sells_what_a_fresh_read_says_is_gone",
+        "oms/manager.py",
+        "sells sized on the stale view",
+        (
+            "            pre = self.s.b.position(t.symbol)  # review B d: the account still holds the lots before the stop goes",
+            "            pre = positions.get(t.symbol)  # review B d: the account still holds the lots before the stop goes",
+        ),
+    ),
+    b(
+        "B-e",
+        "unit/test_rereview.py::test_be_a_stop_limit_with_only_a_bid_through_its_stop_is_left_alone",
+        "oms/manager.py",
+        "a bid counts as a trade",
+        (
+            "crossed = q is not None and not q.halted and q.last_trade is not None and q.last_trade <= cur.stop_price",
+            "crossed = q is not None and not q.halted and q.bid <= cur.stop_price",
+        ),
+    ),
+    b(
+        "B-f",
+        "unit/test_rereview.py::test_bf_reads_can_never_use_the_protective_window_and_relays_have_their_own",
+        "broker/budget.py",
+        "reads borrow the protective window",
+        ('            "routine": ("routine",),', '            "routine": ("routine", "protect"),'),
+    ),
+    b(
+        "B-f",
+        "unit/test_rereview.py::test_bf_a_poll_never_holds_the_lock_across_broker_calls_for_more_than_5_s",
+        "gateway.py",
+        "no lock budget",
+        (
+            "        with self.lock:\n            self.oms.deadline = self.now() + dt.timedelta(seconds=LOCK_BUDGET_S)",
+            "        with self.lock:\n            self.oms.deadline = None",
+        ),
+    ),
+    b(
+        "E2",
+        "unit/test_rereview.py::test_e2_page_keys_carry_the_new_york_date",
+        "runtime.py",
+        "page key without the date",
+        ('    return f"{code.lower()}:{now.astimezone(ET).date().isoformat()}"', "    return code.lower()"),
+    ),
+    b(
+        "E4",
+        "unit/test_rereview.py::test_e4_the_oto_leg_of_a_live_entry_is_never_cancelled_as_excess",
+        "reconcile/poll.py",
+        "a live entry's leg cancelled",
+        (
+            "            if o.group_id and o.group_id in live_groups:\n                continue",
+            "            if False:\n                continue",
+        ),
+    ),
+    b(
+        "E8",
+        "unit/test_review_fixes.py::test_e8_three_failed_entitlement_reads_turn_entries_off_and_a_good_read_turns_them_on",
+        "gateway.py",
+        "entitlement never pauses entries",
+        ("            self._ent_fails >= ENTITLEMENT_FAILS\n", "            False\n"),
+    ),
+    b(
+        "E13",
+        "unit/test_review_fixes.py::test_e13_a_stop_limit_traded_through_and_unfilled_for_10_s_is_replaced_by_a_plain_stop",
+        "oms/manager.py",
+        "a gapped stop-limit kept",
+        (
+            "        if self.now() - dt.datetime.fromisoformat(t.stop_crossed_at) >= STOP_LIMIT_GRACE:",
+            "        if False:",
+        ),
+    ),
+    b(
+        "E13",
+        "unit/test_review_fixes.py::test_e13_stocks_protect_with_a_plain_stop_by_default",
+        "gateway.py",
+        "stock stop-limits by default",
+        ("        if not option and not self.lim.stock_stop_limit:", "        if False:"),
+    ),
+    b(
+        "E14",
+        "unit/test_review_fixes.py::test_e14_a_delivery_is_protected_and_closed_only_on_the_owners_request",
+        "gateway.py",
+        "requests acted on twice",
+        (
+            '            if seq <= self._close_seq or r.get("engine") != "execution":',
+            '            if r.get("engine") != "execution":',
+        ),
+    ),
+    b(
+        "E14",
+        "unit/test_review_fixes.py::test_e14_the_0700_read_finds_the_previous_sessions_deliveries",
+        "jobs.py",
+        "the morning read uses today",
+        (
+            "    if deliveries.record(data_dir, prev, deliveries.from_events(events)):",
+            "    if deliveries.record(data_dir, gw.ny_date(), deliveries.from_events(events)):",
+        ),
+    ),
+    b(
+        "E24",
+        "unit/test_rereview.py::test_e24_a_deposit_before_arming_does_not_mask_a_loss",
+        "gateway.py",
+        "deposits count as P&L",
+        (
+            "                last_equity=account.last_equity + self.cash_flows,",
+            "                last_equity=account.last_equity,",
+        ),
+    ),
+    b(
+        "D5",
+        "unit/test_rereview.py::test_d5_reads_back_off_when_the_broker_is_unreachable_and_page_after_60_s",
+        "broker/alpaca.py",
+        "no back-off",
+        (
+            '        if now < self._next_try.get(ep, 0.0):\n            raise TransportError("BACKING_OFF")',
+            '        if False:\n            raise TransportError("BACKING_OFF")',
+        ),
+    ),
+    b(
+        "D5",
+        "unit/test_rereview.py::test_d5_the_gateway_pages_a_broker_outage_past_60_s",
+        "gateway.py",
+        "no outage page",
+        ("            if outage is not None and outage() > BROKER_OUTAGE_PAGE_S:", "            if False:"),
+    ),
+    b(
+        "G-E1",
+        "unit/test_rereview.py::test_g_e1_the_stop_is_sized_to_what_is_actually_held",
+        "oms/manager.py",
+        "stop sized to t.held",
+        ("        qty = min(t.held, room)", "        qty = t.held"),
+    ),
+    b(
+        "G-E3",
+        "unit/test_rereview.py::test_g_e3_a_view_older_than_30_s_is_never_used",
+        "gateway.py",
+        "snapshot age unbounded",
+        (
+            "        return self.last_view is not None and (self.now() - self.last_view).total_seconds() <= SNAPSHOT_MAX_AGE_S",
+            "        return self.last_view is not None",
+        ),
+    ),
+    b(
+        "G-E3",
+        "unit/test_rereview.py::test_g_e3_the_resolver_looks_up_at_most_5_legs_a_minute",
+        "outbox/resolver.py",
+        "resolver cap removed",
+        ("        return len(self._recent) < MAX_PER_MIN", "        return True"),
+    ),
+    b(
+        "G-E8",
+        "unit/test_rereview.py::test_g_e8_an_unreadable_entitlement_is_not_ok",
+        "quotes.py",
+        "unreadable = ok",
+        (
+            '            return self._get("/entitlement").get("ok") is True\n        except (httpx.HTTPError, AttributeError, TypeError, ValueError):\n            return False',
+            '            return self._get("/entitlement").get("ok") is True\n        except (httpx.HTTPError, AttributeError, TypeError, ValueError):\n            return True',
+        ),
+    ),
+    b(
+        "G-E10",
+        "unit/test_rereview.py::test_g_e10_a_given_up_trade_tries_one_close_a_minute",
+        "oms/manager.py",
+        "give-up unbounded",
+        (
+            "        if last is not None and self.now() - last < GIVE_UP_EVERY:\n            return",
+            "        if False:\n            return",
+        ),
+    ),
+    b(
+        "G-E12",
+        "unit/test_rereview.py::test_g_e12_a_torn_journal_starts_close_only",
+        "outbox/journal.py",
+        "a torn journal is healthy",
+        (
+            "            # owner and the gateway runs close-only: no entries, no arming, exits and protection still go out\n            self.healthy = False",
+            "            # owner and the gateway runs close-only: no entries, no arming, exits and protection still go out\n            pass",
+        ),
+    ),
+    b(
+        "G-E13",
+        "unit/test_rereview.py::test_g_e13_a_halted_quote_never_replaces_a_stop_limit",
+        "oms/manager.py",
+        "a halted quote counts",
+        (
+            "crossed = q is not None and not q.halted and q.last_trade is not None",
+            "crossed = q is not None and q.last_trade is not None",
+        ),
+    ),
+    b(
+        "G-E14",
+        "unit/test_rereview.py::test_g_e14_a_short_delivery_is_never_touched",
+        "gateway.py",
+        "short deliveries handled",
+        ('                self._condition("SHORT_DELIVERY")\n                continue', "                continue"),
+    ),
+    b(
+        "G-E16",
+        "unit/test_rereview.py::test_g_e16_a_late_leg_is_adopted_only_while_it_can_fill",
+        "oms/manager.py",
+        "dead legs adopted",
+        ("            if sl is not None and statuses.can_fill(sl.status):", "            if sl is not None:"),
+    ),
+    b(
+        "G-E18",
+        "unit/test_rereview.py::test_g_e18_a_disarm_is_written_to_its_own_file",
+        "gateway.py",
+        "disarm file never written",
+        ("            self._persist_disarms()", "            pass"),
+    ),
+    b(
+        "G-E19",
+        "unit/test_rereview.py::test_g_e19_protective_stop_limits_round_their_limit_down",
+        "protect/stocks.py",
+        "OTO limit rounded up",
+        (
+            'to_tick(stop_limit, AssetClass.STOCK, "down"),  # E19: room to fill',
+            'to_tick(stop_limit, AssetClass.STOCK, "up"),  # E19: room to fill',
+        ),
+    ),
+    b(
+        "PAGER",
+        "unit/test_rereview.py::test_pager_check_a_lost_page_turns_entries_off_and_a_good_check_turns_them_on",
+        "gateway.py",
+        "a lost page leaves entries on",
+        ('            self.entries_off.add("PAGE_LOST")\n', "            pass\n"),
+    ),
+    b(
+        "G-E19",
+        "unit/test_rereview.py::test_g_e19_protective_stop_limits_round_their_limit_down",
+        "protect/orders.py",
+        "standalone stop-limit rounded up",
+        ('        limit_price=to_tick(stop_limit, ac, "down"),', '        limit_price=to_tick(stop_limit, ac, "up"),'),
+    ),
+    b(
+        "G-E20",
+        "unit/test_rereview.py::test_g_e20_qty_available_bounds_a_sell",
+        "oms/manager.py",
+        "qty_available ignored",
+        ("        qty = min(qty, t.held, fresh.qty_available)", "        qty = min(qty, t.held)"),
+    ),
+    b(
+        "G-E21",
+        "unit/test_rereview.py::test_g_e21_a_refused_send_is_looked_up_once_by_id",
+        "oms/sender.py",
+        "no lookup after a refusal",
+        (
+            "                found = self.b.get_by_client_id(leg.cid)\n            except TransportError:\n                found = None",
+            "                found = None\n            except TransportError:\n                found = None",
+        ),
+    ),
+    b(
+        "G-E22",
+        "unit/test_rereview.py::test_g_e22_a_cancel_from_another_engine_is_refused",
+        "gateway.py",
+        "another engine's cancel accepted",
+        ('        if t is None or t.engine != intent["engine"]:', "        if t is None:"),
+    ),
+    b(
+        "G-E23",
+        "unit/test_rereview.py::test_g_e23_the_internal_engine_never_trips_the_correlated_latch",
+        "gateway.py",
+        "the internal engine latches",
+        ("            if t.date == today and t.engine in self.engines:", "            if t.date == today:"),
+    ),
+    b(
+        "G-E25",
+        "unit/test_rereview.py::test_g_e25_the_live_key_client_trusts_nothing_from_the_environment",
+        "broker/alpaca.py",
+        "environment trusted",
+        ("            trust_env=False,", "            trust_env=True,"),
+    ),
+    b(
+        "G-E26",
+        "unit/test_rereview.py::test_g_e26_lease_queries_carry_a_statement_timeout",
+        "lease/lease.py",
+        "no statement timeout",
+        ('        c.execute("SET statement_timeout = 2000")', "        pass"),
     ),
 ]
 
