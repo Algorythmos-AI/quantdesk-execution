@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -102,8 +103,12 @@ class Quotes:
         age_s: float = 0.1,
         halted: bool = False,
         ts: dt.datetime | None = None,
+        halt_state: str | None = None,
+        last: str | None = None,
     ) -> None:
         self.q[symbol] = {
+            "halt_state": halt_state or ("halted" if halted else "trading"),
+            "last": Decimal(last) if last else None,
             "bid": Decimal(bid),
             "ask": Decimal(ask),
             "feed": feed,
@@ -123,8 +128,9 @@ class Quotes:
             d["ask"],
             ts,
             d["feed"] or ("opra" if option else "sip"),
-            d["halted"],
-            halt_state="halted" if d["halted"] else "trading",
+            d["halted"] or d["halt_state"] != "trading",
+            halt_state=d["halt_state"],
+            last_trade=d["last"],
         )
 
 
@@ -169,6 +175,7 @@ class Rig:
         self.arm_down = False
         self.disarm_reports: list[dict[str, Any]] = []
         self.arrivals: list[tuple[str, str | None, str | None]] = []
+        self.close_requests: list[dict[str, Any]] = []
         self.data.mkdir(parents=True, exist_ok=True)
         self.engines = engines
         self.cfg = cfg or OmsConfig(sell_timeout_s=2.0, poll_s=0.5, h1_timer_s=10.0)
@@ -179,6 +186,9 @@ class Rig:
 
     def page(self, code: str) -> None:
         self.pages.append(code)
+        m = re.fullmatch(r"(.+)_T\d+", code)
+        if m:  # a page about one trade carries its number; tests also see the bare code
+            self.pages.append(m.group(1))
 
     def build(self, job: bool = False) -> None:
         jp = self.data / "journal" / "execution.jsonl"
@@ -220,6 +230,7 @@ class Rig:
             limits=self.limits,
             contracts_ok=lambda: self.contracts_ok,
             report_disarm=self._report,
+            controls=lambda: list(self.close_requests),
             arrival=self._arrival,
         )
 
@@ -272,7 +283,7 @@ class Rig:
         self.gw.poll()
 
     def kill(self, state: int, engine: str | None = None) -> None:
-        kf = KillFiles(self.control, engine or self.engines[0])
+        kf = KillFiles(self.control, engine or self.engines[0], engines=self.engines)
         kf.set(KillState(state), "engine" if engine else "root", "owner", "TEST", self.clock())
 
     def beat(self) -> None:

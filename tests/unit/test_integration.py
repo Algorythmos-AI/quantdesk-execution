@@ -219,7 +219,7 @@ def test_the_engine_state_holds_everything_an_engine_needs_to_trade(tmp_path: Pa
     _, t = r.entered()
     with served(r) as p:
         code, st = signed(p, "GET", "/v1/state/gap_hunter", "gh-1")
-    assert code == 200 and st["armed"] and st["kill_state"] is None and st["ledger_ok"]
+    assert code == 200 and st["armed"] and st["kill_state"] == 0 and st["ledger_ok"]
     (pos,) = st["positions"]
     assert pos["qty"] == 10 and pos["protected_at_broker"] and pos["stop_order_ids"] == [t.stop_broker_id]
     assert st["budget_usd"] == 5000 and st["left_usd"] == 4800 and st["reconcile"]["clean"]

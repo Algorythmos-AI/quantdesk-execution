@@ -87,6 +87,7 @@ class FakeBroker:
         self.nta: list[dict[str, str]] = []
         self.calls: dict[str, int] = {}
         self.marks: dict[str, Decimal] = {}
+        self.flows = Decimal(0)
         self.placed: list[str] = []
         self.fill_log: list[Fill] = []
         self.clock_skew = dt.timedelta(0)
@@ -354,6 +355,15 @@ class FakeBroker:
         if path == "/v2/options/contracts":
             return {"option_contracts": [{"symbol": "ABC261204C00020000"}], "next_page_token": None}
         return [{"symbol": "ABC", "status": "active"}]
+
+    def position(self, symbol: str) -> Position | None:
+        self._count("position")
+        self._reads()
+        return next((p for p in self.positions() if p.symbol == symbol), None)
+
+    def cash_flows(self, date: dt.date) -> Decimal:
+        self._reads()
+        return self.flows
 
     def option_events(self, date: dt.date) -> list[dict[str, str]]:
         self._reads()

@@ -42,7 +42,8 @@ def test_chaos_a_crash_between_the_outbox_write_and_the_send_never_doubles_or_gu
         r.beat()
         r.gw.poll()
     assert leg.state is S.ABSENT and t.state == "absent" and r.b.orders == {}
-    assert r.submit(doc).status == "duplicate" and r.b.orders == {}  # the engine re-sending it changes nothing
+    again = r.submit(doc)  # the engine re-sending it learns the outcome, and nothing is sent again
+    assert again.status == "refused" and again.codes == ["NOT_PLACED"] and r.b.orders == {}
 
 
 def test_chaos_timeout_then_404_then_a_late_fill_across_a_restart_is_booked_once(tmp_path: Path) -> None:

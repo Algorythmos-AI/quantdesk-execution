@@ -24,7 +24,7 @@ def test_c1_timeout_404_late_fill_resolves_once(tmp_path: Path) -> None:
     r.quotes.set("ABC", "19.99", "20.01")
     r.b.fail_next_place, r.b.lookup_lag, r.b.hide_new = "lost_response", 10_000, True
     doc = r.intent(ttl=600)
-    assert r.submit(doc).status == "accepted"
+    assert r.submit(doc).status == "unknown"  # 503 OUTCOME_UNKNOWN: the broker's answer was lost
     t = r.trade(doc)
     leg = r.outbox.legs[t.entry_cid]
     assert leg.state.value == "pending_unresolved"  # the 404 right after the timeout is not "absent"
@@ -220,7 +220,9 @@ def test_c4_kill_3_uses_a_market_order_only_as_the_last_resort(tmp_path: Path) -
 
     r.clock.on_sleep.append(fill_market)
     r.kill(3)
-    r.gw.poll()
+    for _ in range(4):  # one collared sell per poll, the collar widening; the market order only after all three
+        r.gw.poll()
+        r.beat()
     kinds = [x.type for x in r.b.orders.values() if x.side == "sell" and x.cid.startswith("qd-") and x.type != "stop"]
     assert kinds == ["limit", "limit", "limit", "market"] and t.state == "closed"
     # between attempts the position is never bare: each unfilled limit is followed by a stop again

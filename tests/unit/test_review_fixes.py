@@ -64,13 +64,16 @@ def test_e2_a_persistent_condition_pages_again_the_next_day_and_is_resolved_when
     r.gw.resolve = resolved.append
     r.arm()
     r.market.entitled = False
-    r.gw.poll()
-    r.gw.poll()
+    for _ in range(5):
+        r.clock.sleep(31)
+        r.beat()
+        r.gw.poll()
     assert r.pages.count("ENTITLEMENT_LOST") == 1  # once a day while it persists
     r.clock.t += dt.timedelta(days=1)
     r.beat()
     r.gw.poll()
     assert r.pages.count("ENTITLEMENT_LOST") == 2  # a new day pages it again
+    assert not r.gw.disarmed  # entries off, not a disarm
     r.market.entitled = True
     r.gw.poll()
     assert "ENTITLEMENT_LOST" in resolved
@@ -170,12 +173,24 @@ def test_e7_the_opening_minute_guard_is_wired_in_every_gateway(tmp_path: Path) -
     assert r.oms.opening_minute() is False
 
 
-def test_e8_lost_data_entitlement_disarms(tmp_path: Path) -> None:
+def test_e8_three_failed_entitlement_reads_turn_entries_off_and_a_good_read_turns_them_on(tmp_path: Path) -> None:
     r = Rig(tmp_path)
     r.arm()
+    r.quotes.set("ABC", "19.99", "20.01")
     r.market.entitled = False
     r.gw.poll()
-    assert "ENTITLEMENT_LOST" in r.gw.disarmed and r.disarm_reports[-1]["reason_code"] == "ENTITLEMENT_LOST"
+    assert r.submit(r.intent()).status == "accepted"  # one failed read is not a loss of entitlement
+    for _ in range(3):
+        r.clock.sleep(31)
+        r.beat()
+        r.gw.poll()
+    r.quotes.set("XYZ", "9.99", "10.01")
+    assert "DISARMED_ENTITLEMENT_LOST" in r.submit(r.intent(symbol="XYZ", limit=10.0, stop=9.5)).codes
+    assert not r.gw.disarmed and r.gw.armed()
+    r.market.entitled = True
+    r.gw.poll()
+    r.quotes.set("QQQ", "9.99", "10.01")
+    assert r.submit(r.intent(symbol="QQQ", limit=10.0, stop=9.5)).status == "accepted"
 
 
 # ---- E9 -------------------------------------------------------------------------------------------------------
@@ -264,38 +279,59 @@ def test_e12_without_a_journal_nothing_arms_and_init_creates_one_once(tmp_path: 
 
 
 # ---- E13 ------------------------------------------------------------------------------------------------------
-def test_e13_a_stop_limit_crossed_and_unfilled_for_10_s_is_closed_with_a_collared_limit(tmp_path: Path) -> None:
-    r = Rig(tmp_path)
+def test_e13_a_stop_limit_traded_through_and_unfilled_for_10_s_is_replaced_by_a_plain_stop(tmp_path: Path) -> None:
+    from quantdesk_execution.risk.limits import Limits
+
+    r = Rig(tmp_path, limits=Limits(stock_stop_limit=True))
     r.arm()
     _, t = r.entered(stop_limit=18.8)
-    leg = r.b.orders[t.stop_broker_id]
-    assert leg.type == "stop_limit"
-    r.quotes.set("ABC", "18.50", "18.52")  # gapped through the limit: the stop-limit does not fill
+    assert r.b.orders[t.stop_broker_id].type == "stop_limit"
+    r.quotes.set("ABC", "18.50", "18.70", last="18.90")  # a print through the stop; the bid alone is not enough
     r.gw.poll()
     r.clock.sleep(11)
     r.beat()
-    r.quotes.set("ABC", "18.50", "18.52")
-    r.fill_sells_when_sleeping("ABC")
     r.gw.poll()
-    assert t.state == "closed" and "STOP_LIMIT_UNFILLED" in r.pages
+    stops = r.b.resting_stops("ABC")
+    assert [(x.type, x.qty) for x in stops] == [("stop", 10)] and t.state == "open"
+    assert not [o for o in r.b.orders.values() if o.side == "sell" and o.type in ("limit", "market")]
+
+
+def test_e13_stocks_protect_with_a_plain_stop_by_default(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    _, t = r.entered(stop_limit=18.8)
+    assert r.b.orders[t.stop_broker_id].type == "stop"
 
 
 # ---- E14 ------------------------------------------------------------------------------------------------------
-def test_e14_an_exercise_delivery_is_known_paged_and_closed_in_the_next_session(tmp_path: Path) -> None:
+def test_e14_a_delivery_is_protected_and_closed_only_on_the_owners_request(tmp_path: Path) -> None:
     r = Rig(tmp_path, now=dt.datetime(2026, 12, 4, 16, 45, tzinfo=ET))
     r.b.nta = [{"type": "OPEXC", "symbol": OCC, "qty": "-1"}, {"type": "OPTRD", "symbol": "ABC", "qty": "100"}]
     r.b.pos["ABC"] = [100, Decimal(20), AssetClass.STOCK]
     jobs.eod_reconcile(r.gw, r.b, r.data)
-    assert "OPTION_DELIVERY" in r.pages and json.loads((r.data / "deliveries.json").read_text()) == {"ABC": 100}
-    r.clock.t = dt.datetime(2026, 12, 7, 9, 30, 10, tzinfo=ET)  # Monday, inside the opening minute
+    (did,) = json.loads((r.data / "deliveries.json").read_text())
+    assert "OPTION_DELIVERY" in r.pages and did.startswith("dlv-20261204-")
+    r.clock.t = dt.datetime(2026, 12, 7, 10, 0, tzinfo=ET)  # Monday
     r.arm()
-    assert r.gw.armed() and r.gw.reconcile_clean  # a known delivery is not an unknown position
-    r.clock.t = dt.datetime(2026, 12, 7, 9, 31, 30, tzinfo=ET)  # after the opening minute: it is closed
-    r.beat()
     r.quotes.set("ABC", "19.00", "19.02")
     r.fill_sells_when_sleeping("ABC")
     r.gw.poll()
+    assert r.gw.reconcile_clean and r.b.held_qty("ABC") == 100  # never sold on its own
+    assert [(s.type, s.qty) for s in r.b.resting_stops("ABC")] == [("stop", 100)]
+    r.close_requests = [{"seq": 41, "hash": "h", "engine": "execution", "symbol_ref": did, "qty": 100, "ts": "x"}]
+    r.gw.poll()
+    r.gw.poll()
     assert r.b.held_qty("ABC") == 0 and not [o for o in r.b.orders.values() if o.type == "market"]
+    n = len(r.b.placed)
+    r.gw.poll()
+    assert len(r.b.placed) == n  # each request once
+
+
+def test_e14_the_0700_read_finds_the_previous_sessions_deliveries(tmp_path: Path) -> None:
+    r = Rig(tmp_path, now=dt.datetime(2026, 12, 7, 7, 0, tzinfo=ET))
+    r.b.nta = [{"type": "OPTRD", "symbol": "ABC", "qty": "100"}]
+    assert jobs.deliveries_read(r.gw, r.b, r.data) == jobs.REFUSED
+    assert list(json.loads((r.data / "deliveries.json").read_text()).values())[0]["date"] == "2026-12-04"
 
 
 # ---- E16 / E17 / E22 ----------------------------------------------------------------------------------------------

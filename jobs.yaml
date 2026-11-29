@@ -27,3 +27,11 @@ jobs:
     timeout_s: 600
     memory_max: 512M
     description: "Journal fills against the broker's FILL activities; a mismatch blocks the next arming"
+  - name: deliveries-read
+    calendar: "Mon..Fri 07:00"
+    project: execution
+    service: job
+    args: ["deliveries-read"]
+    timeout_s: 120
+    memory_max: 256M
+    description: "The previous session's option exercises and assignments (posted next day): recorded and paged"
