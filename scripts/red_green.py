@@ -1367,6 +1367,13 @@ BREAKS += [
         "a missing margin field reads as zero",
         ('        return ["MARGIN_UNREADABLE"]', "        mm, last = Decimal(0), Decimal(0)"),
     ),
+    b(
+        "MARGIN",
+        "unit/test_readiness.py::test_margin_fields_are_read_from_the_account_as_the_broker_names_them",
+        "broker/alpaca.py",
+        "maintenance margin never read",
+        ('            maintenance_margin=_dec(a.get("maintenance_margin")),', "            maintenance_margin=None,"),
+    ),
 ]
 
 

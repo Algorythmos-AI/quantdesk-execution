@@ -308,6 +308,14 @@ Guards that had code but no named test (tests in unit/test_readiness.py):
 - `ENGINE_HEARTBEAT_LOST`: `test_engine_heartbeat_lost_refuses_entries_and_cancels_only_that_engines_working_entries`
   (shown red twice: with the guard's check removed, and with the kill controller's heartbeat floor removed)
 
+Intraday margin (plan section 4; `risk/margin.py`, `MARGIN_DEFICIT`):
+
+- `test_margin_deficit_refuses_a_stock_entry_that_would_take_the_maintenance_excess_below_zero`
+- `test_margin_deficit_sizes_options_against_options_buying_power_and_refuses_an_option_deficit`
+- `test_margin_deficit_refuses_while_the_account_is_already_in_deficit_or_below_last_closes_requirement`
+- `test_margin_fields_are_read_from_the_account_as_the_broker_names_them`
+- `test_margin_deficit_never_blocks_an_exit` (pins an absence, #712: no guard to break, so it has no red/green row)
+
 ## Chaos
 
 - `test_chaos_a_crash_between_the_outbox_write_and_the_send_never_doubles_or_guesses` (chaos/test_chaos.py)
