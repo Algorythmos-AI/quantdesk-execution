@@ -68,6 +68,9 @@ class FakeBroker:
         self.last_equity = Decimal(100000)
         self.buying_power = Decimal(200000)
         self.options_bp = Decimal(50000)
+        self.regt_bp: Decimal | None = Decimal(200000)
+        self.maintenance_margin: Decimal | None = Decimal(0)
+        self.last_maintenance_margin: Decimal | None = Decimal(0)
         self.account_number = ACCOUNT
         self.status = "ACTIVE"
         self.lookup_lag = 0
@@ -160,6 +163,9 @@ class FakeBroker:
             False,
             False,
             self.status,
+            regt_buying_power=self.regt_bp,
+            maintenance_margin=self.maintenance_margin,
+            last_maintenance_margin=self.last_maintenance_margin,
         )
 
     def clock(self) -> BrokerClock:

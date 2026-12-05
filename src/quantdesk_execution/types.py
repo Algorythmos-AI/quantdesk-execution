@@ -72,6 +72,10 @@ class Account:
     trading_blocked: bool
     account_blocked: bool
     status: str
+    # the intraday-margin check (risk/margin.py). None when the broker did not send it: the check then fails closed.
+    regt_buying_power: Decimal | None = None
+    maintenance_margin: Decimal | None = None
+    last_maintenance_margin: Decimal | None = None  # the previous trading day's maintenance requirement
 
     @property
     def tradable(self) -> bool:

@@ -7,8 +7,13 @@ Arming (plan section 4). The owner's arm record is read from quantdesk-api (`GET
 pre-arm check passes: the journal chain verifies, no end-of-day reconcile block exists, the vendored contracts match
 their lock and core's, the lease is held, reconciliation is clean, the calendar covers today, and the broker account
 is the one the record names. Each later poll re-checks the account and the window. Any of these DISARMS for the rest
-of the session: a latch, a journal failure, a reconcile mismatch, clock skew over 2 s, lost data entitlement, a
-contract-hash mismatch. Disarmed means close and cancel only; exits and protection carry on.
+of the session: a latch, a journal failure, a reconcile mismatch, clock skew over 2 s, a contract-hash mismatch.
+Disarmed means close and cancel only; exits and protection carry on.
+
+Lost data entitlement is NOT a disarm (re-review E8, deliberate; plan section 4 still says it is): three failed
+market-data entitlement reads over at least 90 s turn entries OFF (`ENTITLEMENT_LOST`, paged), exits and protection
+carry on, and the next good read turns entries back on without the owner (`_entitlement`). A lost pager is the same
+(`PAGE_LOST`).
 """
 
 from __future__ import annotations
@@ -48,7 +53,7 @@ from quantdesk_execution.lease.lease import Lease
 from quantdesk_execution.oms.manager import OMS, QuoteSource
 from quantdesk_execution.oms.sender import EntryJournalRefused
 from quantdesk_execution.oms.trades import Trade
-from quantdesk_execution.outbox.journal import Journal, JournalError, order_event
+from quantdesk_execution.outbox.journal import Journal, JournalError, order_event, p95
 from quantdesk_execution.outbox.machine import S
 from quantdesk_execution.protect.orders import collared_sell_price
 from quantdesk_execution.protect.stocks import entry_request
@@ -177,6 +182,7 @@ class Gateway:
         self.entries_off: set[str] = set()  # pauses that end by themselves (entitlement), unlike a disarm
         self._stream_q: collections.deque[TradeUpdate] = collections.deque()
         self.last_account: Account | None = None
+        self._quote_age_ms: dict[str, float] = {}  # per engine: the age of the quote its last entry was checked on
         self.resolve = resolve
         oms.opening_minute = self.in_opening_minute  # E7: wired here, so every gateway (and every test) has it
         oms.session_close = self._close_at
@@ -855,6 +861,8 @@ class Gateway:
         limit = Decimal(str(order["limit_price"]))
         stop = Decimal(str(prot["stop_price"]))
         q = self.quotes.quote(symbol, option)
+        if q is not None:
+            self._quote_age_ms[intent["engine"]] = (self.now() - q.ts).total_seconds() * 1000
         committed = sum(
             (
                 (t.avg_entry or t.entry_limit) * (t.held or t.qty) * t.multiplier
@@ -1261,12 +1269,7 @@ class Gateway:
                         "status": "ok" if st["ledger_ok"] and st["reconcile"]["clean"] else "degraded",
                         "codes": sorted(set(st["reconcile"]["codes"]))[:32],
                     },
-                    "slo": {
-                        "order_ack_p95_ms": None,
-                        "journal_lag_ms": None,
-                        "quote_age_ms": None,
-                        "heartbeat_age_s": None,
-                    },
+                    "slo": self.slo(e),
                 }
             )
         kill = max((x["kill_state"] for x in engines), default=0)
@@ -1278,6 +1281,36 @@ class Gateway:
             "arm_expires_at": to_utc_iso(self.arming.expires_at) if self.arming is not None else None,
             "kill_state": kill,
             "engines": engines,
+        }
+
+    def slo(self, engine: str) -> dict[str, float | None]:
+        """The four SLO numbers the console shows for one engine (snapshot@1 `slo`). Each is null until there is
+        something to measure, and every number is clamped into the contract's range [0, 1e9]:
+
+            order_ack_p95_ms  95th percentile, over today's legs of the engine, of sent -> the broker's first answer
+                              (the outbox's `sent_at` and `acked_at`; a send whose answer was lost is left out)
+            quote_age_ms      the age of the quote the engine's last entry was checked on, at that moment
+            journal_lag_ms    the journal's write time for the engine's records (p95 of the last 100), or the age
+                              of the oldest of them still waiting in the backlog after a journal failure
+            heartbeat_age_s   seconds since the engine's last heartbeat
+        A failure here never reaches the send path: the snapshot is built from the publish loop only."""
+
+        def clamp(x: float | None) -> float | None:
+            return None if x is None else round(min(max(x, 0.0), 1e9), 3)
+
+        today = self.ny_date()
+        acks = [
+            (leg.acked_at - leg.sent_at).total_seconds() * 1000
+            for leg in self.oms.s.ob.legs.values()
+            if leg.engine == engine
+            and leg.acked_at is not None
+            and leg.sent_at.astimezone(self.ny_now().tzinfo).date() == today
+        ]
+        return {
+            "order_ack_p95_ms": clamp(p95(acks)),
+            "journal_lag_ms": clamp(self.j.lag_ms(engine, self.now())),
+            "quote_age_ms": clamp(self._quote_age_ms.get(engine)),
+            "heartbeat_age_s": clamp(self.hb.age_s(engine)),
         }
 
     def new_order_events(self, limit: int = 500) -> list[dict[str, Any]]:

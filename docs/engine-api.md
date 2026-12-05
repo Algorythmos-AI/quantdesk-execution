@@ -135,7 +135,7 @@ journalled as `cancel_refused`:
 | state | `LATCH_DAY`, `LATCH_WEEK`, `LATCH_CORRELATED`, `LATCH_ENGINE`, `LEASE_NOT_HELD`, `RECONCILE_UNCLEAN`, `BROKER_VIEW_STALE`, `ACCOUNT_UNREADABLE`, `OUTCOME_UNKNOWN` (one of this engine's entries is still being resolved), `JOURNAL_FAILURE` |
 | time | `CALENDAR_NOT_COVERED`, `MARKET_CLOSED`, `OUTSIDE_ENTRY_WINDOW` (open to close minus 10 min), `EXPIRY_NO_OPENINGS` |
 | quote | `QUOTE_MISSING`, `QUOTE_STALE`, `QUOTE_FUTURE_DATED`, `QUOTE_BEFORE_OPEN`, `QUOTE_FEED_NOT_ALLOWED`, `QUOTE_NOT_USABLE`, `QUOTE_CROSSED_OR_LOCKED`, `SPREAD_TOO_WIDE`, `PRICE_COLLAR`, `HALTED` |
-| size | `SIZE_ZERO`, `MAX_POSITIONS`, `CONCENTRATION`, `ORDER_RATE`, `ALREADY_HELD`, `ENTRY_WITHOUT_PROTECTION`, `ENTRY_NOT_A_BUY` |
+| size | `SIZE_ZERO`, `MAX_POSITIONS`, `CONCENTRATION`, `ORDER_RATE`, `MARGIN_DEFICIT` (the entry would take the account's maintenance excess below zero, or it already is; options against `options_buying_power`, stocks against `buying_power`), `MARGIN_UNREADABLE` (a margin field the check needs was missing), `ALREADY_HELD`, `ENTRY_WITHOUT_PROTECTION`, `ENTRY_NOT_A_BUY` |
 | ids | `ENGINE_NOT_AUTHENTICATED`, `ENGINE_UNKNOWN`, `ACCOUNT_REF_MISMATCH`, `INTENT_NOT_TODAY`, `ID_MALFORMED`, `ID_ENGINE_MISMATCH` |
 | broker | `BROKER_REJECTED_<http status>` (resolved absent after a 4xx), `NOT_PLACED`, `SEND_FAILED` |
 
@@ -265,3 +265,15 @@ query is 400 `BAD_REQUEST`.
 | api | `POST /ingest/disarm` (a control@1 `disarm` record) | whenever execution disarms itself |
 | api | `POST /ingest/snapshot`, `/ingest/order_events` (up to 500, `intent_received.raw` holds the intent JSON), `/ingest/health` | every 60 s |
 | Alpaca `api.alpaca.markets` | REST and `wss://api.alpaca.markets/stream` | through the explicit proxy `QD_PROXY_URL` (environment proxy variables are ignored) |
+
+### The snapshot's SLO numbers (`engines[].slo`, snapshot@1)
+
+Per engine, built by `Gateway.slo` every 60 s. Each is null until there is something to measure (an engine that never
+traded in this process shows nulls, not zeros) and is clamped into the contract's range, 0 to 1e9.
+
+| Field | What it measures |
+|---|---|
+| `order_ack_p95_ms` | 95th percentile (nearest rank), over today's legs of the engine, from the outbox's `sent` record to the broker's first answer (`broker_response` or a refusal). A send whose answer was lost (`TRANSPORT_UNKNOWN`) is left out. Rebuilt from the journal on a restart |
+| `quote_age_ms` | the age of the quote the engine's last entry was checked on, at that moment |
+| `journal_lag_ms` | the journal's write time (fsync) for the engine's records, 95th percentile of the last 100; after a journal failure (H4), the age of the engine's oldest record still waiting in the backlog |
+| `heartbeat_age_s` | seconds since the engine's last `POST /v1/heartbeat` (over 30 s is kill state 1 for that engine) |

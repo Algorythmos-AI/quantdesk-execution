@@ -94,6 +94,7 @@ class Leg:
     request: OrderRequest
     sent_at: dt.datetime
     state: S = S.PLANNED
+    acked_at: dt.datetime | None = None  # the broker's first answer to the send (the SLO order_ack_p95_ms)
     broker_id: str | None = None
     filled_qty: int = 0
     avg_price: Decimal | None = None
@@ -182,6 +183,8 @@ class Outbox:
         self._write(leg, "broker_response", reason_code="TRANSPORT_UNKNOWN")
 
     def refused(self, leg: Leg, code: str) -> None:
+        if leg.state is S.SENT:
+            leg.acked_at = leg.acked_at or self.now()  # a refusal is the broker's answer too
         leg.state = step(leg.state, S.REFUSED)
         leg.reason = code[:32]
         self._write(leg, "rejected", reason_code=leg.reason)
@@ -209,6 +212,7 @@ class Outbox:
             leg.filled_qty = o.filled_qty
             leg.avg_price = o.filled_avg_price or leg.avg_price
         if before_state is S.SENT:
+            leg.acked_at = leg.acked_at or self.now()
             self._write(leg, "broker_response", order=o)
         if delta and leg.avg_price is not None:
             ev = "fill" if leg.state is S.FILLED or leg.filled_qty >= leg.request.qty else "partial_fill"
@@ -267,6 +271,13 @@ class Outbox:
             if leg is None:
                 continue
             leg.history.append(ev)
+            if (
+                leg.state is S.SENT
+                and leg.acked_at is None
+                and ev in ("broker_response", "rejected")
+                and r.get("reason_code") != "TRANSPORT_UNKNOWN"
+            ):
+                leg.acked_at = parse_ts(r["ts"])
             if r.get("broker_order_id"):
                 leg.broker_id = r["broker_order_id"]
                 self.by_broker_id[leg.broker_id] = cid

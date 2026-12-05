@@ -22,6 +22,7 @@ from quantdesk_core.kill import KillReading
 from quantdesk_core.safety import AccountPolicy, ArmingRecord, arming_violations
 
 from quantdesk_execution.risk.limits import Limits
+from quantdesk_execution.risk.margin import margin_codes
 from quantdesk_execution.risk.sizing import Size, SizeInputs, size
 from quantdesk_execution.types import Account, Quote
 
@@ -173,6 +174,8 @@ def entry(ask: EntryAsk, ctx: EntryContext, lim: Limits) -> Decision:
             codes.append("CONCENTRATION")
         if sz.qty <= 0:
             codes.append("SIZE_ZERO")
+        else:
+            codes += margin_codes(acct, ask.option, sz.qty * ask.limit_price * mult, lim.stock_maintenance_rate)
     return Decision(tuple(dict.fromkeys(codes)), sz)
 
 

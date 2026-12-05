@@ -39,6 +39,12 @@ class Heartbeats:
     def beat(self, engine: str) -> None:
         self._last[engine] = self.monotonic()
 
+    def age_s(self, engine: str) -> float | None:
+        """Seconds since the engine's last heartbeat; None when it never beat in this process (the SLO
+        `heartbeat_age_s`)."""
+        t = self._last.get(engine)
+        return None if t is None else max(self.monotonic() - t, 0.0)
+
     def ok(self, engine: str) -> bool:
         t = self._last.get(engine)
         return t is not None and self.monotonic() - t <= self.max_age_s

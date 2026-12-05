@@ -275,6 +275,9 @@ class AlpacaBroker:
             trading_blocked=bool(a.get("trading_blocked")),
             account_blocked=bool(a.get("account_blocked")),
             status=str(a.get("status", "")),
+            regt_buying_power=_dec(a.get("regt_buying_power")),
+            maintenance_margin=_dec(a.get("maintenance_margin")),
+            last_maintenance_margin=_dec(a.get("last_maintenance_margin")),
         )
 
     def clock(self) -> BrokerClock:

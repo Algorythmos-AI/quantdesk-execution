@@ -13,6 +13,9 @@ class Limits:
     equity_fraction: Decimal = Decimal("0.25")  # one entry never commits more than this share of equity
     gap_through_factor: Decimal = Decimal(2)  # a stock stop is assumed to gap through to twice its distance
     concentration_fraction: Decimal = Decimal("0.5")  # one symbol never holds more than this share of max gross
+    # the maintenance requirement a stock entry adds, as a share of its cost (risk/margin.py). 1.0 = no loan value,
+    # the strictest case, until the owner confirms Alpaca's house rates (docs/alpaca-facts.md, "Unverified")
+    stock_maintenance_rate: Decimal = Decimal(1)
     max_quote_age_stock_s: float = 2.0
     max_quote_age_option_s: float = 5.0
     future_tolerance_s: float = 1.0  # a quote stamped later than now plus this is refused (#725)
