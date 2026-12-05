@@ -23,11 +23,24 @@ At **any** step, if what you read is not what the step says you should read:
 
 1. Console, Live page, **Kill 3 · flatten**, scope root, reason `CANARY_ABORT`. (Console unreachable: the host
    fallback in quantdesk-infra `docs/runbooks/kill-and-flatten.md`, section 2, `sudo qd-kill 3`.)
-2. Watch the position go to zero (step 5 tells you what that looks like). Not flat **5 minutes** after the kill, or
-   neither the console nor the host answers: close it by hand in the Alpaca app (kill-and-flatten.md, section 3,
-   "Manual fallback"). Sell to close with a limit near the bid; never at market, never into a halt.
+2. Watch the position go to zero (step 5 tells you what that looks like). Not flat **5 minutes** after the kill:
+   close it by hand, in this order (the manual path below). Never at market, never into a halt.
 3. Disarm (step 7), leave the kill in place, and write the incident (quantdesk-infra `docs/runbooks/incident.md`).
    Do not clear the kill or arm again until the cause is understood and the end-of-day reconcile is clean.
+
+**The manual path** (the gateway's collared sells are not filling). **Never stop the gateway first:** stopped while a
+collared sell is working, it leaves that sell working and **no stop**, since the stop is cancelled before each sell.
+
+1. **Kill 2, from the host:** `sudo qd-kill 2` (it overwrites ROOT; the console cannot lower a kill 3, it answers
+   `KILL_WOULD_LOWER`). Under kill 2 the gateway sends no more sells: its last collared sell is cancelled when its
+   10-second timeout runs out, and the stop is rested again. Working exits are cancelled; the stop is kept.
+2. **Confirm, in the Alpaca app, Orders:** after about 15 seconds, no working order on the contract except the
+   gateway's one protective stop. A sell still working: wait 15 seconds more and look again.
+3. **The hand sell:** cancel that stop, then at once sell to close with a limit near the bid. The gateway rests a
+   missing stop again on its next poll (1 to 2 seconds), so the sell can be refused for **insufficient quantity**:
+   that is the expected symptom, not a fault. Cancel the new stop and send the sell again, quickly.
+4. Host and console both unreachable: the gateway may be down or running. In the app, cancel every working order on
+   the contract (sell and stop), then sell to close; the same refusal can happen if the gateway is still running.
 
 Two rules are absolute: **no stop at the broker within 60 seconds of the fill means abort**, and the owner never
 "waits to see" with an unprotected contract.
@@ -53,13 +66,25 @@ openings, 14:45 flat on contracts expiring today).
 
 ## Step 1: write down the account's margin fields (before arming)
 
-Read from the Alpaca dashboard of the live account, and note each value or "not shown": `equity`, `buying_power`,
-`options_buying_power`, `regt_buying_power`, `maintenance_margin`, `last_maintenance_margin`. These are the six
-fields the gateway's margin check reads (`docs/alpaca-facts.md`, fact 21). Two answers matter here:
+On the host, read them through the gateway's own adapter (one read of `GET /v2/account`; it prints numbers only, no
+account number, and sends nothing):
 
-- `maintenance_margin` or `last_maintenance_margin` missing: every entry is refused `MARGIN_UNREADABLE`. Stop and ask
+```bash
+sudo qd-job execution account-fields job account-fields
+```
+
+It prints one JSON line with `equity`, `buying_power`, `options_buying_power`, `regt_buying_power`,
+`maintenance_margin` and `last_maintenance_margin`: the six fields the gateway's margin check reads
+(`docs/alpaca-facts.md`, fact 21). `null` means the broker did not send that field. Exit 1: the broker could not be
+read; try again. Write the line into the record. What matters:
+
+- `maintenance_margin` or `last_maintenance_margin` null: every entry is refused `MARGIN_UNREADABLE`. Stop and ask
   Alpaca support; do not arm.
 - `options_buying_power` below the step-2 budget: the clone's entry will be refused `SIZE_ZERO`.
+- equity below `last_maintenance_margin`: every entry is refused `MARGIN_DEFICIT` all day (a conservative rule,
+  unverified). Do not arm.
+- Run it once more while the entry is working (step 3) and compare `buying_power` / `options_buying_power`: it shows
+  whether Alpaca nets open orders out of buying power (unverified; the gateway assumes it does not).
 
 ## Step 2: arm with a US$-minimal budget
 
@@ -69,12 +94,16 @@ the step-up code.
 | Field | Canary value | Why |
 |---|---|---|
 | Account | the live account ref | |
-| Budget: `options_clone` | **B**, the smallest figure that buys one contract you accept (B = 100 × the highest ask). With US$500 equity the gateway's equity fraction (0.25) already caps one entry at US$125, an ask of 1.25 | one contract, never two |
+| Budget: `options_clone` | **B**, the smallest figure that buys one contract you accept (B = 100 × the highest ask). With US$500 equity the gateway's equity fraction (0.25) already caps one entry at US$125, an ask of 1.25. Worked example: **B = US$120** (an ask up to 1.20) | one contract, never two |
 | Budget: `gap_hunter` | leave empty | not live in this phase |
 | Per trade, per day, per week | **B** each | a long option can lose at most its premium |
-| Max positions | **1** | after the first fill every further entry is refused `MAX_POSITIONS` |
-| Max gross | **B** | |
+| Max positions | **1** | while the contract is held every further entry is refused `MAX_POSITIONS` (and step 4's kill 1 covers the time after it is sold) |
+| Max gross | **2B** (US$240 in the example) | one symbol may hold at most half of max gross (`CONCENTRATION`): with max gross B, any contract costing more than B/2 would be refused |
 | Hours | until the canary ends (ends by 16:30 ET in any case) | |
+
+These exact example values are pinned by `test_canary_arming_values_accept_the_one_contract_entry`
+(`tests/unit/test_readiness.py`): a US$500 account, one contract at 1.20, accepted. Change the table and that test
+together.
 
 **Read:** the result line says "Armed and audited" with an audit entry number; the Live page shows armed, with the
 expiry time and the budgets. Refused: the codes on the result line say why (a ceiling, a kill in force, an unexpired
@@ -87,15 +116,21 @@ Wait for the clone's first signal. Nothing to press.
 **Read:** the console's order list (Live page, working orders; Trades) shows the clone's entry. One of:
 
 - accepted, then working, then filled: go on to step 4, starting a timer at the fill;
-- refused with a code (`SIZE_ZERO`: the contract cost more than B; `MARGIN_DEFICIT` / `MARGIN_UNREADABLE`: step 1;
+- refused with a code (`SIZE_ZERO`: the contract cost more than B; `CONCENTRATION`: it cost more than half of max
+  gross, so max gross was not 2B; `MARGIN_DEFICIT` / `MARGIN_UNREADABLE`: step 1;
   any other: `docs/engine-api.md`, "Refusal codes"). A refusal sends nothing. The clone may try another contract;
 - no signal by 12:00 ET: disarm (step 7). The canary did not run; nothing to clear.
 
 A limit entry that is not filled is cancelled at its time-to-live by the gateway; that is not an abort.
 
-## Step 4: the resting stop at the broker, within the same minute
+## Step 4: kill 1 at the fill, then the resting stop at the broker, within the same minute
 
-Within **60 seconds of the fill**, in this order:
+**The moment the fill is seen: Kill 1 · no entries** (console, scope root, reason `CANARY`). Max positions 1 refuses a
+second entry only while the contract is held; if the clone sold it by itself, the account would be flat, armed and
+without a kill, and a second entry could go out. Kill 1 sends nothing and keeps the stop (#712). The kill 3 of step 5
+raises it.
+
+Then, within **60 seconds of the fill**, in this order:
 
 1. **Alpaca app, Orders:** a working **sell stop** (or stop-limit) on the same contract, quantity 1, status new or
    accepted, placed within a minute of the fill. This is the evidence; the rest only confirms it.
@@ -104,8 +139,11 @@ Within **60 seconds of the fill**, in this order:
    broker's open orders on the last poll).
 3. The order list shows the protective leg (client order id ending `-p0`) with broker status `new` or `accepted`.
 
-No stop in the app at 60 seconds: **abort** (the gateway would re-rest it and the clone closes on its own after 60 s,
-but the canary's purpose is to see it rest the first time). Note the seconds from fill to stop.
+No stop in the app at 60 seconds: **abort**. (Left alone, the gateway would rest it again on a later poll, and the
+clone closes the position itself when the gateway's engine state has reported it unprotected for 60 seconds; but
+the canary's purpose is to see the stop rest the first time.) Note the seconds from fill to stop.
+
+The position already gone (the clone exited by itself): kill 1 is in force; go to step 5 anyway and confirm flat.
 
 ## Step 5: kill 3
 
@@ -116,9 +154,11 @@ reason `CANARY`.
 
 - the result line: "Done and audited" (or "Took effect, not audited": the kill file is written; the api spooled the
   audit row and paged, so carry on and note it);
-- Alpaca app, Orders: the stop is cancelled, then a **limit** sell to close appears at the bid less 0.5 %, then 1 %,
-  then 2 %, one per gateway poll (every 1 to 2 seconds); between attempts the stop is rested again, so the contract is
-  never bare. An option is never sold at market;
+- Alpaca app, Orders: the stop is cancelled and its cancel confirmed, then a **limit** sell to close appears at the bid
+  less 0.5 %, then 1 %, then 2 %; after the 2 % rung, further sells at 2 % below the bid of the moment, one per
+  gateway poll (every 1 to 2 seconds). **While a collared sell is working there is no stop in the app**: the working,
+  marketable sell is the protection then. When a sell ends unfilled (its 10-second timeout), the stop is rested again
+  before the next one. An option is never sold at market;
 - the fill of the sell, then no working order on the contract.
 
 Not flat 5 minutes after the kill: **abort** to the Alpaca app (rule 2).
@@ -146,14 +186,18 @@ Console, Live page, **Disarm**, the live account.
 **Read:** "Disarmed and audited"; the Live page shows not armed. Disarm is one call and always allowed, kill or not.
 
 Then clear the kill, which is the owner's and needs a reason. The console has no `kill_clear` button yet (readiness
-audit); use the host fallback, which keeps the cleared file as evidence but writes no row in the api's audit:
+audit), although the api has `POST /control/kill_clear`. For this canary only, use the host fallback: the kill itself
+went through the audited api, and the clear keeps the cleared file as evidence (`control-audit/ROOT.cleared-<time>`),
+but it writes no row in the api's audit:
 
 ```bash
 sudo qd-kill clear
 sudo qd-status    # no kill in force
 ```
 
-Note in the record that this clear is not in the api audit.
+Note in the record that this clear is not in the api audit. **This is not the routine path from P5 day one:** before
+the first real session, either the console's `kill_clear` control ships, or `qd-kill clear` writes an audit row the
+api ingests.
 
 ## Step 8: the record
 

@@ -317,12 +317,24 @@ Intraday margin (plan section 4; `risk/margin.py`, `MARGIN_DEFICIT`):
 - `test_margin_deficit_sizes_options_against_options_buying_power_and_refuses_an_option_deficit`
 - `test_margin_deficit_refuses_while_the_account_is_already_in_deficit_or_below_last_closes_requirement`
 - `test_margin_fields_are_read_from_the_account_as_the_broker_names_them`
-- `test_margin_deficit_never_blocks_an_exit` (pins an absence, #712: no guard to break, so it has no red/green row)
+- `test_margin_deficit_never_blocks_an_exit` (the sell reaches the broker and fills; red when `OMS.exit` refuses an
+  exit as if margin-checked)
+- `test_margin_deficit_reserves_working_entries_so_two_back_to_back_entries_cannot_both_pass`
+- `test_account_fields_prints_the_six_margin_fields_as_numbers_only` (`python -m quantdesk_execution account-fields`)
+
+The canary's arming values (docs/runbooks/first-contract-canary.md, step 2):
+
+- `test_canary_arming_values_accept_the_one_contract_entry`
 
 SLOs in the published snapshot (`Gateway.slo`; docs/engine-api.md):
 
 - `test_slo_a_session_with_fills_publishes_non_null_slos_and_an_untouched_engine_stays_null`
 - `test_slo_the_ack_time_survives_a_restart`
+- `test_slo_an_ack_that_straddles_a_restart_is_not_counted`
+- `test_slo_a_quote_stamped_ahead_of_the_clock_is_clamped_to_zero`
+- `test_slo_a_broker_refusal_is_an_answer_and_is_timed`
+- `test_slo_journal_lag_is_the_age_of_the_oldest_backlogged_record`
+- `test_slo_quote_age_goes_null_two_minutes_after_the_last_entry_check`
 
 Documentation drift: `test_every_test_named_in_docs_tests_md_exists` (unit/test_readiness.py). Its guard is this
 file, not src/, so `scripts/red_green.py` cannot break it: it was shown red by hand by adding back the removed E8 name
