@@ -152,3 +152,18 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | G-E23 | `test_g_e23_the_internal_engine_never_trips_the_correlated_latch` | the internal engine latches (`gateway.py`) | yes | yes |
 | G-E25 | `test_g_e25_the_live_key_client_trusts_nothing_from_the_environment` | environment trusted (`broker/alpaca.py`) | yes | yes |
 | G-E26 | `test_g_e26_lease_queries_carry_a_statement_timeout` | no statement timeout (`lease/lease.py`) | yes | yes |
+| MAX_POSITIONS | `test_max_positions_refuses_an_entry_once_the_position_count_is_reached` | the position count is never checked (`risk/guard.py`) | yes | yes |
+| CONCENTRATION | `test_concentration_refuses_an_entry_above_half_of_max_gross_in_one_symbol` | one symbol may take all of max gross (`risk/guard.py`) | yes | yes |
+| ORDER_RATE | `test_order_rate_refuses_an_entry_once_the_minute_is_full` | the order rate is never checked (`risk/guard.py`) | yes | yes |
+| HEARTBEAT | `test_engine_heartbeat_lost_refuses_entries_and_cancels_only_that_engines_working_entries` | the guard ignores a lost heartbeat (`risk/guard.py`) | yes | yes |
+| HEARTBEAT | `test_engine_heartbeat_lost_refuses_entries_and_cancels_only_that_engines_working_entries` | a lost heartbeat cancels nothing (`kill/controller.py`) | yes | yes |
+| MARGIN | `test_margin_deficit_refuses_a_stock_entry_that_would_take_the_maintenance_excess_below_zero` | the order's added requirement is ignored (`risk/margin.py`) | yes | yes |
+| MARGIN | `test_margin_deficit_sizes_options_against_options_buying_power_and_refuses_an_option_deficit` | entries never meet the margin check (`risk/guard.py`) | yes | yes |
+| MARGIN | `test_margin_deficit_sizes_options_against_options_buying_power_and_refuses_an_option_deficit` | options sized on stock buying power (`risk/guard.py`) | yes | yes |
+| MARGIN | `test_margin_deficit_refuses_while_the_account_is_already_in_deficit_or_below_last_closes_requirement` | the previous close's requirement is ignored (`risk/margin.py`) | yes | yes |
+| MARGIN | `test_margin_deficit_refuses_while_the_account_is_already_in_deficit_or_below_last_closes_requirement` | a missing margin field reads as zero (`risk/margin.py`) | yes | yes |
+| MARGIN | `test_margin_fields_are_read_from_the_account_as_the_broker_names_them` | maintenance margin never read (`broker/alpaca.py`) | yes | yes |
+| SLO | `test_slo_a_session_with_fills_publishes_non_null_slos_and_an_untouched_engine_stays_null` | the snapshot publishes null SLOs (`gateway.py`) | yes | yes |
+| SLO | `test_slo_a_session_with_fills_publishes_non_null_slos_and_an_untouched_engine_stays_null` | the broker's answer is never timed (`outbox/store.py`) | yes | yes |
+| SLO | `test_slo_a_session_with_fills_publishes_non_null_slos_and_an_untouched_engine_stays_null` | the entry's quote age is not kept (`gateway.py`) | yes | yes |
+| SLO | `test_slo_the_ack_time_survives_a_restart` | the ack time is lost on a restart (`outbox/store.py`) | yes | yes |
