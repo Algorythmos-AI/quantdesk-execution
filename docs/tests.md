@@ -319,6 +319,11 @@ Intraday margin (plan section 4; `risk/margin.py`, `MARGIN_DEFICIT`):
 - `test_margin_fields_are_read_from_the_account_as_the_broker_names_them`
 - `test_margin_deficit_never_blocks_an_exit` (pins an absence, #712: no guard to break, so it has no red/green row)
 
+SLOs in the published snapshot (`Gateway.slo`; docs/engine-api.md):
+
+- `test_slo_a_session_with_fills_publishes_non_null_slos_and_an_untouched_engine_stays_null`
+- `test_slo_the_ack_time_survives_a_restart`
+
 Documentation drift: `test_every_test_named_in_docs_tests_md_exists` (unit/test_readiness.py). Its guard is this
 file, not src/, so `scripts/red_green.py` cannot break it: it was shown red by hand by adding back the removed E8 name
 (the one ending in "entitlement_disarms"), then green without it.

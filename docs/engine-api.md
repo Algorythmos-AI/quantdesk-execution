@@ -265,3 +265,15 @@ query is 400 `BAD_REQUEST`.
 | api | `POST /ingest/disarm` (a control@1 `disarm` record) | whenever execution disarms itself |
 | api | `POST /ingest/snapshot`, `/ingest/order_events` (up to 500, `intent_received.raw` holds the intent JSON), `/ingest/health` | every 60 s |
 | Alpaca `api.alpaca.markets` | REST and `wss://api.alpaca.markets/stream` | through the explicit proxy `QD_PROXY_URL` (environment proxy variables are ignored) |
+
+### The snapshot's SLO numbers (`engines[].slo`, snapshot@1)
+
+Per engine, built by `Gateway.slo` every 60 s. Each is null until there is something to measure (an engine that never
+traded in this process shows nulls, not zeros) and is clamped into the contract's range, 0 to 1e9.
+
+| Field | What it measures |
+|---|---|
+| `order_ack_p95_ms` | 95th percentile (nearest rank), over today's legs of the engine, from the outbox's `sent` record to the broker's first answer (`broker_response` or a refusal). A send whose answer was lost (`TRANSPORT_UNKNOWN`) is left out. Rebuilt from the journal on a restart |
+| `quote_age_ms` | the age of the quote the engine's last entry was checked on, at that moment |
+| `journal_lag_ms` | the journal's write time (fsync) for the engine's records, 95th percentile of the last 100; after a journal failure (H4), the age of the engine's oldest record still waiting in the backlog |
+| `heartbeat_age_s` | seconds since the engine's last `POST /v1/heartbeat` (over 30 s is kill state 1 for that engine) |
