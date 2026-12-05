@@ -1374,6 +1374,37 @@ BREAKS += [
         "maintenance margin never read",
         ('            maintenance_margin=_dec(a.get("maintenance_margin")),', "            maintenance_margin=None,"),
     ),
+    b(
+        "SLO",
+        "unit/test_readiness.py::test_slo_a_session_with_fills_publishes_non_null_slos_and_an_untouched_engine_stays_null",
+        "gateway.py",
+        "the snapshot publishes null SLOs",
+        (
+            '                    "slo": self.slo(e),',
+            '                    "slo": dict.fromkeys(("order_ack_p95_ms", "journal_lag_ms", "quote_age_ms", "heartbeat_age_s")),',
+        ),
+    ),
+    b(
+        "SLO",
+        "unit/test_readiness.py::test_slo_a_session_with_fills_publishes_non_null_slos_and_an_untouched_engine_stays_null",
+        "outbox/store.py",
+        "the broker's answer is never timed",
+        ("            leg.acked_at = leg.acked_at or self.now()\n            self._write(", "            self._write("),
+    ),
+    b(
+        "SLO",
+        "unit/test_readiness.py::test_slo_a_session_with_fills_publishes_non_null_slos_and_an_untouched_engine_stays_null",
+        "gateway.py",
+        "the entry's quote age is not kept",
+        ('            self._quote_age_ms[intent["engine"]] = ', "            _ = "),
+    ),
+    b(
+        "SLO",
+        "unit/test_readiness.py::test_slo_the_ack_time_survives_a_restart",
+        "outbox/store.py",
+        "the ack time is lost on a restart",
+        ('                leg.acked_at = parse_ts(r["ts"])', "                pass"),
+    ),
 ]
 
 

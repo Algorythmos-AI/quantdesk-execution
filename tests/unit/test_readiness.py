@@ -3,12 +3,15 @@ SLO fields of the published snapshot. Each guard test was shown red by breaking 
 
 from __future__ import annotations
 
+import datetime as dt
 import re
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 import httpx
 from pydantic import SecretStr
+from quantdesk_core import contracts
 from quantdesk_core.config import Environment
 
 from doubles.rig import OCC, Rig
@@ -169,3 +172,48 @@ def test_every_test_named_in_docs_tests_md_exists() -> None:
         re.findall(r"^def (test_[a-z0-9_]+)", "\n".join(p.read_text() for p in (root / "tests").rglob("*.py")), re.M)
     )
     assert not (named - real - files), sorted(named - real - files)
+
+
+# ---- SLOs in the published snapshot (the console's Live page) ------------------------------------------------
+def test_slo_a_session_with_fills_publishes_non_null_slos_and_an_untouched_engine_stays_null(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.gw.hb.monotonic = lambda: r.clock().timestamp()
+    place = r.b.place
+
+    def slow_place(req: Any) -> Any:
+        r.clock.t += dt.timedelta(milliseconds=120)  # the broker takes 120 ms to answer
+        return place(req)
+
+    r.b.place = slow_place  # type: ignore[method-assign]
+    r.arm()
+    r.gw.heartbeat("options_clone")
+    r.clock.sleep(4)
+    r.gw.heartbeat("gap_hunter")
+    r.entered()  # a stock entry, filled; its OTO leg protects it (the send moved the clock 120 ms)
+    r.gw.poll()
+    r.gw.heartbeat("gap_hunter")
+    doc = r.gw.snapshot_doc()
+    assert not contracts.errors("snapshot", doc)
+    slo = {e["engine"]: e["slo"] for e in doc["engines"]}
+    gh = slo["gap_hunter"]
+    assert gh["order_ack_p95_ms"] == 120.0  # sent -> the broker's answer, from the outbox's timestamps
+    assert gh["quote_age_ms"] == 100.0  # the rig's quote was 0.1 s old when the entry was checked
+    assert gh["journal_lag_ms"] is not None and gh["journal_lag_ms"] >= 0
+    assert gh["heartbeat_age_s"] == 0.0
+    oc = slo["options_clone"]  # beat 4.12 s ago, never traded: no order, quote or journal numbers
+    assert oc == {"order_ack_p95_ms": None, "journal_lag_ms": None, "quote_age_ms": None, "heartbeat_age_s": 4.12}
+
+
+def test_slo_the_ack_time_survives_a_restart(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    place = r.b.place
+
+    def slow_place(req: Any) -> Any:
+        r.clock.t += dt.timedelta(milliseconds=250)
+        return place(req)
+
+    r.b.place = slow_place  # type: ignore[method-assign]
+    r.arm()
+    r.entered()
+    r.restart()
+    assert r.gw.slo("gap_hunter")["order_ack_p95_ms"] == 250.0

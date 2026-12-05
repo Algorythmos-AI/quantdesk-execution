@@ -11,8 +11,10 @@ in `backlog`, written first when the journal recovers.
 
 from __future__ import annotations
 
+import collections
 import datetime as dt
 import json
+import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any, Final
@@ -40,6 +42,7 @@ class Journal:
         self._on_failure = on_failure
         self.healthy = True
         self.backlog: list[dict[str, Any]] = []
+        self.write_ms: dict[str, collections.deque[float]] = {}  # per engine: the last appends' write times (SLO)
         self.problems = ledger.verify_chain(path)  # "missing" for no journal (E12): never an empty, valid chain
         self.missing = self.problems == ["missing"] or not path.exists()
         self._records = self._lenient()
@@ -100,14 +103,30 @@ class Journal:
         if not self.healthy:
             self.backlog.append(dict(doc))
             raise JournalError("journal unhealthy")
+        t0 = time.monotonic()
         try:
             ledger.append(self.path, doc)
         except ledger.LedgerWriteError as e:
             self.backlog.append(dict(doc))
             self._fail(e.detail)
             raise JournalError(e.detail) from e
+        engine = doc.get("engine")
+        if isinstance(engine, str):
+            q = self.write_ms.setdefault(engine, collections.deque(maxlen=100))
+            q.append((time.monotonic() - t0) * 1000)
         self.seq += 1
         return self.seq - 1
+
+    def lag_ms(self, engine: str, now: dt.datetime) -> float | None:
+        """The SLO `journal_lag_ms` for one engine: while records of the engine wait in the backlog (the journal
+        failed, H4), the age of the oldest; otherwise the 95th percentile of its last 100 appends' write time (the
+        fsync). None before the engine's first record in this process."""
+        waiting = [d for d in self.backlog if d.get("engine") == engine and isinstance(d.get("ts"), str)]
+        if waiting:
+            oldest = min(dt.datetime.fromisoformat(str(d["ts"])) for d in waiting)
+            return max((now - oldest).total_seconds() * 1000, 0.0)
+        q = self.write_ms.get(engine)
+        return p95(list(q)) if q else None
 
     def try_recover(self) -> bool:
         """Write the backlog in order. True when the journal is healthy again (the owner re-arms; this never does)."""
@@ -130,6 +149,14 @@ class Journal:
         if not self.problems:
             return ledger.read(self.path)
         return self._lenient()
+
+
+def p95(xs: list[float]) -> float | None:
+    """Nearest-rank 95th percentile; None for no values."""
+    if not xs:
+        return None
+    s = sorted(xs)
+    return s[max(-(-len(s) * 95 // 100) - 1, 0)]
 
 
 def order_event(
