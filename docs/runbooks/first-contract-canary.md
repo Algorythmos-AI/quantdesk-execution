@@ -31,8 +31,10 @@ At **any** step, if what you read is not what the step says you should read:
 **The manual path** (the gateway's collared sells are not filling). **Never stop the gateway first:** stopped while a
 collared sell is working, it leaves that sell working and **no stop**, since the stop is cancelled before each sell.
 
-1. **Kill 2, from the host:** `sudo qd-kill 2` (it overwrites ROOT; the console cannot lower a kill 3, it answers
-   `KILL_WOULD_LOWER`). Under kill 2 the gateway sends no more sells: its last collared sell is cancelled when its
+1. **Lower the kill to 2:** Console, Live page, **Clear kill…**, scope root, reason `CANARY_MANUAL`, "Lower it to
+   kill 2" (it calls `POST /control/kill_clear` with `lower_to: 2`, audited; the plain Kill 2 button over a kill 3 is
+   refused, `KILL_WOULD_LOWER`). Console unreachable: `sudo qd-kill 2` from the host (it overwrites ROOT and writes
+   no api audit row; note that in the record). Under kill 2 the gateway sends no more sells: its last collared sell is cancelled when its
    10-second timeout runs out, and the stop is rested again. Working exits are cancelled; the stop is kept.
 2. **Confirm, in the Alpaca app, Orders:** after about 15 seconds, no working order on the contract except the
    gateway's one protective stop. A sell still working: wait 15 seconds more and look again.
@@ -185,19 +187,18 @@ Console, Live page, **Disarm**, the live account.
 
 **Read:** "Disarmed and audited"; the Live page shows not armed. Disarm is one call and always allowed, kill or not.
 
-Then clear the kill, which is the owner's and needs a reason. The console has no `kill_clear` button yet (readiness
-audit), although the api has `POST /control/kill_clear`. For this canary only, use the host fallback: the kill itself
-went through the audited api, and the clear keeps the cleared file as evidence (`control-audit/ROOT.cleared-<time>`),
-but it writes no row in the api's audit:
+Then clear the kill, which is the owner's and needs a reason: Console, Live page, **Clear kill…**, scope root, reason
+`CANARY_DONE`, "Clear it completely". It calls `POST /control/kill_clear` and the row is in the api's audit (the same
+control lowers a kill to 1 or 2 instead, with `lower_to`). **Read:** the Live page shows no kill in force.
+
+Host fallback, only when the console is unreachable (quantdesk-infra `docs/runbooks/kill-and-flatten.md`, "After any
+kill"): it keeps the cleared file as evidence (`control-audit/ROOT.cleared-<time>`) but writes no row in the api's
+audit, so note that in the record:
 
 ```bash
 sudo qd-kill clear
 sudo qd-status    # no kill in force
 ```
-
-Note in the record that this clear is not in the api audit. **This is not the routine path from P5 day one:** before
-the first real session, either the console's `kill_clear` control ships, or `qd-kill clear` writes an audit row the
-api ingests.
 
 ## Step 8: the record
 
