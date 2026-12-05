@@ -298,6 +298,16 @@ G1-G15) and of the re-review has at least one named test. Each named test was sh
 
 - `test_g15_a_contract_mismatch_disarms` (unit/test_review_fixes.py)
 
+## Readiness audit 2026-12-05 (plan section 4 guards)
+
+Guards that had code but no named test (tests in unit/test_readiness.py):
+
+- `MAX_POSITIONS`: `test_max_positions_refuses_an_entry_once_the_position_count_is_reached`
+- `CONCENTRATION`: `test_concentration_refuses_an_entry_above_half_of_max_gross_in_one_symbol`
+- `ORDER_RATE`: `test_order_rate_refuses_an_entry_once_the_minute_is_full`
+- `ENGINE_HEARTBEAT_LOST`: `test_engine_heartbeat_lost_refuses_entries_and_cancels_only_that_engines_working_entries`
+  (shown red twice: with the guard's check removed, and with the kill controller's heartbeat floor removed)
+
 ## Chaos
 
 - `test_chaos_a_crash_between_the_outbox_write_and_the_send_never_doubles_or_guesses` (chaos/test_chaos.py)

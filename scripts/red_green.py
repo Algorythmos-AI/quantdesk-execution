@@ -1288,6 +1288,44 @@ BREAKS += [
         "no statement timeout",
         ('        c.execute("SET statement_timeout = 2000")', "        pass"),
     ),
+    b(
+        "MAX_POSITIONS",
+        "unit/test_readiness.py::test_max_positions_refuses_an_entry_once_the_position_count_is_reached",
+        "risk/guard.py",
+        "the position count is never checked",
+        ("        if ctx.open_positions >= arm.max_positions:", "        if False:"),
+    ),
+    b(
+        "CONCENTRATION",
+        "unit/test_readiness.py::test_concentration_refuses_an_entry_above_half_of_max_gross_in_one_symbol",
+        "risk/guard.py",
+        "one symbol may take all of max gross",
+        ("        if sz.qty > 0 and sz.qty * ask.limit_price * mult > conc_left:", "        if False:"),
+    ),
+    b(
+        "ORDER_RATE",
+        "unit/test_readiness.py::test_order_rate_refuses_an_entry_once_the_minute_is_full",
+        "risk/guard.py",
+        "the order rate is never checked",
+        ("    if ctx.orders_last_minute >= lim.max_orders_per_minute:", "    if False:"),
+    ),
+    b(
+        "HEARTBEAT",
+        "unit/test_readiness.py::test_engine_heartbeat_lost_refuses_entries_and_cancels_only_that_engines_working_entries",
+        "risk/guard.py",
+        "the guard ignores a lost heartbeat",
+        ('(ctx.heartbeat_ok, "ENGINE_HEARTBEAT_LOST")', '(True, "ENGINE_HEARTBEAT_LOST")'),
+    ),
+    b(
+        "HEARTBEAT",
+        "unit/test_readiness.py::test_engine_heartbeat_lost_refuses_entries_and_cancels_only_that_engines_working_entries",
+        "kill/controller.py",
+        "a lost heartbeat cancels nothing",
+        (
+            "        floor = KillState.NO_ENTRIES if (market_halt or not self.hb.ok(engine)) else None",
+            "        floor = KillState.NO_ENTRIES if market_halt else None",
+        ),
+    ),
 ]
 
 
