@@ -1079,8 +1079,8 @@ BREAKS += [
         "jobs.py",
         "the morning read uses today",
         (
-            "    if deliveries.record(data_dir, prev, deliveries.from_events(events)):",
-            "    if deliveries.record(data_dir, gw.ny_date(), deliveries.from_events(events)):",
+            "    if deliveries.record(data_dir, prev, deliveries.from_events(events), deliveries.kinds(events)):",
+            "    if deliveries.record(data_dir, gw.ny_date(), deliveries.from_events(events), deliveries.kinds(events)):",
         ),
     ),
     b(
@@ -1332,8 +1332,8 @@ BREAKS += [
         "risk/margin.py",
         "the order's added requirement is ignored",
         (
-            "    if excess < 0 or acct.equity < last or excess - added < 0 or cost > bp:",
-            "    if excess < 0 or acct.equity < last or cost > bp:",
+            "    if excess < 0 or acct.equity < last or excess - added < 0 or cost + reserved_cost > bp:",
+            "    if excess < 0 or acct.equity < last or cost + reserved_cost > bp:",
         ),
     ),
     b(
@@ -1396,7 +1396,7 @@ BREAKS += [
         "unit/test_readiness.py::test_slo_a_session_with_fills_publishes_non_null_slos_and_an_untouched_engine_stays_null",
         "gateway.py",
         "the entry's quote age is not kept",
-        ('            self._quote_age_ms[intent["engine"]] = ', "            _ = "),
+        ('            self._quote_age[intent["engine"]] = ', "            _ = "),
     ),
     b(
         "SLO",
@@ -1404,6 +1404,101 @@ BREAKS += [
         "outbox/store.py",
         "the ack time is lost on a restart",
         ('                leg.acked_at = parse_ts(r["ts"])', "                pass"),
+    ),
+    b(
+        "CANARY",
+        "unit/test_readiness.py::test_canary_arming_values_accept_the_one_contract_entry",
+        "risk/limits.py",
+        "one symbol may hold less than half of max gross",
+        (
+            '    concentration_fraction: Decimal = Decimal("0.5")',
+            '    concentration_fraction: Decimal = Decimal("0.4")',
+        ),
+    ),
+    b(
+        "MARGIN",
+        "unit/test_readiness.py::test_margin_deficit_reserves_working_entries_so_two_back_to_back_entries_cannot_both_pass",
+        "gateway.py",
+        "working entries are not reserved",
+        (
+            "        reserved_req, reserved_cost = self._working_entries()",
+            "        reserved_req, reserved_cost = Decimal(0), Decimal(0)",
+        ),
+    ),
+    b(
+        "MARGIN",
+        "unit/test_readiness.py::test_margin_deficit_never_blocks_an_exit",
+        "oms/manager.py",
+        "an exit is refused as if margin-checked",
+        (
+            '        if t.state not in ("open", "exiting"):\n            return t.state == "closed"\n        if self._working_sell(t) is not None:',
+            '        if t.state not in ("open", "exiting"):\n            return t.state == "closed"\n        if kind == "exit":\n            return False\n        if self._working_sell(t) is not None:',
+        ),
+    ),
+    b(
+        "ACCT_FIELDS",
+        "unit/test_readiness.py::test_account_fields_prints_the_six_margin_fields_as_numbers_only",
+        "jobs.py",
+        "an unreadable account reported as done",
+        (
+            "    except BrokerError:\n        return FAILED\n    vals",
+            "    except BrokerError:\n        return OK\n    vals",
+        ),
+    ),
+    b(
+        "SLO",
+        "unit/test_readiness.py::test_slo_an_ack_that_straddles_a_restart_is_not_counted",
+        "outbox/store.py",
+        "a replayed SENT leg is not marked",
+        ("                leg.ack_unmeasured = True", "                pass"),
+    ),
+    b(
+        "SLO",
+        "unit/test_readiness.py::test_slo_an_ack_that_straddles_a_restart_is_not_counted",
+        "gateway.py",
+        "unmeasured acks are counted",
+        ("            and not leg.ack_unmeasured\n", ""),
+    ),
+    b(
+        "SLO",
+        "unit/test_readiness.py::test_slo_a_quote_stamped_ahead_of_the_clock_is_clamped_to_zero",
+        "gateway.py",
+        "no clamp at zero",
+        ("round(min(max(x, 0.0), 1e9), 3)", "round(min(x, 1e9), 3)"),
+    ),
+    b(
+        "SLO",
+        "unit/test_readiness.py::test_slo_a_broker_refusal_is_an_answer_and_is_timed",
+        "outbox/store.py",
+        "a refusal is not an answer",
+        (
+            "            leg.acked_at = leg.acked_at or self.now()  # a refusal is the broker's answer too",
+            "            pass",
+        ),
+    ),
+    b(
+        "SLO",
+        "unit/test_readiness.py::test_slo_journal_lag_is_the_age_of_the_oldest_backlogged_record",
+        "outbox/journal.py",
+        "the backlog is not aged",
+        ("        if waiting:", "        if False:"),
+    ),
+    b(
+        "SLO",
+        "unit/test_readiness.py::test_slo_journal_lag_is_the_age_of_the_oldest_backlogged_record",
+        "outbox/journal.py",
+        "backlogged intents not aged",
+        ('d.get("ts") or d.get("created_at")', 'd.get("ts")'),
+    ),
+    b(
+        "SLO",
+        "unit/test_readiness.py::test_slo_quote_age_goes_null_two_minutes_after_the_last_entry_check",
+        "gateway.py",
+        "a frozen quote age stays live",
+        (
+            "        if got is None or (self.now() - got[1]).total_seconds() > QUOTE_AGE_HOLD_S:",
+            "        if got is None:",
+        ),
     ),
 ]
 

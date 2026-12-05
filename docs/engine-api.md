@@ -135,7 +135,7 @@ journalled as `cancel_refused`:
 | state | `LATCH_DAY`, `LATCH_WEEK`, `LATCH_CORRELATED`, `LATCH_ENGINE`, `LEASE_NOT_HELD`, `RECONCILE_UNCLEAN`, `BROKER_VIEW_STALE`, `ACCOUNT_UNREADABLE`, `OUTCOME_UNKNOWN` (one of this engine's entries is still being resolved), `JOURNAL_FAILURE` |
 | time | `CALENDAR_NOT_COVERED`, `MARKET_CLOSED`, `OUTSIDE_ENTRY_WINDOW` (open to close minus 10 min), `EXPIRY_NO_OPENINGS` |
 | quote | `QUOTE_MISSING`, `QUOTE_STALE`, `QUOTE_FUTURE_DATED`, `QUOTE_BEFORE_OPEN`, `QUOTE_FEED_NOT_ALLOWED`, `QUOTE_NOT_USABLE`, `QUOTE_CROSSED_OR_LOCKED`, `SPREAD_TOO_WIDE`, `PRICE_COLLAR`, `HALTED` |
-| size | `SIZE_ZERO`, `MAX_POSITIONS`, `CONCENTRATION`, `ORDER_RATE`, `MARGIN_DEFICIT` (the entry would take the account's maintenance excess below zero, or it already is; options against `options_buying_power`, stocks against `buying_power`), `MARGIN_UNREADABLE` (a margin field the check needs was missing), `ALREADY_HELD`, `ENTRY_WITHOUT_PROTECTION`, `ENTRY_NOT_A_BUY` |
+| size | `SIZE_ZERO`, `MAX_POSITIONS`, `CONCENTRATION`, `ORDER_RATE`, `MARGIN_DEFICIT` (the entry, with the account's other working entries reserved, would take the maintenance excess below zero or cost more than buying power, or the excess already is below zero; options against `options_buying_power`, stocks against `buying_power`), `MARGIN_UNREADABLE` (a margin field the check needs was missing), `ALREADY_HELD`, `ENTRY_WITHOUT_PROTECTION`, `ENTRY_NOT_A_BUY` |
 | ids | `ENGINE_NOT_AUTHENTICATED`, `ENGINE_UNKNOWN`, `ACCOUNT_REF_MISMATCH`, `INTENT_NOT_TODAY`, `ID_MALFORMED`, `ID_ENGINE_MISMATCH` |
 | broker | `BROKER_REJECTED_<http status>` (resolved absent after a 4xx), `NOT_PLACED`, `SEND_FAILED` |
 
@@ -273,9 +273,9 @@ traded in this process shows nulls, not zeros) and is clamped into the contract'
 
 | Field | What it measures |
 |---|---|
-| `order_ack_p95_ms` | 95th percentile (nearest rank), over today's legs of the engine, from the outbox's `sent` record to the broker's first answer (`broker_response` or a refusal). A send whose answer was lost (`TRANSPORT_UNKNOWN`) is left out. Rebuilt from the journal on a restart |
-| `quote_age_ms` | the age of the quote the engine's last entry was checked on, at that moment |
-| `journal_lag_ms` | the journal's write time (fsync) for the engine's records, 95th percentile of the last 100; after a journal failure (H4), the age of the engine's oldest record still waiting in the backlog |
+| `order_ack_p95_ms` | 95th percentile (nearest rank), over today's legs of the engine, from the outbox's `sent` record to the broker's first answer (`broker_response` or a refusal). Left out: a send whose answer was lost (`TRANSPORT_UNKNOWN`), and a send whose answer came after a restart (`ack_unmeasured`: the gap is downtime). Rebuilt from the journal on a restart |
+| `quote_age_ms` | the age of the quote the engine's last entry was checked on, at that moment; null 120 s after that check (otherwise it would look live) |
+| `journal_lag_ms` | the journal's write time (fsync) for the engine's records, 95th percentile of the last 100; after a journal failure (H4), the age of the engine's oldest record still waiting in the backlog (an order event's `ts`, an intent's `created_at`) |
 | `heartbeat_age_s` | seconds since the engine's last `POST /v1/heartbeat` (over 30 s is kill state 1 for that engine) |
 
 ## What the snapshot carries for the console (core 0.2.0)

@@ -6,13 +6,13 @@ import json
 from collections.abc import Callable
 from decimal import Decimal
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 
 from quantdesk_core import ledger
 from quantdesk_core.errors import FailClosedError
 from quantdesk_core.hc import HealthChecks
 
-from quantdesk_execution.broker.base import Broker, TransportError
+from quantdesk_execution.broker.base import Broker, BrokerError, TransportError
 from quantdesk_execution.gateway import Gateway
 from quantdesk_execution.reconcile import deliveries, eod
 from quantdesk_execution.risk.latches import durable_write
@@ -70,6 +70,29 @@ def readiness_codes(gw: Gateway) -> list[str]:
     if cur is None or cur[0] != gw.lease.holder or not cur[2]:
         codes.append("GATEWAY_NOT_RUNNING")
     return codes
+
+
+ACCOUNT_FIELDS: Final = (
+    "equity",
+    "buying_power",
+    "options_buying_power",
+    "regt_buying_power",
+    "maintenance_margin",
+    "last_maintenance_margin",
+)
+
+
+def account_fields(broker: Broker, out: Callable[[str], object]) -> int:
+    """`python -m quantdesk_execution account-fields`: one read of `GET /v2/account` through the gateway's own adapter,
+    printed as one JSON line of the six fields the margin check reads (numbers, or null when the broker did not send
+    one). Numbers only: no account number, no status. Read-only; for the owner, before an arming (canary step 1)."""
+    try:
+        a = broker.account()
+    except BrokerError:
+        return FAILED
+    vals = {k: getattr(a, k) for k in ACCOUNT_FIELDS}
+    out(json.dumps({k: None if v is None else float(v) for k, v in vals.items()}))
+    return OK
 
 
 def arm_window_check(gw: Gateway) -> int:

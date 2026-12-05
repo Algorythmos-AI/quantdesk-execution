@@ -55,6 +55,10 @@ class EntryContext:
     holds_symbol: bool  # the account already holds this symbol or contract
     expiry_day: bool  # an option on its last trading day
     market_halt: bool  # a market-wide circuit breaker is in force (kill 1, H6)
+    # the account's working, unfilled entries (every engine): what they add to the maintenance requirement and take
+    # from buying power once they fill (risk/margin.py)
+    reserved_requirement_usd: Decimal = Decimal(0)
+    reserved_cost_usd: Decimal = Decimal(0)
     extra: Mapping[str, str] = field(default_factory=dict)
 
 
@@ -175,7 +179,14 @@ def entry(ask: EntryAsk, ctx: EntryContext, lim: Limits) -> Decision:
         if sz.qty <= 0:
             codes.append("SIZE_ZERO")
         else:
-            codes += margin_codes(acct, ask.option, sz.qty * ask.limit_price * mult, lim.stock_maintenance_rate)
+            codes += margin_codes(
+                acct,
+                ask.option,
+                sz.qty * ask.limit_price * mult,
+                lim.stock_maintenance_rate,
+                ctx.reserved_requirement_usd,
+                ctx.reserved_cost_usd,
+            )
     return Decision(tuple(dict.fromkeys(codes)), sz)
 
 

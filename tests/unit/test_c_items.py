@@ -278,7 +278,10 @@ def test_c6_the_account_is_read_fresh_for_every_entry(tmp_path: Path) -> None:
     r.arm()
     r.quotes.set("ABC", "19.99", "20.01")
     r.quotes.set("XYZ", "19.99", "20.01")
-    assert r.submit(r.intent(qty=50, max_loss=200)).detail["qty"] == 50
+    first = r.intent(qty=50, max_loss=200)
+    assert r.submit(first).detail["qty"] == 50
+    r.b.fill(r.trade(first).entry_cid, "20.00")  # filled: no longer a working entry reserved against buying power
+    r.gw.poll()
     r.b.buying_power = Decimal(60)
     assert r.submit(r.intent(symbol="XYZ", qty=50)).detail["qty"] == 3
 
