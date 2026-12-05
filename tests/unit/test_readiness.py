@@ -3,11 +3,22 @@ SLO fields of the published snapshot. Each guard test was shown red by breaking 
 
 from __future__ import annotations
 
+from decimal import Decimal
 from pathlib import Path
+
+import httpx
+from pydantic import SecretStr
+from quantdesk_core.config import Environment
 
 from doubles.rig import OCC, Rig
 from quantdesk_execution.broker import statuses
+from quantdesk_execution.broker.alpaca import AlpacaBroker
 from quantdesk_execution.risk.limits import Limits
+
+
+def broker(handler: object) -> AlpacaBroker:
+    key = SecretStr("k")
+    return AlpacaBroker(key, key, Environment.LIVE, transport=httpx.MockTransport(handler), sleep=lambda s: None)  # type: ignore[arg-type]
 
 
 # ---- account-level caps (plan section 4, "Money and risk") ----------------------------------------------------
@@ -75,3 +86,74 @@ def test_engine_heartbeat_lost_refuses_entries_and_cancels_only_that_engines_wor
     assert res.status == "refused" and "ENGINE_HEARTBEAT_LOST" in res.codes
     r.gw.heartbeat("gap_hunter")  # a beat again lets a new entry through
     assert r.submit(r.intent(symbol="QRS", qty=9)).status == "accepted"
+
+
+# ---- intraday margin (plan section 4: a deficit is refused before the send) ------------------------------------
+def test_margin_deficit_refuses_a_stock_entry_that_would_take_the_maintenance_excess_below_zero(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    r.b.maintenance_margin = r.b.equity - Decimal(150)  # $150 of maintenance excess; buying power is still ample
+    r.quotes.set("ABC", "19.99", "20.01")
+    res = r.submit(r.intent(qty=10))  # $200 of stock: the excess would go to -$50
+    assert res.status == "refused" and "MARGIN_DEFICIT" in res.codes and not r.b.placed
+    ok = r.submit(r.intent(qty=7))  # $140 fits in the $150
+    assert ok.status == "accepted" and ok.detail["qty"] == 7
+
+
+def test_margin_deficit_sizes_options_against_options_buying_power_and_refuses_an_option_deficit(
+    tmp_path: Path,
+) -> None:
+    r = Rig(tmp_path)
+    r.arm(per_trade_max_loss_usd=1000, per_day_max_loss_usd=1000, per_week_max_loss_usd=2000)
+    r.quotes.set(OCC, "1.95", "2.05")
+    r.b.options_bp = Decimal(450)  # two $200 contracts, not three; stock buying power ($200,000) is never used
+    ok = r.submit(r.intent(engine="options_clone", option=True, qty=5, limit=2.0, stop=1.0, max_loss=1000))
+    assert ok.status == "accepted" and ok.detail["qty"] == 2
+    r3 = Rig(tmp_path / "three")
+    r3.arm(per_trade_max_loss_usd=1000, per_day_max_loss_usd=1000, per_week_max_loss_usd=2000)
+    r3.quotes.set(OCC, "1.95", "2.05")
+    r3.b.maintenance_margin = r3.b.equity - Decimal(100)  # a long option has no loan value: its $200 premium counts
+    bad = r3.submit(r3.intent(engine="options_clone", option=True, qty=1, limit=2.0, stop=1.0, max_loss=1000))
+    assert bad.status == "refused" and "MARGIN_DEFICIT" in bad.codes and not r3.b.placed
+
+
+def test_margin_deficit_refuses_while_the_account_is_already_in_deficit_or_below_last_closes_requirement(
+    tmp_path: Path,
+) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    r.quotes.set("ABC", "19.99", "20.01")
+    r.b.last_maintenance_margin = r.b.equity + Decimal(1)
+    assert "MARGIN_DEFICIT" in r.submit(r.intent(qty=1)).codes
+    r.b.last_maintenance_margin, r.b.maintenance_margin = Decimal(0), r.b.equity + Decimal(1)
+    assert "MARGIN_DEFICIT" in r.submit(r.intent(qty=2)).codes
+    r.b.maintenance_margin = None  # the broker did not send it: fail closed
+    assert "MARGIN_UNREADABLE" in r.submit(r.intent(qty=3)).codes
+    assert not r.b.placed
+
+
+def test_margin_deficit_never_blocks_an_exit(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    r.entered()
+    r.b.maintenance_margin = r.b.equity + Decimal(1000)  # deep in deficit
+    r.quotes.set("ABC", "19.99", "20.01")
+    res = r.submit(r.intent("exit", qty=10, limit=19.99, stop=None, reason="TARGET"))
+    assert res.status == "accepted", res.codes
+
+
+def test_margin_fields_are_read_from_the_account_as_the_broker_names_them() -> None:
+    acct = {
+        "account_number": "LV12345678",
+        "equity": "500",
+        "last_equity": "500",
+        "buying_power": "500",
+        "regt_buying_power": "500",
+        "options_buying_power": "480",
+        "maintenance_margin": "0",
+        "last_maintenance_margin": "0",
+        "status": "ACTIVE",
+    }
+    a = broker(lambda req: httpx.Response(200, json=acct)).account()
+    assert (a.buying_power, a.regt_buying_power, a.options_buying_power) == (Decimal(500), Decimal(500), Decimal(480))
+    assert (a.maintenance_margin, a.last_maintenance_margin, a.equity) == (Decimal(0), Decimal(0), Decimal(500))

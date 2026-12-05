@@ -1326,6 +1326,47 @@ BREAKS += [
             "        floor = KillState.NO_ENTRIES if market_halt else None",
         ),
     ),
+    b(
+        "MARGIN",
+        "unit/test_readiness.py::test_margin_deficit_refuses_a_stock_entry_that_would_take_the_maintenance_excess_below_zero",
+        "risk/margin.py",
+        "the order's added requirement is ignored",
+        (
+            "    if excess < 0 or acct.equity < last or excess - added < 0 or cost > bp:",
+            "    if excess < 0 or acct.equity < last or cost > bp:",
+        ),
+    ),
+    b(
+        "MARGIN",
+        "unit/test_readiness.py::test_margin_deficit_sizes_options_against_options_buying_power_and_refuses_an_option_deficit",
+        "risk/guard.py",
+        "entries never meet the margin check",
+        ("            codes += margin_codes(", "            codes += [] and margin_codes("),
+    ),
+    b(
+        "MARGIN",
+        "unit/test_readiness.py::test_margin_deficit_sizes_options_against_options_buying_power_and_refuses_an_option_deficit",
+        "risk/guard.py",
+        "options sized on stock buying power",
+        (
+            "                buying_power=acct.options_buying_power if ask.option else acct.buying_power,",
+            "                buying_power=acct.buying_power,",
+        ),
+    ),
+    b(
+        "MARGIN",
+        "unit/test_readiness.py::test_margin_deficit_refuses_while_the_account_is_already_in_deficit_or_below_last_closes_requirement",
+        "risk/margin.py",
+        "the previous close's requirement is ignored",
+        ("    if excess < 0 or acct.equity < last or", "    if excess < 0 or"),
+    ),
+    b(
+        "MARGIN",
+        "unit/test_readiness.py::test_margin_deficit_refuses_while_the_account_is_already_in_deficit_or_below_last_closes_requirement",
+        "risk/margin.py",
+        "a missing margin field reads as zero",
+        ('        return ["MARGIN_UNREADABLE"]', "        mm, last = Decimal(0), Decimal(0)"),
+    ),
 ]
 
 
