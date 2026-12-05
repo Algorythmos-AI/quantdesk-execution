@@ -119,11 +119,12 @@ class Journal:
 
     def lag_ms(self, engine: str, now: dt.datetime) -> float | None:
         """The SLO `journal_lag_ms` for one engine: while records of the engine wait in the backlog (the journal
-        failed, H4), the age of the oldest; otherwise the 95th percentile of its last 100 appends' write time (the
+        failed, H4), the age of the oldest (an order event's `ts`, an intent's `created_at`); otherwise the 95th percentile of its last 100 appends' write time (the
         fsync). None before the engine's first record in this process."""
-        waiting = [d for d in self.backlog if d.get("engine") == engine and isinstance(d.get("ts"), str)]
+        stamps = [d.get("ts") or d.get("created_at") for d in self.backlog if d.get("engine") == engine]
+        waiting = [x for x in stamps if isinstance(x, str)]
         if waiting:
-            oldest = min(dt.datetime.fromisoformat(str(d["ts"])) for d in waiting)
+            oldest = min(dt.datetime.fromisoformat(x) for x in waiting)
             return max((now - oldest).total_seconds() * 1000, 0.0)
         q = self.write_ms.get(engine)
         return p95(list(q)) if q else None

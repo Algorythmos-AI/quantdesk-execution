@@ -5,7 +5,8 @@
     3  refused: the check ran and the answer is no (not armed-ready, a reconcile mismatch, ...)
 
 Commands: `serve` (the gateway), `init` (start the journal once), `arm-window-check` (09:20 NY), `eod-reconcile`
-(16:45 NY), `expiry-sweep` (11:55 and 14:55 NY; acts from close - 65 min), `health` (the image's HEALTHCHECK: reads
+(16:45 NY), `expiry-sweep` (11:55 and 14:55 NY; acts from close - 65 min), `account-fields` (the owner's, by hand:
+prints the six margin fields of `GET /v2/account`, numbers only), `health` (the image's HEALTHCHECK: reads
 /data/health.json).
 """
 
@@ -38,7 +39,16 @@ def _health(path: Path, max_age_s: float = 60.0, now: dt.datetime | None = None)
 
 
 def main(argv: list[str]) -> int:
-    commands = ("serve", "init", "arm-window-check", "eod-reconcile", "deliveries-read", "expiry-sweep", "health")
+    commands = (
+        "serve",
+        "init",
+        "arm-window-check",
+        "eod-reconcile",
+        "deliveries-read",
+        "expiry-sweep",
+        "account-fields",
+        "health",
+    )
     if len(argv) != 1 or argv[0] not in commands:
         sys.stderr.write("usage: python -m quantdesk_execution " + "|".join(commands) + "\n")
         return USAGE
@@ -75,6 +85,8 @@ def main(argv: list[str]) -> int:
         return jobs.deliveries_read(gw, broker, settings.paths.data)
     if argv[0] == "expiry-sweep":
         return jobs.expiry_sweep(gw)
+    if argv[0] == "account-fields":  # read-only: the six margin fields, numbers only (canary step 1)
+        return jobs.account_fields(broker, print)
     with process_lock(settings.paths.lock) as got:
         if not got:
             log("refused_to_start", codes=["GATEWAY_ALREADY_RUNNING"])

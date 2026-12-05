@@ -95,6 +95,8 @@ class Leg:
     sent_at: dt.datetime
     state: S = S.PLANNED
     acked_at: dt.datetime | None = None  # the broker's first answer to the send (the SLO order_ack_p95_ms)
+    # the send and its answer straddle a restart: the gap is downtime, not broker latency, so it is never an ack time
+    ack_unmeasured: bool = False
     broker_id: str | None = None
     filled_qty: int = 0
     avg_price: Decimal | None = None
@@ -291,6 +293,9 @@ class Outbox:
             leg.state = _replayed(leg.state, ev, r.get("reason_code"), status, leg)
             if leg.state is S.PENDING_UNRESOLVED and leg.pending_since is None:
                 leg.pending_since = parse_ts(r["ts"])
+        for leg in self.legs.values():
+            if leg.state is S.SENT and leg.acked_at is None:
+                leg.ack_unmeasured = True  # sent before the restart, answered (if ever) after it
 
 
 def _replayed(cur: S, ev: str, reason: str | None, status: str | None, leg: Leg) -> S:

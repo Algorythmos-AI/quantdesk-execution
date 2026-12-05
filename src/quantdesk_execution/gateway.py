@@ -78,6 +78,7 @@ LOCK_BUDGET_S = 5.0  # a poll or an intent never holds the gateway lock across b
 ENTITLEMENT_FAILS = 3
 ENTITLEMENT_WINDOW_S = 90.0
 SNAPSHOT_MAX_AGE_S = 30.0
+QUOTE_AGE_HOLD_S = 120.0  # the SLO quote_age_ms is published for this long after the entry check it describes
 CLOCK_EVERY_S = 30.0
 POSITION_FINDINGS = frozenset({"UNKNOWN_POSITION", "POSITION_SHORTFALL", "SHORT_POSITION"})
 
@@ -183,7 +184,8 @@ class Gateway:
         self.entries_off: set[str] = set()  # pauses that end by themselves (entitlement), unlike a disarm
         self._stream_q: collections.deque[TradeUpdate] = collections.deque()
         self.last_account: Account | None = None
-        self._quote_age_ms: dict[str, float] = {}  # per engine: the age of the quote its last entry was checked on
+        # per engine: (the age of the quote its last entry was checked on, when that check ran)
+        self._quote_age: dict[str, tuple[float, dt.datetime]] = {}
         self.resolve = resolve
         oms.opening_minute = self.in_opening_minute  # E7: wired here, so every gateway (and every test) has it
         oms.session_close = self._close_at
@@ -839,6 +841,22 @@ class Gateway:
                 self._page_once("ARRIVAL_MARK_FAILED")
         return res
 
+    def _working_entries(self) -> tuple[Decimal, Decimal]:
+        """What the account's entries that can still fill (every engine; sent, unresolved, working or partly filled)
+        will add to the maintenance requirement, and cost, once they fill. The broker's margin fields move only on
+        fills, so without this two entries sent back to back would each see the same excess (risk/margin.py)."""
+        req, cost = Decimal(0), Decimal(0)
+        for leg in self.oms.s.ob.legs.values():
+            if leg.kind != "entry" or leg.terminal or leg.state is S.ABSENT:
+                continue
+            left = max(leg.request.qty - leg.filled_qty, 0)
+            price = leg.request.limit_price or leg.request.stop_price or Decimal(0)
+            option = leg.request.asset_class is AssetClass.OPTION
+            c = left * price * (100 if option else 1)
+            cost += c
+            req += c if option else c * self.lim.stock_maintenance_rate
+        return req, cost
+
     def _symbol(self, intent: Mapping[str, Any]) -> str:
         return str(intent["occ"] if intent["asset_class"] == "option" else intent["symbol"])
 
@@ -865,7 +883,8 @@ class Gateway:
         stop = Decimal(str(prot["stop_price"]))
         q = self.quotes.quote(symbol, option)
         if q is not None:
-            self._quote_age_ms[intent["engine"]] = (self.now() - q.ts).total_seconds() * 1000
+            self._quote_age[intent["engine"]] = ((self.now() - q.ts).total_seconds() * 1000, self.now())
+        reserved_req, reserved_cost = self._working_entries()
         committed = sum(
             (
                 (t.avg_entry or t.entry_limit) * (t.held or t.qty) * t.multiplier
@@ -906,6 +925,8 @@ class Gateway:
             holds_symbol=symbol in self.positions or self.oms.find(intent["engine"], symbol) is not None,
             expiry_day=option and self._is_expiry(symbol),
             market_halt=self.market_halt,
+            reserved_requirement_usd=reserved_req,
+            reserved_cost_usd=reserved_cost,
         )
         ask = guard.EntryAsk(
             engine=intent["engine"],
@@ -1310,11 +1331,13 @@ class Gateway:
 
             order_ack_p95_ms  95th percentile, over today's legs of the engine, of sent -> the broker's first answer
                               (the outbox's `sent_at` and `acked_at`; a send whose answer was lost is left out)
-            quote_age_ms      the age of the quote the engine's last entry was checked on, at that moment
+            quote_age_ms      the age of the quote the engine's last entry was checked on, at that moment; null once
+                              that check is older than QUOTE_AGE_HOLD_S (it would look live while it is not)
             journal_lag_ms    the journal's write time for the engine's records (p95 of the last 100), or the age
                               of the oldest of them still waiting in the backlog after a journal failure
             heartbeat_age_s   seconds since the engine's last heartbeat
-        A failure here never reaches the send path: the snapshot is built from the publish loop only."""
+        Only the quote-age capture runs inside an entry (the same `now - quote.ts` the quote guard computes); everything
+        else here runs from the publish loop, which swallows its own errors and never reaches the send path."""
 
         def clamp(x: float | None) -> float | None:
             return None if x is None else round(min(max(x, 0.0), 1e9), 3)
@@ -1325,14 +1348,21 @@ class Gateway:
             for leg in self.oms.s.ob.legs.values()
             if leg.engine == engine
             and leg.acked_at is not None
+            and not leg.ack_unmeasured
             and leg.sent_at.astimezone(self.ny_now().tzinfo).date() == today
         ]
         return {
             "order_ack_p95_ms": clamp(p95(acks)),
             "journal_lag_ms": clamp(self.j.lag_ms(engine, self.now())),
-            "quote_age_ms": clamp(self._quote_age_ms.get(engine)),
+            "quote_age_ms": clamp(self._quote_age_ms(engine)),
             "heartbeat_age_s": clamp(self.hb.age_s(engine)),
         }
+
+    def _quote_age_ms(self, engine: str) -> float | None:
+        got = self._quote_age.get(engine)
+        if got is None or (self.now() - got[1]).total_seconds() > QUOTE_AGE_HOLD_S:
+            return None
+        return got[0]
 
     def new_order_events(self, limit: int = 500) -> list[dict[str, Any]]:
         """The order events journalled since the last publish (`mark_published` moves the mark)."""

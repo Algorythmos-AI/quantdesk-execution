@@ -4,14 +4,16 @@ SLO fields of the published snapshot. Each guard test was shown red by breaking 
 from __future__ import annotations
 
 import datetime as dt
+import json
 import re
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
 import httpx
+import pytest
 from pydantic import SecretStr
-from quantdesk_core import contracts
+from quantdesk_core import contracts, ledger
 from quantdesk_core.config import Environment
 
 from doubles.rig import OCC, Rig
@@ -139,11 +141,16 @@ def test_margin_deficit_refuses_while_the_account_is_already_in_deficit_or_below
 def test_margin_deficit_never_blocks_an_exit(tmp_path: Path) -> None:
     r = Rig(tmp_path)
     r.arm()
-    r.entered()
+    _, t = r.entered()
     r.b.maintenance_margin = r.b.equity + Decimal(1000)  # deep in deficit
     r.quotes.set("ABC", "19.99", "20.01")
-    res = r.submit(r.intent("exit", qty=10, limit=19.99, stop=None, reason="TARGET"))
+    r.fill_sells_when_sleeping("ABC")
+    doc = r.intent("exit", qty=10, limit=19.99, stop=None, reason="TARGET")
+    res = r.submit(doc)
     assert res.status == "accepted", res.codes
+    sells = [x for x in r.b.orders.values() if x.side == "sell" and x.type == "limit" and x.symbol == "ABC"]
+    assert sells and sells[0].status == "filled"  # the sell reached the broker and filled
+    assert t.state == "closed" and t.held == 0
 
 
 def test_margin_fields_are_read_from_the_account_as_the_broker_names_them() -> None:
@@ -217,3 +224,160 @@ def test_slo_the_ack_time_survives_a_restart(tmp_path: Path) -> None:
     r.entered()
     r.restart()
     assert r.gw.slo("gap_hunter")["order_ack_p95_ms"] == 250.0
+
+
+# ---- review of PR #4 ------------------------------------------------------------------------------------------
+# The canary's arming values (docs/runbooks/first-contract-canary.md, step 2, worked example B = US$120) must let the
+# one-contract entry through: max gross is 2B, because one symbol may hold at most half of it (CONCENTRATION).
+CANARY_B = 120
+
+
+def test_canary_arming_values_accept_the_one_contract_entry(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.b.equity = r.b.last_equity = Decimal(500)
+    r.b.buying_power = r.b.options_bp = r.b.regt_bp = Decimal(500)
+    r.b.maintenance_margin = r.b.last_maintenance_margin = Decimal(0)
+    r.arm(
+        budgets=[{"engine": "options_clone", "usd": CANARY_B}],
+        per_trade_max_loss_usd=CANARY_B,
+        per_day_max_loss_usd=CANARY_B,
+        per_week_max_loss_usd=CANARY_B,
+        max_positions=1,
+        max_gross_usd=2 * CANARY_B,
+    )
+    r.quotes.set(OCC, "1.15", "1.20")
+    doc = r.intent(engine="options_clone", option=True, qty=1, limit=1.20, stop=0.60, max_loss=CANARY_B)
+    res = r.submit(doc)
+    assert res.status == "accepted" and res.detail["qty"] == 1, res.codes
+
+
+def test_margin_deficit_reserves_working_entries_so_two_back_to_back_entries_cannot_both_pass(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    r.b.maintenance_margin = r.b.equity - Decimal(300)  # $300 of excess; each $200 entry fits alone, the pair does not
+    r.quotes.set("ABC", "19.99", "20.01")
+    r.quotes.set("XYZ", "19.99", "20.01")
+    assert r.submit(r.intent(symbol="ABC", qty=10)).status == "accepted"  # working, unfilled: the account has not moved
+    res = r.submit(r.intent(symbol="XYZ", qty=10))
+    assert res.status == "refused" and "MARGIN_DEFICIT" in res.codes
+    assert not any(x.symbol == "XYZ" for x in r.b.orders.values())
+
+
+def test_account_fields_prints_the_six_margin_fields_as_numbers_only() -> None:
+    from quantdesk_execution import jobs
+
+    acct = {
+        "account_number": "LV12345678",
+        "equity": "500.5",
+        "last_equity": "500",
+        "buying_power": "500",
+        "regt_buying_power": "0",
+        "options_buying_power": "480",
+        "maintenance_margin": "0",
+        "status": "ACTIVE",
+    }
+    lines: list[str] = []
+    assert jobs.account_fields(broker(lambda req: httpx.Response(200, json=acct)), lines.append) == jobs.OK
+    assert len(lines) == 1 and "LV12345678" not in lines[0] and "ACTIVE" not in lines[0]
+    assert json.loads(lines[0]) == {
+        "equity": 500.5,
+        "buying_power": 500.0,
+        "options_buying_power": 480.0,
+        "regt_buying_power": 0.0,
+        "maintenance_margin": 0.0,
+        "last_maintenance_margin": None,  # not sent: shown as null, and the margin check would refuse
+    }
+    assert jobs.account_fields(broker(lambda req: httpx.Response(500, json={})), lines.append) == jobs.FAILED
+    assert len(lines) == 1
+
+
+class _Crash(BaseException):
+    """The process dies right after the broker took the order, before its answer was journalled."""
+
+
+def test_slo_an_ack_that_straddles_a_restart_is_not_counted(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    place = r.b.place
+
+    def place_then_die(req: Any) -> Any:
+        place(req)
+        raise _Crash
+
+    r.b.place = place_then_die  # type: ignore[method-assign]
+    r.quotes.set("ABC", "19.99", "20.01")
+    try:
+        r.submit(r.intent())
+    except _Crash:
+        pass
+    r.b.place = place  # type: ignore[method-assign]
+    r.restart()
+    r.clock.sleep(300)  # five minutes down
+    r.beat()
+    r.gw.poll()
+    r.gw.poll()
+    legs = [x for x in r.outbox.legs.values() if x.kind == "entry"]
+    assert legs and legs[0].acked_at is not None and legs[0].ack_unmeasured  # answered, but after the restart
+    assert r.gw.slo("gap_hunter")["order_ack_p95_ms"] is None  # downtime is not broker latency
+
+
+def test_slo_a_quote_stamped_ahead_of_the_clock_is_clamped_to_zero(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    r.quotes.set("ABC", "19.99", "20.01", ts=r.clock() + dt.timedelta(milliseconds=500))  # within the 1 s tolerance
+    r.submit(r.intent())
+    doc = r.gw.snapshot_doc()
+    assert not contracts.errors("snapshot", doc)
+    assert r.gw.slo("gap_hunter")["quote_age_ms"] == 0.0
+
+
+def test_slo_a_broker_refusal_is_an_answer_and_is_timed(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    r.entered()
+    place = r.b.place
+
+    def slow_sells(req: Any) -> Any:
+        if req.side == "sell":
+            r.clock.t += dt.timedelta(milliseconds=300)
+        return place(req)
+
+    r.b.place = slow_sells  # type: ignore[method-assign]
+    r.b.refuse_all_sells = True
+    r.quotes.set("ABC", "19.99", "20.01")
+    r.submit(r.intent("exit", qty=10, limit=19.99, stop=None, reason="TARGET"))
+    refused = [x for x in r.outbox.legs.values() if x.state.value == "refused"]
+    assert refused and all(x.acked_at is not None for x in refused)
+    assert r.gw.slo("gap_hunter")["order_ack_p95_ms"] == 300.0
+
+
+def test_slo_journal_lag_is_the_age_of_the_oldest_backlogged_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    r.entered()
+
+    def boom(path: Path, rec: object) -> str:
+        raise ledger.LedgerWriteError("write failed (OSError)")
+
+    monkeypatch.setattr(ledger, "append", boom)
+    r.fill_sells_when_sleeping("ABC")
+    r.quotes.set("ABC", "19.99", "20.01")
+    r.submit(r.intent("exit", qty=10, limit=19.99, stop=None))  # its order events wait in the backlog
+    r.quotes.set(OCC, "1.95", "2.05")
+    r.submit(r.intent(engine="options_clone", option=True, qty=1, limit=2.0, stop=1.0))  # refused: only its intent
+    r.clock.sleep(7)
+    slo = {e: r.gw.slo(e)["journal_lag_ms"] for e in ("gap_hunter", "options_clone")}
+    assert slo["gap_hunter"] is not None and slo["gap_hunter"] >= 7000
+    assert slo["options_clone"] is not None and slo["options_clone"] >= 7000
+
+
+def test_slo_quote_age_goes_null_two_minutes_after_the_last_entry_check(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    r.entered()
+    r.clock.sleep(100)
+    assert r.gw.slo("gap_hunter")["quote_age_ms"] == 100.0
+    r.clock.sleep(21)
+    assert r.gw.slo("gap_hunter")["quote_age_ms"] is None
