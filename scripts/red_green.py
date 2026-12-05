@@ -1079,8 +1079,8 @@ BREAKS += [
         "jobs.py",
         "the morning read uses today",
         (
-            "    if deliveries.record(data_dir, prev, deliveries.from_events(events)):",
-            "    if deliveries.record(data_dir, gw.ny_date(), deliveries.from_events(events)):",
+            "    if deliveries.record(data_dir, prev, deliveries.from_events(events), deliveries.kinds(events)):",
+            "    if deliveries.record(data_dir, gw.ny_date(), deliveries.from_events(events), deliveries.kinds(events)):",
         ),
     ),
     b(
