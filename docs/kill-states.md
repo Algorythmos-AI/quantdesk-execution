@@ -46,6 +46,9 @@ holder id is the host name, the process id and a random suffix, new for every pr
 **Entries off, not a disarm.** Three failed market-data entitlement reads over at least 90 s (`ENTITLEMENT_LOST`), or a
 pager that cannot deliver (`PAGE_LOST`, core's `Pager.check()` before every entry), stop entries only. They are not
 kill states and not disarms: exits and stops carry on, and entries resume by themselves once the cause clears.
+Lost data entitlement was listed as a disarm in plan section 4; since re-review E8 it is entries-off, by design: the
+entitlement probe can fail for reasons that pass (a market-data restart), and a disarm would end the session for the
+day. The named test is `test_e8_three_failed_entitlement_reads_turn_entries_off_and_a_good_read_turns_them_on`.
 
 **What a kill never does:** block an exit, a stop or a flatten (#712); clear itself (only the owner clears, with a
 reason code, through the api); adopt or sell a position the gateway did not open (C5).

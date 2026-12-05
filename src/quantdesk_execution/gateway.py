@@ -7,8 +7,13 @@ Arming (plan section 4). The owner's arm record is read from quantdesk-api (`GET
 pre-arm check passes: the journal chain verifies, no end-of-day reconcile block exists, the vendored contracts match
 their lock and core's, the lease is held, reconciliation is clean, the calendar covers today, and the broker account
 is the one the record names. Each later poll re-checks the account and the window. Any of these DISARMS for the rest
-of the session: a latch, a journal failure, a reconcile mismatch, clock skew over 2 s, lost data entitlement, a
-contract-hash mismatch. Disarmed means close and cancel only; exits and protection carry on.
+of the session: a latch, a journal failure, a reconcile mismatch, clock skew over 2 s, a contract-hash mismatch.
+Disarmed means close and cancel only; exits and protection carry on.
+
+Lost data entitlement is NOT a disarm (re-review E8, deliberate; plan section 4 still says it is): three failed
+market-data entitlement reads over at least 90 s turn entries OFF (`ENTITLEMENT_LOST`, paged), exits and protection
+carry on, and the next good read turns entries back on without the owner (`_entitlement`). A lost pager is the same
+(`PAGE_LOST`).
 """
 
 from __future__ import annotations

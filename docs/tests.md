@@ -215,7 +215,8 @@ G1-G15) and of the re-review has at least one named test. Each named test was sh
 
 ## Review E8
 
-- `test_e8_lost_data_entitlement_disarms` (unit/test_review_fixes.py)
+- `test_e8_three_failed_entitlement_reads_turn_entries_off_and_a_good_read_turns_them_on` (unit/test_review_fixes.py):
+  lost data entitlement turns entries off (`ENTITLEMENT_LOST`); it is not a disarm
 
 ## Review E9
 
@@ -236,11 +237,13 @@ G1-G15) and of the re-review has at least one named test. Each named test was sh
 
 ## Review E13
 
-- `test_e13_a_stop_limit_crossed_and_unfilled_for_10_s_is_closed_with_a_collared_limit` (unit/test_review_fixes.py)
+- `test_e13_a_stop_limit_traded_through_and_unfilled_for_10_s_is_replaced_by_a_plain_stop` (unit/test_review_fixes.py)
+- `test_e13_stocks_protect_with_a_plain_stop_by_default` (unit/test_review_fixes.py)
 
 ## Review E14
 
-- `test_e14_an_exercise_delivery_is_known_paged_and_closed_in_the_next_session` (unit/test_review_fixes.py)
+- `test_e14_the_0700_read_finds_the_previous_sessions_deliveries` (unit/test_review_fixes.py)
+- `test_e14_a_delivery_is_protected_and_closed_only_on_the_owners_request` (unit/test_review_fixes.py)
 
 ## Review E16
 
@@ -315,6 +318,10 @@ Intraday margin (plan section 4; `risk/margin.py`, `MARGIN_DEFICIT`):
 - `test_margin_deficit_refuses_while_the_account_is_already_in_deficit_or_below_last_closes_requirement`
 - `test_margin_fields_are_read_from_the_account_as_the_broker_names_them`
 - `test_margin_deficit_never_blocks_an_exit` (pins an absence, #712: no guard to break, so it has no red/green row)
+
+Documentation drift: `test_every_test_named_in_docs_tests_md_exists` (unit/test_readiness.py). Its guard is this
+file, not src/, so `scripts/red_green.py` cannot break it: it was shown red by hand by adding back the removed E8 name
+(the one ending in "entitlement_disarms"), then green without it.
 
 ## Chaos
 
@@ -391,6 +398,10 @@ unit/test_rereview.py unless noted; E4, E8, E13 and E14 also in unit/test_review
 
 - `test_a3_protect_at_an_unchanged_level_is_already_protected`
 
+### Re-review A (exits re-posted)
+
+- `test_a_an_exit_refused_for_a_passing_reason_goes_out_when_re_posted`
+
 ### Re-review A4
 
 - `test_a4_an_exit_with_reason_dne_expiry_sends_do_not_exercise`
@@ -417,6 +428,10 @@ unit/test_rereview.py unless noted; E4, E8, E13 and E14 also in unit/test_review
 ### Re-review B (d)
 
 - `test_bd_a_stale_view_never_sells_what_a_fresh_read_says_is_gone`
+
+### Re-review B (d), exits
+
+- `test_bd_an_exit_racing_a_stop_fill_closes_the_trade_and_pages_no_shortfall`
 
 ### Re-review B (e)
 
@@ -453,6 +468,10 @@ unit/test_rereview.py unless noted; E4, E8, E13 and E14 also in unit/test_review
 
 - `test_g_e3_a_view_older_than_30_s_is_never_used`
 - `test_g_e3_the_resolver_looks_up_at_most_5_legs_a_minute`
+
+### Re-review guard E5
+
+- `test_g_e5_a_lookup_never_takes_an_order_with_other_terms_as_evidence`
 
 ### Re-review guard E8
 

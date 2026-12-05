@@ -3,6 +3,7 @@ SLO fields of the published snapshot. Each guard test was shown red by breaking 
 
 from __future__ import annotations
 
+import re
 from decimal import Decimal
 from pathlib import Path
 
@@ -157,3 +158,14 @@ def test_margin_fields_are_read_from_the_account_as_the_broker_names_them() -> N
     a = broker(lambda req: httpx.Response(200, json=acct)).account()
     assert (a.buying_power, a.regt_buying_power, a.options_buying_power) == (Decimal(500), Decimal(500), Decimal(480))
     assert (a.maintenance_margin, a.last_maintenance_margin, a.equity) == (Decimal(0), Decimal(0), Decimal(500))
+
+
+# ---- documentation drift -------------------------------------------------------------------------------------
+def test_every_test_named_in_docs_tests_md_exists() -> None:
+    root = Path(__file__).resolve().parents[2]
+    files = {p.stem for p in (root / "tests").rglob("test_*.py")}
+    named = set(re.findall(r"`(test_[a-z0-9_]+)`", (root / "docs" / "tests.md").read_text(encoding="utf-8")))
+    real = set(
+        re.findall(r"^def (test_[a-z0-9_]+)", "\n".join(p.read_text() for p in (root / "tests").rglob("*.py")), re.M)
+    )
+    assert not (named - real - files), sorted(named - real - files)
