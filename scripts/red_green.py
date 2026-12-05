@@ -33,6 +33,7 @@ def b(item: str, test: str, file: str, what: str, *edits: tuple[str, str]) -> Br
 
 
 C, H, M, P = "unit/test_c_items.py", "unit/test_h_items.py", "unit/test_m_items.py", "unit/test_pr_rules.py"
+L = "unit/test_live_path_loopholes.py"
 BREAKS: list[Break] = [
     b(
         "C1",
@@ -371,7 +372,7 @@ BREAKS: list[Break] = [
         "gateway.py",
         "no 14:45 flatten",
         (
-            '                self.oms.flatten(t, "EXPIRY_FLAT", self.positions, self.open_orders)',
+            '                self.oms.flatten_isolated(t, "EXPIRY_FLAT", self.positions, self.open_orders)',
             "                pass",
         ),
     ),
@@ -686,8 +687,8 @@ BREAKS += [
         "oms/manager.py",
         "the deferral has no bound",
         (
-            "            late = self.now() - since >= FLATTEN_WAIT or (close is not None and self.now() >= close - LAST_CALL)",
-            "            late = False",
+            "            late = since is not None and (",
+            "            late = False and (",
         ),
     ),
     b(
@@ -695,7 +696,10 @@ BREAKS += [
         f"{R}::test_e6_a_positive_halt_is_waited_out_whatever_the_time",
         "oms/manager.py",
         "a halt is sold into",
-        ("            if q is not None or not late:", "            if not late:"),
+        (
+            "            since = dt.datetime.fromisoformat(t.halt_unknown_since) if unknown else None",
+            "            since = dt.datetime.fromisoformat(t.flatten_deferred_since)",
+        ),
         (
             '        if q is not None and q.halted:\n            self.note(t, "EXIT_DEFERRED_HALT")',
             '        if False:\n            self.note(t, "EXIT_DEFERRED_HALT")',
@@ -830,7 +834,7 @@ BREAKS += [
         "gateway.py",
         "no session-end flatten",
         (
-            '                self.oms.flatten(t, "SESSION_END", self.positions, self.open_orders)',
+            '                self.oms.flatten_isolated(t, "SESSION_END", self.positions, self.open_orders)',
             "                pass",
         ),
     ),
@@ -1499,6 +1503,228 @@ BREAKS += [
             "        if got is None or (self.now() - got[1]).total_seconds() > QUOTE_AGE_HOLD_S:",
             "        if got is None:",
         ),
+    ),
+    # ---- live-path loopholes review 2026-12-06 (F1-F5) -----------------------------------------------------------
+    b(
+        "F1",
+        f"{L}::test_f1_flatten_unknown_halt_bounded_five_minutes",
+        "oms/manager.py",
+        "an unknown halt state with a quote waits forever",
+        ('        unknown = q is None or q.halt_state == "unknown"', "        unknown = q is None"),
+    ),
+    b(
+        "F1",
+        f"{L}::test_f1_flatten_unknown_halt_bounded_five_minutes",
+        "oms/manager.py",
+        "the exit re-check blocks the bounded flatten",
+        ("            q = replace(q, halted=False)", "            pass"),
+    ),
+    b(
+        "F1",
+        f"{L}::test_f1_a_confirmed_halt_still_blocks_the_flatten_past_the_bound",
+        "oms/manager.py",
+        "a positive halt is bounded too",
+        (
+            "            since = dt.datetime.fromisoformat(t.halt_unknown_since) if unknown else None",
+            "            since = dt.datetime.fromisoformat(t.flatten_deferred_since)",
+        ),
+        (
+            '        if halt_unknown_ok and q is not None and q.halt_state == "unknown":',
+            "        if halt_unknown_ok and q is not None:",
+        ),
+    ),
+    b(
+        "F1",
+        f"{L}::test_f1_an_engine_exit_on_an_unknown_halt_state_still_defers",
+        "oms/manager.py",
+        "an engine exit passes an unknown halt state",
+        (
+            '        if halt_unknown_ok and q is not None and q.halt_state == "unknown":',
+            '        if q is not None and q.halt_state == "unknown":',
+        ),
+    ),
+    b(
+        "F1",
+        f"{L}::test_f1_a_confirmed_halt_never_counts_toward_the_unknown_bound",
+        "oms/manager.py",
+        "the bound runs from the first deferral of any kind",
+        (
+            "            since = dt.datetime.fromisoformat(t.halt_unknown_since) if unknown else None",
+            "            since = dt.datetime.fromisoformat(t.flatten_deferred_since) if unknown else None",
+        ),
+    ),
+    b(
+        "F1",
+        f"{L}::test_f1_stock_flatten_past_the_collars_stays_on_limits_while_unknown",
+        "oms/manager.py",
+        "the ladder escalates to a market order while unknown",
+        ("        if n < len(collars) or t.option or halt_unknown_ok:", "        if n < len(collars) or t.option:"),
+    ),
+    b(
+        "F1",
+        f"{L}::test_f1_stock_flatten_past_the_collars_stays_on_limits_while_unknown",
+        "oms/manager.py",
+        "no page when the ladder runs out",
+        ('            self.note_once(t, "FLATTEN_LADDER_EXHAUSTED", note_every=True)', "            pass"),
+    ),
+    b(
+        "F1",
+        f"{L}::test_f1_a_confirmed_halt_with_a_zero_bid_never_counts_toward_the_unknown_bound",
+        "oms/manager.py",
+        "a halted zero bid counts as unknown",
+        (
+            '        if q is not None and q.halt_state != "halted" and (not q.bid.is_finite() or q.bid <= 0):',
+            "        if q is not None and (not q.bid.is_finite() or q.bid <= 0):",
+        ),
+    ),
+    b(
+        "F1",
+        f"{L}::test_f1_unknown_halt_with_a_zero_bid_closes_on_the_broker_mark_after_the_bound",
+        "oms/manager.py",
+        "the broker-mark close defers on an unknown state forever",
+        (
+            "                halt_unknown_ok=True,\n            )",
+            "                halt_unknown_ok=False,\n            )",
+        ),
+    ),
+    b(
+        "F2",
+        f"{L}::test_f2_flatten_no_bid_is_no_quote_never_sold_and_paged_once",
+        "oms/manager.py",
+        "a zero bid is sold off",
+        (
+            '        if q is not None and q.halt_state != "halted" and (not q.bid.is_finite() or q.bid <= 0):',
+            "        if False:",
+        ),
+    ),
+    b(
+        "F2",
+        f"{L}::test_f2_flatten_no_bid_is_no_quote_never_sold_and_paged_once",
+        "oms/manager.py",
+        "no bid is paged and journalled every poll",
+        ("        first = not any(n[1:2] == [code] for n in t.notes)", "        first = True"),
+    ),
+    b(
+        "F2",
+        f"{L}::test_f2_an_engine_exit_without_a_limit_on_a_zero_bid_is_refused_exit_no_bid",
+        "oms/manager.py",
+        "an exit is priced off a zero bid",
+        (
+            '                self.note_once(t, "EXIT_NO_BID", note_every=True)  # no bid: nothing to collar off, nothing is sent\n                return False\n',
+            "",
+        ),
+    ),
+    b(
+        "F2",
+        f"{L}::test_f2_a_delivery_close_on_a_zero_bid_is_refused_exit_no_bid",
+        "gateway.py",
+        "a delivery is closed off a zero bid",
+        ('                self.oms.note_once(t, "EXIT_NO_BID", note_every=True)', "                pass"),
+        ("                return\n            qty = min(", "                qty = 0\n            qty = min("),
+    ),
+    b(
+        "F2",
+        f"{L}::test_f2_a_flatten_failure_pages_its_own_code_when_it_has_one",
+        "oms/manager.py",
+        "the failure's cause is hidden",
+        (
+            '            code = c if isinstance(c, str) and c else "FLATTEN_FAILED"',
+            '            code = "FLATTEN_FAILED"',
+        ),
+    ),
+    b(
+        "F2",
+        f"{L}::test_f2_one_trades_flatten_failure_never_stops_the_poll",
+        "kill/controller.py",
+        "one trade's failure aborts the poll",
+        ('self.oms.flatten_isolated(t, "KILL_3"', 'self.oms.flatten(t, "KILL_3"'),
+    ),
+    b(
+        "F3",
+        f"{L}::test_f3_dne_sweep_retries_a_failed_positions_read",
+        "gateway.py",
+        "the sweep is done after one failed read",
+        (
+            "        elif (self.now() - self._dne_first[1]).total_seconds() >= DNE_RETRY_WINDOW_S:",
+            "        else:",
+        ),
+    ),
+    b(
+        "F3",
+        f"{L}::test_f3_a_stale_broker_view_never_skips_the_dne_sweep",
+        "gateway.py",
+        "a stale view skips the sweep",
+        ("            self._dne_rules()  # F3", "            pass  # F3"),
+        (
+            "                self._expiry_rules()\n",
+            "                self._expiry_rules()\n                self._dne_rules()\n",
+        ),
+    ),
+    b(
+        "F3",
+        f"{L}::test_f3_dne_sweep_failed_pages_after_the_bound",
+        "gateway.py",
+        "no page when the retries run out",
+        ('            self._page_once("DNE_SWEEP_FAILED")', "            pass"),
+    ),
+    b(
+        "F3",
+        f"{L}::test_f3_the_backstop_job_retries_with_backoff_then_sends",
+        "jobs.py",
+        "the job tries once",
+        ("    for wait in DNE_RETRY_S:", "    for wait in ():"),
+    ),
+    b(
+        "F3",
+        f"{L}::test_f3_the_backstop_job_fails_loudly_when_every_try_fails",
+        "jobs.py",
+        "the job exits quietly",
+        ('        gw.page("DNE_SWEEP_FAILED")\n        return FAILED', "        return OK"),
+    ),
+    b(
+        "F4",
+        f"{L}::test_f4_broker_rejected_entry_is_coded_counted_and_paged_once_per_class",
+        "gateway.py",
+        "a broker refusal of an entry is neither coded, counted nor paged",
+        ('            if leg is not None and codes[0].startswith("BROKER_REJECTED_"):', "            if False:"),
+    ),
+    b(
+        "F4",
+        f"{L}::test_f4_broker_rejected_entry_is_coded_counted_and_paged_once_per_class",
+        "oms/sender.py",
+        "the refusal's class is lost",
+        ('    if e.status == 403 and "buying power" in str(e).lower():', "    if False:"),
+    ),
+    b(
+        "F5",
+        f"{L}::test_f5_arming_is_refused_unless_the_account_facts_hold",
+        "gateway.py",
+        "arming ignores the account facts",
+        ("        codes += guard.account_fact_codes(account, self.lim)  # F5", "        pass"),
+    ),
+    b(
+        "F5",
+        f"{L}::test_f5_an_entry_is_refused_once_the_account_facts_change",
+        "risk/guard.py",
+        "an entry ignores the account facts",
+        ("        codes += account_fact_codes(acct, lim)", "        pass"),
+    ),
+    b(
+        "F5",
+        f"{L}::test_f5_account_facts_are_parsed_by_their_alpaca_names_and_missing_ones_stay_none",
+        "broker/alpaca.py",
+        "a missing shorting flag reads as off",
+        (
+            '            shorting_enabled=a["shorting_enabled"] if isinstance(a.get("shorting_enabled"), bool) else None,',
+            '            shorting_enabled=bool(a.get("shorting_enabled")),',
+        ),
+    ),
+    b(
+        "F5",
+        f"{L}::test_f5_readiness_names_the_account_facts_mismatch",
+        "jobs.py",
+        "readiness ignores the account facts",
+        ("    codes += account_fact_codes(acct, gw.lim)  # F5", "    pass"),
     ),
 ]
 

@@ -125,12 +125,21 @@ def test_bb_no_market_order_while_the_halt_state_is_only_unknown(tmp_path: Path)
     _, t = r.entered()
     r.quotes.set("ABC", "19.99", "20.01", halt_state="unknown")
     r.kill(3)
-    for _ in range(6):
+    for _ in range(4):
         r.clock.sleep(61)
         r.beat()
         r.gw.poll()
+    # inside the 5-minute bound nothing is sold and the stop stays
     assert not [o for o in r.b.orders.values() if o.type in ("market", "limit") and o.side == "sell"]
     assert t.state == "open" and r.b.orders[t.stop_broker_id].status == "new"
+    # F1 (live-path review 2026-12-06): after the bound, collared limits every poll, but never a market order
+    for _ in range(8):
+        r.clock.sleep(61)
+        r.beat()
+        r.gw.poll()
+    assert [o for o in r.b.orders.values() if o.type == "limit" and o.side == "sell"]
+    assert not [o for o in r.b.orders.values() if o.type == "market"]
+    assert not any(n[1] == "MARKET_REFUSED" for n in t.notes)  # pinned directly, not through exit() refusing
 
 
 def test_bb_repeated_sell_refusals_page_once_and_stop(tmp_path: Path) -> None:

@@ -106,7 +106,8 @@ once, before the sell (the 14:55 sweep is the backstop).
 
 **Expiry day (options).** Times are measured back from the session close: no openings at close−90 min, flat at
 close−75, do-not-exercise at close−65. A 16:00 close gives 14:30, 14:45, 14:55; a 13:00 half day gives 11:30, 11:45,
-11:55.
+11:55. A failed positions read in the DNE sweep is tried again for 2 minutes (the gateway on every poll, the backstop
+job 5 times with backoff); then `DNE_SWEEP_FAILED` is paged and the owner sends the DNE in the broker's app (F3).
 
 A trade is found by `(engine, symbol)` for stocks and `(engine, occ)` for options; `NO_TRADE` when there is none.
 
@@ -129,7 +130,7 @@ journalled as `cancel_refused`:
 
 | Family | Codes |
 |---|---|
-| arming | `NOT_ARMED`, `ARM_NOT_STARTED`, `ARM_EXPIRED`, `ENV_MISMATCH`, `ACCOUNT_*`, `DISARMED_<reason>` (`LATCH`, `JOURNAL_FAILURE`, `RECONCILE_MISMATCH`, `CLOCK_SKEW`, `CONTRACT_MISMATCH`, `ARM_SOURCE_UNREACHABLE`) |
+| arming | `NOT_ARMED`, `ARM_NOT_STARTED`, `ARM_EXPIRED`, `ENV_MISMATCH`, `ACCOUNT_*` (`ACCOUNT_FACTS_MISMATCH`: the account is not `multiplier` "1", `shorting_enabled` false and options level 2 or more; refused at arming too, F5), `DISARMED_<reason>` (`LATCH`, `JOURNAL_FAILURE`, `RECONCILE_MISMATCH`, `CLOCK_SKEW`, `CONTRACT_MISMATCH`, `ARM_SOURCE_UNREACHABLE`) |
 | entries off (end by themselves, not a disarm) | `ENTITLEMENT_LOST` (three failed entitlement reads over at least 90 s; the next good read turns entries back on), `PAGE_LOST` (the pager cannot deliver; entries resume once it can) |
 | kill | `KILL_1`, `KILL_2`, `KILL_3`, `KILL_UNREADABLE`, `MARKET_WIDE_HALT`, `ENGINE_HEARTBEAT_LOST` |
 | state | `LATCH_DAY`, `LATCH_WEEK`, `LATCH_CORRELATED`, `LATCH_ENGINE`, `LEASE_NOT_HELD`, `RECONCILE_UNCLEAN`, `BROKER_VIEW_STALE`, `ACCOUNT_UNREADABLE`, `OUTCOME_UNKNOWN` (one of this engine's entries is still being resolved), `JOURNAL_FAILURE` |
@@ -137,7 +138,7 @@ journalled as `cancel_refused`:
 | quote | `QUOTE_MISSING`, `QUOTE_STALE`, `QUOTE_FUTURE_DATED`, `QUOTE_BEFORE_OPEN`, `QUOTE_FEED_NOT_ALLOWED`, `QUOTE_NOT_USABLE`, `QUOTE_CROSSED_OR_LOCKED`, `SPREAD_TOO_WIDE`, `PRICE_COLLAR`, `HALTED` |
 | size | `SIZE_ZERO`, `MAX_POSITIONS`, `CONCENTRATION`, `ORDER_RATE`, `MARGIN_DEFICIT` (the entry, with the account's other working entries reserved, would take the maintenance excess below zero or cost more than buying power, or the excess already is below zero; options against `options_buying_power`, stocks against `buying_power`), `MARGIN_UNREADABLE` (a margin field the check needs was missing), `ALREADY_HELD`, `ENTRY_WITHOUT_PROTECTION`, `ENTRY_NOT_A_BUY` |
 | ids | `ENGINE_NOT_AUTHENTICATED`, `ENGINE_UNKNOWN`, `ACCOUNT_REF_MISMATCH`, `INTENT_NOT_TODAY`, `ID_MALFORMED`, `ID_ENGINE_MISMATCH` |
-| broker | `BROKER_REJECTED_<http status>` (resolved absent after a 4xx), `NOT_PLACED`, `SEND_FAILED` |
+| broker | `BROKER_REJECTED_<http status>` (resolved absent after a 4xx; with it `BROKER_REJECTED_ENTRY` and `BROKER_REJECTED_ENTRY_<class>`, class `FUNDS` (a 403 on buying power), `403`, `422` or `OTHER`: counted in `broker_rejected_entries` and paged once a session per class, F4), `NOT_PLACED`, `SEND_FAILED` |
 
 **Exits, flattens and protects** are refused only by these. Nothing in the arming, entries-off, kill, latch, quote or
 size families ever blocks one (#712):
@@ -211,6 +212,7 @@ Everything an engine needs to trade without quantdesk-api. `/v1/reconcile/{engin
   "arm_expires_at": "2026-12-01T21:30:00+00:00",
   "disarmed_codes": [],
   "entries_off_codes": [],
+  "broker_rejected_entries": {},
   "kill_state": 0,
   "kill_unreadable": false,
   "budget_usd": 5000.0, "used_usd": 200.0, "left_usd": 4800.0,
@@ -229,6 +231,9 @@ Everything an engine needs to trade without quantdesk-api. `/v1/reconcile/{engin
 ```
 
 - `kill_state` is an integer: 0 none, 1 no entries, 2 cancel all, 3 flatten (docs/kill-states.md).
+- `broker_rejected_entries`: this session's broker refusals of entries by class (`FUNDS`, `403`, `422`, `OTHER`), e.g.
+  `{"FUNDS": 2}` (F4). Not a latch: entries go on. Counted since the process started: after a restart the class of an
+  earlier refusal is its raw HTTP status, and its page may repeat.
 - `armed` is true only when the session is armed, not disarmed, and the engine has a budget. It leaves out the
   pauses that end by themselves: `entries_off_codes` lists those (`ENTITLEMENT_LOST`, `PAGE_LOST`). Entries are
   refused while it is not empty, and it empties without the owner.

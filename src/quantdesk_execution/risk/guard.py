@@ -121,6 +121,7 @@ def entry(ask: EntryAsk, ctx: EntryContext, lim: Limits) -> Decision:
         codes += arming_violations(ctx.arming, ctx.now, acct.account_number, ctx.env, ctx.policy)
         if not acct.tradable:
             codes.append("ACCOUNT_NOT_TRADABLE")
+        codes += account_fact_codes(acct, lim)
     codes += [f"DISARMED_{c}"[:32] for c in ctx.disarmed_codes]
     if not ctx.kill.entries_allowed:
         codes.append("KILL_UNREADABLE" if ctx.kill.unreadable else f"KILL_{int(ctx.kill.state or 1)}")
@@ -188,6 +189,18 @@ def entry(ask: EntryAsk, ctx: EntryContext, lim: Limits) -> Decision:
                 ctx.reserved_cost_usd,
             )
     return Decision(tuple(dict.fromkeys(codes)), sz)
+
+
+def account_fact_codes(acct: Account, lim: Limits) -> list[str]:
+    """F5: the account is 1x, cannot short, and may buy calls and puts (options level >= 2). A fact the broker did
+    not send (None) is a mismatch: the check fails closed. Run at arming and on every entry's fresh account read."""
+    levels = (acct.options_approved_level, acct.options_trading_level)
+    ok = (
+        acct.multiplier == lim.account_multiplier
+        and acct.shorting_enabled is lim.account_shorting_enabled
+        and all(x is not None and x >= lim.account_min_options_level for x in levels)
+    )
+    return [] if ok else ["ACCOUNT_FACTS_MISMATCH"]
 
 
 def exit_codes(side: str, qty: int, position_qty: int, resting_sells: int) -> list[str]:

@@ -17,10 +17,11 @@ Rules kept from production, whatever is asked:
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal
 from typing import Any, Protocol
 
@@ -433,6 +434,15 @@ class OMS:
             self.save(t)
         self.page(f"{code}_T{t.page_no}")
 
+    def note_once(self, t: Trade, code: str, *, note_every: bool = False) -> None:
+        """Journal `code` on the trade and page it the first time only (a page a trade, not a poll). With
+        `note_every` the note is written each time; otherwise only the first time too."""
+        first = not any(n[1:2] == [code] for n in t.notes)
+        if first or note_every:
+            self.note(t, code)
+        if first:
+            self._tpage(t, code)
+
     def past_deadline(self) -> bool:
         """The poll's lock budget (5 s) has run out: a loop stops and the next poll carries on (re-review B f)."""
         return self.deadline is not None and self.now() >= self.deadline
@@ -494,6 +504,7 @@ class OMS:
         kind: str = "exit",
         market: bool = False,
         requester: str | None = None,
+        halt_unknown_ok: bool = False,
     ) -> bool:
         """Sell up to `qty` of the trade's lots. True once the trade is flat.
 
@@ -510,6 +521,10 @@ class OMS:
             self.note(t, "SELL_BLOCKED")
             return False
         q = self._quote(t)
+        if halt_unknown_ok and q is not None and q.halt_state == "unknown":
+            # F1: a flatten whose 5-minute bound on an unknown halt state has run out may sell (a limit only: the
+            # market check below still wants `trading`); a positive halt is never passed
+            q = replace(q, halted=False)
         if q is not None and q.halted:
             self.note(t, "EXIT_DEFERRED_HALT")  # nothing exits into a halt or an unknown halt state (H6)
             return False
@@ -520,6 +535,9 @@ class OMS:
         if px is None and not market:
             if q is None:
                 self.note(t, "EXIT_NO_QUOTE")
+                return False
+            if not q.bid.is_finite() or q.bid <= 0:
+                self.note_once(t, "EXIT_NO_BID", note_every=True)  # no bid: nothing to collar off, nothing is sent
                 return False
             px = collared_sell_price(q, self._collar(t), t.asset_class)
         if not self.s.budget_room(3):  # cancel, sell and a re-rest must all fit: never cancel a stop on a guess
@@ -684,6 +702,25 @@ class OMS:
         finally:
             self._closing.discard(t.trade_id)
 
+    def flatten_isolated(
+        self, t: Trade, reason: str, positions: Mapping[str, Position], open_orders: list[BrokerOrder]
+    ) -> bool:
+        """`flatten` for the gateway's loops over many trades (kill 3, session end, expiry, F2): a failure in one
+        trade is journalled on it and paged (a fixed code, no detail), and the loop goes on to the next trade, so the
+        poll still reconciles, checks latches and writes its health."""
+        try:
+            return self.flatten(t, reason, positions, open_orders)
+        except Exception as e:  # noqa: BLE001 — isolation per trade; the trade is tried again on the next poll
+            c = getattr(e, "code", None)
+            code = c if isinstance(c, str) and c else "FLATTEN_FAILED"  # the cause (LEASE_NOT_HELD, ...) when known
+            with contextlib.suppress(Exception):  # an unwritable note must not stop the page or the loop
+                self.note(t, "FLATTEN_FAILED", code)
+            try:
+                self._tpage(t, code)
+            except Exception:  # noqa: BLE001 — the trade's page number could not be saved: the bare code pages
+                self.page(code)
+            return False
+
     def _flatten(
         self,
         t: Trade,
@@ -705,19 +742,42 @@ class OMS:
         if self._working_sell(t) is not None:
             return self._resume_exit(t, positions, open_orders)
         q = self._quote(t)
+        if q is not None and q.halt_state != "halted" and (not q.bid.is_finite() or q.bid <= 0):
+            # F2 (review 2026-12-06): no bid is no quote. Nothing is sold off it; journalled and paged once a trade.
+            # A confirmed halt (often shown with a zero bid) stays a halt: it never counts toward the unknown bound
+            self.note_once(t, "FLATTEN_NO_BID")
+            q = None
+        unknown = q is None or q.halt_state == "unknown"
+        if not unknown and t.halt_unknown_since:
+            t.halt_unknown_since = ""  # a confirmed halt or a `trading` reading ends the unknown episode (F1)
+            self.save(t)
+        elif unknown and not t.halt_unknown_since:
+            t.halt_unknown_since = to_utc_iso(self.now())
+            self.save(t)
+        halt_unknown_ok = False
         if q is None or q.halted:
-            # E6: page at once and wait while the halt state is not `trading`; with no quote at all, after the bound
-            # one collared limit on the broker's mark (a fresh read), never a market order (review B b)
+            # E6: page at once and wait while the halt state is not `trading`. A positive halt waits for the
+            # resumption. Only unknown (no quote, no bid, or a quote whose halt state is `unknown`, F1) is bounded,
+            # from the start of the unknown episode: after 5 minutes, or at the close - 5, collared limits (no quote:
+            # on the broker's mark), never a market order
             if not t.flatten_deferred_since:
                 t.flatten_deferred_since = to_utc_iso(self.now())
                 self.save(t)
             self._tpage(t, "FLATTEN_DEFERRED")
-            since = dt.datetime.fromisoformat(t.flatten_deferred_since)
             close = self.session_close()
-            late = self.now() - since >= FLATTEN_WAIT or (close is not None and self.now() >= close - LAST_CALL)
-            if q is not None or not late:
-                self.note(t, "FLATTEN_DEFERRED", "HALT" if q is not None else "NO_QUOTE")
+            since = dt.datetime.fromisoformat(t.halt_unknown_since) if unknown else None
+            late = since is not None and (
+                self.now() - since >= FLATTEN_WAIT or (close is not None and self.now() >= close - LAST_CALL)
+            )
+            if not late:
+                self.note(
+                    t, "FLATTEN_DEFERRED", ("HALT_UNKNOWN" if unknown else "HALT") if q is not None else "NO_QUOTE"
+                )
                 return False
+            if q is not None:
+                self.note(t, "FLATTEN_HALT_UNKNOWN_EXPIRED")  # F1: the bound ran out; the ladder below, off the bid
+                halt_unknown_ok = True
+        if q is None:
             try:
                 fresh = self.s.b.position(t.symbol)
             except TransportError:
@@ -730,14 +790,40 @@ class OMS:
             px = collared_sell_price(
                 Quote(t.symbol, mark, mark, self.now(), "broker"), self.cfg.flatten_collars_pct[-1], t.asset_class
             )
-            return self.exit(t, t.held, px, reason, positions, open_orders, kind="flatten", requester=requester)
+            # only an unknown episode reaches here (a confirmed halt waits above): exit()'s own re-read may show the
+            # same unknown state with no bid, which the bound has already allowed (F1); a positive halt still stops it
+            return self.exit(
+                t,
+                t.held,
+                px,
+                reason,
+                positions,
+                open_orders,
+                kind="flatten",
+                requester=requester,
+                halt_unknown_ok=True,
+            )
         collars = self.cfg.flatten_collars_pct
         n = t.flatten_attempts
         t.flatten_attempts += 1
         self.save(t)
-        if n < len(collars) or t.option:
+        if n >= len(collars) and halt_unknown_ok and not t.option:
+            # F1: past the collars while the halt state is still unknown: no market order (that needs `trading`);
+            # the widest collar again, re-priced off this poll's bid, and one page a trade
+            self.note_once(t, "FLATTEN_LADDER_EXHAUSTED", note_every=True)
+        if n < len(collars) or t.option or halt_unknown_ok:
             px = collared_sell_price(q, collars[min(n, len(collars) - 1)], t.asset_class)
-            return self.exit(t, t.held, px, reason, positions, open_orders, kind="flatten", requester=requester)
+            return self.exit(
+                t,
+                t.held,
+                px,
+                reason,
+                positions,
+                open_orders,
+                kind="flatten",
+                requester=requester,
+                halt_unknown_ok=halt_unknown_ok,
+            )
         return self.exit(
             t, t.held, None, reason, positions, open_orders, kind="flatten", market=True, requester=requester
         )

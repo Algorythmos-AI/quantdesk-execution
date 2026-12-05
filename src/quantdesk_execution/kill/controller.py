@@ -99,5 +99,5 @@ class KillController:
                 self._cancel(e, open_orders, {"exit"})
             if r.state >= KillState.FLATTEN:
                 for t in self.oms.active(e):
-                    self.oms.flatten(t, "KILL_3", positions, open_orders)
+                    self.oms.flatten_isolated(t, "KILL_3", positions, open_orders)
         return out

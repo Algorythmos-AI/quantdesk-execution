@@ -35,8 +35,15 @@ def stop_request(
     )
 
 
+# A defensive floor only: no caller prices a sell off a bid of zero or less (they refuse FLATTEN_NO_BID / EXIT_NO_BID)
+MIN_SELL_PRICE = Decimal("0.01")
+
+
 def collared_sell_price(q: Quote, collar_pct: Decimal, ac: AssetClass) -> Decimal:
-    """A marketable sell limit: the bid less `collar_pct` percent, rounded down so it crosses."""
+    """A marketable sell limit: the bid less `collar_pct` percent, rounded down so it crosses. A bid of zero or less
+    (no bid) gives the lowest limit on the grid so this never raises; callers refuse a no-bid sell before this (F2)."""
+    if not q.bid.is_finite() or q.bid <= 0:
+        return to_tick(MIN_SELL_PRICE, ac, "down")
     return to_tick(q.bid * (1 - collar_pct / 100), ac, "down")
 
 

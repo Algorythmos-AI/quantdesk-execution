@@ -76,6 +76,12 @@ class Account:
     regt_buying_power: Decimal | None = None
     maintenance_margin: Decimal | None = None
     last_maintenance_margin: Decimal | None = None  # the previous trading day's maintenance requirement
+    # F5: facts the account must keep (Alpaca's names). None when the broker did not send them as the right type:
+    # the arming and entry checks then fail closed (risk/guard.py `account_fact_codes`).
+    multiplier: str | None = None  # Alpaca sends a string: "1" is a cash-like 1x account
+    shorting_enabled: bool | None = None
+    options_approved_level: int | None = None
+    options_trading_level: int | None = None
 
     @property
     def tradable(self) -> bool:

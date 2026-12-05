@@ -65,6 +65,18 @@ def _dec(x: object) -> Decimal | None:
     return d if d.is_finite() else None
 
 
+def _level(x: object) -> int | None:
+    """An options level (F5): a whole number, or None for anything else, so the account check fails closed."""
+    if isinstance(x, int) and not isinstance(x, bool):
+        return x
+    if isinstance(x, str):
+        try:
+            return int(x, 10) if x.isascii() else None
+        except ValueError:
+            return None
+    return None
+
+
 def _int(x: object) -> int:
     d = _dec(x)
     return int(d) if d is not None else 0
@@ -278,6 +290,10 @@ class AlpacaBroker:
             regt_buying_power=_dec(a.get("regt_buying_power")),
             maintenance_margin=_dec(a.get("maintenance_margin")),
             last_maintenance_margin=_dec(a.get("last_maintenance_margin")),
+            multiplier=a["multiplier"] if isinstance(a.get("multiplier"), str) else None,
+            shorting_enabled=a["shorting_enabled"] if isinstance(a.get("shorting_enabled"), bool) else None,
+            options_approved_level=_level(a.get("options_approved_level")),
+            options_trading_level=_level(a.get("options_trading_level")),
         )
 
     def clock(self) -> BrokerClock:
