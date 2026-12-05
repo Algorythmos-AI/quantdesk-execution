@@ -26,6 +26,14 @@ from quantdesk_execution.outbox.store import Leg, Outbox
 from quantdesk_execution.types import BrokerOrder, OrderRequest
 
 
+def reject_class(e: BrokerRejected) -> str:
+    """F4: the class of a broker's refusal of an entry, a fixed word (never the broker's text): FUNDS for a 403 on
+    buying power (Alpaca's "insufficient buying power", options too), else the HTTP status (403, 422), else OTHER."""
+    if e.status == 403 and "buying power" in str(e).lower():
+        return "FUNDS"
+    return str(e.status) if e.status in (403, 422) else "OTHER"
+
+
 class LeaseCheck(Protocol):
     def assert_held(self) -> None: ...
 
@@ -56,6 +64,7 @@ class Sender:
         self._open: dict[str, BrokerOrder] = {}
         self.past_deadline: Callable[[], bool] = lambda: False  # set by the OMS: the poll's 5 s lock budget
         self._done: dict[str, BrokerOrder] = {}
+        self.reject_classes: dict[str, str] = {}  # F4: entry cid -> the class of the broker's refusal (memory only)
 
     def send(
         self, kind: str, intent_id: str, engine: str, req: OrderRequest, *, entry: bool, requested_by: str | None = None
@@ -87,6 +96,7 @@ class Sender:
                 # E5 (re-review): an entry refused with a 4xx may still have been placed (an undocumented answer, a
                 # lagging lookup): it is resolved by id over the same window as a timeout before it is "not placed"
                 leg.reason = f"BROKER_REJECTED_{e.status or 0}"
+                self.reject_classes[leg.cid] = reject_class(e)
                 self.ob.unknown(leg)
                 self.resolver.resolve(leg)
             else:

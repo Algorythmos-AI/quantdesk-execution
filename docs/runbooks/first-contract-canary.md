@@ -83,6 +83,8 @@ read; try again. Write the line into the record. What matters:
 - `maintenance_margin` or `last_maintenance_margin` null: every entry is refused `MARGIN_UNREADABLE`. Stop and ask
   Alpaca support; do not arm.
 - `options_buying_power` below the step-2 budget: the clone's entry will be refused `SIZE_ZERO`.
+- the arming is refused `ACCOUNT_FACTS_MISMATCH` (also in the 09:20 `arm-window-check`) unless the account is
+  `multiplier` "1", `shorting_enabled` false and options level 2 or more (F5). Fix it in the broker's app; do not arm.
 - equity below `last_maintenance_margin`: every entry is refused `MARGIN_DEFICIT` all day (a conservative rule,
   unverified). Do not arm.
 - Run it once more while the entry is working (step 3) and compare `buying_power` / `options_buying_power`: it shows
@@ -119,7 +121,8 @@ Wait for the clone's first signal. Nothing to press.
 
 - accepted, then working, then filled: go on to step 4, starting a timer at the fill;
 - refused with a code (`SIZE_ZERO`: the contract cost more than B; `CONCENTRATION`: it cost more than half of max
-  gross, so max gross was not 2B; `MARGIN_DEFICIT` / `MARGIN_UNREADABLE`: step 1;
+  gross, so max gross was not 2B; `MARGIN_DEFICIT` / `MARGIN_UNREADABLE`: step 1; `BROKER_REJECTED_ENTRY_FUNDS`:
+  the broker refused it for buying power, paged once (F4);
   any other: `docs/engine-api.md`, "Refusal codes"). A refusal sends nothing. The clone may try another contract;
 - no signal by 12:00 ET: disarm (step 7). The canary did not run; nothing to clear.
 

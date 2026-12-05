@@ -73,6 +73,11 @@ class FakeBroker:
         self.last_maintenance_margin: Decimal | None = Decimal(0)
         self.account_number = ACCOUNT
         self.status = "ACTIVE"
+        # F5: the facts the gateway requires of the live account (a test sets one off to see the refusal)
+        self.multiplier: str | None = "1"
+        self.shorting_enabled: bool | None = False
+        self.options_approved_level: int | None = 2
+        self.options_trading_level: int | None = 2
         self.lookup_lag = 0
         self.hide_new = False
         self.fail_next_place: str | None = None  # "never_arrived" | "lost_response" | "5xx"
@@ -166,6 +171,10 @@ class FakeBroker:
             regt_buying_power=self.regt_bp,
             maintenance_margin=self.maintenance_margin,
             last_maintenance_margin=self.last_maintenance_margin,
+            multiplier=self.multiplier,
+            shorting_enabled=self.shorting_enabled,
+            options_approved_level=self.options_approved_level,
+            options_trading_level=self.options_trading_level,
         )
 
     def clock(self) -> BrokerClock:

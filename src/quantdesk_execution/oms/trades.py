@@ -59,6 +59,9 @@ class Trade:
     stop_deferred: Decimal | None = None  # DEC-0075: a raised stop waiting for the old one's cancel
     exit_reason: str = ""
     flatten_deferred_since: str = ""  # E6: a flatten first deferred at this time (no quote, or a halt)
+    # F1: the start of the current unknown halt state (no quote, no bid, or `unknown`); cleared by a confirmed halt or
+    # a `trading` reading, so a confirmed halt never counts toward the 5-minute bound
+    halt_unknown_since: str = ""
     give_up_at: str = ""  # E10: the last close tried after protection could not rest
     stop_crossed_at: str = ""  # E13: a stop-limit's stop was first seen crossed at this time
     flatten_attempts: int = 0  # one collared sell per poll; the collar widens with each (review B f)

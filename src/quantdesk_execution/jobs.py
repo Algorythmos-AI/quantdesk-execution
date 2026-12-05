@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 from collections.abc import Callable
 from decimal import Decimal
 from pathlib import Path
@@ -13,8 +14,9 @@ from quantdesk_core.errors import FailClosedError
 from quantdesk_core.hc import HealthChecks
 
 from quantdesk_execution.broker.base import Broker, BrokerError, TransportError
-from quantdesk_execution.gateway import Gateway
+from quantdesk_execution.gateway import DNE_RETRY_S, Gateway
 from quantdesk_execution.reconcile import deliveries, eod
+from quantdesk_execution.risk.guard import account_fact_codes
 from quantdesk_execution.risk.latches import durable_write
 
 OK, FAILED, REFUSED = 0, 1, 3
@@ -46,6 +48,7 @@ def readiness_codes(gw: Gateway) -> list[str]:
     codes += gw.policy.violations(gw.account_ref, acct.account_number)
     if not acct.tradable:
         codes.append("ACCOUNT_NOT_TRADABLE")
+    codes += account_fact_codes(acct, gw.lim)  # F5
     if ledger.verify_chain(gw.j.path):
         codes.append("JOURNAL_CHAIN_BROKEN")
     if eod.blocked(gw.data_dir):
@@ -158,10 +161,11 @@ def deliveries_read(gw: Gateway, broker: Broker, data_dir: Path) -> int:
     return OK
 
 
-def expiry_sweep(gw: Gateway) -> int:
+def expiry_sweep(gw: Gateway, sleep: Callable[[float], None] = time.sleep) -> int:
     """11:55 and 14:55 NY (the backstop to the gateway's own sweep): on an expiry day, at or after the session's DNE
     time (close - 65 min: 14:55, or 11:55 on a 13:00 half day), do-not-exercise on every option still held that
-    expires today (H8)."""
+    expires today (H8). F3: a failed positions read is tried again after each step of DNE_RETRY_S (5 tries over
+    2 minutes); when every try failed, DNE_SWEEP_FAILED is paged and the job fails."""
     cal = gw.market.calendar()
     try:
         sess = cal.session_for(gw.ny_date()) if cal is not None else None
@@ -171,6 +175,14 @@ def expiry_sweep(gw: Gateway) -> int:
         return OK  # the 11:55 run on a full day, or the 14:55 run on a half day's morning: not yet
     gw.calendar = cal or gw.calendar
     done = gw.dne_sweep()
+    for wait in DNE_RETRY_S:
+        if done is not None:
+            break
+        sleep(wait)
+        done = gw.dne_sweep()
+    if done is None:
+        gw.page("DNE_SWEEP_FAILED")
+        return FAILED
     return REFUSED if done else OK
 
 

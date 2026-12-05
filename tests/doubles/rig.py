@@ -298,6 +298,7 @@ class Rig:
         engine: str = "gap_hunter",
         symbol: str = "ABC",
         option: bool = False,
+        occ: str | None = None,
         qty: int = 10,
         limit: float | None = 20.0,
         stop: float | None = 19.0,
@@ -319,7 +320,7 @@ class Rig:
             "account_ref": "live-main",
             "asset_class": "option" if option else "stock",
             "symbol": symbol,
-            "occ": OCC if option else None,
+            "occ": (occ or OCC) if option else None,
             "side": "buy" if kind == "entry" else "sell",
             "kind": kind,
             "order": {

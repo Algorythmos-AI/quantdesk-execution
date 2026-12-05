@@ -80,6 +80,11 @@ ENTITLEMENT_WINDOW_S = 90.0
 SNAPSHOT_MAX_AGE_S = 30.0
 QUOTE_AGE_HOLD_S = 120.0  # the SLO quote_age_ms is published for this long after the entry check it describes
 CLOCK_EVERY_S = 30.0
+# F3: a DNE sweep whose positions read fails is tried again: the 14:55 job sleeps these steps (5 tries over 2 min);
+# the gateway retries on every poll for the same 2 minutes. After that, DNE_SWEEP_FAILED (paged) so the owner can act
+# in the broker's app before Alpaca's 15:00 cut-off.
+DNE_RETRY_S: Final = (10.0, 20.0, 30.0, 60.0)
+DNE_RETRY_WINDOW_S: Final = sum(DNE_RETRY_S)
 POSITION_FINDINGS = frozenset({"UNKNOWN_POSITION", "POSITION_SHORTFALL", "SHORT_POSITION"})
 
 
@@ -178,6 +183,10 @@ class Gateway:
         self._day: dt.date | None = None
         self._clock_at: dt.datetime | None = None
         self._dne_done: dt.date | None = None
+        # F4: the session's broker refusals of entries, by class (engine_state `broker_rejected_entries`). Each order
+        # is counted once: its refusal is answered once and kept in `results` for every re-post
+        self.entry_rejects: dict[str, int] = {}
+        self._dne_first: tuple[dt.date, dt.datetime] | None = None  # F3: the day's first sweep try, for the bound
         self._published_seq = -1
         self._ent_fails = 0
         self._ent_first: dt.datetime | None = None
@@ -237,6 +246,7 @@ class Gateway:
         if d != self._day:
             self._day = d
             self._paged.clear()  # the pager's keys carry the date too; a new session pages persistent faults again
+            self.entry_rejects = {}
 
     def _entitlement(self) -> None:
         """E8 (re-review): three failed `/entitlement` reads in a row spanning at least 90 s turn entries OFF (code
@@ -329,6 +339,7 @@ class Gateway:
         if account is None:
             return ["ACCOUNT_UNREADABLE"]
         codes += arming_violations(rec, self.now(), account.account_number, Environment.LIVE, self.policy)
+        codes += guard.account_fact_codes(account, self.lim)  # F5
         chain = ledger.verify_chain(self.j.path)
         if chain == ["missing"]:
             codes.append("JOURNAL_MISSING")  # E12: created only by `init`, never by arming
@@ -515,6 +526,7 @@ class Gateway:
                 self._expiry_rules()
             else:
                 self._condition("BROKER_VIEW_STALE")
+            self._dne_rules()  # F3: its own read, so a stale view never skips the do-not-exercise sweep
             if account is not None:
                 self._reconcile()
                 self._latches(account)
@@ -620,6 +632,9 @@ class Gateway:
             q = self.quotes.quote(t.symbol, False)
             if q is None or q.halt_state != "trading":
                 return  # waits, in order, until the symbol is positively trading
+            if not q.bid.is_finite() or q.bid <= 0:
+                self.oms.note_once(t, "EXIT_NO_BID", note_every=True)  # no bid: waits, in order, like no quote (F2)
+                return
             qty = min(int(Decimal(str(r.get("qty", 0)))), t.held)
             if qty > 0:
                 px = collared_sell_price(q, self.oms.cfg.collar_stock_pct, AssetClass.STOCK)
@@ -686,7 +701,27 @@ class Gateway:
             return
         if self.now() >= s.close - self.lim.flat_before_close:
             for t in list(self.oms.active()):
-                self.oms.flatten(t, "SESSION_END", self.positions, self.open_orders)
+                self.oms.flatten_isolated(t, "SESSION_END", self.positions, self.open_orders)
+
+    def _dne_rules(self) -> None:
+        """E9: the gateway sends DNE itself at 14:55 (half days: close - 65 min). F3: a failed positions read is
+        tried again on every poll for DNE_RETRY_WINDOW_S; the sweep is done for the day only once a read succeeded,
+        or when the window ran out (then DNE_SWEEP_FAILED is paged)."""
+        if self.calendar is None:
+            return
+        s = self._session()
+        if s is None or self._dne_done == s.date or self.now() < s.close - self.lim.option_dne_before_close:
+            return
+        if self._dne_first is None or self._dne_first[0] != s.date:
+            self._dne_first = (s.date, self.now())
+        done = self.dne_sweep()
+        if done is not None:
+            self._dne_done = s.date
+            if done:
+                self._page_once("DNE_SENT")
+        elif (self.now() - self._dne_first[1]).total_seconds() >= DNE_RETRY_WINDOW_S:
+            self._dne_done = s.date
+            self._page_once("DNE_SWEEP_FAILED")
 
     def _expiry_rules(self) -> None:
         if self.calendar is None:
@@ -694,15 +729,11 @@ class Gateway:
         s = self._session()
         if s is None:
             return
-        if self.now() >= s.close - self.lim.option_dne_before_close and self._dne_done != s.date:
-            self._dne_done = s.date
-            if self.dne_sweep():  # E9: the gateway sends DNE itself at 14:55 (half days: close - 65 min)
-                self._page_once("DNE_SENT")
         if self.now() < s.close - self.lim.option_flat_before_close:
             return
         for t in list(self.oms.active()):
             if t.option and self._is_expiry(t.symbol):
-                self.oms.flatten(t, "EXPIRY_FLAT", self.positions, self.open_orders)
+                self.oms.flatten_isolated(t, "EXPIRY_FLAT", self.positions, self.open_orders)
 
     def _is_expiry(self, contract: str) -> bool:
         if self.calendar is None:
@@ -719,20 +750,21 @@ class Gateway:
         except Exception:  # noqa: BLE001 — a refused DNE is paged; the 14:55 sweep tries again
             self._page_once("DNE_REFUSED")
 
-    def dne_sweep(self) -> list[str]:
-        """Do-not-exercise on every option still held that expires today (H8). Returns the contracts instructed."""
+    def dne_sweep(self) -> list[str] | None:
+        """Do-not-exercise on every option still held that expires today (H8). Returns the contracts instructed, or
+        None when the positions could not be read (F3: the caller tries again, bounded, then pages)."""
         with self.lock:
             if self.calendar is None:
                 self.calendar = self.market.calendar()
             if self.calendar is None:
-                self.page("DNE_SWEEP_NO_CALENDAR")
-                return []
+                self._page_once("DNE_SWEEP_NO_CALENDAR")
+                return None  # F3: no calendar is a failed try (retried, then DNE_SWEEP_FAILED), never "done"
             out = []
             try:
                 held = self.b.positions()
-            except TransportError:
-                self.page("DNE_SWEEP_BROKER_UNREADABLE")
-                return []
+            except Exception:  # noqa: BLE001 — any failed read is tried again (F3), never taken as "nothing held"
+                self._page_once("DNE_SWEEP_BROKER_UNREADABLE")
+                return None
             for p in expiring_today(held, self.ny_date(), self.calendar):
                 try:
                     self.b.do_not_exercise(p.symbol)
@@ -990,10 +1022,22 @@ class Gateway:
         leg = self.oms.s.ob.legs.get(t.entry_cid)
         if leg is None or t.state == "aborted" or (leg.state is S.ABSENT and leg.filled_qty == 0):
             reason = leg.reason if leg is not None and leg.reason else "NOT_PLACED"
-            return Result("refused", [reason[:32] if reason.isupper() else "NOT_PLACED"])
+            codes = [reason[:32] if reason.isupper() else "NOT_PLACED"]
+            if leg is not None and codes[0].startswith("BROKER_REJECTED_"):
+                codes += self._broker_rejected_entry(leg.cid, codes[0])
+            return Result("refused", codes)
         if leg.unresolved:
             return Result("unknown", ["OUTCOME_UNKNOWN"], {"intent_id": t.trade_id})
         return Result("accepted", [], {"intent_id": t.trade_id, "qty": t.qty, "state": t.state})
+
+    def _broker_rejected_entry(self, cid: str, reason: str) -> list[str]:
+        """F4: the broker refused an entry (a 403 on buying power, a 422, ...). Counted for the session and paged
+        once a session per class; no new latch: entries go on unless the existing checks refuse. Called once per
+        order (the refusal is then the cached answer to every re-post)."""
+        cls = self.oms.s.reject_classes.get(cid) or (reason.removeprefix("BROKER_REJECTED_") or "OTHER")
+        self.entry_rejects[cls] = self.entry_rejects.get(cls, 0) + 1
+        self._page_once(f"BROKER_REJECTED_ENTRY_{cls}"[:32])
+        return ["BROKER_REJECTED_ENTRY", f"BROKER_REJECTED_ENTRY_{cls}"[:32]]
 
     def _cancel_intent(self, intent: dict[str, Any]) -> Result:
         """E22: `kind: cancel` withdraws the target entry's working order, only that: it never exits a position.
@@ -1223,6 +1267,7 @@ class Gateway:
                 "arm_expires_at": to_utc_iso(arm.expires_at) if arm is not None else None,
                 "disarmed_codes": sorted(self.disarmed),
                 "entries_off_codes": sorted(self.entries_off),
+                "broker_rejected_entries": dict(sorted(self.entry_rejects.items())),  # F4: this session, by class
                 "kill_state": int(kill.state) if kill.state is not None else 0,
                 "kill_unreadable": kill.unreadable,
                 "budget_usd": float(budget),

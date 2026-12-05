@@ -29,8 +29,16 @@ never holds the gateway's lock for more than 5 s across broker calls (the rest c
 8. nothing exits into a halt (H6): while the symbol is **positively** halted the flatten waits (the broker-side stop
    protects meanwhile) and pages `FLATTEN_DEFERRED` at once; when the halt state is only unknown, or market-data is
    unreachable, it waits at most 5 minutes (or until the close minus 5 minutes) and then closes with collared limits
-   on the broker's own mark (E6);
-9. an option is never sold at market: only collared limits, tried again on the next poll (E10).
+   on the broker's own mark (E6); with a quote whose halt state is `unknown`, the same bound, then the collared limits
+   off the bid (`FLATTEN_HALT_UNKNOWN_EXPIRED` journalled, F1). The bound runs from the first unknown reading; a
+   confirmed halt or a `trading` reading resets it, so time in a confirmed halt never counts. Past the three collars
+   while still unknown, a stock gets the widest collar again each poll, never a market order
+   (`FLATTEN_LADDER_EXHAUSTED`, paged once a trade);
+9. an option is never sold at market: only collared limits, tried again on the next poll (E10). A bid of zero is no
+   quote: nothing is sold off it (`FLATTEN_NO_BID`, journalled and paged once a trade; an exit or a delivery close
+   without a limit is refused `EXIT_NO_BID`). A failure in one trade's flatten is journalled `FLATTEN_FAILED` and
+   paged with the exception's own code when it has one (`LEASE_NOT_HELD`, ...), else `FLATTEN_FAILED`; the poll goes
+   on (F2).
 
 **Other sources of state 1:**
 - an unreadable kill file or folder (core: state 1 with `unreadable`, paged; never escalated to 2 or 3);
