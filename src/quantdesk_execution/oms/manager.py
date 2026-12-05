@@ -79,6 +79,9 @@ class OMS:
         self.trades: dict[str, Trade] = {t.trade_id: t for t in store.load_all()}
         self._closing: set[str] = set()  # trades inside flatten(): protect() must not start another one
         self.deadline: dt.datetime | None = None
+        # The last quote used for each trade (its mid and the quote's own time), for the snapshot's mark. Memory
+        # only: after a restart a position has no mark until the OMS next reads a quote for it.
+        self.marks: dict[str, tuple[Decimal, dt.datetime]] = {}
         sender.past_deadline = self.past_deadline
 
     # ---- plumbing ----------------------------------------------------------------------------------------------
@@ -95,9 +98,12 @@ class OMS:
 
     def _quote(self, t: Trade) -> Quote | None:
         try:
-            return self.quotes.quote(t.symbol, t.option)
+            q = self.quotes.quote(t.symbol, t.option)
         except Exception:  # noqa: BLE001 — no quote is a deferral, never a crash of the exit path
             return None
+        if q is not None:
+            self.marks[t.trade_id] = (q.mid, q.ts)
+        return q
 
     def active(self, engine: str | None = None) -> list[Trade]:
         return [t for t in self.trades.values() if t.active and (engine is None or t.engine == engine)]

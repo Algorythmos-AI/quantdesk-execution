@@ -22,6 +22,7 @@ import collections
 import contextlib
 import datetime as dt
 import json
+import re
 import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -555,12 +556,14 @@ class Gateway:
         if not known:
             return
         s = self._session()
-        changed = False
+        changed = deliveries.prune(known, self.ny_date())
         for did, d in list(known.items()):
+            if d.get("closed"):
+                continue
             sym = str(d["symbol"])
             pos = self.positions.get(sym)
             if pos is None or pos.qty == 0:
-                known.pop(did)
+                deliveries.mark_closed(known, did)  # kept (closed): its id is never reused, the console shows it
                 changed = True
                 continue
             if pos.qty < 0 or int(d["qty"]) < 0:
@@ -608,7 +611,7 @@ class Gateway:
             if seq <= self._close_seq or r.get("engine") != "execution":
                 continue
             d = known.get(str(r.get("symbol_ref")))
-            t = self.oms.find("execution", str(d["symbol"])) if d is not None else None
+            t = self.oms.find("execution", str(d["symbol"])) if d is not None and not d.get("closed") else None
             if t is None:
                 self._mark_close_seq(seq, "NO_SUCH_DELIVERY")
                 continue
@@ -870,13 +873,7 @@ class Gateway:
             ),
             Decimal(0),
         )
-        gross = sum(
-            (
-                abs(p.qty) * p.avg_entry_price * (100 if p.asset_class is AssetClass.OPTION else 1)
-                for p in self.positions.values()
-            ),
-            Decimal(0),
-        )
+        gross = self.gross_usd()
         sym_usd = sum(
             (t.entry_limit * t.qty * t.multiplier for t in self.oms.active() if t.symbol == symbol), Decimal(0)
         )
@@ -1218,8 +1215,24 @@ class Gateway:
             }
 
     # ---- publishing to quantdesk-api (every 60 s from the serve loop) -----------------------------------------
+    def _mark(self, trade_id: str) -> dict[str, Any]:
+        m = self.oms.marks.get(trade_id)
+        if m is None:
+            return {"mark_price": None, "mark_at": None}
+        return {"mark_price": float(max(m[0], Decimal(0))), "mark_at": to_utc_iso(m[1])}
+
+    def gross_usd(self) -> Decimal:
+        """Gross exposure over every broker position, counted as the entry guard counts it (cost basis)."""
+        return sum(
+            (
+                abs(p.qty) * p.avg_entry_price * (100 if p.asset_class is AssetClass.OPTION else 1)
+                for p in self.positions.values()
+            ),
+            Decimal(0),
+        )
+
     def snapshot_doc(self) -> dict[str, Any]:
-        """snapshot@1 for the console: numbers and codes only."""
+        """snapshot@1 for the console: numbers and codes only. A delivery goes out by id, never by symbol."""
         engines = []
         for e in self.engines:
             st = self.engine_state(e)
@@ -1232,18 +1245,23 @@ class Gateway:
                     "used_usd": st["used_usd"],
                     "left_usd": st["left_usd"],
                     "latches": [c.split(":")[0].upper()[:32] for c in self.latches.active(self.ny_date(), e)],
+                    "entries_off_codes": _codes(st["entries_off_codes"]),
+                    "disarmed_codes": _codes(st["disarmed_codes"]),
                     "positions": [
                         {
-                            k: p[k]
-                            for k in (
-                                "asset_class",
-                                "symbol",
-                                "occ",
-                                "qty",
-                                "avg_price",
-                                "protected_at_broker",
-                                "stop_order_ids",
-                            )
+                            **{
+                                k: p[k]
+                                for k in (
+                                    "asset_class",
+                                    "symbol",
+                                    "occ",
+                                    "qty",
+                                    "avg_price",
+                                    "protected_at_broker",
+                                    "stop_order_ids",
+                                )
+                            },
+                            **self._mark(p["intent_id"]),
                         }
                         for p in st["positions"]
                     ],
@@ -1281,6 +1299,9 @@ class Gateway:
             "arm_expires_at": to_utc_iso(self.arming.expires_at) if self.arming is not None else None,
             "kill_state": kill,
             "engines": engines,
+            "gross_usd": float(self.gross_usd()),
+            "broker_position_count": sum(1 for p in self.positions.values() if p.qty != 0),
+            "deliveries": deliveries.public(deliveries.load(self.data_dir)),
         }
 
     def slo(self, engine: str) -> dict[str, float | None]:
@@ -1361,6 +1382,15 @@ class Gateway:
                 ],
                 "ts": ts,
             }
+
+
+def _codes(xs: Any) -> list[str]:
+    """Reason codes as the snapshot contract takes them ([A-Z0-9_]{2,32}); anything else is rewritten, never dropped."""
+    out = set()
+    for x in xs:
+        c = re.sub(r"[^A-Z0-9_]", "_", str(x).upper())[:32]
+        out.add(c if len(c) >= 2 else "UNKNOWN")
+    return sorted(out)[:32]
 
 
 def _bundle() -> str | None:

@@ -105,7 +105,7 @@ def eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path) -> int:
     except TransportError:
         gw.page("EOD_OPTION_EVENTS_UNREADABLE")
         events = []
-    if deliveries.record(data_dir, day, deliveries.from_events(events)):
+    if deliveries.record(data_dir, day, deliveries.from_events(events), deliveries.kinds(events)):
         gw.page("OPTION_DELIVERY")  # E14: protected by a plain stop next session; closed only by the owner
     if not res.ok:
         eod.write_block(data_dir, res)
@@ -129,7 +129,7 @@ def deliveries_read(gw: Gateway, broker: Broker, data_dir: Path) -> int:
     except TransportError:
         gw.page("DELIVERIES_UNREADABLE")
         return FAILED
-    if deliveries.record(data_dir, prev, deliveries.from_events(events)):
+    if deliveries.record(data_dir, prev, deliveries.from_events(events), deliveries.kinds(events)):
         gw.page("OPTION_DELIVERY")
         return REFUSED
     return OK

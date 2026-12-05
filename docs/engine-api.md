@@ -277,3 +277,21 @@ traded in this process shows nulls, not zeros) and is clamped into the contract'
 | `quote_age_ms` | the age of the quote the engine's last entry was checked on, at that moment |
 | `journal_lag_ms` | the journal's write time (fsync) for the engine's records, 95th percentile of the last 100; after a journal failure (H4), the age of the engine's oldest record still waiting in the backlog |
 | `heartbeat_age_s` | seconds since the engine's last `POST /v1/heartbeat` (over 30 s is kill state 1 for that engine) |
+
+## What the snapshot carries for the console (core 0.2.0)
+
+`POST /ingest/snapshot` sends core's `snapshot.schema.json` (`quantdesk/snapshot@1`). Since core 0.2.0 it also fills
+the optional fields below, all from what the gateway already holds; nothing extra is read to fill them.
+
+| Field | Where | Source |
+|---|---|---|
+| `mark_price`, `mark_at` | each position | the mid and timestamp of the **last quote the OMS used for that trade** (stop-limit watch, exits, flatten). Null when none was used since the process started (a stock under a plain stop reads no quote); never the broker's mark, never a guess. A mid may be 0. |
+| `entries_off_codes` | each engine | the gateway's entries-off pauses (`ENTITLEMENT_LOST`, `PAGE_LOST`), the same list as `GET /v1/state/{engine}` |
+| `disarmed_codes` | each engine | the session's disarm codes (the same list as `GET /v1/state/{engine}`) |
+| `gross_usd` | account | every broker position from this poll's positions read, at cost (`|qty| × avg entry × 100 for options`), exactly as the entry guard counts gross |
+| `broker_position_count` | account | non-zero positions in the same read, whatever engine (or none) holds them |
+| `deliveries[]` | account | `/data/deliveries.json`: `{id, symbol_ref_only: false, qty, kind, date, closed}`. **The symbol is never sent**; the id (`dlv-YYYYMMDD-nnnn`) is what the owner's `close_delivery` control names. `kind` is `exercise` or `assignment` from that day's OPEXC/OPASN activities, null when they do not say which. A delivery whose position is flat is kept as `closed: true` (its id is never reused) and dropped 30 days after its date. |
+
+Codes that would not fit the contract's `[A-Z0-9_]{2,32}` are rewritten (upper case, other characters to `_`,
+truncated), never dropped. **Deploy order:** quantdesk-api must be on core 0.2.0's contracts first; an api on 0.1.0
+refuses a snapshot carrying these fields.
