@@ -67,9 +67,9 @@ which refuses while armed or in session. Configuration:
 Not deployed: this gateway is P5-gated. The owner deploys it with the live key only after the go-live checklist in
 quantdesk-infra is complete. `integration` is the default branch: branch from `origin/integration`, open the PR into
 `integration`, let the `ci` checks (`test`, `image`) pass, squash-merge. `main` is the release branch: it takes only a
-release PR from `integration`, merged by the owner with a merge commit, never squashed. No release has been cut yet
-(`main` holds the initial commit). The host deploys by image digest from the integration `ci` run, so `main` does not
-change what runs; the first release waits on the `qd-deploy-notify` decision in quantdesk-infra.
+release PR from `integration`, merged by the owner with a merge commit, never squashed. The first release PR (#12,
+2026-12-06) was merged as `d302998`; the `:main` image is its build. The host still runs nothing from this repository:
+the first deploy is P5's, by digest, after the owner's one-time journal `init`.
 
 ## What it never does
 
