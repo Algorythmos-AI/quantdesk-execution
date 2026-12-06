@@ -550,6 +550,49 @@ unit/test_rereview.py unless noted; E4, E8, E13 and E14 also in unit/test_review
 
 - `test_pager_check_a_lost_page_turns_entries_off_and_a_good_check_turns_them_on`
 
+## Live-path loopholes (review of 2026-12-06, PR #8)
+
+### F1 (unknown halt state: bounded flatten, confirmed halt never counts)
+
+- `test_f1_a_confirmed_halt_never_counts_toward_the_unknown_bound` (unit/test_live_path_loopholes.py)
+- `test_f1_a_confirmed_halt_still_blocks_the_flatten_past_the_bound` (unit/test_live_path_loopholes.py)
+- `test_f1_a_confirmed_halt_with_a_zero_bid_never_counts_toward_the_unknown_bound` (unit/test_live_path_loopholes.py)
+- `test_f1_an_engine_exit_on_an_unknown_halt_state_still_defers` (unit/test_live_path_loopholes.py)
+- `test_f1_flatten_unknown_halt_bounded_five_minutes` (unit/test_live_path_loopholes.py)
+- `test_f1_stock_flatten_past_the_collars_stays_on_limits_while_unknown` (unit/test_live_path_loopholes.py)
+- `test_f1_unknown_halt_with_a_zero_bid_closes_on_the_broker_mark_after_the_bound` (unit/test_live_path_loopholes.py)
+
+### F2 (zero bid: no quote, no sale, FLATTEN_NO_BID / EXIT_NO_BID)
+
+- `test_f2_a_delivery_close_on_a_zero_bid_is_refused_exit_no_bid` (unit/test_live_path_loopholes.py)
+- `test_f2_a_flatten_failure_pages_its_own_code_when_it_has_one` (unit/test_live_path_loopholes.py)
+- `test_f2_an_engine_exit_without_a_limit_on_a_zero_bid_is_refused_exit_no_bid` (unit/test_live_path_loopholes.py)
+- `test_f2_flatten_no_bid_is_no_quote_never_sold_and_paged_once` (unit/test_live_path_loopholes.py)
+- `test_f2_one_trades_flatten_failure_never_stops_the_poll` (unit/test_live_path_loopholes.py)
+
+### F3 (do-not-exercise sweep: retries, backstop, DNE_SWEEP_FAILED)
+
+- `test_f3_a_stale_broker_view_never_skips_the_dne_sweep` (unit/test_live_path_loopholes.py)
+- `test_f3_dne_sweep_failed_pages_after_the_bound` (unit/test_live_path_loopholes.py)
+- `test_f3_dne_sweep_retries_a_failed_positions_read` (unit/test_live_path_loopholes.py)
+- `test_f3_no_calendar_is_a_failed_sweep_not_a_done_one` (unit/test_live_path_loopholes.py)
+- `test_f3_the_backstop_job_fails_loudly_when_every_try_fails` (unit/test_live_path_loopholes.py)
+- `test_f3_the_backstop_job_retries_with_backoff_then_sends` (unit/test_live_path_loopholes.py)
+
+### F4 (broker-rejected entries: coded, counted, paged once per class)
+
+- `test_f4_a_re_post_of_a_rejected_entry_is_counted_once` (unit/test_live_path_loopholes.py)
+- `test_f4_broker_rejected_entry_is_coded_counted_and_paged_once_per_class` (unit/test_live_path_loopholes.py)
+
+### F5 (account facts: multiplier, shorting, options level; ACCOUNT_FACTS_MISMATCH)
+
+- `test_f5_a_non_ascii_digit_level_is_none_not_a_raise` (unit/test_live_path_loopholes.py)
+- `test_f5_account_facts_are_parsed_by_their_alpaca_names_and_missing_ones_stay_none` (unit/test_live_path_loopholes.py)
+- `test_f5_an_entry_is_refused_once_the_account_facts_change` (unit/test_live_path_loopholes.py)
+- `test_f5_arming_is_refused_unless_the_account_facts_hold` (unit/test_live_path_loopholes.py)
+- `test_f5_arming_passes_with_the_expected_account_facts` (unit/test_live_path_loopholes.py)
+- `test_f5_readiness_names_the_account_facts_mismatch` (unit/test_live_path_loopholes.py)
+
 ## Owned elsewhere
 
 - #723 (scoped, time-checked ingest): quantdesk-api.

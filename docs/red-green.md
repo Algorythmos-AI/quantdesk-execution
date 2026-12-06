@@ -178,3 +178,29 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | SLO | `test_slo_journal_lag_is_the_age_of_the_oldest_backlogged_record` | the backlog is not aged (`outbox/journal.py`) | yes | yes |
 | SLO | `test_slo_journal_lag_is_the_age_of_the_oldest_backlogged_record` | backlogged intents not aged (`outbox/journal.py`) | yes | yes |
 | SLO | `test_slo_quote_age_goes_null_two_minutes_after_the_last_entry_check` | a frozen quote age stays live (`gateway.py`) | yes | yes |
+| F1 | `test_f1_flatten_unknown_halt_bounded_five_minutes` | an unknown halt state with a quote waits forever (`oms/manager.py`) | yes | yes |
+| F1 | `test_f1_flatten_unknown_halt_bounded_five_minutes` | the exit re-check blocks the bounded flatten (`oms/manager.py`) | yes | yes |
+| F1 | `test_f1_a_confirmed_halt_still_blocks_the_flatten_past_the_bound` | a positive halt is bounded too (`oms/manager.py`) | yes | yes |
+| F1 | `test_f1_an_engine_exit_on_an_unknown_halt_state_still_defers` | an engine exit passes an unknown halt state (`oms/manager.py`) | yes | yes |
+| F1 | `test_f1_a_confirmed_halt_never_counts_toward_the_unknown_bound` | the bound runs from the first deferral of any kind (`oms/manager.py`) | yes | yes |
+| F1 | `test_f1_stock_flatten_past_the_collars_stays_on_limits_while_unknown` | the ladder escalates to a market order while unknown (`oms/manager.py`) | yes | yes |
+| F1 | `test_f1_stock_flatten_past_the_collars_stays_on_limits_while_unknown` | no page when the ladder runs out (`oms/manager.py`) | yes | yes |
+| F1 | `test_f1_a_confirmed_halt_with_a_zero_bid_never_counts_toward_the_unknown_bound` | a halted zero bid counts as unknown (`oms/manager.py`) | yes | yes |
+| F1 | `test_f1_unknown_halt_with_a_zero_bid_closes_on_the_broker_mark_after_the_bound` | the broker-mark close defers on an unknown state forever (`oms/manager.py`) | yes | yes |
+| F2 | `test_f2_flatten_no_bid_is_no_quote_never_sold_and_paged_once` | a zero bid is sold off (`oms/manager.py`) | yes | yes |
+| F2 | `test_f2_flatten_no_bid_is_no_quote_never_sold_and_paged_once` | no bid is paged and journalled every poll (`oms/manager.py`) | yes | yes |
+| F2 | `test_f2_an_engine_exit_without_a_limit_on_a_zero_bid_is_refused_exit_no_bid` | an exit is priced off a zero bid (`oms/manager.py`) | yes | yes |
+| F2 | `test_f2_a_delivery_close_on_a_zero_bid_is_refused_exit_no_bid` | a delivery is closed off a zero bid (`gateway.py`) | yes | yes |
+| F2 | `test_f2_a_flatten_failure_pages_its_own_code_when_it_has_one` | the failure's cause is hidden (`oms/manager.py`) | yes | yes |
+| F2 | `test_f2_one_trades_flatten_failure_never_stops_the_poll` | one trade's failure aborts the poll (`kill/controller.py`) | yes | yes |
+| F3 | `test_f3_dne_sweep_retries_a_failed_positions_read` | the sweep is done after one failed read (`gateway.py`) | yes | yes |
+| F3 | `test_f3_a_stale_broker_view_never_skips_the_dne_sweep` | a stale view skips the sweep (`gateway.py`) | yes | yes |
+| F3 | `test_f3_dne_sweep_failed_pages_after_the_bound` | no page when the retries run out (`gateway.py`) | yes | yes |
+| F3 | `test_f3_the_backstop_job_retries_with_backoff_then_sends` | the job tries once (`jobs.py`) | yes | yes |
+| F3 | `test_f3_the_backstop_job_fails_loudly_when_every_try_fails` | the job exits quietly (`jobs.py`) | yes | yes |
+| F4 | `test_f4_broker_rejected_entry_is_coded_counted_and_paged_once_per_class` | a broker refusal of an entry is neither coded, counted nor paged (`gateway.py`) | yes | yes |
+| F4 | `test_f4_broker_rejected_entry_is_coded_counted_and_paged_once_per_class` | the refusal's class is lost (`oms/sender.py`) | yes | yes |
+| F5 | `test_f5_arming_is_refused_unless_the_account_facts_hold` | arming ignores the account facts (`gateway.py`) | yes | yes |
+| F5 | `test_f5_an_entry_is_refused_once_the_account_facts_change` | an entry ignores the account facts (`risk/guard.py`) | yes | yes |
+| F5 | `test_f5_account_facts_are_parsed_by_their_alpaca_names_and_missing_ones_stay_none` | a missing shorting flag reads as off (`broker/alpaca.py`) | yes | yes |
+| F5 | `test_f5_readiness_names_the_account_facts_mismatch` | readiness ignores the account facts (`jobs.py`) | yes | yes |

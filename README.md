@@ -26,7 +26,8 @@ There is no shadow mode, no paper profile, no simulator and no dry run. The only
 
 Documents: [engine API](docs/engine-api.md) · [state machine](docs/state-machine.md) ·
 [kill states](docs/kill-states.md) · [reconciliation](docs/reconcile.md) · [Alpaca facts](docs/alpaca-facts.md) ·
-[tests by audit item](docs/tests.md) · [red/green proof](docs/red-green.md).
+[tests by audit item](docs/tests.md) · [red/green proof](docs/red-green.md) ·
+[first-contract canary](docs/runbooks/first-contract-canary.md).
 
 ## Running it
 
@@ -36,11 +37,15 @@ make ci             # ruff, mypy --strict, pytest (network blocked), contracts l
 make red-green      # re-runs the red/green proof (about 9 minutes); never needed for CI
 ```
 
-Mutation testing (`mutmut`, threshold 80 %, `scripts/mutation_gate.py`) runs in CI only (`.github/workflows/mutation.yml`).
+Mutation testing (`mutmut`, threshold 80 %, `scripts/mutation_gate.py`) runs in CI only (`.github/workflows/mutation.yml`,
+Saturdays and on demand). Until 2026-12-06 the mutants tree was not importable and the gate's exit code was hidden behind
+`tee`, so every earlier run checked 0 mutants and still showed green; the first real score is the dispatch run on the fixing PR.
 
 `python -m quantdesk_execution init` starts the journal once, on a new `/data` (the gateway never creates one: a
 missing journal refuses arming). `python -m quantdesk_execution serve` runs the gateway; `arm-window-check`, `deliveries-read` (07:00),
-`eod-reconcile` (16:45) and `expiry-sweep` are the scheduled jobs (`jobs.yaml`); `health` is the image's HEALTHCHECK. Exit codes: 0 ok, 1 failed, 2 usage, 3 refused.
+`eod-reconcile` (16:45) and `expiry-sweep` are the scheduled jobs (`jobs.yaml`, parked in quantdesk-infra `jobs/parked/execution.yaml`
+until P5: the owner un-parks it and runs `sudo qd-install-units`); `account-fields` prints the account's margin fields (canary step 1);
+`health` is the image's HEALTHCHECK. Exit codes: 0 ok, 1 failed, 2 usage, 3 refused.
 
 ## How it is deployed
 
@@ -54,7 +59,16 @@ which refuses while armed or in session. Configuration:
 | Secrets (files) | `/run/secrets/qd_alpaca_live_key_id`, `qd_alpaca_live_secret_key`, `qd_execution_db_password`, `qd_publish_key`, `qd_engine_keys` |
 | State | `/data` (journal `journal/execution.jsonl`, trades, latches, `armed` marker, `reconcile_block.json`, `deliveries.json`, `health.json`, the owner's `policy/accounts.json`) |
 | Owner controls | `/control` (read-write: core's kill-file lock lives there): core's kill files `ROOT` and `<engine>`; the arming comes from quantdesk-api `GET /control/state` |
-| Settings | `QD_ACCOUNT_REF` (`live-main`), `QD_ENGINES`, `QD_PORT` (8000), `QD_API_URL`, `QD_API_KEY_ID`, `QD_MARKET_DATA_URL`, `QD_PROXY_URL` (the egress proxy, passed explicitly: no client reads `HTTPS_PROXY`), `QD_DB_HOST/NAME/USER`, `QD_LIVE` (may only ever be unset or off). The lease holder id is derived per process; there is no override |
+| Settings | `QD_ACCOUNT_REF` (`live-main`), `QD_ENGINES` (default `gap_hunter,options_clone`; set `options_clone` for P5 while Gap Hunter is parked), `QD_DATA` (`/data`), `QD_CONTROL` (`/control`), `QD_PORT` (8000), `QD_API_URL`, `QD_API_KEY_ID`, `QD_MARKET_DATA_URL`, `QD_PROXY_URL` (the egress proxy, passed explicitly: no client reads `HTTPS_PROXY`), `QD_DB_HOST/NAME/USER`, `QD_LIVE` (may only ever be unset or off). The lease holder id is derived per process; there is no override |
+
+## Status, branches and releases
+
+Not deployed: this gateway is P5-gated. The owner deploys it with the live key only after the go-live checklist in
+quantdesk-infra is complete. `integration` is the default branch: branch from `origin/integration`, open the PR into
+`integration`, let the `ci` checks (`test`, `image`) pass, squash-merge. `main` is the release branch: it takes only a
+release PR from `integration`, merged by the owner with a merge commit, never squashed. No release has been cut yet
+(`main` holds the initial commit). The host deploys by image digest from the integration `ci` run, so `main` does not
+change what runs; the first release waits on the `qd-deploy-notify` decision in quantdesk-infra.
 
 ## What it never does
 
