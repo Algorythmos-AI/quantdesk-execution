@@ -78,7 +78,7 @@ paths_to_mutate = [
 tests_dir = ["tests/"]
 # mutmut copies only paths_to_mutate into mutants/ and puts mutants/src first on sys.path, so the rest of the package,
 # the contracts and the scripts must be copied too or test collection fails on the first import (audit 2026-12-06).
-also_copy = ["src/quantdesk_execution/", "contracts/", "scripts/"]
+also_copy = ["src/quantdesk_execution/", "contracts/", "scripts/", "docs/", "README.md", "core.pin", "jobs.yaml", "Dockerfile", "Makefile"]
 
 [tool.ruff]
 line-length = 120
