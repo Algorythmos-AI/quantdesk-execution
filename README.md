@@ -27,6 +27,7 @@ There is no shadow mode, no paper profile, no simulator and no dry run. The only
 Documents: [engine API](docs/engine-api.md) · [state machine](docs/state-machine.md) ·
 [kill states](docs/kill-states.md) · [reconciliation](docs/reconcile.md) · [Alpaca facts](docs/alpaca-facts.md) ·
 [tests by audit item](docs/tests.md) · [red/green proof](docs/red-green.md) ·
+[equivalent mutants](docs/mutation-equivalents.md) ·
 [first-contract canary](docs/runbooks/first-contract-canary.md).
 
 ## Running it
