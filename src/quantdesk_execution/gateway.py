@@ -1,0 +1,1502 @@
+"""The gateway: arming, intents, the poll loop, and the disarm rules, around one lock.
+
+Every public method takes `self.lock`, so an intent and a poll never interleave. One gateway process runs per
+account (the lease, H2, and a host-local process lock).
+
+Arming (plan section 4). The owner's arm record is read from quantdesk-api (`GET /control/state`, `arm_source`). It is accepted only when every
+pre-arm check passes: the journal chain verifies, no end-of-day reconcile block exists, the vendored contracts match
+their lock and core's, the lease is held, reconciliation is clean, the calendar covers today, and the broker account
+is the one the record names. Each later poll re-checks the account and the window. Any of these DISARMS for the rest
+of the session: a latch, a journal failure, a reconcile mismatch, clock skew over 2 s, a contract-hash mismatch.
+Disarmed means close and cancel only; exits and protection carry on.
+
+Lost data entitlement is NOT a disarm (re-review E8, deliberate; plan section 4 still says it is): three failed
+market-data entitlement reads over at least 90 s turn entries OFF (`ENTITLEMENT_LOST`, paged), exits and protection
+carry on, and the next good read turns entries back on without the owner (`_entitlement`). A lost pager is the same
+(`PAGE_LOST`).
+"""
+
+from __future__ import annotations
+
+import collections
+import contextlib
+import datetime as dt
+import json
+import re
+import threading
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from decimal import Decimal
+from pathlib import Path
+from typing import Any, ClassVar, Final, Protocol
+
+from quantdesk_core import contracts, ledger
+from quantdesk_core.clock import Calendar, ClockError, SkewMonitor, et, is_expiry_day, occ_expiry, to_utc_iso
+from quantdesk_core.config import Environment
+from quantdesk_core.errors import FailClosedError
+from quantdesk_core.ids import (
+    IdError,
+    canonical_json,
+    client_order_id,
+    compare_terms,
+    intent_id,
+    parse_intent_id,
+    verify_intent_id,
+)
+from quantdesk_core.safety import AccountPolicy, ArmingError, ArmingRecord, DisarmReason, arming_violations
+
+from quantdesk_execution.broker import statuses
+from quantdesk_execution.broker.base import Broker, TransportError
+from quantdesk_execution.broker.stream import TradeUpdate
+from quantdesk_execution.broker.ticks import to_tick
+from quantdesk_execution.kill.controller import Heartbeats, KillController
+from quantdesk_execution.lease.lease import Lease
+from quantdesk_execution.oms.manager import OMS, QuoteSource
+from quantdesk_execution.oms.sender import EntryJournalRefused
+from quantdesk_execution.oms.trades import Trade
+from quantdesk_execution.outbox.journal import Journal, JournalError, order_event, p95
+from quantdesk_execution.outbox.machine import S
+from quantdesk_execution.protect.orders import collared_sell_price
+from quantdesk_execution.protect.stocks import entry_request
+from quantdesk_execution.reconcile import deliveries, eod
+from quantdesk_execution.reconcile.expiry import expiring_today
+from quantdesk_execution.reconcile.poll import BLOCKING, reconcile
+from quantdesk_execution.risk import guard
+from quantdesk_execution.risk.latches import Latches, durable_write
+from quantdesk_execution.risk.limits import Limits
+from quantdesk_execution.types import Account, AssetClass, BrokerOrder, OrderRequest, Position, StopLoss
+
+STALE_VIEW_S = 10.0
+BROKER_OUTAGE_PAGE_S = 60.0
+REDUCING_KINDS: Final = frozenset({"exit", "flatten", "protect"})
+# refusals that pass by themselves: a re-post of a risk-reducing intent refused for one of these is run again
+RETRY_ON_REPOST: Final = frozenset(
+    {"BROKER_UNREADABLE", "EXIT_FAILED", "LEASE_STORE_UNREACHABLE", "LEASE_EXPIRED", "LEASE_NOT_HELD", "LEASE_MISSING"}
+)
+
+LOCK_BUDGET_S = 5.0  # a poll or an intent never holds the gateway lock across broker calls for longer (re-review B f)
+ENTITLEMENT_FAILS = 3
+ENTITLEMENT_WINDOW_S = 90.0
+SNAPSHOT_MAX_AGE_S = 30.0
+QUOTE_AGE_HOLD_S = 120.0  # the SLO quote_age_ms is published for this long after the entry check it describes
+CLOCK_EVERY_S = 30.0
+# F3: a DNE sweep whose positions read fails is tried again: the 14:55 job sleeps these steps (5 tries over 2 min);
+# the gateway retries on every poll for the same 2 minutes. After that, DNE_SWEEP_FAILED (paged) so the owner can act
+# in the broker's app before Alpaca's 15:00 cut-off.
+DNE_RETRY_S: Final = (10.0, 20.0, 30.0, 60.0)
+DNE_RETRY_WINDOW_S: Final = sum(DNE_RETRY_S)
+POSITION_FINDINGS = frozenset({"UNKNOWN_POSITION", "POSITION_SHORTFALL", "SHORT_POSITION"})
+
+
+class RelayBudgetError(RuntimeError):
+    code = "RELAY_BUDGET"
+
+
+@dataclass
+class Result:
+    status: str  # accepted | refused | duplicate
+    codes: list[str] = field(default_factory=list)
+    detail: dict[str, Any] = field(default_factory=dict)
+
+    def doc(self) -> dict[str, Any]:
+        return {"status": self.status, "codes": self.codes, **self.detail}
+
+
+class MarketView(Protocol):
+    """What the gateway needs from market data besides quotes."""
+
+    def market_halt(self) -> bool: ...
+
+    def entitlement_ok(self) -> bool: ...
+
+    def calendar(self) -> Calendar | None: ...
+
+
+class Gateway:
+    def __init__(
+        self,
+        *,
+        broker: Broker,
+        oms: OMS,
+        journal: Journal,
+        lease: Lease,
+        quotes: QuoteSource,
+        market: MarketView,
+        policy: AccountPolicy,
+        account_ref: str,
+        engines: tuple[str, ...],
+        data_dir: Path,
+        kill_root: Path,
+        arm_source: Callable[[], Mapping[str, Any] | None],
+        latches: Latches,
+        page: Callable[[str], None],
+        now: Callable[[], dt.datetime],
+        limits: Limits | None = None,
+        heartbeats: Heartbeats | None = None,
+        skew: SkewMonitor | None = None,
+        contracts_ok: Callable[[], bool] | None = None,
+        report_disarm: Callable[[Mapping[str, Any]], bool] | None = None,
+        arrival: Callable[[str, str | None, str | None], bool] | None = None,
+        resolve: Callable[[str], None] | None = None,
+        controls: Callable[[], list[dict[str, Any]]] | None = None,
+        pager_check: Callable[[], None] | None = None,
+    ) -> None:
+        self.b, self.oms, self.j, self.lease, self.quotes, self.market = broker, oms, journal, lease, quotes, market
+        self.policy, self.account_ref, self.engines = policy, account_ref, engines
+        self.data_dir, self.arm_source, self.latches, self.page, self.now = data_dir, arm_source, latches, page, now
+        self.report_disarm, self.arrival = report_disarm, arrival
+        self.arm_source_ok = False
+        self._relay_lock = threading.Lock()
+        self._relay: dict[str, tuple[dt.datetime, Any]] = {}
+        self._relay_calls: list[dt.datetime] = []
+        self.lim: Limits = limits or Limits()
+        self.hb = heartbeats or Heartbeats(self.lim.heartbeat_max_s)
+        self.kill = KillController(kill_root, oms, page, self.hb, engines)
+        self.skew = skew or SkewMonitor()
+        self.contracts_ok = contracts_ok or _contracts_ok
+        self.lock = threading.RLock()
+        self.arming: ArmingRecord | None = None
+        self.arm_seen: str | None = None
+        self.disarmed: dict[str, str] = {}
+        self.arm_refused: list[str] = []
+        self.intents: dict[str, dict[str, Any]] = {}
+        self.results: dict[str, Result] = {}  # every answered intent: re-posts get the same answer (review A)
+        self._close_seq = 0
+        self.cash_flows = Decimal(0)
+        self.controls = controls
+        self.pager_check = pager_check
+        self.calendar: Calendar | None = None
+        self.reconcile_clean = False
+        self.reconcile_codes: list[str] = []
+        self.last_view: dt.datetime | None = None
+        self.positions: dict[str, Position] = {}
+        self.open_orders: list[BrokerOrder] = []
+        self.market_halt = True
+        self.stream_healthy = False
+        self._paged: set[str] = set()
+        self._journal_arm: str | None = None  # the last arm record accepted before a restart
+        self._journal_disarms: dict[str, str] = {}  # and the disarms journalled after it: a restart keeps them
+        self._position_findings: set[str] = set()
+        self._excess_prev: set[str] = set()
+        self._firing: set[str] = set()
+        self._firing_now: set[str] = set()
+        self._day: dt.date | None = None
+        self._clock_at: dt.datetime | None = None
+        self._dne_done: dt.date | None = None
+        # F4: the session's broker refusals of entries, by class (engine_state `broker_rejected_entries`). Each order
+        # is counted once: its refusal is answered once and kept in `results` for every re-post
+        self.entry_rejects: dict[str, int] = {}
+        self._dne_first: tuple[dt.date, dt.datetime] | None = None  # F3: the day's first sweep try, for the bound
+        self._published_seq = -1
+        self._ent_fails = 0
+        self._ent_first: dt.datetime | None = None
+        self.entries_off: set[str] = set()  # pauses that end by themselves (entitlement), unlike a disarm
+        self._stream_q: collections.deque[TradeUpdate] = collections.deque()
+        self.last_account: Account | None = None
+        # per engine: (the age of the quote its last entry was checked on, when that check ran)
+        self._quote_age: dict[str, tuple[float, dt.datetime]] = {}
+        self.resolve = resolve
+        oms.opening_minute = self.in_opening_minute  # E7: wired here, so every gateway (and every test) has it
+        oms.session_close = self._close_at
+        j_on_fail = journal._on_failure
+        if j_on_fail is None:
+            journal._on_failure = lambda why: self.disarm(DisarmReason.JOURNAL_FAILURE)
+        self._replay()
+
+    # ---- start ---------------------------------------------------------------------------------------------------
+    def _replay(self) -> None:
+        recs = self.j.records() if self.j.path.exists() else []
+        self.oms.s.ob.replay(recs)
+        for r in recs:
+            body = {k: v for k, v in r.items() if k != ledger.CHAIN_KEY}
+            if r.get("schema") == "quantdesk/intent@1":
+                self.intents[r["intent_id"]] = body
+            elif r.get("event") == "intent_received" and r.get("engine") == "execution" and r.get("raw"):
+                with contextlib.suppress(ValueError, TypeError):
+                    self._close_seq = max(self._close_seq, int(json.loads(r["raw"]).get("close_delivery_seq", 0)))
+            elif r.get("event") == "rejected" and r.get("client_order_id") is None and r.get("reason_code"):
+                self.results[r["intent_id"]] = Result("refused", [str(r["reason_code"])])
+            elif r.get("schema") == "quantdesk/control@1" and r.get("type") == "arm":
+                self._journal_arm, self._journal_disarms = canonical_json(body), {}
+            elif r.get("schema") == "quantdesk/control@1" and r.get("type") == "disarm" and self._journal_arm:
+                self._journal_disarms[str(r["reason_code"])] = str(r["ts"])
+
+    def _page_once(self, code: str) -> None:
+        """An event page: once per code per New York day (the pager's key carries the date, so the owner hears
+        about it again tomorrow, E2)."""
+        if code not in self._paged:
+            self._paged.add(code)
+            self.page(code)
+
+    def _condition(self, code: str) -> None:
+        """A condition page: fired while the condition holds this poll, resolved by `_resolve_cleared` when it
+        stops (E2). Paged once per day while it persists."""
+        self._firing_now.add(code)
+        self._page_once(code)
+
+    def _resolve_cleared(self) -> None:
+        for code in self._firing - self._firing_now:
+            if self.resolve is not None:
+                self.resolve(code)
+            self._paged.discard(code)
+        self._firing, self._firing_now = self._firing_now, set()
+
+    def _new_day(self) -> None:
+        d = self.ny_date()
+        if d != self._day:
+            self._day = d
+            self._paged.clear()  # the pager's keys carry the date too; a new session pages persistent faults again
+            self.entry_rejects = {}
+
+    def _entitlement(self) -> None:
+        """E8 (re-review): three failed `/entitlement` reads in a row spanning at least 90 s turn entries OFF (code
+        ENTITLEMENT_LOST, paged); the next good read turns them back on. Not a disarm: a latch or a disarm ends the
+        session for the day; this only pauses entries while market-data cannot prove SIP and OPRA."""
+        if self.market.entitlement_ok():
+            self._ent_fails, self._ent_first = 0, None
+            self.entries_off.discard("ENTITLEMENT_LOST")
+            return
+        self._ent_fails += 1
+        self._ent_first = self._ent_first or self.now()
+        if (
+            self._ent_fails >= ENTITLEMENT_FAILS
+            and (self.now() - self._ent_first).total_seconds() >= ENTITLEMENT_WINDOW_S
+        ):
+            self.entries_off.add("ENTITLEMENT_LOST")
+        if "ENTITLEMENT_LOST" in self.entries_off:
+            self._condition("ENTITLEMENT_LOST")
+
+    def _snapshot_usable(self) -> bool:
+        return self.last_view is not None and (self.now() - self.last_view).total_seconds() <= SNAPSHOT_MAX_AGE_S
+
+    def _close_at(self) -> dt.datetime | None:
+        s = self._session()
+        return None if s is None else s.close
+
+    def in_opening_minute(self) -> bool:
+        """E7: the first minute of the session, when no market order is sent."""
+        s = self._session()
+        return s is not None and s.open <= self.now() < s.open + self.lim.opening_minute
+
+    # ---- arming --------------------------------------------------------------------------------------------------
+    def armed(self) -> bool:
+        return self.arming is not None and not self.disarmed
+
+    def disarm(self, reason: DisarmReason | str) -> None:
+        with self.lock:
+            code = str(reason)
+            if code in self.disarmed:
+                return
+            self.disarmed[code] = to_utc_iso(self.now())
+            self._marker(False)
+            self.page(f"DISARMED_{code}")
+            rec = {
+                "schema": "quantdesk/control@1",
+                "type": "disarm",
+                "account_ref": self.account_ref,
+                "reason_code": code if code in DisarmReason.__members__ else "OWNER",
+                "actor": "execution",
+                "ts": to_utc_iso(self.now()),
+            }
+            try:
+                self.j.append(rec)
+            except JournalError:
+                pass
+            self._persist_disarms()
+            if self.report_disarm is not None and not self.report_disarm(rec):
+                self._page_once("DISARM_REPORT_FAILED")  # the api shows armed until it hears; the gateway is not
+
+    def _persist_disarms(self) -> None:
+        """E18: the session's disarms in their own durable file too, so a disarm survives a restart even when the
+        journal (the JOURNAL_FAILURE case) could not record it."""
+        try:
+            durable_write(
+                self.data_dir / "disarms.json",
+                json.dumps({"arm": self.arm_seen or self._journal_arm, "codes": self.disarmed}, sort_keys=True),
+            )
+        except OSError:
+            self._page_once("DISARM_FILE_UNWRITABLE")
+
+    def _saved_disarms(self, raw: str) -> dict[str, str]:
+        try:
+            d = json.loads((self.data_dir / "disarms.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return dict(d.get("codes") or {}) if d.get("arm") == raw else {}
+
+    def _marker(self, on: bool) -> None:
+        p = self.data_dir / "armed"
+        try:
+            if on:
+                p.write_text(to_utc_iso(self.now()) + "\n", encoding="utf-8")
+            else:
+                p.unlink(missing_ok=True)
+        except OSError:
+            self._page_once("ARMED_MARKER_UNWRITABLE")
+
+    def pre_arm_codes(self, rec: ArmingRecord, account: Account | None) -> list[str]:
+        codes: list[str] = []
+        if account is None:
+            return ["ACCOUNT_UNREADABLE"]
+        codes += arming_violations(rec, self.now(), account.account_number, Environment.LIVE, self.policy)
+        codes += guard.account_fact_codes(account, self.lim)  # F5
+        chain = ledger.verify_chain(self.j.path)
+        if chain == ["missing"]:
+            codes.append("JOURNAL_MISSING")  # E12: created only by `init`, never by arming
+        elif chain:
+            codes.append("JOURNAL_CHAIN_BROKEN")
+        if not self.j.healthy:
+            codes.append("JOURNAL_FAILURE")
+        if eod.blocked(self.data_dir):
+            codes.append("RECONCILE_BLOCK")
+        if not self.contracts_ok():
+            codes.append("CONTRACT_MISMATCH")
+        if not self.lease.acquire():
+            codes.append("LEASE_NOT_HELD")
+        if not self.reconcile_clean:
+            codes.append("RECONCILE_UNCLEAN")
+        if not self._calendar_ok():  # E17
+            codes.append("CALENDAR_NOT_COVERED")
+        if self.latches.active(self.ny_date()):
+            codes.append("LATCHED")
+        return codes
+
+    def _read_arm(self, account: Account | None) -> None:
+        try:
+            doc = self.arm_source()
+        except Exception:  # noqa: BLE001 — an arming source that cannot be read arms nothing: entries off
+            self.arm_source_ok = False
+            self._page_once("ARM_SOURCE_UNREACHABLE")
+            return
+        self.arm_source_ok = True
+        if doc is None:
+            if self.arming is not None:  # the owner disarmed through the api (or the window ended there)
+                self.arming = None
+                self._marker(False)
+            return
+        raw = canonical_json(dict(doc))
+        if raw == self.arm_seen:
+            return  # already accepted; a refused record is checked again on every poll until it passes or changes
+        try:
+            rec = ArmingRecord.from_dict(doc)
+        except ArmingError:
+            self.arm_refused = ["ARM_INVALID"]
+            self._page_once("ARM_REFUSED")
+            return
+        if self.arming is not None and rec.issued_at <= self.arming.issued_at:
+            return
+        if raw == self._journal_arm:
+            # accepted before a restart: restored with its disarms (journal and file, E18), and only when the
+            # pre-arm checks still pass (E18/G12): a restart never re-arms a session
+            codes = self.pre_arm_codes(rec, account)
+            if codes:
+                if codes != self.arm_refused:
+                    self.page("ARM_REFUSED")
+                self.arm_refused = codes
+                return
+            self.arm_seen, self.arming, self.arm_refused = raw, rec, []
+            self.disarmed = {**self._journal_disarms, **self._saved_disarms(raw)}
+            self._marker(self.armed())
+            return
+        codes = self.pre_arm_codes(rec, account)
+        if codes:
+            if codes != self.arm_refused:
+                self.page("ARM_REFUSED")
+            self.arm_refused = codes
+            return
+        try:
+            self.j.append(dict(doc))
+        except JournalError:
+            self.arm_refused = ["JOURNAL_FAILURE"]
+            return
+        self.arm_seen, self.arming, self.arm_refused, self.disarmed = raw, rec, [], {}
+        self._read_flows()
+        self._journal_arm, self._journal_disarms = raw, {}
+        self._marker(True)
+
+    # ---- time and calendar ---------------------------------------------------------------------------------------
+    def ny_now(self) -> dt.datetime:
+        return self.now().astimezone(et(dt.date(2000, 1, 1), "00:00").tzinfo)
+
+    def ny_date(self) -> dt.date:
+        return self.ny_now().date()
+
+    def _session(self) -> Any:
+        if self.calendar is None:
+            return None
+        try:
+            return self.calendar.session_for(self.ny_date())
+        except FailClosedError:
+            return None
+
+    def _calendar_ok(self) -> bool:
+        if self.calendar is None:
+            return False
+        try:
+            self.calendar.session_for(self.ny_date())
+        except FailClosedError:
+            return False
+        return True
+
+    # ---- the broker view -----------------------------------------------------------------------------------------
+    def _view(self) -> Account | None:
+        """One account, one open-orders and one positions read (orders first, so a fill landing in between shows as
+        a position the next read confirms, never as an excess sell, E4), and the broker clock every 30 s (E3)."""
+        try:
+            account = self.b.account()
+            open_orders = self.b.open_orders()
+            positions = {p.symbol: p for p in self.b.positions()}
+            clock = None
+            if self._clock_at is None or (self.now() - self._clock_at).total_seconds() >= CLOCK_EVERY_S:
+                clock = self.b.clock()
+                self._clock_at = self.now()
+        except TransportError:
+            return None
+        self.open_orders, self.positions = open_orders, positions
+        self.oms.s.snapshot(open_orders)
+        if clock is not None:
+            try:
+                self.skew.observe(clock.timestamp, self.now())
+            except ClockError:
+                self.disarm(DisarmReason.CLOCK_SKEW)
+        self.last_view = self.now()
+        self.last_account = account
+        return account
+
+    def view_fresh(self) -> bool:
+        return self.last_view is not None and (self.now() - self.last_view).total_seconds() <= STALE_VIEW_S
+
+    # ---- stream --------------------------------------------------------------------------------------------------
+    def on_trade_update(self, u: TradeUpdate) -> None:
+        """The stream thread never waits on the gateway lock (a long exit holds it): an update is applied at once
+        when the lock is free, else queued and applied at the start of the next poll."""
+        if not self.lock.acquire(blocking=False):
+            self._stream_q.append(u)
+            return
+        try:
+            self._apply_update(u)
+        finally:
+            self.lock.release()
+
+    def _apply_update(self, u: TradeUpdate) -> None:
+        if True:
+            ob = self.oms.s.ob
+            cid = u.order.client_order_id if u.order.client_order_id in ob.legs else ob.by_broker_id.get(u.order.id)
+            if cid is not None and ob.legs[cid].request.same_terms(u.order):
+                ob.evidence(cid, u.order, "STREAM")
+            self.oms.s.stream(u.order)
+
+    def on_stream_state(self, up: bool) -> None:
+        with self.lock:
+            self.stream_healthy = up
+            if up:
+                self.oms.s.resolver.wake()  # events sent while disconnected are not replayed: re-read by id
+                self.oms.s.resolver.sweep()
+
+    # ---- the poll ------------------------------------------------------------------------------------------------
+    def poll(self) -> None:
+        with self.lock:
+            self.oms.deadline = self.now() + dt.timedelta(seconds=LOCK_BUDGET_S)
+            while self._stream_q:
+                self._apply_update(self._stream_q.popleft())
+            self._new_day()
+            lease_ok = self.lease.acquire()
+            if self.calendar is None or not self._calendar_ok():
+                self.calendar = self.market.calendar()
+            self.market_halt = self.market.market_halt()
+            self._entitlement()
+            account = self._view()
+            outage = getattr(self.b, "outage_s", None)
+            if outage is not None and outage() > BROKER_OUTAGE_PAGE_S:
+                self._condition("BROKER_UNREACHABLE")  # one page when an outage passes 60 s (stack-run D5)
+            self._read_arm(account)
+            if not self.contracts_ok():
+                self.disarm(DisarmReason.CONTRACT_MISMATCH)
+            self.oms.s.resolver.sweep()
+            # the protective paths run on this poll's view, or on the last one when it is under 30 s old (a 429 or a
+            # timeout never skips a stop, a kill or the session-end flatten, E3); reconcile and latches need a fresh one
+            if account is not None or self._snapshot_usable():
+                for t in list(self.oms.active()):
+                    try:
+                        self.oms.sync(t, self.positions, self.open_orders)
+                    except Exception as e:  # noqa: BLE001 — one trade's failure (a lost lease) never stops the poll
+                        self._page_once(getattr(e, "code", "TRADE_SYNC_FAILED"))
+                self.kill.apply(list(self.engines), self.positions, self.open_orders, self.market_halt)
+                self._session_rules()
+                self._expiry_rules()
+            else:
+                self._condition("BROKER_VIEW_STALE")
+            self._dne_rules()  # F3: its own read, so a stale view never skips the do-not-exercise sweep
+            if account is not None:
+                self._reconcile()
+                self._latches(account)
+            self._resolve_cleared()
+            if self.arming is not None and self.now() >= self.arming.expires_at:
+                self.arming = None
+                self._marker(False)
+            if not lease_ok and self.arming is not None:
+                self._page_once("LEASE_LOST")
+            if not self.j.healthy:
+                self.j.try_recover()
+
+    def _reconcile(self) -> None:
+        """Reconcile this poll's view, and let a position finding block only when the previous poll saw it too: one
+        position read lagging a fill is not a mismatch (production's two-read rule). Excess sells are cancelled
+        only when the previous poll saw them too (E4). Order findings block at once."""
+        self._deliveries()
+        rep = reconcile(
+            self.oms,
+            self.positions,
+            self.open_orders,
+            confirmed_excess=self._excess_prev,
+            deliveries=deliveries.by_symbol(deliveries.load(self.data_dir)),
+        )
+        self._excess_prev = rep.excess
+        found = {c for c in rep.codes if c in POSITION_FINDINGS}
+        confirmed = found & self._position_findings
+        self._position_findings = found
+        codes = [c for c in rep.codes if c not in POSITION_FINDINGS or c in confirmed]
+        pending = sorted(found - confirmed)
+        self.reconcile_codes = codes + [f"{c}_UNCONFIRMED"[:32] for c in pending]
+        self.reconcile_clean = not any(c in BLOCKING for c in codes) and not pending
+        for c in codes:
+            self._condition(c)
+        if any(c in BLOCKING for c in codes) and self.arming is not None:
+            self.disarm(DisarmReason.RECONCILE_MISMATCH)
+
+    def _deliveries(self) -> None:
+        """Deliveries (re-review B a): protect a long one with a plain stop; close only on the owner's control."""
+        known = deliveries.load(self.data_dir)
+        if not known:
+            return
+        s = self._session()
+        changed = deliveries.prune(known, self.ny_date())
+        for did, d in list(known.items()):
+            if d.get("closed"):
+                continue
+            sym = str(d["symbol"])
+            pos = self.positions.get(sym)
+            if pos is None or pos.qty == 0:
+                deliveries.mark_closed(known, did)  # kept (closed): its id is never reused, the console shows it
+                changed = True
+                continue
+            if pos.qty < 0 or int(d["qty"]) < 0:
+                self._condition("SHORT_DELIVERY")
+                continue
+            if s is None or not (s.open <= self.now() < s.close) or self.oms.find("execution", sym) is not None:
+                continue
+            t = Trade(
+                trade_id=intent_id("execution", self.ny_date(), canonical_json({"delivery": did})),
+                engine="execution",
+                asset_class=AssetClass.STOCK,
+                symbol=sym,
+                underlying=sym,
+                date=self.ny_date().isoformat(),
+                qty=pos.qty,
+                entry_cid="",
+                entry_limit=pos.avg_entry_price,
+                stop_price=(pos.avg_entry_price * Decimal("0.9")).quantize(Decimal("0.01")),
+                stop_limit=None,
+                ttl_s=None,
+                entry_sent_at=to_utc_iso(self.now()),
+                state="open",
+                filled_qty=pos.qty,
+                avg_entry=pos.avg_entry_price,
+                exit_reason="",
+            )
+            t.notes.append([to_utc_iso(self.now()), "DELIVERY", did])
+            self.oms.trades[t.trade_id] = t
+            self.oms.save(t)  # protect() rests its plain stop this poll; nothing sells it but the owner
+            self._page_once("DELIVERY_PROTECTED")
+        if changed:
+            deliveries.save(self.data_dir, known)
+        self._close_requests(known)
+
+    def _close_requests(self, known: dict[str, dict[str, Any]]) -> None:
+        """The owner's close_delivery requests, each once (highest seq journalled), only while trading."""
+        if self.controls is None:
+            return
+        try:
+            reqs = self.controls()
+        except Exception:  # noqa: BLE001 — no answer: nothing is closed
+            return
+        for r in sorted(reqs, key=lambda x: int(x.get("seq", 0))):
+            seq = int(r.get("seq", 0))
+            if seq <= self._close_seq or r.get("engine") != "execution":
+                continue
+            d = known.get(str(r.get("symbol_ref")))
+            t = self.oms.find("execution", str(d["symbol"])) if d is not None and not d.get("closed") else None
+            if t is None:
+                self._mark_close_seq(seq, "NO_SUCH_DELIVERY")
+                continue
+            q = self.quotes.quote(t.symbol, False)
+            if q is None or q.halt_state != "trading":
+                return  # waits, in order, until the symbol is positively trading
+            if not q.bid.is_finite() or q.bid <= 0:
+                self.oms.note_once(t, "EXIT_NO_BID", note_every=True)  # no bid: waits, in order, like no quote (F2)
+                return
+            qty = min(int(Decimal(str(r.get("qty", 0)))), t.held)
+            if qty > 0:
+                px = collared_sell_price(q, self.oms.cfg.collar_stock_pct, AssetClass.STOCK)
+                self.oms.exit(t, qty, px, "CLOSE_DELIVERY", self.positions, self.open_orders)
+            self._mark_close_seq(seq, "CLOSE_DELIVERY")
+
+    def _mark_close_seq(self, seq: int, code: str) -> None:
+        self._close_seq = seq
+        with contextlib.suppress(JournalError):
+            self.j.append(
+                order_event(
+                    "intent_received",
+                    seq=self.j.seq,
+                    intent_id=intent_id("execution", self.ny_date(), canonical_json({"close_delivery_seq": seq})),
+                    engine="execution",
+                    account_ref=self.account_ref,
+                    client_order_id=None,
+                    now=self.now(),
+                    reason_code=code,
+                    raw=canonical_json({"close_delivery_seq": seq}),
+                )
+            )
+
+    def _read_flows(self) -> None:
+        """E24: today's deposits less withdrawals, read once at arming, so a deposit before arming never masks a loss
+        in the day latch (one made during the session still does until the evening job: do not move cash while
+        armed)."""
+        try:
+            self.cash_flows = self.b.cash_flows(self.ny_date())
+        except Exception:  # noqa: BLE001 — unreadable: no adjustment, and paged
+            self.cash_flows = Decimal(0)
+            self._page_once("CASH_FLOWS_UNREADABLE")
+
+    def _latches(self, account: Account) -> None:
+        arm = self.arming
+        if arm is None:
+            return
+        realised: dict[str, Decimal] = {}
+        today = self.ny_date().isoformat()
+        for t in self.oms.trades.values():
+            if t.date == today and t.engine in self.engines:  # the internal `execution` trades are not an engine
+                realised[t.engine] = realised.get(t.engine, Decimal(0)) + t.realised()
+        try:
+            active = self.latches.check(
+                self.ny_date(),
+                self.now(),
+                equity=account.equity,
+                last_equity=account.last_equity + self.cash_flows,
+                per_day=arm.per_day_max_loss_usd,
+                per_week=arm.per_week_max_loss_usd,
+                per_trade=arm.per_trade_max_loss_usd,
+                engine_realised=realised,
+                correlated_usd=self.lim.correlated_loss_usd,
+            )
+        except (OSError, ValueError):
+            active = ["latch:unreadable"]
+        if active:
+            self.disarm(DisarmReason.LATCH)
+
+    def _session_rules(self) -> None:
+        """Intraday only: every trade is flat by the close minus `flat_before_close` (earlier on a half day)."""
+        s = self._session()
+        if s is None:
+            return
+        if self.now() >= s.close - self.lim.flat_before_close:
+            for t in list(self.oms.active()):
+                self.oms.flatten_isolated(t, "SESSION_END", self.positions, self.open_orders)
+
+    def _dne_rules(self) -> None:
+        """E9: the gateway sends DNE itself at 14:55 (half days: close - 65 min). F3: a failed positions read is
+        tried again on every poll for DNE_RETRY_WINDOW_S; the sweep is done for the day only once a read succeeded,
+        or when the window ran out (then DNE_SWEEP_FAILED is paged)."""
+        if self.calendar is None:
+            return
+        s = self._session()
+        if s is None or self._dne_done == s.date or self.now() < s.close - self.lim.option_dne_before_close:
+            return
+        if self._dne_first is None or self._dne_first[0] != s.date:
+            self._dne_first = (s.date, self.now())
+        done = self.dne_sweep()
+        if done is not None:
+            self._dne_done = s.date
+            if done:
+                self._page_once("DNE_SENT")
+        elif (self.now() - self._dne_first[1]).total_seconds() >= DNE_RETRY_WINDOW_S:
+            self._dne_done = s.date
+            self._page_once("DNE_SWEEP_FAILED")
+
+    def _expiry_rules(self) -> None:
+        if self.calendar is None:
+            return
+        s = self._session()
+        if s is None:
+            return
+        if self.now() < s.close - self.lim.option_flat_before_close:
+            return
+        for t in list(self.oms.active()):
+            if t.option and self._is_expiry(t.symbol):
+                self.oms.flatten_isolated(t, "EXPIRY_FLAT", self.positions, self.open_orders)
+
+    def _is_expiry(self, contract: str) -> bool:
+        if self.calendar is None:
+            return True  # unknown is treated as the expiry day: the stricter rule
+        try:
+            return is_expiry_day(occ_expiry(contract), self.ny_date(), self.calendar)
+        except FailClosedError:
+            return True
+
+    def _dne_now(self, contract: str) -> None:
+        """An engine's exit with reason DNE_EXPIRY also sends do-not-exercise for that contract at once."""
+        try:
+            self.b.do_not_exercise(contract)
+        except Exception:  # noqa: BLE001 — a refused DNE is paged; the 14:55 sweep tries again
+            self._page_once("DNE_REFUSED")
+
+    def dne_sweep(self) -> list[str] | None:
+        """Do-not-exercise on every option still held that expires today (H8). Returns the contracts instructed, or
+        None when the positions could not be read (F3: the caller tries again, bounded, then pages)."""
+        with self.lock:
+            if self.calendar is None:
+                self.calendar = self.market.calendar()
+            if self.calendar is None:
+                self._page_once("DNE_SWEEP_NO_CALENDAR")
+                return None  # F3: no calendar is a failed try (retried, then DNE_SWEEP_FAILED), never "done"
+            out = []
+            try:
+                held = self.b.positions()
+            except Exception:  # noqa: BLE001 — any failed read is tried again (F3), never taken as "nothing held"
+                self._page_once("DNE_SWEEP_BROKER_UNREADABLE")
+                return None
+            for p in expiring_today(held, self.ny_date(), self.calendar):
+                try:
+                    self.b.do_not_exercise(p.symbol)
+                    out.append(p.symbol)
+                except Exception:  # noqa: BLE001 — one refusal must not stop the others; it is paged
+                    self.page("DNE_REFUSED")
+            return out
+
+    # ---- intents -------------------------------------------------------------------------------------------------
+    def heartbeat(self, engine: str) -> None:
+        """Lock-free on purpose: a long exit holding the gateway lock must never make an engine look dead."""
+        self.hb.beat(engine)
+
+    def submit(self, intent: Mapping[str, Any], engine: str) -> Result:
+        with self.lock:
+            return self._submit(dict(intent), engine)
+
+    def _submit(self, intent: dict[str, Any], engine: str) -> Result:
+        problems = contracts.errors("intent", intent)
+        if problems:
+            return Result("refused", ["INTENT_INVALID"])
+        if intent["engine"] != engine:
+            return Result("refused", ["ENGINE_NOT_AUTHENTICATED"])
+        if engine not in self.engines:
+            return Result("refused", ["ENGINE_UNKNOWN"])
+        try:
+            verify_intent_id(intent, session_date=self.ny_date())
+            parse_intent_id(intent["intent_id"])
+        except IdError as e:
+            return Result("refused", ["INTENT_NOT_TODAY"] if "ID_DATE_MISMATCH" in e.codes else list(e.codes))
+        if intent["account_ref"] != self.account_ref:
+            return Result("refused", ["ACCOUNT_REF_MISMATCH"])
+        prior = self.intents.get(intent["intent_id"])
+        if prior is not None:
+            diff = compare_terms(prior, intent)
+            if diff:
+                self.page("DUPLICATE_TERMS_DIFFER")
+                return Result("refused", ["DUPLICATE_TERMS_DIFFER"])  # H3
+            done = self.results.get(intent["intent_id"])
+            retry = (
+                done is not None
+                and done.status == "refused"
+                and intent["kind"] in REDUCING_KINDS
+                and bool(RETRY_ON_REPOST & set(done.codes))
+            )
+            if done is not None and done.status == "refused" and not retry:
+                return Result("refused", list(done.codes))  # a re-post of a refused intent is refused again (review A)
+            if not retry:
+                t = self.oms.trades.get(intent["intent_id"])
+                if t is not None:
+                    out = self._entry_outcome(t)
+                    if out.status != "accepted":
+                        self.results[intent["intent_id"]] = out
+                        return out
+                return Result("duplicate", [], {"intent_id": intent["intent_id"]})
+            # an exit, flatten or protect refused only for a passing reason is tried again: an identical exit has
+            # the same id all day, so a cached refusal would block it for the session (#712)
+        entry = intent["kind"] == "entry"
+        try:
+            if prior is None:  # a re-post run again is in the journal already
+                self.j.append(intent)
+                # the api prices trades from the intent itself: it rides in intent_received's raw (api convention)
+                self.j.append(
+                    order_event(
+                        "intent_received",
+                        seq=self.j.seq,
+                        intent_id=intent["intent_id"],
+                        engine=engine,
+                        account_ref=self.account_ref,
+                        client_order_id=None,
+                        now=self.now(),
+                        raw=canonical_json(intent),
+                    )
+                )
+        except JournalError:
+            if entry:
+                return Result("refused", ["JOURNAL_FAILURE"])  # H4: entries stop; exits still go out
+        self.intents[intent["intent_id"]] = intent
+        self.oms.deadline = self.now() + dt.timedelta(seconds=LOCK_BUDGET_S)
+        if intent["kind"] == "cancel":
+            res = self._cancel_intent(intent)
+        elif entry:
+            res = self._entry(intent)
+        else:
+            res = self._manage(intent)
+        self.results[intent["intent_id"]] = res
+        if res.status == "refused" and res.codes:
+            with contextlib.suppress(JournalError):  # so a restart still answers a re-post with the same refusal
+                self.j.append(
+                    order_event(
+                        "rejected",
+                        seq=self.j.seq,
+                        intent_id=intent["intent_id"],
+                        engine=engine,
+                        account_ref=self.account_ref,
+                        client_order_id=None,
+                        now=self.now(),
+                        reason_code=res.codes[0][:32],
+                    )
+                )
+        if res.status == "accepted" and self.arrival is not None:
+            occ = intent["occ"]
+            try:
+                self.arrival(intent["intent_id"], None if occ else intent["symbol"], occ)
+            except Exception:  # noqa: BLE001 — a TCA mark never affects an order
+                self._page_once("ARRIVAL_MARK_FAILED")
+        return res
+
+    def _working_entries(self) -> tuple[Decimal, Decimal]:
+        """What the account's entries that can still fill (every engine; sent, unresolved, working or partly filled)
+        will add to the maintenance requirement, and cost, once they fill. The broker's margin fields move only on
+        fills, so without this two entries sent back to back would each see the same excess (risk/margin.py)."""
+        req, cost = Decimal(0), Decimal(0)
+        for leg in self.oms.s.ob.legs.values():
+            if leg.kind != "entry" or leg.terminal or leg.state is S.ABSENT:
+                continue
+            left = max(leg.request.qty - leg.filled_qty, 0)
+            price = leg.request.limit_price or leg.request.stop_price or Decimal(0)
+            option = leg.request.asset_class is AssetClass.OPTION
+            c = left * price * (100 if option else 1)
+            cost += c
+            req += c if option else c * self.lim.stock_maintenance_rate
+        return req, cost
+
+    def _symbol(self, intent: Mapping[str, Any]) -> str:
+        return str(intent["occ"] if intent["asset_class"] == "option" else intent["symbol"])
+
+    def _pages_ok(self) -> None:
+        """core's Pager.check: a priority-5 page that could be neither sent nor spooled turns entries OFF until a page
+        goes through again (the owner would not hear about the next problem)."""
+        if self.pager_check is None:
+            return
+        try:
+            self.pager_check()
+        except Exception:  # noqa: BLE001 — PageLostError
+            self.entries_off.add("PAGE_LOST")
+            return
+        self.entries_off.discard("PAGE_LOST")
+
+    def _entry(self, intent: dict[str, Any]) -> Result:
+        option = intent["asset_class"] == "option"
+        symbol = self._symbol(intent)
+        self._pages_ok()
+        account = self._view()  # read fresh for this order (C6)
+        ac = AssetClass.OPTION if option else AssetClass.STOCK
+        order, prot = intent["order"], intent["protection"]
+        limit = Decimal(str(order["limit_price"]))
+        stop = Decimal(str(prot["stop_price"]))
+        q = self.quotes.quote(symbol, option)
+        if q is not None:
+            self._quote_age[intent["engine"]] = ((self.now() - q.ts).total_seconds() * 1000, self.now())
+        reserved_req, reserved_cost = self._working_entries()
+        committed = sum(
+            (
+                (t.avg_entry or t.entry_limit) * (t.held or t.qty) * t.multiplier
+                for t in self.oms.active(intent["engine"])
+            ),
+            Decimal(0),
+        )
+        gross = self.gross_usd()
+        sym_usd = sum(
+            (t.entry_limit * t.qty * t.multiplier for t in self.oms.active() if t.symbol == symbol), Decimal(0)
+        )
+        unresolved = sum(1 for leg in self.oms.s.ob.unresolved() if leg.engine == intent["engine"])
+        ctx = guard.EntryContext(
+            now=self.now(),
+            arming=self.arming,
+            disarmed_codes=[
+                *self.disarmed,
+                *([] if self.arm_source_ok else ["ARM_SOURCE_UNREACHABLE"]),
+            ],
+            account=account,
+            env=Environment.LIVE,
+            policy=self.policy,
+            kill=self.kill.reading(intent["engine"], self.market_halt),
+            latches=self.latches.active(self.ny_date(), intent["engine"]),
+            lease_ok=self.lease.ok(),
+            reconcile_clean=self.reconcile_clean,
+            broker_view_fresh=account is not None and self.view_fresh(),
+            heartbeat_ok=self.hb.ok(intent["engine"]),
+            session=self._session(),
+            calendar_ok=self._calendar_ok(),
+            quote=q,
+            engine_committed_usd=committed,
+            gross_usd=gross,
+            symbol_usd=sym_usd,
+            open_positions=sum(1 for p in self.positions.values() if p.qty != 0),
+            engine_unresolved=unresolved,
+            orders_last_minute=self.oms.s.orders_last_minute(),
+            holds_symbol=symbol in self.positions or self.oms.find(intent["engine"], symbol) is not None,
+            expiry_day=option and self._is_expiry(symbol),
+            market_halt=self.market_halt,
+            reserved_requirement_usd=reserved_req,
+            reserved_cost_usd=reserved_cost,
+        )
+        ask = guard.EntryAsk(
+            engine=intent["engine"],
+            option=option,
+            side=intent["side"],
+            qty=int(intent["qty"]),
+            limit_price=limit,
+            stop_price=stop,
+            engine_max_loss=Decimal(str(intent["risk"]["max_loss_usd"])),
+        )
+        d = guard.entry(ask, ctx, self.lim)
+        if self.entries_off:  # pauses that end by themselves: their own codes, never DISARMED_* (re-review C E8)
+            return Result("refused", list(dict.fromkeys([*sorted(self.entries_off), *d.codes])))
+        if not d.ok or d.size is None:
+            return Result("refused", list(d.codes) or ["SIZE_ZERO"])
+        qty = d.size.qty
+        cid = client_order_id(intent["intent_id"], "entry", 0)
+        stop_limit = None if prot["stop_limit_price"] is None else Decimal(str(prot["stop_limit_price"]))
+        if not option and not self.lim.stock_stop_limit:
+            stop_limit = None  # re-review B e: a stock's protection is a plain stop by default
+        req: OrderRequest
+        if option:
+            req = OrderRequest(cid, symbol, "buy", qty, "limit", "day", ac, limit_price=to_tick(limit, ac, "down"))
+        else:
+            trig = None if order["stop_price"] is None else Decimal(str(order["stop_price"]))
+            req = entry_request(cid, symbol, qty, order["type"], limit, trig, stop, stop_limit, order["tif"])
+        t = Trade(
+            trade_id=intent["intent_id"],
+            engine=intent["engine"],
+            asset_class=ac,
+            symbol=symbol,
+            underlying=intent["symbol"],
+            date=self.ny_date().isoformat(),
+            qty=qty,
+            entry_cid=cid,
+            entry_limit=req.limit_price or limit,
+            stop_price=stop,
+            stop_limit=stop_limit,
+            ttl_s=order["ttl_s"],
+            entry_sent_at=to_utc_iso(self.now()),
+        )
+        try:
+            self.oms.open_trade(t, req)
+        except EntryJournalRefused:
+            t.state = "aborted"
+            self.oms.save(t)
+            return Result("refused", ["JOURNAL_FAILURE"])
+        except FailClosedError as e:
+            t.state = "aborted"
+            self.oms.save(t)
+            return Result("refused", list(e.codes))
+        except Exception as e:  # noqa: BLE001 — the lease refusal and anything else is a refusal with a code
+            t.state = "aborted"
+            self.oms.save(t)
+            return Result("refused", [getattr(e, "code", "SEND_FAILED")])
+        return self._entry_outcome(t)
+
+    def _entry_outcome(self, t: Trade) -> Result:
+        """202 only once the broker's answer is known (re-review E5): placed and working -> accepted; refused or
+        never placed -> refused with the reason; still being resolved -> unknown (503 OUTCOME_UNKNOWN)."""
+        leg = self.oms.s.ob.legs.get(t.entry_cid)
+        if leg is None or t.state == "aborted" or (leg.state is S.ABSENT and leg.filled_qty == 0):
+            reason = leg.reason if leg is not None and leg.reason else "NOT_PLACED"
+            codes = [reason[:32] if reason.isupper() else "NOT_PLACED"]
+            if leg is not None and codes[0].startswith("BROKER_REJECTED_"):
+                codes += self._broker_rejected_entry(leg.cid, codes[0])
+            return Result("refused", codes)
+        if leg.unresolved:
+            return Result("unknown", ["OUTCOME_UNKNOWN"], {"intent_id": t.trade_id})
+        return Result("accepted", [], {"intent_id": t.trade_id, "qty": t.qty, "state": t.state})
+
+    def _broker_rejected_entry(self, cid: str, reason: str) -> list[str]:
+        """F4: the broker refused an entry (a 403 on buying power, a 422, ...). Counted for the session and paged
+        once a session per class; no new latch: entries go on unless the existing checks refuse. Called once per
+        order (the refusal is then the cached answer to every re-post)."""
+        cls = self.oms.s.reject_classes.get(cid) or (reason.removeprefix("BROKER_REJECTED_") or "OTHER")
+        self.entry_rejects[cls] = self.entry_rejects.get(cls, 0) + 1
+        self._page_once(f"BROKER_REJECTED_ENTRY_{cls}"[:32])
+        return ["BROKER_REJECTED_ENTRY", f"BROKER_REJECTED_ENTRY_{cls}"[:32]]
+
+    def _cancel_intent(self, intent: dict[str, Any]) -> Result:
+        """E22: `kind: cancel` withdraws the target entry's working order, only that: it never exits a position.
+        A fill that landed meanwhile is honoured and protected like any other."""
+        t = self.oms.trades.get(str(intent.get("target_intent_id")))
+        leg = self.oms.s.ob.legs.get(t.entry_cid) if t is not None else None
+        code = ""
+        if t is None or t.engine != intent["engine"]:
+            code = "NO_SUCH_INTENT"
+        elif leg is None or leg.terminal or not leg.broker_id or t.state not in ("entering", "absent"):
+            code = "NO_WORKING_ENTRY"
+        if code:
+            with contextlib.suppress(JournalError):
+                self.j.append(
+                    order_event(
+                        "cancel_refused",
+                        seq=self.j.seq,
+                        intent_id=intent["intent_id"],
+                        engine=intent["engine"],
+                        account_ref=self.account_ref,
+                        client_order_id=None,
+                        now=self.now(),
+                        reason_code=code,
+                    )
+                )
+            return Result("refused", [code])
+        assert leg is not None and leg.broker_id is not None and t is not None
+        if not self.oms.s.cancel(leg.broker_id):
+            return Result("refused", ["CANCEL_NOT_SENT"])
+        ok, _ = self.oms.s.confirm_terminal(leg.broker_id)
+        self.oms._book_entry(t)
+        return Result("accepted", [], {"confirmed": ok, "filled_qty": t.filled_qty})
+
+    def _manage(self, intent: dict[str, Any]) -> Result:
+        symbol = self._symbol(intent)
+        t = self.oms.find(intent["engine"], symbol)
+        if t is None:
+            return Result("refused", ["NO_TRADE"])
+        if self._view() is None and not self._snapshot_usable():
+            return Result("refused", ["BROKER_UNREADABLE"])
+        try:
+            iid = intent["intent_id"]
+            if intent["kind"] == "protect":
+                new = Decimal(str(intent["protection"]["stop_price"]))
+                if new == t.stop_price:
+                    return Result("already_protected", [], {"stop_price": float(t.stop_price), "state": t.state})
+                code = self.oms.move_stop(t, new, self.positions, self.open_orders, requester=iid)
+                return Result("accepted" if not code else "refused", [code] if code else [])
+            if intent["reason_code"] == "DNE_EXPIRY" and t.option:
+                self._dne_now(t.symbol)
+            if intent["kind"] == "flatten":
+                done = self.oms.flatten(t, intent["reason_code"], self.positions, self.open_orders, requester=iid)
+            else:
+                lp = intent["order"]["limit_price"]
+                done = self.oms.exit(
+                    t,
+                    int(intent["qty"]),
+                    None if lp is None else Decimal(str(lp)),
+                    intent["reason_code"],
+                    self.positions,
+                    self.open_orders,
+                    requester=iid,
+                )
+        except Exception as e:  # noqa: BLE001 — an exit that could not run is retried by the engine; never a crash
+            return Result("refused", [getattr(e, "code", "EXIT_FAILED")])
+        return Result("accepted", [], {"flat": done, "state": t.state})
+
+    # ---- the internal relay for market-data (it may not reach the trading host) ------------------------------------
+    RELAY_TTL_S: ClassVar[dict[str, float]] = {
+        "/v2/calendar": 3600.0,
+        "/v2/clock": 1.0,
+        "/v2/options/contracts": 60.0,
+        "/v2/assets": 300.0,
+    }
+    RELAY_PER_MIN = 40  # the relay's share of the account's 200 trading-API calls a minute; the rest is the desk's
+
+    def relay(self, path: str, params: Mapping[str, str]) -> Any:
+        """The broker's body for one relayed read, as given (no key leaves this process). Cached with a short TTL and
+        counted: past RELAY_PER_MIN fresh reads a minute the answer is `RelayBudgetError` (503 to the caller)."""
+        if path not in self.RELAY_TTL_S:
+            raise ValueError("NOT_RELAYED")
+        key = path + "?" + "&".join(f"{k}={v}" for k, v in sorted(params.items()))
+        with self._relay_lock:
+            hit = self._relay.get(key)
+            if hit is not None and (self.now() - hit[0]).total_seconds() < self.RELAY_TTL_S[path]:
+                return hit[1]
+            cut = self.now() - dt.timedelta(minutes=1)
+            self._relay_calls = [t for t in self._relay_calls if t > cut]
+            if len(self._relay_calls) >= self.RELAY_PER_MIN:
+                raise RelayBudgetError("RELAY_BUDGET")
+            self._relay_calls.append(self.now())
+        val = self.b.relay(path, dict(params))
+        with self._relay_lock:
+            self._relay[key] = (self.now(), val)
+        return val
+
+    # ---- what an engine may read about itself --------------------------------------------------------------------
+    def intent_view(self, intent_id: str, engine: str) -> dict[str, Any] | None:
+        """Every intent's own record (review A): the legs IT asked for and their fills. An entry also lists its
+        protective stop (an OTO leg has no client order id: it is named by broker id) and its stop's id."""
+        with self.lock:
+            doc = self.intents.get(intent_id)
+            if doc is None or doc.get("engine") != engine:
+                return None
+            ob = self.oms.s.ob
+            entry = doc["kind"] == "entry"
+            t = self.oms.trades.get(intent_id) if entry else None
+            mine = [
+                x
+                for x in ob.legs.values()
+                if (entry and x.intent_id == intent_id and x.requested_by in (None, intent_id))
+                or (not entry and x.requested_by == intent_id)
+            ]
+            legs: list[dict[str, Any]] = [
+                {
+                    "client_order_id": x.cid,
+                    "broker_order_id": x.broker_id,
+                    "kind": x.kind,
+                    "state": x.state.value,
+                    "broker_status": x.status,
+                    "qty": x.request.qty,
+                    "filled_qty": x.filled_qty,
+                    "avg_price": None if x.avg_price is None else float(x.avg_price),
+                }
+                for x in mine
+            ]
+            if t is not None and t.stop_is_leg and t.stop_broker_id:
+                o = self.oms.s._open.get(t.stop_broker_id) or self.oms.s._done.get(t.stop_broker_id)
+                sold_q, sold_px = t.sells.get(t.stop_broker_id, ["0", ""])
+                legs.append(
+                    {
+                        "client_order_id": None,
+                        "broker_order_id": t.stop_broker_id,
+                        "kind": "protect",
+                        "state": "oto_leg",
+                        "broker_status": o.status if o is not None else None,
+                        "qty": o.qty if o is not None else t.held,
+                        "filled_qty": int(sold_q),
+                        "avg_price": float(sold_px) if sold_px else None,
+                    }
+                )
+            res = self.results.get(intent_id)
+            sold = sum(x["filled_qty"] for x in legs if x["kind"] in ("exit", "flatten", "protect"))
+            return {
+                "intent_id": intent_id,
+                "kind": doc["kind"],
+                "status": res.status if res is not None else "received",
+                "codes": list(res.codes) if res is not None else [],
+                "state": t.state
+                if t is not None
+                else (
+                    "working"
+                    if any(not ob.legs[x["client_order_id"]].terminal for x in legs if x["client_order_id"])
+                    else ("done" if legs else (res.status if res else "received"))
+                ),
+                "filled_qty": t.filled_qty if t is not None else sold,
+                "avg_entry": None if t is None or t.avg_entry is None else float(t.avg_entry),
+                "held": t.held if t is not None else None,
+                "stop_order_id": (t.stop_broker_id or None) if t is not None else None,
+                "legs": legs,
+            }
+
+    def engine_state(self, engine: str) -> dict[str, Any]:
+        """Everything an engine needs to trade without quantdesk-api: arming, kill, budget, its own positions with
+        broker protection, working orders, last fills, journal and reconcile status. Numbers and codes only."""
+        with self.lock:
+            arm = self.arming
+            kill = self.kill.reading(engine, self.market_halt)
+            trades = self.oms.active(engine)
+            used = sum(((t.avg_entry or t.entry_limit) * (t.held or t.qty) * t.multiplier for t in trades), Decimal(0))
+            budget = arm.budget_for(engine) if arm is not None else Decimal(0)
+            mine = {leg.broker_id for leg in self.oms.s.ob.legs.values() if leg.engine == engine and leg.broker_id}
+            stop_ids = {t.stop_broker_id for t in trades if t.stop_broker_id}
+            positions = []
+            for t in trades:
+                if t.held <= 0:
+                    continue
+                stop = next((o for o in self.open_orders if o.id == t.stop_broker_id), None)
+                protected = stop is not None and statuses.is_resting_protection(stop) and stop.remaining >= t.held
+                positions.append(
+                    {
+                        "intent_id": t.trade_id,
+                        "asset_class": str(t.asset_class),
+                        "symbol": t.underlying,
+                        "occ": t.symbol if t.option else None,
+                        "qty": t.held,
+                        "avg_price": None if t.avg_entry is None else float(t.avg_entry),
+                        "stop_price": float(t.stop_price),
+                        "protected_at_broker": protected,
+                        "stop_order_ids": [t.stop_broker_id] if t.stop_broker_id else [],
+                    }
+                )
+            working = []
+            for o in self.open_orders:
+                if (o.id in mine or o.id in stop_ids) and statuses.can_fill(o.status):
+                    cid = self.oms.s.ob.by_broker_id.get(o.id)
+                    leg = self.oms.s.ob.legs.get(cid) if cid else None
+                    working.append(
+                        {
+                            "client_order_id": cid,
+                            "broker_order_id": o.id,
+                            "kind": leg.kind if leg is not None else "protect",
+                            "side": o.side,
+                            "type": o.type,
+                            "qty": o.qty,
+                            "filled_qty": o.filled_qty,
+                            "limit_price": None if o.limit_price is None else float(o.limit_price),
+                            "stop_price": None if o.stop_price is None else float(o.stop_price),
+                            "broker_status": o.status,
+                        }
+                    )
+            fills = [
+                {
+                    "client_order_id": leg.cid,
+                    "kind": leg.kind,
+                    "filled_qty": leg.filled_qty,
+                    "avg_price": float(leg.avg_price) if leg.avg_price is not None else None,
+                }
+                for leg in self.oms.s.ob.legs.values()
+                if leg.engine == engine and leg.filled_qty
+            ][-20:]
+            return {
+                "schema": "quantdesk-execution/engine_state@1",
+                "as_of": to_utc_iso(self.now()),
+                "engine": engine,
+                "armed": self.armed() and budget > 0,
+                "arm_expires_at": to_utc_iso(arm.expires_at) if arm is not None else None,
+                "disarmed_codes": sorted(self.disarmed),
+                "entries_off_codes": sorted(self.entries_off),
+                "broker_rejected_entries": dict(sorted(self.entry_rejects.items())),  # F4: this session, by class
+                "kill_state": int(kill.state) if kill.state is not None else 0,
+                "kill_unreadable": kill.unreadable,
+                "budget_usd": float(budget),
+                "used_usd": float(used),
+                "left_usd": float(budget - used),
+                "positions": positions,
+                "working_orders": working,
+                "last_fills": fills,
+                "ledger_ok": self.j.healthy,
+                "reconcile": self.reconcile_state(),
+            }
+
+    # ---- publishing to quantdesk-api (every 60 s from the serve loop) -----------------------------------------
+    def _mark(self, trade_id: str) -> dict[str, Any]:
+        m = self.oms.marks.get(trade_id)
+        if m is None:
+            return {"mark_price": None, "mark_at": None}
+        return {"mark_price": float(max(m[0], Decimal(0))), "mark_at": to_utc_iso(m[1])}
+
+    def gross_usd(self) -> Decimal:
+        """Gross exposure over every broker position, counted as the entry guard counts it (cost basis)."""
+        return sum(
+            (
+                abs(p.qty) * p.avg_entry_price * (100 if p.asset_class is AssetClass.OPTION else 1)
+                for p in self.positions.values()
+            ),
+            Decimal(0),
+        )
+
+    def snapshot_doc(self) -> dict[str, Any]:
+        """snapshot@1 for the console: numbers and codes only. A delivery goes out by id, never by symbol."""
+        engines = []
+        for e in self.engines:
+            st = self.engine_state(e)
+            engines.append(
+                {
+                    "engine": e,
+                    "armed": st["armed"],
+                    "kill_state": st["kill_state"] or 0,
+                    "budget_usd": st["budget_usd"],
+                    "used_usd": st["used_usd"],
+                    "left_usd": st["left_usd"],
+                    "latches": [c.split(":")[0].upper()[:32] for c in self.latches.active(self.ny_date(), e)],
+                    "entries_off_codes": _codes(st["entries_off_codes"]),
+                    "disarmed_codes": _codes(st["disarmed_codes"]),
+                    "positions": [
+                        {
+                            **{
+                                k: p[k]
+                                for k in (
+                                    "asset_class",
+                                    "symbol",
+                                    "occ",
+                                    "qty",
+                                    "avg_price",
+                                    "protected_at_broker",
+                                    "stop_order_ids",
+                                )
+                            },
+                            **self._mark(p["intent_id"]),
+                        }
+                        for p in st["positions"]
+                    ],
+                    "working_orders": [
+                        {
+                            k: w[k]
+                            for k in (
+                                "client_order_id",
+                                "broker_order_id",
+                                "kind",
+                                "side",
+                                "type",
+                                "qty",
+                                "limit_price",
+                                "stop_price",
+                                "broker_status",
+                            )
+                        }
+                        for w in st["working_orders"]
+                        if w["client_order_id"] is not None and w["type"] in ("limit", "stop_limit", "stop", "market")
+                    ],
+                    "health": {
+                        "status": "ok" if st["ledger_ok"] and st["reconcile"]["clean"] else "degraded",
+                        "codes": sorted(set(st["reconcile"]["codes"]))[:32],
+                    },
+                    "slo": self.slo(e),
+                }
+            )
+        kill = max((x["kill_state"] for x in engines), default=0)
+        return {
+            "schema": "quantdesk/snapshot@1",
+            "as_of": to_utc_iso(self.now()),
+            "account_ref": self.account_ref,
+            "armed": self.armed(),
+            "arm_expires_at": to_utc_iso(self.arming.expires_at) if self.arming is not None else None,
+            "kill_state": kill,
+            "engines": engines,
+            "gross_usd": float(self.gross_usd()),
+            "broker_position_count": sum(1 for p in self.positions.values() if p.qty != 0),
+            "deliveries": deliveries.public(deliveries.load(self.data_dir)),
+        }
+
+    def slo(self, engine: str) -> dict[str, float | None]:
+        """The four SLO numbers the console shows for one engine (snapshot@1 `slo`). Each is null until there is
+        something to measure, and every number is clamped into the contract's range [0, 1e9]:
+
+            order_ack_p95_ms  95th percentile, over today's legs of the engine, of sent -> the broker's first answer
+                              (the outbox's `sent_at` and `acked_at`; a send whose answer was lost is left out)
+            quote_age_ms      the age of the quote the engine's last entry was checked on, at that moment; null once
+                              that check is older than QUOTE_AGE_HOLD_S (it would look live while it is not)
+            journal_lag_ms    the journal's write time for the engine's records (p95 of the last 100), or the age
+                              of the oldest of them still waiting in the backlog after a journal failure
+            heartbeat_age_s   seconds since the engine's last heartbeat
+        Only the quote-age capture runs inside an entry (the same `now - quote.ts` the quote guard computes); everything
+        else here runs from the publish loop, which swallows its own errors and never reaches the send path."""
+
+        def clamp(x: float | None) -> float | None:
+            return None if x is None else round(min(max(x, 0.0), 1e9), 3)
+
+        today = self.ny_date()
+        acks = [
+            (leg.acked_at - leg.sent_at).total_seconds() * 1000
+            for leg in self.oms.s.ob.legs.values()
+            if leg.engine == engine
+            and leg.acked_at is not None
+            and not leg.ack_unmeasured
+            and leg.sent_at.astimezone(self.ny_now().tzinfo).date() == today
+        ]
+        return {
+            "order_ack_p95_ms": clamp(p95(acks)),
+            "journal_lag_ms": clamp(self.j.lag_ms(engine, self.now())),
+            "quote_age_ms": clamp(self._quote_age_ms(engine)),
+            "heartbeat_age_s": clamp(self.hb.age_s(engine)),
+        }
+
+    def _quote_age_ms(self, engine: str) -> float | None:
+        got = self._quote_age.get(engine)
+        if got is None or (self.now() - got[1]).total_seconds() > QUOTE_AGE_HOLD_S:
+            return None
+        return got[0]
+
+    def new_order_events(self, limit: int = 500) -> list[dict[str, Any]]:
+        """The order events journalled since the last publish (`mark_published` moves the mark)."""
+        out = []
+        for r in self.j.records():
+            if r.get("schema") == "quantdesk/order_event@1" and int(r.get("seq", -1)) > self._published_seq:
+                out.append({k: v for k, v in r.items() if k != ledger.CHAIN_KEY})
+                if len(out) >= limit:
+                    break
+        return out
+
+    def mark_published(self, events: list[dict[str, Any]]) -> None:
+        if events:
+            self._published_seq = max(self._published_seq, *(int(e["seq"]) for e in events))
+
+    def reconcile_state(self) -> dict[str, Any]:
+        return {
+            "clean": self.reconcile_clean,
+            "codes": list(self.reconcile_codes),
+            "as_of": to_utc_iso(self.last_view) if self.last_view is not None else None,
+        }
+
+    # ---- health --------------------------------------------------------------------------------------------------
+    def health_doc(self, version: str) -> dict[str, Any]:
+        with self.lock:
+            ts = to_utc_iso(self.now())
+            checks = [
+                ("journal", self.j.healthy, "JOURNAL_FAILURE"),
+                ("broker_view", self.view_fresh(), "BROKER_VIEW_STALE"),
+                ("reconcile", self.reconcile_clean, "RECONCILE_UNCLEAN"),
+                ("lease", self.lease.ok(), "LEASE_NOT_HELD"),
+                ("stream", self.stream_healthy, "STREAM_DOWN_POLLING"),
+                ("calendar", self._calendar_ok(), "CALENDAR_NOT_COVERED"),
+            ]
+            status = "ok" if all(ok for _, ok, _ in checks) else "degraded"
+            if not self.j.healthy:
+                status = "down"
+            return {
+                "schema": "quantdesk/health@1",
+                "service": "execution",
+                "version": version,
+                "contracts_sha256": _bundle(),
+                "status": status,
+                "checks": [
+                    {"name": n, "status": "ok" if ok else "degraded", "code": None if ok else c, "observed_at": ts}
+                    for n, ok, c in checks
+                ],
+                "ts": ts,
+            }
+
+
+def _codes(xs: Any) -> list[str]:
+    """Reason codes as the snapshot contract takes them ([A-Z0-9_]{2,32}); anything else is rewritten, never dropped."""
+    out = set()
+    for x in xs:
+        c = re.sub(r"[^A-Z0-9_]", "_", str(x).upper())[:32]
+        out.add(c if len(c) >= 2 else "UNKNOWN")
+    return sorted(out)[:32]
+
+
+def _bundle() -> str | None:
+    try:
+        return contracts.assert_lock()
+    except FailClosedError:
+        return None
+
+
+def vendored_dir() -> Path:
+    """The vendored bundle: inside the wheel as `_contracts`, or the repository's `contracts/` in a checkout."""
+    here = Path(__file__).resolve().parent
+    for c in (here / "_contracts", here.parent.parent / "contracts"):
+        if (c / contracts.LOCK_NAME).is_file():
+            return c
+    return here / "_contracts"
+
+
+def _contracts_ok() -> bool:
+    """Core's bundle matches its lock, and (in a source checkout or the image) the vendored copy matches core's."""
+    try:
+        digest = contracts.assert_lock()
+    except FailClosedError:
+        return False
+    v = vendored_dir()
+    if v.is_dir():
+        try:
+            return contracts.assert_lock(v) == digest
+        except FailClosedError:
+            return False
+    return True
+
+
+__all__ = ["Gateway", "MarketView", "Result", "StopLoss"]

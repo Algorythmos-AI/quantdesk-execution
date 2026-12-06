@@ -1,0 +1,70 @@
+# The order-leg state machine
+
+A **leg** is one order the gateway sends (an entry, a protective stop, an exit, a flatten), each with its own client
+order id `<intent_id>-<e|p|x|f><n>`. Its state lives in `outbox/machine.py`; every change is a journal line
+(`outbox/store.py`), and `replay` rebuilds the same state on restart (a Hypothesis test checks both).
+
+```mermaid
+stateDiagram-v2
+    [*] --> PLANNED
+    PLANNED --> SENT: journal "sent" (fsynced) BEFORE the request
+    SENT --> WORKING: ack
+    SENT --> REFUSED: 4xx on a sell or stop (nothing placed)
+    SENT --> UNKNOWN: timeout / reset / 5xx / redirect
+    UNKNOWN --> PENDING_UNRESOLVED: lookup 404 (never absent on one 404)
+    UNKNOWN --> WORKING: found
+    PENDING_UNRESOLVED --> WORKING: stream / lookup / history search
+    PENDING_UNRESOLVED --> ABSENT: window (120 s) and >= 3 lookups, all 404
+    ABSENT --> WORKING: late evidence (reopened)
+    ABSENT --> FILLED: late fill, booked once
+    WORKING --> PARTIAL
+    WORKING --> CANCEL_REQUESTED
+    PARTIAL --> CANCEL_REQUESTED
+    CANCEL_REQUESTED --> CANCELED: terminal status read back
+    WORKING --> FILLED
+    PARTIAL --> FILLED
+    CANCEL_REQUESTED --> FILLED: filled before the cancel landed
+    WORKING --> EXPIRED
+    WORKING --> REJECTED
+    FILLED --> [*]
+    CANCELED --> [*]
+    EXPIRED --> [*]
+    REJECTED --> [*]
+    REFUSED --> [*]
+```
+
+## Every transition
+
+Evidence = any broker view of the order (ack, lookup, history, open-orders list at reconcile, stream event), mapped
+by `from_broker`: `filled`→FILLED, `canceled`/`replaced`→CANCELED, `expired`→EXPIRED, `rejected`→REJECTED, any status
+with a fill→PARTIAL, everything else (including statuses outside the enum, and `done_for_day`) →WORKING.
+
+| From | To | Trigger | Journal event |
+|---|---|---|---|
+| PLANNED | SENT | the send is about to happen (fsynced first; an entry is refused if this write fails) | `sent` (raw = request) |
+| SENT | WORKING / PARTIAL / FILLED / CANCELED / EXPIRED / REJECTED | the broker's answer | `broker_response` (+ `fill`/`partial_fill`) |
+| SENT | REFUSED | a 4xx on a sell, stop or cancel (looked up by id once first, E21), a duplicate id with other terms, the local budget | `rejected` (reason code) |
+| SENT | UNKNOWN | a 4xx on an **entry** (a 403 can come back for an order the broker placed, re-review E5): resolved by id; ABSENT ends it with reason `BROKER_REJECTED_<status>` | `broker_response` |
+| SENT | UNKNOWN | no usable answer: timeout, reset, 5xx, redirect, and a 429 (E5) | `broker_response` reason `TRANSPORT_UNKNOWN` |
+| UNKNOWN | evidence | found by id | `resolved` reason `FOUND_*` |
+| UNKNOWN | PENDING_UNRESOLVED | the lookup answered 404 | `pending_unresolved` reason `NOT_FOUND_AFTER_TIMEOUT` |
+| PENDING_UNRESOLVED | evidence | stream, lookup or history search | `resolved` reason `FOUND_*` |
+| PENDING_UNRESOLVED | ABSENT | 120 s and 3 lookups, all 404 (lookups back off 2, 4, 8 ... s; at most 5 a minute across legs, E3) | `resolved` reason `ABSENT_AFTER_WINDOW` |
+| ABSENT | evidence | a late report (looked for once a minute for 8 h, and in every poll's open-orders list) | `resolved` reason `LATE_*`, `fill` |
+| WORKING | PARTIAL / FILLED / CANCELED / EXPIRED / REJECTED / WORKING | evidence | `partial_fill` / `fill` / `cancel_confirmed` / `rejected` / `broker_response` |
+| WORKING, PARTIAL | CANCEL_REQUESTED | a cancel was sent | `cancel_requested` |
+| PARTIAL | PARTIAL / FILLED / CANCELED / EXPIRED / REJECTED | evidence (never back to WORKING) | as above |
+| CANCEL_REQUESTED | CANCELED / FILLED / EXPIRED / REJECTED | evidence (a WORKING or PARTIAL snapshot keeps the request) | as above |
+| FILLED, CANCELED, EXPIRED, REJECTED, REFUSED | itself | terminal: absorbing | none (a higher filled quantity is still recorded) |
+
+Rules the table enforces:
+
+- A leg is SENT once; a retry is a new leg with the next sequence number. Sends are never retried by the adapter.
+- While any leg of an engine is SENT, UNKNOWN or PENDING_UNRESOLVED, that engine's entries are refused
+  (`OUTCOME_UNKNOWN`), and nothing else is sent for that intent.
+- Filled quantity only grows; evidence is applied by value, so the same fill read ten times is booked once.
+
+## The trade around the legs (`oms/trades.py`)
+
+`entering` → `open` (filled; for a partial, after the H1 sequence) → `exiting` → `closed`; `entering` → `aborted`
+(nothing filled); `entering` → `absent` (the entry's outcome could not be found) → `entering` again on late evidence.

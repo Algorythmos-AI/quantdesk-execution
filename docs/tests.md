@@ -1,0 +1,892 @@
+# Tests by audit item
+
+Every C/H/M item, every PR rule that touches execution, and every finding of the adversarial review (E1-E30,
+G1-G15) and of the re-review has at least one named test. Each named test was shown red (its guard broken) and then green:
+[red-green.md](red-green.md). Items owned by other repositories are listed at the end.
+
+## C1
+
+- `test_c1_timeout_404_late_fill_resolves_once` (unit/test_c_items.py)
+- `test_c1_one_404_after_a_timeout_keeps_the_leg_pending_and_blocks_more_entries` (unit/test_c_items.py)
+- `test_c1_the_history_search_resolves_an_order_the_lookup_still_misses` (unit/test_c_items.py)
+- `test_c1_a_404_while_cancelling_is_never_a_confirmation` (unit/test_c_items.py)
+
+## C2
+
+- `test_c2_an_option_fill_gets_a_resting_single_leg_stop` (unit/test_c_items.py)
+- `test_c2_an_option_stop_that_cannot_rest_pages_and_closes` (unit/test_c_items.py)
+
+## C3
+
+- `test_c3_a_stock_entry_is_an_oto_whose_stop_leg_goes_live_on_the_full_fill` (unit/test_c_items.py)
+- `test_c3_a_held_leg_never_counts_as_protection` (unit/test_c_items.py)
+
+## C4
+
+- `test_c4_kill_1_refuses_entries_and_cancels_working_entries` (unit/test_c_items.py)
+- `test_c4_kill_2_cancels_working_orders_but_keeps_the_stops` (unit/test_c_items.py)
+- `test_c4_kill_3_flattens_with_a_collared_marketable_limit` (unit/test_c_items.py)
+- `test_c4_kill_3_never_sells_into_a_halt` (unit/test_c_items.py)
+- `test_c4_kill_3_uses_a_market_order_only_as_the_last_resort` (unit/test_c_items.py)
+
+## C5
+
+- `test_c5_an_unknown_position_turns_entries_off_pages_and_is_never_sold` (unit/test_c_items.py)
+- `test_c5_our_oto_leg_is_linked_by_group_id_not_mistaken_for_a_foreign_order` (unit/test_c_items.py)
+- `test_c5_a_foreign_order_is_reported_and_left_alone` (unit/test_c_items.py)
+
+## C6
+
+- `test_c6_size_is_the_least_of_budget_equity_fraction_and_buying_power` (unit/test_c_items.py)
+- `test_c6_the_account_is_read_fresh_for_every_entry` (unit/test_c_items.py)
+- `test_c6_the_per_trade_loss_assumes_the_stop_gaps_through` (unit/test_c_items.py)
+- `test_c6_an_engine_without_a_budget_cannot_enter` (unit/test_c_items.py)
+
+## H1
+
+- `test_h1_partial_fill_cancels_the_rest_waits_for_the_cancel_then_stops_the_filled_qty` (unit/test_h_items.py)
+- `test_h1_no_stop_is_sent_while_the_cancel_of_the_buy_is_unconfirmed` (unit/test_h_items.py)
+- `test_h1_when_the_timer_runs_out_it_pages_and_closes_the_filled_shares_with_a_collared_limit` (unit/test_h_items.py)
+
+## H2
+
+- `test_h2_a_second_lease_holder_is_refused` (unit/test_h_items.py)
+- `test_h2_a_gateway_whose_fencing_token_is_stale_sends_nothing` (unit/test_h_items.py)
+
+## H3
+
+- `test_h3_a_duplicate_intent_id_with_different_terms_is_refused` (unit/test_h_items.py)
+- `test_h3_the_same_intent_twice_is_one_order` (unit/test_h_items.py)
+- `test_h3_a_taken_client_order_id_with_other_terms_is_never_taken_as_ours` (unit/test_h_items.py)
+
+## H4
+
+- `test_h4_a_journal_failure_refuses_entries_and_disarms` (unit/test_h_items.py)
+- `test_h4_exits_still_go_out_while_the_journal_is_down` (unit/test_h_items.py)
+
+## H5
+
+- `test_h5_with_the_stream_down_fills_are_found_by_polling` (unit/test_h_items.py)
+- `test_h5_a_broker_that_cannot_be_read_turns_entries_off` (unit/test_h_items.py)
+
+## H6
+
+- `test_h6_nothing_exits_into_a_halt` (unit/test_h_items.py)
+- `test_h6_a_market_wide_circuit_breaker_is_kill_1` (unit/test_h_items.py)
+- `test_h6_no_entry_into_a_halted_symbol` (unit/test_h_items.py)
+
+## H7
+
+- `test_h7_a_stale_quote_blocks_the_entry` (unit/test_h_items.py)
+- `test_h7_a_wide_spread_blocks_the_entry` (unit/test_h_items.py)
+- `test_h7_the_fat_finger_collar_blocks_the_entry` (unit/test_h_items.py)
+
+## H8
+
+- `test_h8_no_option_openings_after_14_30_on_the_expiry_day` (unit/test_h_items.py)
+- `test_h8_options_expiring_today_are_flat_by_14_45` (unit/test_h_items.py)
+- `test_h8_the_sweep_sends_do_not_exercise_for_anything_still_held` (unit/test_h_items.py)
+
+## M1
+
+- `test_m1_no_paper_host_anywhere_in_source_or_docs` (unit/test_m_items.py)
+- `test_m1_the_adapter_and_stream_take_their_hosts_from_core_live_only` (unit/test_m_items.py)
+
+## M2
+
+- `test_m2_the_status_sets_cover_the_api_enum_exactly` (unit/test_m_items.py)
+- `test_m2_an_unknown_status_is_working_never_terminal` (unit/test_m_items.py)
+- `test_m2_the_journal_keeps_the_broker_status_as_given` (unit/test_m_items.py)
+
+## M3
+
+- `test_m3_prices_go_out_on_the_tick_grid_in_the_safe_direction` (unit/test_m_items.py)
+- `test_m3_orders_are_paged_to_the_end` (unit/test_m_items.py)
+- `test_m3_fill_activities_are_paged_to_the_end` (unit/test_m_items.py)
+
+## M4
+
+- `test_m4_a_date_the_calendar_does_not_cover_refuses_entries` (unit/test_m_items.py)
+
+## M5
+
+- `test_m5_the_pdt_fields_are_never_read` (unit/test_m_items.py)
+
+## M6
+
+- `test_m6_a_redirect_is_refused_on_reads_and_sends` (unit/test_m_items.py)
+
+## M7
+
+- `test_m7_an_entry_priced_on_a_quote_from_before_the_open_is_refused` (unit/test_m_items.py)
+- `test_m7_no_market_order_in_the_opening_minute` (unit/test_m_items.py)
+
+## PR #635
+
+- `test_pr635_a_trade_whose_protection_failed_is_still_managed` (unit/test_pr_rules.py)
+
+## PR #636
+
+- `test_pr636_the_health_file_is_what_the_off_host_watchdog_and_healthcheck_read` (unit/test_pr_rules.py)
+
+## PR #637
+
+- `test_pr637_pages_carry_no_symbol_price_or_account` (unit/test_pr_rules.py)
+
+## PR #665
+
+- `test_pr665_the_account_is_checked_before_any_rollback_cancel` (unit/test_pr_rules.py)
+
+## PR #680
+
+- `test_pr680_one_key_from_secret_files_with_no_fallback` (unit/test_pr_rules.py)
+
+## PR #709
+
+- `test_pr709_the_root_kill_stops_every_engine` (unit/test_pr_rules.py)
+
+## PR #712
+
+- `test_pr712_caps_latches_kills_and_disarming_never_block_an_exit` (unit/test_pr_rules.py)
+
+## PR #713
+
+- `test_pr713_an_entry_never_goes_out_without_the_guard` (unit/test_pr_rules.py)
+- `test_pr713_a_flat_read_while_our_fills_say_we_hold_is_not_a_close` (unit/test_pr_rules.py)
+
+## PR #714
+
+- `test_pr714_after_the_close_the_account_is_still_read_and_positions_managed` (unit/test_pr_rules.py)
+
+## PR #715
+
+- `test_pr715_a_live_flag_that_is_not_plainly_off_refuses_to_start` (unit/test_pr_rules.py)
+
+## PR #716
+
+- `test_pr716_a_missing_protective_sell_is_rested_again` (unit/test_pr_rules.py)
+
+## PR #717
+
+- `test_pr717_a_fill_landing_between_the_reads_of_one_poll_does_not_disarm` (unit/test_pr_rules.py)
+- `test_pr717_a_broken_journal_chain_refuses_arming` (unit/test_pr_rules.py)
+
+## PR #718/#720
+
+- `test_pr718_pr720_a_quote_from_a_feed_other_than_sip_or_opra_is_refused` (unit/test_pr_rules.py)
+
+## PR #724
+
+- `test_pr724_exit_codes_tell_the_truth` (unit/test_pr_rules.py)
+
+## PR #725
+
+- `test_pr725_a_future_dated_quote_fails_closed` (unit/test_pr_rules.py)
+
+## Review E1
+
+- `test_e1_an_exit_that_fills_after_its_cancel_went_unconfirmed_reduces_the_trade_and_the_rest_is_protected` (unit/test_review_fixes.py)
+
+## Review E2
+
+- `test_e2_a_persistent_condition_pages_again_the_next_day_and_is_resolved_when_it_clears` (unit/test_review_fixes.py)
+
+## Review E3
+
+- `test_e3_one_poll_reads_open_orders_and_positions_once_and_looks_up_nothing_unchanged` (unit/test_review_fixes.py)
+- `test_e3_a_poll_whose_view_fails_still_runs_the_kill_and_protective_paths` (unit/test_review_fixes.py)
+
+## Review E4
+
+- `test_e4_an_excess_sell_seen_on_one_read_only_is_never_cancelled` (unit/test_review_fixes.py)
+
+## Review E5
+
+- `test_e5_an_entry_answered_429_that_was_placed_is_found_and_protected` (unit/test_review_fixes.py)
+
+## Review E6
+
+- `test_e6_a_flatten_without_market_data_pages_at_once_and_closes_on_the_broker_mark_after_5_minutes` (unit/test_review_fixes.py)
+- `test_e6_a_positive_halt_is_waited_out_whatever_the_time` (unit/test_review_fixes.py)
+
+## Review E7
+
+- `test_e7_the_opening_minute_guard_is_wired_in_every_gateway` (unit/test_review_fixes.py)
+
+## Review E8
+
+- `test_e8_three_failed_entitlement_reads_turn_entries_off_and_a_good_read_turns_them_on` (unit/test_review_fixes.py):
+  lost data entitlement turns entries off (`ENTITLEMENT_LOST`); it is not a disarm
+
+## Review E9
+
+- `test_e9_expiry_day_times_are_14_30_14_45_14_55_and_follow_a_half_day` (unit/test_review_fixes.py)
+
+## Review E10
+
+- `test_e10_option_prices_go_out_on_a_valid_grid_and_an_option_is_never_sold_at_market` (unit/test_review_fixes.py)
+
+## Review E11
+
+- `test_e11_with_the_lease_store_down_exits_and_stops_still_go_out_but_entries_do_not` (unit/test_review_fixes.py)
+- `test_e11_every_process_has_its_own_holder_and_a_takeover_gets_a_new_token` (unit/test_review_fixes.py)
+
+## Review E12
+
+- `test_e12_without_a_journal_nothing_arms_and_init_creates_one_once` (unit/test_review_fixes.py)
+
+## Review E13
+
+- `test_e13_a_stop_limit_traded_through_and_unfilled_for_10_s_is_replaced_by_a_plain_stop` (unit/test_review_fixes.py)
+- `test_e13_stocks_protect_with_a_plain_stop_by_default` (unit/test_review_fixes.py)
+
+## Review E14
+
+- `test_e14_the_0700_read_finds_the_previous_sessions_deliveries` (unit/test_review_fixes.py)
+- `test_e14_a_delivery_is_protected_and_closed_only_on_the_owners_request` (unit/test_review_fixes.py)
+
+## Review E16
+
+- `test_e16_a_parent_that_fills_after_the_h1_timer_has_its_oto_leg_adopted` (unit/test_review_fixes.py)
+
+## Review E17
+
+- `test_e17_arming_needs_the_calendar_to_cover_today` (unit/test_review_fixes.py)
+
+## Review E22
+
+- `test_e22_a_cancel_intent_withdraws_the_entry_and_never_exits` (unit/test_review_fixes.py)
+
+## Review G1
+
+- `test_g1_a_gateway_fenced_out_cannot_cancel` (unit/test_review_fixes.py)
+
+## Review G3
+
+- `test_g3_no_second_stop_while_the_last_one_is_unresolved` (unit/test_review_fixes.py)
+
+## Review G4
+
+- `test_g4_an_exit_never_sells_into_shares_already_committed_to_resting_sells` (unit/test_review_fixes.py)
+
+## Review G5
+
+- `test_g5_a_restart_keeps_the_sessions_disarms` (unit/test_review_fixes.py)
+
+## Review G6
+
+- `test_g6_a_jobs_journal_never_writes` (unit/test_review_fixes.py)
+
+## Review G8
+
+- `test_g8_an_untradable_account_cannot_enter` (unit/test_review_fixes.py)
+
+## Review G10
+
+- `test_g10_every_trade_is_flat_by_the_close_minus_10_minutes` (unit/test_review_fixes.py)
+
+## Review G11
+
+- `test_g11_arming_needs_the_lease` (unit/test_review_fixes.py)
+
+## Review G12
+
+- `test_g12_a_restored_arming_is_checked_again` (unit/test_review_fixes.py)
+
+## Review G13
+
+- `test_g13_an_exit_never_sells_more_than_the_account_holds` (unit/test_review_fixes.py)
+
+## Review G15
+
+- `test_g15_a_contract_mismatch_disarms` (unit/test_review_fixes.py)
+
+## Readiness audit 2026-12-05 (plan section 4 guards)
+
+Guards that had code but no named test (tests in unit/test_readiness.py):
+
+- `MAX_POSITIONS`: `test_max_positions_refuses_an_entry_once_the_position_count_is_reached`
+- `CONCENTRATION`: `test_concentration_refuses_an_entry_above_half_of_max_gross_in_one_symbol`
+- `ORDER_RATE`: `test_order_rate_refuses_an_entry_once_the_minute_is_full`
+- `ENGINE_HEARTBEAT_LOST`: `test_engine_heartbeat_lost_refuses_entries_and_cancels_only_that_engines_working_entries`
+  (shown red twice: with the guard's check removed, and with the kill controller's heartbeat floor removed)
+
+Intraday margin (plan section 4; `risk/margin.py`, `MARGIN_DEFICIT`):
+
+- `test_margin_deficit_refuses_a_stock_entry_that_would_take_the_maintenance_excess_below_zero`
+- `test_margin_deficit_sizes_options_against_options_buying_power_and_refuses_an_option_deficit`
+- `test_margin_deficit_refuses_while_the_account_is_already_in_deficit_or_below_last_closes_requirement`
+- `test_margin_fields_are_read_from_the_account_as_the_broker_names_them`
+- `test_margin_deficit_never_blocks_an_exit` (the sell reaches the broker and fills; red when `OMS.exit` refuses an
+  exit as if margin-checked)
+- `test_margin_deficit_reserves_working_entries_so_two_back_to_back_entries_cannot_both_pass`
+- `test_account_fields_prints_the_six_margin_fields_as_numbers_only` (`python -m quantdesk_execution account-fields`)
+
+The canary's arming values (docs/runbooks/first-contract-canary.md, step 2):
+
+- `test_canary_arming_values_accept_the_one_contract_entry`
+
+SLOs in the published snapshot (`Gateway.slo`; docs/engine-api.md):
+
+- `test_slo_a_session_with_fills_publishes_non_null_slos_and_an_untouched_engine_stays_null`
+- `test_slo_the_ack_time_survives_a_restart`
+- `test_slo_an_ack_that_straddles_a_restart_is_not_counted`
+- `test_slo_a_quote_stamped_ahead_of_the_clock_is_clamped_to_zero`
+- `test_slo_a_broker_refusal_is_an_answer_and_is_timed`
+- `test_slo_journal_lag_is_the_age_of_the_oldest_backlogged_record`
+- `test_slo_quote_age_goes_null_two_minutes_after_the_last_entry_check`
+
+Documentation drift: `test_every_test_named_in_docs_tests_md_exists` (unit/test_readiness.py). Its guard is this
+file, not src/, so `scripts/red_green.py` cannot break it: it was shown red by hand by adding back the removed E8 name
+(the one ending in "entitlement_disarms"), then green without it.
+
+## Chaos
+
+- `test_chaos_a_crash_between_the_outbox_write_and_the_send_never_doubles_or_guesses` (chaos/test_chaos.py)
+- `test_chaos_timeout_then_404_then_a_late_fill_across_a_restart_is_booked_once` (chaos/test_chaos.py)
+- `test_chaos_a_partial_fill_meets_the_wash_trade_403_and_the_stop_waits_for_the_cancel` (chaos/test_chaos.py)
+- `test_chaos_the_stream_drops_mid_fill_and_polling_finishes_the_job` (chaos/test_chaos.py)
+- `test_chaos_a_clock_jump_disarms_and_exits_still_work` (chaos/test_chaos.py)
+- `test_chaos_a_full_disk_stops_entries_keeps_exits_and_recovers_the_chain` (chaos/test_chaos.py)
+- `test_chaos_a_429_storm_refuses_entries_and_never_gives_up_on_protection` (chaos/test_chaos.py)
+- `test_chaos_a_halt_during_a_kill_3_flatten_waits_then_closes_with_collars` (chaos/test_chaos.py)
+
+## Property (Hypothesis)
+
+- `test_the_size_respects_every_limit` (property/test_sizing.py)
+- `test_more_budget_never_means_a_smaller_size` (property/test_sizing.py)
+- `test_the_transition_table_is_closed_and_terminal_states_are_absorbing` (property/test_state_machine.py)
+- `test_merge_never_leaves_a_terminal_state_and_never_moves_back` (property/test_state_machine.py)
+- `test_any_evidence_sequence_books_each_fill_once_and_replays_identically` (property/test_state_machine.py)
+
+## Ported from production
+
+- `test_no_order_capable_handle_outside_the_adapter_and_the_sender` (unit/test_broker_isolation.py)
+- `test_the_scan_catches_each_way_around_it` (unit/test_broker_isolation.py)
+- `test_the_cancel_only_handle_exposes_look_and_cancel_only` (unit/test_broker_isolation.py)
+- `test_port_a_stop_out_closes_the_trade_with_the_stop_fill_price` (unit/test_oms_ported.py)
+- `test_port_a_broker_expiring_a_partially_filled_entry_is_a_position_with_a_stop` (unit/test_oms_ported.py)
+- `test_port_a_submit_that_never_arrived_is_pending_and_never_resent` (unit/test_oms_ported.py)
+- `test_port_a_lost_response_is_resolved_by_id` (unit/test_oms_ported.py)
+- `test_port_retries_and_restops_never_reuse_an_id` (unit/test_oms_ported.py)
+- `test_port_an_exit_is_deferred_when_the_stop_cancel_cannot_be_confirmed` (unit/test_oms_ported.py)
+- `test_port_excess_resting_sells_are_cancelled_so_no_short_can_open` (unit/test_oms_ported.py)
+- `test_port_the_trade_and_its_ids_survive_a_restart` (unit/test_oms_ported.py)
+- `test_port_a_cancel_confirmed_late_is_sold_on_the_next_ask_without_a_second_stop` (unit/test_oms_ported.py)
+- `test_port_an_exit_not_asked_again_gets_its_stop_back_after_the_hold` (unit/test_oms_ported.py)
+- `test_port_a_partial_exit_rests_the_remainders_stop_and_counts_the_sale` (unit/test_oms_ported.py)
+- `test_port_the_stop_moves_up_and_never_down` (unit/test_oms_ported.py)
+- `test_port_a_refused_new_stop_puts_the_old_one_back` (unit/test_oms_ported.py)
+- `test_port_a_deferred_move_lands_at_the_new_price_once_the_old_stop_is_gone` (unit/test_oms_ported.py)
+
+## Interfaces and the rest
+
+- `test_the_arming_comes_from_the_api_and_an_owner_disarm_there_ends_it` (unit/test_integration.py)
+- `test_an_unreachable_arming_source_turns_entries_off` (unit/test_integration.py)
+- `test_a_gateway_disarm_is_reported_to_the_api_as_a_control_record` (unit/test_integration.py)
+- `test_an_accepted_intent_posts_an_arrival_mark` (unit/test_integration.py)
+- `test_the_api_client_signs_the_get_request_line_and_reads_the_arm` (unit/test_integration.py)
+- `test_market_data_quotes_fail_closed_on_unknown_halts_and_unusable_quotes` (unit/test_integration.py)
+- `test_the_engine_api_authenticates_by_key_and_maps_answers_to_status_codes` (unit/test_integration.py)
+- `test_a_replayed_post_is_refused` (unit/test_integration.py)
+- `test_the_engine_state_holds_everything_an_engine_needs_to_trade` (unit/test_integration.py)
+- `test_the_relays_serve_the_broker_bodies_cached_and_within_a_budget` (unit/test_integration.py)
+- `test_the_scheduled_jobs_are_read_only_they_send_and_cancel_nothing` (unit/test_integration.py)
+- `test_arm_enter_fill_and_the_oto_leg_protects` (unit/test_smoke.py)
+- `test_the_stream_authenticates_listens_and_delivers_each_update_once` (unit/test_stream.py)
+- `test_an_unauthorized_or_dropped_stream_reconnects_with_backoff_and_reports_down` (unit/test_stream.py)
+- `test_stream_updates_resolve_legs_and_a_reconnect_re_reads_every_unresolved_leg` (unit/test_stream.py)
+
+## Re-review (A, B, C, D5)
+
+The re-review's items, its reviewer-GREEN guards (`G-E*`) and the core re-pin's Pager.check. Tests in
+unit/test_rereview.py unless noted; E4, E8, E13 and E14 also in unit/test_review_fixes.py.
+
+### Re-review A1
+
+- `test_a1_an_exit_intent_shows_its_own_legs_and_fills`
+- `test_a1_the_entry_record_names_its_protective_stop`
+
+### Re-review A2
+
+- `test_a2_a_refused_intent_reposted_is_refused_again_with_the_same_reason`
+
+### Re-review A3
+
+- `test_a3_protect_at_an_unchanged_level_is_already_protected`
+
+### Re-review A (exits re-posted)
+
+- `test_a_an_exit_refused_for_a_passing_reason_goes_out_when_re_posted`
+
+### Re-review A4
+
+- `test_a4_an_exit_with_reason_dne_expiry_sends_do_not_exercise`
+
+### Re-review A5
+
+- `test_a5_kill_state_is_an_integer`
+
+### Re-review E5
+
+- `test_e5_an_entry_refused_403_but_placed_is_resolved_by_id_and_the_engine_hears_503_until_known`
+- `test_e5_a_lookup_that_finds_other_terms_is_not_evidence`
+
+### Re-review B (b)
+
+- `test_bb_no_market_order_while_the_halt_state_is_only_unknown`
+- `test_bb_repeated_sell_refusals_page_once_and_stop`
+
+### Re-review B (c)
+
+- `test_bc_the_close_only_window_ends_10_s_before_the_row_can_be_taken`
+- `test_bc_the_lease_holder_cannot_be_set_from_the_environment`
+
+### Re-review B (d)
+
+- `test_bd_a_stale_view_never_sells_what_a_fresh_read_says_is_gone`
+
+### Re-review B (d), exits
+
+- `test_bd_an_exit_racing_a_stop_fill_closes_the_trade_and_pages_no_shortfall`
+
+### Re-review B (e)
+
+- `test_be_a_stop_limit_with_only_a_bid_through_its_stop_is_left_alone`
+
+### Re-review B (f)
+
+- `test_bf_reads_can_never_use_the_protective_window_and_relays_have_their_own`
+- `test_bf_a_kill_3_flatten_sends_one_sell_per_position_per_poll`
+- `test_bf_a_poll_never_holds_the_lock_across_broker_calls_for_more_than_5_s`
+
+### Re-review E2
+
+- `test_e2_page_keys_carry_the_new_york_date`
+
+### Re-review E4
+
+- `test_e4_the_oto_leg_of_a_live_entry_is_never_cancelled_as_excess`
+
+### Re-review E24
+
+- `test_e24_a_deposit_before_arming_does_not_mask_a_loss`
+
+### Re-review D5
+
+- `test_d5_reads_back_off_when_the_broker_is_unreachable_and_page_after_60_s`
+- `test_d5_the_gateway_pages_a_broker_outage_past_60_s`
+
+### Re-review guard E1
+
+- `test_g_e1_the_stop_is_sized_to_what_is_actually_held`
+
+### Re-review guard E3
+
+- `test_g_e3_a_view_older_than_30_s_is_never_used`
+- `test_g_e3_the_resolver_looks_up_at_most_5_legs_a_minute`
+
+### Re-review guard E5
+
+- `test_g_e5_a_lookup_never_takes_an_order_with_other_terms_as_evidence`
+
+### Re-review guard E8
+
+- `test_g_e8_an_unreadable_entitlement_is_not_ok`
+
+### Re-review guard E10
+
+- `test_g_e10_a_given_up_trade_tries_one_close_a_minute`
+
+### Re-review guard E12
+
+- `test_g_e12_a_torn_journal_starts_close_only`
+
+### Re-review guard E13
+
+- `test_g_e13_a_halted_quote_never_replaces_a_stop_limit`
+
+### Re-review guard E14
+
+- `test_g_e14_a_short_delivery_is_never_touched`
+
+### Re-review guard E16
+
+- `test_g_e16_a_late_leg_is_adopted_only_while_it_can_fill`
+
+### Re-review guard E18
+
+- `test_g_e18_a_disarm_is_written_to_its_own_file`
+
+### Re-review guard E19
+
+- `test_g_e19_protective_stop_limits_round_their_limit_down`
+
+### Re-review guard E20
+
+- `test_g_e20_qty_available_bounds_a_sell`
+
+### Re-review guard E21
+
+- `test_g_e21_a_refused_send_is_looked_up_once_by_id`
+
+### Re-review guard E22
+
+- `test_g_e22_a_cancel_from_another_engine_is_refused`
+
+### Re-review guard E23
+
+- `test_g_e23_the_internal_engine_never_trips_the_correlated_latch`
+
+### Re-review guard E25
+
+- `test_g_e25_the_live_key_client_trusts_nothing_from_the_environment`
+
+### Re-review guard E26
+
+- `test_g_e26_lease_queries_carry_a_statement_timeout`
+
+### Pager.check (core bf506f0)
+
+- `test_pager_check_a_lost_page_turns_entries_off_and_a_good_check_turns_them_on`
+
+## Live-path loopholes (review of 2026-12-06, PR #8)
+
+### F1 (unknown halt state: bounded flatten, confirmed halt never counts)
+
+- `test_f1_a_confirmed_halt_never_counts_toward_the_unknown_bound` (unit/test_live_path_loopholes.py)
+- `test_f1_a_confirmed_halt_still_blocks_the_flatten_past_the_bound` (unit/test_live_path_loopholes.py)
+- `test_f1_a_confirmed_halt_with_a_zero_bid_never_counts_toward_the_unknown_bound` (unit/test_live_path_loopholes.py)
+- `test_f1_an_engine_exit_on_an_unknown_halt_state_still_defers` (unit/test_live_path_loopholes.py)
+- `test_f1_flatten_unknown_halt_bounded_five_minutes` (unit/test_live_path_loopholes.py)
+- `test_f1_stock_flatten_past_the_collars_stays_on_limits_while_unknown` (unit/test_live_path_loopholes.py)
+- `test_f1_unknown_halt_with_a_zero_bid_closes_on_the_broker_mark_after_the_bound` (unit/test_live_path_loopholes.py)
+
+### F2 (zero bid: no quote, no sale, FLATTEN_NO_BID / EXIT_NO_BID)
+
+- `test_f2_a_delivery_close_on_a_zero_bid_is_refused_exit_no_bid` (unit/test_live_path_loopholes.py)
+- `test_f2_a_flatten_failure_pages_its_own_code_when_it_has_one` (unit/test_live_path_loopholes.py)
+- `test_f2_an_engine_exit_without_a_limit_on_a_zero_bid_is_refused_exit_no_bid` (unit/test_live_path_loopholes.py)
+- `test_f2_flatten_no_bid_is_no_quote_never_sold_and_paged_once` (unit/test_live_path_loopholes.py)
+- `test_f2_one_trades_flatten_failure_never_stops_the_poll` (unit/test_live_path_loopholes.py)
+
+### F3 (do-not-exercise sweep: retries, backstop, DNE_SWEEP_FAILED)
+
+- `test_f3_a_stale_broker_view_never_skips_the_dne_sweep` (unit/test_live_path_loopholes.py)
+- `test_f3_dne_sweep_failed_pages_after_the_bound` (unit/test_live_path_loopholes.py)
+- `test_f3_dne_sweep_retries_a_failed_positions_read` (unit/test_live_path_loopholes.py)
+- `test_f3_no_calendar_is_a_failed_sweep_not_a_done_one` (unit/test_live_path_loopholes.py)
+- `test_f3_the_backstop_job_fails_loudly_when_every_try_fails` (unit/test_live_path_loopholes.py)
+- `test_f3_the_backstop_job_retries_with_backoff_then_sends` (unit/test_live_path_loopholes.py)
+
+### F4 (broker-rejected entries: coded, counted, paged once per class)
+
+- `test_f4_a_re_post_of_a_rejected_entry_is_counted_once` (unit/test_live_path_loopholes.py)
+- `test_f4_broker_rejected_entry_is_coded_counted_and_paged_once_per_class` (unit/test_live_path_loopholes.py)
+
+### F5 (account facts: multiplier, shorting, options level; ACCOUNT_FACTS_MISMATCH)
+
+- `test_f5_a_non_ascii_digit_level_is_none_not_a_raise` (unit/test_live_path_loopholes.py)
+- `test_f5_account_facts_are_parsed_by_their_alpaca_names_and_missing_ones_stay_none` (unit/test_live_path_loopholes.py)
+- `test_f5_an_entry_is_refused_once_the_account_facts_change` (unit/test_live_path_loopholes.py)
+- `test_f5_arming_is_refused_unless_the_account_facts_hold` (unit/test_live_path_loopholes.py)
+- `test_f5_arming_passes_with_the_expected_account_facts` (unit/test_live_path_loopholes.py)
+- `test_f5_readiness_names_the_account_facts_mismatch` (unit/test_live_path_loopholes.py)
+
+## Mutation survivors (run 47608762640, 62 %)
+
+Behaviour tests written against the surviving mutants of the first mutation run, one per cluster of mutants,
+each asserting the exact boundary, code, field or count the mutants changed. Each named test has a row in
+[red-green.md](red-green.md) that breaks exactly one of those lines. Equivalent survivors are listed in
+[mutation-equivalents.md](mutation-equivalents.md).
+
+### Tick grid, statuses, expiry times, limits, margin, sizing, order builders, leg machine, trade record
+
+- `test_the_increment_changes_exactly_at_three_dollars_for_options_and_one_dollar_for_stocks` (unit/test_mutants_pure.py)
+- `test_to_tick_refuses_anything_but_a_positive_finite_decimal_with_one_message` (unit/test_mutants_pure.py)
+- `test_to_tick_never_returns_zero_and_rounds_in_the_named_direction` (unit/test_mutants_pure.py)
+- `test_on_tick_is_the_remainder_against_the_price_s_own_grid` (unit/test_mutants_pure.py)
+- `test_a_resting_stop_needs_a_remaining_quantity_of_at_least_one` (unit/test_mutants_pure.py)
+- `test_expiring_today_takes_only_long_option_positions_of_today_s_expiry` (unit/test_mutants_pure.py)
+- `test_past_compares_against_the_new_york_date_of_the_instant` (unit/test_mutants_pure.py)
+- `test_the_option_and_stock_limits_are_picked_by_the_option_flag` (unit/test_mutants_pure.py)
+- `test_a_missing_or_negative_margin_field_is_unreadable_not_a_deficit` (unit/test_mutants_pure.py)
+- `test_a_negative_field_on_the_other_asset_class_s_buying_power_is_not_read` (unit/test_mutants_pure.py)
+- `test_zero_buying_power_is_readable_and_a_deficit_once_there_is_a_cost` (unit/test_mutants_pure.py)
+- `test_the_margin_deficit_boundaries` (unit/test_mutants_pure.py)
+- `test_loss_per_unit` (unit/test_mutants_pure.py)
+- `test_the_refusals_name_their_reason_with_a_zero_size` (unit/test_mutants_pure.py)
+- `test_the_smallest_cap_binds_and_is_named` (unit/test_mutants_pure.py)
+- `test_a_stock_stop_rests_gtc_and_an_option_stop_rests_for_the_day` (unit/test_mutants_pure.py)
+- `test_the_collared_sell_price` (unit/test_mutants_pure.py)
+- `test_sell_requests_are_day_orders_on_the_asset_s_grid` (unit/test_mutants_pure.py)
+- `test_a_limit_entry_is_an_oto_buy_with_the_stop_leg_rounded_in_the_safe_directions` (unit/test_mutants_pure.py)
+- `test_a_stop_limit_entry_carries_its_trigger_and_a_limit_entry_never_does` (unit/test_mutants_pure.py)
+- `test_only_an_exact_gtc_is_gtc` (unit/test_mutants_pure.py)
+- `test_the_stop_leg_is_found_by_role_or_by_a_sell_stop` (unit/test_mutants_pure.py)
+- `test_an_illegal_transition_names_both_states` (unit/test_mutants_pure.py)
+- `test_from_broker_maps_each_status_word_exactly` (unit/test_mutants_pure.py)
+- `test_book_sell_books_only_a_growing_cumulative_fill_with_a_price_and_an_id` (unit/test_mutants_pure.py)
+- `test_realised_is_exit_value_less_entry_cost_times_the_multiplier` (unit/test_mutants_pure.py)
+- `test_a_trade_file_is_sorted_one_space_json_with_exactly_the_record_s_fields` (unit/test_mutants_pure.py)
+
+### Resolver, end-of-day reconcile, deliveries, kill controller
+
+- `test_a_lookup_that_finds_the_order_journals_it_as_found_by_lookup` (unit/test_mutants_reconcile_kill.py)
+- `test_each_404_counts_one_lookup_and_absent_needs_the_window_and_exactly_three` (unit/test_mutants_reconcile_kill.py)
+- `test_the_window_runs_from_pending_not_from_the_send` (unit/test_mutants_reconcile_kill.py)
+- `test_a_history_search_that_fails_does_not_stop_the_absent_decision` (unit/test_mutants_reconcile_kill.py)
+- `test_the_history_search_takes_only_our_id_with_our_terms` (unit/test_mutants_reconcile_kill.py)
+- `test_due_at_exactly_the_next_time_and_the_minute_s_budget_drops_entries_a_minute_old` (unit/test_mutants_reconcile_kill.py)
+- `test_the_back_off_doubles_per_lookup_capped_at_a_minute_and_absent_legs_wait_a_minute` (unit/test_mutants_reconcile_kill.py)
+- `test_the_sweep_takes_unresolved_legs_and_absent_legs_inside_eight_hours_only` (unit/test_mutants_reconcile_kill.py)
+- `test_journal_fills_sums_the_day_s_legs_and_trade_sells_per_broker_id` (unit/test_mutants_reconcile_kill.py)
+- `test_compare_sums_the_broker_s_fills_per_order_and_lists_every_difference_either_way` (unit/test_mutants_reconcile_kill.py)
+- `test_the_reconcile_block_file_names_the_date_the_count_and_the_code` (unit/test_mutants_reconcile_kill.py)
+- `test_from_events_sums_optrd_shares_per_symbol_and_skips_what_it_cannot_read` (unit/test_mutants_reconcile_kill.py)
+- `test_kinds_needs_both_an_exercise_or_assignment_row_and_an_occ_symbol` (unit/test_mutants_reconcile_kill.py)
+- `test_a_deliveries_file_that_is_not_an_object_reads_as_empty` (unit/test_mutants_reconcile_kill.py)
+- `test_by_symbol_sums_the_open_deliveries_of_a_symbol` (unit/test_mutants_reconcile_kill.py)
+- `test_prune_drops_closed_deliveries_only_once_they_are_older_than_thirty_days` (unit/test_mutants_reconcile_kill.py)
+- `test_public_keeps_only_the_two_known_kinds_and_the_last_64_entries` (unit/test_mutants_reconcile_kill.py)
+- `test_record_numbers_the_day_s_deliveries_in_order_skipping_what_is_already_recorded` (unit/test_mutants_reconcile_kill.py)
+- `test_save_writes_sorted_json` (unit/test_mutants_reconcile_kill.py)
+- `test_a_heartbeat_is_fresh_up_to_and_including_its_maximum_age` (unit/test_mutants_reconcile_kill.py)
+- `test_the_reading_floors_at_no_entries_from_the_gateway_on_a_lost_heartbeat_or_a_halt` (unit/test_mutants_reconcile_kill.py)
+- `test_cancel_counts_the_engine_s_working_orders_of_the_kinds_asked_for` (unit/test_mutants_reconcile_kill.py)
+- `test_state_one_cancels_the_engine_s_entries_through_the_open_orders_or_the_trade_s_own_leg` (unit/test_mutants_reconcile_kill.py)
+- `test_an_engine_without_a_kill_state_does_not_stop_the_other_engines_from_being_read` (unit/test_mutants_reconcile_kill.py)
+- `test_a_trade_whose_entry_leg_is_gone_from_the_outbox_is_skipped_not_an_error` (unit/test_mutants_reconcile_kill.py)
+- `test_an_unreadable_kill_file_pages_once_per_engine_and_every_engine_is_still_read` (unit/test_mutants_reconcile_kill.py)
+- `test_state_two_cancels_the_engine_s_working_exits_and_state_one_does_not` (unit/test_mutants_reconcile_kill.py)
+- `test_state_three_flattens_every_trade_of_the_engine_with_the_kill_reason` (unit/test_mutants_reconcile_kill.py)
+- `test_a_state_three_sell_that_never_fills_is_cancelled_and_the_stop_goes_back_without_a_page` (unit/test_mutants_reconcile_kill.py)
+
+### Entry guard (`risk/guard.py`)
+
+- `test_quote_codes_at_each_boundary` (unit/test_mutants_risk_guard.py)
+- `test_each_entry_check_alone_gives_its_exact_code` (unit/test_mutants_risk_guard.py)
+- `test_an_option_on_its_expiry_day_opens_nothing_from_90_minutes_before_the_close` (unit/test_mutants_risk_guard.py)
+- `test_no_size_is_reported_when_the_session_is_not_armed` (unit/test_mutants_risk_guard.py)
+- `test_sizing_concentration_and_margin_inputs` (unit/test_mutants_risk_guard.py)
+- `test_exit_codes_for_every_position_sign` (unit/test_mutants_risk_guard.py)
+
+### Loss latches (`risk/latches.py`)
+
+- `test_a_tripped_latch_is_one_exact_json_file_in_a_new_nested_folder` (unit/test_mutants_risk_latches.py)
+- `test_key_live_compares_a_week_latch_to_the_iso_week_and_any_other_to_the_date` (unit/test_mutants_risk_latches.py)
+- `test_active_lists_the_latches_in_force_today` (unit/test_mutants_risk_latches.py)
+- `test_an_unlistable_latch_folder_is_a_latch_in_force` (unit/test_mutants_risk_latches.py)
+- `test_closed_days_reads_every_key_and_value_as_text` (unit/test_mutants_risk_latches.py)
+- `test_record_day_keeps_13_days_back_drops_14_and_writes_sorted_keys` (unit/test_mutants_risk_latches.py)
+- `test_week_pnl_sums_the_iso_weeks_closed_days_plus_today` (unit/test_mutants_risk_latches.py)
+- `test_check_trips_each_latch_at_its_exact_edge` (unit/test_mutants_risk_latches.py)
+
+### Outbox legs and replay (`outbox/store.py`)
+
+- `test_a_request_round_trips_through_its_json_exactly` (unit/test_mutants_outbox_store.py)
+- `test_cid_parts_gives_the_intent_and_the_leg_kind` (unit/test_mutants_outbox_store.py)
+- `test_cid_parts_refuses_anything_that_is_not_a_quantdesk_id` (unit/test_mutants_outbox_store.py)
+- `test_sent_writes_the_request_and_refuses_a_second_send_of_the_same_id` (unit/test_mutants_outbox_store.py)
+- `test_a_send_the_journal_cannot_record_is_dropped_only_when_it_must_be_journalled` (unit/test_mutants_outbox_store.py)
+- `test_each_outbox_step_writes_its_exact_record` (unit/test_mutants_outbox_store.py)
+- `test_evidence_books_partial_fills_then_the_fill_with_the_last_known_price` (unit/test_mutants_outbox_store.py)
+- `test_evidence_calls_a_full_quantity_a_fill_even_before_the_status_says_filled` (unit/test_mutants_outbox_store.py)
+- `test_evidence_journals_an_end_once` (unit/test_mutants_outbox_store.py)
+- `test_evidence_journals_a_status_change_no_other_record_explains` (unit/test_mutants_outbox_store.py)
+- `test_evidence_resolves_an_unknown_leg_naming_its_source` (unit/test_mutants_outbox_store.py)
+- `test_evidence_after_absent_reopens_the_leg_as_a_late_find` (unit/test_mutants_outbox_store.py)
+- `test_for_intent_and_next_seq_count_only_the_intents_own_legs` (unit/test_mutants_outbox_store.py)
+- `test_replay_rebuilds_every_leg_from_the_journal` (unit/test_mutants_outbox_store.py)
+- `test_replayed_maps_each_record_to_its_state` (unit/test_mutants_outbox_store.py)
+- `test_replayed_evidence_after_absent_reopens_the_leg` (unit/test_mutants_outbox_store.py)
+
+### Order-event journal (`outbox/journal.py`)
+
+- `test_create_writes_one_exact_disarm_genesis_record` (unit/test_mutants_outbox_journal.py)
+- `test_a_journal_is_missing_only_when_its_path_holds_nothing` (unit/test_mutants_outbox_journal.py)
+- `test_a_broken_journal_is_read_leniently_line_by_line` (unit/test_mutants_outbox_journal.py)
+- `test_a_failed_write_fails_closed_once_and_keeps_every_record_in_the_backlog` (unit/test_mutants_outbox_journal.py)
+- `test_append_refuses_an_invalid_document_with_its_contract_name` (unit/test_mutants_outbox_journal.py)
+- `test_append_returns_the_seq_of_each_record_and_counts_one_per_record` (unit/test_mutants_outbox_journal.py)
+- `test_append_records_the_write_time_in_milliseconds_and_keeps_the_last_100` (unit/test_mutants_outbox_journal.py)
+- `test_lag_ms_is_the_age_of_the_engines_oldest_waiting_record` (unit/test_mutants_outbox_journal.py)
+- `test_try_recover_writes_the_backlog_in_order_and_turns_healthy` (unit/test_mutants_outbox_journal.py)
+- `test_try_recover_never_writes_over_a_broken_chain` (unit/test_mutants_outbox_journal.py)
+- `test_p95_is_the_nearest_rank_value` (unit/test_mutants_outbox_journal.py)
+- `test_order_event_takes_broker_fields_from_the_order_and_bounds_them` (unit/test_mutants_outbox_journal.py)
+
+### Sender (`oms/sender.py`)
+
+- `test_reject_class_is_funds_only_for_a_403_on_buying_power_else_the_status_or_other` (unit/test_mutants_oms_sender.py)
+- `test_a_default_sender_polls_twenty_times_a_quarter_second_apart_with_no_deadline_and_empty_caches` (unit/test_mutants_oms_sender.py)
+- `test_confirm_terminal_reads_every_poll_and_sleeps_only_between_reads` (unit/test_mutants_oms_sender.py)
+- `test_confirm_terminal_stops_at_the_deadline_unconfirmed_with_the_last_read` (unit/test_mutants_oms_sender.py)
+- `test_a_404_or_a_failed_read_is_never_a_confirmation_and_leaves_no_last_order` (unit/test_mutants_oms_sender.py)
+- `test_an_entry_is_refused_when_its_sent_record_cannot_be_journalled_but_an_exit_still_goes` (unit/test_mutants_oms_sender.py)
+- `test_a_plain_ack_with_our_terms_makes_the_leg_working_found_by_ack` (unit/test_mutants_oms_sender.py)
+- `test_an_ack_with_other_terms_is_no_answer_the_leg_is_unknown_and_paged` (unit/test_mutants_oms_sender.py)
+- `test_a_local_rate_limit_refuses_the_leg_with_broker_rate_limited` (unit/test_mutants_oms_sender.py)
+- `test_a_4xx_on_an_order_that_was_placed_with_our_terms_is_the_duplicate_not_a_refusal` (unit/test_mutants_oms_sender.py)
+- `test_an_entry_refused_with_a_4xx_and_not_found_is_resolved_by_id_and_classed` (unit/test_mutants_oms_sender.py)
+- `test_an_entry_refused_while_the_duplicate_lookup_fails_is_still_resolved_by_id` (unit/test_mutants_oms_sender.py)
+- `test_an_exit_refused_with_a_4xx_is_refused_with_the_status_in_its_reason` (unit/test_mutants_oms_sender.py)
+- `test_a_transport_error_keeps_the_first_32_characters_of_its_text_as_the_reason` (unit/test_mutants_oms_sender.py)
+- `test_a_duplicate_id_with_our_terms_is_our_order` (unit/test_mutants_oms_sender.py)
+- `test_a_duplicate_id_with_other_terms_is_refused_and_paged` (unit/test_mutants_oms_sender.py)
+- `test_a_duplicate_id_whose_lookup_fails_leaves_the_leg_unknown` (unit/test_mutants_oms_sender.py)
+- `test_budget_room_asks_the_brokers_budget_for_protective_room` (unit/test_mutants_oms_sender.py)
+- `test_orders_last_minute_counts_sends_at_or_after_sixty_seconds_ago` (unit/test_mutants_oms_sender.py)
+- `test_read_applies_the_order_with_our_terms_as_poll_evidence_and_marks_a_terminal_one_gone` (unit/test_mutants_oms_sender.py)
+- `test_read_of_an_order_with_other_terms_is_not_evidence` (unit/test_mutants_oms_sender.py)
+- `test_a_streamed_order_is_the_view_until_terminal_then_kept_after_the_next_snapshot` (unit/test_mutants_oms_sender.py)
+- `test_snapshot_applies_an_order_by_its_client_id_to_a_leg_with_no_broker_id_yet` (unit/test_mutants_oms_sender.py)
+- `test_an_order_under_one_legs_broker_id_with_another_legs_client_id_is_not_evidence` (unit/test_mutants_oms_sender.py)
+- `test_a_streamed_terminal_order_nobody_knows_is_gone_by_its_id` (unit/test_mutants_oms_sender.py)
+- `test_read_id_keeps_a_terminal_order_and_marks_it_and_its_terminal_legs_gone` (unit/test_mutants_oms_sender.py)
+- `test_read_id_applies_poll_evidence_to_the_leg_mapped_to_the_broker_id` (unit/test_mutants_oms_sender.py)
+- `test_cancel_marks_the_mapped_leg_cancel_requested_and_reports_whether_the_request_went` (unit/test_mutants_oms_sender.py)
+
+### Poll-time reconcile (`reconcile/poll.py`)
+
+- `test_working_orders_that_are_not_ours_are_unknown_and_our_stray_buys_are_cancelled` (unit/test_mutants_reconcile_poll.py)
+- `test_a_stray_buy_is_cancelled_at_the_broker` (unit/test_mutants_reconcile_poll.py)
+- `test_an_order_with_a_legs_client_id_but_other_terms_is_unknown_leg_evidence` (unit/test_mutants_reconcile_poll.py)
+- `test_an_order_of_a_known_leg_is_applied_as_reconcile_evidence_and_left_working` (unit/test_mutants_reconcile_poll.py)
+- `test_a_working_buy_of_a_leg_believed_refused_is_cancelled_but_a_sell_is_not` (unit/test_mutants_reconcile_poll.py)
+- `test_the_working_entry_of_an_aborted_trade_is_cancelled` (unit/test_mutants_reconcile_poll.py)
+- `test_an_order_in_a_group_only_an_outbox_leg_knows_is_ours` (unit/test_mutants_reconcile_poll.py)
+- `test_a_foreign_buy_in_our_group_is_neither_unknown_nor_cancelled` (unit/test_mutants_reconcile_poll.py)
+- `test_position_findings_at_their_boundaries` (unit/test_mutants_reconcile_poll.py)
+- `test_the_trades_of_one_symbol_hold_together` (unit/test_mutants_reconcile_poll.py)
+- `test_only_our_working_released_sells_count_towards_an_excess` (unit/test_mutants_reconcile_poll.py)
+- `test_excess_sells_are_cancelled_newest_first_until_the_rest_fits_the_position` (unit/test_mutants_reconcile_poll.py)
+- `test_sells_that_exactly_fit_the_position_need_no_fresh_read_and_cancel_nothing` (unit/test_mutants_reconcile_poll.py)
+- `test_a_sell_with_no_submit_time_counts_as_the_oldest` (unit/test_mutants_reconcile_poll.py)
+- `test_a_sell_the_fresh_read_shows_done_for_the_day_is_not_resting` (unit/test_mutants_reconcile_poll.py)
+- `test_the_oto_leg_of_a_live_entry_is_never_cancelled_but_an_older_sell_is` (unit/test_mutants_reconcile_poll.py)
+- `test_what_happens_to_the_first_symbol_never_stops_the_next_symbols_cancel` (unit/test_mutants_reconcile_poll.py)
+
+### OMS exits, stop moves and cancels (`oms/manager.py`)
+
+- `test_an_exit_refused_before_the_stop_is_touched_sends_nothing_and_keeps_the_stop` (unit/test_mutants_oms_exit.py)
+- `test_no_bid_is_journalled_on_every_ask_and_paged_once` (unit/test_mutants_oms_exit.py)
+- `test_an_exit_with_no_limit_sells_the_trades_lots_off_the_collared_bid` (unit/test_mutants_oms_exit.py)
+- `test_a_filled_exit_closes_the_trade_with_its_reason_or_exit` (unit/test_mutants_oms_exit.py)
+- `test_exit_on_a_finished_trade_only_reports_whether_it_is_closed` (unit/test_mutants_oms_exit.py)
+- `test_an_exit_never_sells_more_than_the_trades_own_lots` (unit/test_mutants_oms_exit.py)
+- `test_a_stop_filled_since_the_last_poll_closes_the_trade_as_stopped` (unit/test_mutants_oms_exit.py)
+- `test_a_stop_filled_behind_a_lagging_position_row_closes_the_trade_as_stopped` (unit/test_mutants_oms_exit.py)
+- `test_a_stop_partly_filled_since_the_last_poll_leaves_one_share_that_is_sold` (unit/test_mutants_oms_exit.py)
+- `test_an_account_short_of_the_trades_lots_sells_nothing_and_keeps_the_stop` (unit/test_mutants_oms_exit.py)
+- `test_an_unconfirmed_stop_cancel_defers_the_exit_and_holds_the_stop_back_once` (unit/test_mutants_oms_exit.py)
+- `test_the_exit_hold_lasts_until_its_instant_and_not_at_it` (unit/test_mutants_oms_exit.py)
+- `test_a_failed_fresh_read_after_the_cancel_pages_and_puts_the_stop_back` (unit/test_mutants_oms_exit.py)
+- `test_a_lot_taken_after_the_cancel_sells_nothing_and_protects_what_is_left` (unit/test_mutants_oms_exit.py)
+- `test_a_position_gone_after_the_cancel_sells_nothing_and_judges_the_stop_on_the_last_view` (unit/test_mutants_oms_exit.py)
+- `test_an_exit_of_nothing_sells_nothing_and_puts_the_stop_back` (unit/test_mutants_oms_exit.py)
+- `test_a_partial_exit_rests_the_remainders_stop_before_the_sell_even_close_only` (unit/test_mutants_oms_exit.py)
+- `test_a_remainder_stop_whose_send_is_unresolved_has_no_broker_id_yet` (unit/test_mutants_oms_exit.py)
+- `test_a_refused_remainder_stop_sends_no_sell` (unit/test_mutants_oms_exit.py)
+- `test_a_refused_sell_is_journalled_and_the_third_blocks_further_sells` (unit/test_mutants_oms_exit.py)
+- `test_a_working_sell_reaching_its_timeout_is_cancelled_and_the_stop_goes_back` (unit/test_mutants_oms_exit.py)
+- `test_a_working_sell_short_of_its_timeout_is_left_working_at_the_deadline` (unit/test_mutants_oms_exit.py)
+- `test_a_working_sell_with_no_send_time_is_timed_from_now` (unit/test_mutants_oms_exit.py)
+- `test_a_working_sell_filled_between_polls_closes_the_trade` (unit/test_mutants_oms_exit.py)
+- `test_an_unresolved_sell_is_resolved_until_its_timeout` (unit/test_mutants_oms_exit.py)
+- `test_a_sell_cancel_unconfirmed_at_the_timeout_books_its_fills_and_waits` (unit/test_mutants_oms_exit.py)
+- `test_a_sell_that_leaves_one_share_reopens_the_trade_with_a_stop_for_it` (unit/test_mutants_oms_exit.py)
+- `test_resume_with_no_working_sell_reports_whether_the_trade_is_flat` (unit/test_mutants_oms_exit.py)
+- `test_booking_a_sell_unknown_to_the_outbox_books_nothing` (unit/test_mutants_oms_exit.py)
+- `test_cancel_stop_with_no_stop_is_done_at_once` (unit/test_mutants_oms_exit.py)
+- `test_cancel_stop_on_a_live_stop_cancels_confirms_and_forgets_it` (unit/test_mutants_oms_exit.py)
+- `test_cancel_stop_on_a_stop_already_ended_sends_no_cancel` (unit/test_mutants_oms_exit.py)
+- `test_cancel_stop_unconfirmed_keeps_the_stop` (unit/test_mutants_oms_exit.py)
+- `test_cancel_stop_books_a_fill_that_lands_while_the_cancel_is_confirmed` (unit/test_mutants_oms_exit.py)
+- `test_closed_is_journalled_once_with_the_first_reason` (unit/test_mutants_oms_exit.py)
+- `test_note_once_matches_a_prior_note_with_details_on_its_code` (unit/test_mutants_oms_exit.py)
+- `test_move_stop_raises_only_an_open_trades_stop_and_only_upwards` (unit/test_mutants_oms_exit.py)
+- `test_a_deferred_move_keeps_the_highest_stop_asked` (unit/test_mutants_oms_exit.py)
+- `test_a_refused_new_stop_puts_the_old_price_back` (unit/test_mutants_oms_exit.py)
+- `test_a_new_stop_whose_send_is_unresolved_counts_as_sent` (unit/test_mutants_oms_exit.py)
+
+### OMS protection, stop-limit watch, give-up, pages (`oms/manager.py`)
+
+- `test_a_lost_stop_is_paged_missing_and_re_rested_for_the_held_lots` (unit/test_mutants_oms_protect.py)
+- `test_the_re_rested_stop_carries_the_trades_price_and_kind` (unit/test_mutants_oms_protect.py)
+- `test_a_stop_known_by_client_id_only_is_found_and_left_resting` (unit/test_mutants_oms_protect.py)
+- `test_a_stale_broker_id_is_not_replaced_by_the_client_ids_leg` (unit/test_mutants_oms_protect.py)
+- `test_a_stop_sized_to_the_smaller_of_held_and_the_row_counts_as_protection` (unit/test_mutants_oms_protect.py)
+- `test_a_stop_being_cancelled_is_waited_for` (unit/test_mutants_oms_protect.py)
+- `test_a_wrong_sized_stop_is_cancelled_confirmed_and_rested_for_every_lot` (unit/test_mutants_oms_protect.py)
+- `test_a_fill_on_the_stop_during_its_cancel_is_booked_before_the_new_stop` (unit/test_mutants_oms_protect.py)
+- `test_a_resize_whose_cancel_meets_the_stops_fills_closes_or_rests_the_rest` (unit/test_mutants_oms_protect.py)
+- `test_an_unconfirmed_resize_cancel_is_deferred` (unit/test_mutants_oms_protect.py)
+- `test_a_lost_stop_past_max_rerest_or_already_given_up_closes_the_position` (unit/test_mutants_oms_protect.py)
+- `test_a_broker_refusal_counts_toward_giving_up_past_max_rerest` (unit/test_mutants_oms_protect.py)
+- `test_a_local_rate_limit_is_retried_next_poll_and_never_counted` (unit/test_mutants_oms_protect.py)
+- `test_the_stop_fits_in_the_position_less_other_resting_sells` (unit/test_mutants_oms_protect.py)
+- `test_a_traded_through_stop_limit_is_replaced_by_a_plain_stop_after_ten_seconds` (unit/test_mutants_oms_protect.py)
+- `test_a_stop_limit_back_above_its_stop_clears_the_crossing` (unit/test_mutants_oms_protect.py)
+- `test_a_give_up_close_is_tried_once_a_minute` (unit/test_mutants_oms_protect.py)
+- `test_a_trades_page_number_counts_numbered_trades_of_its_own_day_once` (unit/test_mutants_oms_protect.py)
+- `test_the_h1_timer_expires_at_exactly_its_seconds` (unit/test_mutants_oms_protect.py)
+- `test_other_resting_sells_count_only_working_unheld_sells_of_the_symbol` (unit/test_mutants_oms_protect.py)
+- `test_the_poll_deadline_is_reached_at_its_instant` (unit/test_mutants_oms_protect.py)
+- `test_an_option_trade_reads_its_quote_as_an_option` (unit/test_mutants_oms_protect.py)
+- `test_find_looks_only_at_the_engines_active_trades` (unit/test_mutants_oms_protect.py)
+
+### OMS entry sync, partials, sell legs and flatten (`oms/manager.py`)
+
+- `test_an_entry_refused_at_send_aborts_the_trade_with_entry_refused` (unit/test_mutants_oms_entry_flatten.py)
+- `test_book_entry_books_only_when_the_legs_filled_quantity_grew` (unit/test_mutants_oms_entry_flatten.py)
+- `test_sync_entry_without_its_outbox_leg_aborts_the_trade` (unit/test_mutants_oms_entry_flatten.py)
+- `test_an_entry_absent_after_the_window_is_noted_once` (unit/test_mutants_oms_entry_flatten.py)
+- `test_evidence_on_an_absent_trade_reopens_it_as_entering_and_pages` (unit/test_mutants_oms_entry_flatten.py)
+- `test_a_refused_entry_leg_without_a_broker_id_is_read_by_client_id_and_ends_unfilled` (unit/test_mutants_oms_entry_flatten.py)
+- `test_an_entry_that_ended_unfilled_aborts_with_the_brokers_status` (unit/test_mutants_oms_entry_flatten.py)
+- `test_the_entrys_group_id_is_taken_only_when_the_trade_has_none` (unit/test_mutants_oms_entry_flatten.py)
+- `test_an_option_entry_without_a_group_keeps_an_empty_group_id` (unit/test_mutants_oms_entry_flatten.py)
+- `test_a_complete_fill_opens_the_trade_on_its_oto_leg` (unit/test_mutants_oms_entry_flatten.py)
+- `test_an_oto_leg_without_a_group_id_leaves_the_trades_group_id_empty` (unit/test_mutants_oms_entry_flatten.py)
+- `test_a_full_quantity_on_a_parent_not_yet_filled_is_handled_as_a_partial` (unit/test_mutants_oms_entry_flatten.py)
+- `test_a_filled_stock_entry_whose_parent_cannot_be_read_opens_without_a_stop` (unit/test_mutants_oms_entry_flatten.py)
+- `test_an_unfilled_entry_is_cancelled_at_exactly_its_ttl` (unit/test_mutants_oms_entry_flatten.py)
+- `test_an_entry_without_a_ttl_is_never_cancelled_by_time` (unit/test_mutants_oms_entry_flatten.py)
+- `test_a_ttl_cancel_that_is_not_confirmed_leaves_the_entry_entering` (unit/test_mutants_oms_entry_flatten.py)
+- `test_a_fill_found_by_the_ttl_cancel_starts_h1_with_that_fill` (unit/test_mutants_oms_entry_flatten.py)
+- `test_a_partial_whose_parent_cancel_is_unconfirmed_waits_on_the_h1_timer` (unit/test_mutants_oms_entry_flatten.py)
+- `test_a_partial_whose_cancel_confirms_reads_the_parent_once_more_and_not_its_ended_leg` (unit/test_mutants_oms_entry_flatten.py)
+- `test_a_partial_whose_oto_leg_outlives_the_parent_is_not_called_protected` (unit/test_mutants_oms_entry_flatten.py)
+- `test_a_partial_whose_oto_leg_ends_a_moment_later_is_confirmed` (unit/test_mutants_oms_entry_flatten.py)
+- `test_an_option_partial_has_no_oto_leg_to_confirm` (unit/test_mutants_oms_entry_flatten.py)
+- `test_an_open_trade_keeps_cancelling_its_unended_entry_and_books_its_late_fills` (unit/test_mutants_oms_entry_flatten.py)
+- `test_a_parent_completed_after_the_h1_timer_adopts_its_live_oto_leg` (unit/test_mutants_oms_entry_flatten.py)
+- `test_a_completed_parent_that_cannot_be_read_again_adopts_nothing` (unit/test_mutants_oms_entry_flatten.py)
+- `test_sync_follows_a_working_sell_past_its_timeout_and_puts_the_stop_back` (unit/test_mutants_oms_entry_flatten.py)
+- `test_book_sell_legs_books_every_leg_past_gaps_and_failed_reads_then_closes` (unit/test_mutants_oms_entry_flatten.py)
+- `test_flatten_marks_the_trade_closing_while_it_runs_and_passes_the_requester` (unit/test_mutants_oms_entry_flatten.py)
+- `test_flatten_isolated_journals_and_pages_the_failures_code` (unit/test_mutants_oms_entry_flatten.py)
+- `test_flatten_isolated_still_pages_when_the_note_cannot_be_written` (unit/test_mutants_oms_entry_flatten.py)
+- `test_flatten_isolated_pages_the_bare_code_when_the_trade_page_fails` (unit/test_mutants_oms_entry_flatten.py)
+- `test_flatten_of_an_unfilled_entry_cancels_it_and_reports_the_trade_done` (unit/test_mutants_oms_entry_flatten.py)
+- `test_flatten_of_an_absent_entry_waits_without_reading_or_selling` (unit/test_mutants_oms_entry_flatten.py)
+- `test_flatten_of_an_entry_whose_cancel_is_unconfirmed_starts_no_h1` (unit/test_mutants_oms_entry_flatten.py)
+- `test_flatten_of_a_partial_entry_retries_h1_and_sells_once_the_cancel_confirms` (unit/test_mutants_oms_entry_flatten.py)
+- `test_flatten_follows_a_working_sell_and_re_protects_after_its_timeout` (unit/test_mutants_oms_entry_flatten.py)
+- `test_an_option_bid_under_a_dollar_is_still_a_bid` (unit/test_mutants_oms_entry_flatten.py)
+- `test_a_trading_quote_ends_the_unknown_episode_and_sells_at_the_first_collar` (unit/test_mutants_oms_entry_flatten.py)
+- `test_a_flatten_without_a_trading_quote_is_deferred_and_paged` (unit/test_mutants_oms_entry_flatten.py)
+- `test_an_unknown_halt_state_is_bounded_at_exactly_five_minutes` (unit/test_mutants_oms_entry_flatten.py)
+- `test_an_unknown_halt_state_is_bounded_at_five_minutes_before_the_close` (unit/test_mutants_oms_entry_flatten.py)
+- `test_no_quote_and_no_broker_price_sells_nothing` (unit/test_mutants_oms_entry_flatten.py)
+- `test_no_quote_after_the_bound_sells_at_the_widest_collar_off_the_brokers_mark` (unit/test_mutants_oms_entry_flatten.py)
+- `test_a_stock_flatten_widens_the_collar_each_attempt_then_sends_a_market_order` (unit/test_mutants_oms_entry_flatten.py)
+- `test_an_option_past_the_ladder_stays_on_the_widest_collar` (unit/test_mutants_oms_entry_flatten.py)
+- `test_a_stock_past_the_ladder_while_unknown_notes_every_time_and_pages_once` (unit/test_mutants_oms_entry_flatten.py)
+- `test_a_ttl_cancel_confirmed_only_inside_h1_opens_the_trade` (unit/test_mutants_oms_entry_flatten.py)
+
+## Owned elsewhere
+
+- #723 (scoped, time-checked ingest): quantdesk-api.
+- #718/#720 at the source (SIP only, no fallback): quantdesk-market-data; this gateway refuses any quote not tagged `sip`/`opra`.

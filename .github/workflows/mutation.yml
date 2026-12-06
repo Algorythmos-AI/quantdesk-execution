@@ -1,0 +1,44 @@
+name: mutation
+
+# Mutation testing on the gateway's safety modules (plan section 9), threshold 80 %. A CI job only: never run on the Mac.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 10 * * 6"
+  pull_request:
+    paths: ["src/quantdesk_execution/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  mutmut:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5
+      - name: Install (hash-locked) and quantdesk-core at core.pin
+        env:
+          QD_CORE_READ_TOKEN: ${{ secrets.QD_CORE_READ_TOKEN }}
+        run: |
+          uv venv .venv --python 3.12
+          uv pip install --python .venv/bin/python --require-hashes -r requirements-mutation.txt
+          # Optional token: empty/unset while quantdesk-core is public (plain https).
+          if [ -n "${QD_CORE_READ_TOKEN:-}" ]; then
+            git config --global url."https://x-access-token:${QD_CORE_READ_TOKEN}@github.com/".insteadOf "https://github.com/"
+          fi
+          uv pip install --python .venv/bin/python --no-deps "quantdesk-core @ git+https://github.com/Algorythmos-AI/quantdesk-core@$(cat core.pin)"
+      - name: Mutate outbox, risk, kill, oms, protect, reconcile, statuses, ticks
+        run: .venv/bin/mutmut run
+      - name: Results
+        if: always()
+        run: .venv/bin/mutmut results | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Threshold 80 %
+        # `shell: bash` sets pipefail: until 2026-12-06 the default shell let `tee` hide the gate's exit code, so a
+        # run that checked 0 of 4529 mutants showed green.
+        shell: bash
+        run: PATH=.venv/bin:$PATH .venv/bin/python scripts/mutation_gate.py --min 80 | tee -a "$GITHUB_STEP_SUMMARY"

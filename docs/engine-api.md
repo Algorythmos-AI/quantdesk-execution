@@ -1,0 +1,302 @@
+# Execution's API: what the engines and market-data call
+
+One HTTP listener, port **8000** (`QD_PORT`), inside the compose networks only (nothing is published on the host):
+`http://execution:8000` on `qd-engines` (gap-hunter, options-clone) and on `qd-internal` (api, market-data).
+JSON bodies, `Cache-Control: no-store`. Times are ISO-8601 with an explicit offset. Codes are `[A-Z0-9_]{2,32}`.
+Every error body is `{"status": "refused", "codes": ["<CODE>", ...]}`.
+
+## Authentication (engine routes `/v1/*`)
+
+Each engine has a machine key: core's HMAC headers, the same signer as its snapshots (`quantdesk_core.publish`).
+
+```
+x-qd-timestamp: 1764421800                 # unix seconds, within ±300 s of execution's clock
+x-qd-key-id:    gap-hunter-1               # the key id; execution maps it to ONE engine
+x-qd-signature: sha256=<hex>               # HMAC-SHA256(key, "<ts>." + what)
+```
+
+`what` is the request body for a POST, and the request line `GET <path>[?<query>]` for a GET (the query exactly as
+sent). Execution holds the keys in the secret file `qd_engine_keys`:
+`{"gap-hunter-1": {"engine": "gap_hunter", "key": "..."}, "options-clone-1": {"engine": "options_clone", "key": "..."}}`.
+An intent, heartbeat or read for any engine other than the key's is refused.
+
+**A POST signature is accepted once.** The same signature again is `401 REPLAYED`, whatever the body. To retry a POST
+(after a timeout, a 503 or a lost answer), sign it again **at a later second**: a new `x-qd-timestamp` gives a new
+signature. The body may be byte-for-byte the same; the gateway answers a re-posted intent from its record (below).
+
+## Status codes, every route
+
+| Status | Code(s) | When |
+|---|---|---|
+| 200 | | a heartbeat; a read; a duplicate intent; `already_protected` |
+| 202 | | an intent accepted |
+| 400 | `NOT_JSON` | the body is not JSON |
+| 400 | `NOT_AN_OBJECT` | the body is JSON but not an object |
+| 400 | `INTENT_INVALID` | not a valid `quantdesk/intent@1` document (core contract) |
+| 400 | `BAD_REQUEST` | a malformed relay query |
+| 401 | `UNAUTHENTICATED` | a missing, unknown, bad or stale (beyond ±300 s) signature |
+| 401 | `REPLAYED` | a POST signature already used: re-sign at a later second |
+| 403 | `ENGINE_NOT_AUTHENTICATED` | `GET /v1/state/{engine}` for another engine |
+| 404 | `NOT_FOUND` | an unknown `/v1/...` path, or `GET /v1/intents/{id}` for an id this engine never sent |
+| 405 | `NOT_FOUND` | a POST to a path outside `/v1/` |
+| 409 | `DUPLICATE_TERMS_DIFFER`, `ID_TERMS_MISMATCH` | the intent id is known with different terms, or does not match its own terms (H3) |
+| 413 | `BODY_TOO_LARGE` | a body over 64 KiB, or an unreadable `Content-Length`; the connection is closed |
+| 422 | the refusal codes below | the gateway refused the intent |
+| 503 | `OUTCOME_UNKNOWN` | an entry was sent and the broker's answer is not known yet |
+| 503 | `RELAY_BUDGET`, `UPSTREAM_UNAVAILABLE` | a relay over its budget, or the broker unreadable |
+| 503 | | `GET /health` while the journal is down |
+
+## `POST /v1/intents`
+
+Body: one `quantdesk/intent@1` document. The gateway validates it, recomputes the `intent_id` from its terms and the
+New York session date in the id (it must be today), applies the guard, journals it and sends it.
+
+**Re-posting an intent** (same `intent_id`, same terms; a later `created_at` is not a difference) never sends anything
+again. It answers what the first post came to, also after a gateway restart (answers are journalled):
+
+| The first post was | A re-post answers |
+|---|---|
+| accepted | 200 `{"status": "duplicate", "codes": [], "intent_id": "..."}` |
+| refused (422) | **422 with the same codes**; except an `exit`, `flatten` or `protect` refused only for a passing reason (`BROKER_UNREADABLE`, `EXIT_FAILED`, `LEASE_STORE_UNREACHABLE`, `LEASE_EXPIRED`, `LEASE_NOT_HELD`, `LEASE_MISSING`), which is **run again**: an identical exit has the same id all day, and a recorded refusal must never block it |
+| an entry whose outcome was unknown (503) | its outcome now: 422 if the broker refused it or it was never placed, 503 again while it is still being resolved, 200 `duplicate` once it is working |
+| an entry since aborted, or found absent with nothing filled | 422 `NOT_PLACED` (or the broker's reason) |
+
+A re-post never answers 200 for an intent that did not take effect.
+
+| Status | Body |
+|---|---|
+| 202 | entry: `{"status": "accepted", "codes": [], "intent_id": "qd-...", "qty": 7, "state": "entering"}` (`qty` is the size actually sent, never more than asked). exit, flatten: `{"status": "accepted", "codes": [], "flat": false, "state": "open"}`. protect: `{"status": "accepted", "codes": []}`. cancel: `{"status": "accepted", "codes": [], "confirmed": true, "filled_qty": 0}` |
+| 200 | `{"status": "duplicate", ...}`; or, for a `protect` at the stop the trade already has, `{"status": "already_protected", "codes": [], "stop_price": 19.0, "state": "open"}` |
+| 503 | `{"status": "unknown", "codes": ["OUTCOME_UNKNOWN"], "intent_id": "qd-..."}`: re-post it (re-signed) later to learn the outcome; never send a new entry for the same idea meanwhile |
+| 409, 422, 400 | `{"status": "refused", "codes": [...]}` |
+
+### Entries: 202 only when the broker's answer is known
+
+An entry is answered 202 only once the broker has it working (or filled). A send whose answer is lost, a 429, a 5xx,
+or a 4xx such as a 403 (wash-trade protection can answer 403 for an order the broker in fact placed) is first resolved
+by client order id within a bounded window: found placed, it is managed and protected like any order; found absent,
+the entry is refused (`BROKER_REJECTED_<http status>` or `NOT_PLACED`); not known yet, the answer is 503
+`OUTCOME_UNKNOWN`.
+
+### What each `kind` does
+
+- `entry`: a buy, `order.type` `limit` or `stop_limit`, `order.tif` `day`, `order.ttl_s` 1..600,
+  `protection.stop_price` required. Stocks go out as an OTO with the stop leg (a plain stop; a stop-limit only when
+  the gateway's config turns it on); options as a limit, with a single-leg stop rested after the fill. When `ttl_s`
+  runs out unfilled the gateway cancels the entry.
+- `protect`: raise the trade's stop to `protection.stop_price`. Never lowered (`STOP_NOT_RAISED`). At the level the
+  trade already has: 200 `already_protected`, nothing sent.
+- `exit`: sell up to `qty` of the trade's own lots at `order.limit_price`, or a collared marketable limit when it is
+  null. A partial exit rests the remainder's stop first.
+- `flatten`: close everything the trade holds: one collared limit per poll (wider each time); a market order only as
+  the last resort, only while the symbol's halt state is `trading`, and never for an option.
+- `cancel` with `target_intent_id`: withdraw the target entry's working order (below).
+
+**Before any sell** the gateway reads the position fresh from the broker, sells at most its `qty_available`, and never
+more than the trade's own lots. When the account holds fewer shares than the trade (a lot closed by hand), the stop is
+left in place, nothing is sold, and `EXIT_POSITION_SHORTFALL` is paged. A resting stop is cancelled only when the
+cancel, the sell and a re-rest all fit in the budget, and the sell goes out only once the cancel is confirmed.
+
+**Repeated sell refusals.** When the broker refuses a trade's sell three times, that trade's sells stop (`SELL_BLOCKED`
+in its notes), the stop is rested again, and `SELL_REFUSED_REPEATEDLY` is paged once. Later exits for the trade are
+accepted with `"flat": false` but send nothing until the owner acts.
+
+**`reason_code: DNE_EXPIRY`** on an option `exit` or `flatten` sends the broker's do-not-exercise for the contract at
+once, before the sell (the 14:55 sweep is the backstop).
+
+**Expiry day (options).** Times are measured back from the session close: no openings at close−90 min, flat at
+close−75, do-not-exercise at close−65. A 16:00 close gives 14:30, 14:45, 14:55; a 13:00 half day gives 11:30, 11:45,
+11:55. A failed positions read in the DNE sweep is tried again for 2 minutes (the gateway on every poll, the backstop
+job 5 times with backoff); then `DNE_SWEEP_FAILED` is paged and the owner sends the DNE in the broker's app (F3).
+
+A trade is found by `(engine, symbol)` for stocks and `(engine, occ)` for options; `NO_TRADE` when there is none.
+
+### Withdrawing an entry (`kind: cancel`)
+
+The gateway cancels the target entry's working order, confirms it, and answers 202 `{"confirmed": true, "filled_qty":
+n}` (`confirmed: false` when the cancel went out but its terminal status was not read yet; the next poll confirms it).
+A fill that landed meanwhile is honoured and protected like any other. A cancel never exits a position. Refusals, each
+journalled as `cancel_refused`:
+
+| Code | Meaning |
+|---|---|
+| `NO_SUCH_INTENT` | no entry with that id from this engine |
+| `NO_WORKING_ENTRY` | the entry is not working any more (filled, cancelled, refused) or was never placed |
+| `CANCEL_NOT_SENT` | the broker did not take the cancel; send a new cancel intent (a new id) to try again |
+
+### Refusal codes an engine will see
+
+**Entries**, by family:
+
+| Family | Codes |
+|---|---|
+| arming | `NOT_ARMED`, `ARM_NOT_STARTED`, `ARM_EXPIRED`, `ENV_MISMATCH`, `ACCOUNT_*` (`ACCOUNT_FACTS_MISMATCH`: the account is not `multiplier` "1", `shorting_enabled` false and options level 2 or more; refused at arming too, F5), `DISARMED_<reason>` (`LATCH`, `JOURNAL_FAILURE`, `RECONCILE_MISMATCH`, `CLOCK_SKEW`, `CONTRACT_MISMATCH`, `ARM_SOURCE_UNREACHABLE`) |
+| entries off (end by themselves, not a disarm) | `ENTITLEMENT_LOST` (three failed entitlement reads over at least 90 s; the next good read turns entries back on), `PAGE_LOST` (the pager cannot deliver; entries resume once it can) |
+| kill | `KILL_1`, `KILL_2`, `KILL_3`, `KILL_UNREADABLE`, `MARKET_WIDE_HALT`, `ENGINE_HEARTBEAT_LOST` |
+| state | `LATCH_DAY`, `LATCH_WEEK`, `LATCH_CORRELATED`, `LATCH_ENGINE`, `LEASE_NOT_HELD`, `RECONCILE_UNCLEAN`, `BROKER_VIEW_STALE`, `ACCOUNT_UNREADABLE`, `OUTCOME_UNKNOWN` (one of this engine's entries is still being resolved), `JOURNAL_FAILURE` |
+| time | `CALENDAR_NOT_COVERED`, `MARKET_CLOSED`, `OUTSIDE_ENTRY_WINDOW` (open to close minus 10 min), `EXPIRY_NO_OPENINGS` |
+| quote | `QUOTE_MISSING`, `QUOTE_STALE`, `QUOTE_FUTURE_DATED`, `QUOTE_BEFORE_OPEN`, `QUOTE_FEED_NOT_ALLOWED`, `QUOTE_NOT_USABLE`, `QUOTE_CROSSED_OR_LOCKED`, `SPREAD_TOO_WIDE`, `PRICE_COLLAR`, `HALTED` |
+| size | `SIZE_ZERO`, `MAX_POSITIONS`, `CONCENTRATION`, `ORDER_RATE`, `MARGIN_DEFICIT` (the entry, with the account's other working entries reserved, would take the maintenance excess below zero or cost more than buying power, or the excess already is below zero; options against `options_buying_power`, stocks against `buying_power`), `MARGIN_UNREADABLE` (a margin field the check needs was missing), `ALREADY_HELD`, `ENTRY_WITHOUT_PROTECTION`, `ENTRY_NOT_A_BUY` |
+| ids | `ENGINE_NOT_AUTHENTICATED`, `ENGINE_UNKNOWN`, `ACCOUNT_REF_MISMATCH`, `INTENT_NOT_TODAY`, `ID_MALFORMED`, `ID_ENGINE_MISMATCH` |
+| broker | `BROKER_REJECTED_<http status>` (resolved absent after a 4xx; with it `BROKER_REJECTED_ENTRY` and `BROKER_REJECTED_ENTRY_<class>`, class `FUNDS` (a 403 on buying power), `403`, `422` or `OTHER`: counted in `broker_rejected_entries` and paged once a session per class, F4), `NOT_PLACED`, `SEND_FAILED` |
+
+**Exits, flattens and protects** are refused only by these. Nothing in the arming, entries-off, kill, latch, quote or
+size families ever blocks one (#712):
+
+| Code | Kinds | Meaning |
+|---|---|---|
+| `NO_TRADE` | exit, flatten, protect | no open trade for `(engine, symbol)` / `(engine, occ)` |
+| `BROKER_UNREADABLE` | exit, flatten, protect | the broker cannot be read and the last view is older than its limit; re-post it (re-signed) |
+| `LEASE_NOT_HELD`, `LEASE_EXPIRED`, `LEASE_FENCED`, `LEASE_MISSING`, `LEASE_STORE_UNREACHABLE` | exit, flatten, protect | another writer holds the account (H2), or this gateway's own lease has run out; while its own lease is current, an unreadable lease store does not stop risk reduction |
+| `NOT_OPEN` | protect | the trade is not open (still entering, exiting, or closed) |
+| `STOP_NOT_RAISED` | protect | the new stop is below the current one |
+| `STOP_MOVE_DEFERRED` | protect | the old stop's cancel is not confirmed yet: the higher level is remembered and rested once it is; do not re-post (a re-post gets the same answer) |
+| `STOP_MOVE_REFUSED` | protect | the broker refused the new stop; the old level was rested again |
+| `EXIT_FAILED` | exit, flatten | an unexpected error; nothing was left bare; re-post it (re-signed) |
+
+An exit or flatten that cannot go out now (a halt, no quote, the budget, a stop cancel not confirmed yet, a shortfall,
+sells blocked) is **accepted** with `"flat": false`: the stop stays resting and the gateway carries on at the next
+poll. `GET /v1/intents/{id}` shows what it did.
+
+## `POST /v1/heartbeat`
+
+Body `{}`. 200 `{"status": "ok", "codes": []}`. Send at least every 10 s; after 30 s without one the engine is in kill
+state 1 and its working entries are cancelled.
+
+## `GET /v1/intents/{intent_id}`
+
+The intent's own record (only the engine that sent it may read it; 404 otherwise). **Every intent lists the legs it
+caused**: an entry its entry leg and its protective stop; an exit, flatten or protect the sells and stops sent
+because of it; a cancel none. A leg sent because of an intent is filed under that intent's id, never under the
+entry's.
+
+```json
+{
+  "intent_id": "qd-gap_hunter-20261201-0123456789abcdef",
+  "kind": "entry",
+  "status": "accepted",
+  "codes": [],
+  "state": "open",
+  "filled_qty": 10, "avg_entry": 20.0, "held": 10,
+  "stop_order_id": "b-00002",
+  "legs": [
+    {"client_order_id": "qd-gap_hunter-20261201-0123456789abcdef-e0", "broker_order_id": "b-00001", "kind": "entry",
+     "state": "filled", "broker_status": "filled", "qty": 10, "filled_qty": 10, "avg_price": 20.0},
+    {"client_order_id": null, "broker_order_id": "b-00002", "kind": "protect", "state": "oto_leg",
+     "broker_status": "new", "qty": 10, "filled_qty": 0, "avg_price": null}
+  ]
+}
+```
+
+- `status`, `codes`: the answer the intent got (`accepted`, `refused`, `unknown`, `already_protected`), the one a
+  re-post would get.
+- `state`: for an entry, the trade's: `entering`, `open`, `exiting`, `closed`, `aborted`, `absent` (the outcome could
+  not be found within the window; a late fill reopens it). For any other kind: `working` while one of its legs is
+  live, `done` once they have all ended, or the answer's status when it sent nothing.
+- `filled_qty`: an entry's bought quantity; for any other kind, the quantity its own legs sold.
+- `stop_order_id`: an entry's current protective stop at the broker (it changes when a `protect` moves it); null for
+  other kinds.
+- A leg's `state` is the outbox state (docs/state-machine.md). An OTO stop leg has no client order id of ours (the
+  broker names it) and shows `oto_leg`.
+
+## `GET /v1/state/{engine}` (and `GET /v1/reconcile/{engine}`)
+
+Everything an engine needs to trade without quantdesk-api. `/v1/reconcile/{engine}` returns the `reconcile` object.
+
+```json
+{
+  "schema": "quantdesk-execution/engine_state@1",
+  "as_of": "2026-12-01T15:31:00+00:00",
+  "engine": "gap_hunter",
+  "armed": true,
+  "arm_expires_at": "2026-12-01T21:30:00+00:00",
+  "disarmed_codes": [],
+  "entries_off_codes": [],
+  "broker_rejected_entries": {},
+  "kill_state": 0,
+  "kill_unreadable": false,
+  "budget_usd": 5000.0, "used_usd": 200.0, "left_usd": 4800.0,
+  "positions": [
+    {"intent_id": "qd-gap_hunter-20261201-0123456789abcdef", "asset_class": "stock", "symbol": "ABC", "occ": null,
+     "qty": 10, "avg_price": 20.0, "stop_price": 19.0, "protected_at_broker": true, "stop_order_ids": ["b-00002"]}
+  ],
+  "working_orders": [
+    {"client_order_id": null, "broker_order_id": "b-00002", "kind": "protect", "side": "sell", "type": "stop",
+     "qty": 10, "filled_qty": 0, "limit_price": null, "stop_price": 19.0, "broker_status": "new"}
+  ],
+  "last_fills": [{"client_order_id": "qd-...-e0", "kind": "entry", "filled_qty": 10, "avg_price": 20.0}],
+  "ledger_ok": true,
+  "reconcile": {"clean": true, "codes": [], "as_of": "2026-12-01T15:31:00+00:00"}
+}
+```
+
+- `kill_state` is an integer: 0 none, 1 no entries, 2 cancel all, 3 flatten (docs/kill-states.md).
+- `broker_rejected_entries`: this session's broker refusals of entries by class (`FUNDS`, `403`, `422`, `OTHER`), e.g.
+  `{"FUNDS": 2}` (F4). Not a latch: entries go on. Counted since the process started: after a restart the class of an
+  earlier refusal is its raw HTTP status, and its page may repeat.
+- `armed` is true only when the session is armed, not disarmed, and the engine has a budget. It leaves out the
+  pauses that end by themselves: `entries_off_codes` lists those (`ENTITLEMENT_LOST`, `PAGE_LOST`). Entries are
+  refused while it is not empty, and it empties without the owner.
+- `protected_at_broker` is true only when a resting stop for at least the whole quantity was in the broker's
+  open-orders list on the last poll (an OTO leg in `held` never counts).
+- `client_order_id` is null for an OTO stop leg.
+
+## Read-only relays for market-data (no caller credential)
+
+market-data may not reach the trading host; execution relays four reads. Bodies are the broker's, unchanged. Each is
+cached (calendar 1 h, clock 1 s, option contracts 60 s, assets 5 min). Fresh relay reads have their own budget, 40 a
+minute, separate from the gateway's own (docs/alpaca-facts.md): past it the answer is 503 `RELAY_BUDGET`. A relay
+never uses the gateway's routine or protective share. Any broker failure is 503 `UPSTREAM_UNAVAILABLE`; a malformed
+query is 400 `BAD_REQUEST`.
+
+| Route | Broker route | Query passed through |
+|---|---|---|
+| `GET /calendar?start=YYYY-MM-DD&end=YYYY-MM-DD` | `/v2/calendar` | `start`, `end` (both required) |
+| `GET /clock` | `/v2/clock` | none |
+| `GET /option/contracts/{ROOT}?...` | `/v2/options/contracts?underlying_symbols={ROOT}` | `expiration_date`, `expiration_date_gte`, `expiration_date_lte`, `type`, `strike_price_gte`, `strike_price_lte`, `status`, `limit`, `page_token`, `root_symbol`, `style` |
+| `GET /assets?...` | `/v2/assets` | `status`, `asset_class`, `exchange`, `attributes` |
+
+`GET /health` answers the `quantdesk/health@1` document (503 when the journal is down).
+
+## Calls execution makes
+
+| To | Call | When |
+|---|---|---|
+| market-data `http://market-data:8081` | `GET /quote/{symbol}`, `GET /option/quote/{occ}` | every entry (the guard) and every collared exit; `halt.state` other than `trading`, or `usable: false`, refuses an entry; a halted or unknown state defers an exit |
+| market-data | `GET /halt/SPY` (`market_wide.halted`) | every poll (market-wide breaker = kill 1; unreadable = halted) |
+| market-data | `GET /entitlement` | every poll: three failures over at least 90 s turn entries off (`ENTITLEMENT_LOST`), never a disarm; a good read turns them back on |
+| market-data | `POST /arrival` `{"intent_id", "symbol"}` or `{"intent_id", "occ"}` | when an intent is accepted (TCA); a failure never affects the order |
+| api `http://api:8000` | `GET /control/state` (signed request line, key `qd_publish_key`, id `QD_API_KEY_ID`, default `gateway-1`) | every poll: the arming record and the owner's `close_deliveries` requests |
+| api | `POST /ingest/disarm` (a control@1 `disarm` record) | whenever execution disarms itself |
+| api | `POST /ingest/snapshot`, `/ingest/order_events` (up to 500, `intent_received.raw` holds the intent JSON), `/ingest/health` | every 60 s |
+| Alpaca `api.alpaca.markets` | REST and `wss://api.alpaca.markets/stream` | through the explicit proxy `QD_PROXY_URL` (environment proxy variables are ignored) |
+
+### The snapshot's SLO numbers (`engines[].slo`, snapshot@1)
+
+Per engine, built by `Gateway.slo` every 60 s. Each is null until there is something to measure (an engine that never
+traded in this process shows nulls, not zeros) and is clamped into the contract's range, 0 to 1e9.
+
+| Field | What it measures |
+|---|---|
+| `order_ack_p95_ms` | 95th percentile (nearest rank), over today's legs of the engine, from the outbox's `sent` record to the broker's first answer (`broker_response` or a refusal). Left out: a send whose answer was lost (`TRANSPORT_UNKNOWN`), and a send whose answer came after a restart (`ack_unmeasured`: the gap is downtime). Rebuilt from the journal on a restart |
+| `quote_age_ms` | the age of the quote the engine's last entry was checked on, at that moment; null 120 s after that check (otherwise it would look live) |
+| `journal_lag_ms` | the journal's write time (fsync) for the engine's records, 95th percentile of the last 100; after a journal failure (H4), the age of the engine's oldest record still waiting in the backlog (an order event's `ts`, an intent's `created_at`) |
+| `heartbeat_age_s` | seconds since the engine's last `POST /v1/heartbeat` (over 30 s is kill state 1 for that engine) |
+
+## What the snapshot carries for the console (core 0.2.0)
+
+`POST /ingest/snapshot` sends core's `snapshot.schema.json` (`quantdesk/snapshot@1`). Since core 0.2.0 it also fills
+the optional fields below, all from what the gateway already holds; nothing extra is read to fill them.
+
+| Field | Where | Source |
+|---|---|---|
+| `mark_price`, `mark_at` | each position | the mid and timestamp of the **last quote the OMS used for that trade** (stop-limit watch, exits, flatten). Null when none was used since the process started (a stock under a plain stop reads no quote); never the broker's mark, never a guess. A mid may be 0. |
+| `entries_off_codes` | each engine | the gateway's entries-off pauses (`ENTITLEMENT_LOST`, `PAGE_LOST`), the same list as `GET /v1/state/{engine}` |
+| `disarmed_codes` | each engine | the session's disarm codes (the same list as `GET /v1/state/{engine}`) |
+| `gross_usd` | account | every broker position from this poll's positions read, at cost (`|qty| × avg entry × 100 for options`), exactly as the entry guard counts gross |
+| `broker_position_count` | account | non-zero positions in the same read, whatever engine (or none) holds them |
+| `deliveries[]` | account | `/data/deliveries.json`: `{id, symbol_ref_only: false, qty, kind, date, closed}`. **The symbol is never sent**; the id (`dlv-YYYYMMDD-nnnn`) is what the owner's `close_delivery` control names. `kind` is `exercise` or `assignment` from that day's OPEXC/OPASN activities, null when they do not say which. A delivery whose position is flat is kept as `closed: true` (its id is never reused) and dropped 30 days after its date. |
+
+Codes that would not fit the contract's `[A-Z0-9_]{2,32}` are rewritten (upper case, other characters to `_`,
+truncated), never dropped. **Deploy order:** quantdesk-api must be on core 0.2.0's contracts first; an api on 0.1.0
+refuses a snapshot carrying these fields.

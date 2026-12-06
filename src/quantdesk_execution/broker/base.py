@@ -1,0 +1,123 @@
+# Ported from trading-lab-research@96b66c09 src/wt/brokers/base.py; changes: one live adapter for stocks and options, typed Decimal orders, history search, activities, DNE, 404-is-not-absent (C1).
+"""The broker interface, and the error contract every caller relies on.
+
+The gateway must tell "the broker says this order does not exist" from "we could not reach the broker", and must not
+read a single "not found" as "never placed" (audit C1: an order can be missing from the broker's lookups for a moment
+after it was accepted).
+
+  * `get_by_client_id` returns None only when the broker answers 404. Anything else that is not an order raises
+    `TransportError`. None is evidence, not proof: the outbox keeps the order `pending_unresolved` until the stream,
+    a search of order history, or a bounded window settles it.
+  * `place` raises `DuplicateOrder` when the client order id is taken, `BrokerRejected` for any other refusal (with
+    the HTTP status: a 403 is buying power OR the wash-trade rule, never told apart by message text), `RateLimited`
+    on a 429, and `TransportError` when the outcome is unknown (timeout, reset, 5xx, a redirect). After a
+    `TransportError` the order may or may not exist: resolve it by id, never resubmit.
+  * `cancel` is idempotent: an order that is already terminal or unknown is not an error. A cancel is confirmed only
+    by reading a terminal status afterwards.
+  * Sends are never retried by the adapter. Reads are retried a bounded number of times.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+from collections.abc import Sequence
+from decimal import Decimal
+from typing import Protocol
+
+from quantdesk_execution.types import Account, BrokerClock, BrokerOrder, Fill, OrderRequest, Position
+
+RELAY_PATHS = ("/v2/calendar", "/v2/clock", "/v2/options/contracts", "/v2/assets")
+
+
+class BrokerError(Exception):
+    """Base for broker errors. `code` is a fixed reason code, safe to log."""
+
+    code = "BROKER_ERROR"
+
+
+class TransportError(BrokerError):
+    """The broker could not be reached, or its answer was lost. The order state is unknown."""
+
+    code = "BROKER_TRANSPORT"
+
+
+class BrokerRejected(BrokerError):
+    """The broker received the request and refused it. Nothing was placed."""
+
+    code = "BROKER_REJECTED"
+
+    def __init__(self, status: int | None, detail: str = "") -> None:
+        super().__init__(f"{status}: {detail}"[:200])
+        self.status = status
+
+
+class DuplicateOrder(BrokerRejected):
+    """The client order id is already in use. The caller compares the existing order's terms (H3)."""
+
+    code = "BROKER_DUPLICATE"
+
+
+class RateLimited(BrokerRejected):
+    """HTTP 429: the request was refused by the rate limiter and not processed."""
+
+    code = "BROKER_RATE_LIMITED"
+
+    def __init__(self, detail: str = "") -> None:
+        super().__init__(429, detail)
+
+
+class Broker(Protocol):
+    """The live broker. One implementation ships (`broker.alpaca.AlpacaBroker`); tests use a double under tests/."""
+
+    def account(self) -> Account: ...
+
+    def clock(self) -> BrokerClock: ...
+
+    def positions(self) -> list[Position]: ...
+
+    def open_orders(self) -> list[BrokerOrder]:
+        """Every working order, OTO legs included (flattened, each with its group id). Paged to the end."""
+        ...
+
+    def orders_since(self, after: dt.datetime) -> list[BrokerOrder]:
+        """Every order submitted after `after`, any status, oldest first, paged to the end (C1 history search)."""
+        ...
+
+    def get_by_client_id(self, client_order_id: str) -> BrokerOrder | None: ...
+
+    def position(self, symbol: str) -> Position | None:
+        """A fresh read of one position (None: none held). Raises TransportError when it cannot be read."""
+        ...
+
+    def get(self, broker_order_id: str) -> BrokerOrder | None: ...
+
+    def place(self, req: OrderRequest) -> BrokerOrder: ...
+
+    def cancel(self, broker_order_id: str) -> None: ...
+
+    def fills(self, date: dt.date) -> list[Fill]:
+        """Every FILL activity on `date` (New York), paged to the end."""
+        ...
+
+    def do_not_exercise(self, contract: str) -> None: ...
+
+    def option_events(self, date: dt.date) -> list[dict[str, str]]:
+        """The day's option exercise, assignment and expiry activities and their paired stock trades (OPEXC, OPASN,
+        OPEXP, OPTRD): `{type, symbol, qty}` each (E14). Non-trade activities are not stream events."""
+        ...
+
+    def cash_flows(self, date: dt.date) -> Decimal:
+        """Net deposits less withdrawals (CSD, CSW activities) on `date` (E24)."""
+        ...
+
+    def relay(self, path: str, params: dict[str, str]) -> object:
+        """A read of one of the routes market-data needs and may not reach itself (`RELAY_PATHS`), as given."""
+        ...
+
+    def calendar(self, start: dt.date, end: dt.date) -> list[dict[str, str]]:
+        """The broker's session rows `{date, open, close}` (HH:MM, New York) for [start, end]."""
+        ...
+
+
+def by_client_id(orders: Sequence[BrokerOrder]) -> dict[str, BrokerOrder]:
+    return {o.client_order_id: o for o in orders}
