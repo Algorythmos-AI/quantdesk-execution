@@ -1,7 +1,7 @@
 # Kill states (C4)
 
 The kill files are core's (`quantdesk_core.kill.KillFiles`), written by quantdesk-api's owner controls into the
-control folder that execution mounts read-only: `/control/ROOT` covers every engine (#709), `/control/<engine>` one
+control folder that execution mounts read-write (core's kill-file lock lives there; the gateway itself never writes a kill): `/control/ROOT` covers every engine (#709), `/control/<engine>` one
 engine. The effective state is the higher of the two. The gateway applies it every poll (`kill/controller.py`).
 
 | State | Entries | Working entries | Working exits | Protective stops | Positions |

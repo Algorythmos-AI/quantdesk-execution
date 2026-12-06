@@ -33,6 +33,12 @@ jobs:
           fi
           uv pip install --python .venv/bin/python --no-deps "quantdesk-core @ git+https://github.com/Algorythmos-AI/quantdesk-core@$(cat core.pin)"
       - name: Mutate outbox, risk, kill, oms, protect, reconcile, statuses, ticks
-        run: .venv/bin/mutmut run || true
+        run: .venv/bin/mutmut run
+      - name: Results
+        if: always()
+        run: .venv/bin/mutmut results | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Threshold 80 %
+        # `shell: bash` sets pipefail: until 2026-12-06 the default shell let `tee` hide the gate's exit code, so a
+        # run that checked 0 of 4529 mutants showed green.
+        shell: bash
         run: PATH=.venv/bin:$PATH .venv/bin/python scripts/mutation_gate.py --min 80 | tee -a "$GITHUB_STEP_SUMMARY"

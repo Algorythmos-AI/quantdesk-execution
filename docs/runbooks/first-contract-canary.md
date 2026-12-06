@@ -61,6 +61,8 @@ openings, 14:45 flat on contracts expiring today).
 - [ ] The journals of execution and of the clone are initialised, both are deployed, and the clone's session job is
       enabled for today.
 - [ ] The empty-account end-of-day reconcile dry run was clean.
+- [ ] The owner has un-parked `jobs/parked/execution.yaml` (and the clone's) in quantdesk-infra and run `sudo qd-install-units`
+      outside the session (it restarts Docker), so the `qd-execution-*` timers exist.
 - [ ] 09:20 ET: the `arm-window-check` job exited 0: `journalctl -u qd-execution-arm-window-check --since today`.
 - [ ] `sudo qd-status`: no kill file in force (the api refuses an arming while any kill is in force), the apps
       running, market-data `ok`.
