@@ -350,6 +350,21 @@ SLOs in the published snapshot (`Gateway.slo`; docs/engine-api.md):
 - `test_slo_journal_lag_is_the_age_of_the_oldest_backlogged_record`
 - `test_slo_quote_age_goes_null_two_minutes_after_the_last_entry_check`
 
+O2, a publish after an order or fill event (`jobs.EventPublisher`; unit/test_event_publish.py):
+
+- `test_o2_an_order_event_triggers_a_publish_within_a_second`
+- `test_o2_each_order_step_grows_the_journal_the_publisher_watches`
+- `test_o2_a_burst_of_events_is_a_bounded_number_of_publishes_and_the_last_event_is_covered`
+- `test_o2_the_wait_after_a_publish_is_a_second_per_signed_send`
+- `test_o2_publish_counts_its_sends_and_marks_events_only_when_the_api_took_them`
+- `test_o2_no_send_and_no_journal_read_happens_under_the_gateway_lock`
+- `test_o2_a_hung_api_never_delays_a_submit_or_a_poll_and_holds_one_thread`
+- `test_o2_a_failed_publish_is_not_retried_in_a_loop`
+- `test_o2_an_order_step_while_the_journal_is_down_still_triggers_a_publish`
+- `test_o2_a_publish_that_raises_never_ends_the_publisher`
+- `test_o2_shutdown_ends_the_thread_and_a_publish_stuck_in_the_api_is_only_a_daemon_thread`
+- `test_o2_the_serve_loop_starts_the_publisher_and_its_60_s_tick_goes_through_it`
+
 Documentation drift: `test_every_test_named_in_docs_tests_md_exists` (unit/test_readiness.py). Its guard is this
 file, not src/, so `scripts/red_green.py` cannot break it: it was shown red by hand by adding back the removed E8 name
 (the one ending in "entitlement_disarms"), then green without it.

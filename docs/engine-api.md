@@ -268,12 +268,12 @@ query is 400 `BAD_REQUEST`.
 | market-data | `POST /arrival` `{"intent_id", "symbol"}` or `{"intent_id", "occ"}` | when an intent is accepted (TCA); a failure never affects the order |
 | api `http://api:8000` | `GET /control/state` (signed request line, key `qd_publish_key`, id `QD_API_KEY_ID`, default `gateway-1`) | every poll: the arming record and the owner's `close_deliveries` requests |
 | api | `POST /ingest/disarm` (a control@1 `disarm` record) | whenever execution disarms itself |
-| api | `POST /ingest/snapshot`, `/ingest/order_events` (up to 500, `intent_received.raw` holds the intent JSON), `/ingest/health` | every 60 s |
+| api | `POST /ingest/snapshot`, `/ingest/order_events` (up to 500, `intent_received.raw` holds the intent JSON), `/ingest/health` | every 60 s, and within about a second of a journalled order step (sent, the broker's answer, a partial, a fill, a cancel, a refusal, a stop resting). After such a publish the next waits at least 1 s and one second per signed send (2 or 3), so a burst of events is one publish per wait, never one per event; one publish runs at a time, from its own thread and its own api client, and none is made under the gateway lock |
 | Alpaca `api.alpaca.markets` | REST and `wss://api.alpaca.markets/stream` | through the explicit proxy `QD_PROXY_URL` (environment proxy variables are ignored) |
 
 ### The snapshot's SLO numbers (`engines[].slo`, snapshot@1)
 
-Per engine, built by `Gateway.slo` every 60 s. Each is null until there is something to measure (an engine that never
+Per engine, built by `Gateway.slo` at every publish. Each is null until there is something to measure (an engine that never
 traded in this process shows nulls, not zeros) and is clamped into the contract's range, 0 to 1e9.
 
 | Field | What it measures |
