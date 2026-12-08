@@ -167,6 +167,7 @@ class Gateway:
         self.controls = controls
         self.pager_check = pager_check
         self.calendar: Calendar | None = None
+        self.calendar_at: dt.datetime | None = None  # when the poll fetched `calendar` (its age, N)
         self.reconcile_clean = False
         self.reconcile_codes: list[str] = []
         self.last_view: dt.datetime | None = None
@@ -503,6 +504,21 @@ class Gateway:
             return False
         return True
 
+    def _refresh_calendar(self) -> bool:
+        """N: fetch a calendar when none is held or the held one does not cover today. A failed fetch never replaces
+        a held calendar with nothing: the last good one stays, with the time it was fetched, and the answer is False
+        (the poll pages CALENDAR_REFETCH_FAILED until a fetch succeeds). A kept calendar answers only for the dates
+        it covers: for today it is as good as no calendar (`_calendar_ok` is False, `_session` is None, `_is_expiry`
+        is True), so yesterday's calendar never stands in for a day it does not hold. With none ever fetched there
+        is nothing to keep and nothing is invented."""
+        if self.calendar is not None and self._calendar_ok():
+            return True
+        fresh = self.market.calendar()
+        if fresh is not None:
+            self.calendar, self.calendar_at = fresh, self.now()
+            return True
+        return self.calendar is None
+
     # ---- the broker view -----------------------------------------------------------------------------------------
     def _view(self) -> Account | None:
         """One account, one open-orders and one positions read (orders first, so a fill landing in between shows as
@@ -566,8 +582,8 @@ class Gateway:
                 self._apply_update(self._stream_q.popleft())
             self._new_day()
             lease_ok = self.lease.acquire()
-            if self.calendar is None or not self._calendar_ok():
-                self.calendar = self.market.calendar()
+            if not self._refresh_calendar():
+                self._condition("CALENDAR_REFETCH_FAILED")
             self.market_halt = self.market.market_halt()
             self._entitlement()
             account = self._view()
@@ -802,7 +818,7 @@ class Gateway:
                 self.oms.flatten_isolated(t, "EXPIRY_FLAT", self.positions, self.open_orders)
 
     def _is_expiry(self, contract: str) -> bool:
-        if self.calendar is None:
+        if self.calendar is None or not self._calendar_ok():
             return True  # unknown is treated as the expiry day: the stricter rule
         try:
             return is_expiry_day(occ_expiry(contract), self.ny_date(), self.calendar)
@@ -820,9 +836,8 @@ class Gateway:
         """Do-not-exercise on every option still held that expires today (H8). Returns the contracts instructed, or
         None when the positions could not be read (F3: the caller tries again, bounded, then pages)."""
         with self.lock:
-            if self.calendar is None:
-                self.calendar = self.market.calendar()
-            if self.calendar is None:
+            self._refresh_calendar()
+            if self.calendar is None or not self._calendar_ok():
                 self._page_once("DNE_SWEEP_NO_CALENDAR")
                 return None  # F3: no calendar is a failed try (retried, then DNE_SWEEP_FAILED), never "done"
             out = []

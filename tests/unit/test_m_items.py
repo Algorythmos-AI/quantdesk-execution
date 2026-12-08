@@ -10,10 +10,10 @@ from typing import Any
 import httpx
 import pytest
 from pydantic import SecretStr
-from quantdesk_core.clock import ET
+from quantdesk_core.clock import ET, Calendar
 from quantdesk_core.config import ConfigError, Environment, Host, base_url_for
 
-from doubles.rig import Rig
+from doubles.rig import OCC, Rig
 from quantdesk_execution.broker import statuses
 from quantdesk_execution.broker.alpaca import PAGE, AlpacaBroker, order_body
 from quantdesk_execution.broker.base import TransportError
@@ -197,6 +197,78 @@ def test_m4_a_date_the_calendar_does_not_cover_refuses_entries(tmp_path: Path) -
     r.quotes.set("ABC", "19.99", "20.01")
     res = r.submit(r.intent())
     assert "CALENDAR_NOT_COVERED" in res.codes and not r.b.placed
+
+
+# ---- N: a failed re-fetch keeps the last good calendar ----------------------------------------------------------
+AFTER = dt.datetime(2027, 1, 4, 10, 30, tzinfo=ET)  # a Monday past the rig calendar's last day (2026-12-31)
+
+
+def _kept(tmp_path: Path) -> tuple[Rig, Any, dt.datetime]:
+    """A gateway that fetched a calendar, ran past its last day, and whose re-fetch fails."""
+    r = Rig(tmp_path)
+    r.gw.poll()
+    cal, at = r.gw.calendar, r.gw.calendar_at
+    assert cal is not None and at == r.clock()
+    r.market.cal = None  # every fetch from here on fails
+    r.clock.t = AFTER
+    r.gw.poll()
+    return r, cal, at
+
+
+def test_n_a_failed_refetch_keeps_the_last_good_calendar_with_its_fetch_time_and_pages(tmp_path: Path) -> None:
+    r, cal, at = _kept(tmp_path)
+    assert r.gw.calendar is cal and r.gw.calendar_at == at  # kept, and its age is still known
+    assert r.pages.count("CALENDAR_REFETCH_FAILED") == 1
+    r.gw.poll()
+    assert r.gw.calendar is cal and r.pages.count("CALENDAR_REFETCH_FAILED") == 1  # a condition: paged once
+    fresh = Calendar(
+        [{"date": "2027-01-04", "open": "09:30", "close": "16:00"}], dt.date(2027, 1, 1), dt.date(2027, 1, 8)
+    )
+    r.market.cal = fresh
+    r.gw.poll()
+    assert r.gw.calendar is fresh and r.gw.calendar_at == AFTER and r.gw._calendar_ok()
+    assert "CALENDAR_REFETCH_FAILED" not in r.gw._firing  # cleared by the first good fetch
+
+
+def test_n_a_kept_calendar_never_stands_in_for_a_day_it_does_not_cover(tmp_path: Path) -> None:
+    r, cal, _ = _kept(tmp_path)
+    assert r.gw.calendar is cal and cal is not None and not cal.covers(r.gw.ny_date())
+    assert r.gw._session() is None and not r.gw._calendar_ok()
+    assert r.gw._is_expiry(OCC) is True  # unknown is the expiry day, exactly as with no calendar at all
+    assert {c["name"]: c["code"] for c in r.gw.health_doc("t")["checks"]}["calendar"] == "CALENDAR_NOT_COVERED"
+    r.arm()
+    r.quotes.set("ABC", "19.99", "20.01")
+    res = r.submit(r.intent(day=AFTER.date()))
+    assert res.status == "refused" and {"CALENDAR_NOT_COVERED", "MARKET_CLOSED"} <= set(res.codes)
+    assert not r.b.placed
+
+
+def test_n_a_dne_sweep_on_a_kept_calendar_that_does_not_cover_today_is_a_failed_try(tmp_path: Path) -> None:
+    r, _, _ = _kept(tmp_path)
+    r.b.pos[OCC] = [1, Decimal("2.00"), AssetClass.OPTION]
+    assert r.gw.dne_sweep() is None  # never "nothing expires today" read off another day's calendar
+    assert r.b.dne == [] and "DNE_SWEEP_NO_CALENDAR" in r.pages
+
+
+def test_n_no_calendar_is_invented_when_none_was_ever_fetched(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.market.cal = None
+    r.gw.poll()
+    assert r.gw.calendar is None and r.gw.calendar_at is None
+    assert "CALENDAR_REFETCH_FAILED" not in r.pages  # nothing was held: as before, entries are simply off
+    r.arm()
+    r.quotes.set("ABC", "19.99", "20.01")
+    assert "CALENDAR_NOT_COVERED" in r.submit(r.intent()).codes and not r.b.placed
+
+
+def test_n_a_calendar_that_covers_today_is_not_fetched_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    r = Rig(tmp_path)
+    r.gw.poll()
+    cal, at, calls = r.gw.calendar, r.gw.calendar_at, []
+    monkeypatch.setattr(r.gw.market, "calendar", lambda: calls.append(1))
+    r.clock.sleep(3600)
+    r.gw.poll()
+    assert calls == [] and r.gw.calendar is cal and r.gw.calendar_at == at
 
 
 # ---- M5: PDT fields are retired --------------------------------------------------------------------------------

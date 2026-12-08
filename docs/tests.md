@@ -108,6 +108,14 @@ G1-G15) and of the re-review has at least one named test. Each named test was sh
 
 - `test_m4_a_date_the_calendar_does_not_cover_refuses_entries` (unit/test_m_items.py)
 
+### N (a failed re-fetch keeps the last good calendar; CALENDAR_REFETCH_FAILED)
+
+- `test_n_a_failed_refetch_keeps_the_last_good_calendar_with_its_fetch_time_and_pages` (unit/test_m_items.py)
+- `test_n_a_kept_calendar_never_stands_in_for_a_day_it_does_not_cover` (unit/test_m_items.py)
+- `test_n_a_dne_sweep_on_a_kept_calendar_that_does_not_cover_today_is_a_failed_try` (unit/test_m_items.py)
+- `test_n_no_calendar_is_invented_when_none_was_ever_fetched` (unit/test_m_items.py)
+- `test_n_a_calendar_that_covers_today_is_not_fetched_again` (unit/test_m_items.py; pins what was already so)
+
 ## M5
 
 - `test_m5_the_pdt_fields_are_never_read` (unit/test_m_items.py)

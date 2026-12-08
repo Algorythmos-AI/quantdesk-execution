@@ -450,6 +450,50 @@ BREAKS: list[Break] = [
         ('(ctx.calendar_ok, "CALENDAR_NOT_COVERED")', '(True, "CALENDAR_NOT_COVERED")'),
     ),
     b(
+        "N",
+        f"{M}::test_n_a_failed_refetch_keeps_the_last_good_calendar_with_its_fetch_time_and_pages",
+        "gateway.py",
+        "a failed re-fetch replaces the held calendar with nothing",
+        (
+            "        if fresh is not None:\n            self.calendar, self.calendar_at = fresh, self.now()\n            return True\n        return self.calendar is None\n",
+            "        self.calendar, self.calendar_at = fresh, self.now()\n        return True\n",
+        ),
+    ),
+    b(
+        "N",
+        f"{M}::test_n_a_failed_refetch_keeps_the_last_good_calendar_with_its_fetch_time_and_pages",
+        "gateway.py",
+        "a failed re-fetch is not paged",
+        ('                self._condition("CALENDAR_REFETCH_FAILED")', "                pass"),
+    ),
+    b(
+        "N",
+        f"{M}::test_n_a_kept_calendar_never_stands_in_for_a_day_it_does_not_cover",
+        "gateway.py",
+        "a calendar that does not cover today answers the expiry question",
+        (
+            "        if self.calendar is None or not self._calendar_ok():\n            return True  # unknown",
+            "        if self.calendar is None:\n            return True  # unknown",
+        ),
+    ),
+    b(
+        "N",
+        f"{M}::test_n_a_dne_sweep_on_a_kept_calendar_that_does_not_cover_today_is_a_failed_try",
+        "gateway.py",
+        "the sweep reads a calendar that does not cover today",
+        (
+            '            if self.calendar is None or not self._calendar_ok():\n                self._page_once("DNE_SWEEP_NO_CALENDAR")',
+            '            if self.calendar is None:\n                self._page_once("DNE_SWEEP_NO_CALENDAR")',
+        ),
+    ),
+    b(
+        "N",
+        f"{M}::test_n_no_calendar_is_invented_when_none_was_ever_fetched",
+        "gateway.py",
+        "a failed first fetch is reported as a failed re-fetch",
+        ("        return self.calendar is None\n", "        return False\n"),
+    ),
+    b(
         "M5",
         f"{M}::test_m5_the_pdt_fields_are_never_read",
         "broker/alpaca.py",
