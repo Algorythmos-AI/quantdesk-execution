@@ -62,6 +62,7 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | N | `test_n_a_dne_sweep_on_a_kept_calendar_that_does_not_cover_today_is_a_failed_try` | the sweep reads a calendar that does not cover today (`gateway.py`) | yes | yes |
 | N | `test_n_no_calendar_is_invented_when_none_was_ever_fetched` | a failed first fetch is reported as a failed re-fetch (`gateway.py`) | yes | yes |
 | N | `test_n_a_failed_refetch_keeps_the_last_good_calendar_and_pages_until_a_fetch_succeeds` | a poll between two tries reports the calendar as fetched (`gateway.py`) | yes | yes |
+| N | `test_n_a_fetched_calendar_that_does_not_cover_today_is_not_paged_as_a_failed_fetch` | a poll between two tries reports a fetch that succeeded as failed (`gateway.py`) | yes | yes |
 | N | `test_n_a_fetch_that_left_today_uncovered_is_tried_again_only_after_its_wait` | the calendar is fetched again on every poll (`gateway.py`) | yes | yes |
 | N | `test_n_a_minute_of_polls_on_a_kept_calendar_fetches_once_and_refuses_no_read` | the calendar is fetched again on every poll (`gateway.py`) | yes | yes |
 | N | `test_n_a_minute_of_polls_on_a_kept_calendar_fetches_once_and_refuses_no_read` | a kept calendar is fetched again every 2 s (`gateway.py`) | yes | yes |

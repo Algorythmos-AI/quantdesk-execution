@@ -488,14 +488,24 @@ BREAKS: list[Break] = [
         f"{M}::test_n_no_calendar_is_invented_when_none_was_ever_fetched",
         "gateway.py",
         "a failed first fetch is reported as a failed re-fetch",
-        ("        return fresh is not None or self.calendar is None\n", "        return fresh is not None\n"),
+        (
+            "        self._calendar_failed = fresh is None and self.calendar is not None\n",
+            "        self._calendar_failed = fresh is None\n",
+        ),
     ),
     b(
         "N",
         f"{M}::test_n_a_failed_refetch_keeps_the_last_good_calendar_and_pages_until_a_fetch_succeeds",
         "gateway.py",
         "a poll between two tries reports the calendar as fetched",
-        ("            return self.calendar is None\n", "            return True\n"),
+        ("            return not self._calendar_failed\n", "            return True\n"),
+    ),
+    b(
+        "N",
+        f"{M}::test_n_a_fetched_calendar_that_does_not_cover_today_is_not_paged_as_a_failed_fetch",
+        "gateway.py",
+        "a poll between two tries reports a fetch that succeeded as failed",
+        ("            return not self._calendar_failed\n", "            return self.calendar is None\n"),
     ),
     b(
         "N",

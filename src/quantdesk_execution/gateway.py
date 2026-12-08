@@ -176,6 +176,7 @@ class Gateway:
         self.calendar: Calendar | None = None
         self.monotonic = monotonic
         self._calendar_tried: float | None = None  # the last fetch that left today uncovered (monotonic), N
+        self._calendar_failed = False  # that fetch failed while a calendar was held: paged until one succeeds
         self.reconcile_clean = False
         self.reconcile_codes: list[str] = []
         self.last_view: dt.datetime | None = None
@@ -521,16 +522,17 @@ class Gateway:
         keep and nothing is invented. A fetch that left today uncovered is not tried again on the next poll but
         after CALENDAR_RETRY_KEPT_S (CALENDAR_RETRY_NONE_S with none held); in between the answer stays the same."""
         if self.calendar is not None and self._calendar_ok():
-            self._calendar_tried = None
+            self._calendar_tried, self._calendar_failed = None, False
             return True
         wait = CALENDAR_RETRY_NONE_S if self.calendar is None else CALENDAR_RETRY_KEPT_S
         if self._calendar_tried is not None and self.monotonic() - self._calendar_tried < wait:
-            return self.calendar is None
+            return not self._calendar_failed
         fresh = self.market.calendar()
         if fresh is not None:
             self.calendar = fresh
         self._calendar_tried = None if self._calendar_ok() else self.monotonic()
-        return fresh is not None or self.calendar is None
+        self._calendar_failed = fresh is None and self.calendar is not None
+        return not self._calendar_failed
 
     # ---- the broker view -----------------------------------------------------------------------------------------
     def _view(self) -> Account | None:

@@ -260,6 +260,17 @@ def test_n_a_fetch_that_left_today_uncovered_is_tried_again_only_after_its_wait(
     assert r.pages.count("CALENDAR_REFETCH_FAILED") == (1 if held else 0)
 
 
+def test_n_a_fetched_calendar_that_does_not_cover_today_is_not_paged_as_a_failed_fetch(tmp_path: Path) -> None:
+    r = Rig(tmp_path)  # the rig's calendar ends on 2026-12-31
+    r.clock.t = AFTER
+    for _ in range(3):  # the fetch, and two polls inside its wait
+        r.gw.poll()
+        r.clock.sleep(2)
+    assert r.gw.calendar is r.market.cal and not r.gw._calendar_ok()  # fetched, and it does not cover today
+    assert "CALENDAR_REFETCH_FAILED" not in r.pages + sorted(r.gw._firing)  # the fetch itself did not fail
+    assert {c["name"]: c["code"] for c in r.gw.health_doc("t")["checks"]}["calendar"] == "CALENDAR_NOT_COVERED"
+
+
 def test_n_a_minute_of_polls_on_a_kept_calendar_fetches_once_and_refuses_no_read(tmp_path: Path) -> None:
     """The poll on the real broker adapter, its real budget and the runtime's calendar source, the clock moved by
     hand: with the calendar read failing for a minute, one calendar read is made, no routine read is refused, the
