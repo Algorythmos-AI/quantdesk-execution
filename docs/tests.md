@@ -393,6 +393,21 @@ file, not src/, so `scripts/red_green.py` cannot break it: it was shown red by h
 - `test_port_a_refused_new_stop_puts_the_old_one_back` (unit/test_oms_ported.py)
 - `test_port_a_deferred_move_lands_at_the_new_price_once_the_old_stop_is_gone` (unit/test_oms_ported.py)
 
+## E5
+
+The armed marker says what `Gateway.armed()` says: a marker left by a process that ended while armed is taken
+away at the first poll that leaves the gateway unarmed (unit/test_armed_marker.py).
+
+- `test_e5_a_marker_left_from_before_a_restart_is_gone_after_one_poll_when_the_arm_source_has_no_arming`
+- `test_e5_a_marker_with_no_gateway_behind_it_at_all_is_gone_after_one_poll`
+- `test_e5_a_marker_left_from_before_a_restart_is_gone_after_one_poll_when_the_arm_source_is_unreachable`
+- `test_e5_a_marker_left_from_before_a_restart_is_gone_after_one_poll_when_the_arm_record_is_invalid`
+- `test_e5_a_marker_left_from_before_a_restart_is_gone_after_one_poll_when_the_pre_arm_checks_refuse_the_restore`
+- `test_e5_a_new_arming_the_pre_arm_checks_refuse_leaves_no_marker`
+- `test_e5_a_restore_that_passes_keeps_the_marker_on_and_an_armed_gateway_keeps_it_poll_after_poll`
+- `test_e5_an_arming_that_ends_at_its_expiry_takes_the_marker_with_it`
+- `test_e5_a_restore_with_the_session_s_disarm_leaves_no_marker`
+
 ## Interfaces and the rest
 
 - `test_the_arming_comes_from_the_api_and_an_owner_disarm_there_ends_it` (unit/test_integration.py)

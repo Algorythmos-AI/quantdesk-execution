@@ -510,6 +510,11 @@ class Gateway:
             if outage is not None and outage() > BROKER_OUTAGE_PAGE_S:
                 self._condition("BROKER_UNREACHABLE")  # one page when an outage passes 60 s (stack-run D5)
             self._read_arm(account)
+            if not self.armed():
+                # E5: the marker says what `armed()` says. `arming` starts as None, so after a restart no branch
+                # of `_read_arm` that leaves the gateway unarmed (no arming at the source, the source unreachable,
+                # a record that is invalid or refused) would take away a marker the last process left behind
+                self._marker(False)
             if not self.contracts_ok():
                 self.disarm(DisarmReason.CONTRACT_MISMATCH)
             self.oms.s.resolver.sweep()
