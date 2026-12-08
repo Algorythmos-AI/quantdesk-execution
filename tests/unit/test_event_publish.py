@@ -455,10 +455,37 @@ def test_o2_a_drain_stops_at_a_failed_send_at_the_stop_and_waits_a_send_s_spacin
     stopped.set()
     calls.clear()
     pub2 = jobs.EventPublisher(send, lambda: 0, drain=send, send_spacing_s=0.05)
-    pub2._stop = stopped
+    pub2.start(stopped)  # the stop is known from the start, before the watching thread has run
     assert pub2.publish_now() is True and len(calls) == 1 and pub2.drained == 0  # no batch after the stop
     calls.clear()
     assert jobs.EventPublisher(send, lambda: 0).publish_now() is True and len(calls) == 1  # no drain given: none run
+
+
+def test_o2_a_tick_that_falls_in_a_drain_makes_the_drain_s_next_step_a_whole_publish(stop: threading.Event) -> None:
+    calls: list[str] = []
+    gate = threading.Event()
+
+    def whole() -> jobs.Published:
+        calls.append("publish")
+        return jobs.Published(3, more=len(calls) < 6)
+
+    def batch() -> jobs.Published:
+        calls.append("events")
+        if len(calls) == 2:
+            gate.wait(3)  # the first batch of the drain is in the api when the tick comes
+        return jobs.Published(1, more=len(calls) < 6)
+
+    pub = jobs.EventPublisher(whole, lambda: 0, drain=batch, send_spacing_s=0.01)
+    t = threading.Thread(target=pub.publish_now, args=("tick",), daemon=True)
+    t.start()
+    _until(lambda: calls == ["publish", "events"])
+    assert pub.publish_now("tick") is False and pub.skipped == 1  # the 60 s tick finds the drain in flight
+    gate.set()
+    t.join(3)
+    # the step after the tick carries the snapshot and the health document; the drain then goes on in batches
+    assert calls == ["publish", "events", "publish", "events", "events", "events"] and pub.drained == 5
+    calls.clear()
+    assert pub.publish_now("tick") is True and calls[:2] == ["publish", "events"]  # a new publish starts clean
 
 
 def test_o2_publish_events_says_more_only_for_a_full_batch_the_api_took(tmp_path: Path) -> None:

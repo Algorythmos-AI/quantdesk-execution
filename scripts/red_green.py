@@ -1662,9 +1662,26 @@ BREAKS += [
         "jobs.py",
         "a drain goes on after the stop",
         (
-            "                    break\n                res = self._once(self._drain)",
-            "                    pass\n                res = self._once(self._drain)",
+            "                    break\n                whole,",
+            "                    pass\n                whole,",
         ),
+    ),
+    b(
+        "O2",
+        "unit/test_event_publish.py::test_o2_a_tick_that_falls_in_a_drain_makes_the_drain_s_next_step_a_whole_publish",
+        "jobs.py",
+        "a tick skipped by a drain is forgotten",
+        (
+            "                res = self._once(self._publish if whole else self._drain)",
+            "                res = self._once(self._drain)",
+        ),
+    ),
+    b(
+        "O2",
+        "unit/test_event_publish.py::test_o2_a_drain_stops_at_a_failed_send_at_the_stop_and_waits_a_send_s_spacing_between_batches",
+        "jobs.py",
+        "the stop is not known to the publisher",
+        ("        self._stop = stop  # before any thread runs", "        pass  # before any thread runs"),
     ),
     b(
         "O2",

@@ -210,6 +210,8 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | O2 | `test_o2_1200_pending_order_events_all_reach_the_api_in_one_publish_and_a_fresh_one_right_after` | a full batch is not followed by the next (`jobs.py`) | yes | yes |
 | O2 | `test_o2_a_drain_stops_at_a_failed_send_at_the_stop_and_waits_a_send_s_spacing_between_batches` | no spacing between the batches of a drain (`jobs.py`) | yes | yes |
 | O2 | `test_o2_a_drain_stops_at_a_failed_send_at_the_stop_and_waits_a_send_s_spacing_between_batches` | a drain goes on after the stop (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_tick_that_falls_in_a_drain_makes_the_drain_s_next_step_a_whole_publish` | a tick skipped by a drain is forgotten (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_drain_stops_at_a_failed_send_at_the_stop_and_waits_a_send_s_spacing_between_batches` | the stop is not known to the publisher (`jobs.py`) | yes | yes |
 | O2 | `test_o2_publish_events_says_more_only_for_a_full_batch_the_api_took` | a short batch is followed by another send (`jobs.py`) | yes | yes |
 | O2 | `test_o2_a_journal_that_cannot_be_read_still_lets_the_snapshot_and_the_health_document_out` | the journal is read before the snapshot and the health document are sent (`jobs.py`) | yes | yes |
 | O2 | `test_o2_a_journal_that_cannot_be_read_still_lets_the_snapshot_and_the_health_document_out` | a journal that cannot be read counts as a good publish (`jobs.py`) | yes | yes |

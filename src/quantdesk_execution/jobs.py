@@ -265,9 +265,11 @@ class EventPublisher:
         So two event publishes start at least that far apart; the first after a quiet spell starts within
         `check_s` of its event.
       * Drain: a publish whose order events were a full batch the api took is followed at once by `drain` (the
-        next batch of events only), one send every `send_spacing_s`, until a batch is short, a send fails, or the
-        stop is set. After a restart every order event of the journal is sent again (the api answers a repeat as
-        a duplicate), oldest first, 500 a second.
+        next batch of events only) after `send_spacing_s` per send just made (three seconds after the publish,
+        then one a second), until a batch is short, a send fails, or the stop is set. A 60 s tick that falls in a
+        drain is not lost: the drain's next step is a whole publish (snapshot, health, next batch), so the api
+        never goes more than a tick and a few seconds without those two. After a restart every order event of
+        the journal is sent again (the api answers a repeat as a duplicate), oldest first, 500 a second.
       * Single flight: `publish_now` (the 60 s tick calls it too) never runs twice at once; a second caller
         returns at once. So a slow or hung api holds at most one thread, and nothing piles up behind it. An event
         seen while a publish is in flight is not marked seen: it is published when that one ends.
@@ -295,6 +297,7 @@ class EventPublisher:
         self._stop = threading.Event()
         self._last_sends = 0
         self._failing = False
+        self._tick_missed = False
         self.thread: threading.Thread | None = None
         self.published = 0  # publishes run, by the tick or by an event
         self.failed = 0  # publishes, or batches of a drain, the api did not take whole
@@ -322,15 +325,18 @@ class EventPublisher:
         """Run one publish, and the drain of a full batch after it, unless one is running. Never raises."""
         if not self._busy.acquire(blocking=False):
             if source == "tick":
+                self._tick_missed = True  # a drain in flight makes its next step a whole publish
                 self.skipped += 1
                 self._log("publish_skipped", source=source)
             return False
         try:
+            self._tick_missed = False
             res = self._once(self._publish)
             while res.more and self._drain is not None:
                 if self._stop.wait(res.sends * self.send_spacing_s):
                     break
-                res = self._once(self._drain)
+                whole, self._tick_missed = self._tick_missed, False
+                res = self._once(self._publish if whole else self._drain)
                 self.drained += 1
         finally:
             self.published += 1
@@ -339,7 +345,6 @@ class EventPublisher:
 
     def run(self, stop: threading.Event) -> None:
         """Until `stop` is set: publish when the journal has grown, then wait out the debounce."""
-        self._stop = stop
         seen = self._seq()
         while not stop.wait(self.check_s):
             try:
@@ -354,6 +359,7 @@ class EventPublisher:
                 self._log("publish_watcher_error", error=e.__class__.__name__)
 
     def start(self, stop: threading.Event) -> None:
+        self._stop = stop  # before any thread runs: a drain started by the tick's publish ends at this stop too
         self.thread = threading.Thread(target=self.run, args=(stop,), name="event-publish", daemon=True)
         self.thread.start()
 
