@@ -22,3 +22,8 @@ once the `tests/unit/test_mutants_*.py` files are in. The per-id list is in the 
 Dead code found this way, left as it is (a change to `src/` is its own review): the `to_tick` re-grid branch, the
 `from_broker` final `if`, the `STOP_REFUSED_BY_GUARD` branch of `protect`, the `or 1` fallback and the `ask <= 0`
 clause in `risk/guard.py`, and the kind mapping in `Latches.active`.
+
+Not yet named by a run: `risk/guard.py` `option_stop_below_entry` (added after the baseline). Its buy limit is rounded
+with the direction "down", and a mutant of that string is equivalent by the tick-direction cause above. One such
+variant was switched on by hand and the suite passed; the other mutants of the function tried by hand (the stop's
+"up", the asset class, `<` for `<=`, the `False` answer, `and`, `not`, the code) each failed a test.

@@ -17,7 +17,15 @@ from quantdesk_core.config import Environment
 from quantdesk_core.kill import KillReading, KillState
 from quantdesk_core.safety import AccountPolicy, ArmingRecord
 
-from quantdesk_execution.risk.guard import Decision, EntryAsk, EntryContext, _quote_codes, entry, exit_codes
+from quantdesk_execution.risk.guard import (
+    Decision,
+    EntryAsk,
+    EntryContext,
+    _quote_codes,
+    entry,
+    exit_codes,
+    option_stop_below_entry,
+)
 from quantdesk_execution.risk.limits import Limits
 from quantdesk_execution.risk.sizing import Size
 from quantdesk_execution.types import Account, Quote
@@ -184,6 +192,38 @@ def test_each_entry_check_alone_gives_its_exact_code(
     over: dict[str, Any], a: EntryAsk, expected: tuple[str, ...]
 ) -> None:
     assert entry(a, ctx(**over), LIM).codes == expected
+
+
+@pytest.mark.parametrize(
+    ("limit", "stop", "expected"),
+    [
+        ("2.00", "1.95", ()),  # one tick below the limit
+        ("2.00", "2.00", ("ENTRY_STOP_NOT_BELOW",)),  # at the limit
+        ("2.00", "2.50", ("ENTRY_STOP_NOT_BELOW",)),  # above it
+        # as sent: the stop rounds up to the grid and the buy limit rounds down, so these two meet at 1.55 and 1.00
+        ("1.55", "1.51", ("ENTRY_STOP_NOT_BELOW",)),
+        ("1.04", "0.96", ("ENTRY_STOP_NOT_BELOW",)),
+        ("1.04", "0.95", ()),
+    ],
+)
+def test_o1_an_option_entry_stop_at_or_above_the_entry_limit_is_refused(
+    limit: str, stop: str, expected: tuple[str, ...]
+) -> None:
+    a = option_ask(limit_price=Decimal(limit), stop_price=Decimal(stop))
+    q = quote(str(Decimal(limit) - Decimal("0.01")), str(Decimal(limit) + Decimal("0.01")), feed="opra")
+    assert entry(a, ctx(quote=q), LIM).codes == expected
+
+
+def test_o1_a_limit_that_is_not_a_price_never_proves_the_stop_is_below_it() -> None:
+    assert option_stop_below_entry(Decimal("1.50"), Decimal("2.00")) is True
+    assert option_stop_below_entry(Decimal("1.50"), Decimal(0)) is False
+    assert option_stop_below_entry(Decimal("1.50"), Decimal("-2.00")) is False
+
+
+def test_o1_a_stock_entry_is_not_measured_on_the_option_grid() -> None:
+    # 20.01 under 20.04 on the cent grid; on the option grid they would meet (20.10 against 20.00)
+    a = ask(limit_price=Decimal("20.04"), stop_price=Decimal("20.01"))
+    assert entry(a, ctx(), LIM).codes == ()
 
 
 def test_an_option_on_its_expiry_day_opens_nothing_from_90_minutes_before_the_close() -> None:

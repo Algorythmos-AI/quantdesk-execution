@@ -593,6 +593,14 @@ unit/test_rereview.py unless noted; E4, E8, E13 and E14 also in unit/test_review
 - `test_f5_arming_passes_with_the_expected_account_facts` (unit/test_live_path_loopholes.py)
 - `test_f5_readiness_names_the_account_facts_mismatch` (unit/test_live_path_loopholes.py)
 
+### O1 (an option entry's stop is below its entry limit; ENTRY_STOP_NOT_BELOW)
+
+- `test_o1_an_option_entry_whose_stop_is_not_below_its_limit_is_refused_and_nothing_is_sent` (unit/test_live_path_loopholes.py)
+- `test_o1_an_option_entry_whose_stop_is_below_its_limit_is_still_accepted` (unit/test_live_path_loopholes.py)
+- `test_o1_an_option_entry_stop_at_or_above_the_entry_limit_is_refused` (unit/test_mutants_risk_guard.py)
+- `test_o1_a_limit_that_is_not_a_price_never_proves_the_stop_is_below_it` (unit/test_mutants_risk_guard.py)
+- `test_o1_a_stock_entry_is_not_measured_on_the_option_grid` (unit/test_mutants_risk_guard.py)
+
 ## Mutation survivors (run 47608762640, 62 %)
 
 Behaviour tests written against the surviving mutants of the first mutation run, one per cluster of mutants,

@@ -1726,6 +1726,23 @@ BREAKS += [
         "readiness ignores the account facts",
         ("    codes += account_fact_codes(acct, gw.lim)  # F5", "    pass"),
     ),
+    b(
+        "O1",
+        f"{L}::test_o1_an_option_entry_whose_stop_is_not_below_its_limit_is_refused_and_nothing_is_sent",
+        "risk/guard.py",
+        "an option stop at or above the entry limit passes",
+        ("    elif ask.option and not option_stop_below_entry(ask.stop_price, ask.limit_price):", "    elif False:"),
+    ),
+    b(
+        "O1",
+        "unit/test_mutants_risk_guard.py::test_o1_an_option_entry_stop_at_or_above_the_entry_limit_is_refused",
+        "risk/guard.py",
+        "the stop and the limit are compared as asked, not as sent",
+        (
+            '        return to_tick(stop, AssetClass.OPTION, "up") < to_tick(limit, AssetClass.OPTION, "down")',
+            "        return stop < limit",
+        ),
+    ),
 ]
 
 
