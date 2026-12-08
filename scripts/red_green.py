@@ -5995,8 +5995,8 @@ BREAKS += [
         "gateway.py",
         "the kept close outlives the New York day",
         (
-            "        return kept[1] if kept is not None and kept[0] == self.ny_date() else None",
-            "        return kept[1] if kept is not None else None",
+            "        kept = self._clock_open\n        return kept[1] if kept is not None and kept[0] == self.ny_date() else None",
+            "        kept = self._clock_open\n        return kept[1] if kept is not None else None",
         ),
     ),
     b(
