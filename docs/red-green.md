@@ -190,18 +190,34 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | SLO | `test_slo_journal_lag_is_the_age_of_the_oldest_backlogged_record` | backlogged intents not aged (`outbox/journal.py`) | yes | yes |
 | SLO | `test_slo_quote_age_goes_null_two_minutes_after_the_last_entry_check` | a frozen quote age stays live (`gateway.py`) | yes | yes |
 | O2 | `test_o2_an_order_event_triggers_a_publish_within_a_second` | a grown journal publishes nothing (`jobs.py`) | yes | yes |
+| O2 | `test_o2_each_order_step_grows_the_journal_the_publisher_watches` | a written record does not grow the journal's length (`outbox/journal.py`) | yes | yes |
 | O2 | `test_o2_a_burst_of_events_is_a_bounded_number_of_publishes_and_the_last_event_is_covered` | no wait after a publish (`jobs.py`) | yes | yes |
 | O2 | `test_o2_the_wait_after_a_publish_is_a_second_per_signed_send` | the wait ignores how many sends the publish made (`jobs.py`) | yes | yes |
 | O2 | `test_o2_publish_counts_its_sends_and_marks_events_only_when_the_api_took_them` | events are marked published whatever the api answered (`jobs.py`) | yes | yes |
 | O2 | `test_o2_no_send_and_no_journal_read_happens_under_the_gateway_lock` | the journal is read under the gateway lock (`jobs.py`) | yes | yes |
 | O2 | `test_o2_no_send_and_no_journal_read_happens_under_the_gateway_lock` | the snapshot is sent under the gateway lock (`jobs.py`) | yes | yes |
+| O2 | `test_o2_no_send_and_no_journal_read_happens_under_the_gateway_lock` | the snapshot and the health document are built without the gateway lock (`jobs.py`) | yes | yes |
 | O2 | `test_o2_a_hung_api_never_delays_a_submit_or_a_poll_and_holds_one_thread` | a second publish waits behind the one in flight (`jobs.py`) | yes | yes |
 | O2 | `test_o2_a_hung_api_never_delays_a_submit_or_a_poll_and_holds_one_thread` | the sends are made under the gateway lock (`jobs.py`) | yes | yes |
 | O2 | `test_o2_a_failed_publish_is_not_retried_in_a_loop` | the journal length is never remembered (`jobs.py`) | yes | yes |
 | O2 | `test_o2_an_order_step_while_the_journal_is_down_still_triggers_a_publish` | the journal's backlog is not watched (`jobs.py`) | yes | yes |
 | O2 | `test_o2_a_publish_that_raises_never_ends_the_publisher` | an error in a publish ends the thread (`jobs.py`) | yes | yes |
 | O2 | `test_o2_shutdown_ends_the_thread_and_a_publish_stuck_in_the_api_is_only_a_daemon_thread` | the thread ignores the stop (`jobs.py`) | yes | yes |
-| O2 | `test_o2_the_serve_loop_starts_the_publisher_and_its_60_s_tick_goes_through_it` | the 60 s tick publishes beside the publisher (`__main__.py`) | yes | yes |
+| O2 | `test_o2_the_serve_loop_s_first_tick_starts_the_watcher_and_an_event_is_published_with_no_further_tick` | the tick does not start the watching thread (`jobs.py`) | yes | yes |
+| O2 | `test_o2_the_serve_loop_s_first_tick_starts_the_watcher_and_an_event_is_published_with_no_further_tick` | the tick makes no publish (`jobs.py`) | yes | yes |
+| O2 | `test_o2_the_tick_pings_only_while_the_journal_is_healthy_and_does_nothing_after_the_stop` | the off-host ping goes out with the journal down (`jobs.py`) | yes | yes |
+| O2 | `test_o2_the_tick_pings_only_while_the_journal_is_healthy_and_does_nothing_after_the_stop` | a tick after the stop starts threads (`jobs.py`) | yes | yes |
+| O2 | `test_o2_1200_pending_order_events_all_reach_the_api_in_one_publish_and_a_fresh_one_right_after` | a full batch is not followed by the next (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_drain_stops_at_a_failed_send_at_the_stop_and_waits_a_send_s_spacing_between_batches` | no spacing between the batches of a drain (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_drain_stops_at_a_failed_send_at_the_stop_and_waits_a_send_s_spacing_between_batches` | a drain goes on after the stop (`jobs.py`) | yes | yes |
+| O2 | `test_o2_publish_events_says_more_only_for_a_full_batch_the_api_took` | a short batch is followed by another send (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_journal_that_cannot_be_read_still_lets_the_snapshot_and_the_health_document_out` | the journal is read before the snapshot and the health document are sent (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_journal_that_cannot_be_read_still_lets_the_snapshot_and_the_health_document_out` | a journal that cannot be read counts as a good publish (`jobs.py`) | yes | yes |
+| O2 | `test_o2_an_event_seen_while_a_publish_is_in_flight_is_published_when_that_one_ends` | an event is marked seen though its publish did not run (`jobs.py`) | yes | yes |
+| O2 | `test_o2_failed_and_skipped_publishes_and_a_dead_watcher_leave_a_log_line_and_a_count` | a failing publish leaves no log line (`jobs.py`) | yes | yes |
+| O2 | `test_o2_failed_and_skipped_publishes_and_a_dead_watcher_leave_a_log_line_and_a_count` | a skipped tick is not counted (`jobs.py`) | yes | yes |
+| O2 | `test_o2_failed_and_skipped_publishes_and_a_dead_watcher_leave_a_log_line_and_a_count` | an ended watching thread is not started again (`jobs.py`) | yes | yes |
+| O2 | `test_o2_an_error_in_the_watcher_s_own_loop_is_logged_and_the_watcher_goes_on` | an error in the watching loop ends the thread (`jobs.py`) | yes | yes |
 | F1 | `test_f1_flatten_unknown_halt_bounded_five_minutes` | an unknown halt state with a quote waits forever (`oms/manager.py`) | yes | yes |
 | F1 | `test_f1_flatten_unknown_halt_bounded_five_minutes` | the exit re-check blocks the bounded flatten (`oms/manager.py`) | yes | yes |
 | F1 | `test_f1_a_confirmed_halt_still_blocks_the_flatten_past_the_bound` | a positive halt is bounded too (`oms/manager.py`) | yes | yes |

@@ -1281,7 +1281,7 @@ class Gateway:
                 "reconcile": self.reconcile_state(),
             }
 
-    # ---- publishing to quantdesk-api (every 60 s from the serve loop) -----------------------------------------
+    # ---- publishing to quantdesk-api (every 60 s, and after an order event: jobs.EventPublisher) --------------
     def _mark(self, trade_id: str) -> dict[str, Any]:
         m = self.oms.marks.get(trade_id)
         if m is None:

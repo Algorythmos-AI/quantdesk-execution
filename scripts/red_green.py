@@ -1488,7 +1488,17 @@ BREAKS += [
         "unit/test_event_publish.py::test_o2_an_order_event_triggers_a_publish_within_a_second",
         "jobs.py",
         "a grown journal publishes nothing",
-        ("            if now == seen:\n                continue", "            if True:\n                continue"),
+        (
+            "                if now == seen:\n                    continue",
+            "                if True:\n                    continue",
+        ),
+    ),
+    b(
+        "O2",
+        "unit/test_event_publish.py::test_o2_each_order_step_grows_the_journal_the_publisher_watches",
+        "outbox/journal.py",
+        "a written record does not grow the journal's length",
+        ("        self.seq += 1\n        return self.seq - 1", "        return self.seq"),
     ),
     b(
         "O2",
@@ -1496,8 +1506,8 @@ BREAKS += [
         "jobs.py",
         "no wait after a publish",
         (
-            "                stop.wait(max(self.min_interval_s, self._last_sends * self.send_spacing_s))",
-            "                pass",
+            "                    stop.wait(max(self.min_interval_s, self._last_sends * self.send_spacing_s))",
+            "                    pass",
         ),
     ),
     b(
@@ -1516,8 +1526,8 @@ BREAKS += [
         "jobs.py",
         "events are marked published whatever the api answered",
         (
-            '            if api.ingest("order_events", events):',
-            '            if api.ingest("order_events", events) or True:',
+            '        took = bool(api.ingest("order_events", events))',
+            '        took = bool(api.ingest("order_events", events)) or True',
         ),
     ),
     b(
@@ -1526,8 +1536,8 @@ BREAKS += [
         "jobs.py",
         "the journal is read under the gateway lock",
         (
-            "        events = gw.new_order_events()  #",
-            "        with gw.lock:\n            events = gw.new_order_events()  #",
+            "        events = gw.new_order_events(limit)",
+            "        with gw.lock:\n            events = gw.new_order_events(limit)",
         ),
     ),
     b(
@@ -1535,31 +1545,41 @@ BREAKS += [
         "unit/test_event_publish.py::test_o2_no_send_and_no_journal_read_happens_under_the_gateway_lock",
         "jobs.py",
         "the snapshot is sent under the gateway lock",
-        ('        api.ingest("snapshot", snap)', '        with gw.lock:\n            api.ingest("snapshot", snap)'),
+        (
+            '        ok = bool(api.ingest("snapshot", snap)) and ok',
+            '        with gw.lock:\n            ok = bool(api.ingest("snapshot", snap)) and ok',
+        ),
+    ),
+    b(
+        "O2",
+        "unit/test_event_publish.py::test_o2_no_send_and_no_journal_read_happens_under_the_gateway_lock",
+        "jobs.py",
+        "the snapshot and the health document are built without the gateway lock",
+        ("        with gw.lock:\n            snap, health =", "        if True:\n            snap, health ="),
     ),
     b(
         "O2",
         "unit/test_event_publish.py::test_o2_a_hung_api_never_delays_a_submit_or_a_poll_and_holds_one_thread",
         "jobs.py",
         "a second publish waits behind the one in flight",
-        (
-            "        if not self._busy.acquire(blocking=False):\n            return False",
-            "        self._busy.acquire()",
-        ),
+        ("        if not self._busy.acquire(blocking=False):", "        if not self._busy.acquire():"),
     ),
     b(
         "O2",
         "unit/test_event_publish.py::test_o2_a_hung_api_never_delays_a_submit_or_a_poll_and_holds_one_thread",
         "jobs.py",
         "the sends are made under the gateway lock",
-        ('        api.ingest("snapshot", snap)', '        with gw.lock:\n            api.ingest("snapshot", snap)'),
+        (
+            '        ok = bool(api.ingest("snapshot", snap)) and ok',
+            '        with gw.lock:\n            ok = bool(api.ingest("snapshot", snap)) and ok',
+        ),
     ),
     b(
         "O2",
         "unit/test_event_publish.py::test_o2_a_failed_publish_is_not_retried_in_a_loop",
         "jobs.py",
         "the journal length is never remembered",
-        ("                seen = now  # read", "                pass  # read"),
+        ("                    seen = now  # read", "                    pass  # read"),
     ),
     b(
         "O2",
@@ -1587,10 +1607,132 @@ BREAKS += [
     ),
     b(
         "O2",
-        "unit/test_event_publish.py::test_o2_the_serve_loop_starts_the_publisher_and_its_60_s_tick_goes_through_it",
-        "__main__.py",
-        "the 60 s tick publishes beside the publisher",
-        ("target=pub.publish_now, daemon=True", "target=jobs.publish, args=(gw, api, __version__), daemon=True"),
+        "unit/test_event_publish.py::test_o2_the_serve_loop_s_first_tick_starts_the_watcher_and_an_event_is_published_with_no_further_tick",
+        "jobs.py",
+        "the tick does not start the watching thread",
+        ("            self.start(stop)\n", "            pass\n"),
+    ),
+    b(
+        "O2",
+        "unit/test_event_publish.py::test_o2_the_serve_loop_s_first_tick_starts_the_watcher_and_an_event_is_published_with_no_further_tick",
+        "jobs.py",
+        "the tick makes no publish",
+        (
+            '        threading.Thread(target=self.publish_now, args=("tick",), name="tick-publish", daemon=True).start()',
+            "        pass",
+        ),
+    ),
+    b(
+        "O2",
+        "unit/test_event_publish.py::test_o2_the_tick_pings_only_while_the_journal_is_healthy_and_does_nothing_after_the_stop",
+        "jobs.py",
+        "the off-host ping goes out with the journal down",
+        ("    if hc is not None and gw.j.healthy:", "    if hc is not None:"),
+    ),
+    b(
+        "O2",
+        "unit/test_event_publish.py::test_o2_the_tick_pings_only_while_the_journal_is_healthy_and_does_nothing_after_the_stop",
+        "jobs.py",
+        "a tick after the stop starts threads",
+        (
+            "        if stop.is_set():\n            return\n        if self.thread is None",
+            "        if self.thread is None",
+        ),
+    ),
+    b(
+        "O2",
+        "unit/test_event_publish.py::test_o2_1200_pending_order_events_all_reach_the_api_in_one_publish_and_a_fresh_one_right_after",
+        "jobs.py",
+        "a full batch is not followed by the next",
+        ("            while res.more and self._drain is not None:", "            while False:"),
+    ),
+    b(
+        "O2",
+        "unit/test_event_publish.py::test_o2_a_drain_stops_at_a_failed_send_at_the_stop_and_waits_a_send_s_spacing_between_batches",
+        "jobs.py",
+        "no spacing between the batches of a drain",
+        (
+            "                if self._stop.wait(res.sends * self.send_spacing_s):",
+            "                if self._stop.wait(0):",
+        ),
+    ),
+    b(
+        "O2",
+        "unit/test_event_publish.py::test_o2_a_drain_stops_at_a_failed_send_at_the_stop_and_waits_a_send_s_spacing_between_batches",
+        "jobs.py",
+        "a drain goes on after the stop",
+        (
+            "                    break\n                res = self._once(self._drain)",
+            "                    pass\n                res = self._once(self._drain)",
+        ),
+    ),
+    b(
+        "O2",
+        "unit/test_event_publish.py::test_o2_publish_events_says_more_only_for_a_full_batch_the_api_took",
+        "jobs.py",
+        "a short batch is followed by another send",
+        ("    return Published(1, took and len(events) >= limit, took)", "    return Published(1, took, took)"),
+    ),
+    b(
+        "O2",
+        "unit/test_event_publish.py::test_o2_a_journal_that_cannot_be_read_still_lets_the_snapshot_and_the_health_document_out",
+        "jobs.py",
+        "the journal is read before the snapshot and the health document are sent",
+        (
+            "    sends, ok = 0, True\n    try:\n        with gw.lock:",
+            "    sends, ok = 0, True\n    gw.new_order_events()\n    try:\n        with gw.lock:",
+        ),
+    ),
+    b(
+        "O2",
+        "unit/test_event_publish.py::test_o2_a_journal_that_cannot_be_read_still_lets_the_snapshot_and_the_health_document_out",
+        "jobs.py",
+        "a journal that cannot be read counts as a good publish",
+        (
+            "        return Published(0, False, False)\n    if not events:",
+            "        return Published(0)\n    if not events:",
+        ),
+    ),
+    b(
+        "O2",
+        "unit/test_event_publish.py::test_o2_an_event_seen_while_a_publish_is_in_flight_is_published_when_that_one_ends",
+        "jobs.py",
+        "an event is marked seen though its publish did not run",
+        (
+            "                if self.publish_now():\n                    seen = now",
+            "                if self.publish_now() or True:\n                    seen = now",
+        ),
+    ),
+    b(
+        "O2",
+        "unit/test_event_publish.py::test_o2_failed_and_skipped_publishes_and_a_dead_watcher_leave_a_log_line_and_a_count",
+        "jobs.py",
+        "a failing publish leaves no log line",
+        ('                self._log("publish_failed")', "                pass"),
+    ),
+    b(
+        "O2",
+        "unit/test_event_publish.py::test_o2_failed_and_skipped_publishes_and_a_dead_watcher_leave_a_log_line_and_a_count",
+        "jobs.py",
+        "a skipped tick is not counted",
+        ("                self.skipped += 1", "                pass"),
+    ),
+    b(
+        "O2",
+        "unit/test_event_publish.py::test_o2_failed_and_skipped_publishes_and_a_dead_watcher_leave_a_log_line_and_a_count",
+        "jobs.py",
+        "an ended watching thread is not started again",
+        ("        if self.thread is None or not self.thread.is_alive():", "        if self.thread is None:"),
+    ),
+    b(
+        "O2",
+        "unit/test_event_publish.py::test_o2_an_error_in_the_watcher_s_own_loop_is_logged_and_the_watcher_goes_on",
+        "jobs.py",
+        "an error in the watching loop ends the thread",
+        (
+            "            except Exception as e:  # noqa: BLE001 — the watching thread goes on",
+            "            except KeyError as e:  # noqa: BLE001",
+        ),
     ),
     b(
         "CANARY",

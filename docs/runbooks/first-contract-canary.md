@@ -141,8 +141,8 @@ Then, within **60 seconds of the fill**, in this order:
 
 1. **Alpaca app, Orders:** a working **sell stop** (or stop-limit) on the same contract, quantity 1, status new or
    accepted, placed within a minute of the fill. This is the evidence; the rest only confirms it.
-2. **Console, Live page** (the snapshot is published every 60 s, so allow up to a minute more): the position shows
-   quantity 1 and the **protected at broker** badge (true only when a resting stop for the whole quantity was in the
+2. **Console, Live page** (the snapshot is published within a few seconds of the fill and of the stop resting,
+   and every 60 s besides): the position shows quantity 1 and the **protected at broker** badge (true only when a resting stop for the whole quantity was in the
    broker's open orders on the last poll).
 3. The order list shows the protective leg (client order id ending `-p0`) with broker status `new` or `accepted`.
 

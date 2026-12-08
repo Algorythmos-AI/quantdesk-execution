@@ -363,7 +363,15 @@ O2, a publish after an order or fill event (`jobs.EventPublisher`; unit/test_eve
 - `test_o2_an_order_step_while_the_journal_is_down_still_triggers_a_publish`
 - `test_o2_a_publish_that_raises_never_ends_the_publisher`
 - `test_o2_shutdown_ends_the_thread_and_a_publish_stuck_in_the_api_is_only_a_daemon_thread`
-- `test_o2_the_serve_loop_starts_the_publisher_and_its_60_s_tick_goes_through_it`
+- `test_o2_the_serve_loop_s_first_tick_starts_the_watcher_and_an_event_is_published_with_no_further_tick`
+- `test_o2_the_tick_pings_only_while_the_journal_is_healthy_and_does_nothing_after_the_stop`
+- `test_o2_1200_pending_order_events_all_reach_the_api_in_one_publish_and_a_fresh_one_right_after`
+- `test_o2_a_drain_stops_at_a_failed_send_at_the_stop_and_waits_a_send_s_spacing_between_batches`
+- `test_o2_publish_events_says_more_only_for_a_full_batch_the_api_took`
+- `test_o2_a_journal_that_cannot_be_read_still_lets_the_snapshot_and_the_health_document_out`
+- `test_o2_an_event_seen_while_a_publish_is_in_flight_is_published_when_that_one_ends`
+- `test_o2_failed_and_skipped_publishes_and_a_dead_watcher_leave_a_log_line_and_a_count`
+- `test_o2_an_error_in_the_watcher_s_own_loop_is_logged_and_the_watcher_goes_on`
 
 Documentation drift: `test_every_test_named_in_docs_tests_md_exists` (unit/test_readiness.py). Its guard is this
 file, not src/, so `scripts/red_green.py` cannot break it: it was shown red by hand by adding back the removed E8 name

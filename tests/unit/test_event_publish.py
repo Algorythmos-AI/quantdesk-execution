@@ -15,6 +15,7 @@ import pytest
 from quantdesk_core import ledger
 
 from doubles.rig import Rig
+from quantdesk_execution import __main__ as cli
 from quantdesk_execution import jobs
 from quantdesk_execution.broker.stream import TradeUpdate
 
@@ -60,6 +61,14 @@ def _lock_is_free(gw: Any) -> bool:
     return got == [True]
 
 
+def _noting_the_lock(gw: Any, name: str, real: Any, out: list[tuple[str, bool]]) -> Any:
+    def call(*a: Any) -> Any:
+        out.append((name, _lock_is_free(gw)))
+        return real(*a)
+
+    return call
+
+
 def _until(cond: Any, timeout_s: float = 3.0) -> float:
     """Wait for `cond()`; the seconds it took. Fails the test when it never holds."""
     t0 = time.monotonic()
@@ -71,10 +80,25 @@ def _until(cond: Any, timeout_s: float = 3.0) -> float:
 
 def _fast(r: Rig, api: Api, stop: threading.Event, **kw: Any) -> tuple[jobs.EventPublisher, threading.Thread]:
     opts = {"min_interval_s": 0.05, "send_spacing_s": 0.0, "check_s": 0.005, **kw}
-    pub = jobs.EventPublisher(lambda: jobs.publish(r.gw, api, "t"), lambda: r.gw.j.seq, **opts)
-    t = threading.Thread(target=pub.run, args=(stop,), daemon=True)
-    t.start()
-    return pub, t
+    pub = jobs.EventPublisher(
+        lambda: jobs.publish(r.gw, api, "t"),
+        lambda: r.gw.j.seq,
+        drain=lambda: jobs.publish_events(r.gw, api),
+        **opts,
+    )
+    return pub, _start(pub, stop)
+
+
+def _start(pub: jobs.EventPublisher, stop: threading.Event) -> threading.Thread:
+    pub.start(stop)
+    assert pub.thread is not None
+    return pub.thread
+
+
+def _started(r: Rig, api: Api, stop: threading.Event, log: Any = None) -> tuple[jobs.EventPublisher, threading.Thread]:
+    """The serve loop's own publisher (`jobs.event_publisher`, its real waits), its watching thread started."""
+    pub = jobs.event_publisher(r.gw, api, "t", *(() if log is None else (log,)))
+    return pub, _start(pub, stop)
 
 
 @pytest.fixture
@@ -89,7 +113,7 @@ def test_o2_an_order_event_triggers_a_publish_within_a_second(tmp_path: Path, st
     r.arm()
     r.gw.poll()
     api = Api()
-    pub, t = jobs.start_event_publisher(r.gw, api, "t", stop)  # the serve loop's own wiring and waits
+    pub, t = _started(r, api, stop)  # the serve loop's own wiring and waits
     assert (pub.min_interval_s, pub.send_spacing_s, pub.check_s) == (1.0, 1.0, 0.25) and t.daemon
     time.sleep(0.3)
     assert api.sent == []  # nothing happened: nothing is published by the event path
@@ -143,9 +167,9 @@ def test_o2_a_burst_of_events_is_a_bounded_number_of_publishes_and_the_last_even
 ) -> None:
     seq, runs = [0], []
 
-    def publish() -> int:
+    def publish() -> jobs.Published:
         runs.append((time.monotonic(), seq[0]))
-        return 3
+        return jobs.Published(3)
 
     pub = jobs.EventPublisher(publish, lambda: seq[0], min_interval_s=0.2, send_spacing_s=0.0, check_s=0.005)
     threading.Thread(target=pub.run, args=(stop,), daemon=True).start()
@@ -166,9 +190,9 @@ def test_o2_the_wait_after_a_publish_is_a_second_per_signed_send(stop: threading
     assert (jobs.EVENT_PUBLISH_MIN_S, jobs.EVENT_SEND_SPACING_S) == (1.0, 1.0)
     seq, runs = [0], []
 
-    def publish() -> int:
+    def publish() -> jobs.Published:
         runs.append(time.monotonic())
-        return 3  # snapshot, health, order events
+        return jobs.Published(3)  # snapshot, health, order events
 
     pub = jobs.EventPublisher(publish, lambda: seq[0], min_interval_s=0.01, send_spacing_s=0.1, check_s=0.005)
     threading.Thread(target=pub.run, args=(stop,), daemon=True).start()
@@ -184,14 +208,16 @@ def test_o2_publish_counts_its_sends_and_marks_events_only_when_the_api_took_the
     r = Rig(tmp_path)
     r.arm()
     api = Api()
-    assert jobs.publish(r.gw, api, "t") >= 2 and [d for d, _ in api.sent][:2] == ["snapshot", "health"]
-    assert jobs.publish(r.gw, api, "t") == 2  # nothing new: the snapshot and the health document only
+    assert jobs.publish(r.gw, api, "t").sends >= 2 and [d for d, _ in api.sent][:2] == ["snapshot", "health"]
+    # nothing new: the snapshot and the health document only
+    assert jobs.publish(r.gw, api, "t") == jobs.Published(2, more=False, ok=True)
     r.entered(fill=False)
     api.ok = False
-    assert jobs.publish(r.gw, api, "t") == 3 and r.gw.new_order_events()  # refused: the events are still new
+    # refused: the events are still new, and the publish is not ok
+    assert jobs.publish(r.gw, api, "t") == jobs.Published(3, more=False, ok=False) and r.gw.new_order_events()
     api.ok = True
-    assert jobs.publish(r.gw, api, "t") == 3 and r.gw.new_order_events() == []
-    assert jobs.publish(r.gw, api, "t") == 2
+    assert jobs.publish(r.gw, api, "t") == jobs.Published(3, more=False, ok=True) and r.gw.new_order_events() == []
+    assert jobs.publish(r.gw, api, "t").sends == 2
 
 
 def test_o2_no_send_and_no_journal_read_happens_under_the_gateway_lock(
@@ -209,8 +235,12 @@ def test_o2_no_send_and_no_journal_read_happens_under_the_gateway_lock(
         return read(limit)
 
     monkeypatch.setattr(r.gw, "new_order_events", checked)
-    assert jobs.publish(r.gw, api, "t") == 3
+    built: list[tuple[str, bool]] = []
+    for name in ("snapshot_doc", "health_doc"):
+        monkeypatch.setattr(r.gw, name, _noting_the_lock(r.gw, name, getattr(r.gw, name), built))
+    assert jobs.publish(r.gw, api, "t").sends == 3
     assert reads == [True] and api.lock_free == [True, True, True]
+    assert built == [("snapshot_doc", False), ("health_doc", False)]  # those two are built with the lock held
 
 
 def test_o2_a_hung_api_never_delays_a_submit_or_a_poll_and_holds_one_thread(
@@ -268,7 +298,7 @@ def test_o2_an_order_step_while_the_journal_is_down_still_triggers_a_publish(
     r.arm()
     r.entered()
     api = Api()
-    jobs.start_event_publisher(r.gw, api, "t", stop)
+    _started(r, api, stop)
 
     def boom(path: Path, rec: object) -> str:
         raise ledger.LedgerWriteError("write failed (OSError)")
@@ -285,7 +315,7 @@ def test_o2_an_order_step_while_the_journal_is_down_still_triggers_a_publish(
 def test_o2_a_publish_that_raises_never_ends_the_publisher(stop: threading.Event) -> None:
     seq, calls = [0], []
 
-    def publish() -> int:
+    def publish() -> jobs.Published:
         calls.append(seq[0])
         raise RuntimeError("boom")
 
@@ -307,7 +337,7 @@ def test_o2_shutdown_ends_the_thread_and_a_publish_stuck_in_the_api_is_only_a_da
     r.gw.poll()
     api, stop = Api(), threading.Event()
     api.hang.set()
-    pub, t = jobs.start_event_publisher(r.gw, api, "t", stop)
+    pub, t = _started(r, api, stop)
     r.entered(fill=False)
     _until(api.entered.is_set, 1.0)
     stop.set()
@@ -318,8 +348,225 @@ def test_o2_shutdown_ends_the_thread_and_a_publish_stuck_in_the_api_is_only_a_da
     assert not t.is_alive() and pub.published == 1  # it never starts another publish after the stop
 
 
-def test_o2_the_serve_loop_starts_the_publisher_and_its_60_s_tick_goes_through_it() -> None:
-    src = (Path(__file__).resolve().parents[2] / "src" / "quantdesk_execution" / "__main__.py").read_text("utf-8")
-    assert "jobs.start_event_publisher(gw, api, __version__, stop)" in src
-    assert "threading.Thread(target=pub.publish_now, daemon=True).start()" in src  # single flight with the events
-    assert "target=jobs.publish" not in src and "pub_thread.join(2.0)" in src
+class _Ping:
+    def __init__(self) -> None:
+        self.slugs: list[str] = []
+
+    def ping_async(self, slug: str) -> None:
+        self.slugs.append(slug)
+
+
+def test_o2_the_serve_loop_s_first_tick_starts_the_watcher_and_an_event_is_published_with_no_further_tick(
+    tmp_path: Path, stop: threading.Event
+) -> None:
+    """Through `serve_loop` and `minute_tick`, as `main` wires them: the loop's clock never reaches a second tick."""
+    r = Rig(tmp_path)
+    r.arm()
+    api, hc = Api(), _Ping()
+    pub = jobs.event_publisher(r.gw, api, "t")
+    ticks: list[int] = []
+
+    def tick() -> None:
+        ticks.append(1)
+        jobs.minute_tick(r.gw, hc, pub, stop)
+
+    loop = threading.Thread(
+        target=cli.serve_loop,
+        args=(stop, lambda _s: time.sleep(0.01)),
+        kwargs={"poll": r.gw.poll, "tick": tick, "stream_healthy": lambda: True, "log": lambda *_a, **_k: None},
+        daemon=True,
+    )
+    assert pub.thread is None
+    loop.start()
+    _until(lambda: [d for d, _ in api.sent] == ["snapshot", "health"])  # the tick's publish
+    assert pub.thread is not None and pub.thread.is_alive() and pub.thread.name == "event-publish"
+    assert hc.slugs == [jobs.HC_SLUG]
+    r.entered(fill=False)
+    took = _until(lambda: "order_events" in [d for d, _ in api.sent], 1.5)
+    assert took < 1.5 and ticks == [1] and {"sent", "broker_response"} <= set(api.events())
+    stop.set()
+    loop.join(2.0)
+    pub.join(2.0)
+    assert not loop.is_alive() and not pub.thread.is_alive()
+
+
+def test_o2_the_tick_pings_only_while_the_journal_is_healthy_and_does_nothing_after_the_stop(
+    tmp_path: Path, stop: threading.Event
+) -> None:
+    r = Rig(tmp_path)
+    api, hc = Api(), _Ping()
+    pub = jobs.event_publisher(r.gw, api, "t")
+    r.journal.healthy = False
+    jobs.minute_tick(r.gw, hc, pub, stop)
+    assert hc.slugs == []
+    _until(lambda: len(api.sent) == 2)  # the publish still goes out: the api sees the journal down
+    jobs.minute_tick(r.gw, None, pub, stop)  # no off-host check configured
+    _until(lambda: pub.published == 2)
+    stop.set()
+    pub.join(2.0)
+    n = pub.published
+    jobs.minute_tick(r.gw, hc, pub, stop)
+    time.sleep(0.05)
+    assert pub.published == n and pub.thread is not None and not pub.thread.is_alive()  # nothing starts after it
+
+
+# ---- the drain of a full batch --------------------------------------------------------------------------------
+def test_o2_1200_pending_order_events_all_reach_the_api_in_one_publish_and_a_fresh_one_right_after(
+    tmp_path: Path, stop: threading.Event
+) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    r.gw.poll()
+    n = 0
+    while len(r.gw.new_order_events(5000)) < 1200:  # refused entries: each leaves its order events in the journal
+        n += 1
+        assert r.submit(r.intent(qty=n, symbol="NOQ")).codes == ["QUOTE_MISSING"]
+    pending = len(r.gw.new_order_events(5000))
+    r.restart()  # a new process: its publish mark starts over, so every event of the journal is pending again
+    assert len(r.gw.new_order_events(5000)) >= pending >= 1200
+    api = Api()
+    pub, _ = _fast(r, api, stop, send_spacing_s=0.01, min_interval_s=0.05)
+    assert pub.publish_now("tick") is True
+    sizes = [len(b) for d, b in api.sent if d == "order_events"]
+    assert sizes[:-1] == [jobs.EVENT_BATCH] * (len(sizes) - 1) and 0 < sizes[-1] < jobs.EVENT_BATCH
+    assert sum(sizes) >= 1200 and r.gw.new_order_events() == []  # nothing is left for a later publish
+    assert pub.drained == len(sizes) - 1 >= 2 and pub.published == 1
+    assert [d for d, _ in api.sent][:2] == ["snapshot", "health"] and len(api.sent) == 2 + len(sizes)
+    seqs = [e["seq"] for d, b in api.sent if d == "order_events" for e in b]
+    assert seqs == sorted(seqs) and len(set(seqs)) == len(seqs)  # oldest first, each once
+    r.arm()
+    r.entered(fill=False)  # a fresh order after the restart
+    _until(lambda: "broker_response" in api.events(), 1.0)  # reaches the api at once: nothing queues ahead of it
+
+
+def test_o2_a_drain_stops_at_a_failed_send_at_the_stop_and_waits_a_send_s_spacing_between_batches() -> None:
+    calls: list[float] = []
+    answers = [jobs.Published(3, more=True), jobs.Published(1, more=True), jobs.Published(1, False, False)]
+
+    def send() -> jobs.Published:
+        calls.append(time.monotonic())
+        return answers[len(calls) - 1]
+
+    pub = jobs.EventPublisher(send, lambda: 0, drain=send, send_spacing_s=0.05)
+    assert pub.publish_now() is True
+    assert len(calls) == 3 and (pub.drained, pub.failed, pub.published) == (2, 1, 1)  # the failed batch ends it
+    assert calls[1] - calls[0] >= 0.15 and calls[2] - calls[1] >= 0.05  # a spacing for each send just made
+    stopped = threading.Event()
+    stopped.set()
+    calls.clear()
+    pub2 = jobs.EventPublisher(send, lambda: 0, drain=send, send_spacing_s=0.05)
+    pub2._stop = stopped
+    assert pub2.publish_now() is True and len(calls) == 1 and pub2.drained == 0  # no batch after the stop
+    calls.clear()
+    assert jobs.EventPublisher(send, lambda: 0).publish_now() is True and len(calls) == 1  # no drain given: none run
+
+
+def test_o2_publish_events_says_more_only_for_a_full_batch_the_api_took(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    r.entered(fill=False)
+    api = Api()
+    n = len(r.gw.new_order_events())
+    assert n >= 3 and jobs.EVENT_BATCH == 500
+    api.ok = False
+    assert jobs.publish_events(r.gw, api, limit=2) == jobs.Published(1, more=False, ok=False)  # full, not taken
+    api.ok = True
+    assert jobs.publish_events(r.gw, api, limit=2) == jobs.Published(1, more=True, ok=True)
+    assert len(r.gw.new_order_events()) == n - 2
+    assert jobs.publish_events(r.gw, api, limit=n) == jobs.Published(1, more=False, ok=True)  # the rest: a short batch
+    assert jobs.publish_events(r.gw, api) == jobs.Published(0, more=False, ok=True)  # nothing new: no send
+
+
+# ---- the heartbeat first, the traces, the watcher --------------------------------------------------------------
+def test_o2_a_journal_that_cannot_be_read_still_lets_the_snapshot_and_the_health_document_out(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    r.entered(fill=False)
+    api = Api()
+
+    def torn(limit: int = 500) -> list[dict[str, Any]]:
+        raise OSError("the journal file could not be read")
+
+    monkeypatch.setattr(r.gw, "new_order_events", torn)
+    assert jobs.publish(r.gw, api, "t") == jobs.Published(2, more=False, ok=False)
+    assert [d for d, _ in api.sent] == ["snapshot", "health"]
+
+
+def test_o2_an_event_seen_while_a_publish_is_in_flight_is_published_when_that_one_ends(stop: threading.Event) -> None:
+    seq, calls, release = [0], [], threading.Event()
+
+    def publish() -> jobs.Published:
+        calls.append(seq[0])
+        if len(calls) == 1:
+            release.wait(3)  # the tick's publish, still in the api
+        return jobs.Published(2)
+
+    pub = jobs.EventPublisher(publish, lambda: seq[0], min_interval_s=0.01, send_spacing_s=0.0, check_s=0.005)
+    _start(pub, stop)
+    threading.Thread(target=pub.publish_now, args=("tick",), daemon=True).start()
+    _until(lambda: calls == [0])
+    seq[0] = 1  # an order event lands while that publish is in flight
+    time.sleep(0.1)  # many checks: each finds the publish busy
+    assert calls == [0] and pub.skipped == 0  # the watcher's own waiting is not a skipped tick
+    release.set()
+    _until(lambda: calls == [0, 1], 1.0)  # the event was not marked seen: it gets its publish
+
+
+def test_o2_failed_and_skipped_publishes_and_a_dead_watcher_leave_a_log_line_and_a_count(
+    tmp_path: Path, stop: threading.Event
+) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    api, lines = Api(), []
+    pub = jobs.event_publisher(r.gw, api, "t", lambda event, **kw: lines.append((event, kw)))
+    api.ok = False
+    for _ in range(3):
+        assert pub.publish_now("tick") is True
+    assert lines == [("publish_failed", {})] and (pub.failed, pub.published) == (3, 3)  # one line, not one a try
+    api.ok = True
+    assert pub.publish_now("tick") is True and pub.publish_now("tick") is True
+    assert lines[1:] == [("publish_recovered", {"failed": 3})] and pub.failed == 3
+    api.hang.set()
+    threading.Thread(target=pub.publish_now, args=("tick",), daemon=True).start()
+    _until(api.entered.is_set)
+    assert pub.publish_now("tick") is False and pub.publish_now() is False  # a tick, and the watcher's own try
+    assert lines[2:] == [("publish_skipped", {"source": "tick"})] and pub.skipped == 1
+    api.hang.clear()
+    api.release.set()
+    # the watcher: started by the first tick, started again by a tick that finds it ended
+    done = threading.Event()
+    pub.tick(done)
+    first = pub.thread
+    assert first is not None and first.is_alive() and pub.restarts == 0
+    pub.tick(done)
+    assert pub.thread is first  # alive: left alone
+    done.set()
+    first.join(2.0)
+    assert not first.is_alive()
+    pub.tick(stop)
+    assert pub.thread is not first and pub.thread is not None and pub.thread.is_alive() and pub.restarts == 1
+    assert ("publish_watcher_restarted", {"restarts": 1}) in lines
+
+
+def test_o2_an_error_in_the_watcher_s_own_loop_is_logged_and_the_watcher_goes_on(stop: threading.Event) -> None:
+    seq, lines, calls = [0], [], []
+
+    def read() -> int:
+        if seq[0] == 1:
+            seq[0] = 2
+            raise OSError("the journal's length could not be read")
+        return seq[0]
+
+    def publish() -> jobs.Published:
+        calls.append(seq[0])
+        return jobs.Published(0)
+
+    pub = jobs.EventPublisher(
+        publish, read, log=lambda e, **kw: lines.append((e, kw)), min_interval_s=0.01, check_s=0.005
+    )
+    t = _start(pub, stop)
+    seq[0] = 1
+    _until(lambda: calls == [2])
+    assert t.is_alive() and pub.errors == 1 and lines == [("publish_watcher_error", {"error": "OSError"})]
