@@ -434,6 +434,7 @@ def test_o2_1200_pending_order_events_all_reach_the_api_in_one_publish_and_a_fre
     n = 0
     while len(r.gw.new_order_events(5000)) < 1200:  # refused entries: each leaves its order events in the journal
         n += 1
+        r.beat()  # the loop is long on a busy machine: the engines keep beating, as live ones do
         assert r.submit(r.intent(qty=n, symbol="NOQ")).codes == ["QUOTE_MISSING"]
     pending = len(r.gw.new_order_events(5000))
     r.restart()  # a new process: its publish mark starts over, so every event of the journal is pending again
@@ -850,7 +851,8 @@ def test_o2_a_publish_that_cannot_have_the_gateway_lock_in_half_a_second_skips_t
     took = time.monotonic() - t0
     go.set()
     t.join(2)
-    assert res == jobs.Published(0, False, False) and api.sent == [] and lines == [("publish_lock_busy", {})]
+    assert res == jobs.Published(0, False, False, again=True) and api.sent == []
+    assert lines == [("publish_lock_busy", {})]
     assert jobs.PUBLISH_LOCK_S == 0.5 and 0.4 < took < 2.0
     assert jobs.publish(r.gw, api, "t").ok and r.gw.new_order_events() == []  # the next one sends it all
 
@@ -911,3 +913,47 @@ def test_o2_the_feed_pages_go_out_one_priority_lower_than_every_other_page() -> 
     assert [p for _, p in fired] == [4, 4, 4, 4, 5, 5] and page_priority("ORDER_EVENTS_CONFLICT") == 4
     assert len(FEED_PAGES) == 4 and "ORDER_EVENT_AHEAD_OF_CLOCK" in FEED_PAGES
     assert all("order_event" in m for m, p in fired if p == 4)
+
+
+def test_o2_a_beat_skipped_for_a_busy_lock_is_run_again_within_a_second_for_an_event_and_for_a_tick(
+    tmp_path: Path, stop: threading.Event
+) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    api = Api()
+    pub, _ = _fast(r, api, stop)
+    _until(lambda: pub.thread is not None and pub.thread.is_alive())
+    held, go = threading.Event(), threading.Event()
+
+    def poll() -> None:  # one order step, then the lock stays held past the publish's half second
+        with r.gw.lock:
+            r.entered(fill=False)
+            held.set()
+            go.wait(5)
+
+    t = threading.Thread(target=poll, daemon=True)
+    t.start()
+    assert held.wait(3)
+    _until(lambda: pub._owed, 3.0)  # the event's publish found the lock busy
+    assert api.sent == []
+    go.set()
+    t.join(3)
+    took = _until(lambda: "broker_response" in api.events(), 2.0)  # no further event, and no tick
+    assert took < 2.0 and [d for d, _ in api.sent][:2] == ["snapshot", "health"] and not pub._owed
+    n = len(api.sent)
+    held.clear()
+    go.clear()
+
+    def hold() -> None:
+        with r.gw.lock:
+            held.set()
+            go.wait(5)
+
+    t = threading.Thread(target=hold, daemon=True)
+    t.start()
+    assert held.wait(3)
+    assert pub.publish_now("tick") is True and pub._owed and len(api.sent) == n  # the tick's beat, skipped
+    go.set()
+    t.join(3)
+    _until(lambda: len(api.sent) >= n + 2, 2.0)
+    assert [d for d, _ in api.sent][n : n + 2] == ["snapshot", "health"]

@@ -1489,7 +1489,7 @@ BREAKS += [
         "jobs.py",
         "a grown journal publishes nothing",
         (
-            "                if now == seen:\n                    continue",
+            "                if now == seen and not self._owed:\n                    continue",
             "                if True:\n                    continue",
         ),
     ),
@@ -1556,7 +1556,7 @@ BREAKS += [
         "jobs.py",
         "the snapshot and the health document are built without the gateway lock",
         (
-            '        if not gw.lock.acquire(timeout=PUBLISH_LOCK_S):\n            log("publish_lock_busy")\n            return Published(0, False, False)\n        try:\n            snap, health = gw.snapshot_doc(), gw.health_doc(version)\n        finally:\n            gw.lock.release()\n',
+            '        if not gw.lock.acquire(timeout=PUBLISH_LOCK_S):\n            log("publish_lock_busy")\n            return Published(0, False, False, again=True)\n        try:\n            snap, health = gw.snapshot_doc(), gw.health_doc(version)\n        finally:\n            gw.lock.release()\n',
             "        snap, health = gw.snapshot_doc(), gw.health_doc(version)\n",
         ),
     ),
@@ -1906,6 +1906,20 @@ BREAKS += [
         "gateway.py",
         "a feed page goes out at priority 5",
         ("    return 4 if code in FEED_PAGES else 5", "    return 5"),
+    ),
+    b(
+        "O2",
+        "unit/test_event_publish.py::test_o2_a_beat_skipped_for_a_busy_lock_is_run_again_within_a_second_for_an_event_and_for_a_tick",
+        "jobs.py",
+        "a beat skipped for a busy lock is not owed",
+        ("            self._owed = res.again\n", "            self._owed = False\n"),
+    ),
+    b(
+        "O2",
+        "unit/test_event_publish.py::test_o2_a_beat_skipped_for_a_busy_lock_is_run_again_within_a_second_for_an_event_and_for_a_tick",
+        "jobs.py",
+        "an owed beat is not run until the journal grows",
+        ("                if now == seen and not self._owed:", "                if now == seen:"),
     ),
     b(
         "CANARY",

@@ -385,6 +385,7 @@ O2, a publish after an order or fill event (`jobs.EventPublisher`; unit/test_eve
 - `test_o2_after_a_refusal_the_batch_grows_back_as_batches_are_taken`
 - `test_o2_the_api_client_reports_a_409_and_a_422_on_order_events_and_still_counts_a_409_on_a_snapshot`
 - `test_o2_the_feed_pages_go_out_one_priority_lower_than_every_other_page`
+- `test_o2_a_beat_skipped_for_a_busy_lock_is_run_again_within_a_second_for_an_event_and_for_a_tick`
 
 Documentation drift: `test_every_test_named_in_docs_tests_md_exists` (unit/test_readiness.py). Its guard is this
 file, not src/, so `scripts/red_green.py` cannot break it: it was shown red by hand by adding back the removed E8 name

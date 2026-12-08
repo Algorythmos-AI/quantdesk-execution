@@ -199,6 +199,7 @@ class Published(NamedTuple):
     sends: int  # signed sends made
     more: bool = False  # the order events sent were a full batch the api took: more are waiting
     ok: bool = True  # the api took every send, and the journal could be read
+    again: bool = False  # nothing was built: the gateway lock was busy, and the beat is still owed
 
 
 def _no_log(event: str, **fields: Any) -> None:
@@ -219,7 +220,7 @@ def publish(gw: Gateway, api: Any, version: str, log: Callable[..., None] = _no_
         # kept waiting behind it (the next event or the next tick sends the documents)
         if not gw.lock.acquire(timeout=PUBLISH_LOCK_S):
             log("publish_lock_busy")
-            return Published(0, False, False)
+            return Published(0, False, False, again=True)
         try:
             snap, health = gw.snapshot_doc(), gw.health_doc(version)
         finally:
@@ -394,6 +395,7 @@ class EventPublisher:
         self._last_sends = 0
         self._failing = False
         self._tick_missed = False
+        self._owed = False
         self.thread: threading.Thread | None = None
         self.published = 0  # publishes run, by the tick or by an event
         self.failed = 0  # publishes, or batches of a drain, the api did not take whole
@@ -409,6 +411,10 @@ class EventPublisher:
         except Exception:  # noqa: BLE001 — publishing never takes anything else down
             res = Published(0, False, False)
         self._last_sends = res.sends
+        if send is self._publish:
+            # a beat skipped because the gateway lock was busy is owed: the watching thread runs it again at its
+            # next look (every `check_s`), whether an event or the 60 s tick asked for it
+            self._owed = res.again
         if not res.ok:
             self.failed += 1
             if not self._failing:
@@ -475,7 +481,7 @@ class EventPublisher:
         while not stop.wait(self.check_s):
             try:
                 now = self._seq()
-                if now == seen:
+                if now == seen and not self._owed:
                     continue
                 if self.publish_now():
                     seen = now  # read before the publish: an event that lands during it is published next time
