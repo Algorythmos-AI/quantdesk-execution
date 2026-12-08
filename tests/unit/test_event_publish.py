@@ -5,6 +5,7 @@ run it on real threads with short waits, against an api double that records, ref
 
 from __future__ import annotations
 
+import datetime as dt
 import itertools
 import threading
 import time
@@ -15,6 +16,9 @@ import httpx
 import pytest
 from pydantic import SecretStr
 from quantdesk_core import ledger
+from quantdesk_core.alerts import PageLostError, Pager
+from quantdesk_core.ids import canonical_json
+from quantdesk_core.publish import KEY_HEADER, SIG_HEADER, TS_HEADER, sign
 
 from doubles.rig import Rig
 from quantdesk_execution import __main__ as cli
@@ -22,6 +26,7 @@ from quantdesk_execution import jobs, runtime
 from quantdesk_execution.api_client import ApiClient, EventsAnswer
 from quantdesk_execution.broker.stream import TradeUpdate
 from quantdesk_execution.gateway import FEED_PAGES, page_priority
+from quantdesk_execution.outbox import journal as journal_mod
 
 
 class Api:
@@ -748,8 +753,9 @@ def test_o2_an_order_event_the_api_calls_invalid_is_passed_over_alone_after_thre
     assert [int(e["seq"]) for e in r.gw.new_order_events(5000)] == seqs[5:] and r.gw.feed.tries == 1
     assert jobs.publish_events(r.gw, api, log=log) == jobs.Published(1, False, False)  # the second: still held
     assert "ORDER_EVENT_SKIPPED" not in r.pages and r.gw.feed.tries == 2
-    last = _drain(r, api, log)  # the third: passed over, and the events after it go at once
-    assert last[0] == jobs.Published(1, True, False) and all(x.ok for x in last[1:]) and len(last) > 1
+    last = _drain(r, api, log)  # the third: the event after it is sent alone and taken, so it is passed over
+    assert last[0] == jobs.Published(2, True, False) and all(x.ok for x in last[1:]) and len(last) > 1
+    assert api.refused[-1] == [bad] and api.sent[-len(last)][1] == [_journalled(r)[seqs.index(bad) + 1 - len(seqs)]]
     assert r.gw.new_order_events() == [] and r.gw.feed == type(r.gw.feed)()
     stored = [e["seq"] for d, b in api.sent if d == "order_events" for e in b]
     assert stored == [s for s in seqs if s != bad]  # only that one event is missing, and the order is kept
@@ -763,7 +769,7 @@ def test_o2_a_refusal_that_is_not_about_the_event_itself_is_never_passed_over(tm
     r = Rig(tmp_path)
     seqs = _pending(r, 3)
     api = Api()
-    api.refuse = lambda ev: EventsAnswer(422, code)
+    api.refuse = lambda ev: EventsAnswer(422, code) if seqs[0] in [e["seq"] for e in ev] else None  # the others: fine
     for _ in range(jobs.EVENT_SKIP_AFTER * 3):
         _drain(r, api, jobs._no_log)
     assert [int(e["seq"]) for e in r.gw.new_order_events(5000)] == seqs and api.sent == []
@@ -799,22 +805,53 @@ def test_o2_an_event_ahead_of_the_api_s_clock_is_set_aside_paged_and_sent_again_
     assert jobs.publish(r.gw, api, "t", log).sends == 2
 
 
-def test_o2_an_event_set_aside_that_is_then_refused_for_another_reason_is_dropped_and_paged(tmp_path: Path) -> None:
+def test_o2_an_event_set_aside_that_is_then_refused_for_another_reason_is_held_and_paged_never_dropped(
+    tmp_path: Path,
+) -> None:
     r = Rig(tmp_path)
     seqs = _pending(r, 2)
     api, lines, code = Api(), [], ["AHEAD_OF_CLOCK"]
     api.refuse = lambda ev: EventsAnswer(422, code[0]) if seqs[0] in [e["seq"] for e in ev] else None
-    _drain(r, api, lambda e, **f: lines.append((e, f)))
+
+    def log(event: str, **f: Any) -> None:
+        lines.append((event, f))
+
+    _drain(r, api, log)
     assert len(r.gw.feed.aside) == 1
+    kept = r.gw.feed.aside[0]
     api.ok = False
-    code[0] = ""
     api.refuse = lambda ev: EventsAnswer(None)
-    assert jobs.publish(r.gw, api, "t").sends == 3 and len(r.gw.feed.aside) == 1  # no answer: kept
+    assert jobs.publish(r.gw, api, "t").sends == 3 and r.gw.feed.aside == [kept]  # no answer: kept
     api.ok = True
-    api.refuse = lambda ev: EventsAnswer(422, "INVALID")
-    assert jobs.publish(r.gw, api, "t", lambda e, **f: lines.append((e, f))).sends == 3
-    assert r.gw.feed.aside == [] and r.pages.count("ORDER_EVENT_SKIPPED") == 1
-    assert ("order_event_skipped", {"seq": seqs[0], "status": 422, "code": "INVALID"}) in lines
+    for answer in (EventsAnswer(422, "INVALID"), EventsAnswer(422, "UNKNOWN_ENGINE"), EventsAnswer(409, "")):
+        api.refuse = lambda ev, answer=answer: answer
+        for _ in range(jobs.EVENT_SKIP_AFTER + 2):  # however often: an event set aside is never dropped
+            assert jobs.publish(r.gw, api, "t", log).sends == 3 and r.gw.feed.aside == [kept]
+    assert "ORDER_EVENT_SKIPPED" not in r.pages and not [x for x in lines if x[0] == "order_event_skipped"]
+    assert r.pages.count("ORDER_EVENTS_REFUSED") == 1 and r.pages.count("ORDER_EVENTS_CONFLICT") == 1
+    held = [x for x in lines if x[0] == "order_event_set_aside_refused"]
+    assert held == [("order_event_set_aside_refused", {"seq": seqs[0], "status": 422, "code": "INVALID"})]  # once
+    api.refuse = None  # the api's side is put right: it is delivered, late
+    assert jobs.publish(r.gw, api, "t", log).sends == 3 and r.gw.feed.aside == [] and api.sent[-1][1] == [kept]
+    assert ("order_event_delivered_late", {"seq": seqs[0], "aside": 0}) in lines
+    assert r.gw.feed == type(r.gw.feed)()
+
+
+def test_o2_an_event_set_aside_and_refused_goes_behind_the_others_set_aside(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    api = Api()
+    a, b, c = {"seq": 1}, {"seq": 2}, {"seq": 3}
+    r.gw.feed.aside = [a, b, c]
+    api.refuse = lambda ev: EventsAnswer(422, "INVALID") if ev == [a] else None
+    assert jobs._send_aside(r.gw, api, jobs._no_log) == 1 and r.gw.feed.aside == [b, c, a]  # the others get their turn
+    assert jobs._send_aside(r.gw, api, jobs._no_log) == 1 and r.gw.feed.aside == [c, a]
+    api.refuse = lambda ev: EventsAnswer(422, "AHEAD_OF_CLOCK")
+    assert jobs._send_aside(r.gw, api, jobs._no_log) == 1 and r.gw.feed.aside == [c, a]  # still ahead: its place kept
+    api.refuse = lambda ev: EventsAnswer(500, "")
+    assert jobs._send_aside(r.gw, api, jobs._no_log) == 1 and r.gw.feed.aside == [c, a]
+    assert r.pages == ["ORDER_EVENTS_REFUSED"]
+    r.gw.feed.aside = []
+    assert jobs._send_aside(r.gw, api, jobs._no_log) == 0
 
 
 def test_o2_with_the_set_aside_full_an_event_ahead_of_the_clock_is_held_and_paged(tmp_path: Path) -> None:
@@ -910,8 +947,10 @@ def test_o2_the_feed_pages_go_out_one_priority_lower_than_every_other_page() -> 
 
     for code in [*sorted(FEED_PAGES), "STOP_MISSING", "DNE_SWEEP_FAILED"]:
         runtime.fire(P(), "k", code)  # type: ignore[arg-type]
-    assert [p for _, p in fired] == [4, 4, 4, 4, 5, 5] and page_priority("ORDER_EVENTS_CONFLICT") == 4
-    assert len(FEED_PAGES) == 4 and "ORDER_EVENT_AHEAD_OF_CLOCK" in FEED_PAGES
+    assert [p for _, p in fired] == [4, 4, 4, 4, 4, 5, 5] and page_priority("ORDER_EVENTS_CONFLICT") == 4
+    assert (
+        len(FEED_PAGES) == 5 and "ORDER_EVENT_AHEAD_OF_CLOCK" in FEED_PAGES and "ORDER_EVENTS_UNDELIVERED" in FEED_PAGES
+    )
     assert all("order_event" in m for m, p in fired if p == 4)
 
 
@@ -957,3 +996,401 @@ def test_o2_a_beat_skipped_for_a_busy_lock_is_run_again_within_a_second_for_an_e
     t.join(3)
     _until(lambda: len(api.sent) >= n + 2, 4.0)  # once the debounce of the publish just made is over
     assert [d for d, _ in api.sent][n : n + 2] == ["snapshot", "health"]
+
+
+# ---- the journal is read a part at a time, and an event is marked by its journal line -----------------------------
+def _file_reads(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """The bytes each read of the journal file takes from now on (every read goes through `journal.chained`)."""
+    seen: list[int] = []
+    real = journal_mod.chained
+
+    def spy(data: bytes, prev: str) -> Any:
+        seen.append(len(data))
+        return real(data, prev)
+
+    monkeypatch.setattr(journal_mod, "chained", spy)
+    return seen
+
+
+def _journalled(r: Rig) -> list[dict[str, Any]]:
+    return [
+        {k: v for k, v in x.items() if k != ledger.CHAIN_KEY}
+        for x in r.journal.records()
+        if x.get("schema") == "quantdesk/order_event@1"
+    ]
+
+
+def _stored(api: Api) -> list[dict[str, Any]]:
+    return [e for d, b in api.sent if d == "order_events" for e in b]
+
+
+def test_o2_the_publish_reads_only_the_journal_s_new_lines_and_does_not_open_it_when_it_has_not_grown(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    r = Rig(tmp_path)
+    _pending(r, 5)
+    r.restart()
+    seen, api = _file_reads(monkeypatch), Api()
+    size = r.journal.path.stat().st_size
+    assert jobs.publish_events(r.gw, api) == jobs.Published(1, False, True)
+    assert seen == [size]  # the first read after a start is of the whole file, once
+    for _ in range(3):
+        assert jobs.publish_events(r.gw, api) == jobs.Published(0)
+    assert seen == [size]  # nothing was journalled since: the file is not opened at all
+    assert r.submit(r.intent(qty=77, symbol="NOQ")).status == "refused"  # a refusal leaves its order events
+    grown = r.journal.path.stat().st_size
+    assert grown > size and jobs.publish_events(r.gw, api) == jobs.Published(1, False, True)
+    assert seen == [size, grown - size]  # the new lines only, however long the journal is
+    assert _stored(api) == _journalled(r)
+
+
+def test_o2_a_drain_in_many_batches_reads_the_journal_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    r = Rig(tmp_path)
+    _pending(r, 30)
+    r.restart()
+    seen, api = _file_reads(monkeypatch), Api()
+    steps = 0
+    while jobs.publish_events(r.gw, api, limit=4).more:
+        steps += 1
+    assert steps >= 7 and len(seen) == 1 and _stored(api) == _journalled(r)
+
+
+def test_o2_after_a_restart_the_journal_is_read_in_parts_no_longer_than_the_cap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    r = Rig(tmp_path)
+    _pending(r, 12)
+    r.restart()
+    data = r.journal.path.read_bytes()
+    cap = max(len(x) for x in data.split(b"\n")) + 1
+    r.gw._tail.cap = cap
+    seen, api = _file_reads(monkeypatch), Api()
+    first = r.gw.new_order_events(2)
+    assert first == _journalled(r)[:2] and seen and max(seen) <= cap and sum(seen) < len(data)  # not the whole file
+    while jobs.publish_events(r.gw, api, limit=3).more:
+        pass
+    assert _stored(api) == _journalled(r) and max(seen) <= cap and len(seen) > 12
+
+
+def test_o2_order_events_that_share_one_seq_in_the_journal_are_each_sent_and_none_is_passed_by_the_mark(
+    tmp_path: Path,
+) -> None:
+    r = Rig(tmp_path)
+    _pending(r, 3)
+    base = r.gw.new_order_events(5000)[0]
+    for i in range(3):  # as a journal outage left them: three order events written with one seq
+        r.journal.append({**base, "seq": 4242, "raw": f"n{i}"})
+    assert r.submit(r.intent(qty=78, symbol="NOQ")).codes == ["QUOTE_MISSING"]
+    r.restart()
+    api = Api()
+    assert len(_journalled(r)) > 6
+    while jobs.publish_events(r.gw, api, limit=1).more:
+        pass
+    assert [e["raw"] for e in _stored(api) if e["seq"] == 4242] == ["n0", "n1", "n2"]
+    assert _stored(api) == _journalled(r) and r.gw.new_order_events() == []
+
+
+class _Keyed(Api):
+    """The api's rule for one order event: its key is (engine, intent_id, seq); the same key with another body is a
+    conflict and nothing of the batch is stored."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.held: dict[tuple[str, str, int], dict[str, Any]] = {}
+
+    def ingest_events(self, events: Any) -> EventsAnswer:
+        keys = [(e["engine"], e["intent_id"], e["seq"]) for e in events]
+        if len(set(keys)) != len(keys) or any(self.held.get(k, e) != e for k, e in zip(keys, events, strict=True)):
+            self.refused.append([e["seq"] for e in events])
+            return EventsAnswer(409, "")
+        self.held.update(zip(keys, events, strict=True))
+        return super().ingest_events(events)
+
+
+def test_o2_the_order_events_of_a_journal_outage_reach_the_api_each_under_its_own_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    r.entered()
+    real = ledger.append
+
+    def boom(path: Path, rec: object) -> str:
+        raise ledger.LedgerWriteError("write failed (OSError)")
+
+    monkeypatch.setattr(ledger, "append", boom)
+    r.fill_sells_when_sleeping("ABC")
+    assert r.submit(r.intent("exit", qty=10, limit=19.95, stop=None)).status == "accepted"
+    waiting = [d for d in r.journal.backlog if d["schema"] == "quantdesk/order_event@1"]
+    keys = [(d["engine"], d["intent_id"], d["seq"]) for d in waiting]
+    assert len(waiting) >= 2 and len(set(keys)) < len(keys)  # the outage's records were built with one seq
+    monkeypatch.setattr(ledger, "append", real)
+    assert r.journal.try_recover() is True
+    api = _Keyed()
+    for limit in (1, 500):
+        while jobs.publish_events(r.gw, api, limit=limit).more:
+            pass
+    assert api.refused == [] and "ORDER_EVENTS_CONFLICT" not in r.pages
+    assert _stored(api) == _journalled(r) and len(api.held) == len(_journalled(r)) and r.gw.new_order_events() == []
+
+
+def test_o2_a_journal_whose_new_part_breaks_the_chain_stops_the_feed_and_not_the_heartbeat(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    _pending(r, 3)
+    api = Api()
+    assert jobs.publish_events(r.gw, api).ok
+    with r.journal.path.open("ab") as fh:
+        fh.write(b'{"schema":"quantdesk/order_event@1","seq":1}\n')  # not written by the ledger: no chain
+    assert r.submit(r.intent(qty=79, symbol="NOQ")).codes  # the journal's seq moves, or the write fails closed
+    r.gw.j.seq += 1
+    n = len(_stored(api))
+    for _ in range(3):
+        assert jobs.publish_events(r.gw, api) == jobs.Published(0, False, False)  # refused each time, nothing sent
+    assert len(_stored(api)) == n
+    assert jobs.publish(r.gw, api, "t") == jobs.Published(2, False, False)  # the snapshot and the health go out
+
+
+# ---- a refusal of every event is never read as one bad event; a batch too large; a feed that stays held ----------
+def test_o2_when_the_api_calls_every_order_event_invalid_none_is_passed_over(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    seqs = _pending(r, 4)
+    api, lines = Api(), []
+    api.refuse = lambda ev: EventsAnswer(422, "INVALID")  # the api's contract and the gateway's differ: every event
+    for _ in range(jobs.EVENT_SKIP_AFTER * 4):
+        res = _drain(r, api, lambda e, **f: lines.append((e, f)))
+    assert [int(e["seq"]) for e in r.gw.new_order_events(5000)] == seqs and api.sent == []  # all still waiting
+    assert "ORDER_EVENT_SKIPPED" not in r.pages and not [x for x in lines if x[0] == "order_event_skipped"]
+    assert r.pages.count("ORDER_EVENTS_REFUSED") == 1 and r.gw.feed.tries >= jobs.EVENT_SKIP_AFTER
+    assert res[-1] == jobs.Published(2, False, False)  # the first alone, then the one after it alone: both refused
+    assert api.refused[-2:] == [[seqs[0]], [seqs[1]]]
+    api.refuse = None
+    assert all(x.ok for x in _drain(r, api, jobs._no_log)) and _stored(api) == _journalled(r)
+
+
+def test_o2_an_invalid_order_event_with_none_after_it_is_held_until_a_later_one_is_taken(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    seqs = _pending(r, 4)
+    bad = seqs[-1]
+    api = Api()
+    api.refuse = lambda ev: EventsAnswer(422, "INVALID") if bad in [e["seq"] for e in ev] else None
+    for _ in range(jobs.EVENT_SKIP_AFTER + 3):
+        res = _drain(r, api, jobs._no_log)
+    assert res[-1] == jobs.Published(1, False, False)  # nothing after it to ask the api about: one send, held
+    assert [int(e["seq"]) for e in r.gw.new_order_events(5000)] == [bad] and "ORDER_EVENT_SKIPPED" not in r.pages
+    assert r.submit(r.intent(qty=80, symbol="NOQ")).codes == ["QUOTE_MISSING"]  # a later event is journalled
+    api.ok = False  # and gets no answer: still held
+    assert jobs.publish_events(r.gw, api) == jobs.Published(2, False, False) and "ORDER_EVENT_SKIPPED" not in r.pages
+    assert int(r.gw.new_order_events(1)[0]["seq"]) == bad
+
+    def boom(ev: Any) -> EventsAnswer:
+        if bad in [e["seq"] for e in ev]:
+            return EventsAnswer(422, "INVALID")
+        raise OSError("no route")
+
+    api.ok, api.refuse = True, boom  # the send of the one after it fails: still held, and nothing is raised
+    assert jobs.publish_events(r.gw, api) == jobs.Published(2, False, False) and "ORDER_EVENT_SKIPPED" not in r.pages
+    api.refuse = lambda ev: EventsAnswer(422, "INVALID") if bad in [e["seq"] for e in ev] else None
+    res = _drain(r, api, jobs._no_log)
+    assert res[0] == jobs.Published(2, True, False) and r.pages.count("ORDER_EVENT_SKIPPED") == 1
+    once = [e for i, e in enumerate(_stored(api)) if e not in _stored(api)[:i]]  # one was sent before, unanswered
+    assert r.gw.new_order_events() == [] and once == [e for e in _journalled(r) if e["seq"] != bad]
+
+
+def test_o2_a_batch_the_api_calls_too_large_is_halved_without_a_page(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    n = len(_pending(r, 12))
+    api, lines = Api(), []
+    api.refuse = lambda ev: EventsAnswer(413, "TOO_LARGE") if len(ev) > 3 else None
+    res = _drain(r, api, lambda e, **f: lines.append((e, f)))
+    assert [len(x) for x in api.refused][:2] == [n, n // 2] and res[-1].ok and r.gw.new_order_events() == []
+    assert r.pages == [] and _stored(api) == _journalled(r)
+    assert ("order_events_refused", {"status": 413, "code": "TOO_LARGE", "first_seq": 1, "events": n}) in [
+        (e, {**f, "first_seq": 1}) for e, f in lines
+    ]
+    _pending(r, 1)
+    api.refuse = lambda ev: EventsAnswer(413, "TOO_LARGE")  # one event alone is too large: held, and paged
+    for _ in range(4):
+        _drain(r, api, jobs._no_log)
+    assert r.pages == ["ORDER_EVENTS_REFUSED"] and r.gw.new_order_events() != [] and r.gw.feed.limit == 1
+
+
+@pytest.mark.parametrize("status", [401, 403, 503])
+def test_o2_an_api_that_answers_no_access_or_unavailable_is_paged_at_once(tmp_path: Path, status: int) -> None:
+    r = Rig(tmp_path)
+    seqs = _pending(r, 3)
+    api, lines = Api(), []
+    api.refuse = lambda ev: EventsAnswer(status, "")
+    for _ in range(3):
+        assert jobs.publish_events(r.gw, api, log=lambda e, **f: lines.append((e, f))) == jobs.Published(
+            1, False, False
+        )
+    assert r.pages == ["ORDER_EVENTS_UNDELIVERED"]
+    assert lines == [("order_events_undelivered", {"status": status, "waited_s": 0})]  # one line, not one a try
+    assert [int(e["seq"]) for e in r.gw.new_order_events(5000)] == seqs and r.gw.feed.limit is None  # not halved
+
+
+@pytest.mark.parametrize("answer", [EventsAnswer(None), EventsAnswer(500, ""), EventsAnswer(409, ""), None])
+def test_o2_order_events_held_for_ten_minutes_are_paged(tmp_path: Path, answer: EventsAnswer | None) -> None:
+    r = Rig(tmp_path)
+    _pending(r, 1)
+    api, lines = Api(), []
+
+    def refuse(ev: Any) -> EventsAnswer:
+        if answer is None:
+            raise OSError("no route")
+        return answer
+
+    api.refuse = refuse
+    assert jobs.EVENT_HOLD_PAGE_S == 600.0
+
+    def log(e: str, **f: Any) -> None:
+        lines.append((e, f))
+
+    jobs.publish_events(r.gw, api, log=log)
+    r.clock.t += dt.timedelta(seconds=599)
+    jobs.publish_events(r.gw, api, log=log)
+    assert "ORDER_EVENTS_UNDELIVERED" not in r.pages
+    r.clock.t += dt.timedelta(seconds=1)
+    jobs.publish_events(r.gw, api, log=log)
+    jobs.publish_events(r.gw, api, log=log)
+    assert r.pages.count("ORDER_EVENTS_UNDELIVERED") == 1
+    told = [x for x in lines if x[0] == "order_events_undelivered"]
+    assert told == [("order_events_undelivered", {"status": answer.status if answer else None, "waited_s": 600})]
+    api.refuse = None  # taken: the wait starts over
+    assert all(x.ok for x in _drain(r, api, jobs._no_log))
+    assert jobs.publish_events(r.gw, api) == jobs.Published(0) and r.gw.feed == type(r.gw.feed)()
+    _pending(r, 1)
+    api.refuse = refuse
+    r.clock.t += dt.timedelta(seconds=3600)
+    jobs.publish_events(r.gw, api, log=log)
+    r.clock.t += dt.timedelta(seconds=599)
+    jobs.publish_events(r.gw, api, log=log)
+    assert len([x for x in lines if x[0] == "order_events_undelivered"]) == 1  # counted from the new hold's start
+
+
+def test_o2_a_busy_gateway_lock_is_logged_when_it_becomes_busy_and_when_it_clears(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    api, lines = Api(), []
+
+    def log(e: str, **f: Any) -> None:
+        lines.append((e, f))
+
+    assert jobs.publish(r.gw, api, "t", log).ok and lines == []  # free from the start: no line
+    held, go = threading.Event(), threading.Event()
+
+    def poll() -> None:
+        with r.gw.lock:
+            held.set()
+            go.wait(10)
+
+    t = threading.Thread(target=poll, daemon=True)
+    t.start()
+    assert held.wait(2)
+    for _ in range(3):
+        assert jobs.publish(r.gw, api, "t", log).again
+    assert lines == [("publish_lock_busy", {})]  # one line for the three beats skipped
+    go.set()
+    t.join(2)
+    assert jobs.publish(r.gw, api, "t", log).ok and jobs.publish(r.gw, api, "t", log).ok
+    assert lines == [("publish_lock_busy", {}), ("publish_lock_free", {})]
+
+
+# ---- a lost page is never swallowed by the page fired after it ---------------------------------------------------
+class _LosingAlerts:
+    """core's Alerts, as a Pager uses it: a priority-5 page can be neither sent nor spooled; others go through."""
+
+    def __init__(self) -> None:
+        self.fired: list[tuple[str, int]] = []
+
+    def fire(self, key: str, title: str, message: str, priority: int) -> bool:
+        self.fired.append((message, priority))
+        if priority == 5:
+            raise PageLostError
+        return True
+
+    def resolve(self, key: str, title: str, message: str) -> bool:
+        return True
+
+
+@pytest.mark.parametrize("after", ["feed_page", "resolve"])
+def test_o2_a_lost_page_still_turns_entries_off_when_another_page_was_fired_after_it(
+    tmp_path: Path, after: str
+) -> None:
+    alerts = _LosingAlerts()
+    pager = Pager(alerts)  # type: ignore[arg-type]
+    lines: list[tuple[str, dict[str, Any]]] = []
+    pages = runtime.Pages(pager, lambda code: code, lambda e, **f: lines.append((e, f)))
+    r = Rig(tmp_path)
+    r.arm()
+    r.gw.pager_check = pages.check
+    pages.page("STOP_MISSING")  # priority 5: lost in the pager's thread
+    _until(lambda: pager.lost == 1)
+    if after == "feed_page":
+        pages.page("ORDER_EVENTS_REFUSED")  # the next call into the pager is handed the loss, once
+    else:
+        pages.resolve("STOP_MISSING")  # never raises into the gateway
+    assert lines[-1] == ("page_lost", {"code": "STOP_MISSING" if after == "resolve" else "ORDER_EVENTS_REFUSED"})
+    pager.check()  # the pager itself no longer holds it: only `pages` can still tell the gateway
+    res = r.submit(r.intent())
+    assert res.status == "refused" and res.codes[0] == "PAGE_LOST"  # the entry gate hears of it
+    assert "PAGE_LOST" not in r.submit(r.intent(qty=2)).codes  # told once, as the pager's own check is
+    pager.close(2.0)
+
+
+def test_o2_pages_without_a_pager_only_log_and_with_one_fire_and_resolve_under_the_page_s_key() -> None:
+    lines: list[tuple[str, dict[str, Any]]] = []
+    none = runtime.Pages(None, lambda code: "k-" + code, lambda e, **f: lines.append((e, f)))
+    none.page("STOP_MISSING")
+    none.resolve("STOP_MISSING")
+    none.check()
+    assert lines == [("page", {"code": "STOP_MISSING"}), ("resolved", {"code": "STOP_MISSING"})]
+    calls: list[tuple[Any, ...]] = []
+
+    class P:
+        def fire(self, *a: Any) -> None:
+            calls.append(("fire", *a))
+
+        def resolve(self, *a: Any) -> None:
+            calls.append(("resolve", *a))
+
+        def check(self) -> None:
+            calls.append(("check",))
+
+    pages = runtime.Pages(P(), lambda code: "k-" + code, lambda e, **f: None)  # type: ignore[arg-type]
+    pages.page("ORDER_EVENT_SKIPPED")
+    pages.page("STOP_MISSING")
+    pages.resolve("STOP_MISSING")
+    pages.check()
+    assert calls == [
+        ("fire", "k-ORDER_EVENT_SKIPPED", "QD execution", "execution: order_event_skipped", 4),
+        ("fire", "k-STOP_MISSING", "QD execution", "execution: stop_missing", 5),
+        ("resolve", "k-STOP_MISSING", "QD execution", "execution: stop_missing cleared"),
+        ("check",),
+    ]
+
+
+def test_o2_a_post_to_the_api_is_the_canonical_body_signed_as_sent_at_the_document_s_path() -> None:
+    seen: list[httpx.Request] = []
+    down = [False]
+
+    def h(req: httpx.Request) -> httpx.Response:
+        if down[0]:
+            raise httpx.ReadTimeout("slow")
+        seen.append(req)
+        return httpx.Response(200, json={"status": "stored"})
+
+    key = SecretStr("k" * 32)
+    c = ApiClient("http://api:8000", "gateway-1", key, transport=httpx.MockTransport(h), clock=lambda: 1765000000)
+    body = [{"seq": 2, "event": "sent", "b": None}, {"a": 1}]
+    assert c.ingest_events(body) == EventsAnswer(200) and c.ingest("snapshot", {"z": 1, "a": [2]}) is True
+    first, second = seen
+    assert (first.method, first.url.path, second.url.path) == ("POST", "/ingest/order_events", "/ingest/snapshot")
+    assert first.content == canonical_json(body).encode() and second.content == b'{"a":[2],"z":1}'
+    assert first.headers["content-type"] == "application/json" and first.headers[KEY_HEADER] == "gateway-1"
+    assert first.headers[TS_HEADER] == "1765000000" and second.headers[TS_HEADER] == "1765000001"  # a second each
+    assert first.headers[SIG_HEADER] == sign(first.content, key, 1765000000)  # over the bytes sent, at that second
+    assert second.headers[SIG_HEADER] == sign(second.content, key, 1765000001)
+    down[0] = True
+    assert c._post("health", {"a": 1}) is None and c.ingest("health", {"a": 1}) is False  # no answer: never raised
+    assert c.ingest_events(body) == EventsAnswer(None)

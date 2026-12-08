@@ -21,6 +21,7 @@ from __future__ import annotations
 import collections
 import contextlib
 import datetime as dt
+import itertools
 import json
 import re
 import threading
@@ -54,7 +55,7 @@ from quantdesk_execution.lease.lease import Lease
 from quantdesk_execution.oms.manager import OMS, QuoteSource
 from quantdesk_execution.oms.sender import EntryJournalRefused
 from quantdesk_execution.oms.trades import Trade
-from quantdesk_execution.outbox.journal import Journal, JournalError, order_event, p95
+from quantdesk_execution.outbox.journal import Journal, JournalError, Tail, order_event, p95
 from quantdesk_execution.outbox.machine import S
 from quantdesk_execution.protect.orders import collared_sell_price
 from quantdesk_execution.protect.stocks import entry_request
@@ -117,7 +118,13 @@ class MarketView(Protocol):
 # gateway (4, core's default): a priority-5 page that can be neither sent nor spooled turns entries off, and a feed
 # page must never do that.
 FEED_PAGES: Final = frozenset(
-    {"ORDER_EVENTS_CONFLICT", "ORDER_EVENTS_REFUSED", "ORDER_EVENT_SKIPPED", "ORDER_EVENT_AHEAD_OF_CLOCK"}
+    {
+        "ORDER_EVENTS_CONFLICT",
+        "ORDER_EVENTS_REFUSED",
+        "ORDER_EVENTS_UNDELIVERED",
+        "ORDER_EVENT_SKIPPED",
+        "ORDER_EVENT_AHEAD_OF_CLOCK",
+    }
 )
 
 
@@ -127,15 +134,24 @@ def page_priority(code: str) -> int:
 
 @dataclass
 class EventFeed:
-    """What `jobs.publish_events` remembers between sends: the batch size after a refused batch (None: full), the
-    refusals in a row of one event sent alone, and the events set aside because the api called them ahead of its
-    clock (sent again, one at each publish, until it takes them). In memory only: after a restart the feed starts
-    again from the journal's first event."""
+    """What `jobs.publish` remembers between sends. In memory only: after a restart the feed starts again from the
+    journal's first event (the api answers a duplicate as taken).
+
+      * `limit`: the batch size after a refused batch (None: full).
+      * `held`, `tries`: the event last refused when sent alone, and its refusals in a row.
+      * `aside`: the events set aside because the api called them ahead of its clock, sent again one at each
+        publish until it takes them; `aside_told`: those of them it then refused for another reason (logged once).
+      * `since`, `told`: when the events waiting now were first not taken, and whether that wait was logged.
+      * `lock_busy`: the last publish found the gateway lock busy (logged when it turns, not at every beat)."""
 
     limit: int | None = None
-    seq: int = -1
+    held: dict[str, Any] | None = None
     tries: int = 0
     aside: list[dict[str, Any]] = field(default_factory=list)
+    aside_told: list[dict[str, Any]] = field(default_factory=list)
+    since: dt.datetime | None = None
+    told: bool = False
+    lock_busy: bool = False
 
 
 class Gateway:
@@ -213,7 +229,12 @@ class Gateway:
         # is counted once: its refusal is answered once and kept in `results` for every re-post
         self.entry_rejects: dict[str, int] = {}
         self._dne_first: tuple[dt.date, dt.datetime] | None = None  # F3: the day's first sweep try, for the bound
-        self._published_seq = -1
+        # the order events journalled and not yet published to the api, oldest first, each with its journal line.
+        # Filled by `new_order_events` from the journal's new lines (`Tail`), emptied by `mark_published`.
+        self._events: collections.deque[tuple[int, dict[str, Any]]] = collections.deque()
+        self._tail = Tail(journal.path)
+        self._tail_seq = -1  # the journal's seq when its file was last read to the end
+        self._events_mu = threading.Lock()  # the three above; never held with, or instead of, the gateway lock
         self.feed = EventFeed()
         self._ent_fails = 0
         self._ent_first: dt.datetime | None = None
@@ -1438,18 +1459,39 @@ class Gateway:
         return got[0]
 
     def new_order_events(self, limit: int = 500) -> list[dict[str, Any]]:
-        """The order events journalled since the last publish (`mark_published` moves the mark)."""
-        out = []
-        for r in self.j.records():
-            if r.get("schema") == "quantdesk/order_event@1" and int(r.get("seq", -1)) > self._published_seq:
-                out.append({k: v for k, v in r.items() if k != ledger.CHAIN_KEY})
-                if len(out) >= limit:
+        """The oldest `limit` order events journalled and not yet published (`mark_published` takes them off).
+
+        The journal file is read a part at a time and each byte once (`outbox.journal.Tail`): only the lines written
+        since the last read, their chain checked against the last line read before. While the journal's seq is what
+        it was at the last read to the end, the file is not opened. A read stops as soon as `limit` events wait, so
+        after a restart (the place starts at the first line again) no read is longer than `TAIL_BYTES`. A journal
+        that started with a broken chain is never written by this process: its readable lines are read once.
+        Raises when the new part cannot be read or does not continue the chain; nothing is skipped."""
+        with self._events_mu:
+            while len(self._events) < limit:
+                seq = self.j.seq  # before the read: a line written during it is found by the next one
+                if self._tail_seq >= 0 and (self.j.problems or (seq == self._tail_seq and not self.j.read_only)):
                     break
-        return out
+                if self.j.problems:
+                    new, done = list(enumerate(self.j.records())), True
+                else:
+                    new = self._tail.read()
+                    done = not self._tail.more
+                for line, r in new:
+                    if r.get("schema") == "quantdesk/order_event@1":
+                        self._events.append((line, {k: v for k, v in r.items() if k != ledger.CHAIN_KEY}))
+                if done:
+                    self._tail_seq = seq
+                    break
+            return [e for _, e in itertools.islice(self._events, limit)]
 
     def mark_published(self, events: list[dict[str, Any]]) -> None:
-        if events:
-            self._published_seq = max(self._published_seq, *(int(e["seq"]) for e in events))
+        """Take exactly these events off the waiting ones: the objects `new_order_events` returned, whatever their
+        `seq` says. An event is one journal line; two lines may carry one seq (a journal written before the
+        recovery gave each backlogged event its own), and neither is passed by when the other is marked."""
+        gone = {id(e) for e in events}
+        with self._events_mu:
+            self._events = collections.deque(x for x in self._events if id(x[1]) not in gone)
 
     def feed_page(self, code: str) -> None:
         """A page about the order-event feed to the api (`FEED_PAGES`), once per New York day."""

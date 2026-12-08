@@ -178,17 +178,6 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | SLO | `test_slo_a_session_with_fills_publishes_non_null_slos_and_an_untouched_engine_stays_null` | the broker's answer is never timed (`outbox/store.py`) | yes | yes |
 | SLO | `test_slo_a_session_with_fills_publishes_non_null_slos_and_an_untouched_engine_stays_null` | the entry's quote age is not kept (`gateway.py`) | yes | yes |
 | SLO | `test_slo_the_ack_time_survives_a_restart` | the ack time is lost on a restart (`outbox/store.py`) | yes | yes |
-| CANARY | `test_canary_arming_values_accept_the_one_contract_entry` | one symbol may hold less than half of max gross (`risk/limits.py`) | yes | yes |
-| MARGIN | `test_margin_deficit_reserves_working_entries_so_two_back_to_back_entries_cannot_both_pass` | working entries are not reserved (`gateway.py`) | yes | yes |
-| MARGIN | `test_margin_deficit_never_blocks_an_exit` | an exit is refused as if margin-checked (`oms/manager.py`) | yes | yes |
-| ACCT_FIELDS | `test_account_fields_prints_the_six_margin_fields_as_numbers_only` | an unreadable account reported as done (`jobs.py`) | yes | yes |
-| SLO | `test_slo_an_ack_that_straddles_a_restart_is_not_counted` | a replayed SENT leg is not marked (`outbox/store.py`) | yes | yes |
-| SLO | `test_slo_an_ack_that_straddles_a_restart_is_not_counted` | unmeasured acks are counted (`gateway.py`) | yes | yes |
-| SLO | `test_slo_a_quote_stamped_ahead_of_the_clock_is_clamped_to_zero` | no clamp at zero (`gateway.py`) | yes | yes |
-| SLO | `test_slo_a_broker_refusal_is_an_answer_and_is_timed` | a refusal is not an answer (`outbox/store.py`) | yes | yes |
-| SLO | `test_slo_journal_lag_is_the_age_of_the_oldest_backlogged_record` | the backlog is not aged (`outbox/journal.py`) | yes | yes |
-| SLO | `test_slo_journal_lag_is_the_age_of_the_oldest_backlogged_record` | backlogged intents not aged (`outbox/journal.py`) | yes | yes |
-| SLO | `test_slo_quote_age_goes_null_two_minutes_after_the_last_entry_check` | a frozen quote age stays live (`gateway.py`) | yes | yes |
 | O2 | `test_o2_an_order_event_triggers_a_publish_within_a_second` | a grown journal publishes nothing (`jobs.py`) | yes | yes |
 | O2 | `test_o2_each_order_step_grows_the_journal_the_publisher_watches` | a written record does not grow the journal's length (`outbox/journal.py`) | yes | yes |
 | O2 | `test_o2_a_burst_of_events_is_a_bounded_number_of_publishes_and_the_last_event_is_covered` | no wait after a publish (`jobs.py`) | yes | yes |
@@ -232,7 +221,7 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | O2 | `test_o2_a_refusal_that_is_not_about_the_event_itself_is_never_passed_over` | any 422 is passed over (`jobs.py`) | yes | yes |
 | O2 | `test_o2_an_event_ahead_of_the_api_s_clock_is_set_aside_paged_and_sent_again_until_taken` | an event ahead of the api's clock is not set aside (`jobs.py`) | yes | yes |
 | O2 | `test_o2_an_event_ahead_of_the_api_s_clock_is_set_aside_paged_and_sent_again_until_taken` | an event set aside is never sent again (`jobs.py`) | yes | yes |
-| O2 | `test_o2_an_event_set_aside_that_is_then_refused_for_another_reason_is_dropped_and_paged` | an event set aside and refused for another reason is kept (`jobs.py`) | yes | yes |
+| O2 | `test_o2_an_event_set_aside_that_is_then_refused_for_another_reason_is_held_and_paged_never_dropped` | an event set aside and refused for another reason is neither paged nor logged (`jobs.py`) | yes | yes |
 | O2 | `test_o2_with_the_set_aside_full_an_event_ahead_of_the_clock_is_held_and_paged` | the set-aside has no limit (`jobs.py`) | yes | yes |
 | O2 | `test_o2_a_publish_that_cannot_have_the_gateway_lock_in_half_a_second_skips_the_beat` | the publish waits for the gateway lock as long as it takes (`jobs.py`) | yes | yes |
 | O2 | `test_o2_after_a_refusal_the_batch_grows_back_as_batches_are_taken` | a batch taken after a refusal brings back the full size at once (`jobs.py`) | yes | yes |
@@ -241,6 +230,45 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | O2 | `test_o2_a_beat_skipped_for_a_busy_lock_is_run_again_within_a_second_for_an_event_and_for_a_tick` | an owed beat waits out the debounce before it is run again (`jobs.py`) | yes | yes |
 | O2 | `test_o2_a_beat_skipped_for_a_busy_lock_is_run_again_within_a_second_for_an_event_and_for_a_tick` | a beat skipped for a busy lock is not owed (`jobs.py`) | yes | yes |
 | O2 | `test_o2_a_beat_skipped_for_a_busy_lock_is_run_again_within_a_second_for_an_event_and_for_a_tick` | an owed beat is not run until the journal grows (`jobs.py`) | yes | yes |
+| O2 | `test_o2_the_publish_reads_only_the_journal_s_new_lines_and_does_not_open_it_when_it_has_not_grown` | the journal file is opened at every publish (`gateway.py`) | yes | yes |
+| O2 | `test_o2_the_publish_reads_only_the_journal_s_new_lines_and_does_not_open_it_when_it_has_not_grown` | every read starts at the journal's first byte again (`outbox/journal.py`) | yes | yes |
+| O2 | `test_o2_a_drain_in_many_batches_reads_the_journal_once` | each batch of a drain reads the journal file (`gateway.py`) | yes | yes |
+| O2 | `test_o2_after_a_restart_the_journal_is_read_in_parts_no_longer_than_the_cap` | the first read after a restart goes on to the end of the file (`gateway.py`) | yes | yes |
+| O2 | `test_o2_after_a_restart_the_journal_is_read_in_parts_no_longer_than_the_cap` | a read has no cap (`outbox/journal.py`) | yes | yes |
+| O2 | `test_o2_order_events_that_share_one_seq_in_the_journal_are_each_sent_and_none_is_passed_by_the_mark` | an event is marked published by its seq (`gateway.py`) | yes | yes |
+| O2 | `test_o2_the_order_events_of_a_journal_outage_reach_the_api_each_under_its_own_key` | a backlogged order event is written with the seq it was built with (`outbox/journal.py`) | yes | yes |
+| O2 | `test_try_recover_gives_each_backlogged_order_event_the_seq_of_the_line_it_is_written_as` | a backlogged order event is written with the seq it was built with (`outbox/journal.py`) | yes | yes |
+| O2 | `test_try_recover_gives_each_backlogged_order_event_the_seq_of_the_line_it_is_written_as` | every backlogged record is given a seq (`outbox/journal.py`) | yes | yes |
+| O2 | `test_o2_a_journal_whose_new_part_breaks_the_chain_stops_the_feed_and_not_the_heartbeat` | the chain of the new lines is not checked (`outbox/journal.py`) | yes | yes |
+| O2 | `test_chained_refuses_a_part_that_starts_after_another_line_or_has_a_line_cut_out` | the chain of the new lines is not checked (`outbox/journal.py`) | yes | yes |
+| O2 | `test_tail_refuses_a_line_longer_than_one_read_a_shorter_file_and_a_broken_chain_and_keeps_its_place` | a journal shorter than what was read is read on (`outbox/journal.py`) | yes | yes |
+| O2 | `test_tail_reads_under_the_ledger_s_shared_lock` | the journal is read without the ledger's lock (`outbox/journal.py`) | yes | yes |
+| O2 | `test_o2_an_event_set_aside_and_refused_goes_behind_the_others_set_aside` | an event set aside and refused keeps the others waiting behind it (`jobs.py`) | yes | yes |
+| O2 | `test_o2_an_event_set_aside_that_is_then_refused_for_another_reason_is_held_and_paged_never_dropped` | an event set aside and refused for another reason is dropped (`jobs.py`) | yes | yes |
+| O2 | `test_o2_when_the_api_calls_every_order_event_invalid_none_is_passed_over` | an invalid event is passed over though the api did not take the one after it (`jobs.py`) | yes | yes |
+| O2 | `test_o2_an_invalid_order_event_with_none_after_it_is_held_until_a_later_one_is_taken` | an invalid event with none after it is passed over (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_batch_the_api_calls_too_large_is_halved_without_a_page` | a 413 on order events is a plain failed send: the batch is not made smaller (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_batch_the_api_calls_too_large_is_halved_without_a_page` | a batch too large is paged at once (`jobs.py`) | yes | yes |
+| O2 | `test_o2_an_api_that_answers_no_access_or_unavailable_is_paged_at_once` | a 401, a 403 and a 503 are paged only after the hold time (`jobs.py`) | yes | yes |
+| O2 | `test_o2_order_events_held_for_ten_minutes_are_paged` | order events held for any length of time are not paged (`jobs.py`) | yes | yes |
+| O2 | `test_o2_order_events_held_for_ten_minutes_are_paged` | the hold is counted from the first hold ever, not from the last batch taken (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_busy_gateway_lock_is_logged_when_it_becomes_busy_and_when_it_clears` | a busy lock is logged at every beat (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_busy_gateway_lock_is_logged_when_it_becomes_busy_and_when_it_clears` | the lock clearing is not logged (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_lost_page_still_turns_entries_off_when_another_page_was_fired_after_it` | the loss of a page handed to a page or a resolve is only logged (`runtime.py`) | yes | yes |
+| O2 | `test_o2_a_post_to_the_api_is_the_canonical_body_signed_as_sent_at_the_document_s_path` | the signature is not over the bytes sent (`api_client.py`) | yes | yes |
+| O2 | `test_o2_a_post_to_the_api_is_the_canonical_body_signed_as_sent_at_the_document_s_path` | the body is not sent in its canonical form (`api_client.py`) | yes | yes |
+| O2 | `test_o2_a_post_to_the_api_is_the_canonical_body_signed_as_sent_at_the_document_s_path` | a send that gets no answer raises (`api_client.py`) | yes | yes |
+| CANARY | `test_canary_arming_values_accept_the_one_contract_entry` | one symbol may hold less than half of max gross (`risk/limits.py`) | yes | yes |
+| MARGIN | `test_margin_deficit_reserves_working_entries_so_two_back_to_back_entries_cannot_both_pass` | working entries are not reserved (`gateway.py`) | yes | yes |
+| MARGIN | `test_margin_deficit_never_blocks_an_exit` | an exit is refused as if margin-checked (`oms/manager.py`) | yes | yes |
+| ACCT_FIELDS | `test_account_fields_prints_the_six_margin_fields_as_numbers_only` | an unreadable account reported as done (`jobs.py`) | yes | yes |
+| SLO | `test_slo_an_ack_that_straddles_a_restart_is_not_counted` | a replayed SENT leg is not marked (`outbox/store.py`) | yes | yes |
+| SLO | `test_slo_an_ack_that_straddles_a_restart_is_not_counted` | unmeasured acks are counted (`gateway.py`) | yes | yes |
+| SLO | `test_slo_a_quote_stamped_ahead_of_the_clock_is_clamped_to_zero` | no clamp at zero (`gateway.py`) | yes | yes |
+| SLO | `test_slo_a_broker_refusal_is_an_answer_and_is_timed` | a refusal is not an answer (`outbox/store.py`) | yes | yes |
+| SLO | `test_slo_journal_lag_is_the_age_of_the_oldest_backlogged_record` | the backlog is not aged (`outbox/journal.py`) | yes | yes |
+| SLO | `test_slo_journal_lag_is_the_age_of_the_oldest_backlogged_record` | backlogged intents not aged (`outbox/journal.py`) | yes | yes |
+| SLO | `test_slo_quote_age_goes_null_two_minutes_after_the_last_entry_check` | a frozen quote age stays live (`gateway.py`) | yes | yes |
 | F1 | `test_f1_flatten_unknown_halt_bounded_five_minutes` | an unknown halt state with a quote waits forever (`oms/manager.py`) | yes | yes |
 | F1 | `test_f1_flatten_unknown_halt_bounded_five_minutes` | the exit re-check blocks the bounded flatten (`oms/manager.py`) | yes | yes |
 | F1 | `test_f1_a_confirmed_halt_still_blocks_the_flatten_past_the_bound` | a positive halt is bounded too (`oms/manager.py`) | yes | yes |

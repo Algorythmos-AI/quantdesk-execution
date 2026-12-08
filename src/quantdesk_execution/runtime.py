@@ -6,6 +6,7 @@ import datetime as dt
 import json
 import logging
 import sys
+from collections.abc import Callable
 from typing import Any
 
 from quantdesk_core.alerts import Alerts, Pager
@@ -70,6 +71,48 @@ def fire(pager: Pager, key: str, code: str) -> None:
     pager.fire(key, "QD execution", f"execution: {code.lower()}", page_priority(code))
 
 
+class Pages:
+    """The gateway's `page`, `resolve` and `pager_check` over core's Pager.
+
+    A Pager hands the loss of a priority-5 page (PageLostError) to its next caller, once: `fire`, `resolve` or
+    `check`, whichever comes first. The gateway hears of it only through `check`, in its entry gate. So a loss handed
+    to `page` or `resolve` (a page about the order-event feed, fired once a publish, is the likeliest next caller) is
+    kept here and raised by the next `check`: it turns entries off exactly as if the gate had been the first to ask.
+    Without a pager, pages are only logged."""
+
+    def __init__(self, pager: Pager | None, key: Callable[[str], str], log: Callable[..., None]) -> None:
+        self.pager, self.key, self.log = pager, key, log
+        self._lost: Exception | None = None
+
+    def page(self, code: str) -> None:
+        self.log("page", code=code)
+        if self.pager is not None:
+            try:
+                fire(self.pager, self.key(code), code)
+            except Exception as e:  # noqa: BLE001 — PageLostError, of an earlier page
+                self._keep(e, code)
+
+    def resolve(self, code: str) -> None:
+        self.log("resolved", code=code)
+        if self.pager is not None:
+            try:
+                self.pager.resolve(self.key(code), "QD execution", f"execution: {code.lower()} cleared")
+            except Exception as e:  # noqa: BLE001 — PageLostError, of an earlier page
+                self._keep(e, code)
+
+    def _keep(self, e: Exception, code: str) -> None:
+        self._lost = e
+        self.log("page_lost", code=code)
+
+    def check(self) -> None:
+        """Raise a kept loss, once; otherwise the pager's own check."""
+        e, self._lost = self._lost, None
+        if e is not None:
+            raise e
+        if self.pager is not None:
+            self.pager.check()
+
+
 def build(
     settings: Settings, environ: dict[str, str], *, job: bool = False
 ) -> tuple[Gateway, AlpacaBroker, ExecutionSecrets]:
@@ -84,21 +127,7 @@ def build(
         pager = None
         log("pager_unavailable")
 
-    def key(code: str) -> str:
-        return page_key(code, utcnow())
-
-    def page(code: str) -> None:
-        log("page", code=code)
-        if pager is not None:
-            try:
-                fire(pager, key(code), code)
-            except Exception:  # noqa: BLE001 — PageLostError: surfaced again by Pager.check at the next entry
-                log("page_lost", code=code)
-
-    def resolve(code: str) -> None:
-        log("resolved", code=code)
-        if pager is not None:
-            pager.resolve(key(code), "QD execution", f"execution: {code.lower()} cleared")
+    pages = Pages(pager, lambda code: page_key(code, utcnow()), log)
 
     broker = AlpacaBroker(
         secrets.qd_alpaca_live_key_id, secrets.qd_alpaca_live_secret_key, Environment.LIVE, proxy=settings.proxy_url
@@ -119,10 +148,10 @@ def build(
         )
 
     lease = Lease(PostgresLeaseStore(connect), settings.account_ref, settings.holder)
-    sender = Sender(broker, outbox, lease, page=page)
+    sender = Sender(broker, outbox, lease, page=pages.page)
     md = MarketData(settings.market_data_url)
     api = ApiClient(settings.api_url, settings.api_key_id, secrets.qd_publish_key)
-    oms = OMS(sender, TradeStore(p.trades), md, now=utcnow, page=page)
+    oms = OMS(sender, TradeStore(p.trades), md, now=utcnow, page=pages.page)
     gw = Gateway(
         broker=broker,
         oms=oms,
@@ -137,12 +166,12 @@ def build(
         kill_root=p.kill_root,
         arm_source=lambda: api.arm_record(settings.account_ref),
         report_disarm=api.report_disarm,
-        resolve=resolve,
+        resolve=pages.resolve,
         controls=api.close_deliveries,
-        pager_check=pager.check if pager is not None else None,
+        pager_check=pages.check if pager is not None else None,
         arrival=md.arrival,
         latches=Latches(p.latches),
-        page=page,
+        page=pages.page,
         now=utcnow,
     )
     log("built", version=__version__)

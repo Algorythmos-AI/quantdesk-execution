@@ -13,7 +13,10 @@ from __future__ import annotations
 
 import collections
 import datetime as dt
+import fcntl
+import hashlib
 import json
+import os
 import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -29,6 +32,62 @@ SCHEMAS: Final = {
     "quantdesk/order_event@1": "order_event",
     "quantdesk/control@1": "control",
 }
+
+
+TAIL_BYTES: Final = 4 * 1024 * 1024  # the most `Tail.read` reads while it holds the ledger's shared lock
+
+
+def chained(data: bytes, prev: str) -> tuple[list[dict[str, Any]], int, str]:
+    """The complete lines `data` starts with, as records; the bytes they take; and the sha256 of the last of them
+    (`prev` when there is none). Each line must be a JSON object whose `prev_sha256` is the sha256 of the line before
+    it (`prev` for the first): anything else raises LedgerChainError. What follows the last newline is a line still
+    being written, or a torn one, and is not taken."""
+    used = data.rfind(b"\n") + 1
+    out: list[dict[str, Any]] = []
+    for raw in data[:used].split(b"\n")[:-1]:
+        try:
+            rec = json.loads(raw)
+        except ValueError:
+            rec = None
+        if not isinstance(rec, dict) or rec.get(ledger.CHAIN_KEY) != prev:
+            raise ledger.LedgerChainError("the journal's new part does not continue its chain")
+        prev = hashlib.sha256(raw).hexdigest()
+        out.append(rec)
+    return out, used, prev
+
+
+class Tail:
+    """The journal read a part at a time: each `read` starts at the byte where the last one ended and checks the
+    chain of the new lines only, against the last line already read. So a reader that follows a growing journal
+    (the publish to the api, O2) reads each byte once, and never holds the ledger's shared lock for longer than a
+    read of `cap` bytes: an append on the order path waits for that lock.
+
+    Fail closed: a file shorter than what was read, a line that does not continue the chain and a line longer than
+    `cap` raise LedgerChainError and leave the place where it was, so the same read is refused until the file is
+    right again. Nothing is skipped."""
+
+    def __init__(self, path: Path, cap: int = TAIL_BYTES) -> None:
+        self.path, self.cap = path, cap
+        self.offset = 0  # the byte after the last line read
+        self.line = 0  # that many lines were read: the next one's number, counted from 0 (the journal's seq)
+        self.prev: str = ledger.GENESIS
+        self.more = True  # the last read stopped at the cap (or nothing was read yet): more may be waiting
+
+    def read(self) -> list[tuple[int, dict[str, Any]]]:
+        """The next lines, each with its line number. An empty list when nothing new is complete."""
+        with self.path.open("rb") as fh:  # closing the file gives the lock back
+            fcntl.flock(fh, fcntl.LOCK_SH)
+            if os.fstat(fh.fileno()).st_size < self.offset:
+                raise ledger.LedgerChainError("the journal is shorter than what was read of it")
+            fh.seek(self.offset)
+            data = fh.read(self.cap)
+        recs, used, prev = chained(data, self.prev)
+        full = len(data) >= self.cap
+        if full and not used:
+            raise ledger.LedgerChainError("the journal holds a line longer than one read")
+        out = list(enumerate(recs, self.line))
+        self.offset, self.line, self.prev, self.more = self.offset + used, self.line + len(recs), prev, full
+        return out
 
 
 class JournalError(RuntimeError):
@@ -137,7 +196,12 @@ class Journal:
             return False  # a missing or broken chain is the owner's to look at, never written over
         try:
             while self.backlog:
-                ledger.append(self.path, self.backlog[0])
+                doc = self.backlog[0]
+                if doc.get("schema") == "quantdesk/order_event@1":
+                    # built while the journal was down, with the seq it stood at: every record of the outage
+                    # carries that one seq. It is written with the seq of the line it becomes, as any other is.
+                    doc = {**doc, "seq": self.seq}
+                ledger.append(self.path, doc)
                 self.backlog.pop(0)
                 self.seq += 1
         except ledger.LedgerWriteError:

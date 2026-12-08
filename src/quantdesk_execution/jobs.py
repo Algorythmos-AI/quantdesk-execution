@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import threading
 import time
@@ -218,13 +219,19 @@ def publish(gw: Gateway, api: Any, version: str, log: Callable[..., None] = _no_
     try:
         # the poll holds the gateway lock for as long as its broker reads take: the beat is skipped rather than
         # kept waiting behind it (the next event or the next tick sends the documents)
+        feed = gw.feed
         if not gw.lock.acquire(timeout=PUBLISH_LOCK_S):
-            log("publish_lock_busy")
+            if not feed.lock_busy:  # one line when it becomes busy and one when it clears, not one a beat
+                feed.lock_busy = True
+                log("publish_lock_busy")
             return Published(0, False, False, again=True)
         try:
             snap, health = gw.snapshot_doc(), gw.health_doc(version)
         finally:
             gw.lock.release()
+        if feed.lock_busy:
+            feed.lock_busy = False
+            log("publish_lock_free")
         sends += 1
         ok = bool(api.ingest("snapshot", snap)) and ok
         sends += 1
@@ -238,28 +245,36 @@ def publish(gw: Gateway, api: Any, version: str, log: Callable[..., None] = _no_
 
 def publish_events(gw: Gateway, api: Any, limit: int = EVENT_BATCH, log: Callable[..., None] = _no_log) -> Published:
     """The oldest `limit` order events not yet published, in one send. The journal is read with the gateway lock
-    released (the read is of the whole journal file and grows with it: about 0.1 s at 5 000 records and 1 s at
-    100 000, docs/engine-api.md). `more` says the caller should send again at once: the batch was full and taken,
-    or it was refused and the next send is a smaller one. Never raises.
+    released, and only its lines written since the last read (`Gateway.new_order_events`): the read does not grow
+    with the journal, and a publish with nothing new does not open the file. `more` says the caller should send
+    again at once: the batch was full and taken, or it was refused and the next send is a smaller one. Never raises.
 
-    Only a 200 moves the mark. The api stores a batch whole or not at all, and says so in two ways:
+    Only a 200 takes events off the waiting ones. The api stores a batch whole or not at all, and says so:
 
       * 409, a conflict: an event it holds under the same key differs from the journal's. Paged
-        (ORDER_EVENTS_CONFLICT) and logged; the mark stays.
-      * 422, a refusal. Paged and logged; the mark stays.
+        (ORDER_EVENTS_CONFLICT) and logged; the events wait.
+      * 422, a refusal. Paged (ORDER_EVENTS_REFUSED) and logged; the events wait.
+      * 413, the batch is too large: not paged while the batch can still be made smaller.
 
-    After either, the batch is halved at each refusal and doubled at each batch taken, so the events before the
-    refused one are delivered and that one ends up sent alone (about nine sends from 500). Alone:
+    After any of the three the batch is halved at each refusal and doubled at each batch taken, so the events before
+    the refused one are delivered and that one ends up sent alone (from a batch of 500: up to 27 sends, nine of them
+    refused). Alone:
 
       * refused as INVALID (the event itself does not meet the api's contract) `EVENT_SKIP_AFTER` times in a row:
-        that one event is passed over, paged (ORDER_EVENT_SKIPPED) and logged with its seq, and the feed goes on.
+        the event after it is then sent, alone. Only when the api takes that one is the refused event passed over,
+        paged (ORDER_EVENT_SKIPPED) and logged with its seq, and the feed goes on. When there is no later event, or
+        the api does not take it either, nothing is passed over: an api that refuses every event has a fault that
+        is not in one event, and the feed is held and paged like the last case.
       * refused as AHEAD_OF_CLOCK (its time is ahead of the api's clock): set aside at once and paged
         (ORDER_EVENT_AHEAD_OF_CLOCK), so the events after it are not kept waiting; it is not lost: `publish` sends
         the oldest event set aside again, alone, each time, until the api takes it (`_send_aside`). With
         `EVENT_ASIDE_MAX` set aside already, it is held like the next case.
       * a conflict, or any other refusal (an account or engine the api does not know: not about this event): never
         passed over. It is sent again at each publish, the events after it wait, and the page is repeated each day
-        while it lasts. The snapshot and the health document do not wait for it."""
+        while it lasts. The snapshot and the health document do not wait for it.
+
+    Events that are not taken for any reason, no answer included, for `EVENT_HOLD_PAGE_S`, and at once on a 401, a
+    403 or a 503 (`NO_ACCESS`): paged (ORDER_EVENTS_UNDELIVERED) and logged once per wait."""
     feed = gw.feed
     size = max(1, min(limit, feed.limit or limit))
     try:
@@ -267,27 +282,47 @@ def publish_events(gw: Gateway, api: Any, limit: int = EVENT_BATCH, log: Callabl
     except Exception:  # noqa: BLE001 — an unreadable journal: nothing to send now, and the publish is not ok
         return Published(0, False, False)
     if not events:
-        feed.limit = None
+        feed.limit, feed.since, feed.told = None, None, False
         return Published(0)
+    out, status = Published(1, False, False), None
     try:
         ans = api.ingest_events(events)
+        status = ans.status
         if ans.taken:
             with gw.lock:
                 gw.mark_published(events)
             feed.limit = None if feed.limit is None or size * 2 >= limit else size * 2
-            feed.seq, feed.tries = -1, 0
+            feed.held, feed.tries, feed.since, feed.told = None, 0, None, False
             return Published(1, len(events) >= size, True)
-        if ans.status in (409, 422):
-            return _events_refused(gw, events, ans.status, ans.code, log)
+        if status in (409, 413, 422):
+            out = _events_refused(gw, api, events, status, ans.code, log)
+        _not_taken(gw, status, log)
     except Exception:  # noqa: BLE001
-        return Published(1, False, False)
-    return Published(1, False, False)
+        with contextlib.suppress(Exception):
+            _not_taken(gw, status, log)
+    return out
+
+
+def _not_taken(gw: Gateway, status: int | None, log: Callable[..., None]) -> None:
+    """Order events were sent and not taken. The wait is counted from the first such send; it ends when a batch is
+    taken, an event is set aside or passed over, or nothing waits."""
+    feed, now = gw.feed, gw.now()
+    if feed.since is None:
+        feed.since = now
+    waited = (now - feed.since).total_seconds()
+    if status in NO_ACCESS or waited >= EVENT_HOLD_PAGE_S:
+        gw.feed_page("ORDER_EVENTS_UNDELIVERED")
+        if not feed.told:
+            feed.told = True
+            log("order_events_undelivered", status=status, waited_s=int(waited))
 
 
 def _send_aside(gw: Gateway, api: Any, log: Callable[..., None]) -> int:
     """The oldest order event set aside as ahead of the api's clock, sent again alone. Taken: done. Still ahead, or
-    no answer: kept for the next publish. Refused for another reason: dropped, paged (ORDER_EVENT_SKIPPED) and
-    logged with its seq. Returns the sends made (0 or 1). Never raises."""
+    no answer: kept for the next publish. Refused for another reason (a conflict, or a 422 that is not about the
+    clock): never dropped. It is paged like an event of the feed (ORDER_EVENTS_CONFLICT, ORDER_EVENTS_REFUSED),
+    logged once with its seq, and goes behind the other events set aside so they are not kept waiting by it; it is
+    sent again when its turn comes. Returns the sends made (0 or 1). Never raises."""
     feed = gw.feed
     if not feed.aside:
         return 0
@@ -296,18 +331,21 @@ def _send_aside(gw: Gateway, api: Any, log: Callable[..., None]) -> int:
         ans = api.ingest_events([ev])
         if ans.taken:
             feed.aside.pop(0)
+            feed.aside_told = [x for x in feed.aside_told if x is not ev]
             log("order_event_delivered_late", seq=int(ev["seq"]), aside=len(feed.aside))
         elif ans.status == 409 or (ans.status == 422 and ans.code != "AHEAD_OF_CLOCK"):
-            feed.aside.pop(0)
-            gw.feed_page("ORDER_EVENT_SKIPPED")
-            log("order_event_skipped", seq=int(ev["seq"]), status=ans.status, code=ans.code)
+            feed.aside.append(feed.aside.pop(0))
+            gw.feed_page("ORDER_EVENTS_CONFLICT" if ans.status == 409 else "ORDER_EVENTS_REFUSED")
+            if not any(x is ev for x in feed.aside_told):
+                feed.aside_told.append(ev)
+                log("order_event_set_aside_refused", seq=int(ev["seq"]), status=ans.status, code=ans.code)
     except Exception:  # noqa: BLE001
         return 1
     return 1
 
 
 def _events_refused(
-    gw: Gateway, events: list[dict[str, Any]], status: int, code: str, log: Callable[..., None]
+    gw: Gateway, api: Any, events: list[dict[str, Any]], status: int, code: str, log: Callable[..., None]
 ) -> Published:
     """A batch the api refused whole (see `publish_events`). Logs carry counts and journal seqs only."""
     feed, first = gw.feed, int(events[0]["seq"])
@@ -316,31 +354,53 @@ def _events_refused(
         with gw.lock:
             gw.mark_published(events)
         feed.aside.append(events[0])
-        feed.limit, feed.seq, feed.tries = None, -1, 0
+        feed.limit, feed.held, feed.tries, feed.since, feed.told = None, None, 0, None, False
         gw.feed_page("ORDER_EVENT_AHEAD_OF_CLOCK")
         log("order_event_set_aside", seq=first, aside=len(feed.aside))
         return Published(1, True, False)  # the events after it go at once
-    if not ahead or len(events) == 1:
-        gw.feed_page("ORDER_EVENTS_CONFLICT" if status == 409 else "ORDER_EVENTS_REFUSED")
     if len(events) > 1:
+        if not ahead and status != 413:
+            gw.feed_page("ORDER_EVENTS_CONFLICT" if status == 409 else "ORDER_EVENTS_REFUSED")
         feed.limit = len(events) // 2
         log("order_events_refused", status=status, code=code, first_seq=first, events=len(events))
         return Published(1, True, False)  # the next send, at once, is half of this one
+    gw.feed_page("ORDER_EVENTS_CONFLICT" if status == 409 else "ORDER_EVENTS_REFUSED")
     feed.limit = 1
-    feed.tries = feed.tries + 1 if feed.seq == first else 1
-    feed.seq = first
+    feed.tries = feed.tries + 1 if feed.held is events[0] else 1
+    feed.held = events[0]
     if feed.tries == 1:
         log("order_event_refused", status=status, code=code, seq=first)
     if status == 422 and code == "INVALID" and feed.tries >= EVENT_SKIP_AFTER:
-        with gw.lock:
-            gw.mark_published(events)
-        feed.limit, feed.seq, feed.tries = None, -1, 0
-        gw.feed_page("ORDER_EVENT_SKIPPED")
-        log("order_event_skipped", seq=first, tries=EVENT_SKIP_AFTER)
-        return Published(1, True, False)  # the events after it go at once
+        return _pass_over(gw, api, events[0], log)
     return Published(1, False, False)  # held: sent again at the next publish
 
 
+def _pass_over(gw: Gateway, api: Any, ev: dict[str, Any], log: Callable[..., None]) -> Published:
+    """`ev`, sent alone, was refused as INVALID `EVENT_SKIP_AFTER` times in a row. That makes it the event at fault
+    only if the api takes another: the event after it is sent, alone. Taken: `ev` is passed over, paged and logged,
+    and both leave the waiting ones. No later event, no answer or a refusal: nothing is passed over, and `ev` is
+    sent again at the next publish (held)."""
+    feed = gw.feed
+    two = gw.new_order_events(2)
+    if len(two) < 2 or two[0] is not ev:
+        return Published(1, False, False)
+    try:
+        taken = api.ingest_events([two[1]]).taken
+    except Exception:  # noqa: BLE001
+        taken = False
+    if not taken:
+        return Published(2, False, False)
+    with gw.lock:
+        gw.mark_published(two)
+    tries = feed.tries
+    feed.limit, feed.held, feed.tries, feed.since, feed.told = None, None, 0, None, False
+    gw.feed_page("ORDER_EVENT_SKIPPED")
+    log("order_event_skipped", seq=int(ev["seq"]), tries=tries)
+    return Published(2, True, False)  # the events after the two go at once
+
+
+EVENT_HOLD_PAGE_S: Final = 600.0  # order events not taken by the api for this long are paged
+NO_ACCESS: Final = frozenset({401, 403, 503})  # answers that are paged at once: the key is refused, or the api is down
 EVENT_PUBLISH_MIN_S: Final = 1.0  # O2: at most one event-triggered publish in this long
 EVENT_SEND_SPACING_S: Final = 1.0  # the api client gives every signed send a second of its own
 EVENT_CHECK_S: Final = 0.25  # how often the journal's length is looked at
