@@ -188,6 +188,10 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | E5 | `test_e5_a_restore_that_passes_keeps_the_marker_on_and_an_armed_gateway_keeps_it_poll_after_poll` | a poll that leaves the gateway unarmed leaves the armed marker as it found it (`gateway.py`) | yes | yes |
 | E5 | `test_e5_an_arming_that_ends_at_its_expiry_takes_the_marker_with_it` | a poll that leaves the gateway unarmed leaves the armed marker as it found it (`gateway.py`) | yes | yes |
 | E5 | `test_e5_a_restore_that_passes_keeps_the_marker_on_and_an_armed_gateway_keeps_it_poll_after_poll` | the marker is taken away at every poll, armed or not (`gateway.py`) | yes | yes |
+| E5 | `test_e5_a_gateway_that_does_not_hold_the_lease_never_takes_the_marker_away` | a gateway without the lease takes the marker away (`gateway.py`) | yes | yes |
+| E5 | `test_e5_a_gateway_on_a_read_only_journal_never_takes_the_marker_away` | a gateway on a read-only journal takes the marker away (`gateway.py`) | yes | yes |
+| E5 | `test_e5_an_armed_gateway_whose_marker_is_missing_writes_it_again_and_does_not_rewrite_one_that_is_there` | an armed gateway does not write a missing marker again (`gateway.py`) | yes | yes |
+| E5 | `test_e5_an_armed_gateway_whose_marker_is_missing_writes_it_again_and_does_not_rewrite_one_that_is_there` | an armed gateway rewrites its marker at every poll (`gateway.py`) | yes | yes |
 | E5 | `test_e5_a_restore_with_the_session_s_disarm_leaves_no_marker` | an arming restored with its disarms writes the marker (`gateway.py`) | yes | yes |
 | MARGIN | `test_margin_deficit_reserves_working_entries_so_two_back_to_back_entries_cannot_both_pass` | working entries are not reserved (`gateway.py`) | yes | yes |
 | MARGIN | `test_margin_deficit_never_blocks_an_exit` | an exit is refused as if margin-checked (`oms/manager.py`) | yes | yes |

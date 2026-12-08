@@ -5,6 +5,7 @@ that poll restores the arming; nothing that leaves the gateway unarmed leaves th
 
 from __future__ import annotations
 
+import datetime as dt
 from pathlib import Path
 
 import pytest
@@ -132,3 +133,40 @@ def test_e5_an_arming_that_ends_at_its_expiry_takes_the_marker_with_it(tmp_path:
     (r.data / "armed").write_text("left behind\n", encoding="utf-8")
     r.gw.poll()  # the record is still what the api serves, and it has expired: nothing is restored
     assert not r.gw.armed() and not (r.data / "armed").exists()
+
+
+def test_e5_a_gateway_that_does_not_hold_the_lease_never_takes_the_marker_away(tmp_path: Path) -> None:
+    r = _left_armed(tmp_path)
+    r.restart()
+    # another process holds the account's lease: the marker on this disk may be that one's
+    r.lease_store.rows["live-main"] = ["execution-2", 7, r.clock() + dt.timedelta(minutes=5)]
+    r.arm_record = None
+    for _ in range(3):
+        r.gw.poll()
+    assert not r.gw.armed() and (r.data / "armed").exists()
+    r.lease_store.rows["live-main"][2] = r.clock()  # that lease has ended: this gateway takes it, and tidies up
+    r.gw.poll()
+    assert not r.gw.armed() and not (r.data / "armed").exists()
+
+
+def test_e5_a_gateway_on_a_read_only_journal_never_takes_the_marker_away(tmp_path: Path) -> None:
+    r = _left_armed(tmp_path)
+    r.restart()
+    r.gw.j.read_only = True  # a scheduled job's gateway, beside the serving one
+    r.arm_record = None
+    r.gw.poll()
+    assert not r.gw.armed() and (r.data / "armed").exists()
+
+
+def test_e5_an_armed_gateway_whose_marker_is_missing_writes_it_again_and_does_not_rewrite_one_that_is_there(
+    tmp_path: Path,
+) -> None:
+    r = _left_armed(tmp_path)
+    (r.data / "armed").unlink()
+    r.beat()
+    r.gw.poll()
+    assert r.gw.armed() and (r.data / "armed").exists()
+    (r.data / "armed").write_text("as written at the arming\n", encoding="utf-8")
+    r.beat()
+    r.gw.poll()
+    assert (r.data / "armed").read_text(encoding="utf-8") == "as written at the arming\n"

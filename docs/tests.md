@@ -396,7 +396,8 @@ file, not src/, so `scripts/red_green.py` cannot break it: it was shown red by h
 ## E5
 
 The armed marker says what `Gateway.armed()` says: a marker left by a process that ended while armed is taken
-away at the first poll that leaves the gateway unarmed (unit/test_armed_marker.py).
+away at the first poll that leaves the gateway unarmed, by the process that holds the lease and writes the journal
+(unit/test_armed_marker.py).
 
 - `test_e5_a_marker_left_from_before_a_restart_is_gone_after_one_poll_when_the_arm_source_has_no_arming`
 - `test_e5_a_marker_with_no_gateway_behind_it_at_all_is_gone_after_one_poll`
@@ -407,6 +408,9 @@ away at the first poll that leaves the gateway unarmed (unit/test_armed_marker.p
 - `test_e5_a_restore_that_passes_keeps_the_marker_on_and_an_armed_gateway_keeps_it_poll_after_poll`
 - `test_e5_an_arming_that_ends_at_its_expiry_takes_the_marker_with_it`
 - `test_e5_a_restore_with_the_session_s_disarm_leaves_no_marker`
+- `test_e5_a_gateway_that_does_not_hold_the_lease_never_takes_the_marker_away`
+- `test_e5_a_gateway_on_a_read_only_journal_never_takes_the_marker_away`
+- `test_e5_an_armed_gateway_whose_marker_is_missing_writes_it_again_and_does_not_rewrite_one_that_is_there`
 
 ## Interfaces and the rest
 

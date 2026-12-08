@@ -334,6 +334,19 @@ class Gateway:
         except OSError:
             self._page_once("ARMED_MARKER_UNWRITABLE")
 
+    def _mirror_marker(self, lease_ok: bool) -> None:
+        """E5: after the arm read, the marker says what `armed()` says. `arming` starts as None, so after a restart
+        no branch of `_read_arm` that leaves the gateway unarmed (no arming at the source, the source unreachable,
+        a record that is invalid or refused) takes away a marker the last process left behind: this does. Only the
+        process that holds the account's lease and writes the journal takes a marker away; any other (a scheduled
+        job, a second gateway) leaves it, because it may be the serving one's. An armed gateway whose marker is
+        missing writes it again."""
+        if self.armed():
+            if not (self.data_dir / "armed").exists():
+                self._marker(True)
+        elif lease_ok and not self.j.read_only:
+            self._marker(False)
+
     def pre_arm_codes(self, rec: ArmingRecord, account: Account | None) -> list[str]:
         codes: list[str] = []
         if account is None:
@@ -510,11 +523,7 @@ class Gateway:
             if outage is not None and outage() > BROKER_OUTAGE_PAGE_S:
                 self._condition("BROKER_UNREACHABLE")  # one page when an outage passes 60 s (stack-run D5)
             self._read_arm(account)
-            if not self.armed():
-                # E5: the marker says what `armed()` says. `arming` starts as None, so after a restart no branch
-                # of `_read_arm` that leaves the gateway unarmed (no arming at the source, the source unreachable,
-                # a record that is invalid or refused) would take away a marker the last process left behind
-                self._marker(False)
+            self._mirror_marker(lease_ok)  # E5
             if not self.contracts_ok():
                 self.disarm(DisarmReason.CONTRACT_MISMATCH)
             self.oms.s.resolver.sweep()
