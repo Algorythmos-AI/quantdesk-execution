@@ -9,6 +9,7 @@ import threading
 import time
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
@@ -638,3 +639,75 @@ def test_l1_the_serve_loop_does_not_poll_once_stop_is_set() -> None:
         log=lambda *_a, **_k: None,
     )
     assert calls == []
+
+
+def test_l1_serve_starts_the_loop_with_its_own_wait_and_the_poll_writes_health(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`main(["serve"])` as it is wired: the loop is given no wait of its own, so it waits on the stop event for
+    `poll_wait_s`; its poll is the gateway's poll and the health file, its tick the publish."""
+    from types import SimpleNamespace
+
+    from quantdesk_execution import api_client, http_api, runtime
+    from quantdesk_execution.broker import stream
+
+    ran: list[str] = []
+    stops: list[threading.Event] = []
+
+    def gw_poll() -> None:
+        ran.append("poll")
+        if ran.count("poll") > 3:  # a loop wired to another wait is still ended, and the test fails below
+            stops[0].set()
+
+    gw = SimpleNamespace(
+        poll=gw_poll,
+        stream_healthy=False,
+        on_trade_update=None,
+        on_stream_state=None,
+        j=SimpleNamespace(healthy=True),
+    )
+    secrets = SimpleNamespace(
+        qd_alpaca_live_key_id=SecretStr("k"),
+        qd_alpaca_live_secret_key=SecretStr("k"),
+        qd_engine_keys=SecretStr("{}"),
+        qd_publish_key=SecretStr("k"),
+    )
+    published = threading.Event()
+    monkeypatch.setenv("QD_DATA", str(tmp_path))
+    monkeypatch.setattr(runtime, "build", lambda *_a, **_k: (gw, None, secrets))
+    monkeypatch.setattr(stream, "TradeUpdatesStream", lambda *_a, **_k: SimpleNamespace(run=lambda _stop: None))
+    monkeypatch.setattr(http_api.EngineKeys, "parse", lambda _s: None)
+    monkeypatch.setattr(
+        http_api,
+        "Server",
+        lambda *_a: SimpleNamespace(start=lambda: ran.append("http"), stop=lambda: ran.append("http_stop")),
+    )
+    monkeypatch.setattr(api_client, "ApiClient", lambda *_a: None)
+    monkeypatch.setattr(jobs, "dead_mans_switch", lambda *_a: None)
+    monkeypatch.setattr(jobs, "write_health", lambda *_a: ran.append("health"))
+    monkeypatch.setattr(jobs, "publish", lambda *_a: published.set())
+    monkeypatch.setattr("signal.signal", lambda *_a: None)
+    real, given, waits, healthy = cli.serve_loop, [], [], []
+
+    def loop(stop: threading.Event, *args: object, **kwargs: Any) -> None:
+        given.append((args, sorted(kwargs)))
+        stops.append(stop)
+        healthy.append(kwargs["stream_healthy"]())
+        gw.stream_healthy = True
+        healthy.append(kwargs["stream_healthy"]())
+        gw.stream_healthy = False
+
+        def wait(timeout: float | None = None) -> bool:
+            waits.append(timeout)
+            stop.set()
+            return True
+
+        stop.wait = wait  # type: ignore[method-assign]
+        real(stop, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(cli, "serve_loop", loop)
+    assert cli.main(["serve"]) == cli.OK
+    assert given == [((), ["log", "poll", "stream_healthy", "tick"])]  # no wait and no clock of its own
+    assert waits == [cli.POLL_STREAM_DOWN_S] == [cli.poll_wait_s(False)]  # the stop event's wait, for the poll wait
+    assert healthy == [False, True]  # the gateway's own reading of the stream, read each time
+    assert ran == ["http", "poll", "health", "http_stop"] and published.wait(2)

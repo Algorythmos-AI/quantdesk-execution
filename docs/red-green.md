@@ -109,6 +109,10 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | L1 | `test_l1_a_minute_of_the_serve_loop_waits_the_poll_wait_after_every_poll_and_no_read_is_refused` | the serve loop waits 1 s with the stream down, whatever the constant says (`__main__.py`) | yes | yes |
 | L1 | `test_l1_a_minute_of_the_serve_loop_waits_the_poll_wait_after_every_poll_and_no_read_is_refused` | the serve loop does not wait between polls (`__main__.py`) | yes | yes |
 | L1 | `test_l1_the_serve_loop_waits_on_stop_itself_so_one_poll_runs_before_a_stop_half_a_second_later` | the default wait returns at once (`__main__.py`) | yes | yes |
+| L1 | `test_l1_serve_starts_the_loop_with_its_own_wait_and_the_poll_writes_health` | serve gives the loop a wait that does not end when stop is set (`__main__.py`) | yes | yes |
+| L1 | `test_l1_serve_starts_the_loop_with_its_own_wait_and_the_poll_writes_health` | serve gives the loop a wait of its own length (`__main__.py`) | yes | yes |
+| L1 | `test_l1_serve_starts_the_loop_with_its_own_wait_and_the_poll_writes_health` | serve tells the loop the stream is always up (`__main__.py`) | yes | yes |
+| L1 | `test_l1_serve_starts_the_loop_with_its_own_wait_and_the_poll_writes_health` | serve's poll writes health without polling (`__main__.py`) | yes | yes |
 | L1 | `test_l1_the_serve_loop_ticks_first_and_then_once_a_minute_and_outlives_a_failing_poll` | the once-a-minute work runs every ten minutes (`__main__.py`) | yes | yes |
 | L1 | `test_l1_the_serve_loop_ticks_first_and_then_once_a_minute_and_outlives_a_failing_poll` | a failing poll ends the loop (`__main__.py`) | yes | yes |
 | A1 | `test_a1_an_exit_intent_shows_its_own_legs_and_fills` | legs filed under the entry only (`gateway.py`) | yes | yes |

@@ -498,6 +498,7 @@ unit/test_rereview.py unless noted; E4, E8, E13 and E14 also in unit/test_review
 - `test_l1_the_serve_loop_waits_on_stop_itself_so_one_poll_runs_before_a_stop_half_a_second_later` (unit/test_review_fixes.py)
 - `test_l1_the_serve_loop_ticks_first_and_then_once_a_minute_and_outlives_a_failing_poll` (unit/test_review_fixes.py)
 - `test_l1_the_serve_loop_does_not_poll_once_stop_is_set` (unit/test_review_fixes.py)
+- `test_l1_serve_starts_the_loop_with_its_own_wait_and_the_poll_writes_health` (unit/test_review_fixes.py)
 
 ### Re-review guard E5
 

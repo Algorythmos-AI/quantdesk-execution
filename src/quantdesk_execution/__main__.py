@@ -27,7 +27,9 @@ from quantdesk_core.errors import FailClosedError
 OK, FAILED, USAGE, REFUSED = 0, 1, 2, 3
 # L1: the serve loop's wait between polls. A poll makes three routine reads (account, open orders, positions) and the
 # broker clock every 30 s, so at 2 s the poll alone takes 92 of the routine pool's 100 reads a minute
-# (broker/budget.py). With the trade stream down the wait is the same, never shorter: a 1 s wait would ask for 182.
+# (broker/budget.py), and the resolver's lookups (at most 5 a minute) bring routine reads to about 97. What is left is
+# small on purpose: an entry asked with the window used up is refused, not delayed. With the trade stream down the
+# wait is the same, never shorter: a 1 s wait would ask for 182.
 POLL_STREAM_UP_S: Final = 2.0
 POLL_STREAM_DOWN_S: Final = 2.0
 TICK_S: Final = 60.0  # the once-a-minute work beside the poll: the off-host ping and the publish
