@@ -673,7 +673,7 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | P-N2 | `test_pn2_with_no_calendar_the_sweep_instructs_only_the_contracts_dated_today_65_minutes_before_the_clocks_close` | the poll's sweep never goes by the date (`gateway.py`) | yes | yes |
 | P-N2 | `test_pn2_with_no_calendar_the_sweep_instructs_only_the_contracts_dated_today_65_minutes_before_the_clocks_close` | on the clock's close every option held is instructed (`gateway.py`) | yes | yes |
 | P-N2 | `test_pn2_with_no_calendar_the_sweep_instructs_only_the_contracts_dated_today_65_minutes_before_the_clocks_close` | a symbol whose expiry cannot be read is passed over (`gateway.py`) | yes | yes |
-| P-N2 | `test_pn2_a_refused_do_not_exercise_in_the_sweep_is_paged_once_a_day` | every refused instruction of a sweep is a page of its own (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_a_refused_do_not_exercise_is_a_failed_try_and_only_what_was_refused_is_sent_again` | every refused instruction of a sweep is a page of its own (`gateway.py`) | yes | yes |
 | P-N2 | `test_pn2_the_job_s_sweep_with_no_calendar_is_still_a_failed_try` | any sweep with no calendar goes by the date (`gateway.py`) | yes | yes |
 | P-N2 | `test_pn2_the_job_s_sweep_with_no_calendar_is_still_a_failed_try` | a sweep asked to go by the date does so even with today's session in the calendar (`gateway.py`) | yes | yes |
 | P-N2 | `test_pn2_the_broker_clocks_close_never_allows_an_entry` | a broker clock reading stands in for the calendar (`gateway.py`) | yes | yes |
@@ -683,3 +683,18 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | P-N2 | `test_pn2_a_clock_that_stops_answering_at_15_40_does_not_cancel_the_session_end_flatten` | with no calendar there is no close (`gateway.py`) | yes | yes |
 | P-N2 | `test_pn2_a_clock_that_stops_answering_at_15_40_does_not_cancel_the_session_end_flatten` | a clock that can no longer be read takes the kept close back (`gateway.py`) | yes | yes |
 | P-N2 | `test_pn2_a_calendar_with_today_s_session_is_never_replaced_by_the_clock_and_a_calendar_that_answers_ends_it` | the kept close is read even when the calendar has today's session (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_on_the_clock_s_close_a_contract_dated_before_the_next_open_expires_today` | on the clock's close only a contract dated today expires today (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_on_the_clock_s_close_a_contract_dated_before_the_next_open_expires_today` | a contract dated on the next open's day expires today (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_on_the_clock_s_close_a_contract_dated_before_the_next_open_expires_today` | the next open a reading gave outlives the New York day (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_a_refused_do_not_exercise_is_a_failed_try_and_only_what_was_refused_is_sent_again` | a sweep with a refused instruction is done for the day (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_a_refused_do_not_exercise_is_a_failed_try_and_only_what_was_refused_is_sent_again` | a later try instructs again what was already instructed (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_a_refused_do_not_exercise_is_a_failed_try_and_only_what_was_refused_is_sent_again` | nothing is paged as sent until the whole sweep has succeeded (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_a_do_not_exercise_refused_for_the_whole_retry_window_is_paged_as_a_failed_sweep` | a sweep with a refused instruction is done for the day (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_with_no_reading_of_an_open_market_nothing_is_flattened_on_the_clock` | a shut market's next close is kept (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_a_reading_before_the_open_gives_no_close_to_act_on` | a shut market's next close is kept (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_the_expiry_job_answers_ok_once_the_poll_s_own_sweep_has_succeeded_today` | the job fails although the poll's own sweep has succeeded (`jobs.py`) | yes | yes |
+| P-N2 | `test_pn2_the_expiry_job_answers_ok_once_the_poll_s_own_sweep_has_succeeded_today` | a finished sweep is not marked for the job (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_the_expiry_job_answers_ok_once_the_poll_s_own_sweep_has_succeeded_today` | another day's finished sweep counts for today (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_a_do_not_exercise_refused_for_the_whole_retry_window_is_paged_as_a_failed_sweep` | a sweep given up after the retry window is marked as finished (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_the_job_s_clock_read_is_made_under_the_gateway_lock` | the job's clock read is made without the gateway lock (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_a_flatten_waiting_on_an_unknown_halt_state_has_its_last_call_five_minutes_before_the_clock_s_close` | with no calendar there is no close (`gateway.py`) | yes | yes |

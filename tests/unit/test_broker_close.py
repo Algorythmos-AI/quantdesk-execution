@@ -18,7 +18,7 @@ from quantdesk_core.ids import canonical_json, intent_id, intent_terms
 from doubles.rig import OCC, Rig, calendar
 from quantdesk_execution import jobs
 from quantdesk_execution.broker.base import TransportError
-from quantdesk_execution.gateway import CALENDAR_RETRY_NONE_S
+from quantdesk_execution.gateway import CALENDAR_RETRY_NONE_S, DNE_RETRY_WINDOW_S
 from quantdesk_execution.oms.trades import Trade
 from quantdesk_execution.types import AssetClass, BrokerClock
 
@@ -27,6 +27,7 @@ EVE = dt.date(2026, 12, 24)  # closes 13:00
 FRI = dt.date(2026, 12, 4)  # OCC's expiry; closes 16:00
 LATER = "ABC261218C00020000"  # an option that expires on another day
 SAT = "ABC261205C00020000"  # dated a Saturday: by the calendar its last trading day is FRI
+MON7 = "ABC261207C00020000"  # dated the next session after FRI
 ODD = "ABC26XX04C00020000"  # an option whose expiry cannot be read from its symbol
 
 
@@ -122,19 +123,134 @@ def test_pn2_with_no_calendar_the_sweep_instructs_only_the_contracts_dated_today
     assert other.b.dne == [] and other.gw._dne_done == TUE and "DNE_SENT" not in other.pages
 
 
-def test_pn2_a_refused_do_not_exercise_in_the_sweep_is_paged_once_a_day(tmp_path: Path) -> None:
+def _refusing(r: Rig, times: dict[str, int]) -> None:
+    """The broker refuses the instruction for a contract as many times as `times` says, then takes it."""
+    real = r.b.do_not_exercise
+
+    def dne(contract: str) -> None:
+        if times.get(contract, 0) > 0:
+            times[contract] -= 1
+            raise TransportError("refused")
+        real(contract)
+
+    r.b.do_not_exercise = dne  # type: ignore[method-assign]
+
+
+@pytest.mark.parametrize("with_calendar", [False, True])
+def test_pn2_a_refused_do_not_exercise_is_a_failed_try_and_only_what_was_refused_is_sent_again(
+    tmp_path: Path, with_calendar: bool
+) -> None:
     r = Rig(tmp_path, now=at(FRI, "14:55"))
     r.b.pos[OCC] = [1, Decimal("2.00"), AssetClass.OPTION]
-    r.b.pos[ODD] = [1, Decimal("2.00"), AssetClass.OPTION]
-
-    def refuse(contract: str) -> None:
-        raise TransportError("refused")
-
-    r.b.do_not_exercise = refuse  # type: ignore[method-assign]
-    r.market.cal = None
+    r.b.pos[SAT] = [1, Decimal("2.00"), AssetClass.OPTION]
+    if not with_calendar:
+        r.market.cal = None
+    _refusing(r, {OCC: 2})
     r.gw.poll()
-    assert r.gw.dne_sweep(by_date=True) == [] and r.gw.dne_sweep(by_date=True) == []
-    assert r.pages.count("DNE_REFUSED") == 1
+    assert r.b.dne == [SAT] and r.gw._dne_done is None  # not done for the day: one was refused
+    assert r.pages.count("DNE_REFUSED") == 1 and "DNE_SENT" in r.pages and "DNE_SWEEP_FAILED" not in r.pages
+    r.clock.sleep(2)
+    r.gw.poll()
+    assert r.b.dne == [SAT] and r.gw._dne_done is None  # refused again; the one that went is not sent twice
+    r.clock.sleep(2)
+    r.gw.poll()
+    assert r.b.dne == [SAT, OCC] and r.gw._dne_done == FRI
+    r.clock.sleep(2)
+    r.gw.poll()
+    assert r.b.dne == [SAT, OCC] and r.pages.count("DNE_REFUSED") == 1 and "DNE_SWEEP_FAILED" not in r.pages
+
+
+def test_pn2_a_do_not_exercise_refused_for_the_whole_retry_window_is_paged_as_a_failed_sweep(tmp_path: Path) -> None:
+    r = Rig(tmp_path, now=at(FRI, "14:55"))
+    r.b.pos[OCC] = [1, Decimal("2.00"), AssetClass.OPTION]
+    r.market.cal = None
+    _refusing(r, {OCC: 10**6})
+    r.gw.poll()
+    assert r.gw.dne_sweep(by_date=True) is None  # a failed try for any caller, never "nothing to do"
+    while (r.clock.t - at(FRI, "14:55")).total_seconds() < DNE_RETRY_WINDOW_S - 2:
+        r.clock.sleep(2)
+        r.gw.poll()
+        assert r.gw._dne_done is None and "DNE_SWEEP_FAILED" not in r.pages
+    r.clock.sleep(2)
+    r.gw.poll()
+    assert r.gw._dne_done == FRI and r.pages.count("DNE_SWEEP_FAILED") == 1 and r.b.dne == []
+    assert r.pages.count("DNE_REFUSED") == 1 and "DNE_SENT" not in r.pages
+    assert not r.gw.swept_today()  # and the expiry job is not told the sweep succeeded
+
+
+def test_pn2_on_the_clock_s_close_a_contract_dated_before_the_next_open_expires_today(tmp_path: Path) -> None:
+    """Friday 14:55 with no calendar: a contract dated Saturday has no session left but today's, and the clock's
+    next open (Monday) says so. One dated that Monday, or later, is not today's."""
+    r = Rig(tmp_path, now=at(FRI, "14:55"))
+    r.market.cal = None
+    for occ in (SAT, MON7, LATER):
+        r.b.pos[occ] = [1, Decimal("2.00"), AssetClass.OPTION]
+    r.gw.poll()
+    assert r.gw.calendar is None and r.gw._clock_next_open() == dt.date(2026, 12, 7)
+    assert r.b.dne == [SAT] and r.gw._dne_done == FRI
+    r.clock.t = at(dt.date(2026, 12, 7), "08:00")
+    assert r.gw._clock_next_open() is None  # what Friday's reading said is Friday's
+
+
+def test_pn2_the_expiry_job_answers_ok_once_the_poll_s_own_sweep_has_succeeded_today(tmp_path: Path) -> None:
+    r = Rig(tmp_path, now=at(FRI, "14:55"))
+    r.market.cal = None
+    r.b.pos[OCC] = [1, Decimal("2.00"), AssetClass.OPTION]
+    assert not r.gw.swept_today()
+    r.gw.poll()
+    assert r.b.dne == [OCC] and r.gw.swept_today()
+    assert jobs.expiry_sweep(r.gw, sleep=r.clock.sleep) == jobs.OK  # no calendar for the job either: not a failure
+    assert r.b.dne == [OCC] and "DNE_SWEEP_FAILED" not in r.pages
+    r.clock.t = at(dt.date(2026, 12, 7), "14:55")  # yesterday's sweep says nothing about today
+    assert not r.gw.swept_today()
+
+
+def test_pn2_the_job_s_clock_read_is_made_under_the_gateway_lock(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    depth, seen = [0], []
+
+    class Lock:
+        def __enter__(self) -> None:
+            depth[0] += 1
+
+        def __exit__(self, *_a: object) -> None:
+            depth[0] -= 1
+
+    real = r.b.clock
+
+    def clock() -> BrokerClock:
+        seen.append(depth[0])
+        return real()
+
+    r.gw.lock = Lock()  # type: ignore[assignment]
+    r.b.clock = clock  # type: ignore[method-assign]
+    assert r.gw.read_clock() is True and seen == [1] and depth == [0]
+
+
+def _limit_sells(r: Rig) -> list[object]:
+    return [x for x in r.b.orders.values() if x.side == "sell" and x.type == "limit"]
+
+
+def test_pn2_a_flatten_waiting_on_an_unknown_halt_state_has_its_last_call_five_minutes_before_the_clock_s_close(
+    tmp_path: Path,
+) -> None:
+    r = Rig(tmp_path, now=at(TUE, "15:40"))
+    r.arm()
+    r.entered()
+    r.fill_sells_when_sleeping("ABC")
+    _without_a_calendar(r)  # the clock is read: open, closing at 16:00
+    t = _only(r)
+    for hhmm, state in (("15:50", "halted"), ("15:53", "halted"), ("15:54", "unknown")):
+        r.clock.t = at(TUE, hhmm)
+        r.quotes.set("ABC", "19.99", "20.01", halt_state=state)
+        r.gw.poll()
+        assert t.state != "closed" and not _limit_sells(r), hhmm
+    assert t.flatten_deferred_since and t.halt_unknown_since  # unknown since 15:54: its five minutes end at 15:59
+    r.clock.t = at(TUE, "15:55")  # five minutes before the close the broker clock showed
+    r.quotes.set("ABC", "19.99", "20.01", halt_state="unknown")
+    r.gw.poll()
+    assert "FLATTEN_HALT_UNKNOWN_EXPIRED" in [n[1] for n in t.notes]
+    assert _limit_sells(r)
 
 
 def test_pn2_the_job_s_sweep_with_no_calendar_is_still_a_failed_try(tmp_path: Path) -> None:
@@ -239,16 +355,27 @@ def test_pn2_with_no_reading_of_an_open_market_nothing_is_flattened_on_the_clock
     r = Rig(tmp_path)
     r.arm()
     r.entered()
+    # every reading the new process gets says the market is shut, and gives a close later today
+    r.b.clock_reply = (False, at(dt.date(2026, 12, 2), "09:30"), at(TUE, "16:00"))
     _without_a_calendar(r)
-    r.gw._clock_open = r.gw._clock_seen = None
-    r.b.clock_reply = (False, at(dt.date(2026, 12, 2), "09:30"), at(dt.date(2026, 12, 2), "16:00"))  # shut
     r.clock.t = at(TUE, "15:55")
     r.quotes.set("ABC", "19.99", "20.01")
     r.gw.poll()
     r.clock.sleep(31)
     r.gw.poll()
-    assert r.gw._clock is not None and not r.gw._clock.is_open and r.gw._close_at() is None
+    assert r.gw._clock is not None and not r.gw._clock.is_open
+    assert r.gw._clock_today() == (TUE, at(TUE, "16:00"))  # the reading is kept as evidence against a calendar
+    assert r.gw._clock_close() is None and r.gw._close_at() is None  # and is not a close to act on
     assert _only(r).state != "closed" and "CALENDAR_MISSING_TRADE_OPEN" in r.pages  # paged, as before
+
+
+def test_pn2_a_reading_before_the_open_gives_no_close_to_act_on(tmp_path: Path) -> None:
+    r = Rig(tmp_path, now=at(TUE, "08:00"))
+    r.market.cal = None
+    r.gw.calendar = None
+    r.gw._note_clock(BrokerClock(at(TUE, "08:00"), False, at(TUE, "09:30"), at(TUE, "16:00")))
+    assert r.gw._clock_today() == (TUE, at(TUE, "16:00"))
+    assert r.gw._clock_close() is None and r.gw._close_at() is None and r.gw._clock_next_open() is None
 
 
 def test_pn2_a_calendar_with_today_s_session_is_never_replaced_by_the_clock_and_a_calendar_that_answers_ends_it(
@@ -268,5 +395,5 @@ def test_pn2_a_calendar_with_today_s_session_is_never_replaced_by_the_clock_and_
     plain = Rig(tmp_path / "plain", now=at(TUE, "15:40"))
     plain.gw.poll()
     assert plain.gw._close_at() == at(TUE, "16:00") and plain.gw._clock_close() == at(TUE, "16:00")
-    plain.gw._clock_seen, plain.gw._clock_open = None, (TUE, at(TUE, "16:30"))
+    plain.gw._clock_seen, plain.gw._clock_open = None, (TUE, at(TUE, "16:30"), TUE)
     assert plain.gw._close_at() == at(TUE, "16:00")  # the kept close is read only when the calendar has no session
