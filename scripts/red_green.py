@@ -890,6 +890,41 @@ BREAKS += [
         "the stream-down wait is 1 s",
         ("POLL_STREAM_DOWN_S: Final = 2.0", "POLL_STREAM_DOWN_S: Final = 1.0"),
     ),
+    b(
+        "L1",
+        f"{R}::test_l1_a_minute_of_the_serve_loop_waits_the_poll_wait_after_every_poll_and_no_read_is_refused",
+        "__main__.py",
+        "the serve loop waits 1 s with the stream down, whatever the constant says",
+        ("        wait(poll_wait_s(stream_healthy()))", "        wait(2.0 if stream_healthy() else 1.0)"),
+    ),
+    b(
+        "L1",
+        f"{R}::test_l1_a_minute_of_the_serve_loop_waits_the_poll_wait_after_every_poll_and_no_read_is_refused",
+        "__main__.py",
+        "the serve loop does not wait between polls",
+        ("        wait(poll_wait_s(stream_healthy()))", "        wait(0)"),
+    ),
+    b(
+        "L1",
+        f"{R}::test_l1_the_serve_loop_waits_on_stop_itself_so_one_poll_runs_before_a_stop_half_a_second_later",
+        "__main__.py",
+        "the default wait returns at once",
+        ("    wait = stop.wait if wait is None else wait", "    wait = (lambda _s: None) if wait is None else wait"),
+    ),
+    b(
+        "L1",
+        f"{R}::test_l1_the_serve_loop_ticks_first_and_then_once_a_minute_and_outlives_a_failing_poll",
+        "__main__.py",
+        "the once-a-minute work runs every ten minutes",
+        ("TICK_S: Final = 60.0", "TICK_S: Final = 600.0"),
+    ),
+    b(
+        "L1",
+        f"{R}::test_l1_the_serve_loop_ticks_first_and_then_once_a_minute_and_outlives_a_failing_poll",
+        "__main__.py",
+        "a failing poll ends the loop",
+        ('            log("poll_failed", error=e.__class__.__name__)', "            raise"),
+    ),
 ]
 
 

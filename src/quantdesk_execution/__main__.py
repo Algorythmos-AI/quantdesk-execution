@@ -18,6 +18,7 @@ import signal
 import sys
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Final
 
@@ -29,10 +30,38 @@ OK, FAILED, USAGE, REFUSED = 0, 1, 2, 3
 # (broker/budget.py). With the trade stream down the wait is the same, never shorter: a 1 s wait would ask for 182.
 POLL_STREAM_UP_S: Final = 2.0
 POLL_STREAM_DOWN_S: Final = 2.0
+TICK_S: Final = 60.0  # the once-a-minute work beside the poll: the off-host ping and the publish
 
 
 def poll_wait_s(stream_healthy: bool) -> float:
     return POLL_STREAM_UP_S if stream_healthy else POLL_STREAM_DOWN_S
+
+
+def serve_loop(
+    stop: threading.Event,
+    wait: Callable[[float], object] | None = None,
+    *,
+    poll: Callable[[], None],
+    tick: Callable[[], None],
+    stream_healthy: Callable[[], bool],
+    log: Callable[..., None],
+    monotonic: Callable[[], float] = time.monotonic,
+) -> None:
+    """The gateway's loop until `stop` is set: one `poll`, then `tick` when TICK_S has passed since the last one (and
+    on the first pass), then one `wait` of `poll_wait_s` seconds (`stop.wait` unless another is given, so setting `stop`
+    ends the wait at once). An error in `poll` or `tick` is logged by its class name and the loop goes on to the same
+    wait: it never dies and never spins."""
+    wait = stop.wait if wait is None else wait
+    last_tick: float | None = None
+    while not stop.is_set():
+        try:
+            poll()
+            if last_tick is None or monotonic() - last_tick >= TICK_S:
+                tick()
+                last_tick = monotonic()
+        except Exception as e:  # noqa: BLE001 — the loop never dies; the broker-side stops are the backstop
+            log("poll_failed", error=e.__class__.__name__)
+        wait(poll_wait_s(stream_healthy()))
 
 
 def _health(path: Path, max_age_s: float = 60.0, now: dt.datetime | None = None) -> int:
@@ -123,19 +152,17 @@ def main(argv: list[str]) -> int:
         from quantdesk_execution.api_client import ApiClient
 
         api = ApiClient(settings.api_url, settings.api_key_id, secrets.qd_publish_key)
-        last_ping = 0.0
-        while not stop.is_set():
-            try:
-                gw.poll()
-                jobs.write_health(gw, settings.paths.health, __version__)
-                if time.monotonic() - last_ping >= 60:
-                    if hc is not None and gw.j.healthy:
-                        hc.ping_async(jobs.HC_SLUG)  # off-host: silence pages within 2 minutes (#636)
-                    threading.Thread(target=jobs.publish, args=(gw, api, __version__), daemon=True).start()
-                    last_ping = time.monotonic()
-            except Exception as e:  # noqa: BLE001 — the loop never dies; the broker-side stops are the backstop
-                log("poll_failed", error=e.__class__.__name__)
-            stop.wait(poll_wait_s(gw.stream_healthy))
+
+        def poll() -> None:
+            gw.poll()
+            jobs.write_health(gw, settings.paths.health, __version__)
+
+        def tick() -> None:
+            if hc is not None and gw.j.healthy:
+                hc.ping_async(jobs.HC_SLUG)  # off-host: silence pages within 2 minutes (#636)
+            threading.Thread(target=jobs.publish, args=(gw, api, __version__), daemon=True).start()
+
+        serve_loop(stop, poll=poll, tick=tick, stream_healthy=lambda: gw.stream_healthy, log=log)
         srv.stop()
         time.sleep(0.1)
     return OK

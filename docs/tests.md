@@ -493,6 +493,11 @@ unit/test_rereview.py unless noted; E4, E8, E13 and E14 also in unit/test_review
   by the real adapter's budget)
 - `test_l1_the_stream_down_wait_is_never_shorter_than_the_stream_up_wait` (unit/test_review_fixes.py)
 - `test_l1_the_stream_up_poll_takes_92_of_the_100_routine_reads` (unit/test_review_fixes.py)
+- `test_l1_a_minute_of_the_serve_loop_waits_the_poll_wait_after_every_poll_and_no_read_is_refused`
+  (unit/test_review_fixes.py; the loop the gateway runs, `serve_loop`, on the real adapter and budget)
+- `test_l1_the_serve_loop_waits_on_stop_itself_so_one_poll_runs_before_a_stop_half_a_second_later` (unit/test_review_fixes.py)
+- `test_l1_the_serve_loop_ticks_first_and_then_once_a_minute_and_outlives_a_failing_poll` (unit/test_review_fixes.py)
+- `test_l1_the_serve_loop_does_not_poll_once_stop_is_set` (unit/test_review_fixes.py)
 
 ### Re-review guard E5
 
