@@ -600,6 +600,8 @@ unit/test_rereview.py unless noted; E4, E8, E13 and E14 also in unit/test_review
 - `test_o1_an_option_entry_stop_at_or_above_the_entry_limit_is_refused` (unit/test_mutants_risk_guard.py)
 - `test_o1_a_limit_that_is_not_a_price_never_proves_the_stop_is_below_it` (unit/test_mutants_risk_guard.py)
 - `test_o1_a_stock_entry_is_not_measured_on_the_option_grid` (unit/test_mutants_risk_guard.py)
+- `test_o1_an_option_entry_with_no_stop_is_refused_with_one_code` (unit/test_mutants_risk_guard.py)
+- `test_to_tick_refuses_a_direction_that_is_not_up_or_down` (unit/test_mutants_pure.py): a tick direction is "up" or "down"; anything else raises, so the check refuses
 
 ## Mutation survivors (run 47608762640, 62 %)
 

@@ -426,10 +426,7 @@ BREAKS: list[Break] = [
         f"{M}::test_m3_prices_go_out_on_the_tick_grid_in_the_safe_direction",
         "broker/ticks.py",
         "no tick rounding",
-        (
-            '    q = (price / inc).to_integral_value(rounding=ROUND_CEILING if direction == "up" else ROUND_FLOOR) * inc',
-            "    q = price",
-        ),
+        ("    q = (price / inc).to_integral_value(rounding=_ROUNDING[direction]) * inc", "    q = price"),
     ),
     b(
         "M3",
@@ -1742,6 +1739,24 @@ BREAKS += [
             '        return to_tick(stop, AssetClass.OPTION, "up") < to_tick(limit, AssetClass.OPTION, "down")',
             "        return stop < limit",
         ),
+    ),
+    b(
+        "O1",
+        "unit/test_mutants_risk_guard.py::test_o1_an_option_entry_with_no_stop_is_refused_with_one_code",
+        "risk/guard.py",
+        "an absent stop is also measured against the limit",
+        (
+            "    elif ask.option and not option_stop_below_entry(ask.stop_price, ask.limit_price):",
+            "    if ask.option and not option_stop_below_entry(ask.stop_price, ask.limit_price):  # type: ignore[arg-type]",
+        ),
+    ),
+    b(
+        "O1",
+        "unit/test_mutants_pure.py::test_to_tick_refuses_a_direction_that_is_not_up_or_down",
+        "broker/ticks.py",
+        "an unknown direction rounds down",
+        ("    if direction not in _ROUNDING:", "    if False:"),
+        ("rounding=_ROUNDING[direction]", "rounding=_ROUNDING.get(direction, ROUND_FLOOR)"),
     ),
 ]
 

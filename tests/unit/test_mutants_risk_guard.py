@@ -220,6 +220,13 @@ def test_o1_a_limit_that_is_not_a_price_never_proves_the_stop_is_below_it() -> N
     assert option_stop_below_entry(Decimal("1.50"), Decimal("-2.00")) is False
 
 
+@pytest.mark.parametrize("stop", [None, Decimal(0), Decimal("-1.50")])
+def test_o1_an_option_entry_with_no_stop_is_refused_with_one_code(stop: Decimal | None) -> None:
+    # no stop is ENTRY_WITHOUT_PROTECTION alone: the below-the-limit check is not also run on a stop that is absent
+    d = entry(option_ask(stop_price=stop), ctx(quote=option_quote()), LIM)
+    assert d.codes == ("ENTRY_WITHOUT_PROTECTION",)
+
+
 def test_o1_a_stock_entry_is_not_measured_on_the_option_grid() -> None:
     # 20.01 under 20.04 on the cent grid; on the option grid they would meet (20.10 against 20.00)
     a = ask(limit_price=Decimal("20.04"), stop_price=Decimal("20.01"))

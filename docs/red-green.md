@@ -206,6 +206,8 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | F5 | `test_f5_readiness_names_the_account_facts_mismatch` | readiness ignores the account facts (`jobs.py`) | yes | yes |
 | O1 | `test_o1_an_option_entry_whose_stop_is_not_below_its_limit_is_refused_and_nothing_is_sent` | an option stop at or above the entry limit passes (`risk/guard.py`) | yes | yes |
 | O1 | `test_o1_an_option_entry_stop_at_or_above_the_entry_limit_is_refused` | the stop and the limit are compared as asked, not as sent (`risk/guard.py`) | yes | yes |
+| O1 | `test_o1_an_option_entry_with_no_stop_is_refused_with_one_code` | an absent stop is also measured against the limit (`risk/guard.py`) | yes | yes |
+| O1 | `test_to_tick_refuses_a_direction_that_is_not_up_or_down` | an unknown direction rounds down (`broker/ticks.py`) | yes | yes |
 | Mutation | `test_the_increment_changes_exactly_at_three_dollars_for_options_and_one_dollar_for_stocks` | `return NICKEL if price < THREE else DIME` -> `return NICKEL if price <= THREE else DIME` (`broker/ticks.py`) | yes | yes |
 | Mutation | `test_to_tick_refuses_anything_but_a_positive_finite_decimal_with_one_message` | `if not isinstance(price, Decimal) or not price.is_finite() or price <= 0:` -> `if not isinstance(price, De...` (`broker/ticks.py`) | yes | yes |
 | Mutation | `test_to_tick_never_returns_zero_and_rounds_in_the_named_direction` | `if q <= 0:` -> `if q < 0:` (`broker/ticks.py`) | yes | yes |

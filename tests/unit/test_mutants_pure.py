@@ -75,6 +75,13 @@ def test_to_tick_refuses_anything_but_a_positive_finite_decimal_with_one_message
         to_tick(bad, STOCK, "up")  # type: ignore[arg-type]
 
 
+@pytest.mark.parametrize("bad", ["UP", "Down", "dwn", "", None, 1])
+@pytest.mark.parametrize("ac", [STOCK, OPTION])
+def test_to_tick_refuses_a_direction_that_is_not_up_or_down(bad: object, ac: AssetClass) -> None:
+    with pytest.raises(ValueError, match=r'^a direction is "up" or "down"$'):
+        to_tick(D("1.52"), ac, bad)  # type: ignore[arg-type]
+
+
 @pytest.mark.parametrize(
     ("price", "ac", "direction", "want"),
     [
