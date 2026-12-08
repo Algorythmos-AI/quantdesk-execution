@@ -960,6 +960,9 @@ class Gateway:
             reserved_requirement_usd=reserved_req,
             reserved_cost_usd=reserved_cost,
         )
+        stop_limit = None if prot["stop_limit_price"] is None else Decimal(str(prot["stop_limit_price"]))
+        if not option and not self.lim.stock_stop_limit:
+            stop_limit = None  # re-review B e: a stock's protection is a plain stop by default
         ask = guard.EntryAsk(
             engine=intent["engine"],
             option=option,
@@ -968,6 +971,7 @@ class Gateway:
             limit_price=limit,
             stop_price=stop,
             engine_max_loss=Decimal(str(intent["risk"]["max_loss_usd"])),
+            stop_limit_price=stop_limit,
         )
         d = guard.entry(ask, ctx, self.lim)
         if self.entries_off:  # pauses that end by themselves: their own codes, never DISARMED_* (re-review C E8)
@@ -976,9 +980,6 @@ class Gateway:
             return Result("refused", list(d.codes) or ["SIZE_ZERO"])
         qty = d.size.qty
         cid = client_order_id(intent["intent_id"], "entry", 0)
-        stop_limit = None if prot["stop_limit_price"] is None else Decimal(str(prot["stop_limit_price"]))
-        if not option and not self.lim.stock_stop_limit:
-            stop_limit = None  # re-review B e: a stock's protection is a plain stop by default
         req: OrderRequest
         if option:
             req = OrderRequest(cid, symbol, "buy", qty, "limit", "day", ac, limit_price=to_tick(limit, ac, "down"))

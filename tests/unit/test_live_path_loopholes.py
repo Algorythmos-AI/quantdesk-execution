@@ -137,6 +137,40 @@ def test_o1_an_option_entry_whose_stop_is_below_its_limit_is_still_accepted(tmp_
     assert r.trade(doc).entry_limit == Decimal("1.00") and r.trade(doc).stop_price == Decimal("0.95")
 
 
+@pytest.mark.parametrize("stop_limit", [5.0, 1.0])
+def test_o1_an_option_entry_whose_stop_limit_is_above_its_stop_is_refused_and_nothing_is_sent(
+    tmp_path: Path, stop_limit: float
+) -> None:
+    # stop 0.95 with a stop limit of 5.00: the stop-limit sell would trigger and then rest far above the market
+    r = Rig(tmp_path)
+    r.arm()
+    r.quotes.set(OCC, "1.03", "1.05")
+    r.quotes.set("ABC", "19.99", "20.01")
+    doc = r.intent(
+        engine="options_clone", option=True, qty=1, limit=1.04, stop=0.95, stop_limit=stop_limit, max_loss=300
+    )
+    res = r.submit(doc)
+    assert res.status == "refused" and res.codes == ["ENTRY_STOP_LIMIT_ABOVE_STOP"]
+    assert r.b.placed == [] and doc["intent_id"] not in r.oms.trades
+    assert r.submit(doc).codes == ["ENTRY_STOP_LIMIT_ABOVE_STOP"]  # a re-post gets the same answer
+
+
+@pytest.mark.parametrize("stop_limit", [0.95, 0.90, 0.91, 0.96])  # 0.96 is sent as 0.95: on the grid, down
+def test_o1_an_option_entry_whose_stop_limit_is_at_or_below_its_stop_is_still_accepted(
+    tmp_path: Path, stop_limit: float
+) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    r.quotes.set(OCC, "1.03", "1.05")
+    r.quotes.set("ABC", "19.99", "20.01")
+    doc = r.intent(
+        engine="options_clone", option=True, qty=1, limit=1.04, stop=0.95, stop_limit=stop_limit, max_loss=300
+    )
+    res = r.submit(doc)
+    assert res.status == "accepted", res.codes
+    assert r.trade(doc).stop_limit == Decimal(str(stop_limit))
+
+
 # ---- F2: a zero bid never raises inside a flatten, and one trade's failure never stops the poll ---------------------
 def _option_trade(r: Rig, occ: str = OCC) -> Trade:
     r.quotes.set(occ, "1.95", "2.05")

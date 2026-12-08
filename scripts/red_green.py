@@ -1728,7 +1728,7 @@ BREAKS += [
         f"{L}::test_o1_an_option_entry_whose_stop_is_not_below_its_limit_is_refused_and_nothing_is_sent",
         "risk/guard.py",
         "an option stop at or above the entry limit passes",
-        ("    elif ask.option and not option_stop_below_entry(ask.stop_price, ask.limit_price):", "    elif False:"),
+        ("        if not option_stop_below_entry(ask.stop_price, ask.limit_price):", "        if False:"),
     ),
     b(
         "O1",
@@ -1745,10 +1745,51 @@ BREAKS += [
         "unit/test_mutants_risk_guard.py::test_o1_an_option_entry_with_no_stop_is_refused_with_one_code",
         "risk/guard.py",
         "an absent stop is also measured against the limit",
+        ("    elif ask.option:", "    if ask.option:"),
+    ),
+    b(
+        "O1",
+        f"{L}::test_o1_an_option_entry_whose_stop_limit_is_above_its_stop_is_refused_and_nothing_is_sent",
+        "risk/guard.py",
+        "an option stop limit above its stop passes",
         (
-            "    elif ask.option and not option_stop_below_entry(ask.stop_price, ask.limit_price):",
-            "    if ask.option and not option_stop_below_entry(ask.stop_price, ask.limit_price):  # type: ignore[arg-type]",
+            "        if ask.stop_limit_price is not None and not option_stop_limit_fills(ask.stop_limit_price, ask.stop_price):",
+            "        if False:",
         ),
+    ),
+    b(
+        "O1",
+        f"{L}::test_o1_an_option_entry_whose_stop_limit_is_above_its_stop_is_refused_and_nothing_is_sent",
+        "gateway.py",
+        "the entry guard is never shown the stop limit",
+        ("            stop_limit_price=stop_limit,\n", ""),
+    ),
+    b(
+        "O1",
+        "unit/test_mutants_risk_guard.py::test_o1_an_option_entry_stop_limit_above_its_stop_or_not_a_price_is_refused",
+        "risk/guard.py",
+        "the stop limit and the stop are compared as asked, not as sent",
+        (
+            '        return to_tick(stop_limit, AssetClass.OPTION, "down") <= to_tick(stop, AssetClass.OPTION, "up")',
+            "        return stop_limit <= stop",
+        ),
+    ),
+    b(
+        "O1",
+        "unit/test_mutants_risk_guard.py::test_o1_an_option_entry_stop_limit_above_its_stop_or_not_a_price_is_refused",
+        "risk/guard.py",
+        "a stop limit at its stop is refused",
+        (
+            '        return to_tick(stop_limit, AssetClass.OPTION, "down") <= to_tick(stop, AssetClass.OPTION, "up")',
+            '        return to_tick(stop_limit, AssetClass.OPTION, "down") < to_tick(stop, AssetClass.OPTION, "up")',
+        ),
+    ),
+    b(
+        "O1",
+        "unit/test_mutants_risk_guard.py::test_o1_a_stop_limit_is_measured_only_with_a_stop_and_only_for_an_option",
+        "risk/guard.py",
+        "a stock entry's stop limit is measured on the option grid",
+        ("    elif ask.option:", "    elif True:"),
     ),
     b(
         "O1",
