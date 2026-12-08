@@ -451,17 +451,14 @@ BREAKS: list[Break] = [
     ),
     b(
         "N",
-        f"{M}::test_n_a_failed_refetch_keeps_the_last_good_calendar_with_its_fetch_time_and_pages",
+        f"{M}::test_n_a_failed_refetch_keeps_the_last_good_calendar_and_pages_until_a_fetch_succeeds",
         "gateway.py",
         "a failed re-fetch replaces the held calendar with nothing",
-        (
-            "        if fresh is not None:\n            self.calendar, self.calendar_at = fresh, self.now()\n            return True\n        return self.calendar is None\n",
-            "        self.calendar, self.calendar_at = fresh, self.now()\n        return True\n",
-        ),
+        ("        if fresh is not None:\n            self.calendar = fresh\n", "        self.calendar = fresh\n"),
     ),
     b(
         "N",
-        f"{M}::test_n_a_failed_refetch_keeps_the_last_good_calendar_with_its_fetch_time_and_pages",
+        f"{M}::test_n_a_failed_refetch_keeps_the_last_good_calendar_and_pages_until_a_fetch_succeeds",
         "gateway.py",
         "a failed re-fetch is not paged",
         ('                self._condition("CALENDAR_REFETCH_FAILED")', "                pass"),
@@ -491,7 +488,51 @@ BREAKS: list[Break] = [
         f"{M}::test_n_no_calendar_is_invented_when_none_was_ever_fetched",
         "gateway.py",
         "a failed first fetch is reported as a failed re-fetch",
-        ("        return self.calendar is None\n", "        return False\n"),
+        ("        return fresh is not None or self.calendar is None\n", "        return fresh is not None\n"),
+    ),
+    b(
+        "N",
+        f"{M}::test_n_a_failed_refetch_keeps_the_last_good_calendar_and_pages_until_a_fetch_succeeds",
+        "gateway.py",
+        "a poll between two tries reports the calendar as fetched",
+        ("            return self.calendar is None\n", "            return True\n"),
+    ),
+    b(
+        "N",
+        f"{M}::test_n_a_fetch_that_left_today_uncovered_is_tried_again_only_after_its_wait",
+        "gateway.py",
+        "the calendar is fetched again on every poll",
+        (
+            "        if self._calendar_tried is not None and self.monotonic() - self._calendar_tried < wait:",
+            "        if False:",
+        ),
+    ),
+    b(
+        "N",
+        f"{M}::test_n_a_minute_of_polls_on_a_kept_calendar_fetches_once_and_refuses_no_read",
+        "gateway.py",
+        "the calendar is fetched again on every poll",
+        (
+            "        if self._calendar_tried is not None and self.monotonic() - self._calendar_tried < wait:",
+            "        if False:",
+        ),
+    ),
+    b(
+        "N",
+        f"{M}::test_n_a_minute_of_polls_on_a_kept_calendar_fetches_once_and_refuses_no_read",
+        "gateway.py",
+        "a kept calendar is fetched again every 2 s",
+        ("CALENDAR_RETRY_KEPT_S = 60.0", "CALENDAR_RETRY_KEPT_S = 2.0"),
+    ),
+    b(
+        "N",
+        f"{M}::test_n_a_fetch_that_left_today_uncovered_is_tried_again_only_after_its_wait",
+        "gateway.py",
+        "with no calendar held the wait is the kept calendar's",
+        (
+            "        wait = CALENDAR_RETRY_NONE_S if self.calendar is None else CALENDAR_RETRY_KEPT_S",
+            "        wait = CALENDAR_RETRY_KEPT_S",
+        ),
     ),
     b(
         "M5",

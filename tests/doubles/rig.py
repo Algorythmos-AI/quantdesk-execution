@@ -232,6 +232,7 @@ class Rig:
             report_disarm=self._report,
             controls=lambda: list(self.close_requests),
             arrival=self._arrival,
+            monotonic=lambda: self.clock().timestamp(),
         )
 
     def _arm_source(self) -> dict[str, Any] | None:

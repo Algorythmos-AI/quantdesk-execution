@@ -24,6 +24,7 @@ import datetime as dt
 import json
 import re
 import threading
+import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -81,6 +82,11 @@ ENTITLEMENT_WINDOW_S = 90.0
 SNAPSHOT_MAX_AGE_S = 30.0
 QUOTE_AGE_HOLD_S = 120.0  # the SLO quote_age_ms is published for this long after the entry check it describes
 CLOCK_EVERY_S = 30.0
+# N: after a calendar fetch that left today uncovered, the next try waits. Each try is one routine read beside the
+# poll's 92 a minute (three reads a poll and the clock), so a try on every poll would take the pool past its 100.
+# With a calendar kept from an earlier day: one try a minute (93). With none held at all: one every 10 s (98).
+CALENDAR_RETRY_KEPT_S = 60.0
+CALENDAR_RETRY_NONE_S = 10.0
 # F3: a DNE sweep whose positions read fails is tried again: the 14:55 job sleeps these steps (5 tries over 2 min);
 # the gateway retries on every poll for the same 2 minutes. After that, DNE_SWEEP_FAILED (paged) so the owner can act
 # in the broker's app before Alpaca's 15:00 cut-off.
@@ -141,6 +147,7 @@ class Gateway:
         resolve: Callable[[str], None] | None = None,
         controls: Callable[[], list[dict[str, Any]]] | None = None,
         pager_check: Callable[[], None] | None = None,
+        monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
         self.b, self.oms, self.j, self.lease, self.quotes, self.market = broker, oms, journal, lease, quotes, market
         self.policy, self.account_ref, self.engines = policy, account_ref, engines
@@ -167,7 +174,8 @@ class Gateway:
         self.controls = controls
         self.pager_check = pager_check
         self.calendar: Calendar | None = None
-        self.calendar_at: dt.datetime | None = None  # when the poll fetched `calendar` (its age, N)
+        self.monotonic = monotonic
+        self._calendar_tried: float | None = None  # the last fetch that left today uncovered (monotonic), N
         self.reconcile_clean = False
         self.reconcile_codes: list[str] = []
         self.last_view: dt.datetime | None = None
@@ -506,18 +514,23 @@ class Gateway:
 
     def _refresh_calendar(self) -> bool:
         """N: fetch a calendar when none is held or the held one does not cover today. A failed fetch never replaces
-        a held calendar with nothing: the last good one stays, with the time it was fetched, and the answer is False
-        (the poll pages CALENDAR_REFETCH_FAILED until a fetch succeeds). A kept calendar answers only for the dates
-        it covers: for today it is as good as no calendar (`_calendar_ok` is False, `_session` is None, `_is_expiry`
-        is True), so yesterday's calendar never stands in for a day it does not hold. With none ever fetched there
-        is nothing to keep and nothing is invented."""
+        a held calendar with nothing: the last good one stays, and the answer is False (the poll pages
+        CALENDAR_REFETCH_FAILED until a fetch succeeds). A kept calendar answers only for the dates it covers: for
+        today it is as good as no calendar (`_calendar_ok` is False, `_session` is None, `_is_expiry` is True), so
+        yesterday's calendar never stands in for a day it does not hold. With none ever fetched there is nothing to
+        keep and nothing is invented. A fetch that left today uncovered is not tried again on the next poll but
+        after CALENDAR_RETRY_KEPT_S (CALENDAR_RETRY_NONE_S with none held); in between the answer stays the same."""
         if self.calendar is not None and self._calendar_ok():
+            self._calendar_tried = None
             return True
+        wait = CALENDAR_RETRY_NONE_S if self.calendar is None else CALENDAR_RETRY_KEPT_S
+        if self._calendar_tried is not None and self.monotonic() - self._calendar_tried < wait:
+            return self.calendar is None
         fresh = self.market.calendar()
         if fresh is not None:
-            self.calendar, self.calendar_at = fresh, self.now()
-            return True
-        return self.calendar is None
+            self.calendar = fresh
+        self._calendar_tried = None if self._calendar_ok() else self.monotonic()
+        return fresh is not None or self.calendar is None
 
     # ---- the broker view -----------------------------------------------------------------------------------------
     def _view(self) -> Account | None:
