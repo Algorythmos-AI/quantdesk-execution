@@ -17,7 +17,7 @@ from quantdesk_execution import __version__
 from quantdesk_execution.api_client import ApiClient
 from quantdesk_execution.broker.alpaca import AlpacaBroker
 from quantdesk_execution.config import ExecutionSecrets, Settings
-from quantdesk_execution.gateway import Gateway
+from quantdesk_execution.gateway import Gateway, page_priority
 from quantdesk_execution.lease.lease import Lease, PostgresLeaseStore
 from quantdesk_execution.oms.manager import OMS
 from quantdesk_execution.oms.sender import Sender
@@ -65,6 +65,11 @@ class BrokerMarket:
             return None
 
 
+def fire(pager: Pager, key: str, code: str) -> None:
+    """One page of the gateway: priority 5, except the pages about the order-event feed (`gateway.FEED_PAGES`)."""
+    pager.fire(key, "QD execution", f"execution: {code.lower()}", page_priority(code))
+
+
 def build(
     settings: Settings, environ: dict[str, str], *, job: bool = False
 ) -> tuple[Gateway, AlpacaBroker, ExecutionSecrets]:
@@ -86,7 +91,7 @@ def build(
         log("page", code=code)
         if pager is not None:
             try:
-                pager.fire(key(code), "QD execution", f"execution: {code.lower()}", 5)
+                fire(pager, key(code), code)
             except Exception:  # noqa: BLE001 — PageLostError: surfaced again by Pager.check at the next entry
                 log("page_lost", code=code)
 

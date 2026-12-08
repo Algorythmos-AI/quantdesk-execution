@@ -112,6 +112,32 @@ class MarketView(Protocol):
     def calendar(self) -> Calendar | None: ...
 
 
+# The pages about the order-event feed to the api. They say the api's copy of the order events is behind or differs;
+# no order, stop or position depends on that copy, so they go out one priority lower than every other page of the
+# gateway (4, core's default): a priority-5 page that can be neither sent nor spooled turns entries off, and a feed
+# page must never do that.
+FEED_PAGES: Final = frozenset(
+    {"ORDER_EVENTS_CONFLICT", "ORDER_EVENTS_REFUSED", "ORDER_EVENT_SKIPPED", "ORDER_EVENT_AHEAD_OF_CLOCK"}
+)
+
+
+def page_priority(code: str) -> int:
+    return 4 if code in FEED_PAGES else 5
+
+
+@dataclass
+class EventFeed:
+    """What `jobs.publish_events` remembers between sends: the batch size after a refused batch (None: full), the
+    refusals in a row of one event sent alone, and the events set aside because the api called them ahead of its
+    clock (sent again, one at each publish, until it takes them). In memory only: after a restart the feed starts
+    again from the journal's first event."""
+
+    limit: int | None = None
+    seq: int = -1
+    tries: int = 0
+    aside: list[dict[str, Any]] = field(default_factory=list)
+
+
 class Gateway:
     def __init__(
         self,
@@ -188,6 +214,7 @@ class Gateway:
         self.entry_rejects: dict[str, int] = {}
         self._dne_first: tuple[dt.date, dt.datetime] | None = None  # F3: the day's first sweep try, for the bound
         self._published_seq = -1
+        self.feed = EventFeed()
         self._ent_fails = 0
         self._ent_first: dt.datetime | None = None
         self.entries_off: set[str] = set()  # pauses that end by themselves (entitlement), unlike a disarm
@@ -1423,6 +1450,11 @@ class Gateway:
     def mark_published(self, events: list[dict[str, Any]]) -> None:
         if events:
             self._published_seq = max(self._published_seq, *(int(e["seq"]) for e in events))
+
+    def feed_page(self, code: str) -> None:
+        """A page about the order-event feed to the api (`FEED_PAGES`), once per New York day."""
+        with self.lock:
+            self._page_once(code)
 
     def reconcile_state(self) -> dict[str, Any]:
         return {

@@ -1526,8 +1526,8 @@ BREAKS += [
         "jobs.py",
         "events are marked published whatever the api answered",
         (
-            '        took = bool(api.ingest("order_events", events))',
-            '        took = bool(api.ingest("order_events", events)) or True',
+            "        if ans.taken:\n            with gw.lock:\n                gw.mark_published(events)",
+            "        if True:\n            with gw.lock:\n                gw.mark_published(events)",
         ),
     ),
     b(
@@ -1536,8 +1536,8 @@ BREAKS += [
         "jobs.py",
         "the journal is read under the gateway lock",
         (
-            "        events = gw.new_order_events(limit)",
-            "        with gw.lock:\n            events = gw.new_order_events(limit)",
+            "        events = gw.new_order_events(size)",
+            "        with gw.lock:\n            events = gw.new_order_events(size)",
         ),
     ),
     b(
@@ -1555,14 +1555,17 @@ BREAKS += [
         "unit/test_event_publish.py::test_o2_no_send_and_no_journal_read_happens_under_the_gateway_lock",
         "jobs.py",
         "the snapshot and the health document are built without the gateway lock",
-        ("        with gw.lock:\n            snap, health =", "        if True:\n            snap, health ="),
+        (
+            '        if not gw.lock.acquire(timeout=PUBLISH_LOCK_S):\n            log("publish_lock_busy")\n            return Published(0, False, False)\n        try:\n            snap, health = gw.snapshot_doc(), gw.health_doc(version)\n        finally:\n            gw.lock.release()\n',
+            "        snap, health = gw.snapshot_doc(), gw.health_doc(version)\n",
+        ),
     ),
     b(
         "O2",
         "unit/test_event_publish.py::test_o2_a_hung_api_never_delays_a_submit_or_a_poll_and_holds_one_thread",
         "jobs.py",
         "a second publish waits behind the one in flight",
-        ("        if not self._busy.acquire(blocking=False):", "        if not self._busy.acquire():"),
+        ("            got = self._busy.acquire(blocking=False)", "            got = self._busy.acquire(timeout=30)"),
     ),
     b(
         "O2",
@@ -1662,8 +1665,8 @@ BREAKS += [
         "jobs.py",
         "a drain goes on after the stop",
         (
-            "                    break\n                whole,",
-            "                    pass\n                whole,",
+            "                        stopped = True\n                        break",
+            "                        pass",
         ),
     ),
     b(
@@ -1672,8 +1675,8 @@ BREAKS += [
         "jobs.py",
         "a tick skipped by a drain is forgotten",
         (
-            "                res = self._once(self._publish if whole else self._drain)",
-            "                res = self._once(self._drain)",
+            "                    res = self._once(self._publish if self._take_missed() else self._drain)",
+            "                    res = self._once(self._drain)",
         ),
     ),
     b(
@@ -1688,7 +1691,7 @@ BREAKS += [
         "unit/test_event_publish.py::test_o2_publish_events_says_more_only_for_a_full_batch_the_api_took",
         "jobs.py",
         "a short batch is followed by another send",
-        ("    return Published(1, took and len(events) >= limit, took)", "    return Published(1, took, took)"),
+        ("            return Published(1, len(events) >= size, True)", "            return Published(1, True, True)"),
     ),
     b(
         "O2",
@@ -1696,8 +1699,8 @@ BREAKS += [
         "jobs.py",
         "the journal is read before the snapshot and the health document are sent",
         (
-            "    sends, ok = 0, True\n    try:\n        with gw.lock:",
-            "    sends, ok = 0, True\n    gw.new_order_events()\n    try:\n        with gw.lock:",
+            "    sends, ok = 0, True\n    try:\n",
+            "    sends, ok = 0, True\n    gw.new_order_events()\n    try:\n",
         ),
     ),
     b(
@@ -1750,6 +1753,159 @@ BREAKS += [
             "            except Exception as e:  # noqa: BLE001 — the watching thread goes on",
             "            except KeyError as e:  # noqa: BLE001",
         ),
+    ),
+    b(
+        "O2",
+        "unit/test_event_publish.py::test_o2_a_tick_that_falls_in_the_last_step_of_a_drain_gets_one_whole_publish_after_it",
+        "jobs.py",
+        "a tick in the last step of a drain is lost",
+        ("            if self._tick_missed and not self._stop.is_set():", "            if False:"),
+    ),
+    b(
+        "O2",
+        "unit/test_event_publish.py::test_o2_a_tick_that_falls_in_the_last_step_of_a_drain_gets_one_whole_publish_after_it",
+        "jobs.py",
+        "the catch-up publish does not wait a second per send just made",
+        ("                if done or self._stop.wait(res.sends * self.send_spacing_s):", "                if done:"),
+    ),
+    b(
+        "O2",
+        "unit/test_event_publish.py::test_o2_a_tick_at_the_very_end_of_a_flight_is_noted_before_the_release_or_runs_itself",
+        "jobs.py",
+        "a tick is noted without the lock the release is made under",
+        (
+            "        with self._flag:  # the flight is taken, or the tick is noted, in one step (see `_finish`)",
+            "        if True:",
+        ),
+    ),
+    b(
+        "O2",
+        "unit/test_event_publish.py::test_o2_a_conflict_on_order_events_is_never_counted_as_delivered_and_is_paged_and_held",
+        "jobs.py",
+        "a 409 on order events is counted as delivered",
+        (
+            "        if ans.taken:\n            with gw.lock:",
+            "        if ans.taken or ans.status == 409:\n            with gw.lock:",
+        ),
+    ),
+    b(
+        "O2",
+        "unit/test_event_publish.py::test_o2_a_conflict_on_order_events_is_never_counted_as_delivered_and_is_paged_and_held",
+        "jobs.py",
+        "a 409 on order events is a plain failed send: no page, no narrowing",
+        ("        if ans.status in (409, 422):", "        if ans.status == 422:"),
+    ),
+    b(
+        "O2",
+        "unit/test_event_publish.py::test_o2_a_conflict_on_order_events_is_never_counted_as_delivered_and_is_paged_and_held",
+        "jobs.py",
+        "a conflict is passed over like an invalid event",
+        (
+            '    if status == 422 and code == "INVALID" and feed.tries >= EVENT_SKIP_AFTER:',
+            "    if feed.tries >= EVENT_SKIP_AFTER:",
+        ),
+    ),
+    b(
+        "O2",
+        "unit/test_event_publish.py::test_o2_an_order_event_the_api_calls_invalid_is_passed_over_alone_after_three_refusals_and_paged",
+        "jobs.py",
+        "a refused batch is not narrowed",
+        ("        feed.limit = len(events) // 2\n", "        feed.limit = len(events)\n"),
+    ),
+    b(
+        "O2",
+        "unit/test_event_publish.py::test_o2_an_order_event_the_api_calls_invalid_is_passed_over_alone_after_three_refusals_and_paged",
+        "jobs.py",
+        "an invalid event is never passed over",
+        ('    if status == 422 and code == "INVALID" and feed.tries >= EVENT_SKIP_AFTER:', "    if False:"),
+    ),
+    b(
+        "O2",
+        "unit/test_event_publish.py::test_o2_an_order_event_the_api_calls_invalid_is_passed_over_alone_after_three_refusals_and_paged",
+        "jobs.py",
+        "an invalid event is passed over at its first refusal",
+        (
+            '    if status == 422 and code == "INVALID" and feed.tries >= EVENT_SKIP_AFTER:',
+            '    if status == 422 and code == "INVALID":',
+        ),
+    ),
+    b(
+        "O2",
+        "unit/test_event_publish.py::test_o2_a_refusal_that_is_not_about_the_event_itself_is_never_passed_over",
+        "jobs.py",
+        "any 422 is passed over",
+        (
+            '    if status == 422 and code == "INVALID" and feed.tries >= EVENT_SKIP_AFTER:',
+            "    if status == 422 and feed.tries >= EVENT_SKIP_AFTER:",
+        ),
+    ),
+    b(
+        "O2",
+        "unit/test_event_publish.py::test_o2_an_event_ahead_of_the_api_s_clock_is_set_aside_paged_and_sent_again_until_taken",
+        "jobs.py",
+        "an event ahead of the api's clock is not set aside",
+        ("    if len(events) == 1 and ahead and len(feed.aside) < EVENT_ASIDE_MAX:", "    if False:"),
+    ),
+    b(
+        "O2",
+        "unit/test_event_publish.py::test_o2_an_event_ahead_of_the_api_s_clock_is_set_aside_paged_and_sent_again_until_taken",
+        "jobs.py",
+        "an event set aside is never sent again",
+        ("    late = _send_aside(gw, api, log)\n", "    late = 0\n"),
+    ),
+    b(
+        "O2",
+        "unit/test_event_publish.py::test_o2_an_event_set_aside_that_is_then_refused_for_another_reason_is_dropped_and_paged",
+        "jobs.py",
+        "an event set aside and refused for another reason is kept",
+        (
+            '        elif ans.status == 409 or (ans.status == 422 and ans.code != "AHEAD_OF_CLOCK"):',
+            "        elif False:",
+        ),
+    ),
+    b(
+        "O2",
+        "unit/test_event_publish.py::test_o2_with_the_set_aside_full_an_event_ahead_of_the_clock_is_held_and_paged",
+        "jobs.py",
+        "the set-aside has no limit",
+        (
+            "    if len(events) == 1 and ahead and len(feed.aside) < EVENT_ASIDE_MAX:",
+            "    if len(events) == 1 and ahead:",
+        ),
+    ),
+    b(
+        "O2",
+        "unit/test_event_publish.py::test_o2_a_publish_that_cannot_have_the_gateway_lock_in_half_a_second_skips_the_beat",
+        "jobs.py",
+        "the publish waits for the gateway lock as long as it takes",
+        ("        if not gw.lock.acquire(timeout=PUBLISH_LOCK_S):", "        if not gw.lock.acquire():"),
+    ),
+    b(
+        "O2",
+        "unit/test_event_publish.py::test_o2_after_a_refusal_the_batch_grows_back_as_batches_are_taken",
+        "jobs.py",
+        "a batch taken after a refusal brings back the full size at once",
+        (
+            "            feed.limit = None if feed.limit is None or size * 2 >= limit else size * 2",
+            "            feed.limit = None",
+        ),
+    ),
+    b(
+        "O2",
+        "unit/test_event_publish.py::test_o2_the_api_client_reports_a_409_and_a_422_on_order_events_and_still_counts_a_409_on_a_snapshot",
+        "api_client.py",
+        "the client reports a 409 on order events as taken",
+        (
+            "        return EventsAnswer(r.status_code, code)",
+            "        return EventsAnswer(200 if r.status_code == 409 else r.status_code, code)",
+        ),
+    ),
+    b(
+        "O2",
+        "unit/test_event_publish.py::test_o2_the_feed_pages_go_out_one_priority_lower_than_every_other_page",
+        "gateway.py",
+        "a feed page goes out at priority 5",
+        ("    return 4 if code in FEED_PAGES else 5", "    return 5"),
     ),
     b(
         "CANARY",

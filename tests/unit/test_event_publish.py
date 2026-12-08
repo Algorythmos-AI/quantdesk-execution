@@ -11,13 +11,17 @@ import time
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
+from pydantic import SecretStr
 from quantdesk_core import ledger
 
 from doubles.rig import Rig
 from quantdesk_execution import __main__ as cli
-from quantdesk_execution import jobs
+from quantdesk_execution import jobs, runtime
+from quantdesk_execution.api_client import ApiClient, EventsAnswer
 from quantdesk_execution.broker.stream import TradeUpdate
+from quantdesk_execution.gateway import FEED_PAGES, page_priority
 
 
 class Api:
@@ -31,6 +35,8 @@ class Api:
         self.entered = threading.Event()
         self.release = threading.Event()
         self.lock_free: list[bool] = []
+        self.refuse: Any = None
+        self.refused: list[list[int]] = []
 
     def ingest(self, doc: str, body: Any) -> bool:
         if self.gw is not None:
@@ -40,6 +46,14 @@ class Api:
             self.release.wait(3)
         self.sent.append((doc, body))
         return self.ok
+
+    def ingest_events(self, events: Any) -> EventsAnswer:
+        """The api's rule for order events: `refuse(events)` names its answer to a batch it does not take."""
+        ans: EventsAnswer | None = self.refuse(events) if self.refuse is not None else None
+        if ans is not None:
+            self.refused.append([e["seq"] for e in events])
+            return ans
+        return EventsAnswer(200 if self.ingest("order_events", events) else None)
 
     def events(self) -> list[str]:
         return [e["event"] for doc, body in self.sent if doc == "order_events" for e in body]
@@ -597,3 +611,303 @@ def test_o2_an_error_in_the_watcher_s_own_loop_is_logged_and_the_watcher_goes_on
     seq[0] = 1
     _until(lambda: calls == [2])
     assert t.is_alive() and pub.errors == 1 and lines == [("publish_watcher_error", {"error": "OSError"})]
+
+
+# ---- a tick in the last step of a drain; a batch of order events the api refuses ----------------------------------
+
+
+class _Stop:
+    """A stop that is never set and notes each wait."""
+
+    def __init__(self) -> None:
+        self.waits: list[float] = []
+
+    def wait(self, t: float) -> bool:
+        self.waits.append(t)
+        return False
+
+    def is_set(self) -> bool:
+        return False
+
+
+def test_o2_a_tick_that_falls_in_the_last_step_of_a_drain_gets_one_whole_publish_after_it() -> None:
+    calls: list[str] = []
+    pub: jobs.EventPublisher
+
+    def whole() -> jobs.Published:
+        calls.append("whole")
+        return jobs.Published(3, more=calls.count("whole") == 1)
+
+    def batch() -> jobs.Published:
+        calls.append("batch")
+        assert pub.publish_now("tick") is False  # the 60 s tick, while the last batch is on its way
+        return jobs.Published(1, more=False)
+
+    pub = jobs.EventPublisher(whole, lambda: 0, drain=batch, send_spacing_s=2.0)
+    waits = _Stop()
+    pub._stop = waits  # type: ignore[assignment]
+    assert pub.publish_now("tick") is True
+    assert calls == ["whole", "batch", "whole"]  # the snapshot and the health document go again: the tick is kept
+    assert waits.waits == [6.0, 2.0]  # a second per send just made, before the batch and before the catch-up
+    assert (pub.caught_up, pub.drained, pub.published, pub.skipped) == (1, 1, 1, 1)
+    assert pub._tick_missed is False and pub.publish_now("tick") is True  # and the flight is free again
+    assert calls[3:] == ["whole"]
+
+
+def test_o2_a_tick_at_the_very_end_of_a_flight_is_noted_before_the_release_or_runs_itself() -> None:
+    calls: list[str] = []
+    late: list[threading.Thread] = []
+
+    def whole() -> jobs.Published:
+        calls.append("whole")
+        return jobs.Published(2)
+
+    pub = jobs.EventPublisher(whole, lambda: 0, send_spacing_s=0.0)
+    real = pub._busy
+
+    class Busy:
+        """The flight's lock, with a tick arriving in the instant before it is released."""
+
+        def acquire(self, blocking: bool = True) -> bool:
+            return real.acquire(blocking=blocking)
+
+        def release(self) -> None:
+            if not late:
+                late.append(threading.Thread(target=pub.publish_now, args=("tick",), daemon=True))
+                late[0].start()
+                late[0].join(0.2)  # it can neither be told "busy" nor be forgotten: it waits for this release
+            real.release()
+
+    pub._busy = Busy()  # type: ignore[assignment]
+    assert pub.publish_now("event") is True
+    late[0].join(3)
+    assert not late[0].is_alive() and calls == ["whole", "whole"] and pub._tick_missed is False
+
+
+def _pending(r: Rig, n: int) -> list[int]:
+    """At least `n` order events in the journal, none published; their seqs."""
+    r.arm()
+    r.gw.poll()
+    q = 0
+    while len(r.gw.new_order_events(5000)) < n:
+        q += 1
+        assert r.submit(r.intent(qty=q, symbol="NOQ")).codes == ["QUOTE_MISSING"]
+    return [int(e["seq"]) for e in r.gw.new_order_events(5000)]
+
+
+def _drain(r: Rig, api: Api, log: Any, steps: int = 40) -> list[jobs.Published]:
+    out = [jobs.publish_events(r.gw, api, log=log)]
+    while out[-1].more and len(out) < steps:
+        out.append(jobs.publish_events(r.gw, api, log=log))
+    return out
+
+
+def test_o2_a_conflict_on_order_events_is_never_counted_as_delivered_and_is_paged_and_held(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    seqs = _pending(r, 8)
+    bad = seqs[5]
+    api, lines = Api(), []
+    api.refuse = lambda ev: EventsAnswer(409, "") if bad in [e["seq"] for e in ev] else None
+
+    def log(event: str, **f: Any) -> None:
+        lines.append((event, f))
+
+    res = _drain(r, api, log)
+    left = [int(e["seq"]) for e in r.gw.new_order_events(5000)]
+    assert left == seqs[5:]  # the events before it are delivered; it, and those after it, are not passed over
+    assert api.refused[0] == seqs and api.refused[-1] == [bad] and res[-1] == jobs.Published(1, False, False)
+    assert r.pages.count("ORDER_EVENTS_CONFLICT") == 1 and "ORDER_EVENT_SKIPPED" not in r.pages
+    assert ("order_events_refused", {"status": 409, "code": "", "first_seq": seqs[0], "events": len(seqs)}) in lines
+    assert ("order_event_refused", {"status": 409, "code": "", "seq": bad}) in lines
+    for _ in range(jobs.EVENT_SKIP_AFTER + 2):  # however often it is sent again
+        assert jobs.publish_events(r.gw, api, log=log) == jobs.Published(1, False, False)
+    assert [int(e["seq"]) for e in r.gw.new_order_events(5000)] == seqs[5:] and api.refused[-1] == [bad]
+    assert r.pages.count("ORDER_EVENTS_CONFLICT") == 1 and len([x for x in lines if x[0] == "order_event_refused"]) == 1
+    whole = jobs.publish(r.gw, api, "t", log)  # the snapshot and the health document do not wait for it
+    assert whole == jobs.Published(3, False, False) and [d for d, _ in api.sent][-2:] == ["snapshot", "health"]
+    api.refuse = None  # the api's copy is put right
+    assert all(x.ok for x in _drain(r, api, log)) and r.gw.new_order_events() == []
+    assert jobs.publish_events(r.gw, api) == jobs.Published(0) and r.gw.feed.limit is None  # whole batches again
+
+
+def test_o2_an_order_event_the_api_calls_invalid_is_passed_over_alone_after_three_refusals_and_paged(
+    tmp_path: Path,
+) -> None:
+    r = Rig(tmp_path)
+    seqs = _pending(r, 8)
+    bad = seqs[5]
+    api, lines = Api(), []
+    api.refuse = lambda ev: EventsAnswer(422, "INVALID") if bad in [e["seq"] for e in ev] else None
+
+    def log(event: str, **f: Any) -> None:
+        lines.append((event, f))
+
+    first = _drain(r, api, log)
+    assert first[-1] == jobs.Published(1, False, False) and api.refused[-1] == [bad]  # found, alone: one refusal
+    assert [int(e["seq"]) for e in r.gw.new_order_events(5000)] == seqs[5:] and r.gw.feed.tries == 1
+    assert jobs.publish_events(r.gw, api, log=log) == jobs.Published(1, False, False)  # the second: still held
+    assert "ORDER_EVENT_SKIPPED" not in r.pages and r.gw.feed.tries == 2
+    last = _drain(r, api, log)  # the third: passed over, and the events after it go at once
+    assert last[0] == jobs.Published(1, True, False) and all(x.ok for x in last[1:]) and len(last) > 1
+    assert r.gw.new_order_events() == [] and r.gw.feed == type(r.gw.feed)()
+    stored = [e["seq"] for d, b in api.sent if d == "order_events" for e in b]
+    assert stored == [s for s in seqs if s != bad]  # only that one event is missing, and the order is kept
+    assert r.pages.count("ORDER_EVENTS_REFUSED") == 1 and r.pages.count("ORDER_EVENT_SKIPPED") == 1
+    assert ("order_event_skipped", {"seq": bad, "tries": 3}) in lines
+    assert all(set(f) <= {"status", "code", "first_seq", "events", "seq", "tries"} for _, f in lines)
+
+
+@pytest.mark.parametrize("code", ["UNKNOWN_ENGINE", "UNKNOWN_ACCOUNT_REF", "BAD_JSON", ""])
+def test_o2_a_refusal_that_is_not_about_the_event_itself_is_never_passed_over(tmp_path: Path, code: str) -> None:
+    r = Rig(tmp_path)
+    seqs = _pending(r, 3)
+    api = Api()
+    api.refuse = lambda ev: EventsAnswer(422, code)
+    for _ in range(jobs.EVENT_SKIP_AFTER * 3):
+        _drain(r, api, jobs._no_log)
+    assert [int(e["seq"]) for e in r.gw.new_order_events(5000)] == seqs and api.sent == []
+    assert r.pages.count("ORDER_EVENTS_REFUSED") == 1 and "ORDER_EVENT_SKIPPED" not in r.pages
+    assert r.gw.feed.limit == 1 and r.gw.feed.tries >= jobs.EVENT_SKIP_AFTER
+
+
+def test_o2_an_event_ahead_of_the_api_s_clock_is_set_aside_paged_and_sent_again_until_taken(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    seqs = _pending(r, 8)
+    bad = seqs[2]
+    api, lines, ahead = Api(), [], [True]
+    api.refuse = lambda ev: EventsAnswer(422, "AHEAD_OF_CLOCK") if ahead[0] and bad in [e["seq"] for e in ev] else None
+
+    def log(event: str, **f: Any) -> None:
+        lines.append((event, f))
+
+    res = _drain(r, api, log)
+    assert r.gw.new_order_events() == [] and res[-1].ok  # the events after it are not kept waiting
+    assert [e["seq"] for d, b in api.sent for e in b] == [s for s in seqs if s != bad]
+    assert [int(e["seq"]) for e in r.gw.feed.aside] == [bad] and (
+        "order_event_set_aside",
+        {"seq": bad, "aside": 1},
+    ) in lines
+    assert r.pages.count("ORDER_EVENT_AHEAD_OF_CLOCK") == 1 and "ORDER_EVENTS_REFUSED" not in r.pages
+    assert "ORDER_EVENT_SKIPPED" not in r.pages
+    assert jobs.publish(r.gw, api, "t", log) == jobs.Published(3, False, True)  # sent again, alone: still ahead
+    assert api.refused[-1] == [bad] and len(r.gw.feed.aside) == 1
+    ahead[0] = False  # the api's clock has caught up with it
+    assert jobs.publish(r.gw, api, "t", log) == jobs.Published(3, False, True)
+    assert r.gw.feed.aside == [] and api.sent[-1][1][0]["seq"] == bad  # it is not lost
+    assert ("order_event_delivered_late", {"seq": bad, "aside": 0}) in lines
+    assert jobs.publish(r.gw, api, "t", log).sends == 2
+
+
+def test_o2_an_event_set_aside_that_is_then_refused_for_another_reason_is_dropped_and_paged(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    seqs = _pending(r, 2)
+    api, lines, code = Api(), [], ["AHEAD_OF_CLOCK"]
+    api.refuse = lambda ev: EventsAnswer(422, code[0]) if seqs[0] in [e["seq"] for e in ev] else None
+    _drain(r, api, lambda e, **f: lines.append((e, f)))
+    assert len(r.gw.feed.aside) == 1
+    api.ok = False
+    code[0] = ""
+    api.refuse = lambda ev: EventsAnswer(None)
+    assert jobs.publish(r.gw, api, "t").sends == 3 and len(r.gw.feed.aside) == 1  # no answer: kept
+    api.ok = True
+    api.refuse = lambda ev: EventsAnswer(422, "INVALID")
+    assert jobs.publish(r.gw, api, "t", lambda e, **f: lines.append((e, f))).sends == 3
+    assert r.gw.feed.aside == [] and r.pages.count("ORDER_EVENT_SKIPPED") == 1
+    assert ("order_event_skipped", {"seq": seqs[0], "status": 422, "code": "INVALID"}) in lines
+
+
+def test_o2_with_the_set_aside_full_an_event_ahead_of_the_clock_is_held_and_paged(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    seqs = _pending(r, 3)
+    api = Api()
+    api.refuse = lambda ev: EventsAnswer(422, "AHEAD_OF_CLOCK")
+    r.gw.feed.aside = [{"seq": -5}] * jobs.EVENT_ASIDE_MAX
+    for _ in range(3):
+        _drain(r, api, jobs._no_log)
+    assert [int(e["seq"]) for e in r.gw.new_order_events(5000)] == seqs and len(r.gw.feed.aside) == jobs.EVENT_ASIDE_MAX
+    assert r.pages.count("ORDER_EVENTS_REFUSED") == 1 and "ORDER_EVENT_AHEAD_OF_CLOCK" not in r.pages
+    r.gw.feed.aside = r.gw.feed.aside[1:]  # room for one
+    _drain(r, api, jobs._no_log)
+    assert [int(e["seq"]) for e in r.gw.new_order_events(5000)] == seqs[1:]
+
+
+def test_o2_a_publish_that_cannot_have_the_gateway_lock_in_half_a_second_skips_the_beat(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    r.entered(fill=False)
+    api, lines, held, go = Api(), [], threading.Event(), threading.Event()
+
+    def poll() -> None:  # a poll whose broker reads are slow holds the lock
+        with r.gw.lock:
+            held.set()
+            go.wait(5)
+
+    t = threading.Thread(target=poll, daemon=True)
+    t.start()
+    assert held.wait(2)
+    t0 = time.monotonic()
+    res = jobs.publish(r.gw, api, "t", lambda e, **f: lines.append((e, f)))
+    took = time.monotonic() - t0
+    go.set()
+    t.join(2)
+    assert res == jobs.Published(0, False, False) and api.sent == [] and lines == [("publish_lock_busy", {})]
+    assert jobs.PUBLISH_LOCK_S == 0.5 and 0.4 < took < 2.0
+    assert jobs.publish(r.gw, api, "t").ok and r.gw.new_order_events() == []  # the next one sends it all
+
+
+def test_o2_after_a_refusal_the_batch_grows_back_as_batches_are_taken(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    n = len(_pending(r, 12))
+    api = Api()
+    api.refuse = lambda ev: EventsAnswer(409) if len(api.refused) < 2 else None  # the first two sends
+    res = _drain(r, api, jobs._no_log)
+    assert [len(x) for x in api.refused] == [n, n // 2] and r.gw.new_order_events() == [] and res[-1].ok
+    sizes = [len(b) for d, b in api.sent if d == "order_events"]
+    assert sizes[:2] == [n // 4, 2 * (n // 4)] and sum(sizes) == n  # halved at a refusal, doubled at a batch taken
+    assert jobs.publish_events(r.gw, api, limit=4).sends == 0 and r.gw.feed.limit is None
+
+
+def test_o2_the_api_client_reports_a_409_and_a_422_on_order_events_and_still_counts_a_409_on_a_snapshot() -> None:
+    reply: list[httpx.Response | None] = []
+
+    def h(req: httpx.Request) -> httpx.Response:
+        if reply[0] is None:
+            raise httpx.ConnectError("down")
+        return reply[0]
+
+    c = ApiClient(
+        "http://api:8000", "gateway-1", SecretStr("k" * 32), transport=httpx.MockTransport(h), clock=lambda: 1
+    )
+    for resp, want in [
+        (httpx.Response(200, json={"status": "stored"}), EventsAnswer(200)),
+        (httpx.Response(409, json={"status": "conflict", "stored": 0}), EventsAnswer(409)),
+        (
+            httpx.Response(422, json={"error": "INVALID", "codes": [], "errors": ["/0/ts: pattern"]}),
+            EventsAnswer(422, "INVALID"),
+        ),
+        (httpx.Response(422, json={"error": "AHEAD_OF_CLOCK", "codes": []}), EventsAnswer(422, "AHEAD_OF_CLOCK")),
+        (httpx.Response(422, text="not json"), EventsAnswer(422)),
+        (httpx.Response(503, json=["x"]), EventsAnswer(503)),
+        (None, EventsAnswer(None)),
+    ]:
+        reply[:] = [resp]
+        got = c.ingest_events([{"seq": 1}])
+        assert got == want and got.taken is (resp is not None and resp.status_code == 200)
+    reply[:] = [httpx.Response(409, json={"status": "older"})]
+    assert c.ingest("snapshot", {"a": 1}) is True  # the api holds a newer one: delivered
+    reply[:] = [httpx.Response(422, json={"error": "INVALID"})]
+    assert c.ingest("health", {"a": 1}) is False
+
+
+def test_o2_the_feed_pages_go_out_one_priority_lower_than_every_other_page() -> None:
+    fired: list[tuple[str, int]] = []
+
+    class P:
+        def fire(self, key: str, title: str, message: str, priority: int) -> None:
+            fired.append((message, priority))
+
+    for code in [*sorted(FEED_PAGES), "STOP_MISSING", "DNE_SWEEP_FAILED"]:
+        runtime.fire(P(), "k", code)  # type: ignore[arg-type]
+    assert [p for _, p in fired] == [4, 4, 4, 4, 5, 5] and page_priority("ORDER_EVENTS_CONFLICT") == 4
+    assert len(FEED_PAGES) == 4 and "ORDER_EVENT_AHEAD_OF_CLOCK" in FEED_PAGES
+    assert all("order_event" in m for m, p in fired if p == 4)

@@ -220,6 +220,24 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | O2 | `test_o2_failed_and_skipped_publishes_and_a_dead_watcher_leave_a_log_line_and_a_count` | a skipped tick is not counted (`jobs.py`) | yes | yes |
 | O2 | `test_o2_failed_and_skipped_publishes_and_a_dead_watcher_leave_a_log_line_and_a_count` | an ended watching thread is not started again (`jobs.py`) | yes | yes |
 | O2 | `test_o2_an_error_in_the_watcher_s_own_loop_is_logged_and_the_watcher_goes_on` | an error in the watching loop ends the thread (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_tick_that_falls_in_the_last_step_of_a_drain_gets_one_whole_publish_after_it` | a tick in the last step of a drain is lost (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_tick_that_falls_in_the_last_step_of_a_drain_gets_one_whole_publish_after_it` | the catch-up publish does not wait a second per send just made (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_tick_at_the_very_end_of_a_flight_is_noted_before_the_release_or_runs_itself` | a tick is noted without the lock the release is made under (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_conflict_on_order_events_is_never_counted_as_delivered_and_is_paged_and_held` | a 409 on order events is counted as delivered (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_conflict_on_order_events_is_never_counted_as_delivered_and_is_paged_and_held` | a 409 on order events is a plain failed send: no page, no narrowing (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_conflict_on_order_events_is_never_counted_as_delivered_and_is_paged_and_held` | a conflict is passed over like an invalid event (`jobs.py`) | yes | yes |
+| O2 | `test_o2_an_order_event_the_api_calls_invalid_is_passed_over_alone_after_three_refusals_and_paged` | a refused batch is not narrowed (`jobs.py`) | yes | yes |
+| O2 | `test_o2_an_order_event_the_api_calls_invalid_is_passed_over_alone_after_three_refusals_and_paged` | an invalid event is never passed over (`jobs.py`) | yes | yes |
+| O2 | `test_o2_an_order_event_the_api_calls_invalid_is_passed_over_alone_after_three_refusals_and_paged` | an invalid event is passed over at its first refusal (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_refusal_that_is_not_about_the_event_itself_is_never_passed_over` | any 422 is passed over (`jobs.py`) | yes | yes |
+| O2 | `test_o2_an_event_ahead_of_the_api_s_clock_is_set_aside_paged_and_sent_again_until_taken` | an event ahead of the api's clock is not set aside (`jobs.py`) | yes | yes |
+| O2 | `test_o2_an_event_ahead_of_the_api_s_clock_is_set_aside_paged_and_sent_again_until_taken` | an event set aside is never sent again (`jobs.py`) | yes | yes |
+| O2 | `test_o2_an_event_set_aside_that_is_then_refused_for_another_reason_is_dropped_and_paged` | an event set aside and refused for another reason is kept (`jobs.py`) | yes | yes |
+| O2 | `test_o2_with_the_set_aside_full_an_event_ahead_of_the_clock_is_held_and_paged` | the set-aside has no limit (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_publish_that_cannot_have_the_gateway_lock_in_half_a_second_skips_the_beat` | the publish waits for the gateway lock as long as it takes (`jobs.py`) | yes | yes |
+| O2 | `test_o2_after_a_refusal_the_batch_grows_back_as_batches_are_taken` | a batch taken after a refusal brings back the full size at once (`jobs.py`) | yes | yes |
+| O2 | `test_o2_the_api_client_reports_a_409_and_a_422_on_order_events_and_still_counts_a_409_on_a_snapshot` | the client reports a 409 on order events as taken (`api_client.py`) | yes | yes |
+| O2 | `test_o2_the_feed_pages_go_out_one_priority_lower_than_every_other_page` | a feed page goes out at priority 5 (`gateway.py`) | yes | yes |
 | F1 | `test_f1_flatten_unknown_halt_bounded_five_minutes` | an unknown halt state with a quote waits forever (`oms/manager.py`) | yes | yes |
 | F1 | `test_f1_flatten_unknown_halt_bounded_five_minutes` | the exit re-check blocks the bounded flatten (`oms/manager.py`) | yes | yes |
 | F1 | `test_f1_a_confirmed_halt_still_blocks_the_flatten_past_the_bound` | a positive halt is bounded too (`oms/manager.py`) | yes | yes |
