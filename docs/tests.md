@@ -281,6 +281,16 @@ G1-G15) and of the re-review has at least one named test. Each named test was sh
 
 - `test_g8_an_untradable_account_cannot_enter` (unit/test_review_fixes.py)
 
+## O1 (an option entry's stop is below its entry limit; ENTRY_STOP_NOT_BELOW)
+
+- `test_o1_an_option_entry_whose_stop_is_not_below_its_limit_is_refused_and_nothing_is_sent` (unit/test_live_path_loopholes.py)
+- `test_o1_an_option_entry_whose_stop_is_below_its_limit_is_still_accepted` (unit/test_live_path_loopholes.py)
+- `test_o1_an_option_entry_stop_at_or_above_the_entry_limit_is_refused` (unit/test_mutants_risk_guard.py)
+- `test_o1_a_limit_that_is_not_a_price_never_proves_the_stop_is_below_it` (unit/test_mutants_risk_guard.py)
+- `test_o1_a_stock_entry_is_not_measured_on_the_option_grid` (unit/test_mutants_risk_guard.py)
+- `test_o1_an_option_entry_with_no_stop_is_refused_with_one_code` (unit/test_mutants_risk_guard.py)
+- `test_to_tick_refuses_a_direction_that_is_not_up_or_down` (unit/test_mutants_pure.py): a tick direction is "up" or "down"; anything else raises, so the check refuses
+
 ## Review G10
 
 - `test_g10_every_trade_is_flat_by_the_close_minus_10_minutes` (unit/test_review_fixes.py)
@@ -592,16 +602,6 @@ unit/test_rereview.py unless noted; E4, E8, E13 and E14 also in unit/test_review
 - `test_f5_arming_is_refused_unless_the_account_facts_hold` (unit/test_live_path_loopholes.py)
 - `test_f5_arming_passes_with_the_expected_account_facts` (unit/test_live_path_loopholes.py)
 - `test_f5_readiness_names_the_account_facts_mismatch` (unit/test_live_path_loopholes.py)
-
-### O1 (an option entry's stop is below its entry limit; ENTRY_STOP_NOT_BELOW)
-
-- `test_o1_an_option_entry_whose_stop_is_not_below_its_limit_is_refused_and_nothing_is_sent` (unit/test_live_path_loopholes.py)
-- `test_o1_an_option_entry_whose_stop_is_below_its_limit_is_still_accepted` (unit/test_live_path_loopholes.py)
-- `test_o1_an_option_entry_stop_at_or_above_the_entry_limit_is_refused` (unit/test_mutants_risk_guard.py)
-- `test_o1_a_limit_that_is_not_a_price_never_proves_the_stop_is_below_it` (unit/test_mutants_risk_guard.py)
-- `test_o1_a_stock_entry_is_not_measured_on_the_option_grid` (unit/test_mutants_risk_guard.py)
-- `test_o1_an_option_entry_with_no_stop_is_refused_with_one_code` (unit/test_mutants_risk_guard.py)
-- `test_to_tick_refuses_a_direction_that_is_not_up_or_down` (unit/test_mutants_pure.py): a tick direction is "up" or "down"; anything else raises, so the check refuses
 
 ## Mutation survivors (run 47608762640, 62 %)
 
