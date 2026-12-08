@@ -192,6 +192,7 @@ class Gateway:
         self._clock: BrokerClock | None = None  # the broker clock as last read (every CLOCK_EVERY_S), P-CAL 1
         # the New York day the clock showed a session on, and that day's close when it showed one (`_note_clock`)
         self._clock_seen: tuple[dt.date, dt.datetime | None] | None = None
+        self._clock_open: tuple[dt.date, dt.datetime] | None = None  # P-N2: an open market's close, kept for the day
         self.reconcile_clean = False
         self.reconcile_codes: list[str] = []
         self.last_view: dt.datetime | None = None
@@ -310,10 +311,12 @@ class Gateway:
         """Today's close for the protective rules only (the session-end flatten, the expiry-day flatten, the
         do-not-exercise sweep, the last call of a deferred flatten): the held calendar's, or, when the broker clock
         has shown an earlier close for today (P-CAL: a half day the calendar does not have), that earlier one.
-        Entries never read this, and with no session in the calendar there is no close here."""
+        Entries never read this. With no calendar that has a session today (none held, one that does not cover
+        today, one the clock contradicts) the close is the one the broker clock itself has shown (`_clock_close`,
+        P-N2)."""
         s, seen, shut = self._session(), self._clock_today(), self._shut_in_session(confirmed=True)
         if s is None:
-            return None
+            return self._clock_close()
         close: dt.datetime = s.close
         if shut is not None:  # found shut inside this session, twice: it closed no later than the first reading
             close = min(close, shut)
@@ -577,10 +580,23 @@ class Gateway:
         close = c.next_close if c.next_close.astimezone(ET).date() == today and c.next_close > c.timestamp else None
         if not (c.is_open or close is not None or c.next_open.astimezone(ET).date() == today):
             return
-        prev = self._clock_today()
+        prev, own = self._clock_today(), close
         if prev is not None and prev[1] is not None:
             close = prev[1] if close is None else min(close, prev[1])
         self._clock_seen = (today, close)
+        if c.is_open and own is not None:  # P-N2: only an open market's own close is ever acted on alone
+            was = self._clock_close()
+            self._clock_open = (today, own if was is None else min(own, was))
+
+    def _clock_close(self) -> dt.datetime | None:
+        """P-N2: today's close as the broker itself reported it, for the protective rules while no calendar has a
+        session today. It is the close of a reading taken today that said the market was open and closes later
+        today, kept from that reading on (the earlier one, of two) until the New York day changes: a clock that
+        can no longer be read, or a view that has gone stale, does not take it back. Nothing is built from it: no
+        session, no open, no calendar, and no entry is ever allowed by it (`_session` stays None, so the guard goes
+        on refusing)."""
+        kept = self._clock_open
+        return kept[1] if kept is not None and kept[0] == self.ny_date() else None
 
     def _note_shut(self, today: dt.date, c: BrokerClock) -> None:
         """Keep the first reading that found the market shut, and whether a later one confirmed it. One reading is
@@ -1033,7 +1049,9 @@ class Gateway:
             return
         if self._dne_first is None or self._dne_first[0] != day:
             self._dne_first = (day, self.now())
-        done = self.dne_sweep()
+        # P-N2: on the broker clock's close no calendar says which days are sessions: the contracts are picked by
+        # the expiry date in their symbol
+        done = self.dne_sweep(by_date=self._session() is None)
         if done is not None:
             self._dne_done = day
             # due only because shut readings moved the close: an open reading later makes the day's sweep due again
@@ -1064,12 +1082,26 @@ class Gateway:
         except Exception:  # noqa: BLE001 — a refused DNE is paged; the 14:55 sweep tries again
             self._page_once("DNE_REFUSED")
 
-    def dne_sweep(self) -> list[str] | None:
+    def _expires_on_this_date(self, contract: str) -> bool:
+        """P-N2, for the sweep at the broker clock's close: the expiry date in the contract's symbol is today's New
+        York date. A symbol whose expiry cannot be read is taken as today's (the instruction is sent, and a refusal
+        is paged), never passed over."""
+        try:
+            return bool(occ_expiry(contract) == self.ny_date())
+        except FailClosedError:
+            return True
+
+    def dne_sweep(self, by_date: bool = False) -> list[str] | None:
         """Do-not-exercise on every option still held that expires today (H8). Returns the contracts instructed, or
-        None when the positions could not be read (F3: the caller tries again, bounded, then pages)."""
+        None when the positions could not be read (F3: the caller tries again, bounded, then pages). With no
+        calendar whose days can be trusted for today the sweep is a failed try, unless `by_date` (the poll, at the
+        broker clock's close, P-N2): then the contracts are those whose symbol carries today's date."""
         with self.lock:
             self._refresh_calendar()
-            if self.calendar is None or not self._days_ok():
+            pick = self._expires_today
+            if by_date and self._session() is None:
+                pick = self._expires_on_this_date
+            elif self.calendar is None or not self._days_ok():
                 self._page_once("DNE_SWEEP_NO_CALENDAR")
                 return None  # F3: no calendar is a failed try (retried, then DNE_SWEEP_FAILED), never "done"
             out = []
@@ -1078,12 +1110,12 @@ class Gateway:
             except Exception:  # noqa: BLE001 — any failed read is tried again (F3), never taken as "nothing held"
                 self._page_once("DNE_SWEEP_BROKER_UNREADABLE")
                 return None
-            for p in expiring_today(held, self._expires_today):
+            for p in expiring_today(held, pick):
                 try:
                     self.b.do_not_exercise(p.symbol)
                     out.append(p.symbol)
                 except Exception:  # noqa: BLE001 — one refusal must not stop the others; it is paged
-                    self.page("DNE_REFUSED")
+                    self._page_once("DNE_REFUSED")
             return out
 
     # ---- intents -------------------------------------------------------------------------------------------------

@@ -749,6 +749,19 @@ unit/test_rereview.py unless noted; E4, E8, E13 and E14 also in unit/test_review
 - `test_pcal14_a_fetch_that_does_not_cover_today_never_replaces_a_calendar_that_does`
 - `test_pcal15_the_clock_read_has_the_calendar_s_three_seconds`
 
+### P-N2 (with no calendar that has a session today, the protective rules take the close from the broker clock; entries stay refused)
+
+- `test_pn2_with_no_calendar_every_trade_is_flat_by_the_broker_clocks_close_minus_10_minutes` (unit/test_broker_close.py)
+- `test_pn2_with_no_calendar_every_option_is_flat_75_minutes_before_the_broker_clocks_close` (unit/test_broker_close.py)
+- `test_pn2_with_no_calendar_the_sweep_instructs_only_the_contracts_dated_today_65_minutes_before_the_clocks_close` (unit/test_broker_close.py)
+- `test_pn2_a_refused_do_not_exercise_in_the_sweep_is_paged_once_a_day` (unit/test_broker_close.py)
+- `test_pn2_the_job_s_sweep_with_no_calendar_is_still_a_failed_try` (unit/test_broker_close.py)
+- `test_pn2_the_broker_clocks_close_never_allows_an_entry` (unit/test_broker_close.py)
+- `test_pn2_only_a_reading_of_an_open_market_closing_later_today_gives_a_close_and_it_is_kept_for_the_day` (unit/test_broker_close.py)
+- `test_pn2_a_clock_that_stops_answering_at_15_40_does_not_cancel_the_session_end_flatten` (unit/test_broker_close.py)
+- `test_pn2_with_no_reading_of_an_open_market_nothing_is_flattened_on_the_clock` (unit/test_broker_close.py)
+- `test_pn2_a_calendar_with_today_s_session_is_never_replaced_by_the_clock_and_a_calendar_that_answers_ends_it` (unit/test_broker_close.py)
+
 ## Mutation survivors (run 47608762640, 62 %)
 
 Behaviour tests written against the surviving mutants of the first mutation run, one per cluster of mutants,
