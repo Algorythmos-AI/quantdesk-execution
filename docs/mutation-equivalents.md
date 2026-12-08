@@ -23,7 +23,7 @@ Dead code found this way, left as it is (a change to `src/` is its own review): 
 `from_broker` final `if`, the `STOP_REFUSED_BY_GUARD` branch of `protect`, the `or 1` fallback and the `ask <= 0`
 clause in `risk/guard.py`, and the kind mapping in `Latches.active`.
 
-Not yet named by a run: `risk/guard.py` `option_stop_below_entry` (added after the baseline). Its buy limit is rounded
-with the direction "down", and a mutant of that string is equivalent by the tick-direction cause above. One such
-variant was switched on by hand and the suite passed; the other mutants of the function tried by hand (the stop's
-"up", the asset class, `<` for `<=`, the `False` answer, `and`, `not`, the code) each failed a test.
+Added after the baseline: `risk/guard.py` `option_stop_below_entry`. Run 48053825347 left 3 survivors in it
+(`x_option_stop_below_entry__mutmut_12`, `_16`, `_17`; 130 survivors of 4 759, 97.3 %). The function's buy limit is
+rounded with the direction "down", and a mutant of that argument is equivalent by the tick-direction cause above
+(`to_tick` treats every direction but "up" as down). The other mutants of the function were killed in that run.
