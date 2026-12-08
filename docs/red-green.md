@@ -238,6 +238,7 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | O2 | `test_o2_after_a_refusal_the_batch_grows_back_as_batches_are_taken` | a batch taken after a refusal brings back the full size at once (`jobs.py`) | yes | yes |
 | O2 | `test_o2_the_api_client_reports_a_409_and_a_422_on_order_events_and_still_counts_a_409_on_a_snapshot` | the client reports a 409 on order events as taken (`api_client.py`) | yes | yes |
 | O2 | `test_o2_the_feed_pages_go_out_one_priority_lower_than_every_other_page` | a feed page goes out at priority 5 (`gateway.py`) | yes | yes |
+| O2 | `test_o2_a_beat_skipped_for_a_busy_lock_is_run_again_within_a_second_for_an_event_and_for_a_tick` | an owed beat waits out the debounce before it is run again (`jobs.py`) | yes | yes |
 | O2 | `test_o2_a_beat_skipped_for_a_busy_lock_is_run_again_within_a_second_for_an_event_and_for_a_tick` | a beat skipped for a busy lock is not owed (`jobs.py`) | yes | yes |
 | O2 | `test_o2_a_beat_skipped_for_a_busy_lock_is_run_again_within_a_second_for_an_event_and_for_a_tick` | an owed beat is not run until the journal grows (`jobs.py`) | yes | yes |
 | F1 | `test_f1_flatten_unknown_halt_bounded_five_minutes` | an unknown halt state with a quote waits forever (`oms/manager.py`) | yes | yes |

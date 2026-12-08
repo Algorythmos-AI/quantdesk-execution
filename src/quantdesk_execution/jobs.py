@@ -483,7 +483,7 @@ class EventPublisher:
                 now = self._seq()
                 if now == seen and not self._owed:
                     continue
-                if self.publish_now():
+                if self.publish_now() and not self._owed:  # an owed beat is not debounced
                     seen = now  # read before the publish: an event that lands during it is published next time
                     stop.wait(max(self.min_interval_s, self._last_sends * self.send_spacing_s))
             except Exception as e:  # noqa: BLE001 — the watching thread goes on

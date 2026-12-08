@@ -1719,7 +1719,7 @@ BREAKS += [
         "jobs.py",
         "an event is marked seen though its publish did not run",
         (
-            "                if self.publish_now():\n                    seen = now",
+            "                if self.publish_now() and not self._owed:  # an owed beat is not debounced\n                    seen = now",
             "                if self.publish_now() or True:\n                    seen = now",
         ),
     ),
@@ -1906,6 +1906,13 @@ BREAKS += [
         "gateway.py",
         "a feed page goes out at priority 5",
         ("    return 4 if code in FEED_PAGES else 5", "    return 5"),
+    ),
+    b(
+        "O2",
+        "unit/test_event_publish.py::test_o2_a_beat_skipped_for_a_busy_lock_is_run_again_within_a_second_for_an_event_and_for_a_tick",
+        "jobs.py",
+        "an owed beat waits out the debounce before it is run again",
+        ("                if self.publish_now() and not self._owed:", "                if self.publish_now():"),
     ),
     b(
         "O2",

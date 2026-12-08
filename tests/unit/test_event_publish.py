@@ -921,7 +921,7 @@ def test_o2_a_beat_skipped_for_a_busy_lock_is_run_again_within_a_second_for_an_e
     r = Rig(tmp_path)
     r.arm()
     api = Api()
-    pub, _ = _fast(r, api, stop)
+    pub, _ = _fast(r, api, stop, min_interval_s=1.5)  # a long debounce: the owed beat must not wait it out
     _until(lambda: pub.thread is not None and pub.thread.is_alive())
     held, go = threading.Event(), threading.Event()
 
@@ -938,8 +938,8 @@ def test_o2_a_beat_skipped_for_a_busy_lock_is_run_again_within_a_second_for_an_e
     assert api.sent == []
     go.set()
     t.join(3)
-    took = _until(lambda: "broker_response" in api.events(), 2.0)  # no further event, and no tick
-    assert took < 2.0 and [d for d, _ in api.sent][:2] == ["snapshot", "health"] and not pub._owed
+    took = _until(lambda: "broker_response" in api.events(), 3.0)  # no further event, and no tick
+    assert took < 1.0 and [d for d, _ in api.sent][:2] == ["snapshot", "health"] and not pub._owed
     n = len(api.sent)
     held.clear()
     go.clear()
@@ -955,5 +955,5 @@ def test_o2_a_beat_skipped_for_a_busy_lock_is_run_again_within_a_second_for_an_e
     assert pub.publish_now("tick") is True and pub._owed and len(api.sent) == n  # the tick's beat, skipped
     go.set()
     t.join(3)
-    _until(lambda: len(api.sent) >= n + 2, 2.0)
+    _until(lambda: len(api.sent) >= n + 2, 4.0)  # once the debounce of the publish just made is over
     assert [d for d, _ in api.sent][n : n + 2] == ["snapshot", "health"]
