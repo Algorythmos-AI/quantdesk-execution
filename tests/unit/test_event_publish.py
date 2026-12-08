@@ -1258,6 +1258,7 @@ def test_o2_order_events_held_for_ten_minutes_are_paged(tmp_path: Path, answer: 
     assert told == [("order_events_undelivered", {"status": answer.status if answer else None, "waited_s": 600})]
     api.refuse = None  # taken: the wait starts over
     assert all(x.ok for x in _drain(r, api, jobs._no_log))
+    assert r.gw.feed.since is None and r.gw.feed.told is False and r.gw.feed.held is None  # at the batch taken
     assert jobs.publish_events(r.gw, api) == jobs.Published(0) and r.gw.feed == type(r.gw.feed)()
     _pending(r, 1)
     api.refuse = refuse
@@ -1394,3 +1395,57 @@ def test_o2_a_post_to_the_api_is_the_canonical_body_signed_as_sent_at_the_docume
     down[0] = True
     assert c._post("health", {"a": 1}) is None and c.ingest("health", {"a": 1}) is False  # no answer: never raised
     assert c.ingest_events(body) == EventsAnswer(None)
+
+
+def test_o2_the_serve_loop_s_publisher_is_wired_to_this_gateway_api_version_and_log_with_the_live_waits(
+    tmp_path: Path,
+) -> None:
+    r = Rig(tmp_path)
+    seqs = _pending(r, 3)
+    api, lines = Api(), []
+    pub = jobs.event_publisher(r.gw, api, "9.9.9", lambda e, **f: lines.append((e, f)))
+    assert (pub.min_interval_s, pub.send_spacing_s, pub.check_s) == (1.0, 1.0, jobs.EVENT_CHECK_S)
+    assert jobs.EVENT_PUBLISH_MIN_S == 1.0 and jobs.EVENT_SEND_SPACING_S == 1.0
+    assert pub._seq() == (r.gw.j.seq, 0)
+    r.journal.backlog.append({"schema": "x"})
+    assert pub._seq() == (r.gw.j.seq, 1)  # a record waiting for a journal that is down is an event too
+    r.journal.backlog.clear()
+    api.refuse = lambda ev: EventsAnswer(409, "")  # the publish's log and the drain's log are the one given
+    assert pub._publish() == jobs.Published(3, True, False)
+    assert [d for d, _ in api.sent] == ["snapshot", "health"] and api.sent[1][1]["version"] == "9.9.9"
+    assert lines == [("order_events_refused", {"status": 409, "code": "", "first_seq": seqs[0], "events": len(seqs)})]
+    r.gw.feed.limit = 1  # the next send is the first event alone
+    assert pub._drain is not None and pub._drain() == jobs.Published(1, False, False)
+    assert lines[-1] == ("order_event_refused", {"status": 409, "code": "", "seq": seqs[0]}) and len(lines) == 2
+    assert len(api.sent) == 2  # the drain sends order events only
+
+
+def test_o2_a_tick_starts_the_watcher_once_counts_a_restart_only_for_an_ended_one_and_publishes_as_the_tick(
+    stop: threading.Event,
+) -> None:
+    lines: list[tuple[str, dict[str, Any]]] = []
+    ran = threading.Event()
+
+    def publish() -> jobs.Published:
+        ran.set()
+        return jobs.Published(2)
+
+    pub = jobs.EventPublisher(publish, lambda: 0, log=lambda e, **f: lines.append((e, f)), check_s=0.005)
+    done = threading.Event()
+    done.set()
+    pub.tick(done)  # after the stop: no thread of either kind
+    assert pub.thread is None and not ran.wait(0.05) and pub.published == 0
+    first_stop = threading.Event()
+    pub.tick(first_stop)
+    first = pub.thread
+    assert first is not None and first.is_alive() and first.daemon and pub.restarts == 0 and lines == []
+    assert ran.wait(2) and _until(lambda: pub.published == 1) >= 0  # the tick's own publish, with nothing journalled
+    names = {t.name for t in threading.enumerate()}
+    assert first.name in names
+    first_stop.set()
+    first.join(2)
+    pub.tick(stop)
+    assert pub.thread is not first and pub.restarts == 1 and lines == [("publish_watcher_restarted", {"restarts": 1})]
+    _until(lambda: pub.published == 2)
+    pub.join(0.01)  # returns: the watcher is alive and only waited for
+    assert pub.thread is not None and pub.thread.is_alive()

@@ -257,7 +257,7 @@ def publish_events(gw: Gateway, api: Any, limit: int = EVENT_BATCH, log: Callabl
       * 413, the batch is too large: not paged while the batch can still be made smaller.
 
     After any of the three the batch is halved at each refusal and doubled at each batch taken, so the events before
-    the refused one are delivered and that one ends up sent alone (from a batch of 500: up to 27 sends, nine of them
+    the refused one are delivered and that one ends up sent alone (from a full batch: up to 27 sends, up to 18 of them
     refused). Alone:
 
       * refused as INVALID (the event itself does not meet the api's contract) `EVENT_SKIP_AFTER` times in a row:

@@ -258,6 +258,13 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | O2 | `test_o2_a_post_to_the_api_is_the_canonical_body_signed_as_sent_at_the_document_s_path` | the signature is not over the bytes sent (`api_client.py`) | yes | yes |
 | O2 | `test_o2_a_post_to_the_api_is_the_canonical_body_signed_as_sent_at_the_document_s_path` | the body is not sent in its canonical form (`api_client.py`) | yes | yes |
 | O2 | `test_o2_a_post_to_the_api_is_the_canonical_body_signed_as_sent_at_the_document_s_path` | a send that gets no answer raises (`api_client.py`) | yes | yes |
+| O2 | `test_o2_the_serve_loop_s_publisher_is_wired_to_this_gateway_api_version_and_log_with_the_live_waits` | the publish does not carry the service's version (`jobs.py`) | yes | yes |
+| O2 | `test_o2_the_serve_loop_s_publisher_is_wired_to_this_gateway_api_version_and_log_with_the_live_waits` | the publish does not log (`jobs.py`) | yes | yes |
+| O2 | `test_o2_the_serve_loop_s_publisher_is_wired_to_this_gateway_api_version_and_log_with_the_live_waits` | the drain does not log (`jobs.py`) | yes | yes |
+| O2 | `test_o2_the_serve_loop_s_publisher_is_wired_to_this_gateway_api_version_and_log_with_the_live_waits` | the drain is a whole publish (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_tick_starts_the_watcher_once_counts_a_restart_only_for_an_ended_one_and_publishes_as_the_tick` | a restart of the watching thread is not counted (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_tick_starts_the_watcher_once_counts_a_restart_only_for_an_ended_one_and_publishes_as_the_tick` | the first start of the watching thread is counted as a restart (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_tick_starts_the_watcher_once_counts_a_restart_only_for_an_ended_one_and_publishes_as_the_tick` | a tick after the stop starts threads (`jobs.py`) | yes | yes |
 | CANARY | `test_canary_arming_values_accept_the_one_contract_entry` | one symbol may hold less than half of max gross (`risk/limits.py`) | yes | yes |
 | MARGIN | `test_margin_deficit_reserves_working_entries_so_two_back_to_back_entries_cannot_both_pass` | working entries are not reserved (`gateway.py`) | yes | yes |
 | MARGIN | `test_margin_deficit_never_blocks_an_exit` | an exit is refused as if margin-checked (`oms/manager.py`) | yes | yes |

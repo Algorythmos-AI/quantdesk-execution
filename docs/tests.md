@@ -402,6 +402,8 @@ O2, a publish after an order or fill event (`jobs.EventPublisher`; unit/test_eve
 - `test_o2_a_lost_page_still_turns_entries_off_when_another_page_was_fired_after_it`
 - `test_o2_pages_without_a_pager_only_log_and_with_one_fire_and_resolve_under_the_page_s_key`
 - `test_o2_a_post_to_the_api_is_the_canonical_body_signed_as_sent_at_the_document_s_path`
+- `test_o2_the_serve_loop_s_publisher_is_wired_to_this_gateway_api_version_and_log_with_the_live_waits`
+- `test_o2_a_tick_starts_the_watcher_once_counts_a_restart_only_for_an_ended_one_and_publishes_as_the_tick`
 - `test_chained_gives_the_complete_lines_the_bytes_they_take_and_the_last_line_s_digest` (unit/test_mutants_outbox_journal.py)
 - `test_chained_leaves_a_torn_tail_unread` (unit/test_mutants_outbox_journal.py)
 - `test_chained_refuses_a_line_that_is_no_object_or_does_not_continue_the_chain` (unit/test_mutants_outbox_journal.py)
