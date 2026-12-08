@@ -486,6 +486,14 @@ unit/test_rereview.py unless noted; E4, E8, E13 and E14 also in unit/test_review
 - `test_g_e3_a_view_older_than_30_s_is_never_used`
 - `test_g_e3_the_resolver_looks_up_at_most_5_legs_a_minute`
 
+### L1 (the poll cadence fits the routine read pool, stream up or down)
+
+- `test_l1_a_minute_of_polls_fits_the_routine_read_pool_stream_up_or_down` (unit/test_review_fixes.py; polls a
+  minute x reads a poll from `__main__`'s waits, `CLOCK_EVERY_S` and `ROUTINE_PER_MIN`, then a minute of polls counted
+  by the real adapter's budget)
+- `test_l1_the_stream_down_wait_is_never_shorter_than_the_stream_up_wait` (unit/test_review_fixes.py)
+- `test_l1_the_stream_up_poll_takes_92_of_the_100_routine_reads` (unit/test_review_fixes.py)
+
 ### Re-review guard E5
 
 - `test_g_e5_a_lookup_never_takes_an_order_with_other_terms_as_evidence`

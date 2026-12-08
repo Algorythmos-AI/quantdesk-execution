@@ -876,6 +876,20 @@ BREAKS += [
             "            pass",
         ),
     ),
+    b(
+        "L1",
+        f"{R}::test_l1_a_minute_of_polls_fits_the_routine_read_pool_stream_up_or_down",
+        "__main__.py",
+        "the stream-down wait is 1 s",
+        ("POLL_STREAM_DOWN_S: Final = 2.0", "POLL_STREAM_DOWN_S: Final = 1.0"),
+    ),
+    b(
+        "L1",
+        f"{R}::test_l1_the_stream_down_wait_is_never_shorter_than_the_stream_up_wait",
+        "__main__.py",
+        "the stream-down wait is 1 s",
+        ("POLL_STREAM_DOWN_S: Final = 2.0", "POLL_STREAM_DOWN_S: Final = 1.0"),
+    ),
 ]
 
 

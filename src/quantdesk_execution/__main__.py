@@ -19,10 +19,20 @@ import sys
 import threading
 import time
 from pathlib import Path
+from typing import Final
 
 from quantdesk_core.errors import FailClosedError
 
 OK, FAILED, USAGE, REFUSED = 0, 1, 2, 3
+# L1: the serve loop's wait between polls. A poll makes three routine reads (account, open orders, positions) and the
+# broker clock every 30 s, so at 2 s the poll alone takes 92 of the routine pool's 100 reads a minute
+# (broker/budget.py). With the trade stream down the wait is the same, never shorter: a 1 s wait would ask for 182.
+POLL_STREAM_UP_S: Final = 2.0
+POLL_STREAM_DOWN_S: Final = 2.0
+
+
+def poll_wait_s(stream_healthy: bool) -> float:
+    return POLL_STREAM_UP_S if stream_healthy else POLL_STREAM_DOWN_S
 
 
 def _health(path: Path, max_age_s: float = 60.0, now: dt.datetime | None = None) -> int:
@@ -125,7 +135,7 @@ def main(argv: list[str]) -> int:
                     last_ping = time.monotonic()
             except Exception as e:  # noqa: BLE001 — the loop never dies; the broker-side stops are the backstop
                 log("poll_failed", error=e.__class__.__name__)
-            stop.wait(2.0 if gw.stream_healthy else 1.0)
+            stop.wait(poll_wait_s(gw.stream_healthy))
         srv.stop()
         time.sleep(0.1)
     return OK

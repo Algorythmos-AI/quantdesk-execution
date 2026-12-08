@@ -8,11 +8,18 @@ import json
 from decimal import Decimal
 from pathlib import Path
 
+import httpx
+import pytest
+from pydantic import SecretStr
 from quantdesk_core.clock import ET
+from quantdesk_core.config import Environment
 
 from doubles.rig import OCC, Rig
 from quantdesk_execution import __main__ as cli
 from quantdesk_execution import jobs
+from quantdesk_execution.broker.alpaca import AlpacaBroker
+from quantdesk_execution.broker.budget import ROUTINE_PER_MIN
+from quantdesk_execution.gateway import CLOCK_EVERY_S
 from quantdesk_execution.lease.lease import Lease, holder_id
 from quantdesk_execution.outbox.machine import S
 from quantdesk_execution.types import AssetClass
@@ -471,3 +478,62 @@ def test_g15_a_contract_mismatch_disarms(tmp_path: Path) -> None:
     r.contracts_ok = False
     r.gw.poll()
     assert "CONTRACT_MISMATCH" in r.gw.disarmed
+
+
+# ---- L1: the poll cadence fits the routine read pool, stream up or down ---------------------------------------------
+def _minute_of_polls(tmp_path: Path, wait_s: float) -> tuple[int, int, int]:
+    """One minute of gateway polls `wait_s` apart on the real broker adapter and its real budget, the clock moved by
+    hand. Returns (polls, the most routine reads the budget held in its one-minute window plus those it refused,
+    reads it refused)."""
+    r = Rig(tmp_path)
+    key = SecretStr("k")
+    acct = {
+        "account_number": "LV12345678",
+        "equity": "500",
+        "last_equity": "500",
+        "buying_power": "500",
+        "options_buying_power": "480",
+        "status": "ACTIVE",
+    }
+
+    def h(req: httpx.Request) -> httpx.Response:
+        if req.url.path == "/v2/account":
+            return httpx.Response(200, json=acct)
+        if req.url.path == "/v2/clock":
+            now = r.clock().isoformat()
+            return httpx.Response(200, json={"timestamp": now, "is_open": True, "next_open": now, "next_close": now})
+        return httpx.Response(200, json=[])  # no open orders, no positions
+
+    r.gw.b = AlpacaBroker(
+        key, key, Environment.LIVE, transport=httpx.MockTransport(h), monotonic=lambda: r.clock().timestamp()
+    )
+    polls, peak = 0, 0
+    budget = r.gw.b.budget
+    while polls * wait_s < 60.0:
+        r.gw.poll()
+        polls += 1
+        peak = max(peak, budget.used("routine"))  # the budget's own one-minute window
+        r.clock.sleep(wait_s)
+    return polls, peak + budget.refused, budget.refused
+
+
+@pytest.mark.parametrize("stream_healthy", [True, False])
+def test_l1_a_minute_of_polls_fits_the_routine_read_pool_stream_up_or_down(
+    tmp_path: Path, stream_healthy: bool
+) -> None:
+    wait_s = cli.poll_wait_s(stream_healthy)
+    per_poll = 3  # account, open orders, positions (gateway._view); the measured minute below must agree
+    asked = 60.0 / wait_s * per_poll + 60.0 / CLOCK_EVERY_S  # polls a minute x reads a poll, and the broker clock
+    assert asked <= ROUTINE_PER_MIN, f"{asked:.0f} routine reads a minute; the pool is {ROUTINE_PER_MIN}"
+    polls, reads, refused = _minute_of_polls(tmp_path, wait_s)
+    assert (polls, reads, refused) == (60.0 / wait_s, asked, 0)  # counted by the real adapter's real budget
+
+
+def test_l1_the_stream_down_wait_is_never_shorter_than_the_stream_up_wait() -> None:
+    assert cli.poll_wait_s(False) >= cli.poll_wait_s(True) == cli.POLL_STREAM_UP_S == 2.0
+    assert cli.poll_wait_s(False) == cli.POLL_STREAM_DOWN_S
+
+
+def test_l1_the_stream_up_poll_takes_92_of_the_100_routine_reads(tmp_path: Path) -> None:
+    polls, reads, refused = _minute_of_polls(tmp_path, cli.POLL_STREAM_UP_S)
+    assert (polls, reads, refused, ROUTINE_PER_MIN) == (30, 92, 0, 100)
