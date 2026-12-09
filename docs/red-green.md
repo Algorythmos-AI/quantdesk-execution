@@ -820,8 +820,8 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | P-PAGE | `test_chaos_pages_a_stop_refused_by_the_local_budget_poll_after_poll_is_paged_once` | a stop refused for the rate limit is paged at every poll (`gateway.py`) | yes | yes |
 | P-PAGE | `test_chaos_pages_a_second_episode_of_rate_limited_stops_is_paged_again_and_each_is_resolved` | a second episode of rate-limited stops the same day is not paged (`gateway.py`) | yes | yes |
 | P-PAGE | `test_chaos_pages_rate_limited_stops_of_several_trades_at_once_are_one_page` | every trade's rate-limited stop is a page of its own (`oms/manager.py`) | yes | yes |
-| P-PAGE | `test_chaos_pages_the_rate_limit_page_is_resolved_by_the_poll_that_rests_the_stop_or_closes_the_trade` | a stop that was sent still counts as rate-limited (`oms/manager.py`) | yes | yes |
-| P-PAGE | `test_chaos_pages_the_rate_limit_page_is_resolved_by_the_poll_that_rests_the_stop_or_closes_the_trade` | a closed trade's rate-limited stop keeps the page unresolved (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_the_rate_limit_page_is_resolved_three_polls_after_the_stop_rests_or_the_trade_closes` | a stop that was sent still counts as rate-limited (`oms/manager.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_the_rate_limit_page_is_resolved_three_polls_after_the_stop_rests_or_the_trade_closes` | a closed trade's rate-limited stop keeps the page unresolved (`gateway.py`) | yes | yes |
 | P-PAGE | `test_chaos_pages_polls_that_cannot_send_the_stop_neither_resolve_nor_repeat_the_rate_limit_page` | a poll with no view of the broker ends the rate-limit page (`gateway.py`) | yes | yes |
 | P-PAGE | `test_chaos_pages_a_lease_store_that_is_down_is_paged_once_and_the_position_keeps_its_stop` | a lease that cannot be renewed is not paged (`gateway.py`) | yes | yes |
 | P-PAGE | `test_chaos_pages_a_lease_store_that_is_down_is_paged_once_and_the_position_keeps_its_stop` | a lease that cannot be renewed is paged at every poll (`gateway.py`) | yes | yes |
@@ -830,3 +830,21 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | P-PAGE | `test_chaos_pages_a_restored_arming_refused_for_more_than_the_reconcile_is_paged_at_the_first_poll` | a restore refused for more than the reconcile waits unpaged too (`gateway.py`) | yes | yes |
 | P-PAGE | `test_chaos_pages_a_restored_arming_still_refused_at_the_second_poll_is_paged_once` | a restore that waited and is still refused is never paged (`gateway.py`) | yes | yes |
 | P-PAGE | `test_chaos_pages_a_restored_arming_still_refused_at_the_second_poll_is_paged_once` | the wait for the first reconcile never ends: a refused restore is never paged (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_lease_renewal_that_fails_every_other_poll_is_one_page_and_no_resolve` | a lost lease is resolved at the first poll that renews it (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_lease_renewal_that_fails_every_other_poll_is_one_page_and_no_resolve` | good polls are counted across the bad ones between them (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_lease_renewal_that_fails_every_other_poll_is_one_page_and_no_resolve` | a lost lease is not one of the damped conditions (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_rate_limited_stops_that_come_and_go_every_other_poll_are_one_page` | rate-limited stops are not one of the damped conditions (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_lease_lost_again_within_thirty_minutes_is_paged_only_once_it_has_lasted_a_minute[29-False]` | a condition back within thirty minutes of its resolve is paged at once (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_lease_lost_again_within_thirty_minutes_is_paged_only_once_it_has_lasted_a_minute[29-False]` | the time of a resolve is not kept (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_lease_lost_again_within_thirty_minutes_is_paged_only_once_it_has_lasted_a_minute[29-False]` | a condition that was held back and never paged is resolved (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_lease_lost_again_within_thirty_minutes_is_paged_only_once_it_has_lasted_a_minute[30-True]` | a condition that came back is never paged while the quiet time runs (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_lease_lost_again_within_thirty_minutes_is_paged_only_once_it_has_lasted_a_minute[30-True]` | a condition that has been back for sixty seconds exactly is still held (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_lease_lost_again_within_thirty_minutes_is_paged_only_once_it_has_lasted_a_minute[30-True]` | a page held back is not said (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_lease_lost_thirty_minutes_after_the_last_was_resolved_is_paged_at_once[1800-True]` | thirty minutes exactly after its resolve a condition is still held (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_lease_lost_thirty_minutes_after_the_last_was_resolved_is_paged_at_once[1790-False]` | the quiet time after a resolve is under thirty minutes (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_condition_that_is_not_damped_is_resolved_at_the_first_poll_without_it` | a condition that is not damped is never resolved (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_lost_lease_is_not_called_cleared_when_the_arming_ends_with_nothing_open` | a lost lease that stops mattering counts as a good poll (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_lost_lease_is_not_called_cleared_when_the_arming_ends_with_nothing_open` | a lost lease that stops mattering is said to have cleared (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_lost_lease_stays_paged_when_the_arming_ends_with_a_trade_open` | a lost lease with a trade open and no arming is not a condition (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_lost_lease_is_cleared_by_a_renewal_after_the_arming_ended` | every end of a damped condition is said to no longer apply (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_the_end_of_a_page_reads_cleared_or_no_longer_applies` | a page that no longer applies reads as cleared (`runtime.py`) | yes | yes |

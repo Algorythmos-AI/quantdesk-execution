@@ -96,6 +96,13 @@ CALENDAR_RETRY_NONE_S = 10.0
 DNE_RETRY_S: Final = (10.0, 20.0, 30.0, 60.0)
 STREAM_DOWN_PAGE_S: Final = 300.0  # the trade stream not up for this long is paged (TRADE_STREAM_DOWN); polling goes on
 DNE_RETRY_WINDOW_S: Final = sum(DNE_RETRY_S)
+# Conditions that come and go poll by poll (a renewal that fails now and then, a stop refused and then sent): resolved
+# only after CLEAR_POLLS polls in a row without them, and one that comes back within REPAGE_QUIET_S of its resolve is
+# paged again only once it has lasted REPAGE_AFTER_S.
+DAMPED: Final = frozenset({"LEASE_LOST", "BROKER_RATE_LIMITED"})
+CLEAR_POLLS: Final = 3
+REPAGE_QUIET_S: Final = 1800.0
+REPAGE_AFTER_S: Final = 60.0
 POSITION_FINDINGS = frozenset({"UNKNOWN_POSITION", "POSITION_SHORTFALL", "SHORT_POSITION"})
 
 
@@ -157,6 +164,8 @@ class Gateway:
         report_disarm: Callable[[Mapping[str, Any]], bool] | None = None,
         arrival: Callable[[str, str | None, str | None], bool] | None = None,
         resolve: Callable[[str], None] | None = None,
+        lapsed: Callable[[str], None] | None = None,
+        held: Callable[[str], None] | None = None,
         controls: Callable[[], list[dict[str, Any]]] | None = None,
         pager_check: Callable[[], None] | None = None,
         monotonic: Callable[[], float] = time.monotonic,
@@ -214,6 +223,10 @@ class Gateway:
         self._excess_prev: set[str] = set()
         self._firing: set[str] = set()
         self._firing_now: set[str] = set()
+        self._episode: set[str] = set()  # the DAMPED conditions that fired and are not resolved yet
+        self._clear: dict[str, int] = {}  # polls in a row without one of them
+        self._resolved_at: dict[str, float] = {}  # when one was last resolved (monotonic)
+        self._again_since: dict[str, float] = {}  # one that came back within REPAGE_QUIET_S: since when (monotonic)
         self._day: dt.date | None = None
         self._clock_at: float | None = None  # the last try at the broker clock, on this host's monotonic clock
         self._clock_failed = False
@@ -242,6 +255,7 @@ class Gateway:
         # per engine: (the age of the quote its last entry was checked on, when that check ran)
         self._quote_age: dict[str, tuple[float, dt.datetime]] = {}
         self.resolve = resolve
+        self.lapsed, self.held = lapsed, held  # a page that no longer applies; a page held back (DAMPED)
         oms.opening_minute = self.in_opening_minute  # E7: wired here, so every gateway (and every test) has it
         oms.session_close = self._close_at
         j_on_fail = journal._on_failure
@@ -279,13 +293,53 @@ class Gateway:
         """A condition page: fired while the condition holds this poll, resolved by `_resolve_cleared` when it
         stops (E2). Paged once per day while it persists."""
         self._firing_now.add(code)
+        if code in DAMPED and not self._repage(code):
+            return
         self._page_once(code)
 
+    def _repage(self, code: str) -> bool:
+        """A DAMPED condition holds this poll: may it be paged? Not while it was resolved under REPAGE_QUIET_S ago
+        and has been back for under REPAGE_AFTER_S: that is said once (`held`) and paged when it has lasted. Both
+        on the monotonic clock; a time that reads as negative holds nothing back."""
+        self._episode.add(code)
+        self._clear.pop(code, None)
+        if code in self._paged:
+            return True
+        now, last = self.monotonic(), self._resolved_at.get(code)
+        if last is not None and 0 <= now - last < REPAGE_QUIET_S:
+            since = self._again_since.get(code)
+            if since is None:
+                self._again_since[code] = now
+                if self.held is not None:
+                    self.held(code)
+                return False
+            if 0 <= now - since < REPAGE_AFTER_S:
+                return False
+        return True
+
+    def _end_episode(self, code: str, *, lapsed: bool = False) -> None:
+        """A DAMPED condition is over. A page sent for it is resolved (or, `lapsed`, said to no longer apply); one
+        that was held back and never paged ends with nothing sent."""
+        self._episode.discard(code)
+        self._clear.pop(code, None)
+        self._again_since.pop(code, None)
+        if code not in self._paged:
+            return
+        self._paged.discard(code)
+        self._resolved_at[code] = self.monotonic()
+        tell = self.lapsed if lapsed else self.resolve
+        if tell is not None:
+            tell(code)
+
     def _resolve_cleared(self) -> None:
-        for code in self._firing - self._firing_now:
+        for code in self._firing - self._firing_now - DAMPED:
             if self.resolve is not None:
                 self.resolve(code)
             self._paged.discard(code)
+        for code in sorted(self._episode - self._firing_now):
+            self._clear[code] = self._clear.get(code, 0) + 1
+            if self._clear[code] >= CLEAR_POLLS:
+                self._end_episode(code)
         self._firing, self._firing_now = self._firing_now, set()
 
     def _new_day(self) -> None:
@@ -889,6 +943,9 @@ class Gateway:
                 # paged again by a later loss the same day. With trades open too, armed or not: past the lease's
                 # life nothing can be reduced
                 self._condition("LEASE_LOST")
+            elif not lease_ok and "LEASE_LOST" in self._episode:
+                # still not renewed, with no arming and nothing open: it did not clear, it stopped mattering
+                self._end_episode("LEASE_LOST", lapsed=True)
             self._dne_rules()  # F3: its own read, so a stale view never skips the do-not-exercise sweep
             if late_fetch:
                 self._calendar_step()

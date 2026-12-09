@@ -93,12 +93,12 @@ def test_chaos_pages_a_second_episode_of_rate_limited_stops_is_paged_again_and_e
         _polls(r, 3)
         assert not r.b.resting_stops("ABC") and r.pages.count("BROKER_RATE_LIMITED") == episode
         assert resolved.count("BROKER_RATE_LIMITED") == episode - 1
-        _polls(r, 4)
+        _polls(r, 905)  # rested at the second of these, resolved at the fourth; the next is thirty minutes on
         assert [s.qty for s in r.b.resting_stops("ABC")] == [10] and t.state == "open"
         assert r.pages.count("BROKER_RATE_LIMITED") == episode and resolved.count("BROKER_RATE_LIMITED") == episode
 
 
-def test_chaos_pages_the_rate_limit_page_is_resolved_by_the_poll_that_rests_the_stop_or_closes_the_trade(
+def test_chaos_pages_the_rate_limit_page_is_resolved_three_polls_after_the_stop_rests_or_the_trade_closes(
     tmp_path: Path,
 ) -> None:
     r, resolved = _rig(tmp_path)
@@ -108,7 +108,12 @@ def test_chaos_pages_the_rate_limit_page_is_resolved_by_the_poll_that_rests_the_
     _polls(r, 1)
     assert r.pages.count("BROKER_RATE_LIMITED") == 1 and resolved == [] and not r.b.resting_stops("ABC")
     _polls(r, 1)
-    assert r.b.resting_stops("ABC") and resolved.count("BROKER_RATE_LIMITED") == 1  # at that poll, not one later
+    assert r.b.resting_stops("ABC") and resolved == []  # rested: the first poll without it
+    _polls(r, 1)
+    assert resolved == []
+    _polls(r, 1)
+    assert resolved.count("BROKER_RATE_LIMITED") == 1  # the third
+    _polls(r, 900)
     r.b.cancel(r.b.resting_stops("ABC")[0].id)
     r.b.local_budget_refusals = 10**6
     _polls(r, 2)
@@ -116,8 +121,10 @@ def test_chaos_pages_the_rate_limit_page_is_resolved_by_the_poll_that_rests_the_
     r.b.local_budget_refusals = 0
     r.fill_sells_when_sleeping("ABC")
     assert r.submit(r.intent("exit", qty=10, limit=19.98, stop=None)).detail["flat"] is True
+    _polls(r, 2)
+    assert t.state == "closed" and resolved.count("BROKER_RATE_LIMITED") == 1
     _polls(r, 1)
-    assert t.state == "closed" and resolved.count("BROKER_RATE_LIMITED") == 2  # no open trade's stop is refused
+    assert resolved.count("BROKER_RATE_LIMITED") == 2  # no open trade's stop is refused: three polls of that
 
 
 def test_chaos_pages_rate_limited_stops_of_several_trades_at_once_are_one_page(tmp_path: Path) -> None:
@@ -323,7 +330,7 @@ def test_chaos_pages_a_lease_lost_twice_in_a_day_is_paged_twice_and_resolved_eac
         _polls(r, 10)
         assert r.pages.count("LEASE_LOST") == loss and resolved.count("LEASE_LOST") == loss - 1
         r.lease_store.down = False
-        _polls(r, 3)
+        _polls(r, 903)  # resolved at the third of these; the next loss is thirty minutes on
         assert r.gw.lease.ok() and r.pages.count("LEASE_LOST") == loss and resolved.count("LEASE_LOST") == loss
 
 
@@ -479,3 +486,157 @@ def test_chaos_pages_a_restart_whose_first_view_fails_pages_the_refusal_once_and
     assert r.pages.count("ARM_REFUSED") == 1 and r.gw.arm_refused == ["RECONCILE_UNCLEAN"]
     _polls(r, 2)
     assert r.gw.armed() and r.pages.count("ARM_REFUSED") == 1
+
+
+# ---- a condition that comes and goes -------------------------------------------------------------------------------
+def _signals(r: Rig) -> tuple[list[str], list[str]]:
+    """What the gateway says was held back (a page not sent again) and what no longer applies."""
+    held: list[str] = []
+    lapsed: list[str] = []
+    r.gw.held, r.gw.lapsed = held.append, lapsed.append
+    return held, lapsed
+
+
+def test_chaos_pages_a_lease_renewal_that_fails_every_other_poll_is_one_page_and_no_resolve(tmp_path: Path) -> None:
+    """The renewal fails at every other poll for twenty polls: one LEASE_LOST page, and it is not resolved between
+    (never three good polls in a row). Three good polls on it is resolved, once."""
+    r, resolved = _rig(tmp_path)
+    r.entered()
+    for k in range(20):
+        r.lease_store.down = k % 2 == 0
+        _polls(r, 1)
+    assert r.pages.count("LEASE_LOST") == 1 and resolved.count("LEASE_LOST") == 0
+    r.lease_store.down = False
+    _polls(r, 1)
+    assert resolved.count("LEASE_LOST") == 0  # two good polls, with the one that ended the flapping
+    r.lease_store.down = True
+    _polls(r, 1)
+    r.lease_store.down = False
+    _polls(r, 2)
+    assert resolved.count("LEASE_LOST") == 0  # two good polls after a bad one
+    _polls(r, 1)
+    assert r.pages.count("LEASE_LOST") == 1 and resolved.count("LEASE_LOST") == 1
+    _polls(r, 5)
+    assert resolved.count("LEASE_LOST") == 1
+
+
+def test_chaos_pages_rate_limited_stops_that_come_and_go_every_other_poll_are_one_page(tmp_path: Path) -> None:
+    r, resolved = _rig(tmp_path)
+    r.entered()
+    for _ in range(3):
+        r.b.cancel(r.b.resting_stops("ABC")[0].id)
+        r.b.local_budget_refusals = 1
+        _polls(r, 2)  # refused at the first, rested at the second
+        assert r.b.resting_stops("ABC") and r.pages.count("BROKER_RATE_LIMITED") == 1
+        _polls(r, 1)
+        assert resolved.count("BROKER_RATE_LIMITED") == 0  # two polls without it, not three
+    _polls(r, 1)
+    assert resolved.count("BROKER_RATE_LIMITED") == 1 and r.pages.count("BROKER_RATE_LIMITED") == 1
+
+
+@pytest.mark.parametrize(("down_polls", "paged"), [(29, False), (30, True)])
+def test_chaos_pages_a_lease_lost_again_within_thirty_minutes_is_paged_only_once_it_has_lasted_a_minute(
+    tmp_path: Path, down_polls: int, paged: bool
+) -> None:
+    """A loss resolved ten minutes ago: the next one is held back and said so once, and paged when it has lasted
+    sixty seconds (polls two seconds apart: thirty polls after its first). A page sent is resolved; a loss that
+    ended unpaged is not."""
+    r, resolved = _rig(tmp_path)
+    held, _ = _signals(r)
+    r.entered()
+    r.lease_store.down = True
+    _polls(r, 2)
+    r.lease_store.down = False
+    _polls(r, 3)
+    assert r.pages.count("LEASE_LOST") == 1 and resolved.count("LEASE_LOST") == 1 and held == []
+    r.clock.sleep(600)
+    r.lease_store.down = True
+    _polls(r, down_polls)
+    assert held == ["LEASE_LOST"] and r.pages.count("LEASE_LOST") == 1
+    _polls(r, 1)
+    assert r.pages.count("LEASE_LOST") == (2 if paged else 1)
+    r.lease_store.down = False
+    _polls(r, 3)
+    assert resolved.count("LEASE_LOST") == (2 if paged else 1) and held == ["LEASE_LOST"]
+
+
+@pytest.mark.parametrize(("quiet", "at_once"), [(1790, False), (1800, True)])
+def test_chaos_pages_a_lease_lost_thirty_minutes_after_the_last_was_resolved_is_paged_at_once(
+    tmp_path: Path, quiet: int, at_once: bool
+) -> None:
+    r, resolved = _rig(tmp_path)
+    held, _ = _signals(r)
+    r.entered()
+    r.lease_store.down = True
+    _polls(r, 2)
+    r.lease_store.down = False
+    _polls(r, 3)
+    assert resolved.count("LEASE_LOST") == 1
+    r.clock.sleep(quiet - 2)
+    r.lease_store.down = True
+    _polls(r, 1)
+    assert r.pages.count("LEASE_LOST") == (2 if at_once else 1) and (held == []) is at_once
+
+
+def test_chaos_pages_a_condition_that_is_not_damped_is_resolved_at_the_first_poll_without_it(tmp_path: Path) -> None:
+    """The lease and the rate limit wait three good polls; every other condition is resolved at once, as before."""
+    r, resolved = _rig(tmp_path)
+    r.entered()
+    r.gw._condition("BROKER_VIEW_STALE")
+    r.gw._resolve_cleared()  # the end of a poll that found it
+    assert resolved == []
+    r.gw._resolve_cleared()  # and of one that did not
+    assert resolved == ["BROKER_VIEW_STALE"] and r.pages.count("BROKER_VIEW_STALE") == 1
+
+
+# ---- a lost lease that stops mattering ------------------------------------------------------------------------------
+def test_chaos_pages_a_lost_lease_is_not_called_cleared_when_the_arming_ends_with_nothing_open(tmp_path: Path) -> None:
+    """Armed, nothing open, and the lease cannot be renewed: paged. The arming then ends while the store is still
+    down: the page is not resolved as cleared; it is said to no longer apply, once."""
+    r, resolved = _rig(tmp_path)
+    _, lapsed = _signals(r)
+    r.lease_store.down = True
+    _polls(r, 5)
+    assert r.pages.count("LEASE_LOST") == 1 and resolved == [] and lapsed == []
+    r.arm_record = None
+    _polls(r, 5)
+    assert r.gw.arming is None and "LEASE_LOST" not in resolved and lapsed == ["LEASE_LOST"]
+    r.lease_store.down = False
+    _polls(r, 5)
+    assert "LEASE_LOST" not in resolved and lapsed == ["LEASE_LOST"]
+
+
+def test_chaos_pages_a_lost_lease_stays_paged_when_the_arming_ends_with_a_trade_open(tmp_path: Path) -> None:
+    r, resolved = _rig(tmp_path)
+    _, lapsed = _signals(r)
+    _, t = r.entered()
+    r.lease_store.down = True
+    _polls(r, 5)
+    r.arm_record = None
+    _polls(r, 5)
+    assert r.gw.arming is None and t.state == "open"
+    assert r.pages.count("LEASE_LOST") == 1 and "LEASE_LOST" not in resolved and lapsed == []
+    r.lease_store.down = False
+    _polls(r, 2)
+    assert "LEASE_LOST" not in resolved
+    _polls(r, 1)
+    assert resolved.count("LEASE_LOST") == 1 and lapsed == []  # the renewal went through: cleared
+
+
+def test_chaos_pages_a_lost_lease_is_cleared_by_a_renewal_after_the_arming_ended(tmp_path: Path) -> None:
+    """The arming ends at the same poll as the store comes back: the renewal is what ends the page, as cleared."""
+    r, resolved = _rig(tmp_path)
+    _, lapsed = _signals(r)
+    r.lease_store.down = True
+    _polls(r, 5)
+    r.arm_record = None
+    r.lease_store.down = False
+    _polls(r, 3)
+    assert r.gw.arming is None and resolved.count("LEASE_LOST") == 1 and lapsed == []
+
+
+def test_chaos_pages_the_end_of_a_page_reads_cleared_or_no_longer_applies() -> None:
+    from quantdesk_execution.runtime import resolve_text
+
+    assert resolve_text("LEASE_LOST") == "execution: lease_lost cleared"
+    assert resolve_text("LEASE_LOST", lapsed=True) == "execution: lease_lost no longer applies"

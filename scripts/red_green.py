@@ -7241,7 +7241,7 @@ BREAKS += [
     ),
     b(
         "P-PAGE",
-        "chaos/test_chaos_pages.py::test_chaos_pages_the_rate_limit_page_is_resolved_by_the_poll_that_rests_the_stop_or_closes_the_trade",
+        "chaos/test_chaos_pages.py::test_chaos_pages_the_rate_limit_page_is_resolved_three_polls_after_the_stop_rests_or_the_trade_closes",
         "oms/manager.py",
         "a stop that was sent still counts as rate-limited",
         (
@@ -7251,7 +7251,7 @@ BREAKS += [
     ),
     b(
         "P-PAGE",
-        "chaos/test_chaos_pages.py::test_chaos_pages_the_rate_limit_page_is_resolved_by_the_poll_that_rests_the_stop_or_closes_the_trade",
+        "chaos/test_chaos_pages.py::test_chaos_pages_the_rate_limit_page_is_resolved_three_polls_after_the_stop_rests_or_the_trade_closes",
         "gateway.py",
         "a closed trade's rate-limited stop keeps the page unresolved",
         (
@@ -7326,6 +7326,186 @@ BREAKS += [
         "gateway.py",
         "the wait for the first reconcile never ends: a refused restore is never paged",
         ("        self._reconciled = True\n", "        pass\n"),
+    ),
+    b(
+        "P-PAGE",
+        "chaos/test_chaos_pages.py::test_chaos_pages_a_lease_renewal_that_fails_every_other_poll_is_one_page_and_no_resolve",
+        "gateway.py",
+        "a lost lease is resolved at the first poll that renews it",
+        (
+            "            if self._clear[code] >= CLEAR_POLLS:\n",
+            "            if self._clear[code] >= 1:\n",
+        ),
+    ),
+    b(
+        "P-PAGE",
+        "chaos/test_chaos_pages.py::test_chaos_pages_a_lease_renewal_that_fails_every_other_poll_is_one_page_and_no_resolve",
+        "gateway.py",
+        "good polls are counted across the bad ones between them",
+        (
+            "        self._episode.add(code)\n        self._clear.pop(code, None)\n",
+            "        self._episode.add(code)\n",
+        ),
+    ),
+    b(
+        "P-PAGE",
+        "chaos/test_chaos_pages.py::test_chaos_pages_a_lease_renewal_that_fails_every_other_poll_is_one_page_and_no_resolve",
+        "gateway.py",
+        "a lost lease is not one of the damped conditions",
+        (
+            'DAMPED: Final = frozenset({"LEASE_LOST", "BROKER_RATE_LIMITED"})',
+            'DAMPED: Final = frozenset({"BROKER_RATE_LIMITED"})',
+        ),
+    ),
+    b(
+        "P-PAGE",
+        "chaos/test_chaos_pages.py::test_chaos_pages_rate_limited_stops_that_come_and_go_every_other_poll_are_one_page",
+        "gateway.py",
+        "rate-limited stops are not one of the damped conditions",
+        (
+            'DAMPED: Final = frozenset({"LEASE_LOST", "BROKER_RATE_LIMITED"})',
+            'DAMPED: Final = frozenset({"LEASE_LOST"})',
+        ),
+    ),
+    b(
+        "P-PAGE",
+        "chaos/test_chaos_pages.py::test_chaos_pages_a_lease_lost_again_within_thirty_minutes_is_paged_only_once_it_has_lasted_a_minute[29-False]",
+        "gateway.py",
+        "a condition back within thirty minutes of its resolve is paged at once",
+        (
+            "        if last is not None and 0 <= now - last < REPAGE_QUIET_S:\n",
+            "        if False:\n",
+        ),
+    ),
+    b(
+        "P-PAGE",
+        "chaos/test_chaos_pages.py::test_chaos_pages_a_lease_lost_again_within_thirty_minutes_is_paged_only_once_it_has_lasted_a_minute[29-False]",
+        "gateway.py",
+        "the time of a resolve is not kept",
+        (
+            "        self._resolved_at[code] = self.monotonic()\n",
+            "        pass\n",
+        ),
+    ),
+    b(
+        "P-PAGE",
+        "chaos/test_chaos_pages.py::test_chaos_pages_a_lease_lost_again_within_thirty_minutes_is_paged_only_once_it_has_lasted_a_minute[29-False]",
+        "gateway.py",
+        "a condition that was held back and never paged is resolved",
+        (
+            "        if code not in self._paged:\n            return\n        self._paged.discard(code)\n        self._resolved_at",
+            "        self._paged.discard(code)\n        self._resolved_at",
+        ),
+    ),
+    b(
+        "P-PAGE",
+        "chaos/test_chaos_pages.py::test_chaos_pages_a_lease_lost_again_within_thirty_minutes_is_paged_only_once_it_has_lasted_a_minute[30-True]",
+        "gateway.py",
+        "a condition that came back is never paged while the quiet time runs",
+        (
+            "            if 0 <= now - since < REPAGE_AFTER_S:\n",
+            "            if True:\n",
+        ),
+    ),
+    b(
+        "P-PAGE",
+        "chaos/test_chaos_pages.py::test_chaos_pages_a_lease_lost_again_within_thirty_minutes_is_paged_only_once_it_has_lasted_a_minute[30-True]",
+        "gateway.py",
+        "a condition that has been back for sixty seconds exactly is still held",
+        (
+            "            if 0 <= now - since < REPAGE_AFTER_S:\n",
+            "            if 0 <= now - since <= REPAGE_AFTER_S:\n",
+        ),
+    ),
+    b(
+        "P-PAGE",
+        "chaos/test_chaos_pages.py::test_chaos_pages_a_lease_lost_again_within_thirty_minutes_is_paged_only_once_it_has_lasted_a_minute[30-True]",
+        "gateway.py",
+        "a page held back is not said",
+        (
+            "                if self.held is not None:\n                    self.held(code)\n                return False\n",
+            "                return False\n",
+        ),
+    ),
+    b(
+        "P-PAGE",
+        "chaos/test_chaos_pages.py::test_chaos_pages_a_lease_lost_thirty_minutes_after_the_last_was_resolved_is_paged_at_once[1800-True]",
+        "gateway.py",
+        "thirty minutes exactly after its resolve a condition is still held",
+        (
+            "0 <= now - last < REPAGE_QUIET_S:",
+            "0 <= now - last <= REPAGE_QUIET_S:",
+        ),
+    ),
+    b(
+        "P-PAGE",
+        "chaos/test_chaos_pages.py::test_chaos_pages_a_lease_lost_thirty_minutes_after_the_last_was_resolved_is_paged_at_once[1790-False]",
+        "gateway.py",
+        "the quiet time after a resolve is under thirty minutes",
+        (
+            "REPAGE_QUIET_S: Final = 1800.0",
+            "REPAGE_QUIET_S: Final = 1700.0",
+        ),
+    ),
+    b(
+        "P-PAGE",
+        "chaos/test_chaos_pages.py::test_chaos_pages_a_condition_that_is_not_damped_is_resolved_at_the_first_poll_without_it",
+        "gateway.py",
+        "a condition that is not damped is never resolved",
+        (
+            "        for code in self._firing - self._firing_now - DAMPED:\n            if self.resolve is not None:\n",
+            "        for code in self._firing - self._firing_now - DAMPED:\n            if False:\n",
+        ),
+    ),
+    b(
+        "P-PAGE",
+        "chaos/test_chaos_pages.py::test_chaos_pages_a_lost_lease_is_not_called_cleared_when_the_arming_ends_with_nothing_open",
+        "gateway.py",
+        "a lost lease that stops mattering counts as a good poll",
+        (
+            '            elif not lease_ok and "LEASE_LOST" in self._episode:\n',
+            "            elif False:\n",
+        ),
+    ),
+    b(
+        "P-PAGE",
+        "chaos/test_chaos_pages.py::test_chaos_pages_a_lost_lease_is_not_called_cleared_when_the_arming_ends_with_nothing_open",
+        "gateway.py",
+        "a lost lease that stops mattering is said to have cleared",
+        (
+            '                self._end_episode("LEASE_LOST", lapsed=True)\n',
+            '                self._end_episode("LEASE_LOST")\n',
+        ),
+    ),
+    b(
+        "P-PAGE",
+        "chaos/test_chaos_pages.py::test_chaos_pages_a_lost_lease_stays_paged_when_the_arming_ends_with_a_trade_open",
+        "gateway.py",
+        "a lost lease with a trade open and no arming is not a condition",
+        (
+            "            if not lease_ok and (self.arming is not None or self.oms.active()):\n",
+            "            if not lease_ok and self.arming is not None:\n",
+        ),
+    ),
+    b(
+        "P-PAGE",
+        "chaos/test_chaos_pages.py::test_chaos_pages_a_lost_lease_is_cleared_by_a_renewal_after_the_arming_ended",
+        "gateway.py",
+        "every end of a damped condition is said to no longer apply",
+        (
+            "        tell = self.lapsed if lapsed else self.resolve\n",
+            "        tell = self.lapsed\n",
+        ),
+    ),
+    b(
+        "P-PAGE",
+        "chaos/test_chaos_pages.py::test_chaos_pages_the_end_of_a_page_reads_cleared_or_no_longer_applies",
+        "runtime.py",
+        "a page that no longer applies reads as cleared",
+        (
+            "{'no longer applies' if lapsed else 'cleared'}",
+            "{'cleared'}",
+        ),
     ),
 ]
 

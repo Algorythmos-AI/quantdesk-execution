@@ -89,3 +89,10 @@ counts against the budget. An outage longer than 60 s pages `BROKER_UNREACHABLE`
 Entries are refused meanwhile (`BROKER_VIEW_STALE`); exits are accepted while the last view is under 30 s old, and
 refused `BROKER_UNREADABLE` otherwise (a re-post of that exit is run again, docs/engine-api.md); stops already
 resting at the broker protect meanwhile.
+
+A paged condition is resolved at the first poll that no longer finds it. Two that can come and go poll by poll are
+damped: `LEASE_LOST` (the renewal fails) and `BROKER_RATE_LIMITED` (the last send of an open trade's stop was refused
+for the rate limit). Each is resolved only after three polls in a row without it; when it comes back within 30 minutes
+of that resolve it is logged (`page_held`) and paged again only once it has lasted 60 s. A `LEASE_LOST` page whose
+lease is still not renewed when there is no arming and nothing open any more is not resolved as cleared: it is closed
+with "no longer applies". These times run on the monotonic clock and are kept in the process only.
