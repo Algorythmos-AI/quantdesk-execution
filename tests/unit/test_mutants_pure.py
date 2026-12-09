@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from quantdesk_core.clock import ET
+from quantdesk_core.clock import ET, is_expiry_day, occ_expiry
 
 from quantdesk_execution.broker import statuses
 from quantdesk_execution.broker.ticks import CENT, DIME, NICKEL, SUB, increment, on_tick, to_tick
@@ -137,7 +137,14 @@ def test_expiring_today_takes_only_long_option_positions_of_today_s_expiry() -> 
     flat = Position(OCC, 0, 0, D(2), OPTION)
     later = Position("ABC261218C00020000", 1, 1, D(2), OPTION)
     stock = Position("ABC", 10, 10, D(20), STOCK)
-    assert expiring_today([flat, later, stock, long], today, cal) == [long]
+    asked: list[str] = []
+
+    def expires_today(occ: str) -> bool:
+        asked.append(occ)
+        return is_expiry_day(occ_expiry(occ), today, cal)
+
+    assert expiring_today([flat, later, stock, long], expires_today) == [long]
+    assert asked == [later.symbol, long.symbol]  # only a long option position is asked about
 
 
 @pytest.mark.parametrize(

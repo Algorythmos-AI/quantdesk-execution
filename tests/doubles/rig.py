@@ -164,6 +164,7 @@ class Rig:
         self.tmp = tmp
         self.clock = Clock(now)
         self.b = FakeBroker(self.clock)
+        self.b.sessions = calendar()
         self.pages: list[str] = []
         self.quotes = Quotes(self.clock)
         self.market = Market()

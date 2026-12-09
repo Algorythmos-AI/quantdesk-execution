@@ -49,6 +49,9 @@ from quantdesk_execution.types import (
 )
 
 TIMEOUT: Final = httpx.Timeout(10.0, connect=3.05)
+# P-CAL: the calendar is fetched from the poll, under the gateway lock. Its answer is small and is only ever a
+# refresh or a retry, so it gets 3 s in all (1 to connect, 2 to answer) and never holds a submit or a flatten longer.
+CALENDAR_TIMEOUT: Final = httpx.Timeout(2.0, connect=1.0)
 BACKOFF_MAX_S: Final = 60.0
 PAGE: Final = 500
 ACTIVITY_PAGE: Final = 100
@@ -230,7 +233,13 @@ class AlpacaBroker:
         return max((now - since for since in self._down_since.values()), default=0.0)
 
     def _read(
-        self, path: str, params: Mapping[str, Any] | None = None, *, none_on_404: bool = False, pool: Pool = "routine"
+        self,
+        path: str,
+        params: Mapping[str, Any] | None = None,
+        *,
+        none_on_404: bool = False,
+        pool: Pool = "routine",
+        timeout: httpx.Timeout = TIMEOUT,
     ) -> Any:
         """One attempt. A transport error or a 5xx starts a per-endpoint exponential back-off (2 s doubling to 60 s,
         stack-run D5): until it ends, reads of that endpoint fail at once without opening a connection. Every attempt,
@@ -244,7 +253,7 @@ class AlpacaBroker:
         except BudgetExhausted as e:
             raise TransportError("RATE_BUDGET") from e
         try:
-            r = self._c.get(path, params=dict(params or {}))
+            r = self._c.get(path, params=dict(params or {}), timeout=timeout)
         except httpx.HTTPError as e:
             self._failed(ep)
             raise TransportError(e.__class__.__name__) from e
@@ -305,7 +314,7 @@ class AlpacaBroker:
         )
 
     def clock(self) -> BrokerClock:
-        c = self._read("/v2/clock")
+        c = self._read("/v2/clock", timeout=CALENDAR_TIMEOUT)  # read inside the poll: it cannot hold it for long
         ts, no, nc = (
             _ts(c.get(k)) if isinstance(c, Mapping) else None for k in ("timestamp", "next_open", "next_close")
         )
@@ -430,8 +439,8 @@ class AlpacaBroker:
         return None if p is None else parse_position(p)
 
     def calendar(self, start: dt.date, end: dt.date) -> list[dict[str, str]]:
-        raw = self._read("/v2/calendar", {"start": start.isoformat(), "end": end.isoformat()})
-        if not isinstance(raw, list):
+        raw = self._read("/v2/calendar", {"start": start.isoformat(), "end": end.isoformat()}, timeout=CALENDAR_TIMEOUT)
+        if not isinstance(raw, list) or not raw:  # no 56-day span is without a session: an empty answer is not one
             raise TransportError("BAD_CALENDAR")
         out = []
         for r in raw:
