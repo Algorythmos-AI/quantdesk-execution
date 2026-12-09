@@ -108,6 +108,20 @@ G1-G15) and of the re-review has at least one named test. Each named test was sh
 
 - `test_m4_a_date_the_calendar_does_not_cover_refuses_entries` (unit/test_m_items.py)
 
+### N (a failed re-fetch keeps the last good calendar; CALENDAR_REFETCH_FAILED)
+
+- `test_n_a_failed_refetch_keeps_the_last_good_calendar_and_pages_until_a_fetch_succeeds` (unit/test_m_items.py)
+- `test_n_a_kept_calendar_never_stands_in_for_a_day_it_does_not_cover` (unit/test_m_items.py)
+- `test_n_a_dne_sweep_on_a_kept_calendar_that_does_not_cover_today_is_a_failed_try` (unit/test_m_items.py)
+- `test_n_no_calendar_is_invented_when_none_was_ever_fetched` (unit/test_m_items.py)
+- `test_n_a_calendar_that_covers_today_is_not_fetched_again` (unit/test_m_items.py; pins what was already so)
+- `test_n_a_fetched_calendar_that_does_not_cover_today_is_not_paged_as_a_failed_fetch` (unit/test_m_items.py)
+- `test_n_a_fetch_that_left_today_uncovered_is_tried_again_only_after_its_wait` (unit/test_m_items.py; 60 s with a
+  calendar kept, 10 s with none held)
+- `test_n_a_minute_of_polls_on_a_kept_calendar_fetches_once_and_refuses_no_read` (unit/test_m_items.py; the real
+  adapter, its budget and the runtime's calendar source: 92 poll reads and one calendar read, none refused, the
+  page fired once and not resolved)
+
 ## M5
 
 - `test_m5_the_pdt_fields_are_never_read` (unit/test_m_items.py)

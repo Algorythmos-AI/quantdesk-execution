@@ -56,6 +56,17 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | M3 | `test_m3_orders_are_paged_to_the_end` | one page only (`broker/alpaca.py`) | yes | yes |
 | M3 | `test_m3_fill_activities_are_paged_to_the_end` | one page only (`broker/alpaca.py`) | yes | yes |
 | M4 | `test_m4_a_date_the_calendar_does_not_cover_refuses_entries` | coverage ignored (`risk/guard.py`) | yes | yes |
+| N | `test_n_a_failed_refetch_keeps_the_last_good_calendar_and_pages_until_a_fetch_succeeds` | a failed re-fetch replaces the held calendar with nothing (`gateway.py`) | yes | yes |
+| N | `test_n_a_failed_refetch_keeps_the_last_good_calendar_and_pages_until_a_fetch_succeeds` | a failed re-fetch is not paged (`gateway.py`) | yes | yes |
+| N | `test_n_a_kept_calendar_never_stands_in_for_a_day_it_does_not_cover` | a calendar that does not cover today answers the expiry question (`gateway.py`) | yes | yes |
+| N | `test_n_a_dne_sweep_on_a_kept_calendar_that_does_not_cover_today_is_a_failed_try` | the sweep reads a calendar that does not cover today (`gateway.py`) | yes | yes |
+| N | `test_n_no_calendar_is_invented_when_none_was_ever_fetched` | a failed first fetch is reported as a failed re-fetch (`gateway.py`) | yes | yes |
+| N | `test_n_a_failed_refetch_keeps_the_last_good_calendar_and_pages_until_a_fetch_succeeds` | a poll between two tries reports the calendar as fetched (`gateway.py`) | yes | yes |
+| N | `test_n_a_fetched_calendar_that_does_not_cover_today_is_not_paged_as_a_failed_fetch` | a poll between two tries reports a fetch that succeeded as failed (`gateway.py`) | yes | yes |
+| N | `test_n_a_fetch_that_left_today_uncovered_is_tried_again_only_after_its_wait` | the calendar is fetched again on every poll (`gateway.py`) | yes | yes |
+| N | `test_n_a_minute_of_polls_on_a_kept_calendar_fetches_once_and_refuses_no_read` | the calendar is fetched again on every poll (`gateway.py`) | yes | yes |
+| N | `test_n_a_minute_of_polls_on_a_kept_calendar_fetches_once_and_refuses_no_read` | a kept calendar is fetched again every 2 s (`gateway.py`) | yes | yes |
+| N | `test_n_a_fetch_that_left_today_uncovered_is_tried_again_only_after_its_wait` | with no calendar held the wait is the kept calendar's (`gateway.py`) | yes | yes |
 | M5 | `test_m5_the_pdt_fields_are_never_read` | a PDT field read (`broker/alpaca.py`) | yes | yes |
 | M6 | `test_m6_a_redirect_is_refused_on_reads_and_sends` | redirects followed (`broker/alpaca.py`) | yes | yes |
 | M7 | `test_m7_an_entry_priced_on_a_quote_from_before_the_open_is_refused` | pre-open quotes pass (`risk/guard.py`) | yes | yes |

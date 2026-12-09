@@ -10,15 +10,17 @@ from typing import Any
 import httpx
 import pytest
 from pydantic import SecretStr
-from quantdesk_core.clock import ET
+from quantdesk_core.clock import ET, Calendar
 from quantdesk_core.config import ConfigError, Environment, Host, base_url_for
 
-from doubles.rig import Rig
+from doubles.rig import OCC, Rig
 from quantdesk_execution.broker import statuses
 from quantdesk_execution.broker.alpaca import PAGE, AlpacaBroker, order_body
 from quantdesk_execution.broker.base import TransportError
 from quantdesk_execution.broker.ticks import to_tick
+from quantdesk_execution.gateway import CALENDAR_RETRY_KEPT_S, CALENDAR_RETRY_NONE_S
 from quantdesk_execution.outbox.machine import S, from_broker
+from quantdesk_execution.runtime import BrokerMarket
 from quantdesk_execution.types import AssetClass, BrokerOrder, OrderRequest, StopLoss
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -197,6 +199,173 @@ def test_m4_a_date_the_calendar_does_not_cover_refuses_entries(tmp_path: Path) -
     r.quotes.set("ABC", "19.99", "20.01")
     res = r.submit(r.intent())
     assert "CALENDAR_NOT_COVERED" in res.codes and not r.b.placed
+
+
+# ---- N: a failed re-fetch keeps the last good calendar ----------------------------------------------------------
+AFTER = dt.datetime(2027, 1, 4, 10, 30, tzinfo=ET)  # a Monday past the rig calendar's last day (2026-12-31)
+
+
+def _kept(tmp_path: Path) -> tuple[Rig, Any, list[str]]:
+    """A gateway that fetched a calendar, ran past its last day, and whose re-fetch fails. Also returns the list
+    the gateway's resolved condition codes are added to."""
+    r = Rig(tmp_path)
+    resolved: list[str] = []
+    r.gw.resolve = resolved.append
+    r.gw.poll()
+    cal = r.gw.calendar
+    assert cal is not None
+    r.market.cal = None  # every fetch from here on fails
+    r.clock.t = AFTER
+    r.gw.poll()
+    return r, cal, resolved
+
+
+def test_n_a_failed_refetch_keeps_the_last_good_calendar_and_pages_until_a_fetch_succeeds(tmp_path: Path) -> None:
+    r, cal, resolved = _kept(tmp_path)
+    assert r.gw.calendar is cal  # kept
+    assert r.pages.count("CALENDAR_REFETCH_FAILED") == 1 and "CALENDAR_REFETCH_FAILED" in r.gw._firing
+    r.clock.sleep(2)
+    r.gw.poll()
+    # a condition: still firing on the next poll, paged once, not resolved
+    assert r.gw.calendar is cal and "CALENDAR_REFETCH_FAILED" in r.gw._firing
+    assert r.pages.count("CALENDAR_REFETCH_FAILED") == 1 and resolved == []
+    fresh = Calendar(
+        [{"date": "2027-01-04", "open": "09:30", "close": "16:00"}], dt.date(2027, 1, 1), dt.date(2027, 1, 8)
+    )
+    r.market.cal = fresh
+    r.clock.sleep(CALENDAR_RETRY_KEPT_S)
+    r.gw.poll()
+    assert r.gw.calendar is fresh and r.gw._calendar_ok()
+    assert "CALENDAR_REFETCH_FAILED" not in r.gw._firing  # cleared by the first good fetch
+    assert resolved == ["CALENDAR_REFETCH_FAILED"] and r.pages.count("CALENDAR_REFETCH_FAILED") == 1
+
+
+@pytest.mark.parametrize(("held", "wait_s"), [(True, CALENDAR_RETRY_KEPT_S), (False, CALENDAR_RETRY_NONE_S)])
+def test_n_a_fetch_that_left_today_uncovered_is_tried_again_only_after_its_wait(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, held: bool, wait_s: float
+) -> None:
+    r = Rig(tmp_path)
+    if not held:
+        r.market.cal = None
+    r.gw.poll()
+    r.market.cal = None
+    r.clock.t = AFTER
+    calls: list[dt.datetime] = []
+    monkeypatch.setattr(r.gw.market, "calendar", lambda: calls.append(r.clock()))
+    for _ in range(int(2 * wait_s / 2) + 1):  # polls 2 s apart over two waits
+        r.gw.poll()
+        r.clock.sleep(2)
+    assert [(t - AFTER).total_seconds() for t in calls] == [0.0, wait_s, 2 * wait_s]
+    assert (CALENDAR_RETRY_KEPT_S, CALENDAR_RETRY_NONE_S) == (60.0, 10.0)
+    assert r.pages.count("CALENDAR_REFETCH_FAILED") == (1 if held else 0)
+
+
+def test_n_a_fetched_calendar_that_does_not_cover_today_is_not_paged_as_a_failed_fetch(tmp_path: Path) -> None:
+    r = Rig(tmp_path)  # the rig's calendar ends on 2026-12-31
+    r.clock.t = AFTER
+    for _ in range(3):  # the fetch, and two polls inside its wait
+        r.gw.poll()
+        r.clock.sleep(2)
+    assert r.gw.calendar is r.market.cal and not r.gw._calendar_ok()  # fetched, and it does not cover today
+    assert "CALENDAR_REFETCH_FAILED" not in r.pages + sorted(r.gw._firing)  # the fetch itself did not fail
+    assert {c["name"]: c["code"] for c in r.gw.health_doc("t")["checks"]}["calendar"] == "CALENDAR_NOT_COVERED"
+
+
+def test_n_a_minute_of_polls_on_a_kept_calendar_fetches_once_and_refuses_no_read(tmp_path: Path) -> None:
+    """The poll on the real broker adapter, its real budget and the runtime's calendar source, the clock moved by
+    hand: with the calendar read failing for a minute, one calendar read is made, no routine read is refused, the
+    broker view stays fresh, and the page is fired once and not resolved."""
+    r = Rig(tmp_path)
+    resolved: list[str] = []
+    r.gw.resolve = resolved.append
+    acct = {
+        "account_number": "LV12345678",
+        "equity": "500",
+        "last_equity": "500",
+        "buying_power": "500",
+        "options_buying_power": "480",
+        "status": "ACTIVE",
+    }
+    seen: list[str] = []
+    cal_ok = [True]
+
+    def h(req: httpx.Request) -> httpx.Response:
+        seen.append(req.url.path)
+        if req.url.path == "/v2/account":
+            return httpx.Response(200, json=acct)
+        if req.url.path == "/v2/clock":
+            now = r.clock().isoformat()
+            return httpx.Response(200, json={"timestamp": now, "is_open": True, "next_open": now, "next_close": now})
+        if req.url.path == "/v2/calendar":
+            day = r.clock().date().isoformat()
+            rows = [{"date": day, "open": "09:30", "close": "16:00"}]
+            return httpx.Response(200, json=rows if cal_ok[0] else {"message": "not a list"})
+        return httpx.Response(200, json=[])  # no open orders, no positions
+
+    real = AlpacaBroker(KEY, KEY, Environment.LIVE, transport=httpx.MockTransport(h), monotonic=_mono(r))
+    r.gw.b = real
+    r.gw.market = BrokerMarket(real, r.market, r.clock)  # type: ignore[arg-type]
+    r.gw.poll()
+    assert r.gw._calendar_ok() and seen.count("/v2/calendar") == 1
+    cal_ok[0] = False
+    r.clock.sleep(50 * 86400)  # past the last day the calendar covers (today + 45)
+    while r.clock().weekday() >= 5:
+        r.clock.sleep(86400)
+    seen.clear()
+    start, stale = r.clock(), 0
+    while (r.clock() - start).total_seconds() < 60.0:
+        r.gw.poll()
+        stale += r.gw.last_view != r.clock()
+        r.clock.sleep(2)
+    assert not r.gw._calendar_ok() and r.gw.calendar is not None  # kept, and not covering today
+    assert (seen.count("/v2/calendar"), real.budget.refused, stale) == (1, 0, 0)
+    assert len(seen) == 30 * 3 + 2 + 1  # the poll's 92 reads and the one calendar read
+    assert r.pages.count("CALENDAR_REFETCH_FAILED") == 1 and resolved == []
+
+
+def _mono(r: Rig) -> Any:
+    return lambda: r.clock().timestamp()
+
+
+def test_n_a_kept_calendar_never_stands_in_for_a_day_it_does_not_cover(tmp_path: Path) -> None:
+    r, cal, _ = _kept(tmp_path)
+    assert r.gw.calendar is cal and cal is not None and not cal.covers(r.gw.ny_date())
+    assert r.gw._session() is None and not r.gw._calendar_ok()
+    assert r.gw._is_expiry(OCC) is True  # unknown is the expiry day, exactly as with no calendar at all
+    assert {c["name"]: c["code"] for c in r.gw.health_doc("t")["checks"]}["calendar"] == "CALENDAR_NOT_COVERED"
+    r.arm()
+    r.quotes.set("ABC", "19.99", "20.01")
+    res = r.submit(r.intent(day=AFTER.date()))
+    assert res.status == "refused" and {"CALENDAR_NOT_COVERED", "MARKET_CLOSED"} <= set(res.codes)
+    assert not r.b.placed
+
+
+def test_n_a_dne_sweep_on_a_kept_calendar_that_does_not_cover_today_is_a_failed_try(tmp_path: Path) -> None:
+    r, _, _ = _kept(tmp_path)
+    r.b.pos[OCC] = [1, Decimal("2.00"), AssetClass.OPTION]
+    assert r.gw.dne_sweep() is None  # never "nothing expires today" read off another day's calendar
+    assert r.b.dne == [] and "DNE_SWEEP_NO_CALENDAR" in r.pages
+
+
+def test_n_no_calendar_is_invented_when_none_was_ever_fetched(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.market.cal = None
+    r.gw.poll()
+    assert r.gw.calendar is None
+    assert "CALENDAR_REFETCH_FAILED" not in r.pages  # nothing was held: as before, entries are simply off
+    r.arm()
+    r.quotes.set("ABC", "19.99", "20.01")
+    assert "CALENDAR_NOT_COVERED" in r.submit(r.intent()).codes and not r.b.placed
+
+
+def test_n_a_calendar_that_covers_today_is_not_fetched_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    r = Rig(tmp_path)
+    r.gw.poll()
+    cal, calls = r.gw.calendar, []
+    monkeypatch.setattr(r.gw.market, "calendar", lambda: calls.append(1))
+    r.clock.sleep(3600)
+    r.gw.poll()
+    assert calls == [] and r.gw.calendar is cal
 
 
 # ---- M5: PDT fields are retired --------------------------------------------------------------------------------

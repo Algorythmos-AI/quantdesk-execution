@@ -267,6 +267,7 @@ query is 400 `BAD_REQUEST`.
 | market-data | `GET /halt/SPY` (`market_wide.halted`) | every poll (market-wide breaker = kill 1; unreadable = halted) |
 | market-data | `GET /entitlement` | every poll: three failures over at least 90 s turn entries off (`ENTITLEMENT_LOST`), never a disarm; a good read turns them back on |
 | market-data | `POST /arrival` `{"intent_id", "symbol"}` or `{"intent_id", "occ"}` | when an intent is accepted (TCA); a failure never affects the order |
+| the broker | `GET /v2/calendar` (today − 10 to today + 45 days) | when no calendar is held or the held one does not cover today. A calendar that covers today is not read again. A failed read never replaces a held calendar: it is kept, it answers only for the dates it covers (for today the gateway behaves as with no calendar: entries refused with `CALENDAR_NOT_COVERED`), and the condition `CALENDAR_REFETCH_FAILED` is paged once a day until a read succeeds. The next try comes after 60 s (10 s with no calendar held), so the tries stay inside the routine pool |
 | api `http://api:8000` | `GET /control/state` (signed request line, key `qd_publish_key`, id `QD_API_KEY_ID`, default `gateway-1`) | every poll: the arming record and the owner's `close_deliveries` requests |
 | api | `POST /ingest/disarm` (a control@1 `disarm` record) | whenever execution disarms itself |
 | api | `POST /ingest/snapshot`, `/ingest/order_events` (up to 500, `intent_received.raw` holds the intent JSON), `/ingest/health` | every 60 s |
