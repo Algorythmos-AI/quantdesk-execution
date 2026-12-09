@@ -96,7 +96,7 @@ def test_the_history_search_takes_only_our_id_with_our_terms(tmp_path: Path) -> 
     leg = sent_leg(r)
     other = BrokerOrder("b9", leg.cid, "ABC", "buy", 99, 0, "limit", D(20), None, "day", "new")
     found = [other]
-    broker = SimpleNamespace(get_by_client_id=lambda cid: None, orders_since=lambda after: list(found))
+    broker = SimpleNamespace(get_by_client_id=lambda cid, **_kw: None, orders_since=lambda after: list(found))
     res = Resolver(broker, r.outbox)
     res.resolve(leg)
     res.resolve(leg)

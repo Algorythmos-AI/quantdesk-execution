@@ -213,7 +213,7 @@ class FakeBroker:
             self.view(r) for r in self.orders.values() if r.submitted_at and r.submitted_at > after and not r.hidden
         ]
 
-    def get_by_client_id(self, client_order_id: str) -> BrokerOrder | None:
+    def get_by_client_id(self, client_order_id: str, *, priority: bool = False) -> BrokerOrder | None:
         self._count("get_by_client_id")
         if self.fail_gets > 0:
             self.fail_gets -= 1
@@ -227,7 +227,7 @@ class FakeBroker:
             return None
         return self.view(r)
 
-    def get(self, broker_order_id: str) -> BrokerOrder | None:
+    def get(self, broker_order_id: str, *, priority: bool = False) -> BrokerOrder | None:
         self._count("get")
         if self.fail_gets > 0:
             self.fail_gets -= 1
@@ -316,7 +316,7 @@ class FakeBroker:
             raise TransportError("HTTP 503")
         return self.view(r)
 
-    def cancel(self, broker_order_id: str) -> None:
+    def cancel(self, broker_order_id: str, *, protective: bool = True) -> None:
         r = self.orders.get(broker_order_id)
         if r is None or not statuses.can_fill(r.status):
             return

@@ -36,8 +36,8 @@ class CancelOnlyClient:
     def open_orders(self) -> list[BrokerOrder]:
         return self.__b.open_orders()
 
-    def cancel(self, broker_order_id: str) -> None:
-        self.__b.cancel(broker_order_id)
+    def cancel(self, broker_order_id: str, *, protective: bool = True) -> None:
+        self.__b.cancel(broker_order_id, protective=protective)
 
 
 def connect(factory: Callable[[], Broker], policy: AccountPolicy, account_ref: str) -> CancelOnlyClient:

@@ -1,0 +1,1124 @@
+"""P-BUD: routine order lookups never take the protective calls a stop, a sell, a cancel or a kill needs, and the
+read-backs of a close are not held back by that rule.
+
+A routine lookup uses the routine window first and may borrow the protective one only above its floor; a priority
+lookup (the read-backs of the protective paths) may take any free protective call.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import datetime as dt
+from collections.abc import Callable
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+from pydantic import SecretStr
+from quantdesk_core.config import Environment
+
+from doubles.rig import Rig
+from quantdesk_execution.broker.alpaca import AlpacaBroker, place_pool
+from quantdesk_execution.broker.base import RateLimited, TransportError
+from quantdesk_execution.broker.budget import (
+    CLOSE_CALLS,
+    EXIT_CALLS,
+    HELD_KEEP,
+    PARTIAL_CALLS,
+    PROTECTIVE_PER_MIN,
+    RESIZE_CALLS,
+    ROUTINE_PER_MIN,
+    SEND_RESERVE,
+    TAIL_CALLS,
+    BudgetExhausted,
+    Pool,
+    RateBudget,
+    closes_per_minute,
+    protective_floor,
+)
+from quantdesk_execution.oms.manager import CANCEL_OVERDUE_S
+from quantdesk_execution.oms.trades import Trade
+from quantdesk_execution.protect.orders import sell_request, stop_request
+from quantdesk_execution.types import AssetClass
+
+KEY = SecretStr("k")
+OCC = "ABC261204C00020000"
+
+
+def _order(**kw: Any) -> dict[str, Any]:
+    base = {
+        "id": "o1",
+        "client_order_id": "c1",
+        "symbol": OCC,
+        "side": "sell",
+        "qty": "1",
+        "filled_qty": "0",
+        "type": "limit",
+        "limit_price": "2",
+        "stop_price": None,
+        "time_in_force": "day",
+        "status": "new",
+    }
+    return {**base, **kw}
+
+
+def _hammered(floor: int | None = None) -> tuple[AlpacaBroker, list[tuple[str, str]], int]:
+    """The real adapter on its real budget, one instant: the routine window used up by the poll's reads, then 60
+    order lookups by id (an unfilled exit read back twice a second for half a minute). Returns the broker, the
+    calls that reached the wire, and how many of the lookups did."""
+    sent: list[tuple[str, str]] = []
+    acct = {"account_number": "LV12345678", "equity": "1", "last_equity": "1", "buying_power": "1", "status": "ACTIVE"}
+
+    def h(req: httpx.Request) -> httpx.Response:
+        sent.append((req.method, req.url.path))
+        if req.url.path == "/v2/account":
+            return httpx.Response(200, json=acct)
+        if req.method == "DELETE":
+            return httpx.Response(204)
+        if req.url.path.endswith("/do-not-exercise"):
+            return httpx.Response(200, json={})
+        if req.url.path.startswith("/v2/positions/"):
+            return httpx.Response(
+                200, json={"symbol": OCC, "qty": "1", "avg_entry_price": "2", "asset_class": "us_option"}
+            )
+        return httpx.Response(200, json=_order())
+
+    b = AlpacaBroker(KEY, KEY, Environment.LIVE, transport=httpx.MockTransport(h), monotonic=lambda: 1000.0)
+    if floor is not None:
+        b.budget.set_floor(floor)
+    for _ in range(ROUTINE_PER_MIN):
+        b.account()
+    looked = 0
+    for _ in range(60):
+        try:
+            b.get("o1")
+            looked += 1
+        except TransportError as e:
+            assert str(e) == "RATE_BUDGET"
+    return b, sent, looked
+
+
+def test_pbud_the_floor_is_eight_calls_a_position_the_arming_allows_and_at_most_the_window() -> None:
+    assert (EXIT_CALLS, CLOSE_CALLS, PROTECTIVE_PER_MIN) == (7, 8, 20)
+    assert [protective_floor(n) for n in (0, 1, 2, 3, 4, 20, 100)] == [0, 10, 18, 20, 20, 20, 20]
+    assert SEND_RESERVE == 2 and protective_floor(-1) == 0 and protective_floor(2, protective=10) == 10
+    assert closes_per_minute() == 2 and closes_per_minute(40) == 5
+    assert RateBudget().floor == PROTECTIVE_PER_MIN  # until an arming is read: routine lookups borrow nothing
+    bud = RateBudget(protective=5)
+    bud.set_floor(3)
+    assert bud.floor == 3
+    bud.set_floor(9)
+    assert bud.floor == 5  # never more than the window
+    with pytest.raises(ValueError, match="floor"):
+        bud.set_floor(-1)
+    with pytest.raises(ValueError, match="floor"):
+        RateBudget(send_floor=-1)
+
+
+@pytest.mark.parametrize(("floor", "lent"), [(None, 0), (20, 0), (16, 4), (8, 12), (0, 18)])
+def test_pbud_routine_lookups_with_the_routine_window_full_take_only_what_lies_above_the_floor(
+    floor: int | None, lent: int
+) -> None:
+    b, sent, looked = _hammered(floor)
+    assert looked == lent
+    assert len(sent) == ROUTINE_PER_MIN + lent  # a refused lookup opens no connection
+    assert b.budget.used("protect") == lent and b.budget.refused == 60 - lent
+    assert b.budget.room(PROTECTIVE_PER_MIN - lent) and not b.budget.room(PROTECTIVE_PER_MIN - lent + 1)
+
+
+@pytest.mark.parametrize("call", ["stop", "sell", "cancel", "do_not_exercise", "position", "read_back", "by_cid"])
+def test_pbud_after_lookups_hammered_the_budget_a_protective_call_still_goes_out(call: str) -> None:
+    b, sent, _ = _hammered(16)
+    n = len(sent)
+    if call == "stop":
+        b.place(stop_request("s1", OCC, 1, AssetClass.OPTION, Decimal("1.50"), Decimal("1.40")))
+    elif call == "sell":
+        b.place(sell_request("x1", OCC, 1, AssetClass.OPTION, Decimal("1.90")))
+    elif call == "cancel":
+        b.cancel("o1")
+    elif call == "do_not_exercise":
+        b.do_not_exercise(OCC)
+    elif call == "read_back":
+        assert b.get("o1", priority=True) is not None  # a protective path's own lookup
+    elif call == "by_cid":
+        assert b.get_by_client_id("c1", priority=True) is not None
+    else:
+        assert b.position(OCC) is not None
+    assert len(sent) == n + 1 and b.budget.used("protect") == 5
+    with pytest.raises(TransportError, match="RATE_BUDGET"):
+        b.get("o1")  # the routine kinds stay refused
+    with pytest.raises(TransportError, match="RATE_BUDGET"):
+        b.get_by_client_id("c1")
+    assert len(sent) == n + 1
+
+
+def test_pbud_a_priority_lookup_uses_the_routine_window_first_and_then_every_protective_call() -> None:
+    bud = RateBudget(routine=2, protective=6, monotonic=lambda: 0.0)
+    for _ in range(2):
+        bud.take("priority")
+    assert (bud.used("routine"), bud.used("protect")) == (2, 0)
+    with pytest.raises(BudgetExhausted):
+        bud.take("lookup")  # the floor is the whole window
+    for _ in range(4):
+        bud.take("priority")
+    assert bud.used("protect") == 4
+    with pytest.raises(BudgetExhausted):
+        bud.take("priority")  # the last two are for sends
+
+
+def test_pbud_read_backs_never_take_the_last_two_protective_calls_so_a_send_always_has_one() -> None:
+    bud = RateBudget(monotonic=lambda: 0.0, send_floor=0)
+    for _ in range(ROUTINE_PER_MIN):
+        bud.take("routine")
+    got = 0
+    for _ in range(200):  # a cancel's confirmation, or a working sell, read back as fast as it will go
+        try:
+            bud.take("priority")
+            got += 1
+        except BudgetExhausted:
+            pass
+    assert got == PROTECTIVE_PER_MIN - SEND_RESERVE == 18 and bud.used("protect") == 18
+    with pytest.raises(BudgetExhausted):
+        bud.take("lookup")
+    bud.take("protect")  # the sell
+    bud.take("protect")  # the stop rested again
+    with pytest.raises(BudgetExhausted):
+        bud.take("protect")
+    part = RateBudget(routine=0, protective=3, monotonic=lambda: 0.0)
+    part.take("priority")
+    with pytest.raises(BudgetExhausted):
+        part.take("priority")  # two left: not for a read-back
+    assert part.room(2) and not part.room(3)
+
+
+def test_pbud_a_routine_lookup_borrows_only_above_the_floor_and_uses_routine_first() -> None:
+    bud = RateBudget(routine=2, protective=20, monotonic=lambda: 0.0, send_floor=16)
+    for _ in range(2):
+        bud.take("lookup")
+    assert (bud.used("routine"), bud.used("protect")) == (2, 0)
+    for _ in range(4):
+        bud.take("lookup")
+    assert bud.used("protect") == 4
+    with pytest.raises(BudgetExhausted):
+        bud.take("lookup")
+    for _ in range(16):
+        bud.take("protect")
+    with pytest.raises(BudgetExhausted):
+        bud.take("protect")
+    exact = RateBudget(routine=0, protective=3, monotonic=lambda: 0.0, send_floor=2)
+    exact.take("lookup")
+    with pytest.raises(BudgetExhausted):
+        exact.take("lookup")  # the call that would cut into an exact floor is refused
+
+
+def test_pbud_in_a_cool_down_routine_lookups_are_refused_and_protective_calls_and_their_lookups_go_out() -> None:
+    now = [0.0]
+    bud = RateBudget(routine=5, protective=5, monotonic=lambda: now[0], send_floor=0)
+    bud.cool_down(30)
+    pools: tuple[Pool, ...] = ("lookup", "routine", "relay")
+    for pool in pools:
+        with pytest.raises(BudgetExhausted):
+            bud.take(pool)
+    assert (bud.used("routine"), bud.used("protect"), bud.refused) == (0, 0, 3)
+    bud.take("priority")
+    bud.take("protect")
+    assert bud.used("routine") + bud.used("protect") == 2
+    now[0] = 30.0
+    bud.take("lookup")  # the cool-down is over
+
+
+# ---- a close on the real budget ---------------------------------------------------------------------------------
+SYMS = ("ABC", "DEF", "GHI", "JKL")
+_RAW: dict[int, tuple[Callable[[], Any], Callable[[], Any]]] = {}  # the double's own reads, not counted
+
+
+def _metered(r: Rig) -> tuple[RateBudget, list[tuple[str, str]]]:
+    """The rig's broker double behind a real RateBudget, each call counted in the window the adapter counts it in
+    (`test_pbud_the_adapter_counts_each_call_in_its_window` pins those against the adapter itself)."""
+    bud = RateBudget(monotonic=lambda: r.clock().timestamp())
+    log: list[tuple[str, str]] = []
+
+    def wrap(name: str, pool: Callable[..., str], refused: type[Exception]) -> None:
+        real = getattr(r.b, name)
+
+        def call(*a: Any, **kw: Any) -> Any:
+            p = pool(*a, **kw)
+            try:
+                bud.take(p)  # type: ignore[arg-type]
+            except BudgetExhausted:
+                log.append((name, "refused"))
+                raise (
+                    RateLimited("local budget") if refused is RateLimited else TransportError("RATE_BUDGET")
+                ) from None
+            log.append((name, p))
+            return real(*a, **kw)
+
+        setattr(r.b, name, call)
+
+    for name in ("get", "get_by_client_id"):
+        wrap(name, lambda *a, priority=False, **kw: "priority" if priority else "lookup", TransportError)
+    raw_positions = r.b.positions
+    r.b.position = lambda symbol: next((p for p in raw_positions() if p.symbol == symbol), None)  # type: ignore[method-assign]
+    wrap("position", lambda *a, **kw: "protect", TransportError)
+    for name in ("account", "open_orders", "positions", "clock"):
+        wrap(name, lambda *a, **kw: "routine", TransportError)
+    wrap("cancel", lambda *a, protective=True, **kw: "cancel" if protective else "entry_cancel", RateLimited)
+    wrap("do_not_exercise", lambda *a, **kw: "protect", RateLimited)
+    wrap("place", place_pool, RateLimited)
+    r.b.budget = bud  # type: ignore[attr-defined]
+    return bud, log
+
+
+def _open(tmp_path: Path, n: int) -> tuple[Rig, list[Trade], RateBudget, list[tuple[str, str]]]:
+    """`n` filled entries with their stops resting, then the budget put in front of the broker with its routine
+    window used up (a minute of polls) and the sells filling as soon as the gateway waits."""
+    r = Rig(tmp_path)
+    r.arm()
+    trades = [r.entered(symbol=s)[1] for s in SYMS[:n]]
+    r.oms.deadline = None
+    for s in SYMS[:n]:
+        r.fill_sells_when_sleeping(s)
+    _RAW[id(r)] = (r.b.positions, r.b.open_orders)
+    bud, log = _metered(r)
+    bud.set_floor(protective_floor(4))
+    for _ in range(ROUTINE_PER_MIN):
+        bud.take("routine")
+    return r, trades, bud, log
+
+
+def _close(r: Rig, t: Trade, how: str) -> bool:
+    positions, open_orders = _RAW[id(r)]
+    pos, oo = {p.symbol: p for p in positions()}, open_orders()
+    if how == "exit":
+        return bool(r.oms.exit(t, t.held, None, "TARGET", pos, oo))
+    return bool(r.oms.flatten(t, "KILL_3", pos, oo))
+
+
+def _resting_stops(r: Rig, t: Trade) -> int:
+    return len(r.b.resting_stops(t.symbol))
+
+
+def test_pbud_one_close_is_five_protective_calls_and_its_read_backs_and_the_exit_asks_for_room_first(
+    tmp_path: Path,
+) -> None:
+    r, (t,), bud, log = _open(tmp_path, 1)
+    assert _close(r, t, "exit") is True and t.state == "closed"
+    assert log == [
+        ("position", "protect"),  # the lots are still there
+        ("get", "priority"),  # the stop, read back before its cancel
+        ("cancel", "cancel"),
+        ("get", "priority"),  # the cancel confirmed
+        ("position", "protect"),  # one fresh read before the sell
+        ("place", "sell"),
+        ("get", "priority"),  # the sell, followed
+        ("get", "priority"),  # ... to its fill
+    ]
+    # the stop's call was held and not needed: it went back when the trade closed
+    assert len(log) == CLOSE_CALLS and bud.used("protect") == CLOSE_CALLS and bud.refused == 0
+    assert bud.held(t.trade_id) == 0
+    # one call short of EXIT_CALLS: nothing is touched, the stop stays
+    r2, (t2,), bud2, log2 = _open(tmp_path / "b", 1)
+    for _ in range(PROTECTIVE_PER_MIN - EXIT_CALLS + 1):
+        bud2.take("protect")
+    assert _close(r2, t2, "exit") is False and log2 == [] and _resting_stops(r2, t2) == 1
+    assert t2.notes[-1][1] == "EXIT_DEFERRED_BUDGET"
+
+
+@pytest.mark.parametrize("how", ["exit", "flatten"])
+@pytest.mark.parametrize("n", [1, 2, 4])
+def test_pbud_with_the_routine_window_full_the_sells_of_one_two_and_four_positions_go_out(
+    tmp_path: Path, how: str, n: int
+) -> None:
+    r, trades, bud, log = _open(tmp_path, n)
+    first = [_close(r, t, how) for t in trades]
+    per_minute = closes_per_minute()
+    assert first == [True] * min(n, per_minute) + [False] * max(n - per_minute, 0)
+    for t, done in zip(trades, first, strict=True):
+        if done:
+            assert t.state == "closed" and t.held == 0
+        else:  # deferred whole: its stop was never cancelled, and nothing of it was sent
+            assert t.state == "open" and _resting_stops(r, t) == 1 and t.notes[-1][1] == "EXIT_DEFERRED_BUDGET"
+    assert ("cancel", "refused") not in log and ("place", "refused") not in log
+    assert [x for x in log if x[1] == "lookup"] == []  # every lookup of a close is a priority one
+    # the rest go a minute later, when the window has rolled: four positions are flat in two passes
+    r.clock.sleep(60.5)
+    for _ in range(ROUTINE_PER_MIN):
+        bud.take("routine")
+    second = [_close(r, t, how) for t in trades if t.state != "closed"]
+    assert second == [True] * (n - min(n, per_minute))
+    assert all(t.state == "closed" and t.held == 0 for t in trades)
+    assert len([x for x in r.b.orders.values() if x.side == "sell" and x.type == "limit" and x.filled]) == n
+
+
+def test_pbud_a_cancel_s_confirmation_is_not_refused_while_routine_lookups_are(tmp_path: Path) -> None:
+    """The case the floor must not make: the cancel sent, its confirmation refused, no sell and no stop."""
+    r, (t,), _bud, log = _open(tmp_path, 1)
+    with pytest.raises(TransportError, match="RATE_BUDGET"):
+        r.b.get(t.stop_broker_id)  # a routine lookup: the floor holds it back
+    assert log.pop() == ("get", "refused")
+    assert _close(r, t, "exit") is True
+    assert ("get", "refused") not in log and t.notes[-1][1] == "CLOSED"
+    assert "EXIT_DEFERRED_STOP_UNCONFIRMED" not in [x[1] for x in t.notes]
+
+
+def test_pbud_the_adapter_counts_each_call_in_its_window() -> None:
+    b, _sent, _ = _hammered(0)  # routine full, the protective window lent out to the send reserve: 18 lookups in it
+    assert b.budget.used("protect") == PROTECTIVE_PER_MIN - SEND_RESERVE
+    fresh, _, _ = _hammered(20)
+    used = fresh.budget.used
+    fresh.get("o1", priority=True)
+    fresh.get_by_client_id("c1", priority=True)
+    fresh.position(OCC)
+    fresh.cancel("o1")
+    fresh.do_not_exercise(OCC)
+    fresh.place(sell_request("x1", OCC, 1, AssetClass.OPTION, Decimal("1.90")))
+    fresh.place(stop_request("s1", OCC, 1, AssetClass.OPTION, Decimal("1.50"), None))
+    assert (used("routine"), used("protect")) == (ROUTINE_PER_MIN, 7)
+    with pytest.raises(RateLimited):
+        fresh.cancel("o1", protective=False)  # an entry's cancel is routine: nothing below the floor of 20
+    fresh.budget.set_floor(12)
+    fresh.cancel("o1", protective=False)  # 13 were free: one above the floor
+    with pytest.raises(RateLimited):
+        fresh.cancel("o1", protective=False)
+    assert used("protect") == 8
+    fresh.budget.set_floor(20)
+    # which kind each send is: the last call a trade holds is its stop's, and only a stop's send says "stop"
+    sell = sell_request("x2", OCC, 1, AssetClass.OPTION, Decimal("1.90"))
+    assert place_pool(sell) == "sell" and place_pool(dataclasses.replace(sell, side="buy")) == "routine"
+    assert place_pool(stop_request("s2", OCC, 1, AssetClass.OPTION, Decimal("1.50"), None)) == "stop"
+    assert place_pool(stop_request("s3", OCC, 1, AssetClass.OPTION, Decimal("1.50"), Decimal("1.40"))) == "stop"
+    assert place_pool(sell_request("x3", OCC, 1, AssetClass.OPTION, None, "market")) == "sell"
+    with fresh.budget.spending("T", 1):
+        assert fresh.budget.reserve("T", 4)
+        assert used("protect") == 12
+        fresh.cancel("o1")  # held: 3 left
+        fresh.position(OCC)  # held: 2 left
+        fresh.place(sell_request("x4", OCC, 1, AssetClass.OPTION, Decimal("1.90")))  # held: 1 left
+        fresh.place(stop_request("s4", OCC, 1, AssetClass.OPTION, Decimal("1.50"), None))  # the last one
+        assert fresh.budget.held("T") == 0 and used("protect") == 12
+    buy = dataclasses.replace(sell_request("b1", OCC, 1, AssetClass.OPTION, Decimal("1.90")), side="buy")
+    with pytest.raises(RateLimited):
+        fresh.place(buy)  # an entry is a routine call: refused with the routine window full
+    assert used("protect") == 12
+
+
+# ---- who asks for which kind ------------------------------------------------------------------------------------
+def _asked(r: Rig) -> list[tuple[str, bool]]:
+    out: list[tuple[str, bool]] = []
+    for name in ("get", "get_by_client_id"):
+        real = getattr(r.b, name)
+
+        def call(x: str, *, priority: bool = False, _real: Any = real, _name: str = name) -> Any:
+            out.append((_name, priority))
+            return _real(x, priority=priority)
+
+        setattr(r.b, name, call)
+    return out
+
+
+def test_pbud_the_protective_paths_ask_for_priority_lookups_and_the_routine_ones_do_not(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    r.quotes.set(OCC, "0.79", "0.81")
+    _, t = r.entered(option=True, limit=0.8, stop=0.5)
+    asked = _asked(r)
+    s = r.oms.s
+    s.read_id(t.stop_broker_id)  # a lookup is routine unless its caller says it is a protective path's own
+    s.confirm_terminal(t.stop_broker_id)
+    assert len(asked) == 5 and all(a == ("get", False) for a in asked)
+    asked.clear()
+    s.read_id(t.stop_broker_id, priority=True)
+    s.confirm_terminal(t.stop_broker_id, priority=True)
+    assert len(asked) == 5 and all(a == ("get", True) for a in asked)
+    asked.clear()
+    s._open.pop(t.stop_broker_id, None)
+    s._done.pop(t.stop_broker_id, None)
+    s.view(t.stop_broker_id)  # an order that left the open-orders list: a routine lookup
+    s.view(t.stop_broker_id)  # ... made once: what it read is this poll's view of the order
+    assert asked == [("get", False)]
+    s.snapshot([])  # the next poll's list, without the order
+    s.view(t.stop_broker_id, priority=True)  # a priority lookup when it is the trade's stop or sell protect() follows
+    assert asked == [("get", False), ("get", True)]
+    asked.clear()
+    entry, stop = r.outbox.legs[t.entry_cid], r.outbox.legs[t.stop_cid]
+    assert (entry.kind, stop.kind) == ("entry", "protect")
+    s.resolver.resolve(entry)
+    s.read(entry)
+    assert asked == [("get_by_client_id", False)] * 2
+    asked.clear()
+    s.resolver.resolve(stop)  # a stop or a sell whose send was not answered is looked up as its send was made
+    s.read(stop)
+    assert asked == [("get_by_client_id", True)] * 2
+
+
+def test_pbud_an_arming_sizes_the_floor_from_its_max_positions_and_never_shrinks_it_under_open_trades(
+    tmp_path: Path,
+) -> None:
+    r = Rig(tmp_path)
+    r.b.budget = RateBudget(monotonic=lambda: r.clock().timestamp())  # type: ignore[attr-defined]
+    assert r.b.budget.floor == PROTECTIVE_PER_MIN  # type: ignore[attr-defined]
+    r.arm(max_positions=1)
+    assert r.b.budget.floor == protective_floor(1) == 10  # type: ignore[attr-defined]
+    r.clock.sleep(1)
+    r.arm(max_positions=2)
+    assert r.b.budget.floor == 18  # type: ignore[attr-defined]
+    r.entered()
+    r.clock.sleep(1)
+    r.arm(max_positions=1)
+    assert r.b.budget.floor == 18  # type: ignore[attr-defined]  # a trade is open: not made smaller
+    r.clock.sleep(1)
+    r.arm(max_positions=4)
+    assert r.b.budget.floor == PROTECTIVE_PER_MIN  # type: ignore[attr-defined]
+
+
+# ---- a stop is never cancelled unless the calls to sell or to rest it again are already held ----------------------
+def _tight(
+    tmp_path: Path, pending: int, spent: int = 0, *, drained: bool = True
+) -> tuple[Rig, Trade, RateBudget, list[tuple[str, str]]]:
+    """One open trade of 10 with its stop resting; a cancel lands at the broker only at the `pending`-th look after
+    it was asked (a read of the order that reaches the broker, or a later poll); limit sells are refused. The budget is as tight as routine traffic can make
+    it: the routine window used up, routine lookups down to the floor of one position, and `spent` more protective
+    calls gone to other work."""
+    r = Rig(tmp_path)
+    r.arm()
+    _, t = r.entered()
+    r.oms.deadline = None
+    r.b.slow_cancel = True
+    r.b.refuse_stop_types.add("limit")  # only the limit sell is refused: stops still rest
+    raw_get, seen = r.b.get, [0]
+
+    def tick() -> None:
+        if r.b.pending_cancel:
+            seen[0] += 1
+            if seen[0] >= pending:
+                r.b.settle()
+                seen[0] = 0
+
+    def get(broker_order_id: str, *, priority: bool = False) -> Any:
+        tick()
+        return raw_get(broker_order_id, priority=priority)
+
+    _TICK[id(r)] = tick
+
+    r.b.get = get  # type: ignore[method-assign]
+    _RAW[id(r)] = (r.b.positions, r.b.open_orders)
+    bud, log = _metered(r)
+    bud.set_floor(protective_floor(1))
+    for _ in range(ROUTINE_PER_MIN):
+        bud.take("routine")
+    while drained:
+        try:
+            bud.take("lookup")
+        except BudgetExhausted:
+            break
+    assert bud.used("protect") == (PROTECTIVE_PER_MIN - protective_floor(1) if drained else 0)
+    for _ in range(spent):
+        bud.take("protect")
+    return r, t, bud, log
+
+
+_TICK: dict[int, Callable[[], None]] = {}
+
+
+def _protected(r: Rig, t: Trade) -> int:
+    """Lots of the trade under a resting stop at the broker."""
+    return sum(x.qty - x.filled for x in r.b.resting_stops(t.symbol))
+
+
+def _poll(r: Rig, t: Trade, *, exit_qty: int | None) -> None:
+    """One later poll, a second on: the exit asked again (when `exit_qty`), then the poll's own protect."""
+    r.clock.sleep(1.0)
+    _TICK[id(r)]()
+    positions, open_orders = _RAW[id(r)]
+    pos, oo = {p.symbol: p for p in positions()}, open_orders()
+    r.oms.s.snapshot(oo)  # as the poll does: an order still in the list is answered from it
+    if exit_qty is not None:
+        r.oms.exit(t, exit_qty, None, "TARGET", pos, oo)
+    if t.state == "open":
+        r.oms.protect(t, pos, oo)
+
+
+def test_pbud_a_close_holds_its_tail_before_the_cancel_and_gives_back_what_it_did_not_use(tmp_path: Path) -> None:
+    r, t, bud, log = _tight(tmp_path, 1)
+    used, refused = bud.used("protect"), bud.refused
+    assert _close(r, t, "exit") is False
+    assert [n[1] for n in t.notes][-2:] == ["EXIT_REFUSED_BY_BROKER", "PROTECTED"]
+    assert log == [
+        ("position", "protect"),  # the lots are still there
+        ("get", "priority"),  # the stop, read back before its cancel
+        ("cancel", "cancel"),  # held
+        ("get", "priority"),  # the cancel confirmed
+        ("position", "protect"),  # held: one fresh read before the sell
+        ("place", "sell"),  # held; refused by the broker
+        ("get_by_client_id", "priority"),  # the refused sell looked up once by its id
+        ("place", "stop"),  # held: the stop rested again
+    ]
+    # the pre-read and three read-backs were counted as they were made; the four held calls when they were held
+    assert bud.used("protect") == used + 8 and bud.held(t.trade_id) == 0 and bud.refused == refused
+    assert t.held == 10 and _protected(r, t) == 10
+
+
+@pytest.mark.parametrize(
+    ("pending", "spent"), [(1, 0), (4, 0), (4, 1), (3, 2), (2, 3), (1, 3), (5, 0), (6, 1), (9, 0), (9, 3)]
+)
+@pytest.mark.parametrize("retried", [True, False])
+def test_pbud_a_stop_cancelled_for_an_exit_is_always_followed_by_a_sell_or_by_the_stop_again(
+    tmp_path: Path, pending: int, spent: int, retried: bool
+) -> None:
+    """However slowly the broker confirms the cancel and however little is left in the windows, the lots end under
+    a stop again (the sell is refused here), and no send is ever refused for want of a call."""
+    r, t, bud, log = _tight(tmp_path, pending, spent)
+    assert _close(r, t, "exit") is False
+    cancelled = ("cancel", "cancel") in log
+    assert not cancelled or bud.held(t.trade_id) >= 1 or _protected(r, t) == 10
+    for _ in range(20):  # 20 s of polls: past the 15 s the stop is held back for the exit
+        if not r.b.pending_cancel and _protected(r, t) == 10:
+            break
+        assert bud.held(t.trade_id) >= 1  # bare, or about to be: the stop's call is held all the while
+        _poll(r, t, exit_qty=10 if retried else None)
+    notes = [n[1] for n in t.notes]
+    assert t.held == 10 and _protected(r, t) == 10 and not r.b.pending_cancel, notes
+    assert "STOP_RATE_LIMITED" not in notes and ("place", "refused") not in log
+
+
+@pytest.mark.parametrize(("spent", "sold"), [(4, True), (7, True), (8, False), (10, False)])
+def test_pbud_a_partial_exit_whose_sell_is_refused_ends_with_every_lot_under_a_stop(
+    tmp_path: Path, spent: int, sold: bool
+) -> None:
+    """A partial holds seven calls before its stop's cancel: the close's four, and the three that put the whole
+    position back under one stop when the sell is refused (the remainder's stop cancelled, read, and rested again
+    at full size). With room for them the exit goes on; without, the stop is not cancelled for a sell at all."""
+    r, t, bud, log = _tight(tmp_path, 2, drained=False)
+    for _ in range(spent):
+        bud.take("protect")
+    positions, open_orders = _RAW[id(r)]
+    pos, oo = {p.symbol: p for p in positions()}, open_orders()
+    assert r.oms.exit(t, 4, None, "TARGET", pos, oo) is False
+    notes = [n[1] for n in t.notes]
+    assert ("EXIT_REFUSED_BY_BROKER" in notes) is sold and "STOP_RATE_LIMITED" not in notes
+    assert (("place", "sell") in log) is sold
+    # every lot is under a stop, or the trade holds what puts it back: the read and the stop when the remainder's
+    # stop is already being cancelled, and that cancel too when it is not
+    assert _protected(r, t) == 10 or bud.held(t.trade_id) >= (2 if r.b.pending_cancel else 3)
+    if sold:
+        assert _protected(r, t) >= 6 and ("place", "stop") in log  # the remainder's stop rested before the sell
+    for _ in range(20):
+        if _protected(r, t) == 10 and not r.b.pending_cancel:
+            break
+        assert bud.held(t.trade_id) >= 1
+        _poll(r, t, exit_qty=None)
+    assert t.held == 10 and _protected(r, t) == 10 and not r.b.pending_cancel, [n[1] for n in t.notes]
+    assert ("place", "refused") not in log and "STOP_RATE_LIMITED" not in [n[1] for n in t.notes]
+
+
+def test_pbud_a_stop_of_the_wrong_size_is_kept_when_its_cancel_and_the_new_stop_cannot_be_held(
+    tmp_path: Path,
+) -> None:
+    r, t, bud, log = _tight(tmp_path, 1)
+    while bud.room(1):
+        bud.take("protect")
+    positions, open_orders = _RAW[id(r)]
+    pos = {p.symbol: dataclasses.replace(p, qty=6, qty_available=0) for p in positions()}  # four lots sold by hand
+    n = len(log)
+    r.oms.protect(t, pos, open_orders())
+    r.oms.protect(t, pos, open_orders())
+    assert [x[1] for x in t.notes].count("STOP_RESIZE_DEFERRED_BUDGET") == 1  # noted once, not every poll
+    assert log[n:] == [] and _protected(r, t) == 10 and bud.held(t.trade_id) == 0
+    r.clock.sleep(61)  # the windows have moved on
+    r.oms.protect(t, pos, open_orders())
+    assert log[n:] == [("cancel", "cancel"), ("get", "priority"), ("place", "stop")]
+    assert _protected(r, t) == 6 and bud.held(t.trade_id) == 0  # the stop rests at the new size: nothing is held
+
+
+# ---- entry traffic is routine traffic -----------------------------------------------------------------------------
+@pytest.mark.parametrize(("floor_for", "borrowed"), [(4, 0), (2, 2)])
+def test_pbud_entries_that_run_out_of_time_leave_the_next_exit_its_room(
+    tmp_path: Path, floor_for: int, borrowed: int
+) -> None:
+    """Three entries reach their TTL in one minute with the routine window full: their cancels and the twelve reads
+    of their confirmations are routine traffic, so they take nothing below the floor and the exit goes out."""
+    r = Rig(tmp_path)
+    r.arm()
+    _, held = r.entered(symbol=SYMS[0])
+    waiting = [r.entered(symbol=s, fill=False, ttl=30)[1] for s in SYMS[1:4]]
+    r.oms.deadline = None
+    r.fill_sells_when_sleeping(SYMS[0])
+    _RAW[id(r)] = (r.b.positions, r.b.open_orders)
+    bud, log = _metered(r)
+    bud.set_floor(protective_floor(floor_for))
+    for _ in range(ROUTINE_PER_MIN):
+        bud.take("routine")
+    r.clock.sleep(31)  # the routine window is still full: 31 s on
+    r.b.slow_cancel = True  # no cancel is confirmed: every confirmation is read to its last try
+    for t in waiting:
+        r.oms._sync_entry(t)
+    kinds = {x for x in log}
+    assert kinds <= {("cancel", "entry_cancel"), ("cancel", "refused"), ("get", "lookup"), ("get", "refused")}
+    assert bud.used("protect") == borrowed == PROTECTIVE_PER_MIN - protective_floor(floor_for)
+    r.b.settle()
+    r.b.slow_cancel = False
+    assert _close(r, held, "exit") is True and held.state == "closed"
+    assert ("place", "sell") in log and held.notes[-1][1] == "CLOSED"
+
+
+def test_pbud_an_engine_s_cancel_of_its_entry_is_routine_traffic_and_a_kill_s_is_protective(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    doc, t = r.entered(fill=False)
+    _RAW[id(r)] = (r.b.positions, r.b.open_orders)
+    bud, log = _metered(r)
+    for _ in range(ROUTINE_PER_MIN):
+        bud.take("routine")
+    n = len(log)
+    res = r.submit(r.intent(kind="cancel", target=doc["intent_id"]))
+    assert res.codes == ["CANCEL_NOT_SENT"]  # the routine window is full and the floor is the whole window
+    assert ("cancel", "refused") in log[n:] and bud.used("protect") == 0
+    pos, oo = {p.symbol: p for p in _RAW[id(r)][0]()}, _RAW[id(r)][1]()
+    r.oms.flatten(t, "KILL_3", pos, oo)  # a flatten of a trade still entering cancels its entry: protective
+    assert ("cancel", "cancel") in log and ("get", "priority") in log and t.state == "aborted"
+
+
+def test_pbud_protect_reads_a_stop_that_left_the_open_orders_and_rests_it_again_with_the_routine_window_full(
+    tmp_path: Path,
+) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    _, t = r.entered()
+    _RAW[id(r)] = (r.b.positions, r.b.open_orders)
+    bud, log = _metered(r)
+    assert bud.floor == PROTECTIVE_PER_MIN  # the floor is the whole window: a routine lookup borrows nothing
+    for _ in range(ROUTINE_PER_MIN):
+        bud.take("routine")
+    stop = r.b.orders[t.stop_broker_id]
+    r.b._cancel_now(stop)  # the broker ended the stop: it is no longer in the open-orders list
+    positions, open_orders = _RAW[id(r)]
+    pos, oo = {p.symbol: p for p in positions()}, open_orders()
+    r.oms.s.snapshot(oo)
+    assert _protected(r, t) == 0
+    r.oms.protect(t, pos, oo)
+    assert log == [("get", "priority"), ("place", "stop")] and _protected(r, t) == 10
+    assert [x[1] for x in t.notes][-2:] == ["PROTECT_MISSING", "PROTECTED"]
+    # a sell leg that left the list is read the same way when its fills are booked
+    log.clear()
+    r.oms.s._done.clear()
+    t.exit_cids.append(t.stop_cid)
+    r.b._cancel_now(r.b.orders[t.stop_broker_id])
+    r.oms.s.snapshot(_RAW[id(r)][1]())
+    r.oms._book_sell_legs(t)
+    assert log[0] == ("get", "priority")
+
+
+# ---- the calls a trade holds (RateBudget.reserve) -------------------------------------------------------------------
+def _budget(protective: int = 10, routine: int = 2) -> tuple[RateBudget, list[float]]:
+    now = [1000.0]
+    return RateBudget(routine=routine, protective=protective, monotonic=lambda: now[0]), now
+
+
+def _refused(bud: RateBudget, pool: Pool) -> bool:
+    try:
+        bud.take(pool)
+    except BudgetExhausted:
+        return True
+    return False
+
+
+def test_pbud_a_reserve_is_all_or_nothing_is_debited_at_once_and_tops_up_to_the_number_asked() -> None:
+    assert (TAIL_CALLS, PARTIAL_CALLS, RESIZE_CALLS) == (3, 3, 3)
+    assert HELD_KEEP == {"protect": 2, "cancel": 2, "sell": 1, "stop": 0}
+    bud, _ = _budget()
+    assert bud.held("A") == 0 and bud.reserve("A", 0) and bud.held("A") == 0 and bud.used("protect") == 0
+    assert bud.reserve("A", 4) and bud.held("A") == 4
+    assert (bud.used("protect"), bud.used("routine")) == (4, 0)  # debited when held, the protective window first
+    assert bud.reserve("A", 4) and bud.reserve("A", 3) and bud.held("A") == 4 and bud.used("protect") == 4
+    assert bud.reserve("A", 6) and bud.held("A") == 6 and bud.used("protect") == 6  # topped up by the two missing
+    assert bud.reserve("B", 6) and bud.held("B") == 6
+    assert (bud.used("protect"), bud.used("routine")) == (10, 2)  # ... and then the routine window's spare calls
+    assert not bud.reserve("C", 1) and bud.held("C") == 0 and bud.refused == 0
+    bud.release("B")
+    assert bud.held("B") == 0 and (bud.used("protect"), bud.used("routine")) == (6, 0)  # given back to both
+    assert not bud.reserve("C", 7) and bud.held("C") == 0 and bud.used("protect") == 6  # one short: none is held
+    assert bud.reserve("C", 6) and not bud.room(1)
+    assert not bud.reserve("A", 7) and bud.held("A") == 6  # a failed top-up leaves what was held
+    bud.release("nobody")
+    assert bud.held("A") == 6 and bud.held("C") == 6
+
+
+def test_pbud_only_the_trade_s_own_calls_use_what_it_holds_and_each_kind_leaves_what_comes_after_it() -> None:
+    bud, _ = _budget(protective=4, routine=0)
+    assert bud.reserve("A", 4) and not bud.room(1)
+    assert _refused(bud, "protect") and _refused(bud, "stop") and bud.held("A") == 4  # nobody is spending
+    with bud.spending("B", 1):
+        assert _refused(bud, "stop") and _refused(bud, "priority") and bud.held("A") == 4  # another trade's calls
+    with bud.spending("A", 1):
+        for pool in ("routine", "lookup", "entry_cancel"):
+            assert _refused(bud, pool)  # never routine traffic
+        assert bud.held("A") == 4
+        bud.take("protect")
+        bud.take("cancel")
+        # a read and a cancel leave two: the sell's call and the stop's, or the read that learns a cancel landed
+        # and the stop's. A cancel asked again never takes them.
+        assert bud.held("A") == 2 and _refused(bud, "protect") and _refused(bud, "cancel")
+        bud.take("sell")
+        assert bud.held("A") == 1 and _refused(bud, "sell")  # ... and the sell leaves the stop's
+        bud.take("stop")
+        assert bud.held("A") == 0 and _refused(bud, "stop")
+    assert bud.used("protect") == 4  # counted once, when they were held
+    bud2, _ = _budget(protective=4, routine=0)
+    assert bud2.reserve("A", 2)
+    with bud2.spending("A", 1):
+        bud2.take("sell")  # the sell takes its own
+        assert bud2.held("A") == 1
+        bud2.take("sell")  # ... and no more: this one is counted in the window
+        assert bud2.held("A") == 1 and bud2.used("protect") == 3
+    with bud2.spending("A", 1), bud2.spending("B", 1):
+        pass
+    with bud2.spending("A", 1):
+        with bud2.spending("B", 1):
+            bud2.take("stop")  # B holds nothing: counted in the window
+        assert bud2.held("A") == 1 and bud2.used("protect") == 4
+        bud2.take("stop")  # back in A's own
+        assert bud2.held("A") == 0
+    assert _refused(bud2, "stop")
+
+
+def test_pbud_a_read_back_uses_the_windows_first_and_a_held_call_only_above_what_its_path_keeps() -> None:
+    bud, _ = _budget(protective=8, routine=0)
+    assert bud.reserve("A", 5)
+    with bud.spending("A"):  # a close: its read-backs keep the tail of three
+        bud.take("priority")
+        assert bud.held("A") == 5 and bud.used("protect") == 6  # the window had one above the send reserve
+        bud.take("priority")
+        bud.take("priority")
+        assert bud.held("A") == 3 and bud.used("protect") == 6 and _refused(bud, "priority")
+        with bud.spending("A", 1):  # the stop's upkeep: one is kept, for the stop
+            bud.take("priority")
+            bud.take("priority")
+            assert bud.held("A") == 1 and _refused(bud, "priority")
+        assert bud.reserve("A", 4) is False and bud.held("A") == 1  # two are free, three are missing
+    bud2, _ = _budget(protective=8, routine=0)
+    assert bud2.reserve("A", 5)
+    with bud2.spending("A", 1):
+        bud2.take("priority")  # the window's one
+        with bud2.polling():  # a cancel's confirmation: the windows only, however much is held
+            assert _refused(bud2, "priority") and bud2.held("A") == 5
+            bud2.take("cancel")  # the trade's sends and cancels are not held back by it
+            assert bud2.held("A") == 4
+        bud2.take("priority")
+        assert bud2.held("A") == 3  # outside the polling: as before
+    with bud2.polling():
+        assert _refused(bud2, "priority")  # no trade is spending: nothing changes
+    with bud2.spending("A"):
+        assert _refused(bud2, "priority") and bud2.held("A") == 3  # the default keeps the tail
+
+
+def test_pbud_a_held_call_stays_held_with_no_time_limit_and_is_counted_as_a_call_when_it_is_used() -> None:
+    bud, now = _budget(protective=4, routine=1)
+    assert bud.reserve("A", 5) and bud.held("A") == 5  # four from the protective window, one borrowed
+    assert (bud.used("protect"), bud.used("routine")) == (4, 1) and not bud.room(1)
+    now[0] += 3600.0  # an hour on, nothing has lapsed: the room is still the trade's, and nobody else's
+    assert bud.held("A") == 5 and (bud.used("protect"), bud.used("routine")) == (4, 1)
+    assert _refused(bud, "protect") and _refused(bud, "routine") and not bud.reserve("B", 1)
+    with bud.spending("A", 1):
+        bud.take("stop")  # used now: a call made at this moment, in the window it was held in
+    assert bud.held("A") == 4 and bud.used("protect") == 4
+    bud.release("A")  # the four never made are free at once; the one made stays counted for its minute
+    assert bud.held("A") == 0 and (bud.used("protect"), bud.used("routine")) == (1, 0)
+    now[0] += 59.9
+    assert bud.used("protect") == 1 and bud.reserve("B", 3) and not bud.reserve("C", 2)
+    now[0] += 0.1
+    assert bud.used("protect") == 3 and bud.reserve("C", 2)  # the call made a minute ago has left the window
+    bud.release("A")  # nothing held: nothing changes
+    assert (bud.held("B"), bud.held("C"), bud.used("protect"), bud.used("routine")) == (3, 2, 4, 1)
+    with bud.spending("C", 0):
+        bud.take("stop")
+        bud.take("stop")  # its last held call: the key holds nothing after it
+        assert bud.held("C") == 0 and _refused(bud, "stop")
+    bud.release("B")
+    bud.release("C")
+    assert (bud.used("protect"), bud.used("routine")) == (1, 1)  # C's two calls, one in each window it held in
+
+
+def test_pbud_an_entry_s_cancel_is_routine_traffic_that_a_cool_down_does_not_hold_back() -> None:
+    bud, _ = _budget(protective=6, routine=1)
+    bud.set_floor(4)
+    bud.take("entry_cancel")
+    assert (bud.used("routine"), bud.used("protect")) == (1, 0)  # the routine window first
+    bud.take("entry_cancel")
+    bud.take("entry_cancel")
+    assert bud.used("protect") == 2 and _refused(bud, "entry_cancel")  # above the floor only
+    bud.set_floor(0)
+    bud.take("entry_cancel")
+    bud.take("entry_cancel")
+    assert bud.used("protect") == 4 and _refused(bud, "entry_cancel")  # never the send reserve
+    bud.cool_down(30)
+    bud.set_floor(6)
+    bud3, _ = _budget(protective=6, routine=1)
+    bud3.cool_down(30)
+    assert _refused(bud3, "routine") and _refused(bud3, "lookup")
+    bud3.take("entry_cancel")  # a cancel only takes an order away: it goes out in a cool-down
+    for pool in ("cancel", "sell", "stop", "protect"):
+        bud3.take(pool)  # the protective kinds are counted as one
+    assert (bud3.used("routine"), bud3.used("protect")) == (1, 4)
+
+
+def _saturate(bud: RateBudget) -> None:
+    """Other traffic takes every call the windows have left: routine, lookups and other trades' protective calls."""
+    for pool in ("routine", "lookup", "protect"):
+        while not _refused(bud, pool):
+            pass
+    bud.refused = 0
+
+
+def _under_a_stop(r: Rig, t: Trade) -> int:
+    """Lots of the trade under a stop that rests and is not being cancelled."""
+    return sum(x.qty - x.filled for x in r.b.resting_stops(t.symbol) if x.id not in r.b.pending_cancel)
+
+
+@pytest.mark.parametrize("pending", [1, *range(2, 131, 2), 75])  # the whole range, not a chosen few
+@pytest.mark.parametrize("retried", [True, False])
+def test_pbud_a_partial_exit_under_a_slow_cancel_and_full_windows_never_leaves_lots_without_a_stop_or_its_calls(
+    tmp_path: Path, pending: int, retried: bool
+) -> None:
+    """The invariant, with no time limit: lots that are not flat are all under a resting stop, or the trade holds
+    the calls that put them back under one (the stop itself while none rests; the read and the stop while a
+    remainder's stop is being cancelled; that cancel too while it still rests). Here every cancel takes `pending`
+    polls (a second each) to land, every window is full at every poll, the exit is a partial of 4 in 10 and its
+    sell is refused."""
+    r, t, bud, log = _tight(tmp_path, 10**9, drained=False)
+    positions, open_orders = _RAW[id(r)]
+    pos, oo = {p.symbol: p for p in positions()}, open_orders()
+    assert r.oms.exit(t, 4, None, "TARGET", pos, oo) is False
+    assert bud.held(t.trade_id) == 6 and r.b.pending_cancel  # the stop's cancel is asked with what follows it held
+    since, asking = 0, 3 * pending + 60
+    for n in range(1, asking + pending + 20):  # the engine asks again at every poll, then leaves it be
+        _saturate(bud)
+        if r.b.pending_cancel:
+            since += 1
+            if since >= pending:
+                r.b.settle()
+                since = 0
+        _poll(r, t, exit_qty=4 if retried and n < asking else None)
+        held, covered, going = bud.held(t.trade_id), _under_a_stop(r, t), bool(r.b.pending_cancel)
+        assert t.held == 10
+        # no stop and no cancel in flight: the stop's own call. A cancel in flight: the read that learns it landed
+        # and the stop. A remainder's stop resting with nothing asked: cancel, read and stop.
+        assert covered == 10 or held >= (2 if going else 1 if covered == 0 else 3), (n, covered, held, going)
+    notes = [x[1] for x in t.notes]
+    assert "STOP_RESIZE_DEFERRED_BUDGET" not in notes and "STOP_RATE_LIMITED" not in notes, notes
+    assert ("place", "refused") not in log  # a cancel asked again may be refused here: it never takes held calls
+    # the stop rests again for every lot, and everything the trade held went back to the windows
+    assert _under_a_stop(r, t) == 10 and not r.b.pending_cancel and bud.held(t.trade_id) == 0, notes
+
+
+def test_pbud_three_partials_at_once_with_cancels_landing_forty_seconds_apart_keep_the_read_and_the_stop_held(
+    tmp_path: Path,
+) -> None:
+    """Three trades, each a partial of 4 in 10 asked again at every poll, every window full at every poll, and the
+    three stops' cancels landing 40, 80 and 120 polls after they were asked. While a trade's cancel is in flight it
+    holds two calls, the read that learns the cancel landed and the stop; a cancel asked again never takes them.
+    So no trade is ever found with its stop gone at the broker and no call to read that or to rest it again."""
+    r = Rig(tmp_path)
+    r.arm()
+    trades = [r.entered(symbol=s)[1] for s in ("ABC", "DEF", "GHI")]
+    r.oms.deadline = None
+    r.b.slow_cancel = True
+    r.b.refuse_stop_types.add("limit")
+    positions, open_orders = r.b.positions, r.b.open_orders
+    bud, _ = _metered(r)
+    asked: dict[str, int] = {}
+
+    def land(n: int) -> None:
+        for oid in sorted(r.b.pending_cancel):
+            asked.setdefault(oid, n)
+            if n - asked[oid] >= 40 * (1 + sorted(asked).index(oid) % 3):
+                rest = r.b.pending_cancel - {oid}
+                r.b.pending_cancel = {oid}
+                r.b.settle()
+                r.b.pending_cancel = rest
+
+    def lots(t: Trade) -> tuple[int, bool]:
+        stops = r.b.resting_stops(t.symbol)
+        going = any(x.id in r.b.pending_cancel for x in stops)
+        return sum(x.qty - x.filled for x in stops if x.id not in r.b.pending_cancel), going
+
+    for n in range(420):
+        _saturate(bud)
+        land(n)
+        r.clock.sleep(1.0)
+        pos, oo = {p.symbol: p for p in positions()}, open_orders()
+        r.oms.s.snapshot(oo)
+        for t in trades:
+            if n < 300:
+                r.oms.exit(t, 4, None, "TARGET", pos, oo)
+            if t.state == "open":
+                r.oms.protect(t, pos, oo)
+        for t in trades:
+            covered, going = lots(t)
+            held = bud.held(t.trade_id)
+            assert t.held == 10
+            assert covered == 10 or held >= (2 if going else 1 if covered == 0 else 3), (n, t.symbol, covered, held)
+    assert [lots(t) for t in trades] == [(10, False)] * 3 and [bud.held(t.trade_id) for t in trades] == [0, 0, 0]
+    assert not any("PROTECT_GIVEN_UP" in [x[1] for x in t.notes] for t in trades)
+
+
+def test_pbud_a_cancel_is_remembered_as_asked_unless_it_was_not_sent_or_the_broker_refused_it(tmp_path: Path) -> None:
+    r, t, _, _ = _tight(tmp_path, 10**9, drained=False)
+    s, sid, real = r.oms.s, t.stop_broker_id, r.b.cancel
+    assert s.cancel_asked == set()
+
+    def refuse(exc: Exception) -> None:
+        def cancel(broker_order_id: str, *, protective: bool = True) -> None:
+            raise exc
+
+        r.b.cancel = cancel  # type: ignore[method-assign]
+
+    refuse(RateLimited("cancel"))  # answered and not taken: nothing is on its way
+    assert s.cancel(sid) is False and s.cancel_asked == set()
+    r.lease_store.rows["live-main"] = ["execution-2", 7, r.clock() + dt.timedelta(minutes=5)]
+    r.b.cancel = real  # type: ignore[method-assign]
+    r.gw.lease.acquire()
+    assert s.cancel(sid) is False and s.cancel_asked == set() and not r.b.pending_cancel  # not the writer: not sent
+    del r.lease_store.rows["live-main"]
+    r.gw.lease.acquire()
+    refuse(TransportError("HTTP 503"))  # the answer was lost: it may still land
+    assert s.cancel(sid) is False and s.cancel_asked == {sid}
+    s.cancel_asked.clear()
+    r.b.cancel = real  # type: ignore[method-assign]
+    assert s.cancel(sid) is True and s.cancel_asked == {sid} and r.b.pending_cancel == {sid}
+    assert r.oms._cancel_asked(sid) and not r.oms._cancel_asked("another")
+
+
+@pytest.mark.parametrize("fills", [True, False])
+def test_pbud_what_a_trade_still_holds_goes_back_once_every_lot_is_under_a_stop_it_never_asked_to_cancel(
+    tmp_path: Path, fills: bool
+) -> None:
+    r, t, bud, _ = _tight(tmp_path, 1, drained=False)
+    positions, open_orders = _RAW[id(r)]
+    if fills:  # a partial that sells: three of the seven calls it held were for a refusal that did not come
+        r.b.refuse_stop_types.clear()
+        r.fill_sells_when_sleeping("ABC")
+        r.oms.exit(t, 4, None, "TARGET", {p.symbol: p for p in positions()}, open_orders())
+        assert t.held == 6 and _under_a_stop(r, t) == 6 and bud.held(t.trade_id) == 0
+    else:  # an exit that held its calls and stopped before its cancel: the stop was never touched
+        assert bud.reserve(t.trade_id, 4)
+        _poll(r, t, exit_qty=None)
+        assert _under_a_stop(r, t) == 10 and bud.held(t.trade_id) == 0
+    used = bud.used("protect")
+    _poll(r, t, exit_qty=None)
+    assert bud.used("protect") == used and bud.held(t.trade_id) == 0
+
+
+def test_pbud_a_stop_whose_cancel_was_asked_keeps_the_trade_s_calls_until_the_cancel_is_taken_as_lost(
+    tmp_path: Path,
+) -> None:
+    r, t, bud, log = _tight(tmp_path, 10**9, drained=False)
+    positions, open_orders = _RAW[id(r)]
+    assert r.oms.exit(t, 10, None, "TARGET", {p.symbol: p for p in positions()}, open_orders()) is False
+    assert bud.held(t.trade_id) == 3 and r.b.pending_cancel
+    sid = t.stop_broker_id
+    for _ in range(int(CANCEL_OVERDUE_S)):  # three minutes: the broker still shows the stop; nobody asks again
+        _saturate(bud)
+        _poll(r, t, exit_qty=None)
+        assert bud.held(t.trade_id) == 3 and r.oms._cancel_asked(sid)
+    r.b.pending_cancel.clear()  # the cancel never reached the broker: the stop simply rests
+    r.clock.sleep(61)  # a minute on there is room for one fresh read
+    n = len(log)
+    _poll(r, t, exit_qty=None)
+    assert log[n:] == [("get", "priority")]  # one fresh read of the stop, and no second cancel on a guess
+    assert [x[1] for x in t.notes][-1] == "STOP_CANCEL_NOT_LANDED" and not r.oms._cancel_asked(sid)
+    assert t.stop_broker_id == sid and _under_a_stop(r, t) == 10 and bud.held(t.trade_id) == 0
+
+
+def test_pbud_a_cancel_asked_again_starts_its_wait_again_and_a_failed_fresh_read_gives_nothing_back(
+    tmp_path: Path,
+) -> None:
+    r, t, bud, _ = _tight(tmp_path, 10**9, drained=False)
+    positions, open_orders = _RAW[id(r)]
+    assert r.oms.exit(t, 10, None, "TARGET", {p.symbol: p for p in positions()}, open_orders()) is False
+    sid = t.stop_broker_id
+    _poll(r, t, exit_qty=None)  # the wait is counted from this poll
+    r.clock.sleep(CANCEL_OVERDUE_S - 2)
+    assert r.oms.s.cancel(sid) and r.oms.s.cancel_asks[sid] == 2  # asked again
+    _poll(r, t, exit_qty=None)
+    r.clock.sleep(CANCEL_OVERDUE_S - 2)
+    _poll(r, t, exit_qty=None)
+    assert bud.held(t.trade_id) == 3 and r.oms._cancel_asked(sid)  # 179 s after the second ask: still held
+    get = r.b.get
+
+    def down(broker_order_id: str, *, priority: bool = False) -> Any:
+        raise TransportError("HTTP 503")
+
+    r.b.get = down  # type: ignore[method-assign]
+    r.clock.sleep(1)
+    _poll(r, t, exit_qty=None)  # overdue now, but the fresh read fails: nothing is decided without it
+    assert bud.held(t.trade_id) == 3 and r.oms._cancel_asked(sid)
+    r.b.get = get  # type: ignore[method-assign]
+    r.b.settle()  # and when the cancel did land after all, the stop goes back with the call still held for it
+    r.clock.sleep(61)
+    _saturate(bud)
+    _poll(r, t, exit_qty=None)
+    assert _under_a_stop(r, t) == 10 and bud.held(t.trade_id) == 0 and "PROTECT_MISSING" not in [x[1] for x in t.notes]
+
+
+def test_pbud_three_trades_whose_cancels_never_land_give_their_held_calls_back(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    trades = [r.entered(symbol=s)[1] for s in ("ABC", "DEF", "GHI")]
+    r.oms.deadline = None
+    r.b.slow_cancel = True
+    r.b.refuse_stop_types.add("limit")
+    positions, open_orders = r.b.positions, r.b.open_orders
+    bud, _ = _metered(r)
+    for t in trades:
+        assert r.oms.exit(t, 10, None, "TARGET", {p.symbol: p for p in positions()}, open_orders()) is False
+    assert [bud.held(t.trade_id) for t in trades] == [3, 3, 3] and len(r.b.pending_cancel) == 3
+    r.b.pending_cancel.clear()  # none of the three cancels reached the broker
+
+    def poll() -> None:
+        r.clock.sleep(1.0)
+        pos, oo = {p.symbol: p for p in positions()}, open_orders()
+        r.oms.s.snapshot(oo)
+        for t in trades:
+            r.oms.protect(t, pos, oo)
+
+    poll()
+    r.clock.sleep(CANCEL_OVERDUE_S - 2)
+    poll()
+    assert [bud.held(t.trade_id) for t in trades] == [3, 3, 3]  # nine calls no other traffic can use
+    poll()
+    assert [bud.held(t.trade_id) for t in trades] == [0, 0, 0] and r.oms.s.cancel_asked == set()
+    assert all(_under_a_stop(r, t) == 10 for t in trades)
+    r.clock.sleep(61)
+    r.gw.poll()
+    assert r.gw.view_fresh()
+
+
+def test_pbud_a_partial_goes_on_only_while_the_trade_holds_all_that_follows_and_else_the_whole_stop_goes_back(
+    tmp_path: Path,
+) -> None:
+    r, t, bud, log = _tight(tmp_path, 10**9, drained=False)
+    positions, open_orders = _RAW[id(r)]
+    assert r.oms.exit(t, 4, None, "TARGET", {p.symbol: p for p in positions()}, open_orders()) is False
+    assert bud.held(t.trade_id) == 6
+    _saturate(bud)
+    _poll(r, t, exit_qty=4)  # asked again with the windows full: its reads and the cancel sent again use held calls
+    assert bud.held(t.trade_id) == 3 and r.b.pending_cancel
+    r.b.settle()
+    r.clock.sleep(61)  # a minute on the windows are empty; what the trade holds is still held
+    while bud.room(4):
+        bud.take("protect")  # other traffic leaves three calls: enough for this poll's reads, not for the top-up
+    n = len(log)
+    _poll(r, t, exit_qty=4)
+    # the cancel has landed, and the remainder's stop, the sell and the three calls after a refusal are not all held
+    assert log[n:] == [
+        ("position", "protect"),
+        ("get", "priority"),  # the stop: its cancel has landed
+        ("position", "protect"),  # the fresh read; then no remainder's stop and no sell
+        ("place", "stop"),  # the whole stop again, with the call held for it
+        ("get", "priority"),  # and read once by the poll's own protect
+    ]
+    notes = [x[1] for x in t.notes]
+    assert notes[-2:] == ["EXIT_DEFERRED_BUDGET", "PROTECTED"] and t.state == "open"
+    assert _under_a_stop(r, t) == 10 and bud.held(t.trade_id) == 0
