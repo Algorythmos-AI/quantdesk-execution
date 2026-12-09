@@ -63,6 +63,7 @@ class Sender:
         self.sent_times: list[float] = []
         self.gone: set[str] = set()  # broker ids read back terminal: never counted as resting again
         self.cancel_asked: set[str] = set()  # broker ids whose cancel this process asked and was not refused
+        self.cancel_asks: dict[str, int] = {}  # how many times each was asked: a new ask starts its wait again
         self._open: dict[str, BrokerOrder] = {}
         self.past_deadline: Callable[[], bool] = lambda: False  # set by the OMS: the poll's 5 s lock budget
         self._done: dict[str, BrokerOrder] = {}
@@ -246,10 +247,14 @@ class Sender:
         except BrokerRejected:
             return False  # answered and not taken (a 429 included): no cancel of ours is on its way
         except TransportError:
-            self.cancel_asked.add(broker_id)  # the answer was lost: the cancel may still land
+            self._asked(broker_id)  # the answer was lost: the cancel may still land
             return False
-        self.cancel_asked.add(broker_id)
+        self._asked(broker_id)
         return True
+
+    def _asked(self, broker_id: str) -> None:
+        self.cancel_asked.add(broker_id)
+        self.cancel_asks[broker_id] = self.cancel_asks.get(broker_id, 0) + 1
 
     def confirm_terminal(self, broker_id: str, *, priority: bool = False) -> tuple[bool, BrokerOrder | None]:
         """(True, order) once the broker reports a terminal status; (False, last) otherwise. A 404 or a failed read

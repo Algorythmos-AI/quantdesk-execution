@@ -27,7 +27,7 @@ An entry's own traffic is routine: its lookups, the confirmation of its cancel, 
 Held calls (`reserve`). A stop is never cancelled unless the calls to sell or to rest it again are already held.
 Before a stop's cancel is asked the trade holds what follows it, all or none: the cancel, the fresh position read,
 the sell and the stop rested again (a partial three more, a stop cancelled only to be rested at another size three
-in all). A held call is room taken out of its window for as long as it is held, with no time limit: no other
+in all). A held call is room taken out of its window for as long as it is held (the budget itself sets no time limit; oms `CANCEL_OVERDUE_S` bounds a cancel that never lands): no other
 traffic can use it, however long the broker takes to confirm the cancel. Only that trade's own calls use them
 (`spending`), in the order they are needed: a read or a cancel never takes the call the sell or the stop needs
 and a sell never takes the stop's (HELD_KEEP); a read-back uses the windows first, and the reads of a cancel's

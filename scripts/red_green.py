@@ -1791,7 +1791,7 @@ BREAKS += [
     ),
     b(
         "P-BUD",
-        "unit/test_budget_floor.py::test_pbud_a_stop_whose_cancel_was_asked_keeps_the_trade_s_calls_for_as_long_as_it_still_reads_as_resting",
+        "unit/test_budget_floor.py::test_pbud_a_stop_whose_cancel_was_asked_keeps_the_trade_s_calls_until_the_cancel_is_taken_as_lost",
         "oms/manager.py",
         "what the trade holds is given back while its stop's cancel may still land",
         ("            if not self._cancel_asked(cur.id):\n", "            if True:\n"),
@@ -1845,17 +1845,117 @@ BREAKS += [
     ),
     b(
         "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_partial_exit_under_a_slow_cancel_and_full_windows_never_leaves_lots_without_a_stop_or_its_calls[True-40]",
+        "oms/manager.py",
+        "a stop this gateway cancelled is counted as missing, and after four the position is given up",
+        (
+            "            and not self._cancel_asked(t.stop_broker_id)  # a stop this gateway cancelled is gone, not missing\n",
+            "",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_partial_exit_under_a_slow_cancel_and_full_windows_never_leaves_lots_without_a_stop_or_its_calls[True-58]",
+        "oms/manager.py",
+        "the read-back of a stop that still rests eats into the three calls a resize needs",
+        (
+            "        with self.s.spending(t.trade_id, 1 if gone else RESIZE_CALLS):",
+            "        with self.s.spending(t.trade_id, 1):",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_partial_exit_under_a_slow_cancel_and_full_windows_never_leaves_lots_without_a_stop_or_its_calls[True-60]",
+        "oms/manager.py",
+        "an exit asked again reads out of the calls held for putting every lot back under one stop",
+        (
+            "            if not topped and t.stop_broker_id and not self._cancel_asked(t.stop_broker_id):",
+            "            if False:",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_stop_whose_cancel_was_asked_keeps_the_trade_s_calls_until_the_cancel_is_taken_as_lost",
+        "oms/manager.py",
+        "a cancel that never lands keeps the trade's held calls until the trade closes",
+        (
+            "        return (now - seen[1]).total_seconds() >= CANCEL_OVERDUE_S",
+            "        return False",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_three_trades_whose_cancels_never_land_give_their_held_calls_back",
+        "oms/manager.py",
+        "three cancels that never land keep nine calls out of the windows",
+        (
+            "        return (now - seen[1]).total_seconds() >= CANCEL_OVERDUE_S",
+            "        return False",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_stop_whose_cancel_was_asked_keeps_the_trade_s_calls_until_the_cancel_is_taken_as_lost",
+        "oms/manager.py",
+        "a cancel is taken as lost on the snapshot, with no fresh read of the stop",
+        (
+            "                cur = self.s.read_id(cur.id, priority=True)  # not the snapshot: the broker's answer now",
+            "                pass",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_stop_whose_cancel_was_asked_keeps_the_trade_s_calls_until_the_cancel_is_taken_as_lost",
+        "oms/manager.py",
+        "a cancel is taken as lost before its time",
+        (
+            "        return (now - seen[1]).total_seconds() >= CANCEL_OVERDUE_S",
+            "        return (now - seen[1]).total_seconds() >= CANCEL_OVERDUE_S - 2",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_cancel_asked_again_starts_its_wait_again_and_a_failed_fresh_read_gives_nothing_back",
+        "oms/manager.py",
+        "a cancel asked again does not start its wait again",
+        (
+            "        if seen is None or seen[0] != asks:",
+            "        if seen is None:",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_cancel_asked_again_starts_its_wait_again_and_a_failed_fresh_read_gives_nothing_back",
+        "oms/manager.py",
+        "a fresh read that fails counts as the stop still resting",
+        (
+            "            except TransportError:\n                return\n            if cur is not None and statuses.is_resting_protection(cur):\n                # asked",
+            "            except TransportError:\n                pass\n            if cur is not None and statuses.is_resting_protection(cur):\n                # asked",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_cancel_asked_again_starts_its_wait_again_and_a_failed_fresh_read_gives_nothing_back",
+        "oms/sender.py",
+        "a second ask of the same cancel is not counted",
+        (
+            "        self.cancel_asks[broker_id] = self.cancel_asks.get(broker_id, 0) + 1",
+            "        self.cancel_asks[broker_id] = 1",
+        ),
+    ),
+    b(
+        "P-BUD",
         "unit/test_budget_floor.py::test_pbud_a_cancel_is_remembered_as_asked_unless_it_was_not_sent_or_the_broker_refused_it",
         "oms/sender.py",
         "a cancel the broker took is not remembered",
-        ("        self.cancel_asked.add(broker_id)\n        return True", "        return True"),
+        ("        self._asked(broker_id)\n        return True", "        return True"),
     ),
     b(
         "P-BUD",
         "unit/test_budget_floor.py::test_pbud_a_cancel_is_remembered_as_asked_unless_it_was_not_sent_or_the_broker_refused_it",
         "oms/sender.py",
         "a cancel whose answer was lost is not remembered",
-        ("            self.cancel_asked.add(broker_id)  # the answer was lost: the cancel may still land\n", ""),
+        ("            self._asked(broker_id)  # the answer was lost: the cancel may still land\n", ""),
     ),
     b(
         "P-BUD",
@@ -1893,7 +1993,7 @@ BREAKS += [
         "oms/manager.py",
         "the stop's own upkeep cannot read its stop out of a held call",
         (
-            "        with self.s.spending(t.trade_id, 1):  # the stop's own upkeep: its last held call is the stop's",
+            "        with self.s.spending(t.trade_id, 1 if gone else RESIZE_CALLS):",
             "        with self.s.spending(t.trade_id, 99):",
         ),
     ),

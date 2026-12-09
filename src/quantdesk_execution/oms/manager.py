@@ -44,6 +44,10 @@ MAX_SELL_REFUSALS = 3
 LAST_CALL = dt.timedelta(minutes=5)
 GIVE_UP_EVERY = dt.timedelta(seconds=60)
 STOP_LIMIT_GRACE = dt.timedelta(seconds=10)
+# How long a stop's cancel that was asked once keeps the trade's held calls while the broker still shows the stop
+# resting. Past it the cancel is taken as lost (one fresh read first): held calls are room no other traffic can use,
+# and a cancel that never lands must not keep them until the trade closes.
+CANCEL_OVERDUE_S = 180.0
 
 
 class QuoteSource(Protocol):
@@ -79,6 +83,7 @@ class OMS:
         self.s, self.store, self.quotes, self.now, self.page, self.cfg = sender, store, quotes, now, page, cfg
         self.sleep, self.opening_minute, self.session_close = sleep, opening_minute, session_close
         self.trades: dict[str, Trade] = {t.trade_id: t for t in store.load_all()}
+        self._asked_at: dict[str, tuple[int, dt.datetime]] = {}  # a stop's cancel: its asks, and when first seen
         self._closing: set[str] = set()  # trades inside flatten(): protect() must not start another one
         self.deadline: dt.datetime | None = None
         # The last quote used for each trade (its mid and the quote's own time), for the snapshot's mark. Memory
@@ -306,7 +311,12 @@ class OMS:
     def protect(self, t: Trade, positions: Mapping[str, Position], open_orders: list[BrokerOrder]) -> None:
         """Keep one resting stop for the trade's lots (#716). Called every poll. Never under a working sell: the stop
         goes back once that sell has ended (review B b). Its protective calls use the calls the trade holds."""
-        with self.s.spending(t.trade_id, 1):  # the stop's own upkeep: its last held call is the stop's
+        # What the stop's read-back may leave of the calls the trade holds. A stop this gateway cancelled (or none
+        # at all) is followed by one call, the stop that rests again. A stop that still rests may turn out to be
+        # the wrong size (a partial's remainder after its sell was refused): cancel, confirm and rest follow, and
+        # the read never eats into those three.
+        gone = not t.stop_broker_id or self._cancel_asked(t.stop_broker_id)
+        with self.s.spending(t.trade_id, 1 if gone else RESIZE_CALLS):
             self._protect(t, positions, open_orders)
 
     def _protect(self, t: Trade, positions: Mapping[str, Position], open_orders: list[BrokerOrder]) -> None:
@@ -329,6 +339,24 @@ class OMS:
         if t.held <= 0:
             self._closed(t, "stop")
             return
+        if cur is not None and statuses.is_resting_protection(cur) and self._cancel_overdue(cur.id):
+            try:
+                cur = self.s.read_id(cur.id, priority=True)  # not the snapshot: the broker's answer now
+            except TransportError:
+                return
+            if cur is not None and statuses.is_resting_protection(cur):
+                # asked CANCEL_OVERDUE_S ago, not asked again since, and the broker still shows it resting with no
+                # cancel pending: that cancel is taken as lost. The stop is the trade's stop again and what the
+                # trade held for the time after it goes back (below, or when a resize finds room). It is never
+                # cancelled again on a guess; an exit that still wants it gone asks anew, with its calls held.
+                self.s.cancel_asked.discard(cur.id)
+                self._asked_at.pop(cur.id, None)
+                self.note(t, "STOP_CANCEL_NOT_LANDED", cur.id)
+            elif cur is not None:
+                self._book_sell(t, cur)
+                if t.held <= 0:
+                    self._closed(t, "stop")
+                    return
         pos_now = positions.get(t.symbol)
         target = min(t.held, pos_now.qty) if pos_now is not None and pos_now.qty > 0 else t.held
         if cur is not None and statuses.is_resting_protection(cur) and cur.remaining == target:
@@ -361,7 +389,12 @@ class OMS:
             if t.held <= 0:
                 self._closed(t, "stop")
                 return
-        elif (t.stop_broker_id or t.stop_cid) and t.stop_deferred is None and not self._rate_limited(t.stop_cid):
+        elif (
+            (t.stop_broker_id or t.stop_cid)
+            and t.stop_deferred is None
+            and not self._rate_limited(t.stop_cid)
+            and not self._cancel_asked(t.stop_broker_id)  # a stop this gateway cancelled is gone, not missing
+        ):
             t.rerests += 1
             self.note(t, "PROTECT_MISSING", t.rerests)
             self._tpage(t, "PROTECT_MISSING")
@@ -419,8 +452,20 @@ class OMS:
     def _cancel_asked(self, broker_id: str) -> bool:
         """This gateway asked the broker to cancel the stop `broker_id` (and was not refused). The order may read as
         resting for as long as the broker takes: the cancel can still land, so the trade keeps the calls that rest
-        its stop again, with no time limit."""
+        its stop again until the cancel is taken as lost (`_cancel_overdue`)."""
         return broker_id in self.s.cancel_asked
+
+    def _cancel_overdue(self, broker_id: str) -> bool:
+        """The stop's cancel was asked CANCEL_OVERDUE_S ago or more and has not been asked again since. Counted
+        from the poll that first saw the ask; every new ask starts the wait again."""
+        if broker_id not in self.s.cancel_asked:
+            return False
+        asks, now = self.s.cancel_asks.get(broker_id, 0), self.now()
+        seen = self._asked_at.get(broker_id)
+        if seen is None or seen[0] != asks:
+            self._asked_at[broker_id] = (asks, now)
+            return False
+        return (now - seen[1]).total_seconds() >= CANCEL_OVERDUE_S
 
     def _stop_limit_watch(
         self, t: Trade, cur: BrokerOrder, positions: Mapping[str, Position], open_orders: list[BrokerOrder]
@@ -603,7 +648,13 @@ class OMS:
         # What guarantees the stop is the `reserve` before its cancel, below. A trade that already holds its calls
         # (its stop's cancel was asked in an earlier poll) goes on with those.
         if self.s.holding(t.trade_id):
-            self.s.reserve(t.trade_id, TAIL_CALLS + 2)  # with room: this poll's two reads before the tail, too
+            # with room: this poll's two reads before the tail, too. Without it, and with a stop that still rests
+            # and was never asked to go (a partial's remainder after its sell was refused), what the trade holds is
+            # for putting every lot back under one stop: this exit's reads never eat into it, and it waits.
+            topped = self.s.reserve(t.trade_id, TAIL_CALLS + 2)
+            if not topped and t.stop_broker_id and not self._cancel_asked(t.stop_broker_id):
+                self.note(t, "EXIT_DEFERRED_BUDGET")
+                return False
         elif not self.s.budget_room(EXIT_CALLS):
             self.note(t, "EXIT_DEFERRED_BUDGET")
             return False

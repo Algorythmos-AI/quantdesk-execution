@@ -18,8 +18,10 @@ never holds the gateway's lock for more than 5 s across broker calls (the rest c
    sold and `EXIT_POSITION_SHORTFALL` is paged;
 3. the calls that follow the cancel are **held** in the protective budget first (the cancel, the fresh read, the sell,
    and the stop rested again; three more for a partial), all or none; only then is the stop cancelled and the
-   cancel **confirmed** (unconfirmed: the next polls go on with the calls still held; they stay held, with no
-   time limit, until the stop rests again or the trade is closed). A stop is never cancelled unless the calls to
+   cancel **confirmed** (unconfirmed: the next polls go on with the calls still held; they stay held
+   until the stop rests again or the trade is closed; a cancel asked once that the broker still has not shown
+   three minutes on is read once more and, when the stop still rests, taken as lost: the stop is the trade's stop
+   again and the held calls go back). A stop is never cancelled unless the calls to
    sell or to rest it again are already held, and a partial sends its sell only while it holds what puts every lot
    back under one stop;
 4. a second fresh read sizes the sell to `qty_available` and never more than the trade's own lots;

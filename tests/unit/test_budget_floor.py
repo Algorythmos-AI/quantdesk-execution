@@ -38,6 +38,7 @@ from quantdesk_execution.broker.budget import (
     closes_per_minute,
     protective_floor,
 )
+from quantdesk_execution.oms.manager import CANCEL_OVERDUE_S
 from quantdesk_execution.oms.trades import Trade
 from quantdesk_execution.protect.orders import sell_request, stop_request
 from quantdesk_execution.types import AssetClass
@@ -873,7 +874,7 @@ def _under_a_stop(r: Rig, t: Trade) -> int:
     return sum(x.qty - x.filled for x in r.b.resting_stops(t.symbol) if x.id not in r.b.pending_cancel)
 
 
-@pytest.mark.parametrize("pending", [1, 20, 60, 70, 75, 130])
+@pytest.mark.parametrize("pending", [1, *range(2, 131, 2), 75])  # the whole range, not a chosen few
 @pytest.mark.parametrize("retried", [True, False])
 def test_pbud_a_partial_exit_under_a_slow_cancel_and_full_windows_never_leaves_lots_without_a_stop_or_its_calls(
     tmp_path: Path, pending: int, retried: bool
@@ -954,21 +955,89 @@ def test_pbud_what_a_trade_still_holds_goes_back_once_every_lot_is_under_a_stop_
     assert bud.used("protect") == used and bud.held(t.trade_id) == 0
 
 
-def test_pbud_a_stop_whose_cancel_was_asked_keeps_the_trade_s_calls_for_as_long_as_it_still_reads_as_resting(
+def test_pbud_a_stop_whose_cancel_was_asked_keeps_the_trade_s_calls_until_the_cancel_is_taken_as_lost(
     tmp_path: Path,
 ) -> None:
     r, t, bud, log = _tight(tmp_path, 10**9, drained=False)
     positions, open_orders = _RAW[id(r)]
     assert r.oms.exit(t, 10, None, "TARGET", {p.symbol: p for p in positions()}, open_orders()) is False
     assert bud.held(t.trade_id) == 3 and r.b.pending_cancel
-    for _ in range(300):  # five minutes: the broker still shows the stop, and the engine does not ask again
+    sid = t.stop_broker_id
+    for _ in range(int(CANCEL_OVERDUE_S)):  # three minutes: the broker still shows the stop; nobody asks again
         _saturate(bud)
         _poll(r, t, exit_qty=None)
-        assert bud.held(t.trade_id) == 3 and r.oms._cancel_asked(t.stop_broker_id)
-    r.b.settle()
+        assert bud.held(t.trade_id) == 3 and r.oms._cancel_asked(sid)
+    r.b.pending_cancel.clear()  # the cancel never reached the broker: the stop simply rests
+    r.clock.sleep(61)  # a minute on there is room for one fresh read
+    n = len(log)
+    _poll(r, t, exit_qty=None)
+    assert log[n:] == [("get", "priority")]  # one fresh read of the stop, and no second cancel on a guess
+    assert [x[1] for x in t.notes][-1] == "STOP_CANCEL_NOT_LANDED" and not r.oms._cancel_asked(sid)
+    assert t.stop_broker_id == sid and _under_a_stop(r, t) == 10 and bud.held(t.trade_id) == 0
+
+
+def test_pbud_a_cancel_asked_again_starts_its_wait_again_and_a_failed_fresh_read_gives_nothing_back(
+    tmp_path: Path,
+) -> None:
+    r, t, bud, _ = _tight(tmp_path, 10**9, drained=False)
+    positions, open_orders = _RAW[id(r)]
+    assert r.oms.exit(t, 10, None, "TARGET", {p.symbol: p for p in positions()}, open_orders()) is False
+    sid = t.stop_broker_id
+    _poll(r, t, exit_qty=None)  # the wait is counted from this poll
+    r.clock.sleep(CANCEL_OVERDUE_S - 2)
+    assert r.oms.s.cancel(sid) and r.oms.s.cancel_asks[sid] == 2  # asked again
+    _poll(r, t, exit_qty=None)
+    r.clock.sleep(CANCEL_OVERDUE_S - 2)
+    _poll(r, t, exit_qty=None)
+    assert bud.held(t.trade_id) == 3 and r.oms._cancel_asked(sid)  # 179 s after the second ask: still held
+    get = r.b.get
+
+    def down(broker_order_id: str, *, priority: bool = False) -> Any:
+        raise TransportError("HTTP 503")
+
+    r.b.get = down  # type: ignore[method-assign]
+    r.clock.sleep(1)
+    _poll(r, t, exit_qty=None)  # overdue now, but the fresh read fails: nothing is decided without it
+    assert bud.held(t.trade_id) == 3 and r.oms._cancel_asked(sid)
+    r.b.get = get  # type: ignore[method-assign]
+    r.b.settle()  # and when the cancel did land after all, the stop goes back with the call still held for it
+    r.clock.sleep(61)
     _saturate(bud)
     _poll(r, t, exit_qty=None)
-    assert _under_a_stop(r, t) == 10 and bud.held(t.trade_id) == 0 and ("place", "refused") not in log
+    assert _under_a_stop(r, t) == 10 and bud.held(t.trade_id) == 0 and "PROTECT_MISSING" not in [x[1] for x in t.notes]
+
+
+def test_pbud_three_trades_whose_cancels_never_land_give_their_held_calls_back(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    trades = [r.entered(symbol=s)[1] for s in ("ABC", "DEF", "GHI")]
+    r.oms.deadline = None
+    r.b.slow_cancel = True
+    r.b.refuse_stop_types.add("limit")
+    positions, open_orders = r.b.positions, r.b.open_orders
+    bud, _ = _metered(r)
+    for t in trades:
+        assert r.oms.exit(t, 10, None, "TARGET", {p.symbol: p for p in positions()}, open_orders()) is False
+    assert [bud.held(t.trade_id) for t in trades] == [3, 3, 3] and len(r.b.pending_cancel) == 3
+    r.b.pending_cancel.clear()  # none of the three cancels reached the broker
+
+    def poll() -> None:
+        r.clock.sleep(1.0)
+        pos, oo = {p.symbol: p for p in positions()}, open_orders()
+        r.oms.s.snapshot(oo)
+        for t in trades:
+            r.oms.protect(t, pos, oo)
+
+    poll()
+    r.clock.sleep(CANCEL_OVERDUE_S - 2)
+    poll()
+    assert [bud.held(t.trade_id) for t in trades] == [3, 3, 3]  # nine calls no other traffic can use
+    poll()
+    assert [bud.held(t.trade_id) for t in trades] == [0, 0, 0] and r.oms.s.cancel_asked == set()
+    assert all(_under_a_stop(r, t) == 10 for t in trades)
+    r.clock.sleep(61)
+    r.gw.poll()
+    assert r.gw.view_fresh()
 
 
 def test_pbud_a_partial_goes_on_only_while_the_trade_holds_all_that_follows_and_else_the_whole_stop_goes_back(
