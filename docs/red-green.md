@@ -308,7 +308,7 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | Mutation | `test_to_tick_never_returns_zero_and_rounds_in_the_named_direction` | `if q <= 0:` -> `if q < 0:` (`broker/ticks.py`) | yes | yes |
 | Mutation | `test_on_tick_is_the_remainder_against_the_price_s_own_grid` | `return price % increment(price, asset_class) == 0` -> `return price % increment(price, asset_class) != 0` (`broker/ticks.py`) | yes | yes |
 | Mutation | `test_a_resting_stop_needs_a_remaining_quantity_of_at_least_one` | `return o.side == "sell" and o.type in ("stop", "stop_limit") and o.status in RESTING and o.remaining > 0` ...` (`broker/statuses.py`) | yes | yes |
-| Mutation | `test_expiring_today_takes_only_long_option_positions_of_today_s_expiry` | `if p.asset_class is AssetClass.OPTION and p.qty > 0 and is_expiry_day(occ_expiry(p.symbol), today, cal):` ...` (`reconcile/expiry.py`) | yes | yes |
+| Mutation | `test_expiring_today_takes_only_long_option_positions_of_today_s_expiry` | `if p.asset_class is AssetClass.OPTION and p.qty > 0 and expires_today(p.symbol):` -> `... p.qty >= 0 ...` (`reconcile/expiry.py`) | yes | yes |
 | Mutation | `test_past_compares_against_the_new_york_date_of_the_instant` | `return ny >= et(ny.date(), hhmm)` -> `return ny > et(ny.date(), hhmm)` (`reconcile/expiry.py`) | yes | yes |
 | Mutation | `test_the_option_and_stock_limits_are_picked_by_the_option_flag` | `return self.max_quote_age_option_s if option else self.max_quote_age_stock_s` -> `return self.max_quote_ag...` (`risk/limits.py`) | yes | yes |
 | Mutation | `test_a_missing_or_negative_margin_field_is_unreadable_not_a_deficit` | `if mm is None or last is None or mm < 0 or last < 0 or bp < 0:` -> `if mm is None or last is None or mm < ...` (`risk/margin.py`) | yes | yes |
@@ -586,3 +586,85 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | Mutation | `test_a_stock_flatten_widens_the_collar_each_attempt_then_sends_a_market_order` | `if n >= len(collars) and halt_unknown_ok and not t.option:` -> `if n >= len(collars) and halt_unknown_ok o...` (`oms/manager.py`) | yes | yes |
 | Mutation | `test_an_option_past_the_ladder_stays_on_the_widest_collar` | `px = collared_sell_price(q, collars[min(n, len(collars) - 1)], t.asset_class)` -> `px = collared_sell_pric...` (`oms/manager.py`) | yes | yes |
 | Mutation | `test_a_stock_past_the_ladder_while_unknown_notes_every_time_and_pages_once` | `self.note_once(t, "FLATTEN_LADDER_EXHAUSTED", note_every=True)` -> `self.note_once(t, "FLATTEN_LADDER_EXHA...` (`oms/manager.py`) | yes | yes |
+| P-CAL | `test_pcal1_an_empty_calendar_answer_is_a_failed_read` | an empty calendar answer is a calendar with no sessions (`broker/alpaca.py`) | yes | yes |
+| P-CAL | `test_pcal1_the_broker_clock_contradicts_a_calendar_with_no_session_today_only_when_it_shows_one` | the broker clock is never held against the calendar (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal1_the_broker_clock_contradicts_a_calendar_with_no_session_today_only_when_it_shows_one` | the broker clock is read for the skew only and not kept (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal1_the_broker_clock_contradicts_a_calendar_with_no_session_today_only_when_it_shows_one` | a contradicted calendar is not paged (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal1_a_clock_read_on_another_day_contradicts_nothing` | a clock read on another day is held against today's calendar (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal1_a_contradicted_calendar_refuses_entries_is_fetched_again_each_minute_and_clears` | a contradicted calendar still answers for today (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal2_a_trade_open_with_no_calendar_for_today_is_paged_once_a_day_while_it_lasts` | a trade open with no calendar is not paged (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal2_a_trade_open_on_a_calendar_that_does_not_cover_today_is_paged_too` | only a missing calendar is paged, not one that does not cover today (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal2_no_calendar_with_no_trade_open_is_not_that_page` | the page does not ask whether a trade is open (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal3_a_held_option_expiring_after_the_calendar_ends_does_not_stop_the_poll` | the sweep asks the calendar about every expiry, unguarded (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal3_an_expiry_the_calendar_cannot_place_is_today_unless_a_later_session_is_held` | an expiry after the calendar's last day is never today (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal4_the_calendar_is_fetched_again_once_each_new_york_day_and_a_failed_fetch_keeps_it` | a calendar that covers today is never fetched again (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal1_a_clock_read_on_another_day_contradicts_nothing` | what the clock showed on another day is held against today's calendar (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal5_the_expiry_job_finds_a_session_the_calendar_lacks_and_fails_loudly_with_an_option_held` | the expiry job does not read the broker clock (`jobs.py`) | yes | yes |
+| P-CAL | `test_pcal5_the_expiry_job_finds_a_session_the_calendar_lacks_and_fails_loudly_with_an_option_held` | the sweep trusts a calendar's days though the clock showed a session it lacks (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal5_the_expiry_job_times_itself_off_the_earlier_close_the_clock_shows` | the expiry job does not read the broker clock (`jobs.py`) | yes | yes |
+| P-CAL | `test_pcal5_the_expiry_job_times_itself_off_the_earlier_close_the_clock_shows` | a failed clock read stops the job (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal6_a_close_the_clock_shows_that_is_not_the_calendar_s_pages_and_the_earlier_one_times_the_flatten` | another close than the calendar's is not a contradiction (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal6_a_close_the_clock_shows_that_is_not_the_calendar_s_pages_and_the_earlier_one_times_the_flatten` | the protective rules keep the calendar's close (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal6_a_close_the_clock_shows_that_is_not_the_calendar_s_pages_and_the_earlier_one_times_the_flatten` | the protective rules take the clock's close, earlier or not (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal6_a_close_the_clock_shows_that_is_not_the_calendar_s_pages_and_the_earlier_one_times_the_flatten` | another close makes the calendar's days untrusted (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal6_the_do_not_exercise_sweep_is_timed_off_the_earlier_close_and_names_only_today_s_contracts` | the protective rules keep the calendar's close (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal6_the_do_not_exercise_sweep_is_timed_off_the_earlier_close_and_names_only_today_s_contracts` | another close makes the calendar's days untrusted (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal6_of_two_closes_shown_on_one_day_the_earlier_is_kept_and_a_close_not_today_is_none` | the latest close shown replaces an earlier one (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal6_of_two_closes_shown_on_one_day_the_earlier_is_kept_and_a_close_not_today_is_none` | a close not after the reading is kept (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal7_a_contradiction_is_not_cleared_after_the_close_while_the_calendar_is_still_wrong` | a reading after the close takes back what the clock showed (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal8_a_held_calendar_is_fetched_after_the_protective_work_and_a_first_one_before_it` | a held calendar is fetched before the protective work (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal8_a_held_calendar_is_fetched_after_the_protective_work_and_a_first_one_before_it` | a first calendar is fetched after the protective work (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal8_the_calendar_read_has_three_seconds_in_all_and_other_reads_keep_their_own` | the calendar read waits as long as any read (`broker/alpaca.py`) | yes | yes |
+| P-CAL | `test_pcal9_the_expiry_rules_and_the_sweep_give_one_answer_when_the_only_later_session_is_the_last_day` | the calendar's last day is not looked at (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal9_the_expiry_rules_and_the_sweep_give_one_answer_when_the_only_later_session_is_the_last_day` | the expiry rules take any expiry after the calendar's last day as today (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal10_no_calendar_since_the_start_is_paged_at_the_first_failed_fetch_and_resolved_by_a_good_one` | no calendar since the start is not paged (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal5_a_calendar_with_no_session_today_is_not_believed_by_the_expiry_job_until_the_clock_is_read` | a calendar with no session today is believed without a clock read (`jobs.py`) | yes | yes |
+| P-CAL | `test_pcal5_a_calendar_with_no_session_today_is_not_believed_by_the_expiry_job_until_the_clock_is_read` | the clock is not read again at a retry (`jobs.py`) | yes | yes |
+| P-CAL | `test_pcal11_a_broker_clock_that_cannot_be_read_never_costs_the_view_or_the_session_end_flatten` | a clock that cannot be read throws away the view (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal11_a_broker_clock_that_cannot_be_read_never_costs_the_view_or_the_session_end_flatten` | a failed clock read is tried again at every poll (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal11_a_broker_clock_that_cannot_be_read_never_costs_the_view_or_the_session_end_flatten` | a clock that cannot be read is not paged (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal11_a_broker_clock_that_cannot_be_read_never_costs_the_view_or_the_session_end_flatten` | a clock still down is called cleared on a poll whose account read fails (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal12_no_entry_is_accepted_while_the_broker_clock_cannot_be_read_and_exits_still_go` | an entry is accepted while the broker clock cannot be read (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal12_no_entry_is_accepted_while_the_broker_clock_cannot_be_read_and_exits_still_go` | a good read of the broker clock is not kept as one (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal12_the_last_good_reading_of_the_broker_clock_is_good_for_ninety_seconds` | a good reading of the broker clock never grows old (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal12_after_this_host_s_wall_clock_is_set_back_the_broker_clock_is_read_again_within_thirty_seconds` | the thirty seconds between reads of the broker clock run on the wall clock (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal12_a_wall_clock_set_back_is_met_by_the_skew_check_at_the_next_read_and_no_entry_is_accepted` | a wall clock set back puts off the read that would find the skew (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal12_a_reading_grows_old_by_the_time_that_really_passed_whatever_the_wall_clock_says[92-True]` | the age of the last good reading runs on the wall clock (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal12_an_age_that_reads_as_negative_is_stale_and_the_broker_clock_is_read_at_the_next_poll` | an age that reads as negative counts as a young one (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal12_an_age_that_reads_as_negative_is_stale_and_the_broker_clock_is_read_at_the_next_poll` | a negative time since the last read of the broker clock puts the next read off (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal12_the_view_of_the_account_grows_old_by_the_time_that_really_passed_whatever_the_wall_clock_says[12-False-True]` | the age of the view runs on the wall clock (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal12_the_view_of_the_account_grows_old_by_the_time_that_really_passed_whatever_the_wall_clock_says[32-False-False]` | the age of the last snapshot runs on the wall clock (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal12_the_last_good_reading_of_the_broker_clock_is_good_for_ninety_seconds` | a reading of the broker clock is old at ninety seconds (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal12_no_entry_is_accepted_while_the_broker_clock_cannot_be_read_and_exits_still_go` | a failed read of the broker clock leaves entries on (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal13_a_start_after_a_close_the_calendar_does_not_have_refuses_entries_at_once_and_flattens_once_confirmed` | a reading that finds the market shut is not kept (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal13_a_start_after_a_close_the_calendar_does_not_have_refuses_entries_at_once_and_flattens_once_confirmed` | a market found shut inside the calendar's session contradicts nothing (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal13_a_start_after_a_close_the_calendar_does_not_have_refuses_entries_at_once_and_flattens_once_confirmed` | a market found shut does not bring the close forward (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal13_a_shut_reading_contradicts_the_calendar_only_inside_its_session` | a shut reading before the open or after the close contradicts the calendar (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal13_a_shut_reading_contradicts_the_calendar_only_inside_its_session` | a shut reading at the calendar's close contradicts it (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal13_a_shut_reading_contradicts_the_calendar_only_inside_its_session` | a shut reading at the calendar's open does not contradict it (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal13_a_shut_reading_contradicts_the_calendar_only_inside_its_session` | a later reading of an open market does not take a shut one back (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal13_a_clock_down_from_before_the_open_until_after_an_unknown_early_close` | a reading that finds the market shut is not kept (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal13_one_shut_reading_inside_the_session_sells_nothing_and_refuses_entries_only_until_an_open_one` | one shut reading inside the session moves the close, and the book is sold on it (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal13_one_shut_reading_inside_the_session_sells_nothing_and_refuses_entries_only_until_an_open_one` | a shut reading is confirmed at once (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal13_two_shut_readings_thirty_seconds_apart_flatten` | a shut reading is never confirmed (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal13_a_start_after_a_close_the_calendar_does_not_have_refuses_entries_at_once_and_flattens_once_confirmed` | a shut reading is never confirmed (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal13_two_shut_readings_thirty_seconds_apart_flatten` | the confirmed close is the second reading's time (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal13_a_shut_reading_is_confirmed_only_by_a_later_reading_thirty_seconds_on_by_this_host_s_clock` | the same answer read again confirms itself (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal13_a_shut_reading_is_confirmed_only_by_a_later_reading_thirty_seconds_on_by_this_host_s_clock` | a second reading confirms however soon it comes (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal13_a_shut_reading_is_confirmed_only_by_a_later_reading_thirty_seconds_on_by_this_host_s_clock` | the thirty seconds count from the latest shut reading (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal13_a_jump_of_this_host_s_clock_with_broker_stamps_close_together_confirms_nothing` | a later stamp, however close, confirms once this host's clock is thirty seconds on (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal13_a_host_clock_that_steps_back_does_not_delay_the_confirmation` | the host half of the thirty seconds is measured on the wall clock (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal13_a_sweep_opened_again_by_an_open_reading_has_its_whole_retry_window` | a sweep opened again keeps the retry window of the sweep done off the capped close (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal13_one_shut_reading_inside_the_session_sells_nothing_and_refuses_entries_only_until_an_open_one` | a shut reading of an earlier run of them is confirmed by one after an open reading (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal13_a_do_not_exercise_sweep_done_off_a_shut_capped_close_is_open_again_after_an_open_reading` | a sweep done off a shut-capped close stays done after an open reading (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal13_a_do_not_exercise_sweep_done_off_a_shut_capped_close_is_open_again_after_an_open_reading` | a sweep done off a shut-capped close is not remembered as such (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal13_a_do_not_exercise_sweep_done_off_a_shut_capped_close_is_open_again_after_an_open_reading` | a sweep done at its own time is opened again by an open reading (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal12_a_stale_broker_clock_is_among_the_codes_an_engine_and_the_health_document_show` | an engine is not shown that the broker clock is stale (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal12_a_stale_broker_clock_is_among_the_codes_an_engine_and_the_health_document_show` | the health document has no check of the broker clock (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal14_a_later_fetch_with_a_later_close_for_today_does_not_move_the_close` | a later fetch moves today's close later (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal14_a_later_fetch_with_a_later_close_for_today_does_not_move_the_close` | a session kept for one day answers for the next (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal14_a_later_fetch_with_an_earlier_close_for_today_is_learned` | an earlier close in a later fetch is not learned (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal14_a_later_fetch_without_today_s_session_keeps_the_close_and_allows_no_entry` | a later fetch takes today's session away (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal14_a_later_fetch_without_today_s_session_keeps_the_close_and_allows_no_entry` | two calendars that do not agree about today still allow an entry (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal14_a_fetch_that_does_not_cover_today_never_replaces_a_calendar_that_does` | a fetch that does not cover today replaces a calendar that does (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal15_the_clock_read_has_the_calendar_s_three_seconds` | the clock read waits as long as any other read (`broker/alpaca.py`) | yes | yes |

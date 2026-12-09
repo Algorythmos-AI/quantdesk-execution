@@ -18,6 +18,8 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
 
+from quantdesk_core.clock import ET, Calendar
+
 from quantdesk_execution.broker import statuses
 from quantdesk_execution.broker.base import BrokerRejected, DuplicateOrder, RateLimited, TransportError
 from quantdesk_execution.types import (
@@ -99,6 +101,8 @@ class FakeBroker:
         self.placed: list[str] = []
         self.fill_log: list[Fill] = []
         self.clock_skew = dt.timedelta(0)
+        self.sessions: Calendar | None = None  # the market's sessions, for `clock` (the rig sets it)
+        self.clock_reply: tuple[bool, dt.datetime, dt.datetime] | None = None  # or a fixed clock answer
         self.on_place: list[Callable[[OrderRequest], None]] = []
         self._ids = itertools.count(1)
 
@@ -181,7 +185,27 @@ class FakeBroker:
         self._count("clock")
         self._reads()
         n = self.now() - self.clock_skew
-        return BrokerClock(n, True, n, n)
+        if self.clock_reply is not None:
+            is_open, next_open, next_close = self.clock_reply
+            return BrokerClock(n, is_open, next_open, next_close)
+        cal = self.sessions
+        if cal is None or not cal.covers(n.astimezone(ET).date()):
+            return BrokerClock(n, True, n, n)
+        # as the broker's clock answers: open or not, and the next open and close, from the market's own sessions
+        opens: list[dt.datetime] = []
+        closes: list[dt.datetime] = []
+        d = n.astimezone(ET).date()
+        while cal.covers(d) and not (opens and closes):
+            s = cal.session_for(d)
+            if s is not None:
+                opens += [s.open] if s.open > n and not opens else []
+                closes += [s.close] if s.close > n and not closes else []
+            d += dt.timedelta(days=1)
+        today = cal.session_for(n.astimezone(ET).date())
+        far = n + dt.timedelta(days=7)
+        return BrokerClock(
+            n, today is not None and today.is_open(n), opens[0] if opens else far, closes[0] if closes else far
+        )
 
     def positions(self) -> list[Position]:
         self._count("positions")

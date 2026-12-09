@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import collections
 import contextlib
+import dataclasses
 import datetime as dt
 import json
 import re
@@ -32,7 +33,7 @@ from pathlib import Path
 from typing import Any, ClassVar, Final, Protocol
 
 from quantdesk_core import contracts, ledger
-from quantdesk_core.clock import Calendar, ClockError, SkewMonitor, et, is_expiry_day, occ_expiry, to_utc_iso
+from quantdesk_core.clock import ET, Calendar, ClockError, SkewMonitor, et, is_expiry_day, occ_expiry, to_utc_iso
 from quantdesk_core.config import Environment
 from quantdesk_core.errors import FailClosedError
 from quantdesk_core.ids import (
@@ -46,7 +47,7 @@ from quantdesk_core.ids import (
 )
 from quantdesk_core.safety import AccountPolicy, ArmingError, ArmingRecord, DisarmReason, arming_violations
 
-from quantdesk_execution.broker import statuses
+from quantdesk_execution.broker import budget, statuses
 from quantdesk_execution.broker.base import Broker, TransportError
 from quantdesk_execution.broker.budget import protective_floor
 from quantdesk_execution.broker.stream import TradeUpdate
@@ -66,9 +67,10 @@ from quantdesk_execution.reconcile.poll import BLOCKING, reconcile
 from quantdesk_execution.risk import guard
 from quantdesk_execution.risk.latches import Latches, durable_write
 from quantdesk_execution.risk.limits import Limits
-from quantdesk_execution.types import Account, AssetClass, BrokerOrder, OrderRequest, Position, StopLoss
+from quantdesk_execution.types import Account, AssetClass, BrokerClock, BrokerOrder, OrderRequest, Position, StopLoss
 
 STALE_VIEW_S = 10.0
+CLOCK_STALE_S = 90.0  # the broker clock is read every CLOCK_EVERY_S: two reads may be missed, not three
 BROKER_OUTAGE_PAGE_S = 60.0
 REDUCING_KINDS: Final = frozenset({"exit", "flatten", "protect"})
 # refusals that pass by themselves: a re-post of a risk-reducing intent refused for one of these is run again
@@ -82,6 +84,7 @@ ENTITLEMENT_WINDOW_S = 90.0
 SNAPSHOT_MAX_AGE_S = 30.0
 QUOTE_AGE_HOLD_S = 120.0  # the SLO quote_age_ms is published for this long after the entry check it describes
 CLOCK_EVERY_S = 30.0
+SHUT_CONFIRM_S = 30.0  # a shut reading inside the session moves the close only once a later reading confirms it
 # N: after a calendar fetch that left today uncovered, the next try waits. Each try is one routine read beside the
 # poll's 92 a minute (three reads a poll and the clock), so a try on every poll would take the pool past its 100.
 # With a calendar kept from an earlier day: one try a minute (93). With none held at all: one every 10 s (98).
@@ -117,6 +120,14 @@ class MarketView(Protocol):
     def entitlement_ok(self) -> bool: ...
 
     def calendar(self) -> Calendar | None: ...
+
+
+def _covers(cal: Calendar, day: dt.date) -> bool:
+    try:
+        cal.session_for(day)
+    except FailClosedError:
+        return False
+    return True
 
 
 class Gateway:
@@ -177,6 +188,10 @@ class Gateway:
         self.monotonic = monotonic
         self._calendar_tried: float | None = None  # the last fetch that left today uncovered (monotonic), N
         self._calendar_failed = False  # that fetch failed while a calendar was held: paged until one succeeds
+        self._calendar_day: dt.date | None = None  # the New York day `calendar` was fetched on (once a day, P-CAL 4)
+        self._clock: BrokerClock | None = None  # the broker clock as last read (every CLOCK_EVERY_S), P-CAL 1
+        # the New York day the clock showed a session on, and that day's close when it showed one (`_note_clock`)
+        self._clock_seen: tuple[dt.date, dt.datetime | None] | None = None
         self.reconcile_clean = False
         self.reconcile_codes: list[str] = []
         self.last_view: dt.datetime | None = None
@@ -193,7 +208,17 @@ class Gateway:
         self._firing: set[str] = set()
         self._firing_now: set[str] = set()
         self._day: dt.date | None = None
-        self._clock_at: dt.datetime | None = None
+        self._clock_at: float | None = None  # the last try at the broker clock, on this host's monotonic clock
+        self._clock_failed = False
+        self._clock_good_at: float | None = None  # the last good read of the broker clock (monotonic)
+        self._view_at: float | None = None  # the last good view of the account (monotonic); `last_view` is its date
+        # P-CAL 13: the first reading stamped today that found the market shut since the last one that found it
+        # open: (day, its stamp, this host's time when it was read, confirmed by a later reading). An open reading
+        # ends it.
+        self._clock_shut: tuple[dt.date, dt.datetime, float, bool] | None = None
+        self._dne_capped: dt.date | None = None  # the day's sweep was done off a close only shut readings gave
+        # the session a calendar held earlier today gave for today, with the earliest close of any (P-CAL 14)
+        self._session_kept: tuple[dt.date, Any] | None = None
         self._dne_done: dt.date | None = None
         # F4: the session's broker refusals of entries, by class (engine_state `broker_rejected_entries`). Each order
         # is counted once: its refusal is answered once and kept in `results` for every re-post
@@ -279,11 +304,20 @@ class Gateway:
             self._condition("ENTITLEMENT_LOST")
 
     def _snapshot_usable(self) -> bool:
-        return self.last_view is not None and (self.now() - self.last_view).total_seconds() <= SNAPSHOT_MAX_AGE_S
+        return self._within(self._view_at, SNAPSHOT_MAX_AGE_S)
 
     def _close_at(self) -> dt.datetime | None:
-        s = self._session()
-        return None if s is None else s.close
+        """Today's close for the protective rules only (the session-end flatten, the expiry-day flatten, the
+        do-not-exercise sweep, the last call of a deferred flatten): the held calendar's, or, when the broker clock
+        has shown an earlier close for today (P-CAL: a half day the calendar does not have), that earlier one.
+        Entries never read this, and with no session in the calendar there is no close here."""
+        s, seen, shut = self._session(), self._clock_today(), self._shut_in_session(confirmed=True)
+        if s is None:
+            return None
+        close: dt.datetime = s.close
+        if shut is not None:  # found shut inside this session, twice: it closed no later than the first reading
+            close = min(close, shut)
+        return close if seen is None or seen[1] is None else min(close, seen[1])
 
     def in_opening_minute(self) -> bool:
         """E7: the first minute of the session, when no market order is sent."""
@@ -496,7 +530,8 @@ class Gateway:
     def ny_date(self) -> dt.date:
         return self.ny_now().date()
 
-    def _session(self) -> Any:
+    def _held_session(self) -> Any:
+        """Today's session in the calendar held now, or None."""
         if self.calendar is None:
             return None
         try:
@@ -504,7 +539,24 @@ class Gateway:
         except FailClosedError:
             return None
 
-    def _calendar_ok(self) -> bool:
+    def _session(self) -> Any:
+        """Today's session. A calendar fetched later in the day never makes it less strict (P-CAL 14): a session
+        an earlier calendar gave for today stays one for the day, and of two closes the earlier stands."""
+        s, kept = self._held_session(), self._kept_session()
+        if s is None or kept is None:
+            return s if kept is None else kept
+        return s if s.close <= kept.close else dataclasses.replace(s, close=kept.close)
+
+    def _kept_session(self) -> Any:
+        kept = self._session_kept
+        return kept[1] if kept is not None and kept[0] == self.ny_date() else None
+
+    def _session_withdrawn(self) -> bool:
+        """A calendar held earlier today gave a session for today and the one held now gives none: the two do not
+        agree about today, so no entry is allowed on either (the close first known still times the flatten)."""
+        return self._kept_session() is not None and self._held_session() is None
+
+    def _covers_today(self) -> bool:
         if self.calendar is None:
             return False
         try:
@@ -513,6 +565,115 @@ class Gateway:
             return False
         return True
 
+    def _note_clock(self, c: BrokerClock) -> None:
+        """Keep what a broker clock reading says about today: that there is a session (the market is open, or its
+        next open or next close falls on today) and, when it says so, today's close. It is kept for the rest of the
+        New York day: after the close the clock looks the same as on a holiday, and that must not take back what it
+        showed while the session ran. Of two closes shown on one day the earlier is kept."""
+        today = self.ny_date()
+        if c.timestamp.astimezone(ET).date() != today:
+            return
+        self._note_shut(today, c)
+        close = c.next_close if c.next_close.astimezone(ET).date() == today and c.next_close > c.timestamp else None
+        if not (c.is_open or close is not None or c.next_open.astimezone(ET).date() == today):
+            return
+        prev = self._clock_today()
+        if prev is not None and prev[1] is not None:
+            close = prev[1] if close is None else min(close, prev[1])
+        self._clock_seen = (today, close)
+
+    def _note_shut(self, today: dt.date, c: BrokerClock) -> None:
+        """Keep the first reading that found the market shut, and whether a later one confirmed it. One reading is
+        not enough to sell on (a wrong or lagging answer would sell the book): it is confirmed by a later reading
+        that also finds the market shut, at least SHUT_CONFIRM_S later by the broker's stamps and by this host's
+        monotonic clock alike (a jump of either alone confirms nothing, and a wall clock that is set back or forward
+        neither delays nor hastens it), with no open reading between. An open reading
+        ends it whatever its stamp, an older one included: that errs toward no cap. It also opens again a
+        do-not-exercise sweep that was marked done off a close only those readings gave, with its whole retry
+        window."""
+        if c.is_open:
+            self._clock_shut = None
+            if self._dne_capped == today:
+                self._dne_done = self._dne_capped = self._dne_first = None
+            return
+        prev = self._clock_shut
+        if prev is None or prev[0] != today:
+            self._clock_shut = (today, c.timestamp, self.monotonic(), False)
+        elif min((c.timestamp - prev[1]).total_seconds(), self.monotonic() - prev[2]) >= SHUT_CONFIRM_S:
+            self._clock_shut = (today, prev[1], prev[2], True)
+
+    def _shut_in_session(self, *, confirmed: bool = False) -> dt.datetime | None:
+        """P-CAL 13: the time of the first broker clock reading that found the market shut (since the last that
+        found it open), when it was stamped today and falls inside the session the calendar gives for today (a
+        half day the calendar does not have, met after its close: the clock no longer shows today's close then, so
+        nothing else tells). One such reading refuses entries; with `confirmed`, only a reading a later one has
+        confirmed counts, and only that moves the close. Judged against the session held now, each time it is
+        asked: a calendar fetched later that has the real close ends it."""
+        shut, s = self._clock_shut, self._session()
+        if shut is None or shut[0] != self.ny_date() or s is None or (confirmed and not shut[3]):
+            return None
+        return shut[1] if s.open <= shut[1] < s.close else None
+
+    def _clock_fresh(self) -> bool:
+        """P-CAL 12: the broker clock was read, the last read did not fail, and the last good reading is no older
+        than CLOCK_STALE_S on this host's monotonic clock (a wall clock that is set back or forward changes nothing
+        here). Entries need it (BROKER_CLOCK_STALE); exits and flattens do not."""
+        return not self._clock_failed and self._within(self._clock_good_at, CLOCK_STALE_S)
+
+    def _within(self, at: float | None, limit: float) -> bool:
+        """True when `at`, a time taken on this host's monotonic clock, is no more than `limit` seconds ago. No time
+        is not within it, and nor is one that reads as later than now: an age that cannot be told is not a young
+        one."""
+        return at is not None and 0 <= self.monotonic() - at <= limit
+
+    def _clock_today(self) -> tuple[dt.date, dt.datetime | None] | None:
+        """(today, today's close or None) once the broker clock has shown a session today; else None."""
+        seen = self._clock_seen
+        return seen if seen is not None and seen[0] == self.ny_date() else None
+
+    def close_at(self) -> dt.datetime | None:
+        """`_close_at` for a job."""
+        return self._close_at()
+
+    def read_clock(self) -> bool:
+        """One read of the broker clock, for a job (the poll reads it in `_view`). A failed read changes nothing
+        and answers False."""
+        try:
+            self._note_clock(self.b.clock())
+        except (TransportError, budget.BudgetExhausted):
+            return False
+        return True
+
+    def _no_session_contradicted(self) -> bool:
+        """The held calendar has no session today and the broker clock has shown one: the calendar's days cannot be
+        trusted for today (which contracts expire, whether there is a close at all)."""
+        return self._covers_today() and self._session() is None and self._clock_today() is not None
+
+    def _clock_contradicts(self) -> bool:
+        """P-CAL 1: the broker clock, read today, has shown a session the held calendar does not have, or a close
+        for today other than the calendar's. The clock is evidence against a calendar only: it never makes a
+        session or an open, no calendar is built from it, and no entry is ever allowed by it; with no clock read
+        today nothing is contradicted. What the clock showed is kept for the day (`_note_clock`), so the
+        contradiction lasts until the New York day ends or a fetched calendar agrees with it."""
+        seen, s = self._clock_today(), self._session()
+        if not self._covers_today():
+            return False
+        if self._shut_in_session() is not None:
+            return True  # the broker says the market is shut inside the session the calendar gives for today
+        if seen is None:
+            return False
+        return s is None or (seen[1] is not None and seen[1] != s.close)
+
+    def _calendar_ok(self) -> bool:
+        """A calendar is held, it covers today, the broker clock does not contradict what it says about today, and
+        it has not dropped a session an earlier calendar gave for today."""
+        return self._covers_today() and not self._clock_contradicts() and not self._session_withdrawn()
+
+    def _days_ok(self) -> bool:
+        """The held calendar can say which days are sessions: it covers today and the clock has not shown a session
+        it lacks. (A close that differs is a contradiction too, but leaves the days as they are.)"""
+        return self._covers_today() and not self._no_session_contradicted()
+
     def _refresh_calendar(self) -> bool:
         """N: fetch a calendar when none is held or the held one does not cover today. A failed fetch never replaces
         a held calendar with nothing: the last good one stays, and the answer is False (the poll pages
@@ -520,19 +681,65 @@ class Gateway:
         today it is as good as no calendar (`_calendar_ok` is False, `_session` is None, `_is_expiry` is True), so
         yesterday's calendar never stands in for a day it does not hold. With none ever fetched there is nothing to
         keep and nothing is invented. A fetch that left today uncovered is not tried again on the next poll but
-        after CALENDAR_RETRY_KEPT_S (CALENDAR_RETRY_NONE_S with none held); in between the answer stays the same."""
-        if self.calendar is not None and self._calendar_ok():
+        after CALENDAR_RETRY_KEPT_S (CALENDAR_RETRY_NONE_S with none held); in between the answer stays the same.
+
+        P-CAL 4: a calendar that covers today is fetched again once each New York day (the first poll of the day,
+        which is before the open, and the first poll after a start), so a change the exchange announced after the
+        last fetch is learned. A failed daily fetch keeps the held calendar, which goes on answering for today, and
+        is paged and tried again the same way."""
+        today = self.ny_date()
+        if self._calendar_ok() and self._calendar_day == today:
             self._calendar_tried, self._calendar_failed = None, False
             return True
         wait = CALENDAR_RETRY_NONE_S if self.calendar is None else CALENDAR_RETRY_KEPT_S
         if self._calendar_tried is not None and self.monotonic() - self._calendar_tried < wait:
             return not self._calendar_failed
         fresh = self.market.calendar()
+        if fresh is not None and self._covers_today() and not _covers(fresh, today):
+            fresh = None  # P-CAL 14: a calendar that covers today is never replaced by one that does not
+        if fresh is not None and (kept := self._session()) is not None:
+            self._session_kept = (today, kept)  # what was known of today before this fetch stays known (P-CAL 14)
         if fresh is not None:
-            self.calendar = fresh
-        self._calendar_tried = None if self._calendar_ok() else self.monotonic()
+            self.calendar, self._calendar_day = fresh, today
+        self._calendar_tried = None if fresh is not None and self._calendar_ok() else self.monotonic()
         self._calendar_failed = fresh is None and self.calendar is not None
         return not self._calendar_failed
+
+    def _calendar_step(self) -> None:
+        if not self._refresh_calendar():
+            self._condition("CALENDAR_REFETCH_FAILED")
+
+    def _calendar_conditions(self) -> None:
+        """Paged once a day while they hold (no symbol, price or account). CALENDAR_CONTRADICTS_CLOCK: see
+        `_clock_contradicts`; entries are refused (CALENDAR_NOT_COVERED) and the calendar is fetched again each
+        minute. CALENDAR_MISSING_TRADE_OPEN (P-CAL 2): a trade is open and there is no calendar that answers for
+        today (none held, one that does not cover today, or one the clock contradicts), so today's session end is
+        not known to the gateway."""
+        if self._clock_failed:  # here, not in `_view`: it holds on a poll whose account read failed too
+            self._condition("BROKER_CLOCK_UNREADABLE")  # paged once a day while it lasts; resolved by a good read
+        if self.calendar is None:
+            self._condition("CALENDAR_UNAVAILABLE")  # none held since the start: no fetch has succeeded yet
+        if self._clock_contradicts():
+            self._condition("CALENDAR_CONTRADICTS_CLOCK")
+        if not self._calendar_ok() and self.oms.active():
+            self._condition("CALENDAR_MISSING_TRADE_OPEN")
+
+    def _expires_today(self, contract: str) -> bool:
+        """For the expiry-day rules and the do-not-exercise sweep (P-CAL 3): True when today is the contract's last
+        trading day, and whenever that cannot be told (the stricter rule). An expiry after the held calendar's last day is not today when the calendar holds a
+        session after today (the last trading day is that session or a later one); when it holds none, or the
+        expiry cannot be read, or the calendar does not answer for today, the answer is True."""
+        cal, today = self.calendar, self.ny_date()
+        if cal is None or not self._days_ok():
+            return True
+        try:
+            expiry = occ_expiry(contract)
+            if expiry > cal.end:
+                later = (today + dt.timedelta(days=n) for n in range(1, (cal.end - today).days + 1))
+                return not any(cal.session_for(d) is not None for d in later)
+            return is_expiry_day(expiry, today, cal)
+        except FailClosedError:
+            return True
 
     # ---- the broker view -----------------------------------------------------------------------------------------
     def _view(self) -> Account | None:
@@ -542,25 +749,34 @@ class Gateway:
             account = self.b.account()
             open_orders = self.b.open_orders()
             positions = {p.symbol: p for p in self.b.positions()}
-            clock = None
-            if self._clock_at is None or (self.now() - self._clock_at).total_seconds() >= CLOCK_EVERY_S:
-                clock = self.b.clock()
-                self._clock_at = self.now()
         except TransportError:
             return None
+        clock = None
+        if self._clock_at is None or not 0 <= self.monotonic() - self._clock_at < CLOCK_EVERY_S:
+            # the clock has a try of its own: a clock that cannot be read never throws away a good view of the
+            # account, the orders and the positions, and is tried again after the same 30 s, not at every poll.
+            # The 30 s run on this host's monotonic clock: a wall clock that is set back does not put the read off
+            self._clock_at = self.monotonic()
+            try:
+                clock = self.b.clock()
+                self._clock_failed, self._clock_good_at = False, self.monotonic()
+            except TransportError:
+                self._clock_failed = True
         self.open_orders, self.positions = open_orders, positions
         self.oms.s.snapshot(open_orders)
         if clock is not None:
+            self._clock = clock
+            self._note_clock(clock)
             try:
-                self.skew.observe(clock.timestamp, self.now())
+                self.skew.observe(clock.timestamp, self.now())  # the wall clock here: it is what is being checked
             except ClockError:
                 self.disarm(DisarmReason.CLOCK_SKEW)
-        self.last_view = self.now()
+        self.last_view, self._view_at = self.now(), self.monotonic()
         self.last_account = account
         return account
 
     def view_fresh(self) -> bool:
-        return self.last_view is not None and (self.now() - self.last_view).total_seconds() <= STALE_VIEW_S
+        return self._within(self._view_at, STALE_VIEW_S)
 
     # ---- stream --------------------------------------------------------------------------------------------------
     def on_trade_update(self, u: TradeUpdate) -> None:
@@ -597,8 +813,12 @@ class Gateway:
                 self._apply_update(self._stream_q.popleft())
             self._new_day()
             lease_ok = self.lease.acquire()
-            if not self._refresh_calendar():
-                self._condition("CALENDAR_REFETCH_FAILED")
+            # P-CAL: with no calendar held the fetch comes first (nothing below can be timed without one, and the
+            # arming needs it); a held calendar's daily fetch and its retries wait until the protective work of
+            # this poll is done, so a slow calendar answer never stands in front of a stop, a kill or a flatten
+            late_fetch = self.calendar is not None
+            if not late_fetch:
+                self._calendar_step()
             self.market_halt = self.market.market_halt()
             self._entitlement()
             account = self._view()
@@ -624,6 +844,9 @@ class Gateway:
             else:
                 self._condition("BROKER_VIEW_STALE")
             self._dne_rules()  # F3: its own read, so a stale view never skips the do-not-exercise sweep
+            if late_fetch:
+                self._calendar_step()
+            self._calendar_conditions()
             if account is not None:
                 self._reconcile()
                 self._latches(account)
@@ -792,11 +1015,12 @@ class Gateway:
             self.disarm(DisarmReason.LATCH)
 
     def _session_rules(self) -> None:
-        """Intraday only: every trade is flat by the close minus `flat_before_close` (earlier on a half day)."""
-        s = self._session()
-        if s is None:
+        """Intraday only: every trade is flat by the close minus `flat_before_close` (earlier on a half day, and by
+        the earlier close when the broker clock has shown one the calendar does not have)."""
+        close = self._close_at()
+        if close is None:
             return
-        if self.now() >= s.close - self.lim.flat_before_close:
+        if self.now() >= close - self.lim.flat_before_close:
             for t in list(self.oms.active()):
                 self.oms.flatten_isolated(t, "SESSION_END", self.positions, self.open_orders)
 
@@ -804,41 +1028,34 @@ class Gateway:
         """E9: the gateway sends DNE itself at 14:55 (half days: close - 65 min). F3: a failed positions read is
         tried again on every poll for DNE_RETRY_WINDOW_S; the sweep is done for the day only once a read succeeded,
         or when the window ran out (then DNE_SWEEP_FAILED is paged)."""
-        if self.calendar is None:
+        close, day = self._close_at(), self.ny_date()
+        if close is None or self._dne_done == day or self.now() < close - self.lim.option_dne_before_close:
             return
-        s = self._session()
-        if s is None or self._dne_done == s.date or self.now() < s.close - self.lim.option_dne_before_close:
-            return
-        if self._dne_first is None or self._dne_first[0] != s.date:
-            self._dne_first = (s.date, self.now())
+        if self._dne_first is None or self._dne_first[0] != day:
+            self._dne_first = (day, self.now())
         done = self.dne_sweep()
         if done is not None:
-            self._dne_done = s.date
+            self._dne_done = day
+            # due only because shut readings moved the close: an open reading later makes the day's sweep due again
+            session = self._session()
+            early = session is not None and self.now() < session.close - self.lim.option_dne_before_close
+            self._dne_capped = day if early and self._shut_in_session(confirmed=True) is not None else None
             if done:
                 self._page_once("DNE_SENT")
         elif (self.now() - self._dne_first[1]).total_seconds() >= DNE_RETRY_WINDOW_S:
-            self._dne_done = s.date
+            self._dne_done = day
             self._page_once("DNE_SWEEP_FAILED")
 
     def _expiry_rules(self) -> None:
-        if self.calendar is None:
-            return
-        s = self._session()
-        if s is None:
-            return
-        if self.now() < s.close - self.lim.option_flat_before_close:
+        close = self._close_at()
+        if close is None or self.now() < close - self.lim.option_flat_before_close:
             return
         for t in list(self.oms.active()):
             if t.option and self._is_expiry(t.symbol):
                 self.oms.flatten_isolated(t, "EXPIRY_FLAT", self.positions, self.open_orders)
 
     def _is_expiry(self, contract: str) -> bool:
-        if self.calendar is None or not self._calendar_ok():
-            return True  # unknown is treated as the expiry day: the stricter rule
-        try:
-            return is_expiry_day(occ_expiry(contract), self.ny_date(), self.calendar)
-        except FailClosedError:
-            return True
+        return self._expires_today(contract)  # one answer for the entry guard, the expiry flatten and the sweep
 
     def _dne_now(self, contract: str) -> None:
         """An engine's exit with reason DNE_EXPIRY also sends do-not-exercise for that contract at once."""
@@ -852,7 +1069,7 @@ class Gateway:
         None when the positions could not be read (F3: the caller tries again, bounded, then pages)."""
         with self.lock:
             self._refresh_calendar()
-            if self.calendar is None or not self._calendar_ok():
+            if self.calendar is None or not self._days_ok():
                 self._page_once("DNE_SWEEP_NO_CALENDAR")
                 return None  # F3: no calendar is a failed try (retried, then DNE_SWEEP_FAILED), never "done"
             out = []
@@ -861,7 +1078,7 @@ class Gateway:
             except Exception:  # noqa: BLE001 — any failed read is tried again (F3), never taken as "nothing held"
                 self._page_once("DNE_SWEEP_BROKER_UNREADABLE")
                 return None
-            for p in expiring_today(held, self.ny_date(), self.calendar):
+            for p in expiring_today(held, self._expires_today):
                 try:
                     self.b.do_not_exercise(p.symbol)
                     out.append(p.symbol)
@@ -1070,8 +1287,11 @@ class Gateway:
             stop_limit_price=stop_limit,
         )
         d = guard.entry(ask, ctx, self.lim)
-        if self.entries_off:  # pauses that end by themselves: their own codes, never DISARMED_* (re-review C E8)
-            return Result("refused", list(dict.fromkeys([*sorted(self.entries_off), *d.codes])))
+        off = sorted(self.entries_off)
+        if not self._clock_fresh():
+            off.append("BROKER_CLOCK_STALE")  # P-CAL 12: no entry on a broker clock that is not being read
+        if off:  # pauses that end by themselves: their own codes, never DISARMED_* (re-review C E8)
+            return Result("refused", list(dict.fromkeys([*off, *d.codes])))
         if not d.ok or d.size is None:
             return Result("refused", list(d.codes) or ["SIZE_ZERO"])
         qty = d.size.qty
@@ -1363,7 +1583,10 @@ class Gateway:
                 "armed": self.armed() and budget > 0,
                 "arm_expires_at": to_utc_iso(arm.expires_at) if arm is not None else None,
                 "disarmed_codes": sorted(self.disarmed),
-                "entries_off_codes": sorted(self.entries_off),
+                # P-CAL 12: with the pauses, so an engine sees why its entries are refused
+                "entries_off_codes": sorted(
+                    {*self.entries_off, *(() if self._clock_fresh() else ("BROKER_CLOCK_STALE",))}
+                ),
                 "broker_rejected_entries": dict(sorted(self.entry_rejects.items())),  # F4: this session, by class
                 "kill_state": int(kill.state) if kill.state is not None else 0,
                 "kill_unreadable": kill.unreadable,
@@ -1538,6 +1761,7 @@ class Gateway:
                 ("lease", self.lease.ok(), "LEASE_NOT_HELD"),
                 ("stream", self.stream_healthy, "STREAM_DOWN_POLLING"),
                 ("calendar", self._calendar_ok(), "CALENDAR_NOT_COVERED"),
+                ("broker_clock", self._clock_fresh(), "BROKER_CLOCK_STALE"),
             ]
             status = "ok" if all(ok for _, ok, _ in checks) else "degraded"
             if not self.j.healthy:

@@ -166,20 +166,22 @@ def expiry_sweep(gw: Gateway, sleep: Callable[[float], None] = time.sleep) -> in
     time (close - 65 min: 14:55, or 11:55 on a 13:00 half day), do-not-exercise on every option still held that
     expires today (H8). F3: a failed positions read is tried again after each step of DNE_RETRY_S (5 tries over
     2 minutes); when every try failed, DNE_SWEEP_FAILED is paged and the job fails."""
-    cal = gw.market.calendar()
-    try:
-        sess = cal.session_for(gw.ny_date()) if cal is not None else None
-    except FailClosedError:
-        sess = None
-    if sess is not None and gw.now() < sess.close - gw.lim.option_dne_before_close:
+    gw.calendar = gw.market.calendar() or gw.calendar
+    # P-CAL: the job reads the broker clock too, so a calendar with no session today, or with another close than
+    # the clock's, is found out here as it is in the poll: the sweep is timed off the earlier close, and with a
+    # session the calendar lacks it is a failed try (DNE_SWEEP_FAILED after the retries), never a quiet "nothing"
+    seen = gw.read_clock()
+    close = gw.close_at()
+    if close is not None and gw.now() < close - gw.lim.option_dne_before_close:
         return OK  # the 11:55 run on a full day, or the 14:55 run on a half day's morning: not yet
-    gw.calendar = cal or gw.calendar
-    done = gw.dne_sweep()
+    # a calendar with no session today is believed only once the clock has been read: until then it is a failed try
+    done = gw.dne_sweep() if seen or close is not None else None
     for wait in DNE_RETRY_S:
         if done is not None:
             break
         sleep(wait)
-        done = gw.dne_sweep()
+        seen = seen or gw.read_clock()
+        done = gw.dne_sweep() if seen or gw.close_at() is not None else None
     if done is None:
         gw.page("DNE_SWEEP_FAILED")
         return FAILED
