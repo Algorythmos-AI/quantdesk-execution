@@ -27,7 +27,9 @@ the mark until one of the first two.
 
 A resting stop of the wrong size is cancelled, confirmed and rested anew by the same `protect()`. When the broker
 does not take that cancel, nothing is read to confirm it and what was held for the resize goes back; the next try
-waits 5 s, then twice as long each time, 60 s at most (`STOP_RESIZE_DEFERRED`, noted once).
+waits 5 s, then twice as long each time, 60 s at most (`STOP_RESIZE_DEFERRED`, noted once); 15 s at most while the
+stop covers fewer lots than held, which is also paged once as a warning (`STOP_UNDERSIZED`) and resolved when the stop
+reads at the right size or the trade closes. The wait starts from 5 s again whenever the stop reads at the right size.
 
 Arming requires a clean reconciliation (`RECONCILE_UNCLEAN` refuses it), a verified journal chain, no end-of-day
 block, the contracts lock, the lease and calendar coverage.

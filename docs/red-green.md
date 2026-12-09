@@ -793,6 +793,16 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | P-FRZ | `test_frz_a_stop_move_that_waits_is_paged_as_a_warning_and_every_other_page_as_urgent[STOP_MOVE_WAITING-3]` | every page is urgent (`runtime.py`) | yes | yes |
 | P-FRZ | `test_frz_a_stop_move_that_waits_is_paged_as_a_warning_and_every_other_page_as_urgent[STOP_MOVE_WAITING_T12-3]` | a warning about one trade is paged as urgent (`runtime.py`) | yes | yes |
 | P-FRZ | `test_frz_a_stop_move_that_waits_is_paged_as_a_warning_and_every_other_page_as_urgent[LEASE_LOST-5]` | every page is a warning (`runtime.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_for_fewer_lots_than_held_is_resized_again_within_fifteen_seconds` | a stop for fewer lots than held waits up to a minute for its resize (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_for_more_lots_than_held_waits_up_to_a_minute_between_resizes` | every wrong-size stop is resized within fifteen seconds (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_for_more_lots_than_held_waits_up_to_a_minute_between_resizes` | a stop for more lots than held is taken as one for fewer (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_the_wait_of_a_resize_starts_again_once_the_stop_is_read_at_the_right_size` | the tries of a resize are kept when the stop reads at the right size (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_for_fewer_lots_than_held_that_waits_is_paged_once_and_resolved_when_it_is_resized` | a stop for fewer lots than held that waits is not paged (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_for_fewer_lots_than_held_that_waits_is_paged_once_and_resolved_when_it_is_resized` | it is paged at every try (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_for_fewer_lots_than_held_that_waits_is_paged_once_and_resolved_when_it_is_resized` | its page is not resolved when the stop is the right size again (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_trade_closed_while_its_short_stop_waited_has_that_page_resolved` | a close leaves the page of its short stop open (`oms/manager.py`) | yes | yes |
+| P-FRZ | `test_frz_a_stop_move_that_waits_is_paged_as_a_warning_and_every_other_page_as_urgent[STOP_UNDERSIZED_T1-3]` | a short stop that waits is paged as urgent (`runtime.py`) | yes | yes |
+| P-FRZ | `test_frz_a_page_the_manager_ends_is_resolved_through_the_gateway` | the manager's resolve is not wired to the gateway's (`gateway.py`) | yes | yes |
 | P-PAGE | `test_chaos_pages_a_429_storm_on_the_stop_is_paged_once_an_episode_and_resolved_each_time` | an order whose outcome is not known is not paged (`gateway.py`) | yes | yes |
 | P-PAGE | `test_chaos_pages_a_send_whose_answer_is_lost_is_paged_once_while_unknown_and_resolved_when_found` | an unknown outcome is paged at every poll and never resolved (`gateway.py`) | yes | yes |
 | P-PAGE | `test_chaos_pages_a_send_whose_answer_is_lost_is_paged_once_while_unknown_and_resolved_when_found` | an order whose outcome is not known is not paged (`gateway.py`) | yes | yes |

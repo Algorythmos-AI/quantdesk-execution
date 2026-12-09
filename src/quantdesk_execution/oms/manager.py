@@ -52,9 +52,10 @@ CANCEL_OVERDUE_S = 180.0
 # next try: 5 s, doubled each time, 60 s at most. It is upkeep; it never crowds a flatten out of the budget.
 MOVE_BACKOFF_S = 5.0
 MOVE_BACKOFF_MAX_S = 60.0
-FLATTEN_QUIET_S = 60.0
+FLATTEN_QUIET_S = 60.0  # no remembered stop move is tried for this long after any flatten was asked
 MOVE_NOTE_EVERY_S = 300.0  # a remembered move that waits for the budget is noted again this often
-MOVE_PAGE_AFTER_S = 600.0  # and paged once (a warning) when it has waited longer than this, the trade open  # no remembered stop move is tried for this long after any flatten was asked
+MOVE_PAGE_AFTER_S = 600.0  # and paged once (a warning) when it has waited longer than this, the trade open
+RESIZE_SHORT_MAX_S = 15.0  # a stop for fewer lots than held is resized again within this, whatever the tries
 
 
 class QuoteSource(Protocol):
@@ -99,6 +100,8 @@ class OMS:
         self.marks: dict[str, tuple[Decimal, dt.datetime]] = {}
         self._lost_cancels: set[str] = set()  # stops whose cancel this process took as lost
         self._resize_wait: dict[str, tuple[int, dt.datetime]] = {}  # trade -> (tries, the next not before)
+        self._undersized: set[str] = set()  # trades paged STOP_UNDERSIZED and not resolved yet
+        self.resolve: Callable[[str], None] | None = None  # ends a page that is a condition (the gateway wires it)
         self._flatten_at: dt.datetime | None = None  # the last time a flatten was asked, of any trade
         sender.past_deadline = self.past_deadline
         sender.stop_owner = self.stop_owner
@@ -391,6 +394,7 @@ class OMS:
         pos_now = positions.get(t.symbol)
         target = min(t.held, pos_now.qty) if pos_now is not None and pos_now.qty > 0 else t.held
         if cur is not None and statuses.is_resting_protection(cur) and cur.remaining == target:
+            self._resized(t)
             if not self._cancel_asked(cur.id):
                 # every lot is under its stop and this gateway never asked for its cancel: what the trade still
                 # holds (a partial that sold, an exit that stopped before its cancel) goes back to the windows
@@ -416,11 +420,10 @@ class OMS:
             if not self.s.cancel(cur.id) and not self._cancel_asked(cur.id):
                 # no cancel of ours is on its way (refused, or not sent): nothing to read for one. The stop rests
                 # on, what was held for the resize goes back, and the next try waits, longer each time
-                self._resize_waits(t, wait[0] if wait is not None else 0)
+                self._resize_waits(t, wait[0] if wait is not None else 0, short=cur.remaining < target)
                 if not had:
                     self.s.release(t.trade_id)
                 return
-            self._resize_wait.pop(t.trade_id, None)
             ok, o = self.s.confirm_terminal(cur.id, priority=True)
             if o is not None:
                 self._book_sell(t, o)
@@ -504,13 +507,27 @@ class OMS:
         self.s.release(t.trade_id)  # the stop rests again: what the trade still held goes back to the window
         self.note(t, "PROTECTED", t.held)
 
-    def _resize_waits(self, t: Trade, tries: int) -> None:
+    def _resize_waits(self, t: Trade, tries: int, *, short: bool) -> None:
         """The cancel of a wrong-size stop was not taken: the resize is tried again after 5 s, then twice as long
-        each time, 60 s at most (kept in this process only: a new one tries at its first poll). Noted once."""
-        wait = min(MOVE_BACKOFF_S * 2**tries, MOVE_BACKOFF_MAX_S)
+        each time, 60 s at most (kept in this process only: a new one tries at its first poll). Noted once. A
+        stop for fewer lots than held (`short`) waits RESIZE_SHORT_MAX_S at most, and is paged while it waits
+        (STOP_UNDERSIZED, a warning: once, resolved by `_resized`)."""
+        wait = min(MOVE_BACKOFF_S * 2**tries, RESIZE_SHORT_MAX_S if short else MOVE_BACKOFF_MAX_S)
         self._resize_wait[t.trade_id] = (tries + 1, self.now() + dt.timedelta(seconds=wait))
         if t.notes[-1][1:2] != ["STOP_RESIZE_DEFERRED"]:
             self.note(t, "STOP_RESIZE_DEFERRED")
+        if short and t.trade_id not in self._undersized:
+            self._undersized.add(t.trade_id)
+            self._tpage(t, "STOP_UNDERSIZED")
+
+    def _resized(self, t: Trade) -> None:
+        """The trade's stop reads at the right size, or the trade has closed: the wait of a resize starts from
+        5 s again, and a STOP_UNDERSIZED page still open is resolved."""
+        self._resize_wait.pop(t.trade_id, None)
+        if t.trade_id in self._undersized:
+            self._undersized.discard(t.trade_id)
+            if self.resolve is not None:
+                self.resolve(f"STOP_UNDERSIZED_T{t.page_no}")
 
     def _move_remembered(self, t: Trade, positions: Mapping[str, Position], open_orders: list[BrokerOrder]) -> None:
         """Every poll: make the stop move that was held back (`STOP_MOVE_DEFERRED`), at the highest level asked.
@@ -686,7 +703,7 @@ class OMS:
         self.s.release(t.trade_id)
         t.stop_deferred, t.stop_move_cancel = None, ""  # a closed trade has no stop to raise
         t.stop_move_tries, t.stop_move_retry_at = 0, ""
-        self._resize_wait.pop(t.trade_id, None)
+        self._resized(t)
         if t.state != "closed":
             t.state, t.exit_reason = "closed", t.exit_reason or reason
             self.note(t, "CLOSED", t.exit_reason)
