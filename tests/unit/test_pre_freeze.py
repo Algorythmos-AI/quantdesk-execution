@@ -149,3 +149,35 @@ def test_frz_a_time_since_the_first_failed_entitlement_read_that_reads_as_negati
     r.gw.poll()
     assert "ENTITLEMENT_LOST" in r.gw.entries_off
     assert ENTITLEMENT_WINDOW_S == 90.0
+
+
+# ---- re-review: an exit with no writer's right is refused, not accepted -----------------------------------------------
+@pytest.mark.parametrize("renewal_failed", [False, True])
+def test_frz_an_exit_with_the_lease_store_down_and_the_lease_not_renewed_is_refused_for_the_engine_to_post_again(
+    tmp_path: Path, renewal_failed: bool
+) -> None:
+    """The lease store is down. While this gateway's own lease still runs, an exit is carried out. Once a renewal
+    has failed the gateway holds no lease: the exit is refused with LEASE_NOT_HELD (a code the engine posts
+    again), never answered accepted with the lots still held; the stop rests on, and the exit posted again after
+    the store is back is carried out."""
+    r = Rig(tmp_path)
+    r.arm()
+    _, t = r.entered()
+    r.fill_sells_when_sleeping("ABC")
+    r.lease_store.down = True
+    if not renewal_failed:
+        res = r.submit(r.intent("exit", qty=10, limit=19.98, stop=None))
+        assert res.status == "accepted" and res.detail["flat"] is True and t.state == "closed"
+        return
+    r.clock.sleep(2.0)
+    r.gw.poll()
+    doc = r.intent("exit", qty=10, limit=19.98, stop=None)
+    res = r.submit(doc)
+    assert res.status == "refused" and res.codes == ["LEASE_NOT_HELD"], (res.status, res.codes, res.detail)
+    assert t.state == "open" and t.held == 10 and r.b.orders[t.stop_broker_id].status == "new"
+    assert "EXIT_DEFERRED_STOP_UNCONFIRMED" not in [x[1] for x in t.notes]  # nothing was tried
+    r.lease_store.down = False
+    r.clock.sleep(2.0)
+    r.gw.poll()
+    again = r.submit(doc)  # the same intent, posted again
+    assert again.status == "accepted" and again.detail["flat"] is True and t.state == "closed"

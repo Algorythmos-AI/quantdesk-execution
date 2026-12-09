@@ -90,6 +90,7 @@ class OMS:
         # only: after a restart a position has no mark until the OMS next reads a quote for it.
         self.marks: dict[str, tuple[Decimal, dt.datetime]] = {}
         sender.past_deadline = self.past_deadline
+        sender.stop_owner = self.stop_owner
 
     # ---- plumbing ----------------------------------------------------------------------------------------------
     def save(self, t: Trade) -> None:
@@ -111,6 +112,10 @@ class OMS:
         if q is not None:
             self.marks[t.trade_id] = (q.mid, q.ts)
         return q
+
+    def stop_owner(self, broker_id: str) -> str | None:
+        """The active trade whose resting stop `broker_id` is (None: not a trade's stop)."""
+        return next((t.trade_id for t in self.trades.values() if t.active and t.stop_broker_id == broker_id), None)
 
     def active(self, engine: str | None = None) -> list[Trade]:
         return [t for t in self.trades.values() if t.active and (engine is None or t.engine == engine)]
@@ -455,10 +460,19 @@ class OMS:
         its stop again until the cancel is taken as lost (`_cancel_overdue`)."""
         return broker_id in self.s.cancel_asked
 
+    def _still_asks(self, t: Trade) -> None:
+        """An exit asked again was held from its stop's cancel only by the rate budget (its position read found
+        no call): the wait of a cancel already out starts again (`_cancel_overdue`). An exit that reaches the
+        cancel asks it again itself. One stopped for any other reason (a halt, no price, a read that failed at
+        the broker, lots the account does not show) starts nothing again: the cancel is taken as lost in its
+        time, and what the trade holds goes back."""
+        if t.stop_broker_id and self._cancel_asked(t.stop_broker_id):
+            self._asked_at.pop(t.stop_broker_id, None)
+
     def _cancel_overdue(self, broker_id: str) -> bool:
         """The stop's cancel was asked CANCEL_OVERDUE_S ago or more and has not been asked again since. Counted
-        from the poll that first saw the ask; every new ask starts the wait again, and so does an exit that is
-        asked again while the cancel is out (`_exit`): a cancel is never taken as lost while an exit still asks."""
+        from the poll that first saw the ask; every new ask starts the wait again, and so does an exit asked again
+        that is held from the cancel by the rate budget alone (`_still_asks`)."""
         if broker_id not in self.s.cancel_asked:
             return False
         asks, now = self.s.cancel_asks.get(broker_id, 0), self.now()
@@ -623,10 +637,6 @@ class OMS:
         if t.sell_blocked:
             self.note(t, "SELL_BLOCKED")
             return False
-        if t.stop_broker_id and self._cancel_asked(t.stop_broker_id):
-            # an exit asked again still wants that stop gone: the wait of its cancel starts again here, whether or
-            # not this ask gets as far as the cancel (with the windows full it is deferred before it does)
-            self._asked_at.pop(t.stop_broker_id, None)
         q = self._quote(t)
         if halt_unknown_ok and q is not None and q.halt_state == "unknown":
             # F1: a flatten whose 5-minute bound on an unknown halt state has run out may sell (a limit only: the
@@ -665,7 +675,9 @@ class OMS:
             return False
         try:
             pre = self.s.b.position(t.symbol)  # review B d: the account still holds the lots before the stop goes
-        except TransportError:
+        except TransportError as e:
+            if e.args[:1] == ("RATE_BUDGET",):
+                self._still_asks(t)  # the budget's own refusal: the exit would have gone on to its stop's cancel
             self.note(t, "EXIT_DEFERRED_NO_FRESH_POSITION")
             return False
         if (pre is None or pre.qty < t.held) and t.stop_broker_id:
@@ -978,7 +990,17 @@ class OMS:
             return "NOT_OPEN"
         if new_stop <= t.stop_price:
             return "STOP_NOT_RAISED"
-        if not self._cancel_stop(t):
+        # P-BUD: the stop is cancelled only with its cancel, the read that learns it landed and the new stop held
+        # (as a resize does). Without them it is not touched: it rests on at its old price, and the engine asks again.
+        stop_id, had = t.stop_broker_id, self.s.holding(t.trade_id)
+        if stop_id and not self._cancel_asked(stop_id) and not self.s.reserve(t.trade_id, RESIZE_CALLS):
+            self.note(t, "STOP_MOVE_DEFERRED_BUDGET", new_stop)
+            return "STOP_MOVE_DEFERRED"
+        with self.s.spending(t.trade_id, RESIZE_CALLS):  # the read before the cancel never uses those three
+            cancelled = self._cancel_stop(t)
+        if not cancelled and not had and not self._cancel_asked(stop_id):
+            self.s.release(t.trade_id)  # no cancel went out: the stop rests on, and what was held goes back
+        if not cancelled:
             t.stop_deferred = max(new_stop, t.stop_deferred or Decimal(0))
             self.note(t, "STOP_MOVE_DEFERRED", new_stop)
             return "STOP_MOVE_DEFERRED"

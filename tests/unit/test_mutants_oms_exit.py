@@ -38,13 +38,14 @@ class Budget:
         return n <= self.cap
 
     def reserve(self, key: str, n: int) -> bool:
+        self.holds = max(getattr(self, "holds", 0), n)
         return True
 
     def held(self, key: str) -> int:
-        return 0
+        return int(getattr(self, "holds", 0))  # what `reserve` answered yes to is held, as the real budget's is
 
     def release(self, key: str) -> None:
-        return None
+        self.holds = 0
 
     def spending(self, key: str, reads_keep: int) -> AbstractContextManager[None]:
         return nullcontext()

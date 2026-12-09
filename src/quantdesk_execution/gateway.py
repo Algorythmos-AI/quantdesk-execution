@@ -1055,7 +1055,9 @@ class Gateway:
         tried again on every poll for DNE_RETRY_WINDOW_S; the sweep is done for the day only once a read succeeded,
         or when the window ran out (then DNE_SWEEP_FAILED is paged). The window runs on the monotonic clock: a wall
         clock set back or forward after the first try neither puts the page off nor ends the tries early, and a
-        wall clock set back to before that first try does not stop the tries it began."""
+        wall clock set back to before that first try does not stop the tries it began. The time of day itself (14:55)
+        is read on the wall clock: one set forward begins the sweep that much early, by no more than the skew from the
+        broker's clock that the poll allows before it disarms (CLOCK_SKEW)."""
         close, day = self._close_at(), self.ny_date()
         if close is None or self._dne_done == day:
             return
@@ -1489,6 +1491,8 @@ class Gateway:
                 return Result("accepted" if not code else "refused", [code] if code else [])
             if intent["reason_code"] == "DNE_EXPIRY" and t.option:
                 self._dne_now(t.symbol)
+            # no writer's right, no sell: refused with the lease's code, which the engine re-posts (RETRY_ON_REPOST)
+            self.lease.assert_may_reduce()
             if intent["kind"] == "flatten":
                 done = self.oms.flatten(t, intent["reason_code"], self.positions, self.open_orders, requester=iid)
             else:

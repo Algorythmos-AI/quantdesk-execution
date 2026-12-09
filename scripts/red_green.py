@@ -6256,6 +6256,205 @@ BREAKS += [
             "        if not t.exit_hold_stop and not self.s.reserve(t.trade_id, need):",
         ),
     ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_stop_is_moved_only_with_its_cancel_the_read_and_the_new_stop_held[0]",
+        "oms/manager.py",
+        "a stop is moved without holding its cancel, the read and the new stop first",
+        (
+            "        if stop_id and not self._cancel_asked(stop_id) and not self.s.reserve(t.trade_id, RESIZE_CALLS):\n",
+            "        if False:\n",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_stop_is_moved_only_with_its_cancel_the_read_and_the_new_stop_held[6]",
+        "oms/manager.py",
+        "a stop is moved without holding its cancel, the read and the new stop first",
+        (
+            "        if stop_id and not self._cancel_asked(stop_id) and not self.s.reserve(t.trade_id, RESIZE_CALLS):\n",
+            "        if False:\n",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_stop_is_moved_only_with_its_cancel_the_read_and_the_new_stop_held[3]",
+        "oms/manager.py",
+        "a move that sent no cancel keeps the calls it held",
+        ("        if not cancelled and not had and not self._cancel_asked(stop_id):\n", "        if False:\n"),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_move_s_cancel_goes_out_on_a_call_the_trade_holds_when_the_windows_fill_after_its_read",
+        "oms/manager.py",
+        "the stop's cancel in a move is not made on the calls the trade holds",
+        (
+            "        with self.s.spending(t.trade_id, RESIZE_CALLS):  # the read before the cancel never uses those three\n",
+            "        with contextlib.nullcontext():\n",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_no_stop_of_a_trade_is_cancelled_unless_the_trade_holds_the_calls_that_rest_it_again[0-False]",
+        "oms/sender.py",
+        "the sender cancels a trade's stop with nothing held",
+        ("        return int(budget.held(owner)) >= RESIZE_CALLS\n", "        return True\n"),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_no_stop_of_a_trade_is_cancelled_unless_the_trade_holds_the_calls_that_rest_it_again[2-False]",
+        "oms/sender.py",
+        "the sender cancels a trade's stop with one call short of the three",
+        (
+            "        return int(budget.held(owner)) >= RESIZE_CALLS\n",
+            "        return int(budget.held(owner)) >= RESIZE_CALLS - 1\n",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_no_stop_of_a_trade_is_cancelled_unless_the_trade_holds_the_calls_that_rest_it_again[3-True]",
+        "oms/sender.py",
+        "the sender holds back a stop whose trade holds exactly the three",
+        (
+            "        return int(budget.held(owner)) >= RESIZE_CALLS\n",
+            "        return int(budget.held(owner)) > RESIZE_CALLS\n",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_no_stop_of_a_trade_is_cancelled_unless_the_trade_holds_the_calls_that_rest_it_again[3-True]",
+        "oms/sender.py",
+        "a stop whose cancel is already out is held back when asked again",
+        (
+            "        if budget is None or owner is None or broker_id in self.cancel_asked:\n",
+            "        if budget is None or owner is None:\n",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_no_stop_of_a_trade_is_cancelled_unless_the_trade_holds_the_calls_that_rest_it_again[0-False]",
+        "oms/manager.py",
+        "a closed trade still counts as the owner of its old stop",
+        ("if t.active and t.stop_broker_id == broker_id), None)", "if t.stop_broker_id == broker_id), None)"),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_trade_s_stop_beyond_the_position_is_cancelled_only_with_its_calls_held[5-True]",
+        "reconcile/poll.py",
+        "reconcile cancels a trade's stop without holding the calls that rest it again",
+        ("            if owner is not None and not oms.s.reserve(owner, RESIZE_CALLS):\n", "            if False:\n"),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_trade_s_stop_beyond_the_position_is_cancelled_only_with_its_calls_held[5-False]",
+        "reconcile/poll.py",
+        "a cancel reconcile could not send keeps the calls held for it",
+        (
+            "            elif owner is not None and not had and o.id not in oms.s.cancel_asked:\n",
+            "            elif False:\n",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_trade_s_stop_beyond_the_position_is_cancelled_only_with_its_calls_held[5-True]",
+        "reconcile/poll.py",
+        "reconcile's cancel of a trade's stop is not made on the calls the trade holds",
+        (
+            "            with oms.s.spending(owner, RESIZE_CALLS) if owner is not None else nullcontext():\n",
+            "            with nullcontext():\n",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_an_exit_that_cannot_go_on_does_not_keep_a_lost_cancel_waiting_or_its_calls_held[halt]",
+        "oms/manager.py",
+        "an exit asked into a halt starts the wait of a lost cancel again at every poll",
+        (
+            "        q = self._quote(t)\n        if halt_unknown_ok and q is not None",
+            "        self._still_asks(t)\n        q = self._quote(t)\n        if halt_unknown_ok and q is not None",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_an_exit_that_cannot_go_on_does_not_keep_a_lost_cancel_waiting_or_its_calls_held[read]",
+        "oms/manager.py",
+        "a position read that failed at the broker starts the wait of a lost cancel again",
+        ('            if e.args[:1] == ("RATE_BUDGET",):\n', "            if True:\n"),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_an_exit_that_cannot_go_on_does_not_keep_a_lost_cancel_waiting_or_its_calls_held[shortfall]",
+        "oms/manager.py",
+        "an exit for lots the account does not show starts the wait of a lost cancel again",
+        (
+            '            self._tpage(t, "EXIT_POSITION_SHORTFALL")\n            self.note(t, "EXIT_POSITION_SHORTFALL")\n            return False\n        stop_id = t.stop_broker_id\n',
+            '            self._still_asks(t)\n            self._tpage(t, "EXIT_POSITION_SHORTFALL")\n            self.note(t, "EXIT_POSITION_SHORTFALL")\n            return False\n        stop_id = t.stop_broker_id\n',
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_cancel_is_not_taken_as_lost_while_the_exit_still_asks_and_its_repeats_are_refused[90]",
+        "oms/manager.py",
+        "an exit held from its cancel by the rate budget does not start the cancel's wait again",
+        ('            if e.args[:1] == ("RATE_BUDGET",):\n', "            if False:\n"),
+    ),
+    b(
+        "P-FRZ",
+        "unit/test_pre_freeze.py::test_frz_an_exit_with_the_lease_store_down_and_the_lease_not_renewed_is_refused_for_the_engine_to_post_again[True]",
+        "gateway.py",
+        "an exit with no lease held is answered accepted with the lots still held",
+        (
+            '            self.lease.assert_may_reduce()\n            if intent["kind"] == "flatten":\n',
+            '            if intent["kind"] == "flatten":\n',
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_reconcile_gives_back_only_calls_it_held_itself_for_a_cancel_that_was_not_asked[refused]",
+        "reconcile/poll.py",
+        "reconcile gives back calls the trade held before it",
+        (
+            "            elif owner is not None and not had and o.id not in oms.s.cancel_asked:\n",
+            "            elif owner is not None and o.id not in oms.s.cancel_asked:\n",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_reconcile_gives_back_only_calls_it_held_itself_for_a_cancel_that_was_not_asked[lost]",
+        "reconcile/poll.py",
+        "reconcile gives back the calls held for a cancel whose answer was lost",
+        (
+            "            elif owner is not None and not had and o.id not in oms.s.cancel_asked:\n",
+            "            elif owner is not None and not had:\n",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_move_that_sent_no_cancel_gives_back_only_the_calls_it_held_itself[0]",
+        "oms/manager.py",
+        "a move that sent no cancel keeps the calls it held",
+        ("        if not cancelled and not had and not self._cancel_asked(stop_id):\n", "        if False:\n"),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_move_that_sent_no_cancel_gives_back_only_the_calls_it_held_itself[4]",
+        "oms/manager.py",
+        "a move that sent no cancel gives back calls the trade held before it",
+        (
+            "        if not cancelled and not had and not self._cancel_asked(stop_id):\n",
+            "        if not cancelled and not self._cancel_asked(stop_id):\n",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_stop_is_moved_only_with_its_cancel_the_read_and_the_new_stop_held[6]",
+        "oms/manager.py",
+        "a move gives back the calls held for a cancel that is out",
+        (
+            "        if not cancelled and not had and not self._cancel_asked(stop_id):\n",
+            "        if not cancelled and not had:\n",
+        ),
+    ),
 ]
 
 
