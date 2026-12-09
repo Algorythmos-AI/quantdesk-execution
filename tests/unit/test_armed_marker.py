@@ -100,8 +100,8 @@ def test_e5_a_restore_that_passes_keeps_the_marker_on_and_an_armed_gateway_keeps
     r = _left_armed(tmp_path)
     r.restart()
     r.beat()
-    r.gw.poll()  # the first poll has no reconciled view yet: the restore waits, and so does the marker
-    assert not r.gw.armed() and r.gw.arm_refused == ["RECONCILE_UNCLEAN"] and not (r.data / "armed").exists()
+    r.gw.poll()  # the first poll has no reconciled view yet: the restore waits, and the marker stays on for it
+    assert not r.gw.armed() and r.gw.arm_refused == ["RECONCILE_UNCLEAN"] and (r.data / "armed").exists()
     for _ in range(3):
         r.beat()
         r.gw.poll()
@@ -170,3 +170,70 @@ def test_e5_an_armed_gateway_whose_marker_is_missing_writes_it_again_and_does_no
     r.beat()
     r.gw.poll()
     assert (r.data / "armed").read_text(encoding="utf-8") == "as written at the arming\n"
+
+
+def test_e5_a_restore_that_waits_for_the_first_reconcile_keeps_the_marker_only_for_the_journal_s_own_arming(
+    tmp_path: Path,
+) -> None:
+    r = _left_armed(tmp_path)
+    r.restart()
+    r.arm_record = r.arm_doc(per_trade_max_loss_usd=150)  # another record: a new arming, not a restore
+    r.gw.poll()
+    assert not r.gw.armed() and r.gw.arm_refused == ["RECONCILE_UNCLEAN"] and not (r.data / "armed").exists()
+
+
+def test_e5_a_restore_that_waited_and_whose_arming_is_then_withdrawn_loses_the_marker(tmp_path: Path) -> None:
+    r = _left_armed(tmp_path)
+    kept = r.arm_record
+    r.restart()
+    r.gw.reconcile_clean = False
+    r.gw.poll()
+    assert (r.data / "armed").exists() and r.gw.arm_refused == ["RECONCILE_UNCLEAN"]
+    r.arm_record = None  # the refusal noted at the last poll says nothing about this one
+    r.gw.poll()
+    assert not r.gw.armed() and not (r.data / "armed").exists()
+    r.arm_record = kept
+    r.arm_down = True  # and a source that cannot be read is no pending restore either
+    (r.data / "armed").write_text("left behind\n", encoding="utf-8")
+    r.gw.poll()
+    assert not r.gw.armed() and not (r.data / "armed").exists()
+
+
+def test_e5_a_marker_left_from_before_a_restart_stays_while_a_trade_is_open(tmp_path: Path) -> None:
+    r = _left_armed(tmp_path)
+    r.entered()
+    r.arm_record = None  # the owner disarmed while the gateway was down, with the position still held
+    r.restart()
+    for _ in range(3):
+        r.beat()
+        r.gw.poll()
+        assert not r.gw.armed() and r.gw.oms.active() and (r.data / "armed").exists()
+    for x in r.gw.oms.active():
+        x.state = "closed"
+    r.gw.poll()
+    assert not r.gw.oms.active() and not (r.data / "armed").exists()  # flat and unarmed: gone
+
+
+@pytest.mark.parametrize("how", ["lease", "read_only"])
+def test_e5_a_second_gateway_that_disarms_never_takes_the_serving_one_s_marker(tmp_path: Path, how: str) -> None:
+    r = _left_armed(tmp_path)
+    r.restart()
+    if how == "lease":
+        r.lease_store.rows["live-main"] = ["execution-2", 7, r.clock() + dt.timedelta(minutes=5)]
+        r.gw.lease.acquire()
+        assert not r.gw.lease.ok()
+    else:
+        r.gw.j.read_only = True
+    r.gw.disarm("CONTRACT_MISMATCH")
+    assert "CONTRACT_MISMATCH" in r.gw.disarmed and (r.data / "armed").exists()
+    r.gw._marker(False)  # whichever caller: the expiry, an arming withdrawn, a restore with its disarms
+    assert (r.data / "armed").exists()
+    (r.data / "armed").unlink()
+    r.gw._marker(True)  # nor does it write one
+    assert not (r.data / "armed").exists()
+
+
+def test_e5_the_gateway_that_holds_the_lease_takes_the_marker_away_when_it_disarms(tmp_path: Path) -> None:
+    r = _left_armed(tmp_path)
+    r.gw.disarm("LATCH")
+    assert not r.gw.armed() and not (r.data / "armed").exists()

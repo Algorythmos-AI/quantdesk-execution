@@ -395,8 +395,8 @@ file, not src/, so `scripts/red_green.py` cannot break it: it was shown red by h
 
 ## E5
 
-The armed marker says what `Gateway.armed()` says: a marker left by a process that ended while armed is taken
-away at the first poll that leaves the gateway unarmed, by the process that holds the lease and writes the journal
+The armed marker says what `Gateway.armed()` says: the armed marker is on while the gateway is armed, while a restore waits for the first reconcile and while a
+trade is open, and off otherwise; only the process that holds the lease and writes the journal writes or removes it
 (unit/test_armed_marker.py).
 
 - `test_e5_a_marker_left_from_before_a_restart_is_gone_after_one_poll_when_the_arm_source_has_no_arming`
@@ -411,6 +411,11 @@ away at the first poll that leaves the gateway unarmed, by the process that hold
 - `test_e5_a_gateway_that_does_not_hold_the_lease_never_takes_the_marker_away`
 - `test_e5_a_gateway_on_a_read_only_journal_never_takes_the_marker_away`
 - `test_e5_an_armed_gateway_whose_marker_is_missing_writes_it_again_and_does_not_rewrite_one_that_is_there`
+- `test_e5_a_restore_that_waits_for_the_first_reconcile_keeps_the_marker_only_for_the_journal_s_own_arming`
+- `test_e5_a_restore_that_waited_and_whose_arming_is_then_withdrawn_loses_the_marker`
+- `test_e5_a_marker_left_from_before_a_restart_stays_while_a_trade_is_open`
+- `test_e5_a_second_gateway_that_disarms_never_takes_the_serving_one_s_marker`
+- `test_e5_the_gateway_that_holds_the_lease_takes_the_marker_away_when_it_disarms`
 
 ## Interfaces and the rest
 

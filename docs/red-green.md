@@ -81,7 +81,27 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | E3 | `test_e3_one_poll_reads_open_orders_and_positions_once_and_looks_up_nothing_unchanged` | orders and positions read twice (`gateway.py`) | yes | yes |
 | E3 | `test_e3_a_poll_whose_view_fails_still_runs_the_kill_and_protective_paths` | a failed view skips the kill (`gateway.py`) | yes | yes |
 | E4 | `test_e4_an_excess_sell_seen_on_one_read_only_is_never_cancelled` | excess on one read (`gateway.py`) | yes | yes |
-| E5 | `test_e5_an_entry_answered_429_that_was_placed_is_found_and_protected` | a 429 is a refusal (`oms/sender.py`) | yes | yes |
+| E5 | `test_e5_a_marker_left_from_before_a_restart_is_gone_after_one_poll_when_the_arm_source_has_no_arming` | a poll that leaves the gateway unarmed leaves the armed marker as it found it (`gateway.py`) | yes | yes |
+| E5 | `test_e5_a_marker_with_no_gateway_behind_it_at_all_is_gone_after_one_poll` | a poll that leaves the gateway unarmed leaves the armed marker as it found it (`gateway.py`) | yes | yes |
+| E5 | `test_e5_a_marker_left_from_before_a_restart_is_gone_after_one_poll_when_the_arm_source_is_unreachable` | a poll that leaves the gateway unarmed leaves the armed marker as it found it (`gateway.py`) | yes | yes |
+| E5 | `test_e5_a_marker_left_from_before_a_restart_is_gone_after_one_poll_when_the_arm_record_is_invalid` | a poll that leaves the gateway unarmed leaves the armed marker as it found it (`gateway.py`) | yes | yes |
+| E5 | `test_e5_a_marker_left_from_before_a_restart_is_gone_after_one_poll_when_the_pre_arm_checks_refuse_the_restore` | a poll that leaves the gateway unarmed leaves the armed marker as it found it (`gateway.py`) | yes | yes |
+| E5 | `test_e5_a_new_arming_the_pre_arm_checks_refuse_leaves_no_marker` | a poll that leaves the gateway unarmed leaves the armed marker as it found it (`gateway.py`) | yes | yes |
+| E5 | `test_e5_an_arming_that_ends_at_its_expiry_takes_the_marker_with_it` | a poll that leaves the gateway unarmed leaves the armed marker as it found it (`gateway.py`) | yes | yes |
+| E5 | `test_e5_a_restore_that_passes_keeps_the_marker_on_and_an_armed_gateway_keeps_it_poll_after_poll` | the marker is taken away while a restore waits for the first reconcile (`gateway.py`) | yes | yes |
+| E5 | `test_e5_a_restore_that_passes_keeps_the_marker_on_and_an_armed_gateway_keeps_it_poll_after_poll` | the marker is taken away at every poll, armed or not (`gateway.py`) | yes | yes |
+| E5 | `test_e5_a_restore_that_waits_for_the_first_reconcile_keeps_the_marker_only_for_the_journal_s_own_arming` | any arming refused for an unreconciled view keeps the marker (`gateway.py`) | yes | yes |
+| E5 | `test_e5_a_restore_that_waited_and_whose_arming_is_then_withdrawn_loses_the_marker` | a refusal noted at an earlier poll keeps the marker after the arming is withdrawn (`gateway.py`) | yes | yes |
+| E5 | `test_e5_a_restore_that_waited_and_whose_arming_is_then_withdrawn_loses_the_marker` | what the source served is remembered from an earlier poll (`gateway.py`) | yes | yes |
+| E5 | `test_e5_a_marker_left_from_before_a_restart_is_gone_after_one_poll_when_the_pre_arm_checks_refuse_the_restore` | a restore refused for any reason keeps the marker (`gateway.py`) | yes | yes |
+| E5 | `test_e5_a_marker_left_from_before_a_restart_stays_while_a_trade_is_open` | the marker is taken away with a trade open (`gateway.py`) | yes | yes |
+| E5 | `test_e5_a_gateway_that_does_not_hold_the_lease_never_takes_the_marker_away` | a gateway without the lease takes the marker away (`gateway.py`) | yes | yes |
+| E5 | `test_e5_a_gateway_on_a_read_only_journal_never_takes_the_marker_away` | a gateway on a read-only journal takes the marker away (`gateway.py`) | yes | yes |
+| E5 | `test_e5_a_second_gateway_that_disarms_never_takes_the_serving_one_s_marker` | the marker writer has no guard of its own (`gateway.py`) | yes | yes |
+| E5 | `test_e5_the_gateway_that_holds_the_lease_takes_the_marker_away_when_it_disarms` | the marker writer never writes or removes (`gateway.py`) | yes | yes |
+| E5 | `test_e5_an_armed_gateway_whose_marker_is_missing_writes_it_again_and_does_not_rewrite_one_that_is_there` | an armed gateway does not write a missing marker again (`gateway.py`) | yes | yes |
+| E5 | `test_e5_an_armed_gateway_whose_marker_is_missing_writes_it_again_and_does_not_rewrite_one_that_is_there` | an armed gateway rewrites its marker at every poll (`gateway.py`) | yes | yes |
+| E5 | `test_e5_a_restore_with_the_session_s_disarm_leaves_no_marker` | an arming restored with its disarms writes the marker (`gateway.py`) | yes | yes |
 | E6 | `test_e6_a_flatten_without_market_data_pages_at_once_and_closes_on_the_broker_mark_after_5_minutes` | the deferral has no bound (`oms/manager.py`) | yes | yes |
 | E6 | `test_e6_a_positive_halt_is_waited_out_whatever_the_time` | a halt is sold into (`oms/manager.py`) | yes | yes |
 | E7 | `test_e7_the_opening_minute_guard_is_wired_in_every_gateway` | the guard not wired (`gateway.py`) | yes | yes |
@@ -121,8 +141,6 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | A3 | `test_a3_protect_at_an_unchanged_level_is_already_protected` | an unchanged protect refused (`gateway.py`) | yes | yes |
 | A4 | `test_a4_an_exit_with_reason_dne_expiry_sends_do_not_exercise` | DNE_EXPIRY ignored (`gateway.py`) | yes | yes |
 | A5 | `test_a5_kill_state_is_an_integer` | kill_state null (`gateway.py`) | yes | yes |
-| E5 | `test_e5_an_entry_refused_403_but_placed_is_resolved_by_id_and_the_engine_hears_503_until_known` | a 403 entry is final (`oms/sender.py`) | yes | yes |
-| E5 | `test_e5_a_lookup_that_finds_other_terms_is_not_evidence` | other terms taken as ours (`oms/sender.py`) | yes | yes |
 | B-b | `test_bb_no_market_order_while_the_halt_state_is_only_unknown` | unknown halt treated as trading (`oms/manager.py`) | yes | yes |
 | B-b | `test_bb_repeated_sell_refusals_page_once_and_stop` | refusals loop (`oms/manager.py`) | yes | yes |
 | B-c | `test_bc_the_close_only_window_ends_10_s_before_the_row_can_be_taken` | no margin (`lease/lease.py`) | yes | yes |
@@ -179,20 +197,6 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | SLO | `test_slo_a_session_with_fills_publishes_non_null_slos_and_an_untouched_engine_stays_null` | the entry's quote age is not kept (`gateway.py`) | yes | yes |
 | SLO | `test_slo_the_ack_time_survives_a_restart` | the ack time is lost on a restart (`outbox/store.py`) | yes | yes |
 | CANARY | `test_canary_arming_values_accept_the_one_contract_entry` | one symbol may hold less than half of max gross (`risk/limits.py`) | yes | yes |
-| E5 | `test_e5_a_marker_left_from_before_a_restart_is_gone_after_one_poll_when_the_arm_source_has_no_arming` | a poll that leaves the gateway unarmed leaves the armed marker as it found it (`gateway.py`) | yes | yes |
-| E5 | `test_e5_a_marker_with_no_gateway_behind_it_at_all_is_gone_after_one_poll` | a poll that leaves the gateway unarmed leaves the armed marker as it found it (`gateway.py`) | yes | yes |
-| E5 | `test_e5_a_marker_left_from_before_a_restart_is_gone_after_one_poll_when_the_arm_source_is_unreachable` | a poll that leaves the gateway unarmed leaves the armed marker as it found it (`gateway.py`) | yes | yes |
-| E5 | `test_e5_a_marker_left_from_before_a_restart_is_gone_after_one_poll_when_the_arm_record_is_invalid` | a poll that leaves the gateway unarmed leaves the armed marker as it found it (`gateway.py`) | yes | yes |
-| E5 | `test_e5_a_marker_left_from_before_a_restart_is_gone_after_one_poll_when_the_pre_arm_checks_refuse_the_restore` | a poll that leaves the gateway unarmed leaves the armed marker as it found it (`gateway.py`) | yes | yes |
-| E5 | `test_e5_a_new_arming_the_pre_arm_checks_refuse_leaves_no_marker` | a poll that leaves the gateway unarmed leaves the armed marker as it found it (`gateway.py`) | yes | yes |
-| E5 | `test_e5_a_restore_that_passes_keeps_the_marker_on_and_an_armed_gateway_keeps_it_poll_after_poll` | a poll that leaves the gateway unarmed leaves the armed marker as it found it (`gateway.py`) | yes | yes |
-| E5 | `test_e5_an_arming_that_ends_at_its_expiry_takes_the_marker_with_it` | a poll that leaves the gateway unarmed leaves the armed marker as it found it (`gateway.py`) | yes | yes |
-| E5 | `test_e5_a_restore_that_passes_keeps_the_marker_on_and_an_armed_gateway_keeps_it_poll_after_poll` | the marker is taken away at every poll, armed or not (`gateway.py`) | yes | yes |
-| E5 | `test_e5_a_gateway_that_does_not_hold_the_lease_never_takes_the_marker_away` | a gateway without the lease takes the marker away (`gateway.py`) | yes | yes |
-| E5 | `test_e5_a_gateway_on_a_read_only_journal_never_takes_the_marker_away` | a gateway on a read-only journal takes the marker away (`gateway.py`) | yes | yes |
-| E5 | `test_e5_an_armed_gateway_whose_marker_is_missing_writes_it_again_and_does_not_rewrite_one_that_is_there` | an armed gateway does not write a missing marker again (`gateway.py`) | yes | yes |
-| E5 | `test_e5_an_armed_gateway_whose_marker_is_missing_writes_it_again_and_does_not_rewrite_one_that_is_there` | an armed gateway rewrites its marker at every poll (`gateway.py`) | yes | yes |
-| E5 | `test_e5_a_restore_with_the_session_s_disarm_leaves_no_marker` | an arming restored with its disarms writes the marker (`gateway.py`) | yes | yes |
 | MARGIN | `test_margin_deficit_reserves_working_entries_so_two_back_to_back_entries_cannot_both_pass` | working entries are not reserved (`gateway.py`) | yes | yes |
 | MARGIN | `test_margin_deficit_never_blocks_an_exit` | an exit is refused as if margin-checked (`oms/manager.py`) | yes | yes |
 | ACCT_FIELDS | `test_account_fields_prints_the_six_margin_fields_as_numbers_only` | an unreadable account reported as done (`jobs.py`) | yes | yes |
