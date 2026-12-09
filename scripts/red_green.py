@@ -7369,7 +7369,7 @@ BREAKS += [
     ),
     b(
         "P-PAGE",
-        "chaos/test_chaos_pages.py::test_chaos_pages_a_lease_lost_again_within_thirty_minutes_is_paged_only_once_it_has_lasted_a_minute[29-False]",
+        "chaos/test_chaos_pages.py::test_chaos_pages_a_lease_lost_again_within_thirty_minutes_is_paged_only_once_it_has_lasted_thirty_seconds[14-False]",
         "gateway.py",
         "a condition back within thirty minutes of its resolve is paged at once",
         (
@@ -7379,7 +7379,7 @@ BREAKS += [
     ),
     b(
         "P-PAGE",
-        "chaos/test_chaos_pages.py::test_chaos_pages_a_lease_lost_again_within_thirty_minutes_is_paged_only_once_it_has_lasted_a_minute[29-False]",
+        "chaos/test_chaos_pages.py::test_chaos_pages_a_lease_lost_again_within_thirty_minutes_is_paged_only_once_it_has_lasted_thirty_seconds[14-False]",
         "gateway.py",
         "the time of a resolve is not kept",
         (
@@ -7389,7 +7389,7 @@ BREAKS += [
     ),
     b(
         "P-PAGE",
-        "chaos/test_chaos_pages.py::test_chaos_pages_a_lease_lost_again_within_thirty_minutes_is_paged_only_once_it_has_lasted_a_minute[29-False]",
+        "chaos/test_chaos_pages.py::test_chaos_pages_a_lease_lost_again_within_thirty_minutes_is_paged_only_once_it_has_lasted_thirty_seconds[14-False]",
         "gateway.py",
         "a condition that was held back and never paged is resolved",
         (
@@ -7399,27 +7399,27 @@ BREAKS += [
     ),
     b(
         "P-PAGE",
-        "chaos/test_chaos_pages.py::test_chaos_pages_a_lease_lost_again_within_thirty_minutes_is_paged_only_once_it_has_lasted_a_minute[30-True]",
+        "chaos/test_chaos_pages.py::test_chaos_pages_a_lease_lost_again_within_thirty_minutes_is_paged_only_once_it_has_lasted_thirty_seconds[15-True]",
         "gateway.py",
         "a condition that came back is never paged while the quiet time runs",
         (
-            "            if 0 <= now - since < REPAGE_AFTER_S:\n",
+            "            if 0 <= now - since < REPAGE_AFTER_S[code]:\n",
             "            if True:\n",
         ),
     ),
     b(
         "P-PAGE",
-        "chaos/test_chaos_pages.py::test_chaos_pages_a_lease_lost_again_within_thirty_minutes_is_paged_only_once_it_has_lasted_a_minute[30-True]",
+        "chaos/test_chaos_pages.py::test_chaos_pages_a_lease_lost_again_within_thirty_minutes_is_paged_only_once_it_has_lasted_thirty_seconds[15-True]",
         "gateway.py",
-        "a condition that has been back for sixty seconds exactly is still held",
+        "a lost lease that has been back for thirty seconds exactly is still held",
         (
-            "            if 0 <= now - since < REPAGE_AFTER_S:\n",
-            "            if 0 <= now - since <= REPAGE_AFTER_S:\n",
+            "            if 0 <= now - since < REPAGE_AFTER_S[code]:\n",
+            "            if 0 <= now - since <= REPAGE_AFTER_S[code]:\n",
         ),
     ),
     b(
         "P-PAGE",
-        "chaos/test_chaos_pages.py::test_chaos_pages_a_lease_lost_again_within_thirty_minutes_is_paged_only_once_it_has_lasted_a_minute[30-True]",
+        "chaos/test_chaos_pages.py::test_chaos_pages_a_lease_lost_again_within_thirty_minutes_is_paged_only_once_it_has_lasted_thirty_seconds[15-True]",
         "gateway.py",
         "a page held back is not said",
         (
@@ -7505,6 +7505,36 @@ BREAKS += [
         (
             "{'no longer applies' if lapsed else 'cleared'}",
             "{'cleared'}",
+        ),
+    ),
+    b(
+        "P-PAGE",
+        "chaos/test_chaos_pages.py::test_chaos_pages_a_lease_lost_again_within_thirty_minutes_is_paged_only_once_it_has_lasted_thirty_seconds[15-True]",
+        "gateway.py",
+        "a lost lease that is back is held for sixty seconds",
+        (
+            'REPAGE_AFTER_S: Final = {"LEASE_LOST": 30.0,',
+            'REPAGE_AFTER_S: Final = {"LEASE_LOST": 60.0,',
+        ),
+    ),
+    b(
+        "P-PAGE",
+        "chaos/test_chaos_pages.py::test_chaos_pages_rate_limited_stops_back_within_thirty_minutes_are_paged_only_once_they_have_lasted_a_minute[30-False]",
+        "gateway.py",
+        "rate-limited stops that are back are held for thirty seconds only",
+        (
+            '"BROKER_RATE_LIMITED": 60.0}',
+            '"BROKER_RATE_LIMITED": 30.0}',
+        ),
+    ),
+    b(
+        "P-PAGE",
+        "chaos/test_chaos_pages.py::test_chaos_pages_rate_limited_stops_back_within_thirty_minutes_are_paged_only_once_they_have_lasted_a_minute[31-True]",
+        "gateway.py",
+        "rate-limited stops back for sixty seconds exactly are still held",
+        (
+            "if 0 <= now - since < REPAGE_AFTER_S[code]:",
+            "if 0 <= now - since <= REPAGE_AFTER_S[code]:",
         ),
     ),
 ]

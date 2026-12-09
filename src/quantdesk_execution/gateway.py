@@ -98,11 +98,12 @@ STREAM_DOWN_PAGE_S: Final = 300.0  # the trade stream not up for this long is pa
 DNE_RETRY_WINDOW_S: Final = sum(DNE_RETRY_S)
 # Conditions that come and go poll by poll (a renewal that fails now and then, a stop refused and then sent): resolved
 # only after CLEAR_POLLS polls in a row without them, and one that comes back within REPAGE_QUIET_S of its resolve is
-# paged again only once it has lasted REPAGE_AFTER_S.
+# paged again only once it has lasted its REPAGE_AFTER_S (a lost lease sooner: what reduces a position runs on the
+# lease last granted for under two minutes).
 DAMPED: Final = frozenset({"LEASE_LOST", "BROKER_RATE_LIMITED"})
 CLEAR_POLLS: Final = 3
 REPAGE_QUIET_S: Final = 1800.0
-REPAGE_AFTER_S: Final = 60.0
+REPAGE_AFTER_S: Final = {"LEASE_LOST": 30.0, "BROKER_RATE_LIMITED": 60.0}
 POSITION_FINDINGS = frozenset({"UNKNOWN_POSITION", "POSITION_SHORTFALL", "SHORT_POSITION"})
 
 
@@ -290,8 +291,9 @@ class Gateway:
             self.page(code)
 
     def _condition(self, code: str) -> None:
-        """A condition page: fired while the condition holds this poll, resolved by `_resolve_cleared` when it
-        stops (E2). Paged once per day while it persists."""
+        """A condition page: fired while the condition holds this poll, paged once per day while it persists, and
+        resolved by `_resolve_cleared` (E2): at the first poll without it, or for a DAMPED one after CLEAR_POLLS
+        polls in a row without it (one of those is also held back when it returns soon after, `_repage`)."""
         self._firing_now.add(code)
         if code in DAMPED and not self._repage(code):
             return
@@ -299,7 +301,7 @@ class Gateway:
 
     def _repage(self, code: str) -> bool:
         """A DAMPED condition holds this poll: may it be paged? Not while it was resolved under REPAGE_QUIET_S ago
-        and has been back for under REPAGE_AFTER_S: that is said once (`held`) and paged when it has lasted. Both
+        and has been back for under its REPAGE_AFTER_S: that is said once (`held`) and paged when it has lasted. Both
         on the monotonic clock; a time that reads as negative holds nothing back."""
         self._episode.add(code)
         self._clear.pop(code, None)
@@ -313,7 +315,7 @@ class Gateway:
                 if self.held is not None:
                     self.held(code)
                 return False
-            if 0 <= now - since < REPAGE_AFTER_S:
+            if 0 <= now - since < REPAGE_AFTER_S[code]:
                 return False
         return True
 
@@ -935,13 +937,14 @@ class Gateway:
             self.oms.stop_rate_limited &= {t.trade_id for t in self.oms.active()}
             if self.oms.stop_rate_limited:
                 # one page while the last send of any open trade's stop was refused for the rate limit, whatever
-                # the number of trades; resolved when none is (the stop was sent, or rests); a later episode is
-                # paged again. A poll that could send nothing (no view, a failed read) ends nothing.
+                # the number of trades; resolved after CLEAR_POLLS polls in which none is (the stop was sent, or
+                # rests); a later episode is paged again, at once or (soon after) when it has lasted (DAMPED). A
+                # poll that could send nothing (no view, a failed read) ends nothing.
                 self._condition("BROKER_RATE_LIMITED")
             if not lease_ok and (self.arming is not None or self.oms.active()):
-                # a condition: paged once while the lease cannot be renewed, resolved when it is held again, and
-                # paged again by a later loss the same day. With trades open too, armed or not: past the lease's
-                # life nothing can be reduced
+                # a condition: paged once while the lease cannot be renewed, resolved after CLEAR_POLLS renewals
+                # in a row, and paged again by a later loss, at once or (soon after) when it has lasted (DAMPED).
+                # With trades open too, armed or not: past the lease's life nothing can be reduced
                 self._condition("LEASE_LOST")
             elif not lease_ok and "LEASE_LOST" in self._episode:
                 # still not renewed, with no arming and nothing open: it did not clear, it stopped mattering

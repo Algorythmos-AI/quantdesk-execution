@@ -534,12 +534,12 @@ def test_chaos_pages_rate_limited_stops_that_come_and_go_every_other_poll_are_on
     assert resolved.count("BROKER_RATE_LIMITED") == 1 and r.pages.count("BROKER_RATE_LIMITED") == 1
 
 
-@pytest.mark.parametrize(("down_polls", "paged"), [(29, False), (30, True)])
-def test_chaos_pages_a_lease_lost_again_within_thirty_minutes_is_paged_only_once_it_has_lasted_a_minute(
+@pytest.mark.parametrize(("down_polls", "paged"), [(14, False), (15, True)])
+def test_chaos_pages_a_lease_lost_again_within_thirty_minutes_is_paged_only_once_it_has_lasted_thirty_seconds(
     tmp_path: Path, down_polls: int, paged: bool
 ) -> None:
     """A loss resolved ten minutes ago: the next one is held back and said so once, and paged when it has lasted
-    sixty seconds (polls two seconds apart: thirty polls after its first). A page sent is resolved; a loss that
+    thirty seconds (polls two seconds apart: fifteen polls after its first). A page sent is resolved; a loss that
     ended unpaged is not."""
     r, resolved = _rig(tmp_path)
     held, _ = _signals(r)
@@ -558,6 +558,25 @@ def test_chaos_pages_a_lease_lost_again_within_thirty_minutes_is_paged_only_once
     r.lease_store.down = False
     _polls(r, 3)
     assert resolved.count("LEASE_LOST") == (2 if paged else 1) and held == ["LEASE_LOST"]
+
+
+@pytest.mark.parametrize(("refused_polls", "paged"), [(30, False), (31, True)])
+def test_chaos_pages_rate_limited_stops_back_within_thirty_minutes_are_paged_only_once_they_have_lasted_a_minute(
+    tmp_path: Path, refused_polls: int, paged: bool
+) -> None:
+    """The rate limit's own time is sixty seconds, not the lease's thirty: refused again at polls two seconds
+    apart, it is paged at the thirty-first (sixty seconds after the first) and not at the thirtieth."""
+    r, resolved = _rig(tmp_path)
+    held, _ = _signals(r)
+    r.entered()
+    r.b.cancel(r.b.resting_stops("ABC")[0].id)
+    r.b.local_budget_refusals = 1
+    _polls(r, 5)
+    assert r.pages.count("BROKER_RATE_LIMITED") == 1 and resolved.count("BROKER_RATE_LIMITED") == 1
+    r.b.cancel(r.b.resting_stops("ABC")[0].id)
+    r.b.local_budget_refusals = 10**6
+    _polls(r, refused_polls)
+    assert held == ["BROKER_RATE_LIMITED"] and r.pages.count("BROKER_RATE_LIMITED") == (2 if paged else 1)
 
 
 @pytest.mark.parametrize(("quiet", "at_once"), [(1790, False), (1800, True)])
