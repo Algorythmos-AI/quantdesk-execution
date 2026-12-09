@@ -6372,16 +6372,6 @@ BREAKS += [
         ('            if e.args[:1] == ("RATE_BUDGET",):\n', "            if False:\n"),
     ),
     b(
-        "P-FRZ",
-        "unit/test_pre_freeze.py::test_frz_an_exit_with_the_lease_store_down_and_the_lease_not_renewed_is_refused_for_the_engine_to_post_again[True]",
-        "gateway.py",
-        "an exit with no lease held is answered accepted with the lots still held",
-        (
-            '            self.lease.assert_may_reduce()\n            if intent["kind"] == "flatten":\n',
-            '            if intent["kind"] == "flatten":\n',
-        ),
-    ),
-    b(
         "P-BUD",
         "unit/test_budget_floor.py::test_pbud_reconcile_gives_back_only_calls_it_held_itself_for_a_cancel_that_was_not_asked[refused]",
         "reconcile/poll.py",
@@ -6447,6 +6437,54 @@ BREAKS += [
             "        if fresh and not (self.s.budget_room(EXIT_CALLS) and self.s.reserve(t.trade_id, RESIZE_CALLS)):\n",
             "        if fresh and not self.s.budget_room(EXIT_CALLS):\n",
         ),
+    ),
+    b(
+        "P-FRZ",
+        "unit/test_pre_freeze.py::test_frz_with_the_lease_store_down_an_exit_goes_while_the_gateway_s_own_lease_runs_and_is_refused_after[110.0-exit]",
+        "gateway.py",
+        "an exit with no lease held is answered accepted with the lots still held",
+        (
+            '            self.lease.assert_may_reduce()\n            if intent["kind"] == "flatten":\n',
+            '            if intent["kind"] == "flatten":\n',
+        ),
+    ),
+    b(
+        "P-FRZ",
+        "unit/test_pre_freeze.py::test_frz_with_the_lease_store_down_an_exit_goes_while_the_gateway_s_own_lease_runs_and_is_refused_after[2.0-exit]",
+        "lease/lease.py",
+        "a renewal the store could not be reached for ends the lease this gateway holds",
+        ("            if started >= self._held_until:\n", "            if True:\n"),
+    ),
+    b(
+        "P-FRZ",
+        "unit/test_pre_freeze.py::test_frz_with_the_lease_store_down_an_exit_goes_while_the_gateway_s_own_lease_runs_and_is_refused_after[108.0-flatten]",
+        "lease/lease.py",
+        "a renewal the store could not be reached for ends the lease this gateway holds",
+        ("            if started >= self._held_until:\n", "            if True:\n"),
+    ),
+    b(
+        "P-FRZ",
+        "unit/test_pre_freeze.py::test_frz_with_the_lease_store_down_an_exit_goes_while_the_gateway_s_own_lease_runs_and_is_refused_after[110.0-exit]",
+        "lease/lease.py",
+        "a lease that has run out with the store down is still shown as held",
+        ("            if started >= self._held_until:\n", "            if started > self._held_until:\n"),
+    ),
+    b(
+        "P-FRZ",
+        "unit/test_pre_freeze.py::test_frz_a_lease_the_store_refuses_ends_this_gateway_s_own_at_once[holder-down]",
+        "lease/lease.py",
+        "a lease the store refused still allows risk reduction while the store is down",
+        (
+            "        if h is None:\n            self.token = None\n            return False",
+            "        if h is None:\n            return False",
+        ),
+    ),
+    b(
+        "P-FRZ",
+        "unit/test_pre_freeze.py::test_frz_entries_stay_off_while_the_lease_store_cannot_be_reached",
+        "lease/lease.py",
+        "an entry is sent on a lease the store does not show",
+        ('            raise LeaseError("LEASE_STORE_UNREACHABLE") from e\n', "            return\n"),
     ),
 ]
 

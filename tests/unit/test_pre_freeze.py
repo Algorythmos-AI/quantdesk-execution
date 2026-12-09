@@ -152,32 +152,82 @@ def test_frz_a_time_since_the_first_failed_entitlement_read_that_reads_as_negati
 
 
 # ---- re-review: an exit with no writer's right is refused, not accepted -----------------------------------------------
-@pytest.mark.parametrize("renewal_failed", [False, True])
-def test_frz_an_exit_with_the_lease_store_down_and_the_lease_not_renewed_is_refused_for_the_engine_to_post_again(
-    tmp_path: Path, renewal_failed: bool
+@pytest.mark.parametrize("kind", ["exit", "flatten"])
+@pytest.mark.parametrize("down_s", [2.0, 108.0, 110.0, 300.0])
+def test_frz_with_the_lease_store_down_an_exit_goes_while_the_gateway_s_own_lease_runs_and_is_refused_after(
+    tmp_path: Path, kind: str, down_s: float
 ) -> None:
-    """The lease store is down. While this gateway's own lease still runs, an exit is carried out. Once a renewal
-    has failed the gateway holds no lease: the exit is refused with LEASE_NOT_HELD (a code the engine posts
-    again), never answered accepted with the lots still held; the stop rests on, and the exit posted again after
-    the store is back is carried out."""
+    """The lease store cannot be reached. A renewal that fails for that takes nothing from the lease this gateway
+    was last granted: until that lease has run out by its own clock, less the margin (110 s), an exit or a flatten
+    is carried out. Past it the intent is refused with LEASE_NOT_HELD (a code the engine posts again), nothing is
+    tried and the stop rests on; posted again once the store is back, it is carried out."""
     r = Rig(tmp_path)
     r.arm()
     _, t = r.entered()
     r.fill_sells_when_sleeping("ABC")
+    r.gw.poll()  # the last renewal that was granted
     r.lease_store.down = True
-    if not renewal_failed:
-        res = r.submit(r.intent("exit", qty=10, limit=19.98, stop=None))
-        assert res.status == "accepted" and res.detail["flat"] is True and t.state == "closed"
-        return
-    r.clock.sleep(2.0)
-    r.gw.poll()
-    doc = r.intent("exit", qty=10, limit=19.98, stop=None)
+    for _ in range(int(down_s / 2)):
+        r.clock.sleep(2.0)
+        r.beat()
+        r.gw.poll()
+    doc = r.intent(kind, qty=10, limit=19.98, stop=None)
     res = r.submit(doc)
+    if down_s < 110:
+        assert r.lease.token is not None  # a store that cannot be reached is not a refusal
+        assert res.status == "accepted" and res.detail["flat"] is True and t.state == "closed", (res.codes, t.notes)
+        return
     assert res.status == "refused" and res.codes == ["LEASE_NOT_HELD"], (res.status, res.codes, res.detail)
+    assert r.lease.token is None  # run out: nothing is held any more
     assert t.state == "open" and t.held == 10 and r.b.orders[t.stop_broker_id].status == "new"
     assert "EXIT_DEFERRED_STOP_UNCONFIRMED" not in [x[1] for x in t.notes]  # nothing was tried
     r.lease_store.down = False
     r.clock.sleep(2.0)
+    r.beat()
     r.gw.poll()
     again = r.submit(doc)  # the same intent, posted again
     assert again.status == "accepted" and again.detail["flat"] is True and t.state == "closed"
+
+
+@pytest.mark.parametrize(("refusal", "store_then"), [("holder", "down"), ("holder", "up"), ("lock", "up")])
+def test_frz_a_lease_the_store_refuses_ends_this_gateway_s_own_at_once(
+    tmp_path: Path, refusal: str, store_then: str
+) -> None:
+    """The store answers and does not grant the lease: that is a refusal, not a doubt, and the token is gone at
+    that renewal. With another holder in the row an exit is refused at once, whether or not the store can be read
+    afterwards. With only the account's lock not had (the row still names this gateway, unexpired, and can be
+    read), no other writer is shown and the exit goes."""
+    r = Rig(tmp_path)
+    r.arm()
+    _, t = r.entered()
+    r.gw.poll()
+    if refusal == "holder":
+        r.lease_store.rows["live-main"] = ["execution-2", 7, r.clock() + dt.timedelta(minutes=5)]
+    else:
+        r.lease_store.acquire = lambda *a, **k: None  # type: ignore[method-assign]
+    r.clock.sleep(2.0)
+    r.beat()
+    r.gw.poll()
+    assert r.lease.token is None
+    r.lease_store.down = store_then == "down"  # a store that then cannot be read restores nothing
+    r.fill_sells_when_sleeping("ABC")
+    res = r.submit(r.intent("exit", qty=10, limit=19.98, stop=None))
+    if refusal == "lock":
+        assert res.status == "accepted" and res.detail["flat"] is True and t.state == "closed"
+        return
+    assert res.status == "refused" and res.codes == ["LEASE_NOT_HELD"]
+    assert t.state == "open" and r.b.orders[t.stop_broker_id].status == "new"
+
+
+def test_frz_entries_stay_off_while_the_lease_store_cannot_be_reached(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    r.gw.poll()
+    r.lease_store.down = True
+    r.clock.sleep(2.0)
+    r.beat()
+    r.gw.poll()
+    assert r.lease.token is not None and not r.lease.ok()  # held by its own clock; not shown by the store
+    r.quotes.set("ABC", "19.99", "20.01")
+    res = r.submit(r.intent(symbol="ABC", limit=20.0, stop=19.0))
+    assert res.status == "refused" and not [o for o in r.b.orders.values() if o.side == "buy"]

@@ -787,7 +787,9 @@ unit/test_rereview.py unless noted; E4, E8, E13 and E14 also in unit/test_review
 - `test_frz_before_its_time_no_sweep_is_begun_whatever_the_monotonic_clock_reads` (unit/test_pre_freeze.py)
 - `test_frz_failed_entitlement_reads_turn_entries_off_ninety_seconds_on_wherever_the_wall_clock_is_set` (unit/test_pre_freeze.py)
 - `test_frz_a_time_since_the_first_failed_entitlement_read_that_reads_as_negative_turns_entries_off` (unit/test_pre_freeze.py)
-- `test_frz_an_exit_with_the_lease_store_down_and_the_lease_not_renewed_is_refused_for_the_engine_to_post_again` (unit/test_pre_freeze.py)
+- `test_frz_with_the_lease_store_down_an_exit_goes_while_the_gateway_s_own_lease_runs_and_is_refused_after` (unit/test_pre_freeze.py)
+- `test_frz_a_lease_the_store_refuses_ends_this_gateway_s_own_at_once` (unit/test_pre_freeze.py)
+- `test_frz_entries_stay_off_while_the_lease_store_cannot_be_reached` (unit/test_pre_freeze.py)
 
 ## Mutation survivors (run 47608762640, 62 %)
 
