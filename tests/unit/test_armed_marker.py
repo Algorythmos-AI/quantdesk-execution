@@ -237,3 +237,27 @@ def test_e5_the_gateway_that_holds_the_lease_takes_the_marker_away_when_it_disar
     r = _left_armed(tmp_path)
     r.gw.disarm("LATCH")
     assert not r.gw.armed() and not (r.data / "armed").exists()
+
+
+def test_e5_a_gateway_that_disarms_with_a_trade_open_keeps_the_marker_until_the_trade_is_closed(tmp_path: Path) -> None:
+    r = _left_armed(tmp_path)
+    r.entered()
+    r.gw.disarm("LATCH")
+    assert not r.gw.armed() and r.gw.oms.active() and (r.data / "armed").exists()
+    r.arm_record = None  # the arming withdrawn as well: still managing the position
+    r.gw.poll()
+    assert r.gw.arming is None and (r.data / "armed").exists()
+    for x in r.gw.oms.active():
+        x.state = "closed"
+    r.gw.poll()
+    assert not (r.data / "armed").exists()
+
+
+def test_e5_an_arming_that_expires_with_a_trade_open_keeps_the_marker(tmp_path: Path) -> None:
+    r = _left_armed(tmp_path)
+    r.entered()
+    assert r.gw.arming is not None
+    r.clock.t = r.gw.arming.expires_at
+    r.beat()
+    r.gw.poll()
+    assert r.gw.arming is None and r.gw.oms.active() and (r.data / "armed").exists()

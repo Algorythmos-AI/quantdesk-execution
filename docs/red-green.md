@@ -95,6 +95,8 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | E5 | `test_e5_a_restore_that_waited_and_whose_arming_is_then_withdrawn_loses_the_marker` | what the source served is remembered from an earlier poll (`gateway.py`) | yes | yes |
 | E5 | `test_e5_a_marker_left_from_before_a_restart_is_gone_after_one_poll_when_the_pre_arm_checks_refuse_the_restore` | a restore refused for any reason keeps the marker (`gateway.py`) | yes | yes |
 | E5 | `test_e5_a_marker_left_from_before_a_restart_stays_while_a_trade_is_open` | the marker is taken away with a trade open (`gateway.py`) | yes | yes |
+| E5 | `test_e5_a_gateway_that_disarms_with_a_trade_open_keeps_the_marker_until_the_trade_is_closed` | the marker is taken away with a trade open (`gateway.py`) | yes | yes |
+| E5 | `test_e5_an_arming_that_expires_with_a_trade_open_keeps_the_marker` | the marker is taken away with a trade open (`gateway.py`) | yes | yes |
 | E5 | `test_e5_a_gateway_that_does_not_hold_the_lease_never_takes_the_marker_away` | a gateway without the lease takes the marker away (`gateway.py`) | yes | yes |
 | E5 | `test_e5_a_gateway_on_a_read_only_journal_never_takes_the_marker_away` | a gateway on a read-only journal takes the marker away (`gateway.py`) | yes | yes |
 | E5 | `test_e5_a_second_gateway_that_disarms_never_takes_the_serving_one_s_marker` | the marker writer has no guard of its own (`gateway.py`) | yes | yes |

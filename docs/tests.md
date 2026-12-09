@@ -395,8 +395,8 @@ file, not src/, so `scripts/red_green.py` cannot break it: it was shown red by h
 
 ## E5
 
-The armed marker says what `Gateway.armed()` says: the armed marker is on while the gateway is armed, while a restore waits for the first reconcile and while a
-trade is open, and off otherwise; only the process that holds the lease and writes the journal writes or removes it
+The armed marker is on while the gateway is armed, while a restore waits for the first reconcile and while a
+trade is open (a disarm, an expiry or an arming withdrawn never removes it then), and off otherwise; only the process that holds the lease and writes the journal writes or removes it
 (unit/test_armed_marker.py).
 
 - `test_e5_a_marker_left_from_before_a_restart_is_gone_after_one_poll_when_the_arm_source_has_no_arming`
@@ -416,6 +416,8 @@ trade is open, and off otherwise; only the process that holds the lease and writ
 - `test_e5_a_marker_left_from_before_a_restart_stays_while_a_trade_is_open`
 - `test_e5_a_second_gateway_that_disarms_never_takes_the_serving_one_s_marker`
 - `test_e5_the_gateway_that_holds_the_lease_takes_the_marker_away_when_it_disarms`
+- `test_e5_a_gateway_that_disarms_with_a_trade_open_keeps_the_marker_until_the_trade_is_closed`
+- `test_e5_an_arming_that_expires_with_a_trade_open_keeps_the_marker`
 
 ## Interfaces and the rest
 

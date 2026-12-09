@@ -328,9 +328,12 @@ class Gateway:
     def _marker(self, on: bool) -> None:
         """Write or remove the armed marker. Only the process that holds the account's lease and writes the journal
         does either (E5): the file may be the serving process's, and a scheduled job or a second gateway beside it
-        must never remove it, whichever path asks (a disarm, an arming withdrawn, the expiry, the mirror)."""
+        must never remove it, whichever path asks (a disarm, an arming withdrawn, the expiry, the mirror). And it is
+        never removed while a trade is open."""
         if self.j.read_only or not self.lease.ok():
             return
+        if not on and self.oms.active():
+            return  # still managing a position: the marker stays until the trade is closed, armed or not
         p = self.data_dir / "armed"
         try:
             if on:
@@ -352,11 +355,11 @@ class Gateway:
           * a trade is open: the gateway is managing a position, armed or not.
 
         An armed gateway whose marker is missing writes it again. `_marker` itself leaves the file alone in a
-        process that does not hold the lease or does not write the journal."""
+        process that does not hold the lease or does not write the journal, and never removes it with a trade open."""
         if self.armed():
             if not (self.data_dir / "armed").exists():
                 self._marker(True)
-        elif not self._restore_waits() and not self.oms.active():
+        elif not self._restore_waits():
             self._marker(False)
 
     def _restore_waits(self) -> bool:

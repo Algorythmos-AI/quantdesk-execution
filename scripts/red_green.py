@@ -674,7 +674,7 @@ BREAKS += [
         "gateway.py",
         "a poll that leaves the gateway unarmed leaves the armed marker as it found it",
         (
-            "        elif not self._restore_waits() and not self.oms.active():\n            self._marker(False)",
+            "        elif not self._restore_waits():\n            self._marker(False)",
             "        elif False:\n            self._marker(False)",
         ),
     ),
@@ -684,7 +684,7 @@ BREAKS += [
         "gateway.py",
         "a poll that leaves the gateway unarmed leaves the armed marker as it found it",
         (
-            "        elif not self._restore_waits() and not self.oms.active():\n            self._marker(False)",
+            "        elif not self._restore_waits():\n            self._marker(False)",
             "        elif False:\n            self._marker(False)",
         ),
     ),
@@ -694,7 +694,7 @@ BREAKS += [
         "gateway.py",
         "a poll that leaves the gateway unarmed leaves the armed marker as it found it",
         (
-            "        elif not self._restore_waits() and not self.oms.active():\n            self._marker(False)",
+            "        elif not self._restore_waits():\n            self._marker(False)",
             "        elif False:\n            self._marker(False)",
         ),
     ),
@@ -704,7 +704,7 @@ BREAKS += [
         "gateway.py",
         "a poll that leaves the gateway unarmed leaves the armed marker as it found it",
         (
-            "        elif not self._restore_waits() and not self.oms.active():\n            self._marker(False)",
+            "        elif not self._restore_waits():\n            self._marker(False)",
             "        elif False:\n            self._marker(False)",
         ),
     ),
@@ -714,7 +714,7 @@ BREAKS += [
         "gateway.py",
         "a poll that leaves the gateway unarmed leaves the armed marker as it found it",
         (
-            "        elif not self._restore_waits() and not self.oms.active():\n            self._marker(False)",
+            "        elif not self._restore_waits():\n            self._marker(False)",
             "        elif False:\n            self._marker(False)",
         ),
     ),
@@ -724,7 +724,7 @@ BREAKS += [
         "gateway.py",
         "a poll that leaves the gateway unarmed leaves the armed marker as it found it",
         (
-            "        elif not self._restore_waits() and not self.oms.active():\n            self._marker(False)",
+            "        elif not self._restore_waits():\n            self._marker(False)",
             "        elif False:\n            self._marker(False)",
         ),
     ),
@@ -734,7 +734,7 @@ BREAKS += [
         "gateway.py",
         "a poll that leaves the gateway unarmed leaves the armed marker as it found it",
         (
-            "        elif not self._restore_waits() and not self.oms.active():\n            self._marker(False)",
+            "        elif not self._restore_waits():\n            self._marker(False)",
             "        elif False:\n            self._marker(False)",
         ),
     ),
@@ -743,7 +743,7 @@ BREAKS += [
         "unit/test_armed_marker.py::test_e5_a_restore_that_passes_keeps_the_marker_on_and_an_armed_gateway_keeps_it_poll_after_poll",
         "gateway.py",
         "the marker is taken away while a restore waits for the first reconcile",
-        ("        elif not self._restore_waits() and not self.oms.active():", "        elif not self.oms.active():"),
+        ("        elif not self._restore_waits():", "        else:"),
     ),
     b(
         "E5",
@@ -751,8 +751,8 @@ BREAKS += [
         "gateway.py",
         "the marker is taken away at every poll, armed or not",
         (
-            "        elif not self._restore_waits() and not self.oms.active():\n            self._marker(False)",
-            "        if not self._restore_waits() and not self.oms.active():\n            self._marker(False)",
+            "        elif not self._restore_waits():\n            self._marker(False)",
+            "        if not self._restore_waits():\n            self._marker(False)",
         ),
     ),
     b(
@@ -789,8 +789,28 @@ BREAKS += [
         "gateway.py",
         "the marker is taken away with a trade open",
         (
-            "        elif not self._restore_waits() and not self.oms.active():",
-            "        elif not self._restore_waits():",
+            "        if not on and self.oms.active():\n            return  #",
+            "        if False:\n            return  #",
+        ),
+    ),
+    b(
+        "E5",
+        "unit/test_armed_marker.py::test_e5_a_gateway_that_disarms_with_a_trade_open_keeps_the_marker_until_the_trade_is_closed",
+        "gateway.py",
+        "the marker is taken away with a trade open",
+        (
+            "        if not on and self.oms.active():\n            return  #",
+            "        if False:\n            return  #",
+        ),
+    ),
+    b(
+        "E5",
+        "unit/test_armed_marker.py::test_e5_an_arming_that_expires_with_a_trade_open_keeps_the_marker",
+        "gateway.py",
+        "the marker is taken away with a trade open",
+        (
+            "        if not on and self.oms.active():\n            return  #",
+            "        if False:\n            return  #",
         ),
     ),
     b(
@@ -863,7 +883,7 @@ BREAKS += [
             "            self._marker(True)\n            return",
         ),
         (
-            "        elif not self._restore_waits() and not self.oms.active():\n            self._marker(False)",
+            "        elif not self._restore_waits():\n            self._marker(False)",
             "        elif False:\n            self._marker(False)",
         ),
     ),
