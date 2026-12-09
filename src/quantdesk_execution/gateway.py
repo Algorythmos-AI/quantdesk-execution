@@ -94,6 +94,7 @@ CALENDAR_RETRY_NONE_S = 10.0
 # the gateway retries on every poll for the same 2 minutes. After that, DNE_SWEEP_FAILED (paged) so the owner can act
 # in the broker's app before Alpaca's 15:00 cut-off.
 DNE_RETRY_S: Final = (10.0, 20.0, 30.0, 60.0)
+STREAM_DOWN_PAGE_S: Final = 300.0  # the trade stream not up for this long is paged (TRADE_STREAM_DOWN); polling goes on
 DNE_RETRY_WINDOW_S: Final = sum(DNE_RETRY_S)
 POSITION_FINDINGS = frozenset({"UNKNOWN_POSITION", "POSITION_SHORTFALL", "SHORT_POSITION"})
 
@@ -202,6 +203,7 @@ class Gateway:
         self.open_orders: list[BrokerOrder] = []
         self.market_halt = True
         self.stream_healthy = False
+        self._stream_down_since: float | None = None  # the first poll that found the stream not up (monotonic)
         self._paged: set[str] = set()
         self._journal_arm: str | None = None  # the last arm record accepted before a restart
         self._journal_arm_gone = False  # since this start the source answered without the journal's arming
@@ -244,6 +246,7 @@ class Gateway:
         if j_on_fail is None:
             journal._on_failure = lambda why: self.disarm(DisarmReason.JOURNAL_FAILURE)
         self._replay()
+        self._started_open = bool(oms.active())  # a start that finds trades open is paged at the first poll
 
     # ---- start ---------------------------------------------------------------------------------------------------
     def _replay(self) -> None:
@@ -856,6 +859,7 @@ class Gateway:
             if not self.contracts_ok():
                 self.disarm(DisarmReason.CONTRACT_MISMATCH)
             self.oms.s.resolver.sweep()
+            self._watch_conditions()
             # the protective paths run on this poll's view, or on the last one when it is under 30 s old (a 429 or a
             # timeout never skips a stop, a kill or the session-end flatten, E3); reconcile and latches need a fresh one
             if account is not None or self._snapshot_usable():
@@ -884,6 +888,27 @@ class Gateway:
                 self._page_once("LEASE_LOST")
             if not self.j.healthy:
                 self.j.try_recover()
+
+    def _watch_conditions(self) -> None:
+        """Pages for states the gateway works through on its own but the owner should hear of (no symbol, price or
+        account in any of them). ORDER_OUTCOME_UNKNOWN: an order was sent and, after this poll's look for it, it is
+        still not known whether the broker has it (a lost answer, a 429 on the send, a stop between the journal
+        write and the send); entries of that engine wait meanwhile. TRADE_STREAM_DOWN: the trade stream has not been
+        up for STREAM_DOWN_PAGE_S on the monotonic clock, counted from the first poll that found it so; the gateway
+        polls faster meanwhile. Both are conditions: paged once while they last, resolved when they end.
+        RESTARTED_WITH_OPEN_TRADES: this process started with trades open or an entry in flight; paged once, at
+        its first poll."""
+        if self.oms.s.ob.unresolved():
+            self._condition("ORDER_OUTCOME_UNKNOWN")
+        if self.stream_healthy:
+            self._stream_down_since = None
+        elif self._stream_down_since is None:
+            self._stream_down_since = self.monotonic()
+        elif not 0 <= self.monotonic() - self._stream_down_since < STREAM_DOWN_PAGE_S:
+            self._condition("TRADE_STREAM_DOWN")
+        if self._started_open:
+            self._started_open = False
+            self._page_once("RESTARTED_WITH_OPEN_TRADES")
 
     def _reconcile(self) -> None:
         """Reconcile this poll's view, and let a position finding block only when the previous poll saw it too: one

@@ -443,8 +443,10 @@ class OMS:
         t.protect_cids.append(leg.cid)
         if leg.state is S.REFUSED:
             if leg.reason == "BROKER_RATE_LIMITED":  # transient: tried again next poll, never a reason to give up
+                first = not any(n[1:2] == ["STOP_RATE_LIMITED"] for n in t.notes)
                 self.note(t, "STOP_RATE_LIMITED")
-                self.page("BROKER_RATE_LIMITED")
+                if first:  # a page a trade, not a poll: the send is tried again at every poll
+                    self.page("BROKER_RATE_LIMITED")
                 return
             t.rerests += 1
             self.note(t, "STOP_REFUSED_BY_BROKER", leg.reason)

@@ -801,6 +801,24 @@ unit/test_rereview.py unless noted; E4, E8, E13 and E14 also in unit/test_review
 - `test_frz_a_lease_the_store_refuses_ends_this_gateway_s_own_at_once` (unit/test_pre_freeze.py)
 - `test_frz_entries_stay_off_while_the_lease_store_cannot_be_reached` (unit/test_pre_freeze.py)
 
+### P-PAGE (each failure in the matrix ends in a page: one while it lasts, resolved when it ends)
+
+- `test_chaos_pages_a_429_storm_on_the_stop_is_paged_once_an_episode_and_resolved_each_time` (chaos/test_chaos_pages.py)
+- `test_chaos_pages_a_stop_refused_by_the_local_budget_poll_after_poll_is_paged_once` (chaos/test_chaos_pages.py)
+- `test_chaos_pages_a_send_whose_answer_is_lost_is_paged_once_while_unknown_and_resolved_when_found` (chaos/test_chaos_pages.py)
+- `test_chaos_pages_an_order_the_broker_answered_for_is_never_paged_as_unknown` (chaos/test_chaos_pages.py)
+- `test_chaos_pages_the_trade_stream_down_for_five_minutes_is_paged_once_and_resolved_when_it_is_back` (chaos/test_chaos_pages.py)
+- `test_chaos_pages_a_stream_that_comes_back_inside_five_minutes_is_not_paged_and_the_count_starts_again` (chaos/test_chaos_pages.py)
+- `test_chaos_pages_a_wall_clock_set_back_does_not_put_the_stream_page_off` (chaos/test_chaos_pages.py)
+- `test_chaos_pages_a_calendar_source_unreachable_from_the_start_is_paged_once_and_resolved_when_reached` (chaos/test_chaos_pages.py)
+- `test_chaos_pages_a_calendar_source_unreachable_at_the_daily_fetch_is_paged_once_and_resolved_when_reached` (chaos/test_chaos_pages.py)
+- `test_chaos_pages_an_arming_source_that_cannot_be_reached_is_paged_once_and_entries_are_off` (chaos/test_chaos_pages.py)
+- `test_chaos_pages_a_lease_store_that_is_down_is_paged_once_and_the_position_keeps_its_stop` (chaos/test_chaos_pages.py)
+- `test_chaos_pages_clock_skew_of_two_seconds_is_let_be_and_just_over_disarms_with_one_page` (chaos/test_chaos_pages.py)
+- `test_chaos_pages_a_crash_between_the_outbox_write_and_the_send_is_paged_as_unknown_until_it_is_settled` (chaos/test_chaos_pages.py)
+- `test_chaos_pages_a_start_that_finds_a_position_open_is_paged_once_and_the_position_keeps_its_stop` (chaos/test_chaos_pages.py)
+- `test_chaos_pages_a_start_with_nothing_open_is_not_paged_as_a_restart_with_trades` (chaos/test_chaos_pages.py)
+
 ## Mutation survivors (run 47608762640, 62 %)
 
 Behaviour tests written against the surviving mutants of the first mutation run, one per cluster of mutants,
