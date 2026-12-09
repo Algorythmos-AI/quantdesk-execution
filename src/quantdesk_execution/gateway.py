@@ -1117,9 +1117,12 @@ class Gateway:
 
     def _mark_swept(self, day: dt.date) -> None:
         """The poll's sweep has succeeded for `day`: written beside the armed marker, so the expiry job (another
-        process) can tell. A marker that cannot be written changes nothing here; the job then answers as before."""
+        process) can tell. Written beside it and moved into place, so the job reads a whole mark or the one before,
+        never half of one. A marker that cannot be written changes nothing here; the job then answers as before."""
+        tmp = self.data_dir / "dne_swept.tmp"
         with contextlib.suppress(OSError):
-            (self.data_dir / "dne_swept").write_text(day.isoformat() + "\n", encoding="utf-8")
+            tmp.write_text(day.isoformat() + "\n", encoding="utf-8")
+            tmp.replace(self.data_dir / "dne_swept")
 
     def swept_today(self) -> bool:
         """For the expiry job: this gateway's own poll has finished today's do-not-exercise sweep."""

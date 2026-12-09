@@ -6110,7 +6110,24 @@ BREAKS += [
         "unit/test_broker_close.py::test_pn2_the_expiry_job_answers_ok_once_the_poll_s_own_sweep_has_succeeded_today",
         "gateway.py",
         "a finished sweep is not marked for the job",
-        ("            self._mark_swept(day)\n", ""),
+        ("                self._mark_swept(day)\n", "                pass\n"),
+    ),
+    b(
+        "P-N2",
+        "unit/test_broker_close.py::test_pn2_the_swept_mark_is_written_whole_or_not_at_all",
+        "gateway.py",
+        "the swept mark is written in place, a piece at a time",
+        (
+            '            tmp.write_text(day.isoformat() + "\\n", encoding="utf-8")\n            tmp.replace(self.data_dir / "dne_swept")',
+            '            (self.data_dir / "dne_swept").write_text(day.isoformat() + "\\n", encoding="utf-8")',
+        ),
+    ),
+    b(
+        "P-N2",
+        "unit/test_broker_close.py::test_pn2_a_sweep_done_off_a_close_only_shut_readings_gave_is_not_marked_as_the_day_s",
+        "gateway.py",
+        "a sweep done off a close only shut readings gave is marked for the job as the day's",
+        ("            if self._dne_capped is None:\n", "            if True:\n"),
     ),
     b(
         "P-N2",

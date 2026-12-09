@@ -8,8 +8,10 @@ kept for the rest of the New York day. No entry is ever allowed by it.
 from __future__ import annotations
 
 import datetime as dt
+import os
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 import pytest
 from quantdesk_core.clock import ET
@@ -397,3 +399,46 @@ def test_pn2_a_calendar_with_today_s_session_is_never_replaced_by_the_clock_and_
     assert plain.gw._close_at() == at(TUE, "16:00") and plain.gw._clock_close() == at(TUE, "16:00")
     plain.gw._clock_seen, plain.gw._clock_open = None, (TUE, at(TUE, "16:30"), TUE)
     assert plain.gw._close_at() == at(TUE, "16:00")  # the kept close is read only when the calendar has no session
+
+
+def test_pn2_the_swept_mark_is_written_whole_or_not_at_all(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    r = Rig(tmp_path)
+    day = r.gw.ny_date()
+    moves: list[tuple[str, str]] = []
+    real = os.replace
+
+    def replace(src: Any, dst: Any) -> None:
+        moves.append((Path(src).parent.name + "/" + Path(src).name, Path(dst).name))
+        assert Path(src).read_text(encoding="utf-8") == day.isoformat() + "\n"  # complete before it takes the name
+        real(src, dst)
+
+    monkeypatch.setattr(os, "replace", replace)
+    r.gw._mark_swept(day)
+    assert moves == [("data/dne_swept.tmp", "dne_swept")] and r.gw.swept_today()
+    assert sorted(p.name for p in r.data.iterdir() if p.name.startswith("dne_swept")) == ["dne_swept"]
+
+    def fails(src: Any, dst: Any) -> None:
+        raise OSError("no space")
+
+    monkeypatch.setattr(os, "replace", fails)
+    r.gw._mark_swept(day + dt.timedelta(days=1))  # a mark that cannot be put in place changes nothing, and is no error
+    assert r.gw.swept_today() and (r.data / "dne_swept").read_text(encoding="utf-8") == day.isoformat() + "\n"
+
+
+def test_pn2_a_sweep_done_off_a_close_only_shut_readings_gave_is_not_marked_as_the_day_s(tmp_path: Path) -> None:
+    fri = dt.date(2026, 12, 4)  # OCC expires this day
+    r = Rig(tmp_path, now=dt.datetime(2026, 12, 4, 10, 30, tzinfo=ET))
+    mon = dt.datetime(2026, 12, 7, 9, 30, tzinfo=ET)
+    r.b.clock_reply = (False, mon, mon + dt.timedelta(hours=6, minutes=30))  # two wrong answers, 30 s apart
+    for _ in range(2):
+        r.clock.sleep(31)
+        r.gw.poll()
+    assert r.gw._dne_done == fri and not r.gw.swept_today()  # done for the poll, never told to the expiry job
+    r.b.clock_reply = (True, mon, dt.datetime(2026, 12, 4, 16, 0, tzinfo=ET))
+    r.clock.sleep(31)
+    r.gw.poll()
+    assert r.gw._dne_done is None and not r.gw.swept_today()
+    r.b.pos[OCC] = [1, Decimal("0.80"), AssetClass.OPTION]  # bought after that
+    r.clock.t = dt.datetime(2026, 12, 4, 14, 56, tzinfo=ET)
+    r.gw.poll()
+    assert r.b.dne == [OCC] and r.gw._dne_done == fri and r.gw.swept_today()

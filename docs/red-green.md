@@ -694,6 +694,8 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | P-N2 | `test_pn2_a_reading_before_the_open_gives_no_close_to_act_on` | a shut market's next close is kept (`gateway.py`) | yes | yes |
 | P-N2 | `test_pn2_the_expiry_job_answers_ok_once_the_poll_s_own_sweep_has_succeeded_today` | the job fails although the poll's own sweep has succeeded (`jobs.py`) | yes | yes |
 | P-N2 | `test_pn2_the_expiry_job_answers_ok_once_the_poll_s_own_sweep_has_succeeded_today` | a finished sweep is not marked for the job (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_the_swept_mark_is_written_whole_or_not_at_all` | the swept mark is written in place, a piece at a time (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_a_sweep_done_off_a_close_only_shut_readings_gave_is_not_marked_as_the_day_s` | a sweep done off a close only shut readings gave is marked for the job as the day's (`gateway.py`) | yes | yes |
 | P-N2 | `test_pn2_the_expiry_job_answers_ok_once_the_poll_s_own_sweep_has_succeeded_today` | another day's finished sweep counts for today (`gateway.py`) | yes | yes |
 | P-N2 | `test_pn2_a_do_not_exercise_refused_for_the_whole_retry_window_is_paged_as_a_failed_sweep` | a sweep given up after the retry window is marked as finished (`gateway.py`) | yes | yes |
 | P-N2 | `test_pn2_the_job_s_clock_read_is_made_under_the_gateway_lock` | the job's clock read is made without the gateway lock (`gateway.py`) | yes | yes |

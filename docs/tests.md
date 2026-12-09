@@ -768,6 +768,8 @@ unit/test_rereview.py unless noted; E4, E8, E13 and E14 also in unit/test_review
 - `test_pn2_a_clock_that_stops_answering_at_15_40_does_not_cancel_the_session_end_flatten` (unit/test_broker_close.py)
 - `test_pn2_with_no_reading_of_an_open_market_nothing_is_flattened_on_the_clock` (unit/test_broker_close.py)
 - `test_pn2_a_calendar_with_today_s_session_is_never_replaced_by_the_clock_and_a_calendar_that_answers_ends_it` (unit/test_broker_close.py)
+- `test_pn2_the_swept_mark_is_written_whole_or_not_at_all` (unit/test_broker_close.py)
+- `test_pn2_a_sweep_done_off_a_close_only_shut_readings_gave_is_not_marked_as_the_day_s` (unit/test_broker_close.py)
 
 ## Mutation survivors (run 47608762640, 62 %)
 
