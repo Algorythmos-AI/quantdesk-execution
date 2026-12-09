@@ -993,7 +993,10 @@ class OMS:
         # P-BUD: the stop is cancelled only with its cancel, the read that learns it landed and the new stop held
         # (as a resize does). Without them it is not touched: it rests on at its old price, and the engine asks again.
         stop_id, had = t.stop_broker_id, self.s.holding(t.trade_id)
-        if stop_id and not self._cancel_asked(stop_id) and not self.s.reserve(t.trade_id, RESIZE_CALLS):
+        # The whole move should fit first, as for an exit (EXIT_CALLS): the read before the cancel and the reads
+        # that confirm it too, so that the lots are not left without a stop from one poll to the next.
+        fresh = bool(stop_id) and not self._cancel_asked(stop_id)
+        if fresh and not (self.s.budget_room(EXIT_CALLS) and self.s.reserve(t.trade_id, RESIZE_CALLS)):
             self.note(t, "STOP_MOVE_DEFERRED_BUDGET", new_stop)
             return "STOP_MOVE_DEFERRED"
         with self.s.spending(t.trade_id, RESIZE_CALLS):  # the read before the cancel never uses those three

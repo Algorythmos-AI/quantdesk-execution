@@ -1225,10 +1225,10 @@ def _few_left(tmp_path: Path, free: int) -> tuple[Rig, Trade, RateBudget, list[t
 @pytest.mark.parametrize("free", [0, 2, 3, 5, 6, 7])
 def test_pbud_a_stop_is_moved_only_with_its_cancel_the_read_and_the_new_stop_held(tmp_path: Path, free: int) -> None:
     """The engine raises the stop with `free` protective calls left in the minute and every window full from then
-    on. Its cancel is sent only with the cancel, the read and the new stop held (three), and after the stop was
-    read with a call of the windows: with less room the stop is not touched, it rests on at its old price and
-    nothing stays held. Once the cancel is out, the lots are back under a stop within two polls, whatever the
-    windows refuse, and with room for the confirmation too (seven) the stop is moved at once."""
+    on. The stop is touched only when the whole move fits (seven calls, as for an exit: the reads before the cancel
+    and its confirmation too), and its cancel is sent with the cancel, the read and the new stop held. With less
+    room the stop rests on at its old price, nothing stays held, and at no poll is a lot without its stop; with
+    seven the stop is moved at once."""
     r, t, bud, log = _few_left(tmp_path, free)
     positions, open_orders = _RAW[id(r)]
     old, held_at_cancel, raw = t.stop_price, [], r.b.cancel
@@ -1238,23 +1238,19 @@ def test_pbud_a_stop_is_moved_only_with_its_cancel_the_read_and_the_new_stop_hel
         return raw(*a, **k)
 
     r.b.cancel = cancel  # type: ignore[method-assign]
+    n = len(log)
     code = r.oms.move_stop(t, old + Decimal("0.50"), {p.symbol: p for p in positions()}, open_orders())
-    assert held_at_cancel == ([RESIZE_CALLS] if free >= 6 else []), (free, held_at_cancel)
-    assert (code == "") is (free >= 7)
-    if free < 6:
-        assert code == "STOP_MOVE_DEFERRED" and ("cancel", "cancel") not in log and bud.held(t.trade_id) == 0
-        assert [x.stop for x in r.b.resting_stops("ABC")] == [old] and _under_a_stop(r, t) == 10
-        assert (t.notes[-1][1] == "STOP_MOVE_DEFERRED_BUDGET") is (free < RESIZE_CALLS)
-    bare = 0
-    for n in range(70):
+    assert held_at_cancel == ([RESIZE_CALLS] if free >= EXIT_CALLS else []), (free, held_at_cancel)
+    assert (code == "") is (free >= EXIT_CALLS) and _under_a_stop(r, t) == 10 and bud.held(t.trade_id) == 0
+    if free < EXIT_CALLS:
+        assert code == "STOP_MOVE_DEFERRED" and log[n:] == [] and t.notes[-1][1] == "STOP_MOVE_DEFERRED_BUDGET"
+        assert [x.stop for x in r.b.resting_stops("ABC")] == [old]
+    for k in range(70):
         _saturate(bud)
         _poll(r, t, exit_qty=None)
-        covered, held = _under_a_stop(r, t), bud.held(t.trade_id)
-        bare += covered < 10
-        assert t.held == 10 and (covered == 10 or held >= 1), (n, covered, held, code)
-    assert bare <= 2 and _under_a_stop(r, t) == 10 and bud.held(t.trade_id) == 0, bare
-    assert held_at_cancel == ([RESIZE_CALLS] if free >= 6 else [])
-    assert [x.stop for x in r.b.resting_stops("ABC")] == [old + Decimal("0.50") if free >= 6 else old]
+        assert t.held == 10 and _under_a_stop(r, t) == 10 and bud.held(t.trade_id) == 0, (k, code)
+    assert len(held_at_cancel) == (free >= EXIT_CALLS)
+    assert [x.stop for x in r.b.resting_stops("ABC")] == [old + Decimal("0.50") if free >= EXIT_CALLS else old]
 
 
 def test_pbud_a_move_s_cancel_goes_out_on_a_call_the_trade_holds_when_the_windows_fill_after_its_read(

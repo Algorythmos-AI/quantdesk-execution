@@ -6258,33 +6258,6 @@ BREAKS += [
     ),
     b(
         "P-BUD",
-        "unit/test_budget_floor.py::test_pbud_a_stop_is_moved_only_with_its_cancel_the_read_and_the_new_stop_held[0]",
-        "oms/manager.py",
-        "a stop is moved without holding its cancel, the read and the new stop first",
-        (
-            "        if stop_id and not self._cancel_asked(stop_id) and not self.s.reserve(t.trade_id, RESIZE_CALLS):\n",
-            "        if False:\n",
-        ),
-    ),
-    b(
-        "P-BUD",
-        "unit/test_budget_floor.py::test_pbud_a_stop_is_moved_only_with_its_cancel_the_read_and_the_new_stop_held[6]",
-        "oms/manager.py",
-        "a stop is moved without holding its cancel, the read and the new stop first",
-        (
-            "        if stop_id and not self._cancel_asked(stop_id) and not self.s.reserve(t.trade_id, RESIZE_CALLS):\n",
-            "        if False:\n",
-        ),
-    ),
-    b(
-        "P-BUD",
-        "unit/test_budget_floor.py::test_pbud_a_stop_is_moved_only_with_its_cancel_the_read_and_the_new_stop_held[3]",
-        "oms/manager.py",
-        "a move that sent no cancel keeps the calls it held",
-        ("        if not cancelled and not had and not self._cancel_asked(stop_id):\n", "        if False:\n"),
-    ),
-    b(
-        "P-BUD",
         "unit/test_budget_floor.py::test_pbud_a_move_s_cancel_goes_out_on_a_call_the_trade_holds_when_the_windows_fill_after_its_read",
         "oms/manager.py",
         "the stop's cancel in a move is not made on the calls the trade holds",
@@ -6447,12 +6420,32 @@ BREAKS += [
     ),
     b(
         "P-BUD",
-        "unit/test_budget_floor.py::test_pbud_a_stop_is_moved_only_with_its_cancel_the_read_and_the_new_stop_held[6]",
+        "unit/test_budget_floor.py::test_pbud_a_move_s_cancel_goes_out_on_a_call_the_trade_holds_when_the_windows_fill_after_its_read",
         "oms/manager.py",
         "a move gives back the calls held for a cancel that is out",
         (
             "        if not cancelled and not had and not self._cancel_asked(stop_id):\n",
             "        if not cancelled and not had:\n",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_stop_is_moved_only_with_its_cancel_the_read_and_the_new_stop_held[6]",
+        "oms/manager.py",
+        "a stop is moved with room for its cancel but not for the reads around it",
+        (
+            "        if fresh and not (self.s.budget_room(EXIT_CALLS) and self.s.reserve(t.trade_id, RESIZE_CALLS)):\n",
+            "        if fresh and not self.s.reserve(t.trade_id, RESIZE_CALLS):\n",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_stop_is_moved_only_with_its_cancel_the_read_and_the_new_stop_held[7]",
+        "oms/manager.py",
+        "a stop is moved without holding its cancel, the read and the new stop first",
+        (
+            "        if fresh and not (self.s.budget_room(EXIT_CALLS) and self.s.reserve(t.trade_id, RESIZE_CALLS)):\n",
+            "        if fresh and not self.s.budget_room(EXIT_CALLS):\n",
         ),
     ),
 ]

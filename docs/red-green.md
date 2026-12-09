@@ -710,9 +710,6 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | P-FRZ | `test_frz_a_time_since_the_first_failed_entitlement_read_that_reads_as_negative_turns_entries_off` | a negative time since the first failed entitlement read leaves entries on (`gateway.py`) | yes | yes |
 | P-BUD | `test_pbud_a_cancel_is_not_taken_as_lost_while_the_exit_still_asks_and_its_repeats_are_refused[90]` | a cancel is taken as lost while the exit still asks and its repeats are refused (`oms/manager.py`) | yes | yes |
 | P-BUD | `test_pbud_a_partial_exit_under_a_slow_cancel_and_full_windows_never_leaves_lots_without_a_stop_or_its_calls[True-40]` | a later exit asks for a new stop's cancel without holding its calls (`oms/manager.py`) | yes | yes |
-| P-BUD | `test_pbud_a_stop_is_moved_only_with_its_cancel_the_read_and_the_new_stop_held[0]` | a stop is moved without holding its cancel, the read and the new stop first (`oms/manager.py`) | yes | yes |
-| P-BUD | `test_pbud_a_stop_is_moved_only_with_its_cancel_the_read_and_the_new_stop_held[6]` | a stop is moved without holding its cancel, the read and the new stop first (`oms/manager.py`) | yes | yes |
-| P-BUD | `test_pbud_a_stop_is_moved_only_with_its_cancel_the_read_and_the_new_stop_held[3]` | a move that sent no cancel keeps the calls it held (`oms/manager.py`) | yes | yes |
 | P-BUD | `test_pbud_a_move_s_cancel_goes_out_on_a_call_the_trade_holds_when_the_windows_fill_after_its_read` | the stop's cancel in a move is not made on the calls the trade holds (`oms/manager.py`) | yes | yes |
 | P-BUD | `test_pbud_no_stop_of_a_trade_is_cancelled_unless_the_trade_holds_the_calls_that_rest_it_again[0-False]` | the sender cancels a trade's stop with nothing held (`oms/sender.py`) | yes | yes |
 | P-BUD | `test_pbud_no_stop_of_a_trade_is_cancelled_unless_the_trade_holds_the_calls_that_rest_it_again[2-False]` | the sender cancels a trade's stop with one call short of the three (`oms/sender.py`) | yes | yes |
@@ -731,4 +728,6 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | P-BUD | `test_pbud_reconcile_gives_back_only_calls_it_held_itself_for_a_cancel_that_was_not_asked[lost]` | reconcile gives back the calls held for a cancel whose answer was lost (`reconcile/poll.py`) | yes | yes |
 | P-BUD | `test_pbud_a_move_that_sent_no_cancel_gives_back_only_the_calls_it_held_itself[0]` | a move that sent no cancel keeps the calls it held (`oms/manager.py`) | yes | yes |
 | P-BUD | `test_pbud_a_move_that_sent_no_cancel_gives_back_only_the_calls_it_held_itself[4]` | a move that sent no cancel gives back calls the trade held before it (`oms/manager.py`) | yes | yes |
-| P-BUD | `test_pbud_a_stop_is_moved_only_with_its_cancel_the_read_and_the_new_stop_held[6]` | a move gives back the calls held for a cancel that is out (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_move_s_cancel_goes_out_on_a_call_the_trade_holds_when_the_windows_fill_after_its_read` | a move gives back the calls held for a cancel that is out (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_is_moved_only_with_its_cancel_the_read_and_the_new_stop_held[6]` | a stop is moved with room for its cancel but not for the reads around it (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_is_moved_only_with_its_cancel_the_read_and_the_new_stop_held[7]` | a stop is moved without holding its cancel, the read and the new stop first (`oms/manager.py`) | yes | yes |
