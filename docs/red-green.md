@@ -83,17 +83,21 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | E4 | `test_e4_an_excess_sell_seen_on_one_read_only_is_never_cancelled` | excess on one read (`gateway.py`) | yes | yes |
 | E5 | `test_e5_a_marker_left_from_before_a_restart_is_gone_after_one_poll_when_the_arm_source_has_no_arming` | a poll that leaves the gateway unarmed leaves the armed marker as it found it (`gateway.py`) | yes | yes |
 | E5 | `test_e5_a_marker_with_no_gateway_behind_it_at_all_is_gone_after_one_poll` | a poll that leaves the gateway unarmed leaves the armed marker as it found it (`gateway.py`) | yes | yes |
-| E5 | `test_e5_a_marker_left_from_before_a_restart_is_gone_after_one_poll_when_the_arm_source_is_unreachable` | a poll that leaves the gateway unarmed leaves the armed marker as it found it (`gateway.py`) | yes | yes |
+| E5 | `test_e5_a_marker_left_from_before_a_restart_stays_while_the_arm_source_or_the_account_cannot_be_read` | a source that cannot be read takes away the marker of an arming that still stands (`gateway.py`) | yes | yes |
+| E5 | `test_e5_a_marker_left_from_before_a_restart_stays_while_the_arm_source_or_the_account_cannot_be_read` | an account that cannot be read at the restore takes the marker away (`gateway.py`) | yes | yes |
+| E5 | `test_e5_an_unreadable_source_keeps_no_marker_for_an_arming_that_expired_or_was_disarmed` | an arming that has expired keeps the marker while the source cannot be read (`gateway.py`) | yes | yes |
+| E5 | `test_e5_an_unreadable_source_keeps_no_marker_for_an_arming_that_expired_or_was_disarmed` | an arming that was disarmed keeps the marker while the source cannot be read (`gateway.py`) | yes | yes |
+| E5 | `test_e5_a_restore_that_waits_for_the_first_reconcile_keeps_the_marker_only_for_the_journal_s_own_arming` | another arming refused for an unreconciled view keeps the marker (`gateway.py`) | yes | yes |
+| E5 | `test_e5_a_restore_that_waited_and_whose_arming_is_then_withdrawn_loses_the_marker` | an arming the source withdrew still counts as standing (`gateway.py`) | yes | yes |
+| E5 | `test_e5_a_restore_that_waited_and_whose_arming_is_then_withdrawn_loses_the_marker` | an arming the source withdrew keeps the marker on the refusal of an earlier poll (`gateway.py`) | yes | yes |
+| E5 | `test_e5_a_marker_left_from_before_a_restart_is_gone_after_one_poll_when_the_pre_arm_checks_refuse_the_restore` | a restore refused for any reason keeps the marker (`gateway.py`) | yes | yes |
+| E5 | `test_e5_an_arming_taken_while_the_lease_store_blips_has_its_marker_at_the_next_poll` | an armed gateway whose marker is missing does not write it at the next poll (`gateway.py`) | yes | yes |
 | E5 | `test_e5_a_marker_left_from_before_a_restart_is_gone_after_one_poll_when_the_arm_record_is_invalid` | a poll that leaves the gateway unarmed leaves the armed marker as it found it (`gateway.py`) | yes | yes |
 | E5 | `test_e5_a_marker_left_from_before_a_restart_is_gone_after_one_poll_when_the_pre_arm_checks_refuse_the_restore` | a poll that leaves the gateway unarmed leaves the armed marker as it found it (`gateway.py`) | yes | yes |
 | E5 | `test_e5_a_new_arming_the_pre_arm_checks_refuse_leaves_no_marker` | a poll that leaves the gateway unarmed leaves the armed marker as it found it (`gateway.py`) | yes | yes |
 | E5 | `test_e5_an_arming_that_ends_at_its_expiry_takes_the_marker_with_it` | a poll that leaves the gateway unarmed leaves the armed marker as it found it (`gateway.py`) | yes | yes |
 | E5 | `test_e5_a_restore_that_passes_keeps_the_marker_on_and_an_armed_gateway_keeps_it_poll_after_poll` | the marker is taken away while a restore waits for the first reconcile (`gateway.py`) | yes | yes |
 | E5 | `test_e5_a_restore_that_passes_keeps_the_marker_on_and_an_armed_gateway_keeps_it_poll_after_poll` | the marker is taken away at every poll, armed or not (`gateway.py`) | yes | yes |
-| E5 | `test_e5_a_restore_that_waits_for_the_first_reconcile_keeps_the_marker_only_for_the_journal_s_own_arming` | any arming refused for an unreconciled view keeps the marker (`gateway.py`) | yes | yes |
-| E5 | `test_e5_a_restore_that_waited_and_whose_arming_is_then_withdrawn_loses_the_marker` | a refusal noted at an earlier poll keeps the marker after the arming is withdrawn (`gateway.py`) | yes | yes |
-| E5 | `test_e5_a_restore_that_waited_and_whose_arming_is_then_withdrawn_loses_the_marker` | what the source served is remembered from an earlier poll (`gateway.py`) | yes | yes |
-| E5 | `test_e5_a_marker_left_from_before_a_restart_is_gone_after_one_poll_when_the_pre_arm_checks_refuse_the_restore` | a restore refused for any reason keeps the marker (`gateway.py`) | yes | yes |
 | E5 | `test_e5_a_marker_left_from_before_a_restart_stays_while_a_trade_is_open` | the marker is taken away with a trade open (`gateway.py`) | yes | yes |
 | E5 | `test_e5_a_gateway_that_disarms_with_a_trade_open_keeps_the_marker_until_the_trade_is_closed` | the marker is taken away with a trade open (`gateway.py`) | yes | yes |
 | E5 | `test_e5_an_arming_that_expires_with_a_trade_open_keeps_the_marker` | the marker is taken away with a trade open (`gateway.py`) | yes | yes |

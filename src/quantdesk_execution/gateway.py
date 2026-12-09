@@ -175,7 +175,7 @@ class Gateway:
         self.stream_healthy = False
         self._paged: set[str] = set()
         self._journal_arm: str | None = None  # the last arm record accepted before a restart
-        self._arm_served: str | None = None  # what the arm source served at this poll (None: nothing, or no answer)
+        self._journal_arm_gone = False  # since this start the source answered without the journal's arming
         self._journal_disarms: dict[str, str] = {}  # and the disarms journalled after it: a restart keeps them
         self._position_findings: set[str] = set()
         self._excess_prev: set[str] = set()
@@ -350,8 +350,9 @@ class Gateway:
         arming at the source, the source unreachable, a record that is invalid or refused) takes away a marker
         the last process left behind: this does. It stays on in two cases that are not `armed()`:
 
-          * a restore is waiting: the source serves the arming the journal holds and the only refusal is that the
-            first reconcile has not run (the first poll after every start). The session is about to be restored.
+          * a restore is only late (`_restore_waits`): the journal's arming still stands, and at this poll the
+            source or the account could not be read, or the first reconcile has not run. The session is about to
+            be restored.
           * a trade is open: the gateway is managing a position, armed or not.
 
         An armed gateway whose marker is missing writes it again. `_marker` itself leaves the file alone in a
@@ -363,14 +364,24 @@ class Gateway:
             self._marker(False)
 
     def _restore_waits(self) -> bool:
-        """The arm source served, at this poll, the arming accepted before the restart, and it was refused only
-        because no reconciled view exists yet. An expired record is refused for that too, so it never waits."""
-        return (
-            self.arming is None
-            and self._arm_served is not None
-            and self._arm_served == self._journal_arm
-            and self.arm_refused == ["RECONCILE_UNCLEAN"]
-        )
+        """The arming accepted before the restart still stands and its restore is only late. It stands while it has
+        not expired, was not disarmed (journal or file) and the arm source has not, since this start, answered
+        without it. Its restore is late when, at this poll, the source could not be read, or served it and the only
+        refusal is that the account could not be read or that no reconciled view exists yet (the first poll after
+        every start). A deploy must not slip through such a poll, so the marker stays."""
+        raw = self._journal_arm
+        if self.arming is not None or raw is None or self._journal_arm_gone:
+            return False
+        if self._journal_disarms or self._saved_disarms(raw):
+            return False
+        try:
+            if ArmingRecord.from_dict(json.loads(raw)).expires_at <= self.now():
+                return False
+        except (ArmingError, ValueError):
+            return False
+        if not self.arm_source_ok:
+            return True
+        return self.arm_refused in (["RECONCILE_UNCLEAN"], ["ACCOUNT_UNREADABLE"])  # served: `_journal_arm_gone`
 
     def pre_arm_codes(self, rec: ArmingRecord, account: Account | None) -> list[str]:
         codes: list[str] = []
@@ -400,7 +411,6 @@ class Gateway:
         return codes
 
     def _read_arm(self, account: Account | None) -> None:
-        self._arm_served = None
         try:
             doc = self.arm_source()
         except Exception:  # noqa: BLE001 — an arming source that cannot be read arms nothing: entries off
@@ -409,11 +419,13 @@ class Gateway:
             return
         self.arm_source_ok = True
         if doc is None:
+            self._journal_arm_gone = True
             if self.arming is not None:  # the owner disarmed through the api (or the window ended there)
                 self.arming = None
                 self._marker(False)
             return
-        raw = self._arm_served = canonical_json(dict(doc))
+        raw = canonical_json(dict(doc))
+        self._journal_arm_gone = raw != self._journal_arm
         if raw == self.arm_seen:
             return  # already accepted; a refused record is checked again on every poll until it passes or changes
         try:
@@ -450,7 +462,7 @@ class Gateway:
             return
         self.arm_seen, self.arming, self.arm_refused, self.disarmed = raw, rec, [], {}
         self._read_flows()
-        self._journal_arm, self._journal_disarms = raw, {}
+        self._journal_arm, self._journal_disarms, self._journal_arm_gone = raw, {}, False
         self._marker(True)
 
     # ---- time and calendar ---------------------------------------------------------------------------------------

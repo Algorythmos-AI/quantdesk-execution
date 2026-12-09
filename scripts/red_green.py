@@ -690,12 +690,92 @@ BREAKS += [
     ),
     b(
         "E5",
-        "unit/test_armed_marker.py::test_e5_a_marker_left_from_before_a_restart_is_gone_after_one_poll_when_the_arm_source_is_unreachable",
+        "unit/test_armed_marker.py::test_e5_a_marker_left_from_before_a_restart_stays_while_the_arm_source_or_the_account_cannot_be_read",
         "gateway.py",
-        "a poll that leaves the gateway unarmed leaves the armed marker as it found it",
+        "a source that cannot be read takes away the marker of an arming that still stands",
         (
-            "        elif not self._restore_waits():\n            self._marker(False)",
-            "        elif False:\n            self._marker(False)",
+            "        if not self.arm_source_ok:\n            return True\n",
+            "        if not self.arm_source_ok:\n            return False\n",
+        ),
+    ),
+    b(
+        "E5",
+        "unit/test_armed_marker.py::test_e5_a_marker_left_from_before_a_restart_stays_while_the_arm_source_or_the_account_cannot_be_read",
+        "gateway.py",
+        "an account that cannot be read at the restore takes the marker away",
+        (
+            '        return self.arm_refused in (["RECONCILE_UNCLEAN"], ["ACCOUNT_UNREADABLE"])  # served: `_journal_arm_gone`',
+            '        return self.arm_refused == ["RECONCILE_UNCLEAN"]',
+        ),
+    ),
+    b(
+        "E5",
+        "unit/test_armed_marker.py::test_e5_an_unreadable_source_keeps_no_marker_for_an_arming_that_expired_or_was_disarmed",
+        "gateway.py",
+        "an arming that has expired keeps the marker while the source cannot be read",
+        (
+            "expires_at <= self.now():\n                return False",
+            "expires_at <= self.now():\n                pass",
+        ),
+    ),
+    b(
+        "E5",
+        "unit/test_armed_marker.py::test_e5_an_unreadable_source_keeps_no_marker_for_an_arming_that_expired_or_was_disarmed",
+        "gateway.py",
+        "an arming that was disarmed keeps the marker while the source cannot be read",
+        (
+            "        if self._journal_disarms or self._saved_disarms(raw):\n            return False\n",
+            "",
+        ),
+    ),
+    b(
+        "E5",
+        "unit/test_armed_marker.py::test_e5_a_restore_that_waits_for_the_first_reconcile_keeps_the_marker_only_for_the_journal_s_own_arming",
+        "gateway.py",
+        "another arming refused for an unreconciled view keeps the marker",
+        (
+            "        self._journal_arm_gone = raw != self._journal_arm\n",
+            "",
+        ),
+    ),
+    b(
+        "E5",
+        "unit/test_armed_marker.py::test_e5_a_restore_that_waited_and_whose_arming_is_then_withdrawn_loses_the_marker",
+        "gateway.py",
+        "an arming the source withdrew still counts as standing",
+        (
+            "        if doc is None:\n            self._journal_arm_gone = True\n",
+            "        if doc is None:\n",
+        ),
+    ),
+    b(
+        "E5",
+        "unit/test_armed_marker.py::test_e5_a_restore_that_waited_and_whose_arming_is_then_withdrawn_loses_the_marker",
+        "gateway.py",
+        "an arming the source withdrew keeps the marker on the refusal of an earlier poll",
+        (
+            "raw is None or self._journal_arm_gone:",
+            "raw is None:",
+        ),
+    ),
+    b(
+        "E5",
+        "unit/test_armed_marker.py::test_e5_a_marker_left_from_before_a_restart_is_gone_after_one_poll_when_the_pre_arm_checks_refuse_the_restore",
+        "gateway.py",
+        "a restore refused for any reason keeps the marker",
+        (
+            '        return self.arm_refused in (["RECONCILE_UNCLEAN"], ["ACCOUNT_UNREADABLE"])  # served: `_journal_arm_gone`',
+            "        return bool(self.arm_refused)",
+        ),
+    ),
+    b(
+        "E5",
+        "unit/test_armed_marker.py::test_e5_an_arming_taken_while_the_lease_store_blips_has_its_marker_at_the_next_poll",
+        "gateway.py",
+        "an armed gateway whose marker is missing does not write it at the next poll",
+        (
+            '            if not (self.data_dir / "armed").exists():\n                self._marker(True)',
+            "            pass",
         ),
     ),
     b(
@@ -754,34 +834,6 @@ BREAKS += [
             "        elif not self._restore_waits():\n            self._marker(False)",
             "        if not self._restore_waits():\n            self._marker(False)",
         ),
-    ),
-    b(
-        "E5",
-        "unit/test_armed_marker.py::test_e5_a_restore_that_waits_for_the_first_reconcile_keeps_the_marker_only_for_the_journal_s_own_arming",
-        "gateway.py",
-        "any arming refused for an unreconciled view keeps the marker",
-        ("            and self._arm_served == self._journal_arm\n", ""),
-    ),
-    b(
-        "E5",
-        "unit/test_armed_marker.py::test_e5_a_restore_that_waited_and_whose_arming_is_then_withdrawn_loses_the_marker",
-        "gateway.py",
-        "a refusal noted at an earlier poll keeps the marker after the arming is withdrawn",
-        ("            and self._arm_served is not None\n            and self._arm_served == self._journal_arm\n", ""),
-    ),
-    b(
-        "E5",
-        "unit/test_armed_marker.py::test_e5_a_restore_that_waited_and_whose_arming_is_then_withdrawn_loses_the_marker",
-        "gateway.py",
-        "what the source served is remembered from an earlier poll",
-        ("        self._arm_served = None\n        try:", "        try:"),
-    ),
-    b(
-        "E5",
-        "unit/test_armed_marker.py::test_e5_a_marker_left_from_before_a_restart_is_gone_after_one_poll_when_the_pre_arm_checks_refuse_the_restore",
-        "gateway.py",
-        "a restore refused for any reason keeps the marker",
-        ('            and self.arm_refused == ["RECONCILE_UNCLEAN"]\n', "            and bool(self.arm_refused)\n"),
     ),
     b(
         "E5",

@@ -7,10 +7,12 @@ from __future__ import annotations
 
 import datetime as dt
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from doubles.rig import Rig
+from quantdesk_execution.broker.base import TransportError
 
 
 def _left_armed(tmp_path: Path) -> Rig:
@@ -39,18 +41,50 @@ def test_e5_a_marker_with_no_gateway_behind_it_at_all_is_gone_after_one_poll(tmp
     assert not r.gw.armed() and not (r.data / "armed").exists()
 
 
-def test_e5_a_marker_left_from_before_a_restart_is_gone_after_one_poll_when_the_arm_source_is_unreachable(
-    tmp_path: Path,
+def test_e5_a_marker_left_from_before_a_restart_stays_while_the_arm_source_or_the_account_cannot_be_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     r = _left_armed(tmp_path)
     r.restart()
-    r.arm_down = True
+    r.arm_down = True  # the journal's arming still stands, and nothing says otherwise: the restore is only late
+    for _ in range(3):
+        r.gw.poll()
+        assert not r.gw.armed() and r.gw.arm_source_ok is False and (r.data / "armed").exists()
+    r.arm_down = False
+    real = r.b.account
+
+    def down() -> Any:
+        raise TransportError("HTTP 503")
+
+    monkeypatch.setattr(r.b, "account", down)  # the source answers; the account read fails
     r.gw.poll()
-    assert not r.gw.armed() and r.gw.arm_source_ok is False and not (r.data / "armed").exists()
-    r.arm_down = False  # the source is back and the arming still stands: restored, and the marker with it
+    assert not r.gw.armed() and r.gw.arm_refused == ["ACCOUNT_UNREADABLE"] and (r.data / "armed").exists()
+    monkeypatch.setattr(r.b, "account", real)
     r.beat()
     r.gw.poll()
-    assert r.gw.armed() and (r.data / "armed").exists()
+    r.gw.poll()
+    assert r.gw.armed() and (r.data / "armed").exists()  # restored, and the marker never went away
+
+
+def test_e5_an_unreadable_source_keeps_no_marker_for_an_arming_that_expired_or_was_disarmed(tmp_path: Path) -> None:
+    r = _left_armed(tmp_path)
+    assert r.gw.arming is not None
+    expires = r.gw.arming.expires_at
+    r.restart()
+    r.arm_down = True
+    r.gw.poll()
+    assert (r.data / "armed").exists()
+    r.clock.t = expires  # the journal's arming has run out: nothing is left to restore
+    r.gw.poll()
+    assert not (r.data / "armed").exists()
+
+    r2 = _left_armed(tmp_path / "two")
+    r2.gw.disarm("LATCH")
+    (r2.data / "armed").write_text("left behind\n", encoding="utf-8")
+    r2.restart()
+    r2.arm_down = True
+    r2.gw.poll()  # the session was disarmed (journal and file): a restore would not arm it
+    assert not (r2.data / "armed").exists()
 
 
 def test_e5_a_marker_left_from_before_a_restart_is_gone_after_one_poll_when_the_arm_record_is_invalid(
@@ -193,7 +227,7 @@ def test_e5_a_restore_that_waited_and_whose_arming_is_then_withdrawn_loses_the_m
     r.gw.poll()
     assert not r.gw.armed() and not (r.data / "armed").exists()
     r.arm_record = kept
-    r.arm_down = True  # and a source that cannot be read is no pending restore either
+    r.arm_down = True  # the source withdrew that arming: a source that then cannot be read restores nothing
     (r.data / "armed").write_text("left behind\n", encoding="utf-8")
     r.gw.poll()
     assert not r.gw.armed() and not (r.data / "armed").exists()
@@ -261,3 +295,26 @@ def test_e5_an_arming_that_expires_with_a_trade_open_keeps_the_marker(tmp_path: 
     r.beat()
     r.gw.poll()
     assert r.gw.arming is None and r.gw.oms.active() and (r.data / "armed").exists()
+
+
+def test_e5_an_arming_taken_while_the_lease_store_blips_has_its_marker_at_the_next_poll(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    r = Rig(tmp_path)
+    r.gw.poll()
+    ok = r.gw.lease.ok
+    asked: list[bool] = []
+
+    def blip() -> bool:
+        asked.append(True)
+        return False
+
+    monkeypatch.setattr(r.gw.lease, "ok", blip)  # the lease cannot be confirmed at the moment the marker is due
+    r.gw._marker(True)
+    assert asked and not (r.data / "armed").exists()
+    monkeypatch.setattr(r.gw.lease, "ok", ok)
+    r.arm()
+    (r.data / "armed").unlink()  # as the blip left it: armed, and no marker
+    assert r.gw.armed()
+    r.gw.poll()
+    assert (r.data / "armed").exists()  # written at the next poll at the latest, by the mirror
