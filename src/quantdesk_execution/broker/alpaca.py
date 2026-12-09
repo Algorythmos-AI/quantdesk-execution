@@ -143,6 +143,14 @@ def parse_position(p: Mapping[str, Any]) -> Position:
     )
 
 
+def place_pool(req: OrderRequest) -> Pool:
+    """The budget window an order's send is counted in: a buy is routine; a sell is protective, and a stop says so,
+    because the last call a trade holds is kept for its stop (broker/budget.py)."""
+    if req.side == "buy":
+        return "routine"
+    return "stop" if req.type in ("stop", "stop_limit") else "sell"
+
+
 def order_body(req: OrderRequest) -> dict[str, Any]:
     """The JSON body for POST /v2/orders. Prices are put on the tick grid in the safe direction (see ticks)."""
 
@@ -332,15 +340,21 @@ class AlpacaBroker:
     def orders_since(self, after: dt.datetime) -> list[BrokerOrder]:
         return self._paged_orders({"status": "all", "after": after.astimezone(dt.UTC).isoformat()})
 
-    def get_by_client_id(self, client_order_id: str) -> BrokerOrder | None:
+    def get_by_client_id(self, client_order_id: str, *, priority: bool = False) -> BrokerOrder | None:
         o = self._read(
-            "/v2/orders:by_client_order_id", {"client_order_id": client_order_id}, none_on_404=True, pool="lookup"
+            "/v2/orders:by_client_order_id",
+            {"client_order_id": client_order_id},
+            none_on_404=True,
+            pool="priority" if priority else "lookup",
         )
         return None if o is None else parse_order(o)
 
-    def get(self, broker_order_id: str) -> BrokerOrder | None:
+    def get(self, broker_order_id: str, *, priority: bool = False) -> BrokerOrder | None:
         o = self._read(
-            f"/v2/orders/{quote(broker_order_id, safe='')}", {"nested": "true"}, none_on_404=True, pool="lookup"
+            f"/v2/orders/{quote(broker_order_id, safe='')}",
+            {"nested": "true"},
+            none_on_404=True,
+            pool="priority" if priority else "lookup",
         )
         return None if o is None else parse_order(o)
 
@@ -443,7 +457,7 @@ class AlpacaBroker:
         return r
 
     def place(self, req: OrderRequest) -> BrokerOrder:
-        r = self._send("POST", "/v2/orders", order_body(req), "routine" if req.side == "buy" else "protect")
+        r = self._send("POST", "/v2/orders", order_body(req), place_pool(req))
         if r.status_code < 300:
             try:
                 return parse_order(r.json())
@@ -459,8 +473,9 @@ class AlpacaBroker:
             raise BrokerRejected(r.status_code, msg)
         raise TransportError(f"HTTP {r.status_code}")
 
-    def cancel(self, broker_order_id: str) -> None:
-        r = self._send("DELETE", f"/v2/orders/{quote(broker_order_id, safe='')}")
+    def cancel(self, broker_order_id: str, *, protective: bool = True) -> None:
+        pool: Pool = "cancel" if protective else "entry_cancel"
+        r = self._send("DELETE", f"/v2/orders/{quote(broker_order_id, safe='')}", pool=pool)
         if r.status_code < 300 or r.status_code in (404, 422):  # 422: no longer cancelable (already terminal)
             return
         if r.status_code == 429:

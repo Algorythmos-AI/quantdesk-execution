@@ -1565,7 +1565,7 @@ BREAKS += [
         "oms/sender.py",
         "no lookup after a refusal",
         (
-            "                found = self.b.get_by_client_id(leg.cid)\n            except TransportError:\n                found = None",
+            "                found = self.b.get_by_client_id(leg.cid, priority=not entry)\n            except TransportError:\n                found = None",
             "                found = None\n            except TransportError:\n                found = None",
         ),
     ),
@@ -1713,6 +1713,309 @@ BREAKS += [
         "outbox/store.py",
         "the ack time is lost on a restart",
         ('                leg.acked_at = parse_ts(r["ts"])', "                pass"),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_stop_cancelled_for_an_exit_is_always_followed_by_a_sell_or_by_the_stop_again",
+        "oms/manager.py",
+        "a stop is cancelled for an exit with nothing held for what follows",
+        (
+            "        if not self.s.reserve(t.trade_id, need) and not (asked_before and self.s.holding(t.trade_id) >= 2):",
+            "        if False:",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_close_holds_its_tail_before_the_cancel_and_gives_back_what_it_did_not_use",
+        "oms/manager.py",
+        "an exit's calls are not the trade's own: what it holds is never used",
+        (
+            "        with self.s.spending(t.trade_id, TAIL_CALLS):\n            return self._exit(",
+            "        with contextlib.nullcontext():\n            return self._exit(",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_reserve_is_all_or_nothing_is_debited_at_once_and_tops_up_to_the_number_asked",
+        "broker/budget.py",
+        "a held call takes no room in its window",
+        ("                self._w[name].held += take", "                self._w[name].held += 0"),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_held_call_stays_held_with_no_time_limit_and_is_counted_as_a_call_when_it_is_used",
+        "broker/budget.py",
+        "the windows give out the room that trades hold",
+        ("        return self.limit - len(self.calls) - self.held", "        return self.limit - len(self.calls)"),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_held_call_stays_held_with_no_time_limit_and_is_counted_as_a_call_when_it_is_used",
+        "broker/budget.py",
+        "a held call that is used is counted nowhere",
+        ("        w.held -= 1\n        w.calls.append(now)", "        w.held -= 1"),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_held_call_stays_held_with_no_time_limit_and_is_counted_as_a_call_when_it_is_used",
+        "broker/budget.py",
+        "a held call that is used still takes held room",
+        ("        w.held -= 1\n        w.calls.append(now)", "        w.calls.append(now)"),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_held_call_stays_held_with_no_time_limit_and_is_counted_as_a_call_when_it_is_used",
+        "broker/budget.py",
+        "what is given back still takes room",
+        (
+            "            for name in self._holds.pop(key, ()):\n                self._w[name].held -= 1",
+            "            for name in self._holds.pop(key, ()):\n                self._w[name].held -= 0",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_stop_of_the_wrong_size_is_kept_when_its_cancel_and_the_new_stop_cannot_be_held",
+        "oms/manager.py",
+        "a stop of the wrong size is cancelled with nothing held for the new one",
+        (
+            "            if not self.s.reserve(t.trade_id, RESIZE_CALLS):\n                if self._cancel_asked(cur.id)",
+            "            if False:\n                if self._cancel_asked(cur.id)",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_partial_exit_under_a_slow_cancel_and_full_windows_never_leaves_lots_without_a_stop_or_its_calls",
+        "oms/manager.py",
+        "what the trade holds is given back while its stop's cancel may still land",
+        ("            if not self._cancel_asked(cur.id):\n", "            if True:\n"),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_stop_whose_cancel_was_asked_keeps_the_trade_s_calls_for_as_long_as_it_still_reads_as_resting",
+        "oms/manager.py",
+        "what the trade holds is given back while its stop's cancel may still land",
+        ("            if not self._cancel_asked(cur.id):\n", "            if True:\n"),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_what_a_trade_still_holds_goes_back_once_every_lot_is_under_a_stop_it_never_asked_to_cancel",
+        "oms/manager.py",
+        "what a trade holds is kept after every lot is under its stop",
+        ("            if not self._cancel_asked(cur.id):\n", "            if False:\n"),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_partial_exit_under_a_slow_cancel_and_full_windows_never_leaves_lots_without_a_stop_or_its_calls",
+        "oms/manager.py",
+        "a remainder's stop being cancelled is cancelled again, or noted as deferred, at every poll",
+        (
+            "                if self._cancel_asked(cur.id) and self.s.holding(t.trade_id) >= RESIZE_CALLS - 1:",
+            "                if False:",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_partial_goes_on_only_while_the_trade_holds_all_that_follows_and_else_the_whole_stop_goes_back",
+        "oms/manager.py",
+        "a partial goes on without the calls that put every lot back under one stop",
+        (
+            "        if qty < t.held and not self.s.reserve(t.trade_id, TAIL_CALLS - 1 + PARTIAL_CALLS):",
+            "        if qty < t.held and not partial and not self.s.reserve(t.trade_id, TAIL_CALLS - 1 + PARTIAL_CALLS):",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_partial_exit_under_a_slow_cancel_and_full_windows_never_leaves_lots_without_a_stop_or_its_calls",
+        "oms/manager.py",
+        "a partial goes on without the calls that put every lot back under one stop",
+        (
+            "        if qty < t.held and not self.s.reserve(t.trade_id, TAIL_CALLS - 1 + PARTIAL_CALLS):",
+            "        if qty < t.held and not partial and not self.s.reserve(t.trade_id, TAIL_CALLS - 1 + PARTIAL_CALLS):",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_the_protective_paths_ask_for_priority_lookups_and_the_routine_ones_do_not",
+        "oms/sender.py",
+        "an order just read is looked up again in the same poll",
+        (
+            "        elif o is not None:\n            self._open[o.id] = o",
+            "        elif False:\n            self._open[o.id] = o",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_cancel_is_remembered_as_asked_unless_it_was_not_sent_or_the_broker_refused_it",
+        "oms/sender.py",
+        "a cancel the broker took is not remembered",
+        ("        self.cancel_asked.add(broker_id)\n        return True", "        return True"),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_cancel_is_remembered_as_asked_unless_it_was_not_sent_or_the_broker_refused_it",
+        "oms/sender.py",
+        "a cancel whose answer was lost is not remembered",
+        ("            self.cancel_asked.add(broker_id)  # the answer was lost: the cancel may still land\n", ""),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_cancel_is_remembered_as_asked_unless_it_was_not_sent_or_the_broker_refused_it",
+        "oms/sender.py",
+        "a cancel the broker refused is remembered as asked",
+        (
+            "        except BrokerRejected:\n            return False  #",
+            "        except BrokerRejected:\n            self.cancel_asked.add(broker_id)\n            return False  #",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_stop_cancelled_for_an_exit_is_always_followed_by_a_sell_or_by_the_stop_again",
+        "broker/budget.py",
+        "a read or a cancel may take the stop's held call",
+        (
+            'HELD_KEEP: Final = {"protect": 2, "cancel": 1, "sell": 1, "stop": 0}',
+            'HELD_KEEP: Final = {"protect": 0, "cancel": 0, "sell": 0, "stop": 0}',
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_partial_exit_whose_sell_is_refused_ends_with_every_lot_under_a_stop",
+        "oms/sender.py",
+        "a cancel's confirmation is read out of the calls the trade holds",
+        (
+            '        with nullcontext() if budget is None else cast("AbstractContextManager[None]", budget.polling()):\n            return self._confirm(broker_id, priority)',
+            "        return self._confirm(broker_id, priority)",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_stop_cancelled_for_an_exit_is_always_followed_by_a_sell_or_by_the_stop_again",
+        "oms/manager.py",
+        "the stop's own upkeep cannot read its stop out of a held call",
+        (
+            "        with self.s.spending(t.trade_id, 1):  # the stop's own upkeep: its last held call is the stop's",
+            "        with self.s.spending(t.trade_id, 99):",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_stop_of_the_wrong_size_is_kept_when_its_cancel_and_the_new_stop_cannot_be_held",
+        "oms/manager.py",
+        "a stop rested again leaves the trade's unused calls held",
+        (
+            "        self.s.release(t.trade_id)  # the stop rests again: what the trade still held goes back to the window\n",
+            "",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_one_close_is_five_protective_calls_and_its_read_backs_and_the_exit_asks_for_room_first",
+        "oms/manager.py",
+        "a closed trade keeps the calls it held",
+        (
+            "    def _closed(self, t: Trade, reason: str) -> None:\n        self.s.release(t.trade_id)\n",
+            "    def _closed(self, t: Trade, reason: str) -> None:\n",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_partial_exit_whose_sell_is_refused_ends_with_every_lot_under_a_stop",
+        "oms/manager.py",
+        "a partial holds no more than a whole close",
+        (
+            "        need = (1 if stop_id else 0) + TAIL_CALLS + (PARTIAL_CALLS if partial else 0)",
+            "        need = (1 if stop_id else 0) + TAIL_CALLS",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_entries_that_run_out_of_time_leave_the_next_exit_its_room",
+        "oms/manager.py",
+        "an entry's cancel at its TTL is a protective call",
+        (
+            "                self.s.cancel(leg.broker_id, protective=False)  # an entry's cancel and its lookups are routine",
+            "                self.s.cancel(leg.broker_id)",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_the_protective_paths_ask_for_priority_lookups_and_the_routine_ones_do_not",
+        "oms/sender.py",
+        "a lookup is a protective path's own unless its caller says otherwise",
+        (
+            "    def read_id(self, broker_id: str, *, priority: bool = False)",
+            "    def read_id(self, broker_id: str, *, priority: bool = True)",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_entries_that_run_out_of_time_leave_the_next_exit_its_room",
+        "broker/budget.py",
+        "an entry's cancel borrows below the floor",
+        (
+            'keep = {"lookup": floor, "entry_cancel": floor, "priority": SEND_RESERVE}.get(pool, 0)',
+            'keep = {"lookup": floor, "priority": SEND_RESERVE}.get(pool, 0)',
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_an_engine_s_cancel_of_its_entry_is_routine_traffic_and_a_kill_s_is_protective",
+        "gateway.py",
+        "an engine's cancel of its entry is a protective call",
+        (
+            "        if not self.oms.s.cancel(leg.broker_id, protective=False):  # an entry's cancel is routine traffic",
+            "        if not self.oms.s.cancel(leg.broker_id):",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_protect_reads_a_stop_that_left_the_open_orders_and_rests_it_again_with_the_routine_window_full",
+        "oms/manager.py",
+        "protect reads its stop as a routine lookup",
+        (
+            "                cur = self.s.view(t.stop_broker_id, priority=True)",
+            "                cur = self.s.view(t.stop_broker_id)",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_protect_reads_a_stop_that_left_the_open_orders_and_rests_it_again_with_the_routine_window_full",
+        "oms/manager.py",
+        "a sell leg that left the list is read as a routine lookup",
+        (
+            "                    self.s.view(leg.broker_id, priority=True)",
+            "                    self.s.view(leg.broker_id)",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_reserve_is_all_or_nothing_is_debited_at_once_and_tops_up_to_the_number_asked",
+        "broker/budget.py",
+        "a reserve that does not fit holds what does",
+        (
+            "            if sum(free.values()) < missing:\n                return False",
+            "            if False:\n                return False",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_the_adapter_counts_each_call_in_its_window",
+        "broker/alpaca.py",
+        "a stop's send is counted as a sell's",
+        (
+            '    return "stop" if req.type in ("stop", "stop_limit") else "sell"',
+            '    return "sell"',
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_an_entry_s_cancel_is_routine_traffic_that_a_cool_down_does_not_hold_back",
+        "broker/budget.py",
+        "an entry's cancel uses the protective window first",
+        (
+            '            "entry_cancel": ("routine", "protect"),',
+            '            "entry_cancel": protective,',
+        ),
     ),
     b(
         "CANARY",
@@ -3094,8 +3397,8 @@ BREAKS += [
         "oms/sender.py",
         "`found = self.b.get_by_client_id(leg.cid)` -> `found = self.b.get_by_client_id(None)`",
         (
-            "                found = self.b.get_by_client_id(leg.cid)\n",
-            "                found = self.b.get_by_client_id(None)\n",
+            "                found = self.b.get_by_client_id(leg.cid, priority=not entry)\n",
+            "                found = self.b.get_by_client_id(None, priority=not entry)\n",
         ),
     ),
     b(
@@ -3161,7 +3464,7 @@ BREAKS += [
         "oms/sender.py",
         "`found = self.b.get_by_client_id(leg.cid)` -> `found = None`",
         (
-            "        try:\n            found = self.b.get_by_client_id(leg.cid)\n",
+            '        try:\n            found = self.b.get_by_client_id(leg.cid, priority=leg.kind != "entry")\n',
             "        try:\n            found = None\n",
         ),
     ),
@@ -3422,6 +3725,267 @@ BREAKS += [
         ),
     ),
 ]
+# ---- P-BUD: routine lookups leave the protective window its floor; a close's read-backs are priority ---------
+BREAKS += [
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_the_floor_is_eight_calls_a_position_the_arming_allows_and_at_most_the_window",
+        "broker/budget.py",
+        "a close is counted as seven calls",
+        ("CLOSE_CALLS: Final = 8", "CLOSE_CALLS: Final = 7"),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_the_floor_is_eight_calls_a_position_the_arming_allows_and_at_most_the_window",
+        "broker/budget.py",
+        "the floor is not capped at the window",
+        (
+            "    return min(n * CLOSE_CALLS + (SEND_RESERVE if n else 0), protective)",
+            "    return n * CLOSE_CALLS + (SEND_RESERVE if n else 0)",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_the_floor_is_eight_calls_a_position_the_arming_allows_and_at_most_the_window",
+        "broker/budget.py",
+        "routine lookups borrow the whole window until an arming is read",
+        ("        self._send_floor = protective  # until", "        self._send_floor = 0  # until"),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_routine_lookups_with_the_routine_window_full_take_only_what_lies_above_the_floor",
+        "broker/budget.py",
+        "routine lookups may take the whole protective window",
+        (
+            '                if name == "protect":\n',
+            "                if False:\n",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_after_lookups_hammered_the_budget_a_protective_call_still_goes_out",
+        "broker/budget.py",
+        "routine lookups may take the whole protective window",
+        (
+            '                if name == "protect":\n',
+            "                if False:\n",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_after_lookups_hammered_the_budget_a_protective_call_still_goes_out",
+        "broker/budget.py",
+        "a protective path's lookup is held back by the floor",
+        (
+            '"priority": SEND_RESERVE}',
+            '"priority": self._send_floor}',
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_after_lookups_hammered_the_budget_a_protective_call_still_goes_out",
+        "broker/alpaca.py",
+        "the adapter counts every lookup by id as a routine one",
+        (
+            '            {"nested": "true"},\n            none_on_404=True,\n            pool="priority" if priority else "lookup",',
+            '            {"nested": "true"},\n            none_on_404=True,\n            pool="lookup",',
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_after_lookups_hammered_the_budget_a_protective_call_still_goes_out",
+        "broker/alpaca.py",
+        "the adapter counts every lookup by client id as a routine one",
+        (
+            '            {"client_order_id": client_order_id},\n            none_on_404=True,\n            pool="priority" if priority else "lookup",',
+            '            {"client_order_id": client_order_id},\n            none_on_404=True,\n            pool="lookup",',
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_priority_lookup_uses_the_routine_window_first_and_then_every_protective_call",
+        "broker/budget.py",
+        "a priority lookup takes the protective window first",
+        ('            "priority": ("routine", "protect"),', '            "priority": ("protect", "routine"),'),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_routine_lookup_borrows_only_above_the_floor_and_uses_routine_first",
+        "broker/budget.py",
+        "the floor also holds back protective calls",
+        (
+            ".get(pool, 0)",
+            ".get(pool, self._send_floor)",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_routine_lookup_borrows_only_above_the_floor_and_uses_routine_first",
+        "broker/budget.py",
+        "a lookup takes the protective window before the routine one",
+        ('            "lookup": ("routine", "protect"),', '            "lookup": ("protect", "routine"),'),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_routine_lookup_borrows_only_above_the_floor_and_uses_routine_first",
+        "broker/budget.py",
+        "a lookup may take the last call above an exact floor",
+        ("                if w.free(now) > keep:", "                if w.free(now) >= max(keep, 1):"),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_in_a_cool_down_routine_lookups_are_refused_and_protective_calls_and_their_lookups_go_out",
+        "broker/budget.py",
+        "routine lookups go out in a cool-down",
+        ('pool in ("routine", "lookup", "relay")', 'pool in ("routine", "relay")'),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_in_a_cool_down_routine_lookups_are_refused_and_protective_calls_and_their_lookups_go_out",
+        "broker/budget.py",
+        "a protective path's lookup is refused in a cool-down",
+        ('pool in ("routine", "lookup", "relay")', 'pool in ("routine", "lookup", "priority", "relay")'),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_one_close_is_five_protective_calls_and_its_read_backs_and_the_exit_asks_for_room_first",
+        "oms/manager.py",
+        "an exit asks for room for three calls only",
+        ("        elif not self.s.budget_room(EXIT_CALLS):", "        elif not self.s.budget_room(0):"),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_one_close_is_five_protective_calls_and_its_read_backs_and_the_exit_asks_for_room_first",
+        "oms/manager.py",
+        "the confirmation of a stop's cancel is a routine lookup",
+        (
+            "        ok, o = self.s.confirm_terminal(t.stop_broker_id, priority=True)\n",
+            "        ok, o = self.s.confirm_terminal(t.stop_broker_id)\n",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_with_the_routine_window_full_the_sells_of_one_two_and_four_positions_go_out",
+        "oms/manager.py",
+        "the confirmation of a stop's cancel is a routine lookup",
+        (
+            "        ok, o = self.s.confirm_terminal(t.stop_broker_id, priority=True)\n",
+            "        ok, o = self.s.confirm_terminal(t.stop_broker_id)\n",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_cancel_s_confirmation_is_not_refused_while_routine_lookups_are",
+        "oms/manager.py",
+        "the confirmation of a stop's cancel is a routine lookup",
+        (
+            "        ok, o = self.s.confirm_terminal(t.stop_broker_id, priority=True)\n",
+            "        ok, o = self.s.confirm_terminal(t.stop_broker_id)\n",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_the_adapter_counts_each_call_in_its_window",
+        "broker/alpaca.py",
+        "the single-position read is a routine call",
+        ('none_on_404=True, pool="protect")', 'none_on_404=True, pool="routine")'),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_the_protective_paths_ask_for_priority_lookups_and_the_routine_ones_do_not",
+        "oms/sender.py",
+        "a lookup of an order that left the open-orders list is a priority one",
+        (
+            "        return self.read_id(broker_id, priority=priority)",
+            "        return self.read_id(broker_id, priority=True)",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_the_protective_paths_ask_for_priority_lookups_and_the_routine_ones_do_not",
+        "outbox/resolver.py",
+        "the resolver looks every leg up as a routine one",
+        (
+            '            o = self.b.get_by_client_id(leg.cid, priority=leg.kind != "entry")',
+            "            o = self.b.get_by_client_id(leg.cid)",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_the_protective_paths_ask_for_priority_lookups_and_the_routine_ones_do_not",
+        "outbox/resolver.py",
+        "the resolver looks an entry leg up as a priority one",
+        (
+            '            o = self.b.get_by_client_id(leg.cid, priority=leg.kind != "entry")',
+            "            o = self.b.get_by_client_id(leg.cid, priority=True)",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_an_arming_sizes_the_floor_from_its_max_positions_and_never_shrinks_it_under_open_trades",
+        "gateway.py",
+        "an arming does not size the floor",
+        (
+            "        self.arm_seen, self.arming, self.arm_refused, self.disarmed = raw, rec, [], {}\n        self._size_floor(rec)",
+            "        self.arm_seen, self.arming, self.arm_refused, self.disarmed = raw, rec, [], {}",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_an_arming_sizes_the_floor_from_its_max_positions_and_never_shrinks_it_under_open_trades",
+        "gateway.py",
+        "a smaller arming shrinks the floor under open trades",
+        (
+            "        budget.set_floor(max(want, budget.floor) if self.oms.active() else want)",
+            "        budget.set_floor(want)",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "property/test_budget_floor.py::test_lookups_never_leave_fewer_protective_calls_than_the_floor",
+        "broker/budget.py",
+        "routine lookups may take the whole protective window",
+        (
+            '                if name == "protect":\n',
+            "                if False:\n",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "property/test_budget_floor.py::test_lookups_never_leave_fewer_protective_calls_than_the_floor",
+        "broker/budget.py",
+        "routine lookups go out in a cool-down",
+        ('pool in ("routine", "lookup", "relay")', 'pool in ("routine", "relay")'),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_mutants_oms_exit.py::test_an_exit_with_no_limit_sells_the_trades_lots_off_the_collared_bid",
+        "oms/manager.py",
+        "an exit asks for room for three calls only",
+        ("        elif not self.s.budget_room(EXIT_CALLS):", "        elif not self.s.budget_room(0):"),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_read_backs_never_take_the_last_two_protective_calls_so_a_send_always_has_one",
+        "broker/budget.py",
+        "a read-back takes the last protective calls",
+        ('"priority": SEND_RESERVE}', '"priority": 0}'),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_read_backs_never_take_the_last_two_protective_calls_so_a_send_always_has_one",
+        "broker/budget.py",
+        "a routine lookup with no floor takes the last protective calls",
+        ("max(self._send_floor, SEND_RESERVE)", "self._send_floor"),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_the_floor_is_eight_calls_a_position_the_arming_allows_and_at_most_the_window",
+        "broker/budget.py",
+        "the floor leaves no room for the send reserve",
+        (" + (SEND_RESERVE if n else 0), protective)", ", protective)"),
+    ),
+]
 MT_OMS_EXIT = "unit/test_mutants_oms_exit.py"
 BREAKS += [
     b(
@@ -3497,7 +4061,7 @@ BREAKS += [
         f"{MT_OMS_EXIT}::test_a_stop_partly_filled_since_the_last_poll_leaves_one_share_that_is_sold",
         "oms/manager.py",
         "`cur = self.s.read_id(t.stop_broker_id)` -> `cur = None`",
-        ("                cur = self.s.read_id(t.stop_broker_id)\n", "                cur = None\n"),
+        ("                cur = self.s.read_id(t.stop_broker_id, priority=True)\n", "                cur = None\n"),
     ),
     b(
         "Mutation",
@@ -3635,7 +4199,10 @@ BREAKS += [
         f"{MT_OMS_EXIT}::test_a_working_sell_filled_between_polls_closes_the_trade",
         "oms/manager.py",
         "`self.s.read_id(leg.broker_id)` -> `self.s.read_id(None)`",
-        ("                    self.s.read_id(leg.broker_id)\n", "                    self.s.read_id(None)\n"),
+        (
+            "                    self.s.read_id(leg.broker_id, priority=True)\n",
+            "                    self.s.read_id(None, priority=True)\n",
+        ),
     ),
     b(
         "Mutation",
@@ -3710,7 +4277,7 @@ BREAKS += [
         f"{MT_OMS_EXIT}::test_cancel_stop_unconfirmed_keeps_the_stop",
         "oms/manager.py",
         "`ok, o = self.s.confirm_terminal(t.stop_broker_id)` -> `ok, o = None`",
-        ("        ok, o = self.s.confirm_terminal(t.stop_broker_id)\n", "        ok, o = None\n"),
+        ("        ok, o = self.s.confirm_terminal(t.stop_broker_id, priority=True)\n", "        ok, o = None\n"),
     ),
     b(
         "Mutation",
@@ -3718,8 +4285,8 @@ BREAKS += [
         "oms/manager.py",
         "`if o is not None:` -> `if o is None:`",
         (
-            "        ok, o = self.s.confirm_terminal(t.stop_broker_id)\n        if o is not None:\n",
-            "        ok, o = self.s.confirm_terminal(t.stop_broker_id)\n        if o is None:\n",
+            "        ok, o = self.s.confirm_terminal(t.stop_broker_id, priority=True)\n        if o is not None:\n",
+            "        ok, o = self.s.confirm_terminal(t.stop_broker_id, priority=True)\n        if o is None:\n",
         ),
     ),
     b(
@@ -3839,8 +4406,8 @@ BREAKS += [
         "oms/manager.py",
         "`ok, o = self.s.confirm_terminal(cur.id)` -> `ok, o = self.s.confirm_terminal(None)`",
         (
-            "            ok, o = self.s.confirm_terminal(cur.id)\n",
-            "            ok, o = self.s.confirm_terminal(None)\n",
+            "            ok, o = self.s.confirm_terminal(cur.id, priority=True)\n",
+            "            ok, o = self.s.confirm_terminal(None, priority=True)\n",
         ),
     ),
     b(

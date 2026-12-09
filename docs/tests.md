@@ -183,6 +183,40 @@ G1-G15) and of the re-review has at least one named test. Each named test was sh
 
 - `test_pr725_a_future_dated_quote_fails_closed` (unit/test_pr_rules.py)
 
+## P-BUD (routine order lookups leave the protective window its floor; a close's read-backs are not held back)
+
+- `test_pbud_the_floor_is_eight_calls_a_position_the_arming_allows_and_at_most_the_window` (unit/test_budget_floor.py)
+- `test_pbud_routine_lookups_with_the_routine_window_full_take_only_what_lies_above_the_floor` (unit/test_budget_floor.py)
+- `test_pbud_after_lookups_hammered_the_budget_a_protective_call_still_goes_out` (unit/test_budget_floor.py)
+- `test_pbud_a_priority_lookup_uses_the_routine_window_first_and_then_every_protective_call` (unit/test_budget_floor.py)
+- `test_pbud_a_routine_lookup_borrows_only_above_the_floor_and_uses_routine_first` (unit/test_budget_floor.py)
+- `test_pbud_in_a_cool_down_routine_lookups_are_refused_and_protective_calls_and_their_lookups_go_out` (unit/test_budget_floor.py)
+- `test_pbud_one_close_is_five_protective_calls_and_its_read_backs_and_the_exit_asks_for_room_first` (unit/test_budget_floor.py)
+- `test_pbud_with_the_routine_window_full_the_sells_of_one_two_and_four_positions_go_out` (unit/test_budget_floor.py)
+- `test_pbud_a_cancel_s_confirmation_is_not_refused_while_routine_lookups_are` (unit/test_budget_floor.py)
+- `test_pbud_the_adapter_counts_each_call_in_its_window` (unit/test_budget_floor.py)
+- `test_pbud_the_protective_paths_ask_for_priority_lookups_and_the_routine_ones_do_not` (unit/test_budget_floor.py)
+- `test_pbud_an_arming_sizes_the_floor_from_its_max_positions_and_never_shrinks_it_under_open_trades` (unit/test_budget_floor.py)
+- `test_pbud_read_backs_never_take_the_last_two_protective_calls_so_a_send_always_has_one` (unit/test_budget_floor.py)
+- `test_lookups_never_leave_fewer_protective_calls_than_the_floor` (property/test_budget_floor.py)
+- `test_pbud_a_close_holds_its_tail_before_the_cancel_and_gives_back_what_it_did_not_use` (unit/test_budget_floor.py)
+- `test_pbud_a_stop_cancelled_for_an_exit_is_always_followed_by_a_sell_or_by_the_stop_again` (unit/test_budget_floor.py): slow cancels confirmed in the same call or polls later, a refused sell, tight windows, the exit asked again or not
+- `test_pbud_a_partial_exit_whose_sell_is_refused_ends_with_every_lot_under_a_stop` (unit/test_budget_floor.py)
+- `test_pbud_a_stop_of_the_wrong_size_is_kept_when_its_cancel_and_the_new_stop_cannot_be_held` (unit/test_budget_floor.py)
+- `test_pbud_entries_that_run_out_of_time_leave_the_next_exit_its_room` (unit/test_budget_floor.py)
+- `test_pbud_an_engine_s_cancel_of_its_entry_is_routine_traffic_and_a_kill_s_is_protective` (unit/test_budget_floor.py)
+- `test_pbud_protect_reads_a_stop_that_left_the_open_orders_and_rests_it_again_with_the_routine_window_full` (unit/test_budget_floor.py)
+- `test_pbud_a_reserve_is_all_or_nothing_is_debited_at_once_and_tops_up_to_the_number_asked` (unit/test_budget_floor.py)
+- `test_pbud_only_the_trade_s_own_calls_use_what_it_holds_and_each_kind_leaves_what_comes_after_it` (unit/test_budget_floor.py)
+- `test_pbud_a_read_back_uses_the_windows_first_and_a_held_call_only_above_what_its_path_keeps` (unit/test_budget_floor.py)
+- `test_pbud_a_held_call_stays_held_with_no_time_limit_and_is_counted_as_a_call_when_it_is_used` (unit/test_budget_floor.py)
+- `test_pbud_a_partial_exit_under_a_slow_cancel_and_full_windows_never_leaves_lots_without_a_stop_or_its_calls` (unit/test_budget_floor.py)
+- `test_pbud_a_cancel_is_remembered_as_asked_unless_it_was_not_sent_or_the_broker_refused_it` (unit/test_budget_floor.py)
+- `test_pbud_what_a_trade_still_holds_goes_back_once_every_lot_is_under_a_stop_it_never_asked_to_cancel` (unit/test_budget_floor.py)
+- `test_pbud_a_stop_whose_cancel_was_asked_keeps_the_trade_s_calls_for_as_long_as_it_still_reads_as_resting` (unit/test_budget_floor.py)
+- `test_pbud_a_partial_goes_on_only_while_the_trade_holds_all_that_follows_and_else_the_whole_stop_goes_back` (unit/test_budget_floor.py)
+- `test_pbud_an_entry_s_cancel_is_routine_traffic_that_a_cool_down_does_not_hold_back` (unit/test_budget_floor.py)
+
 ## Review E1
 
 - `test_e1_an_exit_that_fills_after_its_cancel_went_unconfirmed_reduces_the_trade_and_the_rest_is_protected` (unit/test_review_fixes.py)

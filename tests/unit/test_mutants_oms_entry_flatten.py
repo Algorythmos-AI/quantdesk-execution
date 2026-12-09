@@ -363,7 +363,7 @@ def test_a_completed_parent_that_cannot_be_read_again_adopts_nothing(
     real = r.b.get
     answers: list[Callable[[str], BrokerOrder | None]] = [real, lambda _oid: None]
 
-    def get(oid: str) -> BrokerOrder | None:
+    def get(oid: str, **_kw: object) -> BrokerOrder | None:
         return answers.pop(0)(oid) if answers else real(oid)
 
     monkeypatch.setattr(r.b, "get", get)

@@ -47,6 +47,7 @@ from quantdesk_core.safety import AccountPolicy, ArmingError, ArmingRecord, Disa
 
 from quantdesk_execution.broker import statuses
 from quantdesk_execution.broker.base import Broker, TransportError
+from quantdesk_execution.broker.budget import protective_floor
 from quantdesk_execution.broker.stream import TradeUpdate
 from quantdesk_execution.broker.ticks import to_tick
 from quantdesk_execution.kill.controller import Heartbeats, KillController
@@ -412,6 +413,15 @@ class Gateway:
             codes.append("LATCHED")
         return codes
 
+    def _size_floor(self, rec: ArmingRecord) -> None:
+        """P-BUD: the protective calls routine lookups never take are sized from the positions this arming allows
+        (broker/budget.py). It is never made smaller while trades are open: they may come from a larger arming."""
+        budget = getattr(self.b, "budget", None)
+        if budget is None:
+            return
+        want = protective_floor(rec.max_positions)
+        budget.set_floor(max(want, budget.floor) if self.oms.active() else want)
+
     def _read_arm(self, account: Account | None) -> None:
         try:
             doc = self.arm_source()
@@ -448,6 +458,7 @@ class Gateway:
                 self.arm_refused = codes
                 return
             self.arm_seen, self.arming, self.arm_refused = raw, rec, []
+            self._size_floor(rec)
             self.disarmed = {**self._journal_disarms, **self._saved_disarms(raw)}
             self._marker(self.armed())
             return
@@ -463,6 +474,7 @@ class Gateway:
             self.arm_refused = ["JOURNAL_FAILURE"]
             return
         self.arm_seen, self.arming, self.arm_refused, self.disarmed = raw, rec, [], {}
+        self._size_floor(rec)
         self._read_flows()
         self._journal_arm, self._journal_disarms, self._journal_arm_gone = raw, {}, False
         self._marker(True)
@@ -1120,7 +1132,7 @@ class Gateway:
                 )
             return Result("refused", [code])
         assert leg is not None and leg.broker_id is not None and t is not None
-        if not self.oms.s.cancel(leg.broker_id):
+        if not self.oms.s.cancel(leg.broker_id, protective=False):  # an entry's cancel is routine traffic
             return Result("refused", ["CANCEL_NOT_SENT"])
         ok, _ = self.oms.s.confirm_terminal(leg.broker_id)
         self.oms._book_entry(t)

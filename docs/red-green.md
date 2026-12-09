@@ -201,6 +201,39 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | SLO | `test_slo_a_session_with_fills_publishes_non_null_slos_and_an_untouched_engine_stays_null` | the broker's answer is never timed (`outbox/store.py`) | yes | yes |
 | SLO | `test_slo_a_session_with_fills_publishes_non_null_slos_and_an_untouched_engine_stays_null` | the entry's quote age is not kept (`gateway.py`) | yes | yes |
 | SLO | `test_slo_the_ack_time_survives_a_restart` | the ack time is lost on a restart (`outbox/store.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_cancelled_for_an_exit_is_always_followed_by_a_sell_or_by_the_stop_again` | a stop is cancelled for an exit with nothing held for what follows (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_close_holds_its_tail_before_the_cancel_and_gives_back_what_it_did_not_use` | an exit's calls are not the trade's own: what it holds is never used (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_reserve_is_all_or_nothing_is_debited_at_once_and_tops_up_to_the_number_asked` | a held call takes no room in its window (`broker/budget.py`) | yes | yes |
+| P-BUD | `test_pbud_a_held_call_stays_held_with_no_time_limit_and_is_counted_as_a_call_when_it_is_used` | the windows give out the room that trades hold (`broker/budget.py`) | yes | yes |
+| P-BUD | `test_pbud_a_held_call_stays_held_with_no_time_limit_and_is_counted_as_a_call_when_it_is_used` | a held call that is used is counted nowhere (`broker/budget.py`) | yes | yes |
+| P-BUD | `test_pbud_a_held_call_stays_held_with_no_time_limit_and_is_counted_as_a_call_when_it_is_used` | a held call that is used still takes held room (`broker/budget.py`) | yes | yes |
+| P-BUD | `test_pbud_a_held_call_stays_held_with_no_time_limit_and_is_counted_as_a_call_when_it_is_used` | what is given back still takes room (`broker/budget.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_of_the_wrong_size_is_kept_when_its_cancel_and_the_new_stop_cannot_be_held` | a stop of the wrong size is cancelled with nothing held for the new one (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_partial_exit_under_a_slow_cancel_and_full_windows_never_leaves_lots_without_a_stop_or_its_calls` | what the trade holds is given back while its stop's cancel may still land (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_whose_cancel_was_asked_keeps_the_trade_s_calls_for_as_long_as_it_still_reads_as_resting` | what the trade holds is given back while its stop's cancel may still land (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_what_a_trade_still_holds_goes_back_once_every_lot_is_under_a_stop_it_never_asked_to_cancel` | what a trade holds is kept after every lot is under its stop (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_partial_exit_under_a_slow_cancel_and_full_windows_never_leaves_lots_without_a_stop_or_its_calls` | a remainder's stop being cancelled is cancelled again, or noted as deferred, at every poll (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_partial_goes_on_only_while_the_trade_holds_all_that_follows_and_else_the_whole_stop_goes_back` | a partial goes on without the calls that put every lot back under one stop (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_partial_exit_under_a_slow_cancel_and_full_windows_never_leaves_lots_without_a_stop_or_its_calls` | a partial goes on without the calls that put every lot back under one stop (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_the_protective_paths_ask_for_priority_lookups_and_the_routine_ones_do_not` | an order just read is looked up again in the same poll (`oms/sender.py`) | yes | yes |
+| P-BUD | `test_pbud_a_cancel_is_remembered_as_asked_unless_it_was_not_sent_or_the_broker_refused_it` | a cancel the broker took is not remembered (`oms/sender.py`) | yes | yes |
+| P-BUD | `test_pbud_a_cancel_is_remembered_as_asked_unless_it_was_not_sent_or_the_broker_refused_it` | a cancel whose answer was lost is not remembered (`oms/sender.py`) | yes | yes |
+| P-BUD | `test_pbud_a_cancel_is_remembered_as_asked_unless_it_was_not_sent_or_the_broker_refused_it` | a cancel the broker refused is remembered as asked (`oms/sender.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_cancelled_for_an_exit_is_always_followed_by_a_sell_or_by_the_stop_again` | a read or a cancel may take the stop's held call (`broker/budget.py`) | yes | yes |
+| P-BUD | `test_pbud_a_partial_exit_whose_sell_is_refused_ends_with_every_lot_under_a_stop` | a cancel's confirmation is read out of the calls the trade holds (`oms/sender.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_cancelled_for_an_exit_is_always_followed_by_a_sell_or_by_the_stop_again` | the stop's own upkeep cannot read its stop out of a held call (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_of_the_wrong_size_is_kept_when_its_cancel_and_the_new_stop_cannot_be_held` | a stop rested again leaves the trade's unused calls held (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_one_close_is_five_protective_calls_and_its_read_backs_and_the_exit_asks_for_room_first` | a closed trade keeps the calls it held (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_partial_exit_whose_sell_is_refused_ends_with_every_lot_under_a_stop` | a partial holds no more than a whole close (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_entries_that_run_out_of_time_leave_the_next_exit_its_room` | an entry's cancel at its TTL is a protective call (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_the_protective_paths_ask_for_priority_lookups_and_the_routine_ones_do_not` | a lookup is a protective path's own unless its caller says otherwise (`oms/sender.py`) | yes | yes |
+| P-BUD | `test_pbud_entries_that_run_out_of_time_leave_the_next_exit_its_room` | an entry's cancel borrows below the floor (`broker/budget.py`) | yes | yes |
+| P-BUD | `test_pbud_an_engine_s_cancel_of_its_entry_is_routine_traffic_and_a_kill_s_is_protective` | an engine's cancel of its entry is a protective call (`gateway.py`) | yes | yes |
+| P-BUD | `test_pbud_protect_reads_a_stop_that_left_the_open_orders_and_rests_it_again_with_the_routine_window_full` | protect reads its stop as a routine lookup (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_protect_reads_a_stop_that_left_the_open_orders_and_rests_it_again_with_the_routine_window_full` | a sell leg that left the list is read as a routine lookup (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_reserve_is_all_or_nothing_is_debited_at_once_and_tops_up_to_the_number_asked` | a reserve that does not fit holds what does (`broker/budget.py`) | yes | yes |
+| P-BUD | `test_pbud_the_adapter_counts_each_call_in_its_window` | a stop's send is counted as a sell's (`broker/alpaca.py`) | yes | yes |
+| P-BUD | `test_pbud_an_entry_s_cancel_is_routine_traffic_that_a_cool_down_does_not_hold_back` | an entry's cancel uses the protective window first (`broker/budget.py`) | yes | yes |
 | CANARY | `test_canary_arming_values_accept_the_one_contract_entry` | one symbol may hold less than half of max gross (`risk/limits.py`) | yes | yes |
 | MARGIN | `test_margin_deficit_reserves_working_entries_so_two_back_to_back_entries_cannot_both_pass` | working entries are not reserved (`gateway.py`) | yes | yes |
 | MARGIN | `test_margin_deficit_never_blocks_an_exit` | an exit is refused as if margin-checked (`oms/manager.py`) | yes | yes |
@@ -390,6 +423,36 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | Mutation | `test_a_sell_the_fresh_read_shows_done_for_the_day_is_not_resting` | `fresh_ids = {x.id for x in oms.s.b.open_orders() if x.symbol == sym and statuses.can_fill(x.status)}` -> `...` (`reconcile/poll.py`) | yes | yes |
 | Mutation | `test_the_oto_leg_of_a_live_entry_is_never_cancelled_but_an_older_sell_is` | `continue  # never the OTO leg of a live entry: its own trade's fills are the truth` -> `break  # never the...` (`reconcile/poll.py`) | yes | yes |
 | Mutation | `test_what_happens_to_the_first_symbol_never_stops_the_next_symbols_cancel` | `continue  # seen once: a lagging position read is not a reason to cancel a stop (E4)` -> `break  # seen on...` (`reconcile/poll.py`) | yes | yes |
+| P-BUD | `test_pbud_the_floor_is_eight_calls_a_position_the_arming_allows_and_at_most_the_window` | a close is counted as seven calls (`broker/budget.py`) | yes | yes |
+| P-BUD | `test_pbud_the_floor_is_eight_calls_a_position_the_arming_allows_and_at_most_the_window` | the floor is not capped at the window (`broker/budget.py`) | yes | yes |
+| P-BUD | `test_pbud_the_floor_is_eight_calls_a_position_the_arming_allows_and_at_most_the_window` | routine lookups borrow the whole window until an arming is read (`broker/budget.py`) | yes | yes |
+| P-BUD | `test_pbud_routine_lookups_with_the_routine_window_full_take_only_what_lies_above_the_floor` | routine lookups may take the whole protective window (`broker/budget.py`) | yes | yes |
+| P-BUD | `test_pbud_after_lookups_hammered_the_budget_a_protective_call_still_goes_out` | routine lookups may take the whole protective window (`broker/budget.py`) | yes | yes |
+| P-BUD | `test_pbud_after_lookups_hammered_the_budget_a_protective_call_still_goes_out` | a protective path's lookup is held back by the floor (`broker/budget.py`) | yes | yes |
+| P-BUD | `test_pbud_after_lookups_hammered_the_budget_a_protective_call_still_goes_out` | the adapter counts every lookup by id as a routine one (`broker/alpaca.py`) | yes | yes |
+| P-BUD | `test_pbud_after_lookups_hammered_the_budget_a_protective_call_still_goes_out` | the adapter counts every lookup by client id as a routine one (`broker/alpaca.py`) | yes | yes |
+| P-BUD | `test_pbud_a_priority_lookup_uses_the_routine_window_first_and_then_every_protective_call` | a priority lookup takes the protective window first (`broker/budget.py`) | yes | yes |
+| P-BUD | `test_pbud_a_routine_lookup_borrows_only_above_the_floor_and_uses_routine_first` | the floor also holds back protective calls (`broker/budget.py`) | yes | yes |
+| P-BUD | `test_pbud_a_routine_lookup_borrows_only_above_the_floor_and_uses_routine_first` | a lookup takes the protective window before the routine one (`broker/budget.py`) | yes | yes |
+| P-BUD | `test_pbud_a_routine_lookup_borrows_only_above_the_floor_and_uses_routine_first` | a lookup may take the last call above an exact floor (`broker/budget.py`) | yes | yes |
+| P-BUD | `test_pbud_in_a_cool_down_routine_lookups_are_refused_and_protective_calls_and_their_lookups_go_out` | routine lookups go out in a cool-down (`broker/budget.py`) | yes | yes |
+| P-BUD | `test_pbud_in_a_cool_down_routine_lookups_are_refused_and_protective_calls_and_their_lookups_go_out` | a protective path's lookup is refused in a cool-down (`broker/budget.py`) | yes | yes |
+| P-BUD | `test_pbud_one_close_is_five_protective_calls_and_its_read_backs_and_the_exit_asks_for_room_first` | an exit asks for room for three calls only (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_one_close_is_five_protective_calls_and_its_read_backs_and_the_exit_asks_for_room_first` | the confirmation of a stop's cancel is a routine lookup (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_with_the_routine_window_full_the_sells_of_one_two_and_four_positions_go_out` | the confirmation of a stop's cancel is a routine lookup (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_cancel_s_confirmation_is_not_refused_while_routine_lookups_are` | the confirmation of a stop's cancel is a routine lookup (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_the_adapter_counts_each_call_in_its_window` | the single-position read is a routine call (`broker/alpaca.py`) | yes | yes |
+| P-BUD | `test_pbud_the_protective_paths_ask_for_priority_lookups_and_the_routine_ones_do_not` | a lookup of an order that left the open-orders list is a priority one (`oms/sender.py`) | yes | yes |
+| P-BUD | `test_pbud_the_protective_paths_ask_for_priority_lookups_and_the_routine_ones_do_not` | the resolver looks every leg up as a routine one (`outbox/resolver.py`) | yes | yes |
+| P-BUD | `test_pbud_the_protective_paths_ask_for_priority_lookups_and_the_routine_ones_do_not` | the resolver looks an entry leg up as a priority one (`outbox/resolver.py`) | yes | yes |
+| P-BUD | `test_pbud_an_arming_sizes_the_floor_from_its_max_positions_and_never_shrinks_it_under_open_trades` | an arming does not size the floor (`gateway.py`) | yes | yes |
+| P-BUD | `test_pbud_an_arming_sizes_the_floor_from_its_max_positions_and_never_shrinks_it_under_open_trades` | a smaller arming shrinks the floor under open trades (`gateway.py`) | yes | yes |
+| P-BUD | `test_lookups_never_leave_fewer_protective_calls_than_the_floor` | routine lookups may take the whole protective window (`broker/budget.py`) | yes | yes |
+| P-BUD | `test_lookups_never_leave_fewer_protective_calls_than_the_floor` | routine lookups go out in a cool-down (`broker/budget.py`) | yes | yes |
+| P-BUD | `test_an_exit_with_no_limit_sells_the_trades_lots_off_the_collared_bid` | an exit asks for room for three calls only (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_read_backs_never_take_the_last_two_protective_calls_so_a_send_always_has_one` | a read-back takes the last protective calls (`broker/budget.py`) | yes | yes |
+| P-BUD | `test_pbud_read_backs_never_take_the_last_two_protective_calls_so_a_send_always_has_one` | a routine lookup with no floor takes the last protective calls (`broker/budget.py`) | yes | yes |
+| P-BUD | `test_pbud_the_floor_is_eight_calls_a_position_the_arming_allows_and_at_most_the_window` | the floor leaves no room for the send reserve (`broker/budget.py`) | yes | yes |
 | Mutation | `test_an_exit_refused_before_the_stop_is_touched_sends_nothing_and_keeps_the_stop` | `self.note(t, "SELL_BLOCKED")` -> `self.note(t, "XXSELL_BLOCKEDXX")` (`oms/manager.py`) | yes | yes |
 | Mutation | `test_no_bid_is_journalled_on_every_ask_and_paged_once` | `self.note_once(t, "EXIT_NO_BID", note_every=True)  # no bid: nothing to collar off, nothing is sent` -> `s...` (`oms/manager.py`) | yes | yes |
 | Mutation | `test_an_exit_with_no_limit_sells_the_trades_lots_off_the_collared_bid` | `if not q.bid.is_finite() or q.bid <= 0:` -> `if not q.bid.is_finite() or q.bid <= 1:` (`oms/manager.py`) | yes | yes |
