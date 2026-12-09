@@ -1585,6 +1585,13 @@ class Gateway:
                     }
                 )
             res = self.results.get(intent_id)
+            if doc["kind"] == "protect":
+                # a stop move answered STOP_MOVE_DEFERRED ends later, at a poll: the intent then shows that end
+                end = next((x.stop_moves[intent_id] for x in self.oms.trades.values() if intent_id in x.stop_moves), "")
+                if end == "MOVED":
+                    res = Result("accepted", [])
+                elif end:
+                    res = Result("refused", [end])
             sold = sum(x["filled_qty"] for x in legs if x["kind"] in ("exit", "flatten", "protect"))
             return {
                 "intent_id": intent_id,

@@ -58,6 +58,10 @@ class Trade:
     exit_hold_until: str = ""  # DEC-0071: a stop an exit asked to cancel is not replaced before this
     stop_deferred: Decimal | None = None  # DEC-0075: a raised stop waiting for the old one's cancel
     stop_move_cancel: str = ""  # the stop whose cancel a move asked: when it ends, it is not a missing stop
+    stop_move_tries: int = 0  # tries of a stop move in a row whose cancel the broker did not take
+    stop_move_retry_at: str = ""  # the remembered move is not tried again before this time
+    # protect intents answered STOP_MOVE_DEFERRED -> how it ended: "" (still waiting), MOVED or STOP_MOVE_REFUSED
+    stop_moves: dict[str, str] = field(default_factory=dict)
     exit_reason: str = ""
     flatten_deferred_since: str = ""  # E6: a flatten first deferred at this time (no quote, or a halt)
     # F1: the start of the current unknown halt state (no quote, no bid, or `unknown`); cleared by a confirmed halt or

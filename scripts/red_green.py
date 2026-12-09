@@ -6424,7 +6424,7 @@ BREAKS += [
         "oms/manager.py",
         "a stop is moved with room for its cancel but not for the reads around it",
         (
-            "        if fresh and not (self.s.budget_room(EXIT_CALLS) and self.s.reserve(t.trade_id, RESIZE_CALLS)):\n",
+            "        if fresh and not (self.s.budget_room(room) and self.s.reserve(t.trade_id, RESIZE_CALLS)):\n",
             "        if fresh and not self.s.reserve(t.trade_id, RESIZE_CALLS):\n",
         ),
     ),
@@ -6434,8 +6434,8 @@ BREAKS += [
         "oms/manager.py",
         "a stop is moved without holding its cancel, the read and the new stop first",
         (
-            "        if fresh and not (self.s.budget_room(EXIT_CALLS) and self.s.reserve(t.trade_id, RESIZE_CALLS)):\n",
-            "        if fresh and not self.s.budget_room(EXIT_CALLS):\n",
+            "        if fresh and not (self.s.budget_room(room) and self.s.reserve(t.trade_id, RESIZE_CALLS)):\n",
+            "        if fresh and not self.s.budget_room(room):\n",
         ),
     ),
     b(
@@ -6515,7 +6515,7 @@ BREAKS += [
     ),
     b(
         "P-BUD",
-        "unit/test_budget_floor.py::test_pbud_of_two_stop_levels_asked_while_the_move_is_held_back_the_higher_is_the_one_rested[1.00-1.00]",
+        "unit/test_budget_floor.py::test_pbud_of_two_stop_levels_asked_while_the_move_is_held_back_the_higher_is_the_one_rested[0.75-0.75]",
         "oms/manager.py",
         "a higher stop level asked while a move is held back is not taken",
         (
@@ -6556,8 +6556,8 @@ BREAKS += [
         "oms/manager.py",
         "a stop whose cancel is out is cancelled again at every poll for the remembered level",
         (
-            "        if not t.stop_broker_id or self._cancel_asked(t.stop_broker_id):\n            return\n        self.move_stop(t, t.stop_deferred",
-            "        if not t.stop_broker_id:\n            return\n        self.move_stop(t, t.stop_deferred",
+            "        if not t.stop_broker_id or self._cancel_asked(t.stop_broker_id):\n            return\n        now = self.now()\n",
+            "        if not t.stop_broker_id:\n            return\n        now = self.now()\n",
         ),
     ),
     b(
@@ -6606,8 +6606,8 @@ BREAKS += [
         "oms/manager.py",
         "the mark of a cancelled stop outlives the stop that rests again",
         (
-            '            t.stop_price, t.stop_deferred = price, None\n        t.stop_move_cancel = ""\n',
-            "            t.stop_price, t.stop_deferred = price, None\n",
+            '        t.stop_move_cancel = ""\n        t.stop_move_tries, t.stop_move_retry_at = 0, ""\n',
+            '        t.stop_move_tries, t.stop_move_retry_at = 0, ""\n',
         ),
     ),
     b(
@@ -6616,6 +6616,211 @@ BREAKS += [
         "oms/manager.py",
         "a stop move held back is forgotten by a new process",
         ("            self._move_remembered(t, positions, open_orders)\n", ""),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_remembered_stop_move_waits_through_an_exit_s_hold_and_is_made_after_it",
+        "oms/manager.py",
+        "a remembered stop move cancels the stop an exit holds back",
+        ("        if t.stop_deferred is None or self._hold_active(t):\n", "        if t.stop_deferred is None:\n"),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_the_mark_set_by_a_remembered_move_is_on_disk_and_holds_through_a_restart",
+        "oms/manager.py",
+        "the mark a remembered move sets is not written to the trade's file",
+        (
+            "            self._waits(t, requester)\n            self.save(t)\n",
+            "            self._waits(t, requester)\n",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_the_mark_of_a_lost_cancel_goes_when_the_stop_is_read_resting_again",
+        "oms/manager.py",
+        "the mark of a lost cancel stays on a stop that is read resting again",
+        ("                self._lost_cancels.add(cur.id)\n", ""),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_the_mark_of_a_lost_cancel_goes_when_the_stop_is_read_resting_again",
+        "oms/manager.py",
+        "the mark taken off is left in the trade's file",
+        (
+            '            t.stop_move_cancel = ""\n            self.save(t)\n        if cur is not None and statuses.is_resting_protection(cur) and self._cancel_overdue(cur.id):\n',
+            '            t.stop_move_cancel = ""\n        if cur is not None and statuses.is_resting_protection(cur) and self._cancel_overdue(cur.id):\n',
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_new_process_keeps_the_mark_of_a_cancel_that_is_out_while_the_stop_reads_as_resting",
+        "oms/manager.py",
+        "a new process takes the mark off a stop whose cancel is still out",
+        ("            and cur.id in self._lost_cancels\n", ""),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_remembered_level_at_or_above_the_bid_is_dropped_without_a_cancel[19.40-False]",
+        "oms/manager.py",
+        "a stop is cancelled for a remembered level the market has passed",
+        (
+            "        if self._passed(t, t.stop_deferred):\n            self._drop_level(t)  # a stop there would be refused",
+            "        if False:\n            self._drop_level(t)  # a stop there would be refused",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_remembered_level_at_or_above_the_bid_is_dropped_without_a_cancel[19.50-False]",
+        "oms/manager.py",
+        "a remembered level equal to the bid is still tried",
+        ("            return level >= q.bid\n", "            return level > q.bid\n"),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_with_no_bid_a_remembered_level_is_held_against_the_last_price_known",
+        "oms/manager.py",
+        "with no bid the last price known is not looked at",
+        ("        return last is not None and level >= last[0]\n", "        return False\n"),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_stop_put_back_after_its_cancel_landed_is_not_rested_at_a_level_the_market_has_passed[bid_below]",
+        "oms/manager.py",
+        "a stop put back after its cancel rests at a level the market has passed",
+        ("        if t.stop_deferred is not None and self._passed(t, t.stop_deferred):\n", "        if False:\n"),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_stop_put_back_after_its_cancel_landed_is_not_rested_at_a_level_the_market_has_passed[none_and_refused]",
+        "oms/manager.py",
+        "a remembered level the broker refuses is tried again and counts towards giving up",
+        (
+            "            if t.stop_deferred is not None:\n                # a remembered level the broker",
+            "            if False:\n                # a remembered level the broker",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_stop_cancel_the_broker_does_not_take_is_not_followed_by_confirmation_reads",
+        "oms/manager.py",
+        "a cancel the broker did not take is followed by its confirmation reads",
+        (
+            "        if not self.s.cancel(t.stop_broker_id) and not self._cancel_asked(t.stop_broker_id):\n            return False",
+            "        self.s.cancel(t.stop_broker_id)\n        if False:\n            return False",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_remembered_stop_move_whose_cancel_is_not_taken_waits_longer_each_time",
+        "oms/manager.py",
+        "a remembered stop move is tried at every poll",
+        (
+            "        if t.stop_move_retry_at and now < dt.datetime.fromisoformat(t.stop_move_retry_at):\n",
+            "        if False:\n",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_remembered_stop_move_whose_cancel_is_not_taken_waits_longer_each_time",
+        "oms/manager.py",
+        "the wait of a remembered stop move does not grow",
+        ("2 ** (t.stop_move_tries - 1)", "1"),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_the_wait_of_a_remembered_stop_move_is_sixty_seconds_at_most",
+        "oms/manager.py",
+        "the wait of a remembered stop move has no upper end",
+        (
+            "                wait = min(MOVE_BACKOFF_S * 2 ** (t.stop_move_tries - 1), MOVE_BACKOFF_MAX_S)\n",
+            "                wait = MOVE_BACKOFF_S * 2 ** (t.stop_move_tries - 1)\n",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_kill_flatten_goes_out_at_any_poll_of_a_minute_of_refused_stop_cancels",
+        "oms/manager.py",
+        "refused stop cancels and their reads leave a kill flatten no room",
+        (
+            "        if not self.s.cancel(t.stop_broker_id) and not self._cancel_asked(t.stop_broker_id):\n            return False",
+            "        self.s.cancel(t.stop_broker_id)\n        if False:\n            return False",
+        ),
+        (
+            "        if t.stop_move_retry_at and now < dt.datetime.fromisoformat(t.stop_move_retry_at):\n",
+            "        if False:\n",
+        ),
+        (
+            "        room = EXIT_CALLS * (1 + len(self.active())) if again else EXIT_CALLS\n",
+            "        room = EXIT_CALLS\n",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_remembered_stop_move_is_tried_only_with_room_left_for_a_flatten_of_every_trade[13-False]",
+        "oms/manager.py",
+        "a remembered stop move is tried with no room left for a flatten",
+        (
+            "        room = EXIT_CALLS * (1 + len(self.active())) if again else EXIT_CALLS\n",
+            "        room = EXIT_CALLS\n",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_no_remembered_stop_move_is_tried_for_a_minute_after_a_flatten_was_asked",
+        "oms/manager.py",
+        "a remembered stop move is tried while flattens are asked",
+        ("        self._flatten_at = self.now()\n", ""),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_remembered_stop_move_reads_and_cancels_nothing_while_another_writer_has_the_lease",
+        "oms/manager.py",
+        "a remembered stop move reads for a cancel the lease would refuse",
+        (
+            "            self.s.lease.assert_may_reduce()\n        except Exception:  # noqa: BLE001 — no writer's right",
+            "            pass\n        except Exception:  # noqa: BLE001 — no writer's right",
+        ),
+    ),
+    b(
+        "P-FRZ",
+        "unit/test_pre_freeze.py::test_frz_the_end_of_a_stop_move_answered_deferred_is_read_on_its_intent[19.40-refused-codes1]",
+        "oms/manager.py",
+        "a protect answered deferred is not kept with the trade",
+        ("            self._waits(t, requester)\n            self.save(t)\n", "            self.save(t)\n"),
+    ),
+    b(
+        "P-FRZ",
+        "unit/test_pre_freeze.py::test_frz_the_end_of_a_stop_move_answered_deferred_is_read_on_its_intent[19.40-refused-codes1]",
+        "oms/manager.py",
+        "a remembered level that is dropped leaves its intent waiting",
+        (
+            '        self._moves_ended(t, "STOP_MOVE_REFUSED")\n        self.note(t, "STOP_MOVE_REFUSED", level)\n',
+            '        self.note(t, "STOP_MOVE_REFUSED", level)\n',
+        ),
+    ),
+    b(
+        "P-FRZ",
+        "unit/test_pre_freeze.py::test_frz_the_end_of_a_stop_move_answered_deferred_is_read_on_its_intent[19.99-accepted-codes0]",
+        "oms/manager.py",
+        "a stop rested at the remembered level leaves its intent waiting",
+        (
+            '            t.stop_price, t.stop_deferred = price, None\n            self._moves_ended(t, "MOVED")\n',
+            "            t.stop_price, t.stop_deferred = price, None\n",
+        ),
+    ),
+    b(
+        "P-FRZ",
+        "unit/test_pre_freeze.py::test_frz_the_end_of_a_stop_move_answered_deferred_is_read_on_its_intent[19.40-refused-codes1]",
+        "gateway.py",
+        "the intent does not show that its stop move was refused later",
+        ('                elif end:\n                    res = Result("refused", [end])\n', ""),
+    ),
+    b(
+        "P-FRZ",
+        "unit/test_pre_freeze.py::test_frz_the_end_of_a_stop_move_answered_deferred_is_read_on_its_intent[19.99-accepted-codes0]",
+        "gateway.py",
+        "the intent does not show that its stop move was made later",
+        ('                if end == "MOVED":\n', "                if False:\n"),
     ),
 ]
 

@@ -151,7 +151,7 @@ size families ever blocks one (#712):
 | `LEASE_NOT_HELD`, `LEASE_EXPIRED`, `LEASE_FENCED`, `LEASE_MISSING`, `LEASE_STORE_UNREACHABLE` | exit, flatten, protect | another writer holds the account (H2), or this gateway's own lease has run out; while its own lease is current, an unreadable lease store does not stop risk reduction |
 | `NOT_OPEN` | protect | the trade is not open (still entering, exiting, or closed) |
 | `STOP_NOT_RAISED` | protect | the new stop is below the current one |
-| `STOP_MOVE_DEFERRED` | protect | the move cannot be made now (the old stop's cancel is not confirmed yet, or the rate budget has no room for the whole move): the highest level asked is remembered and a later poll rests the stop at it; do not re-post (a re-post gets the same answer) |
+| `STOP_MOVE_DEFERRED` | protect | the move cannot be made now (the old stop's cancel is not confirmed yet, or the rate budget has no room for the whole move): the highest level asked is remembered and a later poll rests the stop at it; do not re-post (a re-post gets the same answer). How it ends is read on `GET /v1/intents/{id}`, also after a restart: `accepted` with no code once the stop rests at the level, or `refused` with `STOP_MOVE_REFUSED` when the level is given up (the bid, or with no bid the last price, is at or under it, or the broker refuses the stop there) and the stop rests on at its old price. Nothing is pushed to the engine: it reads the intent |
 | `STOP_MOVE_REFUSED` | protect | the broker refused the new stop; the old level was rested again |
 | `EXIT_FAILED` | exit, flatten | an unexpected error; nothing was left bare; re-post it (re-signed) |
 

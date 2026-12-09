@@ -739,7 +739,7 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | P-BUD | `test_pbud_a_stop_move_held_back_for_the_budget_is_made_by_a_later_poll_without_being_posted_again` | a stop move held back for the budget is forgotten (`oms/manager.py`) | yes | yes |
 | P-BUD | `test_pbud_a_stop_move_held_back_for_the_budget_is_made_by_a_later_poll_without_being_posted_again` | no poll makes a stop move that was held back (`oms/manager.py`) | yes | yes |
 | P-BUD | `test_pbud_a_stop_move_held_back_for_the_budget_is_made_by_a_later_poll_without_being_posted_again` | a held-back stop move is noted again at every poll (`oms/manager.py`) | yes | yes |
-| P-BUD | `test_pbud_of_two_stop_levels_asked_while_the_move_is_held_back_the_higher_is_the_one_rested[1.00-1.00]` | a higher stop level asked while a move is held back is not taken (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_of_two_stop_levels_asked_while_the_move_is_held_back_the_higher_is_the_one_rested[0.75-0.75]` | a higher stop level asked while a move is held back is not taken (`oms/manager.py`) | yes | yes |
 | P-BUD | `test_pbud_of_two_stop_levels_asked_while_the_move_is_held_back_the_higher_is_the_one_rested[0.25-0.50]` | a lower stop level asked later takes the place of the remembered one (`oms/manager.py`) | yes | yes |
 | P-BUD | `test_pbud_a_stop_move_held_back_is_dropped_when_the_trade_is_closed[stop_filled]` | a closed trade keeps a stop level remembered (`oms/manager.py`) | yes | yes |
 | P-BUD | `test_pbud_a_remembered_stop_move_waits_while_the_trade_is_exiting` | a remembered stop move cancels the stop of a trade that is exiting (`oms/manager.py`) | yes | yes |
@@ -750,3 +750,26 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | P-BUD | `test_pbud_a_stop_the_broker_removed_after_a_move_whose_read_failed_is_missing` | a move that asked no cancel marks the stop as cancelled by this gateway (`oms/manager.py`) | yes | yes |
 | P-BUD | `test_pbud_a_stop_whose_cancel_a_move_asked_is_not_missing_when_it_ends[False]` | the mark of a cancelled stop outlives the stop that rests again (`oms/manager.py`) | yes | yes |
 | P-BUD | `test_pbud_a_stop_move_held_back_is_still_made_after_a_restart` | a stop move held back is forgotten by a new process (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_remembered_stop_move_waits_through_an_exit_s_hold_and_is_made_after_it` | a remembered stop move cancels the stop an exit holds back (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_the_mark_set_by_a_remembered_move_is_on_disk_and_holds_through_a_restart` | the mark a remembered move sets is not written to the trade's file (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_the_mark_of_a_lost_cancel_goes_when_the_stop_is_read_resting_again` | the mark of a lost cancel stays on a stop that is read resting again (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_the_mark_of_a_lost_cancel_goes_when_the_stop_is_read_resting_again` | the mark taken off is left in the trade's file (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_new_process_keeps_the_mark_of_a_cancel_that_is_out_while_the_stop_reads_as_resting` | a new process takes the mark off a stop whose cancel is still out (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_remembered_level_at_or_above_the_bid_is_dropped_without_a_cancel[19.40-False]` | a stop is cancelled for a remembered level the market has passed (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_remembered_level_at_or_above_the_bid_is_dropped_without_a_cancel[19.50-False]` | a remembered level equal to the bid is still tried (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_with_no_bid_a_remembered_level_is_held_against_the_last_price_known` | with no bid the last price known is not looked at (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_put_back_after_its_cancel_landed_is_not_rested_at_a_level_the_market_has_passed[bid_below]` | a stop put back after its cancel rests at a level the market has passed (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_put_back_after_its_cancel_landed_is_not_rested_at_a_level_the_market_has_passed[none_and_refused]` | a remembered level the broker refuses is tried again and counts towards giving up (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_cancel_the_broker_does_not_take_is_not_followed_by_confirmation_reads` | a cancel the broker did not take is followed by its confirmation reads (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_remembered_stop_move_whose_cancel_is_not_taken_waits_longer_each_time` | a remembered stop move is tried at every poll (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_remembered_stop_move_whose_cancel_is_not_taken_waits_longer_each_time` | the wait of a remembered stop move does not grow (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_the_wait_of_a_remembered_stop_move_is_sixty_seconds_at_most` | the wait of a remembered stop move has no upper end (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_kill_flatten_goes_out_at_any_poll_of_a_minute_of_refused_stop_cancels` | refused stop cancels and their reads leave a kill flatten no room (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_remembered_stop_move_is_tried_only_with_room_left_for_a_flatten_of_every_trade[13-False]` | a remembered stop move is tried with no room left for a flatten (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_no_remembered_stop_move_is_tried_for_a_minute_after_a_flatten_was_asked` | a remembered stop move is tried while flattens are asked (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_remembered_stop_move_reads_and_cancels_nothing_while_another_writer_has_the_lease` | a remembered stop move reads for a cancel the lease would refuse (`oms/manager.py`) | yes | yes |
+| P-FRZ | `test_frz_the_end_of_a_stop_move_answered_deferred_is_read_on_its_intent[19.40-refused-codes1]` | a protect answered deferred is not kept with the trade (`oms/manager.py`) | yes | yes |
+| P-FRZ | `test_frz_the_end_of_a_stop_move_answered_deferred_is_read_on_its_intent[19.40-refused-codes1]` | a remembered level that is dropped leaves its intent waiting (`oms/manager.py`) | yes | yes |
+| P-FRZ | `test_frz_the_end_of_a_stop_move_answered_deferred_is_read_on_its_intent[19.99-accepted-codes0]` | a stop rested at the remembered level leaves its intent waiting (`oms/manager.py`) | yes | yes |
+| P-FRZ | `test_frz_the_end_of_a_stop_move_answered_deferred_is_read_on_its_intent[19.40-refused-codes1]` | the intent does not show that its stop move was refused later (`gateway.py`) | yes | yes |
+| P-FRZ | `test_frz_the_end_of_a_stop_move_answered_deferred_is_read_on_its_intent[19.99-accepted-codes0]` | the intent does not show that its stop move was made later (`gateway.py`) | yes | yes |
