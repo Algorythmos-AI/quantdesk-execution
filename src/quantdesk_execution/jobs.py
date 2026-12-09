@@ -566,8 +566,8 @@ class EventPublisher:
         while not stop.wait(self.check_s):
             try:
                 now = self._seq()
-                if seen is None:
-                    seen = now  # the first read failed: the first good one is where it starts from
+                # `seen` None (the first read failed): the first good read counts as a change, one publish, so an
+                # event appended meanwhile does not wait for the next event or tick
                 if now == seen and not self._owed:
                     continue
                 if self.publish_now() and not self._owed:  # an owed beat is not debounced

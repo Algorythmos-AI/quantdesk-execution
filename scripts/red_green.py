@@ -2142,10 +2142,10 @@ BREAKS += [
         "O2",
         "unit/test_event_publish.py::test_o2_a_first_read_of_the_journal_s_length_that_fails_does_not_end_the_watcher",
         "jobs.py",
-        "after a first read that failed every later read counts as new",
+        "after a first read that failed the first good read is taken as nothing new",
         (
-            "                if seen is None:\n                    seen = now  #",
-            "                if False:\n                    seen = now  #",
+            "                if now == seen and not self._owed:",
+            "                seen = now if seen is None else seen\n                if now == seen and not self._owed:",
         ),
     ),
     b(

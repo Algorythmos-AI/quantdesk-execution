@@ -637,13 +637,13 @@ def test_o2_a_first_read_of_the_journal_s_length_that_fails_does_not_end_the_wat
     pub = jobs.EventPublisher(
         publish, read, log=lambda e, **kw: lines.append((e, kw)), min_interval_s=0.01, check_s=0.005
     )
+    seq[0] = 1  # an event is appended while the length cannot be read; nothing is appended after it
     t = _start(pub, stop)
-    _until(lambda: reads[0] >= 3)
-    assert t.is_alive() and pub.errors == 1 and lines == [("publish_watcher_error", {"error": "OSError"})]
-    assert calls == []  # the first good read is where it starts from: nothing new yet
-    seq[0] = 1
-    _until(lambda: calls == [1])
-    assert t.is_alive()
+    _until(lambda: calls == [1])  # the first good read counts as a change: one publish, with no later event or tick
+    n = reads[0]
+    _until(lambda: reads[0] >= n + 3)
+    assert calls == [1] and t.is_alive()  # one, not one at every look
+    assert pub.errors == 1 and lines == [("publish_watcher_error", {"error": "OSError"})]
 
 
 # ---- a tick in the last step of a drain; a batch of order events the api refuses ----------------------------------
