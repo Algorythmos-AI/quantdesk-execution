@@ -393,6 +393,34 @@ file, not src/, so `scripts/red_green.py` cannot break it: it was shown red by h
 - `test_port_a_refused_new_stop_puts_the_old_one_back` (unit/test_oms_ported.py)
 - `test_port_a_deferred_move_lands_at_the_new_price_once_the_old_stop_is_gone` (unit/test_oms_ported.py)
 
+## E5
+
+The armed marker is on while the gateway is armed, while a restore waits for the first reconcile and while a
+trade is open (a disarm, an expiry or an arming withdrawn never removes it then), and off otherwise; only the process that holds the lease and writes the journal writes or removes it
+(unit/test_armed_marker.py).
+
+- `test_e5_a_marker_left_from_before_a_restart_is_gone_after_one_poll_when_the_arm_source_has_no_arming`
+- `test_e5_a_marker_with_no_gateway_behind_it_at_all_is_gone_after_one_poll`
+- `test_e5_a_marker_left_from_before_a_restart_stays_while_the_arm_source_or_the_account_cannot_be_read`
+- `test_e5_an_unreadable_source_keeps_no_marker_for_an_arming_that_expired_or_was_disarmed`
+- `test_e5_an_arming_taken_while_the_lease_store_blips_has_its_marker_at_the_next_poll`
+- `test_e5_a_marker_left_from_before_a_restart_is_gone_after_one_poll_when_the_arm_record_is_invalid`
+- `test_e5_a_marker_left_from_before_a_restart_stays_when_the_pre_arm_checks_refuse_a_restore_that_still_stands`
+- `test_e5_a_new_arming_the_pre_arm_checks_refuse_leaves_no_marker`
+- `test_e5_a_restore_that_passes_keeps_the_marker_on_and_an_armed_gateway_keeps_it_poll_after_poll`
+- `test_e5_an_arming_that_ends_at_its_expiry_takes_the_marker_with_it`
+- `test_e5_a_restore_with_the_session_s_disarm_leaves_no_marker`
+- `test_e5_a_gateway_that_does_not_hold_the_lease_never_takes_the_marker_away`
+- `test_e5_a_gateway_on_a_read_only_journal_never_takes_the_marker_away`
+- `test_e5_an_armed_gateway_whose_marker_is_missing_writes_it_again_and_does_not_rewrite_one_that_is_there`
+- `test_e5_a_restore_that_waits_for_the_first_reconcile_keeps_the_marker_only_for_the_journal_s_own_arming`
+- `test_e5_a_restore_that_waited_and_whose_arming_is_then_withdrawn_loses_the_marker`
+- `test_e5_a_marker_left_from_before_a_restart_stays_while_a_trade_is_open`
+- `test_e5_a_second_gateway_that_disarms_never_takes_the_serving_one_s_marker`
+- `test_e5_the_gateway_that_holds_the_lease_takes_the_marker_away_when_it_disarms`
+- `test_e5_a_gateway_that_disarms_with_a_trade_open_keeps_the_marker_until_the_trade_is_closed`
+- `test_e5_an_arming_that_expires_with_a_trade_open_keeps_the_marker`
+
 ## Interfaces and the rest
 
 - `test_the_arming_comes_from_the_api_and_an_owner_disarm_there_ends_it` (unit/test_integration.py)

@@ -670,12 +670,263 @@ BREAKS += [
     ),
     b(
         "E5",
-        f"{R}::test_e5_an_entry_answered_429_that_was_placed_is_found_and_protected",
-        "oms/sender.py",
-        "a 429 is a refusal",
+        "unit/test_armed_marker.py::test_e5_a_marker_left_from_before_a_restart_is_gone_after_one_poll_when_the_arm_source_has_no_arming",
+        "gateway.py",
+        "a poll that leaves the gateway unarmed leaves the armed marker as it found it",
         (
-            "            self.ob.unknown(leg)\n            self.resolver.resolve(leg)",
-            '            self.ob.refused(leg, "HTTP_429")',
+            "        elif not self._restore_waits():\n            self._marker(False)",
+            "        elif False:\n            self._marker(False)",
+        ),
+    ),
+    b(
+        "E5",
+        "unit/test_armed_marker.py::test_e5_a_marker_with_no_gateway_behind_it_at_all_is_gone_after_one_poll",
+        "gateway.py",
+        "a poll that leaves the gateway unarmed leaves the armed marker as it found it",
+        (
+            "        elif not self._restore_waits():\n            self._marker(False)",
+            "        elif False:\n            self._marker(False)",
+        ),
+    ),
+    b(
+        "E5",
+        "unit/test_armed_marker.py::test_e5_a_marker_left_from_before_a_restart_stays_while_the_arm_source_or_the_account_cannot_be_read",
+        "gateway.py",
+        "a source that cannot be read takes away the marker of an arming that still stands",
+        (
+            "        if not self.arm_source_ok:\n            return True\n",
+            "        if not self.arm_source_ok:\n            return False\n",
+        ),
+    ),
+    b(
+        "E5",
+        "unit/test_armed_marker.py::test_e5_a_marker_left_from_before_a_restart_stays_when_the_pre_arm_checks_refuse_a_restore_that_still_stands",
+        "gateway.py",
+        "a restore refused for a calendar that could not be read takes the marker away",
+        (
+            "        return bool(self.arm_refused)",
+            '        return self.arm_refused in (["RECONCILE_UNCLEAN"], ["ACCOUNT_UNREADABLE"])',
+        ),
+    ),
+    b(
+        "E5",
+        "unit/test_armed_marker.py::test_e5_a_marker_left_from_before_a_restart_stays_while_the_arm_source_or_the_account_cannot_be_read",
+        "gateway.py",
+        "an account that cannot be read at the restore takes the marker away",
+        (
+            "        return bool(self.arm_refused)",
+            '        return self.arm_refused == ["RECONCILE_UNCLEAN"]',
+        ),
+    ),
+    b(
+        "E5",
+        "unit/test_armed_marker.py::test_e5_an_unreadable_source_keeps_no_marker_for_an_arming_that_expired_or_was_disarmed",
+        "gateway.py",
+        "an arming that has expired keeps the marker while the source cannot be read",
+        (
+            "expires_at <= self.now():\n                return False",
+            "expires_at <= self.now():\n                pass",
+        ),
+    ),
+    b(
+        "E5",
+        "unit/test_armed_marker.py::test_e5_an_unreadable_source_keeps_no_marker_for_an_arming_that_expired_or_was_disarmed",
+        "gateway.py",
+        "an arming that was disarmed keeps the marker while the source cannot be read",
+        (
+            "        if self._journal_disarms or self._saved_disarms(raw):\n            return False\n",
+            "",
+        ),
+    ),
+    b(
+        "E5",
+        "unit/test_armed_marker.py::test_e5_a_restore_that_waits_for_the_first_reconcile_keeps_the_marker_only_for_the_journal_s_own_arming",
+        "gateway.py",
+        "another arming refused for an unreconciled view keeps the marker",
+        (
+            "        self._journal_arm_gone = raw != self._journal_arm\n",
+            "",
+        ),
+    ),
+    b(
+        "E5",
+        "unit/test_armed_marker.py::test_e5_a_restore_that_waited_and_whose_arming_is_then_withdrawn_loses_the_marker",
+        "gateway.py",
+        "an arming the source withdrew still counts as standing",
+        (
+            "        if doc is None:\n            self._journal_arm_gone = True\n",
+            "        if doc is None:\n",
+        ),
+    ),
+    b(
+        "E5",
+        "unit/test_armed_marker.py::test_e5_a_restore_that_waited_and_whose_arming_is_then_withdrawn_loses_the_marker",
+        "gateway.py",
+        "an arming the source withdrew keeps the marker on the refusal of an earlier poll",
+        (
+            "raw is None or self._journal_arm_gone:",
+            "raw is None:",
+        ),
+    ),
+    b(
+        "E5",
+        "unit/test_armed_marker.py::test_e5_an_arming_taken_while_the_lease_store_blips_has_its_marker_at_the_next_poll",
+        "gateway.py",
+        "an armed gateway whose marker is missing does not write it at the next poll",
+        (
+            '            if not (self.data_dir / "armed").exists():\n                self._marker(True)',
+            "            pass",
+        ),
+    ),
+    b(
+        "E5",
+        "unit/test_armed_marker.py::test_e5_a_marker_left_from_before_a_restart_is_gone_after_one_poll_when_the_arm_record_is_invalid",
+        "gateway.py",
+        "a poll that leaves the gateway unarmed leaves the armed marker as it found it",
+        (
+            "        elif not self._restore_waits():\n            self._marker(False)",
+            "        elif False:\n            self._marker(False)",
+        ),
+    ),
+    b(
+        "E5",
+        "unit/test_armed_marker.py::test_e5_a_new_arming_the_pre_arm_checks_refuse_leaves_no_marker",
+        "gateway.py",
+        "a poll that leaves the gateway unarmed leaves the armed marker as it found it",
+        (
+            "        elif not self._restore_waits():\n            self._marker(False)",
+            "        elif False:\n            self._marker(False)",
+        ),
+    ),
+    b(
+        "E5",
+        "unit/test_armed_marker.py::test_e5_an_arming_that_ends_at_its_expiry_takes_the_marker_with_it",
+        "gateway.py",
+        "a poll that leaves the gateway unarmed leaves the armed marker as it found it",
+        (
+            "        elif not self._restore_waits():\n            self._marker(False)",
+            "        elif False:\n            self._marker(False)",
+        ),
+    ),
+    b(
+        "E5",
+        "unit/test_armed_marker.py::test_e5_a_restore_that_passes_keeps_the_marker_on_and_an_armed_gateway_keeps_it_poll_after_poll",
+        "gateway.py",
+        "the marker is taken away while a restore waits for the first reconcile",
+        ("        elif not self._restore_waits():", "        else:"),
+    ),
+    b(
+        "E5",
+        "unit/test_armed_marker.py::test_e5_a_restore_that_passes_keeps_the_marker_on_and_an_armed_gateway_keeps_it_poll_after_poll",
+        "gateway.py",
+        "the marker is taken away at every poll, armed or not",
+        (
+            "        elif not self._restore_waits():\n            self._marker(False)",
+            "        if not self._restore_waits():\n            self._marker(False)",
+        ),
+    ),
+    b(
+        "E5",
+        "unit/test_armed_marker.py::test_e5_a_marker_left_from_before_a_restart_stays_while_a_trade_is_open",
+        "gateway.py",
+        "the marker is taken away with a trade open",
+        (
+            "        if not on and self.oms.active():\n            return  #",
+            "        if False:\n            return  #",
+        ),
+    ),
+    b(
+        "E5",
+        "unit/test_armed_marker.py::test_e5_a_gateway_that_disarms_with_a_trade_open_keeps_the_marker_until_the_trade_is_closed",
+        "gateway.py",
+        "the marker is taken away with a trade open",
+        (
+            "        if not on and self.oms.active():\n            return  #",
+            "        if False:\n            return  #",
+        ),
+    ),
+    b(
+        "E5",
+        "unit/test_armed_marker.py::test_e5_an_arming_that_expires_with_a_trade_open_keeps_the_marker",
+        "gateway.py",
+        "the marker is taken away with a trade open",
+        (
+            "        if not on and self.oms.active():\n            return  #",
+            "        if False:\n            return  #",
+        ),
+    ),
+    b(
+        "E5",
+        "unit/test_armed_marker.py::test_e5_a_gateway_that_does_not_hold_the_lease_never_takes_the_marker_away",
+        "gateway.py",
+        "a gateway without the lease takes the marker away",
+        (
+            "        if self.j.read_only or not self.lease.ok():\n            return\n        if not on",
+            "        if self.j.read_only:\n            return\n        if not on",
+        ),
+    ),
+    b(
+        "E5",
+        "unit/test_armed_marker.py::test_e5_a_gateway_on_a_read_only_journal_never_takes_the_marker_away",
+        "gateway.py",
+        "a gateway on a read-only journal takes the marker away",
+        (
+            "        if self.j.read_only or not self.lease.ok():\n            return\n        if not on",
+            "        if not self.lease.ok():\n            return\n        if not on",
+        ),
+    ),
+    b(
+        "E5",
+        "unit/test_armed_marker.py::test_e5_a_second_gateway_that_disarms_never_takes_the_serving_one_s_marker",
+        "gateway.py",
+        "the marker writer has no guard of its own",
+        (
+            "        if self.j.read_only or not self.lease.ok():\n            return\n        if not on",
+            "        if False:\n            return\n        if not on",
+        ),
+    ),
+    b(
+        "E5",
+        "unit/test_armed_marker.py::test_e5_the_gateway_that_holds_the_lease_takes_the_marker_away_when_it_disarms",
+        "gateway.py",
+        "the marker writer never writes or removes",
+        (
+            "        if self.j.read_only or not self.lease.ok():\n            return\n        if not on",
+            "        if True:\n            return\n        if not on",
+        ),
+    ),
+    b(
+        "E5",
+        "unit/test_armed_marker.py::test_e5_an_armed_gateway_whose_marker_is_missing_writes_it_again_and_does_not_rewrite_one_that_is_there",
+        "gateway.py",
+        "an armed gateway does not write a missing marker again",
+        (
+            '            if not (self.data_dir / "armed").exists():\n                self._marker(True)',
+            "            if False:\n                self._marker(True)",
+        ),
+    ),
+    b(
+        "E5",
+        "unit/test_armed_marker.py::test_e5_an_armed_gateway_whose_marker_is_missing_writes_it_again_and_does_not_rewrite_one_that_is_there",
+        "gateway.py",
+        "an armed gateway rewrites its marker at every poll",
+        (
+            '            if not (self.data_dir / "armed").exists():\n                self._marker(True)',
+            "            if True:\n                self._marker(True)",
+        ),
+    ),
+    b(
+        "E5",
+        "unit/test_armed_marker.py::test_e5_a_restore_with_the_session_s_disarm_leaves_no_marker",
+        "gateway.py",
+        "an arming restored with its disarms writes the marker",
+        (
+            "            self._marker(self.armed())\n            return",
+            "            self._marker(True)\n            return",
+        ),
+        (
+            "        elif not self._restore_waits():\n            self._marker(False)",
+            "        elif False:\n            self._marker(False)",
         ),
     ),
     b(
@@ -999,26 +1250,6 @@ BREAKS += [
         (
             '"kill_state": int(kill.state) if kill.state is not None else 0,',
             '"kill_state": int(kill.state) if kill.state is not None else None,',
-        ),
-    ),
-    b(
-        "E5",
-        "unit/test_rereview.py::test_e5_an_entry_refused_403_but_placed_is_resolved_by_id_and_the_engine_hears_503_until_known",
-        "oms/sender.py",
-        "a 403 entry is final",
-        (
-            "            elif entry:\n                # E5 (re-review)",
-            "            elif False:\n                # E5 (re-review)",
-        ),
-    ),
-    b(
-        "E5",
-        "unit/test_rereview.py::test_e5_a_lookup_that_finds_other_terms_is_not_evidence",
-        "oms/sender.py",
-        "other terms taken as ours",
-        (
-            '        if found is not None and leg.request.same_terms(found):\n            self.ob.evidence(leg.cid, found, "DUPLICATE")\n            return',
-            '        if found is not None:\n            self.ob.evidence(leg.cid, found, "DUPLICATE")\n            return',
         ),
     ),
     b(

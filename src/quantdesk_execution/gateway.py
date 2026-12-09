@@ -175,6 +175,7 @@ class Gateway:
         self.stream_healthy = False
         self._paged: set[str] = set()
         self._journal_arm: str | None = None  # the last arm record accepted before a restart
+        self._journal_arm_gone = False  # since this start the source answered without the journal's arming
         self._journal_disarms: dict[str, str] = {}  # and the disarms journalled after it: a restart keeps them
         self._position_findings: set[str] = set()
         self._excess_prev: set[str] = set()
@@ -325,6 +326,14 @@ class Gateway:
         return dict(d.get("codes") or {}) if d.get("arm") == raw else {}
 
     def _marker(self, on: bool) -> None:
+        """Write or remove the armed marker. Only the process that holds the account's lease and writes the journal
+        does either (E5): the file may be the serving process's, and a scheduled job or a second gateway beside it
+        must never remove it, whichever path asks (a disarm, an arming withdrawn, the expiry, the mirror). And it is
+        never removed while a trade is open."""
+        if self.j.read_only or not self.lease.ok():
+            return
+        if not on and self.oms.active():
+            return  # still managing a position: the marker stays until the trade is closed, armed or not
         p = self.data_dir / "armed"
         try:
             if on:
@@ -333,6 +342,48 @@ class Gateway:
                 p.unlink(missing_ok=True)
         except OSError:
             self._page_once("ARMED_MARKER_UNWRITABLE")
+
+    def _mirror_marker(self) -> None:
+        """E5: after the arm read, the marker says whether this gateway is armed or about to be.
+
+        `arming` starts as None, so after a restart no branch of `_read_arm` that leaves the gateway unarmed (no
+        arming at the source, the source unreachable, a record that is invalid or refused) takes away a marker
+        the last process left behind: this does. It stays on in two cases that are not `armed()`:
+
+          * a restore is only late (`_restore_waits`): the journal's arming still stands, and at this poll the
+            source or the account could not be read, or the first reconcile has not run. The session is about to
+            be restored.
+          * a trade is open: the gateway is managing a position, armed or not.
+
+        An armed gateway whose marker is missing writes it again. `_marker` itself leaves the file alone in a
+        process that does not hold the lease or does not write the journal, and never removes it with a trade open."""
+        if self.armed():
+            if not (self.data_dir / "armed").exists():
+                self._marker(True)
+        elif not self._restore_waits():
+            self._marker(False)
+
+    def _restore_waits(self) -> bool:
+        """The arming accepted before the restart still stands and its restore is only late. It stands while it has
+        not expired, was not disarmed (journal or file) and the arm source has not, since this start, answered
+        without it. Its restore is late when, at this poll, the source could not be read, or served it and the pre-arm
+        checks refused it, whatever the code: no reconciled view yet (the first poll after every start), an account,
+        a calendar or a journal that could not be read just then. An invalid record is never the journal's arming.
+        A deploy must not slip through such a poll, so the marker stays."""
+        raw = self._journal_arm
+        if self.arming is not None or raw is None or self._journal_arm_gone:
+            return False
+        if self._journal_disarms or self._saved_disarms(raw):
+            return False
+        try:
+            if ArmingRecord.from_dict(json.loads(raw)).expires_at <= self.now():
+                return False
+        except (ArmingError, ValueError):
+            return False
+        if not self.arm_source_ok:
+            return True
+        # the source serves it (`_journal_arm_gone`) and the pre-arm checks refuse it for now, whatever the code
+        return bool(self.arm_refused)
 
     def pre_arm_codes(self, rec: ArmingRecord, account: Account | None) -> list[str]:
         codes: list[str] = []
@@ -370,11 +421,13 @@ class Gateway:
             return
         self.arm_source_ok = True
         if doc is None:
+            self._journal_arm_gone = True
             if self.arming is not None:  # the owner disarmed through the api (or the window ended there)
                 self.arming = None
                 self._marker(False)
             return
         raw = canonical_json(dict(doc))
+        self._journal_arm_gone = raw != self._journal_arm
         if raw == self.arm_seen:
             return  # already accepted; a refused record is checked again on every poll until it passes or changes
         try:
@@ -411,7 +464,7 @@ class Gateway:
             return
         self.arm_seen, self.arming, self.arm_refused, self.disarmed = raw, rec, [], {}
         self._read_flows()
-        self._journal_arm, self._journal_disarms = raw, {}
+        self._journal_arm, self._journal_disarms, self._journal_arm_gone = raw, {}, False
         self._marker(True)
 
     # ---- time and calendar ---------------------------------------------------------------------------------------
@@ -510,6 +563,7 @@ class Gateway:
             if outage is not None and outage() > BROKER_OUTAGE_PAGE_S:
                 self._condition("BROKER_UNREACHABLE")  # one page when an outage passes 60 s (stack-run D5)
             self._read_arm(account)
+            self._mirror_marker()  # E5
             if not self.contracts_ok():
                 self.disarm(DisarmReason.CONTRACT_MISMATCH)
             self.oms.s.resolver.sweep()

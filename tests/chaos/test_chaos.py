@@ -103,11 +103,14 @@ def test_chaos_a_clock_jump_disarms_and_exits_still_work(tmp_path: Path) -> None
     r.clock.sleep(31)  # the broker clock is read every 30 s (E3)
     r.beat()
     r.gw.poll()
-    assert "CLOCK_SKEW" in r.gw.disarmed and not (r.data / "armed").exists()
+    # disarmed, and still managing the position: the armed marker stays until the trade is closed (E5)
+    assert "CLOCK_SKEW" in r.gw.disarmed and (r.data / "armed").exists()
     r.quotes.set("XYZ", "9.99", "10.01")
     assert r.submit(r.intent(symbol="XYZ", limit=10.0, stop=9.5)).status == "refused"
     r.fill_sells_when_sleeping("ABC")
     assert r.submit(r.intent("exit", qty=10, limit=19.98, stop=None)).detail["flat"] is True
+    r.gw.poll()
+    assert not r.gw.oms.active() and not (r.data / "armed").exists()
 
 
 def test_chaos_a_full_disk_stops_entries_keeps_exits_and_recovers_the_chain(
