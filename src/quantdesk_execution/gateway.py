@@ -884,7 +884,8 @@ class Gateway:
             if self.arming is not None and self.now() >= self.arming.expires_at:
                 self.arming = None
                 self._marker(False)
-            if not lease_ok and self.arming is not None:
+            # with trades open too, armed or not: past the lease's life nothing can be reduced
+            if not lease_ok and (self.arming is not None or self.oms.active()):
                 self._page_once("LEASE_LOST")
             if not self.j.healthy:
                 self.j.try_recover()

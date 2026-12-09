@@ -160,6 +160,16 @@ def test_chaos_pages_a_wall_clock_set_back_does_not_put_the_stream_page_off(tmp_
     assert r.pages.count("TRADE_STREAM_DOWN") == 1
 
 
+def test_chaos_pages_a_time_since_the_stream_went_down_that_reads_as_negative_is_paged(tmp_path: Path) -> None:
+    r, _ = _rig(tmp_path)
+    mono = [r.clock().timestamp()]
+    r.gw.monotonic = lambda: mono[0]
+    r.gw.poll()
+    mono[0] -= 5
+    r.gw.poll()
+    assert r.pages.count("TRADE_STREAM_DOWN") == 1  # a time that cannot be told is not "under five minutes"
+
+
 # ---- the calendar source cannot be reached --------------------------------------------------------------------------
 def _calendar_source(r: Rig) -> list[bool]:
     """The gateway's calendar comes from the broker adapter over HTTP; while `up[0]` is False the connection fails."""
@@ -244,6 +254,24 @@ def test_chaos_pages_a_lease_store_that_is_down_is_paged_once_and_the_position_k
     r.quotes.set("XYZ", "9.99", "10.01")
     assert r.submit(r.intent(symbol="XYZ", limit=10.0, stop=9.5)).status == "refused"
     assert t.state == "open" and r.b.orders[t.stop_broker_id].status == "new"
+
+
+def test_chaos_pages_a_lease_store_down_with_a_position_open_and_no_arming_is_paged_too(tmp_path: Path) -> None:
+    r, _ = _rig(tmp_path)
+    _, t = r.entered()
+    r.arm_record = None  # the owner disarmed through the api: no arming, the position still open
+    r.gw.poll()
+    assert r.gw.arming is None and r.pages.count("LEASE_LOST") == 0
+    r.lease_store.down = True
+    _polls(r, 60)
+    assert r.pages.count("LEASE_LOST") == 1 and t.state == "open" and r.b.orders[t.stop_broker_id].status == "new"
+
+
+def test_chaos_pages_a_lease_store_down_with_no_arming_and_nothing_open_is_not_paged(tmp_path: Path) -> None:
+    r, _ = _rig(tmp_path, arm=False)
+    r.lease_store.down = True
+    _polls(r, 10)
+    assert "LEASE_LOST" not in r.pages
 
 
 # ---- clock skew at the edge -----------------------------------------------------------------------------------------

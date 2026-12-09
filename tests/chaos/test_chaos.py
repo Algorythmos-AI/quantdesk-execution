@@ -44,6 +44,7 @@ def test_chaos_a_crash_between_the_outbox_write_and_the_send_never_doubles_or_gu
     assert leg.state is S.ABSENT and t.state == "absent" and r.b.orders == {}
     again = r.submit(doc)  # the engine re-sending it learns the outcome, and nothing is sent again
     assert again.status == "refused" and again.codes == ["NOT_PLACED"] and r.b.orders == {}
+    assert r.pages.count("ORDER_OUTCOME_UNKNOWN") == 1 and r.pages.count("RESTARTED_WITH_OPEN_TRADES") == 1
 
 
 def test_chaos_timeout_then_404_then_a_late_fill_across_a_restart_is_booked_once(tmp_path: Path) -> None:
@@ -105,6 +106,7 @@ def test_chaos_a_clock_jump_disarms_and_exits_still_work(tmp_path: Path) -> None
     r.gw.poll()
     # disarmed, and still managing the position: the armed marker stays until the trade is closed (E5)
     assert "CLOCK_SKEW" in r.gw.disarmed and (r.data / "armed").exists()
+    assert r.pages.count("DISARMED_CLOCK_SKEW") == 1
     r.quotes.set("XYZ", "9.99", "10.01")
     assert r.submit(r.intent(symbol="XYZ", limit=10.0, stop=9.5)).status == "refused"
     r.fill_sells_when_sleeping("ABC")
@@ -151,6 +153,7 @@ def test_chaos_a_429_storm_refuses_entries_and_never_gives_up_on_protection(tmp_
             break
     assert not t.protect_given_up and [s.qty for s in r.b.resting_stops("ABC")] == [10]
     assert len([c for c in r.outbox.legs if "-p" in c]) == 4  # never two stops at once: each 429 resolved first
+    assert r.pages.count("ORDER_OUTCOME_UNKNOWN") == 3  # one page for each send whose outcome was not known
 
 
 def test_chaos_a_halt_during_a_kill_3_flatten_waits_then_closes_with_collars(tmp_path: Path) -> None:

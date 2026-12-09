@@ -6797,6 +6797,30 @@ BREAKS += [
         "every start is paged as one with trades open",
         ("        self._started_open = bool(oms.active())", "        self._started_open = True"),
     ),
+    b(
+        "P-PAGE",
+        "chaos/test_chaos_pages.py::test_chaos_pages_a_lease_store_down_with_a_position_open_and_no_arming_is_paged_too",
+        "gateway.py",
+        "a lease that cannot be renewed is paged only under an arming",
+        ("(self.arming is not None or self.oms.active())", "(self.arming is not None)"),
+    ),
+    b(
+        "P-PAGE",
+        "chaos/test_chaos_pages.py::test_chaos_pages_a_lease_store_down_with_no_arming_and_nothing_open_is_not_paged",
+        "gateway.py",
+        "a lease that cannot be renewed is paged with nothing armed and nothing open",
+        ("(self.arming is not None or self.oms.active())", "(True)"),
+    ),
+    b(
+        "P-PAGE",
+        "chaos/test_chaos_pages.py::test_chaos_pages_a_time_since_the_stream_went_down_that_reads_as_negative_is_paged",
+        "gateway.py",
+        "a negative time since the stream went down is taken as under five minutes",
+        (
+            "not 0 <= self.monotonic() - self._stream_down_since < STREAM_DOWN_PAGE_S",
+            "self.monotonic() - self._stream_down_since >= STREAM_DOWN_PAGE_S",
+        ),
+    ),
 ]
 
 

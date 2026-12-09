@@ -773,3 +773,6 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | P-PAGE | `test_chaos_pages_a_start_that_finds_a_position_open_is_paged_once_and_the_position_keeps_its_stop` | a start that finds trades open is not paged (`gateway.py`) | yes | yes |
 | P-PAGE | `test_chaos_pages_a_start_that_finds_a_position_open_is_paged_once_and_the_position_keeps_its_stop` | a start that found trades open is paged at every poll (`gateway.py`) | yes | yes |
 | P-PAGE | `test_chaos_pages_a_start_with_nothing_open_is_not_paged_as_a_restart_with_trades` | every start is paged as one with trades open (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_lease_store_down_with_a_position_open_and_no_arming_is_paged_too` | a lease that cannot be renewed is paged only under an arming (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_lease_store_down_with_no_arming_and_nothing_open_is_not_paged` | a lease that cannot be renewed is paged with nothing armed and nothing open (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_time_since_the_stream_went_down_that_reads_as_negative_is_paged` | a negative time since the stream went down is taken as under five minutes (`gateway.py`) | yes | yes |

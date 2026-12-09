@@ -818,6 +818,9 @@ unit/test_rereview.py unless noted; E4, E8, E13 and E14 also in unit/test_review
 - `test_chaos_pages_a_crash_between_the_outbox_write_and_the_send_is_paged_as_unknown_until_it_is_settled` (chaos/test_chaos_pages.py)
 - `test_chaos_pages_a_start_that_finds_a_position_open_is_paged_once_and_the_position_keeps_its_stop` (chaos/test_chaos_pages.py)
 - `test_chaos_pages_a_start_with_nothing_open_is_not_paged_as_a_restart_with_trades` (chaos/test_chaos_pages.py)
+- `test_chaos_pages_a_lease_store_down_with_a_position_open_and_no_arming_is_paged_too` (chaos/test_chaos_pages.py)
+- `test_chaos_pages_a_lease_store_down_with_no_arming_and_nothing_open_is_not_paged` (chaos/test_chaos_pages.py)
+- `test_chaos_pages_a_time_since_the_stream_went_down_that_reads_as_negative_is_paged` (chaos/test_chaos_pages.py)
 
 ## Mutation survivors (run 47608762640, 62 %)
 
