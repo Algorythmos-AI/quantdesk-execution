@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import logging
+import re
 import sys
 from typing import Any
 
@@ -38,6 +39,15 @@ def page_key(code: str, now: dt.datetime) -> str:
     """E2: keyed by the New York date, so a condition that persists pages again each session, and a fresh fault after
     a restart next week is never silenced by an old latch on the /data volume."""
     return f"{code.lower()}:{now.astimezone(ET).date().isoformat()}"
+
+
+WARN_PAGES: frozenset[str] = frozenset({"STOP_MOVE_WAITING"})
+
+
+def page_priority(code: str) -> int:
+    """5 (urgent) for every page but the warnings (3), which no entry waits on. A page about one trade carries
+    the trade's number after its code."""
+    return 3 if re.sub(r"_T\d+$", "", code) in WARN_PAGES else 5
 
 
 def utcnow() -> dt.datetime:
@@ -86,7 +96,7 @@ def build(
         log("page", code=code)
         if pager is not None:
             try:
-                pager.fire(key(code), "QD execution", f"execution: {code.lower()}", 5)
+                pager.fire(key(code), "QD execution", f"execution: {code.lower()}", page_priority(code))
             except Exception:  # noqa: BLE001 — PageLostError: surfaced again by Pager.check at the next entry
                 log("page_lost", code=code)
 

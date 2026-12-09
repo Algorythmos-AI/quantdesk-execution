@@ -231,3 +231,77 @@ def test_frz_entries_stay_off_while_the_lease_store_cannot_be_reached(tmp_path: 
     r.quotes.set("ABC", "19.99", "20.01")
     res = r.submit(r.intent(symbol="ABC", limit=20.0, stop=19.0))
     assert res.status == "refused" and not [o for o in r.b.orders.values() if o.side == "buy"]
+
+
+@pytest.mark.parametrize(
+    ("bid_then", "status", "codes"), [("19.99", "accepted", []), ("19.40", "refused", ["STOP_MOVE_REFUSED"])]
+)
+def test_frz_the_end_of_a_stop_move_answered_deferred_is_read_on_its_intent(
+    tmp_path: Path, bid_then: str, status: str, codes: list[str]
+) -> None:
+    """A protect is answered STOP_MOVE_DEFERRED (the old stop's cancel is not confirmed), and the engine does not
+    post it again. The end comes at a later poll: the stop rests at the level, or the market has come down to it
+    and the level is dropped. `GET /v1/intents/{id}` then shows that end, also from a new process."""
+    r = Rig(tmp_path)
+    r.arm()
+    _, t = r.entered()
+    r.b.slow_cancel = True
+    doc = r.intent("protect", stop=19.5, reason="TRAIL")
+    res = r.submit(doc)
+    assert res.status == "refused" and res.codes == ["STOP_MOVE_DEFERRED"]
+    view = r.gw.intent_view(doc["intent_id"], "gap_hunter")
+    assert view is not None and (view["status"], view["codes"]) == ("refused", ["STOP_MOVE_DEFERRED"])
+    r.quotes.set("ABC", bid_then, "20.01")
+    r.b.slow_cancel = False
+    r.b.settle()
+    r.clock.sleep(2.0)
+    r.beat()
+    r.gw.poll()
+    want_stop = Decimal("19.50") if status == "accepted" else Decimal("19.00")
+    assert [x.stop for x in r.b.resting_stops("ABC")] == [want_stop] and t.stop_deferred is None
+    view = r.gw.intent_view(doc["intent_id"], "gap_hunter")
+    assert view is not None and (view["status"], view["codes"]) == (status, codes)
+    again = r.submit(doc)  # posted again all the same: the same end, and nothing is done for it
+    assert (again.status, again.codes) == (status, codes)
+    assert [x.stop for x in r.b.resting_stops("ABC")] == [want_stop]
+    r.restart()
+    view = r.gw.intent_view(doc["intent_id"], "gap_hunter")
+    assert view is not None and (view["status"], view["codes"]) == (status, codes)
+
+
+def test_frz_a_stop_move_that_still_waits_shows_its_level_on_its_intent(tmp_path: Path) -> None:
+    """While a protect answered STOP_MOVE_DEFERRED waits, `GET /v1/intents/{id}` shows the level that will be
+    rested as `stop_pending` (the answer itself is unchanged); once the move has ended it is null. Another kind
+    of intent never has one."""
+    r = Rig(tmp_path)
+    r.arm()
+    _, t = r.entered()
+    r.b.slow_cancel = True
+    doc = r.intent("protect", stop=19.5, reason="TRAIL")
+    assert r.submit(doc).codes == ["STOP_MOVE_DEFERRED"]
+    view = r.gw.intent_view(doc["intent_id"], "gap_hunter")
+    assert view is not None and view["stop_pending"] == 19.5
+    assert (view["status"], view["codes"]) == ("refused", ["STOP_MOVE_DEFERRED"])
+    assert r.gw.intent_view(t.trade_id, "gap_hunter")["stop_pending"] is None  # type: ignore[index]
+    r.restart()
+    view = r.gw.intent_view(doc["intent_id"], "gap_hunter")
+    assert view is not None and view["stop_pending"] == 19.5
+    r.b.slow_cancel = False
+    r.b.settle()
+    r.clock.sleep(2.0)
+    r.beat()
+    r.gw.poll()
+    view = r.gw.intent_view(doc["intent_id"], "gap_hunter")
+    assert view is not None and view["stop_pending"] is None and view["status"] == "accepted"
+
+
+@pytest.mark.parametrize(
+    ("code", "priority"),
+    [("STOP_MOVE_WAITING", 3), ("STOP_MOVE_WAITING_T12", 3), ("PROTECT_MISSING_T1", 5), ("LEASE_LOST", 5)],
+)
+def test_frz_a_stop_move_that_waits_is_paged_as_a_warning_and_every_other_page_as_urgent(
+    code: str, priority: int
+) -> None:
+    from quantdesk_execution.runtime import page_priority
+
+    assert page_priority(code) == priority

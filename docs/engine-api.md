@@ -151,7 +151,7 @@ size families ever blocks one (#712):
 | `LEASE_NOT_HELD`, `LEASE_EXPIRED`, `LEASE_FENCED`, `LEASE_MISSING`, `LEASE_STORE_UNREACHABLE` | exit, flatten, protect | another writer holds the account (H2), or this gateway's own lease has run out; while its own lease is current, an unreadable lease store does not stop risk reduction |
 | `NOT_OPEN` | protect | the trade is not open (still entering, exiting, or closed) |
 | `STOP_NOT_RAISED` | protect | the new stop is below the current one |
-| `STOP_MOVE_DEFERRED` | protect | the move cannot be made now (the old stop's cancel is not confirmed yet, or the rate budget has no room for the whole move): the highest level asked is remembered and a later poll rests the stop at it; do not re-post (a re-post gets the same answer) |
+| `STOP_MOVE_DEFERRED` | protect | the move cannot be made now (the old stop's cancel is not confirmed yet, or the rate budget has no room for the whole move): the highest level asked is remembered and a later poll rests the stop at it; do not re-post (a re-post gets the same answer). How it ends is read on `GET /v1/intents/{id}`, also after a restart: `accepted` with no code once the stop rests at the level, or `refused` with `STOP_MOVE_REFUSED` when the level is given up (the bid, or with no bid the last price, is at or under it, or the broker refuses the stop there) and the stop rests on at its old price. While it waits the intent shows the level as `stop_pending`, the trade's notes say `STOP_MOVE_DEFERRED_BUDGET` again every five minutes that the budget has no room, and a wait of more than ten minutes with the trade open is paged once as a warning (`STOP_MOVE_WAITING`). Nothing is pushed to the engine: it reads the intent (the same protect posted again after that end is answered with it too, and nothing is done for it) |
 | `STOP_MOVE_REFUSED` | protect | the broker refused the new stop; the old level was rested again |
 | `EXIT_FAILED` | exit, flatten | an unexpected error; nothing was left bare; re-post it (re-signed) |
 
@@ -180,6 +180,7 @@ entry's.
   "state": "open",
   "filled_qty": 10, "avg_entry": 20.0, "held": 10,
   "stop_order_id": "b-00002",
+  "stop_pending": null,
   "legs": [
     {"client_order_id": "qd-gap_hunter-20261201-0123456789abcdef-e0", "broker_order_id": "b-00001", "kind": "entry",
      "state": "filled", "broker_status": "filled", "qty": 10, "filled_qty": 10, "avg_price": 20.0},
@@ -197,6 +198,8 @@ entry's.
 - `filled_qty`: an entry's bought quantity; for any other kind, the quantity its own legs sold.
 - `stop_order_id`: an entry's current protective stop at the broker (it changes when a `protect` moves it); null for
   other kinds.
+- `stop_pending`: for a `protect` answered `STOP_MOVE_DEFERRED` that still waits, the level that will be rested
+  (the highest asked for its trade); null once the move has ended, and for every other intent.
 - A leg's `state` is the outbox state (docs/state-machine.md). An OTO stop leg has no client order id of ours (the
   broker names it) and shows `oto_leg`.
 

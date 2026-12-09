@@ -140,7 +140,8 @@ class Lease:
         except Exception:  # noqa: BLE001 — a store that cannot be reached renews nothing, and takes nothing away
             # The lease last granted still runs by this gateway's own clock (`_held_until`: the store grants it
             # to no one else before then), so risk reduction goes on until it has run out (`assert_may_reduce`).
-            # Entries are checked against the store itself and stay off (`assert_held`).
+            # Entries are checked against the store itself (`assert_held`): they are off while its read fails
+            # too, and are let through when only this renewal failed and the row can be read, ours and unexpired.
             if started >= self._held_until:
                 self.token = None  # run out: nothing is held any more
             return False
