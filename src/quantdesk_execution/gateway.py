@@ -197,6 +197,8 @@ class Gateway:
         self._clock_open: tuple[dt.date, dt.datetime, dt.date] | None = None
         self._dne_told: tuple[dt.date, set[str]] | None = None  # the contracts instructed today: a retry repeats none
         self.reconcile_clean = False
+        self._reconciled = False  # no reconcile has run yet: RECONCILE_UNCLEAN alone is not yet a refused arming
+        self._arm_unpaged = False  # a restore that waited for the first reconcile: paged if still refused after it
         self.reconcile_codes: list[str] = []
         self.last_view: dt.datetime | None = None
         self.positions: dict[str, Position] = {}
@@ -507,9 +509,12 @@ class Gateway:
             # pre-arm checks still pass (E18/G12): a restart never re-arms a session
             codes = self.pre_arm_codes(rec, account)
             if codes:
-                if codes != self.arm_refused:
+                # a poll reads the arming before it reconciles: until the first reconcile since the start has
+                # run, a restore with nothing else against it waits unpaged. Still refused after it, it is paged.
+                waits = codes == ["RECONCILE_UNCLEAN"] and not self._reconciled
+                if (codes != self.arm_refused or self._arm_unpaged) and not waits:
                     self.page("ARM_REFUSED")
-                self.arm_refused = codes
+                self.arm_refused, self._arm_unpaged = codes, waits
                 return
             self.arm_seen, self.arming, self.arm_refused = raw, rec, []
             self._size_floor(rec)
@@ -873,6 +878,17 @@ class Gateway:
                 self._expiry_rules()
             else:
                 self._condition("BROKER_VIEW_STALE")
+            self.oms.stop_rate_limited &= {t.trade_id for t in self.oms.active()}
+            if self.oms.stop_rate_limited:
+                # one page while the last send of any open trade's stop was refused for the rate limit, whatever
+                # the number of trades; resolved when none is (the stop was sent, or rests); a later episode is
+                # paged again. A poll that could send nothing (no view, a failed read) ends nothing.
+                self._condition("BROKER_RATE_LIMITED")
+            if not lease_ok and (self.arming is not None or self.oms.active()):
+                # a condition: paged once while the lease cannot be renewed, resolved when it is held again, and
+                # paged again by a later loss the same day. With trades open too, armed or not: past the lease's
+                # life nothing can be reduced
+                self._condition("LEASE_LOST")
             self._dne_rules()  # F3: its own read, so a stale view never skips the do-not-exercise sweep
             if late_fetch:
                 self._calendar_step()
@@ -884,9 +900,6 @@ class Gateway:
             if self.arming is not None and self.now() >= self.arming.expires_at:
                 self.arming = None
                 self._marker(False)
-            # with trades open too, armed or not: past the lease's life nothing can be reduced
-            if not lease_ok and (self.arming is not None or self.oms.active()):
-                self._page_once("LEASE_LOST")
             if not self.j.healthy:
                 self.j.try_recover()
 
@@ -916,6 +929,7 @@ class Gateway:
         position read lagging a fill is not a mismatch (production's two-read rule). Excess sells are cancelled
         only when the previous poll saw them too (E4). Order findings block at once."""
         self._deliveries()
+        self._reconciled = True
         rep = reconcile(
             self.oms,
             self.positions,

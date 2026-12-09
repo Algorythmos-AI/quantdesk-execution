@@ -754,7 +754,6 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | P-PAGE | `test_chaos_pages_a_send_whose_answer_is_lost_is_paged_once_while_unknown_and_resolved_when_found` | an unknown outcome is paged at every poll and never resolved (`gateway.py`) | yes | yes |
 | P-PAGE | `test_chaos_pages_a_send_whose_answer_is_lost_is_paged_once_while_unknown_and_resolved_when_found` | an order whose outcome is not known is not paged (`gateway.py`) | yes | yes |
 | P-PAGE | `test_chaos_pages_an_order_the_broker_answered_for_is_never_paged_as_unknown` | any open trade is paged as an unknown outcome (`gateway.py`) | yes | yes |
-| P-PAGE | `test_chaos_pages_a_stop_refused_by_the_local_budget_poll_after_poll_is_paged_once` | a stop refused by the local budget is paged at every poll (`oms/manager.py`) | yes | yes |
 | P-PAGE | `test_chaos_pages_the_trade_stream_down_for_five_minutes_is_paged_once_and_resolved_when_it_is_back[True]` | a trade stream down for five minutes is not paged (`gateway.py`) | yes | yes |
 | P-PAGE | `test_chaos_pages_the_trade_stream_down_for_five_minutes_is_paged_once_and_resolved_when_it_is_back[True]` | a trade stream that is down is paged at every poll and never resolved (`gateway.py`) | yes | yes |
 | P-PAGE | `test_chaos_pages_the_trade_stream_down_for_five_minutes_is_paged_once_and_resolved_when_it_is_back[False]` | a stream that never connected is paged later than five minutes (`gateway.py`) | yes | yes |
@@ -765,8 +764,6 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | P-PAGE | `test_chaos_pages_a_calendar_source_unreachable_at_the_daily_fetch_is_paged_once_and_resolved_when_reached` | a failed daily fetch is not paged (`gateway.py`) | yes | yes |
 | P-PAGE | `test_chaos_pages_an_arming_source_that_cannot_be_reached_is_paged_once_and_entries_are_off` | an unreachable arming source is not paged (`gateway.py`) | yes | yes |
 | P-PAGE | `test_chaos_pages_an_arming_source_that_cannot_be_reached_is_paged_once_and_entries_are_off` | an unreachable arming source is paged at every poll (`gateway.py`) | yes | yes |
-| P-PAGE | `test_chaos_pages_a_lease_store_that_is_down_is_paged_once_and_the_position_keeps_its_stop` | a lease that cannot be renewed is not paged (`gateway.py`) | yes | yes |
-| P-PAGE | `test_chaos_pages_a_lease_store_that_is_down_is_paged_once_and_the_position_keeps_its_stop` | a lease that cannot be renewed is paged at every poll (`gateway.py`) | yes | yes |
 | P-PAGE | `test_chaos_pages_clock_skew_of_two_seconds_is_let_be_and_just_over_disarms_with_one_page[2.001-True]` | a skew over two seconds does not disarm (`gateway.py`) | yes | yes |
 | P-PAGE | `test_chaos_pages_clock_skew_of_two_seconds_is_let_be_and_just_over_disarms_with_one_page[-2.0-False]` | the skew limit is under two seconds (`gateway.py`) | yes | yes |
 | P-PAGE | `test_chaos_pages_a_crash_between_the_outbox_write_and_the_send_is_paged_as_unknown_until_it_is_settled` | an order whose outcome is not known is not paged (`gateway.py`) | yes | yes |
@@ -776,3 +773,17 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | P-PAGE | `test_chaos_pages_a_lease_store_down_with_a_position_open_and_no_arming_is_paged_too` | a lease that cannot be renewed is paged only under an arming (`gateway.py`) | yes | yes |
 | P-PAGE | `test_chaos_pages_a_lease_store_down_with_no_arming_and_nothing_open_is_not_paged` | a lease that cannot be renewed is paged with nothing armed and nothing open (`gateway.py`) | yes | yes |
 | P-PAGE | `test_chaos_pages_a_time_since_the_stream_went_down_that_reads_as_negative_is_paged` | a negative time since the stream went down is taken as under five minutes (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_stop_refused_by_the_local_budget_poll_after_poll_is_paged_once` | a stop refused for the rate limit is not paged (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_stop_refused_by_the_local_budget_poll_after_poll_is_paged_once` | a stop refused for the rate limit is paged at every poll (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_second_episode_of_rate_limited_stops_is_paged_again_and_each_is_resolved` | a second episode of rate-limited stops the same day is not paged (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_rate_limited_stops_of_several_trades_at_once_are_one_page` | every trade's rate-limited stop is a page of its own (`oms/manager.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_the_rate_limit_page_is_resolved_by_the_poll_that_rests_the_stop_or_closes_the_trade` | a stop that was sent still counts as rate-limited (`oms/manager.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_the_rate_limit_page_is_resolved_by_the_poll_that_rests_the_stop_or_closes_the_trade` | a closed trade's rate-limited stop keeps the page unresolved (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_polls_that_cannot_send_the_stop_neither_resolve_nor_repeat_the_rate_limit_page` | a poll with no view of the broker ends the rate-limit page (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_lease_store_that_is_down_is_paged_once_and_the_position_keeps_its_stop` | a lease that cannot be renewed is not paged (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_lease_store_that_is_down_is_paged_once_and_the_position_keeps_its_stop` | a lease that cannot be renewed is paged at every poll (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_lease_lost_twice_in_a_day_is_paged_twice_and_resolved_each_time` | a second loss of the lease the same day is not paged, and none is resolved (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_an_armed_restart_with_nothing_open_restores_the_arming_with_no_page` | every armed restart is paged as a refused arming (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_restored_arming_refused_for_more_than_the_reconcile_is_paged_at_the_first_poll` | a restore refused for more than the reconcile waits unpaged too (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_restored_arming_still_refused_at_the_second_poll_is_paged_once` | a restore that waited and is still refused is never paged (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_restored_arming_still_refused_at_the_second_poll_is_paged_once` | the wait for the first reconcile never ends: a refused restore is never paged (`gateway.py`) | yes | yes |

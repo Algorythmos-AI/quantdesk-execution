@@ -1200,8 +1200,8 @@ BREAKS += [
         "gateway.py",
         "a restore skips the checks",
         (
-            "            codes = self.pre_arm_codes(rec, account)\n            if codes:\n                if codes != self.arm_refused:",
-            "            codes: list[str] = []\n            if codes:\n                if codes != self.arm_refused:",
+            "            codes = self.pre_arm_codes(rec, account)\n            if codes:\n                # a poll reads the arming",
+            "            codes: list[str] = []\n            if codes:\n                # a poll reads the arming",
         ),
     ),
     b(
@@ -6650,13 +6650,6 @@ BREAKS += [
     ),
     b(
         "P-PAGE",
-        "chaos/test_chaos_pages.py::test_chaos_pages_a_stop_refused_by_the_local_budget_poll_after_poll_is_paged_once",
-        "oms/manager.py",
-        "a stop refused by the local budget is paged at every poll",
-        ("                if first:  # a page a trade", "                if True:  # a page a trade"),
-    ),
-    b(
-        "P-PAGE",
         "chaos/test_chaos_pages.py::test_chaos_pages_the_trade_stream_down_for_five_minutes_is_paged_once_and_resolved_when_it_is_back[True]",
         "gateway.py",
         "a trade stream down for five minutes is not paged",
@@ -6740,20 +6733,6 @@ BREAKS += [
     ),
     b(
         "P-PAGE",
-        "chaos/test_chaos_pages.py::test_chaos_pages_a_lease_store_that_is_down_is_paged_once_and_the_position_keeps_its_stop",
-        "gateway.py",
-        "a lease that cannot be renewed is not paged",
-        ('                self._page_once("LEASE_LOST")\n', "                pass\n"),
-    ),
-    b(
-        "P-PAGE",
-        "chaos/test_chaos_pages.py::test_chaos_pages_a_lease_store_that_is_down_is_paged_once_and_the_position_keeps_its_stop",
-        "gateway.py",
-        "a lease that cannot be renewed is paged at every poll",
-        ('                self._page_once("LEASE_LOST")\n', '                self.page("LEASE_LOST")\n'),
-    ),
-    b(
-        "P-PAGE",
         "chaos/test_chaos_pages.py::test_chaos_pages_clock_skew_of_two_seconds_is_let_be_and_just_over_disarms_with_one_page[2.001-True]",
         "gateway.py",
         "a skew over two seconds does not disarm",
@@ -6820,6 +6799,131 @@ BREAKS += [
             "not 0 <= self.monotonic() - self._stream_down_since < STREAM_DOWN_PAGE_S",
             "self.monotonic() - self._stream_down_since >= STREAM_DOWN_PAGE_S",
         ),
+    ),
+    b(
+        "P-PAGE",
+        "chaos/test_chaos_pages.py::test_chaos_pages_a_stop_refused_by_the_local_budget_poll_after_poll_is_paged_once",
+        "gateway.py",
+        "a stop refused for the rate limit is not paged",
+        ('                self._condition("BROKER_RATE_LIMITED")\n', "                pass\n"),
+    ),
+    b(
+        "P-PAGE",
+        "chaos/test_chaos_pages.py::test_chaos_pages_a_stop_refused_by_the_local_budget_poll_after_poll_is_paged_once",
+        "gateway.py",
+        "a stop refused for the rate limit is paged at every poll",
+        (
+            '                self._condition("BROKER_RATE_LIMITED")\n',
+            '                self.page("BROKER_RATE_LIMITED")\n',
+        ),
+    ),
+    b(
+        "P-PAGE",
+        "chaos/test_chaos_pages.py::test_chaos_pages_a_second_episode_of_rate_limited_stops_is_paged_again_and_each_is_resolved",
+        "gateway.py",
+        "a second episode of rate-limited stops the same day is not paged",
+        (
+            '                self._condition("BROKER_RATE_LIMITED")\n',
+            '                self._page_once("BROKER_RATE_LIMITED")\n',
+        ),
+    ),
+    b(
+        "P-PAGE",
+        "chaos/test_chaos_pages.py::test_chaos_pages_rate_limited_stops_of_several_trades_at_once_are_one_page",
+        "oms/manager.py",
+        "every trade's rate-limited stop is a page of its own",
+        (
+            "                self.stop_rate_limited.add(t.trade_id)  # the gateway pages it, as one condition for every trade\n",
+            '                self.stop_rate_limited.add(t.trade_id)  # the gateway pages it, as one condition for every trade\n                self.page("BROKER_RATE_LIMITED")\n',
+        ),
+    ),
+    b(
+        "P-PAGE",
+        "chaos/test_chaos_pages.py::test_chaos_pages_the_rate_limit_page_is_resolved_by_the_poll_that_rests_the_stop_or_closes_the_trade",
+        "oms/manager.py",
+        "a stop that was sent still counts as rate-limited",
+        (
+            "        self.stop_rate_limited.discard(t.trade_id)\n        if leg.state is S.REFUSED:\n",
+            "        if leg.state is S.REFUSED:\n",
+        ),
+    ),
+    b(
+        "P-PAGE",
+        "chaos/test_chaos_pages.py::test_chaos_pages_the_rate_limit_page_is_resolved_by_the_poll_that_rests_the_stop_or_closes_the_trade",
+        "gateway.py",
+        "a closed trade's rate-limited stop keeps the page unresolved",
+        (
+            "            self.oms.stop_rate_limited &= {t.trade_id for t in self.oms.active()}\n",
+            "            self.oms.stop_rate_limited &= set(self.oms.stop_rate_limited)\n",
+        ),
+    ),
+    b(
+        "P-PAGE",
+        "chaos/test_chaos_pages.py::test_chaos_pages_polls_that_cannot_send_the_stop_neither_resolve_nor_repeat_the_rate_limit_page",
+        "gateway.py",
+        "a poll with no view of the broker ends the rate-limit page",
+        (
+            '                self._condition("BROKER_VIEW_STALE")\n            self.oms.stop_rate_limited &=',
+            '                self._condition("BROKER_VIEW_STALE")\n                self.oms.stop_rate_limited.clear()\n            self.oms.stop_rate_limited &=',
+        ),
+    ),
+    b(
+        "P-PAGE",
+        "chaos/test_chaos_pages.py::test_chaos_pages_a_lease_store_that_is_down_is_paged_once_and_the_position_keeps_its_stop",
+        "gateway.py",
+        "a lease that cannot be renewed is not paged",
+        ('                self._condition("LEASE_LOST")\n', "                pass\n"),
+    ),
+    b(
+        "P-PAGE",
+        "chaos/test_chaos_pages.py::test_chaos_pages_a_lease_store_that_is_down_is_paged_once_and_the_position_keeps_its_stop",
+        "gateway.py",
+        "a lease that cannot be renewed is paged at every poll",
+        ('                self._condition("LEASE_LOST")\n', '                self.page("LEASE_LOST")\n'),
+    ),
+    b(
+        "P-PAGE",
+        "chaos/test_chaos_pages.py::test_chaos_pages_a_lease_lost_twice_in_a_day_is_paged_twice_and_resolved_each_time",
+        "gateway.py",
+        "a second loss of the lease the same day is not paged, and none is resolved",
+        ('                self._condition("LEASE_LOST")\n', '                self._page_once("LEASE_LOST")\n'),
+    ),
+    b(
+        "P-PAGE",
+        "chaos/test_chaos_pages.py::test_chaos_pages_an_armed_restart_with_nothing_open_restores_the_arming_with_no_page",
+        "gateway.py",
+        "every armed restart is paged as a refused arming",
+        (
+            '                waits = codes == ["RECONCILE_UNCLEAN"] and not self._reconciled\n',
+            "                waits = False\n",
+        ),
+    ),
+    b(
+        "P-PAGE",
+        "chaos/test_chaos_pages.py::test_chaos_pages_a_restored_arming_refused_for_more_than_the_reconcile_is_paged_at_the_first_poll",
+        "gateway.py",
+        "a restore refused for more than the reconcile waits unpaged too",
+        (
+            '                waits = codes == ["RECONCILE_UNCLEAN"] and not self._reconciled\n',
+            '                waits = "RECONCILE_UNCLEAN" in codes and not self._reconciled\n',
+        ),
+    ),
+    b(
+        "P-PAGE",
+        "chaos/test_chaos_pages.py::test_chaos_pages_a_restored_arming_still_refused_at_the_second_poll_is_paged_once",
+        "gateway.py",
+        "a restore that waited and is still refused is never paged",
+        (
+            "                if (codes != self.arm_refused or self._arm_unpaged) and not waits:\n",
+            "                if codes != self.arm_refused and not waits:\n",
+        ),
+    ),
+    b(
+        "P-PAGE",
+        "chaos/test_chaos_pages.py::test_chaos_pages_a_restored_arming_still_refused_at_the_second_poll_is_paged_once",
+        "gateway.py",
+        "the wait for the first reconcile never ends: a refused restore is never paged",
+        ("        self._reconciled = True\n", "        pass\n"),
     ),
 ]
 

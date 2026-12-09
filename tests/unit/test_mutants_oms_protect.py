@@ -287,7 +287,8 @@ def test_a_local_rate_limit_is_retried_next_poll_and_never_counted(tmp_path: Pat
     r.b.local_budget_refusals = 1
     n = len(t.notes)
     r.oms.protect(t, *book(r))
-    assert since(t, n) == [["STOP_RATE_LIMITED"]] and t.rerests == 0 and r.pages == ["BROKER_RATE_LIMITED"]
+    assert since(t, n) == [["STOP_RATE_LIMITED"]] and t.rerests == 0
+    assert r.pages == [] and r.oms.stop_rate_limited == {t.trade_id}  # the gateway's poll pages it, as a condition
     r.oms.protect(t, *book(r))
     assert since(t, n)[1:] == [["PROTECTED", "10"]] and t.rerests == 0
 

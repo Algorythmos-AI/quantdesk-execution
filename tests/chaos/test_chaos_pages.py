@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import datetime as dt
 from collections.abc import Callable
+from decimal import Decimal
 from pathlib import Path
 
 import httpx
@@ -18,7 +19,7 @@ from quantdesk_execution.broker.alpaca import AlpacaBroker
 from quantdesk_execution.gateway import STREAM_DOWN_PAGE_S
 from quantdesk_execution.outbox.machine import S
 from quantdesk_execution.runtime import BrokerMarket
-from quantdesk_execution.types import OrderRequest
+from quantdesk_execution.types import AssetClass, OrderRequest
 
 KEY = SecretStr("k")
 
@@ -69,15 +70,86 @@ def test_chaos_pages_a_429_storm_on_the_stop_is_paged_once_an_episode_and_resolv
 
 
 def test_chaos_pages_a_stop_refused_by_the_local_budget_poll_after_poll_is_paged_once(tmp_path: Path) -> None:
-    r, _ = _rig(tmp_path)
+    r, resolved = _rig(tmp_path)
     _, t = r.entered()
     r.b.cancel(t.stop_broker_id)
     r.b.local_budget_refusals = 6
     _polls(r, 6)
     assert [n[1] for n in t.notes].count("STOP_RATE_LIMITED") >= 3 and not r.b.resting_stops("ABC")
-    assert r.pages.count("BROKER_RATE_LIMITED") == 1  # a page a trade, not a poll
+    assert r.pages.count("BROKER_RATE_LIMITED") == 1 and "BROKER_RATE_LIMITED" not in resolved  # not a page a poll
     _polls(r, 3)
     assert [s.qty for s in r.b.resting_stops("ABC")] == [10] and r.pages.count("BROKER_RATE_LIMITED") == 1
+    assert resolved.count("BROKER_RATE_LIMITED") == 1  # resolved once the stop rests
+
+
+def test_chaos_pages_a_second_episode_of_rate_limited_stops_is_paged_again_and_each_is_resolved(tmp_path: Path) -> None:
+    """The stop's send is refused for the rate limit, goes through, and later the same day is refused again: each
+    episode is one page and one resolve."""
+    r, resolved = _rig(tmp_path)
+    _, t = r.entered()
+    for episode in (1, 2):
+        r.b.cancel(r.b.resting_stops("ABC")[0].id)
+        r.b.local_budget_refusals = 4
+        _polls(r, 3)
+        assert not r.b.resting_stops("ABC") and r.pages.count("BROKER_RATE_LIMITED") == episode
+        assert resolved.count("BROKER_RATE_LIMITED") == episode - 1
+        _polls(r, 4)
+        assert [s.qty for s in r.b.resting_stops("ABC")] == [10] and t.state == "open"
+        assert r.pages.count("BROKER_RATE_LIMITED") == episode and resolved.count("BROKER_RATE_LIMITED") == episode
+
+
+def test_chaos_pages_the_rate_limit_page_is_resolved_by_the_poll_that_rests_the_stop_or_closes_the_trade(
+    tmp_path: Path,
+) -> None:
+    r, resolved = _rig(tmp_path)
+    _, t = r.entered()
+    r.b.cancel(t.stop_broker_id)
+    r.b.local_budget_refusals = 1
+    _polls(r, 1)
+    assert r.pages.count("BROKER_RATE_LIMITED") == 1 and resolved == [] and not r.b.resting_stops("ABC")
+    _polls(r, 1)
+    assert r.b.resting_stops("ABC") and resolved.count("BROKER_RATE_LIMITED") == 1  # at that poll, not one later
+    r.b.cancel(r.b.resting_stops("ABC")[0].id)
+    r.b.local_budget_refusals = 10**6
+    _polls(r, 2)
+    assert r.pages.count("BROKER_RATE_LIMITED") == 2 and resolved.count("BROKER_RATE_LIMITED") == 1
+    r.b.local_budget_refusals = 0
+    r.fill_sells_when_sleeping("ABC")
+    assert r.submit(r.intent("exit", qty=10, limit=19.98, stop=None)).detail["flat"] is True
+    _polls(r, 1)
+    assert t.state == "closed" and resolved.count("BROKER_RATE_LIMITED") == 2  # no open trade's stop is refused
+
+
+def test_chaos_pages_rate_limited_stops_of_several_trades_at_once_are_one_page(tmp_path: Path) -> None:
+    r, resolved = _rig(tmp_path)
+    trades = [r.entered(symbol=s)[1] for s in ("ABC", "DEF", "GHI")]
+    for t in trades:
+        r.b.cancel(t.stop_broker_id)
+    r.b.local_budget_refusals = 9
+    _polls(r, 2)
+    assert len(r.gw.oms.stop_rate_limited) == 3 and r.pages.count("BROKER_RATE_LIMITED") == 1
+    _polls(r, 6)
+    assert all(r.b.resting_stops(s) for s in ("ABC", "DEF", "GHI")) and not r.gw.oms.stop_rate_limited
+    assert r.pages.count("BROKER_RATE_LIMITED") == 1 and resolved.count("BROKER_RATE_LIMITED") == 1
+
+
+def test_chaos_pages_polls_that_cannot_send_the_stop_neither_resolve_nor_repeat_the_rate_limit_page(
+    tmp_path: Path,
+) -> None:
+    r, resolved = _rig(tmp_path)
+    _, t = r.entered()
+    r.b.cancel(t.stop_broker_id)
+    r.b.local_budget_refusals = 10**6
+    _polls(r, 2)
+    assert r.pages.count("BROKER_RATE_LIMITED") == 1
+    r.b.fail_reads = 10**6
+    _polls(r, 30)  # the broker's reads fail, then the view is too old: no stop is sent, and nothing has ended
+    assert "BROKER_VIEW_STALE" in r.pages and r.pages.count("BROKER_RATE_LIMITED") == 1
+    assert "BROKER_RATE_LIMITED" not in resolved
+    assert not r.b.resting_stops("ABC")
+    r.b.fail_reads = r.b.local_budget_refusals = 0
+    _polls(r, 3)
+    assert r.b.resting_stops("ABC") and resolved.count("BROKER_RATE_LIMITED") == 1
 
 
 # ---- a send whose answer is lost ------------------------------------------------------------------------------------
@@ -243,14 +315,26 @@ def test_chaos_pages_an_arming_source_that_cannot_be_reached_is_paged_once_and_e
     assert t.state == "open" and r.b.orders[t.stop_broker_id].status == "new"  # the position keeps its stop
 
 
+def test_chaos_pages_a_lease_lost_twice_in_a_day_is_paged_twice_and_resolved_each_time(tmp_path: Path) -> None:
+    r, resolved = _rig(tmp_path)
+    r.entered()
+    for loss in (1, 2):
+        r.lease_store.down = True
+        _polls(r, 10)
+        assert r.pages.count("LEASE_LOST") == loss and resolved.count("LEASE_LOST") == loss - 1
+        r.lease_store.down = False
+        _polls(r, 3)
+        assert r.gw.lease.ok() and r.pages.count("LEASE_LOST") == loss and resolved.count("LEASE_LOST") == loss
+
+
 def test_chaos_pages_a_lease_store_that_is_down_is_paged_once_and_the_position_keeps_its_stop(tmp_path: Path) -> None:
-    r, _ = _rig(tmp_path)
+    r, resolved = _rig(tmp_path)
     _, t = r.entered()
     r.lease_store.down = True
     _polls(r, 1)
     assert r.pages.count("LEASE_LOST") == 1  # at the first poll that could not renew it
     _polls(r, 60)
-    assert r.pages.count("LEASE_LOST") == 1  # two minutes down: still one page
+    assert r.pages.count("LEASE_LOST") == 1 and "LEASE_LOST" not in resolved  # two minutes down: still one page
     r.quotes.set("XYZ", "9.99", "10.01")
     assert r.submit(r.intent(symbol="XYZ", limit=10.0, stop=9.5)).status == "refused"
     assert t.state == "open" and r.b.orders[t.stop_broker_id].status == "new"
@@ -338,3 +422,60 @@ def test_chaos_pages_a_start_with_nothing_open_is_not_paged_as_a_restart_with_tr
     r.restart()
     _polls(r, 5)
     assert "RESTARTED_WITH_OPEN_TRADES" not in r.pages
+
+
+# ---- an armed restart ---------------------------------------------------------------------------------------------
+def test_chaos_pages_an_armed_restart_with_nothing_open_restores_the_arming_with_no_page(tmp_path: Path) -> None:
+    """The first poll after a start reads the arming before its first reconcile: the restore waits one poll, and
+    nothing is paged for it."""
+    r, _ = _rig(tmp_path)
+    assert r.gw.armed()
+    r.restart()
+    r.beat()
+    r.gw.poll()
+    assert not r.gw.armed() and r.gw.arm_refused == ["RECONCILE_UNCLEAN"] and r.pages == []
+    _polls(r, 3)
+    assert r.gw.armed() and r.gw.arm_refused == [] and r.pages == []
+
+
+def test_chaos_pages_a_restored_arming_still_refused_at_the_second_poll_is_paged_once(tmp_path: Path) -> None:
+    r, _ = _rig(tmp_path)
+    r.b.pos["ZZZ"] = [5, Decimal(1), AssetClass.STOCK]  # a position no trade of the gateway explains
+    r.restart()
+    r.beat()
+    r.gw.poll()
+    assert "ARM_REFUSED" not in r.pages and r.gw.arm_refused == ["RECONCILE_UNCLEAN"]
+    _polls(r, 1)
+    assert r.pages.count("ARM_REFUSED") == 1 and not r.gw.armed()
+    _polls(r, 5)
+    assert r.pages.count("ARM_REFUSED") == 1 and not r.gw.armed()  # once, however long it lasts
+
+
+def test_chaos_pages_a_restored_arming_refused_for_more_than_the_reconcile_is_paged_at_the_first_poll(
+    tmp_path: Path,
+) -> None:
+    r, _ = _rig(tmp_path)
+    r.restart()
+    r.lease_store.down = True
+    r.beat()
+    r.gw.poll()
+    assert r.pages.count("ARM_REFUSED") == 1 and len(r.gw.arm_refused) > 1
+
+
+def test_chaos_pages_a_restart_whose_first_view_fails_pages_the_refusal_once_and_not_again_for_the_reconcile(
+    tmp_path: Path,
+) -> None:
+    """The broker cannot be read at the first poll after a start: the restore is refused and paged for that. The
+    poll that reads it again has not reconciled yet when it reads the arming: no second page, and the arming is
+    back at the poll after."""
+    r, _ = _rig(tmp_path)
+    r.restart()
+    r.b.fail_reads = 10**6
+    r.beat()
+    r.gw.poll()
+    assert r.pages.count("ARM_REFUSED") == 1 and r.gw.arm_refused == ["ACCOUNT_UNREADABLE"]
+    r.b.fail_reads = 0
+    _polls(r, 1)
+    assert r.pages.count("ARM_REFUSED") == 1 and r.gw.arm_refused == ["RECONCILE_UNCLEAN"]
+    _polls(r, 2)
+    assert r.gw.armed() and r.pages.count("ARM_REFUSED") == 1
