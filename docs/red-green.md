@@ -255,6 +255,8 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | O2 | `test_o2_a_journal_the_feed_cannot_read_is_paged_at_once_and_again_as_undelivered_after_ten_minutes` | a journal the feed cannot read is paged, and the wait of its events is not counted (`jobs.py`) | yes | yes |
 | O2 | `test_o2_a_journal_the_feed_cannot_read_is_paged_at_once_and_again_as_undelivered_after_ten_minutes` | a journal the feed cannot read is logged at every publish (`jobs.py`) | yes | yes |
 | O2 | `test_o2_a_journal_the_feed_cannot_read_is_paged_at_once_and_again_as_undelivered_after_ten_minutes` | the page for a journal the feed cannot read goes out at the priority that can turn entries off (`gateway.py`) | yes | yes |
+| O2 | `test_o2_a_first_read_of_the_journal_s_length_that_fails_does_not_end_the_watcher` | the watcher's first read is made outside any try: a raise there ends the watching thread (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_first_read_of_the_journal_s_length_that_fails_does_not_end_the_watcher` | after a first read that failed every later read counts as new (`jobs.py`) | yes | yes |
 | O2 | `test_o2_marking_events_published_does_not_take_the_gateway_lock` | the events of a batch taken are marked under the gateway lock (`jobs.py`) | yes | yes |
 | O2 | `test_o2_marking_events_published_does_not_take_the_gateway_lock` | an event set aside is marked under the gateway lock (`jobs.py`) | yes | yes |
 | O2 | `test_o2_marking_events_published_does_not_take_the_gateway_lock` | an event passed over and the one after it are marked under the gateway lock (`jobs.py`) | yes | yes |

@@ -2130,6 +2130,26 @@ BREAKS += [
     ),
     b(
         "O2",
+        "unit/test_event_publish.py::test_o2_a_first_read_of_the_journal_s_length_that_fails_does_not_end_the_watcher",
+        "jobs.py",
+        "the watcher's first read is made outside any try: a raise there ends the watching thread",
+        (
+            "        try:\n            seen = self._seq()  # where",
+            "        if True:\n            seen = self._seq()  # where",
+        ),
+    ),
+    b(
+        "O2",
+        "unit/test_event_publish.py::test_o2_a_first_read_of_the_journal_s_length_that_fails_does_not_end_the_watcher",
+        "jobs.py",
+        "after a first read that failed every later read counts as new",
+        (
+            "                if seen is None:\n                    seen = now  #",
+            "                if False:\n                    seen = now  #",
+        ),
+    ),
+    b(
+        "O2",
         "unit/test_event_publish.py::test_o2_marking_events_published_does_not_take_the_gateway_lock",
         "jobs.py",
         "the events of a batch taken are marked under the gateway lock",

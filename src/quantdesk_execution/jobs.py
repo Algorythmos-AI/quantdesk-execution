@@ -557,10 +557,17 @@ class EventPublisher:
 
     def run(self, stop: threading.Event) -> None:
         """Until `stop` is set: publish when the journal has grown, then wait out the debounce."""
-        seen = self._seq()
+        seen: object = None  # None: not read yet
+        try:
+            seen = self._seq()  # where the watching starts from: an event that lands before the first wait counts
+        except Exception as e:  # noqa: BLE001 — a first read that raises never ends the watcher
+            self.errors += 1
+            self._log("publish_watcher_error", error=e.__class__.__name__)
         while not stop.wait(self.check_s):
             try:
                 now = self._seq()
+                if seen is None:
+                    seen = now  # the first read failed: the first good one is where it starts from
                 if now == seen and not self._owed:
                     continue
                 if self.publish_now() and not self._owed:  # an owed beat is not debounced

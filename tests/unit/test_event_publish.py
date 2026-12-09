@@ -621,6 +621,31 @@ def test_o2_an_error_in_the_watcher_s_own_loop_is_logged_and_the_watcher_goes_on
     assert t.is_alive() and pub.errors == 1 and lines == [("publish_watcher_error", {"error": "OSError"})]
 
 
+def test_o2_a_first_read_of_the_journal_s_length_that_fails_does_not_end_the_watcher(stop: threading.Event) -> None:
+    seq, lines, calls, reads = [0], [], [], [0]
+
+    def read() -> int:
+        reads[0] += 1
+        if reads[0] == 1:
+            raise OSError("the journal's length could not be read")  # the watcher's very first read
+        return seq[0]
+
+    def publish() -> jobs.Published:
+        calls.append(seq[0])
+        return jobs.Published(0)
+
+    pub = jobs.EventPublisher(
+        publish, read, log=lambda e, **kw: lines.append((e, kw)), min_interval_s=0.01, check_s=0.005
+    )
+    t = _start(pub, stop)
+    _until(lambda: reads[0] >= 3)
+    assert t.is_alive() and pub.errors == 1 and lines == [("publish_watcher_error", {"error": "OSError"})]
+    assert calls == []  # the first good read is where it starts from: nothing new yet
+    seq[0] = 1
+    _until(lambda: calls == [1])
+    assert t.is_alive()
+
+
 # ---- a tick in the last step of a drain; a batch of order events the api refuses ----------------------------------
 
 
