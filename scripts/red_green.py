@@ -1526,8 +1526,8 @@ BREAKS += [
         "jobs.py",
         "events are marked published whatever the api answered",
         (
-            "        if ans.taken:\n            with gw.lock:\n                gw.mark_published(events)",
-            "        if True:\n            with gw.lock:\n                gw.mark_published(events)",
+            "        if ans.taken:\n            gw.mark_published(events)",
+            "        if True:\n            gw.mark_published(events)",
         ),
     ),
     b(
@@ -1784,8 +1784,8 @@ BREAKS += [
         "jobs.py",
         "a 409 on order events is counted as delivered",
         (
-            "        if ans.taken:\n            with gw.lock:",
-            "        if ans.taken or ans.status == 409:\n            with gw.lock:",
+            "        if ans.taken:\n            gw.mark_published(events)",
+            "        if ans.taken or ans.status == 409:\n            gw.mark_published(events)",
         ),
     ),
     b(
@@ -2082,10 +2082,61 @@ BREAKS += [
     ),
     b(
         "O2",
-        "unit/test_event_publish.py::test_o2_an_api_that_answers_no_access_or_unavailable_is_paged_at_once",
+        "unit/test_event_publish.py::test_o2_an_api_that_refuses_the_key_is_paged_at_once",
         "jobs.py",
-        "a 401, a 403 and a 503 are paged only after the hold time",
+        "a 401 and a 403 are paged only after the hold time",
         ("    if status in NO_ACCESS or waited >= EVENT_HOLD_PAGE_S:", "    if waited >= EVENT_HOLD_PAGE_S:"),
+    ),
+    b(
+        "O2",
+        "unit/test_event_publish.py::test_o2_order_events_held_for_ten_minutes_are_paged",
+        "jobs.py",
+        "a 503, which an api that is restarting answers for a moment, is paged at once",
+        ("NO_ACCESS: Final = frozenset({401, 403})", "NO_ACCESS: Final = frozenset({401, 403, 503})"),
+    ),
+    b(
+        "O2",
+        "unit/test_event_publish.py::test_o2_a_journal_the_feed_cannot_read_is_paged_at_once_and_again_as_undelivered_after_ten_minutes",
+        "jobs.py",
+        "a journal the feed cannot read is not paged, and its wait never starts",
+        ("        with contextlib.suppress(Exception):\n            _unreadable(gw, log)\n", ""),
+    ),
+    b(
+        "O2",
+        "unit/test_event_publish.py::test_o2_a_journal_the_feed_cannot_read_is_paged_at_once_and_again_as_undelivered_after_ten_minutes",
+        "jobs.py",
+        "a journal the feed cannot read is paged, and the wait of its events is not counted",
+        (
+            '        log("order_events_journal_unreadable")\n    _not_taken(gw, None, log)',
+            '        log("order_events_journal_unreadable")',
+        ),
+    ),
+    b(
+        "O2",
+        "unit/test_event_publish.py::test_o2_a_journal_the_feed_cannot_read_is_paged_at_once_and_again_as_undelivered_after_ten_minutes",
+        "jobs.py",
+        "a journal the feed cannot read is logged at every publish",
+        (
+            '    if first:\n        log("order_events_journal_unreadable")',
+            '    if True:\n        log("order_events_journal_unreadable")',
+        ),
+    ),
+    b(
+        "O2",
+        "unit/test_event_publish.py::test_o2_a_journal_the_feed_cannot_read_is_paged_at_once_and_again_as_undelivered_after_ten_minutes",
+        "gateway.py",
+        "the page for a journal the feed cannot read goes out at the priority that can turn entries off",
+        ('        "ORDER_EVENTS_JOURNAL_UNREADABLE",\n', ""),
+    ),
+    b(
+        "O2",
+        "unit/test_event_publish.py::test_o2_marking_events_published_does_not_take_the_gateway_lock",
+        "jobs.py",
+        "the events of a batch taken are marked under the gateway lock",
+        (
+            "        if ans.taken:\n            gw.mark_published(events)",
+            "        if ans.taken:\n            with gw.lock:\n                gw.mark_published(events)",
+        ),
     ),
     b(
         "O2",

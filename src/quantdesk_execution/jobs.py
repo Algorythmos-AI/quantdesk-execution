@@ -273,13 +273,16 @@ def publish_events(gw: Gateway, api: Any, limit: int = EVENT_BATCH, log: Callabl
         passed over. It is sent again at each publish, the events after it wait, and the page is repeated each day
         while it lasts. The snapshot and the health document do not wait for it.
 
-    Events that are not taken for any reason, no answer included, for `EVENT_HOLD_PAGE_S`, and at once on a 401, a
-    403 or a 503 (`NO_ACCESS`): paged (ORDER_EVENTS_UNDELIVERED) and logged once per wait."""
+    Events that are not taken for any reason, no answer and a 503 included, for `EVENT_HOLD_PAGE_S`, and at once on
+    a 401 or a 403 (`NO_ACCESS`): paged (ORDER_EVENTS_UNDELIVERED) and logged once per wait. A journal whose new
+    part cannot be read is paged at once (ORDER_EVENTS_JOURNAL_UNREADABLE) and counts as the same wait."""
     feed = gw.feed
     size = max(1, min(limit, feed.limit or limit))
     try:
         events = gw.new_order_events(size)
     except Exception:  # noqa: BLE001 — an unreadable journal: nothing to send now, and the publish is not ok
+        with contextlib.suppress(Exception):
+            _unreadable(gw, log)
         return Published(0, False, False)
     if not events:
         feed.limit, feed.since, feed.told = None, None, False
@@ -289,8 +292,7 @@ def publish_events(gw: Gateway, api: Any, limit: int = EVENT_BATCH, log: Callabl
         ans = api.ingest_events(events)
         status = ans.status
         if ans.taken:
-            with gw.lock:
-                gw.mark_published(events)
+            gw.mark_published(events)  # under its own lock, never the gateway's: an order path does not wait for it
             feed.limit = None if feed.limit is None or size * 2 >= limit else size * 2
             feed.held, feed.tries, feed.since, feed.told = None, 0, None, False
             return Published(1, len(events) >= size, True)
@@ -301,6 +303,18 @@ def publish_events(gw: Gateway, api: Any, limit: int = EVENT_BATCH, log: Callabl
         with contextlib.suppress(Exception):
             _not_taken(gw, status, log)
     return out
+
+
+def _unreadable(gw: Gateway, log: Callable[..., None]) -> None:
+    """The journal's new part cannot be read for the feed (a chain that breaks, a file that shrank or was replaced,
+    a line too long): no order event reaches the api while it lasts, and the snapshot and the health document still
+    do, so nothing else shows it. Paged at once (ORDER_EVENTS_JOURNAL_UNREADABLE), logged once per wait, and the
+    wait is counted as for events that are sent and not taken (ORDER_EVENTS_UNDELIVERED after `EVENT_HOLD_PAGE_S`)."""
+    first = gw.feed.since is None
+    gw.feed_page("ORDER_EVENTS_JOURNAL_UNREADABLE")
+    if first:
+        log("order_events_journal_unreadable")
+    _not_taken(gw, None, log)
 
 
 def _not_taken(gw: Gateway, status: int | None, log: Callable[..., None]) -> None:
@@ -351,8 +365,7 @@ def _events_refused(
     feed, first = gw.feed, int(events[0]["seq"])
     ahead = status == 422 and code == "AHEAD_OF_CLOCK"
     if len(events) == 1 and ahead and len(feed.aside) < EVENT_ASIDE_MAX:
-        with gw.lock:
-            gw.mark_published(events)
+        gw.mark_published(events)
         feed.aside.append(events[0])
         feed.limit, feed.held, feed.tries, feed.since, feed.told = None, None, 0, None, False
         gw.feed_page("ORDER_EVENT_AHEAD_OF_CLOCK")
@@ -390,8 +403,7 @@ def _pass_over(gw: Gateway, api: Any, ev: dict[str, Any], log: Callable[..., Non
         taken = False
     if not taken:
         return Published(2, False, False)
-    with gw.lock:
-        gw.mark_published(two)
+    gw.mark_published(two)
     tries = feed.tries
     feed.limit, feed.held, feed.tries, feed.since, feed.told = None, None, 0, None, False
     gw.feed_page("ORDER_EVENT_SKIPPED")
@@ -400,7 +412,10 @@ def _pass_over(gw: Gateway, api: Any, ev: dict[str, Any], log: Callable[..., Non
 
 
 EVENT_HOLD_PAGE_S: Final = 600.0  # order events not taken by the api for this long are paged
-NO_ACCESS: Final = frozenset({401, 403, 503})  # answers that are paged at once: the key is refused, or the api is down
+# Answers that are paged at once: the key is refused, and no wait will change that. A 503 is not among them: an api
+# that is restarting answers it for a moment, and is paged like any other api that does not take the events, after
+# EVENT_HOLD_PAGE_S.
+NO_ACCESS: Final = frozenset({401, 403})
 EVENT_PUBLISH_MIN_S: Final = 1.0  # O2: at most one event-triggered publish in this long
 EVENT_SEND_SPACING_S: Final = 1.0  # the api client gives every signed send a second of its own
 EVENT_CHECK_S: Final = 0.25  # how often the journal's length is looked at

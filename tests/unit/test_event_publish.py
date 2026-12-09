@@ -420,7 +420,9 @@ def test_o2_the_tick_pings_only_while_the_journal_is_healthy_and_does_nothing_af
     assert hc.slugs == []
     _until(lambda: len(api.sent) == 2)  # the publish still goes out: the api sees the journal down
     jobs.minute_tick(r.gw, None, pub, stop)  # no off-host check configured
-    _until(lambda: pub.published == 2)
+    # a second tick that falls in the first one's flight is run by that flight (`caught_up`), not as a flight of
+    # its own (`published`): either way two whole publishes are run for the two ticks
+    _until(lambda: pub.published + pub.caught_up == 2 and not pub._busy.locked())
     stop.set()
     pub.join(2.0)
     n = pub.published
@@ -947,9 +949,15 @@ def test_o2_the_feed_pages_go_out_one_priority_lower_than_every_other_page() -> 
 
     for code in [*sorted(FEED_PAGES), "STOP_MISSING", "DNE_SWEEP_FAILED"]:
         runtime.fire(P(), "k", code)  # type: ignore[arg-type]
-    assert [p for _, p in fired] == [4, 4, 4, 4, 4, 5, 5] and page_priority("ORDER_EVENTS_CONFLICT") == 4
+    assert [p for _, p in fired] == [4, 4, 4, 4, 4, 4, 5, 5] and page_priority("ORDER_EVENTS_CONFLICT") == 4
     assert (
-        len(FEED_PAGES) == 5 and "ORDER_EVENT_AHEAD_OF_CLOCK" in FEED_PAGES and "ORDER_EVENTS_UNDELIVERED" in FEED_PAGES
+        len(FEED_PAGES) == 6
+        and {
+            "ORDER_EVENT_AHEAD_OF_CLOCK",
+            "ORDER_EVENTS_UNDELIVERED",
+            "ORDER_EVENTS_JOURNAL_UNREADABLE",
+        }
+        <= FEED_PAGES
     )
     assert all("order_event" in m for m, p in fired if p == 4)
 
@@ -1214,8 +1222,8 @@ def test_o2_a_batch_the_api_calls_too_large_is_halved_without_a_page(tmp_path: P
     assert r.pages == ["ORDER_EVENTS_REFUSED"] and r.gw.new_order_events() != [] and r.gw.feed.limit == 1
 
 
-@pytest.mark.parametrize("status", [401, 403, 503])
-def test_o2_an_api_that_answers_no_access_or_unavailable_is_paged_at_once(tmp_path: Path, status: int) -> None:
+@pytest.mark.parametrize("status", [401, 403])
+def test_o2_an_api_that_refuses_the_key_is_paged_at_once(tmp_path: Path, status: int) -> None:
     r = Rig(tmp_path)
     seqs = _pending(r, 3)
     api, lines = Api(), []
@@ -1229,7 +1237,9 @@ def test_o2_an_api_that_answers_no_access_or_unavailable_is_paged_at_once(tmp_pa
     assert [int(e["seq"]) for e in r.gw.new_order_events(5000)] == seqs and r.gw.feed.limit is None  # not halved
 
 
-@pytest.mark.parametrize("answer", [EventsAnswer(None), EventsAnswer(500, ""), EventsAnswer(409, ""), None])
+@pytest.mark.parametrize(
+    "answer", [EventsAnswer(None), EventsAnswer(500, ""), EventsAnswer(503, ""), EventsAnswer(409, ""), None]
+)
 def test_o2_order_events_held_for_ten_minutes_are_paged(tmp_path: Path, answer: EventsAnswer | None) -> None:
     r = Rig(tmp_path)
     _pending(r, 1)
@@ -1449,3 +1459,57 @@ def test_o2_a_tick_starts_the_watcher_once_counts_a_restart_only_for_an_ended_on
     _until(lambda: pub.published == 2)
     pub.join(0.01)  # returns: the watcher is alive and only waited for
     assert pub.thread is not None and pub.thread.is_alive()
+
+
+# ---- a journal the feed cannot read is paged at once -----------------------------------------------------------------
+def _unreadable(r: Rig) -> None:
+    """A line the ledger did not write, in the part of the journal the feed has not read: the chain breaks there."""
+    with r.journal.path.open("ab") as fh:
+        fh.write(b'{"schema":"quantdesk/order_event@1","seq":1}\n')
+    assert r.submit(r.intent(qty=79, symbol="NOQ")).codes
+    r.gw.j.seq += 1
+
+
+def test_o2_a_journal_the_feed_cannot_read_is_paged_at_once_and_again_as_undelivered_after_ten_minutes(
+    tmp_path: Path,
+) -> None:
+    r = Rig(tmp_path)
+    _pending(r, 3)
+    api, lines = Api(), []
+    assert jobs.publish_events(r.gw, api).ok
+    _unreadable(r)
+
+    def log(e: str, **f: Any) -> None:
+        lines.append((e, f))
+
+    assert page_priority("ORDER_EVENTS_JOURNAL_UNREADABLE") == 4  # a feed page: it never turns entries off
+    for minute in (0, 15, 30, 45):  # the snapshot and the health keep going out all the while
+        r.clock.t += dt.timedelta(minutes=15 if minute else 0)
+        assert jobs.publish_events(r.gw, api, log=log) == jobs.Published(0, False, False)
+        assert jobs.publish(r.gw, api, "t", log=log).sends >= 2
+        if minute == 0:
+            assert r.pages == ["ORDER_EVENTS_JOURNAL_UNREADABLE"] and r.gw.feed.since is not None
+        else:
+            assert r.pages == ["ORDER_EVENTS_JOURNAL_UNREADABLE", "ORDER_EVENTS_UNDELIVERED"]
+    assert [x for x in lines if x[0].startswith("order_events_")] == [
+        ("order_events_journal_unreadable", {}),
+        ("order_events_undelivered", {"status": None, "waited_s": 900}),
+    ]  # one line each, not one a publish
+
+
+def test_o2_marking_events_published_does_not_take_the_gateway_lock(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    _pending(r, 3)
+    api = Api()
+    done: list[tuple[bool, int]] = []
+
+    def publish() -> None:
+        ok = jobs.publish_events(r.gw, api).ok  # a batch taken: its events are marked
+        done.append((ok, len(r.gw._events)))
+
+    with r.gw.lock:  # an order path holds the gateway lock for the whole publish
+        t = threading.Thread(target=publish)
+        t.start()
+        t.join(2.0)
+        assert not t.is_alive() and done == [(True, 0)]
+    t.join(2.0)

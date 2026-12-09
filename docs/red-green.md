@@ -249,7 +249,13 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | O2 | `test_o2_an_invalid_order_event_with_none_after_it_is_held_until_a_later_one_is_taken` | an invalid event with none after it is passed over (`jobs.py`) | yes | yes |
 | O2 | `test_o2_a_batch_the_api_calls_too_large_is_halved_without_a_page` | a 413 on order events is a plain failed send: the batch is not made smaller (`jobs.py`) | yes | yes |
 | O2 | `test_o2_a_batch_the_api_calls_too_large_is_halved_without_a_page` | a batch too large is paged at once (`jobs.py`) | yes | yes |
-| O2 | `test_o2_an_api_that_answers_no_access_or_unavailable_is_paged_at_once` | a 401, a 403 and a 503 are paged only after the hold time (`jobs.py`) | yes | yes |
+| O2 | `test_o2_an_api_that_refuses_the_key_is_paged_at_once` | a 401 and a 403 are paged only after the hold time (`jobs.py`) | yes | yes |
+| O2 | `test_o2_order_events_held_for_ten_minutes_are_paged` | a 503, which an api that is restarting answers for a moment, is paged at once (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_journal_the_feed_cannot_read_is_paged_at_once_and_again_as_undelivered_after_ten_minutes` | a journal the feed cannot read is not paged, and its wait never starts (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_journal_the_feed_cannot_read_is_paged_at_once_and_again_as_undelivered_after_ten_minutes` | a journal the feed cannot read is paged, and the wait of its events is not counted (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_journal_the_feed_cannot_read_is_paged_at_once_and_again_as_undelivered_after_ten_minutes` | a journal the feed cannot read is logged at every publish (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_journal_the_feed_cannot_read_is_paged_at_once_and_again_as_undelivered_after_ten_minutes` | the page for a journal the feed cannot read goes out at the priority that can turn entries off (`gateway.py`) | yes | yes |
+| O2 | `test_o2_marking_events_published_does_not_take_the_gateway_lock` | the events of a batch taken are marked under the gateway lock (`jobs.py`) | yes | yes |
 | O2 | `test_o2_order_events_held_for_ten_minutes_are_paged` | order events held for any length of time are not paged (`jobs.py`) | yes | yes |
 | O2 | `test_o2_order_events_held_for_ten_minutes_are_paged` | the hold is counted from the first hold ever, not from the last batch taken (`jobs.py`) | yes | yes |
 | O2 | `test_o2_a_busy_gateway_lock_is_logged_when_it_becomes_busy_and_when_it_clears` | a busy lock is logged at every beat (`jobs.py`) | yes | yes |

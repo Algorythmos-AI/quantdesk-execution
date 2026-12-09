@@ -61,6 +61,9 @@ openings, 14:45 flat on contracts expiring today).
 - [ ] The journals of execution and of the clone are initialised, both are deployed, and the clone's session job is
       enabled for today.
 - [ ] The empty-account end-of-day reconcile dry run was clean.
+- [ ] No `ORDER_EVENTS_CONFLICT` page is standing. A journal written before each backlogged event was given its own
+      seq can hold two events with one seq: the api answers the second with a 409, and the feed is held and paged
+      each day until the api's copy is put right (owner). No order, stop or position waits for it.
 - [ ] The owner has un-parked `jobs/parked/execution.yaml` (and the clone's) in quantdesk-infra and run `sudo qd-install-units`
       outside the session (it restarts Docker), so the `qd-execution-*` timers exist.
 - [ ] 09:20 ET: the `arm-window-check` job exited 0: `journalctl -u qd-execution-arm-window-check --since today`.
