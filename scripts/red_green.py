@@ -819,8 +819,8 @@ BREAKS += [
         "gateway.py",
         "a gateway without the lease takes the marker away",
         (
-            "        if self.j.read_only or not self.lease.ok():\n            return\n        p = self.data_dir",
-            "        if self.j.read_only:\n            return\n        p = self.data_dir",
+            "        if self.j.read_only or not self.lease.ok():\n            return\n        if not on",
+            "        if self.j.read_only:\n            return\n        if not on",
         ),
     ),
     b(
@@ -829,8 +829,8 @@ BREAKS += [
         "gateway.py",
         "a gateway on a read-only journal takes the marker away",
         (
-            "        if self.j.read_only or not self.lease.ok():\n            return\n        p = self.data_dir",
-            "        if not self.lease.ok():\n            return\n        p = self.data_dir",
+            "        if self.j.read_only or not self.lease.ok():\n            return\n        if not on",
+            "        if not self.lease.ok():\n            return\n        if not on",
         ),
     ),
     b(
@@ -839,8 +839,8 @@ BREAKS += [
         "gateway.py",
         "the marker writer has no guard of its own",
         (
-            "        if self.j.read_only or not self.lease.ok():\n            return\n        p = self.data_dir",
-            "        p = self.data_dir",
+            "        if self.j.read_only or not self.lease.ok():\n            return\n        if not on",
+            "        if False:\n            return\n        if not on",
         ),
     ),
     b(
@@ -849,8 +849,8 @@ BREAKS += [
         "gateway.py",
         "the marker writer never writes or removes",
         (
-            "        if self.j.read_only or not self.lease.ok():\n            return\n        p = self.data_dir",
-            "        if True:\n            return\n        p = self.data_dir",
+            "        if self.j.read_only or not self.lease.ok():\n            return\n        if not on",
+            "        if True:\n            return\n        if not on",
         ),
     ),
     b(
