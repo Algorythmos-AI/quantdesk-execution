@@ -773,3 +773,6 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | P-FRZ | `test_frz_the_end_of_a_stop_move_answered_deferred_is_read_on_its_intent[19.99-accepted-codes0]` | a stop rested at the remembered level leaves its intent waiting (`oms/manager.py`) | yes | yes |
 | P-FRZ | `test_frz_the_end_of_a_stop_move_answered_deferred_is_read_on_its_intent[19.40-refused-codes1]` | the intent does not show that its stop move was refused later (`gateway.py`) | yes | yes |
 | P-FRZ | `test_frz_the_end_of_a_stop_move_answered_deferred_is_read_on_its_intent[19.99-accepted-codes0]` | the intent does not show that its stop move was made later (`gateway.py`) | yes | yes |
+| P-FRZ | `test_frz_the_end_of_a_stop_move_answered_deferred_is_read_on_its_intent[19.40-refused-codes1]` | a protect posted again after its move ended is answered as still held back (`gateway.py`) | yes | yes |
+| P-FRZ | `test_frz_the_end_of_a_stop_move_answered_deferred_is_read_on_its_intent[19.99-accepted-codes0]` | the intent's view does not show how its move ended (`gateway.py`) | yes | yes |
+| P-BUD | `test_pbud_a_quote_with_no_bid_says_nothing_of_whether_the_market_has_reached_the_level` | the middle of a quote with no bid is kept as the last price (`oms/manager.py`) | yes | yes |

@@ -1560,6 +1560,20 @@ def test_pbud_with_no_bid_a_remembered_level_is_held_against_the_last_price_know
     assert [x.stop for x in r.b.resting_stops("ABC")] == [old + Decimal("0.50")]
 
 
+def test_pbud_a_quote_with_no_bid_says_nothing_of_whether_the_market_has_reached_the_level(tmp_path: Path) -> None:
+    """The quote has no bid (0 bid, an ask). Its middle is no price: the last price from a quote WITH a bid is
+    what the remembered level is held against, and here that is above the level. The move is made."""
+    r, t, _bud, _log, old, cancels = _deferred_move(tmp_path)
+    r.clock.sleep(61.0)
+    assert r.oms._quote(t) is not None and r.oms.marks[t.trade_id][0] == Decimal("20.00")
+    r.quotes.set("ABC", "0", "20.01")
+    for _ in range(2):  # the second poll finds whatever the first one's read left as the last price
+        assert r.oms._quote(t) is not None and r.oms.marks[t.trade_id][0] == Decimal("20.00")
+    _sync(r, t, wait=0.0)
+    assert cancels == [RESIZE_CALLS] and [x.stop for x in r.b.resting_stops("ABC")] == [old + Decimal("0.50")]
+    assert "STOP_MOVE_REFUSED" not in [x[1] for x in t.notes]
+
+
 def test_pbud_a_remembered_stop_move_waits_through_an_exit_s_hold_and_is_made_after_it(tmp_path: Path) -> None:
     """An exit could not read its stop and holds it back (15 s). Through the hold the remembered move cancels
     nothing: the stop rests on over every lot and the level is kept. The first poll after the hold moves it."""
@@ -1663,6 +1677,10 @@ def _refuse_cancels(r: Rig) -> tuple[list[str], Callable[[], None]]:
     raw = r.b.cancel
 
     def cancel(broker_id: str, *a: Any, **k: Any) -> Any:
+        try:
+            r.b.budget.take("cancel")  # type: ignore[attr-defined]  # a call made, as the adapter counts it
+        except BudgetExhausted:
+            raise RateLimited("local budget") from None
         asked.append(broker_id)
         raise BrokerRejected(429, "too many requests")
 
@@ -1726,11 +1744,13 @@ def test_pbud_a_kill_flatten_goes_out_at_any_poll_of_a_minute_of_refused_stop_ca
     """The broker answers the remembered move's cancel 429 at every try. A kill flatten asked at any of the sixty
     polls is never held back for the budget, and closes the trade once the broker takes its cancel."""
     for k in range(60):
-        r, t, bud, _log, _old, _cancels = _deferred_move(tmp_path / str(k))
-        _asked, mend = _refuse_cancels(r)
+        r, t, bud, log, _old, _cancels = _deferred_move(tmp_path / str(k))
+        asked, mend = _refuse_cancels(r)
         r.clock.sleep(60.0)
+        n = len(log)
         for _ in range(k):
             _sync(r, t)
+        assert len(asked) <= 4 and len(log[n:]) <= 4, (k, len(asked), log[n:])  # at most 0, 5, 15 and 35 s
         assert bud.room(EXIT_CALLS, protective=True), k
         mend()
         r.fill_sells_when_sleeping("ABC")

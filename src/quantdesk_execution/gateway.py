@@ -1202,6 +1202,9 @@ class Gateway:
             if diff:
                 self.page("DUPLICATE_TERMS_DIFFER")
                 return Result("refused", ["DUPLICATE_TERMS_DIFFER"])  # H3
+            end = self._move_end(intent["intent_id"]) if intent["kind"] == "protect" else None
+            if end is not None:
+                return end  # a stop move that was held back and has since ended: its end, and nothing is done again
             done = self.results.get(intent["intent_id"])
             retry = (
                 done is not None
@@ -1539,6 +1542,14 @@ class Gateway:
             self._relay[key] = (self.now(), val)
         return val
 
+    def _move_end(self, intent_id: str) -> Result | None:
+        """How a stop move that was answered STOP_MOVE_DEFERRED ended at a later poll (None: it did not wait, or
+        still waits). Kept with the trade, so a new process answers the same."""
+        end = next((x.stop_moves[intent_id] for x in self.oms.trades.values() if intent_id in x.stop_moves), "")
+        if end == "MOVED":
+            return Result("accepted", [])
+        return Result("refused", [end]) if end else None
+
     # ---- what an engine may read about itself --------------------------------------------------------------------
     def intent_view(self, intent_id: str, engine: str) -> dict[str, Any] | None:
         """Every intent's own record (review A): the legs IT asked for and their fills. An entry also lists its
@@ -1586,12 +1597,7 @@ class Gateway:
                 )
             res = self.results.get(intent_id)
             if doc["kind"] == "protect":
-                # a stop move answered STOP_MOVE_DEFERRED ends later, at a poll: the intent then shows that end
-                end = next((x.stop_moves[intent_id] for x in self.oms.trades.values() if intent_id in x.stop_moves), "")
-                if end == "MOVED":
-                    res = Result("accepted", [])
-                elif end:
-                    res = Result("refused", [end])
+                res = self._move_end(intent_id) or res
             sold = sum(x["filled_qty"] for x in legs if x["kind"] in ("exit", "flatten", "protect"))
             return {
                 "intent_id": intent_id,

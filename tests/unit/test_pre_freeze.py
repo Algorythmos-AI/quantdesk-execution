@@ -261,6 +261,9 @@ def test_frz_the_end_of_a_stop_move_answered_deferred_is_read_on_its_intent(
     assert [x.stop for x in r.b.resting_stops("ABC")] == [want_stop] and t.stop_deferred is None
     view = r.gw.intent_view(doc["intent_id"], "gap_hunter")
     assert view is not None and (view["status"], view["codes"]) == (status, codes)
+    again = r.submit(doc)  # posted again all the same: the same end, and nothing is done for it
+    assert (again.status, again.codes) == (status, codes)
+    assert [x.stop for x in r.b.resting_stops("ABC")] == [want_stop]
     r.restart()
     view = r.gw.intent_view(doc["intent_id"], "gap_hunter")
     assert view is not None and (view["status"], view["codes"]) == (status, codes)

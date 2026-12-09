@@ -6813,14 +6813,41 @@ BREAKS += [
         "unit/test_pre_freeze.py::test_frz_the_end_of_a_stop_move_answered_deferred_is_read_on_its_intent[19.40-refused-codes1]",
         "gateway.py",
         "the intent does not show that its stop move was refused later",
-        ('                elif end:\n                    res = Result("refused", [end])\n', ""),
+        ('        return Result("refused", [end]) if end else None\n', "        return None\n"),
     ),
     b(
         "P-FRZ",
         "unit/test_pre_freeze.py::test_frz_the_end_of_a_stop_move_answered_deferred_is_read_on_its_intent[19.99-accepted-codes0]",
         "gateway.py",
         "the intent does not show that its stop move was made later",
-        ('                if end == "MOVED":\n', "                if False:\n"),
+        ('        if end == "MOVED":\n', "        if False:\n"),
+    ),
+    b(
+        "P-FRZ",
+        "unit/test_pre_freeze.py::test_frz_the_end_of_a_stop_move_answered_deferred_is_read_on_its_intent[19.40-refused-codes1]",
+        "gateway.py",
+        "a protect posted again after its move ended is answered as still held back",
+        (
+            "            if end is not None:\n                return end  # a stop move that was held back",
+            "            if False:\n                return end  # a stop move that was held back",
+        ),
+    ),
+    b(
+        "P-FRZ",
+        "unit/test_pre_freeze.py::test_frz_the_end_of_a_stop_move_answered_deferred_is_read_on_its_intent[19.99-accepted-codes0]",
+        "gateway.py",
+        "the intent's view does not show how its move ended",
+        ("                res = self._move_end(intent_id) or res\n", "                pass\n"),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_quote_with_no_bid_says_nothing_of_whether_the_market_has_reached_the_level",
+        "oms/manager.py",
+        "the middle of a quote with no bid is kept as the last price",
+        (
+            "        if q is not None and q.bid.is_finite() and q.bid > 0:  # with no bid",
+            "        if q is not None:  # with no bid",
+        ),
     ),
 ]
 

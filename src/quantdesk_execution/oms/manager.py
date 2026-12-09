@@ -116,7 +116,7 @@ class OMS:
             q = self.quotes.quote(t.symbol, t.option)
         except Exception:  # noqa: BLE001 — no quote is a deferral, never a crash of the exit path
             return None
-        if q is not None:
+        if q is not None and q.bid.is_finite() and q.bid > 0:  # with no bid the middle of the quote is no price
             self.marks[t.trade_id] = (q.mid, q.ts)
         return q
 

@@ -254,6 +254,7 @@ G1-G15) and of the re-review has at least one named test. Each named test was sh
 - `test_pbud_the_mark_set_by_a_remembered_move_is_on_disk_and_holds_through_a_restart` (unit/test_budget_floor.py)
 - `test_pbud_a_new_process_keeps_the_mark_of_a_cancel_that_is_out_while_the_stop_reads_as_resting` (unit/test_budget_floor.py)
 - `test_pbud_with_no_bid_a_remembered_level_is_held_against_the_last_price_known` (unit/test_budget_floor.py)
+- `test_pbud_a_quote_with_no_bid_says_nothing_of_whether_the_market_has_reached_the_level` (unit/test_budget_floor.py)
 - `test_pbud_a_remembered_stop_move_waits_through_an_exit_s_hold_and_is_made_after_it` (unit/test_budget_floor.py)
 - `test_pbud_a_remembered_level_at_or_above_the_bid_is_dropped_without_a_cancel` (unit/test_budget_floor.py)
 - `test_pbud_a_stop_put_back_after_its_cancel_landed_is_not_rested_at_a_level_the_market_has_passed` (unit/test_budget_floor.py)
