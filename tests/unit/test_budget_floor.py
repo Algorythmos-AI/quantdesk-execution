@@ -1403,6 +1403,90 @@ def test_pbud_a_remembered_stop_move_whose_cancel_is_out_is_not_asked_again_and_
     assert t.stop_price == old + Decimal("0.50") and t.stop_deferred is None and bud.held(t.trade_id) == 0
 
 
+def _missing(r: Rig, t: Trade) -> tuple[int, int]:
+    """How often the trade's stop was noted, and paged, as missing."""
+    return [x[1] for x in t.notes].count("PROTECT_MISSING"), r.pages.count("PROTECT_MISSING")
+
+
+def test_pbud_a_stop_the_broker_removed_while_its_move_waits_for_the_budget_is_missing(tmp_path: Path) -> None:
+    """A move of the stop is held back for the budget: this gateway asked no cancel. The stop then ends at the
+    broker. That is a missing stop: noted, counted and paged once, and the stop rests again at the remembered
+    higher level."""
+    r, t, bud, _log, old, cancels = _deferred_move(tmp_path)
+    assert t.stop_move_cancel == ""
+    r.b.orders[t.stop_broker_id].status = "canceled"  # the broker's doing
+    _sync(r, t, wait=61.0)
+    assert _missing(r, t) == (1, 1) and t.rerests == 1 and cancels == []
+    assert [x.stop for x in r.b.resting_stops("ABC")] == [old + Decimal("0.50")] and _under_a_stop(r, t) == 10
+    assert t.stop_price == old + Decimal("0.50") and t.stop_deferred is None and bud.held(t.trade_id) == 0
+    for _ in range(3):
+        _sync(r, t)
+    assert _missing(r, t) == (1, 1) and t.rerests == 1 and cancels == []
+
+
+def test_pbud_a_stop_the_broker_removed_after_a_move_whose_read_failed_is_missing(tmp_path: Path) -> None:
+    """The read of the stop before the move's cancel fails at the broker: no cancel is asked. When the stop then
+    ends at the broker it is a missing stop, noted, counted and paged, and rested at the remembered level."""
+    r, t, _bud, log = _tight(tmp_path, 10**9, drained=False)
+    positions, open_orders = _RAW[id(r)]
+    old, raw = t.stop_price, r.b.get
+
+    def get(*a: Any, **k: Any) -> Any:
+        raise TransportError("HTTP 503")
+
+    r.b.get = get  # type: ignore[method-assign]
+    code = r.oms.move_stop(t, old + Decimal("0.50"), {p.symbol: p for p in positions()}, open_orders())
+    assert code == "STOP_MOVE_DEFERRED" and ("cancel", "cancel") not in log
+    assert t.stop_deferred == old + Decimal("0.50") and t.stop_move_cancel == ""
+    r.b.get = raw  # type: ignore[method-assign]
+    r.b.orders[t.stop_broker_id].status = "canceled"  # the broker's doing
+    _sync(r, t)
+    assert _missing(r, t) == (1, 1) and t.rerests == 1 and ("cancel", "cancel") not in log
+    assert [x.stop for x in r.b.resting_stops("ABC")] == [old + Decimal("0.50")]
+
+
+@pytest.mark.parametrize("lost", [False, True])
+def test_pbud_a_stop_whose_cancel_a_move_asked_is_not_missing_when_it_ends(tmp_path: Path, lost: bool) -> None:
+    """The move's cancel went out and was not confirmed. When the stop ends, it is this gateway's own cancel
+    landing: nothing is noted, counted or paged as missing, and the stop rests at the remembered level. The same
+    when the cancel lands only after it was taken as lost (180 s, the windows full throughout so that it is not
+    asked again)."""
+    r, t, bud, _log = _few_left(tmp_path, 7)
+    positions, open_orders = _RAW[id(r)]
+    old, stop_id = t.stop_price, t.stop_broker_id
+    r.b.slow_cancel = True
+    code = r.oms.move_stop(t, old + Decimal("0.50"), {p.symbol: p for p in positions()}, open_orders())
+    assert code == "STOP_MOVE_DEFERRED" and t.stop_move_cancel == stop_id and stop_id in r.b.pending_cancel
+    if lost:
+        for _ in range(190):
+            _saturate(bud)
+            _sync(r, t)
+        assert "STOP_CANCEL_NOT_LANDED" in [x[1] for x in t.notes] and stop_id not in r.oms.s.cancel_asked
+        assert t.stop_move_cancel == stop_id and t.stop_deferred == old + Decimal("0.50")
+    r.b.slow_cancel = False
+    r.b.settle()
+    _sync(r, t, wait=61.0)
+    assert _missing(r, t) == (0, 0) and t.rerests == 0
+    assert [x.stop for x in r.b.resting_stops("ABC")] == [old + Decimal("0.50")]
+    assert t.stop_price == old + Decimal("0.50") and t.stop_deferred is None and t.stop_move_cancel == ""
+
+
+def test_pbud_a_stop_move_held_back_is_still_made_after_a_restart(tmp_path: Path) -> None:
+    """The engine was told not to post again, so the level is on disk with the trade: a new process finds it and
+    its first poll with room moves the stop."""
+    r, t, _bud, _log, old, _cancels = _deferred_move(tmp_path)
+    tid = t.trade_id
+    r.clock.sleep(61.0)
+    r.restart()
+    (again,) = r.oms.active()
+    assert again is not t and again.trade_id == tid
+    assert again.stop_deferred == old + Decimal("0.50") and again.stop_price == old
+    r.beat()
+    r.gw.poll()
+    assert [x.stop for x in r.b.resting_stops("ABC")] == [old + Decimal("0.50")]
+    assert again.stop_price == old + Decimal("0.50") and again.stop_deferred is None
+
+
 def test_pbud_a_move_s_cancel_goes_out_on_a_call_the_trade_holds_when_the_windows_fill_after_its_read(
     tmp_path: Path,
 ) -> None:

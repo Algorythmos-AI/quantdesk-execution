@@ -354,7 +354,8 @@ class OMS:
                 # asked CANCEL_OVERDUE_S ago, not asked again since, and the broker still shows it resting with no
                 # cancel pending: that cancel is taken as lost. The stop is the trade's stop again and what the
                 # trade held for the time after it goes back (below, or when a resize finds room). It is never
-                # cancelled again on a guess; an exit that still wants it gone asks anew, with its calls held.
+                # cancelled again on a guess; an exit or a remembered stop move that still wants it gone asks
+                # anew, with its calls held.
                 self.s.cancel_asked.discard(cur.id)
                 self._asked_at.pop(cur.id, None)
                 self.note(t, "STOP_CANCEL_NOT_LANDED", cur.id)
@@ -397,7 +398,9 @@ class OMS:
                 return
         elif (
             (t.stop_broker_id or t.stop_cid)
-            and t.stop_deferred is None
+            # a stop a move asked to cancel is gone, not missing, however late that cancel lands; a move that
+            # was only held back (no cancel asked) hides nothing: the broker ended that stop, not this gateway
+            and not (t.stop_move_cancel and t.stop_move_cancel == t.stop_broker_id)
             and not self._rate_limited(t.stop_cid)
             and not self._cancel_asked(t.stop_broker_id)  # a stop this gateway cancelled is gone, not missing
         ):
@@ -451,6 +454,7 @@ class OMS:
             return
         if t.stop_deferred is not None:
             t.stop_price, t.stop_deferred = price, None
+        t.stop_move_cancel = ""
         t.stop_cid, t.stop_broker_id = leg.cid, leg.broker_id or ""
         self.s.release(t.trade_id)  # the stop rests again: what the trade still held goes back to the window
         self.note(t, "PROTECTED", t.held)
@@ -566,7 +570,7 @@ class OMS:
 
     def _closed(self, t: Trade, reason: str) -> None:
         self.s.release(t.trade_id)
-        t.stop_deferred = None  # a closed trade has no stop to raise
+        t.stop_deferred, t.stop_move_cancel = None, ""  # a closed trade has no stop to raise
         if t.state != "closed":
             t.state, t.exit_reason = "closed", t.exit_reason or reason
             self.note(t, "CLOSED", t.exit_reason)
@@ -1026,6 +1030,8 @@ class OMS:
             self.s.release(t.trade_id)  # no cancel went out: the stop rests on, and what was held goes back
         if not cancelled:
             t.stop_deferred = max(new_stop, t.stop_deferred or Decimal(0))
+            if self._cancel_asked(stop_id):
+                t.stop_move_cancel = stop_id  # kept with the trade: the ask itself is forgotten after 180 s
             if not again:
                 self.note(t, "STOP_MOVE_DEFERRED", new_stop)
             return "STOP_MOVE_DEFERRED"

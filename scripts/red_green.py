@@ -6538,7 +6538,10 @@ BREAKS += [
         "unit/test_budget_floor.py::test_pbud_a_stop_move_held_back_is_dropped_when_the_trade_is_closed[stop_filled]",
         "oms/manager.py",
         "a closed trade keeps a stop level remembered",
-        ("        t.stop_deferred = None  # a closed trade has no stop to raise\n", ""),
+        (
+            '        t.stop_deferred, t.stop_move_cancel = None, ""  # a closed trade has no stop to raise\n',
+            '        t.stop_move_cancel = ""\n',
+        ),
     ),
     b(
         "P-BUD",
@@ -6556,6 +6559,63 @@ BREAKS += [
             "        if not t.stop_broker_id or self._cancel_asked(t.stop_broker_id):\n            return\n        self.move_stop(t, t.stop_deferred",
             "        if not t.stop_broker_id:\n            return\n        self.move_stop(t, t.stop_deferred",
         ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_stop_the_broker_removed_while_its_move_waits_for_the_budget_is_missing",
+        "oms/manager.py",
+        "a stop the broker ended while a move was held back is not paged as missing",
+        (
+            "            and not (t.stop_move_cancel and t.stop_move_cancel == t.stop_broker_id)\n",
+            "            and t.stop_deferred is None\n",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_stop_whose_cancel_a_move_asked_is_not_missing_when_it_ends[True]",
+        "oms/manager.py",
+        "a move's cancel that lands after it was taken as lost is paged as a missing stop",
+        (
+            "            and not (t.stop_move_cancel and t.stop_move_cancel == t.stop_broker_id)\n",
+            "            and not self._cancel_asked(t.stop_move_cancel)\n",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_stop_whose_cancel_a_move_asked_is_not_missing_when_it_ends[False]",
+        "oms/manager.py",
+        "the stop a move asked to cancel is not kept with the trade",
+        (
+            "            if self._cancel_asked(stop_id):\n                t.stop_move_cancel = stop_id",
+            "            if False:\n                t.stop_move_cancel = stop_id",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_stop_the_broker_removed_after_a_move_whose_read_failed_is_missing",
+        "oms/manager.py",
+        "a move that asked no cancel marks the stop as cancelled by this gateway",
+        (
+            "            if self._cancel_asked(stop_id):\n                t.stop_move_cancel = stop_id",
+            "            if True:\n                t.stop_move_cancel = stop_id",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_stop_whose_cancel_a_move_asked_is_not_missing_when_it_ends[False]",
+        "oms/manager.py",
+        "the mark of a cancelled stop outlives the stop that rests again",
+        (
+            '            t.stop_price, t.stop_deferred = price, None\n        t.stop_move_cancel = ""\n',
+            "            t.stop_price, t.stop_deferred = price, None\n",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_stop_move_held_back_is_still_made_after_a_restart",
+        "oms/manager.py",
+        "a stop move held back is forgotten by a new process",
+        ("            self._move_remembered(t, positions, open_orders)\n", ""),
     ),
 ]
 

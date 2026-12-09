@@ -744,3 +744,9 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | P-BUD | `test_pbud_a_stop_move_held_back_is_dropped_when_the_trade_is_closed[stop_filled]` | a closed trade keeps a stop level remembered (`oms/manager.py`) | yes | yes |
 | P-BUD | `test_pbud_a_remembered_stop_move_waits_while_the_trade_is_exiting` | a remembered stop move cancels the stop of a trade that is exiting (`oms/manager.py`) | yes | yes |
 | P-BUD | `test_pbud_a_remembered_stop_move_whose_cancel_is_out_is_not_asked_again_and_rests_when_it_lands` | a stop whose cancel is out is cancelled again at every poll for the remembered level (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_the_broker_removed_while_its_move_waits_for_the_budget_is_missing` | a stop the broker ended while a move was held back is not paged as missing (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_whose_cancel_a_move_asked_is_not_missing_when_it_ends[True]` | a move's cancel that lands after it was taken as lost is paged as a missing stop (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_whose_cancel_a_move_asked_is_not_missing_when_it_ends[False]` | the stop a move asked to cancel is not kept with the trade (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_the_broker_removed_after_a_move_whose_read_failed_is_missing` | a move that asked no cancel marks the stop as cancelled by this gateway (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_whose_cancel_a_move_asked_is_not_missing_when_it_ends[False]` | the mark of a cancelled stop outlives the stop that rests again (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_move_held_back_is_still_made_after_a_restart` | a stop move held back is forgotten by a new process (`oms/manager.py`) | yes | yes |

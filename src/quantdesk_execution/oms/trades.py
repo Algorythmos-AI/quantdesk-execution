@@ -57,6 +57,7 @@ class Trade:
     exit_hold_stop: str = ""
     exit_hold_until: str = ""  # DEC-0071: a stop an exit asked to cancel is not replaced before this
     stop_deferred: Decimal | None = None  # DEC-0075: a raised stop waiting for the old one's cancel
+    stop_move_cancel: str = ""  # the stop whose cancel a move asked: when it ends, it is not a missing stop
     exit_reason: str = ""
     flatten_deferred_since: str = ""  # E6: a flatten first deferred at this time (no quote, or a halt)
     # F1: the start of the current unknown halt state (no quote, no bid, or `unknown`); cleared by a confirmed halt or
