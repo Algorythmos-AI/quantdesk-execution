@@ -13,17 +13,19 @@ FAQ asks for DNE instructions before 15:00 ET: every time here is inside both (d
 from __future__ import annotations
 
 import datetime as dt
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 
-from quantdesk_core.clock import Calendar, et, is_expiry_day, occ_expiry
+from quantdesk_core.clock import et
 
 from quantdesk_execution.types import AssetClass, Position
 
 
-def expiring_today(positions: Iterable[Position], today: dt.date, cal: Calendar) -> list[Position]:
+def expiring_today(positions: Iterable[Position], expires_today: Callable[[str], bool]) -> list[Position]:
+    """The long option positions whose contract `expires_today` says expires today. The caller's answer decides what
+    an expiry the calendar cannot place means (the gateway: today, unless it can show otherwise)."""
     out = []
     for p in positions:
-        if p.asset_class is AssetClass.OPTION and p.qty > 0 and is_expiry_day(occ_expiry(p.symbol), today, cal):
+        if p.asset_class is AssetClass.OPTION and p.qty > 0 and expires_today(p.symbol):
             out.append(p)
     return out
 

@@ -40,7 +40,7 @@ class Resolver:
     def resolve(self, leg: Leg) -> S:
         """One pass on one leg. Raises nothing for a transport failure: the leg stays as it is for the next pass."""
         try:
-            o = self.b.get_by_client_id(leg.cid)
+            o = self.b.get_by_client_id(leg.cid, priority=leg.kind != "entry")
         except TransportError:
             return leg.state
         if o is not None:

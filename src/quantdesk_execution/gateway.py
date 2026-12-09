@@ -20,11 +20,13 @@ from __future__ import annotations
 
 import collections
 import contextlib
+import dataclasses
 import datetime as dt
 import itertools
 import json
 import re
 import threading
+import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -32,7 +34,7 @@ from pathlib import Path
 from typing import Any, ClassVar, Final, Protocol
 
 from quantdesk_core import contracts, ledger
-from quantdesk_core.clock import Calendar, ClockError, SkewMonitor, et, is_expiry_day, occ_expiry, to_utc_iso
+from quantdesk_core.clock import ET, Calendar, ClockError, SkewMonitor, et, is_expiry_day, occ_expiry, to_utc_iso
 from quantdesk_core.config import Environment
 from quantdesk_core.errors import FailClosedError
 from quantdesk_core.ids import (
@@ -46,8 +48,9 @@ from quantdesk_core.ids import (
 )
 from quantdesk_core.safety import AccountPolicy, ArmingError, ArmingRecord, DisarmReason, arming_violations
 
-from quantdesk_execution.broker import statuses
+from quantdesk_execution.broker import budget, statuses
 from quantdesk_execution.broker.base import Broker, TransportError
+from quantdesk_execution.broker.budget import protective_floor
 from quantdesk_execution.broker.stream import TradeUpdate
 from quantdesk_execution.broker.ticks import to_tick
 from quantdesk_execution.kill.controller import Heartbeats, KillController
@@ -65,9 +68,10 @@ from quantdesk_execution.reconcile.poll import BLOCKING, reconcile
 from quantdesk_execution.risk import guard
 from quantdesk_execution.risk.latches import Latches, durable_write
 from quantdesk_execution.risk.limits import Limits
-from quantdesk_execution.types import Account, AssetClass, BrokerOrder, OrderRequest, Position, StopLoss
+from quantdesk_execution.types import Account, AssetClass, BrokerClock, BrokerOrder, OrderRequest, Position, StopLoss
 
 STALE_VIEW_S = 10.0
+CLOCK_STALE_S = 90.0  # the broker clock is read every CLOCK_EVERY_S: two reads may be missed, not three
 BROKER_OUTAGE_PAGE_S = 60.0
 REDUCING_KINDS: Final = frozenset({"exit", "flatten", "protect"})
 # refusals that pass by themselves: a re-post of a risk-reducing intent refused for one of these is run again
@@ -81,11 +85,26 @@ ENTITLEMENT_WINDOW_S = 90.0
 SNAPSHOT_MAX_AGE_S = 30.0
 QUOTE_AGE_HOLD_S = 120.0  # the SLO quote_age_ms is published for this long after the entry check it describes
 CLOCK_EVERY_S = 30.0
+SHUT_CONFIRM_S = 30.0  # a shut reading inside the session moves the close only once a later reading confirms it
+# N: after a calendar fetch that left today uncovered, the next try waits. Each try is one routine read beside the
+# poll's 92 a minute (three reads a poll and the clock), so a try on every poll would take the pool past its 100.
+# With a calendar kept from an earlier day: one try a minute (93). With none held at all: one every 10 s (98).
+CALENDAR_RETRY_KEPT_S = 60.0
+CALENDAR_RETRY_NONE_S = 10.0
 # F3: a DNE sweep whose positions read fails is tried again: the 14:55 job sleeps these steps (5 tries over 2 min);
 # the gateway retries on every poll for the same 2 minutes. After that, DNE_SWEEP_FAILED (paged) so the owner can act
 # in the broker's app before Alpaca's 15:00 cut-off.
 DNE_RETRY_S: Final = (10.0, 20.0, 30.0, 60.0)
+STREAM_DOWN_PAGE_S: Final = 300.0  # the trade stream not up for this long is paged (TRADE_STREAM_DOWN); polling goes on
 DNE_RETRY_WINDOW_S: Final = sum(DNE_RETRY_S)
+# Conditions that come and go poll by poll (a renewal that fails now and then, a stop refused and then sent): resolved
+# only after CLEAR_POLLS polls in a row without them, and one that comes back within REPAGE_QUIET_S of its resolve is
+# paged again only once it has lasted its REPAGE_AFTER_S (a lost lease sooner: what reduces a position runs on the
+# lease last granted for under two minutes).
+DAMPED: Final = frozenset({"LEASE_LOST", "BROKER_RATE_LIMITED"})
+CLEAR_POLLS: Final = 3
+REPAGE_QUIET_S: Final = 1800.0
+REPAGE_AFTER_S: Final = {"LEASE_LOST": 30.0, "BROKER_RATE_LIMITED": 60.0}
 POSITION_FINDINGS = frozenset({"UNKNOWN_POSITION", "POSITION_SHORTFALL", "SHORT_POSITION"})
 
 
@@ -114,9 +133,9 @@ class MarketView(Protocol):
 
 
 # The pages about the order-event feed to the api. They say the api's copy of the order events is behind or differs;
-# no order, stop or position depends on that copy, so they go out one priority lower than every other page of the
-# gateway (4, core's default): a priority-5 page that can be neither sent nor spooled turns entries off, and a feed
-# page must never do that.
+# no order, stop or position depends on that copy, so they go out one priority lower than the gateway's urgent pages
+# (4, core's default): a priority-5 page that can be neither sent nor spooled turns entries off, and a feed page must
+# never do that. (The warnings, `runtime.WARN_PAGES`, go lower still: 3.)
 FEED_PAGES: Final = frozenset(
     {
         "ORDER_EVENTS_CONFLICT",
@@ -130,6 +149,8 @@ FEED_PAGES: Final = frozenset(
 
 
 def page_priority(code: str) -> int:
+    """The feed's part of the page priority: 4 for a feed page, 5 otherwise. `runtime.page_priority`, which every
+    page of the gateway goes out with, takes this for a feed page and adds the warnings (3)."""
     return 4 if code in FEED_PAGES else 5
 
 
@@ -155,6 +176,14 @@ class EventFeed:
     told: bool = False
     lock_busy: bool = False
     unreadable: bool = False
+
+
+def _covers(cal: Calendar, day: dt.date) -> bool:
+    try:
+        cal.session_for(day)
+    except FailClosedError:
+        return False
+    return True
 
 
 class Gateway:
@@ -183,8 +212,11 @@ class Gateway:
         report_disarm: Callable[[Mapping[str, Any]], bool] | None = None,
         arrival: Callable[[str, str | None, str | None], bool] | None = None,
         resolve: Callable[[str], None] | None = None,
+        lapsed: Callable[[str], None] | None = None,
+        held: Callable[[str], None] | None = None,
         controls: Callable[[], list[dict[str, Any]]] | None = None,
         pager_check: Callable[[], None] | None = None,
+        monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
         self.b, self.oms, self.j, self.lease, self.quotes, self.market = broker, oms, journal, lease, quotes, market
         self.policy, self.account_ref, self.engines = policy, account_ref, engines
@@ -211,27 +243,57 @@ class Gateway:
         self.controls = controls
         self.pager_check = pager_check
         self.calendar: Calendar | None = None
+        self.monotonic = monotonic
+        self._calendar_tried: float | None = None  # the last fetch that left today uncovered (monotonic), N
+        self._calendar_failed = False  # that fetch failed while a calendar was held: paged until one succeeds
+        self._calendar_day: dt.date | None = None  # the New York day `calendar` was fetched on (once a day, P-CAL 4)
+        self._clock: BrokerClock | None = None  # the broker clock as last read (every CLOCK_EVERY_S), P-CAL 1
+        # the New York day the clock showed a session on, and that day's close when it showed one (`_note_clock`)
+        self._clock_seen: tuple[dt.date, dt.datetime | None] | None = None
+        # P-N2: an open market's close, kept for the day, and the date of the next open that reading gave
+        self._clock_open: tuple[dt.date, dt.datetime, dt.date] | None = None
+        self._dne_told: tuple[dt.date, set[str]] | None = None  # the contracts instructed today: a retry repeats none
         self.reconcile_clean = False
+        self._reconciled = False  # no reconcile has run yet: RECONCILE_UNCLEAN alone is not yet a refused arming
+        self._arm_unpaged = False  # a restore that waited for the first reconcile: paged if still refused after it
         self.reconcile_codes: list[str] = []
         self.last_view: dt.datetime | None = None
         self.positions: dict[str, Position] = {}
         self.open_orders: list[BrokerOrder] = []
         self.market_halt = True
         self.stream_healthy = False
+        self._stream_down_since: float | None = None  # the first poll that found the stream not up (monotonic)
         self._paged: set[str] = set()
         self._journal_arm: str | None = None  # the last arm record accepted before a restart
+        self._journal_arm_gone = False  # since this start the source answered without the journal's arming
         self._journal_disarms: dict[str, str] = {}  # and the disarms journalled after it: a restart keeps them
         self._position_findings: set[str] = set()
         self._excess_prev: set[str] = set()
         self._firing: set[str] = set()
         self._firing_now: set[str] = set()
+        self._episode: set[str] = set()  # the DAMPED conditions that fired and are not resolved yet
+        self._clear: dict[str, int] = {}  # polls in a row without one of them
+        self._resolved_at: dict[str, float] = {}  # when one was last resolved (monotonic)
+        self._again_since: dict[str, float] = {}  # one that came back within REPAGE_QUIET_S: since when (monotonic)
         self._day: dt.date | None = None
-        self._clock_at: dt.datetime | None = None
+        self._clock_at: float | None = None  # the last try at the broker clock, on this host's monotonic clock
+        self._clock_failed = False
+        self._clock_good_at: float | None = None  # the last good read of the broker clock (monotonic)
+        self._view_at: float | None = None  # the last good view of the account (monotonic); `last_view` is its date
+        # P-CAL 13: the first reading stamped today that found the market shut since the last one that found it
+        # open: (day, its stamp, this host's time when it was read, confirmed by a later reading). An open reading
+        # ends it.
+        self._clock_shut: tuple[dt.date, dt.datetime, float, bool] | None = None
+        self._dne_capped: dt.date | None = None  # the day's sweep was done off a close only shut readings gave
+        # the session a calendar held earlier today gave for today, with the earliest close of any (P-CAL 14)
+        self._session_kept: tuple[dt.date, Any] | None = None
         self._dne_done: dt.date | None = None
         # F4: the session's broker refusals of entries, by class (engine_state `broker_rejected_entries`). Each order
         # is counted once: its refusal is answered once and kept in `results` for every re-post
         self.entry_rejects: dict[str, int] = {}
-        self._dne_first: tuple[dt.date, dt.datetime] | None = None  # F3: the day's first sweep try, for the bound
+        # F3: the day's first sweep try, for the bound: the day, its time on the monotonic clock (the bound is
+        # measured on that) and on the wall clock (only to tell a wall clock that was set back since)
+        self._dne_first: tuple[dt.date, float, dt.datetime] | None = None
         # the order events journalled and not yet published to the api, oldest first, each with its journal line.
         # Filled by `new_order_events` from the journal's new lines (`Tail`), emptied by `mark_published`.
         self._events: collections.deque[tuple[int, dict[str, Any]]] = collections.deque()
@@ -240,19 +302,22 @@ class Gateway:
         self._events_mu = threading.Lock()  # the three above; never held with, or instead of, the gateway lock
         self.feed = EventFeed()
         self._ent_fails = 0
-        self._ent_first: dt.datetime | None = None
+        self._ent_first: float | None = None  # the first failed entitlement read of a run (monotonic)
         self.entries_off: set[str] = set()  # pauses that end by themselves (entitlement), unlike a disarm
         self._stream_q: collections.deque[TradeUpdate] = collections.deque()
         self.last_account: Account | None = None
         # per engine: (the age of the quote its last entry was checked on, when that check ran)
         self._quote_age: dict[str, tuple[float, dt.datetime]] = {}
         self.resolve = resolve
+        self.lapsed, self.held = lapsed, held  # a page that no longer applies; a page held back (DAMPED)
         oms.opening_minute = self.in_opening_minute  # E7: wired here, so every gateway (and every test) has it
         oms.session_close = self._close_at
+        oms.resolve = self._resolve_page
         j_on_fail = journal._on_failure
         if j_on_fail is None:
             journal._on_failure = lambda why: self.disarm(DisarmReason.JOURNAL_FAILURE)
         self._replay()
+        self._started_open = bool(oms.active())  # a start that finds trades open is paged at the first poll
 
     # ---- start ---------------------------------------------------------------------------------------------------
     def _replay(self) -> None:
@@ -272,6 +337,11 @@ class Gateway:
             elif r.get("schema") == "quantdesk/control@1" and r.get("type") == "disarm" and self._journal_arm:
                 self._journal_disarms[str(r["reason_code"])] = str(r["ts"])
 
+    def _resolve_page(self, code: str) -> None:
+        """A page of the manager's that is a condition has ended (a trade's stop is the right size again)."""
+        if self.resolve is not None:
+            self.resolve(code)
+
     def _page_once(self, code: str) -> None:
         """An event page: once per code per New York day (the pager's key carries the date, so the owner hears
         about it again tomorrow, E2)."""
@@ -280,16 +350,57 @@ class Gateway:
             self.page(code)
 
     def _condition(self, code: str) -> None:
-        """A condition page: fired while the condition holds this poll, resolved by `_resolve_cleared` when it
-        stops (E2). Paged once per day while it persists."""
+        """A condition page: fired while the condition holds this poll, paged once per day while it persists, and
+        resolved by `_resolve_cleared` (E2): at the first poll without it, or for a DAMPED one after CLEAR_POLLS
+        polls in a row without it (one of those is also held back when it returns soon after, `_repage`)."""
         self._firing_now.add(code)
+        if code in DAMPED and not self._repage(code):
+            return
         self._page_once(code)
 
+    def _repage(self, code: str) -> bool:
+        """A DAMPED condition holds this poll: may it be paged? Not while it was resolved under REPAGE_QUIET_S ago
+        and has been back for under its REPAGE_AFTER_S: that is said once (`held`) and paged when it has lasted. Both
+        on the monotonic clock; a time that reads as negative holds nothing back."""
+        self._episode.add(code)
+        self._clear.pop(code, None)
+        if code in self._paged:
+            return True
+        now, last = self.monotonic(), self._resolved_at.get(code)
+        if last is not None and 0 <= now - last < REPAGE_QUIET_S:
+            since = self._again_since.get(code)
+            if since is None:
+                self._again_since[code] = now
+                if self.held is not None:
+                    self.held(code)
+                return False
+            if 0 <= now - since < REPAGE_AFTER_S[code]:
+                return False
+        return True
+
+    def _end_episode(self, code: str, *, lapsed: bool = False) -> None:
+        """A DAMPED condition is over. A page sent for it is resolved (or, `lapsed`, said to no longer apply); one
+        that was held back and never paged ends with nothing sent."""
+        self._episode.discard(code)
+        self._clear.pop(code, None)
+        self._again_since.pop(code, None)
+        if code not in self._paged:
+            return
+        self._paged.discard(code)
+        self._resolved_at[code] = self.monotonic()
+        tell = self.lapsed if lapsed else self.resolve
+        if tell is not None:
+            tell(code)
+
     def _resolve_cleared(self) -> None:
-        for code in self._firing - self._firing_now:
+        for code in self._firing - self._firing_now - DAMPED:
             if self.resolve is not None:
                 self.resolve(code)
             self._paged.discard(code)
+        for code in sorted(self._episode - self._firing_now):
+            self._clear[code] = self._clear.get(code, 0) + 1
+            if self._clear[code] >= CLEAR_POLLS:
+                self._end_episode(code)
         self._firing, self._firing_now = self._firing_now, set()
 
     def _new_day(self) -> None:
@@ -308,21 +419,32 @@ class Gateway:
             self.entries_off.discard("ENTITLEMENT_LOST")
             return
         self._ent_fails += 1
-        self._ent_first = self._ent_first or self.now()
-        if (
-            self._ent_fails >= ENTITLEMENT_FAILS
-            and (self.now() - self._ent_first).total_seconds() >= ENTITLEMENT_WINDOW_S
-        ):
+        if self._ent_first is None:
+            self._ent_first = self.monotonic()
+        # the 90 s run on the monotonic clock; a time since the first failure that reads as negative is not "too
+        # soon": entries go off
+        if self._ent_fails >= ENTITLEMENT_FAILS and not 0 <= self.monotonic() - self._ent_first < ENTITLEMENT_WINDOW_S:
             self.entries_off.add("ENTITLEMENT_LOST")
         if "ENTITLEMENT_LOST" in self.entries_off:
             self._condition("ENTITLEMENT_LOST")
 
     def _snapshot_usable(self) -> bool:
-        return self.last_view is not None and (self.now() - self.last_view).total_seconds() <= SNAPSHOT_MAX_AGE_S
+        return self._within(self._view_at, SNAPSHOT_MAX_AGE_S)
 
     def _close_at(self) -> dt.datetime | None:
-        s = self._session()
-        return None if s is None else s.close
+        """Today's close for the protective rules only (the session-end flatten, the expiry-day flatten, the
+        do-not-exercise sweep, the last call of a deferred flatten): the held calendar's, or, when the broker clock
+        has shown an earlier close for today (P-CAL: a half day the calendar does not have), that earlier one.
+        Entries never read this. With no calendar that has a session today (none held, one that does not cover
+        today, one the clock contradicts) the close is the one the broker clock itself has shown (`_clock_close`,
+        P-N2)."""
+        s, seen, shut = self._session(), self._clock_today(), self._shut_in_session(confirmed=True)
+        if s is None:
+            return self._clock_close()
+        close: dt.datetime = s.close
+        if shut is not None:  # found shut inside this session, twice: it closed no later than the first reading
+            close = min(close, shut)
+        return close if seen is None or seen[1] is None else min(close, seen[1])
 
     def in_opening_minute(self) -> bool:
         """E7: the first minute of the session, when no market order is sent."""
@@ -376,6 +498,14 @@ class Gateway:
         return dict(d.get("codes") or {}) if d.get("arm") == raw else {}
 
     def _marker(self, on: bool) -> None:
+        """Write or remove the armed marker. Only the process that holds the account's lease and writes the journal
+        does either (E5): the file may be the serving process's, and a scheduled job or a second gateway beside it
+        must never remove it, whichever path asks (a disarm, an arming withdrawn, the expiry, the mirror). And it is
+        never removed while a trade is open."""
+        if self.j.read_only or not self.lease.ok():
+            return
+        if not on and self.oms.active():
+            return  # still managing a position: the marker stays until the trade is closed, armed or not
         p = self.data_dir / "armed"
         try:
             if on:
@@ -384,6 +514,48 @@ class Gateway:
                 p.unlink(missing_ok=True)
         except OSError:
             self._page_once("ARMED_MARKER_UNWRITABLE")
+
+    def _mirror_marker(self) -> None:
+        """E5: after the arm read, the marker says whether this gateway is armed or about to be.
+
+        `arming` starts as None, so after a restart no branch of `_read_arm` that leaves the gateway unarmed (no
+        arming at the source, the source unreachable, a record that is invalid or refused) takes away a marker
+        the last process left behind: this does. It stays on in two cases that are not `armed()`:
+
+          * a restore is only late (`_restore_waits`): the journal's arming still stands, and at this poll the
+            source or the account could not be read, or the first reconcile has not run. The session is about to
+            be restored.
+          * a trade is open: the gateway is managing a position, armed or not.
+
+        An armed gateway whose marker is missing writes it again. `_marker` itself leaves the file alone in a
+        process that does not hold the lease or does not write the journal, and never removes it with a trade open."""
+        if self.armed():
+            if not (self.data_dir / "armed").exists():
+                self._marker(True)
+        elif not self._restore_waits():
+            self._marker(False)
+
+    def _restore_waits(self) -> bool:
+        """The arming accepted before the restart still stands and its restore is only late. It stands while it has
+        not expired, was not disarmed (journal or file) and the arm source has not, since this start, answered
+        without it. Its restore is late when, at this poll, the source could not be read, or served it and the pre-arm
+        checks refused it, whatever the code: no reconciled view yet (the first poll after every start), an account,
+        a calendar or a journal that could not be read just then. An invalid record is never the journal's arming.
+        A deploy must not slip through such a poll, so the marker stays."""
+        raw = self._journal_arm
+        if self.arming is not None or raw is None or self._journal_arm_gone:
+            return False
+        if self._journal_disarms or self._saved_disarms(raw):
+            return False
+        try:
+            if ArmingRecord.from_dict(json.loads(raw)).expires_at <= self.now():
+                return False
+        except (ArmingError, ValueError):
+            return False
+        if not self.arm_source_ok:
+            return True
+        # the source serves it (`_journal_arm_gone`) and the pre-arm checks refuse it for now, whatever the code
+        return bool(self.arm_refused)
 
     def pre_arm_codes(self, rec: ArmingRecord, account: Account | None) -> list[str]:
         codes: list[str] = []
@@ -412,6 +584,15 @@ class Gateway:
             codes.append("LATCHED")
         return codes
 
+    def _size_floor(self, rec: ArmingRecord) -> None:
+        """P-BUD: the protective calls routine lookups never take are sized from the positions this arming allows
+        (broker/budget.py). It is never made smaller while trades are open: they may come from a larger arming."""
+        budget = getattr(self.b, "budget", None)
+        if budget is None:
+            return
+        want = protective_floor(rec.max_positions)
+        budget.set_floor(max(want, budget.floor) if self.oms.active() else want)
+
     def _read_arm(self, account: Account | None) -> None:
         try:
             doc = self.arm_source()
@@ -421,11 +602,13 @@ class Gateway:
             return
         self.arm_source_ok = True
         if doc is None:
+            self._journal_arm_gone = True
             if self.arming is not None:  # the owner disarmed through the api (or the window ended there)
                 self.arming = None
                 self._marker(False)
             return
         raw = canonical_json(dict(doc))
+        self._journal_arm_gone = raw != self._journal_arm
         if raw == self.arm_seen:
             return  # already accepted; a refused record is checked again on every poll until it passes or changes
         try:
@@ -441,11 +624,15 @@ class Gateway:
             # pre-arm checks still pass (E18/G12): a restart never re-arms a session
             codes = self.pre_arm_codes(rec, account)
             if codes:
-                if codes != self.arm_refused:
+                # a poll reads the arming before it reconciles: until the first reconcile since the start has
+                # run, a restore with nothing else against it waits unpaged. Still refused after it, it is paged.
+                waits = codes == ["RECONCILE_UNCLEAN"] and not self._reconciled
+                if (codes != self.arm_refused or self._arm_unpaged) and not waits:
                     self.page("ARM_REFUSED")
-                self.arm_refused = codes
+                self.arm_refused, self._arm_unpaged = codes, waits
                 return
             self.arm_seen, self.arming, self.arm_refused = raw, rec, []
+            self._size_floor(rec)
             self.disarmed = {**self._journal_disarms, **self._saved_disarms(raw)}
             self._marker(self.armed())
             return
@@ -461,8 +648,9 @@ class Gateway:
             self.arm_refused = ["JOURNAL_FAILURE"]
             return
         self.arm_seen, self.arming, self.arm_refused, self.disarmed = raw, rec, [], {}
+        self._size_floor(rec)
         self._read_flows()
-        self._journal_arm, self._journal_disarms = raw, {}
+        self._journal_arm, self._journal_disarms, self._journal_arm_gone = raw, {}, False
         self._marker(True)
 
     # ---- time and calendar ---------------------------------------------------------------------------------------
@@ -472,7 +660,8 @@ class Gateway:
     def ny_date(self) -> dt.date:
         return self.ny_now().date()
 
-    def _session(self) -> Any:
+    def _held_session(self) -> Any:
+        """Today's session in the calendar held now, or None."""
         if self.calendar is None:
             return None
         try:
@@ -480,7 +669,24 @@ class Gateway:
         except FailClosedError:
             return None
 
-    def _calendar_ok(self) -> bool:
+    def _session(self) -> Any:
+        """Today's session. A calendar fetched later in the day never makes it less strict (P-CAL 14): a session
+        an earlier calendar gave for today stays one for the day, and of two closes the earlier stands."""
+        s, kept = self._held_session(), self._kept_session()
+        if s is None or kept is None:
+            return s if kept is None else kept
+        return s if s.close <= kept.close else dataclasses.replace(s, close=kept.close)
+
+    def _kept_session(self) -> Any:
+        kept = self._session_kept
+        return kept[1] if kept is not None and kept[0] == self.ny_date() else None
+
+    def _session_withdrawn(self) -> bool:
+        """A calendar held earlier today gave a session for today and the one held now gives none: the two do not
+        agree about today, so no entry is allowed on either (the close first known still times the flatten)."""
+        return self._kept_session() is not None and self._held_session() is None
+
+    def _covers_today(self) -> bool:
         if self.calendar is None:
             return False
         try:
@@ -488,6 +694,201 @@ class Gateway:
         except FailClosedError:
             return False
         return True
+
+    def _note_clock(self, c: BrokerClock) -> None:
+        """Keep what a broker clock reading says about today: that there is a session (the market is open, or its
+        next open or next close falls on today) and, when it says so, today's close. It is kept for the rest of the
+        New York day: after the close the clock looks the same as on a holiday, and that must not take back what it
+        showed while the session ran. Of two closes shown on one day the earlier is kept."""
+        today = self.ny_date()
+        if c.timestamp.astimezone(ET).date() != today:
+            return
+        self._note_shut(today, c)
+        close = c.next_close if c.next_close.astimezone(ET).date() == today and c.next_close > c.timestamp else None
+        if not (c.is_open or close is not None or c.next_open.astimezone(ET).date() == today):
+            return
+        prev, own = self._clock_today(), close
+        if prev is not None and prev[1] is not None:
+            close = prev[1] if close is None else min(close, prev[1])
+        self._clock_seen = (today, close)
+        if c.is_open and own is not None:  # P-N2: only an open market's own close is ever acted on alone
+            was = self._clock_close()
+            self._clock_open = (today, own if was is None else min(own, was), c.next_open.astimezone(ET).date())
+
+    def _clock_close(self) -> dt.datetime | None:
+        """P-N2: today's close as the broker itself reported it, for the protective rules while no calendar has a
+        session today. It is the close of a reading taken today that said the market was open and closes later
+        today, kept from that reading on (the earlier one, of two) until the New York day changes: a clock that
+        can no longer be read, or a view that has gone stale, does not take it back. Nothing is built from it: no
+        session, no open, no calendar, and no entry is ever allowed by it (`_session` stays None, so the guard goes
+        on refusing)."""
+        kept = self._clock_open
+        return kept[1] if kept is not None and kept[0] == self.ny_date() else None
+
+    def _clock_next_open(self) -> dt.date | None:
+        """P-N2: the date of the next open, as the reading that gave `_clock_close` had it (the latest such)."""
+        kept = self._clock_open
+        return kept[2] if kept is not None and kept[0] == self.ny_date() else None
+
+    def _note_shut(self, today: dt.date, c: BrokerClock) -> None:
+        """Keep the first reading that found the market shut, and whether a later one confirmed it. One reading is
+        not enough to sell on (a wrong or lagging answer would sell the book): it is confirmed by a later reading
+        that also finds the market shut, at least SHUT_CONFIRM_S later by the broker's stamps and by this host's
+        monotonic clock alike (a jump of either alone confirms nothing, and a wall clock that is set back or forward
+        neither delays nor hastens it), with no open reading between. An open reading
+        ends it whatever its stamp, an older one included: that errs toward no cap. It also opens again a
+        do-not-exercise sweep that was marked done off a close only those readings gave, with its whole retry
+        window."""
+        if c.is_open:
+            self._clock_shut = None
+            if self._dne_capped == today:
+                self._dne_done = self._dne_capped = self._dne_first = None
+            return
+        prev = self._clock_shut
+        if prev is None or prev[0] != today:
+            self._clock_shut = (today, c.timestamp, self.monotonic(), False)
+        elif min((c.timestamp - prev[1]).total_seconds(), self.monotonic() - prev[2]) >= SHUT_CONFIRM_S:
+            self._clock_shut = (today, prev[1], prev[2], True)
+
+    def _shut_in_session(self, *, confirmed: bool = False) -> dt.datetime | None:
+        """P-CAL 13: the time of the first broker clock reading that found the market shut (since the last that
+        found it open), when it was stamped today and falls inside the session the calendar gives for today (a
+        half day the calendar does not have, met after its close: the clock no longer shows today's close then, so
+        nothing else tells). One such reading refuses entries; with `confirmed`, only a reading a later one has
+        confirmed counts, and only that moves the close. Judged against the session held now, each time it is
+        asked: a calendar fetched later that has the real close ends it."""
+        shut, s = self._clock_shut, self._session()
+        if shut is None or shut[0] != self.ny_date() or s is None or (confirmed and not shut[3]):
+            return None
+        return shut[1] if s.open <= shut[1] < s.close else None
+
+    def _clock_fresh(self) -> bool:
+        """P-CAL 12: the broker clock was read, the last read did not fail, and the last good reading is no older
+        than CLOCK_STALE_S on this host's monotonic clock (a wall clock that is set back or forward changes nothing
+        here). Entries need it (BROKER_CLOCK_STALE); exits and flattens do not."""
+        return not self._clock_failed and self._within(self._clock_good_at, CLOCK_STALE_S)
+
+    def _within(self, at: float | None, limit: float) -> bool:
+        """True when `at`, a time taken on this host's monotonic clock, is no more than `limit` seconds ago. No time
+        is not within it, and nor is one that reads as later than now: an age that cannot be told is not a young
+        one."""
+        return at is not None and 0 <= self.monotonic() - at <= limit
+
+    def _clock_today(self) -> tuple[dt.date, dt.datetime | None] | None:
+        """(today, today's close or None) once the broker clock has shown a session today; else None."""
+        seen = self._clock_seen
+        return seen if seen is not None and seen[0] == self.ny_date() else None
+
+    def close_at(self) -> dt.datetime | None:
+        """`_close_at` for a job."""
+        return self._close_at()
+
+    def read_clock(self) -> bool:
+        """One read of the broker clock, for a job (the poll reads it in `_view`). A failed read changes nothing
+        and answers False. Under the gateway lock, as every other writer of what the clock showed."""
+        with self.lock:
+            try:
+                self._note_clock(self.b.clock())
+            except (TransportError, budget.BudgetExhausted):
+                return False
+            return True
+
+    def _no_session_contradicted(self) -> bool:
+        """The held calendar has no session today and the broker clock has shown one: the calendar's days cannot be
+        trusted for today (which contracts expire, whether there is a close at all)."""
+        return self._covers_today() and self._session() is None and self._clock_today() is not None
+
+    def _clock_contradicts(self) -> bool:
+        """P-CAL 1: the broker clock, read today, has shown a session the held calendar does not have, or a close
+        for today other than the calendar's. The clock is evidence against a calendar only: it never makes a
+        session or an open, no calendar is built from it, and no entry is ever allowed by it; with no clock read
+        today nothing is contradicted. What the clock showed is kept for the day (`_note_clock`), so the
+        contradiction lasts until the New York day ends or a fetched calendar agrees with it."""
+        seen, s = self._clock_today(), self._session()
+        if not self._covers_today():
+            return False
+        if self._shut_in_session() is not None:
+            return True  # the broker says the market is shut inside the session the calendar gives for today
+        if seen is None:
+            return False
+        return s is None or (seen[1] is not None and seen[1] != s.close)
+
+    def _calendar_ok(self) -> bool:
+        """A calendar is held, it covers today, the broker clock does not contradict what it says about today, and
+        it has not dropped a session an earlier calendar gave for today."""
+        return self._covers_today() and not self._clock_contradicts() and not self._session_withdrawn()
+
+    def _days_ok(self) -> bool:
+        """The held calendar can say which days are sessions: it covers today and the clock has not shown a session
+        it lacks. (A close that differs is a contradiction too, but leaves the days as they are.)"""
+        return self._covers_today() and not self._no_session_contradicted()
+
+    def _refresh_calendar(self) -> bool:
+        """N: fetch a calendar when none is held or the held one does not cover today. A failed fetch never replaces
+        a held calendar with nothing: the last good one stays, and the answer is False (the poll pages
+        CALENDAR_REFETCH_FAILED until a fetch succeeds). A kept calendar answers only for the dates it covers: for
+        today it is as good as no calendar (`_calendar_ok` is False, `_session` is None, `_is_expiry` is True), so
+        yesterday's calendar never stands in for a day it does not hold. With none ever fetched there is nothing to
+        keep and nothing is invented. A fetch that left today uncovered is not tried again on the next poll but
+        after CALENDAR_RETRY_KEPT_S (CALENDAR_RETRY_NONE_S with none held); in between the answer stays the same.
+
+        P-CAL 4: a calendar that covers today is fetched again once each New York day (the first poll of the day,
+        which is before the open, and the first poll after a start), so a change the exchange announced after the
+        last fetch is learned. A failed daily fetch keeps the held calendar, which goes on answering for today, and
+        is paged and tried again the same way."""
+        today = self.ny_date()
+        if self._calendar_ok() and self._calendar_day == today:
+            self._calendar_tried, self._calendar_failed = None, False
+            return True
+        wait = CALENDAR_RETRY_NONE_S if self.calendar is None else CALENDAR_RETRY_KEPT_S
+        if self._calendar_tried is not None and self.monotonic() - self._calendar_tried < wait:
+            return not self._calendar_failed
+        fresh = self.market.calendar()
+        if fresh is not None and self._covers_today() and not _covers(fresh, today):
+            fresh = None  # P-CAL 14: a calendar that covers today is never replaced by one that does not
+        if fresh is not None and (kept := self._session()) is not None:
+            self._session_kept = (today, kept)  # what was known of today before this fetch stays known (P-CAL 14)
+        if fresh is not None:
+            self.calendar, self._calendar_day = fresh, today
+        self._calendar_tried = None if fresh is not None and self._calendar_ok() else self.monotonic()
+        self._calendar_failed = fresh is None and self.calendar is not None
+        return not self._calendar_failed
+
+    def _calendar_step(self) -> None:
+        if not self._refresh_calendar():
+            self._condition("CALENDAR_REFETCH_FAILED")
+
+    def _calendar_conditions(self) -> None:
+        """Paged once a day while they hold (no symbol, price or account). CALENDAR_CONTRADICTS_CLOCK: see
+        `_clock_contradicts`; entries are refused (CALENDAR_NOT_COVERED) and the calendar is fetched again each
+        minute. CALENDAR_MISSING_TRADE_OPEN (P-CAL 2): a trade is open and there is no calendar that answers for
+        today (none held, one that does not cover today, or one the clock contradicts), so today's session end is
+        not known to the gateway."""
+        if self._clock_failed:  # here, not in `_view`: it holds on a poll whose account read failed too
+            self._condition("BROKER_CLOCK_UNREADABLE")  # paged once a day while it lasts; resolved by a good read
+        if self.calendar is None:
+            self._condition("CALENDAR_UNAVAILABLE")  # none held since the start: no fetch has succeeded yet
+        if self._clock_contradicts():
+            self._condition("CALENDAR_CONTRADICTS_CLOCK")
+        if not self._calendar_ok() and self.oms.active():
+            self._condition("CALENDAR_MISSING_TRADE_OPEN")
+
+    def _expires_today(self, contract: str) -> bool:
+        """For the expiry-day rules and the do-not-exercise sweep (P-CAL 3): True when today is the contract's last
+        trading day, and whenever that cannot be told (the stricter rule). An expiry after the held calendar's last day is not today when the calendar holds a
+        session after today (the last trading day is that session or a later one); when it holds none, or the
+        expiry cannot be read, or the calendar does not answer for today, the answer is True."""
+        cal, today = self.calendar, self.ny_date()
+        if cal is None or not self._days_ok():
+            return True
+        try:
+            expiry = occ_expiry(contract)
+            if expiry > cal.end:
+                later = (today + dt.timedelta(days=n) for n in range(1, (cal.end - today).days + 1))
+                return not any(cal.session_for(d) is not None for d in later)
+            return is_expiry_day(expiry, today, cal)
+        except FailClosedError:
+            return True
 
     # ---- the broker view -----------------------------------------------------------------------------------------
     def _view(self) -> Account | None:
@@ -497,25 +898,34 @@ class Gateway:
             account = self.b.account()
             open_orders = self.b.open_orders()
             positions = {p.symbol: p for p in self.b.positions()}
-            clock = None
-            if self._clock_at is None or (self.now() - self._clock_at).total_seconds() >= CLOCK_EVERY_S:
-                clock = self.b.clock()
-                self._clock_at = self.now()
         except TransportError:
             return None
+        clock = None
+        if self._clock_at is None or not 0 <= self.monotonic() - self._clock_at < CLOCK_EVERY_S:
+            # the clock has a try of its own: a clock that cannot be read never throws away a good view of the
+            # account, the orders and the positions, and is tried again after the same 30 s, not at every poll.
+            # The 30 s run on this host's monotonic clock: a wall clock that is set back does not put the read off
+            self._clock_at = self.monotonic()
+            try:
+                clock = self.b.clock()
+                self._clock_failed, self._clock_good_at = False, self.monotonic()
+            except TransportError:
+                self._clock_failed = True
         self.open_orders, self.positions = open_orders, positions
         self.oms.s.snapshot(open_orders)
         if clock is not None:
+            self._clock = clock
+            self._note_clock(clock)
             try:
-                self.skew.observe(clock.timestamp, self.now())
+                self.skew.observe(clock.timestamp, self.now())  # the wall clock here: it is what is being checked
             except ClockError:
                 self.disarm(DisarmReason.CLOCK_SKEW)
-        self.last_view = self.now()
+        self.last_view, self._view_at = self.now(), self.monotonic()
         self.last_account = account
         return account
 
     def view_fresh(self) -> bool:
-        return self.last_view is not None and (self.now() - self.last_view).total_seconds() <= STALE_VIEW_S
+        return self._within(self._view_at, STALE_VIEW_S)
 
     # ---- stream --------------------------------------------------------------------------------------------------
     def on_trade_update(self, u: TradeUpdate) -> None:
@@ -552,8 +962,12 @@ class Gateway:
                 self._apply_update(self._stream_q.popleft())
             self._new_day()
             lease_ok = self.lease.acquire()
-            if self.calendar is None or not self._calendar_ok():
-                self.calendar = self.market.calendar()
+            # P-CAL: with no calendar held the fetch comes first (nothing below can be timed without one, and the
+            # arming needs it); a held calendar's daily fetch and its retries wait until the protective work of
+            # this poll is done, so a slow calendar answer never stands in front of a stop, a kill or a flatten
+            late_fetch = self.calendar is not None
+            if not late_fetch:
+                self._calendar_step()
             self.market_halt = self.market.market_halt()
             self._entitlement()
             account = self._view()
@@ -561,9 +975,11 @@ class Gateway:
             if outage is not None and outage() > BROKER_OUTAGE_PAGE_S:
                 self._condition("BROKER_UNREACHABLE")  # one page when an outage passes 60 s (stack-run D5)
             self._read_arm(account)
+            self._mirror_marker()  # E5
             if not self.contracts_ok():
                 self.disarm(DisarmReason.CONTRACT_MISMATCH)
             self.oms.s.resolver.sweep()
+            self._watch_conditions()
             # the protective paths run on this poll's view, or on the last one when it is under 30 s old (a 429 or a
             # timeout never skips a stop, a kill or the session-end flatten, E3); reconcile and latches need a fresh one
             if account is not None or self._snapshot_usable():
@@ -577,7 +993,25 @@ class Gateway:
                 self._expiry_rules()
             else:
                 self._condition("BROKER_VIEW_STALE")
+            self.oms.stop_rate_limited &= {t.trade_id for t in self.oms.active()}
+            if self.oms.stop_rate_limited:
+                # one page while the last send of any open trade's stop was refused for the rate limit, whatever
+                # the number of trades; resolved after CLEAR_POLLS polls in which none is (the stop was sent, or
+                # rests); a later episode is paged again, at once or (soon after) when it has lasted (DAMPED). A
+                # poll that could send nothing (no view, a failed read) ends nothing.
+                self._condition("BROKER_RATE_LIMITED")
+            if not lease_ok and (self.arming is not None or self.oms.active()):
+                # a condition: paged once while the lease cannot be renewed, resolved after CLEAR_POLLS renewals
+                # in a row, and paged again by a later loss, at once or (soon after) when it has lasted (DAMPED).
+                # With trades open too, armed or not: past the lease's life nothing can be reduced
+                self._condition("LEASE_LOST")
+            elif not lease_ok and "LEASE_LOST" in self._episode:
+                # still not renewed, with no arming and nothing open: it did not clear, it stopped mattering
+                self._end_episode("LEASE_LOST", lapsed=True)
             self._dne_rules()  # F3: its own read, so a stale view never skips the do-not-exercise sweep
+            if late_fetch:
+                self._calendar_step()
+            self._calendar_conditions()
             if account is not None:
                 self._reconcile()
                 self._latches(account)
@@ -585,16 +1019,36 @@ class Gateway:
             if self.arming is not None and self.now() >= self.arming.expires_at:
                 self.arming = None
                 self._marker(False)
-            if not lease_ok and self.arming is not None:
-                self._page_once("LEASE_LOST")
             if not self.j.healthy:
                 self.j.try_recover()
+
+    def _watch_conditions(self) -> None:
+        """Pages for states the gateway works through on its own but the owner should hear of (no symbol, price or
+        account in any of them). ORDER_OUTCOME_UNKNOWN: an order was sent and, after this poll's look for it, it is
+        still not known whether the broker has it (a lost answer, a 429 on the send, a stop between the journal
+        write and the send); entries of that engine wait meanwhile. TRADE_STREAM_DOWN: the trade stream has not been
+        up for STREAM_DOWN_PAGE_S on the monotonic clock, counted from the first poll that found it so; the gateway
+        polls faster meanwhile. Both are conditions: paged once while they last, resolved when they end.
+        RESTARTED_WITH_OPEN_TRADES: this process started with trades open or an entry in flight; paged once, at
+        its first poll."""
+        if self.oms.s.ob.unresolved():
+            self._condition("ORDER_OUTCOME_UNKNOWN")
+        if self.stream_healthy:
+            self._stream_down_since = None
+        elif self._stream_down_since is None:
+            self._stream_down_since = self.monotonic()
+        elif not 0 <= self.monotonic() - self._stream_down_since < STREAM_DOWN_PAGE_S:
+            self._condition("TRADE_STREAM_DOWN")
+        if self._started_open:
+            self._started_open = False
+            self._page_once("RESTARTED_WITH_OPEN_TRADES")
 
     def _reconcile(self) -> None:
         """Reconcile this poll's view, and let a position finding block only when the previous poll saw it too: one
         position read lagging a fill is not a mismatch (production's two-read rule). Excess sells are cancelled
         only when the previous poll saw them too (E4). Order findings block at once."""
         self._deliveries()
+        self._reconciled = True
         rep = reconcile(
             self.oms,
             self.positions,
@@ -746,53 +1200,63 @@ class Gateway:
             self.disarm(DisarmReason.LATCH)
 
     def _session_rules(self) -> None:
-        """Intraday only: every trade is flat by the close minus `flat_before_close` (earlier on a half day)."""
-        s = self._session()
-        if s is None:
+        """Intraday only: every trade is flat by the close minus `flat_before_close` (earlier on a half day, and by
+        the earlier close when the broker clock has shown one the calendar does not have)."""
+        close = self._close_at()
+        if close is None:
             return
-        if self.now() >= s.close - self.lim.flat_before_close:
+        if self.now() >= close - self.lim.flat_before_close:
             for t in list(self.oms.active()):
                 self.oms.flatten_isolated(t, "SESSION_END", self.positions, self.open_orders)
 
     def _dne_rules(self) -> None:
         """E9: the gateway sends DNE itself at 14:55 (half days: close - 65 min). F3: a failed positions read is
         tried again on every poll for DNE_RETRY_WINDOW_S; the sweep is done for the day only once a read succeeded,
-        or when the window ran out (then DNE_SWEEP_FAILED is paged)."""
-        if self.calendar is None:
+        or when the window ran out (then DNE_SWEEP_FAILED is paged). The window runs on the monotonic clock: a wall
+        clock set back or forward after the first try neither puts the page off nor ends the tries early, and a
+        wall clock set back to before that first try does not stop the tries it began. The time of day itself (14:55)
+        is read on the wall clock: one set forward begins the sweep that much early, by no more than the skew from the
+        broker's clock that the poll allows before it disarms (CLOCK_SKEW)."""
+        close, day = self._close_at(), self.ny_date()
+        if close is None or self._dne_done == day:
             return
-        s = self._session()
-        if s is None or self._dne_done == s.date or self.now() < s.close - self.lim.option_dne_before_close:
+        first = self._dne_first if self._dne_first is not None and self._dne_first[0] == day else None
+        if self.now() < close - self.lim.option_dne_before_close and not (first is not None and self.now() < first[2]):
             return
-        if self._dne_first is None or self._dne_first[0] != s.date:
-            self._dne_first = (s.date, self.now())
-        done = self.dne_sweep()
+        if first is None:
+            self._dne_first = first = (day, self.monotonic(), self.now())
+        # P-N2: on the broker clock's close no calendar says which days are sessions: the contracts are picked by
+        # the expiry date in their symbol
+        done = self.dne_sweep(by_date=self._session() is None)
+        if self._told_today():
+            self._page_once("DNE_SENT")
         if done is not None:
-            self._dne_done = s.date
-            if done:
-                self._page_once("DNE_SENT")
-        elif (self.now() - self._dne_first[1]).total_seconds() >= DNE_RETRY_WINDOW_S:
-            self._dne_done = s.date
+            self._dne_done = day
+            # due only because shut readings moved the close: an open reading later makes the day's sweep due again,
+            # and such a sweep is not marked on disk as the day's
+            session = self._session()
+            early = session is not None and self.now() < session.close - self.lim.option_dne_before_close
+            self._dne_capped = day if early and self._shut_in_session(confirmed=True) is not None else None
+            if self._dne_capped is None:
+                self._mark_swept(day)
+        elif not 0 <= self.monotonic() - first[1] < DNE_RETRY_WINDOW_S:  # a negative time since: run out, too
+            self._dne_done = day
             self._page_once("DNE_SWEEP_FAILED")
 
     def _expiry_rules(self) -> None:
-        if self.calendar is None:
-            return
-        s = self._session()
-        if s is None:
-            return
-        if self.now() < s.close - self.lim.option_flat_before_close:
+        close = self._close_at()
+        if close is None or self.now() < close - self.lim.option_flat_before_close:
             return
         for t in list(self.oms.active()):
             if t.option and self._is_expiry(t.symbol):
                 self.oms.flatten_isolated(t, "EXPIRY_FLAT", self.positions, self.open_orders)
 
     def _is_expiry(self, contract: str) -> bool:
-        if self.calendar is None:
-            return True  # unknown is treated as the expiry day: the stricter rule
-        try:
-            return is_expiry_day(occ_expiry(contract), self.ny_date(), self.calendar)
-        except FailClosedError:
-            return True
+        """One answer for the entry guard, the expiry flatten and the sweep on a calendar. With no calendar whose
+        days can be trusted it is True for every contract, so every option is flattened by the expiry rule; the
+        poll's sweep at the broker clock's close is the one place that goes by the date in the symbol instead
+        (`_expires_on_this_date`), so that it instructs only the contracts that expire."""
+        return self._expires_today(contract)
 
     def _dne_now(self, contract: str) -> None:
         """An engine's exit with reason DNE_EXPIRY also sends do-not-exercise for that contract at once."""
@@ -801,28 +1265,71 @@ class Gateway:
         except Exception:  # noqa: BLE001 — a refused DNE is paged; the 14:55 sweep tries again
             self._page_once("DNE_REFUSED")
 
-    def dne_sweep(self) -> list[str] | None:
-        """Do-not-exercise on every option still held that expires today (H8). Returns the contracts instructed, or
-        None when the positions could not be read (F3: the caller tries again, bounded, then pages)."""
+    def _expires_on_this_date(self, contract: str) -> bool:
+        """P-N2, for the sweep at the broker clock's close: the expiry date in the contract's symbol is today's New
+        York date. A symbol whose expiry cannot be read is taken as today's (the instruction is sent, and a refusal
+        is paged), never passed over."""
+        try:
+            expiry = occ_expiry(contract)
+        except FailClosedError:
+            return True
+        today, nxt = self.ny_date(), self._clock_next_open()
+        # dated on a day with no session before the next open (a Saturday date, on Friday): today is its last day
+        return bool(expiry == today or (nxt is not None and today < expiry < nxt))
+
+    def _told_today(self) -> set[str]:
+        told = self._dne_told
+        if told is None or told[0] != self.ny_date():
+            told = self._dne_told = (self.ny_date(), set())
+        return told[1]
+
+    def _mark_swept(self, day: dt.date) -> None:
+        """The poll's sweep has succeeded for `day`: written beside the armed marker, so the expiry job (another
+        process) can tell. Written beside it and moved into place, so the job reads a whole mark or the one before,
+        never half of one. A marker that cannot be written changes nothing here; the job then answers as before."""
+        tmp = self.data_dir / "dne_swept.tmp"
+        with contextlib.suppress(OSError):
+            tmp.write_text(day.isoformat() + "\n", encoding="utf-8")
+            tmp.replace(self.data_dir / "dne_swept")
+
+    def swept_today(self) -> bool:
+        """For the expiry job: this gateway's own poll has finished today's do-not-exercise sweep."""
+        try:
+            return (self.data_dir / "dne_swept").read_text(encoding="utf-8").strip() == self.ny_date().isoformat()
+        except OSError:
+            return False
+
+    def dne_sweep(self, by_date: bool = False) -> list[str] | None:
+        """Do-not-exercise on every option still held that expires today (H8). Returns the contracts instructed
+        today, or None for a failed try (F3: the caller tries again, bounded, then pages DNE_SWEEP_FAILED): the
+        positions could not be read, or an instruction was refused. A contract already instructed today is not
+        instructed again by a later try. With no
+        calendar whose days can be trusted for today the sweep is a failed try, unless `by_date` (the poll, at the
+        broker clock's close, P-N2): then the contracts are those whose symbol carries today's date."""
         with self.lock:
-            if self.calendar is None:
-                self.calendar = self.market.calendar()
-            if self.calendar is None:
+            self._refresh_calendar()
+            pick = self._expires_today
+            if by_date and self._session() is None:
+                pick = self._expires_on_this_date
+            elif self.calendar is None or not self._days_ok():
                 self._page_once("DNE_SWEEP_NO_CALENDAR")
                 return None  # F3: no calendar is a failed try (retried, then DNE_SWEEP_FAILED), never "done"
-            out = []
             try:
                 held = self.b.positions()
             except Exception:  # noqa: BLE001 — any failed read is tried again (F3), never taken as "nothing held"
                 self._page_once("DNE_SWEEP_BROKER_UNREADABLE")
                 return None
-            for p in expiring_today(held, self.ny_date(), self.calendar):
+            due, told, refused = [p.symbol for p in expiring_today(held, pick)], self._told_today(), False
+            for contract in due:
+                if contract in told:
+                    continue
                 try:
-                    self.b.do_not_exercise(p.symbol)
-                    out.append(p.symbol)
+                    self.b.do_not_exercise(contract)
+                    told.add(contract)
                 except Exception:  # noqa: BLE001 — one refusal must not stop the others; it is paged
-                    self.page("DNE_REFUSED")
-            return out
+                    refused = True
+                    self._page_once("DNE_REFUSED")
+            return None if refused else due  # a refusal is a failed try: tried again, then DNE_SWEEP_FAILED
 
     # ---- intents -------------------------------------------------------------------------------------------------
     def heartbeat(self, engine: str) -> None:
@@ -854,6 +1361,9 @@ class Gateway:
             if diff:
                 self.page("DUPLICATE_TERMS_DIFFER")
                 return Result("refused", ["DUPLICATE_TERMS_DIFFER"])  # H3
+            end = self._move_end(intent["intent_id"]) if intent["kind"] == "protect" else None
+            if end is not None:
+                return end  # a stop move that was held back and has since ended: its end, and nothing is done again
             done = self.results.get(intent["intent_id"])
             retry = (
                 done is not None
@@ -1025,8 +1535,11 @@ class Gateway:
             stop_limit_price=stop_limit,
         )
         d = guard.entry(ask, ctx, self.lim)
-        if self.entries_off:  # pauses that end by themselves: their own codes, never DISARMED_* (re-review C E8)
-            return Result("refused", list(dict.fromkeys([*sorted(self.entries_off), *d.codes])))
+        off = sorted(self.entries_off)
+        if not self._clock_fresh():
+            off.append("BROKER_CLOCK_STALE")  # P-CAL 12: no entry on a broker clock that is not being read
+        if off:  # pauses that end by themselves: their own codes, never DISARMED_* (re-review C E8)
+            return Result("refused", list(dict.fromkeys([*off, *d.codes])))
         if not d.ok or d.size is None:
             return Result("refused", list(d.codes) or ["SIZE_ZERO"])
         qty = d.size.qty
@@ -1117,7 +1630,7 @@ class Gateway:
                 )
             return Result("refused", [code])
         assert leg is not None and leg.broker_id is not None and t is not None
-        if not self.oms.s.cancel(leg.broker_id):
+        if not self.oms.s.cancel(leg.broker_id, protective=False):  # an entry's cancel is routine traffic
             return Result("refused", ["CANCEL_NOT_SENT"])
         ok, _ = self.oms.s.confirm_terminal(leg.broker_id)
         self.oms._book_entry(t)
@@ -1140,6 +1653,8 @@ class Gateway:
                 return Result("accepted" if not code else "refused", [code] if code else [])
             if intent["reason_code"] == "DNE_EXPIRY" and t.option:
                 self._dne_now(t.symbol)
+            # no writer's right, no sell: refused with the lease's code, which the engine re-posts (RETRY_ON_REPOST)
+            self.lease.assert_may_reduce()
             if intent["kind"] == "flatten":
                 done = self.oms.flatten(t, intent["reason_code"], self.positions, self.open_orders, requester=iid)
             else:
@@ -1185,6 +1700,21 @@ class Gateway:
         with self._relay_lock:
             self._relay[key] = (self.now(), val)
         return val
+
+    def _move_end(self, intent_id: str) -> Result | None:
+        """How a stop move that was answered STOP_MOVE_DEFERRED ended at a later poll (None: it did not wait, or
+        still waits). Kept with the trade, so a new process answers the same."""
+        end = next((x.stop_moves[intent_id] for x in self.oms.trades.values() if intent_id in x.stop_moves), "")
+        if end == "MOVED":
+            return Result("accepted", [])
+        return Result("refused", [end]) if end else None
+
+    def _move_pending(self, intent_id: str) -> float | None:
+        """The level a protect answered STOP_MOVE_DEFERRED still waits for (the highest asked of its trade)."""
+        for x in self.oms.trades.values():
+            if x.stop_moves.get(intent_id, "-") == "" and x.stop_deferred is not None:
+                return float(x.stop_deferred)
+        return None
 
     # ---- what an engine may read about itself --------------------------------------------------------------------
     def intent_view(self, intent_id: str, engine: str) -> dict[str, Any] | None:
@@ -1232,6 +1762,8 @@ class Gateway:
                     }
                 )
             res = self.results.get(intent_id)
+            if doc["kind"] == "protect":
+                res = self._move_end(intent_id) or res
             sold = sum(x["filled_qty"] for x in legs if x["kind"] in ("exit", "flatten", "protect"))
             return {
                 "intent_id": intent_id,
@@ -1249,6 +1781,7 @@ class Gateway:
                 "avg_entry": None if t is None or t.avg_entry is None else float(t.avg_entry),
                 "held": t.held if t is not None else None,
                 "stop_order_id": (t.stop_broker_id or None) if t is not None else None,
+                "stop_pending": self._move_pending(intent_id),
                 "legs": legs,
             }
 
@@ -1318,7 +1851,10 @@ class Gateway:
                 "armed": self.armed() and budget > 0,
                 "arm_expires_at": to_utc_iso(arm.expires_at) if arm is not None else None,
                 "disarmed_codes": sorted(self.disarmed),
-                "entries_off_codes": sorted(self.entries_off),
+                # P-CAL 12: with the pauses, so an engine sees why its entries are refused
+                "entries_off_codes": sorted(
+                    {*self.entries_off, *(() if self._clock_fresh() else ("BROKER_CLOCK_STALE",))}
+                ),
                 "broker_rejected_entries": dict(sorted(self.entry_rejects.items())),  # F4: this session, by class
                 "kill_state": int(kill.state) if kill.state is not None else 0,
                 "kill_unreadable": kill.unreadable,
@@ -1519,6 +2055,7 @@ class Gateway:
                 ("lease", self.lease.ok(), "LEASE_NOT_HELD"),
                 ("stream", self.stream_healthy, "STREAM_DOWN_POLLING"),
                 ("calendar", self._calendar_ok(), "CALENDAR_NOT_COVERED"),
+                ("broker_clock", self._clock_fresh(), "BROKER_CLOCK_STALE"),
             ]
             status = "ok" if all(ok for _, ok, _ in checks) else "degraded"
             if not self.j.healthy:

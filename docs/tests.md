@@ -108,6 +108,20 @@ G1-G15) and of the re-review has at least one named test. Each named test was sh
 
 - `test_m4_a_date_the_calendar_does_not_cover_refuses_entries` (unit/test_m_items.py)
 
+### N (a failed re-fetch keeps the last good calendar; CALENDAR_REFETCH_FAILED)
+
+- `test_n_a_failed_refetch_keeps_the_last_good_calendar_and_pages_until_a_fetch_succeeds` (unit/test_m_items.py)
+- `test_n_a_kept_calendar_never_stands_in_for_a_day_it_does_not_cover` (unit/test_m_items.py)
+- `test_n_a_dne_sweep_on_a_kept_calendar_that_does_not_cover_today_is_a_failed_try` (unit/test_m_items.py)
+- `test_n_no_calendar_is_invented_when_none_was_ever_fetched` (unit/test_m_items.py)
+- `test_n_a_calendar_that_covers_today_is_not_fetched_again` (unit/test_m_items.py; pins what was already so)
+- `test_n_a_fetched_calendar_that_does_not_cover_today_is_not_paged_as_a_failed_fetch` (unit/test_m_items.py)
+- `test_n_a_fetch_that_left_today_uncovered_is_tried_again_only_after_its_wait` (unit/test_m_items.py; 60 s with a
+  calendar kept, 10 s with none held)
+- `test_n_a_minute_of_polls_on_a_kept_calendar_fetches_once_and_refuses_no_read` (unit/test_m_items.py; the real
+  adapter, its budget and the runtime's calendar source: 92 poll reads and one calendar read, none refused, the
+  page fired once and not resolved)
+
 ## M5
 
 - `test_m5_the_pdt_fields_are_never_read` (unit/test_m_items.py)
@@ -182,6 +196,88 @@ G1-G15) and of the re-review has at least one named test. Each named test was sh
 ## PR #725
 
 - `test_pr725_a_future_dated_quote_fails_closed` (unit/test_pr_rules.py)
+
+## P-BUD (routine order lookups leave the protective window its floor; a close's read-backs are not held back)
+
+- `test_pbud_the_floor_is_eight_calls_a_position_the_arming_allows_and_at_most_the_window` (unit/test_budget_floor.py)
+- `test_pbud_routine_lookups_with_the_routine_window_full_take_only_what_lies_above_the_floor` (unit/test_budget_floor.py)
+- `test_pbud_after_lookups_hammered_the_budget_a_protective_call_still_goes_out` (unit/test_budget_floor.py)
+- `test_pbud_a_priority_lookup_uses_the_routine_window_first_and_then_every_protective_call` (unit/test_budget_floor.py)
+- `test_pbud_a_routine_lookup_borrows_only_above_the_floor_and_uses_routine_first` (unit/test_budget_floor.py)
+- `test_pbud_in_a_cool_down_routine_lookups_are_refused_and_protective_calls_and_their_lookups_go_out` (unit/test_budget_floor.py)
+- `test_pbud_one_close_is_five_protective_calls_and_its_read_backs_and_the_exit_asks_for_room_first` (unit/test_budget_floor.py)
+- `test_pbud_with_the_routine_window_full_the_sells_of_one_two_and_four_positions_go_out` (unit/test_budget_floor.py)
+- `test_pbud_a_cancel_s_confirmation_is_not_refused_while_routine_lookups_are` (unit/test_budget_floor.py)
+- `test_pbud_the_adapter_counts_each_call_in_its_window` (unit/test_budget_floor.py)
+- `test_pbud_the_protective_paths_ask_for_priority_lookups_and_the_routine_ones_do_not` (unit/test_budget_floor.py)
+- `test_pbud_an_arming_sizes_the_floor_from_its_max_positions_and_never_shrinks_it_under_open_trades` (unit/test_budget_floor.py)
+- `test_pbud_read_backs_never_take_the_last_two_protective_calls_so_a_send_always_has_one` (unit/test_budget_floor.py)
+- `test_lookups_never_leave_fewer_protective_calls_than_the_floor` (property/test_budget_floor.py)
+- `test_pbud_a_close_holds_its_tail_before_the_cancel_and_gives_back_what_it_did_not_use` (unit/test_budget_floor.py)
+- `test_pbud_a_stop_cancelled_for_an_exit_is_always_followed_by_a_sell_or_by_the_stop_again` (unit/test_budget_floor.py): slow cancels confirmed in the same call or polls later, a refused sell, tight windows, the exit asked again or not
+- `test_pbud_a_partial_exit_whose_sell_is_refused_ends_with_every_lot_under_a_stop` (unit/test_budget_floor.py)
+- `test_pbud_a_stop_of_the_wrong_size_is_kept_when_its_cancel_and_the_new_stop_cannot_be_held` (unit/test_budget_floor.py)
+- `test_pbud_entries_that_run_out_of_time_leave_the_next_exit_its_room` (unit/test_budget_floor.py)
+- `test_pbud_an_engine_s_cancel_of_its_entry_is_routine_traffic_and_a_kill_s_is_protective` (unit/test_budget_floor.py)
+- `test_pbud_protect_reads_a_stop_that_left_the_open_orders_and_rests_it_again_with_the_routine_window_full` (unit/test_budget_floor.py)
+- `test_pbud_a_reserve_is_all_or_nothing_is_debited_at_once_and_tops_up_to_the_number_asked` (unit/test_budget_floor.py)
+- `test_pbud_only_the_trade_s_own_calls_use_what_it_holds_and_each_kind_leaves_what_comes_after_it` (unit/test_budget_floor.py)
+- `test_pbud_a_read_back_uses_the_windows_first_and_a_held_call_only_above_what_its_path_keeps` (unit/test_budget_floor.py)
+- `test_pbud_a_held_call_stays_held_with_no_time_limit_and_is_counted_as_a_call_when_it_is_used` (unit/test_budget_floor.py)
+- `test_pbud_a_partial_exit_under_a_slow_cancel_and_full_windows_never_leaves_lots_without_a_stop_or_its_calls` (unit/test_budget_floor.py)
+- `test_pbud_a_cancel_is_remembered_as_asked_unless_it_was_not_sent_or_the_broker_refused_it` (unit/test_budget_floor.py)
+- `test_pbud_what_a_trade_still_holds_goes_back_once_every_lot_is_under_a_stop_it_never_asked_to_cancel` (unit/test_budget_floor.py)
+- `test_pbud_a_stop_whose_cancel_was_asked_keeps_the_trade_s_calls_until_the_cancel_is_taken_as_lost` (unit/test_budget_floor.py)
+- `test_pbud_a_cancel_asked_again_starts_its_wait_again_and_a_failed_fresh_read_gives_nothing_back` (unit/test_budget_floor.py)
+- `test_pbud_three_trades_whose_cancels_never_land_give_their_held_calls_back` (unit/test_budget_floor.py)
+- `test_pbud_a_cancel_is_not_taken_as_lost_while_the_exit_still_asks_and_its_repeats_are_refused` (unit/test_budget_floor.py)
+- `test_pbud_a_stop_is_moved_only_with_its_cancel_the_read_and_the_new_stop_held` (unit/test_budget_floor.py)
+- `test_pbud_a_move_s_cancel_goes_out_on_a_call_the_trade_holds_when_the_windows_fill_after_its_read` (unit/test_budget_floor.py)
+- `test_pbud_a_stop_move_held_back_for_the_budget_is_made_by_a_later_poll_without_being_posted_again` (unit/test_budget_floor.py)
+- `test_pbud_of_two_stop_levels_asked_while_the_move_is_held_back_the_higher_is_the_one_rested` (unit/test_budget_floor.py)
+- `test_pbud_a_stop_move_held_back_is_dropped_when_the_trade_is_closed` (unit/test_budget_floor.py)
+- `test_pbud_a_stop_put_back_after_an_exit_that_did_not_fill_rests_at_the_remembered_level_once` (unit/test_budget_floor.py)
+- `test_pbud_a_remembered_stop_move_waits_while_the_trade_is_exiting` (unit/test_budget_floor.py)
+- `test_pbud_a_remembered_stop_move_whose_cancel_is_out_is_not_asked_again_and_rests_when_it_lands` (unit/test_budget_floor.py)
+- `test_pbud_a_stop_the_broker_removed_while_its_move_waits_for_the_budget_is_missing` (unit/test_budget_floor.py)
+- `test_pbud_a_stop_the_broker_removed_after_a_move_whose_read_failed_is_missing` (unit/test_budget_floor.py)
+- `test_pbud_a_stop_whose_cancel_a_move_asked_is_not_missing_when_it_ends` (unit/test_budget_floor.py)
+- `test_pbud_a_stop_move_held_back_is_still_made_after_a_restart` (unit/test_budget_floor.py)
+- `test_pbud_a_stop_cancel_the_broker_does_not_take_is_not_followed_by_confirmation_reads` (unit/test_budget_floor.py)
+- `test_pbud_a_remembered_stop_move_whose_cancel_is_not_taken_waits_longer_each_time` (unit/test_budget_floor.py)
+- `test_pbud_the_wait_of_a_remembered_stop_move_is_sixty_seconds_at_most` (unit/test_budget_floor.py)
+- `test_pbud_a_kill_flatten_goes_out_at_any_poll_of_a_minute_of_refused_stop_cancels` (unit/test_budget_floor.py)
+- `test_pbud_a_remembered_stop_move_is_tried_only_with_room_left_for_a_flatten_of_every_trade` (unit/test_budget_floor.py)
+- `test_pbud_no_remembered_stop_move_is_tried_for_a_minute_after_a_flatten_was_asked` (unit/test_budget_floor.py)
+- `test_pbud_a_remembered_stop_move_reads_and_cancels_nothing_while_another_writer_has_the_lease` (unit/test_budget_floor.py)
+- `test_pbud_a_resize_whose_stop_cancel_the_broker_does_not_take_is_not_followed_by_confirmation_reads` (unit/test_budget_floor.py)
+- `test_pbud_a_kill_flatten_goes_out_at_any_poll_of_a_minute_of_refused_resize_cancels` (unit/test_budget_floor.py)
+- `test_pbud_a_stop_for_fewer_lots_than_held_is_resized_again_within_fifteen_seconds` (unit/test_budget_floor.py)
+- `test_pbud_a_stop_for_more_lots_than_held_waits_up_to_a_minute_between_resizes` (unit/test_budget_floor.py)
+- `test_pbud_the_wait_of_a_resize_starts_again_once_the_stop_is_read_at_the_right_size` (unit/test_budget_floor.py)
+- `test_pbud_a_stop_for_fewer_lots_than_held_that_waits_is_paged_once_and_resolved_when_it_is_resized` (unit/test_budget_floor.py)
+- `test_pbud_a_trade_closed_while_its_short_stop_waited_has_that_page_resolved` (unit/test_budget_floor.py)
+- `test_pbud_a_remembered_stop_move_that_waits_for_the_budget_is_noted_every_five_minutes` (unit/test_budget_floor.py)
+- `test_pbud_a_remembered_stop_move_that_has_waited_over_ten_minutes_is_paged_once` (unit/test_budget_floor.py)
+- `test_pbud_a_remembered_stop_move_is_not_paged_as_waiting_while_its_trade_is_not_open` (unit/test_budget_floor.py)
+- `test_pbud_a_second_wait_of_a_remembered_stop_move_starts_its_ten_minutes_anew` (unit/test_budget_floor.py)
+- `test_pbud_a_trade_file_with_a_remembered_level_and_no_start_of_its_wait_counts_from_first_sight` (unit/test_budget_floor.py)
+- `test_pbud_the_mark_of_a_lost_cancel_goes_when_the_stop_is_read_resting_again` (unit/test_budget_floor.py)
+- `test_pbud_the_mark_set_by_a_remembered_move_is_on_disk_and_holds_through_a_restart` (unit/test_budget_floor.py)
+- `test_pbud_a_new_process_keeps_the_mark_of_a_cancel_that_is_out_while_the_stop_reads_as_resting` (unit/test_budget_floor.py)
+- `test_pbud_with_no_bid_a_remembered_level_is_held_against_the_last_price_known` (unit/test_budget_floor.py)
+- `test_pbud_a_quote_with_no_bid_says_nothing_of_whether_the_market_has_reached_the_level` (unit/test_budget_floor.py)
+- `test_pbud_a_remembered_stop_move_waits_through_an_exit_s_hold_and_is_made_after_it` (unit/test_budget_floor.py)
+- `test_pbud_a_remembered_level_at_or_above_the_bid_is_dropped_without_a_cancel` (unit/test_budget_floor.py)
+- `test_pbud_a_stop_put_back_after_its_cancel_landed_is_not_rested_at_a_level_the_market_has_passed` (unit/test_budget_floor.py)
+- `test_pbud_no_stop_of_a_trade_is_cancelled_unless_the_trade_holds_the_calls_that_rest_it_again` (unit/test_budget_floor.py)
+- `test_pbud_a_trade_s_stop_beyond_the_position_is_cancelled_only_with_its_calls_held` (unit/test_budget_floor.py)
+- `test_pbud_reconcile_gives_back_only_calls_it_held_itself_for_a_cancel_that_was_not_asked` (unit/test_budget_floor.py)
+- `test_pbud_a_move_that_sent_no_cancel_gives_back_only_the_calls_it_held_itself` (unit/test_budget_floor.py)
+- `test_pbud_an_exit_that_cannot_go_on_does_not_keep_a_lost_cancel_waiting_or_its_calls_held` (unit/test_budget_floor.py)
+- `test_pbud_three_partials_at_once_with_cancels_landing_forty_seconds_apart_keep_the_read_and_the_stop_held` (unit/test_budget_floor.py)
+- `test_pbud_a_partial_goes_on_only_while_the_trade_holds_all_that_follows_and_else_the_whole_stop_goes_back` (unit/test_budget_floor.py)
+- `test_pbud_an_entry_s_cancel_is_routine_traffic_that_a_cool_down_does_not_hold_back` (unit/test_budget_floor.py)
 
 ## Review E1
 
@@ -405,6 +501,7 @@ O2, a publish after an order or fill event (`jobs.EventPublisher`; unit/test_eve
 - `test_o2_a_busy_gateway_lock_is_logged_when_it_becomes_busy_and_when_it_clears`
 - `test_o2_a_lost_page_still_turns_entries_off_when_another_page_was_fired_after_it`
 - `test_o2_pages_without_a_pager_only_log_and_with_one_fire_and_resolve_under_the_page_s_key`
+- `test_o2_pages_say_a_lapsed_end_and_a_held_page_and_send_warnings_at_three_feed_pages_at_four`
 - `test_o2_a_post_to_the_api_is_the_canonical_body_signed_as_sent_at_the_document_s_path`
 - `test_o2_the_serve_loop_s_publisher_is_wired_to_this_gateway_api_version_and_log_with_the_live_waits`
 - `test_o2_a_tick_starts_the_watcher_once_counts_a_restart_only_for_an_ended_one_and_publishes_as_the_tick`
@@ -460,6 +557,34 @@ file, not src/, so `scripts/red_green.py` cannot break it: it was shown red by h
 - `test_port_the_stop_moves_up_and_never_down` (unit/test_oms_ported.py)
 - `test_port_a_refused_new_stop_puts_the_old_one_back` (unit/test_oms_ported.py)
 - `test_port_a_deferred_move_lands_at_the_new_price_once_the_old_stop_is_gone` (unit/test_oms_ported.py)
+
+## E5
+
+The armed marker is on while the gateway is armed, while a restore waits for the first reconcile and while a
+trade is open (a disarm, an expiry or an arming withdrawn never removes it then), and off otherwise; only the process that holds the lease and writes the journal writes or removes it
+(unit/test_armed_marker.py).
+
+- `test_e5_a_marker_left_from_before_a_restart_is_gone_after_one_poll_when_the_arm_source_has_no_arming`
+- `test_e5_a_marker_with_no_gateway_behind_it_at_all_is_gone_after_one_poll`
+- `test_e5_a_marker_left_from_before_a_restart_stays_while_the_arm_source_or_the_account_cannot_be_read`
+- `test_e5_an_unreadable_source_keeps_no_marker_for_an_arming_that_expired_or_was_disarmed`
+- `test_e5_an_arming_taken_while_the_lease_store_blips_has_its_marker_at_the_next_poll`
+- `test_e5_a_marker_left_from_before_a_restart_is_gone_after_one_poll_when_the_arm_record_is_invalid`
+- `test_e5_a_marker_left_from_before_a_restart_stays_when_the_pre_arm_checks_refuse_a_restore_that_still_stands`
+- `test_e5_a_new_arming_the_pre_arm_checks_refuse_leaves_no_marker`
+- `test_e5_a_restore_that_passes_keeps_the_marker_on_and_an_armed_gateway_keeps_it_poll_after_poll`
+- `test_e5_an_arming_that_ends_at_its_expiry_takes_the_marker_with_it`
+- `test_e5_a_restore_with_the_session_s_disarm_leaves_no_marker`
+- `test_e5_a_gateway_that_does_not_hold_the_lease_never_takes_the_marker_away`
+- `test_e5_a_gateway_on_a_read_only_journal_never_takes_the_marker_away`
+- `test_e5_an_armed_gateway_whose_marker_is_missing_writes_it_again_and_does_not_rewrite_one_that_is_there`
+- `test_e5_a_restore_that_waits_for_the_first_reconcile_keeps_the_marker_only_for_the_journal_s_own_arming`
+- `test_e5_a_restore_that_waited_and_whose_arming_is_then_withdrawn_loses_the_marker`
+- `test_e5_a_marker_left_from_before_a_restart_stays_while_a_trade_is_open`
+- `test_e5_a_second_gateway_that_disarms_never_takes_the_serving_one_s_marker`
+- `test_e5_the_gateway_that_holds_the_lease_takes_the_marker_away_when_it_disarms`
+- `test_e5_a_gateway_that_disarms_with_a_trade_open_keeps_the_marker_until_the_trade_is_closed`
+- `test_e5_an_arming_that_expires_with_a_trade_open_keeps_the_marker`
 
 ## Interfaces and the rest
 
@@ -688,6 +813,133 @@ unit/test_rereview.py unless noted; E4, E8, E13 and E14 also in unit/test_review
 - `test_f5_arming_is_refused_unless_the_account_facts_hold` (unit/test_live_path_loopholes.py)
 - `test_f5_arming_passes_with_the_expected_account_facts` (unit/test_live_path_loopholes.py)
 - `test_f5_readiness_names_the_account_facts_mismatch` (unit/test_live_path_loopholes.py)
+
+### P-CAL (the calendar against the broker clock; a trade open with no calendar; the sweep guard; the daily fetch)
+
+- `test_pcal1_an_empty_calendar_answer_is_a_failed_read` (unit/test_calendar_safety.py)
+- `test_pcal1_the_broker_clock_contradicts_a_calendar_with_no_session_today_only_when_it_shows_one` (unit/test_calendar_safety.py)
+- `test_pcal1_a_clock_read_on_another_day_contradicts_nothing` (unit/test_calendar_safety.py)
+- `test_pcal1_a_contradicted_calendar_refuses_entries_is_fetched_again_each_minute_and_clears` (unit/test_calendar_safety.py)
+- `test_pcal2_a_trade_open_with_no_calendar_for_today_is_paged_once_a_day_while_it_lasts` (unit/test_calendar_safety.py)
+- `test_pcal2_a_trade_open_on_a_calendar_that_does_not_cover_today_is_paged_too` (unit/test_calendar_safety.py)
+- `test_pcal2_no_calendar_with_no_trade_open_is_not_that_page` (unit/test_calendar_safety.py)
+- `test_pcal3_a_held_option_expiring_after_the_calendar_ends_does_not_stop_the_poll` (unit/test_calendar_safety.py)
+- `test_pcal3_an_expiry_the_calendar_cannot_place_is_today_unless_a_later_session_is_held` (unit/test_calendar_safety.py)
+- `test_pcal4_the_calendar_is_fetched_again_once_each_new_york_day_and_a_failed_fetch_keeps_it` (unit/test_calendar_safety.py)
+- `test_pcal5_the_expiry_job_finds_a_session_the_calendar_lacks_and_fails_loudly_with_an_option_held`
+- `test_pcal5_the_expiry_job_times_itself_off_the_earlier_close_the_clock_shows`
+- `test_pcal6_a_close_the_clock_shows_that_is_not_the_calendar_s_pages_and_the_earlier_one_times_the_flatten`
+- `test_pcal6_the_do_not_exercise_sweep_is_timed_off_the_earlier_close_and_names_only_today_s_contracts`
+- `test_pcal6_of_two_closes_shown_on_one_day_the_earlier_is_kept_and_a_close_not_today_is_none`
+- `test_pcal7_a_contradiction_is_not_cleared_after_the_close_while_the_calendar_is_still_wrong`
+- `test_pcal8_a_held_calendar_is_fetched_after_the_protective_work_and_a_first_one_before_it`
+- `test_pcal8_the_calendar_read_has_three_seconds_in_all_and_other_reads_keep_their_own`
+- `test_pcal9_the_expiry_rules_and_the_sweep_give_one_answer_when_the_only_later_session_is_the_last_day`
+- `test_pcal10_no_calendar_since_the_start_is_paged_at_the_first_failed_fetch_and_resolved_by_a_good_one`
+- `test_pcal5_a_calendar_with_no_session_today_is_not_believed_by_the_expiry_job_until_the_clock_is_read`
+- `test_pcal11_a_broker_clock_that_cannot_be_read_never_costs_the_view_or_the_session_end_flatten`
+- `test_pcal12_no_entry_is_accepted_while_the_broker_clock_cannot_be_read_and_exits_still_go`
+- `test_pcal12_the_last_good_reading_of_the_broker_clock_is_good_for_ninety_seconds`
+- `test_pcal12_with_no_reading_of_the_broker_clock_since_the_start_no_entry_is_accepted`
+- `test_pcal12_after_this_host_s_wall_clock_is_set_back_the_broker_clock_is_read_again_within_thirty_seconds`
+- `test_pcal12_a_wall_clock_set_back_is_met_by_the_skew_check_at_the_next_read_and_no_entry_is_accepted`
+- `test_pcal12_a_reading_grows_old_by_the_time_that_really_passed_whatever_the_wall_clock_says`
+- `test_pcal12_an_age_that_reads_as_negative_is_stale_and_the_broker_clock_is_read_at_the_next_poll`
+- `test_pcal12_the_view_of_the_account_grows_old_by_the_time_that_really_passed_whatever_the_wall_clock_says`
+- `test_pcal13_a_start_after_a_close_the_calendar_does_not_have_refuses_entries_at_once_and_flattens_once_confirmed`
+- `test_pcal13_a_shut_reading_contradicts_the_calendar_only_inside_its_session`
+- `test_pcal13_one_shut_reading_inside_the_session_sells_nothing_and_refuses_entries_only_until_an_open_one`
+- `test_pcal13_two_shut_readings_thirty_seconds_apart_flatten`
+- `test_pcal13_a_shut_reading_is_confirmed_only_by_a_later_reading_thirty_seconds_on_by_this_host_s_clock`
+- `test_pcal13_a_do_not_exercise_sweep_done_off_a_shut_capped_close_is_open_again_after_an_open_reading`
+- `test_pcal13_a_jump_of_this_host_s_clock_with_broker_stamps_close_together_confirms_nothing`
+- `test_pcal13_a_sweep_opened_again_by_an_open_reading_has_its_whole_retry_window`
+- `test_pcal13_a_host_clock_that_steps_back_does_not_delay_the_confirmation`
+- `test_pcal12_a_stale_broker_clock_is_among_the_codes_an_engine_and_the_health_document_show`
+- `test_pcal13_a_clock_down_from_before_the_open_until_after_an_unknown_early_close`
+- `test_pcal14_a_later_fetch_with_a_later_close_for_today_does_not_move_the_close`
+- `test_pcal14_a_later_fetch_with_an_earlier_close_for_today_is_learned`
+- `test_pcal14_a_later_fetch_without_today_s_session_keeps_the_close_and_allows_no_entry`
+- `test_pcal14_a_fetch_that_does_not_cover_today_never_replaces_a_calendar_that_does`
+- `test_pcal15_the_clock_read_has_the_calendar_s_three_seconds`
+
+### P-N2 (with no calendar that has a session today, the protective rules take the close from the broker clock; entries stay refused)
+
+- `test_pn2_with_no_calendar_every_trade_is_flat_by_the_broker_clocks_close_minus_10_minutes` (unit/test_broker_close.py)
+- `test_pn2_with_no_calendar_every_option_is_flat_75_minutes_before_the_broker_clocks_close` (unit/test_broker_close.py)
+- `test_pn2_with_no_calendar_the_sweep_instructs_only_the_contracts_dated_today_65_minutes_before_the_clocks_close` (unit/test_broker_close.py)
+- `test_pn2_on_the_clock_s_close_a_contract_dated_before_the_next_open_expires_today` (unit/test_broker_close.py)
+- `test_pn2_a_refused_do_not_exercise_is_a_failed_try_and_only_what_was_refused_is_sent_again` (unit/test_broker_close.py)
+- `test_pn2_a_do_not_exercise_refused_for_the_whole_retry_window_is_paged_as_a_failed_sweep` (unit/test_broker_close.py)
+- `test_pn2_with_no_reading_of_an_open_market_nothing_is_flattened_on_the_clock` (unit/test_broker_close.py)
+- `test_pn2_a_reading_before_the_open_gives_no_close_to_act_on` (unit/test_broker_close.py)
+- `test_pn2_the_expiry_job_answers_ok_once_the_poll_s_own_sweep_has_succeeded_today` (unit/test_broker_close.py)
+- `test_pn2_the_job_s_clock_read_is_made_under_the_gateway_lock` (unit/test_broker_close.py)
+- `test_pn2_a_flatten_waiting_on_an_unknown_halt_state_has_its_last_call_five_minutes_before_the_clock_s_close` (unit/test_broker_close.py)
+- `test_pn2_the_job_s_sweep_with_no_calendar_is_still_a_failed_try` (unit/test_broker_close.py)
+- `test_pn2_the_broker_clocks_close_never_allows_an_entry` (unit/test_broker_close.py)
+- `test_pn2_only_a_reading_of_an_open_market_closing_later_today_gives_a_close_and_it_is_kept_for_the_day` (unit/test_broker_close.py)
+- `test_pn2_a_clock_that_stops_answering_at_15_40_does_not_cancel_the_session_end_flatten` (unit/test_broker_close.py)
+- `test_pn2_with_no_reading_of_an_open_market_nothing_is_flattened_on_the_clock` (unit/test_broker_close.py)
+- `test_pn2_a_calendar_with_today_s_session_is_never_replaced_by_the_clock_and_a_calendar_that_answers_ends_it` (unit/test_broker_close.py)
+- `test_pn2_the_swept_mark_is_written_whole_or_not_at_all` (unit/test_broker_close.py)
+- `test_pn2_a_sweep_done_off_a_close_only_shut_readings_gave_is_not_marked_as_the_day_s` (unit/test_broker_close.py)
+
+### P-FRZ (the do-not-exercise retry window and the entitlement window run on the monotonic clock)
+
+- `test_frz_a_failed_sweep_is_paged_two_minutes_after_its_first_try_wherever_the_wall_clock_is_set` (unit/test_pre_freeze.py)
+- `test_frz_a_sweep_begun_is_tried_again_and_sent_after_the_wall_clock_is_set_back_before_its_time` (unit/test_pre_freeze.py)
+- `test_frz_a_time_since_the_first_try_that_reads_as_negative_ends_the_tries_and_pages` (unit/test_pre_freeze.py)
+- `test_frz_before_its_time_no_sweep_is_begun_whatever_the_monotonic_clock_reads` (unit/test_pre_freeze.py)
+- `test_frz_failed_entitlement_reads_turn_entries_off_ninety_seconds_on_wherever_the_wall_clock_is_set` (unit/test_pre_freeze.py)
+- `test_frz_a_time_since_the_first_failed_entitlement_read_that_reads_as_negative_turns_entries_off` (unit/test_pre_freeze.py)
+- `test_frz_with_the_lease_store_down_an_exit_goes_while_the_gateway_s_own_lease_runs_and_is_refused_after` (unit/test_pre_freeze.py)
+- `test_frz_a_lease_the_store_refuses_ends_this_gateway_s_own_at_once` (unit/test_pre_freeze.py)
+- `test_frz_entries_stay_off_while_the_lease_store_cannot_be_reached` (unit/test_pre_freeze.py)
+- `test_frz_the_end_of_a_stop_move_answered_deferred_is_read_on_its_intent` (unit/test_pre_freeze.py)
+- `test_frz_a_stop_move_that_still_waits_shows_its_level_on_its_intent` (unit/test_pre_freeze.py)
+- `test_frz_a_stop_move_that_waits_is_paged_as_a_warning_and_every_other_page_as_urgent` (unit/test_pre_freeze.py)
+- `test_frz_a_page_the_manager_ends_is_resolved_through_the_gateway` (unit/test_pre_freeze.py)
+
+### P-PAGE (each failure in the matrix ends in a page: one while it lasts, resolved when it ends)
+
+- `test_chaos_pages_a_429_storm_on_the_stop_is_paged_once_an_episode_and_resolved_each_time` (chaos/test_chaos_pages.py)
+- `test_chaos_pages_a_stop_refused_by_the_local_budget_poll_after_poll_is_paged_once` (chaos/test_chaos_pages.py)
+- `test_chaos_pages_a_second_episode_of_rate_limited_stops_is_paged_again_and_each_is_resolved` (chaos/test_chaos_pages.py)
+- `test_chaos_pages_the_rate_limit_page_is_resolved_three_polls_after_the_stop_rests_or_the_trade_closes` (chaos/test_chaos_pages.py)
+- `test_chaos_pages_rate_limited_stops_of_several_trades_at_once_are_one_page` (chaos/test_chaos_pages.py)
+- `test_chaos_pages_polls_that_cannot_send_the_stop_neither_resolve_nor_repeat_the_rate_limit_page` (chaos/test_chaos_pages.py)
+- `test_chaos_pages_a_lease_lost_twice_in_a_day_is_paged_twice_and_resolved_each_time` (chaos/test_chaos_pages.py)
+- `test_chaos_pages_an_armed_restart_with_nothing_open_restores_the_arming_with_no_page` (chaos/test_chaos_pages.py)
+- `test_chaos_pages_a_restored_arming_still_refused_at_the_second_poll_is_paged_once` (chaos/test_chaos_pages.py)
+- `test_chaos_pages_a_restored_arming_refused_for_more_than_the_reconcile_is_paged_at_the_first_poll` (chaos/test_chaos_pages.py)
+- `test_chaos_pages_a_restart_whose_first_view_fails_pages_the_refusal_once_and_not_again_for_the_reconcile` (chaos/test_chaos_pages.py)
+- `test_chaos_pages_a_send_whose_answer_is_lost_is_paged_once_while_unknown_and_resolved_when_found` (chaos/test_chaos_pages.py)
+- `test_chaos_pages_an_order_the_broker_answered_for_is_never_paged_as_unknown` (chaos/test_chaos_pages.py)
+- `test_chaos_pages_the_trade_stream_down_for_five_minutes_is_paged_once_and_resolved_when_it_is_back` (chaos/test_chaos_pages.py)
+- `test_chaos_pages_a_stream_that_comes_back_inside_five_minutes_is_not_paged_and_the_count_starts_again` (chaos/test_chaos_pages.py)
+- `test_chaos_pages_a_wall_clock_set_back_does_not_put_the_stream_page_off` (chaos/test_chaos_pages.py)
+- `test_chaos_pages_a_calendar_source_unreachable_from_the_start_is_paged_once_and_resolved_when_reached` (chaos/test_chaos_pages.py)
+- `test_chaos_pages_a_calendar_source_unreachable_at_the_daily_fetch_is_paged_once_and_resolved_when_reached` (chaos/test_chaos_pages.py)
+- `test_chaos_pages_an_arming_source_that_cannot_be_reached_is_paged_once_and_entries_are_off` (chaos/test_chaos_pages.py)
+- `test_chaos_pages_a_lease_store_that_is_down_is_paged_once_and_the_position_keeps_its_stop` (chaos/test_chaos_pages.py)
+- `test_chaos_pages_clock_skew_of_two_seconds_is_let_be_and_just_over_disarms_with_one_page` (chaos/test_chaos_pages.py)
+- `test_chaos_pages_a_crash_between_the_outbox_write_and_the_send_is_paged_as_unknown_until_it_is_settled` (chaos/test_chaos_pages.py)
+- `test_chaos_pages_a_start_that_finds_a_position_open_is_paged_once_and_the_position_keeps_its_stop` (chaos/test_chaos_pages.py)
+- `test_chaos_pages_a_start_with_nothing_open_is_not_paged_as_a_restart_with_trades` (chaos/test_chaos_pages.py)
+- `test_chaos_pages_a_lease_store_down_with_a_position_open_and_no_arming_is_paged_too` (chaos/test_chaos_pages.py)
+- `test_chaos_pages_a_lease_store_down_with_no_arming_and_nothing_open_is_not_paged` (chaos/test_chaos_pages.py)
+- `test_chaos_pages_a_time_since_the_stream_went_down_that_reads_as_negative_is_paged` (chaos/test_chaos_pages.py)
+- `test_chaos_pages_a_lease_renewal_that_fails_every_other_poll_is_one_page_and_no_resolve` (chaos/test_chaos_pages.py)
+- `test_chaos_pages_rate_limited_stops_that_come_and_go_every_other_poll_are_one_page` (chaos/test_chaos_pages.py)
+- `test_chaos_pages_a_lease_lost_again_within_thirty_minutes_is_paged_only_once_it_has_lasted_thirty_seconds` (chaos/test_chaos_pages.py)
+- `test_chaos_pages_rate_limited_stops_back_within_thirty_minutes_are_paged_only_once_they_have_lasted_a_minute` (chaos/test_chaos_pages.py)
+- `test_chaos_pages_a_lease_lost_thirty_minutes_after_the_last_was_resolved_is_paged_at_once` (chaos/test_chaos_pages.py)
+- `test_chaos_pages_a_condition_that_is_not_damped_is_resolved_at_the_first_poll_without_it` (chaos/test_chaos_pages.py)
+- `test_chaos_pages_a_lost_lease_is_not_called_cleared_when_the_arming_ends_with_nothing_open` (chaos/test_chaos_pages.py)
+- `test_chaos_pages_a_lost_lease_stays_paged_when_the_arming_ends_with_a_trade_open` (chaos/test_chaos_pages.py)
+- `test_chaos_pages_a_lost_lease_is_cleared_by_a_renewal_after_the_arming_ended` (chaos/test_chaos_pages.py)
+- `test_chaos_pages_the_end_of_a_page_reads_cleared_or_no_longer_applies` (chaos/test_chaos_pages.py)
 
 ## Mutation survivors (run 47608762640, 62 %)
 

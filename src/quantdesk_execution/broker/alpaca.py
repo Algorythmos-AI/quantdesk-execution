@@ -49,6 +49,9 @@ from quantdesk_execution.types import (
 )
 
 TIMEOUT: Final = httpx.Timeout(10.0, connect=3.05)
+# P-CAL: the calendar is fetched from the poll, under the gateway lock. Its answer is small and is only ever a
+# refresh or a retry, so it gets 3 s in all (1 to connect, 2 to answer) and never holds a submit or a flatten longer.
+CALENDAR_TIMEOUT: Final = httpx.Timeout(2.0, connect=1.0)
 BACKOFF_MAX_S: Final = 60.0
 PAGE: Final = 500
 ACTIVITY_PAGE: Final = 100
@@ -143,6 +146,14 @@ def parse_position(p: Mapping[str, Any]) -> Position:
     )
 
 
+def place_pool(req: OrderRequest) -> Pool:
+    """The budget window an order's send is counted in: a buy is routine; a sell is protective, and a stop says so,
+    because the last call a trade holds is kept for its stop (broker/budget.py)."""
+    if req.side == "buy":
+        return "routine"
+    return "stop" if req.type in ("stop", "stop_limit") else "sell"
+
+
 def order_body(req: OrderRequest) -> dict[str, Any]:
     """The JSON body for POST /v2/orders. Prices are put on the tick grid in the safe direction (see ticks)."""
 
@@ -222,7 +233,13 @@ class AlpacaBroker:
         return max((now - since for since in self._down_since.values()), default=0.0)
 
     def _read(
-        self, path: str, params: Mapping[str, Any] | None = None, *, none_on_404: bool = False, pool: Pool = "routine"
+        self,
+        path: str,
+        params: Mapping[str, Any] | None = None,
+        *,
+        none_on_404: bool = False,
+        pool: Pool = "routine",
+        timeout: httpx.Timeout = TIMEOUT,
     ) -> Any:
         """One attempt. A transport error or a 5xx starts a per-endpoint exponential back-off (2 s doubling to 60 s,
         stack-run D5): until it ends, reads of that endpoint fail at once without opening a connection. Every attempt,
@@ -236,7 +253,7 @@ class AlpacaBroker:
         except BudgetExhausted as e:
             raise TransportError("RATE_BUDGET") from e
         try:
-            r = self._c.get(path, params=dict(params or {}))
+            r = self._c.get(path, params=dict(params or {}), timeout=timeout)
         except httpx.HTTPError as e:
             self._failed(ep)
             raise TransportError(e.__class__.__name__) from e
@@ -297,7 +314,7 @@ class AlpacaBroker:
         )
 
     def clock(self) -> BrokerClock:
-        c = self._read("/v2/clock")
+        c = self._read("/v2/clock", timeout=CALENDAR_TIMEOUT)  # read inside the poll: it cannot hold it for long
         ts, no, nc = (
             _ts(c.get(k)) if isinstance(c, Mapping) else None for k in ("timestamp", "next_open", "next_close")
         )
@@ -332,15 +349,21 @@ class AlpacaBroker:
     def orders_since(self, after: dt.datetime) -> list[BrokerOrder]:
         return self._paged_orders({"status": "all", "after": after.astimezone(dt.UTC).isoformat()})
 
-    def get_by_client_id(self, client_order_id: str) -> BrokerOrder | None:
+    def get_by_client_id(self, client_order_id: str, *, priority: bool = False) -> BrokerOrder | None:
         o = self._read(
-            "/v2/orders:by_client_order_id", {"client_order_id": client_order_id}, none_on_404=True, pool="lookup"
+            "/v2/orders:by_client_order_id",
+            {"client_order_id": client_order_id},
+            none_on_404=True,
+            pool="priority" if priority else "lookup",
         )
         return None if o is None else parse_order(o)
 
-    def get(self, broker_order_id: str) -> BrokerOrder | None:
+    def get(self, broker_order_id: str, *, priority: bool = False) -> BrokerOrder | None:
         o = self._read(
-            f"/v2/orders/{quote(broker_order_id, safe='')}", {"nested": "true"}, none_on_404=True, pool="lookup"
+            f"/v2/orders/{quote(broker_order_id, safe='')}",
+            {"nested": "true"},
+            none_on_404=True,
+            pool="priority" if priority else "lookup",
         )
         return None if o is None else parse_order(o)
 
@@ -416,8 +439,8 @@ class AlpacaBroker:
         return None if p is None else parse_position(p)
 
     def calendar(self, start: dt.date, end: dt.date) -> list[dict[str, str]]:
-        raw = self._read("/v2/calendar", {"start": start.isoformat(), "end": end.isoformat()})
-        if not isinstance(raw, list):
+        raw = self._read("/v2/calendar", {"start": start.isoformat(), "end": end.isoformat()}, timeout=CALENDAR_TIMEOUT)
+        if not isinstance(raw, list) or not raw:  # no 56-day span is without a session: an empty answer is not one
             raise TransportError("BAD_CALENDAR")
         out = []
         for r in raw:
@@ -443,7 +466,7 @@ class AlpacaBroker:
         return r
 
     def place(self, req: OrderRequest) -> BrokerOrder:
-        r = self._send("POST", "/v2/orders", order_body(req), "routine" if req.side == "buy" else "protect")
+        r = self._send("POST", "/v2/orders", order_body(req), place_pool(req))
         if r.status_code < 300:
             try:
                 return parse_order(r.json())
@@ -459,8 +482,9 @@ class AlpacaBroker:
             raise BrokerRejected(r.status_code, msg)
         raise TransportError(f"HTTP {r.status_code}")
 
-    def cancel(self, broker_order_id: str) -> None:
-        r = self._send("DELETE", f"/v2/orders/{quote(broker_order_id, safe='')}")
+    def cancel(self, broker_order_id: str, *, protective: bool = True) -> None:
+        pool: Pool = "cancel" if protective else "entry_cancel"
+        r = self._send("DELETE", f"/v2/orders/{quote(broker_order_id, safe='')}", pool=pool)
         if r.status_code < 300 or r.status_code in (404, 422):  # 422: no longer cancelable (already terminal)
             return
         if r.status_code == 429:

@@ -1349,7 +1349,7 @@ class _LosingAlerts:
         return True
 
 
-@pytest.mark.parametrize("after", ["feed_page", "resolve"])
+@pytest.mark.parametrize("after", ["feed_page", "resolve", "lapsed"])
 def test_o2_a_lost_page_still_turns_entries_off_when_another_page_was_fired_after_it(
     tmp_path: Path, after: str
 ) -> None:
@@ -1364,9 +1364,11 @@ def test_o2_a_lost_page_still_turns_entries_off_when_another_page_was_fired_afte
     _until(lambda: pager.lost == 1)
     if after == "feed_page":
         pages.page("ORDER_EVENTS_REFUSED")  # the next call into the pager is handed the loss, once
-    else:
+    elif after == "resolve":
         pages.resolve("STOP_MISSING")  # never raises into the gateway
-    assert lines[-1] == ("page_lost", {"code": "STOP_MISSING" if after == "resolve" else "ORDER_EVENTS_REFUSED"})
+    else:
+        pages.lapsed("STOP_MISSING")  # nor does the end of a condition that no longer applies
+    assert lines[-1] == ("page_lost", {"code": "ORDER_EVENTS_REFUSED" if after == "feed_page" else "STOP_MISSING"})
     pager.check()  # the pager itself no longer holds it: only `pages` can still tell the gateway
     res = r.submit(r.intent())
     assert res.status == "refused" and res.codes[0] == "PAGE_LOST"  # the entry gate hears of it
@@ -1404,6 +1406,38 @@ def test_o2_pages_without_a_pager_only_log_and_with_one_fire_and_resolve_under_t
         ("resolve", "k-STOP_MISSING", "QD execution", "execution: stop_missing cleared"),
         ("check",),
     ]
+
+
+def test_o2_pages_say_a_lapsed_end_and_a_held_page_and_send_warnings_at_three_feed_pages_at_four() -> None:
+    lines: list[tuple[str, dict[str, Any]]] = []
+    none = runtime.Pages(None, lambda code: "k-" + code, lambda e, **f: lines.append((e, f)))
+    none.lapsed("LEASE_LOST")
+    none.held("LEASE_LOST")
+    assert lines == [("lapsed", {"code": "LEASE_LOST"}), ("page_held", {"code": "LEASE_LOST"})]
+    calls: list[tuple[Any, ...]] = []
+
+    class P:
+        def fire(self, *a: Any) -> None:
+            calls.append(("fire", *a))
+
+        def resolve(self, *a: Any) -> None:
+            calls.append(("resolve", *a))
+
+    lines.clear()
+    pages = runtime.Pages(P(), lambda code: "k-" + code, lambda e, **f: lines.append((e, f)))  # type: ignore[arg-type]
+    pages.page("STOP_UNDERSIZED_T1")
+    pages.page("ORDER_EVENTS_UNDELIVERED")
+    pages.page("LEASE_LOST")
+    pages.held("LEASE_LOST")
+    pages.lapsed("LEASE_LOST")
+    assert calls == [
+        ("fire", "k-STOP_UNDERSIZED_T1", "QD execution", "execution: stop_undersized_t1", 3),
+        ("fire", "k-ORDER_EVENTS_UNDELIVERED", "QD execution", "execution: order_events_undelivered", 4),
+        ("fire", "k-LEASE_LOST", "QD execution", "execution: lease_lost", 5),
+        ("resolve", "k-LEASE_LOST", "QD execution", "execution: lease_lost no longer applies"),
+    ]
+    assert ("page_held", {"code": "LEASE_LOST"}) in lines and ("lapsed", {"code": "LEASE_LOST"}) in lines
+    assert all(runtime.page_priority(c) == 4 for c in FEED_PAGES)
 
 
 def test_o2_a_post_to_the_api_is_the_canonical_body_signed_as_sent_at_the_document_s_path() -> None:

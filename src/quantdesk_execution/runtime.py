@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import logging
+import re
 import sys
 from collections.abc import Callable
 from typing import Any
@@ -18,7 +19,8 @@ from quantdesk_execution import __version__
 from quantdesk_execution.api_client import ApiClient
 from quantdesk_execution.broker.alpaca import AlpacaBroker
 from quantdesk_execution.config import ExecutionSecrets, Settings
-from quantdesk_execution.gateway import Gateway, page_priority
+from quantdesk_execution.gateway import FEED_PAGES, Gateway
+from quantdesk_execution.gateway import page_priority as feed_priority
 from quantdesk_execution.lease.lease import Lease, PostgresLeaseStore
 from quantdesk_execution.oms.manager import OMS
 from quantdesk_execution.oms.sender import Sender
@@ -39,6 +41,24 @@ def page_key(code: str, now: dt.datetime) -> str:
     """E2: keyed by the New York date, so a condition that persists pages again each session, and a fresh fault after
     a restart next week is never silenced by an old latch on the /data volume."""
     return f"{code.lower()}:{now.astimezone(ET).date().isoformat()}"
+
+
+WARN_PAGES: frozenset[str] = frozenset({"STOP_MOVE_WAITING", "STOP_UNDERSIZED"})
+
+
+def page_priority(code: str) -> int:
+    """5 (urgent) for every page but the warnings (3), which no entry waits on, and the pages about the order-event
+    feed to the api (4, `gateway.page_priority`), which must never turn entries off. A page about one trade carries
+    the trade's number after its code."""
+    if code in FEED_PAGES:
+        return feed_priority(code)
+    return 3 if re.sub(r"_T\d+$", "", code) in WARN_PAGES else 5
+
+
+def resolve_text(code: str, *, lapsed: bool = False) -> str:
+    """What the owner reads when a paged condition ends: it cleared, or (a lost lease with no arming and nothing
+    open any more) it no longer applies though it did not clear."""
+    return f"execution: {code.lower()} {'no longer applies' if lapsed else 'cleared'}"
 
 
 def utcnow() -> dt.datetime:
@@ -67,7 +87,7 @@ class BrokerMarket:
 
 
 def fire(pager: Pager, key: str, code: str) -> None:
-    """One page of the gateway: priority 5, except the pages about the order-event feed (`gateway.FEED_PAGES`)."""
+    """One page of the gateway, at its `page_priority`: 5, except the warnings (3) and the feed pages (4)."""
     pager.fire(key, "QD execution", f"execution: {code.lower()}", page_priority(code))
 
 
@@ -96,9 +116,22 @@ class Pages:
         self.log("resolved", code=code)
         if self.pager is not None:
             try:
-                self.pager.resolve(self.key(code), "QD execution", f"execution: {code.lower()} cleared")
+                self.pager.resolve(self.key(code), "QD execution", resolve_text(code))
             except Exception as e:  # noqa: BLE001 — PageLostError, of an earlier page
                 self._keep(e, code)
+
+    def lapsed(self, code: str) -> None:
+        """A paged condition that no longer applies though it did not clear (`resolve_text`, lapsed)."""
+        self.log("lapsed", code=code)
+        if self.pager is not None:
+            try:
+                self.pager.resolve(self.key(code), "QD execution", resolve_text(code, lapsed=True))
+            except Exception as e:  # noqa: BLE001 — PageLostError, of an earlier page
+                self._keep(e, code)
+
+    def held(self, code: str) -> None:
+        """A DAMPED condition held back (`Gateway._repage`): logged only."""
+        self.log("page_held", code=code)
 
     def _keep(self, e: Exception, code: str) -> None:
         self._lost = e
@@ -167,6 +200,8 @@ def build(
         arm_source=lambda: api.arm_record(settings.account_ref),
         report_disarm=api.report_disarm,
         resolve=pages.resolve,
+        lapsed=pages.lapsed,
+        held=pages.held,
         controls=api.close_deliveries,
         pager_check=pages.check if pager is not None else None,
         arrival=md.arrival,
