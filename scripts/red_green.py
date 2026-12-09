@@ -6865,8 +6865,8 @@ BREAKS += [
         "oms/manager.py",
         "a resize whose cancel was not taken keeps its calls held",
         (
-            "                if not had:\n                    self.s.release(t.trade_id)\n                return\n            self._resize_wait.pop",
-            "                return\n            self._resize_wait.pop",
+            "                if not had:\n                    self.s.release(t.trade_id)\n                return\n            ok, o = self.s.confirm_terminal(cur.id",
+            "                return\n            ok, o = self.s.confirm_terminal(cur.id",
         ),
     ),
     b(
@@ -7017,6 +7017,106 @@ BREAKS += [
         (
             '    return 3 if re.sub(r"_T\\d+$", "", code) in WARN_PAGES else 5\n',
             "    return 3\n",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_stop_for_fewer_lots_than_held_is_resized_again_within_fifteen_seconds",
+        "oms/manager.py",
+        "a stop for fewer lots than held waits up to a minute for its resize",
+        (
+            "RESIZE_SHORT_MAX_S if short else MOVE_BACKOFF_MAX_S)",
+            "MOVE_BACKOFF_MAX_S)",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_stop_for_more_lots_than_held_waits_up_to_a_minute_between_resizes",
+        "oms/manager.py",
+        "every wrong-size stop is resized within fifteen seconds",
+        (
+            "RESIZE_SHORT_MAX_S if short else MOVE_BACKOFF_MAX_S)",
+            "RESIZE_SHORT_MAX_S)",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_stop_for_more_lots_than_held_waits_up_to_a_minute_between_resizes",
+        "oms/manager.py",
+        "a stop for more lots than held is taken as one for fewer",
+        (
+            "short=cur.remaining < target)",
+            "short=True)",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_the_wait_of_a_resize_starts_again_once_the_stop_is_read_at_the_right_size",
+        "oms/manager.py",
+        "the tries of a resize are kept when the stop reads at the right size",
+        (
+            "            self._resized(t)\n            if not self._cancel_asked(cur.id):\n",
+            "            if not self._cancel_asked(cur.id):\n",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_stop_for_fewer_lots_than_held_that_waits_is_paged_once_and_resolved_when_it_is_resized",
+        "oms/manager.py",
+        "a stop for fewer lots than held that waits is not paged",
+        (
+            "        if short and t.trade_id not in self._undersized:\n",
+            "        if False:\n",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_stop_for_fewer_lots_than_held_that_waits_is_paged_once_and_resolved_when_it_is_resized",
+        "oms/manager.py",
+        "it is paged at every try",
+        (
+            "        if short and t.trade_id not in self._undersized:\n",
+            "        if short:\n",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_stop_for_fewer_lots_than_held_that_waits_is_paged_once_and_resolved_when_it_is_resized",
+        "oms/manager.py",
+        "its page is not resolved when the stop is the right size again",
+        (
+            '                self.resolve(f"STOP_UNDERSIZED_T{t.page_no}")\n',
+            "                pass\n",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_trade_closed_while_its_short_stop_waited_has_that_page_resolved",
+        "oms/manager.py",
+        "a close leaves the page of its short stop open",
+        (
+            '        self._resized(t)\n        if t.state != "closed":',
+            '        self._resize_wait.pop(t.trade_id, None)\n        if t.state != "closed":',
+        ),
+    ),
+    b(
+        "P-FRZ",
+        "unit/test_pre_freeze.py::test_frz_a_stop_move_that_waits_is_paged_as_a_warning_and_every_other_page_as_urgent[STOP_UNDERSIZED_T1-3]",
+        "runtime.py",
+        "a short stop that waits is paged as urgent",
+        (
+            'frozenset({"STOP_MOVE_WAITING", "STOP_UNDERSIZED"})',
+            'frozenset({"STOP_MOVE_WAITING"})',
+        ),
+    ),
+    b(
+        "P-FRZ",
+        "unit/test_pre_freeze.py::test_frz_a_page_the_manager_ends_is_resolved_through_the_gateway",
+        "gateway.py",
+        "the manager's resolve is not wired to the gateway's",
+        (
+            "        oms.resolve = self._resolve_page\n",
+            "        pass\n",
         ),
     ),
 ]

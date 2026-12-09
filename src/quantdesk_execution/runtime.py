@@ -41,7 +41,7 @@ def page_key(code: str, now: dt.datetime) -> str:
     return f"{code.lower()}:{now.astimezone(ET).date().isoformat()}"
 
 
-WARN_PAGES: frozenset[str] = frozenset({"STOP_MOVE_WAITING"})
+WARN_PAGES: frozenset[str] = frozenset({"STOP_MOVE_WAITING", "STOP_UNDERSIZED"})
 
 
 def page_priority(code: str) -> int:

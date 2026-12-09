@@ -297,7 +297,13 @@ def test_frz_a_stop_move_that_still_waits_shows_its_level_on_its_intent(tmp_path
 
 @pytest.mark.parametrize(
     ("code", "priority"),
-    [("STOP_MOVE_WAITING", 3), ("STOP_MOVE_WAITING_T12", 3), ("PROTECT_MISSING_T1", 5), ("LEASE_LOST", 5)],
+    [
+        ("STOP_MOVE_WAITING", 3),
+        ("STOP_MOVE_WAITING_T12", 3),
+        ("STOP_UNDERSIZED_T1", 3),
+        ("PROTECT_MISSING_T1", 5),
+        ("LEASE_LOST", 5),
+    ],
 )
 def test_frz_a_stop_move_that_waits_is_paged_as_a_warning_and_every_other_page_as_urgent(
     code: str, priority: int
@@ -305,3 +311,13 @@ def test_frz_a_stop_move_that_waits_is_paged_as_a_warning_and_every_other_page_a
     from quantdesk_execution.runtime import page_priority
 
     assert page_priority(code) == priority
+
+
+def test_frz_a_page_the_manager_ends_is_resolved_through_the_gateway(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    out: list[str] = []
+    assert r.oms.resolve is not None
+    r.oms.resolve("STOP_UNDERSIZED_T1")  # no resolver wired: nothing to tell, and no error
+    r.gw.resolve = out.append
+    r.oms.resolve("STOP_UNDERSIZED_T1")
+    assert out == ["STOP_UNDERSIZED_T1"]

@@ -240,6 +240,7 @@ class Gateway:
         self.resolve = resolve
         oms.opening_minute = self.in_opening_minute  # E7: wired here, so every gateway (and every test) has it
         oms.session_close = self._close_at
+        oms.resolve = self._resolve_page
         j_on_fail = journal._on_failure
         if j_on_fail is None:
             journal._on_failure = lambda why: self.disarm(DisarmReason.JOURNAL_FAILURE)
@@ -262,6 +263,11 @@ class Gateway:
                 self._journal_arm, self._journal_disarms = canonical_json(body), {}
             elif r.get("schema") == "quantdesk/control@1" and r.get("type") == "disarm" and self._journal_arm:
                 self._journal_disarms[str(r["reason_code"])] = str(r["ts"])
+
+    def _resolve_page(self, code: str) -> None:
+        """A page of the manager's that is a condition has ended (a trade's stop is the right size again)."""
+        if self.resolve is not None:
+            self.resolve(code)
 
     def _page_once(self, code: str) -> None:
         """An event page: once per code per New York day (the pager's key carries the date, so the owner hears

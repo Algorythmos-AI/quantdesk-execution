@@ -252,6 +252,11 @@ G1-G15) and of the re-review has at least one named test. Each named test was sh
 - `test_pbud_a_remembered_stop_move_reads_and_cancels_nothing_while_another_writer_has_the_lease` (unit/test_budget_floor.py)
 - `test_pbud_a_resize_whose_stop_cancel_the_broker_does_not_take_is_not_followed_by_confirmation_reads` (unit/test_budget_floor.py)
 - `test_pbud_a_kill_flatten_goes_out_at_any_poll_of_a_minute_of_refused_resize_cancels` (unit/test_budget_floor.py)
+- `test_pbud_a_stop_for_fewer_lots_than_held_is_resized_again_within_fifteen_seconds` (unit/test_budget_floor.py)
+- `test_pbud_a_stop_for_more_lots_than_held_waits_up_to_a_minute_between_resizes` (unit/test_budget_floor.py)
+- `test_pbud_the_wait_of_a_resize_starts_again_once_the_stop_is_read_at_the_right_size` (unit/test_budget_floor.py)
+- `test_pbud_a_stop_for_fewer_lots_than_held_that_waits_is_paged_once_and_resolved_when_it_is_resized` (unit/test_budget_floor.py)
+- `test_pbud_a_trade_closed_while_its_short_stop_waited_has_that_page_resolved` (unit/test_budget_floor.py)
 - `test_pbud_a_remembered_stop_move_that_waits_for_the_budget_is_noted_every_five_minutes` (unit/test_budget_floor.py)
 - `test_pbud_a_remembered_stop_move_that_has_waited_over_ten_minutes_is_paged_once` (unit/test_budget_floor.py)
 - `test_pbud_a_remembered_stop_move_is_not_paged_as_waiting_while_its_trade_is_not_open` (unit/test_budget_floor.py)
@@ -825,6 +830,7 @@ unit/test_rereview.py unless noted; E4, E8, E13 and E14 also in unit/test_review
 - `test_frz_the_end_of_a_stop_move_answered_deferred_is_read_on_its_intent` (unit/test_pre_freeze.py)
 - `test_frz_a_stop_move_that_still_waits_shows_its_level_on_its_intent` (unit/test_pre_freeze.py)
 - `test_frz_a_stop_move_that_waits_is_paged_as_a_warning_and_every_other_page_as_urgent` (unit/test_pre_freeze.py)
+- `test_frz_a_page_the_manager_ends_is_resolved_through_the_gateway` (unit/test_pre_freeze.py)
 
 ## Mutation survivors (run 47608762640, 62 %)
 

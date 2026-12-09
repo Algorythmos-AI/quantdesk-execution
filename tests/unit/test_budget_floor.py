@@ -2020,7 +2020,7 @@ def test_pbud_a_kill_flatten_goes_out_at_any_poll_of_a_minute_of_refused_resize_
         n = len(log)
         for _ in range(k):
             _sync(r, t)
-        assert len(asked) <= 4 and [x for x in log[n:] if x[0] == "get"] == [], (k, len(asked), log[n:])
+        assert len(asked) <= 5 and [x for x in log[n:] if x[0] == "get"] == [], (k, len(asked), log[n:])
         assert bud.room(EXIT_CALLS, protective=True), k
         mend()
         r.fill_sells_when_sleeping("ABC")
@@ -2104,3 +2104,86 @@ def test_pbud_a_trade_file_with_a_remembered_level_and_no_start_of_its_wait_coun
     assert _waits_for_room(r, t, bud, 900.0)[1] == 0 and t.stop_move_since == to_utc_iso(r.clock())
     assert _waits_for_room(r, t, bud, 600.0)[1] == 0
     assert _waits_for_room(r, t, bud, 1.0)[1] == 1
+
+
+def _resize_tries(r: Rig, t: Trade, asked: list[str], polls: int = 60) -> list[int]:
+    """The polls (a second apart) at which the resize's cancel was asked."""
+    at = []
+    for k in range(polls):
+        before = len(asked)
+        _sync(r, t)
+        if len(asked) > before:
+            at.append(k)
+    return at
+
+
+def test_pbud_a_stop_for_fewer_lots_than_held_is_resized_again_within_fifteen_seconds(tmp_path: Path) -> None:
+    """The stop covers 6 of 10 lots and the broker answers its cancel 429: the resize is tried at 0, 5 and 15 s,
+    then every 15 s (the lots without a stop do not wait a minute)."""
+    r, t, _bud, _log = _short_stop(tmp_path)
+    asked, _mend = _refuse_cancels(r)
+    assert _resize_tries(r, t, asked) == [0, 5, 15, 30, 45]
+
+
+def test_pbud_a_stop_for_more_lots_than_held_waits_up_to_a_minute_between_resizes(tmp_path: Path) -> None:
+    r, t, _bud, _log = _short_stop(tmp_path)
+    (stop,) = r.b.resting_stops("ABC")
+    stop.qty = 14
+    asked, _mend = _refuse_cancels(r)
+    r.oms.resolve = lambda code: None
+    assert _resize_tries(r, t, asked, 120) == [0, 5, 15, 35, 75]
+    assert r.pages.count("STOP_UNDERSIZED") == 0  # every lot is under a stop
+
+
+def test_pbud_the_wait_of_a_resize_starts_again_once_the_stop_is_read_at_the_right_size(tmp_path: Path) -> None:
+    r, t, _bud, _log = _short_stop(tmp_path)
+    asked, mend = _refuse_cancels(r)
+    assert _resize_tries(r, t, asked, 20) == [0, 5, 15]
+    mend()
+    _sync(r, t, wait=61.0)
+    _sync(r, t)
+    assert _under_a_stop(r, t) == 10 and t.trade_id not in r.oms._resize_wait
+    (stop,) = r.b.resting_stops("ABC")
+    stop.qty = 6
+    asked, _mend = _refuse_cancels(r)
+    assert _resize_tries(r, t, asked, 10) == [0, 5]  # five seconds again, not thirty
+
+
+def test_pbud_a_stop_for_fewer_lots_than_held_that_waits_is_paged_once_and_resolved_when_it_is_resized(
+    tmp_path: Path,
+) -> None:
+    """While the resize of a stop that covers fewer lots than held waits, STOP_UNDERSIZED is paged under the
+    trade's number: once however many tries, resolved by the poll that reads the stop at the right size, and paged
+    again by a later episode."""
+    r, t, _bud, _log = _short_stop(tmp_path)
+    resolved: list[str] = []
+    r.oms.resolve = resolved.append
+    for episode in (1, 2):
+        asked, mend = _refuse_cancels(r)
+        _resize_tries(r, t, asked)
+        assert r.pages.count("STOP_UNDERSIZED") == episode and len(resolved) == episode - 1
+        assert "STOP_UNDERSIZED_T1" in r.pages
+        mend()
+        _sync(r, t, wait=61.0)
+        assert _under_a_stop(r, t) == 10 and len(resolved) == episode - 1
+        _sync(r, t)
+        assert resolved == ["STOP_UNDERSIZED_T1"] * episode
+        _sync(r, t)
+        assert len(resolved) == episode
+        (stop,) = r.b.resting_stops("ABC")
+        stop.qty = 6
+
+
+def test_pbud_a_trade_closed_while_its_short_stop_waited_has_that_page_resolved(tmp_path: Path) -> None:
+    r, t, _bud, _log = _short_stop(tmp_path)
+    resolved: list[str] = []
+    r.oms.resolve = resolved.append
+    asked, mend = _refuse_cancels(r)
+    _resize_tries(r, t, asked, 3)
+    mend()
+    r.fill_sells_when_sleeping("ABC")
+    positions, open_orders = _RAW[id(r)]
+    pos, oo = {p.symbol: p for p in positions()}, open_orders()
+    r.oms.s.snapshot(oo)
+    assert r.oms.flatten_isolated(t, "KILL_3", pos, oo) is True and t.state == "closed"
+    assert resolved == ["STOP_UNDERSIZED_T1"]
