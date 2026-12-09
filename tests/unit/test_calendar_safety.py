@@ -789,7 +789,8 @@ def test_pcal13_two_shut_readings_thirty_seconds_apart_flatten(tmp_path: Path) -
 
 
 @pytest.mark.parametrize(
-    ("host_s", "stamp_s", "confirmed"), [(30, 30, True), (29, 29, False), (30, 0, False), (31, 2, False)]
+    ("host_s", "stamp_s", "confirmed"),
+    [(30, 30, True), (29, 29, False), (30, 0, False), (31, 2, False), (2, 31, False)],
 )
 def test_pcal13_a_shut_reading_is_confirmed_only_by_a_later_reading_thirty_seconds_on_by_this_host_s_clock(
     tmp_path: Path, host_s: int, stamp_s: int, confirmed: bool
@@ -801,7 +802,7 @@ def test_pcal13_a_shut_reading_is_confirmed_only_by_a_later_reading_thirty_secon
     r.clock.sleep(host_s)
     r.gw._note_clock(BrokerClock(t0 + dt.timedelta(seconds=stamp_s), *SHUT))  # stamp_s 0: the same answer again
     assert r.gw._close_at() == (t0 if confirmed else at(TUE, "16:00"))
-    r.clock.sleep(10)
+    r.clock.sleep(max(10, 30 - host_s))
     r.gw._note_clock(BrokerClock(r.clock.t, *SHUT))  # a distinct reading, thirty seconds or more after the FIRST
     assert r.gw._close_at() == t0
 
