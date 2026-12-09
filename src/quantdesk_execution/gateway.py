@@ -214,7 +214,7 @@ class Gateway:
         # P-CAL 13: the first reading stamped today that found the market shut since the last one that found it
         # open: (day, its stamp, this host's time when it was read, confirmed by a later reading). An open reading
         # ends it.
-        self._clock_shut: tuple[dt.date, dt.datetime, dt.datetime, bool] | None = None
+        self._clock_shut: tuple[dt.date, dt.datetime, float, bool] | None = None
         self._dne_capped: dt.date | None = None  # the day's sweep was done off a close only shut readings gave
         # the session a calendar held earlier today gave for today, with the earliest close of any (P-CAL 14)
         self._session_kept: tuple[dt.date, Any] | None = None
@@ -585,7 +585,7 @@ class Gateway:
         """Keep the first reading that found the market shut, and whether a later one confirmed it. One reading is
         not enough to sell on (a wrong or lagging answer would sell the book): it is confirmed by a later reading
         that also finds the market shut, at least SHUT_CONFIRM_S later by the broker's stamps and by this host's
-        clock alike (a jump of either clock alone confirms nothing), with no open reading between. An open reading
+        monotonic clock alike (a wall clock that is set back or forward neither delays nor hastens it) (a jump of either clock alone confirms nothing), with no open reading between. An open reading
         ends it whatever its stamp, an older one included: that errs toward no cap. It also opens again a
         do-not-exercise sweep that was marked done off a close only those readings gave, with its whole retry
         window."""
@@ -596,8 +596,8 @@ class Gateway:
             return
         prev = self._clock_shut
         if prev is None or prev[0] != today:
-            self._clock_shut = (today, c.timestamp, self.now(), False)
-        elif min((c.timestamp - prev[1]).total_seconds(), (self.now() - prev[2]).total_seconds()) >= SHUT_CONFIRM_S:
+            self._clock_shut = (today, c.timestamp, self.monotonic(), False)
+        elif min((c.timestamp - prev[1]).total_seconds(), self.monotonic() - prev[2]) >= SHUT_CONFIRM_S:
             self._clock_shut = (today, prev[1], prev[2], True)
 
     def _shut_in_session(self, *, confirmed: bool = False) -> dt.datetime | None:

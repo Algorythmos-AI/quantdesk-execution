@@ -850,6 +850,19 @@ def test_pcal13_a_jump_of_this_host_s_clock_with_broker_stamps_close_together_co
     assert r.gw._close_at() == t0
 
 
+def test_pcal13_a_host_clock_that_steps_back_does_not_delay_the_confirmation(tmp_path: Path) -> None:
+    r = Rig(tmp_path, now=at(TUE, "10:30"))
+    r.gw.poll()
+    mono = [1000.0]
+    r.gw.monotonic = lambda: mono[0]
+    t0 = r.clock.t
+    r.gw._note_clock(BrokerClock(t0, *SHUT))
+    r.clock.t -= dt.timedelta(minutes=10)  # the host's wall clock is set back; thirty seconds really pass
+    mono[0] += 30
+    r.gw._note_clock(BrokerClock(t0 + dt.timedelta(seconds=30), *SHUT))
+    assert r.gw._shut_in_session(confirmed=True) == t0  # confirmed now, not ten minutes on
+
+
 def test_pcal13_a_sweep_opened_again_by_an_open_reading_has_its_whole_retry_window(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

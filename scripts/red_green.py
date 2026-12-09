@@ -5612,7 +5612,7 @@ BREAKS += [
         "gateway.py",
         "a shut reading is confirmed at once",
         (
-            "            self._clock_shut = (today, c.timestamp, self.now(), False)",
+            "            self._clock_shut = (today, c.timestamp, self.monotonic(), False)",
             "            self._clock_shut = (today, c.timestamp, self.now(), True)",
         ),
     ),
@@ -5652,8 +5652,8 @@ BREAKS += [
         "gateway.py",
         "the same answer read again confirms itself",
         (
-            "        elif min((c.timestamp - prev[1]).total_seconds(), (self.now() - prev[2]).total_seconds()) >= SHUT_CONFIRM_S:",
-            "        elif (self.now() - prev[2]).total_seconds() >= SHUT_CONFIRM_S:",
+            "        elif min((c.timestamp - prev[1]).total_seconds(), self.monotonic() - prev[2]) >= SHUT_CONFIRM_S:",
+            "        elif self.monotonic() - prev[2] >= SHUT_CONFIRM_S:",
         ),
     ),
     b(
@@ -5662,7 +5662,7 @@ BREAKS += [
         "gateway.py",
         "a second reading confirms however soon it comes",
         (
-            "        elif min((c.timestamp - prev[1]).total_seconds(), (self.now() - prev[2]).total_seconds()) >= SHUT_CONFIRM_S:",
+            "        elif min((c.timestamp - prev[1]).total_seconds(), self.monotonic() - prev[2]) >= SHUT_CONFIRM_S:",
             "        elif (c.timestamp - prev[1]).total_seconds() >= SHUT_CONFIRM_S:",
         ),
     ),
@@ -5673,7 +5673,7 @@ BREAKS += [
         "the thirty seconds count from the latest shut reading",
         (
             "            self._clock_shut = (today, prev[1], prev[2], True)",
-            "            self._clock_shut = (today, prev[1], prev[2], True)\n        else:\n            self._clock_shut = (today, prev[1], self.now(), False)",
+            "            self._clock_shut = (today, prev[1], prev[2], True)\n        else:\n            self._clock_shut = (today, prev[1], self.monotonic(), False)",
         ),
     ),
     b(
@@ -5682,8 +5682,22 @@ BREAKS += [
         "gateway.py",
         "a later stamp, however close, confirms once this host's clock is thirty seconds on",
         (
-            "        elif min((c.timestamp - prev[1]).total_seconds(), (self.now() - prev[2]).total_seconds()) >= SHUT_CONFIRM_S:",
-            "        elif c.timestamp > prev[1] and (self.now() - prev[2]).total_seconds() >= SHUT_CONFIRM_S:",
+            "        elif min((c.timestamp - prev[1]).total_seconds(), self.monotonic() - prev[2]) >= SHUT_CONFIRM_S:",
+            "        elif c.timestamp > prev[1] and self.monotonic() - prev[2] >= SHUT_CONFIRM_S:",
+        ),
+    ),
+    b(
+        "P-CAL",
+        "unit/test_calendar_safety.py::test_pcal13_a_host_clock_that_steps_back_does_not_delay_the_confirmation",
+        "gateway.py",
+        "the host half of the thirty seconds is measured on the wall clock",
+        (
+            "            self._clock_shut = (today, c.timestamp, self.monotonic(), False)",
+            "            self._clock_shut = (today, c.timestamp, self.now().timestamp(), False)",
+        ),
+        (
+            "self.monotonic() - prev[2]) >= SHUT_CONFIRM_S:",
+            "self.now().timestamp() - prev[2]) >= SHUT_CONFIRM_S:",
         ),
     ),
     b(
