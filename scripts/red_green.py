@@ -1451,7 +1451,7 @@ BREAKS += [
         "unit/test_review_fixes.py::test_e8_three_failed_entitlement_reads_turn_entries_off_and_a_good_read_turns_them_on",
         "gateway.py",
         "entitlement never pauses entries",
-        ("            self._ent_fails >= ENTITLEMENT_FAILS\n", "            False\n"),
+        ("        if self._ent_fails >= ENTITLEMENT_FAILS and not 0 <=", "        if False and not 0 <="),
     ),
     b(
         "E13",
@@ -2465,8 +2465,8 @@ BREAKS += [
         "gateway.py",
         "the sweep is done after one failed read",
         (
-            "        elif (self.now() - self._dne_first[1]).total_seconds() >= DNE_RETRY_WINDOW_S:",
-            "        else:",
+            "        elif not 0 <= self.monotonic() - first[1] < DNE_RETRY_WINDOW_S:",
+            "        elif True:",
         ),
     ),
     b(
@@ -6162,6 +6162,99 @@ BREAKS += [
         "gateway.py",
         "with no calendar there is no close",
         ("            return self._clock_close()\n", "            return None\n"),
+    ),
+    b(
+        "P-FRZ",
+        "unit/test_pre_freeze.py::test_frz_a_failed_sweep_is_paged_two_minutes_after_its_first_try_wherever_the_wall_clock_is_set[step0]",
+        "gateway.py",
+        "the sweep's retry window runs on the wall clock: set back, the page is late",
+        (
+            "not 0 <= self.monotonic() - first[1] < DNE_RETRY_WINDOW_S",
+            "(self.now() - first[2]).total_seconds() >= DNE_RETRY_WINDOW_S",
+        ),
+    ),
+    b(
+        "P-FRZ",
+        "unit/test_pre_freeze.py::test_frz_a_failed_sweep_is_paged_two_minutes_after_its_first_try_wherever_the_wall_clock_is_set[step2]",
+        "gateway.py",
+        "the sweep's retry window runs on the wall clock: set forward, the tries end early",
+        (
+            "not 0 <= self.monotonic() - first[1] < DNE_RETRY_WINDOW_S",
+            "(self.now() - first[2]).total_seconds() >= DNE_RETRY_WINDOW_S",
+        ),
+    ),
+    b(
+        "P-FRZ",
+        "unit/test_pre_freeze.py::test_frz_a_sweep_begun_is_tried_again_and_sent_after_the_wall_clock_is_set_back_before_its_time",
+        "gateway.py",
+        "a wall clock set back before the sweep's time stops the tries it began",
+        (" and not (first is not None and self.now() < first[2]):", ":"),
+    ),
+    b(
+        "P-FRZ",
+        "unit/test_pre_freeze.py::test_frz_a_time_since_the_first_try_that_reads_as_negative_ends_the_tries_and_pages",
+        "gateway.py",
+        "a negative time since the first try keeps the sweep trying with no page",
+        (
+            "not 0 <= self.monotonic() - first[1] < DNE_RETRY_WINDOW_S",
+            "self.monotonic() - first[1] >= DNE_RETRY_WINDOW_S",
+        ),
+    ),
+    b(
+        "P-FRZ",
+        "unit/test_pre_freeze.py::test_frz_before_its_time_no_sweep_is_begun_whatever_the_monotonic_clock_reads",
+        "gateway.py",
+        "the sweep is begun before its time",
+        ("        if self.now() < close - self.lim.option_dne_before_close and not (", "        if False and not ("),
+    ),
+    b(
+        "P-FRZ",
+        "unit/test_pre_freeze.py::test_frz_failed_entitlement_reads_turn_entries_off_ninety_seconds_on_wherever_the_wall_clock_is_set[step1-90-True]",
+        "gateway.py",
+        "the entitlement window runs on the wall clock: set back, entries stay on",
+        ("            self._ent_first = self.monotonic()\n", "            self._ent_first = self.now().timestamp()\n"),
+        (
+            "not 0 <= self.monotonic() - self._ent_first < ENTITLEMENT_WINDOW_S",
+            "self.now().timestamp() - self._ent_first >= ENTITLEMENT_WINDOW_S",
+        ),
+    ),
+    b(
+        "P-FRZ",
+        "unit/test_pre_freeze.py::test_frz_failed_entitlement_reads_turn_entries_off_ninety_seconds_on_wherever_the_wall_clock_is_set[step4-60-False]",
+        "gateway.py",
+        "the entitlement window runs on the wall clock: set forward, entries go off early",
+        ("            self._ent_first = self.monotonic()\n", "            self._ent_first = self.now().timestamp()\n"),
+        (
+            "not 0 <= self.monotonic() - self._ent_first < ENTITLEMENT_WINDOW_S",
+            "self.now().timestamp() - self._ent_first >= ENTITLEMENT_WINDOW_S",
+        ),
+    ),
+    b(
+        "P-FRZ",
+        "unit/test_pre_freeze.py::test_frz_a_time_since_the_first_failed_entitlement_read_that_reads_as_negative_turns_entries_off",
+        "gateway.py",
+        "a negative time since the first failed entitlement read leaves entries on",
+        (
+            "not 0 <= self.monotonic() - self._ent_first < ENTITLEMENT_WINDOW_S",
+            "self.monotonic() - self._ent_first >= ENTITLEMENT_WINDOW_S",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_cancel_is_not_taken_as_lost_while_the_exit_still_asks_and_its_repeats_are_refused[90]",
+        "oms/manager.py",
+        "a cancel is taken as lost while the exit still asks and its repeats are refused",
+        ("            self._asked_at.pop(t.stop_broker_id, None)\n", "            pass\n"),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_partial_exit_under_a_slow_cancel_and_full_windows_never_leaves_lots_without_a_stop_or_its_calls[True-40]",
+        "oms/manager.py",
+        "a later exit asks for a new stop's cancel without holding its calls",
+        (
+            "        if not self.s.reserve(t.trade_id, need) and not (asked_before and self.s.holding(t.trade_id) >= 2):",
+            "        if not t.exit_hold_stop and not self.s.reserve(t.trade_id, need):",
+        ),
     ),
 ]
 

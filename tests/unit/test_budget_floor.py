@@ -887,6 +887,20 @@ def test_pbud_a_partial_exit_under_a_slow_cancel_and_full_windows_never_leaves_l
     polls (a second each) to land, every window is full at every poll, the exit is a partial of 4 in 10 and its
     sell is refused."""
     r, t, bud, log = _tight(tmp_path, 10**9, drained=False)
+    metered, unasked, unheld = r.b.cancel, [], []
+
+    def cancel(broker_order_id: str, **kw: Any) -> Any:
+        was = broker_order_id in r.oms.s.cancel_asked
+        if not was and bud.held(t.trade_id) < 3:
+            unheld.append(broker_order_id)  # a first cancel without its own call, the read and the stop held
+        try:
+            return metered(broker_order_id, **kw)
+        except RateLimited:
+            if not was:
+                unasked.append(broker_order_id)  # refused for a stop whose cancel was not asked before
+            raise
+
+    r.b.cancel = cancel  # type: ignore[method-assign]
     positions, open_orders = _RAW[id(r)]
     pos, oo = {p.symbol: p for p in positions()}, open_orders()
     assert r.oms.exit(t, 4, None, "TARGET", pos, oo) is False
@@ -900,6 +914,9 @@ def test_pbud_a_partial_exit_under_a_slow_cancel_and_full_windows_never_leaves_l
                 r.b.settle()
                 since = 0
         _poll(r, t, exit_qty=4 if retried and n < asking else None)
+        # a cancel asked again may be refused here (it never takes the two held calls); a stop's first cancel never
+        # is: it is asked only with its own call, the read and the stop held
+        assert unasked == [] and unheld == [], (n, unasked, unheld)
         held, covered, going = bud.held(t.trade_id), _under_a_stop(r, t), bool(r.b.pending_cancel)
         assert t.held == 10
         # no stop and no cancel in flight: the stop's own call. A cancel in flight: the read that learns it landed
@@ -907,7 +924,7 @@ def test_pbud_a_partial_exit_under_a_slow_cancel_and_full_windows_never_leaves_l
         assert covered == 10 or held >= (2 if going else 1 if covered == 0 else 3), (n, covered, held, going)
     notes = [x[1] for x in t.notes]
     assert "STOP_RESIZE_DEFERRED_BUDGET" not in notes and "STOP_RATE_LIMITED" not in notes, notes
-    assert ("place", "refused") not in log  # a cancel asked again may be refused here: it never takes held calls
+    assert ("place", "refused") not in log
     # the stop rests again for every lot, and everything the trade held went back to the windows
     assert _under_a_stop(r, t) == 10 and not r.b.pending_cancel and bud.held(t.trade_id) == 0, notes
 
@@ -1060,6 +1077,56 @@ def test_pbud_a_cancel_asked_again_starts_its_wait_again_and_a_failed_fresh_read
     _saturate(bud)
     _poll(r, t, exit_qty=None)
     assert _under_a_stop(r, t) == 10 and bud.held(t.trade_id) == 0 and "PROTECT_MISSING" not in [x[1] for x in t.notes]
+
+
+@pytest.mark.parametrize("apart", [40, 90])
+def test_pbud_a_cancel_is_not_taken_as_lost_while_the_exit_still_asks_and_its_repeats_are_refused(
+    tmp_path: Path, apart: int
+) -> None:
+    """Three trades at once, each a partial of 4 in 10 asked again at every poll to the end. Every window is full
+    at every poll, so after the first ten seconds no repeat of a cancel reaches the broker, and the three cancels land
+    `apart`, twice and three times `apart` seconds after they were asked: with 90, the last after 270 s, past
+    CANCEL_OVERDUE_S. No trade is ever found with its cancel in flight and fewer than the two calls that read that
+    it landed and rest the stop again."""
+    r = Rig(tmp_path)
+    r.arm()
+    trades = [r.entered(symbol=s)[1] for s in ("ABC", "DEF", "GHI")]
+    r.oms.deadline = None
+    r.b.slow_cancel = True
+    r.b.refuse_stop_types.add("limit")
+    positions, open_orders = r.b.positions, r.b.open_orders
+    bud, log = _metered(r)
+    first = {t.stop_broker_id: n for n, t in enumerate(trades)}
+    last = 3 * apart + 5
+    assert last > CANCEL_OVERDUE_S or apart == 40
+    for n in range(last + 1):
+        r.clock.sleep(1.0)
+        if n:
+            _saturate(bud)  # after the second has passed: nothing a minute old comes free before the calls below
+        for oid in sorted(r.b.pending_cancel):
+            if oid in first and n >= apart * (1 + first[oid]):
+                rest = r.b.pending_cancel - {oid}
+                r.b.pending_cancel = {oid}
+                r.b.settle()
+                r.b.pending_cancel = rest
+        pos, oo = {p.symbol: p for p in positions()}, open_orders()
+        r.oms.s.snapshot(oo)
+        seen = len(log)
+        for t in trades:
+            r.oms.exit(t, 4, None, "TARGET", pos, oo)
+            if t.state == "open":
+                r.oms.protect(t, pos, oo)
+        if n == 0:
+            assert log.count(("cancel", "cancel")) == 3 and len(r.b.pending_cancel) == 3  # each asked once
+        for t in trades:
+            sid = t.stop_broker_id
+            if sid in first and sid in r.b.pending_cancel:
+                # the first repeats go out on calls the trade holds above its two; from then on none reaches the broker
+                assert ("cancel", "cancel") not in log[seen:] or n < 10, n
+                assert r.oms._cancel_asked(sid) and bud.held(t.trade_id) >= 2, (n, t.symbol, bud.held(t.trade_id))
+            assert t.held == 10
+    assert not any(oid in r.b.pending_cancel for oid in first)  # the three landed
+    assert not any("STOP_CANCEL_NOT_LANDED" in [x[1] for x in t.notes] for t in trades)
 
 
 def test_pbud_three_trades_whose_cancels_never_land_give_their_held_calls_back(tmp_path: Path) -> None:

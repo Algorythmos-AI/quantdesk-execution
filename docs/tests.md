@@ -230,6 +230,7 @@ G1-G15) and of the re-review has at least one named test. Each named test was sh
 - `test_pbud_a_stop_whose_cancel_was_asked_keeps_the_trade_s_calls_until_the_cancel_is_taken_as_lost` (unit/test_budget_floor.py)
 - `test_pbud_a_cancel_asked_again_starts_its_wait_again_and_a_failed_fresh_read_gives_nothing_back` (unit/test_budget_floor.py)
 - `test_pbud_three_trades_whose_cancels_never_land_give_their_held_calls_back` (unit/test_budget_floor.py)
+- `test_pbud_a_cancel_is_not_taken_as_lost_while_the_exit_still_asks_and_its_repeats_are_refused` (unit/test_budget_floor.py)
 - `test_pbud_three_partials_at_once_with_cancels_landing_forty_seconds_apart_keep_the_read_and_the_stop_held` (unit/test_budget_floor.py)
 - `test_pbud_a_partial_goes_on_only_while_the_trade_holds_all_that_follows_and_else_the_whole_stop_goes_back` (unit/test_budget_floor.py)
 - `test_pbud_an_entry_s_cancel_is_routine_traffic_that_a_cool_down_does_not_hold_back` (unit/test_budget_floor.py)
@@ -770,6 +771,15 @@ unit/test_rereview.py unless noted; E4, E8, E13 and E14 also in unit/test_review
 - `test_pn2_a_calendar_with_today_s_session_is_never_replaced_by_the_clock_and_a_calendar_that_answers_ends_it` (unit/test_broker_close.py)
 - `test_pn2_the_swept_mark_is_written_whole_or_not_at_all` (unit/test_broker_close.py)
 - `test_pn2_a_sweep_done_off_a_close_only_shut_readings_gave_is_not_marked_as_the_day_s` (unit/test_broker_close.py)
+
+### P-FRZ (the do-not-exercise retry window and the entitlement window run on the monotonic clock)
+
+- `test_frz_a_failed_sweep_is_paged_two_minutes_after_its_first_try_wherever_the_wall_clock_is_set` (unit/test_pre_freeze.py)
+- `test_frz_a_sweep_begun_is_tried_again_and_sent_after_the_wall_clock_is_set_back_before_its_time` (unit/test_pre_freeze.py)
+- `test_frz_a_time_since_the_first_try_that_reads_as_negative_ends_the_tries_and_pages` (unit/test_pre_freeze.py)
+- `test_frz_before_its_time_no_sweep_is_begun_whatever_the_monotonic_clock_reads` (unit/test_pre_freeze.py)
+- `test_frz_failed_entitlement_reads_turn_entries_off_ninety_seconds_on_wherever_the_wall_clock_is_set` (unit/test_pre_freeze.py)
+- `test_frz_a_time_since_the_first_failed_entitlement_read_that_reads_as_negative_turns_entries_off` (unit/test_pre_freeze.py)
 
 ## Mutation survivors (run 47608762640, 62 %)
 

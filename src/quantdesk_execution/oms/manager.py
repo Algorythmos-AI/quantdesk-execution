@@ -457,7 +457,8 @@ class OMS:
 
     def _cancel_overdue(self, broker_id: str) -> bool:
         """The stop's cancel was asked CANCEL_OVERDUE_S ago or more and has not been asked again since. Counted
-        from the poll that first saw the ask; every new ask starts the wait again."""
+        from the poll that first saw the ask; every new ask starts the wait again, and so does an exit that is
+        asked again while the cancel is out (`_exit`): a cancel is never taken as lost while an exit still asks."""
         if broker_id not in self.s.cancel_asked:
             return False
         asks, now = self.s.cancel_asks.get(broker_id, 0), self.now()
@@ -622,6 +623,10 @@ class OMS:
         if t.sell_blocked:
             self.note(t, "SELL_BLOCKED")
             return False
+        if t.stop_broker_id and self._cancel_asked(t.stop_broker_id):
+            # an exit asked again still wants that stop gone: the wait of its cancel starts again here, whether or
+            # not this ask gets as far as the cancel (with the windows full it is deferred before it does)
+            self._asked_at.pop(t.stop_broker_id, None)
         q = self._quote(t)
         if halt_unknown_ok and q is not None and q.halt_state == "unknown":
             # F1: a flatten whose 5-minute bound on an unknown halt state has run out may sell (a limit only: the

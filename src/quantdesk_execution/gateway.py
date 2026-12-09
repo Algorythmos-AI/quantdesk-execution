@@ -226,10 +226,12 @@ class Gateway:
         # F4: the session's broker refusals of entries, by class (engine_state `broker_rejected_entries`). Each order
         # is counted once: its refusal is answered once and kept in `results` for every re-post
         self.entry_rejects: dict[str, int] = {}
-        self._dne_first: tuple[dt.date, dt.datetime] | None = None  # F3: the day's first sweep try, for the bound
+        # F3: the day's first sweep try, for the bound: the day, its time on the monotonic clock (the bound is
+        # measured on that) and on the wall clock (only to tell a wall clock that was set back since)
+        self._dne_first: tuple[dt.date, float, dt.datetime] | None = None
         self._published_seq = -1
         self._ent_fails = 0
-        self._ent_first: dt.datetime | None = None
+        self._ent_first: float | None = None  # the first failed entitlement read of a run (monotonic)
         self.entries_off: set[str] = set()  # pauses that end by themselves (entitlement), unlike a disarm
         self._stream_q: collections.deque[TradeUpdate] = collections.deque()
         self.last_account: Account | None = None
@@ -297,11 +299,11 @@ class Gateway:
             self.entries_off.discard("ENTITLEMENT_LOST")
             return
         self._ent_fails += 1
-        self._ent_first = self._ent_first or self.now()
-        if (
-            self._ent_fails >= ENTITLEMENT_FAILS
-            and (self.now() - self._ent_first).total_seconds() >= ENTITLEMENT_WINDOW_S
-        ):
+        if self._ent_first is None:
+            self._ent_first = self.monotonic()
+        # the 90 s run on the monotonic clock; a time since the first failure that reads as negative is not "too
+        # soon": entries go off
+        if self._ent_fails >= ENTITLEMENT_FAILS and not 0 <= self.monotonic() - self._ent_first < ENTITLEMENT_WINDOW_S:
             self.entries_off.add("ENTITLEMENT_LOST")
         if "ENTITLEMENT_LOST" in self.entries_off:
             self._condition("ENTITLEMENT_LOST")
@@ -1051,12 +1053,17 @@ class Gateway:
     def _dne_rules(self) -> None:
         """E9: the gateway sends DNE itself at 14:55 (half days: close - 65 min). F3: a failed positions read is
         tried again on every poll for DNE_RETRY_WINDOW_S; the sweep is done for the day only once a read succeeded,
-        or when the window ran out (then DNE_SWEEP_FAILED is paged)."""
+        or when the window ran out (then DNE_SWEEP_FAILED is paged). The window runs on the monotonic clock: a wall
+        clock set back or forward after the first try neither puts the page off nor ends the tries early, and a
+        wall clock set back to before that first try does not stop the tries it began."""
         close, day = self._close_at(), self.ny_date()
-        if close is None or self._dne_done == day or self.now() < close - self.lim.option_dne_before_close:
+        if close is None or self._dne_done == day:
             return
-        if self._dne_first is None or self._dne_first[0] != day:
-            self._dne_first = (day, self.now())
+        first = self._dne_first if self._dne_first is not None and self._dne_first[0] == day else None
+        if self.now() < close - self.lim.option_dne_before_close and not (first is not None and self.now() < first[2]):
+            return
+        if first is None:
+            self._dne_first = first = (day, self.monotonic(), self.now())
         # P-N2: on the broker clock's close no calendar says which days are sessions: the contracts are picked by
         # the expiry date in their symbol
         done = self.dne_sweep(by_date=self._session() is None)
@@ -1071,7 +1078,7 @@ class Gateway:
             self._dne_capped = day if early and self._shut_in_session(confirmed=True) is not None else None
             if self._dne_capped is None:
                 self._mark_swept(day)
-        elif (self.now() - self._dne_first[1]).total_seconds() >= DNE_RETRY_WINDOW_S:
+        elif not 0 <= self.monotonic() - first[1] < DNE_RETRY_WINDOW_S:  # a negative time since: run out, too
             self._dne_done = day
             self._page_once("DNE_SWEEP_FAILED")
 
