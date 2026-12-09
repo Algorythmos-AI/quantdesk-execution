@@ -52,7 +52,9 @@ CANCEL_OVERDUE_S = 180.0
 # next try: 5 s, doubled each time, 60 s at most. It is upkeep; it never crowds a flatten out of the budget.
 MOVE_BACKOFF_S = 5.0
 MOVE_BACKOFF_MAX_S = 60.0
-FLATTEN_QUIET_S = 60.0  # no remembered stop move is tried for this long after any flatten was asked
+FLATTEN_QUIET_S = 60.0
+MOVE_NOTE_EVERY_S = 300.0  # a remembered move that waits for the budget is noted again this often
+MOVE_PAGE_AFTER_S = 600.0  # and paged once (a warning) when it has waited longer than this, the trade open  # no remembered stop move is tried for this long after any flatten was asked
 
 
 class QuoteSource(Protocol):
@@ -95,6 +97,7 @@ class OMS:
         # only: after a restart a position has no mark until the OMS next reads a quote for it.
         self.marks: dict[str, tuple[Decimal, dt.datetime]] = {}
         self._lost_cancels: set[str] = set()  # stops whose cancel this process took as lost
+        self._resize_wait: dict[str, tuple[int, dt.datetime]] = {}  # trade -> (tries, the next not before)
         self._flatten_at: dt.datetime | None = None  # the last time a flatten was asked, of any trade
         sender.past_deadline = self.past_deadline
         sender.stop_owner = self.stop_owner
@@ -400,13 +403,23 @@ class OMS:
         if self._hold_active(t):
             return
         if cur is not None and statuses.is_resting_protection(cur):  # the wrong size: cancel, confirm, rest anew
+            wait, had = self._resize_wait.get(t.trade_id), self.s.holding(t.trade_id)
+            if wait is not None and self.now() < wait[1] and not self._cancel_asked(cur.id):
+                return  # its last cancel was not taken: the next try waits its time
             if not self.s.reserve(t.trade_id, RESIZE_CALLS):
                 if self._cancel_asked(cur.id) and self.s.holding(t.trade_id) >= RESIZE_CALLS - 1:
                     return  # its cancel is asked, and the read and the stop that follow are held: wait for it
                 if t.notes[-1][1:2] != ["STOP_RESIZE_DEFERRED_BUDGET"]:
                     self.note(t, "STOP_RESIZE_DEFERRED_BUDGET")
                 return  # the stop that rests stays: it is never cancelled on a guess that the new one will go out
-            self.s.cancel(cur.id)
+            if not self.s.cancel(cur.id) and not self._cancel_asked(cur.id):
+                # no cancel of ours is on its way (refused, or not sent): nothing to read for one. The stop rests
+                # on, what was held for the resize goes back, and the next try waits, longer each time
+                self._resize_waits(t, wait[0] if wait is not None else 0)
+                if not had:
+                    self.s.release(t.trade_id)
+                return
+            self._resize_wait.pop(t.trade_id, None)
             ok, o = self.s.confirm_terminal(cur.id, priority=True)
             if o is not None:
                 self._book_sell(t, o)
@@ -489,6 +502,14 @@ class OMS:
         self.s.release(t.trade_id)  # the stop rests again: what the trade still held goes back to the window
         self.note(t, "PROTECTED", t.held)
 
+    def _resize_waits(self, t: Trade, tries: int) -> None:
+        """The cancel of a wrong-size stop was not taken: the resize is tried again after 5 s, then twice as long
+        each time, 60 s at most (kept in this process only: a new one tries at its first poll). Noted once."""
+        wait = min(MOVE_BACKOFF_S * 2**tries, MOVE_BACKOFF_MAX_S)
+        self._resize_wait[t.trade_id] = (tries + 1, self.now() + dt.timedelta(seconds=wait))
+        if t.notes[-1][1:2] != ["STOP_RESIZE_DEFERRED"]:
+            self.note(t, "STOP_RESIZE_DEFERRED")
+
     def _move_remembered(self, t: Trade, positions: Mapping[str, Position], open_orders: list[BrokerOrder]) -> None:
         """Every poll: make the stop move that was held back (`STOP_MOVE_DEFERRED`), at the highest level asked.
         It goes through `move_stop` itself, so through the same room check and the same held calls as a move the
@@ -511,7 +532,33 @@ class OMS:
         if self._passed(t, t.stop_deferred):
             self._drop_level(t)  # a stop there would be refused: the resting one is not cancelled for it
             return
-        self.move_stop(t, t.stop_deferred, positions, open_orders, again=True)
+        if self.move_stop(t, t.stop_deferred, positions, open_orders, again=True) == "STOP_MOVE_DEFERRED":
+            self._still_waits(t)
+
+    def _wait_starts(self, t: Trade) -> None:
+        """A level is about to be remembered: with none remembered yet, its wait starts now."""
+        if t.stop_deferred is None:
+            t.stop_move_since, t.stop_move_paged = to_utc_iso(self.now()), False
+
+    def _noted_ago(self, t: Trade, code: str) -> float:
+        """Seconds since the trade's last note `code` (never noted: for ever)."""
+        at = next((n[0] for n in reversed(t.notes) if n[1:2] == [code]), None)
+        return float("inf") if at is None else (self.now() - dt.datetime.fromisoformat(at)).total_seconds()
+
+    def _still_waits(self, t: Trade) -> None:
+        """A poll tried the remembered move of an open trade and it still waits. Over MOVE_PAGE_AFTER_S after the
+        level was first held back that is paged, once a wait (a warning: the stop rests at its old price all
+        the while). The start of the wait and the page are kept with the trade."""
+        now = self.now()
+        if not t.stop_move_since:  # a file from before the start was kept: counted from here
+            t.stop_move_since = to_utc_iso(now)
+            self.save(t)
+            return
+        waited = (now - dt.datetime.fromisoformat(t.stop_move_since)).total_seconds()
+        if not t.stop_move_paged and waited > MOVE_PAGE_AFTER_S:
+            t.stop_move_paged = True
+            self.note(t, "STOP_MOVE_WAITING")
+            self._tpage(t, "STOP_MOVE_WAITING")
 
     def _passed(self, t: Trade, level: Decimal) -> bool:
         """The market is at or under `level`: the bid, or with no bid the last price this gateway had for the
@@ -637,6 +684,7 @@ class OMS:
         self.s.release(t.trade_id)
         t.stop_deferred, t.stop_move_cancel = None, ""  # a closed trade has no stop to raise
         t.stop_move_tries, t.stop_move_retry_at = 0, ""
+        self._resize_wait.pop(t.trade_id, None)
         if t.state != "closed":
             t.state, t.exit_reason = "closed", t.exit_reason or reason
             self.note(t, "CLOSED", t.exit_reason)
@@ -1093,14 +1141,18 @@ class OMS:
         if fresh and not (self.s.budget_room(room) and self.s.reserve(t.trade_id, RESIZE_CALLS)):
             self._waits(t, requester)
             if not again:
+                self._wait_starts(t)
                 t.stop_deferred = max(new_stop, t.stop_deferred or Decimal(0))
                 self.note(t, "STOP_MOVE_DEFERRED_BUDGET", new_stop)
+            elif self._noted_ago(t, "STOP_MOVE_DEFERRED_BUDGET") >= MOVE_NOTE_EVERY_S:
+                self.note(t, "STOP_MOVE_DEFERRED_BUDGET", t.stop_deferred)  # it still waits: said again
             return "STOP_MOVE_DEFERRED"
         with self.s.spending(t.trade_id, RESIZE_CALLS):  # the read before the cancel never uses those three
             cancelled = self._cancel_stop(t)
         if not cancelled and not had and not self._cancel_asked(stop_id):
             self.s.release(t.trade_id)  # no cancel went out: the stop rests on, and what was held goes back
         if not cancelled:
+            self._wait_starts(t)
             t.stop_deferred = max(new_stop, t.stop_deferred or Decimal(0))
             if self._cancel_asked(stop_id):
                 t.stop_move_cancel = stop_id  # kept with the trade: the ask itself is forgotten after 180 s

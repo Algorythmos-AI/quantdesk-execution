@@ -6509,8 +6509,8 @@ BREAKS += [
         "oms/manager.py",
         "a held-back stop move is noted again at every poll",
         (
-            '            if not again:\n                t.stop_deferred = max(new_stop, t.stop_deferred or Decimal(0))\n                self.note(t, "STOP_MOVE_DEFERRED_BUDGET"',
-            '            if True:\n                t.stop_deferred = max(new_stop, t.stop_deferred or Decimal(0))\n                self.note(t, "STOP_MOVE_DEFERRED_BUDGET"',
+            "            if not again:\n                self._wait_starts(t)\n                t.stop_deferred = max(new_stop",
+            "            if True:\n                self._wait_starts(t)\n                t.stop_deferred = max(new_stop",
         ),
     ),
     b(
@@ -6847,6 +6847,176 @@ BREAKS += [
         (
             "        if q is not None and q.bid.is_finite() and q.bid > 0:  # with no bid",
             "        if q is not None:  # with no bid",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_resize_whose_stop_cancel_the_broker_does_not_take_is_not_followed_by_confirmation_reads",
+        "oms/manager.py",
+        "a resize reads for the end of a stop whose cancel the broker did not take",
+        (
+            "            if not self.s.cancel(cur.id) and not self._cancel_asked(cur.id):\n",
+            "            if not self.s.cancel(cur.id) and False:\n",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_resize_whose_stop_cancel_the_broker_does_not_take_is_not_followed_by_confirmation_reads",
+        "oms/manager.py",
+        "a resize whose cancel was not taken keeps its calls held",
+        (
+            "                if not had:\n                    self.s.release(t.trade_id)\n                return\n            self._resize_wait.pop",
+            "                return\n            self._resize_wait.pop",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_kill_flatten_goes_out_at_any_poll_of_a_minute_of_refused_resize_cancels",
+        "oms/manager.py",
+        "a resize whose cancel was not taken is tried again at every poll",
+        (
+            "            if wait is not None and self.now() < wait[1] and not self._cancel_asked(cur.id):\n",
+            "            if False:\n",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_remembered_stop_move_that_waits_for_the_budget_is_noted_every_five_minutes",
+        "oms/manager.py",
+        "a remembered stop move that waits for the budget is noted once only",
+        (
+            '            elif self._noted_ago(t, "STOP_MOVE_DEFERRED_BUDGET") >= MOVE_NOTE_EVERY_S:\n',
+            "            elif False:\n",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_remembered_stop_move_that_waits_for_the_budget_is_noted_every_five_minutes",
+        "oms/manager.py",
+        "the wait is noted again only after more than five minutes",
+        (
+            '"STOP_MOVE_DEFERRED_BUDGET") >= MOVE_NOTE_EVERY_S:',
+            '"STOP_MOVE_DEFERRED_BUDGET") > MOVE_NOTE_EVERY_S:',
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_remembered_stop_move_that_waits_for_the_budget_is_noted_every_five_minutes",
+        "oms/manager.py",
+        "the wait is noted at every poll",
+        (
+            '            elif self._noted_ago(t, "STOP_MOVE_DEFERRED_BUDGET") >= MOVE_NOTE_EVERY_S:\n',
+            "            elif True:\n",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_remembered_stop_move_that_has_waited_over_ten_minutes_is_paged_once",
+        "oms/manager.py",
+        "a remembered stop move that waits is never paged",
+        (
+            "        if not t.stop_move_paged and waited > MOVE_PAGE_AFTER_S:\n",
+            "        if False:\n",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_remembered_stop_move_that_has_waited_over_ten_minutes_is_paged_once",
+        "oms/manager.py",
+        "the wait is paged at ten minutes exactly",
+        (
+            "and waited > MOVE_PAGE_AFTER_S:",
+            "and waited >= MOVE_PAGE_AFTER_S:",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_remembered_stop_move_that_has_waited_over_ten_minutes_is_paged_once",
+        "oms/manager.py",
+        "the wait is paged at every poll after ten minutes",
+        (
+            "        if not t.stop_move_paged and waited > MOVE_PAGE_AFTER_S:\n",
+            "        if waited > MOVE_PAGE_AFTER_S:\n",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_remembered_stop_move_that_has_waited_over_ten_minutes_is_paged_once",
+        "oms/manager.py",
+        "the start of a remembered move's wait is not kept",
+        (
+            "            t.stop_move_since, t.stop_move_paged = to_utc_iso(self.now()), False\n",
+            "            pass\n",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_remembered_stop_move_is_not_paged_as_waiting_while_its_trade_is_not_open",
+        "oms/manager.py",
+        "a move that waits is paged whatever the trade's state",
+        (
+            'again=True) == "STOP_MOVE_DEFERRED":',
+            'again=True) != "":',
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_second_wait_of_a_remembered_stop_move_starts_its_ten_minutes_anew",
+        "oms/manager.py",
+        "a second wait keeps the first one's start and page",
+        (
+            "            t.stop_move_since, t.stop_move_paged = to_utc_iso(self.now()), False\n",
+            "            t.stop_move_since = t.stop_move_since or to_utc_iso(self.now())\n",
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_trade_file_with_a_remembered_level_and_no_start_of_its_wait_counts_from_first_sight",
+        "oms/manager.py",
+        "a remembered level with no start of its wait is not given one",
+        (
+            "        if not t.stop_move_since:  # a file from before",
+            "        if False:  # a file from before",
+        ),
+    ),
+    b(
+        "P-FRZ",
+        "unit/test_pre_freeze.py::test_frz_a_stop_move_that_still_waits_shows_its_level_on_its_intent",
+        "gateway.py",
+        "the intent's view does not show the level that waits",
+        (
+            '                "stop_pending": self._move_pending(intent_id),\n',
+            '                "stop_pending": None,\n',
+        ),
+    ),
+    b(
+        "P-FRZ",
+        "unit/test_pre_freeze.py::test_frz_a_stop_move_that_waits_is_paged_as_a_warning_and_every_other_page_as_urgent[STOP_MOVE_WAITING-3]",
+        "runtime.py",
+        "every page is urgent",
+        (
+            '    return 3 if re.sub(r"_T\\d+$", "", code) in WARN_PAGES else 5\n',
+            "    return 5\n",
+        ),
+    ),
+    b(
+        "P-FRZ",
+        "unit/test_pre_freeze.py::test_frz_a_stop_move_that_waits_is_paged_as_a_warning_and_every_other_page_as_urgent[STOP_MOVE_WAITING_T12-3]",
+        "runtime.py",
+        "a warning about one trade is paged as urgent",
+        (
+            're.sub(r"_T\\d+$", "", code) in WARN_PAGES',
+            "code in WARN_PAGES",
+        ),
+    ),
+    b(
+        "P-FRZ",
+        "unit/test_pre_freeze.py::test_frz_a_stop_move_that_waits_is_paged_as_a_warning_and_every_other_page_as_urgent[LEASE_LOST-5]",
+        "runtime.py",
+        "every page is a warning",
+        (
+            '    return 3 if re.sub(r"_T\\d+$", "", code) in WARN_PAGES else 5\n',
+            "    return 3\n",
         ),
     ),
 ]

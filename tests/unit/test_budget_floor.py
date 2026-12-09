@@ -18,6 +18,7 @@ from typing import Any
 import httpx
 import pytest
 from pydantic import SecretStr
+from quantdesk_core.clock import to_utc_iso
 from quantdesk_core.config import Environment
 
 from doubles.rig import Rig
@@ -1981,3 +1982,125 @@ def test_pbud_an_exit_that_cannot_go_on_does_not_keep_a_lost_cancel_waiting_or_i
     assert deferred in notes and notes.count("STOP_CANCEL_NOT_LANDED") == 1 and not r.oms._cancel_asked(sid)
     assert t.stop_broker_id == sid and _under_a_stop(r, t) == 10 and bud.held(t.trade_id) == 0
     assert log.count(("cancel", "cancel")) == 1  # never cancelled again on a guess
+
+
+def _short_stop(tmp_path: Path) -> tuple[Rig, Trade, RateBudget, list[tuple[str, str]]]:
+    """An open trade of 10 in a fresh minute whose stop at the broker rests for 6 only: the wrong size."""
+    r, t, bud, log = _few_left(tmp_path, 7)
+    r.clock.sleep(61.0)
+    (stop,) = r.b.resting_stops("ABC")
+    stop.qty = 6
+    return r, t, bud, log
+
+
+def test_pbud_a_resize_whose_stop_cancel_the_broker_does_not_take_is_not_followed_by_confirmation_reads(
+    tmp_path: Path,
+) -> None:
+    """The stop is the wrong size and the broker answers its cancel 429: no cancel of ours is on its way, so
+    nothing is read to confirm one. The stop rests on, noted once, and the resize is made when cancels are taken."""
+    r, t, bud, log = _short_stop(tmp_path)
+    asked, mend = _refuse_cancels(r)
+    n = len(log)
+    _sync(r, t)
+    assert asked == [t.stop_broker_id] and [x for x in log[n:] if x[0] == "get"] == [], log[n:]
+    assert _under_a_stop(r, t) == 6 and t.notes[-1][1] == "STOP_RESIZE_DEFERRED"
+    assert bud.held(t.trade_id) == 0  # what was held for the resize went back
+    mend()
+    _sync(r, t, wait=61.0)
+    assert _under_a_stop(r, t) == 10 and bud.held(t.trade_id) == 0
+    assert [x[1] for x in t.notes].count("STOP_RESIZE_DEFERRED") == 1
+
+
+def test_pbud_a_kill_flatten_goes_out_at_any_poll_of_a_minute_of_refused_resize_cancels(tmp_path: Path) -> None:
+    """The broker answers the cancel of a wrong-size stop 429 at every try. A kill flatten asked at any of the
+    sixty polls is never held back for the budget, and closes the trade once the broker takes its cancel."""
+    for k in range(60):
+        r, t, bud, log = _short_stop(tmp_path / str(k))
+        asked, mend = _refuse_cancels(r)
+        n = len(log)
+        for _ in range(k):
+            _sync(r, t)
+        assert len(asked) <= 4 and [x for x in log[n:] if x[0] == "get"] == [], (k, len(asked), log[n:])
+        assert bud.room(EXIT_CALLS, protective=True), k
+        mend()
+        r.fill_sells_when_sleeping("ABC")
+        positions, open_orders = _RAW[id(r)]
+        pos, oo = {p.symbol: p for p in positions()}, open_orders()
+        r.oms.s.snapshot(oo)
+        assert r.oms.flatten_isolated(t, "KILL_3", pos, oo) is True and t.state == "closed", (k, t.notes[-3:])
+        assert "EXIT_DEFERRED_BUDGET" not in [x[1] for x in t.notes]
+
+
+def _waits_for_room(r: Rig, t: Trade, bud: RateBudget, wait: float) -> tuple[int, int]:
+    """One poll `wait` seconds on with every window full. Returns how often the wait for the budget is noted and
+    how often it is paged."""
+    r.clock.sleep(wait)
+    _saturate(bud)
+    _sync(r, t, wait=0.0)
+    return [x[1] for x in t.notes].count("STOP_MOVE_DEFERRED_BUDGET"), r.pages.count("STOP_MOVE_WAITING")
+
+
+def test_pbud_a_remembered_stop_move_that_waits_for_the_budget_is_noted_every_five_minutes(tmp_path: Path) -> None:
+    """The windows stay full, so the remembered move is not made. The trade's notes say so again every five
+    minutes, with the level, and not at the polls between."""
+    r, t, bud, _log, old, cancels = _deferred_move(tmp_path)
+    assert _waits_for_room(r, t, bud, 299.0)[0] == 1  # the one of the move itself
+    assert _waits_for_room(r, t, bud, 1.0)[0] == 2 and t.notes[-1][2] == str(old + Decimal("0.50"))
+    assert _waits_for_room(r, t, bud, 299.0)[0] == 2
+    assert _waits_for_room(r, t, bud, 1.0)[0] == 3
+    assert cancels == [] and [x.stop for x in r.b.resting_stops("ABC")] == [old]
+
+
+def test_pbud_a_remembered_stop_move_that_has_waited_over_ten_minutes_is_paged_once(tmp_path: Path) -> None:
+    """Ten minutes on the move still waits and the trade is open: paged once, under the trade's number, and
+    noted. Not at ten minutes exactly, not again at later polls, and not again by a new process (the start of
+    the wait and the page are in the trade's file)."""
+    r, t, bud, _log, _old, _cancels = _deferred_move(tmp_path)
+    assert _on_disk(r, t)["stop_move_since"] == to_utc_iso(r.clock())
+    assert _waits_for_room(r, t, bud, 300.0)[1] == 0
+    r.restart()
+    assert r.lease.acquire()
+    (t,) = r.oms.active()
+    assert _waits_for_room(r, t, bud, 300.0)[1] == 0  # ten minutes exactly, counted from before the restart
+    assert _waits_for_room(r, t, bud, 1.0)[1] == 1 and "STOP_MOVE_WAITING_T1" in r.pages
+    assert [x[1] for x in t.notes].count("STOP_MOVE_WAITING") == 1 and _on_disk(r, t)["stop_move_paged"] is True
+    assert _waits_for_room(r, t, bud, 600.0)[1] == 1
+    r.restart()
+    assert r.lease.acquire()
+    (t,) = r.oms.active()
+    assert _waits_for_room(r, t, bud, 601.0)[1] == 1
+
+
+def test_pbud_a_remembered_stop_move_is_not_paged_as_waiting_while_its_trade_is_not_open(tmp_path: Path) -> None:
+    r, t, bud, _log, _old, _cancels = _deferred_move(tmp_path)
+    t.state = "exiting"
+    r.clock.sleep(601.0)
+    _saturate(bud)
+    positions, open_orders = _RAW[id(r)]
+    r.oms._move_remembered(t, {p.symbol: p for p in positions()}, open_orders())
+    assert r.pages.count("STOP_MOVE_WAITING") == 0 and t.stop_move_paged is False
+
+
+def test_pbud_a_second_wait_of_a_remembered_stop_move_starts_its_ten_minutes_anew(tmp_path: Path) -> None:
+    """A move that was paged as waiting is made; a later move of the same trade that waits is paged after its own
+    ten minutes, counted from when it was held back."""
+    r, t, bud, _log, old, _cancels = _deferred_move(tmp_path)
+    assert _waits_for_room(r, t, bud, 601.0)[1] == 1
+    _sync(r, t, wait=61.0)  # the windows have moved on: the move is made
+    assert [x.stop for x in r.b.resting_stops("ABC")] == [old + Decimal("0.50")] and t.stop_deferred is None
+    _saturate(bud)
+    positions, open_orders = _RAW[id(r)]
+    code = r.oms.move_stop(t, old + Decimal("0.75"), {p.symbol: p for p in positions()}, open_orders())
+    assert code == "STOP_MOVE_DEFERRED" and t.stop_move_paged is False
+    assert _waits_for_room(r, t, bud, 600.0)[1] == 1
+    assert _waits_for_room(r, t, bud, 1.0)[1] == 2
+
+
+def test_pbud_a_trade_file_with_a_remembered_level_and_no_start_of_its_wait_counts_from_first_sight(
+    tmp_path: Path,
+) -> None:
+    r, t, bud, _log, _old, _cancels = _deferred_move(tmp_path)
+    t.stop_move_since = ""  # a file written before the start was kept
+    assert _waits_for_room(r, t, bud, 900.0)[1] == 0 and t.stop_move_since == to_utc_iso(r.clock())
+    assert _waits_for_room(r, t, bud, 600.0)[1] == 0
+    assert _waits_for_room(r, t, bud, 1.0)[1] == 1

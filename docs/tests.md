@@ -250,6 +250,13 @@ G1-G15) and of the re-review has at least one named test. Each named test was sh
 - `test_pbud_a_remembered_stop_move_is_tried_only_with_room_left_for_a_flatten_of_every_trade` (unit/test_budget_floor.py)
 - `test_pbud_no_remembered_stop_move_is_tried_for_a_minute_after_a_flatten_was_asked` (unit/test_budget_floor.py)
 - `test_pbud_a_remembered_stop_move_reads_and_cancels_nothing_while_another_writer_has_the_lease` (unit/test_budget_floor.py)
+- `test_pbud_a_resize_whose_stop_cancel_the_broker_does_not_take_is_not_followed_by_confirmation_reads` (unit/test_budget_floor.py)
+- `test_pbud_a_kill_flatten_goes_out_at_any_poll_of_a_minute_of_refused_resize_cancels` (unit/test_budget_floor.py)
+- `test_pbud_a_remembered_stop_move_that_waits_for_the_budget_is_noted_every_five_minutes` (unit/test_budget_floor.py)
+- `test_pbud_a_remembered_stop_move_that_has_waited_over_ten_minutes_is_paged_once` (unit/test_budget_floor.py)
+- `test_pbud_a_remembered_stop_move_is_not_paged_as_waiting_while_its_trade_is_not_open` (unit/test_budget_floor.py)
+- `test_pbud_a_second_wait_of_a_remembered_stop_move_starts_its_ten_minutes_anew` (unit/test_budget_floor.py)
+- `test_pbud_a_trade_file_with_a_remembered_level_and_no_start_of_its_wait_counts_from_first_sight` (unit/test_budget_floor.py)
 - `test_pbud_the_mark_of_a_lost_cancel_goes_when_the_stop_is_read_resting_again` (unit/test_budget_floor.py)
 - `test_pbud_the_mark_set_by_a_remembered_move_is_on_disk_and_holds_through_a_restart` (unit/test_budget_floor.py)
 - `test_pbud_a_new_process_keeps_the_mark_of_a_cancel_that_is_out_while_the_stop_reads_as_resting` (unit/test_budget_floor.py)
@@ -816,6 +823,8 @@ unit/test_rereview.py unless noted; E4, E8, E13 and E14 also in unit/test_review
 - `test_frz_a_lease_the_store_refuses_ends_this_gateway_s_own_at_once` (unit/test_pre_freeze.py)
 - `test_frz_entries_stay_off_while_the_lease_store_cannot_be_reached` (unit/test_pre_freeze.py)
 - `test_frz_the_end_of_a_stop_move_answered_deferred_is_read_on_its_intent` (unit/test_pre_freeze.py)
+- `test_frz_a_stop_move_that_still_waits_shows_its_level_on_its_intent` (unit/test_pre_freeze.py)
+- `test_frz_a_stop_move_that_waits_is_paged_as_a_warning_and_every_other_page_as_urgent` (unit/test_pre_freeze.py)
 
 ## Mutation survivors (run 47608762640, 62 %)
 

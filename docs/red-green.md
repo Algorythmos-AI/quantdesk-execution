@@ -776,3 +776,20 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | P-FRZ | `test_frz_the_end_of_a_stop_move_answered_deferred_is_read_on_its_intent[19.40-refused-codes1]` | a protect posted again after its move ended is answered as still held back (`gateway.py`) | yes | yes |
 | P-FRZ | `test_frz_the_end_of_a_stop_move_answered_deferred_is_read_on_its_intent[19.99-accepted-codes0]` | the intent's view does not show how its move ended (`gateway.py`) | yes | yes |
 | P-BUD | `test_pbud_a_quote_with_no_bid_says_nothing_of_whether_the_market_has_reached_the_level` | the middle of a quote with no bid is kept as the last price (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_resize_whose_stop_cancel_the_broker_does_not_take_is_not_followed_by_confirmation_reads` | a resize reads for the end of a stop whose cancel the broker did not take (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_resize_whose_stop_cancel_the_broker_does_not_take_is_not_followed_by_confirmation_reads` | a resize whose cancel was not taken keeps its calls held (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_kill_flatten_goes_out_at_any_poll_of_a_minute_of_refused_resize_cancels` | a resize whose cancel was not taken is tried again at every poll (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_remembered_stop_move_that_waits_for_the_budget_is_noted_every_five_minutes` | a remembered stop move that waits for the budget is noted once only (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_remembered_stop_move_that_waits_for_the_budget_is_noted_every_five_minutes` | the wait is noted again only after more than five minutes (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_remembered_stop_move_that_waits_for_the_budget_is_noted_every_five_minutes` | the wait is noted at every poll (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_remembered_stop_move_that_has_waited_over_ten_minutes_is_paged_once` | a remembered stop move that waits is never paged (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_remembered_stop_move_that_has_waited_over_ten_minutes_is_paged_once` | the wait is paged at ten minutes exactly (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_remembered_stop_move_that_has_waited_over_ten_minutes_is_paged_once` | the wait is paged at every poll after ten minutes (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_remembered_stop_move_that_has_waited_over_ten_minutes_is_paged_once` | the start of a remembered move's wait is not kept (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_remembered_stop_move_is_not_paged_as_waiting_while_its_trade_is_not_open` | a move that waits is paged whatever the trade's state (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_second_wait_of_a_remembered_stop_move_starts_its_ten_minutes_anew` | a second wait keeps the first one's start and page (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_trade_file_with_a_remembered_level_and_no_start_of_its_wait_counts_from_first_sight` | a remembered level with no start of its wait is not given one (`oms/manager.py`) | yes | yes |
+| P-FRZ | `test_frz_a_stop_move_that_still_waits_shows_its_level_on_its_intent` | the intent's view does not show the level that waits (`gateway.py`) | yes | yes |
+| P-FRZ | `test_frz_a_stop_move_that_waits_is_paged_as_a_warning_and_every_other_page_as_urgent[STOP_MOVE_WAITING-3]` | every page is urgent (`runtime.py`) | yes | yes |
+| P-FRZ | `test_frz_a_stop_move_that_waits_is_paged_as_a_warning_and_every_other_page_as_urgent[STOP_MOVE_WAITING_T12-3]` | a warning about one trade is paged as urgent (`runtime.py`) | yes | yes |
+| P-FRZ | `test_frz_a_stop_move_that_waits_is_paged_as_a_warning_and_every_other_page_as_urgent[LEASE_LOST-5]` | every page is a warning (`runtime.py`) | yes | yes |

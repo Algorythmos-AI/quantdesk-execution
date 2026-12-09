@@ -25,6 +25,10 @@ rests again, when the trade closes, or when a later poll of the same process rea
 new cancel asked; a stop that ends after that is paged as missing. A process started while such a cancel is out keeps
 the mark until one of the first two.
 
+A resting stop of the wrong size is cancelled, confirmed and rested anew by the same `protect()`. When the broker
+does not take that cancel, nothing is read to confirm it and what was held for the resize goes back; the next try
+waits 5 s, then twice as long each time, 60 s at most (`STOP_RESIZE_DEFERRED`, noted once).
+
 Arming requires a clean reconciliation (`RECONCILE_UNCLEAN` refuses it), a verified journal chain, no end-of-day
 block, the contracts lock, the lease and calendar coverage.
 

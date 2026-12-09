@@ -60,6 +60,8 @@ class Trade:
     stop_move_cancel: str = ""  # the stop whose cancel a move asked: when it ends, it is not a missing stop
     stop_move_tries: int = 0  # tries of a stop move in a row whose cancel the broker did not take
     stop_move_retry_at: str = ""  # the remembered move is not tried again before this time
+    stop_move_since: str = ""  # when the level now remembered was first held back
+    stop_move_paged: bool = False  # that wait was paged (STOP_MOVE_WAITING): once a wait
     # protect intents answered STOP_MOVE_DEFERRED -> how it ended: "" (still waiting), MOVED or STOP_MOVE_REFUSED
     stop_moves: dict[str, str] = field(default_factory=dict)
     exit_reason: str = ""
