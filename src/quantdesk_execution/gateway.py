@@ -366,9 +366,10 @@ class Gateway:
     def _restore_waits(self) -> bool:
         """The arming accepted before the restart still stands and its restore is only late. It stands while it has
         not expired, was not disarmed (journal or file) and the arm source has not, since this start, answered
-        without it. Its restore is late when, at this poll, the source could not be read, or served it and the only
-        refusal is that the account could not be read or that no reconciled view exists yet (the first poll after
-        every start). A deploy must not slip through such a poll, so the marker stays."""
+        without it. Its restore is late when, at this poll, the source could not be read, or served it and the pre-arm
+        checks refused it, whatever the code: no reconciled view yet (the first poll after every start), an account,
+        a calendar or a journal that could not be read just then. An invalid record is never the journal's arming.
+        A deploy must not slip through such a poll, so the marker stays."""
         raw = self._journal_arm
         if self.arming is not None or raw is None or self._journal_arm_gone:
             return False
@@ -381,7 +382,8 @@ class Gateway:
             return False
         if not self.arm_source_ok:
             return True
-        return self.arm_refused in (["RECONCILE_UNCLEAN"], ["ACCOUNT_UNREADABLE"])  # served: `_journal_arm_gone`
+        # the source serves it (`_journal_arm_gone`) and the pre-arm checks refuse it for now, whatever the code
+        return bool(self.arm_refused)
 
     def pre_arm_codes(self, rec: ArmingRecord, account: Account | None) -> list[str]:
         codes: list[str] = []

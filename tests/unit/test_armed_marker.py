@@ -97,19 +97,25 @@ def test_e5_a_marker_left_from_before_a_restart_is_gone_after_one_poll_when_the_
     assert not r.gw.armed() and r.gw.arm_refused == ["ARM_INVALID"] and not (r.data / "armed").exists()
 
 
-def test_e5_a_marker_left_from_before_a_restart_is_gone_after_one_poll_when_the_pre_arm_checks_refuse_the_restore(
+def test_e5_a_marker_left_from_before_a_restart_stays_when_the_pre_arm_checks_refuse_a_restore_that_still_stands(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     r = _left_armed(tmp_path)
     r.restart()
-    monkeypatch.setattr(r.gw, "_calendar_ok", lambda: False)  # refuses an arming; disarms nothing
+    real = r.gw._calendar_ok
+    monkeypatch.setattr(
+        r.gw, "_calendar_ok", lambda: False
+    )  # a calendar blip at the first poll: refuses, disarms nothing
     r.gw.poll()
-    assert (
-        not r.gw.armed()
-        and "CALENDAR_NOT_COVERED" in r.gw.arm_refused
-        and r.gw.disarmed == {}
-        and not (r.data / "armed").exists()
-    )
+    assert r.gw.arm_refused == ["RECONCILE_UNCLEAN", "CALENDAR_NOT_COVERED"] and r.gw.disarmed == {}
+    assert not r.gw.armed() and (r.data / "armed").exists()  # the arming still stands: no poll without the marker
+    r.beat()
+    r.gw.poll()
+    assert r.gw.arm_refused == ["CALENDAR_NOT_COVERED"] and (r.data / "armed").exists()
+    monkeypatch.setattr(r.gw, "_calendar_ok", real)
+    r.beat()
+    r.gw.poll()
+    assert r.gw.armed() and (r.data / "armed").exists()
 
 
 def test_e5_a_new_arming_the_pre_arm_checks_refuse_leaves_no_marker(

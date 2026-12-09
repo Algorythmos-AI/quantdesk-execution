@@ -700,11 +700,21 @@ BREAKS += [
     ),
     b(
         "E5",
+        "unit/test_armed_marker.py::test_e5_a_marker_left_from_before_a_restart_stays_when_the_pre_arm_checks_refuse_a_restore_that_still_stands",
+        "gateway.py",
+        "a restore refused for a calendar that could not be read takes the marker away",
+        (
+            "        return bool(self.arm_refused)",
+            '        return self.arm_refused in (["RECONCILE_UNCLEAN"], ["ACCOUNT_UNREADABLE"])',
+        ),
+    ),
+    b(
+        "E5",
         "unit/test_armed_marker.py::test_e5_a_marker_left_from_before_a_restart_stays_while_the_arm_source_or_the_account_cannot_be_read",
         "gateway.py",
         "an account that cannot be read at the restore takes the marker away",
         (
-            '        return self.arm_refused in (["RECONCILE_UNCLEAN"], ["ACCOUNT_UNREADABLE"])  # served: `_journal_arm_gone`',
+            "        return bool(self.arm_refused)",
             '        return self.arm_refused == ["RECONCILE_UNCLEAN"]',
         ),
     ),
@@ -760,16 +770,6 @@ BREAKS += [
     ),
     b(
         "E5",
-        "unit/test_armed_marker.py::test_e5_a_marker_left_from_before_a_restart_is_gone_after_one_poll_when_the_pre_arm_checks_refuse_the_restore",
-        "gateway.py",
-        "a restore refused for any reason keeps the marker",
-        (
-            '        return self.arm_refused in (["RECONCILE_UNCLEAN"], ["ACCOUNT_UNREADABLE"])  # served: `_journal_arm_gone`',
-            "        return bool(self.arm_refused)",
-        ),
-    ),
-    b(
-        "E5",
         "unit/test_armed_marker.py::test_e5_an_arming_taken_while_the_lease_store_blips_has_its_marker_at_the_next_poll",
         "gateway.py",
         "an armed gateway whose marker is missing does not write it at the next poll",
@@ -781,16 +781,6 @@ BREAKS += [
     b(
         "E5",
         "unit/test_armed_marker.py::test_e5_a_marker_left_from_before_a_restart_is_gone_after_one_poll_when_the_arm_record_is_invalid",
-        "gateway.py",
-        "a poll that leaves the gateway unarmed leaves the armed marker as it found it",
-        (
-            "        elif not self._restore_waits():\n            self._marker(False)",
-            "        elif False:\n            self._marker(False)",
-        ),
-    ),
-    b(
-        "E5",
-        "unit/test_armed_marker.py::test_e5_a_marker_left_from_before_a_restart_is_gone_after_one_poll_when_the_pre_arm_checks_refuse_the_restore",
         "gateway.py",
         "a poll that leaves the gateway unarmed leaves the armed marker as it found it",
         (
