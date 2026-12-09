@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import dataclasses
 import datetime as dt
+import json
 from collections.abc import Callable
 from decimal import Decimal
 from pathlib import Path
@@ -17,11 +18,12 @@ from typing import Any
 import httpx
 import pytest
 from pydantic import SecretStr
+from quantdesk_core.clock import to_utc_iso
 from quantdesk_core.config import Environment
 
 from doubles.rig import Rig
 from quantdesk_execution.broker.alpaca import AlpacaBroker, place_pool
-from quantdesk_execution.broker.base import RateLimited, TransportError
+from quantdesk_execution.broker.base import BrokerRejected, RateLimited, TransportError
 from quantdesk_execution.broker.budget import (
     CLOSE_CALLS,
     EXIT_CALLS,
@@ -41,7 +43,8 @@ from quantdesk_execution.broker.budget import (
 from quantdesk_execution.oms.manager import CANCEL_OVERDUE_S
 from quantdesk_execution.oms.trades import Trade
 from quantdesk_execution.protect.orders import sell_request, stop_request
-from quantdesk_execution.types import AssetClass
+from quantdesk_execution.reconcile.poll import reconcile
+from quantdesk_execution.types import AssetClass, Position
 
 KEY = SecretStr("k")
 OCC = "ABC261204C00020000"
@@ -527,6 +530,13 @@ def _protected(r: Rig, t: Trade) -> int:
     return sum(x.qty - x.filled for x in r.b.resting_stops(t.symbol))
 
 
+def _waited_only_for_cancels_it_asked(r: Rig, t: Trade) -> bool:
+    """Every time an exit stopped to wait for its stop's cancel, that cancel had been asked: an exit that cannot hold
+    its calls stops before it reads or cancels anything, and no last guard has to refuse its cancel."""
+    waits = [n[2] for n in t.notes if n[1] == "EXIT_DEFERRED_STOP_UNCONFIRMED"]
+    return all(sid in r.oms.s.cancel_asks for sid in waits)
+
+
 def _poll(r: Rig, t: Trade, *, exit_qty: int | None) -> None:
     """One later poll, a second on: the exit asked again (when `exit_qty`), then the poll's own protect."""
     r.clock.sleep(1.0)
@@ -581,6 +591,7 @@ def test_pbud_a_stop_cancelled_for_an_exit_is_always_followed_by_a_sell_or_by_th
     notes = [n[1] for n in t.notes]
     assert t.held == 10 and _protected(r, t) == 10 and not r.b.pending_cancel, notes
     assert "STOP_RATE_LIMITED" not in notes and ("place", "refused") not in log
+    assert _waited_only_for_cancels_it_asked(r, t)
 
 
 @pytest.mark.parametrize(("spent", "sold"), [(4, True), (7, True), (8, False), (10, False)])
@@ -887,6 +898,20 @@ def test_pbud_a_partial_exit_under_a_slow_cancel_and_full_windows_never_leaves_l
     polls (a second each) to land, every window is full at every poll, the exit is a partial of 4 in 10 and its
     sell is refused."""
     r, t, bud, log = _tight(tmp_path, 10**9, drained=False)
+    metered, unasked, unheld = r.b.cancel, [], []
+
+    def cancel(broker_order_id: str, **kw: Any) -> Any:
+        was = broker_order_id in r.oms.s.cancel_asked
+        if not was and bud.held(t.trade_id) < 3:
+            unheld.append(broker_order_id)  # a first cancel without its own call, the read and the stop held
+        try:
+            return metered(broker_order_id, **kw)
+        except RateLimited:
+            if not was:
+                unasked.append(broker_order_id)  # refused for a stop whose cancel was not asked before
+            raise
+
+    r.b.cancel = cancel  # type: ignore[method-assign]
     positions, open_orders = _RAW[id(r)]
     pos, oo = {p.symbol: p for p in positions()}, open_orders()
     assert r.oms.exit(t, 4, None, "TARGET", pos, oo) is False
@@ -900,6 +925,10 @@ def test_pbud_a_partial_exit_under_a_slow_cancel_and_full_windows_never_leaves_l
                 r.b.settle()
                 since = 0
         _poll(r, t, exit_qty=4 if retried and n < asking else None)
+        # a cancel asked again may be refused here (it never takes the two held calls); a stop's first cancel never
+        # is: it is asked only with its own call, the read and the stop held
+        assert unasked == [] and unheld == [], (n, unasked, unheld)
+        assert _waited_only_for_cancels_it_asked(r, t), n
         held, covered, going = bud.held(t.trade_id), _under_a_stop(r, t), bool(r.b.pending_cancel)
         assert t.held == 10
         # no stop and no cancel in flight: the stop's own call. A cancel in flight: the read that learns it landed
@@ -907,7 +936,7 @@ def test_pbud_a_partial_exit_under_a_slow_cancel_and_full_windows_never_leaves_l
         assert covered == 10 or held >= (2 if going else 1 if covered == 0 else 3), (n, covered, held, going)
     notes = [x[1] for x in t.notes]
     assert "STOP_RESIZE_DEFERRED_BUDGET" not in notes and "STOP_RATE_LIMITED" not in notes, notes
-    assert ("place", "refused") not in log  # a cancel asked again may be refused here: it never takes held calls
+    assert ("place", "refused") not in log
     # the stop rests again for every lot, and everything the trade held went back to the windows
     assert _under_a_stop(r, t) == 10 and not r.b.pending_cancel and bud.held(t.trade_id) == 0, notes
 
@@ -964,9 +993,9 @@ def test_pbud_three_partials_at_once_with_cancels_landing_forty_seconds_apart_ke
 
 
 def test_pbud_a_cancel_is_remembered_as_asked_unless_it_was_not_sent_or_the_broker_refused_it(tmp_path: Path) -> None:
-    r, t, _, _ = _tight(tmp_path, 10**9, drained=False)
+    r, t, bud, _ = _tight(tmp_path, 10**9, drained=False)
     s, sid, real = r.oms.s, t.stop_broker_id, r.b.cancel
-    assert s.cancel_asked == set()
+    assert s.cancel_asked == set() and bud.reserve(t.trade_id, RESIZE_CALLS)  # a stop goes only with its calls held
 
     def refuse(exc: Exception) -> None:
         def cancel(broker_order_id: str, *, protective: bool = True) -> None:
@@ -1062,6 +1091,56 @@ def test_pbud_a_cancel_asked_again_starts_its_wait_again_and_a_failed_fresh_read
     assert _under_a_stop(r, t) == 10 and bud.held(t.trade_id) == 0 and "PROTECT_MISSING" not in [x[1] for x in t.notes]
 
 
+@pytest.mark.parametrize("apart", [40, 90])
+def test_pbud_a_cancel_is_not_taken_as_lost_while_the_exit_still_asks_and_its_repeats_are_refused(
+    tmp_path: Path, apart: int
+) -> None:
+    """Three trades at once, each a partial of 4 in 10 asked again at every poll to the end. Every window is full
+    at every poll, so after the first ten seconds no repeat of a cancel reaches the broker, and the three cancels land
+    `apart`, twice and three times `apart` seconds after they were asked: with 90, the last after 270 s, past
+    CANCEL_OVERDUE_S. No trade is ever found with its cancel in flight and fewer than the two calls that read that
+    it landed and rest the stop again."""
+    r = Rig(tmp_path)
+    r.arm()
+    trades = [r.entered(symbol=s)[1] for s in ("ABC", "DEF", "GHI")]
+    r.oms.deadline = None
+    r.b.slow_cancel = True
+    r.b.refuse_stop_types.add("limit")
+    positions, open_orders = r.b.positions, r.b.open_orders
+    bud, log = _metered(r)
+    first = {t.stop_broker_id: n for n, t in enumerate(trades)}
+    last = 3 * apart + 5
+    assert last > CANCEL_OVERDUE_S or apart == 40
+    for n in range(last + 1):
+        r.clock.sleep(1.0)
+        if n:
+            _saturate(bud)  # after the second has passed: nothing a minute old comes free before the calls below
+        for oid in sorted(r.b.pending_cancel):
+            if oid in first and n >= apart * (1 + first[oid]):
+                rest = r.b.pending_cancel - {oid}
+                r.b.pending_cancel = {oid}
+                r.b.settle()
+                r.b.pending_cancel = rest
+        pos, oo = {p.symbol: p for p in positions()}, open_orders()
+        r.oms.s.snapshot(oo)
+        seen = len(log)
+        for t in trades:
+            r.oms.exit(t, 4, None, "TARGET", pos, oo)
+            if t.state == "open":
+                r.oms.protect(t, pos, oo)
+        if n == 0:
+            assert log.count(("cancel", "cancel")) == 3 and len(r.b.pending_cancel) == 3  # each asked once
+        for t in trades:
+            sid = t.stop_broker_id
+            if sid in first and sid in r.b.pending_cancel:
+                # the first repeats go out on calls the trade holds above its two; from then on none reaches the broker
+                assert ("cancel", "cancel") not in log[seen:] or n < 10, n
+                assert r.oms._cancel_asked(sid) and bud.held(t.trade_id) >= 2, (n, t.symbol, bud.held(t.trade_id))
+            assert t.held == 10
+    assert not any(oid in r.b.pending_cancel for oid in first)  # the three landed
+    assert not any("STOP_CANCEL_NOT_LANDED" in [x[1] for x in t.notes] for t in trades)
+
+
 def test_pbud_three_trades_whose_cancels_never_land_give_their_held_calls_back(tmp_path: Path) -> None:
     r = Rig(tmp_path)
     r.arm()
@@ -1122,3 +1201,989 @@ def test_pbud_a_partial_goes_on_only_while_the_trade_holds_all_that_follows_and_
     notes = [x[1] for x in t.notes]
     assert notes[-2:] == ["EXIT_DEFERRED_BUDGET", "PROTECTED"] and t.state == "open"
     assert _under_a_stop(r, t) == 10 and bud.held(t.trade_id) == 0
+
+
+# ---- re-review: no stop is cancelled without the calls that rest it again -------------------------------------------
+def _few_left(tmp_path: Path, free: int) -> tuple[Rig, Trade, RateBudget, list[tuple[str, str]]]:
+    """One open trade of 10 with its stop resting, and the windows used up but for `free` protective calls."""
+    r = Rig(tmp_path)
+    r.arm()
+    _, t = r.entered()
+    r.oms.deadline = None
+    _RAW[id(r)] = (r.b.positions, r.b.open_orders)
+    _TICK[id(r)] = lambda: None
+    bud, log = _metered(r)
+    bud.set_floor(protective_floor(1))
+    for pool in ("routine", "lookup"):
+        while not _refused(bud, pool):
+            pass
+    while bud.room(free + 1, protective=True):
+        bud.take("protect")
+    bud.refused = 0
+    assert bud.room(free, protective=True) and not bud.room(free + 1, protective=True)
+    return r, t, bud, log
+
+
+@pytest.mark.parametrize("free", [0, 2, 3, 5, 6, 7])
+def test_pbud_a_stop_is_moved_only_with_its_cancel_the_read_and_the_new_stop_held(tmp_path: Path, free: int) -> None:
+    """The engine raises the stop with `free` protective calls left in the minute and every window full from then
+    on. The stop is touched only when the whole move fits (seven calls, as for an exit: the reads before the cancel
+    and its confirmation too), and its cancel is sent with the cancel, the read and the new stop held. With less
+    room the stop rests on at its old price, nothing stays held, and at no poll is a lot without its stop; with
+    seven the stop is moved at once."""
+    r, t, bud, log = _few_left(tmp_path, free)
+    positions, open_orders = _RAW[id(r)]
+    old, held_at_cancel, raw = t.stop_price, [], r.b.cancel
+
+    def cancel(*a: Any, **k: Any) -> Any:
+        held_at_cancel.append(bud.held(t.trade_id))
+        return raw(*a, **k)
+
+    r.b.cancel = cancel  # type: ignore[method-assign]
+    n = len(log)
+    code = r.oms.move_stop(t, old + Decimal("0.50"), {p.symbol: p for p in positions()}, open_orders())
+    assert held_at_cancel == ([RESIZE_CALLS] if free >= EXIT_CALLS else []), (free, held_at_cancel)
+    assert (code == "") is (free >= EXIT_CALLS) and _under_a_stop(r, t) == 10 and bud.held(t.trade_id) == 0
+    if free < EXIT_CALLS:
+        assert code == "STOP_MOVE_DEFERRED" and log[n:] == [] and t.notes[-1][1] == "STOP_MOVE_DEFERRED_BUDGET"
+        assert [x.stop for x in r.b.resting_stops("ABC")] == [old]
+    for k in range(70):
+        _saturate(bud)
+        _poll(r, t, exit_qty=None)
+        assert t.held == 10 and _under_a_stop(r, t) == 10 and bud.held(t.trade_id) == 0, (k, code)
+    assert len(held_at_cancel) == (free >= EXIT_CALLS)
+    assert [x.stop for x in r.b.resting_stops("ABC")] == [old + Decimal("0.50") if free >= EXIT_CALLS else old]
+
+
+def _deferred_move(tmp_path: Path) -> tuple[Rig, Trade, RateBudget, list[tuple[str, str]], Decimal, list[int]]:
+    """A stop raised by 0.50 with six protective calls left: held back for the budget. Returns the old price and
+    the list that counts the cancels sent from here on."""
+    r, t, bud, log = _few_left(tmp_path, 6)
+    positions, open_orders = _RAW[id(r)]
+    old, cancels, raw = t.stop_price, [], r.b.cancel
+
+    def cancel(*a: Any, **k: Any) -> Any:
+        cancels.append(bud.held(t.trade_id))
+        return raw(*a, **k)
+
+    r.b.cancel = cancel  # type: ignore[method-assign]
+    code = r.oms.move_stop(t, old + Decimal("0.50"), {p.symbol: p for p in positions()}, open_orders())
+    assert code == "STOP_MOVE_DEFERRED" and t.stop_deferred == old + Decimal("0.50") and t.stop_price == old
+    return r, t, bud, log, old, cancels
+
+
+def _sync(r: Rig, t: Trade, wait: float = 1.0) -> None:
+    """One later poll of the trade, as the gateway makes it."""
+    r.clock.sleep(wait)
+    positions, open_orders = _RAW[id(r)]
+    pos, oo = {p.symbol: p for p in positions()}, open_orders()
+    r.oms.s.snapshot(oo)
+    r.oms.sync(t, pos, oo)
+
+
+def test_pbud_a_stop_move_held_back_for_the_budget_is_made_by_a_later_poll_without_being_posted_again(
+    tmp_path: Path,
+) -> None:
+    """`STOP_MOVE_DEFERRED` tells the engine not to post again: the higher level is remembered. While the budget
+    has no room for the whole move the stop rests on at its old price, no call is made for it and nothing is held;
+    the first poll with room (seven calls) moves it to the remembered level, with its three calls held at the
+    cancel."""
+    r, t, bud, log, old, cancels = _deferred_move(tmp_path)
+    n = len(log)
+    for _ in range(2):
+        _sync(r, t)
+        assert cancels == [] and t.stop_deferred == old + Decimal("0.50") and bud.held(t.trade_id) == 0
+        assert [x.stop for x in r.b.resting_stops("ABC")] == [old] and _under_a_stop(r, t) == 10
+        assert [x for x in log[n:] if x[0] == "cancel"] == []
+    assert [x[1] for x in t.notes].count("STOP_MOVE_DEFERRED_BUDGET") == 1  # noted when asked, not at every poll
+    _sync(r, t, wait=61.0)  # the minute has passed: there is room again
+    assert cancels == [RESIZE_CALLS]
+    assert [x.stop for x in r.b.resting_stops("ABC")] == [old + Decimal("0.50")] and _under_a_stop(r, t) == 10
+    assert t.stop_price == old + Decimal("0.50") and t.stop_deferred is None and bud.held(t.trade_id) == 0
+    _sync(r, t)
+    assert cancels == [RESIZE_CALLS]  # once
+
+
+@pytest.mark.parametrize(("second", "wins"), [("0.75", "0.75"), ("0.25", "0.50")])
+def test_pbud_of_two_stop_levels_asked_while_the_move_is_held_back_the_higher_is_the_one_rested(
+    tmp_path: Path, second: str, wins: str
+) -> None:
+    """A second protect arrives while the first is held back for the budget. The stop only goes up: a higher
+    level takes the place of the remembered one, a lower one changes nothing, and the poll with room rests the
+    stop once, at the higher of the two."""
+    r, t, _bud, _log, old, cancels = _deferred_move(tmp_path)
+    positions, open_orders = _RAW[id(r)]
+    _sync(r, t)
+    code = r.oms.move_stop(t, old + Decimal(second), {p.symbol: p for p in positions()}, open_orders())
+    assert code == "STOP_MOVE_DEFERRED" and t.stop_deferred == old + Decimal(wins) and cancels == []
+    _sync(r, t, wait=61.0)
+    assert cancels == [RESIZE_CALLS] and [x.stop for x in r.b.resting_stops("ABC")] == [old + Decimal(wins)]
+    assert t.stop_price == old + Decimal(wins) and t.stop_deferred is None
+
+
+@pytest.mark.parametrize("how", ["exit", "flatten", "stop_filled"])
+def test_pbud_a_stop_move_held_back_is_dropped_when_the_trade_is_closed(tmp_path: Path, how: str) -> None:
+    """The trade is exited, flattened or stopped out while a move of its stop is held back. A closed trade has no
+    level remembered, and no stop is cancelled or rested for it afterwards."""
+    r, t, bud, _log, _old, cancels = _deferred_move(tmp_path)
+    positions, open_orders = _RAW[id(r)]
+    r.clock.sleep(61.0)  # room for everything from here on
+    pos, oo = {p.symbol: p for p in positions()}, open_orders()
+    r.oms.s.snapshot(oo)
+    if how == "stop_filled":
+        r.b.fill(t.stop_broker_id, "19.00")
+    else:
+        r.fill_sells_when_sleeping("ABC")
+        done = r.oms.flatten(t, "KILL", pos, oo) if how == "flatten" else r.oms.exit(t, 10, None, "TARGET", pos, oo)
+        assert done is True
+    sent = len(cancels)
+    for _ in range(3):
+        _sync(r, t)
+    assert t.state == "closed" and t.stop_deferred is None and bud.held(t.trade_id) == 0
+    assert len(cancels) == sent and not r.b.resting_stops("ABC")
+
+
+def test_pbud_a_stop_put_back_after_an_exit_that_did_not_fill_rests_at_the_remembered_level_once(
+    tmp_path: Path,
+) -> None:
+    """An exit is asked while a move of the stop is held back, and its sell is left working. When the sell has
+    ended unfilled the stop goes back once, at the remembered level, and the move is not made a second time."""
+    r, t, _bud, _log, old, cancels = _deferred_move(tmp_path)
+    positions, open_orders = _RAW[id(r)]
+    r.clock.sleep(61.0)
+    pos, oo = {p.symbol: p for p in positions()}, open_orders()
+    r.oms.s.snapshot(oo)
+    r.oms.deadline = r.clock()  # the poll's time is spent: the sell is left working
+    assert r.oms.exit(t, 10, None, "TARGET", pos, oo) is False and t.state == "exiting"
+    assert t.stop_deferred == old + Decimal("0.50") and not r.b.resting_stops("ABC")
+    r.oms.deadline = None
+    _sync(r, t)  # the sell is ended unfilled; the stop goes back
+    assert t.state == "open" and [x.stop for x in r.b.resting_stops("ABC")] == [old + Decimal("0.50")]
+    assert t.stop_price == old + Decimal("0.50") and t.stop_deferred is None
+    sent = len(cancels)
+    for _ in range(3):
+        _sync(r, t)
+    assert len(cancels) == sent and [x.stop for x in r.b.resting_stops("ABC")] == [old + Decimal("0.50")]
+
+
+def test_pbud_a_remembered_stop_move_waits_while_the_trade_is_exiting(tmp_path: Path) -> None:
+    """A trade that is exiting with its stop still resting (the exit could not go yet): the stop is not cancelled
+    for the remembered move, whatever room there is. Open again, it is moved."""
+    r, t, _bud, _log, old, cancels = _deferred_move(tmp_path)
+    t.state = "exiting"
+    _sync(r, t, wait=61.0)
+    assert cancels == [] and [x.stop for x in r.b.resting_stops("ABC")] == [old]
+    t.state = "open"
+    _sync(r, t)
+    assert cancels == [RESIZE_CALLS] and [x.stop for x in r.b.resting_stops("ABC")] == [old + Decimal("0.50")]
+
+
+def test_pbud_a_remembered_stop_move_whose_cancel_is_out_is_not_asked_again_and_rests_when_it_lands(
+    tmp_path: Path,
+) -> None:
+    """The cancel of the old stop is out and not confirmed. No poll cancels it a second time for the remembered
+    level; when the cancel lands the stop rests once, at that level."""
+    r, t, bud, _log = _few_left(tmp_path, 7)
+    positions, open_orders = _RAW[id(r)]
+    old, cancels, raw = t.stop_price, [], r.b.cancel
+
+    def cancel(*a: Any, **k: Any) -> Any:
+        cancels.append(bud.held(t.trade_id))
+        return raw(*a, **k)
+
+    r.b.cancel = cancel  # type: ignore[method-assign]
+    r.b.slow_cancel = True
+    code = r.oms.move_stop(t, old + Decimal("0.50"), {p.symbol: p for p in positions()}, open_orders())
+    assert code == "STOP_MOVE_DEFERRED" and t.stop_deferred == old + Decimal("0.50") and cancels == [RESIZE_CALLS]
+    for _ in range(3):
+        _sync(r, t, wait=61.0)  # room at every poll
+        assert cancels == [RESIZE_CALLS] and t.stop_deferred == old + Decimal("0.50")
+    r.b.slow_cancel = False
+    r.b.settle()
+    _sync(r, t, wait=61.0)
+    assert cancels == [RESIZE_CALLS] and [x.stop for x in r.b.resting_stops("ABC")] == [old + Decimal("0.50")]
+    assert t.stop_price == old + Decimal("0.50") and t.stop_deferred is None and bud.held(t.trade_id) == 0
+
+
+def _missing(r: Rig, t: Trade) -> tuple[int, int]:
+    """How often the trade's stop was noted, and paged, as missing."""
+    return [x[1] for x in t.notes].count("PROTECT_MISSING"), r.pages.count("PROTECT_MISSING")
+
+
+def test_pbud_a_stop_the_broker_removed_while_its_move_waits_for_the_budget_is_missing(tmp_path: Path) -> None:
+    """A move of the stop is held back for the budget: this gateway asked no cancel. The stop then ends at the
+    broker. That is a missing stop: noted, counted and paged once, and the stop rests again at the remembered
+    higher level."""
+    r, t, bud, _log, old, cancels = _deferred_move(tmp_path)
+    assert t.stop_move_cancel == ""
+    r.b.orders[t.stop_broker_id].status = "canceled"  # the broker's doing
+    _sync(r, t, wait=61.0)
+    assert _missing(r, t) == (1, 1) and t.rerests == 1 and cancels == []
+    assert [x.stop for x in r.b.resting_stops("ABC")] == [old + Decimal("0.50")] and _under_a_stop(r, t) == 10
+    assert t.stop_price == old + Decimal("0.50") and t.stop_deferred is None and bud.held(t.trade_id) == 0
+    for _ in range(3):
+        _sync(r, t)
+    assert _missing(r, t) == (1, 1) and t.rerests == 1 and cancels == []
+
+
+def test_pbud_a_stop_the_broker_removed_after_a_move_whose_read_failed_is_missing(tmp_path: Path) -> None:
+    """The read of the stop before the move's cancel fails at the broker: no cancel is asked. When the stop then
+    ends at the broker it is a missing stop, noted, counted and paged, and rested at the remembered level."""
+    r, t, _bud, log = _tight(tmp_path, 10**9, drained=False)
+    positions, open_orders = _RAW[id(r)]
+    old, raw = t.stop_price, r.b.get
+
+    def get(*a: Any, **k: Any) -> Any:
+        raise TransportError("HTTP 503")
+
+    r.b.get = get  # type: ignore[method-assign]
+    code = r.oms.move_stop(t, old + Decimal("0.50"), {p.symbol: p for p in positions()}, open_orders())
+    assert code == "STOP_MOVE_DEFERRED" and ("cancel", "cancel") not in log
+    assert t.stop_deferred == old + Decimal("0.50") and t.stop_move_cancel == ""
+    r.b.get = raw  # type: ignore[method-assign]
+    r.b.orders[t.stop_broker_id].status = "canceled"  # the broker's doing
+    _sync(r, t)
+    assert _missing(r, t) == (1, 1) and t.rerests == 1 and ("cancel", "cancel") not in log
+    assert [x.stop for x in r.b.resting_stops("ABC")] == [old + Decimal("0.50")]
+
+
+def _move_with_its_cancel_out(tmp_path: Path) -> tuple[Rig, Trade, RateBudget, Decimal, str]:
+    """A move whose cancel went out and is not confirmed: the level is remembered and the stop marked."""
+    r, t, bud, _log = _few_left(tmp_path, 7)
+    positions, open_orders = _RAW[id(r)]
+    old, stop_id = t.stop_price, t.stop_broker_id
+    r.b.slow_cancel = True
+    code = r.oms.move_stop(t, old + Decimal("0.50"), {p.symbol: p for p in positions()}, open_orders())
+    assert code == "STOP_MOVE_DEFERRED" and t.stop_move_cancel == stop_id and stop_id in r.b.pending_cancel
+    return r, t, bud, old, stop_id
+
+
+def _on_disk(r: Rig, t: Trade) -> dict[str, Any]:
+    doc: dict[str, Any] = json.loads(r.oms.store.path(t.trade_id).read_text())
+    return doc
+
+
+@pytest.mark.parametrize("at_the_180s_poll", [False, True])
+def test_pbud_a_stop_whose_cancel_a_move_asked_is_not_missing_when_it_ends(
+    tmp_path: Path, at_the_180s_poll: bool
+) -> None:
+    """The move's cancel went out and was not confirmed. When the stop ends, it is this gateway's own cancel
+    landing: nothing is noted, counted or paged as missing, and the stop rests at the remembered level. The same
+    when it lands just after the poll that took the cancel as lost (180 s, the windows full throughout so that it
+    is not asked again): the mark is still on the trade then."""
+    r, t, bud, old, stop_id = _move_with_its_cancel_out(tmp_path)
+    if at_the_180s_poll:
+        while "STOP_CANCEL_NOT_LANDED" not in [x[1] for x in t.notes]:
+            _saturate(bud)
+            _sync(r, t)
+        assert stop_id not in r.oms.s.cancel_asked
+        assert t.stop_move_cancel == stop_id and t.stop_deferred == old + Decimal("0.50")
+    r.b.slow_cancel = False
+    r.b.settle()
+    _sync(r, t, wait=61.0)
+    assert _missing(r, t) == (0, 0) and t.rerests == 0
+    assert [x.stop for x in r.b.resting_stops("ABC")] == [old + Decimal("0.50")]
+    assert t.stop_price == old + Decimal("0.50") and t.stop_deferred is None and t.stop_move_cancel == ""
+
+
+def test_pbud_the_mark_of_a_lost_cancel_goes_when_the_stop_is_read_resting_again(tmp_path: Path) -> None:
+    """The move's cancel was taken as lost at 180 s. The poll after it reads the stop still resting with no cancel
+    asked: the mark is taken off the trade (and its file). A stop that ends after that is a missing stop."""
+    r, t, bud, old, stop_id = _move_with_its_cancel_out(tmp_path)
+    while "STOP_CANCEL_NOT_LANDED" not in [x[1] for x in t.notes]:
+        _saturate(bud)
+        _sync(r, t)
+    assert t.stop_move_cancel == stop_id and _on_disk(r, t)["stop_move_cancel"] == stop_id
+    _saturate(bud)
+    _sync(r, t)
+    assert t.stop_move_cancel == "" and _on_disk(r, t)["stop_move_cancel"] == ""
+    assert t.stop_deferred == old + Decimal("0.50")  # the level is still wanted
+    r.b.pending_cancel.clear()
+    r.b.orders[stop_id].status = "canceled"
+    _sync(r, t, wait=61.0)
+    assert _missing(r, t) == (1, 1) and t.rerests == 1
+    assert [x.stop for x in r.b.resting_stops("ABC")] == [old + Decimal("0.50")]
+
+
+def test_pbud_the_mark_set_by_a_remembered_move_is_on_disk_and_holds_through_a_restart(tmp_path: Path) -> None:
+    """The cancel is asked by a poll's own retry of a remembered move, and does not land. The mark is in the
+    trade's file at once. A new process then sees that cancel land: no missing stop, no rerest, and the stop rests
+    at the remembered level."""
+    r, t, _bud, _log, old, cancels = _deferred_move(tmp_path)
+    r.b.slow_cancel = True
+    _sync(r, t, wait=61.0)
+    assert len(cancels) == 1 and t.stop_move_cancel == t.stop_broker_id != ""
+    assert _on_disk(r, t)["stop_move_cancel"] == t.stop_move_cancel
+    r.restart()
+    (again,) = r.oms.active()
+    r.b.slow_cancel = False
+    r.b.settle()
+    r.clock.sleep(61.0)
+    r.beat()
+    r.gw.poll()
+    assert _missing(r, again) == (0, 0) and again.rerests == 0
+    assert [x.stop for x in r.b.resting_stops("ABC")] == [old + Decimal("0.50")] and again.stop_move_cancel == ""
+
+
+def test_pbud_a_new_process_keeps_the_mark_of_a_cancel_that_is_out_while_the_stop_reads_as_resting(
+    tmp_path: Path,
+) -> None:
+    """A process started while a move's cancel is out did not take that cancel as lost: it keeps the mark through
+    polls that read the stop resting (the windows full, so nothing is asked again), and the cancel landing later
+    is no missing stop."""
+    r, _t, bud, old, stop_id = _move_with_its_cancel_out(tmp_path)
+    r.restart()
+    assert r.lease.acquire()
+    (again,) = r.oms.active()
+    for _ in range(3):
+        _saturate(bud)
+        _sync(r, again)
+        assert again.stop_move_cancel == stop_id and stop_id not in r.oms.s.cancel_asked
+    r.b.slow_cancel = False
+    r.b.settle()
+    _sync(r, again, wait=61.0)
+    assert _missing(r, again) == (0, 0) and again.rerests == 0
+    assert [x.stop for x in r.b.resting_stops("ABC")] == [old + Decimal("0.50")]
+
+
+def test_pbud_with_no_bid_a_remembered_level_is_held_against_the_last_price_known(tmp_path: Path) -> None:
+    """No quote now, and the last price this gateway had for the trade is under the remembered level: the stop is
+    not cancelled for it and the level is dropped. With no price known at all the move is made."""
+    r, t, _bud, _log, old, cancels = _deferred_move(tmp_path)
+    r.quotes.q.pop("ABC", None)
+    r.oms.marks[t.trade_id] = (Decimal("19.40"), r.clock())
+    _sync(r, t, wait=61.0)
+    assert cancels == [] and t.stop_deferred is None and [x.stop for x in r.b.resting_stops("ABC")] == [old]
+    assert [x[1] for x in t.notes].count("STOP_MOVE_REFUSED") == 1
+    r.oms.marks.pop(t.trade_id)
+    positions, open_orders = _RAW[id(r)]
+    assert r.oms.move_stop(t, old + Decimal("0.50"), {p.symbol: p for p in positions()}, open_orders()) == ""
+    assert [x.stop for x in r.b.resting_stops("ABC")] == [old + Decimal("0.50")]
+
+
+def test_pbud_a_quote_with_no_bid_says_nothing_of_whether_the_market_has_reached_the_level(tmp_path: Path) -> None:
+    """The quote has no bid (0 bid, an ask). Its middle is no price: the last price from a quote WITH a bid is
+    what the remembered level is held against, and here that is above the level. The move is made."""
+    r, t, _bud, _log, old, cancels = _deferred_move(tmp_path)
+    r.clock.sleep(61.0)
+    assert r.oms._quote(t) is not None and r.oms.marks[t.trade_id][0] == Decimal("20.00")
+    r.quotes.set("ABC", "0", "20.01")
+    for _ in range(2):  # the second poll finds whatever the first one's read left as the last price
+        assert r.oms._quote(t) is not None and r.oms.marks[t.trade_id][0] == Decimal("20.00")
+    _sync(r, t, wait=0.0)
+    assert cancels == [RESIZE_CALLS] and [x.stop for x in r.b.resting_stops("ABC")] == [old + Decimal("0.50")]
+    assert "STOP_MOVE_REFUSED" not in [x[1] for x in t.notes]
+
+
+def test_pbud_a_remembered_stop_move_waits_through_an_exit_s_hold_and_is_made_after_it(tmp_path: Path) -> None:
+    """An exit could not read its stop and holds it back (15 s). Through the hold the remembered move cancels
+    nothing: the stop rests on over every lot and the level is kept. The first poll after the hold moves it."""
+    r, t, _bud, _log, old, cancels = _deferred_move(tmp_path)
+    positions, open_orders = _RAW[id(r)]
+    r.clock.sleep(61.0)
+    raw = r.b.get
+
+    def get(*a: Any, **k: Any) -> Any:
+        raise TransportError("HTTP 503")
+
+    pos, oo = {p.symbol: p for p in positions()}, open_orders()
+    r.oms.s.snapshot(oo)
+    r.b.get = get  # type: ignore[method-assign]
+    assert r.oms.exit(t, 10, None, "TARGET", pos, oo) is False and t.exit_hold_until != ""
+    r.b.get = raw  # type: ignore[method-assign]
+    for _ in range(14):
+        _sync(r, t)
+        assert cancels == [] and _under_a_stop(r, t) == 10 and [x.stop for x in r.b.resting_stops("ABC")] == [old]
+        assert t.stop_deferred == old + Decimal("0.50")
+    assert "STOP_MOVE_REFUSED" not in [x[1] for x in t.notes]
+    _sync(r, t, wait=2.0)  # the hold is over
+    assert cancels == [RESIZE_CALLS] and [x.stop for x in r.b.resting_stops("ABC")] == [old + Decimal("0.50")]
+    assert t.stop_deferred is None and _under_a_stop(r, t) == 10
+
+
+@pytest.mark.parametrize(("bid", "moved"), [("19.40", False), ("19.50", False), ("19.51", True)])
+def test_pbud_a_remembered_level_at_or_above_the_bid_is_dropped_without_a_cancel(
+    tmp_path: Path, bid: str, moved: bool
+) -> None:
+    """The market has come down to the remembered level (19.50) by the time there is room. A stop there would be
+    refused, so the stop is not cancelled for it: the level is dropped with a STOP_MOVE_REFUSED note and the stop
+    rests on at its old price. Just above it, the move is made."""
+    r, t, _bud, _log, old, cancels = _deferred_move(tmp_path)
+    assert old + Decimal("0.50") == Decimal("19.50")
+    r.quotes.set("ABC", bid, "20.01")
+    _sync(r, t, wait=61.0)
+    notes = [x[1] for x in t.notes]
+    if moved:
+        assert cancels == [RESIZE_CALLS] and [x.stop for x in r.b.resting_stops("ABC")] == [Decimal("19.50")]
+        assert "STOP_MOVE_REFUSED" not in notes
+        return
+    assert cancels == [] and [x.stop for x in r.b.resting_stops("ABC")] == [old] and _under_a_stop(r, t) == 10
+    assert t.stop_deferred is None and t.stop_price == old and notes.count("STOP_MOVE_REFUSED") == 1
+    assert _on_disk(r, t)["stop_deferred"] is None
+    for _ in range(3):
+        _sync(r, t)
+    assert cancels == [] and [x[1] for x in t.notes].count("STOP_MOVE_REFUSED") == 1 and t.rerests == 0
+
+
+@pytest.mark.parametrize("quote", ["bid_below", "none_and_refused"])
+def test_pbud_a_stop_put_back_after_its_cancel_landed_is_not_rested_at_a_level_the_market_has_passed(
+    tmp_path: Path, quote: str
+) -> None:
+    """The move's cancel lands after the market has come down to the remembered level. With the bid known, the
+    stop is rested at its old price and the level dropped (STOP_MOVE_REFUSED). With no price known the level is
+    tried once; the broker refuses it, the level is dropped and the old price rested in the same poll. Either way
+    one stop rests over every lot, nothing is counted towards giving up and nothing is paged."""
+    r, t, _bud, old, _stop_id = _move_with_its_cancel_out(tmp_path)
+    if quote == "bid_below":
+        r.quotes.set("ABC", "19.40", "19.42")
+    else:
+        r.quotes.q.pop("ABC", None)
+        r.oms.marks.pop(t.trade_id, None)
+
+        def too_high(req: Any) -> None:
+            if req.side == "sell" and req.stop_price is not None and req.stop_price >= Decimal("19.50"):
+                raise BrokerRejected(422, "stop price above the market")
+
+        r.b.on_place.append(too_high)
+    r.b.slow_cancel = False
+    r.b.settle()
+    _sync(r, t, wait=61.0)
+    assert [x.stop for x in r.b.resting_stops("ABC")] == [old] and _under_a_stop(r, t) == 10
+    assert t.stop_price == old and t.stop_deferred is None and t.rerests == 0 and not t.protect_given_up
+    assert [x[1] for x in t.notes].count("STOP_MOVE_REFUSED") == 1 and r.pages == []
+    for _ in range(3):
+        _sync(r, t)
+    assert [x.stop for x in r.b.resting_stops("ABC")] == [old] and t.rerests == 0
+
+
+def test_pbud_a_stop_move_held_back_is_still_made_after_a_restart(tmp_path: Path) -> None:
+    """The engine was told not to post again, so the level is on disk with the trade: a new process finds it and
+    its first poll with room moves the stop."""
+    r, t, _bud, _log, old, _cancels = _deferred_move(tmp_path)
+    tid = t.trade_id
+    r.clock.sleep(61.0)
+    r.restart()
+    (again,) = r.oms.active()
+    assert again is not t and again.trade_id == tid
+    assert again.stop_deferred == old + Decimal("0.50") and again.stop_price == old
+    r.beat()
+    r.gw.poll()
+    assert [x.stop for x in r.b.resting_stops("ABC")] == [old + Decimal("0.50")]
+    assert again.stop_price == old + Decimal("0.50") and again.stop_deferred is None
+
+
+def _refuse_cancels(r: Rig) -> tuple[list[str], Callable[[], None]]:
+    """The broker answers every cancel 429. Returns the cancels it was asked, and what ends the refusals."""
+    asked: list[str] = []
+    raw = r.b.cancel
+
+    def cancel(broker_id: str, *a: Any, **k: Any) -> Any:
+        try:
+            r.b.budget.take("cancel")  # type: ignore[attr-defined]  # a call made, as the adapter counts it
+        except BudgetExhausted:
+            raise RateLimited("local budget") from None
+        asked.append(broker_id)
+        raise BrokerRejected(429, "too many requests")
+
+    def mend() -> None:
+        r.b.cancel = raw  # type: ignore[method-assign]
+
+    r.b.cancel = cancel  # type: ignore[method-assign,assignment]
+    return asked, mend
+
+
+def test_pbud_a_stop_cancel_the_broker_does_not_take_is_not_followed_by_confirmation_reads(tmp_path: Path) -> None:
+    """The broker answers the cancel of the stop 429: no cancel of ours is on its way, so nothing is read to
+    confirm one. The move is held back, its level remembered, what it held goes back and the stop rests on."""
+    r, t, bud, log = _few_left(tmp_path, 7)
+    positions, open_orders = _RAW[id(r)]
+    old = t.stop_price
+    asked, _mend = _refuse_cancels(r)
+    n = len(log)
+    code = r.oms.move_stop(t, old + Decimal("0.50"), {p.symbol: p for p in positions()}, open_orders())
+    assert code == "STOP_MOVE_DEFERRED" and asked == [t.stop_broker_id] and t.stop_move_cancel == ""
+    assert log[n:] == [("get", "priority")]  # the read before the cancel, and none after it
+    assert t.stop_deferred == old + Decimal("0.50") and bud.held(t.trade_id) == 0 and _under_a_stop(r, t) == 10
+
+
+def test_pbud_a_remembered_stop_move_whose_cancel_is_not_taken_waits_longer_each_time(tmp_path: Path) -> None:
+    """The broker answers every cancel 429 for a minute of polls. The remembered move is tried at 0, 5, 15 and
+    35 s (the wait doubles from 5 s, 60 s at most), each try one read and one cancel; the wait is in the trade's
+    file. When the broker takes cancels again, the next try moves the stop and the wait is gone."""
+    r, t, _bud, log, old, _cancels = _deferred_move(tmp_path)
+    asked, mend = _refuse_cancels(r)
+    r.clock.sleep(60.0)
+    n, tried_at = len(log), []
+    for k in range(60):
+        before = len(asked)
+        _sync(r, t)
+        if len(asked) > before:
+            tried_at.append(k)
+        assert _under_a_stop(r, t) == 10 and t.stop_deferred == old + Decimal("0.50")
+    assert tried_at == [0, 5, 15, 35] and t.stop_move_tries == 4
+    assert log[n:] == [("get", "priority")] * 4 and len(asked) == 4  # one read and one cancel a try
+    assert _on_disk(r, t)["stop_move_tries"] == 4 and _on_disk(r, t)["stop_move_retry_at"] == t.stop_move_retry_at
+    mend()
+    for _ in range(15):
+        _sync(r, t)
+    assert [x.stop for x in r.b.resting_stops("ABC")] == [old]  # not yet due: 40 s after the try at 35 s
+    _sync(r, t)
+    assert [x.stop for x in r.b.resting_stops("ABC")] == [old + Decimal("0.50")]
+    assert t.stop_move_tries == 0 and t.stop_move_retry_at == "" and t.stop_deferred is None
+
+
+def test_pbud_the_wait_of_a_remembered_stop_move_is_sixty_seconds_at_most(tmp_path: Path) -> None:
+    r, t, _bud, _log, _old, _cancels = _deferred_move(tmp_path)
+    asked, _mend = _refuse_cancels(r)
+    t.stop_move_tries = 6  # 5 s doubled six times would be 320 s
+    _sync(r, t, wait=61.0)
+    assert len(asked) == 1 and t.stop_move_tries == 7
+    assert dt.datetime.fromisoformat(t.stop_move_retry_at) == r.clock() + dt.timedelta(seconds=60)
+
+
+def test_pbud_a_kill_flatten_goes_out_at_any_poll_of_a_minute_of_refused_stop_cancels(tmp_path: Path) -> None:
+    """The broker answers the remembered move's cancel 429 at every try. A kill flatten asked at any of the sixty
+    polls is never held back for the budget, and closes the trade once the broker takes its cancel."""
+    for k in range(60):
+        r, t, bud, log, _old, _cancels = _deferred_move(tmp_path / str(k))
+        asked, mend = _refuse_cancels(r)
+        r.clock.sleep(60.0)
+        n = len(log)
+        for _ in range(k):
+            _sync(r, t)
+        assert len(asked) <= 4 and len(log[n:]) <= 4, (k, len(asked), log[n:])  # at most 0, 5, 15 and 35 s
+        assert bud.room(EXIT_CALLS, protective=True), k
+        mend()
+        r.fill_sells_when_sleeping("ABC")
+        positions, open_orders = _RAW[id(r)]
+        pos, oo = {p.symbol: p for p in positions()}, open_orders()
+        r.oms.s.snapshot(oo)
+        assert r.oms.flatten_isolated(t, "KILL_3", pos, oo) is True and t.state == "closed", (k, t.notes[-3:])
+        assert "EXIT_DEFERRED_BUDGET" not in [x[1] for x in t.notes]
+
+
+@pytest.mark.parametrize(("free", "tried"), [(2 * EXIT_CALLS - 1, False), (2 * EXIT_CALLS, True)])
+def test_pbud_a_remembered_stop_move_is_tried_only_with_room_left_for_a_flatten_of_every_trade(
+    tmp_path: Path, free: int, tried: bool
+) -> None:
+    """A poll's own try of a remembered move wants room for the move and, after it, for the close of each active
+    trade (seven calls each). One call short of that, nothing is read or cancelled for it."""
+    r, t, bud, log, old, cancels = _deferred_move(tmp_path)
+    r.clock.sleep(61.0)
+    while bud.room(free + 1, protective=True):
+        bud.take("protect")
+    assert bud.room(free, protective=True) and len(r.oms.active()) == 1
+    n = len(log)
+    _sync(r, t, wait=0.0)
+    assert cancels == ([RESIZE_CALLS] if tried else []) and (log[n:] != []) is tried, log[n:]
+    assert [x.stop for x in r.b.resting_stops("ABC")] == [old + Decimal("0.50") if tried else old]
+
+
+def test_pbud_no_remembered_stop_move_is_tried_for_a_minute_after_a_flatten_was_asked(tmp_path: Path) -> None:
+    """A flatten is asked and cannot go (the symbol has no quote). While flattens are being asked, and for sixty
+    seconds after the last, the remembered move reads and cancels nothing; then it is made."""
+    r, t, _bud, log, old, cancels = _deferred_move(tmp_path)
+    positions, open_orders = _RAW[id(r)]
+    r.clock.sleep(61.0)
+    r.quotes.q.pop("ABC", None)
+    r.oms.marks.pop(t.trade_id, None)
+    pos, oo = {p.symbol: p for p in positions()}, open_orders()
+    r.oms.s.snapshot(oo)
+    assert r.oms.flatten_isolated(t, "KILL_3", pos, oo) is False and t.state == "open" and _under_a_stop(r, t) == 10
+    n = len(log)
+    for _ in range(59):
+        _sync(r, t)
+    assert cancels == [] and [x for x in log[n:] if x[0] == "cancel"] == [] and t.stop_deferred is not None
+    _sync(r, t)
+    assert cancels == [RESIZE_CALLS] and [x.stop for x in r.b.resting_stops("ABC")] == [old + Decimal("0.50")]
+
+
+def test_pbud_a_remembered_stop_move_reads_and_cancels_nothing_while_another_writer_has_the_lease(
+    tmp_path: Path,
+) -> None:
+    r, t, _bud, log, old, cancels = _deferred_move(tmp_path)
+    r.clock.sleep(61.0)
+    mine = r.lease_store.rows["live-main"]
+    r.lease_store.rows["live-main"] = ["execution-2", 7, r.clock() + dt.timedelta(minutes=5)]
+    n = len(log)
+    for _ in range(5):
+        _sync(r, t)
+    assert cancels == [] and log[n:] == [] and t.stop_move_tries == 0 and t.stop_deferred == old + Decimal("0.50")
+    r.lease_store.rows["live-main"] = [mine[0], mine[1], r.clock() + dt.timedelta(minutes=5)]
+    _sync(r, t)
+    assert cancels == [RESIZE_CALLS] and [x.stop for x in r.b.resting_stops("ABC")] == [old + Decimal("0.50")]
+
+
+def test_pbud_a_move_s_cancel_goes_out_on_a_call_the_trade_holds_when_the_windows_fill_after_its_read(
+    tmp_path: Path,
+) -> None:
+    """Other traffic fills every window between the read of the stop and its cancel. The cancel still goes out, on
+    the first of the three calls the trade holds; the other two read that it landed and rest the stop again."""
+    r, t, bud, log = _few_left(tmp_path, 7)
+    positions, open_orders = _RAW[id(r)]
+    old, raw_get, raw_cancel, held_at_cancel = t.stop_price, r.b.get, r.b.cancel, []
+
+    def get(*a: Any, **k: Any) -> Any:
+        out = raw_get(*a, **k)
+        with bud.spending(None, 0):  # type: ignore[arg-type]  # other work's calls, not this trade's
+            _saturate(bud)
+        return out
+
+    def cancel(*a: Any, **k: Any) -> Any:
+        held_at_cancel.append(bud.held(t.trade_id))
+        return raw_cancel(*a, **k)
+
+    r.b.get, r.b.cancel = get, cancel  # type: ignore[method-assign]
+    code = r.oms.move_stop(t, old + Decimal("0.50"), {p.symbol: p for p in positions()}, open_orders())
+    assert code == "STOP_MOVE_DEFERRED" and held_at_cancel == [RESIZE_CALLS] and log.count(("cancel", "cancel")) == 1
+    assert bud.held(t.trade_id) == RESIZE_CALLS - 1
+    for _ in range(2):
+        _saturate(bud)
+        _poll(r, t, exit_qty=None)
+    assert [x.stop for x in r.b.resting_stops("ABC")] == [old + Decimal("0.50")] and bud.held(t.trade_id) == 0
+
+
+@pytest.mark.parametrize(("held", "sent"), [(0, False), (RESIZE_CALLS - 1, False), (RESIZE_CALLS, True)])
+def test_pbud_no_stop_of_a_trade_is_cancelled_unless_the_trade_holds_the_calls_that_rest_it_again(
+    tmp_path: Path, held: int, sent: bool
+) -> None:
+    """The last guard, in the sender, whoever asks: the stop of an active trade goes only while the trade holds its
+    cancel, the read and the stop that rests again. A stop whose cancel is already out, and an order that is no
+    active trade's stop, are not held back."""
+    r, t, bud, log = _tight(tmp_path, 10**9, drained=False)
+    s, sid = r.oms.s, t.stop_broker_id
+    assert s.stop_owner(sid) == t.trade_id and s.stop_owner("b-none") is None
+    assert held == 0 or bud.reserve(t.trade_id, held)
+    assert s.cancel(sid) is sent
+    assert (sid in s.cancel_asked) is sent and (sid in r.b.pending_cancel) is sent
+    assert (("cancel", "cancel") in log) is sent and r.b.orders[sid].status == "new"
+    if sent:
+        bud.release(t.trade_id)
+        assert s.cancel(sid) is True and log.count(("cancel", "cancel")) == 2  # asked before: never held back
+        return
+    t.state = "closed"  # no active trade's stop any more: an order like any other
+    assert s.stop_owner(sid) is None and s.cancel(sid) is True and sid in r.b.pending_cancel
+
+
+@pytest.mark.parametrize(("free", "taken"), [(4, True), (5, True), (5, False), (6, True)])
+def test_pbud_a_trade_s_stop_beyond_the_position_is_cancelled_only_with_its_calls_held(
+    tmp_path: Path, free: int, taken: bool
+) -> None:
+    """Reconcile has seen the trade's own stop of 10 resting beyond a position of 4 twice, with `free` protective
+    calls left; its two fresh reads use two. With three left the stop's cancel goes out on the first of the three
+    the trade then holds (the read and the stop that rests again stay held). With fewer the stop is not touched;
+    and when the broker does not take the cancel, what was held for it goes back."""
+    r = Rig(tmp_path)
+    r.arm()
+    _, t = r.entered()
+    sid = t.stop_broker_id
+    bud, log = _metered(r)
+    r.b.slow_cancel = True
+    held_at_cancel, raw = [], r.b.cancel
+
+    def cancel(*a: Any, **k: Any) -> Any:
+        held_at_cancel.append(bud.held(t.trade_id))
+        if not taken:
+            raise RateLimited("cancel")
+        return raw(*a, **k)
+
+    r.b.cancel = cancel  # type: ignore[method-assign]
+    orders = r.b.open_orders()
+    r.b.pos["ABC"][0] = 4
+    while bud.room(free + 1, protective=True):
+        bud.take("protect")
+    n, goes = len(log), free >= 5 and taken
+    rep = reconcile(r.oms, {"ABC": Position("ABC", 4, 0, Decimal("20.00"), AssetClass.STOCK)}, orders, {"ABC"}, None)
+    assert log[n : n + 2] == [("position", "protect"), ("open_orders", "routine")]
+    assert rep.cancelled == ([sid] if goes else []) and ("EXCESS_SELLS_CANCELLED" in rep.codes) is goes
+    assert held_at_cancel == ([RESIZE_CALLS] if free >= 5 else [])  # asked with the three held, on the first
+    assert log[n + 2 :] == ([("cancel", "cancel")] if goes else [])
+    assert (sid in r.b.pending_cancel) is goes and (sid in r.oms.s.cancel_asked) is goes
+    assert bud.held(t.trade_id) == (RESIZE_CALLS - 1 if goes else 0) and r.b.orders[sid].status == "new"
+
+
+@pytest.mark.parametrize("answer", ["refused", "lost"])
+def test_pbud_reconcile_gives_back_only_calls_it_held_itself_for_a_cancel_that_was_not_asked(
+    tmp_path: Path, answer: str
+) -> None:
+    """A trade that already held calls keeps them when reconcile's cancel of its stop is not taken; and a cancel
+    whose answer was lost may still land, so the three held for it stay held."""
+    r = Rig(tmp_path)
+    r.arm()
+    _, t = r.entered()
+    sid = t.stop_broker_id
+    bud, _ = _metered(r)
+    before = RESIZE_CALLS + 1 if answer == "refused" else 0
+    assert before == 0 or bud.reserve(t.trade_id, before)
+
+    def cancel(*a: Any, **k: Any) -> Any:
+        raise RateLimited("cancel") if answer == "refused" else TransportError("HTTP 503")
+
+    r.b.cancel = cancel  # type: ignore[method-assign]
+    orders = r.b.open_orders()
+    r.b.pos["ABC"][0] = 4
+    rep = reconcile(r.oms, {"ABC": Position("ABC", 4, 0, Decimal("20.00"), AssetClass.STOCK)}, orders, {"ABC"}, None)
+    assert rep.cancelled == [] and (sid in r.oms.s.cancel_asked) is (answer == "lost")
+    assert bud.held(t.trade_id) == (before if answer == "refused" else RESIZE_CALLS)
+
+
+@pytest.mark.parametrize("before", [0, RESIZE_CALLS + 1])
+def test_pbud_a_move_that_sent_no_cancel_gives_back_only_the_calls_it_held_itself(tmp_path: Path, before: int) -> None:
+    """The read of the stop before its cancel fails at the broker: no cancel goes out and the stop rests on. What
+    the move held for it goes back; calls the trade held before the move stay held."""
+    r, t, bud, log = _tight(tmp_path, 10**9, drained=False)
+    positions, open_orders = _RAW[id(r)]
+    assert before == 0 or bud.reserve(t.trade_id, before)
+    old = t.stop_price
+
+    def get(*a: Any, **k: Any) -> Any:
+        raise TransportError("HTTP 503")
+
+    r.b.get = get  # type: ignore[method-assign]
+    code = r.oms.move_stop(t, old + Decimal("0.50"), {p.symbol: p for p in positions()}, open_orders())
+    assert code == "STOP_MOVE_DEFERRED" and ("cancel", "cancel") not in log and not r.b.pending_cancel
+    assert bud.held(t.trade_id) == before and [x.stop for x in r.b.resting_stops("ABC")] == [old]
+
+
+@pytest.mark.parametrize("stopped_by", ["halt", "read", "shortfall"])
+def test_pbud_an_exit_that_cannot_go_on_does_not_keep_a_lost_cancel_waiting_or_its_calls_held(
+    tmp_path: Path, stopped_by: str
+) -> None:
+    """The stop's cancel was asked and never reached the broker, and the engine asks for the exit at every poll;
+    the exit cannot go on (the symbol halted, the position read failing at the broker, or the account showing none
+    of the lots). Such an exit starts no wait again: the cancel is taken as lost in its time, once, the stop is
+    the trade's stop again and what the trade held goes back."""
+    r, t, bud, log = _tight(tmp_path, 10**9, drained=False)
+    positions, open_orders = _RAW[id(r)]
+    assert r.oms.exit(t, 10, None, "TARGET", {p.symbol: p for p in positions()}, open_orders()) is False
+    sid = t.stop_broker_id
+    assert bud.held(t.trade_id) == 3 and r.b.pending_cancel == {sid}
+    r.b.pending_cancel.clear()  # the cancel never reached the broker: the stop simply rests
+    if stopped_by == "halt":
+        r.quotes.set("ABC", "19.99", "20.01", halted=True)
+    elif stopped_by == "read":
+
+        def position(symbol: str) -> Any:
+            raise TransportError("HTTP 503")
+
+        r.b.position = position  # type: ignore[method-assign]
+    else:
+        r.b.pos["ABC"][0] = 0
+    deferred = {"halt": "EXIT_DEFERRED_HALT", "read": "EXIT_DEFERRED_NO_FRESH_POSITION"}.get(
+        stopped_by, "EXIT_POSITION_SHORTFALL"
+    )
+    for n in range(int(CANCEL_OVERDUE_S) + 70):
+        _poll(r, t, exit_qty=10)
+        # (the shortfall's own reads can use up the minute: some of its polls are stopped by the budget instead)
+        assert stopped_by == "shortfall" or t.notes[-1][1] in (deferred, "STOP_CANCEL_NOT_LANDED"), (n, t.notes[-1])
+        if n < int(CANCEL_OVERDUE_S) - 1:
+            assert bud.held(t.trade_id) >= 2 and r.oms._cancel_asked(sid), n
+    notes = [x[1] for x in t.notes]
+    assert deferred in notes and notes.count("STOP_CANCEL_NOT_LANDED") == 1 and not r.oms._cancel_asked(sid)
+    assert t.stop_broker_id == sid and _under_a_stop(r, t) == 10 and bud.held(t.trade_id) == 0
+    assert log.count(("cancel", "cancel")) == 1  # never cancelled again on a guess
+
+
+def _short_stop(tmp_path: Path) -> tuple[Rig, Trade, RateBudget, list[tuple[str, str]]]:
+    """An open trade of 10 in a fresh minute whose stop at the broker rests for 6 only: the wrong size."""
+    r, t, bud, log = _few_left(tmp_path, 7)
+    r.clock.sleep(61.0)
+    (stop,) = r.b.resting_stops("ABC")
+    stop.qty = 6
+    return r, t, bud, log
+
+
+def test_pbud_a_resize_whose_stop_cancel_the_broker_does_not_take_is_not_followed_by_confirmation_reads(
+    tmp_path: Path,
+) -> None:
+    """The stop is the wrong size and the broker answers its cancel 429: no cancel of ours is on its way, so
+    nothing is read to confirm one. The stop rests on, noted once, and the resize is made when cancels are taken."""
+    r, t, bud, log = _short_stop(tmp_path)
+    asked, mend = _refuse_cancels(r)
+    n = len(log)
+    _sync(r, t)
+    assert asked == [t.stop_broker_id] and [x for x in log[n:] if x[0] == "get"] == [], log[n:]
+    assert _under_a_stop(r, t) == 6 and t.notes[-1][1] == "STOP_RESIZE_DEFERRED"
+    assert bud.held(t.trade_id) == 0  # what was held for the resize went back
+    mend()
+    _sync(r, t, wait=61.0)
+    assert _under_a_stop(r, t) == 10 and bud.held(t.trade_id) == 0
+    assert [x[1] for x in t.notes].count("STOP_RESIZE_DEFERRED") == 1
+
+
+def test_pbud_a_kill_flatten_goes_out_at_any_poll_of_a_minute_of_refused_resize_cancels(tmp_path: Path) -> None:
+    """The broker answers the cancel of a wrong-size stop 429 at every try. A kill flatten asked at any of the
+    sixty polls is never held back for the budget, and closes the trade once the broker takes its cancel."""
+    for k in range(60):
+        r, t, bud, log = _short_stop(tmp_path / str(k))
+        asked, mend = _refuse_cancels(r)
+        n = len(log)
+        for _ in range(k):
+            _sync(r, t)
+        assert len(asked) <= 5 and [x for x in log[n:] if x[0] == "get"] == [], (k, len(asked), log[n:])
+        assert bud.room(EXIT_CALLS, protective=True), k
+        mend()
+        r.fill_sells_when_sleeping("ABC")
+        positions, open_orders = _RAW[id(r)]
+        pos, oo = {p.symbol: p for p in positions()}, open_orders()
+        r.oms.s.snapshot(oo)
+        assert r.oms.flatten_isolated(t, "KILL_3", pos, oo) is True and t.state == "closed", (k, t.notes[-3:])
+        assert "EXIT_DEFERRED_BUDGET" not in [x[1] for x in t.notes]
+
+
+def _waits_for_room(r: Rig, t: Trade, bud: RateBudget, wait: float) -> tuple[int, int]:
+    """One poll `wait` seconds on with every window full. Returns how often the wait for the budget is noted and
+    how often it is paged."""
+    r.clock.sleep(wait)
+    _saturate(bud)
+    _sync(r, t, wait=0.0)
+    return [x[1] for x in t.notes].count("STOP_MOVE_DEFERRED_BUDGET"), r.pages.count("STOP_MOVE_WAITING")
+
+
+def test_pbud_a_remembered_stop_move_that_waits_for_the_budget_is_noted_every_five_minutes(tmp_path: Path) -> None:
+    """The windows stay full, so the remembered move is not made. The trade's notes say so again every five
+    minutes, with the level, and not at the polls between."""
+    r, t, bud, _log, old, cancels = _deferred_move(tmp_path)
+    assert _waits_for_room(r, t, bud, 299.0)[0] == 1  # the one of the move itself
+    assert _waits_for_room(r, t, bud, 1.0)[0] == 2 and t.notes[-1][2] == str(old + Decimal("0.50"))
+    assert _waits_for_room(r, t, bud, 299.0)[0] == 2
+    assert _waits_for_room(r, t, bud, 1.0)[0] == 3
+    assert cancels == [] and [x.stop for x in r.b.resting_stops("ABC")] == [old]
+
+
+def test_pbud_a_remembered_stop_move_that_has_waited_over_ten_minutes_is_paged_once(tmp_path: Path) -> None:
+    """Ten minutes on the move still waits and the trade is open: paged once, under the trade's number, and
+    noted. Not at ten minutes exactly, not again at later polls, and not again by a new process (the start of
+    the wait and the page are in the trade's file)."""
+    r, t, bud, _log, _old, _cancels = _deferred_move(tmp_path)
+    assert _on_disk(r, t)["stop_move_since"] == to_utc_iso(r.clock())
+    assert _waits_for_room(r, t, bud, 300.0)[1] == 0
+    r.restart()
+    assert r.lease.acquire()
+    (t,) = r.oms.active()
+    assert _waits_for_room(r, t, bud, 300.0)[1] == 0  # ten minutes exactly, counted from before the restart
+    assert _waits_for_room(r, t, bud, 1.0)[1] == 1 and "STOP_MOVE_WAITING_T1" in r.pages
+    assert [x[1] for x in t.notes].count("STOP_MOVE_WAITING") == 1 and _on_disk(r, t)["stop_move_paged"] is True
+    assert _waits_for_room(r, t, bud, 600.0)[1] == 1
+    r.restart()
+    assert r.lease.acquire()
+    (t,) = r.oms.active()
+    assert _waits_for_room(r, t, bud, 601.0)[1] == 1
+
+
+def test_pbud_a_remembered_stop_move_is_not_paged_as_waiting_while_its_trade_is_not_open(tmp_path: Path) -> None:
+    r, t, bud, _log, _old, _cancels = _deferred_move(tmp_path)
+    t.state = "exiting"
+    r.clock.sleep(601.0)
+    _saturate(bud)
+    positions, open_orders = _RAW[id(r)]
+    r.oms._move_remembered(t, {p.symbol: p for p in positions()}, open_orders())
+    assert r.pages.count("STOP_MOVE_WAITING") == 0 and t.stop_move_paged is False
+
+
+def test_pbud_a_second_wait_of_a_remembered_stop_move_starts_its_ten_minutes_anew(tmp_path: Path) -> None:
+    """A move that was paged as waiting is made; a later move of the same trade that waits is paged after its own
+    ten minutes, counted from when it was held back."""
+    r, t, bud, _log, old, _cancels = _deferred_move(tmp_path)
+    assert _waits_for_room(r, t, bud, 601.0)[1] == 1
+    _sync(r, t, wait=61.0)  # the windows have moved on: the move is made
+    assert [x.stop for x in r.b.resting_stops("ABC")] == [old + Decimal("0.50")] and t.stop_deferred is None
+    _saturate(bud)
+    positions, open_orders = _RAW[id(r)]
+    code = r.oms.move_stop(t, old + Decimal("0.75"), {p.symbol: p for p in positions()}, open_orders())
+    assert code == "STOP_MOVE_DEFERRED" and t.stop_move_paged is False
+    assert _waits_for_room(r, t, bud, 600.0)[1] == 1
+    assert _waits_for_room(r, t, bud, 1.0)[1] == 2
+
+
+def test_pbud_a_trade_file_with_a_remembered_level_and_no_start_of_its_wait_counts_from_first_sight(
+    tmp_path: Path,
+) -> None:
+    r, t, bud, _log, _old, _cancels = _deferred_move(tmp_path)
+    t.stop_move_since = ""  # a file written before the start was kept
+    assert _waits_for_room(r, t, bud, 900.0)[1] == 0 and t.stop_move_since == to_utc_iso(r.clock())
+    assert _waits_for_room(r, t, bud, 600.0)[1] == 0
+    assert _waits_for_room(r, t, bud, 1.0)[1] == 1
+
+
+def _resize_tries(r: Rig, t: Trade, asked: list[str], polls: int = 60) -> list[int]:
+    """The polls (a second apart) at which the resize's cancel was asked."""
+    at = []
+    for k in range(polls):
+        before = len(asked)
+        _sync(r, t)
+        if len(asked) > before:
+            at.append(k)
+    return at
+
+
+def test_pbud_a_stop_for_fewer_lots_than_held_is_resized_again_within_fifteen_seconds(tmp_path: Path) -> None:
+    """The stop covers 6 of 10 lots and the broker answers its cancel 429: the resize is tried at 0, 5 and 15 s,
+    then every 15 s (the lots without a stop do not wait a minute)."""
+    r, t, _bud, _log = _short_stop(tmp_path)
+    asked, _mend = _refuse_cancels(r)
+    assert _resize_tries(r, t, asked) == [0, 5, 15, 30, 45]
+
+
+def test_pbud_a_stop_for_more_lots_than_held_waits_up_to_a_minute_between_resizes(tmp_path: Path) -> None:
+    r, t, _bud, _log = _short_stop(tmp_path)
+    (stop,) = r.b.resting_stops("ABC")
+    stop.qty = 14
+    asked, _mend = _refuse_cancels(r)
+    r.oms.resolve = lambda code: None
+    assert _resize_tries(r, t, asked, 120) == [0, 5, 15, 35, 75]
+    assert r.pages.count("STOP_UNDERSIZED") == 0  # every lot is under a stop
+
+
+def test_pbud_the_wait_of_a_resize_starts_again_once_the_stop_is_read_at_the_right_size(tmp_path: Path) -> None:
+    r, t, _bud, _log = _short_stop(tmp_path)
+    asked, mend = _refuse_cancels(r)
+    assert _resize_tries(r, t, asked, 20) == [0, 5, 15]
+    mend()
+    _sync(r, t, wait=61.0)
+    _sync(r, t)
+    assert _under_a_stop(r, t) == 10 and t.trade_id not in r.oms._resize_wait
+    (stop,) = r.b.resting_stops("ABC")
+    stop.qty = 6
+    asked, _mend = _refuse_cancels(r)
+    assert _resize_tries(r, t, asked, 10) == [0, 5]  # five seconds again, not thirty
+
+
+def test_pbud_a_stop_for_fewer_lots_than_held_that_waits_is_paged_once_and_resolved_when_it_is_resized(
+    tmp_path: Path,
+) -> None:
+    """While the resize of a stop that covers fewer lots than held waits, STOP_UNDERSIZED is paged under the
+    trade's number: once however many tries, resolved by the poll that reads the stop at the right size, and paged
+    again by a later episode."""
+    r, t, _bud, _log = _short_stop(tmp_path)
+    resolved: list[str] = []
+    r.oms.resolve = resolved.append
+    for episode in (1, 2):
+        asked, mend = _refuse_cancels(r)
+        _resize_tries(r, t, asked)
+        assert r.pages.count("STOP_UNDERSIZED") == episode and len(resolved) == episode - 1
+        assert "STOP_UNDERSIZED_T1" in r.pages
+        mend()
+        _sync(r, t, wait=61.0)
+        assert _under_a_stop(r, t) == 10 and len(resolved) == episode - 1
+        _sync(r, t)
+        assert resolved == ["STOP_UNDERSIZED_T1"] * episode
+        _sync(r, t)
+        assert len(resolved) == episode
+        (stop,) = r.b.resting_stops("ABC")
+        stop.qty = 6
+
+
+def test_pbud_a_trade_closed_while_its_short_stop_waited_has_that_page_resolved(tmp_path: Path) -> None:
+    r, t, _bud, _log = _short_stop(tmp_path)
+    resolved: list[str] = []
+    r.oms.resolve = resolved.append
+    asked, mend = _refuse_cancels(r)
+    _resize_tries(r, t, asked, 3)
+    mend()
+    r.fill_sells_when_sleeping("ABC")
+    positions, open_orders = _RAW[id(r)]
+    pos, oo = {p.symbol: p for p in positions()}, open_orders()
+    r.oms.s.snapshot(oo)
+    assert r.oms.flatten_isolated(t, "KILL_3", pos, oo) is True and t.state == "closed"
+    assert resolved == ["STOP_UNDERSIZED_T1"]

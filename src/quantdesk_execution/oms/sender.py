@@ -21,6 +21,7 @@ from typing import Protocol, cast
 
 from quantdesk_execution.broker import statuses
 from quantdesk_execution.broker.base import Broker, BrokerRejected, DuplicateOrder, RateLimited, TransportError
+from quantdesk_execution.broker.budget import RESIZE_CALLS
 from quantdesk_execution.outbox.journal import JournalError
 from quantdesk_execution.outbox.resolver import Resolver
 from quantdesk_execution.outbox.store import Leg, Outbox
@@ -63,6 +64,7 @@ class Sender:
         self.sent_times: list[float] = []
         self.gone: set[str] = set()  # broker ids read back terminal: never counted as resting again
         self.cancel_asked: set[str] = set()  # broker ids whose cancel this process asked and was not refused
+        self.stop_owner: Callable[[str], str | None] = lambda _id: None  # the trade a resting stop protects (OMS)
         self.cancel_asks: dict[str, int] = {}  # how many times each was asked: a new ask starts its wait again
         self._open: dict[str, BrokerOrder] = {}
         self.past_deadline: Callable[[], bool] = lambda: False  # set by the OMS: the poll's 5 s lock budget
@@ -237,6 +239,8 @@ class Sender:
         except Exception:  # noqa: BLE001 — another writer holds the account: no write
             return False
         cid = self.ob.by_broker_id.get(broker_id)
+        if protective and not self._may_cancel(broker_id):
+            return False
         if cid is not None:
             self.ob.cancel_requested(self.ob.legs[cid])
         try:
@@ -251,6 +255,16 @@ class Sender:
             return False
         self._asked(broker_id)
         return True
+
+    def _may_cancel(self, broker_id: str) -> bool:
+        """P-BUD, the last guard: the stop of an active trade, whose cancel was not asked before, is cancelled only
+        while its trade holds the cancel itself, the read that learns it landed and the stop rested again
+        (RESIZE_CALLS), whoever asks. Any other order, and a broker without a budget: yes."""
+        budget = getattr(self.b, "budget", None)
+        owner = self.stop_owner(broker_id)
+        if budget is None or owner is None or broker_id in self.cancel_asked:
+            return True
+        return int(budget.held(owner)) >= RESIZE_CALLS
 
     def _asked(self, broker_id: str) -> None:
         self.cancel_asked.add(broker_id)

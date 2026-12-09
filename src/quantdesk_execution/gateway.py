@@ -226,10 +226,12 @@ class Gateway:
         # F4: the session's broker refusals of entries, by class (engine_state `broker_rejected_entries`). Each order
         # is counted once: its refusal is answered once and kept in `results` for every re-post
         self.entry_rejects: dict[str, int] = {}
-        self._dne_first: tuple[dt.date, dt.datetime] | None = None  # F3: the day's first sweep try, for the bound
+        # F3: the day's first sweep try, for the bound: the day, its time on the monotonic clock (the bound is
+        # measured on that) and on the wall clock (only to tell a wall clock that was set back since)
+        self._dne_first: tuple[dt.date, float, dt.datetime] | None = None
         self._published_seq = -1
         self._ent_fails = 0
-        self._ent_first: dt.datetime | None = None
+        self._ent_first: float | None = None  # the first failed entitlement read of a run (monotonic)
         self.entries_off: set[str] = set()  # pauses that end by themselves (entitlement), unlike a disarm
         self._stream_q: collections.deque[TradeUpdate] = collections.deque()
         self.last_account: Account | None = None
@@ -238,6 +240,7 @@ class Gateway:
         self.resolve = resolve
         oms.opening_minute = self.in_opening_minute  # E7: wired here, so every gateway (and every test) has it
         oms.session_close = self._close_at
+        oms.resolve = self._resolve_page
         j_on_fail = journal._on_failure
         if j_on_fail is None:
             journal._on_failure = lambda why: self.disarm(DisarmReason.JOURNAL_FAILURE)
@@ -260,6 +263,11 @@ class Gateway:
                 self._journal_arm, self._journal_disarms = canonical_json(body), {}
             elif r.get("schema") == "quantdesk/control@1" and r.get("type") == "disarm" and self._journal_arm:
                 self._journal_disarms[str(r["reason_code"])] = str(r["ts"])
+
+    def _resolve_page(self, code: str) -> None:
+        """A page of the manager's that is a condition has ended (a trade's stop is the right size again)."""
+        if self.resolve is not None:
+            self.resolve(code)
 
     def _page_once(self, code: str) -> None:
         """An event page: once per code per New York day (the pager's key carries the date, so the owner hears
@@ -297,11 +305,11 @@ class Gateway:
             self.entries_off.discard("ENTITLEMENT_LOST")
             return
         self._ent_fails += 1
-        self._ent_first = self._ent_first or self.now()
-        if (
-            self._ent_fails >= ENTITLEMENT_FAILS
-            and (self.now() - self._ent_first).total_seconds() >= ENTITLEMENT_WINDOW_S
-        ):
+        if self._ent_first is None:
+            self._ent_first = self.monotonic()
+        # the 90 s run on the monotonic clock; a time since the first failure that reads as negative is not "too
+        # soon": entries go off
+        if self._ent_fails >= ENTITLEMENT_FAILS and not 0 <= self.monotonic() - self._ent_first < ENTITLEMENT_WINDOW_S:
             self.entries_off.add("ENTITLEMENT_LOST")
         if "ENTITLEMENT_LOST" in self.entries_off:
             self._condition("ENTITLEMENT_LOST")
@@ -1051,12 +1059,19 @@ class Gateway:
     def _dne_rules(self) -> None:
         """E9: the gateway sends DNE itself at 14:55 (half days: close - 65 min). F3: a failed positions read is
         tried again on every poll for DNE_RETRY_WINDOW_S; the sweep is done for the day only once a read succeeded,
-        or when the window ran out (then DNE_SWEEP_FAILED is paged)."""
+        or when the window ran out (then DNE_SWEEP_FAILED is paged). The window runs on the monotonic clock: a wall
+        clock set back or forward after the first try neither puts the page off nor ends the tries early, and a
+        wall clock set back to before that first try does not stop the tries it began. The time of day itself (14:55)
+        is read on the wall clock: one set forward begins the sweep that much early, by no more than the skew from the
+        broker's clock that the poll allows before it disarms (CLOCK_SKEW)."""
         close, day = self._close_at(), self.ny_date()
-        if close is None or self._dne_done == day or self.now() < close - self.lim.option_dne_before_close:
+        if close is None or self._dne_done == day:
             return
-        if self._dne_first is None or self._dne_first[0] != day:
-            self._dne_first = (day, self.now())
+        first = self._dne_first if self._dne_first is not None and self._dne_first[0] == day else None
+        if self.now() < close - self.lim.option_dne_before_close and not (first is not None and self.now() < first[2]):
+            return
+        if first is None:
+            self._dne_first = first = (day, self.monotonic(), self.now())
         # P-N2: on the broker clock's close no calendar says which days are sessions: the contracts are picked by
         # the expiry date in their symbol
         done = self.dne_sweep(by_date=self._session() is None)
@@ -1071,7 +1086,7 @@ class Gateway:
             self._dne_capped = day if early and self._shut_in_session(confirmed=True) is not None else None
             if self._dne_capped is None:
                 self._mark_swept(day)
-        elif (self.now() - self._dne_first[1]).total_seconds() >= DNE_RETRY_WINDOW_S:
+        elif not 0 <= self.monotonic() - first[1] < DNE_RETRY_WINDOW_S:  # a negative time since: run out, too
             self._dne_done = day
             self._page_once("DNE_SWEEP_FAILED")
 
@@ -1193,6 +1208,9 @@ class Gateway:
             if diff:
                 self.page("DUPLICATE_TERMS_DIFFER")
                 return Result("refused", ["DUPLICATE_TERMS_DIFFER"])  # H3
+            end = self._move_end(intent["intent_id"]) if intent["kind"] == "protect" else None
+            if end is not None:
+                return end  # a stop move that was held back and has since ended: its end, and nothing is done again
             done = self.results.get(intent["intent_id"])
             retry = (
                 done is not None
@@ -1482,6 +1500,8 @@ class Gateway:
                 return Result("accepted" if not code else "refused", [code] if code else [])
             if intent["reason_code"] == "DNE_EXPIRY" and t.option:
                 self._dne_now(t.symbol)
+            # no writer's right, no sell: refused with the lease's code, which the engine re-posts (RETRY_ON_REPOST)
+            self.lease.assert_may_reduce()
             if intent["kind"] == "flatten":
                 done = self.oms.flatten(t, intent["reason_code"], self.positions, self.open_orders, requester=iid)
             else:
@@ -1527,6 +1547,21 @@ class Gateway:
         with self._relay_lock:
             self._relay[key] = (self.now(), val)
         return val
+
+    def _move_end(self, intent_id: str) -> Result | None:
+        """How a stop move that was answered STOP_MOVE_DEFERRED ended at a later poll (None: it did not wait, or
+        still waits). Kept with the trade, so a new process answers the same."""
+        end = next((x.stop_moves[intent_id] for x in self.oms.trades.values() if intent_id in x.stop_moves), "")
+        if end == "MOVED":
+            return Result("accepted", [])
+        return Result("refused", [end]) if end else None
+
+    def _move_pending(self, intent_id: str) -> float | None:
+        """The level a protect answered STOP_MOVE_DEFERRED still waits for (the highest asked of its trade)."""
+        for x in self.oms.trades.values():
+            if x.stop_moves.get(intent_id, "-") == "" and x.stop_deferred is not None:
+                return float(x.stop_deferred)
+        return None
 
     # ---- what an engine may read about itself --------------------------------------------------------------------
     def intent_view(self, intent_id: str, engine: str) -> dict[str, Any] | None:
@@ -1574,6 +1609,8 @@ class Gateway:
                     }
                 )
             res = self.results.get(intent_id)
+            if doc["kind"] == "protect":
+                res = self._move_end(intent_id) or res
             sold = sum(x["filled_qty"] for x in legs if x["kind"] in ("exit", "flatten", "protect"))
             return {
                 "intent_id": intent_id,
@@ -1591,6 +1628,7 @@ class Gateway:
                 "avg_entry": None if t is None or t.avg_entry is None else float(t.avg_entry),
                 "held": t.held if t is not None else None,
                 "stop_order_id": (t.stop_broker_id or None) if t is not None else None,
+                "stop_pending": self._move_pending(intent_id),
                 "legs": legs,
             }
 

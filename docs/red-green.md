@@ -700,3 +700,106 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | P-N2 | `test_pn2_a_do_not_exercise_refused_for_the_whole_retry_window_is_paged_as_a_failed_sweep` | a sweep given up after the retry window is marked as finished (`gateway.py`) | yes | yes |
 | P-N2 | `test_pn2_the_job_s_clock_read_is_made_under_the_gateway_lock` | the job's clock read is made without the gateway lock (`gateway.py`) | yes | yes |
 | P-N2 | `test_pn2_a_flatten_waiting_on_an_unknown_halt_state_has_its_last_call_five_minutes_before_the_clock_s_close` | with no calendar there is no close (`gateway.py`) | yes | yes |
+| P-FRZ | `test_frz_a_failed_sweep_is_paged_two_minutes_after_its_first_try_wherever_the_wall_clock_is_set[step0]` | the sweep's retry window runs on the wall clock: set back, the page is late (`gateway.py`) | yes | yes |
+| P-FRZ | `test_frz_a_failed_sweep_is_paged_two_minutes_after_its_first_try_wherever_the_wall_clock_is_set[step2]` | the sweep's retry window runs on the wall clock: set forward, the tries end early (`gateway.py`) | yes | yes |
+| P-FRZ | `test_frz_a_sweep_begun_is_tried_again_and_sent_after_the_wall_clock_is_set_back_before_its_time` | a wall clock set back before the sweep's time stops the tries it began (`gateway.py`) | yes | yes |
+| P-FRZ | `test_frz_a_time_since_the_first_try_that_reads_as_negative_ends_the_tries_and_pages` | a negative time since the first try keeps the sweep trying with no page (`gateway.py`) | yes | yes |
+| P-FRZ | `test_frz_before_its_time_no_sweep_is_begun_whatever_the_monotonic_clock_reads` | the sweep is begun before its time (`gateway.py`) | yes | yes |
+| P-FRZ | `test_frz_failed_entitlement_reads_turn_entries_off_ninety_seconds_on_wherever_the_wall_clock_is_set[step1-90-True]` | the entitlement window runs on the wall clock: set back, entries stay on (`gateway.py`) | yes | yes |
+| P-FRZ | `test_frz_failed_entitlement_reads_turn_entries_off_ninety_seconds_on_wherever_the_wall_clock_is_set[step4-60-False]` | the entitlement window runs on the wall clock: set forward, entries go off early (`gateway.py`) | yes | yes |
+| P-FRZ | `test_frz_a_time_since_the_first_failed_entitlement_read_that_reads_as_negative_turns_entries_off` | a negative time since the first failed entitlement read leaves entries on (`gateway.py`) | yes | yes |
+| P-BUD | `test_pbud_a_cancel_is_not_taken_as_lost_while_the_exit_still_asks_and_its_repeats_are_refused[90]` | a cancel is taken as lost while the exit still asks and its repeats are refused (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_partial_exit_under_a_slow_cancel_and_full_windows_never_leaves_lots_without_a_stop_or_its_calls[True-40]` | a later exit asks for a new stop's cancel without holding its calls (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_move_s_cancel_goes_out_on_a_call_the_trade_holds_when_the_windows_fill_after_its_read` | the stop's cancel in a move is not made on the calls the trade holds (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_no_stop_of_a_trade_is_cancelled_unless_the_trade_holds_the_calls_that_rest_it_again[0-False]` | the sender cancels a trade's stop with nothing held (`oms/sender.py`) | yes | yes |
+| P-BUD | `test_pbud_no_stop_of_a_trade_is_cancelled_unless_the_trade_holds_the_calls_that_rest_it_again[2-False]` | the sender cancels a trade's stop with one call short of the three (`oms/sender.py`) | yes | yes |
+| P-BUD | `test_pbud_no_stop_of_a_trade_is_cancelled_unless_the_trade_holds_the_calls_that_rest_it_again[3-True]` | the sender holds back a stop whose trade holds exactly the three (`oms/sender.py`) | yes | yes |
+| P-BUD | `test_pbud_no_stop_of_a_trade_is_cancelled_unless_the_trade_holds_the_calls_that_rest_it_again[3-True]` | a stop whose cancel is already out is held back when asked again (`oms/sender.py`) | yes | yes |
+| P-BUD | `test_pbud_no_stop_of_a_trade_is_cancelled_unless_the_trade_holds_the_calls_that_rest_it_again[0-False]` | a closed trade still counts as the owner of its old stop (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_trade_s_stop_beyond_the_position_is_cancelled_only_with_its_calls_held[5-True]` | reconcile cancels a trade's stop without holding the calls that rest it again (`reconcile/poll.py`) | yes | yes |
+| P-BUD | `test_pbud_a_trade_s_stop_beyond_the_position_is_cancelled_only_with_its_calls_held[5-False]` | a cancel reconcile could not send keeps the calls held for it (`reconcile/poll.py`) | yes | yes |
+| P-BUD | `test_pbud_a_trade_s_stop_beyond_the_position_is_cancelled_only_with_its_calls_held[5-True]` | reconcile's cancel of a trade's stop is not made on the calls the trade holds (`reconcile/poll.py`) | yes | yes |
+| P-BUD | `test_pbud_an_exit_that_cannot_go_on_does_not_keep_a_lost_cancel_waiting_or_its_calls_held[halt]` | an exit asked into a halt starts the wait of a lost cancel again at every poll (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_an_exit_that_cannot_go_on_does_not_keep_a_lost_cancel_waiting_or_its_calls_held[read]` | a position read that failed at the broker starts the wait of a lost cancel again (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_an_exit_that_cannot_go_on_does_not_keep_a_lost_cancel_waiting_or_its_calls_held[shortfall]` | an exit for lots the account does not show starts the wait of a lost cancel again (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_cancel_is_not_taken_as_lost_while_the_exit_still_asks_and_its_repeats_are_refused[90]` | an exit held from its cancel by the rate budget does not start the cancel's wait again (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_reconcile_gives_back_only_calls_it_held_itself_for_a_cancel_that_was_not_asked[refused]` | reconcile gives back calls the trade held before it (`reconcile/poll.py`) | yes | yes |
+| P-BUD | `test_pbud_reconcile_gives_back_only_calls_it_held_itself_for_a_cancel_that_was_not_asked[lost]` | reconcile gives back the calls held for a cancel whose answer was lost (`reconcile/poll.py`) | yes | yes |
+| P-BUD | `test_pbud_a_move_that_sent_no_cancel_gives_back_only_the_calls_it_held_itself[0]` | a move that sent no cancel keeps the calls it held (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_move_that_sent_no_cancel_gives_back_only_the_calls_it_held_itself[4]` | a move that sent no cancel gives back calls the trade held before it (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_move_s_cancel_goes_out_on_a_call_the_trade_holds_when_the_windows_fill_after_its_read` | a move gives back the calls held for a cancel that is out (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_is_moved_only_with_its_cancel_the_read_and_the_new_stop_held[6]` | a stop is moved with room for its cancel but not for the reads around it (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_is_moved_only_with_its_cancel_the_read_and_the_new_stop_held[7]` | a stop is moved without holding its cancel, the read and the new stop first (`oms/manager.py`) | yes | yes |
+| P-FRZ | `test_frz_with_the_lease_store_down_an_exit_goes_while_the_gateway_s_own_lease_runs_and_is_refused_after[110.0-exit]` | an exit with no lease held is answered accepted with the lots still held (`gateway.py`) | yes | yes |
+| P-FRZ | `test_frz_with_the_lease_store_down_an_exit_goes_while_the_gateway_s_own_lease_runs_and_is_refused_after[2.0-exit]` | a renewal the store could not be reached for ends the lease this gateway holds (`lease/lease.py`) | yes | yes |
+| P-FRZ | `test_frz_with_the_lease_store_down_an_exit_goes_while_the_gateway_s_own_lease_runs_and_is_refused_after[108.0-flatten]` | a renewal the store could not be reached for ends the lease this gateway holds (`lease/lease.py`) | yes | yes |
+| P-FRZ | `test_frz_with_the_lease_store_down_an_exit_goes_while_the_gateway_s_own_lease_runs_and_is_refused_after[110.0-exit]` | a lease that has run out with the store down is still shown as held (`lease/lease.py`) | yes | yes |
+| P-FRZ | `test_frz_a_lease_the_store_refuses_ends_this_gateway_s_own_at_once[holder-down]` | a lease the store refused still allows risk reduction while the store is down (`lease/lease.py`) | yes | yes |
+| P-FRZ | `test_frz_entries_stay_off_while_the_lease_store_cannot_be_reached` | an entry is sent on a lease the store does not show (`lease/lease.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_move_held_back_for_the_budget_is_made_by_a_later_poll_without_being_posted_again` | a stop move held back for the budget is forgotten (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_move_held_back_for_the_budget_is_made_by_a_later_poll_without_being_posted_again` | no poll makes a stop move that was held back (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_move_held_back_for_the_budget_is_made_by_a_later_poll_without_being_posted_again` | a held-back stop move is noted again at every poll (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_of_two_stop_levels_asked_while_the_move_is_held_back_the_higher_is_the_one_rested[0.75-0.75]` | a higher stop level asked while a move is held back is not taken (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_of_two_stop_levels_asked_while_the_move_is_held_back_the_higher_is_the_one_rested[0.25-0.50]` | a lower stop level asked later takes the place of the remembered one (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_move_held_back_is_dropped_when_the_trade_is_closed[stop_filled]` | a closed trade keeps a stop level remembered (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_remembered_stop_move_waits_while_the_trade_is_exiting` | a remembered stop move cancels the stop of a trade that is exiting (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_remembered_stop_move_whose_cancel_is_out_is_not_asked_again_and_rests_when_it_lands` | a stop whose cancel is out is cancelled again at every poll for the remembered level (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_the_broker_removed_while_its_move_waits_for_the_budget_is_missing` | a stop the broker ended while a move was held back is not paged as missing (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_whose_cancel_a_move_asked_is_not_missing_when_it_ends[True]` | a move's cancel that lands after it was taken as lost is paged as a missing stop (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_whose_cancel_a_move_asked_is_not_missing_when_it_ends[False]` | the stop a move asked to cancel is not kept with the trade (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_the_broker_removed_after_a_move_whose_read_failed_is_missing` | a move that asked no cancel marks the stop as cancelled by this gateway (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_whose_cancel_a_move_asked_is_not_missing_when_it_ends[False]` | the mark of a cancelled stop outlives the stop that rests again (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_move_held_back_is_still_made_after_a_restart` | a stop move held back is forgotten by a new process (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_remembered_stop_move_waits_through_an_exit_s_hold_and_is_made_after_it` | a remembered stop move cancels the stop an exit holds back (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_the_mark_set_by_a_remembered_move_is_on_disk_and_holds_through_a_restart` | the mark a remembered move sets is not written to the trade's file (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_the_mark_of_a_lost_cancel_goes_when_the_stop_is_read_resting_again` | the mark of a lost cancel stays on a stop that is read resting again (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_the_mark_of_a_lost_cancel_goes_when_the_stop_is_read_resting_again` | the mark taken off is left in the trade's file (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_new_process_keeps_the_mark_of_a_cancel_that_is_out_while_the_stop_reads_as_resting` | a new process takes the mark off a stop whose cancel is still out (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_remembered_level_at_or_above_the_bid_is_dropped_without_a_cancel[19.40-False]` | a stop is cancelled for a remembered level the market has passed (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_remembered_level_at_or_above_the_bid_is_dropped_without_a_cancel[19.50-False]` | a remembered level equal to the bid is still tried (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_with_no_bid_a_remembered_level_is_held_against_the_last_price_known` | with no bid the last price known is not looked at (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_put_back_after_its_cancel_landed_is_not_rested_at_a_level_the_market_has_passed[bid_below]` | a stop put back after its cancel rests at a level the market has passed (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_put_back_after_its_cancel_landed_is_not_rested_at_a_level_the_market_has_passed[none_and_refused]` | a remembered level the broker refuses is tried again and counts towards giving up (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_cancel_the_broker_does_not_take_is_not_followed_by_confirmation_reads` | a cancel the broker did not take is followed by its confirmation reads (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_remembered_stop_move_whose_cancel_is_not_taken_waits_longer_each_time` | a remembered stop move is tried at every poll (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_remembered_stop_move_whose_cancel_is_not_taken_waits_longer_each_time` | the wait of a remembered stop move does not grow (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_the_wait_of_a_remembered_stop_move_is_sixty_seconds_at_most` | the wait of a remembered stop move has no upper end (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_kill_flatten_goes_out_at_any_poll_of_a_minute_of_refused_stop_cancels` | refused stop cancels and their reads leave a kill flatten no room (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_remembered_stop_move_is_tried_only_with_room_left_for_a_flatten_of_every_trade[13-False]` | a remembered stop move is tried with no room left for a flatten (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_no_remembered_stop_move_is_tried_for_a_minute_after_a_flatten_was_asked` | a remembered stop move is tried while flattens are asked (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_remembered_stop_move_reads_and_cancels_nothing_while_another_writer_has_the_lease` | a remembered stop move reads for a cancel the lease would refuse (`oms/manager.py`) | yes | yes |
+| P-FRZ | `test_frz_the_end_of_a_stop_move_answered_deferred_is_read_on_its_intent[19.40-refused-codes1]` | a protect answered deferred is not kept with the trade (`oms/manager.py`) | yes | yes |
+| P-FRZ | `test_frz_the_end_of_a_stop_move_answered_deferred_is_read_on_its_intent[19.40-refused-codes1]` | a remembered level that is dropped leaves its intent waiting (`oms/manager.py`) | yes | yes |
+| P-FRZ | `test_frz_the_end_of_a_stop_move_answered_deferred_is_read_on_its_intent[19.99-accepted-codes0]` | a stop rested at the remembered level leaves its intent waiting (`oms/manager.py`) | yes | yes |
+| P-FRZ | `test_frz_the_end_of_a_stop_move_answered_deferred_is_read_on_its_intent[19.40-refused-codes1]` | the intent does not show that its stop move was refused later (`gateway.py`) | yes | yes |
+| P-FRZ | `test_frz_the_end_of_a_stop_move_answered_deferred_is_read_on_its_intent[19.99-accepted-codes0]` | the intent does not show that its stop move was made later (`gateway.py`) | yes | yes |
+| P-FRZ | `test_frz_the_end_of_a_stop_move_answered_deferred_is_read_on_its_intent[19.40-refused-codes1]` | a protect posted again after its move ended is answered as still held back (`gateway.py`) | yes | yes |
+| P-FRZ | `test_frz_the_end_of_a_stop_move_answered_deferred_is_read_on_its_intent[19.99-accepted-codes0]` | the intent's view does not show how its move ended (`gateway.py`) | yes | yes |
+| P-BUD | `test_pbud_a_quote_with_no_bid_says_nothing_of_whether_the_market_has_reached_the_level` | the middle of a quote with no bid is kept as the last price (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_resize_whose_stop_cancel_the_broker_does_not_take_is_not_followed_by_confirmation_reads` | a resize reads for the end of a stop whose cancel the broker did not take (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_resize_whose_stop_cancel_the_broker_does_not_take_is_not_followed_by_confirmation_reads` | a resize whose cancel was not taken keeps its calls held (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_kill_flatten_goes_out_at_any_poll_of_a_minute_of_refused_resize_cancels` | a resize whose cancel was not taken is tried again at every poll (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_remembered_stop_move_that_waits_for_the_budget_is_noted_every_five_minutes` | a remembered stop move that waits for the budget is noted once only (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_remembered_stop_move_that_waits_for_the_budget_is_noted_every_five_minutes` | the wait is noted again only after more than five minutes (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_remembered_stop_move_that_waits_for_the_budget_is_noted_every_five_minutes` | the wait is noted at every poll (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_remembered_stop_move_that_has_waited_over_ten_minutes_is_paged_once` | a remembered stop move that waits is never paged (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_remembered_stop_move_that_has_waited_over_ten_minutes_is_paged_once` | the wait is paged at ten minutes exactly (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_remembered_stop_move_that_has_waited_over_ten_minutes_is_paged_once` | the wait is paged at every poll after ten minutes (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_remembered_stop_move_that_has_waited_over_ten_minutes_is_paged_once` | the start of a remembered move's wait is not kept (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_remembered_stop_move_is_not_paged_as_waiting_while_its_trade_is_not_open` | a move that waits is paged whatever the trade's state (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_second_wait_of_a_remembered_stop_move_starts_its_ten_minutes_anew` | a second wait keeps the first one's start and page (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_trade_file_with_a_remembered_level_and_no_start_of_its_wait_counts_from_first_sight` | a remembered level with no start of its wait is not given one (`oms/manager.py`) | yes | yes |
+| P-FRZ | `test_frz_a_stop_move_that_still_waits_shows_its_level_on_its_intent` | the intent's view does not show the level that waits (`gateway.py`) | yes | yes |
+| P-FRZ | `test_frz_a_stop_move_that_waits_is_paged_as_a_warning_and_every_other_page_as_urgent[STOP_MOVE_WAITING-3]` | every page is urgent (`runtime.py`) | yes | yes |
+| P-FRZ | `test_frz_a_stop_move_that_waits_is_paged_as_a_warning_and_every_other_page_as_urgent[STOP_MOVE_WAITING_T12-3]` | a warning about one trade is paged as urgent (`runtime.py`) | yes | yes |
+| P-FRZ | `test_frz_a_stop_move_that_waits_is_paged_as_a_warning_and_every_other_page_as_urgent[LEASE_LOST-5]` | every page is a warning (`runtime.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_for_fewer_lots_than_held_is_resized_again_within_fifteen_seconds` | a stop for fewer lots than held waits up to a minute for its resize (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_for_more_lots_than_held_waits_up_to_a_minute_between_resizes` | every wrong-size stop is resized within fifteen seconds (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_for_more_lots_than_held_waits_up_to_a_minute_between_resizes` | a stop for more lots than held is taken as one for fewer (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_the_wait_of_a_resize_starts_again_once_the_stop_is_read_at_the_right_size` | the tries of a resize are kept when the stop reads at the right size (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_for_fewer_lots_than_held_that_waits_is_paged_once_and_resolved_when_it_is_resized` | a stop for fewer lots than held that waits is not paged (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_for_fewer_lots_than_held_that_waits_is_paged_once_and_resolved_when_it_is_resized` | it is paged at every try (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_for_fewer_lots_than_held_that_waits_is_paged_once_and_resolved_when_it_is_resized` | its page is not resolved when the stop is the right size again (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_trade_closed_while_its_short_stop_waited_has_that_page_resolved` | a close leaves the page of its short stop open (`oms/manager.py`) | yes | yes |
+| P-FRZ | `test_frz_a_stop_move_that_waits_is_paged_as_a_warning_and_every_other_page_as_urgent[STOP_UNDERSIZED_T1-3]` | a short stop that waits is paged as urgent (`runtime.py`) | yes | yes |
+| P-FRZ | `test_frz_a_page_the_manager_ends_is_resolved_through_the_gateway` | the manager's resolve is not wired to the gateway's (`gateway.py`) | yes | yes |
