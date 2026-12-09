@@ -21,6 +21,7 @@ THREE: Final = Decimal(3)
 SUB: Final = Decimal("0.0001")
 ONE: Final = Decimal(1)
 Direction = Literal["up", "down"]
+_ROUNDING: Final = {"up": ROUND_CEILING, "down": ROUND_FLOOR}
 
 
 def increment(price: Decimal, asset_class: AssetClass) -> Decimal:
@@ -32,11 +33,14 @@ def increment(price: Decimal, asset_class: AssetClass) -> Decimal:
 
 
 def to_tick(price: Decimal, asset_class: AssetClass, direction: Direction) -> Decimal:
-    """`price` on the broker's grid, moved `direction`. Raises ValueError for a price that is not positive."""
+    """`price` on the broker's grid, moved `direction`. Raises ValueError for a price that is not positive, and for
+    a direction that is neither "up" nor "down": a direction is never guessed."""
     if not isinstance(price, Decimal) or not price.is_finite() or price <= 0:
         raise ValueError("a price must be a positive Decimal")
+    if direction not in _ROUNDING:
+        raise ValueError('a direction is "up" or "down"')
     inc = increment(price, asset_class)
-    q = (price / inc).to_integral_value(rounding=ROUND_CEILING if direction == "up" else ROUND_FLOOR) * inc
+    q = (price / inc).to_integral_value(rounding=_ROUNDING[direction]) * inc
     q = q.quantize(SUB if inc == SUB else CENT)
     if q <= 0:
         q = inc

@@ -21,10 +21,11 @@ from quantdesk_core.clock import Session
 from quantdesk_core.kill import KillReading
 from quantdesk_core.safety import AccountPolicy, ArmingRecord, arming_violations
 
+from quantdesk_execution.broker.ticks import to_tick
 from quantdesk_execution.risk.limits import Limits
 from quantdesk_execution.risk.margin import margin_codes
 from quantdesk_execution.risk.sizing import Size, SizeInputs, size
-from quantdesk_execution.types import Account, Quote
+from quantdesk_execution.types import Account, AssetClass, Quote
 
 
 @dataclass(frozen=True)
@@ -71,6 +72,7 @@ class EntryAsk:
     limit_price: Decimal
     stop_price: Decimal | None  # the protective stop (None is refused)
     engine_max_loss: Decimal
+    stop_limit_price: Decimal | None = None  # the stop's limit, when the protection is a stop-limit
 
 
 @dataclass(frozen=True)
@@ -142,6 +144,11 @@ def entry(ask: EntryAsk, ctx: EntryContext, lim: Limits) -> Decision:
         codes.append("ENTRY_NOT_A_BUY")
     if ask.stop_price is None or ask.stop_price <= 0:
         codes.append("ENTRY_WITHOUT_PROTECTION")
+    elif ask.option:
+        if not option_stop_below_entry(ask.stop_price, ask.limit_price):
+            codes.append("ENTRY_STOP_NOT_BELOW")  # O1
+        if ask.stop_limit_price is not None and not option_stop_limit_fills(ask.stop_limit_price, ask.stop_price):
+            codes.append("ENTRY_STOP_LIMIT_ABOVE_STOP")  # O1
     s = ctx.session
     if s is None:
         codes.append("MARKET_CLOSED")
@@ -189,6 +196,26 @@ def entry(ask: EntryAsk, ctx: EntryContext, lim: Limits) -> Decision:
                 ctx.reserved_cost_usd,
             )
     return Decision(tuple(dict.fromkeys(codes)), sz)
+
+
+def option_stop_below_entry(stop: Decimal, limit: Decimal) -> bool:
+    """O1: a long option's protective stop rests below its entry limit, as both are sent: the buy limit on the grid
+    rounded down and the sell stop rounded up (broker/ticks.py). A limit that is not a positive price proves
+    nothing, so the answer is no."""
+    try:
+        return to_tick(stop, AssetClass.OPTION, "up") < to_tick(limit, AssetClass.OPTION, "down")
+    except ValueError:
+        return False
+
+
+def option_stop_limit_fills(stop_limit: Decimal, stop: Decimal) -> bool:
+    """O1: a protective stop-limit sell can fill when it triggers only if its limit is at or below its stop, as both
+    are sent: the limit on the grid rounded down and the stop rounded up (protect/orders.py). A stop limit or a stop
+    that is not a positive price proves nothing, so the answer is no."""
+    try:
+        return to_tick(stop_limit, AssetClass.OPTION, "down") <= to_tick(stop, AssetClass.OPTION, "up")
+    except ValueError:
+        return False
 
 
 def account_fact_codes(acct: Account, lim: Limits) -> list[str]:
