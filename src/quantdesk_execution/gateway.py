@@ -143,7 +143,8 @@ class EventFeed:
       * `aside`: the events set aside because the api called them ahead of its clock, sent again one at each
         publish until it takes them; `aside_told`: those of them it then refused for another reason (logged once).
       * `since`, `told`: when the events waiting now were first not taken, and whether that wait was logged.
-      * `lock_busy`: the last publish found the gateway lock busy (logged when it turns, not at every beat)."""
+      * `lock_busy`: the last publish found the gateway lock busy (logged when it turns, not at every beat).
+      * `unreadable`: the last publish could not read the journal's new part (logged when it turns)."""
 
     limit: int | None = None
     held: dict[str, Any] | None = None
@@ -153,6 +154,7 @@ class EventFeed:
     since: dt.datetime | None = None
     told: bool = False
     lock_busy: bool = False
+    unreadable: bool = False
 
 
 class Gateway:

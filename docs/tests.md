@@ -400,6 +400,7 @@ O2, a publish after an order or fill event (`jobs.EventPublisher`; unit/test_eve
 - `test_o2_order_events_held_for_ten_minutes_are_paged`
 - `test_o2_a_journal_the_feed_cannot_read_is_paged_at_once_and_again_as_undelivered_after_ten_minutes`
 - `test_o2_marking_events_published_does_not_take_the_gateway_lock`
+- `test_o2_a_journal_that_turns_unreadable_is_logged_each_time_and_its_wait_starts_even_when_the_page_fails`
 - `test_o2_a_busy_gateway_lock_is_logged_when_it_becomes_busy_and_when_it_clears`
 - `test_o2_a_lost_page_still_turns_entries_off_when_another_page_was_fired_after_it`
 - `test_o2_pages_without_a_pager_only_log_and_with_one_fire_and_resolve_under_the_page_s_key`

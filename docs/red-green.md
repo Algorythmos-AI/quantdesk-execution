@@ -256,6 +256,11 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | O2 | `test_o2_a_journal_the_feed_cannot_read_is_paged_at_once_and_again_as_undelivered_after_ten_minutes` | a journal the feed cannot read is logged at every publish (`jobs.py`) | yes | yes |
 | O2 | `test_o2_a_journal_the_feed_cannot_read_is_paged_at_once_and_again_as_undelivered_after_ten_minutes` | the page for a journal the feed cannot read goes out at the priority that can turn entries off (`gateway.py`) | yes | yes |
 | O2 | `test_o2_marking_events_published_does_not_take_the_gateway_lock` | the events of a batch taken are marked under the gateway lock (`jobs.py`) | yes | yes |
+| O2 | `test_o2_marking_events_published_does_not_take_the_gateway_lock` | an event set aside is marked under the gateway lock (`jobs.py`) | yes | yes |
+| O2 | `test_o2_marking_events_published_does_not_take_the_gateway_lock` | an event passed over and the one after it are marked under the gateway lock (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_journal_that_turns_unreadable_is_logged_each_time_and_its_wait_starts_even_when_the_page_fails` | the wait of an unreadable journal starts only after its page was sent (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_journal_that_turns_unreadable_is_logged_each_time_and_its_wait_starts_even_when_the_page_fails` | a journal that turns unreadable a second time is not logged again (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_journal_that_turns_unreadable_is_logged_each_time_and_its_wait_starts_even_when_the_page_fails` | a journal that turns unreadable while events already wait is not logged (`jobs.py`) | yes | yes |
 | O2 | `test_o2_order_events_held_for_ten_minutes_are_paged` | order events held for any length of time are not paged (`jobs.py`) | yes | yes |
 | O2 | `test_o2_order_events_held_for_ten_minutes_are_paged` | the hold is counted from the first hold ever, not from the last batch taken (`jobs.py`) | yes | yes |
 | O2 | `test_o2_a_busy_gateway_lock_is_logged_when_it_becomes_busy_and_when_it_clears` | a busy lock is logged at every beat (`jobs.py`) | yes | yes |

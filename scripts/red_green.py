@@ -1709,8 +1709,8 @@ BREAKS += [
         "jobs.py",
         "a journal that cannot be read counts as a good publish",
         (
-            "        return Published(0, False, False)\n    if not events:",
-            "        return Published(0)\n    if not events:",
+            "        return Published(0, False, False)\n    feed.unreadable = False",
+            "        return Published(0)\n    feed.unreadable = False",
         ),
     ),
     b(
@@ -2137,6 +2137,50 @@ BREAKS += [
             "        if ans.taken:\n            gw.mark_published(events)",
             "        if ans.taken:\n            with gw.lock:\n                gw.mark_published(events)",
         ),
+    ),
+    b(
+        "O2",
+        "unit/test_event_publish.py::test_o2_marking_events_published_does_not_take_the_gateway_lock",
+        "jobs.py",
+        "an event set aside is marked under the gateway lock",
+        (
+            "        gw.mark_published(events)\n        feed.aside.append(events[0])",
+            "        with gw.lock:\n            gw.mark_published(events)\n        feed.aside.append(events[0])",
+        ),
+    ),
+    b(
+        "O2",
+        "unit/test_event_publish.py::test_o2_marking_events_published_does_not_take_the_gateway_lock",
+        "jobs.py",
+        "an event passed over and the one after it are marked under the gateway lock",
+        ("    gw.mark_published(two)\n", "    with gw.lock:\n        gw.mark_published(two)\n"),
+    ),
+    b(
+        "O2",
+        "unit/test_event_publish.py::test_o2_a_journal_that_turns_unreadable_is_logged_each_time_and_its_wait_starts_even_when_the_page_fails",
+        "jobs.py",
+        "the wait of an unreadable journal starts only after its page was sent",
+        (
+            "    if feed.since is None:\n        feed.since = gw.now()  # before the page: the wait is counted even when the page cannot be sent\n    first",
+            "    first",
+        ),
+    ),
+    b(
+        "O2",
+        "unit/test_event_publish.py::test_o2_a_journal_that_turns_unreadable_is_logged_each_time_and_its_wait_starts_even_when_the_page_fails",
+        "jobs.py",
+        "a journal that turns unreadable a second time is not logged again",
+        (
+            "        return Published(0, False, False)\n    feed.unreadable = False\n",
+            "        return Published(0, False, False)\n",
+        ),
+    ),
+    b(
+        "O2",
+        "unit/test_event_publish.py::test_o2_a_journal_that_turns_unreadable_is_logged_each_time_and_its_wait_starts_even_when_the_page_fails",
+        "jobs.py",
+        "a journal that turns unreadable while events already wait is not logged",
+        ("    first, feed.unreadable = not feed.unreadable, True", "    first, feed.unreadable = False, True"),
     ),
     b(
         "O2",

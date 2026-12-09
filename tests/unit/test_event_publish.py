@@ -1499,17 +1499,68 @@ def test_o2_a_journal_the_feed_cannot_read_is_paged_at_once_and_again_as_undeliv
 
 def test_o2_marking_events_published_does_not_take_the_gateway_lock(tmp_path: Path) -> None:
     r = Rig(tmp_path)
-    _pending(r, 3)
+    seqs = _pending(r, 6)
+    owned = r.gw.lock._is_owned  # type: ignore[attr-defined]  # the re-entrant lock's own answer for this thread
+    with r.gw.lock:
+        assert owned()
+    held: list[tuple[int, bool]] = []
+    real = r.gw.mark_published
+
+    def spy(events: list[dict[str, Any]]) -> None:
+        held.append((len(events), owned()))
+        real(events)
+
+    r.gw.mark_published = spy  # type: ignore[method-assign]
+
+    def refuse(ev: Any) -> EventsAnswer | None:
+        got = [int(e["seq"]) for e in ev]
+        if seqs[0] in got:
+            return EventsAnswer(422, "AHEAD_OF_CLOCK")  # alone: set aside
+        return EventsAnswer(422, "INVALID") if seqs[1] in got else None  # alone, three times: passed over
+
     api = Api()
-    done: list[tuple[bool, int]] = []
+    api.refuse = refuse
+    for _ in range(jobs.EVENT_SKIP_AFTER + 2):
+        _drain(r, api, jobs._no_log)
+    assert r.gw.new_order_events() == [] and {"ORDER_EVENT_AHEAD_OF_CLOCK", "ORDER_EVENT_SKIPPED"} <= set(r.pages)
+    # the event set aside (1), the one passed over with the one after it (2), and a batch taken: never under it
+    assert [n for n, _ in held][:2] == [1, 2] and len(held) >= 3 and not any(under for _, under in held)
 
-    def publish() -> None:
-        ok = jobs.publish_events(r.gw, api).ok  # a batch taken: its events are marked
-        done.append((ok, len(r.gw._events)))
 
-    with r.gw.lock:  # an order path holds the gateway lock for the whole publish
-        t = threading.Thread(target=publish)
-        t.start()
-        t.join(2.0)
-        assert not t.is_alive() and done == [(True, 0)]
-    t.join(2.0)
+def test_o2_a_journal_that_turns_unreadable_is_logged_each_time_and_its_wait_starts_even_when_the_page_fails(
+    tmp_path: Path,
+) -> None:
+    r = Rig(tmp_path)
+    _pending(r, 2)
+    api, lines = Api(), []
+    api.refuse = lambda ev: EventsAnswer(500, "")
+    read = r.gw.new_order_events
+
+    def log(e: str, **f: Any) -> None:
+        lines.append(e)
+
+    def broken(limit: int = 0) -> Any:
+        raise OSError("the chain breaks")
+
+    jobs.publish_events(r.gw, api, log=log)  # events already wait when the journal breaks
+    since = r.gw.feed.since
+    assert since is not None and lines == []
+    r.gw.new_order_events = broken  # type: ignore[method-assign]
+    for _ in range(3):
+        jobs.publish_events(r.gw, api, log=log)
+    assert lines == ["order_events_journal_unreadable"] and r.gw.feed.since == since  # once, and the wait goes on
+    r.gw.new_order_events = read  # type: ignore[method-assign]
+    jobs.publish_events(r.gw, api, log=log)  # readable again
+    r.gw.new_order_events = broken  # type: ignore[method-assign]
+    jobs.publish_events(r.gw, api, log=log)
+    assert lines == ["order_events_journal_unreadable"] * 2  # a second break is a second line
+
+    r2 = Rig(tmp_path / "two")
+    r2.gw.new_order_events = broken  # type: ignore[method-assign]
+
+    def no_page(code: str) -> None:
+        raise OSError("the pager is down")
+
+    r2.gw.feed_page = no_page  # type: ignore[method-assign]
+    assert jobs.publish_events(r2.gw, api) == jobs.Published(0, False, False)  # never raises
+    assert r2.gw.feed.since == r2.gw.now()  # the ten minutes are counted from here all the same

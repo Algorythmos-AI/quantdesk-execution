@@ -284,6 +284,7 @@ def publish_events(gw: Gateway, api: Any, limit: int = EVENT_BATCH, log: Callabl
         with contextlib.suppress(Exception):
             _unreadable(gw, log)
         return Published(0, False, False)
+    feed.unreadable = False
     if not events:
         feed.limit, feed.since, feed.told = None, None, False
         return Published(0)
@@ -308,9 +309,13 @@ def publish_events(gw: Gateway, api: Any, limit: int = EVENT_BATCH, log: Callabl
 def _unreadable(gw: Gateway, log: Callable[..., None]) -> None:
     """The journal's new part cannot be read for the feed (a chain that breaks, a file that shrank or was replaced,
     a line too long): no order event reaches the api while it lasts, and the snapshot and the health document still
-    do, so nothing else shows it. Paged at once (ORDER_EVENTS_JOURNAL_UNREADABLE), logged once per wait, and the
+    do, so nothing else shows it. Paged at once (ORDER_EVENTS_JOURNAL_UNREADABLE), logged once each time it turns
+    unreadable, and the
     wait is counted as for events that are sent and not taken (ORDER_EVENTS_UNDELIVERED after `EVENT_HOLD_PAGE_S`)."""
-    first = gw.feed.since is None
+    feed = gw.feed
+    if feed.since is None:
+        feed.since = gw.now()  # before the page: the wait is counted even when the page cannot be sent
+    first, feed.unreadable = not feed.unreadable, True
     gw.feed_page("ORDER_EVENTS_JOURNAL_UNREADABLE")
     if first:
         log("order_events_journal_unreadable")
