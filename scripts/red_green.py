@@ -6486,6 +6486,77 @@ BREAKS += [
         "an entry is sent on a lease the store does not show",
         ('            raise LeaseError("LEASE_STORE_UNREACHABLE") from e\n', "            return\n"),
     ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_stop_move_held_back_for_the_budget_is_made_by_a_later_poll_without_being_posted_again",
+        "oms/manager.py",
+        "a stop move held back for the budget is forgotten",
+        (
+            '                t.stop_deferred = max(new_stop, t.stop_deferred or Decimal(0))\n                self.note(t, "STOP_MOVE_DEFERRED_BUDGET", new_stop)\n',
+            '                self.note(t, "STOP_MOVE_DEFERRED_BUDGET", new_stop)\n',
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_stop_move_held_back_for_the_budget_is_made_by_a_later_poll_without_being_posted_again",
+        "oms/manager.py",
+        "no poll makes a stop move that was held back",
+        ("            self._move_remembered(t, positions, open_orders)\n", ""),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_stop_move_held_back_for_the_budget_is_made_by_a_later_poll_without_being_posted_again",
+        "oms/manager.py",
+        "a held-back stop move is noted again at every poll",
+        (
+            '            if not again:\n                t.stop_deferred = max(new_stop, t.stop_deferred or Decimal(0))\n                self.note(t, "STOP_MOVE_DEFERRED_BUDGET"',
+            '            if True:\n                t.stop_deferred = max(new_stop, t.stop_deferred or Decimal(0))\n                self.note(t, "STOP_MOVE_DEFERRED_BUDGET"',
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_of_two_stop_levels_asked_while_the_move_is_held_back_the_higher_is_the_one_rested[1.00-1.00]",
+        "oms/manager.py",
+        "a higher stop level asked while a move is held back is not taken",
+        (
+            '                t.stop_deferred = max(new_stop, t.stop_deferred or Decimal(0))\n                self.note(t, "STOP_MOVE_DEFERRED_BUDGET", new_stop)\n',
+            '                t.stop_deferred = t.stop_deferred or new_stop\n                self.note(t, "STOP_MOVE_DEFERRED_BUDGET", new_stop)\n',
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_of_two_stop_levels_asked_while_the_move_is_held_back_the_higher_is_the_one_rested[0.25-0.50]",
+        "oms/manager.py",
+        "a lower stop level asked later takes the place of the remembered one",
+        (
+            '                t.stop_deferred = max(new_stop, t.stop_deferred or Decimal(0))\n                self.note(t, "STOP_MOVE_DEFERRED_BUDGET", new_stop)\n',
+            '                t.stop_deferred = new_stop\n                self.note(t, "STOP_MOVE_DEFERRED_BUDGET", new_stop)\n',
+        ),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_stop_move_held_back_is_dropped_when_the_trade_is_closed[stop_filled]",
+        "oms/manager.py",
+        "a closed trade keeps a stop level remembered",
+        ("        t.stop_deferred = None  # a closed trade has no stop to raise\n", ""),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_remembered_stop_move_waits_while_the_trade_is_exiting",
+        "oms/manager.py",
+        "a remembered stop move cancels the stop of a trade that is exiting",
+        ('        if t.state != "open":\n            return "NOT_OPEN"\n', ""),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_a_remembered_stop_move_whose_cancel_is_out_is_not_asked_again_and_rests_when_it_lands",
+        "oms/manager.py",
+        "a stop whose cancel is out is cancelled again at every poll for the remembered level",
+        (
+            "        if not t.stop_broker_id or self._cancel_asked(t.stop_broker_id):\n            return\n        self.move_stop(t, t.stop_deferred",
+            "        if not t.stop_broker_id:\n            return\n        self.move_stop(t, t.stop_deferred",
+        ),
+    ),
 ]
 
 

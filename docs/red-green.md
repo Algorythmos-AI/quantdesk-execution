@@ -736,3 +736,11 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | P-FRZ | `test_frz_with_the_lease_store_down_an_exit_goes_while_the_gateway_s_own_lease_runs_and_is_refused_after[110.0-exit]` | a lease that has run out with the store down is still shown as held (`lease/lease.py`) | yes | yes |
 | P-FRZ | `test_frz_a_lease_the_store_refuses_ends_this_gateway_s_own_at_once[holder-down]` | a lease the store refused still allows risk reduction while the store is down (`lease/lease.py`) | yes | yes |
 | P-FRZ | `test_frz_entries_stay_off_while_the_lease_store_cannot_be_reached` | an entry is sent on a lease the store does not show (`lease/lease.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_move_held_back_for_the_budget_is_made_by_a_later_poll_without_being_posted_again` | a stop move held back for the budget is forgotten (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_move_held_back_for_the_budget_is_made_by_a_later_poll_without_being_posted_again` | no poll makes a stop move that was held back (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_move_held_back_for_the_budget_is_made_by_a_later_poll_without_being_posted_again` | a held-back stop move is noted again at every poll (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_of_two_stop_levels_asked_while_the_move_is_held_back_the_higher_is_the_one_rested[1.00-1.00]` | a higher stop level asked while a move is held back is not taken (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_of_two_stop_levels_asked_while_the_move_is_held_back_the_higher_is_the_one_rested[0.25-0.50]` | a lower stop level asked later takes the place of the remembered one (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_move_held_back_is_dropped_when_the_trade_is_closed[stop_filled]` | a closed trade keeps a stop level remembered (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_remembered_stop_move_waits_while_the_trade_is_exiting` | a remembered stop move cancels the stop of a trade that is exiting (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_remembered_stop_move_whose_cancel_is_out_is_not_asked_again_and_rests_when_it_lands` | a stop whose cancel is out is cancelled again at every poll for the remembered level (`oms/manager.py`) | yes | yes |

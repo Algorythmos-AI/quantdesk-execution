@@ -172,6 +172,7 @@ class OMS:
                 self._resume_exit(t, positions, open_orders)
             if t.state in ("open", "exiting"):
                 self.protect(t, positions, open_orders)
+            self._move_remembered(t, positions, open_orders)
 
     def _sync_entry(self, t: Trade) -> None:
         leg = self.s.ob.legs.get(t.entry_cid)
@@ -454,6 +455,18 @@ class OMS:
         self.s.release(t.trade_id)  # the stop rests again: what the trade still held goes back to the window
         self.note(t, "PROTECTED", t.held)
 
+    def _move_remembered(self, t: Trade, positions: Mapping[str, Position], open_orders: list[BrokerOrder]) -> None:
+        """Every poll: make the stop move that was held back (`STOP_MOVE_DEFERRED`), at the highest level asked.
+        It goes through `move_stop` itself, so through the same room check and the same held calls as a move the
+        engine asks (an open trade only): with no room the stop rests on and nothing is held. Only while the old
+        stop still rests with no cancel out; a stop whose cancel is out is rested at the level when the cancel lands
+        (`_protect`)."""
+        if t.stop_deferred is None:
+            return
+        if not t.stop_broker_id or self._cancel_asked(t.stop_broker_id):
+            return
+        self.move_stop(t, t.stop_deferred, positions, open_orders, again=True)
+
     def _cancel_asked(self, broker_id: str) -> bool:
         """This gateway asked the broker to cancel the stop `broker_id` (and was not refused). The order may read as
         resting for as long as the broker takes: the cancel can still land, so the trade keeps the calls that rest
@@ -553,6 +566,7 @@ class OMS:
 
     def _closed(self, t: Trade, reason: str) -> None:
         self.s.release(t.trade_id)
+        t.stop_deferred = None  # a closed trade has no stop to raise
         if t.state != "closed":
             t.state, t.exit_reason = "closed", t.exit_reason or reason
             self.note(t, "CLOSED", t.exit_reason)
@@ -984,8 +998,13 @@ class OMS:
         positions: Mapping[str, Position],
         open_orders: list[BrokerOrder],
         requester: str | None = None,
+        *,
+        again: bool = False,
     ) -> str:
-        """Raise the trade's stop. Never lowers it. Returns a reason code ("" when the new stop rests)."""
+        """Raise the trade's stop. Never lowers it. Returns a reason code ("" when the new stop rests).
+
+        `STOP_MOVE_DEFERRED` is a promise: the level is remembered (the highest asked), and a later poll makes the
+        move (`_move_remembered`, `again`) or rests the stop at it once the old one's cancel has landed."""
         if t.state != "open":
             return "NOT_OPEN"
         if new_stop <= t.stop_price:
@@ -997,7 +1016,9 @@ class OMS:
         # that confirm it too, so that the lots are not left without a stop from one poll to the next.
         fresh = bool(stop_id) and not self._cancel_asked(stop_id)
         if fresh and not (self.s.budget_room(EXIT_CALLS) and self.s.reserve(t.trade_id, RESIZE_CALLS)):
-            self.note(t, "STOP_MOVE_DEFERRED_BUDGET", new_stop)
+            if not again:
+                t.stop_deferred = max(new_stop, t.stop_deferred or Decimal(0))
+                self.note(t, "STOP_MOVE_DEFERRED_BUDGET", new_stop)
             return "STOP_MOVE_DEFERRED"
         with self.s.spending(t.trade_id, RESIZE_CALLS):  # the read before the cancel never uses those three
             cancelled = self._cancel_stop(t)
@@ -1005,7 +1026,8 @@ class OMS:
             self.s.release(t.trade_id)  # no cancel went out: the stop rests on, and what was held goes back
         if not cancelled:
             t.stop_deferred = max(new_stop, t.stop_deferred or Decimal(0))
-            self.note(t, "STOP_MOVE_DEFERRED", new_stop)
+            if not again:
+                self.note(t, "STOP_MOVE_DEFERRED", new_stop)
             return "STOP_MOVE_DEFERRED"
         old = t.stop_price
         t.stop_price, t.stop_deferred = new_stop, None
