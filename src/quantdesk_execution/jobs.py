@@ -183,6 +183,8 @@ def expiry_sweep(gw: Gateway, sleep: Callable[[float], None] = time.sleep) -> in
         seen = seen or gw.read_clock()
         done = gw.dne_sweep() if seen or gw.close_at() is not None else None
     if done is None:
+        if gw.swept_today():
+            return OK  # the gateway's own poll has finished today's sweep: nothing is left for this backstop
         gw.page("DNE_SWEEP_FAILED")
         return FAILED
     return REFUSED if done else OK

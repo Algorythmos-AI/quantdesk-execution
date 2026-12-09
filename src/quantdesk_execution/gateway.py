@@ -192,6 +192,9 @@ class Gateway:
         self._clock: BrokerClock | None = None  # the broker clock as last read (every CLOCK_EVERY_S), P-CAL 1
         # the New York day the clock showed a session on, and that day's close when it showed one (`_note_clock`)
         self._clock_seen: tuple[dt.date, dt.datetime | None] | None = None
+        # P-N2: an open market's close, kept for the day, and the date of the next open that reading gave
+        self._clock_open: tuple[dt.date, dt.datetime, dt.date] | None = None
+        self._dne_told: tuple[dt.date, set[str]] | None = None  # the contracts instructed today: a retry repeats none
         self.reconcile_clean = False
         self.reconcile_codes: list[str] = []
         self.last_view: dt.datetime | None = None
@@ -310,10 +313,12 @@ class Gateway:
         """Today's close for the protective rules only (the session-end flatten, the expiry-day flatten, the
         do-not-exercise sweep, the last call of a deferred flatten): the held calendar's, or, when the broker clock
         has shown an earlier close for today (P-CAL: a half day the calendar does not have), that earlier one.
-        Entries never read this, and with no session in the calendar there is no close here."""
+        Entries never read this. With no calendar that has a session today (none held, one that does not cover
+        today, one the clock contradicts) the close is the one the broker clock itself has shown (`_clock_close`,
+        P-N2)."""
         s, seen, shut = self._session(), self._clock_today(), self._shut_in_session(confirmed=True)
         if s is None:
-            return None
+            return self._clock_close()
         close: dt.datetime = s.close
         if shut is not None:  # found shut inside this session, twice: it closed no later than the first reading
             close = min(close, shut)
@@ -577,10 +582,28 @@ class Gateway:
         close = c.next_close if c.next_close.astimezone(ET).date() == today and c.next_close > c.timestamp else None
         if not (c.is_open or close is not None or c.next_open.astimezone(ET).date() == today):
             return
-        prev = self._clock_today()
+        prev, own = self._clock_today(), close
         if prev is not None and prev[1] is not None:
             close = prev[1] if close is None else min(close, prev[1])
         self._clock_seen = (today, close)
+        if c.is_open and own is not None:  # P-N2: only an open market's own close is ever acted on alone
+            was = self._clock_close()
+            self._clock_open = (today, own if was is None else min(own, was), c.next_open.astimezone(ET).date())
+
+    def _clock_close(self) -> dt.datetime | None:
+        """P-N2: today's close as the broker itself reported it, for the protective rules while no calendar has a
+        session today. It is the close of a reading taken today that said the market was open and closes later
+        today, kept from that reading on (the earlier one, of two) until the New York day changes: a clock that
+        can no longer be read, or a view that has gone stale, does not take it back. Nothing is built from it: no
+        session, no open, no calendar, and no entry is ever allowed by it (`_session` stays None, so the guard goes
+        on refusing)."""
+        kept = self._clock_open
+        return kept[1] if kept is not None and kept[0] == self.ny_date() else None
+
+    def _clock_next_open(self) -> dt.date | None:
+        """P-N2: the date of the next open, as the reading that gave `_clock_close` had it (the latest such)."""
+        kept = self._clock_open
+        return kept[2] if kept is not None and kept[0] == self.ny_date() else None
 
     def _note_shut(self, today: dt.date, c: BrokerClock) -> None:
         """Keep the first reading that found the market shut, and whether a later one confirmed it. One reading is
@@ -637,12 +660,13 @@ class Gateway:
 
     def read_clock(self) -> bool:
         """One read of the broker clock, for a job (the poll reads it in `_view`). A failed read changes nothing
-        and answers False."""
-        try:
-            self._note_clock(self.b.clock())
-        except (TransportError, budget.BudgetExhausted):
-            return False
-        return True
+        and answers False. Under the gateway lock, as every other writer of what the clock showed."""
+        with self.lock:
+            try:
+                self._note_clock(self.b.clock())
+            except (TransportError, budget.BudgetExhausted):
+                return False
+            return True
 
     def _no_session_contradicted(self) -> bool:
         """The held calendar has no session today and the broker clock has shown one: the calendar's days cannot be
@@ -1033,15 +1057,20 @@ class Gateway:
             return
         if self._dne_first is None or self._dne_first[0] != day:
             self._dne_first = (day, self.now())
-        done = self.dne_sweep()
+        # P-N2: on the broker clock's close no calendar says which days are sessions: the contracts are picked by
+        # the expiry date in their symbol
+        done = self.dne_sweep(by_date=self._session() is None)
+        if self._told_today():
+            self._page_once("DNE_SENT")
         if done is not None:
             self._dne_done = day
-            # due only because shut readings moved the close: an open reading later makes the day's sweep due again
+            # due only because shut readings moved the close: an open reading later makes the day's sweep due again,
+            # and such a sweep is not marked on disk as the day's
             session = self._session()
             early = session is not None and self.now() < session.close - self.lim.option_dne_before_close
             self._dne_capped = day if early and self._shut_in_session(confirmed=True) is not None else None
-            if done:
-                self._page_once("DNE_SENT")
+            if self._dne_capped is None:
+                self._mark_swept(day)
         elif (self.now() - self._dne_first[1]).total_seconds() >= DNE_RETRY_WINDOW_S:
             self._dne_done = day
             self._page_once("DNE_SWEEP_FAILED")
@@ -1055,7 +1084,11 @@ class Gateway:
                 self.oms.flatten_isolated(t, "EXPIRY_FLAT", self.positions, self.open_orders)
 
     def _is_expiry(self, contract: str) -> bool:
-        return self._expires_today(contract)  # one answer for the entry guard, the expiry flatten and the sweep
+        """One answer for the entry guard, the expiry flatten and the sweep on a calendar. With no calendar whose
+        days can be trusted it is True for every contract, so every option is flattened by the expiry rule; the
+        poll's sweep at the broker clock's close is the one place that goes by the date in the symbol instead
+        (`_expires_on_this_date`), so that it instructs only the contracts that expire."""
+        return self._expires_today(contract)
 
     def _dne_now(self, contract: str) -> None:
         """An engine's exit with reason DNE_EXPIRY also sends do-not-exercise for that contract at once."""
@@ -1064,27 +1097,71 @@ class Gateway:
         except Exception:  # noqa: BLE001 — a refused DNE is paged; the 14:55 sweep tries again
             self._page_once("DNE_REFUSED")
 
-    def dne_sweep(self) -> list[str] | None:
-        """Do-not-exercise on every option still held that expires today (H8). Returns the contracts instructed, or
-        None when the positions could not be read (F3: the caller tries again, bounded, then pages)."""
+    def _expires_on_this_date(self, contract: str) -> bool:
+        """P-N2, for the sweep at the broker clock's close: the expiry date in the contract's symbol is today's New
+        York date. A symbol whose expiry cannot be read is taken as today's (the instruction is sent, and a refusal
+        is paged), never passed over."""
+        try:
+            expiry = occ_expiry(contract)
+        except FailClosedError:
+            return True
+        today, nxt = self.ny_date(), self._clock_next_open()
+        # dated on a day with no session before the next open (a Saturday date, on Friday): today is its last day
+        return bool(expiry == today or (nxt is not None and today < expiry < nxt))
+
+    def _told_today(self) -> set[str]:
+        told = self._dne_told
+        if told is None or told[0] != self.ny_date():
+            told = self._dne_told = (self.ny_date(), set())
+        return told[1]
+
+    def _mark_swept(self, day: dt.date) -> None:
+        """The poll's sweep has succeeded for `day`: written beside the armed marker, so the expiry job (another
+        process) can tell. Written beside it and moved into place, so the job reads a whole mark or the one before,
+        never half of one. A marker that cannot be written changes nothing here; the job then answers as before."""
+        tmp = self.data_dir / "dne_swept.tmp"
+        with contextlib.suppress(OSError):
+            tmp.write_text(day.isoformat() + "\n", encoding="utf-8")
+            tmp.replace(self.data_dir / "dne_swept")
+
+    def swept_today(self) -> bool:
+        """For the expiry job: this gateway's own poll has finished today's do-not-exercise sweep."""
+        try:
+            return (self.data_dir / "dne_swept").read_text(encoding="utf-8").strip() == self.ny_date().isoformat()
+        except OSError:
+            return False
+
+    def dne_sweep(self, by_date: bool = False) -> list[str] | None:
+        """Do-not-exercise on every option still held that expires today (H8). Returns the contracts instructed
+        today, or None for a failed try (F3: the caller tries again, bounded, then pages DNE_SWEEP_FAILED): the
+        positions could not be read, or an instruction was refused. A contract already instructed today is not
+        instructed again by a later try. With no
+        calendar whose days can be trusted for today the sweep is a failed try, unless `by_date` (the poll, at the
+        broker clock's close, P-N2): then the contracts are those whose symbol carries today's date."""
         with self.lock:
             self._refresh_calendar()
-            if self.calendar is None or not self._days_ok():
+            pick = self._expires_today
+            if by_date and self._session() is None:
+                pick = self._expires_on_this_date
+            elif self.calendar is None or not self._days_ok():
                 self._page_once("DNE_SWEEP_NO_CALENDAR")
                 return None  # F3: no calendar is a failed try (retried, then DNE_SWEEP_FAILED), never "done"
-            out = []
             try:
                 held = self.b.positions()
             except Exception:  # noqa: BLE001 — any failed read is tried again (F3), never taken as "nothing held"
                 self._page_once("DNE_SWEEP_BROKER_UNREADABLE")
                 return None
-            for p in expiring_today(held, self._expires_today):
+            due, told, refused = [p.symbol for p in expiring_today(held, pick)], self._told_today(), False
+            for contract in due:
+                if contract in told:
+                    continue
                 try:
-                    self.b.do_not_exercise(p.symbol)
-                    out.append(p.symbol)
+                    self.b.do_not_exercise(contract)
+                    told.add(contract)
                 except Exception:  # noqa: BLE001 — one refusal must not stop the others; it is paged
-                    self.page("DNE_REFUSED")
-            return out
+                    refused = True
+                    self._page_once("DNE_REFUSED")
+            return None if refused else due  # a refusal is a failed try: tried again, then DNE_SWEEP_FAILED
 
     # ---- intents -------------------------------------------------------------------------------------------------
     def heartbeat(self, engine: str) -> None:

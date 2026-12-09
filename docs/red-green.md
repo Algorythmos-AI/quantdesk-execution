@@ -668,3 +668,35 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | P-CAL | `test_pcal14_a_later_fetch_without_today_s_session_keeps_the_close_and_allows_no_entry` | two calendars that do not agree about today still allow an entry (`gateway.py`) | yes | yes |
 | P-CAL | `test_pcal14_a_fetch_that_does_not_cover_today_never_replaces_a_calendar_that_does` | a fetch that does not cover today replaces a calendar that does (`gateway.py`) | yes | yes |
 | P-CAL | `test_pcal15_the_clock_read_has_the_calendar_s_three_seconds` | the clock read waits as long as any other read (`broker/alpaca.py`) | yes | yes |
+| P-N2 | `test_pn2_with_no_calendar_every_trade_is_flat_by_the_broker_clocks_close_minus_10_minutes` | with no calendar there is no close (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_with_no_calendar_every_option_is_flat_75_minutes_before_the_broker_clocks_close` | with no calendar there is no close (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_with_no_calendar_the_sweep_instructs_only_the_contracts_dated_today_65_minutes_before_the_clocks_close` | the poll's sweep never goes by the date (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_with_no_calendar_the_sweep_instructs_only_the_contracts_dated_today_65_minutes_before_the_clocks_close` | on the clock's close every option held is instructed (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_with_no_calendar_the_sweep_instructs_only_the_contracts_dated_today_65_minutes_before_the_clocks_close` | a symbol whose expiry cannot be read is passed over (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_a_refused_do_not_exercise_is_a_failed_try_and_only_what_was_refused_is_sent_again` | every refused instruction of a sweep is a page of its own (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_the_job_s_sweep_with_no_calendar_is_still_a_failed_try` | any sweep with no calendar goes by the date (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_the_job_s_sweep_with_no_calendar_is_still_a_failed_try` | a sweep asked to go by the date does so even with today's session in the calendar (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_the_broker_clocks_close_never_allows_an_entry` | a broker clock reading stands in for the calendar (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_only_a_reading_of_an_open_market_closing_later_today_gives_a_close_and_it_is_kept_for_the_day` | a shut market's next close is kept (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_only_a_reading_of_an_open_market_closing_later_today_gives_a_close_and_it_is_kept_for_the_day` | of two closes the later reading's is kept (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_only_a_reading_of_an_open_market_closing_later_today_gives_a_close_and_it_is_kept_for_the_day` | the kept close outlives the New York day (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_a_clock_that_stops_answering_at_15_40_does_not_cancel_the_session_end_flatten` | with no calendar there is no close (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_a_clock_that_stops_answering_at_15_40_does_not_cancel_the_session_end_flatten` | a clock that can no longer be read takes the kept close back (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_a_calendar_with_today_s_session_is_never_replaced_by_the_clock_and_a_calendar_that_answers_ends_it` | the kept close is read even when the calendar has today's session (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_on_the_clock_s_close_a_contract_dated_before_the_next_open_expires_today` | on the clock's close only a contract dated today expires today (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_on_the_clock_s_close_a_contract_dated_before_the_next_open_expires_today` | a contract dated on the next open's day expires today (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_on_the_clock_s_close_a_contract_dated_before_the_next_open_expires_today` | the next open a reading gave outlives the New York day (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_a_refused_do_not_exercise_is_a_failed_try_and_only_what_was_refused_is_sent_again` | a sweep with a refused instruction is done for the day (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_a_refused_do_not_exercise_is_a_failed_try_and_only_what_was_refused_is_sent_again` | a later try instructs again what was already instructed (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_a_refused_do_not_exercise_is_a_failed_try_and_only_what_was_refused_is_sent_again` | nothing is paged as sent until the whole sweep has succeeded (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_a_do_not_exercise_refused_for_the_whole_retry_window_is_paged_as_a_failed_sweep` | a sweep with a refused instruction is done for the day (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_with_no_reading_of_an_open_market_nothing_is_flattened_on_the_clock` | a shut market's next close is kept (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_a_reading_before_the_open_gives_no_close_to_act_on` | a shut market's next close is kept (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_the_expiry_job_answers_ok_once_the_poll_s_own_sweep_has_succeeded_today` | the job fails although the poll's own sweep has succeeded (`jobs.py`) | yes | yes |
+| P-N2 | `test_pn2_the_expiry_job_answers_ok_once_the_poll_s_own_sweep_has_succeeded_today` | a finished sweep is not marked for the job (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_the_swept_mark_is_written_whole_or_not_at_all` | the swept mark is written in place, a piece at a time (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_a_sweep_done_off_a_close_only_shut_readings_gave_is_not_marked_as_the_day_s` | a sweep done off a close only shut readings gave is marked for the job as the day's (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_the_expiry_job_answers_ok_once_the_poll_s_own_sweep_has_succeeded_today` | another day's finished sweep counts for today (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_a_do_not_exercise_refused_for_the_whole_retry_window_is_paged_as_a_failed_sweep` | a sweep given up after the retry window is marked as finished (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_the_job_s_clock_read_is_made_under_the_gateway_lock` | the job's clock read is made without the gateway lock (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_a_flatten_waiting_on_an_unknown_halt_state_has_its_last_call_five_minutes_before_the_clock_s_close` | with no calendar there is no close (`gateway.py`) | yes | yes |

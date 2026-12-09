@@ -381,7 +381,7 @@ BREAKS: list[Break] = [
         f"{H}::test_h8_the_sweep_sends_do_not_exercise_for_anything_still_held",
         "gateway.py",
         "no DNE",
-        ("                    self.b.do_not_exercise(p.symbol)\n", "                    pass\n"),
+        ("                    self.b.do_not_exercise(contract)\n", "                    pass\n"),
     ),
     b(
         "M1",
@@ -482,8 +482,8 @@ BREAKS: list[Break] = [
         "gateway.py",
         "the sweep reads a calendar that does not cover today",
         (
-            '            if self.calendar is None or not self._days_ok():\n                self._page_once("DNE_SWEEP_NO_CALENDAR")',
-            '            if self.calendar is None:\n                self._page_once("DNE_SWEEP_NO_CALENDAR")',
+            '            elif self.calendar is None or not self._days_ok():\n                self._page_once("DNE_SWEEP_NO_CALENDAR")',
+            '            elif self.calendar is None:\n                self._page_once("DNE_SWEEP_NO_CALENDAR")',
         ),
     ),
     b(
@@ -5263,8 +5263,8 @@ BREAKS += [
         "gateway.py",
         "the sweep asks the calendar about every expiry, unguarded",
         (
-            "            for p in expiring_today(held, self._expires_today):",
-            "            for p in expiring_today(held, lambda c: is_expiry_day(occ_expiry(c), self.ny_date(), self.calendar)):  # type: ignore[arg-type]",
+            "for p in expiring_today(held, pick)]",
+            "for p in expiring_today(held, lambda c: is_expiry_day(occ_expiry(c), self.ny_date(), self.calendar))]  # type: ignore[arg-type]",
         ),
     ),
     b(
@@ -5304,8 +5304,8 @@ BREAKS += [
         "gateway.py",
         "the sweep trusts a calendar's days though the clock showed a session it lacks",
         (
-            "            if self.calendar is None or not self._days_ok():",
-            "            if self.calendar is None or not self._covers_today():",
+            "            elif self.calendar is None or not self._days_ok():",
+            "            elif self.calendar is None or not self._covers_today():",
         ),
     ),
     b(
@@ -5437,8 +5437,8 @@ BREAKS += [
         "gateway.py",
         "the expiry rules take any expiry after the calendar's last day as today",
         (
-            "        return self._expires_today(contract)  # one answer",
-            "        return occ_expiry(contract) > self.calendar.end or self._expires_today(contract)  # one answer",
+            "        return self._expires_today(contract)\n",
+            "        return occ_expiry(contract) > self.calendar.end or self._expires_today(contract)\n",
         ),
     ),
     b(
@@ -5899,6 +5899,269 @@ BREAKS += [
         "broker/alpaca.py",
         "the clock read waits as long as any other read",
         ('        c = self._read("/v2/clock", timeout=CALENDAR_TIMEOUT)', '        c = self._read("/v2/clock")'),
+    ),
+]
+# ---- P-N2: the broker clock's close for the protective rules when no calendar has a session today ---------------
+BREAKS += [
+    b(
+        "P-N2",
+        "unit/test_broker_close.py::test_pn2_with_no_calendar_every_trade_is_flat_by_the_broker_clocks_close_minus_10_minutes",
+        "gateway.py",
+        "with no calendar there is no close",
+        ("            return self._clock_close()\n", "            return None\n"),
+    ),
+    b(
+        "P-N2",
+        "unit/test_broker_close.py::test_pn2_with_no_calendar_every_option_is_flat_75_minutes_before_the_broker_clocks_close",
+        "gateway.py",
+        "with no calendar there is no close",
+        ("            return self._clock_close()\n", "            return None\n"),
+    ),
+    b(
+        "P-N2",
+        "unit/test_broker_close.py::test_pn2_with_no_calendar_the_sweep_instructs_only_the_contracts_dated_today_65_minutes_before_the_clocks_close",
+        "gateway.py",
+        "the poll's sweep never goes by the date",
+        ("        done = self.dne_sweep(by_date=self._session() is None)", "        done = self.dne_sweep()"),
+    ),
+    b(
+        "P-N2",
+        "unit/test_broker_close.py::test_pn2_with_no_calendar_the_sweep_instructs_only_the_contracts_dated_today_65_minutes_before_the_clocks_close",
+        "gateway.py",
+        "on the clock's close every option held is instructed",
+        (
+            "            if by_date and self._session() is None:\n                pick = self._expires_on_this_date\n",
+            "            if by_date and self._session() is None:\n                pick = bool\n",
+        ),
+    ),
+    b(
+        "P-N2",
+        "unit/test_broker_close.py::test_pn2_with_no_calendar_the_sweep_instructs_only_the_contracts_dated_today_65_minutes_before_the_clocks_close",
+        "gateway.py",
+        "a symbol whose expiry cannot be read is passed over",
+        (
+            "            expiry = occ_expiry(contract)\n        except FailClosedError:\n            return True",
+            "            expiry = occ_expiry(contract)\n        except FailClosedError:\n            return False",
+        ),
+    ),
+    b(
+        "P-N2",
+        "unit/test_broker_close.py::test_pn2_a_refused_do_not_exercise_is_a_failed_try_and_only_what_was_refused_is_sent_again",
+        "gateway.py",
+        "every refused instruction of a sweep is a page of its own",
+        ('                    self._page_once("DNE_REFUSED")', '                    self.page("DNE_REFUSED")'),
+    ),
+    b(
+        "P-N2",
+        "unit/test_broker_close.py::test_pn2_the_job_s_sweep_with_no_calendar_is_still_a_failed_try",
+        "gateway.py",
+        "any sweep with no calendar goes by the date",
+        ("            if by_date and self._session() is None:", "            if self._session() is None:"),
+    ),
+    b(
+        "P-N2",
+        "unit/test_broker_close.py::test_pn2_the_job_s_sweep_with_no_calendar_is_still_a_failed_try",
+        "gateway.py",
+        "a sweep asked to go by the date does so even with today's session in the calendar",
+        ("            if by_date and self._session() is None:", "            if by_date:"),
+    ),
+    b(
+        "P-N2",
+        "unit/test_broker_close.py::test_pn2_the_broker_clocks_close_never_allows_an_entry",
+        "gateway.py",
+        "a broker clock reading stands in for the calendar",
+        (
+            "        return self._covers_today() and not self._clock_contradicts()",
+            "        return (self._covers_today() and not self._clock_contradicts()) or self._clock is not None",
+        ),
+    ),
+    b(
+        "P-N2",
+        "unit/test_broker_close.py::test_pn2_only_a_reading_of_an_open_market_closing_later_today_gives_a_close_and_it_is_kept_for_the_day",
+        "gateway.py",
+        "a shut market's next close is kept",
+        ("        if c.is_open and own is not None:", "        if own is not None:"),
+    ),
+    b(
+        "P-N2",
+        "unit/test_broker_close.py::test_pn2_only_a_reading_of_an_open_market_closing_later_today_gives_a_close_and_it_is_kept_for_the_day",
+        "gateway.py",
+        "of two closes the later reading's is kept",
+        ("own if was is None else min(own, was)", "own"),
+    ),
+    b(
+        "P-N2",
+        "unit/test_broker_close.py::test_pn2_only_a_reading_of_an_open_market_closing_later_today_gives_a_close_and_it_is_kept_for_the_day",
+        "gateway.py",
+        "the kept close outlives the New York day",
+        (
+            "        kept = self._clock_open\n        return kept[1] if kept is not None and kept[0] == self.ny_date() else None",
+            "        kept = self._clock_open\n        return kept[1] if kept is not None else None",
+        ),
+    ),
+    b(
+        "P-N2",
+        "unit/test_broker_close.py::test_pn2_a_clock_that_stops_answering_at_15_40_does_not_cancel_the_session_end_flatten",
+        "gateway.py",
+        "with no calendar there is no close",
+        ("            return self._clock_close()\n", "            return None\n"),
+    ),
+    b(
+        "P-N2",
+        "unit/test_broker_close.py::test_pn2_a_clock_that_stops_answering_at_15_40_does_not_cancel_the_session_end_flatten",
+        "gateway.py",
+        "a clock that can no longer be read takes the kept close back",
+        (
+            "        kept = self._clock_open\n",
+            "        kept = self._clock_open if not self._clock_failed else None\n",
+        ),
+    ),
+    b(
+        "P-N2",
+        "unit/test_broker_close.py::test_pn2_a_calendar_with_today_s_session_is_never_replaced_by_the_clock_and_a_calendar_that_answers_ends_it",
+        "gateway.py",
+        "the kept close is read even when the calendar has today's session",
+        (
+            "        if s is None:\n            return self._clock_close()\n",
+            "        if s is None or self._clock_close() is not None:\n            return self._clock_close()\n",
+        ),
+    ),
+    b(
+        "P-N2",
+        "unit/test_broker_close.py::test_pn2_on_the_clock_s_close_a_contract_dated_before_the_next_open_expires_today",
+        "gateway.py",
+        "on the clock's close only a contract dated today expires today",
+        (
+            "        return bool(expiry == today or (nxt is not None and today < expiry < nxt))",
+            "        return bool(expiry == today)",
+        ),
+    ),
+    b(
+        "P-N2",
+        "unit/test_broker_close.py::test_pn2_on_the_clock_s_close_a_contract_dated_before_the_next_open_expires_today",
+        "gateway.py",
+        "a contract dated on the next open's day expires today",
+        ("today < expiry < nxt", "today < expiry <= nxt"),
+    ),
+    b(
+        "P-N2",
+        "unit/test_broker_close.py::test_pn2_on_the_clock_s_close_a_contract_dated_before_the_next_open_expires_today",
+        "gateway.py",
+        "the next open a reading gave outlives the New York day",
+        (
+            "        return kept[2] if kept is not None and kept[0] == self.ny_date() else None",
+            "        return kept[2] if kept is not None else None",
+        ),
+    ),
+    b(
+        "P-N2",
+        "unit/test_broker_close.py::test_pn2_a_refused_do_not_exercise_is_a_failed_try_and_only_what_was_refused_is_sent_again",
+        "gateway.py",
+        "a sweep with a refused instruction is done for the day",
+        ("            return None if refused else due  #", "            return due  #"),
+    ),
+    b(
+        "P-N2",
+        "unit/test_broker_close.py::test_pn2_a_refused_do_not_exercise_is_a_failed_try_and_only_what_was_refused_is_sent_again",
+        "gateway.py",
+        "a later try instructs again what was already instructed",
+        ("                if contract in told:\n                    continue\n", ""),
+    ),
+    b(
+        "P-N2",
+        "unit/test_broker_close.py::test_pn2_a_refused_do_not_exercise_is_a_failed_try_and_only_what_was_refused_is_sent_again",
+        "gateway.py",
+        "nothing is paged as sent until the whole sweep has succeeded",
+        (
+            '        if self._told_today():\n            self._page_once("DNE_SENT")\n        if done is not None:\n            self._dne_done = day\n',
+            '        if done is not None:\n            self._dne_done = day\n            if done:\n                self._page_once("DNE_SENT")\n',
+        ),
+    ),
+    b(
+        "P-N2",
+        "unit/test_broker_close.py::test_pn2_a_do_not_exercise_refused_for_the_whole_retry_window_is_paged_as_a_failed_sweep",
+        "gateway.py",
+        "a sweep with a refused instruction is done for the day",
+        ("            return None if refused else due  #", "            return due  #"),
+    ),
+    b(
+        "P-N2",
+        "unit/test_broker_close.py::test_pn2_with_no_reading_of_an_open_market_nothing_is_flattened_on_the_clock",
+        "gateway.py",
+        "a shut market's next close is kept",
+        ("        if c.is_open and own is not None:", "        if own is not None:"),
+    ),
+    b(
+        "P-N2",
+        "unit/test_broker_close.py::test_pn2_a_reading_before_the_open_gives_no_close_to_act_on",
+        "gateway.py",
+        "a shut market's next close is kept",
+        ("        if c.is_open and own is not None:", "        if own is not None:"),
+    ),
+    b(
+        "P-N2",
+        "unit/test_broker_close.py::test_pn2_the_expiry_job_answers_ok_once_the_poll_s_own_sweep_has_succeeded_today",
+        "jobs.py",
+        "the job fails although the poll's own sweep has succeeded",
+        ("        if gw.swept_today():\n            return OK", "        if False:\n            return OK"),
+    ),
+    b(
+        "P-N2",
+        "unit/test_broker_close.py::test_pn2_the_expiry_job_answers_ok_once_the_poll_s_own_sweep_has_succeeded_today",
+        "gateway.py",
+        "a finished sweep is not marked for the job",
+        ("                self._mark_swept(day)\n", "                pass\n"),
+    ),
+    b(
+        "P-N2",
+        "unit/test_broker_close.py::test_pn2_the_swept_mark_is_written_whole_or_not_at_all",
+        "gateway.py",
+        "the swept mark is written in place, a piece at a time",
+        (
+            '            tmp.write_text(day.isoformat() + "\\n", encoding="utf-8")\n            tmp.replace(self.data_dir / "dne_swept")',
+            '            (self.data_dir / "dne_swept").write_text(day.isoformat() + "\\n", encoding="utf-8")',
+        ),
+    ),
+    b(
+        "P-N2",
+        "unit/test_broker_close.py::test_pn2_a_sweep_done_off_a_close_only_shut_readings_gave_is_not_marked_as_the_day_s",
+        "gateway.py",
+        "a sweep done off a close only shut readings gave is marked for the job as the day's",
+        ("            if self._dne_capped is None:\n", "            if True:\n"),
+    ),
+    b(
+        "P-N2",
+        "unit/test_broker_close.py::test_pn2_the_expiry_job_answers_ok_once_the_poll_s_own_sweep_has_succeeded_today",
+        "gateway.py",
+        "another day's finished sweep counts for today",
+        (".strip() == self.ny_date().isoformat()", '.strip() != ""'),
+    ),
+    b(
+        "P-N2",
+        "unit/test_broker_close.py::test_pn2_a_do_not_exercise_refused_for_the_whole_retry_window_is_paged_as_a_failed_sweep",
+        "gateway.py",
+        "a sweep given up after the retry window is marked as finished",
+        (
+            '            self._dne_done = day\n            self._page_once("DNE_SWEEP_FAILED")',
+            '            self._dne_done = day\n            self._mark_swept(day)\n            self._page_once("DNE_SWEEP_FAILED")',
+        ),
+    ),
+    b(
+        "P-N2",
+        "unit/test_broker_close.py::test_pn2_the_job_s_clock_read_is_made_under_the_gateway_lock",
+        "gateway.py",
+        "the job's clock read is made without the gateway lock",
+        (
+            "        with self.lock:\n            try:\n                self._note_clock(self.b.clock())",
+            "        with contextlib.nullcontext():\n            try:\n                self._note_clock(self.b.clock())",
+        ),
+    ),
+    b(
+        "P-N2",
+        "unit/test_broker_close.py::test_pn2_a_flatten_waiting_on_an_unknown_halt_state_has_its_last_call_five_minutes_before_the_clock_s_close",
+        "gateway.py",
+        "with no calendar there is no close",
+        ("            return self._clock_close()\n", "            return None\n"),
     ),
 ]
 
