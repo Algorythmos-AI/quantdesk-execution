@@ -1530,8 +1530,8 @@ BREAKS += [
         "gateway.py",
         "snapshot age unbounded",
         (
-            "        return self.last_view is not None and (self.now() - self.last_view).total_seconds() <= SNAPSHOT_MAX_AGE_S",
-            "        return self.last_view is not None",
+            "        return self._within(self._view_at, SNAPSHOT_MAX_AGE_S)",
+            "        return self._view_at is not None",
         ),
     ),
     b(
@@ -5478,8 +5478,8 @@ BREAKS += [
         "gateway.py",
         "a failed clock read is tried again at every poll",
         (
-            "            self._clock_at = self.now()\n            try:\n                clock = self.b.clock()\n",
-            "            try:\n                clock = self.b.clock()\n                self._clock_at = self.now()\n",
+            "            self._clock_at = self.monotonic()\n            try:\n                clock = self.b.clock()\n",
+            "            try:\n                clock = self.b.clock()\n                self._clock_at = self.monotonic()\n",
         ),
     ),
     b(
@@ -5512,7 +5512,7 @@ BREAKS += [
         "gateway.py",
         "a good read of the broker clock is not kept as one",
         (
-            "                self._clock_failed, self._clock_good_at = False, self.now()",
+            "                self._clock_failed, self._clock_good_at = False, self.monotonic()",
             "                self._clock_failed, self._clock_good_at = False, self._clock_good_at",
         ),
     ),
@@ -5521,21 +5521,102 @@ BREAKS += [
         "unit/test_calendar_safety.py::test_pcal12_the_last_good_reading_of_the_broker_clock_is_good_for_ninety_seconds",
         "gateway.py",
         "a good reading of the broker clock never grows old",
-        ("at is not None and (self.now() - at).total_seconds() <= CLOCK_STALE_S", "at is not None"),
+        (
+            "self._within(self._clock_good_at, CLOCK_STALE_S)",
+            "self._clock_good_at is not None",
+        ),
+    ),
+    b(
+        "P-CAL",
+        "unit/test_calendar_safety.py::test_pcal12_after_this_host_s_wall_clock_is_set_back_the_broker_clock_is_read_again_within_thirty_seconds",
+        "gateway.py",
+        "the thirty seconds between reads of the broker clock run on the wall clock",
+        (
+            "not 0 <= self.monotonic() - self._clock_at < CLOCK_EVERY_S",
+            "self.now().timestamp() - self._clock_at >= CLOCK_EVERY_S",
+        ),
+        ("            self._clock_at = self.monotonic()\n", "            self._clock_at = self.now().timestamp()\n"),
+    ),
+    b(
+        "P-CAL",
+        "unit/test_calendar_safety.py::test_pcal12_a_wall_clock_set_back_is_met_by_the_skew_check_at_the_next_read_and_no_entry_is_accepted",
+        "gateway.py",
+        "a wall clock set back puts off the read that would find the skew",
+        (
+            "not 0 <= self.monotonic() - self._clock_at < CLOCK_EVERY_S",
+            "self.now().timestamp() - self._clock_at >= CLOCK_EVERY_S",
+        ),
+        ("            self._clock_at = self.monotonic()\n", "            self._clock_at = self.now().timestamp()\n"),
+    ),
+    b(
+        "P-CAL",
+        "unit/test_calendar_safety.py::test_pcal12_a_reading_grows_old_by_the_time_that_really_passed_whatever_the_wall_clock_says[92-True]",
+        "gateway.py",
+        "the age of the last good reading runs on the wall clock",
+        (
+            "self._within(self._clock_good_at, CLOCK_STALE_S)",
+            "self._clock_good_at is not None and self.now().timestamp() - self._clock_good_at <= CLOCK_STALE_S",
+        ),
+        (
+            "                self._clock_failed, self._clock_good_at = False, self.monotonic()",
+            "                self._clock_failed, self._clock_good_at = False, self.now().timestamp()",
+        ),
+    ),
+    b(
+        "P-CAL",
+        "unit/test_calendar_safety.py::test_pcal12_an_age_that_reads_as_negative_is_stale_and_the_broker_clock_is_read_at_the_next_poll",
+        "gateway.py",
+        "an age that reads as negative counts as a young one",
+        ("0 <= self.monotonic() - at <= limit", "self.monotonic() - at <= limit"),
+    ),
+    b(
+        "P-CAL",
+        "unit/test_calendar_safety.py::test_pcal12_an_age_that_reads_as_negative_is_stale_and_the_broker_clock_is_read_at_the_next_poll",
+        "gateway.py",
+        "a negative time since the last read of the broker clock puts the next read off",
+        (
+            "not 0 <= self.monotonic() - self._clock_at < CLOCK_EVERY_S",
+            "self.monotonic() - self._clock_at >= CLOCK_EVERY_S",
+        ),
+    ),
+    b(
+        "P-CAL",
+        "unit/test_calendar_safety.py::test_pcal12_the_view_of_the_account_grows_old_by_the_time_that_really_passed_whatever_the_wall_clock_says[12-False-True]",
+        "gateway.py",
+        "the age of the view runs on the wall clock",
+        (
+            "self._within(self._view_at, STALE_VIEW_S)",
+            "self._view_at is not None and self.now().timestamp() - self._view_at <= STALE_VIEW_S",
+        ),
+        ("self.now(), self.monotonic()", "self.now(), self.now().timestamp()"),
+    ),
+    b(
+        "P-CAL",
+        "unit/test_calendar_safety.py::test_pcal12_the_view_of_the_account_grows_old_by_the_time_that_really_passed_whatever_the_wall_clock_says[32-False-False]",
+        "gateway.py",
+        "the age of the last snapshot runs on the wall clock",
+        (
+            "self._within(self._view_at, SNAPSHOT_MAX_AGE_S)",
+            "self._view_at is not None and self.now().timestamp() - self._view_at <= SNAPSHOT_MAX_AGE_S",
+        ),
+        ("self.now(), self.monotonic()", "self.now(), self.now().timestamp()"),
     ),
     b(
         "P-CAL",
         "unit/test_calendar_safety.py::test_pcal12_the_last_good_reading_of_the_broker_clock_is_good_for_ninety_seconds",
         "gateway.py",
         "a reading of the broker clock is old at ninety seconds",
-        ("(self.now() - at).total_seconds() <= CLOCK_STALE_S", "(self.now() - at).total_seconds() < CLOCK_STALE_S"),
+        (
+            "self._within(self._clock_good_at, CLOCK_STALE_S)",
+            "self._within(self._clock_good_at, CLOCK_STALE_S - 0.001)",
+        ),
     ),
     b(
         "P-CAL",
         "unit/test_calendar_safety.py::test_pcal12_no_entry_is_accepted_while_the_broker_clock_cannot_be_read_and_exits_still_go",
         "gateway.py",
         "a failed read of the broker clock leaves entries on",
-        ("        return not self._clock_failed and at is not None and", "        return at is not None and"),
+        ("        return not self._clock_failed and self._within(", "        return self._within("),
     ),
     b(
         "P-CAL",

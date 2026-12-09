@@ -208,9 +208,10 @@ class Gateway:
         self._firing: set[str] = set()
         self._firing_now: set[str] = set()
         self._day: dt.date | None = None
-        self._clock_at: dt.datetime | None = None
+        self._clock_at: float | None = None  # the last try at the broker clock, on this host's monotonic clock
         self._clock_failed = False
-        self._clock_good_at: dt.datetime | None = None  # this host's time at the last good read of the broker clock
+        self._clock_good_at: float | None = None  # the last good read of the broker clock (monotonic)
+        self._view_at: float | None = None  # the last good view of the account (monotonic); `last_view` is its date
         # P-CAL 13: the first reading stamped today that found the market shut since the last one that found it
         # open: (day, its stamp, this host's time when it was read, confirmed by a later reading). An open reading
         # ends it.
@@ -303,7 +304,7 @@ class Gateway:
             self._condition("ENTITLEMENT_LOST")
 
     def _snapshot_usable(self) -> bool:
-        return self.last_view is not None and (self.now() - self.last_view).total_seconds() <= SNAPSHOT_MAX_AGE_S
+        return self._within(self._view_at, SNAPSHOT_MAX_AGE_S)
 
     def _close_at(self) -> dt.datetime | None:
         """Today's close for the protective rules only (the session-end flatten, the expiry-day flatten, the
@@ -585,7 +586,8 @@ class Gateway:
         """Keep the first reading that found the market shut, and whether a later one confirmed it. One reading is
         not enough to sell on (a wrong or lagging answer would sell the book): it is confirmed by a later reading
         that also finds the market shut, at least SHUT_CONFIRM_S later by the broker's stamps and by this host's
-        monotonic clock alike (a wall clock that is set back or forward neither delays nor hastens it) (a jump of either clock alone confirms nothing), with no open reading between. An open reading
+        monotonic clock alike (a jump of either alone confirms nothing, and a wall clock that is set back or forward
+        neither delays nor hastens it), with no open reading between. An open reading
         ends it whatever its stamp, an older one included: that errs toward no cap. It also opens again a
         do-not-exercise sweep that was marked done off a close only those readings gave, with its whole retry
         window."""
@@ -614,9 +616,15 @@ class Gateway:
 
     def _clock_fresh(self) -> bool:
         """P-CAL 12: the broker clock was read, the last read did not fail, and the last good reading is no older
-        than CLOCK_STALE_S on this host's clock. Entries need it (BROKER_CLOCK_STALE); exits and flattens do not."""
-        at = self._clock_good_at
-        return not self._clock_failed and at is not None and (self.now() - at).total_seconds() <= CLOCK_STALE_S
+        than CLOCK_STALE_S on this host's monotonic clock (a wall clock that is set back or forward changes nothing
+        here). Entries need it (BROKER_CLOCK_STALE); exits and flattens do not."""
+        return not self._clock_failed and self._within(self._clock_good_at, CLOCK_STALE_S)
+
+    def _within(self, at: float | None, limit: float) -> bool:
+        """True when `at`, a time taken on this host's monotonic clock, is no more than `limit` seconds ago. No time
+        is not within it, and nor is one that reads as later than now: an age that cannot be told is not a young
+        one."""
+        return at is not None and 0 <= self.monotonic() - at <= limit
 
     def _clock_today(self) -> tuple[dt.date, dt.datetime | None] | None:
         """(today, today's close or None) once the broker clock has shown a session today; else None."""
@@ -744,13 +752,14 @@ class Gateway:
         except TransportError:
             return None
         clock = None
-        if self._clock_at is None or (self.now() - self._clock_at).total_seconds() >= CLOCK_EVERY_S:
+        if self._clock_at is None or not 0 <= self.monotonic() - self._clock_at < CLOCK_EVERY_S:
             # the clock has a try of its own: a clock that cannot be read never throws away a good view of the
-            # account, the orders and the positions, and is tried again after the same 30 s, not at every poll
-            self._clock_at = self.now()
+            # account, the orders and the positions, and is tried again after the same 30 s, not at every poll.
+            # The 30 s run on this host's monotonic clock: a wall clock that is set back does not put the read off
+            self._clock_at = self.monotonic()
             try:
                 clock = self.b.clock()
-                self._clock_failed, self._clock_good_at = False, self.now()
+                self._clock_failed, self._clock_good_at = False, self.monotonic()
             except TransportError:
                 self._clock_failed = True
         self.open_orders, self.positions = open_orders, positions
@@ -759,15 +768,15 @@ class Gateway:
             self._clock = clock
             self._note_clock(clock)
             try:
-                self.skew.observe(clock.timestamp, self.now())
+                self.skew.observe(clock.timestamp, self.now())  # the wall clock here: it is what is being checked
             except ClockError:
                 self.disarm(DisarmReason.CLOCK_SKEW)
-        self.last_view = self.now()
+        self.last_view, self._view_at = self.now(), self.monotonic()
         self.last_account = account
         return account
 
     def view_fresh(self) -> bool:
-        return self.last_view is not None and (self.now() - self.last_view).total_seconds() <= STALE_VIEW_S
+        return self._within(self._view_at, STALE_VIEW_S)
 
     # ---- stream --------------------------------------------------------------------------------------------------
     def on_trade_update(self, u: TradeUpdate) -> None:

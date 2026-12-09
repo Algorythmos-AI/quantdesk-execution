@@ -640,6 +640,128 @@ def test_pcal12_with_no_reading_of_the_broker_clock_since_the_start_no_entry_is_
     assert res.status == "refused" and "BROKER_CLOCK_STALE" in res.codes
 
 
+# ---- 12 (re-review): the ages run on this host's monotonic clock, not on its wall clock -----------------------------
+BACK = dt.timedelta(minutes=10)
+
+
+def _apart(r: Rig) -> Callable[[float], None]:
+    """Give the gateway a monotonic clock of its own, apart from the wall clock; returns the step that moves both."""
+    mono = [r.clock().timestamp()]
+    r.gw.monotonic = lambda: mono[0]
+
+    def tick(s: float) -> None:
+        mono[0] += s
+        if s > 0:
+            r.clock.sleep(s)
+
+    return tick
+
+
+def _wall_set_back(r: Rig) -> None:
+    """This host's wall clock is set back ten minutes mid-session; the broker's clock is as right as it was."""
+    r.clock.t -= BACK
+    r.b.clock_skew = -BACK
+
+
+def _no_account() -> Any:
+    raise TransportError("timeout")
+
+
+def test_pcal12_after_this_host_s_wall_clock_is_set_back_the_broker_clock_is_read_again_within_thirty_seconds(
+    tmp_path: Path,
+) -> None:
+    r = Rig(tmp_path)
+    tick = _apart(r)
+    r.arm()
+    r.gw.poll()
+    reads = r.b.calls["clock"]
+    _wall_set_back(r)
+    for _ in range(14):
+        tick(2)
+        r.gw.poll()
+    assert r.b.calls["clock"] == reads  # 28 s on: not yet
+    tick(2)
+    r.gw.poll()
+    assert r.b.calls["clock"] == reads + 1  # thirty seconds really passed: read, not ten minutes on
+
+
+def test_pcal12_a_wall_clock_set_back_is_met_by_the_skew_check_at_the_next_read_and_no_entry_is_accepted(
+    tmp_path: Path,
+) -> None:
+    r = Rig(tmp_path)
+    tick = _apart(r)
+    r.arm()
+    r.gw.poll()
+    _wall_set_back(r)
+    for _ in range(15):
+        tick(2)
+        r.gw.poll()
+    assert "CLOCK_SKEW" in r.gw.disarmed and not r.gw.armed()
+    r.quotes.set("XYZ", "19.99", "20.01")
+    assert r.submit(r.intent(symbol="XYZ")).status == "refused"
+
+
+@pytest.mark.parametrize(("age", "stale"), [(88, False), (90, False), (92, True)])
+def test_pcal12_a_reading_grows_old_by_the_time_that_really_passed_whatever_the_wall_clock_says(
+    tmp_path: Path, age: int, stale: bool
+) -> None:
+    """The wall clock is set back and no view can be read, so the clock is not read again either: the last good
+    reading is stale once ninety seconds have really passed, not ten minutes and ninety seconds on."""
+    r = Rig(tmp_path)
+    tick = _apart(r)
+    r.arm()
+    r.gw.poll()
+    r.b.account = _no_account  # type: ignore[method-assign]
+    _wall_set_back(r)
+    for _ in range(age // 2):
+        tick(2)
+        r.gw.poll()
+    assert not r.gw._clock_failed and r.gw._clock_fresh() is not stale
+    r.quotes.set("XYZ", "19.99", "20.01")
+    res = r.submit(r.intent(symbol="XYZ"))
+    assert res.status == "refused" and ("BROKER_CLOCK_STALE" in res.codes) is stale, res.codes
+    assert ("BROKER_CLOCK_STALE" in r.gw.engine_state("gap_hunter")["entries_off_codes"]) is stale
+
+
+def test_pcal12_an_age_that_reads_as_negative_is_stale_and_the_broker_clock_is_read_at_the_next_poll(
+    tmp_path: Path,
+) -> None:
+    r = Rig(tmp_path)
+    tick = _apart(r)
+    r.arm()
+    r.gw.poll()
+    assert r.gw._clock_fresh() and r.gw.view_fresh() and r.gw._snapshot_usable()
+    reads = r.b.calls["clock"]
+    tick(-5)  # the stamps now read as five seconds ahead
+    assert not r.gw._clock_fresh() and not r.gw.view_fresh() and not r.gw._snapshot_usable()
+    r.gw.poll()
+    assert r.b.calls["clock"] == reads + 1  # due, though thirty seconds have not passed
+    assert r.gw._clock_fresh() and r.gw.view_fresh() and r.gw._snapshot_usable()
+
+
+@pytest.mark.parametrize(
+    ("age", "fresh", "usable"), [(10, True, True), (12, False, True), (30, False, True), (32, False, False)]
+)
+def test_pcal12_the_view_of_the_account_grows_old_by_the_time_that_really_passed_whatever_the_wall_clock_says(
+    tmp_path: Path, age: int, fresh: bool, usable: bool
+) -> None:
+    r = Rig(tmp_path)
+    tick = _apart(r)
+    r.arm()
+    r.gw.poll()
+    seen = r.gw.last_view
+    r.b.account = _no_account  # type: ignore[method-assign]
+    _wall_set_back(r)
+    for _ in range(age // 2):
+        tick(2)
+        r.gw.poll()
+    assert r.gw.last_view == seen  # the time shown for the view is still the wall clock's
+    assert r.gw.view_fresh() is fresh and r.gw._snapshot_usable() is usable
+    r.quotes.set("XYZ", "19.99", "20.01")
+    res = r.submit(r.intent(symbol="XYZ"))
+    assert res.status == "refused" and ("BROKER_VIEW_STALE" in res.codes or "BROKER_UNREADABLE" in res.codes)
+
+
 # ---- 13: the broker says the market is shut inside a session the calendar holds -------------------------------------
 def test_pcal13_a_start_after_a_close_the_calendar_does_not_have_refuses_entries_at_once_and_flattens_once_confirmed(
     tmp_path: Path,

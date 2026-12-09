@@ -627,6 +627,13 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | P-CAL | `test_pcal12_no_entry_is_accepted_while_the_broker_clock_cannot_be_read_and_exits_still_go` | an entry is accepted while the broker clock cannot be read (`gateway.py`) | yes | yes |
 | P-CAL | `test_pcal12_no_entry_is_accepted_while_the_broker_clock_cannot_be_read_and_exits_still_go` | a good read of the broker clock is not kept as one (`gateway.py`) | yes | yes |
 | P-CAL | `test_pcal12_the_last_good_reading_of_the_broker_clock_is_good_for_ninety_seconds` | a good reading of the broker clock never grows old (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal12_after_this_host_s_wall_clock_is_set_back_the_broker_clock_is_read_again_within_thirty_seconds` | the thirty seconds between reads of the broker clock run on the wall clock (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal12_a_wall_clock_set_back_is_met_by_the_skew_check_at_the_next_read_and_no_entry_is_accepted` | a wall clock set back puts off the read that would find the skew (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal12_a_reading_grows_old_by_the_time_that_really_passed_whatever_the_wall_clock_says[92-True]` | the age of the last good reading runs on the wall clock (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal12_an_age_that_reads_as_negative_is_stale_and_the_broker_clock_is_read_at_the_next_poll` | an age that reads as negative counts as a young one (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal12_an_age_that_reads_as_negative_is_stale_and_the_broker_clock_is_read_at_the_next_poll` | a negative time since the last read of the broker clock puts the next read off (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal12_the_view_of_the_account_grows_old_by_the_time_that_really_passed_whatever_the_wall_clock_says[12-False-True]` | the age of the view runs on the wall clock (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal12_the_view_of_the_account_grows_old_by_the_time_that_really_passed_whatever_the_wall_clock_says[32-False-False]` | the age of the last snapshot runs on the wall clock (`gateway.py`) | yes | yes |
 | P-CAL | `test_pcal12_the_last_good_reading_of_the_broker_clock_is_good_for_ninety_seconds` | a reading of the broker clock is old at ninety seconds (`gateway.py`) | yes | yes |
 | P-CAL | `test_pcal12_no_entry_is_accepted_while_the_broker_clock_cannot_be_read_and_exits_still_go` | a failed read of the broker clock leaves entries on (`gateway.py`) | yes | yes |
 | P-CAL | `test_pcal13_a_start_after_a_close_the_calendar_does_not_have_refuses_entries_at_once_and_flattens_once_confirmed` | a reading that finds the market shut is not kept (`gateway.py`) | yes | yes |
