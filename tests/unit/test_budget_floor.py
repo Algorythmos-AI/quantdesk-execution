@@ -726,7 +726,7 @@ def _refused(bud: RateBudget, pool: Pool) -> bool:
 
 def test_pbud_a_reserve_is_all_or_nothing_is_debited_at_once_and_tops_up_to_the_number_asked() -> None:
     assert (TAIL_CALLS, PARTIAL_CALLS, RESIZE_CALLS) == (3, 3, 3)
-    assert HELD_KEEP == {"protect": 2, "cancel": 1, "sell": 1, "stop": 0}
+    assert HELD_KEEP == {"protect": 2, "cancel": 2, "sell": 1, "stop": 0}
     bud, _ = _budget()
     assert bud.held("A") == 0 and bud.reserve("A", 0) and bud.held("A") == 0 and bud.used("protect") == 0
     assert bud.reserve("A", 4) and bud.held("A") == 4
@@ -756,10 +756,12 @@ def test_pbud_only_the_trade_s_own_calls_use_what_it_holds_and_each_kind_leaves_
             assert _refused(bud, pool)  # never routine traffic
         assert bud.held("A") == 4
         bud.take("protect")
-        bud.take("protect")
-        assert bud.held("A") == 2 and _refused(bud, "protect")  # a read leaves the sell's call and the stop's
         bud.take("cancel")
-        assert bud.held("A") == 1 and _refused(bud, "cancel") and _refused(bud, "sell")  # ... they leave the stop's
+        # a read and a cancel leave two: the sell's call and the stop's, or the read that learns a cancel landed
+        # and the stop's. A cancel asked again never takes them.
+        assert bud.held("A") == 2 and _refused(bud, "protect") and _refused(bud, "cancel")
+        bud.take("sell")
+        assert bud.held("A") == 1 and _refused(bud, "sell")  # ... and the sell leaves the stop's
         bud.take("stop")
         assert bud.held("A") == 0 and _refused(bud, "stop")
     assert bud.used("protect") == 4  # counted once, when they were held
@@ -900,12 +902,65 @@ def test_pbud_a_partial_exit_under_a_slow_cancel_and_full_windows_never_leaves_l
         _poll(r, t, exit_qty=4 if retried and n < asking else None)
         held, covered, going = bud.held(t.trade_id), _under_a_stop(r, t), bool(r.b.pending_cancel)
         assert t.held == 10
-        assert covered == 10 or held >= (1 if covered == 0 else 2 if going else 3), (n, covered, held, going)
+        # no stop and no cancel in flight: the stop's own call. A cancel in flight: the read that learns it landed
+        # and the stop. A remainder's stop resting with nothing asked: cancel, read and stop.
+        assert covered == 10 or held >= (2 if going else 1 if covered == 0 else 3), (n, covered, held, going)
     notes = [x[1] for x in t.notes]
     assert "STOP_RESIZE_DEFERRED_BUDGET" not in notes and "STOP_RATE_LIMITED" not in notes, notes
-    assert ("place", "refused") not in log and ("cancel", "refused") not in log
+    assert ("place", "refused") not in log  # a cancel asked again may be refused here: it never takes held calls
     # the stop rests again for every lot, and everything the trade held went back to the windows
     assert _under_a_stop(r, t) == 10 and not r.b.pending_cancel and bud.held(t.trade_id) == 0, notes
+
+
+def test_pbud_three_partials_at_once_with_cancels_landing_forty_seconds_apart_keep_the_read_and_the_stop_held(
+    tmp_path: Path,
+) -> None:
+    """Three trades, each a partial of 4 in 10 asked again at every poll, every window full at every poll, and the
+    three stops' cancels landing 40, 80 and 120 polls after they were asked. While a trade's cancel is in flight it
+    holds two calls, the read that learns the cancel landed and the stop; a cancel asked again never takes them.
+    So no trade is ever found with its stop gone at the broker and no call to read that or to rest it again."""
+    r = Rig(tmp_path)
+    r.arm()
+    trades = [r.entered(symbol=s)[1] for s in ("ABC", "DEF", "GHI")]
+    r.oms.deadline = None
+    r.b.slow_cancel = True
+    r.b.refuse_stop_types.add("limit")
+    positions, open_orders = r.b.positions, r.b.open_orders
+    bud, _ = _metered(r)
+    asked: dict[str, int] = {}
+
+    def land(n: int) -> None:
+        for oid in sorted(r.b.pending_cancel):
+            asked.setdefault(oid, n)
+            if n - asked[oid] >= 40 * (1 + sorted(asked).index(oid) % 3):
+                rest = r.b.pending_cancel - {oid}
+                r.b.pending_cancel = {oid}
+                r.b.settle()
+                r.b.pending_cancel = rest
+
+    def lots(t: Trade) -> tuple[int, bool]:
+        stops = r.b.resting_stops(t.symbol)
+        going = any(x.id in r.b.pending_cancel for x in stops)
+        return sum(x.qty - x.filled for x in stops if x.id not in r.b.pending_cancel), going
+
+    for n in range(420):
+        _saturate(bud)
+        land(n)
+        r.clock.sleep(1.0)
+        pos, oo = {p.symbol: p for p in positions()}, open_orders()
+        r.oms.s.snapshot(oo)
+        for t in trades:
+            if n < 300:
+                r.oms.exit(t, 4, None, "TARGET", pos, oo)
+            if t.state == "open":
+                r.oms.protect(t, pos, oo)
+        for t in trades:
+            covered, going = lots(t)
+            held = bud.held(t.trade_id)
+            assert t.held == 10
+            assert covered == 10 or held >= (2 if going else 1 if covered == 0 else 3), (n, t.symbol, covered, held)
+    assert [lots(t) for t in trades] == [(10, False)] * 3 and [bud.held(t.trade_id) for t in trades] == [0, 0, 0]
+    assert not any("PROTECT_GIVEN_UP" in [x[1] for x in t.notes] for t in trades)
 
 
 def test_pbud_a_cancel_is_remembered_as_asked_unless_it_was_not_sent_or_the_broker_refused_it(tmp_path: Path) -> None:

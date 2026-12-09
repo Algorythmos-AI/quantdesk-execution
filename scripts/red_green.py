@@ -1945,6 +1945,20 @@ BREAKS += [
     ),
     b(
         "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_three_partials_at_once_with_cancels_landing_forty_seconds_apart_keep_the_read_and_the_stop_held",
+        "broker/budget.py",
+        "a cancel asked again takes the call held for the read that learns the cancel landed",
+        ('"cancel": 2, "sell": 1', '"cancel": 1, "sell": 1'),
+    ),
+    b(
+        "P-BUD",
+        "unit/test_budget_floor.py::test_pbud_only_the_trade_s_own_calls_use_what_it_holds_and_each_kind_leaves_what_comes_after_it",
+        "broker/budget.py",
+        "a cancel leaves only the stop's call",
+        ('"cancel": 2, "sell": 1', '"cancel": 1, "sell": 1'),
+    ),
+    b(
+        "P-BUD",
         "unit/test_budget_floor.py::test_pbud_a_cancel_is_remembered_as_asked_unless_it_was_not_sent_or_the_broker_refused_it",
         "oms/sender.py",
         "a cancel the broker took is not remembered",
@@ -1973,7 +1987,7 @@ BREAKS += [
         "broker/budget.py",
         "a read or a cancel may take the stop's held call",
         (
-            'HELD_KEEP: Final = {"protect": 2, "cancel": 1, "sell": 1, "stop": 0}',
+            'HELD_KEEP: Final = {"protect": 2, "cancel": 2, "sell": 1, "stop": 0}',
             'HELD_KEEP: Final = {"protect": 0, "cancel": 0, "sell": 0, "stop": 0}',
         ),
     ),

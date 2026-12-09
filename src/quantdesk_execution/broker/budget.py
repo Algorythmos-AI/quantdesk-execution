@@ -70,9 +70,10 @@ PARTIAL_CALLS: Final = 3
 # has landed (in whichever poll that is), and the stop
 RESIZE_CALLS: Final = 3
 NO_HELD_READS: Final = 1_000_000
-# What a trade's held calls are kept for, by the kind of call that asks: a read or a cancel never takes the call
+# What a trade's held calls are kept for, by the kind of call that asks (a cancel, asked for the first time or
+# again, leaves two: the read that learns it landed and the stop): a read or a cancel never takes the call
 # the sell needs or the one the stop needs, and a sell never takes the stop's.
-HELD_KEEP: Final = {"protect": 2, "cancel": 1, "sell": 1, "stop": 0}
+HELD_KEEP: Final = {"protect": 2, "cancel": 2, "sell": 1, "stop": 0}
 Pool = Literal["routine", "protect", "cancel", "sell", "stop", "entry_cancel", "priority", "lookup", "relay"]
 
 

@@ -226,6 +226,8 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | P-BUD | `test_pbud_a_cancel_asked_again_starts_its_wait_again_and_a_failed_fresh_read_gives_nothing_back` | a cancel asked again does not start its wait again (`oms/manager.py`) | yes | yes |
 | P-BUD | `test_pbud_a_cancel_asked_again_starts_its_wait_again_and_a_failed_fresh_read_gives_nothing_back` | a fresh read that fails counts as the stop still resting (`oms/manager.py`) | yes | yes |
 | P-BUD | `test_pbud_a_cancel_asked_again_starts_its_wait_again_and_a_failed_fresh_read_gives_nothing_back` | a second ask of the same cancel is not counted (`oms/sender.py`) | yes | yes |
+| P-BUD | `test_pbud_three_partials_at_once_with_cancels_landing_forty_seconds_apart_keep_the_read_and_the_stop_held` | a cancel asked again takes the call held for the read that learns the cancel landed (`broker/budget.py`) | yes | yes |
+| P-BUD | `test_pbud_only_the_trade_s_own_calls_use_what_it_holds_and_each_kind_leaves_what_comes_after_it` | a cancel leaves only the stop's call (`broker/budget.py`) | yes | yes |
 | P-BUD | `test_pbud_a_cancel_is_remembered_as_asked_unless_it_was_not_sent_or_the_broker_refused_it` | a cancel the broker took is not remembered (`oms/sender.py`) | yes | yes |
 | P-BUD | `test_pbud_a_cancel_is_remembered_as_asked_unless_it_was_not_sent_or_the_broker_refused_it` | a cancel whose answer was lost is not remembered (`oms/sender.py`) | yes | yes |
 | P-BUD | `test_pbud_a_cancel_is_remembered_as_asked_unless_it_was_not_sent_or_the_broker_refused_it` | a cancel the broker refused is remembered as asked (`oms/sender.py`) | yes | yes |

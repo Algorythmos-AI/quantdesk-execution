@@ -216,6 +216,7 @@ G1-G15) and of the re-review has at least one named test. Each named test was sh
 - `test_pbud_a_stop_whose_cancel_was_asked_keeps_the_trade_s_calls_until_the_cancel_is_taken_as_lost` (unit/test_budget_floor.py)
 - `test_pbud_a_cancel_asked_again_starts_its_wait_again_and_a_failed_fresh_read_gives_nothing_back` (unit/test_budget_floor.py)
 - `test_pbud_three_trades_whose_cancels_never_land_give_their_held_calls_back` (unit/test_budget_floor.py)
+- `test_pbud_three_partials_at_once_with_cancels_landing_forty_seconds_apart_keep_the_read_and_the_stop_held` (unit/test_budget_floor.py)
 - `test_pbud_a_partial_goes_on_only_while_the_trade_holds_all_that_follows_and_else_the_whole_stop_goes_back` (unit/test_budget_floor.py)
 - `test_pbud_an_entry_s_cancel_is_routine_traffic_that_a_cool_down_does_not_hold_back` (unit/test_budget_floor.py)
 
