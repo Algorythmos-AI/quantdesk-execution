@@ -5,14 +5,24 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import threading
+import time
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
+import httpx
+import pytest
+from pydantic import SecretStr
 from quantdesk_core.clock import ET
+from quantdesk_core.config import Environment
 
 from doubles.rig import OCC, Rig
 from quantdesk_execution import __main__ as cli
 from quantdesk_execution import jobs
+from quantdesk_execution.broker.alpaca import AlpacaBroker
+from quantdesk_execution.broker.budget import ROUTINE_PER_MIN, RateBudget
+from quantdesk_execution.gateway import CLOCK_EVERY_S
 from quantdesk_execution.lease.lease import Lease, holder_id
 from quantdesk_execution.outbox.machine import S
 from quantdesk_execution.types import AssetClass
@@ -471,3 +481,233 @@ def test_g15_a_contract_mismatch_disarms(tmp_path: Path) -> None:
     r.contracts_ok = False
     r.gw.poll()
     assert "CONTRACT_MISMATCH" in r.gw.disarmed
+
+
+# ---- L1: the poll cadence fits the routine read pool, stream up or down ---------------------------------------------
+def _rig_on_the_real_adapter(tmp_path: Path) -> tuple[Rig, RateBudget]:
+    """A gateway on the real broker adapter and its real budget, the clock moved by hand."""
+    r = Rig(tmp_path)
+    key = SecretStr("k")
+    acct = {
+        "account_number": "LV12345678",
+        "equity": "500",
+        "last_equity": "500",
+        "buying_power": "500",
+        "options_buying_power": "480",
+        "status": "ACTIVE",
+    }
+
+    def h(req: httpx.Request) -> httpx.Response:
+        if req.url.path == "/v2/account":
+            return httpx.Response(200, json=acct)
+        if req.url.path == "/v2/clock":
+            now = r.clock().isoformat()
+            return httpx.Response(200, json={"timestamp": now, "is_open": True, "next_open": now, "next_close": now})
+        return httpx.Response(200, json=[])  # no open orders, no positions
+
+    broker = AlpacaBroker(
+        key, key, Environment.LIVE, transport=httpx.MockTransport(h), monotonic=lambda: r.clock().timestamp()
+    )
+    r.gw.b = broker
+    return r, broker.budget
+
+
+def _minute_of_polls(tmp_path: Path, wait_s: float) -> tuple[int, int, int]:
+    """One minute of gateway polls `wait_s` apart. Returns (polls, the most routine reads the budget held in its
+    one-minute window plus those it refused, reads it refused)."""
+    r, budget = _rig_on_the_real_adapter(tmp_path)
+    polls, peak = 0, 0
+    while polls * wait_s < 60.0:
+        r.gw.poll()
+        polls += 1
+        peak = max(peak, budget.used("routine"))  # the budget's own one-minute window
+        r.clock.sleep(wait_s)
+    return polls, peak + budget.refused, budget.refused
+
+
+@pytest.mark.parametrize("stream_healthy", [True, False])
+def test_l1_a_minute_of_polls_fits_the_routine_read_pool_stream_up_or_down(
+    tmp_path: Path, stream_healthy: bool
+) -> None:
+    wait_s = cli.poll_wait_s(stream_healthy)
+    per_poll = 3  # account, open orders, positions (gateway._view); the measured minute below must agree
+    asked = 60.0 / wait_s * per_poll + 60.0 / CLOCK_EVERY_S  # polls a minute x reads a poll, and the broker clock
+    assert asked <= ROUTINE_PER_MIN, f"{asked:.0f} routine reads a minute; the pool is {ROUTINE_PER_MIN}"
+    polls, reads, refused = _minute_of_polls(tmp_path, wait_s)
+    assert (polls, reads, refused) == (60.0 / wait_s, asked, 0)  # counted by the real adapter's real budget
+
+
+def test_l1_the_stream_down_wait_is_never_shorter_than_the_stream_up_wait() -> None:
+    assert cli.poll_wait_s(False) >= cli.poll_wait_s(True) == cli.POLL_STREAM_UP_S == 2.0
+    assert cli.poll_wait_s(False) == cli.POLL_STREAM_DOWN_S
+
+
+def test_l1_the_stream_up_poll_takes_92_of_the_100_routine_reads(tmp_path: Path) -> None:
+    polls, reads, refused = _minute_of_polls(tmp_path, cli.POLL_STREAM_UP_S)
+    assert (polls, reads, refused, ROUTINE_PER_MIN) == (30, 92, 0, 100)
+
+
+@pytest.mark.parametrize("stream_healthy", [True, False])
+def test_l1_a_minute_of_the_serve_loop_waits_the_poll_wait_after_every_poll_and_no_read_is_refused(
+    tmp_path: Path, stream_healthy: bool
+) -> None:
+    """The loop the gateway runs (`serve_loop`), on the real adapter and budget, for one minute of the hand-moved
+    clock: every wait it asks for is `poll_wait_s`, and the routine pool refuses nothing."""
+    r, budget = _rig_on_the_real_adapter(tmp_path)
+    stop, waits, polls = threading.Event(), [], []
+
+    def wait(seconds: float) -> None:
+        waits.append(seconds)
+        r.clock.sleep(seconds)
+        if sum(waits) >= 60.0 or len(waits) >= 200:  # one minute; the count ends a loop that does not wait at all
+            stop.set()
+
+    def poll() -> None:
+        r.gw.poll()
+        polls.append(budget.used("routine"))
+
+    cli.serve_loop(
+        stop,
+        wait,
+        poll=poll,
+        tick=lambda: None,
+        stream_healthy=lambda: stream_healthy,
+        log=lambda *_a, **_k: None,
+        monotonic=lambda: r.clock().timestamp(),
+    )
+    assert set(waits) == {cli.poll_wait_s(stream_healthy)}
+    assert (len(polls), len(waits), budget.refused) == (30, 30, 0)
+    assert max(polls) <= ROUTINE_PER_MIN
+
+
+def test_l1_the_serve_loop_ticks_first_and_then_once_a_minute_and_outlives_a_failing_poll() -> None:
+    stop, now, waits, seen, logged = threading.Event(), [1000.0], [], [], []
+    healthy = iter([True, False, True] + [True] * 100)
+
+    def wait(seconds: float) -> None:
+        waits.append(seconds)
+        now[0] += seconds
+        if len(waits) == 62:
+            stop.set()
+
+    def poll() -> None:
+        seen.append("poll")
+        if seen.count("poll") == 3:
+            raise RuntimeError("the broker is away")
+
+    cli.serve_loop(
+        stop,
+        wait,
+        poll=poll,
+        tick=lambda: seen.append(f"tick@{now[0] - 1000.0:.0f}"),
+        stream_healthy=lambda: next(healthy),
+        log=lambda event, **kw: logged.append((event, kw)),
+        monotonic=lambda: now[0],
+    )
+    assert seen.count("poll") == 62  # the failing poll did not end the loop
+    assert [x for x in seen if x != "poll"] == ["tick@0", "tick@60", "tick@120"]  # first pass, then TICK_S apart
+    assert logged == [("poll_failed", {"error": "RuntimeError"})]
+    assert waits[:3] == [cli.POLL_STREAM_UP_S, cli.POLL_STREAM_DOWN_S, cli.POLL_STREAM_UP_S]  # also after the failure
+    assert cli.TICK_S == 60.0
+
+
+def test_l1_the_serve_loop_waits_on_stop_itself_so_one_poll_runs_before_a_stop_half_a_second_later() -> None:
+    stop, polls = threading.Event(), []
+
+    def poll() -> None:
+        polls.append(1)
+        if len(polls) == 1:
+            threading.Timer(0.5, stop.set).start()
+        if len(polls) >= 50:  # a loop that does not wait ends here, not never
+            stop.set()
+
+    t0 = time.monotonic()
+    cli.serve_loop(stop, poll=poll, tick=lambda: None, stream_healthy=lambda: False, log=lambda *_a, **_k: None)
+    assert len(polls) == 1  # the 2 s wait was under way when stop was set
+    assert time.monotonic() - t0 < 1.9  # and setting stop ended it: no full wait is served out
+
+
+def test_l1_the_serve_loop_does_not_poll_once_stop_is_set() -> None:
+    stop, calls = threading.Event(), []
+    stop.set()
+    cli.serve_loop(
+        stop,
+        lambda _s: calls.append("wait"),
+        poll=lambda: calls.append("poll"),
+        tick=lambda: calls.append("tick"),
+        stream_healthy=lambda: True,
+        log=lambda *_a, **_k: None,
+    )
+    assert calls == []
+
+
+def test_l1_serve_starts_the_loop_with_its_own_wait_and_the_poll_writes_health(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`main(["serve"])` as it is wired: the loop is given no wait of its own, so it waits on the stop event for
+    `poll_wait_s`; its poll is the gateway's poll and the health file, its tick the publish."""
+    from types import SimpleNamespace
+
+    from quantdesk_execution import api_client, http_api, runtime
+    from quantdesk_execution.broker import stream
+
+    ran: list[str] = []
+    stops: list[threading.Event] = []
+
+    def gw_poll() -> None:
+        ran.append("poll")
+        if ran.count("poll") > 3:  # a loop wired to another wait is still ended, and the test fails below
+            stops[0].set()
+
+    gw = SimpleNamespace(
+        poll=gw_poll,
+        stream_healthy=False,
+        on_trade_update=None,
+        on_stream_state=None,
+        j=SimpleNamespace(healthy=True),
+    )
+    secrets = SimpleNamespace(
+        qd_alpaca_live_key_id=SecretStr("k"),
+        qd_alpaca_live_secret_key=SecretStr("k"),
+        qd_engine_keys=SecretStr("{}"),
+        qd_publish_key=SecretStr("k"),
+    )
+    published = threading.Event()
+    monkeypatch.setenv("QD_DATA", str(tmp_path))
+    monkeypatch.setattr(runtime, "build", lambda *_a, **_k: (gw, None, secrets))
+    monkeypatch.setattr(stream, "TradeUpdatesStream", lambda *_a, **_k: SimpleNamespace(run=lambda _stop: None))
+    monkeypatch.setattr(http_api.EngineKeys, "parse", lambda _s: None)
+    monkeypatch.setattr(
+        http_api,
+        "Server",
+        lambda *_a: SimpleNamespace(start=lambda: ran.append("http"), stop=lambda: ran.append("http_stop")),
+    )
+    monkeypatch.setattr(api_client, "ApiClient", lambda *_a: None)
+    monkeypatch.setattr(jobs, "dead_mans_switch", lambda *_a: None)
+    monkeypatch.setattr(jobs, "write_health", lambda *_a: ran.append("health"))
+    monkeypatch.setattr(jobs, "publish", lambda *_a: published.set())
+    monkeypatch.setattr("signal.signal", lambda *_a: None)
+    real, given, waits, healthy = cli.serve_loop, [], [], []
+
+    def loop(stop: threading.Event, *args: object, **kwargs: Any) -> None:
+        given.append((args, sorted(kwargs)))
+        stops.append(stop)
+        healthy.append(kwargs["stream_healthy"]())
+        gw.stream_healthy = True
+        healthy.append(kwargs["stream_healthy"]())
+        gw.stream_healthy = False
+
+        def wait(timeout: float | None = None) -> bool:
+            waits.append(timeout)
+            stop.set()
+            return True
+
+        stop.wait = wait  # type: ignore[method-assign]
+        real(stop, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(cli, "serve_loop", loop)
+    assert cli.main(["serve"]) == cli.OK
+    assert given == [((), ["log", "poll", "stream_healthy", "tick"])]  # no wait and no clock of its own
+    assert waits == [cli.POLL_STREAM_DOWN_S] == [cli.poll_wait_s(False)]  # the stop event's wait, for the poll wait
+    assert healthy == [False, True]  # the gateway's own reading of the stream, read each time
+    assert ran == ["http", "poll", "health", "http_stop"] and published.wait(2)

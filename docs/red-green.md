@@ -104,6 +104,17 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | G12 | `test_g12_a_restored_arming_is_checked_again` | a restore skips the checks (`gateway.py`) | yes | yes |
 | G13 | `test_g13_an_exit_never_sells_more_than_the_account_holds` | no shortfall check (`oms/manager.py`) | yes | yes |
 | G15 | `test_g15_a_contract_mismatch_disarms` | a mismatch never disarms (`gateway.py`) | yes | yes |
+| L1 | `test_l1_a_minute_of_polls_fits_the_routine_read_pool_stream_up_or_down` | the stream-down wait is 1 s (`__main__.py`) | yes | yes |
+| L1 | `test_l1_the_stream_down_wait_is_never_shorter_than_the_stream_up_wait` | the stream-down wait is 1 s (`__main__.py`) | yes | yes |
+| L1 | `test_l1_a_minute_of_the_serve_loop_waits_the_poll_wait_after_every_poll_and_no_read_is_refused` | the serve loop waits 1 s with the stream down, whatever the constant says (`__main__.py`) | yes | yes |
+| L1 | `test_l1_a_minute_of_the_serve_loop_waits_the_poll_wait_after_every_poll_and_no_read_is_refused` | the serve loop does not wait between polls (`__main__.py`) | yes | yes |
+| L1 | `test_l1_the_serve_loop_waits_on_stop_itself_so_one_poll_runs_before_a_stop_half_a_second_later` | the default wait returns at once (`__main__.py`) | yes | yes |
+| L1 | `test_l1_serve_starts_the_loop_with_its_own_wait_and_the_poll_writes_health` | serve gives the loop a wait that does not end when stop is set (`__main__.py`) | yes | yes |
+| L1 | `test_l1_serve_starts_the_loop_with_its_own_wait_and_the_poll_writes_health` | serve gives the loop a wait of its own length (`__main__.py`) | yes | yes |
+| L1 | `test_l1_serve_starts_the_loop_with_its_own_wait_and_the_poll_writes_health` | serve tells the loop the stream is always up (`__main__.py`) | yes | yes |
+| L1 | `test_l1_serve_starts_the_loop_with_its_own_wait_and_the_poll_writes_health` | serve's poll writes health without polling (`__main__.py`) | yes | yes |
+| L1 | `test_l1_the_serve_loop_ticks_first_and_then_once_a_minute_and_outlives_a_failing_poll` | the once-a-minute work runs every ten minutes (`__main__.py`) | yes | yes |
+| L1 | `test_l1_the_serve_loop_ticks_first_and_then_once_a_minute_and_outlives_a_failing_poll` | a failing poll ends the loop (`__main__.py`) | yes | yes |
 | A1 | `test_a1_an_exit_intent_shows_its_own_legs_and_fills` | legs filed under the entry only (`gateway.py`) | yes | yes |
 | A1 | `test_a1_the_entry_record_names_its_protective_stop` | the OTO stop unlisted (`gateway.py`) | yes | yes |
 | A2 | `test_a2_a_refused_intent_reposted_is_refused_again_with_the_same_reason` | a refused re-post is a duplicate (`gateway.py`) | yes | yes |
