@@ -788,7 +788,9 @@ def test_pcal13_two_shut_readings_thirty_seconds_apart_flatten(tmp_path: Path) -
     assert r.gw._close_at() == first and t.state == "closed" and t.exit_reason == "SESSION_END"
 
 
-@pytest.mark.parametrize(("host_s", "stamp_s", "confirmed"), [(30, 30, True), (29, 29, False), (30, 0, False)])
+@pytest.mark.parametrize(
+    ("host_s", "stamp_s", "confirmed"), [(30, 30, True), (29, 29, False), (30, 0, False), (31, 2, False)]
+)
 def test_pcal13_a_shut_reading_is_confirmed_only_by_a_later_reading_thirty_seconds_on_by_this_host_s_clock(
     tmp_path: Path, host_s: int, stamp_s: int, confirmed: bool
 ) -> None:
@@ -833,6 +835,50 @@ def test_pcal13_a_do_not_exercise_sweep_done_off_a_shut_capped_close_is_open_aga
     r.clock.sleep(31)
     r.gw.poll()
     assert r.gw._dne_done == fri and r.b.dne == [OCC]
+
+
+def test_pcal13_a_jump_of_this_host_s_clock_with_broker_stamps_close_together_confirms_nothing(tmp_path: Path) -> None:
+    r = Rig(tmp_path, now=at(TUE, "10:30"))
+    r.gw.poll()
+    t0 = r.clock.t
+    r.gw._note_clock(BrokerClock(t0, *SHUT))
+    r.clock.sleep(31)  # this host's clock jumps; the broker's two answers are 2 s apart
+    r.gw._note_clock(BrokerClock(t0 + dt.timedelta(seconds=2), *SHUT))
+    assert r.gw._close_at() == at(TUE, "16:00") and r.gw._shut_in_session(confirmed=True) is None
+    r.gw._note_clock(BrokerClock(t0 + dt.timedelta(seconds=30), *SHUT))  # thirty seconds on by the broker's too
+    assert r.gw._close_at() == t0
+
+
+def test_pcal13_a_sweep_opened_again_by_an_open_reading_has_its_whole_retry_window(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fri = dt.date(2026, 12, 4)  # OCC expires this day
+    r = Rig(tmp_path, now=at(fri, "10:30"))
+    r.b.clock_reply = (False, at(dt.date(2026, 12, 7), "09:30"), at(dt.date(2026, 12, 7), "16:00"))
+    for _ in range(2):
+        r.clock.sleep(31)
+        r.gw.poll()
+    assert r.gw._dne_done == fri and r.gw._dne_first is not None  # swept off the capped close, at 10:31
+    r.b.clock_reply = (True, at(dt.date(2026, 12, 7), "09:30"), at(fri, "16:00"))
+    r.clock.sleep(31)
+    r.gw.poll()
+    assert r.gw._dne_done is None and r.gw._dne_first is None
+    r.b.pos[OCC] = [1, Decimal("0.80"), AssetClass.OPTION]
+    real, fails = r.b.positions, [1]
+
+    def positions() -> Any:
+        if fails[0]:
+            fails[0] -= 1
+            raise TransportError("HTTP 429")
+        return real()
+
+    monkeypatch.setattr(r.b, "positions", positions)
+    r.clock.t = at(fri, "14:56")
+    r.gw._dne_rules()  # the first read fails: a failed try, with the retry window still ahead
+    assert r.gw._dne_done is None and "DNE_SWEEP_FAILED" not in r.pages and r.b.dne == []
+    r.clock.sleep(7)
+    r.gw._dne_rules()
+    assert r.b.dne == [OCC] and r.gw._dne_done == fri and "DNE_SWEEP_FAILED" not in r.pages
 
 
 def test_pcal12_a_stale_broker_clock_is_among_the_codes_an_engine_and_the_health_document_show(tmp_path: Path) -> None:

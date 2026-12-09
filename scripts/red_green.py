@@ -5651,7 +5651,10 @@ BREAKS += [
         "unit/test_calendar_safety.py::test_pcal13_a_shut_reading_is_confirmed_only_by_a_later_reading_thirty_seconds_on_by_this_host_s_clock",
         "gateway.py",
         "the same answer read again confirms itself",
-        ("        elif c.timestamp > prev[1] and (self.now()", "        elif (self.now()"),
+        (
+            "        elif min((c.timestamp - prev[1]).total_seconds(), (self.now() - prev[2]).total_seconds()) >= SHUT_CONFIRM_S:",
+            "        elif (self.now() - prev[2]).total_seconds() >= SHUT_CONFIRM_S:",
+        ),
     ),
     b(
         "P-CAL",
@@ -5659,8 +5662,8 @@ BREAKS += [
         "gateway.py",
         "a second reading confirms however soon it comes",
         (
-            "        elif c.timestamp > prev[1] and (self.now() - prev[2]).total_seconds() >= SHUT_CONFIRM_S:",
-            "        elif c.timestamp > prev[1]:",
+            "        elif min((c.timestamp - prev[1]).total_seconds(), (self.now() - prev[2]).total_seconds()) >= SHUT_CONFIRM_S:",
+            "        elif (c.timestamp - prev[1]).total_seconds() >= SHUT_CONFIRM_S:",
         ),
     ),
     b(
@@ -5671,6 +5674,26 @@ BREAKS += [
         (
             "            self._clock_shut = (today, prev[1], prev[2], True)",
             "            self._clock_shut = (today, prev[1], prev[2], True)\n        else:\n            self._clock_shut = (today, prev[1], self.now(), False)",
+        ),
+    ),
+    b(
+        "P-CAL",
+        "unit/test_calendar_safety.py::test_pcal13_a_jump_of_this_host_s_clock_with_broker_stamps_close_together_confirms_nothing",
+        "gateway.py",
+        "a later stamp, however close, confirms once this host's clock is thirty seconds on",
+        (
+            "        elif min((c.timestamp - prev[1]).total_seconds(), (self.now() - prev[2]).total_seconds()) >= SHUT_CONFIRM_S:",
+            "        elif c.timestamp > prev[1] and (self.now() - prev[2]).total_seconds() >= SHUT_CONFIRM_S:",
+        ),
+    ),
+    b(
+        "P-CAL",
+        "unit/test_calendar_safety.py::test_pcal13_a_sweep_opened_again_by_an_open_reading_has_its_whole_retry_window",
+        "gateway.py",
+        "a sweep opened again keeps the retry window of the sweep done off the capped close",
+        (
+            "                self._dne_done = self._dne_capped = self._dne_first = None",
+            "                self._dne_done = self._dne_capped = None",
         ),
     ),
     b(
@@ -5686,8 +5709,8 @@ BREAKS += [
         "gateway.py",
         "a sweep done off a shut-capped close stays done after an open reading",
         (
-            "            if self._dne_capped == today:\n                self._dne_done = self._dne_capped = None",
-            "            if self._dne_capped == today:\n                self._dne_capped = None",
+            "                self._dne_done = self._dne_capped = self._dne_first = None",
+            "                self._dne_capped = self._dne_first = None",
         ),
     ),
     b(

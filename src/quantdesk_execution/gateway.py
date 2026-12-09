@@ -583,19 +583,21 @@ class Gateway:
 
     def _note_shut(self, today: dt.date, c: BrokerClock) -> None:
         """Keep the first reading that found the market shut, and whether a later one confirmed it. One reading is
-        not enough to sell on (a wrong or lagging answer would sell the book): it is confirmed by a distinct reading
-        (a later stamp) that also finds the market shut, read at least SHUT_CONFIRM_S later by this host's clock,
-        with no open reading between. An open reading ends it, and opens again a do-not-exercise sweep that was
-        marked done off a close only those readings gave."""
+        not enough to sell on (a wrong or lagging answer would sell the book): it is confirmed by a later reading
+        that also finds the market shut, at least SHUT_CONFIRM_S later by the broker's stamps and by this host's
+        clock alike (a jump of either clock alone confirms nothing), with no open reading between. An open reading
+        ends it whatever its stamp, an older one included: that errs toward no cap. It also opens again a
+        do-not-exercise sweep that was marked done off a close only those readings gave, with its whole retry
+        window."""
         if c.is_open:
             self._clock_shut = None
             if self._dne_capped == today:
-                self._dne_done = self._dne_capped = None
+                self._dne_done = self._dne_capped = self._dne_first = None
             return
         prev = self._clock_shut
         if prev is None or prev[0] != today:
             self._clock_shut = (today, c.timestamp, self.now(), False)
-        elif c.timestamp > prev[1] and (self.now() - prev[2]).total_seconds() >= SHUT_CONFIRM_S:
+        elif min((c.timestamp - prev[1]).total_seconds(), (self.now() - prev[2]).total_seconds()) >= SHUT_CONFIRM_S:
             self._clock_shut = (today, prev[1], prev[2], True)
 
     def _shut_in_session(self, *, confirmed: bool = False) -> dt.datetime | None:

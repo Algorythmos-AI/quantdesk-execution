@@ -645,6 +645,8 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | P-CAL | `test_pcal13_a_shut_reading_is_confirmed_only_by_a_later_reading_thirty_seconds_on_by_this_host_s_clock` | the same answer read again confirms itself (`gateway.py`) | yes | yes |
 | P-CAL | `test_pcal13_a_shut_reading_is_confirmed_only_by_a_later_reading_thirty_seconds_on_by_this_host_s_clock` | a second reading confirms however soon it comes (`gateway.py`) | yes | yes |
 | P-CAL | `test_pcal13_a_shut_reading_is_confirmed_only_by_a_later_reading_thirty_seconds_on_by_this_host_s_clock` | the thirty seconds count from the latest shut reading (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal13_a_jump_of_this_host_s_clock_with_broker_stamps_close_together_confirms_nothing` | a later stamp, however close, confirms once this host's clock is thirty seconds on (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal13_a_sweep_opened_again_by_an_open_reading_has_its_whole_retry_window` | a sweep opened again keeps the retry window of the sweep done off the capped close (`gateway.py`) | yes | yes |
 | P-CAL | `test_pcal13_one_shut_reading_inside_the_session_sells_nothing_and_refuses_entries_only_until_an_open_one` | a shut reading of an earlier run of them is confirmed by one after an open reading (`gateway.py`) | yes | yes |
 | P-CAL | `test_pcal13_a_do_not_exercise_sweep_done_off_a_shut_capped_close_is_open_again_after_an_open_reading` | a sweep done off a shut-capped close stays done after an open reading (`gateway.py`) | yes | yes |
 | P-CAL | `test_pcal13_a_do_not_exercise_sweep_done_off_a_shut_capped_close_is_open_again_after_an_open_reading` | a sweep done off a shut-capped close is not remembered as such (`gateway.py`) | yes | yes |
