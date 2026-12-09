@@ -94,7 +94,16 @@ CALENDAR_RETRY_NONE_S = 10.0
 # the gateway retries on every poll for the same 2 minutes. After that, DNE_SWEEP_FAILED (paged) so the owner can act
 # in the broker's app before Alpaca's 15:00 cut-off.
 DNE_RETRY_S: Final = (10.0, 20.0, 30.0, 60.0)
+STREAM_DOWN_PAGE_S: Final = 300.0  # the trade stream not up for this long is paged (TRADE_STREAM_DOWN); polling goes on
 DNE_RETRY_WINDOW_S: Final = sum(DNE_RETRY_S)
+# Conditions that come and go poll by poll (a renewal that fails now and then, a stop refused and then sent): resolved
+# only after CLEAR_POLLS polls in a row without them, and one that comes back within REPAGE_QUIET_S of its resolve is
+# paged again only once it has lasted its REPAGE_AFTER_S (a lost lease sooner: what reduces a position runs on the
+# lease last granted for under two minutes).
+DAMPED: Final = frozenset({"LEASE_LOST", "BROKER_RATE_LIMITED"})
+CLEAR_POLLS: Final = 3
+REPAGE_QUIET_S: Final = 1800.0
+REPAGE_AFTER_S: Final = {"LEASE_LOST": 30.0, "BROKER_RATE_LIMITED": 60.0}
 POSITION_FINDINGS = frozenset({"UNKNOWN_POSITION", "POSITION_SHORTFALL", "SHORT_POSITION"})
 
 
@@ -156,6 +165,8 @@ class Gateway:
         report_disarm: Callable[[Mapping[str, Any]], bool] | None = None,
         arrival: Callable[[str, str | None, str | None], bool] | None = None,
         resolve: Callable[[str], None] | None = None,
+        lapsed: Callable[[str], None] | None = None,
+        held: Callable[[str], None] | None = None,
         controls: Callable[[], list[dict[str, Any]]] | None = None,
         pager_check: Callable[[], None] | None = None,
         monotonic: Callable[[], float] = time.monotonic,
@@ -196,12 +207,15 @@ class Gateway:
         self._clock_open: tuple[dt.date, dt.datetime, dt.date] | None = None
         self._dne_told: tuple[dt.date, set[str]] | None = None  # the contracts instructed today: a retry repeats none
         self.reconcile_clean = False
+        self._reconciled = False  # no reconcile has run yet: RECONCILE_UNCLEAN alone is not yet a refused arming
+        self._arm_unpaged = False  # a restore that waited for the first reconcile: paged if still refused after it
         self.reconcile_codes: list[str] = []
         self.last_view: dt.datetime | None = None
         self.positions: dict[str, Position] = {}
         self.open_orders: list[BrokerOrder] = []
         self.market_halt = True
         self.stream_healthy = False
+        self._stream_down_since: float | None = None  # the first poll that found the stream not up (monotonic)
         self._paged: set[str] = set()
         self._journal_arm: str | None = None  # the last arm record accepted before a restart
         self._journal_arm_gone = False  # since this start the source answered without the journal's arming
@@ -210,6 +224,10 @@ class Gateway:
         self._excess_prev: set[str] = set()
         self._firing: set[str] = set()
         self._firing_now: set[str] = set()
+        self._episode: set[str] = set()  # the DAMPED conditions that fired and are not resolved yet
+        self._clear: dict[str, int] = {}  # polls in a row without one of them
+        self._resolved_at: dict[str, float] = {}  # when one was last resolved (monotonic)
+        self._again_since: dict[str, float] = {}  # one that came back within REPAGE_QUIET_S: since when (monotonic)
         self._day: dt.date | None = None
         self._clock_at: float | None = None  # the last try at the broker clock, on this host's monotonic clock
         self._clock_failed = False
@@ -238,6 +256,7 @@ class Gateway:
         # per engine: (the age of the quote its last entry was checked on, when that check ran)
         self._quote_age: dict[str, tuple[float, dt.datetime]] = {}
         self.resolve = resolve
+        self.lapsed, self.held = lapsed, held  # a page that no longer applies; a page held back (DAMPED)
         oms.opening_minute = self.in_opening_minute  # E7: wired here, so every gateway (and every test) has it
         oms.session_close = self._close_at
         oms.resolve = self._resolve_page
@@ -245,6 +264,7 @@ class Gateway:
         if j_on_fail is None:
             journal._on_failure = lambda why: self.disarm(DisarmReason.JOURNAL_FAILURE)
         self._replay()
+        self._started_open = bool(oms.active())  # a start that finds trades open is paged at the first poll
 
     # ---- start ---------------------------------------------------------------------------------------------------
     def _replay(self) -> None:
@@ -277,16 +297,57 @@ class Gateway:
             self.page(code)
 
     def _condition(self, code: str) -> None:
-        """A condition page: fired while the condition holds this poll, resolved by `_resolve_cleared` when it
-        stops (E2). Paged once per day while it persists."""
+        """A condition page: fired while the condition holds this poll, paged once per day while it persists, and
+        resolved by `_resolve_cleared` (E2): at the first poll without it, or for a DAMPED one after CLEAR_POLLS
+        polls in a row without it (one of those is also held back when it returns soon after, `_repage`)."""
         self._firing_now.add(code)
+        if code in DAMPED and not self._repage(code):
+            return
         self._page_once(code)
 
+    def _repage(self, code: str) -> bool:
+        """A DAMPED condition holds this poll: may it be paged? Not while it was resolved under REPAGE_QUIET_S ago
+        and has been back for under its REPAGE_AFTER_S: that is said once (`held`) and paged when it has lasted. Both
+        on the monotonic clock; a time that reads as negative holds nothing back."""
+        self._episode.add(code)
+        self._clear.pop(code, None)
+        if code in self._paged:
+            return True
+        now, last = self.monotonic(), self._resolved_at.get(code)
+        if last is not None and 0 <= now - last < REPAGE_QUIET_S:
+            since = self._again_since.get(code)
+            if since is None:
+                self._again_since[code] = now
+                if self.held is not None:
+                    self.held(code)
+                return False
+            if 0 <= now - since < REPAGE_AFTER_S[code]:
+                return False
+        return True
+
+    def _end_episode(self, code: str, *, lapsed: bool = False) -> None:
+        """A DAMPED condition is over. A page sent for it is resolved (or, `lapsed`, said to no longer apply); one
+        that was held back and never paged ends with nothing sent."""
+        self._episode.discard(code)
+        self._clear.pop(code, None)
+        self._again_since.pop(code, None)
+        if code not in self._paged:
+            return
+        self._paged.discard(code)
+        self._resolved_at[code] = self.monotonic()
+        tell = self.lapsed if lapsed else self.resolve
+        if tell is not None:
+            tell(code)
+
     def _resolve_cleared(self) -> None:
-        for code in self._firing - self._firing_now:
+        for code in self._firing - self._firing_now - DAMPED:
             if self.resolve is not None:
                 self.resolve(code)
             self._paged.discard(code)
+        for code in sorted(self._episode - self._firing_now):
+            self._clear[code] = self._clear.get(code, 0) + 1
+            if self._clear[code] >= CLEAR_POLLS:
+                self._end_episode(code)
         self._firing, self._firing_now = self._firing_now, set()
 
     def _new_day(self) -> None:
@@ -510,9 +571,12 @@ class Gateway:
             # pre-arm checks still pass (E18/G12): a restart never re-arms a session
             codes = self.pre_arm_codes(rec, account)
             if codes:
-                if codes != self.arm_refused:
+                # a poll reads the arming before it reconciles: until the first reconcile since the start has
+                # run, a restore with nothing else against it waits unpaged. Still refused after it, it is paged.
+                waits = codes == ["RECONCILE_UNCLEAN"] and not self._reconciled
+                if (codes != self.arm_refused or self._arm_unpaged) and not waits:
                     self.page("ARM_REFUSED")
-                self.arm_refused = codes
+                self.arm_refused, self._arm_unpaged = codes, waits
                 return
             self.arm_seen, self.arming, self.arm_refused = raw, rec, []
             self._size_floor(rec)
@@ -862,6 +926,7 @@ class Gateway:
             if not self.contracts_ok():
                 self.disarm(DisarmReason.CONTRACT_MISMATCH)
             self.oms.s.resolver.sweep()
+            self._watch_conditions()
             # the protective paths run on this poll's view, or on the last one when it is under 30 s old (a 429 or a
             # timeout never skips a stop, a kill or the session-end flatten, E3); reconcile and latches need a fresh one
             if account is not None or self._snapshot_usable():
@@ -875,6 +940,21 @@ class Gateway:
                 self._expiry_rules()
             else:
                 self._condition("BROKER_VIEW_STALE")
+            self.oms.stop_rate_limited &= {t.trade_id for t in self.oms.active()}
+            if self.oms.stop_rate_limited:
+                # one page while the last send of any open trade's stop was refused for the rate limit, whatever
+                # the number of trades; resolved after CLEAR_POLLS polls in which none is (the stop was sent, or
+                # rests); a later episode is paged again, at once or (soon after) when it has lasted (DAMPED). A
+                # poll that could send nothing (no view, a failed read) ends nothing.
+                self._condition("BROKER_RATE_LIMITED")
+            if not lease_ok and (self.arming is not None or self.oms.active()):
+                # a condition: paged once while the lease cannot be renewed, resolved after CLEAR_POLLS renewals
+                # in a row, and paged again by a later loss, at once or (soon after) when it has lasted (DAMPED).
+                # With trades open too, armed or not: past the lease's life nothing can be reduced
+                self._condition("LEASE_LOST")
+            elif not lease_ok and "LEASE_LOST" in self._episode:
+                # still not renewed, with no arming and nothing open: it did not clear, it stopped mattering
+                self._end_episode("LEASE_LOST", lapsed=True)
             self._dne_rules()  # F3: its own read, so a stale view never skips the do-not-exercise sweep
             if late_fetch:
                 self._calendar_step()
@@ -886,16 +966,36 @@ class Gateway:
             if self.arming is not None and self.now() >= self.arming.expires_at:
                 self.arming = None
                 self._marker(False)
-            if not lease_ok and self.arming is not None:
-                self._page_once("LEASE_LOST")
             if not self.j.healthy:
                 self.j.try_recover()
+
+    def _watch_conditions(self) -> None:
+        """Pages for states the gateway works through on its own but the owner should hear of (no symbol, price or
+        account in any of them). ORDER_OUTCOME_UNKNOWN: an order was sent and, after this poll's look for it, it is
+        still not known whether the broker has it (a lost answer, a 429 on the send, a stop between the journal
+        write and the send); entries of that engine wait meanwhile. TRADE_STREAM_DOWN: the trade stream has not been
+        up for STREAM_DOWN_PAGE_S on the monotonic clock, counted from the first poll that found it so; the gateway
+        polls faster meanwhile. Both are conditions: paged once while they last, resolved when they end.
+        RESTARTED_WITH_OPEN_TRADES: this process started with trades open or an entry in flight; paged once, at
+        its first poll."""
+        if self.oms.s.ob.unresolved():
+            self._condition("ORDER_OUTCOME_UNKNOWN")
+        if self.stream_healthy:
+            self._stream_down_since = None
+        elif self._stream_down_since is None:
+            self._stream_down_since = self.monotonic()
+        elif not 0 <= self.monotonic() - self._stream_down_since < STREAM_DOWN_PAGE_S:
+            self._condition("TRADE_STREAM_DOWN")
+        if self._started_open:
+            self._started_open = False
+            self._page_once("RESTARTED_WITH_OPEN_TRADES")
 
     def _reconcile(self) -> None:
         """Reconcile this poll's view, and let a position finding block only when the previous poll saw it too: one
         position read lagging a fill is not a mismatch (production's two-read rule). Excess sells are cancelled
         only when the previous poll saw them too (E4). Order findings block at once."""
         self._deliveries()
+        self._reconciled = True
         rep = reconcile(
             self.oms,
             self.positions,

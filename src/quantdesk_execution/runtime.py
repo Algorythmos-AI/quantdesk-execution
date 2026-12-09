@@ -50,6 +50,12 @@ def page_priority(code: str) -> int:
     return 3 if re.sub(r"_T\d+$", "", code) in WARN_PAGES else 5
 
 
+def resolve_text(code: str, *, lapsed: bool = False) -> str:
+    """What the owner reads when a paged condition ends: it cleared, or (a lost lease with no arming and nothing
+    open any more) it no longer applies though it did not clear."""
+    return f"execution: {code.lower()} {'no longer applies' if lapsed else 'cleared'}"
+
+
 def utcnow() -> dt.datetime:
     return dt.datetime.now(dt.UTC)
 
@@ -103,7 +109,15 @@ def build(
     def resolve(code: str) -> None:
         log("resolved", code=code)
         if pager is not None:
-            pager.resolve(key(code), "QD execution", f"execution: {code.lower()} cleared")
+            pager.resolve(key(code), "QD execution", resolve_text(code))
+
+    def lapsed(code: str) -> None:
+        log("lapsed", code=code)
+        if pager is not None:
+            pager.resolve(key(code), "QD execution", resolve_text(code, lapsed=True))
+
+    def held(code: str) -> None:
+        log("page_held", code=code)
 
     broker = AlpacaBroker(
         secrets.qd_alpaca_live_key_id, secrets.qd_alpaca_live_secret_key, Environment.LIVE, proxy=settings.proxy_url
@@ -143,6 +157,8 @@ def build(
         arm_source=lambda: api.arm_record(settings.account_ref),
         report_disarm=api.report_disarm,
         resolve=resolve,
+        lapsed=lapsed,
+        held=held,
         controls=api.close_deliveries,
         pager_check=pager.check if pager is not None else None,
         arrival=md.arrival,

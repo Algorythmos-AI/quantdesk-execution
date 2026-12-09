@@ -93,6 +93,7 @@ class OMS:
         self.trades: dict[str, Trade] = {t.trade_id: t for t in store.load_all()}
         self._asked_at: dict[str, tuple[int, dt.datetime]] = {}  # a stop's cancel: its asks, and when first seen
         self._closing: set[str] = set()  # trades inside flatten(): protect() must not start another one
+        self.stop_rate_limited: set[str] = set()  # trades whose stop's last send was refused for the rate limit
         self.deadline: dt.datetime | None = None
         # The last quote used for each trade (its mid and the quote's own time), for the snapshot's mark. Memory
         # only: after a restart a position has no mark until the OMS next reads a quote for it.
@@ -479,10 +480,11 @@ class OMS:
         req = stop_request(self._cid(t, "protect"), t.symbol, qty, t.asset_class, price, t.stop_limit)
         leg = self.s.send("protect", t.trade_id, t.engine, req, entry=False)
         t.protect_cids.append(leg.cid)
+        self.stop_rate_limited.discard(t.trade_id)
         if leg.state is S.REFUSED:
             if leg.reason == "BROKER_RATE_LIMITED":  # transient: tried again next poll, never a reason to give up
                 self.note(t, "STOP_RATE_LIMITED")
-                self.page("BROKER_RATE_LIMITED")
+                self.stop_rate_limited.add(t.trade_id)  # the gateway pages it, as one condition for every trade
                 return
             if t.stop_deferred is not None:
                 # a remembered level the broker does not take is tried once: it is dropped, and the stop rests
