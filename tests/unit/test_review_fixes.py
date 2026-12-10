@@ -664,7 +664,7 @@ def test_l1_serve_starts_the_loop_with_its_own_wait_and_the_poll_writes_health(
         stream_healthy=False,
         on_trade_update=None,
         on_stream_state=None,
-        j=SimpleNamespace(healthy=True),
+        j=SimpleNamespace(healthy=True, seq=0, backlog=[]),
     )
     secrets = SimpleNamespace(
         qd_alpaca_live_key_id=SecretStr("k"),
@@ -685,7 +685,12 @@ def test_l1_serve_starts_the_loop_with_its_own_wait_and_the_poll_writes_health(
     monkeypatch.setattr(api_client, "ApiClient", lambda *_a: None)
     monkeypatch.setattr(jobs, "dead_mans_switch", lambda *_a: None)
     monkeypatch.setattr(jobs, "write_health", lambda *_a: ran.append("health"))
-    monkeypatch.setattr(jobs, "publish", lambda *_a: published.set())
+
+    def publish(*_a: object, **_k: object) -> jobs.Published:
+        published.set()
+        return jobs.Published(0)
+
+    monkeypatch.setattr(jobs, "publish", publish)
     monkeypatch.setattr("signal.signal", lambda *_a: None)
     real, given, waits, healthy = cli.serve_loop, [], [], []
 
@@ -697,8 +702,11 @@ def test_l1_serve_starts_the_loop_with_its_own_wait_and_the_poll_writes_health(
         healthy.append(kwargs["stream_healthy"]())
         gw.stream_healthy = False
 
+        me = threading.current_thread()
+
         def wait(timeout: float | None = None) -> bool:
-            waits.append(timeout)
+            if threading.current_thread() is me:  # the loop's own wait; the publisher's threads wait on it too
+                waits.append(timeout)
             stop.set()
             return True
 

@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
+import threading
 import time
 from collections.abc import Callable
 from decimal import Decimal
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, NamedTuple
 
 from quantdesk_core import ledger
 from quantdesk_core.errors import FailClosedError
@@ -190,16 +192,431 @@ def expiry_sweep(gw: Gateway, sleep: Callable[[float], None] = time.sleep) -> in
     return REFUSED if done else OK
 
 
-def publish(gw: Gateway, api: Any, version: str) -> None:
-    """Snapshot, new order events and health to quantdesk-api (api convention: every 60 s, key gateway-1).
-    Never raises: the api being down changes nothing for trading; the events are sent again next time."""
+PUBLISH_LOCK_S: Final = 0.5  # how long a publish waits for the gateway lock before it skips the beat
+EVENT_ASIDE_MAX: Final = 100  # order events set aside as ahead of the api's clock, at most
+EVENT_SKIP_AFTER: Final = 3  # refusals in a row, alone and as INVALID, after which one order event is passed over
+EVENT_BATCH: Final = 500  # order events in one send (the api takes at most 500 and stores all or none)
+
+
+class Published(NamedTuple):
+    """What one publish did."""
+
+    sends: int  # signed sends made
+    more: bool = False  # the order events sent were a full batch the api took: more are waiting
+    ok: bool = True  # the api took every send, and the journal could be read
+    again: bool = False  # nothing was built: the gateway lock was busy, and the beat is still owed
+
+
+def _no_log(event: str, **fields: Any) -> None:
+    return None
+
+
+def publish(gw: Gateway, api: Any, version: str, log: Callable[..., None] = _no_log) -> Published:
+    """Snapshot, health and new order events to quantdesk-api (api convention: every 60 s, key gateway-1; O2: and
+    after a journalled order event, `EventPublisher`). Never raises: the api being down changes nothing for
+    trading; the events are sent again next time.
+
+    The gateway lock is held only to build the snapshot and the health document from memory; no send is made under
+    it. The snapshot and the health document go first, and only then is the journal read for the new order events
+    (`publish_events`), so a journal that cannot be read never keeps the heartbeat from the api."""
+    sends, ok = 0, True
     try:
-        with gw.lock:
-            snap, events, health = gw.snapshot_doc(), gw.new_order_events(), gw.health_doc(version)
-        api.ingest("snapshot", snap)
-        api.ingest("health", health)
-        if events and api.ingest("order_events", events):
-            with gw.lock:
-                gw.mark_published(events)
+        # the poll holds the gateway lock for as long as its broker reads take: the beat is skipped rather than
+        # kept waiting behind it (the next event or the next tick sends the documents)
+        feed = gw.feed
+        if not gw.lock.acquire(timeout=PUBLISH_LOCK_S):
+            if not feed.lock_busy:  # one line when it becomes busy and one when it clears, not one a beat
+                feed.lock_busy = True
+                log("publish_lock_busy")
+            return Published(0, False, False, again=True)
+        try:
+            snap, health = gw.snapshot_doc(), gw.health_doc(version)
+        finally:
+            gw.lock.release()
+        if feed.lock_busy:
+            feed.lock_busy = False
+            log("publish_lock_free")
+        sends += 1
+        ok = bool(api.ingest("snapshot", snap)) and ok
+        sends += 1
+        ok = bool(api.ingest("health", health)) and ok
     except Exception:  # noqa: BLE001
-        return
+        return Published(sends, False, False)
+    late = _send_aside(gw, api, log)
+    ev = publish_events(gw, api, log=log)
+    return Published(sends + late + ev.sends, ev.more, ok and ev.ok)
+
+
+def publish_events(gw: Gateway, api: Any, limit: int = EVENT_BATCH, log: Callable[..., None] = _no_log) -> Published:
+    """The oldest `limit` order events not yet published, in one send. The journal is read with the gateway lock
+    released, and only its lines written since the last read (`Gateway.new_order_events`): the read does not grow
+    with the journal, and a publish with nothing new does not open the file. `more` says the caller should send
+    again at once: the batch was full and taken, or it was refused and the next send is a smaller one. Never raises.
+
+    Only a 200 takes events off the waiting ones. The api stores a batch whole or not at all, and says so:
+
+      * 409, a conflict: an event it holds under the same key differs from the journal's. Paged
+        (ORDER_EVENTS_CONFLICT) and logged; the events wait.
+      * 422, a refusal. Paged (ORDER_EVENTS_REFUSED) and logged; the events wait.
+      * 413, the batch is too large: not paged while the batch can still be made smaller.
+
+    After any of the three the batch is halved at each refusal and doubled at each batch taken, so the events before
+    the refused one are delivered and that one ends up sent alone (from a full batch: up to 27 sends, up to 18 of them
+    refused). Alone:
+
+      * refused as INVALID (the event itself does not meet the api's contract) `EVENT_SKIP_AFTER` times in a row:
+        the event after it is then sent, alone. Only when the api takes that one is the refused event passed over,
+        paged (ORDER_EVENT_SKIPPED) and logged with its seq, and the feed goes on. When there is no later event, or
+        the api does not take it either, nothing is passed over: an api that refuses every event has a fault that
+        is not in one event, and the feed is held and paged like the last case.
+      * refused as AHEAD_OF_CLOCK (its time is ahead of the api's clock): set aside at once and paged
+        (ORDER_EVENT_AHEAD_OF_CLOCK), so the events after it are not kept waiting; it is not lost: `publish` sends
+        the oldest event set aside again, alone, each time, until the api takes it (`_send_aside`). With
+        `EVENT_ASIDE_MAX` set aside already, it is held like the next case.
+      * a conflict, or any other refusal (an account or engine the api does not know: not about this event): never
+        passed over. It is sent again at each publish, the events after it wait, and the page is repeated each day
+        while it lasts. The snapshot and the health document do not wait for it.
+
+    Events that are not taken for any reason, no answer and a 503 included, for `EVENT_HOLD_PAGE_S`, and at once on
+    a 401 or a 403 (`NO_ACCESS`): paged (ORDER_EVENTS_UNDELIVERED) and logged once per wait. A journal whose new
+    part cannot be read is paged at once (ORDER_EVENTS_JOURNAL_UNREADABLE) and counts as the same wait."""
+    feed = gw.feed
+    size = max(1, min(limit, feed.limit or limit))
+    try:
+        events = gw.new_order_events(size)
+    except Exception:  # noqa: BLE001 — an unreadable journal: nothing to send now, and the publish is not ok
+        with contextlib.suppress(Exception):
+            _unreadable(gw, log)
+        return Published(0, False, False)
+    feed.unreadable = False
+    if not events:
+        feed.limit, feed.since, feed.told = None, None, False
+        return Published(0)
+    out, status = Published(1, False, False), None
+    try:
+        ans = api.ingest_events(events)
+        status = ans.status
+        if ans.taken:
+            gw.mark_published(events)  # under its own lock, never the gateway's: an order path does not wait for it
+            feed.limit = None if feed.limit is None or size * 2 >= limit else size * 2
+            feed.held, feed.tries, feed.since, feed.told = None, 0, None, False
+            return Published(1, len(events) >= size, True)
+        if status in (409, 413, 422):
+            out = _events_refused(gw, api, events, status, ans.code, log)
+        _not_taken(gw, status, log)
+    except Exception:  # noqa: BLE001
+        with contextlib.suppress(Exception):
+            _not_taken(gw, status, log)
+    return out
+
+
+def _unreadable(gw: Gateway, log: Callable[..., None]) -> None:
+    """The journal's new part cannot be read for the feed (a chain that breaks, a file that shrank or was replaced,
+    a line too long): no order event reaches the api while it lasts, and the snapshot and the health document still
+    do, so nothing else shows it. Paged at once (ORDER_EVENTS_JOURNAL_UNREADABLE), logged once each time it turns
+    unreadable, and the
+    wait is counted as for events that are sent and not taken (ORDER_EVENTS_UNDELIVERED after `EVENT_HOLD_PAGE_S`)."""
+    feed = gw.feed
+    if feed.since is None:
+        feed.since = gw.now()  # before the page: the wait is counted even when the page cannot be sent
+    first, feed.unreadable = not feed.unreadable, True
+    gw.feed_page("ORDER_EVENTS_JOURNAL_UNREADABLE")
+    if first:
+        log("order_events_journal_unreadable")
+    _not_taken(gw, None, log)
+
+
+def _not_taken(gw: Gateway, status: int | None, log: Callable[..., None]) -> None:
+    """Order events were sent and not taken. The wait is counted from the first such send; it ends when a batch is
+    taken, an event is set aside or passed over, or nothing waits."""
+    feed, now = gw.feed, gw.now()
+    if feed.since is None:
+        feed.since = now
+    waited = (now - feed.since).total_seconds()
+    if status in NO_ACCESS or waited >= EVENT_HOLD_PAGE_S:
+        gw.feed_page("ORDER_EVENTS_UNDELIVERED")
+        if not feed.told:
+            feed.told = True
+            log("order_events_undelivered", status=status, waited_s=int(waited))
+
+
+def _send_aside(gw: Gateway, api: Any, log: Callable[..., None]) -> int:
+    """The oldest order event set aside as ahead of the api's clock, sent again alone. Taken: done. Still ahead, or
+    no answer: kept for the next publish. Refused for another reason (a conflict, or a 422 that is not about the
+    clock): never dropped. It is paged like an event of the feed (ORDER_EVENTS_CONFLICT, ORDER_EVENTS_REFUSED),
+    logged once with its seq, and goes behind the other events set aside so they are not kept waiting by it; it is
+    sent again when its turn comes. Returns the sends made (0 or 1). Never raises."""
+    feed = gw.feed
+    if not feed.aside:
+        return 0
+    ev = feed.aside[0]
+    try:
+        ans = api.ingest_events([ev])
+        if ans.taken:
+            feed.aside.pop(0)
+            feed.aside_told = [x for x in feed.aside_told if x is not ev]
+            log("order_event_delivered_late", seq=int(ev["seq"]), aside=len(feed.aside))
+        elif ans.status == 409 or (ans.status == 422 and ans.code != "AHEAD_OF_CLOCK"):
+            feed.aside.append(feed.aside.pop(0))
+            gw.feed_page("ORDER_EVENTS_CONFLICT" if ans.status == 409 else "ORDER_EVENTS_REFUSED")
+            if not any(x is ev for x in feed.aside_told):
+                feed.aside_told.append(ev)
+                log("order_event_set_aside_refused", seq=int(ev["seq"]), status=ans.status, code=ans.code)
+    except Exception:  # noqa: BLE001
+        return 1
+    return 1
+
+
+def _events_refused(
+    gw: Gateway, api: Any, events: list[dict[str, Any]], status: int, code: str, log: Callable[..., None]
+) -> Published:
+    """A batch the api refused whole (see `publish_events`). Logs carry counts and journal seqs only."""
+    feed, first = gw.feed, int(events[0]["seq"])
+    ahead = status == 422 and code == "AHEAD_OF_CLOCK"
+    if len(events) == 1 and ahead and len(feed.aside) < EVENT_ASIDE_MAX:
+        gw.mark_published(events)
+        feed.aside.append(events[0])
+        feed.limit, feed.held, feed.tries, feed.since, feed.told = None, None, 0, None, False
+        gw.feed_page("ORDER_EVENT_AHEAD_OF_CLOCK")
+        log("order_event_set_aside", seq=first, aside=len(feed.aside))
+        return Published(1, True, False)  # the events after it go at once
+    if len(events) > 1:
+        if not ahead and status != 413:
+            gw.feed_page("ORDER_EVENTS_CONFLICT" if status == 409 else "ORDER_EVENTS_REFUSED")
+        feed.limit = len(events) // 2
+        log("order_events_refused", status=status, code=code, first_seq=first, events=len(events))
+        return Published(1, True, False)  # the next send, at once, is half of this one
+    gw.feed_page("ORDER_EVENTS_CONFLICT" if status == 409 else "ORDER_EVENTS_REFUSED")
+    feed.limit = 1
+    feed.tries = feed.tries + 1 if feed.held is events[0] else 1
+    feed.held = events[0]
+    if feed.tries == 1:
+        log("order_event_refused", status=status, code=code, seq=first)
+    if status == 422 and code == "INVALID" and feed.tries >= EVENT_SKIP_AFTER:
+        return _pass_over(gw, api, events[0], log)
+    return Published(1, False, False)  # held: sent again at the next publish
+
+
+def _pass_over(gw: Gateway, api: Any, ev: dict[str, Any], log: Callable[..., None]) -> Published:
+    """`ev`, sent alone, was refused as INVALID `EVENT_SKIP_AFTER` times in a row. That makes it the event at fault
+    only if the api takes another: the event after it is sent, alone. Taken: `ev` is passed over, paged and logged,
+    and both leave the waiting ones. No later event, no answer or a refusal: nothing is passed over, and `ev` is
+    sent again at the next publish (held)."""
+    feed = gw.feed
+    two = gw.new_order_events(2)
+    if len(two) < 2 or two[0] is not ev:
+        return Published(1, False, False)
+    try:
+        taken = api.ingest_events([two[1]]).taken
+    except Exception:  # noqa: BLE001
+        taken = False
+    if not taken:
+        return Published(2, False, False)
+    gw.mark_published(two)
+    tries = feed.tries
+    feed.limit, feed.held, feed.tries, feed.since, feed.told = None, None, 0, None, False
+    gw.feed_page("ORDER_EVENT_SKIPPED")
+    log("order_event_skipped", seq=int(ev["seq"]), tries=tries)
+    return Published(2, True, False)  # the events after the two go at once
+
+
+EVENT_HOLD_PAGE_S: Final = 600.0  # order events not taken by the api for this long are paged
+# Answers that are paged at once: the key is refused, and no wait will change that. A 503 is not among them: an api
+# that is restarting answers it for a moment, and is paged like any other api that does not take the events, after
+# EVENT_HOLD_PAGE_S.
+NO_ACCESS: Final = frozenset({401, 403})
+EVENT_PUBLISH_MIN_S: Final = 1.0  # O2: at most one event-triggered publish in this long
+EVENT_SEND_SPACING_S: Final = 1.0  # the api client gives every signed send a second of its own
+EVENT_CHECK_S: Final = 0.25  # how often the journal's length is looked at
+
+
+class EventPublisher:
+    """O2: a publish soon after an order or fill event, beside the one every 60 s.
+
+    Every order step (sent, the broker's answer, a partial, a fill, a cancel, a refusal, a stop resting) is a
+    journal record, so the journal's length growing is the event; while the journal is down the records wait in its
+    backlog, so that length counts too. One thread (`run`) looks at the two numbers (read without a lock) every
+    `check_s` and, when they changed, runs the same `publish` the 60 s tick runs. Nothing is called from the order
+    path and nothing is queued: what is pending is that pair of numbers.
+
+      * Debounce: after a publish the thread waits `min_interval_s`, and at least `send_spacing_s` per signed send
+        the publish made (the api client stamps every send with its own second, so publishing faster than that
+        would date requests ahead of the clock). Every event in that wait is covered by the one publish after it.
+        So two event publishes start at least that far apart; the first after a quiet spell starts within
+        `check_s` of its event.
+      * Drain: a publish whose order events were a full batch the api took is followed at once by `drain` (the
+        next batch of events only) after `send_spacing_s` per send just made (three seconds after the publish,
+        then one a second), until a batch is short, a send fails, or the stop is set. A 60 s tick that falls in a
+        drain is not lost: the drain's next step is a whole publish (snapshot, health, next batch), so the api
+        never goes more than a tick and a few seconds without those two. After a restart every order event of
+        the journal is sent again (the api answers a repeat as a duplicate), oldest first, 500 a second.
+      * Single flight: `publish_now` (the 60 s tick calls it too) never runs twice at once; a second caller
+        returns at once. So a slow or hung api holds at most one thread, and nothing piles up behind it. An event
+        seen while a publish is in flight is not marked seen: it is published when that one ends.
+      * A failed publish is not retried in a loop: the next event or the next 60 s tick sends again.
+      * What went wrong leaves a trace: one `publish_failed` log line when publishes start failing and one
+        `publish_recovered` when they stop, a `publish_skipped` line when the tick found a publish in flight, and
+        the counters `published`, `failed`, `skipped`, `drained`, `errors`, `restarts`. The tick starts the
+        watching thread again when it has ended (`publish_watcher_restarted`).
+    """
+
+    def __init__(
+        self,
+        publish: Callable[[], Published],
+        seq: Callable[[], object],
+        *,
+        drain: Callable[[], Published] | None = None,
+        log: Callable[..., None] = _no_log,
+        min_interval_s: float = EVENT_PUBLISH_MIN_S,
+        send_spacing_s: float = EVENT_SEND_SPACING_S,
+        check_s: float = EVENT_CHECK_S,
+    ) -> None:
+        self._publish, self._drain, self._seq, self._log = publish, drain, seq, log
+        self.min_interval_s, self.send_spacing_s, self.check_s = min_interval_s, send_spacing_s, check_s
+        self._busy = threading.Lock()
+        self._flag = threading.Lock()  # guards `_tick_missed` and the release of `_busy`
+        self._stop = threading.Event()
+        self._last_sends = 0
+        self._failing = False
+        self._tick_missed = False
+        self._owed = False
+        self.thread: threading.Thread | None = None
+        self.published = 0  # publishes run, by the tick or by an event
+        self.failed = 0  # publishes, or batches of a drain, the api did not take whole
+        self.skipped = 0  # ticks that found a publish in flight
+        self.drained = 0  # further batches sent after a full one
+        self.caught_up = 0  # whole publishes run at the end of a flight for a tick that fell in its last step
+        self.errors = 0  # errors in the watching thread's own loop
+        self.restarts = 0  # times the tick found the watching thread ended and started it again
+
+    def _once(self, send: Callable[[], Published]) -> Published:
+        try:
+            res = send()
+        except Exception:  # noqa: BLE001 — publishing never takes anything else down
+            res = Published(0, False, False)
+        self._last_sends = res.sends
+        if send is self._publish:
+            # a beat skipped because the gateway lock was busy is owed: the watching thread runs it again at its
+            # next look (every `check_s`), whether an event or the 60 s tick asked for it
+            self._owed = res.again
+        if not res.ok:
+            self.failed += 1
+            if not self._failing:
+                self._log("publish_failed")
+        elif self._failing:
+            self._log("publish_recovered", failed=self.failed)
+        self._failing = not res.ok
+        return res
+
+    def publish_now(self, source: str = "event") -> bool:
+        """Run one publish, and the drain of a full batch after it, unless one is running. Never raises."""
+        with self._flag:  # the flight is taken, or the tick is noted, in one step (see `_finish`)
+            got = self._busy.acquire(blocking=False)
+            self._tick_missed = not got and (source == "tick" or self._tick_missed)
+        if not got:
+            if source == "tick":
+                self.skipped += 1
+                self._log("publish_skipped", source=source)
+            return False
+        done = False
+        try:
+            res = self._once(self._publish)
+            while True:
+                stopped = False
+                while res.more and self._drain is not None:
+                    if self._stop.wait(res.sends * self.send_spacing_s):
+                        stopped = True
+                        break
+                    res = self._once(self._publish if self._take_missed() else self._drain)
+                    self.drained += 1
+                if stopped:
+                    break
+                done = self._finish()
+                if done or self._stop.wait(res.sends * self.send_spacing_s):
+                    break
+                res = self._once(self._publish)  # the tick that fell in the last step: one whole publish for it
+                self.caught_up += 1
+        finally:
+            if not done:
+                self.published += 1
+                self._busy.release()
+        return True
+
+    def _take_missed(self) -> bool:
+        with self._flag:
+            missed, self._tick_missed = self._tick_missed, False
+        return missed
+
+    def _finish(self) -> bool:
+        """End the flight unless a tick fell in it. The look and the release are one step under the lock a tick
+        takes to note itself, so a tick lands either before (and is caught here) or after (and runs itself):
+        never in between. False: a tick was noted, and the flight goes on with one whole publish for it."""
+        with self._flag:
+            if self._tick_missed and not self._stop.is_set():
+                self._tick_missed = False
+                return False
+            self.published += 1
+            self._busy.release()
+            return True
+
+    def run(self, stop: threading.Event) -> None:
+        """Until `stop` is set: publish when the journal has grown, then wait out the debounce."""
+        seen: object = None  # None: not read yet
+        try:
+            seen = self._seq()  # where the watching starts from: an event that lands before the first wait counts
+        except Exception as e:  # noqa: BLE001 — a first read that raises never ends the watcher
+            self.errors += 1
+            self._log("publish_watcher_error", error=e.__class__.__name__)
+        while not stop.wait(self.check_s):
+            try:
+                now = self._seq()
+                # `seen` None (the first read failed): the first good read counts as a change, one publish, so an
+                # event appended meanwhile does not wait for the next event or tick
+                if now == seen and not self._owed:
+                    continue
+                if self.publish_now() and not self._owed:  # an owed beat is not debounced
+                    seen = now  # read before the publish: an event that lands during it is published next time
+                    stop.wait(max(self.min_interval_s, self._last_sends * self.send_spacing_s))
+            except Exception as e:  # noqa: BLE001 — the watching thread goes on
+                self.errors += 1
+                self._log("publish_watcher_error", error=e.__class__.__name__)
+
+    def start(self, stop: threading.Event) -> None:
+        self._stop = stop  # before any thread runs: a drain started by the tick's publish ends at this stop too
+        self.thread = threading.Thread(target=self.run, args=(stop,), name="event-publish", daemon=True)
+        self.thread.start()
+
+    def tick(self, stop: threading.Event) -> None:
+        """The 60 s publish, on a thread of its own (it never holds the serve loop), through the same single
+        flight. First the watching thread is started when it is not running: at the first tick, and again
+        whenever it has ended."""
+        if stop.is_set():
+            return
+        if self.thread is None or not self.thread.is_alive():
+            if self.thread is not None:
+                self.restarts += 1
+                self._log("publish_watcher_restarted", restarts=self.restarts)
+            self.start(stop)
+        threading.Thread(target=self.publish_now, args=("tick",), name="tick-publish", daemon=True).start()
+
+    def join(self, timeout_s: float) -> None:
+        if self.thread is not None:
+            self.thread.join(timeout_s)
+
+
+def event_publisher(gw: Gateway, api: Any, version: str, log: Callable[..., None] = _no_log) -> EventPublisher:
+    """The serve loop's publisher: `publish` and its drain on this gateway and api, watching the journal's length
+    and its backlog."""
+    return EventPublisher(
+        lambda: publish(gw, api, version, log),
+        lambda: (gw.j.seq, len(gw.j.backlog)),
+        drain=lambda: publish_events(gw, api, log=log),
+        log=log,
+    )
+
+
+def minute_tick(gw: Gateway, hc: Any, pub: EventPublisher, stop: threading.Event) -> None:
+    """The serve loop's once-a-minute work: the off-host ping while the journal is healthy, and the publish."""
+    if hc is not None and gw.j.healthy:
+        hc.ping_async(HC_SLUG)  # off-host: silence pages within 2 minutes (#636)
+    pub.tick(stop)
