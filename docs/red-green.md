@@ -971,3 +971,4 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | P-PAGE | `test_chaos_pages_a_lease_lost_again_within_thirty_minutes_is_paged_only_once_it_has_lasted_thirty_seconds[15-True]` | a lost lease that is back is held for sixty seconds (`gateway.py`) | yes | yes |
 | P-PAGE | `test_chaos_pages_rate_limited_stops_back_within_thirty_minutes_are_paged_only_once_they_have_lasted_a_minute[30-False]` | rate-limited stops that are back are held for thirty seconds only (`gateway.py`) | yes | yes |
 | P-PAGE | `test_chaos_pages_rate_limited_stops_back_within_thirty_minutes_are_paged_only_once_they_have_lasted_a_minute[31-True]` | rate-limited stops back for sixty seconds exactly are still held (`gateway.py`) | yes | yes |
+| F14 | `test_f14_the_lease_connection_searches_the_lease_schema` | the lease connection has no search path (`lease/connect.py`) | yes | yes |

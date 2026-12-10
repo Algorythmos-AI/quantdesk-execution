@@ -8580,6 +8580,13 @@ BREAKS += [
             "if 0 <= now - since <= REPAGE_AFTER_S[code]:",
         ),
     ),
+    b(
+        "F14",
+        "unit/test_f14_lease_connect.py::test_f14_the_lease_connection_searches_the_lease_schema",
+        "lease/connect.py",
+        "the lease connection has no search path",
+        ("        options=OPTIONS,\n", ""),
+    ),
 ]
 
 

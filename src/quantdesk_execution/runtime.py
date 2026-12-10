@@ -21,6 +21,7 @@ from quantdesk_execution.broker.alpaca import AlpacaBroker
 from quantdesk_execution.config import ExecutionSecrets, Settings
 from quantdesk_execution.gateway import FEED_PAGES, Gateway
 from quantdesk_execution.gateway import page_priority as feed_priority
+from quantdesk_execution.lease.connect import connect as lease_connect
 from quantdesk_execution.lease.lease import Lease, PostgresLeaseStore
 from quantdesk_execution.oms.manager import OMS
 from quantdesk_execution.oms.sender import Sender
@@ -169,15 +170,11 @@ def build(
     outbox = Outbox(journal, settings.account_ref, utcnow)
 
     def connect() -> Any:
-        import psycopg
-
-        return psycopg.connect(
+        return lease_connect(
             host=settings.db_host,
             dbname=settings.db_name,
             user=settings.db_user,
             password=secrets.qd_execution_db_password.get_secret_value(),
-            autocommit=True,
-            connect_timeout=5,
         )
 
     lease = Lease(PostgresLeaseStore(connect), settings.account_ref, settings.holder)
