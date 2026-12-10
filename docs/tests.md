@@ -1165,6 +1165,13 @@ each asserting the exact boundary, code, field or count the mutants changed. Eac
 - `test_a_stock_past_the_ladder_while_unknown_notes_every_time_and_pages_once` (unit/test_mutants_oms_entry_flatten.py)
 - `test_a_ttl_cancel_confirmed_only_inside_h1_opens_the_trade` (unit/test_mutants_oms_entry_flatten.py)
 
+F14, the lease connection's search path (`lease/connect.py`; unit/test_f14_lease_connect.py, and pg/test_lease_schema.py
+in the `lease-db` CI job against Postgres 16 set up by quantdesk-infra's `compose/postgres/initdb/01-roles.sh`):
+
+- `test_f14_the_lease_connection_searches_the_lease_schema`
+- `test_f14_execution_takes_and_reads_the_lease_in_the_lease_schema`
+- `test_f14_control_without_the_search_path_the_lease_cannot_be_set_up`
+
 ## Owned elsewhere
 
 - #723 (scoped, time-checked ingest): quantdesk-api.

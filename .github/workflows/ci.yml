@@ -46,6 +46,63 @@ jobs:
       - name: No test doubles in shipped source, no paper host
         run: make doubles hosts VENV=.venv
 
+  lease-db:
+    # F14: the lease against a real Postgres 16 set up by infra's own roles script, as on the host
+    name: lease-db
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16.16-alpine3.24@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+        env:
+          POSTGRES_USER: qd_admin
+          POSTGRES_DB: quantdesk
+          POSTGRES_PASSWORD: ci-admin-only
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U qd_admin -d quantdesk" --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      PGHOST: localhost
+      PGPASSWORD: ci-admin-only
+      POSTGRES_USER: qd_admin
+      POSTGRES_DB: quantdesk
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: Algorythmos-AI/quantdesk-infra
+          ref: integration
+          path: infra
+          token: ${{ secrets.QD_CORE_READ_TOKEN || github.token }}
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5
+      - name: Install (hash-locked) and quantdesk-core at core.pin
+        env:
+          QD_CORE_READ_TOKEN: ${{ secrets.QD_CORE_READ_TOKEN }}
+        run: |
+          uv venv .venv --python 3.12
+          uv pip install --python .venv/bin/python --require-hashes -r requirements-dev.txt
+          if [ -n "${QD_CORE_READ_TOKEN:-}" ]; then
+            git config --global url."https://x-access-token:${QD_CORE_READ_TOKEN}@github.com/".insteadOf "https://github.com/"
+          fi
+          uv pip install --python .venv/bin/python --no-deps "quantdesk-core @ git+https://github.com/Algorythmos-AI/quantdesk-core@$(cat core.pin)"
+      - name: Roles from infra's init script (the host's first-start step)
+        run: |
+          sudo install -d -m 0755 /run/secrets
+          echo ci-api-only | sudo tee /run/secrets/api_db_password >/dev/null
+          echo ci-execution-only | sudo tee /run/secrets/qd_execution_db_password >/dev/null
+          sh infra/compose/postgres/initdb/01-roles.sh
+      - name: Lease against Postgres
+        env:
+          QD_TEST_PG_HOST: localhost
+          QD_TEST_PG_DB: quantdesk
+          QD_TEST_PG_ADMIN_USER: qd_admin
+          QD_TEST_PG_ADMIN_PASSWORD: ci-admin-only
+          QD_TEST_PG_EXECUTION_PASSWORD: ci-execution-only
+        run: .venv/bin/pytest tests/pg
+
   image:
     name: image
     needs: test
