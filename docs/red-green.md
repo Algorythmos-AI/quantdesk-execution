@@ -263,7 +263,10 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | O2 | `test_o2_the_health_document_reads_no_lease_store` | the health document reads the lease store under the lock (`gateway.py`) | yes | yes |
 | O2 | `test_o2_the_health_document_shows_a_lease_taken_by_another_writer_as_not_held` | a lease is held by the clock alone, whatever the store said (`lease/lease.py`) | yes | yes |
 | O2 | `test_o2_the_health_document_shows_a_lease_run_out_by_its_own_clock_as_not_held` | a lease is held while a token is, however long ago it was renewed (`lease/lease.py`) | yes | yes |
+| O2 | `test_o2_the_health_document_shows_the_lease_not_held_once_a_renewal_fails_and_held_again_after_one_is_granted` | a lease whose renewal failed is still held in the health document (`lease/lease.py`) | yes | yes |
 | O2 | `test_o2_a_lease_read_on_a_new_connection_carries_the_statement_timeout` | a new connection runs its first lease read with no statement timeout (`lease/lease.py`) | yes | yes |
+| O2 | `test_o2_a_lease_read_on_a_new_connection_carries_the_statement_timeout` | the statement timeout is set after the schema query (`lease/lease.py`) | yes | yes |
+| O2 | `test_o2_a_connection_whose_setup_failed_is_not_kept` | a connection is kept before its setup has succeeded (`lease/lease.py`) | yes | yes |
 | O2 | `test_o2_a_held_page_is_only_logged_even_with_a_pager` | a held page is fired (`runtime.py`) | yes | yes |
 | O2 | `test_o2_the_feed_pages_go_out_at_four_between_the_warnings_and_every_other_page` | a feed page goes out at priority 5 (`gateway.py`) | yes | yes |
 | O2 | `test_o2_a_beat_skipped_for_a_busy_lock_is_run_again_within_a_second_for_an_event_and_for_a_tick` | an owed beat waits out the debounce before it is run again (`jobs.py`) | yes | yes |

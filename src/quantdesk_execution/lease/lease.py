@@ -16,6 +16,7 @@ The store is behind a small protocol; the Postgres one ships, tests use a double
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import hashlib
 import os
@@ -83,10 +84,17 @@ class PostgresLeaseStore:
 
     def _c(self) -> Any:
         if self._conn is None or getattr(self._conn, "closed", True):
-            self._conn = self._connect()
-            # E26 on every connection, before its first query: a read after a reconnect is bounded too (O2 review)
-            self._conn.execute("SET statement_timeout = 2000")
-            self._conn.execute(SCHEMA_SQL)
+            c = self._connect()
+            try:
+                # E26 on every connection, before its first query: a read after a reconnect is bounded too
+                c.execute("SET statement_timeout = 2000")
+                c.execute(SCHEMA_SQL)
+            except Exception:
+                # a connection whose setup failed is not kept: the next read connects and sets it up again
+                with contextlib.suppress(Exception):
+                    c.close()
+                raise
+            self._conn = c
         return self._conn
 
     def acquire(self, account_ref: str, holder: str, ttl: dt.timedelta) -> Held | None:
@@ -134,9 +142,11 @@ class Lease:
         self.token: int | None = None
         self._mono = monotonic
         self._held_until = 0.0
+        self._renewed = False  # the last renewal was granted (`held`)
 
     def acquire(self) -> bool:
         started = self._mono()  # the local window starts BEFORE the round trip, less a margin (re-review B c)
+        self._renewed = False
         try:
             h = self.store.acquire(self.account_ref, self.holder, self.ttl)
         except Exception:  # noqa: BLE001 — a store that cannot be reached renews nothing, and takes nothing away
@@ -154,6 +164,7 @@ class Lease:
             return False
         self.token = h.token
         self._held_until = started + self.ttl.total_seconds() - SAFETY_MARGIN_S
+        self._renewed = True
         return True
 
     def assert_held(self) -> None:
@@ -192,9 +203,10 @@ class Lease:
             raise LeaseError("LEASE_NOT_HELD")
 
     def held(self) -> bool:
-        """Held as the last renewal left it, by this gateway's own clock: no store read. For reports built under the
-        gateway lock (the health document); entries still check the store itself (`assert_held`)."""
-        return self.token is not None and self._mono() < self._held_until
+        """Held as the last renewal left it, by this gateway's own clock: no store read. The last renewal was granted
+        and has not run out; a renewal that failed (the store down) is not held here, as entries are not
+        (`assert_held`). For reports built under the gateway lock (the health document)."""
+        return self._renewed and self.token is not None and self._mono() < self._held_until
 
     def ok(self) -> bool:
         try:

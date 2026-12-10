@@ -1693,8 +1693,8 @@ BREAKS += [
         "unit/test_rereview.py::test_g_e26_lease_queries_carry_a_statement_timeout",
         "lease/lease.py",
         "no statement timeout",
-        ('        c.execute("SET statement_timeout = 2000")', "        pass"),
-        ('            self._conn.execute("SET statement_timeout = 2000")\n', ""),
+        ('        c.execute("SET statement_timeout = 2000")  # E26', "        pass  # E26"),
+        ('                c.execute("SET statement_timeout = 2000")\n', ""),
     ),
     b(
         "MAX_POSITIONS",
@@ -2246,8 +2246,8 @@ BREAKS += [
         "lease/lease.py",
         "a lease is held by the clock alone, whatever the store said",
         (
-            "        return self.token is not None and self._mono() < self._held_until",
-            "        return self._mono() < self._held_until",
+            "        return self._renewed and self.token is not None and self._mono() < self._held_until",
+            "        return self._renewed and self._mono() < self._held_until",
         ),
     ),
     b(
@@ -2256,8 +2256,18 @@ BREAKS += [
         "lease/lease.py",
         "a lease is held while a token is, however long ago it was renewed",
         (
+            "        return self._renewed and self.token is not None and self._mono() < self._held_until",
+            "        return self._renewed and self.token is not None",
+        ),
+    ),
+    b(
+        "O2",
+        "unit/test_o2_lease_health.py::test_o2_the_health_document_shows_the_lease_not_held_once_a_renewal_fails_and_held_again_after_one_is_granted",
+        "lease/lease.py",
+        "a lease whose renewal failed is still held in the health document",
+        (
+            "        return self._renewed and self.token is not None and self._mono() < self._held_until",
             "        return self.token is not None and self._mono() < self._held_until",
-            "        return self.token is not None",
         ),
     ),
     b(
@@ -2266,9 +2276,30 @@ BREAKS += [
         "lease/lease.py",
         "a new connection runs its first lease read with no statement timeout",
         (
-            '            self._conn.execute("SET statement_timeout = 2000")\n            self._conn.execute(SCHEMA_SQL)',
-            "            self._conn.execute(SCHEMA_SQL)",
+            '                c.execute("SET statement_timeout = 2000")\n                c.execute(SCHEMA_SQL)',
+            "                c.execute(SCHEMA_SQL)",
         ),
+    ),
+    b(
+        "O2",
+        "unit/test_o2_lease_health.py::test_o2_a_lease_read_on_a_new_connection_carries_the_statement_timeout",
+        "lease/lease.py",
+        "the statement timeout is set after the schema query",
+        (
+            '                c.execute("SET statement_timeout = 2000")\n                c.execute(SCHEMA_SQL)',
+            '                c.execute(SCHEMA_SQL)\n                c.execute("SET statement_timeout = 2000")',
+        ),
+    ),
+    b(
+        "O2",
+        "unit/test_o2_lease_health.py::test_o2_a_connection_whose_setup_failed_is_not_kept",
+        "lease/lease.py",
+        "a connection is kept before its setup has succeeded",
+        (
+            "            c = self._connect()\n            try:",
+            "            c = self._conn = self._connect()\n            try:",
+        ),
+        ("                    c.close()", "                    pass"),
     ),
     b(
         "O2",
