@@ -260,7 +260,12 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | O2 | `test_o2_a_publish_that_cannot_have_the_gateway_lock_in_half_a_second_skips_the_beat` | the publish waits for the gateway lock as long as it takes (`jobs.py`) | yes | yes |
 | O2 | `test_o2_after_a_refusal_the_batch_grows_back_as_batches_are_taken` | a batch taken after a refusal brings back the full size at once (`jobs.py`) | yes | yes |
 | O2 | `test_o2_the_api_client_reports_a_409_and_a_422_on_order_events_and_still_counts_a_409_on_a_snapshot` | the client reports a 409 on order events as taken (`api_client.py`) | yes | yes |
-| O2 | `test_o2_the_feed_pages_go_out_one_priority_lower_than_every_other_page` | a feed page goes out at priority 5 (`gateway.py`) | yes | yes |
+| O2 | `test_o2_the_health_document_reads_no_lease_store` | the health document reads the lease store under the lock (`gateway.py`) | yes | yes |
+| O2 | `test_o2_the_health_document_shows_a_lease_taken_by_another_writer_as_not_held` | a lease is held by the clock alone, whatever the store said (`lease/lease.py`) | yes | yes |
+| O2 | `test_o2_the_health_document_shows_a_lease_run_out_by_its_own_clock_as_not_held` | a lease is held while a token is, however long ago it was renewed (`lease/lease.py`) | yes | yes |
+| O2 | `test_o2_a_lease_read_on_a_new_connection_carries_the_statement_timeout` | a new connection runs its first lease read with no statement timeout (`lease/lease.py`) | yes | yes |
+| O2 | `test_o2_a_held_page_is_only_logged_even_with_a_pager` | a held page is fired (`runtime.py`) | yes | yes |
+| O2 | `test_o2_the_feed_pages_go_out_at_four_between_the_warnings_and_every_other_page` | a feed page goes out at priority 5 (`gateway.py`) | yes | yes |
 | O2 | `test_o2_a_beat_skipped_for_a_busy_lock_is_run_again_within_a_second_for_an_event_and_for_a_tick` | an owed beat waits out the debounce before it is run again (`jobs.py`) | yes | yes |
 | O2 | `test_o2_a_beat_skipped_for_a_busy_lock_is_run_again_within_a_second_for_an_event_and_for_a_tick` | a beat skipped for a busy lock is not owed (`jobs.py`) | yes | yes |
 | O2 | `test_o2_a_beat_skipped_for_a_busy_lock_is_run_again_within_a_second_for_an_event_and_for_a_tick` | an owed beat is not run until the journal grows (`jobs.py`) | yes | yes |

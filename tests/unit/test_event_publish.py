@@ -965,16 +965,16 @@ def test_o2_the_api_client_reports_a_409_and_a_422_on_order_events_and_still_cou
     assert c.ingest("health", {"a": 1}) is False
 
 
-def test_o2_the_feed_pages_go_out_one_priority_lower_than_every_other_page() -> None:
+def test_o2_the_feed_pages_go_out_at_four_between_the_warnings_and_every_other_page() -> None:
     fired: list[tuple[str, int]] = []
 
     class P:
         def fire(self, key: str, title: str, message: str, priority: int) -> None:
             fired.append((message, priority))
 
-    for code in [*sorted(FEED_PAGES), "STOP_MISSING", "DNE_SWEEP_FAILED"]:
+    for code in [*sorted(FEED_PAGES), "STOP_MISSING", "DNE_SWEEP_FAILED", "STOP_UNDERSIZED_T2"]:
         runtime.fire(P(), "k", code)  # type: ignore[arg-type]
-    assert [p for _, p in fired] == [4, 4, 4, 4, 4, 4, 5, 5] and page_priority("ORDER_EVENTS_CONFLICT") == 4
+    assert [p for _, p in fired] == [4, 4, 4, 4, 4, 4, 5, 5, 3] and page_priority("ORDER_EVENTS_CONFLICT") == 4
     assert (
         len(FEED_PAGES) == 6
         and {

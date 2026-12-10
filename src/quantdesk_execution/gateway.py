@@ -2052,7 +2052,7 @@ class Gateway:
                 ("journal", self.j.healthy, "JOURNAL_FAILURE"),
                 ("broker_view", self.view_fresh(), "BROKER_VIEW_STALE"),
                 ("reconcile", self.reconcile_clean, "RECONCILE_UNCLEAN"),
-                ("lease", self.lease.ok(), "LEASE_NOT_HELD"),
+                ("lease", self.lease.held(), "LEASE_NOT_HELD"),  # no store read under the lock (O2 review)
                 ("stream", self.stream_healthy, "STREAM_DOWN_POLLING"),
                 ("calendar", self._calendar_ok(), "CALENDAR_NOT_COVERED"),
                 ("broker_clock", self._clock_fresh(), "BROKER_CLOCK_STALE"),

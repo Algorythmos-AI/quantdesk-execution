@@ -446,7 +446,7 @@ SLOs in the published snapshot (`Gateway.slo`; docs/engine-api.md):
 - `test_slo_journal_lag_is_the_age_of_the_oldest_backlogged_record`
 - `test_slo_quote_age_goes_null_two_minutes_after_the_last_entry_check`
 
-O2, a publish after an order or fill event (`jobs.EventPublisher`; unit/test_event_publish.py):
+O2, a publish after an order or fill event (`jobs.EventPublisher`; unit/test_event_publish.py, unit/test_o2_lease_health.py):
 
 - `test_o2_an_order_event_triggers_a_publish_within_a_second`
 - `test_o2_each_order_step_grows_the_journal_the_publisher_watches`
@@ -482,7 +482,13 @@ O2, a publish after an order or fill event (`jobs.EventPublisher`; unit/test_eve
 - `test_o2_a_publish_that_cannot_have_the_gateway_lock_in_half_a_second_skips_the_beat`
 - `test_o2_after_a_refusal_the_batch_grows_back_as_batches_are_taken`
 - `test_o2_the_api_client_reports_a_409_and_a_422_on_order_events_and_still_counts_a_409_on_a_snapshot`
-- `test_o2_the_feed_pages_go_out_one_priority_lower_than_every_other_page`
+- `test_o2_the_feed_pages_go_out_at_four_between_the_warnings_and_every_other_page`
+- `test_o2_the_health_document_reads_no_lease_store`
+- `test_o2_the_health_document_shows_the_lease_ok_while_the_store_is_down_and_the_lease_still_runs`
+- `test_o2_the_health_document_shows_a_lease_taken_by_another_writer_as_not_held`
+- `test_o2_the_health_document_shows_a_lease_run_out_by_its_own_clock_as_not_held`
+- `test_o2_a_lease_read_on_a_new_connection_carries_the_statement_timeout`
+- `test_o2_a_held_page_is_only_logged_even_with_a_pager`
 - `test_o2_a_beat_skipped_for_a_busy_lock_is_run_again_within_a_second_for_an_event_and_for_a_tick`
 - `test_o2_the_publish_reads_only_the_journal_s_new_lines_and_does_not_open_it_when_it_has_not_grown`
 - `test_o2_a_drain_in_many_batches_reads_the_journal_once`

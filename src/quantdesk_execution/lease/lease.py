@@ -84,6 +84,8 @@ class PostgresLeaseStore:
     def _c(self) -> Any:
         if self._conn is None or getattr(self._conn, "closed", True):
             self._conn = self._connect()
+            # E26 on every connection, before its first query: a read after a reconnect is bounded too (O2 review)
+            self._conn.execute("SET statement_timeout = 2000")
             self._conn.execute(SCHEMA_SQL)
         return self._conn
 
@@ -188,6 +190,11 @@ class Lease:
             raise LeaseError("LEASE_FENCED")
         if self.token is None and self._mono() >= self._held_until:
             raise LeaseError("LEASE_NOT_HELD")
+
+    def held(self) -> bool:
+        """Held as the last renewal left it, by this gateway's own clock: no store read. For reports built under the
+        gateway lock (the health document); entries still check the store itself (`assert_held`)."""
+        return self.token is not None and self._mono() < self._held_until
 
     def ok(self) -> bool:
         try:

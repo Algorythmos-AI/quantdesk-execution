@@ -1694,6 +1694,7 @@ BREAKS += [
         "lease/lease.py",
         "no statement timeout",
         ('        c.execute("SET statement_timeout = 2000")', "        pass"),
+        ('            self._conn.execute("SET statement_timeout = 2000")\n', ""),
     ),
     b(
         "MAX_POSITIONS",
@@ -2231,7 +2232,57 @@ BREAKS += [
     ),
     b(
         "O2",
-        "unit/test_event_publish.py::test_o2_the_feed_pages_go_out_one_priority_lower_than_every_other_page",
+        "unit/test_o2_lease_health.py::test_o2_the_health_document_reads_no_lease_store",
+        "gateway.py",
+        "the health document reads the lease store under the lock",
+        (
+            '                ("lease", self.lease.held(), "LEASE_NOT_HELD"),',
+            '                ("lease", self.lease.ok(), "LEASE_NOT_HELD"),',
+        ),
+    ),
+    b(
+        "O2",
+        "unit/test_o2_lease_health.py::test_o2_the_health_document_shows_a_lease_taken_by_another_writer_as_not_held",
+        "lease/lease.py",
+        "a lease is held by the clock alone, whatever the store said",
+        (
+            "        return self.token is not None and self._mono() < self._held_until",
+            "        return self._mono() < self._held_until",
+        ),
+    ),
+    b(
+        "O2",
+        "unit/test_o2_lease_health.py::test_o2_the_health_document_shows_a_lease_run_out_by_its_own_clock_as_not_held",
+        "lease/lease.py",
+        "a lease is held while a token is, however long ago it was renewed",
+        (
+            "        return self.token is not None and self._mono() < self._held_until",
+            "        return self.token is not None",
+        ),
+    ),
+    b(
+        "O2",
+        "unit/test_o2_lease_health.py::test_o2_a_lease_read_on_a_new_connection_carries_the_statement_timeout",
+        "lease/lease.py",
+        "a new connection runs its first lease read with no statement timeout",
+        (
+            '            self._conn.execute("SET statement_timeout = 2000")\n            self._conn.execute(SCHEMA_SQL)',
+            "            self._conn.execute(SCHEMA_SQL)",
+        ),
+    ),
+    b(
+        "O2",
+        "unit/test_o2_lease_health.py::test_o2_a_held_page_is_only_logged_even_with_a_pager",
+        "runtime.py",
+        "a held page is fired",
+        (
+            '        self.log("page_held", code=code)',
+            '        self.log("page_held", code=code)\n        if self.pager is not None:\n            fire(self.pager, self.key(code), code)',
+        ),
+    ),
+    b(
+        "O2",
+        "unit/test_event_publish.py::test_o2_the_feed_pages_go_out_at_four_between_the_warnings_and_every_other_page",
         "gateway.py",
         "a feed page goes out at priority 5",
         ("    return 4 if code in FEED_PAGES else 5", "    return 5"),
