@@ -485,8 +485,9 @@ O2, a publish after an order or fill event (`jobs.EventPublisher`; unit/test_eve
 - `test_o2_the_feed_pages_go_out_at_four_between_the_warnings_and_every_other_page`
 - `test_o2_the_health_document_reads_no_lease_store`
 - `test_o2_the_health_document_shows_the_lease_not_held_once_a_renewal_fails_and_held_again_after_one_is_granted`
-- `test_o2_the_health_document_shows_a_lease_taken_by_another_writer_as_not_held`
+- `test_o2_a_lease_taken_by_another_writer_shows_not_held_once_a_store_check_or_a_poll_finds_it`
 - `test_o2_the_health_document_shows_a_lease_run_out_by_its_own_clock_as_not_held`
+- `test_o2_the_lease_is_held_up_to_the_end_of_its_local_window_and_not_after`
 - `test_o2_a_lease_read_on_a_new_connection_carries_the_statement_timeout`
 - `test_o2_a_connection_whose_setup_failed_is_not_kept`
 - `test_o2_a_held_page_is_only_logged_even_with_a_pager`
