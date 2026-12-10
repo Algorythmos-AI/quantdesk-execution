@@ -2242,7 +2242,17 @@ BREAKS += [
     ),
     b(
         "O2",
-        "unit/test_o2_lease_health.py::test_o2_the_health_document_shows_a_lease_taken_by_another_writer_as_not_held",
+        "unit/test_o2_lease_health.py::test_o2_the_lease_is_held_up_to_the_end_of_its_local_window_and_not_after",
+        "lease/lease.py",
+        "a lease is held a second past its local window",
+        (
+            "        return self._renewed and self.token is not None and self._mono() < self._held_until",
+            "        return self._renewed and self.token is not None and self._mono() < self._held_until + 1",
+        ),
+    ),
+    b(
+        "O2",
+        "unit/test_o2_lease_health.py::test_o2_a_lease_taken_by_another_writer_shows_not_held_once_a_store_check_or_a_poll_finds_it",
         "lease/lease.py",
         "a lease is held by the clock alone, whatever the store said",
         (

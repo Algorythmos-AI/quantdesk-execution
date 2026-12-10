@@ -204,8 +204,9 @@ class Lease:
 
     def held(self) -> bool:
         """Held as the last renewal left it, by this gateway's own clock: no store read. The last renewal was granted
-        and has not run out; a renewal that failed (the store down) is not held here, as entries are not
-        (`assert_held`). For reports built under the gateway lock (the health document)."""
+        and has not run out. A renewal that failed shows as not held at once, even where an entry's own store check
+        (`assert_held`) can still pass: health errs towards "not held". For reports built under the gateway lock (the
+        health document)."""
         return self._renewed and self.token is not None and self._mono() < self._held_until
 
     def ok(self) -> bool:
