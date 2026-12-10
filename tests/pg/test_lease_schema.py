@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import datetime as dt
 import os
+import time
 from typing import Any
 
 import pytest
@@ -64,5 +65,21 @@ def test_f14_control_without_the_search_path_the_lease_cannot_be_set_up() -> Non
             connect_timeout=5,
         )
 
-    with pytest.raises(psycopg.Error):
+    with pytest.raises(psycopg.errors.InvalidSchemaName):  # 3F000: no schema it may create in, as on the host
         PostgresLeaseStore(plain).current("f14-ref")
+
+
+def test_f14_a_second_gateway_is_fenced_and_takes_over_only_once_the_first_is_gone_and_its_lease_ran_out() -> None:
+    ttl = dt.timedelta(seconds=1)
+    first, second = PostgresLeaseStore(_execution), PostgresLeaseStore(_execution)
+    held = first.acquire("f14-takeover", "gw-a", ttl)
+    assert held is not None
+    renewed = first.acquire("f14-takeover", "gw-a", ttl)  # the same holder renews: the token stays
+    assert renewed is not None and renewed.token == held.token
+    assert second.acquire("f14-takeover", "gw-b", ttl) is None  # the first holds the advisory lock
+    first._conn.close()  # the first gateway is gone: its session lock goes with it
+    assert second.acquire("f14-takeover", "gw-b", ttl) is None  # its row has not run out yet
+    time.sleep(2.0)
+    taken = second.acquire("f14-takeover", "gw-b", ttl)
+    assert taken is not None and taken.token == held.token + 1  # the fencing token moves on
+    assert second.current("f14-takeover") == ("gw-b", held.token + 1, True)

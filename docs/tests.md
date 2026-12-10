@@ -1171,6 +1171,7 @@ in the `lease-db` CI job against Postgres 16 set up by quantdesk-infra's `compos
 - `test_f14_the_lease_connection_searches_the_lease_schema`
 - `test_f14_execution_takes_and_reads_the_lease_in_the_lease_schema`
 - `test_f14_control_without_the_search_path_the_lease_cannot_be_set_up`
+- `test_f14_a_second_gateway_is_fenced_and_takes_over_only_once_the_first_is_gone_and_its_lease_ran_out`
 
 ## Owned elsewhere
 
