@@ -159,14 +159,15 @@ def main(argv: list[str]) -> int:
             gw.poll()
             jobs.write_health(gw, settings.paths.health, __version__)
 
+        pub = jobs.event_publisher(gw, api, __version__, log)  # O2: started by the first tick
+
         def tick() -> None:
-            if hc is not None and gw.j.healthy:
-                hc.ping_async(jobs.HC_SLUG)  # off-host: silence pages within 2 minutes (#636)
-            threading.Thread(target=jobs.publish, args=(gw, api, __version__), daemon=True).start()
+            jobs.minute_tick(gw, hc, pub, stop)
 
         serve_loop(stop, poll=poll, tick=tick, stream_healthy=lambda: gw.stream_healthy, log=log)
         srv.stop()
         time.sleep(0.1)
+        pub.join(2.0)  # it ends within one check; a publish stuck in the api is a daemon thread, left behind
     return OK
 
 

@@ -7,6 +7,7 @@ import json
 import logging
 import re
 import sys
+from collections.abc import Callable
 from typing import Any
 
 from quantdesk_core.alerts import Alerts, Pager
@@ -18,7 +19,8 @@ from quantdesk_execution import __version__
 from quantdesk_execution.api_client import ApiClient
 from quantdesk_execution.broker.alpaca import AlpacaBroker
 from quantdesk_execution.config import ExecutionSecrets, Settings
-from quantdesk_execution.gateway import Gateway
+from quantdesk_execution.gateway import FEED_PAGES, Gateway
+from quantdesk_execution.gateway import page_priority as feed_priority
 from quantdesk_execution.lease.lease import Lease, PostgresLeaseStore
 from quantdesk_execution.oms.manager import OMS
 from quantdesk_execution.oms.sender import Sender
@@ -45,8 +47,11 @@ WARN_PAGES: frozenset[str] = frozenset({"STOP_MOVE_WAITING", "STOP_UNDERSIZED"})
 
 
 def page_priority(code: str) -> int:
-    """5 (urgent) for every page but the warnings (3), which no entry waits on. A page about one trade carries
+    """5 (urgent) for every page but the warnings (3), which no entry waits on, and the pages about the order-event
+    feed to the api (4, `gateway.page_priority`), which must never turn entries off. A page about one trade carries
     the trade's number after its code."""
+    if code in FEED_PAGES:
+        return feed_priority(code)
     return 3 if re.sub(r"_T\d+$", "", code) in WARN_PAGES else 5
 
 
@@ -81,6 +86,66 @@ class BrokerMarket:
             return None
 
 
+def fire(pager: Pager, key: str, code: str) -> None:
+    """One page of the gateway, at its `page_priority`: 5, except the warnings (3) and the feed pages (4)."""
+    pager.fire(key, "QD execution", f"execution: {code.lower()}", page_priority(code))
+
+
+class Pages:
+    """The gateway's `page`, `resolve` and `pager_check` over core's Pager.
+
+    A Pager hands the loss of a priority-5 page (PageLostError) to its next caller, once: `fire`, `resolve` or
+    `check`, whichever comes first. The gateway hears of it only through `check`, in its entry gate. So a loss handed
+    to `page` or `resolve` (a page about the order-event feed, fired once a publish, is the likeliest next caller) is
+    kept here and raised by the next `check`: it turns entries off exactly as if the gate had been the first to ask.
+    Without a pager, pages are only logged."""
+
+    def __init__(self, pager: Pager | None, key: Callable[[str], str], log: Callable[..., None]) -> None:
+        self.pager, self.key, self.log = pager, key, log
+        self._lost: Exception | None = None
+
+    def page(self, code: str) -> None:
+        self.log("page", code=code)
+        if self.pager is not None:
+            try:
+                fire(self.pager, self.key(code), code)
+            except Exception as e:  # noqa: BLE001 — PageLostError, of an earlier page
+                self._keep(e, code)
+
+    def resolve(self, code: str) -> None:
+        self.log("resolved", code=code)
+        if self.pager is not None:
+            try:
+                self.pager.resolve(self.key(code), "QD execution", resolve_text(code))
+            except Exception as e:  # noqa: BLE001 — PageLostError, of an earlier page
+                self._keep(e, code)
+
+    def lapsed(self, code: str) -> None:
+        """A paged condition that no longer applies though it did not clear (`resolve_text`, lapsed)."""
+        self.log("lapsed", code=code)
+        if self.pager is not None:
+            try:
+                self.pager.resolve(self.key(code), "QD execution", resolve_text(code, lapsed=True))
+            except Exception as e:  # noqa: BLE001 — PageLostError, of an earlier page
+                self._keep(e, code)
+
+    def held(self, code: str) -> None:
+        """A DAMPED condition held back (`Gateway._repage`): logged only."""
+        self.log("page_held", code=code)
+
+    def _keep(self, e: Exception, code: str) -> None:
+        self._lost = e
+        self.log("page_lost", code=code)
+
+    def check(self) -> None:
+        """Raise a kept loss, once; otherwise the pager's own check."""
+        e, self._lost = self._lost, None
+        if e is not None:
+            raise e
+        if self.pager is not None:
+            self.pager.check()
+
+
 def build(
     settings: Settings, environ: dict[str, str], *, job: bool = False
 ) -> tuple[Gateway, AlpacaBroker, ExecutionSecrets]:
@@ -95,29 +160,7 @@ def build(
         pager = None
         log("pager_unavailable")
 
-    def key(code: str) -> str:
-        return page_key(code, utcnow())
-
-    def page(code: str) -> None:
-        log("page", code=code)
-        if pager is not None:
-            try:
-                pager.fire(key(code), "QD execution", f"execution: {code.lower()}", page_priority(code))
-            except Exception:  # noqa: BLE001 — PageLostError: surfaced again by Pager.check at the next entry
-                log("page_lost", code=code)
-
-    def resolve(code: str) -> None:
-        log("resolved", code=code)
-        if pager is not None:
-            pager.resolve(key(code), "QD execution", resolve_text(code))
-
-    def lapsed(code: str) -> None:
-        log("lapsed", code=code)
-        if pager is not None:
-            pager.resolve(key(code), "QD execution", resolve_text(code, lapsed=True))
-
-    def held(code: str) -> None:
-        log("page_held", code=code)
+    pages = Pages(pager, lambda code: page_key(code, utcnow()), log)
 
     broker = AlpacaBroker(
         secrets.qd_alpaca_live_key_id, secrets.qd_alpaca_live_secret_key, Environment.LIVE, proxy=settings.proxy_url
@@ -138,10 +181,10 @@ def build(
         )
 
     lease = Lease(PostgresLeaseStore(connect), settings.account_ref, settings.holder)
-    sender = Sender(broker, outbox, lease, page=page)
+    sender = Sender(broker, outbox, lease, page=pages.page)
     md = MarketData(settings.market_data_url)
     api = ApiClient(settings.api_url, settings.api_key_id, secrets.qd_publish_key)
-    oms = OMS(sender, TradeStore(p.trades), md, now=utcnow, page=page)
+    oms = OMS(sender, TradeStore(p.trades), md, now=utcnow, page=pages.page)
     gw = Gateway(
         broker=broker,
         oms=oms,
@@ -156,14 +199,14 @@ def build(
         kill_root=p.kill_root,
         arm_source=lambda: api.arm_record(settings.account_ref),
         report_disarm=api.report_disarm,
-        resolve=resolve,
-        lapsed=lapsed,
-        held=held,
+        resolve=pages.resolve,
+        lapsed=pages.lapsed,
+        held=pages.held,
         controls=api.close_deliveries,
-        pager_check=pager.check if pager is not None else None,
+        pager_check=pages.check if pager is not None else None,
         arrival=md.arrival,
         latches=Latches(p.latches),
-        page=page,
+        page=pages.page,
         now=utcnow,
     )
     log("built", version=__version__)

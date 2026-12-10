@@ -212,6 +212,116 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | SLO | `test_slo_a_session_with_fills_publishes_non_null_slos_and_an_untouched_engine_stays_null` | the broker's answer is never timed (`outbox/store.py`) | yes | yes |
 | SLO | `test_slo_a_session_with_fills_publishes_non_null_slos_and_an_untouched_engine_stays_null` | the entry's quote age is not kept (`gateway.py`) | yes | yes |
 | SLO | `test_slo_the_ack_time_survives_a_restart` | the ack time is lost on a restart (`outbox/store.py`) | yes | yes |
+| O2 | `test_o2_an_order_event_triggers_a_publish_within_a_second` | a grown journal publishes nothing (`jobs.py`) | yes | yes |
+| O2 | `test_o2_each_order_step_grows_the_journal_the_publisher_watches` | a written record does not grow the journal's length (`outbox/journal.py`) | yes | yes |
+| O2 | `test_o2_a_burst_of_events_is_a_bounded_number_of_publishes_and_the_last_event_is_covered` | no wait after a publish (`jobs.py`) | yes | yes |
+| O2 | `test_o2_the_wait_after_a_publish_is_a_second_per_signed_send` | the wait ignores how many sends the publish made (`jobs.py`) | yes | yes |
+| O2 | `test_o2_publish_counts_its_sends_and_marks_events_only_when_the_api_took_them` | events are marked published whatever the api answered (`jobs.py`) | yes | yes |
+| O2 | `test_o2_no_send_and_no_journal_read_happens_under_the_gateway_lock` | the journal is read under the gateway lock (`jobs.py`) | yes | yes |
+| O2 | `test_o2_no_send_and_no_journal_read_happens_under_the_gateway_lock` | the snapshot is sent under the gateway lock (`jobs.py`) | yes | yes |
+| O2 | `test_o2_no_send_and_no_journal_read_happens_under_the_gateway_lock` | the snapshot and the health document are built without the gateway lock (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_hung_api_never_delays_a_submit_or_a_poll_and_holds_one_thread` | a second publish waits behind the one in flight (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_hung_api_never_delays_a_submit_or_a_poll_and_holds_one_thread` | the sends are made under the gateway lock (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_failed_publish_is_not_retried_in_a_loop` | the journal length is never remembered (`jobs.py`) | yes | yes |
+| O2 | `test_o2_an_order_step_while_the_journal_is_down_still_triggers_a_publish` | the journal's backlog is not watched (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_publish_that_raises_never_ends_the_publisher` | an error in a publish ends the thread (`jobs.py`) | yes | yes |
+| O2 | `test_o2_shutdown_ends_the_thread_and_a_publish_stuck_in_the_api_is_only_a_daemon_thread` | the thread ignores the stop (`jobs.py`) | yes | yes |
+| O2 | `test_o2_the_serve_loop_s_first_tick_starts_the_watcher_and_an_event_is_published_with_no_further_tick` | the tick does not start the watching thread (`jobs.py`) | yes | yes |
+| O2 | `test_o2_the_serve_loop_s_first_tick_starts_the_watcher_and_an_event_is_published_with_no_further_tick` | the tick makes no publish (`jobs.py`) | yes | yes |
+| O2 | `test_o2_the_tick_pings_only_while_the_journal_is_healthy_and_does_nothing_after_the_stop` | the off-host ping goes out with the journal down (`jobs.py`) | yes | yes |
+| O2 | `test_o2_the_tick_pings_only_while_the_journal_is_healthy_and_does_nothing_after_the_stop` | a tick after the stop starts threads (`jobs.py`) | yes | yes |
+| O2 | `test_o2_1200_pending_order_events_all_reach_the_api_in_one_publish_and_a_fresh_one_right_after` | a full batch is not followed by the next (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_drain_stops_at_a_failed_send_at_the_stop_and_waits_a_send_s_spacing_between_batches` | no spacing between the batches of a drain (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_drain_stops_at_a_failed_send_at_the_stop_and_waits_a_send_s_spacing_between_batches` | a drain goes on after the stop (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_tick_that_falls_in_a_drain_makes_the_drain_s_next_step_a_whole_publish` | a tick skipped by a drain is forgotten (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_drain_stops_at_a_failed_send_at_the_stop_and_waits_a_send_s_spacing_between_batches` | the stop is not known to the publisher (`jobs.py`) | yes | yes |
+| O2 | `test_o2_publish_events_says_more_only_for_a_full_batch_the_api_took` | a short batch is followed by another send (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_journal_that_cannot_be_read_still_lets_the_snapshot_and_the_health_document_out` | the journal is read before the snapshot and the health document are sent (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_journal_that_cannot_be_read_still_lets_the_snapshot_and_the_health_document_out` | a journal that cannot be read counts as a good publish (`jobs.py`) | yes | yes |
+| O2 | `test_o2_an_event_seen_while_a_publish_is_in_flight_is_published_when_that_one_ends` | an event is marked seen though its publish did not run (`jobs.py`) | yes | yes |
+| O2 | `test_o2_failed_and_skipped_publishes_and_a_dead_watcher_leave_a_log_line_and_a_count` | a failing publish leaves no log line (`jobs.py`) | yes | yes |
+| O2 | `test_o2_failed_and_skipped_publishes_and_a_dead_watcher_leave_a_log_line_and_a_count` | a skipped tick is not counted (`jobs.py`) | yes | yes |
+| O2 | `test_o2_failed_and_skipped_publishes_and_a_dead_watcher_leave_a_log_line_and_a_count` | an ended watching thread is not started again (`jobs.py`) | yes | yes |
+| O2 | `test_o2_an_error_in_the_watcher_s_own_loop_is_logged_and_the_watcher_goes_on` | an error in the watching loop ends the thread (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_tick_that_falls_in_the_last_step_of_a_drain_gets_one_whole_publish_after_it` | a tick in the last step of a drain is lost (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_tick_that_falls_in_the_last_step_of_a_drain_gets_one_whole_publish_after_it` | the catch-up publish does not wait a second per send just made (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_tick_at_the_very_end_of_a_flight_is_noted_before_the_release_or_runs_itself` | a tick is noted without the lock the release is made under (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_conflict_on_order_events_is_never_counted_as_delivered_and_is_paged_and_held` | a 409 on order events is counted as delivered (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_conflict_on_order_events_is_never_counted_as_delivered_and_is_paged_and_held` | a 409 on order events is a plain failed send: no page, no narrowing (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_conflict_on_order_events_is_never_counted_as_delivered_and_is_paged_and_held` | a conflict is passed over like an invalid event (`jobs.py`) | yes | yes |
+| O2 | `test_o2_an_order_event_the_api_calls_invalid_is_passed_over_alone_after_three_refusals_and_paged` | a refused batch is not narrowed (`jobs.py`) | yes | yes |
+| O2 | `test_o2_an_order_event_the_api_calls_invalid_is_passed_over_alone_after_three_refusals_and_paged` | an invalid event is never passed over (`jobs.py`) | yes | yes |
+| O2 | `test_o2_an_order_event_the_api_calls_invalid_is_passed_over_alone_after_three_refusals_and_paged` | an invalid event is passed over at its first refusal (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_refusal_that_is_not_about_the_event_itself_is_never_passed_over` | any 422 is passed over (`jobs.py`) | yes | yes |
+| O2 | `test_o2_an_event_ahead_of_the_api_s_clock_is_set_aside_paged_and_sent_again_until_taken` | an event ahead of the api's clock is not set aside (`jobs.py`) | yes | yes |
+| O2 | `test_o2_an_event_ahead_of_the_api_s_clock_is_set_aside_paged_and_sent_again_until_taken` | an event set aside is never sent again (`jobs.py`) | yes | yes |
+| O2 | `test_o2_an_event_set_aside_that_is_then_refused_for_another_reason_is_held_and_paged_never_dropped` | an event set aside and refused for another reason is neither paged nor logged (`jobs.py`) | yes | yes |
+| O2 | `test_o2_with_the_set_aside_full_an_event_ahead_of_the_clock_is_held_and_paged` | the set-aside has no limit (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_publish_that_cannot_have_the_gateway_lock_in_half_a_second_skips_the_beat` | the publish waits for the gateway lock as long as it takes (`jobs.py`) | yes | yes |
+| O2 | `test_o2_after_a_refusal_the_batch_grows_back_as_batches_are_taken` | a batch taken after a refusal brings back the full size at once (`jobs.py`) | yes | yes |
+| O2 | `test_o2_the_api_client_reports_a_409_and_a_422_on_order_events_and_still_counts_a_409_on_a_snapshot` | the client reports a 409 on order events as taken (`api_client.py`) | yes | yes |
+| O2 | `test_o2_the_health_document_reads_no_lease_store` | the health document reads the lease store under the lock (`gateway.py`) | yes | yes |
+| O2 | `test_o2_the_health_document_shows_a_lease_taken_by_another_writer_as_not_held` | a lease is held by the clock alone, whatever the store said (`lease/lease.py`) | yes | yes |
+| O2 | `test_o2_the_health_document_shows_a_lease_run_out_by_its_own_clock_as_not_held` | a lease is held while a token is, however long ago it was renewed (`lease/lease.py`) | yes | yes |
+| O2 | `test_o2_the_health_document_shows_the_lease_not_held_once_a_renewal_fails_and_held_again_after_one_is_granted` | a lease whose renewal failed is still held in the health document (`lease/lease.py`) | yes | yes |
+| O2 | `test_o2_a_lease_read_on_a_new_connection_carries_the_statement_timeout` | a new connection runs its first lease read with no statement timeout (`lease/lease.py`) | yes | yes |
+| O2 | `test_o2_a_lease_read_on_a_new_connection_carries_the_statement_timeout` | the statement timeout is set after the schema query (`lease/lease.py`) | yes | yes |
+| O2 | `test_o2_a_connection_whose_setup_failed_is_not_kept` | a connection is kept before its setup has succeeded (`lease/lease.py`) | yes | yes |
+| O2 | `test_o2_a_held_page_is_only_logged_even_with_a_pager` | a held page is fired (`runtime.py`) | yes | yes |
+| O2 | `test_o2_the_feed_pages_go_out_at_four_between_the_warnings_and_every_other_page` | a feed page goes out at priority 5 (`gateway.py`) | yes | yes |
+| O2 | `test_o2_a_beat_skipped_for_a_busy_lock_is_run_again_within_a_second_for_an_event_and_for_a_tick` | an owed beat waits out the debounce before it is run again (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_beat_skipped_for_a_busy_lock_is_run_again_within_a_second_for_an_event_and_for_a_tick` | a beat skipped for a busy lock is not owed (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_beat_skipped_for_a_busy_lock_is_run_again_within_a_second_for_an_event_and_for_a_tick` | an owed beat is not run until the journal grows (`jobs.py`) | yes | yes |
+| O2 | `test_o2_the_publish_reads_only_the_journal_s_new_lines_and_does_not_open_it_when_it_has_not_grown` | the journal file is opened at every publish (`gateway.py`) | yes | yes |
+| O2 | `test_o2_the_publish_reads_only_the_journal_s_new_lines_and_does_not_open_it_when_it_has_not_grown` | every read starts at the journal's first byte again (`outbox/journal.py`) | yes | yes |
+| O2 | `test_o2_a_drain_in_many_batches_reads_the_journal_once` | each batch of a drain reads the journal file (`gateway.py`) | yes | yes |
+| O2 | `test_o2_after_a_restart_the_journal_is_read_in_parts_no_longer_than_the_cap` | the first read after a restart goes on to the end of the file (`gateway.py`) | yes | yes |
+| O2 | `test_o2_after_a_restart_the_journal_is_read_in_parts_no_longer_than_the_cap` | a read has no cap (`outbox/journal.py`) | yes | yes |
+| O2 | `test_o2_order_events_that_share_one_seq_in_the_journal_are_each_sent_and_none_is_passed_by_the_mark` | an event is marked published by its seq (`gateway.py`) | yes | yes |
+| O2 | `test_o2_the_order_events_of_a_journal_outage_reach_the_api_each_under_its_own_key` | a backlogged order event is written with the seq it was built with (`outbox/journal.py`) | yes | yes |
+| O2 | `test_try_recover_gives_each_backlogged_order_event_the_seq_of_the_line_it_is_written_as` | a backlogged order event is written with the seq it was built with (`outbox/journal.py`) | yes | yes |
+| O2 | `test_try_recover_gives_each_backlogged_order_event_the_seq_of_the_line_it_is_written_as` | every backlogged record is given a seq (`outbox/journal.py`) | yes | yes |
+| O2 | `test_o2_a_journal_whose_new_part_breaks_the_chain_stops_the_feed_and_not_the_heartbeat` | the chain of the new lines is not checked (`outbox/journal.py`) | yes | yes |
+| O2 | `test_chained_refuses_a_part_that_starts_after_another_line_or_has_a_line_cut_out` | the chain of the new lines is not checked (`outbox/journal.py`) | yes | yes |
+| O2 | `test_tail_refuses_a_line_longer_than_one_read_a_shorter_file_and_a_broken_chain_and_keeps_its_place` | a journal shorter than what was read is read on (`outbox/journal.py`) | yes | yes |
+| O2 | `test_tail_reads_under_the_ledger_s_shared_lock` | the journal is read without the ledger's lock (`outbox/journal.py`) | yes | yes |
+| O2 | `test_o2_an_event_set_aside_and_refused_goes_behind_the_others_set_aside` | an event set aside and refused keeps the others waiting behind it (`jobs.py`) | yes | yes |
+| O2 | `test_o2_an_event_set_aside_that_is_then_refused_for_another_reason_is_held_and_paged_never_dropped` | an event set aside and refused for another reason is dropped (`jobs.py`) | yes | yes |
+| O2 | `test_o2_when_the_api_calls_every_order_event_invalid_none_is_passed_over` | an invalid event is passed over though the api did not take the one after it (`jobs.py`) | yes | yes |
+| O2 | `test_o2_an_invalid_order_event_with_none_after_it_is_held_until_a_later_one_is_taken` | an invalid event with none after it is passed over (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_batch_the_api_calls_too_large_is_halved_without_a_page` | a 413 on order events is a plain failed send: the batch is not made smaller (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_batch_the_api_calls_too_large_is_halved_without_a_page` | a batch too large is paged at once (`jobs.py`) | yes | yes |
+| O2 | `test_o2_an_api_that_refuses_the_key_is_paged_at_once` | a 401 and a 403 are paged only after the hold time (`jobs.py`) | yes | yes |
+| O2 | `test_o2_order_events_held_for_ten_minutes_are_paged` | a 503, which an api that is restarting answers for a moment, is paged at once (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_journal_the_feed_cannot_read_is_paged_at_once_and_again_as_undelivered_after_ten_minutes` | a journal the feed cannot read is not paged, and its wait never starts (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_journal_the_feed_cannot_read_is_paged_at_once_and_again_as_undelivered_after_ten_minutes` | a journal the feed cannot read is paged, and the wait of its events is not counted (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_journal_the_feed_cannot_read_is_paged_at_once_and_again_as_undelivered_after_ten_minutes` | a journal the feed cannot read is logged at every publish (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_journal_the_feed_cannot_read_is_paged_at_once_and_again_as_undelivered_after_ten_minutes` | the page for a journal the feed cannot read goes out at the priority that can turn entries off (`gateway.py`) | yes | yes |
+| O2 | `test_o2_a_first_read_of_the_journal_s_length_that_fails_does_not_end_the_watcher` | the watcher's first read is made outside any try: a raise there ends the watching thread (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_first_read_of_the_journal_s_length_that_fails_does_not_end_the_watcher` | after a first read that failed the first good read is taken as nothing new (`jobs.py`) | yes | yes |
+| O2 | `test_o2_marking_events_published_does_not_take_the_gateway_lock` | the events of a batch taken are marked under the gateway lock (`jobs.py`) | yes | yes |
+| O2 | `test_o2_marking_events_published_does_not_take_the_gateway_lock` | an event set aside is marked under the gateway lock (`jobs.py`) | yes | yes |
+| O2 | `test_o2_marking_events_published_does_not_take_the_gateway_lock` | an event passed over and the one after it are marked under the gateway lock (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_journal_that_turns_unreadable_is_logged_each_time_and_its_wait_starts_even_when_the_page_fails` | the wait of an unreadable journal starts only after its page was sent (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_journal_that_turns_unreadable_is_logged_each_time_and_its_wait_starts_even_when_the_page_fails` | a journal that turns unreadable a second time is not logged again (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_journal_that_turns_unreadable_is_logged_each_time_and_its_wait_starts_even_when_the_page_fails` | a journal that turns unreadable while events already wait is not logged (`jobs.py`) | yes | yes |
+| O2 | `test_o2_order_events_held_for_ten_minutes_are_paged` | order events held for any length of time are not paged (`jobs.py`) | yes | yes |
+| O2 | `test_o2_order_events_held_for_ten_minutes_are_paged` | the hold is counted from the first hold ever, not from the last batch taken (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_busy_gateway_lock_is_logged_when_it_becomes_busy_and_when_it_clears` | a busy lock is logged at every beat (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_busy_gateway_lock_is_logged_when_it_becomes_busy_and_when_it_clears` | the lock clearing is not logged (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_lost_page_still_turns_entries_off_when_another_page_was_fired_after_it` | the loss of a page handed to a page or a resolve is only logged (`runtime.py`) | yes | yes |
+| O2 | `test_o2_a_post_to_the_api_is_the_canonical_body_signed_as_sent_at_the_document_s_path` | the signature is not over the bytes sent (`api_client.py`) | yes | yes |
+| O2 | `test_o2_a_post_to_the_api_is_the_canonical_body_signed_as_sent_at_the_document_s_path` | the body is not sent in its canonical form (`api_client.py`) | yes | yes |
+| O2 | `test_o2_a_post_to_the_api_is_the_canonical_body_signed_as_sent_at_the_document_s_path` | a send that gets no answer raises (`api_client.py`) | yes | yes |
+| O2 | `test_o2_the_serve_loop_s_publisher_is_wired_to_this_gateway_api_version_and_log_with_the_live_waits` | the publish does not carry the service's version (`jobs.py`) | yes | yes |
+| O2 | `test_o2_the_serve_loop_s_publisher_is_wired_to_this_gateway_api_version_and_log_with_the_live_waits` | the publish does not log (`jobs.py`) | yes | yes |
+| O2 | `test_o2_the_serve_loop_s_publisher_is_wired_to_this_gateway_api_version_and_log_with_the_live_waits` | the drain does not log (`jobs.py`) | yes | yes |
+| O2 | `test_o2_the_serve_loop_s_publisher_is_wired_to_this_gateway_api_version_and_log_with_the_live_waits` | the drain is a whole publish (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_tick_starts_the_watcher_once_counts_a_restart_only_for_an_ended_one_and_publishes_as_the_tick` | a restart of the watching thread is not counted (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_tick_starts_the_watcher_once_counts_a_restart_only_for_an_ended_one_and_publishes_as_the_tick` | the first start of the watching thread is counted as a restart (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_tick_starts_the_watcher_once_counts_a_restart_only_for_an_ended_one_and_publishes_as_the_tick` | a tick after the stop starts threads (`jobs.py`) | yes | yes |
+| O2 | `test_o2_pages_say_a_lapsed_end_and_a_held_page_and_send_warnings_at_three_feed_pages_at_four` | the feed pages go out at the urgent priority (`runtime.py`) | yes | yes |
+| O2 | `test_o2_pages_say_a_lapsed_end_and_a_held_page_and_send_warnings_at_three_feed_pages_at_four` | a page that no longer applies is resolved as cleared (`runtime.py`) | yes | yes |
 | P-BUD | `test_pbud_a_stop_cancelled_for_an_exit_is_always_followed_by_a_sell_or_by_the_stop_again` | a stop is cancelled for an exit with nothing held for what follows (`oms/manager.py`) | yes | yes |
 | P-BUD | `test_pbud_a_close_holds_its_tail_before_the_cancel_and_gives_back_what_it_did_not_use` | an exit's calls are not the trade's own: what it holds is never used (`oms/manager.py`) | yes | yes |
 | P-BUD | `test_pbud_a_reserve_is_all_or_nothing_is_debited_at_once_and_tops_up_to_the_number_asked` | a held call takes no room in its window (`broker/budget.py`) | yes | yes |
