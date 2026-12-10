@@ -36,6 +36,13 @@ def test_o2_the_health_document_reads_no_lease_store(tmp_path: Path) -> None:
     setattr(r.lease_store, "acquire", counted_acquire)  # noqa: B010
     assert _lease_check(r) is None
     assert reads == []
+    r.lease_store.down = True
+    r.gw.poll()  # the renewal fails: the poll itself reads the store, the health document after it must not
+    reads.clear()
+    assert _lease_check(r) == "LEASE_NOT_HELD"
+    r.clock.t += dt.timedelta(minutes=5)  # and past its window by the local clock
+    assert _lease_check(r) == "LEASE_NOT_HELD"
+    assert reads == []  # not held is when the store is likeliest to be slow
 
 
 def test_o2_the_health_document_shows_the_lease_not_held_once_a_renewal_fails_and_held_again_after_one_is_granted(
@@ -144,7 +151,7 @@ def test_o2_a_connection_whose_setup_failed_is_not_kept() -> None:
             return R()
 
         def close(self) -> None:
-            self.closed = True
+            raise OSError("close failed")  # stays open: only dropping it keeps it from being used again
 
     made: list[Conn] = []
 
@@ -156,4 +163,4 @@ def test_o2_a_connection_whose_setup_failed_is_not_kept() -> None:
     with pytest.raises(TimeoutError):
         store.current("live-main")
     assert store.current("live-main") == ("h", 1, True)  # the next read set up a new connection
-    assert len(made) == 2 and made[0].closed
+    assert len(made) == 2  # the half-set-up connection was dropped even though closing it failed
