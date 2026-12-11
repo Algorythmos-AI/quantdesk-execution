@@ -80,7 +80,7 @@ def test_c1_a_404_while_cancelling_is_never_a_confirmation(tmp_path: Path) -> No
     r.arm()
     _, t = r.entered()
 
-    def missing(broker_order_id: str) -> None:
+    def missing(broker_order_id: str, **_kw: object) -> None:
         return None
 
     real = r.b.get

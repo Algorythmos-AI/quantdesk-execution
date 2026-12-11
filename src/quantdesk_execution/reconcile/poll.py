@@ -17,11 +17,13 @@ Late evidence: an order with our client id seen here is applied to its leg (a fi
 from __future__ import annotations
 
 from collections.abc import Mapping
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 
 from quantdesk_core.ids import is_ours
 
 from quantdesk_execution.broker import statuses
+from quantdesk_execution.broker.budget import RESIZE_CALLS
 from quantdesk_execution.oms.manager import OMS
 from quantdesk_execution.types import BrokerOrder, Position
 
@@ -142,9 +144,17 @@ def reconcile(
                 break
             if o.group_id and o.group_id in live_groups:
                 continue  # never the OTO leg of a live entry: its own trade's fills are the truth
-            if oms.s.cancel(o.id):
+            owner = oms.stop_owner(o.id)
+            had = oms.s.holding(owner) if owner is not None else 0
+            if owner is not None and not oms.s.reserve(owner, RESIZE_CALLS):
+                continue  # P-BUD: a trade's stop is cancelled only with the calls that rest it again held
+            with oms.s.spending(owner, RESIZE_CALLS) if owner is not None else nullcontext():
+                sent = oms.s.cancel(o.id)  # a trade's stop: with the first of the calls the trade holds
+            if sent:
                 rep.cancelled.append(o.id)
                 resting -= o.remaining
                 rep.codes.append("EXCESS_SELLS_CANCELLED")
+            elif owner is not None and not had and o.id not in oms.s.cancel_asked:
+                oms.s.release(owner)  # no cancel went out: the stop rests on, and what was held goes back
     rep.codes = list(dict.fromkeys(rep.codes))
     return rep

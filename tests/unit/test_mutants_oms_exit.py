@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import datetime as dt
 from collections.abc import Callable
+from contextlib import AbstractContextManager, nullcontext
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -18,6 +19,7 @@ import pytest
 from doubles.fake_broker import Rec
 from doubles.rig import OCC, T0, Rig
 from quantdesk_execution.broker.base import TransportError
+from quantdesk_execution.broker.budget import EXIT_CALLS
 from quantdesk_execution.oms.trades import Trade
 from quantdesk_execution.types import AssetClass, BrokerOrder, Position
 
@@ -34,6 +36,22 @@ class Budget:
     def room(self, n: int, protective: bool = False) -> bool:
         self.asked.append(n)
         return n <= self.cap
+
+    def reserve(self, key: str, n: int) -> bool:
+        self.holds = max(getattr(self, "holds", 0), n)
+        return True
+
+    def held(self, key: str) -> int:
+        return int(getattr(self, "holds", 0))  # what `reserve` answered yes to is held, as the real budget's is
+
+    def release(self, key: str) -> None:
+        self.holds = 0
+
+    def spending(self, key: str, reads_keep: int) -> AbstractContextManager[None]:
+        return nullcontext()
+
+    def polling(self) -> AbstractContextManager[None]:
+        return nullcontext()
 
 
 def opened(tmp_path: Path, **kw: Any) -> tuple[Rig, Trade]:
@@ -128,7 +146,7 @@ def _nan_bid(r: Rig, t: Trade) -> None:
 
 
 def _budget(r: Rig, t: Trade) -> None:
-    r.b.budget = Budget(2)  # type: ignore[attr-defined]
+    r.b.budget = Budget(EXIT_CALLS - 1)  # type: ignore[attr-defined]
 
 
 def _no_position_read(r: Rig, t: Trade) -> None:
@@ -188,8 +206,8 @@ STOCK_SELL = ("limit", 10, Decimal("19.89"), None, "day", AssetClass.STOCK)
         ({}, ("19.99", {}), {}, "exiting", None, STOCK_SELL),
         # F1: an unknown halt state with the bound run out sells a collared limit off the bid
         ({}, ("19.99", {"halt_state": "unknown"}), {"halt_unknown_ok": True}, "open", None, STOCK_SELL),
-        # a budget with room for exactly the three sends the exit needs
-        ({}, ("19.99", {}), {}, "open", 3, STOCK_SELL),
+        # a budget with room for exactly the calls the exit needs
+        ({}, ("19.99", {}), {}, "open", EXIT_CALLS, STOCK_SELL),
         # a market order on a symbol positively trading
         ({}, ("19.99", {}), {"market": True}, "open", None, ("market", 10, None, None, "day", AssetClass.STOCK)),
         # an option: the option collar (5 %), on the nickel grid, a DAY order
@@ -224,7 +242,7 @@ def test_an_exit_with_no_limit_sells_the_trades_lots_off_the_collared_bid(
     assert order_terms(sell) == terms
     assert t.state == "closed" and t.exit_reason == "TARGET" and codes(t)[-1] == ["CLOSED", "TARGET"]
     if budget is not None:
-        assert budget.asked == [3]
+        assert budget.asked == [EXIT_CALLS] == [7]
 
 
 @pytest.mark.parametrize(("reason", "closed_as"), [("", "exit"), ("TARGET", "TARGET")])
@@ -579,9 +597,9 @@ def test_cancel_stop_on_a_stop_already_ended_sends_no_cancel(tmp_path: Path) -> 
     cancels: list[str] = []
     real = r.b.cancel
 
-    def cancel(broker_order_id: str) -> None:
+    def cancel(broker_order_id: str, *, protective: bool = True) -> None:
         cancels.append(broker_order_id)
-        real(broker_order_id)
+        real(broker_order_id, protective=protective)
 
     r.b.cancel = cancel  # type: ignore[method-assign]
     assert r.oms._cancel_stop(t) is True

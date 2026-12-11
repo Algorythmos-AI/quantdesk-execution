@@ -255,3 +255,175 @@ def test_order_event_takes_broker_fields_from_the_order_and_bounds_them(
     kw: dict[str, Any], field: str, want: object
 ) -> None:
     assert _ev(**kw)[field] == want
+
+
+# ---- the journal read a part at a time (O2: the publish never reads the whole file again) ------------------------
+def _sha(line: bytes) -> str:
+    import hashlib
+
+    return hashlib.sha256(line).hexdigest()
+
+
+def _filled(tmp_path: Path, n: int = 3) -> Journal:
+    j = _new(tmp_path)
+    for i in range(n):
+        j.append(_doc(seq=j.seq, now=T0 + dt.timedelta(seconds=i)))
+    return j
+
+
+def test_chained_gives_the_complete_lines_the_bytes_they_take_and_the_last_line_s_digest(tmp_path: Path) -> None:
+    j = _filled(tmp_path)
+    data = j.path.read_bytes()
+    lines = data.split(b"\n")[:-1]
+    assert journal_mod.chained(data, ledger.GENESIS) == (j.records(), len(data), _sha(lines[-1]))
+    cut = len(lines[0]) + len(lines[1]) + 2
+    first = journal_mod.chained(data[:cut], ledger.GENESIS)
+    assert first == (j.records()[:2], cut, _sha(lines[1]))
+    assert journal_mod.chained(data[cut:], first[2]) == (j.records()[2:], len(data) - cut, _sha(lines[-1]))
+    assert journal_mod.chained(b"", "p") == ([], 0, "p")
+
+
+def test_chained_leaves_a_torn_tail_unread(tmp_path: Path) -> None:
+    j = _filled(tmp_path)
+    data = j.path.read_bytes()
+    lines = data.split(b"\n")[:-1]
+    assert journal_mod.chained(data + b'{"torn":', ledger.GENESIS) == (j.records(), len(data), _sha(lines[-1]))
+    assert journal_mod.chained(b'{"torn":', "p") == ([], 0, "p")
+
+
+@pytest.mark.parametrize("bad", [b"[1]", b"nope", b"", b'{"a":1}', b'{"prev_sha256":"x"}'])
+def test_chained_refuses_a_line_that_is_no_object_or_does_not_continue_the_chain(tmp_path: Path, bad: bytes) -> None:
+    j = _filled(tmp_path)
+    data = j.path.read_bytes()
+    with pytest.raises(ledger.LedgerChainError):
+        journal_mod.chained(data + bad + b"\n", ledger.GENESIS)
+    with pytest.raises(ledger.LedgerChainError):
+        journal_mod.chained(bad + b"\n" + data, ledger.GENESIS)
+
+
+def test_chained_refuses_a_part_that_starts_after_another_line_or_has_a_line_cut_out(tmp_path: Path) -> None:
+    j = _filled(tmp_path)
+    data = j.path.read_bytes()
+    lines = data.split(b"\n")[:-1]
+    with pytest.raises(ledger.LedgerChainError):
+        journal_mod.chained(data, _sha(lines[0]))  # the first line is not what follows `prev`
+    with pytest.raises(ledger.LedgerChainError):
+        journal_mod.chained(b"\n".join([lines[0], lines[2], lines[3]]) + b"\n", ledger.GENESIS)
+    with pytest.raises(ledger.LedgerChainError):
+        journal_mod.chained(b"\n".join([lines[0], lines[1], lines[3]]) + b"\n", ledger.GENESIS)
+
+
+def test_tail_reads_every_line_once_with_its_number_and_then_only_the_new_bytes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    j = _filled(tmp_path)
+    seen: list[int] = []
+    real = journal_mod.chained
+
+    def spy(data: bytes, prev: str) -> Any:
+        seen.append(len(data))
+        return real(data, prev)
+
+    monkeypatch.setattr(journal_mod, "chained", spy)
+    t = journal_mod.Tail(j.path)
+    assert (t.offset, t.line, t.prev, t.more, t.cap) == (0, 0, ledger.GENESIS, True, journal_mod.TAIL_BYTES)
+    size = j.path.stat().st_size
+    assert t.read() == list(enumerate(j.records())) and seen == [size]
+    assert (t.offset, t.line, t.more) == (size, 4, False)
+    assert t.read() == [] and seen == [size, 0] and (t.offset, t.line, t.more) == (size, 4, False)
+    j.append(_doc(seq=4))
+    j.append(_doc(seq=5))
+    grown = j.path.stat().st_size
+    assert t.read() == [(4, j.records()[4]), (5, j.records()[5])]
+    assert seen[-1] == grown - size and (t.offset, t.line) == (grown, 6)  # only the two new lines were read
+    assert t.prev == _sha(j.path.read_bytes().split(b"\n")[-2])
+    assert journal_mod.TAIL_BYTES == 4 * 1024 * 1024
+
+
+def test_tail_never_reads_more_than_its_cap_at_once_and_says_when_more_is_waiting(tmp_path: Path) -> None:
+    j = _filled(tmp_path, 9)
+    lines = j.path.read_bytes().split(b"\n")[:-1]
+    cap = max(len(x) for x in lines) + 1  # one line and its newline always fit
+    t = journal_mod.Tail(j.path, cap)
+    got: list[tuple[int, dict[str, Any]]] = []
+    reads = 0
+    while t.more:
+        part = t.read()
+        reads += 1
+        assert sum(len(lines[n]) + 1 for n, _ in part) <= cap
+        got += part
+    assert got == list(enumerate(j.records())) and reads >= 10
+    exact = journal_mod.Tail(j.path, len(lines[0]) + 1)  # a read that ends exactly at the cap: more may be waiting
+    assert exact.read() == [(0, j.records()[0])] and exact.more is True
+
+
+def test_tail_refuses_a_line_longer_than_one_read_a_shorter_file_and_a_broken_chain_and_keeps_its_place(
+    tmp_path: Path,
+) -> None:
+    j = _filled(tmp_path)
+    good = j.path.read_bytes()
+    short = journal_mod.Tail(j.path, 10)
+    with pytest.raises(ledger.LedgerChainError, match="longer than one read"):
+        short.read()
+    assert (short.offset, short.line, short.prev) == (0, 0, ledger.GENESIS)
+    t = journal_mod.Tail(j.path)
+    assert len(t.read()) == 4
+    place = (t.offset, t.line, t.prev, t.more)
+    j.path.write_bytes(good + b'{"a":1}\n')  # a line that does not continue the chain
+    with pytest.raises(ledger.LedgerChainError, match="does not continue"):
+        t.read()
+    assert (t.offset, t.line, t.prev, t.more) == place
+    j.path.write_bytes(good[:-1])  # one byte shorter than what was read
+    with pytest.raises(ledger.LedgerChainError, match="shorter than"):
+        t.read()
+    assert (t.offset, t.line, t.prev, t.more) == place
+    j.path.write_bytes(good + b'{"torn":')  # a torn tail is left for the next read, never taken
+    assert t.read() == [] and (t.offset, t.line, t.prev, t.more) == place
+    j.path.write_bytes(good)
+    j.healthy = True
+    j.append(_doc(seq=4))
+    assert [n for n, _ in t.read()] == [4]
+
+
+def test_tail_reads_under_the_ledger_s_shared_lock(tmp_path: Path) -> None:
+    import fcntl
+    import threading
+
+    j = _filled(tmp_path)
+    t = journal_mod.Tail(j.path)
+    got: list[int] = []
+    with j.path.open("r+b") as writer:
+        fcntl.flock(writer, fcntl.LOCK_EX)  # a writer is in the middle of an append
+        th = threading.Thread(target=lambda: got.append(len(t.read())), daemon=True)
+        th.start()
+        th.join(0.3)
+        assert th.is_alive() and got == []  # the read waits for the line to be whole
+        fcntl.flock(writer, fcntl.LOCK_UN)
+        th.join(3)
+    assert got == [4]
+    with j.path.open("r+b") as writer:  # and it holds nothing afterwards
+        fcntl.flock(writer, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def test_try_recover_gives_each_backlogged_order_event_the_seq_of_the_line_it_is_written_as(tmp_path: Path) -> None:
+    j = _filled(tmp_path, 2)
+    good = _tear(j)
+    control = _genesis(good)
+    stale = [_doc(seq=j.seq, now=T0 + dt.timedelta(seconds=9 + i)) for i in range(3)]  # all built with one seq
+    docs = [stale[0], control, stale[1], stale[2]]
+    for d in docs:
+        with pytest.raises(JournalError):
+            j.append(d)
+    assert [d["seq"] for d in stale] == [3, 3, 3] and j.seq == 3
+    j.path.write_bytes(good)
+    assert j.try_recover() is True and j.seq == 7 and j.backlog == []
+    written = [{k: v for k, v in r.items() if k != "prev_sha256"} for r in j.records()[3:]]
+    assert written == [{**stale[0], "seq": 3}, control, {**stale[1], "seq": 5}, {**stale[2], "seq": 6}]
+    assert "seq" not in written[1]  # only an order event carries the journal's seq
+    assert j.append(_doc(seq=j.seq)) == 7
+
+
+def _genesis(data: bytes) -> dict[str, Any]:
+    import json
+
+    return {k: v for k, v in json.loads(data.split(b"\n")[0]).items() if k != "prev_sha256"}

@@ -61,6 +61,9 @@ openings, 14:45 flat on contracts expiring today).
 - [ ] The journals of execution and of the clone are initialised, both are deployed, and the clone's session job is
       enabled for today.
 - [ ] The empty-account end-of-day reconcile dry run was clean.
+- [ ] No `ORDER_EVENTS_CONFLICT` page is standing. A journal written before each backlogged event was given its own
+      seq can hold two events with one seq: the api answers the second with a 409, and the feed is held and paged
+      each day until the api's copy is put right (owner). No order, stop or position waits for it.
 - [ ] The owner has un-parked `jobs/parked/execution.yaml` (and the clone's) in quantdesk-infra and run `sudo qd-install-units`
       outside the session (it restarts Docker), so the `qd-execution-*` timers exist.
 - [ ] 09:20 ET: the `arm-window-check` job exited 0: `journalctl -u qd-execution-arm-window-check --since today`.
@@ -141,8 +144,8 @@ Then, within **60 seconds of the fill**, in this order:
 
 1. **Alpaca app, Orders:** a working **sell stop** (or stop-limit) on the same contract, quantity 1, status new or
    accepted, placed within a minute of the fill. This is the evidence; the rest only confirms it.
-2. **Console, Live page** (the snapshot is published every 60 s, so allow up to a minute more): the position shows
-   quantity 1 and the **protected at broker** badge (true only when a resting stop for the whole quantity was in the
+2. **Console, Live page** (the snapshot is published within a few seconds of the fill and of the stop resting,
+   and every 60 s besides): the position shows quantity 1 and the **protected at broker** badge (true only when a resting stop for the whole quantity was in the
    broker's open orders on the last poll).
 3. The order list shows the protective leg (client order id ending `-p0`) with broker status `new` or `accepted`.
 

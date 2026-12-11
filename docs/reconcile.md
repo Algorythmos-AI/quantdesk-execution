@@ -18,7 +18,18 @@ Inputs: the broker's positions and open orders (read fresh every poll), the outb
 
 An order with one of our client ids seen in the open-orders list is applied to its leg: a fill after ABSENT is
 booked once and the trade is protected (C1). Missing protection is not a reconcile finding: every poll's `protect()`
-re-rests a missing stop (#716) and pages `PROTECT_MISSING`.
+re-rests a missing stop (#716) and pages `PROTECT_MISSING`. A stop whose cancel a stop move asked is marked on the
+trade (`stop_move_cancel`, in the trade's file): its end is that cancel landing, not a missing stop, also when the
+cancel was taken as lost at 180 s (`STOP_CANCEL_NOT_LANDED`) and lands in the poll after. The mark goes when the stop
+rests again, when the trade closes, or when a later poll of the same process reads that stop still resting with no
+new cancel asked; a stop that ends after that is paged as missing. A process started while such a cancel is out keeps
+the mark until one of the first two.
+
+A resting stop of the wrong size is cancelled, confirmed and rested anew by the same `protect()`. When the broker
+does not take that cancel, nothing is read to confirm it and what was held for the resize goes back; the next try
+waits 5 s, then twice as long each time, 60 s at most (`STOP_RESIZE_DEFERRED`, noted once); 15 s at most while the
+stop covers fewer lots than held, which is also paged once as a warning (`STOP_UNDERSIZED`) and resolved when the stop
+reads at the right size or the trade closes. The wait starts from 5 s again whenever the stop reads at the right size.
 
 Arming requires a clean reconciliation (`RECONCILE_UNCLEAN` refuses it), a verified journal chain, no end-of-day
 block, the contracts lock, the lease and calendar coverage.
@@ -80,3 +91,11 @@ counts against the budget. An outage longer than 60 s pages `BROKER_UNREACHABLE`
 Entries are refused meanwhile (`BROKER_VIEW_STALE`); exits are accepted while the last view is under 30 s old, and
 refused `BROKER_UNREADABLE` otherwise (a re-post of that exit is run again, docs/engine-api.md); stops already
 resting at the broker protect meanwhile.
+
+A paged condition is resolved at the first poll that no longer finds it. Two that can come and go poll by poll are
+damped: `LEASE_LOST` (the renewal fails) and `BROKER_RATE_LIMITED` (the last send of an open trade's stop was refused
+for the rate limit). Each is resolved only after three polls in a row without it; when it comes back within 30 minutes
+of that resolve it is logged (`page_held`) and paged again only once it has lasted 30 s (the lease) or 60 s (the
+rate limit). A `LEASE_LOST` page whose
+lease is still not renewed when there is no arming and nothing open any more is not resolved as cleared: it is closed
+with "no longer applies". These times run on the monotonic clock and are kept in the process only.

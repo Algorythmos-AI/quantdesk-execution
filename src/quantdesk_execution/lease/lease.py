@@ -16,6 +16,7 @@ The store is behind a small protocol; the Postgres one ships, tests use a double
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import hashlib
 import os
@@ -83,8 +84,17 @@ class PostgresLeaseStore:
 
     def _c(self) -> Any:
         if self._conn is None or getattr(self._conn, "closed", True):
-            self._conn = self._connect()
-            self._conn.execute(SCHEMA_SQL)
+            c = self._connect()
+            try:
+                # E26 on every connection, before its first query: a read after a reconnect is bounded too
+                c.execute("SET statement_timeout = 2000")
+                c.execute(SCHEMA_SQL)
+            except Exception:
+                # a connection whose setup failed is not kept: the next read connects and sets it up again
+                with contextlib.suppress(Exception):
+                    c.close()
+                raise
+            self._conn = c
         return self._conn
 
     def acquire(self, account_ref: str, holder: str, ttl: dt.timedelta) -> Held | None:
@@ -116,7 +126,9 @@ class Lease:
     `assert_held` before every entry: the store must name us, with our token, unexpired.
     `assert_may_reduce` before every exit, stop and cancel: refused only when the store shows ANOTHER writer (a
     different holder or a higher token). When the store cannot be read, a gateway whose own lease has not yet run out
-    by its own clock keeps reducing risk (close-only mode, E11): entries stop, stops and exits still go out."""
+    by its own clock keeps reducing risk (close-only mode, E11): entries stop, stops and exits still go out. A
+    renewal that fails because the store cannot be reached leaves that lease as it was; one the store refuses ends
+    it at once."""
 
     def __init__(
         self,
@@ -130,18 +142,29 @@ class Lease:
         self.token: int | None = None
         self._mono = monotonic
         self._held_until = 0.0
+        self._renewed = False  # the last renewal was granted (`held`)
 
     def acquire(self) -> bool:
         started = self._mono()  # the local window starts BEFORE the round trip, less a margin (re-review B c)
+        self._renewed = False
         try:
             h = self.store.acquire(self.account_ref, self.holder, self.ttl)
-        except Exception:  # noqa: BLE001 — a store that cannot be reached holds nothing for us
-            h = None
+        except Exception:  # noqa: BLE001 — a store that cannot be reached renews nothing, and takes nothing away
+            # The lease last granted still runs by this gateway's own clock (`_held_until`: the store grants it
+            # to no one else before then), so risk reduction goes on until it has run out (`assert_may_reduce`).
+            # Entries are checked against the store itself (`assert_held`): they are off while its read fails
+            # too, and are let through when only this renewal failed and the row can be read, ours and unexpired.
+            if started >= self._held_until:
+                self.token = None  # run out: nothing is held any more
+            return False
+        # The store answered and did not grant it: the token goes at once, with no time of grace. Whether another
+        # writer has the account is then for the row to say (`assert_may_reduce`), where it can be read.
         if h is None:
             self.token = None
             return False
         self.token = h.token
         self._held_until = started + self.ttl.total_seconds() - SAFETY_MARGIN_S
+        self._renewed = True
         return True
 
     def assert_held(self) -> None:
@@ -178,6 +201,14 @@ class Lease:
             raise LeaseError("LEASE_FENCED")
         if self.token is None and self._mono() >= self._held_until:
             raise LeaseError("LEASE_NOT_HELD")
+
+    def held(self) -> bool:
+        """Held as the last renewal left it, by this gateway's own clock: no store read. The last renewal was granted
+        and has not run out. A renewal that failed shows as not held at once, even where an entry's own store check
+        (`assert_held`) can still pass. Between polls it can still say held while entries are refused (the store went
+        down, or another writer took the row): that shows at the next poll. For reports built under the gateway lock
+        (the health document)."""
+        return self._renewed and self.token is not None and self._mono() < self._held_until
 
     def ok(self) -> bool:
         try:

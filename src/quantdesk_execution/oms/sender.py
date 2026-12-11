@@ -16,10 +16,12 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
-from typing import Protocol
+from contextlib import AbstractContextManager, nullcontext
+from typing import Protocol, cast
 
 from quantdesk_execution.broker import statuses
 from quantdesk_execution.broker.base import Broker, BrokerRejected, DuplicateOrder, RateLimited, TransportError
+from quantdesk_execution.broker.budget import RESIZE_CALLS
 from quantdesk_execution.outbox.journal import JournalError
 from quantdesk_execution.outbox.resolver import Resolver
 from quantdesk_execution.outbox.store import Leg, Outbox
@@ -61,6 +63,9 @@ class Sender:
         self.confirm_polls, self.poll_s = confirm_polls, poll_s
         self.sent_times: list[float] = []
         self.gone: set[str] = set()  # broker ids read back terminal: never counted as resting again
+        self.cancel_asked: set[str] = set()  # broker ids whose cancel this process asked and was not refused
+        self.stop_owner: Callable[[str], str | None] = lambda _id: None  # the trade a resting stop protects (OMS)
+        self.cancel_asks: dict[str, int] = {}  # how many times each was asked: a new ask starts its wait again
         self._open: dict[str, BrokerOrder] = {}
         self.past_deadline: Callable[[], bool] = lambda: False  # set by the OMS: the poll's 5 s lock budget
         self._done: dict[str, BrokerOrder] = {}
@@ -87,7 +92,7 @@ class Sender:
         except BrokerRejected as e:
             # E21: a duplicate may come back under another code or wording; one lookup by id settles it
             try:
-                found = self.b.get_by_client_id(leg.cid)
+                found = self.b.get_by_client_id(leg.cid, priority=not entry)
             except TransportError:
                 found = None
             if found is not None and leg.request.same_terms(found):
@@ -116,7 +121,7 @@ class Sender:
     def _duplicate(self, leg: Leg) -> None:
         """The client order id is taken. Only an order with exactly our terms is ours (H3)."""
         try:
-            found = self.b.get_by_client_id(leg.cid)
+            found = self.b.get_by_client_id(leg.cid, priority=leg.kind != "entry")
         except TransportError:
             self.ob.unknown(leg)
             return
@@ -127,9 +132,33 @@ class Sender:
         self.page("DUPLICATE_TERMS_DIFFER")
 
     def budget_room(self, n: int) -> bool:
-        """Whether `n` more protective sends or cancels fit in this minute's budget (a broker without one: yes)."""
+        """Whether `n` more protective calls (sends, cancels, position reads and their read-backs) fit in this
+        minute's budget (a broker without one: yes)."""
         budget = getattr(self.b, "budget", None)
         return True if budget is None else bool(budget.room(n, protective=True))
+
+    def reserve(self, key: str, n: int) -> bool:
+        """Hold `n` protective calls for the trade `key` (broker/budget.py `reserve`; a broker without a budget:
+        yes)."""
+        budget = getattr(self.b, "budget", None)
+        return True if budget is None else bool(budget.reserve(key, n))
+
+    def holding(self, key: str) -> int:
+        budget = getattr(self.b, "budget", None)
+        return 0 if budget is None else int(budget.held(key))
+
+    def release(self, key: str) -> None:
+        budget = getattr(self.b, "budget", None)
+        if budget is not None:
+            budget.release(key)
+
+    def spending(self, key: str, reads_keep: int) -> AbstractContextManager[None]:
+        """The protective calls made inside are the trade `key`'s and use the calls it holds; its read-backs leave
+        it `reads_keep` of them (broker/budget.py `spending`)."""
+        budget = getattr(self.b, "budget", None)
+        if budget is None:
+            return nullcontext()
+        return cast("AbstractContextManager[None]", budget.spending(key, reads_keep))
 
     def orders_last_minute(self) -> int:
         cut = time.monotonic() - 60
@@ -138,7 +167,8 @@ class Sender:
 
     # ---- reads and cancels -------------------------------------------------------------------------------------
     def read(self, leg: Leg) -> BrokerOrder | None:
-        o = self.b.get_by_client_id(leg.cid)  # a TransportError propagates: unknown, never confirmation
+        # a TransportError propagates: unknown, never confirmation
+        o = self.b.get_by_client_id(leg.cid, priority=leg.kind != "entry")
         if o is not None and leg.request.same_terms(o):
             self.ob.evidence(leg.cid, o, "POLL")
             if statuses.is_terminal(o.status):
@@ -170,20 +200,25 @@ class Sender:
         if statuses.is_terminal(o.status):
             self.gone.add(o.id)
 
-    def view(self, broker_id: str) -> BrokerOrder | None:
-        """The order as this poll knows it: from the snapshot or the stream, else one lookup (E3)."""
+    def view(self, broker_id: str, *, priority: bool = False) -> BrokerOrder | None:
+        """The order as this poll knows it: from the snapshot or the stream, else one lookup (E3). `priority`: the
+        order is a trade's stop or sell (see `read_id`)."""
         if broker_id in self._done:
             return self._done[broker_id]
         if broker_id in self._open:
             return self._open[broker_id]
-        return self.read_id(broker_id)
+        return self.read_id(broker_id, priority=priority)
 
-    def read_id(self, broker_id: str) -> BrokerOrder | None:
-        """A fresh lookup by broker id (priority: used by protective and kill paths, and for changed orders)."""
-        o = self.b.get(broker_id)
+    def read_id(self, broker_id: str, *, priority: bool = False) -> BrokerOrder | None:
+        """A fresh lookup by broker id. A routine one unless the caller says `priority`: the protective, kill and
+        exit paths do, for their stops and sells (it may then take any free protective call but the send reserve,
+        broker/budget.py). An entry's lookups, its cancel's confirmation included, are routine."""
+        o = self.b.get(broker_id, priority=priority)
         if o is not None and statuses.is_terminal(o.status):
             self._done[o.id] = o
             self._open.pop(o.id, None)
+        elif o is not None:
+            self._open[o.id] = o  # the freshest view until the next snapshot: `view` does not look it up again
         if o is not None:
             for leg in o.legs:
                 if statuses.is_terminal(leg.status):
@@ -195,29 +230,60 @@ class Sender:
                 self.gone.add(o.id)
         return o
 
-    def cancel(self, broker_id: str) -> bool:
+    def cancel(self, broker_id: str, *, protective: bool = True) -> bool:
         """Ask for a cancel. False when the request could not be sent (the caller tries again), and when this
-        gateway does not hold the lease: one writer per account, for cancels too (H2)."""
+        gateway does not hold the lease: one writer per account, for cancels too (H2). `protective` False: an
+        entry that ran out of time or that its engine withdrew; that cancel is routine traffic (broker/budget.py)."""
         try:
             self.lease.assert_may_reduce()
         except Exception:  # noqa: BLE001 — another writer holds the account: no write
             return False
         cid = self.ob.by_broker_id.get(broker_id)
+        if protective and not self._may_cancel(broker_id):
+            return False
         if cid is not None:
             self.ob.cancel_requested(self.ob.legs[cid])
         try:
-            self.b.cancel(broker_id)
-        except (TransportError, BrokerRejected):
+            if protective:
+                self.b.cancel(broker_id)
+            else:
+                self.b.cancel(broker_id, protective=False)
+        except BrokerRejected:
+            return False  # answered and not taken (a 429 included): no cancel of ours is on its way
+        except TransportError:
+            self._asked(broker_id)  # the answer was lost: the cancel may still land
             return False
+        self._asked(broker_id)
         return True
 
-    def confirm_terminal(self, broker_id: str) -> tuple[bool, BrokerOrder | None]:
+    def _may_cancel(self, broker_id: str) -> bool:
+        """P-BUD, the last guard: the stop of an active trade, whose cancel was not asked before, is cancelled only
+        while its trade holds the cancel itself, the read that learns it landed and the stop rested again
+        (RESIZE_CALLS), whoever asks. Any other order, and a broker without a budget: yes."""
+        budget = getattr(self.b, "budget", None)
+        owner = self.stop_owner(broker_id)
+        if budget is None or owner is None or broker_id in self.cancel_asked:
+            return True
+        return int(budget.held(owner)) >= RESIZE_CALLS
+
+    def _asked(self, broker_id: str) -> None:
+        self.cancel_asked.add(broker_id)
+        self.cancel_asks[broker_id] = self.cancel_asks.get(broker_id, 0) + 1
+
+    def confirm_terminal(self, broker_id: str, *, priority: bool = False) -> tuple[bool, BrokerOrder | None]:
         """(True, order) once the broker reports a terminal status; (False, last) otherwise. A 404 or a failed read
-        is never a confirmation (C1, M4 of the earlier audit): the order may still be working."""
+        is never a confirmation (C1, M4 of the earlier audit): the order may still be working. `priority` as in
+        `read_id`."""
+        budget = getattr(self.b, "budget", None)
+        # the polls use the budget's windows only, never a call the trade holds for what comes after the cancel
+        with nullcontext() if budget is None else cast("AbstractContextManager[None]", budget.polling()):
+            return self._confirm(broker_id, priority)
+
+    def _confirm(self, broker_id: str, priority: bool) -> tuple[bool, BrokerOrder | None]:
         last: BrokerOrder | None = None
         for i in range(self.confirm_polls):
             try:
-                o = self.read_id(broker_id)
+                o = self.read_id(broker_id, priority=priority)
             except TransportError:
                 o = None
             if o is not None:

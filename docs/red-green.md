@@ -56,6 +56,17 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | M3 | `test_m3_orders_are_paged_to_the_end` | one page only (`broker/alpaca.py`) | yes | yes |
 | M3 | `test_m3_fill_activities_are_paged_to_the_end` | one page only (`broker/alpaca.py`) | yes | yes |
 | M4 | `test_m4_a_date_the_calendar_does_not_cover_refuses_entries` | coverage ignored (`risk/guard.py`) | yes | yes |
+| N | `test_n_a_failed_refetch_keeps_the_last_good_calendar_and_pages_until_a_fetch_succeeds` | a failed re-fetch replaces the held calendar with nothing (`gateway.py`) | yes | yes |
+| N | `test_n_a_failed_refetch_keeps_the_last_good_calendar_and_pages_until_a_fetch_succeeds` | a failed re-fetch is not paged (`gateway.py`) | yes | yes |
+| N | `test_n_a_kept_calendar_never_stands_in_for_a_day_it_does_not_cover` | a calendar that does not cover today answers the expiry question (`gateway.py`) | yes | yes |
+| N | `test_n_a_dne_sweep_on_a_kept_calendar_that_does_not_cover_today_is_a_failed_try` | the sweep reads a calendar that does not cover today (`gateway.py`) | yes | yes |
+| N | `test_n_no_calendar_is_invented_when_none_was_ever_fetched` | a failed first fetch is reported as a failed re-fetch (`gateway.py`) | yes | yes |
+| N | `test_n_a_failed_refetch_keeps_the_last_good_calendar_and_pages_until_a_fetch_succeeds` | a poll between two tries reports the calendar as fetched (`gateway.py`) | yes | yes |
+| N | `test_n_a_fetched_calendar_that_does_not_cover_today_is_not_paged_as_a_failed_fetch` | a poll between two tries reports a fetch that succeeded as failed (`gateway.py`) | yes | yes |
+| N | `test_n_a_fetch_that_left_today_uncovered_is_tried_again_only_after_its_wait` | the calendar is fetched again on every poll (`gateway.py`) | yes | yes |
+| N | `test_n_a_minute_of_polls_on_a_kept_calendar_fetches_once_and_refuses_no_read` | the calendar is fetched again on every poll (`gateway.py`) | yes | yes |
+| N | `test_n_a_minute_of_polls_on_a_kept_calendar_fetches_once_and_refuses_no_read` | a kept calendar is fetched again every 2 s (`gateway.py`) | yes | yes |
+| N | `test_n_a_fetch_that_left_today_uncovered_is_tried_again_only_after_its_wait` | with no calendar held the wait is the kept calendar's (`gateway.py`) | yes | yes |
 | M5 | `test_m5_the_pdt_fields_are_never_read` | a PDT field read (`broker/alpaca.py`) | yes | yes |
 | M6 | `test_m6_a_redirect_is_refused_on_reads_and_sends` | redirects followed (`broker/alpaca.py`) | yes | yes |
 | M7 | `test_m7_an_entry_priced_on_a_quote_from_before_the_open_is_refused` | pre-open quotes pass (`risk/guard.py`) | yes | yes |
@@ -81,7 +92,32 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | E3 | `test_e3_one_poll_reads_open_orders_and_positions_once_and_looks_up_nothing_unchanged` | orders and positions read twice (`gateway.py`) | yes | yes |
 | E3 | `test_e3_a_poll_whose_view_fails_still_runs_the_kill_and_protective_paths` | a failed view skips the kill (`gateway.py`) | yes | yes |
 | E4 | `test_e4_an_excess_sell_seen_on_one_read_only_is_never_cancelled` | excess on one read (`gateway.py`) | yes | yes |
-| E5 | `test_e5_an_entry_answered_429_that_was_placed_is_found_and_protected` | a 429 is a refusal (`oms/sender.py`) | yes | yes |
+| E5 | `test_e5_a_marker_left_from_before_a_restart_is_gone_after_one_poll_when_the_arm_source_has_no_arming` | a poll that leaves the gateway unarmed leaves the armed marker as it found it (`gateway.py`) | yes | yes |
+| E5 | `test_e5_a_marker_with_no_gateway_behind_it_at_all_is_gone_after_one_poll` | a poll that leaves the gateway unarmed leaves the armed marker as it found it (`gateway.py`) | yes | yes |
+| E5 | `test_e5_a_marker_left_from_before_a_restart_stays_while_the_arm_source_or_the_account_cannot_be_read` | a source that cannot be read takes away the marker of an arming that still stands (`gateway.py`) | yes | yes |
+| E5 | `test_e5_a_marker_left_from_before_a_restart_stays_when_the_pre_arm_checks_refuse_a_restore_that_still_stands` | a restore refused for a calendar that could not be read takes the marker away (`gateway.py`) | yes | yes |
+| E5 | `test_e5_a_marker_left_from_before_a_restart_stays_while_the_arm_source_or_the_account_cannot_be_read` | an account that cannot be read at the restore takes the marker away (`gateway.py`) | yes | yes |
+| E5 | `test_e5_an_unreadable_source_keeps_no_marker_for_an_arming_that_expired_or_was_disarmed` | an arming that has expired keeps the marker while the source cannot be read (`gateway.py`) | yes | yes |
+| E5 | `test_e5_an_unreadable_source_keeps_no_marker_for_an_arming_that_expired_or_was_disarmed` | an arming that was disarmed keeps the marker while the source cannot be read (`gateway.py`) | yes | yes |
+| E5 | `test_e5_a_restore_that_waits_for_the_first_reconcile_keeps_the_marker_only_for_the_journal_s_own_arming` | another arming refused for an unreconciled view keeps the marker (`gateway.py`) | yes | yes |
+| E5 | `test_e5_a_restore_that_waited_and_whose_arming_is_then_withdrawn_loses_the_marker` | an arming the source withdrew still counts as standing (`gateway.py`) | yes | yes |
+| E5 | `test_e5_a_restore_that_waited_and_whose_arming_is_then_withdrawn_loses_the_marker` | an arming the source withdrew keeps the marker on the refusal of an earlier poll (`gateway.py`) | yes | yes |
+| E5 | `test_e5_an_arming_taken_while_the_lease_store_blips_has_its_marker_at_the_next_poll` | an armed gateway whose marker is missing does not write it at the next poll (`gateway.py`) | yes | yes |
+| E5 | `test_e5_a_marker_left_from_before_a_restart_is_gone_after_one_poll_when_the_arm_record_is_invalid` | a poll that leaves the gateway unarmed leaves the armed marker as it found it (`gateway.py`) | yes | yes |
+| E5 | `test_e5_a_new_arming_the_pre_arm_checks_refuse_leaves_no_marker` | a poll that leaves the gateway unarmed leaves the armed marker as it found it (`gateway.py`) | yes | yes |
+| E5 | `test_e5_an_arming_that_ends_at_its_expiry_takes_the_marker_with_it` | a poll that leaves the gateway unarmed leaves the armed marker as it found it (`gateway.py`) | yes | yes |
+| E5 | `test_e5_a_restore_that_passes_keeps_the_marker_on_and_an_armed_gateway_keeps_it_poll_after_poll` | the marker is taken away while a restore waits for the first reconcile (`gateway.py`) | yes | yes |
+| E5 | `test_e5_a_restore_that_passes_keeps_the_marker_on_and_an_armed_gateway_keeps_it_poll_after_poll` | the marker is taken away at every poll, armed or not (`gateway.py`) | yes | yes |
+| E5 | `test_e5_a_marker_left_from_before_a_restart_stays_while_a_trade_is_open` | the marker is taken away with a trade open (`gateway.py`) | yes | yes |
+| E5 | `test_e5_a_gateway_that_disarms_with_a_trade_open_keeps_the_marker_until_the_trade_is_closed` | the marker is taken away with a trade open (`gateway.py`) | yes | yes |
+| E5 | `test_e5_an_arming_that_expires_with_a_trade_open_keeps_the_marker` | the marker is taken away with a trade open (`gateway.py`) | yes | yes |
+| E5 | `test_e5_a_gateway_that_does_not_hold_the_lease_never_takes_the_marker_away` | a gateway without the lease takes the marker away (`gateway.py`) | yes | yes |
+| E5 | `test_e5_a_gateway_on_a_read_only_journal_never_takes_the_marker_away` | a gateway on a read-only journal takes the marker away (`gateway.py`) | yes | yes |
+| E5 | `test_e5_a_second_gateway_that_disarms_never_takes_the_serving_one_s_marker` | the marker writer has no guard of its own (`gateway.py`) | yes | yes |
+| E5 | `test_e5_the_gateway_that_holds_the_lease_takes_the_marker_away_when_it_disarms` | the marker writer never writes or removes (`gateway.py`) | yes | yes |
+| E5 | `test_e5_an_armed_gateway_whose_marker_is_missing_writes_it_again_and_does_not_rewrite_one_that_is_there` | an armed gateway does not write a missing marker again (`gateway.py`) | yes | yes |
+| E5 | `test_e5_an_armed_gateway_whose_marker_is_missing_writes_it_again_and_does_not_rewrite_one_that_is_there` | an armed gateway rewrites its marker at every poll (`gateway.py`) | yes | yes |
+| E5 | `test_e5_a_restore_with_the_session_s_disarm_leaves_no_marker` | an arming restored with its disarms writes the marker (`gateway.py`) | yes | yes |
 | E6 | `test_e6_a_flatten_without_market_data_pages_at_once_and_closes_on_the_broker_mark_after_5_minutes` | the deferral has no bound (`oms/manager.py`) | yes | yes |
 | E6 | `test_e6_a_positive_halt_is_waited_out_whatever_the_time` | a halt is sold into (`oms/manager.py`) | yes | yes |
 | E7 | `test_e7_the_opening_minute_guard_is_wired_in_every_gateway` | the guard not wired (`gateway.py`) | yes | yes |
@@ -104,14 +140,23 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | G12 | `test_g12_a_restored_arming_is_checked_again` | a restore skips the checks (`gateway.py`) | yes | yes |
 | G13 | `test_g13_an_exit_never_sells_more_than_the_account_holds` | no shortfall check (`oms/manager.py`) | yes | yes |
 | G15 | `test_g15_a_contract_mismatch_disarms` | a mismatch never disarms (`gateway.py`) | yes | yes |
+| L1 | `test_l1_a_minute_of_polls_fits_the_routine_read_pool_stream_up_or_down` | the stream-down wait is 1 s (`__main__.py`) | yes | yes |
+| L1 | `test_l1_the_stream_down_wait_is_never_shorter_than_the_stream_up_wait` | the stream-down wait is 1 s (`__main__.py`) | yes | yes |
+| L1 | `test_l1_a_minute_of_the_serve_loop_waits_the_poll_wait_after_every_poll_and_no_read_is_refused` | the serve loop waits 1 s with the stream down, whatever the constant says (`__main__.py`) | yes | yes |
+| L1 | `test_l1_a_minute_of_the_serve_loop_waits_the_poll_wait_after_every_poll_and_no_read_is_refused` | the serve loop does not wait between polls (`__main__.py`) | yes | yes |
+| L1 | `test_l1_the_serve_loop_waits_on_stop_itself_so_one_poll_runs_before_a_stop_half_a_second_later` | the default wait returns at once (`__main__.py`) | yes | yes |
+| L1 | `test_l1_serve_starts_the_loop_with_its_own_wait_and_the_poll_writes_health` | serve gives the loop a wait that does not end when stop is set (`__main__.py`) | yes | yes |
+| L1 | `test_l1_serve_starts_the_loop_with_its_own_wait_and_the_poll_writes_health` | serve gives the loop a wait of its own length (`__main__.py`) | yes | yes |
+| L1 | `test_l1_serve_starts_the_loop_with_its_own_wait_and_the_poll_writes_health` | serve tells the loop the stream is always up (`__main__.py`) | yes | yes |
+| L1 | `test_l1_serve_starts_the_loop_with_its_own_wait_and_the_poll_writes_health` | serve's poll writes health without polling (`__main__.py`) | yes | yes |
+| L1 | `test_l1_the_serve_loop_ticks_first_and_then_once_a_minute_and_outlives_a_failing_poll` | the once-a-minute work runs every ten minutes (`__main__.py`) | yes | yes |
+| L1 | `test_l1_the_serve_loop_ticks_first_and_then_once_a_minute_and_outlives_a_failing_poll` | a failing poll ends the loop (`__main__.py`) | yes | yes |
 | A1 | `test_a1_an_exit_intent_shows_its_own_legs_and_fills` | legs filed under the entry only (`gateway.py`) | yes | yes |
 | A1 | `test_a1_the_entry_record_names_its_protective_stop` | the OTO stop unlisted (`gateway.py`) | yes | yes |
 | A2 | `test_a2_a_refused_intent_reposted_is_refused_again_with_the_same_reason` | a refused re-post is a duplicate (`gateway.py`) | yes | yes |
 | A3 | `test_a3_protect_at_an_unchanged_level_is_already_protected` | an unchanged protect refused (`gateway.py`) | yes | yes |
 | A4 | `test_a4_an_exit_with_reason_dne_expiry_sends_do_not_exercise` | DNE_EXPIRY ignored (`gateway.py`) | yes | yes |
 | A5 | `test_a5_kill_state_is_an_integer` | kill_state null (`gateway.py`) | yes | yes |
-| E5 | `test_e5_an_entry_refused_403_but_placed_is_resolved_by_id_and_the_engine_hears_503_until_known` | a 403 entry is final (`oms/sender.py`) | yes | yes |
-| E5 | `test_e5_a_lookup_that_finds_other_terms_is_not_evidence` | other terms taken as ours (`oms/sender.py`) | yes | yes |
 | B-b | `test_bb_no_market_order_while_the_halt_state_is_only_unknown` | unknown halt treated as trading (`oms/manager.py`) | yes | yes |
 | B-b | `test_bb_repeated_sell_refusals_page_once_and_stop` | refusals loop (`oms/manager.py`) | yes | yes |
 | B-c | `test_bc_the_close_only_window_ends_10_s_before_the_row_can_be_taken` | no margin (`lease/lease.py`) | yes | yes |
@@ -167,6 +212,162 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | SLO | `test_slo_a_session_with_fills_publishes_non_null_slos_and_an_untouched_engine_stays_null` | the broker's answer is never timed (`outbox/store.py`) | yes | yes |
 | SLO | `test_slo_a_session_with_fills_publishes_non_null_slos_and_an_untouched_engine_stays_null` | the entry's quote age is not kept (`gateway.py`) | yes | yes |
 | SLO | `test_slo_the_ack_time_survives_a_restart` | the ack time is lost on a restart (`outbox/store.py`) | yes | yes |
+| O2 | `test_o2_an_order_event_triggers_a_publish_within_a_second` | a grown journal publishes nothing (`jobs.py`) | yes | yes |
+| O2 | `test_o2_each_order_step_grows_the_journal_the_publisher_watches` | a written record does not grow the journal's length (`outbox/journal.py`) | yes | yes |
+| O2 | `test_o2_a_burst_of_events_is_a_bounded_number_of_publishes_and_the_last_event_is_covered` | no wait after a publish (`jobs.py`) | yes | yes |
+| O2 | `test_o2_the_wait_after_a_publish_is_a_second_per_signed_send` | the wait ignores how many sends the publish made (`jobs.py`) | yes | yes |
+| O2 | `test_o2_publish_counts_its_sends_and_marks_events_only_when_the_api_took_them` | events are marked published whatever the api answered (`jobs.py`) | yes | yes |
+| O2 | `test_o2_no_send_and_no_journal_read_happens_under_the_gateway_lock` | the journal is read under the gateway lock (`jobs.py`) | yes | yes |
+| O2 | `test_o2_no_send_and_no_journal_read_happens_under_the_gateway_lock` | the snapshot is sent under the gateway lock (`jobs.py`) | yes | yes |
+| O2 | `test_o2_no_send_and_no_journal_read_happens_under_the_gateway_lock` | the snapshot and the health document are built without the gateway lock (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_hung_api_never_delays_a_submit_or_a_poll_and_holds_one_thread` | a second publish waits behind the one in flight (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_hung_api_never_delays_a_submit_or_a_poll_and_holds_one_thread` | the sends are made under the gateway lock (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_failed_publish_is_not_retried_in_a_loop` | the journal length is never remembered (`jobs.py`) | yes | yes |
+| O2 | `test_o2_an_order_step_while_the_journal_is_down_still_triggers_a_publish` | the journal's backlog is not watched (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_publish_that_raises_never_ends_the_publisher` | an error in a publish ends the thread (`jobs.py`) | yes | yes |
+| O2 | `test_o2_shutdown_ends_the_thread_and_a_publish_stuck_in_the_api_is_only_a_daemon_thread` | the thread ignores the stop (`jobs.py`) | yes | yes |
+| O2 | `test_o2_the_serve_loop_s_first_tick_starts_the_watcher_and_an_event_is_published_with_no_further_tick` | the tick does not start the watching thread (`jobs.py`) | yes | yes |
+| O2 | `test_o2_the_serve_loop_s_first_tick_starts_the_watcher_and_an_event_is_published_with_no_further_tick` | the tick makes no publish (`jobs.py`) | yes | yes |
+| O2 | `test_o2_the_tick_pings_only_while_the_journal_is_healthy_and_does_nothing_after_the_stop` | the off-host ping goes out with the journal down (`jobs.py`) | yes | yes |
+| O2 | `test_o2_the_tick_pings_only_while_the_journal_is_healthy_and_does_nothing_after_the_stop` | a tick after the stop starts threads (`jobs.py`) | yes | yes |
+| O2 | `test_o2_1200_pending_order_events_all_reach_the_api_in_one_publish_and_a_fresh_one_right_after` | a full batch is not followed by the next (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_drain_stops_at_a_failed_send_at_the_stop_and_waits_a_send_s_spacing_between_batches` | no spacing between the batches of a drain (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_drain_stops_at_a_failed_send_at_the_stop_and_waits_a_send_s_spacing_between_batches` | a drain goes on after the stop (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_tick_that_falls_in_a_drain_makes_the_drain_s_next_step_a_whole_publish` | a tick skipped by a drain is forgotten (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_drain_stops_at_a_failed_send_at_the_stop_and_waits_a_send_s_spacing_between_batches` | the stop is not known to the publisher (`jobs.py`) | yes | yes |
+| O2 | `test_o2_publish_events_says_more_only_for_a_full_batch_the_api_took` | a short batch is followed by another send (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_journal_that_cannot_be_read_still_lets_the_snapshot_and_the_health_document_out` | the journal is read before the snapshot and the health document are sent (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_journal_that_cannot_be_read_still_lets_the_snapshot_and_the_health_document_out` | a journal that cannot be read counts as a good publish (`jobs.py`) | yes | yes |
+| O2 | `test_o2_an_event_seen_while_a_publish_is_in_flight_is_published_when_that_one_ends` | an event is marked seen though its publish did not run (`jobs.py`) | yes | yes |
+| O2 | `test_o2_failed_and_skipped_publishes_and_a_dead_watcher_leave_a_log_line_and_a_count` | a failing publish leaves no log line (`jobs.py`) | yes | yes |
+| O2 | `test_o2_failed_and_skipped_publishes_and_a_dead_watcher_leave_a_log_line_and_a_count` | a skipped tick is not counted (`jobs.py`) | yes | yes |
+| O2 | `test_o2_failed_and_skipped_publishes_and_a_dead_watcher_leave_a_log_line_and_a_count` | an ended watching thread is not started again (`jobs.py`) | yes | yes |
+| O2 | `test_o2_an_error_in_the_watcher_s_own_loop_is_logged_and_the_watcher_goes_on` | an error in the watching loop ends the thread (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_tick_that_falls_in_the_last_step_of_a_drain_gets_one_whole_publish_after_it` | a tick in the last step of a drain is lost (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_tick_that_falls_in_the_last_step_of_a_drain_gets_one_whole_publish_after_it` | the catch-up publish does not wait a second per send just made (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_tick_at_the_very_end_of_a_flight_is_noted_before_the_release_or_runs_itself` | a tick is noted without the lock the release is made under (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_conflict_on_order_events_is_never_counted_as_delivered_and_is_paged_and_held` | a 409 on order events is counted as delivered (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_conflict_on_order_events_is_never_counted_as_delivered_and_is_paged_and_held` | a 409 on order events is a plain failed send: no page, no narrowing (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_conflict_on_order_events_is_never_counted_as_delivered_and_is_paged_and_held` | a conflict is passed over like an invalid event (`jobs.py`) | yes | yes |
+| O2 | `test_o2_an_order_event_the_api_calls_invalid_is_passed_over_alone_after_three_refusals_and_paged` | a refused batch is not narrowed (`jobs.py`) | yes | yes |
+| O2 | `test_o2_an_order_event_the_api_calls_invalid_is_passed_over_alone_after_three_refusals_and_paged` | an invalid event is never passed over (`jobs.py`) | yes | yes |
+| O2 | `test_o2_an_order_event_the_api_calls_invalid_is_passed_over_alone_after_three_refusals_and_paged` | an invalid event is passed over at its first refusal (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_refusal_that_is_not_about_the_event_itself_is_never_passed_over` | any 422 is passed over (`jobs.py`) | yes | yes |
+| O2 | `test_o2_an_event_ahead_of_the_api_s_clock_is_set_aside_paged_and_sent_again_until_taken` | an event ahead of the api's clock is not set aside (`jobs.py`) | yes | yes |
+| O2 | `test_o2_an_event_ahead_of_the_api_s_clock_is_set_aside_paged_and_sent_again_until_taken` | an event set aside is never sent again (`jobs.py`) | yes | yes |
+| O2 | `test_o2_an_event_set_aside_that_is_then_refused_for_another_reason_is_held_and_paged_never_dropped` | an event set aside and refused for another reason is neither paged nor logged (`jobs.py`) | yes | yes |
+| O2 | `test_o2_with_the_set_aside_full_an_event_ahead_of_the_clock_is_held_and_paged` | the set-aside has no limit (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_publish_that_cannot_have_the_gateway_lock_in_half_a_second_skips_the_beat` | the publish waits for the gateway lock as long as it takes (`jobs.py`) | yes | yes |
+| O2 | `test_o2_after_a_refusal_the_batch_grows_back_as_batches_are_taken` | a batch taken after a refusal brings back the full size at once (`jobs.py`) | yes | yes |
+| O2 | `test_o2_the_api_client_reports_a_409_and_a_422_on_order_events_and_still_counts_a_409_on_a_snapshot` | the client reports a 409 on order events as taken (`api_client.py`) | yes | yes |
+| O2 | `test_o2_the_health_document_reads_no_lease_store` | the health document reads the lease store under the lock (`gateway.py`) | yes | yes |
+| O2 | `test_o2_the_lease_is_held_up_to_the_end_of_its_local_window_and_not_after` | a lease is held a second past its local window (`lease/lease.py`) | yes | yes |
+| O2 | `test_o2_a_lease_taken_by_another_writer_shows_not_held_once_a_store_check_or_a_poll_finds_it` | a lease is held by the clock alone, whatever the store said (`lease/lease.py`) | yes | yes |
+| O2 | `test_o2_the_health_document_shows_a_lease_run_out_by_its_own_clock_as_not_held` | a lease is held while a token is, however long ago it was renewed (`lease/lease.py`) | yes | yes |
+| O2 | `test_o2_the_health_document_shows_the_lease_not_held_once_a_renewal_fails_and_held_again_after_one_is_granted` | a lease whose renewal failed is still held in the health document (`lease/lease.py`) | yes | yes |
+| O2 | `test_o2_a_lease_read_on_a_new_connection_carries_the_statement_timeout` | a new connection runs its first lease read with no statement timeout (`lease/lease.py`) | yes | yes |
+| O2 | `test_o2_a_lease_read_on_a_new_connection_carries_the_statement_timeout` | the statement timeout is set after the schema query (`lease/lease.py`) | yes | yes |
+| O2 | `test_o2_a_connection_whose_setup_failed_is_not_kept` | a connection is kept before its setup has succeeded (`lease/lease.py`) | yes | yes |
+| O2 | `test_o2_a_held_page_is_only_logged_even_with_a_pager` | a held page is fired (`runtime.py`) | yes | yes |
+| O2 | `test_o2_the_feed_pages_go_out_at_four_between_the_warnings_and_every_other_page` | a feed page goes out at priority 5 (`gateway.py`) | yes | yes |
+| O2 | `test_o2_a_beat_skipped_for_a_busy_lock_is_run_again_within_a_second_for_an_event_and_for_a_tick` | an owed beat waits out the debounce before it is run again (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_beat_skipped_for_a_busy_lock_is_run_again_within_a_second_for_an_event_and_for_a_tick` | a beat skipped for a busy lock is not owed (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_beat_skipped_for_a_busy_lock_is_run_again_within_a_second_for_an_event_and_for_a_tick` | an owed beat is not run until the journal grows (`jobs.py`) | yes | yes |
+| O2 | `test_o2_the_publish_reads_only_the_journal_s_new_lines_and_does_not_open_it_when_it_has_not_grown` | the journal file is opened at every publish (`gateway.py`) | yes | yes |
+| O2 | `test_o2_the_publish_reads_only_the_journal_s_new_lines_and_does_not_open_it_when_it_has_not_grown` | every read starts at the journal's first byte again (`outbox/journal.py`) | yes | yes |
+| O2 | `test_o2_a_drain_in_many_batches_reads_the_journal_once` | each batch of a drain reads the journal file (`gateway.py`) | yes | yes |
+| O2 | `test_o2_after_a_restart_the_journal_is_read_in_parts_no_longer_than_the_cap` | the first read after a restart goes on to the end of the file (`gateway.py`) | yes | yes |
+| O2 | `test_o2_after_a_restart_the_journal_is_read_in_parts_no_longer_than_the_cap` | a read has no cap (`outbox/journal.py`) | yes | yes |
+| O2 | `test_o2_order_events_that_share_one_seq_in_the_journal_are_each_sent_and_none_is_passed_by_the_mark` | an event is marked published by its seq (`gateway.py`) | yes | yes |
+| O2 | `test_o2_the_order_events_of_a_journal_outage_reach_the_api_each_under_its_own_key` | a backlogged order event is written with the seq it was built with (`outbox/journal.py`) | yes | yes |
+| O2 | `test_try_recover_gives_each_backlogged_order_event_the_seq_of_the_line_it_is_written_as` | a backlogged order event is written with the seq it was built with (`outbox/journal.py`) | yes | yes |
+| O2 | `test_try_recover_gives_each_backlogged_order_event_the_seq_of_the_line_it_is_written_as` | every backlogged record is given a seq (`outbox/journal.py`) | yes | yes |
+| O2 | `test_o2_a_journal_whose_new_part_breaks_the_chain_stops_the_feed_and_not_the_heartbeat` | the chain of the new lines is not checked (`outbox/journal.py`) | yes | yes |
+| O2 | `test_chained_refuses_a_part_that_starts_after_another_line_or_has_a_line_cut_out` | the chain of the new lines is not checked (`outbox/journal.py`) | yes | yes |
+| O2 | `test_tail_refuses_a_line_longer_than_one_read_a_shorter_file_and_a_broken_chain_and_keeps_its_place` | a journal shorter than what was read is read on (`outbox/journal.py`) | yes | yes |
+| O2 | `test_tail_reads_under_the_ledger_s_shared_lock` | the journal is read without the ledger's lock (`outbox/journal.py`) | yes | yes |
+| O2 | `test_o2_an_event_set_aside_and_refused_goes_behind_the_others_set_aside` | an event set aside and refused keeps the others waiting behind it (`jobs.py`) | yes | yes |
+| O2 | `test_o2_an_event_set_aside_that_is_then_refused_for_another_reason_is_held_and_paged_never_dropped` | an event set aside and refused for another reason is dropped (`jobs.py`) | yes | yes |
+| O2 | `test_o2_when_the_api_calls_every_order_event_invalid_none_is_passed_over` | an invalid event is passed over though the api did not take the one after it (`jobs.py`) | yes | yes |
+| O2 | `test_o2_an_invalid_order_event_with_none_after_it_is_held_until_a_later_one_is_taken` | an invalid event with none after it is passed over (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_batch_the_api_calls_too_large_is_halved_without_a_page` | a 413 on order events is a plain failed send: the batch is not made smaller (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_batch_the_api_calls_too_large_is_halved_without_a_page` | a batch too large is paged at once (`jobs.py`) | yes | yes |
+| O2 | `test_o2_an_api_that_refuses_the_key_is_paged_at_once` | a 401 and a 403 are paged only after the hold time (`jobs.py`) | yes | yes |
+| O2 | `test_o2_order_events_held_for_ten_minutes_are_paged` | a 503, which an api that is restarting answers for a moment, is paged at once (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_journal_the_feed_cannot_read_is_paged_at_once_and_again_as_undelivered_after_ten_minutes` | a journal the feed cannot read is not paged, and its wait never starts (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_journal_the_feed_cannot_read_is_paged_at_once_and_again_as_undelivered_after_ten_minutes` | a journal the feed cannot read is paged, and the wait of its events is not counted (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_journal_the_feed_cannot_read_is_paged_at_once_and_again_as_undelivered_after_ten_minutes` | a journal the feed cannot read is logged at every publish (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_journal_the_feed_cannot_read_is_paged_at_once_and_again_as_undelivered_after_ten_minutes` | the page for a journal the feed cannot read goes out at the priority that can turn entries off (`gateway.py`) | yes | yes |
+| O2 | `test_o2_a_first_read_of_the_journal_s_length_that_fails_does_not_end_the_watcher` | the watcher's first read is made outside any try: a raise there ends the watching thread (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_first_read_of_the_journal_s_length_that_fails_does_not_end_the_watcher` | after a first read that failed the first good read is taken as nothing new (`jobs.py`) | yes | yes |
+| O2 | `test_o2_marking_events_published_does_not_take_the_gateway_lock` | the events of a batch taken are marked under the gateway lock (`jobs.py`) | yes | yes |
+| O2 | `test_o2_marking_events_published_does_not_take_the_gateway_lock` | an event set aside is marked under the gateway lock (`jobs.py`) | yes | yes |
+| O2 | `test_o2_marking_events_published_does_not_take_the_gateway_lock` | an event passed over and the one after it are marked under the gateway lock (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_journal_that_turns_unreadable_is_logged_each_time_and_its_wait_starts_even_when_the_page_fails` | the wait of an unreadable journal starts only after its page was sent (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_journal_that_turns_unreadable_is_logged_each_time_and_its_wait_starts_even_when_the_page_fails` | a journal that turns unreadable a second time is not logged again (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_journal_that_turns_unreadable_is_logged_each_time_and_its_wait_starts_even_when_the_page_fails` | a journal that turns unreadable while events already wait is not logged (`jobs.py`) | yes | yes |
+| O2 | `test_o2_order_events_held_for_ten_minutes_are_paged` | order events held for any length of time are not paged (`jobs.py`) | yes | yes |
+| O2 | `test_o2_order_events_held_for_ten_minutes_are_paged` | the hold is counted from the first hold ever, not from the last batch taken (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_busy_gateway_lock_is_logged_when_it_becomes_busy_and_when_it_clears` | a busy lock is logged at every beat (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_busy_gateway_lock_is_logged_when_it_becomes_busy_and_when_it_clears` | the lock clearing is not logged (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_lost_page_still_turns_entries_off_when_another_page_was_fired_after_it` | the loss of a page handed to a page or a resolve is only logged (`runtime.py`) | yes | yes |
+| O2 | `test_o2_a_post_to_the_api_is_the_canonical_body_signed_as_sent_at_the_document_s_path` | the signature is not over the bytes sent (`api_client.py`) | yes | yes |
+| O2 | `test_o2_a_post_to_the_api_is_the_canonical_body_signed_as_sent_at_the_document_s_path` | the body is not sent in its canonical form (`api_client.py`) | yes | yes |
+| O2 | `test_o2_a_post_to_the_api_is_the_canonical_body_signed_as_sent_at_the_document_s_path` | a send that gets no answer raises (`api_client.py`) | yes | yes |
+| O2 | `test_o2_the_serve_loop_s_publisher_is_wired_to_this_gateway_api_version_and_log_with_the_live_waits` | the publish does not carry the service's version (`jobs.py`) | yes | yes |
+| O2 | `test_o2_the_serve_loop_s_publisher_is_wired_to_this_gateway_api_version_and_log_with_the_live_waits` | the publish does not log (`jobs.py`) | yes | yes |
+| O2 | `test_o2_the_serve_loop_s_publisher_is_wired_to_this_gateway_api_version_and_log_with_the_live_waits` | the drain does not log (`jobs.py`) | yes | yes |
+| O2 | `test_o2_the_serve_loop_s_publisher_is_wired_to_this_gateway_api_version_and_log_with_the_live_waits` | the drain is a whole publish (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_tick_starts_the_watcher_once_counts_a_restart_only_for_an_ended_one_and_publishes_as_the_tick` | a restart of the watching thread is not counted (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_tick_starts_the_watcher_once_counts_a_restart_only_for_an_ended_one_and_publishes_as_the_tick` | the first start of the watching thread is counted as a restart (`jobs.py`) | yes | yes |
+| O2 | `test_o2_a_tick_starts_the_watcher_once_counts_a_restart_only_for_an_ended_one_and_publishes_as_the_tick` | a tick after the stop starts threads (`jobs.py`) | yes | yes |
+| O2 | `test_o2_pages_say_a_lapsed_end_and_a_held_page_and_send_warnings_at_three_feed_pages_at_four` | the feed pages go out at the urgent priority (`runtime.py`) | yes | yes |
+| O2 | `test_o2_pages_say_a_lapsed_end_and_a_held_page_and_send_warnings_at_three_feed_pages_at_four` | a page that no longer applies is resolved as cleared (`runtime.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_cancelled_for_an_exit_is_always_followed_by_a_sell_or_by_the_stop_again` | a stop is cancelled for an exit with nothing held for what follows (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_close_holds_its_tail_before_the_cancel_and_gives_back_what_it_did_not_use` | an exit's calls are not the trade's own: what it holds is never used (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_reserve_is_all_or_nothing_is_debited_at_once_and_tops_up_to_the_number_asked` | a held call takes no room in its window (`broker/budget.py`) | yes | yes |
+| P-BUD | `test_pbud_a_held_call_stays_held_with_no_time_limit_and_is_counted_as_a_call_when_it_is_used` | the windows give out the room that trades hold (`broker/budget.py`) | yes | yes |
+| P-BUD | `test_pbud_a_held_call_stays_held_with_no_time_limit_and_is_counted_as_a_call_when_it_is_used` | a held call that is used is counted nowhere (`broker/budget.py`) | yes | yes |
+| P-BUD | `test_pbud_a_held_call_stays_held_with_no_time_limit_and_is_counted_as_a_call_when_it_is_used` | a held call that is used still takes held room (`broker/budget.py`) | yes | yes |
+| P-BUD | `test_pbud_a_held_call_stays_held_with_no_time_limit_and_is_counted_as_a_call_when_it_is_used` | what is given back still takes room (`broker/budget.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_of_the_wrong_size_is_kept_when_its_cancel_and_the_new_stop_cannot_be_held` | a stop of the wrong size is cancelled with nothing held for the new one (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_partial_exit_under_a_slow_cancel_and_full_windows_never_leaves_lots_without_a_stop_or_its_calls` | what the trade holds is given back while its stop's cancel may still land (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_whose_cancel_was_asked_keeps_the_trade_s_calls_until_the_cancel_is_taken_as_lost` | what the trade holds is given back while its stop's cancel may still land (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_what_a_trade_still_holds_goes_back_once_every_lot_is_under_a_stop_it_never_asked_to_cancel` | what a trade holds is kept after every lot is under its stop (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_partial_exit_under_a_slow_cancel_and_full_windows_never_leaves_lots_without_a_stop_or_its_calls` | a remainder's stop being cancelled is cancelled again, or noted as deferred, at every poll (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_partial_goes_on_only_while_the_trade_holds_all_that_follows_and_else_the_whole_stop_goes_back` | a partial goes on without the calls that put every lot back under one stop (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_partial_exit_under_a_slow_cancel_and_full_windows_never_leaves_lots_without_a_stop_or_its_calls` | a partial goes on without the calls that put every lot back under one stop (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_the_protective_paths_ask_for_priority_lookups_and_the_routine_ones_do_not` | an order just read is looked up again in the same poll (`oms/sender.py`) | yes | yes |
+| P-BUD | `test_pbud_a_partial_exit_under_a_slow_cancel_and_full_windows_never_leaves_lots_without_a_stop_or_its_calls[True-40]` | a stop this gateway cancelled is counted as missing, and after four the position is given up (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_partial_exit_under_a_slow_cancel_and_full_windows_never_leaves_lots_without_a_stop_or_its_calls[True-58]` | the read-back of a stop that still rests eats into the three calls a resize needs (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_partial_exit_under_a_slow_cancel_and_full_windows_never_leaves_lots_without_a_stop_or_its_calls[True-60]` | an exit asked again reads out of the calls held for putting every lot back under one stop (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_whose_cancel_was_asked_keeps_the_trade_s_calls_until_the_cancel_is_taken_as_lost` | a cancel that never lands keeps the trade's held calls until the trade closes (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_three_trades_whose_cancels_never_land_give_their_held_calls_back` | three cancels that never land keep nine calls out of the windows (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_whose_cancel_was_asked_keeps_the_trade_s_calls_until_the_cancel_is_taken_as_lost` | a cancel is taken as lost on the snapshot, with no fresh read of the stop (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_whose_cancel_was_asked_keeps_the_trade_s_calls_until_the_cancel_is_taken_as_lost` | a cancel is taken as lost before its time (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_cancel_asked_again_starts_its_wait_again_and_a_failed_fresh_read_gives_nothing_back` | a cancel asked again does not start its wait again (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_cancel_asked_again_starts_its_wait_again_and_a_failed_fresh_read_gives_nothing_back` | a fresh read that fails counts as the stop still resting (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_cancel_asked_again_starts_its_wait_again_and_a_failed_fresh_read_gives_nothing_back` | a second ask of the same cancel is not counted (`oms/sender.py`) | yes | yes |
+| P-BUD | `test_pbud_three_partials_at_once_with_cancels_landing_forty_seconds_apart_keep_the_read_and_the_stop_held` | a cancel asked again takes the call held for the read that learns the cancel landed (`broker/budget.py`) | yes | yes |
+| P-BUD | `test_pbud_only_the_trade_s_own_calls_use_what_it_holds_and_each_kind_leaves_what_comes_after_it` | a cancel leaves only the stop's call (`broker/budget.py`) | yes | yes |
+| P-BUD | `test_pbud_a_cancel_is_remembered_as_asked_unless_it_was_not_sent_or_the_broker_refused_it` | a cancel the broker took is not remembered (`oms/sender.py`) | yes | yes |
+| P-BUD | `test_pbud_a_cancel_is_remembered_as_asked_unless_it_was_not_sent_or_the_broker_refused_it` | a cancel whose answer was lost is not remembered (`oms/sender.py`) | yes | yes |
+| P-BUD | `test_pbud_a_cancel_is_remembered_as_asked_unless_it_was_not_sent_or_the_broker_refused_it` | a cancel the broker refused is remembered as asked (`oms/sender.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_cancelled_for_an_exit_is_always_followed_by_a_sell_or_by_the_stop_again` | a read or a cancel may take the stop's held call (`broker/budget.py`) | yes | yes |
+| P-BUD | `test_pbud_a_partial_exit_whose_sell_is_refused_ends_with_every_lot_under_a_stop` | a cancel's confirmation is read out of the calls the trade holds (`oms/sender.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_cancelled_for_an_exit_is_always_followed_by_a_sell_or_by_the_stop_again` | the stop's own upkeep cannot read its stop out of a held call (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_of_the_wrong_size_is_kept_when_its_cancel_and_the_new_stop_cannot_be_held` | a stop rested again leaves the trade's unused calls held (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_one_close_is_five_protective_calls_and_its_read_backs_and_the_exit_asks_for_room_first` | a closed trade keeps the calls it held (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_partial_exit_whose_sell_is_refused_ends_with_every_lot_under_a_stop` | a partial holds no more than a whole close (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_entries_that_run_out_of_time_leave_the_next_exit_its_room` | an entry's cancel at its TTL is a protective call (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_the_protective_paths_ask_for_priority_lookups_and_the_routine_ones_do_not` | a lookup is a protective path's own unless its caller says otherwise (`oms/sender.py`) | yes | yes |
+| P-BUD | `test_pbud_entries_that_run_out_of_time_leave_the_next_exit_its_room` | an entry's cancel borrows below the floor (`broker/budget.py`) | yes | yes |
+| P-BUD | `test_pbud_an_engine_s_cancel_of_its_entry_is_routine_traffic_and_a_kill_s_is_protective` | an engine's cancel of its entry is a protective call (`gateway.py`) | yes | yes |
+| P-BUD | `test_pbud_protect_reads_a_stop_that_left_the_open_orders_and_rests_it_again_with_the_routine_window_full` | protect reads its stop as a routine lookup (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_protect_reads_a_stop_that_left_the_open_orders_and_rests_it_again_with_the_routine_window_full` | a sell leg that left the list is read as a routine lookup (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_reserve_is_all_or_nothing_is_debited_at_once_and_tops_up_to_the_number_asked` | a reserve that does not fit holds what does (`broker/budget.py`) | yes | yes |
+| P-BUD | `test_pbud_the_adapter_counts_each_call_in_its_window` | a stop's send is counted as a sell's (`broker/alpaca.py`) | yes | yes |
+| P-BUD | `test_pbud_an_entry_s_cancel_is_routine_traffic_that_a_cool_down_does_not_hold_back` | an entry's cancel uses the protective window first (`broker/budget.py`) | yes | yes |
 | CANARY | `test_canary_arming_values_accept_the_one_contract_entry` | one symbol may hold less than half of max gross (`risk/limits.py`) | yes | yes |
 | MARGIN | `test_margin_deficit_reserves_working_entries_so_two_back_to_back_entries_cannot_both_pass` | working entries are not reserved (`gateway.py`) | yes | yes |
 | MARGIN | `test_margin_deficit_never_blocks_an_exit` | an exit is refused as if margin-checked (`oms/manager.py`) | yes | yes |
@@ -204,12 +405,21 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | F5 | `test_f5_an_entry_is_refused_once_the_account_facts_change` | an entry ignores the account facts (`risk/guard.py`) | yes | yes |
 | F5 | `test_f5_account_facts_are_parsed_by_their_alpaca_names_and_missing_ones_stay_none` | a missing shorting flag reads as off (`broker/alpaca.py`) | yes | yes |
 | F5 | `test_f5_readiness_names_the_account_facts_mismatch` | readiness ignores the account facts (`jobs.py`) | yes | yes |
+| O1 | `test_o1_an_option_entry_whose_stop_is_not_below_its_limit_is_refused_and_nothing_is_sent` | an option stop at or above the entry limit passes (`risk/guard.py`) | yes | yes |
+| O1 | `test_o1_an_option_entry_stop_at_or_above_the_entry_limit_is_refused` | the stop and the limit are compared as asked, not as sent (`risk/guard.py`) | yes | yes |
+| O1 | `test_o1_an_option_entry_with_no_stop_is_refused_with_one_code` | an absent stop is also measured against the limit (`risk/guard.py`) | yes | yes |
+| O1 | `test_o1_an_option_entry_whose_stop_limit_is_above_its_stop_is_refused_and_nothing_is_sent` | an option stop limit above its stop passes (`risk/guard.py`) | yes | yes |
+| O1 | `test_o1_an_option_entry_whose_stop_limit_is_above_its_stop_is_refused_and_nothing_is_sent` | the entry guard is never shown the stop limit (`gateway.py`) | yes | yes |
+| O1 | `test_o1_an_option_entry_stop_limit_above_its_stop_or_not_a_price_is_refused` | the stop limit and the stop are compared as asked, not as sent (`risk/guard.py`) | yes | yes |
+| O1 | `test_o1_an_option_entry_stop_limit_above_its_stop_or_not_a_price_is_refused` | a stop limit at its stop is refused (`risk/guard.py`) | yes | yes |
+| O1 | `test_o1_a_stop_limit_is_measured_only_with_a_stop_and_only_for_an_option` | a stock entry's stop limit is measured on the option grid (`risk/guard.py`) | yes | yes |
+| O1 | `test_to_tick_refuses_a_direction_that_is_not_up_or_down` | an unknown direction rounds down (`broker/ticks.py`) | yes | yes |
 | Mutation | `test_the_increment_changes_exactly_at_three_dollars_for_options_and_one_dollar_for_stocks` | `return NICKEL if price < THREE else DIME` -> `return NICKEL if price <= THREE else DIME` (`broker/ticks.py`) | yes | yes |
 | Mutation | `test_to_tick_refuses_anything_but_a_positive_finite_decimal_with_one_message` | `if not isinstance(price, Decimal) or not price.is_finite() or price <= 0:` -> `if not isinstance(price, De...` (`broker/ticks.py`) | yes | yes |
 | Mutation | `test_to_tick_never_returns_zero_and_rounds_in_the_named_direction` | `if q <= 0:` -> `if q < 0:` (`broker/ticks.py`) | yes | yes |
 | Mutation | `test_on_tick_is_the_remainder_against_the_price_s_own_grid` | `return price % increment(price, asset_class) == 0` -> `return price % increment(price, asset_class) != 0` (`broker/ticks.py`) | yes | yes |
 | Mutation | `test_a_resting_stop_needs_a_remaining_quantity_of_at_least_one` | `return o.side == "sell" and o.type in ("stop", "stop_limit") and o.status in RESTING and o.remaining > 0` ...` (`broker/statuses.py`) | yes | yes |
-| Mutation | `test_expiring_today_takes_only_long_option_positions_of_today_s_expiry` | `if p.asset_class is AssetClass.OPTION and p.qty > 0 and is_expiry_day(occ_expiry(p.symbol), today, cal):` ...` (`reconcile/expiry.py`) | yes | yes |
+| Mutation | `test_expiring_today_takes_only_long_option_positions_of_today_s_expiry` | `if p.asset_class is AssetClass.OPTION and p.qty > 0 and expires_today(p.symbol):` -> `... p.qty >= 0 ...` (`reconcile/expiry.py`) | yes | yes |
 | Mutation | `test_past_compares_against_the_new_york_date_of_the_instant` | `return ny >= et(ny.date(), hhmm)` -> `return ny > et(ny.date(), hhmm)` (`reconcile/expiry.py`) | yes | yes |
 | Mutation | `test_the_option_and_stock_limits_are_picked_by_the_option_flag` | `return self.max_quote_age_option_s if option else self.max_quote_age_stock_s` -> `return self.max_quote_ag...` (`risk/limits.py`) | yes | yes |
 | Mutation | `test_a_missing_or_negative_margin_field_is_unreadable_not_a_deficit` | `if mm is None or last is None or mm < 0 or last < 0 or bp < 0:` -> `if mm is None or last is None or mm < ...` (`risk/margin.py`) | yes | yes |
@@ -347,6 +557,36 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | Mutation | `test_a_sell_the_fresh_read_shows_done_for_the_day_is_not_resting` | `fresh_ids = {x.id for x in oms.s.b.open_orders() if x.symbol == sym and statuses.can_fill(x.status)}` -> `...` (`reconcile/poll.py`) | yes | yes |
 | Mutation | `test_the_oto_leg_of_a_live_entry_is_never_cancelled_but_an_older_sell_is` | `continue  # never the OTO leg of a live entry: its own trade's fills are the truth` -> `break  # never the...` (`reconcile/poll.py`) | yes | yes |
 | Mutation | `test_what_happens_to_the_first_symbol_never_stops_the_next_symbols_cancel` | `continue  # seen once: a lagging position read is not a reason to cancel a stop (E4)` -> `break  # seen on...` (`reconcile/poll.py`) | yes | yes |
+| P-BUD | `test_pbud_the_floor_is_eight_calls_a_position_the_arming_allows_and_at_most_the_window` | a close is counted as seven calls (`broker/budget.py`) | yes | yes |
+| P-BUD | `test_pbud_the_floor_is_eight_calls_a_position_the_arming_allows_and_at_most_the_window` | the floor is not capped at the window (`broker/budget.py`) | yes | yes |
+| P-BUD | `test_pbud_the_floor_is_eight_calls_a_position_the_arming_allows_and_at_most_the_window` | routine lookups borrow the whole window until an arming is read (`broker/budget.py`) | yes | yes |
+| P-BUD | `test_pbud_routine_lookups_with_the_routine_window_full_take_only_what_lies_above_the_floor` | routine lookups may take the whole protective window (`broker/budget.py`) | yes | yes |
+| P-BUD | `test_pbud_after_lookups_hammered_the_budget_a_protective_call_still_goes_out` | routine lookups may take the whole protective window (`broker/budget.py`) | yes | yes |
+| P-BUD | `test_pbud_after_lookups_hammered_the_budget_a_protective_call_still_goes_out` | a protective path's lookup is held back by the floor (`broker/budget.py`) | yes | yes |
+| P-BUD | `test_pbud_after_lookups_hammered_the_budget_a_protective_call_still_goes_out` | the adapter counts every lookup by id as a routine one (`broker/alpaca.py`) | yes | yes |
+| P-BUD | `test_pbud_after_lookups_hammered_the_budget_a_protective_call_still_goes_out` | the adapter counts every lookup by client id as a routine one (`broker/alpaca.py`) | yes | yes |
+| P-BUD | `test_pbud_a_priority_lookup_uses_the_routine_window_first_and_then_every_protective_call` | a priority lookup takes the protective window first (`broker/budget.py`) | yes | yes |
+| P-BUD | `test_pbud_a_routine_lookup_borrows_only_above_the_floor_and_uses_routine_first` | the floor also holds back protective calls (`broker/budget.py`) | yes | yes |
+| P-BUD | `test_pbud_a_routine_lookup_borrows_only_above_the_floor_and_uses_routine_first` | a lookup takes the protective window before the routine one (`broker/budget.py`) | yes | yes |
+| P-BUD | `test_pbud_a_routine_lookup_borrows_only_above_the_floor_and_uses_routine_first` | a lookup may take the last call above an exact floor (`broker/budget.py`) | yes | yes |
+| P-BUD | `test_pbud_in_a_cool_down_routine_lookups_are_refused_and_protective_calls_and_their_lookups_go_out` | routine lookups go out in a cool-down (`broker/budget.py`) | yes | yes |
+| P-BUD | `test_pbud_in_a_cool_down_routine_lookups_are_refused_and_protective_calls_and_their_lookups_go_out` | a protective path's lookup is refused in a cool-down (`broker/budget.py`) | yes | yes |
+| P-BUD | `test_pbud_one_close_is_five_protective_calls_and_its_read_backs_and_the_exit_asks_for_room_first` | an exit asks for room for three calls only (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_one_close_is_five_protective_calls_and_its_read_backs_and_the_exit_asks_for_room_first` | the confirmation of a stop's cancel is a routine lookup (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_with_the_routine_window_full_the_sells_of_one_two_and_four_positions_go_out` | the confirmation of a stop's cancel is a routine lookup (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_cancel_s_confirmation_is_not_refused_while_routine_lookups_are` | the confirmation of a stop's cancel is a routine lookup (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_the_adapter_counts_each_call_in_its_window` | the single-position read is a routine call (`broker/alpaca.py`) | yes | yes |
+| P-BUD | `test_pbud_the_protective_paths_ask_for_priority_lookups_and_the_routine_ones_do_not` | a lookup of an order that left the open-orders list is a priority one (`oms/sender.py`) | yes | yes |
+| P-BUD | `test_pbud_the_protective_paths_ask_for_priority_lookups_and_the_routine_ones_do_not` | the resolver looks every leg up as a routine one (`outbox/resolver.py`) | yes | yes |
+| P-BUD | `test_pbud_the_protective_paths_ask_for_priority_lookups_and_the_routine_ones_do_not` | the resolver looks an entry leg up as a priority one (`outbox/resolver.py`) | yes | yes |
+| P-BUD | `test_pbud_an_arming_sizes_the_floor_from_its_max_positions_and_never_shrinks_it_under_open_trades` | an arming does not size the floor (`gateway.py`) | yes | yes |
+| P-BUD | `test_pbud_an_arming_sizes_the_floor_from_its_max_positions_and_never_shrinks_it_under_open_trades` | a smaller arming shrinks the floor under open trades (`gateway.py`) | yes | yes |
+| P-BUD | `test_lookups_never_leave_fewer_protective_calls_than_the_floor` | routine lookups may take the whole protective window (`broker/budget.py`) | yes | yes |
+| P-BUD | `test_lookups_never_leave_fewer_protective_calls_than_the_floor` | routine lookups go out in a cool-down (`broker/budget.py`) | yes | yes |
+| P-BUD | `test_an_exit_with_no_limit_sells_the_trades_lots_off_the_collared_bid` | an exit asks for room for three calls only (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_read_backs_never_take_the_last_two_protective_calls_so_a_send_always_has_one` | a read-back takes the last protective calls (`broker/budget.py`) | yes | yes |
+| P-BUD | `test_pbud_read_backs_never_take_the_last_two_protective_calls_so_a_send_always_has_one` | a routine lookup with no floor takes the last protective calls (`broker/budget.py`) | yes | yes |
+| P-BUD | `test_pbud_the_floor_is_eight_calls_a_position_the_arming_allows_and_at_most_the_window` | the floor leaves no room for the send reserve (`broker/budget.py`) | yes | yes |
 | Mutation | `test_an_exit_refused_before_the_stop_is_touched_sends_nothing_and_keeps_the_stop` | `self.note(t, "SELL_BLOCKED")` -> `self.note(t, "XXSELL_BLOCKEDXX")` (`oms/manager.py`) | yes | yes |
 | Mutation | `test_no_bid_is_journalled_on_every_ask_and_paged_once` | `self.note_once(t, "EXIT_NO_BID", note_every=True)  # no bid: nothing to collar off, nothing is sent` -> `s...` (`oms/manager.py`) | yes | yes |
 | Mutation | `test_an_exit_with_no_limit_sells_the_trades_lots_off_the_collared_bid` | `if not q.bid.is_finite() or q.bid <= 0:` -> `if not q.bid.is_finite() or q.bid <= 1:` (`oms/manager.py`) | yes | yes |
@@ -457,3 +697,279 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | Mutation | `test_a_stock_flatten_widens_the_collar_each_attempt_then_sends_a_market_order` | `if n >= len(collars) and halt_unknown_ok and not t.option:` -> `if n >= len(collars) and halt_unknown_ok o...` (`oms/manager.py`) | yes | yes |
 | Mutation | `test_an_option_past_the_ladder_stays_on_the_widest_collar` | `px = collared_sell_price(q, collars[min(n, len(collars) - 1)], t.asset_class)` -> `px = collared_sell_pric...` (`oms/manager.py`) | yes | yes |
 | Mutation | `test_a_stock_past_the_ladder_while_unknown_notes_every_time_and_pages_once` | `self.note_once(t, "FLATTEN_LADDER_EXHAUSTED", note_every=True)` -> `self.note_once(t, "FLATTEN_LADDER_EXHA...` (`oms/manager.py`) | yes | yes |
+| P-CAL | `test_pcal1_an_empty_calendar_answer_is_a_failed_read` | an empty calendar answer is a calendar with no sessions (`broker/alpaca.py`) | yes | yes |
+| P-CAL | `test_pcal1_the_broker_clock_contradicts_a_calendar_with_no_session_today_only_when_it_shows_one` | the broker clock is never held against the calendar (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal1_the_broker_clock_contradicts_a_calendar_with_no_session_today_only_when_it_shows_one` | the broker clock is read for the skew only and not kept (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal1_the_broker_clock_contradicts_a_calendar_with_no_session_today_only_when_it_shows_one` | a contradicted calendar is not paged (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal1_a_clock_read_on_another_day_contradicts_nothing` | a clock read on another day is held against today's calendar (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal1_a_contradicted_calendar_refuses_entries_is_fetched_again_each_minute_and_clears` | a contradicted calendar still answers for today (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal2_a_trade_open_with_no_calendar_for_today_is_paged_once_a_day_while_it_lasts` | a trade open with no calendar is not paged (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal2_a_trade_open_on_a_calendar_that_does_not_cover_today_is_paged_too` | only a missing calendar is paged, not one that does not cover today (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal2_no_calendar_with_no_trade_open_is_not_that_page` | the page does not ask whether a trade is open (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal3_a_held_option_expiring_after_the_calendar_ends_does_not_stop_the_poll` | the sweep asks the calendar about every expiry, unguarded (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal3_an_expiry_the_calendar_cannot_place_is_today_unless_a_later_session_is_held` | an expiry after the calendar's last day is never today (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal4_the_calendar_is_fetched_again_once_each_new_york_day_and_a_failed_fetch_keeps_it` | a calendar that covers today is never fetched again (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal1_a_clock_read_on_another_day_contradicts_nothing` | what the clock showed on another day is held against today's calendar (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal5_the_expiry_job_finds_a_session_the_calendar_lacks_and_fails_loudly_with_an_option_held` | the expiry job does not read the broker clock (`jobs.py`) | yes | yes |
+| P-CAL | `test_pcal5_the_expiry_job_finds_a_session_the_calendar_lacks_and_fails_loudly_with_an_option_held` | the sweep trusts a calendar's days though the clock showed a session it lacks (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal5_the_expiry_job_times_itself_off_the_earlier_close_the_clock_shows` | the expiry job does not read the broker clock (`jobs.py`) | yes | yes |
+| P-CAL | `test_pcal5_the_expiry_job_times_itself_off_the_earlier_close_the_clock_shows` | a failed clock read stops the job (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal6_a_close_the_clock_shows_that_is_not_the_calendar_s_pages_and_the_earlier_one_times_the_flatten` | another close than the calendar's is not a contradiction (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal6_a_close_the_clock_shows_that_is_not_the_calendar_s_pages_and_the_earlier_one_times_the_flatten` | the protective rules keep the calendar's close (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal6_a_close_the_clock_shows_that_is_not_the_calendar_s_pages_and_the_earlier_one_times_the_flatten` | the protective rules take the clock's close, earlier or not (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal6_a_close_the_clock_shows_that_is_not_the_calendar_s_pages_and_the_earlier_one_times_the_flatten` | another close makes the calendar's days untrusted (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal6_the_do_not_exercise_sweep_is_timed_off_the_earlier_close_and_names_only_today_s_contracts` | the protective rules keep the calendar's close (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal6_the_do_not_exercise_sweep_is_timed_off_the_earlier_close_and_names_only_today_s_contracts` | another close makes the calendar's days untrusted (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal6_of_two_closes_shown_on_one_day_the_earlier_is_kept_and_a_close_not_today_is_none` | the latest close shown replaces an earlier one (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal6_of_two_closes_shown_on_one_day_the_earlier_is_kept_and_a_close_not_today_is_none` | a close not after the reading is kept (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal7_a_contradiction_is_not_cleared_after_the_close_while_the_calendar_is_still_wrong` | a reading after the close takes back what the clock showed (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal8_a_held_calendar_is_fetched_after_the_protective_work_and_a_first_one_before_it` | a held calendar is fetched before the protective work (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal8_a_held_calendar_is_fetched_after_the_protective_work_and_a_first_one_before_it` | a first calendar is fetched after the protective work (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal8_the_calendar_read_has_three_seconds_in_all_and_other_reads_keep_their_own` | the calendar read waits as long as any read (`broker/alpaca.py`) | yes | yes |
+| P-CAL | `test_pcal9_the_expiry_rules_and_the_sweep_give_one_answer_when_the_only_later_session_is_the_last_day` | the calendar's last day is not looked at (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal9_the_expiry_rules_and_the_sweep_give_one_answer_when_the_only_later_session_is_the_last_day` | the expiry rules take any expiry after the calendar's last day as today (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal10_no_calendar_since_the_start_is_paged_at_the_first_failed_fetch_and_resolved_by_a_good_one` | no calendar since the start is not paged (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal5_a_calendar_with_no_session_today_is_not_believed_by_the_expiry_job_until_the_clock_is_read` | a calendar with no session today is believed without a clock read (`jobs.py`) | yes | yes |
+| P-CAL | `test_pcal5_a_calendar_with_no_session_today_is_not_believed_by_the_expiry_job_until_the_clock_is_read` | the clock is not read again at a retry (`jobs.py`) | yes | yes |
+| P-CAL | `test_pcal11_a_broker_clock_that_cannot_be_read_never_costs_the_view_or_the_session_end_flatten` | a clock that cannot be read throws away the view (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal11_a_broker_clock_that_cannot_be_read_never_costs_the_view_or_the_session_end_flatten` | a failed clock read is tried again at every poll (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal11_a_broker_clock_that_cannot_be_read_never_costs_the_view_or_the_session_end_flatten` | a clock that cannot be read is not paged (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal11_a_broker_clock_that_cannot_be_read_never_costs_the_view_or_the_session_end_flatten` | a clock still down is called cleared on a poll whose account read fails (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal12_no_entry_is_accepted_while_the_broker_clock_cannot_be_read_and_exits_still_go` | an entry is accepted while the broker clock cannot be read (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal12_no_entry_is_accepted_while_the_broker_clock_cannot_be_read_and_exits_still_go` | a good read of the broker clock is not kept as one (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal12_the_last_good_reading_of_the_broker_clock_is_good_for_ninety_seconds` | a good reading of the broker clock never grows old (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal12_after_this_host_s_wall_clock_is_set_back_the_broker_clock_is_read_again_within_thirty_seconds` | the thirty seconds between reads of the broker clock run on the wall clock (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal12_a_wall_clock_set_back_is_met_by_the_skew_check_at_the_next_read_and_no_entry_is_accepted` | a wall clock set back puts off the read that would find the skew (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal12_a_reading_grows_old_by_the_time_that_really_passed_whatever_the_wall_clock_says[92-True]` | the age of the last good reading runs on the wall clock (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal12_an_age_that_reads_as_negative_is_stale_and_the_broker_clock_is_read_at_the_next_poll` | an age that reads as negative counts as a young one (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal12_an_age_that_reads_as_negative_is_stale_and_the_broker_clock_is_read_at_the_next_poll` | a negative time since the last read of the broker clock puts the next read off (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal12_the_view_of_the_account_grows_old_by_the_time_that_really_passed_whatever_the_wall_clock_says[12-False-True]` | the age of the view runs on the wall clock (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal12_the_view_of_the_account_grows_old_by_the_time_that_really_passed_whatever_the_wall_clock_says[32-False-False]` | the age of the last snapshot runs on the wall clock (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal12_the_last_good_reading_of_the_broker_clock_is_good_for_ninety_seconds` | a reading of the broker clock is old at ninety seconds (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal12_no_entry_is_accepted_while_the_broker_clock_cannot_be_read_and_exits_still_go` | a failed read of the broker clock leaves entries on (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal13_a_start_after_a_close_the_calendar_does_not_have_refuses_entries_at_once_and_flattens_once_confirmed` | a reading that finds the market shut is not kept (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal13_a_start_after_a_close_the_calendar_does_not_have_refuses_entries_at_once_and_flattens_once_confirmed` | a market found shut inside the calendar's session contradicts nothing (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal13_a_start_after_a_close_the_calendar_does_not_have_refuses_entries_at_once_and_flattens_once_confirmed` | a market found shut does not bring the close forward (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal13_a_shut_reading_contradicts_the_calendar_only_inside_its_session` | a shut reading before the open or after the close contradicts the calendar (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal13_a_shut_reading_contradicts_the_calendar_only_inside_its_session` | a shut reading at the calendar's close contradicts it (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal13_a_shut_reading_contradicts_the_calendar_only_inside_its_session` | a shut reading at the calendar's open does not contradict it (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal13_a_shut_reading_contradicts_the_calendar_only_inside_its_session` | a later reading of an open market does not take a shut one back (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal13_a_clock_down_from_before_the_open_until_after_an_unknown_early_close` | a reading that finds the market shut is not kept (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal13_one_shut_reading_inside_the_session_sells_nothing_and_refuses_entries_only_until_an_open_one` | one shut reading inside the session moves the close, and the book is sold on it (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal13_one_shut_reading_inside_the_session_sells_nothing_and_refuses_entries_only_until_an_open_one` | a shut reading is confirmed at once (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal13_two_shut_readings_thirty_seconds_apart_flatten` | a shut reading is never confirmed (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal13_a_start_after_a_close_the_calendar_does_not_have_refuses_entries_at_once_and_flattens_once_confirmed` | a shut reading is never confirmed (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal13_two_shut_readings_thirty_seconds_apart_flatten` | the confirmed close is the second reading's time (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal13_a_shut_reading_is_confirmed_only_by_a_later_reading_thirty_seconds_on_by_this_host_s_clock` | the same answer read again confirms itself (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal13_a_shut_reading_is_confirmed_only_by_a_later_reading_thirty_seconds_on_by_this_host_s_clock` | a second reading confirms however soon it comes (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal13_a_shut_reading_is_confirmed_only_by_a_later_reading_thirty_seconds_on_by_this_host_s_clock` | the thirty seconds count from the latest shut reading (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal13_a_jump_of_this_host_s_clock_with_broker_stamps_close_together_confirms_nothing` | a later stamp, however close, confirms once this host's clock is thirty seconds on (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal13_a_host_clock_that_steps_back_does_not_delay_the_confirmation` | the host half of the thirty seconds is measured on the wall clock (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal13_a_sweep_opened_again_by_an_open_reading_has_its_whole_retry_window` | a sweep opened again keeps the retry window of the sweep done off the capped close (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal13_one_shut_reading_inside_the_session_sells_nothing_and_refuses_entries_only_until_an_open_one` | a shut reading of an earlier run of them is confirmed by one after an open reading (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal13_a_do_not_exercise_sweep_done_off_a_shut_capped_close_is_open_again_after_an_open_reading` | a sweep done off a shut-capped close stays done after an open reading (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal13_a_do_not_exercise_sweep_done_off_a_shut_capped_close_is_open_again_after_an_open_reading` | a sweep done off a shut-capped close is not remembered as such (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal13_a_do_not_exercise_sweep_done_off_a_shut_capped_close_is_open_again_after_an_open_reading` | a sweep done at its own time is opened again by an open reading (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal12_a_stale_broker_clock_is_among_the_codes_an_engine_and_the_health_document_show` | an engine is not shown that the broker clock is stale (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal12_a_stale_broker_clock_is_among_the_codes_an_engine_and_the_health_document_show` | the health document has no check of the broker clock (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal14_a_later_fetch_with_a_later_close_for_today_does_not_move_the_close` | a later fetch moves today's close later (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal14_a_later_fetch_with_a_later_close_for_today_does_not_move_the_close` | a session kept for one day answers for the next (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal14_a_later_fetch_with_an_earlier_close_for_today_is_learned` | an earlier close in a later fetch is not learned (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal14_a_later_fetch_without_today_s_session_keeps_the_close_and_allows_no_entry` | a later fetch takes today's session away (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal14_a_later_fetch_without_today_s_session_keeps_the_close_and_allows_no_entry` | two calendars that do not agree about today still allow an entry (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal14_a_fetch_that_does_not_cover_today_never_replaces_a_calendar_that_does` | a fetch that does not cover today replaces a calendar that does (`gateway.py`) | yes | yes |
+| P-CAL | `test_pcal15_the_clock_read_has_the_calendar_s_three_seconds` | the clock read waits as long as any other read (`broker/alpaca.py`) | yes | yes |
+| P-N2 | `test_pn2_with_no_calendar_every_trade_is_flat_by_the_broker_clocks_close_minus_10_minutes` | with no calendar there is no close (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_with_no_calendar_every_option_is_flat_75_minutes_before_the_broker_clocks_close` | with no calendar there is no close (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_with_no_calendar_the_sweep_instructs_only_the_contracts_dated_today_65_minutes_before_the_clocks_close` | the poll's sweep never goes by the date (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_with_no_calendar_the_sweep_instructs_only_the_contracts_dated_today_65_minutes_before_the_clocks_close` | on the clock's close every option held is instructed (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_with_no_calendar_the_sweep_instructs_only_the_contracts_dated_today_65_minutes_before_the_clocks_close` | a symbol whose expiry cannot be read is passed over (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_a_refused_do_not_exercise_is_a_failed_try_and_only_what_was_refused_is_sent_again` | every refused instruction of a sweep is a page of its own (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_the_job_s_sweep_with_no_calendar_is_still_a_failed_try` | any sweep with no calendar goes by the date (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_the_job_s_sweep_with_no_calendar_is_still_a_failed_try` | a sweep asked to go by the date does so even with today's session in the calendar (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_the_broker_clocks_close_never_allows_an_entry` | a broker clock reading stands in for the calendar (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_only_a_reading_of_an_open_market_closing_later_today_gives_a_close_and_it_is_kept_for_the_day` | a shut market's next close is kept (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_only_a_reading_of_an_open_market_closing_later_today_gives_a_close_and_it_is_kept_for_the_day` | of two closes the later reading's is kept (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_only_a_reading_of_an_open_market_closing_later_today_gives_a_close_and_it_is_kept_for_the_day` | the kept close outlives the New York day (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_a_clock_that_stops_answering_at_15_40_does_not_cancel_the_session_end_flatten` | with no calendar there is no close (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_a_clock_that_stops_answering_at_15_40_does_not_cancel_the_session_end_flatten` | a clock that can no longer be read takes the kept close back (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_a_calendar_with_today_s_session_is_never_replaced_by_the_clock_and_a_calendar_that_answers_ends_it` | the kept close is read even when the calendar has today's session (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_on_the_clock_s_close_a_contract_dated_before_the_next_open_expires_today` | on the clock's close only a contract dated today expires today (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_on_the_clock_s_close_a_contract_dated_before_the_next_open_expires_today` | a contract dated on the next open's day expires today (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_on_the_clock_s_close_a_contract_dated_before_the_next_open_expires_today` | the next open a reading gave outlives the New York day (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_a_refused_do_not_exercise_is_a_failed_try_and_only_what_was_refused_is_sent_again` | a sweep with a refused instruction is done for the day (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_a_refused_do_not_exercise_is_a_failed_try_and_only_what_was_refused_is_sent_again` | a later try instructs again what was already instructed (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_a_refused_do_not_exercise_is_a_failed_try_and_only_what_was_refused_is_sent_again` | nothing is paged as sent until the whole sweep has succeeded (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_a_do_not_exercise_refused_for_the_whole_retry_window_is_paged_as_a_failed_sweep` | a sweep with a refused instruction is done for the day (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_with_no_reading_of_an_open_market_nothing_is_flattened_on_the_clock` | a shut market's next close is kept (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_a_reading_before_the_open_gives_no_close_to_act_on` | a shut market's next close is kept (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_the_expiry_job_answers_ok_once_the_poll_s_own_sweep_has_succeeded_today` | the job fails although the poll's own sweep has succeeded (`jobs.py`) | yes | yes |
+| P-N2 | `test_pn2_the_expiry_job_answers_ok_once_the_poll_s_own_sweep_has_succeeded_today` | a finished sweep is not marked for the job (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_the_swept_mark_is_written_whole_or_not_at_all` | the swept mark is written in place, a piece at a time (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_a_sweep_done_off_a_close_only_shut_readings_gave_is_not_marked_as_the_day_s` | a sweep done off a close only shut readings gave is marked for the job as the day's (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_the_expiry_job_answers_ok_once_the_poll_s_own_sweep_has_succeeded_today` | another day's finished sweep counts for today (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_a_do_not_exercise_refused_for_the_whole_retry_window_is_paged_as_a_failed_sweep` | a sweep given up after the retry window is marked as finished (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_the_job_s_clock_read_is_made_under_the_gateway_lock` | the job's clock read is made without the gateway lock (`gateway.py`) | yes | yes |
+| P-N2 | `test_pn2_a_flatten_waiting_on_an_unknown_halt_state_has_its_last_call_five_minutes_before_the_clock_s_close` | with no calendar there is no close (`gateway.py`) | yes | yes |
+| P-FRZ | `test_frz_a_failed_sweep_is_paged_two_minutes_after_its_first_try_wherever_the_wall_clock_is_set[step0]` | the sweep's retry window runs on the wall clock: set back, the page is late (`gateway.py`) | yes | yes |
+| P-FRZ | `test_frz_a_failed_sweep_is_paged_two_minutes_after_its_first_try_wherever_the_wall_clock_is_set[step2]` | the sweep's retry window runs on the wall clock: set forward, the tries end early (`gateway.py`) | yes | yes |
+| P-FRZ | `test_frz_a_sweep_begun_is_tried_again_and_sent_after_the_wall_clock_is_set_back_before_its_time` | a wall clock set back before the sweep's time stops the tries it began (`gateway.py`) | yes | yes |
+| P-FRZ | `test_frz_a_time_since_the_first_try_that_reads_as_negative_ends_the_tries_and_pages` | a negative time since the first try keeps the sweep trying with no page (`gateway.py`) | yes | yes |
+| P-FRZ | `test_frz_before_its_time_no_sweep_is_begun_whatever_the_monotonic_clock_reads` | the sweep is begun before its time (`gateway.py`) | yes | yes |
+| P-FRZ | `test_frz_failed_entitlement_reads_turn_entries_off_ninety_seconds_on_wherever_the_wall_clock_is_set[step1-90-True]` | the entitlement window runs on the wall clock: set back, entries stay on (`gateway.py`) | yes | yes |
+| P-FRZ | `test_frz_failed_entitlement_reads_turn_entries_off_ninety_seconds_on_wherever_the_wall_clock_is_set[step4-60-False]` | the entitlement window runs on the wall clock: set forward, entries go off early (`gateway.py`) | yes | yes |
+| P-FRZ | `test_frz_a_time_since_the_first_failed_entitlement_read_that_reads_as_negative_turns_entries_off` | a negative time since the first failed entitlement read leaves entries on (`gateway.py`) | yes | yes |
+| P-BUD | `test_pbud_a_cancel_is_not_taken_as_lost_while_the_exit_still_asks_and_its_repeats_are_refused[90]` | a cancel is taken as lost while the exit still asks and its repeats are refused (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_partial_exit_under_a_slow_cancel_and_full_windows_never_leaves_lots_without_a_stop_or_its_calls[True-40]` | a later exit asks for a new stop's cancel without holding its calls (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_move_s_cancel_goes_out_on_a_call_the_trade_holds_when_the_windows_fill_after_its_read` | the stop's cancel in a move is not made on the calls the trade holds (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_no_stop_of_a_trade_is_cancelled_unless_the_trade_holds_the_calls_that_rest_it_again[0-False]` | the sender cancels a trade's stop with nothing held (`oms/sender.py`) | yes | yes |
+| P-BUD | `test_pbud_no_stop_of_a_trade_is_cancelled_unless_the_trade_holds_the_calls_that_rest_it_again[2-False]` | the sender cancels a trade's stop with one call short of the three (`oms/sender.py`) | yes | yes |
+| P-BUD | `test_pbud_no_stop_of_a_trade_is_cancelled_unless_the_trade_holds_the_calls_that_rest_it_again[3-True]` | the sender holds back a stop whose trade holds exactly the three (`oms/sender.py`) | yes | yes |
+| P-BUD | `test_pbud_no_stop_of_a_trade_is_cancelled_unless_the_trade_holds_the_calls_that_rest_it_again[3-True]` | a stop whose cancel is already out is held back when asked again (`oms/sender.py`) | yes | yes |
+| P-BUD | `test_pbud_no_stop_of_a_trade_is_cancelled_unless_the_trade_holds_the_calls_that_rest_it_again[0-False]` | a closed trade still counts as the owner of its old stop (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_trade_s_stop_beyond_the_position_is_cancelled_only_with_its_calls_held[5-True]` | reconcile cancels a trade's stop without holding the calls that rest it again (`reconcile/poll.py`) | yes | yes |
+| P-BUD | `test_pbud_a_trade_s_stop_beyond_the_position_is_cancelled_only_with_its_calls_held[5-False]` | a cancel reconcile could not send keeps the calls held for it (`reconcile/poll.py`) | yes | yes |
+| P-BUD | `test_pbud_a_trade_s_stop_beyond_the_position_is_cancelled_only_with_its_calls_held[5-True]` | reconcile's cancel of a trade's stop is not made on the calls the trade holds (`reconcile/poll.py`) | yes | yes |
+| P-BUD | `test_pbud_an_exit_that_cannot_go_on_does_not_keep_a_lost_cancel_waiting_or_its_calls_held[halt]` | an exit asked into a halt starts the wait of a lost cancel again at every poll (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_an_exit_that_cannot_go_on_does_not_keep_a_lost_cancel_waiting_or_its_calls_held[read]` | a position read that failed at the broker starts the wait of a lost cancel again (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_an_exit_that_cannot_go_on_does_not_keep_a_lost_cancel_waiting_or_its_calls_held[shortfall]` | an exit for lots the account does not show starts the wait of a lost cancel again (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_cancel_is_not_taken_as_lost_while_the_exit_still_asks_and_its_repeats_are_refused[90]` | an exit held from its cancel by the rate budget does not start the cancel's wait again (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_reconcile_gives_back_only_calls_it_held_itself_for_a_cancel_that_was_not_asked[refused]` | reconcile gives back calls the trade held before it (`reconcile/poll.py`) | yes | yes |
+| P-BUD | `test_pbud_reconcile_gives_back_only_calls_it_held_itself_for_a_cancel_that_was_not_asked[lost]` | reconcile gives back the calls held for a cancel whose answer was lost (`reconcile/poll.py`) | yes | yes |
+| P-BUD | `test_pbud_a_move_that_sent_no_cancel_gives_back_only_the_calls_it_held_itself[0]` | a move that sent no cancel keeps the calls it held (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_move_that_sent_no_cancel_gives_back_only_the_calls_it_held_itself[4]` | a move that sent no cancel gives back calls the trade held before it (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_move_s_cancel_goes_out_on_a_call_the_trade_holds_when_the_windows_fill_after_its_read` | a move gives back the calls held for a cancel that is out (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_is_moved_only_with_its_cancel_the_read_and_the_new_stop_held[6]` | a stop is moved with room for its cancel but not for the reads around it (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_is_moved_only_with_its_cancel_the_read_and_the_new_stop_held[7]` | a stop is moved without holding its cancel, the read and the new stop first (`oms/manager.py`) | yes | yes |
+| P-FRZ | `test_frz_with_the_lease_store_down_an_exit_goes_while_the_gateway_s_own_lease_runs_and_is_refused_after[110.0-exit]` | an exit with no lease held is answered accepted with the lots still held (`gateway.py`) | yes | yes |
+| P-FRZ | `test_frz_with_the_lease_store_down_an_exit_goes_while_the_gateway_s_own_lease_runs_and_is_refused_after[2.0-exit]` | a renewal the store could not be reached for ends the lease this gateway holds (`lease/lease.py`) | yes | yes |
+| P-FRZ | `test_frz_with_the_lease_store_down_an_exit_goes_while_the_gateway_s_own_lease_runs_and_is_refused_after[108.0-flatten]` | a renewal the store could not be reached for ends the lease this gateway holds (`lease/lease.py`) | yes | yes |
+| P-FRZ | `test_frz_with_the_lease_store_down_an_exit_goes_while_the_gateway_s_own_lease_runs_and_is_refused_after[110.0-exit]` | a lease that has run out with the store down is still shown as held (`lease/lease.py`) | yes | yes |
+| P-FRZ | `test_frz_a_lease_the_store_refuses_ends_this_gateway_s_own_at_once[holder-down]` | a lease the store refused still allows risk reduction while the store is down (`lease/lease.py`) | yes | yes |
+| P-FRZ | `test_frz_entries_stay_off_while_the_lease_store_cannot_be_reached` | an entry is sent on a lease the store does not show (`lease/lease.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_move_held_back_for_the_budget_is_made_by_a_later_poll_without_being_posted_again` | a stop move held back for the budget is forgotten (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_move_held_back_for_the_budget_is_made_by_a_later_poll_without_being_posted_again` | no poll makes a stop move that was held back (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_move_held_back_for_the_budget_is_made_by_a_later_poll_without_being_posted_again` | a held-back stop move is noted again at every poll (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_of_two_stop_levels_asked_while_the_move_is_held_back_the_higher_is_the_one_rested[0.75-0.75]` | a higher stop level asked while a move is held back is not taken (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_of_two_stop_levels_asked_while_the_move_is_held_back_the_higher_is_the_one_rested[0.25-0.50]` | a lower stop level asked later takes the place of the remembered one (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_move_held_back_is_dropped_when_the_trade_is_closed[stop_filled]` | a closed trade keeps a stop level remembered (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_remembered_stop_move_waits_while_the_trade_is_exiting` | a remembered stop move cancels the stop of a trade that is exiting (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_remembered_stop_move_whose_cancel_is_out_is_not_asked_again_and_rests_when_it_lands` | a stop whose cancel is out is cancelled again at every poll for the remembered level (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_the_broker_removed_while_its_move_waits_for_the_budget_is_missing` | a stop the broker ended while a move was held back is not paged as missing (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_whose_cancel_a_move_asked_is_not_missing_when_it_ends[True]` | a move's cancel that lands after it was taken as lost is paged as a missing stop (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_whose_cancel_a_move_asked_is_not_missing_when_it_ends[False]` | the stop a move asked to cancel is not kept with the trade (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_the_broker_removed_after_a_move_whose_read_failed_is_missing` | a move that asked no cancel marks the stop as cancelled by this gateway (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_whose_cancel_a_move_asked_is_not_missing_when_it_ends[False]` | the mark of a cancelled stop outlives the stop that rests again (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_move_held_back_is_still_made_after_a_restart` | a stop move held back is forgotten by a new process (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_remembered_stop_move_waits_through_an_exit_s_hold_and_is_made_after_it` | a remembered stop move cancels the stop an exit holds back (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_the_mark_set_by_a_remembered_move_is_on_disk_and_holds_through_a_restart` | the mark a remembered move sets is not written to the trade's file (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_the_mark_of_a_lost_cancel_goes_when_the_stop_is_read_resting_again` | the mark of a lost cancel stays on a stop that is read resting again (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_the_mark_of_a_lost_cancel_goes_when_the_stop_is_read_resting_again` | the mark taken off is left in the trade's file (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_new_process_keeps_the_mark_of_a_cancel_that_is_out_while_the_stop_reads_as_resting` | a new process takes the mark off a stop whose cancel is still out (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_remembered_level_at_or_above_the_bid_is_dropped_without_a_cancel[19.40-False]` | a stop is cancelled for a remembered level the market has passed (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_remembered_level_at_or_above_the_bid_is_dropped_without_a_cancel[19.50-False]` | a remembered level equal to the bid is still tried (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_with_no_bid_a_remembered_level_is_held_against_the_last_price_known` | with no bid the last price known is not looked at (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_put_back_after_its_cancel_landed_is_not_rested_at_a_level_the_market_has_passed[bid_below]` | a stop put back after its cancel rests at a level the market has passed (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_put_back_after_its_cancel_landed_is_not_rested_at_a_level_the_market_has_passed[none_and_refused]` | a remembered level the broker refuses is tried again and counts towards giving up (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_cancel_the_broker_does_not_take_is_not_followed_by_confirmation_reads` | a cancel the broker did not take is followed by its confirmation reads (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_remembered_stop_move_whose_cancel_is_not_taken_waits_longer_each_time` | a remembered stop move is tried at every poll (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_remembered_stop_move_whose_cancel_is_not_taken_waits_longer_each_time` | the wait of a remembered stop move does not grow (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_the_wait_of_a_remembered_stop_move_is_sixty_seconds_at_most` | the wait of a remembered stop move has no upper end (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_kill_flatten_goes_out_at_any_poll_of_a_minute_of_refused_stop_cancels` | refused stop cancels and their reads leave a kill flatten no room (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_remembered_stop_move_is_tried_only_with_room_left_for_a_flatten_of_every_trade[13-False]` | a remembered stop move is tried with no room left for a flatten (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_no_remembered_stop_move_is_tried_for_a_minute_after_a_flatten_was_asked` | a remembered stop move is tried while flattens are asked (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_remembered_stop_move_reads_and_cancels_nothing_while_another_writer_has_the_lease` | a remembered stop move reads for a cancel the lease would refuse (`oms/manager.py`) | yes | yes |
+| P-FRZ | `test_frz_the_end_of_a_stop_move_answered_deferred_is_read_on_its_intent[19.40-refused-codes1]` | a protect answered deferred is not kept with the trade (`oms/manager.py`) | yes | yes |
+| P-FRZ | `test_frz_the_end_of_a_stop_move_answered_deferred_is_read_on_its_intent[19.40-refused-codes1]` | a remembered level that is dropped leaves its intent waiting (`oms/manager.py`) | yes | yes |
+| P-FRZ | `test_frz_the_end_of_a_stop_move_answered_deferred_is_read_on_its_intent[19.99-accepted-codes0]` | a stop rested at the remembered level leaves its intent waiting (`oms/manager.py`) | yes | yes |
+| P-FRZ | `test_frz_the_end_of_a_stop_move_answered_deferred_is_read_on_its_intent[19.40-refused-codes1]` | the intent does not show that its stop move was refused later (`gateway.py`) | yes | yes |
+| P-FRZ | `test_frz_the_end_of_a_stop_move_answered_deferred_is_read_on_its_intent[19.99-accepted-codes0]` | the intent does not show that its stop move was made later (`gateway.py`) | yes | yes |
+| P-FRZ | `test_frz_the_end_of_a_stop_move_answered_deferred_is_read_on_its_intent[19.40-refused-codes1]` | a protect posted again after its move ended is answered as still held back (`gateway.py`) | yes | yes |
+| P-FRZ | `test_frz_the_end_of_a_stop_move_answered_deferred_is_read_on_its_intent[19.99-accepted-codes0]` | the intent's view does not show how its move ended (`gateway.py`) | yes | yes |
+| P-BUD | `test_pbud_a_quote_with_no_bid_says_nothing_of_whether_the_market_has_reached_the_level` | the middle of a quote with no bid is kept as the last price (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_resize_whose_stop_cancel_the_broker_does_not_take_is_not_followed_by_confirmation_reads` | a resize reads for the end of a stop whose cancel the broker did not take (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_resize_whose_stop_cancel_the_broker_does_not_take_is_not_followed_by_confirmation_reads` | a resize whose cancel was not taken keeps its calls held (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_kill_flatten_goes_out_at_any_poll_of_a_minute_of_refused_resize_cancels` | a resize whose cancel was not taken is tried again at every poll (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_remembered_stop_move_that_waits_for_the_budget_is_noted_every_five_minutes` | a remembered stop move that waits for the budget is noted once only (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_remembered_stop_move_that_waits_for_the_budget_is_noted_every_five_minutes` | the wait is noted again only after more than five minutes (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_remembered_stop_move_that_waits_for_the_budget_is_noted_every_five_minutes` | the wait is noted at every poll (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_remembered_stop_move_that_has_waited_over_ten_minutes_is_paged_once` | a remembered stop move that waits is never paged (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_remembered_stop_move_that_has_waited_over_ten_minutes_is_paged_once` | the wait is paged at ten minutes exactly (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_remembered_stop_move_that_has_waited_over_ten_minutes_is_paged_once` | the wait is paged at every poll after ten minutes (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_remembered_stop_move_that_has_waited_over_ten_minutes_is_paged_once` | the start of a remembered move's wait is not kept (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_remembered_stop_move_is_not_paged_as_waiting_while_its_trade_is_not_open` | a move that waits is paged whatever the trade's state (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_second_wait_of_a_remembered_stop_move_starts_its_ten_minutes_anew` | a second wait keeps the first one's start and page (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_trade_file_with_a_remembered_level_and_no_start_of_its_wait_counts_from_first_sight` | a remembered level with no start of its wait is not given one (`oms/manager.py`) | yes | yes |
+| P-FRZ | `test_frz_a_stop_move_that_still_waits_shows_its_level_on_its_intent` | the intent's view does not show the level that waits (`gateway.py`) | yes | yes |
+| P-FRZ | `test_frz_a_stop_move_that_waits_is_paged_as_a_warning_and_every_other_page_as_urgent[STOP_MOVE_WAITING-3]` | every page is urgent (`runtime.py`) | yes | yes |
+| P-FRZ | `test_frz_a_stop_move_that_waits_is_paged_as_a_warning_and_every_other_page_as_urgent[STOP_MOVE_WAITING_T12-3]` | a warning about one trade is paged as urgent (`runtime.py`) | yes | yes |
+| P-FRZ | `test_frz_a_stop_move_that_waits_is_paged_as_a_warning_and_every_other_page_as_urgent[LEASE_LOST-5]` | every page is a warning (`runtime.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_for_fewer_lots_than_held_is_resized_again_within_fifteen_seconds` | a stop for fewer lots than held waits up to a minute for its resize (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_for_more_lots_than_held_waits_up_to_a_minute_between_resizes` | every wrong-size stop is resized within fifteen seconds (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_for_more_lots_than_held_waits_up_to_a_minute_between_resizes` | a stop for more lots than held is taken as one for fewer (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_the_wait_of_a_resize_starts_again_once_the_stop_is_read_at_the_right_size` | the tries of a resize are kept when the stop reads at the right size (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_for_fewer_lots_than_held_that_waits_is_paged_once_and_resolved_when_it_is_resized` | a stop for fewer lots than held that waits is not paged (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_for_fewer_lots_than_held_that_waits_is_paged_once_and_resolved_when_it_is_resized` | it is paged at every try (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_stop_for_fewer_lots_than_held_that_waits_is_paged_once_and_resolved_when_it_is_resized` | its page is not resolved when the stop is the right size again (`oms/manager.py`) | yes | yes |
+| P-BUD | `test_pbud_a_trade_closed_while_its_short_stop_waited_has_that_page_resolved` | a close leaves the page of its short stop open (`oms/manager.py`) | yes | yes |
+| P-FRZ | `test_frz_a_stop_move_that_waits_is_paged_as_a_warning_and_every_other_page_as_urgent[STOP_UNDERSIZED_T1-3]` | a short stop that waits is paged as urgent (`runtime.py`) | yes | yes |
+| P-FRZ | `test_frz_a_page_the_manager_ends_is_resolved_through_the_gateway` | the manager's resolve is not wired to the gateway's (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_429_storm_on_the_stop_is_paged_once_an_episode_and_resolved_each_time` | an order whose outcome is not known is not paged (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_send_whose_answer_is_lost_is_paged_once_while_unknown_and_resolved_when_found` | an unknown outcome is paged at every poll and never resolved (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_send_whose_answer_is_lost_is_paged_once_while_unknown_and_resolved_when_found` | an order whose outcome is not known is not paged (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_an_order_the_broker_answered_for_is_never_paged_as_unknown` | any open trade is paged as an unknown outcome (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_the_trade_stream_down_for_five_minutes_is_paged_once_and_resolved_when_it_is_back[True]` | a trade stream down for five minutes is not paged (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_the_trade_stream_down_for_five_minutes_is_paged_once_and_resolved_when_it_is_back[True]` | a trade stream that is down is paged at every poll and never resolved (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_the_trade_stream_down_for_five_minutes_is_paged_once_and_resolved_when_it_is_back[False]` | a stream that never connected is paged later than five minutes (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_the_trade_stream_down_for_five_minutes_is_paged_once_and_resolved_when_it_is_back[False]` | a stream is paged before five minutes (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_stream_that_comes_back_inside_five_minutes_is_not_paged_and_the_count_starts_again` | the count goes on over a stream that came back (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_wall_clock_set_back_does_not_put_the_stream_page_off` | the five minutes run on the wall clock (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_calendar_source_unreachable_from_the_start_is_paged_once_and_resolved_when_reached` | no calendar since the start is not paged (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_calendar_source_unreachable_at_the_daily_fetch_is_paged_once_and_resolved_when_reached` | a failed daily fetch is not paged (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_an_arming_source_that_cannot_be_reached_is_paged_once_and_entries_are_off` | an unreachable arming source is not paged (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_an_arming_source_that_cannot_be_reached_is_paged_once_and_entries_are_off` | an unreachable arming source is paged at every poll (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_clock_skew_of_two_seconds_is_let_be_and_just_over_disarms_with_one_page[2.001-True]` | a skew over two seconds does not disarm (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_clock_skew_of_two_seconds_is_let_be_and_just_over_disarms_with_one_page[-2.0-False]` | the skew limit is under two seconds (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_crash_between_the_outbox_write_and_the_send_is_paged_as_unknown_until_it_is_settled` | an order whose outcome is not known is not paged (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_start_that_finds_a_position_open_is_paged_once_and_the_position_keeps_its_stop` | a start that finds trades open is not paged (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_start_that_finds_a_position_open_is_paged_once_and_the_position_keeps_its_stop` | a start that found trades open is paged at every poll (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_start_with_nothing_open_is_not_paged_as_a_restart_with_trades` | every start is paged as one with trades open (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_lease_store_down_with_a_position_open_and_no_arming_is_paged_too` | a lease that cannot be renewed is paged only under an arming (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_lease_store_down_with_no_arming_and_nothing_open_is_not_paged` | a lease that cannot be renewed is paged with nothing armed and nothing open (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_time_since_the_stream_went_down_that_reads_as_negative_is_paged` | a negative time since the stream went down is taken as under five minutes (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_stop_refused_by_the_local_budget_poll_after_poll_is_paged_once` | a stop refused for the rate limit is not paged (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_stop_refused_by_the_local_budget_poll_after_poll_is_paged_once` | a stop refused for the rate limit is paged at every poll (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_second_episode_of_rate_limited_stops_is_paged_again_and_each_is_resolved` | a second episode of rate-limited stops the same day is not paged (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_rate_limited_stops_of_several_trades_at_once_are_one_page` | every trade's rate-limited stop is a page of its own (`oms/manager.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_the_rate_limit_page_is_resolved_three_polls_after_the_stop_rests_or_the_trade_closes` | a stop that was sent still counts as rate-limited (`oms/manager.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_the_rate_limit_page_is_resolved_three_polls_after_the_stop_rests_or_the_trade_closes` | a closed trade's rate-limited stop keeps the page unresolved (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_polls_that_cannot_send_the_stop_neither_resolve_nor_repeat_the_rate_limit_page` | a poll with no view of the broker ends the rate-limit page (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_lease_store_that_is_down_is_paged_once_and_the_position_keeps_its_stop` | a lease that cannot be renewed is not paged (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_lease_store_that_is_down_is_paged_once_and_the_position_keeps_its_stop` | a lease that cannot be renewed is paged at every poll (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_lease_lost_twice_in_a_day_is_paged_twice_and_resolved_each_time` | a second loss of the lease the same day is not paged, and none is resolved (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_an_armed_restart_with_nothing_open_restores_the_arming_with_no_page` | every armed restart is paged as a refused arming (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_restored_arming_refused_for_more_than_the_reconcile_is_paged_at_the_first_poll` | a restore refused for more than the reconcile waits unpaged too (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_restored_arming_still_refused_at_the_second_poll_is_paged_once` | a restore that waited and is still refused is never paged (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_restored_arming_still_refused_at_the_second_poll_is_paged_once` | the wait for the first reconcile never ends: a refused restore is never paged (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_lease_renewal_that_fails_every_other_poll_is_one_page_and_no_resolve` | a lost lease is resolved at the first poll that renews it (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_lease_renewal_that_fails_every_other_poll_is_one_page_and_no_resolve` | good polls are counted across the bad ones between them (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_lease_renewal_that_fails_every_other_poll_is_one_page_and_no_resolve` | a lost lease is not one of the damped conditions (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_rate_limited_stops_that_come_and_go_every_other_poll_are_one_page` | rate-limited stops are not one of the damped conditions (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_lease_lost_again_within_thirty_minutes_is_paged_only_once_it_has_lasted_thirty_seconds[14-False]` | a condition back within thirty minutes of its resolve is paged at once (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_lease_lost_again_within_thirty_minutes_is_paged_only_once_it_has_lasted_thirty_seconds[14-False]` | the time of a resolve is not kept (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_lease_lost_again_within_thirty_minutes_is_paged_only_once_it_has_lasted_thirty_seconds[14-False]` | a condition that was held back and never paged is resolved (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_lease_lost_again_within_thirty_minutes_is_paged_only_once_it_has_lasted_thirty_seconds[15-True]` | a condition that came back is never paged while the quiet time runs (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_lease_lost_again_within_thirty_minutes_is_paged_only_once_it_has_lasted_thirty_seconds[15-True]` | a lost lease that has been back for thirty seconds exactly is still held (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_lease_lost_again_within_thirty_minutes_is_paged_only_once_it_has_lasted_thirty_seconds[15-True]` | a page held back is not said (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_lease_lost_thirty_minutes_after_the_last_was_resolved_is_paged_at_once[1800-True]` | thirty minutes exactly after its resolve a condition is still held (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_lease_lost_thirty_minutes_after_the_last_was_resolved_is_paged_at_once[1790-False]` | the quiet time after a resolve is under thirty minutes (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_condition_that_is_not_damped_is_resolved_at_the_first_poll_without_it` | a condition that is not damped is never resolved (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_lost_lease_is_not_called_cleared_when_the_arming_ends_with_nothing_open` | a lost lease that stops mattering counts as a good poll (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_lost_lease_is_not_called_cleared_when_the_arming_ends_with_nothing_open` | a lost lease that stops mattering is said to have cleared (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_lost_lease_stays_paged_when_the_arming_ends_with_a_trade_open` | a lost lease with a trade open and no arming is not a condition (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_lost_lease_is_cleared_by_a_renewal_after_the_arming_ended` | every end of a damped condition is said to no longer apply (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_the_end_of_a_page_reads_cleared_or_no_longer_applies` | a page that no longer applies reads as cleared (`runtime.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_a_lease_lost_again_within_thirty_minutes_is_paged_only_once_it_has_lasted_thirty_seconds[15-True]` | a lost lease that is back is held for sixty seconds (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_rate_limited_stops_back_within_thirty_minutes_are_paged_only_once_they_have_lasted_a_minute[30-False]` | rate-limited stops that are back are held for thirty seconds only (`gateway.py`) | yes | yes |
+| P-PAGE | `test_chaos_pages_rate_limited_stops_back_within_thirty_minutes_are_paged_only_once_they_have_lasted_a_minute[31-True]` | rate-limited stops back for sixty seconds exactly are still held (`gateway.py`) | yes | yes |
+| F14 | `test_f14_the_lease_connection_searches_the_lease_schema` | the lease connection has no search path (`lease/connect.py`) | yes | yes |

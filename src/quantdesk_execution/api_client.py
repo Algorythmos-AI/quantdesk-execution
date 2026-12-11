@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable, Mapping
-from typing import Any
+from typing import Any, NamedTuple
 
 import httpx
 from pydantic import SecretStr
@@ -23,6 +23,18 @@ from quantdesk_core.publish import KEY_HEADER, SIG_HEADER, TS_HEADER, sign
 
 class ApiError(RuntimeError):
     code = "API_UNREACHABLE"
+
+
+class EventsAnswer(NamedTuple):
+    """The api's answer to a batch of order events: the http status (None: no answer) and, on a refusal, its error
+    code. Only a 200 is `taken` (stored, or all duplicates)."""
+
+    status: int | None
+    code: str = ""
+
+    @property
+    def taken(self) -> bool:
+        return self.status == 200
 
 
 class ApiClient:
@@ -67,16 +79,37 @@ class ApiClient:
                 return rec if a.get("armed") is True and isinstance(rec, dict) else None
         return None
 
-    def ingest(self, doc: str, body: object) -> bool:
-        """POST /ingest/{snapshot|order_events|health}: signed, one second per send (the api's replay rule)."""
+    def _post(self, doc: str, body: object) -> httpx.Response | None:
         raw = canonical_json(body).encode()
         try:
-            r = self._c.post(
+            return self._c.post(
                 f"/ingest/{doc}", content=raw, headers={**self._headers(raw), "Content-Type": "application/json"}
             )
         except httpx.HTTPError:
-            return False
-        return r.status_code in (200, 409)
+            return None
+
+    def ingest(self, doc: str, body: object) -> bool:
+        """POST /ingest/{snapshot|health}: signed, one second per send (the api's replay rule). A 409 is the api
+        holding a newer document of the same kind: delivered."""
+        r = self._post(doc, body)
+        return r is not None and r.status_code in (200, 409)
+
+    def ingest_events(self, events: object) -> EventsAnswer:
+        """POST /ingest/order_events, and the api's answer as it is: for order events a 409 is a conflict (an
+        event stored there under the same key differs) and a 422 a refusal, and in both nothing of the batch was
+        stored, so neither is ever counted as delivered."""
+        r = self._post("order_events", events)
+        if r is None:
+            return EventsAnswer(None)
+        code = ""
+        if r.status_code != 200:
+            try:
+                doc = r.json()
+            except ValueError:
+                doc = None
+            if isinstance(doc, dict) and isinstance(doc.get("error"), str):
+                code = doc["error"]
+        return EventsAnswer(r.status_code, code)
 
     def close_deliveries(self) -> list[dict[str, Any]]:
         """The owner's close_delivery requests of the last 24 h, oldest first (quantdesk-api README)."""
