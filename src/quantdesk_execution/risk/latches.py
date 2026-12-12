@@ -10,6 +10,15 @@ A latch is a file under `root`, written atomically and fsynced with its folder. 
 force: a latch is never assumed away. The day and week latches end with their key (the New York date, the ISO week);
 nothing in code clears one early. The owner removes a file by hand, which the journal records at the next arming.
 Latched means: entries off and the session disarmed (reason LATCH); exits and protection carry on.
+
+Two latches are standing: they have no date and hold across sessions until the owner removes the file, after finding
+the cause. They are execution faults, not losses:
+
+  unprotected     an open trade, with no exit under way, had no resting stop at `unprotected_polls_latch` fresh
+                  polls in a row (the stop could not be put back)
+  stop_slippage   `stop_slips_latch` stop exits since the latch was last cleared each filled past its stop by more
+                  than the larger of `stop_slip_r` R and `stop_slip_min_usd` a share: the stops do not hold the
+                  planned loss, so sizing on the stop distance is not safe
 """
 
 from __future__ import annotations
@@ -23,6 +32,7 @@ from pathlib import Path
 from typing import Final
 
 KINDS: Final = ("week", "day", "correlated")
+STANDING: Final = ("unprotected", "stop_slippage")  # no date: in force until the owner removes the file
 
 
 def week_key(d: dt.date) -> str:
@@ -67,7 +77,7 @@ class Latches:
 
     def active(self, day: dt.date, engine: str | None = None) -> list[str]:
         """Every latch in force on `day` (for `engine`, when given). Unreadable files count as in force."""
-        names = [*KINDS, *([f"engine:{engine}"] if engine else [])]
+        names = [*KINDS, *STANDING, *([f"engine:{engine}"] if engine else [])]
         out = []
         for kind in names:
             p = self._path(kind)
@@ -78,7 +88,7 @@ class Latches:
             except (OSError, ValueError, KeyError, TypeError):
                 out.append(f"{kind}:unreadable")
                 continue
-            if self._key_live(kind if kind == "week" else "day", key, day):
+            if kind in STANDING or self._key_live(kind if kind == "week" else "day", key, day):
                 out.append(kind)
         if not self.root.exists():
             return out
@@ -87,6 +97,34 @@ class Latches:
         except OSError:
             out.append("folder:unreadable")
         return out
+
+    # ---- the standing latches ----------------------------------------------------------------------------------
+    def _slips_path(self) -> Path:
+        return self.root / "stop_slips.json"
+
+    def stop_slips(self) -> list[str]:
+        """The trades whose stop slipped since the stop-slippage latch was last cleared. Unreadable raises."""
+        p = self._slips_path()
+        if not p.exists():
+            return []
+        data = json.loads(p.read_text(encoding="utf-8"))
+        if not isinstance(data, list) or not all(isinstance(x, str) for x in data):
+            raise ValueError("stop_slips.json is not a list of trade ids")
+        return list(data)
+
+    def record_slip(self, trade_id: str, latch_at: int, at: dt.datetime) -> bool:
+        """Count one slipped stop (once a trade). At `latch_at` the latch trips and the count starts again, so the
+        owner's removal of the latch file is a clean start. True when this call tripped it."""
+        slips = self.stop_slips()
+        if trade_id in slips:
+            return False
+        slips.append(trade_id)
+        if len(slips) >= latch_at:
+            self.trip("stop_slippage", at.date().isoformat(), "STOP_SLIPPAGE", at)
+            durable_write(self._slips_path(), "[]")
+            return True
+        durable_write(self._slips_path(), json.dumps(slips))
+        return False
 
     # ---- the week's record of closed days --------------------------------------------------------------------
     def _days_path(self) -> Path:

@@ -28,6 +28,11 @@ class Limits:
     collar_stock_pct: Decimal = Decimal("1.0")  # fat-finger: a limit this far from the NBBO mid is refused
     collar_option_pct: Decimal = Decimal(10)
     max_orders_per_minute: int = 30
+    # Execution stops (risk/latches.py STANDING): faults that latch every engine until the owner clears them.
+    unprotected_polls_latch: int = 2  # fresh polls in a row an open trade, with no exit under way, had no resting stop
+    stop_slip_r: Decimal = Decimal("0.5")  # a stop fill this far past its stop, in R (entry less stop) ...
+    stop_slip_min_usd: Decimal = Decimal("0.10")  # ... or this much a share (options: a share of the contract), if more
+    stop_slips_latch: int = 2  # ... this many times since the owner last cleared the latch
     exit_order_backstop_per_minute: int = 120  # exits are never capped by the entry rate, only by this backstop
     opening_minute: dt.timedelta = dt.timedelta(minutes=1)
     flat_before_close: dt.timedelta = dt.timedelta(minutes=10)
