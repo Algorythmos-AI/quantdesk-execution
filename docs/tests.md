@@ -25,6 +25,7 @@ G1-G15) and of the re-review has at least one named test. Each named test was sh
 
 - `test_c4_kill_1_refuses_entries_and_cancels_working_entries` (unit/test_c_items.py)
 - `test_c4_kill_2_cancels_working_orders_but_keeps_the_stops` (unit/test_c_items.py)
+- `test_c4_kill_2_keeps_an_option_trades_own_resting_stop` (unit/test_c_items.py)
 - `test_c4_kill_3_flattens_with_a_collared_marketable_limit` (unit/test_c_items.py)
 - `test_c4_kill_3_never_sells_into_a_halt` (unit/test_c_items.py)
 - `test_c4_kill_3_uses_a_market_order_only_as_the_last_resort` (unit/test_c_items.py)
