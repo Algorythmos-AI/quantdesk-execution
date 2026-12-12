@@ -169,9 +169,29 @@ def test_c4_kill_2_cancels_working_orders_but_keeps_the_stops(tmp_path: Path) ->
     r = Rig(tmp_path)
     r.arm()
     _, t = r.entered()
+    stop_id = t.stop_broker_id
     r.kill(2, "gap_hunter")
     r.gw.poll()
-    assert r.b.orders[t.stop_broker_id].status == "new"  # risk reduction is never cancelled away (#712)
+    # the stop that rested before the kill is the one still resting: a kill 2 that cancelled it and rested a new
+    # one in the same poll leaves the position bare in between, and is not "kept" (#712)
+    assert t.stop_broker_id == stop_id
+    assert r.b.orders[stop_id].status == "new"
+    assert not [x for x in r.b.orders.values() if x.type == "stop" and x.status == "canceled"]
+
+
+def test_c4_kill_2_keeps_an_option_trades_own_resting_stop(tmp_path: Path) -> None:
+    # The live engine's stop is a standalone `protect` order, not an OTO leg: kill 2 must leave that very order
+    # resting. Cancelling it and resting a new one in the same poll would leave the contract bare in between.
+    r = Rig(tmp_path)
+    r.arm()
+    _, t = _option_entered(r)
+    stop_id = t.stop_broker_id
+    assert stop_id and r.b.orders[stop_id].status == "new"
+    r.kill(2)
+    r.gw.poll()
+    assert t.stop_broker_id == stop_id
+    assert r.b.orders[stop_id].status == "new"
+    assert not [x for x in r.b.orders.values() if x.type == "stop" and x.status == "canceled"]
 
 
 def test_c4_kill_3_flattens_with_a_collared_marketable_limit(tmp_path: Path) -> None:
