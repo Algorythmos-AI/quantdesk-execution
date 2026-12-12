@@ -1254,3 +1254,15 @@ in the `lease-db` CI job against Postgres 16 set up by quantdesk-infra's `compos
 
 - #723 (scoped, time-checked ingest): quantdesk-api.
 - #718/#720 at the source (SIP only, no fallback): quantdesk-market-data; this gateway refuses any quote not tagged `sip`/`opra`.
+
+## X: execution stops (standing latches, risk/latches.py STANDING)
+- `test_x3_a_stop_that_cannot_be_put_back_latches_every_engine_until_cleared` (unit/test_execution_stops.py)
+- `test_x3_a_stop_put_back_at_once_never_latches` (unit/test_execution_stops.py)
+- `test_x3_the_latch_has_no_date_and_holds_into_the_next_session` (unit/test_execution_stops.py)
+- `test_x5_two_stops_that_slip_past_half_an_r_latch_and_one_that_holds_does_not` (unit/test_execution_stops.py)
+- `test_x5_an_exit_that_was_not_the_stop_is_never_counted` (unit/test_execution_stops.py)
+- `test_x3_a_429_storm_on_the_stop_send_is_not_a_standing_fault` (unit/test_execution_stops.py)
+- `test_x3_an_undersized_stop_is_a_shortfall_not_unprotected` (unit/test_execution_stops.py)
+- `test_x3_a_stop_whose_cancel_was_asked_is_still_working` (unit/test_execution_stops.py)
+- `test_x5_a_corrupt_slip_record_pages_and_disarms_and_the_trade_is_judged_again` (unit/test_execution_stops.py)
+- `test_x5_trades_closed_on_an_earlier_day_are_not_judged` (unit/test_execution_stops.py)
