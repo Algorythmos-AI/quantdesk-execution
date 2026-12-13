@@ -221,6 +221,7 @@ class Gateway:
         self.b, self.oms, self.j, self.lease, self.quotes, self.market = broker, oms, journal, lease, quotes, market
         self.policy, self.account_ref, self.engines = policy, account_ref, engines
         self.data_dir, self.arm_source, self.latches, self.page, self.now = data_dir, arm_source, latches, page, now
+        self._unprotected: dict[str, int] = {}  # trade id -> fresh polls in a row with no resting stop
         self.report_disarm, self.arrival = report_disarm, arrival
         self.arm_source_ok = False
         self._relay_lock = threading.Lock()
@@ -989,6 +990,7 @@ class Gateway:
                     except Exception as e:  # noqa: BLE001 — one trade's failure (a lost lease) never stops the poll
                         self._page_once(getattr(e, "code", "TRADE_SYNC_FAILED"))
                 self.kill.apply(list(self.engines), self.positions, self.open_orders, self.market_halt)
+                self._execution_stops(fresh=account is not None)
                 self._session_rules()
                 self._expiry_rules()
             else:
@@ -1198,6 +1200,93 @@ class Gateway:
             active = ["latch:unreadable"]
         if active:
             self.disarm(DisarmReason.LATCH)
+
+    def _execution_stops(self, *, fresh: bool) -> None:
+        """The standing latches (risk/latches.py): faults of execution itself, which hold across sessions until the
+        owner clears them. A tripped one is in `latches.active()`, so `_latches` disarms on it and every entry is
+        refused; exits and protection carry on.
+
+        Unprotected: an open trade with NO stop working for it at all, at `unprotected_polls_latch` fresh polls in a
+        row. A stop that rests at the broker (any size: an undersized one is paged as PROTECTED_SHORTFALL), or whose
+        own leg has not ended in our outbox (sent, unresolved), or whose cancel this gateway asked for (a resize, a stop
+        move), is working. Not counted
+        while the trade sells, holds its stop back for an exit, waits for an OTO parent, is being flattened, or its
+        last stop send was refused for the rate limit (BROKER_RATE_LIMITED pages that, and the stop goes back after
+        it). Counted on fresh views only: a stale one would count the same orders twice.
+        Slippage: each trade closed today, once; each stop fill against the price of the stop that filled."""
+        try:
+            if fresh:
+                self._count_unprotected()
+            self._count_slips()
+        except (OSError, ValueError, TypeError):
+            self._page_once("LATCH_UNREADABLE")
+            if self.arming is not None:
+                self.disarm(DisarmReason.LATCH)
+
+    def _stop_working(self, t: Trade) -> bool:
+        if t.stop_broker_id and self.oms._cancel_asked(t.stop_broker_id):
+            return True  # a resize or a stop move this gateway asked for: `protect` puts the stop back after it
+        ids = {t.stop_broker_id} if t.stop_broker_id else set()
+        for c in t.protect_cids:
+            leg = self.oms.s.ob.legs.get(c)
+            if leg is None:
+                continue
+            if not leg.terminal:
+                return True  # sent and not ended, as far as our outbox knows
+            if leg.broker_id:
+                ids.add(leg.broker_id)
+        return any(o.id in ids and statuses.is_resting_protection(o) for o in self.open_orders)
+
+    def _count_unprotected(self) -> None:
+        seen: set[str] = set()
+        for t in self.oms.active():
+            if t.state != "open" or t.held <= 0 or t.trade_id in self.oms.stop_rate_limited:
+                continue
+            if self.oms._working_sell(t) is not None or self.oms._hold_active(t) or t.trade_id in self.oms._closing:
+                continue
+            seen.add(t.trade_id)
+            if self._stop_working(t):
+                self._unprotected.pop(t.trade_id, None)
+                continue
+            n = self._unprotected.get(t.trade_id, 0) + 1
+            self._unprotected[t.trade_id] = n
+            if n >= self.lim.unprotected_polls_latch and "unprotected" not in self.latches.active(self.ny_date()):
+                self.latches.trip("unprotected", self.ny_date().isoformat(), "UNPROTECTED", self.now())
+                self._page_once("LATCH_UNPROTECTED")
+        for k in set(self._unprotected) - seen:
+            del self._unprotected[k]
+
+    def _stop_fills(self, t: Trade) -> list[tuple[int, Decimal, Decimal]]:
+        """(qty, avg fill, the stop's own price) for every stop of the trade that filled."""
+        out: list[tuple[int, Decimal, Decimal]] = []
+        for c in t.protect_cids:
+            leg = self.oms.s.ob.legs.get(c)
+            if leg is None or not leg.filled_qty or leg.avg_price is None or leg.request.stop_price is None:
+                continue
+            out.append((leg.filled_qty, leg.avg_price, leg.request.stop_price))
+        if t.stop_is_leg and t.stop_broker_id in t.sells:  # the OTO leg rests at the entry's stop price
+            q, a = t.sells[t.stop_broker_id]
+            if int(q) > 0:
+                out.append((int(q), Decimal(a), t.stop_price))
+        return out
+
+    def _count_slips(self) -> None:
+        today = self.ny_date().isoformat()
+        for t in self.oms.trades.values():
+            if t.state != "closed" or t.slip_checked or t.avg_entry is None or t.date != today:
+                continue  # each trade once, judged the day it closes (history before this rule is not judged)
+            fills = self._stop_fills(t)
+            qty = sum(q for q, _, _ in fills)
+            if qty:
+                avg_slip = sum((q * (stop - a) for q, a, stop in fills), Decimal(0)) / qty
+                avg_stop = sum((q * stop for q, _, stop in fills), Decimal(0)) / qty
+                r = max(t.avg_entry - avg_stop, Decimal(0))
+                if avg_slip > max(self.lim.stop_slip_r * r, self.lim.stop_slip_min_usd) and self.latches.record_slip(
+                    t.trade_id, self.lim.stop_slips_latch, self.now()
+                ):
+                    self._page_once("LATCH_STOP_SLIPPAGE")
+            t.slip_checked = True  # only once it is counted: a failed write judges it again next poll
+            self.oms.save(t)
 
     def _session_rules(self) -> None:
         """Intraday only: every trade is flat by the close minus `flat_before_close` (earlier on a half day, and by

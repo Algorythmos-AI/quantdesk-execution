@@ -76,6 +76,7 @@ class Trade:
     sell_refusals: int = 0
     sell_blocked: bool = False  # refused 3 times: paged once, no more sells until the owner acts (review B b)
     page_no: int = 0  # the trade's number that day: pages about one trade never silence another's (E2)
+    slip_checked: bool = False  # its stop fill was judged for the stop-slippage latch (once a trade)
     notes: list[list[Any]] = field(default_factory=list)
 
     @property
