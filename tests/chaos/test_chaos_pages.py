@@ -53,8 +53,8 @@ def test_chaos_pages_a_429_storm_on_the_stop_is_paged_once_an_episode_and_resolv
     r.b.cancel(t.stop_broker_id)
     r.b.rate_limit_places = 3
     episodes, polls_unknown, was = 0, 0, False
-    for _ in range(40):
-        r.clock.sleep(30)
+    for _ in range(300):
+        r.clock.sleep(2)  # a stop's outcome is settled within about 30 s (PROTECT_WINDOW): polled at the gateway's pace
         r.beat()
         r.gw.poll()
         now = "ORDER_OUTCOME_UNKNOWN" in r.gw._firing

@@ -43,6 +43,10 @@ FLATTEN_WAIT = dt.timedelta(minutes=5)
 MAX_SELL_REFUSALS = 3
 LAST_CALL = dt.timedelta(minutes=5)
 GIVE_UP_EVERY = dt.timedelta(seconds=60)
+# A trade whose sells are blocked (MAX_SELL_REFUSALS) sends no discretionary exit, but a flatten (kill 3, session end,
+# expiry, a protection given up) still tries one collared limit sell this often: a block must never let an option
+# expire unsold, and a broker that keeps refusing must never make it a loop of sends.
+BLOCKED_SELL_EVERY = dt.timedelta(seconds=30)
 STOP_LIMIT_GRACE = dt.timedelta(seconds=10)
 # How long a stop's cancel that was asked once keeps the trade's held calls while the broker still shows the stop
 # resting. Past it the cancel is taken as lost (one fresh read first): held calls are room no other traffic can use,
@@ -102,6 +106,9 @@ class OMS:
         self._resize_wait: dict[str, tuple[int, dt.datetime]] = {}  # trade -> (tries, the next not before)
         self._undersized: set[str] = set()  # trades paged STOP_UNDERSIZED and not resolved yet
         self.resolve: Callable[[str], None] | None = None  # ends a page that is a condition (the gateway wires it)
+        # inside today's session and before its close: a blocked trade's flatten tries a sell only then (A1). Not
+        # known: no (the gateway wires it)
+        self.in_session: Callable[[], bool] = lambda: False
         self._flatten_at: dt.datetime | None = None  # the last time a flatten was asked, of any trade
         sender.past_deadline = self.past_deadline
         sender.stop_owner = self.stop_owner
@@ -342,6 +349,16 @@ class OMS:
     def _protect(self, t: Trade, positions: Mapping[str, Position], open_orders: list[BrokerOrder]) -> None:
         if self._working_sell(t) is not None:
             return
+        if not t.stop_cid and not t.stop_broker_id:
+            # A2: a stop of this trade settled ABSENT that the broker reports later (its lookups lagged) rests at the
+            # broker and holds the lots: it is the trade's stop again, never left beside a second one no exit cancels
+            late = next(
+                (x for c in reversed(t.protect_cids) if (x := self.s.ob.legs.get(c)) and x.reopened and x.live),
+                None,
+            )
+            if late is not None and late.broker_id:
+                t.stop_cid, t.stop_broker_id = late.cid, late.broker_id
+                self.note(t, "STOP_FOUND_LATE")
         if t.stop_cid and not t.stop_broker_id:
             sleg = self.s.ob.legs.get(t.stop_cid)
             if sleg is not None and sleg.broker_id:
@@ -787,8 +804,17 @@ class OMS:
         if self._working_sell(t) is not None:
             return self._resume_exit(t, positions, open_orders)
         if t.sell_blocked:
-            self.note(t, "SELL_BLOCKED")
-            return False
+            at = t.blocked_try_at or t.exit_sent_at  # the last try, or the last refused sell before any
+            last = dt.datetime.fromisoformat(at) if at else None
+            if (
+                kind != "flatten"
+                or not self.in_session()
+                or (last is not None and self.now() - last < BLOCKED_SELL_EVERY)
+            ):
+                self.note(t, "SELL_BLOCKED")
+                return False
+            t.blocked_try_at = to_utc_iso(self.now())  # every try counts, sent or stopped short of the send
+            self.save(t)
         q = self._quote(t)
         if halt_unknown_ok and q is not None and q.halt_state == "unknown":
             # F1: a flatten whose 5-minute bound on an unknown halt state has run out may sell (a limit only: the
@@ -928,6 +954,12 @@ class OMS:
             t.state = "open"
             self.protect(t, positions, open_orders)
             return False
+        if leg.broker_id and (t.sell_refusals or t.sell_blocked):
+            # the broker took a sell: its refusals so far are no longer "repeated", and the block ends with them
+            if t.sell_blocked:
+                self.note(t, "SELL_UNBLOCKED")
+            t.sell_refusals, t.sell_blocked, t.blocked_try_at = 0, False, ""
+            self.save(t)
         return self._resume_exit(t, positions, open_orders)
 
     def _working_sell(self, t: Trade) -> Any:
@@ -1113,7 +1145,8 @@ class OMS:
             # F1: past the collars while the halt state is still unknown: no market order (that needs `trading`);
             # the widest collar again, re-priced off this poll's bid, and one page a trade
             self.note_once(t, "FLATTEN_LADDER_EXHAUSTED", note_every=True)
-        if n < len(collars) or t.option or halt_unknown_ok:
+        # a trade whose sells are blocked stays on the collars: never a market order after repeated refusals
+        if n < len(collars) or t.option or halt_unknown_ok or t.sell_blocked:
             px = collared_sell_price(q, collars[min(n, len(collars) - 1)], t.asset_class)
             return self.exit(
                 t,

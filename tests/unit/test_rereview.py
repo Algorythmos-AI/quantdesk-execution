@@ -343,7 +343,9 @@ def test_g_e3_the_resolver_looks_up_at_most_5_legs_a_minute() -> None:
 
     now = dt.datetime(2026, 12, 1, 15, 0, tzinfo=dt.UTC)
     legs = {
-        f"c{i}": SimpleNamespace(cid=f"c{i}", unresolved=True, state=S.PENDING_UNRESOLVED, sent_at=now, lookups=0)
+        f"c{i}": SimpleNamespace(
+            cid=f"c{i}", kind="entry", unresolved=True, state=S.PENDING_UNRESOLVED, sent_at=now, lookups=0
+        )
         for i in range(8)
     }
     ob = SimpleNamespace(legs=legs, now=lambda: now)
