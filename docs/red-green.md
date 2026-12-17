@@ -447,7 +447,7 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | Mutation | `test_a_history_search_that_fails_does_not_stop_the_absent_decision` | `return False` -> `return True` (`outbox/resolver.py`) | yes | yes |
 | Mutation | `test_the_history_search_takes_only_our_id_with_our_terms` | `if o.client_order_id == leg.cid and leg.request.same_terms(o):` -> `if o.client_order_id == leg.cid or leg...` (`outbox/resolver.py`) | yes | yes |
 | Mutation | `test_due_at_exactly_the_next_time_and_the_minute_s_budget_drops_entries_a_minute_old` | `if nxt is not None and now < nxt:` -> `if nxt is not None and now <= nxt:` (`outbox/resolver.py`) | yes | yes |
-| Mutation | `test_the_back_off_doubles_per_lookup_capped_at_a_minute_and_absent_legs_wait_a_minute` | `step = 60.0 if leg.state is S.ABSENT else min(2.0 ** max(leg.lookups, 1), 60.0)` -> `step = 61.0 if leg.st...` (`outbox/resolver.py`) | yes | yes |
+| Mutation | `test_the_back_off_doubles_per_lookup_capped_at_a_minute_and_absent_legs_wait_a_minute` | `step = 60.0 if leg.state is S.ABSENT else min(2.0 ** max(tries, 1), 60.0)` -> `step = 61.0 if leg.st...` (`outbox/resolver.py`) | yes | yes |
 | Mutation | `test_the_sweep_takes_unresolved_legs_and_absent_legs_inside_eight_hours_only` | `if (leg.unresolved or (leg.state is S.ABSENT and now - leg.sent_at < LATE_WATCH)) and self.due(leg):` -> `...` (`outbox/resolver.py`) | yes | yes |
 | Mutation | `test_journal_fills_sums_the_day_s_legs_and_trade_sells_per_broker_id` | `if leg.broker_id and leg.filled_qty and f"-{day}-" in leg.intent_id:` -> `if leg.broker_id and leg.filled_...` (`reconcile/eod.py`) | yes | yes |
 | Mutation | `test_compare_sums_the_broker_s_fills_per_order_and_lists_every_difference_either_way` | `got[f.order_id] += f.qty` -> `got[f.order_id] = f.qty` (`reconcile/eod.py`) | yes | yes |
@@ -478,7 +478,6 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | Mutation | `test_exit_codes_for_every_position_sign` | `if position_qty > 0:` -> `if position_qty >= 0:` (`risk/guard.py`) | yes | yes |
 | Mutation | `test_a_tripped_latch_is_one_exact_json_file_in_a_new_nested_folder` | `path.parent.mkdir(parents=True, exist_ok=True)` -> `path.parent.mkdir(parents=False, exist_ok=True)` (`risk/latches.py`) | yes | yes |
 | Mutation | `test_key_live_compares_a_week_latch_to_the_iso_week_and_any_other_to_the_date` | `return key == week_key(day)` -> `return key != week_key(day)` (`risk/latches.py`) | yes | yes |
-| Mutation | `test_active_lists_the_latches_in_force_today` | `names = [*KINDS, *([f"engine:{engine}"] if engine else [])]` -> `names = [*KINDS, *([f"engine:{engine}"] i...` (`risk/latches.py`) | yes | yes |
 | Mutation | `test_an_unlistable_latch_folder_is_a_latch_in_force` | `out.append("folder:unreadable")` -> `out.append("FOLDER:UNREADABLE")` (`risk/latches.py`) | yes | yes |
 | Mutation | `test_closed_days_reads_every_key_and_value_as_text` | `return {str(k): str(v) for k, v in data.items()}` -> `return {str(k): str(None) for k, v in data.items()}` (`risk/latches.py`) | yes | yes |
 | Mutation | `test_record_day_keeps_13_days_back_drops_14_and_writes_sorted_keys` | `keep = {k: v for k, v in days.items() if (day - dt.date.fromisoformat(k)).days < 14}` -> `keep = {k: v for...` (`risk/latches.py`) | yes | yes |
@@ -980,5 +979,8 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | A2 | `test_a2_a_lost_stop_send_is_settled_and_the_stop_rests_well_inside_60_s` | a stop's leg waits the entry's 120 s (`outbox/resolver.py`) | yes | yes |
 | A2 | `test_a2_absent_legs_watched_for_late_fills_never_hold_a_lost_stop_past_60_s` | ABSENT legs' lookups hold an unresolved stop behind the cap (`outbox/resolver.py`) | yes | yes |
 | A2 | `test_a2_a_stop_the_broker_reports_after_absent_is_the_trades_stop_and_kill_3_sells_through_it` | a stop found after ABSENT is left beside the trade (`oms/manager.py`) | yes | yes |
+| A1 | `test_a1_a_blocked_trade_sends_nothing_after_the_close_and_its_stop_rests` | a blocked trade's flatten sells after the close (`oms/manager.py`) | yes | yes |
+| A1 | `test_a1_a_blocked_try_that_stops_short_of_the_sell_still_waits_its_interval` | a blocked try that sends nothing does not restart the interval (`oms/manager.py`) | yes | yes |
+| A2 | `test_a2_a_stop_whose_lookups_answer_429_is_looked_up_no_faster_than_the_cap` | a stop whose lookups get no answer stays outside the cap, with no back-off for the failures (`outbox/resolver.py`) | yes | yes |
 | A2 | `test_a2_an_entry_leg_keeps_the_120_s_window` | every leg gets the stop's short window (`outbox/resolver.py`) | yes | yes |
 | A4 | `test_a4_an_absent_stop_is_not_working_and_the_unprotected_latch_trips` | an ABSENT stop leg counts as working (`gateway.py`) | yes | yes |

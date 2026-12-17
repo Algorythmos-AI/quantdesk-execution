@@ -49,7 +49,7 @@ with a fill→PARTIAL, everything else (including statuses outside the enum, and
 | UNKNOWN | evidence | found by id | `resolved` reason `FOUND_*` |
 | UNKNOWN | PENDING_UNRESOLVED | the lookup answered 404 | `pending_unresolved` reason `NOT_FOUND_AFTER_TIMEOUT` |
 | PENDING_UNRESOLVED | evidence | stream, lookup or history search | `resolved` reason `FOUND_*` |
-| PENDING_UNRESOLVED | ABSENT | 120 s (a protective stop: 20 s, A2) and 3 lookups, all 404 (lookups back off 2, 4, 8 ... s; at most 5 a minute across legs, E3, which never holds an unresolved stop's own) | `resolved` reason `ABSENT_AFTER_WINDOW` |
+| PENDING_UNRESOLVED | ABSENT | 120 s (a protective stop: 20 s, A2) and 3 lookups, all 404 (lookups back off 2, 4, 8 ... s; at most 5 a minute across legs, E3, which never holds an unresolved stop's own while its lookups are answered; lookups that get no answer back off too) | `resolved` reason `ABSENT_AFTER_WINDOW` |
 | ABSENT | evidence | a late report (looked for once a minute for 8 h, and in every poll's open-orders list) | `resolved` reason `LATE_*`, `fill` |
 | WORKING | PARTIAL / FILLED / CANCELED / EXPIRED / REJECTED / WORKING | evidence | `partial_fill` / `fill` / `cancel_confirmed` / `rejected` / `broker_response` |
 | WORKING, PARTIAL | CANCEL_REQUESTED | a cancel was sent | `cancel_requested` |

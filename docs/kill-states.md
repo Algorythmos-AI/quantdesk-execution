@@ -31,8 +31,8 @@ never holds the gateway's lock for more than 5 s across broker calls (the rest c
    unknown: never), and never in the opening minute;
 7. three broker refusals of a trade's sell stop its sells (`SELL_REFUSED_REPEATEDLY`, paged once): the stop is rested
    and the owner decides; a flatten (this one, the session end, the expiry flatten, a protection given up) still tries
-   one collared limit sell every 30 s (`BLOCKED_SELL_EVERY`), never a market order, and a sell the broker takes ends
-   the block (A1);
+   one collared limit sell every 30 s (`BLOCKED_SELL_EVERY`, from the last try, sent or not), only inside the session
+   and before its close, never a market order, and a sell the broker takes ends the block (A1);
 8. nothing exits into a halt (H6): while the symbol is **positively** halted the flatten waits (the broker-side stop
    protects meanwhile) and pages `FLATTEN_DEFERRED` at once; when the halt state is only unknown, or market-data is
    unreachable, it waits at most 5 minutes (or until the close minus 5 minutes) and then closes with collared limits

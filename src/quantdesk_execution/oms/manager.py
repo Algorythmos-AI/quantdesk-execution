@@ -106,6 +106,9 @@ class OMS:
         self._resize_wait: dict[str, tuple[int, dt.datetime]] = {}  # trade -> (tries, the next not before)
         self._undersized: set[str] = set()  # trades paged STOP_UNDERSIZED and not resolved yet
         self.resolve: Callable[[str], None] | None = None  # ends a page that is a condition (the gateway wires it)
+        # inside today's session and before its close: a blocked trade's flatten tries a sell only then (A1). Not
+        # known: no (the gateway wires it)
+        self.in_session: Callable[[], bool] = lambda: False
         self._flatten_at: dt.datetime | None = None  # the last time a flatten was asked, of any trade
         sender.past_deadline = self.past_deadline
         sender.stop_owner = self.stop_owner
@@ -801,10 +804,17 @@ class OMS:
         if self._working_sell(t) is not None:
             return self._resume_exit(t, positions, open_orders)
         if t.sell_blocked:
-            last = dt.datetime.fromisoformat(t.exit_sent_at) if t.exit_sent_at else None
-            if kind != "flatten" or (last is not None and self.now() - last < BLOCKED_SELL_EVERY):
+            at = t.blocked_try_at or t.exit_sent_at  # the last try, or the last refused sell before any
+            last = dt.datetime.fromisoformat(at) if at else None
+            if (
+                kind != "flatten"
+                or not self.in_session()
+                or (last is not None and self.now() - last < BLOCKED_SELL_EVERY)
+            ):
                 self.note(t, "SELL_BLOCKED")
                 return False
+            t.blocked_try_at = to_utc_iso(self.now())  # every try counts, sent or stopped short of the send
+            self.save(t)
         q = self._quote(t)
         if halt_unknown_ok and q is not None and q.halt_state == "unknown":
             # F1: a flatten whose 5-minute bound on an unknown halt state has run out may sell (a limit only: the
@@ -948,7 +958,7 @@ class OMS:
             # the broker took a sell: its refusals so far are no longer "repeated", and the block ends with them
             if t.sell_blocked:
                 self.note(t, "SELL_UNBLOCKED")
-            t.sell_refusals, t.sell_blocked = 0, False
+            t.sell_refusals, t.sell_blocked, t.blocked_try_at = 0, False, ""
             self.save(t)
         return self._resume_exit(t, positions, open_orders)
 

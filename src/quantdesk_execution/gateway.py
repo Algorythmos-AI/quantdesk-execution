@@ -313,6 +313,7 @@ class Gateway:
         self.lapsed, self.held = lapsed, held  # a page that no longer applies; a page held back (DAMPED)
         oms.opening_minute = self.in_opening_minute  # E7: wired here, so every gateway (and every test) has it
         oms.session_close = self._close_at
+        oms.in_session = self._in_session
         oms.resolve = self._resolve_page
         j_on_fail = journal._on_failure
         if j_on_fail is None:
@@ -446,6 +447,12 @@ class Gateway:
         if shut is not None:  # found shut inside this session, twice: it closed no later than the first reading
             close = min(close, shut)
         return close if seen is None or seen[1] is None else min(close, seen[1])
+
+    def _in_session(self) -> bool:
+        """A1: today's session has opened (when the calendar gives one) and its protective close (`_close_at`) has
+        not come. No close known: not in session."""
+        close, s, now = self._close_at(), self._session(), self.now()
+        return close is not None and now < close and (s is None or s.open <= now)
 
     def in_opening_minute(self) -> bool:
         """E7: the first minute of the session, when no market order is sent."""

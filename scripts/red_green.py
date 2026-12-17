@@ -3884,10 +3884,10 @@ BREAKS += [
         "Mutation",
         f"{MT_RECONCILE_KILL}::test_the_back_off_doubles_per_lookup_capped_at_a_minute_and_absent_legs_wait_a_minute",
         "outbox/resolver.py",
-        "`step = 60.0 if leg.state is S.ABSENT else min(2.0 ** max(leg.lookups, 1), 60.0)` -> `step = 61.0 if leg.st...`",
+        "`step = 60.0 if leg.state is S.ABSENT else min(2.0 ** max(tries, 1), 60.0)` -> `step = 61.0 if leg.st...`",
         (
-            "        step = 60.0 if leg.state is S.ABSENT else min(2.0 ** max(leg.lookups, 1), 60.0)\n",
-            "        step = 61.0 if leg.state is S.ABSENT else min(2.0 ** max(leg.lookups, 1), 60.0)\n",
+            "        step = 60.0 if leg.state is S.ABSENT else min(2.0 ** max(tries, 1), 60.0)\n",
+            "        step = 61.0 if leg.state is S.ABSENT else min(2.0 ** max(tries, 1), 60.0)\n",
         ),
     ),
     b(
@@ -8605,10 +8605,7 @@ BREAKS += [
         "unit/test_audit_a_items.py::test_a1_kill_3_still_sells_a_blocked_trade_once_the_broker_takes_sells",
         "oms/manager.py",
         "a blocked trade's flatten sends nothing",
-        (
-            '            if kind != "flatten" or (last is not None and self.now() - last < BLOCKED_SELL_EVERY):',
-            "            if True:",
-        ),
+        ('                kind != "flatten"\n', "                True\n"),
     ),
     b(
         "A1",
@@ -8649,7 +8646,10 @@ BREAKS += [
         "unit/test_audit_a_items.py::test_a2_absent_legs_watched_for_late_fills_never_hold_a_lost_stop_past_60_s",
         "outbox/resolver.py",
         "ABSENT legs' lookups hold an unresolved stop behind the cap",
-        ('        if leg.kind == "protect" and leg.unresolved:\n            return True\n', ""),
+        (
+            '        if leg.kind == "protect" and leg.unresolved and not self._failed.get(leg.cid):\n            return True\n',
+            "",
+        ),
     ),
     b(
         "A2",
@@ -8657,6 +8657,31 @@ BREAKS += [
         "oms/manager.py",
         "a stop found after ABSENT is left beside the trade",
         ("            if late is not None and late.broker_id:", "            if False:"),
+    ),
+    b(
+        "A1",
+        "unit/test_audit_a_items.py::test_a1_a_blocked_trade_sends_nothing_after_the_close_and_its_stop_rests",
+        "oms/manager.py",
+        "a blocked trade's flatten sells after the close",
+        ("                or not self.in_session()\n", ""),
+    ),
+    b(
+        "A1",
+        "unit/test_audit_a_items.py::test_a1_a_blocked_try_that_stops_short_of_the_sell_still_waits_its_interval",
+        "oms/manager.py",
+        "a blocked try that sends nothing does not restart the interval",
+        ("            at = t.blocked_try_at or t.exit_sent_at", "            at = t.exit_sent_at"),
+    ),
+    b(
+        "A2",
+        "unit/test_audit_a_items.py::test_a2_a_stop_whose_lookups_answer_429_is_looked_up_no_faster_than_the_cap",
+        "outbox/resolver.py",
+        "a stop whose lookups get no answer stays outside the cap, with no back-off for the failures",
+        (
+            '        if leg.kind == "protect" and leg.unresolved and not self._failed.get(leg.cid):',
+            '        if leg.kind == "protect" and leg.unresolved:',
+        ),
+        ("        tries = leg.lookups + self._failed.get(leg.cid, 0)\n", "        tries = leg.lookups\n"),
     ),
     b(
         "A2",

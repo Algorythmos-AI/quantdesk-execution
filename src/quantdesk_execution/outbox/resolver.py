@@ -41,6 +41,7 @@ class Resolver:
     def __init__(self, broker: Broker, outbox: Outbox) -> None:
         self.b, self.ob = broker, outbox
         self._next: dict[str, dt.datetime] = {}
+        self._failed: dict[str, int] = {}  # lookups in a row that got no answer (a 429, a timeout), per leg
         self._recent: list[dt.datetime] = []
 
     def resolve(self, leg: Leg) -> S:
@@ -48,7 +49,9 @@ class Resolver:
         try:
             o = self.b.get_by_client_id(leg.cid, priority=leg.kind != "entry")
         except TransportError:
+            self._failed[leg.cid] = self._failed.get(leg.cid, 0) + 1  # counted in the back-off (`_booked`)
             return leg.state
+        self._failed.pop(leg.cid, None)
         if o is not None:
             if o.client_order_id != leg.cid or not leg.request.same_terms(o):
                 return leg.state  # a different order under our id is not evidence; reconcile pages it (H3)
@@ -82,12 +85,14 @@ class Resolver:
         """Lookups back off per leg (2, 4, 8 ... s, at most one a minute; ABSENT legs once a minute) and are capped
         at MAX_PER_MIN across all legs (E3): a leg that is not due waits for a later poll. An unresolved stop is never
         held by the cap (A2): its own back-off bounds it, and ABSENT legs watched for late fills must not push its
-        PROTECT_WINDOW past the 60-s rule; its lookups still count toward the cap for the others."""
+        PROTECT_WINDOW past the 60-s rule; its lookups still count toward the cap for the others. Only while its
+        last lookup got an answer: one that got none (a 429 and its cool-down, a timeout) waits under the cap like
+        any other, with a back-off that grows with each such failure."""
         now = self.ob.now()
         nxt = self._next.get(leg.cid)
         if nxt is not None and now < nxt:
             return False
-        if leg.kind == "protect" and leg.unresolved:
+        if leg.kind == "protect" and leg.unresolved and not self._failed.get(leg.cid):
             return True
         self._recent = [t for t in self._recent if now - t < dt.timedelta(minutes=1)]
         return len(self._recent) < MAX_PER_MIN
@@ -95,7 +100,8 @@ class Resolver:
     def _booked(self, leg: Leg) -> None:
         now = self.ob.now()
         self._recent.append(now)
-        step = 60.0 if leg.state is S.ABSENT else min(2.0 ** max(leg.lookups, 1), 60.0)
+        tries = leg.lookups + self._failed.get(leg.cid, 0)
+        step = 60.0 if leg.state is S.ABSENT else min(2.0 ** max(tries, 1), 60.0)
         self._next[leg.cid] = now + dt.timedelta(seconds=step)
 
     def sweep(self) -> list[Leg]:

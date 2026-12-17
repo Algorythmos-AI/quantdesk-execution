@@ -77,6 +77,7 @@ class Trade:
     # refused 3 times: paged once, no more exits; a flatten still tries a collared sell every BLOCKED_SELL_EVERY, and a
     # sell the broker takes ends the block (review B b)
     sell_blocked: bool = False
+    blocked_try_at: str = ""  # the last try of a flatten while blocked: the next waits BLOCKED_SELL_EVERY from it
     page_no: int = 0  # the trade's number that day: pages about one trade never silence another's (E2)
     slip_checked: bool = False  # its stop fill was judged for the stop-slippage latch (once a trade)
     notes: list[list[Any]] = field(default_factory=list)

@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from doubles.rig import OCC, Rig
-from quantdesk_execution.broker.base import BrokerRejected
+from quantdesk_execution.broker.base import BrokerRejected, TransportError
 from quantdesk_execution.oms.manager import BLOCKED_SELL_EVERY, MAX_SELL_REFUSALS
 from quantdesk_execution.oms.trades import Trade
 from quantdesk_execution.outbox.machine import S
@@ -83,6 +83,41 @@ def test_a1_a_blocked_trade_under_kill_3_sends_one_collared_limit_an_interval_ne
     assert [q.type for q in forced] == ["limit", "limit"]  # past the collar ladder, still a limit
     assert t.sell_blocked and r.pages.count("SELL_REFUSED_REPEATEDLY") == 1  # paged once, whatever the tries
     assert t.state == "open" and r.b.resting_stops("ABC")  # the stop rests between the tries
+
+
+def test_a1_a_blocked_trade_sends_nothing_after_the_close_and_its_stop_rests(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    t, _, asked = _blocked(r)
+    close = r.gw._close_at()
+    assert close is not None
+    r.clock.sleep((close - r.clock()).total_seconds() + 60)  # a minute after the close
+    stop = t.stop_broker_id
+    r.kill(3)
+    _polls(r, 120)
+    assert len(asked) == MAX_SELL_REFUSALS and t.notes[-1][1] == "SELL_BLOCKED"
+    assert t.stop_broker_id == stop and [x.id for x in r.b.resting_stops("ABC")] == [stop]
+
+
+def test_a1_a_blocked_try_that_stops_short_of_the_sell_still_waits_its_interval(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    t, _, asked = _blocked(r)
+    real, n = r.b.position, {"calls": 0}
+
+    def position(symbol: str) -> Any:
+        n["calls"] += 1
+        if n["calls"] % 2 == 0:  # the fresh read after the stop's cancel fails: no sell goes out
+            raise TransportError("ReadTimeout")
+        return real(symbol)
+
+    r.b.position = position  # type: ignore[method-assign]
+    stops_before = len([x for x in r.b.orders.values() if x.type == "stop"])
+    r.kill(3)
+    every = BLOCKED_SELL_EVERY.total_seconds()
+    _polls(r, 3 * every)
+    stops = len([x for x in r.b.orders.values() if x.type == "stop"]) - stops_before
+    assert len(asked) == MAX_SELL_REFUSALS and "SELL_NO_FRESH_POSITION" in r.pages
+    assert 1 <= stops <= 3, stops  # a stop cancelled and rested again once an interval, not once a poll
+    assert t.blocked_try_at and r.b.resting_stops("ABC")
 
 
 def test_a1_a_sell_the_broker_takes_resets_the_refusal_count(tmp_path: Path) -> None:
@@ -175,6 +210,29 @@ def test_a2_a_stop_the_broker_reports_after_absent_is_the_trades_stop_and_kill_3
     r.kill(3)
     _polls(r, 4)
     assert t.state == "closed" and first.status == "canceled"
+
+
+def test_a2_a_stop_whose_lookups_answer_429_is_looked_up_no_faster_than_the_cap(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    real, looked, throttled = r.b.get_by_client_id, [], {"on": True}
+
+    def lookup(cid: str, **kw: Any) -> Any:
+        if cid.rsplit("-", maxsplit=1)[-1].startswith("p"):  # a stop's lookup
+            looked.append(r.clock())
+            if throttled["on"]:
+                raise TransportError("HTTP 429")
+        return real(cid, **kw)
+
+    r.b.get_by_client_id = lookup  # type: ignore[method-assign,assignment]
+    t = _option_with_lost_stop(r)
+    _polls(r, 120)
+    assert 2 <= len(looked) <= 10, len(looked)  # two minutes: no more than the cap's five a minute
+    assert r.oms.s.ob.legs[t.protect_cids[0]].unresolved and "ORDER_OUTCOME_UNKNOWN" in r.pages
+    throttled["on"] = False
+    start = r.clock()
+    while not r.b.resting_stops(OCC) and (r.clock() - start).total_seconds() < 180:
+        _polls(r, 2)
+    assert r.b.resting_stops(OCC) and r.oms.s.ob.legs[t.protect_cids[0]].state is S.ABSENT
 
 
 def test_a2_an_entry_leg_keeps_the_120_s_window(tmp_path: Path) -> None:
