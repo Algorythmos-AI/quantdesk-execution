@@ -1267,3 +1267,16 @@ in the `lease-db` CI job against Postgres 16 set up by quantdesk-infra's `compos
 - `test_x3_a_stop_whose_cancel_was_asked_is_still_working` (unit/test_execution_stops.py)
 - `test_x5_a_corrupt_slip_record_pages_and_disarms_and_the_trade_is_judged_again` (unit/test_execution_stops.py)
 - `test_x5_trades_closed_on_an_earlier_day_are_not_judged` (unit/test_execution_stops.py)
+
+## A: audit of 2026-12-17 (unit/test_audit_a_items.py)
+- `test_a1_kill_3_still_sells_a_blocked_trade_once_the_broker_takes_sells`
+- `test_a1_a_blocked_trade_under_kill_3_sends_one_collared_limit_an_interval_never_a_market`
+- `test_a1_a_blocked_trade_sends_nothing_after_the_close_and_its_stop_rests`
+- `test_a1_a_blocked_try_that_stops_short_of_the_sell_still_waits_its_interval`
+- `test_a1_a_sell_the_broker_takes_resets_the_refusal_count`
+- `test_a2_a_lost_stop_send_is_settled_and_the_stop_rests_well_inside_60_s`
+- `test_a2_absent_legs_watched_for_late_fills_never_hold_a_lost_stop_past_60_s`
+- `test_a2_a_stop_the_broker_reports_after_absent_is_the_trades_stop_and_kill_3_sells_through_it`
+- `test_a2_a_stop_whose_lookups_answer_429_is_looked_up_no_faster_than_the_cap`
+- `test_a2_an_entry_leg_keeps_the_120_s_window`
+- `test_a4_an_absent_stop_is_not_working_and_the_unprotected_latch_trips`

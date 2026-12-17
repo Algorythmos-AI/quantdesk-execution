@@ -3329,7 +3329,10 @@ BREAKS += [
         f"{L}::test_f1_stock_flatten_past_the_collars_stays_on_limits_while_unknown",
         "oms/manager.py",
         "the ladder escalates to a market order while unknown",
-        ("        if n < len(collars) or t.option or halt_unknown_ok:", "        if n < len(collars) or t.option:"),
+        (
+            "        if n < len(collars) or t.option or halt_unknown_ok or t.sell_blocked:",
+            "        if n < len(collars) or t.option or t.sell_blocked:",
+        ),
     ),
     b(
         "F1",
@@ -3837,10 +3840,10 @@ BREAKS += [
         "Mutation",
         f"{MT_RECONCILE_KILL}::test_each_404_counts_one_lookup_and_absent_needs_the_window_and_exactly_three",
         "outbox/resolver.py",
-        "`if leg.state is S.PENDING_UNRESOLVED and self.ob.now() - since >= WINDOW and leg.lookups >= MIN_LOOKUPS:` ...`",
+        "`if leg.state is S.PENDING_UNRESOLVED and self.ob.now() - since >= window and leg.lookups >= MIN_LOOKUPS:` ...`",
         (
-            "        if leg.state is S.PENDING_UNRESOLVED and self.ob.now() - since >= WINDOW and leg.lookups >= MIN_LOOKUPS:\n",
-            "        if leg.state is S.PENDING_UNRESOLVED and self.ob.now() - since >= WINDOW and leg.lookups > MIN_LOOKUPS:\n",
+            "        if leg.state is S.PENDING_UNRESOLVED and self.ob.now() - since >= window and leg.lookups >= MIN_LOOKUPS:\n",
+            "        if leg.state is S.PENDING_UNRESOLVED and self.ob.now() - since >= window and leg.lookups > MIN_LOOKUPS:\n",
         ),
     ),
     b(
@@ -3881,10 +3884,10 @@ BREAKS += [
         "Mutation",
         f"{MT_RECONCILE_KILL}::test_the_back_off_doubles_per_lookup_capped_at_a_minute_and_absent_legs_wait_a_minute",
         "outbox/resolver.py",
-        "`step = 60.0 if leg.state is S.ABSENT else min(2.0 ** max(leg.lookups, 1), 60.0)` -> `step = 61.0 if leg.st...`",
+        "`step = 60.0 if leg.state is S.ABSENT else min(2.0 ** max(tries, 1), 60.0)` -> `step = 61.0 if leg.st...`",
         (
-            "        step = 60.0 if leg.state is S.ABSENT else min(2.0 ** max(leg.lookups, 1), 60.0)\n",
-            "        step = 61.0 if leg.state is S.ABSENT else min(2.0 ** max(leg.lookups, 1), 60.0)\n",
+            "        step = 60.0 if leg.state is S.ABSENT else min(2.0 ** max(tries, 1), 60.0)\n",
+            "        step = 61.0 if leg.state is S.ABSENT else min(2.0 ** max(tries, 1), 60.0)\n",
         ),
     ),
     b(
@@ -8596,6 +8599,103 @@ BREAKS += [
         "lease/connect.py",
         "the lease connection has no search path",
         ("        options=OPTIONS,\n", ""),
+    ),
+    b(
+        "A1",
+        "unit/test_audit_a_items.py::test_a1_kill_3_still_sells_a_blocked_trade_once_the_broker_takes_sells",
+        "oms/manager.py",
+        "a blocked trade's flatten sends nothing",
+        ('                kind != "flatten"\n', "                True\n"),
+    ),
+    b(
+        "A1",
+        "unit/test_audit_a_items.py::test_a1_a_blocked_trade_under_kill_3_sends_one_collared_limit_an_interval_never_a_market",
+        "oms/manager.py",
+        "a blocked trade's flatten sells every poll",
+        (
+            "(last is not None and self.now() - last < BLOCKED_SELL_EVERY)",
+            "(last is not None and self.now() - last < BLOCKED_SELL_EVERY * 0)",
+        ),
+    ),
+    b(
+        "A1",
+        "unit/test_audit_a_items.py::test_a1_a_blocked_trade_under_kill_3_sends_one_collared_limit_an_interval_never_a_market",
+        "oms/manager.py",
+        "a blocked stock's flatten climbs to a market order",
+        (
+            "        if n < len(collars) or t.option or halt_unknown_ok or t.sell_blocked:",
+            "        if n < len(collars) or t.option or halt_unknown_ok:",
+        ),
+    ),
+    b(
+        "A1",
+        "unit/test_audit_a_items.py::test_a1_a_sell_the_broker_takes_resets_the_refusal_count",
+        "oms/manager.py",
+        "an accepted sell keeps the refusal count",
+        ("        if leg.broker_id and (t.sell_refusals or t.sell_blocked):", "        if False:"),
+    ),
+    b(
+        "A2",
+        "unit/test_audit_a_items.py::test_a2_a_lost_stop_send_is_settled_and_the_stop_rests_well_inside_60_s",
+        "outbox/resolver.py",
+        "a stop's leg waits the entry's 120 s",
+        ('        window = PROTECT_WINDOW if leg.kind == "protect" else WINDOW', "        window = WINDOW"),
+    ),
+    b(
+        "A2",
+        "unit/test_audit_a_items.py::test_a2_absent_legs_watched_for_late_fills_never_hold_a_lost_stop_past_60_s",
+        "outbox/resolver.py",
+        "ABSENT legs' lookups hold an unresolved stop behind the cap",
+        (
+            '        if leg.kind == "protect" and leg.unresolved and not self._failed.get(leg.cid):\n            return True\n',
+            "",
+        ),
+    ),
+    b(
+        "A2",
+        "unit/test_audit_a_items.py::test_a2_a_stop_the_broker_reports_after_absent_is_the_trades_stop_and_kill_3_sells_through_it",
+        "oms/manager.py",
+        "a stop found after ABSENT is left beside the trade",
+        ("            if late is not None and late.broker_id:", "            if False:"),
+    ),
+    b(
+        "A1",
+        "unit/test_audit_a_items.py::test_a1_a_blocked_trade_sends_nothing_after_the_close_and_its_stop_rests",
+        "oms/manager.py",
+        "a blocked trade's flatten sells after the close",
+        ("                or not self.in_session()\n", ""),
+    ),
+    b(
+        "A1",
+        "unit/test_audit_a_items.py::test_a1_a_blocked_try_that_stops_short_of_the_sell_still_waits_its_interval",
+        "oms/manager.py",
+        "a blocked try that sends nothing does not restart the interval",
+        ("            at = t.blocked_try_at or t.exit_sent_at", "            at = t.exit_sent_at"),
+    ),
+    b(
+        "A2",
+        "unit/test_audit_a_items.py::test_a2_a_stop_whose_lookups_answer_429_is_looked_up_no_faster_than_the_cap",
+        "outbox/resolver.py",
+        "a stop whose lookups get no answer stays outside the cap, with no back-off for the failures",
+        (
+            '        if leg.kind == "protect" and leg.unresolved and not self._failed.get(leg.cid):',
+            '        if leg.kind == "protect" and leg.unresolved:',
+        ),
+        ("        tries = leg.lookups + self._failed.get(leg.cid, 0)\n", "        tries = leg.lookups\n"),
+    ),
+    b(
+        "A2",
+        "unit/test_audit_a_items.py::test_a2_an_entry_leg_keeps_the_120_s_window",
+        "outbox/resolver.py",
+        "every leg gets the stop's short window",
+        ('        window = PROTECT_WINDOW if leg.kind == "protect" else WINDOW', "        window = PROTECT_WINDOW"),
+    ),
+    b(
+        "A4",
+        "unit/test_audit_a_items.py::test_a4_an_absent_stop_is_not_working_and_the_unprotected_latch_trips",
+        "gateway.py",
+        "an ABSENT stop leg counts as working",
+        ("            if not leg.terminal and leg.state is not S.ABSENT:", "            if not leg.terminal:"),
     ),
 ]
 

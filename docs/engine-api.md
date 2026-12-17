@@ -100,7 +100,10 @@ out only once the cancel is confirmed.
 
 **Repeated sell refusals.** When the broker refuses a trade's sell three times, that trade's sells stop (`SELL_BLOCKED`
 in its notes), the stop is rested again, and `SELL_REFUSED_REPEATEDLY` is paged once. Later exits for the trade are
-accepted with `"flat": false` but send nothing until the owner acts.
+accepted with `"flat": false` but send nothing until the owner acts. A flatten (an engine's, kill 3, the session end,
+the expiry flatten, a protection given up) still tries one collared limit sell every 30 s, only inside the session and
+before its close, never a market order; a sell the broker takes ends the block (`SELL_UNBLOCKED`) and its count of
+refusals.
 
 **`reason_code: DNE_EXPIRY`** on an option `exit` or `flatten` sends the broker's do-not-exercise for the contract at
 once, before the sell (the 14:55 sweep is the backstop).

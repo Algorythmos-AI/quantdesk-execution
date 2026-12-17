@@ -313,6 +313,7 @@ class Gateway:
         self.lapsed, self.held = lapsed, held  # a page that no longer applies; a page held back (DAMPED)
         oms.opening_minute = self.in_opening_minute  # E7: wired here, so every gateway (and every test) has it
         oms.session_close = self._close_at
+        oms.in_session = self._in_session
         oms.resolve = self._resolve_page
         j_on_fail = journal._on_failure
         if j_on_fail is None:
@@ -446,6 +447,12 @@ class Gateway:
         if shut is not None:  # found shut inside this session, twice: it closed no later than the first reading
             close = min(close, shut)
         return close if seen is None or seen[1] is None else min(close, seen[1])
+
+    def _in_session(self) -> bool:
+        """A1: today's session has opened (when the calendar gives one) and its protective close (`_close_at`) has
+        not come. No close known: not in session."""
+        close, s, now = self._close_at(), self._session(), self.now()
+        return close is not None and now < close and (s is None or s.open <= now)
 
     def in_opening_minute(self) -> bool:
         """E7: the first minute of the session, when no market order is sent."""
@@ -1209,7 +1216,7 @@ class Gateway:
         Unprotected: an open trade with NO stop working for it at all, at `unprotected_polls_latch` fresh polls in a
         row. A stop that rests at the broker (any size: an undersized one is paged as PROTECTED_SHORTFALL), or whose
         own leg has not ended in our outbox (sent, unresolved), or whose cancel this gateway asked for (a resize, a stop
-        move), is working. Not counted
+        move), is working. A leg the resolver settled ABSENT (never found at the broker) is not. Not counted
         while the trade sells, holds its stop back for an exit, waits for an OTO parent, is being flattened, or its
         last stop send was refused for the rate limit (BROKER_RATE_LIMITED pages that, and the stop goes back after
         it). Counted on fresh views only: a stale one would count the same orders twice.
@@ -1231,7 +1238,7 @@ class Gateway:
             leg = self.oms.s.ob.legs.get(c)
             if leg is None:
                 continue
-            if not leg.terminal:
+            if not leg.terminal and leg.state is not S.ABSENT:
                 return True  # sent and not ended, as far as our outbox knows
             if leg.broker_id:
                 ids.add(leg.broker_id)
