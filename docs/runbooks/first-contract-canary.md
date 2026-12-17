@@ -33,8 +33,10 @@ collared sell is working, it leaves that sell working and **no stop**, since the
 
 1. **Lower the kill to 2:** Console, Live page, **Clear kill…**, scope root, reason `CANARY_MANUAL`, "Lower it to
    kill 2" (it calls `POST /control/kill_clear` with `lower_to: 2`, audited; the plain Kill 2 button over a kill 3 is
-   refused, `KILL_WOULD_LOWER`). Console unreachable: `sudo qd-kill 2` from the host (it overwrites ROOT and writes
-   no api audit row; note that in the record). Under kill 2 the gateway sends no more sells: its last collared sell is cancelled when its
+   refused, `KILL_WOULD_LOWER`). It needs the step-up code, as an arming does. Console unreachable:
+   `sudo qd-kill clear && sudo qd-kill 2` from the host, on one line (`qd-kill` only raises a kill: `sudo qd-kill 2`
+   over a kill 3 is refused and exits 2; between the two commands no kill is in force, so never run them apart).
+   Neither writes an api audit row; note that in the record. Under kill 2 the gateway sends no more sells: its last collared sell is cancelled when its
    10-second timeout runs out, and the stop is rested again. Working exits are cancelled; the stop is kept.
 2. **Confirm, in the Alpaca app, Orders:** after about 15 seconds, no working order on the contract except the
    gateway's one protective stop. A sell still working: wait 15 seconds more and look again.
@@ -46,6 +48,12 @@ collared sell is working, it leaves that sell working and **no stop**, since the
 
 Two rules are absolute: **no stop at the broker within 60 seconds of the fill means abort**, and the owner never
 "waits to see" with an unprotected contract.
+
+**After any hand sell or hand cancel** the journal no longer matches the broker. Expect, and do not treat as new faults:
+the end-of-day reconcile exits 3 and writes `/srv/quantdesk/execution/reconcile_block.json`; a stop missing for two
+polls with no exit under way trips the standing latch `/srv/quantdesk/execution/latches/unprotected` (page
+`LATCH_UNPROTECTED`). Both refuse every later arming until the owner removes the file by hand, once the incident
+write-up shows the only differences are the hand orders. Say in the record that you removed them.
 
 ## Step 0: the day before, and the morning of
 
@@ -64,11 +72,15 @@ openings, 14:45 flat on contracts expiring today).
 - [ ] No `ORDER_EVENTS_CONFLICT` page is standing. A journal written before each backlogged event was given its own
       seq can hold two events with one seq: the api answers the second with a 409, and the feed is held and paged
       each day until the api's copy is put right (owner). No order, stop or position waits for it.
-- [ ] The owner has un-parked `jobs/parked/execution.yaml` (and the clone's) in quantdesk-infra and run `sudo qd-install-units`
-      outside the session (it restarts Docker), so the `qd-execution-*` timers exist.
+- [ ] The owner has un-parked `jobs/parked/execution.yaml` (and the clone's) in quantdesk-infra, moved the host's
+      checkout (`/srv/quantdesk/infra`, which `qd-install-units` renders from) to that commit, and run
+      `sudo qd-install-units` outside the session, disarmed. It restarts Docker, so every container starts at once:
+      redo the go-live checklist's "Start order" checks afterwards (execution healthy, the calendar relay answering,
+      market-data restarted if it came up first). Then `systemctl list-timers 'qd-execution-*'` lists each timer
+      with a next run.
 - [ ] 09:20 ET: the `arm-window-check` job exited 0: `journalctl -u qd-execution-arm-window-check --since today`.
 - [ ] `sudo qd-status`: no kill file in force (the api refuses an arming while any kill is in force), the apps
-      running, market-data `ok`.
+      `running/healthy`; market-data's `/health` status `ok` (go-live checklist, start order step 4).
 - [ ] The Alpaca app is on the phone, signed in, with the **live** account selected, open on Orders.
 
 ## Step 1: write down the account's margin fields (before arming)
@@ -83,7 +95,9 @@ sudo qd-job execution account-fields job account-fields
 It prints one JSON line with `equity`, `buying_power`, `options_buying_power`, `regt_buying_power`,
 `maintenance_margin` and `last_maintenance_margin`: the six fields the gateway's margin check reads
 (`docs/alpaca-facts.md`, fact 21). `null` means the broker did not send that field. Exit 1: the broker could not be
-read; try again. Write the line into the record. What matters:
+read; try again. Exit 3: it could not start (its log line `refused_to_start` names the code, for example a missing
+`accounts.json`); fix that first. Write the line into the record. It does not print the multiplier, shorting or the
+options level: those are checked by the arming itself (`ACCOUNT_FACTS_MISMATCH`, below). What matters:
 
 - `maintenance_margin` or `last_maintenance_margin` null: every entry is refused `MARGIN_UNREADABLE`. Stop and ask
   Alpaca support; do not arm.
@@ -103,7 +117,7 @@ the step-up code.
 | Field | Canary value | Why |
 |---|---|---|
 | Account | the live account ref | |
-| Budget: `options_clone` | **B**, the smallest figure that buys one contract you accept (B = 100 × the highest ask). With US$500 equity the gateway's equity fraction (0.25) already caps one entry at US$125, an ask of 1.25. Worked example: **B = US$120** (an ask up to 1.20) | one contract, never two |
+| Budget: `options_clone` | **B**, the smallest figure that buys one contract you accept (B = 100 × the highest ask). **B must not exceed 0.25 × the `equity` read in step 1**: the gateway's equity fraction caps one entry there whatever B says. The worked example assumes US$500 equity (cap US$125, an ask of 1.25): **B = US$120** (an ask up to 1.20). On a smaller account recompute it; a B above the cap is not refused at arming, but every contract above the cap is refused `SIZE_ZERO` | one contract, never two |
 | Budget: `gap_hunter` | leave empty | not live in this phase |
 | Per trade, per day, per week | **B** each | a long option can lose at most its premium |
 | Max positions | **1** | while the contract is held every further entry is refused `MAX_POSITIONS` (and step 4's kill 1 covers the time after it is sold) |
@@ -115,7 +129,11 @@ These exact example values are pinned by `test_canary_arming_values_accept_the_o
 together.
 
 **Read:** the result line says "Armed and audited" with an audit entry number; the Live page shows armed, with the
-expiry time and the budgets. Refused: the codes on the result line say why (a ceiling, a kill in force, an unexpired
+expiry time and the budgets. That is the api's record. Execution then runs its own checks (account facts, journal,
+reconcile block, lease, calendar, latches): within a few seconds the Options Clone card (execution's snapshot) must
+show armed too. An `ARM_REFUSED` page means execution refused the arming although the api recorded it: read the
+reasons with `sudo docker logs --since 5m qd-execution-execution-1 2>&1 | grep -i arm` and `journalctl -u qd-execution-arm-window-check --since
+today`, disarm, and do not go on. Refused: the codes on the result line say why (a ceiling, a kill in force, an unexpired
 arming). Nothing changed; fix and repeat, or stop.
 
 ## Step 3: one entry intent
@@ -125,7 +143,8 @@ Wait for the clone's first signal. Nothing to press.
 **Read:** the console's order list (Live page, working orders; Trades) shows the clone's entry. One of:
 
 - accepted, then working, then filled: go on to step 4, starting a timer at the fill;
-- refused with a code (`SIZE_ZERO`: the contract cost more than B; `CONCENTRATION`: it cost more than half of max
+- refused with a code (`SIZE_ZERO`: the contract cost more than the smallest of B, 0.25 × equity, options buying
+  power, the per-trade limit, or the clone's own `max_premium`; `CONCENTRATION`: it cost more than half of max
   gross, so max gross was not 2B; `MARGIN_DEFICIT` / `MARGIN_UNREADABLE`: step 1; `BROKER_REJECTED_ENTRY_FUNDS`:
   the broker refused it for buying power, paged once (F4);
   any other: `docs/engine-api.md`, "Refusal codes"). A refusal sends nothing. The clone may try another contract;
