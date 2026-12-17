@@ -35,7 +35,8 @@ collared sell is working, it leaves that sell working and **no stop**, since the
    kill 2" (it calls `POST /control/kill_clear` with `lower_to: 2`, audited; the plain Kill 2 button over a kill 3 is
    refused, `KILL_WOULD_LOWER`). It needs the step-up code, as an arming does. Console unreachable:
    `sudo qd-kill clear && sudo qd-kill 2` from the host, on one line (`qd-kill` only raises a kill: `sudo qd-kill 2`
-   over a kill 3 is refused and exits 2; between the two commands no kill is in force, so never run them apart).
+   over a kill 3 is refused and exits 2; between the two commands no kill is in force, so never run them apart; the
+   contract is still held, so max positions 1 refuses an entry in that moment).
    Neither writes an api audit row; note that in the record. Under kill 2 the gateway sends no more sells: its last collared sell is cancelled when its
    10-second timeout runs out, and the stop is rested again. Working exits are cancelled; the stop is kept.
 2. **Confirm, in the Alpaca app, Orders:** after about 15 seconds, no working order on the contract except the
@@ -64,8 +65,11 @@ openings, 14:45 flat on contracts expiring today).
       seen resting at the broker", which this canary provides.
 - [ ] Options Level 2 is confirmed on the live account.
 - [ ] `accounts.json` allows the live account and denies every other account (P5, owner).
-- [ ] The api's arming ceilings in `api.json` are set (they are **0** on the host today, which refuses every arming)
-      to at least the canary values of step 2, and no higher than the owner means them to be.
+- [ ] The api's arming ceilings in `api.json` are set (they are **0** on the host today) to at least the canary values
+      of step 2, and no higher than the owner means them to be. A ceiling of 0 refuses any figure above 0, but an arming
+      whose loss limits are **0 is accepted**, and execution then trips the day and **week** loss latches at once
+      (a loss of 0 is "at or below -0"): every arming is refused `LATCHED` until the files under
+      `/srv/quantdesk/execution/latches/` are removed. Never send an arming with a zero figure.
 - [ ] The journals of execution and of the clone are initialised, both are deployed, and the clone's session job is
       enabled for today.
 - [ ] The empty-account end-of-day reconcile dry run was clean.
@@ -130,10 +134,12 @@ together.
 
 **Read:** the result line says "Armed and audited" with an audit entry number; the Live page shows armed, with the
 expiry time and the budgets. That is the api's record. Execution then runs its own checks (account facts, journal,
-reconcile block, lease, calendar, latches): within a few seconds the Options Clone card (execution's snapshot) must
-show armed too. An `ARM_REFUSED` page means execution refused the arming although the api recorded it: read the
-reasons with `sudo docker logs --since 5m qd-execution-execution-1 2>&1 | grep -i arm` and `journalctl -u qd-execution-arm-window-check --since
-today`, disarm, and do not go on. Refused: the codes on the result line say why (a ceiling, a kill in force, an unexpired
+reconcile block, lease, calendar, latches): within about a minute (execution publishes its snapshot every 60 s) the
+Options Clone card must show armed too; until then the arm tile may read "In dispute". An `ARM_REFUSED` page means
+execution refused the arming although the api recorded it. The page carries no reasons: run the readiness check by
+hand, `sudo systemctl start qd-execution-arm-window-check.service`, then
+`journalctl -u qd-execution-arm-window-check --since "-2 min"` (its `arm_window_check` line lists the codes).
+Disarm, and do not go on. Refused: the codes on the result line say why (a ceiling, a kill in force, an unexpired
 arming). Nothing changed; fix and repeat, or stop.
 
 ## Step 3: one entry intent
