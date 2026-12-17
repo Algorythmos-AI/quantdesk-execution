@@ -33,19 +33,24 @@ collared sell is working, it leaves that sell working and **no stop**, since the
 
 1. **Lower the kill to 2:** Console, Live page, **Clear kill…**, scope root, reason `CANARY_MANUAL`, "Lower it to
    kill 2" (it calls `POST /control/kill_clear` with `lower_to: 2`, audited; the plain Kill 2 button over a kill 3 is
-   refused, `KILL_WOULD_LOWER`). It needs the step-up code, as an arming does. Console unreachable:
-   `sudo qd-kill clear && sudo qd-kill 2` from the host, on one line (`qd-kill` only raises a kill: `sudo qd-kill 2`
-   over a kill 3 is refused and exits 2; between the two commands no kill is in force, so never run them apart).
-   **Disarm first** (console, Disarm), so that no entry can be sent in that moment. If `clear` says
-   `no ROOT kill in force`, the 3 was set from the console, not the host: lower it there.
-   Neither writes an api audit row; note that in the record. Under kill 2 the gateway sends no more sells: its last collared sell is cancelled when its
-   10-second timeout runs out, and the stop is rested again. Working exits are cancelled; the stop is kept.
+   refused, `KILL_WOULD_LOWER`). It needs the step-up code, as an arming does.
+   **Console unreachable:** disarming is the console's and the host has no command for it, so lower the kill from the
+   host **only if the desk is already disarmed**. Then run `sudo qd-kill clear && sudo qd-kill 2` on one line
+   (`qd-kill` only raises a kill: `sudo qd-kill 2` over a kill 3 is refused and exits 2; between the two commands no
+   kill is in force, so never run them apart). `clear` removes the ROOT file, which is also where the console's kill
+   for every engine (scope root) is written, so it lowers a kill 3 set from the console too. If `clear` says
+   `no ROOT kill in force`, the 3 is a kill for one engine, which only the console can lower. Neither host command
+   writes an api audit row; note that in the record. **Desk still armed and console unreachable:** do not lower the
+   kill (a higher kill only takes risk off); keep kill 3 and go to step 4 below.
+   Under kill 2 the gateway sends no more sells: its last collared sell is cancelled when its 10-second timeout runs
+   out, and the stop is rested again. Working exits are cancelled; the stop is kept.
 2. **Confirm, in the Alpaca app, Orders:** after about 15 seconds, no working order on the contract except the
    gateway's one protective stop. A sell still working: wait 15 seconds more and look again.
 3. **The hand sell:** cancel that stop, then at once sell to close with a limit near the bid. The gateway rests a
    missing stop again on its next poll (1 to 2 seconds), so the sell can be refused for **insufficient quantity**:
    that is the expected symptom, not a fault. Cancel the new stop and send the sell again, quickly.
-4. Host and console both unreachable: the gateway may be down or running. In the app, cancel every working order on
+4. Host and console both unreachable, or the console unreachable while the desk is armed (kill 3 kept): the gateway
+   may be down or running. In the app, cancel every working order on
    the contract (sell and stop), then sell to close; the same refusal can happen if the gateway is still running.
 
 Two rules are absolute: **no stop at the broker within 60 seconds of the fill means abort**, and the owner never
@@ -227,7 +232,8 @@ Then clear the kill, which is the owner's and needs a reason: Console, Live page
 `CANARY_DONE`, "Clear it completely". It calls `POST /control/kill_clear` and the row is in the api's audit (the same
 control lowers a kill to 1 or 2 instead, with `lower_to`). **Read:** the Live page shows no kill in force.
 
-Host fallback, only when the console is unreachable (quantdesk-infra `docs/runbooks/kill-and-flatten.md`, "After any
+Host fallback, only when the console is unreachable **and the desk is disarmed** (the host cannot disarm; armed,
+keep the kill until the console is back) (quantdesk-infra `docs/runbooks/kill-and-flatten.md`, "After any
 kill"): it keeps the cleared file as evidence (`control-audit/ROOT.cleared-<time>`) but writes no row in the api's
 audit, so note that in the record:
 
