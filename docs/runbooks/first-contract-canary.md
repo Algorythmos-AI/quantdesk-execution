@@ -35,8 +35,9 @@ collared sell is working, it leaves that sell working and **no stop**, since the
    kill 2" (it calls `POST /control/kill_clear` with `lower_to: 2`, audited; the plain Kill 2 button over a kill 3 is
    refused, `KILL_WOULD_LOWER`). It needs the step-up code, as an arming does. Console unreachable:
    `sudo qd-kill clear && sudo qd-kill 2` from the host, on one line (`qd-kill` only raises a kill: `sudo qd-kill 2`
-   over a kill 3 is refused and exits 2; between the two commands no kill is in force, so never run them apart; the
-   contract is still held, so max positions 1 refuses an entry in that moment).
+   over a kill 3 is refused and exits 2; between the two commands no kill is in force, so never run them apart).
+   **Disarm first** (console, Disarm), so that no entry can be sent in that moment. If `clear` says
+   `no ROOT kill in force`, the 3 was set from the console, not the host: lower it there.
    Neither writes an api audit row; note that in the record. Under kill 2 the gateway sends no more sells: its last collared sell is cancelled when its
    10-second timeout runs out, and the stop is rested again. Working exits are cancelled; the stop is kept.
 2. **Confirm, in the Alpaca app, Orders:** after about 15 seconds, no working order on the contract except the
@@ -138,8 +139,10 @@ reconcile block, lease, calendar, latches): within about a minute (execution pub
 Options Clone card must show armed too; until then the arm tile may read "In dispute". An `ARM_REFUSED` page means
 execution refused the arming although the api recorded it. The page carries no reasons: run the readiness check by
 hand, `sudo systemctl start qd-execution-arm-window-check.service`, then
-`journalctl -u qd-execution-arm-window-check --since "-2 min"` (its `arm_window_check` line lists the codes).
-Disarm, and do not go on. Refused: the codes on the result line say why (a ceiling, a kill in force, an unexpired
+`journalctl -u qd-execution-arm-window-check --since "-2 min"` (its `arm_window_check` line lists the codes; a
+non-empty list exits non-zero and sends one more URGENT page). That check covers the account, journal, reconcile
+block, latches (`LATCHED`), calendar and lease, not the arming's own figures: if it lists nothing, the refusal is
+about the figures (the size floor, the ceilings). Disarm, and do not go on. Refused: the codes on the result line say why (a ceiling, a kill in force, an unexpired
 arming). Nothing changed; fix and repeat, or stop.
 
 ## Step 3: one entry intent
