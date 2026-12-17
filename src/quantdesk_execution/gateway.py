@@ -1209,7 +1209,7 @@ class Gateway:
         Unprotected: an open trade with NO stop working for it at all, at `unprotected_polls_latch` fresh polls in a
         row. A stop that rests at the broker (any size: an undersized one is paged as PROTECTED_SHORTFALL), or whose
         own leg has not ended in our outbox (sent, unresolved), or whose cancel this gateway asked for (a resize, a stop
-        move), is working. Not counted
+        move), is working. A leg the resolver settled ABSENT (never found at the broker) is not. Not counted
         while the trade sells, holds its stop back for an exit, waits for an OTO parent, is being flattened, or its
         last stop send was refused for the rate limit (BROKER_RATE_LIMITED pages that, and the stop goes back after
         it). Counted on fresh views only: a stale one would count the same orders twice.
@@ -1231,7 +1231,7 @@ class Gateway:
             leg = self.oms.s.ob.legs.get(c)
             if leg is None:
                 continue
-            if not leg.terminal:
+            if not leg.terminal and leg.state is not S.ABSENT:
                 return True  # sent and not ended, as far as our outbox knows
             if leg.broker_id:
                 ids.add(leg.broker_id)

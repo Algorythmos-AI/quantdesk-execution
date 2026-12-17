@@ -8,7 +8,12 @@ lookups for a moment after it was accepted. So:
      intent while it is unresolved (the guard refuses with OUTCOME_UNKNOWN).
   3. every later pass: lookup again, then search the order history (`status=all`, `after` = sent time minus a margin,
      paged) for any order whose client id starts with the intent id. The stream may settle it first.
-  4. only after WINDOW and at least MIN_LOOKUPS lookups that all said 404 does the leg become ABSENT.
+  4. only after WINDOW and at least MIN_LOOKUPS lookups that all said 404 does the leg become ABSENT. A protective
+     stop's leg has the shorter PROTECT_WINDOW: while it is unresolved no other stop is sent for its trade, and a
+     filled position must not wait 120 s for one (the 60-s rule). A second stop is sized against the other resting
+     sells the gateway sees, and the broker is assumed to refuse a sell beyond the position's `qty_available` (the
+     account is long-only; docs/alpaca-facts.md 13 has the field, not the refusal). A stop settled ABSENT that the
+     broker reports later is the trade's stop again (`OMS._protect`, STOP_FOUND_LATE).
 
 ABSENT is not the end. If the broker later reports the order (a late fill on the stream, in the history, or in the
 open-orders list at reconcile), the evidence is applied to the same leg and booked once (`Outbox.evidence` is
@@ -25,6 +30,7 @@ from quantdesk_execution.outbox.machine import S
 from quantdesk_execution.outbox.store import Leg, Outbox
 
 WINDOW: Final = dt.timedelta(seconds=120)
+PROTECT_WINDOW: Final = dt.timedelta(seconds=20)  # passes at about 0, 2, 6, 14 and 30 s: ABSENT at about 30 s
 MIN_LOOKUPS: Final = 3
 HISTORY_MARGIN: Final = dt.timedelta(seconds=60)
 LATE_WATCH: Final = dt.timedelta(hours=8)  # ABSENT legs are still searched for this long (a session)
@@ -56,7 +62,8 @@ class Resolver:
         if self._search_history(leg):
             return leg.state
         since = leg.pending_since or leg.sent_at
-        if leg.state is S.PENDING_UNRESOLVED and self.ob.now() - since >= WINDOW and leg.lookups >= MIN_LOOKUPS:
+        window = PROTECT_WINDOW if leg.kind == "protect" else WINDOW
+        if leg.state is S.PENDING_UNRESOLVED and self.ob.now() - since >= window and leg.lookups >= MIN_LOOKUPS:
             self.ob.absent(leg)
         return leg.state
 
@@ -73,11 +80,15 @@ class Resolver:
 
     def due(self, leg: Leg) -> bool:
         """Lookups back off per leg (2, 4, 8 ... s, at most one a minute; ABSENT legs once a minute) and are capped
-        at MAX_PER_MIN across all legs (E3): a leg that is not due waits for a later poll."""
+        at MAX_PER_MIN across all legs (E3): a leg that is not due waits for a later poll. An unresolved stop is never
+        held by the cap (A2): its own back-off bounds it, and ABSENT legs watched for late fills must not push its
+        PROTECT_WINDOW past the 60-s rule; its lookups still count toward the cap for the others."""
         now = self.ob.now()
         nxt = self._next.get(leg.cid)
         if nxt is not None and now < nxt:
             return False
+        if leg.kind == "protect" and leg.unresolved:
+            return True
         self._recent = [t for t in self._recent if now - t < dt.timedelta(minutes=1)]
         return len(self._recent) < MAX_PER_MIN
 

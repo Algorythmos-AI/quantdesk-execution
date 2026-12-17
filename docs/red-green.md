@@ -442,7 +442,7 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | Mutation | `test_realised_is_exit_value_less_entry_cost_times_the_multiplier` | `return (self.exit_value - self.avg_entry * self.sold_qty) * self.multiplier` -> `return (self.exit_value +...` (`oms/trades.py`) | yes | yes |
 | Mutation | `test_a_trade_file_is_sorted_one_space_json_with_exactly_the_record_s_fields` | `fh.write(json.dumps(_encode(t), indent=1, sort_keys=True))` -> `fh.write(json.dumps(_encode(t), indent=2, ...` (`oms/trades.py`) | yes | yes |
 | Mutation | `test_a_lookup_that_finds_the_order_journals_it_as_found_by_lookup` | `self.ob.evidence(leg.cid, o, "LOOKUP")` -> `self.ob.evidence(leg.cid, o, "XXLOOKUPXX")` (`outbox/resolver.py`) | yes | yes |
-| Mutation | `test_each_404_counts_one_lookup_and_absent_needs_the_window_and_exactly_three` | `if leg.state is S.PENDING_UNRESOLVED and self.ob.now() - since >= WINDOW and leg.lookups >= MIN_LOOKUPS:` ...` (`outbox/resolver.py`) | yes | yes |
+| Mutation | `test_each_404_counts_one_lookup_and_absent_needs_the_window_and_exactly_three` | `if leg.state is S.PENDING_UNRESOLVED and self.ob.now() - since >= window and leg.lookups >= MIN_LOOKUPS:` ...` (`outbox/resolver.py`) | yes | yes |
 | Mutation | `test_the_window_runs_from_pending_not_from_the_send` | `since = leg.pending_since or leg.sent_at` -> `since = leg.pending_since and leg.sent_at` (`outbox/resolver.py`) | yes | yes |
 | Mutation | `test_a_history_search_that_fails_does_not_stop_the_absent_decision` | `return False` -> `return True` (`outbox/resolver.py`) | yes | yes |
 | Mutation | `test_the_history_search_takes_only_our_id_with_our_terms` | `if o.client_order_id == leg.cid and leg.request.same_terms(o):` -> `if o.client_order_id == leg.cid or leg...` (`outbox/resolver.py`) | yes | yes |
@@ -973,3 +973,12 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | P-PAGE | `test_chaos_pages_rate_limited_stops_back_within_thirty_minutes_are_paged_only_once_they_have_lasted_a_minute[30-False]` | rate-limited stops that are back are held for thirty seconds only (`gateway.py`) | yes | yes |
 | P-PAGE | `test_chaos_pages_rate_limited_stops_back_within_thirty_minutes_are_paged_only_once_they_have_lasted_a_minute[31-True]` | rate-limited stops back for sixty seconds exactly are still held (`gateway.py`) | yes | yes |
 | F14 | `test_f14_the_lease_connection_searches_the_lease_schema` | the lease connection has no search path (`lease/connect.py`) | yes | yes |
+| A1 | `test_a1_kill_3_still_sells_a_blocked_trade_once_the_broker_takes_sells` | a blocked trade's flatten sends nothing (`oms/manager.py`) | yes | yes |
+| A1 | `test_a1_a_blocked_trade_under_kill_3_sends_one_collared_limit_an_interval_never_a_market` | a blocked trade's flatten sells every poll (`oms/manager.py`) | yes | yes |
+| A1 | `test_a1_a_blocked_trade_under_kill_3_sends_one_collared_limit_an_interval_never_a_market` | a blocked stock's flatten climbs to a market order (`oms/manager.py`) | yes | yes |
+| A1 | `test_a1_a_sell_the_broker_takes_resets_the_refusal_count` | an accepted sell keeps the refusal count (`oms/manager.py`) | yes | yes |
+| A2 | `test_a2_a_lost_stop_send_is_settled_and_the_stop_rests_well_inside_60_s` | a stop's leg waits the entry's 120 s (`outbox/resolver.py`) | yes | yes |
+| A2 | `test_a2_absent_legs_watched_for_late_fills_never_hold_a_lost_stop_past_60_s` | ABSENT legs' lookups hold an unresolved stop behind the cap (`outbox/resolver.py`) | yes | yes |
+| A2 | `test_a2_a_stop_the_broker_reports_after_absent_is_the_trades_stop_and_kill_3_sells_through_it` | a stop found after ABSENT is left beside the trade (`oms/manager.py`) | yes | yes |
+| A2 | `test_a2_an_entry_leg_keeps_the_120_s_window` | every leg gets the stop's short window (`outbox/resolver.py`) | yes | yes |
+| A4 | `test_a4_an_absent_stop_is_not_working_and_the_unprotected_latch_trips` | an ABSENT stop leg counts as working (`gateway.py`) | yes | yes |

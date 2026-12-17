@@ -14,7 +14,7 @@ stateDiagram-v2
     UNKNOWN --> PENDING_UNRESOLVED: lookup 404 (never absent on one 404)
     UNKNOWN --> WORKING: found
     PENDING_UNRESOLVED --> WORKING: stream / lookup / history search
-    PENDING_UNRESOLVED --> ABSENT: window (120 s) and >= 3 lookups, all 404
+    PENDING_UNRESOLVED --> ABSENT: window (120 s; a stop 20 s) and >= 3 lookups, all 404
     ABSENT --> WORKING: late evidence (reopened)
     ABSENT --> FILLED: late fill, booked once
     WORKING --> PARTIAL
@@ -49,7 +49,7 @@ with a fill→PARTIAL, everything else (including statuses outside the enum, and
 | UNKNOWN | evidence | found by id | `resolved` reason `FOUND_*` |
 | UNKNOWN | PENDING_UNRESOLVED | the lookup answered 404 | `pending_unresolved` reason `NOT_FOUND_AFTER_TIMEOUT` |
 | PENDING_UNRESOLVED | evidence | stream, lookup or history search | `resolved` reason `FOUND_*` |
-| PENDING_UNRESOLVED | ABSENT | 120 s and 3 lookups, all 404 (lookups back off 2, 4, 8 ... s; at most 5 a minute across legs, E3) | `resolved` reason `ABSENT_AFTER_WINDOW` |
+| PENDING_UNRESOLVED | ABSENT | 120 s (a protective stop: 20 s, A2) and 3 lookups, all 404 (lookups back off 2, 4, 8 ... s; at most 5 a minute across legs, E3, which never holds an unresolved stop's own) | `resolved` reason `ABSENT_AFTER_WINDOW` |
 | ABSENT | evidence | a late report (looked for once a minute for 8 h, and in every poll's open-orders list) | `resolved` reason `LATE_*`, `fill` |
 | WORKING | PARTIAL / FILLED / CANCELED / EXPIRED / REJECTED / WORKING | evidence | `partial_fill` / `fill` / `cancel_confirmed` / `rejected` / `broker_response` |
 | WORKING, PARTIAL | CANCEL_REQUESTED | a cancel was sent | `cancel_requested` |
