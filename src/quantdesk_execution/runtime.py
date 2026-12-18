@@ -9,7 +9,7 @@ import re
 import sys
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 
 from quantdesk_core.alerts import Alerts, Pager
 from quantdesk_core.clock import ET, Calendar
@@ -149,7 +149,14 @@ class Pages:
         spooled page, outside `timeout_s`: a job's timeout must leave room for both). True when a page did
         not go out: a priority-5 page was lost (kept here, or raised by the close or the flush), or any page is still
         spooled. A job's spool is its own (`alerts_root`) and nothing flushes it until the next job runs, hours later,
-        so a spooled page counts as not delivered. Logged. Never raises."""
+        so a spooled page counts as not delivered. Logged. Never raises.
+
+        core 0.3.1, with the jobs' role: `Pager.close` itself raises for a priority-5 page of this process still
+        spooled and unsent, as well as for one lost outright. That is the verdict the spool count gives, folded into
+        the same one bool and one log line, so a page is never counted twice (core counts it once in `Pager.lost`;
+        should the flush below report it again, it lands in the same bool). One case is stricter than 0.3.0: a page
+        the retry flush below then sends was already counted at the close, and the job still exits 1 (a late page,
+        a false alarm on the fail-closed side; the exception is never swallowed)."""
         lost, self._lost = self._lost is not None, None
         if self.pager is not None:
             try:
@@ -187,10 +194,36 @@ def pager_channels(pager: Pager | None) -> tuple[str, ...]:
 
 def alerts_root(data: Path, *, job: bool) -> Path:
     """Where a process keeps its pages' spool, latches and 60 s markers (core's `Alerts` root). A scheduled job has
-    its own: core 0.3.0's Pager sweeps the root's priority-5 markers and claims each one it finds overdue, so a job's
+    its own: core's Pager sweeps the root's priority-5 markers and claims each one it finds overdue, so a job's
     Pager on the gateway's root could take a loss the gateway must hear of (PAGE_LOST) and drop it when the job
     exits. The 09:05 pager check is not such a job: it builds no Pager and only probes (`jobs.pager_check`)."""
     return data / ("alerts-jobs" if job else "alerts")
+
+
+# core 0.3.1: every Alerts names the role of its process (`owner`). A priority-5 page's 60 s marker records the role
+# and the instance that raised it; that instance claims it at 60 s, any other (a restarted successor, a sibling, a
+# second role) only at 120 s, and its Pager's `close` counts its own spooled, unsent priority-5 pages as lost.
+GATEWAY_ROLE: Final = "exec-gateway"
+JOBS_ROLE: Final = "exec-jobs"
+
+
+def alerts_role(*, job: bool) -> str:
+    """The role a process's Alerts passes as `owner`: the serving gateway's, or the scheduled jobs' (`build`'s
+    `job`). The 09:05 pager check is a job too (`probe_alerts`)."""
+    return JOBS_ROLE if job else GATEWAY_ROLE
+
+
+def pager_alerts(data: Path, proxy: str | None, *, job: bool) -> Alerts:
+    """The Alerts under a process's own Pager: its own root (`alerts_root`) and its own role (`alerts_role`)."""
+    return Alerts.from_secrets(alerts_root(data, job=job), proxy=proxy, owner=alerts_role(job=job))
+
+
+def probe_alerts(data: Path, proxy: str | None) -> Alerts:
+    """The 09:05 pager check's Alerts (`jobs.pager_check`): on the gateway's root, whose channels it tests, under the
+    jobs' role. Its `probe` reads and writes no spool, latch or marker there, so the role changes nothing today; it is
+    given so that nothing built on this root without a Pager of its own could ever claim the gateway's marker at
+    60 s, ahead of the gateway: as another role it may only at 120 s, and leaves a tombstone the gateway collects."""
+    return Alerts.from_secrets(alerts_root(data, job=False), proxy=proxy, owner=JOBS_ROLE)
 
 
 def build(
@@ -198,12 +231,13 @@ def build(
 ) -> tuple[Gateway, AlpacaBroker, ExecutionSecrets, Pages]:
     """The gateway, and its pages (a job closes them before it exits). With `job` (a scheduled job, a second process
     beside `serve`) the journal is read-only, the lease is never taken, so nothing the job does can send or cancel an
-    order (one writer per account, H2), and its pages use their own alerts root (`alerts_root`)."""
+    order (one writer per account, H2), and its pages use their own alerts root (`alerts_root`) and role
+    (`alerts_role`)."""
     live_flag_from(environ, "QD_LIVE")  # #715: a value that is not plainly off refuses to start; nothing turns it on
     secrets = ExecutionSecrets.load()  # files under /run/secrets only (#680: one key, no fallback)
     p = settings.paths
     try:
-        pager: Pager | None = Pager(Alerts.from_secrets(alerts_root(p.data, job=job), proxy=settings.proxy_url))
+        pager: Pager | None = Pager(pager_alerts(p.data, settings.proxy_url, job=job))
     except Exception:  # noqa: BLE001 — no pager: logged, and the gateway takes no entry (PAGER_UNAVAILABLE, W3)
         pager = None
         log("pager_unavailable")

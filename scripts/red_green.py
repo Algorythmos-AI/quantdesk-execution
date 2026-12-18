@@ -35,6 +35,7 @@ def b(item: str, test: str, file: str, what: str, *edits: tuple[str, str]) -> Br
 C, H, M, P = "unit/test_c_items.py", "unit/test_h_items.py", "unit/test_m_items.py", "unit/test_pr_rules.py"
 L = "unit/test_live_path_loopholes.py"
 PC = "unit/test_pager_check.py"
+CR = "unit/test_core_roles.py"
 BREAKS: list[Break] = [
     b(
         "C1",
@@ -9774,6 +9775,82 @@ BREAKS += [
         "gateway.py",
         "a check stamped ahead of the clock ends a loss",
         ("return checked is not None and lost_at < checked <= now", "return checked is not None and checked > lost_at"),
+    ),
+    b(
+        "A9",
+        f"{CR}::test_every_alerts_the_execution_builds_names_its_role",
+        "runtime.py",
+        "the gateway's and the jobs' Pager are built with no role (core 0.3.0: anyone claims at 60 s)",
+        (
+            "    return Alerts.from_secrets(alerts_root(data, job=job), proxy=proxy, owner=alerts_role(job=job))\n",
+            "    return Alerts.from_secrets(alerts_root(data, job=job), proxy=proxy, owner=None)\n",
+        ),
+    ),
+    b(
+        "A9",
+        f"{CR}::test_every_alerts_the_execution_builds_names_its_role",
+        "runtime.py",
+        "a job's Pager is built under the gateway's role",
+        ("    return JOBS_ROLE if job else GATEWAY_ROLE\n", "    return GATEWAY_ROLE\n"),
+    ),
+    b(
+        "A9",
+        f"{CR}::test_every_alerts_the_execution_builds_names_its_role",
+        "runtime.py",
+        "the 09:05 pager check's Alerts is built with no role",
+        (
+            "    return Alerts.from_secrets(alerts_root(data, job=False), proxy=proxy, owner=JOBS_ROLE)\n",
+            "    return Alerts.from_secrets(alerts_root(data, job=False), proxy=proxy)\n",
+        ),
+    ),
+    b(
+        "A9",
+        f"{CR}::test_no_alerts_in_src_is_built_without_a_role",
+        "runtime.py",
+        "an Alerts is built under src without `owner=`",
+        (
+            "    return Alerts.from_secrets(alerts_root(data, job=False), proxy=proxy, owner=JOBS_ROLE)\n",
+            "    return Alerts.from_secrets(alerts_root(data, job=False), proxy=proxy)\n",
+        ),
+    ),
+    b(
+        "A9",
+        f"{CR}::test_the_gateway_raises_its_own_lost_priority_5_page_at_60_s",
+        "runtime.py",
+        "the gateway's check never asks its Pager for a loss",
+        ("            raise PagerUnavailable\n        self.pager.check()\n", "            raise PagerUnavailable\n"),
+    ),
+    b(
+        "A9",
+        f"{CR}::test_a_restarted_gateway_raises_its_predecessor_s_lost_page_at_120_s",
+        "runtime.py",
+        "the gateway's Alerts has no role (a successor claims its predecessor's marker at 60 s)",
+        (
+            "    return Alerts.from_secrets(alerts_root(data, job=job), proxy=proxy, owner=alerts_role(job=job))\n",
+            "    return Alerts.from_secrets(alerts_root(data, job=job), proxy=proxy, owner=None)\n",
+        ),
+    ),
+    b(
+        "A9",
+        f"{CR}::test_a_job_s_lost_page_at_exit_exits_1_counted_once",
+        "runtime.py",
+        "a job's Alerts has no role (its Pager's close never counts a spooled page)",
+        (
+            "    return Alerts.from_secrets(alerts_root(data, job=job), proxy=proxy, owner=alerts_role(job=job))\n",
+            "    return Alerts.from_secrets(alerts_root(data, job=job), proxy=proxy, owner=None)\n",
+        ),
+    ),
+    b(
+        "A9",
+        f"{CR}::test_a_job_page_spooled_at_close_counts_lost_even_if_the_last_flush_sends_it",
+        "runtime.py",
+        "the loss the job's Pager raised at its close is dropped once the last flush empties the spool",
+        (
+            "            except Exception:  # noqa: BLE001 — PageLostError: a priority-5 page sent on no channel\n"
+            "                lost = True\n",
+            "            except Exception:  # noqa: BLE001 — PageLostError: a priority-5 page sent on no channel\n"
+            "                pass\n",
+        ),
     ),
 ]
 

@@ -1109,3 +1109,11 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | A9 | `test_page_lost_clears_by_check_on_a_sub_second_clock` | the loss is written to the second while memory keeps microseconds (`gateway.py`) | yes | yes |
 | A9 | `test_a_second_loss_that_could_not_be_written_is_not_ended_by_a_check_between` | a later loss held only in memory is measured against the file's earlier one (`gateway.py`) | yes | yes |
 | A9 | `test_a_check_stamped_ahead_of_the_gateway_clock_never_ends_a_loss` | a check stamped ahead of the clock ends a loss (`gateway.py`) | yes | yes |
+| A9 | `test_every_alerts_the_execution_builds_names_its_role` | the gateway's and the jobs' Pager are built with no role (core 0.3.0: anyone claims at 60 s) (`runtime.py`) | yes | yes |
+| A9 | `test_every_alerts_the_execution_builds_names_its_role` | a job's Pager is built under the gateway's role (`runtime.py`) | yes | yes |
+| A9 | `test_every_alerts_the_execution_builds_names_its_role` | the 09:05 pager check's Alerts is built with no role (`runtime.py`) | yes | yes |
+| A9 | `test_no_alerts_in_src_is_built_without_a_role` | an Alerts is built under src without `owner=` (`runtime.py`) | yes | yes |
+| A9 | `test_the_gateway_raises_its_own_lost_priority_5_page_at_60_s` | the gateway's check never asks its Pager for a loss (`runtime.py`) | yes | yes |
+| A9 | `test_a_restarted_gateway_raises_its_predecessor_s_lost_page_at_120_s` | the gateway's Alerts has no role (a successor claims its predecessor's marker at 60 s) (`runtime.py`) | yes | yes |
+| A9 | `test_a_job_s_lost_page_at_exit_exits_1_counted_once` | a job's Alerts has no role (its Pager's close never counts a spooled page) (`runtime.py`) | yes | yes |
+| A9 | `test_a_job_page_spooled_at_close_counts_lost_even_if_the_last_flush_sends_it` | the loss the job's Pager raised at its close is dropped once the last flush empties the spool (`runtime.py`) | yes | yes |

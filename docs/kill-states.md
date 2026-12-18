@@ -87,8 +87,8 @@ now; the gateway read them at its start. **After rotating a pager secret, restar
 check to end a loss:** a gateway still holding the old token could otherwise have a loss ended by a check that its
 own pager would not pass. The file is left as it is, so a later run of the check
 that fails the same day brings the loss back. The owner's way to end a loss early is to run the check by hand
-(`sudo systemctl start qd-execution-pager-check.service`) once the pager is known to work. core 0.3.0 gives the
-gateway no signal that a later priority-5 page was delivered (`Pager.fire` returns nothing; its outcomes are
+(`sudo systemctl start qd-execution-pager-check.service`) once the pager is known to work. core (0.3.0, and 0.3.1
+still) gives the gateway no signal that a later priority-5 page was delivered (`Pager.fire` returns nothing; its outcomes are
 private), so a delivered page does not end it. `PAGE_LOST` is not paged (the pager is what failed); it shows in `entries_off_codes` and as the `pager` check of
 the health document (status `degraded`).
 
@@ -122,12 +122,26 @@ and no Pager, and calls nothing but `probe()`: it reads the Pushover refusal hol
 and writes only the Pushover `.last` time (a spooled Pushover retry then waits its 5 s gap after the probe). It never
 flushes, claims or writes the spool, the latches or the 60 s markers.
 
-**A scheduled job's pages (A9).** core 0.3.0's Pager sweeps its root's priority-5 markers and claims each overdue
+**A scheduled job's pages (A9).** core's Pager sweeps its root's priority-5 markers and claims each overdue
 one. The other jobs (`arm-window-check`, `expiry-sweep`, `eod-reconcile`, `deliveries-read`, `account-fields`) page
 from their own root, `/data/alerts-jobs`, so none can take the gateway's lost page away from it, and each closes its
 pager before it exits (at most 15 s) so its pages are not left in a queue, then flushes its spool once more. A page
 that did not go out (a priority-5 page lost, or any page still in the job's spool, which nothing flushes until the next
 job runs) turns its clean exit into 1, and the unit's own alert pages the owner from the host.
+
+**Roles (core v0.3.1).** Every `Alerts` names the role of its process (`owner`): the serving gateway `exec-gateway`
+on `/data/alerts`, every job `exec-jobs` on `/data/alerts-jobs`, and the 09:05 pager check `exec-jobs` on
+`/data/alerts` (it only probes and claims nothing; the role means that nothing built there without a Pager of its own
+could claim the gateway's marker ahead of it). A priority-5 page's 60 s marker records the role and the instance that
+raised it. That instance claims it at 60 s: the gateway's own lost page still turns entries off (`PAGE_LOST`) 60 s
+after it was raised. Any other instance claims it only at 120 s, leaving a tombstone from which the raising instance,
+if it still runs, raises it too. **The cost, accepted:** a restarted gateway is a new instance, so a lost page its
+predecessor raised turns entries off at 120 s, not 60 s, and never later
+(`test_a_restarted_gateway_raises_its_predecessor_s_lost_page_at_120_s`). With its role, a job's `Pager.close` also counts its own
+priority-5 pages still spooled and unsent as lost. The exit is the same 1 the spool count already gave, counted once
+(`test_a_job_s_lost_page_at_exit_exits_1_counted_once`), with one case stricter than 0.3.0: a page the job's last
+retry flush then sends was already counted at the close, so the job still exits 1
+(`test_a_job_page_spooled_at_close_counts_lost_even_if_the_last_flush_sends_it`).
 Lost data entitlement was listed as a disarm in plan section 4; since re-review E8 it is entries-off, by design: the
 entitlement probe can fail for reasons that pass (a market-data restart), and a disarm would end the session for the
 day. The named test is `test_e8_three_failed_entitlement_reads_turn_entries_off_and_a_good_read_turns_them_on`.

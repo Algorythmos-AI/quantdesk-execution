@@ -793,7 +793,7 @@ unit/test_rereview.py unless noted; E4, E8, E13 and E14 also in unit/test_review
 
 ### A9: the 09:05 pager check; arming refuses PAGER_UNVERIFIED; a later passing check ends PAGE_LOST (plan-safety 2026-12-18)
 
-`tests/unit/test_pager_check.py`. Core v0.3.0 (02c738d); the lost-page double in `test_event_publish.py` is now core's
+`tests/unit/test_pager_check.py`. Core v0.3.1 (3285dcd); the lost-page double in `test_event_publish.py` is now core's
 real `Alerts` on a refusing mock wire (`test_o2_a_lost_page_still_turns_entries_off_when_another_page_was_fired_after_it`).
 
 - `test_pager_check_missing_stale_or_failed_refuses_PAGER_UNVERIFIED` (one case each: `missing`, `unreadable`,
@@ -832,6 +832,24 @@ real `Alerts` on a refusing mock wire (`test_o2_a_lost_page_still_turns_entries_
 - `test_page_lost_clears_by_check_on_a_sub_second_clock`
 - `test_a_second_loss_that_could_not_be_written_is_not_ended_by_a_check_between`
 - `test_a_check_stamped_ahead_of_the_gateway_clock_never_ends_a_loss`
+
+### A9: core v0.3.1; the gateway and its jobs page under their own roles
+
+`tests/unit/test_core_roles.py`. Core v0.3.1 (3285dcd) records in a priority-5 page's 60 s marker the role (`owner`)
+and the `Alerts` instance that raised it: that instance claims it at 60 s, any other only at 120 s (leaving a
+tombstone the raising instance collects), and with a role `Pager.close` counts the instance's own spooled, unsent
+priority-5 pages as lost. Roles: the serving gateway `exec-gateway` (`/data/alerts`), every job `exec-jobs`
+(`/data/alerts-jobs`), and the 09:05 pager check `exec-jobs` on `/data/alerts` (it only probes). Real core `Alerts`
+and `Pager` on a tmp root, a failing mock wire and a clock the test moves; the sites are reached through
+`runtime.build` and the `pager-check` command.
+
+- `test_every_alerts_the_execution_builds_names_its_role`
+- `test_no_alerts_in_src_is_built_without_a_role`
+- `test_the_gateway_raises_its_own_lost_priority_5_page_at_60_s`
+- `test_a_restarted_gateway_raises_its_predecessor_s_lost_page_at_120_s` (the role's accepted cost)
+- `test_a_job_s_lost_page_at_exit_exits_1_counted_once` (one case each: `refused`, `spooled`)
+- `test_a_job_page_spooled_at_close_counts_lost_even_if_the_last_flush_sends_it` (stricter than 0.3.0)
+- `test_the_core_pin_is_the_same_everywhere`
 
 ## Live-path loopholes (review of 2026-12-06, PR #8)
 

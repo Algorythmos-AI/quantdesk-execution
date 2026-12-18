@@ -1852,8 +1852,8 @@ class Gateway:
           This loosens W2, so only on a known time of loss (`lost_at` None holds) and never on a check taken at or
           before it.
 
-        core 0.3.0 gives the gateway no signal that a later priority-5 page was delivered (Pager.fire returns nothing
-        and its outcomes are private), so a delivered page does not end it."""
+        core (0.3.0, and 0.3.1 still) gives the gateway no signal that a later priority-5 page was delivered
+        (Pager.fire returns nothing and its outcomes are private), so a delivered page does not end it."""
         if self.ny_date() > day:
             return True
         if lost_at is None:
