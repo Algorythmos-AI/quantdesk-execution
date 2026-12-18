@@ -1105,3 +1105,4 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | A9 | `test_a_job_pager_never_claims_the_gateway_s_lost_page_marker` | a job's pager shares the gateway's alerts root (and claims its 60 s markers) (`runtime.py`) | yes | yes |
 | A9 | `test_a_job_delivers_its_pages_before_it_exits` | a job exits with its pages still queued (`__main__.py`) | yes | yes |
 | A9 | `test_a_job_whose_priority_5_page_is_lost_exits_failed` | a job whose priority-5 page was lost exits 0 (`__main__.py`) | yes | yes |
+| A9 | `test_a_job_whose_page_is_only_spooled_exits_failed` | a page left in a job's own spool counts as delivered (`runtime.py`) | yes | yes |
