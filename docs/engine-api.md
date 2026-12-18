@@ -162,6 +162,34 @@ An exit or flatten that cannot go out now (a halt, no quote, the budget, a stop 
 sells blocked) is **accepted** with `"flat": false`: the stop stays resting and the gateway carries on at the next
 poll. `GET /v1/intents/{id}` shows what it did.
 
+### Arming and the 09:20 arm-window check: one refusal list (W6)
+
+An arming (`Gateway.pre_arm_codes`) and the 09:20 `arm-window-check` job (`jobs.readiness_codes`) take their shared
+refusals from one function, `Gateway.common_arm_codes`, so the two lists cannot drift:
+
+| Shared (both) | `ACCOUNT_DENYLISTED`, `ACCOUNT_IS_PAPER`, `ACCOUNT_REF_NOT_ALLOWED`, `ACCOUNT_MISMATCH`, `ACCOUNT_UNREADABLE` (the owner's policy for this gateway's `QD_ACCOUNT_REF`), `ACCOUNT_NOT_TRADABLE`, `ACCOUNT_FACTS_MISMATCH` (F5), `JOURNAL_MISSING`, `JOURNAL_CHAIN_BROKEN`, `RECONCILE_BLOCK`, `CONTRACT_MISMATCH`, `CALENDAR_NOT_COVERED`, `LATCHED` |
+|---|---|
+| Arming only (the serving process's own state and the record) | the record's own checks (`ARM_NOT_STARTED`, `ARM_EXPIRED`, `ENV_MISMATCH`, the policy for the record's `account_ref`), `ACCOUNT_UNREADABLE` (no account read), `JOURNAL_FAILURE`, `LEASE_NOT_HELD` (the arming takes the lease), `RECONCILE_UNCLEAN` |
+| 09:20 only | `BROKER_UNREADABLE` (the account read failed), `NO_SESSION_TODAY` (no session today, or no calendar could be read), `GATEWAY_NOT_RUNNING`, and serve's own `RECONCILE_UNCLEAN` and `CALENDAR_NOT_COVERED` as its health document reports them |
+
+Added to the shared list on 2026-12-18 (each was in one list only): `ACCOUNT_NOT_TRADABLE` now refuses an arming too;
+the policy is checked for the gateway's own `QD_ACCOUNT_REF` at arming as well as for the record's; a missing journal
+reads `JOURNAL_MISSING` at 09:20 (it read `JOURNAL_CHAIN_BROKEN`); a latch file that cannot be read is `LATCHED` at
+arming (it raised); a calendar that could not be fetched at 09:20 adds `CALENDAR_NOT_COVERED` to `NO_SESSION_TODAY`.
+
+`GATEWAY_NOT_RUNNING` (W1). The job has its own holder id (unique per process), so it never compares it with the
+lease's. The gateway counts as running when (a) the lease store's row for the account is held and unexpired and its
+holder and fencing token are those of the last `control@1` `lease` record in the journal (serve journals one each time
+it takes a new token), and (b) serve's `/data/health.json` passes the image HEALTHCHECK's own rule: written in the last
+60 s (serve writes it after every poll, every 1 to 5 s), not stamped ahead of the clock, and not `down`, and (c)
+`/data/health-lease.json`, written beside it on every poll by the same rule, names that same holder and token: the
+process writing the health holds the lease. A second serve that started inside the lease's life writes fresh health,
+but with its own holder and no token, so the check refuses. (health@1 is a closed contract, so the lease is kept in
+its own file rather than in the health document.) The lease record is journalled after the poll's protective work;
+an append that fails disarms (`JOURNAL_FAILURE`), as every journal failure does. Any read that fails (the lease
+store, the journal, either document) is `GATEWAY_NOT_RUNNING`. Run by hand while serve is up
+(`sudo systemctl start qd-execution-arm-window-check.service`), the check now lists the real reasons.
+
 ## `POST /v1/heartbeat`
 
 Body `{}`. 200 `{"status": "ok", "codes": []}`. Send at least every 10 s; after 30 s without one the engine is in kill

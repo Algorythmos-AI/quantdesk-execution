@@ -5,8 +5,9 @@ account (the lease, H2, and a host-local process lock).
 
 Arming (plan section 4). The owner's arm record is read from quantdesk-api (`GET /control/state`, `arm_source`). It is accepted only when every
 pre-arm check passes: the journal chain verifies, no end-of-day reconcile block exists, the vendored contracts match
-their lock and core's, the lease is held, reconciliation is clean, the calendar covers today, and the broker account
-is the one the record names. Each later poll re-checks the account and the window. Any of these DISARMS for the rest
+their lock and core's, the lease is held, reconciliation is clean, the calendar covers today, no loss latch is in
+force, and the broker account is tradable, has the F5 facts and is the one the record and this gateway name. The
+checks the 09:20 arm-window job applies too are one function, `common_arm_codes` (W6). Each later poll re-checks the account and the window. Any of these DISARMS for the rest
 of the session: a latch, a journal failure, a reconcile mismatch, clock skew over 2 s, a contract-hash mismatch.
 Disarmed means close and cancel only; exits and protection carry on.
 
@@ -84,6 +85,9 @@ RETRY_ON_REPOST: Final = frozenset(
 LOCK_BUDGET_S = 5.0  # a poll or an intent never holds the gateway lock across broker calls for longer (re-review B f)
 ENTITLEMENT_FAILS = 3
 ENTITLEMENT_WINDOW_S = 90.0
+# W6: listed after the serving process's own refusals in `pre_arm_codes`, as they always were (a refused arming is
+# paged again only when its list of codes changes)
+ARM_CODES_LAST: Final = frozenset({"CALENDAR_NOT_COVERED", "LATCHED"})
 SNAPSHOT_MAX_AGE_S = 30.0
 QUOTE_AGE_HOLD_S = 120.0  # the SLO quote_age_ms is published for this long after the entry check it describes
 CLOCK_EVERY_S = 30.0
@@ -282,6 +286,7 @@ class Gateway:
         self._journal_arm: str | None = None  # the last arm record accepted before a restart
         self._journal_arm_gone = False  # since this start the source answered without the journal's arming
         self._journal_disarms: dict[str, str] = {}  # and the disarms journalled after it: a restart keeps them
+        self._lease_journalled: tuple[str, int] | None = None  # the (holder, token) this process last journalled
         self._position_findings: set[str] = set()
         self._excess_prev: set[str] = set()
         self._firing: set[str] = set()
@@ -504,6 +509,25 @@ class Gateway:
             if self.report_disarm is not None and not self.report_disarm(rec):
                 self._page_once("DISARM_REPORT_FAILED")  # the api shows armed until it hears; the gateway is not
 
+    def _journal_lease(self) -> None:
+        """W1: the lease this process holds goes into the journal (control@1 `lease`) once per holder and fencing
+        token, so the 09:20 job can tell that the row in the lease store belongs to the process that writes this
+        journal. Only by that process, only to a journal that exists and is healthy (a missing journal is `init`'s),
+        and only after the poll's protective work: an append that fails turns the journal unhealthy and disarms
+        (JOURNAL_FAILURE, reported to the api), as every journal failure does. It is tried again once the journal is
+        healthy. Never raises."""
+        rec = self.lease.record()
+        if rec is None or self.j.read_only or not self.j.healthy or not self.j.path.exists():
+            return
+        key = (str(rec["holder"]), int(rec["token"]))
+        if key == self._lease_journalled:
+            return
+        try:
+            self.j.append(rec)
+        except (JournalError, ValueError):
+            return
+        self._lease_journalled = key
+
     def _persist_disarms(self) -> None:
         """E18: the session's disarms in their own durable file too, so a disarm survives a restart even when the
         journal (the JOURNAL_FAILURE case) could not record it."""
@@ -582,32 +606,56 @@ class Gateway:
         # the source serves it (`_journal_arm_gone`) and the pre-arm checks refuse it for now, whatever the code
         return bool(self.arm_refused)
 
-    def pre_arm_codes(self, rec: ArmingRecord, account: Account | None) -> list[str]:
-        codes: list[str] = []
-        if account is None:
-            return ["ACCOUNT_UNREADABLE"]
-        codes += arming_violations(rec, self.now(), account.account_number, Environment.LIVE, self.policy)
+    def common_arm_codes(self, account: Account, *, calendar_covered: bool) -> list[str]:
+        """W6: the one list of refusals that an arming (`pre_arm_codes`) and the 09:20 arm-window check
+        (`jobs.readiness_codes`) both apply, from facts either process can read: the broker account (this gateway's
+        account_ref in the owner's policy, tradable, the F5 facts), the journal's chain, an end-of-day reconcile
+        block, the contract hashes, the calendar's coverage of today (each process says how it read the calendar)
+        and the loss latches. Reads only; never sends, never raises.
+
+        Only at arming (the serving process's own state): the arming record's checks (`arming_violations`),
+        ACCOUNT_UNREADABLE, JOURNAL_FAILURE, LEASE_NOT_HELD (the arming takes the lease) and RECONCILE_UNCLEAN.
+        Only at 09:20: BROKER_UNREADABLE, NO_SESSION_TODAY and GATEWAY_NOT_RUNNING, and serve's RECONCILE_UNCLEAN and
+        CALENDAR_NOT_COVERED as its own health document reports them (`jobs.serve_codes`)."""
+        codes = list(self.policy.violations(self.account_ref, account.account_number))
+        if not account.tradable:
+            codes.append("ACCOUNT_NOT_TRADABLE")
         codes += guard.account_fact_codes(account, self.lim)  # F5
-        chain = ledger.verify_chain(self.j.path)
+        try:
+            chain = ledger.verify_chain(self.j.path)
+        except Exception:  # noqa: BLE001 — a chain that cannot be checked is not a good chain
+            chain = ["unreadable"]
         if chain == ["missing"]:
             codes.append("JOURNAL_MISSING")  # E12: created only by `init`, never by arming
         elif chain:
             codes.append("JOURNAL_CHAIN_BROKEN")
-        if not self.j.healthy:
-            codes.append("JOURNAL_FAILURE")
         if eod.blocked(self.data_dir):
             codes.append("RECONCILE_BLOCK")
         if not self.contracts_ok():
             codes.append("CONTRACT_MISMATCH")
-        if not self.lease.acquire():
-            codes.append("LEASE_NOT_HELD")
-        if not self.reconcile_clean:
-            codes.append("RECONCILE_UNCLEAN")
-        if not self._calendar_ok():  # E17
+        if not calendar_covered:  # E17
             codes.append("CALENDAR_NOT_COVERED")
-        if self.latches.active(self.ny_date()):
+        try:
+            if self.latches.active(self.ny_date()):
+                codes.append("LATCHED")
+        except (OSError, ValueError):
             codes.append("LATCHED")
         return codes
+
+    def pre_arm_codes(self, rec: ArmingRecord, account: Account | None) -> list[str]:
+        if account is None:
+            return ["ACCOUNT_UNREADABLE"]
+        own: list[str] = []  # the serving process's own state (see `common_arm_codes`)
+        if not self.j.healthy:
+            own.append("JOURNAL_FAILURE")
+        if not self.lease.acquire():
+            own.append("LEASE_NOT_HELD")
+        if not self.reconcile_clean:
+            own.append("RECONCILE_UNCLEAN")
+        common = self.common_arm_codes(account, calendar_covered=self._calendar_ok())
+        late = [c for c in common if c in ARM_CODES_LAST]  # the order the refusals were always listed in
+        codes = arming_violations(rec, self.now(), account.account_number, Environment.LIVE, self.policy)
+        return list(dict.fromkeys([*codes, *(c for c in common if c not in late), *own, *late]))
 
     def _size_floor(self, rec: ArmingRecord) -> None:
         """P-BUD: the protective calls routine lookups never take are sized from the positions this arming allows
@@ -1035,6 +1083,8 @@ class Gateway:
                 # still not renewed, with no arming and nothing open: it did not clear, it stopped mattering
                 self._end_episode("LEASE_LOST", lapsed=True)
             self._dne_rules()  # F3: its own read, so a stale view never skips the do-not-exercise sweep
+            if lease_ok:  # W1: after the protective work (a failed append disarms, as any journal failure does)
+                self._journal_lease()
             if late_fetch:
                 self._calendar_step()
             self._calendar_conditions()

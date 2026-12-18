@@ -825,6 +825,19 @@ unit/test_rereview.py unless noted; E4, E8, E13 and E14 also in unit/test_review
 - `test_f4_a_re_post_of_a_rejected_entry_is_counted_once` (unit/test_live_path_loopholes.py)
 - `test_f4_broker_rejected_entry_is_coded_counted_and_paged_once_per_class` (unit/test_live_path_loopholes.py)
 
+### W1, W6: the 09:20 check reads the lease's liveness; one refusal list (plan-safety 2026-12-18, A4)
+
+- `test_arm_window_check_passes_with_a_live_gateway_holding_the_lease`
+- `test_arm_window_check_refuses_when_the_lease_is_expired`
+- `test_arm_window_check_refuses_when_serves_health_is_stale_or_down`
+- `test_arm_window_check_refuses_when_lease_token_disagrees_with_journal`
+- `test_arm_window_check_reports_serves_own_reconcile_and_calendar_checks`
+- `test_a_new_fencing_token_is_journalled_again_and_a_job_never_journals`
+- `test_arm_window_check_refuses_when_health_comes_from_a_process_without_the_lease`
+- `test_a_lease_record_is_written_only_when_the_lease_was_just_granted`
+- `test_a_failed_lease_record_never_runs_before_the_protective_work`
+- `test_one_refusal_list_for_09_20_and_arming`
+
 ### F5 (account facts: multiplier, shorting, options level; ACCOUNT_FACTS_MISMATCH)
 
 - `test_f5_a_non_ascii_digit_level_is_none_not_a_raise` (unit/test_live_path_loopholes.py)

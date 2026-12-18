@@ -181,6 +181,10 @@ class Rig:
         self.engines = engines
         self.cfg = cfg or OmsConfig(sell_timeout_s=2.0, poll_s=0.5, h1_timer_s=10.0)
         self.limits = limits
+        # W1: a holder id is unique per process in production (`holder_id`); serve keeps one across `restart` here,
+        # and every scheduled job gets its own, so nothing can pass by comparing a job's holder with serve's
+        self.holder = "execution.serve"
+        self.jobs_built = 0
         self.contracts_ok = True
         self.init_journal = True
         self.no_pager = False  # build a gateway with no pager at all (W3)
@@ -199,7 +203,10 @@ class Rig:
             Journal.create(jp, "live-main", self.clock())  # what `python -m quantdesk_execution init` does
         self.journal = Journal(jp, read_only=job)
         self.outbox = Outbox(self.journal, "live-main", self.clock)
-        self.lease = Lease(self.lease_store, "live-main", "execution", monotonic=lambda: self.clock().timestamp())
+        if job:
+            self.jobs_built += 1
+        holder = f"execution.job{self.jobs_built}" if job else self.holder
+        self.lease = Lease(self.lease_store, "live-main", holder, monotonic=lambda: self.clock().timestamp())
         if job:
             self.lease.acquire = lambda: False  # type: ignore[method-assign]  # a job never takes the lease
         self.sender = Sender(

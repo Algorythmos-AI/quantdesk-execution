@@ -145,9 +145,10 @@ Options Clone card must show armed too; until then the arm tile may read "In dis
 execution refused the arming although the api recorded it. The page carries no reasons: run the readiness check by
 hand, `sudo systemctl start qd-execution-arm-window-check.service`, then
 `journalctl -u qd-execution-arm-window-check --since "-2 min"` (its `arm_window_check` line lists the codes; a
-non-empty list exits non-zero and sends one more URGENT page). That check covers the account, journal, reconcile
-block, latches (`LATCHED`), calendar and lease, not the arming's own figures: if it lists nothing, the refusal is
-about the figures (the size floor, the ceilings). Disarm, and do not go on. Refused: the codes on the result line say why (a ceiling, a kill in force, an unexpired
+non-empty list exits non-zero and sends one more URGENT page). That check applies the arming's own shared list
+(account, journal, reconcile block, contracts, calendar, latches: `docs/engine-api.md`, one refusal list), plus
+serve's reconcile and calendar as serve reports them and whether serve is running and holds the lease; not the
+arming's own figures: if it lists nothing, the refusal is about the figures (the size floor, the ceilings). Disarm, and do not go on. Refused: the codes on the result line say why (a ceiling, a kill in force, an unexpired
 arming). Nothing changed; fix and repeat, or stop.
 
 ## Step 3: one entry intent

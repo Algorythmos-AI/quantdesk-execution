@@ -11,14 +11,12 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, Final, NamedTuple
 
-from quantdesk_core import ledger
 from quantdesk_core.errors import FailClosedError
 from quantdesk_core.hc import HealthChecks
 
 from quantdesk_execution.broker.base import Broker, BrokerError, TransportError
 from quantdesk_execution.gateway import DNE_RETRY_S, Gateway
 from quantdesk_execution.reconcile import deliveries, eod
-from quantdesk_execution.risk.guard import account_fact_codes
 from quantdesk_execution.risk.latches import durable_write
 
 OK, FAILED, REFUSED = 0, 1, 3
@@ -36,45 +34,94 @@ def dead_mans_switch(log: Callable[..., None], proxy: str | None = None) -> Heal
         return None
 
 
+# W1: beside health.json, the lease the process writing it holds (its holder, and its fencing token or null), stamped
+# like it: health@1 is a closed contract, so the lease cannot ride in the health document itself
+HEALTH_LEASE_FILE: Final = "health-lease.json"
+
+
 def write_health(gw: Gateway, path: Path, version: str) -> None:
-    durable_write(path, json.dumps(gw.health_doc(version)))
+    doc = gw.health_doc(version)
+    token = gw.lease.token if gw.lease.held() else None
+    held = {"ts": doc["ts"], "status": "ok", "holder": gw.lease.holder, "token": token}
+    durable_write(path.with_name(HEALTH_LEASE_FILE), json.dumps(held))
+    durable_write(path, json.dumps(doc))
 
 
 def readiness_codes(gw: Gateway) -> list[str]:
-    """Why an arming would be refused now, computed from reads only: no poll, no sync, no send, no cancel."""
-    codes: list[str] = []
+    """Why an arming would be refused now, computed from reads only: no poll, no sync, no send, no cancel.
+
+    The refusals an arming applies too come from `Gateway.common_arm_codes` (W6), with today's coverage read from a
+    calendar fetched now (this process holds none). Only here: BROKER_UNREADABLE (the account read failed),
+    NO_SESSION_TODAY (no session today, or no calendar at all) and `serve_codes`: GATEWAY_NOT_RUNNING, or serve's own
+    RECONCILE_UNCLEAN and CALENDAR_NOT_COVERED."""
     try:
         acct = gw.b.account()
     except TransportError:
         return ["BROKER_UNREADABLE"]
-    codes += gw.policy.violations(gw.account_ref, acct.account_number)
-    if not acct.tradable:
-        codes.append("ACCOUNT_NOT_TRADABLE")
-    codes += account_fact_codes(acct, gw.lim)  # F5
-    if ledger.verify_chain(gw.j.path):
-        codes.append("JOURNAL_CHAIN_BROKEN")
-    if eod.blocked(gw.data_dir):
-        codes.append("RECONCILE_BLOCK")
-    if not gw.contracts_ok():
-        codes.append("CONTRACT_MISMATCH")
-    try:
-        if gw.latches.active(gw.ny_date()):
-            codes.append("LATCHED")
-    except (OSError, ValueError):
-        codes.append("LATCHED")
     cal = gw.market.calendar()
-    try:
-        if cal is None or cal.session_for(gw.ny_date()) is None:
-            codes.append("NO_SESSION_TODAY")
-    except FailClosedError:
-        codes.append("CALENDAR_NOT_COVERED")
+    covered, session = False, False
+    if cal is not None:
+        try:
+            session = cal.session_for(gw.ny_date()) is not None
+            covered = True
+        except FailClosedError:
+            pass
+    codes = gw.common_arm_codes(acct, calendar_covered=covered)
+    if cal is None or (covered and not session):
+        codes.append("NO_SESSION_TODAY")
+    codes += serve_codes(gw)
+    return list(dict.fromkeys(codes))
+
+
+# W1: serve's own checks that an arming applies too, by their health@1 name. The lease is not among them: its
+# liveness is read from the lease store and the journal, and a renewal that failed once at 09:19 must not page.
+SERVE_CHECKS: Final = {"reconcile": "RECONCILE_UNCLEAN", "calendar": "CALENDAR_NOT_COVERED"}
+
+
+def _last_lease(records: list[dict[str, Any]]) -> dict[str, Any] | None:
+    for r in reversed(records):
+        if r.get("schema") == "quantdesk/control@1" and r.get("type") == "lease":
+            return dict(r)
+    return None
+
+
+def serve_codes(gw: Gateway) -> list[str]:
+    """W1: is the serving gateway running? A job's own holder id is its own (unique per process, E11), so it is never
+    compared with the lease's. Running means both:
+
+    - the lease store's row for the account is held and unexpired, and its (holder, fencing token) is the last
+      `lease` record in the journal: the row belongs to the process that writes this journal;
+    - serve's health document is fresh and not down, by the image HEALTHCHECK's own rule (`__main__._health`:
+      written in the last 60 s, not stamped ahead of the clock). serve writes it after every poll, every 1 to 5 s;
+    - the lease written beside it (HEALTH_LEASE_FILE, fresh by the same rule) names that same holder and token: the
+      process writing the health holds the lease (a second serve that started inside the lease's life and could
+      not take it writes its own holder and no token).
+
+    Any read that fails, or a document that makes no sense, is GATEWAY_NOT_RUNNING (fail closed). When serve is
+    running, its reconcile and calendar checks (SERVE_CHECKS) are reported as their arming codes."""
+    from quantdesk_execution.__main__ import OK as HEALTH_OK
+    from quantdesk_execution.__main__ import _health
+
+    path = gw.data_dir / "health.json"
     try:
         cur = gw.lease.store.current(gw.account_ref)
-    except Exception:  # noqa: BLE001 — the lease store unreadable is not ready
-        cur = None
-    if cur is None or cur[0] != gw.lease.holder or not cur[2]:
-        codes.append("GATEWAY_NOT_RUNNING")
-    return codes
+        last = _last_lease(gw.j.records())
+        if cur is None or last is None or not cur[2]:
+            return ["GATEWAY_NOT_RUNNING"]
+        if last.get("account_ref") != gw.account_ref or (cur[0], cur[1]) != (last.get("holder"), last.get("token")):
+            return ["GATEWAY_NOT_RUNNING"]
+        if _health(path, now=gw.now()) != HEALTH_OK:
+            return ["GATEWAY_NOT_RUNNING"]
+        lease_path = path.with_name(HEALTH_LEASE_FILE)
+        if _health(lease_path, now=gw.now()) != HEALTH_OK:
+            return ["GATEWAY_NOT_RUNNING"]
+        writer = json.loads(lease_path.read_text(encoding="utf-8"))
+        if (writer["holder"], writer["token"]) != (cur[0], cur[1]):
+            return ["GATEWAY_NOT_RUNNING"]
+        checks = json.loads(path.read_text(encoding="utf-8"))["checks"]
+        return [code for c in checks if (code := SERVE_CHECKS.get(c["name"])) and c["status"] != "ok"]
+    except Exception:  # noqa: BLE001 — the store, the journal or the health document unreadable: not running
+        return ["GATEWAY_NOT_RUNNING"]
 
 
 ACCOUNT_FIELDS: Final = (
