@@ -404,7 +404,24 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | F5 | `test_f5_arming_is_refused_unless_the_account_facts_hold` | arming ignores the account facts (`gateway.py`) | yes | yes |
 | F5 | `test_f5_an_entry_is_refused_once_the_account_facts_change` | an entry ignores the account facts (`risk/guard.py`) | yes | yes |
 | F5 | `test_f5_account_facts_are_parsed_by_their_alpaca_names_and_missing_ones_stay_none` | a missing shorting flag reads as off (`broker/alpaca.py`) | yes | yes |
-| F5 | `test_f5_readiness_names_the_account_facts_mismatch` | readiness ignores the account facts (`jobs.py`) | yes | yes |
+| F5 | `test_f5_readiness_names_the_account_facts_mismatch` | the shared refusal list (readiness and arming) ignores the account facts (`gateway.py`) | yes | yes |
+| W1 | `test_arm_window_check_passes_with_a_live_gateway_holding_the_lease` | the job compares the lease's holder with its own (`jobs.py`) | yes | yes |
+| W1 | `test_arm_window_check_passes_with_a_live_gateway_holding_the_lease` | serve never journals its lease (`gateway.py`) | yes | yes |
+| W1 | `test_a_new_fencing_token_is_journalled_again_and_a_job_never_journals` | a new fencing token is not journalled (`gateway.py`) | yes | yes |
+| W1 | `test_arm_window_check_refuses_when_the_lease_is_expired` | an expired lease row counts as running (`jobs.py`) | yes | yes |
+| W1 | `test_arm_window_check_refuses_when_serves_health_is_stale_or_down` | serve's health is not read (`jobs.py`) | yes | yes |
+| W1 | `test_arm_window_check_refuses_when_lease_token_disagrees_with_journal` | only the holder is matched with the journal, not the token (`jobs.py`) | yes | yes |
+| W1 | `test_arm_window_check_reports_serves_own_reconcile_and_calendar_checks` | serve's own checks are not reported (`jobs.py`) | yes | yes |
+| W1 | `test_arm_window_check_refuses_when_health_comes_from_a_process_without_the_lease` | health from a process that does not hold the lease counts (`jobs.py`) | yes | yes |
+| W1 | `test_arm_window_check_refuses_when_lease_token_disagrees_with_journal` | the journal's lease record may be another account's (`jobs.py`) | yes | yes |
+| W1 | `test_a_new_fencing_token_is_journalled_again_and_a_job_never_journals` | the first lease record counts, not the last (`jobs.py`) | yes | yes |
+| W1 | `test_a_new_fencing_token_is_journalled_again_and_a_job_never_journals` | a read-only process appends lease records (`gateway.py`) | yes | yes |
+| W1 | `test_a_lease_record_is_written_only_when_the_lease_was_just_granted` | a lease record is written without a granted renewal (`gateway.py`) | yes | yes |
+| W1 | `test_a_failed_lease_record_never_runs_before_the_protective_work` | the lease record is appended before the stops, kills and flattens (`gateway.py`) | yes | yes |
+| W6 | `test_one_refusal_list_for_09_20_and_arming` | a latch store that cannot be listed is no latch (`gateway.py`) | yes | yes |
+| W6 | `test_one_refusal_list_for_09_20_and_arming` | a chain that cannot be checked is a good chain (`gateway.py`) | yes | yes |
+| W6 | `test_one_refusal_list_for_09_20_and_arming` | arming skips the shared refusal list (`gateway.py`) | yes | yes |
+| W6 | `test_one_refusal_list_for_09_20_and_arming` | the 09:20 check skips the shared refusal list (`jobs.py`) | yes | yes |
 | O1 | `test_o1_an_option_entry_whose_stop_is_not_below_its_limit_is_refused_and_nothing_is_sent` | an option stop at or above the entry limit passes (`risk/guard.py`) | yes | yes |
 | O1 | `test_o1_an_option_entry_stop_at_or_above_the_entry_limit_is_refused` | the stop and the limit are compared as asked, not as sent (`risk/guard.py`) | yes | yes |
 | O1 | `test_o1_an_option_entry_with_no_stop_is_refused_with_one_code` | an absent stop is also measured against the limit (`risk/guard.py`) | yes | yes |
@@ -478,6 +495,7 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | Mutation | `test_exit_codes_for_every_position_sign` | `if position_qty > 0:` -> `if position_qty >= 0:` (`risk/guard.py`) | yes | yes |
 | Mutation | `test_a_tripped_latch_is_one_exact_json_file_in_a_new_nested_folder` | `path.parent.mkdir(parents=True, exist_ok=True)` -> `path.parent.mkdir(parents=False, exist_ok=True)` (`risk/latches.py`) | yes | yes |
 | Mutation | `test_key_live_compares_a_week_latch_to_the_iso_week_and_any_other_to_the_date` | `return key == week_key(day)` -> `return key != week_key(day)` (`risk/latches.py`) | yes | yes |
+| Mutation | `test_active_lists_the_latches_in_force_today` | `names = [*KINDS, *STANDING, *([f"engine:{engine}"] if engine else [])]` -> `... if (engine) and False ...` (`risk/latches.py`) | yes | yes |
 | Mutation | `test_an_unlistable_latch_folder_is_a_latch_in_force` | `out.append("folder:unreadable")` -> `out.append("FOLDER:UNREADABLE")` (`risk/latches.py`) | yes | yes |
 | Mutation | `test_closed_days_reads_every_key_and_value_as_text` | `return {str(k): str(v) for k, v in data.items()}` -> `return {str(k): str(None) for k, v in data.items()}` (`risk/latches.py`) | yes | yes |
 | Mutation | `test_record_day_keeps_13_days_back_drops_14_and_writes_sorted_keys` | `keep = {k: v for k, v in days.items() if (day - dt.date.fromisoformat(k)).days < 14}` -> `keep = {k: v for...` (`risk/latches.py`) | yes | yes |

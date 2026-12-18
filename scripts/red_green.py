@@ -705,7 +705,7 @@ BREAKS: list[Break] = [
         f"{P}::test_pr636_the_health_file_is_what_the_off_host_watchdog_and_healthcheck_read",
         "jobs.py",
         "the health file is empty",
-        ("    durable_write(path, json.dumps(gw.health_doc(version)))", "    durable_write(path, json.dumps({}))"),
+        ("    durable_write(path, json.dumps(doc))\n", "    durable_write(path, json.dumps({}))\n"),
     ),
     b(
         "#637",
@@ -1114,7 +1114,10 @@ BREAKS += [
         f"{R}::test_e17_arming_needs_the_calendar_to_cover_today",
         "gateway.py",
         "coverage unchecked at arming",
-        ("        if not self._calendar_ok():  # E17", "        if self.calendar is None:  # E17"),
+        (
+            "        common = self.common_arm_codes(account, calendar_covered=self._calendar_ok())",
+            "        common = self.common_arm_codes(account, calendar_covered=self.calendar is not None)",
+        ),
     ),
     b(
         "E22",
@@ -1190,7 +1193,7 @@ BREAKS += [
         "gateway.py",
         "arming without the lease",
         (
-            '        if not self.lease.acquire():\n            codes.append("LEASE_NOT_HELD")',
+            '        if not self.lease.acquire():\n            own.append("LEASE_NOT_HELD")',
             "        if False:\n            pass",
         ),
     ),
@@ -3496,9 +3499,163 @@ BREAKS += [
     b(
         "F5",
         f"{L}::test_f5_readiness_names_the_account_facts_mismatch",
+        "gateway.py",
+        "the shared refusal list (readiness and arming) ignores the account facts",
+        ("        codes += guard.account_fact_codes(account, self.lim)  # F5", "        pass"),
+    ),
+    b(
+        "W1",
+        "unit/test_arm_window_lease.py::test_arm_window_check_passes_with_a_live_gateway_holding_the_lease",
         "jobs.py",
-        "readiness ignores the account facts",
-        ("    codes += account_fact_codes(acct, gw.lim)  # F5", "    pass"),
+        "the job compares the lease's holder with its own",
+        (
+            '(cur[0], cur[1]) != (last.get("holder"), last.get("token"))',
+            "cur[0] != gw.lease.holder",
+        ),
+    ),
+    b(
+        "W1",
+        "unit/test_arm_window_lease.py::test_arm_window_check_passes_with_a_live_gateway_holding_the_lease",
+        "gateway.py",
+        "serve never journals its lease",
+        (
+            "        try:\n            self.j.append(rec)\n        except (JournalError, ValueError):",
+            "        try:\n            pass\n        except (JournalError, ValueError):",
+        ),
+    ),
+    b(
+        "W1",
+        "unit/test_arm_window_lease.py::test_a_new_fencing_token_is_journalled_again_and_a_job_never_journals",
+        "gateway.py",
+        "a new fencing token is not journalled",
+        ("        if key == self._lease_journalled:", "        if self._lease_journalled is not None:"),
+    ),
+    b(
+        "W1",
+        "unit/test_arm_window_lease.py::test_arm_window_check_refuses_when_the_lease_is_expired",
+        "jobs.py",
+        "an expired lease row counts as running",
+        ("        if cur is None or last is None or not cur[2]:", "        if cur is None or last is None:"),
+    ),
+    b(
+        "W1",
+        "unit/test_arm_window_lease.py::test_arm_window_check_refuses_when_serves_health_is_stale_or_down",
+        "jobs.py",
+        "serve's health is not read",
+        ("        if _health(path, now=gw.now()) != HEALTH_OK:", "        if False:"),
+    ),
+    b(
+        "W1",
+        "unit/test_arm_window_lease.py::test_arm_window_check_refuses_when_lease_token_disagrees_with_journal",
+        "jobs.py",
+        "only the holder is matched with the journal, not the token",
+        (
+            '(cur[0], cur[1]) != (last.get("holder"), last.get("token"))',
+            'cur[0] != last.get("holder")',
+        ),
+    ),
+    b(
+        "W1",
+        "unit/test_arm_window_lease.py::test_arm_window_check_reports_serves_own_reconcile_and_calendar_checks",
+        "jobs.py",
+        "serve's own checks are not reported",
+        (
+            '        return [code for c in checks if (code := SERVE_CHECKS.get(c["name"])) and c["status"] != "ok"]',
+            "        return []",
+        ),
+    ),
+    b(
+        "W1",
+        "unit/test_arm_window_lease.py::test_arm_window_check_refuses_when_health_comes_from_a_process_without_the_lease",
+        "jobs.py",
+        "health from a process that does not hold the lease counts",
+        ('        if (writer["holder"], writer["token"]) != (cur[0], cur[1]):', "        if False:"),
+    ),
+    b(
+        "W1",
+        "unit/test_arm_window_lease.py::test_arm_window_check_refuses_when_lease_token_disagrees_with_journal",
+        "jobs.py",
+        "the journal's lease record may be another account's",
+        (
+            '        if last.get("account_ref") != gw.account_ref or (cur[0], cur[1])',
+            "        if (cur[0], cur[1])",
+        ),
+    ),
+    b(
+        "W1",
+        "unit/test_arm_window_lease.py::test_a_new_fencing_token_is_journalled_again_and_a_job_never_journals",
+        "jobs.py",
+        "the first lease record counts, not the last",
+        ("    for r in reversed(records):", "    for r in records:"),
+    ),
+    b(
+        "W1",
+        "unit/test_arm_window_lease.py::test_a_new_fencing_token_is_journalled_again_and_a_job_never_journals",
+        "gateway.py",
+        "a read-only process appends lease records",
+        (
+            "        if rec is None or self.j.read_only or not self.j.healthy",
+            "        if rec is None or not self.j.healthy",
+        ),
+    ),
+    b(
+        "W1",
+        "unit/test_arm_window_lease.py::test_a_lease_record_is_written_only_when_the_lease_was_just_granted",
+        "gateway.py",
+        "a lease record is written without a granted renewal",
+        (
+            "            if lease_ok:  # W1: after the protective work",
+            "            if True:  # W1: after the protective work",
+        ),
+    ),
+    b(
+        "W1",
+        "unit/test_arm_window_lease.py::test_a_failed_lease_record_never_runs_before_the_protective_work",
+        "gateway.py",
+        "the lease record is appended before the stops, kills and flattens",
+        (
+            "            if lease_ok:  # W1: after the protective work (a failed append disarms, as any journal failure does)\n"
+            "                self._journal_lease()\n",
+            "",
+        ),
+        (
+            "            lease_ok = self.lease.acquire()\n",
+            "            lease_ok = self.lease.acquire()\n            if lease_ok:\n                self._journal_lease()\n",
+        ),
+    ),
+    b(
+        "W6",
+        "unit/test_arm_window_lease.py::test_one_refusal_list_for_09_20_and_arming",
+        "gateway.py",
+        "a latch store that cannot be listed is no latch",
+        (
+            '        except (OSError, ValueError):\n            codes.append("LATCHED")\n',
+            "        except (OSError, ValueError):\n            pass\n",
+        ),
+    ),
+    b(
+        "W6",
+        "unit/test_arm_window_lease.py::test_one_refusal_list_for_09_20_and_arming",
+        "gateway.py",
+        "a chain that cannot be checked is a good chain",
+        ('            chain = ["unreadable"]\n', "            chain = []\n"),
+    ),
+    b(
+        "W6",
+        "unit/test_arm_window_lease.py::test_one_refusal_list_for_09_20_and_arming",
+        "gateway.py",
+        "arming skips the shared refusal list",
+        (
+            "        common = self.common_arm_codes(account, calendar_covered=self._calendar_ok())",
+            "        common: list[str] = []",
+        ),
+    ),
+    b(
+        "W6",
+        "unit/test_arm_window_lease.py::test_one_refusal_list_for_09_20_and_arming",
+        "jobs.py",
+        "the 09:20 check skips the shared refusal list",
+        ("    codes = gw.common_arm_codes(acct, calendar_covered=covered)", "    codes: list[str] = []"),
     ),
     b(
         "O1",
@@ -4167,10 +4324,10 @@ BREAKS += [
         "Mutation",
         f"{MT_RISK_LATCHES}::test_active_lists_the_latches_in_force_today",
         "risk/latches.py",
-        '`names = [*KINDS, *([f"engine:{engine}"] if engine else [])]` -> `names = [*KINDS, *([f"engine:{engine}"] i...`',
+        '`names = [*KINDS, *STANDING, *([f"engine:{engine}"] if engine else [])]` -> `... if (engine) and False ...`',
         (
-            '        names = [*KINDS, *([f"engine:{engine}"] if engine else [])]\n',
-            '        names = [*KINDS, *([f"engine:{engine}"] if (engine) and False else [])]\n',
+            '        names = [*KINDS, *STANDING, *([f"engine:{engine}"] if engine else [])]\n',
+            '        names = [*KINDS, *STANDING, *([f"engine:{engine}"] if (engine) and False else [])]\n',
         ),
     ),
     b(
