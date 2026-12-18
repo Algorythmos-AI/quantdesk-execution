@@ -74,14 +74,55 @@ today. A file that cannot be read or holds no valid date keeps entries off (logg
 with the gateway disarmed, and only after a test page has reached the phone: `sudo rm
 /srv/quantdesk/execution/page-lost.json` (the file the gateway sees as `/data/page-lost.json`). No agent, script or job
 removes it. A scheduled job never writes
-or removes the file. With core 0.3.0 (A9) a priority-5 page delivered after the loss, or a passing pager check, will end
-it too. `PAGE_LOST` is not paged (the pager is what failed); it shows in `entries_off_codes` and as the `pager` check of
+or removes the file.
+
+**A passing pager check taken after the loss ends it too (A9, core 0.3.0).** `PAGE_LOST` also ends when
+`/data/pager-check.json` holds a passing check (today's, both channels `accepted`, the same rule as the arming
+refusal below) whose time is strictly later than the loss's `lost_at`: both channels took a request after the page
+was lost, which is what `PAGE_LOST` doubts. It holds instead when the loss has no readable time (no `lost_at`, or
+one with no offset), when it is held in memory only (the file could not be written, or a job), for a check taken at
+or before the loss, and for one stamped ahead of the clock. The file is left as it is, so a later run of the check
+that fails the same day brings the loss back. The owner's way to end a loss early is to run the check by hand
+(`sudo systemctl start qd-execution-pager-check.service`) once the pager is known to work. core 0.3.0 gives the
+gateway no signal that a later priority-5 page was delivered (`Pager.fire` returns nothing; its outcomes are
+private), so a delivered page does not end it. `PAGE_LOST` is not paged (the pager is what failed); it shows in `entries_off_codes` and as the `pager` check of
 the health document (status `degraded`).
 
 **No pager, no entries (W3).** When the gateway's pager cannot be built (its secret files missing or malformed) it logs
 `pager_unavailable` and refuses every entry with `PAGER_UNAVAILABLE` for the life of the process; positions it already
 holds are managed as before. It is not written to disk: a restart with a working pager starts with entries on (unless
 `PAGE_LOST` is held).
+
+**No arming without this morning's pager check (`PAGER_UNVERIFIED`, A9, decision 3).** The `pager-check` job (09:05
+New York, Monday to Friday, `jobs.pager_check`) sends one quiet test per channel through core's `Alerts.probe()`:
+Telegram silent, Pushover `users/validate.json` then a priority -1 message. It never pages at priority 4 or 5
+(decision 4). It writes `/data/pager-check.json` (temp file, fsync, rename): `schema`
+(`quantdesk-execution/pager-check@1`), `ny_date`, `ts` (when the check started, UTC with an offset) and `channels`, one
+verdict for each of `pushover` and `telegram` (`accepted`, `refused`, `unreachable`, `not_configured`). An arming and
+the 09:20 arm-window check refuse `PAGER_UNVERIFIED` unless that file reads, parses, has this schema, is dated today
+(New York) with a time on that date not ahead of the clock (5 s slack), and names exactly those two channels, each
+`accepted`. Anything else refuses: no file, an unreadable or malformed one, another day (past or future), one
+channel only, `not_configured` (so a Pushover left absent, decision 6, means no arming is ever possible), `refused`,
+`unreachable`. At arming it is also refused when the serving gateway's own pager was built without one of the two
+channels (R1: a bad Pushover pair turns only Pushover off in core, so Telegram still pages). An arming refused before
+09:05 is checked again at every poll and goes through once the check passes. `PAGER_UNVERIFIED` refuses an arming
+only: it is not in `entries_off`, it is not a fit word (every night before 09:05 has no check for the new day, and a
+held position must not fail the dead-man ping for it), and no exit, stop or flatten reads it. An arming already
+accepted is not re-judged by a later check.
+
+The job exits 0 when both channels accepted, 3 when the check ran and a channel did not (its unit's dead-man ping,
+`qd-execution-pager-check`, then says `/fail`), and 1 when the verdict could not be written (the old file is removed
+if it can be: no stale pass stands). A run whose `Alerts` cannot be built (a bad Telegram pair) or whose probe raises
+still writes a failing verdict. It shares `/data/alerts` with the gateway but builds no gateway, no broker, no lease
+and no Pager, and calls nothing but `probe()`: it reads the Pushover refusal hold there (a held channel is `refused`)
+and writes only the Pushover `.last` time (a spooled Pushover retry then waits its 5 s gap after the probe). It never
+flushes, claims or writes the spool, the latches or the 60 s markers.
+
+**A scheduled job's pages (A9).** core 0.3.0's Pager sweeps its root's priority-5 markers and claims each overdue
+one. The other jobs (`arm-window-check`, `expiry-sweep`, `eod-reconcile`, `deliveries-read`, `account-fields`) page
+from their own root, `/data/alerts-jobs`, so none can take the gateway's lost page away from it, and each closes its
+pager before it exits (at most 15 s) so its pages are not left in a queue. A priority-5 page a job lost on the way out
+turns its clean exit into 1, and the unit's own alert pages the owner.
 Lost data entitlement was listed as a disarm in plan section 4; since re-review E8 it is entries-off, by design: the
 entitlement probe can fail for reasons that pass (a market-data restart), and a disarm would end the session for the
 day. The named test is `test_e8_three_failed_entitlement_reads_turn_entries_off_and_a_good_read_turns_them_on`.

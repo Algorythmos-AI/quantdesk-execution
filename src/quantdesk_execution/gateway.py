@@ -16,7 +16,9 @@ market-data entitlement reads over at least 90 s turn entries OFF (`ENTITLEMENT_
 carry on, and the next good read turns entries back on without the owner (`_entitlement`). A lost pager also turns
 entries off and leaves exits alone, but holds longer (W2, `_pages_ok`): a priority-5 page that could be neither sent nor
 spooled (`PAGE_LOST`) is written to `<data>/page-lost.json` and keeps entries off for the rest of that New York day,
-across restarts; no pager at all (`PAGER_UNAVAILABLE`, W3) keeps them off for the life of the process.
+across restarts, or until a passing 09:05-style pager check taken after it (A9); no pager at all
+(`PAGER_UNAVAILABLE`, W3) keeps them off for the life of the process. An arming also needs this morning's pager check
+with both channels accepted (`PAGER_UNVERIFIED`, A9, decision 3): an arming refusal only, never entries off.
 """
 
 from __future__ import annotations
