@@ -1304,3 +1304,35 @@ in the `lease-db` CI job against Postgres 16 set up by quantdesk-infra's `compos
 - `test_a2_a_stop_whose_lookups_answer_429_is_looked_up_no_faster_than_the_cap`
 - `test_a2_an_entry_leg_keeps_the_120_s_window`
 - `test_a4_an_absent_stop_is_not_working_and_the_unprotected_latch_trips`
+
+## B1: fit to manage positions (unit/test_fit_ping.py)
+- `test_armed_gateway_with_a_stale_broker_view_sends_fail_within_two_ticks`
+- `test_disarmed_flat_gateway_on_a_weekend_never_fails`
+- `test_holding_but_disarmed_still_watched`
+- `test_one_bad_tick_does_not_fail`
+- `test_a_flapping_gateway_fails`
+- `test_failing_clears_only_after_two_fit_ticks`
+- `test_not_watching_starts_the_count_again`
+- `test_the_ping_never_changes_trading_state`
+- `test_fit_again_sends_success`
+- `test_overnight_hold_does_not_fail`
+- `test_after_the_close_armed_or_holding_needs_only_the_journal_lease_and_view`
+- `test_a_disarmed_holder_whose_calendar_is_lost_in_session_gets_the_full_rule`
+- `test_a_disarmed_holder_before_the_open_needs_the_journal_lease_and_view_only`
+- `test_a_position_inside_its_two_poll_latch_is_fit`
+- `test_fit_condition_fails_with_its_word` (one case per reason word)
+- `test_fit_broker_view_age_edge`, `test_fit_broker_clock_age_edge`, `test_fit_trade_stream_down_edge`
+- `test_a_stream_down_since_a_time_ahead_of_the_clock_is_not_fit`
+- `test_off_hours_edges`
+- `test_the_reason_words_come_in_their_fixed_order`
+- `test_fit_fail_goes_out_as_fail_with_the_word_only`
+- `test_fit_tick_still_publishes_and_logs_a_fault_once_per_class`
+- `test_fit_lock_wait_is_five_seconds`
+- `test_fit_with_the_lock_busy_sends_nothing`
+- `test_no_pager_at_all_fails_with_pager_unavailable`
+- `test_a_gateway_built_without_a_pager_fails_with_pager_unavailable`
+- `test_a_broker_position_the_oms_does_not_know_is_watched`
+- `test_a_delivered_position_is_watched`
+- `test_a_flat_disarmed_gateway_never_fails_even_if_the_calendar_code_raises`
+- `test_a_latch_exemption_holds_only_while_its_condition_does` (one case per exemption)
+- `test_a_stop_held_back_for_an_exit_is_exempt_only_until_its_time`

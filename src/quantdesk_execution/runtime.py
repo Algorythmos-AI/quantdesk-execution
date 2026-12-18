@@ -45,6 +45,8 @@ def page_key(code: str, now: dt.datetime) -> str:
 
 
 WARN_PAGES: frozenset[str] = frozenset({"STOP_MOVE_WAITING", "STOP_UNDERSIZED"})
+# B1: notices at 4, like the feed pages: a lost one never turns entries off (only a lost priority-5 page does)
+NOTICE_PAGES: frozenset[str] = frozenset({"OVERNIGHT_HOLD"})
 
 
 def page_priority(code: str) -> int:
@@ -53,6 +55,8 @@ def page_priority(code: str) -> int:
     the trade's number after its code."""
     if code in FEED_PAGES:
         return feed_priority(code)
+    if code in NOTICE_PAGES:
+        return 4
     return 3 if re.sub(r"_T\d+$", "", code) in WARN_PAGES else 5
 
 

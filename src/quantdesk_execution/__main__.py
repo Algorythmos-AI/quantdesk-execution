@@ -162,7 +162,7 @@ def main(argv: list[str]) -> int:
         pub = jobs.event_publisher(gw, api, __version__, log)  # O2: started by the first tick
 
         def tick() -> None:
-            jobs.minute_tick(gw, hc, pub, stop)
+            jobs.minute_tick(gw, hc, pub, stop, log)
 
         serve_loop(stop, poll=poll, tick=tick, stream_healthy=lambda: gw.stream_healthy, log=log)
         srv.stop()

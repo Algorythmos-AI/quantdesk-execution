@@ -455,6 +455,103 @@ class Gateway:
     def _snapshot_usable(self) -> bool:
         return self._within(self._view_at, SNAPSHOT_MAX_AGE_S)
 
+    # ---- B1: fit to manage positions (the off-host ping, `jobs.minute_tick`) --------------------------------------
+    def watching(self) -> bool:
+        """B1: armed, or holding anything (`_holding`). Reads nothing but memory: no calendar or close-time code, so
+        a flat, disarmed gateway is told apart before any of that can fail."""
+        with self.lock:
+            return self.armed() or self._holding()
+
+    def _holding(self) -> bool:
+        """A trade of ours holds shares or contracts, the last broker view has a position of any size (ours or not,
+        a delivered one too), or reconcile has confirmed a position finding (UNKNOWN_POSITION, POSITION_SHORTFALL,
+        SHORT_POSITION)."""
+        return (
+            any(t.held > 0 for t in self.oms.active())
+            or any(p.qty != 0 for p in self.positions.values())
+            or any(c in POSITION_FINDINGS for c in self.reconcile_codes)
+        )
+
+    def fitness(self) -> tuple[bool, str | None, bool]:
+        """B1: (watching, the first failing reason word or None, holding after today's close). Not watching (disarmed
+        and flat) is decided first and answers (False, None, False). Read from memory and the latch files only: no
+        broker call, no lease-store read, and nothing is changed (no latch, no disarm, no `entries_off`, no page)."""
+        with self.lock:
+            if not self.watching():
+                return False, None, False
+            close = self._close_at()
+            after_close = self._holding() and close is not None and self.now() >= close
+            return True, self._fit_word(off=self._off_hours()), after_close
+
+    def _fit_word(self, *, off: bool) -> str | None:
+        """The reason words in their fixed order (docs/kill-states.md). Off hours (`_off_hours`), armed or holding,
+        only the first four are asked: journal, lease, broker view, and reconcile's position findings."""
+        if not self.j.healthy:
+            return "JOURNAL_FAILURE"
+        if not self.lease.held():
+            return "LEASE_NOT_HELD"
+        if not self._snapshot_usable():
+            return "BROKER_VIEW_STALE"
+        if any(c in POSITION_FINDINGS for c in self.reconcile_codes):
+            return "RECONCILE_MISMATCH"
+        if off:
+            return None  # off hours: journal, lease, view and reconcile only
+        if not self._clock_fresh():
+            return "BROKER_CLOCK_STALE"
+        if not self._calendar_ok():
+            return "CALENDAR_NOT_COVERED"
+        if not self._stream_fit():
+            return "TRADE_STREAM_DOWN"
+        latched = self.latches.active(self.ny_date())
+        if "unprotected" in latched or "unprotected:unreadable" in latched:
+            return "UNPROTECTED_LATCH"
+        if self._held_unprotected():
+            return "POSITION_UNPROTECTED"
+        if "ENTITLEMENT_LOST" in self.entries_off:
+            return "ENTITLEMENT_LOST"
+        if "PAGE_LOST" in self.entries_off:  # set by the entry gate here; held and read every poll with W2 (#39)
+            return "PAGE_LOST"
+        if self.pager_check is None or "PAGER_UNAVAILABLE" in self.entries_off:  # no pager (runtime.build), W3
+            return "PAGER_UNAVAILABLE"
+        return None
+
+    def _off_hours(self) -> bool:
+        """Proven outside today's regular session: today's close (the calendar's, or one the broker clock showed) has
+        passed, or a calendar whose days can be trusted gives no session today or one not open yet. A day that
+        cannot be told is in session: the full rule."""
+        now, close = self.now(), self._close_at()
+        if close is not None and now >= close:
+            return True
+        if not self._days_ok():
+            return False
+        s = self._session()
+        return s is None or now < s.open
+
+    def _stream_fit(self) -> bool:
+        """The trade stream is up, or a poll found it down under STREAM_DOWN_PAGE_S ago (monotonic)."""
+        since = self._stream_down_since
+        return self.stream_healthy or (since is not None and 0 <= self.monotonic() - since < STREAM_DOWN_PAGE_S)
+
+    def _held_unprotected(self) -> bool:
+        """A held position with no stop resting at the broker for all of it (`protected_at_broker`), outside the
+        unprotected latch's count: not one the latch leaves out (an exit under way, a stop held back for an exit, a
+        flatten, a rate-limited stop send), nor one counted fewer than `unprotected_polls_latch` fresh polls with no
+        stop working. A stop that is working but does not rest for the whole position fails here."""
+        for t in self.oms.active():
+            if t.held <= 0:
+                continue
+            stop = next((o for o in self.open_orders if o.id == t.stop_broker_id), None)
+            if stop is not None and statuses.is_resting_protection(stop) and stop.remaining >= t.held:
+                continue
+            if t.state != "open" or t.trade_id in self.oms.stop_rate_limited or t.trade_id in self.oms._closing:
+                continue
+            if self.oms._working_sell(t) is not None or self.oms._hold_active(t):
+                continue
+            if not self._stop_working(t) and self._unprotected.get(t.trade_id, 0) < self.lim.unprotected_polls_latch:
+                continue
+            return True
+        return False
+
     def _close_at(self) -> dt.datetime | None:
         """Today's close for the protective rules only (the session-end flatten, the expiry-day flatten, the
         do-not-exercise sweep, the last call of a deferred flatten): the held calendar's, or, when the broker clock
