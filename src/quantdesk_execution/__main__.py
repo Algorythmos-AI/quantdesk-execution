@@ -21,7 +21,7 @@ import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import Final
+from typing import Final, Protocol
 
 from quantdesk_core.errors import FailClosedError
 
@@ -80,6 +80,20 @@ def _health(path: Path, max_age_s: float = 60.0, now: dt.datetime | None = None)
     return OK
 
 
+JOB_PAGES_WAIT_S: Final = 15.0  # a job's last pages: at most this long to deliver them before it exits
+
+
+class _JobPages(Protocol):
+    def close(self, timeout_s: float) -> bool: ...
+
+
+def finish_job(pages: _JobPages, code: int) -> int:
+    """A job's exit: its pages are delivered first (a daemon pager thread dies with the process, page and all). A
+    priority-5 page lost on the way out turns a clean exit into FAILED, so the unit's own alert pages the owner."""
+    lost = pages.close(JOB_PAGES_WAIT_S)
+    return FAILED if lost and code == OK else code
+
+
 def main(argv: list[str]) -> int:
     commands = (
         "serve",
@@ -127,20 +141,20 @@ def main(argv: list[str]) -> int:
     from quantdesk_execution.runtime import build, log
 
     try:
-        gw, broker, secrets = build(settings, dict(environ()), job=argv[0] != "serve")
+        gw, broker, secrets, pages = build(settings, dict(environ()), job=argv[0] != "serve")
     except FailClosedError as e:
         log("refused_to_start", codes=list(e.codes))
         return REFUSED
-    if argv[0] == "arm-window-check":
-        return jobs.arm_window_check(gw)
-    if argv[0] == "eod-reconcile":
-        return jobs.eod_reconcile(gw, broker, settings.paths.data)
-    if argv[0] == "deliveries-read":
-        return jobs.deliveries_read(gw, broker, settings.paths.data)
-    if argv[0] == "expiry-sweep":
-        return jobs.expiry_sweep(gw)
-    if argv[0] == "account-fields":  # read-only: the six margin fields, numbers only (canary step 1)
-        return jobs.account_fields(broker, print)
+    run: dict[str, Callable[[], int]] = {
+        "arm-window-check": lambda: jobs.arm_window_check(gw),
+        "eod-reconcile": lambda: jobs.eod_reconcile(gw, broker, settings.paths.data),
+        "deliveries-read": lambda: jobs.deliveries_read(gw, broker, settings.paths.data),
+        "expiry-sweep": lambda: jobs.expiry_sweep(gw),
+        # read-only: the six margin fields, numbers only (canary step 1)
+        "account-fields": lambda: jobs.account_fields(broker, print),
+    }
+    if argv[0] in run:
+        return finish_job(pages, run[argv[0]]())
     with process_lock(settings.paths.lock) as got:
         if not got:
             log("refused_to_start", codes=["GATEWAY_ALREADY_RUNNING"])

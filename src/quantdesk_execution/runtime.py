@@ -8,6 +8,7 @@ import logging
 import re
 import sys
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 from quantdesk_core.alerts import Alerts, Pager
@@ -142,6 +143,20 @@ class Pages:
         self._lost = e
         self.log("page_lost", code=code)
 
+    def close(self, timeout_s: float) -> bool:
+        """A scheduled job's last call: deliver what its pager still holds (core's `Pager.close`, at most `timeout_s`)
+        so a page is never left in a queue when the process exits. True when a priority-5 page was lost (kept here,
+        or raised by the close); logged. Never raises."""
+        lost, self._lost = self._lost is not None, None
+        if self.pager is not None:
+            try:
+                self.pager.close(timeout_s)
+            except Exception:  # noqa: BLE001 — PageLostError: a priority-5 page sent on no channel
+                lost = True
+        if lost:
+            self.log("page_lost", code="JOB_EXIT")
+        return lost
+
     def check(self) -> None:
         """Raise a kept loss, once; otherwise the pager's own check. No pager raises PagerUnavailable, every time."""
         e, self._lost = self._lost, None
@@ -159,16 +174,25 @@ def pager_channels(pager: Pager | None) -> tuple[str, ...]:
     return tuple(pager.alerts.channels_configured) if pager is not None else ()
 
 
+def alerts_root(data: Path, *, job: bool) -> Path:
+    """Where a process keeps its pages' spool, latches and 60 s markers (core's `Alerts` root). A scheduled job has
+    its own: core 0.3.0's Pager sweeps the root's priority-5 markers and claims each one it finds overdue, so a job's
+    Pager on the gateway's root could take a loss the gateway must hear of (PAGE_LOST) and drop it when the job
+    exits. The 09:05 pager check is not such a job: it builds no Pager and only probes (`jobs.pager_check`)."""
+    return data / ("alerts-jobs" if job else "alerts")
+
+
 def build(
     settings: Settings, environ: dict[str, str], *, job: bool = False
-) -> tuple[Gateway, AlpacaBroker, ExecutionSecrets]:
-    """The gateway. With `job` (a scheduled job, a second process beside `serve`) the journal is read-only and the
-    lease is never taken, so nothing the job does can send or cancel an order (one writer per account, H2)."""
+) -> tuple[Gateway, AlpacaBroker, ExecutionSecrets, Pages]:
+    """The gateway, and its pages (a job closes them before it exits). With `job` (a scheduled job, a second process
+    beside `serve`) the journal is read-only, the lease is never taken, so nothing the job does can send or cancel an
+    order (one writer per account, H2), and its pages use their own alerts root (`alerts_root`)."""
     live_flag_from(environ, "QD_LIVE")  # #715: a value that is not plainly off refuses to start; nothing turns it on
     secrets = ExecutionSecrets.load()  # files under /run/secrets only (#680: one key, no fallback)
     p = settings.paths
     try:
-        pager: Pager | None = Pager(Alerts.from_secrets(p.data / "alerts", proxy=settings.proxy_url))
+        pager: Pager | None = Pager(Alerts.from_secrets(alerts_root(p.data, job=job), proxy=settings.proxy_url))
     except Exception:  # noqa: BLE001 — no pager: logged, and the gateway takes no entry (PAGER_UNAVAILABLE, W3)
         pager = None
         log("pager_unavailable")
@@ -222,4 +246,4 @@ def build(
     )
     log("built", version=__version__)
     logging.getLogger("httpx").setLevel(logging.WARNING)
-    return gw, broker, secrets
+    return gw, broker, secrets, pages

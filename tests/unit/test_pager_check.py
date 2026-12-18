@@ -580,3 +580,71 @@ def test_a_second_loss_after_a_clearing_check_holds_again(tmp_path: Path) -> Non
     _lose_once(r)  # later than the check
     r.gw.poll()
     assert "PAGE_LOST" in r.gw.entries_off
+
+
+# ---- a scheduled job's own pages (core 0.3.0's Pager on a shared root) --------------------------------------------
+
+
+def test_a_job_pager_never_claims_the_gateway_s_lost_page_marker(tmp_path: Path) -> None:
+    """core 0.3.0's Pager watchdog claims (removes) every overdue priority-5 marker on its root. A job's Pager on the
+    gateway's root would take the gateway's loss away from it, and the gateway would never hold PAGE_LOST."""
+    gateway_root = runtime.alerts_root(tmp_path, job=False)
+    job_root = runtime.alerts_root(tmp_path, job=True)
+    assert gateway_root == tmp_path / "alerts" and job_root != gateway_root
+    before = _shared_root(gateway_root)
+    w = Wire()
+    job_pager = Pager(w.alerts(job_root), tick_s=0.01, flush_every_s=0.01)
+    try:
+        threading.Event().wait(0.2)  # many watchdog sweeps and flushes
+    finally:
+        job_pager.close(1.0)
+    assert _snapshot(gateway_root) == before  # the marker is still there for the gateway's own watchdog
+    gw_pager = Pager(w.alerts(gateway_root), tick_s=0.01)
+    try:
+        with pytest.raises(PageLostError):  # and the gateway's own pager hears of the loss
+            for _ in range(200):
+                threading.Event().wait(0.01)
+                gw_pager.check()
+    finally:
+        gw_pager.close(1.0)
+
+
+def _job_rig(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, pages: runtime.Pages, code: int) -> None:
+    def build(*a: Any, **k: Any) -> Any:
+        return object(), object(), object(), pages
+
+    def job(gw: Any) -> int:
+        pages.page("ARM_WINDOW_NOT_READY")
+        return code
+
+    monkeypatch.setattr(runtime, "build", build)
+    monkeypatch.setattr(jobs, "arm_window_check", job)
+    monkeypatch.setenv("QD_DATA", str(tmp_path))
+
+
+def test_a_job_delivers_its_pages_before_it_exits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A Pager's threads are daemons: a job that returns right after `page` exits with the page still queued."""
+    w = Wire()
+
+    def slow(r: httpx.Request) -> httpx.Response:
+        threading.Event().wait(0.3)  # a real send takes time: the job returns long before it is done
+        return httpx.Response(200, json={"ok": True})
+
+    w.tg_answer = slow
+    pages = runtime.Pages(Pager(w.alerts(tmp_path / "alerts-jobs")), lambda c: c.lower(), lambda e, **f: None)
+    _job_rig(monkeypatch, tmp_path, pages, jobs.REFUSED)
+    assert cli.main(["arm-window-check"]) == jobs.REFUSED
+    assert [json.loads(r.content)["text"] for r in w.tg] and all(
+        "arm_window_not_ready" in json.loads(r.content)["text"] for r in w.tg
+    )
+    assert len(w.po) == 1  # priority 5 goes to Pushover too
+
+
+def test_a_job_whose_priority_5_page_is_lost_exits_failed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The job's own work went well, but the owner was not told: the unit fails, and its alert pages the owner."""
+    w = Wire()
+    w.tg_answer = lambda r: httpx.Response(401, json={"ok": False})
+    w.po_answer = lambda r: httpx.Response(400, json={"status": 0})
+    pages = runtime.Pages(Pager(w.alerts(tmp_path / "alerts-jobs")), lambda c: c.lower(), lambda e, **f: None)
+    _job_rig(monkeypatch, tmp_path, pages, jobs.OK)
+    assert cli.main(["arm-window-check"]) == jobs.FAILED
