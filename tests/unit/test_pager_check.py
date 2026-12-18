@@ -661,3 +661,19 @@ def test_a_job_whose_page_is_only_spooled_exits_failed(tmp_path: Path, monkeypat
     _job_rig(monkeypatch, tmp_path, pages, jobs.OK)
     assert cli.main(["arm-window-check"]) == jobs.FAILED
     assert w.alerts(root).spool_count() > 0  # it waits there; the host's alert is what reaches the owner
+
+
+def test_page_lost_clears_by_check_on_a_sub_second_clock(tmp_path: Path) -> None:
+    """The gateway's clock has microseconds; the file's lost_at is written with them (to_utc_iso keeps them), so the
+    time held in memory equals the file's and a later passing check still ends the loss without a restart."""
+    r = Rig(tmp_path)
+    r.arm()
+    r.clock.sleep(0.123457)
+    _lose_once(r)
+    lost_at = dt.datetime.fromisoformat(json.loads((r.data / PAGE_LOST_FILE).read_text())["lost_at"])
+    assert lost_at.microsecond != 0
+    assert "PAGE_LOST" in r.gw.entries_off
+    r.clock.sleep(60.5)
+    r.verify_pager()
+    r.gw.poll()
+    assert "PAGE_LOST" not in r.gw.entries_off

@@ -9751,6 +9751,13 @@ BREAKS += [
         "a page left in a job's own spool counts as delivered",
         ("            if left:\n                lost = True\n", "            if False:\n                lost = True\n"),
     ),
+    b(
+        "A9",
+        f"{PC}::test_page_lost_clears_by_check_on_a_sub_second_clock",
+        "gateway.py",
+        "the loss is written to the second while memory keeps microseconds",
+        ('"lost_at": to_utc_iso(self._lost_at)}', '"lost_at": to_utc_iso(self._lost_at.replace(microsecond=0))}'),
+    ),
 ]
 
 
