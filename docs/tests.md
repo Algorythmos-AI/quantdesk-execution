@@ -1330,6 +1330,7 @@ in the `lease-db` CI job against Postgres 16 set up by quantdesk-infra's `compos
 - `test_fit_lock_wait_is_five_seconds`
 - `test_fit_with_the_lock_busy_sends_nothing`
 - `test_no_pager_at_all_fails_with_pager_unavailable`
+- `test_a_gateway_built_without_a_pager_fails_with_pager_unavailable`
 - `test_a_broker_position_the_oms_does_not_know_is_watched`
 - `test_a_delivered_position_is_watched`
 - `test_a_flat_disarmed_gateway_never_fails_even_if_the_calendar_code_raises`

@@ -530,11 +530,25 @@ def test_fit_with_the_lock_busy_sends_nothing(tmp_path: Path, monkeypatch: pytes
 
 # ---- review follow-ups ------------------------------------------------------------------------------------------
 def test_no_pager_at_all_fails_with_pager_unavailable(tmp_path: Path) -> None:
-    """Wired as runtime.build wires a gateway whose pager could not be built: `pager_check=None` (the rig's default)."""
+    """A gateway whose pager check is gone is unfit even before anything has put PAGER_UNAVAILABLE in entries_off."""
+    r, hc = _armed(tmp_path), _Ping()
+    r.gw.pager_check = None
+    assert "PAGER_UNAVAILABLE" not in r.gw.entries_off  # only the fit's own pager_check guard can see it
+    _tick(r, hc, 2)
+    assert hc.fails == ["PAGER_UNAVAILABLE"]
+
+
+def test_a_gateway_built_without_a_pager_fails_with_pager_unavailable(tmp_path: Path) -> None:
+    """Wired as runtime.build wires a gateway whose pager could not be built (#39 then sets PAGER_UNAVAILABLE)."""
     r, hc = Rig(tmp_path), _Ping()
-    r.gw.stream_healthy = True
     r.arm()
-    assert r.gw.pager_check is None
+    r.no_pager = True
+    r.restart()  # the gateway is built with no pager check at all
+    r.beat()
+    r.gw.poll()
+    r.gw.poll()  # the restore waits for the first reconcile since the start
+    r.gw.stream_healthy = True
+    assert r.gw.pager_check is None and "PAGER_UNAVAILABLE" in r.gw.entries_off
     _tick(r, hc, 2)
     assert hc.fails == ["PAGER_UNAVAILABLE"]
 
