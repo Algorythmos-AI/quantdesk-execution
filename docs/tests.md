@@ -830,6 +830,8 @@ real `Alerts` on a refusing mock wire (`test_o2_a_lost_page_still_turns_entries_
 - `test_a_job_whose_priority_5_page_is_lost_exits_failed`
 - `test_a_job_whose_page_is_only_spooled_exits_failed`
 - `test_page_lost_clears_by_check_on_a_sub_second_clock`
+- `test_a_second_loss_that_could_not_be_written_is_not_ended_by_a_check_between`
+- `test_a_check_stamped_ahead_of_the_gateway_clock_never_ends_a_loss`
 
 ## Live-path loopholes (review of 2026-12-06, PR #8)
 

@@ -1845,7 +1845,10 @@ class Gateway:
 
         - the New York date has moved past the day of the loss (a day ahead of today, a clock set back, holds);
         - A9 (core 0.3.0): a passing pager check (`pager_check_passed`: today's, both channels accepted) whose time is
-          strictly later than the loss's: the check proved both channels take a request after the page was lost.
+          strictly later than the loss's and not ahead of this clock: the check proved both channels take a request
+          after the page was lost. The check runs in the job container: it proves the job's client and secrets, the
+          same files the gateway read at its start. After the owner rotates a pager secret the gateway must be
+          restarted before the check is trusted to end a loss (docs/kill-states.md).
           This loosens W2, so only on a known time of loss (`lost_at` None holds) and never on a check taken at or
           before it.
 
@@ -1855,8 +1858,11 @@ class Gateway:
             return True
         if lost_at is None:
             return False
-        checked = pager_check_passed(self.data_dir, self.ny_date(), self.now())
-        return checked is not None and checked > lost_at
+        now = self.now()
+        checked = pager_check_passed(self.data_dir, self.ny_date(), now)
+        # strictly after the loss, and never ahead of this clock: the arming rule's PAGER_CHECK_AHEAD_S slack is not
+        # given here, so a check "from the future" (a wall clock stepped back) cannot end a loss it did not follow
+        return checked is not None and lost_at < checked <= now
 
     def _page_lost_held(self) -> None:
         """PAGE_LOST in `entries_off` while the file or memory holds a loss that has not cleared. A file that cannot

@@ -145,7 +145,8 @@ class Pages:
 
     def close(self, timeout_s: float) -> bool:
         """A scheduled job's last call: deliver what its pager still holds (core's `Pager.close`, at most `timeout_s`)
-        so a page is never left in a queue when the process exits, then try its spool once more. True when a page did
+        so a page is never left in a queue when the process exits, then try its spool once more (one more send per
+        spooled page, outside `timeout_s`: a job's timeout must leave room for both). True when a page did
         not go out: a priority-5 page was lost (kept here, or raised by the close or the flush), or any page is still
         spooled. A job's spool is its own (`alerts_root`) and nothing flushes it until the next job runs, hours later,
         so a spooled page counts as not delivered. Logged. Never raises."""

@@ -9758,6 +9758,23 @@ BREAKS += [
         "the loss is written to the second while memory keeps microseconds",
         ('"lost_at": to_utc_iso(self._lost_at)}', '"lost_at": to_utc_iso(self._lost_at.replace(microsecond=0))}'),
     ),
+    b(
+        "A9",
+        f"{PC}::test_a_second_loss_that_could_not_be_written_is_not_ended_by_a_check_between",
+        "gateway.py",
+        "a later loss held only in memory is measured against the file's earlier one",
+        (
+            "at = kept[1] if mem is None or (kept[1] is not None and mem <= kept[1]) else None",
+            "at = kept[1]",
+        ),
+    ),
+    b(
+        "A9",
+        f"{PC}::test_a_check_stamped_ahead_of_the_gateway_clock_never_ends_a_loss",
+        "gateway.py",
+        "a check stamped ahead of the clock ends a loss",
+        ("return checked is not None and lost_at < checked <= now", "return checked is not None and checked > lost_at"),
+    ),
 ]
 
 

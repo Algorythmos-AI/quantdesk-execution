@@ -1107,3 +1107,5 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | A9 | `test_a_job_whose_priority_5_page_is_lost_exits_failed` | a job whose priority-5 page was lost exits 0 (`__main__.py`) | yes | yes |
 | A9 | `test_a_job_whose_page_is_only_spooled_exits_failed` | a page left in a job's own spool counts as delivered (`runtime.py`) | yes | yes |
 | A9 | `test_page_lost_clears_by_check_on_a_sub_second_clock` | the loss is written to the second while memory keeps microseconds (`gateway.py`) | yes | yes |
+| A9 | `test_a_second_loss_that_could_not_be_written_is_not_ended_by_a_check_between` | a later loss held only in memory is measured against the file's earlier one (`gateway.py`) | yes | yes |
+| A9 | `test_a_check_stamped_ahead_of_the_gateway_clock_never_ends_a_loss` | a check stamped ahead of the clock ends a loss (`gateway.py`) | yes | yes |

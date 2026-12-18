@@ -81,7 +81,11 @@ or removes the file.
 refusal below) whose time is strictly later than the loss's `lost_at`: both channels took a request after the page
 was lost, which is what `PAGE_LOST` doubts. It holds instead when the loss has no readable time (no `lost_at`, or
 one with no offset), when it is held in memory only (the file could not be written, or a job), for a check taken at
-or before the loss, and for one stamped ahead of the clock. The file is left as it is, so a later run of the check
+or before the loss, and for one stamped ahead of the gateway's clock (by any amount: the arming rule's 5 s slack is
+not given here). The check runs in the job container, so it proves the job's client and the secret files as they are
+now; the gateway read them at its start. **After rotating a pager secret, restart the gateway before running the
+check to end a loss:** a gateway still holding the old token could otherwise have a loss ended by a check that its
+own pager would not pass. The file is left as it is, so a later run of the check
 that fails the same day brings the loss back. The owner's way to end a loss early is to run the check by hand
 (`sudo systemctl start qd-execution-pager-check.service`) once the pager is known to work. core 0.3.0 gives the
 gateway no signal that a later priority-5 page was delivered (`Pager.fire` returns nothing; its outcomes are

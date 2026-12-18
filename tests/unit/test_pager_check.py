@@ -481,6 +481,42 @@ def _lose_once(r: Rig) -> None:
     assert "PAGE_LOST" in r.gw.entries_off
 
 
+def test_a_second_loss_that_could_not_be_written_is_not_ended_by_a_check_between(tmp_path: Path) -> None:
+    """Loss 1 is written, a check passes, then loss 2 happens but its write fails: the file still says loss 1. The
+    check is later than loss 1 but earlier than loss 2, so it must not end PAGE_LOST (memory's later loss wins)."""
+    r = Rig(tmp_path)
+    r.arm()
+    r.clock.sleep(60)
+    _lose_once(r)  # loss 1, written
+    r.clock.sleep(60)
+    r.verify_pager()  # a check after loss 1
+    r.clock.sleep(60)
+    p = r.data / PAGE_LOST_FILE
+    keep = p.read_text()
+    p.unlink()
+    p.mkdir()  # loss 2's write fails
+    _lose_once(r)
+    p.rmdir()
+    p.write_text(keep)  # the file is back to loss 1
+    r.gw.poll()
+    assert "PAGE_LOST" in r.gw.entries_off
+
+
+def test_a_check_stamped_ahead_of_the_gateway_clock_never_ends_a_loss(tmp_path: Path) -> None:
+    """A check stamped 4 s after the loss but ahead of the gateway's clock (a wall clock stepped back) passes the
+    arming rule's 5 s slack, yet did not follow the loss: it must not end PAGE_LOST until the clock reaches it."""
+    r = Rig(tmp_path)
+    r.arm()
+    r.clock.sleep(60)
+    _lose_once(r)
+    r.verify_pager(at=r.clock() + dt.timedelta(seconds=4))
+    r.gw.poll()
+    assert "PAGE_LOST" in r.gw.entries_off
+    r.clock.sleep(5)  # the clock passes the check's time: now it did follow the loss
+    r.gw.poll()
+    assert "PAGE_LOST" not in r.gw.entries_off
+
+
 def test_page_lost_clears_on_a_passing_pager_check_taken_after_the_loss(tmp_path: Path) -> None:
     """Why: the check proves both channels took a request after the page was lost, which is what PAGE_LOST doubts.
     Without this rule a loss at 09:31 kept entries off all day even after a manual check passed."""
