@@ -778,7 +778,18 @@ unit/test_rereview.py unless noted; E4, E8, E13 and E14 also in unit/test_review
 
 ### Pager.check (core bf506f0)
 
-- `test_pager_check_a_lost_page_turns_entries_off_and_a_good_check_turns_them_on`
+- `test_pager_check_a_lost_page_turns_entries_off_and_a_good_check_does_not_turn_them_on`
+
+### W2, W3: a lost page holds for the New York day; no pager, no entries (plan-safety 2026-12-18, A3)
+
+- `test_page_lost_stays_until_the_next_new_york_day`
+- `test_page_lost_survives_a_gateway_restart`
+- `test_a_corrupt_page_lost_file_keeps_entries_off`
+- `test_no_pager_means_no_entries_and_exits_still_run`
+- `test_page_lost_never_blocks_an_exit`
+- `test_a_clock_set_back_keeps_the_loss`
+- `test_a_forward_clock_step_then_correction_holds_again`
+- `test_a_job_never_writes_page_lost_json`
 
 ## Live-path loopholes (review of 2026-12-06, PR #8)
 

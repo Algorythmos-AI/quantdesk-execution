@@ -189,7 +189,21 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | B-d | `test_bd_an_exit_racing_a_stop_fill_closes_the_trade_and_pages_no_shortfall` | a filled stop judged a shortfall (`oms/manager.py`) | yes | yes |
 | A3 | `test_a_an_exit_refused_for_a_passing_reason_goes_out_when_re_posted` | a passing refusal blocks the exit all day (`gateway.py`) | yes | yes |
 | G-E5 | `test_g_e5_a_lookup_never_takes_an_order_with_other_terms_as_evidence` | lookup accepts other terms (`outbox/resolver.py`) | yes | yes |
-| PAGER | `test_pager_check_a_lost_page_turns_entries_off_and_a_good_check_turns_them_on` | a lost page leaves entries on (`gateway.py`) | yes | yes |
+| PAGER | `test_pager_check_a_lost_page_turns_entries_off_and_a_good_check_does_not_turn_them_on` | a lost page leaves entries on (`gateway.py`) | yes | yes |
+| W2 | `test_page_lost_stays_until_the_next_new_york_day` | a held PAGE_LOST ends at the next clean check (`gateway.py`) | yes | yes |
+| W2 | `test_page_lost_stays_until_the_next_new_york_day` | a held PAGE_LOST never ends (`gateway.py`) | yes | yes |
+| W2 | `test_page_lost_stays_until_the_next_new_york_day` | the poll never reads the pager (only an entry does) (`gateway.py`) | yes | yes |
+| W2 | `test_a_clock_set_back_keeps_the_loss` | a loss dated after today clears (`gateway.py`) | yes | yes |
+| W2 | `test_a_clock_set_back_keeps_the_loss` | a new loss writes today over a later held day (`gateway.py`) | yes | yes |
+| W2 | `test_a_forward_clock_step_then_correction_holds_again` | a loss cleared by date removes the file (`gateway.py`) | yes | yes |
+| W2 | `test_a_job_never_writes_page_lost_json` | a scheduled job writes page-lost.json (`gateway.py`) | yes | yes |
+| W3 | `test_no_pager_means_no_entries_and_exits_still_run` | PagerUnavailable from the production check turns nothing off (`gateway.py`) | yes | yes |
+| W2 | `test_page_lost_survives_a_gateway_restart` | page-lost.json is not read (`gateway.py`) | yes | yes |
+| W2 | `test_a_corrupt_page_lost_file_keeps_entries_off` | an unreadable page-lost.json counts as no loss (`gateway.py`) | yes | yes |
+| W3 | `test_no_pager_means_no_entries_and_exits_still_run` | no pager is no check (entries on) (`gateway.py`) | yes | yes |
+| W3 | `test_no_pager_means_no_entries_and_exits_still_run` | Pages without a pager checks nothing (`runtime.py`) | yes | yes |
+| W2 | `test_page_lost_never_blocks_an_exit` | an entries-off pause refuses exits too (`gateway.py`) | yes | yes |
+| W2 | `test_page_lost_never_blocks_an_exit` | an unreadable page-lost.json breaks the poll (`gateway.py`) | yes | yes |
 | G-E19 | `test_g_e19_protective_stop_limits_round_their_limit_down` | standalone stop-limit rounded up (`protect/orders.py`) | yes | yes |
 | G-E20 | `test_g_e20_qty_available_bounds_a_sell` | qty_available ignored (`oms/manager.py`) | yes | yes |
 | G-E21 | `test_g_e21_a_refused_send_is_looked_up_once_by_id` | no lookup after a refusal (`oms/sender.py`) | yes | yes |
@@ -478,6 +492,7 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | Mutation | `test_exit_codes_for_every_position_sign` | `if position_qty > 0:` -> `if position_qty >= 0:` (`risk/guard.py`) | yes | yes |
 | Mutation | `test_a_tripped_latch_is_one_exact_json_file_in_a_new_nested_folder` | `path.parent.mkdir(parents=True, exist_ok=True)` -> `path.parent.mkdir(parents=False, exist_ok=True)` (`risk/latches.py`) | yes | yes |
 | Mutation | `test_key_live_compares_a_week_latch_to_the_iso_week_and_any_other_to_the_date` | `return key == week_key(day)` -> `return key != week_key(day)` (`risk/latches.py`) | yes | yes |
+| Mutation | `test_active_lists_the_latches_in_force_today` | `names = [*KINDS, *STANDING, *([f"engine:{engine}"] if engine else [])]` -> `... if (engine) and False ...` (`risk/latches.py`) | yes | yes |
 | Mutation | `test_an_unlistable_latch_folder_is_a_latch_in_force` | `out.append("folder:unreadable")` -> `out.append("FOLDER:UNREADABLE")` (`risk/latches.py`) | yes | yes |
 | Mutation | `test_closed_days_reads_every_key_and_value_as_text` | `return {str(k): str(v) for k, v in data.items()}` -> `return {str(k): str(None) for k, v in data.items()}` (`risk/latches.py`) | yes | yes |
 | Mutation | `test_record_day_keeps_13_days_back_drops_14_and_writes_sorted_keys` | `keep = {k: v for k, v in days.items() if (day - dt.date.fromisoformat(k)).days < 14}` -> `keep = {k: v for...` (`risk/latches.py`) | yes | yes |

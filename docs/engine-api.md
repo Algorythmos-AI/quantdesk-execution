@@ -135,7 +135,7 @@ journalled as `cancel_refused`:
 | Family | Codes |
 |---|---|
 | arming | `NOT_ARMED`, `ARM_NOT_STARTED`, `ARM_EXPIRED`, `ENV_MISMATCH`, `ACCOUNT_*` (`ACCOUNT_FACTS_MISMATCH`: the account is not `multiplier` "1", `shorting_enabled` false and options level 2 or more; refused at arming too, F5), `DISARMED_<reason>` (`LATCH`, `JOURNAL_FAILURE`, `RECONCILE_MISMATCH`, `CLOCK_SKEW`, `CONTRACT_MISMATCH`, `ARM_SOURCE_UNREACHABLE`) |
-| entries off (end by themselves, not a disarm) | `ENTITLEMENT_LOST` (three failed entitlement reads over at least 90 s; the next good read turns entries back on), `PAGE_LOST` (the pager cannot deliver; entries resume once it can) |
+| entries off (end by themselves, not a disarm) | `ENTITLEMENT_LOST` (three failed entitlement reads over at least 90 s; the next good read turns entries back on), `PAGE_LOST` (a priority-5 page could be neither sent nor spooled; held in `/data/page-lost.json` until the New York date changes, across restarts (the file stays after that; a clock put right holds it again); an unreadable file holds it until the owner removes it), `PAGER_UNAVAILABLE` (the gateway has no pager; for the life of the process) |
 | kill | `KILL_1`, `KILL_2`, `KILL_3`, `KILL_UNREADABLE`, `MARKET_WIDE_HALT`, `ENGINE_HEARTBEAT_LOST` |
 | state | `LATCH_DAY`, `LATCH_WEEK`, `LATCH_CORRELATED`, `LATCH_ENGINE`, `LEASE_NOT_HELD`, `RECONCILE_UNCLEAN`, `BROKER_VIEW_STALE`, `BROKER_CLOCK_STALE` (the broker clock is not being read: the last read failed or the last good reading is over 90 s old), `ACCOUNT_UNREADABLE`, `OUTCOME_UNKNOWN` (one of this engine's entries is still being resolved), `JOURNAL_FAILURE` |
 | time | `CALENDAR_NOT_COVERED`, `MARKET_CLOSED`, `OUTSIDE_ENTRY_WINDOW` (open to close minus 10 min), `EXPIRY_NO_OPENINGS` |
@@ -242,7 +242,7 @@ Everything an engine needs to trade without quantdesk-api. `/v1/reconcile/{engin
   `{"FUNDS": 2}` (F4). Not a latch: entries go on. Counted since the process started: after a restart the class of an
   earlier refusal is its raw HTTP status, and its page may repeat.
 - `armed` is true only when the session is armed, not disarmed, and the engine has a budget. It leaves out the
-  pauses that end by themselves: `entries_off_codes` lists those (`ENTITLEMENT_LOST`, `PAGE_LOST`). Entries are
+  pauses that end by themselves: `entries_off_codes` lists those (`ENTITLEMENT_LOST`, `PAGE_LOST`, `PAGER_UNAVAILABLE`, `BROKER_CLOCK_STALE`). Entries are
   refused while it is not empty, and it empties without the owner.
 - `protected_at_broker` is true only when a resting stop for at least the whole quantity was in the broker's
   open-orders list on the last poll (an OTO leg in `held` never counts).
@@ -263,7 +263,7 @@ query is 400 `BAD_REQUEST`.
 | `GET /option/contracts/{ROOT}?...` | `/v2/options/contracts?underlying_symbols={ROOT}` | `expiration_date`, `expiration_date_gte`, `expiration_date_lte`, `type`, `strike_price_gte`, `strike_price_lte`, `status`, `limit`, `page_token`, `root_symbol`, `style` |
 | `GET /assets?...` | `/v2/assets` | `status`, `asset_class`, `exchange`, `attributes` |
 
-`GET /health` answers the `quantdesk/health@1` document (503 when the journal is down).
+`GET /health` answers the `quantdesk/health@1` document (503 when the journal is down). Its `pager` check is `degraded` with `PAGER_UNAVAILABLE` or `PAGE_LOST` while entries are off for either (the status is then `degraded`, never `down`).
 
 ## Calls execution makes
 
@@ -299,7 +299,7 @@ the optional fields below, all from what the gateway already holds; nothing extr
 | Field | Where | Source |
 |---|---|---|
 | `mark_price`, `mark_at` | each position | the mid and timestamp of the **last quote the OMS used for that trade** (stop-limit watch, exits, flatten). Null when none was used since the process started (a stock under a plain stop reads no quote); never the broker's mark, never a guess. A mid may be 0. |
-| `entries_off_codes` | each engine | the gateway's entries-off pauses (`ENTITLEMENT_LOST`, `PAGE_LOST`), the same list as `GET /v1/state/{engine}` |
+| `entries_off_codes` | each engine | the gateway's entries-off pauses (`ENTITLEMENT_LOST`, `PAGE_LOST`, `PAGER_UNAVAILABLE`, `BROKER_CLOCK_STALE`), the same list as `GET /v1/state/{engine}` |
 | `disarmed_codes` | each engine | the session's disarm codes (the same list as `GET /v1/state/{engine}`) |
 | `gross_usd` | account | every broker position from this poll's positions read, at cost (`|qty| × avg entry × 100 for options`), exactly as the entry guard counts gross |
 | `broker_position_count` | account | non-zero positions in the same read, whatever engine (or none) holds them |
