@@ -58,9 +58,30 @@ reducing risk: entries stop, but stops, exits, flattens and cancels still go out
 while this one still might. Only another writer (a different holder or a higher fencing token) stops everything. The
 holder id is the host name, the process id and a random suffix, new for every process; there is no override.
 
-**Entries off, not a disarm.** Three failed market-data entitlement reads over at least 90 s (`ENTITLEMENT_LOST`), or a
-pager that cannot deliver (`PAGE_LOST`, core's `Pager.check()` before every entry), stop entries only. They are not
-kill states and not disarms: exits and stops carry on, and entries resume by themselves once the cause clears.
+**Entries off, not a disarm.** Three failed market-data entitlement reads over at least 90 s (`ENTITLEMENT_LOST`), a
+lost priority-5 page (`PAGE_LOST`) or no pager at all (`PAGER_UNAVAILABLE`) stop entries only. They are not kill states
+and not disarms: exits, stops and flattens carry on, and entries resume by themselves once the cause clears.
+`ENTITLEMENT_LOST` clears at the next good read.
+
+**`PAGE_LOST` holds for the New York day (W2, plan-safety 2026-12-18).** core's `Pager.check()` (read at every poll and
+before every entry) hands a lost priority-5 page over once. The gateway writes it to `/data/page-lost.json` (code, New
+York date of the loss, UTC time; temp file, fsync, rename) and keeps entries off until the New York date changes, across
+restarts: a clean check later that day proves nothing was delivered, so it clears nothing. From the next New York day the loss no
+longer counts, but the file stays: only a new loss writes over it, and no process removes it. So a clock that stepped a
+day ahead and was then put right reads the file again and holds again, and a clock set back holds a loss dated after
+today. A file that cannot be read or holds no valid date keeps entries off (logged once,
+`page_lost_file_unreadable`), across the day change, until it is removed. Only the owner removes it, on the host,
+with the gateway disarmed, and only after a test page has reached the phone: `sudo rm
+/srv/quantdesk/execution/page-lost.json` (the file the gateway sees as `/data/page-lost.json`). No agent, script or job
+removes it. A scheduled job never writes
+or removes the file. With core 0.3.0 (A9) a priority-5 page delivered after the loss, or a passing pager check, will end
+it too. `PAGE_LOST` is not paged (the pager is what failed); it shows in `entries_off_codes` and as the `pager` check of
+the health document (status `degraded`).
+
+**No pager, no entries (W3).** When the gateway's pager cannot be built (its secret files missing or malformed) it logs
+`pager_unavailable` and refuses every entry with `PAGER_UNAVAILABLE` for the life of the process; positions it already
+holds are managed as before. It is not written to disk: a restart with a working pager starts with entries on (unless
+`PAGE_LOST` is held).
 Lost data entitlement was listed as a disarm in plan section 4; since re-review E8 it is entries-off, by design: the
 entitlement probe can fail for reasons that pass (a market-data restart), and a disarm would end the session for the
 day. The named test is `test_e8_three_failed_entitlement_reads_turn_entries_off_and_a_good_read_turns_them_on`.

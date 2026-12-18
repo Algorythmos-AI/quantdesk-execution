@@ -537,7 +537,9 @@ def test_g_e26_lease_queries_carry_a_statement_timeout() -> None:
     assert any("statement_timeout" in x for x in seen)
 
 
-def test_pager_check_a_lost_page_turns_entries_off_and_a_good_check_turns_them_on(tmp_path: Path) -> None:
+def test_pager_check_a_lost_page_turns_entries_off_and_a_good_check_does_not_turn_them_on(tmp_path: Path) -> None:
+    """W2: before, the next clean check turned entries back on with no page delivered since. Now PAGE_LOST holds
+    for the rest of the New York day (test_page_lost_latch.py), and the session is not disarmed for it."""
     from quantdesk_core.alerts import PageLostError
 
     r = Rig(tmp_path)
@@ -554,7 +556,8 @@ def test_pager_check_a_lost_page_turns_entries_off_and_a_good_check_turns_them_o
     assert res.status == "refused" and res.codes[0] == "PAGE_LOST" and not r.gw.disarmed
     lost["on"] = False
     r.quotes.set("XYZ", "9.99", "10.01")
-    assert r.submit(r.intent(symbol="XYZ", limit=10.0, stop=9.5)).status == "accepted"
+    res = r.submit(r.intent(symbol="XYZ", limit=10.0, stop=9.5))
+    assert res.status == "refused" and res.codes[0] == "PAGE_LOST" and not r.gw.disarmed
 
 
 def test_bd_an_exit_racing_a_stop_fill_closes_the_trade_and_pages_no_shortfall(tmp_path: Path) -> None:

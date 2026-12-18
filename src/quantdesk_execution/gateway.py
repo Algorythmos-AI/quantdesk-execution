@@ -12,8 +12,10 @@ Disarmed means close and cancel only; exits and protection carry on.
 
 Lost data entitlement is NOT a disarm (re-review E8, deliberate; plan section 4 still says it is): three failed
 market-data entitlement reads over at least 90 s turn entries OFF (`ENTITLEMENT_LOST`, paged), exits and protection
-carry on, and the next good read turns entries back on without the owner (`_entitlement`). A lost pager is the same
-(`PAGE_LOST`).
+carry on, and the next good read turns entries back on without the owner (`_entitlement`). A lost pager also turns
+entries off and leaves exits alone, but holds longer (W2, `_pages_ok`): a priority-5 page that could be neither sent nor
+spooled (`PAGE_LOST`) is written to `<data>/page-lost.json` and keeps entries off for the rest of that New York day,
+across restarts; no pager at all (`PAGER_UNAVAILABLE`, W3) keeps them off for the life of the process.
 """
 
 from __future__ import annotations
@@ -106,6 +108,13 @@ CLEAR_POLLS: Final = 3
 REPAGE_QUIET_S: Final = 1800.0
 REPAGE_AFTER_S: Final = {"LEASE_LOST": 30.0, "BROKER_RATE_LIMITED": 60.0}
 POSITION_FINDINGS = frozenset({"UNKNOWN_POSITION", "POSITION_SHORTFALL", "SHORT_POSITION"})
+# W2: a lost priority-5 page, kept on the data volume with its New York date, so a restart does not clear it
+PAGE_LOST_FILE: Final = "page-lost.json"
+PAGER_CODES: Final = ("PAGE_LOST", "PAGER_UNAVAILABLE")
+
+
+class PagerUnavailable(Exception):
+    """No pager could be built (W3): no page can reach the owner, so no entry is allowed."""
 
 
 class RelayBudgetError(RuntimeError):
@@ -217,6 +226,7 @@ class Gateway:
         controls: Callable[[], list[dict[str, Any]]] | None = None,
         pager_check: Callable[[], None] | None = None,
         monotonic: Callable[[], float] = time.monotonic,
+        log: Callable[..., None] | None = None,
     ) -> None:
         self.b, self.oms, self.j, self.lease, self.quotes, self.market = broker, oms, journal, lease, quotes, market
         self.policy, self.account_ref, self.engines = policy, account_ref, engines
@@ -242,7 +252,11 @@ class Gateway:
         self._close_seq = 0
         self.cash_flows = Decimal(0)
         self.controls = controls
-        self.pager_check = pager_check
+        self.pager_check = pager_check  # None is no pager: entries off (PAGER_UNAVAILABLE, W3), never "no check"
+        self.log: Callable[..., None] = log or (lambda event, **fields: None)
+        self._lost_day: dt.date | None = None  # W2: the New York day of the last lost page held (memory and file)
+        self._lost_unreadable_told = False
+        self._pages_fault_told = False
         self.calendar: Calendar | None = None
         self.monotonic = monotonic
         self._calendar_tried: float | None = None  # the last fetch that left today uncovered (monotonic), N
@@ -319,6 +333,9 @@ class Gateway:
         if j_on_fail is None:
             journal._on_failure = lambda why: self.disarm(DisarmReason.JOURNAL_FAILURE)
         self._replay()
+        if self.pager_check is None:
+            self.entries_off.add("PAGER_UNAVAILABLE")
+        self._pages_ok(check=False)  # a restart shows a loss kept from earlier today before its first poll
         self._started_open = bool(oms.active())  # a start that finds trades open is paged at the first poll
 
     # ---- start ---------------------------------------------------------------------------------------------------
@@ -1021,6 +1038,8 @@ class Gateway:
             if late_fetch:
                 self._calendar_step()
             self._calendar_conditions()
+            # every poll, after the protective work, so entries_off and health show a lost page now; never an exit
+            self._pages_ok()
             if account is not None:
                 self._reconcile()
                 self._latches(account)
@@ -1549,17 +1568,94 @@ class Gateway:
     def _symbol(self, intent: Mapping[str, Any]) -> str:
         return str(intent["occ"] if intent["asset_class"] == "option" else intent["symbol"])
 
-    def _pages_ok(self) -> None:
-        """core's Pager.check: a priority-5 page that could be neither sent nor spooled turns entries OFF until a page
-        goes through again (the owner would not hear about the next problem)."""
-        if self.pager_check is None:
-            return
+    def _pages_ok(self, *, check: bool = True) -> None:
+        """Entries off while the owner may not hear of the next problem; exits, stops and flattens never read this.
+
+        No pager (`pager_check` None, or it says PagerUnavailable): PAGER_UNAVAILABLE, for as long as that lasts (W3).
+        A priority-5 page that could be neither sent nor spooled (core's Pager.check raises its PageLostError once,
+        anything else it raises counts the same): PAGE_LOST, written to `page-lost.json` with its New York date, and
+        held until `_page_lost_clears` says so (W2): a good check after it clears nothing. Never raises: any fault in
+        here holds PAGE_LOST in memory (logged once)."""
         try:
-            self.pager_check()
-        except Exception:  # noqa: BLE001 — PageLostError
+            if check:
+                self._pager_check_now()
+            self._page_lost_held()
+        except Exception:  # noqa: BLE001 — never in front of a stop or a reconcile: a fault here is a lost page
             self.entries_off.add("PAGE_LOST")
+            if not self._pages_fault_told:
+                self._pages_fault_told = True
+                with contextlib.suppress(Exception):
+                    self.log("page_lost_check_failed")
+
+    def _pager_check_now(self) -> None:
+        try:
+            if self.pager_check is None:
+                raise PagerUnavailable
+            self.pager_check()
+        except PagerUnavailable:
+            self.entries_off.add("PAGER_UNAVAILABLE")
+        except Exception:  # noqa: BLE001 — PageLostError, or a check that failed: a loss either way
+            self.entries_off.discard("PAGER_UNAVAILABLE")
+            self._page_lost()
+        else:
+            self.entries_off.discard("PAGER_UNAVAILABLE")
+
+    def _page_lost(self) -> None:
+        """A priority-5 page was lost now: held in memory at once, and in the file (only by the process that writes
+        the journal: a scheduled job beside it never writes the gateway's state). A file that cannot be written keeps
+        the loss in memory for the day; it is logged, never raised."""
+        today = self.ny_date()
+        self._lost_day = today if self._lost_day is None else max(self._lost_day, today)
+        self.entries_off.add("PAGE_LOST")
+        self.log("page_lost_held", ny_date=today.isoformat())
+        if self.j.read_only:
             return
-        self.entries_off.discard("PAGE_LOST")
+        doc = {"code": "PAGE_LOST", "ny_date": self._lost_day.isoformat(), "lost_at": to_utc_iso(self.now())}
+        try:
+            durable_write(self.data_dir / PAGE_LOST_FILE, json.dumps(doc, sort_keys=True))
+        except OSError:
+            self.log("page_lost_file_unwritable")
+
+    def _page_lost_read(self) -> dt.date | None:
+        """The New York day `page-lost.json` holds; None when there is no file. Anything else raises ValueError."""
+        p = self.data_dir / PAGE_LOST_FILE
+        try:
+            if not p.exists():
+                return None
+            doc = json.loads(p.read_text(encoding="utf-8"))
+            return dt.date.fromisoformat(str(doc["ny_date"]))
+        except Exception as e:  # OSError, bad JSON (even too deep to parse), no date: unreadable
+            raise ValueError("page-lost.json unreadable") from e
+
+    def _page_lost_clears(self, day: dt.date) -> bool:
+        """The one rule that ends a held PAGE_LOST: the New York date has moved past the day of the loss. A day ahead
+        of today (a clock set back) holds. (core 0.3.0, A9: a priority-5 page delivered, or a passing pager check,
+        after the loss will also end it; that goes here.)"""
+        return self.ny_date() > day
+
+    def _page_lost_held(self) -> None:
+        """PAGE_LOST in `entries_off` while the file or memory holds a loss that has not cleared. A file that cannot
+        be read or makes no sense holds it too, until the owner removes it (logged once). Never raises.
+
+        A loss that clears by date leaves the file where it is (only a new loss writes over it): a clock that stepped
+        a day ahead and was then put right reads the file again and holds again."""
+        day, unreadable = self._lost_day, False
+        try:
+            kept = self._page_lost_read()
+        except ValueError:
+            kept, unreadable = None, True
+        if kept is not None:
+            day = kept if day is None else max(day, kept)
+        if day is not None and self._page_lost_clears(day):
+            day = None
+        self._lost_day = day
+        if unreadable and not self._lost_unreadable_told:
+            self.log("page_lost_file_unreadable")
+        self._lost_unreadable_told = unreadable
+        if day is not None or unreadable:
+            self.entries_off.add("PAGE_LOST")
+        else:
+            self.entries_off.discard("PAGE_LOST")
 
     def _entry(self, intent: dict[str, Any]) -> Result:
         option = intent["asset_class"] == "option"
@@ -2152,6 +2248,8 @@ class Gateway:
                 ("stream", self.stream_healthy, "STREAM_DOWN_POLLING"),
                 ("calendar", self._calendar_ok(), "CALENDAR_NOT_COVERED"),
                 ("broker_clock", self._clock_fresh(), "BROKER_CLOCK_STALE"),
+                # W2/W3: no entry while a page may not reach the owner (PAGER_UNAVAILABLE named first when both hold)
+                ("pager", not self.entries_off & set(PAGER_CODES), _pager_code(self.entries_off)),
             ]
             status = "ok" if all(ok for _, ok, _ in checks) else "degraded"
             if not self.j.healthy:
@@ -2168,6 +2266,10 @@ class Gateway:
                 ],
                 "ts": ts,
             }
+
+
+def _pager_code(off: set[str]) -> str:
+    return "PAGER_UNAVAILABLE" if "PAGER_UNAVAILABLE" in off else "PAGE_LOST"
 
 
 def _codes(xs: Any) -> list[str]:
@@ -2210,4 +2312,4 @@ def _contracts_ok() -> bool:
     return True
 
 
-__all__ = ["Gateway", "MarketView", "Result", "StopLoss"]
+__all__ = ["Gateway", "MarketView", "PagerUnavailable", "Result", "StopLoss"]

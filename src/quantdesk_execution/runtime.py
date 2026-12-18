@@ -19,7 +19,7 @@ from quantdesk_execution import __version__
 from quantdesk_execution.api_client import ApiClient
 from quantdesk_execution.broker.alpaca import AlpacaBroker
 from quantdesk_execution.config import ExecutionSecrets, Settings
-from quantdesk_execution.gateway import FEED_PAGES, Gateway
+from quantdesk_execution.gateway import FEED_PAGES, Gateway, PagerUnavailable
 from quantdesk_execution.gateway import page_priority as feed_priority
 from quantdesk_execution.lease.connect import connect as lease_connect
 from quantdesk_execution.lease.lease import Lease, PostgresLeaseStore
@@ -99,7 +99,7 @@ class Pages:
     `check`, whichever comes first. The gateway hears of it only through `check`, in its entry gate. So a loss handed
     to `page` or `resolve` (a page about the order-event feed, fired once a publish, is the likeliest next caller) is
     kept here and raised by the next `check`: it turns entries off exactly as if the gate had been the first to ask.
-    Without a pager, pages are only logged."""
+    Without a pager, pages are only logged, and `check` raises PagerUnavailable: no entries (W3)."""
 
     def __init__(self, pager: Pager | None, key: Callable[[str], str], log: Callable[..., None]) -> None:
         self.pager, self.key, self.log = pager, key, log
@@ -139,12 +139,13 @@ class Pages:
         self.log("page_lost", code=code)
 
     def check(self) -> None:
-        """Raise a kept loss, once; otherwise the pager's own check."""
+        """Raise a kept loss, once; otherwise the pager's own check. No pager raises PagerUnavailable, every time."""
         e, self._lost = self._lost, None
         if e is not None:
             raise e
-        if self.pager is not None:
-            self.pager.check()
+        if self.pager is None:
+            raise PagerUnavailable
+        self.pager.check()
 
 
 def build(
@@ -157,7 +158,7 @@ def build(
     p = settings.paths
     try:
         pager: Pager | None = Pager(Alerts.from_secrets(p.data / "alerts", proxy=settings.proxy_url))
-    except Exception:  # noqa: BLE001 — no pager is logged loudly; trading safety does not depend on it
+    except Exception:  # noqa: BLE001 — no pager: logged, and the gateway takes no entry (PAGER_UNAVAILABLE, W3)
         pager = None
         log("pager_unavailable")
 
@@ -200,7 +201,8 @@ def build(
         lapsed=pages.lapsed,
         held=pages.held,
         controls=api.close_deliveries,
-        pager_check=pages.check if pager is not None else None,
+        pager_check=pages.check,
+        log=log,
         arrival=md.arrival,
         latches=Latches(p.latches),
         page=pages.page,

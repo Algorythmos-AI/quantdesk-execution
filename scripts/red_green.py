@@ -1638,10 +1638,144 @@ BREAKS += [
     ),
     b(
         "PAGER",
-        "unit/test_rereview.py::test_pager_check_a_lost_page_turns_entries_off_and_a_good_check_turns_them_on",
+        "unit/test_rereview.py::test_pager_check_a_lost_page_turns_entries_off_and_a_good_check_does_not_turn_them_on",
         "gateway.py",
         "a lost page leaves entries on",
-        ('            self.entries_off.add("PAGE_LOST")\n', "            pass\n"),
+        (
+            '            self.entries_off.discard("PAGER_UNAVAILABLE")\n            self._page_lost()\n',
+            "            pass\n",
+        ),
+    ),
+    b(
+        "W2",
+        "unit/test_page_lost_latch.py::test_page_lost_stays_until_the_next_new_york_day",
+        "gateway.py",
+        "a held PAGE_LOST ends at the next clean check",
+        ("        return self.ny_date() > day\n", "        return True\n"),
+    ),
+    b(
+        "W2",
+        "unit/test_page_lost_latch.py::test_page_lost_stays_until_the_next_new_york_day",
+        "gateway.py",
+        "a held PAGE_LOST never ends",
+        ("        return self.ny_date() > day\n", "        return False\n"),
+    ),
+    b(
+        "W2",
+        "unit/test_page_lost_latch.py::test_page_lost_stays_until_the_next_new_york_day",
+        "gateway.py",
+        "the poll never reads the pager (only an entry does)",
+        ("            self._pages_ok()\n            if account is not None:", "            if account is not None:"),
+    ),
+    b(
+        "W2",
+        "unit/test_page_lost_latch.py::test_a_clock_set_back_keeps_the_loss",
+        "gateway.py",
+        "a loss dated after today clears",
+        ("        return self.ny_date() > day\n", "        return self.ny_date() != day\n"),
+    ),
+    b(
+        "W2",
+        "unit/test_page_lost_latch.py::test_a_clock_set_back_keeps_the_loss",
+        "gateway.py",
+        "a new loss writes today over a later held day",
+        (
+            "        self._lost_day = today if self._lost_day is None else max(self._lost_day, today)\n",
+            "        self._lost_day = today\n",
+        ),
+    ),
+    b(
+        "W2",
+        "unit/test_page_lost_latch.py::test_a_forward_clock_step_then_correction_holds_again",
+        "gateway.py",
+        "a loss cleared by date removes the file",
+        (
+            "        if day is not None and self._page_lost_clears(day):\n            day = None\n",
+            "        if day is not None and self._page_lost_clears(day):\n            day = None\n"
+            "            (self.data_dir / PAGE_LOST_FILE).unlink(missing_ok=True)\n",
+        ),
+    ),
+    b(
+        "W2",
+        "unit/test_page_lost_latch.py::test_a_job_never_writes_page_lost_json",
+        "gateway.py",
+        "a scheduled job writes page-lost.json",
+        ("        if self.j.read_only:\n            return\n        doc = {", "        doc = {"),
+    ),
+    b(
+        "W3",
+        "unit/test_page_lost_latch.py::test_no_pager_means_no_entries_and_exits_still_run",
+        "gateway.py",
+        "PagerUnavailable from the production check turns nothing off",
+        (
+            '        except PagerUnavailable:\n            self.entries_off.add("PAGER_UNAVAILABLE")\n',
+            "        except PagerUnavailable:\n            pass\n",
+        ),
+    ),
+    b(
+        "W2",
+        "unit/test_page_lost_latch.py::test_page_lost_survives_a_gateway_restart",
+        "gateway.py",
+        "page-lost.json is not read",
+        (
+            "            if not p.exists():\n                return None\n",
+            "            if True:\n                return None\n",
+        ),
+    ),
+    b(
+        "W2",
+        "unit/test_page_lost_latch.py::test_a_corrupt_page_lost_file_keeps_entries_off",
+        "gateway.py",
+        "an unreadable page-lost.json counts as no loss",
+        ("            kept, unreadable = None, True\n", "            kept, unreadable = None, False\n"),
+    ),
+    b(
+        "W3",
+        "unit/test_page_lost_latch.py::test_no_pager_means_no_entries_and_exits_still_run",
+        "gateway.py",
+        "no pager is no check (entries on)",
+        (
+            "            if self.pager_check is None:\n                raise PagerUnavailable\n",
+            "            if self.pager_check is None:\n                return\n",
+        ),
+        (
+            '            self.entries_off.add("PAGER_UNAVAILABLE")\n        self._pages_ok(check=False)',
+            "            pass\n        self._pages_ok(check=False)",
+        ),
+    ),
+    b(
+        "W3",
+        "unit/test_page_lost_latch.py::test_no_pager_means_no_entries_and_exits_still_run",
+        "runtime.py",
+        "Pages without a pager checks nothing",
+        (
+            "        if self.pager is None:\n            raise PagerUnavailable\n",
+            "        if self.pager is None:\n            return\n",
+        ),
+    ),
+    b(
+        "W2",
+        "unit/test_page_lost_latch.py::test_page_lost_never_blocks_an_exit",
+        "gateway.py",
+        "an entries-off pause refuses exits too",
+        (
+            "        else:\n            res = self._manage(intent)\n",
+            '        else:\n            res = Result("refused", sorted(self.entries_off)) if self.entries_off else self._manage(intent)\n',
+        ),
+    ),
+    b(
+        "W2",
+        "unit/test_page_lost_latch.py::test_page_lost_never_blocks_an_exit",
+        "gateway.py",
+        "an unreadable page-lost.json breaks the poll",
+        (
+            "        except Exception as e:  # OSError, bad JSON",
+            "        except (KeyError, TypeError, ValueError) as e:  # OSError, bad JSON",
+        ),
+        (
+            "        except Exception:  # noqa: BLE001 — never in front of a stop",
+            "        except ZeroDivisionError:  # noqa: BLE001 — never in front of a stop",
+        ),
     ),
     b(
         "G-E19",
@@ -4167,10 +4301,10 @@ BREAKS += [
         "Mutation",
         f"{MT_RISK_LATCHES}::test_active_lists_the_latches_in_force_today",
         "risk/latches.py",
-        '`names = [*KINDS, *([f"engine:{engine}"] if engine else [])]` -> `names = [*KINDS, *([f"engine:{engine}"] i...`',
+        '`names = [*KINDS, *STANDING, *([f"engine:{engine}"] if engine else [])]` -> `... if (engine) and False ...`',
         (
-            '        names = [*KINDS, *([f"engine:{engine}"] if engine else [])]\n',
-            '        names = [*KINDS, *([f"engine:{engine}"] if (engine) and False else [])]\n',
+            '        names = [*KINDS, *STANDING, *([f"engine:{engine}"] if engine else [])]\n',
+            '        names = [*KINDS, *STANDING, *([f"engine:{engine}"] if (engine) and False else [])]\n',
         ),
     ),
     b(

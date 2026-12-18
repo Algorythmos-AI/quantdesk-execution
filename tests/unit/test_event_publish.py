@@ -25,7 +25,7 @@ from quantdesk_execution import __main__ as cli
 from quantdesk_execution import jobs, runtime
 from quantdesk_execution.api_client import ApiClient, EventsAnswer
 from quantdesk_execution.broker.stream import TradeUpdate
-from quantdesk_execution.gateway import FEED_PAGES, page_priority
+from quantdesk_execution.gateway import FEED_PAGES, PagerUnavailable, page_priority
 from quantdesk_execution.outbox import journal as journal_mod
 
 
@@ -1372,7 +1372,8 @@ def test_o2_a_lost_page_still_turns_entries_off_when_another_page_was_fired_afte
     pager.check()  # the pager itself no longer holds it: only `pages` can still tell the gateway
     res = r.submit(r.intent())
     assert res.status == "refused" and res.codes[0] == "PAGE_LOST"  # the entry gate hears of it
-    assert "PAGE_LOST" not in r.submit(r.intent(qty=2)).codes  # told once, as the pager's own check is
+    pager.check()  # told once, as the pager's own check is: the gateway holds it from here (W2)
+    assert "PAGE_LOST" in r.submit(r.intent(qty=2)).codes
     pager.close(2.0)
 
 
@@ -1381,7 +1382,8 @@ def test_o2_pages_without_a_pager_only_log_and_with_one_fire_and_resolve_under_t
     none = runtime.Pages(None, lambda code: "k-" + code, lambda e, **f: lines.append((e, f)))
     none.page("STOP_MISSING")
     none.resolve("STOP_MISSING")
-    none.check()
+    with pytest.raises(PagerUnavailable):  # W3: no pager is no entries, never "nothing lost"
+        none.check()
     assert lines == [("page", {"code": "STOP_MISSING"}), ("resolved", {"code": "STOP_MISSING"})]
     calls: list[tuple[Any, ...]] = []
 

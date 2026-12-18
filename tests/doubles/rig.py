@@ -183,6 +183,8 @@ class Rig:
         self.limits = limits
         self.contracts_ok = True
         self.init_journal = True
+        self.no_pager = False  # build a gateway with no pager at all (W3)
+        self.logs: list[tuple[str, dict[str, Any]]] = []
         self.build()
 
     def page(self, code: str) -> None:
@@ -234,7 +236,15 @@ class Rig:
             controls=lambda: list(self.close_requests),
             arrival=self._arrival,
             monotonic=lambda: self.clock().timestamp(),
+            pager_check=None if self.no_pager else self._pager_ok,
+            log=self._log,
         )
+
+    def _pager_ok(self) -> None:
+        """A pager whose check finds nothing lost (tests replace `gw.pager_check` to lose a page)."""
+
+    def _log(self, event: str, **fields: Any) -> None:
+        self.logs.append((event, fields))
 
     def _arm_source(self) -> dict[str, Any] | None:
         if self.arm_down:
