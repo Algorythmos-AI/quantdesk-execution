@@ -88,6 +88,9 @@ openings, 14:45 flat on contracts expiring today).
       redo the go-live checklist's "Start order" checks afterwards (execution healthy, the calendar relay answering,
       market-data restarted if it came up first). Then `systemctl list-timers 'qd-execution-*'` lists each timer
       with a next run.
+- [ ] 09:05 ET: the `pager-check` job exited 0 (Pushover and Telegram each accepted a quiet test; without it every
+      arming is refused `PAGER_UNVERIFIED`): `journalctl -u qd-execution-pager-check --since today`. If it failed, fix
+      the channel, then run it again by hand: `sudo systemctl start qd-execution-pager-check.service`.
 - [ ] 09:20 ET: the `arm-window-check` job exited 0: `journalctl -u qd-execution-arm-window-check --since today`.
 - [ ] `sudo qd-status`: no kill file in force (the api refuses an arming while any kill is in force), the apps
       `running/healthy`; market-data's `/health` status `ok` (go-live checklist, start order step 4).

@@ -121,8 +121,9 @@ flushes, claims or writes the spool, the latches or the 60 s markers.
 **A scheduled job's pages (A9).** core 0.3.0's Pager sweeps its root's priority-5 markers and claims each overdue
 one. The other jobs (`arm-window-check`, `expiry-sweep`, `eod-reconcile`, `deliveries-read`, `account-fields`) page
 from their own root, `/data/alerts-jobs`, so none can take the gateway's lost page away from it, and each closes its
-pager before it exits (at most 15 s) so its pages are not left in a queue. A priority-5 page a job lost on the way out
-turns its clean exit into 1, and the unit's own alert pages the owner.
+pager before it exits (at most 15 s) so its pages are not left in a queue, then flushes its spool once more. A page
+that did not go out (a priority-5 page lost, or any page still in the job's spool, which nothing flushes until the next
+job runs) turns its clean exit into 1, and the unit's own alert pages the owner from the host.
 Lost data entitlement was listed as a disarm in plan section 4; since re-review E8 it is entries-off, by design: the
 entitlement probe can fail for reasons that pass (a market-data restart), and a disarm would end the session for the
 day. The named test is `test_e8_three_failed_entitlement_reads_turn_entries_off_and_a_good_read_turns_them_on`.

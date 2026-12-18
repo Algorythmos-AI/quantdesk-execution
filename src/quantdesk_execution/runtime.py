@@ -145,14 +145,24 @@ class Pages:
 
     def close(self, timeout_s: float) -> bool:
         """A scheduled job's last call: deliver what its pager still holds (core's `Pager.close`, at most `timeout_s`)
-        so a page is never left in a queue when the process exits. True when a priority-5 page was lost (kept here,
-        or raised by the close); logged. Never raises."""
+        so a page is never left in a queue when the process exits, then try its spool once more. True when a page did
+        not go out: a priority-5 page was lost (kept here, or raised by the close or the flush), or any page is still
+        spooled. A job's spool is its own (`alerts_root`) and nothing flushes it until the next job runs, hours later,
+        so a spooled page counts as not delivered. Logged. Never raises."""
         lost, self._lost = self._lost is not None, None
         if self.pager is not None:
             try:
                 self.pager.close(timeout_s)
             except Exception:  # noqa: BLE001 — PageLostError: a priority-5 page sent on no channel
                 lost = True
+            try:
+                lost = self.pager.alerts.flush().lost > 0 or lost
+                left = self.pager.alerts.spool_count()
+            except Exception:  # noqa: BLE001 — a spool that cannot be read or flushed: not delivered either
+                left = 1
+            if left:
+                lost = True
+                self.log("pages_spooled_at_exit", count=left)
         if lost:
             self.log("page_lost", code="JOB_EXIT")
         return lost

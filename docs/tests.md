@@ -828,6 +828,7 @@ real `Alerts` on a refusing mock wire (`test_o2_a_lost_page_still_turns_entries_
 - `test_a_job_pager_never_claims_the_gateway_s_lost_page_marker`
 - `test_a_job_delivers_its_pages_before_it_exits`
 - `test_a_job_whose_priority_5_page_is_lost_exits_failed`
+- `test_a_job_whose_page_is_only_spooled_exits_failed`
 
 ## Live-path loopholes (review of 2026-12-06, PR #8)
 

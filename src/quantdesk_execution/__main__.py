@@ -89,7 +89,8 @@ class _JobPages(Protocol):
 
 def finish_job(pages: _JobPages, code: int) -> int:
     """A job's exit: its pages are delivered first (a daemon pager thread dies with the process, page and all). A
-    priority-5 page lost on the way out turns a clean exit into FAILED, so the unit's own alert pages the owner."""
+    page that did not go out (a priority-5 page lost, or any page left in the job's own spool) turns a clean exit
+    into FAILED, so the unit's own alert pages the owner from the host."""
     lost = pages.close(JOB_PAGES_WAIT_S)
     return FAILED if lost and code == OK else code
 

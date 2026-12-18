@@ -648,3 +648,16 @@ def test_a_job_whose_priority_5_page_is_lost_exits_failed(tmp_path: Path, monkey
     pages = runtime.Pages(Pager(w.alerts(tmp_path / "alerts-jobs")), lambda c: c.lower(), lambda e, **f: None)
     _job_rig(monkeypatch, tmp_path, pages, jobs.OK)
     assert cli.main(["arm-window-check"]) == jobs.FAILED
+
+
+def test_a_job_whose_page_is_only_spooled_exits_failed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Both channels answer 503: the page is spooled, not lost, and the job's own spool is flushed only by the next
+    job, hours later. The gateway never sees that spool, so the unit must fail and its alert page the owner."""
+    w = Wire()
+    w.tg_answer = lambda r: httpx.Response(503)
+    w.po_answer = lambda r: httpx.Response(503)
+    root = tmp_path / "alerts-jobs"
+    pages = runtime.Pages(Pager(w.alerts(root)), lambda c: c.lower(), lambda e, **f: None)
+    _job_rig(monkeypatch, tmp_path, pages, jobs.OK)
+    assert cli.main(["arm-window-check"]) == jobs.FAILED
+    assert w.alerts(root).spool_count() > 0  # it waits there; the host's alert is what reaches the owner

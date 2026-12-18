@@ -9744,6 +9744,13 @@ BREAKS += [
         "a job whose priority-5 page was lost exits 0",
         ("    return FAILED if lost and code == OK else code\n", "    return code\n"),
     ),
+    b(
+        "A9",
+        f"{PC}::test_a_job_whose_page_is_only_spooled_exits_failed",
+        "runtime.py",
+        "a page left in a job's own spool counts as delivered",
+        ("            if left:\n                lost = True\n", "            if False:\n                lost = True\n"),
+    ),
 ]
 
 
