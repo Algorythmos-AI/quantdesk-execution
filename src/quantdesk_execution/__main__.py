@@ -4,7 +4,8 @@
     1  failed (an error, or the check could not be completed)
     3  refused: the check ran and the answer is no (not armed-ready, a reconcile mismatch, ...)
 
-Commands: `serve` (the gateway), `init` (start the journal once), `arm-window-check` (09:20 NY), `eod-reconcile`
+Commands: `serve` (the gateway), `init` (start the journal once), `pager-check` (09:05 NY: one quiet test per paging
+channel, written to /data/pager-check.json), `arm-window-check` (09:20 NY), `eod-reconcile`
 (16:45 NY), `expiry-sweep` (11:55 and 14:55 NY; acts from close - 65 min), `account-fields` (the owner's, by hand:
 prints the six margin fields of `GET /v2/account`, numbers only), `health` (the image's HEALTHCHECK: reads
 /data/health.json).
@@ -83,6 +84,7 @@ def main(argv: list[str]) -> int:
     commands = (
         "serve",
         "init",
+        "pager-check",
         "arm-window-check",
         "eod-reconcile",
         "deliveries-read",
@@ -109,6 +111,17 @@ def main(argv: list[str]) -> int:
             sys.stderr.write("a journal already exists (or cannot be written): nothing was changed\n")
             return REFUSED
         return OK
+    if argv[0] == "pager-check":  # A9: core's Alerts and its probe only; no gateway, no Pager (see jobs.pager_check)
+        from quantdesk_core.alerts import Alerts
+
+        from quantdesk_execution import jobs
+        from quantdesk_execution.runtime import log
+
+        return jobs.pager_check(
+            settings.paths.data,
+            lambda: Alerts.from_secrets(settings.paths.data / "alerts", proxy=settings.proxy_url),
+            log=log,
+        )
     from quantdesk_execution import __version__, jobs
     from quantdesk_execution.lease.locks import process_lock
     from quantdesk_execution.runtime import build, log

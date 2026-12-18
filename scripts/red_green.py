@@ -34,6 +34,7 @@ def b(item: str, test: str, file: str, what: str, *edits: tuple[str, str]) -> Br
 
 C, H, M, P = "unit/test_c_items.py", "unit/test_h_items.py", "unit/test_m_items.py", "unit/test_pr_rules.py"
 L = "unit/test_live_path_loopholes.py"
+PC = "unit/test_pager_check.py"
 BREAKS: list[Break] = [
     b(
         "C1",
@@ -1654,14 +1655,14 @@ BREAKS += [
         "unit/test_page_lost_latch.py::test_page_lost_stays_until_the_next_new_york_day",
         "gateway.py",
         "a held PAGE_LOST ends at the next clean check",
-        ("        return self.ny_date() > day\n", "        return True\n"),
+        ("        if self.ny_date() > day:\n            return True\n", "        if True:\n            return True\n"),
     ),
     b(
         "W2",
         "unit/test_page_lost_latch.py::test_page_lost_stays_until_the_next_new_york_day",
         "gateway.py",
         "a held PAGE_LOST never ends",
-        ("        return self.ny_date() > day\n", "        return False\n"),
+        ("        if self.ny_date() > day:\n            return True\n", "        if False:\n            return True\n"),
     ),
     b(
         "W2",
@@ -1675,7 +1676,7 @@ BREAKS += [
         "unit/test_page_lost_latch.py::test_a_clock_set_back_keeps_the_loss",
         "gateway.py",
         "a loss dated after today clears",
-        ("        return self.ny_date() > day\n", "        return self.ny_date() != day\n"),
+        ("        if self.ny_date() > day:\n", "        if self.ny_date() != day:\n"),
     ),
     b(
         "W2",
@@ -1693,8 +1694,8 @@ BREAKS += [
         "gateway.py",
         "a loss cleared by date removes the file",
         (
-            "        if day is not None and self._page_lost_clears(day):\n            day = None\n",
-            "        if day is not None and self._page_lost_clears(day):\n            day = None\n"
+            "        if day is not None and self._page_lost_clears(day, at):\n            day, self._lost_at = None, None\n",
+            "        if day is not None and self._page_lost_clears(day, at):\n            day, self._lost_at = None, None\n"
             "            (self.data_dir / PAGE_LOST_FILE).unlink(missing_ok=True)\n",
         ),
     ),
@@ -9433,6 +9434,291 @@ BREAKS += [
         "gateway.py",
         "a gateway wired with no pager check is fit",
         ('        if self.pager_check is None or "PAGER_UNAVAILABLE"', '        if "PAGER_UNAVAILABLE"'),
+    ),
+    # ---- A9: the 09:05 pager check, PAGER_UNVERIFIED, and PAGE_LOST ending on a later passing check ----
+    b(
+        "A9",
+        f"{PC}::test_pager_check_missing_stale_or_failed_refuses_PAGER_UNVERIFIED",
+        "gateway.py",
+        "the shared refusal list never names PAGER_UNVERIFIED",
+        ("        if self._pager_unverified():\n", "        if False:\n"),
+    ),
+    b(
+        "A9",
+        f"{PC}::test_pager_check_missing_stale_or_failed_refuses_PAGER_UNVERIFIED[missing]",
+        "gateway.py",
+        "a check file that cannot be read counts as passed",
+        (
+            "    except Exception:  # noqa: BLE001 — OSError, bad JSON (even too deep to parse), a bad date: not verified\n"
+            "        return None\n",
+            "    except Exception:  # noqa: BLE001 — OSError, bad JSON (even too deep to parse), a bad date: not verified\n"
+            "        return now\n",
+        ),
+    ),
+    b(
+        "A9",
+        f"{PC}::test_pager_check_missing_stale_or_failed_refuses_PAGER_UNVERIFIED[yesterday]",
+        "gateway.py",
+        "a check from another day passes",
+        (
+            "        if dt.date.fromisoformat(day) != today or at.astimezone(ET).date() != today:\n",
+            "        if False:\n",
+        ),
+    ),
+    b(
+        "A9",
+        f"{PC}::test_pager_check_missing_stale_or_failed_refuses_PAGER_UNVERIFIED[dated_tomorrow_stamped_now]",
+        "gateway.py",
+        "only a past day is refused",
+        (
+            "        if dt.date.fromisoformat(day) != today or at.astimezone(ET).date() != today:\n",
+            "        if dt.date.fromisoformat(day) < today or at.astimezone(ET).date() < today:\n",
+        ),
+    ),
+    b(
+        "A9",
+        f"{PC}::test_pager_check_missing_stale_or_failed_refuses_PAGER_UNVERIFIED[ts_on_another_day]",
+        "gateway.py",
+        "the check's own time is not held to its New York date",
+        (
+            "        if dt.date.fromisoformat(day) != today or at.astimezone(ET).date() != today:\n",
+            "        if dt.date.fromisoformat(day) != today:\n",
+        ),
+    ),
+    b(
+        "A9",
+        f"{PC}::test_pager_check_missing_stale_or_failed_refuses_PAGER_UNVERIFIED[ts_ahead_of_the_clock]",
+        "gateway.py",
+        "a check stamped ahead of the clock is believed",
+        ("        if (at - now).total_seconds() > PAGER_CHECK_AHEAD_S:\n", "        if False:\n"),
+    ),
+    b(
+        "A9",
+        f"{PC}::test_pager_check_missing_stale_or_failed_refuses_PAGER_UNVERIFIED[pushover_only]",
+        "gateway.py",
+        "one channel is enough (at least one, not both: decision 3)",
+        (
+            'any(channels[c] != "accepted" for c in PAGER_CHANNELS)',
+            'all(channels.get(c) != "accepted" for c in PAGER_CHANNELS)',
+        ),
+        ("        if sorted(channels) != sorted(PAGER_CHANNELS) or ", "        if "),
+    ),
+    b(
+        "A9",
+        f"{PC}::test_pager_check_missing_stale_or_failed_refuses_PAGER_UNVERIFIED[pushover_not_configured]",
+        "gateway.py",
+        "a channel that is not configured is not held against arming",
+        (
+            'any(channels[c] != "accepted" for c in PAGER_CHANNELS)',
+            'any(channels[c] not in ("accepted", "not_configured") for c in PAGER_CHANNELS)',
+        ),
+    ),
+    b(
+        "A9",
+        f"{PC}::test_pager_check_missing_stale_or_failed_refuses_PAGER_UNVERIFIED[a_third_channel]",
+        "gateway.py",
+        "a check naming other channels passes",
+        ("        if sorted(channels) != sorted(PAGER_CHANNELS) or ", "        if "),
+    ),
+    b(
+        "A9",
+        f"{PC}::test_pager_check_missing_stale_or_failed_refuses_PAGER_UNVERIFIED[wrong_schema]",
+        "gateway.py",
+        "any JSON object is read as a check",
+        (
+            '        if not isinstance(doc, dict) or doc.get("schema") != PAGER_CHECK_SCHEMA:\n',
+            "        if not isinstance(doc, dict):\n",
+        ),
+    ),
+    b(
+        "A9",
+        f"{PC}::test_pager_check_without_pushover_means_arming_is_never_possible",
+        "gateway.py",
+        "an absent Pushover arms on Telegram alone",
+        (
+            'any(channels[c] != "accepted" for c in PAGER_CHANNELS)',
+            'channels.get("telegram") != "accepted"',
+        ),
+    ),
+    b(
+        "A9",
+        f"{PC}::test_a_malformed_or_half_present_pushover_pair_keeps_telegram_and_refuses_arming",
+        "gateway.py",
+        "the serving gateway's own pager without Pushover arms on the check file alone (R1)",
+        ("        if any(c not in self.pager_channels for c in PAGER_CHANNELS):", "        if False:"),
+    ),
+    b(
+        "A9",
+        f"{PC}::test_the_gateway_is_told_which_channels_its_own_pager_has",
+        "runtime.py",
+        "the gateway is told its pager has every channel, whatever it was built with",
+        (
+            "    return tuple(pager.alerts.channels_configured) if pager is not None else ()\n",
+            '    return ("pushover", "telegram")\n',
+        ),
+    ),
+    b(
+        "A9",
+        f"{PC}::test_pager_unverified_is_in_the_one_refusal_list_for_09_20_and_arming",
+        "gateway.py",
+        "PAGER_UNVERIFIED only at arming, not at 09:20",
+        ('        if self._pager_unverified():\n            codes.append("PAGER_UNVERIFIED")\n', ""),
+        (
+            "        if any(c not in self.pager_channels for c in PAGER_CHANNELS):",
+            "        if self._pager_unverified() or any(c not in self.pager_channels for c in PAGER_CHANNELS):",
+        ),
+    ),
+    b(
+        "A9",
+        f"{PC}::test_pager_unverified_never_turns_entries_off_or_blocks_an_exit",
+        "gateway.py",
+        "an unverified pager turns entries off",
+        (
+            "        try:\n            if check:\n                self._pager_check_now()\n",
+            '        if self._pager_unverified():\n            self.entries_off.add("PAGER_UNVERIFIED")\n'
+            "        try:\n            if check:\n                self._pager_check_now()\n",
+        ),
+    ),
+    b(
+        "A9",
+        f"{PC}::test_pager_unverified_is_not_a_fit_word",
+        "gateway.py",
+        "PAGER_UNVERIFIED fails the dead-man ping",
+        (
+            '        if self.pager_check is None or "PAGER_UNAVAILABLE" in self.entries_off:  # no pager',
+            '        if self._pager_unverified():\n            return "PAGER_UNVERIFIED"\n'
+            '        if self.pager_check is None or "PAGER_UNAVAILABLE" in self.entries_off:  # no pager',
+        ),
+    ),
+    b(
+        "A9",
+        f"{PC}::test_pager_check_writes_one_verdict_per_channel_and_spools_nothing",
+        "jobs.py",
+        "the pager check flushes the gateway's spool",
+        (
+            "            got = dict(prober.probe())\n",
+            '            getattr(prober, "flush", lambda: None)()\n            got = dict(prober.probe())\n',
+        ),
+    ),
+    b(
+        "A9",
+        f"{PC}::test_pager_check_writes_one_verdict_per_channel_and_spools_nothing",
+        "jobs.py",
+        "the check's time is not New York's date and UTC with an offset",
+        (
+            '        "ny_date": started.astimezone(ET).date().isoformat(),\n',
+            '        "ny_date": started.date().isoformat(),\n',
+        ),
+        ('        "ts": to_utc_iso(started),\n', '        "ts": started.replace(tzinfo=None).isoformat(),\n'),
+    ),
+    b(
+        "A9",
+        f"{PC}::test_pager_check_command_builds_no_gateway_and_no_pager",
+        "__main__.py",
+        "the pager check runs through runtime.build (a Pager on the gateway's alerts root)",
+        ('    if argv[0] == "pager-check":  # A9', '    if argv[0] == "pager-check-not":  # A9'),
+    ),
+    b(
+        "A9",
+        f"{PC}::test_a_later_failed_check_overrides_an_earlier_pass_the_same_day",
+        "jobs.py",
+        "a check whose Alerts cannot be built leaves the earlier verdict standing",
+        (
+            '        log("pager_check_unavailable", error=e.__class__.__name__)\n',
+            '        log("pager_check_unavailable", error=e.__class__.__name__)\n        return REFUSED\n',
+        ),
+    ),
+    b(
+        "A9",
+        f"{PC}::test_pager_check_that_cannot_write_its_verdict_fails_and_leaves_no_pass",
+        "jobs.py",
+        "an unwritable verdict leaves the morning's pass standing",
+        ("            path.unlink(missing_ok=True)\n", "            pass\n"),
+    ),
+    b(
+        "A9",
+        f"{PC}::test_pager_check_a_channel_that_did_not_accept_exits_3",
+        "jobs.py",
+        "a failed check exits 0 (the dead-man ping says success)",
+        ("    return OK if passed else REFUSED\n", "    return OK\n"),
+    ),
+    b(
+        "A9",
+        f"{PC}::test_pager_check_a_probe_that_raises_or_answers_nonsense_is_unreachable",
+        "jobs.py",
+        "any word a probe answers is written as its verdict",
+        (
+            "    channels = {c: v if (v := got.get(c)) in PROBE_VERDICTS else fallback for c in PAGER_CHANNELS}\n",
+            "    channels = {c: str(got.get(c, fallback)) for c in PAGER_CHANNELS}\n",
+        ),
+    ),
+    b(
+        "A9",
+        f"{PC}::test_page_lost_clears_on_a_passing_pager_check_taken_after_the_loss",
+        "gateway.py",
+        "a passing check after the loss does not end PAGE_LOST",
+        ("        return checked is not None and checked > lost_at\n", "        return False\n"),
+    ),
+    b(
+        "A9",
+        f"{PC}::test_a_pager_check_from_before_the_loss_never_clears_it",
+        "gateway.py",
+        "a check taken at the loss's time ends it",
+        (
+            "        return checked is not None and checked > lost_at\n",
+            "        return checked is not None and checked >= lost_at\n",
+        ),
+    ),
+    b(
+        "A9",
+        f"{PC}::test_a_pager_check_from_before_the_loss_never_clears_it",
+        "gateway.py",
+        "any passing check today ends PAGE_LOST",
+        ("        return checked is not None and checked > lost_at\n", "        return checked is not None\n"),
+    ),
+    b(
+        "A9",
+        f"{PC}::test_a_failed_check_after_the_loss_never_clears_it_and_a_later_failure_brings_it_back",
+        "gateway.py",
+        "a cleared loss is forgotten (the file is not read again)",
+        (
+            "        if day is not None and self._page_lost_clears(day, at):\n            day, self._lost_at = None, None\n",
+            "        if day is not None and self._page_lost_clears(day, at):\n            day, self._lost_at = None, None\n"
+            "            (self.data_dir / PAGE_LOST_FILE).unlink(missing_ok=True)\n",
+        ),
+    ),
+    b(
+        "A9",
+        f"{PC}::test_a_loss_without_a_readable_time_is_never_cleared_by_a_check",
+        "gateway.py",
+        "a loss with no readable time is taken as an old one",
+        (
+            "        except Exception:  # noqa: BLE001 — no time of loss: the loss holds for its day, no check can end it\n"
+            "            at = None\n",
+            "        except Exception:  # noqa: BLE001 — no time of loss: the loss holds for its day, no check can end it\n"
+            "            at = dt.datetime.min.replace(tzinfo=dt.UTC)\n",
+        ),
+        ("            if at is not None and at.utcoffset() is None:\n                at = None\n", ""),
+    ),
+    b(
+        "A9",
+        f"{PC}::test_a_loss_held_in_memory_only_is_never_cleared_by_a_check",
+        "gateway.py",
+        "a loss held only in memory is ended by a check",
+        (
+            "        if day is not None and self._page_lost_clears(day, at):\n",
+            "        if day is not None and self._page_lost_clears(day, at or self._lost_at):\n",
+        ),
+    ),
+    b(
+        "A9",
+        f"{PC}::test_a_second_loss_after_a_clearing_check_holds_again",
+        "gateway.py",
+        "page-lost.json keeps the first loss's time",
+        (
+            "        self._lost_at = at if self._lost_at is None else max(self._lost_at, at)\n",
+            "        self._lost_at = dt.datetime.min.replace(tzinfo=dt.UTC)\n",
+        ),
     ),
 ]
 

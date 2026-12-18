@@ -115,6 +115,40 @@ POSITION_FINDINGS = frozenset({"UNKNOWN_POSITION", "POSITION_SHORTFALL", "SHORT_
 # W2: a lost priority-5 page, kept on the data volume with its New York date, so a restart does not clear it
 PAGE_LOST_FILE: Final = "page-lost.json"
 PAGER_CODES: Final = ("PAGE_LOST", "PAGER_UNAVAILABLE")
+# A9: the 09:05 pager check's verdict (`jobs.pager_check`). Arming and the 09:20 check refuse PAGER_UNVERIFIED unless
+# it holds a check taken today (New York) with EVERY one of these channels `accepted` (decision 3: both channels).
+PAGER_CHECK_FILE: Final = "pager-check.json"
+PAGER_CHECK_SCHEMA: Final = "quantdesk-execution/pager-check@1"
+PAGER_CHANNELS: Final = ("pushover", "telegram")
+PAGER_CHECK_AHEAD_S: Final = 5.0  # a check stamped further ahead of the clock than this is not believed
+
+
+def pager_check_passed(data_dir: Path, today: dt.date, now: dt.datetime) -> dt.datetime | None:
+    """When `<data>/pager-check.json` holds a passing check for `today` (New York): its time (UTC, with an offset);
+    otherwise None. Passing means exactly: the file reads and parses as one JSON object of this repo's schema, its
+    `ny_date` is `today`, its `ts` has an offset, falls on that New York date and is not ahead of `now` (beyond
+    PAGER_CHECK_AHEAD_S), and its `channels` name exactly PAGER_CHANNELS, each `accepted`. Anything else (missing,
+    unreadable, malformed, another day past or future, one channel only, not_configured, refused, unreachable) is
+    None. Never raises. The one rule for the arming refusal (PAGER_UNVERIFIED) and for ending a held PAGE_LOST."""
+    try:
+        doc = json.loads((data_dir / PAGER_CHECK_FILE).read_text(encoding="utf-8"))
+        if not isinstance(doc, dict) or doc.get("schema") != PAGER_CHECK_SCHEMA:
+            return None
+        day, ts, channels = doc.get("ny_date"), doc.get("ts"), doc.get("channels")
+        if not isinstance(day, str) or not isinstance(ts, str) or not isinstance(channels, dict):
+            return None
+        at = dt.datetime.fromisoformat(ts)
+        if at.tzinfo is None or at.utcoffset() is None:
+            return None
+        if dt.date.fromisoformat(day) != today or at.astimezone(ET).date() != today:
+            return None
+        if (at - now).total_seconds() > PAGER_CHECK_AHEAD_S:
+            return None
+        if sorted(channels) != sorted(PAGER_CHANNELS) or any(channels[c] != "accepted" for c in PAGER_CHANNELS):
+            return None
+        return at.astimezone(dt.UTC)
+    except Exception:  # noqa: BLE001 — OSError, bad JSON (even too deep to parse), a bad date: not verified
+        return None
 
 
 class PagerUnavailable(Exception):
@@ -229,6 +263,7 @@ class Gateway:
         held: Callable[[str], None] | None = None,
         controls: Callable[[], list[dict[str, Any]]] | None = None,
         pager_check: Callable[[], None] | None = None,
+        pager_channels: tuple[str, ...] = (),
         monotonic: Callable[[], float] = time.monotonic,
         log: Callable[..., None] | None = None,
     ) -> None:
@@ -257,8 +292,12 @@ class Gateway:
         self.cash_flows = Decimal(0)
         self.controls = controls
         self.pager_check = pager_check  # None is no pager: entries off (PAGER_UNAVAILABLE, W3), never "no check"
+        # R1 (A9): the channels this process's own pager was built with (core's `Alerts.channels_configured`); an
+        # arming needs every one of PAGER_CHANNELS here too, not only in the 09:05 check's file
+        self.pager_channels = pager_channels
         self.log: Callable[..., None] = log or (lambda event, **fields: None)
         self._lost_day: dt.date | None = None  # W2: the New York day of the last lost page held (memory and file)
+        self._lost_at: dt.datetime | None = None  # A9: when this process last lost a page (memory), UTC
         self._lost_unreadable_told = False
         self._pages_fault_told = False
         self.calendar: Calendar | None = None
@@ -713,7 +752,12 @@ class Gateway:
         Only at arming (the serving process's own state): the arming record's checks (`arming_violations`),
         ACCOUNT_UNREADABLE, JOURNAL_FAILURE, LEASE_NOT_HELD (the arming takes the lease) and RECONCILE_UNCLEAN.
         Only at 09:20: BROKER_UNREADABLE, NO_SESSION_TODAY and GATEWAY_NOT_RUNNING, and serve's RECONCILE_UNCLEAN and
-        CALENDAR_NOT_COVERED as its own health document reports them (`jobs.serve_codes`)."""
+        CALENDAR_NOT_COVERED as its own health document reports them (`jobs.serve_codes`).
+
+        PAGER_UNVERIFIED (A9, decision 3): `<data>/pager-check.json` holds no passing 09:05 check for today with both
+        Pushover and Telegram accepted. It refuses an arming only: it is not in `entries_off`, never a fit word, and
+        no exit, stop or flatten reads it. At arming it is also refused when this process's own pager lacks a
+        channel (R1)."""
         codes = list(self.policy.violations(self.account_ref, account.account_number))
         if not account.tradable:
             codes.append("ACCOUNT_NOT_TRADABLE")
@@ -737,7 +781,16 @@ class Gateway:
                 codes.append("LATCHED")
         except (OSError, ValueError):
             codes.append("LATCHED")
+        if self._pager_unverified():
+            codes.append("PAGER_UNVERIFIED")
         return codes
+
+    def _pager_unverified(self) -> bool:
+        """A9, decision 3: no passing pager check today with both channels accepted (`pager_check_passed`)."""
+        try:
+            return pager_check_passed(self.data_dir, self.ny_date(), self.now()) is None
+        except Exception:  # noqa: BLE001 — a check that cannot be read is not a check that passed
+            return True
 
     def pre_arm_codes(self, rec: ArmingRecord, account: Account | None) -> list[str]:
         if account is None:
@@ -749,6 +802,8 @@ class Gateway:
             own.append("LEASE_NOT_HELD")
         if not self.reconcile_clean:
             own.append("RECONCILE_UNCLEAN")
+        if any(c not in self.pager_channels for c in PAGER_CHANNELS):  # R1: this process's own pager lacks one
+            own.append("PAGER_UNVERIFIED")
         common = self.common_arm_codes(account, calendar_covered=self._calendar_ok())
         late = [c for c in common if c in ARM_CODES_LAST]  # the order the refusals were always listed in
         codes = arming_violations(rec, self.now(), account.account_number, Environment.LIVE, self.policy)
@@ -1751,50 +1806,78 @@ class Gateway:
         """A priority-5 page was lost now: held in memory at once, and in the file (only by the process that writes
         the journal: a scheduled job beside it never writes the gateway's state). A file that cannot be written keeps
         the loss in memory for the day; it is logged, never raised."""
-        today = self.ny_date()
+        today, at = self.ny_date(), self.now().astimezone(dt.UTC)
         self._lost_day = today if self._lost_day is None else max(self._lost_day, today)
+        self._lost_at = at if self._lost_at is None else max(self._lost_at, at)
         self.entries_off.add("PAGE_LOST")
         self.log("page_lost_held", ny_date=today.isoformat())
         if self.j.read_only:
             return
-        doc = {"code": "PAGE_LOST", "ny_date": self._lost_day.isoformat(), "lost_at": to_utc_iso(self.now())}
+        doc = {"code": "PAGE_LOST", "ny_date": self._lost_day.isoformat(), "lost_at": to_utc_iso(self._lost_at)}
         try:
             durable_write(self.data_dir / PAGE_LOST_FILE, json.dumps(doc, sort_keys=True))
         except OSError:
             self.log("page_lost_file_unwritable")
 
-    def _page_lost_read(self) -> dt.date | None:
-        """The New York day `page-lost.json` holds; None when there is no file. Anything else raises ValueError."""
+    def _page_lost_read(self) -> tuple[dt.date, dt.datetime | None] | None:
+        """The New York day `page-lost.json` holds, with its `lost_at` (None when that is missing or not a time with
+        an offset); None when there is no file. Anything else raises ValueError."""
         p = self.data_dir / PAGE_LOST_FILE
         try:
             if not p.exists():
                 return None
             doc = json.loads(p.read_text(encoding="utf-8"))
-            return dt.date.fromisoformat(str(doc["ny_date"]))
+            day = dt.date.fromisoformat(str(doc["ny_date"]))
         except Exception as e:  # OSError, bad JSON (even too deep to parse), no date: unreadable
             raise ValueError("page-lost.json unreadable") from e
+        try:
+            at: dt.datetime | None = dt.datetime.fromisoformat(str(doc["lost_at"]))
+            if at is not None and at.utcoffset() is None:
+                at = None
+        except Exception:  # noqa: BLE001 — no time of loss: the loss holds for its day, no check can end it
+            at = None
+        return day, None if at is None else at.astimezone(dt.UTC)
 
-    def _page_lost_clears(self, day: dt.date) -> bool:
-        """The one rule that ends a held PAGE_LOST: the New York date has moved past the day of the loss. A day ahead
-        of today (a clock set back) holds. (core 0.3.0, A9: a priority-5 page delivered, or a passing pager check,
-        after the loss will also end it; that goes here.)"""
-        return self.ny_date() > day
+    def _page_lost_clears(self, day: dt.date, lost_at: dt.datetime | None) -> bool:
+        """The rules that end a held PAGE_LOST:
+
+        - the New York date has moved past the day of the loss (a day ahead of today, a clock set back, holds);
+        - A9 (core 0.3.0): a passing pager check (`pager_check_passed`: today's, both channels accepted) whose time is
+          strictly later than the loss's: the check proved both channels take a request after the page was lost.
+          This loosens W2, so only on a known time of loss (`lost_at` None holds) and never on a check taken at or
+          before it.
+
+        core 0.3.0 gives the gateway no signal that a later priority-5 page was delivered (Pager.fire returns nothing
+        and its outcomes are private), so a delivered page does not end it."""
+        if self.ny_date() > day:
+            return True
+        if lost_at is None:
+            return False
+        checked = pager_check_passed(self.data_dir, self.ny_date(), self.now())
+        return checked is not None and checked > lost_at
 
     def _page_lost_held(self) -> None:
         """PAGE_LOST in `entries_off` while the file or memory holds a loss that has not cleared. A file that cannot
         be read or makes no sense holds it too, until the owner removes it (logged once). Never raises.
 
-        A loss that clears by date leaves the file where it is (only a new loss writes over it): a clock that stepped
-        a day ahead and was then put right reads the file again and holds again."""
-        day, unreadable = self._lost_day, False
+        A loss that clears leaves the file where it is (only a new loss writes over it): a clock that stepped a day
+        ahead and was then put right, or a pager check that a later run overwrote with a failing one, reads the file
+        again and holds again.
+
+        The time a check must beat is the loss's as the file holds it. A loss held in memory only (the file could not
+        be written, or a job that never writes it) or one later than the file's has no durable time: it holds for its
+        day."""
+        day, unreadable, at = self._lost_day, False, None
         try:
             kept = self._page_lost_read()
         except ValueError:
             kept, unreadable = None, True
         if kept is not None:
-            day = kept if day is None else max(day, kept)
-        if day is not None and self._page_lost_clears(day):
-            day = None
+            day = kept[0] if day is None else max(day, kept[0])
+            mem = self._lost_at
+            at = kept[1] if mem is None or (kept[1] is not None and mem <= kept[1]) else None
+        if day is not None and self._page_lost_clears(day, at):
+            day, self._lost_at = None, None
         self._lost_day = day
         if unreadable and not self._lost_unreadable_told:
             self.log("page_lost_file_unreadable")

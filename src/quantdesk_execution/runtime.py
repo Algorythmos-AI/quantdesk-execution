@@ -152,6 +152,13 @@ class Pages:
         self.pager.check()
 
 
+def pager_channels(pager: Pager | None) -> tuple[str, ...]:
+    """R1 (A9): the channels the gateway's own pager was built with, as core reports them (`("pushover", "telegram")`,
+    or `("telegram",)` when the Pushover pair was missing, malformed or absent); none without a pager. An arming
+    needs both (`Gateway.pre_arm_codes`)."""
+    return tuple(pager.alerts.channels_configured) if pager is not None else ()
+
+
 def build(
     settings: Settings, environ: dict[str, str], *, job: bool = False
 ) -> tuple[Gateway, AlpacaBroker, ExecutionSecrets]:
@@ -206,6 +213,7 @@ def build(
         held=pages.held,
         controls=api.close_deliveries,
         pager_check=pages.check,
+        pager_channels=pager_channels(pager),
         log=log,
         arrival=md.arrival,
         latches=Latches(p.latches),
