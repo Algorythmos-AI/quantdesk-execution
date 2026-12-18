@@ -1663,6 +1663,9 @@ BREAKS += [
         "gateway.py",
         "a held PAGE_LOST never ends",
         ("        if self.ny_date() > day:\n            return True\n", "        if False:\n            return True\n"),
+        # the rig writes a passing pager check at the next day's arming: that A9 rule is broken too, so only the date
+        # can end the loss here
+        ("        return checked is not None and checked > lost_at\n", "        return False\n"),
     ),
     b(
         "W2",
