@@ -455,6 +455,86 @@ class Gateway:
     def _snapshot_usable(self) -> bool:
         return self._within(self._view_at, SNAPSHOT_MAX_AGE_S)
 
+    # ---- B1: fit to manage positions (the off-host ping, `jobs.minute_tick`) --------------------------------------
+    def fitness(self) -> tuple[bool, str | None, bool]:
+        """B1: (watching, the first failing word in FIT_WORDS order or None, holding after today's close). Watching is
+        armed, or holding a position. Read from memory and the latch files only: no broker call, no lease-store read,
+        and nothing is changed (no latch, no disarm, no `entries_off`, no page). Off hours (`_off_hours`) a disarmed
+        holder needs the journal, the lease and the broker view only, and nobody needs per-position protection (the
+        day stop lapses at the close)."""
+        with self.lock:
+            holding = any(t.held > 0 for t in self.oms.active())
+            close = self._close_at()
+            after_close = holding and close is not None and self.now() >= close
+            if not self.armed() and not holding:
+                return False, None, after_close
+            return True, self._fit_word(off=self._off_hours()), after_close
+
+    def _fit_word(self, *, off: bool) -> str | None:
+        if not self.j.healthy:
+            return "JOURNAL_FAILURE"
+        if not self.lease.held():
+            return "LEASE_NOT_HELD"
+        if not self._snapshot_usable():
+            return "BROKER_VIEW_STALE"
+        if off and not self.armed():
+            return None  # a disarmed holder off hours: journal, lease and view only
+        if not self._clock_fresh():
+            return "BROKER_CLOCK_STALE"
+        if not self._calendar_ok():
+            return "CALENDAR_NOT_COVERED"
+        if not self._stream_fit():
+            return "TRADE_STREAM_DOWN"
+        latched = self.latches.active(self.ny_date())
+        if "unprotected" in latched or "unprotected:unreadable" in latched:
+            return "UNPROTECTED_LATCH"
+        if not off and self._held_unprotected():
+            return "POSITION_UNPROTECTED"
+        if "ENTITLEMENT_LOST" in self.entries_off:
+            return "ENTITLEMENT_LOST"
+        if "PAGE_LOST" in self.entries_off:
+            return "PAGE_LOST"
+        if "PAGER_UNAVAILABLE" in self.entries_off:  # fix/page-lost-latch (W3): no pager at all
+            return "PAGER_UNAVAILABLE"
+        return None
+
+    def _off_hours(self) -> bool:
+        """Proven outside today's regular session: today's close (the calendar's, or one the broker clock showed) has
+        passed, or a calendar whose days can be trusted gives no session today or one not open yet. A day that
+        cannot be told is in session: the full rule."""
+        now, close = self.now(), self._close_at()
+        if close is not None and now >= close:
+            return True
+        if not self._days_ok():
+            return False
+        s = self._session()
+        return s is None or now < s.open
+
+    def _stream_fit(self) -> bool:
+        """The trade stream is up, or a poll found it down under STREAM_DOWN_PAGE_S ago (monotonic)."""
+        since = self._stream_down_since
+        return self.stream_healthy or (since is not None and 0 <= self.monotonic() - since < STREAM_DOWN_PAGE_S)
+
+    def _held_unprotected(self) -> bool:
+        """A held position with no stop resting at the broker for all of it (`protected_at_broker`), outside the
+        unprotected latch's count: not one the latch leaves out (an exit under way, a stop held back for an exit, a
+        flatten, a rate-limited stop send), nor one counted fewer than `unprotected_polls_latch` fresh polls with no
+        stop working. A stop that is working but does not rest for the whole position fails here."""
+        for t in self.oms.active():
+            if t.held <= 0:
+                continue
+            stop = next((o for o in self.open_orders if o.id == t.stop_broker_id), None)
+            if stop is not None and statuses.is_resting_protection(stop) and stop.remaining >= t.held:
+                continue
+            if t.state != "open" or t.trade_id in self.oms.stop_rate_limited or t.trade_id in self.oms._closing:
+                continue
+            if self.oms._working_sell(t) is not None or self.oms._hold_active(t):
+                continue
+            if not self._stop_working(t) and self._unprotected.get(t.trade_id, 0) < self.lim.unprotected_polls_latch:
+                continue
+            return True
+        return False
+
     def _close_at(self) -> dt.datetime | None:
         """Today's close for the protective rules only (the session-end flatten, the expiry-day flatten, the
         do-not-exercise sweep, the last call of a deferred flatten): the held calendar's, or, when the broker clock

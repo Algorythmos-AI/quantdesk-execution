@@ -1016,3 +1016,36 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | A2 | `test_a2_a_stop_whose_lookups_answer_429_is_looked_up_no_faster_than_the_cap` | a stop whose lookups get no answer stays outside the cap, with no back-off for the failures (`outbox/resolver.py`) | yes | yes |
 | A2 | `test_a2_an_entry_leg_keeps_the_120_s_window` | every leg gets the stop's short window (`outbox/resolver.py`) | yes | yes |
 | A4 | `test_a4_an_absent_stop_is_not_working_and_the_unprotected_latch_trips` | an ABSENT stop leg counts as working (`gateway.py`) | yes | yes |
+| B1 | `test_fit_condition_fails_with_its_word[JOURNAL_FAILURE-journal]` | a dead journal is fit (`gateway.py`) | yes | yes |
+| B1 | `test_fit_condition_fails_with_its_word[LEASE_NOT_HELD-lease]` | a lease not held is fit (`gateway.py`) | yes | yes |
+| B1 | `test_fit_condition_fails_with_its_word[BROKER_VIEW_STALE-view]` | a stale broker view is fit (`gateway.py`) | yes | yes |
+| B1 | `test_fit_condition_fails_with_its_word[BROKER_CLOCK_STALE-clock]` | a stale broker clock is fit (`gateway.py`) | yes | yes |
+| B1 | `test_fit_condition_fails_with_its_word[CALENDAR_NOT_COVERED-calendar]` | a calendar that does not cover today is fit (`gateway.py`) | yes | yes |
+| B1 | `test_fit_condition_fails_with_its_word[TRADE_STREAM_DOWN-stream]` | a stream down past 300 s is fit (`gateway.py`) | yes | yes |
+| B1 | `test_fit_condition_fails_with_its_word[UNPROTECTED_LATCH-latch]` | the unprotected latch is fit (`gateway.py`) | yes | yes |
+| B1 | `test_fit_condition_fails_with_its_word[POSITION_UNPROTECTED-position]` | a position not protected at the broker is fit (`gateway.py`) | yes | yes |
+| B1 | `test_fit_condition_fails_with_its_word[ENTITLEMENT_LOST-entitlement]` | lost entitlement is fit (`gateway.py`) | yes | yes |
+| B1 | `test_fit_condition_fails_with_its_word[PAGE_LOST-page_lost]` | a lost page is fit (`gateway.py`) | yes | yes |
+| B1 | `test_fit_condition_fails_with_its_word[PAGER_UNAVAILABLE-pager_unavailable]` | no pager is fit (`gateway.py`) | yes | yes |
+| B1 | `test_fit_condition_fails_with_its_word[UNPROTECTED_LATCH-latch_unreadable]` | an unreadable unprotected latch is fit (`gateway.py`) | yes | yes |
+| B1 | `test_fit_broker_view_age_edge[30-True]` | the fit view limit is the 10 s entry limit, not 30 s (`gateway.py`) | yes | yes |
+| B1 | `test_fit_trade_stream_down_edge[300-False]` | a stream down is fit however long (`gateway.py`) | yes | yes |
+| B1 | `test_fit_broker_clock_age_edge[91-False]` | the fit ignores the broker clock (`gateway.py`) | yes | yes |
+| B1 | `test_a_position_inside_its_two_poll_latch_is_fit` | a position inside its two-poll latch is unfit (`gateway.py`) | yes | yes |
+| B1 | `test_an_armed_holder_after_the_close_needs_no_protection_but_the_rest` | an armed gateway off hours needs only the journal, lease and view (`gateway.py`) | yes | yes |
+| B1 | `test_an_armed_holder_after_the_close_needs_no_protection_but_the_rest` | per-position protection is required after the close (`gateway.py`) | yes | yes |
+| B1 | `test_a_disarmed_holder_before_the_open_needs_the_journal_lease_and_view_only` | a disarmed holder off hours gets the full rule (`gateway.py`) | yes | yes |
+| B1 | `test_overnight_hold_does_not_fail` | after the close is not off hours (`gateway.py`) | yes | yes |
+| B1 | `test_overnight_hold_does_not_fail` | the held-after-close page goes out every tick (`jobs.py`) | yes | yes |
+| B1 | `test_overnight_hold_does_not_fail` | the held-after-close page goes out at priority 5 (`runtime.py`) | yes | yes |
+| B1 | `test_a_disarmed_holder_whose_calendar_is_lost_in_session_gets_the_full_rule` | a day that cannot be told counts as off hours (`gateway.py`) | yes | yes |
+| B1 | `test_disarmed_flat_gateway_on_a_weekend_never_fails` | a disarmed flat gateway is watched (`gateway.py`) | yes | yes |
+| B1 | `test_disarmed_flat_gateway_on_a_weekend_never_fails` | not watching pings success with the journal down (`jobs.py`) | yes | yes |
+| B1 | `test_holding_but_disarmed_still_watched` | holding alone is not watched (`gateway.py`) | yes | yes |
+| B1 | `test_armed_gateway_with_a_stale_broker_view_sends_fail_within_two_ticks` | unfit pings success (`jobs.py`) | yes | yes |
+| B1 | `test_one_bad_tick_does_not_fail` | one bad tick fails (`jobs.py`) | yes | yes |
+| B1 | `test_one_bad_tick_does_not_fail` | a success does not reset the count (`jobs.py`) | yes | yes |
+| B1 | `test_fit_again_sends_success` | fit again sends nothing (`jobs.py`) | yes | yes |
+| B1 | `test_the_ping_never_changes_trading_state` | an unfit tick disarms (`jobs.py`) | yes | yes |
+| B1 | `test_the_ping_never_changes_trading_state` | a fit that cannot be read is fit (`jobs.py`) | yes | yes |
+| B1 | `test_fit_tick_still_publishes_when_the_fit_cannot_be_read` | a fault in the ping reaches the loop (`jobs.py`) | yes | yes |

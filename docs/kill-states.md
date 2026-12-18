@@ -91,3 +91,29 @@ reason code, through the api); adopt or sell a position the gateway did not open
 
 **The gateway going silent:** the off-host healthchecks.io check pages within 2 minutes; the broker-side stops are
 the backstop; the manual fallback is the Alpaca app runbook (quantdesk-infra).
+
+**Fit to manage positions (B1, `jobs.fit_ping`, once a minute).** The check `qd-execution` reports more than being
+alive. Each tick the gateway works out, from memory and the latch files only (no broker call, no lease-store read),
+whether it is fit:
+
+- Not watching (disarmed and flat, e.g. a weekend): a success ping while the journal is healthy, else nothing, as
+  before. A quiet weekend never pages.
+- Watching (armed, or holding a position): fit when every condition below holds. The first that fails, in this fixed
+  order, is the reason word: `JOURNAL_FAILURE` (journal healthy), `LEASE_NOT_HELD` (the lease as last renewed),
+  `BROKER_VIEW_STALE` (account view at most 30 s old, `SNAPSHOT_MAX_AGE_S`, not the 10 s entry limit),
+  `BROKER_CLOCK_STALE` (good broker clock read at most 90 s ago), `CALENDAR_NOT_COVERED` (a calendar covers today and
+  the clock does not contradict it), `TRADE_STREAM_DOWN` (the trade stream up, or down for under 300 s,
+  `STREAM_DOWN_PAGE_S`), `UNPROTECTED_LATCH` (the unprotected latch, or its file unreadable),
+  `POSITION_UNPROTECTED` (every held position `protected_at_broker`, or inside its 2-poll unprotected latch: counted
+  fewer than 2 fresh polls with no stop working, or left out by the latch while an exit, a held-back stop, a flatten
+  or a rate-limited stop send is under way), `ENTITLEMENT_LOST`, `PAGE_LOST`, `PAGER_UNAVAILABLE` (none of them in
+  `entries_off`). A fit that cannot be worked out is `FIT_UNREADABLE`.
+- Outside the regular session (proven: today's close has passed, or a calendar whose days can be trusted gives no
+  session today or one not open yet; a day that cannot be told gets the full rule): a disarmed holder needs only the
+  journal, the lease and the broker view; an armed gateway needs everything but per-position protection (a day stop
+  lapses at the close). A position still held after today's close is paged once a New York day as `OVERNIGHT_HOLD`
+  at priority 4, and never fails the check.
+- Fit: a success ping. Unfit for 2 ticks in a row: `/fail` with the reason word as the body (core's client sends it as
+  `host execution <WORD>`), on every tick until fit; the next success resolves the check. One unfit tick sends nothing
+  (healthchecks.io's grace covers it). A gateway lock busy for over 5 s sends nothing that tick.
+- The ping only reports. It never disarms, flattens, cancels, or changes a latch or `entries_off`.

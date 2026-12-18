@@ -1304,3 +1304,21 @@ in the `lease-db` CI job against Postgres 16 set up by quantdesk-infra's `compos
 - `test_a2_a_stop_whose_lookups_answer_429_is_looked_up_no_faster_than_the_cap`
 - `test_a2_an_entry_leg_keeps_the_120_s_window`
 - `test_a4_an_absent_stop_is_not_working_and_the_unprotected_latch_trips`
+
+## B1: fit to manage positions (unit/test_fit_ping.py)
+- `test_armed_gateway_with_a_stale_broker_view_sends_fail_within_two_ticks`
+- `test_disarmed_flat_gateway_on_a_weekend_never_fails`
+- `test_holding_but_disarmed_still_watched`
+- `test_one_bad_tick_does_not_fail`
+- `test_the_ping_never_changes_trading_state`
+- `test_fit_again_sends_success`
+- `test_overnight_hold_does_not_fail`
+- `test_an_armed_holder_after_the_close_needs_no_protection_but_the_rest`
+- `test_a_disarmed_holder_whose_calendar_is_lost_in_session_gets_the_full_rule`
+- `test_a_disarmed_holder_before_the_open_needs_the_journal_lease_and_view_only`
+- `test_a_position_inside_its_two_poll_latch_is_fit`
+- `test_fit_condition_fails_with_its_word` (one case per reason word)
+- `test_fit_broker_view_age_edge`, `test_fit_broker_clock_age_edge`, `test_fit_trade_stream_down_edge`
+- `test_fit_fail_goes_out_as_fail_with_the_word_only`
+- `test_fit_tick_still_publishes_when_the_fit_cannot_be_read`
+- `test_fit_with_the_lock_busy_sends_nothing`
