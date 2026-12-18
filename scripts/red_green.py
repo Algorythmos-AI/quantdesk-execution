@@ -1665,7 +1665,7 @@ BREAKS += [
         ("        if self.ny_date() > day:\n            return True\n", "        if False:\n            return True\n"),
         # the rig writes a passing pager check at the next day's arming: that A9 rule is broken too, so only the date
         # can end the loss here
-        ("        return checked is not None and checked > lost_at\n", "        return False\n"),
+        ("        return checked is not None and lost_at < checked <= now\n", "        return False\n"),
     ),
     b(
         "W2",
@@ -9660,7 +9660,7 @@ BREAKS += [
         f"{PC}::test_page_lost_clears_on_a_passing_pager_check_taken_after_the_loss",
         "gateway.py",
         "a passing check after the loss does not end PAGE_LOST",
-        ("        return checked is not None and checked > lost_at\n", "        return False\n"),
+        ("        return checked is not None and lost_at < checked <= now\n", "        return False\n"),
     ),
     b(
         "A9",
@@ -9668,8 +9668,8 @@ BREAKS += [
         "gateway.py",
         "a check taken at the loss's time ends it",
         (
-            "        return checked is not None and checked > lost_at\n",
-            "        return checked is not None and checked >= lost_at\n",
+            "        return checked is not None and lost_at < checked <= now\n",
+            "        return checked is not None and lost_at <= checked <= now\n",
         ),
     ),
     b(
@@ -9677,7 +9677,7 @@ BREAKS += [
         f"{PC}::test_a_pager_check_from_before_the_loss_never_clears_it",
         "gateway.py",
         "any passing check today ends PAGE_LOST",
-        ("        return checked is not None and checked > lost_at\n", "        return checked is not None\n"),
+        ("        return checked is not None and lost_at < checked <= now\n", "        return checked is not None\n"),
     ),
     b(
         "A9",
