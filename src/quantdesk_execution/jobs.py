@@ -663,7 +663,9 @@ def event_publisher(gw: Gateway, api: Any, version: str, log: Callable[..., None
     )
 
 
-FIT_FAIL_TICKS: Final = 2  # B1: unfit this many ticks in a row sends /fail; one bad tick sends nothing
+FIT_FAIL_TICKS: Final = 2  # B1: /fail once this many of the last FIT_WINDOW ticks were unfit; one alone sends nothing
+FIT_WINDOW: Final = 3
+FIT_CLEAR_TICKS: Final = 2  # failing ends only after this many fit ticks in a row
 FIT_LOCK_S: Final = 5.0  # the gateway lock busy longer than this: no ping this tick, either way
 OVERNIGHT_HOLD: Final = "OVERNIGHT_HOLD"  # priority 4 (runtime.NOTICE_PAGES), once per New York day
 
@@ -671,66 +673,100 @@ OVERNIGHT_HOLD: Final = "OVERNIGHT_HOLD"  # priority 4 (runtime.NOTICE_PAGES), o
 class _Fit:
     """What the ping keeps between ticks, per gateway (memory only: a restart starts again at zero)."""
 
-    __slots__ = ("bad", "held_paged")
+    __slots__ = ("clear", "failing", "held_paged", "last", "recent", "told")
 
     def __init__(self) -> None:
-        self.bad = 0  # unfit ticks in a row while watching
+        self.recent: list[bool] = []  # the last FIT_WINDOW watching ticks: True where unfit
+        self.failing = False
+        self.last = ""  # the word of the last unfit tick while failing
+        self.clear = 0  # fit ticks in a row while failing
         self.held_paged: object = None  # the New York day OVERNIGHT_HOLD was paged on
+        self.told: set[str] = set()  # the exception classes already logged
+
+    def reset(self) -> None:
+        self.recent, self.failing, self.last, self.clear = [], False, "", 0
 
 
 _FIT: weakref.WeakKeyDictionary[Gateway, _Fit] = weakref.WeakKeyDictionary()
 
 
-def minute_tick(gw: Gateway, hc: Any, pub: EventPublisher, stop: threading.Event) -> None:
-    """The serve loop's once-a-minute work: the off-host ping (`fit_ping`), and the publish, which runs whatever the
-    ping did."""
-    try:
-        fit_ping(gw, hc)
-    finally:
-        pub.tick(stop)
+def minute_tick(
+    gw: Gateway, hc: Any, pub: EventPublisher, stop: threading.Event, log: Callable[..., None] = _no_log
+) -> None:
+    """The serve loop's once-a-minute work: the off-host ping (`fit_ping`, which never raises), then the publish."""
+    fit_ping(gw, hc, log)
+    pub.tick(stop)
 
 
-def fit_ping(gw: Gateway, hc: Any) -> None:
+def fit_ping(gw: Gateway, hc: Any, log: Callable[..., None] = _no_log) -> None:
     """B1: the off-host check `qd-execution` (#636) says whether the gateway is fit to manage positions.
 
-    Not watching (disarmed and flat): a success ping while the journal is healthy, else nothing, as before, so a quiet
-    weekend never pages. Watching (armed, or holding): a success ping when `Gateway.fitness` finds no failing word;
-    unfit for FIT_FAIL_TICKS ticks in a row, `/fail` with that one word as the body, each tick until fit again (the
-    next success resolves the check); the first unfit tick sends nothing. A position held after today's close is
-    paged once a New York day at priority 4 (OVERNIGHT_HOLD), never failed. Reports only: it never disarms,
-    flattens, or changes a latch or `entries_off`. Never raises: a fit that cannot be read counts as FIT_UNREADABLE."""
+    Not watching (disarmed and flat, `Gateway.watching`): a success ping while the journal is healthy, else nothing,
+    as before, so a quiet weekend never pages. Watching (armed, or holding): `Gateway.fitness` gives the first failing
+    reason word, or none. Failing starts once FIT_FAIL_TICKS of the last FIT_WINDOW ticks were unfit (so a gateway
+    that flaps fails too; one unfit tick alone sends nothing) and sends `/fail` with the word every tick, the last
+    word on a fit tick, until FIT_CLEAR_TICKS fit ticks in a row: then a success ping resolves the check. A position
+    held after today's close is paged once a New York day at priority 4 (OVERNIGHT_HOLD), never failed. Reports only:
+    it never disarms, flattens, or changes a latch or `entries_off`. Never raises: a fault is logged once per class
+    (`fit_ping_failed`); a fit that cannot be read is FIT_UNREADABLE when armed or holding."""
+    st = _Fit()  # until the gateway's own is found: a fault there is logged and the publish still runs
     try:
-        st = _FIT.get(gw)
-        if st is None:
-            st = _FIT[gw] = _Fit()
+        st = _FIT.setdefault(gw, st)
         if not gw.lock.acquire(timeout=FIT_LOCK_S):
             return  # no word either way: silence pages off-host after its grace
         try:
-            try:
-                watching, word, after_close = gw.fitness()
-            except Exception:  # noqa: BLE001 — a fit that cannot be read is not a fit one
-                watching, word, after_close = True, "FIT_UNREADABLE", False
+            watching, word, after_close = _read_fit(gw, st, log)
         finally:
             gw.lock.release()
         _send(st, hc, healthy=gw.j.healthy, watching=watching, word=word)
         if after_close and st.held_paged != gw.ny_date():
             st.held_paged = gw.ny_date()
             gw.page(OVERNIGHT_HOLD)
-    except Exception:  # noqa: BLE001, S110 — the ping must never be what stops the publish or the loop
-        pass
+    except Exception as e:  # noqa: BLE001 — the ping must never be what stops the publish or the loop
+        _told(st, log, e)
+
+
+def _told(st: _Fit, log: Callable[..., None], e: Exception) -> None:
+    name = type(e).__name__
+    if name not in st.told:
+        st.told.add(name)
+        with contextlib.suppress(Exception):
+            log("fit_ping_failed", error=name)
+
+
+def _read_fit(gw: Gateway, st: _Fit, log: Callable[..., None]) -> tuple[bool, str | None, bool]:
+    try:
+        return gw.fitness()
+    except Exception as e:  # noqa: BLE001 — a fit that cannot be read is not a fit one
+        _told(st, log, e)
+    try:
+        watching = gw.watching()
+    except Exception:  # noqa: BLE001 — not even that: armed or holding cannot be ruled out
+        watching = True
+    return watching, "FIT_UNREADABLE" if watching else None, False
 
 
 def _send(st: _Fit, hc: Any, *, healthy: bool, watching: bool, word: str | None) -> None:
     if not watching:
-        st.bad = 0
+        st.reset()
         if hc is not None and healthy:
             hc.ping_async(HC_SLUG)  # off-host: silence pages within 2 minutes (#636)
         return
-    if word is None:
-        st.bad = 0
-        if hc is not None:
+    st.recent = [*st.recent, word is not None][-FIT_WINDOW:]
+    if not st.failing and sum(st.recent) >= FIT_FAIL_TICKS:
+        st.failing, st.clear = True, 0
+    if not st.failing:
+        if word is None and hc is not None:
             hc.ping_async(HC_SLUG)
         return
-    st.bad += 1
-    if hc is not None and st.bad >= FIT_FAIL_TICKS:
-        hc.ping_async(HC_SLUG, "fail", word)
+    if word is not None:
+        st.last, st.clear = word, 0
+    else:
+        st.clear += 1
+        if st.clear >= FIT_CLEAR_TICKS:
+            st.reset()
+            if hc is not None:
+                hc.ping_async(HC_SLUG)  # resolves the check
+            return
+    if hc is not None:
+        hc.ping_async(HC_SLUG, "fail", st.last)

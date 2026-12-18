@@ -380,6 +380,7 @@ def test_o2_the_serve_loop_s_first_tick_starts_the_watcher_and_an_event_is_publi
 ) -> None:
     """Through `serve_loop` and `minute_tick`, as `main` wires them: the loop's clock never reaches a second tick."""
     r = Rig(tmp_path)
+    r.gw.pager_check = lambda: None  # a pager, as runtime.build wires one (none at all fails the ping, B1)
     r.arm()
     api, hc = Api(), _Ping()
     pub = jobs.event_publisher(r.gw, api, "t")

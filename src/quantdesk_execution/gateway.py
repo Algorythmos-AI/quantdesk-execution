@@ -456,29 +456,46 @@ class Gateway:
         return self._within(self._view_at, SNAPSHOT_MAX_AGE_S)
 
     # ---- B1: fit to manage positions (the off-host ping, `jobs.minute_tick`) --------------------------------------
-    def fitness(self) -> tuple[bool, str | None, bool]:
-        """B1: (watching, the first failing word in FIT_WORDS order or None, holding after today's close). Watching is
-        armed, or holding a position. Read from memory and the latch files only: no broker call, no lease-store read,
-        and nothing is changed (no latch, no disarm, no `entries_off`, no page). Off hours (`_off_hours`) a disarmed
-        holder needs the journal, the lease and the broker view only, and nobody needs per-position protection (the
-        day stop lapses at the close)."""
+    def watching(self) -> bool:
+        """B1: armed, or holding anything (`_holding`). Reads nothing but memory: no calendar or close-time code, so
+        a flat, disarmed gateway is told apart before any of that can fail."""
         with self.lock:
-            holding = any(t.held > 0 for t in self.oms.active())
+            return self.armed() or self._holding()
+
+    def _holding(self) -> bool:
+        """A trade of ours holds shares or contracts, the last broker view has a position of any size (ours or not,
+        a delivered one too), or reconcile has confirmed a position finding (UNKNOWN_POSITION, POSITION_SHORTFALL,
+        SHORT_POSITION)."""
+        return (
+            any(t.held > 0 for t in self.oms.active())
+            or any(p.qty != 0 for p in self.positions.values())
+            or any(c in POSITION_FINDINGS for c in self.reconcile_codes)
+        )
+
+    def fitness(self) -> tuple[bool, str | None, bool]:
+        """B1: (watching, the first failing reason word or None, holding after today's close). Not watching (disarmed
+        and flat) is decided first and answers (False, None, False). Read from memory and the latch files only: no
+        broker call, no lease-store read, and nothing is changed (no latch, no disarm, no `entries_off`, no page)."""
+        with self.lock:
+            if not self.watching():
+                return False, None, False
             close = self._close_at()
-            after_close = holding and close is not None and self.now() >= close
-            if not self.armed() and not holding:
-                return False, None, after_close
+            after_close = self._holding() and close is not None and self.now() >= close
             return True, self._fit_word(off=self._off_hours()), after_close
 
     def _fit_word(self, *, off: bool) -> str | None:
+        """The reason words in their fixed order (docs/kill-states.md). Off hours (`_off_hours`), armed or holding,
+        only the first four are asked: journal, lease, broker view, and reconcile's position findings."""
         if not self.j.healthy:
             return "JOURNAL_FAILURE"
         if not self.lease.held():
             return "LEASE_NOT_HELD"
         if not self._snapshot_usable():
             return "BROKER_VIEW_STALE"
-        if off and not self.armed():
-            return None  # a disarmed holder off hours: journal, lease and view only
+        if any(c in POSITION_FINDINGS for c in self.reconcile_codes):
+            return "RECONCILE_MISMATCH"
+        if off:
+            return None  # off hours: journal, lease, view and reconcile only
         if not self._clock_fresh():
             return "BROKER_CLOCK_STALE"
         if not self._calendar_ok():
@@ -488,13 +505,13 @@ class Gateway:
         latched = self.latches.active(self.ny_date())
         if "unprotected" in latched or "unprotected:unreadable" in latched:
             return "UNPROTECTED_LATCH"
-        if not off and self._held_unprotected():
+        if self._held_unprotected():
             return "POSITION_UNPROTECTED"
         if "ENTITLEMENT_LOST" in self.entries_off:
             return "ENTITLEMENT_LOST"
-        if "PAGE_LOST" in self.entries_off:
+        if "PAGE_LOST" in self.entries_off:  # set by the entry gate here; held and read every poll with W2 (#39)
             return "PAGE_LOST"
-        if "PAGER_UNAVAILABLE" in self.entries_off:  # fix/page-lost-latch (W3): no pager at all
+        if self.pager_check is None or "PAGER_UNAVAILABLE" in self.entries_off:  # no pager (runtime.build), W3
             return "PAGER_UNAVAILABLE"
         return None
 

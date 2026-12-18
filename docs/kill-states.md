@@ -96,24 +96,35 @@ the backstop; the manual fallback is the Alpaca app runbook (quantdesk-infra).
 alive. Each tick the gateway works out, from memory and the latch files only (no broker call, no lease-store read),
 whether it is fit:
 
+- Watching is armed, or holding: a trade of ours holds a position, the last broker view has a position of any size
+  (one the OMS does not know, a delivered one), or reconcile has confirmed a position finding (`UNKNOWN_POSITION`,
+  `POSITION_SHORTFALL`, `SHORT_POSITION`). This is decided first, from memory, before any calendar or close-time code.
 - Not watching (disarmed and flat, e.g. a weekend): a success ping while the journal is healthy, else nothing, as
-  before. A quiet weekend never pages.
-- Watching (armed, or holding a position): fit when every condition below holds. The first that fails, in this fixed
-  order, is the reason word: `JOURNAL_FAILURE` (journal healthy), `LEASE_NOT_HELD` (the lease as last renewed),
-  `BROKER_VIEW_STALE` (account view at most 30 s old, `SNAPSHOT_MAX_AGE_S`, not the 10 s entry limit),
-  `BROKER_CLOCK_STALE` (good broker clock read at most 90 s ago), `CALENDAR_NOT_COVERED` (a calendar covers today and
-  the clock does not contradict it), `TRADE_STREAM_DOWN` (the trade stream up, or down for under 300 s,
-  `STREAM_DOWN_PAGE_S`), `UNPROTECTED_LATCH` (the unprotected latch, or its file unreadable),
-  `POSITION_UNPROTECTED` (every held position `protected_at_broker`, or inside its 2-poll unprotected latch: counted
-  fewer than 2 fresh polls with no stop working, or left out by the latch while an exit, a held-back stop, a flatten
-  or a rate-limited stop send is under way), `ENTITLEMENT_LOST`, `PAGE_LOST`, `PAGER_UNAVAILABLE` (none of them in
-  `entries_off`). A fit that cannot be worked out is `FIT_UNREADABLE`.
-- Outside the regular session (proven: today's close has passed, or a calendar whose days can be trusted gives no
-  session today or one not open yet; a day that cannot be told gets the full rule): a disarmed holder needs only the
-  journal, the lease and the broker view; an armed gateway needs everything but per-position protection (a day stop
-  lapses at the close). A position still held after today's close is paged once a New York day as `OVERNIGHT_HOLD`
-  at priority 4, and never fails the check.
-- Fit: a success ping. Unfit for 2 ticks in a row: `/fail` with the reason word as the body (core's client sends it as
-  `host execution <WORD>`), on every tick until fit; the next success resolves the check. One unfit tick sends nothing
-  (healthchecks.io's grace covers it). A gateway lock busy for over 5 s sends nothing that tick.
+  before. A quiet weekend never pages, even if the fit itself cannot be worked out.
+- Watching: fit when every condition below holds. The first that fails, in this fixed order, is the reason word:
+  `JOURNAL_FAILURE` (journal healthy), `LEASE_NOT_HELD` (the lease as last renewed), `BROKER_VIEW_STALE` (account
+  view at most 30 s old, `SNAPSHOT_MAX_AGE_S`, not the 10 s entry limit), `RECONCILE_MISMATCH` (a confirmed position
+  finding: placed right after the view because it is only known from a fresh view, and before everything else because
+  a position nobody accounts for matters at every hour), `BROKER_CLOCK_STALE` (a good broker clock read at most 90 s
+  ago, `_clock_fresh` as entries use it, unchanged here), `CALENDAR_NOT_COVERED`, `TRADE_STREAM_DOWN` (up, or down
+  for under 300 s, `STREAM_DOWN_PAGE_S`; a down time that reads as ahead of the clock is not fit),
+  `UNPROTECTED_LATCH` (the latch, or its file unreadable), `POSITION_UNPROTECTED` (every held position
+  `protected_at_broker`, or inside its 2-poll unprotected latch: counted fewer than 2 fresh polls with no stop working,
+  or left out by the latch while it is not open, its stop send was rate-limited, a flatten runs, an exit order works,
+  or its stop is held back for an exit until `exit_hold_until`), `ENTITLEMENT_LOST`, `PAGE_LOST` (in `entries_off`; on
+  this branch only the entry gate sets it, so the word goes out once an entry was refused for it; with
+  fix/page-lost-latch, #39, it is held and set at every poll), `PAGER_UNAVAILABLE` (no pager check wired, as
+  `runtime.build` leaves it when the pager cannot be built, or the code in `entries_off`, #39). A fit that cannot be
+  worked out is `FIT_UNREADABLE`.
+- Outside the regular session (proven: today's close has passed, at the close itself included, or a calendar whose
+  days can be trusted gives no session today or one not open yet; a day that cannot be told gets the full rule):
+  armed or holding needs only the journal, the lease, the broker view and reconcile. Entries are refused outside the
+  session (`MARKET_CLOSED`), and a day stop lapses at the close, so a weekend arming never pages. A position still
+  held after today's close is paged once a New York day as `OVERNIGHT_HOLD` at priority 4 (kept in memory: a restart
+  the same day pages it again), and never fails the check.
+- Fit and not failing: a success ping. Failing starts once 2 of the last 3 ticks were unfit (one unfit tick alone sends
+  nothing; a gateway that flaps fails), and sends `/fail` every tick with the tick's word, or the last word on a fit
+  tick, until 2 fit ticks in a row: then a success ping resolves the check. The body is the word only (core's client
+  sends it as `host execution <WORD>`). A gateway lock busy for over 5 s sends nothing that tick. A fault in the ping is
+  logged once per exception class (`fit_ping_failed`, the class name only) and never stops the publish.
 - The ping only reports. It never disarms, flattens, cancels, or changes a latch or `entries_off`.
