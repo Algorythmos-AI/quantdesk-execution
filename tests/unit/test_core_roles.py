@@ -278,7 +278,7 @@ def test_a_restarted_gateway_takes_no_entry_until_it_has_claimed_and_raised_its_
     seen: list[list[str]] = []
 
     def raised() -> bool:
-        r.clock.sleep(0.5)
+        r.clock.sleep(0.1)  # the 2 s settle spans 20 polls, each at least 10 ms apart in real time
         r.gw.poll()
         seen.append(_refused(r, 100 + len(seen)))  # never accepted, at any poll on the way
         return "PAGE_LOST" in r.gw.entries_off
@@ -333,6 +333,8 @@ def test_the_predecessor_hold_never_holds_an_exit_a_stop_or_a_flatten(tmp_path: 
     r.b.fill(t.entry_cid, "20.00")
     r.gw.poll()
     assert t.state == "open" and t.stop_broker_id != ""  # protected: its stop rests at the broker
+    watching, word, _ = r.gw.fitness()
+    assert watching and word is None  # the fit-to-manage ping stays fit
     assert r.submit(r.intent("exit", qty=5, limit=19.9, stop=None, reason="OUT")).status == "accepted"
     r.kill(3)
     r.gw.poll()
@@ -349,6 +351,15 @@ def test_a_fault_reading_the_markers_holds_entries(tmp_path: Path) -> None:
     r.gw.unclaimed_pages = broken
     r.gw.poll()
     assert HOLD in _refused(r, 1)
+
+
+def test_runtime_build_wires_the_predecessor_hold_into_the_gateway() -> None:
+    """The serving gateway gets the hold's reader from its own Pages, as it gets its pager check."""
+    tree = ast.parse(inspect.getsource(runtime.build))
+    calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and getattr(n.func, "id", None) == "Gateway"]
+    assert len(calls) == 1
+    kw = {k.arg: ast.unparse(k.value) for k in calls[0].keywords}
+    assert kw.get("unclaimed_pages") == "pages.unclaimed_foreign" and kw.get("pager_check") == "pages.check"
 
 
 # ---- the windows the hold relies on stay closed (audit of #43, item 3) ------------------------------------------

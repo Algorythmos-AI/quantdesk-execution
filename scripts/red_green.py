@@ -9652,8 +9652,8 @@ BREAKS += [
         "jobs.py",
         "a verdict that cannot be removed is probed past",
         (
-            '        log("pager_check_unremovable", error=e.__class__.__name__)\n        return FAILED\n',
-            '        log("pager_check_unremovable", error=e.__class__.__name__)\n',
+            '            durable_write(path, verdict(dict.fromkeys(PAGER_CHANNELS, "unreachable")))\n        return FAILED\n',
+            '            durable_write(path, verdict(dict.fromkeys(PAGER_CHANNELS, "unreachable")))\n',
         ),
     ),
     b(
@@ -9951,6 +9951,24 @@ BREAKS += [
         (
             'CHECK_SQL: Final = "SELECT',
             'RELEASE_SQL: Final = "DELETE FROM qd_execution_lease WHERE holder = %(holder)s"\nCHECK_SQL: Final = "SELECT',
+        ),
+    ),
+    b(
+        "PH",
+        f"{CR}::test_runtime_build_wires_the_predecessor_hold_into_the_gateway",
+        "runtime.py",
+        "the serving gateway is built without the hold",
+        ("        unclaimed_pages=pages.unclaimed_foreign,\n", ""),
+    ),
+    b(
+        "PH",
+        f"{CR}::test_the_predecessor_hold_never_holds_an_exit_a_stop_or_a_flatten",
+        "gateway.py",
+        "the hold turns the fit-to-manage ping unfit",
+        (
+            '        if "PAGE_LOST" in self.entries_off:  # set by the entry gate here',
+            "        if PREDECESSOR_HOLD in self.entries_off:\n            return PREDECESSOR_HOLD\n"
+            '        if "PAGE_LOST" in self.entries_off:  # set by the entry gate here',
         ),
     ),
 ]
