@@ -308,13 +308,22 @@ class Gateway:
         self.intents: dict[str, dict[str, Any]] = {}
         self.results: dict[str, Result] = {}  # every answered intent: re-posts get the same answer (review A)
         self._close_seq = 0
+        self.dne_left: list[str] = []  # the expiring contracts the last sweep did not instruct (refused, or no time)
         self.cash_flows = Decimal(0)
         self.controls = controls
         self.pager_check = pager_check  # None is no pager: entries off (PAGER_UNAVAILABLE, W3), never "no check"
         # a predecessor's unsent priority-5 pages on this pager's root (runtime.Pages.unclaimed_foreign): entries held
         self.predecessor = predecessor
         self._foreign_seen: set[str] = set()
-        self._foreign_gone_seq: int | None = None  # the sweep count when a foreign marker was last seen gone
+        # the sweep count when a foreign marker was last seen gone. At the start, as if one had just gone: the pager's
+        # first sweep may claim (rename) a predecessor's marker before the markers are read here, so entries wait for
+        # one full sweep that began after the start (about a second) and a pager check after it
+        self._foreign_gone_seq: int | None = None
+        if predecessor is not None:
+            try:
+                self._foreign_gone_seq = predecessor.sweep_seq()
+            except Exception:  # noqa: BLE001 — no count: wait for the first sweep there is
+                self._foreign_gone_seq = 0
         self._held_since: float | None = None
         # R1 (A9): the channels this process's own pager was built with (core's `Alerts.channels_configured`); an
         # arming needs every one of PAGER_CHANNELS here too, not only in the 09:05 check's file
@@ -1649,7 +1658,7 @@ class Gateway:
         except OSError:
             return False
 
-    def dne_sweep(self, by_date: bool = False) -> list[str] | None:
+    def dne_sweep(self, by_date: bool = False, in_time: Callable[[], bool] | None = None) -> list[str] | None:
         """Do-not-exercise on every option still held that expires today (H8). Returns the contracts instructed
         today, or None for a failed try (F3: the caller tries again, bounded, then pages DNE_SWEEP_FAILED): the
         positions could not be read, or an instruction was refused. A contract already instructed today is not
@@ -1673,12 +1682,16 @@ class Gateway:
             for contract in due:
                 if contract in told:
                     continue
+                if in_time is not None and not in_time():  # the caller's time is up: what is left is reported
+                    self.dne_left = [c for c in due if c not in told]
+                    return None
                 try:
                     self.b.do_not_exercise(contract)
                     told.add(contract)
                 except Exception:  # noqa: BLE001 — one refusal must not stop the others; it is paged
                     refused = True
                     self._page_once("DNE_REFUSED")
+            self.dne_left = [c for c in due if c not in told]
             return None if refused else due  # a refusal is a failed try: tried again, then DNE_SWEEP_FAILED
 
     # ---- intents -------------------------------------------------------------------------------------------------

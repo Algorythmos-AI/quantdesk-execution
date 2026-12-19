@@ -111,7 +111,10 @@ once, before the sell (the 14:55 sweep is the backstop).
 **Expiry day (options).** Times are measured back from the session close: no openings at close−90 min, flat at
 close−75, do-not-exercise at close−65. A 16:00 close gives 14:30, 14:45, 14:55; a 13:00 half day gives 11:30, 11:45,
 11:55. A failed positions read in the DNE sweep is tried again for 2 minutes (the gateway on every poll, the backstop
-job 5 times with backoff); then `DNE_SWEEP_FAILED` is paged and the owner sends the DNE in the broker's app (F3).
+job 5 times with backoff); then `DNE_SWEEP_FAILED` is paged and the owner sends the DNE in the broker's app (F3). The job keeps a budget (its 600 s timeout less a reserve for one broker call in flight, the page, its close and
+its start): once it is spent no retry starts and no further instruction is sent, and `DNE_SWEEP_FAILED` is paged with
+the contracts still to instruct in the job's `dne_sweep_failed` log line, so the page goes out before the job is
+killed however many contracts expire.
 
 A trade is found by `(engine, symbol)` for stocks and `(engine, occ)` for options; `NO_TRADE` when there is none.
 

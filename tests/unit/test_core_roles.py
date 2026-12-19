@@ -411,6 +411,32 @@ def test_the_hold_ends_only_after_a_sweep_that_began_once_the_marker_went_and_he
     assert "PAGE_LOST" in _refused(r, 2)
 
 
+def test_a_gateway_takes_no_entry_before_its_first_full_sweep_even_with_no_marker_left(tmp_path: Path) -> None:
+    """The first sweep can claim (rename) a predecessor's marker over 120 s old before the gateway reads the markers,
+    so the gateway may find none while that claim's loss is not recorded yet. It starts held, and takes entries only
+    after a sweep that started after its start has finished and the pager has been checked again."""
+    r = Rig(tmp_path)
+    pred = Predecessor()  # no marker left: the first sweep is already renaming it...
+    pred.started = 1  # ...inside a sweep that began before the gateway started
+    r.predecessor = pred
+    r.restart()
+    r.arm()
+    assert HOLD in _refused(r, 1)
+    pred.done = 1  # that sweep ends: it began before the start, so it proves nothing about what it claimed after
+    r.gw.poll()
+    assert HOLD in _refused(r, 2)
+    pending: list[PageLostError] = []
+
+    def check() -> None:
+        if pending:
+            raise pending.pop()
+
+    r.gw.pager_check = check
+    pred.on_read = lambda: pending.append(PageLostError())  # the next full sweep: the claim's loss is handed over
+    r.gw.poll()
+    assert HOLD not in r.gw.entries_off and "PAGE_LOST" in _refused(r, 3)
+
+
 def test_a_hold_that_outlasts_every_claim_is_paged_urgent(tmp_path: Path) -> None:
     """Markers that cannot be read keep entries held; past PREDECESSOR_PAGE_AFTER_S the owner is paged (URGENT), so
     entries are never off in silence."""
