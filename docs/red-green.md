@@ -1112,6 +1112,13 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | A9 | `test_page_lost_clears_by_check_on_a_sub_second_clock` | the loss is written to the second while memory keeps microseconds (`gateway.py`) | yes | yes |
 | A9 | `test_a_second_loss_that_could_not_be_written_is_not_ended_by_a_check_between` | a later loss held only in memory is measured against the file's earlier one (`gateway.py`) | yes | yes |
 | A9 | `test_a_check_stamped_ahead_of_the_gateway_clock_never_ends_a_loss` | a check stamped ahead of the clock ends a loss (`gateway.py`) | yes | yes |
+| R37 | `test_r37_every_option_sell_goes_out_as_sell_to_close` | option orders go out without a position intent (`broker/alpaca.py`) | yes | yes |
+| R37 | `test_r37_every_option_sell_goes_out_as_sell_to_close` | an option sell goes out as an opening (`types.py`) | yes | yes |
+| R37 | `test_r37_an_option_buy_goes_out_as_buy_to_open` | an option buy goes out without its intent (`types.py`) | yes | yes |
+| R37 | `test_r37_a_stock_order_carries_no_position_intent` | stock orders carry an option's intent (`types.py`) | yes | yes |
+| R37 | `test_r37_the_gateway_s_option_entry_stop_and_flatten_all_say_open_or_close` | option orders go out without a position intent (through the gateway) (`broker/alpaca.py`) | yes | yes |
+| R37 | `test_r37_a_protective_stop_refused_over_its_intent_is_paged_urgent_and_the_contract_closed` | giving up on a refused stop is not paged (`oms/manager.py`) | yes | yes |
+| R37 | `test_r37_exit_sells_refused_over_their_intent_are_journaled_paged_urgent_and_the_stop_kept` | repeated refused sells are not paged (`oms/manager.py`) | yes | yes |
 | A9 | `test_every_alerts_the_execution_builds_names_its_role` | the gateway's and the jobs' Pager are built with no role (core 0.3.0: anyone claims at 60 s) (`runtime.py`) | yes | yes |
 | A9 | `test_every_alerts_the_execution_builds_names_its_role` | a job's Pager is built under the gateway's role (`runtime.py`) | yes | yes |
 | A9 | `test_every_alerts_the_execution_builds_names_its_role` | the 09:05 pager check's Alerts is built with no role (`runtime.py`) | yes | yes |
@@ -1135,6 +1142,9 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | PH | `test_the_hold_ends_once_the_predecessor_s_page_is_delivered` | no sweep is ever counted as finished (`runtime.py`) | yes | yes |
 | PH | `test_pages_counts_the_real_pager_s_finished_sweeps` | the pager's sweeps are not counted (`runtime.py`) | yes | yes |
 | PH | `test_a_hold_that_outlasts_every_claim_is_paged_urgent` | a hold past every claim is silent (`gateway.py`) | yes | yes |
+| R37 | `test_r37_every_option_sell_refused_leaves_a_bare_position_paged_urgent_twice` | refused sells (the give-up's flatten included) are not counted (`oms/manager.py`) | yes | yes |
+| R37 | `test_r37_every_option_sell_refused_leaves_a_bare_position_paged_urgent_twice` | a given-up protection is not paged (`oms/manager.py`) | yes | yes |
+| R37 | `test_r37_every_sent_record_journals_the_intent_the_broker_was_sent` | the sent record does not say the intent sent (`outbox/store.py`) | yes | yes |
 | PH | `test_a_gateway_takes_no_entry_before_its_first_full_sweep_even_with_no_marker_left` | a gateway takes entries at its start before a sweep has run (`gateway.py`) | yes | yes |
 | JT | `test_expiry_sweep_pages_before_its_timeout_however_many_contracts_expire[one-try-overruns]` | a sweep sends every instruction whatever the time left (`gateway.py`) | yes | yes |
 | JT | `test_expiry_sweep_pages_before_its_timeout_however_many_contracts_expire[retries-overrun]` | a retry starts with no time left for it (`jobs.py`) | yes | yes |
