@@ -335,6 +335,7 @@ class Predecessor:
     def __init__(self, *ids: str) -> None:
         self.ids, self.started, self.done = list(ids), 0, 0
         self.broken = False
+        self.on_read: Callable[[], None] | None = None
 
     def unclaimed_foreign(self) -> list[str]:
         if self.broken:
@@ -345,6 +346,10 @@ class Predecessor:
         return self.started
 
     def swept_since(self, seq: int) -> bool:
+        if self.on_read is not None:  # a sweep that finishes inside this poll, after the poll's own pager check
+            self.on_read, hook = None, self.on_read
+            self.sweep()
+            hook()
         return self.done > seq
 
     def sweep(self) -> None:
@@ -392,11 +397,14 @@ def test_the_hold_ends_only_after_a_sweep_that_began_once_the_marker_went_and_he
         r.gw.poll()
         assert HOLD in _refused(r, 1)
 
-    def lost() -> None:
-        raise PageLostError
+    pending: list[PageLostError] = []
 
-    r.gw.pager_check = lost
-    pred.sweep()  # its claim raised PageLostError, which the next check hands over
+    def check() -> None:
+        if pending:
+            raise pending.pop()
+
+    r.gw.pager_check = check
+    pred.on_read = lambda: pending.append(PageLostError())  # the sweep that claims it ends mid-poll
     r.gw.poll()
     assert HOLD not in r.gw.entries_off and "PAGE_LOST" in r.gw.entries_off
     assert "PAGE_LOST" in _refused(r, 2)
