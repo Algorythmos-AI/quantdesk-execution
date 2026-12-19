@@ -837,6 +837,8 @@ class Gateway:
             own.append("RECONCILE_UNCLEAN")
         if any(c not in self.pager_channels for c in PAGER_CHANNELS):  # R1: this process's own pager lacks one
             own.append("PAGER_UNVERIFIED")
+        if not self._calendar_fresh():
+            own.append("CALENDAR_STALE")
         common = self.common_arm_codes(account, calendar_covered=self._calendar_ok())
         late = [c for c in common if c in ARM_CODES_LAST]  # the order the refusals were always listed in
         codes = arming_violations(rec, self.now(), account.account_number, Environment.LIVE, self.policy)
@@ -1075,6 +1077,13 @@ class Gateway:
         """A calendar is held, it covers today, the broker clock does not contradict what it says about today, and
         it has not dropped a session an earlier calendar gave for today."""
         return self._covers_today() and not self._clock_contradicts() and not self._session_withdrawn()
+
+    def _calendar_fresh(self) -> bool:
+        """A calendar is held and was fetched on today's New York day. Not fresh: none was ever fetched (a start whose
+        fetches have all failed), or today's daily fetch (P-CAL 4) failed and yesterday's is kept. Read only at arming
+        (CALENDAR_STALE, `pre_arm_codes`) and by the 09:20 check through serve's health (`calendar_fresh`): a session
+        already armed, entries, exits, protection and the fit-to-manage ping go on with the kept calendar."""
+        return self.calendar is not None and self._calendar_day == self.ny_date()
 
     def _days_ok(self) -> bool:
         """The held calendar can say which days are sessions: it covers today and the clock has not shown a session
@@ -2555,6 +2564,7 @@ class Gateway:
                 ("lease", self.lease.held(), "LEASE_NOT_HELD"),  # no store read under the lock (O2 review)
                 ("stream", self.stream_healthy, "STREAM_DOWN_POLLING"),
                 ("calendar", self._calendar_ok(), "CALENDAR_NOT_COVERED"),
+                ("calendar_fresh", self._calendar_fresh(), "CALENDAR_STALE"),  # arming and 09:20 only (see there)
                 ("broker_clock", self._clock_fresh(), "BROKER_CLOCK_STALE"),
                 # W2/W3: no entry while a page may not reach the owner (PAGER_UNAVAILABLE named first when both hold)
                 ("pager", not self.entries_off & set(PAGER_CODES), _pager_code(self.entries_off)),

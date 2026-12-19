@@ -97,6 +97,25 @@ the health document (status `degraded`).
 holds are managed as before. It is not written to disk: a restart with a working pager starts with entries on (unless
 `PAGE_LOST` is held).
 
+**No arming on a calendar not fetched today (`CALENDAR_STALE`).** P-CAL 4 fetches the calendar again on the first
+poll of each New York day; a failed fetch keeps the held one, which goes on answering for the dates it covers
+(`CALENDAR_REFETCH_FAILED` is paged). A new arming, and the restore of an accepted one after a restart, are refused
+`CALENDAR_STALE` while the held calendar was not fetched on today's New York day or none was ever fetched (a
+restarted gateway holds none until a fetch succeeds); a failed or unreadable read is never fresh. The 09:20
+arm-window check fetches its own calendar, so it reads serve's age from serve's health (`calendar_fresh`, code
+`CALENDAR_STALE`); a document without that check is reported as failing. That health check reads `degraded` while it
+holds, so the desk is never shown all clear on a kept calendar. Nothing else reads it: a session already armed is
+not re-judged or disarmed, entries, exits, stops and flattens go on with the kept calendar exactly as P-CAL 4 says,
+and the fit-to-manage ping has no word for it
+(`test_calstale_a_failed_refetch_after_arming_never_disarms_or_holds_entries_exits_or_the_fit_ping`). With a calendar
+held, the daily fetch comes after the poll's protective work and after the arming is read, so a record refused for
+it is accepted on the poll after a fetch succeeds. In particular, an arming record that first lands on the first poll
+after New York midnight is refused `CALENDAR_STALE` once (an `ARM_REFUSED` page) and goes through on the next poll,
+1 to 5 s later, when that day's fetch succeeded; an arming accepted before midnight is never re-judged. A health
+document taken between midnight and that poll's fetch (a few seconds) reads `calendar_fresh` degraded; one taken after
+a failed fetch reads degraded until a fetch succeeds. What the owner does about a `CALENDAR_STALE` at 09:20:
+`docs/runbooks/arming-refusals.md`.
+
 **No arming without this morning's pager check (`PAGER_UNVERIFIED`, A9, decision 3).** The `pager-check` job (09:05
 New York, Monday to Friday, `jobs.pager_check`) sends one quiet test per channel through core's `Alerts.probe()`:
 Telegram silent, Pushover `users/validate.json` then a priority -1 message. It never pages at priority 4 or 5

@@ -1112,6 +1112,15 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | A9 | `test_page_lost_clears_by_check_on_a_sub_second_clock` | the loss is written to the second while memory keeps microseconds (`gateway.py`) | yes | yes |
 | A9 | `test_a_second_loss_that_could_not_be_written_is_not_ended_by_a_check_between` | a later loss held only in memory is measured against the file's earlier one (`gateway.py`) | yes | yes |
 | A9 | `test_a_check_stamped_ahead_of_the_gateway_clock_never_ends_a_loss` | a check stamped ahead of the clock ends a loss (`gateway.py`) | yes | yes |
+| CS | `test_calstale_an_arming_on_a_calendar_not_fetched_today_is_refused` | an arming ignores the calendar's age (`gateway.py`) | yes | yes |
+| CS | `test_calstale_a_gateway_that_never_fetched_a_calendar_cannot_be_armed` | an arming ignores the calendar's age (none ever fetched) (`gateway.py`) | yes | yes |
+| CS | `test_calstale_a_restarted_gateway_fetches_before_its_arming_is_restored` | a restore after a restart ignores the calendar's age (`gateway.py`) | yes | yes |
+| CS | `test_calstale_an_arming_on_a_calendar_not_fetched_today_is_refused` | a kept calendar counts as fetched today (`gateway.py`) | yes | yes |
+| CS | `test_calstale_health_reports_the_calendar_fresh_only_when_fetched_today` | health does not report the calendar's age (`gateway.py`) | yes | yes |
+| CS | `test_calstale_the_0920_check_refuses_when_serve_holds_a_calendar_not_fetched_today` | the 09:20 check does not read serve's calendar age (`jobs.py`) | yes | yes |
+| CS | `test_calstale_the_0920_check_refuses_when_serves_health_lacks_the_check` | a check missing from serve's health passes (`jobs.py`) | yes | yes |
+| CS | `test_calstale_a_failed_refetch_after_arming_never_disarms_or_holds_entries_exits_or_the_fit_ping` | the fit-to-manage ping reads the calendar's age (`gateway.py`) | yes | yes |
+| CS | `test_calstale_a_failed_refetch_after_arming_never_disarms_or_holds_entries_exits_or_the_fit_ping` | a stale calendar turns entries off mid-session (`gateway.py`) | yes | yes |
 | R37 | `test_r37_every_option_sell_goes_out_as_sell_to_close` | option orders go out without a position intent (`broker/alpaca.py`) | yes | yes |
 | R37 | `test_r37_every_option_sell_goes_out_as_sell_to_close` | an option sell goes out as an opening (`types.py`) | yes | yes |
 | R37 | `test_r37_an_option_buy_goes_out_as_buy_to_open` | an option buy goes out without its intent (`types.py`) | yes | yes |

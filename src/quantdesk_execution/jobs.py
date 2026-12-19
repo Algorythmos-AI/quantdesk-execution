@@ -89,7 +89,12 @@ def readiness_codes(gw: Gateway) -> list[str]:
 
 # W1: serve's own checks that an arming applies too, by their health@1 name. The lease is not among them: its
 # liveness is read from the lease store and the journal, and a renewal that failed once at 09:19 must not page.
-SERVE_CHECKS: Final = {"reconcile": "RECONCILE_UNCLEAN", "calendar": "CALENDAR_NOT_COVERED"}
+# A check missing from serve's document is reported as failing: a document without it proves nothing.
+SERVE_CHECKS: Final = {
+    "reconcile": "RECONCILE_UNCLEAN",
+    "calendar": "CALENDAR_NOT_COVERED",
+    "calendar_fresh": "CALENDAR_STALE",
+}
 
 
 def _last_lease(records: list[dict[str, Any]]) -> dict[str, Any] | None:
@@ -132,8 +137,8 @@ def serve_codes(gw: Gateway) -> list[str]:
         writer = json.loads(lease_path.read_text(encoding="utf-8"))
         if (writer["holder"], writer["token"]) != (cur[0], cur[1]):
             return ["GATEWAY_NOT_RUNNING"]
-        checks = json.loads(path.read_text(encoding="utf-8"))["checks"]
-        return [code for c in checks if (code := SERVE_CHECKS.get(c["name"])) and c["status"] != "ok"]
+        status = {c["name"]: c["status"] for c in json.loads(path.read_text(encoding="utf-8"))["checks"]}
+        return [code for name, code in SERVE_CHECKS.items() if status.get(name) != "ok"]
     except Exception:  # noqa: BLE001 — the store, the journal or the health document unreadable: not running
         return ["GATEWAY_NOT_RUNNING"]
 

@@ -35,6 +35,7 @@ def b(item: str, test: str, file: str, what: str, *edits: tuple[str, str]) -> Br
 C, H, M, P = "unit/test_c_items.py", "unit/test_h_items.py", "unit/test_m_items.py", "unit/test_pr_rules.py"
 L = "unit/test_live_path_loopholes.py"
 PC = "unit/test_pager_check.py"
+CS = "unit/test_calendar_stale.py"
 PI = "unit/test_position_intent.py"
 CR = "unit/test_core_roles.py"
 JT = "unit/test_job_timeouts.py"
@@ -3701,7 +3702,7 @@ BREAKS += [
         "jobs.py",
         "serve's own checks are not reported",
         (
-            '        return [code for c in checks if (code := SERVE_CHECKS.get(c["name"])) and c["status"] != "ok"]',
+            '        return [code for name, code in SERVE_CHECKS.items() if status.get(name) != "ok"]',
             "        return []",
         ),
     ),
@@ -9804,6 +9805,79 @@ BREAKS += [
         "gateway.py",
         "a check stamped ahead of the clock ends a loss",
         ("return checked is not None and lost_at < checked <= now", "return checked is not None and checked > lost_at"),
+    ),
+    b(
+        "CS",
+        f"{CS}::test_calstale_an_arming_on_a_calendar_not_fetched_today_is_refused",
+        "gateway.py",
+        "an arming ignores the calendar's age",
+        ('        if not self._calendar_fresh():\n            own.append("CALENDAR_STALE")\n', ""),
+    ),
+    b(
+        "CS",
+        f"{CS}::test_calstale_a_gateway_that_never_fetched_a_calendar_cannot_be_armed",
+        "gateway.py",
+        "an arming ignores the calendar's age (none ever fetched)",
+        ('        if not self._calendar_fresh():\n            own.append("CALENDAR_STALE")\n', ""),
+    ),
+    b(
+        "CS",
+        f"{CS}::test_calstale_a_restarted_gateway_fetches_before_its_arming_is_restored",
+        "gateway.py",
+        "a restore after a restart ignores the calendar's age",
+        ('        if not self._calendar_fresh():\n            own.append("CALENDAR_STALE")\n', ""),
+    ),
+    b(
+        "CS",
+        f"{CS}::test_calstale_an_arming_on_a_calendar_not_fetched_today_is_refused",
+        "gateway.py",
+        "a kept calendar counts as fetched today",
+        (
+            "        return self.calendar is not None and self._calendar_day == self.ny_date()\n",
+            "        return self.calendar is not None\n",
+        ),
+    ),
+    b(
+        "CS",
+        f"{CS}::test_calstale_health_reports_the_calendar_fresh_only_when_fetched_today",
+        "gateway.py",
+        "health does not report the calendar's age",
+        ('                ("calendar_fresh", self._calendar_fresh(), "CALENDAR_STALE"),', ""),
+    ),
+    b(
+        "CS",
+        f"{CS}::test_calstale_the_0920_check_refuses_when_serve_holds_a_calendar_not_fetched_today",
+        "jobs.py",
+        "the 09:20 check does not read serve's calendar age",
+        ('    "calendar_fresh": "CALENDAR_STALE",\n', ""),
+    ),
+    b(
+        "CS",
+        f"{CS}::test_calstale_the_0920_check_refuses_when_serves_health_lacks_the_check",
+        "jobs.py",
+        "a check missing from serve's health passes",
+        ('if status.get(name) != "ok"]', 'if status.get(name, "ok") != "ok"]'),
+    ),
+    b(
+        "CS",
+        f"{CS}::test_calstale_a_failed_refetch_after_arming_never_disarms_or_holds_entries_exits_or_the_fit_ping",
+        "gateway.py",
+        "the fit-to-manage ping reads the calendar's age",
+        (
+            '        if not self._calendar_ok():\n            return "CALENDAR_NOT_COVERED"',
+            '        if not self._calendar_ok() or not self._calendar_fresh():\n            return "CALENDAR_NOT_COVERED"',
+        ),
+    ),
+    b(
+        "CS",
+        f"{CS}::test_calstale_a_failed_refetch_after_arming_never_disarms_or_holds_entries_exits_or_the_fit_ping",
+        "gateway.py",
+        "a stale calendar turns entries off mid-session",
+        (
+            "    def _calendar_step(self) -> None:\n        if not self._refresh_calendar():\n",
+            "    def _calendar_step(self) -> None:\n        if not self._refresh_calendar():\n"
+            '            self.entries_off.add("CALENDAR_STALE")\n',
+        ),
     ),
     b(
         "R37",
