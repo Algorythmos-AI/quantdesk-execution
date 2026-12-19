@@ -10096,7 +10096,10 @@ BREAKS += [
         f"{H4}::test_h4_a_broker_made_stop_leg_fill_is_journaled_under_its_trade",
         "outbox/store.py",
         "a child fill row carries no broker order",
-        ("                    raw=broker_raw(order) if filled else None,", "                    raw=None,"),
+        (
+            "                    raw=broker_raw(order) if filled or keep_order else None,",
+            "                    raw=None,",
+        ),
     ),
     b(
         "H4R",
