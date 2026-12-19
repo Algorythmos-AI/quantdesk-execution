@@ -1349,6 +1349,7 @@ in the `lease-db` CI job against Postgres 16 set up by quantdesk-infra's `compos
 - `test_d032_arming_env_must_equal_the_policys`
 - `test_d032_a_live_policy_refuses_a_paper_arming_record`
 - `test_d032_snapshot_carries_env`
+- `test_d032_the_paper_word_survives_cores_page_scrubber`
 - `test_d032_page_prefix_paper_only`
 - `test_d032_env_isolation`
 - `test_d032_startup_account_check_is_the_policys`

@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 from pydantic import SecretStr
-from quantdesk_core import contracts
+from quantdesk_core import contracts, sanitise
 from quantdesk_core.config import ConfigError, Environment, Host, base_url_for
 from quantdesk_core.errors import FailClosedError
 from quantdesk_core.safety import AccountPolicy
@@ -150,6 +150,12 @@ class _Recording:
         self.texts.append(message)
 
 
+def test_d032_the_paper_word_survives_cores_page_scrubber() -> None:
+    for env in Environment:
+        text = runtime.page_text(env, "execution: kill_engaged")
+        assert sanitise.scrub(text) == text
+
+
 @pytest.mark.parametrize(("env", "want"), [(Environment.PAPER, "PAPER: "), (Environment.LIVE, "")])
 def test_d032_page_prefix_paper_only(env: Environment, want: str) -> None:
     """Every page of serve and of a job (both go through `Pages`) starts with `PAPER: ` on the paper account, and a
@@ -237,6 +243,10 @@ def test_d032_f5_not_relaxed_on_paper(tmp_path: Path, field: str, value: object)
 # ---- a malformed policy is a refusal to start (exit 3), never a crash ----------------------------------------------
 MALFORMED = {
     "missing": None,
+    "duplicate_key": '{"env": "paper", "env": "live", "allow": {"desk-main": "PA0000000042"}, "deny": ["PA3VG00001"]}',
+    "duplicate_allow_ref": '{"env": "paper", "allow": {"desk-main": "PA0000000042", "desk-main": "PA0000000043"}, '
+    '"deny": ["PA3VG00001"]}',
+    "non_ascii_number": json.dumps({"env": "paper", "allow": {"desk-main": "PA00000000\u0664\u0662"}, "deny": [LAB]}),
     "not_json": "{",
     "not_an_object": "[]",
     "no_env": json.dumps({"allow": {"desk-main": PAPER_NUMBER}, "deny": [LAB]}),
