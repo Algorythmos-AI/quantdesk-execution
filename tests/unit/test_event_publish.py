@@ -18,6 +18,7 @@ import pytest
 from pydantic import SecretStr
 from quantdesk_core import ledger
 from quantdesk_core.alerts import Alerts, Pager
+from quantdesk_core.config import Environment
 from quantdesk_core.ids import canonical_json
 from quantdesk_core.publish import KEY_HEADER, SIG_HEADER, TS_HEADER, sign
 from quantdesk_core.telegram import TelegramTarget
@@ -976,7 +977,7 @@ def test_o2_the_feed_pages_go_out_at_four_between_the_warnings_and_every_other_p
             fired.append((message, priority))
 
     for code in [*sorted(FEED_PAGES), "STOP_MISSING", "DNE_SWEEP_FAILED", "STOP_UNDERSIZED_T2"]:
-        runtime.fire(P(), "k", code)  # type: ignore[arg-type]
+        runtime.fire(P(), "k", code, Environment.LIVE)  # type: ignore[arg-type]
     assert [p for _, p in fired] == [4, 4, 4, 4, 4, 4, 5, 5, 3] and page_priority("ORDER_EVENTS_CONFLICT") == 4
     assert (
         len(FEED_PAGES) == 6
@@ -1358,7 +1359,7 @@ def test_o2_a_lost_page_still_turns_entries_off_when_another_page_was_fired_afte
 ) -> None:
     pager = Pager(_losing_alerts(tmp_path / "alerts"))
     lines: list[tuple[str, dict[str, Any]]] = []
-    pages = runtime.Pages(pager, lambda code: code, lambda e, **f: lines.append((e, f)))
+    pages = runtime.Pages(pager, lambda code: code, lambda e, **f: lines.append((e, f)), Environment.LIVE)
     r = Rig(tmp_path)
     r.arm()
     r.gw.pager_check = pages.check
@@ -1381,7 +1382,7 @@ def test_o2_a_lost_page_still_turns_entries_off_when_another_page_was_fired_afte
 
 def test_o2_pages_without_a_pager_only_log_and_with_one_fire_and_resolve_under_the_page_s_key() -> None:
     lines: list[tuple[str, dict[str, Any]]] = []
-    none = runtime.Pages(None, lambda code: "k-" + code, lambda e, **f: lines.append((e, f)))
+    none = runtime.Pages(None, lambda code: "k-" + code, lambda e, **f: lines.append((e, f)), Environment.LIVE)
     none.page("STOP_MISSING")
     none.resolve("STOP_MISSING")
     with pytest.raises(PagerUnavailable):  # W3: no pager is no entries, never "nothing lost"
@@ -1399,7 +1400,7 @@ def test_o2_pages_without_a_pager_only_log_and_with_one_fire_and_resolve_under_t
         def check(self) -> None:
             calls.append(("check",))
 
-    pages = runtime.Pages(P(), lambda code: "k-" + code, lambda e, **f: None)  # type: ignore[arg-type]
+    pages = runtime.Pages(P(), lambda code: "k-" + code, lambda e, **f: None, Environment.LIVE)  # type: ignore[arg-type]
     pages.page("ORDER_EVENT_SKIPPED")
     pages.page("STOP_MISSING")
     pages.resolve("STOP_MISSING")
@@ -1414,7 +1415,7 @@ def test_o2_pages_without_a_pager_only_log_and_with_one_fire_and_resolve_under_t
 
 def test_o2_pages_say_a_lapsed_end_and_a_held_page_and_send_warnings_at_three_feed_pages_at_four() -> None:
     lines: list[tuple[str, dict[str, Any]]] = []
-    none = runtime.Pages(None, lambda code: "k-" + code, lambda e, **f: lines.append((e, f)))
+    none = runtime.Pages(None, lambda code: "k-" + code, lambda e, **f: lines.append((e, f)), Environment.LIVE)
     none.lapsed("LEASE_LOST")
     none.held("LEASE_LOST")
     assert lines == [("lapsed", {"code": "LEASE_LOST"}), ("page_held", {"code": "LEASE_LOST"})]
@@ -1428,7 +1429,7 @@ def test_o2_pages_say_a_lapsed_end_and_a_held_page_and_send_warnings_at_three_fe
             calls.append(("resolve", *a))
 
     lines.clear()
-    pages = runtime.Pages(P(), lambda code: "k-" + code, lambda e, **f: lines.append((e, f)))  # type: ignore[arg-type]
+    pages = runtime.Pages(P(), lambda code: "k-" + code, lambda e, **f: lines.append((e, f)), Environment.LIVE)  # type: ignore[arg-type]
     pages.page("STOP_UNDERSIZED_T1")
     pages.page("ORDER_EVENTS_UNDELIVERED")
     pages.page("LEASE_LOST")

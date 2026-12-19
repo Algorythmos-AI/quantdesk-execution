@@ -13,8 +13,9 @@ import pytest
 from pydantic import SecretStr
 from quantdesk_core.config import Environment
 
+from doubles.adapter import verified_adapter
 from doubles.rig import OCC, Rig
-from quantdesk_execution.broker.alpaca import AlpacaBroker, order_body
+from quantdesk_execution.broker.alpaca import order_body
 from quantdesk_execution.broker.base import TransportError
 from quantdesk_execution.broker.budget import BudgetExhausted, RateBudget
 from quantdesk_execution.lease.lease import SAFETY_MARGIN_S
@@ -176,7 +177,7 @@ def test_bc_the_close_only_window_ends_10_s_before_the_row_can_be_taken(tmp_path
 def test_bc_the_lease_holder_cannot_be_set_from_the_environment() -> None:
     from quantdesk_execution.config import Settings
 
-    a = Settings.from_environ({"QD_HOLDER": "execution"})
+    a = Settings.from_environ({"QD_HOLDER": "execution", "QD_ACCOUNT_REF": "live-main"})
     assert a.holder != "execution" and "." in a.holder
 
 
@@ -294,7 +295,7 @@ def test_d5_reads_back_off_when_the_broker_is_unreachable_and_page_after_60_s() 
         calls.append(req.url.path)
         raise httpx.ConnectError("down")
 
-    b = AlpacaBroker(
+    b = verified_adapter(
         SecretStr("k"), SecretStr("s"), Environment.LIVE, transport=httpx.MockTransport(h), monotonic=lambda: t["now"]
     )
     for _ in range(60):  # one read a second for a minute
@@ -510,7 +511,7 @@ def test_g_e23_the_internal_engine_never_trips_the_correlated_latch(tmp_path: Pa
 
 
 def test_g_e25_the_live_key_client_trusts_nothing_from_the_environment() -> None:
-    b = AlpacaBroker(
+    b = verified_adapter(
         SecretStr("k"), SecretStr("s"), Environment.LIVE, transport=httpx.MockTransport(lambda r: httpx.Response(200))
     )
     assert b._c._trust_env is False

@@ -165,7 +165,8 @@ def test_kind_is_null_when_the_activities_do_not_say_which() -> None:
 
 def _minimal() -> dict[str, Any]:
     return {
-        "schema": "quantdesk/snapshot@1",
+        "schema": "quantdesk/snapshot@2",
+        "env": "live",
         "as_of": "2026-12-04T15:00:00+00:00",
         "account_ref": "live-main",
         "armed": False,

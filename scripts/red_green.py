@@ -2900,8 +2900,8 @@ BREAKS += [
         "runtime.py",
         "a page that no longer applies is resolved as cleared",
         (
-            "resolve_text(code, lapsed=True))\n            except Exception as e:",
-            "resolve_text(code))\n            except Exception as e:",
+            "resolve_text(code, lapsed=True)))\n            except Exception as e:",
+            "resolve_text(code)))\n            except Exception as e:",
         ),
     ),
     b(
@@ -9774,6 +9774,277 @@ BREAKS += [
         "gateway.py",
         "a check stamped ahead of the clock ends a loss",
         ("return checked is not None and lost_at < checked <= now", "return checked is not None and checked > lost_at"),
+    ),
+]
+
+
+# QD-DEC-0005 (D-032): the account is verified before any send, in every process that sends; F5's level is exact
+G = "unit/test_d032_account_gate.py"
+BREAKS += [
+    b(
+        "D032",
+        f"{G}::test_b1_send_refused_until_verified",
+        "broker/alpaca.py",
+        "the adapter sends before its account is verified",
+        ("        if not self.account_verified:  # QD-DEC-0005", "        if False:  # QD-DEC-0005"),
+    ),
+    b(
+        "D032",
+        f"{G}::test_d032_startup_mismatch_refuses_every_send_and_is_never_undone",
+        "broker/alpaca.py",
+        "a refused account is not kept",
+        (
+            "        if codes:\n            self.account_refused = codes",
+            "        if False:\n            self.account_refused = codes",
+        ),
+    ),
+    b(
+        "D032",
+        f"{G}::test_d032_startup_mismatch_refuses_every_send_and_is_never_undone",
+        "broker/alpaca.py",
+        "a later read undoes a refusal",
+        ("        if self._verified or self.account_refused:\n", "        if self._verified:\n"),
+    ),
+    b(
+        "D032",
+        f"{G}::test_d032_startup_unreadable_starts_unverified[401]",
+        "broker/alpaca.py",
+        "a key the host refuses stops the start's tries",
+        ("            except BrokerError:  # unreachable", "            except TransportError:  # unreachable"),
+    ),
+    b(
+        "D032",
+        f"{G}::test_d032_startup_unreadable_starts_unverified[503]",
+        "broker/alpaca.py",
+        "the start's check is one try",
+        ("        for i in range(VERIFY_TRIES):", "        for i in range(1):"),
+    ),
+    b(
+        "D032",
+        f"{G}::test_d032_the_sender_holds_a_send_before_journalling",
+        "oms/sender.py",
+        "an order is journalled and sent while unverified",
+        (
+            "        if not self.b.account_verified:\n            # QD-DEC-0005",
+            "        if False:\n            # QD-DEC-0005",
+        ),
+    ),
+    b(
+        "D032",
+        f"{G}::test_d032_unverified_refuses_every_send",
+        "oms/sender.py",
+        "a cancel is asked while unverified",
+        (
+            "        if not self.b.account_verified:  # QD-DEC-0005: not sent",
+            "        if False:  # QD-DEC-0005: not sent",
+        ),
+    ),
+    b(
+        "D032",
+        f"{G}::test_d032_unverified_gateway_takes_no_entry_refuses_arming_and_pages",
+        "gateway.py",
+        "an unverified start takes entries before its first poll",
+        (
+            '            self.entries_off.add("ACCOUNT_UNVERIFIED")  # paged by the poll',
+            "            pass  # paged by the poll",
+        ),
+    ),
+    b(
+        "D032",
+        f"{G}::test_d032_unverified_gateway_takes_no_entry_refuses_arming_and_pages",
+        "gateway.py",
+        "arming passes an unverified account",
+        ('            own.append("ACCOUNT_UNVERIFIED")', "            pass"),
+    ),
+    b(
+        "D032",
+        f"{G}::test_d032_unverified_gateway_takes_no_entry_refuses_arming_and_pages",
+        "gateway.py",
+        "an unverified poll is not paged",
+        ('        self._condition("ACCOUNT_UNVERIFIED")\n', ""),
+    ),
+    b(
+        "D032",
+        f"{G}::test_d032_a_refused_account_read_is_no_view_not_a_failed_poll",
+        "gateway.py",
+        "a 401 on the account read fails the poll",
+        (
+            "        except BrokerError:  # unreachable, or refused",
+            "        except TransportError:  # unreachable, or refused",
+        ),
+    ),
+    b(
+        "D032",
+        f"{G}::test_d032_serve_refuses_to_start_on_a_refused_account",
+        "__main__.py",
+        "serve starts on a refused account",
+        (
+            "            if account_refused(broker, pages, log):\n                return",
+            "            if False:\n                return",
+        ),
+    ),
+    b(
+        "D032",
+        f"{G}::test_d032_serve_starts_unverified_and_exits_when_a_poll_finds_another_account",
+        "__main__.py",
+        "a poll that finds another account goes on",
+        ("            if not refused and account_refused(broker, pages, log):", "            if False:"),
+    ),
+    b(
+        "D032",
+        f"{G}::test_b1_expiry_sweep_verifies_first[refused0-paged0]",
+        "__main__.py",
+        "the expiry sweep sends without verifying",
+        (
+            '"expiry-sweep": lambda: verify_to_send(broker, pages, log) or jobs.expiry_sweep(gw),',
+            '"expiry-sweep": lambda: jobs.expiry_sweep(gw),',
+        ),
+    ),
+    b(
+        "D032",
+        f"{G}::test_d032_old_journal_ref_refused",
+        "runtime.py",
+        "another account's journal is taken",
+        ('    if not records or records[0].get("account_ref") != account_ref:', "    if not records:"),
+    ),
+    b(
+        "D032",
+        f"{G}::test_d032_account_ref_required",
+        "config.py",
+        "the account ref has a default",
+        (
+            '        account_ref = environ.get("QD_ACCOUNT_REF", "")',
+            '        account_ref = environ.get("QD_ACCOUNT_REF", "live-main")',
+        ),
+    ),
+    b(
+        "D032",
+        f"{G}::test_b3_f5_options_level_must_equal_the_limit[3-2-False]",
+        "risk/guard.py",
+        "an options level above the limit passes",
+        ("x is not None and x == lim.account_options_level", "x is not None and x >= lim.account_options_level"),
+    ),
+    b(
+        "D032",
+        f"{G}::test_b3_an_account_approved_above_level_2_cannot_arm",
+        "risk/guard.py",
+        "the arming's F5 ignores the level",
+        ("x is not None and x == lim.account_options_level", "x is not None"),
+    ),
+    b(
+        "D032",
+        f"{G}::test_d032_no_paper_word_in_src_but_provenance",
+        "../../scripts/check_no_paper_host.py",
+        "the word rule unchecked",
+        ("            elif _source(f):", "            elif False:"),
+    ),
+]
+
+
+# D-032 (QD-DEC-0005): the environment is the owner's policy's, and only the policy's
+GE = "unit/test_d032_env.py"
+BREAKS += [
+    b(
+        "D032",
+        f"{GE}::test_d032_account_ref_required_and_equal_to_policy[desk-other]",
+        "runtime.py",
+        "a ref the policy does not name starts",
+        ("    if settings.account_ref != policy.account_ref:", "    if False:"),
+    ),
+    b(
+        "D032",
+        f"{GE}::test_d032_paper_policy_builds_paper_host_and_reads_paper_keys[paper-PA0000000042]",
+        "runtime.py",
+        "the live key pair is read whatever the policy says",
+        (
+            "    key_id, secret_key = read_broker_keys(policy.env)",
+            "    key_id, secret_key = read_broker_keys(Environment.LIVE)",
+        ),
+    ),
+    b(
+        "D032",
+        f"{GE}::test_d032_paper_policy_builds_paper_host_and_reads_paper_keys[paper-PA0000000042]",
+        "runtime.py",
+        "the adapter is built for live whatever the policy says",
+        ("        secret_key,\n        policy.env,", "        secret_key,\n        Environment.LIVE,"),
+    ),
+    b(
+        "D032",
+        f"{GE}::test_d032_arming_env_must_equal_the_policys",
+        "gateway.py",
+        "arming is checked against live whatever the policy says",
+        ("        self.env: Environment = policy.env", "        self.env: Environment = Environment.LIVE"),
+    ),
+    b(
+        "D032",
+        f"{GE}::test_d032_snapshot_carries_env",
+        "gateway.py",
+        "the snapshot says live whatever the policy says",
+        ('            "env": self.env.value,', '            "env": "live",'),
+    ),
+    b(
+        "D032",
+        f"{GE}::test_d032_page_prefix_paper_only[paper-PAPER: ]",
+        "runtime.py",
+        "a paper page without its word",
+        ('    return _UNPREFIXED.get(env, f"{env.value.upper()}: ") + text', "    return text"),
+    ),
+    b(
+        "D032",
+        f"{GE}::test_d032_page_prefix_paper_only[live-]",
+        "runtime.py",
+        "a live page gains a prefix",
+        (
+            '    return _UNPREFIXED.get(env, f"{env.value.upper()}: ") + text',
+            '    return f"{env.value.upper()}: " + text',
+        ),
+    ),
+    b(
+        "D032",
+        f"{GE}::test_d032_env_isolation",
+        "gateway.py",
+        "the gateway compares the env",
+        (
+            "        self.env: Environment = policy.env",
+            "        self.env: Environment = Environment.LIVE if policy.env == Environment.LIVE else policy.env",
+        ),
+    ),
+    b(
+        "D032",
+        f"{GE}::test_d032_startup_account_check_is_the_policys[paper-PA3VG00001-codes1]",
+        "runtime.py",
+        "the adapter's account check is not the owner's policy",
+        (
+            "account_check=lambda number: policy.violations(settings.account_ref, number)",
+            "account_check=lambda number: []",
+        ),
+    ),
+    b(
+        "D032",
+        f"{GE}::test_d032_f5_not_relaxed_on_paper[multiplier-4]",
+        "risk/guard.py",
+        "F5 skips the multiplier",
+        ("        acct.multiplier == lim.account_multiplier", "        True"),
+    ),
+    b(
+        "D032",
+        "unit/test_d032_account_gate.py::test_d032_serve_with_a_verified_account_runs",
+        "__main__.py",
+        "the trade stream is not built for the adapter's env",
+        (
+            "            broker.env,\n            gw.on_trade_update,",
+            "            None,\n            gw.on_trade_update,",
+        ),
+    ),
+    b(
+        "D032",
+        f"{GE}::test_d032_a_malformed_policy_refuses_to_start[nested_too_deep]",
+        "runtime.py",
+        "a policy fault core does not name crashes the start",
+        (
+            "    except Exception:  # noqa: BLE001 — any other fault in the owner's file",
+            "    except KeyError:  # noqa: BLE001 — any other fault in the owner's file",
+        ),
     ),
 ]
 
