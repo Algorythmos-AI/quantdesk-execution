@@ -9876,6 +9876,16 @@ BREAKS += [
             "                pass\n",
         ),
     ),
+    b(
+        "A9",
+        f"{PC}::test_a_pager_check_that_cannot_remove_the_old_pass_overwrites_it_with_a_failing_verdict",
+        "jobs.py",
+        "an earlier pass that cannot be removed is left standing",
+        (
+            '            durable_write(path, verdict(dict.fromkeys(PAGER_CHANNELS, "unreachable")))\n',
+            "            pass\n",
+        ),
+    ),
 ]
 
 

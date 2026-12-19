@@ -487,8 +487,38 @@ def test_a_pager_check_that_cannot_remove_the_old_verdict_exits_1_without_probin
     lines: list[tuple[str, dict[str, Any]]] = []
     now = dt.datetime(2026, 12, 1, 14, 5, tzinfo=dt.UTC)
     code = jobs.pager_check(tmp_path, Probe, now=lambda: now, log=lambda e, **f: lines.append((e, f)))
-    assert code == jobs.FAILED and probed == [] and not (tmp_path / PAGER_CHECK_FILE).exists()
+    assert code == jobs.FAILED and probed == []
+    doc = json.loads((tmp_path / PAGER_CHECK_FILE).read_text(encoding="utf-8"))  # a failing verdict in its place
+    assert doc["channels"] == {"pushover": "unreachable", "telegram": "unreachable"}
     assert lines == [("pager_check_unremovable", {"error": "PermissionError"})]
+
+
+def test_a_pager_check_that_cannot_remove_the_old_pass_overwrites_it_with_a_failing_verdict(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The morning's pass cannot be removed: it is replaced (temp file and rename) by a verdict that fails, so arming
+    never reads the old pass; nothing is probed and the job exits 1."""
+    r = _unverified_rig(tmp_path)
+    w = Wire()
+    assert jobs.pager_check(r.data, lambda: w.alerts(r.data / "alerts"), now=r.clock) == jobs.OK
+    assert pager_check_passed(r.data, r.gw.ny_date(), r.clock()) is not None
+
+    def no_remove(path: Path) -> None:
+        raise PermissionError("read-only")
+
+    monkeypatch.setattr(jobs, "durable_remove", no_remove)
+    probed: list[int] = []
+
+    class Probe:
+        def probe(self) -> dict[str, str]:
+            probed.append(1)
+            return {"pushover": "accepted", "telegram": "accepted"}
+
+    r.clock.t += dt.timedelta(minutes=30)
+    assert jobs.pager_check(r.data, Probe, now=r.clock) == jobs.FAILED and probed == []
+    assert pager_check_passed(r.data, r.gw.ny_date(), r.clock()) is None
+    assert _doc(r)["channels"] == {"pushover": "unreachable", "telegram": "unreachable"}
+    assert "PAGER_UNVERIFIED" in _refused_arming(r)
 
 
 def test_durable_remove_removes_a_file_and_passes_when_it_is_already_gone(tmp_path: Path) -> None:

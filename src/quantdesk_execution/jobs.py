@@ -203,13 +203,26 @@ def pager_check(
     failing verdict.
 
     0 both channels accepted; 3 the check ran and a channel did not accept (the unit's dead-man ping says /fail);
-    1 the earlier verdict could not be removed (nothing is probed) or the new one could not be written."""
+    1 the earlier verdict could not be removed (nothing is probed; it is replaced by a failing verdict if it can be,
+    so arming never reads the old pass) or the new one could not be written."""
     started = now().astimezone(dt.UTC)
     path = data_dir / PAGER_CHECK_FILE
+
+    def verdict(channels: dict[str, str]) -> str:
+        doc = {
+            "schema": PAGER_CHECK_SCHEMA,
+            "ny_date": started.astimezone(ET).date().isoformat(),
+            "ts": to_utc_iso(started),
+            "channels": channels,
+        }
+        return json.dumps(doc, sort_keys=True)
+
     try:
         durable_remove(path)
     except OSError as e:
         log("pager_check_unremovable", error=e.__class__.__name__)
+        with contextlib.suppress(OSError):  # replaced by rename: arming never reads the old pass
+            durable_write(path, verdict(dict.fromkeys(PAGER_CHANNELS, "unreachable")))
         return FAILED
     try:
         prober = alerts()
@@ -225,19 +238,13 @@ def pager_check(
             log("pager_check_failed", error=e.__class__.__name__)
             got = {}
     channels = {c: v if (v := got.get(c)) in PROBE_VERDICTS else fallback for c in PAGER_CHANNELS}
-    doc = {
-        "schema": PAGER_CHECK_SCHEMA,
-        "ny_date": started.astimezone(ET).date().isoformat(),
-        "ts": to_utc_iso(started),
-        "channels": channels,
-    }
     passed = all(v == "accepted" for v in channels.values())
     try:
-        durable_write(path, json.dumps(doc, sort_keys=True))
+        durable_write(path, verdict(channels))
     except OSError:
         log("pager_check_unwritable")  # the earlier verdict is already gone: a missing file refuses arming
         return FAILED
-    log("pager_check", ny_date=doc["ny_date"], passed=passed, **channels)
+    log("pager_check", ny_date=started.astimezone(ET).date().isoformat(), passed=passed, **channels)
     return OK if passed else REFUSED
 
 

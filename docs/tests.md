@@ -819,6 +819,7 @@ real `Alerts` on a refusing mock wire (`test_o2_a_lost_page_still_turns_entries_
 - `test_pager_check_that_cannot_write_its_verdict_fails_and_leaves_no_pass`
 - `test_a_pager_check_killed_while_probing_leaves_no_earlier_pass`
 - `test_a_pager_check_that_cannot_remove_the_old_verdict_exits_1_without_probing`
+- `test_a_pager_check_that_cannot_remove_the_old_pass_overwrites_it_with_a_failing_verdict`
 - `test_durable_remove_removes_a_file_and_passes_when_it_is_already_gone`
 - `test_pager_check_command_builds_no_gateway_and_no_pager`
 - `test_page_lost_clears_on_a_passing_pager_check_taken_after_the_loss`

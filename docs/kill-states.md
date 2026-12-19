@@ -117,7 +117,8 @@ accepted is not re-judged by a later check.
 The job exits 0 when both channels accepted, 3 when the check ran and a channel did not (its unit's dead-man ping,
 `qd-execution-pager-check`, then says `/fail`), and 1 when the verdict could not be written. The earlier verdict is
 removed (unlink, folder fsync) before anything is probed, so a run that fails, cannot write or is killed at its 120 s
-timeout leaves no file and arming refuses `PAGER_UNVERIFIED`; if that removal fails the job probes nothing and exits 1.
+timeout leaves no file and arming refuses `PAGER_UNVERIFIED`; if that removal fails the job probes nothing, replaces the file (temp file and rename) with a failing verdict if it
+can, so arming never reads the old pass, and exits 1.
 A run whose `Alerts` cannot be built (a bad Telegram pair) or whose probe raises
 still writes a failing verdict. It shares `/data/alerts` with the gateway but builds no gateway, no broker, no lease
 and no Pager, and calls nothing but `probe()`: it reads the Pushover refusal hold there (a held channel is `refused`)
