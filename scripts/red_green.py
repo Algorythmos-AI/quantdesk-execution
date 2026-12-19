@@ -9811,8 +9811,7 @@ BREAKS += [
         "broker/alpaca.py",
         "option orders go out without a position intent",
         (
-            "    if req.position_intent is not None:\n"
-            '        body["position_intent"] = req.position_intent\n',
+            '    if req.position_intent is not None:\n        body["position_intent"] = req.position_intent\n',
             "",
         ),
     ),
@@ -9843,8 +9842,7 @@ BREAKS += [
         "broker/alpaca.py",
         "option orders go out without a position intent (through the gateway)",
         (
-            "    if req.position_intent is not None:\n"
-            '        body["position_intent"] = req.position_intent\n',
+            '    if req.position_intent is not None:\n        body["position_intent"] = req.position_intent\n',
             "",
         ),
     ),
