@@ -81,11 +81,13 @@ def test_a_loss_latch_disarm_carries_disarmed_latch_alone(tmp_path: Path) -> Non
     assert not r.gw.armed()
     codes = _refused(r)
     assert "DISARMED_LATCH" in codes and "LATCH_DAY" in codes and "LATCH_UNREADABLE" not in codes
-    _corrupt(r, "week")  # a fault after a loss disarm: refused for it while it lasts, but the disarm was a loss
+    (r.gw.latches.root / "day").unlink()  # the owner clears the day latch; the disarm stands
+    _corrupt(r, "week")  # a fault after a loss disarm, alone: refused for it while it lasts, but the disarm was a loss
     r.gw.poll()
     assert "LATCH_UNREADABLE" in _refused(r) and r.gw.latch_fault is False
     (r.gw.latches.root / "week").unlink()
-    assert "LATCH_UNREADABLE" not in _refused(r)
+    codes = _refused(r)
+    assert "DISARMED_LATCH" in codes and "LATCH_UNREADABLE" not in codes
 
 
 def test_a_loss_latch_and_an_unreadable_one_at_once_disarm_as_a_loss_and_page_the_fault(tmp_path: Path) -> None:
