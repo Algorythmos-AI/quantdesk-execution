@@ -4,7 +4,8 @@
     1  failed (an error, or the check could not be completed)
     3  refused: the check ran and the answer is no (not armed-ready, a reconcile mismatch, ...)
 
-Commands: `serve` (the gateway), `init` (start the journal once), `arm-window-check` (09:20 NY), `eod-reconcile`
+Commands: `serve` (the gateway), `init` (start the journal once), `pager-check` (09:05 NY: one quiet test per paging
+channel, written to /data/pager-check.json), `arm-window-check` (09:20 NY), `eod-reconcile`
 (16:45 NY), `expiry-sweep` (11:55 and 14:55 NY; acts from close - 65 min), `account-fields` (the owner's, by hand:
 prints the six margin fields of `GET /v2/account`, numbers only), `health` (the image's HEALTHCHECK: reads
 /data/health.json).
@@ -20,7 +21,7 @@ import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import Final
+from typing import Final, Protocol
 
 from quantdesk_core.errors import FailClosedError
 
@@ -79,10 +80,26 @@ def _health(path: Path, max_age_s: float = 60.0, now: dt.datetime | None = None)
     return OK
 
 
+JOB_PAGES_WAIT_S: Final = 15.0  # a job's last pages: at most this long to deliver them before it exits
+
+
+class _JobPages(Protocol):
+    def close(self, timeout_s: float) -> bool: ...
+
+
+def finish_job(pages: _JobPages, code: int) -> int:
+    """A job's exit: its pages are delivered first (a daemon pager thread dies with the process, page and all). A
+    page that did not go out (a priority-5 page lost, or any page left in the job's own spool) turns a clean exit
+    into FAILED, so the unit's own alert pages the owner from the host."""
+    lost = pages.close(JOB_PAGES_WAIT_S)
+    return FAILED if lost and code == OK else code
+
+
 def main(argv: list[str]) -> int:
     commands = (
         "serve",
         "init",
+        "pager-check",
         "arm-window-check",
         "eod-reconcile",
         "deliveries-read",
@@ -109,25 +126,34 @@ def main(argv: list[str]) -> int:
             sys.stderr.write("a journal already exists (or cannot be written): nothing was changed\n")
             return REFUSED
         return OK
+    if argv[0] == "pager-check":  # A9: core's Alerts and its probe only; no gateway, no Pager (see jobs.pager_check)
+        from quantdesk_execution import jobs
+        from quantdesk_execution.runtime import log, probe_alerts
+
+        return jobs.pager_check(
+            settings.paths.data,
+            lambda: probe_alerts(settings.paths.data, settings.proxy_url),
+            log=log,
+        )
     from quantdesk_execution import __version__, jobs
     from quantdesk_execution.lease.locks import process_lock
     from quantdesk_execution.runtime import build, log
 
     try:
-        gw, broker, secrets = build(settings, dict(environ()), job=argv[0] != "serve")
+        gw, broker, secrets, pages = build(settings, dict(environ()), job=argv[0] != "serve")
     except FailClosedError as e:
         log("refused_to_start", codes=list(e.codes))
         return REFUSED
-    if argv[0] == "arm-window-check":
-        return jobs.arm_window_check(gw)
-    if argv[0] == "eod-reconcile":
-        return jobs.eod_reconcile(gw, broker, settings.paths.data)
-    if argv[0] == "deliveries-read":
-        return jobs.deliveries_read(gw, broker, settings.paths.data)
-    if argv[0] == "expiry-sweep":
-        return jobs.expiry_sweep(gw)
-    if argv[0] == "account-fields":  # read-only: the six margin fields, numbers only (canary step 1)
-        return jobs.account_fields(broker, print)
+    run: dict[str, Callable[[], int]] = {
+        "arm-window-check": lambda: jobs.arm_window_check(gw),
+        "eod-reconcile": lambda: jobs.eod_reconcile(gw, broker, settings.paths.data),
+        "deliveries-read": lambda: jobs.deliveries_read(gw, broker, settings.paths.data),
+        "expiry-sweep": lambda: jobs.expiry_sweep(gw),
+        # read-only: the six margin fields, numbers only (canary step 1)
+        "account-fields": lambda: jobs.account_fields(broker, print),
+    }
+    if argv[0] in run:
+        return finish_job(pages, run[argv[0]]())
     with process_lock(settings.paths.lock) as got:
         if not got:
             log("refused_to_start", codes=["GATEWAY_ALREADY_RUNNING"])
@@ -162,7 +188,7 @@ def main(argv: list[str]) -> int:
         pub = jobs.event_publisher(gw, api, __version__, log)  # O2: started by the first tick
 
         def tick() -> None:
-            jobs.minute_tick(gw, hc, pub, stop)
+            jobs.minute_tick(gw, hc, pub, stop, log)
 
         serve_loop(stop, poll=poll, tick=tick, stream_healthy=lambda: gw.stream_healthy, log=log)
         srv.stop()

@@ -3,31 +3,43 @@
 from __future__ import annotations
 
 import contextlib
+import datetime as dt
 import json
 import threading
 import time
+import weakref
 from collections.abc import Callable
 from decimal import Decimal
 from pathlib import Path
-from typing import Any, Final, NamedTuple
+from typing import Any, Final, NamedTuple, Protocol
 
-from quantdesk_core import ledger
+from quantdesk_core.alerts import PROBE_VERDICTS
+from quantdesk_core.clock import ET, to_utc_iso
 from quantdesk_core.errors import FailClosedError
 from quantdesk_core.hc import HealthChecks
 
 from quantdesk_execution.broker.base import Broker, BrokerError, TransportError
-from quantdesk_execution.gateway import DNE_RETRY_S, Gateway
+from quantdesk_execution.gateway import (
+    DNE_RETRY_S,
+    PAGER_CHANNELS,
+    PAGER_CHECK_FILE,
+    PAGER_CHECK_SCHEMA,
+    Gateway,
+)
 from quantdesk_execution.reconcile import deliveries, eod
-from quantdesk_execution.risk.guard import account_fact_codes
-from quantdesk_execution.risk.latches import durable_write
+from quantdesk_execution.risk.latches import durable_remove, durable_write
 
 OK, FAILED, REFUSED = 0, 1, 3
 HC_SLUG = "qd-execution"
 
 
+def _no_log(event: str, **fields: Any) -> None:
+    return None
+
+
 def dead_mans_switch(log: Callable[..., None], proxy: str | None = None) -> HealthChecks | None:
-    """healthchecks.io, pinged by the serve loop every minute while the journal is healthy (#636). The check and its
-    2-minute grace are configured off the host (quantdesk-infra monitoring/healthchecks.md). Without the ping key
+    """healthchecks.io, pinged by the serve loop every minute: success while fit, /fail with a reason (#636, B1). The
+    check's 2-minute grace is configured off the host (quantdesk-infra monitoring/healthchecks.md). Without the ping key
     (`qd_hc_ping_key`) the gateway still runs, and says so in its log: the off-host watchdog then pages on silence."""
     try:
         return HealthChecks.from_secrets("execution", proxy=proxy)
@@ -36,45 +48,99 @@ def dead_mans_switch(log: Callable[..., None], proxy: str | None = None) -> Heal
         return None
 
 
+# W1: beside health.json, the lease the process writing it holds (its holder, and its fencing token or null), stamped
+# like it: health@1 is a closed contract, so the lease cannot ride in the health document itself
+HEALTH_LEASE_FILE: Final = "health-lease.json"
+
+
 def write_health(gw: Gateway, path: Path, version: str) -> None:
-    durable_write(path, json.dumps(gw.health_doc(version)))
+    doc = gw.health_doc(version)
+    token = gw.lease.token if gw.lease.held() else None
+    held = {"ts": doc["ts"], "status": "ok", "holder": gw.lease.holder, "token": token}
+    durable_write(path.with_name(HEALTH_LEASE_FILE), json.dumps(held))
+    durable_write(path, json.dumps(doc))
 
 
 def readiness_codes(gw: Gateway) -> list[str]:
-    """Why an arming would be refused now, computed from reads only: no poll, no sync, no send, no cancel."""
-    codes: list[str] = []
+    """Why an arming would be refused now, computed from reads only: no poll, no sync, no send, no cancel.
+
+    The refusals an arming applies too come from `Gateway.common_arm_codes` (W6), with today's coverage read from a
+    calendar fetched now (this process holds none). Only here: BROKER_UNREADABLE (the account read failed),
+    NO_SESSION_TODAY (no session today, or no calendar at all) and `serve_codes`: GATEWAY_NOT_RUNNING, or serve's own
+    RECONCILE_UNCLEAN and CALENDAR_NOT_COVERED."""
     try:
         acct = gw.b.account()
     except TransportError:
         return ["BROKER_UNREADABLE"]
-    codes += gw.policy.violations(gw.account_ref, acct.account_number)
-    if not acct.tradable:
-        codes.append("ACCOUNT_NOT_TRADABLE")
-    codes += account_fact_codes(acct, gw.lim)  # F5
-    if ledger.verify_chain(gw.j.path):
-        codes.append("JOURNAL_CHAIN_BROKEN")
-    if eod.blocked(gw.data_dir):
-        codes.append("RECONCILE_BLOCK")
-    if not gw.contracts_ok():
-        codes.append("CONTRACT_MISMATCH")
-    try:
-        if gw.latches.active(gw.ny_date()):
-            codes.append("LATCHED")
-    except (OSError, ValueError):
-        codes.append("LATCHED")
     cal = gw.market.calendar()
-    try:
-        if cal is None or cal.session_for(gw.ny_date()) is None:
-            codes.append("NO_SESSION_TODAY")
-    except FailClosedError:
-        codes.append("CALENDAR_NOT_COVERED")
+    covered, session = False, False
+    if cal is not None:
+        try:
+            session = cal.session_for(gw.ny_date()) is not None
+            covered = True
+        except FailClosedError:
+            pass
+    codes = gw.common_arm_codes(acct, calendar_covered=covered)
+    if cal is None or (covered and not session):
+        codes.append("NO_SESSION_TODAY")
+    codes += serve_codes(gw)
+    return list(dict.fromkeys(codes))
+
+
+# W1: serve's own checks that an arming applies too, by their health@1 name. The lease is not among them: its
+# liveness is read from the lease store and the journal, and a renewal that failed once at 09:19 must not page.
+# A check missing from serve's document is reported as failing: a document without it proves nothing.
+SERVE_CHECKS: Final = {
+    "reconcile": "RECONCILE_UNCLEAN",
+    "calendar": "CALENDAR_NOT_COVERED",
+    "calendar_fresh": "CALENDAR_STALE",
+}
+
+
+def _last_lease(records: list[dict[str, Any]]) -> dict[str, Any] | None:
+    for r in reversed(records):
+        if r.get("schema") == "quantdesk/control@1" and r.get("type") == "lease":
+            return dict(r)
+    return None
+
+
+def serve_codes(gw: Gateway) -> list[str]:
+    """W1: is the serving gateway running? A job's own holder id is its own (unique per process, E11), so it is never
+    compared with the lease's. Running means both:
+
+    - the lease store's row for the account is held and unexpired, and its (holder, fencing token) is the last
+      `lease` record in the journal: the row belongs to the process that writes this journal;
+    - serve's health document is fresh and not down, by the image HEALTHCHECK's own rule (`__main__._health`:
+      written in the last 60 s, not stamped ahead of the clock). serve writes it after every poll, every 1 to 5 s;
+    - the lease written beside it (HEALTH_LEASE_FILE, fresh by the same rule) names that same holder and token: the
+      process writing the health holds the lease (a second serve that started inside the lease's life and could
+      not take it writes its own holder and no token).
+
+    Any read that fails, or a document that makes no sense, is GATEWAY_NOT_RUNNING (fail closed). When serve is
+    running, its reconcile and calendar checks (SERVE_CHECKS) are reported as their arming codes."""
+    from quantdesk_execution.__main__ import OK as HEALTH_OK
+    from quantdesk_execution.__main__ import _health
+
+    path = gw.data_dir / "health.json"
     try:
         cur = gw.lease.store.current(gw.account_ref)
-    except Exception:  # noqa: BLE001 — the lease store unreadable is not ready
-        cur = None
-    if cur is None or cur[0] != gw.lease.holder or not cur[2]:
-        codes.append("GATEWAY_NOT_RUNNING")
-    return codes
+        last = _last_lease(gw.j.records())
+        if cur is None or last is None or not cur[2]:
+            return ["GATEWAY_NOT_RUNNING"]
+        if last.get("account_ref") != gw.account_ref or (cur[0], cur[1]) != (last.get("holder"), last.get("token")):
+            return ["GATEWAY_NOT_RUNNING"]
+        if _health(path, now=gw.now()) != HEALTH_OK:
+            return ["GATEWAY_NOT_RUNNING"]
+        lease_path = path.with_name(HEALTH_LEASE_FILE)
+        if _health(lease_path, now=gw.now()) != HEALTH_OK:
+            return ["GATEWAY_NOT_RUNNING"]
+        writer = json.loads(lease_path.read_text(encoding="utf-8"))
+        if (writer["holder"], writer["token"]) != (cur[0], cur[1]):
+            return ["GATEWAY_NOT_RUNNING"]
+        status = {c["name"]: c["status"] for c in json.loads(path.read_text(encoding="utf-8"))["checks"]}
+        return [code for name, code in SERVE_CHECKS.items() if status.get(name) != "ok"]
+    except Exception:  # noqa: BLE001 — the store, the journal or the health document unreadable: not running
+        return ["GATEWAY_NOT_RUNNING"]
 
 
 ACCOUNT_FIELDS: Final = (
@@ -110,6 +176,82 @@ def arm_window_check(gw: Gateway) -> int:
         gw.page("ARM_WINDOW_NOT_READY")
         return REFUSED
     return OK
+
+
+class Prober(Protocol):
+    """What the pager check needs of core's `Alerts`: one quiet test per channel (`Alerts.probe`)."""
+
+    def probe(self) -> dict[str, str]: ...
+
+
+def pager_check(
+    data_dir: Path,
+    alerts: Callable[[], Prober],
+    now: Callable[[], dt.datetime] = lambda: dt.datetime.now(dt.UTC),
+    log: Callable[..., None] = _no_log,
+) -> int:
+    """09:05 NY, Monday to Friday (A9): one `Alerts.probe()`, one quiet test per channel (Telegram silent; Pushover
+    `users/validate.json` and a priority -1 message), never a priority 4 or 5 page (decision 4). Its verdict is written
+    to `<data>/pager-check.json` atomically (temp file, fsync, rename): the New York date, the time the check started
+    (UTC ISO-8601 with an offset) and one verdict per channel (`accepted`, `refused`, `unreachable`,
+    `not_configured`). Arming and the 09:20 check read it (`gateway.pager_check_passed`, PAGER_UNVERIFIED).
+
+    It shares the gateway's alerts root on purpose (it tests the gateway's channels) but builds no Pager, no gateway,
+    no broker and no lease, and calls nothing but `probe()`. core's probe reads each channel's refusal hold there and
+    writes one file: `spool/pushover/.last`, the time of its Pushover requests, so that a page the gateway spooled for
+    Pushover still waits its 5 s retry gap after the probe. It never flushes, claims or writes a spooled page, a latch
+    or a 60 s marker.
+
+    The earlier verdict is removed (unlink, folder fsync) before anything is built or probed, so a run that fails, is
+    killed at its 120 s timeout or cannot write never leaves an earlier pass from the same day standing: a missing
+    file refuses arming. An `Alerts` that cannot be built (a bad Telegram pair) or a probe that raises still writes a
+    failing verdict.
+
+    0 both channels accepted; 3 the check ran and a channel did not accept (the unit's dead-man ping says /fail);
+    1 the earlier verdict could not be removed (nothing is probed; it is replaced by a failing verdict where the
+    folder allows a rename, so arming then reads a failure; where the folder refuses both, an earlier pass from the
+    same New York day stays readable to arming and only this exit 1 says so) or the new one could not be written."""
+    started = now().astimezone(dt.UTC)
+    path = data_dir / PAGER_CHECK_FILE
+
+    def verdict(channels: dict[str, str]) -> str:
+        doc = {
+            "schema": PAGER_CHECK_SCHEMA,
+            "ny_date": started.astimezone(ET).date().isoformat(),
+            "ts": to_utc_iso(started),
+            "channels": channels,
+        }
+        return json.dumps(doc, sort_keys=True)
+
+    try:
+        durable_remove(path)
+    except OSError as e:
+        log("pager_check_unremovable", error=e.__class__.__name__)
+        with contextlib.suppress(OSError):  # by rename; if this fails too, the old pass stays and only the exit says so
+            durable_write(path, verdict(dict.fromkeys(PAGER_CHANNELS, "unreachable")))
+        return FAILED
+    try:
+        prober = alerts()
+    except Exception as e:  # noqa: BLE001 — no Alerts (a bad Telegram pair): nothing could be tested
+        log("pager_check_unavailable", error=e.__class__.__name__)
+        got: dict[str, str] = {}
+        fallback = "not_configured"
+    else:
+        fallback = "unreachable"
+        try:
+            got = dict(prober.probe())
+        except Exception as e:  # noqa: BLE001 — a probe that raises proved nothing
+            log("pager_check_failed", error=e.__class__.__name__)
+            got = {}
+    channels = {c: v if (v := got.get(c)) in PROBE_VERDICTS else fallback for c in PAGER_CHANNELS}
+    passed = all(v == "accepted" for v in channels.values())
+    try:
+        durable_write(path, verdict(channels))
+    except OSError:
+        log("pager_check_unwritable")  # the earlier verdict is already gone: a missing file refuses arming
+        return FAILED
+    log("pager_check", ny_date=started.astimezone(ET).date().isoformat(), passed=passed, **channels)
+    return OK if passed else REFUSED
 
 
 def eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path) -> int:
@@ -163,11 +305,47 @@ def deliveries_read(gw: Gateway, broker: Broker, data_dir: Path) -> int:
     return OK
 
 
-def expiry_sweep(gw: Gateway, sleep: Callable[[float], None] = time.sleep) -> int:
+# expiry-sweep's systemd limit (RuntimeMaxSec): jobs.yaml's `timeout_s`, which a test holds equal to this
+EXPIRY_SWEEP_TIMEOUT_S: Final = 600
+JOB_START_ALLOWANCE_S: Final = 30.0  # a job's start before its work (journal, lease store, pager), at most
+
+
+def dne_reserve_s() -> float:
+    """What expiry-sweep keeps back from its timeout so DNE_SWEEP_FAILED always goes out and the job closes: one broker
+    call already under way when the time is checked (its connect and read timeouts), the page's direct send
+    (JOIN_TIMEOUT_S), the job's close (JOB_PAGES_WAIT_S), one more flush per channel, and the job's start."""
+    from quantdesk_core.alerts import JOIN_TIMEOUT_S
+
+    from quantdesk_execution.__main__ import JOB_PAGES_WAIT_S
+    from quantdesk_execution.broker.base import CALL_CONNECT_S, CALL_READ_S
+
+    call = CALL_CONNECT_S + CALL_READ_S
+    return call + JOIN_TIMEOUT_S + JOB_PAGES_WAIT_S + 2 * JOIN_TIMEOUT_S + JOB_START_ALLOWANCE_S
+
+
+def expiry_sweep(
+    gw: Gateway,
+    sleep: Callable[[float], None] = time.sleep,
+    monotonic: Callable[[], float] = time.monotonic,
+    timeout_s: float = EXPIRY_SWEEP_TIMEOUT_S,
+) -> int:
     """11:55 and 14:55 NY (the backstop to the gateway's own sweep): on an expiry day, at or after the session's DNE
     time (close - 65 min: 14:55, or 11:55 on a 13:00 half day), do-not-exercise on every option still held that
     expires today (H8). F3: a failed positions read is tried again after each step of DNE_RETRY_S (5 tries over
-    2 minutes); when every try failed, DNE_SWEEP_FAILED is paged and the job fails."""
+    2 minutes); when every try failed, DNE_SWEEP_FAILED is paged and the job fails.
+
+    The job keeps a budget: its timeout less `dne_reserve_s()`. No retry starts, and no further instruction is sent,
+    once the budget is spent; the contracts not yet instructed are logged and DNE_SWEEP_FAILED is paged, so the page
+    always goes out before the job is killed, however many contracts expire today."""
+    end = monotonic() + timeout_s - dne_reserve_s()
+    spent: list[bool] = []
+
+    def in_time() -> bool:
+        if monotonic() < end:
+            return True
+        spent.append(True)
+        return False
+
     gw.calendar = gw.market.calendar() or gw.calendar
     # P-CAL: the job reads the broker clock too, so a calendar with no session today, or with another close than
     # the clock's, is found out here as it is in the poll: the sweep is timed off the earlier close, and with a
@@ -177,16 +355,20 @@ def expiry_sweep(gw: Gateway, sleep: Callable[[float], None] = time.sleep) -> in
     if close is not None and gw.now() < close - gw.lim.option_dne_before_close:
         return OK  # the 11:55 run on a full day, or the 14:55 run on a half day's morning: not yet
     # a calendar with no session today is believed only once the clock has been read: until then it is a failed try
-    done = gw.dne_sweep() if seen or close is not None else None
+    done = gw.dne_sweep(in_time=in_time) if seen or close is not None else None
     for wait in DNE_RETRY_S:
-        if done is not None:
+        if done is None and not spent and monotonic() + wait >= end:
+            spent.append(True)  # no time for this wait and another try
+        if done is not None or spent:
             break
         sleep(wait)
         seen = seen or gw.read_clock()
-        done = gw.dne_sweep() if seen or gw.close_at() is not None else None
+        done = gw.dne_sweep(in_time=in_time) if seen or gw.close_at() is not None else None
     if done is None:
         if gw.swept_today():
             return OK  # the gateway's own poll has finished today's sweep: nothing is left for this backstop
+        # the contracts still to instruct, and whether the budget ended the tries rather than the retries running out
+        gw.log("dne_sweep_failed", contracts=list(gw.dne_left), out_of_time=bool(spent))
         gw.page("DNE_SWEEP_FAILED")
         return FAILED
     return REFUSED if done else OK
@@ -205,10 +387,6 @@ class Published(NamedTuple):
     more: bool = False  # the order events sent were a full batch the api took: more are waiting
     ok: bool = True  # the api took every send, and the journal could be read
     again: bool = False  # nothing was built: the gateway lock was busy, and the beat is still owed
-
-
-def _no_log(event: str, **fields: Any) -> None:
-    return None
 
 
 def publish(gw: Gateway, api: Any, version: str, log: Callable[..., None] = _no_log) -> Published:
@@ -615,8 +793,110 @@ def event_publisher(gw: Gateway, api: Any, version: str, log: Callable[..., None
     )
 
 
-def minute_tick(gw: Gateway, hc: Any, pub: EventPublisher, stop: threading.Event) -> None:
-    """The serve loop's once-a-minute work: the off-host ping while the journal is healthy, and the publish."""
-    if hc is not None and gw.j.healthy:
-        hc.ping_async(HC_SLUG)  # off-host: silence pages within 2 minutes (#636)
+FIT_FAIL_TICKS: Final = 2  # B1: /fail once this many of the last FIT_WINDOW ticks were unfit; one alone sends nothing
+FIT_WINDOW: Final = 3
+FIT_CLEAR_TICKS: Final = 2  # failing ends only after this many fit ticks in a row
+FIT_LOCK_S: Final = 5.0  # the gateway lock busy longer than this: no ping this tick, either way
+OVERNIGHT_HOLD: Final = "OVERNIGHT_HOLD"  # priority 4 (runtime.NOTICE_PAGES), once per New York day
+
+
+class _Fit:
+    """What the ping keeps between ticks, per gateway (memory only: a restart starts again at zero)."""
+
+    __slots__ = ("clear", "failing", "held_paged", "last", "recent", "told")
+
+    def __init__(self) -> None:
+        self.recent: list[bool] = []  # the last FIT_WINDOW watching ticks: True where unfit
+        self.failing = False
+        self.last = ""  # the word of the last unfit tick while failing
+        self.clear = 0  # fit ticks in a row while failing
+        self.held_paged: object = None  # the New York day OVERNIGHT_HOLD was paged on
+        self.told: set[str] = set()  # the exception classes already logged
+
+    def reset(self) -> None:
+        self.recent, self.failing, self.last, self.clear = [], False, "", 0
+
+
+_FIT: weakref.WeakKeyDictionary[Gateway, _Fit] = weakref.WeakKeyDictionary()
+
+
+def minute_tick(
+    gw: Gateway, hc: Any, pub: EventPublisher, stop: threading.Event, log: Callable[..., None] = _no_log
+) -> None:
+    """The serve loop's once-a-minute work: the off-host ping (`fit_ping`, which never raises), then the publish."""
+    fit_ping(gw, hc, log)
     pub.tick(stop)
+
+
+def fit_ping(gw: Gateway, hc: Any, log: Callable[..., None] = _no_log) -> None:
+    """B1: the off-host check `qd-execution` (#636) says whether the gateway is fit to manage positions.
+
+    Not watching (disarmed and flat, `Gateway.watching`): a success ping while the journal is healthy, else nothing,
+    as before, so a quiet weekend never pages. Watching (armed, or holding): `Gateway.fitness` gives the first failing
+    reason word, or none. Failing starts once FIT_FAIL_TICKS of the last FIT_WINDOW ticks were unfit (so a gateway
+    that flaps fails too; one unfit tick alone sends nothing) and sends `/fail` with the word every tick, the last
+    word on a fit tick, until FIT_CLEAR_TICKS fit ticks in a row: then a success ping resolves the check. A position
+    held after today's close is paged once a New York day at priority 4 (OVERNIGHT_HOLD), never failed. Reports only:
+    it never disarms, flattens, or changes a latch or `entries_off`. Never raises: a fault is logged once per class
+    (`fit_ping_failed`); a fit that cannot be read is FIT_UNREADABLE when armed or holding."""
+    st = _Fit()  # until the gateway's own is found: a fault there is logged and the publish still runs
+    try:
+        st = _FIT.setdefault(gw, st)
+        if not gw.lock.acquire(timeout=FIT_LOCK_S):
+            return  # no word either way: silence pages off-host after its grace
+        try:
+            watching, word, after_close = _read_fit(gw, st, log)
+        finally:
+            gw.lock.release()
+        _send(st, hc, healthy=gw.j.healthy, watching=watching, word=word)
+        if after_close and st.held_paged != gw.ny_date():
+            st.held_paged = gw.ny_date()
+            gw.page(OVERNIGHT_HOLD)
+    except Exception as e:  # noqa: BLE001 — the ping must never be what stops the publish or the loop
+        _told(st, log, e)
+
+
+def _told(st: _Fit, log: Callable[..., None], e: Exception) -> None:
+    name = type(e).__name__
+    if name not in st.told:
+        st.told.add(name)
+        with contextlib.suppress(Exception):
+            log("fit_ping_failed", error=name)
+
+
+def _read_fit(gw: Gateway, st: _Fit, log: Callable[..., None]) -> tuple[bool, str | None, bool]:
+    try:
+        return gw.fitness()
+    except Exception as e:  # noqa: BLE001 — a fit that cannot be read is not a fit one
+        _told(st, log, e)
+    try:
+        watching = gw.watching()
+    except Exception:  # noqa: BLE001 — not even that: armed or holding cannot be ruled out
+        watching = True
+    return watching, "FIT_UNREADABLE" if watching else None, False
+
+
+def _send(st: _Fit, hc: Any, *, healthy: bool, watching: bool, word: str | None) -> None:
+    if not watching:
+        st.reset()
+        if hc is not None and healthy:
+            hc.ping_async(HC_SLUG)  # off-host: silence pages within 2 minutes (#636)
+        return
+    st.recent = [*st.recent, word is not None][-FIT_WINDOW:]
+    if not st.failing and sum(st.recent) >= FIT_FAIL_TICKS:
+        st.failing, st.clear = True, 0
+    if not st.failing:
+        if word is None and hc is not None:
+            hc.ping_async(HC_SLUG)
+        return
+    if word is not None:
+        st.last, st.clear = word, 0
+    else:
+        st.clear += 1
+        if st.clear >= FIT_CLEAR_TICKS:
+            st.reset()
+            if hc is not None:
+                hc.ping_async(HC_SLUG)  # resolves the check
+            return
+    if hc is not None:
+        hc.ping_async(HC_SLUG, "fail", st.last)

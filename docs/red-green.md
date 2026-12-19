@@ -189,7 +189,21 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | B-d | `test_bd_an_exit_racing_a_stop_fill_closes_the_trade_and_pages_no_shortfall` | a filled stop judged a shortfall (`oms/manager.py`) | yes | yes |
 | A3 | `test_a_an_exit_refused_for_a_passing_reason_goes_out_when_re_posted` | a passing refusal blocks the exit all day (`gateway.py`) | yes | yes |
 | G-E5 | `test_g_e5_a_lookup_never_takes_an_order_with_other_terms_as_evidence` | lookup accepts other terms (`outbox/resolver.py`) | yes | yes |
-| PAGER | `test_pager_check_a_lost_page_turns_entries_off_and_a_good_check_turns_them_on` | a lost page leaves entries on (`gateway.py`) | yes | yes |
+| PAGER | `test_pager_check_a_lost_page_turns_entries_off_and_a_good_check_does_not_turn_them_on` | a lost page leaves entries on (`gateway.py`) | yes | yes |
+| W2 | `test_page_lost_stays_until_the_next_new_york_day` | a held PAGE_LOST ends at the next clean check (`gateway.py`) | yes | yes |
+| W2 | `test_page_lost_stays_until_the_next_new_york_day` | a held PAGE_LOST never ends (`gateway.py`) | yes | yes |
+| W2 | `test_page_lost_stays_until_the_next_new_york_day` | the poll never reads the pager (only an entry does) (`gateway.py`) | yes | yes |
+| W2 | `test_a_clock_set_back_keeps_the_loss` | a loss dated after today clears (`gateway.py`) | yes | yes |
+| W2 | `test_a_clock_set_back_keeps_the_loss` | a new loss writes today over a later held day (`gateway.py`) | yes | yes |
+| W2 | `test_a_forward_clock_step_then_correction_holds_again` | a loss cleared by date removes the file (`gateway.py`) | yes | yes |
+| W2 | `test_a_job_never_writes_page_lost_json` | a scheduled job writes page-lost.json (`gateway.py`) | yes | yes |
+| W3 | `test_no_pager_means_no_entries_and_exits_still_run` | PagerUnavailable from the production check turns nothing off (`gateway.py`) | yes | yes |
+| W2 | `test_page_lost_survives_a_gateway_restart` | page-lost.json is not read (`gateway.py`) | yes | yes |
+| W2 | `test_a_corrupt_page_lost_file_keeps_entries_off` | an unreadable page-lost.json counts as no loss (`gateway.py`) | yes | yes |
+| W3 | `test_no_pager_means_no_entries_and_exits_still_run` | no pager is no check (entries on) (`gateway.py`) | yes | yes |
+| W3 | `test_no_pager_means_no_entries_and_exits_still_run` | Pages without a pager checks nothing (`runtime.py`) | yes | yes |
+| W2 | `test_page_lost_never_blocks_an_exit` | an entries-off pause refuses exits too (`gateway.py`) | yes | yes |
+| W2 | `test_page_lost_never_blocks_an_exit` | an unreadable page-lost.json breaks the poll (`gateway.py`) | yes | yes |
 | G-E19 | `test_g_e19_protective_stop_limits_round_their_limit_down` | standalone stop-limit rounded up (`protect/orders.py`) | yes | yes |
 | G-E20 | `test_g_e20_qty_available_bounds_a_sell` | qty_available ignored (`oms/manager.py`) | yes | yes |
 | G-E21 | `test_g_e21_a_refused_send_is_looked_up_once_by_id` | no lookup after a refusal (`oms/sender.py`) | yes | yes |
@@ -404,7 +418,24 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | F5 | `test_f5_arming_is_refused_unless_the_account_facts_hold` | arming ignores the account facts (`gateway.py`) | yes | yes |
 | F5 | `test_f5_an_entry_is_refused_once_the_account_facts_change` | an entry ignores the account facts (`risk/guard.py`) | yes | yes |
 | F5 | `test_f5_account_facts_are_parsed_by_their_alpaca_names_and_missing_ones_stay_none` | a missing shorting flag reads as off (`broker/alpaca.py`) | yes | yes |
-| F5 | `test_f5_readiness_names_the_account_facts_mismatch` | readiness ignores the account facts (`jobs.py`) | yes | yes |
+| F5 | `test_f5_readiness_names_the_account_facts_mismatch` | the shared refusal list (readiness and arming) ignores the account facts (`gateway.py`) | yes | yes |
+| W1 | `test_arm_window_check_passes_with_a_live_gateway_holding_the_lease` | the job compares the lease's holder with its own (`jobs.py`) | yes | yes |
+| W1 | `test_arm_window_check_passes_with_a_live_gateway_holding_the_lease` | serve never journals its lease (`gateway.py`) | yes | yes |
+| W1 | `test_a_new_fencing_token_is_journalled_again_and_a_job_never_journals` | a new fencing token is not journalled (`gateway.py`) | yes | yes |
+| W1 | `test_arm_window_check_refuses_when_the_lease_is_expired` | an expired lease row counts as running (`jobs.py`) | yes | yes |
+| W1 | `test_arm_window_check_refuses_when_serves_health_is_stale_or_down` | serve's health is not read (`jobs.py`) | yes | yes |
+| W1 | `test_arm_window_check_refuses_when_lease_token_disagrees_with_journal` | only the holder is matched with the journal, not the token (`jobs.py`) | yes | yes |
+| W1 | `test_arm_window_check_reports_serves_own_reconcile_and_calendar_checks` | serve's own checks are not reported (`jobs.py`) | yes | yes |
+| W1 | `test_arm_window_check_refuses_when_health_comes_from_a_process_without_the_lease` | health from a process that does not hold the lease counts (`jobs.py`) | yes | yes |
+| W1 | `test_arm_window_check_refuses_when_lease_token_disagrees_with_journal` | the journal's lease record may be another account's (`jobs.py`) | yes | yes |
+| W1 | `test_a_new_fencing_token_is_journalled_again_and_a_job_never_journals` | the first lease record counts, not the last (`jobs.py`) | yes | yes |
+| W1 | `test_a_new_fencing_token_is_journalled_again_and_a_job_never_journals` | a read-only process appends lease records (`gateway.py`) | yes | yes |
+| W1 | `test_a_lease_record_is_written_only_when_the_lease_was_just_granted` | a lease record is written without a granted renewal (`gateway.py`) | yes | yes |
+| W1 | `test_a_failed_lease_record_never_runs_before_the_protective_work` | the lease record is appended before the stops, kills and flattens (`gateway.py`) | yes | yes |
+| W6 | `test_one_refusal_list_for_09_20_and_arming` | a latch store that cannot be listed is no latch (`gateway.py`) | yes | yes |
+| W6 | `test_one_refusal_list_for_09_20_and_arming` | a chain that cannot be checked is a good chain (`gateway.py`) | yes | yes |
+| W6 | `test_one_refusal_list_for_09_20_and_arming` | arming skips the shared refusal list (`gateway.py`) | yes | yes |
+| W6 | `test_one_refusal_list_for_09_20_and_arming` | the 09:20 check skips the shared refusal list (`jobs.py`) | yes | yes |
 | O1 | `test_o1_an_option_entry_whose_stop_is_not_below_its_limit_is_refused_and_nothing_is_sent` | an option stop at or above the entry limit passes (`risk/guard.py`) | yes | yes |
 | O1 | `test_o1_an_option_entry_stop_at_or_above_the_entry_limit_is_refused` | the stop and the limit are compared as asked, not as sent (`risk/guard.py`) | yes | yes |
 | O1 | `test_o1_an_option_entry_with_no_stop_is_refused_with_one_code` | an absent stop is also measured against the limit (`risk/guard.py`) | yes | yes |
@@ -478,6 +509,7 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | Mutation | `test_exit_codes_for_every_position_sign` | `if position_qty > 0:` -> `if position_qty >= 0:` (`risk/guard.py`) | yes | yes |
 | Mutation | `test_a_tripped_latch_is_one_exact_json_file_in_a_new_nested_folder` | `path.parent.mkdir(parents=True, exist_ok=True)` -> `path.parent.mkdir(parents=False, exist_ok=True)` (`risk/latches.py`) | yes | yes |
 | Mutation | `test_key_live_compares_a_week_latch_to_the_iso_week_and_any_other_to_the_date` | `return key == week_key(day)` -> `return key != week_key(day)` (`risk/latches.py`) | yes | yes |
+| Mutation | `test_active_lists_the_latches_in_force_today` | `names = [*KINDS, *STANDING, *([f"engine:{engine}"] if engine else [])]` -> `... if (engine) and False ...` (`risk/latches.py`) | yes | yes |
 | Mutation | `test_an_unlistable_latch_folder_is_a_latch_in_force` | `out.append("folder:unreadable")` -> `out.append("FOLDER:UNREADABLE")` (`risk/latches.py`) | yes | yes |
 | Mutation | `test_closed_days_reads_every_key_and_value_as_text` | `return {str(k): str(v) for k, v in data.items()}` -> `return {str(k): str(None) for k, v in data.items()}` (`risk/latches.py`) | yes | yes |
 | Mutation | `test_record_day_keeps_13_days_back_drops_14_and_writes_sorted_keys` | `keep = {k: v for k, v in days.items() if (day - dt.date.fromisoformat(k)).days < 14}` -> `keep = {k: v for...` (`risk/latches.py`) | yes | yes |
@@ -984,3 +1016,145 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | A2 | `test_a2_a_stop_whose_lookups_answer_429_is_looked_up_no_faster_than_the_cap` | a stop whose lookups get no answer stays outside the cap, with no back-off for the failures (`outbox/resolver.py`) | yes | yes |
 | A2 | `test_a2_an_entry_leg_keeps_the_120_s_window` | every leg gets the stop's short window (`outbox/resolver.py`) | yes | yes |
 | A4 | `test_a4_an_absent_stop_is_not_working_and_the_unprotected_latch_trips` | an ABSENT stop leg counts as working (`gateway.py`) | yes | yes |
+| B1 | `test_fit_condition_fails_with_its_word[JOURNAL_FAILURE-journal]` | a dead journal is fit (`gateway.py`) | yes | yes |
+| B1 | `test_fit_condition_fails_with_its_word[LEASE_NOT_HELD-lease]` | a lease not held is fit (`gateway.py`) | yes | yes |
+| B1 | `test_fit_condition_fails_with_its_word[BROKER_VIEW_STALE-view]` | a stale broker view is fit (`gateway.py`) | yes | yes |
+| B1 | `test_fit_condition_fails_with_its_word[RECONCILE_MISMATCH-unknown_position]` | a confirmed position finding is fit (`gateway.py`) | yes | yes |
+| B1 | `test_fit_condition_fails_with_its_word[BROKER_CLOCK_STALE-clock]` | a stale broker clock is fit (`gateway.py`) | yes | yes |
+| B1 | `test_fit_condition_fails_with_its_word[CALENDAR_NOT_COVERED-calendar]` | a calendar that does not cover today is fit (`gateway.py`) | yes | yes |
+| B1 | `test_fit_condition_fails_with_its_word[TRADE_STREAM_DOWN-stream]` | a stream down past 300 s is fit (`gateway.py`) | yes | yes |
+| B1 | `test_fit_condition_fails_with_its_word[UNPROTECTED_LATCH-latch]` | the unprotected latch is fit (`gateway.py`) | yes | yes |
+| B1 | `test_fit_condition_fails_with_its_word[POSITION_UNPROTECTED-position]` | a position not protected at the broker is fit (`gateway.py`) | yes | yes |
+| B1 | `test_fit_condition_fails_with_its_word[ENTITLEMENT_LOST-entitlement]` | lost entitlement is fit (`gateway.py`) | yes | yes |
+| B1 | `test_fit_condition_fails_with_its_word[PAGE_LOST-page_lost]` | a lost page is fit (`gateway.py`) | yes | yes |
+| B1 | `test_fit_condition_fails_with_its_word[PAGER_UNAVAILABLE-no_pager]` | no pager is fit (`gateway.py`) | yes | yes |
+| B1 | `test_fit_condition_fails_with_its_word[PAGER_UNAVAILABLE-no_pager]` | a gateway wired with no pager check is fit (`gateway.py`) | yes | yes |
+| B1 | `test_fit_condition_fails_with_its_word[PAGER_UNAVAILABLE-pager_unavailable]` | PAGER_UNAVAILABLE in entries_off is fit (`gateway.py`) | yes | yes |
+| B1 | `test_fit_condition_fails_with_its_word[UNPROTECTED_LATCH-latch_unreadable]` | an unreadable unprotected latch is fit (`gateway.py`) | yes | yes |
+| B1 | `test_fit_condition_fails_with_its_word[POSITION_UNPROTECTED-position]` | an undersized resting stop counts as protection (`gateway.py`) | yes | yes |
+| B1 | `test_fit_broker_view_age_edge[30-True]` | the fit view limit is the 10 s entry limit, not 30 s (`gateway.py`) | yes | yes |
+| B1 | `test_fit_trade_stream_down_edge[300-False]` | a stream down is fit however long (`gateway.py`) | yes | yes |
+| B1 | `test_a_stream_down_since_a_time_ahead_of_the_clock_is_not_fit` | a stream down since a time ahead of the clock is fit (`gateway.py`) | yes | yes |
+| B1 | `test_fit_broker_clock_age_edge[91-False]` | the fit ignores the broker clock (`gateway.py`) | yes | yes |
+| B1 | `test_a_position_inside_its_two_poll_latch_is_fit` | a position inside its two-poll latch is unfit (`gateway.py`) | yes | yes |
+| B1 | `test_a_latch_exemption_holds_only_while_its_condition_does[state]` | a trade that is not open is not exempt (`gateway.py`) | yes | yes |
+| B1 | `test_a_latch_exemption_holds_only_while_its_condition_does[rate_limited]` | a rate-limited stop send is not exempt (`gateway.py`) | yes | yes |
+| B1 | `test_a_latch_exemption_holds_only_while_its_condition_does[closing]` | a flatten under way is not exempt (`gateway.py`) | yes | yes |
+| B1 | `test_a_latch_exemption_holds_only_while_its_condition_does[working_sell]` | a working exit is not exempt (`gateway.py`) | yes | yes |
+| B1 | `test_a_latch_exemption_holds_only_while_its_condition_does[hold_active]` | a stop held back for an exit is not exempt (`gateway.py`) | yes | yes |
+| B1 | `test_after_the_close_armed_or_holding_needs_only_the_journal_lease_and_view` | off hours needs the full rule (`gateway.py`) | yes | yes |
+| B1 | `test_a_disarmed_holder_before_the_open_needs_the_journal_lease_and_view_only` | before the open needs the full rule (`gateway.py`) | yes | yes |
+| B1 | `test_overnight_hold_does_not_fail` | after the close is not off hours (`gateway.py`) | yes | yes |
+| B1 | `test_off_hours_edges` | the close itself is still in session (`gateway.py`) | yes | yes |
+| B1 | `test_off_hours_edges` | the open itself is off hours (`gateway.py`) | yes | yes |
+| B1 | `test_off_hours_edges` | a position held at the close itself is not held after it (`gateway.py`) | yes | yes |
+| B1 | `test_overnight_hold_does_not_fail` | the held-after-close page goes out every tick (`jobs.py`) | yes | yes |
+| B1 | `test_overnight_hold_does_not_fail` | the held-after-close page goes out at priority 5 (`runtime.py`) | yes | yes |
+| B1 | `test_a_disarmed_holder_whose_calendar_is_lost_in_session_gets_the_full_rule` | a day that cannot be told counts as off hours (`gateway.py`) | yes | yes |
+| B1 | `test_disarmed_flat_gateway_on_a_weekend_never_fails` | a disarmed flat gateway is watched (`gateway.py`) | yes | yes |
+| B1 | `test_disarmed_flat_gateway_on_a_weekend_never_fails` | not watching pings success with the journal down (`jobs.py`) | yes | yes |
+| B1 | `test_holding_but_disarmed_still_watched` | holding alone is not watched (`gateway.py`) | yes | yes |
+| B1 | `test_a_broker_position_the_oms_does_not_know_is_watched` | holding alone is not watched (`gateway.py`) | yes | yes |
+| B1 | `test_a_delivered_position_is_watched` | a broker position with no trade of ours is not holding (`gateway.py`) | yes | yes |
+| B1 | `test_a_flat_disarmed_gateway_never_fails_even_if_the_calendar_code_raises` | watching is decided after the close-time code (`gateway.py`) | yes | yes |
+| B1 | `test_a_flat_disarmed_gateway_never_fails_even_if_the_calendar_code_raises` | a fit that cannot be read fails even when flat and disarmed (`jobs.py`) | yes | yes |
+| B1 | `test_the_ping_never_changes_trading_state` | a fit that cannot be read is fit (`jobs.py`) | yes | yes |
+| B1 | `test_the_ping_never_changes_trading_state` | an unfit tick disarms (`jobs.py`) | yes | yes |
+| B1 | `test_armed_gateway_with_a_stale_broker_view_sends_fail_within_two_ticks` | unfit pings success (`jobs.py`) | yes | yes |
+| B1 | `test_armed_gateway_with_a_stale_broker_view_sends_fail_within_two_ticks` | a fit gateway sends nothing (`jobs.py`) | yes | yes |
+| B1 | `test_one_bad_tick_does_not_fail` | one bad tick fails (`jobs.py`) | yes | yes |
+| B1 | `test_a_flapping_gateway_fails` | only unfit ticks in a row fail (`jobs.py`) | yes | yes |
+| B1 | `test_failing_clears_only_after_two_fit_ticks` | one fit tick clears (`jobs.py`) | yes | yes |
+| B1 | `test_failing_clears_only_after_two_fit_ticks` | an unfit tick does not restart the fit run (`jobs.py`) | yes | yes |
+| B1 | `test_fit_again_sends_success` | failing never clears (`jobs.py`) | yes | yes |
+| B1 | `test_not_watching_starts_the_count_again` | a tick not watching keeps the count (`jobs.py`) | yes | yes |
+| B1 | `test_fit_tick_still_publishes_and_logs_a_fault_once_per_class` | a fault is logged every tick (`jobs.py`) | yes | yes |
+| B1 | `test_fit_tick_still_publishes_and_logs_a_fault_once_per_class` | a fault in the ping reaches the loop (`jobs.py`) | yes | yes |
+| B1 | `test_fit_lock_wait_is_five_seconds` | the lock wait is not five seconds (`jobs.py`) | yes | yes |
+| B1 | `test_no_pager_at_all_fails_with_pager_unavailable` | a gateway wired with no pager check is fit (`gateway.py`) | yes | yes |
+| A9 | `test_pager_check_missing_stale_or_failed_refuses_PAGER_UNVERIFIED` | the shared refusal list never names PAGER_UNVERIFIED (`gateway.py`) | yes | yes |
+| A9 | `test_pager_check_missing_stale_or_failed_refuses_PAGER_UNVERIFIED[missing]` | a check file that cannot be read counts as passed (`gateway.py`) | yes | yes |
+| A9 | `test_pager_check_missing_stale_or_failed_refuses_PAGER_UNVERIFIED[yesterday]` | a check from another day passes (`gateway.py`) | yes | yes |
+| A9 | `test_pager_check_missing_stale_or_failed_refuses_PAGER_UNVERIFIED[dated_tomorrow_stamped_now]` | only a past day is refused (`gateway.py`) | yes | yes |
+| A9 | `test_pager_check_missing_stale_or_failed_refuses_PAGER_UNVERIFIED[ts_on_another_day]` | the check's own time is not held to its New York date (`gateway.py`) | yes | yes |
+| A9 | `test_pager_check_missing_stale_or_failed_refuses_PAGER_UNVERIFIED[ts_ahead_of_the_clock]` | a check stamped ahead of the clock is believed (`gateway.py`) | yes | yes |
+| A9 | `test_pager_check_missing_stale_or_failed_refuses_PAGER_UNVERIFIED[pushover_only]` | one channel is enough (at least one, not both: decision 3) (`gateway.py`) | yes | yes |
+| A9 | `test_pager_check_missing_stale_or_failed_refuses_PAGER_UNVERIFIED[pushover_not_configured]` | a channel that is not configured is not held against arming (`gateway.py`) | yes | yes |
+| A9 | `test_pager_check_missing_stale_or_failed_refuses_PAGER_UNVERIFIED[a_third_channel]` | a check naming other channels passes (`gateway.py`) | yes | yes |
+| A9 | `test_pager_check_missing_stale_or_failed_refuses_PAGER_UNVERIFIED[wrong_schema]` | any JSON object is read as a check (`gateway.py`) | yes | yes |
+| A9 | `test_pager_check_without_pushover_means_arming_is_never_possible` | an absent Pushover arms on Telegram alone (`gateway.py`) | yes | yes |
+| A9 | `test_a_malformed_or_half_present_pushover_pair_keeps_telegram_and_refuses_arming` | the serving gateway's own pager without Pushover arms on the check file alone (R1) (`gateway.py`) | yes | yes |
+| A9 | `test_the_gateway_is_told_which_channels_its_own_pager_has` | the gateway is told its pager has every channel, whatever it was built with (`runtime.py`) | yes | yes |
+| A9 | `test_pager_unverified_is_in_the_one_refusal_list_for_09_20_and_arming` | PAGER_UNVERIFIED only at arming, not at 09:20 (`gateway.py`) | yes | yes |
+| A9 | `test_pager_unverified_never_turns_entries_off_or_blocks_an_exit` | an unverified pager turns entries off (`gateway.py`) | yes | yes |
+| A9 | `test_pager_unverified_is_not_a_fit_word` | PAGER_UNVERIFIED fails the dead-man ping (`gateway.py`) | yes | yes |
+| A9 | `test_pager_check_writes_one_verdict_per_channel_and_spools_nothing` | the pager check flushes the gateway's spool (`jobs.py`) | yes | yes |
+| A9 | `test_pager_check_writes_one_verdict_per_channel_and_spools_nothing` | the check's time is not New York's date and UTC with an offset (`jobs.py`) | yes | yes |
+| A9 | `test_pager_check_command_builds_no_gateway_and_no_pager` | the pager check runs through runtime.build (a Pager on the gateway's alerts root) (`__main__.py`) | yes | yes |
+| A9 | `test_a_later_failed_check_overrides_an_earlier_pass_the_same_day` | a check whose Alerts cannot be built leaves the earlier verdict standing (`jobs.py`) | yes | yes |
+| A9 | `test_pager_check_that_cannot_write_its_verdict_fails_and_leaves_no_pass` | an unwritable verdict leaves the morning's pass standing (the earlier verdict is not removed first) (`jobs.py`) | yes | yes |
+| A9 | `test_a_pager_check_killed_while_probing_leaves_no_earlier_pass` | the earlier verdict is not removed before the probe (a killed run leaves the morning's pass standing) (`jobs.py`) | yes | yes |
+| A9 | `test_a_pager_check_that_cannot_remove_the_old_verdict_exits_1_without_probing` | a verdict that cannot be removed is probed past (`jobs.py`) | yes | yes |
+| A9 | `test_durable_remove_removes_a_file_and_passes_when_it_is_already_gone` | a verdict whose folder is gone fails the removal (`risk/latches.py`) | yes | yes |
+| A9 | `test_pager_check_a_channel_that_did_not_accept_exits_3` | a failed check exits 0 (the dead-man ping says success) (`jobs.py`) | yes | yes |
+| A9 | `test_pager_check_a_probe_that_raises_or_answers_nonsense_is_unreachable` | any word a probe answers is written as its verdict (`jobs.py`) | yes | yes |
+| A9 | `test_page_lost_clears_on_a_passing_pager_check_taken_after_the_loss` | a passing check after the loss does not end PAGE_LOST (`gateway.py`) | yes | yes |
+| A9 | `test_a_pager_check_from_before_the_loss_never_clears_it` | a check taken at the loss's time ends it (`gateway.py`) | yes | yes |
+| A9 | `test_a_pager_check_from_before_the_loss_never_clears_it` | any passing check today ends PAGE_LOST (`gateway.py`) | yes | yes |
+| A9 | `test_a_failed_check_after_the_loss_never_clears_it_and_a_later_failure_brings_it_back` | a cleared loss is forgotten (the file is not read again) (`gateway.py`) | yes | yes |
+| A9 | `test_a_loss_without_a_readable_time_is_never_cleared_by_a_check` | a loss with no readable time is taken as an old one (`gateway.py`) | yes | yes |
+| A9 | `test_a_loss_held_in_memory_only_is_never_cleared_by_a_check` | a loss held only in memory is ended by a check (`gateway.py`) | yes | yes |
+| A9 | `test_a_second_loss_after_a_clearing_check_holds_again` | page-lost.json keeps the first loss's time (`gateway.py`) | yes | yes |
+| A9 | `test_a_job_pager_never_claims_the_gateway_s_lost_page_marker` | a job's pager shares the gateway's alerts root (and claims its 60 s markers) (`runtime.py`) | yes | yes |
+| A9 | `test_a_job_delivers_its_pages_before_it_exits` | a job exits with its pages still queued (`__main__.py`) | yes | yes |
+| A9 | `test_a_job_whose_priority_5_page_is_lost_exits_failed` | a job whose priority-5 page was lost exits 0 (`__main__.py`) | yes | yes |
+| A9 | `test_a_job_whose_page_is_only_spooled_exits_failed` | a page left in a job's own spool counts as delivered (`runtime.py`) | yes | yes |
+| A9 | `test_page_lost_clears_by_check_on_a_sub_second_clock` | the loss is written to the second while memory keeps microseconds (`gateway.py`) | yes | yes |
+| A9 | `test_a_second_loss_that_could_not_be_written_is_not_ended_by_a_check_between` | a later loss held only in memory is measured against the file's earlier one (`gateway.py`) | yes | yes |
+| A9 | `test_a_check_stamped_ahead_of_the_gateway_clock_never_ends_a_loss` | a check stamped ahead of the clock ends a loss (`gateway.py`) | yes | yes |
+| CS | `test_calstale_an_arming_on_a_calendar_not_fetched_today_is_refused` | an arming ignores the calendar's age (`gateway.py`) | yes | yes |
+| CS | `test_calstale_a_gateway_that_never_fetched_a_calendar_cannot_be_armed` | an arming ignores the calendar's age (none ever fetched) (`gateway.py`) | yes | yes |
+| CS | `test_calstale_a_restarted_gateway_fetches_before_its_arming_is_restored` | a restore after a restart ignores the calendar's age (`gateway.py`) | yes | yes |
+| CS | `test_calstale_an_arming_on_a_calendar_not_fetched_today_is_refused` | a kept calendar counts as fetched today (`gateway.py`) | yes | yes |
+| CS | `test_calstale_health_reports_the_calendar_fresh_only_when_fetched_today` | health does not report the calendar's age (`gateway.py`) | yes | yes |
+| CS | `test_calstale_the_0920_check_refuses_when_serve_holds_a_calendar_not_fetched_today` | the 09:20 check does not read serve's calendar age (`jobs.py`) | yes | yes |
+| CS | `test_calstale_the_0920_check_refuses_when_serves_health_lacks_the_check` | a check missing from serve's health passes (`jobs.py`) | yes | yes |
+| CS | `test_calstale_a_failed_refetch_after_arming_never_disarms_or_holds_entries_exits_or_the_fit_ping` | the fit-to-manage ping reads the calendar's age (`gateway.py`) | yes | yes |
+| CS | `test_calstale_a_failed_refetch_after_arming_never_disarms_or_holds_entries_exits_or_the_fit_ping` | a stale calendar turns entries off mid-session (`gateway.py`) | yes | yes |
+| R37 | `test_r37_every_option_sell_goes_out_as_sell_to_close` | option orders go out without a position intent (`broker/alpaca.py`) | yes | yes |
+| R37 | `test_r37_every_option_sell_goes_out_as_sell_to_close` | an option sell goes out as an opening (`types.py`) | yes | yes |
+| R37 | `test_r37_an_option_buy_goes_out_as_buy_to_open` | an option buy goes out without its intent (`types.py`) | yes | yes |
+| R37 | `test_r37_a_stock_order_carries_no_position_intent` | stock orders carry an option's intent (`types.py`) | yes | yes |
+| R37 | `test_r37_the_gateway_s_option_entry_stop_and_flatten_all_say_open_or_close` | option orders go out without a position intent (through the gateway) (`broker/alpaca.py`) | yes | yes |
+| R37 | `test_r37_a_protective_stop_refused_over_its_intent_is_paged_urgent_and_the_contract_closed` | giving up on a refused stop is not paged (`oms/manager.py`) | yes | yes |
+| R37 | `test_r37_exit_sells_refused_over_their_intent_are_journaled_paged_urgent_and_the_stop_kept` | repeated refused sells are not paged (`oms/manager.py`) | yes | yes |
+| A9 | `test_every_alerts_the_execution_builds_names_its_role` | the gateway's and the jobs' Pager are built with no role (core 0.3.0: anyone claims at 60 s) (`runtime.py`) | yes | yes |
+| A9 | `test_every_alerts_the_execution_builds_names_its_role` | a job's Pager is built under the gateway's role (`runtime.py`) | yes | yes |
+| A9 | `test_every_alerts_the_execution_builds_names_its_role` | the 09:05 pager check's Alerts is built with no role (`runtime.py`) | yes | yes |
+| A9 | `test_no_alerts_in_src_is_built_without_a_role` | an Alerts is built under src without `owner=` (`runtime.py`) | yes | yes |
+| A9 | `test_the_gateway_raises_its_own_lost_priority_5_page_at_60_s` | the gateway's check never asks its Pager for a loss (`runtime.py`) | yes | yes |
+| A9 | `test_a_restarted_gateway_raises_its_predecessor_s_lost_page_at_120_s` | the gateway's Alerts has no role (a successor claims its predecessor's marker at 60 s) (`runtime.py`) | yes | yes |
+| A9 | `test_a_job_s_lost_page_at_exit_exits_1_counted_once` | a job's Alerts has no role (its Pager's close never counts a spooled page) (`runtime.py`) | yes | yes |
+| A9 | `test_a_job_page_spooled_at_close_counts_lost_even_if_the_last_flush_sends_it` | the loss the job's Pager raised at its close is dropped once the last flush empties the spool (`runtime.py`) | yes | yes |
+| A9 | `test_a_pager_check_that_cannot_remove_the_old_pass_overwrites_it_with_a_failing_verdict` | an earlier pass that cannot be removed is left standing (`jobs.py`) | yes | yes |
+| PH | `test_a_restarted_gateway_takes_no_entry_until_it_has_claimed_and_raised_its_predecessor_s_page` | a restarted gateway takes entries before its predecessor's page is claimed (`gateway.py`) | yes | yes |
+| PH | `test_the_predecessor_hold_counts_only_other_instances_markers` | the gateway's own marker counts as a predecessor's (`runtime.py`) | yes | yes |
+| PH | `test_the_predecessor_hold_counts_only_other_instances_markers` | a marker that cannot be read is nobody's (`runtime.py`) | yes | yes |
+| PH | `test_a_fault_reading_the_markers_holds_entries` | markers that cannot be read hold nothing (`gateway.py`) | yes | yes |
+| PH | `test_the_predecessor_hold_never_holds_an_exit_a_stop_or_a_flatten` | the hold also refuses exits and flattens (`gateway.py`) | yes | yes |
+| LP | `test_the_lease_outlives_a_predecessor_s_claim_delay` | a lease shorter than the predecessor's claim delay (`lease/lease.py`) | yes | yes |
+| LP | `test_serve_never_releases_the_lease_on_stop` | a release that hands the lease over early (`lease/lease.py`) | yes | yes |
+| PH | `test_runtime_build_wires_the_predecessor_hold_into_the_gateway` | the serving gateway is built without the hold (`runtime.py`) | yes | yes |
+| PH | `test_the_predecessor_hold_never_holds_an_exit_a_stop_or_a_flatten` | the hold turns the fit-to-manage ping unfit (`gateway.py`) | yes | yes |
+| PH | `test_the_hold_ends_only_after_a_sweep_that_began_once_the_marker_went_and_hears_its_claim_first` | the hold ends as soon as the marker goes, with no sweep after it (`gateway.py`) | yes | yes |
+| PH | `test_the_hold_ends_only_after_a_sweep_that_began_once_the_marker_went_and_hears_its_claim_first` | the hold ends without checking the pager once more (`gateway.py`) | yes | yes |
+| PH | `test_the_hold_ends_once_the_predecessor_s_page_is_delivered` | no sweep is ever counted as finished (`runtime.py`) | yes | yes |
+| PH | `test_pages_counts_the_real_pager_s_finished_sweeps` | the pager's sweeps are not counted (`runtime.py`) | yes | yes |
+| PH | `test_a_hold_that_outlasts_every_claim_is_paged_urgent` | a hold past every claim is silent (`gateway.py`) | yes | yes |
+| R37 | `test_r37_every_option_sell_refused_leaves_a_bare_position_paged_urgent_twice` | refused sells (the give-up's flatten included) are not counted (`oms/manager.py`) | yes | yes |
+| R37 | `test_r37_every_option_sell_refused_leaves_a_bare_position_paged_urgent_twice` | a given-up protection is not paged (`oms/manager.py`) | yes | yes |
+| R37 | `test_r37_every_sent_record_journals_the_intent_the_broker_was_sent` | the sent record does not say the intent sent (`outbox/store.py`) | yes | yes |
+| PH | `test_a_gateway_takes_no_entry_before_its_first_full_sweep_even_with_no_marker_left` | a gateway takes entries at its start before a sweep has run (`gateway.py`) | yes | yes |
+| JT | `test_expiry_sweep_pages_before_its_timeout_however_many_contracts_expire[one-try-overruns]` | a sweep sends every instruction whatever the time left (`gateway.py`) | yes | yes |
+| JT | `test_expiry_sweep_pages_before_its_timeout_however_many_contracts_expire[retries-overrun]` | a retry starts with no time left for it (`jobs.py`) | yes | yes |
+| JT | `test_expiry_sweep_budgets_against_the_timeout_jobs_yaml_gives_it` | the budget is not the timeout jobs.yaml gives the job (`jobs.py`) | yes | yes |

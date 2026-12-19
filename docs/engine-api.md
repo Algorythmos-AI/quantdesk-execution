@@ -111,7 +111,10 @@ once, before the sell (the 14:55 sweep is the backstop).
 **Expiry day (options).** Times are measured back from the session close: no openings at close−90 min, flat at
 close−75, do-not-exercise at close−65. A 16:00 close gives 14:30, 14:45, 14:55; a 13:00 half day gives 11:30, 11:45,
 11:55. A failed positions read in the DNE sweep is tried again for 2 minutes (the gateway on every poll, the backstop
-job 5 times with backoff); then `DNE_SWEEP_FAILED` is paged and the owner sends the DNE in the broker's app (F3).
+job 5 times with backoff); then `DNE_SWEEP_FAILED` is paged and the owner sends the DNE in the broker's app (F3). The job keeps a budget (its 600 s timeout less a reserve for one broker call in flight, the page, its close and
+its start): once it is spent no retry starts and no further instruction is sent, and `DNE_SWEEP_FAILED` is paged with
+the contracts still to instruct in the job's `dne_sweep_failed` log line, so the page goes out before the job is
+killed however many contracts expire.
 
 A trade is found by `(engine, symbol)` for stocks and `(engine, occ)` for options; `NO_TRADE` when there is none.
 
@@ -135,9 +138,9 @@ journalled as `cancel_refused`:
 | Family | Codes |
 |---|---|
 | arming | `NOT_ARMED`, `ARM_NOT_STARTED`, `ARM_EXPIRED`, `ENV_MISMATCH`, `ACCOUNT_*` (`ACCOUNT_FACTS_MISMATCH`: the account is not `multiplier` "1", `shorting_enabled` false and options level 2 or more; refused at arming too, F5), `DISARMED_<reason>` (`LATCH`, `JOURNAL_FAILURE`, `RECONCILE_MISMATCH`, `CLOCK_SKEW`, `CONTRACT_MISMATCH`, `ARM_SOURCE_UNREACHABLE`) |
-| entries off (end by themselves, not a disarm) | `ENTITLEMENT_LOST` (three failed entitlement reads over at least 90 s; the next good read turns entries back on), `PAGE_LOST` (the pager cannot deliver; entries resume once it can) |
+| entries off (end by themselves, not a disarm) | `ENTITLEMENT_LOST` (three failed entitlement reads over at least 90 s; the next good read turns entries back on), `PAGE_LOST` (a priority-5 page could be neither sent nor spooled; held in `/data/page-lost.json` until the New York date changes, or until a passing pager check taken after the loss (A9), across restarts (the file stays after that; a clock put right holds it again); an unreadable file holds it until the owner removes it), `PAGER_UNAVAILABLE` (the gateway has no pager; for the life of the process) |
 | kill | `KILL_1`, `KILL_2`, `KILL_3`, `KILL_UNREADABLE`, `MARKET_WIDE_HALT`, `ENGINE_HEARTBEAT_LOST` |
-| state | `LATCH_DAY`, `LATCH_WEEK`, `LATCH_CORRELATED`, `LATCH_ENGINE`, `LEASE_NOT_HELD`, `RECONCILE_UNCLEAN`, `BROKER_VIEW_STALE`, `BROKER_CLOCK_STALE` (the broker clock is not being read: the last read failed or the last good reading is over 90 s old), `ACCOUNT_UNREADABLE`, `OUTCOME_UNKNOWN` (one of this engine's entries is still being resolved), `JOURNAL_FAILURE` |
+| state | `LATCH_DAY`, `LATCH_WEEK`, `LATCH_CORRELATED`, `LATCH_ENGINE`, `LATCH_UNREADABLE` (a latch file or the latch folder could not be read: a fault, still refused; after the disarm it causes it stands beside `DISARMED_LATCH` until the next arming), `LEASE_NOT_HELD`, `RECONCILE_UNCLEAN`, `BROKER_VIEW_STALE`, `BROKER_CLOCK_STALE` (the broker clock is not being read: the last read failed or the last good reading is over 90 s old), `ACCOUNT_UNREADABLE`, `OUTCOME_UNKNOWN` (one of this engine's entries is still being resolved), `JOURNAL_FAILURE` |
 | time | `CALENDAR_NOT_COVERED`, `MARKET_CLOSED`, `OUTSIDE_ENTRY_WINDOW` (open to close minus 10 min), `EXPIRY_NO_OPENINGS` |
 | quote | `QUOTE_MISSING`, `QUOTE_STALE`, `QUOTE_FUTURE_DATED`, `QUOTE_BEFORE_OPEN`, `QUOTE_FEED_NOT_ALLOWED`, `QUOTE_NOT_USABLE`, `QUOTE_CROSSED_OR_LOCKED`, `SPREAD_TOO_WIDE`, `PRICE_COLLAR`, `HALTED` |
 | size | `SIZE_ZERO`, `MAX_POSITIONS`, `CONCENTRATION`, `ORDER_RATE`, `MARGIN_DEFICIT` (the entry, with the account's other working entries reserved, would take the maintenance excess below zero or cost more than buying power, or the excess already is below zero; options against `options_buying_power`, stocks against `buying_power`), `MARGIN_UNREADABLE` (a margin field the check needs was missing), `ALREADY_HELD`, `ENTRY_WITHOUT_PROTECTION`, `ENTRY_STOP_NOT_BELOW` (an option entry whose stop, rounded up to the grid as it is sent, is not below its limit rounded down), `ENTRY_STOP_LIMIT_ABOVE_STOP` (an option entry whose `stop_limit_price`, rounded down to the grid as it is sent, is above its stop rounded up, or is not a positive price: such a stop-limit sell could not fill when it triggers), `ENTRY_NOT_A_BUY` |
@@ -161,6 +164,34 @@ size families ever blocks one (#712):
 An exit or flatten that cannot go out now (a halt, no quote, the budget, a stop cancel not confirmed yet, a shortfall,
 sells blocked) is **accepted** with `"flat": false`: the stop stays resting and the gateway carries on at the next
 poll. `GET /v1/intents/{id}` shows what it did.
+
+### Arming and the 09:20 arm-window check: one refusal list (W6)
+
+An arming (`Gateway.pre_arm_codes`) and the 09:20 `arm-window-check` job (`jobs.readiness_codes`) take their shared
+refusals from one function, `Gateway.common_arm_codes`, so the two lists cannot drift:
+
+| Shared (both) | `ACCOUNT_DENYLISTED`, `ACCOUNT_IS_PAPER`, `ACCOUNT_REF_NOT_ALLOWED`, `ACCOUNT_MISMATCH`, `ACCOUNT_UNREADABLE` (the owner's policy for this gateway's `QD_ACCOUNT_REF`), `ACCOUNT_NOT_TRADABLE`, `ACCOUNT_FACTS_MISMATCH` (F5), `JOURNAL_MISSING`, `JOURNAL_CHAIN_BROKEN`, `RECONCILE_BLOCK`, `CONTRACT_MISMATCH`, `CALENDAR_NOT_COVERED`, `LATCHED`, `PAGER_UNVERIFIED` (no passing 09:05 pager check today with both Pushover and Telegram accepted, A9; `docs/kill-states.md`) |
+|---|---|
+| Arming only (the serving process's own state and the record) | the record's own checks (`ARM_NOT_STARTED`, `ARM_EXPIRED`, `ENV_MISMATCH`, the policy for the record's `account_ref`), `ACCOUNT_UNREADABLE` (no account read), `JOURNAL_FAILURE`, `LEASE_NOT_HELD` (the arming takes the lease), `RECONCILE_UNCLEAN`, `PAGER_UNVERIFIED` also when the gateway's own pager lacks Pushover or Telegram (R1), `CALENDAR_STALE` (the held calendar was not fetched on today's New York day, or none was ever fetched; `docs/kill-states.md`) |
+| 09:20 only | `BROKER_UNREADABLE` (the account read failed), `NO_SESSION_TODAY` (no session today, or no calendar could be read), `GATEWAY_NOT_RUNNING`, and serve's own `RECONCILE_UNCLEAN`, `CALENDAR_NOT_COVERED` and `CALENDAR_STALE` as its health document reports them (a check missing from that document is reported as failing) |
+
+Added to the shared list on 2026-12-18 (each was in one list only): `ACCOUNT_NOT_TRADABLE` now refuses an arming too;
+the policy is checked for the gateway's own `QD_ACCOUNT_REF` at arming as well as for the record's; a missing journal
+reads `JOURNAL_MISSING` at 09:20 (it read `JOURNAL_CHAIN_BROKEN`); a latch file that cannot be read is `LATCHED` at
+arming (it raised); a calendar that could not be fetched at 09:20 adds `CALENDAR_NOT_COVERED` to `NO_SESSION_TODAY`.
+
+`GATEWAY_NOT_RUNNING` (W1). The job has its own holder id (unique per process), so it never compares it with the
+lease's. The gateway counts as running when (a) the lease store's row for the account is held and unexpired and its
+holder and fencing token are those of the last `control@1` `lease` record in the journal (serve journals one each time
+it takes a new token), and (b) serve's `/data/health.json` passes the image HEALTHCHECK's own rule: written in the last
+60 s (serve writes it after every poll, every 1 to 5 s), not stamped ahead of the clock, and not `down`, and (c)
+`/data/health-lease.json`, written beside it on every poll by the same rule, names that same holder and token: the
+process writing the health holds the lease. A second serve that started inside the lease's life writes fresh health,
+but with its own holder and no token, so the check refuses. (health@1 is a closed contract, so the lease is kept in
+its own file rather than in the health document.) The lease record is journalled after the poll's protective work;
+an append that fails disarms (`JOURNAL_FAILURE`), as every journal failure does. Any read that fails (the lease
+store, the journal, either document) is `GATEWAY_NOT_RUNNING`. Run by hand while serve is up
+(`sudo systemctl start qd-execution-arm-window-check.service`), the check now lists the real reasons.
 
 ## `POST /v1/heartbeat`
 
@@ -242,7 +273,7 @@ Everything an engine needs to trade without quantdesk-api. `/v1/reconcile/{engin
   `{"FUNDS": 2}` (F4). Not a latch: entries go on. Counted since the process started: after a restart the class of an
   earlier refusal is its raw HTTP status, and its page may repeat.
 - `armed` is true only when the session is armed, not disarmed, and the engine has a budget. It leaves out the
-  pauses that end by themselves: `entries_off_codes` lists those (`ENTITLEMENT_LOST`, `PAGE_LOST`). Entries are
+  pauses that end by themselves: `entries_off_codes` lists those (`ENTITLEMENT_LOST`, `PAGE_LOST`, `PAGER_UNAVAILABLE`, `BROKER_CLOCK_STALE`). Entries are
   refused while it is not empty, and it empties without the owner.
 - `protected_at_broker` is true only when a resting stop for at least the whole quantity was in the broker's
   open-orders list on the last poll (an OTO leg in `held` never counts).
@@ -263,7 +294,7 @@ query is 400 `BAD_REQUEST`.
 | `GET /option/contracts/{ROOT}?...` | `/v2/options/contracts?underlying_symbols={ROOT}` | `expiration_date`, `expiration_date_gte`, `expiration_date_lte`, `type`, `strike_price_gte`, `strike_price_lte`, `status`, `limit`, `page_token`, `root_symbol`, `style` |
 | `GET /assets?...` | `/v2/assets` | `status`, `asset_class`, `exchange`, `attributes` |
 
-`GET /health` answers the `quantdesk/health@1` document (503 when the journal is down).
+`GET /health` answers the `quantdesk/health@1` document (503 when the journal is down). Its `pager` check is `degraded` with `PAGER_UNAVAILABLE` or `PAGE_LOST` while entries are off for either (the status is then `degraded`, never `down`).
 
 ## Calls execution makes
 
@@ -299,7 +330,7 @@ the optional fields below, all from what the gateway already holds; nothing extr
 | Field | Where | Source |
 |---|---|---|
 | `mark_price`, `mark_at` | each position | the mid and timestamp of the **last quote the OMS used for that trade** (stop-limit watch, exits, flatten). Null when none was used since the process started (a stock under a plain stop reads no quote); never the broker's mark, never a guess. A mid may be 0. |
-| `entries_off_codes` | each engine | the gateway's entries-off pauses (`ENTITLEMENT_LOST`, `PAGE_LOST`), the same list as `GET /v1/state/{engine}` |
+| `entries_off_codes` | each engine | the gateway's entries-off pauses (`ENTITLEMENT_LOST`, `PAGE_LOST`, `PAGER_UNAVAILABLE`, `BROKER_CLOCK_STALE`), the same list as `GET /v1/state/{engine}` |
 | `disarmed_codes` | each engine | the session's disarm codes (the same list as `GET /v1/state/{engine}`) |
 | `gross_usd` | account | every broker position from this poll's positions read, at cost (`|qty| × avg entry × 100 for options`), exactly as the entry guard counts gross |
 | `broker_position_count` | account | non-zero positions in the same read, whatever engine (or none) holds them |
