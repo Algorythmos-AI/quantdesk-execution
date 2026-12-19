@@ -11,7 +11,7 @@ license = { file = "LICENSE" }
 requires-python = ">=3.12,<3.13"
 authors = [{ name = "Algorythmos Pty Ltd" }]
 dependencies = [
-    "quantdesk-core @ git+https://github.com/Algorythmos-AI/quantdesk-core@0bfea717481791b9bdf3b4529e93efead0bb69ef",
+    "quantdesk-core @ git+https://github.com/Algorythmos-AI/quantdesk-core@db5e66423dca270d1eaa9dfe43797cf0a27661e0",
     "httpx>=0.27,<1",
     "websockets>=15,<17",
     "psycopg[binary]>=3.2,<4",
