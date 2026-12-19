@@ -121,7 +121,10 @@ class Pages:
         overdue markers and turns each claim into the PageLostError the next `check` raises). Only a sweep that ran
         to its end counts as done. The gateway's predecessor hold ends only after a sweep that started once the last
         foreign marker was seen gone has finished (`swept_since`). Pinned on the real core by the tests."""
-        inner = pager._sweep
+        inner = getattr(pager, "_sweep", None)
+        if not callable(inner):  # no sweep to count: no sweep is ever done, so a hold whose marker went stays on
+            self.log("pager_sweeps_unseen")
+            return
 
         def sweep() -> None:
             with self._sweep_mu:
