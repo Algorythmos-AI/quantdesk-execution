@@ -1,8 +1,8 @@
 # Ported from trading-lab-research@96b66c09 src/wt/brokers/alpaca_paper.py (+ alpaca_options_paper.py, alpaca_read.py); changes: one LIVE adapter for stocks and options, host from core, no redirects, bounded reads, sends once.
-"""The Alpaca Trading API, live. The only broker adapter that ships.
+"""The Alpaca Trading API. The only broker adapter that ships.
 
-  * The host comes from `quantdesk_core.config.base_url_for(Environment.LIVE)`. This package holds no broker host of
-    its own and no other environment exists (audit M1).
+  * The host comes from `quantdesk_core.config.base_url_for(env)`, for the environment the owner's account policy
+    names (D-032). This package holds no broker host of its own (audit M1) and never compares the env.
   * Redirects are refused (`follow_redirects=False`): a redirect would carry the key headers to another host (M6). A
     3xx on a send is an unknown outcome, resolved by id like a timeout.
   * Reads are retried a bounded number of times on a transport error, a 5xx or a 429. A send is tried exactly once.
@@ -214,7 +214,8 @@ class AlpacaBroker:
         self._account_check = account_check
         self._verified = False
         self.account_refused: tuple[str, ...] = ()  # the policy's codes for the account this key opened
-        self.base = base_url_for(env, Host.TRADING)  # raises ConfigError for anything but Environment.LIVE
+        self.base = base_url_for(env, Host.TRADING)  # raises ConfigError for anything that is not an Environment
+        self.env = env  # D-032: the policy's; the trade stream is built for the same one
         self._sleep = sleep
         self.budget = budget or RateBudget(monotonic=monotonic)
         self._mono = monotonic

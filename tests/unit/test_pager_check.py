@@ -24,7 +24,7 @@ from pydantic import SecretStr
 from quantdesk_core import pushover
 from quantdesk_core.alerts import Alerts, PageLostError, Pager
 from quantdesk_core.clock import ET
-from quantdesk_core.config import ConfigError
+from quantdesk_core.config import ConfigError, Environment
 from quantdesk_core.pushover import PushoverTarget
 from quantdesk_core.telegram import TelegramTarget
 
@@ -669,7 +669,9 @@ def test_a_job_delivers_its_pages_before_it_exits(tmp_path: Path, monkeypatch: p
         return httpx.Response(200, json={"ok": True})
 
     w.tg_answer = slow
-    pages = runtime.Pages(Pager(w.alerts(tmp_path / "alerts-jobs")), lambda c: c.lower(), lambda e, **f: None)
+    pages = runtime.Pages(
+        Pager(w.alerts(tmp_path / "alerts-jobs")), lambda c: c.lower(), lambda e, **f: None, Environment.LIVE
+    )
     _job_rig(monkeypatch, tmp_path, pages, jobs.REFUSED)
     assert cli.main(["arm-window-check"]) == jobs.REFUSED
     assert [json.loads(r.content)["text"] for r in w.tg] and all(
@@ -683,7 +685,9 @@ def test_a_job_whose_priority_5_page_is_lost_exits_failed(tmp_path: Path, monkey
     w = Wire()
     w.tg_answer = lambda r: httpx.Response(401, json={"ok": False})
     w.po_answer = lambda r: httpx.Response(400, json={"status": 0})
-    pages = runtime.Pages(Pager(w.alerts(tmp_path / "alerts-jobs")), lambda c: c.lower(), lambda e, **f: None)
+    pages = runtime.Pages(
+        Pager(w.alerts(tmp_path / "alerts-jobs")), lambda c: c.lower(), lambda e, **f: None, Environment.LIVE
+    )
     _job_rig(monkeypatch, tmp_path, pages, jobs.OK)
     assert cli.main(["arm-window-check"]) == jobs.FAILED
 
@@ -695,7 +699,7 @@ def test_a_job_whose_page_is_only_spooled_exits_failed(tmp_path: Path, monkeypat
     w.tg_answer = lambda r: httpx.Response(503)
     w.po_answer = lambda r: httpx.Response(503)
     root = tmp_path / "alerts-jobs"
-    pages = runtime.Pages(Pager(w.alerts(root)), lambda c: c.lower(), lambda e, **f: None)
+    pages = runtime.Pages(Pager(w.alerts(root)), lambda c: c.lower(), lambda e, **f: None, Environment.LIVE)
     _job_rig(monkeypatch, tmp_path, pages, jobs.OK)
     assert cli.main(["arm-window-check"]) == jobs.FAILED
     assert w.alerts(root).spool_count() > 0  # it waits there; the host's alert is what reaches the owner

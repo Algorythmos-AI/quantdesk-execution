@@ -271,6 +271,9 @@ class Gateway:
     ) -> None:
         self.b, self.oms, self.j, self.lease, self.quotes, self.market = broker, oms, journal, lease, quotes, market
         self.policy, self.account_ref, self.engines = policy, account_ref, engines
+        # D-032: the environment is the owner's policy's. It is only handed to core (arming, the guard's F checks) and
+        # written in the snapshot; nothing here compares it
+        self.env: Environment = policy.env
         self.data_dir, self.arm_source, self.latches, self.page, self.now = data_dir, arm_source, latches, page, now
         self._unprotected: dict[str, int] = {}  # trade id -> fresh polls in a row with no resting stop
         self.report_disarm, self.arrival = report_disarm, arrival
@@ -812,7 +815,7 @@ class Gateway:
             own.append("ACCOUNT_UNVERIFIED")
         common = self.common_arm_codes(account, calendar_covered=self._calendar_ok())
         late = [c for c in common if c in ARM_CODES_LAST]  # the order the refusals were always listed in
-        codes = arming_violations(rec, self.now(), account.account_number, Environment.LIVE, self.policy)
+        codes = arming_violations(rec, self.now(), account.account_number, self.env, self.policy)
         return list(dict.fromkeys([*codes, *(c for c in common if c not in late), *own, *late]))
 
     def _size_floor(self, rec: ArmingRecord) -> None:
@@ -1943,7 +1946,7 @@ class Gateway:
                 *([] if self.arm_source_ok else ["ARM_SOURCE_UNREACHABLE"]),
             ],
             account=account,
-            env=Environment.LIVE,
+            env=self.env,
             policy=self.policy,
             kill=self.kill.reading(intent["engine"], self.market_halt),
             latches=self.latches.active(self.ny_date(), intent["engine"]),
@@ -2331,7 +2334,7 @@ class Gateway:
         )
 
     def snapshot_doc(self) -> dict[str, Any]:
-        """snapshot@1 for the console: numbers and codes only. A delivery goes out by id, never by symbol."""
+        """snapshot@2 for the console: numbers and codes only. A delivery goes out by id, never by symbol."""
         engines = []
         for e in self.engines:
             st = self.engine_state(e)
@@ -2391,7 +2394,8 @@ class Gateway:
             )
         kill = max((x["kill_state"] for x in engines), default=0)
         return {
-            "schema": "quantdesk/snapshot@1",
+            "schema": "quantdesk/snapshot@2",
+            "env": self.env.value,
             "as_of": to_utc_iso(self.now()),
             "account_ref": self.account_ref,
             "armed": self.armed(),
@@ -2404,7 +2408,7 @@ class Gateway:
         }
 
     def slo(self, engine: str) -> dict[str, float | None]:
-        """The four SLO numbers the console shows for one engine (snapshot@1 `slo`). Each is null until there is
+        """The four SLO numbers the console shows for one engine (snapshot@2 `slo`). Each is null until there is
         something to measure, and every number is clamped into the contract's range [0, 1e9]:
 
             order_ack_p95_ms  95th percentile, over today's legs of the engine, of sent -> the broker's first answer

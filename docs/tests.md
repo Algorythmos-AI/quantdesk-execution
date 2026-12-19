@@ -1339,6 +1339,19 @@ in the `lease-db` CI job against Postgres 16 set up by quantdesk-infra's `compos
 - `test_b3_an_account_approved_above_level_2_cannot_arm`
 - `test_d032_no_paper_word_in_src_but_provenance`
 
+## D032: the environment is the owner's policy's (QD-DEC-0005, D-032; unit/test_d032_env.py)
+
+- `test_d032_paper_policy_builds_paper_host_and_reads_paper_keys`
+- `test_d032_live_policy_unchanged_hosts`
+- `test_d032_env_comes_from_policy_only`
+- `test_d032_account_ref_required_and_equal_to_policy`
+- `test_d032_absent_or_two_key_pairs_refuse_to_start`
+- `test_d032_arming_env_must_equal_the_policys`
+- `test_d032_a_live_policy_refuses_a_paper_arming_record`
+- `test_d032_snapshot_carries_env`
+- `test_d032_pages_carry_the_env_word_through_cores_scrubber`
+- `test_d032_env_isolation`
+
 ## Owned elsewhere
 
 - #723 (scoped, time-checked ingest): quantdesk-api.

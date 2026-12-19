@@ -198,7 +198,7 @@ def main(argv: list[str]) -> int:
         if not got:
             log("refused_to_start", codes=["GATEWAY_ALREADY_RUNNING"])
             return REFUSED
-        from quantdesk_core.config import Environment
+        from quantdesk_core.config import read_broker_keys
 
         from quantdesk_execution.broker.stream import TradeUpdatesStream, ws_connector
         from quantdesk_execution.http_api import EngineKeys, Server
@@ -213,9 +213,8 @@ def main(argv: list[str]) -> int:
         refused: list[int] = []
         signal.signal(signal.SIGTERM, lambda *_: stop.set())
         stream = TradeUpdatesStream(
-            secrets.qd_alpaca_live_key_id,
-            secrets.qd_alpaca_live_secret_key,
-            Environment.LIVE,
+            *read_broker_keys(broker.env),  # the adapter's env: the policy's (D-032)
+            broker.env,
             gw.on_trade_update,
             on_state=gw.on_stream_state,
             connect=ws_connector(settings.proxy_url),

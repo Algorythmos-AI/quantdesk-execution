@@ -13,6 +13,7 @@ from typing import Any
 
 import httpx
 import pytest
+import quantdesk_core.config as core_config
 from pydantic import SecretStr
 from quantdesk_core.clock import ET
 from quantdesk_core.config import Environment
@@ -668,15 +669,14 @@ def test_l1_serve_starts_the_loop_with_its_own_wait_and_the_poll_writes_health(
         j=SimpleNamespace(healthy=True, seq=0, backlog=[]),
     )
     secrets = SimpleNamespace(
-        qd_alpaca_live_key_id=SecretStr("k"),
-        qd_alpaca_live_secret_key=SecretStr("k"),
         qd_engine_keys=SecretStr("{}"),
         qd_publish_key=SecretStr("k"),
     )
     published = threading.Event()
     monkeypatch.setenv("QD_DATA", str(tmp_path))
     monkeypatch.setenv("QD_ACCOUNT_REF", "live-main")
-    broker = SimpleNamespace(verify_account=lambda: True, account_refused=())  # its account passed (QD-DEC-0005)
+    broker = SimpleNamespace(verify_account=lambda: True, account_refused=(), env=Environment.LIVE)  # QD-DEC-0005
+    monkeypatch.setattr(core_config, "read_broker_keys", lambda _env: (SecretStr("k"), SecretStr("k")))
     monkeypatch.setattr(runtime, "build", lambda *_a, **_k: (gw, broker, secrets, None))
     monkeypatch.setattr(stream, "TradeUpdatesStream", lambda *_a, **_k: SimpleNamespace(run=lambda _stop: None))
     monkeypatch.setattr(http_api.EngineKeys, "parse", lambda _s: None)

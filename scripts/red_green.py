@@ -2900,8 +2900,8 @@ BREAKS += [
         "runtime.py",
         "a page that no longer applies is resolved as cleared",
         (
-            "resolve_text(code, lapsed=True))\n            except Exception as e:",
-            "resolve_text(code))\n            except Exception as e:",
+            "resolve_text(code, lapsed=True))\n                )\n            except Exception as e:",
+            "resolve_text(code))\n                )\n            except Exception as e:",
         ),
     ),
     b(
@@ -9937,6 +9937,74 @@ BREAKS += [
         "../../scripts/check_no_paper_host.py",
         "the word rule unchecked",
         ("            elif _source(f):", "            elif False:"),
+    ),
+]
+
+
+# D-032 (QD-DEC-0005): the environment is the owner's policy's, and only the policy's
+GE = "unit/test_d032_env.py"
+BREAKS += [
+    b(
+        "D032",
+        f"{GE}::test_d032_account_ref_required_and_equal_to_policy[desk-other]",
+        "runtime.py",
+        "a ref the policy does not name starts",
+        ("    if settings.account_ref != policy.account_ref:", "    if False:"),
+    ),
+    b(
+        "D032",
+        f"{GE}::test_d032_paper_policy_builds_paper_host_and_reads_paper_keys[paper-PA0000000042]",
+        "runtime.py",
+        "the live key pair is read whatever the policy says",
+        (
+            "    key_id, secret_key = read_broker_keys(policy.env)",
+            "    key_id, secret_key = read_broker_keys(Environment.LIVE)",
+        ),
+    ),
+    b(
+        "D032",
+        f"{GE}::test_d032_paper_policy_builds_paper_host_and_reads_paper_keys[paper-PA0000000042]",
+        "runtime.py",
+        "the adapter is built for live whatever the policy says",
+        ("        secret_key,\n        policy.env,", "        secret_key,\n        Environment.LIVE,"),
+    ),
+    b(
+        "D032",
+        f"{GE}::test_d032_arming_env_must_equal_the_policys",
+        "gateway.py",
+        "arming is checked against live whatever the policy says",
+        ("        self.env: Environment = policy.env", "        self.env: Environment = Environment.LIVE"),
+    ),
+    b(
+        "D032",
+        f"{GE}::test_d032_snapshot_carries_env",
+        "gateway.py",
+        "the snapshot says live whatever the policy says",
+        ('            "env": self.env.value,', '            "env": "live",'),
+    ),
+    b(
+        "D032",
+        f"{GE}::test_d032_pages_carry_the_env_word_through_cores_scrubber",
+        "runtime.py",
+        "a page without its env word",
+        ('    return f"{env.value}: {text}"', "    return text"),
+    ),
+    b(
+        "D032",
+        f"{GE}::test_d032_pages_carry_the_env_word_through_cores_scrubber",
+        "runtime.py",
+        "an env word core's scrubber drops",
+        ('    return f"{env.value}: {text}"', '    return f"{env.value.upper()}: {text}"'),
+    ),
+    b(
+        "D032",
+        f"{GE}::test_d032_env_isolation",
+        "gateway.py",
+        "the gateway compares the env",
+        (
+            "        self.env: Environment = policy.env",
+            "        self.env: Environment = Environment.LIVE if policy.env == Environment.LIVE else policy.env",
+        ),
     ),
 ]
 

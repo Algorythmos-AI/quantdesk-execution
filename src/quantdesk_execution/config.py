@@ -1,8 +1,9 @@
 """Paths, secrets and the few settings that are not dollar limits.
 
-Secrets are files under /run/secrets (core `FileSecrets`; names start `qd_`): the live key pair and the database
-password. Nothing is read from the environment for a secret and there is no dotenv. The environment is LIVE: core
-defines no other, and this package has no setting that could select one (audit M1, #680: one key, no fallback).
+Secrets are files under /run/secrets (core `FileSecrets`; names start `qd_`): the key pair of the policy's `env` (core
+`read_broker_keys`) and the database password. Nothing is read from the environment for a secret and there is no
+dotenv. The environment comes only from the owner's account policy; this package has no setting that could select
+one (audit M1, #680: one key, no fallback).
 
 Paths follow quantdesk-infra's contract: state under /data (read-write), owner controls under /control (mounted
 read-write for execution: core's kill files and their lock live there; the api writes the owner's kills). Non-secret
@@ -24,8 +25,6 @@ from quantdesk_execution.lease.lease import holder_id
 
 
 class ExecutionSecrets(FileSecrets):
-    qd_alpaca_live_key_id: SecretStr
-    qd_alpaca_live_secret_key: SecretStr
     qd_execution_db_password: SecretStr
     qd_publish_key: SecretStr  # signs execution's calls to quantdesk-api (key id QD_API_KEY_ID)
     qd_engine_keys: SecretStr  # JSON {key id: {engine, key}}: the engines' machine keys for /v1/* (docs/engine-api.md)

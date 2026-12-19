@@ -13,7 +13,7 @@ from typing import Any
 
 from quantdesk_core.alerts import Alerts, Pager
 from quantdesk_core.clock import ET, Calendar
-from quantdesk_core.config import Environment
+from quantdesk_core.config import Environment, read_broker_keys
 from quantdesk_core.errors import FailClosedError
 from quantdesk_core.safety import AccountPolicy, live_flag_from
 
@@ -93,9 +93,16 @@ class BrokerMarket:
             return None
 
 
-def fire(pager: Pager, key: str, code: str) -> None:
+def page_text(env: Environment, text: str) -> str:
+    """D-032: every page starts with the policy's environment word (`live: `, or the other env's), so the owner
+    never has to guess which account a page is about. The word is the env's own value: nothing compares the env.
+    Lower case: core's page scrubber reads an upper-case word it does not know as a symbol and drops it."""
+    return f"{env.value}: {text}"
+
+
+def fire(pager: Pager, key: str, code: str, env: Environment) -> None:
     """One page of the gateway, at its `page_priority`: 5, except the warnings (3) and the feed pages (4)."""
-    pager.fire(key, "QD execution", f"execution: {code.lower()}", page_priority(code))
+    pager.fire(key, "QD execution", page_text(env, f"execution: {code.lower()}"), page_priority(code))
 
 
 class Pages:
@@ -107,15 +114,17 @@ class Pages:
     kept here and raised by the next `check`: it turns entries off exactly as if the gate had been the first to ask.
     Without a pager, pages are only logged, and `check` raises PagerUnavailable: no entries (W3)."""
 
-    def __init__(self, pager: Pager | None, key: Callable[[str], str], log: Callable[..., None]) -> None:
-        self.pager, self.key, self.log = pager, key, log
+    def __init__(
+        self, pager: Pager | None, key: Callable[[str], str], log: Callable[..., None], env: Environment
+    ) -> None:
+        self.pager, self.key, self.log, self.env = pager, key, log, env
         self._lost: Exception | None = None
 
     def page(self, code: str) -> None:
         self.log("page", code=code)
         if self.pager is not None:
             try:
-                fire(self.pager, self.key(code), code)
+                fire(self.pager, self.key(code), code, self.env)
             except Exception as e:  # noqa: BLE001 — PageLostError, of an earlier page
                 self._keep(e, code)
 
@@ -123,7 +132,7 @@ class Pages:
         self.log("resolved", code=code)
         if self.pager is not None:
             try:
-                self.pager.resolve(self.key(code), "QD execution", resolve_text(code))
+                self.pager.resolve(self.key(code), "QD execution", page_text(self.env, resolve_text(code)))
             except Exception as e:  # noqa: BLE001 — PageLostError, of an earlier page
                 self._keep(e, code)
 
@@ -132,7 +141,7 @@ class Pages:
         self.log("lapsed", code=code)
         if self.pager is not None:
             try:
-                self.pager.resolve(self.key(code), "QD execution", resolve_text(code, lapsed=True))
+                self.pager.resolve(self.key(code), "QD execution", page_text(self.env, resolve_text(code, lapsed=True)))
             except Exception as e:  # noqa: BLE001 — PageLostError, of an earlier page
                 self._keep(e, code)
 
@@ -223,6 +232,11 @@ def build(
     secrets = ExecutionSecrets.load()  # files under /run/secrets only (#680: one key, no fallback)
     p = settings.paths
     policy = AccountPolicy.from_file(p.account_policy)
+    if settings.account_ref != policy.account_ref:  # D-032: one account, named in the owner's policy
+        raise FailClosedError("ACCOUNT_REF_NOT_ALLOWED", "QD_ACCOUNT_REF is not the policy's account")
+    # D-032: the environment is the policy's, and only the policy's; core reads that env's key pair and refuses
+    # when it is absent or when the other env's pair is also usable (BROKER_KEY_ABSENT, BROKER_KEY_AMBIGUOUS)
+    key_id, secret_key = read_broker_keys(policy.env)
     journal = Journal(p.journal, read_only=job)
     if codes := journal_account_codes(journal, settings.account_ref):
         raise FailClosedError(codes, "the journal is another account's")
@@ -232,12 +246,12 @@ def build(
         pager = None
         log("pager_unavailable")
 
-    pages = Pages(pager, lambda code: page_key(code, utcnow()), log)
+    pages = Pages(pager, lambda code: page_key(code, utcnow()), log, policy.env)
 
     broker = AlpacaBroker(
-        secrets.qd_alpaca_live_key_id,
-        secrets.qd_alpaca_live_secret_key,
-        Environment.LIVE,
+        key_id,
+        secret_key,
+        policy.env,
         proxy=settings.proxy_url,
         account_check=lambda number: policy.violations(settings.account_ref, number),
     )
@@ -282,6 +296,6 @@ def build(
         page=pages.page,
         now=utcnow,
     )
-    log("built", version=__version__)
+    log("built", version=__version__, env=policy.env.value)
     logging.getLogger("httpx").setLevel(logging.WARNING)
     return gw, broker, secrets, pages

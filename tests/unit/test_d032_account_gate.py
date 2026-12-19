@@ -16,6 +16,7 @@ from typing import Any
 
 import httpx
 import pytest
+import quantdesk_core.config as core_config
 from pydantic import SecretStr
 from quantdesk_core.config import Environment
 from quantdesk_core.errors import FailClosedError
@@ -256,9 +257,9 @@ def _serve(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, broker: Any, poll: A
 
     pages = Pages()
     gw = SimpleNamespace(poll=poll, stream_healthy=False, on_trade_update=None, on_stream_state=None)
-    secrets = SimpleNamespace(
-        qd_alpaca_live_key_id=KEY, qd_alpaca_live_secret_key=KEY, qd_engine_keys=KEY, qd_publish_key=KEY
-    )
+    secrets = SimpleNamespace(qd_engine_keys=KEY, qd_publish_key=KEY)
+    broker.env = Environment.LIVE
+    monkeypatch.setattr(core_config, "read_broker_keys", lambda _env: (KEY, KEY))
     monkeypatch.setenv("QD_DATA", str(tmp_path))
     monkeypatch.setenv("QD_ACCOUNT_REF", "live-main")
     monkeypatch.setattr(runtime, "build", lambda *_a, **_k: (gw, broker, secrets, pages))
