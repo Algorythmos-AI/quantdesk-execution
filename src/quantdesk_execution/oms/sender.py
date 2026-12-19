@@ -20,7 +20,14 @@ from contextlib import AbstractContextManager, nullcontext
 from typing import Protocol, cast
 
 from quantdesk_execution.broker import statuses
-from quantdesk_execution.broker.base import Broker, BrokerRejected, DuplicateOrder, RateLimited, TransportError
+from quantdesk_execution.broker.base import (
+    AccountUnverified,
+    Broker,
+    BrokerRejected,
+    DuplicateOrder,
+    RateLimited,
+    TransportError,
+)
 from quantdesk_execution.broker.budget import RESIZE_CALLS
 from quantdesk_execution.outbox.journal import JournalError
 from quantdesk_execution.outbox.resolver import Resolver
@@ -78,6 +85,9 @@ class Sender:
             self.lease.assert_held()  # raises: no entry is written or sent without the lease (H2)
         else:
             self.lease.assert_may_reduce()  # exits and stops go out in close-only mode too (E11)
+        if not self.b.account_verified:
+            # QD-DEC-0005: raised like a lost lease, before anything is journalled: no leg, nothing to resolve
+            raise AccountUnverified("account not verified")
         try:
             leg = self.ob.sent(kind, intent_id, engine, req, must_journal=entry, requested_by=requested_by)
         except JournalError as e:
@@ -237,6 +247,8 @@ class Sender:
         try:
             self.lease.assert_may_reduce()
         except Exception:  # noqa: BLE001 — another writer holds the account: no write
+            return False
+        if not self.b.account_verified:  # QD-DEC-0005: not sent, and not asked: the caller tries again
             return False
         cid = self.ob.by_broker_id.get(broker_id)
         if protective and not self._may_cancel(broker_id):

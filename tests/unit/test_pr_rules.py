@@ -92,7 +92,7 @@ def test_pr717_a_fill_landing_between_the_reads_of_one_poll_does_not_disarm(tmp_
 
 
 def test_pr715_a_live_flag_that_is_not_plainly_off_refuses_to_start(tmp_path: Path) -> None:
-    s = Settings.from_environ({"QD_DATA": str(tmp_path), "QD_CONTROL": str(tmp_path)})
+    s = Settings.from_environ({"QD_DATA": str(tmp_path), "QD_CONTROL": str(tmp_path), "QD_ACCOUNT_REF": "live-main"})
     with pytest.raises(LiveFlagError):
         runtime.build(s, {"QD_LIVE": "true"})
 

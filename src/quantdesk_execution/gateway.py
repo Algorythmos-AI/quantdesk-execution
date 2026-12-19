@@ -54,7 +54,7 @@ from quantdesk_core.ids import (
 from quantdesk_core.safety import AccountPolicy, ArmingError, ArmingRecord, DisarmReason, arming_violations
 
 from quantdesk_execution.broker import budget, statuses
-from quantdesk_execution.broker.base import Broker, TransportError
+from quantdesk_execution.broker.base import Broker, BrokerError, TransportError
 from quantdesk_execution.broker.budget import protective_floor
 from quantdesk_execution.broker.stream import TradeUpdate
 from quantdesk_execution.broker.ticks import to_tick
@@ -383,6 +383,8 @@ class Gateway:
             self.entries_off.add("PAGER_UNAVAILABLE")
         self._pages_ok(check=False)  # a restart shows a loss kept from earlier today before its first poll
         self._started_open = bool(oms.active())  # a start that finds trades open is paged at the first poll
+        if not broker.account_verified:  # QD-DEC-0005: no entry before this process has verified its account
+            self.entries_off.add("ACCOUNT_UNVERIFIED")  # paged by the poll (`_account_gate`), never by a job
 
     # ---- start ---------------------------------------------------------------------------------------------------
     def _replay(self) -> None:
@@ -806,6 +808,8 @@ class Gateway:
             own.append("RECONCILE_UNCLEAN")
         if any(c not in self.pager_channels for c in PAGER_CHANNELS):  # R1: this process's own pager lacks one
             own.append("PAGER_UNVERIFIED")
+        if not self.b.account_verified:  # QD-DEC-0005: this process has not yet verified the account
+            own.append("ACCOUNT_UNVERIFIED")
         common = self.common_arm_codes(account, calendar_covered=self._calendar_ok())
         late = [c for c in common if c in ARM_CODES_LAST]  # the order the refusals were always listed in
         codes = arming_violations(rec, self.now(), account.account_number, Environment.LIVE, self.policy)
@@ -1125,7 +1129,7 @@ class Gateway:
             account = self.b.account()
             open_orders = self.b.open_orders()
             positions = {p.symbol: p for p in self.b.positions()}
-        except TransportError:
+        except BrokerError:  # unreachable, or refused (a 401/403 key): no view, and the poll goes on (QD-DEC-0005)
             return None
         clock = None
         if self._clock_at is None or not 0 <= self.monotonic() - self._clock_at < CLOCK_EVERY_S:
@@ -1150,6 +1154,16 @@ class Gateway:
         self.last_view, self._view_at = self.now(), self.monotonic()
         self.last_account = account
         return account
+
+    def _account_gate(self) -> None:
+        """QD-DEC-0005: until this process has read the broker's account and the owner's policy found it to be its
+        one account, entries are off and the condition is paged (resolved at the first poll after it passes). Every
+        send is refused meanwhile by the sender and the adapter; a refused account ends the process (`__main__`)."""
+        if self.b.account_verified:
+            self.entries_off.discard("ACCOUNT_UNVERIFIED")
+            return
+        self.entries_off.add("ACCOUNT_UNVERIFIED")
+        self._condition("ACCOUNT_UNVERIFIED")
 
     def view_fresh(self) -> bool:
         return self._within(self._view_at, STALE_VIEW_S)
@@ -1198,6 +1212,7 @@ class Gateway:
             self.market_halt = self.market.market_halt()
             self._entitlement()
             account = self._view()
+            self._account_gate()
             outage = getattr(self.b, "outage_s", None)
             if outage is not None and outage() > BROKER_OUTAGE_PAGE_S:
                 self._condition("BROKER_UNREACHABLE")  # one page when an outage passes 60 s (stack-run D5)

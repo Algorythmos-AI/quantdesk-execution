@@ -9778,6 +9778,169 @@ BREAKS += [
 ]
 
 
+# QD-DEC-0005 (D-032): the account is verified before any send, in every process that sends; F5's level is exact
+G = "unit/test_d032_account_gate.py"
+BREAKS += [
+    b(
+        "D032",
+        f"{G}::test_b1_send_refused_until_verified",
+        "broker/alpaca.py",
+        "the adapter sends before its account is verified",
+        ("        if not self.account_verified:  # QD-DEC-0005", "        if False:  # QD-DEC-0005"),
+    ),
+    b(
+        "D032",
+        f"{G}::test_d032_startup_mismatch_refuses_every_send_and_is_never_undone",
+        "broker/alpaca.py",
+        "a refused account is not kept",
+        (
+            "        if codes:\n            self.account_refused = codes",
+            "        if False:\n            self.account_refused = codes",
+        ),
+    ),
+    b(
+        "D032",
+        f"{G}::test_d032_startup_mismatch_refuses_every_send_and_is_never_undone",
+        "broker/alpaca.py",
+        "a later read undoes a refusal",
+        ("        if self._verified or self.account_refused:\n", "        if self._verified:\n"),
+    ),
+    b(
+        "D032",
+        f"{G}::test_d032_startup_unreadable_starts_unverified[401]",
+        "broker/alpaca.py",
+        "a key the host refuses stops the start's tries",
+        ("            except BrokerError:  # unreachable", "            except TransportError:  # unreachable"),
+    ),
+    b(
+        "D032",
+        f"{G}::test_d032_startup_unreadable_starts_unverified[503]",
+        "broker/alpaca.py",
+        "the start's check is one try",
+        ("        for i in range(VERIFY_TRIES):", "        for i in range(1):"),
+    ),
+    b(
+        "D032",
+        f"{G}::test_d032_unverified_refuses_every_send",
+        "oms/sender.py",
+        "an order is journalled and sent while unverified",
+        (
+            "        if not self.b.account_verified:\n            # QD-DEC-0005",
+            "        if False:\n            # QD-DEC-0005",
+        ),
+    ),
+    b(
+        "D032",
+        f"{G}::test_d032_unverified_refuses_every_send",
+        "oms/sender.py",
+        "a cancel is asked while unverified",
+        (
+            "        if not self.b.account_verified:  # QD-DEC-0005: not sent",
+            "        if False:  # QD-DEC-0005: not sent",
+        ),
+    ),
+    b(
+        "D032",
+        f"{G}::test_d032_unverified_gateway_takes_no_entry_refuses_arming_and_pages",
+        "gateway.py",
+        "an unverified start takes entries before its first poll",
+        (
+            '            self.entries_off.add("ACCOUNT_UNVERIFIED")  # paged by the poll',
+            "            pass  # paged by the poll",
+        ),
+    ),
+    b(
+        "D032",
+        f"{G}::test_d032_unverified_gateway_takes_no_entry_refuses_arming_and_pages",
+        "gateway.py",
+        "arming passes an unverified account",
+        ('            own.append("ACCOUNT_UNVERIFIED")', "            pass"),
+    ),
+    b(
+        "D032",
+        f"{G}::test_d032_unverified_gateway_takes_no_entry_refuses_arming_and_pages",
+        "gateway.py",
+        "an unverified poll is not paged",
+        ('        self._condition("ACCOUNT_UNVERIFIED")\n', ""),
+    ),
+    b(
+        "D032",
+        f"{G}::test_d032_a_refused_account_read_is_no_view_not_a_failed_poll",
+        "gateway.py",
+        "a 401 on the account read fails the poll",
+        (
+            "        except BrokerError:  # unreachable, or refused",
+            "        except TransportError:  # unreachable, or refused",
+        ),
+    ),
+    b(
+        "D032",
+        f"{G}::test_d032_serve_refuses_to_start_on_a_refused_account",
+        "__main__.py",
+        "serve starts on a refused account",
+        (
+            "            if account_refused(broker, pages, log):\n                return",
+            "            if False:\n                return",
+        ),
+    ),
+    b(
+        "D032",
+        f"{G}::test_d032_serve_starts_unverified_and_exits_when_a_poll_finds_another_account",
+        "__main__.py",
+        "a poll that finds another account goes on",
+        ("            if not refused and account_refused(broker, pages, log):", "            if False:"),
+    ),
+    b(
+        "D032",
+        f"{G}::test_b1_expiry_sweep_verifies_first[refused0-paged0]",
+        "__main__.py",
+        "the expiry sweep sends without verifying",
+        (
+            '"expiry-sweep": lambda: verify_to_send(broker, pages, log) or jobs.expiry_sweep(gw),',
+            '"expiry-sweep": lambda: jobs.expiry_sweep(gw),',
+        ),
+    ),
+    b(
+        "D032",
+        f"{G}::test_d032_old_journal_ref_refused",
+        "runtime.py",
+        "another account's journal is taken",
+        ('    if not records or records[0].get("account_ref") != account_ref:', "    if not records:"),
+    ),
+    b(
+        "D032",
+        f"{G}::test_d032_account_ref_required",
+        "config.py",
+        "the account ref has a default",
+        (
+            '        account_ref = environ.get("QD_ACCOUNT_REF", "")',
+            '        account_ref = environ.get("QD_ACCOUNT_REF", "live-main")',
+        ),
+    ),
+    b(
+        "D032",
+        f"{G}::test_b3_f5_options_level_must_equal_the_limit[3-2-False]",
+        "risk/guard.py",
+        "an options level above the limit passes",
+        ("x is not None and x == lim.account_options_level", "x is not None and x >= lim.account_options_level"),
+    ),
+    b(
+        "D032",
+        f"{G}::test_b3_an_account_approved_above_level_2_cannot_arm",
+        "risk/guard.py",
+        "the arming's F5 ignores the level",
+        ("x is not None and x == lim.account_options_level", "x is not None"),
+    ),
+    b(
+        "D032",
+        f"{G}::test_d032_no_paper_word_in_src_but_provenance",
+        "../../scripts/check_no_paper_host.py",
+        "the word rule unchecked",
+        ("            elif _source(f):", "            elif False:"),
+    ),
+]
+
+
 def run(test: str) -> bool:
     r = subprocess.run(
         [PY, "-m", "pytest", "-q", "-x", "-o", "addopts=", f"tests/{test}"],

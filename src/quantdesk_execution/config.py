@@ -18,6 +18,7 @@ from pathlib import Path
 
 from pydantic import SecretStr
 from quantdesk_core.config import FileSecrets
+from quantdesk_core.errors import FailClosedError
 
 from quantdesk_execution.lease.lease import holder_id
 
@@ -87,8 +88,12 @@ class Settings:
 
     @classmethod
     def from_environ(cls, environ: Mapping[str, str]) -> Settings:
+        """QD_ACCOUNT_REF has no default (rule 8: no default account): unset or blank refuses to start."""
+        account_ref = environ.get("QD_ACCOUNT_REF", "")
+        if not account_ref.strip():
+            raise FailClosedError("ACCOUNT_REF_NOT_ALLOWED", "QD_ACCOUNT_REF is not set")
         return cls(
-            account_ref=environ.get("QD_ACCOUNT_REF", "live-main"),
+            account_ref=account_ref,
             engines=tuple(e for e in environ.get("QD_ENGINES", "gap_hunter,options_clone").split(",") if e),
             holder=holder_id(),  # never configurable: a shared holder name would share a fencing token (E11)
             market_data_url=environ.get("QD_MARKET_DATA_URL", "http://market-data:8081"),
@@ -99,8 +104,13 @@ class Settings:
             db_user=environ.get("QD_DB_USER", "qd_execution"),
             internal_port=int(environ.get("QD_PORT", "8000")),
             proxy_url=environ.get("QD_PROXY_URL") or None,
-            paths=Paths(Path(environ.get("QD_DATA", "/data")), Path(environ.get("QD_CONTROL", "/control"))),
+            paths=paths_from(environ),
         )
+
+
+def paths_from(environ: Mapping[str, str]) -> Paths:
+    """The paths alone, for `health`, which needs no account."""
+    return Paths(Path(environ.get("QD_DATA", "/data")), Path(environ.get("QD_CONTROL", "/control")))
 
 
 def environ() -> Mapping[str, str]:

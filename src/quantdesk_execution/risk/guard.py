@@ -219,13 +219,14 @@ def option_stop_limit_fills(stop_limit: Decimal, stop: Decimal) -> bool:
 
 
 def account_fact_codes(acct: Account, lim: Limits) -> list[str]:
-    """F5: the account is 1x, cannot short, and may buy calls and puts (options level >= 2). A fact the broker did
-    not send (None) is a mismatch: the check fails closed. Run at arming and on every entry's fresh account read."""
+    """F5: the account is 1x, cannot short, and its options level is exactly the planned one (2: long calls and
+    puts; QD-DEC-0005, the same on every account). A fact the broker did not send (None) is a mismatch: the check
+    fails closed. Run at arming and on every entry's fresh account read."""
     levels = (acct.options_approved_level, acct.options_trading_level)
     ok = (
         acct.multiplier == lim.account_multiplier
         and acct.shorting_enabled is lim.account_shorting_enabled
-        and all(x is not None and x >= lim.account_min_options_level for x in levels)
+        and all(x is not None and x == lim.account_options_level for x in levels)
     )
     return [] if ok else ["ACCOUNT_FACTS_MISMATCH"]
 

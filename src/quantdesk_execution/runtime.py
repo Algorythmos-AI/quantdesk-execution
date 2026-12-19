@@ -14,6 +14,7 @@ from typing import Any
 from quantdesk_core.alerts import Alerts, Pager
 from quantdesk_core.clock import ET, Calendar
 from quantdesk_core.config import Environment
+from quantdesk_core.errors import FailClosedError
 from quantdesk_core.safety import AccountPolicy, live_flag_from
 
 from quantdesk_execution import __version__
@@ -193,15 +194,38 @@ def alerts_root(data: Path, *, job: bool) -> Path:
     return data / ("alerts-jobs" if job else "alerts")
 
 
+def journal_account_codes(journal: Journal, account_ref: str) -> list[str]:
+    """QD-DEC-0005 item 5: the journal belongs to one account. Its first line (the genesis `init` wrote) must name
+    this process's account ref, or the process refuses to start (JOURNAL_ACCOUNT_MISMATCH): the trades, latches and
+    orders in it are another account's. A journal not there yet has no header (JOURNAL_MISSING refuses arming); a
+    first line that cannot be read, or names no ref, is not this account's."""
+    if journal.missing:
+        return []
+    try:
+        records = journal.records()
+    except Exception:  # noqa: BLE001 — a journal whose first line cannot be read is not proven to be this account's
+        return ["JOURNAL_ACCOUNT_MISMATCH"]
+    if not records or records[0].get("account_ref") != account_ref:
+        return ["JOURNAL_ACCOUNT_MISMATCH"]
+    return []
+
+
 def build(
     settings: Settings, environ: dict[str, str], *, job: bool = False
 ) -> tuple[Gateway, AlpacaBroker, ExecutionSecrets, Pages]:
     """The gateway, and its pages (a job closes them before it exits). With `job` (a scheduled job, a second process
     beside `serve`) the journal is read-only, the lease is never taken, so nothing the job does can send or cancel an
-    order (one writer per account, H2), and its pages use their own alerts root (`alerts_root`)."""
+    order (one writer per account, H2), and its pages use their own alerts root (`alerts_root`).
+
+    QD-DEC-0005: the broker adapter is built with the owner's policy for this account ref and sends nothing until its
+    own read of the account passes it (`AlpacaBroker.account_verified`); the journal must be this account's."""
     live_flag_from(environ, "QD_LIVE")  # #715: a value that is not plainly off refuses to start; nothing turns it on
     secrets = ExecutionSecrets.load()  # files under /run/secrets only (#680: one key, no fallback)
     p = settings.paths
+    policy = AccountPolicy.from_file(p.account_policy)
+    journal = Journal(p.journal, read_only=job)
+    if codes := journal_account_codes(journal, settings.account_ref):
+        raise FailClosedError(codes, "the journal is another account's")
     try:
         pager: Pager | None = Pager(Alerts.from_secrets(alerts_root(p.data, job=job), proxy=settings.proxy_url))
     except Exception:  # noqa: BLE001 — no pager: logged, and the gateway takes no entry (PAGER_UNAVAILABLE, W3)
@@ -211,9 +235,12 @@ def build(
     pages = Pages(pager, lambda code: page_key(code, utcnow()), log)
 
     broker = AlpacaBroker(
-        secrets.qd_alpaca_live_key_id, secrets.qd_alpaca_live_secret_key, Environment.LIVE, proxy=settings.proxy_url
+        secrets.qd_alpaca_live_key_id,
+        secrets.qd_alpaca_live_secret_key,
+        Environment.LIVE,
+        proxy=settings.proxy_url,
+        account_check=lambda number: policy.violations(settings.account_ref, number),
     )
-    journal = Journal(p.journal, read_only=job)
     outbox = Outbox(journal, settings.account_ref, utcnow)
 
     def connect() -> Any:
@@ -236,7 +263,7 @@ def build(
         lease=lease,
         quotes=md,
         market=BrokerMarket(broker, md, utcnow),
-        policy=AccountPolicy.from_file(p.account_policy),
+        policy=policy,
         account_ref=settings.account_ref,
         engines=settings.engines,
         data_dir=p.data,

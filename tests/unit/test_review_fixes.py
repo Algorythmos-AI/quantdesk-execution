@@ -17,10 +17,10 @@ from pydantic import SecretStr
 from quantdesk_core.clock import ET
 from quantdesk_core.config import Environment
 
+from doubles.adapter import verified_adapter
 from doubles.rig import OCC, Rig
 from quantdesk_execution import __main__ as cli
 from quantdesk_execution import jobs
-from quantdesk_execution.broker.alpaca import AlpacaBroker
 from quantdesk_execution.broker.budget import ROUTINE_PER_MIN, RateBudget
 from quantdesk_execution.gateway import CLOCK_EVERY_S
 from quantdesk_execution.lease.lease import Lease, holder_id
@@ -283,6 +283,7 @@ def test_e12_without_a_journal_nothing_arms_and_init_creates_one_once(tmp_path: 
 
     mp = pytest.MonkeyPatch()
     mp.setenv("QD_DATA", str(tmp_path / "b"))
+    mp.setenv("QD_ACCOUNT_REF", "live-main")
     try:
         assert cli.main(["init"]) == cli.OK and cli.main(["init"]) == cli.REFUSED
     finally:
@@ -505,7 +506,7 @@ def _rig_on_the_real_adapter(tmp_path: Path) -> tuple[Rig, RateBudget]:
             return httpx.Response(200, json={"timestamp": now, "is_open": True, "next_open": now, "next_close": now})
         return httpx.Response(200, json=[])  # no open orders, no positions
 
-    broker = AlpacaBroker(
+    broker = verified_adapter(
         key, key, Environment.LIVE, transport=httpx.MockTransport(h), monotonic=lambda: r.clock().timestamp()
     )
     r.gw.b = broker
@@ -674,7 +675,9 @@ def test_l1_serve_starts_the_loop_with_its_own_wait_and_the_poll_writes_health(
     )
     published = threading.Event()
     monkeypatch.setenv("QD_DATA", str(tmp_path))
-    monkeypatch.setattr(runtime, "build", lambda *_a, **_k: (gw, None, secrets, None))
+    monkeypatch.setenv("QD_ACCOUNT_REF", "live-main")
+    broker = SimpleNamespace(verify_account=lambda: True, account_refused=())  # its account passed (QD-DEC-0005)
+    monkeypatch.setattr(runtime, "build", lambda *_a, **_k: (gw, broker, secrets, None))
     monkeypatch.setattr(stream, "TradeUpdatesStream", lambda *_a, **_k: SimpleNamespace(run=lambda _stop: None))
     monkeypatch.setattr(http_api.EngineKeys, "parse", lambda _s: None)
     monkeypatch.setattr(

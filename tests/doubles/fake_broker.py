@@ -21,7 +21,13 @@ from typing import Any
 from quantdesk_core.clock import ET, Calendar
 
 from quantdesk_execution.broker import statuses
-from quantdesk_execution.broker.base import BrokerRejected, DuplicateOrder, RateLimited, TransportError
+from quantdesk_execution.broker.base import (
+    AccountUnverified,
+    BrokerRejected,
+    DuplicateOrder,
+    RateLimited,
+    TransportError,
+)
 from quantdesk_execution.types import (
     Account,
     AssetClass,
@@ -74,6 +80,9 @@ class FakeBroker:
         self.maintenance_margin: Decimal | None = Decimal(0)
         self.last_maintenance_margin: Decimal | None = Decimal(0)
         self.account_number = ACCOUNT
+        # QD-DEC-0005: the real adapter sets this from its own account read; a test sets it False to hold every send
+        self.account_verified = True
+        self.unverified_sends = 0  # sends that met the gate (none of them reached the broker)
         self.status = "ACTIVE"
         # F5: the facts the gateway requires of the live account (a test sets one off to see the refusal)
         self.multiplier: str | None = "1"
@@ -259,7 +268,14 @@ class FakeBroker:
         r = self.orders.get(broker_order_id)
         return None if r is None else self.view(r, nested=True)
 
+    def _gate(self) -> None:
+        """As `AlpacaBroker._send`: nothing leaves before the account is verified."""
+        if not self.account_verified:
+            self.unverified_sends += 1
+            raise AccountUnverified("account not verified")
+
     def place(self, req: OrderRequest) -> BrokerOrder:
+        self._gate()
         for f in self.on_place:
             f(req)
         if self.rate_limit_places > 0:  # Alpaca's 429: refused, but the gateway cannot know that
@@ -341,6 +357,7 @@ class FakeBroker:
         return self.view(r)
 
     def cancel(self, broker_order_id: str, *, protective: bool = True) -> None:
+        self._gate()
         r = self.orders.get(broker_order_id)
         if r is None or not statuses.can_fill(r.status):
             return
@@ -412,6 +429,7 @@ class FakeBroker:
         return list(self.nta)
 
     def do_not_exercise(self, contract: str) -> None:
+        self._gate()
         self.dne.append(contract)
 
     # ---- the market ------------------------------------------------------------------------------------------

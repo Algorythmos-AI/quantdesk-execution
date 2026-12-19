@@ -1317,6 +1317,28 @@ in the `lease-db` CI job against Postgres 16 set up by quantdesk-infra's `compos
 - `test_f14_control_without_the_search_path_the_lease_cannot_be_set_up`
 - `test_f14_a_second_gateway_is_fenced_and_takes_over_only_once_the_first_is_gone_and_its_lease_ran_out`
 
+## D032: the account is verified before any send (QD-DEC-0005, D-032; unit/test_d032_account_gate.py)
+
+- `test_b1_send_refused_until_verified`
+- `test_b1_first_good_read_verifies_and_then_sends_go_out`
+- `test_d032_startup_mismatch_refuses_every_send_and_is_never_undone`
+- `test_d032_startup_unreadable_starts_unverified`
+- `test_b1_verified_flag_is_per_process`
+- `test_b1_only_the_adapter_sets_the_verified_flag`
+- `test_d032_unverified_gateway_takes_no_entry_refuses_arming_and_pages`
+- `test_d032_unverified_refuses_every_send`
+- `test_d032_a_refused_account_read_is_no_view_not_a_failed_poll`
+- `test_d032_serve_refuses_to_start_on_a_refused_account`
+- `test_d032_serve_starts_unverified_and_exits_when_a_poll_finds_another_account`
+- `test_d032_serve_with_a_verified_account_runs`
+- `test_b1_expiry_sweep_verifies_first`
+- `test_b1_expiry_sweep_runs_once_verified`
+- `test_d032_old_journal_ref_refused`
+- `test_d032_account_ref_required`
+- `test_b3_f5_options_level_must_equal_the_limit`
+- `test_b3_an_account_approved_above_level_2_cannot_arm`
+- `test_d032_no_paper_word_in_src_but_provenance`
+
 ## Owned elsewhere
 
 - #723 (scoped, time-checked ingest): quantdesk-api.
