@@ -43,12 +43,10 @@ def test_an_unreadable_latch_folder_refuses_entries_as_a_fault(tmp_path: Path) -
     r = Rig(tmp_path)
     r.arm()
     root = r.gw.latches.root
-    root.mkdir(parents=True, exist_ok=True)
-    root.chmod(0o000)
-    try:
-        codes = _refused(r)
-    finally:
-        root.chmod(0o755)
+    if root.exists():
+        root.rmdir()
+    root.write_text("", encoding="utf-8")  # a file where the folder should be: it cannot be listed (root reads 000)
+    codes = _refused(r)
     assert "LATCH_UNREADABLE" in codes and "LATCH_FOLDER" not in codes
 
 
