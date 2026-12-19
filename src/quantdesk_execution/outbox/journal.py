@@ -18,7 +18,7 @@ import hashlib
 import json
 import os
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Final
 
@@ -224,6 +224,32 @@ def p95(xs: list[float]) -> float | None:
     return s[max(-(-len(s) * 95 // 100) - 1, 0)]
 
 
+# The broker order fields a journal row keeps (H4, QD-EXP-0004): the broker's own times and amounts, so a reader
+# can score a fill from the broker's filled_at. A closed list: a field the broker adds later is left out, and so is
+# anything nested (legs are their own orders, with their own rows). No account number is in an order.
+BROKER_RAW_KEYS: Final = frozenset(
+    {
+        "id", "client_order_id", "symbol", "asset_class", "side", "qty", "filled_qty", "filled_avg_price",
+        "type", "order_type", "order_class", "time_in_force", "limit_price", "stop_price", "status",
+        "created_at", "updated_at", "submitted_at", "filled_at", "canceled_at", "expired_at", "failed_at",
+        "replaced_at", "replaced_by", "replaces", "position_intent",
+    }
+)  # fmt: skip
+
+
+def broker_raw(o: BrokerOrder | None) -> str | None:
+    """The broker's order as it answered, for `raw` on a fill, partial_fill, cancel_confirmed or broker rejected
+    row: only `BROKER_RAW_KEYS`, only flat values, as canonical JSON. None when there was no broker answer."""
+    if o is None or not o.raw:
+        return None
+    kept = {
+        k: v
+        for k, v in o.raw.items()
+        if k in BROKER_RAW_KEYS and (v is None or isinstance(v, (str, int, float, bool))) and len(str(v)) <= 64
+    }
+    return json.dumps(kept, sort_keys=True, separators=(",", ":"), ensure_ascii=True) if kept else None
+
+
 def order_event(
     event: str,
     *,
@@ -239,8 +265,18 @@ def order_event(
     raw: str | None = None,
     qty_filled: int | None = None,
     avg_price: float | None = None,
+    reason_codes: Sequence[str] | None = None,
 ) -> dict[str, Any]:
-    """An order_event@1 document. Broker fields come from `order` when given; statuses are kept as given (M2)."""
+    """An order_event@1 document. Broker fields come from `order` when given; statuses are kept as given (M2).
+
+    A `rejected` row carries every code of the refusal in `reason_codes` (in order, each cut to 32, without repeats,
+    at most 16) and `reason_code` is always its first: the daily report reads the whole refusal, never one code. A
+    `rejected` row given only `reason_code` carries it as a one-item list."""
+    if reason_codes is None and event == "rejected" and reason_code:
+        reason_codes = [reason_code]
+    codes = list(dict.fromkeys(c[:32] for c in reason_codes or ()))[:16]
+    if codes:
+        reason_code = codes[0]
     if order is not None:
         broker_order_id = broker_order_id or order.id or None
         qty_filled = order.filled_qty if qty_filled is None else qty_filled
@@ -262,4 +298,5 @@ def order_event(
         "reason_code": reason_code,
         "raw": raw[:65536] if raw is not None else None,
         "ts": to_utc_iso(now),
+        **({"reason_codes": codes} if codes else {}),
     }

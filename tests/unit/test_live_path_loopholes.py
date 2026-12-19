@@ -14,6 +14,7 @@ from pydantic import SecretStr
 from quantdesk_core.clock import ET
 from quantdesk_core.config import Environment
 
+from doubles.adapter import verified_adapter
 from doubles.rig import OCC, Rig
 from quantdesk_execution.broker.alpaca import AlpacaBroker
 from quantdesk_execution.broker.base import BrokerRejected, TransportError
@@ -25,7 +26,7 @@ OCC2 = "XYZ261204C00020000"  # a second contract, also expiring Friday 2026-12-0
 
 def _alpaca(acct: dict[str, object]) -> AlpacaBroker:
     key = SecretStr("k")
-    return AlpacaBroker(
+    return verified_adapter(
         key,
         key,
         Environment.LIVE,

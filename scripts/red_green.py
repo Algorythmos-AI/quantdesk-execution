@@ -2900,8 +2900,8 @@ BREAKS += [
         "runtime.py",
         "a page that no longer applies is resolved as cleared",
         (
-            "resolve_text(code, lapsed=True))\n            except Exception as e:",
-            "resolve_text(code))\n            except Exception as e:",
+            "resolve_text(code, lapsed=True)))\n            except Exception as e:",
+            "resolve_text(code)))\n            except Exception as e:",
         ),
     ),
     b(
@@ -4570,10 +4570,10 @@ BREAKS += [
         "Mutation",
         f"{MT_OUTBOX_STORE}::test_evidence_books_partial_fills_then_the_fill_with_the_last_known_price",
         "outbox/store.py",
-        "`self._write(leg, ev, order=o, avg_price=float(leg.avg_price), qty_filled=leg.filled_qty)` -> `self._write(...`",
+        "`self._write(leg, ev, order=o, avg_price=float(leg.avg_price), qty_filled=leg.filled_qty, raw=wire)` -> `self._write(...`",
         (
-            "            self._write(leg, ev, order=o, avg_price=float(leg.avg_price), qty_filled=leg.filled_qty)\n",
-            "            self._write(leg, ev, order=o, avg_price=None, qty_filled=leg.filled_qty)\n",
+            "            self._write(leg, ev, order=o, avg_price=float(leg.avg_price), qty_filled=leg.filled_qty, raw=wire)\n",
+            "            self._write(leg, ev, order=o, avg_price=None, qty_filled=leg.filled_qty, raw=wire)\n",
         ),
     ),
     b(
@@ -4592,8 +4592,8 @@ BREAKS += [
         "outbox/store.py",
         '`self._write(leg, "rejected", order=o, reason_code="BROKER_" + leg.state.value.upper())` -> `self._write(le...`',
         (
-            '            self._write(leg, "rejected", order=o, reason_code="BROKER_" + leg.state.value.upper())\n',
-            '            self._write(leg, "rejected", order=o, reason_code="XXBROKER_XX" + leg.state.value.upper())\n',
+            '            self._write(leg, "rejected", order=o, reason_code="BROKER_" + leg.state.value.upper(), raw=wire)\n',
+            '            self._write(leg, "rejected", order=o, reason_code="XXBROKER_XX" + leg.state.value.upper(), raw=wire)\n',
         ),
     ),
     b(
@@ -9774,6 +9774,651 @@ BREAKS += [
         "gateway.py",
         "a check stamped ahead of the clock ends a loss",
         ("return checked is not None and lost_at < checked <= now", "return checked is not None and checked > lost_at"),
+    ),
+]
+
+
+# H4 (design 19.0, D-032 PR 7b): the daily report's inputs
+H4 = "unit/test_h4_report_inputs.py"
+BREAKS += [
+    b(
+        "H4R",
+        f"{H4}::test_h4_protected_events_written",
+        "oms/manager.py",
+        "a resting stop is not journalled",
+        ("            self._protection_seen(t, cur)\n", ""),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_protected_events_written",
+        "oms/manager.py",
+        "protected is journalled at every poll",
+        ("        if t.protected_at and not t.rerest_due:\n            return\n", ""),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_protected_events_written",
+        "oms/manager.py",
+        "a stop found missing is not journalled",
+        (
+            '                "protect_missing",\n                t.trade_id,',
+            '                "rejected",\n                t.trade_id,',
+        ),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_protected_events_written",
+        "oms/manager.py",
+        "a missing stop that rests again is not rerested",
+        ("            t.rerest_due = True\n", ""),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_a_trade_remembers_it_was_protected_across_a_restart",
+        "oms/trades.py",
+        "the trade forgets it was protected",
+        (
+            "    known = {f.name for f in dataclasses.fields(Trade)}\n",
+            '    known = {f.name for f in dataclasses.fields(Trade)} - {"protected_at"}\n',
+        ),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_evidence_that_cannot_be_written_never_stops_protection[fault0]",
+        "outbox/store.py",
+        "a journal failure in the evidence stops protection",
+        (
+            "        except Exception:  # noqa: BLE001 — never into the protective step",
+            "        except KeyError:  # noqa: BLE001 — never into the protective step",
+        ),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_protection_events_are_contract_documents_and_not_legs",
+        "outbox/store.py",
+        "evidence is replayed as a step of a leg",
+        (
+            "            if ev in PROTECTION_EVENTS:\n                continue",
+            "            if False:\n                continue",
+        ),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_protection_events_are_contract_documents_and_not_legs",
+        "outbox/store.py",
+        "the broker's client order id of an OTO leg is journalled as ours",
+        ('client_order_id=cid if CLIENT_ORDER_ID_RE.fullmatch(cid or "") else None', "client_order_id=cid or None"),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_eod_result_written_every_run",
+        "jobs.py",
+        "an OK run writes no result",
+        (
+            "    return exit_code if _eod_result(gw, data_dir, day, out) or exit_code != OK else FAILED",
+            "    return exit_code",
+        ),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_eod_result_written_when_the_run_raises",
+        "jobs.py",
+        "a run that raises writes no result",
+        (
+            "    except BaseException:\n        _eod_result(gw, data_dir, day, out)\n        raise",
+            "    except BaseException:\n        raise",
+        ),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_eod_result_when_the_broker_cannot_be_read[err1]",
+        "jobs.py",
+        "a refused read (401/403) raises out of the reconcile",
+        (
+            "    except BrokerError:  # unreachable, or refused (401/403)",
+            "    except TransportError:  # unreachable, or refused (401/403)",
+        ),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_eod_orphans_unreadable_is_null_never_zero",
+        "jobs.py",
+        "unreadable orphans are 0",
+        (
+            "    except Exception:  # noqa: BLE001 — unknown, never 0, and never a reason the reconcile does not run\n        return None",
+            "    except Exception:  # noqa: BLE001 — unknown, never 0, and never a reason the reconcile does not run\n        return 0",
+        ),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_eod_counts_open_orders_the_journal_does_not_hold",
+        "reconcile/eod.py",
+        "an order of ours by prefix that the journal does not hold is not an orphan",
+        (
+            "        known = o.client_order_id in outbox.legs and is_ours(o.client_order_id)",
+            "        known = is_ours(o.client_order_id)",
+        ),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_eod_result_unwritten_is_paged_and_fails_an_ok_run",
+        "jobs.py",
+        "a result that could not be written is not paged",
+        ('            gw.page("EOD_RESULT_UNWRITTEN")\n', "            pass\n"),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_eod_result_unwritten_is_paged_and_fails_an_ok_run",
+        "runtime.py",
+        "a lost result page disarms",
+        ('frozenset({"OVERNIGHT_HOLD", "EOD_RESULT_UNWRITTEN"})', 'frozenset({"OVERNIGHT_HOLD"})'),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_page_ledger_line_per_page",
+        "runtime.py",
+        "a page leaves no line",
+        ('        self._ledger("page", code, page_priority(code))\n', ""),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_page_ledger_line_per_page",
+        "runtime.py",
+        "the ledger claims a channel took the page",
+        (
+            'else ("queued" if self.pager is not None else "no_pager")',
+            'else ("sent" if self.pager is not None else "no_pager")',
+        ),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_page_ledger_records_a_loss_and_no_pager",
+        "runtime.py",
+        "a lost page leaves no line",
+        ('        self._ledger("lost", None, 5)  # core names no page', "        pass  # core names no page"),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_page_ledger_that_cannot_be_written_never_stops_a_page",
+        "runtime.py",
+        "a ledger that cannot be written stops the page",
+        (
+            "        except Exception:  # noqa: BLE001 — evidence only: a page is never stopped by its ledger",
+            "        except KeyError:  # noqa: BLE001 — evidence only: a page is never stopped by its ledger",
+        ),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_eod_an_oto_leg_is_known_by_its_group_or_as_a_trades_stop",
+        "reconcile/eod.py",
+        "a trade's stop is an orphan",
+        ("        if not known and o.id not in leg_ids and (", "        if not known and ("),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_eod_an_oto_leg_is_known_by_its_group_or_as_a_trades_stop",
+        "reconcile/eod.py",
+        "an OTO leg known only by its group is an orphan",
+        ("and (o.group_id is None or o.group_id not in groups):", "and True:"),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_a_refusal_journals_and_replays_every_code",
+        "gateway.py",
+        "the gateway journals only the first code of a refusal",
+        ("reason_codes=res.codes,  # every code", "reason_codes=res.codes[:1],  # every code"),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_a_refusal_journals_and_replays_every_code",
+        "gateway.py",
+        "replay restores only the first code of a refusal",
+        ('codes = r.get("reason_codes") or [r["reason_code"]]', 'codes = [r["reason_code"]]'),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_a_legacy_refusal_row_replays_as_its_one_code",
+        "gateway.py",
+        "a row without reason_codes replays as no code",
+        ('codes = r.get("reason_codes") or [r["reason_code"]]', 'codes = r.get("reason_codes") or []'),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_order_event_keeps_reason_code_the_first_of_reason_codes",
+        "outbox/journal.py",
+        "reason_code is not the first of reason_codes",
+        ("    if codes:\n        reason_code = codes[0]", "    if codes:\n        pass"),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_order_event_keeps_reason_code_the_first_of_reason_codes",
+        "outbox/journal.py",
+        "reason_codes are not cut to 16 unique codes",
+        (
+            "codes = list(dict.fromkeys(c[:32] for c in reason_codes or ()))[:16]",
+            "codes = [c[:32] for c in reason_codes or ()]",
+        ),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_order_event_keeps_reason_code_the_first_of_reason_codes",
+        "outbox/journal.py",
+        "a one-code rejected row carries no reason_codes",
+        ('if reason_codes is None and event == "rejected" and reason_code:', "if False:"),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_a_fill_row_carries_the_brokers_filled_at",
+        "outbox/store.py",
+        "a fill row carries no broker order",
+        ("qty_filled=leg.filled_qty, raw=wire)", "qty_filled=leg.filled_qty)"),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_an_end_row_carries_the_brokers_order[canceled-cancel_confirmed-canceled_at]",
+        "outbox/store.py",
+        "a cancel_confirmed row carries no broker order",
+        (
+            'self._write(leg, "cancel_confirmed", order=o, raw=wire)',
+            'self._write(leg, "cancel_confirmed", order=o)',
+        ),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_an_end_row_carries_the_brokers_order[expired-rejected-expired_at]",
+        "outbox/store.py",
+        "a broker rejected or expired row carries no broker order",
+        (
+            'reason_code="BROKER_" + leg.state.value.upper(), raw=wire)',
+            'reason_code="BROKER_" + leg.state.value.upper())',
+        ),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_an_end_row_carries_the_brokers_order[canceled-cancel_confirmed-canceled_at]",
+        "outbox/journal.py",
+        "raw keeps fields outside the closed list",
+        ("if k in BROKER_RAW_KEYS and (", "if ("),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_an_end_row_carries_the_brokers_order[canceled-cancel_confirmed-canceled_at]",
+        "outbox/journal.py",
+        "raw keeps a nested value under a kept field",
+        ("(v is None or isinstance(v, (str, int, float, bool)))", "True"),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_every_leg_kind_is_told_apart_by_its_client_order_id",
+        "oms/manager.py",
+        "a leg's client order id is not its kind's",
+        (
+            "return client_order_id(t.trade_id, kind, seq)",
+            'return client_order_id(t.trade_id, "entry" if kind == "exit" else kind, seq)',
+        ),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_a_broker_made_stop_leg_fill_is_journaled_under_its_trade",
+        "oms/manager.py",
+        "a broker-made stop leg's fill is booked with no journal row",
+        (
+            "                self.s.ob.protection(ev, t.trade_id, t.engine, order=o, filled=True)  # never raises",
+            "                pass",
+        ),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_a_broker_made_stop_leg_fill_is_journaled_under_its_trade",
+        "oms/manager.py",
+        "a broker-made stop leg's partial fill is journaled as a fill",
+        ('                ev = "fill" if o.filled_qty >= o.qty else "partial_fill"', '                ev = "fill"'),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_only_this_trades_broker_made_stop_is_journaled_as_its_child",
+        "oms/manager.py",
+        "our own leg's fill is journaled a second time, as a child",
+        ('            if not CLIENT_ORDER_ID_RE.fullmatch(o.client_order_id or "") and (', "            if ("),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_only_this_trades_broker_made_stop_is_journaled_as_its_child",
+        "oms/manager.py",
+        "a broker-made order of another group is journaled as this trade's",
+        (
+            "                o.id == t.stop_broker_id or (t.group_id and o.group_id == t.group_id)",
+            "                True",
+        ),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_a_broker_made_stop_leg_fill_is_journaled_under_its_trade",
+        "outbox/store.py",
+        "a child fill row carries no broker order",
+        (
+            "                    raw=broker_raw(order) if filled or keep_order else None,",
+            "                    raw=None,",
+        ),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_a_stop_that_fills_before_a_poll_sees_it_resting_is_protected_first",
+        "oms/manager.py",
+        "a stop that filled before a poll saw it resting gets no protected row",
+        ("                if not t.protected_at:\n", "                if False:\n"),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_a_stop_that_fills_before_a_poll_sees_it_resting_is_protected_first",
+        "outbox/store.py",
+        "the protected row written at a fill carries no broker order (no submitted_at)",
+        ("raw=broker_raw(order) if filled or keep_order else None,", "raw=broker_raw(order) if filled else None,"),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_a_stop_that_fills_before_a_poll_sees_it_resting_is_protected_first",
+        "oms/manager.py",
+        "the trade does not remember it was protected",
+        ("                    t.protected_at = to_utc_iso(at)", "                    pass"),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_an_unknown_disarm_reason_is_journaled_and_read_back_as_a_fault",
+        "gateway.py",
+        "a disarm reason core does not know is LATCH (an explained loss to the scorer)",
+        (
+            "    return code if code in DisarmReason.__members__ else DisarmReason.CONTRACT_MISMATCH.value",
+            "    return code if code in DisarmReason.__members__ else DisarmReason.LATCH.value",
+        ),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_an_unknown_disarm_reason_is_journaled_and_read_back_as_a_fault",
+        "gateway.py",
+        "disarm journals a reason it was given as it is",
+        ("            code = fault_code(reason)", "            code = str(reason)"),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_a_journaled_disarm_reason_core_does_not_know_replays_as_a_fault",
+        "gateway.py",
+        "a journaled disarm reason core does not know is restored as it is",
+        (
+            'self._journal_disarms[fault_code(r["reason_code"])] = str(r["ts"])',
+            'self._journal_disarms[str(r["reason_code"])] = str(r["ts"])',
+        ),
+    ),
+]
+
+
+# QD-DEC-0005 (D-032): the account is verified before any send, in every process that sends; F5's level is exact
+G = "unit/test_d032_account_gate.py"
+BREAKS += [
+    b(
+        "D032",
+        f"{G}::test_b1_send_refused_until_verified",
+        "broker/alpaca.py",
+        "the adapter sends before its account is verified",
+        ("        if not self.account_verified:  # QD-DEC-0005", "        if False:  # QD-DEC-0005"),
+    ),
+    b(
+        "D032",
+        f"{G}::test_d032_startup_mismatch_refuses_every_send_and_is_never_undone",
+        "broker/alpaca.py",
+        "a refused account is not kept",
+        (
+            "        if codes:\n            self.account_refused = codes",
+            "        if False:\n            self.account_refused = codes",
+        ),
+    ),
+    b(
+        "D032",
+        f"{G}::test_d032_startup_mismatch_refuses_every_send_and_is_never_undone",
+        "broker/alpaca.py",
+        "a later read undoes a refusal",
+        ("        if self._verified or self.account_refused:\n", "        if self._verified:\n"),
+    ),
+    b(
+        "D032",
+        f"{G}::test_d032_startup_unreadable_starts_unverified[401]",
+        "broker/alpaca.py",
+        "a key the host refuses stops the start's tries",
+        ("            except BrokerError:  # unreachable", "            except TransportError:  # unreachable"),
+    ),
+    b(
+        "D032",
+        f"{G}::test_d032_startup_unreadable_starts_unverified[503]",
+        "broker/alpaca.py",
+        "the start's check is one try",
+        ("        for i in range(VERIFY_TRIES):", "        for i in range(1):"),
+    ),
+    b(
+        "D032",
+        f"{G}::test_d032_the_sender_holds_a_send_before_journalling",
+        "oms/sender.py",
+        "an order is journalled and sent while unverified",
+        (
+            "        if not self.b.account_verified:\n            # QD-DEC-0005",
+            "        if False:\n            # QD-DEC-0005",
+        ),
+    ),
+    b(
+        "D032",
+        f"{G}::test_d032_unverified_refuses_every_send",
+        "oms/sender.py",
+        "a cancel is asked while unverified",
+        (
+            "        if not self.b.account_verified:  # QD-DEC-0005: not sent",
+            "        if False:  # QD-DEC-0005: not sent",
+        ),
+    ),
+    b(
+        "D032",
+        f"{G}::test_d032_unverified_gateway_takes_no_entry_refuses_arming_and_pages",
+        "gateway.py",
+        "an unverified start takes entries before its first poll",
+        (
+            '            self.entries_off.add("ACCOUNT_UNVERIFIED")  # paged by the poll',
+            "            pass  # paged by the poll",
+        ),
+    ),
+    b(
+        "D032",
+        f"{G}::test_d032_unverified_gateway_takes_no_entry_refuses_arming_and_pages",
+        "gateway.py",
+        "arming passes an unverified account",
+        ('            own.append("ACCOUNT_UNVERIFIED")', "            pass"),
+    ),
+    b(
+        "D032",
+        f"{G}::test_d032_unverified_gateway_takes_no_entry_refuses_arming_and_pages",
+        "gateway.py",
+        "an unverified poll is not paged",
+        ('        self._condition("ACCOUNT_UNVERIFIED")\n', ""),
+    ),
+    b(
+        "D032",
+        f"{G}::test_d032_a_refused_account_read_is_no_view_not_a_failed_poll",
+        "gateway.py",
+        "a 401 on the account read fails the poll",
+        (
+            "        except BrokerError:  # unreachable, or refused",
+            "        except TransportError:  # unreachable, or refused",
+        ),
+    ),
+    b(
+        "D032",
+        f"{G}::test_d032_serve_refuses_to_start_on_a_refused_account",
+        "__main__.py",
+        "serve starts on a refused account",
+        (
+            "            if account_refused(broker, pages, log):\n                return",
+            "            if False:\n                return",
+        ),
+    ),
+    b(
+        "D032",
+        f"{G}::test_d032_serve_starts_unverified_and_exits_when_a_poll_finds_another_account",
+        "__main__.py",
+        "a poll that finds another account goes on",
+        ("            if not refused and account_refused(broker, pages, log):", "            if False:"),
+    ),
+    b(
+        "D032",
+        f"{G}::test_b1_expiry_sweep_verifies_first[refused0-paged0]",
+        "__main__.py",
+        "the expiry sweep sends without verifying",
+        (
+            '"expiry-sweep": lambda: verify_to_send(broker, pages, log) or jobs.expiry_sweep(gw),',
+            '"expiry-sweep": lambda: jobs.expiry_sweep(gw),',
+        ),
+    ),
+    b(
+        "D032",
+        f"{G}::test_d032_old_journal_ref_refused",
+        "runtime.py",
+        "another account's journal is taken",
+        ('    if not records or records[0].get("account_ref") != account_ref:', "    if not records:"),
+    ),
+    b(
+        "D032",
+        f"{G}::test_d032_account_ref_required",
+        "config.py",
+        "the account ref has a default",
+        (
+            '        account_ref = environ.get("QD_ACCOUNT_REF", "")',
+            '        account_ref = environ.get("QD_ACCOUNT_REF", "live-main")',
+        ),
+    ),
+    b(
+        "D032",
+        f"{G}::test_b3_f5_options_level_must_equal_the_limit[3-2-False]",
+        "risk/guard.py",
+        "an options level above the limit passes",
+        ("x is not None and x == lim.account_options_level", "x is not None and x >= lim.account_options_level"),
+    ),
+    b(
+        "D032",
+        f"{G}::test_b3_an_account_approved_above_level_2_cannot_arm",
+        "risk/guard.py",
+        "the arming's F5 ignores the level",
+        ("x is not None and x == lim.account_options_level", "x is not None"),
+    ),
+    b(
+        "D032",
+        f"{G}::test_d032_no_paper_word_in_src_but_provenance",
+        "../../scripts/check_no_paper_host.py",
+        "the word rule unchecked",
+        ("            elif _source(f):", "            elif False:"),
+    ),
+]
+
+
+# D-032 (QD-DEC-0005): the environment is the owner's policy's, and only the policy's
+GE = "unit/test_d032_env.py"
+BREAKS += [
+    b(
+        "D032",
+        f"{GE}::test_d032_account_ref_required_and_equal_to_policy[desk-other]",
+        "runtime.py",
+        "a ref the policy does not name starts",
+        ("    if settings.account_ref != policy.account_ref:", "    if False:"),
+    ),
+    b(
+        "D032",
+        f"{GE}::test_d032_paper_policy_builds_paper_host_and_reads_paper_keys[paper-PA0000000042]",
+        "runtime.py",
+        "the live key pair is read whatever the policy says",
+        (
+            "    key_id, secret_key = read_broker_keys(policy.env)",
+            "    key_id, secret_key = read_broker_keys(Environment.LIVE)",
+        ),
+    ),
+    b(
+        "D032",
+        f"{GE}::test_d032_paper_policy_builds_paper_host_and_reads_paper_keys[paper-PA0000000042]",
+        "runtime.py",
+        "the adapter is built for live whatever the policy says",
+        ("        secret_key,\n        policy.env,", "        secret_key,\n        Environment.LIVE,"),
+    ),
+    b(
+        "D032",
+        f"{GE}::test_d032_arming_env_must_equal_the_policys",
+        "gateway.py",
+        "arming is checked against live whatever the policy says",
+        ("        self.env: Environment = policy.env", "        self.env: Environment = Environment.LIVE"),
+    ),
+    b(
+        "D032",
+        f"{GE}::test_d032_snapshot_carries_env",
+        "gateway.py",
+        "the snapshot says live whatever the policy says",
+        ('            "env": self.env.value,', '            "env": "live",'),
+    ),
+    b(
+        "D032",
+        f"{GE}::test_d032_page_prefix_paper_only[paper-PAPER: ]",
+        "runtime.py",
+        "a paper page without its word",
+        ('    return _UNPREFIXED.get(env, f"{env.value.upper()}: ") + text', "    return text"),
+    ),
+    b(
+        "D032",
+        f"{GE}::test_d032_page_prefix_paper_only[live-]",
+        "runtime.py",
+        "a live page gains a prefix",
+        (
+            '    return _UNPREFIXED.get(env, f"{env.value.upper()}: ") + text',
+            '    return f"{env.value.upper()}: " + text',
+        ),
+    ),
+    b(
+        "D032",
+        f"{GE}::test_d032_env_isolation",
+        "gateway.py",
+        "the gateway compares the env",
+        (
+            "        self.env: Environment = policy.env",
+            "        self.env: Environment = Environment.LIVE if policy.env == Environment.LIVE else policy.env",
+        ),
+    ),
+    b(
+        "D032",
+        f"{GE}::test_d032_startup_account_check_is_the_policys[paper-PA3VG00001-codes1]",
+        "runtime.py",
+        "the adapter's account check is not the owner's policy",
+        (
+            "account_check=lambda number: policy.violations(settings.account_ref, number)",
+            "account_check=lambda number: []",
+        ),
+    ),
+    b(
+        "D032",
+        f"{GE}::test_d032_f5_not_relaxed_on_paper[multiplier-4]",
+        "risk/guard.py",
+        "F5 skips the multiplier",
+        ("        acct.multiplier == lim.account_multiplier", "        True"),
+    ),
+    b(
+        "D032",
+        "unit/test_d032_account_gate.py::test_d032_serve_with_a_verified_account_runs",
+        "__main__.py",
+        "the trade stream is not built for the adapter's env",
+        (
+            "            broker.env,\n            gw.on_trade_update,",
+            "            None,\n            gw.on_trade_update,",
+        ),
+    ),
+    b(
+        "D032",
+        f"{GE}::test_d032_a_malformed_policy_refuses_to_start[nested_too_deep]",
+        "runtime.py",
+        "a policy fault core does not name crashes the start",
+        (
+            "    except Exception:  # noqa: BLE001 — any other fault in the owner's file",
+            "    except KeyError:  # noqa: BLE001 — any other fault in the owner's file",
+        ),
     ),
 ]
 

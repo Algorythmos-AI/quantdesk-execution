@@ -4,6 +4,10 @@ For the session date, every fill quantity the gateway recorded (its own legs fro
 recorded on trades) is summed per broker order id and compared with the sum of the broker's FILL activities per order
 id. Any difference, either way, is a mismatch: it pages and writes `reconcile_block.json`, which refuses the next
 arming until the owner has looked and removed it (plan section 3).
+
+Every run, whatever its outcome, also writes `eod/<date>.json` (H4, design 19.0): when it ran, how many orders were
+compared, how many disagreed, how many open broker orders the journal does not know (orphans), and its code. A
+figure that could not be read is null, never 0. It is evidence for the daily report and blocks nothing.
 """
 
 from __future__ import annotations
@@ -14,18 +18,25 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from quantdesk_core.clock import to_utc_iso
+from quantdesk_core.ids import is_ours
+
+from quantdesk_execution.broker import statuses
 from quantdesk_execution.oms.trades import Trade
 from quantdesk_execution.outbox.store import Outbox
 from quantdesk_execution.risk.latches import durable_write
-from quantdesk_execution.types import Fill
+from quantdesk_execution.types import BrokerOrder, Fill
 
 BLOCK_FILE = "reconcile_block.json"
+RESULT_DIR = "eod"
 
 
 @dataclass
 class EodResult:
     date: dt.date
     mismatches: list[str] = field(default_factory=list)
+
+    compared: int = 0  # the broker order ids compared, the journal's and the broker's together
 
     @property
     def ok(self) -> bool:
@@ -51,6 +62,7 @@ def compare(journal: dict[str, int], broker: list[Fill], date: dt.date) -> EodRe
     for f in broker:
         got[f.order_id] += f.qty
     res = EodResult(date)
+    res.compared = len(set(journal) | set(got))
     for oid in sorted(set(journal) | set(got)):
         if journal.get(oid, 0) != got.get(oid, 0):
             res.mismatches.append(oid)
@@ -70,3 +82,45 @@ def blocked(data_dir: Path) -> bool:
         return (data_dir / BLOCK_FILE).exists()
     except OSError:
         return True
+
+
+def orphans(outbox: Outbox, trades: list[Trade], open_orders: list[BrokerOrder]) -> int:
+    """Working broker orders the journal does not hold: neither a leg the outbox sent (by client order id) nor an
+    OTO leg of one of ours (by group id, or as a trade's stop). Ours by prefix but unknown to the journal counts."""
+    groups = {t.group_id for t in trades if t.group_id} | {x.group_id for x in outbox.legs.values() if x.group_id}
+    leg_ids = {t.stop_broker_id for t in trades if t.stop_broker_id}
+    n = 0
+    for o in open_orders:
+        if not statuses.can_fill(o.status):
+            continue
+        known = o.client_order_id in outbox.legs and is_ours(o.client_order_id)
+        if not known and o.id not in leg_ids and (o.group_id is None or o.group_id not in groups):
+            n += 1
+    return n
+
+
+def write_result(
+    data_dir: Path,
+    date: dt.date,
+    ran_at: dt.datetime,
+    code: str,
+    *,
+    res: EodResult | None = None,
+    orphan_count: int | None = None,
+) -> None:
+    """`eod/<date>.json`, written by every run. `res` None: the fills could not be compared (compared and mismatches
+    null). `orphan_count` None: the open orders could not be read."""
+    durable_write(
+        data_dir / RESULT_DIR / f"{date.isoformat()}.json",
+        json.dumps(
+            {
+                "date": date.isoformat(),
+                "ran_at": to_utc_iso(ran_at),
+                "compared": None if res is None else res.compared,
+                "mismatches": None if res is None else len(res.mismatches),
+                "orphans": orphan_count,
+                "code": code,
+            },
+            sort_keys=True,
+        ),
+    )
