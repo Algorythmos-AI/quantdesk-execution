@@ -9807,31 +9807,31 @@ BREAKS += [
         "broker/alpaca.py",
         "option orders go out without a position intent",
         (
-            "    if req.asset_class is AssetClass.OPTION:\n"
-            '        body["position_intent"] = "sell_to_close" if req.side == "sell" else "buy_to_open"\n',
+            "    if req.position_intent is not None:\n"
+            '        body["position_intent"] = req.position_intent\n',
             "",
         ),
     ),
     b(
         "R37",
         f"{PI}::test_r37_every_option_sell_goes_out_as_sell_to_close",
-        "broker/alpaca.py",
+        "types.py",
         "an option sell goes out as an opening",
-        ('"sell_to_close" if req.side == "sell"', '"sell_to_open" if req.side == "sell"'),
+        ('"sell_to_close" if self.side == "sell"', '"sell_to_open" if self.side == "sell"'),
     ),
     b(
         "R37",
         f"{PI}::test_r37_an_option_buy_goes_out_as_buy_to_open",
-        "broker/alpaca.py",
+        "types.py",
         "an option buy goes out without its intent",
         ('else "buy_to_open"', "else None"),
     ),
     b(
         "R37",
         f"{PI}::test_r37_a_stock_order_carries_no_position_intent",
-        "broker/alpaca.py",
+        "types.py",
         "stock orders carry an option's intent",
-        ("    if req.asset_class is AssetClass.OPTION:\n", "    if True:\n"),
+        ("        if self.asset_class is not AssetClass.OPTION:\n", "        if False:\n"),
     ),
     b(
         "R37",
@@ -9839,8 +9839,8 @@ BREAKS += [
         "broker/alpaca.py",
         "option orders go out without a position intent (through the gateway)",
         (
-            "    if req.asset_class is AssetClass.OPTION:\n"
-            '        body["position_intent"] = "sell_to_close" if req.side == "sell" else "buy_to_open"\n',
+            "    if req.position_intent is not None:\n"
+            '        body["position_intent"] = req.position_intent\n',
             "",
         ),
     ),
