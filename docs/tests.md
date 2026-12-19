@@ -1401,3 +1401,9 @@ in the `lease-db` CI job against Postgres 16 set up by quantdesk-infra's `compos
 - `test_a_flat_disarmed_gateway_never_fails_even_if_the_calendar_code_raises`
 - `test_a_latch_exemption_holds_only_while_its_condition_does` (one case per exemption)
 - `test_a_stop_held_back_for_an_exit_is_exempt_only_until_its_time`
+
+## Job timeouts (unit/test_job_timeouts.py)
+
+A job's `timeout_s` outlasts its own worst case, so it pages before it is killed.
+
+- `test_expiry_sweep_timeout_outlasts_its_retries_its_page_and_its_close` (expiry-sweep: 300 s, worst case about 248 s)
