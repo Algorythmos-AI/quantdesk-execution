@@ -37,6 +37,7 @@ L = "unit/test_live_path_loopholes.py"
 PC = "unit/test_pager_check.py"
 PI = "unit/test_position_intent.py"
 CR = "unit/test_core_roles.py"
+JT = "unit/test_job_timeouts.py"
 BREAKS: list[Break] = [
     b(
         "C1",
@@ -10077,6 +10078,34 @@ BREAKS += [
         "outbox/store.py",
         "the sent record does not say the intent sent",
         ('            "position_intent": req.position_intent,', '            "position_intent": None,'),
+    ),
+    b(
+        "PH",
+        f"{CR}::test_a_gateway_takes_no_entry_before_its_first_full_sweep_even_with_no_marker_left",
+        "gateway.py",
+        "a gateway takes entries at its start before a sweep has run",
+        ("                self._foreign_gone_seq = predecessor.sweep_seq()\n", "                pass\n"),
+    ),
+    b(
+        "JT",
+        f"{JT}::test_expiry_sweep_pages_before_its_timeout_however_many_contracts_expire[one-try-overruns]",
+        "gateway.py",
+        "a sweep sends every instruction whatever the time left",
+        ("                if in_time is not None and not in_time():", "                if False:"),
+    ),
+    b(
+        "JT",
+        f"{JT}::test_expiry_sweep_pages_before_its_timeout_however_many_contracts_expire[retries-overrun]",
+        "jobs.py",
+        "a retry starts with no time left for it",
+        ("        if done is None and not spent and monotonic() + wait >= end:", "        if False:"),
+    ),
+    b(
+        "JT",
+        f"{JT}::test_expiry_sweep_budgets_against_the_timeout_jobs_yaml_gives_it",
+        "jobs.py",
+        "the budget is not the timeout jobs.yaml gives the job",
+        ("EXPIRY_SWEEP_TIMEOUT_S: Final = 600", "EXPIRY_SWEEP_TIMEOUT_S: Final = 900"),
     ),
 ]
 

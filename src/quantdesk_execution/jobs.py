@@ -203,8 +203,9 @@ def pager_check(
     failing verdict.
 
     0 both channels accepted; 3 the check ran and a channel did not accept (the unit's dead-man ping says /fail);
-    1 the earlier verdict could not be removed (nothing is probed; it is replaced by a failing verdict if it can be,
-    so arming never reads the old pass) or the new one could not be written."""
+    1 the earlier verdict could not be removed (nothing is probed; it is replaced by a failing verdict where the
+    folder allows a rename, so arming then reads a failure; where the folder refuses both, an earlier pass from the
+    same New York day stays readable to arming and only this exit 1 says so) or the new one could not be written."""
     started = now().astimezone(dt.UTC)
     path = data_dir / PAGER_CHECK_FILE
 
@@ -221,7 +222,7 @@ def pager_check(
         durable_remove(path)
     except OSError as e:
         log("pager_check_unremovable", error=e.__class__.__name__)
-        with contextlib.suppress(OSError):  # replaced by rename: arming never reads the old pass
+        with contextlib.suppress(OSError):  # by rename; if this fails too, the old pass stays and only the exit says so
             durable_write(path, verdict(dict.fromkeys(PAGER_CHANNELS, "unreachable")))
         return FAILED
     try:
@@ -299,11 +300,47 @@ def deliveries_read(gw: Gateway, broker: Broker, data_dir: Path) -> int:
     return OK
 
 
-def expiry_sweep(gw: Gateway, sleep: Callable[[float], None] = time.sleep) -> int:
+# expiry-sweep's systemd limit (RuntimeMaxSec): jobs.yaml's `timeout_s`, which a test holds equal to this
+EXPIRY_SWEEP_TIMEOUT_S: Final = 600
+JOB_START_ALLOWANCE_S: Final = 30.0  # a job's start before its work (journal, lease store, pager), at most
+
+
+def dne_reserve_s() -> float:
+    """What expiry-sweep keeps back from its timeout so DNE_SWEEP_FAILED always goes out and the job closes: one broker
+    call already under way when the time is checked (its connect and read timeouts), the page's direct send
+    (JOIN_TIMEOUT_S), the job's close (JOB_PAGES_WAIT_S), one more flush per channel, and the job's start."""
+    from quantdesk_core.alerts import JOIN_TIMEOUT_S
+
+    from quantdesk_execution.__main__ import JOB_PAGES_WAIT_S
+    from quantdesk_execution.broker.alpaca import TIMEOUT
+
+    call = float(TIMEOUT.connect or 0) + float(TIMEOUT.read or 0)
+    return call + JOIN_TIMEOUT_S + JOB_PAGES_WAIT_S + 2 * JOIN_TIMEOUT_S + JOB_START_ALLOWANCE_S
+
+
+def expiry_sweep(
+    gw: Gateway,
+    sleep: Callable[[float], None] = time.sleep,
+    monotonic: Callable[[], float] = time.monotonic,
+    timeout_s: float = EXPIRY_SWEEP_TIMEOUT_S,
+) -> int:
     """11:55 and 14:55 NY (the backstop to the gateway's own sweep): on an expiry day, at or after the session's DNE
     time (close - 65 min: 14:55, or 11:55 on a 13:00 half day), do-not-exercise on every option still held that
     expires today (H8). F3: a failed positions read is tried again after each step of DNE_RETRY_S (5 tries over
-    2 minutes); when every try failed, DNE_SWEEP_FAILED is paged and the job fails."""
+    2 minutes); when every try failed, DNE_SWEEP_FAILED is paged and the job fails.
+
+    The job keeps a budget: its timeout less `dne_reserve_s()`. No retry starts, and no further instruction is sent,
+    once the budget is spent; the contracts not yet instructed are logged and DNE_SWEEP_FAILED is paged, so the page
+    always goes out before the job is killed, however many contracts expire today."""
+    end = monotonic() + timeout_s - dne_reserve_s()
+    spent: list[bool] = []
+
+    def in_time() -> bool:
+        if monotonic() < end:
+            return True
+        spent.append(True)
+        return False
+
     gw.calendar = gw.market.calendar() or gw.calendar
     # P-CAL: the job reads the broker clock too, so a calendar with no session today, or with another close than
     # the clock's, is found out here as it is in the poll: the sweep is timed off the earlier close, and with a
@@ -313,16 +350,20 @@ def expiry_sweep(gw: Gateway, sleep: Callable[[float], None] = time.sleep) -> in
     if close is not None and gw.now() < close - gw.lim.option_dne_before_close:
         return OK  # the 11:55 run on a full day, or the 14:55 run on a half day's morning: not yet
     # a calendar with no session today is believed only once the clock has been read: until then it is a failed try
-    done = gw.dne_sweep() if seen or close is not None else None
+    done = gw.dne_sweep(in_time=in_time) if seen or close is not None else None
     for wait in DNE_RETRY_S:
-        if done is not None:
+        if done is None and not spent and monotonic() + wait >= end:
+            spent.append(True)  # no time for this wait and another try
+        if done is not None or spent:
             break
         sleep(wait)
         seen = seen or gw.read_clock()
-        done = gw.dne_sweep() if seen or gw.close_at() is not None else None
+        done = gw.dne_sweep(in_time=in_time) if seen or gw.close_at() is not None else None
     if done is None:
         if gw.swept_today():
             return OK  # the gateway's own poll has finished today's sweep: nothing is left for this backstop
+        # the contracts still to instruct, and whether the budget ended the tries rather than the retries running out
+        gw.log("dne_sweep_failed", contracts=list(gw.dne_left), out_of_time=bool(spent))
         gw.page("DNE_SWEEP_FAILED")
         return FAILED
     return REFUSED if done else OK

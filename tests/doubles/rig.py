@@ -194,6 +194,7 @@ class Rig:
         self.contracts_ok = True
         self.init_journal = True
         self.no_pager = False  # build a gateway with no pager at all (W3)
+        self.predecessor: Any = None  # runtime.Pages as the predecessor hold reads it (None: none wired)
         self.pager_channels: tuple[str, ...] = PAGER_CHANNELS  # the channels the gateway's own pager was built with
         self.pager_verified = True  # A9: `arm()` writes a passing 09:05 pager check for the clock's day first
         self.logs: list[tuple[str, dict[str, Any]]] = []
@@ -253,6 +254,7 @@ class Rig:
             arrival=self._arrival,
             monotonic=lambda: self.clock().timestamp(),
             pager_check=None if self.no_pager else self._pager_ok,
+            predecessor=self.predecessor,
             pager_channels=self.pager_channels,
             log=self._log,
         )

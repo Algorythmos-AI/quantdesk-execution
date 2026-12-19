@@ -856,6 +856,7 @@ and `Pager` on a tmp root, a failing mock wire and a clock the test moves; the s
 - `test_the_predecessor_hold_counts_only_other_instances_markers`
 - `test_the_predecessor_hold_never_holds_an_exit_a_stop_or_a_flatten`
 - `test_a_fault_reading_the_markers_holds_entries`
+- `test_a_gateway_takes_no_entry_before_its_first_full_sweep_even_with_no_marker_left`
 - `test_the_hold_ends_only_after_a_sweep_that_began_once_the_marker_went_and_hears_its_claim_first`
 - `test_a_hold_that_outlasts_every_claim_is_paged_urgent`
 - `test_pages_counts_the_real_pager_s_finished_sweeps`
@@ -1429,6 +1430,8 @@ Alpaca's `position_intent` `sell_to_close`, every option buy with `buy_to_open`;
 
 ## Job timeouts (unit/test_job_timeouts.py)
 
-A job's `timeout_s` outlasts its own worst case, so it pages before it is killed.
+A job's `timeout_s` leaves room for what it must do last: expiry-sweep keeps a budget (its timeout less the reserve for
+the page, the close and the start), so DNE_SWEEP_FAILED always goes out before it is killed.
 
-- `test_expiry_sweep_timeout_outlasts_its_retries_its_page_and_its_close` (expiry-sweep: 600 s, worst case about 524 s with four expiring contracts held)
+- `test_expiry_sweep_budgets_against_the_timeout_jobs_yaml_gives_it`
+- `test_expiry_sweep_pages_before_its_timeout_however_many_contracts_expire` (12 and 60 contracts, the broker hung)
