@@ -9821,7 +9821,7 @@ BREAKS += [
     ),
     b(
         "D032",
-        f"{G}::test_d032_unverified_refuses_every_send",
+        f"{G}::test_d032_the_sender_holds_a_send_before_journalling",
         "oms/sender.py",
         "an order is journalled and sent while unverified",
         (

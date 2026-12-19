@@ -20,6 +20,7 @@ import quantdesk_core.config as core_config
 from pydantic import SecretStr
 from quantdesk_core.config import Environment
 from quantdesk_core.errors import FailClosedError
+from quantdesk_core.ids import client_order_id
 
 from doubles.rig import Rig
 from quantdesk_execution import __main__ as cli
@@ -127,17 +128,24 @@ def test_b1_first_good_read_verifies_and_then_sends_go_out() -> None:
 
 def test_d032_startup_mismatch_refuses_every_send_and_is_never_undone() -> None:
     w = Wire()
-    codes = ["ACCOUNT_MISMATCH"]
-    b = adapter(w, check=lambda _n: list(codes))
+    codes, asked = ["ACCOUNT_MISMATCH"], []
+
+    def check(n: str) -> list[str]:
+        asked.append(n)
+        return list(codes)
+
+    b = adapter(w, check=check)
     assert b.verify_account() is False
     assert b.account_refused == ("ACCOUNT_MISMATCH",) and not b.account_verified
-    codes.clear()  # a later read the policy would pass never undoes the refusal
+    codes[:] = ["ACCOUNT_DENYLISTED"]  # a later read is never judged again: the first refusal stands
     b.account()
-    assert not b.account_verified
+    codes.clear()  # nor does a read the policy would pass undo it
+    b.account()
+    assert not b.account_verified and b.account_refused == ("ACCOUNT_MISMATCH",) and len(asked) == 1
     with pytest.raises(AccountUnverified):
         b.place(ORDER)
     assert w.sends() == []
-    assert w.requests.count("GET /v2/account") == 2  # one try was enough: a refusal is not retried
+    assert w.requests.count("GET /v2/account") == 3  # one try at the start was enough: a refusal is not retried
 
 
 @pytest.mark.parametrize("status", [503, 401, 403])
@@ -430,3 +438,18 @@ def test_d032_no_paper_word_in_src_but_provenance(tmp_path: Path) -> None:
     (tmp_path / "docs" / "d.md").write_text("title\nthe paper account (D-032)\n", encoding="utf-8")
     assert offenders([tmp_path / "docs"]) == []  # docs keep the host ban only
     assert offenders([ROOT / "src", ROOT / "docs", ROOT / "README.md"]) == []
+
+
+def test_d032_the_sender_holds_a_send_before_journalling(tmp_path: Path) -> None:
+    """The sender's own check, before the outbox: a held send leaves no leg and no journal line, and never reaches
+    the adapter (which would hold it too, but only after the leg was written)."""
+    r = Rig(tmp_path)
+    r.arm()
+    _, t = r.entered()
+    lines = len(r.journal.records())
+    r.b.account_verified = False
+    cid = client_order_id(t.trade_id, "exit", 9)
+    req = OrderRequest(cid, "ABC", "sell", 1, "limit", "day", AssetClass.STOCK, limit_price=Decimal("19.90"))
+    with pytest.raises(AccountUnverified):
+        r.sender.send("exit", t.trade_id, t.engine, req, entry=False)
+    assert r.b.unverified_sends == 0 and cid not in r.outbox.legs and r.journal.records()[lines:] == []
