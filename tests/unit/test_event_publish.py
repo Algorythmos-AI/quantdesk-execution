@@ -339,8 +339,13 @@ def test_o2_a_hung_api_never_delays_a_submit_or_a_poll_and_holds_one_thread(tmp_
         r.gw.poll()
     assert api.sent == [] and not api.release.is_set()  # all of the above ran with that send still hung
     assert r.trade(doc).state == "open" and _lock_is_free(r.gw)
-    assert pub.publish_now() is False  # the 60 s tick finds one in flight and returns at once
-    assert pub.published == 0 and threading.active_count() == threads  # nothing piles up
+    tick: list[bool] = []
+    ticker = threading.Thread(target=lambda: tick.append(pub.publish_now()))
+    ticker.start()
+    ticker.join(5)  # it never waits: 5 s only bounds a broken publisher, whose tick would sit behind the hung send
+    assert not ticker.is_alive() and tick == [False]  # the 60 s tick finds one in flight and returns at once
+    assert api.sent == [] and pub.published == 0  # still hung throughout
+    assert threading.active_count() == threads  # nothing piles up
     api.hang.clear()
     api.release.set()
     _until(steps.parked_now)  # the hung publish ends; the thread waits out its debounce
