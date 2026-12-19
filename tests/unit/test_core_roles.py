@@ -293,18 +293,15 @@ def test_a_job_page_spooled_at_close_counts_lost_even_if_the_last_flush_sends_it
 # ---- the pin ------------------------------------------------------------------------------------------------------
 
 
-def test_the_core_pin_is_the_same_everywhere() -> None:
-    """core.pin is the one source: pyproject's git dependency names it, the Makefile and CI read it (no sha of their
-    own), every `quantdesk-core@<sha>` and every 'Core vX.Y.Z (<sha>)' note in the repository names it, and the
-    installed core has the roles this repository passes (`owner`, core 0.3.1)."""
-    pin = (ROOT / "core.pin").read_text(encoding="utf-8").strip()
-    assert re.fullmatch(r"[0-9a-f]{40}", pin)
-    assert check_core_pin.problems() == []
+def _pin_mentions(root: Path, pin: str) -> list[str]:
+    """The files under `root` that name a core commit, each checked against `pin`. Hidden folders (but .github), the
+    vendored `_core` checkout and a local `mutants/` copy (mutmut's, which holds its own copies of these files) are
+    not the repository's own files."""
     seen: list[str] = []
-    for f in sorted(ROOT.rglob("*")):
-        rel = f.relative_to(ROOT)
+    for f in sorted(root.rglob("*")):
+        rel = f.relative_to(root)
         hidden = any(x.startswith(".") and x != ".github" for x in rel.parts)
-        if not f.is_file() or hidden or rel.parts[0] == "_core" or f.suffix == ".pyc":
+        if not f.is_file() or hidden or rel.parts[0] in ("_core", "mutants") or f.suffix == ".pyc":
             continue
         try:
             text = f.read_text(encoding="utf-8")
@@ -316,6 +313,26 @@ def test_the_core_pin_is_the_same_everywhere() -> None:
         for sha in re.findall(r"[Cc]ore v\d+\.\d+\.\d+ \(([0-9a-f]{7,40})\)", text):
             seen.append(str(rel))
             assert pin.startswith(sha), f"{rel} names another core commit"
+    return seen
+
+
+def test_the_pin_scan_skips_a_local_mutants_folder(tmp_path: Path) -> None:
+    """mutmut leaves `mutants/` in the checkout with copies of these files: an older copy there is not a second pin."""
+    pin = "a" * 40
+    (tmp_path / "pyproject.toml").write_text(f"quantdesk-core@{pin}", encoding="utf-8")
+    (tmp_path / "mutants").mkdir()
+    (tmp_path / "mutants" / "pyproject.toml").write_text(f"quantdesk-core@{'b' * 40}", encoding="utf-8")
+    assert _pin_mentions(tmp_path, pin) == ["pyproject.toml"]
+
+
+def test_the_core_pin_is_the_same_everywhere() -> None:
+    """core.pin is the one source: pyproject's git dependency names it, the Makefile and CI read it (no sha of their
+    own), every `quantdesk-core@<sha>` and every 'Core vX.Y.Z (<sha>)' note in the repository names it, and the
+    installed core has the roles this repository passes (`owner`, core 0.3.1)."""
+    pin = (ROOT / "core.pin").read_text(encoding="utf-8").strip()
+    assert re.fullmatch(r"[0-9a-f]{40}", pin)
+    assert check_core_pin.problems() == []
+    seen = _pin_mentions(ROOT, pin)
     assert "pyproject.toml" in seen and "docs/tests.md" in seen
     for name in ("Makefile", ".github/workflows/ci.yml"):
         text = (ROOT / name).read_text(encoding="utf-8")

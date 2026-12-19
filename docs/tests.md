@@ -853,6 +853,7 @@ and `Pager` on a tmp root, a failing mock wire and a clock the test moves; the s
 - `test_a_job_s_lost_page_at_exit_exits_1_counted_once` (one case each: `refused`, `spooled`)
 - `test_a_job_page_spooled_at_close_counts_lost_even_if_the_last_flush_sends_it` (stricter than 0.3.0)
 - `test_the_core_pin_is_the_same_everywhere`
+- `test_the_pin_scan_skips_a_local_mutants_folder`
 
 ## Live-path loopholes (review of 2026-12-06, PR #8)
 
