@@ -401,7 +401,9 @@ class Gateway:
                 with contextlib.suppress(ValueError, TypeError):
                     self._close_seq = max(self._close_seq, int(json.loads(r["raw"]).get("close_delivery_seq", 0)))
             elif r.get("event") == "rejected" and r.get("client_order_id") is None and r.get("reason_code"):
-                self.results[r["intent_id"]] = Result("refused", [str(r["reason_code"])])
+                # every code the refusal had; a row written before reason_codes existed has its one code
+                codes = r.get("reason_codes") or [r["reason_code"]]
+                self.results[r["intent_id"]] = Result("refused", [str(c) for c in codes])
             elif r.get("schema") == "quantdesk/control@1" and r.get("type") == "arm":
                 self._journal_arm, self._journal_disarms = canonical_json(body), {}
             elif r.get("schema") == "quantdesk/control@1" and r.get("type") == "disarm" and self._journal_arm:
@@ -1761,6 +1763,7 @@ class Gateway:
                         client_order_id=None,
                         now=self.now(),
                         reason_code=res.codes[0][:32],
+                        reason_codes=res.codes,  # every code of the refusal (the daily report reads them all)
                     )
                 )
         if res.status == "accepted" and self.arrival is not None:

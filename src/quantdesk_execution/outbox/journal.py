@@ -18,7 +18,7 @@ import hashlib
 import json
 import os
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Final
 
@@ -239,8 +239,18 @@ def order_event(
     raw: str | None = None,
     qty_filled: int | None = None,
     avg_price: float | None = None,
+    reason_codes: Sequence[str] | None = None,
 ) -> dict[str, Any]:
-    """An order_event@1 document. Broker fields come from `order` when given; statuses are kept as given (M2)."""
+    """An order_event@1 document. Broker fields come from `order` when given; statuses are kept as given (M2).
+
+    A `rejected` row carries every code of the refusal in `reason_codes` (in order, each cut to 32, without repeats,
+    at most 16) and `reason_code` is always its first: the daily report reads the whole refusal, never one code. A
+    `rejected` row given only `reason_code` carries it as a one-item list."""
+    if reason_codes is None and event == "rejected" and reason_code:
+        reason_codes = [reason_code]
+    codes = list(dict.fromkeys(c[:32] for c in reason_codes or ()))[:16]
+    if codes:
+        reason_code = codes[0]
     if order is not None:
         broker_order_id = broker_order_id or order.id or None
         qty_filled = order.filled_qty if qty_filled is None else qty_filled
@@ -262,4 +272,5 @@ def order_event(
         "reason_code": reason_code,
         "raw": raw[:65536] if raw is not None else None,
         "ts": to_utc_iso(now),
+        **({"reason_codes": codes} if codes else {}),
     }

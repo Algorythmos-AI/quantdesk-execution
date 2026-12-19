@@ -9961,6 +9961,51 @@ BREAKS += [
         "an OTO leg known only by its group is an orphan",
         ("and (o.group_id is None or o.group_id not in groups):", "and True:"),
     ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_a_refusal_journals_and_replays_every_code",
+        "gateway.py",
+        "the gateway journals only the first code of a refusal",
+        ("reason_codes=res.codes,  # every code", "reason_codes=res.codes[:1],  # every code"),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_a_refusal_journals_and_replays_every_code",
+        "gateway.py",
+        "replay restores only the first code of a refusal",
+        ('codes = r.get("reason_codes") or [r["reason_code"]]', 'codes = [r["reason_code"]]'),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_a_legacy_refusal_row_replays_as_its_one_code",
+        "gateway.py",
+        "a row without reason_codes replays as no code",
+        ('codes = r.get("reason_codes") or [r["reason_code"]]', 'codes = r.get("reason_codes") or []'),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_order_event_keeps_reason_code_the_first_of_reason_codes",
+        "outbox/journal.py",
+        "reason_code is not the first of reason_codes",
+        ("    if codes:\n        reason_code = codes[0]", "    if codes:\n        pass"),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_order_event_keeps_reason_code_the_first_of_reason_codes",
+        "outbox/journal.py",
+        "reason_codes are not cut to 16 unique codes",
+        (
+            "codes = list(dict.fromkeys(c[:32] for c in reason_codes or ()))[:16]",
+            "codes = [c[:32] for c in reason_codes or ()]",
+        ),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_order_event_keeps_reason_code_the_first_of_reason_codes",
+        "outbox/journal.py",
+        "a one-code rejected row carries no reason_codes",
+        ('if reason_codes is None and event == "rejected" and reason_code:', "if False:"),
+    ),
 ]
 
 

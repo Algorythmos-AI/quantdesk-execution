@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from quantdesk_core import contracts, ledger
 from quantdesk_core.clock import ET
 from quantdesk_core.config import Environment
 
@@ -22,7 +23,7 @@ from doubles.rig import Rig
 from quantdesk_execution import jobs, runtime
 from quantdesk_execution.broker.base import BrokerError, TransportError
 from quantdesk_execution.oms.trades import Trade
-from quantdesk_execution.outbox.journal import JournalError
+from quantdesk_execution.outbox.journal import JournalError, order_event
 from quantdesk_execution.reconcile import eod
 from quantdesk_execution.types import BrokerOrder
 
@@ -323,3 +324,63 @@ def test_h4_eod_an_oto_leg_is_known_by_its_group_or_as_a_trades_stop(tmp_path: P
         )
         == 0
     )
+
+
+# ---- reason_codes: every code of a refusal (QD-EXP-0004's scorer reads them all) -------------------------------
+def _rejected(r: Rig, intent_id: str) -> list[dict[str, Any]]:
+    return [x for x in r.gw.j.records() if x.get("event") == "rejected" and x.get("intent_id") == intent_id]
+
+
+def test_h4_a_refusal_journals_and_replays_every_code(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.kill(1)  # not armed, killed, no quote: a refusal with many codes
+    doc = r.intent()
+    res = r.submit(doc)
+    assert res.status == "refused" and len(res.codes) >= 3
+    (row,) = _rejected(r, doc["intent_id"])
+    assert row["reason_codes"] == res.codes and row["reason_code"] == res.codes[0]
+    contracts.validate("order_event", {k: v for k, v in row.items() if k != ledger.CHAIN_KEY})
+    r.restart()
+    replayed = r.gw.results[doc["intent_id"]]
+    assert replayed.status == "refused" and replayed.codes == res.codes  # the whole list, not the first code
+
+
+def test_h4_a_legacy_refusal_row_replays_as_its_one_code(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    iid = r.intent()["intent_id"]
+    row = order_event(
+        "rejected",
+        seq=r.gw.j.seq,
+        intent_id=iid,
+        engine="gap_hunter",
+        account_ref=r.gw.account_ref,
+        client_order_id=None,
+        now=r.gw.now(),
+        reason_code="KILL_1",
+    )
+    del row["reason_codes"]  # a row written before reason_codes existed
+    r.gw.j.append(row)
+    r.restart()
+    replayed = r.gw.results[iid]
+    assert replayed.status == "refused" and replayed.codes == ["KILL_1"]
+
+
+def test_h4_order_event_keeps_reason_code_the_first_of_reason_codes(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    at = dt.datetime(2026, 12, 23, 15, tzinfo=dt.UTC)
+    iid, ref = r.intent()["intent_id"], r.gw.account_ref
+    kw: dict[str, Any] = {
+        "seq": 1,
+        "intent_id": iid,
+        "engine": "gap_hunter",
+        "account_ref": ref,
+        "client_order_id": None,
+    }
+    many = [f"CODE_{n:02d}" for n in range(20)]
+    doc = order_event("rejected", now=at, reason_code="IGNORED", reason_codes=["A_" + "X" * 40, *many, "CODE_00"], **kw)
+    assert doc["reason_codes"][0] == "A_" + "X" * 30 and doc["reason_code"] == doc["reason_codes"][0]
+    assert len(doc["reason_codes"]) == 16 and len(set(doc["reason_codes"])) == 16
+    contracts.validate("order_event", doc)
+    one = order_event("rejected", now=at, reason_code="BROKER_REJECTED", **kw)
+    assert one["reason_codes"] == ["BROKER_REJECTED"] and one["reason_code"] == "BROKER_REJECTED"
+    assert "reason_codes" not in order_event("broker_response", now=at, reason_code="TRANSPORT_UNKNOWN", **kw)
