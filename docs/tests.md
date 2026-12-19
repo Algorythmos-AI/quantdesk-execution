@@ -1413,4 +1413,4 @@ in the `lease-db` CI job against Postgres 16 set up by quantdesk-infra's `compos
 
 A job's `timeout_s` outlasts its own worst case, so it pages before it is killed.
 
-- `test_expiry_sweep_timeout_outlasts_its_retries_its_page_and_its_close` (expiry-sweep: 300 s, worst case about 248 s)
+- `test_expiry_sweep_timeout_outlasts_its_retries_its_page_and_its_close` (expiry-sweep: 600 s, worst case about 524 s with four expiring contracts held)

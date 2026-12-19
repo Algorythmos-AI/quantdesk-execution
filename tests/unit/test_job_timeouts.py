@@ -29,19 +29,24 @@ def _worst(t: object) -> float:
     return float(t.connect) + float(t.read)  # type: ignore[attr-defined]
 
 
+EXPIRING_HELD: int = 4  # options expiring today held at once that the worst case below allows for (the canary: 1)
+
+
 def test_expiry_sweep_timeout_outlasts_its_retries_its_page_and_its_close() -> None:
-    """expiry-sweep, every try failing: the calendar read, then DNE_RETRY_S sleeps around 1 + len(DNE_RETRY_S) tries
-    (each a clock read and a positions read, at their timeouts), then DNE_SWEEP_FAILED (a direct send waits at most
-    JOIN_TIMEOUT_S), then the job's close (JOB_PAGES_WAIT_S) and one more flush per channel. Its timeout must exceed
-    all of that, with room left for the start (journal, lease store, pager)."""
+    """expiry-sweep, every try failing: its calendar and clock reads, then 1 + len(DNE_RETRY_S) tries, each a calendar
+    refresh, a clock read, a positions read and one do-not-exercise per expiring contract (each at its timeout), the
+    DNE_RETRY_S sleeps between them, then DNE_SWEEP_FAILED (a direct send waits at most JOIN_TIMEOUT_S), then the
+    job's close (JOB_PAGES_WAIT_S) and one more flush per channel. Its timeout must exceed all of that, with room left
+    for the start (journal, lease store, pager)."""
+    short, long = _worst(CALENDAR_TIMEOUT), _worst(TIMEOUT)
     tries = 1 + len(DNE_RETRY_S)
     worst = (
-        _worst(CALENDAR_TIMEOUT)
+        2 * short
         + sum(DNE_RETRY_S)
-        + tries * (_worst(CALENDAR_TIMEOUT) + _worst(TIMEOUT))
+        + tries * (2 * short + long + EXPIRING_HELD * long)
         + JOIN_TIMEOUT_S
         + JOB_PAGES_WAIT_S
         + 2 * JOIN_TIMEOUT_S
     )
-    assert worst > 240  # what the figure below is measured against (about 248 s with today's constants)
+    assert worst > 500  # what the figure below is measured against (about 524 s with today's constants)
     assert _timeout_s("expiry-sweep") >= worst + 30

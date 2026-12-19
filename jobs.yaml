@@ -24,7 +24,7 @@ jobs:
     project: execution
     service: job
     args: ["expiry-sweep"]
-    timeout_s: 300
+    timeout_s: 600
     memory_max: 256M
     description: "Expiry day backstop: do-not-exercise on any option still held that expires today (H8)"
   - name: eod-reconcile
