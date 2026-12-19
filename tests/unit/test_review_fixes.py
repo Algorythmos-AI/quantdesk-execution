@@ -17,6 +17,7 @@ import quantdesk_core.config as core_config
 from pydantic import SecretStr
 from quantdesk_core.clock import ET
 from quantdesk_core.config import Environment
+from quantdesk_core.safety import DisarmReason
 
 from doubles.adapter import verified_adapter
 from doubles.rig import OCC, Rig
@@ -412,7 +413,7 @@ def test_g4_an_exit_never_sells_into_shares_already_committed_to_resting_sells(t
 def test_g5_a_restart_keeps_the_sessions_disarms(tmp_path: Path) -> None:
     r = Rig(tmp_path)
     r.arm()
-    r.gw.disarm("LATCH")
+    r.gw.disarm(DisarmReason.LATCH)
     r.restart()
     r.arm_record = r.arm_record  # the api still shows the same arming
     r.beat()
@@ -426,7 +427,7 @@ def test_g6_a_jobs_journal_never_writes(tmp_path: Path) -> None:
     r.arm()
     n = len(r.journal.records())
     r.build(job=True)
-    r.gw.disarm("OWNER")
+    r.gw.disarm(DisarmReason.OWNER)
     assert len(r.journal.records()) == n
 
 

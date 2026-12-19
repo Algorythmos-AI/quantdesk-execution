@@ -1345,6 +1345,8 @@ in the `lease-db` CI job against Postgres 16 set up by quantdesk-infra's `compos
 - `test_h4_our_own_stops_fill_is_journaled_once_by_its_leg`
 - `test_h4_only_this_trades_broker_made_stop_is_journaled_as_its_child`
 - `test_h4_a_stop_that_fills_before_a_poll_sees_it_resting_is_protected_first`
+- `test_h4_an_unknown_disarm_reason_is_journaled_and_read_back_as_a_fault`
+- `test_h4_a_journaled_disarm_reason_core_does_not_know_replays_as_a_fault`
 
 ## D032: the account is verified before any send (QD-DEC-0005, D-032; unit/test_d032_account_gate.py)
 

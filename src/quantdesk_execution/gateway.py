@@ -153,6 +153,14 @@ def pager_check_passed(data_dir: Path, today: dt.date, now: dt.datetime) -> dt.d
         return None
 
 
+def fault_code(reason: object) -> str:
+    """A disarm's reason code: a DisarmReason member as it is; anything else (a caller's slip, a row core's enum
+    does not know) is LATCH, a fault, never OWNER. Core 0.4.0 has no UNKNOWN reason, and the control contract's
+    enum takes only its members, so LATCH is the closest fault it accepts (an UNKNOWN member is owed by core 0.4.1)."""
+    code = str(reason)
+    return code if code in DisarmReason.__members__ else DisarmReason.LATCH.value
+
+
 class PagerUnavailable(Exception):
     """No pager could be built (W3): no page can reach the owner, so no entry is allowed."""
 
@@ -407,7 +415,7 @@ class Gateway:
             elif r.get("schema") == "quantdesk/control@1" and r.get("type") == "arm":
                 self._journal_arm, self._journal_disarms = canonical_json(body), {}
             elif r.get("schema") == "quantdesk/control@1" and r.get("type") == "disarm" and self._journal_arm:
-                self._journal_disarms[str(r["reason_code"])] = str(r["ts"])
+                self._journal_disarms[fault_code(r["reason_code"])] = str(r["ts"])
 
     def _resolve_page(self, code: str) -> None:
         """A page of the manager's that is a condition has ended (a trade's stop is the right size again)."""
@@ -630,9 +638,9 @@ class Gateway:
     def armed(self) -> bool:
         return self.arming is not None and not self.disarmed
 
-    def disarm(self, reason: DisarmReason | str) -> None:
+    def disarm(self, reason: DisarmReason) -> None:
         with self.lock:
-            code = str(reason)
+            code = fault_code(reason)
             if code in self.disarmed:
                 return
             self.disarmed[code] = to_utc_iso(self.now())
@@ -642,7 +650,7 @@ class Gateway:
                 "schema": "quantdesk/control@1",
                 "type": "disarm",
                 "account_ref": self.account_ref,
-                "reason_code": code if code in DisarmReason.__members__ else "OWNER",
+                "reason_code": code,
                 "actor": "execution",
                 "ts": to_utc_iso(self.now()),
             }

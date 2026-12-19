@@ -19,6 +19,7 @@ from quantdesk_core import contracts, ledger
 from quantdesk_core.clock import ET
 from quantdesk_core.config import Environment
 from quantdesk_core.ids import CLIENT_ORDER_ID_RE, LEGS, client_order_id
+from quantdesk_core.safety import DisarmReason
 
 from doubles.rig import Rig
 from quantdesk_execution import jobs, runtime
@@ -523,3 +524,34 @@ def test_h4_a_stop_that_fills_before_a_poll_sees_it_resting_is_protected_first(t
     assert raw["submitted_at"] == r.b.wire(r.b.rec(stop_id))["submitted_at"] is not None
     contracts.validate("order_event", {k: v for k, v in rows[0].items() if k != ledger.CHAIN_KEY})
     assert r.trade(doc).protected_at
+
+
+# ---- a disarm reason core does not know is a fault, never the owner's ----------------------------------------
+def test_h4_an_unknown_disarm_reason_is_journaled_and_read_back_as_a_fault(tmp_path: Path) -> None:
+    from quantdesk_execution.gateway import fault_code
+
+    r = Rig(tmp_path)
+    r.arm()
+    r.gw.disarm("NOT_A_REASON")  # type: ignore[arg-type]  # a caller's slip
+    (row,) = [x for x in r.gw.j.records() if x.get("schema") == "quantdesk/control@1" and x.get("type") == "disarm"][
+        -1:
+    ]
+    assert row["reason_code"] == "LATCH" and "DISARMED_LATCH" in r.pages and "DISARMED_OWNER" not in r.pages
+    r.restart()
+    assert set(r.gw._journal_disarms) == {"LATCH"}  # what a restart restores: a fault, never DISARMED_OWNER
+    r.gw.poll()
+    assert not r.gw.armed()
+    assert fault_code("SOMETHING_NEWER") == "LATCH" and fault_code(DisarmReason.OWNER) == "OWNER"
+
+
+def test_h4_a_journaled_disarm_reason_core_does_not_know_replays_as_a_fault(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    r.gw.disarm(DisarmReason.CLOCK_SKEW)
+    recs = r.gw.j.records()
+    odd = [{**x, "reason_code": "FROM_A_NEWER_CORE"} if x.get("reason_code") == "CLOCK_SKEW" else x for x in recs]
+    monkeypatch.setattr(r.gw.j, "records", lambda: odd)  # a row the contract of this build would not write
+    r.gw._replay()
+    assert set(r.gw._journal_disarms) == {"LATCH"}

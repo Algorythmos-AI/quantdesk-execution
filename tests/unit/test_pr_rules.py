@@ -14,7 +14,7 @@ import pytest
 from quantdesk_core import ledger
 from quantdesk_core.clock import ET
 from quantdesk_core.config import ConfigError, Environment
-from quantdesk_core.safety import AccountPolicy, LiveFlagError
+from quantdesk_core.safety import AccountPolicy, DisarmReason, LiveFlagError
 from quantdesk_core.sanitise import is_page_safe, render
 
 from doubles.rig import OCC, Rig
@@ -41,7 +41,7 @@ def test_pr712_caps_latches_kills_and_disarming_never_block_an_exit(tmp_path: Pa
     r.arm()
     _, t = r.entered()
     r.kill(3)
-    r.gw.disarm("LATCH")
+    r.gw.disarm(DisarmReason.LATCH)
     assert guard.exit_codes("sell", 10, 10, 0) == []
     r.fill_sells_when_sleeping("ABC")
     res = r.submit(r.intent("exit", qty=10, limit=19.98, stop=None))

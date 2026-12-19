@@ -12,6 +12,7 @@ import httpx
 import pytest
 from pydantic import SecretStr
 from quantdesk_core.config import Environment
+from quantdesk_core.safety import DisarmReason
 
 from doubles.adapter import verified_adapter
 from doubles.rig import OCC, Rig
@@ -436,7 +437,7 @@ def test_g_e18_a_disarm_is_written_to_its_own_file(tmp_path: Path) -> None:
 
     r = Rig(tmp_path)
     r.arm()
-    r.gw.disarm("LATCH")
+    r.gw.disarm(DisarmReason.LATCH)
     assert "LATCH" in json.loads((r.data / "disarms.json").read_text())["codes"]
 
 

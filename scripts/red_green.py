@@ -10122,6 +10122,33 @@ BREAKS += [
         "the trade does not remember it was protected",
         ("                    t.protected_at = to_utc_iso(at)", "                    pass"),
     ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_an_unknown_disarm_reason_is_journaled_and_read_back_as_a_fault",
+        "gateway.py",
+        "a disarm reason core does not know is the owner's",
+        (
+            "    return code if code in DisarmReason.__members__ else DisarmReason.LATCH.value",
+            "    return code if code in DisarmReason.__members__ else DisarmReason.OWNER.value",
+        ),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_an_unknown_disarm_reason_is_journaled_and_read_back_as_a_fault",
+        "gateway.py",
+        "disarm journals a reason it was given as it is",
+        ("            code = fault_code(reason)", "            code = str(reason)"),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_a_journaled_disarm_reason_core_does_not_know_replays_as_a_fault",
+        "gateway.py",
+        "a journaled disarm reason core does not know is restored as it is",
+        (
+            'self._journal_disarms[fault_code(r["reason_code"])] = str(r["ts"])',
+            'self._journal_disarms[str(r["reason_code"])] = str(r["ts"])',
+        ),
+    ),
 ]
 
 
