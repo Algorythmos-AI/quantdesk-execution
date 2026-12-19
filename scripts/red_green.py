@@ -36,6 +36,7 @@ C, H, M, P = "unit/test_c_items.py", "unit/test_h_items.py", "unit/test_m_items.
 L = "unit/test_live_path_loopholes.py"
 PC = "unit/test_pager_check.py"
 CS = "unit/test_calendar_stale.py"
+CR = "unit/test_core_roles.py"
 BREAKS: list[Break] = [
     b(
         "C1",
@@ -3699,7 +3700,7 @@ BREAKS += [
         "jobs.py",
         "serve's own checks are not reported",
         (
-            '        return [code for c in checks if (code := SERVE_CHECKS.get(c["name"])) and c["status"] != "ok"]',
+            '        return [code for name, code in SERVE_CHECKS.items() if status.get(name) != "ok"]',
             "        return []",
         ),
     ),
@@ -9636,8 +9637,32 @@ BREAKS += [
         "A9",
         f"{PC}::test_pager_check_that_cannot_write_its_verdict_fails_and_leaves_no_pass",
         "jobs.py",
-        "an unwritable verdict leaves the morning's pass standing",
-        ("            path.unlink(missing_ok=True)\n", "            pass\n"),
+        "an unwritable verdict leaves the morning's pass standing (the earlier verdict is not removed first)",
+        ("        durable_remove(path)\n", "        pass\n"),
+    ),
+    b(
+        "A9",
+        f"{PC}::test_a_pager_check_killed_while_probing_leaves_no_earlier_pass",
+        "jobs.py",
+        "the earlier verdict is not removed before the probe (a killed run leaves the morning's pass standing)",
+        ("        durable_remove(path)\n", "        pass\n"),
+    ),
+    b(
+        "A9",
+        f"{PC}::test_a_pager_check_that_cannot_remove_the_old_verdict_exits_1_without_probing",
+        "jobs.py",
+        "a verdict that cannot be removed is probed past",
+        (
+            '            durable_write(path, verdict(dict.fromkeys(PAGER_CHANNELS, "unreachable")))\n        return FAILED\n',
+            '            durable_write(path, verdict(dict.fromkeys(PAGER_CHANNELS, "unreachable")))\n',
+        ),
+    ),
+    b(
+        "A9",
+        f"{PC}::test_durable_remove_removes_a_file_and_passes_when_it_is_already_gone",
+        "risk/latches.py",
+        "a verdict whose folder is gone fails the removal",
+        ("        if not path.parent.is_dir():\n            return\n", ""),
     ),
     b(
         "A9",
@@ -9848,6 +9873,205 @@ BREAKS += [
             "    def _calendar_step(self) -> None:\n        if not self._refresh_calendar():\n"
             '            self.entries_off.add("CALENDAR_STALE")\n',
         ),
+    ),
+    b(
+        "A9",
+        f"{CR}::test_every_alerts_the_execution_builds_names_its_role",
+        "runtime.py",
+        "the gateway's and the jobs' Pager are built with no role (core 0.3.0: anyone claims at 60 s)",
+        (
+            "    return Alerts.from_secrets(alerts_root(data, job=job), proxy=proxy, owner=alerts_role(job=job))\n",
+            "    return Alerts.from_secrets(alerts_root(data, job=job), proxy=proxy, owner=None)\n",
+        ),
+    ),
+    b(
+        "A9",
+        f"{CR}::test_every_alerts_the_execution_builds_names_its_role",
+        "runtime.py",
+        "a job's Pager is built under the gateway's role",
+        ("    return JOBS_ROLE if job else GATEWAY_ROLE\n", "    return GATEWAY_ROLE\n"),
+    ),
+    b(
+        "A9",
+        f"{CR}::test_every_alerts_the_execution_builds_names_its_role",
+        "runtime.py",
+        "the 09:05 pager check's Alerts is built with no role",
+        (
+            "    return Alerts.from_secrets(alerts_root(data, job=False), proxy=proxy, owner=JOBS_ROLE)\n",
+            "    return Alerts.from_secrets(alerts_root(data, job=False), proxy=proxy)\n",
+        ),
+    ),
+    b(
+        "A9",
+        f"{CR}::test_no_alerts_in_src_is_built_without_a_role",
+        "runtime.py",
+        "an Alerts is built under src without `owner=`",
+        (
+            "    return Alerts.from_secrets(alerts_root(data, job=False), proxy=proxy, owner=JOBS_ROLE)\n",
+            "    return Alerts.from_secrets(alerts_root(data, job=False), proxy=proxy)\n",
+        ),
+    ),
+    b(
+        "A9",
+        f"{CR}::test_the_gateway_raises_its_own_lost_priority_5_page_at_60_s",
+        "runtime.py",
+        "the gateway's check never asks its Pager for a loss",
+        ("            raise PagerUnavailable\n        self.pager.check()\n", "            raise PagerUnavailable\n"),
+    ),
+    b(
+        "A9",
+        f"{CR}::test_a_restarted_gateway_raises_its_predecessor_s_lost_page_at_120_s",
+        "runtime.py",
+        "the gateway's Alerts has no role (a successor claims its predecessor's marker at 60 s)",
+        (
+            "    return Alerts.from_secrets(alerts_root(data, job=job), proxy=proxy, owner=alerts_role(job=job))\n",
+            "    return Alerts.from_secrets(alerts_root(data, job=job), proxy=proxy, owner=None)\n",
+        ),
+    ),
+    b(
+        "A9",
+        f"{CR}::test_a_job_s_lost_page_at_exit_exits_1_counted_once",
+        "runtime.py",
+        "a job's Alerts has no role (its Pager's close never counts a spooled page)",
+        (
+            "    return Alerts.from_secrets(alerts_root(data, job=job), proxy=proxy, owner=alerts_role(job=job))\n",
+            "    return Alerts.from_secrets(alerts_root(data, job=job), proxy=proxy, owner=None)\n",
+        ),
+    ),
+    b(
+        "A9",
+        f"{CR}::test_a_job_page_spooled_at_close_counts_lost_even_if_the_last_flush_sends_it",
+        "runtime.py",
+        "the loss the job's Pager raised at its close is dropped once the last flush empties the spool",
+        (
+            "            except Exception:  # noqa: BLE001 — PageLostError: a priority-5 page sent on no channel\n"
+            "                lost = True\n",
+            "            except Exception:  # noqa: BLE001 — PageLostError: a priority-5 page sent on no channel\n"
+            "                pass\n",
+        ),
+    ),
+    b(
+        "A9",
+        f"{PC}::test_a_pager_check_that_cannot_remove_the_old_pass_overwrites_it_with_a_failing_verdict",
+        "jobs.py",
+        "an earlier pass that cannot be removed is left standing",
+        (
+            '            durable_write(path, verdict(dict.fromkeys(PAGER_CHANNELS, "unreachable")))\n',
+            "            pass\n",
+        ),
+    ),
+    b(
+        "PH",
+        f"{CR}::test_a_restarted_gateway_takes_no_entry_until_it_has_claimed_and_raised_its_predecessor_s_page",
+        "gateway.py",
+        "a restarted gateway takes entries before its predecessor's page is claimed",
+        ("            self._predecessor_pages()\n", ""),
+    ),
+    b(
+        "PH",
+        f"{CR}::test_the_predecessor_hold_counts_only_other_instances_markers",
+        "runtime.py",
+        "the gateway's own marker counts as a predecessor's",
+        ("            if not mine:\n", "            if True:\n"),
+    ),
+    b(
+        "PH",
+        f"{CR}::test_the_predecessor_hold_counts_only_other_instances_markers",
+        "runtime.py",
+        "a marker that cannot be read is nobody's",
+        (
+            "            except (OSError, ValueError):\n                data = None\n",
+            "            except (OSError, ValueError):\n                continue\n",
+        ),
+    ),
+    b(
+        "PH",
+        f"{CR}::test_a_fault_reading_the_markers_holds_entries",
+        "gateway.py",
+        "markers that cannot be read hold nothing",
+        ('            ids = {"unreadable"}\n', "            ids = set()\n"),
+    ),
+    b(
+        "PH",
+        f"{CR}::test_the_predecessor_hold_never_holds_an_exit_a_stop_or_a_flatten",
+        "gateway.py",
+        "the hold also refuses exits and flattens",
+        (
+            '        entry = intent["kind"] == "entry"\n        try:\n',
+            "        if PREDECESSOR_HOLD in self.entries_off:\n"
+            '            return Result("refused", [PREDECESSOR_HOLD])\n'
+            '        entry = intent["kind"] == "entry"\n        try:\n',
+        ),
+    ),
+    b(
+        "LP",
+        f"{CR}::test_the_lease_outlives_a_predecessor_s_claim_delay",
+        "lease/lease.py",
+        "a lease shorter than the predecessor's claim delay",
+        ("TTL: Final = dt.timedelta(minutes=2)", "TTL: Final = dt.timedelta(minutes=1)"),
+    ),
+    b(
+        "LP",
+        f"{CR}::test_serve_never_releases_the_lease_on_stop",
+        "lease/lease.py",
+        "a release that hands the lease over early",
+        (
+            'CHECK_SQL: Final = "SELECT',
+            'RELEASE_SQL: Final = "DELETE FROM qd_execution_lease WHERE holder = %(holder)s"\nCHECK_SQL: Final = "SELECT',
+        ),
+    ),
+    b(
+        "PH",
+        f"{CR}::test_runtime_build_wires_the_predecessor_hold_into_the_gateway",
+        "runtime.py",
+        "the serving gateway is built without the hold",
+        ("        predecessor=pages,\n", ""),
+    ),
+    b(
+        "PH",
+        f"{CR}::test_the_predecessor_hold_never_holds_an_exit_a_stop_or_a_flatten",
+        "gateway.py",
+        "the hold turns the fit-to-manage ping unfit",
+        (
+            '        if "PAGE_LOST" in self.entries_off:  # set by the entry gate here',
+            "        if PREDECESSOR_HOLD in self.entries_off:\n            return PREDECESSOR_HOLD\n"
+            '        if "PAGE_LOST" in self.entries_off:  # set by the entry gate here',
+        ),
+    ),
+    b(
+        "PH",
+        f"{CR}::test_the_hold_ends_only_after_a_sweep_that_began_once_the_marker_went_and_hears_its_claim_first",
+        "gateway.py",
+        "the hold ends as soon as the marker goes, with no sweep after it",
+        ("and p.swept_since(self._foreign_gone_seq)", "and True"),
+    ),
+    b(
+        "PH",
+        f"{CR}::test_the_hold_ends_only_after_a_sweep_that_began_once_the_marker_went_and_hears_its_claim_first",
+        "gateway.py",
+        "the hold ends without checking the pager once more",
+        ("            self._pager_check_now()  # a claim in that sweep", "            pass  # a claim in that sweep"),
+    ),
+    b(
+        "PH",
+        f"{CR}::test_the_hold_ends_once_the_predecessor_s_page_is_delivered",
+        "runtime.py",
+        "no sweep is ever counted as finished",
+        ("                self._sweeps_done = max(self._sweeps_done, n)\n", "                pass\n"),
+    ),
+    b(
+        "PH",
+        f"{CR}::test_pages_counts_the_real_pager_s_finished_sweeps",
+        "runtime.py",
+        "the pager's sweeps are not counted",
+        ("            self._count_sweeps(pager)\n", "            pass\n"),
+    ),
+    b(
+        "PH",
+        f"{CR}::test_a_hold_that_outlasts_every_claim_is_paged_urgent",
+        "gateway.py",
+        "a hold past every claim is silent",
+        ("                self._condition(PREDECESSOR_HOLD)\n", "                pass\n"),
     ),
 ]
 

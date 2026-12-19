@@ -127,14 +127,12 @@ def main(argv: list[str]) -> int:
             return REFUSED
         return OK
     if argv[0] == "pager-check":  # A9: core's Alerts and its probe only; no gateway, no Pager (see jobs.pager_check)
-        from quantdesk_core.alerts import Alerts
-
         from quantdesk_execution import jobs
-        from quantdesk_execution.runtime import log
+        from quantdesk_execution.runtime import log, probe_alerts
 
         return jobs.pager_check(
             settings.paths.data,
-            lambda: Alerts.from_secrets(settings.paths.data / "alerts", proxy=settings.proxy_url),
+            lambda: probe_alerts(settings.paths.data, settings.proxy_url),
             log=log,
         )
     from quantdesk_execution import __version__, jobs
