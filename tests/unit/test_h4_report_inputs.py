@@ -18,12 +18,15 @@ import pytest
 from quantdesk_core import contracts, ledger
 from quantdesk_core.clock import ET
 from quantdesk_core.config import Environment
+from quantdesk_core.ids import CLIENT_ORDER_ID_RE, LEGS, client_order_id
 
 from doubles.rig import Rig
 from quantdesk_execution import jobs, runtime
+from quantdesk_execution.broker.alpaca import parse_order
 from quantdesk_execution.broker.base import BrokerError, TransportError
 from quantdesk_execution.oms.trades import Trade
-from quantdesk_execution.outbox.journal import JournalError, order_event
+from quantdesk_execution.outbox.journal import BROKER_RAW_KEYS, Journal, JournalError, order_event
+from quantdesk_execution.outbox.store import Outbox, _cid_parts
 from quantdesk_execution.reconcile import eod
 from quantdesk_execution.types import BrokerOrder
 
@@ -384,3 +387,59 @@ def test_h4_order_event_keeps_reason_code_the_first_of_reason_codes(tmp_path: Pa
     one = order_event("rejected", now=at, reason_code="BROKER_REJECTED", **kw)
     assert one["reason_codes"] == ["BROKER_REJECTED"] and one["reason_code"] == "BROKER_REJECTED"
     assert "reason_codes" not in order_event("broker_response", now=at, reason_code="TRANSPORT_UNKNOWN", **kw)
+
+
+# ---- raw: the broker's order on every row a broker answer produced (the scorer reads the broker's filled_at) -----
+def test_h4_a_fill_row_carries_the_brokers_filled_at(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    _, t = r.entered()
+    (row,) = [x for x in r.gw.j.records() if x.get("event") == "fill" and x["client_order_id"] == t.entry_cid]
+    wire = r.b.wire(r.b.rec(t.entry_cid))
+    raw = json.loads(row["raw"])
+    assert raw["filled_at"] is not None and raw["filled_at"] == wire["filled_at"]  # the broker's time, not ours
+    assert raw["id"] == row["broker_order_id"] and set(raw) <= BROKER_RAW_KEYS and "legs" not in raw
+    contracts.validate("order_event", {k: v for k, v in row.items() if k != ledger.CHAIN_KEY})
+    assert not any(raw["filled_at"] in p or raw["id"] in p for p in r.pages)  # never on a page
+
+
+_IID = "qd-orb-20261223-0123456789abcdef"
+
+
+@pytest.mark.parametrize(("status", "event", "at"), [("canceled", "cancel_confirmed", "canceled_at"),
+                                                     ("rejected", "rejected", "failed_at"),
+                                                     ("expired", "rejected", "expired_at")])  # fmt: skip
+def test_h4_an_end_row_carries_the_brokers_order(tmp_path: Path, status: str, event: str, at: str) -> None:
+    Journal.create(tmp_path / "j.jsonl", "desk-main", dt.datetime(2026, 12, 23, 15, tzinfo=dt.UTC))
+    j = Journal(tmp_path / "j.jsonl")
+    ob = Outbox(j, "desk-main", lambda: dt.datetime(2026, 12, 23, 15, 1, tzinfo=dt.UTC))
+    cid = client_order_id(_IID, "entry", 0)
+    from quantdesk_execution.types import AssetClass, OrderRequest
+
+    req = OrderRequest(client_order_id=cid, symbol="ABC", side="buy", qty=3, type="limit", tif="day",
+                       asset_class=AssetClass.STOCK, limit_price=Decimal("10"))  # fmt: skip
+    leg = ob.sent("entry", _IID, "orb", req, must_journal=True)
+    wire = {"id": "b-1", "client_order_id": cid, "symbol": "ABC", "side": "buy", "qty": "3", "filled_qty": "0",
+            "type": "limit", "time_in_force": "day", "status": "new", "submitted_at": "2026-12-23T15:00:01Z"}  # fmt: skip
+    ob.evidence(leg.cid, parse_order(wire))
+    end = {**wire, "status": status, at: "2026-12-23T15:00:59.123Z", "legs": [{"id": "b-2"}],
+           "a_field_the_broker_adds_later": "x"}  # fmt: skip
+    ob.evidence(leg.cid, parse_order(end))
+    (row,) = [x for x in j.records() if x.get("event") == event]
+    raw = json.loads(row["raw"])
+    assert raw[at] == "2026-12-23T15:00:59.123Z" and raw["status"] == status
+    assert "legs" not in raw and "a_field_the_broker_adds_later" not in raw
+
+
+def test_h4_every_leg_kind_is_told_apart_by_its_client_order_id(tmp_path: Path) -> None:
+    for kind in LEGS:
+        assert _cid_parts(client_order_id(_IID, kind, 3)) == (_IID, kind)
+    r = Rig(tmp_path)
+    r.arm()
+    r.fill_sells_when_sleeping("ABC")
+    r.entered()
+    assert r.submit(r.intent("protect", stop=19.5, reason="TRAIL")).status == "accepted"  # our own stop: -p
+    r.submit(r.intent("exit", qty=10, limit=19.98, stop=None))
+    cids = {x["client_order_id"] for x in r.gw.j.records() if x.get("client_order_id")}
+    assert all(CLIENT_ORDER_ID_RE.fullmatch(c) for c in cids)
+    assert {_cid_parts(c)[1] for c in cids} >= {"entry", "protect", "exit"}

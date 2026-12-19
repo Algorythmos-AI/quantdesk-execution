@@ -24,7 +24,7 @@ from typing import Any
 from quantdesk_core.clock import parse_ts
 from quantdesk_core.ids import CLIENT_ORDER_ID_RE, canonical_json
 
-from quantdesk_execution.outbox.journal import Journal, JournalError, order_event
+from quantdesk_execution.outbox.journal import Journal, JournalError, broker_raw, order_event
 from quantdesk_execution.outbox.machine import LIVE, TERMINAL, UNRESOLVED, S, from_broker, merge, step
 from quantdesk_execution.types import AssetClass, BrokerOrder, OrderRequest, StopLoss
 
@@ -256,13 +256,14 @@ class Outbox:
         if before_state is S.SENT:
             leg.acked_at = leg.acked_at or self.now()
             self._write(leg, "broker_response", order=o)
+        wire = broker_raw(o)  # the broker's own order (its filled_at) on every row this answer produces
         if delta and leg.avg_price is not None:
             ev = "fill" if leg.state is S.FILLED or leg.filled_qty >= leg.request.qty else "partial_fill"
-            self._write(leg, ev, order=o, avg_price=float(leg.avg_price), qty_filled=leg.filled_qty)
+            self._write(leg, ev, order=o, avg_price=float(leg.avg_price), qty_filled=leg.filled_qty, raw=wire)
         if leg.state is S.CANCELED and before_state is not S.CANCELED:
-            self._write(leg, "cancel_confirmed", order=o)
+            self._write(leg, "cancel_confirmed", order=o, raw=wire)
         elif leg.state in (S.REJECTED, S.EXPIRED) and before_state is not leg.state:
-            self._write(leg, "rejected", order=o, reason_code="BROKER_" + leg.state.value.upper())
+            self._write(leg, "rejected", order=o, reason_code="BROKER_" + leg.state.value.upper(), raw=wire)
         if was_unresolved and leg.state not in UNRESOLVED and leg.state is not S.ABSENT:
             self._write(leg, "resolved", order=o, reason_code=("LATE_" if leg.reopened else "FOUND_") + source[:20])
         if before_state == leg.state and before_fill == leg.filled_qty:

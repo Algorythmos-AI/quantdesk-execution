@@ -224,6 +224,32 @@ def p95(xs: list[float]) -> float | None:
     return s[max(-(-len(s) * 95 // 100) - 1, 0)]
 
 
+# The broker order fields a journal row keeps (H4, QD-EXP-0004): the broker's own times and amounts, so a reader
+# can score a fill from the broker's filled_at. A closed list: a field the broker adds later is left out, and so is
+# anything nested (legs are their own orders, with their own rows). No account number is in an order.
+BROKER_RAW_KEYS: Final = frozenset(
+    {
+        "id", "client_order_id", "symbol", "asset_class", "side", "qty", "filled_qty", "filled_avg_price",
+        "type", "order_type", "order_class", "time_in_force", "limit_price", "stop_price", "status",
+        "created_at", "updated_at", "submitted_at", "filled_at", "canceled_at", "expired_at", "failed_at",
+        "replaced_at", "replaced_by", "replaces", "position_intent",
+    }
+)  # fmt: skip
+
+
+def broker_raw(o: BrokerOrder | None) -> str | None:
+    """The broker's order as it answered, for `raw` on a fill, partial_fill, cancel_confirmed or broker rejected
+    row: only `BROKER_RAW_KEYS`, only flat values, as canonical JSON. None when there was no broker answer."""
+    if o is None or not o.raw:
+        return None
+    kept = {
+        k: v
+        for k, v in o.raw.items()
+        if k in BROKER_RAW_KEYS and (v is None or isinstance(v, (str, int, float, bool))) and len(str(v)) <= 64
+    }
+    return json.dumps(kept, sort_keys=True, separators=(",", ":"), ensure_ascii=True) if kept else None
+
+
 def order_event(
     event: str,
     *,

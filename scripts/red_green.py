@@ -4570,10 +4570,10 @@ BREAKS += [
         "Mutation",
         f"{MT_OUTBOX_STORE}::test_evidence_books_partial_fills_then_the_fill_with_the_last_known_price",
         "outbox/store.py",
-        "`self._write(leg, ev, order=o, avg_price=float(leg.avg_price), qty_filled=leg.filled_qty)` -> `self._write(...`",
+        "`self._write(leg, ev, order=o, avg_price=float(leg.avg_price), qty_filled=leg.filled_qty, raw=wire)` -> `self._write(...`",
         (
-            "            self._write(leg, ev, order=o, avg_price=float(leg.avg_price), qty_filled=leg.filled_qty)\n",
-            "            self._write(leg, ev, order=o, avg_price=None, qty_filled=leg.filled_qty)\n",
+            "            self._write(leg, ev, order=o, avg_price=float(leg.avg_price), qty_filled=leg.filled_qty, raw=wire)\n",
+            "            self._write(leg, ev, order=o, avg_price=None, qty_filled=leg.filled_qty, raw=wire)\n",
         ),
     ),
     b(
@@ -4592,8 +4592,8 @@ BREAKS += [
         "outbox/store.py",
         '`self._write(leg, "rejected", order=o, reason_code="BROKER_" + leg.state.value.upper())` -> `self._write(le...`',
         (
-            '            self._write(leg, "rejected", order=o, reason_code="BROKER_" + leg.state.value.upper())\n',
-            '            self._write(leg, "rejected", order=o, reason_code="XXBROKER_XX" + leg.state.value.upper())\n',
+            '            self._write(leg, "rejected", order=o, reason_code="BROKER_" + leg.state.value.upper(), raw=wire)\n',
+            '            self._write(leg, "rejected", order=o, reason_code="XXBROKER_XX" + leg.state.value.upper(), raw=wire)\n',
         ),
     ),
     b(
@@ -10005,6 +10005,57 @@ BREAKS += [
         "outbox/journal.py",
         "a one-code rejected row carries no reason_codes",
         ('if reason_codes is None and event == "rejected" and reason_code:', "if False:"),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_a_fill_row_carries_the_brokers_filled_at",
+        "outbox/store.py",
+        "a fill row carries no broker order",
+        ("qty_filled=leg.filled_qty, raw=wire)", "qty_filled=leg.filled_qty)"),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_an_end_row_carries_the_brokers_order[canceled-cancel_confirmed-canceled_at]",
+        "outbox/store.py",
+        "a cancel_confirmed row carries no broker order",
+        (
+            'self._write(leg, "cancel_confirmed", order=o, raw=wire)',
+            'self._write(leg, "cancel_confirmed", order=o)',
+        ),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_an_end_row_carries_the_brokers_order[expired-rejected-expired_at]",
+        "outbox/store.py",
+        "a broker rejected or expired row carries no broker order",
+        (
+            'reason_code="BROKER_" + leg.state.value.upper(), raw=wire)',
+            'reason_code="BROKER_" + leg.state.value.upper())',
+        ),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_an_end_row_carries_the_brokers_order[canceled-cancel_confirmed-canceled_at]",
+        "outbox/journal.py",
+        "raw keeps fields outside the closed list",
+        ("if k in BROKER_RAW_KEYS and (", "if ("),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_a_fill_row_carries_the_brokers_filled_at",
+        "outbox/journal.py",
+        "raw keeps nested values (an OTO's legs)",
+        ("(v is None or isinstance(v, (str, int, float, bool)))", "True"),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_every_leg_kind_is_told_apart_by_its_client_order_id",
+        "oms/manager.py",
+        "a leg's client order id is not its kind's",
+        (
+            "return client_order_id(t.trade_id, kind, seq)",
+            'return client_order_id(t.trade_id, "entry" if kind == "exit" else kind, seq)',
+        ),
     ),
 ]
 

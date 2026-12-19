@@ -64,6 +64,7 @@ class Rec:
     submitted_at: dt.datetime | None = None
     lag: int = 0
     hidden: bool = False  # missing from the order-history search too
+    filled_at: dt.datetime | None = None
 
 
 class FakeBroker:
@@ -139,7 +140,37 @@ class FakeBroker:
             group_role=r.group_role,
             legs=legs,
             submitted_at=r.submitted_at,
+            raw=self.wire(r),
         )
+
+    @staticmethod
+    def wire(r: Rec) -> dict[str, Any]:
+        """The order as Alpaca's JSON gives it (strings for numbers and times), so `raw` is what the adapter keeps."""
+
+        def iso(t: dt.datetime | None) -> str | None:
+            return t.isoformat().replace("+00:00", "Z") if t else None
+
+        def num(d: Decimal | None) -> str | None:
+            return None if d is None else str(d)
+
+        return {
+            "id": r.id,
+            "client_order_id": r.cid,
+            "symbol": r.symbol,
+            "side": r.side,
+            "qty": str(r.qty),
+            "filled_qty": str(r.filled),
+            "filled_avg_price": num(r.avg),
+            "type": r.type,
+            "order_class": r.order_class,
+            "time_in_force": r.tif,
+            "limit_price": num(r.limit),
+            "stop_price": num(r.stop),
+            "status": r.status,
+            "submitted_at": iso(r.submitted_at),
+            "filled_at": iso(r.filled_at),
+            "legs": [],
+        }
 
     def _count(self, name: str) -> None:
         self.calls[name] = self.calls.get(name, 0) + 1
@@ -444,6 +475,7 @@ class FakeBroker:
             raise AssertionError(f"cannot fill {r.id} in {r.status}")
         r.avg = ((r.avg or Decimal(0)) * r.filled + px * n) / (r.filled + n)
         r.filled += n
+        r.filled_at = self.now()
         r.status = "filled" if r.filled == r.qty else "partially_filled"
         q, avg, _ = self.pos.get(r.symbol, [0, Decimal(0), r.asset])
         if r.side == "buy":

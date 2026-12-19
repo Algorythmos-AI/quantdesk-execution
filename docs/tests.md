@@ -1338,6 +1338,9 @@ in the `lease-db` CI job against Postgres 16 set up by quantdesk-infra's `compos
 - `test_h4_a_refusal_journals_and_replays_every_code`
 - `test_h4_a_legacy_refusal_row_replays_as_its_one_code`
 - `test_h4_order_event_keeps_reason_code_the_first_of_reason_codes`
+- `test_h4_a_fill_row_carries_the_brokers_filled_at`
+- `test_h4_an_end_row_carries_the_brokers_order`
+- `test_h4_every_leg_kind_is_told_apart_by_its_client_order_id`
 
 ## D032: the account is verified before any send (QD-DEC-0005, D-032; unit/test_d032_account_gate.py)
 
