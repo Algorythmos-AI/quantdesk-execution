@@ -793,7 +793,7 @@ unit/test_rereview.py unless noted; E4, E8, E13 and E14 also in unit/test_review
 
 ### A9: the 09:05 pager check; arming refuses PAGER_UNVERIFIED; a later passing check ends PAGE_LOST (plan-safety 2026-12-18)
 
-`tests/unit/test_pager_check.py`. Core v0.3.0 (02c738d); the lost-page double in `test_event_publish.py` is now core's
+`tests/unit/test_pager_check.py`. Core v0.3.1 (3285dcd); the lost-page double in `test_event_publish.py` is now core's
 real `Alerts` on a refusing mock wire (`test_o2_a_lost_page_still_turns_entries_off_when_another_page_was_fired_after_it`).
 
 - `test_pager_check_missing_stale_or_failed_refuses_PAGER_UNVERIFIED` (one case each: `missing`, `unreadable`,
@@ -817,6 +817,10 @@ real `Alerts` on a refusing mock wire (`test_o2_a_lost_page_still_turns_entries_
 - `test_pager_check_without_pushover_writes_not_configured`
 - `test_pager_check_a_probe_that_raises_or_answers_nonsense_is_unreachable`
 - `test_pager_check_that_cannot_write_its_verdict_fails_and_leaves_no_pass`
+- `test_a_pager_check_killed_while_probing_leaves_no_earlier_pass`
+- `test_a_pager_check_that_cannot_remove_the_old_verdict_exits_1_without_probing`
+- `test_a_pager_check_that_cannot_remove_the_old_pass_overwrites_it_with_a_failing_verdict`
+- `test_durable_remove_removes_a_file_and_passes_when_it_is_already_gone`
 - `test_pager_check_command_builds_no_gateway_and_no_pager`
 - `test_page_lost_clears_on_a_passing_pager_check_taken_after_the_loss`
 - `test_a_pager_check_from_before_the_loss_never_clears_it`
@@ -832,6 +836,36 @@ real `Alerts` on a refusing mock wire (`test_o2_a_lost_page_still_turns_entries_
 - `test_page_lost_clears_by_check_on_a_sub_second_clock`
 - `test_a_second_loss_that_could_not_be_written_is_not_ended_by_a_check_between`
 - `test_a_check_stamped_ahead_of_the_gateway_clock_never_ends_a_loss`
+
+### A9: core v0.3.1; the gateway and its jobs page under their own roles
+
+`tests/unit/test_core_roles.py`. Core v0.3.1 (3285dcd) records in a priority-5 page's 60 s marker the role (`owner`)
+and the `Alerts` instance that raised it: that instance claims it at 60 s, any other only at 120 s (leaving a
+tombstone the raising instance collects), and with a role `Pager.close` counts the instance's own spooled, unsent
+priority-5 pages as lost. Roles: the serving gateway `exec-gateway` (`/data/alerts`), every job `exec-jobs`
+(`/data/alerts-jobs`), and the 09:05 pager check `exec-jobs` on `/data/alerts` (it only probes). Real core `Alerts`
+and `Pager` on a tmp root, a failing mock wire and a clock the test moves; the sites are reached through
+`runtime.build` and the `pager-check` command.
+
+- `test_every_alerts_the_execution_builds_names_its_role`
+- `test_no_alerts_in_src_is_built_without_a_role`
+- `test_the_gateway_raises_its_own_lost_priority_5_page_at_60_s`
+- `test_a_restarted_gateway_raises_its_predecessor_s_lost_page_at_120_s` (the role's accepted cost)
+- `test_a_restarted_gateway_takes_no_entry_until_it_has_claimed_and_raised_its_predecessor_s_page`
+- `test_the_hold_ends_once_the_predecessor_s_page_is_delivered`
+- `test_the_predecessor_hold_counts_only_other_instances_markers`
+- `test_the_predecessor_hold_never_holds_an_exit_a_stop_or_a_flatten`
+- `test_a_fault_reading_the_markers_holds_entries`
+- `test_the_hold_ends_only_after_a_sweep_that_began_once_the_marker_went_and_hears_its_claim_first`
+- `test_a_hold_that_outlasts_every_claim_is_paged_urgent`
+- `test_pages_counts_the_real_pager_s_finished_sweeps`
+- `test_runtime_build_wires_the_predecessor_hold_into_the_gateway`
+- `test_the_lease_outlives_a_predecessor_s_claim_delay`
+- `test_serve_never_releases_the_lease_on_stop`
+- `test_a_job_s_lost_page_at_exit_exits_1_counted_once` (one case each: `refused`, `spooled`)
+- `test_a_job_page_spooled_at_close_counts_lost_even_if_the_last_flush_sends_it` (stricter than 0.3.0)
+- `test_the_core_pin_is_the_same_everywhere`
+- `test_the_pin_scan_skips_a_local_mutants_folder`
 
 ## Live-path loopholes (review of 2026-12-06, PR #8)
 
@@ -1390,3 +1424,9 @@ Alpaca's `position_intent` `sell_to_close`, every option buy with `buy_to_open`;
 - `test_r37_the_gateway_s_option_entry_stop_and_flatten_all_say_open_or_close`
 - `test_r37_a_protective_stop_refused_over_its_intent_is_paged_urgent_and_the_contract_closed`
 - `test_r37_exit_sells_refused_over_their_intent_are_journaled_paged_urgent_and_the_stop_kept`
+
+## Job timeouts (unit/test_job_timeouts.py)
+
+A job's `timeout_s` outlasts its own worst case, so it pages before it is killed.
+
+- `test_expiry_sweep_timeout_outlasts_its_retries_its_page_and_its_close` (expiry-sweep: 600 s, worst case about 524 s with four expiring contracts held)

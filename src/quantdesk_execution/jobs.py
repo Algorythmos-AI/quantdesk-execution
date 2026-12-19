@@ -27,7 +27,7 @@ from quantdesk_execution.gateway import (
     Gateway,
 )
 from quantdesk_execution.reconcile import deliveries, eod
-from quantdesk_execution.risk.latches import durable_write
+from quantdesk_execution.risk.latches import durable_remove, durable_write
 
 OK, FAILED, REFUSED = 0, 1, 3
 HC_SLUG = "qd-execution"
@@ -191,14 +191,39 @@ def pager_check(
     (UTC ISO-8601 with an offset) and one verdict per channel (`accepted`, `refused`, `unreachable`,
     `not_configured`). Arming and the 09:20 check read it (`gateway.pager_check_passed`, PAGER_UNVERIFIED).
 
-    It shares the gateway's alerts root but builds no Pager, no gateway, no broker and no lease, and calls nothing
-    but `probe()`: it never flushes, claims or writes the gateway's spool, latches or 60 s markers. An `Alerts` that
-    cannot be built (a bad Telegram pair) or a probe that raises still writes a failing verdict, so a later run never
-    leaves an earlier pass from the same day standing.
+    It shares the gateway's alerts root on purpose (it tests the gateway's channels) but builds no Pager, no gateway,
+    no broker and no lease, and calls nothing but `probe()`. core's probe reads each channel's refusal hold there and
+    writes one file: `spool/pushover/.last`, the time of its Pushover requests, so that a page the gateway spooled for
+    Pushover still waits its 5 s retry gap after the probe. It never flushes, claims or writes a spooled page, a latch
+    or a 60 s marker.
+
+    The earlier verdict is removed (unlink, folder fsync) before anything is built or probed, so a run that fails, is
+    killed at its 120 s timeout or cannot write never leaves an earlier pass from the same day standing: a missing
+    file refuses arming. An `Alerts` that cannot be built (a bad Telegram pair) or a probe that raises still writes a
+    failing verdict.
 
     0 both channels accepted; 3 the check ran and a channel did not accept (the unit's dead-man ping says /fail);
-    1 the verdict could not be written (the old file is removed if it can be: a missing file refuses arming)."""
+    1 the earlier verdict could not be removed (nothing is probed; it is replaced by a failing verdict if it can be,
+    so arming never reads the old pass) or the new one could not be written."""
     started = now().astimezone(dt.UTC)
+    path = data_dir / PAGER_CHECK_FILE
+
+    def verdict(channels: dict[str, str]) -> str:
+        doc = {
+            "schema": PAGER_CHECK_SCHEMA,
+            "ny_date": started.astimezone(ET).date().isoformat(),
+            "ts": to_utc_iso(started),
+            "channels": channels,
+        }
+        return json.dumps(doc, sort_keys=True)
+
+    try:
+        durable_remove(path)
+    except OSError as e:
+        log("pager_check_unremovable", error=e.__class__.__name__)
+        with contextlib.suppress(OSError):  # replaced by rename: arming never reads the old pass
+            durable_write(path, verdict(dict.fromkeys(PAGER_CHANNELS, "unreachable")))
+        return FAILED
     try:
         prober = alerts()
     except Exception as e:  # noqa: BLE001 — no Alerts (a bad Telegram pair): nothing could be tested
@@ -213,22 +238,13 @@ def pager_check(
             log("pager_check_failed", error=e.__class__.__name__)
             got = {}
     channels = {c: v if (v := got.get(c)) in PROBE_VERDICTS else fallback for c in PAGER_CHANNELS}
-    doc = {
-        "schema": PAGER_CHECK_SCHEMA,
-        "ny_date": started.astimezone(ET).date().isoformat(),
-        "ts": to_utc_iso(started),
-        "channels": channels,
-    }
     passed = all(v == "accepted" for v in channels.values())
-    path = data_dir / PAGER_CHECK_FILE
     try:
-        durable_write(path, json.dumps(doc, sort_keys=True))
+        durable_write(path, verdict(channels))
     except OSError:
-        log("pager_check_unwritable")
-        with contextlib.suppress(OSError):
-            path.unlink(missing_ok=True)
+        log("pager_check_unwritable")  # the earlier verdict is already gone: a missing file refuses arming
         return FAILED
-    log("pager_check", ny_date=doc["ny_date"], passed=passed, **channels)
+    log("pager_check", ny_date=started.astimezone(ET).date().isoformat(), passed=passed, **channels)
     return OK if passed else REFUSED
 
 

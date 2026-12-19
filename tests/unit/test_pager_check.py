@@ -38,6 +38,7 @@ from quantdesk_execution.gateway import (
     PAGER_CHECK_SCHEMA,
     pager_check_passed,
 )
+from quantdesk_execution.risk.latches import durable_remove
 
 TG = TelegramTarget.of(SecretStr("4242:test-token-for-tests-only_x"), "-1007")  # test values, real shapes only
 PO = PushoverTarget(SecretStr("t" * 30), SecretStr("u" * 30))
@@ -442,6 +443,92 @@ def test_pager_check_that_cannot_write_its_verdict_fails_and_leaves_no_pass(
     w.po_answer = lambda r: httpx.Response(401)
     assert jobs.pager_check(tmp_path, lambda: w.alerts(tmp_path / "alerts"), now=lambda: now) == jobs.FAILED
     assert not (tmp_path / PAGER_CHECK_FILE).exists()  # the morning's pass does not stand for a failed run
+
+
+def test_a_pager_check_killed_while_probing_leaves_no_earlier_pass(tmp_path: Path) -> None:
+    """The morning's pass is removed before the probe: a run killed at its 120 s timeout (or one that dies in any
+    other way before it writes) leaves no file, so arming refuses PAGER_UNVERIFIED rather than trusting a pass the
+    killed run may have disproved."""
+    r = _unverified_rig(tmp_path)
+    w = Wire()
+    assert jobs.pager_check(r.data, lambda: w.alerts(r.data / "alerts"), now=r.clock) == jobs.OK
+    assert pager_check_passed(r.data, r.gw.ny_date(), r.clock()) is not None
+    seen: list[bool] = []
+
+    class Killed:
+        def probe(self) -> dict[str, str]:
+            seen.append((r.data / PAGER_CHECK_FILE).exists())
+            raise SystemExit(143)  # SIGTERM from the unit's timeout
+
+    r.clock.t += dt.timedelta(minutes=30)
+    with pytest.raises(SystemExit):
+        jobs.pager_check(r.data, Killed, now=r.clock)
+    assert seen == [False]  # gone before the probe started
+    assert not (r.data / PAGER_CHECK_FILE).exists()
+    assert "PAGER_UNVERIFIED" in _refused_arming(r)
+
+
+def test_a_pager_check_that_cannot_remove_the_old_verdict_exits_1_without_probing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """If the earlier verdict cannot be removed, the run cannot promise to leave no stale pass behind: it probes
+    nothing and exits 1 (the unit's own alert pages the owner)."""
+    probed: list[int] = []
+
+    class Probe:
+        def probe(self) -> dict[str, str]:
+            probed.append(1)
+            return {"pushover": "accepted", "telegram": "accepted"}
+
+    def no_remove(path: Path) -> None:
+        raise PermissionError("read-only")
+
+    monkeypatch.setattr(jobs, "durable_remove", no_remove)
+    lines: list[tuple[str, dict[str, Any]]] = []
+    now = dt.datetime(2026, 12, 1, 14, 5, tzinfo=dt.UTC)
+    code = jobs.pager_check(tmp_path, Probe, now=lambda: now, log=lambda e, **f: lines.append((e, f)))
+    assert code == jobs.FAILED and probed == []
+    doc = json.loads((tmp_path / PAGER_CHECK_FILE).read_text(encoding="utf-8"))  # a failing verdict in its place
+    assert doc["channels"] == {"pushover": "unreachable", "telegram": "unreachable"}
+    assert lines == [("pager_check_unremovable", {"error": "PermissionError"})]
+
+
+def test_a_pager_check_that_cannot_remove_the_old_pass_overwrites_it_with_a_failing_verdict(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The morning's pass cannot be removed: it is replaced (temp file and rename) by a verdict that fails, so arming
+    never reads the old pass; nothing is probed and the job exits 1."""
+    r = _unverified_rig(tmp_path)
+    w = Wire()
+    assert jobs.pager_check(r.data, lambda: w.alerts(r.data / "alerts"), now=r.clock) == jobs.OK
+    assert pager_check_passed(r.data, r.gw.ny_date(), r.clock()) is not None
+
+    def no_remove(path: Path) -> None:
+        raise PermissionError("read-only")
+
+    monkeypatch.setattr(jobs, "durable_remove", no_remove)
+    probed: list[int] = []
+
+    class Probe:
+        def probe(self) -> dict[str, str]:
+            probed.append(1)
+            return {"pushover": "accepted", "telegram": "accepted"}
+
+    r.clock.t += dt.timedelta(minutes=30)
+    assert jobs.pager_check(r.data, Probe, now=r.clock) == jobs.FAILED and probed == []
+    assert pager_check_passed(r.data, r.gw.ny_date(), r.clock()) is None
+    assert _doc(r)["channels"] == {"pushover": "unreachable", "telegram": "unreachable"}
+    assert "PAGER_UNVERIFIED" in _refused_arming(r)
+
+
+def test_durable_remove_removes_a_file_and_passes_when_it_is_already_gone(tmp_path: Path) -> None:
+    f = tmp_path / "d" / PAGER_CHECK_FILE
+    durable_remove(f)  # neither the file nor its folder exists: nothing to remove
+    f.parent.mkdir()
+    f.write_text("{}", encoding="utf-8")
+    durable_remove(f)
+    assert not f.exists()
+    durable_remove(f)
 
 
 def test_pager_check_command_builds_no_gateway_and_no_pager(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
