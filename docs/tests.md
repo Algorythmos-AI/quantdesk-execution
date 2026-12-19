@@ -1317,6 +1317,24 @@ in the `lease-db` CI job against Postgres 16 set up by quantdesk-infra's `compos
 - `test_f14_control_without_the_search_path_the_lease_cannot_be_set_up`
 - `test_f14_a_second_gateway_is_fenced_and_takes_over_only_once_the_first_is_gone_and_its_lease_ran_out`
 
+## H4: the daily report's inputs (design 19.0, D-032 PR 7b; unit/test_h4_report_inputs.py)
+
+- `test_h4_protected_events_written`
+- `test_h4_protection_events_are_contract_documents_and_not_legs`
+- `test_h4_a_trade_remembers_it_was_protected_across_a_restart`
+- `test_h4_evidence_that_cannot_be_written_never_stops_protection`
+- `test_h4_eod_result_written_every_run`
+- `test_h4_eod_result_on_a_mismatch`
+- `test_h4_eod_result_when_the_broker_cannot_be_read`
+- `test_h4_eod_result_written_when_the_run_raises`
+- `test_h4_eod_orphans_unreadable_is_null_never_zero`
+- `test_h4_eod_counts_open_orders_the_journal_does_not_hold`
+- `test_h4_eod_result_unwritten_is_paged_and_fails_an_ok_run`
+- `test_h4_page_ledger_line_per_page`
+- `test_h4_page_ledger_records_a_loss_and_no_pager`
+- `test_h4_page_ledger_that_cannot_be_written_never_stops_a_page`
+- `test_h4_page_ledger_carries_no_symbol_price_or_number`
+
 ## Owned elsewhere
 
 - #723 (scoped, time-checked ingest): quantdesk-api.

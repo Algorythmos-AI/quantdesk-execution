@@ -131,6 +131,9 @@ def _cid_parts(cid: str) -> tuple[str, str]:
     return m.group(1), LEG_KINDS[m.group(2)]
 
 
+PROTECTION_EVENTS = frozenset({"protected", "protect_missing", "rerested"})
+
+
 class Outbox:
     def __init__(self, journal: Journal, account_ref: str, now: Callable[[], dt.datetime]) -> None:
         self.j, self.account_ref, self.now = journal, account_ref, now
@@ -155,6 +158,43 @@ class Outbox:
         except JournalError:
             if must:
                 raise
+
+    def protection(
+        self,
+        event: str,
+        intent_id: str,
+        engine: str,
+        *,
+        order: BrokerOrder | None = None,
+        client_order_id: str = "",
+        broker_order_id: str = "",
+        reason_code: str | None = None,
+    ) -> bool:
+        """H4 (design 19.0): `protected`, `protect_missing` or `rerested` for the trade `intent_id`, with the stop's
+        ids, for the daily report. Evidence only: never replayed into a leg (`replay` passes them over), and a
+        journal that cannot take it never stops the protective work that wrote it. An OTO leg's broker-made client
+        order id is not ours: it is left out, and the leg is named by its broker id."""
+        try:
+            cid = order.client_order_id if order is not None else client_order_id
+            self.j.append(
+                order_event(
+                    event,
+                    seq=self.j.seq,
+                    intent_id=intent_id,
+                    engine=engine,
+                    account_ref=self.account_ref,
+                    client_order_id=cid if CLIENT_ORDER_ID_RE.fullmatch(cid or "") else None,
+                    now=self.now(),
+                    order=order,
+                    broker_order_id=broker_order_id or None,
+                    reason_code=reason_code,
+                )
+            )
+        except Exception:  # noqa: BLE001 — never into the protective step that wrote it
+            # JournalError: the document waits in the journal's backlog (written when it recovers) and the journal's
+            # own failure handling has disarmed. Anything else is a bug in this evidence, never a reason to stop.
+            return False
+        return True
 
     def sent(
         self,
@@ -263,6 +303,8 @@ class Outbox:
             if r.get("schema") != "quantdesk/order_event@1" or not r.get("client_order_id"):
                 continue
             cid, ev = str(r["client_order_id"]), r["event"]
+            if ev in PROTECTION_EVENTS:
+                continue  # evidence for the report, not a step of the leg's life
             if ev == "sent":
                 kind, req, by = request_from_json(str(r["raw"]))
                 self.legs[cid] = Leg(

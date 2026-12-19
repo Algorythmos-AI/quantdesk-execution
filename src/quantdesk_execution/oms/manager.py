@@ -416,6 +416,7 @@ class OMS:
                 # every lot is under its stop and this gateway never asked for its cancel: what the trade still
                 # holds (a partial that sold, an exit that stopped before its cancel) goes back to the windows
                 self.s.release(t.trade_id)
+            self._protection_seen(t, cur)
             self._stop_limit_watch(t, cur, positions, open_orders)
             return  # protected at the broker
         if cur is not None and cur.status == "held":
@@ -459,8 +460,17 @@ class OMS:
             and not self._cancel_asked(t.stop_broker_id)  # a stop this gateway cancelled is gone, not missing
         ):
             t.rerests += 1
+            t.rerest_due = True
             self.note(t, "PROTECT_MISSING", t.rerests)
             self._tpage(t, "PROTECT_MISSING")
+            self.s.ob.protection(  # H4 evidence, after the note and the page; it never raises
+                "protect_missing",
+                t.trade_id,
+                t.engine,
+                client_order_id=t.stop_cid,
+                broker_order_id=t.stop_broker_id,
+                reason_code="PROTECT_MISSING",
+            )
         t.stop_broker_id, t.stop_cid, t.stop_is_leg = "", "", False
         if t.protect_given_up:
             self._give_up(t, positions, open_orders)
@@ -694,6 +704,21 @@ class OMS:
             self.note(t, code)
         if first:
             self._tpage(t, code)
+
+    def _protection_seen(self, t: Trade, cur: BrokerOrder) -> None:
+        """H4: a stop rests for everything the trade holds. The first time is `protected`; the first time after a
+        stop was found missing is `rerested`. Once each, remembered on the trade across restarts. Never raises: it
+        runs before the stop-limit watch, which must run whatever happens to this evidence."""
+        if t.protected_at and not t.rerest_due:
+            return
+        event = "rerested" if t.protected_at else "protected"
+        self.s.ob.protection(event, t.trade_id, t.engine, order=cur)  # never raises
+        # appended (or waiting in the journal's backlog) before the trade remembers it: a crash between the two
+        # writes it again at the next poll, so the report takes a trade's first `protected`; it is never lost
+        t.protected_at = t.protected_at or to_utc_iso(self.now())
+        t.rerest_due = False
+        with contextlib.suppress(Exception):  # the trade file is saved again by the protective steps that follow
+            self.save(t)
 
     def past_deadline(self) -> bool:
         """The poll's lock budget (5 s) has run out: a loop stops and the next poll carries on (re-review B f)."""

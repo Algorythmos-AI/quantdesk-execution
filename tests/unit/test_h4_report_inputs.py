@@ -1,0 +1,291 @@
+"""H4 (design 19.0, D-032 PR 7b): the daily report's inputs.
+
+- `protected`, `protect_missing` and `rerested` order events, journalled as contract documents, once each, and never
+  in the way of the protective step that writes them;
+- `eod/<date>.json`, written by every end-of-day run whatever its outcome, with an orphan count that is null (never 0)
+  when the open orders could not be read;
+- `pages.jsonl`, one line per page, resolve and loss, never claiming a channel took a page it cannot see."""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+import pytest
+from quantdesk_core.clock import ET
+
+from doubles.rig import Rig
+from quantdesk_execution import jobs, runtime
+from quantdesk_execution.broker.base import BrokerError, TransportError
+from quantdesk_execution.oms.trades import Trade
+from quantdesk_execution.outbox.journal import JournalError
+from quantdesk_execution.reconcile import eod
+from quantdesk_execution.types import BrokerOrder
+
+EOD_AT = dt.datetime(2026, 12, 4, 16, 45, tzinfo=ET)
+
+
+# ---- helpers ---------------------------------------------------------------------------------------------------
+def events(r: Rig, *names: str) -> list[dict[str, Any]]:
+    return [d for d in r.journal.records() if d.get("event") in names]
+
+
+def opened(tmp_path: Path, **kw: Any) -> tuple[Rig, Trade]:
+    r = Rig(tmp_path, **kw)
+    r.arm()
+    _, t = r.entered()
+    return r, t
+
+
+def poll_protect(r: Rig, t: Trade) -> None:
+    orders = r.b.open_orders()
+    r.sender.snapshot(orders)
+    r.oms.deadline = None
+    r.oms.protect(t, {p.symbol: p for p in r.b.positions()}, orders)
+
+
+def result(r: Rig, day: str = "2026-12-04") -> dict[str, Any]:
+    out: dict[str, Any] = json.loads((r.data / "eod" / f"{day}.json").read_text())
+    return out
+
+
+# ---- protected / protect_missing / rerested ----------------------------------------------------------------------
+def test_h4_protected_events_written(tmp_path: Path) -> None:
+    r, t = opened(tmp_path)
+    (p,) = events(r, "protected")
+    assert (p["intent_id"], p["engine"], p["account_ref"]) == (t.trade_id, t.engine, "live-main")
+    assert p["broker_order_id"] == t.stop_broker_id and p["broker_status"] in ("new", "accepted")
+    assert t.protected_at and not t.rerest_due
+    r.gw.poll()
+    poll_protect(r, t)
+    assert len(events(r, "protected")) == 1 and events(r, "rerested", "protect_missing") == []  # once a trade
+
+    stop = t.stop_broker_id
+    r.b.cancel(stop)  # the stop is gone at the broker
+    poll_protect(r, t)
+    (m,) = events(r, "protect_missing")
+    assert (m["intent_id"], m["broker_order_id"], m["reason_code"]) == (t.trade_id, stop, "PROTECT_MISSING")
+    assert t.rerest_due  # re-rested this poll, seen resting at the next
+    poll_protect(r, t)
+    (rr,) = events(r, "rerested")
+    assert rr["intent_id"] == t.trade_id and rr["broker_order_id"] == t.stop_broker_id != stop
+    assert rr["client_order_id"] == t.stop_cid  # our own stop: its client order id is ours
+    poll_protect(r, t)
+    assert len(events(r, "rerested")) == 1 and len(events(r, "protected")) == 1 and not t.rerest_due
+
+
+def test_h4_protection_events_are_contract_documents_and_not_legs(tmp_path: Path) -> None:
+    """Every one passed the journal's schema check (append validates); replay passes them over."""
+    r, t = opened(tmp_path)
+    r.b.cancel(t.stop_broker_id)
+    poll_protect(r, t)
+    poll_protect(r, t)
+    docs = events(r, "protected", "protect_missing", "rerested")
+    assert [d["event"] for d in docs] == ["protected", "protect_missing", "rerested"]
+    assert docs[0]["client_order_id"] is None  # the OTO leg's client order id is the broker's, not ours
+
+    def view(x: Any) -> tuple[Any, ...]:
+        return (x.state, x.broker_id, x.filled_qty, x.status)
+
+    legs = {cid: view(x) for cid, x in r.outbox.legs.items()}
+    r.restart()
+    assert {cid: view(x) for cid, x in r.outbox.legs.items()} == legs
+
+
+def test_h4_a_trade_remembers_it_was_protected_across_a_restart(tmp_path: Path) -> None:
+    r, t = opened(tmp_path)
+    r.restart()
+    t2 = r.oms.trades[t.trade_id]
+    assert t2.protected_at == t.protected_at
+    poll_protect(r, t2)
+    assert len(events(r, "protected")) == 1
+
+
+@pytest.mark.parametrize("fault", [JournalError("disk"), ValueError("bug")])
+def test_h4_evidence_that_cannot_be_written_never_stops_protection(tmp_path: Path, fault: Exception) -> None:
+    r, t = opened(tmp_path)
+    stop = t.stop_broker_id
+    r.b.cancel(stop)
+
+    real = r.journal.append
+
+    def refuse(doc: Any) -> int:
+        if doc.get("event") in ("protected", "protect_missing", "rerested"):
+            raise fault
+        return real(doc)
+
+    r.journal.append = refuse  # type: ignore[method-assign]
+    poll_protect(r, t)
+    assert "PROTECT_MISSING" in r.pages and t.rerests == 1  # paged and counted
+    assert t.stop_broker_id and t.stop_broker_id != stop  # and re-rested
+    assert [s.id for s in r.b.resting_stops("ABC")] == [t.stop_broker_id]
+    poll_protect(r, t)  # seen resting: the `rerested` append fails too, and the trade goes on
+    assert [s.id for s in r.b.resting_stops("ABC")] == [t.stop_broker_id] and not t.rerest_due
+
+
+# ---- the end-of-day result file ------------------------------------------------------------------------------------
+def test_h4_eod_result_written_every_run(tmp_path: Path) -> None:
+    r = Rig(tmp_path, now=EOD_AT)
+    assert jobs.eod_reconcile(r.gw, r.b, r.data) == jobs.OK
+    got = result(r)
+    assert got == {
+        "date": "2026-12-04",
+        "ran_at": got["ran_at"],
+        "compared": 0,
+        "mismatches": 0,
+        "orphans": 0,
+        "code": "OK",
+    }
+    assert dt.datetime.fromisoformat(got["ran_at"]) == r.clock()
+
+
+def at_close(r: Rig) -> None:
+    r.clock.t = r.clock.t.replace(hour=16, minute=45)
+
+
+def test_h4_eod_result_on_a_mismatch(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    r.entered()
+    at_close(r)
+    r.b.fill_log.append(r.b.fill_log[-1].__class__("b-99999", "ABC", "buy", 1, Decimal(20), r.clock(), "x"))
+    assert jobs.eod_reconcile(r.gw, r.b, r.data) == jobs.REFUSED
+    got = result(r, "2026-12-01")
+    assert (got["code"], got["mismatches"], got["compared"]) == ("RECONCILE_MISMATCH", 1, 2)
+    assert (r.data / eod.BLOCK_FILE).exists()
+
+
+@pytest.mark.parametrize("err", [TransportError("down"), BrokerError("refused")])
+def test_h4_eod_result_when_the_broker_cannot_be_read(tmp_path: Path, err: Exception) -> None:
+    r = Rig(tmp_path, now=EOD_AT)
+
+    def fills(_d: dt.date) -> list[Any]:
+        raise err
+
+    r.b.fills = fills  # type: ignore[method-assign,assignment]
+    assert jobs.eod_reconcile(r.gw, r.b, r.data) == jobs.FAILED
+    got = result(r)
+    assert (got["code"], got["compared"], got["mismatches"]) == ("EOD_RECONCILE_BROKER_UNREADABLE", None, None)
+    assert "EOD_RECONCILE_BROKER_UNREADABLE" in r.pages
+
+
+def test_h4_eod_result_written_when_the_run_raises(tmp_path: Path) -> None:
+    r = Rig(tmp_path, now=EOD_AT)
+
+    def boom(*_a: Any) -> None:
+        raise OSError("latches")
+
+    r.gw.latches.record_day = boom  # type: ignore[method-assign,assignment]
+    with pytest.raises(OSError):
+        jobs.eod_reconcile(r.gw, r.b, r.data)
+    got = result(r)
+    assert (got["code"], got["mismatches"]) == ("EOD_RECONCILE_FAILED", 0)
+
+
+def test_h4_eod_orphans_unreadable_is_null_never_zero(tmp_path: Path) -> None:
+    r = Rig(tmp_path, now=EOD_AT)
+
+    def down() -> list[BrokerOrder]:
+        raise TransportError("down")
+
+    r.b.open_orders = down  # type: ignore[method-assign]
+    assert jobs.eod_reconcile(r.gw, r.b, r.data) == jobs.OK
+    assert result(r)["orphans"] is None
+
+
+def test_h4_eod_counts_open_orders_the_journal_does_not_hold(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    r.entered()  # its OTO stop rests: a leg of ours, not an orphan
+    at_close(r)
+    ours = r.b.open_orders()
+
+    def strangers(cid: str) -> BrokerOrder:
+        return BrokerOrder("b-x" + cid[-1], cid, "XYZ", "buy", 1, 0, "limit", Decimal(1), None, "day", "new")
+
+    extra = [strangers("other-1"), strangers("qd-gap_hunter-20261204-0000000000000000-e9")]
+    r.b.open_orders = lambda: ours + extra  # type: ignore[method-assign]
+    assert jobs.eod_reconcile(r.gw, r.b, r.data) in (jobs.OK, jobs.REFUSED)
+    assert result(r, "2026-12-01")["orphans"] == 2  # not ours, and ours by prefix but unknown to the journal
+
+
+def test_h4_eod_result_unwritten_is_paged_and_fails_an_ok_run(tmp_path: Path) -> None:
+    r = Rig(tmp_path, now=EOD_AT)
+    (r.data / "eod").write_text("not a folder")
+    assert jobs.eod_reconcile(r.gw, r.b, r.data) == jobs.FAILED
+    assert "EOD_RESULT_UNWRITTEN" in r.pages
+    assert runtime.page_priority("EOD_RESULT_UNWRITTEN") == 4  # evidence: a lost one never disarms
+
+
+# ---- the page ledger ---------------------------------------------------------------------------------------------
+class FakePager:
+    def __init__(self) -> None:
+        self.fired: list[tuple[str, int]] = []
+
+    def fire(self, key: str, title: str, message: str, priority: int = 4) -> None:
+        self.fired.append((key, priority))
+
+    def resolve(self, key: str, title: str, message: str) -> None:
+        pass
+
+
+def _lines(path: Path) -> list[dict[str, Any]]:
+    return [json.loads(x) for x in path.read_text().splitlines()]
+
+
+def test_h4_page_ledger_line_per_page(tmp_path: Path) -> None:
+    pager = FakePager()
+    at = dt.datetime(2026, 12, 4, 15, 0, tzinfo=dt.UTC)
+    path = tmp_path / runtime.PAGE_LEDGER
+    pages = runtime.Pages(pager, lambda c: c, lambda *_a, **_k: None, ledger=path, proc="job", now=lambda: at)  # type: ignore[arg-type]
+    pages.page("KILL_ENGAGED")
+    pages.page("STOP_UNDERSIZED_T2")
+    pages.resolve("KILL_ENGAGED")
+    pages.lapsed("LEASE_LOST")
+    got = _lines(path)
+    assert [(x["event"], x["code"], x["priority"]) for x in got] == [
+        ("page", "KILL_ENGAGED", 5),
+        ("page", "STOP_UNDERSIZED_T2", 3),
+        ("resolve", "KILL_ENGAGED", 2),
+        ("lapsed", "LEASE_LOST", 2),
+    ]
+    # core's pager tells no caller which channel took a page: the ledger never claims one
+    assert {(x["channel"], x["outcome"], x["proc"], x["ts"]) for x in got} == {(None, "queued", "job", at.isoformat())}
+    assert len(pager.fired) == 2
+
+
+def test_h4_page_ledger_records_a_loss_and_no_pager(tmp_path: Path) -> None:
+    path = tmp_path / runtime.PAGE_LEDGER
+
+    class Losing(FakePager):
+        def fire(self, key: str, title: str, message: str, priority: int = 4) -> None:
+            raise RuntimeError("an earlier page was lost")
+
+    pages = runtime.Pages(Losing(), lambda c: c, lambda *_a, **_k: None, ledger=path)  # type: ignore[arg-type]
+    pages.page("DISARMED")
+    none = runtime.Pages(None, lambda c: c, lambda *_a, **_k: None, ledger=path)
+    none.page("DISARMED")
+    assert [(x["event"], x["outcome"]) for x in _lines(path)] == [
+        ("page", "queued"),
+        ("lost", "lost"),
+        ("page", "no_pager"),
+    ]
+
+
+def test_h4_page_ledger_that_cannot_be_written_never_stops_a_page(tmp_path: Path) -> None:
+    pager, logged = FakePager(), []
+    path = tmp_path / "missing" / runtime.PAGE_LEDGER
+    pages = runtime.Pages(pager, lambda c: c, lambda e, **k: logged.append(e), ledger=path)  # type: ignore[arg-type]
+    pages.page("KILL_ENGAGED")
+    assert pager.fired == [("KILL_ENGAGED", 5)] and "page_ledger_unwritten" in logged
+
+
+def test_h4_page_ledger_carries_no_symbol_price_or_number(tmp_path: Path) -> None:
+    path = tmp_path / runtime.PAGE_LEDGER
+    pages = runtime.Pages(FakePager(), lambda c: c, lambda *_a, **_k: None, ledger=path)  # type: ignore[arg-type]
+    pages.page("PROTECT_MISSING_T1")
+    (x,) = _lines(path)
+    assert set(x) == {"ts", "proc", "event", "code", "priority", "channel", "outcome"}
