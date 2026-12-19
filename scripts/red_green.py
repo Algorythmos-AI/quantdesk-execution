@@ -6707,7 +6707,10 @@ BREAKS += [
         "unit/test_calendar_safety.py::test_pcal5_a_calendar_with_no_session_today_is_not_believed_by_the_expiry_job_until_the_clock_is_read",
         "jobs.py",
         "a calendar with no session today is believed without a clock read",
-        ("    done = gw.dne_sweep() if seen or close is not None else None\n", "    done = gw.dne_sweep()\n"),
+        (
+            "    done = gw.dne_sweep(in_time=in_time) if seen or close is not None else None\n",
+            "    done = gw.dne_sweep(in_time=in_time)\n",
+        ),
     ),
     b(
         "P-CAL",
