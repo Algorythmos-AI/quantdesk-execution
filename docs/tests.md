@@ -1378,3 +1378,13 @@ in the `lease-db` CI job against Postgres 16 set up by quantdesk-infra's `compos
 - `test_a_flat_disarmed_gateway_never_fails_even_if_the_calendar_code_raises`
 - `test_a_latch_exemption_holds_only_while_its_condition_does` (one case per exemption)
 - `test_a_stop_held_back_for_an_exit_is_exempt_only_until_its_time`
+
+## R37: option orders say open or close (unit/test_position_intent.py)
+
+Release #37's condition. Every option sell (protective stop, exit, flatten, last-resort market sell) goes out with
+Alpaca's `position_intent` `sell_to_close`, every option buy with `buy_to_open`; stock orders carry none.
+
+- `test_r37_every_option_sell_goes_out_as_sell_to_close` (one case each: `stop`, `stop_limit`, `collared_limit`, `market`)
+- `test_r37_an_option_buy_goes_out_as_buy_to_open`
+- `test_r37_a_stock_order_carries_no_position_intent`
+- `test_r37_the_gateway_s_option_entry_stop_and_flatten_all_say_open_or_close`

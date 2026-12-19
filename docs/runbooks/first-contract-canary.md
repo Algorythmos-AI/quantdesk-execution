@@ -186,6 +186,8 @@ Then, within **60 seconds of the fill**, in this order:
    broker's open orders on the last poll).
 3. The order list shows the protective leg (client order id ending `-p0`) with broker status `new` or `accepted`.
 
+**Release #37's condition, read here.** Every option order the gateway sends says whether it opens or closes (`position_intent`, docs/alpaca-facts.md fact 22): the entry `buy_to_open`, the stop, every exit and every flatten sell `sell_to_close`. What the code guarantees: a second sell-stop beyond `qty_available` can only go out as a close, never as a naked short opening. What it does not show, and this canary is the first live chance to see: that Alpaca refuses such a sell (an intent mismatch or insufficient quantity) rather than accepting it. If the app ever shows two working sell orders on the contract at once beyond the quantity held, or any short option position: **abort** (kill 3), and write it into the record.
+
 No stop in the app at 60 seconds: **abort**. (Left alone, the gateway would rest it again on a later poll, and the
 clone closes the position itself when the gateway's engine state has reported it unprotected for 60 seconds; but
 the canary's purpose is to see the stop rest the first time.) Note the seconds from fill to stop.
@@ -250,7 +252,7 @@ sudo qd-status    # no kill in force
 
 Write into the P5 record (quantdesk-infra, owner): the date; the times of arm, fill, stop seen, kill, flat, disarm;
 seconds from fill to stop; seconds from kill to flat and how many collared sells it took; the reconcile exit code (now
-and at 16:45); the six step-1 fields; any refusal code and any page received. No account number, key, host detail or
+and at 16:45); the six step-1 fields; any refusal code and any page received; whether more than one sell order on the contract was ever working at once. No account number, key, host detail or
 price goes into a page, an issue or a log.
 
 The canary passes when every step read as written and the record is complete. Only then does the first real session

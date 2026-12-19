@@ -35,6 +35,7 @@ def b(item: str, test: str, file: str, what: str, *edits: tuple[str, str]) -> Br
 C, H, M, P = "unit/test_c_items.py", "unit/test_h_items.py", "unit/test_m_items.py", "unit/test_pr_rules.py"
 L = "unit/test_live_path_loopholes.py"
 PC = "unit/test_pager_check.py"
+PI = "unit/test_position_intent.py"
 BREAKS: list[Break] = [
     b(
         "C1",
@@ -9774,6 +9775,49 @@ BREAKS += [
         "gateway.py",
         "a check stamped ahead of the clock ends a loss",
         ("return checked is not None and lost_at < checked <= now", "return checked is not None and checked > lost_at"),
+    ),
+    b(
+        "R37",
+        f"{PI}::test_r37_every_option_sell_goes_out_as_sell_to_close",
+        "broker/alpaca.py",
+        "option orders go out without a position intent",
+        (
+            "    if req.asset_class is AssetClass.OPTION:\n"
+            '        body["position_intent"] = "sell_to_close" if req.side == "sell" else "buy_to_open"\n',
+            "",
+        ),
+    ),
+    b(
+        "R37",
+        f"{PI}::test_r37_every_option_sell_goes_out_as_sell_to_close",
+        "broker/alpaca.py",
+        "an option sell goes out as an opening",
+        ('"sell_to_close" if req.side == "sell"', '"sell_to_open" if req.side == "sell"'),
+    ),
+    b(
+        "R37",
+        f"{PI}::test_r37_an_option_buy_goes_out_as_buy_to_open",
+        "broker/alpaca.py",
+        "an option buy goes out without its intent",
+        ('else "buy_to_open"', "else None"),
+    ),
+    b(
+        "R37",
+        f"{PI}::test_r37_a_stock_order_carries_no_position_intent",
+        "broker/alpaca.py",
+        "stock orders carry an option's intent",
+        ("    if req.asset_class is AssetClass.OPTION:\n", "    if True:\n"),
+    ),
+    b(
+        "R37",
+        f"{PI}::test_r37_the_gateway_s_option_entry_stop_and_flatten_all_say_open_or_close",
+        "broker/alpaca.py",
+        "option orders go out without a position intent (through the gateway)",
+        (
+            "    if req.asset_class is AssetClass.OPTION:\n"
+            '        body["position_intent"] = "sell_to_close" if req.side == "sell" else "buy_to_open"\n',
+            "",
+        ),
     ),
 ]
 

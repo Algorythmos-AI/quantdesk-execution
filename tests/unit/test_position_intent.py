@@ -1,0 +1,123 @@
+"""Release #37's condition: every option order says whether it opens or closes (Alpaca's `position_intent`).
+
+The desk holds long options only. Every option sell (the protective stop, an exit, a flatten, the last-resort market
+sell) closes a long and carries `sell_to_close`; every option buy opens one and carries `buy_to_open`. With
+`sell_to_close`, a sell beyond what is held cannot be read by the broker as opening a short. Whether Alpaca then
+refuses a second sell-stop beyond `qty_available` is the live canary's to show; these tests pin what is sent.
+Stock orders carry no intent.
+"""
+
+from __future__ import annotations
+
+import json
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+from pydantic import SecretStr
+from quantdesk_core.config import Environment
+
+from doubles.rig import OCC, Rig
+from quantdesk_execution.broker.alpaca import AlpacaBroker, order_body
+from quantdesk_execution.protect.orders import sell_request, stop_request
+from quantdesk_execution.types import AssetClass, OrderRequest, StopLoss
+
+KEY = SecretStr("k")  # a test value: the mock transport answers every request
+
+
+def _wire_body(req: OrderRequest) -> dict[str, Any]:
+    """The JSON the live adapter puts on the wire for `req` (a mock transport answers)."""
+    bodies: list[dict[str, Any]] = []
+
+    def h(r: httpx.Request) -> httpx.Response:
+        body = json.loads(r.content)
+        bodies.append(body)
+        return httpx.Response(
+            200,
+            json={
+                "id": "o1",
+                "client_order_id": body["client_order_id"],
+                "symbol": body["symbol"],
+                "side": body["side"],
+                "qty": body["qty"],
+                "filled_qty": "0",
+                "type": body["type"],
+                "limit_price": body.get("limit_price"),
+                "stop_price": body.get("stop_price"),
+                "time_in_force": body["time_in_force"],
+                "status": "new",
+            },
+        )
+
+    b = AlpacaBroker(KEY, KEY, Environment.LIVE, transport=httpx.MockTransport(h), sleep=lambda s: None)
+    b.place(req)
+    assert len(bodies) == 1
+    return bodies[0]
+
+
+OPTION_SELLS = {
+    "stop": stop_request("s1", OCC, 1, AssetClass.OPTION, Decimal("1.50"), None),
+    "stop_limit": stop_request("s2", OCC, 1, AssetClass.OPTION, Decimal("1.50"), Decimal("1.40")),
+    "collared_limit": sell_request("x1", OCC, 1, AssetClass.OPTION, Decimal("1.90")),
+    "market": sell_request("x2", OCC, 1, AssetClass.OPTION, None, "market"),
+}
+
+
+@pytest.mark.parametrize("kind", sorted(OPTION_SELLS))
+def test_r37_every_option_sell_goes_out_as_sell_to_close(kind: str) -> None:
+    assert _wire_body(OPTION_SELLS[kind])["position_intent"] == "sell_to_close"
+
+
+def test_r37_an_option_buy_goes_out_as_buy_to_open() -> None:
+    req = OrderRequest("e1", OCC, "buy", 1, "limit", "day", AssetClass.OPTION, limit_price=Decimal("2.00"))
+    assert _wire_body(req)["position_intent"] == "buy_to_open"
+
+
+def test_r37_a_stock_order_carries_no_position_intent() -> None:
+    buy = OrderRequest(
+        "e2",
+        "ABC",
+        "buy",
+        1,
+        "limit",
+        "day",
+        AssetClass.STOCK,
+        limit_price=Decimal("20"),
+        stop_loss=StopLoss(Decimal("19")),
+    )
+    assert "position_intent" not in order_body(buy)
+    assert "position_intent" not in order_body(stop_request("s3", "ABC", 1, AssetClass.STOCK, Decimal("19"), None))
+    assert "position_intent" not in order_body(sell_request("x3", "ABC", 1, AssetClass.STOCK, Decimal("20")))
+
+
+def test_r37_the_gateway_s_option_entry_stop_and_flatten_all_say_open_or_close(tmp_path: Path) -> None:
+    """Through the gateway: the entry, the resting stop after the fill and the kill 3 flatten are each sent with
+    their intent (every option request the gateway places, read as the adapter would send it)."""
+    r = Rig(tmp_path)
+    placed: list[OrderRequest] = []
+    r.b.on_place.append(placed.append)
+    r.arm()
+    r.quotes.set(OCC, "1.95", "2.05")
+    doc = r.intent(engine="options_clone", option=True, qty=1, limit=2.0, stop=1.5, max_loss=300)
+    assert r.submit(doc).status == "accepted"
+    t = r.trade(doc)
+    r.b.fill(t.entry_cid, "2.00")
+    r.gw.poll()
+
+    def fill_sells() -> None:
+        for x in r.b.working(OCC):
+            if x.type == "limit" and x.side == "sell":
+                r.b.fill(x.id, str(x.limit))
+
+    r.clock.on_sleep.append(fill_sells)
+    r.kill(3)
+    r.gw.poll()
+    assert t.state == "closed"
+    kinds = {(q.side, q.type) for q in placed}
+    assert {("buy", "limit"), ("sell", "stop"), ("sell", "limit")} <= kinds
+    for q in placed:
+        assert q.asset_class is AssetClass.OPTION
+        want = "sell_to_close" if q.side == "sell" else "buy_to_open"
+        assert order_body(q)["position_intent"] == want, (q.side, q.type)
