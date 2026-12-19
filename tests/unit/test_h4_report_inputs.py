@@ -93,6 +93,8 @@ def test_h4_protection_events_are_contract_documents_and_not_legs(tmp_path: Path
     legs = {cid: view(x) for cid, x in r.outbox.legs.items()}
     r.restart()
     assert {cid: view(x) for cid, x in r.outbox.legs.items()} == legs
+    steps = {e for x in r.outbox.legs.values() for e in x.history}
+    assert not steps & {"protected", "protect_missing", "rerested"}  # our re-rested stop's leg included
 
 
 def test_h4_a_trade_remembers_it_was_protected_across_a_restart(tmp_path: Path) -> None:
