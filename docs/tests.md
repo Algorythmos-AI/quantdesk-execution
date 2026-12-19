@@ -1424,6 +1424,8 @@ Alpaca's `position_intent` `sell_to_close`, every option buy with `buy_to_open`;
 - `test_r37_the_gateway_s_option_entry_stop_and_flatten_all_say_open_or_close`
 - `test_r37_a_protective_stop_refused_over_its_intent_is_paged_urgent_and_the_contract_closed`
 - `test_r37_exit_sells_refused_over_their_intent_are_journaled_paged_urgent_and_the_stop_kept`
+- `test_r37_every_option_sell_refused_leaves_a_bare_position_paged_urgent_twice`
+- `test_r37_every_sent_record_journals_the_intent_the_broker_was_sent`
 
 ## Job timeouts (unit/test_job_timeouts.py)
 

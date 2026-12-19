@@ -22,6 +22,7 @@ from quantdesk_core.config import Environment
 from doubles.rig import OCC, Rig
 from quantdesk_execution.broker.alpaca import AlpacaBroker, order_body
 from quantdesk_execution.broker.base import BrokerRejected
+from quantdesk_execution.outbox.store import request_from_json, request_json
 from quantdesk_execution.protect.orders import sell_request, stop_request
 from quantdesk_execution.runtime import page_priority
 from quantdesk_execution.types import AssetClass, OrderRequest, StopLoss
@@ -190,3 +191,54 @@ def test_r37_exit_sells_refused_over_their_intent_are_journaled_paged_urgent_and
     assert t.sell_blocked and r.pages.count("SELL_REFUSED_REPEATEDLY") == 1
     assert page_priority("SELL_REFUSED_REPEATEDLY_T1") == 5
     assert r.b.resting_stops(OCC)  # protected throughout
+
+
+def test_r37_every_option_sell_refused_leaves_a_bare_position_paged_urgent_twice(tmp_path: Path) -> None:
+    """Every option sell refused over its intent (stop, stop-limit, collared sell): protection is given up
+    (PROTECT_FAILED_CLOSING, priority 5), the give-up's flatten sells are refused too and count toward
+    SELL_REFUSED_REPEATEDLY (priority 5, once), and the contract stays held with no stop: the owner hears of a bare
+    position twice, never silently."""
+    r, t = _option_held(tmp_path)
+    real = r.b.place
+
+    def refuse_sells(req: OrderRequest) -> Any:
+        if req.side == "sell":
+            raise BrokerRejected(422, MISMATCH)
+        return real(req)
+
+    r.b.place = refuse_sells  # type: ignore[method-assign]
+    for _ in range(8):
+        r.gw.poll()
+        r.clock.sleep(61)  # past GIVE_UP_EVERY: one collared close a minute
+    assert "PROTECT_FAILED_CLOSING" in r.pages and page_priority("PROTECT_FAILED_CLOSING_T1") == 5
+    assert r.pages.count("SELL_REFUSED_REPEATEDLY") == 1 and page_priority("SELL_REFUSED_REPEATEDLY_T1") == 5
+    assert t.sell_blocked and t.sell_refusals >= 3
+    assert any(n[1] == "EXIT_REFUSED_BY_BROKER" for n in t.notes)
+    assert r.b.held_qty(OCC) == 1 and not r.b.resting_stops(OCC)  # bare: held, nothing resting
+
+
+def test_r37_every_sent_record_journals_the_intent_the_broker_was_sent(tmp_path: Path) -> None:
+    """Evidence, not inference: each order's `sent` record carries the `position_intent` its broker body carried
+    (the option entry `buy_to_open`, its stop and the flatten's sells `sell_to_close`; a stock order none)."""
+    r, _ = _option_held(tmp_path)
+    r.gw.poll()
+
+    def fill_sells() -> None:
+        for x in r.b.working(OCC):
+            if x.type == "limit" and x.side == "sell":
+                r.b.fill(x.id, str(x.limit))
+
+    r.clock.on_sleep.append(fill_sells)
+    r.kill(3)
+    r.gw.poll()
+    sent = [json.loads(x["raw"]) for x in r.journal.records() if x.get("event") == "sent"]
+    options = [s for s in sent if s["asset_class"] == "option"]
+    assert {s["side"] for s in options} == {"buy", "sell"} and len(options) >= 3
+    for s in options:
+        req = request_from_json(json.dumps(s))[1]
+        assert s["position_intent"] == order_body(req)["position_intent"]
+        assert s["position_intent"] == ("sell_to_close" if s["side"] == "sell" else "buy_to_open")
+    stock = OrderRequest("qd-x", "ABC", "buy", 1, "limit", "day", AssetClass.STOCK, Decimal("20"))
+    assert json.loads(request_json("entry", stock))["position_intent"] is None and "position_intent" not in order_body(
+        stock
+    )

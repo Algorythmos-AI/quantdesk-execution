@@ -10057,6 +10057,27 @@ BREAKS += [
         "a hold past every claim is silent",
         ("                self._condition(PREDECESSOR_HOLD)\n", "                pass\n"),
     ),
+    b(
+        "R37",
+        f"{PI}::test_r37_every_option_sell_refused_leaves_a_bare_position_paged_urgent_twice",
+        "oms/manager.py",
+        "refused sells (the give-up's flatten included) are not counted",
+        ("            t.sell_refusals += 1\n", ""),
+    ),
+    b(
+        "R37",
+        f"{PI}::test_r37_every_option_sell_refused_leaves_a_bare_position_paged_urgent_twice",
+        "oms/manager.py",
+        "a given-up protection is not paged",
+        ('        self._tpage(t, "PROTECT_FAILED_CLOSING")\n', ""),
+    ),
+    b(
+        "R37",
+        f"{PI}::test_r37_every_sent_record_journals_the_intent_the_broker_was_sent",
+        "outbox/store.py",
+        "the sent record does not say the intent sent",
+        ('            "position_intent": req.position_intent,', '            "position_intent": None,'),
+    ),
 ]
 
 

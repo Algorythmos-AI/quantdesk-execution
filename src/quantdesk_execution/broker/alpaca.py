@@ -174,8 +174,8 @@ def order_body(req: OrderRequest) -> dict[str, Any]:
         "time_in_force": req.tif,
         "client_order_id": req.client_order_id,
     }
-    if req.asset_class is AssetClass.OPTION:
-        body["position_intent"] = "sell_to_close" if req.side == "sell" else "buy_to_open"
+    if req.position_intent is not None:
+        body["position_intent"] = req.position_intent
     if req.limit_price is not None:
         body["limit_price"] = px(req.limit_price, limit_dir)
     if req.stop_price is not None:
