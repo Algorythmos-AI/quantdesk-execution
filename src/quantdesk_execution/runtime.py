@@ -113,7 +113,8 @@ class Pages:
     H4 (design 19.0): with `ledger`, one JSON line per page, resolve and loss is appended there (`pages.jsonl`): its
     time, the process (`serve` or `job`), what it was, the code and its priority. Core's pager settles each channel on
     its own threads and tells no caller which channel took a page, so `channel` is null and `outcome` is `queued`
-    (or `no_pager`); a loss this process hears of is its own line (`lost`). Never a symbol, price or account number,
+    (or `no_pager`); a loss this process hears of is its own line (`lost`, with a null code: core's pager does not
+    say which page was lost). Never a symbol, price or account number,
     and a ledger that cannot be written never stops a page."""
 
     def __init__(
@@ -130,7 +131,7 @@ class Pages:
         self.ledger, self.proc, self._now = ledger, proc, now or utcnow
         self._lost: Exception | None = None
 
-    def _ledger(self, event: str, code: str, priority: int | None) -> None:
+    def _ledger(self, event: str, code: str | None, priority: int | None) -> None:
         if self.ledger is None:
             return
         try:
@@ -152,7 +153,7 @@ class Pages:
             finally:
                 os.close(fd)
         except Exception:  # noqa: BLE001 — evidence only: a page is never stopped by its ledger
-            self.log("page_ledger_unwritten", code=code)
+            self.log("page_ledger_unwritten", code=code or "")
 
     def page(self, code: str) -> None:
         self.log("page", code=code)
@@ -189,7 +190,7 @@ class Pages:
     def _keep(self, e: Exception, code: str) -> None:
         self._lost = e
         self.log("page_lost", code=code)
-        self._ledger("lost", code, 5)
+        self._ledger("lost", None, 5)  # core names no page: `code` is the page that heard of an earlier loss
 
     def close(self, timeout_s: float) -> bool:
         """A scheduled job's last call: deliver what its pager still holds (core's `Pager.close`, at most `timeout_s`)
@@ -214,7 +215,7 @@ class Pages:
                 self.log("pages_spooled_at_exit", count=left)
         if lost:
             self.log("page_lost", code="JOB_EXIT")
-            self._ledger("lost", "JOB_EXIT", 5)
+            self._ledger("lost", None, 5)
         return lost
 
     def check(self) -> None:

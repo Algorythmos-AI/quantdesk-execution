@@ -713,8 +713,10 @@ class OMS:
             return
         event = "rerested" if t.protected_at else "protected"
         self.s.ob.protection(event, t.trade_id, t.engine, order=cur)  # never raises
-        # appended (or waiting in the journal's backlog) before the trade remembers it: a crash between the two
-        # writes it again at the next poll, so the report takes a trade's first `protected`; it is never lost
+        # appended (or left in the journal's backlog on a journal failure) before the trade remembers it: a crash
+        # between the two writes it again at the next poll, so the report takes a trade's first `protected`. Not
+        # retried: an append that failed for any other reason, or a backlog a restart drops, loses the event, and the
+        # report reads that trade's R1 as unknown, never as passed
         t.protected_at = t.protected_at or to_utc_iso(self.now())
         t.rerest_due = False
         with contextlib.suppress(Exception):  # the trade file is saved again by the protective steps that follow

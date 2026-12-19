@@ -9782,21 +9782,21 @@ BREAKS += [
 H4 = "unit/test_h4_report_inputs.py"
 BREAKS += [
     b(
-        "H4",
+        "H4R",
         f"{H4}::test_h4_protected_events_written",
         "oms/manager.py",
         "a resting stop is not journalled",
         ("            self._protection_seen(t, cur)\n", ""),
     ),
     b(
-        "H4",
+        "H4R",
         f"{H4}::test_h4_protected_events_written",
         "oms/manager.py",
         "protected is journalled at every poll",
         ("        if t.protected_at and not t.rerest_due:\n            return\n", ""),
     ),
     b(
-        "H4",
+        "H4R",
         f"{H4}::test_h4_protected_events_written",
         "oms/manager.py",
         "a stop found missing is not journalled",
@@ -9806,14 +9806,14 @@ BREAKS += [
         ),
     ),
     b(
-        "H4",
+        "H4R",
         f"{H4}::test_h4_protected_events_written",
         "oms/manager.py",
         "a missing stop that rests again is not rerested",
         ("            t.rerest_due = True\n", ""),
     ),
     b(
-        "H4",
+        "H4R",
         f"{H4}::test_h4_a_trade_remembers_it_was_protected_across_a_restart",
         "oms/trades.py",
         "the trade forgets it was protected",
@@ -9823,7 +9823,7 @@ BREAKS += [
         ),
     ),
     b(
-        "H4",
+        "H4R",
         f"{H4}::test_h4_evidence_that_cannot_be_written_never_stops_protection[fault0]",
         "outbox/store.py",
         "a journal failure in the evidence stops protection",
@@ -9833,7 +9833,7 @@ BREAKS += [
         ),
     ),
     b(
-        "H4",
+        "H4R",
         f"{H4}::test_h4_protection_events_are_contract_documents_and_not_legs",
         "outbox/store.py",
         "evidence is replayed as a step of a leg",
@@ -9843,14 +9843,14 @@ BREAKS += [
         ),
     ),
     b(
-        "H4",
+        "H4R",
         f"{H4}::test_h4_protection_events_are_contract_documents_and_not_legs",
         "outbox/store.py",
         "the broker's client order id of an OTO leg is journalled as ours",
         ('client_order_id=cid if CLIENT_ORDER_ID_RE.fullmatch(cid or "") else None', "client_order_id=cid or None"),
     ),
     b(
-        "H4",
+        "H4R",
         f"{H4}::test_h4_eod_result_written_every_run",
         "jobs.py",
         "an OK run writes no result",
@@ -9860,7 +9860,7 @@ BREAKS += [
         ),
     ),
     b(
-        "H4",
+        "H4R",
         f"{H4}::test_h4_eod_result_written_when_the_run_raises",
         "jobs.py",
         "a run that raises writes no result",
@@ -9870,7 +9870,7 @@ BREAKS += [
         ),
     ),
     b(
-        "H4",
+        "H4R",
         f"{H4}::test_h4_eod_result_when_the_broker_cannot_be_read[err1]",
         "jobs.py",
         "a refused read (401/403) raises out of the reconcile",
@@ -9880,7 +9880,7 @@ BREAKS += [
         ),
     ),
     b(
-        "H4",
+        "H4R",
         f"{H4}::test_h4_eod_orphans_unreadable_is_null_never_zero",
         "jobs.py",
         "unreadable orphans are 0",
@@ -9890,7 +9890,7 @@ BREAKS += [
         ),
     ),
     b(
-        "H4",
+        "H4R",
         f"{H4}::test_h4_eod_counts_open_orders_the_journal_does_not_hold",
         "reconcile/eod.py",
         "an order of ours by prefix that the journal does not hold is not an orphan",
@@ -9900,28 +9900,28 @@ BREAKS += [
         ),
     ),
     b(
-        "H4",
+        "H4R",
         f"{H4}::test_h4_eod_result_unwritten_is_paged_and_fails_an_ok_run",
         "jobs.py",
         "a result that could not be written is not paged",
         ('            gw.page("EOD_RESULT_UNWRITTEN")\n', "            pass\n"),
     ),
     b(
-        "H4",
+        "H4R",
         f"{H4}::test_h4_eod_result_unwritten_is_paged_and_fails_an_ok_run",
         "runtime.py",
         "a lost result page disarms",
         ('frozenset({"OVERNIGHT_HOLD", "EOD_RESULT_UNWRITTEN"})', 'frozenset({"OVERNIGHT_HOLD"})'),
     ),
     b(
-        "H4",
+        "H4R",
         f"{H4}::test_h4_page_ledger_line_per_page",
         "runtime.py",
         "a page leaves no line",
         ('        self._ledger("page", code, page_priority(code))\n', ""),
     ),
     b(
-        "H4",
+        "H4R",
         f"{H4}::test_h4_page_ledger_line_per_page",
         "runtime.py",
         "the ledger claims a channel took the page",
@@ -9931,14 +9931,14 @@ BREAKS += [
         ),
     ),
     b(
-        "H4",
+        "H4R",
         f"{H4}::test_h4_page_ledger_records_a_loss_and_no_pager",
         "runtime.py",
         "a lost page leaves no line",
-        ('        self._ledger("lost", code, 5)\n', ""),
+        ('        self._ledger("lost", None, 5)  # core names no page', "        pass  # core names no page"),
     ),
     b(
-        "H4",
+        "H4R",
         f"{H4}::test_h4_page_ledger_that_cannot_be_written_never_stops_a_page",
         "runtime.py",
         "a ledger that cannot be written stops the page",
@@ -9946,6 +9946,20 @@ BREAKS += [
             "        except Exception:  # noqa: BLE001 — evidence only: a page is never stopped by its ledger",
             "        except KeyError:  # noqa: BLE001 — evidence only: a page is never stopped by its ledger",
         ),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_eod_an_oto_leg_is_known_by_its_group_or_as_a_trades_stop",
+        "reconcile/eod.py",
+        "a trade's stop is an orphan",
+        ("        if not known and o.id not in leg_ids and (", "        if not known and ("),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_eod_an_oto_leg_is_known_by_its_group_or_as_a_trades_stop",
+        "reconcile/eod.py",
+        "an OTO leg known only by its group is an orphan",
+        ("and (o.group_id is None or o.group_id not in groups):", "and True:"),
     ),
 ]
 

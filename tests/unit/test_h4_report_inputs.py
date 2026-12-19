@@ -268,10 +268,10 @@ def test_h4_page_ledger_records_a_loss_and_no_pager(tmp_path: Path) -> None:
     pages.page("DISARMED")
     none = runtime.Pages(None, lambda c: c, lambda *_a, **_k: None, ledger=path)
     none.page("DISARMED")
-    assert [(x["event"], x["outcome"]) for x in _lines(path)] == [
-        ("page", "queued"),
-        ("lost", "lost"),
-        ("page", "no_pager"),
+    assert [(x["event"], x["code"], x["outcome"]) for x in _lines(path)] == [
+        ("page", "DISARMED", "queued"),
+        ("lost", None, "lost"),  # core does not say which page was lost: never the one that heard of it
+        ("page", "DISARMED", "no_pager"),
     ]
 
 
@@ -289,3 +289,26 @@ def test_h4_page_ledger_carries_no_symbol_price_or_number(tmp_path: Path) -> Non
     pages.page("PROTECT_MISSING_T1")
     (x,) = _lines(path)
     assert set(x) == {"ts", "proc", "event", "code", "priority", "channel", "outcome"}
+
+
+def test_h4_eod_an_oto_leg_is_known_by_its_group_or_as_a_trades_stop(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    _, t = r.entered()
+    assert t.group_id and t.stop_broker_id
+    trades = list(r.oms.trades.values())
+
+    def leg(oid: str, group: str | None) -> BrokerOrder:
+        return BrokerOrder(
+            oid, "broker-made", "ABC", "sell", 10, 0, "stop", None, Decimal(19), "gtc", "new", group_id=group
+        )
+
+    assert eod.orphans(r.outbox, trades, [leg("b-other", t.group_id)]) == 0  # by its group alone
+    assert eod.orphans(r.outbox, trades, [leg(t.stop_broker_id, None)]) == 0  # as the trade's stop alone
+    assert eod.orphans(r.outbox, trades, [leg("b-other", "g-unknown")]) == 1
+    assert (
+        eod.orphans(
+            r.outbox, trades, [leg("b-done", None).__class__(**{**leg("b-done", None).__dict__, "status": "filled"})]
+        )
+        == 0
+    )

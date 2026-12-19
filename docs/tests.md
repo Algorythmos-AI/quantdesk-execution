@@ -1317,7 +1317,7 @@ in the `lease-db` CI job against Postgres 16 set up by quantdesk-infra's `compos
 - `test_f14_control_without_the_search_path_the_lease_cannot_be_set_up`
 - `test_f14_a_second_gateway_is_fenced_and_takes_over_only_once_the_first_is_gone_and_its_lease_ran_out`
 
-## H4: the daily report's inputs (design 19.0, D-032 PR 7b; unit/test_h4_report_inputs.py)
+## H4: the daily report's inputs (design 19.0, D-032 PR 7b; unit/test_h4_report_inputs.py; red/green item H4R)
 
 - `test_h4_protected_events_written`
 - `test_h4_protection_events_are_contract_documents_and_not_legs`
@@ -1334,6 +1334,7 @@ in the `lease-db` CI job against Postgres 16 set up by quantdesk-infra's `compos
 - `test_h4_page_ledger_records_a_loss_and_no_pager`
 - `test_h4_page_ledger_that_cannot_be_written_never_stops_a_page`
 - `test_h4_page_ledger_carries_no_symbol_price_or_number`
+- `test_h4_eod_an_oto_leg_is_known_by_its_group_or_as_a_trades_stop`
 
 ## Owned elsewhere
 
