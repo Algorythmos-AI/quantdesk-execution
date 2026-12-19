@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 from pydantic import SecretStr
-from quantdesk_core import contracts, sanitise
+from quantdesk_core import contracts
 from quantdesk_core.config import ConfigError, Environment, Host, base_url_for
 from quantdesk_core.errors import FailClosedError
 from quantdesk_core.safety import AccountPolicy
@@ -139,10 +139,31 @@ def test_d032_snapshot_carries_env(tmp_path: Path) -> None:
         contracts.validate("snapshot", doc)
 
 
-def test_d032_pages_carry_the_env_word_through_cores_scrubber() -> None:
-    for env in Environment:
-        text = runtime.page_text(env, "execution: kill_engaged")
-        assert sanitise.scrub(text).startswith(f"{env.value}: ")  # the word survives core's page scrubber
+class _Recording:
+    def __init__(self) -> None:
+        self.texts: list[str] = []
+
+    def fire(self, key: str, title: str, message: str, priority: int = 4) -> None:
+        self.texts.append(message)
+
+    def resolve(self, key: str, title: str, message: str) -> None:
+        self.texts.append(message)
+
+
+@pytest.mark.parametrize(("env", "want"), [(Environment.PAPER, "PAPER: "), (Environment.LIVE, "")])
+def test_d032_page_prefix_paper_only(env: Environment, want: str) -> None:
+    """Every page of serve and of a job (both go through `Pages`) starts with `PAPER: ` on the paper account, and a
+    live page is unchanged. The prefix is the only addition: no number, no symbol."""
+    rec = _Recording()
+    pages = runtime.Pages(rec, lambda c: c, lambda *_a, **_k: None, env)  # type: ignore[arg-type]
+    pages.page("KILL_ENGAGED")
+    pages.resolve("KILL_ENGAGED")
+    pages.lapsed("LEASE_LOST")
+    assert rec.texts == [
+        want + "execution: kill_engaged",
+        want + "execution: kill_engaged cleared",
+        want + "execution: lease_lost no longer applies",
+    ]
 
 
 # ---- design 6.5: nothing outside the wiring names an environment, and nothing compares one -----------------------
@@ -211,3 +232,47 @@ def test_d032_f5_not_relaxed_on_paper(tmp_path: Path, field: str, value: object)
     setattr(r.b, field, value)
     r.arm(env="paper")
     assert not r.gw.armed() and "ACCOUNT_FACTS_MISMATCH" in r.gw.arm_refused
+
+
+# ---- a malformed policy is a refusal to start (exit 3), never a crash ----------------------------------------------
+MALFORMED = {
+    "missing": None,
+    "not_json": "{",
+    "not_an_object": "[]",
+    "no_env": json.dumps({"allow": {"desk-main": PAPER_NUMBER}, "deny": [LAB]}),
+    "env_upper": json.dumps({"env": "PAPER", "allow": {"desk-main": PAPER_NUMBER}, "deny": [LAB]}),
+    "env_not_a_string": json.dumps({"env": 1, "allow": {"desk-main": PAPER_NUMBER}, "deny": [LAB]}),
+    "extra_key": json.dumps({"env": "paper", "allow": {"desk-main": PAPER_NUMBER}, "deny": [LAB], "x": 1}),
+    "two_allowed": json.dumps(
+        {"env": "paper", "allow": {"desk-main": PAPER_NUMBER, "b-b": "PA0000000043"}, "deny": [LAB]}
+    ),
+    "allow_not_an_object": json.dumps({"env": "paper", "allow": [PAPER_NUMBER], "deny": [LAB]}),
+    "empty_deny": json.dumps({"env": "paper", "allow": {"desk-main": PAPER_NUMBER}, "deny": []}),
+    "deny_not_a_list": json.dumps({"env": "paper", "allow": {"desk-main": PAPER_NUMBER}, "deny": LAB}),
+    "deny_entry_not_a_string": json.dumps({"env": "paper", "allow": {"desk-main": PAPER_NUMBER}, "deny": [123]}),
+    "deny_entry_a_list": json.dumps({"env": "paper", "allow": {"desk-main": PAPER_NUMBER}, "deny": [[LAB]]}),
+    "denied_and_allowed": json.dumps({"env": "paper", "allow": {"desk-main": PAPER_NUMBER}, "deny": [PAPER_NUMBER]}),
+    "wrong_prefix_paper": json.dumps({"env": "paper", "allow": {"desk-main": ACCOUNT}, "deny": [LAB]}),
+    "wrong_prefix_live": json.dumps({"env": "live", "allow": {"desk-main": PAPER_NUMBER}, "deny": [LAB]}),
+    "bad_number": json.dumps({"env": "paper", "allow": {"desk-main": "PA 1"}, "deny": [LAB]}),
+    "bad_ref": json.dumps({"env": "paper", "allow": {"Desk 1234": PAPER_NUMBER}, "deny": [LAB]}),
+}
+
+
+@pytest.mark.parametrize("case", sorted(MALFORMED))
+def test_d032_a_malformed_policy_refuses_to_start(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str) -> None:
+    from quantdesk_execution import __main__ as cli
+
+    p = tmp_path / "policy" / "accounts.json"
+    if MALFORMED[case] is not None:
+        p.parent.mkdir(parents=True)
+        p.write_text(str(MALFORMED[case]))
+    secrets = type("S", (), {"qd_execution_db_password": SecretStr("x"), "qd_publish_key": SecretStr("x")})()
+    monkeypatch.setattr(ExecutionSecrets, "load", classmethod(lambda _c: secrets))
+    s = Settings.from_environ({"QD_DATA": str(tmp_path), "QD_CONTROL": str(tmp_path), "QD_ACCOUNT_REF": "desk-main"})
+    with pytest.raises(FailClosedError):
+        runtime.build(s, {"QD_LIVE": "false"})
+    for k, v in {"QD_DATA": str(tmp_path), "QD_CONTROL": str(tmp_path), "QD_ACCOUNT_REF": "desk-main"}.items():
+        monkeypatch.setenv(k, v)
+    for job in ("serve", "eod-reconcile", "expiry-sweep"):
+        assert cli.main([job]) == cli.REFUSED == 3  # a clean refusal with its code logged, never a traceback

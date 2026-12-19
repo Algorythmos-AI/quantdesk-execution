@@ -9984,17 +9984,20 @@ BREAKS += [
     ),
     b(
         "D032",
-        f"{GE}::test_d032_pages_carry_the_env_word_through_cores_scrubber",
+        f"{GE}::test_d032_page_prefix_paper_only[paper-PAPER: ]",
         "runtime.py",
-        "a page without its env word",
-        ('    return f"{env.value}: {text}"', "    return text"),
+        "a paper page without its word",
+        ('    return _UNPREFIXED.get(env, f"{env.value.upper()}: ") + text', "    return text"),
     ),
     b(
         "D032",
-        f"{GE}::test_d032_pages_carry_the_env_word_through_cores_scrubber",
+        f"{GE}::test_d032_page_prefix_paper_only[live-]",
         "runtime.py",
-        "an env word core's scrubber drops",
-        ('    return f"{env.value}: {text}"', '    return f"{env.value.upper()}: {text}"'),
+        "a live page gains a prefix",
+        (
+            '    return _UNPREFIXED.get(env, f"{env.value.upper()}: ") + text',
+            '    return f"{env.value.upper()}: " + text',
+        ),
     ),
     b(
         "D032",
@@ -10031,6 +10034,16 @@ BREAKS += [
         (
             "            broker.env,\n            gw.on_trade_update,",
             "            None,\n            gw.on_trade_update,",
+        ),
+    ),
+    b(
+        "D032",
+        f"{GE}::test_d032_a_malformed_policy_refuses_to_start[deny_entry_a_list]",
+        "runtime.py",
+        "a policy fault core does not name crashes the start",
+        (
+            "    except Exception:  # noqa: BLE001 — any other fault in the owner's file",
+            "    except KeyError:  # noqa: BLE001 — any other fault in the owner's file",
         ),
     ),
 ]

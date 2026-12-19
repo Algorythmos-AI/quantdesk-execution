@@ -1406,9 +1406,9 @@ def test_o2_pages_without_a_pager_only_log_and_with_one_fire_and_resolve_under_t
     pages.resolve("STOP_MISSING")
     pages.check()
     assert calls == [
-        ("fire", "k-ORDER_EVENT_SKIPPED", "QD execution", "live: execution: order_event_skipped", 4),
-        ("fire", "k-STOP_MISSING", "QD execution", "live: execution: stop_missing", 5),
-        ("resolve", "k-STOP_MISSING", "QD execution", "live: execution: stop_missing cleared"),
+        ("fire", "k-ORDER_EVENT_SKIPPED", "QD execution", "execution: order_event_skipped", 4),
+        ("fire", "k-STOP_MISSING", "QD execution", "execution: stop_missing", 5),
+        ("resolve", "k-STOP_MISSING", "QD execution", "execution: stop_missing cleared"),
         ("check",),
     ]
 
@@ -1436,10 +1436,10 @@ def test_o2_pages_say_a_lapsed_end_and_a_held_page_and_send_warnings_at_three_fe
     pages.held("LEASE_LOST")
     pages.lapsed("LEASE_LOST")
     assert calls == [
-        ("fire", "k-STOP_UNDERSIZED_T1", "QD execution", "live: execution: stop_undersized_t1", 3),
-        ("fire", "k-ORDER_EVENTS_UNDELIVERED", "QD execution", "live: execution: order_events_undelivered", 4),
-        ("fire", "k-LEASE_LOST", "QD execution", "live: execution: lease_lost", 5),
-        ("resolve", "k-LEASE_LOST", "QD execution", "live: execution: lease_lost no longer applies"),
+        ("fire", "k-STOP_UNDERSIZED_T1", "QD execution", "execution: stop_undersized_t1", 3),
+        ("fire", "k-ORDER_EVENTS_UNDELIVERED", "QD execution", "execution: order_events_undelivered", 4),
+        ("fire", "k-LEASE_LOST", "QD execution", "execution: lease_lost", 5),
+        ("resolve", "k-LEASE_LOST", "QD execution", "execution: lease_lost no longer applies"),
     ]
     assert ("page_held", {"code": "LEASE_LOST"}) in lines and ("lapsed", {"code": "LEASE_LOST"}) in lines
     assert all(runtime.page_priority(c) == 4 for c in FEED_PAGES)

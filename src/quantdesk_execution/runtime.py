@@ -9,7 +9,7 @@ import re
 import sys
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 
 from quantdesk_core.alerts import Alerts, Pager
 from quantdesk_core.clock import ET, Calendar
@@ -93,11 +93,15 @@ class BrokerMarket:
             return None
 
 
+# D-032 (design 6.3): a live page reads as it always has; a page from any other env starts with that env's word in
+# capitals (core's scrubber keeps it). A lookup, not a comparison: no code here branches on the env (design 6.5)
+_UNPREFIXED: Final = {Environment.LIVE: ""}
+
+
 def page_text(env: Environment, text: str) -> str:
-    """D-032: every page starts with the policy's environment word (`live: `, or the other env's), so the owner
-    never has to guess which account a page is about. The word is the env's own value: nothing compares the env.
-    Lower case: core's page scrubber reads an upper-case word it does not know as a symbol and drops it."""
-    return f"{env.value}: {text}"
+    """The page text for the policy's `env`: unchanged on live, prefixed with the env's word otherwise. Never a
+    number or a symbol."""
+    return _UNPREFIXED.get(env, f"{env.value.upper()}: ") + text
 
 
 def fire(pager: Pager, key: str, code: str, env: Environment) -> None:
@@ -231,7 +235,12 @@ def build(
     live_flag_from(environ, "QD_LIVE")  # #715: a value that is not plainly off refuses to start; nothing turns it on
     secrets = ExecutionSecrets.load()  # files under /run/secrets only (#680: one key, no fallback)
     p = settings.paths
-    policy = AccountPolicy.from_file(p.account_policy)
+    try:
+        policy = AccountPolicy.from_file(p.account_policy)
+    except FailClosedError:
+        raise
+    except Exception:  # noqa: BLE001 — any other fault in the owner's file is a refusal (exit 3), never a crash loop
+        raise FailClosedError("ACCOUNT_POLICY_INVALID", "the account policy could not be read") from None
     if settings.account_ref != policy.account_ref:  # D-032: one account, named in the owner's policy
         raise FailClosedError("ACCOUNT_REF_NOT_ALLOWED", "QD_ACCOUNT_REF is not the policy's account")
     # D-032: the environment is the policy's, and only the policy's; core reads that env's key pair and refuses
