@@ -10126,10 +10126,10 @@ BREAKS += [
         "H4R",
         f"{H4}::test_h4_an_unknown_disarm_reason_is_journaled_and_read_back_as_a_fault",
         "gateway.py",
-        "a disarm reason core does not know is the owner's",
+        "a disarm reason core does not know is LATCH (an explained loss to the scorer)",
         (
+            "    return code if code in DisarmReason.__members__ else DisarmReason.CONTRACT_MISMATCH.value",
             "    return code if code in DisarmReason.__members__ else DisarmReason.LATCH.value",
-            "    return code if code in DisarmReason.__members__ else DisarmReason.OWNER.value",
         ),
     ),
     b(

@@ -536,12 +536,13 @@ def test_h4_an_unknown_disarm_reason_is_journaled_and_read_back_as_a_fault(tmp_p
     (row,) = [x for x in r.gw.j.records() if x.get("schema") == "quantdesk/control@1" and x.get("type") == "disarm"][
         -1:
     ]
-    assert row["reason_code"] == "LATCH" and "DISARMED_LATCH" in r.pages and "DISARMED_OWNER" not in r.pages
+    assert row["reason_code"] == "CONTRACT_MISMATCH" and "DISARMED_CONTRACT_MISMATCH" in r.pages
+    assert "DISARMED_OWNER" not in r.pages and "DISARMED_LATCH" not in r.pages
     r.restart()
-    assert set(r.gw._journal_disarms) == {"LATCH"}  # what a restart restores: a fault, never DISARMED_OWNER
+    assert set(r.gw._journal_disarms) == {"CONTRACT_MISMATCH"}  # a fault, never DISARMED_OWNER nor LATCH
     r.gw.poll()
     assert not r.gw.armed()
-    assert fault_code("SOMETHING_NEWER") == "LATCH" and fault_code(DisarmReason.OWNER) == "OWNER"
+    assert fault_code("SOMETHING_NEWER") == "CONTRACT_MISMATCH" and fault_code(DisarmReason.LATCH) == "LATCH"
 
 
 def test_h4_a_journaled_disarm_reason_core_does_not_know_replays_as_a_fault(
@@ -554,4 +555,4 @@ def test_h4_a_journaled_disarm_reason_core_does_not_know_replays_as_a_fault(
     odd = [{**x, "reason_code": "FROM_A_NEWER_CORE"} if x.get("reason_code") == "CLOCK_SKEW" else x for x in recs]
     monkeypatch.setattr(r.gw.j, "records", lambda: odd)  # a row the contract of this build would not write
     r.gw._replay()
-    assert set(r.gw._journal_disarms) == {"LATCH"}
+    assert set(r.gw._journal_disarms) == {"CONTRACT_MISMATCH"}

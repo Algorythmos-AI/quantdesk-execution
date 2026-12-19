@@ -155,10 +155,11 @@ def pager_check_passed(data_dir: Path, today: dt.date, now: dt.datetime) -> dt.d
 
 def fault_code(reason: object) -> str:
     """A disarm's reason code: a DisarmReason member as it is; anything else (a caller's slip, a row core's enum
-    does not know) is LATCH, a fault, never OWNER. Core 0.4.0 has no UNKNOWN reason, and the control contract's
-    enum takes only its members, so LATCH is the closest fault it accepts (an UNKNOWN member is owed by core 0.4.1)."""
+    does not know) is CONTRACT_MISMATCH, a fault, never OWNER and never LATCH (the one reason the QD-EXP-0004 scorer
+    can treat as an explained loss). A reason outside the control contract is a contract mismatch. Core 0.4.0 has no
+    UNKNOWN reason and the contract's enum takes only its members; an UNKNOWN member is owed by core 0.4.1."""
     code = str(reason)
-    return code if code in DisarmReason.__members__ else DisarmReason.LATCH.value
+    return code if code in DisarmReason.__members__ else DisarmReason.CONTRACT_MISMATCH.value
 
 
 class PagerUnavailable(Exception):
