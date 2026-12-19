@@ -10042,9 +10042,9 @@ BREAKS += [
     ),
     b(
         "H4R",
-        f"{H4}::test_h4_a_fill_row_carries_the_brokers_filled_at",
+        f"{H4}::test_h4_an_end_row_carries_the_brokers_order[canceled-cancel_confirmed-canceled_at]",
         "outbox/journal.py",
-        "raw keeps nested values (an OTO's legs)",
+        "raw keeps a nested value under a kept field",
         ("(v is None or isinstance(v, (str, int, float, bool)))", "True"),
     ),
     b(

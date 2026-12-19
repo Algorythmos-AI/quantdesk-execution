@@ -423,12 +423,12 @@ def test_h4_an_end_row_carries_the_brokers_order(tmp_path: Path, status: str, ev
             "type": "limit", "time_in_force": "day", "status": "new", "submitted_at": "2026-12-23T15:00:01Z"}  # fmt: skip
     ob.evidence(leg.cid, parse_order(wire))
     end = {**wire, "status": status, at: "2026-12-23T15:00:59.123Z", "legs": [{"id": "b-2"}],
-           "a_field_the_broker_adds_later": "x"}  # fmt: skip
+           "a_field_the_broker_adds_later": "x", "replaced_by": {"id": "b-3"}}  # fmt: skip
     ob.evidence(leg.cid, parse_order(end))
     (row,) = [x for x in j.records() if x.get("event") == event]
     raw = json.loads(row["raw"])
     assert raw[at] == "2026-12-23T15:00:59.123Z" and raw["status"] == status
-    assert "legs" not in raw and "a_field_the_broker_adds_later" not in raw
+    assert "legs" not in raw and "a_field_the_broker_adds_later" not in raw and "replaced_by" not in raw
 
 
 def test_h4_every_leg_kind_is_told_apart_by_its_client_order_id(tmp_path: Path) -> None:
