@@ -29,6 +29,8 @@ from quantdesk_core.config import Environment, Host, base_url_for, internal_prox
 from quantdesk_core.errors import FailClosedError
 
 from quantdesk_execution.broker.base import (
+    CALL_CONNECT_S,
+    CALL_READ_S,
     RELAY_PATHS,
     BrokerRejected,
     DuplicateOrder,
@@ -48,7 +50,7 @@ from quantdesk_execution.types import (
     Side,
 )
 
-TIMEOUT: Final = httpx.Timeout(10.0, connect=3.05)
+TIMEOUT: Final = httpx.Timeout(CALL_READ_S, connect=CALL_CONNECT_S)
 # P-CAL: the calendar is fetched from the poll, under the gateway lock. Its answer is small and is only ever a
 # refresh or a retry, so it gets 3 s in all (1 to connect, 2 to answer) and never holds a submit or a flatten longer.
 CALENDAR_TIMEOUT: Final = httpx.Timeout(2.0, connect=1.0)
