@@ -10269,7 +10269,7 @@ BREAKS += [
     ),
     b(
         "D032",
-        f"{GE}::test_d032_a_malformed_policy_refuses_to_start[deny_entry_a_list]",
+        f"{GE}::test_d032_a_malformed_policy_refuses_to_start[nested_too_deep]",
         "runtime.py",
         "a policy fault core does not name crashes the start",
         (
