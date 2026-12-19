@@ -851,6 +851,13 @@ and `Pager` on a tmp root, a failing mock wire and a clock the test moves; the s
 - `test_no_alerts_in_src_is_built_without_a_role`
 - `test_the_gateway_raises_its_own_lost_priority_5_page_at_60_s`
 - `test_a_restarted_gateway_raises_its_predecessor_s_lost_page_at_120_s` (the role's accepted cost)
+- `test_a_restarted_gateway_takes_no_entry_until_it_has_claimed_and_raised_its_predecessor_s_page`
+- `test_the_hold_ends_once_the_predecessor_s_page_is_delivered`
+- `test_the_predecessor_hold_counts_only_other_instances_markers`
+- `test_the_predecessor_hold_never_holds_an_exit_a_stop_or_a_flatten`
+- `test_a_fault_reading_the_markers_holds_entries`
+- `test_the_lease_outlives_a_predecessor_s_claim_delay`
+- `test_serve_never_releases_the_lease_on_stop`
 - `test_a_job_s_lost_page_at_exit_exits_1_counted_once` (one case each: `refused`, `spooled`)
 - `test_a_job_page_spooled_at_close_counts_lost_even_if_the_last_flush_sends_it` (stricter than 0.3.0)
 - `test_the_core_pin_is_the_same_everywhere`

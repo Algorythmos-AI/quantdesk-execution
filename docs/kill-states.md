@@ -140,7 +140,17 @@ raised it. That instance claims it at 60 s: the gateway's own lost page still tu
 after it was raised. Any other instance claims it only at 120 s, leaving a tombstone from which the raising instance,
 if it still runs, raises it too. **The cost, accepted:** a restarted gateway is a new instance, so a lost page its
 predecessor raised turns entries off at 120 s, not 60 s, and never later
-(`test_a_restarted_gateway_raises_its_predecessor_s_lost_page_at_120_s`). With its role, a job's `Pager.close` also counts its own
+(`test_a_restarted_gateway_raises_its_predecessor_s_lost_page_at_120_s`). **Until then it takes no entry
+(`PREDECESSOR_PAGE_UNCLAIMED`).** The lease can free before that claim, so from its start the gateway holds entries
+while any priority-5 marker on `/data/alerts` was raised by another instance (a predecessor, a 0.3.0 one with no
+owner) or cannot be read. The hold ends 2 s after the last such marker goes: one this gateway claimed has raised
+`PAGE_LOST` by then (held for the day, W2), and one that went because the page was sent ends it with nothing lost.
+It is not `PAGE_LOST` itself, which is written to disk and held by the owner's rules even after the page is
+delivered. Entries only: exits, stops, flattens and the fit-to-manage ping never read it
+(`test_a_restarted_gateway_takes_no_entry_until_it_has_claimed_and_raised_its_predecessor_s_page`,
+`test_the_predecessor_hold_never_holds_an_exit_a_stop_or_a_flatten`). Two pins keep the lease from opening the
+window too: its TTL is at least the 120 s claim delay, and nothing releases or shortens it, serve's stop included
+(`test_the_lease_outlives_a_predecessor_s_claim_delay`, `test_serve_never_releases_the_lease_on_stop`). With its role, a job's `Pager.close` also counts its own
 priority-5 pages still spooled and unsent as lost. The exit is the same 1 the spool count already gave, counted once
 (`test_a_job_s_lost_page_at_exit_exits_1_counted_once`), with one case stricter than 0.3.0: a page the job's last
 retry flush then sends was already counted at the close, so the job still exits 1
