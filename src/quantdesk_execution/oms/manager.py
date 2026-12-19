@@ -26,7 +26,7 @@ from decimal import Decimal
 from typing import Any, Protocol
 
 from quantdesk_core.clock import to_utc_iso
-from quantdesk_core.ids import client_order_id
+from quantdesk_core.ids import CLIENT_ORDER_ID_RE, client_order_id
 
 from quantdesk_execution.broker import statuses
 from quantdesk_execution.broker.base import TransportError
@@ -333,6 +333,13 @@ class OMS:
         n = t.book_sell(o.id, o.filled_qty, o.filled_avg_price)
         if n:
             self.save(t)
+            if not CLIENT_ORDER_ID_RE.fullmatch(o.client_order_id or "") and (
+                o.id == t.stop_broker_id or (t.group_id and o.group_id == t.group_id)
+            ):
+                # H4: the broker-made stop leg of this trade's OTO entry filled. Its fills are booked only here, so
+                # the journal has its row only from here: the broker's order (its filled_at) under the trade's id
+                ev = "fill" if o.filled_qty >= o.qty else "partial_fill"
+                self.s.ob.protection(ev, t.trade_id, t.engine, order=o, filled=True)  # never raises
         return n
 
     def protect(self, t: Trade, positions: Mapping[str, Position], open_orders: list[BrokerOrder]) -> None:

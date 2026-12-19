@@ -169,9 +169,12 @@ class Outbox:
         client_order_id: str = "",
         broker_order_id: str = "",
         reason_code: str | None = None,
+        filled: bool = False,
     ) -> bool:
         """H4 (design 19.0): `protected`, `protect_missing` or `rerested` for the trade `intent_id`, with the stop's
-        ids, for the daily report. Evidence only: never replayed into a leg (`replay` passes them over), and a
+        ids, for the daily report. With `filled`, the `fill` or `partial_fill` of a broker-made child order (an OTO
+        entry's stop leg), with the broker's order in `raw`: its client order id is the broker's, so the row has
+        none and is the trade's by `intent_id` and `broker_order_id`. Evidence only: never replayed into a leg (`replay` passes them over), and a
         journal that cannot take it never stops the protective work that wrote it. An OTO leg's broker-made client
         order id is not ours: it is left out, and the leg is named by its broker id."""
         try:
@@ -188,6 +191,8 @@ class Outbox:
                     order=order,
                     broker_order_id=broker_order_id or None,
                     reason_code=reason_code,
+                    raw=broker_raw(order) if filled else None,
+                    avg_price=float(order.filled_avg_price) if filled and order and order.filled_avg_price else None,
                 )
             )
         except Exception:  # noqa: BLE001 — never into the protective step that wrote it

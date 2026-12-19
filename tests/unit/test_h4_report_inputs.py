@@ -443,3 +443,66 @@ def test_h4_every_leg_kind_is_told_apart_by_its_client_order_id(tmp_path: Path) 
     cids = {x["client_order_id"] for x in r.gw.j.records() if x.get("client_order_id")}
     assert all(CLIENT_ORDER_ID_RE.fullmatch(c) for c in cids)
     assert {_cid_parts(c)[1] for c in cids} >= {"entry", "protect", "exit"}
+
+
+def test_h4_a_broker_made_stop_leg_fill_is_journaled_under_its_trade(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    doc, t = r.entered()
+    stop_id = t.stop_broker_id
+    assert stop_id and not CLIENT_ORDER_ID_RE.fullmatch(r.b.rec(stop_id).cid)  # the OTO leg: the broker's id
+    r.b.fill(stop_id, "18.9", qty=4)
+    r.gw.poll()
+    r.b.fill(stop_id, "18.8")
+    r.gw.poll()
+    rows = [
+        x
+        for x in r.gw.j.records()
+        if x.get("broker_order_id") == stop_id and x.get("event") in ("fill", "partial_fill")
+    ]
+    assert [(x["event"], x["qty_filled"]) for x in rows] == [("partial_fill", 4), ("fill", 10)]
+    wire = r.b.wire(r.b.rec(stop_id))
+    for x in rows:
+        assert x["client_order_id"] is None and x["intent_id"] == doc["intent_id"] and x["engine"] == "gap_hunter"
+        contracts.validate("order_event", {k: v for k, v in x.items() if k != ledger.CHAIN_KEY})
+    assert json.loads(rows[-1]["raw"])["filled_at"] == wire["filled_at"] and rows[-1]["avg_price"] is not None
+    r.restart()
+    r.gw.poll()
+    again = [
+        x
+        for x in r.gw.j.records()
+        if x.get("broker_order_id") == stop_id and x.get("event") in ("fill", "partial_fill")
+    ]
+    assert len(again) == 2  # booked once: a restart and a poll write it again never
+
+
+def test_h4_our_own_stops_fill_is_journaled_once_by_its_leg(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    doc, _ = r.entered()
+    assert r.submit(r.intent("protect", stop=19.5, reason="TRAIL")).status == "accepted"
+    r.gw.poll()
+    t = r.trade(doc)
+    assert CLIENT_ORDER_ID_RE.fullmatch(t.stop_cid) and t.stop_broker_id  # our own -p stop now rests
+    r.b.fill(t.stop_broker_id, "19.4")
+    r.gw.poll()
+    rows = [x for x in r.gw.j.records() if x.get("broker_order_id") == t.stop_broker_id and x.get("event") == "fill"]
+    assert [x["client_order_id"] for x in rows] == [t.stop_cid]  # its leg's row only, never a second one
+
+
+def test_h4_only_this_trades_broker_made_stop_is_journaled_as_its_child(tmp_path: Path) -> None:
+    import dataclasses
+
+    r = Rig(tmp_path)
+    r.arm()
+    doc, t = r.entered()
+    stop = r.b.view(r.b.rec(t.stop_broker_id))
+    before = len(r.gw.j.records())
+    ours = dataclasses.replace(stop, client_order_id=client_order_id(doc["intent_id"], "protect", 1), filled_qty=1,
+                               filled_avg_price=Decimal("18.9"))  # fmt: skip
+    r.gw.oms._book_sell(t, ours)  # our own leg: its row comes from its leg, never from here
+    other = dataclasses.replace(stop, id="b-99999", group_id="g-other", filled_qty=2, filled_avg_price=Decimal("18.9"))
+    r.gw.oms._book_sell(t, other)  # a broker-made order of no group of this trade
+    assert len(r.gw.j.records()) == before
+    r.gw.oms._book_sell(t, dataclasses.replace(stop, filled_qty=3, filled_avg_price=Decimal("18.9")))
+    assert [x["event"] for x in r.gw.j.records()[before:]] == ["partial_fill"]

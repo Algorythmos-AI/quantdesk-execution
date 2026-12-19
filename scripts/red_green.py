@@ -10057,6 +10057,47 @@ BREAKS += [
             'return client_order_id(t.trade_id, "entry" if kind == "exit" else kind, seq)',
         ),
     ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_a_broker_made_stop_leg_fill_is_journaled_under_its_trade",
+        "oms/manager.py",
+        "a broker-made stop leg's fill is booked with no journal row",
+        (
+            "                self.s.ob.protection(ev, t.trade_id, t.engine, order=o, filled=True)  # never raises",
+            "                pass",
+        ),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_a_broker_made_stop_leg_fill_is_journaled_under_its_trade",
+        "oms/manager.py",
+        "a broker-made stop leg's partial fill is journaled as a fill",
+        ('                ev = "fill" if o.filled_qty >= o.qty else "partial_fill"', '                ev = "fill"'),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_only_this_trades_broker_made_stop_is_journaled_as_its_child",
+        "oms/manager.py",
+        "our own leg's fill is journaled a second time, as a child",
+        ('            if not CLIENT_ORDER_ID_RE.fullmatch(o.client_order_id or "") and (', "            if ("),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_only_this_trades_broker_made_stop_is_journaled_as_its_child",
+        "oms/manager.py",
+        "a broker-made order of another group is journaled as this trade's",
+        (
+            "                o.id == t.stop_broker_id or (t.group_id and o.group_id == t.group_id)",
+            "                True",
+        ),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_a_broker_made_stop_leg_fill_is_journaled_under_its_trade",
+        "outbox/store.py",
+        "a child fill row carries no broker order",
+        ("                    raw=broker_raw(order) if filled else None,", "                    raw=None,"),
+    ),
 ]
 
 
