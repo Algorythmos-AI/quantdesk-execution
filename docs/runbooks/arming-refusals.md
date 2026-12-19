@@ -47,7 +47,10 @@ no reason of its own for it yet. Two things tell it apart from a loss latch:
 
 - the page `LATCH_UNREADABLE` before `DISARMED_LATCH`;
 - `LATCH_UNREADABLE` beside `DISARMED_LATCH` on every entry refusal, until the owner arms again, even once the
-  file reads again. A loss-latch disarm carries `DISARMED_LATCH` and its `LATCH_<KIND>` without it.
+  file reads again. A loss-latch disarm carries `DISARMED_LATCH` and its `LATCH_<KIND>` without it. When a loss
+  latch and an unreadable file are in force together the disarm is a loss; the bad file is still paged
+  `LATCH_UNREADABLE`. When a restart cannot read back which it was (`disarms.json` damaged or missing: logged
+  `latch_fault_unknown`), it is taken as a fault.
 
 Steps:
 

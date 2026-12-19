@@ -1436,6 +1436,9 @@ arming. See docs/runbooks/arming-refusals.md.
 - `test_an_unreadable_latch_folder_refuses_entries_as_a_fault`
 - `test_after_an_unreadable_latch_disarm_every_refusal_says_so_until_the_owner_arms_again`
 - `test_a_loss_latch_disarm_carries_disarmed_latch_alone`
+- `test_a_loss_latch_and_an_unreadable_one_at_once_disarm_as_a_loss_and_page_the_fault`
+- `test_a_disarm_whose_fault_mark_cannot_be_read_back_counts_as_a_fault` (corrupt, missing, another arming's)
+- `test_a_loss_disarm_whose_mark_reads_back_stays_a_loss_after_a_restart`
 
 ## Job timeouts (unit/test_job_timeouts.py)
 

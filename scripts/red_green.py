@@ -10201,7 +10201,41 @@ BREAKS += [
         f"{LU}::test_a_loss_latch_disarm_carries_disarmed_latch_alone",
         "gateway.py",
         "a fault after a loss disarm marks the loss disarm a fault",
-        ("            if str(DisarmReason.LATCH) not in self.disarmed:\n", "            if True:\n"),
+        (
+            "            if len(unreadable) == len(active) and str(DisarmReason.LATCH) not in self.disarmed:\n",
+            "            if len(unreadable) == len(active):\n",
+        ),
+    ),
+    b(
+        "LU",
+        f"{LU}::test_a_loss_latch_and_an_unreadable_one_at_once_disarm_as_a_loss_and_page_the_fault",
+        "gateway.py",
+        "a loss latch beside an unreadable one marks the disarm a fault",
+        (
+            "            if len(unreadable) == len(active) and str(DisarmReason.LATCH) not in self.disarmed:\n",
+            "            if str(DisarmReason.LATCH) not in self.disarmed:\n",
+        ),
+    ),
+    b(
+        "LU",
+        f"{LU}::test_a_disarm_whose_fault_mark_cannot_be_read_back_counts_as_a_fault[corrupt]",
+        "gateway.py",
+        "a fault mark that cannot be read back counts as a loss",
+        ('        self.log("latch_fault_unknown")\n        return True\n', "        return False\n"),
+    ),
+    b(
+        "LU",
+        f"{LU}::test_a_disarm_whose_fault_mark_cannot_be_read_back_counts_as_a_fault[missing]",
+        "gateway.py",
+        "a fault mark that cannot be read back counts as a loss",
+        ('        self.log("latch_fault_unknown")\n        return True\n', "        return False\n"),
+    ),
+    b(
+        "LU",
+        f"{LU}::test_a_disarm_whose_fault_mark_cannot_be_read_back_counts_as_a_fault[another_arming]",
+        "gateway.py",
+        "a fault mark that cannot be read back counts as a loss",
+        ('        self.log("latch_fault_unknown")\n        return True\n', "        return False\n"),
     ),
 ]
 

@@ -5,6 +5,7 @@ LATCH_UNREADABLE beside DISARMED_LATCH on every refusal until the owner arms aga
 from __future__ import annotations
 
 import itertools
+import json
 from pathlib import Path
 
 import pytest
@@ -85,3 +86,56 @@ def test_a_loss_latch_disarm_carries_disarmed_latch_alone(tmp_path: Path) -> Non
     assert "LATCH_UNREADABLE" in _refused(r) and r.gw.latch_fault is False
     (r.gw.latches.root / "week").unlink()
     assert "LATCH_UNREADABLE" not in _refused(r)
+
+
+def test_a_loss_latch_and_an_unreadable_one_at_once_disarm_as_a_loss_and_page_the_fault(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    r.gw.latches.trip("day", r.gw.ny_date().isoformat(), "DAY_LOSS", r.clock())
+    _corrupt(r, "week")
+    r.gw.poll()
+    assert not r.gw.armed() and "DISARMED_LATCH" in r.pages and "LATCH_UNREADABLE" in r.pages
+    assert ("latch_unreadable", {"latches": ["week:unreadable"]}) in r.logs and r.gw.latch_fault is False
+    (r.gw.latches.root / "week").unlink()
+    codes = _refused(r)
+    assert "DISARMED_LATCH" in codes and "LATCH_DAY" in codes and "LATCH_UNREADABLE" not in codes
+
+
+@pytest.mark.parametrize("damage", ["corrupt", "missing", "another_arming"])
+def test_a_disarm_whose_fault_mark_cannot_be_read_back_counts_as_a_fault(tmp_path: Path, damage: str) -> None:
+    """A restart restores the LATCH disarm (journal) but cannot read whether it was a fault: unknown is a fault."""
+    r = Rig(tmp_path)
+    r.arm()
+    r.gw.latches.trip("day", r.gw.ny_date().isoformat(), "DAY_LOSS", r.clock())
+    r.gw.poll()  # a loss disarm, marked not a fault
+    assert r.gw.latch_fault is False
+    f = r.data / "disarms.json"
+    if damage == "corrupt":
+        f.write_text("{not json", encoding="utf-8")
+    elif damage == "missing":
+        f.unlink()
+    else:
+        f.write_text(json.dumps({"arm": "another", "codes": {}, "latch_fault": False}), encoding="utf-8")
+    (r.gw.latches.root / "day").unlink()  # no latch in force: the arming is restored, with its LATCH disarm
+    r.restart()
+    r.beat()
+    r.gw.poll()
+    r.gw.poll()
+    assert r.gw.arming is not None and "LATCH" in r.gw.disarmed  # restored from the journal
+    assert r.gw.latch_fault is True and ("latch_fault_unknown", {}) in r.logs
+    codes = _refused(r)
+    assert "DISARMED_LATCH" in codes and "LATCH_UNREADABLE" in codes
+
+
+def test_a_loss_disarm_whose_mark_reads_back_stays_a_loss_after_a_restart(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    r.gw.latches.trip("day", r.gw.ny_date().isoformat(), "DAY_LOSS", r.clock())
+    r.gw.poll()
+    (r.gw.latches.root / "day").unlink()  # no latch in force: the arming is restored, with its LATCH disarm
+    r.restart()
+    r.beat()
+    r.gw.poll()
+    r.gw.poll()
+    assert r.gw.arming is not None and "LATCH" in r.gw.disarmed and r.gw.latch_fault is False
+    assert ("latch_fault_unknown", {}) not in r.logs

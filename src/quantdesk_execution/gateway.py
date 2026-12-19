@@ -727,19 +727,27 @@ class Gateway:
         return dict(d.get("codes") or {}) if d.get("arm") == raw else {}
 
     def _saved_latch_fault(self, raw: str) -> bool:
+        """Whether this arming's LATCH disarm was marked a fault. Asked only when there is one. A disarms.json that
+        cannot be read, or is not this arming's, leaves it unknown, and unknown counts as a fault (logged): a fault
+        read as a loss would be the worse mistake."""
         try:
             d = json.loads((self.data_dir / "disarms.json").read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return False
-        return d.get("arm") == raw and d.get("latch_fault") is True
+            if d.get("arm") == raw and isinstance(d.get("latch_fault"), bool):
+                return bool(d["latch_fault"])
+        except (OSError, ValueError, AttributeError):
+            pass
+        self.log("latch_fault_unknown")
+        return True
 
-    def _disarm_for_latch(self, unreadable: list[str]) -> None:
-        """Disarm on a latch. When the files that could not be read are why (no LATCH disarm yet this arming), it is
-        a fault: paged LATCH_UNREADABLE, logged with the files, and marked so entries say so until the next arming."""
+    def _disarm_for_latch(self, active: list[str]) -> None:
+        """Disarm on the latches in force. Every file that could not be read is paged LATCH_UNREADABLE and logged.
+        When those are all of them (and there is no LATCH disarm yet this arming), the disarm is a fault, marked so
+        entries say so until the next arming; with a loss latch among them it is a loss."""
+        unreadable = [a for a in active if a.endswith(":unreadable")]
         if unreadable:
             self.log("latch_unreadable", latches=unreadable)
             self._page_once("LATCH_UNREADABLE")
-            if str(DisarmReason.LATCH) not in self.disarmed:
+            if len(unreadable) == len(active) and str(DisarmReason.LATCH) not in self.disarmed:
                 self.latch_fault = True
         self.disarm(DisarmReason.LATCH)
 
@@ -1499,7 +1507,7 @@ class Gateway:
         except (OSError, ValueError):
             active = ["latch:unreadable"]
         if active:
-            self._disarm_for_latch([a for a in active if a.endswith(":unreadable")])
+            self._disarm_for_latch(active)
 
     def _execution_stops(self, *, fresh: bool) -> None:
         """The standing latches (risk/latches.py): faults of execution itself, which hold across sessions until the
