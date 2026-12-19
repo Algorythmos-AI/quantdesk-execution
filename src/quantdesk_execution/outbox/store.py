@@ -170,6 +170,7 @@ class Outbox:
         broker_order_id: str = "",
         reason_code: str | None = None,
         filled: bool = False,
+        keep_order: bool = False,
     ) -> bool:
         """H4 (design 19.0): `protected`, `protect_missing` or `rerested` for the trade `intent_id`, with the stop's
         ids, for the daily report. With `filled`, the `fill` or `partial_fill` of a broker-made child order (an OTO
@@ -191,7 +192,7 @@ class Outbox:
                     order=order,
                     broker_order_id=broker_order_id or None,
                     reason_code=reason_code,
-                    raw=broker_raw(order) if filled else None,
+                    raw=broker_raw(order) if filled or keep_order else None,
                     avg_price=float(order.filled_avg_price) if filled and order and order.filled_avg_price else None,
                 )
             )

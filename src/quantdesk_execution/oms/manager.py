@@ -338,6 +338,14 @@ class OMS:
             ):
                 # H4: the broker-made stop leg of this trade's OTO entry filled. Its fills are booked only here, so
                 # the journal has its row only from here: the broker's order (its filled_at) under the trade's id
+                if not t.protected_at:
+                    # it filled before any poll saw it resting: it rested from the broker's own submitted_at, which
+                    # `raw` carries. The trade is `protected` first, then the fill, so R1 never reads it as unknown
+                    self.s.ob.protection("protected", t.trade_id, t.engine, order=o, keep_order=True)  # never raises
+                    at = o.submitted_at or self.now()
+                    t.protected_at = to_utc_iso(at)
+                    with contextlib.suppress(Exception):
+                        self.save(t)
                 ev = "fill" if o.filled_qty >= o.qty else "partial_fill"
                 self.s.ob.protection(ev, t.trade_id, t.engine, order=o, filled=True)  # never raises
         return n

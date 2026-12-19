@@ -10098,6 +10098,27 @@ BREAKS += [
         "a child fill row carries no broker order",
         ("                    raw=broker_raw(order) if filled else None,", "                    raw=None,"),
     ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_a_stop_that_fills_before_a_poll_sees_it_resting_is_protected_first",
+        "oms/manager.py",
+        "a stop that filled before a poll saw it resting gets no protected row",
+        ("                if not t.protected_at:\n", "                if False:\n"),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_a_stop_that_fills_before_a_poll_sees_it_resting_is_protected_first",
+        "outbox/store.py",
+        "the protected row written at a fill carries no broker order (no submitted_at)",
+        ("raw=broker_raw(order) if filled or keep_order else None,", "raw=broker_raw(order) if filled else None,"),
+    ),
+    b(
+        "H4R",
+        f"{H4}::test_h4_a_stop_that_fills_before_a_poll_sees_it_resting_is_protected_first",
+        "oms/manager.py",
+        "the trade does not remember it was protected",
+        ("                    t.protected_at = to_utc_iso(at)", "                    pass"),
+    ),
 ]
 
 

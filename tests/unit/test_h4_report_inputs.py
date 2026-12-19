@@ -506,3 +506,20 @@ def test_h4_only_this_trades_broker_made_stop_is_journaled_as_its_child(tmp_path
     assert len(r.gw.j.records()) == before
     r.gw.oms._book_sell(t, dataclasses.replace(stop, filled_qty=3, filled_avg_price=Decimal("18.9")))
     assert [x["event"] for x in r.gw.j.records()[before:]] == ["partial_fill"]
+
+
+def test_h4_a_stop_that_fills_before_a_poll_sees_it_resting_is_protected_first(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    doc, t = r.entered(fill=False)
+    r.b.fill(t.entry_cid, "20.00")
+    parent = r.b.rec(t.entry_cid)
+    (stop_id,) = parent.legs
+    r.b.fill(stop_id, "18.9")  # the gap: the stop fills before any poll sees it resting
+    r.gw.poll()
+    rows = [x for x in r.gw.j.records() if x.get("broker_order_id") == stop_id]
+    assert [x["event"] for x in rows] == ["protected", "fill"]
+    raw = json.loads(rows[0]["raw"])
+    assert raw["submitted_at"] == r.b.wire(r.b.rec(stop_id))["submitted_at"] is not None
+    contracts.validate("order_event", {k: v for k, v in rows[0].items() if k != ledger.CHAIN_KEY})
+    assert r.trade(doc).protected_at
