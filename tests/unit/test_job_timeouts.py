@@ -38,10 +38,10 @@ def test_expiry_sweep_budgets_against_the_timeout_jobs_yaml_gives_it() -> None:
     assert jobs.EXPIRY_SWEEP_TIMEOUT_S - jobs.dne_reserve_s() > sum(DNE_RETRY_S) + 60
 
 
-@pytest.mark.parametrize("n", [12, 40], ids=["retries-overrun", "one-try-overruns"])
+@pytest.mark.parametrize("n", [12, 60], ids=["retries-overrun", "one-try-overruns"])
 def test_expiry_sweep_pages_before_its_timeout_however_many_contracts_expire(tmp_path: Path, n: int) -> None:
     """`n` contracts expire today and the broker hangs: every do-not-exercise times out at the broker's whole timeout.
-    With 12 a try fits but the retries would run past the job's limit; with 40 one try alone would. The job stops
+    With 12 a try fits but the retries would run past the job's limit; with 60 one try alone would. The job stops
     sending once its budget is spent (one call may be in flight), logs the contracts left and pages DNE_SWEEP_FAILED
     with the reserve still in hand."""
     r = Rig(tmp_path, now=dt.datetime.combine(FRI, dt.time(14, 55), tzinfo=ET))

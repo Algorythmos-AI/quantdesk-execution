@@ -1420,4 +1420,4 @@ A job's `timeout_s` leaves room for what it must do last: expiry-sweep keeps a b
 the page, the close and the start), so DNE_SWEEP_FAILED always goes out before it is killed.
 
 - `test_expiry_sweep_budgets_against_the_timeout_jobs_yaml_gives_it`
-- `test_expiry_sweep_pages_before_its_timeout_however_many_contracts_expire` (12 and 40 contracts, the broker hung)
+- `test_expiry_sweep_pages_before_its_timeout_however_many_contracts_expire` (12 and 60 contracts, the broker hung)
