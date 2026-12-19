@@ -43,7 +43,7 @@ Saturdays and on demand). Until 2026-12-06 the mutants tree was not importable a
 `tee`, so every earlier run checked 0 mutants and still showed green; the first real score is the dispatch run on the fixing PR.
 
 `python -m quantdesk_execution init` starts the journal once, on a new `/data` (the gateway never creates one: a
-missing journal refuses arming). `python -m quantdesk_execution serve` runs the gateway; `arm-window-check`, `deliveries-read` (07:00),
+missing journal refuses arming). `python -m quantdesk_execution serve` runs the gateway; `pager-check` (09:05), `arm-window-check`, `deliveries-read` (07:00),
 `eod-reconcile` (16:45) and `expiry-sweep` are the scheduled jobs (`jobs.yaml`, parked in quantdesk-infra `jobs/parked/execution.yaml`
 until P5: the owner un-parks it and runs `sudo qd-install-units`); `account-fields` prints the account's margin fields (canary step 1);
 `health` is the image's HEALTHCHECK. Exit codes: 0 ok, 1 failed, 2 usage, 3 refused.

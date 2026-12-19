@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import datetime as dt
 import json
 import threading
 import time
@@ -10,18 +11,30 @@ import weakref
 from collections.abc import Callable
 from decimal import Decimal
 from pathlib import Path
-from typing import Any, Final, NamedTuple
+from typing import Any, Final, NamedTuple, Protocol
 
+from quantdesk_core.alerts import PROBE_VERDICTS
+from quantdesk_core.clock import ET, to_utc_iso
 from quantdesk_core.errors import FailClosedError
 from quantdesk_core.hc import HealthChecks
 
 from quantdesk_execution.broker.base import Broker, BrokerError, TransportError
-from quantdesk_execution.gateway import DNE_RETRY_S, Gateway
+from quantdesk_execution.gateway import (
+    DNE_RETRY_S,
+    PAGER_CHANNELS,
+    PAGER_CHECK_FILE,
+    PAGER_CHECK_SCHEMA,
+    Gateway,
+)
 from quantdesk_execution.reconcile import deliveries, eod
 from quantdesk_execution.risk.latches import durable_write
 
 OK, FAILED, REFUSED = 0, 1, 3
 HC_SLUG = "qd-execution"
+
+
+def _no_log(event: str, **fields: Any) -> None:
+    return None
 
 
 def dead_mans_switch(log: Callable[..., None], proxy: str | None = None) -> HealthChecks | None:
@@ -160,6 +173,65 @@ def arm_window_check(gw: Gateway) -> int:
     return OK
 
 
+class Prober(Protocol):
+    """What the pager check needs of core's `Alerts`: one quiet test per channel (`Alerts.probe`)."""
+
+    def probe(self) -> dict[str, str]: ...
+
+
+def pager_check(
+    data_dir: Path,
+    alerts: Callable[[], Prober],
+    now: Callable[[], dt.datetime] = lambda: dt.datetime.now(dt.UTC),
+    log: Callable[..., None] = _no_log,
+) -> int:
+    """09:05 NY, Monday to Friday (A9): one `Alerts.probe()`, one quiet test per channel (Telegram silent; Pushover
+    `users/validate.json` and a priority -1 message), never a priority 4 or 5 page (decision 4). Its verdict is written
+    to `<data>/pager-check.json` atomically (temp file, fsync, rename): the New York date, the time the check started
+    (UTC ISO-8601 with an offset) and one verdict per channel (`accepted`, `refused`, `unreachable`,
+    `not_configured`). Arming and the 09:20 check read it (`gateway.pager_check_passed`, PAGER_UNVERIFIED).
+
+    It shares the gateway's alerts root but builds no Pager, no gateway, no broker and no lease, and calls nothing
+    but `probe()`: it never flushes, claims or writes the gateway's spool, latches or 60 s markers. An `Alerts` that
+    cannot be built (a bad Telegram pair) or a probe that raises still writes a failing verdict, so a later run never
+    leaves an earlier pass from the same day standing.
+
+    0 both channels accepted; 3 the check ran and a channel did not accept (the unit's dead-man ping says /fail);
+    1 the verdict could not be written (the old file is removed if it can be: a missing file refuses arming)."""
+    started = now().astimezone(dt.UTC)
+    try:
+        prober = alerts()
+    except Exception as e:  # noqa: BLE001 — no Alerts (a bad Telegram pair): nothing could be tested
+        log("pager_check_unavailable", error=e.__class__.__name__)
+        got: dict[str, str] = {}
+        fallback = "not_configured"
+    else:
+        fallback = "unreachable"
+        try:
+            got = dict(prober.probe())
+        except Exception as e:  # noqa: BLE001 — a probe that raises proved nothing
+            log("pager_check_failed", error=e.__class__.__name__)
+            got = {}
+    channels = {c: v if (v := got.get(c)) in PROBE_VERDICTS else fallback for c in PAGER_CHANNELS}
+    doc = {
+        "schema": PAGER_CHECK_SCHEMA,
+        "ny_date": started.astimezone(ET).date().isoformat(),
+        "ts": to_utc_iso(started),
+        "channels": channels,
+    }
+    passed = all(v == "accepted" for v in channels.values())
+    path = data_dir / PAGER_CHECK_FILE
+    try:
+        durable_write(path, json.dumps(doc, sort_keys=True))
+    except OSError:
+        log("pager_check_unwritable")
+        with contextlib.suppress(OSError):
+            path.unlink(missing_ok=True)
+        return FAILED
+    log("pager_check", ny_date=doc["ny_date"], passed=passed, **channels)
+    return OK if passed else REFUSED
+
+
 def eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path) -> int:
     """16:45 NY: journal fills vs the broker's FILL activities. A mismatch pages and blocks the next arming."""
     day = gw.ny_date()
@@ -253,10 +325,6 @@ class Published(NamedTuple):
     more: bool = False  # the order events sent were a full batch the api took: more are waiting
     ok: bool = True  # the api took every send, and the journal could be read
     again: bool = False  # nothing was built: the gateway lock was busy, and the beat is still owed
-
-
-def _no_log(event: str, **fields: Any) -> None:
-    return None
 
 
 def publish(gw: Gateway, api: Any, version: str, log: Callable[..., None] = _no_log) -> Published:

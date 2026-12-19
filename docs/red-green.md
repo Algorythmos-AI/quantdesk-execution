@@ -1072,3 +1072,40 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | B1 | `test_fit_tick_still_publishes_and_logs_a_fault_once_per_class` | a fault in the ping reaches the loop (`jobs.py`) | yes | yes |
 | B1 | `test_fit_lock_wait_is_five_seconds` | the lock wait is not five seconds (`jobs.py`) | yes | yes |
 | B1 | `test_no_pager_at_all_fails_with_pager_unavailable` | a gateway wired with no pager check is fit (`gateway.py`) | yes | yes |
+| A9 | `test_pager_check_missing_stale_or_failed_refuses_PAGER_UNVERIFIED` | the shared refusal list never names PAGER_UNVERIFIED (`gateway.py`) | yes | yes |
+| A9 | `test_pager_check_missing_stale_or_failed_refuses_PAGER_UNVERIFIED[missing]` | a check file that cannot be read counts as passed (`gateway.py`) | yes | yes |
+| A9 | `test_pager_check_missing_stale_or_failed_refuses_PAGER_UNVERIFIED[yesterday]` | a check from another day passes (`gateway.py`) | yes | yes |
+| A9 | `test_pager_check_missing_stale_or_failed_refuses_PAGER_UNVERIFIED[dated_tomorrow_stamped_now]` | only a past day is refused (`gateway.py`) | yes | yes |
+| A9 | `test_pager_check_missing_stale_or_failed_refuses_PAGER_UNVERIFIED[ts_on_another_day]` | the check's own time is not held to its New York date (`gateway.py`) | yes | yes |
+| A9 | `test_pager_check_missing_stale_or_failed_refuses_PAGER_UNVERIFIED[ts_ahead_of_the_clock]` | a check stamped ahead of the clock is believed (`gateway.py`) | yes | yes |
+| A9 | `test_pager_check_missing_stale_or_failed_refuses_PAGER_UNVERIFIED[pushover_only]` | one channel is enough (at least one, not both: decision 3) (`gateway.py`) | yes | yes |
+| A9 | `test_pager_check_missing_stale_or_failed_refuses_PAGER_UNVERIFIED[pushover_not_configured]` | a channel that is not configured is not held against arming (`gateway.py`) | yes | yes |
+| A9 | `test_pager_check_missing_stale_or_failed_refuses_PAGER_UNVERIFIED[a_third_channel]` | a check naming other channels passes (`gateway.py`) | yes | yes |
+| A9 | `test_pager_check_missing_stale_or_failed_refuses_PAGER_UNVERIFIED[wrong_schema]` | any JSON object is read as a check (`gateway.py`) | yes | yes |
+| A9 | `test_pager_check_without_pushover_means_arming_is_never_possible` | an absent Pushover arms on Telegram alone (`gateway.py`) | yes | yes |
+| A9 | `test_a_malformed_or_half_present_pushover_pair_keeps_telegram_and_refuses_arming` | the serving gateway's own pager without Pushover arms on the check file alone (R1) (`gateway.py`) | yes | yes |
+| A9 | `test_the_gateway_is_told_which_channels_its_own_pager_has` | the gateway is told its pager has every channel, whatever it was built with (`runtime.py`) | yes | yes |
+| A9 | `test_pager_unverified_is_in_the_one_refusal_list_for_09_20_and_arming` | PAGER_UNVERIFIED only at arming, not at 09:20 (`gateway.py`) | yes | yes |
+| A9 | `test_pager_unverified_never_turns_entries_off_or_blocks_an_exit` | an unverified pager turns entries off (`gateway.py`) | yes | yes |
+| A9 | `test_pager_unverified_is_not_a_fit_word` | PAGER_UNVERIFIED fails the dead-man ping (`gateway.py`) | yes | yes |
+| A9 | `test_pager_check_writes_one_verdict_per_channel_and_spools_nothing` | the pager check flushes the gateway's spool (`jobs.py`) | yes | yes |
+| A9 | `test_pager_check_writes_one_verdict_per_channel_and_spools_nothing` | the check's time is not New York's date and UTC with an offset (`jobs.py`) | yes | yes |
+| A9 | `test_pager_check_command_builds_no_gateway_and_no_pager` | the pager check runs through runtime.build (a Pager on the gateway's alerts root) (`__main__.py`) | yes | yes |
+| A9 | `test_a_later_failed_check_overrides_an_earlier_pass_the_same_day` | a check whose Alerts cannot be built leaves the earlier verdict standing (`jobs.py`) | yes | yes |
+| A9 | `test_pager_check_that_cannot_write_its_verdict_fails_and_leaves_no_pass` | an unwritable verdict leaves the morning's pass standing (`jobs.py`) | yes | yes |
+| A9 | `test_pager_check_a_channel_that_did_not_accept_exits_3` | a failed check exits 0 (the dead-man ping says success) (`jobs.py`) | yes | yes |
+| A9 | `test_pager_check_a_probe_that_raises_or_answers_nonsense_is_unreachable` | any word a probe answers is written as its verdict (`jobs.py`) | yes | yes |
+| A9 | `test_page_lost_clears_on_a_passing_pager_check_taken_after_the_loss` | a passing check after the loss does not end PAGE_LOST (`gateway.py`) | yes | yes |
+| A9 | `test_a_pager_check_from_before_the_loss_never_clears_it` | a check taken at the loss's time ends it (`gateway.py`) | yes | yes |
+| A9 | `test_a_pager_check_from_before_the_loss_never_clears_it` | any passing check today ends PAGE_LOST (`gateway.py`) | yes | yes |
+| A9 | `test_a_failed_check_after_the_loss_never_clears_it_and_a_later_failure_brings_it_back` | a cleared loss is forgotten (the file is not read again) (`gateway.py`) | yes | yes |
+| A9 | `test_a_loss_without_a_readable_time_is_never_cleared_by_a_check` | a loss with no readable time is taken as an old one (`gateway.py`) | yes | yes |
+| A9 | `test_a_loss_held_in_memory_only_is_never_cleared_by_a_check` | a loss held only in memory is ended by a check (`gateway.py`) | yes | yes |
+| A9 | `test_a_second_loss_after_a_clearing_check_holds_again` | page-lost.json keeps the first loss's time (`gateway.py`) | yes | yes |
+| A9 | `test_a_job_pager_never_claims_the_gateway_s_lost_page_marker` | a job's pager shares the gateway's alerts root (and claims its 60 s markers) (`runtime.py`) | yes | yes |
+| A9 | `test_a_job_delivers_its_pages_before_it_exits` | a job exits with its pages still queued (`__main__.py`) | yes | yes |
+| A9 | `test_a_job_whose_priority_5_page_is_lost_exits_failed` | a job whose priority-5 page was lost exits 0 (`__main__.py`) | yes | yes |
+| A9 | `test_a_job_whose_page_is_only_spooled_exits_failed` | a page left in a job's own spool counts as delivered (`runtime.py`) | yes | yes |
+| A9 | `test_page_lost_clears_by_check_on_a_sub_second_clock` | the loss is written to the second while memory keeps microseconds (`gateway.py`) | yes | yes |
+| A9 | `test_a_second_loss_that_could_not_be_written_is_not_ended_by_a_check_between` | a later loss held only in memory is measured against the file's earlier one (`gateway.py`) | yes | yes |
+| A9 | `test_a_check_stamped_ahead_of_the_gateway_clock_never_ends_a_loss` | a check stamped ahead of the clock ends a loss (`gateway.py`) | yes | yes |

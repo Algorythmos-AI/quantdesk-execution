@@ -791,6 +791,48 @@ unit/test_rereview.py unless noted; E4, E8, E13 and E14 also in unit/test_review
 - `test_a_forward_clock_step_then_correction_holds_again`
 - `test_a_job_never_writes_page_lost_json`
 
+### A9: the 09:05 pager check; arming refuses PAGER_UNVERIFIED; a later passing check ends PAGE_LOST (plan-safety 2026-12-18)
+
+`tests/unit/test_pager_check.py`. Core v0.3.0 (02c738d); the lost-page double in `test_event_publish.py` is now core's
+real `Alerts` on a refusing mock wire (`test_o2_a_lost_page_still_turns_entries_off_when_another_page_was_fired_after_it`).
+
+- `test_pager_check_missing_stale_or_failed_refuses_PAGER_UNVERIFIED` (one case each: `missing`, `unreadable`,
+  `malformed_json`, `not_an_object`, `too_deep_to_parse`, `wrong_schema`, `no_ny_date`, `bad_ny_date`, `yesterday`,
+  `tomorrow`, `dated_tomorrow_stamped_now`, `ts_on_another_day`, `ts_without_offset`, `ts_ahead_of_the_clock`,
+  `channels_not_a_mapping`, `pushover_only`, `telegram_only`, `a_third_channel`, `pushover_not_configured`,
+  `telegram_not_configured`, `pushover_refused`, `telegram_refused`, `pushover_unreachable`, `telegram_unreachable`,
+  `accepted_spelled_otherwise`, `accepted_as_true`)
+- `test_pager_check_both_channels_accepted_today_arms`
+- `test_pager_check_taken_after_midnight_new_york_is_today_s_whatever_the_utc_date`
+- `test_pager_check_without_pushover_means_arming_is_never_possible`
+- `test_a_malformed_or_half_present_pushover_pair_keeps_telegram_and_refuses_arming` (R1)
+- `test_the_gateway_is_told_which_channels_its_own_pager_has`
+- `test_a_refused_arming_passes_once_the_09_05_check_passes`
+- `test_a_later_failed_check_overrides_an_earlier_pass_the_same_day`
+- `test_pager_unverified_is_in_the_one_refusal_list_for_09_20_and_arming`
+- `test_pager_unverified_never_turns_entries_off_or_blocks_an_exit`
+- `test_pager_unverified_is_not_a_fit_word`
+- `test_pager_check_writes_one_verdict_per_channel_and_spools_nothing`
+- `test_pager_check_a_channel_that_did_not_accept_exits_3`
+- `test_pager_check_without_pushover_writes_not_configured`
+- `test_pager_check_a_probe_that_raises_or_answers_nonsense_is_unreachable`
+- `test_pager_check_that_cannot_write_its_verdict_fails_and_leaves_no_pass`
+- `test_pager_check_command_builds_no_gateway_and_no_pager`
+- `test_page_lost_clears_on_a_passing_pager_check_taken_after_the_loss`
+- `test_a_pager_check_from_before_the_loss_never_clears_it`
+- `test_a_failed_check_after_the_loss_never_clears_it_and_a_later_failure_brings_it_back`
+- `test_a_check_stamped_ahead_of_the_clock_never_clears_page_lost`
+- `test_a_loss_without_a_readable_time_is_never_cleared_by_a_check`
+- `test_a_loss_held_in_memory_only_is_never_cleared_by_a_check`
+- `test_a_second_loss_after_a_clearing_check_holds_again`
+- `test_a_job_pager_never_claims_the_gateway_s_lost_page_marker`
+- `test_a_job_delivers_its_pages_before_it_exits`
+- `test_a_job_whose_priority_5_page_is_lost_exits_failed`
+- `test_a_job_whose_page_is_only_spooled_exits_failed`
+- `test_page_lost_clears_by_check_on_a_sub_second_clock`
+- `test_a_second_loss_that_could_not_be_written_is_not_ended_by_a_check_between`
+- `test_a_check_stamped_ahead_of_the_gateway_clock_never_ends_a_loss`
+
 ## Live-path loopholes (review of 2026-12-06, PR #8)
 
 ### F1 (unknown halt state: bounded flatten, confirmed halt never counts)

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import datetime as dt
 import itertools
+import json
 import threading
 import time
 from pathlib import Path
@@ -16,9 +17,10 @@ import httpx
 import pytest
 from pydantic import SecretStr
 from quantdesk_core import ledger
-from quantdesk_core.alerts import PageLostError, Pager
+from quantdesk_core.alerts import Alerts, Pager
 from quantdesk_core.ids import canonical_json
 from quantdesk_core.publish import KEY_HEADER, SIG_HEADER, TS_HEADER, sign
+from quantdesk_core.telegram import TelegramTarget
 
 from doubles.rig import Rig
 from quantdesk_execution import __main__ as cli
@@ -1334,28 +1336,27 @@ def test_o2_a_busy_gateway_lock_is_logged_when_it_becomes_busy_and_when_it_clear
 
 
 # ---- a lost page is never swallowed by the page fired after it ---------------------------------------------------
-class _LosingAlerts:
-    """core's Alerts, as a Pager uses it: a priority-5 page can be neither sent nor spooled; others go through."""
+TG_TOKEN = "4242:test-token-for-tests-only_x"  # a test value with the shape of a Bot API token
 
-    def __init__(self) -> None:
-        self.fired: list[tuple[str, int]] = []
 
-    def fire(self, key: str, title: str, message: str, priority: int) -> bool:
-        self.fired.append((message, priority))
-        if priority == 5:
-            raise PageLostError
-        return True
+def _losing_alerts(root: Path) -> Alerts:
+    """core's real Alerts on Telegram alone, over a mock wire that refuses (401, never spooled) the priority-5 page
+    `execution: stop_missing` and takes every other page: that page is lost, the others go through."""
 
-    def resolve(self, key: str, title: str, message: str) -> bool:
-        return True
+    def wire(req: httpx.Request) -> httpx.Response:
+        text = str(json.loads(req.content).get("text", ""))
+        if text.rstrip().endswith("execution: stop_missing"):
+            return httpx.Response(401, json={"ok": False})
+        return httpx.Response(200, json={"ok": True})
+
+    return Alerts(root, TelegramTarget.of(SecretStr(TG_TOKEN), "-1007"), transport=httpx.MockTransport(wire))
 
 
 @pytest.mark.parametrize("after", ["feed_page", "resolve", "lapsed"])
 def test_o2_a_lost_page_still_turns_entries_off_when_another_page_was_fired_after_it(
     tmp_path: Path, after: str
 ) -> None:
-    alerts = _LosingAlerts()
-    pager = Pager(alerts)  # type: ignore[arg-type]
+    pager = Pager(_losing_alerts(tmp_path / "alerts"))
     lines: list[tuple[str, dict[str, Any]]] = []
     pages = runtime.Pages(pager, lambda code: code, lambda e, **f: lines.append((e, f)))
     r = Rig(tmp_path)

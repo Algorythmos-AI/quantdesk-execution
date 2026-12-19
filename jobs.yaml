@@ -3,6 +3,14 @@
 # New York time (no zone suffix: infra always reads them in America/New_York). Exit codes: 0 ok, 3 refused (pages),
 # 1 failed (pages).
 jobs:
+  - name: pager-check
+    calendar: "Mon..Fri 09:05"
+    project: execution
+    service: job
+    args: ["pager-check"]
+    timeout_s: 120
+    memory_max: 256M
+    description: "One quiet test per paging channel; arming needs both accepted today (PAGER_UNVERIFIED)"
   - name: arm-window-check
     calendar: "Mon..Fri 09:20"
     project: execution
