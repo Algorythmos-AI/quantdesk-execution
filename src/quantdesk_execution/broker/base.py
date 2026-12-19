@@ -22,10 +22,13 @@ from __future__ import annotations
 import datetime as dt
 from collections.abc import Sequence
 from decimal import Decimal
-from typing import Protocol
+from typing import Final, Protocol
 
 from quantdesk_execution.types import Account, BrokerClock, BrokerOrder, Fill, OrderRequest, Position
 
+# one broker call's limits (the adapter's TIMEOUT): kept here so a job can budget for a call without the adapter
+CALL_CONNECT_S: Final = 3.05
+CALL_READ_S: Final = 10.0
 RELAY_PATHS = ("/v2/calendar", "/v2/clock", "/v2/options/contracts", "/v2/assets")
 
 

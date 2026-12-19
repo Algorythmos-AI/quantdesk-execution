@@ -14,7 +14,7 @@ from quantdesk_core.clock import ET
 from doubles.rig import Rig
 from quantdesk_execution import jobs
 from quantdesk_execution.broker.alpaca import TIMEOUT
-from quantdesk_execution.broker.base import TransportError
+from quantdesk_execution.broker.base import CALL_CONNECT_S, CALL_READ_S, TransportError
 from quantdesk_execution.gateway import DNE_RETRY_S
 from quantdesk_execution.types import AssetClass
 
@@ -29,6 +29,10 @@ def _timeout_s(job: str) -> int:
     m = re.search(r"^    timeout_s: (\d+)$", block.group(1), re.M)
     assert m is not None, job
     return int(m.group(1))
+
+
+def test_the_budgeted_call_is_the_adapter_s_timeout() -> None:
+    assert (TIMEOUT.connect, TIMEOUT.read) == (CALL_CONNECT_S, CALL_READ_S)
 
 
 def test_expiry_sweep_budgets_against_the_timeout_jobs_yaml_gives_it() -> None:

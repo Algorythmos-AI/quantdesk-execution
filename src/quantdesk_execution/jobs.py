@@ -312,9 +312,9 @@ def dne_reserve_s() -> float:
     from quantdesk_core.alerts import JOIN_TIMEOUT_S
 
     from quantdesk_execution.__main__ import JOB_PAGES_WAIT_S
-    from quantdesk_execution.broker.alpaca import TIMEOUT
+    from quantdesk_execution.broker.base import CALL_CONNECT_S, CALL_READ_S
 
-    call = float(TIMEOUT.connect or 0) + float(TIMEOUT.read or 0)
+    call = CALL_CONNECT_S + CALL_READ_S
     return call + JOIN_TIMEOUT_S + JOB_PAGES_WAIT_S + 2 * JOIN_TIMEOUT_S + JOB_START_ALLOWANCE_S
 
 
