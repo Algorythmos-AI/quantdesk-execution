@@ -244,8 +244,14 @@ def test_h4_page_ledger_line_per_page(tmp_path: Path) -> None:
     at = dt.datetime(2026, 12, 4, 15, 0, tzinfo=dt.UTC)
     path = tmp_path / runtime.PAGE_LEDGER
     pages = runtime.Pages(
-        pager, lambda c: c, lambda *_a, **_k: None, Environment.LIVE, ledger=path, proc="job", now=lambda: at
-    )  # type: ignore[arg-type]
+        pager,  # type: ignore[arg-type]
+        lambda c: c,
+        lambda *_a, **_k: None,
+        Environment.LIVE,
+        ledger=path,
+        proc="job",
+        now=lambda: at,
+    )
     pages.page("KILL_ENGAGED")
     pages.page("STOP_UNDERSIZED_T2")
     pages.resolve("KILL_ENGAGED")
