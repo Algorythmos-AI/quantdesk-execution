@@ -1351,6 +1351,9 @@ in the `lease-db` CI job against Postgres 16 set up by quantdesk-infra's `compos
 - `test_d032_snapshot_carries_env`
 - `test_d032_pages_carry_the_env_word_through_cores_scrubber`
 - `test_d032_env_isolation`
+- `test_d032_startup_account_check_is_the_policys`
+- `test_m1_a_string_env_is_refused_and_the_paper_env_builds_its_own_host`
+- `test_d032_f5_not_relaxed_on_paper`
 
 ## Owned elsewhere
 

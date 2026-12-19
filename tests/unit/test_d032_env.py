@@ -23,6 +23,7 @@ from quantdesk_core.safety import AccountPolicy
 from doubles.fake_broker import ACCOUNT
 from doubles.rig import Rig
 from quantdesk_execution import runtime
+from quantdesk_execution.broker.alpaca import AlpacaBroker
 from quantdesk_execution.config import ExecutionSecrets, Settings
 
 SRC = Path(__file__).resolve().parents[2] / "src" / "quantdesk_execution"
@@ -176,3 +177,37 @@ def test_d032_env_isolation() -> None:
                         compared.append(f"{rel}:{node.lineno}")
     assert named <= WIRING, named - WIRING
     assert compared == [] and imported == []
+
+
+# ---- the adapter is checked against the owner's policy, in the policy's env ------------------------------------------
+@pytest.mark.parametrize(
+    ("env", "number", "codes"),
+    [
+        ("paper", PAPER_NUMBER, []),
+        ("paper", LAB, ["ACCOUNT_DENYLISTED", "ACCOUNT_MISMATCH"]),
+        ("paper", "PA0000000043", ["ACCOUNT_MISMATCH"]),
+        ("paper", ACCOUNT, ["ACCOUNT_NOT_PAPER", "ACCOUNT_MISMATCH"]),
+        ("live", ACCOUNT, []),
+        ("live", PAPER_NUMBER, ["ACCOUNT_IS_PAPER", "ACCOUNT_MISMATCH"]),
+    ],
+)
+def test_d032_startup_account_check_is_the_policys(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, env: str, number: str, codes: list[str]
+) -> None:
+    _, broker, _ = _build(tmp_path, monkeypatch, env, PAPER_NUMBER if env == "paper" else ACCOUNT)
+    assert broker._account_check(number) == codes
+
+
+def test_m1_a_string_env_is_refused_and_the_paper_env_builds_its_own_host() -> None:
+    with pytest.raises(ConfigError):
+        AlpacaBroker(SecretStr("k"), SecretStr("k"), "paper", account_check=lambda _n: [])  # type: ignore[arg-type]
+    b = AlpacaBroker(SecretStr("k"), SecretStr("k"), Environment.PAPER, account_check=lambda _n: [])
+    assert b.base == base_url_for(Environment.PAPER, Host.TRADING) != base_url_for(Environment.LIVE, Host.TRADING)
+
+
+@pytest.mark.parametrize(("field", "value"), [("multiplier", "4"), ("options_approved_level", 3)])
+def test_d032_f5_not_relaxed_on_paper(tmp_path: Path, field: str, value: object) -> None:
+    r = _paper_rig(tmp_path)
+    setattr(r.b, field, value)
+    r.arm(env="paper")
+    assert not r.gw.armed() and "ACCOUNT_FACTS_MISMATCH" in r.gw.arm_refused

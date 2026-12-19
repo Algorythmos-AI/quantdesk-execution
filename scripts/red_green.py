@@ -2900,8 +2900,8 @@ BREAKS += [
         "runtime.py",
         "a page that no longer applies is resolved as cleared",
         (
-            "resolve_text(code, lapsed=True))\n                )\n            except Exception as e:",
-            "resolve_text(code))\n                )\n            except Exception as e:",
+            "resolve_text(code, lapsed=True)))\n            except Exception as e:",
+            "resolve_text(code)))\n            except Exception as e:",
         ),
     ),
     b(
@@ -10004,6 +10004,33 @@ BREAKS += [
         (
             "        self.env: Environment = policy.env",
             "        self.env: Environment = Environment.LIVE if policy.env == Environment.LIVE else policy.env",
+        ),
+    ),
+    b(
+        "D032",
+        f"{GE}::test_d032_startup_account_check_is_the_policys[paper-PA3VG00001-codes1]",
+        "runtime.py",
+        "the adapter's account check is not the owner's policy",
+        (
+            "account_check=lambda number: policy.violations(settings.account_ref, number)",
+            "account_check=lambda number: []",
+        ),
+    ),
+    b(
+        "D032",
+        f"{GE}::test_d032_f5_not_relaxed_on_paper[multiplier-4]",
+        "risk/guard.py",
+        "F5 skips the multiplier",
+        ("        acct.multiplier == lim.account_multiplier", "        True"),
+    ),
+    b(
+        "D032",
+        "unit/test_d032_account_gate.py::test_d032_serve_with_a_verified_account_runs",
+        "__main__.py",
+        "the trade stream is not built for the adapter's env",
+        (
+            "            broker.env,\n            gw.on_trade_update,",
+            "            None,\n            gw.on_trade_update,",
         ),
     ),
 ]

@@ -259,13 +259,20 @@ def _serve(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, broker: Any, poll: A
     gw = SimpleNamespace(poll=poll, stream_healthy=False, on_trade_update=None, on_stream_state=None)
     secrets = SimpleNamespace(qd_engine_keys=KEY, qd_publish_key=KEY)
     broker.env = Environment.LIVE
-    monkeypatch.setattr(core_config, "read_broker_keys", lambda _env: (KEY, KEY))
+    broker.streams = []
+
+    def keys(env: Any) -> tuple[Any, Any]:
+        broker.streams.append(("keys", env))
+        return KEY, KEY
+
+    monkeypatch.setattr(core_config, "read_broker_keys", keys)
     monkeypatch.setenv("QD_DATA", str(tmp_path))
     monkeypatch.setenv("QD_ACCOUNT_REF", "live-main")
     monkeypatch.setattr(runtime, "build", lambda *_a, **_k: (gw, broker, secrets, pages))
 
-    def trade_stream(*_a: Any, **_k: Any) -> Any:
+    def trade_stream(*a: Any, **_k: Any) -> Any:
         ran.append("stream")
+        broker.streams.append(("stream", *a[:3]))
         return SimpleNamespace(run=lambda _stop: None)
 
     monkeypatch.setattr(stream, "TradeUpdatesStream", trade_stream)
@@ -327,6 +334,8 @@ def test_d032_serve_with_a_verified_account_runs(tmp_path: Path, monkeypatch: py
     pages = _serve(monkeypatch, tmp_path, broker, lambda: ran.append("poll"), ran)
     assert cli.main(["serve"]) == cli.OK
     assert ran.count("poll") == 3 and pages.paged == []
+    # D-032: the trade stream is the adapter's env, with that env's own key pair
+    assert broker.streams == [("keys", Environment.LIVE), ("stream", KEY, KEY, Environment.LIVE)]
 
 
 def _job(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, broker: Any) -> tuple[Pages, list[str]]:
