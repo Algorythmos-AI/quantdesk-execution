@@ -38,6 +38,7 @@ PC = "unit/test_pager_check.py"
 CS = "unit/test_calendar_stale.py"
 CR = "unit/test_core_roles.py"
 JT = "unit/test_job_timeouts.py"
+LU = "unit/test_latch_unreadable.py"
 BREAKS: list[Break] = [
     b(
         "C1",
@@ -10104,6 +10105,103 @@ BREAKS += [
         "jobs.py",
         "the budget is not the timeout jobs.yaml gives the job",
         ("EXPIRY_SWEEP_TIMEOUT_S: Final = 600", "EXPIRY_SWEEP_TIMEOUT_S: Final = 900"),
+    ),
+    b(
+        "LU",
+        f"{LU}::test_an_unreadable_latch_file_refuses_entries_as_a_fault_never_as_a_loss[day]",
+        "risk/guard.py",
+        "an unreadable day latch is refused as a day loss latch",
+        ('        "LATCH_UNREADABLE" if x.endswith(":unreadable") else "LATCH_"', '        "LATCH_"'),
+    ),
+    b(
+        "LU",
+        f"{LU}::test_an_unreadable_latch_file_refuses_entries_as_a_fault_never_as_a_loss[week]",
+        "risk/guard.py",
+        "an unreadable week latch is refused as a week loss latch",
+        ('        "LATCH_UNREADABLE" if x.endswith(":unreadable") else "LATCH_"', '        "LATCH_"'),
+    ),
+    b(
+        "LU",
+        f"{LU}::test_an_unreadable_latch_file_refuses_entries_as_a_fault_never_as_a_loss[correlated]",
+        "risk/guard.py",
+        "an unreadable correlated latch is refused as a correlated loss latch",
+        ('        "LATCH_UNREADABLE" if x.endswith(":unreadable") else "LATCH_"', '        "LATCH_"'),
+    ),
+    b(
+        "LU",
+        f"{LU}::test_an_unreadable_latch_file_refuses_entries_as_a_fault_never_as_a_loss[stop_slippage]",
+        "risk/guard.py",
+        "an unreadable stop_slippage latch is refused as a stop_slippage loss latch",
+        ('        "LATCH_UNREADABLE" if x.endswith(":unreadable") else "LATCH_"', '        "LATCH_"'),
+    ),
+    b(
+        "LU",
+        f"{LU}::test_an_unreadable_latch_file_refuses_entries_as_a_fault_never_as_a_loss[engine_gap_hunter]",
+        "risk/guard.py",
+        "an unreadable engine_gap_hunter latch is refused as a engine_gap_hunter loss latch",
+        ('        "LATCH_UNREADABLE" if x.endswith(":unreadable") else "LATCH_"', '        "LATCH_"'),
+    ),
+    b(
+        "LU",
+        f"{LU}::test_an_unreadable_latch_folder_refuses_entries_as_a_fault",
+        "risk/guard.py",
+        "an unreadable latch folder is refused as LATCH_FOLDER",
+        ('        "LATCH_UNREADABLE" if x.endswith(":unreadable") else "LATCH_"', '        "LATCH_"'),
+    ),
+    b(
+        "LU",
+        f"{LU}::test_after_an_unreadable_latch_disarm_every_refusal_says_so_until_the_owner_arms_again",
+        "gateway.py",
+        "a refusal after the disarm no longer says it was a fault",
+        ('        *(["latch:unreadable"] if self.latch_fault and', '        *(["latch:unreadable"] if False and'),
+    ),
+    b(
+        "LU",
+        f"{LU}::test_after_an_unreadable_latch_disarm_every_refusal_says_so_until_the_owner_arms_again",
+        "gateway.py",
+        "an unreadable-latch disarm is not marked a fault",
+        ("                self.latch_fault = True\n", "                pass\n"),
+    ),
+    b(
+        "LU",
+        f"{LU}::test_after_an_unreadable_latch_disarm_every_refusal_says_so_until_the_owner_arms_again",
+        "gateway.py",
+        "the mark is lost at a restart",
+        (
+            "            self.latch_fault = str(DisarmReason.LATCH) in self.disarmed and self._saved_latch_fault(raw)\n",
+            "            self.latch_fault = False\n",
+        ),
+    ),
+    b(
+        "LU",
+        f"{LU}::test_after_an_unreadable_latch_disarm_every_refusal_says_so_until_the_owner_arms_again",
+        "gateway.py",
+        "the mark is not written with the disarm",
+        ('                        "latch_fault": self.latch_fault,', '                        "latch_fault": False,'),
+    ),
+    b(
+        "LU",
+        f"{LU}::test_after_an_unreadable_latch_disarm_every_refusal_says_so_until_the_owner_arms_again",
+        "gateway.py",
+        "a new arming keeps the old mark",
+        (
+            "        self.arm_seen, self.arming, self.arm_refused, self.disarmed = raw, rec, [], {}\n        self.latch_fault = False\n",
+            "        self.arm_seen, self.arming, self.arm_refused, self.disarmed = raw, rec, [], {}\n",
+        ),
+    ),
+    b(
+        "LU",
+        f"{LU}::test_after_an_unreadable_latch_disarm_every_refusal_says_so_until_the_owner_arms_again",
+        "gateway.py",
+        "an unreadable latch disarm is not logged with its files",
+        ('            self.log("latch_unreadable", latches=unreadable)\n', ""),
+    ),
+    b(
+        "LU",
+        f"{LU}::test_a_loss_latch_disarm_carries_disarmed_latch_alone",
+        "gateway.py",
+        "a fault after a loss disarm marks the loss disarm a fault",
+        ("            if str(DisarmReason.LATCH) not in self.disarmed:\n", "            if True:\n"),
     ),
 ]
 
