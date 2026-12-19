@@ -266,6 +266,7 @@ MALFORMED = {
     "wrong_prefix_live": json.dumps({"env": "live", "allow": {"desk-main": PAPER_NUMBER}, "deny": [LAB]}),
     "bad_number": json.dumps({"env": "paper", "allow": {"desk-main": "PA 1"}, "deny": [LAB]}),
     "bad_ref": json.dumps({"env": "paper", "allow": {"Desk 1234": PAPER_NUMBER}, "deny": [LAB]}),
+    "nested_too_deep": "[" * 100_000 + "]" * 100_000,  # core lets RecursionError out: build's wrapper refuses
 }
 
 
