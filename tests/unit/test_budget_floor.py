@@ -21,6 +21,7 @@ from pydantic import SecretStr
 from quantdesk_core.clock import to_utc_iso
 from quantdesk_core.config import Environment
 
+from doubles.adapter import verified_adapter
 from doubles.rig import Rig
 from quantdesk_execution.broker.alpaca import AlpacaBroker, place_pool
 from quantdesk_execution.broker.base import BrokerRejected, RateLimited, TransportError
@@ -88,7 +89,7 @@ def _hammered(floor: int | None = None) -> tuple[AlpacaBroker, list[tuple[str, s
             )
         return httpx.Response(200, json=_order())
 
-    b = AlpacaBroker(KEY, KEY, Environment.LIVE, transport=httpx.MockTransport(h), monotonic=lambda: 1000.0)
+    b = verified_adapter(KEY, KEY, Environment.LIVE, transport=httpx.MockTransport(h), monotonic=lambda: 1000.0)
     if floor is not None:
         b.budget.set_floor(floor)
     for _ in range(ROUTINE_PER_MIN):

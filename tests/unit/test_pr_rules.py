@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 from quantdesk_core import ledger
 from quantdesk_core.clock import ET
-from quantdesk_core.config import ConfigError
+from quantdesk_core.config import ConfigError, Environment
 from quantdesk_core.safety import AccountPolicy, LiveFlagError
 from quantdesk_core.sanitise import is_page_safe, render
 
@@ -92,7 +92,7 @@ def test_pr717_a_fill_landing_between_the_reads_of_one_poll_does_not_disarm(tmp_
 
 
 def test_pr715_a_live_flag_that_is_not_plainly_off_refuses_to_start(tmp_path: Path) -> None:
-    s = Settings.from_environ({"QD_DATA": str(tmp_path), "QD_CONTROL": str(tmp_path)})
+    s = Settings.from_environ({"QD_DATA": str(tmp_path), "QD_CONTROL": str(tmp_path), "QD_ACCOUNT_REF": "live-main"})
     with pytest.raises(LiveFlagError):
         runtime.build(s, {"QD_LIVE": "true"})
 
@@ -191,11 +191,22 @@ def test_pr635_a_trade_whose_protection_failed_is_still_managed(tmp_path: Path) 
 
 def test_pr665_the_account_is_checked_before_any_rollback_cancel(tmp_path: Path) -> None:
     r = Rig(tmp_path)
-    good = AccountPolicy(allow={"live-main": r.b.account_number}, deny=frozenset())
+    good = AccountPolicy(
+        env=Environment.LIVE, account_ref="live-main", account_number=r.b.account_number, deny=frozenset({"PA3VG00001"})
+    )
     c = connect(lambda: r.b, good, "live-main")
     assert {n for n in dir(c) if not n.startswith("_")} == {"account", "positions", "open_orders", "cancel"}
     with pytest.raises(AccountCheckError):
-        connect(lambda: r.b, AccountPolicy(allow={"live-main": "LV00000001"}, deny=frozenset()), "live-main")
+        connect(
+            lambda: r.b,
+            AccountPolicy(
+                env=Environment.LIVE,
+                account_ref="live-main",
+                account_number="LV00000001",
+                deny=frozenset({"PA3VG00001"}),
+            ),
+            "live-main",
+        )
 
 
 def test_pr636_the_health_file_is_what_the_off_host_watchdog_and_healthcheck_read(tmp_path: Path) -> None:

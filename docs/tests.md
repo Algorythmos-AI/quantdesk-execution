@@ -1336,6 +1336,46 @@ in the `lease-db` CI job against Postgres 16 set up by quantdesk-infra's `compos
 - `test_h4_page_ledger_carries_no_symbol_price_or_number`
 - `test_h4_eod_an_oto_leg_is_known_by_its_group_or_as_a_trades_stop`
 
+## D032: the account is verified before any send (QD-DEC-0005, D-032; unit/test_d032_account_gate.py)
+
+- `test_b1_send_refused_until_verified`
+- `test_b1_first_good_read_verifies_and_then_sends_go_out`
+- `test_d032_startup_mismatch_refuses_every_send_and_is_never_undone`
+- `test_d032_startup_unreadable_starts_unverified`
+- `test_b1_verified_flag_is_per_process`
+- `test_b1_only_the_adapter_sets_the_verified_flag`
+- `test_d032_unverified_gateway_takes_no_entry_refuses_arming_and_pages`
+- `test_d032_unverified_refuses_every_send`
+- `test_d032_a_refused_account_read_is_no_view_not_a_failed_poll`
+- `test_d032_serve_refuses_to_start_on_a_refused_account`
+- `test_d032_serve_starts_unverified_and_exits_when_a_poll_finds_another_account`
+- `test_d032_serve_with_a_verified_account_runs`
+- `test_b1_expiry_sweep_verifies_first`
+- `test_b1_expiry_sweep_runs_once_verified`
+- `test_d032_old_journal_ref_refused`
+- `test_d032_account_ref_required`
+- `test_b3_f5_options_level_must_equal_the_limit`
+- `test_b3_an_account_approved_above_level_2_cannot_arm`
+- `test_d032_no_paper_word_in_src_but_provenance`
+
+## D032: the environment is the owner's policy's (QD-DEC-0005, D-032; unit/test_d032_env.py)
+
+- `test_d032_paper_policy_builds_paper_host_and_reads_paper_keys`
+- `test_d032_live_policy_unchanged_hosts`
+- `test_d032_env_comes_from_policy_only`
+- `test_d032_account_ref_required_and_equal_to_policy`
+- `test_d032_absent_or_two_key_pairs_refuse_to_start`
+- `test_d032_arming_env_must_equal_the_policys`
+- `test_d032_a_live_policy_refuses_a_paper_arming_record`
+- `test_d032_snapshot_carries_env`
+- `test_d032_the_paper_word_survives_cores_page_scrubber`
+- `test_d032_page_prefix_paper_only`
+- `test_d032_env_isolation`
+- `test_d032_startup_account_check_is_the_policys`
+- `test_m1_a_string_env_is_refused_and_the_paper_env_builds_its_own_host`
+- `test_d032_f5_not_relaxed_on_paper`
+- `test_d032_a_malformed_policy_refuses_to_start`
+
 ## Owned elsewhere
 
 - #723 (scoped, time-checked ingest): quantdesk-api.

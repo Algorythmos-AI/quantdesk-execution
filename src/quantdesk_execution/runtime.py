@@ -10,11 +10,12 @@ import re
 import sys
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 
 from quantdesk_core.alerts import Alerts, Pager
 from quantdesk_core.clock import ET, Calendar
-from quantdesk_core.config import Environment
+from quantdesk_core.config import Environment, read_broker_keys
+from quantdesk_core.errors import FailClosedError
 from quantdesk_core.safety import AccountPolicy, live_flag_from
 
 from quantdesk_execution import __version__
@@ -96,9 +97,20 @@ class BrokerMarket:
             return None
 
 
-def fire(pager: Pager, key: str, code: str) -> None:
+# D-032 (design 6.3): a live page reads as it always has; a page from any other env starts with that env's word in
+# capitals (core's scrubber keeps it). A lookup, not a comparison: no code here branches on the env (design 6.5)
+_UNPREFIXED: Final = {Environment.LIVE: ""}
+
+
+def page_text(env: Environment, text: str) -> str:
+    """The page text for the policy's `env`: unchanged on live, prefixed with the env's word otherwise. Never a
+    number or a symbol."""
+    return _UNPREFIXED.get(env, f"{env.value.upper()}: ") + text
+
+
+def fire(pager: Pager, key: str, code: str, env: Environment) -> None:
     """One page of the gateway, at its `page_priority`: 5, except the warnings (3) and the feed pages (4)."""
-    pager.fire(key, "QD execution", f"execution: {code.lower()}", page_priority(code))
+    pager.fire(key, "QD execution", page_text(env, f"execution: {code.lower()}"), page_priority(code))
 
 
 class Pages:
@@ -114,20 +126,21 @@ class Pages:
     time, the process (`serve` or `job`), what it was, the code and its priority. Core's pager settles each channel on
     its own threads and tells no caller which channel took a page, so `channel` is null and `outcome` is `queued`
     (or `no_pager`); a loss this process hears of is its own line (`lost`, with a null code: core's pager does not
-    say which page was lost). Never a symbol, price or account number,
-    and a ledger that cannot be written never stops a page."""
+    say which page was lost). Never a symbol, price or account number, and a ledger that cannot be written never
+    stops a page."""
 
     def __init__(
         self,
         pager: Pager | None,
         key: Callable[[str], str],
         log: Callable[..., None],
+        env: Environment,
         *,
         ledger: Path | None = None,
         proc: str = "serve",
         now: Callable[[], dt.datetime] | None = None,
     ) -> None:
-        self.pager, self.key, self.log = pager, key, log
+        self.pager, self.key, self.log, self.env = pager, key, log, env
         self.ledger, self.proc, self._now = ledger, proc, now or utcnow
         self._lost: Exception | None = None
 
@@ -160,7 +173,7 @@ class Pages:
         self._ledger("page", code, page_priority(code))
         if self.pager is not None:
             try:
-                fire(self.pager, self.key(code), code)
+                fire(self.pager, self.key(code), code, self.env)
             except Exception as e:  # noqa: BLE001 — PageLostError, of an earlier page
                 self._keep(e, code)
 
@@ -169,7 +182,7 @@ class Pages:
         self._ledger("resolve", code, 2)
         if self.pager is not None:
             try:
-                self.pager.resolve(self.key(code), "QD execution", resolve_text(code))
+                self.pager.resolve(self.key(code), "QD execution", page_text(self.env, resolve_text(code)))
             except Exception as e:  # noqa: BLE001 — PageLostError, of an earlier page
                 self._keep(e, code)
 
@@ -179,7 +192,7 @@ class Pages:
         self._ledger("lapsed", code, 2)
         if self.pager is not None:
             try:
-                self.pager.resolve(self.key(code), "QD execution", resolve_text(code, lapsed=True))
+                self.pager.resolve(self.key(code), "QD execution", page_text(self.env, resolve_text(code, lapsed=True)))
             except Exception as e:  # noqa: BLE001 — PageLostError, of an earlier page
                 self._keep(e, code)
 
@@ -243,15 +256,48 @@ def alerts_root(data: Path, *, job: bool) -> Path:
     return data / ("alerts-jobs" if job else "alerts")
 
 
+def journal_account_codes(journal: Journal, account_ref: str) -> list[str]:
+    """QD-DEC-0005 item 5: the journal belongs to one account. Its first line (the genesis `init` wrote) must name
+    this process's account ref, or the process refuses to start (JOURNAL_ACCOUNT_MISMATCH): the trades, latches and
+    orders in it are another account's. A journal not there yet has no header (JOURNAL_MISSING refuses arming); a
+    first line that cannot be read, or names no ref, is not this account's."""
+    if journal.missing:
+        return []
+    try:
+        records = journal.records()
+    except Exception:  # noqa: BLE001 — a journal whose first line cannot be read is not proven to be this account's
+        return ["JOURNAL_ACCOUNT_MISMATCH"]
+    if not records or records[0].get("account_ref") != account_ref:
+        return ["JOURNAL_ACCOUNT_MISMATCH"]
+    return []
+
+
 def build(
     settings: Settings, environ: dict[str, str], *, job: bool = False
 ) -> tuple[Gateway, AlpacaBroker, ExecutionSecrets, Pages]:
     """The gateway, and its pages (a job closes them before it exits). With `job` (a scheduled job, a second process
     beside `serve`) the journal is read-only, the lease is never taken, so nothing the job does can send or cancel an
-    order (one writer per account, H2), and its pages use their own alerts root (`alerts_root`)."""
+    order (one writer per account, H2), and its pages use their own alerts root (`alerts_root`).
+
+    QD-DEC-0005: the broker adapter is built with the owner's policy for this account ref and sends nothing until its
+    own read of the account passes it (`AlpacaBroker.account_verified`); the journal must be this account's."""
     live_flag_from(environ, "QD_LIVE")  # #715: a value that is not plainly off refuses to start; nothing turns it on
     secrets = ExecutionSecrets.load()  # files under /run/secrets only (#680: one key, no fallback)
     p = settings.paths
+    try:
+        policy = AccountPolicy.from_file(p.account_policy)
+    except FailClosedError:
+        raise
+    except Exception:  # noqa: BLE001 — any other fault in the owner's file is a refusal (exit 3), never a crash loop
+        raise FailClosedError("ACCOUNT_POLICY_INVALID", "the account policy could not be read") from None
+    if settings.account_ref != policy.account_ref:  # D-032: one account, named in the owner's policy
+        raise FailClosedError("ACCOUNT_REF_NOT_ALLOWED", "QD_ACCOUNT_REF is not the policy's account")
+    # D-032: the environment is the policy's, and only the policy's; core reads that env's key pair and refuses
+    # when it is absent or when the other env's pair is also usable (BROKER_KEY_ABSENT, BROKER_KEY_AMBIGUOUS)
+    key_id, secret_key = read_broker_keys(policy.env)
+    journal = Journal(p.journal, read_only=job)
+    if codes := journal_account_codes(journal, settings.account_ref):
+        raise FailClosedError(codes, "the journal is another account's")
     try:
         pager: Pager | None = Pager(Alerts.from_secrets(alerts_root(p.data, job=job), proxy=settings.proxy_url))
     except Exception:  # noqa: BLE001 — no pager: logged, and the gateway takes no entry (PAGER_UNAVAILABLE, W3)
@@ -259,13 +305,21 @@ def build(
         log("pager_unavailable")
 
     pages = Pages(
-        pager, lambda code: page_key(code, utcnow()), log, ledger=p.data / PAGE_LEDGER, proc="job" if job else "serve"
+        pager,
+        lambda code: page_key(code, utcnow()),
+        log,
+        policy.env,
+        ledger=p.data / PAGE_LEDGER,
+        proc="job" if job else "serve",
     )
 
     broker = AlpacaBroker(
-        secrets.qd_alpaca_live_key_id, secrets.qd_alpaca_live_secret_key, Environment.LIVE, proxy=settings.proxy_url
+        key_id,
+        secret_key,
+        policy.env,
+        proxy=settings.proxy_url,
+        account_check=lambda number: policy.violations(settings.account_ref, number),
     )
-    journal = Journal(p.journal, read_only=job)
     outbox = Outbox(journal, settings.account_ref, utcnow)
 
     def connect() -> Any:
@@ -288,7 +342,7 @@ def build(
         lease=lease,
         quotes=md,
         market=BrokerMarket(broker, md, utcnow),
-        policy=AccountPolicy.from_file(p.account_policy),
+        policy=policy,
         account_ref=settings.account_ref,
         engines=settings.engines,
         data_dir=p.data,
@@ -307,6 +361,6 @@ def build(
         page=pages.page,
         now=utcnow,
     )
-    log("built", version=__version__)
+    log("built", version=__version__, env=policy.env.value)
     logging.getLogger("httpx").setLevel(logging.WARNING)
     return gw, broker, secrets, pages

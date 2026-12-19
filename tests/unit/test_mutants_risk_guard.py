@@ -85,7 +85,9 @@ def ctx(**over: Any) -> EntryContext:
         "disarmed_codes": (),
         "account": account(),
         "env": Environment.LIVE,
-        "policy": AccountPolicy(allow={"live-main": NUMBER}, deny=frozenset()),
+        "policy": AccountPolicy(
+            env=Environment.LIVE, account_ref="live-main", account_number=NUMBER, deny=frozenset({"PA3VG00001"})
+        ),
         "kill": KillReading(None, "none", False),
         "latches": (),
         "lease_ok": True,

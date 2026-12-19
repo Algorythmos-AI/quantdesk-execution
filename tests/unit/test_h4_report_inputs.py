@@ -16,6 +16,7 @@ from typing import Any
 
 import pytest
 from quantdesk_core.clock import ET
+from quantdesk_core.config import Environment
 
 from doubles.rig import Rig
 from quantdesk_execution import jobs, runtime
@@ -242,7 +243,9 @@ def test_h4_page_ledger_line_per_page(tmp_path: Path) -> None:
     pager = FakePager()
     at = dt.datetime(2026, 12, 4, 15, 0, tzinfo=dt.UTC)
     path = tmp_path / runtime.PAGE_LEDGER
-    pages = runtime.Pages(pager, lambda c: c, lambda *_a, **_k: None, ledger=path, proc="job", now=lambda: at)  # type: ignore[arg-type]
+    pages = runtime.Pages(
+        pager, lambda c: c, lambda *_a, **_k: None, Environment.LIVE, ledger=path, proc="job", now=lambda: at
+    )  # type: ignore[arg-type]
     pages.page("KILL_ENGAGED")
     pages.page("STOP_UNDERSIZED_T2")
     pages.resolve("KILL_ENGAGED")
@@ -266,9 +269,9 @@ def test_h4_page_ledger_records_a_loss_and_no_pager(tmp_path: Path) -> None:
         def fire(self, key: str, title: str, message: str, priority: int = 4) -> None:
             raise RuntimeError("an earlier page was lost")
 
-    pages = runtime.Pages(Losing(), lambda c: c, lambda *_a, **_k: None, ledger=path)  # type: ignore[arg-type]
+    pages = runtime.Pages(Losing(), lambda c: c, lambda *_a, **_k: None, Environment.LIVE, ledger=path)  # type: ignore[arg-type]
     pages.page("DISARMED")
-    none = runtime.Pages(None, lambda c: c, lambda *_a, **_k: None, ledger=path)
+    none = runtime.Pages(None, lambda c: c, lambda *_a, **_k: None, Environment.LIVE, ledger=path)
     none.page("DISARMED")
     assert [(x["event"], x["code"], x["outcome"]) for x in _lines(path)] == [
         ("page", "DISARMED", "queued"),
@@ -280,14 +283,14 @@ def test_h4_page_ledger_records_a_loss_and_no_pager(tmp_path: Path) -> None:
 def test_h4_page_ledger_that_cannot_be_written_never_stops_a_page(tmp_path: Path) -> None:
     pager, logged = FakePager(), []
     path = tmp_path / "missing" / runtime.PAGE_LEDGER
-    pages = runtime.Pages(pager, lambda c: c, lambda e, **k: logged.append(e), ledger=path)  # type: ignore[arg-type]
+    pages = runtime.Pages(pager, lambda c: c, lambda e, **k: logged.append(e), Environment.LIVE, ledger=path)  # type: ignore[arg-type]
     pages.page("KILL_ENGAGED")
     assert pager.fired == [("KILL_ENGAGED", 5)] and "page_ledger_unwritten" in logged
 
 
 def test_h4_page_ledger_carries_no_symbol_price_or_number(tmp_path: Path) -> None:
     path = tmp_path / runtime.PAGE_LEDGER
-    pages = runtime.Pages(FakePager(), lambda c: c, lambda *_a, **_k: None, ledger=path)  # type: ignore[arg-type]
+    pages = runtime.Pages(FakePager(), lambda c: c, lambda *_a, **_k: None, Environment.LIVE, ledger=path)  # type: ignore[arg-type]
     pages.page("PROTECT_MISSING_T1")
     (x,) = _lines(path)
     assert set(x) == {"ts", "proc", "event", "code", "priority", "channel", "outcome"}

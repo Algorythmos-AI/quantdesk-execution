@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from quantdesk_core.clock import ET, Calendar
+from quantdesk_core.config import Environment
 from quantdesk_core.ids import canonical_json, intent_id, intent_terms
 from quantdesk_core.kill import KillFiles, KillState
 from quantdesk_core.safety import AccountPolicy
@@ -197,6 +198,9 @@ class Rig:
         self.pager_channels: tuple[str, ...] = PAGER_CHANNELS  # the channels the gateway's own pager was built with
         self.pager_verified = True  # A9: `arm()` writes a passing 09:05 pager check for the clock's day first
         self.logs: list[tuple[str, dict[str, Any]]] = []
+        self.policy = AccountPolicy(
+            env=Environment.LIVE, account_ref="live-main", account_number=ACCOUNT, deny=frozenset({"PA3VG00001"})
+        )
         self.build()
         self.verify_pager()
 
@@ -237,7 +241,7 @@ class Rig:
             lease=self.lease,
             quotes=self.quotes,
             market=self.market,
-            policy=AccountPolicy(allow={"live-main": ACCOUNT}, deny=frozenset({"PA3VG00001"})),
+            policy=self.policy,
             account_ref="live-main",
             engines=self.engines,
             data_dir=self.data,

@@ -16,6 +16,7 @@ from pydantic import SecretStr
 from quantdesk_core import contracts, ledger
 from quantdesk_core.config import Environment
 
+from doubles.adapter import verified_adapter
 from doubles.rig import OCC, Rig
 from quantdesk_execution.broker import statuses
 from quantdesk_execution.broker.alpaca import AlpacaBroker
@@ -24,7 +25,7 @@ from quantdesk_execution.risk.limits import Limits
 
 def broker(handler: object) -> AlpacaBroker:
     key = SecretStr("k")
-    return AlpacaBroker(key, key, Environment.LIVE, transport=httpx.MockTransport(handler), sleep=lambda s: None)  # type: ignore[arg-type]
+    return verified_adapter(key, key, Environment.LIVE, transport=httpx.MockTransport(handler), sleep=lambda s: None)  # type: ignore[arg-type]
 
 
 # ---- account-level caps (plan section 4, "Money and risk") ----------------------------------------------------
