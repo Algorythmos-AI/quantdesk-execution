@@ -46,6 +46,7 @@ def request_json(kind: str, req: OrderRequest, requested_by: str | None = None) 
             "type": req.type,
             "tif": req.tif,
             "asset_class": str(req.asset_class),
+            "position_intent": req.position_intent,  # what the broker body says, journaled as sent (R37)
             "limit_price": s(req.limit_price),
             "stop_price": s(req.stop_price),
             "stop_loss": None

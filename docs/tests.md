@@ -1427,6 +1427,20 @@ in the `lease-db` CI job against Postgres 16 set up by quantdesk-infra's `compos
 - `test_calstale_the_0920_check_refuses_when_serves_health_lacks_the_check`
 - `test_calstale_the_0920_check_refuses_when_its_own_calendar_read_fails`
 
+## R37: option orders say open or close (unit/test_position_intent.py)
+
+Release #37's condition. Every option sell (protective stop, exit, flatten, last-resort market sell) goes out with
+Alpaca's `position_intent` `sell_to_close`, every option buy with `buy_to_open`; stock orders carry none.
+
+- `test_r37_every_option_sell_goes_out_as_sell_to_close` (one case each: `stop`, `stop_limit`, `collared_limit`, `market`)
+- `test_r37_an_option_buy_goes_out_as_buy_to_open`
+- `test_r37_a_stock_order_carries_no_position_intent`
+- `test_r37_the_gateway_s_option_entry_stop_and_flatten_all_say_open_or_close`
+- `test_r37_a_protective_stop_refused_over_its_intent_is_paged_urgent_and_the_contract_closed`
+- `test_r37_exit_sells_refused_over_their_intent_are_journaled_paged_urgent_and_the_stop_kept`
+- `test_r37_every_option_sell_refused_leaves_a_bare_position_paged_urgent_twice`
+- `test_r37_every_sent_record_journals_the_intent_the_broker_was_sent`
+
 ## Job timeouts (unit/test_job_timeouts.py)
 
 A job's `timeout_s` leaves room for what it must do last: expiry-sweep keeps a budget (its timeout less the reserve for
