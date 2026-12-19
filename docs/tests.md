@@ -1427,6 +1427,19 @@ in the `lease-db` CI job against Postgres 16 set up by quantdesk-infra's `compos
 - `test_calstale_the_0920_check_refuses_when_serves_health_lacks_the_check`
 - `test_calstale_the_0920_check_refuses_when_its_own_calendar_read_fails`
 
+## LU: an unreadable latch is a fault, not a loss (unit/test_latch_unreadable.py)
+
+Still fail-closed. `LATCH_UNREADABLE` replaces the loss code, and it stands beside `DISARMED_LATCH` until the next
+arming. See docs/runbooks/arming-refusals.md.
+
+- `test_an_unreadable_latch_file_refuses_entries_as_a_fault_never_as_a_loss` (day, week, correlated, stop_slippage, engine)
+- `test_an_unreadable_latch_folder_refuses_entries_as_a_fault`
+- `test_after_an_unreadable_latch_disarm_every_refusal_says_so_until_the_owner_arms_again`
+- `test_a_loss_latch_disarm_carries_disarmed_latch_alone`
+- `test_a_loss_latch_and_an_unreadable_one_at_once_disarm_as_a_loss_and_page_the_fault`
+- `test_a_disarm_whose_fault_mark_cannot_be_read_back_counts_as_a_fault` (corrupt, missing, another arming's)
+- `test_a_loss_disarm_whose_mark_reads_back_stays_a_loss_after_a_restart`
+
 ## R37: option orders say open or close (unit/test_position_intent.py)
 
 Release #37's condition. Every option sell (protective stop, exit, flatten, last-resort market sell) goes out with

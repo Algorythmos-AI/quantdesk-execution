@@ -304,6 +304,10 @@ class Gateway:
         self.arming: ArmingRecord | None = None
         self.arm_seen: str | None = None
         self.disarmed: dict[str, str] = {}
+        # this arming's LATCH disarm came from a latch file that could not be read, not from a loss: until the owner
+        # arms again every entry refusal says LATCH_UNREADABLE beside DISARMED_LATCH (the disarm record's reason is
+        # LATCH: the contract has no reason of its own for it yet)
+        self.latch_fault = False
         self.arm_refused: list[str] = []
         self.intents: dict[str, dict[str, Any]] = {}
         self.results: dict[str, Result] = {}  # every answered intent: re-posts get the same answer (review A)
@@ -703,7 +707,14 @@ class Gateway:
         try:
             durable_write(
                 self.data_dir / "disarms.json",
-                json.dumps({"arm": self.arm_seen or self._journal_arm, "codes": self.disarmed}, sort_keys=True),
+                json.dumps(
+                    {
+                        "arm": self.arm_seen or self._journal_arm,
+                        "codes": self.disarmed,
+                        "latch_fault": self.latch_fault,
+                    },
+                    sort_keys=True,
+                ),
             )
         except OSError:
             self._page_once("DISARM_FILE_UNWRITABLE")
@@ -714,6 +725,31 @@ class Gateway:
         except (OSError, ValueError):
             return {}
         return dict(d.get("codes") or {}) if d.get("arm") == raw else {}
+
+    def _saved_latch_fault(self, raw: str) -> bool:
+        """Whether this arming's LATCH disarm was marked a fault. Asked only when there is one. A disarms.json that
+        cannot be read, or is not this arming's, leaves it unknown, and unknown counts as a fault (logged): a fault
+        read as a loss would be the worse mistake."""
+        try:
+            d = json.loads((self.data_dir / "disarms.json").read_text(encoding="utf-8"))
+            if d.get("arm") == raw and isinstance(d.get("latch_fault"), bool):
+                return bool(d["latch_fault"])
+        except (OSError, ValueError, AttributeError):
+            pass
+        self.log("latch_fault_unknown")
+        return True
+
+    def _disarm_for_latch(self, active: list[str]) -> None:
+        """Disarm on the latches in force. Every file that could not be read is paged LATCH_UNREADABLE and logged.
+        When those are all of them (and there is no LATCH disarm yet this arming), the disarm is a fault, marked so
+        entries say so until the next arming; with a loss latch among them it is a loss."""
+        unreadable = [a for a in active if a.endswith(":unreadable")]
+        if unreadable:
+            self.log("latch_unreadable", latches=unreadable)
+            self._page_once("LATCH_UNREADABLE")
+            if len(unreadable) == len(active) and str(DisarmReason.LATCH) not in self.disarmed:
+                self.latch_fault = True
+        self.disarm(DisarmReason.LATCH)
 
     def _marker(self, on: bool) -> None:
         """Write or remove the armed marker. Only the process that holds the account's lease and writes the journal
@@ -894,6 +930,7 @@ class Gateway:
             self.arm_seen, self.arming, self.arm_refused = raw, rec, []
             self._size_floor(rec)
             self.disarmed = {**self._journal_disarms, **self._saved_disarms(raw)}
+            self.latch_fault = str(DisarmReason.LATCH) in self.disarmed and self._saved_latch_fault(raw)
             self._marker(self.armed())
             return
         codes = self.pre_arm_codes(rec, account)
@@ -908,6 +945,7 @@ class Gateway:
             self.arm_refused = ["JOURNAL_FAILURE"]
             return
         self.arm_seen, self.arming, self.arm_refused, self.disarmed = raw, rec, [], {}
+        self.latch_fault = False
         self._size_floor(rec)
         self._read_flows()
         self._journal_arm, self._journal_disarms, self._journal_arm_gone = raw, {}, False
@@ -1469,7 +1507,7 @@ class Gateway:
         except (OSError, ValueError):
             active = ["latch:unreadable"]
         if active:
-            self.disarm(DisarmReason.LATCH)
+            self._disarm_for_latch(active)
 
     def _execution_stops(self, *, fresh: bool) -> None:
         """The standing latches (risk/latches.py): faults of execution itself, which hold across sessions until the
@@ -1491,7 +1529,7 @@ class Gateway:
         except (OSError, ValueError, TypeError):
             self._page_once("LATCH_UNREADABLE")
             if self.arming is not None:
-                self.disarm(DisarmReason.LATCH)
+                self._disarm_for_latch(["latch:unreadable"])
 
     def _stop_working(self, t: Trade) -> bool:
         if t.stop_broker_id and self.oms._cancel_asked(t.stop_broker_id):
@@ -2010,7 +2048,10 @@ class Gateway:
             env=Environment.LIVE,
             policy=self.policy,
             kill=self.kill.reading(intent["engine"], self.market_halt),
-            latches=self.latches.active(self.ny_date(), intent["engine"]),
+            latches=[
+                *self.latches.active(self.ny_date(), intent["engine"]),
+                *(["latch:unreadable"] if self.latch_fault and str(DisarmReason.LATCH) in self.disarmed else []),
+            ],
             lease_ok=self.lease.ok(),
             reconcile_clean=self.reconcile_clean,
             broker_view_fresh=account is not None and self.view_fresh(),
