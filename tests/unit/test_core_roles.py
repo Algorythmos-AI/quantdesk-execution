@@ -346,8 +346,9 @@ class Predecessor:
         return self.started
 
     def swept_since(self, seq: int) -> bool:
-        if self.on_read is not None:  # a sweep that finishes inside this poll, after the poll's own pager check
-            self.on_read, hook = None, self.on_read
+        hook = self.on_read
+        if hook is not None:  # a sweep that finishes inside this poll, after the poll's own pager check
+            self.on_read = None
             self.sweep()
             hook()
         return self.done > seq
