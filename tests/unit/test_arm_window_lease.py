@@ -83,7 +83,8 @@ def test_arm_window_check_reports_serves_own_reconcile_and_calendar_checks(tmp_p
     serve.reconcile_clean = False
     serve.calendar = None
     jobs.write_health(serve, r.data / "health.json", "1.0.0")
-    assert jobs.readiness_codes(r.gw) == ["RECONCILE_UNCLEAN", "CALENDAR_NOT_COVERED"]
+    # no calendar held: not covered, and never fetched today (CALENDAR_STALE)
+    assert jobs.readiness_codes(r.gw) == ["RECONCILE_UNCLEAN", "CALENDAR_NOT_COVERED", "CALENDAR_STALE"]
 
 
 def _say(r: Rig, holder: str, token: int | None) -> None:

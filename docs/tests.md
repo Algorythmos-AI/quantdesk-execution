@@ -1378,3 +1378,16 @@ in the `lease-db` CI job against Postgres 16 set up by quantdesk-infra's `compos
 - `test_a_flat_disarmed_gateway_never_fails_even_if_the_calendar_code_raises`
 - `test_a_latch_exemption_holds_only_while_its_condition_does` (one case per exemption)
 - `test_a_stop_held_back_for_an_exit_is_exempt_only_until_its_time`
+
+## CS: no arming on a calendar not fetched today (unit/test_calendar_stale.py)
+
+`CALENDAR_STALE` at arming and at 09:20 only; P-CAL 4 unchanged for an armed session (docs/kill-states.md).
+
+- `test_calstale_an_arming_on_a_calendar_not_fetched_today_is_refused`
+- `test_calstale_a_gateway_that_never_fetched_a_calendar_cannot_be_armed`
+- `test_calstale_a_restarted_gateway_fetches_before_its_arming_is_restored`
+- `test_calstale_a_failed_refetch_after_arming_never_disarms_or_holds_entries_exits_or_the_fit_ping`
+- `test_calstale_health_reports_the_calendar_fresh_only_when_fetched_today`
+- `test_calstale_the_0920_check_refuses_when_serve_holds_a_calendar_not_fetched_today`
+- `test_calstale_the_0920_check_refuses_when_serves_health_lacks_the_check`
+- `test_calstale_the_0920_check_refuses_when_its_own_calendar_read_fails`
