@@ -21,7 +21,9 @@ from quantdesk_core.config import Environment
 
 from doubles.rig import OCC, Rig
 from quantdesk_execution.broker.alpaca import AlpacaBroker, order_body
+from quantdesk_execution.broker.base import BrokerRejected
 from quantdesk_execution.protect.orders import sell_request, stop_request
+from quantdesk_execution.runtime import page_priority
 from quantdesk_execution.types import AssetClass, OrderRequest, StopLoss
 
 KEY = SecretStr("k")  # a test value: the mock transport answers every request
@@ -121,3 +123,70 @@ def test_r37_the_gateway_s_option_entry_stop_and_flatten_all_say_open_or_close(t
         assert q.asset_class is AssetClass.OPTION
         want = "sell_to_close" if q.side == "sell" else "buy_to_open"
         assert order_body(q)["position_intent"] == want, (q.side, q.type)
+
+
+# ---- a close the broker refuses over its intent is paged, never dropped ----------------------------------------
+MISMATCH = "position intent mismatch, inferred: sell_to_open, specified: sell_to_close"  # Alpaca's documented text
+
+
+def _option_held(tmp_path: Path) -> tuple[Rig, Any]:
+    r = Rig(tmp_path)
+    r.arm()
+    r.quotes.set(OCC, "1.95", "2.05")
+    doc = r.intent(engine="options_clone", option=True, qty=1, limit=2.0, stop=1.5, max_loss=300)
+    assert r.submit(doc).status == "accepted"
+    t = r.trade(doc)
+    r.b.fill(t.entry_cid, "2.00")
+    return r, t
+
+
+def test_r37_a_protective_stop_refused_over_its_intent_is_paged_urgent_and_the_contract_closed(tmp_path: Path) -> None:
+    """A 4xx on the option stop, whatever its text (here Alpaca's intent mismatch): the stop is tried again, then the
+    gateway gives up, pages PROTECT_FAILED_CLOSING at priority 5 and closes the contract with a collared sell."""
+    r, t = _option_held(tmp_path)
+    real = r.b.place
+
+    def refuse_stops(req: OrderRequest) -> Any:
+        if req.side == "sell" and req.type in ("stop", "stop_limit"):
+            raise BrokerRejected(422, MISMATCH)
+        return real(req)
+
+    r.b.place = refuse_stops  # type: ignore[method-assign]
+
+    def fill_sells() -> None:
+        for x in r.b.working(OCC):
+            if x.type == "limit" and x.side == "sell":
+                r.b.fill(x.id, str(x.limit))
+
+    r.clock.on_sleep.append(fill_sells)
+    for _ in range(6):
+        r.gw.poll()
+    assert "PROTECT_FAILED_CLOSING" in r.pages and page_priority("PROTECT_FAILED_CLOSING_T1") == 5
+    assert t.state == "closed" and r.b.held_qty(OCC) == 0
+
+
+def test_r37_exit_sells_refused_over_their_intent_are_journaled_paged_urgent_and_the_stop_kept(tmp_path: Path) -> None:
+    """A 4xx on an option exit sell is journaled as EXIT_REFUSED_BY_BROKER with its code (BROKER_REJECTED_422; the
+    broker's text is never written), the stop is kept, and the third refusal pages SELL_REFUSED_REPEATEDLY at
+    priority 5, once: never a silent drop."""
+    r, t = _option_held(tmp_path)
+    r.gw.poll()
+    assert r.b.resting_stops(OCC)
+    real = r.b.place
+
+    def refuse_limit_sells(req: OrderRequest) -> Any:
+        if req.side == "sell" and req.type == "limit":
+            raise BrokerRejected(422, MISMATCH)
+        return real(req)
+
+    r.b.place = refuse_limit_sells  # type: ignore[method-assign]
+    for i in range(5):
+        doc = r.intent(
+            "exit", engine="options_clone", option=True, qty=1, limit=1.9 - i / 100, stop=None, reason=f"X{i}"
+        )
+        r.submit(doc)
+    refused = [n for n in t.notes if n[1:2] == ["EXIT_REFUSED_BY_BROKER"]]
+    assert len(refused) == 3 and all(n[2] == "BROKER_REJECTED_422" for n in refused)
+    assert t.sell_blocked and r.pages.count("SELL_REFUSED_REPEATEDLY") == 1
+    assert page_priority("SELL_REFUSED_REPEATEDLY_T1") == 5
+    assert r.b.resting_stops(OCC)  # protected throughout

@@ -9819,6 +9819,20 @@ BREAKS += [
             "",
         ),
     ),
+    b(
+        "R37",
+        f"{PI}::test_r37_a_protective_stop_refused_over_its_intent_is_paged_urgent_and_the_contract_closed",
+        "oms/manager.py",
+        "giving up on a refused stop is not paged",
+        ('        self._tpage(t, "PROTECT_FAILED_CLOSING")\n', ""),
+    ),
+    b(
+        "R37",
+        f"{PI}::test_r37_exit_sells_refused_over_their_intent_are_journaled_paged_urgent_and_the_stop_kept",
+        "oms/manager.py",
+        "repeated refused sells are not paged",
+        ('                self._tpage(t, "SELL_REFUSED_REPEATEDLY")\n', ""),
+    ),
 ]
 
 

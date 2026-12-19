@@ -1388,3 +1388,5 @@ Alpaca's `position_intent` `sell_to_close`, every option buy with `buy_to_open`;
 - `test_r37_an_option_buy_goes_out_as_buy_to_open`
 - `test_r37_a_stock_order_carries_no_position_intent`
 - `test_r37_the_gateway_s_option_entry_stop_and_flatten_all_say_open_or_close`
+- `test_r37_a_protective_stop_refused_over_its_intent_is_paged_urgent_and_the_contract_closed`
+- `test_r37_exit_sells_refused_over_their_intent_are_journaled_paged_urgent_and_the_stop_kept`
