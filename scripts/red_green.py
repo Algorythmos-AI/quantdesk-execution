@@ -5392,8 +5392,8 @@ BREAKS += [
         "gateway.py",
         "an arming does not size the floor",
         (
-            "        self.arm_seen, self.arming, self.arm_refused, self.disarmed = raw, rec, [], {}\n        self._size_floor(rec)",
-            "        self.arm_seen, self.arming, self.arm_refused, self.disarmed = raw, rec, [], {}",
+            "        self.latch_fault = False\n        self._size_floor(rec)",
+            "        self.latch_fault = False",
         ),
     ),
     b(
