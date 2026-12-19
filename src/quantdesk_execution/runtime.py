@@ -220,7 +220,8 @@ def pager_alerts(data: Path, proxy: str | None, *, job: bool) -> Alerts:
 
 def probe_alerts(data: Path, proxy: str | None) -> Alerts:
     """The 09:05 pager check's Alerts (`jobs.pager_check`): on the gateway's root, whose channels it tests, under the
-    jobs' role. Its `probe` reads and writes no spool, latch or marker there, so the role changes nothing today; it is
+    jobs' role. Its `probe` writes only `spool/pushover/.last` there (the gateway's spooled Pushover retry keeps its
+    gap) and reads only the channels' refusal holds; it claims no marker, so the role changes nothing today; it is
     given so that nothing built on this root without a Pager of its own could ever claim the gateway's marker at
     60 s, ahead of the gateway: as another role it may only at 120 s, and leaves a tombstone the gateway collects."""
     return Alerts.from_secrets(alerts_root(data, job=False), proxy=proxy, owner=JOBS_ROLE)
