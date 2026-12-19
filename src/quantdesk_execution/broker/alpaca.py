@@ -157,7 +157,11 @@ def place_pool(req: OrderRequest) -> Pool:
 
 
 def order_body(req: OrderRequest) -> dict[str, Any]:
-    """The JSON body for POST /v2/orders. Prices are put on the tick grid in the safe direction (see ticks)."""
+    """The JSON body for POST /v2/orders. Prices are put on the tick grid in the safe direction (see ticks).
+
+    An option order says whether it opens or closes (`position_intent`): the desk holds long options only, so every
+    option sell (stop, exit, flatten) closes a long, `sell_to_close`, and every option buy opens one, `buy_to_open`.
+    A sell beyond what is held is then sent as a close, never as a short opening. Stock orders carry none."""
 
     def px(p: Decimal | None, direction: str) -> str | None:
         return None if p is None else str(to_tick(p, req.asset_class, "up" if direction == "up" else "down"))
@@ -172,6 +176,8 @@ def order_body(req: OrderRequest) -> dict[str, Any]:
         "time_in_force": req.tif,
         "client_order_id": req.client_order_id,
     }
+    if req.position_intent is not None:
+        body["position_intent"] = req.position_intent
     if req.limit_price is not None:
         body["limit_price"] = px(req.limit_price, limit_dir)
     if req.stop_price is not None:

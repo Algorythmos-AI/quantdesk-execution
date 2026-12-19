@@ -24,7 +24,7 @@ never holds the gateway's lock for more than 5 s across broker calls (the rest c
    again and the held calls go back). A stop is never cancelled unless the calls to
    sell or to rest it again are already held, and a partial sends its sell only while it holds what puts every lot
    back under one stop;
-4. a second fresh read sizes the sell to `qty_available` and never more than the trade's own lots;
+4. a second fresh read sizes the sell to `qty_available` and never more than the trade's own lots; an option sell (this one, the stop, every exit) goes out `position_intent` `sell_to_close`, so one beyond what is held is never sent as a short opening (R37);
 5. a collared marketable limit sell: bid less 0.5 %, then 1 %, then 2 %, one per poll; between attempts the stop is
    rested again, so the position is never bare;
 6. a market order only as the last resort, only while the symbol's halt state is positively `trading` (halted or

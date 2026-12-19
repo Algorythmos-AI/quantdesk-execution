@@ -36,6 +36,7 @@ C, H, M, P = "unit/test_c_items.py", "unit/test_h_items.py", "unit/test_m_items.
 L = "unit/test_live_path_loopholes.py"
 PC = "unit/test_pager_check.py"
 CS = "unit/test_calendar_stale.py"
+PI = "unit/test_position_intent.py"
 CR = "unit/test_core_roles.py"
 JT = "unit/test_job_timeouts.py"
 LU = "unit/test_latch_unreadable.py"
@@ -9880,6 +9881,61 @@ BREAKS += [
         ),
     ),
     b(
+        "R37",
+        f"{PI}::test_r37_every_option_sell_goes_out_as_sell_to_close",
+        "broker/alpaca.py",
+        "option orders go out without a position intent",
+        (
+            '    if req.position_intent is not None:\n        body["position_intent"] = req.position_intent\n',
+            "",
+        ),
+    ),
+    b(
+        "R37",
+        f"{PI}::test_r37_every_option_sell_goes_out_as_sell_to_close",
+        "types.py",
+        "an option sell goes out as an opening",
+        ('"sell_to_close" if self.side == "sell"', '"sell_to_open" if self.side == "sell"'),
+    ),
+    b(
+        "R37",
+        f"{PI}::test_r37_an_option_buy_goes_out_as_buy_to_open",
+        "types.py",
+        "an option buy goes out without its intent",
+        ('else "buy_to_open"', "else None"),
+    ),
+    b(
+        "R37",
+        f"{PI}::test_r37_a_stock_order_carries_no_position_intent",
+        "types.py",
+        "stock orders carry an option's intent",
+        ("        if self.asset_class is not AssetClass.OPTION:\n", "        if False:\n"),
+    ),
+    b(
+        "R37",
+        f"{PI}::test_r37_the_gateway_s_option_entry_stop_and_flatten_all_say_open_or_close",
+        "broker/alpaca.py",
+        "option orders go out without a position intent (through the gateway)",
+        (
+            '    if req.position_intent is not None:\n        body["position_intent"] = req.position_intent\n',
+            "",
+        ),
+    ),
+    b(
+        "R37",
+        f"{PI}::test_r37_a_protective_stop_refused_over_its_intent_is_paged_urgent_and_the_contract_closed",
+        "oms/manager.py",
+        "giving up on a refused stop is not paged",
+        ('        self._tpage(t, "PROTECT_FAILED_CLOSING")\n', ""),
+    ),
+    b(
+        "R37",
+        f"{PI}::test_r37_exit_sells_refused_over_their_intent_are_journaled_paged_urgent_and_the_stop_kept",
+        "oms/manager.py",
+        "repeated refused sells are not paged",
+        ('                self._tpage(t, "SELL_REFUSED_REPEATEDLY")\n', ""),
+    ),
+    b(
         "A9",
         f"{CR}::test_every_alerts_the_execution_builds_names_its_role",
         "runtime.py",
@@ -10077,6 +10133,27 @@ BREAKS += [
         "gateway.py",
         "a hold past every claim is silent",
         ("                self._condition(PREDECESSOR_HOLD)\n", "                pass\n"),
+    ),
+    b(
+        "R37",
+        f"{PI}::test_r37_every_option_sell_refused_leaves_a_bare_position_paged_urgent_twice",
+        "oms/manager.py",
+        "refused sells (the give-up's flatten included) are not counted",
+        ("            t.sell_refusals += 1\n", ""),
+    ),
+    b(
+        "R37",
+        f"{PI}::test_r37_every_option_sell_refused_leaves_a_bare_position_paged_urgent_twice",
+        "oms/manager.py",
+        "a given-up protection is not paged",
+        ('        self._tpage(t, "PROTECT_FAILED_CLOSING")\n', ""),
+    ),
+    b(
+        "R37",
+        f"{PI}::test_r37_every_sent_record_journals_the_intent_the_broker_was_sent",
+        "outbox/store.py",
+        "the sent record does not say the intent sent",
+        ('            "position_intent": req.position_intent,', '            "position_intent": None,'),
     ),
     b(
         "PH",
