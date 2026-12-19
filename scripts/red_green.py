@@ -9886,6 +9886,72 @@ BREAKS += [
             "            pass\n",
         ),
     ),
+    b(
+        "A2",
+        f"{CR}::test_a_restarted_gateway_takes_no_entry_until_it_has_claimed_and_raised_its_predecessor_s_page",
+        "gateway.py",
+        "a restarted gateway takes entries before its predecessor's page is claimed",
+        ("            self._predecessor_pages()\n", ""),
+    ),
+    b(
+        "A2",
+        f"{CR}::test_the_hold_ends_once_the_predecessor_s_page_is_delivered",
+        "gateway.py",
+        "the hold ends the moment a marker goes, before a claim of it is heard",
+        ("PREDECESSOR_SETTLE_S: Final = 2.0", "PREDECESSOR_SETTLE_S: Final = 0.0"),
+    ),
+    b(
+        "A2",
+        f"{CR}::test_the_predecessor_hold_counts_only_other_instances_markers",
+        "runtime.py",
+        "the gateway's own marker counts as a predecessor's",
+        ("            if not mine:\n", "            if True:\n"),
+    ),
+    b(
+        "A2",
+        f"{CR}::test_the_predecessor_hold_counts_only_other_instances_markers",
+        "runtime.py",
+        "a marker that cannot be read is nobody's",
+        (
+            "            except (OSError, ValueError):\n                data = None\n",
+            "            except (OSError, ValueError):\n                continue\n",
+        ),
+    ),
+    b(
+        "A2",
+        f"{CR}::test_a_fault_reading_the_markers_holds_entries",
+        "gateway.py",
+        "markers that cannot be read hold nothing",
+        ('            ids = {"unreadable"}\n', "            ids = set()\n"),
+    ),
+    b(
+        "A2",
+        f"{CR}::test_the_predecessor_hold_never_holds_an_exit_a_stop_or_a_flatten",
+        "gateway.py",
+        "the hold also stops the fit-to-manage word and so the session",
+        (
+            '        if "PAGE_LOST" in self.entries_off:  # set by the entry gate here',
+            "        if PREDECESSOR_HOLD in self.entries_off:\n            self.disarm(DisarmReason.JOURNAL_FAILURE)\n"
+            '        if "PAGE_LOST" in self.entries_off:  # set by the entry gate here',
+        ),
+    ),
+    b(
+        "A3",
+        f"{CR}::test_the_lease_outlives_a_predecessor_s_claim_delay",
+        "lease/lease.py",
+        "a lease shorter than the predecessor's claim delay",
+        ("TTL: Final = dt.timedelta(minutes=2)", "TTL: Final = dt.timedelta(minutes=1)"),
+    ),
+    b(
+        "A3",
+        f"{CR}::test_serve_never_releases_the_lease_on_stop",
+        "lease/lease.py",
+        "a release that hands the lease over early",
+        (
+            'CHECK_SQL: Final = "SELECT',
+            'RELEASE_SQL: Final = "DELETE FROM qd_execution_lease WHERE holder = %(holder)s"\nCHECK_SQL: Final = "SELECT',
+        ),
+    ),
 ]
 
 

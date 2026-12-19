@@ -32,7 +32,7 @@ import json
 import re
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path
@@ -117,6 +117,9 @@ POSITION_FINDINGS = frozenset({"UNKNOWN_POSITION", "POSITION_SHORTFALL", "SHORT_
 # W2: a lost priority-5 page, kept on the data volume with its New York date, so a restart does not clear it
 PAGE_LOST_FILE: Final = "page-lost.json"
 PAGER_CODES: Final = ("PAGE_LOST", "PAGER_UNAVAILABLE")
+# a priority-5 page another instance raised (a predecessor) is not sent yet and not yet claimed: no entry until it is
+PREDECESSOR_HOLD: Final = "PREDECESSOR_PAGE_UNCLAIMED"
+PREDECESSOR_SETTLE_S: Final = 2.0  # after such a marker goes, entries wait this long, so a claim of it is heard first
 # A9: the 09:05 pager check's verdict (`jobs.pager_check`). Arming and the 09:20 check refuse PAGER_UNVERIFIED unless
 # it holds a check taken today (New York) with EVERY one of these channels `accepted` (decision 3: both channels).
 PAGER_CHECK_FILE: Final = "pager-check.json"
@@ -265,6 +268,7 @@ class Gateway:
         held: Callable[[str], None] | None = None,
         controls: Callable[[], list[dict[str, Any]]] | None = None,
         pager_check: Callable[[], None] | None = None,
+        unclaimed_pages: Callable[[], Collection[str]] | None = None,
         pager_channels: tuple[str, ...] = (),
         monotonic: Callable[[], float] = time.monotonic,
         log: Callable[..., None] | None = None,
@@ -294,6 +298,10 @@ class Gateway:
         self.cash_flows = Decimal(0)
         self.controls = controls
         self.pager_check = pager_check  # None is no pager: entries off (PAGER_UNAVAILABLE, W3), never "no check"
+        # a predecessor's unsent priority-5 pages on this pager's root (runtime.Pages.unclaimed_foreign): entries held
+        self.unclaimed_pages = unclaimed_pages
+        self._foreign_seen: set[str] = set()
+        self._foreign_gone_at: float | None = None
         # R1 (A9): the channels this process's own pager was built with (core's `Alerts.channels_configured`); an
         # arming needs every one of PAGER_CHANNELS here too, not only in the 09:05 check's file
         self.pager_channels = pager_channels
@@ -1784,12 +1792,37 @@ class Gateway:
             if check:
                 self._pager_check_now()
             self._page_lost_held()
+            self._predecessor_pages()
         except Exception:  # noqa: BLE001 — never in front of a stop or a reconcile: a fault here is a lost page
             self.entries_off.add("PAGE_LOST")
             if not self._pages_fault_told:
                 self._pages_fault_told = True
                 with contextlib.suppress(Exception):
                     self.log("page_lost_check_failed")
+
+    def _predecessor_pages(self) -> None:
+        """PREDECESSOR_PAGE_UNCLAIMED in `entries_off` while a priority-5 page another instance raised is neither sent
+        nor claimed (`unclaimed_pages`). core 0.3.1 lets a restarted gateway claim its predecessor's page only 120 s
+        after it was raised, and the lease can free sooner than that: without this hold the new gateway could take an
+        entry before it hears of a page the owner never got. The hold starts with the gateway (`__init__`), and ends
+        PREDECESSOR_SETTLE_S after the last such marker went, so a marker this process claimed has raised PAGE_LOST
+        (held, W2) first; a marker that went because the page was sent ends it. A fault reading the markers holds it.
+        Entries only: exits, stops, flattens and the fit-to-manage ping never read it."""
+        now = self.monotonic()
+        try:
+            ids = set(self.unclaimed_pages()) if self.unclaimed_pages is not None else set()
+        except Exception:  # noqa: BLE001 — markers that cannot be read: someone's page may be unsent
+            ids = {"unreadable"}
+        if self._foreign_seen - ids:
+            self._foreign_gone_at = now
+        self._foreign_seen = ids
+        settling = self._foreign_gone_at is not None and 0 <= now - self._foreign_gone_at < PREDECESSOR_SETTLE_S
+        if ids or settling:
+            if PREDECESSOR_HOLD not in self.entries_off:
+                self.log("predecessor_page_unclaimed", count=len(ids))
+            self.entries_off.add(PREDECESSOR_HOLD)
+        else:
+            self.entries_off.discard(PREDECESSOR_HOLD)
 
     def _pager_check_now(self) -> None:
         try:

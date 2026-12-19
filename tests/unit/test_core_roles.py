@@ -36,6 +36,7 @@ from doubles.rig import Rig
 from quantdesk_execution import __main__ as cli
 from quantdesk_execution import jobs, runtime
 from quantdesk_execution.config import ExecutionSecrets, Settings
+from quantdesk_execution.lease import lease as lease_mod
 
 ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "src" / "quantdesk_execution"
@@ -231,6 +232,148 @@ def test_a_restarted_gateway_raises_its_predecessor_s_lost_page_at_120_s(host: H
     assert _markers(root) == [] and len(list((root / "spool" / ".p5").glob("*.taken"))) == 1
     with pytest.raises(PageLostError):  # the predecessor, still running, hears of it from the tombstone
         first.flush_and_check()
+
+
+# ---- a restarted gateway takes no entry before its predecessor's page is raised (audit of #43, item 2) ----------
+
+
+HOLD = "PREDECESSOR_PAGE_UNCLAIMED"
+
+
+def _successor(host: Host, tmp_path: Path) -> tuple[Rig, runtime.Pages]:
+    """A gateway started after its predecessor died: armed, on the real core Pager runtime.build makes, its pager
+    checks wired as runtime.build wires them."""
+    pages = runtime.Pages(host.pager(job=False), lambda c: c.lower(), lambda e, **f: None)
+    r = Rig(tmp_path)
+    r.arm()
+    r.gw.pager_check, r.gw.unclaimed_pages = pages.check, pages.unclaimed_foreign
+    return r, pages
+
+
+def _refused(r: Rig, qty: int) -> list[str]:
+    res = r.submit(r.intent(qty=qty))
+    assert res.status == "refused", res
+    return list(res.codes)
+
+
+def test_a_restarted_gateway_takes_no_entry_until_it_has_claimed_and_raised_its_predecessor_s_page(
+    host: Host, tmp_path: Path
+) -> None:
+    """The predecessor raised a priority-5 page and died before it went out (both channels 503). The successor may
+    claim it only at 120 s; until then, and after it, no entry goes through: held PREDECESSOR_PAGE_UNCLAIMED while the
+    marker is there, then PAGE_LOST once this gateway has claimed it. There is no moment between the two."""
+    root = host.data / "alerts"
+    predecessor = runtime.pager_alerts(host.data, None, job=False)
+    assert predecessor.fire("k", "QD execution", "execution: protect_failed", 5)
+    r, _ = _successor(host, tmp_path)
+    r.gw.poll()
+    assert HOLD in _refused(r, 1)
+    host.clock.t += 61  # the predecessor's own first claim: the successor waits
+    for q in range(2, 32):
+        threading.Event().wait(0.01)
+        r.gw.poll()
+        assert HOLD in _refused(r, q)
+    assert len(_markers(root)) == 1 and "PAGE_LOST" not in r.gw.entries_off
+    host.clock.t += 60  # 121 s: the successor claims it
+    seen: list[list[str]] = []
+
+    def raised() -> bool:
+        r.clock.sleep(0.5)
+        r.gw.poll()
+        seen.append(_refused(r, 100 + len(seen)))  # never accepted, at any poll on the way
+        return "PAGE_LOST" in r.gw.entries_off
+
+    assert _until(raised)
+    assert all(HOLD in codes or "PAGE_LOST" in codes for codes in seen)
+    assert _markers(root) == [] and len(list((root / "spool" / ".p5").glob("*.taken"))) == 1
+    r.clock.sleep(5)
+    r.gw.poll()
+    assert HOLD not in r.gw.entries_off and "PAGE_LOST" in _refused(r, 999)  # the loss holds now (W2)
+
+
+def test_the_hold_ends_once_the_predecessor_s_page_is_delivered(host: Host, tmp_path: Path) -> None:
+    """The successor's flush sends the predecessor's spooled copies (the channels are back): the marker goes as
+    delivered, nothing is lost, and entries are taken again a moment later."""
+    predecessor = runtime.pager_alerts(host.data, None, job=False)
+    assert predecessor.fire("k", "QD execution", "execution: protect_failed", 5)
+    r, _ = _successor(host, tmp_path)
+    r.gw.poll()
+    assert HOLD in r.gw.entries_off
+    host.wire.status = 200
+    assert _until(lambda: _markers(host.data / "alerts") == [])
+    r.gw.poll()
+    assert HOLD in r.gw.entries_off  # gone this poll: held a moment more, so a claim is heard of first
+    r.clock.sleep(3)
+    r.gw.poll()
+    assert HOLD not in r.gw.entries_off and "PAGE_LOST" not in r.gw.entries_off
+    r.entered()
+
+
+def test_the_predecessor_hold_counts_only_other_instances_markers(host: Host, tmp_path: Path) -> None:
+    """The gateway's own unsent page is its own to claim at 60 s (PAGE_LOST), never a predecessor's; a marker that
+    cannot be read is someone else's (fail closed)."""
+    _, pages = _successor(host, tmp_path)
+    pages.page(UP)
+    root = host.data / "alerts"
+    assert _until(lambda: len(_markers(root)) == 1)
+    assert pages.unclaimed_foreign() == []
+    (root / "spool" / ".p5" / "garbled.json").write_text("{", encoding="utf-8")
+    assert pages.unclaimed_foreign() == ["garbled"]
+    assert runtime.Pages(None, lambda c: c, lambda e, **f: None).unclaimed_foreign() == []  # no pager: W3 holds
+
+
+def test_the_predecessor_hold_never_holds_an_exit_a_stop_or_a_flatten(tmp_path: Path) -> None:
+    """Entries only: with the hold on, a fill still gets its stop, an exit is taken, a kill 3 flattens."""
+    r = Rig(tmp_path)
+    r.arm()
+    _, t = r.entered(fill=False)
+    r.gw.unclaimed_pages = lambda: ["a-predecessor-s-page"]
+    r.gw.poll()
+    assert HOLD in _refused(r, 3)
+    r.b.fill(t.entry_cid, "20.00")
+    r.gw.poll()
+    assert t.state == "open" and t.stop_broker_id != ""  # protected: its stop rests at the broker
+    assert r.submit(r.intent("exit", qty=5, limit=19.9, stop=None, reason="OUT")).status == "accepted"
+    r.kill(3)
+    r.gw.poll()
+    assert HOLD in r.gw.entries_off and any(o.side == "sell" for o in r.b.orders.values())
+
+
+def test_a_fault_reading_the_markers_holds_entries(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+
+    def broken() -> list[str]:
+        raise OSError("unreadable")
+
+    r.gw.unclaimed_pages = broken
+    r.gw.poll()
+    assert HOLD in _refused(r, 1)
+
+
+# ---- the windows the hold relies on stay closed (audit of #43, item 3) ------------------------------------------
+
+
+def test_the_lease_outlives_a_predecessor_s_claim_delay() -> None:
+    """A dead gateway's lease frees TTL after its last renewal; a page it raised by then is anyone's to claim within
+    P5_SEND_WITHIN_S + P5_FALLBACK_GRACE_S. A TTL shorter than that would let a successor trade before the page is
+    claimed even without the hold."""
+    claim = core_alerts.P5_SEND_WITHIN_S + core_alerts.P5_FALLBACK_GRACE_S
+    assert lease_mod.TTL.total_seconds() >= claim == 120.0
+
+
+def test_serve_never_releases_the_lease_on_stop() -> None:
+    """The lease is only ever taken or renewed (ACQUIRE_SQL), never deleted, shortened or handed over: a stopped
+    gateway's lease runs out its TTL, so a successor cannot start trading early."""
+    assert not any(hasattr(c, n) for c in (lease_mod.Lease, lease_mod.PostgresLeaseStore) for n in ("release", "drop"))
+    for f in sorted(SRC.rglob("*.py")):
+        text = f.read_text(encoding="utf-8")
+        for sql in re.findall(r"(?is)(delete\s+from|update|truncate)\s+qd_execution_lease", text):
+            raise AssertionError(f"{f.relative_to(ROOT)} writes the lease other than by ACQUIRE_SQL: {sql}")
+    assert "now() + %(ttl)s::interval" in lease_mod.ACQUIRE_SQL
+    main = (SRC / "__main__.py").read_text(encoding="utf-8")
+    after_stop = main[main.index("serve_loop(stop,") : main.index("return OK", main.index("serve_loop(stop,"))]
+    assert "lease" not in after_stop.lower()  # what serve does once stopped: nothing to the lease
 
 
 # ---- a job's lost page at exit ------------------------------------------------------------------------------------

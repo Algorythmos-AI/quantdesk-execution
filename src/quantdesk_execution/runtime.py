@@ -175,6 +175,29 @@ class Pages:
             self.log("page_lost", code="JOB_EXIT")
         return lost
 
+    def unclaimed_foreign(self) -> list[str]:
+        """The ids of priority-5 pages on this pager's root that another instance raised (a predecessor of this role,
+        a 0.3.0 one without an owner, or one whose marker cannot be read) and whose 60 s marker is still there: sent
+        on no channel yet, and not yet claimed by anyone. This process may claim such a page only after the grace
+        (120 s, core 0.3.1), so until then the gateway takes no entry (`Gateway._predecessor_pages`). Reads core's
+        marker files (`<root>/spool/.p5/<id>.json`, pinned by the tests on the real core). No pager: none (W3 holds
+        entries). Raises OSError when the markers cannot be listed (the gateway holds entries)."""
+        if self.pager is None:
+            return []
+        a = self.pager.alerts
+        out: list[str] = []
+        for f in sorted((a.root / "spool" / ".p5").glob("*.json")):
+            try:
+                data = json.loads(f.read_text(encoding="utf-8"))
+            except FileNotFoundError:
+                continue  # sent or claimed since it was listed
+            except (OSError, ValueError):
+                data = None
+            mine = isinstance(data, dict) and data.get("owner") == a.owner and data.get("instance") == a.instance
+            if not mine:
+                out.append(f.stem)
+        return out
+
     def check(self) -> None:
         """Raise a kept loss, once; otherwise the pager's own check. No pager raises PagerUnavailable, every time."""
         e, self._lost = self._lost, None
@@ -283,6 +306,7 @@ def build(
         held=pages.held,
         controls=api.close_deliveries,
         pager_check=pages.check,
+        unclaimed_pages=pages.unclaimed_foreign,
         pager_channels=pager_channels(pager),
         log=log,
         arrival=md.arrival,
