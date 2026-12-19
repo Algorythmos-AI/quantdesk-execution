@@ -34,7 +34,7 @@ from quantdesk_core.telegram import TelegramTarget
 import check_core_pin
 from doubles.rig import Rig
 from quantdesk_execution import __main__ as cli
-from quantdesk_execution import jobs, runtime
+from quantdesk_execution import gateway, jobs, runtime
 from quantdesk_execution.config import ExecutionSecrets, Settings
 from quantdesk_execution.lease import lease as lease_mod
 
@@ -246,7 +246,7 @@ def _successor(host: Host, tmp_path: Path) -> tuple[Rig, runtime.Pages]:
     pages = runtime.Pages(host.pager(job=False), lambda c: c.lower(), lambda e, **f: None)
     r = Rig(tmp_path)
     r.arm()
-    r.gw.pager_check, r.gw.unclaimed_pages = pages.check, pages.unclaimed_foreign
+    r.gw.pager_check, r.gw.predecessor = pages.check, pages
     return r, pages
 
 
@@ -278,7 +278,7 @@ def test_a_restarted_gateway_takes_no_entry_until_it_has_claimed_and_raised_its_
     seen: list[list[str]] = []
 
     def raised() -> bool:
-        r.clock.sleep(0.1)  # the 2 s settle spans 20 polls, each at least 10 ms apart in real time
+        r.clock.sleep(0.1)
         r.gw.poll()
         seen.append(_refused(r, 100 + len(seen)))  # never accepted, at any poll on the way
         return "PAGE_LOST" in r.gw.entries_off
@@ -286,9 +286,14 @@ def test_a_restarted_gateway_takes_no_entry_until_it_has_claimed_and_raised_its_
     assert _until(raised)
     assert all(HOLD in codes or "PAGE_LOST" in codes for codes in seen)
     assert _markers(root) == [] and len(list((root / "spool" / ".p5").glob("*.taken"))) == 1
-    r.clock.sleep(5)
-    r.gw.poll()
-    assert HOLD not in r.gw.entries_off and "PAGE_LOST" in _refused(r, 999)  # the loss holds now (W2)
+
+    def ended() -> bool:
+        r.gw.poll()
+        assert "PAGE_LOST" in r.gw.entries_off
+        return HOLD not in r.gw.entries_off
+
+    assert _until(ended)  # after a sweep that began once the marker went
+    assert "PAGE_LOST" in _refused(r, 999)  # the loss holds now (W2)
 
 
 def test_the_hold_ends_once_the_predecessor_s_page_is_delivered(host: Host, tmp_path: Path) -> None:
@@ -301,11 +306,13 @@ def test_the_hold_ends_once_the_predecessor_s_page_is_delivered(host: Host, tmp_
     assert HOLD in r.gw.entries_off
     host.wire.status = 200
     assert _until(lambda: _markers(host.data / "alerts") == [])
-    r.gw.poll()
-    assert HOLD in r.gw.entries_off  # gone this poll: held a moment more, so a claim is heard of first
-    r.clock.sleep(3)
-    r.gw.poll()
-    assert HOLD not in r.gw.entries_off and "PAGE_LOST" not in r.gw.entries_off
+
+    def ended() -> bool:
+        r.gw.poll()
+        return HOLD not in r.gw.entries_off
+
+    assert _until(ended)  # once a pager sweep that started after it went has finished
+    assert "PAGE_LOST" not in r.gw.entries_off
     r.entered()
 
 
@@ -322,12 +329,36 @@ def test_the_predecessor_hold_counts_only_other_instances_markers(host: Host, tm
     assert runtime.Pages(None, lambda c: c, lambda e, **f: None).unclaimed_foreign() == []  # no pager: W3 holds
 
 
+class Predecessor:
+    """`runtime.Pages` as the hold reads it, moved by the test: the markers, and the pager's sweeps."""
+
+    def __init__(self, *ids: str) -> None:
+        self.ids, self.started, self.done = list(ids), 0, 0
+        self.broken = False
+
+    def unclaimed_foreign(self) -> list[str]:
+        if self.broken:
+            raise OSError("unreadable")
+        return list(self.ids)
+
+    def sweep_seq(self) -> int:
+        return self.started
+
+    def swept_since(self, seq: int) -> bool:
+        return self.done > seq
+
+    def sweep(self) -> None:
+        self.started += 1
+        self.done = self.started
+
+
 def test_the_predecessor_hold_never_holds_an_exit_a_stop_or_a_flatten(tmp_path: Path) -> None:
-    """Entries only: with the hold on, a fill still gets its stop, an exit is taken, a kill 3 flattens."""
+    """Entries only: with the hold on, a fill still gets its stop, the fit-to-manage ping stays fit, an exit is taken,
+    a kill 3 flattens."""
     r = Rig(tmp_path)
     r.arm()
     _, t = r.entered(fill=False)
-    r.gw.unclaimed_pages = lambda: ["a-predecessor-s-page"]
+    r.gw.predecessor = Predecessor("a-predecessor-s-page")
     r.gw.poll()
     assert HOLD in _refused(r, 3)
     r.b.fill(t.entry_cid, "20.00")
@@ -341,14 +372,70 @@ def test_the_predecessor_hold_never_holds_an_exit_a_stop_or_a_flatten(tmp_path: 
     assert HOLD in r.gw.entries_off and any(o.side == "sell" for o in r.b.orders.values())
 
 
+def test_the_hold_ends_only_after_a_sweep_that_began_once_the_marker_went_and_hears_its_claim_first(
+    tmp_path: Path,
+) -> None:
+    """The marker goes: entries stay held through sweeps that started before that, and through polls with no sweep
+    at all. A sweep that started after it finishes: the pager is checked once more, so the claim that sweep made is
+    PAGE_LOST at the very poll the hold ends."""
+    r = Rig(tmp_path)
+    r.arm()
+    pred = Predecessor("p1")
+    r.gw.predecessor = pred
+    pred.started = 7  # a sweep in progress when the marker goes...
+    r.gw.poll()
+    pred.ids = []
+    r.gw.poll()
+    pred.done = 7  # ...finishes: it started before the marker went, so it proves nothing
+    for _ in range(3):
+        r.clock.sleep(60)
+        r.gw.poll()
+        assert HOLD in _refused(r, 1)
+
+    def lost() -> None:
+        raise PageLostError
+
+    r.gw.pager_check = lost
+    pred.sweep()  # its claim raised PageLostError, which the next check hands over
+    r.gw.poll()
+    assert HOLD not in r.gw.entries_off and "PAGE_LOST" in r.gw.entries_off
+    assert "PAGE_LOST" in _refused(r, 2)
+
+
+def test_a_hold_that_outlasts_every_claim_is_paged_urgent(tmp_path: Path) -> None:
+    """Markers that cannot be read keep entries held; past PREDECESSOR_PAGE_AFTER_S the owner is paged (URGENT), so
+    entries are never off in silence."""
+    r = Rig(tmp_path)
+    r.arm()
+    pred = Predecessor()
+    pred.broken = True
+    r.gw.predecessor = pred
+    r.gw.poll()
+    assert HOLD in _refused(r, 1) and HOLD not in r.pages
+    r.clock.sleep(gateway.PREDECESSOR_PAGE_AFTER_S - 2)
+    r.gw.poll()
+    assert HOLD not in r.pages
+    r.clock.sleep(3)
+    r.gw.poll()
+    assert HOLD in r.pages and runtime.page_priority(HOLD) == 5 and HOLD in _refused(r, 2)
+    assert gateway.PREDECESSOR_PAGE_AFTER_S > core_alerts.P5_SEND_WITHIN_S + core_alerts.P5_FALLBACK_GRACE_S
+
+
+def test_pages_counts_the_real_pager_s_finished_sweeps(host: Host) -> None:
+    """The hook the hold ends on: core's watchdog still calls `Pager._sweep`, and Pages sees each finished one."""
+    pages = runtime.Pages(host.pager(job=False), lambda c: c, lambda e, **f: None)
+    seq = pages.sweep_seq()
+    assert not pages.swept_since(pages.sweep_seq() + 1)
+    assert _until(lambda: pages.swept_since(seq))
+    assert runtime.Pages(None, lambda c: c, lambda e, **f: None).swept_since(0) is False
+
+
 def test_a_fault_reading_the_markers_holds_entries(tmp_path: Path) -> None:
     r = Rig(tmp_path)
     r.arm()
-
-    def broken() -> list[str]:
-        raise OSError("unreadable")
-
-    r.gw.unclaimed_pages = broken
+    pred = Predecessor()
+    pred.broken = True
+    r.gw.predecessor = pred
     r.gw.poll()
     assert HOLD in _refused(r, 1)
 
@@ -359,7 +446,7 @@ def test_runtime_build_wires_the_predecessor_hold_into_the_gateway() -> None:
     calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and getattr(n.func, "id", None) == "Gateway"]
     assert len(calls) == 1
     kw = {k.arg: ast.unparse(k.value) for k in calls[0].keywords}
-    assert kw.get("unclaimed_pages") == "pages.unclaimed_foreign" and kw.get("pager_check") == "pages.check"
+    assert kw.get("predecessor") == "pages" and kw.get("pager_check") == "pages.check"
 
 
 # ---- the windows the hold relies on stay closed (audit of #43, item 3) ------------------------------------------

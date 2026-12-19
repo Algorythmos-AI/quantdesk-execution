@@ -143,8 +143,11 @@ predecessor raised turns entries off at 120 s, not 60 s, and never later
 (`test_a_restarted_gateway_raises_its_predecessor_s_lost_page_at_120_s`). **Until then it takes no entry
 (`PREDECESSOR_PAGE_UNCLAIMED`).** The lease can free before that claim, so from its start the gateway holds entries
 while any priority-5 marker on `/data/alerts` was raised by another instance (a predecessor, a 0.3.0 one with no
-owner) or cannot be read. The hold ends 2 s after the last such marker goes: one this gateway claimed has raised
-`PAGE_LOST` by then (held for the day, W2), and one that went because the page was sent ends it with nothing lost.
+owner) or cannot be read. When the last such marker is gone, the hold ends only after one of the pager's watchdog
+sweeps that started after that has finished and the pager has been checked once more: a marker this gateway claimed
+has raised `PAGE_LOST` by then (held for the day, W2), so no entry slips between the two, and one that went because
+the page was sent ends it with nothing lost. A hold that lasts 300 s (past every claim; markers that cannot be read)
+is paged URGENT as `PREDECESSOR_PAGE_UNCLAIMED`, so entries are never off in silence.
 It is not `PAGE_LOST` itself, which is written to disk and held by the owner's rules even after the page is
 delivered. Entries only: exits, stops, flattens and the fit-to-manage ping never read it
 (`test_a_restarted_gateway_takes_no_entry_until_it_has_claimed_and_raised_its_predecessor_s_page`,

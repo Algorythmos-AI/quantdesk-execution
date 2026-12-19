@@ -9895,13 +9895,6 @@ BREAKS += [
     ),
     b(
         "PH",
-        f"{CR}::test_the_hold_ends_once_the_predecessor_s_page_is_delivered",
-        "gateway.py",
-        "the hold ends the moment a marker goes, before a claim of it is heard",
-        ("PREDECESSOR_SETTLE_S: Final = 2.0", "PREDECESSOR_SETTLE_S: Final = 0.0"),
-    ),
-    b(
-        "PH",
         f"{CR}::test_the_predecessor_hold_counts_only_other_instances_markers",
         "runtime.py",
         "the gateway's own marker counts as a predecessor's",
@@ -9958,7 +9951,7 @@ BREAKS += [
         f"{CR}::test_runtime_build_wires_the_predecessor_hold_into_the_gateway",
         "runtime.py",
         "the serving gateway is built without the hold",
-        ("        unclaimed_pages=pages.unclaimed_foreign,\n", ""),
+        ("        predecessor=pages,\n", ""),
     ),
     b(
         "PH",
@@ -9970,6 +9963,41 @@ BREAKS += [
             "        if PREDECESSOR_HOLD in self.entries_off:\n            return PREDECESSOR_HOLD\n"
             '        if "PAGE_LOST" in self.entries_off:  # set by the entry gate here',
         ),
+    ),
+    b(
+        "PH",
+        f"{CR}::test_the_hold_ends_only_after_a_sweep_that_began_once_the_marker_went_and_hears_its_claim_first",
+        "gateway.py",
+        "the hold ends as soon as the marker goes, with no sweep after it",
+        ("and p.swept_since(self._foreign_gone_seq)", "and True"),
+    ),
+    b(
+        "PH",
+        f"{CR}::test_the_hold_ends_only_after_a_sweep_that_began_once_the_marker_went_and_hears_its_claim_first",
+        "gateway.py",
+        "the hold ends without checking the pager once more",
+        ("            self._pager_check_now()  # a claim in that sweep", "            pass  # a claim in that sweep"),
+    ),
+    b(
+        "PH",
+        f"{CR}::test_the_hold_ends_once_the_predecessor_s_page_is_delivered",
+        "runtime.py",
+        "no sweep is ever counted as finished",
+        ("                self._sweeps_done = max(self._sweeps_done, n)\n", "                pass\n"),
+    ),
+    b(
+        "PH",
+        f"{CR}::test_pages_counts_the_real_pager_s_finished_sweeps",
+        "runtime.py",
+        "the pager's sweeps are not counted",
+        ("            self._count_sweeps(pager)\n", "            pass\n"),
+    ),
+    b(
+        "PH",
+        f"{CR}::test_a_hold_that_outlasts_every_claim_is_paged_urgent",
+        "gateway.py",
+        "a hold past every claim is silent",
+        ("                self._condition(PREDECESSOR_HOLD)\n", "                pass\n"),
     ),
 ]
 

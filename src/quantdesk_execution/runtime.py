@@ -7,6 +7,7 @@ import json
 import logging
 import re
 import sys
+import threading
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Final
@@ -109,6 +110,38 @@ class Pages:
     def __init__(self, pager: Pager | None, key: Callable[[str], str], log: Callable[..., None]) -> None:
         self.pager, self.key, self.log = pager, key, log
         self._lost: Exception | None = None
+        # the pager's watchdog sweeps, counted: started, and the number of the last one that finished
+        self._sweep_mu = threading.Lock()
+        self._sweeps_started = self._sweeps_done = 0
+        if pager is not None:
+            self._count_sweeps(pager)
+
+    def _count_sweeps(self, pager: Pager) -> None:
+        """Count core's watchdog sweeps (`Pager._sweep`, called by its watchdog thread every `tick_s`, which claims
+        overdue markers and turns each claim into the PageLostError the next `check` raises). Only a sweep that ran
+        to its end counts as done. The gateway's predecessor hold ends only after a sweep that started once the last
+        foreign marker was seen gone has finished (`swept_since`). Pinned on the real core by the tests."""
+        inner = pager._sweep
+
+        def sweep() -> None:
+            with self._sweep_mu:
+                self._sweeps_started += 1
+                n = self._sweeps_started
+            inner()
+            with self._sweep_mu:
+                self._sweeps_done = max(self._sweeps_done, n)
+
+        pager._sweep = sweep  # type: ignore[method-assign]
+
+    def sweep_seq(self) -> int:
+        """How many watchdog sweeps have started."""
+        with self._sweep_mu:
+            return self._sweeps_started
+
+    def swept_since(self, seq: int) -> bool:
+        """A sweep that started after `sweep_seq()` returned `seq` has finished. Never without a pager."""
+        with self._sweep_mu:
+            return self._sweeps_done > seq
 
     def page(self, code: str) -> None:
         self.log("page", code=code)
@@ -306,7 +339,7 @@ def build(
         held=pages.held,
         controls=api.close_deliveries,
         pager_check=pages.check,
-        unclaimed_pages=pages.unclaimed_foreign,
+        predecessor=pages,
         pager_channels=pager_channels(pager),
         log=log,
         arrival=md.arrival,

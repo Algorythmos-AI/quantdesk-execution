@@ -856,6 +856,9 @@ and `Pager` on a tmp root, a failing mock wire and a clock the test moves; the s
 - `test_the_predecessor_hold_counts_only_other_instances_markers`
 - `test_the_predecessor_hold_never_holds_an_exit_a_stop_or_a_flatten`
 - `test_a_fault_reading_the_markers_holds_entries`
+- `test_the_hold_ends_only_after_a_sweep_that_began_once_the_marker_went_and_hears_its_claim_first`
+- `test_a_hold_that_outlasts_every_claim_is_paged_urgent`
+- `test_pages_counts_the_real_pager_s_finished_sweeps`
 - `test_runtime_build_wires_the_predecessor_hold_into_the_gateway`
 - `test_the_lease_outlives_a_predecessor_s_claim_delay`
 - `test_serve_never_releases_the_lease_on_stop`
