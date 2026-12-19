@@ -1132,7 +1132,7 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | A9 | `test_a_pager_check_that_cannot_remove_the_old_pass_overwrites_it_with_a_failing_verdict` | an earlier pass that cannot be removed is left standing (`jobs.py`) | yes | yes |
 | PH | `test_a_restarted_gateway_takes_no_entry_until_it_has_claimed_and_raised_its_predecessor_s_page` | a restarted gateway takes entries before its predecessor's page is claimed (`gateway.py`) | yes | yes |
 | PH | `test_the_predecessor_hold_counts_only_other_instances_markers` | the gateway's own marker counts as a predecessor's (`runtime.py`) | yes | yes |
-| PH | `test_the_predecessor_hold_counts_only_other_instances_markers` | a marker that cannot be read is nobody's (`runtime.py`) | yes | NO |
+| PH | `test_the_predecessor_hold_counts_only_other_instances_markers` | a marker that cannot be read is nobody's (`runtime.py`) | yes | yes |
 | PH | `test_a_fault_reading_the_markers_holds_entries` | markers that cannot be read hold nothing (`gateway.py`) | yes | yes |
 | PH | `test_the_predecessor_hold_never_holds_an_exit_a_stop_or_a_flatten` | the hold also refuses exits and flattens (`gateway.py`) | yes | yes |
 | LP | `test_the_lease_outlives_a_predecessor_s_claim_delay` | a lease shorter than the predecessor's claim delay (`lease/lease.py`) | yes | yes |
