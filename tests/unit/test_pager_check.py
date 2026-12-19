@@ -496,8 +496,8 @@ def test_a_pager_check_that_cannot_remove_the_old_verdict_exits_1_without_probin
 def test_a_pager_check_that_cannot_remove_the_old_pass_overwrites_it_with_a_failing_verdict(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The morning's pass cannot be removed: it is replaced (temp file and rename) by a verdict that fails, so arming
-    never reads the old pass; nothing is probed and the job exits 1."""
+    """The morning's pass cannot be removed, but the folder allows a rename: it is replaced (temp file and rename)
+    by a verdict that fails, so arming reads a failure; nothing is probed and the job exits 1."""
     r = _unverified_rig(tmp_path)
     w = Wire()
     assert jobs.pager_check(r.data, lambda: w.alerts(r.data / "alerts"), now=r.clock) == jobs.OK
