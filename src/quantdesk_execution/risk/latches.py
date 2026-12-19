@@ -60,7 +60,6 @@ def durable_write(path: Path, text: str) -> None:
     _fsync_dir(path.parent)
 
 
-
 def durable_remove(path: Path) -> None:
     """Remove `path` (unlink is atomic) and fsync its folder: after this returns the removal survives a power cut.
     A file or folder already gone is removed; any other failure raises OSError."""
@@ -70,6 +69,7 @@ def durable_remove(path: Path) -> None:
         if not path.parent.is_dir():
             return
     _fsync_dir(path.parent)
+
 
 class Latches:
     def __init__(self, root: Path) -> None:
