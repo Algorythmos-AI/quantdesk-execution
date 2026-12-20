@@ -9,6 +9,7 @@ from __future__ import annotations
 import ast
 import datetime as dt
 import threading
+import time
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
@@ -18,6 +19,7 @@ import httpx
 import pytest
 import quantdesk_core.config as core_config
 from pydantic import SecretStr
+from quantdesk_core.clock import ET
 from quantdesk_core.config import Environment
 from quantdesk_core.errors import FailClosedError
 from quantdesk_core.ids import client_order_id
@@ -25,8 +27,8 @@ from quantdesk_core.ids import client_order_id
 from doubles.rig import Rig
 from quantdesk_execution import __main__ as cli
 from quantdesk_execution import jobs, runtime
-from quantdesk_execution.broker.alpaca import VERIFY_TRIES, VERIFY_WAIT_S, AlpacaBroker
-from quantdesk_execution.broker.base import AccountUnverified, BrokerRejected
+from quantdesk_execution.broker.alpaca import TIMEOUT, VERIFY_TRIES, VERIFY_WAIT_S, AlpacaBroker
+from quantdesk_execution.broker.base import AccountUnverified, BrokerRejected, TransportError
 from quantdesk_execution.config import Settings
 from quantdesk_execution.outbox.journal import Journal
 from quantdesk_execution.risk import guard
@@ -352,7 +354,7 @@ def _job(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, broker: Any) -> tuple[
     monkeypatch.setenv("QD_ACCOUNT_REF", "live-main")
     monkeypatch.setattr(runtime, "build", lambda *_a, **_k: (object(), broker, object(), pages))
 
-    def sweep(_gw: Any) -> int:
+    def sweep(_gw: Any, **_k: Any) -> int:
         swept.append("sweep")
         return jobs.OK
 
@@ -378,6 +380,63 @@ def test_b1_expiry_sweep_runs_once_verified(tmp_path: Path, monkeypatch: pytest.
     pages, swept = _job(monkeypatch, tmp_path, broker)
     assert cli.main(["expiry-sweep"]) == cli.OK
     assert swept == ["sweep"] and pages.paged == []
+
+
+def test_d032_the_sweeps_budget_counts_the_account_check(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """systemd's limit runs from the job's start, so the time the account check took comes off the sweep's budget:
+    two reads that time out, then 60 contracts on a hung broker, and DNE_SWEEP_FAILED still goes out with the reserve
+    in hand (#43's rule), never after the job was killed."""
+    r = Rig(tmp_path, now=dt.datetime.combine(dt.date(2026, 12, 4), dt.time(14, 55), tzinfo=ET))
+    for i in range(60):
+        r.b.pos[f"ABC261204C{10_000 + i * 500:08d}"] = [1, Decimal("2.00"), AssetClass.OPTION]
+    call = float(TIMEOUT.connect or 0) + float(TIMEOUT.read or 0)
+
+    def slow(contract: str) -> None:
+        r.clock.sleep(call)
+        raise TransportError("read timeout")
+
+    r.b.do_not_exercise = slow  # type: ignore[method-assign]
+
+    def verify() -> bool:
+        r.clock.sleep(2 * (call + VERIFY_WAIT_S))
+        return True
+
+    pages = Pages()
+    paged_at: list[float] = []
+    r.gw.page = lambda code: paged_at.append(r.clock().timestamp()) if code == "DNE_SWEEP_FAILED" else None
+    monkeypatch.setenv("QD_DATA", str(tmp_path))
+    monkeypatch.setenv("QD_ACCOUNT_REF", "live-main")
+    broker = SimpleNamespace(verify_account=verify, account_refused=())
+    monkeypatch.setattr(runtime, "build", lambda *_a, **_k: (r.gw, broker, object(), pages))
+    sweep = jobs.expiry_sweep
+
+    def now() -> float:
+        return r.clock().timestamp()
+
+    monkeypatch.setattr(jobs, "expiry_sweep", lambda gw, **k: sweep(gw, r.clock.sleep, now, **k))
+    monkeypatch.setattr(time, "monotonic", now)  # the job's own clock: main reads it before the account check
+    start = r.clock().timestamp()
+    assert cli.main(["expiry-sweep"]) == jobs.FAILED
+    assert len(paged_at) == 1 and paged_at[0] - start <= jobs.EXPIRY_SWEEP_TIMEOUT_S - jobs.dne_reserve_s() + call
+
+
+def test_d032_an_exit_refused_while_unverified_goes_out_on_a_re_post(tmp_path: Path) -> None:
+    """A bare position's exit refused because the account was not yet verified: the identical exit, which has the same
+    id all day, is tried again once it is, never refused from the cache for the session (#712)."""
+    r = Rig(tmp_path)
+    r.arm()
+    _, t = r.entered()
+    r.b.orders[t.stop_broker_id].status = "canceled"
+    r.b.account_verified = False
+    r.gw.poll()
+    doc = r.intent("exit", qty=10, limit=19.98, stop=None)
+    assert r.submit(doc).codes == ["ACCOUNT_UNVERIFIED"]
+    assert r.submit(doc).codes == ["ACCOUNT_UNVERIFIED"]  # still unverified: refused again, nothing sent
+    r.b.account_verified = True
+    r.fill_sells_when_sleeping("ABC")
+    assert r.submit(doc).status == "accepted"
+    r.gw.poll()
+    assert t.state == "closed"
 
 
 # ---- the journal is one account's; the ref has no default ----------------------------------------------------------

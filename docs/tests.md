@@ -1399,6 +1399,8 @@ in the `lease-db` CI job against Postgres 16 set up by quantdesk-infra's `compos
 - `test_d032_serve_with_a_verified_account_runs`
 - `test_b1_expiry_sweep_verifies_first`
 - `test_b1_expiry_sweep_runs_once_verified`
+- `test_d032_the_sweeps_budget_counts_the_account_check`
+- `test_d032_an_exit_refused_while_unverified_goes_out_on_a_re_post`
 - `test_d032_old_journal_ref_refused`
 - `test_d032_account_ref_required`
 - `test_b3_f5_options_level_must_equal_the_limit`

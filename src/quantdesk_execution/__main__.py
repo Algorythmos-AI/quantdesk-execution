@@ -181,12 +181,13 @@ def main(argv: list[str]) -> int:
     except FailClosedError as e:
         log("refused_to_start", codes=list(e.codes))
         return REFUSED
+    started = time.monotonic()  # the sweep's budget counts its account check too
     run: dict[str, Callable[[], int]] = {
         "arm-window-check": lambda: jobs.arm_window_check(gw),
         "eod-reconcile": lambda: jobs.eod_reconcile(gw, broker, settings.paths.data),
         "deliveries-read": lambda: jobs.deliveries_read(gw, broker, settings.paths.data),
         # QD-DEC-0005: the one job that sends (do-not-exercise) verifies the account first, or exits refused
-        "expiry-sweep": lambda: verify_to_send(broker, pages, log) or jobs.expiry_sweep(gw),
+        "expiry-sweep": lambda: verify_to_send(broker, pages, log) or jobs.expiry_sweep(gw, started=started),
         # read-only: the six margin fields, numbers only (canary step 1)
         "account-fields": lambda: jobs.account_fields(broker, print),
     }
