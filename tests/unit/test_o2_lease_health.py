@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from quantdesk_core.config import Environment
 
 from doubles.rig import Rig
 
@@ -126,7 +127,7 @@ def test_o2_a_held_page_is_only_logged_even_with_a_pager() -> None:
             return call
 
     lines: list[tuple[str, dict[str, Any]]] = []
-    pages = runtime.Pages(Recording(), lambda code: code, lambda e, **f: lines.append((e, f)))  # type: ignore[arg-type]
+    pages = runtime.Pages(Recording(), lambda code: code, lambda e, **f: lines.append((e, f)), Environment.LIVE)  # type: ignore[arg-type]
     pages.held("BROKER_RATE_LIMITED")
     assert calls == [] and lines == [("page_held", {"code": "BROKER_RATE_LIMITED"})]
 

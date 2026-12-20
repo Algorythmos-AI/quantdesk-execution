@@ -328,6 +328,7 @@ def expiry_sweep(
     sleep: Callable[[float], None] = time.sleep,
     monotonic: Callable[[], float] = time.monotonic,
     timeout_s: float = EXPIRY_SWEEP_TIMEOUT_S,
+    started: float | None = None,
 ) -> int:
     """11:55 and 14:55 NY (the backstop to the gateway's own sweep): on an expiry day, at or after the session's DNE
     time (close - 65 min: 14:55, or 11:55 on a 13:00 half day), do-not-exercise on every option still held that
@@ -336,8 +337,9 @@ def expiry_sweep(
 
     The job keeps a budget: its timeout less `dne_reserve_s()`. No retry starts, and no further instruction is sent,
     once the budget is spent; the contracts not yet instructed are logged and DNE_SWEEP_FAILED is paged, so the page
-    always goes out before the job is killed, however many contracts expire today."""
-    end = monotonic() + timeout_s - dne_reserve_s()
+    always goes out before the job is killed, however many contracts expire today. `started` is `monotonic`'s reading
+    from before the job's account check (QD-DEC-0005): the time that check took comes off the budget."""
+    end = (monotonic() if started is None else started) + timeout_s - dne_reserve_s()
     spent: list[bool] = []
 
     def in_time() -> bool:

@@ -21,9 +21,10 @@ from pydantic import SecretStr
 from quantdesk_core.clock import ET, Calendar
 from quantdesk_core.config import Environment
 
+from doubles.adapter import verified_adapter
 from doubles.rig import OCC, Rig, calendar
 from quantdesk_execution import jobs
-from quantdesk_execution.broker.alpaca import CALENDAR_TIMEOUT, TIMEOUT, AlpacaBroker
+from quantdesk_execution.broker.alpaca import CALENDAR_TIMEOUT, TIMEOUT
 from quantdesk_execution.broker.base import TransportError
 from quantdesk_execution.gateway import CALENDAR_RETRY_KEPT_S, CALENDAR_RETRY_NONE_S
 from quantdesk_execution.runtime import BrokerMarket
@@ -55,7 +56,7 @@ def without(day: dt.date, close: str | None = None) -> Calendar:
 # ---- 1: an empty answer, and the clock against a calendar with no session today -----------------------------------
 @pytest.mark.parametrize("body", [[], {}])
 def test_pcal1_an_empty_calendar_answer_is_a_failed_read(body: object) -> None:
-    b = AlpacaBroker(
+    b = verified_adapter(
         KEY, KEY, Environment.LIVE, transport=httpx.MockTransport(lambda _r: httpx.Response(200, json=body))
     )
     with pytest.raises(TransportError, match="BAD_CALENDAR"):
@@ -479,7 +480,7 @@ def test_pcal8_the_calendar_read_has_three_seconds_in_all_and_other_reads_keep_t
             return httpx.Response(200, json=[{"date": "2026-12-01", "open": "09:30", "close": "16:00"}])
         return httpx.Response(200, json=[])
 
-    b = AlpacaBroker(KEY, KEY, Environment.LIVE, transport=httpx.MockTransport(h))
+    b = verified_adapter(KEY, KEY, Environment.LIVE, transport=httpx.MockTransport(h))
     b.calendar(TUE, TUE)
     b.positions()
     cal, other = seen["/v2/calendar"], seen["/v2/positions"]
@@ -1106,6 +1107,6 @@ def test_pcal15_the_clock_read_has_the_calendar_s_three_seconds() -> None:
         ts = "2026-12-01T10:30:00-05:00"
         return httpx.Response(200, json={"timestamp": ts, "is_open": True, "next_open": ts, "next_close": ts})
 
-    b = AlpacaBroker(KEY, KEY, Environment.LIVE, transport=httpx.MockTransport(h))
+    b = verified_adapter(KEY, KEY, Environment.LIVE, transport=httpx.MockTransport(h))
     b.clock()
     assert (seen["/v2/clock"]["connect"], seen["/v2/clock"]["read"]) == (1.0, 2.0)

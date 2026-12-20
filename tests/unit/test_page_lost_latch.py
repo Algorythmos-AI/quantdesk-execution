@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 from quantdesk_core.alerts import PageLostError
 from quantdesk_core.clock import ET
+from quantdesk_core.config import Environment
 
 from doubles.rig import Rig
 from quantdesk_execution import runtime
@@ -106,13 +107,13 @@ def test_a_corrupt_page_lost_file_keeps_entries_off(tmp_path: Path, text: str) -
 
 def test_no_pager_means_no_entries_and_exits_still_run(tmp_path: Path) -> None:
     with pytest.raises(PagerUnavailable):  # runtime's Pages without a pager says so at every check
-        runtime.Pages(None, lambda code: code, lambda e, **f: None).check()
+        runtime.Pages(None, lambda code: code, lambda e, **f: None, Environment.LIVE).check()
     with pytest.raises(PagerUnavailable):
-        runtime.Pages(None, lambda code: code, lambda e, **f: None).check()
+        runtime.Pages(None, lambda code: code, lambda e, **f: None, Environment.LIVE).check()
     r = Rig(tmp_path)
     r.arm()
     # wired as runtime.build wires it: the check is always given, and without a pager it says PagerUnavailable
-    r.gw.pager_check = runtime.Pages(None, lambda code: code, lambda e, **f: None).check
+    r.gw.pager_check = runtime.Pages(None, lambda code: code, lambda e, **f: None, Environment.LIVE).check
     r.gw.poll()
     r.quotes.set("XYZ", "9.99", "10.01")
     res = r.submit(r.intent(symbol="XYZ", limit=10.0, stop=9.5, qty=3))

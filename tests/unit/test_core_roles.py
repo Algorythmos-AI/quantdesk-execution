@@ -28,10 +28,12 @@ import pytest
 from pydantic import SecretStr
 from quantdesk_core import alerts as core_alerts
 from quantdesk_core.alerts import Alerts, PageLostError, Pager
+from quantdesk_core.config import Environment
 from quantdesk_core.pushover import PushoverTarget
 from quantdesk_core.telegram import TelegramTarget
 
 import check_core_pin
+from doubles.fake_broker import ACCOUNT
 from doubles.rig import Rig
 from quantdesk_execution import __main__ as cli
 from quantdesk_execution import gateway, jobs, runtime
@@ -90,6 +92,11 @@ class Host:
         self.wire, self.clock, self.mp = wire, clock, monkeypatch
         self.built: list[tuple[Path, str | None]] = []
         self.pagers: list[Pager] = []
+        policy = self.data / "policy" / "accounts.json"  # QD-DEC-0005: build reads the owner's policy before its pager
+        policy.parent.mkdir()
+        policy.write_text(
+            json.dumps({"env": "live", "allow": {"live-main": ACCOUNT}, "deny": ["PA3VG00001"]}), encoding="utf-8"
+        )
 
         def from_secrets(root: Path, *a: Any, owner: str | None = None, **k: Any) -> Alerts:
             self.built.append((root, owner))
@@ -98,6 +105,7 @@ class Host:
         monkeypatch.setattr(Alerts, "from_secrets", staticmethod(from_secrets))
         monkeypatch.setattr(ExecutionSecrets, "load", staticmethod(lambda *a, **k: object()))
         monkeypatch.setenv("QD_DATA", str(self.data))
+        monkeypatch.setenv("QD_ACCOUNT_REF", "live-main")
         monkeypatch.setenv("QD_CONTROL", str(self.data))
 
     def pager(self, *, job: bool) -> Pager:
@@ -112,8 +120,15 @@ class Host:
         with self.mp.context() as m:
             m.setattr(runtime, "Pager", functools.partial(Pager, tick_s=0.01, flush_every_s=0.01))
             m.setattr(runtime, "Pages", pages)
+            m.setattr(runtime, "read_broker_keys", lambda _env: (SecretStr("k"), SecretStr("k")))
             with pytest.raises(_Built):
-                runtime.build(Settings.from_environ({"QD_DATA": str(self.data)}), {}, job=job)
+                runtime.build(
+                    Settings.from_environ(
+                        {"QD_DATA": str(self.data), "QD_CONTROL": str(self.data), "QD_ACCOUNT_REF": "live-main"}
+                    ),
+                    {},
+                    job=job,
+                )
         self.pagers.append(got[0])
         return got[0]
 
@@ -194,7 +209,7 @@ def test_no_alerts_in_src_is_built_without_a_role() -> None:
 def test_the_gateway_raises_its_own_lost_priority_5_page_at_60_s(host: Host, tmp_path: Path) -> None:
     """Both channels answer 503: the page is spooled on each, so only its 60 s marker (on core's clock) can tell the
     gateway it was never sent. The instance that raised it claims it at 60 s, not 120 s: PAGE_LOST, entries off."""
-    pages = runtime.Pages(host.pager(job=False), lambda c: c.lower(), lambda e, **f: None)
+    pages = runtime.Pages(host.pager(job=False), lambda c: c.lower(), lambda e, **f: None, Environment.LIVE)
     r = Rig(tmp_path)
     r.arm()
     r.gw.pager_check = pages.check
@@ -243,7 +258,7 @@ HOLD = "PREDECESSOR_PAGE_UNCLAIMED"
 def _successor(host: Host, tmp_path: Path) -> tuple[Rig, runtime.Pages]:
     """A gateway started after its predecessor died: armed, on the real core Pager runtime.build makes, its pager
     checks wired as runtime.build wires them."""
-    pages = runtime.Pages(host.pager(job=False), lambda c: c.lower(), lambda e, **f: None)
+    pages = runtime.Pages(host.pager(job=False), lambda c: c.lower(), lambda e, **f: None, Environment.LIVE)
     r = Rig(tmp_path)
     r.arm()
     r.gw.pager_check, r.gw.predecessor = pages.check, pages
@@ -326,7 +341,9 @@ def test_the_predecessor_hold_counts_only_other_instances_markers(host: Host, tm
     assert pages.unclaimed_foreign() == []
     (root / "spool" / ".p5" / "garbled.json").write_text("{", encoding="utf-8")
     assert pages.unclaimed_foreign() == ["garbled"]
-    assert runtime.Pages(None, lambda c: c, lambda e, **f: None).unclaimed_foreign() == []  # no pager: W3 holds
+    assert (
+        runtime.Pages(None, lambda c: c, lambda e, **f: None, Environment.LIVE).unclaimed_foreign() == []
+    )  # no pager: W3 holds
 
 
 class Predecessor:
@@ -458,11 +475,11 @@ def test_a_hold_that_outlasts_every_claim_is_paged_urgent(tmp_path: Path) -> Non
 
 def test_pages_counts_the_real_pager_s_finished_sweeps(host: Host) -> None:
     """The hook the hold ends on: core's watchdog still calls `Pager._sweep`, and Pages sees each finished one."""
-    pages = runtime.Pages(host.pager(job=False), lambda c: c, lambda e, **f: None)
+    pages = runtime.Pages(host.pager(job=False), lambda c: c, lambda e, **f: None, Environment.LIVE)
     seq = pages.sweep_seq()
     assert not pages.swept_since(pages.sweep_seq() + 1)
     assert _until(lambda: pages.swept_since(seq))
-    assert runtime.Pages(None, lambda c: c, lambda e, **f: None).swept_since(0) is False
+    assert runtime.Pages(None, lambda c: c, lambda e, **f: None, Environment.LIVE).swept_since(0) is False
 
 
 def test_a_fault_reading_the_markers_holds_entries(tmp_path: Path) -> None:
@@ -535,7 +552,7 @@ def test_a_job_s_lost_page_at_exit_exits_1_counted_once(
     host.wire.status = status
     pager = host.pager(job=True)
     seen: list[tuple[str, dict[str, Any]]] = []
-    pages = runtime.Pages(pager, lambda c: c.lower(), lambda e, **f: seen.append((e, f)))
+    pages = runtime.Pages(pager, lambda c: c.lower(), lambda e, **f: seen.append((e, f)), Environment.LIVE)
     assert _run_job(monkeypatch, pages) == jobs.FAILED
     assert pager.lost == 1  # one page, one loss: the Pager's close, its sweep and the last flush never add a second
     assert seen.count(("page_lost", {"code": "JOB_EXIT"})) == 1
@@ -550,7 +567,7 @@ def test_a_job_page_spooled_at_close_counts_lost_even_if_the_last_flush_sends_it
     it, yet the job still exits 1: a late page is a false alarm on the fail-closed side, and the exception is never
     swallowed. Under 0.3.0 this job exited 0."""
     pager = host.pager(job=True)
-    pages = runtime.Pages(pager, lambda c: c.lower(), lambda e, **f: None)
+    pages = runtime.Pages(pager, lambda c: c.lower(), lambda e, **f: None, Environment.LIVE)
     close = pager.close
 
     def close_then_recover(timeout_s: float = 15.0) -> None:

@@ -54,7 +54,7 @@ from quantdesk_core.ids import (
 from quantdesk_core.safety import AccountPolicy, ArmingError, ArmingRecord, DisarmReason, arming_violations
 
 from quantdesk_execution.broker import budget, statuses
-from quantdesk_execution.broker.base import Broker, TransportError
+from quantdesk_execution.broker.base import Broker, BrokerError, TransportError
 from quantdesk_execution.broker.budget import protective_floor
 from quantdesk_execution.broker.stream import TradeUpdate
 from quantdesk_execution.broker.ticks import to_tick
@@ -81,7 +81,15 @@ BROKER_OUTAGE_PAGE_S = 60.0
 REDUCING_KINDS: Final = frozenset({"exit", "flatten", "protect"})
 # refusals that pass by themselves: a re-post of a risk-reducing intent refused for one of these is run again
 RETRY_ON_REPOST: Final = frozenset(
-    {"BROKER_UNREADABLE", "EXIT_FAILED", "LEASE_STORE_UNREACHABLE", "LEASE_EXPIRED", "LEASE_NOT_HELD", "LEASE_MISSING"}
+    {
+        "ACCOUNT_UNVERIFIED",
+        "BROKER_UNREADABLE",
+        "EXIT_FAILED",
+        "LEASE_STORE_UNREACHABLE",
+        "LEASE_EXPIRED",
+        "LEASE_NOT_HELD",
+        "LEASE_MISSING",
+    }
 )
 
 LOCK_BUDGET_S = 5.0  # a poll or an intent never holds the gateway lock across broker calls for longer (re-review B f)
@@ -288,6 +296,9 @@ class Gateway:
     ) -> None:
         self.b, self.oms, self.j, self.lease, self.quotes, self.market = broker, oms, journal, lease, quotes, market
         self.policy, self.account_ref, self.engines = policy, account_ref, engines
+        # D-032: the environment is the owner's policy's. It is only handed to core (arming, the guard's F checks) and
+        # written in the snapshot; nothing here compares it
+        self.env: Environment = policy.env
         self.data_dir, self.arm_source, self.latches, self.page, self.now = data_dir, arm_source, latches, page, now
         self._unprotected: dict[str, int] = {}  # trade id -> fresh polls in a row with no resting stop
         self.report_disarm, self.arrival = report_disarm, arrival
@@ -418,6 +429,8 @@ class Gateway:
             self.entries_off.add("PAGER_UNAVAILABLE")
         self._pages_ok(check=False)  # a restart shows a loss kept from earlier today before its first poll
         self._started_open = bool(oms.active())  # a start that finds trades open is paged at the first poll
+        if not broker.account_verified:  # QD-DEC-0005: no entry before this process has verified its account
+            self.entries_off.add("ACCOUNT_UNVERIFIED")  # paged by the poll (`_account_gate`), never by a job
 
     # ---- start ---------------------------------------------------------------------------------------------------
     def _replay(self) -> None:
@@ -873,11 +886,13 @@ class Gateway:
             own.append("RECONCILE_UNCLEAN")
         if any(c not in self.pager_channels for c in PAGER_CHANNELS):  # R1: this process's own pager lacks one
             own.append("PAGER_UNVERIFIED")
+        if not self.b.account_verified:  # QD-DEC-0005: this process has not yet verified the account
+            own.append("ACCOUNT_UNVERIFIED")
         if not self._calendar_fresh():
             own.append("CALENDAR_STALE")
         common = self.common_arm_codes(account, calendar_covered=self._calendar_ok())
         late = [c for c in common if c in ARM_CODES_LAST]  # the order the refusals were always listed in
-        codes = arming_violations(rec, self.now(), account.account_number, Environment.LIVE, self.policy)
+        codes = arming_violations(rec, self.now(), account.account_number, self.env, self.policy)
         return list(dict.fromkeys([*codes, *(c for c in common if c not in late), *own, *late]))
 
     def _size_floor(self, rec: ArmingRecord) -> None:
@@ -1203,7 +1218,7 @@ class Gateway:
             account = self.b.account()
             open_orders = self.b.open_orders()
             positions = {p.symbol: p for p in self.b.positions()}
-        except TransportError:
+        except BrokerError:  # unreachable, or refused (a 401/403 key): no view, and the poll goes on (QD-DEC-0005)
             return None
         clock = None
         if self._clock_at is None or not 0 <= self.monotonic() - self._clock_at < CLOCK_EVERY_S:
@@ -1228,6 +1243,16 @@ class Gateway:
         self.last_view, self._view_at = self.now(), self.monotonic()
         self.last_account = account
         return account
+
+    def _account_gate(self) -> None:
+        """QD-DEC-0005: until this process has read the broker's account and the owner's policy found it to be its
+        one account, entries are off and the condition is paged (resolved at the first poll after it passes). Every
+        send is refused meanwhile by the sender and the adapter; a refused account ends the process (`__main__`)."""
+        if self.b.account_verified:
+            self.entries_off.discard("ACCOUNT_UNVERIFIED")
+            return
+        self.entries_off.add("ACCOUNT_UNVERIFIED")
+        self._condition("ACCOUNT_UNVERIFIED")
 
     def view_fresh(self) -> bool:
         return self._within(self._view_at, STALE_VIEW_S)
@@ -1276,6 +1301,7 @@ class Gateway:
             self.market_halt = self.market.market_halt()
             self._entitlement()
             account = self._view()
+            self._account_gate()
             outage = getattr(self.b, "outage_s", None)
             if outage is not None and outage() > BROKER_OUTAGE_PAGE_S:
                 self._condition("BROKER_UNREACHABLE")  # one page when an outage passes 60 s (stack-run D5)
@@ -2045,7 +2071,7 @@ class Gateway:
                 *([] if self.arm_source_ok else ["ARM_SOURCE_UNREACHABLE"]),
             ],
             account=account,
-            env=Environment.LIVE,
+            env=self.env,
             policy=self.policy,
             kill=self.kill.reading(intent["engine"], self.market_halt),
             latches=[
@@ -2436,7 +2462,7 @@ class Gateway:
         )
 
     def snapshot_doc(self) -> dict[str, Any]:
-        """snapshot@1 for the console: numbers and codes only. A delivery goes out by id, never by symbol."""
+        """snapshot@2 for the console: numbers and codes only. A delivery goes out by id, never by symbol."""
         engines = []
         for e in self.engines:
             st = self.engine_state(e)
@@ -2496,7 +2522,8 @@ class Gateway:
             )
         kill = max((x["kill_state"] for x in engines), default=0)
         return {
-            "schema": "quantdesk/snapshot@1",
+            "schema": "quantdesk/snapshot@2",
+            "env": self.env.value,
             "as_of": to_utc_iso(self.now()),
             "account_ref": self.account_ref,
             "armed": self.armed(),
@@ -2509,7 +2536,7 @@ class Gateway:
         }
 
     def slo(self, engine: str) -> dict[str, float | None]:
-        """The four SLO numbers the console shows for one engine (snapshot@1 `slo`). Each is null until there is
+        """The four SLO numbers the console shows for one engine (snapshot@2 `slo`). Each is null until there is
         something to measure, and every number is clamped into the contract's range [0, 1e9]:
 
             order_ack_p95_ms  95th percentile, over today's legs of the engine, of sent -> the broker's first answer
