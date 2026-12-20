@@ -127,7 +127,12 @@ def entry(ask: EntryAsk, ctx: EntryContext, lim: Limits) -> Decision:
     codes += [f"DISARMED_{c}"[:32] for c in ctx.disarmed_codes]
     if not ctx.kill.entries_allowed:
         codes.append("KILL_UNREADABLE" if ctx.kill.unreadable else f"KILL_{int(ctx.kill.state or 1)}")
-    codes += ["LATCH_" + x.split(":")[0].upper() for x in ctx.latches]
+    # a latch file that cannot be read holds entries as a latch would, but it is a fault, not a loss: its own code
+    for code in (
+        "LATCH_UNREADABLE" if x.endswith(":unreadable") else "LATCH_" + x.split(":")[0].upper() for x in ctx.latches
+    ):
+        if code not in codes:
+            codes.append(code)
     for ok, code in (
         (ctx.lease_ok, "LEASE_NOT_HELD"),
         (ctx.reconcile_clean, "RECONCILE_UNCLEAN"),

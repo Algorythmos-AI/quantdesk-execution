@@ -70,6 +70,18 @@ openings, 14:45 flat on contracts expiring today).
 - [ ] The go-live checklist (quantdesk-infra `docs/runbooks/go-live-checklist.md`) is complete, apart from "first stop
       seen resting at the broker", which this canary provides.
 - [ ] Options Level 2 is confirmed on the live account.
+- [ ] **`position_intent` precondition (R37), before any arming.** This execution sends every option sell, the
+      protective stop included, with `position_intent` `sell_to_close` (docs/alpaca-facts.md fact 22). Stage 1 of
+      P4 experiment 1 (the owner's own runbook for it), read from its `summary.json`, must show both: its protective
+      stop, sent `sell_to_close`, rested; and `second_stop_probe.with_sell_to_close.outcome` is `refused` with
+      `about_qty: true`. Otherwise:
+      - the Stage 1 stop sent `sell_to_close` was **refused**: Alpaca does not take the intent on a close, so this
+        execution could not rest a stop. **Roll execution back** to a release without `position_intent` (release
+        #37, `main` 77f2baa, or earlier) with `qd-deploy`, disarmed, before any arming;
+      - the probe is `accepted`: Alpaca took a second sell-stop beyond the quantity held even as a close, so it does
+        not guard against a double stop. Do not arm; the owner decides (release #37's condition is not met);
+      - the probe is missing, `skipped`, `unknown` or `error`, or `refused` without `about_qty: true`: not answered.
+        Run Stage 1 again; do not arm.
 - [ ] `accounts.json` allows the live account and denies every other account (P5, owner).
 - [ ] The api's arming ceilings in `api.json` are set (they are **0** on the host today) to at least the canary values
       of step 2, and no higher than the owner means them to be. A ceiling of 0 refuses any figure above 0, but an arming
@@ -143,14 +155,15 @@ together.
 
 **Read:** the result line says "Armed and audited" with an audit entry number; the Live page shows armed, with the
 expiry time and the budgets. That is the api's record. Execution then runs its own checks (account facts, journal,
-reconcile block, lease, calendar, latches): within about a minute (execution publishes its snapshot every 60 s) the
+reconcile block, lease, calendar, latches; `CALENDAR_STALE` when its calendar was not fetched today: wait for
+the `CALENDAR_REFETCH_FAILED` page to resolve, it re-tries each minute, then the same arming goes through): within about a minute (execution publishes its snapshot every 60 s) the
 Options Clone card must show armed too; until then the arm tile may read "In dispute". An `ARM_REFUSED` page means
 execution refused the arming although the api recorded it. The page carries no reasons: run the readiness check by
 hand, `sudo systemctl start qd-execution-arm-window-check.service`, then
 `journalctl -u qd-execution-arm-window-check --since "-2 min"` (its `arm_window_check` line lists the codes; a
 non-empty list exits non-zero and sends one more URGENT page). That check applies the arming's own shared list
 (account, journal, reconcile block, contracts, calendar, latches: `docs/engine-api.md`, one refusal list), plus
-serve's reconcile and calendar as serve reports them and whether serve is running and holds the lease; not the
+serve's reconcile, calendar and calendar age (`CALENDAR_STALE`) as serve reports them and whether serve is running and holds the lease; not the
 arming's own figures: if it lists nothing, the refusal is about the figures (the size floor, the ceilings). Disarm, and do not go on. Refused: the codes on the result line say why (a ceiling, a kill in force, an unexpired
 arming). Nothing changed; fix and repeat, or stop.
 
@@ -185,6 +198,8 @@ Then, within **60 seconds of the fill**, in this order:
    and every 60 s besides): the position shows quantity 1 and the **protected at broker** badge (true only when a resting stop for the whole quantity was in the
    broker's open orders on the last poll).
 3. The order list shows the protective leg (client order id ending `-p0`) with broker status `new` or `accepted`.
+
+**Release #37's condition, read here.** Every option order the gateway sends says whether it opens or closes (`position_intent`, docs/alpaca-facts.md fact 22): the entry `buy_to_open`, the stop, every exit and every flatten sell `sell_to_close`. What the code guarantees: a second sell-stop beyond `qty_available` can only go out as a close, never as a naked short opening. What it does not show, and this canary is the first live chance to see: that Alpaca refuses such a sell (an intent mismatch or insufficient quantity) rather than accepting it. If the app ever shows two working sell orders on the contract at once beyond the quantity held, or any short option position: **abort** (kill 3), and write it into the record.
 
 No stop in the app at 60 seconds: **abort**. (Left alone, the gateway would rest it again on a later poll, and the
 clone closes the position itself when the gateway's engine state has reported it unprotected for 60 seconds; but
@@ -250,7 +265,7 @@ sudo qd-status    # no kill in force
 
 Write into the P5 record (quantdesk-infra, owner): the date; the times of arm, fill, stop seen, kill, flat, disarm;
 seconds from fill to stop; seconds from kill to flat and how many collared sells it took; the reconcile exit code (now
-and at 16:45); the six step-1 fields; any refusal code and any page received. No account number, key, host detail or
+and at 16:45); the six step-1 fields; any refusal code and any page received; whether more than one sell order on the contract was ever working at once. No account number, key, host detail or
 price goes into a page, an issue or a log.
 
 The canary passes when every step read as written and the record is complete. Only then does the first real session
