@@ -81,7 +81,15 @@ BROKER_OUTAGE_PAGE_S = 60.0
 REDUCING_KINDS: Final = frozenset({"exit", "flatten", "protect"})
 # refusals that pass by themselves: a re-post of a risk-reducing intent refused for one of these is run again
 RETRY_ON_REPOST: Final = frozenset(
-    {"BROKER_UNREADABLE", "EXIT_FAILED", "LEASE_STORE_UNREACHABLE", "LEASE_EXPIRED", "LEASE_NOT_HELD", "LEASE_MISSING"}
+    {
+        "ACCOUNT_UNVERIFIED",
+        "BROKER_UNREADABLE",
+        "EXIT_FAILED",
+        "LEASE_STORE_UNREACHABLE",
+        "LEASE_EXPIRED",
+        "LEASE_NOT_HELD",
+        "LEASE_MISSING",
+    }
 )
 
 LOCK_BUDGET_S = 5.0  # a poll or an intent never holds the gateway lock across broker calls for longer (re-review B f)

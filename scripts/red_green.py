@@ -10435,9 +10435,23 @@ BREAKS += [
         "__main__.py",
         "the expiry sweep sends without verifying",
         (
-            '"expiry-sweep": lambda: verify_to_send(broker, pages, log) or jobs.expiry_sweep(gw),',
-            '"expiry-sweep": lambda: jobs.expiry_sweep(gw),',
+            '"expiry-sweep": lambda: verify_to_send(broker, pages, log) or jobs.expiry_sweep(gw, started=started),',
+            '"expiry-sweep": lambda: jobs.expiry_sweep(gw, started=started),',
         ),
+    ),
+    b(
+        "D032",
+        f"{G}::test_d032_the_sweeps_budget_counts_the_account_check",
+        "__main__.py",
+        "the sweep's budget starts after the account check",
+        ("jobs.expiry_sweep(gw, started=started)", "jobs.expiry_sweep(gw)"),
+    ),
+    b(
+        "D032",
+        f"{G}::test_d032_an_exit_refused_while_unverified_goes_out_on_a_re_post",
+        "gateway.py",
+        "an exit refused while unverified is refused for the session",
+        ('        "ACCOUNT_UNVERIFIED",\n        "BROKER_UNREADABLE",\n', '        "BROKER_UNREADABLE",\n'),
     ),
     b(
         "D032",
