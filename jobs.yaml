@@ -20,7 +20,7 @@ jobs:
     memory_max: 256M
     description: "Would an arming be accepted now: journal chain, reconcile block, lease, contracts, calendar"
   - name: expiry-sweep
-    calendar: "Mon..Fri 11:55,14:55"
+    calendar: "Mon..Fri 11,14:55"
     project: execution
     service: job
     args: ["expiry-sweep"]

@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import datetime as dt
 import re
+import shutil
+import subprocess
 from decimal import Decimal
 from pathlib import Path
 
@@ -74,3 +76,39 @@ def test_expiry_sweep_pages_before_its_timeout_however_many_contracts_expire(tmp
     left = [f for e, f in r.logs if e == "dne_sweep_failed"]
     assert left and set(left[-1]["contracts"]) == set(contracts)  # none could be instructed: all named
     assert left[-1]["out_of_time"] is True
+
+
+WHOLE_TIMES_LISTED = re.compile(r"\d:\d\d,\d")
+
+
+def _calendar(job: str) -> str:
+    text = (ROOT / "jobs.yaml").read_text(encoding="utf-8")
+    block = re.search(rf"- name: {re.escape(job)}\n((?:    .*\n)+)", text)
+    assert block is not None, job
+    m = re.search(r'^    calendar: "([^"]+)"$', block.group(1), re.M)
+    assert m is not None, job
+    return m.group(1)
+
+
+def test_no_job_calendar_lists_whole_times_with_a_comma() -> None:
+    """systemd reads `11:55,14:55` as hour 11, minute 55 or 14, second 55: 11:14:55 and 11:55:55, never 14:55. The
+    host ran the expiry-sweep so on 20 Dec. A list goes in one field: `11,14:55`."""
+    text = (ROOT / "jobs.yaml").read_text(encoding="utf-8")
+    cals = re.findall(r'^    calendar: "([^"]+)"$', text, re.M)
+    assert cals and not [c for c in cals if WHOLE_TIMES_LISTED.search(c)]
+
+
+def test_the_expiry_sweep_runs_at_11_55_and_14_55_new_york() -> None:
+    assert _calendar("expiry-sweep") == "Mon..Fri 11,14:55"
+    exe = shutil.which("systemd-analyze")
+    if exe is None:
+        pytest.skip("systemd-analyze is not on this machine; the text check above still holds")
+    out = subprocess.run(
+        [exe, "calendar", "--iterations=4", "Mon..Fri 11,14:55 America/New_York"],
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=True,
+    ).stdout
+    times = {m for m in re.findall(r"\b(\d\d:\d\d:\d\d) E[SD]T\b", out)}
+    assert times == {"11:55:00", "14:55:00"}, out
