@@ -260,6 +260,7 @@ def test_the_scheduled_jobs_are_read_only_they_send_and_cancel_nothing(tmp_path:
     lines = len(r.journal.records())
     placed, statuses_before = list(r.b.placed), {o.id: o.status for o in r.b.orders.values()}
     serve = r.gw
+    jobs.write_health(serve, r.data / "health.json", "1.0.0")  # what serve's loop writes after every poll
     r.build(job=True)  # a second process on the same disk: `docker compose run --rm job ...`
     assert jobs.arm_window_check(r.gw) == jobs.OK  # serve holds the lease and every check passes
     assert jobs.readiness_codes(r.gw) == []

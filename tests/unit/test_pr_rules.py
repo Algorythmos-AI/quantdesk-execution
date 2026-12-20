@@ -113,7 +113,8 @@ def test_pr717_a_broken_journal_chain_refuses_arming(tmp_path: Path) -> None:
     r.entered()
     p = r.journal.path
     lines = p.read_bytes().splitlines(keepends=True)
-    lines[1] = lines[1].replace(b'"gap_hunter"', b'"gap_huntex"', 1)
+    i = next(n for n, x in enumerate(lines) if n and b'"gap_hunter"' in x)  # line 1 may be serve's lease record
+    lines[i] = lines[i].replace(b'"gap_hunter"', b'"gap_huntex"', 1)
     p.write_bytes(b"".join(lines))
     assert ledger.verify_chain(p)
     rec = r.gw.arming

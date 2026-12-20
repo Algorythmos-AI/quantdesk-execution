@@ -18,7 +18,13 @@ from quantdesk_core.kill import KillFiles, KillState
 from quantdesk_core.safety import AccountPolicy
 
 from doubles.fake_broker import ACCOUNT, FakeBroker
-from quantdesk_execution.gateway import Gateway
+from quantdesk_execution.gateway import (
+    PAGER_CHANNELS,
+    PAGER_CHECK_FILE,
+    PAGER_CHECK_SCHEMA,
+    Gateway,
+    pager_check_passed,
+)
 from quantdesk_execution.lease.lease import Held, Lease
 from quantdesk_execution.oms.manager import OMS, OmsConfig
 from quantdesk_execution.oms.sender import Sender
@@ -181,9 +187,19 @@ class Rig:
         self.engines = engines
         self.cfg = cfg or OmsConfig(sell_timeout_s=2.0, poll_s=0.5, h1_timer_s=10.0)
         self.limits = limits
+        # W1: a holder id is unique per process in production (`holder_id`); serve keeps one across `restart` here,
+        # and every scheduled job gets its own, so nothing can pass by comparing a job's holder with serve's
+        self.holder = "execution.serve"
+        self.jobs_built = 0
         self.contracts_ok = True
         self.init_journal = True
+        self.no_pager = False  # build a gateway with no pager at all (W3)
+        self.predecessor: Any = None  # runtime.Pages as the predecessor hold reads it (None: none wired)
+        self.pager_channels: tuple[str, ...] = PAGER_CHANNELS  # the channels the gateway's own pager was built with
+        self.pager_verified = True  # A9: `arm()` writes a passing 09:05 pager check for the clock's day first
+        self.logs: list[tuple[str, dict[str, Any]]] = []
         self.build()
+        self.verify_pager()
 
     def page(self, code: str) -> None:
         self.pages.append(code)
@@ -197,7 +213,10 @@ class Rig:
             Journal.create(jp, "live-main", self.clock())  # what `python -m quantdesk_execution init` does
         self.journal = Journal(jp, read_only=job)
         self.outbox = Outbox(self.journal, "live-main", self.clock)
-        self.lease = Lease(self.lease_store, "live-main", "execution", monotonic=lambda: self.clock().timestamp())
+        if job:
+            self.jobs_built += 1
+        holder = f"execution.job{self.jobs_built}" if job else self.holder
+        self.lease = Lease(self.lease_store, "live-main", holder, monotonic=lambda: self.clock().timestamp())
         if job:
             self.lease.acquire = lambda: False  # type: ignore[method-assign]  # a job never takes the lease
         self.sender = Sender(
@@ -234,7 +253,31 @@ class Rig:
             controls=lambda: list(self.close_requests),
             arrival=self._arrival,
             monotonic=lambda: self.clock().timestamp(),
+            pager_check=None if self.no_pager else self._pager_ok,
+            predecessor=self.predecessor,
+            pager_channels=self.pager_channels,
+            log=self._log,
         )
+
+    def verify_pager(self, at: dt.datetime | None = None, **channels: str) -> None:
+        """A9: write what the 09:05 pager check writes, by default a pass (both channels accepted) taken now. Nothing
+        when `pager_verified` is False."""
+        if not self.pager_verified:
+            return
+        t = (at or self.clock()).astimezone(dt.UTC)
+        doc = {
+            "schema": PAGER_CHECK_SCHEMA,
+            "ny_date": t.astimezone(ET).date().isoformat(),
+            "ts": t.isoformat(),
+            "channels": {c: "accepted" for c in PAGER_CHANNELS} | channels,
+        }
+        (self.data / PAGER_CHECK_FILE).write_text(json.dumps(doc), encoding="utf-8")
+
+    def _pager_ok(self) -> None:
+        """A pager whose check finds nothing lost (tests replace `gw.pager_check` to lose a page)."""
+
+    def _log(self, event: str, **fields: Any) -> None:
+        self.logs.append((event, fields))
 
     def _arm_source(self) -> dict[str, Any] | None:
         if self.arm_down:
@@ -278,6 +321,11 @@ class Rig:
         return min(ny + dt.timedelta(hours=6), ny.replace(hour=16, minute=30, second=0, microsecond=0))
 
     def arm(self, **over: Any) -> None:
+        if (
+            self.pager_verified
+            and pager_check_passed(self.data, self.clock().astimezone(ET).date(), self.clock()) is None
+        ):
+            self.verify_pager()
         for e in self.engines:
             self.gw.heartbeat(e)
         self.gw.poll()  # reconcile once so the arming's reconcile check has a view

@@ -674,7 +674,7 @@ def test_l1_serve_starts_the_loop_with_its_own_wait_and_the_poll_writes_health(
     )
     published = threading.Event()
     monkeypatch.setenv("QD_DATA", str(tmp_path))
-    monkeypatch.setattr(runtime, "build", lambda *_a, **_k: (gw, None, secrets))
+    monkeypatch.setattr(runtime, "build", lambda *_a, **_k: (gw, None, secrets, None))
     monkeypatch.setattr(stream, "TradeUpdatesStream", lambda *_a, **_k: SimpleNamespace(run=lambda _stop: None))
     monkeypatch.setattr(http_api.EngineKeys, "parse", lambda _s: None)
     monkeypatch.setattr(

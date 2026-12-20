@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import datetime as dt
 import itertools
+import json
 import threading
 import time
 from pathlib import Path
@@ -16,16 +17,17 @@ import httpx
 import pytest
 from pydantic import SecretStr
 from quantdesk_core import ledger
-from quantdesk_core.alerts import PageLostError, Pager
+from quantdesk_core.alerts import Alerts, Pager
 from quantdesk_core.ids import canonical_json
 from quantdesk_core.publish import KEY_HEADER, SIG_HEADER, TS_HEADER, sign
+from quantdesk_core.telegram import TelegramTarget
 
 from doubles.rig import Rig
 from quantdesk_execution import __main__ as cli
 from quantdesk_execution import jobs, runtime
 from quantdesk_execution.api_client import ApiClient, EventsAnswer
 from quantdesk_execution.broker.stream import TradeUpdate
-from quantdesk_execution.gateway import FEED_PAGES, page_priority
+from quantdesk_execution.gateway import FEED_PAGES, PagerUnavailable, page_priority
 from quantdesk_execution.outbox import journal as journal_mod
 
 
@@ -118,6 +120,61 @@ def _started(r: Rig, api: Api, stop: threading.Event, log: Any = None) -> tuple[
     """The serve loop's own publisher (`jobs.event_publisher`, its real waits), its watching thread started."""
     pub = jobs.event_publisher(r.gw, api, "t", *(() if log is None else (log,)))
     return pub, _start(pub, stop)
+
+
+class Steps(threading.Event):
+    """A stop the test drives: every wait of the watching thread with a time in it parks there until `advance` lets
+    it go, so the publisher's looks, debounces and publishes happen in the order the test sets, not the clock's.
+    A wait of no time (a drain's spacing here) returns at once. `set` ends the thread as a stop would."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._cv = threading.Condition()
+        self.parked = 0  # waits the thread has entered
+        self.let_go = 0  # waits the test has released
+
+    def wait(self, timeout: float | None = None) -> bool:
+        if timeout is not None and timeout <= 0:
+            return self.is_set()
+        with self._cv:
+            self.parked += 1
+            mine = self.parked
+            self._cv.notify_all()
+            if not self._cv.wait_for(lambda: self.let_go >= mine or self.is_set(), 10):
+                super().set()  # a test that stopped driving: the thread ends rather than run on its own
+            return self.is_set()
+
+    def set(self) -> None:
+        with self._cv:
+            super().set()
+            self._cv.notify_all()
+
+    def parked_now(self) -> bool:
+        with self._cv:
+            return self.parked > self.let_go
+
+    def advance(self, n: int = 1) -> None:
+        """Let the parked wait go, and return once the thread is parked at its next one; `n` times."""
+        for _ in range(n):
+            with self._cv:
+                assert self._cv.wait_for(lambda: self.parked > self.let_go, 10), "the thread never parked"
+                self.let_go += 1
+                self._cv.notify_all()
+                assert self._cv.wait_for(lambda: self.parked > self.let_go, 10), "the thread never parked again"
+
+    def release(self) -> None:
+        """Let the parked wait go without waiting for the next (the thread is about to block elsewhere)."""
+        with self._cv:
+            assert self._cv.wait_for(lambda: self.parked > self.let_go, 10), "the thread never parked"
+            self.let_go += 1
+            self._cv.notify_all()
+
+
+@pytest.fixture
+def steps() -> Any:
+    s = Steps()
+    yield s
+    s.set()
 
 
 @pytest.fixture
@@ -262,52 +319,67 @@ def test_o2_no_send_and_no_journal_read_happens_under_the_gateway_lock(
     assert built == [("snapshot_doc", False), ("health_doc", False)]  # those two are built with the lock held
 
 
-def test_o2_a_hung_api_never_delays_a_submit_or_a_poll_and_holds_one_thread(
-    tmp_path: Path, stop: threading.Event
-) -> None:
+def test_o2_a_hung_api_never_delays_a_submit_or_a_poll_and_holds_one_thread(tmp_path: Path, steps: Steps) -> None:
+    """The watching thread is stepped (`Steps`) and the api hangs until the test lets it answer: an entry, a fill and
+    twenty polls all finish while its first send is still hung, which they could not if any of them waited on it."""
     r = Rig(tmp_path)
     r.arm()
     r.gw.poll()
     api = Api()
     api.hang.set()
-    pub, _ = _fast(r, api, stop)
+    pub, thread = _fast(r, api, steps)
     threads = threading.active_count()
-    r.entered(fill=False)  # the event: the publisher picks it up and hangs in its first send
+    r.entered(fill=False)  # the event
+    steps.release()  # the thread's first look finds it, publishes and hangs in its first send
     _until(api.entered.is_set)
-    t0 = time.monotonic()
     doc, tr = r.entered(fill=False, symbol="XYZ")  # a second entry is checked, sent and answered meanwhile
     r.b.fill(tr.entry_cid, "20.00")
     for _ in range(20):
         r.clock.sleep(2)
         r.gw.poll()
-    assert time.monotonic() - t0 < 1.0  # none of it waited on the api (each of its sends hangs for 3 s)
+    assert api.sent == [] and not api.release.is_set()  # all of the above ran with that send still hung
     assert r.trade(doc).state == "open" and _lock_is_free(r.gw)
-    assert pub.publish_now() is False  # the 60 s tick finds one in flight and returns at once
-    assert pub.published == 0 and api.sent == [] and threading.active_count() == threads  # nothing piles up
+    tick: list[bool] = []
+    ticker = threading.Thread(target=lambda: tick.append(pub.publish_now()))
+    ticker.start()
+    ticker.join(5)  # it never waits: 5 s only bounds a broken publisher, whose tick would sit behind the hung send
+    assert not ticker.is_alive() and tick == [False]  # the 60 s tick finds one in flight and returns at once
+    assert api.sent == [] and pub.published == 0  # still hung throughout
+    assert threading.active_count() == threads  # nothing piles up
     api.hang.clear()
     api.release.set()
-    _until(lambda: r.gw.new_order_events() == [])  # once the api answers, every event goes out
-    time.sleep(0.3)
-    assert 2 <= pub.published <= 3 and len(set(map(str, api.events()))) >= 4
+    _until(steps.parked_now)  # the hung publish ends; the thread waits out its debounce
+    assert pub.published == 1
+    steps.advance(2)  # the debounce, then a look: the journal grew during that publish, so one more publish
+    assert pub.published == 2 and r.gw.new_order_events() == []  # every event has gone out
+    steps.advance(16)  # eight more looks with nothing new: no further publish
+    assert pub.published == 2 and len(set(map(str, api.events()))) >= 4
     seqs = [e["seq"] for d, body in api.sent if d == "order_events" for e in body]
     assert len(seqs) == len(set(seqs))  # and each once
+    steps.set()
+    thread.join(5)
+    assert not thread.is_alive()
 
 
-def test_o2_a_failed_publish_is_not_retried_in_a_loop(tmp_path: Path, stop: threading.Event) -> None:
+def test_o2_a_failed_publish_is_not_retried_in_a_loop(tmp_path: Path, steps: Steps) -> None:
+    """Stepped (`Steps`): one look finds the entry and publishes, the api refuses, and eight more looks with nothing
+    new publish nothing; the events wait for the next event or tick."""
     r = Rig(tmp_path)
     r.arm()
     r.gw.poll()
     api = Api()
     api.ok = False  # the api refuses every send
-    pub, _ = _fast(r, api, stop)
-    r.entered(fill=False)
-    _until(lambda: pub.published >= 1)
-    time.sleep(0.2)
-    tries = pub.published  # one, or two when the first began while the entry was still writing its records
-    time.sleep(0.4)  # eight debounce windows with nothing new
-    assert pub.published == tries <= 2 and r.gw.new_order_events()  # the events wait for the next event or tick
+    pub, thread = _fast(r, api, steps)
+    r.entered(fill=False)  # written whole before the thread's first look
+    steps.advance()  # that look: one publish, refused; the thread is now in its debounce
+    assert pub.published == 1 and pub.failed == 1
+    steps.advance(16)  # the debounce, then eight looks and their waits with nothing new
+    assert pub.published == 1 and r.gw.new_order_events()
     api.ok = True
     assert pub.publish_now() is True and r.gw.new_order_events() == []
+    steps.set()
+    thread.join(5)
+    assert not thread.is_alive()
 
 
 def test_o2_an_order_step_while_the_journal_is_down_still_triggers_a_publish(
@@ -380,6 +452,7 @@ def test_o2_the_serve_loop_s_first_tick_starts_the_watcher_and_an_event_is_publi
 ) -> None:
     """Through `serve_loop` and `minute_tick`, as `main` wires them: the loop's clock never reaches a second tick."""
     r = Rig(tmp_path)
+    r.gw.pager_check = lambda: None  # a pager, as runtime.build wires one (none at all fails the ping, B1)
     r.arm()
     api, hc = Api(), _Ping()
     pub = jobs.event_publisher(r.gw, api, "t")
@@ -1333,28 +1406,27 @@ def test_o2_a_busy_gateway_lock_is_logged_when_it_becomes_busy_and_when_it_clear
 
 
 # ---- a lost page is never swallowed by the page fired after it ---------------------------------------------------
-class _LosingAlerts:
-    """core's Alerts, as a Pager uses it: a priority-5 page can be neither sent nor spooled; others go through."""
+TG_TOKEN = "4242:test-token-for-tests-only_x"  # a test value with the shape of a Bot API token
 
-    def __init__(self) -> None:
-        self.fired: list[tuple[str, int]] = []
 
-    def fire(self, key: str, title: str, message: str, priority: int) -> bool:
-        self.fired.append((message, priority))
-        if priority == 5:
-            raise PageLostError
-        return True
+def _losing_alerts(root: Path) -> Alerts:
+    """core's real Alerts on Telegram alone, over a mock wire that refuses (401, never spooled) the priority-5 page
+    `execution: stop_missing` and takes every other page: that page is lost, the others go through."""
 
-    def resolve(self, key: str, title: str, message: str) -> bool:
-        return True
+    def wire(req: httpx.Request) -> httpx.Response:
+        text = str(json.loads(req.content).get("text", ""))
+        if text.rstrip().endswith("execution: stop_missing"):
+            return httpx.Response(401, json={"ok": False})
+        return httpx.Response(200, json={"ok": True})
+
+    return Alerts(root, TelegramTarget.of(SecretStr(TG_TOKEN), "-1007"), transport=httpx.MockTransport(wire))
 
 
 @pytest.mark.parametrize("after", ["feed_page", "resolve", "lapsed"])
 def test_o2_a_lost_page_still_turns_entries_off_when_another_page_was_fired_after_it(
     tmp_path: Path, after: str
 ) -> None:
-    alerts = _LosingAlerts()
-    pager = Pager(alerts)  # type: ignore[arg-type]
+    pager = Pager(_losing_alerts(tmp_path / "alerts"))
     lines: list[tuple[str, dict[str, Any]]] = []
     pages = runtime.Pages(pager, lambda code: code, lambda e, **f: lines.append((e, f)))
     r = Rig(tmp_path)
@@ -1372,7 +1444,8 @@ def test_o2_a_lost_page_still_turns_entries_off_when_another_page_was_fired_afte
     pager.check()  # the pager itself no longer holds it: only `pages` can still tell the gateway
     res = r.submit(r.intent())
     assert res.status == "refused" and res.codes[0] == "PAGE_LOST"  # the entry gate hears of it
-    assert "PAGE_LOST" not in r.submit(r.intent(qty=2)).codes  # told once, as the pager's own check is
+    pager.check()  # told once, as the pager's own check is: the gateway holds it from here (W2)
+    assert "PAGE_LOST" in r.submit(r.intent(qty=2)).codes
     pager.close(2.0)
 
 
@@ -1381,7 +1454,8 @@ def test_o2_pages_without_a_pager_only_log_and_with_one_fire_and_resolve_under_t
     none = runtime.Pages(None, lambda code: "k-" + code, lambda e, **f: lines.append((e, f)))
     none.page("STOP_MISSING")
     none.resolve("STOP_MISSING")
-    none.check()
+    with pytest.raises(PagerUnavailable):  # W3: no pager is no entries, never "nothing lost"
+        none.check()
     assert lines == [("page", {"code": "STOP_MISSING"}), ("resolved", {"code": "STOP_MISSING"})]
     calls: list[tuple[Any, ...]] = []
 

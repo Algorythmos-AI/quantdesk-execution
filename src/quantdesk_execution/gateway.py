@@ -5,15 +5,20 @@ account (the lease, H2, and a host-local process lock).
 
 Arming (plan section 4). The owner's arm record is read from quantdesk-api (`GET /control/state`, `arm_source`). It is accepted only when every
 pre-arm check passes: the journal chain verifies, no end-of-day reconcile block exists, the vendored contracts match
-their lock and core's, the lease is held, reconciliation is clean, the calendar covers today, and the broker account
-is the one the record names. Each later poll re-checks the account and the window. Any of these DISARMS for the rest
+their lock and core's, the lease is held, reconciliation is clean, the calendar covers today, no loss latch is in
+force, and the broker account is tradable, has the F5 facts and is the one the record and this gateway name. The
+checks the 09:20 arm-window job applies too are one function, `common_arm_codes` (W6). Each later poll re-checks the account and the window. Any of these DISARMS for the rest
 of the session: a latch, a journal failure, a reconcile mismatch, clock skew over 2 s, a contract-hash mismatch.
 Disarmed means close and cancel only; exits and protection carry on.
 
 Lost data entitlement is NOT a disarm (re-review E8, deliberate; plan section 4 still says it is): three failed
 market-data entitlement reads over at least 90 s turn entries OFF (`ENTITLEMENT_LOST`, paged), exits and protection
-carry on, and the next good read turns entries back on without the owner (`_entitlement`). A lost pager is the same
-(`PAGE_LOST`).
+carry on, and the next good read turns entries back on without the owner (`_entitlement`). A lost pager also turns
+entries off and leaves exits alone, but holds longer (W2, `_pages_ok`): a priority-5 page that could be neither sent nor
+spooled (`PAGE_LOST`) is written to `<data>/page-lost.json` and keeps entries off for the rest of that New York day,
+across restarts, or until a passing 09:05-style pager check taken after it (A9); no pager at all
+(`PAGER_UNAVAILABLE`, W3) keeps them off for the life of the process. An arming also needs this morning's pager check
+with both channels accepted (`PAGER_UNVERIFIED`, A9, decision 3): an arming refusal only, never entries off.
 """
 
 from __future__ import annotations
@@ -82,6 +87,9 @@ RETRY_ON_REPOST: Final = frozenset(
 LOCK_BUDGET_S = 5.0  # a poll or an intent never holds the gateway lock across broker calls for longer (re-review B f)
 ENTITLEMENT_FAILS = 3
 ENTITLEMENT_WINDOW_S = 90.0
+# W6: listed after the serving process's own refusals in `pre_arm_codes`, as they always were (a refused arming is
+# paged again only when its list of codes changes)
+ARM_CODES_LAST: Final = frozenset({"CALENDAR_NOT_COVERED", "LATCHED"})
 SNAPSHOT_MAX_AGE_S = 30.0
 QUOTE_AGE_HOLD_S = 120.0  # the SLO quote_age_ms is published for this long after the entry check it describes
 CLOCK_EVERY_S = 30.0
@@ -106,6 +114,63 @@ CLEAR_POLLS: Final = 3
 REPAGE_QUIET_S: Final = 1800.0
 REPAGE_AFTER_S: Final = {"LEASE_LOST": 30.0, "BROKER_RATE_LIMITED": 60.0}
 POSITION_FINDINGS = frozenset({"UNKNOWN_POSITION", "POSITION_SHORTFALL", "SHORT_POSITION"})
+# W2: a lost priority-5 page, kept on the data volume with its New York date, so a restart does not clear it
+PAGE_LOST_FILE: Final = "page-lost.json"
+PAGER_CODES: Final = ("PAGE_LOST", "PAGER_UNAVAILABLE")
+# a priority-5 page another instance raised (a predecessor) is not sent yet and not yet claimed: no entry until it is
+PREDECESSOR_HOLD: Final = "PREDECESSOR_PAGE_UNCLAIMED"
+PREDECESSOR_PAGE_AFTER_S: Final = 300.0  # a hold this long is past every claim (120 s): paged, so it is never silent
+
+
+class PredecessorPages(Protocol):
+    """A predecessor's unsent priority-5 pages on the gateway's pager root, and the pager's watchdog sweeps
+    (`runtime.Pages`)."""
+
+    def unclaimed_foreign(self) -> list[str]: ...
+
+    def sweep_seq(self) -> int: ...
+
+    def swept_since(self, seq: int) -> bool: ...
+
+
+# A9: the 09:05 pager check's verdict (`jobs.pager_check`). Arming and the 09:20 check refuse PAGER_UNVERIFIED unless
+# it holds a check taken today (New York) with EVERY one of these channels `accepted` (decision 3: both channels).
+PAGER_CHECK_FILE: Final = "pager-check.json"
+PAGER_CHECK_SCHEMA: Final = "quantdesk-execution/pager-check@1"
+PAGER_CHANNELS: Final = ("pushover", "telegram")
+PAGER_CHECK_AHEAD_S: Final = 5.0  # a check stamped further ahead of the clock than this is not believed
+
+
+def pager_check_passed(data_dir: Path, today: dt.date, now: dt.datetime) -> dt.datetime | None:
+    """When `<data>/pager-check.json` holds a passing check for `today` (New York): its time (UTC, with an offset);
+    otherwise None. Passing means exactly: the file reads and parses as one JSON object of this repo's schema, its
+    `ny_date` is `today`, its `ts` has an offset, falls on that New York date and is not ahead of `now` (beyond
+    PAGER_CHECK_AHEAD_S), and its `channels` name exactly PAGER_CHANNELS, each `accepted`. Anything else (missing,
+    unreadable, malformed, another day past or future, one channel only, not_configured, refused, unreachable) is
+    None. Never raises. The one rule for the arming refusal (PAGER_UNVERIFIED) and for ending a held PAGE_LOST."""
+    try:
+        doc = json.loads((data_dir / PAGER_CHECK_FILE).read_text(encoding="utf-8"))
+        if not isinstance(doc, dict) or doc.get("schema") != PAGER_CHECK_SCHEMA:
+            return None
+        day, ts, channels = doc.get("ny_date"), doc.get("ts"), doc.get("channels")
+        if not isinstance(day, str) or not isinstance(ts, str) or not isinstance(channels, dict):
+            return None
+        at = dt.datetime.fromisoformat(ts)
+        if at.tzinfo is None or at.utcoffset() is None:
+            return None
+        if dt.date.fromisoformat(day) != today or at.astimezone(ET).date() != today:
+            return None
+        if (at - now).total_seconds() > PAGER_CHECK_AHEAD_S:
+            return None
+        if sorted(channels) != sorted(PAGER_CHANNELS) or any(channels[c] != "accepted" for c in PAGER_CHANNELS):
+            return None
+        return at.astimezone(dt.UTC)
+    except Exception:  # noqa: BLE001 — OSError, bad JSON (even too deep to parse), a bad date: not verified
+        return None
+
+
+class PagerUnavailable(Exception):
+    """No pager could be built (W3): no page can reach the owner, so no entry is allowed."""
 
 
 class RelayBudgetError(RuntimeError):
@@ -216,7 +281,10 @@ class Gateway:
         held: Callable[[str], None] | None = None,
         controls: Callable[[], list[dict[str, Any]]] | None = None,
         pager_check: Callable[[], None] | None = None,
+        predecessor: PredecessorPages | None = None,
+        pager_channels: tuple[str, ...] = (),
         monotonic: Callable[[], float] = time.monotonic,
+        log: Callable[..., None] | None = None,
     ) -> None:
         self.b, self.oms, self.j, self.lease, self.quotes, self.market = broker, oms, journal, lease, quotes, market
         self.policy, self.account_ref, self.engines = policy, account_ref, engines
@@ -236,13 +304,39 @@ class Gateway:
         self.arming: ArmingRecord | None = None
         self.arm_seen: str | None = None
         self.disarmed: dict[str, str] = {}
+        # this arming's LATCH disarm came from a latch file that could not be read, not from a loss: until the owner
+        # arms again every entry refusal says LATCH_UNREADABLE beside DISARMED_LATCH (the disarm record's reason is
+        # LATCH: the contract has no reason of its own for it yet)
+        self.latch_fault = False
         self.arm_refused: list[str] = []
         self.intents: dict[str, dict[str, Any]] = {}
         self.results: dict[str, Result] = {}  # every answered intent: re-posts get the same answer (review A)
         self._close_seq = 0
+        self.dne_left: list[str] = []  # the expiring contracts the last sweep did not instruct (refused, or no time)
         self.cash_flows = Decimal(0)
         self.controls = controls
-        self.pager_check = pager_check
+        self.pager_check = pager_check  # None is no pager: entries off (PAGER_UNAVAILABLE, W3), never "no check"
+        # a predecessor's unsent priority-5 pages on this pager's root (runtime.Pages.unclaimed_foreign): entries held
+        self.predecessor = predecessor
+        self._foreign_seen: set[str] = set()
+        # the sweep count when a foreign marker was last seen gone. At the start, as if one had just gone: the pager's
+        # first sweep may claim (rename) a predecessor's marker before the markers are read here, so entries wait for
+        # one full sweep that began after the start (about a second) and a pager check after it
+        self._foreign_gone_seq: int | None = None
+        if predecessor is not None:
+            try:
+                self._foreign_gone_seq = predecessor.sweep_seq()
+            except Exception:  # noqa: BLE001 — no count: wait for the first sweep there is
+                self._foreign_gone_seq = 0
+        self._held_since: float | None = None
+        # R1 (A9): the channels this process's own pager was built with (core's `Alerts.channels_configured`); an
+        # arming needs every one of PAGER_CHANNELS here too, not only in the 09:05 check's file
+        self.pager_channels = pager_channels
+        self.log: Callable[..., None] = log or (lambda event, **fields: None)
+        self._lost_day: dt.date | None = None  # W2: the New York day of the last lost page held (memory and file)
+        self._lost_at: dt.datetime | None = None  # A9: when this process last lost a page (memory), UTC
+        self._lost_unreadable_told = False
+        self._pages_fault_told = False
         self.calendar: Calendar | None = None
         self.monotonic = monotonic
         self._calendar_tried: float | None = None  # the last fetch that left today uncovered (monotonic), N
@@ -268,6 +362,7 @@ class Gateway:
         self._journal_arm: str | None = None  # the last arm record accepted before a restart
         self._journal_arm_gone = False  # since this start the source answered without the journal's arming
         self._journal_disarms: dict[str, str] = {}  # and the disarms journalled after it: a restart keeps them
+        self._lease_journalled: tuple[str, int] | None = None  # the (holder, token) this process last journalled
         self._position_findings: set[str] = set()
         self._excess_prev: set[str] = set()
         self._firing: set[str] = set()
@@ -319,6 +414,9 @@ class Gateway:
         if j_on_fail is None:
             journal._on_failure = lambda why: self.disarm(DisarmReason.JOURNAL_FAILURE)
         self._replay()
+        if self.pager_check is None:
+            self.entries_off.add("PAGER_UNAVAILABLE")
+        self._pages_ok(check=False)  # a restart shows a loss kept from earlier today before its first poll
         self._started_open = bool(oms.active())  # a start that finds trades open is paged at the first poll
 
     # ---- start ---------------------------------------------------------------------------------------------------
@@ -433,6 +531,103 @@ class Gateway:
     def _snapshot_usable(self) -> bool:
         return self._within(self._view_at, SNAPSHOT_MAX_AGE_S)
 
+    # ---- B1: fit to manage positions (the off-host ping, `jobs.minute_tick`) --------------------------------------
+    def watching(self) -> bool:
+        """B1: armed, or holding anything (`_holding`). Reads nothing but memory: no calendar or close-time code, so
+        a flat, disarmed gateway is told apart before any of that can fail."""
+        with self.lock:
+            return self.armed() or self._holding()
+
+    def _holding(self) -> bool:
+        """A trade of ours holds shares or contracts, the last broker view has a position of any size (ours or not,
+        a delivered one too), or reconcile has confirmed a position finding (UNKNOWN_POSITION, POSITION_SHORTFALL,
+        SHORT_POSITION)."""
+        return (
+            any(t.held > 0 for t in self.oms.active())
+            or any(p.qty != 0 for p in self.positions.values())
+            or any(c in POSITION_FINDINGS for c in self.reconcile_codes)
+        )
+
+    def fitness(self) -> tuple[bool, str | None, bool]:
+        """B1: (watching, the first failing reason word or None, holding after today's close). Not watching (disarmed
+        and flat) is decided first and answers (False, None, False). Read from memory and the latch files only: no
+        broker call, no lease-store read, and nothing is changed (no latch, no disarm, no `entries_off`, no page)."""
+        with self.lock:
+            if not self.watching():
+                return False, None, False
+            close = self._close_at()
+            after_close = self._holding() and close is not None and self.now() >= close
+            return True, self._fit_word(off=self._off_hours()), after_close
+
+    def _fit_word(self, *, off: bool) -> str | None:
+        """The reason words in their fixed order (docs/kill-states.md). Off hours (`_off_hours`), armed or holding,
+        only the first four are asked: journal, lease, broker view, and reconcile's position findings."""
+        if not self.j.healthy:
+            return "JOURNAL_FAILURE"
+        if not self.lease.held():
+            return "LEASE_NOT_HELD"
+        if not self._snapshot_usable():
+            return "BROKER_VIEW_STALE"
+        if any(c in POSITION_FINDINGS for c in self.reconcile_codes):
+            return "RECONCILE_MISMATCH"
+        if off:
+            return None  # off hours: journal, lease, view and reconcile only
+        if not self._clock_fresh():
+            return "BROKER_CLOCK_STALE"
+        if not self._calendar_ok():
+            return "CALENDAR_NOT_COVERED"
+        if not self._stream_fit():
+            return "TRADE_STREAM_DOWN"
+        latched = self.latches.active(self.ny_date())
+        if "unprotected" in latched or "unprotected:unreadable" in latched:
+            return "UNPROTECTED_LATCH"
+        if self._held_unprotected():
+            return "POSITION_UNPROTECTED"
+        if "ENTITLEMENT_LOST" in self.entries_off:
+            return "ENTITLEMENT_LOST"
+        if "PAGE_LOST" in self.entries_off:  # set by the entry gate here; held and read every poll with W2 (#39)
+            return "PAGE_LOST"
+        if self.pager_check is None or "PAGER_UNAVAILABLE" in self.entries_off:  # no pager (runtime.build), W3
+            return "PAGER_UNAVAILABLE"
+        return None
+
+    def _off_hours(self) -> bool:
+        """Proven outside today's regular session: today's close (the calendar's, or one the broker clock showed) has
+        passed, or a calendar whose days can be trusted gives no session today or one not open yet. A day that
+        cannot be told is in session: the full rule."""
+        now, close = self.now(), self._close_at()
+        if close is not None and now >= close:
+            return True
+        if not self._days_ok():
+            return False
+        s = self._session()
+        return s is None or now < s.open
+
+    def _stream_fit(self) -> bool:
+        """The trade stream is up, or a poll found it down under STREAM_DOWN_PAGE_S ago (monotonic)."""
+        since = self._stream_down_since
+        return self.stream_healthy or (since is not None and 0 <= self.monotonic() - since < STREAM_DOWN_PAGE_S)
+
+    def _held_unprotected(self) -> bool:
+        """A held position with no stop resting at the broker for all of it (`protected_at_broker`), outside the
+        unprotected latch's count: not one the latch leaves out (an exit under way, a stop held back for an exit, a
+        flatten, a rate-limited stop send), nor one counted fewer than `unprotected_polls_latch` fresh polls with no
+        stop working. A stop that is working but does not rest for the whole position fails here."""
+        for t in self.oms.active():
+            if t.held <= 0:
+                continue
+            stop = next((o for o in self.open_orders if o.id == t.stop_broker_id), None)
+            if stop is not None and statuses.is_resting_protection(stop) and stop.remaining >= t.held:
+                continue
+            if t.state != "open" or t.trade_id in self.oms.stop_rate_limited or t.trade_id in self.oms._closing:
+                continue
+            if self.oms._working_sell(t) is not None or self.oms._hold_active(t):
+                continue
+            if not self._stop_working(t) and self._unprotected.get(t.trade_id, 0) < self.lim.unprotected_polls_latch:
+                continue
+            return True
+        return False
+
     def _close_at(self) -> dt.datetime | None:
         """Today's close for the protective rules only (the session-end flatten, the expiry-day flatten, the
         do-not-exercise sweep, the last call of a deferred flatten): the held calendar's, or, when the broker clock
@@ -487,13 +682,39 @@ class Gateway:
             if self.report_disarm is not None and not self.report_disarm(rec):
                 self._page_once("DISARM_REPORT_FAILED")  # the api shows armed until it hears; the gateway is not
 
+    def _journal_lease(self) -> None:
+        """W1: the lease this process holds goes into the journal (control@1 `lease`) once per holder and fencing
+        token, so the 09:20 job can tell that the row in the lease store belongs to the process that writes this
+        journal. Only by that process, only to a journal that exists and is healthy (a missing journal is `init`'s),
+        and only after the poll's protective work: an append that fails turns the journal unhealthy and disarms
+        (JOURNAL_FAILURE, reported to the api), as every journal failure does. It is tried again once the journal is
+        healthy. Never raises."""
+        rec = self.lease.record()
+        if rec is None or self.j.read_only or not self.j.healthy or not self.j.path.exists():
+            return
+        key = (str(rec["holder"]), int(rec["token"]))
+        if key == self._lease_journalled:
+            return
+        try:
+            self.j.append(rec)
+        except (JournalError, ValueError):
+            return
+        self._lease_journalled = key
+
     def _persist_disarms(self) -> None:
         """E18: the session's disarms in their own durable file too, so a disarm survives a restart even when the
         journal (the JOURNAL_FAILURE case) could not record it."""
         try:
             durable_write(
                 self.data_dir / "disarms.json",
-                json.dumps({"arm": self.arm_seen or self._journal_arm, "codes": self.disarmed}, sort_keys=True),
+                json.dumps(
+                    {
+                        "arm": self.arm_seen or self._journal_arm,
+                        "codes": self.disarmed,
+                        "latch_fault": self.latch_fault,
+                    },
+                    sort_keys=True,
+                ),
             )
         except OSError:
             self._page_once("DISARM_FILE_UNWRITABLE")
@@ -504,6 +725,31 @@ class Gateway:
         except (OSError, ValueError):
             return {}
         return dict(d.get("codes") or {}) if d.get("arm") == raw else {}
+
+    def _saved_latch_fault(self, raw: str) -> bool:
+        """Whether this arming's LATCH disarm was marked a fault. Asked only when there is one. A disarms.json that
+        cannot be read, or is not this arming's, leaves it unknown, and unknown counts as a fault (logged): a fault
+        read as a loss would be the worse mistake."""
+        try:
+            d = json.loads((self.data_dir / "disarms.json").read_text(encoding="utf-8"))
+            if d.get("arm") == raw and isinstance(d.get("latch_fault"), bool):
+                return bool(d["latch_fault"])
+        except (OSError, ValueError, AttributeError):
+            pass
+        self.log("latch_fault_unknown")
+        return True
+
+    def _disarm_for_latch(self, active: list[str]) -> None:
+        """Disarm on the latches in force. Every file that could not be read is paged LATCH_UNREADABLE and logged.
+        When those are all of them (and there is no LATCH disarm yet this arming), the disarm is a fault, marked so
+        entries say so until the next arming; with a loss latch among them it is a loss."""
+        unreadable = [a for a in active if a.endswith(":unreadable")]
+        if unreadable:
+            self.log("latch_unreadable", latches=unreadable)
+            self._page_once("LATCH_UNREADABLE")
+            if len(unreadable) == len(active) and str(DisarmReason.LATCH) not in self.disarmed:
+                self.latch_fault = True
+        self.disarm(DisarmReason.LATCH)
 
     def _marker(self, on: bool) -> None:
         """Write or remove the armed marker. Only the process that holds the account's lease and writes the journal
@@ -565,32 +811,74 @@ class Gateway:
         # the source serves it (`_journal_arm_gone`) and the pre-arm checks refuse it for now, whatever the code
         return bool(self.arm_refused)
 
-    def pre_arm_codes(self, rec: ArmingRecord, account: Account | None) -> list[str]:
-        codes: list[str] = []
-        if account is None:
-            return ["ACCOUNT_UNREADABLE"]
-        codes += arming_violations(rec, self.now(), account.account_number, Environment.LIVE, self.policy)
+    def common_arm_codes(self, account: Account, *, calendar_covered: bool) -> list[str]:
+        """W6: the one list of refusals that an arming (`pre_arm_codes`) and the 09:20 arm-window check
+        (`jobs.readiness_codes`) both apply, from facts either process can read: the broker account (this gateway's
+        account_ref in the owner's policy, tradable, the F5 facts), the journal's chain, an end-of-day reconcile
+        block, the contract hashes, the calendar's coverage of today (each process says how it read the calendar)
+        and the loss latches. Reads only; never sends, never raises.
+
+        Only at arming (the serving process's own state): the arming record's checks (`arming_violations`),
+        ACCOUNT_UNREADABLE, JOURNAL_FAILURE, LEASE_NOT_HELD (the arming takes the lease) and RECONCILE_UNCLEAN.
+        Only at 09:20: BROKER_UNREADABLE, NO_SESSION_TODAY and GATEWAY_NOT_RUNNING, and serve's RECONCILE_UNCLEAN and
+        CALENDAR_NOT_COVERED as its own health document reports them (`jobs.serve_codes`).
+
+        PAGER_UNVERIFIED (A9, decision 3): `<data>/pager-check.json` holds no passing 09:05 check for today with both
+        Pushover and Telegram accepted. It refuses an arming only: it is not in `entries_off`, never a fit word, and
+        no exit, stop or flatten reads it. At arming it is also refused when this process's own pager lacks a
+        channel (R1)."""
+        codes = list(self.policy.violations(self.account_ref, account.account_number))
+        if not account.tradable:
+            codes.append("ACCOUNT_NOT_TRADABLE")
         codes += guard.account_fact_codes(account, self.lim)  # F5
-        chain = ledger.verify_chain(self.j.path)
+        try:
+            chain = ledger.verify_chain(self.j.path)
+        except Exception:  # noqa: BLE001 — a chain that cannot be checked is not a good chain
+            chain = ["unreadable"]
         if chain == ["missing"]:
             codes.append("JOURNAL_MISSING")  # E12: created only by `init`, never by arming
         elif chain:
             codes.append("JOURNAL_CHAIN_BROKEN")
-        if not self.j.healthy:
-            codes.append("JOURNAL_FAILURE")
         if eod.blocked(self.data_dir):
             codes.append("RECONCILE_BLOCK")
         if not self.contracts_ok():
             codes.append("CONTRACT_MISMATCH")
-        if not self.lease.acquire():
-            codes.append("LEASE_NOT_HELD")
-        if not self.reconcile_clean:
-            codes.append("RECONCILE_UNCLEAN")
-        if not self._calendar_ok():  # E17
+        if not calendar_covered:  # E17
             codes.append("CALENDAR_NOT_COVERED")
-        if self.latches.active(self.ny_date()):
+        try:
+            if self.latches.active(self.ny_date()):
+                codes.append("LATCHED")
+        except (OSError, ValueError):
             codes.append("LATCHED")
+        if self._pager_unverified():
+            codes.append("PAGER_UNVERIFIED")
         return codes
+
+    def _pager_unverified(self) -> bool:
+        """A9, decision 3: no passing pager check today with both channels accepted (`pager_check_passed`)."""
+        try:
+            return pager_check_passed(self.data_dir, self.ny_date(), self.now()) is None
+        except Exception:  # noqa: BLE001 — a check that cannot be read is not a check that passed
+            return True
+
+    def pre_arm_codes(self, rec: ArmingRecord, account: Account | None) -> list[str]:
+        if account is None:
+            return ["ACCOUNT_UNREADABLE"]
+        own: list[str] = []  # the serving process's own state (see `common_arm_codes`)
+        if not self.j.healthy:
+            own.append("JOURNAL_FAILURE")
+        if not self.lease.acquire():
+            own.append("LEASE_NOT_HELD")
+        if not self.reconcile_clean:
+            own.append("RECONCILE_UNCLEAN")
+        if any(c not in self.pager_channels for c in PAGER_CHANNELS):  # R1: this process's own pager lacks one
+            own.append("PAGER_UNVERIFIED")
+        if not self._calendar_fresh():
+            own.append("CALENDAR_STALE")
+        common = self.common_arm_codes(account, calendar_covered=self._calendar_ok())
+        late = [c for c in common if c in ARM_CODES_LAST]  # the order the refusals were always listed in
+        codes = arming_violations(rec, self.now(), account.account_number, Environment.LIVE, self.policy)
+        return list(dict.fromkeys([*codes, *(c for c in common if c not in late), *own, *late]))
 
     def _size_floor(self, rec: ArmingRecord) -> None:
         """P-BUD: the protective calls routine lookups never take are sized from the positions this arming allows
@@ -642,6 +930,7 @@ class Gateway:
             self.arm_seen, self.arming, self.arm_refused = raw, rec, []
             self._size_floor(rec)
             self.disarmed = {**self._journal_disarms, **self._saved_disarms(raw)}
+            self.latch_fault = str(DisarmReason.LATCH) in self.disarmed and self._saved_latch_fault(raw)
             self._marker(self.armed())
             return
         codes = self.pre_arm_codes(rec, account)
@@ -656,6 +945,7 @@ class Gateway:
             self.arm_refused = ["JOURNAL_FAILURE"]
             return
         self.arm_seen, self.arming, self.arm_refused, self.disarmed = raw, rec, [], {}
+        self.latch_fault = False
         self._size_floor(rec)
         self._read_flows()
         self._journal_arm, self._journal_disarms, self._journal_arm_gone = raw, {}, False
@@ -825,6 +1115,13 @@ class Gateway:
         """A calendar is held, it covers today, the broker clock does not contradict what it says about today, and
         it has not dropped a session an earlier calendar gave for today."""
         return self._covers_today() and not self._clock_contradicts() and not self._session_withdrawn()
+
+    def _calendar_fresh(self) -> bool:
+        """A calendar is held and was fetched on today's New York day. Not fresh: none was ever fetched (a start whose
+        fetches have all failed), or today's daily fetch (P-CAL 4) failed and yesterday's is kept. Read only at arming
+        (CALENDAR_STALE, `pre_arm_codes`) and by the 09:20 check through serve's health (`calendar_fresh`): a session
+        already armed, entries, exits, protection and the fit-to-manage ping go on with the kept calendar."""
+        return self.calendar is not None and self._calendar_day == self.ny_date()
 
     def _days_ok(self) -> bool:
         """The held calendar can say which days are sessions: it covers today and the clock has not shown a session
@@ -1018,9 +1315,13 @@ class Gateway:
                 # still not renewed, with no arming and nothing open: it did not clear, it stopped mattering
                 self._end_episode("LEASE_LOST", lapsed=True)
             self._dne_rules()  # F3: its own read, so a stale view never skips the do-not-exercise sweep
+            if lease_ok:  # W1: after the protective work (a failed append disarms, as any journal failure does)
+                self._journal_lease()
             if late_fetch:
                 self._calendar_step()
             self._calendar_conditions()
+            # every poll, after the protective work, so entries_off and health show a lost page now; never an exit
+            self._pages_ok()
             if account is not None:
                 self._reconcile()
                 self._latches(account)
@@ -1206,7 +1507,7 @@ class Gateway:
         except (OSError, ValueError):
             active = ["latch:unreadable"]
         if active:
-            self.disarm(DisarmReason.LATCH)
+            self._disarm_for_latch(active)
 
     def _execution_stops(self, *, fresh: bool) -> None:
         """The standing latches (risk/latches.py): faults of execution itself, which hold across sessions until the
@@ -1228,7 +1529,7 @@ class Gateway:
         except (OSError, ValueError, TypeError):
             self._page_once("LATCH_UNREADABLE")
             if self.arming is not None:
-                self.disarm(DisarmReason.LATCH)
+                self._disarm_for_latch(["latch:unreadable"])
 
     def _stop_working(self, t: Trade) -> bool:
         if t.stop_broker_id and self.oms._cancel_asked(t.stop_broker_id):
@@ -1395,7 +1696,7 @@ class Gateway:
         except OSError:
             return False
 
-    def dne_sweep(self, by_date: bool = False) -> list[str] | None:
+    def dne_sweep(self, by_date: bool = False, in_time: Callable[[], bool] | None = None) -> list[str] | None:
         """Do-not-exercise on every option still held that expires today (H8). Returns the contracts instructed
         today, or None for a failed try (F3: the caller tries again, bounded, then pages DNE_SWEEP_FAILED): the
         positions could not be read, or an instruction was refused. A contract already instructed today is not
@@ -1419,12 +1720,16 @@ class Gateway:
             for contract in due:
                 if contract in told:
                     continue
+                if in_time is not None and not in_time():  # the caller's time is up: what is left is reported
+                    self.dne_left = [c for c in due if c not in told]
+                    return None
                 try:
                     self.b.do_not_exercise(contract)
                     told.add(contract)
                 except Exception:  # noqa: BLE001 — one refusal must not stop the others; it is paged
                     refused = True
                     self._page_once("DNE_REFUSED")
+            self.dne_left = [c for c in due if c not in told]
             return None if refused else due  # a refusal is a failed try: tried again, then DNE_SWEEP_FAILED
 
     # ---- intents -------------------------------------------------------------------------------------------------
@@ -1549,17 +1854,163 @@ class Gateway:
     def _symbol(self, intent: Mapping[str, Any]) -> str:
         return str(intent["occ"] if intent["asset_class"] == "option" else intent["symbol"])
 
-    def _pages_ok(self) -> None:
-        """core's Pager.check: a priority-5 page that could be neither sent nor spooled turns entries OFF until a page
-        goes through again (the owner would not hear about the next problem)."""
-        if self.pager_check is None:
-            return
+    def _pages_ok(self, *, check: bool = True) -> None:
+        """Entries off while the owner may not hear of the next problem; exits, stops and flattens never read this.
+
+        No pager (`pager_check` None, or it says PagerUnavailable): PAGER_UNAVAILABLE, for as long as that lasts (W3).
+        A priority-5 page that could be neither sent nor spooled (core's Pager.check raises its PageLostError once,
+        anything else it raises counts the same): PAGE_LOST, written to `page-lost.json` with its New York date, and
+        held until `_page_lost_clears` says so (W2): a good check after it clears nothing. Never raises: any fault in
+        here holds PAGE_LOST in memory (logged once)."""
         try:
-            self.pager_check()
-        except Exception:  # noqa: BLE001 — PageLostError
+            if check:
+                self._pager_check_now()
+            self._page_lost_held()
+            self._predecessor_pages()
+        except Exception:  # noqa: BLE001 — never in front of a stop or a reconcile: a fault here is a lost page
             self.entries_off.add("PAGE_LOST")
+            if not self._pages_fault_told:
+                self._pages_fault_told = True
+                with contextlib.suppress(Exception):
+                    self.log("page_lost_check_failed")
+
+    def _predecessor_pages(self) -> None:
+        """PREDECESSOR_PAGE_UNCLAIMED in `entries_off` while a priority-5 page another instance raised is neither sent
+        nor claimed (`PredecessorPages.unclaimed_foreign`). core 0.3.1 lets a restarted gateway claim its
+        predecessor's page only 120 s after it was raised, and the lease can free sooner than that: without this hold
+        the new gateway could take an entry before it hears of a page the owner never got. The hold starts with the
+        gateway (`__init__`). When the last such marker is gone (sent, or claimed by this process's pager), it ends
+        only after a pager sweep that started after that has finished, and the pager has been checked once more: a
+        claim in that sweep has raised PAGE_LOST (held, W2) by then, so no entry slips between the two. A fault
+        reading the markers holds it. Held PREDECESSOR_PAGE_AFTER_S, it is paged (URGENT), so entries are never off
+        in silence. Entries only: exits, stops, flattens and the fit-to-manage ping never read it."""
+        now, p = self.monotonic(), self.predecessor
+        swept = False
+        try:
+            ids = set(p.unclaimed_foreign()) if p is not None else set()
+            if p is not None and self._foreign_seen - ids:
+                self._foreign_gone_seq = p.sweep_seq()
+            swept = p is not None and self._foreign_gone_seq is not None and p.swept_since(self._foreign_gone_seq)
+        except Exception:  # noqa: BLE001 — markers that cannot be read: someone's page may be unsent
+            ids = {"unreadable"}
+        self._foreign_seen = ids
+        if not ids and swept:
+            self._pager_check_now()  # a claim in that sweep is heard here, before entries are taken again
+            self._foreign_gone_seq = None
+        if ids or self._foreign_gone_seq is not None:
+            if self._held_since is None:
+                self._held_since = now
+                self.log("predecessor_page_unclaimed", count=len(ids))
+            self.entries_off.add(PREDECESSOR_HOLD)
+            if now - self._held_since >= PREDECESSOR_PAGE_AFTER_S:
+                self._condition(PREDECESSOR_HOLD)
+        else:
+            self._held_since = None
+            self.entries_off.discard(PREDECESSOR_HOLD)
+
+    def _pager_check_now(self) -> None:
+        try:
+            if self.pager_check is None:
+                raise PagerUnavailable
+            self.pager_check()
+        except PagerUnavailable:
+            self.entries_off.add("PAGER_UNAVAILABLE")
+        except Exception:  # noqa: BLE001 — PageLostError, or a check that failed: a loss either way
+            self.entries_off.discard("PAGER_UNAVAILABLE")
+            self._page_lost()
+        else:
+            self.entries_off.discard("PAGER_UNAVAILABLE")
+
+    def _page_lost(self) -> None:
+        """A priority-5 page was lost now: held in memory at once, and in the file (only by the process that writes
+        the journal: a scheduled job beside it never writes the gateway's state). A file that cannot be written keeps
+        the loss in memory for the day; it is logged, never raised."""
+        today, at = self.ny_date(), self.now().astimezone(dt.UTC)
+        self._lost_day = today if self._lost_day is None else max(self._lost_day, today)
+        self._lost_at = at if self._lost_at is None else max(self._lost_at, at)
+        self.entries_off.add("PAGE_LOST")
+        self.log("page_lost_held", ny_date=today.isoformat())
+        if self.j.read_only:
             return
-        self.entries_off.discard("PAGE_LOST")
+        doc = {"code": "PAGE_LOST", "ny_date": self._lost_day.isoformat(), "lost_at": to_utc_iso(self._lost_at)}
+        try:
+            durable_write(self.data_dir / PAGE_LOST_FILE, json.dumps(doc, sort_keys=True))
+        except OSError:
+            self.log("page_lost_file_unwritable")
+
+    def _page_lost_read(self) -> tuple[dt.date, dt.datetime | None] | None:
+        """The New York day `page-lost.json` holds, with its `lost_at` (None when that is missing or not a time with
+        an offset); None when there is no file. Anything else raises ValueError."""
+        p = self.data_dir / PAGE_LOST_FILE
+        try:
+            if not p.exists():
+                return None
+            doc = json.loads(p.read_text(encoding="utf-8"))
+            day = dt.date.fromisoformat(str(doc["ny_date"]))
+        except Exception as e:  # OSError, bad JSON (even too deep to parse), no date: unreadable
+            raise ValueError("page-lost.json unreadable") from e
+        try:
+            at: dt.datetime | None = dt.datetime.fromisoformat(str(doc["lost_at"]))
+            if at is not None and at.utcoffset() is None:
+                at = None
+        except Exception:  # noqa: BLE001 — no time of loss: the loss holds for its day, no check can end it
+            at = None
+        return day, None if at is None else at.astimezone(dt.UTC)
+
+    def _page_lost_clears(self, day: dt.date, lost_at: dt.datetime | None) -> bool:
+        """The rules that end a held PAGE_LOST:
+
+        - the New York date has moved past the day of the loss (a day ahead of today, a clock set back, holds);
+        - A9 (core 0.3.0): a passing pager check (`pager_check_passed`: today's, both channels accepted) whose time is
+          strictly later than the loss's and not ahead of this clock: the check proved both channels take a request
+          after the page was lost. The check runs in the job container: it proves the job's client and secrets, the
+          same files the gateway read at its start. After the owner rotates a pager secret the gateway must be
+          restarted before the check is trusted to end a loss (docs/kill-states.md).
+          This loosens W2, so only on a known time of loss (`lost_at` None holds) and never on a check taken at or
+          before it.
+
+        core (0.3.0, and 0.3.1 still) gives the gateway no signal that a later priority-5 page was delivered
+        (Pager.fire returns nothing and its outcomes are private), so a delivered page does not end it."""
+        if self.ny_date() > day:
+            return True
+        if lost_at is None:
+            return False
+        now = self.now()
+        checked = pager_check_passed(self.data_dir, self.ny_date(), now)
+        # strictly after the loss, and never ahead of this clock: the arming rule's PAGER_CHECK_AHEAD_S slack is not
+        # given here, so a check "from the future" (a wall clock stepped back) cannot end a loss it did not follow
+        return checked is not None and lost_at < checked <= now
+
+    def _page_lost_held(self) -> None:
+        """PAGE_LOST in `entries_off` while the file or memory holds a loss that has not cleared. A file that cannot
+        be read or makes no sense holds it too, until the owner removes it (logged once). Never raises.
+
+        A loss that clears leaves the file where it is (only a new loss writes over it): a clock that stepped a day
+        ahead and was then put right, or a pager check that a later run overwrote with a failing one, reads the file
+        again and holds again.
+
+        The time a check must beat is the loss's as the file holds it. A loss held in memory only (the file could not
+        be written, or a job that never writes it) or one later than the file's has no durable time: it holds for its
+        day."""
+        day, unreadable, at = self._lost_day, False, None
+        try:
+            kept = self._page_lost_read()
+        except ValueError:
+            kept, unreadable = None, True
+        if kept is not None:
+            day = kept[0] if day is None else max(day, kept[0])
+            mem = self._lost_at
+            at = kept[1] if mem is None or (kept[1] is not None and mem <= kept[1]) else None
+        if day is not None and self._page_lost_clears(day, at):
+            day, self._lost_at = None, None
+        self._lost_day = day
+        if unreadable and not self._lost_unreadable_told:
+            self.log("page_lost_file_unreadable")
+        self._lost_unreadable_told = unreadable
+        if day is not None or unreadable:
+            self.entries_off.add("PAGE_LOST")
+        else:
+            self.entries_off.discard("PAGE_LOST")
 
     def _entry(self, intent: dict[str, Any]) -> Result:
         option = intent["asset_class"] == "option"
@@ -1597,7 +2048,10 @@ class Gateway:
             env=Environment.LIVE,
             policy=self.policy,
             kill=self.kill.reading(intent["engine"], self.market_halt),
-            latches=self.latches.active(self.ny_date(), intent["engine"]),
+            latches=[
+                *self.latches.active(self.ny_date(), intent["engine"]),
+                *(["latch:unreadable"] if self.latch_fault and str(DisarmReason.LATCH) in self.disarmed else []),
+            ],
             lease_ok=self.lease.ok(),
             reconcile_clean=self.reconcile_clean,
             broker_view_fresh=account is not None and self.view_fresh(),
@@ -2151,7 +2605,10 @@ class Gateway:
                 ("lease", self.lease.held(), "LEASE_NOT_HELD"),  # no store read under the lock (O2 review)
                 ("stream", self.stream_healthy, "STREAM_DOWN_POLLING"),
                 ("calendar", self._calendar_ok(), "CALENDAR_NOT_COVERED"),
+                ("calendar_fresh", self._calendar_fresh(), "CALENDAR_STALE"),  # arming and 09:20 only (see there)
                 ("broker_clock", self._clock_fresh(), "BROKER_CLOCK_STALE"),
+                # W2/W3: no entry while a page may not reach the owner (PAGER_UNAVAILABLE named first when both hold)
+                ("pager", not self.entries_off & set(PAGER_CODES), _pager_code(self.entries_off)),
             ]
             status = "ok" if all(ok for _, ok, _ in checks) else "degraded"
             if not self.j.healthy:
@@ -2168,6 +2625,10 @@ class Gateway:
                 ],
                 "ts": ts,
             }
+
+
+def _pager_code(off: set[str]) -> str:
+    return "PAGER_UNAVAILABLE" if "PAGER_UNAVAILABLE" in off else "PAGE_LOST"
 
 
 def _codes(xs: Any) -> list[str]:
@@ -2210,4 +2671,4 @@ def _contracts_ok() -> bool:
     return True
 
 
-__all__ = ["Gateway", "MarketView", "Result", "StopLoss"]
+__all__ = ["Gateway", "MarketView", "PagerUnavailable", "Result", "StopLoss"]
