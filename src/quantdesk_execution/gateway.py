@@ -177,6 +177,15 @@ def pager_check_passed(data_dir: Path, today: dt.date, now: dt.datetime) -> dt.d
         return None
 
 
+def fault_code(reason: object) -> str:
+    """A disarm's reason code: a DisarmReason member as it is; anything else (a caller's slip, a row core's enum
+    does not know) is CONTRACT_MISMATCH, a fault, never OWNER and never LATCH (the one reason the QD-EXP-0004 scorer
+    can treat as an explained loss). A reason outside the control contract is a contract mismatch. Core 0.4.0 has no
+    UNKNOWN reason and the contract's enum takes only its members; an UNKNOWN member is owed by core 0.4.1."""
+    code = str(reason)
+    return code if code in DisarmReason.__members__ else DisarmReason.CONTRACT_MISMATCH.value
+
+
 class PagerUnavailable(Exception):
     """No pager could be built (W3): no page can reach the owner, so no entry is allowed."""
 
@@ -444,11 +453,13 @@ class Gateway:
                 with contextlib.suppress(ValueError, TypeError):
                     self._close_seq = max(self._close_seq, int(json.loads(r["raw"]).get("close_delivery_seq", 0)))
             elif r.get("event") == "rejected" and r.get("client_order_id") is None and r.get("reason_code"):
-                self.results[r["intent_id"]] = Result("refused", [str(r["reason_code"])])
+                # every code the refusal had; a row written before reason_codes existed has its one code
+                codes = r.get("reason_codes") or [r["reason_code"]]
+                self.results[r["intent_id"]] = Result("refused", [str(c) for c in codes])
             elif r.get("schema") == "quantdesk/control@1" and r.get("type") == "arm":
                 self._journal_arm, self._journal_disarms = canonical_json(body), {}
             elif r.get("schema") == "quantdesk/control@1" and r.get("type") == "disarm" and self._journal_arm:
-                self._journal_disarms[str(r["reason_code"])] = str(r["ts"])
+                self._journal_disarms[fault_code(r["reason_code"])] = str(r["ts"])
 
     def _resolve_page(self, code: str) -> None:
         """A page of the manager's that is a condition has ended (a trade's stop is the right size again)."""
@@ -671,9 +682,9 @@ class Gateway:
     def armed(self) -> bool:
         return self.arming is not None and not self.disarmed
 
-    def disarm(self, reason: DisarmReason | str) -> None:
+    def disarm(self, reason: DisarmReason) -> None:
         with self.lock:
-            code = str(reason)
+            code = fault_code(reason)
             if code in self.disarmed:
                 return
             self.disarmed[code] = to_utc_iso(self.now())
@@ -683,7 +694,7 @@ class Gateway:
                 "schema": "quantdesk/control@1",
                 "type": "disarm",
                 "account_ref": self.account_ref,
-                "reason_code": code if code in DisarmReason.__members__ else "OWNER",
+                "reason_code": code,
                 "actor": "execution",
                 "ts": to_utc_iso(self.now()),
             }
@@ -1851,6 +1862,7 @@ class Gateway:
                         client_order_id=None,
                         now=self.now(),
                         reason_code=res.codes[0][:32],
+                        reason_codes=res.codes,  # every code of the refusal (the daily report reads them all)
                     )
                 )
         if res.status == "accepted" and self.arrival is not None:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import logging
+import os
 import re
 import sys
 import threading
@@ -49,7 +50,10 @@ def page_key(code: str, now: dt.datetime) -> str:
 
 WARN_PAGES: frozenset[str] = frozenset({"STOP_MOVE_WAITING", "STOP_UNDERSIZED"})
 # B1: notices at 4, like the feed pages: a lost one never turns entries off (only a lost priority-5 page does)
-NOTICE_PAGES: frozenset[str] = frozenset({"OVERNIGHT_HOLD"})
+NOTICE_PAGES: frozenset[str] = frozenset({"OVERNIGHT_HOLD", "EOD_RESULT_UNWRITTEN"})  # H4: evidence only
+
+
+PAGE_LEDGER = "pages.jsonl"  # H4: one line per page, under the data folder
 
 
 def page_priority(code: str) -> int:
@@ -117,12 +121,28 @@ class Pages:
     `check`, whichever comes first. The gateway hears of it only through `check`, in its entry gate. So a loss handed
     to `page` or `resolve` (a page about the order-event feed, fired once a publish, is the likeliest next caller) is
     kept here and raised by the next `check`: it turns entries off exactly as if the gate had been the first to ask.
-    Without a pager, pages are only logged, and `check` raises PagerUnavailable: no entries (W3)."""
+    Without a pager, pages are only logged, and `check` raises PagerUnavailable: no entries (W3).
+
+    H4 (design 19.0): with `ledger`, one JSON line per page, resolve and loss is appended there (`pages.jsonl`): its
+    time, the process (`serve` or `job`), what it was, the code and its priority. Core's pager settles each channel on
+    its own threads and tells no caller which channel took a page, so `channel` is null and `outcome` is `queued`
+    (or `no_pager`); a loss this process hears of is its own line (`lost`, with a null code: core's pager does not
+    say which page was lost). Never a symbol, price or account number, and a ledger that cannot be written never
+    stops a page."""
 
     def __init__(
-        self, pager: Pager | None, key: Callable[[str], str], log: Callable[..., None], env: Environment
+        self,
+        pager: Pager | None,
+        key: Callable[[str], str],
+        log: Callable[..., None],
+        env: Environment,
+        *,
+        ledger: Path | None = None,
+        proc: str = "serve",
+        now: Callable[[], dt.datetime] | None = None,
     ) -> None:
         self.pager, self.key, self.log, self.env = pager, key, log, env
+        self.ledger, self.proc, self._now = ledger, proc, now or utcnow
         self._lost: Exception | None = None
         # the pager's watchdog sweeps, counted: started, and the number of the last one that finished
         self._sweep_mu = threading.Lock()
@@ -160,8 +180,33 @@ class Pages:
         with self._sweep_mu:
             return self._sweeps_done > seq
 
+    def _ledger(self, event: str, code: str | None, priority: int | None) -> None:
+        if self.ledger is None:
+            return
+        try:
+            line = json.dumps(
+                {
+                    "ts": self._now().isoformat(),
+                    "proc": self.proc,
+                    "event": event,
+                    "code": code,
+                    "priority": priority,
+                    "channel": None,
+                    "outcome": "lost" if event == "lost" else ("queued" if self.pager is not None else "no_pager"),
+                },
+                sort_keys=True,
+            )
+            fd = os.open(self.ledger, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o640)
+            try:
+                os.write(fd, (line + "\n").encode())  # one write: lines from serve and a job never interleave
+            finally:
+                os.close(fd)
+        except Exception:  # noqa: BLE001 — evidence only: a page is never stopped by its ledger
+            self.log("page_ledger_unwritten", code=code or "")
+
     def page(self, code: str) -> None:
         self.log("page", code=code)
+        self._ledger("page", code, page_priority(code))
         if self.pager is not None:
             try:
                 fire(self.pager, self.key(code), code, self.env)
@@ -170,6 +215,7 @@ class Pages:
 
     def resolve(self, code: str) -> None:
         self.log("resolved", code=code)
+        self._ledger("resolve", code, 2)
         if self.pager is not None:
             try:
                 self.pager.resolve(self.key(code), "QD execution", page_text(self.env, resolve_text(code)))
@@ -179,6 +225,7 @@ class Pages:
     def lapsed(self, code: str) -> None:
         """A paged condition that no longer applies though it did not clear (`resolve_text`, lapsed)."""
         self.log("lapsed", code=code)
+        self._ledger("lapsed", code, 2)
         if self.pager is not None:
             try:
                 self.pager.resolve(self.key(code), "QD execution", page_text(self.env, resolve_text(code, lapsed=True)))
@@ -192,6 +239,7 @@ class Pages:
     def _keep(self, e: Exception, code: str) -> None:
         self._lost = e
         self.log("page_lost", code=code)
+        self._ledger("lost", None, 5)  # core names no page: `code` is the page that heard of an earlier loss
 
     def close(self, timeout_s: float) -> bool:
         """A scheduled job's last call: deliver what its pager still holds (core's `Pager.close`, at most `timeout_s`)
@@ -223,6 +271,7 @@ class Pages:
                 self.log("pages_spooled_at_exit", count=left)
         if lost:
             self.log("page_lost", code="JOB_EXIT")
+            self._ledger("lost", None, 5)
         return lost
 
     def unclaimed_foreign(self) -> list[str]:
@@ -349,7 +398,14 @@ def build(
         pager = None
         log("pager_unavailable")
 
-    pages = Pages(pager, lambda code: page_key(code, utcnow()), log, policy.env)
+    pages = Pages(
+        pager,
+        lambda code: page_key(code, utcnow()),
+        log,
+        policy.env,
+        ledger=p.data / PAGE_LEDGER,
+        proc="job" if job else "serve",
+    )
 
     broker = AlpacaBroker(
         key_id,

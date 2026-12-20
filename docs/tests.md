@@ -1352,6 +1352,37 @@ in the `lease-db` CI job against Postgres 16 set up by quantdesk-infra's `compos
 - `test_f14_control_without_the_search_path_the_lease_cannot_be_set_up`
 - `test_f14_a_second_gateway_is_fenced_and_takes_over_only_once_the_first_is_gone_and_its_lease_ran_out`
 
+## H4: the daily report's inputs (design 19.0, D-032 PR 7b; unit/test_h4_report_inputs.py; red/green item H4R)
+
+- `test_h4_protected_events_written`
+- `test_h4_protection_events_are_contract_documents_and_not_legs`
+- `test_h4_a_trade_remembers_it_was_protected_across_a_restart`
+- `test_h4_evidence_that_cannot_be_written_never_stops_protection`
+- `test_h4_eod_result_written_every_run`
+- `test_h4_eod_result_on_a_mismatch`
+- `test_h4_eod_result_when_the_broker_cannot_be_read`
+- `test_h4_eod_result_written_when_the_run_raises`
+- `test_h4_eod_orphans_unreadable_is_null_never_zero`
+- `test_h4_eod_counts_open_orders_the_journal_does_not_hold`
+- `test_h4_eod_result_unwritten_is_paged_and_fails_an_ok_run`
+- `test_h4_page_ledger_line_per_page`
+- `test_h4_page_ledger_records_a_loss_and_no_pager`
+- `test_h4_page_ledger_that_cannot_be_written_never_stops_a_page`
+- `test_h4_page_ledger_carries_no_symbol_price_or_number`
+- `test_h4_eod_an_oto_leg_is_known_by_its_group_or_as_a_trades_stop`
+- `test_h4_a_refusal_journals_and_replays_every_code`
+- `test_h4_a_legacy_refusal_row_replays_as_its_one_code`
+- `test_h4_order_event_keeps_reason_code_the_first_of_reason_codes`
+- `test_h4_a_fill_row_carries_the_brokers_filled_at`
+- `test_h4_an_end_row_carries_the_brokers_order`
+- `test_h4_every_leg_kind_is_told_apart_by_its_client_order_id`
+- `test_h4_a_broker_made_stop_leg_fill_is_journaled_under_its_trade`
+- `test_h4_our_own_stops_fill_is_journaled_once_by_its_leg`
+- `test_h4_only_this_trades_broker_made_stop_is_journaled_as_its_child`
+- `test_h4_a_stop_that_fills_before_a_poll_sees_it_resting_is_protected_first`
+- `test_h4_an_unknown_disarm_reason_is_journaled_and_read_back_as_a_fault`
+- `test_h4_a_journaled_disarm_reason_core_does_not_know_replays_as_a_fault`
+
 ## D032: the account is verified before any send (QD-DEC-0005, D-032; unit/test_d032_account_gate.py)
 
 - `test_b1_send_refused_until_verified`

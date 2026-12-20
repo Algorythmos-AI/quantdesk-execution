@@ -255,15 +255,32 @@ def pager_check(
 
 
 def eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path) -> int:
-    """16:45 NY: journal fills vs the broker's FILL activities. A mismatch pages and blocks the next arming."""
+    """16:45 NY: journal fills vs the broker's FILL activities. A mismatch pages and blocks the next arming.
+
+    H4: every run writes `eod/<date>.json`, whatever its outcome, an exception included (written, then re-raised).
+    A figure it could not read is null there, never 0. A result file that cannot be written pages; it fails a run
+    that was otherwise OK."""
     day = gw.ny_date()
+    out: dict[str, Any] = {"code": "EOD_RECONCILE_FAILED", "res": None}
+    try:
+        exit_code = _eod_reconcile(gw, broker, data_dir, day, out)
+    except BaseException:
+        _eod_result(gw, data_dir, day, out)
+        raise
+    return exit_code if _eod_result(gw, data_dir, day, out) or exit_code != OK else FAILED
+
+
+def _eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path, day: dt.date, out: dict[str, Any]) -> int:
+    out["orphans"] = _orphans(gw, broker)
     try:
         got = broker.fills(day)
         acct = broker.account()
-    except TransportError:
+    except BrokerError:  # unreachable, or refused (401/403)
         gw.page("EOD_RECONCILE_BROKER_UNREADABLE")
+        out["code"] = "EOD_RECONCILE_BROKER_UNREADABLE"
         return FAILED
     res = eod.compare(eod.journal_fills(gw.oms.s.ob, list(gw.oms.trades.values()), day), got, day)
+    out["res"] = res
     try:
         flows = broker.cash_flows(day)  # E24: deposits and withdrawals are not P&L
     except TransportError:
@@ -278,10 +295,31 @@ def eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path) -> int:
     if deliveries.record(data_dir, day, deliveries.from_events(events), deliveries.kinds(events)):
         gw.page("OPTION_DELIVERY")  # E14: protected by a plain stop next session; closed only by the owner
     if not res.ok:
+        out["code"] = "RECONCILE_MISMATCH"
         eod.write_block(data_dir, res)
         gw.page("RECONCILE_MISMATCH")
         return REFUSED
+    out["code"] = "OK"
     return OK
+
+
+def _orphans(gw: Gateway, broker: Broker) -> int | None:
+    """H4: the open broker orders the journal does not hold, for the end-of-day file; None when unreadable."""
+    try:
+        return eod.orphans(gw.oms.s.ob, list(gw.oms.trades.values()), broker.open_orders())
+    except Exception:  # noqa: BLE001 — unknown, never 0, and never a reason the reconcile does not run
+        return None
+
+
+def _eod_result(gw: Gateway, data_dir: Path, day: dt.date, out: dict[str, Any]) -> bool:
+    """Write `eod/<date>.json`; on failure page EOD_RESULT_UNWRITTEN (a notice) and return False. Never raises."""
+    try:
+        eod.write_result(data_dir, day, gw.now(), out["code"], res=out["res"], orphan_count=out.get("orphans"))
+    except Exception:  # noqa: BLE001 — evidence: its loss is paged, never raised over the reconcile's own outcome
+        with contextlib.suppress(Exception):
+            gw.page("EOD_RESULT_UNWRITTEN")
+        return False
+    return True
 
 
 def deliveries_read(gw: Gateway, broker: Broker, data_dir: Path) -> int:

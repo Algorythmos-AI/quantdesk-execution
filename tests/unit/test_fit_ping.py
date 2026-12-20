@@ -18,6 +18,7 @@ import pytest
 from pydantic import SecretStr
 from quantdesk_core.clock import ET
 from quantdesk_core.hc import HealthChecks
+from quantdesk_core.safety import DisarmReason
 
 from doubles.rig import Rig
 from quantdesk_execution import jobs, runtime
@@ -129,7 +130,7 @@ def test_disarmed_flat_gateway_on_a_weekend_never_fails(tmp_path: Path) -> None:
 
 def test_holding_but_disarmed_still_watched(tmp_path: Path) -> None:
     r, hc = _holding(tmp_path), _Ping()
-    r.gw.disarm("TEST")
+    r.gw.disarm(DisarmReason.LATCH)
     assert not r.gw.armed() and r.gw.fitness() == (True, None, False)
     r.b.fail_reads = 10_000
     _polls(r, 40)
@@ -231,7 +232,7 @@ def _after_close_unprotected(r: Rig) -> None:
 
 def test_overnight_hold_does_not_fail(tmp_path: Path) -> None:
     r, hc = _holding(tmp_path), _Ping()
-    r.gw.disarm("TEST")
+    r.gw.disarm(DisarmReason.LATCH)
     _after_close_unprotected(r)
     pages = len(r.pages)
     for _ in range(30):
@@ -267,7 +268,7 @@ def test_after_the_close_armed_or_holding_needs_only_the_journal_lease_and_view(
 def test_a_disarmed_holder_whose_calendar_is_lost_in_session_gets_the_full_rule(tmp_path: Path) -> None:
     """Off hours must be proven: with no calendar the session cannot be told, so the full rule applies."""
     r, hc = _holding(tmp_path), _Ping()
-    r.gw.disarm("TEST")
+    r.gw.disarm(DisarmReason.LATCH)
     r.market.cal = None
     r.gw.calendar = None
     r.gw.poll()
@@ -277,7 +278,7 @@ def test_a_disarmed_holder_whose_calendar_is_lost_in_session_gets_the_full_rule(
 
 def test_a_disarmed_holder_before_the_open_needs_the_journal_lease_and_view_only(tmp_path: Path) -> None:
     r, hc = _holding(tmp_path), _Ping()
-    r.gw.disarm("TEST")
+    r.gw.disarm(DisarmReason.LATCH)
     r.clock.t = dt.datetime(2026, 12, 2, 8, 0, tzinfo=ET)  # the next morning, before the open
     r.gw.stream_healthy = False
     _polls(r, 400)  # the stream down for longer than it may be in session
@@ -654,7 +655,7 @@ def test_the_reason_words_come_in_their_fixed_order(tmp_path: Path, monkeypatch:
 def test_off_hours_edges(tmp_path: Path) -> None:
     """The close itself is off hours (and a position held then is held after the close); the open itself is not."""
     r = _holding(tmp_path)
-    r.gw.disarm("TEST")
+    r.gw.disarm(DisarmReason.LATCH)
     at = {
         dt.datetime(2026, 12, 1, 15, 59, 59, tzinfo=ET): (False, False),
         dt.datetime(2026, 12, 1, 16, 0, tzinfo=ET): (True, True),
