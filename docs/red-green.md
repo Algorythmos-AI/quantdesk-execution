@@ -521,7 +521,7 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | Mutation | `test_sent_writes_the_request_and_refuses_a_second_send_of_the_same_id` | `raise ValueError("a client order id is sent once")` -> `raise ValueError("XXa client order id is sent once...` (`outbox/store.py`) | yes | yes |
 | Mutation | `test_a_send_the_journal_cannot_record_is_dropped_only_when_it_must_be_journalled` | `self._write(leg, "sent", must=True, raw=request_json(kind, req, requested_by))` -> `self._write(leg, "sent...` (`outbox/store.py`) | yes | yes |
 | Mutation | `test_each_outbox_step_writes_its_exact_record` | `self._write(leg, "pending_unresolved", reason_code="NOT_FOUND_AFTER_TIMEOUT")` -> `self._write(leg, "pendi...` (`outbox/store.py`) | yes | yes |
-| Mutation | `test_evidence_books_partial_fills_then_the_fill_with_the_last_known_price` | `self._write(leg, ev, order=o, avg_price=float(leg.avg_price), qty_filled=leg.filled_qty)` -> `self._write(...` (`outbox/store.py`) | yes | yes |
+| Mutation | `test_evidence_books_partial_fills_then_the_fill_with_the_last_known_price` | `self._write(leg, ev, order=o, avg_price=float(leg.avg_price), qty_filled=leg.filled_qty, raw=wire)` -> `self._write(...` (`outbox/store.py`) | yes | yes |
 | Mutation | `test_evidence_calls_a_full_quantity_a_fill_even_before_the_status_says_filled` | `ev = "fill" if leg.state is S.FILLED or leg.filled_qty >= leg.request.qty else "partial_fill"` -> `ev = "f...` (`outbox/store.py`) | yes | yes |
 | Mutation | `test_evidence_journals_an_end_once` | `self._write(leg, "rejected", order=o, reason_code="BROKER_" + leg.state.value.upper())` -> `self._write(le...` (`outbox/store.py`) | yes | yes |
 | Mutation | `test_evidence_journals_a_status_change_no_other_record_explains` | `was_unresolved = leg.state in UNRESOLVED or leg.state is S.ABSENT` -> `was_unresolved = leg.state in UNRES...` (`outbox/store.py`) | yes | yes |
@@ -1224,3 +1224,31 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | H4R | `test_h4_an_end_row_carries_the_brokers_order[canceled-cancel_confirmed-canceled_at]` | raw keeps fields outside the closed list (`outbox/journal.py`) | yes | yes |
 | H4R | `test_h4_every_leg_kind_is_told_apart_by_its_client_order_id` | a leg's client order id is not its kind's (`oms/manager.py`) | yes | yes |
 | H4R | `test_h4_an_end_row_carries_the_brokers_order[canceled-cancel_confirmed-canceled_at]` | raw keeps a nested value under a kept field (`outbox/journal.py`) | yes | yes |
+| LU | `test_an_unreadable_latch_file_refuses_entries_as_a_fault_never_as_a_loss[day]` | an unreadable day latch is refused as a day loss latch (`risk/guard.py`) | yes | yes |
+| LU | `test_an_unreadable_latch_file_refuses_entries_as_a_fault_never_as_a_loss[week]` | an unreadable week latch is refused as a week loss latch (`risk/guard.py`) | yes | yes |
+| LU | `test_an_unreadable_latch_file_refuses_entries_as_a_fault_never_as_a_loss[correlated]` | an unreadable correlated latch is refused as a correlated loss latch (`risk/guard.py`) | yes | yes |
+| LU | `test_an_unreadable_latch_file_refuses_entries_as_a_fault_never_as_a_loss[stop_slippage]` | an unreadable stop_slippage latch is refused as a stop_slippage loss latch (`risk/guard.py`) | yes | yes |
+| LU | `test_an_unreadable_latch_file_refuses_entries_as_a_fault_never_as_a_loss[engine_gap_hunter]` | an unreadable engine_gap_hunter latch is refused as a engine_gap_hunter loss latch (`risk/guard.py`) | yes | yes |
+| LU | `test_an_unreadable_latch_folder_refuses_entries_as_a_fault` | an unreadable latch folder is refused as LATCH_FOLDER (`risk/guard.py`) | yes | yes |
+| LU | `test_after_an_unreadable_latch_disarm_every_refusal_says_so_until_the_owner_arms_again` | a refusal after the disarm no longer says it was a fault (`gateway.py`) | yes | yes |
+| LU | `test_after_an_unreadable_latch_disarm_every_refusal_says_so_until_the_owner_arms_again` | an unreadable-latch disarm is not marked a fault (`gateway.py`) | yes | yes |
+| LU | `test_after_an_unreadable_latch_disarm_every_refusal_says_so_until_the_owner_arms_again` | the mark is lost at a restart (`gateway.py`) | yes | yes |
+| LU | `test_after_an_unreadable_latch_disarm_every_refusal_says_so_until_the_owner_arms_again` | the mark is not written with the disarm (`gateway.py`) | yes | yes |
+| LU | `test_after_an_unreadable_latch_disarm_every_refusal_says_so_until_the_owner_arms_again` | a new arming keeps the old mark (`gateway.py`) | yes | yes |
+| LU | `test_after_an_unreadable_latch_disarm_every_refusal_says_so_until_the_owner_arms_again` | an unreadable latch disarm is not logged with its files (`gateway.py`) | yes | yes |
+| LU | `test_a_loss_latch_disarm_carries_disarmed_latch_alone` | a fault after a loss disarm marks the loss disarm a fault (`gateway.py`) | yes | yes |
+| LU | `test_a_loss_latch_and_an_unreadable_one_at_once_disarm_as_a_loss_and_page_the_fault` | a loss latch beside an unreadable one marks the disarm a fault (`gateway.py`) | yes | yes |
+| LU | `test_a_disarm_whose_fault_mark_cannot_be_read_back_counts_as_a_fault[corrupt]` | a fault mark that cannot be read back counts as a loss (`gateway.py`) | yes | yes |
+| LU | `test_a_disarm_whose_fault_mark_cannot_be_read_back_counts_as_a_fault[missing]` | a fault mark that cannot be read back counts as a loss (`gateway.py`) | yes | yes |
+| LU | `test_a_disarm_whose_fault_mark_cannot_be_read_back_counts_as_a_fault[another_arming]` | a fault mark that cannot be read back counts as a loss (`gateway.py`) | yes | yes |
+| H4R | `test_h4_a_broker_made_stop_leg_fill_is_journaled_under_its_trade` | a broker-made stop leg's fill is booked with no journal row (`oms/manager.py`) | yes | yes |
+| H4R | `test_h4_a_broker_made_stop_leg_fill_is_journaled_under_its_trade` | a broker-made stop leg's partial fill is journaled as a fill (`oms/manager.py`) | yes | yes |
+| H4R | `test_h4_only_this_trades_broker_made_stop_is_journaled_as_its_child` | our own leg's fill is journaled a second time, as a child (`oms/manager.py`) | yes | yes |
+| H4R | `test_h4_only_this_trades_broker_made_stop_is_journaled_as_its_child` | a broker-made order of another group is journaled as this trade's (`oms/manager.py`) | yes | yes |
+| H4R | `test_h4_a_broker_made_stop_leg_fill_is_journaled_under_its_trade` | a child fill row carries no broker order (`outbox/store.py`) | yes | yes |
+| H4R | `test_h4_a_stop_that_fills_before_a_poll_sees_it_resting_is_protected_first` | a stop that filled before a poll saw it resting gets no protected row (`oms/manager.py`) | yes | yes |
+| H4R | `test_h4_a_stop_that_fills_before_a_poll_sees_it_resting_is_protected_first` | the protected row written at a fill carries no broker order (no submitted_at) (`outbox/store.py`) | yes | yes |
+| H4R | `test_h4_a_stop_that_fills_before_a_poll_sees_it_resting_is_protected_first` | the trade does not remember it was protected (`oms/manager.py`) | yes | yes |
+| H4R | `test_h4_an_unknown_disarm_reason_is_journaled_and_read_back_as_a_fault` | a disarm reason core does not know is LATCH (an explained loss to the scorer) (`gateway.py`) | yes | yes |
+| H4R | `test_h4_an_unknown_disarm_reason_is_journaled_and_read_back_as_a_fault` | disarm journals a reason it was given as it is (`gateway.py`) | yes | yes |
+| H4R | `test_h4_a_journaled_disarm_reason_core_does_not_know_replays_as_a_fault` | a journaled disarm reason core does not know is restored as it is (`gateway.py`) | yes | yes |
