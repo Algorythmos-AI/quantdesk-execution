@@ -4,6 +4,7 @@ must do last, so a job that fails pages before it is killed instead of being kil
 from __future__ import annotations
 
 import datetime as dt
+import os
 import re
 import shutil
 import subprocess
@@ -109,6 +110,7 @@ def test_the_expiry_sweep_runs_at_11_55_and_14_55_new_york() -> None:
         text=True,
         timeout=10,
         check=True,
+        env={**os.environ, "TZ": "America/New_York"},  # elapses are printed in the local zone; CI's is UTC
     ).stdout
     times = {m for m in re.findall(r"\b(\d\d:\d\d:\d\d) E[SD]T\b", out)}
     assert times == {"11:55:00", "14:55:00"}, out
