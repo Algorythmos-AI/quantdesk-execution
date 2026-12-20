@@ -8,6 +8,7 @@ import logging
 import os
 import re
 import sys
+import threading
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Final
@@ -143,6 +144,41 @@ class Pages:
         self.pager, self.key, self.log, self.env = pager, key, log, env
         self.ledger, self.proc, self._now = ledger, proc, now or utcnow
         self._lost: Exception | None = None
+        # the pager's watchdog sweeps, counted: started, and the number of the last one that finished
+        self._sweep_mu = threading.Lock()
+        self._sweeps_started = self._sweeps_done = 0
+        if pager is not None:
+            self._count_sweeps(pager)
+
+    def _count_sweeps(self, pager: Pager) -> None:
+        """Count core's watchdog sweeps (`Pager._sweep`, called by its watchdog thread every `tick_s`, which claims
+        overdue markers and turns each claim into the PageLostError the next `check` raises). Only a sweep that ran
+        to its end counts as done. The gateway's predecessor hold ends only after a sweep that started once the last
+        foreign marker was seen gone has finished (`swept_since`). Pinned on the real core by the tests."""
+        inner = getattr(pager, "_sweep", None)
+        if not callable(inner):  # no sweep to count: no sweep is ever done, so a hold whose marker went stays on
+            self.log("pager_sweeps_unseen")
+            return
+
+        def sweep() -> None:
+            with self._sweep_mu:
+                self._sweeps_started += 1
+                n = self._sweeps_started
+            inner()
+            with self._sweep_mu:
+                self._sweeps_done = max(self._sweeps_done, n)
+
+        pager._sweep = sweep  # type: ignore[method-assign]
+
+    def sweep_seq(self) -> int:
+        """How many watchdog sweeps have started."""
+        with self._sweep_mu:
+            return self._sweeps_started
+
+    def swept_since(self, seq: int) -> bool:
+        """A sweep that started after `sweep_seq()` returned `seq` has finished. Never without a pager."""
+        with self._sweep_mu:
+            return self._sweeps_done > seq
 
     def _ledger(self, event: str, code: str | None, priority: int | None) -> None:
         if self.ledger is None:
@@ -211,7 +247,14 @@ class Pages:
         spooled page, outside `timeout_s`: a job's timeout must leave room for both). True when a page did
         not go out: a priority-5 page was lost (kept here, or raised by the close or the flush), or any page is still
         spooled. A job's spool is its own (`alerts_root`) and nothing flushes it until the next job runs, hours later,
-        so a spooled page counts as not delivered. Logged. Never raises."""
+        so a spooled page counts as not delivered. Logged. Never raises.
+
+        core 0.3.1, with the jobs' role: `Pager.close` itself raises for a priority-5 page of this process still
+        spooled and unsent, as well as for one lost outright. That is the verdict the spool count gives, folded into
+        the same one bool and one log line, so a page is never counted twice (core counts it once in `Pager.lost`;
+        should the flush below report it again, it lands in the same bool). One case is stricter than 0.3.0: a page
+        the retry flush below then sends was already counted at the close, and the job still exits 1 (a late page,
+        a false alarm on the fail-closed side; the exception is never swallowed)."""
         lost, self._lost = self._lost is not None, None
         if self.pager is not None:
             try:
@@ -230,6 +273,29 @@ class Pages:
             self.log("page_lost", code="JOB_EXIT")
             self._ledger("lost", None, 5)
         return lost
+
+    def unclaimed_foreign(self) -> list[str]:
+        """The ids of priority-5 pages on this pager's root that another instance raised (a predecessor of this role,
+        a 0.3.0 one without an owner, or one whose marker cannot be read) and whose 60 s marker is still there: sent
+        on no channel yet, and not yet claimed by anyone. This process may claim such a page only after the grace
+        (120 s, core 0.3.1), so until then the gateway takes no entry (`Gateway._predecessor_pages`). Reads core's
+        marker files (`<root>/spool/.p5/<id>.json`, pinned by the tests on the real core). No pager: none (W3 holds
+        entries). Raises OSError when the markers cannot be listed (the gateway holds entries)."""
+        if self.pager is None:
+            return []
+        a = self.pager.alerts
+        out: list[str] = []
+        for f in sorted((a.root / "spool" / ".p5").glob("*.json")):
+            try:
+                data = json.loads(f.read_text(encoding="utf-8"))
+            except FileNotFoundError:
+                continue  # sent or claimed since it was listed
+            except (OSError, ValueError):
+                data = None
+            mine = isinstance(data, dict) and data.get("owner") == a.owner and data.get("instance") == a.instance
+            if not mine:
+                out.append(f.stem)
+        return out
 
     def check(self) -> None:
         """Raise a kept loss, once; otherwise the pager's own check. No pager raises PagerUnavailable, every time."""
@@ -250,7 +316,7 @@ def pager_channels(pager: Pager | None) -> tuple[str, ...]:
 
 def alerts_root(data: Path, *, job: bool) -> Path:
     """Where a process keeps its pages' spool, latches and 60 s markers (core's `Alerts` root). A scheduled job has
-    its own: core 0.3.0's Pager sweeps the root's priority-5 markers and claims each one it finds overdue, so a job's
+    its own: core's Pager sweeps the root's priority-5 markers and claims each one it finds overdue, so a job's
     Pager on the gateway's root could take a loss the gateway must hear of (PAGE_LOST) and drop it when the job
     exits. The 09:05 pager check is not such a job: it builds no Pager and only probes (`jobs.pager_check`)."""
     return data / ("alerts-jobs" if job else "alerts")
@@ -272,12 +338,40 @@ def journal_account_codes(journal: Journal, account_ref: str) -> list[str]:
     return []
 
 
+# core 0.3.1: every Alerts names the role of its process (`owner`). A priority-5 page's 60 s marker records the role
+# and the instance that raised it; that instance claims it at 60 s, any other (a restarted successor, a sibling, a
+# second role) only at 120 s, and its Pager's `close` counts its own spooled, unsent priority-5 pages as lost.
+GATEWAY_ROLE: Final = "exec-gateway"
+JOBS_ROLE: Final = "exec-jobs"
+
+
+def alerts_role(*, job: bool) -> str:
+    """The role a process's Alerts passes as `owner`: the serving gateway's, or the scheduled jobs' (`build`'s
+    `job`). The 09:05 pager check is a job too (`probe_alerts`)."""
+    return JOBS_ROLE if job else GATEWAY_ROLE
+
+
+def pager_alerts(data: Path, proxy: str | None, *, job: bool) -> Alerts:
+    """The Alerts under a process's own Pager: its own root (`alerts_root`) and its own role (`alerts_role`)."""
+    return Alerts.from_secrets(alerts_root(data, job=job), proxy=proxy, owner=alerts_role(job=job))
+
+
+def probe_alerts(data: Path, proxy: str | None) -> Alerts:
+    """The 09:05 pager check's Alerts (`jobs.pager_check`): on the gateway's root, whose channels it tests, under the
+    jobs' role. Its `probe` writes only `spool/pushover/.last` there (the gateway's spooled Pushover retry keeps its
+    gap) and reads only the channels' refusal holds; it claims no marker, so the role changes nothing today; it is
+    given so that nothing built on this root without a Pager of its own could ever claim the gateway's marker at
+    60 s, ahead of the gateway: as another role it may only at 120 s, and leaves a tombstone the gateway collects."""
+    return Alerts.from_secrets(alerts_root(data, job=False), proxy=proxy, owner=JOBS_ROLE)
+
+
 def build(
     settings: Settings, environ: dict[str, str], *, job: bool = False
 ) -> tuple[Gateway, AlpacaBroker, ExecutionSecrets, Pages]:
     """The gateway, and its pages (a job closes them before it exits). With `job` (a scheduled job, a second process
     beside `serve`) the journal is read-only, the lease is never taken, so nothing the job does can send or cancel an
-    order (one writer per account, H2), and its pages use their own alerts root (`alerts_root`).
+    order (one writer per account, H2), and its pages use their own alerts root (`alerts_root`) and role
+    (`alerts_role`).
 
     QD-DEC-0005: the broker adapter is built with the owner's policy for this account ref and sends nothing until its
     own read of the account passes it (`AlpacaBroker.account_verified`); the journal must be this account's."""
@@ -299,7 +393,7 @@ def build(
     if codes := journal_account_codes(journal, settings.account_ref):
         raise FailClosedError(codes, "the journal is another account's")
     try:
-        pager: Pager | None = Pager(Alerts.from_secrets(alerts_root(p.data, job=job), proxy=settings.proxy_url))
+        pager: Pager | None = Pager(pager_alerts(p.data, settings.proxy_url, job=job))
     except Exception:  # noqa: BLE001 — no pager: logged, and the gateway takes no entry (PAGER_UNAVAILABLE, W3)
         pager = None
         log("pager_unavailable")
@@ -354,6 +448,7 @@ def build(
         held=pages.held,
         controls=api.close_deliveries,
         pager_check=pages.check,
+        predecessor=pages,
         pager_channels=pager_channels(pager),
         log=log,
         arrival=md.arrival,

@@ -1092,7 +1092,10 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | A9 | `test_pager_check_writes_one_verdict_per_channel_and_spools_nothing` | the check's time is not New York's date and UTC with an offset (`jobs.py`) | yes | yes |
 | A9 | `test_pager_check_command_builds_no_gateway_and_no_pager` | the pager check runs through runtime.build (a Pager on the gateway's alerts root) (`__main__.py`) | yes | yes |
 | A9 | `test_a_later_failed_check_overrides_an_earlier_pass_the_same_day` | a check whose Alerts cannot be built leaves the earlier verdict standing (`jobs.py`) | yes | yes |
-| A9 | `test_pager_check_that_cannot_write_its_verdict_fails_and_leaves_no_pass` | an unwritable verdict leaves the morning's pass standing (`jobs.py`) | yes | yes |
+| A9 | `test_pager_check_that_cannot_write_its_verdict_fails_and_leaves_no_pass` | an unwritable verdict leaves the morning's pass standing (the earlier verdict is not removed first) (`jobs.py`) | yes | yes |
+| A9 | `test_a_pager_check_killed_while_probing_leaves_no_earlier_pass` | the earlier verdict is not removed before the probe (a killed run leaves the morning's pass standing) (`jobs.py`) | yes | yes |
+| A9 | `test_a_pager_check_that_cannot_remove_the_old_verdict_exits_1_without_probing` | a verdict that cannot be removed is probed past (`jobs.py`) | yes | yes |
+| A9 | `test_durable_remove_removes_a_file_and_passes_when_it_is_already_gone` | a verdict whose folder is gone fails the removal (`risk/latches.py`) | yes | yes |
 | A9 | `test_pager_check_a_channel_that_did_not_accept_exits_3` | a failed check exits 0 (the dead-man ping says success) (`jobs.py`) | yes | yes |
 | A9 | `test_pager_check_a_probe_that_raises_or_answers_nonsense_is_unreachable` | any word a probe answers is written as its verdict (`jobs.py`) | yes | yes |
 | A9 | `test_page_lost_clears_on_a_passing_pager_check_taken_after_the_loss` | a passing check after the loss does not end PAGE_LOST (`gateway.py`) | yes | yes |
@@ -1109,6 +1112,52 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | A9 | `test_page_lost_clears_by_check_on_a_sub_second_clock` | the loss is written to the second while memory keeps microseconds (`gateway.py`) | yes | yes |
 | A9 | `test_a_second_loss_that_could_not_be_written_is_not_ended_by_a_check_between` | a later loss held only in memory is measured against the file's earlier one (`gateway.py`) | yes | yes |
 | A9 | `test_a_check_stamped_ahead_of_the_gateway_clock_never_ends_a_loss` | a check stamped ahead of the clock ends a loss (`gateway.py`) | yes | yes |
+| CS | `test_calstale_an_arming_on_a_calendar_not_fetched_today_is_refused` | an arming ignores the calendar's age (`gateway.py`) | yes | yes |
+| CS | `test_calstale_a_gateway_that_never_fetched_a_calendar_cannot_be_armed` | an arming ignores the calendar's age (none ever fetched) (`gateway.py`) | yes | yes |
+| CS | `test_calstale_a_restarted_gateway_fetches_before_its_arming_is_restored` | a restore after a restart ignores the calendar's age (`gateway.py`) | yes | yes |
+| CS | `test_calstale_an_arming_on_a_calendar_not_fetched_today_is_refused` | a kept calendar counts as fetched today (`gateway.py`) | yes | yes |
+| CS | `test_calstale_health_reports_the_calendar_fresh_only_when_fetched_today` | health does not report the calendar's age (`gateway.py`) | yes | yes |
+| CS | `test_calstale_the_0920_check_refuses_when_serve_holds_a_calendar_not_fetched_today` | the 09:20 check does not read serve's calendar age (`jobs.py`) | yes | yes |
+| CS | `test_calstale_the_0920_check_refuses_when_serves_health_lacks_the_check` | a check missing from serve's health passes (`jobs.py`) | yes | yes |
+| CS | `test_calstale_a_failed_refetch_after_arming_never_disarms_or_holds_entries_exits_or_the_fit_ping` | the fit-to-manage ping reads the calendar's age (`gateway.py`) | yes | yes |
+| CS | `test_calstale_a_failed_refetch_after_arming_never_disarms_or_holds_entries_exits_or_the_fit_ping` | a stale calendar turns entries off mid-session (`gateway.py`) | yes | yes |
+| R37 | `test_r37_every_option_sell_goes_out_as_sell_to_close` | option orders go out without a position intent (`broker/alpaca.py`) | yes | yes |
+| R37 | `test_r37_every_option_sell_goes_out_as_sell_to_close` | an option sell goes out as an opening (`types.py`) | yes | yes |
+| R37 | `test_r37_an_option_buy_goes_out_as_buy_to_open` | an option buy goes out without its intent (`types.py`) | yes | yes |
+| R37 | `test_r37_a_stock_order_carries_no_position_intent` | stock orders carry an option's intent (`types.py`) | yes | yes |
+| R37 | `test_r37_the_gateway_s_option_entry_stop_and_flatten_all_say_open_or_close` | option orders go out without a position intent (through the gateway) (`broker/alpaca.py`) | yes | yes |
+| R37 | `test_r37_a_protective_stop_refused_over_its_intent_is_paged_urgent_and_the_contract_closed` | giving up on a refused stop is not paged (`oms/manager.py`) | yes | yes |
+| R37 | `test_r37_exit_sells_refused_over_their_intent_are_journaled_paged_urgent_and_the_stop_kept` | repeated refused sells are not paged (`oms/manager.py`) | yes | yes |
+| A9 | `test_every_alerts_the_execution_builds_names_its_role` | the gateway's and the jobs' Pager are built with no role (core 0.3.0: anyone claims at 60 s) (`runtime.py`) | yes | yes |
+| A9 | `test_every_alerts_the_execution_builds_names_its_role` | a job's Pager is built under the gateway's role (`runtime.py`) | yes | yes |
+| A9 | `test_every_alerts_the_execution_builds_names_its_role` | the 09:05 pager check's Alerts is built with no role (`runtime.py`) | yes | yes |
+| A9 | `test_no_alerts_in_src_is_built_without_a_role` | an Alerts is built under src without `owner=` (`runtime.py`) | yes | yes |
+| A9 | `test_the_gateway_raises_its_own_lost_priority_5_page_at_60_s` | the gateway's check never asks its Pager for a loss (`runtime.py`) | yes | yes |
+| A9 | `test_a_restarted_gateway_raises_its_predecessor_s_lost_page_at_120_s` | the gateway's Alerts has no role (a successor claims its predecessor's marker at 60 s) (`runtime.py`) | yes | yes |
+| A9 | `test_a_job_s_lost_page_at_exit_exits_1_counted_once` | a job's Alerts has no role (its Pager's close never counts a spooled page) (`runtime.py`) | yes | yes |
+| A9 | `test_a_job_page_spooled_at_close_counts_lost_even_if_the_last_flush_sends_it` | the loss the job's Pager raised at its close is dropped once the last flush empties the spool (`runtime.py`) | yes | yes |
+| A9 | `test_a_pager_check_that_cannot_remove_the_old_pass_overwrites_it_with_a_failing_verdict` | an earlier pass that cannot be removed is left standing (`jobs.py`) | yes | yes |
+| PH | `test_a_restarted_gateway_takes_no_entry_until_it_has_claimed_and_raised_its_predecessor_s_page` | a restarted gateway takes entries before its predecessor's page is claimed (`gateway.py`) | yes | yes |
+| PH | `test_the_predecessor_hold_counts_only_other_instances_markers` | the gateway's own marker counts as a predecessor's (`runtime.py`) | yes | yes |
+| PH | `test_the_predecessor_hold_counts_only_other_instances_markers` | a marker that cannot be read is nobody's (`runtime.py`) | yes | yes |
+| PH | `test_a_fault_reading_the_markers_holds_entries` | markers that cannot be read hold nothing (`gateway.py`) | yes | yes |
+| PH | `test_the_predecessor_hold_never_holds_an_exit_a_stop_or_a_flatten` | the hold also refuses exits and flattens (`gateway.py`) | yes | yes |
+| LP | `test_the_lease_outlives_a_predecessor_s_claim_delay` | a lease shorter than the predecessor's claim delay (`lease/lease.py`) | yes | yes |
+| LP | `test_serve_never_releases_the_lease_on_stop` | a release that hands the lease over early (`lease/lease.py`) | yes | yes |
+| PH | `test_runtime_build_wires_the_predecessor_hold_into_the_gateway` | the serving gateway is built without the hold (`runtime.py`) | yes | yes |
+| PH | `test_the_predecessor_hold_never_holds_an_exit_a_stop_or_a_flatten` | the hold turns the fit-to-manage ping unfit (`gateway.py`) | yes | yes |
+| PH | `test_the_hold_ends_only_after_a_sweep_that_began_once_the_marker_went_and_hears_its_claim_first` | the hold ends as soon as the marker goes, with no sweep after it (`gateway.py`) | yes | yes |
+| PH | `test_the_hold_ends_only_after_a_sweep_that_began_once_the_marker_went_and_hears_its_claim_first` | the hold ends without checking the pager once more (`gateway.py`) | yes | yes |
+| PH | `test_the_hold_ends_once_the_predecessor_s_page_is_delivered` | no sweep is ever counted as finished (`runtime.py`) | yes | yes |
+| PH | `test_pages_counts_the_real_pager_s_finished_sweeps` | the pager's sweeps are not counted (`runtime.py`) | yes | yes |
+| PH | `test_a_hold_that_outlasts_every_claim_is_paged_urgent` | a hold past every claim is silent (`gateway.py`) | yes | yes |
+| R37 | `test_r37_every_option_sell_refused_leaves_a_bare_position_paged_urgent_twice` | refused sells (the give-up's flatten included) are not counted (`oms/manager.py`) | yes | yes |
+| R37 | `test_r37_every_option_sell_refused_leaves_a_bare_position_paged_urgent_twice` | a given-up protection is not paged (`oms/manager.py`) | yes | yes |
+| R37 | `test_r37_every_sent_record_journals_the_intent_the_broker_was_sent` | the sent record does not say the intent sent (`outbox/store.py`) | yes | yes |
+| PH | `test_a_gateway_takes_no_entry_before_its_first_full_sweep_even_with_no_marker_left` | a gateway takes entries at its start before a sweep has run (`gateway.py`) | yes | yes |
+| JT | `test_expiry_sweep_pages_before_its_timeout_however_many_contracts_expire[one-try-overruns]` | a sweep sends every instruction whatever the time left (`gateway.py`) | yes | yes |
+| JT | `test_expiry_sweep_pages_before_its_timeout_however_many_contracts_expire[retries-overrun]` | a retry starts with no time left for it (`jobs.py`) | yes | yes |
+| JT | `test_expiry_sweep_budgets_against_the_timeout_jobs_yaml_gives_it` | the budget is not the timeout jobs.yaml gives the job (`jobs.py`) | yes | yes |
 | D032 | `test_b1_send_refused_until_verified` | the adapter sends before its account is verified (`broker/alpaca.py`) | yes | yes |
 | D032 | `test_d032_startup_mismatch_refuses_every_send_and_is_never_undone` | a refused account is not kept (`broker/alpaca.py`) | yes | yes |
 | D032 | `test_d032_startup_mismatch_refuses_every_send_and_is_never_undone` | a later read undoes a refusal (`broker/alpaca.py`) | yes | yes |

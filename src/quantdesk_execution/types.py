@@ -140,6 +140,15 @@ class OrderRequest:
         if self.stop_loss is not None and self.asset_class is not AssetClass.STOCK:
             raise ValueError("options have no OTO or bracket orders")
 
+    @property
+    def position_intent(self) -> str | None:
+        """What an option order says it does (Alpaca's `position_intent`): the desk holds long options only, so every
+        option sell closes a long (`sell_to_close`) and every option buy opens one (`buy_to_open`). Stock orders
+        carry none. The one rule: the broker body (`alpaca.order_body`) and the journal's `sent` record both use it."""
+        if self.asset_class is not AssetClass.OPTION:
+            return None
+        return "sell_to_close" if self.side == "sell" else "buy_to_open"
+
     def same_terms(self, o: BrokerOrder) -> bool:
         """Does the broker's order `o` match this request? (H3: a found order is compared on its terms.)"""
         return (
