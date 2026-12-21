@@ -322,18 +322,26 @@ def _eod_result(gw: Gateway, data_dir: Path, day: dt.date, out: dict[str, Any]) 
     return True
 
 
+# the calendar dates deliveries-read reads, previous session through today, at most: a long holiday weekend is 5
+DELIVERIES_MAX_DAYS: Final = 10
+
+
 def deliveries_read(gw: Gateway, broker: Broker, data_dir: Path) -> int:
-    """07:00 NY: the previous session's exercises and assignments, which Alpaca posts the next day (E14)."""
+    """07:00 NY: the previous session's exercises and assignments, which Alpaca posts the next day (E14). Every
+    calendar date from the previous session through today is read, so activity the broker dates on a holiday or a
+    weekend between them is not missed (on Mon 28 Dec 2026: Thu 24 to Mon 28). All of it is recorded under the
+    previous session's date. A span longer than DELIVERIES_MAX_DAYS is a calendar that cannot be right: paged, failed."""
     cal = gw.market.calendar()
+    today = gw.ny_date()
     try:
-        prev = cal.previous_session(gw.ny_date()).date if cal is not None else None
+        prev = cal.previous_session(today).date if cal is not None else None
     except FailClosedError:
         prev = None
-    if prev is None:
+    if prev is None or not 0 < (today - prev).days < DELIVERIES_MAX_DAYS:
         gw.page("DELIVERIES_NO_CALENDAR")
         return FAILED
     try:
-        events = broker.option_events(prev) + broker.option_events(gw.ny_date())
+        events = [e for n in range((today - prev).days + 1) for e in broker.option_events(prev + dt.timedelta(days=n))]
     except TransportError:
         gw.page("DELIVERIES_UNREADABLE")
         return FAILED

@@ -232,7 +232,7 @@ def test_m1_a_string_env_is_refused_and_the_paper_env_builds_its_own_host() -> N
     assert b.base == base_url_for(Environment.PAPER, Host.TRADING) != base_url_for(Environment.LIVE, Host.TRADING)
 
 
-@pytest.mark.parametrize(("field", "value"), [("multiplier", "4"), ("options_approved_level", 3)])
+@pytest.mark.parametrize(("field", "value"), [("multiplier", "4"), ("options_trading_level", 3)])
 def test_d032_f5_not_relaxed_on_paper(tmp_path: Path, field: str, value: object) -> None:
     r = _paper_rig(tmp_path)
     setattr(r.b, field, value)
