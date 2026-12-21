@@ -348,6 +348,39 @@ def test_e14_the_0700_read_finds_the_previous_sessions_deliveries(tmp_path: Path
     assert next(iter(json.loads((r.data / "deliveries.json").read_text()).values()))["date"] == "2026-12-04"
 
 
+def test_e14_the_0700_read_after_a_friday_holiday_reads_every_date_since_the_previous_session(tmp_path: Path) -> None:
+    r = Rig(tmp_path, now=dt.datetime(2026, 12, 28, 7, 0, tzinfo=ET))  # Monday; Fri 25 Dec is a holiday
+    read: list[dt.date] = []
+
+    def option_events(date: dt.date) -> list[dict[str, str]]:
+        read.append(date)
+        return [{"type": "OPTRD", "symbol": "ABC", "qty": "100"}] if date == dt.date(2026, 12, 26) else []
+
+    r.b.option_events = option_events  # type: ignore[method-assign]
+    assert jobs.deliveries_read(r.gw, r.b, r.data) == jobs.REFUSED
+    assert read == [dt.date(2026, 12, d) for d in (24, 25, 26, 27, 28)]  # Thu, Fri, Sat, Sun, Mon
+    (rec,) = json.loads((r.data / "deliveries.json").read_text()).values()
+    assert (rec["symbol"], rec["qty"], rec["date"]) == ("ABC", 100, "2026-12-24")  # keyed by the previous session
+    assert "OPTION_DELIVERY" in r.pages
+
+
+def test_e14_the_0700_read_refuses_a_previous_session_too_far_back(tmp_path: Path) -> None:
+    from quantdesk_core.clock import Calendar
+
+    r = Rig(tmp_path, now=dt.datetime(2026, 12, 28, 7, 0, tzinfo=ET))
+    one = [{"date": "2026-12-14", "open": "09:30", "close": "16:00"}]
+    r.market.cal = Calendar(one, dt.date(2026, 11, 23), dt.date(2026, 12, 31))
+    read: list[dt.date] = []
+
+    def option_events(date: dt.date) -> list[dict[str, str]]:
+        read.append(date)
+        return []
+
+    r.b.option_events = option_events  # type: ignore[method-assign]
+    assert jobs.deliveries_read(r.gw, r.b, r.data) == jobs.FAILED
+    assert read == [] and "DELIVERIES_NO_CALENDAR" in r.pages
+
+
 # ---- E16 / E17 / E22 ----------------------------------------------------------------------------------------------
 def test_e16_a_parent_that_fills_after_the_h1_timer_has_its_oto_leg_adopted(tmp_path: Path) -> None:
     r = Rig(tmp_path)

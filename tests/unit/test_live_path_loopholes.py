@@ -74,7 +74,9 @@ def test_f5_account_facts_are_parsed_by_their_alpaca_names_and_missing_ones_stay
         ("shorting_enabled", True),
         ("shorting_enabled", None),
         ("options_approved_level", 1),
+        ("options_approved_level", None),
         ("options_trading_level", 1),
+        ("options_trading_level", 3),
         ("options_trading_level", None),
     ],
 )

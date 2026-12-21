@@ -1491,6 +1491,20 @@ BREAKS += [
     ),
     b(
         "E14",
+        "unit/test_review_fixes.py::test_e14_the_0700_read_after_a_friday_holiday_reads_every_date_since_the_previous_session",
+        "jobs.py",
+        "the morning read takes only the previous session and today",
+        ("for n in range((today - prev).days + 1)", "for n in (0, (today - prev).days)"),
+    ),
+    b(
+        "E14",
+        "unit/test_review_fixes.py::test_e14_the_0700_read_refuses_a_previous_session_too_far_back",
+        "jobs.py",
+        "the morning read's span is unbounded",
+        ("not 0 < (today - prev).days < DELIVERIES_MAX_DAYS", "False"),
+    ),
+    b(
+        "E14",
         "unit/test_review_fixes.py::test_e14_the_0700_read_finds_the_previous_sessions_deliveries",
         "jobs.py",
         "the morning read uses today",
@@ -10691,7 +10705,8 @@ BREAKS += [
 ]
 
 
-# QD-DEC-0005 (D-032): the account is verified before any send, in every process that sends; F5's level is exact
+# QD-DEC-0005 (D-032): the account is verified before any send, in every process that sends; F5's trading level is
+# exact and its approved level at least that (owner, 21 Dec 2026)
 G = "unit/test_d032_account_gate.py"
 BREAKS += [
     b(
@@ -10846,17 +10861,41 @@ BREAKS += [
     ),
     b(
         "D032",
-        f"{G}::test_b3_f5_options_level_must_equal_the_limit[3-2-False]",
+        f"{G}::test_b3_f5_trading_level_equals_the_limit_and_approved_level_is_at_least_it[2-3-False]",
         "risk/guard.py",
-        "an options level above the limit passes",
-        ("x is not None and x == lim.account_options_level", "x is not None and x >= lim.account_options_level"),
+        "a trading level above the limit passes",
+        ("and trading == lim.account_options_level", "and trading >= lim.account_options_level"),
     ),
     b(
         "D032",
-        f"{G}::test_b3_an_account_approved_above_level_2_cannot_arm",
+        f"{G}::test_b3_f5_trading_level_equals_the_limit_and_approved_level_is_at_least_it[1-2-False]",
         "risk/guard.py",
-        "the arming's F5 ignores the level",
-        ("x is not None and x == lim.account_options_level", "x is not None"),
+        "an approved level below the limit passes",
+        ("and approved >= lim.account_options_level", "and True"),
+    ),
+    b(
+        "D032",
+        f"{G}::test_b3_f5_trading_level_equals_the_limit_and_approved_level_is_at_least_it[None-2-False]",
+        "risk/guard.py",
+        "an approved level the broker did not send passes",
+        (
+            "and approved is not None\n        and approved >= lim.account_options_level",
+            "and (approved is None or approved >= lim.account_options_level)",
+        ),
+    ),
+    b(
+        "D032",
+        f"{G}::test_b3_an_account_trading_above_level_2_cannot_arm",
+        "risk/guard.py",
+        "the arming's F5 ignores the trading level",
+        ("and trading == lim.account_options_level", ""),
+    ),
+    b(
+        "D032",
+        f"{G}::test_b3_an_account_approved_at_3_and_trading_at_2_arms",
+        "risk/guard.py",
+        "the approved level must equal the limit (an account approved at 3 cannot arm)",
+        ("and approved >= lim.account_options_level", "and approved == lim.account_options_level"),
     ),
     b(
         "D032",

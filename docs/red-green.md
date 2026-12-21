@@ -171,6 +171,8 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | E13 | `test_e13_a_stop_limit_traded_through_and_unfilled_for_10_s_is_replaced_by_a_plain_stop` | a gapped stop-limit kept (`oms/manager.py`) | yes | yes |
 | E13 | `test_e13_stocks_protect_with_a_plain_stop_by_default` | stock stop-limits by default (`gateway.py`) | yes | yes |
 | E14 | `test_e14_a_delivery_is_protected_and_closed_only_on_the_owners_request` | requests acted on twice (`gateway.py`) | yes | yes |
+| E14 | `test_e14_the_0700_read_after_a_friday_holiday_reads_every_date_since_the_previous_session` | the morning read takes only the previous session and today (`jobs.py`) | yes | yes |
+| E14 | `test_e14_the_0700_read_refuses_a_previous_session_too_far_back` | the morning read's span is unbounded (`jobs.py`) | yes | yes |
 | E14 | `test_e14_the_0700_read_finds_the_previous_sessions_deliveries` | the morning read uses today (`jobs.py`) | yes | yes |
 | E24 | `test_e24_a_deposit_before_arming_does_not_mask_a_loss` | deposits count as P&L (`gateway.py`) | yes | yes |
 | D5 | `test_d5_reads_back_off_when_the_broker_is_unreachable_and_page_after_60_s` | no back-off (`broker/alpaca.py`) | yes | yes |
@@ -1176,8 +1178,11 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | D032 | `test_d032_an_exit_refused_while_unverified_goes_out_on_a_re_post` | an exit refused while unverified is refused for the session (`gateway.py`) | yes | yes |
 | D032 | `test_d032_old_journal_ref_refused` | another account's journal is taken (`runtime.py`) | yes | yes |
 | D032 | `test_d032_account_ref_required` | the account ref has a default (`config.py`) | yes | yes |
-| D032 | `test_b3_f5_options_level_must_equal_the_limit[3-2-False]` | an options level above the limit passes (`risk/guard.py`) | yes | yes |
-| D032 | `test_b3_an_account_approved_above_level_2_cannot_arm` | the arming's F5 ignores the level (`risk/guard.py`) | yes | yes |
+| D032 | `test_b3_f5_trading_level_equals_the_limit_and_approved_level_is_at_least_it[2-3-False]` | a trading level above the limit passes (`risk/guard.py`) | yes | yes |
+| D032 | `test_b3_f5_trading_level_equals_the_limit_and_approved_level_is_at_least_it[1-2-False]` | an approved level below the limit passes (`risk/guard.py`) | yes | yes |
+| D032 | `test_b3_f5_trading_level_equals_the_limit_and_approved_level_is_at_least_it[None-2-False]` | an approved level the broker did not send passes (`risk/guard.py`) | yes | yes |
+| D032 | `test_b3_an_account_trading_above_level_2_cannot_arm` | the arming's F5 ignores the trading level (`risk/guard.py`) | yes | yes |
+| D032 | `test_b3_an_account_approved_at_3_and_trading_at_2_arms` | the approved level must equal the limit (an account approved at 3 cannot arm) (`risk/guard.py`) | yes | yes |
 | D032 | `test_d032_no_paper_word_in_src_but_provenance` | the word rule unchecked (`../../scripts/check_no_paper_host.py`) | yes | yes |
 | D032 | `test_d032_account_ref_required_and_equal_to_policy[desk-other]` | a ref the policy does not name starts (`runtime.py`) | yes | yes |
 | D032 | `test_d032_paper_policy_builds_paper_host_and_reads_paper_keys[paper-PA0000000042]` | the live key pair is read whatever the policy says (`runtime.py`) | yes | yes |

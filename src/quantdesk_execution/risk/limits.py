@@ -14,8 +14,10 @@ class Limits:
     # F5: the account facts arming and every entry require (Alpaca's fields), else ACCOUNT_FACTS_MISMATCH
     account_multiplier: str = "1"  # 1x: no margin loan
     account_shorting_enabled: bool = False  # long only at the broker too: an oversell or an exercised put is refused
-    # both options_approved_level and options_trading_level must EQUAL this (QD-DEC-0005): level 2 is long calls and
-    # puts; an account approved higher than planned is another account than the one the limits were set for
+    # options_trading_level must EQUAL this and options_approved_level must be AT LEAST this (QD-DEC-0005; the
+    # owner's decision of 21 Dec 2026): level 2 is long calls and puts. The broker enforces the trading level on every
+    # order, and the account's max_options_trading_level setting lowers it; no setting lowers the approved level,
+    # which the broker may set above 2, so an approval above 2 is accepted while trading stays capped at 2
     account_options_level: int = 2
     gap_through_factor: Decimal = Decimal(2)  # a stock stop is assumed to gap through to twice its distance
     concentration_fraction: Decimal = Decimal("0.5")  # one symbol never holds more than this share of max gross

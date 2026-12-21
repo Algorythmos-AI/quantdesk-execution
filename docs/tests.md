@@ -340,6 +340,8 @@ G1-G15) and of the re-review has at least one named test. Each named test was sh
 ## Review E14
 
 - `test_e14_the_0700_read_finds_the_previous_sessions_deliveries` (unit/test_review_fixes.py)
+- `test_e14_the_0700_read_after_a_friday_holiday_reads_every_date_since_the_previous_session` (unit/test_review_fixes.py)
+- `test_e14_the_0700_read_refuses_a_previous_session_too_far_back` (unit/test_review_fixes.py)
 - `test_e14_a_delivery_is_protected_and_closed_only_on_the_owners_request` (unit/test_review_fixes.py)
 
 ## Review E16
@@ -1403,8 +1405,9 @@ in the `lease-db` CI job against Postgres 16 set up by quantdesk-infra's `compos
 - `test_d032_an_exit_refused_while_unverified_goes_out_on_a_re_post`
 - `test_d032_old_journal_ref_refused`
 - `test_d032_account_ref_required`
-- `test_b3_f5_options_level_must_equal_the_limit`
-- `test_b3_an_account_approved_above_level_2_cannot_arm`
+- `test_b3_f5_trading_level_equals_the_limit_and_approved_level_is_at_least_it`
+- `test_b3_an_account_trading_above_level_2_cannot_arm`
+- `test_b3_an_account_approved_at_3_and_trading_at_2_arms`
 - `test_d032_no_paper_word_in_src_but_provenance`
 
 ## D032: the environment is the owner's policy's (QD-DEC-0005, D-032; unit/test_d032_env.py)

@@ -462,22 +462,44 @@ def test_d032_account_ref_required(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     assert cli.main(["health"]) == cli.FAILED  # the healthcheck needs no account: no file, not healthy
 
 
-# ---- B3: F5's options level is exact, the same on every account ---------------------------------------------------
+# ---- B3: F5's trading level is exact and its approved level at least that (owner, 21 Dec 2026) ----------------------
 @pytest.mark.parametrize(
-    ("approved", "trading", "ok"), [(2, 2, True), (3, 2, False), (2, 3, False), (1, 2, False), (2, 1, False)]
+    ("approved", "trading", "ok"),
+    [
+        (2, 2, True),
+        (3, 2, True),  # Alpaca's paper accounts: approved at 3, the trading level lowered to 2 by the owner's setting
+        (4, 2, True),
+        (2, 3, False),
+        (3, 3, False),
+        (1, 2, False),
+        (2, 1, False),
+        (1, 1, False),
+        (None, 2, False),
+        (2, None, False),
+        (None, None, False),
+    ],
 )
-def test_b3_f5_options_level_must_equal_the_limit(approved: int, trading: int, ok: bool) -> None:
+def test_b3_f5_trading_level_equals_the_limit_and_approved_level_is_at_least_it(
+    approved: int | None, trading: int | None, ok: bool
+) -> None:
     acct = SimpleNamespace(
         multiplier="1", shorting_enabled=False, options_approved_level=approved, options_trading_level=trading
     )
     assert guard.account_fact_codes(acct, Limits()) == ([] if ok else ["ACCOUNT_FACTS_MISMATCH"])  # type: ignore[arg-type]
 
 
-def test_b3_an_account_approved_above_level_2_cannot_arm(tmp_path: Path) -> None:
+def test_b3_an_account_trading_above_level_2_cannot_arm(tmp_path: Path) -> None:
     r = Rig(tmp_path)
     r.b.options_approved_level = r.b.options_trading_level = 3
     r.arm()
     assert not r.gw.armed() and "ACCOUNT_FACTS_MISMATCH" in r.gw.arm_refused
+
+
+def test_b3_an_account_approved_at_3_and_trading_at_2_arms(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.b.options_approved_level = 3
+    r.arm()
+    assert r.gw.armed(), r.gw.arm_refused
 
 
 # ---- the word rule --------------------------------------------------------------------------------------------------
