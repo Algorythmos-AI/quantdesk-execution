@@ -248,6 +248,296 @@ def test_e10_option_prices_go_out_on_a_valid_grid_and_an_option_is_never_sold_at
     assert not [o for o in r.b.orders.values() if o.type == "market"]
 
 
+# ---- E10 (D5): a Penny Program class goes out on the penny grid ---------------------------------------------------
+SPY_OCC = "SPY261204C00600000"
+
+
+def _penny_entry(r: Rig, *, limit: float = 1.93, stop: float = 1.52, qty: int = 1, occ: str = OCC) -> Any:
+    mid = Decimal(str(limit))
+    r.quotes.set(occ, str(mid - Decimal("0.05")), str(mid + Decimal("0.05")))
+    doc = r.intent(engine="options_clone", option=True, occ=occ, qty=qty, limit=limit, stop=stop, max_loss=300 * qty)
+    res = r.submit(doc)
+    assert res.status == "accepted", res.codes
+    return doc
+
+
+def test_e10_a_penny_class_option_rounds_on_cents_under_3_and_nickels_from_3() -> None:
+    from quantdesk_execution.broker.ticks import CENT, NICKEL, increment, on_tick, to_tick
+
+    opt = AssetClass.OPTION
+    for price, down, up in (
+        ("0.01", "0.01", "0.01"),
+        ("0.014", "0.01", "0.02"),
+        ("1.03", "1.03", "1.03"),
+        ("2.99", "2.99", "2.99"),
+        ("2.991", "2.99", "3.00"),
+        ("3.00", "3.00", "3.00"),
+        ("3.07", "3.05", "3.10"),
+    ):
+        assert to_tick(Decimal(price), opt, "down", penny=True) == Decimal(down), price
+        assert to_tick(Decimal(price), opt, "up", penny=True) == Decimal(up), price
+    # the coarse grid is unchanged: a class not read as penny
+    assert to_tick(Decimal("2.99"), opt, "down") == Decimal("2.95") and to_tick(Decimal("2.99"), opt, "up") == Decimal(
+        3
+    )
+    assert to_tick(Decimal("3.07"), opt, "down") == Decimal("3.00") and to_tick(Decimal("0.01"), opt, "down") == NICKEL
+    assert increment(Decimal("2.99"), opt, True) == CENT and increment(Decimal(3), opt, True) == NICKEL
+    assert increment(Decimal("1.03"), opt, 1) == NICKEL  # type: ignore[arg-type]  # only the bool True is penny
+    assert on_tick(Decimal("1.03"), opt, True) and not on_tick(Decimal("1.03"), opt)
+    assert on_tick(Decimal("3.05"), opt, True) and not on_tick(Decimal("3.07"), opt, True)
+    # a stock ignores it
+    assert to_tick(Decimal("20.123"), AssetClass.STOCK, "down", penny=True) == Decimal("20.12")
+    assert increment(Decimal("0.5"), AssetClass.STOCK, True) == Decimal("0.0001")
+
+
+def test_e10_the_wire_body_keeps_a_penny_price() -> None:
+    from quantdesk_execution.broker.alpaca import order_body
+    from quantdesk_execution.types import OrderRequest
+
+    def body(penny: bool) -> dict[str, Any]:
+        buy = OrderRequest(
+            "c", OCC, "buy", 1, "limit", "day", AssetClass.OPTION, limit_price=Decimal("1.03"), penny=penny
+        )
+        stop = OrderRequest(
+            "d",
+            OCC,
+            "sell",
+            1,
+            "stop_limit",
+            "day",
+            AssetClass.OPTION,
+            limit_price=Decimal("1.47"),
+            stop_price=Decimal("1.52"),
+            penny=penny,
+        )
+        return {
+            "buy": order_body(buy)["limit_price"],
+            **{k: order_body(stop)[k] for k in ("limit_price", "stop_price")},
+        }
+
+    assert body(True) == {"buy": "1.03", "limit_price": "1.47", "stop_price": "1.52"}
+    assert body(False) == {"buy": "1.00", "limit_price": "1.50", "stop_price": "1.55"}  # a sell limit goes up
+
+
+def test_e10_the_adapter_reads_ppind_and_anything_but_a_bool_is_not_known() -> None:
+    answers: list[Any] = []
+    paths: list[str] = []
+
+    def h(req: httpx.Request) -> httpx.Response:
+        paths.append(req.url.path)
+        a = answers.pop(0)
+        if isinstance(a, Exception):
+            raise a
+        return a  # type: ignore[no-any-return]
+
+    b = verified_adapter(
+        SecretStr("k"), SecretStr("s"), Environment.LIVE, transport=httpx.MockTransport(h), sleep=lambda s: None
+    )
+    for a, want in (
+        (httpx.Response(200, json={"symbol": SPY_OCC, "ppind": True}), True),
+        (httpx.Response(200, json={"symbol": SPY_OCC, "ppind": False}), False),
+        (httpx.Response(200, json={"symbol": SPY_OCC}), None),
+        (httpx.Response(200, json={"symbol": SPY_OCC, "ppind": "true"}), None),
+        (httpx.Response(200, json={"symbol": SPY_OCC, "ppind": 1}), None),
+        (httpx.Response(200, json=[{"ppind": True}]), None),
+        (httpx.Response(200, content=b"not json"), None),
+        (httpx.Response(404, json={"message": "not found"}), None),
+        (httpx.Response(500), None),
+        (httpx.ReadTimeout("slow"), None),
+    ):
+        answers.append(a)
+        assert b.option_penny(SPY_OCC) is want, a
+    assert paths[0] == f"/v2/options/contracts/{SPY_OCC}"
+    assert b.outage_s() == 0  # a failed lookup is no broker outage: it never pages BROKER_UNREACHABLE
+    used = b.budget.used("routine")
+    assert used == len(paths)  # each read counted in the routine window
+    answers.append(httpx.Response(429, headers={"retry-after": "7"}))
+    assert b.option_penny(SPY_OCC) is None
+    assert b.option_penny(SPY_OCC) is None and len(paths) == used + 1  # cooling down: not asked again
+    full = verified_adapter(
+        SecretStr("k"),
+        SecretStr("s"),
+        Environment.LIVE,
+        transport=httpx.MockTransport(h),
+        budget=RateBudget(routine=1),
+    )
+    n = len(paths)
+    assert full.option_penny(SPY_OCC) is None and len(paths) == n  # no room left for the entry's own send: not read
+
+
+def test_e10_a_penny_class_entry_and_its_stop_go_out_on_the_penny_grid(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    r.b.ppind[OCC] = True
+    doc = _penny_entry(r)
+    t = r.trade(doc)
+    assert t.penny is True and r.b.rec(t.entry_cid).limit == Decimal("1.93") and t.entry_limit == Decimal("1.93")
+    r.b.fill(t.entry_cid, "1.93")
+    r.gw.poll()
+    assert [s.stop for s in r.b.resting_stops(OCC)] == [Decimal("1.52")]
+
+
+@pytest.mark.parametrize("ppind", [False, None, "true", "unread"])
+def test_e10_an_entry_is_on_the_coarse_grid_unless_ppind_was_read_as_true(tmp_path: Path, ppind: object) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    if ppind == "unread":
+        r.b.penny_unknown = 1  # a refused or failed read
+    elif ppind is not None:
+        r.b.ppind[OCC] = ppind
+    doc = _penny_entry(r)  # never refused for want of the answer
+    t = r.trade(doc)
+    assert t.penny is False and r.b.rec(t.entry_cid).limit == Decimal("1.90")
+    r.b.fill(t.entry_cid, "1.90")
+    r.gw.poll()
+    assert [s.stop for s in r.b.resting_stops(OCC)] == [Decimal("1.55")]
+
+
+def test_e10_an_entry_whose_view_cannot_be_read_does_not_read_the_contract(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    r.b.ppind[OCC] = True
+    r.quotes.set(OCC, "1.88", "1.98")
+    r.b.fail_reads = 1  # the entry's fresh account read fails: no view
+    res = r.submit(r.intent(engine="options_clone", option=True, qty=1, limit=1.93, stop=1.52, max_loss=300))
+    assert res.status == "refused" and "ACCOUNT_UNREADABLE" in res.codes
+    assert r.b.penny_reads == []  # a broker that does not answer is not asked again under the lock
+
+
+def test_e10_the_guard_judges_the_stop_on_the_grid_the_orders_go_out_on(tmp_path: Path) -> None:
+    from quantdesk_execution.risk.guard import option_stop_below_entry, option_stop_limit_fills
+
+    # a stop one cent under a penny limit: below it on the penny grid; on the coarse grid both are 1.05/1.00
+    assert option_stop_below_entry(Decimal("1.02"), Decimal("1.03"), True) is True
+    assert option_stop_below_entry(Decimal("1.02"), Decimal("1.03")) is False
+    # a stop-limit one cent under its stop fills on the penny grid; coarse rounds the limit down and the stop up too
+    assert option_stop_limit_fills(Decimal("1.51"), Decimal("1.52"), True) is True
+    assert option_stop_limit_fills(Decimal("1.54"), Decimal("1.52"), True) is False
+    assert option_stop_limit_fills(Decimal("1.54"), Decimal("1.52")) is True
+    for penny, want in ((True, "accepted"), (False, "refused")):
+        r = Rig(tmp_path / str(penny))
+        r.arm()
+        r.b.ppind[OCC] = penny
+        r.quotes.set(OCC, "1.01", "1.05")
+        doc = r.intent(engine="options_clone", option=True, qty=1, limit=1.03, stop=1.02, max_loss=300)
+        res = r.submit(doc)
+        assert res.status == want, (penny, res.codes)
+        assert penny or "ENTRY_STOP_NOT_BELOW" in res.codes
+
+
+def test_e10_a_trade_saved_before_the_penny_field_loads_on_the_coarse_grid(tmp_path: Path) -> None:
+    from quantdesk_execution.oms.trades import TradeStore
+
+    r = Rig(tmp_path / "rig")
+    r.arm()
+    r.b.ppind[OCC] = True
+    t = r.trade(_penny_entry(r))
+    store = TradeStore(tmp_path / "trades")
+    store.save(t)
+    f = store.path(t.trade_id)
+    assert store.load_all()[0].penny is True
+    for old in ({}, {"penny": "true"}, {"penny": 1}, {"penny": None}):
+        d = json.loads(f.read_text(encoding="utf-8"))
+        d.pop("penny", None)
+        f.write_text(json.dumps({**d, **old}), encoding="utf-8")
+        assert store.load_all()[0].penny is False, old
+
+
+def test_e10_one_contract_read_per_root_per_day_and_an_unknown_answer_is_asked_again(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    other = "ABC261204P00018000"  # another contract of the same class
+    r.b.ppind = {OCC: True, other: False, SPY_OCC: True}
+    assert r.gw._option_penny(OCC) is True
+    assert r.gw._option_penny(other) is True  # the class's answer, not read again
+    assert r.b.penny_reads == [OCC]
+    r.b.penny_unknown = 1
+    assert r.gw._option_penny(SPY_OCC) is False  # not known: the coarse grid, and not kept
+    assert r.gw._option_penny(SPY_OCC) is True
+    assert r.gw._option_penny(SPY_OCC) is True
+    assert r.b.penny_reads == [OCC, SPY_OCC, SPY_OCC]
+    today = r.gw.ny_date()
+    r.gw.ny_date = lambda: today + dt.timedelta(days=1)  # type: ignore[method-assign]
+    assert r.gw._option_penny(other) is False and r.b.penny_reads[-1] == other  # a new day asks again
+
+    def boom(_symbol: str) -> bool | None:
+        raise RuntimeError("a double that raises")
+
+    r.b.option_penny = boom  # type: ignore[method-assign,assignment]
+    assert r.gw._option_penny("XYZ261204C00010000") is False
+
+
+def test_e10_a_stop_rested_after_a_restart_keeps_the_penny_grid(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    r.b.ppind[OCC] = True
+    doc = _penny_entry(r)
+    r.b.fill(r.trade(doc).entry_cid, "1.93")
+    r.gw.poll()
+    first = r.trade(doc).stop_broker_id
+    assert [s.stop for s in r.b.resting_stops(OCC)] == [Decimal("1.52")]
+    r.b.ppind.clear()
+    r.b.penny_unknown = 100  # no fresh read could say penny now
+    reads = len(r.b.penny_reads)
+    r.restart()
+    r.arm()
+    r.b.cancel(first)  # the stop is gone: the restarted gateway rests it again
+    for _ in range(3):
+        r.gw.poll()
+    t = r.trade(doc)
+    assert t.penny is True and t.stop_broker_id != first
+    assert [s.stop for s in r.b.resting_stops(OCC)] == [Decimal("1.52")]
+    assert len(r.b.penny_reads) == reads  # the protective path never reads the contract
+
+
+def test_e10_a_penny_trade_s_exits_and_flattens_are_priced_on_the_penny_grid(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    r.b.ppind[OCC] = True
+    r.b.wash_trade = False
+    doc = _penny_entry(r, qty=2, limit=0.93, stop=0.52)
+    t = r.trade(doc)
+    assert t.qty == 2
+    r.b.fill(t.entry_cid, "0.93")
+    r.gw.poll()
+
+    def sells() -> list[Decimal | None]:
+        return [x.limit for x in r.b.orders.values() if x.side == "sell" and x.type == "limit"]
+
+    # a partial exit at a limit (left unfilled): the remainder's stop and the sell, both on the penny grid
+    r.quotes.set(OCC, "1.97", "2.07")
+    res = r.submit(r.intent("exit", engine="options_clone", option=True, qty=1, limit=1.97, stop=None))
+    assert res.status == "accepted", res.codes
+    assert sells() == [Decimal("1.97")]
+    assert [x.stop for x in r.b.orders.values() if x.type == "stop" and x.qty == 1] == [Decimal("0.52")]
+    # an exit with no limit: the bid less the 5 % collar, 1.8715, rounded down on the penny grid
+    res = r.submit(r.intent("exit", engine="options_clone", option=True, qty=1, otype="market", stop=None))
+    assert sells()[1:] == [Decimal("1.87")]
+    # a flatten: the bid less the first 0.5 % collar, 1.96015, rounded down on the penny grid
+    r.kill(3)
+    r.gw.poll()
+    assert sells()[2:] == [Decimal("1.96")]
+
+
+def test_e10_a_penny_trade_closed_on_the_broker_mark_is_priced_on_the_penny_grid(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    r.b.ppind[OCC] = True
+    doc = _penny_entry(r)
+    r.b.fill(r.trade(doc).entry_cid, "1.93")
+    r.gw.poll()
+    r.b.marks[OCC] = Decimal("1.80")
+    r.quotes.set(OCC, "0", "0.05", halt_state="unknown")  # no bid, halt state unknown (F1): the mark after the bound
+    r.kill(3)
+    for _ in range(7):
+        r.clock.t += dt.timedelta(minutes=1)
+        r.beat()
+        r.gw.poll()
+    t = r.trade(doc)
+    assert any(n[1] == "FLATTEN_ON_BROKER_MARK" for n in t.notes)
+    # the mark less the widest 2 % collar, 1.764, rounded down on the penny grid (the coarse grid gives 1.75)
+    assert [x.limit for x in r.b.orders.values() if x.side == "sell" and x.type == "limit"][:1] == [Decimal("1.76")]
+
+
 # ---- E11 ------------------------------------------------------------------------------------------------------
 def test_e11_with_the_lease_store_down_exits_and_stops_still_go_out_but_entries_do_not(tmp_path: Path) -> None:
     r = Rig(tmp_path)

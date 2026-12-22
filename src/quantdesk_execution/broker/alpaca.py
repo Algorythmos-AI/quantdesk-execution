@@ -67,6 +67,9 @@ MAX_PAGES: Final = 200  # a runaway pager is a broker fault, not a reason to loo
 # QD-DEC-0005: the start's account check, at most this many reads this far apart (about 30 s in all)
 VERIFY_TRIES: Final = 3
 VERIFY_WAIT_S: Final = 15.0
+# E10 (D5): the contract read that tells a Penny Program class is made only while the routine window has room for it
+# and for the entry's own send after it
+OPTION_PENNY_ROOM: Final = 2
 
 
 def _dec(x: object) -> Decimal | None:
@@ -173,7 +176,10 @@ def order_body(req: OrderRequest) -> dict[str, Any]:
     A sell beyond what is held is then sent as a close, never as a short opening. Stock orders carry none."""
 
     def px(p: Decimal | None, direction: str) -> str | None:
-        return None if p is None else str(to_tick(p, req.asset_class, "up" if direction == "up" else "down"))
+        if p is None:
+            return None
+        # E10: on the grid the builder used (`req.penny`), so a price already on it goes out as it is
+        return str(to_tick(p, req.asset_class, "up" if direction == "up" else "down", penny=req.penny))
 
     limit_dir = "down" if req.side == "buy" else "up"
     stop_dir = "up" if req.side == "sell" else "down"
@@ -493,6 +499,30 @@ class AlpacaBroker:
         """One fresh position read before a sell (review B d). None when the account holds none (404)."""
         p = self._read(f"/v2/positions/{quote(symbol, safe='')}", none_on_404=True, pool="protect")
         return None if p is None else parse_position(p)
+
+    def option_penny(self, symbol: str) -> bool | None:
+        """E10 (D5): is the contract `symbol` of a Penny Program class? One read of its contract record
+        (`GET /v2/options/contracts/{symbol}`, field `ppind`): True or False only when `ppind` is exactly that bool,
+        None for anything else. Never raises, and never takes the routine call an entry's send needs.
+
+        The read stays out of the per-endpoint back-off and outage bookkeeping (`_read`): its path shares the
+        `/v2/options` key with market-data's relay, and one failed lookup must not page a broker outage. A 429 cools the
+        budget down as any read's does. A short timeout (CALENDAR_TIMEOUT): it is read under the gateway lock."""
+        try:
+            if not self.budget.room(OPTION_PENNY_ROOM, protective=False):
+                return None  # the entry's own send keeps its call: the coarse grid instead
+            self.budget.take("routine")
+            r = self._c.get(f"/v2/options/contracts/{quote(symbol, safe='')}", timeout=CALENDAR_TIMEOUT)
+            if r.status_code == 429:
+                self.budget.cool_down(_retry_after(r))
+                return None
+            if r.status_code != 200:
+                return None
+            doc = r.json()
+        except Exception:  # noqa: BLE001 — a budget refusal, a timeout, bad JSON: not known, so the coarse grid
+            return None
+        ppind = doc.get("ppind") if isinstance(doc, Mapping) else None
+        return ppind if isinstance(ppind, bool) else None
 
     def calendar(self, start: dt.date, end: dt.date) -> list[dict[str, str]]:
         raw = self._read("/v2/calendar", {"start": start.isoformat(), "end": end.isoformat()}, timeout=CALENDAR_TIMEOUT)

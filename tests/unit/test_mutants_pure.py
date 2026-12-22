@@ -69,6 +69,26 @@ def test_the_increment_changes_exactly_at_three_dollars_for_options_and_one_doll
     assert increment(price, ac) == want
 
 
+@pytest.mark.parametrize(
+    ("price", "ac", "penny", "want"),
+    [
+        (D("2.99"), OPTION, True, CENT),
+        (D(3), OPTION, True, NICKEL),  # the nickel grid of a penny class starts AT $3
+        (D(5), OPTION, True, NICKEL),
+        (D("2.99"), OPTION, False, NICKEL),
+        (D("2.99"), OPTION, 1, NICKEL),  # only the bool True is a penny class
+        (D("2.99"), OPTION, "true", NICKEL),
+        (D(1), STOCK, True, CENT),  # a stock ignores it
+        (D("0.9999"), STOCK, True, SUB),
+    ],
+)
+def test_the_penny_class_grid_changes_at_three_dollars_and_only_for_a_bool_true(
+    price: Decimal, ac: AssetClass, penny: object, want: Decimal
+) -> None:
+    assert increment(price, ac, penny) == want  # type: ignore[arg-type]
+    assert on_tick(want, ac, penny) is True  # type: ignore[arg-type]
+
+
 @pytest.mark.parametrize("bad", [D(0), D("-1"), D("Infinity"), D("NaN"), 20.0, "20", None])
 def test_to_tick_refuses_anything_but_a_positive_finite_decimal_with_one_message(bad: object) -> None:
     with pytest.raises(ValueError, match=r"^a price must be a positive Decimal$"):

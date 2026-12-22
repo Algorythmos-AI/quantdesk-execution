@@ -379,6 +379,9 @@ class Gateway:
         self.stream_healthy = False
         self._stream_down_since: float | None = None  # the first poll that found the stream not up (monotonic)
         self._paged: set[str] = set()
+        # E10 (D5): the Penny Program answer per option root and New York date (memory only, True or False, never an
+        # unknown answer: that is asked again at the next entry)
+        self._penny: dict[tuple[str, dt.date], bool] = {}
         self._journal_arm: str | None = None  # the last arm record accepted before a restart
         self._journal_arm_gone = False  # since this start the source answered without the journal's arming
         self._journal_disarms: dict[str, str] = {}  # and the disarms journalled after it: a restart keeps them
@@ -1892,6 +1895,22 @@ class Gateway:
     def _symbol(self, intent: Mapping[str, Any]) -> str:
         return str(intent["occ"] if intent["asset_class"] == "option" else intent["symbol"])
 
+    def _option_penny(self, occ: str) -> bool:
+        """E10 (D5): True only when the broker's contract record says the option's class is in the Penny Program.
+        One read per root (the program is per class; an adjusted root is its own) per New York date. Anything not
+        known (no room in the budget, a refused or failed read, a field that is not a bool) is False, the coarse grid
+        valid on both classes, and is not kept: the next entry asks again. Never raises and never refuses an entry."""
+        key = (occ[:-15] if len(occ) > 15 else occ, self.ny_date())  # OCC: root, then 6 + 1 + 8 characters
+        if key in self._penny:
+            return self._penny[key]
+        try:
+            got = self.b.option_penny(occ)
+        except Exception:  # noqa: BLE001 — the adapter never raises; a double that does is not known, so coarse
+            got = None
+        if isinstance(got, bool):
+            self._penny[key] = got
+        return got is True
+
     def _pages_ok(self, *, check: bool = True) -> None:
         """Entries off while the owner may not hear of the next problem; exits, stops and flattens never read this.
 
@@ -2112,6 +2131,10 @@ class Gateway:
         stop_limit = None if prot["stop_limit_price"] is None else Decimal(str(prot["stop_limit_price"]))
         if not option and not self.lim.stock_stop_limit:
             stop_limit = None  # re-review B e: a stock's protection is a plain stop by default
+        # E10 (D5): the one answer the guard judges with, the entry is sent on and the trade keeps for its stops. Not
+        # asked when this entry's own view could not be read: it is refused anyway, and a broker that does not answer
+        # is not waited on again under the lock
+        penny = option and account is not None and self._option_penny(symbol)
         ask = guard.EntryAsk(
             engine=intent["engine"],
             option=option,
@@ -2121,6 +2144,7 @@ class Gateway:
             stop_price=stop,
             engine_max_loss=Decimal(str(intent["risk"]["max_loss_usd"])),
             stop_limit_price=stop_limit,
+            penny=penny,
         )
         d = guard.entry(ask, ctx, self.lim)
         off = sorted(self.entries_off)
@@ -2134,7 +2158,9 @@ class Gateway:
         cid = client_order_id(intent["intent_id"], "entry", 0)
         req: OrderRequest
         if option:
-            req = OrderRequest(cid, symbol, "buy", qty, "limit", "day", ac, limit_price=to_tick(limit, ac, "down"))
+            req = OrderRequest(
+                cid, symbol, "buy", qty, "limit", "day", ac, limit_price=to_tick(limit, ac, "down", penny), penny=penny
+            )
         else:
             trig = None if order["stop_price"] is None else Decimal(str(order["stop_price"]))
             req = entry_request(cid, symbol, qty, order["type"], limit, trig, stop, stop_limit, order["tif"])
@@ -2152,6 +2178,7 @@ class Gateway:
             stop_limit=stop_limit,
             ttl_s=order["ttl_s"],
             entry_sent_at=to_utc_iso(self.now()),
+            penny=penny,
         )
         try:
             self.oms.open_trade(t, req)
