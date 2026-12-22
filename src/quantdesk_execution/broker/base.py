@@ -138,6 +138,12 @@ class Broker(Protocol):
         """A read of one of the routes market-data needs and may not reach itself (`RELAY_PATHS`), as given."""
         ...
 
+    def option_penny(self, symbol: str) -> bool | None:
+        """E10 (D5): whether the option contract `symbol` is of a Penny Program class, from its contract record
+        (`ppind`): True or False only when the broker said so as a bool, None when it is not known (not read, not a
+        bool, a refused or failed read). Never raises. None is the coarse grid (broker/ticks.py)."""
+        ...
+
     def calendar(self, start: dt.date, end: dt.date) -> list[dict[str, str]]:
         """The broker's session rows `{date, open, close}` (HH:MM, New York) for [start, end]."""
         ...

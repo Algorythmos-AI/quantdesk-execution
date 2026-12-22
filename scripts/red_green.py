@@ -436,6 +436,13 @@ BREAKS: list[Break] = [
     ),
     b(
         "M3",
+        "unit/test_review_fixes.py::test_e10_the_wire_body_keeps_a_penny_price",
+        "broker/alpaca.py",
+        "the wire body rounds an option on the coarse grid",
+        ('"up" if direction == "up" else "down", penny=req.penny))', '"up" if direction == "up" else "down"))'),
+    ),
+    b(
+        "M3",
         f"{M}::test_m3_orders_are_paged_to_the_end",
         "broker/alpaca.py",
         "one page only",
@@ -1080,6 +1087,146 @@ BREAKS += [
         "broker/ticks.py",
         "options priced in cents",
         ("        return NICKEL if price < THREE else DIME", "        return CENT"),
+    ),
+    b(
+        "E10",
+        f"{R}::test_e10_a_penny_class_option_rounds_on_cents_under_3_and_nickels_from_3",
+        "broker/ticks.py",
+        "a penny class on the coarse grid",
+        (
+            "            return CENT if price < THREE else NICKEL",
+            "            return NICKEL if price < THREE else DIME",
+        ),
+    ),
+    b(
+        "E10",
+        f"{R}::test_e10_the_wire_body_keeps_a_penny_price",
+        "broker/alpaca.py",
+        "the wire body re-rounds on the coarse grid",
+        ('"up" if direction == "up" else "down", penny=req.penny))', '"up" if direction == "up" else "down"))'),
+    ),
+    b(
+        "E10",
+        f"{R}::test_e10_the_adapter_reads_ppind_and_anything_but_a_bool_is_not_known",
+        "broker/alpaca.py",
+        "a truthy ppind is penny",
+        (
+            "        return ppind if isinstance(ppind, bool) else None",
+            "        return None if ppind is None else bool(ppind)",
+        ),
+    ),
+    b(
+        "E10",
+        f"{R}::test_e10_a_penny_class_entry_and_its_stop_go_out_on_the_penny_grid",
+        "gateway.py",
+        "the entry never reads the class",
+        ("        penny = option and account is not None and self._option_penny(symbol)", "        penny = False"),
+    ),
+    b(
+        "E10",
+        f"{R}::test_e10_an_entry_is_on_the_coarse_grid_unless_ppind_was_read_as_true[unread]",
+        "gateway.py",
+        "an unknown class is penny",
+        ("        return got is True\n", "        return got is not False\n"),
+    ),
+    b(
+        "E10",
+        f"{R}::test_e10_an_entry_whose_view_cannot_be_read_does_not_read_the_contract",
+        "gateway.py",
+        "the contract is read with no view",
+        (
+            "        penny = option and account is not None and self._option_penny(symbol)",
+            "        penny = option and self._option_penny(symbol)",
+        ),
+    ),
+    b(
+        "E10",
+        f"{R}::test_e10_the_guard_judges_the_stop_on_the_grid_the_orders_go_out_on",
+        "risk/guard.py",
+        "the guard judges on the coarse grid",
+        (
+            "option_stop_below_entry(ask.stop_price, ask.limit_price, ask.penny)",
+            "option_stop_below_entry(ask.stop_price, ask.limit_price)",
+        ),
+    ),
+    b(
+        "E10",
+        f"{R}::test_e10_a_trade_saved_before_the_penny_field_loads_on_the_coarse_grid",
+        "oms/trades.py",
+        "a stored non-bool is penny",
+        ('    d["penny"] = d.get("penny") is True', '    d["penny"] = bool(d.get("penny", False))'),
+    ),
+    b(
+        "E10",
+        f"{R}::test_e10_one_contract_read_per_root_per_day_and_an_unknown_answer_is_asked_again",
+        "gateway.py",
+        "the class is read for every contract",
+        ("            self._penny[key] = got", "            pass"),
+    ),
+    b(
+        "E10",
+        f"{R}::test_e10_one_contract_read_per_root_per_day_and_an_unknown_answer_is_asked_again",
+        "gateway.py",
+        "an unknown answer is kept for the day",
+        (
+            "        if isinstance(got, bool):\n            self._penny[key] = got",
+            "        if True:\n            self._penny[key] = got",
+        ),
+    ),
+    b(
+        "E10",
+        f"{R}::test_e10_a_stop_rested_after_a_restart_keeps_the_penny_grid",
+        "oms/manager.py",
+        "the trade's stop ignores its class",
+        ("qty, t.asset_class, price, t.stop_limit, penny=t.penny)", "qty, t.asset_class, price, t.stop_limit)"),
+    ),
+    b(
+        "E10",
+        f"{R}::test_e10_a_stop_rested_after_a_restart_keeps_the_penny_grid",
+        "oms/trades.py",
+        "the class is lost at a restart",
+        ('    d["penny"] = d.get("penny") is True', '    d["penny"] = False'),
+    ),
+    b(
+        "E10",
+        f"{R}::test_e10_a_penny_trade_s_exits_and_flattens_are_priced_on_the_penny_grid",
+        "oms/manager.py",
+        "the remainder's stop ignores the class",
+        ("t.stop_price, t.stop_limit, penny=t.penny\n", "t.stop_price, t.stop_limit\n"),
+    ),
+    b(
+        "E10",
+        f"{R}::test_e10_a_penny_trade_s_exits_and_flattens_are_priced_on_the_penny_grid",
+        "oms/manager.py",
+        "the exit's sell ignores the class",
+        ("t.symbol, qty, t.asset_class, px, penny=t.penny)", "t.symbol, qty, t.asset_class, px)"),
+    ),
+    b(
+        "E10",
+        f"{R}::test_e10_a_penny_trade_s_exits_and_flattens_are_priced_on_the_penny_grid",
+        "oms/manager.py",
+        "the exit's collar ignores the class",
+        (
+            "collared_sell_price(q, self._collar(t), t.asset_class, penny=t.penny)",
+            "collared_sell_price(q, self._collar(t), t.asset_class)",
+        ),
+    ),
+    b(
+        "E10",
+        f"{R}::test_e10_a_penny_trade_closed_on_the_broker_mark_is_priced_on_the_penny_grid",
+        "oms/manager.py",
+        "the close on the broker's mark ignores the class",
+        ("                t.asset_class,\n                penny=t.penny,\n", "                t.asset_class,\n"),
+    ),
+    b(
+        "E10",
+        f"{R}::test_e10_a_penny_trade_s_exits_and_flattens_are_priced_on_the_penny_grid",
+        "oms/manager.py",
+        "the flatten's collar ignores the class",
+        (
+            "collars[min(n, len(collars) - 1)], t.asset_class, penny=t.penny)",
+            "collars[min(n, len(collars) - 1)], t.asset_class)",
+        ),
     ),
     b(
         "E11",
@@ -1808,7 +1955,10 @@ BREAKS += [
         "unit/test_rereview.py::test_g_e19_protective_stop_limits_round_their_limit_down",
         "protect/orders.py",
         "standalone stop-limit rounded up",
-        ('        limit_price=to_tick(stop_limit, ac, "down"),', '        limit_price=to_tick(stop_limit, ac, "up"),'),
+        (
+            '        limit_price=to_tick(stop_limit, ac, "down", penny),',
+            '        limit_price=to_tick(stop_limit, ac, "up", penny),',
+        ),
     ),
     b(
         "G-E20",
@@ -3819,7 +3969,7 @@ BREAKS += [
         f"{L}::test_o1_an_option_entry_whose_stop_is_not_below_its_limit_is_refused_and_nothing_is_sent",
         "risk/guard.py",
         "an option stop at or above the entry limit passes",
-        ("        if not option_stop_below_entry(ask.stop_price, ask.limit_price):", "        if False:"),
+        ("        if not option_stop_below_entry(ask.stop_price, ask.limit_price, ask.penny):", "        if False:"),
     ),
     b(
         "O1",
@@ -3827,7 +3977,7 @@ BREAKS += [
         "risk/guard.py",
         "the stop and the limit are compared as asked, not as sent",
         (
-            '        return to_tick(stop, AssetClass.OPTION, "up") < to_tick(limit, AssetClass.OPTION, "down")',
+            '        return to_tick(stop, AssetClass.OPTION, "up", penny) < to_tick(limit, AssetClass.OPTION, "down", penny)',
             "        return stop < limit",
         ),
     ),
@@ -3844,7 +3994,9 @@ BREAKS += [
         "risk/guard.py",
         "an option stop limit above its stop passes",
         (
-            "        if ask.stop_limit_price is not None and not option_stop_limit_fills(ask.stop_limit_price, ask.stop_price):",
+            "        if ask.stop_limit_price is not None and not option_stop_limit_fills(\n"
+            "            ask.stop_limit_price, ask.stop_price, ask.penny\n"
+            "        ):",
             "        if False:",
         ),
     ),
@@ -3861,7 +4013,7 @@ BREAKS += [
         "risk/guard.py",
         "the stop limit and the stop are compared as asked, not as sent",
         (
-            '        return to_tick(stop_limit, AssetClass.OPTION, "down") <= to_tick(stop, AssetClass.OPTION, "up")',
+            '        return to_tick(stop_limit, AssetClass.OPTION, "down", penny) <= to_tick(stop, AssetClass.OPTION, "up", penny)',
             "        return stop_limit <= stop",
         ),
     ),
@@ -3871,8 +4023,8 @@ BREAKS += [
         "risk/guard.py",
         "a stop limit at its stop is refused",
         (
-            '        return to_tick(stop_limit, AssetClass.OPTION, "down") <= to_tick(stop, AssetClass.OPTION, "up")',
-            '        return to_tick(stop_limit, AssetClass.OPTION, "down") < to_tick(stop, AssetClass.OPTION, "up")',
+            '        return to_tick(stop_limit, AssetClass.OPTION, "down", penny) <= to_tick(stop, AssetClass.OPTION, "up", penny)',
+            '        return to_tick(stop_limit, AssetClass.OPTION, "down", penny) < to_tick(stop, AssetClass.OPTION, "up", penny)',
         ),
     ),
     b(
@@ -3925,10 +4077,10 @@ BREAKS += [
         "Mutation",
         f"{MT_PURE}::test_on_tick_is_the_remainder_against_the_price_s_own_grid",
         "broker/ticks.py",
-        "`return price % increment(price, asset_class) == 0` -> `return price % increment(price, asset_class) != 0`",
+        "`return price % increment(price, asset_class, penny) == 0` -> `return price % increment(price, asset_class, penny) != 0`",
         (
-            "    return price % increment(price, asset_class) == 0\n",
-            "    return price % increment(price, asset_class) != 0\n",
+            "    return price % increment(price, asset_class, penny) == 0\n",
+            "    return price % increment(price, asset_class, penny) != 0\n",
         ),
     ),
     b(
@@ -4033,10 +4185,10 @@ BREAKS += [
         "Mutation",
         f"{MT_PURE}::test_a_stock_stop_rests_gtc_and_an_option_stop_rests_for_the_day",
         "protect/orders.py",
-        '`cid, symbol, "sell", qty, "stop", "gtc" if ac is AssetClass.STOCK else "day", ac, stop_price=st` -> `cid, ...`',
+        '`"gtc" if ac is AssetClass.STOCK else "day"` (the plain stop) -> `"gtc" if ac is not AssetClass.STOCK else "day"`',
         (
-            '            cid, symbol, "sell", qty, "stop", "gtc" if ac is AssetClass.STOCK else "day", ac, stop_price=st\n',
-            '            cid, symbol, "sell", qty, "stop", "gtc" if ac is not AssetClass.STOCK else "day", ac, stop_price=st\n',
+            '            cid, symbol, "sell", qty, "stop", "gtc" if ac is AssetClass.STOCK else "day", ac, stop_price=st, penny=penny\n',
+            '            cid, symbol, "sell", qty, "stop", "gtc" if ac is not AssetClass.STOCK else "day", ac, stop_price=st, penny=penny\n',
         ),
     ),
     b(
@@ -4050,10 +4202,10 @@ BREAKS += [
         "Mutation",
         f"{MT_PURE}::test_sell_requests_are_day_orders_on_the_asset_s_grid",
         "protect/orders.py",
-        '`return OrderRequest(cid, symbol, "sell", qty, "market", "day", ac)` -> `return OrderRequest(cid, symbol, "...`',
+        '`return OrderRequest(cid, symbol, "sell", qty, "market", "day", ac, penny=penny)` -> `..., "XXdayXX", ...`',
         (
-            '        return OrderRequest(cid, symbol, "sell", qty, "market", "day", ac)\n',
-            '        return OrderRequest(cid, symbol, "sell", qty, "market", "XXdayXX", ac)\n',
+            '        return OrderRequest(cid, symbol, "sell", qty, "market", "day", ac, penny=penny)\n',
+            '        return OrderRequest(cid, symbol, "sell", qty, "market", "XXdayXX", ac, penny=penny)\n',
         ),
     ),
     b(
@@ -5611,10 +5763,10 @@ BREAKS += [
         "Mutation",
         f"{MT_OMS_EXIT}::test_a_partial_exit_rests_the_remainders_stop_before_the_sell_even_close_only",
         "oms/manager.py",
-        '`req = stop_request(self._cid(t, "protect"), t.symbol, rem, t.asset_class, t.stop_price, t.stop_limit)` -> ...`',
+        '`self._cid(t, "protect"), t.symbol, rem, ...` (the stop for the remainder) -> `None, t.symbol, rem, ...`',
         (
-            '            req = stop_request(self._cid(t, "protect"), t.symbol, rem, t.asset_class, t.stop_price, t.stop_limit)\n',
-            "            req = stop_request(None, t.symbol, rem, t.asset_class, t.stop_price, t.stop_limit)\n",
+            '                self._cid(t, "protect"), t.symbol, rem, t.asset_class, t.stop_price, t.stop_limit, penny=t.penny\n',
+            "                None, t.symbol, rem, t.asset_class, t.stop_price, t.stop_limit, penny=t.penny\n",
         ),
     ),
     b(
@@ -6417,10 +6569,10 @@ BREAKS += [
         "Mutation",
         f"{MT_OMS_ENTRY_FLATTEN}::test_no_quote_after_the_bound_sells_at_the_widest_collar_off_the_brokers_mark",
         "oms/manager.py",
-        '`Quote(t.symbol, mark, mark, self.now(), "broker"), self.cfg.flatten_collars_pct[-1], t.asset_class` -> `Qu...`',
+        "`self.cfg.flatten_collars_pct[-1],` (the collar off the mark of the broker) -> `self.cfg.flatten_collars_pct[+1],`",
         (
-            '                Quote(t.symbol, mark, mark, self.now(), "broker"), self.cfg.flatten_collars_pct[-1], t.asset_class\n',
-            '                Quote(t.symbol, mark, mark, self.now(), "broker"), self.cfg.flatten_collars_pct[+1], t.asset_class\n',
+            "                self.cfg.flatten_collars_pct[-1],\n",
+            "                self.cfg.flatten_collars_pct[+1],\n",
         ),
     ),
     b(
@@ -6437,10 +6589,10 @@ BREAKS += [
         "Mutation",
         f"{MT_OMS_ENTRY_FLATTEN}::test_an_option_past_the_ladder_stays_on_the_widest_collar",
         "oms/manager.py",
-        "`px = collared_sell_price(q, collars[min(n, len(collars) - 1)], t.asset_class)` -> `px = collared_sell_pric...`",
+        "`px = collared_sell_price(q, collars[min(n, len(collars) - 1)], t.asset_class, penny=t.penny)` -> `... - 2)] ...`",
         (
-            "            px = collared_sell_price(q, collars[min(n, len(collars) - 1)], t.asset_class)\n",
-            "            px = collared_sell_price(q, collars[min(n, len(collars) - 2)], t.asset_class)\n",
+            "            px = collared_sell_price(q, collars[min(n, len(collars) - 1)], t.asset_class, penny=t.penny)\n",
+            "            px = collared_sell_price(q, collars[min(n, len(collars) - 2)], t.asset_class, penny=t.penny)\n",
         ),
     ),
     b(

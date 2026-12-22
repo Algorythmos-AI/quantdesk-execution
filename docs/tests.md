@@ -102,6 +102,7 @@ G1-G15) and of the re-review has at least one named test. Each named test was sh
 ## M3
 
 - `test_m3_prices_go_out_on_the_tick_grid_in_the_safe_direction` (unit/test_m_items.py)
+- `test_e10_the_wire_body_keeps_a_penny_price` (unit/test_review_fixes.py)
 - `test_m3_orders_are_paged_to_the_end` (unit/test_m_items.py)
 - `test_m3_fill_activities_are_paged_to_the_end` (unit/test_m_items.py)
 
@@ -322,6 +323,18 @@ G1-G15) and of the re-review has at least one named test. Each named test was sh
 ## Review E10
 
 - `test_e10_option_prices_go_out_on_a_valid_grid_and_an_option_is_never_sold_at_market` (unit/test_review_fixes.py)
+- `test_e10_a_penny_class_option_rounds_on_cents_under_3_and_nickels_from_3` (unit/test_review_fixes.py)
+- `test_e10_the_wire_body_keeps_a_penny_price` (unit/test_review_fixes.py)
+- `test_e10_the_adapter_reads_ppind_and_anything_but_a_bool_is_not_known` (unit/test_review_fixes.py)
+- `test_e10_a_penny_class_entry_and_its_stop_go_out_on_the_penny_grid` (unit/test_review_fixes.py)
+- `test_e10_an_entry_is_on_the_coarse_grid_unless_ppind_was_read_as_true` (unit/test_review_fixes.py)
+- `test_e10_an_entry_whose_view_cannot_be_read_does_not_read_the_contract` (unit/test_review_fixes.py)
+- `test_e10_the_guard_judges_the_stop_on_the_grid_the_orders_go_out_on` (unit/test_review_fixes.py)
+- `test_e10_a_trade_saved_before_the_penny_field_loads_on_the_coarse_grid` (unit/test_review_fixes.py)
+- `test_e10_one_contract_read_per_root_per_day_and_an_unknown_answer_is_asked_again` (unit/test_review_fixes.py)
+- `test_e10_a_stop_rested_after_a_restart_keeps_the_penny_grid` (unit/test_review_fixes.py)
+- `test_e10_a_penny_trade_s_exits_and_flattens_are_priced_on_the_penny_grid` (unit/test_review_fixes.py)
+- `test_e10_a_penny_trade_closed_on_the_broker_mark_is_priced_on_the_penny_grid` (unit/test_review_fixes.py)
 
 ## Review E11
 
@@ -1063,6 +1076,7 @@ each asserting the exact boundary, code, field or count the mutants changed. Eac
 ### Tick grid, statuses, expiry times, limits, margin, sizing, order builders, leg machine, trade record
 
 - `test_the_increment_changes_exactly_at_three_dollars_for_options_and_one_dollar_for_stocks` (unit/test_mutants_pure.py)
+- `test_the_penny_class_grid_changes_at_three_dollars_and_only_for_a_bool_true` (unit/test_mutants_pure.py)
 - `test_to_tick_refuses_anything_but_a_positive_finite_decimal_with_one_message` (unit/test_mutants_pure.py)
 - `test_to_tick_never_returns_zero_and_rounds_in_the_named_direction` (unit/test_mutants_pure.py)
 - `test_on_tick_is_the_remainder_against_the_price_s_own_grid` (unit/test_mutants_pure.py)

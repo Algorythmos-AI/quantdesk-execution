@@ -3,7 +3,8 @@
 Alpaca's Trading API allows about 200 calls a minute per account (unverified: docs/alpaca-facts.md). This process
 keeps three separate one-minute windows, so no kind of traffic can starve another:
 
-    routine     100   the poll's reads, entries, and order lookups
+    routine     100   the poll's reads, entries (with an option's contract read, once a root a day: E10), and order
+                      lookups
     protective   20   protective sells, exits, flattens, cancels and the fresh positions read before a sell; these
                       may also borrow unused routine calls, so a stop re-rest is never refused while any call is left
     relay        40   the read-only relays for quantdesk-market-data, and nothing else

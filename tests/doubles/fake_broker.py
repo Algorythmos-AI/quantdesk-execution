@@ -114,6 +114,11 @@ class FakeBroker:
         self.sessions: Calendar | None = None  # the market's sessions, for `clock` (the rig sets it)
         self.clock_reply: tuple[bool, dt.datetime, dt.datetime] | None = None  # or a fixed clock answer
         self.on_place: list[Callable[[OrderRequest], None]] = []
+        # E10 (D5): what each contract's record says in `ppind`, by contract (absent: no field, so not known). Every
+        # read is listed; `penny_unknown` answers None to that many reads (a refused or failed read)
+        self.ppind: dict[str, object] = {}
+        self.penny_reads: list[str] = []
+        self.penny_unknown = 0
         self._ids = itertools.count(1)
 
     # ---- helpers ---------------------------------------------------------------------------------------------
@@ -445,6 +450,16 @@ class FakeBroker:
         if path == "/v2/options/contracts":
             return {"option_contracts": [{"symbol": "ABC261204C00020000"}], "next_page_token": None}
         return [{"symbol": "ABC", "status": "active"}]
+
+    def option_penny(self, symbol: str) -> bool | None:
+        """As `AlpacaBroker.option_penny`: the record's `ppind` when it is a bool, else None; never raises."""
+        self._count("option_penny")
+        self.penny_reads.append(symbol)
+        if self.penny_unknown > 0:
+            self.penny_unknown -= 1
+            return None
+        v = self.ppind.get(symbol)
+        return v if isinstance(v, bool) else None
 
     def position(self, symbol: str) -> Position | None:
         self._count("position")

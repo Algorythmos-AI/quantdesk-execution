@@ -129,6 +129,10 @@ class OrderRequest:
     limit_price: Decimal | None = None
     stop_price: Decimal | None = None
     stop_loss: StopLoss | None = None
+    # E10 (D5): an option of a Penny Program class, as read from its contract record. It travels with the order so the
+    # wire body (`alpaca.order_body`) puts the price on the same grid the builder used. Ignored for a stock. Not
+    # journalled: a journalled request is never sent again (`oms/sender.py`), and its prices are kept as sent.
+    penny: bool = False
 
     def __post_init__(self) -> None:
         if self.qty < 1:

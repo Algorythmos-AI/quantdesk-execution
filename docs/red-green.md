@@ -53,6 +53,7 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | M2 | `test_m2_an_unknown_status_is_working_never_terminal` | unknown is terminal (`broker/statuses.py`) | yes | yes |
 | M2 | `test_m2_the_journal_keeps_the_broker_status_as_given` | status dropped (`outbox/journal.py`) | yes | yes |
 | M3 | `test_m3_prices_go_out_on_the_tick_grid_in_the_safe_direction` | no tick rounding (`broker/ticks.py`) | yes | yes |
+| M3 | `test_e10_the_wire_body_keeps_a_penny_price` | the wire body rounds an option on the coarse grid (`broker/alpaca.py`) | yes | yes |
 | M3 | `test_m3_orders_are_paged_to_the_end` | one page only (`broker/alpaca.py`) | yes | yes |
 | M3 | `test_m3_fill_activities_are_paged_to_the_end` | one page only (`broker/alpaca.py`) | yes | yes |
 | M4 | `test_m4_a_date_the_calendar_does_not_cover_refuses_entries` | coverage ignored (`risk/guard.py`) | yes | yes |
@@ -123,6 +124,23 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | E7 | `test_e7_the_opening_minute_guard_is_wired_in_every_gateway` | the guard not wired (`gateway.py`) | yes | yes |
 | E9 | `test_e9_expiry_day_times_are_14_30_14_45_14_55_and_follow_a_half_day` | openings until 15:00 (`risk/limits.py`) | yes | yes |
 | E10 | `test_e10_option_prices_go_out_on_a_valid_grid_and_an_option_is_never_sold_at_market` | options priced in cents (`broker/ticks.py`) | yes | yes |
+| E10 | `test_e10_a_penny_class_option_rounds_on_cents_under_3_and_nickels_from_3` | a penny class on the coarse grid (`broker/ticks.py`) | yes | yes |
+| E10 | `test_e10_the_wire_body_keeps_a_penny_price` | the wire body re-rounds on the coarse grid (`broker/alpaca.py`) | yes | yes |
+| E10 | `test_e10_the_adapter_reads_ppind_and_anything_but_a_bool_is_not_known` | a truthy ppind is penny (`broker/alpaca.py`) | yes | yes |
+| E10 | `test_e10_a_penny_class_entry_and_its_stop_go_out_on_the_penny_grid` | the entry never reads the class (`gateway.py`) | yes | yes |
+| E10 | `test_e10_an_entry_is_on_the_coarse_grid_unless_ppind_was_read_as_true[unread]` | an unknown class is penny (`gateway.py`) | yes | yes |
+| E10 | `test_e10_an_entry_whose_view_cannot_be_read_does_not_read_the_contract` | the contract is read with no view (`gateway.py`) | yes | yes |
+| E10 | `test_e10_the_guard_judges_the_stop_on_the_grid_the_orders_go_out_on` | the guard judges on the coarse grid (`risk/guard.py`) | yes | yes |
+| E10 | `test_e10_a_trade_saved_before_the_penny_field_loads_on_the_coarse_grid` | a stored non-bool is penny (`oms/trades.py`) | yes | yes |
+| E10 | `test_e10_one_contract_read_per_root_per_day_and_an_unknown_answer_is_asked_again` | the class is read for every contract (`gateway.py`) | yes | yes |
+| E10 | `test_e10_one_contract_read_per_root_per_day_and_an_unknown_answer_is_asked_again` | an unknown answer is kept for the day (`gateway.py`) | yes | yes |
+| E10 | `test_e10_a_stop_rested_after_a_restart_keeps_the_penny_grid` | the trade's stop ignores its class (`oms/manager.py`) | yes | yes |
+| E10 | `test_e10_a_stop_rested_after_a_restart_keeps_the_penny_grid` | the class is lost at a restart (`oms/trades.py`) | yes | yes |
+| E10 | `test_e10_a_penny_trade_s_exits_and_flattens_are_priced_on_the_penny_grid` | the remainder's stop ignores the class (`oms/manager.py`) | yes | yes |
+| E10 | `test_e10_a_penny_trade_s_exits_and_flattens_are_priced_on_the_penny_grid` | the exit's sell ignores the class (`oms/manager.py`) | yes | yes |
+| E10 | `test_e10_a_penny_trade_s_exits_and_flattens_are_priced_on_the_penny_grid` | the exit's collar ignores the class (`oms/manager.py`) | yes | yes |
+| E10 | `test_e10_a_penny_trade_closed_on_the_broker_mark_is_priced_on_the_penny_grid` | the close on the broker's mark ignores the class (`oms/manager.py`) | yes | yes |
+| E10 | `test_e10_a_penny_trade_s_exits_and_flattens_are_priced_on_the_penny_grid` | the flatten's collar ignores the class (`oms/manager.py`) | yes | yes |
 | E11 | `test_e11_with_the_lease_store_down_exits_and_stops_still_go_out_but_entries_do_not` | no close-only mode (`lease/lease.py`) | yes | yes |
 | E11 | `test_e11_every_process_has_its_own_holder_and_a_takeover_gets_a_new_token` | one holder name for every process (`lease/lease.py`) | yes | yes |
 | E12 | `test_e12_without_a_journal_nothing_arms_and_init_creates_one_once` | a missing journal arms (`gateway.py`) | yes | yes |
@@ -450,7 +468,7 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | Mutation | `test_the_increment_changes_exactly_at_three_dollars_for_options_and_one_dollar_for_stocks` | `return NICKEL if price < THREE else DIME` -> `return NICKEL if price <= THREE else DIME` (`broker/ticks.py`) | yes | yes |
 | Mutation | `test_to_tick_refuses_anything_but_a_positive_finite_decimal_with_one_message` | `if not isinstance(price, Decimal) or not price.is_finite() or price <= 0:` -> `if not isinstance(price, De...` (`broker/ticks.py`) | yes | yes |
 | Mutation | `test_to_tick_never_returns_zero_and_rounds_in_the_named_direction` | `if q <= 0:` -> `if q < 0:` (`broker/ticks.py`) | yes | yes |
-| Mutation | `test_on_tick_is_the_remainder_against_the_price_s_own_grid` | `return price % increment(price, asset_class) == 0` -> `return price % increment(price, asset_class) != 0` (`broker/ticks.py`) | yes | yes |
+| Mutation | `test_on_tick_is_the_remainder_against_the_price_s_own_grid` | `return price % increment(price, asset_class, penny) == 0` -> `return price % increment(price, asset_class, penny) != 0` (`broker/ticks.py`) | yes | yes |
 | Mutation | `test_a_resting_stop_needs_a_remaining_quantity_of_at_least_one` | `return o.side == "sell" and o.type in ("stop", "stop_limit") and o.status in RESTING and o.remaining > 0` ...` (`broker/statuses.py`) | yes | yes |
 | Mutation | `test_expiring_today_takes_only_long_option_positions_of_today_s_expiry` | `if p.asset_class is AssetClass.OPTION and p.qty > 0 and expires_today(p.symbol):` -> `... p.qty >= 0 ...` (`reconcile/expiry.py`) | yes | yes |
 | Mutation | `test_past_compares_against_the_new_york_date_of_the_instant` | `return ny >= et(ny.date(), hhmm)` -> `return ny > et(ny.date(), hhmm)` (`reconcile/expiry.py`) | yes | yes |
@@ -462,9 +480,9 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | Mutation | `test_loss_per_unit` | `return s.price * s.multiplier` -> `return s.price / s.multiplier` (`risk/sizing.py`) | yes | yes |
 | Mutation | `test_the_refusals_name_their_reason_with_a_zero_size` | `if unit <= 0 or s.asked <= 0:` -> `if unit < 0 or s.asked <= 0:` (`risk/sizing.py`) | yes | yes |
 | Mutation | `test_the_smallest_cap_binds_and_is_named` | `"gross": _floor(s.gross_left / unit),` -> `"gross": _floor(s.gross_left * unit),` (`risk/sizing.py`) | yes | yes |
-| Mutation | `test_a_stock_stop_rests_gtc_and_an_option_stop_rests_for_the_day` | `cid, symbol, "sell", qty, "stop", "gtc" if ac is AssetClass.STOCK else "day", ac, stop_price=st` -> `cid, ...` (`protect/orders.py`) | yes | yes |
+| Mutation | `test_a_stock_stop_rests_gtc_and_an_option_stop_rests_for_the_day` | `"gtc" if ac is AssetClass.STOCK else "day"` (the plain stop) -> `"gtc" if ac is not AssetClass.STOCK else "day"` (`protect/orders.py`) | yes | yes |
 | Mutation | `test_the_collared_sell_price` | `if not q.bid.is_finite() or q.bid <= 0:` -> `if not q.bid.is_finite() or q.bid <= 1:` (`protect/orders.py`) | yes | yes |
-| Mutation | `test_sell_requests_are_day_orders_on_the_asset_s_grid` | `return OrderRequest(cid, symbol, "sell", qty, "market", "day", ac)` -> `return OrderRequest(cid, symbol, "...` (`protect/orders.py`) | yes | yes |
+| Mutation | `test_sell_requests_are_day_orders_on_the_asset_s_grid` | `return OrderRequest(cid, symbol, "sell", qty, "market", "day", ac, penny=penny)` -> `..., "XXdayXX", ...` (`protect/orders.py`) | yes | yes |
 | Mutation | `test_a_limit_entry_is_an_oto_buy_with_the_stop_leg_rounded_in_the_safe_directions` | `to_tick(stop, AssetClass.STOCK, "up"),` -> `to_tick(stop, AssetClass.STOCK, "XXupXX"),` (`protect/stocks.py`) | yes | yes |
 | Mutation | `test_a_stop_limit_entry_carries_its_trigger_and_a_limit_entry_never_does` | `stop_price=to_tick(trigger, AssetClass.STOCK, "down") if t == "stop_limit" and trigger is not None else No...` (`protect/stocks.py`) | yes | yes |
 | Mutation | `test_only_an_exact_gtc_is_gtc` | `return "gtc" if x == "gtc" else "day"` -> `return "gtc" if x != "gtc" else "day"` (`protect/stocks.py`) | yes | yes |
@@ -636,7 +654,7 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | Mutation | `test_a_lot_taken_after_the_cancel_sells_nothing_and_protects_what_is_left` | `self.protect(t, {**positions, **({t.symbol: fresh} if fresh else {})}, open_orders)` -> `self.protect(t, {...` (`oms/manager.py`) | yes | yes |
 | Mutation | `test_a_position_gone_after_the_cancel_sells_nothing_and_judges_the_stop_on_the_last_view` | `self.protect(t, {**positions, **({t.symbol: fresh} if fresh else {})}, open_orders)` -> `self.protect(t, {...` (`oms/manager.py`) | yes | yes |
 | Mutation | `test_an_exit_of_nothing_sells_nothing_and_puts_the_stop_back` | `self.note(t, "EXIT_NOTHING_AVAILABLE")` -> `self.note(t, "XXEXIT_NOTHING_AVAILABLEXX")` (`oms/manager.py`) | yes | yes |
-| Mutation | `test_a_partial_exit_rests_the_remainders_stop_before_the_sell_even_close_only` | `req = stop_request(self._cid(t, "protect"), t.symbol, rem, t.asset_class, t.stop_price, t.stop_limit)` -> ...` (`oms/manager.py`) | yes | yes |
+| Mutation | `test_a_partial_exit_rests_the_remainders_stop_before_the_sell_even_close_only` | `self._cid(t, "protect"), t.symbol, rem, ...` (the stop for the remainder) -> `None, t.symbol, rem, ...` (`oms/manager.py`) | yes | yes |
 | Mutation | `test_a_remainder_stop_whose_send_is_unresolved_has_no_broker_id_yet` | `t.stop_cid, t.stop_broker_id = sleg.cid, sleg.broker_id or ""` -> `t.stop_cid, t.stop_broker_id = sleg.cid...` (`oms/manager.py`) | yes | yes |
 | Mutation | `test_a_refused_remainder_stop_sends_no_sell` | `self.note(t, "PARTIAL_REMAINDER_STOP_REFUSED")` -> `self.note(t, "XXPARTIAL_REMAINDER_STOP_REFUSEDXX")` (`oms/manager.py`) | yes | yes |
 | Mutation | `test_a_refused_sell_is_journalled_and_the_third_blocks_further_sells` | `self.note(t, "EXIT_REFUSED_BY_BROKER", leg.reason)` -> `self.note(t, "XXEXIT_REFUSED_BY_BROKERXX", leg.rea...` (`oms/manager.py`) | yes | yes |
@@ -726,9 +744,9 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | Mutation | `test_an_unknown_halt_state_is_bounded_at_exactly_five_minutes` | `self.now() - since >= FLATTEN_WAIT or (close is not None and self.now() >= close - LAST_CALL)` -> `self.no...` (`oms/manager.py`) | yes | yes |
 | Mutation | `test_an_unknown_halt_state_is_bounded_at_five_minutes_before_the_close` | `self.now() - since >= FLATTEN_WAIT or (close is not None and self.now() >= close - LAST_CALL)` -> `self.no...` (`oms/manager.py`) | yes | yes |
 | Mutation | `test_no_quote_and_no_broker_price_sells_nothing` | `if mark is None or mark <= 0:` -> `if mark is None or mark < 0:` (`oms/manager.py`) | yes | yes |
-| Mutation | `test_no_quote_after_the_bound_sells_at_the_widest_collar_off_the_brokers_mark` | `Quote(t.symbol, mark, mark, self.now(), "broker"), self.cfg.flatten_collars_pct[-1], t.asset_class` -> `Qu...` (`oms/manager.py`) | yes | yes |
+| Mutation | `test_no_quote_after_the_bound_sells_at_the_widest_collar_off_the_brokers_mark` | `self.cfg.flatten_collars_pct[-1],` (the collar off the mark of the broker) -> `self.cfg.flatten_collars_pct[+1],` (`oms/manager.py`) | yes | yes |
 | Mutation | `test_a_stock_flatten_widens_the_collar_each_attempt_then_sends_a_market_order` | `if n >= len(collars) and halt_unknown_ok and not t.option:` -> `if n >= len(collars) and halt_unknown_ok o...` (`oms/manager.py`) | yes | yes |
-| Mutation | `test_an_option_past_the_ladder_stays_on_the_widest_collar` | `px = collared_sell_price(q, collars[min(n, len(collars) - 1)], t.asset_class)` -> `px = collared_sell_pric...` (`oms/manager.py`) | yes | yes |
+| Mutation | `test_an_option_past_the_ladder_stays_on_the_widest_collar` | `px = collared_sell_price(q, collars[min(n, len(collars) - 1)], t.asset_class, penny=t.penny)` -> `... - 2)] ...` (`oms/manager.py`) | yes | yes |
 | Mutation | `test_a_stock_past_the_ladder_while_unknown_notes_every_time_and_pages_once` | `self.note_once(t, "FLATTEN_LADDER_EXHAUSTED", note_every=True)` -> `self.note_once(t, "FLATTEN_LADDER_EXHA...` (`oms/manager.py`) | yes | yes |
 | P-CAL | `test_pcal1_an_empty_calendar_answer_is_a_failed_read` | an empty calendar answer is a calendar with no sessions (`broker/alpaca.py`) | yes | yes |
 | P-CAL | `test_pcal1_the_broker_clock_contradicts_a_calendar_with_no_session_today_only_when_it_shows_one` | the broker clock is never held against the calendar (`gateway.py`) | yes | yes |

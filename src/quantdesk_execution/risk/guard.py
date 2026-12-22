@@ -73,6 +73,7 @@ class EntryAsk:
     stop_price: Decimal | None  # the protective stop (None is refused)
     engine_max_loss: Decimal
     stop_limit_price: Decimal | None = None  # the stop's limit, when the protection is a stop-limit
+    penny: bool = False  # E10: the option's grid, the one its orders are sent on (the gateway's one lookup)
 
 
 @dataclass(frozen=True)
@@ -150,9 +151,11 @@ def entry(ask: EntryAsk, ctx: EntryContext, lim: Limits) -> Decision:
     if ask.stop_price is None or ask.stop_price <= 0:
         codes.append("ENTRY_WITHOUT_PROTECTION")
     elif ask.option:
-        if not option_stop_below_entry(ask.stop_price, ask.limit_price):
+        if not option_stop_below_entry(ask.stop_price, ask.limit_price, ask.penny):
             codes.append("ENTRY_STOP_NOT_BELOW")  # O1
-        if ask.stop_limit_price is not None and not option_stop_limit_fills(ask.stop_limit_price, ask.stop_price):
+        if ask.stop_limit_price is not None and not option_stop_limit_fills(
+            ask.stop_limit_price, ask.stop_price, ask.penny
+        ):
             codes.append("ENTRY_STOP_LIMIT_ABOVE_STOP")  # O1
     s = ctx.session
     if s is None:
@@ -203,22 +206,22 @@ def entry(ask: EntryAsk, ctx: EntryContext, lim: Limits) -> Decision:
     return Decision(tuple(dict.fromkeys(codes)), sz)
 
 
-def option_stop_below_entry(stop: Decimal, limit: Decimal) -> bool:
+def option_stop_below_entry(stop: Decimal, limit: Decimal, penny: bool = False) -> bool:
     """O1: a long option's protective stop rests below its entry limit, as both are sent: the buy limit on the grid
-    rounded down and the sell stop rounded up (broker/ticks.py). A limit that is not a positive price proves
-    nothing, so the answer is no."""
+    rounded down and the sell stop rounded up (broker/ticks.py), on the contract's grid (`penny`, E10). A limit that
+    is not a positive price proves nothing, so the answer is no."""
     try:
-        return to_tick(stop, AssetClass.OPTION, "up") < to_tick(limit, AssetClass.OPTION, "down")
+        return to_tick(stop, AssetClass.OPTION, "up", penny) < to_tick(limit, AssetClass.OPTION, "down", penny)
     except ValueError:
         return False
 
 
-def option_stop_limit_fills(stop_limit: Decimal, stop: Decimal) -> bool:
+def option_stop_limit_fills(stop_limit: Decimal, stop: Decimal, penny: bool = False) -> bool:
     """O1: a protective stop-limit sell can fill when it triggers only if its limit is at or below its stop, as both
-    are sent: the limit on the grid rounded down and the stop rounded up (protect/orders.py). A stop limit or a stop
-    that is not a positive price proves nothing, so the answer is no."""
+    are sent: the limit on the grid rounded down and the stop rounded up (protect/orders.py), on the contract's grid
+    (`penny`, E10). A stop limit or a stop that is not a positive price proves nothing, so the answer is no."""
     try:
-        return to_tick(stop_limit, AssetClass.OPTION, "down") <= to_tick(stop, AssetClass.OPTION, "up")
+        return to_tick(stop_limit, AssetClass.OPTION, "down", penny) <= to_tick(stop, AssetClass.OPTION, "up", penny)
     except ValueError:
         return False
 

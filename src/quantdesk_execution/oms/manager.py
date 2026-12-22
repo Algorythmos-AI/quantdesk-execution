@@ -519,7 +519,7 @@ class OMS:
         if t.stop_deferred is not None and self._passed(t, t.stop_deferred):
             self._drop_level(t)  # the market is at or under it: the stop goes back where it was
         price = max(t.stop_price, t.stop_deferred or Decimal(0))
-        req = stop_request(self._cid(t, "protect"), t.symbol, qty, t.asset_class, price, t.stop_limit)
+        req = stop_request(self._cid(t, "protect"), t.symbol, qty, t.asset_class, price, t.stop_limit, penny=t.penny)
         leg = self.s.send("protect", t.trade_id, t.engine, req, entry=False)
         t.protect_cids.append(leg.cid)
         self.stop_rate_limited.discard(t.trade_id)
@@ -876,7 +876,7 @@ class OMS:
             if not q.bid.is_finite() or q.bid <= 0:
                 self.note_once(t, "EXIT_NO_BID", note_every=True)  # no bid: nothing to collar off, nothing is sent
                 return False
-            px = collared_sell_price(q, self._collar(t), t.asset_class)
+            px = collared_sell_price(q, self._collar(t), t.asset_class, penny=t.penny)
         # An early, advisory check, so that nothing is read for an exit that plainly cannot go on: the two position
         # reads, the stop's read-back, its cancel and the confirmation, the sell and a stop rested again should fit
         # (EXIT_CALLS). It holds nothing and promises nothing: other traffic may take that room before the next line.
@@ -969,7 +969,9 @@ class OMS:
         self.save(t)
         if qty < t.held:  # a partial: the remainder's stop rests before the sell goes out (multi.partial_exit)
             rem = t.held - qty
-            req = stop_request(self._cid(t, "protect"), t.symbol, rem, t.asset_class, t.stop_price, t.stop_limit)
+            req = stop_request(
+                self._cid(t, "protect"), t.symbol, rem, t.asset_class, t.stop_price, t.stop_limit, penny=t.penny
+            )
             sleg = self.s.send("protect", t.trade_id, t.engine, req, entry=False, requested_by=requester)
             t.protect_cids.append(sleg.cid)
             if sleg.state is S.REFUSED:
@@ -979,10 +981,10 @@ class OMS:
                 return False
             t.stop_cid, t.stop_broker_id = sleg.cid, sleg.broker_id or ""
         if market:
-            req = sell_request(self._cid(t, kind), t.symbol, qty, t.asset_class, None, "market")
+            req = sell_request(self._cid(t, kind), t.symbol, qty, t.asset_class, None, "market")  # no price
         else:
             assert px is not None
-            req = sell_request(self._cid(t, kind), t.symbol, qty, t.asset_class, px)
+            req = sell_request(self._cid(t, kind), t.symbol, qty, t.asset_class, px, penny=t.penny)
         leg = self.s.send(kind, t.trade_id, t.engine, req, entry=False, requested_by=requester)
         t.exit_cids.append(leg.cid)
         t.exit_sent_at = to_utc_iso(self.now())
@@ -1164,7 +1166,10 @@ class OMS:
                 return False
             self.note(t, "FLATTEN_ON_BROKER_MARK")
             px = collared_sell_price(
-                Quote(t.symbol, mark, mark, self.now(), "broker"), self.cfg.flatten_collars_pct[-1], t.asset_class
+                Quote(t.symbol, mark, mark, self.now(), "broker"),
+                self.cfg.flatten_collars_pct[-1],
+                t.asset_class,
+                penny=t.penny,
             )
             # only an unknown episode reaches here (a confirmed halt waits above): exit()'s own re-read may show the
             # same unknown state with no bid, which the bound has already allowed (F1); a positive halt still stops it
@@ -1189,7 +1194,7 @@ class OMS:
             self.note_once(t, "FLATTEN_LADDER_EXHAUSTED", note_every=True)
         # a trade whose sells are blocked stays on the collars: never a market order after repeated refusals
         if n < len(collars) or t.option or halt_unknown_ok or t.sell_blocked:
-            px = collared_sell_price(q, collars[min(n, len(collars) - 1)], t.asset_class)
+            px = collared_sell_price(q, collars[min(n, len(collars) - 1)], t.asset_class, penny=t.penny)
             return self.exit(
                 t,
                 t.held,

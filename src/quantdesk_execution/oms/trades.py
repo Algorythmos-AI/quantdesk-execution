@@ -84,6 +84,10 @@ class Trade:
     # journalled once), and a stop found missing that has not rested again yet (`rerested` is journalled when it does)
     protected_at: str = ""
     rerest_due: bool = False
+    # E10 (D5): an option of a Penny Program class, as read at the entry (`Broker.option_penny`). Every stop, sell and
+    # re-rest of the trade uses its grid, after a restart too, with no fresh read. A file written before the field
+    # existed, or holding anything but true, is the coarse grid (valid on both classes).
+    penny: bool = False
     notes: list[list[Any]] = field(default_factory=list)
 
     @property
@@ -144,6 +148,7 @@ def _decode(d: dict[str, Any]) -> Trade:
         if d.get(k) is not None:
             d[k] = Decimal(str(d[k]))
     d["asset_class"] = AssetClass(d["asset_class"])
+    d["penny"] = d.get("penny") is True
     return Trade(**d)
 
 
