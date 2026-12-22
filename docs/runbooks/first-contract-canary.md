@@ -121,8 +121,9 @@ It prints one JSON line with `equity`, `buying_power`, `options_buying_power`, `
 `maintenance_margin` and `last_maintenance_margin`: the six fields the gateway's margin check reads
 (`docs/alpaca-facts.md`, fact 21). `null` means the broker did not send that field. Exit 1: the broker could not be
 read; try again. Exit 3: it could not start (its log line `refused_to_start` names the code, for example a missing
-`accounts.json`); fix that first. Write the line into the record. It does not print the multiplier, shorting or the
-options level: those are checked by the arming itself (`ACCOUNT_FACTS_MISMATCH`, below). What matters:
+`accounts.json`); fix that first. Write the line into the owner's private copy of the P5 record (never into a
+repository). It does not print the multiplier, shorting or the options level: those are checked by the arming itself
+(`ACCOUNT_FACTS_MISMATCH`, below). What matters:
 
 - `maintenance_margin` or `last_maintenance_margin` null: every entry is refused `MARGIN_UNREADABLE`. Stop and ask
   Alpaca support; do not arm.
@@ -265,10 +266,12 @@ sudo qd-status    # no kill in force
 
 ## Step 8: the record
 
-Write into the P5 record (quantdesk-infra, owner): the date; the times of arm, fill, stop seen, kill, flat, disarm;
-seconds from fill to stop; seconds from kill to flat and how many collared sells it took; the reconcile exit code (now
-and at 16:45); the six step-1 fields; any refusal code and any page received; whether more than one sell order on the contract was ever working at once. No account number, key, host detail or
-price goes into a page, an issue or a log.
+Write into the owner's private copy of the P5 record (template: quantdesk-infra `docs/runbooks/p5-record.md`): the
+date; the times of arm, fill, stop seen, kill, flat, disarm; seconds from fill to stop; seconds from kill to flat and how
+many collared sells it took; the reconcile exit code (now and at 16:45); the six step-1 fields; any refusal code and any
+page received; whether more than one sell order on the contract was ever working at once. The private copy is never
+committed to a repository. quantdesk-infra, which is public, records only the date, the outcome and the reason codes.
+No account number, key, host detail or price goes into a page, an issue or a log.
 
 The canary passes when every step read as written and the record is complete. Only then does the first real session
 (P5, day one) get armed, on another day, with the owner's own limits.
