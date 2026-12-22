@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from quantdesk_core.safety import DisarmReason
 
 from doubles.rig import Rig
 from quantdesk_execution.broker.base import TransportError
@@ -79,7 +80,7 @@ def test_e5_an_unreadable_source_keeps_no_marker_for_an_arming_that_expired_or_w
     assert not (r.data / "armed").exists()
 
     r2 = _left_armed(tmp_path / "two")
-    r2.gw.disarm("LATCH")
+    r2.gw.disarm(DisarmReason.LATCH)
     (r2.data / "armed").write_text("left behind\n", encoding="utf-8")
     r2.restart()
     r2.arm_down = True
@@ -153,7 +154,7 @@ def test_e5_a_restore_that_passes_keeps_the_marker_on_and_an_armed_gateway_keeps
 
 def test_e5_a_restore_with_the_session_s_disarm_leaves_no_marker(tmp_path: Path) -> None:
     r = _left_armed(tmp_path)
-    r.gw.disarm("LATCH")
+    r.gw.disarm(DisarmReason.LATCH)
     (r.data / "armed").write_text("left behind\n", encoding="utf-8")  # as if the unlink had not reached the disk
     r.restart()
     r.beat()
@@ -264,7 +265,7 @@ def test_e5_a_second_gateway_that_disarms_never_takes_the_serving_one_s_marker(t
         assert not r.gw.lease.ok()
     else:
         r.gw.j.read_only = True
-    r.gw.disarm("CONTRACT_MISMATCH")
+    r.gw.disarm(DisarmReason.CONTRACT_MISMATCH)
     assert "CONTRACT_MISMATCH" in r.gw.disarmed and (r.data / "armed").exists()
     r.gw._marker(False)  # whichever caller: the expiry, an arming withdrawn, a restore with its disarms
     assert (r.data / "armed").exists()
@@ -275,14 +276,14 @@ def test_e5_a_second_gateway_that_disarms_never_takes_the_serving_one_s_marker(t
 
 def test_e5_the_gateway_that_holds_the_lease_takes_the_marker_away_when_it_disarms(tmp_path: Path) -> None:
     r = _left_armed(tmp_path)
-    r.gw.disarm("LATCH")
+    r.gw.disarm(DisarmReason.LATCH)
     assert not r.gw.armed() and not (r.data / "armed").exists()
 
 
 def test_e5_a_gateway_that_disarms_with_a_trade_open_keeps_the_marker_until_the_trade_is_closed(tmp_path: Path) -> None:
     r = _left_armed(tmp_path)
     r.entered()
-    r.gw.disarm("LATCH")
+    r.gw.disarm(DisarmReason.LATCH)
     assert not r.gw.armed() and r.gw.oms.active() and (r.data / "armed").exists()
     r.arm_record = None  # the arming withdrawn as well: still managing the position
     r.gw.poll()

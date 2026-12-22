@@ -74,9 +74,16 @@ class Trade:
     flatten_attempts: int = 0  # one collared sell per poll; the collar widens with each (review B f)
     exit_sent_at: str = ""  # the working sell's send time: it is cancelled after sell_timeout_s
     sell_refusals: int = 0
-    sell_blocked: bool = False  # refused 3 times: paged once, no more sells until the owner acts (review B b)
+    # refused 3 times: paged once, no more exits; a flatten still tries a collared sell every BLOCKED_SELL_EVERY, and a
+    # sell the broker takes ends the block (review B b)
+    sell_blocked: bool = False
+    blocked_try_at: str = ""  # the last try of a flatten while blocked: the next waits BLOCKED_SELL_EVERY from it
     page_no: int = 0  # the trade's number that day: pages about one trade never silence another's (E2)
     slip_checked: bool = False  # its stop fill was judged for the stop-slippage latch (once a trade)
+    # H4 (design 19.0), evidence for the daily report: when a stop first rested for everything held (`protected`
+    # journalled once), and a stop found missing that has not rested again yet (`rerested` is journalled when it does)
+    protected_at: str = ""
+    rerest_due: bool = False
     notes: list[list[Any]] = field(default_factory=list)
 
     @property

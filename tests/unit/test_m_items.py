@@ -13,6 +13,7 @@ from pydantic import SecretStr
 from quantdesk_core.clock import ET, Calendar
 from quantdesk_core.config import ConfigError, Environment, Host, base_url_for
 
+from doubles.adapter import verified_adapter
 from doubles.rig import OCC, Rig
 from quantdesk_execution.broker import statuses
 from quantdesk_execution.broker.alpaca import PAGE, AlpacaBroker, order_body
@@ -28,7 +29,7 @@ KEY = SecretStr("k")
 
 
 def broker(handler: Any) -> AlpacaBroker:
-    return AlpacaBroker(KEY, KEY, Environment.LIVE, transport=httpx.MockTransport(handler), sleep=lambda s: None)
+    return verified_adapter(KEY, KEY, Environment.LIVE, transport=httpx.MockTransport(handler), sleep=lambda s: None)
 
 
 def _order(**kw: Any) -> dict[str, Any]:
@@ -73,7 +74,7 @@ def test_m1_the_adapter_and_stream_take_their_hosts_from_core_live_only() -> Non
     broker(h).clock()
     assert seen == [base_url_for(Environment.LIVE, Host.TRADING)]
     with pytest.raises(ConfigError):
-        AlpacaBroker(KEY, KEY, "paper", transport=httpx.MockTransport(h))  # type: ignore[arg-type]
+        AlpacaBroker(KEY, KEY, "paper", transport=httpx.MockTransport(h), account_check=lambda _n: [])  # type: ignore[arg-type]
 
 
 # ---- M2: statuses kept as given, with explicit sets ---------------------------------------------------------------
@@ -302,7 +303,7 @@ def test_n_a_minute_of_polls_on_a_kept_calendar_fetches_once_and_refuses_no_read
             return httpx.Response(200, json=rows if cal_ok[0] else {"message": "not a list"})
         return httpx.Response(200, json=[])  # no open orders, no positions
 
-    real = AlpacaBroker(KEY, KEY, Environment.LIVE, transport=httpx.MockTransport(h), monotonic=_mono(r))
+    real = verified_adapter(KEY, KEY, Environment.LIVE, transport=httpx.MockTransport(h), monotonic=_mono(r))
     r.gw.b = real
     r.gw.market = BrokerMarket(real, r.market, r.clock)  # type: ignore[arg-type]
     r.gw.poll()

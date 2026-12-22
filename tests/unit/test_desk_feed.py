@@ -11,6 +11,7 @@ from typing import Any
 
 from quantdesk_core import contracts
 from quantdesk_core.clock import ET
+from quantdesk_core.safety import DisarmReason
 
 from doubles.rig import OCC, Rig
 from quantdesk_execution import jobs
@@ -81,7 +82,7 @@ def test_entries_off_and_disarm_codes_reach_the_snapshot(tmp_path: Path) -> None
         r.clock.sleep(31)
         r.beat()
         r.gw.poll()
-    r.gw.disarm("RECONCILE_MISMATCH")
+    r.gw.disarm(DisarmReason.RECONCILE_MISMATCH)
     e = _engine(_snap(r), "options_clone")
     assert "ENTITLEMENT_LOST" in e["entries_off_codes"]
     assert "RECONCILE_MISMATCH" in e["disarmed_codes"]
@@ -165,7 +166,8 @@ def test_kind_is_null_when_the_activities_do_not_say_which() -> None:
 
 def _minimal() -> dict[str, Any]:
     return {
-        "schema": "quantdesk/snapshot@1",
+        "schema": "quantdesk/snapshot@2",
+        "env": "live",
         "as_of": "2026-12-04T15:00:00+00:00",
         "account_ref": "live-main",
         "armed": False,

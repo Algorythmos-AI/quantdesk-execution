@@ -15,6 +15,9 @@ after it was accepted).
   * `cancel` is idempotent: an order that is already terminal or unknown is not an error. A cancel is confirmed only
     by reading a terminal status afterwards.
   * Sends are never retried by the adapter. Reads are retried a bounded number of times.
+  * No send leaves until this process has read the broker's account and found it to be the one the owner's policy
+    names (`account_verified`, QD-DEC-0005): before that every place, cancel and do-not-exercise raises
+    `AccountUnverified`, before any request is made and before the rate budget is taken. Nothing was sent.
 """
 
 from __future__ import annotations
@@ -22,10 +25,13 @@ from __future__ import annotations
 import datetime as dt
 from collections.abc import Sequence
 from decimal import Decimal
-from typing import Protocol
+from typing import Final, Protocol
 
 from quantdesk_execution.types import Account, BrokerClock, BrokerOrder, Fill, OrderRequest, Position
 
+# one broker call's limits (the adapter's TIMEOUT): kept here so a job can budget for a call without the adapter
+CALL_CONNECT_S: Final = 3.05
+CALL_READ_S: Final = 10.0
 RELAY_PATHS = ("/v2/calendar", "/v2/clock", "/v2/options/contracts", "/v2/assets")
 
 
@@ -66,8 +72,21 @@ class RateLimited(BrokerRejected):
         super().__init__(429, detail)
 
 
+class AccountUnverified(BrokerError):
+    """QD-DEC-0005: this process has not verified the broker's account against the owner's policy, so the send was
+    not made (no request, no budget taken): nothing to resolve. Raised like a lost lease, before anything is
+    journalled, by every path that sends (`oms/sender.py`), and by the adapter itself as the last guard."""
+
+    code = "ACCOUNT_UNVERIFIED"
+
+
 class Broker(Protocol):
     """The live broker. One implementation ships (`broker.alpaca.AlpacaBroker`); tests use a double under tests/."""
+
+    # QD-DEC-0005: True once this process has read the account and found it to be the policy's one account. Set only
+    # by the adapter's own account read, never copied, saved or taken from another process.
+    @property
+    def account_verified(self) -> bool: ...
 
     def account(self) -> Account: ...
 

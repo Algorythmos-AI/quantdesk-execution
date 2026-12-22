@@ -4,7 +4,8 @@
     1  failed (an error, or the check could not be completed)
     3  refused: the check ran and the answer is no (not armed-ready, a reconcile mismatch, ...)
 
-Commands: `serve` (the gateway), `init` (start the journal once), `arm-window-check` (09:20 NY), `eod-reconcile`
+Commands: `serve` (the gateway), `init` (start the journal once), `pager-check` (09:05 NY: one quiet test per paging
+channel, written to /data/pager-check.json), `arm-window-check` (09:20 NY), `eod-reconcile`
 (16:45 NY), `expiry-sweep` (11:55 and 14:55 NY; acts from close - 65 min), `account-fields` (the owner's, by hand:
 prints the six margin fields of `GET /v2/account`, numbers only), `health` (the image's HEALTHCHECK: reads
 /data/health.json).
@@ -20,7 +21,7 @@ import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import Final
+from typing import Final, Protocol
 
 from quantdesk_core.errors import FailClosedError
 
@@ -79,10 +80,59 @@ def _health(path: Path, max_age_s: float = 60.0, now: dt.datetime | None = None)
     return OK
 
 
+JOB_PAGES_WAIT_S: Final = 15.0  # a job's last pages: at most this long to deliver them before it exits
+
+
+class _JobPages(Protocol):
+    def close(self, timeout_s: float) -> bool: ...
+
+
+def finish_job(pages: _JobPages, code: int) -> int:
+    """A job's exit: its pages are delivered first (a daemon pager thread dies with the process, page and all). A
+    page that did not go out (a priority-5 page lost, or any page left in the job's own spool) turns a clean exit
+    into FAILED, so the unit's own alert pages the owner from the host."""
+    lost = pages.close(JOB_PAGES_WAIT_S)
+    return FAILED if lost and code == OK else code
+
+
+class _Pages(Protocol):
+    def page(self, code: str) -> None: ...
+
+
+class _Verifies(Protocol):
+    account_refused: tuple[str, ...]
+
+    def verify_account(self) -> bool: ...
+
+
+def account_refused(broker: _Verifies, pages: _Pages, log: Callable[..., None]) -> bool:
+    """QD-DEC-0005: the account this process's key opened is not the policy's one account (mismatch, denylisted,
+    the wrong kind for the policy): logged and paged URGENT with the codes, never the number. True: the process
+    refuses (exit REFUSED); nothing it holds has been or will be sent."""
+    if not broker.account_refused:
+        return False
+    log("refused_to_start", codes=list(broker.account_refused))
+    for code in broker.account_refused:
+        pages.page(code)
+    return True
+
+
+def verify_to_send(broker: _Verifies, pages: _Pages, log: Callable[..., None]) -> int | None:
+    """QD-DEC-0005: a job that sends (the expiry sweep) verifies the account first. None: verified, go on.
+    REFUSED: the account was refused, or could not be read (a job has no later poll to try again on); paged."""
+    if broker.verify_account():
+        return None
+    if not account_refused(broker, pages, log):
+        log("refused_to_start", codes=["ACCOUNT_UNVERIFIED"])
+        pages.page("ACCOUNT_UNVERIFIED")
+    return REFUSED
+
+
 def main(argv: list[str]) -> int:
     commands = (
         "serve",
         "init",
+        "pager-check",
         "arm-window-check",
         "eod-reconcile",
         "deliveries-read",
@@ -93,11 +143,15 @@ def main(argv: list[str]) -> int:
     if len(argv) != 1 or argv[0] not in commands:
         sys.stderr.write("usage: python -m quantdesk_execution " + "|".join(commands) + "\n")
         return USAGE
-    from quantdesk_execution.config import Settings, environ
+    from quantdesk_execution.config import Settings, environ, paths_from
 
-    settings = Settings.from_environ(environ())
     if argv[0] == "health":
-        return _health(settings.paths.health)
+        return _health(paths_from(environ()).health)
+    try:
+        settings = Settings.from_environ(environ())
+    except FailClosedError as e:  # QD_ACCOUNT_REF unset: no default account (rule 8)
+        sys.stdout.write(json.dumps({"event": "refused_to_start", "codes": list(e.codes)}) + "\n")
+        return REFUSED
     if argv[0] == "init":  # E12: the one way a journal starts; refuses when one exists
         from quantdesk_core.ledger import LedgerWriteError
 
@@ -109,40 +163,57 @@ def main(argv: list[str]) -> int:
             sys.stderr.write("a journal already exists (or cannot be written): nothing was changed\n")
             return REFUSED
         return OK
+    if argv[0] == "pager-check":  # A9: core's Alerts and its probe only; no gateway, no Pager (see jobs.pager_check)
+        from quantdesk_execution import jobs
+        from quantdesk_execution.runtime import log, probe_alerts
+
+        return jobs.pager_check(
+            settings.paths.data,
+            lambda: probe_alerts(settings.paths.data, settings.proxy_url),
+            log=log,
+        )
     from quantdesk_execution import __version__, jobs
     from quantdesk_execution.lease.locks import process_lock
     from quantdesk_execution.runtime import build, log
 
     try:
-        gw, broker, secrets = build(settings, dict(environ()), job=argv[0] != "serve")
+        gw, broker, secrets, pages = build(settings, dict(environ()), job=argv[0] != "serve")
     except FailClosedError as e:
         log("refused_to_start", codes=list(e.codes))
         return REFUSED
-    if argv[0] == "arm-window-check":
-        return jobs.arm_window_check(gw)
-    if argv[0] == "eod-reconcile":
-        return jobs.eod_reconcile(gw, broker, settings.paths.data)
-    if argv[0] == "deliveries-read":
-        return jobs.deliveries_read(gw, broker, settings.paths.data)
-    if argv[0] == "expiry-sweep":
-        return jobs.expiry_sweep(gw)
-    if argv[0] == "account-fields":  # read-only: the six margin fields, numbers only (canary step 1)
-        return jobs.account_fields(broker, print)
+    started = time.monotonic()  # the sweep's budget counts its account check too
+    run: dict[str, Callable[[], int]] = {
+        "arm-window-check": lambda: jobs.arm_window_check(gw),
+        "eod-reconcile": lambda: jobs.eod_reconcile(gw, broker, settings.paths.data),
+        "deliveries-read": lambda: jobs.deliveries_read(gw, broker, settings.paths.data),
+        # QD-DEC-0005: the one job that sends (do-not-exercise) verifies the account first, or exits refused
+        "expiry-sweep": lambda: verify_to_send(broker, pages, log) or jobs.expiry_sweep(gw, started=started),
+        # read-only: the six margin fields, numbers only (canary step 1)
+        "account-fields": lambda: jobs.account_fields(broker, print),
+    }
+    if argv[0] in run:
+        return finish_job(pages, run[argv[0]]())
     with process_lock(settings.paths.lock) as got:
         if not got:
             log("refused_to_start", codes=["GATEWAY_ALREADY_RUNNING"])
             return REFUSED
-        from quantdesk_core.config import Environment
+        from quantdesk_core.config import read_broker_keys
 
         from quantdesk_execution.broker.stream import TradeUpdatesStream, ws_connector
         from quantdesk_execution.http_api import EngineKeys, Server
 
+        # QD-DEC-0005: before the lease (the first poll) and the trade stream. Refused: page, and exit. Unreadable:
+        # start unverified (entries off, arming refused, every send held) until a poll's own read passes.
+        if not broker.verify_account():
+            if account_refused(broker, pages, log):
+                return finish_job(pages, REFUSED)
+            log("account_unverified")
         stop = threading.Event()
+        refused: list[int] = []
         signal.signal(signal.SIGTERM, lambda *_: stop.set())
         stream = TradeUpdatesStream(
-            secrets.qd_alpaca_live_key_id,
-            secrets.qd_alpaca_live_secret_key,
-            Environment.LIVE,
+            *read_broker_keys(broker.env),  # the adapter's env: the policy's (D-032)
+            broker.env,
             gw.on_trade_update,
             on_state=gw.on_stream_state,
             connect=ws_connector(settings.proxy_url),
@@ -158,16 +229,21 @@ def main(argv: list[str]) -> int:
         def poll() -> None:
             gw.poll()
             jobs.write_health(gw, settings.paths.health, __version__)
+            if not refused and account_refused(broker, pages, log):  # a poll's first read found another account
+                refused.append(REFUSED)
+                stop.set()
 
         pub = jobs.event_publisher(gw, api, __version__, log)  # O2: started by the first tick
 
         def tick() -> None:
-            jobs.minute_tick(gw, hc, pub, stop)
+            jobs.minute_tick(gw, hc, pub, stop, log)
 
         serve_loop(stop, poll=poll, tick=tick, stream_healthy=lambda: gw.stream_healthy, log=log)
         srv.stop()
         time.sleep(0.1)
         pub.join(2.0)  # it ends within one check; a publish stuck in the api is a daemon thread, left behind
+        if refused:
+            return finish_job(pages, REFUSED)
     return OK
 
 

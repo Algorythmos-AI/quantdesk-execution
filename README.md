@@ -1,12 +1,13 @@
 # quantdesk-execution
 
-The order gateway of QuantDesk, a live-money trading platform on Alpaca, and **the only service that holds the live
-trading key**. Engines (gap-hunter, options-clone) send intents; this service checks them against the owner's arming
+The order gateway of QuantDesk, a live-money trading platform on Alpaca, and **the only service that holds a broker
+trading key** (the live pair, or the owner's paper pair under D-032, never both). Engines (gap-hunter, options-clone) send intents; this service checks them against the owner's arming
 and dollar limits, journals them in an fsynced, hash-chained outbox, sends them to the broker, keeps every position
 protected **at the broker**, and reconciles with the broker's own records.
 
-There is no shadow mode, no paper profile, no simulator and no dry run. The only environment is
-`quantdesk_core.config.Environment.LIVE`; this package holds no broker host of its own. Test doubles live under
+There is no shadow mode, no simulator and no dry run. The environment (`live`, or `paper` for the owner's own paper
+account, D-032) comes only from the owner's account policy; this package holds no broker host of its own and no code
+here branches on the environment. Test doubles live under
 `tests/` only, and CI proves none ships in the image.
 
 ## What it does
@@ -43,7 +44,7 @@ Saturdays and on demand). Until 2026-12-06 the mutants tree was not importable a
 `tee`, so every earlier run checked 0 mutants and still showed green; the first real score is the dispatch run on the fixing PR.
 
 `python -m quantdesk_execution init` starts the journal once, on a new `/data` (the gateway never creates one: a
-missing journal refuses arming). `python -m quantdesk_execution serve` runs the gateway; `arm-window-check`, `deliveries-read` (07:00),
+missing journal refuses arming). `python -m quantdesk_execution serve` runs the gateway; `pager-check` (09:05), `arm-window-check`, `deliveries-read` (07:00),
 `eod-reconcile` (16:45) and `expiry-sweep` are the scheduled jobs (`jobs.yaml`, parked in quantdesk-infra `jobs/parked/execution.yaml`
 until P5: the owner un-parks it and runs `sudo qd-install-units`); `account-fields` prints the account's margin fields (canary step 1);
 `health` is the image's HEALTHCHECK. Exit codes: 0 ok, 1 failed, 2 usage, 3 refused.
@@ -58,7 +59,7 @@ which refuses while armed or in session. Configuration:
 | What | Where |
 |---|---|
 | Secrets (files) | `/run/secrets/qd_alpaca_live_key_id`, `qd_alpaca_live_secret_key`, `qd_execution_db_password`, `qd_publish_key`, `qd_engine_keys` |
-| State | `/data` (journal `journal/execution.jsonl`, trades, latches, `armed` marker, `reconcile_block.json`, `deliveries.json`, `health.json`, the owner's `policy/accounts.json`) |
+| State | `/data` (journal `journal/execution.jsonl`, trades, latches, `armed` marker, `reconcile_block.json`, `deliveries.json`, `health.json`, `page-lost.json` (a lost priority-5 page: entries off for the rest of that New York day, `docs/kill-states.md`), the owner's `policy/accounts.json`) |
 | Owner controls | `/control` (read-write: core's kill-file lock lives there): core's kill files `ROOT` and `<engine>`; the arming comes from quantdesk-api `GET /control/state` |
 | Settings | `QD_ACCOUNT_REF` (`live-main`), `QD_ENGINES` (default `gap_hunter,options_clone`; set `options_clone` for P5 while Gap Hunter is parked), `QD_DATA` (`/data`), `QD_CONTROL` (`/control`), `QD_PORT` (8000), `QD_API_URL`, `QD_API_KEY_ID`, `QD_MARKET_DATA_URL`, `QD_PROXY_URL` (the egress proxy, passed explicitly: no client reads `HTTPS_PROXY`), `QD_DB_HOST/NAME/USER`, `QD_LIVE` (may only ever be unset or off). The lease holder id is derived per process; there is no override |
 
@@ -73,8 +74,9 @@ the first deploy is P5's, by digest, after the owner's one-time journal `init`.
 
 ## What it never does
 
-- trade anything but the one live account the owner's arming names; a paper account, a denylisted account or an
-  account the policy does not map is refused before every order;
+- trade anything but the one account the owner's policy names (live, or under D-032 his own paper account); an
+  account of the wrong kind for the policy's `env`, a denylisted account or an account the policy does not map is
+  refused at start and before every order;
 - arm itself, raise a dollar limit, clear a latch, a kill or a reconcile block: those are the owner's;
 - adopt or sell a position it did not open, or sell an option delivery without the owner's `close_delivery`; send an entry without the guard; let a cap, latch or kill block an exit;
 - retry a send, treat a single 404 as "never placed", follow a redirect, or read a PDT field;

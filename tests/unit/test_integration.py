@@ -20,6 +20,7 @@ import httpx
 from pydantic import SecretStr
 from quantdesk_core import contracts
 from quantdesk_core.publish import sign
+from quantdesk_core.safety import DisarmReason
 
 from doubles.rig import Rig
 from quantdesk_execution.api_client import ApiClient
@@ -68,7 +69,7 @@ def test_an_unreachable_arming_source_turns_entries_off(tmp_path: Path) -> None:
 def test_a_gateway_disarm_is_reported_to_the_api_as_a_control_record(tmp_path: Path) -> None:
     r = Rig(tmp_path)
     r.arm()
-    r.gw.disarm("LATCH")
+    r.gw.disarm(DisarmReason.LATCH)
     (rec,) = r.disarm_reports
     assert contracts.errors("control", rec) == [] and rec["type"] == "disarm" and rec["reason_code"] == "LATCH"
 
@@ -260,6 +261,7 @@ def test_the_scheduled_jobs_are_read_only_they_send_and_cancel_nothing(tmp_path:
     lines = len(r.journal.records())
     placed, statuses_before = list(r.b.placed), {o.id: o.status for o in r.b.orders.values()}
     serve = r.gw
+    jobs.write_health(serve, r.data / "health.json", "1.0.0")  # what serve's loop writes after every poll
     r.build(job=True)  # a second process on the same disk: `docker compose run --rm job ...`
     assert jobs.arm_window_check(r.gw) == jobs.OK  # serve holds the lease and every check passes
     assert jobs.readiness_codes(r.gw) == []

@@ -24,13 +24,15 @@ never holds the gateway's lock for more than 5 s across broker calls (the rest c
    again and the held calls go back). A stop is never cancelled unless the calls to
    sell or to rest it again are already held, and a partial sends its sell only while it holds what puts every lot
    back under one stop;
-4. a second fresh read sizes the sell to `qty_available` and never more than the trade's own lots;
+4. a second fresh read sizes the sell to `qty_available` and never more than the trade's own lots; an option sell (this one, the stop, every exit) goes out `position_intent` `sell_to_close`, so one beyond what is held is never sent as a short opening (R37);
 5. a collared marketable limit sell: bid less 0.5 %, then 1 %, then 2 %, one per poll; between attempts the stop is
    rested again, so the position is never bare;
 6. a market order only as the last resort, only while the symbol's halt state is positively `trading` (halted or
    unknown: never), and never in the opening minute;
 7. three broker refusals of a trade's sell stop its sells (`SELL_REFUSED_REPEATEDLY`, paged once): the stop is rested
-   and the owner decides;
+   and the owner decides; a flatten (this one, the session end, the expiry flatten, a protection given up) still tries
+   one collared limit sell every 30 s (`BLOCKED_SELL_EVERY`, from the last try, sent or not), only inside the session
+   and before its close, never a market order, and a sell the broker takes ends the block (A1);
 8. nothing exits into a halt (H6): while the symbol is **positively** halted the flatten waits (the broker-side stop
    protects meanwhile) and pages `FLATTEN_DEFERRED` at once; when the halt state is only unknown, or market-data is
    unreachable, it waits at most 5 minutes (or until the close minus 5 minutes) and then closes with collared limits
@@ -56,9 +58,127 @@ reducing risk: entries stop, but stops, exits, flattens and cancels still go out
 while this one still might. Only another writer (a different holder or a higher fencing token) stops everything. The
 holder id is the host name, the process id and a random suffix, new for every process; there is no override.
 
-**Entries off, not a disarm.** Three failed market-data entitlement reads over at least 90 s (`ENTITLEMENT_LOST`), or a
-pager that cannot deliver (`PAGE_LOST`, core's `Pager.check()` before every entry), stop entries only. They are not
-kill states and not disarms: exits and stops carry on, and entries resume by themselves once the cause clears.
+**Entries off, not a disarm.** Three failed market-data entitlement reads over at least 90 s (`ENTITLEMENT_LOST`), a
+lost priority-5 page (`PAGE_LOST`) or no pager at all (`PAGER_UNAVAILABLE`) stop entries only. They are not kill states
+and not disarms: exits, stops and flattens carry on, and entries resume by themselves once the cause clears.
+`ENTITLEMENT_LOST` clears at the next good read.
+
+**`PAGE_LOST` holds for the New York day (W2, plan-safety 2026-12-18).** core's `Pager.check()` (read at every poll and
+before every entry) hands a lost priority-5 page over once. The gateway writes it to `/data/page-lost.json` (code, New
+York date of the loss, UTC time; temp file, fsync, rename) and keeps entries off until the New York date changes, across
+restarts: a clean check later that day proves nothing was delivered, so it clears nothing. From the next New York day the loss no
+longer counts, but the file stays: only a new loss writes over it, and no process removes it. So a clock that stepped a
+day ahead and was then put right reads the file again and holds again, and a clock set back holds a loss dated after
+today. A file that cannot be read or holds no valid date keeps entries off (logged once,
+`page_lost_file_unreadable`), across the day change, until it is removed. Only the owner removes it, on the host,
+with the gateway disarmed, and only after a test page has reached the phone: `sudo rm
+/srv/quantdesk/execution/page-lost.json` (the file the gateway sees as `/data/page-lost.json`). No agent, script or job
+removes it. A scheduled job never writes
+or removes the file.
+
+**A passing pager check taken after the loss ends it too (A9, core 0.3.0).** `PAGE_LOST` also ends when
+`/data/pager-check.json` holds a passing check (today's, both channels `accepted`, the same rule as the arming
+refusal below) whose time is strictly later than the loss's `lost_at`: both channels took a request after the page
+was lost, which is what `PAGE_LOST` doubts. It holds instead when the loss has no readable time (no `lost_at`, or
+one with no offset), when it is held in memory only (the file could not be written, or a job), for a check taken at
+or before the loss, and for one stamped ahead of the gateway's clock (by any amount: the arming rule's 5 s slack is
+not given here). The check runs in the job container, so it proves the job's client and the secret files as they are
+now; the gateway read them at its start. **After rotating a pager secret, restart the gateway before running the
+check to end a loss:** a gateway still holding the old token could otherwise have a loss ended by a check that its
+own pager would not pass. The file is left as it is, so a later run of the check
+that fails the same day brings the loss back. The owner's way to end a loss early is to run the check by hand
+(`sudo systemctl start qd-execution-pager-check.service`) once the pager is known to work. core (0.3.0, and 0.3.1
+still) gives the gateway no signal that a later priority-5 page was delivered (`Pager.fire` returns nothing; its outcomes are
+private), so a delivered page does not end it. `PAGE_LOST` is not paged (the pager is what failed); it shows in `entries_off_codes` and as the `pager` check of
+the health document (status `degraded`).
+
+**No pager, no entries (W3).** When the gateway's pager cannot be built (its secret files missing or malformed) it logs
+`pager_unavailable` and refuses every entry with `PAGER_UNAVAILABLE` for the life of the process; positions it already
+holds are managed as before. It is not written to disk: a restart with a working pager starts with entries on (unless
+`PAGE_LOST` is held).
+
+**No arming on a calendar not fetched today (`CALENDAR_STALE`).** P-CAL 4 fetches the calendar again on the first
+poll of each New York day; a failed fetch keeps the held one, which goes on answering for the dates it covers
+(`CALENDAR_REFETCH_FAILED` is paged). A new arming, and the restore of an accepted one after a restart, are refused
+`CALENDAR_STALE` while the held calendar was not fetched on today's New York day or none was ever fetched (a
+restarted gateway holds none until a fetch succeeds); a failed or unreadable read is never fresh. The 09:20
+arm-window check fetches its own calendar, so it reads serve's age from serve's health (`calendar_fresh`, code
+`CALENDAR_STALE`); a document without that check is reported as failing. That health check reads `degraded` while it
+holds, so the desk is never shown all clear on a kept calendar. Nothing else reads it: a session already armed is
+not re-judged or disarmed, entries, exits, stops and flattens go on with the kept calendar exactly as P-CAL 4 says,
+and the fit-to-manage ping has no word for it
+(`test_calstale_a_failed_refetch_after_arming_never_disarms_or_holds_entries_exits_or_the_fit_ping`). With a calendar
+held, the daily fetch comes after the poll's protective work and after the arming is read, so a record refused for
+it is accepted on the poll after a fetch succeeds. In particular, an arming record that first lands on the first poll
+after New York midnight is refused `CALENDAR_STALE` once (an `ARM_REFUSED` page) and goes through on the next poll,
+1 to 5 s later, when that day's fetch succeeded; an arming accepted before midnight is never re-judged. A health
+document taken between midnight and that poll's fetch (a few seconds) reads `calendar_fresh` degraded; one taken after
+a failed fetch reads degraded until a fetch succeeds. What the owner does about a `CALENDAR_STALE` at 09:20:
+`docs/runbooks/arming-refusals.md`.
+
+**No arming without this morning's pager check (`PAGER_UNVERIFIED`, A9, decision 3).** The `pager-check` job (09:05
+New York, Monday to Friday, `jobs.pager_check`) sends one quiet test per channel through core's `Alerts.probe()`:
+Telegram silent, Pushover `users/validate.json` then a priority -1 message. It never pages at priority 4 or 5
+(decision 4). It writes `/data/pager-check.json` (temp file, fsync, rename): `schema`
+(`quantdesk-execution/pager-check@1`), `ny_date`, `ts` (when the check started, UTC with an offset) and `channels`, one
+verdict for each of `pushover` and `telegram` (`accepted`, `refused`, `unreachable`, `not_configured`). An arming and
+the 09:20 arm-window check refuse `PAGER_UNVERIFIED` unless that file reads, parses, has this schema, is dated today
+(New York) with a time on that date not ahead of the clock (5 s slack), and names exactly those two channels, each
+`accepted`. Anything else refuses: no file, an unreadable or malformed one, another day (past or future), one
+channel only, `not_configured` (so a Pushover left absent, decision 6, means no arming is ever possible), `refused`,
+`unreachable`. At arming it is also refused when the serving gateway's own pager was built without one of the two
+channels (R1: a bad Pushover pair turns only Pushover off in core, so Telegram still pages). An arming refused before
+09:05 is checked again at every poll and goes through once the check passes. `PAGER_UNVERIFIED` refuses an arming
+only: it is not in `entries_off`, it is not a fit word (every night before 09:05 has no check for the new day, and a
+held position must not fail the dead-man ping for it), and no exit, stop or flatten reads it. An arming already
+accepted is not re-judged by a later check.
+
+The job exits 0 when both channels accepted, 3 when the check ran and a channel did not (its unit's dead-man ping,
+`qd-execution-pager-check`, then says `/fail`), and 1 when the verdict could not be written. The earlier verdict is
+removed (unlink, folder fsync) before anything is probed, so a run that fails, cannot write or is killed at its 120 s
+timeout leaves no file and arming refuses `PAGER_UNVERIFIED`; if that removal fails the job probes nothing, replaces the file (temp file and rename) with a failing verdict if it
+can, and exits 1. Where the folder refuses the rename too, an earlier pass from the same New York day stays readable to
+arming: the job's exit 1 (the unit failing, its dead-man ping) is then the only sign, and the owner should not arm on
+that day's check.
+A run whose `Alerts` cannot be built (a bad Telegram pair) or whose probe raises
+still writes a failing verdict. It shares `/data/alerts` with the gateway but builds no gateway, no broker, no lease
+and no Pager, and calls nothing but `probe()`: it reads the Pushover refusal hold there (a held channel is `refused`)
+and writes only the Pushover `.last` time (a spooled Pushover retry then waits its 5 s gap after the probe). It never
+flushes, claims or writes the spool, the latches or the 60 s markers.
+
+**A scheduled job's pages (A9).** core's Pager sweeps its root's priority-5 markers and claims each overdue
+one. The other jobs (`arm-window-check`, `expiry-sweep`, `eod-reconcile`, `deliveries-read`, `account-fields`) page
+from their own root, `/data/alerts-jobs`, so none can take the gateway's lost page away from it, and each closes its
+pager before it exits (at most 15 s) so its pages are not left in a queue, then flushes its spool once more. A page
+that did not go out (a priority-5 page lost, or any page still in the job's spool, which nothing flushes until the next
+job runs) turns its clean exit into 1, and the unit's own alert pages the owner from the host.
+
+**Roles (core v0.3.1).** Every `Alerts` names the role of its process (`owner`): the serving gateway `exec-gateway`
+on `/data/alerts`, every job `exec-jobs` on `/data/alerts-jobs`, and the 09:05 pager check `exec-jobs` on
+`/data/alerts` (it only probes and claims nothing; the role means that nothing built there without a Pager of its own
+could claim the gateway's marker ahead of it). A priority-5 page's 60 s marker records the role and the instance that
+raised it. That instance claims it at 60 s: the gateway's own lost page still turns entries off (`PAGE_LOST`) 60 s
+after it was raised. Any other instance claims it only at 120 s, leaving a tombstone from which the raising instance,
+if it still runs, raises it too. **The cost, accepted:** a restarted gateway is a new instance, so a lost page its
+predecessor raised turns entries off at 120 s, not 60 s, and never later
+(`test_a_restarted_gateway_raises_its_predecessor_s_lost_page_at_120_s`). **Until then it takes no entry
+(`PREDECESSOR_PAGE_UNCLAIMED`).** The lease can free before that claim, so from its start the gateway holds entries
+while any priority-5 marker on `/data/alerts` was raised by another instance (a predecessor, a 0.3.0 one with no
+owner) or cannot be read. When the last such marker is gone, the hold ends only after one of the pager's watchdog
+sweeps that started after that has finished and the pager has been checked once more: a marker this gateway claimed
+has raised `PAGE_LOST` by then (held for the day, W2), so no entry slips between the two, and one that went because
+the page was sent ends it with nothing lost. A hold that lasts 300 s (past every claim; markers that cannot be read)
+is paged URGENT as `PREDECESSOR_PAGE_UNCLAIMED`, so entries are never off in silence.
+It is not `PAGE_LOST` itself, which is written to disk and held by the owner's rules even after the page is
+delivered. Entries only: exits, stops, flattens and the fit-to-manage ping never read it
+(`test_a_restarted_gateway_takes_no_entry_until_it_has_claimed_and_raised_its_predecessor_s_page`,
+`test_the_predecessor_hold_never_holds_an_exit_a_stop_or_a_flatten`). Two pins keep the lease from opening the
+window too: its TTL is at least the 120 s claim delay, and nothing releases or shortens it, serve's stop included
+(`test_the_lease_outlives_a_predecessor_s_claim_delay`, `test_serve_never_releases_the_lease_on_stop`). With its role, a job's `Pager.close` also counts its own
+priority-5 pages still spooled and unsent as lost. The exit is the same 1 the spool count already gave, counted once
+(`test_a_job_s_lost_page_at_exit_exits_1_counted_once`), with one case stricter than 0.3.0: a page the job's last
+retry flush then sends was already counted at the close, so the job still exits 1
+(`test_a_job_page_spooled_at_close_counts_lost_even_if_the_last_flush_sends_it`).
 Lost data entitlement was listed as a disarm in plan section 4; since re-review E8 it is entries-off, by design: the
 entitlement probe can fail for reasons that pass (a market-data restart), and a disarm would end the session for the
 day. The named test is `test_e8_three_failed_entitlement_reads_turn_entries_off_and_a_good_read_turns_them_on`.
@@ -68,3 +188,40 @@ reason code, through the api); adopt or sell a position the gateway did not open
 
 **The gateway going silent:** the off-host healthchecks.io check pages within 2 minutes; the broker-side stops are
 the backstop; the manual fallback is the Alpaca app runbook (quantdesk-infra).
+
+**Fit to manage positions (B1, `jobs.fit_ping`, once a minute).** The check `qd-execution` reports more than being
+alive. Each tick the gateway works out, from memory and the latch files only (no broker call, no lease-store read),
+whether it is fit:
+
+- Watching is armed, or holding: a trade of ours holds a position, the last broker view has a position of any size
+  (one the OMS does not know, a delivered one), or reconcile has confirmed a position finding (`UNKNOWN_POSITION`,
+  `POSITION_SHORTFALL`, `SHORT_POSITION`). This is decided first, from memory, before any calendar or close-time code.
+- Not watching (disarmed and flat, e.g. a weekend): a success ping while the journal is healthy, else nothing, as
+  before. A quiet weekend never pages, even if the fit itself cannot be worked out.
+- Watching: fit when every condition below holds. The first that fails, in this fixed order, is the reason word:
+  `JOURNAL_FAILURE` (journal healthy), `LEASE_NOT_HELD` (the lease as last renewed), `BROKER_VIEW_STALE` (account
+  view at most 30 s old, `SNAPSHOT_MAX_AGE_S`, not the 10 s entry limit), `RECONCILE_MISMATCH` (a confirmed position
+  finding: placed right after the view because it is only known from a fresh view, and before everything else because
+  a position nobody accounts for matters at every hour), `BROKER_CLOCK_STALE` (a good broker clock read at most 90 s
+  ago, `_clock_fresh` as entries use it, unchanged here), `CALENDAR_NOT_COVERED`, `TRADE_STREAM_DOWN` (up, or down
+  for under 300 s, `STREAM_DOWN_PAGE_S`; a down time that reads as ahead of the clock is not fit),
+  `UNPROTECTED_LATCH` (the latch, or its file unreadable), `POSITION_UNPROTECTED` (every held position
+  `protected_at_broker`, or inside its 2-poll unprotected latch: counted fewer than 2 fresh polls with no stop working,
+  or left out by the latch while it is not open, its stop send was rate-limited, a flatten runs, an exit order works,
+  or its stop is held back for an exit until `exit_hold_until`), `ENTITLEMENT_LOST`, `PAGE_LOST` (in `entries_off`; on
+  this branch only the entry gate sets it, so the word goes out once an entry was refused for it; with
+  fix/page-lost-latch, #39, it is held and set at every poll), `PAGER_UNAVAILABLE` (no pager check wired, as
+  `runtime.build` leaves it when the pager cannot be built, or the code in `entries_off`, #39). A fit that cannot be
+  worked out is `FIT_UNREADABLE`.
+- Outside the regular session (proven: today's close has passed, at the close itself included, or a calendar whose
+  days can be trusted gives no session today or one not open yet; a day that cannot be told gets the full rule):
+  armed or holding needs only the journal, the lease, the broker view and reconcile. Entries are refused outside the
+  session (`MARKET_CLOSED`), and a day stop lapses at the close, so a weekend arming never pages. A position still
+  held after today's close is paged once a New York day as `OVERNIGHT_HOLD` at priority 4 (kept in memory: a restart
+  the same day pages it again), and never fails the check.
+- Fit and not failing: a success ping. Failing starts once 2 of the last 3 ticks were unfit (one unfit tick alone sends
+  nothing; a gateway that flaps fails), and sends `/fail` every tick with the tick's word, or the last word on a fit
+  tick, until 2 fit ticks in a row: then a success ping resolves the check. The body is the word only (core's client
+  sends it as `host execution <WORD>`). A gateway lock busy for over 5 s sends nothing that tick. A fault in the ping is
+  logged once per exception class (`fit_ping_failed`, the class name only) and never stops the publish.
+- The ping only reports. It never disarms, flattens, cancels, or changes a latch or `entries_off`.

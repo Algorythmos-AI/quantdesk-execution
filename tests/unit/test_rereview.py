@@ -12,9 +12,11 @@ import httpx
 import pytest
 from pydantic import SecretStr
 from quantdesk_core.config import Environment
+from quantdesk_core.safety import DisarmReason
 
+from doubles.adapter import verified_adapter
 from doubles.rig import OCC, Rig
-from quantdesk_execution.broker.alpaca import AlpacaBroker, order_body
+from quantdesk_execution.broker.alpaca import order_body
 from quantdesk_execution.broker.base import TransportError
 from quantdesk_execution.broker.budget import BudgetExhausted, RateBudget
 from quantdesk_execution.lease.lease import SAFETY_MARGIN_S
@@ -176,7 +178,7 @@ def test_bc_the_close_only_window_ends_10_s_before_the_row_can_be_taken(tmp_path
 def test_bc_the_lease_holder_cannot_be_set_from_the_environment() -> None:
     from quantdesk_execution.config import Settings
 
-    a = Settings.from_environ({"QD_HOLDER": "execution"})
+    a = Settings.from_environ({"QD_HOLDER": "execution", "QD_ACCOUNT_REF": "live-main"})
     assert a.holder != "execution" and "." in a.holder
 
 
@@ -294,7 +296,7 @@ def test_d5_reads_back_off_when_the_broker_is_unreachable_and_page_after_60_s() 
         calls.append(req.url.path)
         raise httpx.ConnectError("down")
 
-    b = AlpacaBroker(
+    b = verified_adapter(
         SecretStr("k"), SecretStr("s"), Environment.LIVE, transport=httpx.MockTransport(h), monotonic=lambda: t["now"]
     )
     for _ in range(60):  # one read a second for a minute
@@ -343,7 +345,9 @@ def test_g_e3_the_resolver_looks_up_at_most_5_legs_a_minute() -> None:
 
     now = dt.datetime(2026, 12, 1, 15, 0, tzinfo=dt.UTC)
     legs = {
-        f"c{i}": SimpleNamespace(cid=f"c{i}", unresolved=True, state=S.PENDING_UNRESOLVED, sent_at=now, lookups=0)
+        f"c{i}": SimpleNamespace(
+            cid=f"c{i}", kind="entry", unresolved=True, state=S.PENDING_UNRESOLVED, sent_at=now, lookups=0
+        )
         for i in range(8)
     }
     ob = SimpleNamespace(legs=legs, now=lambda: now)
@@ -433,7 +437,7 @@ def test_g_e18_a_disarm_is_written_to_its_own_file(tmp_path: Path) -> None:
 
     r = Rig(tmp_path)
     r.arm()
-    r.gw.disarm("LATCH")
+    r.gw.disarm(DisarmReason.LATCH)
     assert "LATCH" in json.loads((r.data / "disarms.json").read_text())["codes"]
 
 
@@ -508,7 +512,7 @@ def test_g_e23_the_internal_engine_never_trips_the_correlated_latch(tmp_path: Pa
 
 
 def test_g_e25_the_live_key_client_trusts_nothing_from_the_environment() -> None:
-    b = AlpacaBroker(
+    b = verified_adapter(
         SecretStr("k"), SecretStr("s"), Environment.LIVE, transport=httpx.MockTransport(lambda r: httpx.Response(200))
     )
     assert b._c._trust_env is False
@@ -535,7 +539,9 @@ def test_g_e26_lease_queries_carry_a_statement_timeout() -> None:
     assert any("statement_timeout" in x for x in seen)
 
 
-def test_pager_check_a_lost_page_turns_entries_off_and_a_good_check_turns_them_on(tmp_path: Path) -> None:
+def test_pager_check_a_lost_page_turns_entries_off_and_a_good_check_does_not_turn_them_on(tmp_path: Path) -> None:
+    """W2: before, the next clean check turned entries back on with no page delivered since. Now PAGE_LOST holds
+    for the rest of the New York day (test_page_lost_latch.py), and the session is not disarmed for it."""
     from quantdesk_core.alerts import PageLostError
 
     r = Rig(tmp_path)
@@ -552,7 +558,8 @@ def test_pager_check_a_lost_page_turns_entries_off_and_a_good_check_turns_them_o
     assert res.status == "refused" and res.codes[0] == "PAGE_LOST" and not r.gw.disarmed
     lost["on"] = False
     r.quotes.set("XYZ", "9.99", "10.01")
-    assert r.submit(r.intent(symbol="XYZ", limit=10.0, stop=9.5)).status == "accepted"
+    res = r.submit(r.intent(symbol="XYZ", limit=10.0, stop=9.5))
+    assert res.status == "refused" and res.codes[0] == "PAGE_LOST" and not r.gw.disarmed
 
 
 def test_bd_an_exit_racing_a_stop_fill_closes_the_trade_and_pages_no_shortfall(tmp_path: Path) -> None:

@@ -340,6 +340,8 @@ G1-G15) and of the re-review has at least one named test. Each named test was sh
 ## Review E14
 
 - `test_e14_the_0700_read_finds_the_previous_sessions_deliveries` (unit/test_review_fixes.py)
+- `test_e14_the_0700_read_after_a_friday_holiday_reads_every_date_since_the_previous_session` (unit/test_review_fixes.py)
+- `test_e14_the_0700_read_refuses_a_previous_session_too_far_back` (unit/test_review_fixes.py)
 - `test_e14_a_delivery_is_protected_and_closed_only_on_the_owners_request` (unit/test_review_fixes.py)
 
 ## Review E16
@@ -392,6 +394,12 @@ G1-G15) and of the re-review has at least one named test. Each named test was sh
 - `test_o1_an_option_entry_with_no_stop_is_refused_with_one_code` (unit/test_mutants_risk_guard.py)
 - `test_to_tick_refuses_a_direction_that_is_not_up_or_down` (unit/test_mutants_pure.py): a tick direction is "up" or "down"; anything else raises, so the check refuses
 
+
+## G-D5 (an option entry's stop, as sent, is below the bid it was judged on; ENTRY_STOP_AT_BID)
+
+- `test_g_d5_an_option_entry_whose_stop_is_at_or_above_the_bid_is_refused_and_nothing_is_sent` (unit/test_live_path_loopholes.py)
+- `test_g_d5_an_option_entry_stop_at_or_above_the_bid_is_refused` (unit/test_mutants_risk_guard.py)
+- `test_g_d5_a_bid_that_is_not_a_price_never_proves_the_stop_is_below_it` (unit/test_mutants_risk_guard.py)
 ## Review G10
 
 - `test_g10_every_trade_is_flat_by_the_close_minus_10_minutes` (unit/test_review_fixes.py)
@@ -778,7 +786,95 @@ unit/test_rereview.py unless noted; E4, E8, E13 and E14 also in unit/test_review
 
 ### Pager.check (core bf506f0)
 
-- `test_pager_check_a_lost_page_turns_entries_off_and_a_good_check_turns_them_on`
+- `test_pager_check_a_lost_page_turns_entries_off_and_a_good_check_does_not_turn_them_on`
+
+### W2, W3: a lost page holds for the New York day; no pager, no entries (plan-safety 2026-12-18, A3)
+
+- `test_page_lost_stays_until_the_next_new_york_day`
+- `test_page_lost_survives_a_gateway_restart`
+- `test_a_corrupt_page_lost_file_keeps_entries_off`
+- `test_no_pager_means_no_entries_and_exits_still_run`
+- `test_page_lost_never_blocks_an_exit`
+- `test_a_clock_set_back_keeps_the_loss`
+- `test_a_forward_clock_step_then_correction_holds_again`
+- `test_a_job_never_writes_page_lost_json`
+
+### A9: the 09:05 pager check; arming refuses PAGER_UNVERIFIED; a later passing check ends PAGE_LOST (plan-safety 2026-12-18)
+
+`tests/unit/test_pager_check.py`. Core v0.4.0 (db5e664); the lost-page double in `test_event_publish.py` is now core's
+real `Alerts` on a refusing mock wire (`test_o2_a_lost_page_still_turns_entries_off_when_another_page_was_fired_after_it`).
+
+- `test_pager_check_missing_stale_or_failed_refuses_PAGER_UNVERIFIED` (one case each: `missing`, `unreadable`,
+  `malformed_json`, `not_an_object`, `too_deep_to_parse`, `wrong_schema`, `no_ny_date`, `bad_ny_date`, `yesterday`,
+  `tomorrow`, `dated_tomorrow_stamped_now`, `ts_on_another_day`, `ts_without_offset`, `ts_ahead_of_the_clock`,
+  `channels_not_a_mapping`, `pushover_only`, `telegram_only`, `a_third_channel`, `pushover_not_configured`,
+  `telegram_not_configured`, `pushover_refused`, `telegram_refused`, `pushover_unreachable`, `telegram_unreachable`,
+  `accepted_spelled_otherwise`, `accepted_as_true`)
+- `test_pager_check_both_channels_accepted_today_arms`
+- `test_pager_check_taken_after_midnight_new_york_is_today_s_whatever_the_utc_date`
+- `test_pager_check_without_pushover_means_arming_is_never_possible`
+- `test_a_malformed_or_half_present_pushover_pair_keeps_telegram_and_refuses_arming` (R1)
+- `test_the_gateway_is_told_which_channels_its_own_pager_has`
+- `test_a_refused_arming_passes_once_the_09_05_check_passes`
+- `test_a_later_failed_check_overrides_an_earlier_pass_the_same_day`
+- `test_pager_unverified_is_in_the_one_refusal_list_for_09_20_and_arming`
+- `test_pager_unverified_never_turns_entries_off_or_blocks_an_exit`
+- `test_pager_unverified_is_not_a_fit_word`
+- `test_pager_check_writes_one_verdict_per_channel_and_spools_nothing`
+- `test_pager_check_a_channel_that_did_not_accept_exits_3`
+- `test_pager_check_without_pushover_writes_not_configured`
+- `test_pager_check_a_probe_that_raises_or_answers_nonsense_is_unreachable`
+- `test_pager_check_that_cannot_write_its_verdict_fails_and_leaves_no_pass`
+- `test_a_pager_check_killed_while_probing_leaves_no_earlier_pass`
+- `test_a_pager_check_that_cannot_remove_the_old_verdict_exits_1_without_probing`
+- `test_a_pager_check_that_cannot_remove_the_old_pass_overwrites_it_with_a_failing_verdict`
+- `test_durable_remove_removes_a_file_and_passes_when_it_is_already_gone`
+- `test_pager_check_command_builds_no_gateway_and_no_pager`
+- `test_page_lost_clears_on_a_passing_pager_check_taken_after_the_loss`
+- `test_a_pager_check_from_before_the_loss_never_clears_it`
+- `test_a_failed_check_after_the_loss_never_clears_it_and_a_later_failure_brings_it_back`
+- `test_a_check_stamped_ahead_of_the_clock_never_clears_page_lost`
+- `test_a_loss_without_a_readable_time_is_never_cleared_by_a_check`
+- `test_a_loss_held_in_memory_only_is_never_cleared_by_a_check`
+- `test_a_second_loss_after_a_clearing_check_holds_again`
+- `test_a_job_pager_never_claims_the_gateway_s_lost_page_marker`
+- `test_a_job_delivers_its_pages_before_it_exits`
+- `test_a_job_whose_priority_5_page_is_lost_exits_failed`
+- `test_a_job_whose_page_is_only_spooled_exits_failed`
+- `test_page_lost_clears_by_check_on_a_sub_second_clock`
+- `test_a_second_loss_that_could_not_be_written_is_not_ended_by_a_check_between`
+- `test_a_check_stamped_ahead_of_the_gateway_clock_never_ends_a_loss`
+
+### A9: core v0.3.1 and later; the gateway and its jobs page under their own roles
+
+`tests/unit/test_core_roles.py`. Core v0.4.0 (db5e664) records in a priority-5 page's 60 s marker the role (`owner`)
+and the `Alerts` instance that raised it: that instance claims it at 60 s, any other only at 120 s (leaving a
+tombstone the raising instance collects), and with a role `Pager.close` counts the instance's own spooled, unsent
+priority-5 pages as lost. Roles: the serving gateway `exec-gateway` (`/data/alerts`), every job `exec-jobs`
+(`/data/alerts-jobs`), and the 09:05 pager check `exec-jobs` on `/data/alerts` (it only probes). Real core `Alerts`
+and `Pager` on a tmp root, a failing mock wire and a clock the test moves; the sites are reached through
+`runtime.build` and the `pager-check` command.
+
+- `test_every_alerts_the_execution_builds_names_its_role`
+- `test_no_alerts_in_src_is_built_without_a_role`
+- `test_the_gateway_raises_its_own_lost_priority_5_page_at_60_s`
+- `test_a_restarted_gateway_raises_its_predecessor_s_lost_page_at_120_s` (the role's accepted cost)
+- `test_a_restarted_gateway_takes_no_entry_until_it_has_claimed_and_raised_its_predecessor_s_page`
+- `test_the_hold_ends_once_the_predecessor_s_page_is_delivered`
+- `test_the_predecessor_hold_counts_only_other_instances_markers`
+- `test_the_predecessor_hold_never_holds_an_exit_a_stop_or_a_flatten`
+- `test_a_fault_reading_the_markers_holds_entries`
+- `test_a_gateway_takes_no_entry_before_its_first_full_sweep_even_with_no_marker_left`
+- `test_the_hold_ends_only_after_a_sweep_that_began_once_the_marker_went_and_hears_its_claim_first`
+- `test_a_hold_that_outlasts_every_claim_is_paged_urgent`
+- `test_pages_counts_the_real_pager_s_finished_sweeps`
+- `test_runtime_build_wires_the_predecessor_hold_into_the_gateway`
+- `test_the_lease_outlives_a_predecessor_s_claim_delay`
+- `test_serve_never_releases_the_lease_on_stop`
+- `test_a_job_s_lost_page_at_exit_exits_1_counted_once` (one case each: `refused`, `spooled`)
+- `test_a_job_page_spooled_at_close_counts_lost_even_if_the_last_flush_sends_it` (stricter than 0.3.0)
+- `test_the_core_pin_is_the_same_everywhere`
+- `test_the_pin_scan_skips_a_local_mutants_folder`
 
 ## Live-path loopholes (review of 2026-12-06, PR #8)
 
@@ -813,6 +909,19 @@ unit/test_rereview.py unless noted; E4, E8, E13 and E14 also in unit/test_review
 
 - `test_f4_a_re_post_of_a_rejected_entry_is_counted_once` (unit/test_live_path_loopholes.py)
 - `test_f4_broker_rejected_entry_is_coded_counted_and_paged_once_per_class` (unit/test_live_path_loopholes.py)
+
+### W1, W6: the 09:20 check reads the lease's liveness; one refusal list (plan-safety 2026-12-18, A4)
+
+- `test_arm_window_check_passes_with_a_live_gateway_holding_the_lease`
+- `test_arm_window_check_refuses_when_the_lease_is_expired`
+- `test_arm_window_check_refuses_when_serves_health_is_stale_or_down`
+- `test_arm_window_check_refuses_when_lease_token_disagrees_with_journal`
+- `test_arm_window_check_reports_serves_own_reconcile_and_calendar_checks`
+- `test_a_new_fencing_token_is_journalled_again_and_a_job_never_journals`
+- `test_arm_window_check_refuses_when_health_comes_from_a_process_without_the_lease`
+- `test_a_lease_record_is_written_only_when_the_lease_was_just_granted`
+- `test_a_failed_lease_record_never_runs_before_the_protective_work`
+- `test_one_refusal_list_for_09_20_and_arming`
 
 ### F5 (account facts: multiplier, shorting, options level; ACCOUNT_FACTS_MISMATCH)
 
@@ -1251,6 +1360,80 @@ in the `lease-db` CI job against Postgres 16 set up by quantdesk-infra's `compos
 - `test_f14_control_without_the_search_path_the_lease_cannot_be_set_up`
 - `test_f14_a_second_gateway_is_fenced_and_takes_over_only_once_the_first_is_gone_and_its_lease_ran_out`
 
+## H4: the daily report's inputs (design 19.0, D-032 PR 7b; unit/test_h4_report_inputs.py; red/green item H4R)
+
+- `test_h4_protected_events_written`
+- `test_h4_protection_events_are_contract_documents_and_not_legs`
+- `test_h4_a_trade_remembers_it_was_protected_across_a_restart`
+- `test_h4_evidence_that_cannot_be_written_never_stops_protection`
+- `test_h4_eod_result_written_every_run`
+- `test_h4_eod_result_on_a_mismatch`
+- `test_h4_eod_result_when_the_broker_cannot_be_read`
+- `test_h4_eod_result_written_when_the_run_raises`
+- `test_h4_eod_orphans_unreadable_is_null_never_zero`
+- `test_h4_eod_counts_open_orders_the_journal_does_not_hold`
+- `test_h4_eod_result_unwritten_is_paged_and_fails_an_ok_run`
+- `test_h4_page_ledger_line_per_page`
+- `test_h4_page_ledger_records_a_loss_and_no_pager`
+- `test_h4_page_ledger_that_cannot_be_written_never_stops_a_page`
+- `test_h4_page_ledger_carries_no_symbol_price_or_number`
+- `test_h4_eod_an_oto_leg_is_known_by_its_group_or_as_a_trades_stop`
+- `test_h4_a_refusal_journals_and_replays_every_code`
+- `test_h4_a_legacy_refusal_row_replays_as_its_one_code`
+- `test_h4_order_event_keeps_reason_code_the_first_of_reason_codes`
+- `test_h4_a_fill_row_carries_the_brokers_filled_at`
+- `test_h4_an_end_row_carries_the_brokers_order`
+- `test_h4_every_leg_kind_is_told_apart_by_its_client_order_id`
+- `test_h4_a_broker_made_stop_leg_fill_is_journaled_under_its_trade`
+- `test_h4_our_own_stops_fill_is_journaled_once_by_its_leg`
+- `test_h4_only_this_trades_broker_made_stop_is_journaled_as_its_child`
+- `test_h4_a_stop_that_fills_before_a_poll_sees_it_resting_is_protected_first`
+- `test_h4_an_unknown_disarm_reason_is_journaled_and_read_back_as_a_fault`
+- `test_h4_a_journaled_disarm_reason_core_does_not_know_replays_as_a_fault`
+
+## D032: the account is verified before any send (QD-DEC-0005, D-032; unit/test_d032_account_gate.py)
+
+- `test_b1_send_refused_until_verified`
+- `test_b1_first_good_read_verifies_and_then_sends_go_out`
+- `test_d032_startup_mismatch_refuses_every_send_and_is_never_undone`
+- `test_d032_startup_unreadable_starts_unverified`
+- `test_b1_verified_flag_is_per_process`
+- `test_b1_only_the_adapter_sets_the_verified_flag`
+- `test_d032_unverified_gateway_takes_no_entry_refuses_arming_and_pages`
+- `test_d032_unverified_refuses_every_send`
+- `test_d032_a_refused_account_read_is_no_view_not_a_failed_poll`
+- `test_d032_serve_refuses_to_start_on_a_refused_account`
+- `test_d032_serve_starts_unverified_and_exits_when_a_poll_finds_another_account`
+- `test_d032_serve_with_a_verified_account_runs`
+- `test_b1_expiry_sweep_verifies_first`
+- `test_b1_expiry_sweep_runs_once_verified`
+- `test_d032_the_sweeps_budget_counts_the_account_check`
+- `test_d032_an_exit_refused_while_unverified_goes_out_on_a_re_post`
+- `test_d032_old_journal_ref_refused`
+- `test_d032_account_ref_required`
+- `test_b3_f5_trading_level_equals_the_limit_and_approved_level_is_at_least_it`
+- `test_b3_an_account_trading_above_level_2_cannot_arm`
+- `test_b3_an_account_approved_at_3_and_trading_at_2_arms`
+- `test_d032_no_paper_word_in_src_but_provenance`
+
+## D032: the environment is the owner's policy's (QD-DEC-0005, D-032; unit/test_d032_env.py)
+
+- `test_d032_paper_policy_builds_paper_host_and_reads_paper_keys`
+- `test_d032_live_policy_unchanged_hosts`
+- `test_d032_env_comes_from_policy_only`
+- `test_d032_account_ref_required_and_equal_to_policy`
+- `test_d032_absent_or_two_key_pairs_refuse_to_start`
+- `test_d032_arming_env_must_equal_the_policys`
+- `test_d032_a_live_policy_refuses_a_paper_arming_record`
+- `test_d032_snapshot_carries_env`
+- `test_d032_the_paper_word_survives_cores_page_scrubber`
+- `test_d032_page_prefix_paper_only`
+- `test_d032_env_isolation`
+- `test_d032_startup_account_check_is_the_policys`
+- `test_m1_a_string_env_is_refused_and_the_paper_env_builds_its_own_host`
+- `test_d032_f5_not_relaxed_on_paper`
+- `test_d032_a_malformed_policy_refuses_to_start`
+
 ## Owned elsewhere
 
 - #723 (scoped, time-checked ingest): quantdesk-api.
@@ -1267,3 +1450,96 @@ in the `lease-db` CI job against Postgres 16 set up by quantdesk-infra's `compos
 - `test_x3_a_stop_whose_cancel_was_asked_is_still_working` (unit/test_execution_stops.py)
 - `test_x5_a_corrupt_slip_record_pages_and_disarms_and_the_trade_is_judged_again` (unit/test_execution_stops.py)
 - `test_x5_trades_closed_on_an_earlier_day_are_not_judged` (unit/test_execution_stops.py)
+
+## A: audit of 2026-12-17 (unit/test_audit_a_items.py)
+- `test_a1_kill_3_still_sells_a_blocked_trade_once_the_broker_takes_sells`
+- `test_a1_a_blocked_trade_under_kill_3_sends_one_collared_limit_an_interval_never_a_market`
+- `test_a1_a_blocked_trade_sends_nothing_after_the_close_and_its_stop_rests`
+- `test_a1_a_blocked_try_that_stops_short_of_the_sell_still_waits_its_interval`
+- `test_a1_a_sell_the_broker_takes_resets_the_refusal_count`
+- `test_a2_a_lost_stop_send_is_settled_and_the_stop_rests_well_inside_60_s`
+- `test_a2_absent_legs_watched_for_late_fills_never_hold_a_lost_stop_past_60_s`
+- `test_a2_a_stop_the_broker_reports_after_absent_is_the_trades_stop_and_kill_3_sells_through_it`
+- `test_a2_a_stop_whose_lookups_answer_429_is_looked_up_no_faster_than_the_cap`
+- `test_a2_an_entry_leg_keeps_the_120_s_window`
+- `test_a4_an_absent_stop_is_not_working_and_the_unprotected_latch_trips`
+
+## B1: fit to manage positions (unit/test_fit_ping.py)
+- `test_armed_gateway_with_a_stale_broker_view_sends_fail_within_two_ticks`
+- `test_disarmed_flat_gateway_on_a_weekend_never_fails`
+- `test_holding_but_disarmed_still_watched`
+- `test_one_bad_tick_does_not_fail`
+- `test_a_flapping_gateway_fails`
+- `test_failing_clears_only_after_two_fit_ticks`
+- `test_not_watching_starts_the_count_again`
+- `test_the_ping_never_changes_trading_state`
+- `test_fit_again_sends_success`
+- `test_overnight_hold_does_not_fail`
+- `test_after_the_close_armed_or_holding_needs_only_the_journal_lease_and_view`
+- `test_a_disarmed_holder_whose_calendar_is_lost_in_session_gets_the_full_rule`
+- `test_a_disarmed_holder_before_the_open_needs_the_journal_lease_and_view_only`
+- `test_a_position_inside_its_two_poll_latch_is_fit`
+- `test_fit_condition_fails_with_its_word` (one case per reason word)
+- `test_fit_broker_view_age_edge`, `test_fit_broker_clock_age_edge`, `test_fit_trade_stream_down_edge`
+- `test_a_stream_down_since_a_time_ahead_of_the_clock_is_not_fit`
+- `test_off_hours_edges`
+- `test_the_reason_words_come_in_their_fixed_order`
+- `test_fit_fail_goes_out_as_fail_with_the_word_only`
+- `test_fit_tick_still_publishes_and_logs_a_fault_once_per_class`
+- `test_fit_lock_wait_is_five_seconds`
+- `test_fit_with_the_lock_busy_sends_nothing`
+- `test_no_pager_at_all_fails_with_pager_unavailable`
+- `test_a_gateway_built_without_a_pager_fails_with_pager_unavailable`
+- `test_a_broker_position_the_oms_does_not_know_is_watched`
+- `test_a_delivered_position_is_watched`
+- `test_a_flat_disarmed_gateway_never_fails_even_if_the_calendar_code_raises`
+- `test_a_latch_exemption_holds_only_while_its_condition_does` (one case per exemption)
+- `test_a_stop_held_back_for_an_exit_is_exempt_only_until_its_time`
+
+## CS: no arming on a calendar not fetched today (unit/test_calendar_stale.py)
+
+`CALENDAR_STALE` at arming and at 09:20 only; P-CAL 4 unchanged for an armed session (docs/kill-states.md).
+
+- `test_calstale_an_arming_on_a_calendar_not_fetched_today_is_refused`
+- `test_calstale_a_gateway_that_never_fetched_a_calendar_cannot_be_armed`
+- `test_calstale_a_restarted_gateway_fetches_before_its_arming_is_restored`
+- `test_calstale_a_failed_refetch_after_arming_never_disarms_or_holds_entries_exits_or_the_fit_ping`
+- `test_calstale_health_reports_the_calendar_fresh_only_when_fetched_today`
+- `test_calstale_the_0920_check_refuses_when_serve_holds_a_calendar_not_fetched_today`
+- `test_calstale_the_0920_check_refuses_when_serves_health_lacks_the_check`
+- `test_calstale_the_0920_check_refuses_when_its_own_calendar_read_fails`
+
+## LU: an unreadable latch is a fault, not a loss (unit/test_latch_unreadable.py)
+
+Still fail-closed. `LATCH_UNREADABLE` replaces the loss code, and it stands beside `DISARMED_LATCH` until the next
+arming. See docs/runbooks/arming-refusals.md.
+
+- `test_an_unreadable_latch_file_refuses_entries_as_a_fault_never_as_a_loss` (day, week, correlated, stop_slippage, engine)
+- `test_an_unreadable_latch_folder_refuses_entries_as_a_fault`
+- `test_after_an_unreadable_latch_disarm_every_refusal_says_so_until_the_owner_arms_again`
+- `test_a_loss_latch_disarm_carries_disarmed_latch_alone`
+- `test_a_loss_latch_and_an_unreadable_one_at_once_disarm_as_a_loss_and_page_the_fault`
+- `test_a_disarm_whose_fault_mark_cannot_be_read_back_counts_as_a_fault` (corrupt, missing, another arming's)
+- `test_a_loss_disarm_whose_mark_reads_back_stays_a_loss_after_a_restart`
+
+## R37: option orders say open or close (unit/test_position_intent.py)
+
+Release #37's condition. Every option sell (protective stop, exit, flatten, last-resort market sell) goes out with
+Alpaca's `position_intent` `sell_to_close`, every option buy with `buy_to_open`; stock orders carry none.
+
+- `test_r37_every_option_sell_goes_out_as_sell_to_close` (one case each: `stop`, `stop_limit`, `collared_limit`, `market`)
+- `test_r37_an_option_buy_goes_out_as_buy_to_open`
+- `test_r37_a_stock_order_carries_no_position_intent`
+- `test_r37_the_gateway_s_option_entry_stop_and_flatten_all_say_open_or_close`
+- `test_r37_a_protective_stop_refused_over_its_intent_is_paged_urgent_and_the_contract_closed`
+- `test_r37_exit_sells_refused_over_their_intent_are_journaled_paged_urgent_and_the_stop_kept`
+- `test_r37_every_option_sell_refused_leaves_a_bare_position_paged_urgent_twice`
+- `test_r37_every_sent_record_journals_the_intent_the_broker_was_sent`
+
+## Job timeouts (unit/test_job_timeouts.py)
+
+A job's `timeout_s` leaves room for what it must do last: expiry-sweep keeps a budget (its timeout less the reserve for
+the page, the close and the start), so DNE_SWEEP_FAILED always goes out before it is killed.
+
+- `test_expiry_sweep_budgets_against_the_timeout_jobs_yaml_gives_it`
+- `test_expiry_sweep_pages_before_its_timeout_however_many_contracts_expire` (12 and 60 contracts, the broker hung)

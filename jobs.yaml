@@ -3,6 +3,14 @@
 # New York time (no zone suffix: infra always reads them in America/New_York). Exit codes: 0 ok, 3 refused (pages),
 # 1 failed (pages).
 jobs:
+  - name: pager-check
+    calendar: "Mon..Fri 09:05"
+    project: execution
+    service: job
+    args: ["pager-check"]
+    timeout_s: 120
+    memory_max: 256M
+    description: "One quiet test per paging channel; arming needs both accepted today (PAGER_UNVERIFIED)"
   - name: arm-window-check
     calendar: "Mon..Fri 09:20"
     project: execution
@@ -12,11 +20,11 @@ jobs:
     memory_max: 256M
     description: "Would an arming be accepted now: journal chain, reconcile block, lease, contracts, calendar"
   - name: expiry-sweep
-    calendar: "Mon..Fri 11:55,14:55"
+    calendar: "Mon..Fri 11,14:55"
     project: execution
     service: job
     args: ["expiry-sweep"]
-    timeout_s: 120
+    timeout_s: 600
     memory_max: 256M
     description: "Expiry day backstop: do-not-exercise on any option still held that expires today (H8)"
   - name: eod-reconcile
