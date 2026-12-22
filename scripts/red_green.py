@@ -3890,6 +3890,36 @@ BREAKS += [
         ("    if direction not in _ROUNDING:", "    if False:"),
         ("rounding=_ROUNDING[direction]", "rounding=_ROUNDING.get(direction, ROUND_FLOOR)"),
     ),
+    b(
+        "G-D5",
+        f"{L}::test_g_d5_an_option_entry_whose_stop_is_at_or_above_the_bid_is_refused_and_nothing_is_sent",
+        "risk/guard.py",
+        "an option stop at or above the bid passes",
+        (
+            '            codes.append("ENTRY_STOP_AT_BID")  # G-D5: a stop that would trigger as soon as the entry fills',
+            "            pass",
+        ),
+    ),
+    b(
+        "G-D5",
+        "unit/test_mutants_risk_guard.py::test_g_d5_an_option_entry_stop_at_or_above_the_bid_is_refused",
+        "risk/guard.py",
+        "the stop and the bid are compared as asked, not as sent",
+        (
+            '        return bid > 0 and to_tick(stop, AssetClass.OPTION, "up") < bid',
+            "        return bid > 0 and stop < bid",
+        ),
+    ),
+    b(
+        "G-D5",
+        "unit/test_mutants_risk_guard.py::test_g_d5_a_bid_that_is_not_a_price_never_proves_the_stop_is_below_it",
+        "risk/guard.py",
+        "a bid of zero or less proves the stop below it",
+        (
+            '        return bid > 0 and to_tick(stop, AssetClass.OPTION, "up") < bid',
+            '        return bid <= 0 or to_tick(stop, AssetClass.OPTION, "up") < bid',
+        ),
+    ),
 ]
 
 

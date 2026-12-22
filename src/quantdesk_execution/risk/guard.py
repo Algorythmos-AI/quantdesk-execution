@@ -152,6 +152,8 @@ def entry(ask: EntryAsk, ctx: EntryContext, lim: Limits) -> Decision:
     elif ask.option:
         if not option_stop_below_entry(ask.stop_price, ask.limit_price):
             codes.append("ENTRY_STOP_NOT_BELOW")  # O1
+        elif ctx.quote is not None and ctx.quote.bid > 0 and not option_stop_below_bid(ask.stop_price, ctx.quote.bid):
+            codes.append("ENTRY_STOP_AT_BID")  # G-D5: a stop that would trigger as soon as the entry fills
         if ask.stop_limit_price is not None and not option_stop_limit_fills(ask.stop_limit_price, ask.stop_price):
             codes.append("ENTRY_STOP_LIMIT_ABOVE_STOP")  # O1
     s = ctx.session
@@ -209,6 +211,16 @@ def option_stop_below_entry(stop: Decimal, limit: Decimal) -> bool:
     nothing, so the answer is no."""
     try:
         return to_tick(stop, AssetClass.OPTION, "up") < to_tick(limit, AssetClass.OPTION, "down")
+    except ValueError:
+        return False
+
+
+def option_stop_below_bid(stop: Decimal, bid: Decimal) -> bool:
+    """G-D5: a long option's protective sell stop rests below the bid the entry was judged on, as the stop is sent:
+    rounded up to the grid (broker/ticks.py). A stop at or above the bid would trigger as soon as the entry fills. A
+    bid that is not a positive price proves nothing, so the answer is no (the quote checks refuse such a quote)."""
+    try:
+        return bid > 0 and to_tick(stop, AssetClass.OPTION, "up") < bid
     except ValueError:
         return False
 

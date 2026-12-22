@@ -394,6 +394,12 @@ G1-G15) and of the re-review has at least one named test. Each named test was sh
 - `test_o1_an_option_entry_with_no_stop_is_refused_with_one_code` (unit/test_mutants_risk_guard.py)
 - `test_to_tick_refuses_a_direction_that_is_not_up_or_down` (unit/test_mutants_pure.py): a tick direction is "up" or "down"; anything else raises, so the check refuses
 
+
+## G-D5 (an option entry's stop, as sent, is below the bid it was judged on; ENTRY_STOP_AT_BID)
+
+- `test_g_d5_an_option_entry_whose_stop_is_at_or_above_the_bid_is_refused_and_nothing_is_sent` (unit/test_live_path_loopholes.py)
+- `test_g_d5_an_option_entry_stop_at_or_above_the_bid_is_refused` (unit/test_mutants_risk_guard.py)
+- `test_g_d5_a_bid_that_is_not_a_price_never_proves_the_stop_is_below_it` (unit/test_mutants_risk_guard.py)
 ## Review G10
 
 - `test_g10_every_trade_is_flat_by_the_close_minus_10_minutes` (unit/test_review_fixes.py)

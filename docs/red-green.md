@@ -447,6 +447,9 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | O1 | `test_o1_an_option_entry_stop_limit_above_its_stop_or_not_a_price_is_refused` | a stop limit at its stop is refused (`risk/guard.py`) | yes | yes |
 | O1 | `test_o1_a_stop_limit_is_measured_only_with_a_stop_and_only_for_an_option` | a stock entry's stop limit is measured on the option grid (`risk/guard.py`) | yes | yes |
 | O1 | `test_to_tick_refuses_a_direction_that_is_not_up_or_down` | an unknown direction rounds down (`broker/ticks.py`) | yes | yes |
+| G-D5 | `test_g_d5_an_option_entry_whose_stop_is_at_or_above_the_bid_is_refused_and_nothing_is_sent` | an option stop at or above the bid passes (`risk/guard.py`) | yes | yes |
+| G-D5 | `test_g_d5_an_option_entry_stop_at_or_above_the_bid_is_refused` | the stop and the bid are compared as asked, not as sent (`risk/guard.py`) | yes | yes |
+| G-D5 | `test_g_d5_a_bid_that_is_not_a_price_never_proves_the_stop_is_below_it` | a bid of zero or less proves the stop below it (`risk/guard.py`) | yes | yes |
 | Mutation | `test_the_increment_changes_exactly_at_three_dollars_for_options_and_one_dollar_for_stocks` | `return NICKEL if price < THREE else DIME` -> `return NICKEL if price <= THREE else DIME` (`broker/ticks.py`) | yes | yes |
 | Mutation | `test_to_tick_refuses_anything_but_a_positive_finite_decimal_with_one_message` | `if not isinstance(price, Decimal) or not price.is_finite() or price <= 0:` -> `if not isinstance(price, De...` (`broker/ticks.py`) | yes | yes |
 | Mutation | `test_to_tick_never_returns_zero_and_rounds_in_the_named_direction` | `if q <= 0:` -> `if q < 0:` (`broker/ticks.py`) | yes | yes |
