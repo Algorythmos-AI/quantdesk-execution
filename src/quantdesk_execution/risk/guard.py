@@ -152,6 +152,8 @@ def entry(ask: EntryAsk, ctx: EntryContext, lim: Limits) -> Decision:
     elif ask.option:
         if not option_stop_below_entry(ask.stop_price, ask.limit_price):
             codes.append("ENTRY_STOP_NOT_BELOW")  # O1
+        elif ctx.quote is not None and ctx.quote.bid > 0 and not option_stop_below_bid(ask.stop_price, ctx.quote.bid):
+            codes.append("ENTRY_STOP_AT_BID")  # G-D5: a stop that would trigger as soon as the entry fills
         if ask.stop_limit_price is not None and not option_stop_limit_fills(ask.stop_limit_price, ask.stop_price):
             codes.append("ENTRY_STOP_LIMIT_ABOVE_STOP")  # O1
     s = ctx.session
@@ -213,6 +215,16 @@ def option_stop_below_entry(stop: Decimal, limit: Decimal) -> bool:
         return False
 
 
+def option_stop_below_bid(stop: Decimal, bid: Decimal) -> bool:
+    """G-D5: a long option's protective sell stop rests below the bid the entry was judged on, as the stop is sent:
+    rounded up to the grid (broker/ticks.py). A stop at or above the bid would trigger as soon as the entry fills. A
+    bid that is not a positive price proves nothing, so the answer is no (the quote checks refuse such a quote)."""
+    try:
+        return bid > 0 and to_tick(stop, AssetClass.OPTION, "up") < bid
+    except ValueError:
+        return False
+
+
 def option_stop_limit_fills(stop_limit: Decimal, stop: Decimal) -> bool:
     """O1: a protective stop-limit sell can fill when it triggers only if its limit is at or below its stop, as both
     are sent: the limit on the grid rounded down and the stop rounded up (protect/orders.py). A stop limit or a stop
@@ -224,13 +236,21 @@ def option_stop_limit_fills(stop_limit: Decimal, stop: Decimal) -> bool:
 
 
 def account_fact_codes(acct: Account, lim: Limits) -> list[str]:
-    """F5: the account is 1x, cannot short, and may buy calls and puts (options level >= 2). A fact the broker did
-    not send (None) is a mismatch: the check fails closed. Run at arming and on every entry's fresh account read."""
-    levels = (acct.options_approved_level, acct.options_trading_level)
+    """F5: the account is 1x, cannot short, and trades options at exactly the planned level (2: long calls and puts;
+    QD-DEC-0005, the same on every account). The trading level must equal it and the approved level must be at least
+    it (the owner's decision of 21 Dec 2026): the broker may approve an account above 2 and no setting lowers the
+    approval, while the account's `max_options_trading_level` setting lowers the trading level, and the trading level
+    is the one the broker enforces on every order, so an order above level 2 is still refused there.
+    A fact the broker did not send (None) is a mismatch: the check fails closed. Run at arming and on every entry's
+    fresh account read."""
+    approved, trading = acct.options_approved_level, acct.options_trading_level
     ok = (
         acct.multiplier == lim.account_multiplier
         and acct.shorting_enabled is lim.account_shorting_enabled
-        and all(x is not None and x >= lim.account_min_options_level for x in levels)
+        and trading is not None
+        and trading == lim.account_options_level
+        and approved is not None
+        and approved >= lim.account_options_level
     )
     return [] if ok else ["ACCOUNT_FACTS_MISMATCH"]
 

@@ -69,7 +69,7 @@ openings, 14:45 flat on contracts expiring today).
 
 - [ ] The go-live checklist (quantdesk-infra `docs/runbooks/go-live-checklist.md`) is complete, apart from "first stop
       seen resting at the broker", which this canary provides.
-- [ ] Options Level 2 is confirmed on the live account.
+- [ ] Options trading level 2 is confirmed on the live account (approved level 2 or more).
 - [ ] **`position_intent` precondition (R37), before any arming.** This execution sends every option sell, the
       protective stop included, with `position_intent` `sell_to_close` (docs/alpaca-facts.md fact 22). Stage 1 of
       P4 experiment 1 (the owner's own runbook for it), read from its `summary.json`, must show both: its protective
@@ -128,7 +128,9 @@ options level: those are checked by the arming itself (`ACCOUNT_FACTS_MISMATCH`,
   Alpaca support; do not arm.
 - `options_buying_power` below the step-2 budget: the clone's entry will be refused `SIZE_ZERO`.
 - the arming is refused `ACCOUNT_FACTS_MISMATCH` (also in the 09:20 `arm-window-check`) unless the account is
-  `multiplier` "1", `shorting_enabled` false and options level 2 or more (F5). Fix it in the broker's app; do not arm.
+  `multiplier` "1", `shorting_enabled` false, options trading level exactly 2 and options approved level 2 or more
+  (F5; the approved level may be higher, as on an account approved at 3, because the broker enforces the trading
+  level on every order). Lower the trading level in the broker's app (`max_options_trading_level`); do not arm.
 - equity below `last_maintenance_margin`: every entry is refused `MARGIN_DEFICIT` all day (a conservative rule,
   unverified). Do not arm.
 - Run it once more while the entry is working (step 3) and compare `buying_power` / `options_buying_power`: it shows

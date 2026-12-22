@@ -1,14 +1,18 @@
 # Ported from trading-lab-research@96b66c09 src/wt/brokers/alpaca_paper.py (+ alpaca_options_paper.py, alpaca_read.py); changes: one LIVE adapter for stocks and options, host from core, no redirects, bounded reads, sends once.
-"""The Alpaca Trading API, live. The only broker adapter that ships.
+"""The Alpaca Trading API. The only broker adapter that ships.
 
-  * The host comes from `quantdesk_core.config.base_url_for(Environment.LIVE)`. This package holds no broker host of
-    its own and no other environment exists (audit M1).
+  * The host comes from `quantdesk_core.config.base_url_for(env)`, for the environment the owner's account policy
+    names (D-032). This package holds no broker host of its own (audit M1) and never compares the env.
   * Redirects are refused (`follow_redirects=False`): a redirect would carry the key headers to another host (M6). A
     3xx on a send is an unknown outcome, resolved by id like a timeout.
   * Reads are retried a bounded number of times on a transport error, a 5xx or a 429. A send is tried exactly once.
   * Statuses are kept as given (M2). Prices go out on the broker's tick grid (M3). Lists are paged to the end (M3).
   * Positions carry the broker's `qty_available`; exits are sized from it.
   * The PDT fields are never read: the rule is retired and the fields are gone from the account object (M5).
+  * Nothing is sent until this instance has read the account and the owner's policy finds no fault with its number
+    (QD-DEC-0005): `_send` refuses with `AccountUnverified` before the budget and before any request. The first read
+    of `/v2/account` (at start, or a poll's) decides it; a number the policy refuses is kept (`account_refused`) and
+    nothing is ever sent by this instance.
 
 The key pair is held as `SecretStr` and only ever placed in the two request headers.
 """
@@ -32,6 +36,8 @@ from quantdesk_execution.broker.base import (
     CALL_CONNECT_S,
     CALL_READ_S,
     RELAY_PATHS,
+    AccountUnverified,
+    BrokerError,
     BrokerRejected,
     DuplicateOrder,
     RateLimited,
@@ -58,6 +64,9 @@ BACKOFF_MAX_S: Final = 60.0
 PAGE: Final = 500
 ACTIVITY_PAGE: Final = 100
 MAX_PAGES: Final = 200  # a runaway pager is a broker fault, not a reason to loop for ever
+# QD-DEC-0005: the start's account check, at most this many reads this far apart (about 30 s in all)
+VERIFY_TRIES: Final = 3
+VERIFY_WAIT_S: Final = 15.0
 
 
 def _dec(x: object) -> Decimal | None:
@@ -203,10 +212,18 @@ class AlpacaBroker:
         transport: httpx.BaseTransport | None = None,
         sleep: Callable[[float], None] = time.sleep,
         proxy: str | None = None,
+        account_check: Callable[[str], list[str]],
         budget: RateBudget | None = None,
         monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
-        self.base = base_url_for(env, Host.TRADING)  # raises ConfigError for anything but Environment.LIVE
+        """`account_check` is the owner's policy for this gateway's account ref: the codes it refuses an account
+        number with (`AccountPolicy.violations`), none for the policy's one account. Required: an adapter that cannot
+        check its account sends nothing."""
+        self._account_check = account_check
+        self._verified = False
+        self.account_refused: tuple[str, ...] = ()  # the policy's codes for the account this key opened
+        self.base = base_url_for(env, Host.TRADING)  # raises ConfigError for anything that is not an Environment
+        self.env = env  # D-032: the policy's; the trade stream is built for the same one
         self._sleep = sleep
         self.budget = budget or RateBudget(monotonic=monotonic)
         self._mono = monotonic
@@ -295,6 +312,36 @@ class AlpacaBroker:
         self._next_try.pop(ep, None)
         self._down_since.pop(ep, None)
 
+    # ---- the account check (QD-DEC-0005) ---------------------------------------------------------------------------
+    @property
+    def account_verified(self) -> bool:
+        """This instance read the account and the policy found nothing wrong with its number. Never inherited: a new
+        process, and each job, starts unverified."""
+        return self._verified and not self.account_refused
+
+    def _check(self, number: str) -> None:
+        if self._verified or self.account_refused:
+            return  # decided once: a refusal is never undone by a later read, nor a pass re-asked
+        codes = tuple(self._account_check(number))
+        if codes:
+            self.account_refused = codes
+        else:
+            self._verified = True
+
+    def verify_account(self) -> bool:
+        """The start's check: up to VERIFY_TRIES reads of the account, VERIFY_WAIT_S apart. True when verified. False
+        when the account could not be read (the caller stays unverified, or a job exits refused) or when the policy
+        refused it (`account_refused` holds the codes; the caller refuses to start)."""
+        for i in range(VERIFY_TRIES):
+            if i:
+                self._sleep(VERIFY_WAIT_S)
+            try:
+                self.account()
+            except BrokerError:  # unreachable, 5xx, 429, or 401/403 (a key the host does not know): not read
+                continue
+            return self.account_verified
+        return False
+
     # ---- reads ---------------------------------------------------------------------------------------------------
     def account(self) -> Account:
         a = self._read("/v2/account")
@@ -303,6 +350,7 @@ class AlpacaBroker:
         eq, last = _dec(a.get("equity")), _dec(a.get("last_equity"))
         if eq is None or last is None or not a.get("account_number"):
             raise TransportError("BAD_ACCOUNT")
+        self._check(str(a["account_number"]))
         return Account(
             account_number=str(a["account_number"]),
             equity=eq,
@@ -461,6 +509,8 @@ class AlpacaBroker:
     def _send(
         self, method: str, path: str, body: Mapping[str, Any] | None = None, pool: Pool = "protect"
     ) -> httpx.Response:
+        if not self.account_verified:  # QD-DEC-0005: before the budget and before any request
+            raise AccountUnverified("account not verified")
         try:
             self.budget.take(pool)
         except BudgetExhausted as e:

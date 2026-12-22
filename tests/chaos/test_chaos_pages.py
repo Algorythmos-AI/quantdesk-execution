@@ -14,8 +14,8 @@ import pytest
 from pydantic import SecretStr
 from quantdesk_core.config import Environment
 
+from doubles.adapter import verified_adapter
 from doubles.rig import Rig
-from quantdesk_execution.broker.alpaca import AlpacaBroker
 from quantdesk_execution.gateway import STREAM_DOWN_PAGE_S
 from quantdesk_execution.outbox.machine import S
 from quantdesk_execution.runtime import BrokerMarket
@@ -264,7 +264,7 @@ def _calendar_source(r: Rig) -> list[bool]:
             d += dt.timedelta(days=1)
         return httpx.Response(200, json=rows)
 
-    src = AlpacaBroker(
+    src = verified_adapter(
         KEY,
         KEY,
         Environment.LIVE,

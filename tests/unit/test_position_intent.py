@@ -19,8 +19,9 @@ import pytest
 from pydantic import SecretStr
 from quantdesk_core.config import Environment
 
+from doubles.adapter import verified_adapter
 from doubles.rig import OCC, Rig
-from quantdesk_execution.broker.alpaca import AlpacaBroker, order_body
+from quantdesk_execution.broker.alpaca import order_body
 from quantdesk_execution.broker.base import BrokerRejected
 from quantdesk_execution.outbox.store import request_from_json, request_json
 from quantdesk_execution.protect.orders import sell_request, stop_request
@@ -54,7 +55,7 @@ def _wire_body(req: OrderRequest) -> dict[str, Any]:
             },
         )
 
-    b = AlpacaBroker(KEY, KEY, Environment.LIVE, transport=httpx.MockTransport(h), sleep=lambda s: None)
+    b = verified_adapter(KEY, KEY, Environment.LIVE, transport=httpx.MockTransport(h), sleep=lambda s: None)
     b.place(req)
     assert len(bodies) == 1
     return bodies[0]

@@ -24,6 +24,7 @@ from quantdesk_execution.risk.guard import (
     _quote_codes,
     entry,
     exit_codes,
+    option_stop_below_bid,
     option_stop_below_entry,
     option_stop_limit_fills,
 )
@@ -85,7 +86,9 @@ def ctx(**over: Any) -> EntryContext:
         "disarmed_codes": (),
         "account": account(),
         "env": Environment.LIVE,
-        "policy": AccountPolicy(allow={"live-main": NUMBER}, deny=frozenset()),
+        "policy": AccountPolicy(
+            env=Environment.LIVE, account_ref="live-main", account_number=NUMBER, deny=frozenset({"PA3VG00001"})
+        ),
         "kill": KillReading(None, "none", False),
         "latches": (),
         "lease_ok": True,
@@ -213,6 +216,32 @@ def test_o1_an_option_entry_stop_at_or_above_the_entry_limit_is_refused(
     a = option_ask(limit_price=Decimal(limit), stop_price=Decimal(stop))
     q = quote(str(Decimal(limit) - Decimal("0.01")), str(Decimal(limit) + Decimal("0.01")), feed="opra")
     assert entry(a, ctx(quote=q), LIM).codes == expected
+
+
+@pytest.mark.parametrize(
+    ("stop", "expected"),
+    [
+        ("0.90", ()),  # below the bid of 0.92
+        ("0.91", ("ENTRY_STOP_AT_BID",)),  # as sent: rounded up to 0.95, above the bid
+        ("0.92", ("ENTRY_STOP_AT_BID",)),  # at the bid
+        ("0.95", ("ENTRY_STOP_AT_BID",)),  # still below the limit (1.00 as sent), so O1 passes it
+        ("1.04", ("ENTRY_STOP_NOT_BELOW",)),  # not below the limit: that code alone
+    ],
+)
+def test_g_d5_an_option_entry_stop_at_or_above_the_bid_is_refused(stop: str, expected: tuple[str, ...]) -> None:
+    a = option_ask(limit_price=Decimal("1.04"), stop_price=Decimal(stop))
+    q = quote("0.92", "1.04", feed="opra")  # 12 % spread, limit 6 % over mid: inside both option limits
+    assert entry(a, ctx(quote=q), LIM).codes == expected
+
+
+def test_g_d5_a_bid_that_is_not_a_price_never_proves_the_stop_is_below_it() -> None:
+    assert option_stop_below_bid(Decimal("0.90"), Decimal("0.92")) is True
+    assert option_stop_below_bid(Decimal("0.90"), Decimal(0)) is False
+    assert option_stop_below_bid(Decimal("0.90"), Decimal("-0.92")) is False
+    assert option_stop_below_bid(Decimal(0), Decimal("0.92")) is False
+    # a quote with no bid is the quote checks' refusal, not this one
+    d = entry(option_ask(), ctx(quote=quote("0", "2.01", feed="opra")), LIM)
+    assert "QUOTE_CROSSED_OR_LOCKED" in d.codes and "ENTRY_STOP_AT_BID" not in d.codes
 
 
 def test_o1_a_limit_that_is_not_a_price_never_proves_the_stop_is_below_it() -> None:

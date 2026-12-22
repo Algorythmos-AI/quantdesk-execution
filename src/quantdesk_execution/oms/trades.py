@@ -80,6 +80,10 @@ class Trade:
     blocked_try_at: str = ""  # the last try of a flatten while blocked: the next waits BLOCKED_SELL_EVERY from it
     page_no: int = 0  # the trade's number that day: pages about one trade never silence another's (E2)
     slip_checked: bool = False  # its stop fill was judged for the stop-slippage latch (once a trade)
+    # H4 (design 19.0), evidence for the daily report: when a stop first rested for everything held (`protected`
+    # journalled once), and a stop found missing that has not rested again yet (`rerested` is journalled when it does)
+    protected_at: str = ""
+    rerest_due: bool = False
     notes: list[list[Any]] = field(default_factory=list)
 
     @property

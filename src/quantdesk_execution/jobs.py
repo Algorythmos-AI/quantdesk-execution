@@ -255,15 +255,32 @@ def pager_check(
 
 
 def eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path) -> int:
-    """16:45 NY: journal fills vs the broker's FILL activities. A mismatch pages and blocks the next arming."""
+    """16:45 NY: journal fills vs the broker's FILL activities. A mismatch pages and blocks the next arming.
+
+    H4: every run writes `eod/<date>.json`, whatever its outcome, an exception included (written, then re-raised).
+    A figure it could not read is null there, never 0. A result file that cannot be written pages; it fails a run
+    that was otherwise OK."""
     day = gw.ny_date()
+    out: dict[str, Any] = {"code": "EOD_RECONCILE_FAILED", "res": None}
+    try:
+        exit_code = _eod_reconcile(gw, broker, data_dir, day, out)
+    except BaseException:
+        _eod_result(gw, data_dir, day, out)
+        raise
+    return exit_code if _eod_result(gw, data_dir, day, out) or exit_code != OK else FAILED
+
+
+def _eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path, day: dt.date, out: dict[str, Any]) -> int:
+    out["orphans"] = _orphans(gw, broker)
     try:
         got = broker.fills(day)
         acct = broker.account()
-    except TransportError:
+    except BrokerError:  # unreachable, or refused (401/403)
         gw.page("EOD_RECONCILE_BROKER_UNREADABLE")
+        out["code"] = "EOD_RECONCILE_BROKER_UNREADABLE"
         return FAILED
     res = eod.compare(eod.journal_fills(gw.oms.s.ob, list(gw.oms.trades.values()), day), got, day)
+    out["res"] = res
     try:
         flows = broker.cash_flows(day)  # E24: deposits and withdrawals are not P&L
     except TransportError:
@@ -278,24 +295,53 @@ def eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path) -> int:
     if deliveries.record(data_dir, day, deliveries.from_events(events), deliveries.kinds(events)):
         gw.page("OPTION_DELIVERY")  # E14: protected by a plain stop next session; closed only by the owner
     if not res.ok:
+        out["code"] = "RECONCILE_MISMATCH"
         eod.write_block(data_dir, res)
         gw.page("RECONCILE_MISMATCH")
         return REFUSED
+    out["code"] = "OK"
     return OK
 
 
-def deliveries_read(gw: Gateway, broker: Broker, data_dir: Path) -> int:
-    """07:00 NY: the previous session's exercises and assignments, which Alpaca posts the next day (E14)."""
-    cal = gw.market.calendar()
+def _orphans(gw: Gateway, broker: Broker) -> int | None:
+    """H4: the open broker orders the journal does not hold, for the end-of-day file; None when unreadable."""
     try:
-        prev = cal.previous_session(gw.ny_date()).date if cal is not None else None
+        return eod.orphans(gw.oms.s.ob, list(gw.oms.trades.values()), broker.open_orders())
+    except Exception:  # noqa: BLE001 — unknown, never 0, and never a reason the reconcile does not run
+        return None
+
+
+def _eod_result(gw: Gateway, data_dir: Path, day: dt.date, out: dict[str, Any]) -> bool:
+    """Write `eod/<date>.json`; on failure page EOD_RESULT_UNWRITTEN (a notice) and return False. Never raises."""
+    try:
+        eod.write_result(data_dir, day, gw.now(), out["code"], res=out["res"], orphan_count=out.get("orphans"))
+    except Exception:  # noqa: BLE001 — evidence: its loss is paged, never raised over the reconcile's own outcome
+        with contextlib.suppress(Exception):
+            gw.page("EOD_RESULT_UNWRITTEN")
+        return False
+    return True
+
+
+# the calendar dates deliveries-read reads, previous session through today, at most: a long holiday weekend is 5
+DELIVERIES_MAX_DAYS: Final = 10
+
+
+def deliveries_read(gw: Gateway, broker: Broker, data_dir: Path) -> int:
+    """07:00 NY: the previous session's exercises and assignments, which Alpaca posts the next day (E14). Every
+    calendar date from the previous session through today is read, so activity the broker dates on a holiday or a
+    weekend between them is not missed (on Mon 28 Dec 2026: Thu 24 to Mon 28). All of it is recorded under the
+    previous session's date. A span longer than DELIVERIES_MAX_DAYS is a calendar that cannot be right: paged, failed."""
+    cal = gw.market.calendar()
+    today = gw.ny_date()
+    try:
+        prev = cal.previous_session(today).date if cal is not None else None
     except FailClosedError:
         prev = None
-    if prev is None:
+    if prev is None or not 0 < (today - prev).days < DELIVERIES_MAX_DAYS:
         gw.page("DELIVERIES_NO_CALENDAR")
         return FAILED
     try:
-        events = broker.option_events(prev) + broker.option_events(gw.ny_date())
+        events = [e for n in range((today - prev).days + 1) for e in broker.option_events(prev + dt.timedelta(days=n))]
     except TransportError:
         gw.page("DELIVERIES_UNREADABLE")
         return FAILED
@@ -328,6 +374,7 @@ def expiry_sweep(
     sleep: Callable[[float], None] = time.sleep,
     monotonic: Callable[[], float] = time.monotonic,
     timeout_s: float = EXPIRY_SWEEP_TIMEOUT_S,
+    started: float | None = None,
 ) -> int:
     """11:55 and 14:55 NY (the backstop to the gateway's own sweep): on an expiry day, at or after the session's DNE
     time (close - 65 min: 14:55, or 11:55 on a 13:00 half day), do-not-exercise on every option still held that
@@ -336,8 +383,9 @@ def expiry_sweep(
 
     The job keeps a budget: its timeout less `dne_reserve_s()`. No retry starts, and no further instruction is sent,
     once the budget is spent; the contracts not yet instructed are logged and DNE_SWEEP_FAILED is paged, so the page
-    always goes out before the job is killed, however many contracts expire today."""
-    end = monotonic() + timeout_s - dne_reserve_s()
+    always goes out before the job is killed, however many contracts expire today. `started` is `monotonic`'s reading
+    from before the job's account check (QD-DEC-0005): the time that check took comes off the budget."""
+    end = (monotonic() if started is None else started) + timeout_s - dne_reserve_s()
     spent: list[bool] = []
 
     def in_time() -> bool:

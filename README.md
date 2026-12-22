@@ -1,12 +1,13 @@
 # quantdesk-execution
 
-The order gateway of QuantDesk, a live-money trading platform on Alpaca, and **the only service that holds the live
-trading key**. Engines (gap-hunter, options-clone) send intents; this service checks them against the owner's arming
+The order gateway of QuantDesk, a live-money trading platform on Alpaca, and **the only service that holds a broker
+trading key** (the live pair, or the owner's paper pair under D-032, never both). Engines (gap-hunter, options-clone) send intents; this service checks them against the owner's arming
 and dollar limits, journals them in an fsynced, hash-chained outbox, sends them to the broker, keeps every position
 protected **at the broker**, and reconciles with the broker's own records.
 
-There is no shadow mode, no paper profile, no simulator and no dry run. The only environment is
-`quantdesk_core.config.Environment.LIVE`; this package holds no broker host of its own. Test doubles live under
+There is no shadow mode, no simulator and no dry run. The environment (`live`, or `paper` for the owner's own paper
+account, D-032) comes only from the owner's account policy; this package holds no broker host of its own and no code
+here branches on the environment. Test doubles live under
 `tests/` only, and CI proves none ships in the image.
 
 ## What it does
@@ -73,8 +74,9 @@ the first deploy is P5's, by digest, after the owner's one-time journal `init`.
 
 ## What it never does
 
-- trade anything but the one live account the owner's arming names; a paper account, a denylisted account or an
-  account the policy does not map is refused before every order;
+- trade anything but the one account the owner's policy names (live, or under D-032 his own paper account); an
+  account of the wrong kind for the policy's `env`, a denylisted account or an account the policy does not map is
+  refused at start and before every order;
 - arm itself, raise a dollar limit, clear a latch, a kill or a reconcile block: those are the owner's;
 - adopt or sell a position it did not open, or sell an option delivery without the owner's `close_delivery`; send an entry without the guard; let a cap, latch or kill block an exit;
 - retry a send, treat a single 404 as "never placed", follow a redirect, or read a PDT field;

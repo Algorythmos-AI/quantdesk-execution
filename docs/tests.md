@@ -340,6 +340,8 @@ G1-G15) and of the re-review has at least one named test. Each named test was sh
 ## Review E14
 
 - `test_e14_the_0700_read_finds_the_previous_sessions_deliveries` (unit/test_review_fixes.py)
+- `test_e14_the_0700_read_after_a_friday_holiday_reads_every_date_since_the_previous_session` (unit/test_review_fixes.py)
+- `test_e14_the_0700_read_refuses_a_previous_session_too_far_back` (unit/test_review_fixes.py)
 - `test_e14_a_delivery_is_protected_and_closed_only_on_the_owners_request` (unit/test_review_fixes.py)
 
 ## Review E16
@@ -392,6 +394,12 @@ G1-G15) and of the re-review has at least one named test. Each named test was sh
 - `test_o1_an_option_entry_with_no_stop_is_refused_with_one_code` (unit/test_mutants_risk_guard.py)
 - `test_to_tick_refuses_a_direction_that_is_not_up_or_down` (unit/test_mutants_pure.py): a tick direction is "up" or "down"; anything else raises, so the check refuses
 
+
+## G-D5 (an option entry's stop, as sent, is below the bid it was judged on; ENTRY_STOP_AT_BID)
+
+- `test_g_d5_an_option_entry_whose_stop_is_at_or_above_the_bid_is_refused_and_nothing_is_sent` (unit/test_live_path_loopholes.py)
+- `test_g_d5_an_option_entry_stop_at_or_above_the_bid_is_refused` (unit/test_mutants_risk_guard.py)
+- `test_g_d5_a_bid_that_is_not_a_price_never_proves_the_stop_is_below_it` (unit/test_mutants_risk_guard.py)
 ## Review G10
 
 - `test_g10_every_trade_is_flat_by_the_close_minus_10_minutes` (unit/test_review_fixes.py)
@@ -793,7 +801,7 @@ unit/test_rereview.py unless noted; E4, E8, E13 and E14 also in unit/test_review
 
 ### A9: the 09:05 pager check; arming refuses PAGER_UNVERIFIED; a later passing check ends PAGE_LOST (plan-safety 2026-12-18)
 
-`tests/unit/test_pager_check.py`. Core v0.3.1 (3285dcd); the lost-page double in `test_event_publish.py` is now core's
+`tests/unit/test_pager_check.py`. Core v0.4.0 (db5e664); the lost-page double in `test_event_publish.py` is now core's
 real `Alerts` on a refusing mock wire (`test_o2_a_lost_page_still_turns_entries_off_when_another_page_was_fired_after_it`).
 
 - `test_pager_check_missing_stale_or_failed_refuses_PAGER_UNVERIFIED` (one case each: `missing`, `unreadable`,
@@ -837,9 +845,9 @@ real `Alerts` on a refusing mock wire (`test_o2_a_lost_page_still_turns_entries_
 - `test_a_second_loss_that_could_not_be_written_is_not_ended_by_a_check_between`
 - `test_a_check_stamped_ahead_of_the_gateway_clock_never_ends_a_loss`
 
-### A9: core v0.3.1; the gateway and its jobs page under their own roles
+### A9: core v0.3.1 and later; the gateway and its jobs page under their own roles
 
-`tests/unit/test_core_roles.py`. Core v0.3.1 (3285dcd) records in a priority-5 page's 60 s marker the role (`owner`)
+`tests/unit/test_core_roles.py`. Core v0.4.0 (db5e664) records in a priority-5 page's 60 s marker the role (`owner`)
 and the `Alerts` instance that raised it: that instance claims it at 60 s, any other only at 120 s (leaving a
 tombstone the raising instance collects), and with a role `Pager.close` counts the instance's own spooled, unsent
 priority-5 pages as lost. Roles: the serving gateway `exec-gateway` (`/data/alerts`), every job `exec-jobs`
@@ -1351,6 +1359,80 @@ in the `lease-db` CI job against Postgres 16 set up by quantdesk-infra's `compos
 - `test_f14_execution_takes_and_reads_the_lease_in_the_lease_schema`
 - `test_f14_control_without_the_search_path_the_lease_cannot_be_set_up`
 - `test_f14_a_second_gateway_is_fenced_and_takes_over_only_once_the_first_is_gone_and_its_lease_ran_out`
+
+## H4: the daily report's inputs (design 19.0, D-032 PR 7b; unit/test_h4_report_inputs.py; red/green item H4R)
+
+- `test_h4_protected_events_written`
+- `test_h4_protection_events_are_contract_documents_and_not_legs`
+- `test_h4_a_trade_remembers_it_was_protected_across_a_restart`
+- `test_h4_evidence_that_cannot_be_written_never_stops_protection`
+- `test_h4_eod_result_written_every_run`
+- `test_h4_eod_result_on_a_mismatch`
+- `test_h4_eod_result_when_the_broker_cannot_be_read`
+- `test_h4_eod_result_written_when_the_run_raises`
+- `test_h4_eod_orphans_unreadable_is_null_never_zero`
+- `test_h4_eod_counts_open_orders_the_journal_does_not_hold`
+- `test_h4_eod_result_unwritten_is_paged_and_fails_an_ok_run`
+- `test_h4_page_ledger_line_per_page`
+- `test_h4_page_ledger_records_a_loss_and_no_pager`
+- `test_h4_page_ledger_that_cannot_be_written_never_stops_a_page`
+- `test_h4_page_ledger_carries_no_symbol_price_or_number`
+- `test_h4_eod_an_oto_leg_is_known_by_its_group_or_as_a_trades_stop`
+- `test_h4_a_refusal_journals_and_replays_every_code`
+- `test_h4_a_legacy_refusal_row_replays_as_its_one_code`
+- `test_h4_order_event_keeps_reason_code_the_first_of_reason_codes`
+- `test_h4_a_fill_row_carries_the_brokers_filled_at`
+- `test_h4_an_end_row_carries_the_brokers_order`
+- `test_h4_every_leg_kind_is_told_apart_by_its_client_order_id`
+- `test_h4_a_broker_made_stop_leg_fill_is_journaled_under_its_trade`
+- `test_h4_our_own_stops_fill_is_journaled_once_by_its_leg`
+- `test_h4_only_this_trades_broker_made_stop_is_journaled_as_its_child`
+- `test_h4_a_stop_that_fills_before_a_poll_sees_it_resting_is_protected_first`
+- `test_h4_an_unknown_disarm_reason_is_journaled_and_read_back_as_a_fault`
+- `test_h4_a_journaled_disarm_reason_core_does_not_know_replays_as_a_fault`
+
+## D032: the account is verified before any send (QD-DEC-0005, D-032; unit/test_d032_account_gate.py)
+
+- `test_b1_send_refused_until_verified`
+- `test_b1_first_good_read_verifies_and_then_sends_go_out`
+- `test_d032_startup_mismatch_refuses_every_send_and_is_never_undone`
+- `test_d032_startup_unreadable_starts_unverified`
+- `test_b1_verified_flag_is_per_process`
+- `test_b1_only_the_adapter_sets_the_verified_flag`
+- `test_d032_unverified_gateway_takes_no_entry_refuses_arming_and_pages`
+- `test_d032_unverified_refuses_every_send`
+- `test_d032_a_refused_account_read_is_no_view_not_a_failed_poll`
+- `test_d032_serve_refuses_to_start_on_a_refused_account`
+- `test_d032_serve_starts_unverified_and_exits_when_a_poll_finds_another_account`
+- `test_d032_serve_with_a_verified_account_runs`
+- `test_b1_expiry_sweep_verifies_first`
+- `test_b1_expiry_sweep_runs_once_verified`
+- `test_d032_the_sweeps_budget_counts_the_account_check`
+- `test_d032_an_exit_refused_while_unverified_goes_out_on_a_re_post`
+- `test_d032_old_journal_ref_refused`
+- `test_d032_account_ref_required`
+- `test_b3_f5_trading_level_equals_the_limit_and_approved_level_is_at_least_it`
+- `test_b3_an_account_trading_above_level_2_cannot_arm`
+- `test_b3_an_account_approved_at_3_and_trading_at_2_arms`
+- `test_d032_no_paper_word_in_src_but_provenance`
+
+## D032: the environment is the owner's policy's (QD-DEC-0005, D-032; unit/test_d032_env.py)
+
+- `test_d032_paper_policy_builds_paper_host_and_reads_paper_keys`
+- `test_d032_live_policy_unchanged_hosts`
+- `test_d032_env_comes_from_policy_only`
+- `test_d032_account_ref_required_and_equal_to_policy`
+- `test_d032_absent_or_two_key_pairs_refuse_to_start`
+- `test_d032_arming_env_must_equal_the_policys`
+- `test_d032_a_live_policy_refuses_a_paper_arming_record`
+- `test_d032_snapshot_carries_env`
+- `test_d032_the_paper_word_survives_cores_page_scrubber`
+- `test_d032_page_prefix_paper_only`
+- `test_d032_env_isolation`
+- `test_d032_startup_account_check_is_the_policys`
+- `test_m1_a_string_env_is_refused_and_the_paper_env_builds_its_own_host`
+- `test_d032_f5_not_relaxed_on_paper`
+- `test_d032_a_malformed_policy_refuses_to_start`
 
 ## Owned elsewhere
 
