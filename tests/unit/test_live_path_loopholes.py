@@ -140,6 +140,20 @@ def test_o1_an_option_entry_whose_stop_is_below_its_limit_is_still_accepted(tmp_
     assert r.trade(doc).entry_limit == Decimal("1.00") and r.trade(doc).stop_price == Decimal("0.95")
 
 
+# ---- G-D5: a long option's stop rests below the bid, or the entry is refused ----------------------------------------
+def test_g_d5_an_option_entry_whose_stop_is_at_or_above_the_bid_is_refused_and_nothing_is_sent(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    r.quotes.set(OCC, "0.92", "1.04")
+    r.quotes.set("ABC", "19.99", "20.01")
+    doc = r.intent(engine="options_clone", option=True, qty=1, limit=1.04, stop=0.93, max_loss=300)
+    res = r.submit(doc)
+    assert res.status == "refused" and res.codes == ["ENTRY_STOP_AT_BID"]
+    assert r.b.placed == [] and doc["intent_id"] not in r.oms.trades
+    ok = r.intent(engine="options_clone", option=True, qty=1, limit=1.04, stop=0.90, max_loss=300)
+    assert r.submit(ok).status == "accepted"
+
+
 @pytest.mark.parametrize("stop_limit", [5.0, 1.0])
 def test_o1_an_option_entry_whose_stop_limit_is_above_its_stop_is_refused_and_nothing_is_sent(
     tmp_path: Path, stop_limit: float
