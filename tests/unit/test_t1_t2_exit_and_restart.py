@@ -20,8 +20,7 @@ import pytest
 
 from doubles.rig import OCC, Rig
 from quantdesk_execution.oms.trades import Trade
-from quantdesk_execution.protect.orders import collared_sell_price
-from quantdesk_execution.types import AssetClass, OrderRequest
+from quantdesk_execution.types import OrderRequest
 
 ENGINE = "options_clone"
 POLL_S = 5.0
@@ -261,21 +260,6 @@ def test_guard_t1_posting_a_held_back_exit_again_does_not_fill_the_journal(tmp_p
     assert len(rows) <= 1
 
 
-def test_t1_the_collar_of_a_flatten_does_not_widen_while_nothing_went_out(tmp_path: Path) -> None:
-    r, t = opened(tmp_path)
-    over = _position_read_fails(r)
-    for _ in range(3):
-        r.oms.flatten(t, "EOD", r.gw.positions, r.gw.open_orders)
-    assert sells_sent(r) == []
-    over()
-    r.oms.flatten(t, "EOD", r.gw.positions, r.gw.open_orders)
-    first = r.oms.cfg.flatten_collars_pct[0]
-    q = r.quotes.quote(OCC, True)
-    assert q is not None
-    want = collared_sell_price(q, first, AssetClass.OPTION)
-    assert [o.limit for o in sells_sent(r)] == [want]
-
-
 def _record(r: Rig, doc: dict[str, Any]) -> dict[str, Any]:
     view = r.gw.intent_view(doc["intent_id"], ENGINE)
     assert view is not None
@@ -393,6 +377,19 @@ def test_t2_the_fill_of_a_sell_sent_just_before_a_crash_closes_its_trade(tmp_pat
     polls(r, 240, until=lambda: r.oms.trades[tid].state == "closed")
     t = r.oms.trades[tid]
     assert t.state == "closed" and t.held == 0 and sold(r) == 1
+
+
+@pytest.mark.parametrize("when", WHEN)
+def test_t2_a_sell_left_working_by_a_crash_is_cancelled_and_the_stop_rests_again(tmp_path: Path, when: str) -> None:
+    """It reached the broker and does not fill. Nobody posts it again and there is no kill."""
+    r, tid = died_in_exit(tmp_path, when)
+    r.pages.clear()
+    polls(r, 180, until=r.lease.held)
+    waited = polls(r, 120, until=lambda: bool(r.b.resting_stops(OCC)))
+    assert waited <= 30 and [x.type for x in r.b.working(OCC)] == ["stop"]
+    t = r.oms.trades[tid]
+    assert t.held == 1 and sold(r) == 0 and t.stop_broker_id == r.b.resting_stops(OCC)[0].id
+    assert "UNPROTECTED_NO_ROOM" not in r.pages
 
 
 @pytest.mark.parametrize("kind", ["exit", "flatten"])

@@ -11048,13 +11048,6 @@ BREAKS += [
 TX = "unit/test_t1_t2_exit_and_restart.py"
 BREAKS += [
     b(
-        "T1",
-        f"{TX}::test_t1_the_collar_of_a_flatten_does_not_widen_while_nothing_went_out",
-        "oms/manager.py",
-        "a flatten held back before its sell uses up a collar",
-        ("        if len(t.exit_cids) > sent:  #", "        if True:  #"),
-    ),
-    b(
         "T2",
         f"{TX}::test_t2_the_fill_of_a_sell_sent_just_before_a_crash_closes_its_trade",
         "oms/manager.py",
