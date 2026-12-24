@@ -16,6 +16,13 @@ Inputs: the broker's positions and open orders (read fresh every poll), the outb
 | `STRAY_ORDER_CANCELLED` | one of our buys the outbox does not know | cancelled | no |
 | `EXCESS_SELLS_CANCELLED` | our resting sells exceed the position (they could open a short) | the newest are cancelled | no |
 
+A position finding (`UNKNOWN_POSITION`, `POSITION_SHORTFALL`, `SHORT_POSITION`) pages and disarms only when **two
+consecutive views showed it on the same symbol** (R1): one positions read lagging a fill is not a mismatch, and nor
+is the same kind of finding on another symbol at the next view (A, then B, then A confirms nothing; A at two views in
+a row does, whatever else the second one holds). Seen once, it is listed as `<CODE>_UNCONFIRMED` and the view is
+already not clean, so entries are refused from the first sighting. A poll whose broker read failed reconciles nothing
+and keeps what the last view held.
+
 An order with one of our client ids seen in the open-orders list is applied to its leg: a fill after ABSENT is
 booked once and the trade is protected (C1). Missing protection is not a reconcile finding: every poll's `protect()`
 re-rests a missing stop (#716) and pages `PROTECT_MISSING`. A stop whose cancel a stop move asked is marked on the

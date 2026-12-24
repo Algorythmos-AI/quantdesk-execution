@@ -10937,6 +10937,84 @@ BREAKS += [
 ]
 
 
+# R1: a position finding is confirmed for the symbol it was made on, at two views in a row
+R1 = "unit/test_r1_confirm_by_symbol.py"
+R1S = "unit/test_r1_short_by_symbol.py"
+BREAKS += [
+    b(
+        "R1",
+        f"{R1}::test_r1_an_unknown_position_on_one_symbol_then_on_another_is_not_confirmed",
+        "gateway.py",
+        "a position finding is confirmed by its code alone",
+        (
+            "        confirmed = {c for c, _ in rep.position_findings & self._position_findings}",
+            "        confirmed = found & {c for c, _ in self._position_findings}",
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1}::test_r1_an_unknown_position_on_one_symbol_then_on_another_is_not_confirmed",
+        "reconcile/poll.py",
+        "an unknown position is reported without its symbol",
+        ('rep.position_findings.add(("UNKNOWN_POSITION", sym))', 'rep.position_findings.add(("UNKNOWN_POSITION", ""))'),
+    ),
+    b(
+        "R1",
+        f"{R1}::test_r1_a_shortfall_on_one_trade_then_on_another_is_not_confirmed",
+        "reconcile/poll.py",
+        "a shortfall is reported without its symbol",
+        (
+            'rep.position_findings.add(("POSITION_SHORTFALL", sym))',
+            'rep.position_findings.add(("POSITION_SHORTFALL", ""))',
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1S}::test_r1_a_short_position_on_one_symbol_then_on_another_is_not_confirmed",
+        "reconcile/poll.py",
+        "a short position is reported without its symbol",
+        ('rep.position_findings.add(("SHORT_POSITION", sym))', 'rep.position_findings.add(("SHORT_POSITION", ""))'),
+    ),
+    b(
+        "R1",
+        f"{R1}::test_r1_a_finding_that_skips_a_poll_is_not_confirmed_by_its_return",
+        "gateway.py",
+        "what earlier views held is added to, not replaced",
+        (
+            "        self._position_findings = set(rep.position_findings)",
+            "        self._position_findings |= rep.position_findings",
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1}::test_r1_the_same_finding_on_the_same_symbol_at_two_polls_in_a_row_is_confirmed",
+        "gateway.py",
+        "a position finding is never confirmed",
+        (
+            "        confirmed = {c for c, _ in rep.position_findings & self._position_findings}",
+            "        confirmed: set[str] = set()",
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1S}::test_r1_a_short_position_on_the_same_symbol_at_two_polls_in_a_row_is_confirmed",
+        "reconcile/poll.py",
+        "a short position is reported under no finding the gateway can confirm",
+        ('rep.position_findings.add(("SHORT_POSITION", sym))', "pass"),
+    ),
+    b(
+        "R1",
+        f"{R1}::test_r1_a_symbol_seen_twice_is_confirmed_whatever_else_the_second_poll_finds",
+        "gateway.py",
+        "a second symbol seen for the first time hides the first",
+        (
+            "        confirmed = {c for c, _ in rep.position_findings & self._position_findings}",
+            "        confirmed = {c for c, _ in rep.position_findings & self._position_findings} if rep.position_findings <= self._position_findings else set()",
+        ),
+    ),
+]
+
+
 # D-032 (QD-DEC-0005): the environment is the owner's policy's, and only the policy's
 GE = "unit/test_d032_env.py"
 BREAKS += [
