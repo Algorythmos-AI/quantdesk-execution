@@ -1856,8 +1856,10 @@ class Gateway:
             res = self._entry(intent)
         else:
             res = self._manage(intent)
+        was = self.results.get(intent["intent_id"])
         self.results[intent["intent_id"]] = res
-        if res.status == "refused" and res.codes:
+        # one row a change of codes: an exit refused for a passing reason is posted again at every poll of its engine
+        if res.status == "refused" and res.codes and (was is None or was.codes != res.codes):
             with contextlib.suppress(JournalError):  # so a restart still answers a re-post with the same refusal
                 self.j.append(
                     order_event(

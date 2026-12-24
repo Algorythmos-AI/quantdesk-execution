@@ -462,6 +462,68 @@ def test_t1_a_held_back_exit_is_marked_for_its_costs_once(tmp_path: Path) -> Non
     assert marks == [doc["intent_id"]]
 
 
+def _refusal_rows(r: Rig, doc: dict[str, Any]) -> list[Any]:
+    rows = [x for x in r.journal.records() if x.get("event") == "rejected" and x["intent_id"] == doc["intent_id"]]
+    return [x["reason_codes"] for x in rows]
+
+
+def test_t1_an_exit_posted_again_while_the_lease_is_away_leaves_one_refusal_row(tmp_path: Path) -> None:
+    """After a restart the dead process still holds the lease for a while. The scorer reads every such row."""
+    r, _ = opened(tmp_path)
+    _halt(r)
+    doc = exit_intent(r)
+    r.submit(doc)
+    assert _refusal_rows(r, doc) == []  # held by a halt: accepted, so no row
+    next_process(r)
+    codes = {tuple(r.submit(dict(doc)).codes) for _ in range(5)}
+    assert len(codes) == 1 and _refusal_rows(r, doc) == [list(next(iter(codes)))]
+
+
+def test_t1_the_record_of_a_held_back_exit(tmp_path: Path) -> None:
+    """What the engine goes by (its docs/gateway-contract.md): accepted, no leg, nothing sold."""
+    r, _ = opened(tmp_path)
+    _halt(r)
+    doc = exit_intent(r)
+    r.submit(doc)
+    view = _record(r, doc)
+    assert (view["status"], view["codes"], view["state"], view["legs"], view["filled_qty"]) == (
+        "accepted",
+        [],
+        "accepted",
+        [],
+        0,
+    )
+
+
+def _killed(root: Path, reposted: bool, falls: bool) -> tuple[float, int, int]:
+    """Kill 3 with an exit that was held by a halt. Returns the seconds until flat, the sells sent and the most sells
+    working at once. `falls`: the market is under the exit's limit by then."""
+    r, _ = opened(root)
+    over = _halt(r)
+    doc = exit_intent(r)
+    r.submit(doc)
+    over()
+    if falls:
+        r.quotes.set(OCC, "1.50", "1.55")
+    bid_fills(r, "1.50" if falls else "1.98")
+    most: list[int] = []
+    r.clock.on_sleep.append(lambda: most.append(len([x for x in r.b.working(OCC) if x.type == "limit"])))
+    r.kill(3)
+    waited = 0.0
+    while r.b.held_qty(OCC) and waited < 300:
+        if reposted:
+            r.submit(dict(doc))  # the worst order: the engine's post comes just before every poll
+        waited += polls(r, POLL_S)
+    return waited, len(sells_sent(r)), max(most, default=0)
+
+
+@pytest.mark.parametrize("falls", [False, True])
+def test_guard_t1_kill_3_is_no_slower_while_a_held_exit_is_posted_again(tmp_path: Path, falls: bool) -> None:
+    alone, _, _ = _killed(tmp_path / "a", False, falls)
+    both, _, most = _killed(tmp_path / "b", True, falls)
+    assert most <= 1 and alone < 300 and both <= alone
+
+
 # ---- T2: the process dies just after the broker accepted an order ----------------------------------------------------
 def die_after_accept(r: Rig, wanted: Callable[[OrderRequest], bool], when: str) -> None:
     """The process ends right after the broker took the first order `wanted`: `unanswered`, before the broker's answer

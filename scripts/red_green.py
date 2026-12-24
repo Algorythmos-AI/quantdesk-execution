@@ -11134,6 +11134,13 @@ BREAKS += [
         ),
     ),
     b(
+        "T1",
+        f"{TX}::test_t1_an_exit_posted_again_while_the_lease_is_away_leaves_one_refusal_row",
+        "gateway.py",
+        "every re-post that is refused again writes its row again",
+        (" and (was is None or was.codes != res.codes):\n", ":\n"),
+    ),
+    b(
         "T2",
         f"{TX}::test_t2_the_fill_of_a_sell_sent_just_before_a_crash_closes_its_trade",
         "oms/manager.py",
