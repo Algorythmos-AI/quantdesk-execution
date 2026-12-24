@@ -140,6 +140,7 @@ class Outbox:
         self.j, self.account_ref, self.now = journal, account_ref, now
         self.legs: dict[str, Leg] = {}
         self.by_broker_id: dict[str, str] = {}
+        self.on_replayed: Callable[[], None] = lambda: None  # told once the journal's legs are back (the OMS)
 
     # ---- writing ---------------------------------------------------------------------------------------------
     def _write(self, leg: Leg, event: str, *, must: bool = False, **kw: Any) -> None:
@@ -287,7 +288,7 @@ class Outbox:
     def pending(self, leg: Leg) -> None:
         if leg.state is S.UNKNOWN:
             leg.state = step(leg.state, S.PENDING_UNRESOLVED)
-            leg.pending_since = self.now()
+            leg.pending_since = leg.pending_since or self.now()
             self._write(leg, "pending_unresolved", reason_code="NOT_FOUND_AFTER_TIMEOUT")
 
     def absent(self, leg: Leg) -> None:
@@ -346,6 +347,7 @@ class Outbox:
         for leg in self.legs.values():
             if leg.state is S.SENT and leg.acked_at is None:
                 leg.ack_unmeasured = True  # sent before the restart, answered (if ever) after it
+        self.on_replayed()
 
 
 def _replayed(cur: S, ev: str, reason: str | None, status: str | None, leg: Leg) -> S:

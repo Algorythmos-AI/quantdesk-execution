@@ -11045,6 +11045,52 @@ BREAKS += [
 ]
 
 
+TX = "unit/test_t1_t2_exit_and_restart.py"
+BREAKS += [
+    b(
+        "T1",
+        f"{TX}::test_t1_the_collar_of_a_flatten_does_not_widen_while_nothing_went_out",
+        "oms/manager.py",
+        "a flatten held back before its sell uses up a collar",
+        ("        if len(t.exit_cids) > sent:  #", "        if True:  #"),
+    ),
+    b(
+        "T2",
+        f"{TX}::test_t2_the_fill_of_a_sell_sent_just_before_a_crash_closes_its_trade",
+        "oms/manager.py",
+        "a restart does not give an orphan sell back to its trade",
+        (
+            "                    t.exit_cids.append(leg.cid)\n                    t.exit_sent_at",
+            "                    t.exit_sent_at",
+        ),
+    ),
+    b(
+        "T2",
+        f"{TX}::test_t2_kill_3_closes_a_trade_whose_sell_was_sent_just_before_a_crash",
+        "outbox/store.py",
+        "the outbox does not tell the OMS that its legs are back",
+        ("        self.on_replayed()\n", ""),
+    ),
+    b(
+        "T2",
+        f"{TX}::test_t2_a_raised_stop_sent_just_before_a_crash_replaces_the_one_in_the_trades_file",
+        "oms/manager.py",
+        "an orphan stop is linked for its fills, but is not the trade's stop",
+        (
+            "                    if not leg.terminal and leg.state is not S.ABSENT:\n",
+            "                    if False:\n",
+        ),
+    ),
+    b(
+        "T2",
+        f"{TX}::test_guard_t2_a_sell_the_broker_never_got_leaves_no_trade_without_a_stop",
+        "oms/manager.py",
+        "the window of an orphan leg runs from the new process's first lookup, not from the send",
+        ("                    leg.pending_since = leg.sent_at\n", "                    pass\n"),
+    ),
+]
+
+
 def run(test: str) -> bool:
     r = subprocess.run(
         [PY, "-m", "pytest", "-q", "-x", "-o", "addopts=", f"tests/{test}"],

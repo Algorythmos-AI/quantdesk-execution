@@ -112,6 +112,29 @@ class OMS:
         self._flatten_at: dt.datetime | None = None  # the last time a flatten was asked, of any trade
         sender.past_deadline = self.past_deadline
         sender.stop_owner = self.stop_owner
+        sender.ob.on_replayed = self._relink
+
+    def _relink(self) -> None:
+        """T2: a sell or a stop is in the outbox before it is sent, and in its trade's file only after the answer. A
+        process that died in between left an order no trade names: give it back to its trade. Memory only: nothing is
+        written, sent or looked up here (a job builds this too), and a later start finds the same legs again."""
+        for t in self.active():
+            named = {*t.exit_cids, *t.protect_cids}
+            for leg in self.s.ob.for_intent(t.trade_id):
+                if leg.cid in named:
+                    continue
+                if leg.kind != "entry" and leg.unresolved and leg.pending_since is None:
+                    # the resolver's window is time for the broker to show an order it took: it runs from the send,
+                    # not from this process's first lookup, or lots whose stop is gone would wait it out twice
+                    leg.pending_since = leg.sent_at
+                if leg.kind == "protect":
+                    t.protect_cids.append(leg.cid)
+                    if not leg.terminal and leg.state is not S.ABSENT:
+                        # the old stop had ended before this one was sent: this is the trade's stop now
+                        t.stop_cid, t.stop_broker_id, t.stop_is_leg = leg.cid, leg.broker_id or "", False
+                elif leg.kind in ("exit", "flatten"):
+                    t.exit_cids.append(leg.cid)
+                    t.exit_sent_at = to_utc_iso(leg.sent_at)
 
     # ---- plumbing ----------------------------------------------------------------------------------------------
     def save(self, t: Trade) -> None:
@@ -1181,8 +1204,7 @@ class OMS:
             )
         collars = self.cfg.flatten_collars_pct
         n = t.flatten_attempts
-        t.flatten_attempts += 1
-        self.save(t)
+        sent = len(t.exit_cids)
         if n >= len(collars) and halt_unknown_ok and not t.option:
             # F1: past the collars while the halt state is still unknown: no market order (that needs `trading`);
             # the widest collar again, re-priced off this poll's bid, and one page a trade
@@ -1190,7 +1212,7 @@ class OMS:
         # a trade whose sells are blocked stays on the collars: never a market order after repeated refusals
         if n < len(collars) or t.option or halt_unknown_ok or t.sell_blocked:
             px = collared_sell_price(q, collars[min(n, len(collars) - 1)], t.asset_class)
-            return self.exit(
+            done = self.exit(
                 t,
                 t.held,
                 px,
@@ -1201,9 +1223,14 @@ class OMS:
                 requester=requester,
                 halt_unknown_ok=halt_unknown_ok,
             )
-        return self.exit(
-            t, t.held, None, reason, positions, open_orders, kind="flatten", market=True, requester=requester
-        )
+        else:
+            done = self.exit(
+                t, t.held, None, reason, positions, open_orders, kind="flatten", market=True, requester=requester
+            )
+        if len(t.exit_cids) > sent:  # a flatten held back before its sell uses up no collar
+            t.flatten_attempts += 1
+            self.save(t)
+        return done
 
     def move_stop(
         self,

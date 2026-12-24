@@ -1260,3 +1260,8 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | H4R | `test_h4_an_unknown_disarm_reason_is_journaled_and_read_back_as_a_fault` | a disarm reason core does not know is LATCH (an explained loss to the scorer) (`gateway.py`) | yes | yes |
 | H4R | `test_h4_an_unknown_disarm_reason_is_journaled_and_read_back_as_a_fault` | disarm journals a reason it was given as it is (`gateway.py`) | yes | yes |
 | H4R | `test_h4_a_journaled_disarm_reason_core_does_not_know_replays_as_a_fault` | a journaled disarm reason core does not know is restored as it is (`gateway.py`) | yes | yes |
+| T1 | `test_t1_the_collar_of_a_flatten_does_not_widen_while_nothing_went_out` | a flatten held back before its sell uses up a collar (`oms/manager.py`) | yes | yes |
+| T2 | `test_t2_the_fill_of_a_sell_sent_just_before_a_crash_closes_its_trade` | a restart does not give an orphan sell back to its trade (`oms/manager.py`) | yes | yes |
+| T2 | `test_t2_kill_3_closes_a_trade_whose_sell_was_sent_just_before_a_crash` | the outbox does not tell the OMS that its legs are back (`outbox/store.py`) | yes | yes |
+| T2 | `test_t2_a_raised_stop_sent_just_before_a_crash_replaces_the_one_in_the_trades_file` | an orphan stop is linked for its fills, but is not the trade's stop (`oms/manager.py`) | yes | yes |
+| T2 | `test_guard_t2_a_sell_the_broker_never_got_leaves_no_trade_without_a_stop` | the window of an orphan leg runs from the new process's first lookup, not from the send (`oms/manager.py`) | yes | yes |
