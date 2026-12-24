@@ -333,6 +333,7 @@ class Gateway:
         self.arm_refused: list[str] = []
         self.intents: dict[str, dict[str, Any]] = {}
         self.results: dict[str, Result] = {}  # every answered intent: re-posts get the same answer (review A)
+        self._notes_before = 0
         self._close_seq = 0
         self.dne_left: list[str] = []  # the expiring contracts the last sweep did not instruct (refused, or no time)
         self.cash_flows = Decimal(0)
@@ -1827,7 +1828,9 @@ class Gateway:
             # an exit, flatten or protect refused only for a passing reason is tried again: an identical exit has
             # the same id all day, so a cached refusal would block it for the session (#712). So is an exit or flatten
             # that was accepted and has sent nothing yet (T1): the engine is the only one that posts it again
-        held_back = prior is not None and not (done is not None and done.status == "refused")
+        held_back = prior is not None and (
+            not (done is not None and done.status == "refused") or self._held_record(intent["intent_id"]) is not None
+        )
         entry = intent["kind"] == "entry"
         try:
             if prior is None:  # a re-post run again is in the journal already
@@ -1856,10 +1859,11 @@ class Gateway:
             res = self._entry(intent)
         else:
             res = self._manage(intent)
-        was = self.results.get(intent["intent_id"])
         self.results[intent["intent_id"]] = res
-        # one row a change of codes: an exit refused for a passing reason is posted again at every poll of its engine
-        if res.status == "refused" and res.codes and (was is None or was.codes != res.codes):
+        # T1: a held exit is not a refusal, so it has its own record and no `rejected` row, also when a later post of
+        # it meets one (the lease, just after a restart). An exit refused before it was ever held has its row
+        on_record = intent["kind"] in CLOSING_KINDS and self._hold(intent["intent_id"], res)
+        if res.status == "refused" and res.codes and not on_record:
             with contextlib.suppress(JournalError):  # so a restart still answers a re-post with the same refusal
                 self.j.append(
                     order_event(
@@ -2237,6 +2241,30 @@ class Gateway:
         """The trade an exit or flatten matched when it was first posted, open or closed."""
         return next((t for t in self.oms.trades.values() if intent_id in t.exit_intents), None)
 
+    def _held_record(self, intent_id: str) -> dict[str, Any] | None:
+        t = self._exit_trade(intent_id)
+        return None if t is None else t.held_exits.get(intent_id)
+
+    def _hold(self, intent_id: str, res: Result) -> bool:
+        """Write down that a post of an exit or flatten sent nothing. True when that is on disk. Evidence only: a
+        failure here never changes the answer."""
+        t = self._exit_trade(intent_id)
+        if t is None or not t.active or self._exit_sells(intent_id):
+            return False
+        if res.status == "refused" and (intent_id not in t.held_exits or not RETRY_ON_REPOST & set(res.codes)):
+            return False  # its first post, or refused for good: a refusal, with its row
+        now = to_utc_iso(self.now())
+        new = {"codes": [], "first_at": now, "last_at": now, "posts": 0, "sent_at": "", "sold_at": "", "sold_qty": 0}
+        held = t.held_exits.setdefault(intent_id, new)
+        codes = res.codes or list(dict.fromkeys(str(n[1]) for n in t.notes[self._notes_before :])) or ["NOT_NAMED"]
+        held["codes"] += [c for c in codes if c not in held["codes"]]
+        held["last_at"], held["posts"] = now, held["posts"] + 1
+        try:
+            self.oms.save(t)
+        except Exception:  # noqa: BLE001
+            return False
+        return True
+
     def _exit_sells(self, intent_id: str) -> list[Leg]:
         """The sells an exit or flatten sent. A partial's remainder stop is not one of them."""
         return [x for x in self.oms.s.ob.legs.values() if x.requested_by == intent_id and x.kind in CLOSING_KINDS]
@@ -2278,6 +2306,7 @@ class Gateway:
             except Exception:  # noqa: BLE001 — not on disk means not tied after a restart: posted again, never lost
                 t.exit_intents.remove(intent["intent_id"])
                 return Result("refused", ["EXIT_FAILED"])
+        self._notes_before = len(t.notes)  # what this run notes on the trade is why it was held (`_hold`)
         if self._view() is None and not self._snapshot_usable():
             return Result("refused", ["BROKER_UNREADABLE"])
         try:

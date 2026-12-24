@@ -11049,13 +11049,6 @@ TX = "unit/test_t1_t2_exit_and_restart.py"
 BREAKS += [
     b(
         "T1",
-        f"{TX}::test_t1_a_flatten_posted_again_while_held_goes_out_at_the_first_collar",
-        "oms/manager.py",
-        "a flatten held back before its sell uses up a collar",
-        ("        if len(t.exit_cids) > sent:  #", "        if True:  #"),
-    ),
-    b(
-        "T1",
         f"{TX}::test_t1_a_held_back_exit_posted_again_after_a_restart_goes_out",
         "gateway.py",
         "an accepted exit that sent nothing is only a duplicate when posted again",
@@ -11129,16 +11122,50 @@ BREAKS += [
         "gateway.py",
         "every re-post marks the arrival price again",
         (
-            '        held_back = prior is not None and not (done is not None and done.status == "refused")\n',
-            "        held_back = False\n",
+            "        held_back = prior is not None and (\n",
+            "        held_back = False and (\n",
         ),
     ),
     b(
         "T1",
-        f"{TX}::test_t1_an_exit_posted_again_while_the_lease_is_away_leaves_one_refusal_row",
+        f"{TX}::test_t1_a_held_exit_leaves_a_record_and_no_refusal_row",
+        "oms/manager.py",
+        "a held exit that sold keeps an empty end on its record",
+        ('            if sold > held["sold_qty"]:\n', "            if False:\n"),
+    ),
+    b(
+        "T1",
+        f"{TX}::test_t1_a_held_exit_posted_while_the_lease_is_away_leaves_no_refusal_row",
         "gateway.py",
-        "every re-post that is refused again writes its row again",
-        (" and (was is None or was.codes != res.codes):\n", ":\n"),
+        "a held exit met by the lease after a restart writes a refusal row",
+        (" and not on_record:\n", ":\n"),
+    ),
+    b(
+        "T1",
+        f"{TX}::test_guard_t1_an_exit_refused_before_it_was_ever_held_writes_its_row",
+        "gateway.py",
+        "an exit refused at its first post is put on record and loses its row",
+        ("(intent_id not in t.held_exits or not RETRY_ON_REPOST & set(res.codes))", "False"),
+    ),
+    b(
+        "T1",
+        f"{TX}::test_t1_a_held_exit_goes_out_while_the_calendar_cannot_be_read",
+        "gateway.py",
+        "an unreadable calendar reads as the session being over",
+        (
+            "        return duplicate if close is not None and self.now() >= close else None\n",
+            "        return duplicate if close is None or self.now() >= close else None\n",
+        ),
+    ),
+    b(
+        "T2",
+        f"{TX}::test_guard_t2_a_send_time_ahead_of_the_clock_does_not_shorten_the_wait",
+        "oms/manager.py",
+        "a send time ahead of the clock starts the window",
+        (
+            "                    and leg.sent_at <= self.now()  # a send time ahead of the clock proves nothing: first lookup\n",
+            "",
+        ),
     ),
     b(
         "T2",

@@ -1264,7 +1264,6 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | T2 | `test_t2_kill_3_closes_a_trade_whose_sell_was_sent_just_before_a_crash` | the outbox does not tell the OMS that its legs are back (`outbox/store.py`) | yes | yes |
 | T2 | `test_t2_a_raised_stop_sent_just_before_a_crash_replaces_the_one_in_the_trades_file` | an orphan stop is linked for its fills, but is not the trade's stop (`oms/manager.py`) | yes | yes |
 | T2 | `test_guard_t2_a_sell_the_broker_never_got_leaves_no_trade_without_a_stop` | the window of an orphan leg runs from the new process's first lookup, not from the send (`oms/manager.py`) | yes | yes |
-| T1 | `test_t1_a_flatten_posted_again_while_held_goes_out_at_the_first_collar` | a flatten held back before its sell uses up a collar (`oms/manager.py`) | yes | yes |
 | T1 | `test_t1_a_held_back_exit_posted_again_after_a_restart_goes_out` | an accepted exit that sent nothing is only a duplicate when posted again (`gateway.py`) | yes | yes |
 | T1 | `test_guard_t1_an_old_exit_never_sells_a_newer_trade_in_the_same_contract` | an exit posted again takes the open trade of its contract, not its own (`gateway.py`) | yes | yes |
 | T1 | `test_guard_t1_an_exit_left_untied_by_a_crash_never_sells_a_newer_trade` | an exit never tied to a trade takes one that was opened after it (`gateway.py`) | yes | yes |
@@ -1274,4 +1273,8 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | T1 | `test_t1_an_exit_whose_sell_never_reached_the_broker_has_ended` | an exit whose only sell is absent reads as working (`gateway.py`) | yes | yes |
 | T1 | `test_t1_an_exit_refused_then_sent_is_not_refused_again_after_a_restart` | a refusal is read although the sell went out (`gateway.py`) | yes | yes |
 | T1 | `test_t1_a_held_back_exit_is_marked_for_its_costs_once` | every re-post marks the arrival price again (`gateway.py`) | yes | yes |
-| T1 | `test_t1_an_exit_posted_again_while_the_lease_is_away_leaves_one_refusal_row` | every re-post that is refused again writes its row again (`gateway.py`) | yes | yes |
+| T1 | `test_t1_a_held_exit_leaves_a_record_and_no_refusal_row` | a held exit that sold keeps an empty end on its record (`oms/manager.py`) | yes | yes |
+| T1 | `test_t1_a_held_exit_posted_while_the_lease_is_away_leaves_no_refusal_row` | a held exit met by the lease after a restart writes a refusal row (`gateway.py`) | yes | yes |
+| T1 | `test_guard_t1_an_exit_refused_before_it_was_ever_held_writes_its_row` | an exit refused at its first post is put on record and loses its row (`gateway.py`) | yes | yes |
+| T1 | `test_t1_a_held_exit_goes_out_while_the_calendar_cannot_be_read` | an unreadable calendar reads as the session being over (`gateway.py`) | yes | yes |
+| T2 | `test_guard_t2_a_send_time_ahead_of_the_clock_does_not_shorten_the_wait` | a send time ahead of the clock starts the window (`oms/manager.py`) | yes | yes |
