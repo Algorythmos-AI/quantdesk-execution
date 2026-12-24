@@ -1827,8 +1827,8 @@ class Gateway:
             # an exit, flatten or protect refused only for a passing reason is tried again: an identical exit has
             # the same id all day, so a cached refusal would block it for the session (#712). So is an exit or flatten
             # that was accepted and has sent nothing yet (T1): the engine is the only one that posts it again
-        entry = intent["kind"] == "entry"
         held_back = prior is not None and not (done is not None and done.status == "refused")
+        entry = intent["kind"] == "entry"
         try:
             if prior is None:  # a re-post run again is in the journal already
                 self.j.append(intent)

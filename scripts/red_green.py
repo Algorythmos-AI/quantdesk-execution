@@ -600,8 +600,8 @@ BREAKS: list[Break] = [
         "gateway.py",
         "a disarm blocks exits",
         (
-            '        t = self.oms.find(intent["engine"], symbol)\n        if t is None:',
-            '        if self.disarmed:\n            return Result("refused", ["DISARMED"])\n        t = self.oms.find(intent["engine"], symbol)\n        if t is None:',
+            '        t = self._exit_trade(intent["intent_id"]) or self.oms.find(intent["engine"], symbol)\n        if t is None:',
+            '        if self.disarmed:\n            return Result("refused", ["DISARMED"])\n        t = self._exit_trade(intent["intent_id"]) or self.oms.find(intent["engine"], symbol)\n        if t is None:',
         ),
     ),
     b(
