@@ -2401,6 +2401,7 @@ class Gateway:
                         "stop_price": float(t.stop_price),
                         "protected_at_broker": protected,
                         "stop_order_ids": [t.stop_broker_id] if t.stop_broker_id else [],
+                        **self._broker_mark(t.symbol),
                     }
                 )
             working = []
@@ -2455,6 +2456,21 @@ class Gateway:
                 "ledger_ok": self.j.healthy,
                 "reconcile": self.reconcile_state(),
             }
+
+    def _broker_mark(self, symbol: str) -> dict[str, Any]:
+        """T3x: the broker's own mark for a position (`Position.current_price`) as the latest good broker view gave
+        it, with the time of that view. It is not the snapshot's `mark_price` (`_mark`: the middle of a market-data
+        quote, missing exactly when quotes are) and takes nothing from it.
+
+        `_view` alone writes `positions` and `last_view`, both only for a read that came back whole, so the price is
+        never stamped with the time of a later, failed read or of this answer. Both are null when that view did not
+        show the position, when the broker gave no price, or when the price is not one (negative or not finite: no
+        made-up zero is handed on). Read-only: no order decision reads this."""
+        p, at = self.positions.get(symbol), self.last_view
+        px = p.current_price if p is not None else None
+        if px is None or at is None or not px.is_finite() or px < 0:
+            return {"broker_mark": None, "broker_mark_at": None}
+        return {"broker_mark": float(px), "broker_mark_at": to_utc_iso(at)}
 
     # ---- publishing to quantdesk-api (every 60 s, and after an order event: jobs.EventPublisher) --------------
     def _mark(self, trade_id: str) -> dict[str, Any]:

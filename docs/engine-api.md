@@ -256,7 +256,8 @@ Everything an engine needs to trade without quantdesk-api. `/v1/reconcile/{engin
   "budget_usd": 5000.0, "used_usd": 200.0, "left_usd": 4800.0,
   "positions": [
     {"intent_id": "qd-gap_hunter-20261201-0123456789abcdef", "asset_class": "stock", "symbol": "ABC", "occ": null,
-     "qty": 10, "avg_price": 20.0, "stop_price": 19.0, "protected_at_broker": true, "stop_order_ids": ["b-00002"]}
+     "qty": 10, "avg_price": 20.0, "stop_price": 19.0, "protected_at_broker": true, "stop_order_ids": ["b-00002"],
+     "broker_mark": 20.4, "broker_mark_at": "2026-12-01T15:30:58+00:00"}
   ],
   "working_orders": [
     {"client_order_id": null, "broker_order_id": "b-00002", "kind": "protect", "side": "sell", "type": "stop",
@@ -278,6 +279,15 @@ Everything an engine needs to trade without quantdesk-api. `/v1/reconcile/{engin
 - `protected_at_broker` is true only when a resting stop for at least the whole quantity was in the broker's
   open-orders list on the last poll (an OTO leg in `held` never counts).
 - `client_order_id` is null for an OTO stop leg.
+- `broker_mark`, `broker_mark_at`: the broker's own mark for the position (its positions row's `current_price`) as
+  the gateway's latest good broker read gave it, and the time of that read (UTC; the same read `reconcile.as_of`
+  names). A second price for an engine whose own quote read failed, never a quote: the snapshot's `mark_price` and
+  `mark_at` are another price (the middle of the last market-data quote the gateway used) and are not in this answer.
+  `broker_mark_at` is never the time of the answer: `as_of` less `broker_mark_at` is how old the price is, and a poll
+  whose read failed leaves both as the last good read gave them. `broker_mark` is a number, zero or more. Both are
+  null, and only together, when that read did not show the position (a positions read lagging a fill), when the
+  broker's row carried no price, or when its price was negative or not a number. The gateway makes no order decision
+  on either.
 
 ## Read-only relays for market-data (no caller credential)
 
