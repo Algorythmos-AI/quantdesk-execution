@@ -1543,3 +1543,19 @@ the page, the close and the start), so DNE_SWEEP_FAILED always goes out before i
 
 - `test_expiry_sweep_budgets_against_the_timeout_jobs_yaml_gives_it`
 - `test_expiry_sweep_pages_before_its_timeout_however_many_contracts_expire` (12 and 60 contracts, the broker hung)
+
+## T3x: the engine state carries the broker's mark (unit/test_engine_state_carries_mark.py)
+
+Each position of `GET /v1/state/{engine}` carries `broker_mark` (the broker's own `current_price` for the position,
+as the latest good broker read gave it) and `broker_mark_at` (the time of that read, never of the answer). Both are
+null, and only together, when that read did not show the position or gave no usable price. The snapshot's
+`mark_price` stays the quote's.
+
+- `test_t3x_each_position_of_the_engine_state_carries_the_brokers_mark_and_the_time_of_its_read`
+- `test_t3x_after_a_read_that_failed_the_mark_is_still_the_last_read_one_with_that_reads_time`
+- `test_t3x_a_position_the_broker_gave_no_mark_for_carries_both_keys_as_null`
+- `test_t3x_a_position_the_latest_broker_read_did_not_show_carries_both_keys_as_null`
+- `test_t3x_a_mark_is_never_negative_and_its_time_is_null_only_with_a_null_price`
+- `test_t3x_everything_the_engine_state_carries_today_is_still_there_with_the_same_value` (guard: no key dropped or changed)
+- `test_t3x_the_published_snapshot_keeps_its_own_mark_the_quotes` (guard: the snapshot still passes its schema)
+- `test_t3x_an_engine_is_given_only_its_own_positions` (guard: `gap_hunter`, `options_clone`)

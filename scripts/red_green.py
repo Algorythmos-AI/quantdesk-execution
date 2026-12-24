@@ -11045,6 +11045,75 @@ BREAKS += [
 ]
 
 
+# T3x: each position of the engine-state answer carries the broker's mark and the time of the read it came from
+T3X = "unit/test_engine_state_carries_mark.py"
+BREAKS += [
+    b(
+        "T3x",
+        f"{T3X}::test_t3x_each_position_of_the_engine_state_carries_the_brokers_mark_and_the_time_of_its_read",
+        "gateway.py",
+        "the mark is stamped with the time of the answer",
+        (
+            '        return {"broker_mark": float(px), "broker_mark_at": to_utc_iso(at)}',
+            '        return {"broker_mark": float(px), "broker_mark_at": to_utc_iso(self.now())}',
+        ),
+    ),
+    b(
+        "T3x",
+        f"{T3X}::test_t3x_after_a_read_that_failed_the_mark_is_still_the_last_read_one_with_that_reads_time",
+        "gateway.py",
+        "the mark is stamped with the time of the answer (after a failed read)",
+        (
+            '        return {"broker_mark": float(px), "broker_mark_at": to_utc_iso(at)}',
+            '        return {"broker_mark": float(px), "broker_mark_at": to_utc_iso(self.now())}',
+        ),
+    ),
+    b(
+        "T3x",
+        f"{T3X}::test_t3x_a_mark_is_never_negative_and_its_time_is_null_only_with_a_null_price",
+        "gateway.py",
+        "a negative price is handed on",
+        (
+            "        if px is None or at is None or not px.is_finite() or px < 0:",
+            "        if px is None or at is None:",
+        ),
+    ),
+    b(
+        "T3x",
+        f"{T3X}::test_t3x_a_position_the_broker_gave_no_mark_for_carries_both_keys_as_null",
+        "gateway.py",
+        "a missing price is given with a time",
+        (
+            "        if px is None or at is None or not px.is_finite() or px < 0:\n"
+            '            return {"broker_mark": None, "broker_mark_at": None}',
+            "        if px is None:\n"
+            '            return {"broker_mark": None, "broker_mark_at": to_utc_iso(self.now())}',
+        ),
+    ),
+    b(
+        "T3x",
+        f"{T3X}::test_t3x_a_position_the_latest_broker_read_did_not_show_carries_both_keys_as_null",
+        "gateway.py",
+        "a position the read did not show is given a price",
+        (
+            "        px = p.current_price if p is not None else None",
+            "        px = p.current_price if p is not None else Decimal(1)",
+        ),
+    ),
+    b(
+        "T3x",
+        f"{T3X}::test_t3x_the_published_snapshot_keeps_its_own_mark_the_quotes",
+        "gateway.py",
+        "the snapshot's mark is the broker's",
+        (
+            '                            **self._mark(p["intent_id"]),',
+            '                            "mark_price": p["broker_mark"],\n'
+            '                            "mark_at": p["broker_mark_at"],',
+        ),
+    ),
+]
+
+
 def run(test: str) -> bool:
     r = subprocess.run(
         [PY, "-m", "pytest", "-q", "-x", "-o", "addopts=", f"tests/{test}"],

@@ -1260,3 +1260,9 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | H4R | `test_h4_an_unknown_disarm_reason_is_journaled_and_read_back_as_a_fault` | a disarm reason core does not know is LATCH (an explained loss to the scorer) (`gateway.py`) | yes | yes |
 | H4R | `test_h4_an_unknown_disarm_reason_is_journaled_and_read_back_as_a_fault` | disarm journals a reason it was given as it is (`gateway.py`) | yes | yes |
 | H4R | `test_h4_a_journaled_disarm_reason_core_does_not_know_replays_as_a_fault` | a journaled disarm reason core does not know is restored as it is (`gateway.py`) | yes | yes |
+| T3x | `test_t3x_each_position_of_the_engine_state_carries_the_brokers_mark_and_the_time_of_its_read` | the mark is stamped with the time of the answer (`gateway.py`) | yes | yes |
+| T3x | `test_t3x_after_a_read_that_failed_the_mark_is_still_the_last_read_one_with_that_reads_time` | the mark is stamped with the time of the answer (after a failed read) (`gateway.py`) | yes | yes |
+| T3x | `test_t3x_a_mark_is_never_negative_and_its_time_is_null_only_with_a_null_price` | a negative price is handed on (`gateway.py`) | yes | yes |
+| T3x | `test_t3x_a_position_the_broker_gave_no_mark_for_carries_both_keys_as_null` | a missing price is given with a time (`gateway.py`) | yes | yes |
+| T3x | `test_t3x_a_position_the_latest_broker_read_did_not_show_carries_both_keys_as_null` | a position the read did not show is given a price (`gateway.py`) | yes | yes |
+| T3x | `test_t3x_the_published_snapshot_keeps_its_own_mark_the_quotes` | the snapshot's mark is the broker's (`gateway.py`) | yes | yes |
