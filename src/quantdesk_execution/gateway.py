@@ -97,6 +97,7 @@ LOCK_BUDGET_S = 5.0  # a poll or an intent never holds the gateway lock across b
 # B1: how long an engine's state read waits for the gateway lock before it is answered from the kept state. Well under
 # jobs.PUBLISH_LOCK_S (0.5 s), the wait the publish already gives the same lock, so the answer is out within that
 STATE_LOCK_S = 0.2
+LOCK_HOLD_LOG_S = 2.0  # B1: a poll that held the gateway lock for longer is logged, with its slowest broker read
 ENTITLEMENT_FAILS = 3
 ENTITLEMENT_WINDOW_S = 90.0
 # W6: listed after the serving process's own refusals in `pre_arm_codes`, as they always were (a refused arming is
@@ -328,6 +329,7 @@ class Gateway:
         # B1: per engine, the last engine-state answer built under the lock (`_keep_states`, `engine_state`). Written
         # only by a thread that holds the lock; read without it, one whole answer at a time (a dict lookup)
         self._kept: dict[str, dict[str, Any]] = {}
+        self._view_reads: list[tuple[str, float]] = []  # B1: this poll's broker reads and how long each took
         self.arming: ArmingRecord | None = None
         self.arm_seen: str | None = None
         self.disarmed: dict[str, str] = {}
@@ -1234,9 +1236,9 @@ class Gateway:
         """One account, one open-orders and one positions read (orders first, so a fill landing in between shows as
         a position the next read confirms, never as an excess sell, E4), and the broker clock every 30 s (E3)."""
         try:
-            account = self.b.account()
-            open_orders = self.b.open_orders()
-            positions = {p.symbol: p for p in self.b.positions()}
+            account = self._timed("account", self.b.account)
+            open_orders = self._timed("open_orders", self.b.open_orders)
+            positions = {p.symbol: p for p in self._timed("positions", self.b.positions)}
         except BrokerError:  # unreachable, or refused (a 401/403 key): no view, and the poll goes on (QD-DEC-0005)
             return None
         clock = None
@@ -1262,6 +1264,15 @@ class Gateway:
         self.last_view, self._view_at = self.now(), self.monotonic()
         self.last_account = account
         return account
+
+    def _timed[T](self, read: str, call: Callable[[], T]) -> T:
+        """B1: one of the view's three broker reads, made exactly as before, with the time it took noted for
+        `_log_hold`. The time is noted when the read raises too: the slowest read is most often one that timed out."""
+        start = self.monotonic()
+        try:
+            return call()
+        finally:
+            self._view_reads.append((read, self.monotonic() - start))
 
     def _account_gate(self) -> None:
         """QD-DEC-0005: until this process has read the broker's account and the owner's policy found it to be its
@@ -1308,10 +1319,29 @@ class Gateway:
         """One poll (`_poll`, unchanged), and before the lock is let go the state each engine may read is kept
         (B1), also when the poll raised: the kept state is the gateway's state at the end of its last poll."""
         with self.lock:
+            start, self._view_reads = self.monotonic(), []
             try:
                 self._poll()
             finally:
                 self._keep_states()
+                self._log_hold(self.monotonic() - start)
+
+    def _log_hold(self, held_s: float) -> None:
+        """B1 (observability only): one line when a poll held the gateway lock for longer than LOCK_HOLD_LOG_S, the
+        time for which an engine's read was answered from the kept state. It carries how long the lock was held and
+        the slowest of the view's three broker reads with its own time (`read`: account, open_orders or positions;
+        null when the poll did not get to them), both on this host's monotonic clock: a read that took most of the
+        hold is its cause, one that took little is not. Numbers and the read's name only: no symbol, price or
+        account."""
+        if held_s <= LOCK_HOLD_LOG_S:
+            return
+        read, read_s = max(self._view_reads, key=lambda x: x[1], default=(None, None))
+        self.log(
+            "gateway_lock_held",
+            held_s=round(held_s, 3),
+            read=read,
+            read_s=None if read_s is None else round(read_s, 3),
+        )
 
     def _keep_states(self) -> None:
         """B1: build every engine's state answer and keep it for the reads that cannot have the lock in time
