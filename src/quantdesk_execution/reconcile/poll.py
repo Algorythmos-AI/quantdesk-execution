@@ -33,6 +33,9 @@ class Report:
     codes: list[str] = field(default_factory=list)
     cancelled: list[str] = field(default_factory=list)
     excess: set[str] = field(default_factory=set)
+    # R1: each position finding with the symbol it was made on, (code, symbol). `codes` says only that the view
+    # held one; the gateway's two-read rule needs to know whether the previous view showed it on the same symbol
+    position_findings: set[tuple[str, str]] = field(default_factory=set)
 
     @property
     def clean(self) -> bool:
@@ -95,12 +98,15 @@ def reconcile(
     for sym, p in positions.items():
         if p.qty < 0:
             rep.codes.append("SHORT_POSITION")
+            rep.position_findings.add(("SHORT_POSITION", sym))
         elif p.qty > held.get(sym, 0) + max((deliveries or {}).get(sym, 0), 0):
             rep.codes.append("UNKNOWN_POSITION")
+            rep.position_findings.add(("UNKNOWN_POSITION", sym))
     for sym, q in held.items():
         got = positions.get(sym)
         if got is None or got.qty < q:
             rep.codes.append("POSITION_SHORTFALL")
+            rep.position_findings.add(("POSITION_SHORTFALL", sym))
 
     # excess sells: ours resting beyond the position could open a short
     for sym in {o.symbol for o in open_orders}:

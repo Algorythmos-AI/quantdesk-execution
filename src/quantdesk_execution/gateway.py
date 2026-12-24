@@ -383,7 +383,7 @@ class Gateway:
         self._journal_arm_gone = False  # since this start the source answered without the journal's arming
         self._journal_disarms: dict[str, str] = {}  # and the disarms journalled after it: a restart keeps them
         self._lease_journalled: tuple[str, int] | None = None  # the (holder, token) this process last journalled
-        self._position_findings: set[str] = set()
+        self._position_findings: set[tuple[str, str]] = set()  # R1: (code, symbol) the last reconciled view held
         self._excess_prev: set[str] = set()
         self._firing: set[str] = set()
         self._firing_now: set[str] = set()
@@ -1393,7 +1393,14 @@ class Gateway:
     def _reconcile(self) -> None:
         """Reconcile this poll's view, and let a position finding block only when the previous poll saw it too: one
         position read lagging a fill is not a mismatch (production's two-read rule). Excess sells are cancelled
-        only when the previous poll saw them too (E4). Order findings block at once."""
+        only when the previous poll saw them too (E4). Order findings block at once.
+
+        R1: "saw it too" is the same finding on the same symbol, as it is for excess sells. A finding on symbol A at
+        one view and on symbol B at the next is two first sightings, not one mismatch seen twice. The views are
+        consecutive ones: what the last view held replaces what was kept, it is never added to it, so A, then B,
+        then A confirms nothing. A poll with no view runs no reconcile and keeps what the last view held, as before.
+        Nothing is loosened for one sighting: it is still listed (`<CODE>_UNCONFIRMED`) and the view is still not
+        clean, so entries are refused at once."""
         self._deliveries()
         self._reconciled = True
         rep = reconcile(
@@ -1405,8 +1412,10 @@ class Gateway:
         )
         self._excess_prev = rep.excess
         found = {c for c in rep.codes if c in POSITION_FINDINGS}
-        confirmed = found & self._position_findings
-        self._position_findings = found
+        # a code is confirmed when at least one symbol showed it at the previous view too; a second symbol that
+        # shows it for the first time never hides the first
+        confirmed = {c for c, _ in rep.position_findings & self._position_findings}
+        self._position_findings = set(rep.position_findings)
         codes = [c for c in rep.codes if c not in POSITION_FINDINGS or c in confirmed]
         pending = sorted(found - confirmed)
         self.reconcile_codes = codes + [f"{c}_UNCONFIRMED"[:32] for c in pending]
