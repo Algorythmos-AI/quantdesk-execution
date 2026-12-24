@@ -10735,6 +10735,159 @@ BREAKS += [
 ]
 
 
+# B1R: an engine's state read is answered from the kept state while a poll holds the lock in a slow broker read, and
+# a long hold is logged with its slowest read
+B1R = "unit/test_b1_slow_broker_read.py"
+B1K = "unit/test_b1_kept_state.py"
+BREAKS += [
+    b(
+        "B1R",
+        f"{B1R}::test_b1_an_engine_state_read_is_answered_while_a_poll_waits_on_a_slow_broker_read[positions]",
+        "gateway.py",
+        "the read waits for the lock however long the poll holds it",
+        (
+            "            if kept is not None:\n                return {**copy.deepcopy(kept)",
+            "            if False:\n                return {**copy.deepcopy(kept)",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1R}::test_b1_an_engine_state_read_is_answered_while_a_poll_waits_on_a_slow_broker_read[account]",
+        "gateway.py",
+        "a poll keeps no state for the reads",
+        ("            finally:\n                self._keep_states()", "            finally:\n                pass"),
+    ),
+    b(
+        "B1R",
+        f"{B1R}::test_b1_an_engine_state_read_is_answered_while_a_poll_waits_on_a_slow_broker_read[open_orders]",
+        "gateway.py",
+        "the kept answer is given under the time it was built at, so its age does not show",
+        (
+            '                return {**copy.deepcopy(kept), "as_of": to_utc_iso(self.now())}',
+            "                return copy.deepcopy(kept)",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_the_engines_own_read_under_the_lock_is_kept_too",
+        "gateway.py",
+        "an engine's own read under the lock is not kept",
+        (
+            "            self._kept[engine] = copy.deepcopy(doc)  # the caller owns",
+            "            pass  # the caller owns",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_the_kept_answer_is_the_last_one_built_under_the_lock_with_only_as_of_new",
+        "gateway.py",
+        "the kept answer is given under the time it was built at, so its age does not show",
+        (
+            '                return {**copy.deepcopy(kept), "as_of": to_utc_iso(self.now())}',
+            "                return copy.deepcopy(kept)",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_the_kept_answer_after_a_poll_is_the_state_that_poll_ended_with",
+        "gateway.py",
+        "a poll keeps no state for the reads",
+        ("            finally:\n                self._keep_states()", "            finally:\n                pass"),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_an_answer_kept_from_before_a_disarm_is_never_given_after_it",
+        "gateway.py",
+        "an answer kept from before a disarm is given after it",
+        ("            self._kept.clear()  # B1:", "            pass  # B1:"),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_with_nothing_kept_the_read_waits_for_the_lock_and_no_answer_is_made_up",
+        "gateway.py",
+        "with nothing kept an answer is made up",
+        (
+            "            kept = self._kept.get(engine)",
+            '            kept = self._kept.get(engine, {"engine": engine, "armed": False, "positions": []})',
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_a_caller_that_changes_its_answer_changes_no_later_one",
+        "gateway.py",
+        "the answer handed to a caller is the kept one itself",
+        (
+            "            self._kept[engine] = copy.deepcopy(doc)  # the caller owns",
+            "            self._kept[engine] = doc  # the caller owns",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_a_caller_that_changes_its_answer_changes_no_later_one",
+        "gateway.py",
+        "a kept answer is handed out with its own lists",
+        (
+            '                return {**copy.deepcopy(kept), "as_of": to_utc_iso(self.now())}',
+            '                return {**kept, "as_of": to_utc_iso(self.now())}',
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_a_poll_that_raised_has_kept_the_state_it_ended_with",
+        "gateway.py",
+        "a poll that raises keeps nothing",
+        (
+            "            finally:\n                self._keep_states()\n                self._log_hold(self.monotonic() - start)",
+            "            else:\n                self._keep_states()\n            finally:\n                self._log_hold(self.monotonic() - start)",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1R}::test_b1_new_requirement_a_lock_hold_over_two_seconds_is_logged_with_the_read_that_caused_it[account]",
+        "gateway.py",
+        "a long lock hold is not logged",
+        ("        if held_s <= LOCK_HOLD_LOG_S:", "        if True:"),
+    ),
+    b(
+        "B1R",
+        f"{B1R}::test_b1_new_requirement_a_lock_hold_over_two_seconds_is_logged_with_the_read_that_caused_it[positions]",
+        "gateway.py",
+        "the line names the first read, not the slowest",
+        (
+            "        read, read_s = max(self._view_reads, key=lambda x: x[1], default=(None, None))",
+            "        read, read_s = self._view_reads[0] if self._view_reads else (None, None)",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1R}::test_b1_new_requirement_a_lock_hold_over_two_seconds_is_logged_with_the_read_that_caused_it[open_orders]",
+        "gateway.py",
+        "the open-orders read is not timed",
+        (
+            '            open_orders = self._timed("open_orders", self.b.open_orders)',
+            "            open_orders = self.b.open_orders()",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1R}::test_b1_new_requirement_a_poll_whose_reads_are_quick_logs_no_lock_hold",
+        "gateway.py",
+        "every poll logs a lock hold",
+        ("        if held_s <= LOCK_HOLD_LOG_S:", "        if held_s <= 0:"),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_a_slow_read_that_fails_is_named_in_the_lock_hold_line[account]",
+        "gateway.py",
+        "a read that raises is not timed",
+        (
+            "        try:\n            return call()\n        finally:\n            self._view_reads.append((read, self.monotonic() - start))",
+            "        got = call()\n        self._view_reads.append((read, self.monotonic() - start))\n        return got",
+        ),
+    ),
+]
+
+
 # QD-DEC-0005 (D-032): the account is verified before any send, in every process that sends; F5's trading level is
 # exact and its approved level at least that (owner, 21 Dec 2026)
 G = "unit/test_d032_account_gate.py"

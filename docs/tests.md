@@ -1509,6 +1509,36 @@ in the `lease-db` CI job against Postgres 16 set up by quantdesk-infra's `compos
 - `test_calstale_the_0920_check_refuses_when_serves_health_lacks_the_check`
 - `test_calstale_the_0920_check_refuses_when_its_own_calendar_read_fails`
 
+## B1R: a slow broker read does not stand in front of an engine's read (unit/test_b1_slow_broker_read.py, unit/test_b1_kept_state.py)
+
+While a poll holds the gateway lock in a broker read, `GET /v1/state/{engine}` is answered within 0.5 s from the kept
+state (the last answer built under the lock), with `as_of` the time of the answer and `reconcile.as_of` the time of
+the view behind it. A poll that held the lock for more than 2 s logs `gateway_lock_held` with its slowest view read.
+Red/green item B1R.
+
+- `test_b1_the_bounds_of_these_tests_are_the_codes_own`
+- `test_b1_an_engine_state_read_is_answered_while_a_poll_waits_on_a_slow_broker_read` (`account`, `open_orders`, `positions`)
+- `test_b1_with_a_position_open_the_answer_comes_in_time_and_shows_the_stop_kept`
+- `test_b1_slow_reads_with_a_position_open_sell_nothing_and_keep_the_stop` (guard: 6 s and the adapter's read limit)
+- `test_b1_a_missing_stop_goes_back_in_the_poll_whose_reads_used_up_the_lock_budget` (guard)
+- `test_b1_new_requirement_a_lock_hold_over_two_seconds_is_logged_with_the_read_that_caused_it` (`account`, `open_orders`, `positions`)
+- `test_b1_new_requirement_a_poll_whose_reads_are_quick_logs_no_lock_hold`
+- `test_b1_the_bound_leaves_room_for_the_wait` (unit/test_b1_kept_state.py)
+- `test_b1_the_kept_answer_is_the_last_one_built_under_the_lock_with_only_as_of_new` (unit/test_b1_kept_state.py)
+- `test_b1_the_kept_answer_after_a_poll_is_the_state_that_poll_ended_with` (unit/test_b1_kept_state.py)
+- `test_b1_the_engines_own_read_under_the_lock_is_kept_too` (unit/test_b1_kept_state.py)
+- `test_b1_an_answer_kept_from_before_a_disarm_is_never_given_after_it` (unit/test_b1_kept_state.py)
+- `test_b1_with_nothing_kept_the_read_waits_for_the_lock_and_no_answer_is_made_up` (unit/test_b1_kept_state.py)
+- `test_b1_a_caller_that_changes_its_answer_changes_no_later_one` (unit/test_b1_kept_state.py)
+- `test_b1_a_poll_that_raised_has_kept_the_state_it_ended_with` (unit/test_b1_kept_state.py)
+- `test_b1_a_slow_read_that_fails_is_named_in_the_lock_hold_line` (unit/test_b1_kept_state.py; `account`, `open_orders`, `positions`)
+
+Not fixed, and red on purpose: `test_b1_a_stop_the_gateway_owes_is_sent_while_a_broker_read_is_slow`. The stop it
+wants would be sized on the view of the poll before (`OMS._protect` takes the position and the other resting sells
+from the view it is handed), where a healthy poll today sizes it on that poll's own fresh read and sends none when
+that read shows no position (`FLAT_READ_LAGGING`). Sending it first needs a fresh read of that one symbol before the
+send, inside `oms/manager.py`.
+
 ## LU: an unreadable latch is a fault, not a loss (unit/test_latch_unreadable.py)
 
 Still fail-closed. `LATCH_UNREADABLE` replaces the loss code, and it stands beside `DISARMED_LATCH` until the next

@@ -1163,6 +1163,22 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | JT | `test_expiry_sweep_pages_before_its_timeout_however_many_contracts_expire[one-try-overruns]` | a sweep sends every instruction whatever the time left (`gateway.py`) | yes | yes |
 | JT | `test_expiry_sweep_pages_before_its_timeout_however_many_contracts_expire[retries-overrun]` | a retry starts with no time left for it (`jobs.py`) | yes | yes |
 | JT | `test_expiry_sweep_budgets_against_the_timeout_jobs_yaml_gives_it` | the budget is not the timeout jobs.yaml gives the job (`jobs.py`) | yes | yes |
+| B1R | `test_b1_an_engine_state_read_is_answered_while_a_poll_waits_on_a_slow_broker_read[positions]` | the read waits for the lock however long the poll holds it (`gateway.py`) | yes | yes |
+| B1R | `test_b1_an_engine_state_read_is_answered_while_a_poll_waits_on_a_slow_broker_read[account]` | a poll keeps no state for the reads (`gateway.py`) | yes | yes |
+| B1R | `test_b1_an_engine_state_read_is_answered_while_a_poll_waits_on_a_slow_broker_read[open_orders]` | the kept answer is given under the time it was built at, so its age does not show (`gateway.py`) | yes | yes |
+| B1R | `test_b1_the_engines_own_read_under_the_lock_is_kept_too` | an engine's own read under the lock is not kept (`gateway.py`) | yes | yes |
+| B1R | `test_b1_the_kept_answer_is_the_last_one_built_under_the_lock_with_only_as_of_new` | the kept answer is given under the time it was built at, so its age does not show (`gateway.py`) | yes | yes |
+| B1R | `test_b1_the_kept_answer_after_a_poll_is_the_state_that_poll_ended_with` | a poll keeps no state for the reads (`gateway.py`) | yes | yes |
+| B1R | `test_b1_an_answer_kept_from_before_a_disarm_is_never_given_after_it` | an answer kept from before a disarm is given after it (`gateway.py`) | yes | yes |
+| B1R | `test_b1_with_nothing_kept_the_read_waits_for_the_lock_and_no_answer_is_made_up` | with nothing kept an answer is made up (`gateway.py`) | yes | yes |
+| B1R | `test_b1_a_caller_that_changes_its_answer_changes_no_later_one` | the answer handed to a caller is the kept one itself (`gateway.py`) | yes | yes |
+| B1R | `test_b1_a_caller_that_changes_its_answer_changes_no_later_one` | a kept answer is handed out with its own lists (`gateway.py`) | yes | yes |
+| B1R | `test_b1_a_poll_that_raised_has_kept_the_state_it_ended_with` | a poll that raises keeps nothing (`gateway.py`) | yes | yes |
+| B1R | `test_b1_new_requirement_a_lock_hold_over_two_seconds_is_logged_with_the_read_that_caused_it[account]` | a long lock hold is not logged (`gateway.py`) | yes | yes |
+| B1R | `test_b1_new_requirement_a_lock_hold_over_two_seconds_is_logged_with_the_read_that_caused_it[positions]` | the line names the first read, not the slowest (`gateway.py`) | yes | yes |
+| B1R | `test_b1_new_requirement_a_lock_hold_over_two_seconds_is_logged_with_the_read_that_caused_it[open_orders]` | the open-orders read is not timed (`gateway.py`) | yes | yes |
+| B1R | `test_b1_new_requirement_a_poll_whose_reads_are_quick_logs_no_lock_hold` | every poll logs a lock hold (`gateway.py`) | yes | yes |
+| B1R | `test_b1_a_slow_read_that_fails_is_named_in_the_lock_hold_line[account]` | a read that raises is not timed (`gateway.py`) | yes | yes |
 | D032 | `test_b1_send_refused_until_verified` | the adapter sends before its account is verified (`broker/alpaca.py`) | yes | yes |
 | D032 | `test_d032_startup_mismatch_refuses_every_send_and_is_never_undone` | a refused account is not kept (`broker/alpaca.py`) | yes | yes |
 | D032 | `test_d032_startup_mismatch_refuses_every_send_and_is_never_undone` | a later read undoes a refusal (`broker/alpaca.py`) | yes | yes |

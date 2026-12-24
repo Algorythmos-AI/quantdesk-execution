@@ -241,6 +241,19 @@ entry's.
 
 Everything an engine needs to trade without quantdesk-api. `/v1/reconcile/{engine}` returns the `reconcile` object.
 
+The answer does not wait for the broker (B1). A poll holds the gateway's lock while its broker reads are under way
+(up to the adapter's read limit each). A state read waits 0.2 s for that lock; when it cannot have it, it is given
+the **kept** answer: this engine's state as it was last built under the lock (at the end of the last poll, or at this
+engine's own last read, whichever is later), whole, never a poll half-way. Only `as_of` is new: it is always the time
+of the answer. `reconcile.as_of` stays the time of the broker view the answer was built on, so **`as_of` less
+`reconcile.as_of` is at least the age of what the answer says**; an engine that must not act on an old view checks
+that difference. A kept answer can lack what happened since it was built (an intent taken, a fill the stream
+brought), and may still say `armed` or `protected_at_broker` for as long as the lock is held; the gateway decides
+nothing on it, and checks every intent again, under the lock, when it is submitted. No answer kept from before a
+disarm is given after it, and before the first poll there is none: those reads wait for the lock. `GET /v1/intents/{id}`
+and `/health` always wait for it. A poll that held the lock for more than 2 s logs one line, `gateway_lock_held`,
+with `held_s` and the slowest of its three view reads (`read`: `account`, `open_orders` or `positions`; `read_s`).
+
 ```json
 {
   "schema": "quantdesk-execution/engine_state@1",

@@ -1,0 +1,227 @@
+"""B1, the kept state: what an engine's read is told when it cannot have the gateway lock in time.
+
+`test_b1_slow_broker_read.py` pins that the read is answered in time and shows the age of its view. These tests pin
+what that answer is, and the cases in which there is none to give:
+
+- it is the last answer built under the lock, whole, with only `as_of` new;
+- no answer kept from before a disarm is given after it, and with nothing kept none is made up: the read waits for
+  the lock, as it always did;
+- a poll that raised has kept the state it ended with;
+- the lock-hold line names a slow read that failed, too (the slowest read is most often one that timed out).
+
+The lock is held here by a thread of the test, not by a poll: whoever holds it, the read is answered the same way.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import datetime as dt
+import threading
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from quantdesk_core.clock import to_utc_iso
+from quantdesk_core.safety import DisarmReason
+
+from doubles.rig import OCC, Rig
+from quantdesk_execution import jobs
+from quantdesk_execution.broker.base import TransportError
+from quantdesk_execution.gateway import LOCK_HOLD_LOG_S, STATE_LOCK_S
+
+ENGINE = "options_clone"
+ANSWER_WITHIN_S = jobs.PUBLISH_LOCK_S  # the bound of test_b1_slow_broker_read.py
+CAP_S = 10.0  # real seconds after which a held lock lets go by itself: a broken test fails, it never hangs
+
+
+@contextlib.contextmanager
+def lock_held(r: Rig) -> Iterator[None]:
+    """The gateway lock, held by another thread until this block is left."""
+    got, release = threading.Event(), threading.Event()
+
+    def hold() -> None:
+        with r.gw.lock:
+            got.set()
+            release.wait(CAP_S)
+
+    holder = threading.Thread(target=hold, name="lock-holder", daemon=True)
+    holder.start()
+    assert got.wait(CAP_S)
+    try:
+        yield
+    finally:
+        release.set()
+        holder.join(CAP_S)
+
+
+class Asked:
+    """A question put to the gateway from a thread of its own, as the HTTP server puts an engine's read."""
+
+    def __init__(self, ask: Callable[[], Any]) -> None:
+        self.answers: list[Any] = []
+        self.thread = threading.Thread(target=lambda: self.answers.append(ask()), name="engine-read", daemon=True)
+        self.thread.start()
+
+    def answered_within(self, seconds: float) -> bool:
+        self.thread.join(seconds)
+        return not self.thread.is_alive()
+
+    @property
+    def answer(self) -> Any:
+        assert self.answered_within(CAP_S) and self.answers, "the read was never answered"
+        return self.answers[0]
+
+
+def _protected(tmp_path: Path) -> Rig:
+    """Armed, with an option position of the engine whose stop has been seen resting."""
+    r = Rig(tmp_path)
+    r.arm()
+    r.quotes.set(OCC, "1.95", "2.05")
+    doc = r.intent(engine=ENGINE, option=True, qty=1, limit=2.0, stop=1.5, max_loss=300)
+    assert r.submit(doc).status == "accepted"
+    r.b.fill(r.trade(doc).entry_cid, "2.00")
+    r.gw.poll()
+    r.gw.poll()
+    assert r.pages == [] and r.gw.armed()
+    return r
+
+
+def test_b1_the_bound_leaves_room_for_the_wait() -> None:
+    assert 0 < STATE_LOCK_S * 2 <= ANSWER_WITHIN_S  # the wait for the lock is at most half the bound for the answer
+
+
+def test_b1_the_kept_answer_is_the_last_one_built_under_the_lock_with_only_as_of_new(tmp_path: Path) -> None:
+    r = _protected(tmp_path)
+    last = r.gw.engine_state(ENGINE)  # built under the lock
+    (pos,) = last["positions"]
+    assert pos["protected_at_broker"] is True and last["armed"] is True
+    r.clock.t += dt.timedelta(seconds=7)
+    with lock_held(r):
+        asked = Asked(lambda: r.gw.engine_state(ENGINE))
+        assert asked.answered_within(ANSWER_WITHIN_S)
+    kept = asked.answer
+    assert kept["as_of"] == to_utc_iso(r.clock()) != last["as_of"]  # the time of this answer
+    assert {k: v for k, v in kept.items() if k != "as_of"} == {k: v for k, v in last.items() if k != "as_of"}
+    assert list(kept) == list(last)
+    # the view behind it is dated as it was: the answer shows it is at least seven seconds old
+    age = dt.datetime.fromisoformat(kept["as_of"]) - dt.datetime.fromisoformat(kept["reconcile"]["as_of"])
+    assert age >= dt.timedelta(seconds=7)
+
+
+def test_b1_the_kept_answer_after_a_poll_is_the_state_that_poll_ended_with(tmp_path: Path) -> None:
+    """The engine has not read since the poll that saw its stop rest: the kept answer is that poll's, not an older
+    one of the engine's own reads."""
+    r = Rig(tmp_path)
+    r.arm()
+    r.quotes.set(OCC, "1.95", "2.05")
+    doc = r.intent(engine=ENGINE, option=True, qty=1, limit=2.0, stop=1.5, max_loss=300)
+    assert r.submit(doc).status == "accepted"
+    assert r.gw.engine_state(ENGINE)["positions"] == []  # the engine's own last read: nothing held yet
+    t = r.trade(doc)
+    r.b.fill(t.entry_cid, "2.00")
+    r.gw.poll()  # the fill is seen and the stop is sent
+    r.gw.poll()  # the stop is seen resting
+    with lock_held(r):
+        asked = Asked(lambda: r.gw.engine_state(ENGINE))
+        assert asked.answered_within(ANSWER_WITHIN_S)
+    (pos,) = asked.answer["positions"]
+    assert (pos["occ"], pos["qty"], pos["protected_at_broker"]) == (OCC, 1, True)
+    assert pos["stop_order_ids"] == [t.stop_broker_id]
+
+
+def test_b1_the_engines_own_read_under_the_lock_is_kept_too(tmp_path: Path) -> None:
+    """An intent taken after the last poll is in the engine's next read, and that read is the kept answer from then
+    on: the engine is not told less than it was last told."""
+    r = Rig(tmp_path)
+    r.arm()
+    assert r.gw.engine_state(ENGINE)["used_usd"] == 0.0
+    r.quotes.set(OCC, "1.95", "2.05")
+    doc = r.intent(engine=ENGINE, option=True, qty=1, limit=2.0, stop=1.5, max_loss=300)
+    assert r.submit(doc).status == "accepted"  # no poll since
+    told = r.gw.engine_state(ENGINE)
+    assert told["used_usd"] == 200.0 and [w["kind"] for w in told["working_orders"]] == []  # not in a view yet
+    with lock_held(r):
+        asked = Asked(lambda: r.gw.engine_state(ENGINE))
+        assert asked.answered_within(ANSWER_WITHIN_S)
+    assert asked.answer["used_usd"] == 200.0 and asked.answer["left_usd"] == told["left_usd"]
+
+
+def test_b1_an_answer_kept_from_before_a_disarm_is_never_given_after_it(tmp_path: Path) -> None:
+    r = _protected(tmp_path)
+    assert r.gw.engine_state(ENGINE)["armed"] is True  # kept: armed
+    r.gw.disarm(DisarmReason.CLOCK_SKEW)
+    with lock_held(r):
+        asked = Asked(lambda: r.gw.engine_state(ENGINE))
+        early = asked.answered_within(ANSWER_WITHIN_S)
+        said = [a["armed"] for a in asked.answers]
+    assert not early, f"an answer kept from before the disarm was given after it (armed: {said})"
+    st = asked.answer  # the lock is free again: the answer is built now
+    assert st["armed"] is False and st["disarmed_codes"] == ["CLOCK_SKEW"]
+
+
+def test_b1_with_nothing_kept_the_read_waits_for_the_lock_and_no_answer_is_made_up(tmp_path: Path) -> None:
+    r = Rig(tmp_path)  # no poll yet, and no read
+    with lock_held(r):
+        asked = Asked(lambda: r.gw.engine_state(ENGINE))
+        early = asked.answered_within(ANSWER_WITHIN_S)
+    assert not early, f"a read with no kept answer was answered without the lock: {asked.answers}"
+    st = asked.answer
+    assert st["engine"] == ENGINE and st["armed"] is False and st["positions"] == []
+
+
+def test_b1_a_caller_that_changes_its_answer_changes_no_later_one(tmp_path: Path) -> None:
+    r = _protected(tmp_path)
+    want = r.gw.engine_state(ENGINE)["positions"]
+    mine = r.gw.engine_state(ENGINE)  # built under the lock, and kept
+    mine["positions"].clear()
+    mine["reconcile"]["clean"] = False
+    with lock_held(r):
+        first = Asked(lambda: r.gw.engine_state(ENGINE))
+        assert first.answered_within(ANSWER_WITHIN_S)
+        got = first.answer
+        assert got["positions"] == want and got["reconcile"]["clean"] is True
+        got["positions"].clear()  # nor does changing a kept answer change the next one
+        second = Asked(lambda: r.gw.engine_state(ENGINE))
+        assert second.answered_within(ANSWER_WITHIN_S)
+        assert second.answer["positions"] == want
+
+
+def test_b1_a_poll_that_raised_has_kept_the_state_it_ended_with(tmp_path: Path) -> None:
+    r = _protected(tmp_path)
+    r.gw.disarm(DisarmReason.CLOCK_SKEW)  # nothing is kept now
+
+    def broken() -> bool:
+        raise RuntimeError("the halt read broke")
+
+    r.market.market_halt = broken  # type: ignore[method-assign]
+    with pytest.raises(RuntimeError):
+        r.gw.poll()
+    with lock_held(r):
+        asked = Asked(lambda: r.gw.engine_state(ENGINE))
+        assert asked.answered_within(ANSWER_WITHIN_S)
+    st = asked.answer
+    assert st["armed"] is False and st["disarmed_codes"] == ["CLOCK_SKEW"]
+    (pos,) = st["positions"]
+    assert (pos["occ"], pos["protected_at_broker"]) == (OCC, True)
+
+
+@pytest.mark.parametrize("read", ["account", "open_orders", "positions"])
+def test_b1_a_slow_read_that_fails_is_named_in_the_lock_hold_line(tmp_path: Path, read: str) -> None:
+    """A read that times out is the usual slow read. The poll goes on without a view (as before), and the line
+    still names the read and how long it took before it failed."""
+    r = _protected(tmp_path)
+    r.logs.clear()
+    took = LOCK_HOLD_LOG_S + 0.5
+
+    def timed_out(*_a: Any, **_k: Any) -> Any:
+        r.clock.t += dt.timedelta(seconds=took)
+        raise TransportError("read timeout")
+
+    real = getattr(r.b, read)
+    setattr(r.b, read, timed_out)
+    r.gw.poll()
+    setattr(r.b, read, real)
+    lines = [(event, fields) for event, fields in r.logs if fields.get("read") is not None]
+    assert lines == [("gateway_lock_held", {"held_s": took, "read": read, "read_s": took})]
+    assert r.gw.armed() and r.pages == []  # one failed read: the stop rests, nothing is paged
