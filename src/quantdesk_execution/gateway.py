@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import collections
 import contextlib
+import copy
 import dataclasses
 import datetime as dt
 import itertools
@@ -93,6 +94,9 @@ RETRY_ON_REPOST: Final = frozenset(
 )
 
 LOCK_BUDGET_S = 5.0  # a poll or an intent never holds the gateway lock across broker calls for longer (re-review B f)
+# B1: how long an engine's state read waits for the gateway lock before it is answered from the kept state. Well under
+# jobs.PUBLISH_LOCK_S (0.5 s), the wait the publish already gives the same lock, so the answer is out within that
+STATE_LOCK_S = 0.2
 ENTITLEMENT_FAILS = 3
 ENTITLEMENT_WINDOW_S = 90.0
 # W6: listed after the serving process's own refusals in `pre_arm_codes`, as they always were (a refused arming is
@@ -321,6 +325,9 @@ class Gateway:
         self.skew = skew or SkewMonitor()
         self.contracts_ok = contracts_ok or _contracts_ok
         self.lock = threading.RLock()
+        # B1: per engine, the last engine-state answer built under the lock (`_keep_states`, `engine_state`). Written
+        # only by a thread that holds the lock; read without it, one whole answer at a time (a dict lookup)
+        self._kept: dict[str, dict[str, Any]] = {}
         self.arming: ArmingRecord | None = None
         self.arm_seen: str | None = None
         self.disarmed: dict[str, str] = {}
@@ -688,6 +695,7 @@ class Gateway:
             if code in self.disarmed:
                 return
             self.disarmed[code] = to_utc_iso(self.now())
+            self._kept.clear()  # B1: no answer kept from before a disarm is ever given after it (the read then waits)
             self._marker(False)
             self.page(f"DISARMED_{code}")
             rec = {
@@ -1297,6 +1305,27 @@ class Gateway:
 
     # ---- the poll ------------------------------------------------------------------------------------------------
     def poll(self) -> None:
+        """One poll (`_poll`, unchanged), and before the lock is let go the state each engine may read is kept
+        (B1), also when the poll raised: the kept state is the gateway's state at the end of its last poll."""
+        with self.lock:
+            try:
+                self._poll()
+            finally:
+                self._keep_states()
+
+    def _keep_states(self) -> None:
+        """B1: build every engine's state answer and keep it for the reads that cannot have the lock in time
+        (`engine_state`). Called with the lock held, when the caller's work is done, so a kept answer never shows a
+        poll half-way (a stop taken off a trade before it rests again, a view read and not yet reconciled). An
+        answer that cannot be built is not kept: that engine's read then waits for the lock, as it always did."""
+        for e in self.engines:
+            try:
+                self._kept[e] = self._engine_state(e)
+            except Exception:  # noqa: BLE001 — never a reason for a poll to fail; the read itself will raise it
+                self._kept.pop(e, None)
+
+    def _poll(self) -> None:
+        """The poll itself, as it was. Its own `with self.lock` is re-entrant: `poll` holds the lock already."""
         with self.lock:
             self.oms.deadline = self.now() + dt.timedelta(seconds=LOCK_BUDGET_S)
             while self._stream_q:
@@ -2375,8 +2404,32 @@ class Gateway:
 
     def engine_state(self, engine: str) -> dict[str, Any]:
         """Everything an engine needs to trade without quantdesk-api: arming, kill, budget, its own positions with
-        broker protection, working orders, last fills, journal and reconcile status. Numbers and codes only."""
-        with self.lock:
+        broker protection, working orders, last fills, journal and reconcile status. Numbers and codes only.
+
+        B1: a poll holds the gateway lock for as long as its broker reads take, and an engine's client gives up on a
+        read long before that. The read waits STATE_LOCK_S for the lock. With it, the answer is built as before.
+        Without it, the answer is the kept one: this engine's state as it was last built under the lock (the end of
+        the last poll, or this engine's last read, whichever is later), whole, with nothing read from the state the
+        lock holder is changing. Only `as_of` is new (the time of this answer); `reconcile.as_of` is still the time
+        of the broker view the kept answer was built on, so the difference of the two is at least the age of what
+        the engine is told. A kept answer may say armed, or protected, for as long as the lock is held: that is safe
+        only because nothing is decided on it here. Every intent is checked again under the lock, on the gateway's
+        own state, when it is submitted. With no kept answer (none built yet, or a disarm since) the read waits for
+        the lock, as it always did."""
+        if not self.lock.acquire(timeout=STATE_LOCK_S):
+            kept = self._kept.get(engine)
+            if kept is not None:
+                return {**copy.deepcopy(kept), "as_of": to_utc_iso(self.now())}
+            self.lock.acquire()
+        try:
+            doc = self._engine_state(engine)
+            self._kept[engine] = copy.deepcopy(doc)  # the caller owns `doc`; the kept one is never handed out
+            return doc
+        finally:
+            self.lock.release()
+
+    def _engine_state(self, engine: str) -> dict[str, Any]:
+        with self.lock:  # re-entrant: every caller holds it already
             arm = self.arming
             kill = self.kill.reading(engine, self.market_halt)
             trades = self.oms.active(engine)
