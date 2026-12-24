@@ -11113,6 +11113,102 @@ BREAKS += [
     ),
 ]
 
+# T3x, where the mark comes from: the broker's own price as its positions read gave it; never the quote's middle
+# (`_mark`), never a clamp, never a zero standing in for no price
+T3S = "unit/test_engine_state_broker_mark_source.py"
+BREAKS += [
+    b(
+        "T3x",
+        f"{T3S}::test_t3x_the_quotes_mark_never_appears_in_the_engine_state_answer",
+        "gateway.py",
+        "the engine state is given the quote's mark under the broker's names",
+        (
+            "                        **self._broker_mark(t.symbol),",
+            '                        "broker_mark": self._mark(t.trade_id)["mark_price"],\n'
+            '                        "broker_mark_at": self._mark(t.trade_id)["mark_at"],',
+        ),
+    ),
+    b(
+        "T3x",
+        f"{T3S}::test_t3x_the_brokers_mark_is_given_when_the_gateway_holds_no_quote_mark_at_all",
+        "gateway.py",
+        "the engine state is given the quote's mark under the broker's names (no quote used)",
+        (
+            "                        **self._broker_mark(t.symbol),",
+            '                        "broker_mark": self._mark(t.trade_id)["mark_price"],\n'
+            '                        "broker_mark_at": self._mark(t.trade_id)["mark_at"],',
+        ),
+    ),
+    b(
+        "T3x",
+        f"{T3S}::test_t3x_a_price_the_broker_did_not_give_is_null_with_a_null_time_never_a_stand_in[absent]",
+        "gateway.py",
+        "a missing price is given as zero",
+        (
+            "        px = p.current_price if p is not None else None",
+            "        px = (p.current_price or Decimal(0)) if p is not None else None",
+        ),
+    ),
+    b(
+        "T3x",
+        f"{T3S}::test_t3x_a_price_the_broker_did_not_give_is_null_with_a_null_time_never_a_stand_in[negative]",
+        "gateway.py",
+        "a negative price is clamped to zero, as the quote's mark is",
+        (
+            "        if px is None or at is None or not px.is_finite() or px < 0:",
+            "        px = None if px is None or not px.is_finite() else max(px, Decimal(0))\n"
+            "        if px is None or at is None:",
+        ),
+    ),
+    b(
+        "T3x",
+        f"{T3S}::test_t3x_a_price_the_broker_did_not_give_is_null_with_a_null_time_never_a_stand_in[infinite]",
+        "gateway.py",
+        "a price that is not finite is handed on",
+        (
+            "        if px is None or at is None or not px.is_finite() or px < 0:",
+            "        if px is None or at is None or px < 0:",
+        ),
+    ),
+    b(
+        "T3x",
+        f"{T3S}::test_t3x_a_real_zero_from_the_broker_is_passed_on_as_zero",
+        "gateway.py",
+        "a real zero is taken for no price",
+        (
+            "        if px is None or at is None or not px.is_finite() or px < 0:",
+            "        if not px or at is None or not px.is_finite() or px < 0:",
+        ),
+    ),
+    b(
+        "T3x",
+        f"{T3S}::test_t3x_a_real_price_is_given_as_the_broker_gave_it_with_the_time_of_that_read[2.35]",
+        "gateway.py",
+        "the mark is stamped with the time of the answer",
+        (
+            '        return {"broker_mark": float(px), "broker_mark_at": to_utc_iso(at)}',
+            '        return {"broker_mark": float(px), "broker_mark_at": to_utc_iso(self.now())}',
+        ),
+    ),
+    b(
+        "T3x",
+        f"{T3S}::test_t3x_a_positions_row_with_no_usable_current_price_is_read_as_no_price[row0]",
+        "broker/alpaca.py",
+        "a positions row without a current price is read as zero",
+        (
+            '        current_price=_dec(p.get("current_price")),',
+            '        current_price=_dec(p.get("current_price")) or Decimal(0),',
+        ),
+    ),
+    b(
+        "T3x",
+        f"{T3S}::test_t3x_a_current_price_that_is_not_a_number_is_read_as_no_price[NaN]",
+        "broker/alpaca.py",
+        "a price that is not finite is read as a price",
+        ("    return d if d.is_finite() else None", "    return d"),
+    ),
+]
+
 
 def run(test: str) -> bool:
     r = subprocess.run(

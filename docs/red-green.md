@@ -1266,3 +1266,12 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | T3x | `test_t3x_a_position_the_broker_gave_no_mark_for_carries_both_keys_as_null` | a missing price is given with a time (`gateway.py`) | yes | yes |
 | T3x | `test_t3x_a_position_the_latest_broker_read_did_not_show_carries_both_keys_as_null` | a position the read did not show is given a price (`gateway.py`) | yes | yes |
 | T3x | `test_t3x_the_published_snapshot_keeps_its_own_mark_the_quotes` | the snapshot's mark is the broker's (`gateway.py`) | yes | yes |
+| T3x | `test_t3x_the_quotes_mark_never_appears_in_the_engine_state_answer` | the engine state is given the quote's mark under the broker's names (`gateway.py`) | yes | yes |
+| T3x | `test_t3x_the_brokers_mark_is_given_when_the_gateway_holds_no_quote_mark_at_all` | the engine state is given the quote's mark under the broker's names (no quote used) (`gateway.py`) | yes | yes |
+| T3x | `test_t3x_a_price_the_broker_did_not_give_is_null_with_a_null_time_never_a_stand_in[absent]` | a missing price is given as zero (`gateway.py`) | yes | yes |
+| T3x | `test_t3x_a_price_the_broker_did_not_give_is_null_with_a_null_time_never_a_stand_in[negative]` | a negative price is clamped to zero, as the quote's mark is (`gateway.py`) | yes | yes |
+| T3x | `test_t3x_a_price_the_broker_did_not_give_is_null_with_a_null_time_never_a_stand_in[infinite]` | a price that is not finite is handed on (`gateway.py`) | yes | yes |
+| T3x | `test_t3x_a_real_zero_from_the_broker_is_passed_on_as_zero` | a real zero is taken for no price (`gateway.py`) | yes | yes |
+| T3x | `test_t3x_a_real_price_is_given_as_the_broker_gave_it_with_the_time_of_that_read[2.35]` | the mark is stamped with the time of the answer (`gateway.py`) | yes | yes |
+| T3x | `test_t3x_a_positions_row_with_no_usable_current_price_is_read_as_no_price[row0]` | a positions row without a current price is read as zero (`broker/alpaca.py`) | yes | yes |
+| T3x | `test_t3x_a_current_price_that_is_not_a_number_is_read_as_no_price[NaN]` | a price that is not finite is read as a price (`broker/alpaca.py`) | yes | yes |
