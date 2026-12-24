@@ -40,7 +40,7 @@ def sold(r: Rig) -> int:
 def option_entry(r: Rig, qty: int = 1, reason: str = "SETUP") -> Trade:
     """An armed option entry, filled, with its stop resting."""
     r.quotes.set(OCC, "1.98", "2.00")
-    doc = r.intent(engine=ENGINE, option=True, qty=qty, limit=2.0, stop=1.5, max_loss=300, reason=reason)
+    doc = r.intent(engine=ENGINE, option=True, qty=qty, limit=2.0, stop=1.5, max_loss=100 + 200 * qty, reason=reason)
     res = r.submit(doc)
     assert res.status == "accepted", res.codes
     t = r.trade(doc)
@@ -156,6 +156,22 @@ def test_t1_a_deferred_exit_outlives_a_restart(tmp_path: Path) -> None:
     r.fill_sells_when_sleeping(OCC)
     polls(r, 300, until=lambda: r.b.held_qty(OCC) == 0)
     assert r.b.held_qty(OCC) == 0 and r.oms.trades[t.trade_id].state == "closed" and sold(r) == 1
+
+
+def test_t1_a_deferred_exit_sells_only_the_lots_its_trade_still_holds(tmp_path: Path) -> None:
+    """An exit of two contracts is held by a halt; the stop sells one of them meanwhile. Only the other is sold."""
+    r, t = opened(tmp_path, qty=2)
+    over = _halt(r)
+    assert r.submit(exit_intent(r, qty=2)).status == "accepted"
+    r.b.fill(r.b.resting_stops(OCC)[0].id, "1.50", qty=1)
+    polls(r, 5)
+    assert t.held == 1 and sold(r) == 1
+    placed = set(r.b.orders)
+    over()
+    r.fill_sells_when_sleeping(OCC)
+    polls(r, 120, until=lambda: t.state == "closed")
+    assert t.state == "closed" and r.b.held_qty(OCC) == 0 and sold(r) == 2
+    assert [o.qty for i, o in r.b.orders.items() if i not in placed and o.type == "limit"] == [1]
 
 
 def test_guard_t1_a_deferred_exit_never_sells_a_newer_trade_in_the_same_contract(tmp_path: Path) -> None:
