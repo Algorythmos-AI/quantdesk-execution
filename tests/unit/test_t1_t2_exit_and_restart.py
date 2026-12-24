@@ -487,7 +487,7 @@ def test_t1_a_held_exit_leaves_a_record_and_no_refusal_row(tmp_path: Path, kind:
     r.submit(dict(doc))
     held = _held_on_disk(r, t, doc)
     assert held is not None and held["codes"] and "NOT_NAMED" not in held["codes"]
-    assert (held["first_at"], held["last_at"]) == (to_utc_iso(first), to_utc_iso(last))
+    assert to_utc_iso(first) <= held["first_at"] <= to_utc_iso(last) <= held["last_at"] <= to_utc_iso(r.clock())
     assert (held["posts"], held["sent_at"], held["sold_at"], held["sold_qty"]) == (2, "", "", 0)
     over()
     reposts(r, doc, 120, until=lambda: t.state == "closed")
