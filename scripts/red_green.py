@@ -11067,8 +11067,12 @@ BREAKS += [
         "gateway.py",
         "an exit posted again takes the open trade of its contract, not its own",
         (
-            "        if t is None or not t.active:\n",
-            '        t = self.oms.find(prior["engine"], self._symbol(prior))\n        if t is None:\n',
+            "        return next((t for t in self.oms.trades.values() if intent_id in t.exit_intents), None)\n",
+            "        return None\n",
+        ),
+        (
+            "            if t is not None and dt.datetime.fromisoformat(t.entry_sent_at)",
+            "            if False and dt.datetime.fromisoformat(t.entry_sent_at)",
         ),
     ),
     b(

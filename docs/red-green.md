@@ -1264,3 +1264,13 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | T2 | `test_t2_kill_3_closes_a_trade_whose_sell_was_sent_just_before_a_crash` | the outbox does not tell the OMS that its legs are back (`outbox/store.py`) | yes | yes |
 | T2 | `test_t2_a_raised_stop_sent_just_before_a_crash_replaces_the_one_in_the_trades_file` | an orphan stop is linked for its fills, but is not the trade's stop (`oms/manager.py`) | yes | yes |
 | T2 | `test_guard_t2_a_sell_the_broker_never_got_leaves_no_trade_without_a_stop` | the window of an orphan leg runs from the new process's first lookup, not from the send (`oms/manager.py`) | yes | yes |
+| T1 | `test_t1_a_flatten_posted_again_while_held_goes_out_at_the_first_collar` | a flatten held back before its sell uses up a collar (`oms/manager.py`) | yes | yes |
+| T1 | `test_t1_a_held_back_exit_posted_again_after_a_restart_goes_out` | an accepted exit that sent nothing is only a duplicate when posted again (`gateway.py`) | yes | yes |
+| T1 | `test_guard_t1_an_old_exit_never_sells_a_newer_trade_in_the_same_contract` | an exit posted again takes the open trade of its contract, not its own (`gateway.py`) | yes | yes |
+| T1 | `test_guard_t1_an_exit_left_untied_by_a_crash_never_sells_a_newer_trade` | an exit never tied to a trade takes one that was opened after it (`gateway.py`) | yes | yes |
+| T1 | `test_t1_a_replaced_exit_never_runs_again` | an exit that a later one replaced runs again (`gateway.py`) | yes | yes |
+| T1 | `test_t1_an_error_after_the_sell_went_out_is_not_a_refusal` | an exit whose sell went out is run again (`gateway.py`) | yes | yes |
+| T1 | `test_guard_t1_a_held_back_exit_that_is_no_longer_wanted_sends_nothing` | a held exit runs again after the close (`gateway.py`) | yes | yes |
+| T1 | `test_t1_an_exit_whose_sell_never_reached_the_broker_has_ended` | an exit whose only sell is absent reads as working (`gateway.py`) | yes | yes |
+| T1 | `test_t1_an_exit_refused_then_sent_is_not_refused_again_after_a_restart` | a refusal is read although the sell went out (`gateway.py`) | yes | yes |
+| T1 | `test_t1_a_held_back_exit_is_marked_for_its_costs_once` | every re-post marks the arrival price again (`gateway.py`) | yes | yes |
