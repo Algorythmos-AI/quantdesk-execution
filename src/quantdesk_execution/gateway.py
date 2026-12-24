@@ -65,6 +65,7 @@ from quantdesk_execution.oms.sender import EntryJournalRefused
 from quantdesk_execution.oms.trades import Trade
 from quantdesk_execution.outbox.journal import Journal, JournalError, Tail, order_event, p95
 from quantdesk_execution.outbox.machine import S
+from quantdesk_execution.outbox.store import Leg
 from quantdesk_execution.protect.orders import collared_sell_price
 from quantdesk_execution.protect.stocks import entry_request
 from quantdesk_execution.reconcile import deliveries, eod
@@ -79,6 +80,7 @@ STALE_VIEW_S = 10.0
 CLOCK_STALE_S = 90.0  # the broker clock is read every CLOCK_EVERY_S: two reads may be missed, not three
 BROKER_OUTAGE_PAGE_S = 60.0
 REDUCING_KINDS: Final = frozenset({"exit", "flatten", "protect"})
+CLOSING_KINDS: Final = frozenset({"exit", "flatten"})
 # refusals that pass by themselves: a re-post of a risk-reducing intent refused for one of these is run again
 RETRY_ON_REPOST: Final = frozenset(
     {
@@ -1803,7 +1805,10 @@ class Gateway:
             if end is not None:
                 return end  # a stop move that was held back and has since ended: its end, and nothing is done again
             done = self.results.get(intent["intent_id"])
-            retry = (
+            closing = intent["kind"] in CLOSING_KINDS
+            if closing and (answer := self._closing_answer(prior, done)) is not None:
+                return answer
+            retry = closing or (
                 done is not None
                 and done.status == "refused"
                 and intent["kind"] in REDUCING_KINDS
@@ -1820,8 +1825,10 @@ class Gateway:
                         return out
                 return Result("duplicate", [], {"intent_id": intent["intent_id"]})
             # an exit, flatten or protect refused only for a passing reason is tried again: an identical exit has
-            # the same id all day, so a cached refusal would block it for the session (#712)
+            # the same id all day, so a cached refusal would block it for the session (#712). So is an exit or flatten
+            # that was accepted and has sent nothing yet (T1): the engine is the only one that posts it again
         entry = intent["kind"] == "entry"
+        held_back = prior is not None and not (done is not None and done.status == "refused")
         try:
             if prior is None:  # a re-post run again is in the journal already
                 self.j.append(intent)
@@ -1865,7 +1872,7 @@ class Gateway:
                         reason_codes=res.codes,  # every code of the refusal (the daily report reads them all)
                     )
                 )
-        if res.status == "accepted" and self.arrival is not None:
+        if res.status == "accepted" and self.arrival is not None and not held_back:  # marked once, not at every re-post
             occ = intent["occ"]
             try:
                 self.arrival(intent["intent_id"], None if occ else intent["symbol"], occ)
@@ -2224,11 +2231,51 @@ class Gateway:
         self.oms._book_entry(t)
         return Result("accepted", [], {"confirmed": ok, "filled_qty": t.filled_qty})
 
+    def _exit_trade(self, intent_id: str) -> Trade | None:
+        """The trade an exit or flatten matched when it was first posted, open or closed."""
+        return next((t for t in self.oms.trades.values() if intent_id in t.exit_intents), None)
+
+    def _exit_sells(self, intent_id: str) -> list[Leg]:
+        """The sells an exit or flatten sent. A partial's remainder stop is not one of them."""
+        return [x for x in self.oms.s.ob.legs.values() if x.requested_by == intent_id and x.kind in CLOSING_KINDS]
+
+    def _closing_answer(self, prior: Mapping[str, Any], done: Result | None) -> Result | None:
+        """The answer to an exit or flatten posted again, or None when it is to be run again (T1). Judged on what is
+        on disk (its sells, its trade), so a restart changes nothing. It runs again only while it has sent no sell, its
+        own trade is still open, no later exit or flatten of that trade took its place, and the session is not over."""
+        iid = prior["intent_id"]
+        duplicate = Result("duplicate", [], {"intent_id": iid})
+        if self._exit_sells(iid):
+            return duplicate
+        if done is not None and done.status == "refused" and not RETRY_ON_REPOST & set(done.codes):
+            return Result("refused", list(done.codes))  # refused for good (review A)
+        t = self._exit_trade(iid)
+        if t is None:  # the process died before it was tied to a trade: never to one that was opened after it
+            t = self.oms.find(prior["engine"], self._symbol(prior))
+            if t is not None and dt.datetime.fromisoformat(t.entry_sent_at) > dt.datetime.fromisoformat(
+                prior["created_at"]
+            ):
+                t = None
+        elif t.exit_intents[-1] != iid:
+            return duplicate
+        if t is None or not t.active:
+            self.results[iid] = Result("refused", ["NO_TRADE"])  # no journal row: nothing was asked of the broker
+            return Result("refused", ["NO_TRADE"])
+        close = self._close_at()
+        return duplicate if close is not None and self.now() >= close else None
+
     def _manage(self, intent: dict[str, Any]) -> Result:
         symbol = self._symbol(intent)
-        t = self.oms.find(intent["engine"], symbol)
+        t = self._exit_trade(intent["intent_id"]) or self.oms.find(intent["engine"], symbol)
         if t is None:
             return Result("refused", ["NO_TRADE"])
+        if intent["kind"] in CLOSING_KINDS and intent["intent_id"] not in t.exit_intents:
+            t.exit_intents.append(intent["intent_id"])
+            try:
+                self.oms.save(t)
+            except Exception:  # noqa: BLE001 — not on disk means not tied after a restart: posted again, never lost
+                t.exit_intents.remove(intent["intent_id"])
+                return Result("refused", ["EXIT_FAILED"])
         if self._view() is None and not self._snapshot_usable():
             return Result("refused", ["BROKER_UNREADABLE"])
         try:
@@ -2257,6 +2304,8 @@ class Gateway:
                     requester=iid,
                 )
         except Exception as e:  # noqa: BLE001 — an exit that could not run is retried by the engine; never a crash
+            if intent["kind"] in CLOSING_KINDS and self._exit_sells(iid):
+                return Result("accepted", [], {"flat": False, "state": t.state})  # its sell is out: read, not re-run
             return Result("refused", [getattr(e, "code", "EXIT_FAILED")])
         return Result("accepted", [], {"flat": done, "state": t.state})
 
@@ -2353,6 +2402,11 @@ class Gateway:
             if doc["kind"] == "protect":
                 res = self._move_end(intent_id) or res
             sold = sum(x["filled_qty"] for x in legs if x["kind"] in ("exit", "flatten", "protect"))
+            asked = legs
+            if doc["kind"] in CLOSING_KINDS:
+                asked = [x for x in legs if x["kind"] in CLOSING_KINDS]
+                if asked and res is not None and res.status == "refused":
+                    res = Result("accepted")  # refused at first for a passing reason, then its sell went out
             return {
                 "intent_id": intent_id,
                 "kind": doc["kind"],
@@ -2362,8 +2416,13 @@ class Gateway:
                 if t is not None
                 else (
                     "working"
-                    if any(not ob.legs[x["client_order_id"]].terminal for x in legs if x["client_order_id"])
-                    else ("done" if legs else (res.status if res else "received"))
+                    if any(
+                        not ob.legs[x["client_order_id"]].terminal
+                        and not (doc["kind"] in CLOSING_KINDS and x["state"] == "absent")  # it never got there: ended
+                        for x in asked
+                        if x["client_order_id"]
+                    )
+                    else ("done" if asked else (res.status if res else "received"))
                 ),
                 "filled_qty": t.filled_qty if t is not None else sold,
                 "avg_entry": None if t is None or t.avg_entry is None else float(t.avg_entry),

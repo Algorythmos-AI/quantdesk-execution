@@ -11048,6 +11048,88 @@ BREAKS += [
 TX = "unit/test_t1_t2_exit_and_restart.py"
 BREAKS += [
     b(
+        "T1",
+        f"{TX}::test_t1_a_flatten_posted_again_while_held_goes_out_at_the_first_collar",
+        "oms/manager.py",
+        "a flatten held back before its sell uses up a collar",
+        ("        if len(t.exit_cids) > sent:  #", "        if True:  #"),
+    ),
+    b(
+        "T1",
+        f"{TX}::test_t1_a_held_back_exit_posted_again_after_a_restart_goes_out",
+        "gateway.py",
+        "an accepted exit that sent nothing is only a duplicate when posted again",
+        ("            retry = closing or (\n", "            retry = (\n"),
+    ),
+    b(
+        "T1",
+        f"{TX}::test_guard_t1_an_old_exit_never_sells_a_newer_trade_in_the_same_contract",
+        "gateway.py",
+        "an exit posted again takes the open trade of its contract, not its own",
+        (
+            "        if t is None or not t.active:\n",
+            '        t = self.oms.find(prior["engine"], self._symbol(prior))\n        if t is None:\n',
+        ),
+    ),
+    b(
+        "T1",
+        f"{TX}::test_guard_t1_an_exit_left_untied_by_a_crash_never_sells_a_newer_trade",
+        "gateway.py",
+        "an exit never tied to a trade takes one that was opened after it",
+        (
+            "            if t is not None and dt.datetime.fromisoformat(t.entry_sent_at)",
+            "            if False and dt.datetime.fromisoformat(t.entry_sent_at)",
+        ),
+    ),
+    b(
+        "T1",
+        f"{TX}::test_t1_a_replaced_exit_never_runs_again",
+        "gateway.py",
+        "an exit that a later one replaced runs again",
+        ("        elif t.exit_intents[-1] != iid:\n", "        elif False:\n"),
+    ),
+    b(
+        "T1",
+        f"{TX}::test_t1_an_error_after_the_sell_went_out_is_not_a_refusal",
+        "gateway.py",
+        "an exit whose sell went out is run again",
+        ("        if self._exit_sells(iid):\n            return duplicate\n", ""),
+    ),
+    b(
+        "T1",
+        f"{TX}::test_guard_t1_a_held_back_exit_that_is_no_longer_wanted_sends_nothing",
+        "gateway.py",
+        "a held exit runs again after the close",
+        ("        return duplicate if close is not None and self.now() >= close else None\n", "        return None\n"),
+    ),
+    b(
+        "T1",
+        f"{TX}::test_t1_an_exit_whose_sell_never_reached_the_broker_has_ended",
+        "gateway.py",
+        "an exit whose only sell is absent reads as working",
+        (
+            '                        and not (doc["kind"] in CLOSING_KINDS and x["state"] == "absent")  # it never got there: ended\n',
+            "",
+        ),
+    ),
+    b(
+        "T1",
+        f"{TX}::test_t1_an_exit_refused_then_sent_is_not_refused_again_after_a_restart",
+        "gateway.py",
+        "a refusal is read although the sell went out",
+        ('                if asked and res is not None and res.status == "refused":\n', "                if False:\n"),
+    ),
+    b(
+        "T1",
+        f"{TX}::test_t1_a_held_back_exit_is_marked_for_its_costs_once",
+        "gateway.py",
+        "every re-post marks the arrival price again",
+        (
+            '        held_back = prior is not None and not (done is not None and done.status == "refused")\n',
+            "        held_back = False\n",
+        ),
+    ),
+    b(
         "T2",
         f"{TX}::test_t2_the_fill_of_a_sell_sent_just_before_a_crash_closes_its_trade",
         "oms/manager.py",

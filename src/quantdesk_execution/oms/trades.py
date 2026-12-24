@@ -50,6 +50,9 @@ class Trade:
     stop_is_leg: bool = False
     group_id: str = ""
     exit_cids: list[str] = field(default_factory=list)
+    # T1: every exit or flatten intent of an engine that matched this trade, oldest first. An id posted again runs for
+    # this trade or for none, never for a newer one in the same contract, and only while it is the last of the list
+    exit_intents: list[str] = field(default_factory=list)
     protect_cids: list[str] = field(default_factory=list)
     rerests: int = 0
     protect_given_up: bool = False
