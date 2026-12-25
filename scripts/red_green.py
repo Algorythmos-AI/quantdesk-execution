@@ -1115,7 +1115,10 @@ BREAKS += [
         f"{R}::test_e16_a_parent_that_fills_after_the_h1_timer_has_its_oto_leg_adopted",
         "oms/manager.py",
         "a late OTO leg orphaned",
-        ("        if leg.state is S.FILLED and not t.option and not t.stop_broker_id:", "        if False:"),
+        (
+            "        if leg.state is S.FILLED and not t.option and not t.stop_broker_id and not self._stop_tied(t):",
+            "        if False:",
+        ),
     ),
     b(
         "E17",
@@ -2720,8 +2723,9 @@ BREAKS += [
         "jobs.py",
         "the watcher's first read is made outside any try: a raise there ends the watching thread",
         (
-            "        try:\n            seen = self._seq()  # where",
-            "        if True:\n            seen = self._seq()  # where",
+            "        try:\n            seen = self._seq()  # where the watching starts from: an event that lands before the first wait counts\n"
+            "        except Exception as e:",
+            "        seen = self._seq()\n        try:\n            pass\n        except Exception as e:",
         ),
     ),
     b(
@@ -3550,7 +3554,7 @@ BREAKS += [
         "an exit is priced off a zero bid",
         (
             '                self.note_once(t, "EXIT_NO_BID", note_every=True)  # no bid: nothing to collar off, nothing is sent\n                return False\n',
-            "",
+            "                pass\n",
         ),
     ),
     b(
@@ -5958,8 +5962,8 @@ BREAKS += [
         "oms/manager.py",
         '`self.note(t, "STOP_REFUSED_BY_BROKER", leg.reason)` -> `self.note(t, "XXSTOP_REFUSED_BY_BROKERXX", leg.rea...`',
         (
-            '            t.rerests += 1\n            self.note(t, "STOP_REFUSED_BY_BROKER", leg.reason)\n',
-            '            t.rerests += 1\n            self.note(t, "XXSTOP_REFUSED_BY_BROKERXX", leg.reason)\n',
+            '            t.rerests += 0 if keep else 1\n            self.note(t, "STOP_REFUSED_BY_BROKER", leg.reason)\n',
+            '            t.rerests += 0 if keep else 1\n            self.note(t, "XXSTOP_REFUSED_BY_BROKERXX", leg.reason)\n',
         ),
     ),
     b(
@@ -6154,8 +6158,8 @@ BREAKS += [
         "oms/manager.py",
         '`t.stop_broker_id, t.stop_is_leg, t.group_id = sl.id, True, sl.group_id or ""` -> `t.stop_broker_id, t.stop...`',
         (
-            '                    t.stop_broker_id, t.stop_is_leg, t.group_id = sl.id, True, sl.group_id or ""\n',
-            '                    t.stop_broker_id, t.stop_is_leg, t.group_id = sl.id, True, sl.group_id or "XXXX"\n',
+            '                    t.group_id = sl.group_id or ""\n',
+            '                    t.group_id = sl.group_id or "XXXX"\n',
         ),
     ),
     b(
@@ -9450,7 +9454,7 @@ BREAKS += [
         "failing never clears",
         (
             "            st.reset()\n            if hc is not None:\n                hc.ping_async(HC_SLUG)  # resolves the check\n            return\n",
-            "",
+            "            pass\n",
         ),
     ),
     b(
@@ -9713,7 +9717,7 @@ BREAKS += [
         f"{PC}::test_durable_remove_removes_a_file_and_passes_when_it_is_already_gone",
         "risk/latches.py",
         "a verdict whose folder is gone fails the removal",
-        ("        if not path.parent.is_dir():\n            return\n", ""),
+        ("        if not path.parent.is_dir():\n            return\n", "        pass\n"),
     ),
     b(
         "A9",
@@ -11270,8 +11274,12 @@ BREAKS += [
         "gateway.py",
         "a read that raises is not timed",
         (
-            "        try:\n            return call()\n        finally:\n            self._view_reads.append((read, self.monotonic() - start))",
-            "        got = call()\n        self._view_reads.append((read, self.monotonic() - start))\n        return got",
+            "        try:\n            return call()\n        finally:\n            self._view_reads",
+            "        if True:\n            got = call()\n            self._view_reads",
+        ),
+        (
+            "            self.database_lost.put_back()  # DB-3: a slow view never stands in front of a sell to be taken back\n",
+            "            self.database_lost.put_back()\n            return got\n",
         ),
     ),
     b(
@@ -12040,7 +12048,7 @@ BREAKS += [
         "oms/manager.py",
         "an orphan stop is linked for its fills, but is not the trade's stop",
         (
-            "                    if not leg.terminal and leg.state is not S.ABSENT:\n",
+            "                    if not leg.terminal and leg.state is not S.ABSENT and not self._stays(t, leg):\n",
             "                    if False:\n",
         ),
     ),
@@ -12351,8 +12359,9 @@ BREAKS += [
         "gateway.py",
         "a held exit waits for the close of a trade given up",
         (
-            "        if state is not None and state >= KillState.FLATTEN:\n            return True\n        close = self._close_at()\n",
-            "        if t.protect_given_up or (state is not None and state >= KillState.FLATTEN):\n            return True\n"
+            "        if (state is not None and state >= KillState.FLATTEN) or self.standing.closes(t):\n            return True\n"
+            "        close = self._close_at()\n",
+            "        if t.protect_given_up or (state is not None and state >= KillState.FLATTEN) or self.standing.closes(t):\n            return True\n"
             "        close = self._close_at()\n",
         ),
     ),
@@ -12591,7 +12600,7 @@ BREAKS += [
         f"{EL}::test_case3_a_list_that_cannot_be_read_says_nothing_and_pages_and_is_asked_again[error0]",
         "oms/manager.py",
         "a list that stays unread is not paged",
-        ("        if self._list_unread >= 2 and", "        if False and"),
+        ("        if self._list_misses >= 2 and", "        if False and"),
     ),
     b(
         "NB-3",
@@ -12727,7 +12736,7 @@ BREAKS += [
         "oms/manager.py",
         "another trade's stop counts as a sell at work",
         (
-            "stops = {o.id for x in self.active() for o in self.stops_resting(x, open_orders)}",
+            "stops = {o.id for x in known for o in self.stops_resting(x, open_orders)}",
             "stops = {o.id for o in self.stops_resting(t, open_orders)}",
         ),
     ),
@@ -12768,7 +12777,7 @@ BREAKS += [
         "oms/manager.py",
         "lots left without a stop while neither read tells the sell's end are not paged",
         (
-            "(rows is not None and not shown) or self._list_unread >= 2 or",
+            "(rows is not None and not shown) or self._list_misses >= 2 or",
             "",
         ),
     ),
@@ -13345,8 +13354,8 @@ BREAKS += [
         "oms/manager.py",
         "a sell taken back is not asked what it had filled",
         (
-            "        if leg.broker_id:\n            self._book_leg(t, leg.broker_id)\n        if t.held <= 0:\n",
-            "        if t.held <= 0:\n",
+            "        if leg.broker_id:\n            self._book_leg(t, leg.broker_id)\n        self._judge_sells(t)\n        if t.held <= 0:\n",
+            "        self._judge_sells(t)\n        if t.held <= 0:\n",
         ),
     ),
     b(
@@ -13355,8 +13364,8 @@ BREAKS += [
         "oms/manager.py",
         "a sell taken back is not asked for the part it had filled",
         (
-            "        if leg.broker_id:\n            self._book_leg(t, leg.broker_id)\n        if t.held <= 0:\n",
-            "        if t.held <= 0:\n",
+            "        if leg.broker_id:\n            self._book_leg(t, leg.broker_id)\n        self._judge_sells(t)\n        if t.held <= 0:\n",
+            "        self._judge_sells(t)\n        if t.held <= 0:\n",
         ),
     ),
     b(
@@ -13780,7 +13789,7 @@ BREAKS += [
         f"{LD}::test_db3_a_stop_for_fewer_lots_than_held_is_not_told_as_kept",
         "risk/database_lost.py",
         "any resting stop counts as the trade's",
-        ("and o.remaining >= t.held:", "and o.remaining > 0:"),
+        ("if rests >= t.held:", "if rests > 0:"),
     ),
     b(
         "DB-5",
@@ -14876,8 +14885,8 @@ BREAKS += [
         "the_page_is_urgent_like_a_mismatch_s",
         "the not-flat page is a notice: a lost one is let go",
         (
-            'frozenset({"OVERNIGHT_HOLD", "EOD_RESULT_UNWRITTEN"})',
-            'frozenset({"OVERNIGHT_HOLD", "EOD_RESULT_UNWRITTEN", "EOD_NOT_FLAT"})',
+            'frozenset({"OVERNIGHT_HOLD", "EOD_RESULT_UNWRITTEN", "AUTO_NIGHT_NOT_CLEAN"})',
+            'frozenset({"OVERNIGHT_HOLD", "EOD_RESULT_UNWRITTEN", "AUTO_NIGHT_NOT_CLEAN", "EOD_NOT_FLAT"})',
         ),
         file="runtime.py",
     ),
@@ -15614,7 +15623,7 @@ BREAKS += [
     ef(
         "no_read_is_asked_a_third_time_and_none_is_refused_for_another_s_fault[500]",
         "an earlier read's back-off refuses a later one unsent",
-        ("        elif now < self._next_try", "        if now < self._next_try"),
+        ("        elif now < self._paused_until(", "        if now < self._paused_until("),
         file="broker/alpaca.py",
     ),
     ef(
@@ -15821,8 +15830,8 @@ BREAKS += [
         "oms/manager.py",
         "the stop does not go back after an exit's sell timed out",
         (
-            '        t.state = "open"\n        self.save(t)\n        self.protect(t, positions, open_orders)\n',
-            '        t.state = "open"\n        self.save(t)\n',
+            "gives its own reason\n        self.save(t)\n        self.protect(t, positions, open_orders)\n",
+            "gives its own reason\n        self.save(t)\n",
         ),
     ),
     b(
@@ -15979,7 +15988,7 @@ BREAKS += [
         f"{XU}::test_f4_a_restart_after_a_disk_that_took_neither_the_file_nor_the_journal_sends_no_second_sell",
         "oms/manager.py",
         "the broker's order list is never read at a start",
-        ("        if not self.unread:\n            return True\n", "        return True\n"),
+        ("        if not self._list_due and not opened:\n            return True\n", "        return True\n"),
     ),
     b(
         "F8",
@@ -16145,14 +16154,14 @@ BREAKS += [
         "oms/manager.py",
         "the stop does not go back between flatten tries",
         (
-            '        t.state = "open"\n        self.save(t)\n        self.protect(t, positions, open_orders)\n',
-            '        t.state = "open"\n        self.save(t)\n',
+            "gives its own reason\n        self.save(t)\n        self.protect(t, positions, open_orders)\n",
+            "gives its own reason\n        self.save(t)\n",
         ),
         (
             '            if t.state in ("open", "exiting"):\n                self.protect(t, positions, open_orders)\n'
-            "            self._move_remembered",
+            "            if failed is not None:",
             '            if t.state in ("open", "exiting") and not t.flatten_attempts:\n'
-            "                self.protect(t, positions, open_orders)\n            self._move_remembered",
+            "                self.protect(t, positions, open_orders)\n            if failed is not None:",
         ),
     ),
     b(
@@ -16203,7 +16212,7 @@ BREAKS += [
         "oms/manager.py",
         "the broker's order list is never read at a start",
         (
-            "        if not self.unread:\n            return True\n",
+            "        if not self._list_due and not opened:\n            return True\n",
             "        return True\n",
         ),
     ),
@@ -16213,7 +16222,7 @@ BREAKS += [
         "oms/manager.py",
         "the broker's order list is never read at a start",
         (
-            "        if not self.unread:\n            return True\n",
+            "        if not self._list_due and not opened:\n            return True\n",
             "        return True\n",
         ),
     ),
@@ -16223,7 +16232,7 @@ BREAKS += [
         "oms/manager.py",
         "the broker's order list is never read at a start",
         (
-            "        if not self.unread:\n            return True\n",
+            "        if not self._list_due and not opened:\n            return True\n",
             "        return True\n",
         ),
     ),
@@ -16233,7 +16242,7 @@ BREAKS += [
         "oms/manager.py",
         "the broker's order list is never read at a start",
         (
-            "        if not self.unread:\n            return True\n",
+            "        if not self._list_due and not opened:\n            return True\n",
             "        return True\n",
         ),
     ),
@@ -16243,7 +16252,7 @@ BREAKS += [
         "oms/manager.py",
         "the broker's order list is never read at a start",
         (
-            "        if not self.unread:\n            return True\n",
+            "        if not self._list_due and not opened:\n            return True\n",
             "        return True\n",
         ),
     ),
@@ -16253,7 +16262,7 @@ BREAKS += [
         "oms/manager.py",
         "the broker's order list is never read at a start",
         (
-            "        if not self.unread:\n            return True\n",
+            "        if not self._list_due and not opened:\n            return True\n",
             "        return True\n",
         ),
     ),
@@ -16262,7 +16271,7 @@ BREAKS += [
         f"{GB}::test_ff1_an_exit_asked_before_the_first_poll_finds_the_sell_first",
         "oms/manager.py",
         "the broker's order list is never read at a start",
-        ("        if not self.unread:\n            return True\n", "        return True\n"),
+        ("        if not self._list_due and not opened:\n            return True\n", "        return True\n"),
     ),
     b(
         "FF-1",
@@ -16289,7 +16298,7 @@ BREAKS += [
         f"{GB}::test_ff1_what_an_adopted_sell_filled_in_part_is_booked_and_only_the_rest_is_sold",
         "oms/manager.py",
         "the broker's order list is never read at a start",
-        ("        if not self.unread:\n            return True\n", "        return True\n"),
+        ("        if not self._list_due and not opened:\n            return True\n", "        return True\n"),
     ),
     b(
         "FF-1",
@@ -16397,7 +16406,7 @@ BREAKS += [
         "oms/manager.py",
         "the list is read again at every poll",
         (
-            "        self.unread = set()\n        return True\n",
+            "        self._no_list, self._list_due = set(), set()\n        return True\n",
             "        return True\n",
         ),
     ),
@@ -16407,8 +16416,8 @@ BREAKS += [
         "oms/manager.py",
         "the list is read with no trade open",
         (
-            "        if not self.unread:\n            return True\n        self._list_asked",
-            "        if not self.unread:\n            self.s.b.orders_since(self.now())\n            return True\n        self._list_asked",
+            "        if not self._list_due and not opened:\n            return True\n        self._list_asked",
+            "        if not self._list_due and not opened:\n            self.s.b.orders_since(self.now())\n            return True\n        self._list_asked",
         ),
     ),
     b(
@@ -17282,7 +17291,7 @@ BREAKS += [
         "oms/manager.py",
         "a stop lost again and again is rested again for ever",
         (
-            '        if t.rerests > self.cfg.max_rerest:\n            t.protect_given_up = True\n            self.note(t, "PROTECT_GIVEN_UP")',
+            '        if not keep and t.rerests > self.cfg.max_rerest:\n            t.protect_given_up = True\n            self.note(t, "PROTECT_GIVEN_UP")',
             '        if False:\n            t.protect_given_up = True\n            self.note(t, "PROTECT_GIVEN_UP")',
         ),
     ),
@@ -18011,8 +18020,8 @@ BREAKS += [
         ST,
         "a trade given up is judged late too",
         (
-            "and not t.protect_given_up and t.trade_id not in self._stop_in_time",
-            "and t.trade_id not in self._stop_in_time",
+            "and not late and not t.protect_given_up and known:",
+            "and not late and known:",
         ),
     ),
     b(
@@ -18310,8 +18319,8 @@ BREAKS += [
         ST,
         "a mark that cannot be saved raises",
         (
-            "        with contextlib.suppress(Exception):\n            self.gw.oms.save(t)\n",
-            "        if True:\n            self.gw.oms.save(t)\n",
+            "        with contextlib.suppress(Exception):\n            self.gw.oms.save(t)  # one the disk",
+            "        if True:\n            self.gw.oms.save(t)  # one the disk",
         ),
     ),
 ]
@@ -20048,14 +20057,20 @@ BREAKS += [
         f"{AED}::test_edge_a_restore_that_waited_unpaged_never_hides_the_refusal_of_the_next_arming",
         "gateway.py",
         "a restore that waited unpaged hides the refusal of the next arming",
-        (" != (self.arm_refused, self._refused_of) or self._arm_unpaged:", " != (self.arm_refused, self._refused_of):"),
+        (
+            " != (self.arm_refused, self._refused_of) or self._arm_unpaged) and",
+            " != (self.arm_refused, self._refused_of)) and",
+        ),
     ),
     b(
         "AUTOARM",
         f"{AO}::test_hole_h_the_owners_arming_refused_at_every_poll_is_paged_once",
         "gateway.py",
         "a refusal is paged at every poll",
-        ("if (codes, issued) != (self.arm_refused, self._refused_of) or self._arm_unpaged:", "if True:"),
+        (
+            "if ((codes, issued) != (self.arm_refused, self._refused_of) or self._arm_unpaged) and not quiet:",
+            "if True:",
+        ),
     ),
     b(
         "AUTOARM",
