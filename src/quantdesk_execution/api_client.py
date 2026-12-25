@@ -213,17 +213,16 @@ class ApiClient:
             return None, ()
         return r.status_code, _codes(r)
 
-    def report_disarm(self, record: Mapping[str, Any]) -> bool:
+    def report_disarm(self, record: Mapping[str, Any]) -> tuple[int | None, tuple[str, ...]]:
+        """Tell the api that this service disarmed. (http status, the api's codes); the status is None when no answer
+        came. What each answer means is `disarm_report.answer`."""
         body = canonical_json(dict(record)).encode()
         try:
-            r = self._c.post(
-                "/ingest/disarm",
-                content=body,
-                headers={**self._headers(body), "Content-Type": "application/json"},
-            )
+            headers = {**self._headers(body), "Content-Type": "application/json"}
+            r = self._within_limit(lambda: self._c.post("/ingest/disarm", content=body, headers=headers))
         except httpx.HTTPError:
-            return False
-        return r.status_code == 200
+            return None, ()
+        return r.status_code, _codes(r)
 
 
 def _object(r: httpx.Response) -> dict[str, Any] | None:

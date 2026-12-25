@@ -462,7 +462,7 @@ def build(
         data_dir=p.data,
         kill_root=p.kill_root,
         arm_source=lambda: api.arm_record(settings.account_ref),
-        report_disarm=api.report_disarm,
+        report_disarm=ApiClient(settings.api_url, settings.api_key_id, secrets.qd_publish_key).report_disarm,
         resolve=pages.resolve,
         lapsed=pages.lapsed,
         held=pages.held,

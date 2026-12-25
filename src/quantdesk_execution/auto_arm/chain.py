@@ -76,6 +76,7 @@ from quantdesk_execution.reconcile import eod
 
 KILL: Final = "kill"  # the owner's kill while an automatic arming is in force: the gateway disarms
 KILL_UNREADABLE: Final = "kill_unreadable"  # the kill folder cannot be read then: the gateway disarms, as for a fault
+KILLS: Final = (KILL, KILL_UNREADABLE)  # the gateway disarms
 DROP: Final = "drop"  # no valid confirmation by the deadline: the gateway lets the arming go, with no disarm
 BEFORE_YES: Final = "AUTO_ISSUED_BEFORE_YES"
 BEFORE_STOP: Final = "AUTO_ISSUED_BEFORE_STOP"
@@ -609,9 +610,10 @@ class Chain:
         self._owe(str(n.ny_date), str(n.issued_at), n.codes, n.until or "", now)
         return DROP
 
-    def step(self, arming: ArmingRecord | None) -> str | None:
+    def step(self, arming: ArmingRecord | None, *, quiet: bool = False) -> str | None:
         """Once a poll, after the gateway read its arming. KILL: disarm the automatic arming. DROP: let it go with
-        no disarm (no confirmation by the deadline). None: nothing for the gateway to do."""
+        no disarm (no confirmation by the deadline). None: nothing for the gateway to do. `quiet`: this poll has made its
+        api call already; nor is one made here when the gateway is to disarm, which it tells the api itself."""
         if not (self.wired and self.serving):
             return None
         try:
@@ -622,7 +624,7 @@ class Chain:
                 self._page_once("ARM_TAKE_REPORT_FAILED")  # root confirms only what the api shows as taken
             act = self._step(arming)
             # the poll's one api call, the last thing in it: a report that is due, else the state (`_maybe_clear`)
-            if not self._send_report():
+            if not quiet and act not in KILLS and not self._send_report():
                 self._maybe_clear(self.now())
             return act
         finally:

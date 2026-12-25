@@ -12,7 +12,7 @@ import pytest
 from quantdesk_core.kill import KillFiles, KillState
 
 from quantdesk_execution import __main__ as cli
-from quantdesk_execution import runtime
+from quantdesk_execution import disarm_report, runtime
 from quantdesk_execution.api_client import ApiClient
 from quantdesk_execution.auto_arm import flat_view, marker, night, take
 from quantdesk_execution.auto_arm.chain import send_thread
@@ -47,8 +47,10 @@ def test_wiring_each_report_has_a_client_of_its_own_with_the_gateways_key(
     assert gw.auto.switch is not None
     marker_s, take_s = _client(gw.auto.switch.send), _client(gw.auto._report_take)
     polls = _client(gw.auto._auto_state)
-    assert len({id(c) for c in (marker_s, take_s, polls)}) == 3
-    assert marker_s.key_id == take_s.key_id == polls.key_id == "gateway-1"
+    disarm_s = _client(gw.report_disarm)
+    assert len({id(c) for c in (marker_s, take_s, disarm_s, polls)}) == 4
+    assert marker_s.key_id == take_s.key_id == disarm_s.key_id == polls.key_id == "gateway-1"
+    assert gw.report_disarm.__name__ == "report_disarm" and gw.disarm_told.spawn is disarm_report.send_thread
     assert gw.auto.spawn is send_thread and gw.auto._report_take.__name__ == "report_take"
     assert gw.auto.switch.send.__name__ == "report_suspended" and gw.auto.switch.account_ref == "desk-main"
 

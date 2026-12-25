@@ -62,6 +62,7 @@ from quantdesk_execution.broker.base import Broker, BrokerError, TransportError
 from quantdesk_execution.broker.budget import protective_floor
 from quantdesk_execution.broker.stream import TradeUpdate
 from quantdesk_execution.broker.ticks import to_tick
+from quantdesk_execution.disarm_report import DisarmReports
 from quantdesk_execution.kill.controller import Heartbeats, KillController
 from quantdesk_execution.lease.lease import Lease
 from quantdesk_execution.oms.manager import OMS, QuoteSource
@@ -313,7 +314,7 @@ class Gateway:
         heartbeats: Heartbeats | None = None,
         skew: SkewMonitor | None = None,
         contracts_ok: Callable[[], bool] | None = None,
-        report_disarm: Callable[[Mapping[str, Any]], bool] | None = None,
+        report_disarm: Callable[[Mapping[str, Any]], object] | None = None,
         arrival: Callable[[str, str | None, str | None], bool] | None = None,
         resolve: Callable[[str], None] | None = None,
         lapsed: Callable[[str], None] | None = None,
@@ -336,6 +337,11 @@ class Gateway:
         self.data_dir, self.arm_source, self.latches, self.page, self.now = data_dir, arm_source, latches, page, now
         self._unprotected: dict[str, int] = {}  # trade id -> fresh polls in a row with no resting stop
         self.report_disarm, self.arrival = report_disarm, arrival
+        self._polling, self._untold = False, False  # in a poll; and that poll has not come to its api call yet
+        self.disarm_told = DisarmReports(
+            data_dir, lambda rec: self.report_disarm(rec) if self.report_disarm is not None else True, now,
+            self._page_once,
+        )  # fmt: skip
         self.arm_source_ok = False
         self._relay_lock = threading.Lock()
         self._relay: dict[str, tuple[dt.datetime, Any]] = {}
@@ -742,8 +748,16 @@ class Gateway:
             except JournalError:
                 pass
             self._persist_disarms()
-            if self.report_disarm is not None and not self.report_disarm(rec):
-                self._page_once("DISARM_REPORT_FAILED")  # the api shows armed until it hears; the gateway is not
+            if self.report_disarm is not None:  # the api shows armed until it hears; the gateway is not
+                self.disarm_told.owe(rec)
+                if not self._polling:  # in a poll: after its protective work (`_tell_disarm`)
+                    self.disarm_told.send_now()
+
+    def _tell_disarm(self) -> bool:
+        """The poll's one api call, when a disarm is still to be told. Never raises."""
+        with contextlib.suppress(Exception):
+            return self.disarm_told.step()
+        return False
 
     def _journal_lease(self) -> None:
         """W1: the lease this process holds goes into the journal (control@1 `lease`) once per holder and fencing
@@ -962,6 +976,14 @@ class Gateway:
         want = protective_floor(rec.max_positions)
         budget.set_floor(max(want, budget.floor) if self.oms.active() else want)
 
+    def _served(self, doc: Mapping[str, Any] | None) -> None:
+        """A disarm not told yet is not told over another arming than the one it ended (`disarm_report`)."""
+        try:
+            issued_at = None if doc is None else ArmingRecord.from_dict(doc).issued_at
+        except ArmingError:
+            issued_at = None
+        self.disarm_told.served(None if doc is None else canonical_json(dict(doc)), issued_at)
+
     def _read_arm(self, account: Account | None) -> None:
         try:
             doc = self.arm_source()
@@ -970,6 +992,7 @@ class Gateway:
             self._page_once("ARM_SOURCE_UNREACHABLE")
             return
         self.arm_source_ok = True
+        self._served(doc)
         if doc is None:
             self._journal_arm_gone = True
             if self.arming is not None:  # the owner disarmed through the api (or the window ended there)
@@ -1379,13 +1402,18 @@ class Gateway:
         poll left it, as it always was, and `engine_state` keeps that answer like any other."""
         with self.lock:
             start, self._view_reads = self.monotonic(), []
+            self._polling = self._untold = True
             try:
+                self.disarm_told.restore()
                 self._poll()
                 self._keep_states()  # not after a raise: a kept answer never shows a poll half-way
             except BaseException:
                 self._drop_kept()  # G-2: nor is an earlier answer given after a poll that raised
                 raise
             finally:
+                self._polling = False
+                if self._untold:  # the poll raised on its way: a disarm it made is told all the same
+                    self._tell_disarm()
                 self._log_hold(self.monotonic() - start)
 
     def _log_hold(self, held_s: float) -> None:
@@ -1525,7 +1553,9 @@ class Gateway:
                 self._marker(False)
             # automatic arming, after the protective work of this poll (its api calls never stand in front of a
             # stop, a kill or a flatten): stops seen from outside the gateway, and the confirmation's deadline
-            act = self.auto.step(self.arming)
+            self._untold = False
+            told = self._tell_disarm()  # a disarm is told first; with it, or one that this step asks for, no other call
+            act = self.auto.step(self.arming, quiet=told)
             if act == auto_arm.DROP:  # no confirmation in time: let go, with no disarm, no row and no report
                 self._drop_kept()  # G-2: before the arming ends, as at every other end of one
                 self.arming = None
@@ -1534,6 +1564,8 @@ class Gateway:
                 self.disarm(DisarmReason.OWNER)
             elif act == auto_arm.KILL_UNREADABLE:  # nobody's act: a fault without a name of its own
                 self.disarm(DisarmReason.CONTRACT_MISMATCH)
+            if act in auto_arm.KILLS and not told:
+                self._tell_disarm()
             if not self.j.healthy:
                 self.j.try_recover()
 
