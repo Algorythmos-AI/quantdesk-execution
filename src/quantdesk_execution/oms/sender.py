@@ -245,7 +245,7 @@ class Sender:
         """The broker's own row for this leg in its order list, applied as the answer to a lookup would be. Ours only
         by our own order id with the same terms."""
         for o in orders:
-            if o.id and o.client_order_id == leg.cid and leg.request.same_terms(o):
+            if o.id and leg.request.same_terms(o):  # our own order id is one of the terms
                 self._seen(o, leg.cid, "HISTORY")
                 return True
         return False

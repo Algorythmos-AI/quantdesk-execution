@@ -12548,16 +12548,6 @@ BREAKS += [
     ),
     b(
         "NB-3",
-        f"{EL}::test_case3_an_entry_no_lookup_answers_for_is_found_in_the_order_list_and_has_its_stop[1-0.0]",
-        "oms/manager.py",
-        "a part fill's cancel is never confirmed from the list",
-        (
-            "            if not ok and not (parent is None and self._entry_from_list(t, leg) and leg.terminal):",
-            "            if not ok:",
-        ),
-    ),
-    b(
-        "NB-3",
         f"{EL}::test_case3_one_lookup_without_an_answer_reads_no_list",
         "oms/manager.py",
         "one failed lookup reads the list",
@@ -12568,17 +12558,14 @@ BREAKS += [
         f"{EL}::test_case3_an_order_that_is_not_ours_and_a_position_are_never_taken_for_the_entry[terms]",
         "oms/sender.py",
         "an order with our id and other terms is taken for the entry",
-        (
-            "o.client_order_id == leg.cid and leg.request.same_terms(o):\n                self._seen",
-            "o.client_order_id == leg.cid:\n                self._seen",
-        ),
+        ("if o.id and leg.request.same_terms(o):  #", "if o.id and o.client_order_id == leg.cid:  #"),
     ),
     b(
         "NB-3",
         f"{EL}::test_case3_an_order_that_is_not_ours_and_a_position_are_never_taken_for_the_entry[id]",
         "oms/sender.py",
-        "someone else's order with the same terms is taken for the entry",
-        ("if o.id and o.client_order_id == leg.cid and leg.request", "if o.id and leg.request"),
+        "someone else's order in the same contract is taken for the entry",
+        ("if o.id and leg.request.same_terms(o):  #", "if o.id and o.symbol == leg.request.symbol:  #"),
     ),
     b(
         "NB-3",

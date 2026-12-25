@@ -59,12 +59,8 @@ MOVE_BACKOFF_MAX_S = 60.0
 FLATTEN_QUIET_S = 60.0  # no remembered stop move is tried for this long after any flatten was asked
 MOVE_NOTE_EVERY_S = 300.0  # a remembered move that waits for the budget is noted again this often
 MOVE_PAGE_AFTER_S = 600.0  # and paged once (a warning) when it has waited longer than this, the trade open
-ENTRY_LIST_S = (
-    5.0,
-    10.0,
-    20.0,
-    30.0,
-)  # after an order-list read for entries, the next one not before (the last repeats)
+# after an order-list read for entries, the next one not before (the last repeats)
+ENTRY_LIST_S = (5.0, 10.0, 20.0, 30.0)
 ENTRY_LIST_FRESH_S = 60.0  # and from the start again when none was read for this long
 PART_STOPS_TRY_S = 10.0  # a second stop of a trade (a lost sell of a part) is tried this often
 RESIZE_SHORT_MAX_S = 15.0  # a stop for fewer lots than held is resized again within this, whatever the tries
@@ -551,7 +547,7 @@ class OMS:
             # H1 protects lots already filled: the cancel and its confirmation come before their stop can rest
             ok, parent = self.s.confirm_terminal(entry_broker_id, priority=True)
             self._book_entry(t)
-            if not ok and not (parent is None and self._entry_from_list(t, leg) and leg.terminal):
+            if not ok:
                 self._h1_timer(t)
                 return
             if parent is not None:  # the held leg is cancelled with its parent; it must be terminal too
