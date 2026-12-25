@@ -903,7 +903,8 @@ class OMS:
         another's under the pager's day key (E2)."""
         if not t.page_no:
             t.page_no = 1 + sum(1 for x in self.trades.values() if x.date == t.date and x.page_no)
-            self.save(t)
+            with contextlib.suppress(Exception):  # the page goes out though its number could not be saved
+                self.save(t)
         self.page(f"{code}_T{t.page_no}")
 
     def note_once(self, t: Trade, code: str, *, note_every: bool = False) -> None:

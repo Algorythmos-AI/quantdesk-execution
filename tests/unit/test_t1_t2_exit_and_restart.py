@@ -2238,6 +2238,25 @@ def _a_sell(r: Rig, t: Trade) -> OrderRequest:
     )
 
 
+def test_v3_5_a_page_goes_out_once_when_the_trades_file_cannot_be_saved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    r, t = _lost_sell(tmp_path)
+    r.b.fail_reads = 10**6
+    t.page_no = 0
+    real, failed = r.oms.save, [0]
+
+    def save(x: Trade) -> None:
+        if failed[0] == 0:
+            failed[0] = 1
+            raise OSError("disk full")
+        real(x)
+
+    monkeypatch.setattr(r.oms, "save", save)
+    polls(r, 120)
+    assert failed[0] == 1 and r.pages.count("NO_STOP_ORDER_UNKNOWN_T1") == 1
+
+
 @pytest.mark.parametrize("sells", [1, 2])
 def test_v3_4_a_second_stop_waits_no_longer_for_a_clock_set_back(tmp_path: Path, sells: int) -> None:
     r, _ = _lost_sell(tmp_path, qty=2, sells=sells)
