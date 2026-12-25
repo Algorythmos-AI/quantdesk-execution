@@ -16,6 +16,7 @@ from quantdesk_execution.broker.alpaca import place_pool
 from quantdesk_execution.broker.base import RateLimited, TransportError
 from quantdesk_execution.broker.budget import BudgetExhausted, RateBudget
 from quantdesk_execution.outbox.machine import S
+from quantdesk_execution.risk.database_lost import CUT_OFF_S, START_S
 from unit.test_database_lost import CALLS, WINDOW_S, Sim
 from unit.test_database_lost_age import _lock_held
 
@@ -390,3 +391,56 @@ def test_db3_the_way_back_of_a_trade_with_a_second_stop_is_held_whole(tmp_path: 
     t.stop_broker_id, t.stop_cid = "", ""  # its own has ended, the second one has not
     s.r.gw.database_lost._hold_calls()
     assert s.bud.held(t.trade_id) == 2 + 3
+
+
+# ---- the third trade's calls ---------------------------------------------------------------------------------------
+def _busy(tmp: Path, n: int) -> Many:
+    """`n` trades of one contract, and the polls' own reads use the minute's routine calls as they come free."""
+    s = Many(tmp, (1,) * n, call_s=0.02)
+    s.sells_fill = True
+    s.lose()
+
+    def full() -> None:
+        w = s.bud._w["routine"]
+        old = [s.bud._t() - 60 + 0.67 * i for i in range(w.limit - 4 - w.held)]
+        w.calls = sorted([*w.calls, *old])[-(w.limit - 4 - w.held) :]
+
+    s.at = [(START_S - 2, full)]
+    return s
+
+
+def _held(s: Many, i: int) -> int:
+    return s.bud.held(s.trades[i].trade_id)
+
+
+def test_db3_a_third_trade_gathers_its_calls_and_is_sold_before_the_cut_off(tmp_path: Path) -> None:
+    """Two closes use fourteen of the twenty protective calls. The next needs seven and the three of its way back, and
+    the poll's own reads took every routine call that came free first, until the cut-off."""
+    s = _busy(tmp_path, 3)
+    s.run(CUT_OFF_S)
+    assert [s.r.b.held_qty(o) for o in OCCS[:3]] == [0, 0, 0]
+    assert max(s.seen("place limit")) < CUT_OFF_S and s.bud._w["protect"].held + s.bud._w["routine"].held == 0
+
+
+@pytest.mark.parametrize("end", ["cut-off", "store back", "other holder"])
+def test_db3_calls_gathered_for_a_close_that_never_came_are_given_back(tmp_path: Path, end: str) -> None:
+    s = _busy(tmp_path, 3)
+    s.at.append((START_S - 1, lambda: s.r.quotes.q.pop(OCCS[2])))  # no price: it is not sold
+    s.run(START_S + 14)
+    assert _held(s, 2) > 0 and s.stop_of(2) == 1
+    if end == "store back":
+        s.store.down = False
+    elif end == "other holder":
+        s.store.down = False
+        s.store.rows["live-main"] = ["execution.other", 9, s.r.clock() + dt.timedelta(hours=1)]
+    s.run(CUT_OFF_S + 10)
+    assert _held(s, 2) == 0 and s.stop_of(2) == 1
+
+
+def test_db3_a_trade_that_is_alone_gathers_nothing(tmp_path: Path) -> None:
+    s = _busy(tmp_path, 1)
+    s.at.append((START_S - 1, lambda: s.r.quotes.q.pop(OCCS[0])))
+    held: list[int] = []
+    s.at += [(float(a), lambda: held.append(_held(s, 0))) for a in range(int(START_S), int(CUT_OFF_S), 2)]
+    s.run(CUT_OFF_S)
+    assert held and not any(held)
