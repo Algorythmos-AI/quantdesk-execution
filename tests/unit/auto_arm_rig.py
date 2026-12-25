@@ -22,6 +22,12 @@ T = dt.datetime(2026, 12, 1, 9, 48, 0, tzinfo=ET)  # Tue 1 Dec 2026: the first s
 SHA = "ab" * 32  # the figures hash of the owner's standing yes
 
 
+FIGURES = (
+    "budgets", "per_trade_max_loss_usd", "per_day_max_loss_usd", "per_week_max_loss_usd", "max_positions",
+    "max_gross_usd",
+)  # fmt: skip
+
+
 class AutoRig(Rig):
     """`Rig` whose every build (the first, and each restart) gets a new chain on the same disk.
 
@@ -45,6 +51,7 @@ class AutoRig(Rig):
             self.decisions.mkdir(exist_ok=True)
             given = self.clock() - dt.timedelta(hours=14)  # the owner's standing yes, the evening before
             self.auto = {"granted": True, "granted_at": given.isoformat(), "grant_figures_sha256": SHA}
+            self.auto["grant_figures"] = {k: self.arm_doc()[k] for k in FIGURES}
             self.take_reports = []
         self.chain = auto_arm.Chain(
             data_dir=self.data,

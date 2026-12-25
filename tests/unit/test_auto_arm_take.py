@@ -203,7 +203,8 @@ def test_take_refused_when_the_apis_state_gives_no_figures_hash(tmp_path: Path, 
     w = World(tmp_path)
     w.auto = auto
     raw, rec = w.record()
-    assert w.judge(raw, rec) == ["AUTO_STATE_UNREADABLE"]
+    codes = w.judge(raw, rec)
+    assert codes and codes[0] == "AUTO_STATE_UNREADABLE"
 
 
 def test_take_every_reason_is_listed_and_the_gateways_own_come_last(tmp_path: Path) -> None:

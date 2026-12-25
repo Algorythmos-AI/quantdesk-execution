@@ -12,7 +12,9 @@ from __future__ import annotations
 
 import datetime as dt
 import json
-from collections.abc import Iterable
+import math
+from collections.abc import Iterable, Mapping
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, Final, NamedTuple
 
@@ -24,6 +26,8 @@ from quantdesk_core.safety import ArmingRecord
 ACTOR: Final = "auto.standing"
 ALLOWED_ENV: Final = {"paper": True}  # the one line of shipped source that names it: scripts/check_no_paper_host.py
 REPORT_SCHEMA: Final = "quantdesk/arm_taken@1"  # the api's own schema for the take report
+AMOUNTS: Final = ("per_trade_max_loss_usd", "per_day_max_loss_usd", "per_week_max_loss_usd", "max_positions",
+                  "max_gross_usd")  # fmt: skip
 NOTED: Final = "noted"  # the api's answers to a take report (`answer`)
 REFUSED_BY_API: Final = "refused"
 NOT_KNOWN: Final = "not_known"
@@ -98,6 +102,38 @@ def record_codes(rec: ArmingRecord, env: object, now: dt.datetime) -> list[str]:
     if rec.issued_at.astimezone(ET).date() != today or rec.issued_at > now + dt.timedelta(seconds=60):
         out.append("AUTO_NOT_TODAY")
     return out
+
+
+def _amount(value: object) -> Decimal | None:
+    """A figure as the api serves it: a plain finite number. Anything else (a flag, a text) is none."""
+    if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
+        return None
+    return Decimal(str(value))
+
+
+def _within(rec: ArmingRecord, figures: object) -> bool:
+    """Every figure of `rec` is in `figures` (the six the standing yes was given for) and is not larger there."""
+    if not isinstance(figures, Mapping) or not isinstance(figures.get("budgets"), list):
+        return False
+    budgets: dict[object, Decimal | None] = {}
+    for b in figures["budgets"]:
+        if not isinstance(b, Mapping) or not isinstance(b.get("engine"), str) or b["engine"] in budgets:
+            return False  # a budget that cannot be read, or an engine named twice
+        budgets[b["engine"]] = _amount(b.get("usd"))
+    pairs = [(usd, budgets.get(engine)) for engine, usd in rec.budgets_usd.items()]
+    pairs += [(Decimal(getattr(rec, name)), _amount(figures.get(name))) for name in AMOUNTS]
+    return all(most is not None and asked <= most for asked, most in pairs)
+
+
+def yes_codes(rec: ArmingRecord, auto: object) -> list[str]:
+    """`rec` against the owner's standing yes itself, as the api's `auto` object shows it: it stands (`granted` is
+    exactly true) and was given for figures no smaller than the arming's. An `auto` that is no object at all is
+    `AUTO_STATE_UNREADABLE`, the caller's."""
+    if not isinstance(auto, Mapping):
+        return []
+    if auto.get("granted") is not True:
+        return ["AUTO_NOT_GRANTED"]
+    return [] if _within(rec, auto.get("grant_figures")) else ["AUTO_FIGURES_DIFFER"]
 
 
 def kill_codes(rec: ArmingRecord, view: KillView) -> list[str]:

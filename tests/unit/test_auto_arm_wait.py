@@ -79,7 +79,7 @@ def test_wait_what_only_the_chain_sees_against_it_is_judged_at_once_too(tmp_path
     elif what == "kill":
         w.kill(1)
     else:
-        w.auto = {"granted": True}
+        w.auto = {**w.auto, "grant_figures_sha256": None}
     w.pre_arm = [UNCLEAN]
     codes = w.judge(raw, rec, reconciled=False)
     want = {"marker": "AUTO_SUSPENDED", "kill": "KILL_IN_FORCE", "no_figures": "AUTO_STATE_UNREADABLE"}[what]

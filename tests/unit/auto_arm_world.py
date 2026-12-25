@@ -26,6 +26,18 @@ AUTO_ENV = Environment("paper")
 OTHER_ENV = Environment("live")
 
 
+def figures() -> dict[str, Any]:
+    """The six figures of an arming, invented: the standing yes's and the served arming's."""
+    return {
+        "budgets": [{"engine": e, "usd": 5000} for e in ENGINES],
+        "per_trade_max_loss_usd": 200,
+        "per_day_max_loss_usd": 500,
+        "per_week_max_loss_usd": 1000,
+        "max_positions": 4,
+        "max_gross_usd": 20000,
+    }
+
+
 class World:
     def __init__(self, tmp: Path, now: dt.datetime = T, *, switch: bool = False) -> None:
         self.tmp, self.t = tmp, now
@@ -44,6 +56,7 @@ class World:
             "granted": True,
             "granted_at": (now - dt.timedelta(hours=14)).isoformat(),
             "grant_figures_sha256": SHA,
+            "grant_figures": figures(),
         }
         self.reports: list[dict[str, Any]] = []
         # the api's next answers to a take report, as (http status or None, codes); then 200
@@ -114,12 +127,7 @@ class World:
             "type": "arm",
             "account_ref": "live-main",
             "env": AUTO_ENV.value,
-            "budgets": [{"engine": e, "usd": 5000} for e in ENGINES],
-            "per_trade_max_loss_usd": 200,
-            "per_day_max_loss_usd": 500,
-            "per_week_max_loss_usd": 1000,
-            "max_positions": 4,
-            "max_gross_usd": 20000,
+            **figures(),
             "issued_at": self.t.isoformat(),
             "expires_at": end.isoformat(),
             "actor": "auto.standing",

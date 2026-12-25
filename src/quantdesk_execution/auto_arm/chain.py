@@ -28,6 +28,8 @@ The rules, in one place:
   folder changes, a latch while it is in force, a reconcile block while it is there, a disarm reported again at the
   next poll. Clearing a kill changes its folder and is a stop of that moment. A new process knows none of this: what is
   in force at its first poll is a stop of that time.
+- It is held against the standing yes itself: `granted` is exactly true, and no figure of the arming is larger than the
+  figure the yes was given for (`grant_figures`; missing or unreadable is larger).
 - The marker is removed only when the api's state shows a standing yes granted after the marker's own time, and
   never while a kill or a latch is in force.
 - Until root's confirmation for tonight is valid, every entry is refused. With none by 09:59 New York the arming is
@@ -372,6 +374,7 @@ class Chain:
             self._pending.figures_sha256 = str(sha)
         else:
             codes.append("AUTO_STATE_UNREADABLE")  # no confirmation could ever be checked against this arming
+        codes += take.yes_codes(rec, auto)
         codes += self._kill_codes(raw, rec)
         if armed:
             codes.append("ALREADY_ARMED")
@@ -416,6 +419,8 @@ class Chain:
             return False
         auto = self._state()
         if not isinstance(auto, Mapping) or not confirm.is_hash(auto.get("grant_figures_sha256")):
+            return False
+        if take.yes_codes(rec, auto):
             return False
         m = marker.read(self.data_dir)
         return self._owed is None and (not m.present or marker.answered(m, auto))
