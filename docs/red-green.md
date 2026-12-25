@@ -1260,23 +1260,33 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | H4R | `test_h4_an_unknown_disarm_reason_is_journaled_and_read_back_as_a_fault` | a disarm reason core does not know is LATCH (an explained loss to the scorer) (`gateway.py`) | yes | yes |
 | H4R | `test_h4_an_unknown_disarm_reason_is_journaled_and_read_back_as_a_fault` | disarm journals a reason it was given as it is (`gateway.py`) | yes | yes |
 | H4R | `test_h4_a_journaled_disarm_reason_core_does_not_know_replays_as_a_fault` | a journaled disarm reason core does not know is restored as it is (`gateway.py`) | yes | yes |
-| T2 | `test_t2_the_fill_of_a_sell_sent_just_before_a_crash_closes_its_trade` | a restart does not give an orphan sell back to its trade (`oms/manager.py`) | yes | yes |
-| T2 | `test_t2_kill_3_closes_a_trade_whose_sell_was_sent_just_before_a_crash` | the outbox does not tell the OMS that its legs are back (`outbox/store.py`) | yes | yes |
-| T2 | `test_t2_a_raised_stop_sent_just_before_a_crash_replaces_the_one_in_the_trades_file` | an orphan stop is linked for its fills, but is not the trade's stop (`oms/manager.py`) | yes | yes |
-| T2 | `test_guard_t2_a_sell_the_broker_never_got_leaves_no_trade_without_a_stop` | the window of an orphan leg runs from the new process's first lookup, not from the send (`oms/manager.py`) | yes | yes |
 | T1 | `test_t1_a_held_back_exit_posted_again_after_a_restart_goes_out` | an accepted exit that sent nothing is only a duplicate when posted again (`gateway.py`) | yes | yes |
 | T1 | `test_guard_t1_an_old_exit_never_sells_a_newer_trade_in_the_same_contract` | an exit posted again takes the open trade of its contract, not its own (`gateway.py`) | yes | yes |
 | T1 | `test_guard_t1_an_exit_left_untied_by_a_crash_never_sells_a_newer_trade` | an exit never tied to a trade takes one that was opened after it (`gateway.py`) | yes | yes |
 | T1 | `test_t1_a_replaced_exit_never_runs_again` | an exit that a later one replaced runs again (`gateway.py`) | yes | yes |
 | T1 | `test_t1_an_error_after_the_sell_went_out_is_not_a_refusal` | an exit whose sell went out is run again (`gateway.py`) | yes | yes |
-| T1 | `test_guard_t1_a_held_back_exit_that_is_no_longer_wanted_sends_nothing` | a held exit runs again after the close (`gateway.py`) | yes | yes |
+| T1 | `test_t1_a_held_exit_sends_nothing_from_the_close_on` | a held exit runs again after the close (`gateway.py`) | yes | yes |
 | T1 | `test_t1_an_exit_whose_sell_never_reached_the_broker_has_ended` | an exit whose only sell is absent reads as working (`gateway.py`) | yes | yes |
 | T1 | `test_t1_an_exit_refused_then_sent_is_not_refused_again_after_a_restart` | a refusal is read although the sell went out (`gateway.py`) | yes | yes |
 | T1 | `test_t1_a_held_back_exit_is_marked_for_its_costs_once` | every re-post marks the arrival price again (`gateway.py`) | yes | yes |
 | T1 | `test_t1_a_held_exit_goes_out_while_the_calendar_cannot_be_read` | an unreadable calendar reads as the session being over (`gateway.py`) | yes | yes |
-| T2 | `test_guard_t2_a_send_time_ahead_of_the_clock_does_not_shorten_the_wait` | a send time ahead of the clock starts the window (`oms/manager.py`) | yes | yes |
 | T1 | `test_t1_a_flatten_posted_again_while_held_goes_out_at_the_first_collar` | an engine's flatten held before its sell uses up a collar (`oms/manager.py`) | yes | yes |
 | T1 | `test_guard_t1_executions_own_collars_widen_poll_by_poll_also_while_nothing_is_sent` | execution's own collar no longer widens while nothing is sent (`oms/manager.py`) | yes | yes |
 | T1 | `test_t1_a_held_exit_leaves_a_record_and_no_refusal_row` | a held exit leaves no record (`gateway.py`) | yes | yes |
 | T1 | `test_t1_a_held_record_that_cannot_be_saved_never_stops_the_exit` | a record that could not be saved stays on the trade and stops its later saves (`gateway.py`) | yes | yes |
 | T1 | `test_t1_an_exit_posted_again_while_the_lease_is_away_leaves_one_refusal_row` | every re-post that is refused again writes its row again (`gateway.py`) | yes | yes |
+| T2 | `test_guard_t2_a_send_time_ahead_of_the_clock_does_not_shorten_the_wait` | a send time ahead of the clock starts the window (`oms/manager.py`) | yes | yes |
+| T2 | `test_t2_the_fill_of_a_sell_sent_just_before_a_crash_closes_its_trade` | a restart does not give an orphan sell back to its trade (`oms/manager.py`) | yes | yes |
+| T2 | `test_t2_kill_3_closes_a_trade_whose_sell_was_sent_just_before_a_crash` | the outbox does not tell the OMS that its legs are back (`outbox/store.py`) | yes | yes |
+| T2 | `test_t2_a_raised_stop_sent_just_before_a_crash_replaces_the_one_in_the_trades_file` | an orphan stop is linked for its fills, but is not the trade's stop (`oms/manager.py`) | yes | yes |
+| T2 | `test_guard_t2_a_sell_the_broker_never_got_leaves_no_trade_without_a_stop` | the window of an orphan leg runs from the new process's first lookup, not from the send (`oms/manager.py`) | yes | yes |
+| T1 | `test_t1_the_engines_clock_never_ties_an_old_exit_to_a_newer_trade` | which came first is judged by the engine's clock (`gateway.py`) | yes | yes |
+| T1 | `test_t1_an_engine_clock_that_is_behind_never_loses_its_own_trades_exit` | which came first is judged by the engine's clock (`gateway.py`) | yes | yes |
+| T1 | `test_t1_a_held_flatten_posted_again_never_holds_up_another_trades_stop_move` | every post of a held flatten holds up the stop moves of other trades (`oms/manager.py`) | yes | yes |
+| T1 | `test_t1_a_refusal_row_is_written_once_a_change_of_codes_and_not_again_after_held_answers` | the last row written is forgotten at a restart (`gateway.py`) | yes | yes |
+| T1 | `test_t1_a_held_exit_sends_do_not_exercise_once_a_trade_and_never_without_the_lease` | every post of a held exit sends do-not-exercise (`gateway.py`) | yes | yes |
+| T1 | `test_t1_a_held_record_that_cannot_be_built_changes_no_answer` | a fault in the record of a held exit reaches the engine (`gateway.py`) | yes | yes |
+| T1 | `test_t1_a_held_exit_sends_nothing_once_executions_own_close_is_due` | a held exit goes in front of execution's own close (`gateway.py`) | yes | yes |
+| T1 | `test_t1_a_held_exit_sends_nothing_from_the_close_on` | with no close known a held exit is sent after 16:00 (`gateway.py`) | yes | yes |
+| T1 | `test_t1_a_flatten_held_through_many_posts_pages_each_cause_once` | every post of a held flatten pages (`oms/manager.py`) | yes | yes |
+| T2 | `test_t2_restarts_that_each_lose_a_stop_never_use_up_the_trades_tries` | a stop a crash kept from the broker counts as a lost one (`oms/manager.py`) | yes | yes |

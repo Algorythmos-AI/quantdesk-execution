@@ -11094,7 +11094,7 @@ BREAKS += [
     ),
     b(
         "T1",
-        f"{TX}::test_guard_t1_a_held_back_exit_that_is_no_longer_wanted_sends_nothing",
+        f"{TX}::test_t1_a_held_exit_sends_nothing_from_the_close_on",
         "gateway.py",
         "a held exit runs again after the close",
         ("        if self.now() >= close:\n            return duplicate\n", ""),
