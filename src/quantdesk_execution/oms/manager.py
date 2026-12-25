@@ -137,6 +137,7 @@ class OMS:
         # FX-1: the stock trades it started with, until what the entry's own stop filled is booked (`_read_own_stop`)
         self._no_own_stop: set[str] = set()
         self._shown_late: set[str] = set()  # FX-3: orders given back after the start, not settled yet (`adopt_shown`)
+        self._stops_refused: dict[str, int] = {}  # the stops the broker refused this process, by trade (`_give_back`)
         self._own_asked: set[str] = set()  # asked for since the last `find_lost`: not again before the next one
         sender.past_deadline = self.past_deadline
         sender.stop_owner = self.stop_owner
@@ -339,6 +340,10 @@ class OMS:
         for cids in (t.exit_cids, t.protect_cids):
             if o.client_order_id in cids:  # the refused one's: `_relink` ties the order there is
                 cids.remove(o.client_order_id)
+        if kind in ("exit", "flatten") and (n := self._stops_refused.pop(t.trade_id, 0)):
+            # it held the lots those stops were for, and nobody knew: they use up none of the trade's tries
+            t.rerests = max(t.rerests - n, 0)
+            t.protect_given_up = t.protect_given_up and t.rerests > self.cfg.max_rerest
 
     def _read_own_stop(self, t: Trade) -> None:
         """FX-1: book what the stop the broker made with this stock trade's entry (its OTO leg) has filled, by value,
@@ -974,6 +979,7 @@ class OMS:
                 self._protect(t, positions, open_orders)
                 return
             t.rerests += 1
+            self._stops_refused[t.trade_id] = self._stops_refused.get(t.trade_id, 0) + 1
             self.note(t, "STOP_REFUSED_BY_BROKER", leg.reason)
             if t.rerests > self.cfg.max_rerest:
                 t.protect_given_up = True
