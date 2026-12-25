@@ -2518,3 +2518,12 @@ the fourth `FLATTEN_NOT_FLAT` (a close of the gateway's own that has not worked 
 - `test_joined_a_first_sell_nobody_can_find_rings_after_a_minute`
 - `test_joined_with_the_list_never_read_since_the_start_a_working_sell_is_left_alone_until_it_is`
 - `test_joined_a_closer_s_sell_nobody_can_find_rings_after_a_minute`
+
+## TURN: several trades to close and no buyer (unit/test_close_in_turn.py; red/green item TURN)
+
+- `test_turn_with_no_buyer_every_trade_gets_its_sells`
+- `test_turn_in_a_second_outage_of_the_database_the_trade_not_tried_in_the_first_goes_first`
+- `test_turn_a_try_held_back_for_want_of_calls_is_no_try`
+- `test_turn_a_trade_whose_stop_s_cancel_is_out_keeps_its_turn_until_that_is_paged`
+- `test_guard_turn_trades_whose_sells_fill_are_closed_in_their_order_with_one_sell_each`
+- `test_turn_a_restart_begins_the_turns_again_and_no_trade_is_left_out`

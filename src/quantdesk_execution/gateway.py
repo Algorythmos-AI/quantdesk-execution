@@ -2061,7 +2061,7 @@ class Gateway:
         if close is None:
             return
         if self.now() >= close - self.lim.flat_before_close:
-            for t in list(self.oms.active()):
+            for t in self.oms.in_turn(self.oms.active()):
                 self.oms.flatten_isolated(t, "SESSION_END", self.positions, self.open_orders)
 
     def _dne_rules(self) -> None:
@@ -2102,7 +2102,7 @@ class Gateway:
         close = self._close_at()
         if close is None or self.now() < close - self.lim.option_flat_before_close:
             return
-        for t in list(self.oms.active()):
+        for t in self.oms.in_turn(self.oms.active()):
             if t.option and self._is_expiry(t.symbol):
                 self.oms.flatten_isolated(t, "EXPIRY_FLAT", self.positions, self.open_orders)
 

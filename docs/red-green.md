@@ -1928,3 +1928,13 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | EODF | `test_eodflat_the_positions_are_read_twice_only_to_let_an_absent_entry_go[flat-1]` | the positions are read twice on every flat night (`jobs.py`) | yes | yes |
 | EODF | `test_eodflat_the_serving_gateway_s_reads_keep_their_back_off_and_their_limits` | the adapter goes on asking as the end-of-day run does (`broker/alpaca.py`) | yes | yes |
 | EODF | `test_eodflat_open_orders_that_fail_twice_leave_a_refused_entry_open_before_the_fills` | the fills are read before the open orders decide (`jobs.py`) | yes | yes |
+| TURN | `test_turn_with_no_buyer_every_trade_gets_its_sells[expiry-4]` | the expiry flatten takes the trades in one order at every poll (`gateway.py`) | yes | yes |
+| TURN | `test_turn_with_no_buyer_every_trade_gets_its_sells[session_end-4]` | the session's end takes the trades in one order at every poll (`gateway.py`) | yes | yes |
+| TURN | `test_turn_with_no_buyer_every_trade_gets_its_sells[kill_3-4]` | kill 3 takes the trades in one order at every poll (`kill/controller.py`) | yes | yes |
+| TURN | `test_turn_with_no_buyer_every_trade_gets_its_sells[silent-4]` | a silent engine's trades are taken in one order at every poll (`risk/standing.py`) | yes | yes |
+| TURN | `test_turn_in_a_second_outage_of_the_database_the_trade_not_tried_in_the_first_goes_first` | a lost database takes the trades in one order at every poll (`risk/database_lost.py`) | yes | yes |
+| TURN | `test_turn_a_restart_begins_the_turns_again_and_no_trade_is_left_out` | every trade counts as never tried (`oms/manager.py`) | yes | yes |
+| TURN | `test_guard_turn_trades_whose_sells_fill_are_closed_in_their_order_with_one_sell_each[expiry]` | trades never tried are not taken in the order they were bought (`oms/manager.py`) | yes | yes |
+| TURN | `test_turn_a_try_held_back_for_want_of_calls_is_no_try` | a try held back for want of calls counts as one (`oms/manager.py`) | yes | yes |
+| TURN | `test_turn_a_trade_whose_stop_s_cancel_is_out_keeps_its_turn_until_that_is_paged` | a trade whose stop's cancel is out goes behind the others (`oms/manager.py`) | yes | yes |
+| TURN | `test_turn_a_trade_whose_stop_s_cancel_is_out_keeps_its_turn_until_that_is_paged` | a trade whose stop's cancel never lands stands before the others for good (`oms/manager.py`) | yes | yes |

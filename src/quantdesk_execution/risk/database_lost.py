@@ -215,7 +215,7 @@ class DatabaseLost(Outage):
         if self._started or self.owed:
             self._trip()  # on disk before anything is sent for it
         if self._started and gw.lease.token is not None and gw._snapshot_usable():  # no lease: nothing may be sold
-            for t in trades:
+            for t in gw.oms.in_turn(trades):
                 # a kill, the session's end and the expiry close it themselves, under their own reason
                 if t.active and not gw._own_close_due(t) and not self.late(gw.oms.sell_calls(t)):
                     self._closing.add(t.trade_id)

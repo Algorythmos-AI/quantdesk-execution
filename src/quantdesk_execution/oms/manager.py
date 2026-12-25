@@ -122,6 +122,7 @@ class OMS:
         self.trades: dict[str, Trade] = {t.trade_id: t for t in store.load_all()}
         self._asked_at: dict[str, tuple[int, dt.datetime]] = {}  # a stop's cancel: its asks, and when first seen
         self._closing: set[str] = set()  # trades inside flatten(): protect() must not start another one
+        self._tried: dict[str, int] = {}  # trade id -> the number of the last try to close it (`in_turn`)
         self.stop_rate_limited: set[str] = set()  # trades whose stop's last send was refused for the rate limit
         self.deadline: dt.datetime | None = None
         # The last quote used for each trade (its mid and the quote's own time), for the snapshot's mark. Memory
@@ -1912,7 +1913,7 @@ class OMS:
         """Close everything the trade holds, ONE collared sell per poll (review B f): the collar widens poll by poll;
         a market order only after every collar, only on a stock, and only while the symbol is positively trading. A
         flatten an engine asked for (`requester`) is posted again by it while held: its collar widens sell by sell."""
-        asked_at, sent = self._flatten_at, len(t.exit_cids)
+        asked_at, sent, stop, noted = self._flatten_at, len(t.exit_cids), t.stop_broker_id, len(t.notes)
         self._flatten_at = self.now()
         if t.trade_id in self._closing:
             return False
@@ -1921,12 +1922,28 @@ class OMS:
             return self._flatten(t, reason, positions, open_orders, requester)
         finally:
             self._closing.discard(t.trade_id)
+            if requester is None and not self._try_waits(t, t.notes[noted:], stop):
+                self._tried[t.trade_id] = max(self._tried.values(), default=0) + 1
             if requester is not None:
                 again = requester in self._flatten_asked or requester in t.held_exits  # also before a restart
                 if again and len(t.exit_cids) == sent:
                     # posted again while held, and nothing sent: other trades' stop moves wait on its first ask only
                     self._flatten_at = asked_at
                 self._flatten_asked.add(requester)
+
+    def in_turn(self, trades: list[Trade]) -> list[Trade]:
+        """For every loop that closes many trades: the trade tried longest ago first, one never tried before any, so
+        that trades whose sells find no buyer do not use up a minute's broker calls before the others are asked. In
+        memory only: a new process begins again with the first trade."""
+        return sorted(trades, key=lambda t: self._tried.get(t.trade_id, 0))
+
+    def _try_waits(self, t: Trade, notes: list[list[Any]], stop: str) -> bool:
+        """The try that wrote `notes` has not had its turn: no calls were left for it and its stop `stop` was not
+        touched, or the stop's cancel is out and it goes on at the next poll (until that is paged as too long)."""
+        last = notes[-1][1] if notes else ""
+        return (last == "EXIT_DEFERRED_BUDGET" and t.stop_broker_id == stop) or (
+            last == "EXIT_DEFERRED_STOP_UNCONFIRMED" and not t.exit_wait_paged
+        )
 
     def flatten_isolated(
         self, t: Trade, reason: str, positions: Mapping[str, Position], open_orders: list[BrokerOrder]

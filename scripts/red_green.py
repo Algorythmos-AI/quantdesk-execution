@@ -20877,6 +20877,94 @@ BREAKS += [
 ]
 
 
+# TURN: several trades to close and no buyer: the trade tried longest ago first
+TN = "unit/test_close_in_turn.py"
+NO_BUYER = f"{TN}::test_turn_with_no_buyer_every_trade_gets_its_sells"
+OLDEST_TRY = "        return sorted(trades, key=lambda t: self._tried.get(t.trade_id, 0))\n"
+
+BREAKS += [
+    b(
+        "TURN",
+        f"{NO_BUYER}[expiry-4]",
+        "gateway.py",
+        "the expiry flatten takes the trades in one order at every poll",
+        (
+            "        for t in self.oms.in_turn(self.oms.active()):\n            if t.option and",
+            "        for t in self.oms.active():\n            if t.option and",
+        ),
+    ),
+    b(
+        "TURN",
+        f"{NO_BUYER}[session_end-4]",
+        "gateway.py",
+        "the session's end takes the trades in one order at every poll",
+        (
+            '            for t in self.oms.in_turn(self.oms.active()):\n                self.oms.flatten_isolated(t, "SESSION_END"',
+            '            for t in self.oms.active():\n                self.oms.flatten_isolated(t, "SESSION_END"',
+        ),
+    ),
+    b(
+        "TURN",
+        f"{NO_BUYER}[kill_3-4]",
+        "kill/controller.py",
+        "kill 3 takes the trades in one order at every poll",
+        ("in self.oms.in_turn(self.oms.active(e)):", "in self.oms.active(e):"),
+    ),
+    b(
+        "TURN",
+        f"{NO_BUYER}[silent-4]",
+        ST,
+        "a silent engine's trades are taken in one order at every poll",
+        ("        return self.gw.oms.in_turn(trades)\n", "        return trades\n"),
+    ),
+    b(
+        "TURN",
+        f"{TN}::test_turn_in_a_second_outage_of_the_database_the_trade_not_tried_in_the_first_goes_first",
+        "risk/database_lost.py",
+        "a lost database takes the trades in one order at every poll",
+        ("            for t in gw.oms.in_turn(trades):\n", "            for t in trades:\n"),
+    ),
+    b(
+        "TURN",
+        f"{TN}::test_turn_a_restart_begins_the_turns_again_and_no_trade_is_left_out",
+        "oms/manager.py",
+        "every trade counts as never tried",
+        (OLDEST_TRY, "        return list(trades)\n"),
+    ),
+    b(
+        "TURN",
+        f"{TN}::test_guard_turn_trades_whose_sells_fill_are_closed_in_their_order_with_one_sell_each[expiry]",
+        "oms/manager.py",
+        "trades never tried are not taken in the order they were bought",
+        (OLDEST_TRY, "        return sorted(reversed(trades), key=lambda t: self._tried.get(t.trade_id, 0))\n"),
+    ),
+    b(
+        "TURN",
+        f"{TN}::test_turn_a_try_held_back_for_want_of_calls_is_no_try",
+        "oms/manager.py",
+        "a try held back for want of calls counts as one",
+        ('(last == "EXIT_DEFERRED_BUDGET" and t.stop_broker_id == stop)', "False"),
+    ),
+    b(
+        "TURN",
+        f"{TN}::test_turn_a_trade_whose_stop_s_cancel_is_out_keeps_its_turn_until_that_is_paged",
+        "oms/manager.py",
+        "a trade whose stop's cancel is out goes behind the others",
+        ('last == "EXIT_DEFERRED_STOP_UNCONFIRMED" and not t.exit_wait_paged', "False"),
+    ),
+    b(
+        "TURN",
+        f"{TN}::test_turn_a_trade_whose_stop_s_cancel_is_out_keeps_its_turn_until_that_is_paged",
+        "oms/manager.py",
+        "a trade whose stop's cancel never lands stands before the others for good",
+        (
+            'last == "EXIT_DEFERRED_STOP_UNCONFIRMED" and not t.exit_wait_paged',
+            'last == "EXIT_DEFERRED_STOP_UNCONFIRMED"',
+        ),
+    ),
+]
+
+
 def main(argv: list[str]) -> int:
     out_path = None
     if argv[:1] == ["--write"]:

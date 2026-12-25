@@ -149,9 +149,8 @@ class StandingStops:
         self._owed: dict[str, None] = {}
         # the marks each trade's file is known to carry; the others are saved again at every poll (`_save_marks`)
         self._on_file = {t.trade_id: dict(t.latched) for t in gw.oms.trades.values()}
-        # the closers' trades: when each was last gone on with, those left under their stop for want of time (and why
-        # they are closed), those gone on with at this poll (`_close`)
-        self._tried: dict[str, float] = {}
+        # the closers' trades: those left under their stop for want of time (and why they are closed), those gone on
+        # with at this poll (`_close`)
         self._waiting: dict[str, str] = {}
         self._gone_on: set[str] = set()
         gw.oms.unprotected = self.given_up
@@ -397,7 +396,6 @@ class StandingStops:
             return
         self._waiting.pop(t.trade_id, None)
         self._gone_on.add(t.trade_id)
-        self._tried[t.trade_id] = gw.hb.monotonic()
         if why == ENGINE_SILENT:
             gw.oms.flatten_isolated(t, "ENGINE_SILENT", gw.positions, gw.open_orders)
         else:
@@ -406,7 +404,7 @@ class StandingStops:
 
     def _in_turn(self, trades: list[Trade]) -> list[Trade]:
         """The oldest try first, so no trade without a buyer keeps another from its sell."""
-        return sorted(trades, key=lambda t: self._tried.get(t.trade_id, float("-inf")))
+        return self.gw.oms.in_turn(trades)
 
     def ahead(self) -> None:
         """Before the poll works any trade: the closers' trades whose stop is being cancelled, and the first of those
@@ -440,7 +438,6 @@ class StandingStops:
             self._checked(UNPROTECTED, self._closed_unprotected)
             self._checked(EXIT_NOT_FLAT, self._exits_not_flat)
             self._checked(HELD_PAST_CLOSE, self._held_past_close)
-        self._tried = {k: v for k, v in self._tried.items() if k in self.gw.oms.trades and self.gw.oms.trades[k].active}
         self._cleared()
         self.unjudged()
 

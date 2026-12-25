@@ -49,6 +49,13 @@ never holds the gateway's lock for more than 5 s across broker calls (the rest c
 10. whatever kept it from filling, a trade still held five minutes after this flatten, the session end, the expiry
    flatten or the close for a silent engine began is paged once (`FLATTEN_NOT_FLAT`, [quiet-hours.md](quiet-hours.md)): a page only, the flatten goes on as before.
 
+**Several trades to close.** One close is about eight broker calls and a minute has calls for two or three when no sell
+finds a buyer. Every loop that closes many trades (this flatten, the session's end, the expiry flatten, a silent engine,
+a lost database) takes the trade tried longest ago first, one never tried before any (`OMS.in_turn`). A try held back
+for want of calls is no try, and neither is one whose stop's cancel is still out, until that is paged
+(`EXIT_STOP_UNCONFIRMED`). The turns are in memory only: after a restart they begin again with the first trade. Kill 3
+goes engine by engine: the turns are among one engine's trades.
+
 **Other sources of state 1:**
 - an unreadable kill file or folder (core: state 1 with `unreadable`, paged; never escalated to 2 or 3);
 - an engine heartbeat older than 30 s (`POST /v1/heartbeat`): that engine's working entries are cancelled;
