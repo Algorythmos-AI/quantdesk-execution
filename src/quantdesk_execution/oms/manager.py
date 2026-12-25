@@ -610,14 +610,15 @@ class OMS:
             self.note(t, "ENTRY_LATE_EVIDENCE")
             self._tpage(t, "LATE_FILL_AFTER_ABSENT")
         try:
-            look = self.s.view if self.no_view_since is None else self.s.read_id  # the last view's row says no more
+            # an option's buy may have filled since the last view: its row there says no more (LO-11)
+            look = self.s.read_id if t.option and self.no_view_since is not None else self.s.view
             parent = look(leg.broker_id) if leg.broker_id else self.s.read(leg)
             self._unanswered.pop(t.trade_id, None)
         except TransportError:
             # an option's entry whose end and fill are known already needs no lookup, nor the list (LO-2)
             known = t.option and leg.terminal and (not leg.filled_qty or leg.avg_price is not None)
-            if not known and not self._entry_from_list(t, leg):
-                return
+            if not known and not self._entry_from_list(t, leg) and not self.s.has_row(leg.broker_id):
+                return  # with a row of the last view the buy is worked on as that shows it: its time still ends (LO-14)
             parent = None  # an option's entry has no stop of its own at the broker
         self._book_entry(t)
         if leg.group_id and not t.group_id:
@@ -1097,14 +1098,20 @@ class OMS:
     def _bought_since_view(self, t: Trade, open_orders: list[BrokerOrder]) -> bool:
         """LO-11: this poll has no view, and the last one shows no lot because the option's buy filled after it: it
         was sent after that view, or that view still lists it with nothing filled. Its lots get their first stop
-        now. Only a trade that had no stop and sent no sell, alone on its symbol; a refused stop waits LEFT_S[0]."""
+        now, and another when that one ended with nothing filled (a move, a resize). Only a trade that sent no sell,
+        alone on its symbol. A refused stop waits LEFT_S[0], and after `max_rerest` of them the next view decides."""
         if self.no_view_since is None or not t.option or t.exit_cids or t.held != t.filled_qty:
             return False
         if any(x is not t and x.symbol == t.symbol and (x.active or self._left_legs(x)) for x in self.trades.values()):
             return False
         tries = [self.s.ob.legs[c] for c in t.protect_cids]
-        if any(x.state is not S.REFUSED or (self.now() - x.sent_at).total_seconds() < LEFT_S[0] for x in tries):
+        if any(not x.terminal or x.filled_qty for x in tries):
             return False
+        no = [x for x in tries if x.state is S.REFUSED and x.sent_at >= self.no_view_since]
+        if any((self.now() - x.sent_at).total_seconds() < LEFT_S[0] for x in no):
+            return False
+        if sum(x.reason != "BROKER_RATE_LIMITED" for x in no) >= self.cfg.max_rerest:
+            return False  # the broker may have taken what it refused in words
         row = next((o for o in open_orders if o.client_order_id == t.entry_cid), None)
         return self.s.ob.legs[t.entry_cid].sent_at >= self.no_view_since if row is None else row.filled_qty == 0
 

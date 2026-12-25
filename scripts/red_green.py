@@ -925,7 +925,7 @@ BREAKS: list[Break] = [
         "oms/manager.py",
         "a buy that the last view lists is not looked up while there is no new view",
         (
-            "            look = self.s.view if self.no_view_since is None else self.s.read_id",
+            "            look = self.s.read_id if t.option and self.no_view_since is not None else self.s.view",
             "            look = self.s.view",
         ),
     ),
@@ -945,17 +945,17 @@ BREAKS: list[Break] = [
     ),
     b(
         "LO-11",
-        "unit/test_first_stop.py::test_lo11_a_refused_stop_uses_up_no_try_and_is_asked_again_every_four_seconds",
+        "unit/test_first_stop.py::test_lo11_a_refused_stop_uses_up_no_try_and_is_asked_three_times_four_seconds_apart",
         "oms/manager.py",
         "a first stop refused before the next view uses up a try",
         ("            if ahead:  # the broker", "            if False:  # the broker"),
     ),
     b(
         "LO-11",
-        "unit/test_first_stop.py::test_lo11_a_refused_stop_uses_up_no_try_and_is_asked_again_every_four_seconds",
+        "unit/test_first_stop.py::test_lo11_a_refused_stop_uses_up_no_try_and_is_asked_three_times_four_seconds_apart",
         "oms/manager.py",
         "a refused first stop is asked again at every poll",
-        (" or (self.now() - x.sent_at).total_seconds() < LEFT_S[0] for x in tries", " for x in tries"),
+        ("        if any((self.now() - x.sent_at).total_seconds() < LEFT_S[0] for x in no):", "        if False:"),
     ),
     b(
         "LO-11",
@@ -963,6 +963,48 @@ BREAKS: list[Break] = [
         "oms/manager.py",
         "the lots of two trades are told apart without a view",
         ("        if any(x is not t and x.symbol == t.symbol and", "        if any(False and"),
+    ),
+    b(
+        "LO-14",
+        "unit/test_first_stop.py::test_lo14_a_first_stop_that_is_moved_rests_again_without_a_view[True]",
+        "oms/manager.py",
+        "a first stop that a move cancelled is not rested again",
+        ("if any(not x.terminal or x.filled_qty for x in tries)", "if any(x.state is not S.REFUSED for x in tries)"),
+    ),
+    b(
+        "LO-14",
+        "unit/test_first_stop.py::test_lo14_a_stock_buy_the_last_view_lists_is_not_looked_up",
+        "oms/manager.py",
+        "a stock's buy is looked up at every poll without a view",
+        ("self.s.read_id if t.option and self.no_view_since", "self.s.read_id if self.no_view_since"),
+    ),
+    b(
+        "LO-14",
+        "unit/test_first_stop.py::test_lo14_a_buy_past_its_time_is_cancelled_though_nothing_answers_for_it",
+        "oms/manager.py",
+        "a buy nothing answers for outlives its time",
+        (" and not self.s.has_row(leg.broker_id):", ":"),
+    ),
+    b(
+        "LO-14",
+        "unit/test_first_stop.py::test_lo14_an_intents_own_view_without_the_lot_ends_the_older_mark",
+        "gateway.py",
+        "an intent's own view leaves the older mark in place",
+        ("        self.oms.no_view_since = None  # an intent", "        pass  # an intent"),
+    ),
+    b(
+        "LO-14",
+        "unit/test_first_stop.py::test_lo11_a_refused_stop_uses_up_no_try_and_is_asked_three_times_four_seconds_apart",
+        "oms/manager.py",
+        "a refused first stop is asked again for as long as there is no view",
+        ("for x in no) >= self.cfg.max_rerest", "for x in no) >= 1_000"),
+    ),
+    b(
+        "LO-14",
+        "unit/test_first_stop.py::test_lo14_closing_reads_without_the_lot_move_the_mark_too",
+        "gateway.py",
+        "newer orders and positions leave the older mark in place",
+        ("            self.oms.no_view_since = self._positions_at  # these", "            pass  # these"),
     ),
 ]
 

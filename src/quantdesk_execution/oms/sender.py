@@ -236,6 +236,10 @@ class Sender:
             return self._open[broker_id]
         return self.read_id(broker_id, priority=priority)
 
+    def has_row(self, broker_id: str | None) -> bool:
+        """Whether `view` knows the order without a lookup."""
+        return broker_id in self._done or broker_id in self._open
+
     def read_id(self, broker_id: str, *, priority: bool = False) -> BrokerOrder | None:
         """A fresh lookup by broker id. A routine one unless the caller says `priority`: the protective, kill and
         exit paths do, for their stops and sells (it may then take any free protective call but the send reserve,

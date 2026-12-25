@@ -1286,6 +1286,7 @@ class Gateway:
                 self._clock_failed = True
         self.open_orders, self.positions = open_orders, positions
         self._positions_at = positions_at  # with the positions it dates, and only for a view that came back whole
+        self.oms.no_view_since = None  # an intent's own view too, not only a poll's (LO-14)
         self.oms.s.snapshot(open_orders)
         if clock is not None:
             self._clock = clock
@@ -1322,6 +1323,8 @@ class Gateway:
         self._closing_failed = False
         self.open_orders, self.positions = open_orders, {p.symbol: p for p in held}
         self._positions_at = self.now()
+        if self.oms.no_view_since is not None:
+            self.oms.no_view_since = self._positions_at  # these are what the trades are worked on now
         self.oms.s.snapshot(open_orders)
         self._closing_at = self.monotonic()
 

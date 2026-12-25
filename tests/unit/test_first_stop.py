@@ -113,7 +113,8 @@ def test_lo11_a_whole_view_that_reads_flat_still_waits(tmp_path: Path, lax: bool
     assert resting(r) == [1]
 
 
-def test_lo11_a_refused_stop_uses_up_no_try_and_is_asked_again_every_four_seconds(tmp_path: Path) -> None:
+def test_lo11_a_refused_stop_uses_up_no_try_and_is_asked_three_times_four_seconds_apart(tmp_path: Path) -> None:
+    """Three times and no more until the next whole view: a broker may take an order it refuses in words."""
     r, t, buy, _, _ = _buys(tmp_path, 1, lax=False)
     plain, asked, no = r.b.place, list[float](), [True]
 
@@ -128,7 +129,7 @@ def test_lo11_a_refused_stop_uses_up_no_try_and_is_asked_again_every_four_second
     again = _dies(r, "positions")
     r.b.fill(buy.id, "2.00")
     polls(r, 60, every=2.0)
-    assert 4 <= len(asked) <= 8 and all(b - a >= 4 for a, b in itertools.pairwise(asked))
+    assert len(asked) == 3 and all(b - a >= 4 for a, b in itertools.pairwise(asked))
     assert t.rerests == 0 and not t.protect_given_up and t.state == "open" and t.exit_cids == []
     no[0] = False
     again()
@@ -155,3 +156,77 @@ def test_lo11_no_stop_beside_another_trade_on_the_symbol(tmp_path: Path) -> None
     r.b.fill(buy.id, "2.00")
     polls(r, 20, every=2.0)
     assert t.held == 1 and resting(r) == [] and w.tries == []
+
+
+def _move(r: Rig, stop: float) -> None:
+    r.quotes.set(OCC, "1.98", "2.00")
+    r.submit(r.intent("protect", engine=ENGINE, option=True, stop=stop, reason="TRAIL"))
+
+
+@LAX
+def test_lo14_a_first_stop_that_is_moved_rests_again_without_a_view(tmp_path: Path, lax: bool) -> None:
+    r, t, buy, w, _ = _buys(tmp_path, 1, lax)
+    again = _dies(r, "positions")
+    r.b.fill(buy.id, "2.00")
+    polls(r, 6, every=2.0)
+    first = t.stop_broker_id
+    assert resting(r) == [1]
+    _move(r, 1.7)
+    polls(r, 4, every=2.0)
+    assert r.b.orders[first].status == "canceled" and resting(r) == [1] and t.stop_broker_id != first
+    again()
+    polls(r, 40, every=2.0)
+    assert resting(r) == [1] and w.tries == [] and w.over == 0
+
+
+def test_lo14_a_stock_buy_the_last_view_lists_is_not_looked_up(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    r.quotes.set("ABC", "19.99", "20.01")
+    r.submit(r.intent(ttl=600))
+    net = RealReads(r)
+    polls(r, 4, every=2.0)
+    assert [x.state for x in r.oms.active()] == ["entering"]
+    _dies(r, "account")
+    net.calls.clear()
+    polls(r, 10, every=2.0)
+    assert [x for x in net.calls if x[1] == "id"] == []
+
+
+def test_lo14_a_buy_past_its_time_is_cancelled_though_nothing_answers_for_it(tmp_path: Path) -> None:
+    r, t, buy, _, net = _buys(tmp_path, 1, lax=False)
+    t.ttl_s = 10
+    _dies(r, "account")
+    net.dead = lambda kind, key: kind in ("id", "cid", "list")
+    polls(r, 14, every=2.0)
+    assert buy.status == "canceled"
+
+
+def test_lo14_an_intents_own_view_without_the_lot_ends_the_older_mark(tmp_path: Path) -> None:
+    """A buy sent after the last view has its first stop without one. The lot is sold by hand. The reads answer again,
+    first for a stop move: its own whole view shows no lot, so none is rested."""
+    r, _, buy, w, _ = _buys(tmp_path, 1, lax=True, views=0)
+    again = _dies(r, "positions")
+    r.b.fill(buy.id, "2.00")
+    polls(r, 6, every=2.0)
+    assert resting(r) == [1]
+    r.b.pos.pop(OCC)
+    again()
+    _move(r, 1.7)
+    assert w.tries == [] and w.over <= 1
+
+
+def test_lo14_closing_reads_without_the_lot_move_the_mark_too(tmp_path: Path) -> None:
+    """The same, but the stop move finds no routine call for a view: the orders and positions read for the closes show no
+    lot, and they are newer than the mark."""
+    r, _, buy, w, net = _buys(tmp_path, 1, lax=True, views=0)
+    again = _dies(r, "positions")
+    r.b.fill(buy.id, "2.00")
+    polls(r, 32, every=2.0)
+    assert resting(r) == [1]
+    r.b.pos.pop(OCC)
+    again()
+    while net.budget.room(1, protective=False):
+        net.budget.take()
+    _move(r, 1.7)
+    assert w.tries == [] and w.over <= 1
