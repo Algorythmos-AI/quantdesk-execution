@@ -361,7 +361,8 @@ def test_take_report_that_the_api_did_not_take_is_sent_again_until_the_deadline(
     assert len(w.reports) == 3  # taken by the api: nothing more is sent
 
 
-def test_take_report_is_given_up_at_the_deadline(tmp_path: Path) -> None:
+def test_take_report_of_a_take_is_given_up_at_the_deadline(tmp_path: Path) -> None:
+    """From then on the api hears only that the arming was let go (`test_auto_arm_told.py`)."""
     w = World(tmp_path)
     w.report_answers = [(None, ())] * 50
     rec = w.take()
@@ -372,7 +373,7 @@ def test_take_report_is_given_up_at_the_deadline(tmp_path: Path) -> None:
     w.chain.step(rec)
     w.later(30)
     w.chain.step(None)
-    assert len(w.reports) == n
+    assert len(w.reports) > n and not any(r["taken"] for r in w.reports[n:])
 
 
 def test_take_report_that_raises_never_stops_the_take(tmp_path: Path) -> None:

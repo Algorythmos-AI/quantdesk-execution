@@ -127,8 +127,11 @@ class World:
         doc.update(over)
         return canonical_json(doc), ArmingRecord.from_dict(doc)
 
-    def judge(self, raw: str, rec: ArmingRecord, *, env: Environment = AUTO_ENV, armed: bool = False) -> Any:
-        return self.chain.judge(raw, rec, env, lambda: list(self.pre_arm), armed=armed)
+    def judge(
+        self, raw: str, rec: ArmingRecord, *, env: Environment = AUTO_ENV, armed: bool = False, reconciled: bool = True
+    ) -> Any:
+        first = {} if reconciled else {"reconciled": False}
+        return self.chain.judge(raw, rec, env, lambda: list(self.pre_arm), armed=armed, **first)
 
     def take(self, **over: Any) -> ArmingRecord:
         """Everything green: judged, taken and settled, as the gateway does in one poll."""

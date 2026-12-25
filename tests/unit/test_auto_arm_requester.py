@@ -228,9 +228,16 @@ def test_requester_state_is_the_document_from_the_apis_auto_object() -> None:
         "ny_date": "2026-12-01",
         "ts": "2026-12-01T14:48:30+00:00",
         "granted": True,
+        "granted_at": "2026-11-30T19:00:00-05:00",
         "grant_figures_sha256": SHA,
         "night": AUTO["night"],
     }
+
+
+@pytest.mark.parametrize("auto", [{**AUTO, "granted": False, "granted_at": None}, {"granted": False}])
+def test_requester_state_has_no_time_of_a_yes_when_the_api_gives_none(auto: Any) -> None:
+    doc = state_of(auto)
+    assert doc is not None and doc["granted_at"] is None
 
 
 @pytest.mark.parametrize("granted", [False, None, "true", 1, "yes"])
