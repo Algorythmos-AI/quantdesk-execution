@@ -113,14 +113,16 @@ def open_trades(trades: list[Trade], outbox: Outbox, held: set[str] | None, now:
 
 def _never_arrived(t: Trade, outbox: Outbox, held: set[str] | None, now: dt.datetime) -> bool:
     """Given up as absent with nothing filled or sold, by the trade and by its entry's leg; the broker's positions
-    show none of its contract; and the resolver no longer looks for the order (LATE_WATCH after the send). Until all
-    of it holds, a fill may still turn up: the trade is open."""
+    show none of its contract; and either the broker answered the send with a refusal, or the resolver no longer looks
+    for the order (LATE_WATCH after the send). Until all of it holds, a fill may still turn up: the trade is open."""
     leg = outbox.legs.get(t.entry_cid)
     if leg is None or t.state != "absent" or leg.state is not S.ABSENT:
         return False
     if t.filled_qty or t.sells or leg.filled_qty:
         return False
-    return held is not None and t.symbol not in held and now - leg.sent_at >= LATE_WATCH
+    if held is None or t.symbol in held:
+        return False
+    return leg.broker_refused or now - leg.sent_at >= LATE_WATCH
 
 
 def orphans(outbox: Outbox, trades: list[Trade], open_orders: list[BrokerOrder]) -> int:

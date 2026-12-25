@@ -1046,6 +1046,11 @@ def test_eodflat_any_answer_that_is_no_refusal_stays_open_for_the_late_watch(tmp
     assert run(r) == jobs.REFUSED and result(r)["code"] == NOT_FLAT and block(r) is not None
 
 
+def _something_sold_under_another_date(r: Rig, t: Trade) -> None:
+    t.date = "2026-12-21"  # so that the day's fills agree, and only the trade itself speaks
+    _something_sold(r, t)
+
+
 @pytest.mark.parametrize(
     "but",
     [
@@ -1053,7 +1058,7 @@ def test_eodflat_any_answer_that_is_no_refusal_stays_open_for_the_late_watch(tmp
         _positions_not_read,
         _positions_not_read_whole,
         _something_filled,
-        _something_sold,
+        _something_sold_under_another_date,
         _still_entering,
         _still_open,
         _no_such_leg,
