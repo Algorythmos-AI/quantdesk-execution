@@ -1512,3 +1512,9 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | AUTOARM | `test_word_the_same_text_in_any_other_file_fails` | the allowed line passes in any file (`../../scripts/check_no_paper_host.py`) | yes | yes |
 | AUTOARM | `test_word_a_second_line_in_the_same_file_still_fails` | every line of the allowed file passes (`../../scripts/check_no_paper_host.py`) | yes | yes |
 | AUTOARM | `test_word_the_line_changed_in_any_way_fails` | a line that only contains the allowed text passes (`../../scripts/check_no_paper_host.py`) | yes | yes |
+| AUTOARM | `test_take_report_document_is_the_apis_arm_taken_schema_and_nothing_else` | the take report carries no schema (the api refuses it, and every night is withdrawn) (`auto_arm/take.py`) | yes | yes |
+| AUTOARM | `test_take_answer_only_a_200_is_noted_a_4xx_is_the_apis_refusal_and_all_else_is_not_known` | any 2xx is the api taking note (`auto_arm/take.py`) | yes | yes |
+| AUTOARM | `test_take_the_api_refusing_the_report_of_a_take_drops_the_arming_at_once` | the api's refusal is sent again like an outage (`auto_arm/take.py`) | yes | yes |
+| AUTOARM | `test_take_the_api_refusing_the_report_of_a_take_drops_the_arming_at_once` | an arming the api refused to note is kept (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_take_no_entry_until_the_api_has_noted_the_take_even_with_a_valid_confirmation` | entries pass before the api has noted the take (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_take_never_noted_by_the_deadline_is_dropped_though_root_confirmed` | a confirmed arming the api never noted is kept past the deadline (`auto_arm/chain.py`) | yes | yes |
