@@ -260,6 +260,48 @@ def test_qp_a_sell_from_before_a_restart_has_the_age_it_has(tmp_path: Path) -> N
     assert len(at) == 1 and 60 <= at[0] < 70 and r.oms.trades[t.trade_id].held == 10
 
 
+def test_qp_after_a_restart_with_the_order_list_unread_each_lot_is_judged_by_its_own_order(tmp_path: Path) -> None:
+    """The list is never read; the lookups by id go through, and show the stop resting and the old sell still there."""
+    for sell in (0, 4):
+        (tmp_path / str(sell)).mkdir()
+        r = armed(tmp_path / str(sell))
+        t = _split(r, (6,) if sell else (10,), sell)
+        ids = [t.stop_broker_id] + [i for c in t.exit_cids if (i := r.oms.s.ob.legs[c].broker_id)]
+        assert len(ids) == (2 if sell else 1)
+        r.clock.sleep(300)
+        r.restart()
+        vars(r.b).pop("get")
+
+        def look_up(r: Rig = r, ids: list[str] = ids) -> None:
+            for i in ids:
+                r.oms.s.read_id(i)
+
+        vars(r.gw).update(_snapshot_usable=lambda: False)
+        at = serve(r, 600, look_up)
+        assert (not sell and at == []) or (sell and len(at) == 1 and 60 <= at[0] < 70), (sell, at)
+
+
+def test_qp_a_lookup_later_than_the_list_of_orders_is_believed(tmp_path: Path) -> None:
+    """The list does not have the stop, the positions after it are not read, and a lookup by id shows it resting."""
+    r = armed(tmp_path)
+    t = stock(r)
+    r.beat()
+    r.gw.poll()
+    vars(r.b).update(positions=no_route, open_orders=list)
+    vars(r.gw).update(_snapshot_usable=lambda: False)
+    r.gw.trade_watch.orders([])
+    at = serve(r, 40)
+
+    real = r.gw._watch_conditions
+
+    def later() -> None:
+        r.oms.s.read_id(t.stop_broker_id)
+        real()
+
+    vars(r.gw).update(_watch_conditions=later)
+    assert at + serve(r, 600) == [] and r.b.resting_stops("ABC")
+
+
 def test_qp_a_sell_grows_old_though_the_wall_clock_goes_back(tmp_path: Path) -> None:
     r = armed(tmp_path)
     mono = [1000.0]

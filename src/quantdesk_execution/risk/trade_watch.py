@@ -11,7 +11,7 @@ cancel of ours asked for it since. So:
   * the broker lost while the stop was seen resting: known, and silent, also when the broker ends the stop in the dark.
     The first read that comes back decides;
   * a stop that is not on the last list of open orders does not rest, though the positions read after that list failed
-    and the gateway has no view to use (`orders`);
+    and the gateway has no view to use (`orders`). A lookup by id later than the list is believed;
   * a cancel that does not land: known at every read, later than the ask, that shows the stop resting. When the reads
     end it is not known, because the cancel may have landed;
   * a stop or a sell whose send was not answered, was refused, or was taken and not seen yet; a stop whose cancel was
@@ -68,7 +68,7 @@ class TradeWatch:
         self._bare: dict[str, float] = {}  # trade id -> since when not every lot is known to be covered (monotonic)
         self._told: dict[str, Trade] = {}  # paged, and no stop known for every lot since
         self._sells: dict[str, float] = {}  # a working sell -> when this process first saw it (monotonic)
-        self._off: set[str] = set()  # orders kept from the last view that the last list of open orders does not have
+        self._off: dict[str, BrokerOrder] = {}  # what was known of an order the last list of open orders does not have
         self._held = False  # the last look found lots
         self._no_close: float | None = None  # since when today's close is not known with a trade held (monotonic)
         self._stood: set[str] | None = None  # the ringing latches in force at the start, until they are paged
@@ -96,7 +96,8 @@ class TradeWatch:
 
     # ---- NO_KNOWN_STOP -----------------------------------------------------------------------------------------------
     def _listed(self, open_orders: list[BrokerOrder]) -> None:
-        self._off = self.gw.oms.s._open.keys() - {o.id for o in open_orders}
+        on = {o.id for o in open_orders}
+        self._off = {i: o for i, o in self.gw.oms.s._open.items() if i not in on}
 
     def _look(self, *, read: bool) -> None:
         now, held = self.gw.monotonic(), set()
@@ -141,7 +142,7 @@ class TradeWatch:
         s, lots = self.gw.oms.s, 0
         for i in self._ids(t, stop=stop):
             o = s._open.get(i)
-            if o is None or i in s.gone or i in self._off or (i in s.cancel_asked and not read):
+            if o is None or i in s.gone or self._off.get(i) is o or (i in s.cancel_asked and not read):
                 continue
             if is_resting_protection(o) if stop else (o.side == "sell" and o.status in RESTING and not self._stuck(i)):
                 lots += o.remaining

@@ -13731,7 +13731,7 @@ BREAKS += [
         f"{QPW}::test_qp_a_stop_seen_gone_before_the_broker_went_dark_is_not_known",
         "risk/trade_watch.py",
         "a stop that is off the list of orders rests",
-        (" or i in self._off", ""),
+        (" or self._off.get(i) is o", ""),
     ),
     b(
         "QP",
@@ -13753,6 +13753,20 @@ BREAKS += [
         "quiet.py",
         "an exit that waits for its stop's cancel rings",
         ('    "EXIT_STOP_UNCONFIRMED": "retried",', "    "),
+    ),
+    b(
+        "QP",
+        f"{QPW}::test_qp_a_lookup_later_than_the_list_of_orders_is_believed",
+        "risk/trade_watch.py",
+        "a list outweighs the lookup that came after it",
+        (" or self._off.get(i) is o", " or i in self._off"),
+    ),
+    b(
+        "QP",
+        f"{QPW}::test_qp_after_a_restart_with_the_order_list_unread_each_lot_is_judged_by_its_own_order",
+        "risk/trade_watch.py",
+        "one covered lot covers the trade",
+        ("            if stop + sell >= lots:\n", "            if stop + sell > 0:\n"),
     ),
 ]
 

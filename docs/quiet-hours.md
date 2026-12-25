@@ -127,11 +127,13 @@ core sends it, and one spooled before them and sent in them makes no sound.
   rings are accepted.
 - **A stop the broker ends while it cannot be read still counts.** The last good read showed it resting, and nothing can
   tell: `NO_KNOWN_STOP` and `BROKER_UNREACHABLE` (after 60 s) make no sound. The first good read decides, and the minute
-  starts at that read at the latest. With a normal session and a broker that stays dark, the first page that rings is
-  `DNE_SWEEP_FAILED` at 14:57 New York time (63 minutes before the close), and then `FLATTEN_NOT_FLAT` at
-  15:55 (an option that expires that day: at 14:50). So a broker dark from the open on is silent for up to 5 hours and
-  27 minutes, and one dark from after the close on until 14:57 of the next session. A stop that a read, the stream or
-  the list of open orders showed gone before that is not known to rest, and rings after a minute.
+  starts at that read at the latest. With a normal session and a broker
+  dark from the morning on, the first page that rings is `DNE_SWEEP_FAILED` at 14:57 New York time (63 minutes before
+  the close), then `FLATTEN_NOT_FLAT` at 15:55, so it is silent for up to 5 hours and 27 minutes after the open
+  (`test_qp_a_dark_broker_rings_at_the_day_s_two_times_that_need_it`). From the same rules, not tested: an option that
+  expires that day rings at 14:50, and a broker dark from after the close on rings at 14:57 of the next session. A
+  restart in the dark rings after a minute. So does a stop that a read, the stream or the list of open orders showed
+  gone before the dark, and a sell that was working then rings once it is stuck.
 - **An entry on its way when the broker is lost is not a held trade.** It may fill, and an option entry then has no stop;
   nothing here knows of the fill until a read or the stream tells it. `BROKER_UNREACHABLE` is silent.
 - **A danger spooled while both channels were down waits behind the silent pages spooled before it:** core sends one page
@@ -152,9 +154,9 @@ core sends it, and one spooled before them and sent in them makes no sound.
 
 To copy at assembly. `quiet.RINGS` takes the first row and `quiet.SILENT` the next ones; `PLACES` is in
 `tests/unit/test_quiet_pages_codes.py`. Until a code is copied it rings. A code added to `RINGS` also goes into
-`LISTED` (`tests/unit/test_quiet_pages.py`), and one that is raised by then comes out of `COMING`
-(`tests/unit/test_quiet_pages_codes.py`). A code of this table that no merged branch raises fails
-`test_qp_the_silent_list_and_the_places_hold_nothing_that_is_gone`: leave it out until one does.
+`LISTED` (`tests/unit/test_quiet_pages.py`). A code on a list that no merged branch raises fails the tests of
+`tests/unit/test_quiet_pages_codes.py` unless it is in `COMING` there; take it out of `COMING` once one does.
+`EXIT_STOP_UNCONFIRMED` (the exit waits for its stop's cancel) is on the silent list already, in that way.
 
 | Where | Codes | Word |
 |---|---|---|
