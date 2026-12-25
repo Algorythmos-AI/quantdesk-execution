@@ -1,0 +1,5 @@
+b6ce925|ONE=1 CLEAN=1 tests/probe_db7_nights.py 0 1200 out out.txt|out.txt
+b6ce925|ONE=1 CLEAN=1 VIEW=1 tests/probe_db7_nights.py 0 1200 out out.txt|out.txt
+b6ce925|ONE=1 CLEAN=1 VIEW=1 tests/probe_db7_trace.py out 176,923 15|-
+b6ce925|tests/probe_crash_sweep.py part_sold_then_raise strict|-
+b6ce925|tests/probe_crash_sweep.py part_sold_then_raise lax|-
