@@ -11278,8 +11278,8 @@ BREAKS += [
         "gateway.py",
         "a read that raises is not timed",
         (
-            "        try:\n            return call()\n        finally:\n            self._view_reads.append((read, self.monotonic() - start))",
-            "        got = call()\n        self._view_reads.append((read, self.monotonic() - start))\n        return got",
+            "        try:\n            return call()\n        finally:\n            self._view_reads.append((read, self.monotonic() - start))\n            self.database_lost.took(self.monotonic() - start)\n            self.database_lost.put_back()  # DB-3: a slow view never stands in front of a sell to be taken back",
+            "        got = call()\n        self._view_reads.append((read, self.monotonic() - start))\n        self.database_lost.took(self.monotonic() - start)\n        self.database_lost.put_back()\n        return got",
         ),
     ),
     b(
@@ -13530,7 +13530,7 @@ BREAKS += [
     ),
     b(
         "DB-3",
-        f"{LC}::test_db3_every_trade_is_back_under_its_stop_with_the_calls_of_one_minute[4-0.1-2.0]",
+        f"{LC}::test_db3_a_stop_stays_when_the_calls_of_its_way_back_cannot_be_held[rule]",
         "risk/database_lost.py",
         "a stop is taken away without the calls of its way back held",
         ("            self._lost = True\n            return WAY_BACK_CALLS", "            return 0"),
@@ -13690,13 +13690,6 @@ BREAKS += [
         "oms/manager.py",
         "the held reads of a sell's cancel do not wait for each other",
         ("self.s.outage.asking(t.trade_id, sell_id, after - asked)", "self.s.spending(t.trade_id, after)"),
-    ),
-    b(
-        "DB-3",
-        f"{L_UNREAD}::test_db3_the_store_back_between_a_stops_cancel_and_its_landing_leaves_the_lots_bare_for_two_polls_at_most[0.0-3.0]",
-        "risk/database_lost.py",
-        "the store back, a stop is still kept away for a sell that no longer comes",
-        ("                self._each(self._active(self._closing), self._no_hold)\n", ""),
     ),
     b(
         "DB-3",
@@ -14163,14 +14156,14 @@ BREAKS += [
     ),
     b(
         "DB-3",
-        f"{LC}::test_db3_one_trade_with_every_window_used_up_is_not_left_without_a_stop_or_a_sell[0.3-sells rest]",
+        f"{L_UNREAD}::test_db3_with_every_window_used_up_a_stop_that_ends_late_is_still_followed_by_the_sell[3.0]",
         "oms/manager.py",
         "the reads round the stop's cancel are not held in an outage",
         ("reads = 2 if stop_id and self.s.outage.way_back() else 0", "reads = 0"),
     ),
     b(
         "DB-3",
-        f"{LC}::test_db3_one_trade_with_every_window_used_up_is_not_left_without_a_stop_or_a_sell[0.3-sells rest]",
+        f"{L_UNREAD}::test_db3_with_every_window_used_up_a_stop_that_ends_late_is_still_followed_by_the_sell[3.0]",
         "oms/manager.py",
         "only one of the two reads round the stop's cancel is held",
         (

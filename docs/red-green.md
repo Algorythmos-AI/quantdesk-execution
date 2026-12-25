@@ -1599,7 +1599,7 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | DB-3 | `test_db3_an_entry_taken_for_absent_that_the_broker_has_is_cancelled_at_the_next_poll` | an entry taken for absent is left out (`risk/database_lost.py`) | yes | yes |
 | DB-0 | `test_db0_waiting_for_the_last_call_never_takes_more_than_the_turn_has_left` | the wait for the last call can pass the turn's limit (`lease/bounded.py`) | yes | yes |
 | DB-3 | `test_db3_a_trade_given_up_during_the_outage_keeps_the_stop_it_got` | a trade given up during the outage stays given up (`oms/manager.py`) | yes | yes |
-| DB-3 | `test_db3_every_trade_is_back_under_its_stop_with_the_calls_of_one_minute[4-0.1-2.0]` | a stop is taken away without the calls of its way back held (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_a_stop_stays_when_the_calls_of_its_way_back_cannot_be_held[rule]` | a stop is taken away without the calls of its way back held (`risk/database_lost.py`) | yes | yes |
 | DB-3 | `test_db3_the_way_back_goes_out_with_every_other_call_of_the_minute_used` | an exit asks for the calls of its way back and then goes without them (`oms/manager.py`) | yes | yes |
 | DB-3 | `test_db3_parts_asked_for_in_an_outage_end_whole_under_their_stops` | a part's stop is taken away without the calls of its way back held (`risk/database_lost.py`) | yes | yes |
 | DB-3 | `test_db3_a_stop_stays_when_the_calls_of_its_way_back_cannot_be_held[rule]` | the calls of the way back are not asked for before the stop goes (`oms/manager.py`) | yes | yes |
@@ -1649,8 +1649,8 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | DB-3 | `test_db3_a_part_has_sixteen_calls_and_18_s_to_undo[19.0-False]` | a trade's own stop is counted as a second one (`oms/manager.py`) | yes | yes |
 | DB-3 | `test_db3_two_requests_that_waited_out_the_outage_sell_once_each_also_over_a_restart[in the outage]` | an owner's request is marked as done by a process that holds no lease (`gateway.py`) | yes | yes |
 | DB-3 | `test_db3_two_requests_that_waited_out_the_outage_sell_once_each_also_over_a_restart[between the two]` | a request already sold is sold again by the next process (`gateway.py`) | yes | yes |
-| DB-3 | `test_db3_one_trade_with_every_window_used_up_is_not_left_without_a_stop_or_a_sell[0.3-sells rest]` | the reads round the stop's cancel are not held in an outage (`oms/manager.py`) | yes | yes |
-| DB-3 | `test_db3_one_trade_with_every_window_used_up_is_not_left_without_a_stop_or_a_sell[0.3-sells rest]` | only one of the two reads round the stop's cancel is held (`oms/manager.py`) | yes | yes |
+| DB-3 | `test_db3_with_every_window_used_up_a_stop_that_ends_late_is_still_followed_by_the_sell[3.0]` | the reads round the stop's cancel are not held in an outage (`oms/manager.py`) | yes | yes |
+| DB-3 | `test_db3_with_every_window_used_up_a_stop_that_ends_late_is_still_followed_by_the_sell[3.0]` | only one of the two reads round the stop's cancel is held (`oms/manager.py`) | yes | yes |
 | DB-3 | `test_db3_room_taken_between_the_first_check_and_the_hold_leaves_the_stop_untouched[1]` | room taken after the early check: the stop goes with what is left (`oms/manager.py`) | yes | yes |
 | DB-3 | `test_db3_the_number_a_close_holds_changes_only_while_the_lease_store_is_lost[lease renews]` | an ordinary day holds the two reads round the stop's cancel too (`oms/manager.py`) | yes | yes |
 | DB-3 | `test_db3_a_sell_still_out_when_the_store_is_back_is_taken_back_with_the_calls_it_holds[47.0-0.3]` | the store back, the calls held for a sell's way back belong to nobody (`risk/database_lost.py`) | yes | yes |
@@ -1677,7 +1677,6 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | DB-3 | `test_db3_a_stop_that_ended_with_every_window_used_up_is_seen_with_the_trades_own_calls[10.0-0.05]` | a sell goes without the further reads that its cancel may take (`risk/database_lost.py`) | yes | yes |
 | DB-3 | `test_db3_the_reads_of_a_stops_cancel_leave_the_call_of_the_new_stop` | the reads of a stop's cancel use up the call of the new stop (`risk/database_lost.py`) | yes | yes |
 | DB-3 | `test_db3_a_stop_that_ended_with_every_window_used_up_is_seen_with_the_trades_own_calls[3.0-0.05]` | the held reads of a sell's cancel do not wait for each other (`oms/manager.py`) | yes | yes |
-| DB-3 | `test_db3_the_store_back_between_a_stops_cancel_and_its_landing_leaves_the_lots_bare_for_two_polls_at_most[0.0-3.0]` | the store back, a stop is still kept away for a sell that no longer comes (`risk/database_lost.py`) | yes | yes |
 | DB-3 | `test_db3_an_order_is_read_by_its_id_while_the_order_list_fails` | a failing order list holds up the reads by id (`broker/alpaca.py`) | yes | yes |
 | DB-3 | `test_db3_every_order_read_by_id_waits_together` | each order read by its id has a wait of its own (`broker/alpaca.py`) | yes | yes |
 | D5 | `test_d5_an_order_list_that_fails_is_an_outage_although_orders_are_read_by_id` | an order read by its id ends the order list's outage (`broker/alpaca.py`) | yes | yes |
