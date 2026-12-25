@@ -1012,6 +1012,7 @@ class Gateway:
             return
         if self.arming is not None and rec.issued_at <= self.arming.issued_at:
             return
+        issued = rec.issued_at.astimezone(et(dt.date(2000, 1, 1), "00:00").tzinfo).date()
         auto = auto_arm.is_auto(rec)  # judged once by the chain, never restored: it comes before the restore
         judged = None
         if auto:
@@ -1031,7 +1032,7 @@ class Gateway:
                 waits = codes == ["RECONCILE_UNCLEAN"] and not self._reconciled
                 if (codes != self.arm_refused or self._arm_unpaged) and not waits:
                     self.page("ARM_REFUSED")
-                self.arm_refused, self._arm_unpaged = codes, waits
+                self.arm_refused, self._refused_of, self._arm_unpaged = codes, issued, waits
                 return
             self._drop_kept()  # G-2: an answer kept before the arming was restored is not this arming's
             self.arm_seen, self.arming, self.arm_refused = raw, rec, []
@@ -1042,7 +1043,6 @@ class Gateway:
             return
         codes = judged if judged is not None else self.pre_arm_codes(rec, account)
         if codes:
-            issued = rec.issued_at.astimezone(et(dt.date(2000, 1, 1), "00:00").tzinfo).date()
             if (codes, issued) != (self.arm_refused, self._refused_of):
                 self.page("ARM_REFUSED")  # asked again at every poll: once, and again for another night's arming
             self.arm_refused, self._refused_of = codes, issued

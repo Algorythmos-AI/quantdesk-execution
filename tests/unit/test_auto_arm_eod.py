@@ -9,6 +9,7 @@ import datetime as dt
 import json
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -333,6 +334,24 @@ def test_eod_the_judgement_uses_the_positions_the_run_has_read(tmp_path: Path, m
     monkeypatch.setattr(jobs, "_eod_run", run)
     assert jobs.eod_reconcile(r.gw, r.b, r.data) == jobs.OK
     assert seen == [[]] and first_night.state(r.data) == "passed"
+
+
+def test_eod_a_position_the_run_has_read_is_not_a_clean_night(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Also when the broker says flat a moment later: the judgement is of what the run read."""
+    r = rig(tmp_path)
+    automatic_night(r)
+    journal_a_trade(r)
+    real = jobs._eod_run
+
+    def run(gw: Any, broker: Any, data_dir: Path, out: dict[str, Any]) -> int:
+        code = real(gw, broker, data_dir, out)
+        out["held"] = [SimpleNamespace(qty=1)]
+        return code
+
+    monkeypatch.setattr(jobs, "_eod_run", run)
+    jobs.eod_reconcile(r.gw, r.b, r.data)
+    assert next(f for e, f in r.logs if e == "auto_night")["reasons"] == ["NOT_FLAT"]
+    assert first_night.state(r.data) != "passed"
 
 
 def test_eod_a_run_that_says_nothing_of_the_positions_has_not_read_them(

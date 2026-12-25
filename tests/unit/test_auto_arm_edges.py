@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from doubles.rig import Rig
 from quantdesk_execution import auto_arm
 from quantdesk_execution.auto_arm import clean, confirm, first_night, marker, night, requester, take
 from quantdesk_execution.risk.latches import durable_remove, durable_write
@@ -325,3 +326,19 @@ def test_edge_requester_the_modules_exit_code_is_the_commands(monkeypatch: pytes
     with pytest.raises(SystemExit) as e:
         runpy.run_module("quantdesk_execution.auto_arm", run_name="__main__")
     assert e.value.code == requester.FAILED and auto_arm.__name__ == "quantdesk_execution.auto_arm"
+
+
+# ---- the owner's arming ----------------------------------------------------------------------------------------------------
+def test_edge_an_arming_refused_like_the_restored_one_of_the_same_day_is_not_paged_again(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    r.gw.latches.trip("day", r.gw.ny_date().isoformat(), "DAY_LOSS", r.clock())
+    r.restart()
+    r.gw.poll()
+    r.gw.poll()
+    assert r.gw.arm_refused == ["LATCHED"]
+    told = r.pages.count("ARM_REFUSED")
+    r.clock.t += dt.timedelta(seconds=30)
+    r.arm_record = r.arm_doc(issued_at=r.clock().isoformat())
+    r.gw.poll()
+    assert r.gw.arm_refused == ["LATCHED"] and r.pages.count("ARM_REFUSED") == told

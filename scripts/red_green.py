@@ -14253,7 +14253,7 @@ BREAKS += [
     ),
     b(
         "AUTOARM",
-        f"{AE}::test_eod_the_judgement_uses_the_positions_the_run_has_read",
+        f"{AE}::test_eod_a_position_the_run_has_read_is_not_a_clean_night",
         "jobs.py",
         "the judgement is made without the positions of the run",
         ("        positions=held,", "        positions=[],"),
@@ -14264,6 +14264,16 @@ BREAKS += [
         "gateway.py",
         "the same refusal on a second night is silent",
         ("if (codes, issued) != (self.arm_refused, self._refused_of):", "if codes != self.arm_refused:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AED}::test_edge_an_arming_refused_like_the_restored_one_of_the_same_day_is_not_paged_again",
+        "gateway.py",
+        "a second arming of the day refused like the restored one is paged again",
+        (
+            "self.arm_refused, self._refused_of, self._arm_unpaged = codes, issued, waits",
+            "self.arm_refused, self._arm_unpaged = codes, waits",
+        ),
     ),
     b(
         "AUTOARM",
