@@ -10310,8 +10310,8 @@ BREAKS += [
         "gateway.py",
         "a new arming keeps the old mark",
         (
-            "        self.arm_seen, self.arming, self.arm_refused, self.disarmed = raw, rec, [], {}\n        self.latch_fault = False\n",
-            "        self.arm_seen, self.arming, self.arm_refused, self.disarmed = raw, rec, [], {}\n",
+            "        self.arm_seen, self.arming, self.arm_refused, self.disarmed = raw, rec, [], over\n        self.latch_fault = False\n",
+            "        self.arm_seen, self.arming, self.arm_refused, self.disarmed = raw, rec, [], over\n",
         ),
     ),
     b(
@@ -11215,9 +11215,9 @@ BREAKS += [
         "gateway.py",
         "a poll that raised logs no hold (G-4)",
         (
-            "            finally:\n                if self._untold:",
+            "            finally:\n                self._unread = False",
             "            else:\n                self._log_hold(self.monotonic() - start)\n"
-            "            finally:\n                if self._untold:",
+            "            finally:\n                self._unread = False",
         ),
         (
             "                    self._tell_disarm()\n                self._log_hold(self.monotonic() - start)",
@@ -14470,8 +14470,8 @@ BREAKS += [
         "disarm_report.py",
         "a disarm is sent before it is kept",
         (
-            "        self._owed.append(_Owed(dict(rec), self._served))\n        self._save()",
-            "        self._owed.append(_Owed(dict(rec), self._served))",
+            "        self._owed.append(_Owed(dict(rec), self._served, early=early))\n        self._save()",
+            "        self._owed.append(_Owed(dict(rec), self._served, early=early))",
         ),
     ),
     b(
@@ -14500,7 +14500,7 @@ BREAKS += [
         f"{ADR}::test_disarm_report_after_a_start_that_had_not_read_the_arming_yet",
         "disarm_report.py",
         "a disarm before the first read of the arming is dropped at that read",
-        ("                o.arm = arm_id(own) if o.arm == UNKNOWN else o.arm", "                pass"),
+        ("                o.arm = arm_id(own)\n", "                pass\n"),
     ),
     b(
         "AUTOARM",
@@ -14886,7 +14886,7 @@ BREAKS += [
         f"{ADR}::test_disarm_report_from_before_the_first_read_never_ends_an_arming_this_service_did_not_take",
         "disarm_report.py",
         "a disarm of before the first read is of whatever the api serves then",
-        ("arm_id(own) if o.arm == UNKNOWN", "now_served if o.arm == UNKNOWN"),
+        ("                o.arm = arm_id(own)\n", "                o.arm = now_served\n"),
     ),
     b(
         "AUTOARM",
@@ -15194,6 +15194,130 @@ BREAKS += [
         "auto_arm/night.py",
         "a damaged seen_out reads as seen",
         ('doc.get("seen_out") is True', 'bool(doc.get("seen_out"))'),
+    ),
+    b(
+        "AUTOARM",
+        f"{ADR}::test_disarm_report_of_the_poll_that_first_reads_his_arming_is_told_and_holds_it",
+        "disarm_report.py",
+        "a fault found before the poll's own read is of the arming journalled before",
+        ("            if o.early and raw is not None:", "            if False:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{ADR}::test_disarm_report_of_the_poll_that_first_reads_his_arming_is_told_and_holds_it",
+        "gateway.py",
+        "his arming is taken over the fault of the poll that first read it",
+        ("        self._hold_over(raw, early)\n", ""),
+    ),
+    b(
+        "AUTOARM",
+        f"{ADR}::test_disarm_report_of_the_poll_that_first_reads_his_arming_is_told_and_holds_it",
+        "gateway.py",
+        "an arming that is taken is armed whatever is over it",
+        ("raw, rec, [], over\n", "raw, rec, [], {}\n"),
+    ),
+    b(
+        "AUTOARM",
+        f"{ADR}::test_disarm_report_of_the_poll_that_first_reads_his_arming_is_told_and_holds_it",
+        "gateway.py",
+        "the fault is over his next arming too",
+        ("over = dict(self._over[1]) if self._over[0] == raw else {}", "over = dict(self._over[1])"),
+    ),
+    b(
+        "AUTOARM",
+        f"{ADR}::test_disarm_report_of_the_poll_that_first_reads_his_arming_holds_it_over_a_restart",
+        "gateway.py",
+        "what is over an arming is not on the disk",
+        ('                        "over": {"arm": self._over[0], "codes": self._over[1]},\n', ""),
+    ),
+    b(
+        "AUTOARM",
+        f"{ADR}::test_disarm_report_of_the_poll_that_first_reads_his_arming_holds_it_over_a_restart",
+        "gateway.py",
+        "the next process forgets what is over an arming",
+        ("        self._over = self._saved_over()", "        self._over = None, {}"),
+    ),
+    b(
+        "AUTOARM",
+        f"{ADR}::test_disarm_report_of_the_poll_that_first_reads_his_arming_holds_it_over_a_restart",
+        "gateway.py",
+        "an arming that is not armed writes the armed marker",
+        (
+            "            self._persist_disarms()\n        self._marker(self.armed())",
+            "            self._persist_disarms()\n        self._marker(True)",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{ADR}::test_disarm_report_of_the_poll_that_first_reads_his_arming_holds_it_with_no_file",
+        "gateway.py",
+        "what is over an arming is only in the file",
+        (
+            "        except (OSError, ValueError):\n            return over\n",
+            "        except (OSError, ValueError):\n            return {}\n",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{ADR}::test_disarm_report_of_the_poll_that_first_reads_his_arming_holds_it_with_no_file",
+        "gateway.py",
+        "the journal takes his arming with no disarm after it",
+        ("                self._disarm_row(code)\n", "                pass\n"),
+    ),
+    b(
+        "AUTOARM",
+        f"{ADR}::test_disarm_report_of_the_poll_that_first_reads_his_arming_is_on_the_disk_as_that_ones",
+        "disarm_report.py",
+        "the next process does not know which arming the fault is of",
+        ("        if moved:", "        if False:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{ADR}::test_disarm_report_a_fault_found_again_in_the_poll_that_reads_his_new_arming_is_told_again",
+        "gateway.py",
+        "a fault that stood already is not of his new arming",
+        ("                self.disarm(DisarmReason(code))\n", "                pass\n"),
+    ),
+    b(
+        "AUTOARM",
+        f"{ADR}::test_disarm_report_a_fault_found_at_every_clock_read_is_told_once_for_a_refused_arming",
+        "gateway.py",
+        "the same fault is a new disarm at every clock read",
+        ("if not new and code not in known:", "if not new:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{ADR}::test_disarm_report_with_a_torn_journal_is_told_for_the_arming_the_api_serves",
+        "disarm_report.py",
+        "with a torn journal the arming the api shows is not told of the fault",
+        (
+            "            if o.early and raw is not None:",
+            "            if o.early and raw is not None and own is not None:",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{ADR}::test_disarm_report_of_a_poll_whose_own_read_failed_keeps_the_rule_of_one_outside_a_poll",
+        "disarm_report.py",
+        "a fault of a poll that did not read is of a later poll's arming",
+        ("            x.early = False  # this poll's read did not come", "            pass"),
+    ),
+    b(
+        "AUTOARM",
+        f"{ADR}::test_disarm_report_after_a_poll_that_raised_is_one_outside_a_poll",
+        "gateway.py",
+        "after a poll that raised every disarm is of the next read",
+        ("                self._unread = False  # a poll that raised", "                pass  # a poll that raised"),
+    ),
+    b(
+        "AUTOARM",
+        f"{ADR}::test_disarm_report_of_a_poll_that_reads_no_arming_is_of_none_that_comes_later",
+        "disarm_report.py",
+        "a fault of a poll that read no arming is of the next one",
+        (
+            "            if o.early and raw is not None:\n                o.arm, moved = now_served, True",
+            "            if o.early and raw is None:\n                continue\n            if o.early:\n                o.arm, moved = now_served, True",
+        ),
     ),
 ]
 

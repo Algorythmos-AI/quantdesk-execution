@@ -16,6 +16,7 @@ from quantdesk_core.safety import DisarmReason
 from quantdesk_execution import disarm_report
 from quantdesk_execution.auto_arm import night
 from quantdesk_execution.outbox.journal import Journal, JournalError
+from quantdesk_execution.risk.latches import durable_write
 from unit import auto_arm_rig as proto
 from unit.auto_arm_rig import T
 from unit.test_auto_arm_api import client
@@ -591,3 +592,244 @@ def test_disarm_report_answers_come_with_status_and_codes() -> None:
         raise httpx.ConnectError("down")
 
     assert client(down).report_disarm({"type": "disarm"}) == LOST
+
+
+# ---- a disarm made in the very poll that first reads the arming -------------------------------------------------
+
+
+def _his(r: Any, *, older: bool) -> None:
+    """He armed while this service had not read it yet; `older`: its journal holds an earlier arming of his."""
+    if older:
+        r.arm(env="paper", issued_at=r.clock().isoformat())
+        assert r.gw.armed()
+    else:
+        r.verify_pager()
+    proto.later(r, 60)
+    r.beat()
+    _again(r)
+
+
+def _clock_off(r: Any, off: bool = True) -> None:
+    """This host's clock is two minutes away from the broker's, and the next poll is one that reads it."""
+    r.b.clock_skew = dt.timedelta(minutes=2) if off else dt.timedelta(0)
+    r.gw._clock_at = None
+
+
+def _never_armed(r: Any, n: int) -> None:
+    for _ in range(n):
+        _polls(r, 1)
+        assert not r.gw.armed()
+
+
+@pytest.mark.parametrize("older", [False, True])
+@pytest.mark.parametrize("start", [True, False])
+@pytest.mark.parametrize("answers", [(), (LOST, LOST), ((400, ("INVALID",)),)])
+def test_disarm_report_of_the_poll_that_first_reads_his_arming_is_told_and_holds_it(
+    tmp_path: Path, older: bool, start: bool, answers: tuple[Any, ...]
+) -> None:
+    """The clock is read before the arming: the fault it finds is over the arming that this poll then reads, at a start
+    and in a running service. Whatever the api answers and goes on serving, that arming never trades."""
+    r: Any = proto.rig(tmp_path)
+    _his(r, older=older)
+    if start:
+        r.restart()
+    r.pages.clear()
+    api = Api(r, *answers)
+    _clock_off(r)
+    _polls(r, 1)
+    assert [x["reason_code"] for x in api.got] == ["CLOCK_SKEW"] and r.pages.count("DISARMED_CLOCK_SKEW") == 1
+    _clock_off(r, False)
+    _never_armed(r, 100)
+    assert list(r.gw.disarmed) == ["CLOCK_SKEW"] and len(api.got) == max(1, answers.count(LOST) + 1)
+    r.beat()
+    got = r.submit(r.intent(qty=1))
+    assert got.status == "refused" and "DISARMED_CLOCK_SKEW" in got.codes
+    n = len(api.got)
+    _again(r)
+    _polls(r, 100)
+    assert r.gw.armed() and len(api.got) == n
+
+
+@pytest.mark.parametrize("older", [False, True])
+@pytest.mark.parametrize("polls", [1, 5])
+def test_disarm_report_of_the_poll_that_first_reads_his_arming_holds_it_over_a_restart(
+    tmp_path: Path, older: bool, polls: int
+) -> None:
+    """Also when the restart comes before the arming was taken (the first poll refuses every one)."""
+    r: Any = proto.rig(tmp_path)
+    _his(r, older=older)
+    r.restart()
+    Api(r)
+    _clock_off(r)
+    _polls(r, 1)
+    _clock_off(r, False)
+    _polls(r, polls - 1)
+    r.restart()
+    api = Api(r)
+    r.gw.disarm(DisarmReason.JOURNAL_FAILURE)  # another one writes the file again
+    r.restart()
+    api = Api(r)
+    _never_armed(r, 30)
+    assert "CLOCK_SKEW" in r.gw.disarmed and not (r.data / "armed").exists()
+    told = [x["reason_code"] for x in api.got]
+    # not taken yet: the first poll had not heard the answer, and a disarm outside a poll is of no arming known here
+    assert told == (["CLOCK_SKEW"] if polls == 1 else ["JOURNAL_FAILURE"])
+    _again(r)
+    _polls(r, 5)
+    assert r.gw.armed()
+
+
+@pytest.mark.parametrize("start", [True, False])
+def test_disarm_report_of_the_poll_that_first_reads_his_arming_holds_it_with_no_file(
+    tmp_path: Path, start: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`disarms.json` cannot be written: this process remembers it, and once the arming is taken the journal does."""
+    r: Any = proto.rig(tmp_path)
+    _his(r, older=False)
+    if start:
+        r.restart()
+    Api(r)
+
+    def full(path: Path, text: str) -> None:
+        if path.name == "disarms.json":
+            raise OSError("full")
+        durable_write(path, text)
+
+    monkeypatch.setattr("quantdesk_execution.gateway.durable_write", full)
+    _clock_off(r)
+    _polls(r, 1)
+    _clock_off(r, False)
+    _never_armed(r, 5)
+    assert not (r.data / "disarms.json").exists()
+    r.restart()
+    Api(r)
+    _never_armed(r, 5)
+
+
+def test_disarm_report_of_the_poll_that_first_reads_his_arming_is_on_the_disk_as_that_ones(tmp_path: Path) -> None:
+    r: Any = proto.rig(tmp_path)
+    _his(r, older=True)
+    r.restart()
+    Api(r, *[LOST] * 9)
+    _clock_off(r)
+    _polls(r, 1)
+    _clock_off(r, False)
+    r.restart()
+    api = Api(r)
+    _polls(r, 5)
+    assert [x["reason_code"] for x in api.got] == ["CLOCK_SKEW"] and not r.gw.armed()
+
+
+def test_disarm_report_a_fault_found_again_in_the_poll_that_reads_his_new_arming_is_told_again(tmp_path: Path) -> None:
+    """The clock was off, he armed again, and it is still off: nothing new for the old arming, a disarm of the new."""
+    r = _armed(tmp_path)
+    api = Api(r)
+    _clock_off(r)
+    _polls(r, 5)
+    assert not r.gw.armed() and len(api.got) == 1
+    r.pages.clear()
+    _again(r)
+    _clock_off(r)
+    _never_armed(r, 1)
+    assert [x["reason_code"] for x in api.got] == ["CLOCK_SKEW"] * 2 and r.pages.count("DISARMED_CLOCK_SKEW") == 1
+    _clock_off(r, False)
+    _never_armed(r, 20)
+    assert len(api.got) == 2
+    _again(r)
+    _polls(r, 5)
+    assert r.gw.armed() and len(api.got) == 2
+
+
+def test_disarm_report_a_fault_found_at_every_clock_read_is_told_once_for_a_refused_arming(tmp_path: Path) -> None:
+    r: Any = proto.rig(tmp_path)
+    _his(r, older=False)
+    r.arm_record = {**r.arm_record, "env": "live"}
+    api = Api(r)
+    for _ in range(10):
+        _clock_off(r)
+        _polls(r, 1)
+    assert "ENV_MISMATCH" in r.gw.arm_refused and len(api.got) == 1 and r.pages.count("DISARMED_CLOCK_SKEW") == 1
+
+
+def test_disarm_report_with_a_torn_journal_is_told_for_the_arming_the_api_serves(tmp_path: Path) -> None:
+    """This service knows no arming as its own, and the api shows one that this poll read."""
+    r = _armed(tmp_path)
+    j = r.data / "journal" / "execution.jsonl"
+    j.write_bytes(j.read_bytes()[:-20])
+    r.restart()
+    assert r.gw._journal_arm is None or not r.gw.j.healthy
+    api = Api(r)
+    _clock_off(r)
+    _polls(r, 1)
+    _clock_off(r, False)
+    assert "CLOCK_SKEW" in [x["reason_code"] for x in api.got]
+    _never_armed(r, 30)
+
+
+@pytest.mark.parametrize("journalled", [False, True])
+def test_disarm_report_of_a_poll_whose_own_read_failed_keeps_the_rule_of_one_outside_a_poll(
+    tmp_path: Path, journalled: bool
+) -> None:
+    """What the api served then is not known: an arming read by a later poll may be a newer one of his."""
+    r: Any = proto.rig(tmp_path)
+    _his(r, older=journalled)
+    r.restart()
+    api = Api(r)
+    _down(r)
+    _clock_off(r)
+    _polls(r, 1)
+    _clock_off(r, False)
+    _again(r)
+    _down(r, False)
+    _polls(r, 100)
+    assert r.gw.armed() and api.got == []
+
+
+def test_disarm_report_a_clock_still_off_at_the_first_good_read_is_of_the_arming_it_shows(tmp_path: Path) -> None:
+    """The first poll's read failed; the next clock read, 30 s later, finds the same fault and that poll reads one."""
+    r: Any = proto.rig(tmp_path)
+    _his(r, older=False)
+    r.restart()
+    api = Api(r)
+    _down(r)
+    _clock_off(r)
+    _polls(r, 1)
+    _down(r, False)
+    _clock_off(r)
+    _polls(r, 1)
+    _clock_off(r, False)
+    _never_armed(r, 30)
+    assert [x["reason_code"] for x in api.got] == ["CLOCK_SKEW"]
+
+
+def test_disarm_report_after_a_poll_that_raised_is_one_outside_a_poll(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The poll never came to its read, and is over: neither its own disarm nor the next one is of a later read."""
+    r: Any = proto.rig(tmp_path)
+    r.verify_pager()
+    r.restart()
+    api = Api(r)
+    monkeypatch.setattr(r.gw, "_account_gate", lambda: 1 / 0)
+    _clock_off(r)
+    with pytest.raises(ZeroDivisionError):
+        _polls(r, 1)
+    monkeypatch.undo()
+    _clock_off(r, False)
+    r.gw.disarm(DisarmReason.JOURNAL_FAILURE)
+    _again(r)
+    _polls(r, 100)
+    assert r.gw.armed() and api.got == []
+
+
+def test_disarm_report_of_a_poll_that_reads_no_arming_is_of_none_that_comes_later(tmp_path: Path) -> None:
+    r: Any = proto.rig(tmp_path)
+    r.verify_pager()
+    r.restart()
+    api = Api(r)
+    _clock_off(r)
+    _polls(r, 1)
+    _clock_off(r, False)
+    _again(r)
+    _polls(r, 100)
+    assert r.gw.armed() and api.got == []

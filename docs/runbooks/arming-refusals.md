@@ -180,8 +180,15 @@ service no poll, exit or sell waits for a report. Only a scheduled job sends its
 answer. What is still owed is in the data folder's `disarm-reports.json`, and the next process goes on with it.
 
 A report leaves only in a poll that has just read which arming the api serves. While that read fails none leaves, and one
-that is due is paged as one with no answer. A disarm made before the service's first good read belongs to the arming in
-its own journal; when the api then serves another one, or the journal holds none, the report is dropped.
+that is due is paged as one with no answer.
+
+A fault can be found in the very poll that first reads your arming, because the poll looks at the clock before it asks
+the api. You armed while the service was down and this host's clock is off, for example. That disarm belongs to the
+arming the poll then reads: the api is told, and that arming never trades, also after a restart and whatever the api goes
+on serving. Put the cause right and arm once more. A disarm made at any other moment before the service's first good read
+belongs to the arming in its own journal; when the api then serves another one, or the journal holds none, the report is
+dropped. The same holds when that poll's own read of the api failed: an arming read by a later poll may be a newer one,
+so it is taken, and a clock that is still off disarms it at the next clock read, 30 s later at most.
 
 **One limit, known and left: arm once more.** A report that was already on its way when you armed again, or whose poll
 had read the api a moment before, can reach the api after your new arming, and the api ends whatever it holds. The
