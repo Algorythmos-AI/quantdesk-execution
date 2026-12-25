@@ -1200,7 +1200,17 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | R1 | `test_r1_the_bound_is_five_views` | the bound is six views (`gateway.py`) | yes | yes |
 | R1 | `test_r1_a_finding_that_moves_between_symbols_is_confirmed_at_the_fifth_view_in_a_row` | a finding that moves between symbols is never confirmed (`gateway.py`) | yes | yes |
 | R1 | `test_r1_a_finding_that_moves_between_symbols_is_confirmed_at_the_fifth_view_in_a_row` | the bound is one view later (`gateway.py`) | yes | yes |
-| R1 | `test_r1_a_clean_view_in_between_starts_the_count_again` | a clean view does not start the count again (`gateway.py`) | yes | yes |
+| R1 | `test_r1_a_finding_that_comes_and_goes_is_confirmed_at_its_fifth_finding_view[A_B_clean_repeated]` | a view with no finding starts the count again (G-1) (`gateway.py`) | yes | yes |
+| R1 | `test_r1_a_finding_that_comes_and_goes_is_confirmed_at_its_fifth_finding_view[A_B_A_B_clean_twenty_times]` | a view with no finding starts the count again (G-1) (`gateway.py`) | yes | yes |
+| R1 | `test_r1_a_finding_that_comes_and_goes_is_confirmed_at_its_fifth_finding_view[A_clean_repeated]` | a view with no finding starts the count again (G-1) (`gateway.py`) | yes | yes |
+| R1 | `test_r1_four_finding_views_around_a_clean_one_are_not_confirmed_yet` | the fourth finding view confirms (`gateway.py`) | yes | yes |
+| R1 | `test_r1_four_clean_views_in_a_row_do_not_start_the_count_again` | four clean views in a row start the count again (`gateway.py`) | yes | yes |
+| R1 | `test_r1_five_clean_views_in_a_row_start_the_count_again` | the count never starts again (`gateway.py`) | yes | yes |
+| R1 | `test_r1_five_clean_views_in_a_row_start_the_count_again` | six clean views in a row are needed (`gateway.py`) | yes | yes |
+| R1 | `test_r1_clean_views_count_towards_the_restart_only_in_a_row` | clean views are counted whether in a row or not (`gateway.py`) | yes | yes |
+| R1 | `test_r1_the_count_does_not_start_again_once_it_has_confirmed` | the count starts again after it confirmed (G-4) (`gateway.py`) | yes | yes |
+| R1 | `test_r1_the_fifth_view_confirms_its_own_findings_whatever_their_code` | the bound confirms unknown positions only (`gateway.py`) | yes | yes |
+| R1 | `test_r1_the_same_symbol_under_another_code_is_a_first_sighting` | a finding is confirmed by symbol whatever the code (G-4) (`gateway.py`) | yes | yes |
 | R1 | `test_r1_a_poll_with_no_view_neither_counts_nor_starts_the_count_again` | a poll with no view is counted (`gateway.py`) | yes | yes |
 | R1 | `test_r1_a_poll_with_no_view_neither_counts_nor_starts_the_count_again` | a poll with no view starts the count again (`gateway.py`) | yes | yes |
 | R1 | `test_r1_the_same_symbol_at_two_views_is_still_confirmed_at_the_second` | only the bound confirms: the same symbol at two views does not (`gateway.py`) | yes | yes |

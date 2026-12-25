@@ -11037,30 +11037,139 @@ BREAKS += [
         f"{R1V}::test_r1_the_bound_is_five_views",
         "gateway.py",
         "the bound is six views",
-        ("R1_VIEWS_IN_A_ROW: Final = 5", "R1_VIEWS_IN_A_ROW: Final = 6"),
+        (
+            "R1_VIEWS_IN_A_ROW: Final = 5",
+            "R1_VIEWS_IN_A_ROW: Final = 6",
+        ),
     ),
     b(
         "R1",
         f"{R1V}::test_r1_a_finding_that_moves_between_symbols_is_confirmed_at_the_fifth_view_in_a_row",
         "gateway.py",
         "a finding that moves between symbols is never confirmed",
-        ("        if self._finding_views >= R1_VIEWS_IN_A_ROW:", "        if False:"),
+        (
+            "        if self._finding_views >= R1_VIEWS_IN_A_ROW:",
+            "        if False:",
+        ),
     ),
     b(
         "R1",
         f"{R1V}::test_r1_a_finding_that_moves_between_symbols_is_confirmed_at_the_fifth_view_in_a_row",
         "gateway.py",
         "the bound is one view later",
-        ("        if self._finding_views >= R1_VIEWS_IN_A_ROW:", "        if self._finding_views > R1_VIEWS_IN_A_ROW:"),
+        (
+            "        if self._finding_views >= R1_VIEWS_IN_A_ROW:",
+            "        if self._finding_views > R1_VIEWS_IN_A_ROW:",
+        ),
     ),
     b(
         "R1",
-        f"{R1V}::test_r1_a_clean_view_in_between_starts_the_count_again",
+        f"{R1V}::test_r1_a_finding_that_comes_and_goes_is_confirmed_at_its_fifth_finding_view[A_B_clean_repeated]",
         "gateway.py",
-        "a clean view does not start the count again",
+        "a view with no finding starts the count again (G-1)",
         (
-            "        self._finding_views = self._finding_views + 1 if found else 0",
-            "        self._finding_views = self._finding_views + 1 if found else self._finding_views",
+            "            self._clean_views += 1\n            if self._clean_views >= R1_VIEWS_IN_A_ROW:",
+            "            self._clean_views += 1\n            if True:",
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1V}::test_r1_a_finding_that_comes_and_goes_is_confirmed_at_its_fifth_finding_view[A_B_A_B_clean_twenty_times]",
+        "gateway.py",
+        "a view with no finding starts the count again (G-1)",
+        (
+            "            self._clean_views += 1\n            if self._clean_views >= R1_VIEWS_IN_A_ROW:",
+            "            self._clean_views += 1\n            if True:",
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1V}::test_r1_a_finding_that_comes_and_goes_is_confirmed_at_its_fifth_finding_view[A_clean_repeated]",
+        "gateway.py",
+        "a view with no finding starts the count again (G-1)",
+        (
+            "            self._clean_views += 1\n            if self._clean_views >= R1_VIEWS_IN_A_ROW:",
+            "            self._clean_views += 1\n            if True:",
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1V}::test_r1_four_finding_views_around_a_clean_one_are_not_confirmed_yet",
+        "gateway.py",
+        "the fourth finding view confirms",
+        (
+            "        if self._finding_views >= R1_VIEWS_IN_A_ROW:",
+            "        if self._finding_views >= R1_VIEWS_IN_A_ROW - 1:",
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1V}::test_r1_four_clean_views_in_a_row_do_not_start_the_count_again",
+        "gateway.py",
+        "four clean views in a row start the count again",
+        (
+            "            if self._clean_views >= R1_VIEWS_IN_A_ROW:",
+            "            if self._clean_views >= R1_VIEWS_IN_A_ROW - 1:",
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1V}::test_r1_five_clean_views_in_a_row_start_the_count_again",
+        "gateway.py",
+        "the count never starts again",
+        (
+            "                self._finding_views = 0  # G-1",
+            "                pass  # G-1",
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1V}::test_r1_five_clean_views_in_a_row_start_the_count_again",
+        "gateway.py",
+        "six clean views in a row are needed",
+        (
+            "            if self._clean_views >= R1_VIEWS_IN_A_ROW:",
+            "            if self._clean_views > R1_VIEWS_IN_A_ROW:",
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1V}::test_r1_clean_views_count_towards_the_restart_only_in_a_row",
+        "gateway.py",
+        "clean views are counted whether in a row or not",
+        (
+            "            self._finding_views, self._clean_views = self._finding_views + 1, 0",
+            "            self._finding_views += 1",
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1V}::test_r1_the_count_does_not_start_again_once_it_has_confirmed",
+        "gateway.py",
+        "the count starts again after it confirmed (G-4)",
+        (
+            "            confirmed = found  # too many finding views",
+            "            confirmed, self._finding_views = found, 0  # too many finding views",
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1V}::test_r1_the_fifth_view_confirms_its_own_findings_whatever_their_code",
+        "gateway.py",
+        "the bound confirms unknown positions only",
+        (
+            "            confirmed = found  # too many finding views",
+            '            confirmed = found & {"UNKNOWN_POSITION"}  # too many finding views',
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1V}::test_r1_the_same_symbol_under_another_code_is_a_first_sighting",
+        "gateway.py",
+        "a finding is confirmed by symbol whatever the code (G-4)",
+        (
+            "        confirmed = {c for c, _ in rep.position_findings & self._position_findings}",
+            "        confirmed = found if {x for _, x in rep.position_findings} & {x for _, x in self._position_findings} else set()",
         ),
     ),
     b(
@@ -11099,8 +11208,8 @@ BREAKS += [
         "gateway.py",
         "under the bound nothing is confirmed",
         (
-            "            confirmed = found  # too many views",
-            "            confirmed = found\n        else:\n            confirmed = set()  # too many views",
+            "            confirmed = found  # too many finding views",
+            "            confirmed = found\n        else:\n            confirmed = set()  # too many finding views",
         ),
     ),
 ]
