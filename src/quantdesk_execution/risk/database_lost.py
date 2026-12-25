@@ -361,7 +361,7 @@ class DatabaseLost(Outage):
 
     def poll(self) -> None:
         """After everything the poll does by itself to protect or close a position."""
-        steps = (self._poll, self._rest_all, self._say_sold, self._remember, self._carry_out)
+        steps = (self._poll, self._rest_all, self._reopen_all, self._say_sold, self._remember, self._carry_out)
         for step in steps:  # the latch first, and none stands in another's way
             try:
                 step()
@@ -403,6 +403,27 @@ class DatabaseLost(Outage):
         elif age is None and self.gw.lease.token is not None:
             for step in (self._rest_bare, self._go_on, self._say_alone):
                 self._each(self._followed(), step)
+
+    def _reopen_all(self) -> None:
+        gw = self.gw
+        if gw.lease.outage_s() is None and gw.lease.token is not None and not self._started and gw._may_close():
+            self._each(gw.oms.active(), self._reopen)
+
+    def _reopen(self, t: Trade) -> None:
+        """DB-6: this rule's close did not happen, and the trade is under its stop. `OMS._resume_exit` says so when the
+        sell ends while it follows it; one whose end a read by id told first is followed no more, and its trade stayed
+        `exiting`. Only the state: nothing is sent, and any doubt about a sell or the stop leaves it as it is."""
+        gw, oms = self.gw, self.gw.oms
+        if t.state != "exiting" or t.exit_reason != DATABASE_LOST or t.held <= 0 or gw._own_close_due(t):
+            return
+        for leg in (oms.s.ob.legs.get(c) for c in t.exit_cids):
+            if leg is None or not leg.terminal or (leg.filled_qty and leg.avg_price is None):
+                return  # it may still sell, or what it sold is not booked yet
+        stops = oms.stops_resting(t, gw.open_orders)
+        if any(oms._cancel_asked(o.id) for o in stops) or sum(o.remaining for o in stops) < t.held:
+            return
+        t.state, t.exit_reason = "open", ""
+        oms.save(t)
 
     def _go_on(self, t: Trade) -> None:
         """With no view the poll leaves a working sell alone, and its cancel would land unseen too."""

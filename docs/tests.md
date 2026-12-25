@@ -2438,6 +2438,15 @@ unit/test_database_lost.py, on a clock of its own, with production's waits and a
 - `test_db3_a_page_goes_out_without_its_trades_number_when_that_cannot_be_saved`
 - `test_db5_a_fault_in_the_rule_itself_is_paged_and_the_poll_goes_on`
 
+unit/test_database_lost_reopened.py, the trade once the database is back and its stop rests again:
+
+- `test_db6_a_trade_put_back_under_its_stop_is_open_again_and_its_stop_can_be_raised`
+- `test_db6_a_trade_open_again_that_loses_its_stop_trips_unprotected`
+- `test_db6_a_stop_that_fills_after_the_trade_is_open_again_is_no_sale_of_this_rule`
+- `test_db6_a_trade_is_not_open_again_while_its_sell_may_still_work`
+- `test_db6_a_trade_that_a_kill_closes_is_left_to_the_kill`
+- `test_db6_any_doubt_leaves_the_trade_as_it_is`
+
 unit/test_ordinary_nights.py, seeded nights on which the store answers, compared with what they did before the rule:
 
 - `test_db3_a_cancel_our_own_budget_refuses_on_an_ordinary_day_goes_on_as_before_the_rule`

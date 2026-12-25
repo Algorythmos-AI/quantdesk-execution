@@ -253,6 +253,8 @@ How each trade ended, in the morning:
 - Neither, and no page of the two below: the database came back before a sell filled, and the trade is open under its
   stop; or it ended another way (its stop, the engine's own exit, the session's end); or it is a delivery, which this
   rule does not sell. An open trade ends as on any day: by its stop, the engine's exit or the session's end.
+  Its state is `open` again, and this rule's reason taken off it, once the lease is renewed, every sell of it has ended
+  and is booked, and a stop with no cancel out rests for all it holds.
 - `DATABASE_LOST_NO_STOP` and `DATABASE_LOST_CHECK_FAILED` ring, also in the quiet hours. Only these two ask for a look
   at the broker at once.
 

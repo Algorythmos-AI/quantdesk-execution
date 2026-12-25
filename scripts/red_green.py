@@ -49,6 +49,7 @@ LN = "unit/test_database_lost_lines.py"
 LA = "unit/test_database_lost_age.py"
 LG = "unit/test_database_lost_given_up.py"
 LV = "unit/test_database_lost_delivery.py"
+LO = "unit/test_database_lost_reopened.py"
 BREAKS: list[Break] = [
     b(
         "C1",
@@ -13673,6 +13674,48 @@ BREAKS += [
         "risk/database_lost.py",
         "the stop that was kept is not paged",
         ("lambda t: self._say(t, STOP_KEPT)", "lambda t: None"),
+    ),
+    b(
+        "DB-6",
+        f"{LO}::test_db6_a_trade_put_back_under_its_stop_is_open_again_and_its_stop_can_be_raised[47.0-0.05]",
+        "risk/database_lost.py",
+        "a trade under its stop again stays `exiting` once the store is back",
+        ("self._rest_all, self._reopen_all,", "self._rest_all,"),
+    ),
+    b(
+        "DB-6",
+        f"{LO}::test_db6_any_doubt_leaves_the_trade_as_it_is[the sell may still work]",
+        "risk/database_lost.py",
+        "a trade is open again while its sell may still work",
+        ("if leg is None or not leg.terminal or (", "if leg is None or ("),
+    ),
+    b(
+        "DB-6",
+        f"{LO}::test_db6_any_doubt_leaves_the_trade_as_it_is[a fill has no price yet]",
+        "risk/database_lost.py",
+        "a trade is open again before what its sell sold is booked",
+        (" or (leg.filled_qty and leg.avg_price is None):", ":"),
+    ),
+    b(
+        "DB-6",
+        f"{LO}::test_db6_any_doubt_leaves_the_trade_as_it_is[no stop rests]",
+        "risk/database_lost.py",
+        "a trade is open again with no stop resting",
+        (" or sum(o.remaining for o in stops) < t.held:", ":"),
+    ),
+    b(
+        "DB-6",
+        f"{LO}::test_db6_any_doubt_leaves_the_trade_as_it_is[the stop's cancel is out]",
+        "risk/database_lost.py",
+        "a trade is open again while the cancel of its stop is out",
+        ("if any(oms._cancel_asked(o.id) for o in stops) or ", "if "),
+    ),
+    b(
+        "DB-6",
+        f"{LO}::test_db6_a_trade_that_a_kill_closes_is_left_to_the_kill",
+        "risk/database_lost.py",
+        "a trade that a kill closes is set open",
+        ("t.held <= 0 or gw._own_close_due(t):", "t.held <= 0:"),
     ),
     b(
         "DB-3",
