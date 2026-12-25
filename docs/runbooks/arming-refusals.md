@@ -314,6 +314,9 @@ and nothing is paged or suspended, because it is no fault.
   `KILL`. The journal has no row of it: its `disarm` rows are the service's own
   stops, and each of today's is a fault. Switching automatic arming off after the noted take is no disarm: that night can
   pass.
+  A latch that trips after your disarm, in a close of the service's own, is a fault of the service all the same: it leaves
+  `auto-arm-suspended` (and a `LATCH` row, when lots are still held as the latches are judged), the night is not clean,
+  and automatic arming stays off until the cause is fixed and you switch it on again.
 - `NOT_SEEN_TO_ITS_END`: the service did not see the api serve the arming up to its end, so you may have disarmed. The
   api could not be read at the close (one lost read just before it or just after it is enough), or your yes was over and
   the last good read was more than 30 s before the end, or the api stopped serving it in the last 5 s and your yes was

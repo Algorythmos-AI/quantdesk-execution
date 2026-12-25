@@ -108,7 +108,9 @@ def test_joined_his_disarm_ends_no_close_of_the_gateway_s_own(
 def test_joined_a_night_he_disarmed_while_the_gateway_worked_is_held_with_no_marker_and_no_row(
     tmp_path: Path, what: str
 ) -> None:
-    """Nothing was wrong with the service: a close at the session's end, and a store lost for less than the 45 s."""
+    """Nothing was wrong with the service: a close at the session's end, and a store lost for less than the 45 s. This holds
+    for a close without a latch only: a latch is a fault of the service, also after his disarm, and leaves its
+    marker (`test_joined_his_disarm_ends_no_close_of_the_gateway_s_own`)."""
     r, t, store = _night(tmp_path, fills=True)
     if what == "short_outage":
         store.down = True
