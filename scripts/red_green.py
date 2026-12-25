@@ -12907,6 +12907,13 @@ BREAKS += [
         "an absent entry is let go though a row of the positions was malformed",
         ("    symbols = {p.symbol for p in held} if read else None", "    symbols = {p.symbol for p in held}"),
     ),
+    Break(
+        "EODF",
+        "unit/test_review_fixes.py::test_e14_a_delivery_is_protected_and_closed_only_on_the_owners_request",
+        "jobs.py",
+        ((NOT_FLAT_WRITE, ""),),
+        "a night that ends holding a delivery blocks nothing: the next arming is allowed",
+    ),
     # edits a reader might make in good faith, each of which the rest of the suite let through
     ef(
         "an_absent_entry_is_open_until_its_late_watch_is_over[1-EOD_NOT_FLAT]",
