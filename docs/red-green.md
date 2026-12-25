@@ -1512,6 +1512,27 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | AUTOARM | `test_stops_the_same_disarm_in_a_process_that_never_polls_is_a_stop_of_its_own` | a job's second disarm is taken for its first (`auto_arm/chain.py`) | yes | yes |
 | AUTOARM | `test_stops_the_latch_disarm_after_a_broker_outage_is_still_the_same_latch` | a latch's disarm after a broker outage is a new stop (`auto_arm/chain.py`) | yes | yes |
 | AUTOARM | `test_stops_a_marker_removed_by_hand_while_the_stop_lasts_is_written_again` | a marker removed while its stop lasts stays away (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_order_after_a_restart_a_sell_leaves_as_early_as_under_the_owners_arming` | a settled arming is told to the api before the poll's protective work (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_order_one_report_a_poll_and_the_state_is_not_asked_in_the_same_poll` | a report and the state are asked in one poll (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_order_one_report_a_poll_and_the_state_is_not_asked_in_the_same_poll` | every report owed is sent in one poll (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_order_a_report_the_api_refuses_lets_the_arming_go_in_the_same_poll` | an arming the api refused to note stays armed for a poll (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_order_the_state_of_the_judgement_is_the_one_the_arming_was_read_with` | the state of an older read stands after one that failed (`api_client.py`) | yes | yes |
+| AUTOARM | `test_wiring_build_gives_the_serving_gateway_its_chain` | the chain reads the api's state itself, before the protective work (`runtime.py`) | yes | yes |
+| AUTOARM | `test_stops_a_night_is_not_ended_on_the_disk_while_its_marker_is_owed` | the night is ended on the disk while its marker is owed (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_stops_the_nights_end_is_written_as_soon_as_the_marker_is` | the night's end is not written after the marker's repair (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_stops_a_latch_tripped_under_an_automatic_arming_names_itself_in_the_marker_and_lets_the_arming_go` | a latch's disarm hides which latch it was (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_stops_the_old_yes_never_clears_a_newer_stop_when_the_clock_was_set_back_between_them` | a stop on a clock set back is older than the yes before it (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_stops_a_yes_from_an_api_clock_that_is_ahead_does_not_clear_a_later_stop` | a yes at hand is not seen until it is asked for (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_figures_no_take_unless_granted_is_exactly_true` | anything but false counts as granted (`auto_arm/take.py`) | yes | yes |
+| AUTOARM | `test_figures_an_amount_larger_than_the_yes_or_not_readable_is_refused` | the arming's amounts are not held against the yes (`auto_arm/take.py`) | yes | yes |
+| AUTOARM | `test_figures_a_budget_larger_than_the_yes_or_not_in_it_is_refused` | the arming's budgets are not held against the yes (`auto_arm/take.py`) | yes | yes |
+| AUTOARM | `test_figures_that_would_refuse_end_a_wait_at_once` | an arming the yes does not cover waits (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_confirm_one_written_before_the_arming_was_issued_does_not_count` | a confirmation from before the arming counts (`auto_arm/confirm.py`) | yes | yes |
+| AUTOARM | `test_hole_b_an_entry_looks_at_the_kill_folder_itself_and_not_only_the_last_poll` | an entry goes by the last poll's look at the kill folder (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_clean_only_a_trade_sent_under_the_nights_own_automatic_arming_counts` | a trade under the owner's arming passes the first night (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_clean_settle_a_night_the_chain_never_took_does_not_pass_the_first_night` | a night never taken passes the first night (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_api_a_call_ends_at_its_total_limit_and_counts_as_no_answer` | an answer that drips holds the call open (`api_client.py`) | yes | yes |
+| AUTOARM | `test_api_calls_that_never_end_do_not_pile_up` | calls left behind pile up without end (`api_client.py`) | yes | yes |
 | AUTOARM | `test_chain_the_marker_is_not_cleared_while_a_kill_or_a_latch_is_in_force` | the marker is cleared while a kill is in force (`auto_arm/chain.py`) | yes | yes |
 | AUTOARM | `test_chain_the_end_of_the_window_ends_the_night_with_no_marker` | the end of the window leaves the night in force (the next start would suspend) (`auto_arm/chain.py`) | yes | yes |
 | AUTOARM | `test_clean_each_clause_alone_makes_the_night_not_clean` | a lost-page answer that is not known counts as none lost (`auto_arm/clean.py`) | yes | yes |
