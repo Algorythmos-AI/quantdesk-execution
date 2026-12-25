@@ -1665,3 +1665,21 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | DB-3 | `test_db3_with_every_window_used_up_from_one_call_on_the_trade_ends_flat_or_under_its_stop[cancel-fills-store away]` | no call left from the stop's cancel on: its confirmation is not held (`oms/manager.py`) | yes | yes |
 | DB-3 | `test_db3_the_store_back_another_trades_exit_waits_under_its_stop_or_holds_every_call[14]` | the store back and a sell of the outage out, another trade's exit holds no way back (`risk/database_lost.py`) | yes | yes |
 | DB-3 | `test_db3_a_cancel_our_own_budget_refuses_on_an_ordinary_day_goes_on_as_before_the_rule` | a refused cancel is read once with the store there too (`oms/manager.py`) | yes | yes |
+| DB-3 | `test_db3_a_stop_that_ended_while_the_view_fails_is_seen_and_put_back[account-56.0-5.0]` | a stop whose cancel is out is judged from the last complete view (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_a_stop_that_filled_while_the_view_fails_is_booked_and_nothing_is_sold_twice[account]` | what the cancelled stop had filled is not booked (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_a_stop_that_filled_while_the_view_fails_is_booked_and_nothing_is_sold_twice[open_orders]` | a trade whose stop filled meanwhile is not closed (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_a_stop_that_ended_while_the_view_fails_is_seen_and_put_back[account-30.0-10.0]` | a trade left with neither waits for its exit's hold to end (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_a_stop_that_ended_with_every_window_used_up_is_seen_with_the_trades_own_calls[30.0-0.05]` | an exit spends calls before its stop is known to have ended (`oms/manager.py`) | yes | yes |
+| DB-3 | `test_db3_a_stop_whose_cancel_never_reached_the_broker_is_asked_again_and_the_trade_is_sold` | a stop's cancel that was lost is not asked again (`oms/manager.py`) | yes | yes |
+| DB-3 | `test_db3_with_every_window_used_up_a_stop_that_ends_late_is_still_followed_by_the_sell[3.0]` | with no stop left the position is read twice before the sell (`oms/manager.py`) | yes | yes |
+| DB-3 | `test_db3_a_stop_that_ended_with_every_window_used_up_is_seen_with_the_trades_own_calls[3.0-0.2]` | the held reads of a cancelled order follow each other at every poll (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_a_stop_that_ended_with_every_window_used_up_is_seen_with_the_trades_own_calls[3.0-0.05]` | the reads of a cancelled order use no held call (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_a_stop_that_ended_with_every_window_used_up_is_seen_with_the_trades_own_calls[10.0-0.05]` | a sell goes without the further reads that its cancel may take (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_the_reads_of_a_stops_cancel_leave_the_call_of_the_new_stop` | the reads of a stop's cancel use up the call of the new stop (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_a_stop_that_ended_with_every_window_used_up_is_seen_with_the_trades_own_calls[3.0-0.05]` | the held reads of a sell's cancel do not wait for each other (`oms/manager.py`) | yes | yes |
+| DB-3 | `test_db3_the_store_back_between_a_stops_cancel_and_its_landing_leaves_the_lots_bare_for_two_polls_at_most[0.0-3.0]` | the store back, a stop is still kept away for a sell that no longer comes (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_an_order_is_read_by_its_id_while_the_order_list_fails` | a failing order list holds up the reads by id (`broker/alpaca.py`) | yes | yes |
+| DB-3 | `test_db3_every_order_read_by_id_waits_together` | each order read by its id has a wait of its own (`broker/alpaca.py`) | yes | yes |
+| D5 | `test_d5_an_order_list_that_fails_is_an_outage_although_orders_are_read_by_id` | an order read by its id ends the order list's outage (`broker/alpaca.py`) | yes | yes |
+| D5 | `test_d5_a_read_by_id_that_failed_once_is_no_outage_of_a_broker_that_answers` | the reads by id have an outage clock of their own (`broker/alpaca.py`) | yes | yes |
+| D5 | `test_d5_a_read_by_id_that_failed_long_ago_waits_2_s_again_and_not_the_doubled_time` | a wait of long ago goes on doubling (`broker/alpaca.py`) | yes | yes |

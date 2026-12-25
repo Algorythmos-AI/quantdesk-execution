@@ -14215,10 +14215,8 @@ BREAKS += [
         f"{LC}::test_db3_with_every_window_used_up_from_one_call_on_the_trade_ends_flat_or_under_its_stop[sell-rests-store away]",
         "oms/manager.py",
         "no call left from the sell on: nothing is held to take the sell back",
-        (
-            "lost += self.second_stop_calls(t) + self.s.outage.more_reads",
-            "lost = self.second_stop_calls(t) + self.s.outage.more_reads",
-        ),
+        ("+ (PARTIAL_CALLS if part else 0) + lost", "+ (PARTIAL_CALLS if part else 0)"),
+        ("reads = 2 if stop_id and self.s.outage.way_back() else 0", "reads = 0"),
     ),
     b(
         "DB-3",
