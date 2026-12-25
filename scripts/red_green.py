@@ -13059,14 +13059,14 @@ BREAKS += [
         "unit/test_two_stops.py::test_lo1_a_hidden_stop_that_still_holds_its_lot_is_never_taken_for_ended",
         "oms/manager.py",
         "a stop in no list is taken for ended though its lots are held",
-        ("+ 1 if free and x.cid not in listed else 0", "+ 1 if x.cid not in listed else 0"),
+        ("            if free and x.cid not in listed:", "            if x.cid not in listed:"),
     ),
     b(
         "LO-1",
         "unit/test_two_stops.py::test_lo1_a_stop_whose_cancel_no_lookup_confirms_is_ended_by_its_row_in_the_order_list_or_by_two_fresh_views[dead1-exit]",
         "oms/manager.py",
         "two fresh views that show the lots free do not end a stop",
-        ("        if self._gone_views.get(leg.cid, 0) < 2:", "        if True:"),
+        ("        if leg.cid not in self._gone_views or self._gone_views[leg.cid][0] < 2:", "        if True:"),
     ),
     b(
         "LO-1",
@@ -13242,7 +13242,7 @@ BREAKS += [
     ),
     b(
         "LO-1",
-        "unit/test_two_stops.py::test_lo1_views_that_are_wrong_for_a_while_rest_no_second_stop_over_one_that_works[20-False]",
+        "unit/test_two_stops.py::test_lo1_views_that_are_wrong_for_a_while_rest_no_second_stop_over_one_that_works[20-id cid list-False]",
         "oms/manager.py",
         "two views end a stop nothing else speaks for",
         (
@@ -13252,7 +13252,7 @@ BREAKS += [
     ),
     b(
         "LO-1",
-        "unit/test_two_stops.py::test_lo1_a_full_close_of_two_stops_sells_every_lot_once[extra 404 and in no list-exit-False]",
+        "unit/test_two_stops.py::test_lo1_a_404_for_a_stop_that_did_end_is_followed_by_its_row_in_the_list_or_by_two_fresh_views[id and list]",
         "oms/manager.py",
         "a 404 for a stop in no list is as good as no answer",
         (
@@ -13279,6 +13279,13 @@ BREAKS += [
             "p.qty_available < t.held - own ",
             "p.qty_available < t.held - own - 1 ",
         ),
+    ),
+    b(
+        "LO-1",
+        "unit/test_two_stops.py::test_lo1_views_that_are_wrong_for_a_while_rest_no_second_stop_over_one_that_works[70-id cid-False]",
+        "oms/manager.py",
+        "an order list that shows the stop working does not count against the views",
+        ("            self._gone_views.pop(leg.cid, None)  # it says", "            pass  # it says"),
     ),
 ]
 

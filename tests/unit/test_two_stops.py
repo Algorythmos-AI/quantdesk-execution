@@ -427,12 +427,15 @@ def test_lo1_a_lost_sell_of_a_part_is_settled_beside_its_own_smaller_stop_on_no_
 
 
 @pytest.mark.parametrize("lax", [False, True])
-@pytest.mark.parametrize("stale", [4, 20, 26])
+@pytest.mark.parametrize(
+    ("stale", "dead"), [(4, "id cid list"), (20, "id cid list"), (26, "id cid list"), (70, "id cid")]
+)
 def test_lo1_views_that_are_wrong_for_a_while_rest_no_second_stop_over_one_that_works(
-    tmp_path: Path, stale: float, lax: bool
+    tmp_path: Path, stale: float, dead: str, lax: bool
 ) -> None:
     """The stop rests. For a while the open orders leave it out, the positions are from before it, and neither its own
-    lookup nor the order list answers: nothing says it ended, and no second stop goes over it."""
+    lookup nor the order list answers: nothing says it ended, and no second stop goes over it. An order list that
+    answers and shows it working speaks against the views for as long as they are wrong."""
     r = Rig(tmp_path)
     r.arm(per_trade_max_loss_usd=1000, per_day_max_loss_usd=5000, per_week_max_loss_usd=9000)
     t = option_entry(r, 1)
@@ -447,7 +450,7 @@ def test_lo1_views_that_are_wrong_for_a_while_rest_no_second_stop_over_one_that_
         return [replace(p, qty_available=p.qty) if wrong() else p for p in plain()]
 
     r.b.positions = before_the_stop  # type: ignore[method-assign]
-    net.dead = lambda kind, key: wrong() and kind in ("id", "cid", "list")
+    net.dead = lambda kind, key: wrong() and kind in dead.split()
     net.change = lambda kind, key, body: [x for x in body if x["id"] != own] if kind == "open" and wrong() else body
     polls(r, 90, every=2.0)
     assert w.tries == [] and w.over <= 0
