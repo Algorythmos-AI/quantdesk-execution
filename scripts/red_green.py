@@ -9001,6 +9001,8 @@ BREAKS += [
             '        if leg.kind == "protect" and leg.unresolved and not self._failed.get(leg.cid):\n            return True\n',
             "",
         ),
+        ("cap = MAX_PER_MIN - LOST_FIRST if", "cap = MAX_PER_MIN if"),
+        ("sorted(self.ob.legs.values(), key=self._rank)", "list(self.ob.legs.values())"),
     ),
     b(
         "A2",
@@ -11500,7 +11502,7 @@ BREAKS += [
         f"{TX}::test_t2_a_lost_order_the_history_shows_is_booked_and_not_settled_as_lost",
         "outbox/resolver.py",
         "an order the history shows is settled as never arrived",
-        ("        if found:\n            return\n", ""),
+        ("        found = self._search_history(leg)\n", "        found = False\n"),
     ),
     b(
         "T1",
