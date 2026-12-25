@@ -12615,6 +12615,13 @@ BREAKS += [
     ),
     b(
         "F6",
+        f"{SE}::test_f6_after_a_restart_the_ten_minutes_run_from_the_gateways_own_start",
+        ST,
+        "the arming is restored though the engine with a trade has not been heard",
+        ("        return any(gw.hb.age_s(e) is None and any(", "        return any(False and any("),
+    ),
+    b(
+        "F6",
         f"{SE}::test_f6_a_heartbeat_after_a_restart_is_what_the_ten_minutes_run_from",
         ST,
         "silence is timed from the gateway's start, whatever the engine sent since",
@@ -13034,12 +13041,26 @@ BREAKS += [
     b(
         "F7",
         f"{CP}::test_guard_f7_a_poll_whose_view_of_the_broker_is_not_fresh_does_not_count_toward_the_latch",
-        ST,
-        "a trade given up trips the latch on a view that was not read",
+        "gateway.py",
+        "a poll whose view was not read counts as one more with no stop",
         (
-            "            self._checked(UNPROTECTED, self._closed_unprotected)\n",
-            "            pass\n        self._checked(UNPROTECTED, self._closed_unprotected)\n        if fresh:\n",
+            "            if fresh:\n                self._count_unprotected()\n",
+            "            self._count_unprotected()\n",
         ),
+    ),
+    b(
+        "F7",
+        f"{CP}::test_f7_a_trade_given_up_at_a_poll_whose_view_is_not_fresh_latches_and_no_engine_gets_an_entry_before_the_disarm",
+        "oms/manager.py",
+        "a give-up trips no latch before its sell",
+        ("        self.unprotected(t)", "        pass"),
+    ),
+    b(
+        "F7",
+        f"{CP}::test_f7_a_trade_given_up_at_a_poll_whose_view_is_not_fresh_latches_and_no_engine_gets_an_entry_before_the_disarm",
+        "gateway.py",
+        "between the latch and the disarm the latch refuses no entry",
+        ('                *self.latches.active(self.ny_date(), intent["engine"]),\n', ""),
     ),
     b(
         "F7",

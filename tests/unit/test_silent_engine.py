@@ -144,12 +144,22 @@ def test_f6_after_a_restart_the_ten_minutes_run_from_the_gateways_own_start(tmp_
     start, before = r.clock(), disarm_codes(r)
     t = r.oms.trades[t.trade_id]
     r.fill_sells_when_sleeping(OCC)
-    _silence(r, start + NINE_MIN)
+    while r.clock() < start + NINE_MIN:
+        _silence(r, r.clock() + dt.timedelta(seconds=5))
+        assert not r.gw.armed()  # at no poll
     assert t.state == "open" and not sells(r, OCC) and disarm_codes(r) == before
     _silence(r, start + TEN_MIN + A_FEW_POLLS)
     assert latched(r, KIND), "no heartbeat since the start, ten minutes on, a trade open: no engine_silent latch"
-    assert "LATCH" in disarm_codes(r)[len(before) :] and not r.gw.armed()
+    assert r.pages.count(PAGE) == 1 and wakes(PAGE)
     assert t.state == "closed" and r.b.held_qty(OCC) == 0 and all(x.type == "limit" for x in sells(r, OCC))
+    # nothing to disarm: this process never took the arming, for want of a heartbeat, and never does for the latch
+    assert not r.gw.armed()
+    end = r.clock() + dt.timedelta(minutes=2)
+    while r.clock() < end:  # the engine beats again, its trade closed
+        run_until(r, r.clock() + dt.timedelta(seconds=5))
+        assert not r.gw.armed() and latched(r, KIND)
+    assert r.gw.arm_refused == ["LATCHED"]
+    assert holds_into_the_next_day(r, KIND)
 
 
 def test_f6_a_heartbeat_after_a_restart_is_what_the_ten_minutes_run_from(tmp_path: Path) -> None:

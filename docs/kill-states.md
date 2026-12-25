@@ -273,6 +273,8 @@ arming is taken and every entry is refused `LATCHED`. So is every entry between 
 **After a start,** while an engine that holds an open trade has not sent this process one heartbeat, no arming is
 restored or taken and every entry is refused, both `LATCHED`: a restart cannot buy a silent engine ten more minutes of
 entries. The refused arming is not paged for the first 120 s. Exits, stops and closers run as ever.
+Under the owner's arming the api goes on showing that arming after the restart, while the desk refuses it and says so by
+`ARM_REFUSED`; under an automatic arming the restart itself switches it off (`feat/auto-arm-hooks`).
 
 **Limit.** A trade file written by a release without `latched`, `exit_asked_at` and `broker_sell_refusals` reads as a
 trade with none of them: an exit asked or a sell refused before the change of release is not counted. A release with

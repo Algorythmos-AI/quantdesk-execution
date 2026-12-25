@@ -37,6 +37,7 @@ from quantdesk_execution.oms.trades import Trade
 from quantdesk_execution.types import OrderRequest
 
 ENGINE = "options_clone"
+OCC_2 = "ABC261204C00021000"
 SIXTY = dt.timedelta(seconds=60)
 A_FEW_POLLS = dt.timedelta(seconds=15)
 LATCH_PAGE = "LATCH_UNPROTECTED"
@@ -150,7 +151,9 @@ def test_guard_f7_the_unprotected_latch_trips_at_the_second_fresh_poll_and_disar
 
 
 def test_guard_f7_a_poll_whose_view_of_the_broker_is_not_fresh_does_not_count_toward_the_latch(tmp_path: Path) -> None:
-    r = NightRig(tmp_path)
+    # the manager's own give-up trips the latch too, on any view (the next test): out of reach here, so that only the
+    # count of fresh polls can trip it
+    r = NightRig(tmp_path, cfg=OmsConfig(sell_timeout_s=2.0, poll_s=0.5, h1_timer_s=600.0, max_rerest=1000))
     r.arm()
     t = option_trade(r, engine=ENGINE)
     r.b.refuse_stop_types = {"stop"}
@@ -163,6 +166,48 @@ def test_guard_f7_a_poll_whose_view_of_the_broker_is_not_fresh_does_not_count_to
         assert not _latched(r) and LATCH_PAGE not in r.pages
     _poll(r)  # the second fresh one
     assert _latched(r) and not r.gw.armed()
+    assert not t.protect_given_up and CLOSER_PAGE not in r.pages  # it was the count, and nothing else
+
+
+def test_f7_a_trade_given_up_at_a_poll_whose_view_is_not_fresh_latches_and_no_engine_gets_an_entry_before_the_disarm(
+    tmp_path: Path,
+) -> None:
+    r = NightRig(tmp_path)
+    r.arm()
+    t = option_trade(r, engine=ENGINE)
+    before = disarm_codes(r)
+    r.b.refuse_stop_types = {"stop"}
+    r.b.cancel(t.stop_broker_id)
+    _poll(r)  # one fresh poll with no stop working: the count alone does not reach the latch
+    assert not _latched(r)
+    for _ in range(3):
+        r.b.fail_reads = 1
+        _poll(r)
+        if t.protect_given_up:
+            break
+        assert not _latched(r)
+    assert t.protect_given_up and _latched(r)  # the give-up trips it, on a view that was not read
+    assert r.pages.count(LATCH_PAGE) == 1 and wakes(LATCH_PAGE)
+    # the gateway disarms on a latch at a fresh poll only; until then the latch itself refuses every entry
+    for _ in range(2):
+        assert r.gw.armed() and disarm_codes(r) == before
+        sent = len(r.b.placed)
+        r.clock.sleep(1)
+        r.beat()
+        r.quotes.set("QRS", "19.99", "20.01")
+        r.quotes.set(OCC_2, "1.95", "2.05")
+        entries = [r.intent(engine=e, symbol="QRS") for e in r.engines if e != ENGINE]
+        entries.append(r.intent(engine=ENGINE, option=True, occ=OCC_2, qty=1, limit=2.0, stop=1.5, max_loss=300))
+        assert {x["engine"] for x in entries} == set(r.engines)
+        for doc in entries:
+            res = r.submit(doc)
+            assert res.status == "refused" and res.codes == [LATCH_PAGE]  # for the latch, and for nothing else
+        assert len(r.b.placed) == sent
+        r.b.fail_reads = 1
+        _poll(r)
+    _poll(r)  # the first fresh one
+    assert not r.gw.armed() and disarm_codes(r) == [*before, "LATCH"]
+    assert r.pages.count("DISARMED_LATCH") == 1 and [d["reason_code"] for d in r.disarm_reports] == ["LATCH"]
 
 
 def test_guard_f7_a_stop_put_back_at_the_next_poll_never_trips_the_latch(tmp_path: Path) -> None:
