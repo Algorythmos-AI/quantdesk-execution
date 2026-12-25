@@ -1161,8 +1161,10 @@ class OMS:
             if leg.unresolved:
                 self.s.resolver.resolve(leg)
             elif leg.broker_id and not late:
+                lost = self.s.outage.way_back() > 0  # maybe since this exit began: no read takes a call held for it
                 try:
-                    self.s.read_id(leg.broker_id, priority=True)
+                    with self.s.spending(t.trade_id, self._calls_after()) if lost else contextlib.nullcontext():
+                        self.s.read_id(leg.broker_id, priority=True)
                 except TransportError:
                     pass
             if leg.terminal or leg.state is S.ABSENT:

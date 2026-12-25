@@ -1861,6 +1861,8 @@ unit/test_database_lost_calls.py, two to four trades behind the real call budget
 - `test_db3_a_cancel_the_broker_itself_refused_is_followed_as_before`
 - `test_db3_past_the_cut_off_a_refused_cancel_is_asked_again_in_the_same_poll_once_calls_are_free`
 - `test_db3_on_the_way_back_the_trades_without_any_stop_come_first`
+- `test_db3_an_exit_that_finds_the_outage_itself_holds_the_way_back_before_the_stop_goes`
+- `test_db3_a_renewal_that_grows_old_inside_an_exit_leaves_no_sell_without_its_way_back`
 
 unit/test_database_lost_age.py, when nobody has asked the store for a while:
 

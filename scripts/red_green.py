@@ -13724,6 +13724,30 @@ BREAKS += [
             "        if False:",
         ),
     ),
+    b(
+        "DB-3",
+        f"{LC}::test_db3_a_renewal_that_grows_old_inside_an_exit_leaves_no_sell_without_its_way_back[16]",
+        "oms/manager.py",
+        "a read after the sell takes a call held for the way back",
+        (
+            "                    with self.s.spending(t.trade_id, self._calls_after()) if lost else contextlib.nullcontext():",
+            "                    with contextlib.nullcontext():",
+        ),
+    ),
+    b(
+        "DB-3",
+        f"{LC}::test_db3_an_exit_that_finds_the_outage_itself_holds_the_way_back_before_the_stop_goes",
+        "risk/database_lost.py",
+        "an exit does not ask for the renewal before its stop goes",
+        ("        if old and not lease.acquire() and lease.unrenewed_s() is None:", "        if False:"),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_a_stop_given_up_during_the_outage_is_tried_again_from_the_cut_off_on",
+        "risk/database_lost.py",
+        "a stop refused past the cut-off is given up as on an ordinary day",
+        ("        return self.late()\n\n    def was_given_up", "        return False\n\n    def was_given_up"),
+    ),
 ]
 
 

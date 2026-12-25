@@ -54,7 +54,7 @@ never holds the gateway's lock for more than 5 s across broker calls (the rest c
 
 **Close-only mode (E11).** When the lease store cannot be read, a gateway whose own lease has not run out keeps
 reducing risk: entries stop, but stops, exits, flattens and cancels still go out. Entries stop too when the store can be
-read but the last good renewal began 45 s ago or longer, whatever its row says, also inside one very slow poll. Its own lease counts as run out
+read but the last good renewal began 45 s ago or longer (`LEASE_NOT_HELD`), whatever its row says, also inside one very slow poll. Its own lease counts as run out
 10 s before its recorded expiry (a safety margin against clock drift and a slow renewal), so a standby can never act
 while this one still might. From the cut-off of a lost store on (DB-3, below) no new sell goes out and no trade's stop is
 cancelled. Only another writer (a different holder or a higher fencing token) stops everything. The
@@ -103,7 +103,8 @@ There is never a second writer: an answer to a call given up is not used, and th
 gateway that is refused lets the advisory lock go at once, so an old and a new one can overlap at a deploy.
 
 **A lease store lost for 45 s closes the trades, or leaves them under their stops (DB-2 to DB-6,
-`risk/database_lost.py`).** This gateway may send for 110 s after the START of its last good renewal, and then nothing.
+`risk/database_lost.py`).** With the store out of reach this gateway may send for 110 s after the START of its last good
+renewal, and then nothing.
 A trade still open by then has only its stop at the broker. So:
 
 - **From 45 s**, with three polls in a row whose renewal could not reach the store, every open trade is closed by the
@@ -194,9 +195,10 @@ A trade that is held back pages these and not `FLATTEN_FAILED`: the cut-off is a
 - A latch folder that cannot be written, and then a restart: the latch is lost with the memory that held it.
 - **The latch file removed in the last seconds before the store is back** stays removed: it is put back only by a poll that
   could not renew. The gateway is disarmed all the same, and takes a new arming then.
-- **A store that can be read but does not renew, past 110 s.** While its row still names this gateway, a poll that began
-  before can still put a stop back until it asks for its next renewal: nobody else has taken the row at that moment. A
-  stop's cancel and a sell are held back by the cut-off long before.
+- **A store that can be read but does not renew, past 110 s** (an old session still holds the lock). While its row names this
+  gateway, also a row that has run out, a stop can still be put back and a purchase cancelled: when the row was read nobody
+  else had taken it. A gateway that takes it between that read and the send is not seen. No trade's stop is cancelled and no
+  sell goes out then: the cut-off holds.
 - **A trade the broker refuses every stop for**, given up before the outage or not, has none: nothing can be sold after the
   cut-off. Paged `DATABASE_LOST_NO_STOP`.
 - The host or its network is down, or the broker cannot be reached.
