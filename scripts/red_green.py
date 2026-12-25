@@ -11361,7 +11361,7 @@ BREAKS += [
     ),
     b(
         "T2",
-        f"{TX}::test_t2_lookups_that_answer_a_few_times_and_fail_again_cost_no_stop[False-4]",
+        f"{TX}::test_t2_lookups_that_answer_a_few_times_and_fail_again_cost_no_stop[True-4]",
         "oms/manager.py",
         "a short stop is raised by its cancel once a lookup was answered",
         ("        if self._part_stops(t, cur, target, positions, open_orders):\n            return\n", ""),
