@@ -53,7 +53,7 @@ from quantdesk_execution.broker.base import CALL_READ_S
 from quantdesk_execution.broker.budget import WAY_BACK_CALLS
 from quantdesk_execution.lease.lease import LOST_S
 from quantdesk_execution.oms.manager import DATABASE_LOST, HELD_DATABASE_LOST
-from quantdesk_execution.oms.sender import SELL_CALLS, Outage
+from quantdesk_execution.oms.sender import Outage
 from quantdesk_execution.oms.trades import Trade
 from quantdesk_execution.types import Quote
 
@@ -121,6 +121,10 @@ class DatabaseLost(Outage):
     def keeps_trying(self, trade_id: str) -> bool:
         return self.late()
 
+    def second_stop_calls(self, trade_id: str, broker_id: str) -> int:
+        t = self.gw.oms.trades.get(trade_id)
+        return 0 if t is None else self.gw.oms.second_stop_calls(t, broker_id)
+
     def was_given_up(self, trade_id: str) -> bool:
         return trade_id in self._given_up
 
@@ -148,8 +152,10 @@ class DatabaseLost(Outage):
         return max((s for _, s in self._calls), default=CALL_READ_S)
 
     def cut_off_s(self) -> float:
-        held = max(1, sum(1 for t in self.gw.oms.active() if t.held > 0))
-        room = self.gw.lease.window_s - SPARE_S - BETWEEN_S - TAKE_BACK_CALLS * held * self._call_s()
+        oms = self.gw.oms
+        held = [t for t in oms.active() if t.held > 0]
+        calls = TAKE_BACK_CALLS * max(1, len(held)) + sum(oms.second_stop_calls(t) for t in held)
+        room = self.gw.lease.window_s - SPARE_S - BETWEEN_S - calls * self._call_s()
         return min(CUT_OFF_S, room)
 
     # ---- the poll's three calls. None of them raises -------------------------------------------------------------
@@ -212,7 +218,7 @@ class DatabaseLost(Outage):
             return  # under its stop, or its cancel is out and the exit holds what follows
         if sell is None and t.protect_given_up and not self.late():
             return  # no stop is tried for it yet
-        n = self.stop_calls() + (2 if rests else 0)
+        n = self.stop_calls() + (2 if rests else 0) + oms.second_stop_calls(t)
         if sell is not None:
             n += 1 if oms._cancel_asked(sell.broker_id or "") else 2
         oms.s.reserve(t.trade_id, n)
@@ -289,7 +295,7 @@ class DatabaseLost(Outage):
         if t.engine == "execution":  # a delivery: nothing sells it but the owner, and its plain stop rests
             return
         # a kill, the session's end and the expiry close it themselves, under their own reason
-        if t.active and not gw._own_close_due(t) and not self.late(SELL_CALLS if t.stop_broker_id else 0):
+        if t.active and not gw._own_close_due(t) and not self.late(gw.oms.sell_calls(t)):
             self._closing.add(t.trade_id)
             gw.oms.flatten_isolated(t, DATABASE_LOST, gw.positions, gw.open_orders)
 

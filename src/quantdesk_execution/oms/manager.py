@@ -31,7 +31,7 @@ from quantdesk_core.ids import CLIENT_ORDER_ID_RE, client_order_id
 from quantdesk_execution.broker import statuses
 from quantdesk_execution.broker.base import TransportError
 from quantdesk_execution.broker.budget import EXIT_CALLS, PARTIAL_CALLS, RESIZE_CALLS, TAIL_CALLS
-from quantdesk_execution.oms.sender import SELL_CALLS, Sender
+from quantdesk_execution.oms.sender import SECOND_STOP_CALLS, SELL_CALLS, Sender
 from quantdesk_execution.oms.trades import Trade, TradeStore
 from quantdesk_execution.outbox.machine import S
 from quantdesk_execution.protect.orders import collared_sell_price, sell_request, stop_request
@@ -916,7 +916,7 @@ class OMS:
         halt_unknown_ok: bool = False,
     ) -> bool:
         """`_exit`, with the trade's protective calls using the calls it holds (broker/budget.py)."""
-        with self.s.spending(t.trade_id, self._calls_after()):
+        with self.s.spending(t.trade_id, self._calls_after(t)):
             return self._exit(
                 t,
                 qty,
@@ -930,10 +930,23 @@ class OMS:
                 halt_unknown_ok=halt_unknown_ok,
             )
 
-    def _calls_after(self, part: bool = False) -> int:
+    def _calls_after(self, t: Trade, part: bool = False) -> int:
         """What a trade holds once its stop's cancel is asked: for a fresh position, the sell and the stop rested
         again, for a part's stop made whole, and with the lease store lost for taking the sell back (DB-3)."""
-        return TAIL_CALLS + (PARTIAL_CALLS if part else 0) + self.s.outage.way_back()
+        lost = self.s.outage.way_back()
+        return TAIL_CALLS + (PARTIAL_CALLS if part else 0) + lost + (self.second_stop_calls(t) if lost else 0)
+
+    def second_stop_calls(self, t: Trade, but: str = "") -> int:
+        """DB-3, the one place that counts them: the calls of every stop the trade has besides its own (or besides
+        `but`), its end not known. A trade has one stop, unless the sell of a part was lost in a crash."""
+        legs = [x for c in t.protect_cids if (x := self.s.ob.legs.get(c)) is not None]
+        open_ = [x for x in legs if x.broker_id and not x.terminal and x.state is not S.ABSENT]
+        own = {but} if but else {t.stop_broker_id, t.stop_cid}
+        return SECOND_STOP_CALLS * sum(1 for x in open_ if own.isdisjoint((x.broker_id, x.cid)))
+
+    def sell_calls(self, t: Trade) -> int:
+        """DB-3: the calls from an exit's first check to its sell."""
+        return (SELL_CALLS if t.stop_broker_id else 0) + self.second_stop_calls(t)
 
     def _exit(
         self,
@@ -1004,7 +1017,7 @@ class OMS:
             # with room: this poll's two reads before the tail, too. Without it, and with a stop that still rests
             # and was never asked to go (a partial's remainder after its sell was refused), what the trade holds is
             # for putting every lot back under one stop: this exit's reads never eat into it, and it waits.
-            topped = self.s.reserve(t.trade_id, self._calls_after() + 2)
+            topped = self.s.reserve(t.trade_id, self._calls_after(t) + 2)
             if not topped and t.stop_broker_id and not self._cancel_asked(t.stop_broker_id):
                 self.note(t, "EXIT_DEFERRED_BUDGET")
                 return False
@@ -1043,7 +1056,7 @@ class OMS:
         # held here, before the cancel is asked, all or none and counted as made: the cancel, the fresh position
         # read, the sell, the stop rested again, and a partial's two more. What is not used goes back.
         partial = qty < t.held
-        need = (1 if stop_id else 0) + self._calls_after(partial)
+        need = (1 if stop_id else 0) + self._calls_after(t, partial)
         asked_before = bool(stop_id) and t.exit_hold_stop == stop_id
         if not self.s.reserve(t.trade_id, need) and not (asked_before and self.s.holding(t.trade_id) >= 2):
             self.note(t, "EXIT_DEFERRED_BUDGET")
@@ -1080,7 +1093,7 @@ class OMS:
             self.protect(t, positions, open_orders)
             return False
         partial = qty < t.held
-        if (partial or self.s.outage.way_back()) and not self.s.reserve(t.trade_id, self._calls_after(partial) - 1):
+        if (partial or self.s.outage.way_back()) and not self.s.reserve(t.trade_id, self._calls_after(t, partial) - 1):
             # a partial goes on only while the trade holds all that follows: the remainder's stop, the sell, and the
             # three calls that put every lot back under one stop when the sell is refused. Earlier polls' reads may
             # have used some of what it held, or the broker makes it a partial only now (fewer lots available than
@@ -1132,7 +1145,7 @@ class OMS:
         """DB-3: the lease store is lost and an exit begun now could not be undone in time. A part's way back is
         longer: its stop is for the rest only, and is made whole by one more cancel and one more stop."""
         calls, wait_s, at_once = PART_BACK if part else (0, 0.0, False)
-        return self.s.outage.late(calls + (SELL_CALLS if t.stop_broker_id else 0), wait_s, at_once)
+        return self.s.outage.late(calls + self.sell_calls(t), wait_s, at_once)
 
     def _note_late(self, t: Trade, requester: str | None) -> None:
         """Every time for an engine's exit (it is why that one is held, `Gateway._hold`), else once in a row."""
@@ -1163,7 +1176,7 @@ class OMS:
             elif leg.broker_id and not late:
                 lost = self.s.outage.way_back() > 0  # maybe since this exit began: no read takes a call held for it
                 try:
-                    with self.s.spending(t.trade_id, self._calls_after()) if lost else contextlib.nullcontext():
+                    with self.s.spending(t.trade_id, self._calls_after(t)) if lost else contextlib.nullcontext():
                         self.s.read_id(leg.broker_id, priority=True)
                 except TransportError:
                     pass

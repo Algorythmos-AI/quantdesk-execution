@@ -386,6 +386,7 @@ def test_db3_the_way_back_of_a_trade_with_a_second_stop_is_held_whole(tmp_path: 
     s.lose()
     s.poll()
     _second_stop(s, 0)
-    t.stop_broker_id, first = "", t.stop_broker_id  # its own is gone, the second one is not
+    next(x for x in s.r.sender.ob.legs.values() if x.broker_id == t.stop_broker_id).state = S.CANCELED
+    t.stop_broker_id, t.stop_cid = "", ""  # its own has ended, the second one has not
     s.r.gw.database_lost._hold_calls()
-    assert first and s.bud.held(t.trade_id) == 2 + 3
+    assert s.bud.held(t.trade_id) == 2 + 3

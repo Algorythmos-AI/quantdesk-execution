@@ -39,6 +39,8 @@ from quantdesk_execution.types import BrokerOrder, OrderRequest, Quote
 SELL_CALLS = 5
 # DB-3: from a stop's cancel to the sell it makes room for: the cancel, its confirmation, a position
 CANCEL_CALLS = 3
+# DB-3: for each other stop the trade has (`OMS.second_stop_calls`): its read, its cancel, that confirmed
+SECOND_STOP_CALLS = 3
 
 
 def reject_class(e: BrokerRejected) -> str:
@@ -88,6 +90,10 @@ class Outage:
     def stop_calls(self) -> int:
         """The calls it takes to rest a stop: the stop, and with the lease store lost the read that shows it rests."""
         return 2 if self.way_back() else 1
+
+    def second_stop_calls(self, trade_id: str, broker_id: str) -> int:
+        """The calls the trade's stops other than `broker_id` add to an exit and to its way back."""
+        return 0
 
     def closing(self) -> bool:
         """The store has been lost for so long that every trade is being closed whole."""
@@ -335,7 +341,7 @@ class Sender:
         Any other order, and a broker without a budget: yes."""
         budget = getattr(self.b, "budget", None)
         owner = self.stop_owner(broker_id)
-        if owner is not None and self.outage.late(CANCEL_CALLS):
+        if owner is not None and self.outage.late(CANCEL_CALLS + self.outage.second_stop_calls(owner, broker_id)):
             return False  # DB-3: no time left to rest it again before the lease's window ends, whoever asks
         if budget is None or owner is None or broker_id in self.cancel_asked:
             return True
