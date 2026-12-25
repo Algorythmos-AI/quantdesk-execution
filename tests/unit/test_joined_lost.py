@@ -16,6 +16,7 @@ from quantdesk_execution.broker.base import BrokerRejected, RateLimited, Transpo
 from quantdesk_execution.broker.budget import protective_floor
 from quantdesk_execution.oms.manager import OMS
 from quantdesk_execution.oms.sender import SELL_CALLS
+from quantdesk_execution.oms.trades import Trade
 from quantdesk_execution.oms.turns import LookupTurns
 from quantdesk_execution.protect.orders import stop_request
 from quantdesk_execution.types import AssetClass, BrokerOrder, OrderRequest
@@ -230,12 +231,8 @@ def test_joined_the_cancel_of_a_stop_shown_late_takes_none_of_the_calls_the_trad
     assert bud.held(t.trade_id) == held
 
 
-@pytest.mark.parametrize("cancel", ["lands", "is_lost"])
-def test_joined_a_stop_shown_late_beside_the_two_stops_of_a_trade_ends_alone(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cancel: str
-) -> None:
-    """Both stops of the trade are its own (a sell of a part was lost); a third one, which no list showed, turns up.
-    Only that one goes: the lots of the second stop are never without one."""
+def _hidden_third(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Rig, Trade, str, Rec]:
+    """Two stops of a trade, for 2 lots and for 1, and a third one between them that no list shows."""
     late: list[Rec] = []
     starts = next_process
 
@@ -252,14 +249,87 @@ def test_joined_a_stop_shown_late_beside_the_two_stops_of_a_trade_ends_alone(
 
     monkeypatch.setattr("unit.test_two_stops.next_process", hides_one_first)
     r, t, _, _, extra = two_stops(tmp_path)
+    return r, t, extra, late[0]
+
+
+@pytest.mark.parametrize("cancel", ["lands", "is_lost"])
+def test_joined_a_stop_shown_late_beside_the_two_stops_of_a_trade_ends_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cancel: str
+) -> None:
+    """Both stops of the trade are its own (a sell of a part was lost); a third one, which no list showed, turns up.
+    Only that one goes: the lots of the second stop are never without one."""
+    r, t, extra, late = _hidden_third(tmp_path, monkeypatch)
     mine = {t.stop_broker_id, extra}
     if cancel == "is_lost":
-        _loses_a_cancel(r, late[0])
-    _shown(late[0])
+        _loses_a_cancel(r, late)
+    _shown(late)
     for _ in range(12):
         polls(r, 1)
         assert mine <= {x.id for x in r.b.resting_stops(OCC)}
-    assert late[0].status == "canceled" and resting(r) == [1, 2]
+    assert late.status == "canceled" and resting(r) == [1, 2]
+
+
+def _lots_bare(r: Rig, seconds: float) -> float:
+    """Polls on. How long a lot had no stop, by the stops that rest whenever the gateway waits."""
+    bare, last = 0.0, r.clock()
+
+    def look() -> None:
+        nonlocal bare, last
+        now = r.clock()
+        if sum(resting(r)) < r.b.held_qty(OCC) - 5:  # five lots are the account's other ones
+            bare += (now - last).total_seconds()
+        last = now
+
+    r.clock.on_sleep.append(look)
+    run_plain(r, seconds)
+    r.clock.on_sleep.remove(look)
+    return bare
+
+
+def test_joined_a_restart_whose_first_open_orders_fail_ends_the_stop_shown_late_and_neither_of_the_trade_s_own(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The next start reads the order list, with the third stop in it, before any open orders: nothing says yet that the
+    trade's newest stop rests. Its leg does: it is newer, at the broker, and not ended."""
+    r, t, extra, late = _hidden_third(tmp_path, monkeypatch)
+    mine = {t.stop_broker_id, extra}
+    _shown(late)
+    lists, failed = r.b.open_orders, list[float]()
+
+    def first_fails() -> list[BrokerOrder]:
+        if not failed:
+            failed.append(1)
+            raise TransportError("open orders")
+        return lists()
+
+    r.clock.sleep(121)
+    r.holder = "execution.serve.3"
+    r.b.open_orders = first_fails  # type: ignore[method-assign]
+    r.restart()
+    assert _lots_bare(r, 60) == 0
+    assert failed and late.status == "canceled" and mine == {x.id for x in r.b.resting_stops(OCC)}
+    assert not [x for x in r.pages if x.startswith(("NO_STOP", "PROTECT_MISSING"))]
+
+
+def test_joined_a_stop_given_back_at_an_earlier_start_is_kept_when_the_next_finds_a_newer_one_for_other_lots(
+    tmp_path: Path,
+) -> None:
+    """An earlier start gave the trade's stop for 2 lots back (its note). The process ended when the journal had the
+    second stop, for the third lot, and the trade's file had not. The next start makes that one the trade's stop: the
+    one for 2 lots covers lots of its own, and is not one too many."""
+    r, t, _, _, extra = two_stops(tmp_path)
+    r.b.pos[OCC][0] += 5
+    mine = {t.stop_broker_id, extra}
+    second = t.protect_cids.pop()
+    assert r.outbox.legs[second].broker_id == extra
+    t.notes = [n for n in t.notes if n[1] != "PART_STOP_RESTED"]
+    r.oms.note(t, "ORDER_FOUND_AT_BROKER", "protect", t.stop_cid)
+    r.clock.sleep(121)
+    r.holder = "execution.serve.3"
+    r.restart()
+    assert _lots_bare(r, 60) == 0
+    assert mine == {x.id for x in r.b.resting_stops(OCC)}
+    assert not [x for x in r.pages if x.startswith(("NO_STOP", "PROTECT_MISSING"))]
 
 
 def _asks(r: Rig, o: Rec, answers: list[Exception | None] | None = None) -> list[float]:
@@ -408,3 +478,39 @@ def test_joined_the_second_ask_for_a_stop_shown_late_waits_for_calls_that_no_tra
     assert len(asked) == 2 and asked[1] - asked[0] > 25
     polls(r, 40)
     assert len(asked) == 2
+
+
+@pytest.mark.parametrize("since_s", [5, 9, 175, 182, 186, 215, 400])
+def test_joined_a_cancel_of_a_stop_shown_late_that_is_refused_from_the_second_ask_on_leaves_kill_3_its_calls(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, since_s: int
+) -> None:
+    """The first cancel is taken and never carried out; the one more after ten seconds is refused, and so is every one
+    after the three minutes (FX-8). Whenever kill 3 comes, the other trade is closed in seconds."""
+    r = Rig(tmp_path)
+    r.arm(max_positions=4)
+    r.entered()
+    r.entered(symbol="DEF", qty=LOTS)
+    disk = Disk(monkeypatch, r)
+    _full_disk_exit(r, disk, dies_at="")
+    (old,) = r.b.resting_stops(SYM)
+    old.hidden, old.lag = True, 10**6
+    _more_lots(r)
+    disk.full = None
+    _restart_production(r)
+    polls(r, 5)
+    asked = _asks(r, old, [None, *[BrokerRejected(422, "order is not cancelable") for _ in range(400)]])
+    bud, _ = _metered(r)
+    bud.set_floor(protective_floor(4))
+    _shown(old)
+    first = r.clock()
+    while (r.clock() - first).total_seconds() < since_s:
+        polls(r, 1)
+    (other,) = [x for x in r.oms.trades.values() if x.symbol == "DEF"]
+    r.fill_sells_when_sleeping("DEF")
+    r.fill_sells_when_sleeping("DEF", "market", "19.98")
+    start = r.clock()
+    r.kill(3)
+    while other.state != "closed":
+        polls(r, 1)
+        assert (r.clock() - start).total_seconds() <= 15
+    assert len([x for x in asked if x < 170]) <= 2
