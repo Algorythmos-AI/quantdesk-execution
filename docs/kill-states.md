@@ -82,8 +82,8 @@ real Postgres 16, one run each:
 | name lookup 2.2 s | renewed at the third poll |
 | 1.5 s for every statement | first renewed at the fourth poll, then at every poll; nothing latched, no order sent |
 
-From nothing, a server 0.8 s and 1.0 s away was first renewed at the fourth and the fifth poll. At 1.5 s it never was: the
-connect alone is longer than its own 5 s. That is a store that cannot be reached.
+From nothing, a server 0.8 s and 1.0 s away was first renewed at the fourth and the fifth poll. At 1.5 s it never was,
+in nine polls: most likely the connect alone outlasts its own 5 s. That is a store that cannot be reached.
 
 **Our own old session is not another writer (DB-1).** A call given up, or a link that died, can leave this gateway's old
 session alive in the server, still holding the advisory lock. When the lock is not granted but the row still names this
@@ -114,11 +114,13 @@ A trade still open by then has only its stop at the broker. So:
   session's end, the expiry, an engine. A working sell is taken back, the stop is rested again and read back. A stop the
   broker refuses then is tried again at every poll until the window ends, and uses up none of the trade's tries. The
   cut-off counts from three missed renewals, or from 45 s after the last good one, whichever is first: one missed renewal
-  beside one slow broker call holds nothing back.
+  beside one slow broker call holds nothing back. Not from the third miss alone: with broker calls of 5 to 7 s it can come
+  too late, and in 7 to 10 of 19 simulated cases no stop rested when the window ended; counted this way, in none of 1188.
 - **A partial exit** leaves a stop for the rest only until it is over, so it is held back unless all of its way back fits
   before the cut-off: 16 calls and 18 s, counted from the first missed renewal. Then the full stop is not touched.
-- **An entry that still works is cancelled** from 45 s on, at every poll while one more call ends inside the
-  window, the cut-off or not: a fill after the window would have no stop. What it had filled gets its stop at once.
+- **An entry that still works is cancelled** from 45 s on, even after one missed renewal, at every poll while one more call
+  ends inside the window, the cut-off or not: a fill after the window would have no stop. It can only end a purchase. What
+  it had filled gets its stop at once.
 - **An exit held back by the cut-off** is journalled `EXIT_DEFERRED_DATABASE_LOST` and remembered. Once the lease is
   renewed it is carried out once, also after a restart, whether or not its engine posts it again. So is one that
   followed this rule's own sell, once that sell was taken back.
@@ -165,6 +167,10 @@ A trade that is held back pages these and not `FLATTEN_FAILED`: the cut-off is a
 
 *What this does not cover.*
 - The gateway restarts while the store is away: it holds no lease and sends nothing. The stops at the broker stay.
+- **After a freeze the next gateway can wait one more TTL** (above): about 120 s from the store's return, when the old
+  gateway is gone. There are never two holders, and the stops rest meanwhile.
+- **A store 1.5 s away for each round trip** was never renewed on a new connection (above): it is treated as a store
+  that cannot be reached.
 - **A broker so slow that fewer than three polls fit in the outage.** The start needs 45 s and three missed renewals. When
   one poll or one exit lasts most of the outage, the store can be back before the third miss, after 60 to 90 s in the
   cases seen (calls of 2 to 3 s): then nothing is latched and the gateway stays armed. The cut-off holds from 45 s all
