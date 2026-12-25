@@ -143,7 +143,11 @@ not show, and every send of this one is refused by the lease.
   that never sent any other order keeps its own stop when that has ended, so that its fill closes the trade, and a stop
   that is gone is paged `PROTECT_MISSING`, as in a process that did not restart. One that is `held` waits for the rest
   of a buy that filled in part and protects nothing (FX-7): it is never taken at a start. The lots are paged and sold as
-  without a restart (H1), and when the buy completes after all, its stop goes live and is taken then.
+  without a restart (H1), and when the buy completes after all, its stop goes live and is taken then. Beside a buy that
+  is already filled, `held` is only shown late, and the stop is taken (FX-10).
+- **A buy that ended while the service was down (FX-10).** The trade is open with the lots its H1 timer found. The read
+  that asks for the entry's own stop also ends the buy's leg, so what the buy filled meanwhile is booked by that same
+  read, before what the stop sold.
 - **While the list cannot be read** nothing is known, and a failed read is never "nothing there". For the trades the
   process started with, no exit and no flatten is sent, no stop is sent, moved or cancelled, and a sell we know of is
   not cancelled (kill 2, the excess-sell rule). `ORDER_LIST_UNREADABLE` is paged as a condition, and the list is
@@ -185,7 +189,9 @@ not show, and every send of this one is refused by the lease.
   the owner bought them by hand, or when a second engine's buy of the same contract was already out. Two more limits are
   accepted on that condition: once FX-4 has ended a hold (after about 124 s), a trade can be sold a second time when a
   sell nobody recorded had filled and the order list still cannot be read; and a trade can close while another late
-  order of its own still works.
+  order of its own still works. A third: a late stop or sell whose cancel stays `pending_cancel` for ever is followed and
+  its fills are booked, but it can still fill beside the trade's own stop, and only other lots of the contract let both
+  rest.
 - **A named limit: no stop while the open orders cannot be read (FX-9).** An exit cancels the stop, its sell never
   reaches the broker, and from then on the list of open orders stays unread. After 120 s the sell can be known not to
   exist, and still nothing is sent for the trade: every sell and every stop needs a view under 30 s old, and that list is
