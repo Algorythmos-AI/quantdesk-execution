@@ -214,9 +214,9 @@ class Pages:
             finally:
                 os.close(fd)
         except Exception:  # noqa: BLE001 — evidence only: a page is never stopped by its ledger
-            self._say("page_ledger_unwritten", code=code or "")
+            self._log_line("page_ledger_unwritten", code=code or "")
 
-    def _say(self, event: str, **fields: Any) -> None:
+    def _log_line(self, event: str, **fields: Any) -> None:
         with contextlib.suppress(Exception):  # a log that breaks keeps no page, and no line of the ledger
             self.log(event, **fields)
 
@@ -228,7 +228,7 @@ class Pages:
                 call(self.pager)
             except Exception as e:  # noqa: BLE001 — PageLostError, of an earlier page
                 lost = e
-        self._say(event, code=code)
+        self._log_line(event, code=code)
         self._ledger(line, code, priority)
         if lost is not None:
             self._keep(lost, code)
@@ -261,7 +261,7 @@ class Pages:
 
     def _keep(self, e: Exception, code: str) -> None:
         self._lost = e
-        self._say("page_lost", code=code)
+        self._log_line("page_lost", code=code)
         self._ledger("lost", None, 5)  # core names no page: `code` is the page that heard of an earlier loss
 
     def close(self, timeout_s: float) -> bool:

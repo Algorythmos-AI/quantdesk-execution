@@ -72,7 +72,8 @@ events, and Alpaca may post them the next morning. Two jobs read them: **16:45**
 and **07:00** New York (`deliveries-read`, the previous session's, from the calendar). Each stock delivery is recorded
 in `/data/deliveries.json` under its own id, `dlv-YYYYMMDD-nnnn` (`{id: {symbol, qty, date}}`), and paged
 `OPTION_DELIVERY`. From then on a recorded delivery is a known position (not `UNKNOWN_POSITION`) held by an internal
-trade (engine `execution`).
+trade (engine `execution`). The page rings in the quiet hours, and lots of a delivery that no known stop covers for a
+minute of a session ring too (`NO_KNOWN_STOP`, [quiet-hours.md](quiet-hours.md)).
 
 The gateway **never sells a delivery by itself**. It rests a plain protective stop on it and waits for the owner:
 
