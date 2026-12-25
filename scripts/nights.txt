@@ -1,0 +1,5 @@
+09f3cd7|tests/probe_sf_run.py tests/probe_sf_refused.py|-
+154a745|tests/probe_sf_run.py tests/probe_sf_refused.py|-
+b9d4699|tests/probe_sf_run.py tests/probe_sf_refused.py::test_a_refused_lookup_of_an_order_in_doubt|-
+09f3cd7|tests/probe_sf_run.py tests/probe_sf_fx10.py tests/probe_sf_fx7_down.py tests/probe_sf_oto.py tests/probe_sf_entering.py|-
+09f3cd7|PYTHONHASHSEED=0 SF_LAX=0 SF_LISTS=1 SF_SEEDS=0-1500 tests/probe_sf_run.py tests/probe_sf_random2.py::test_random|-
