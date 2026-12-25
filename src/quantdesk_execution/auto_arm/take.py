@@ -107,7 +107,7 @@ def answer(result: object) -> str:
     if not isinstance(result, tuple) or len(result) != 2:
         return NOT_KNOWN
     status = result[0]
-    if isinstance(status, bool) or not isinstance(status, int):
+    if not isinstance(status, int):  # (a bool is 0 or 1: never a 200, never a 4xx)
         return NOT_KNOWN
     if status == 200:
         return NOTED

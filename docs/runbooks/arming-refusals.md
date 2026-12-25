@@ -69,7 +69,15 @@ An arming whose `actor` is `auto.standing` was issued by the api on the owner's 
 once, in one poll, and never again that New York day: a refusal is final for the night, and a restart never takes
 or restores one. The owner's own arming is judged as before and none of these codes applies to it. The night's
 record is the data folder's `auto-arm-night`; execution reports each take and each refused take to the api
-(`POST /ingest/arm_taken`; `ARM_TAKE_REPORT_FAILED` is paged once if no report got through by 09:59).
+(`POST /ingest/arm_taken`, schema `quantdesk/arm_taken@1`). What the api answers decides what execution holds:
+
+| The api's answer to the report of a take | Execution |
+|---|---|
+| 200 | the take is noted; entries open once the confirmation is valid too |
+| any other 4xx, whatever its codes (`NO_SUCH_ARMING`, `TAKE_REFUSED`, `NOT_TAKEN_BY_DEADLINE`, an invalid document, a key not accepted) | drops the arming in that poll: no disarm row, no disarm report, no `auto-arm-suspended`. Pages `ARM_TAKE_REPORT_REFUSED`; the status and codes are in the log line `auto_arm_take_report_refused`. Never sent again, never taken again that day |
+| a 5xx, a 408, 425 or 429, no answer (unreachable, a timeout after 3 s), anything that cannot be read | pages `ARM_TAKE_REPORT_FAILED` once and sends again every 5 s until 09:59. Meanwhile every entry is refused with `AUTO_TAKE_UNREPORTED`, confirmed or not; at 09:59 the arming is dropped as an unconfirmed one is |
+
+The report of a refused take is sent the same way; nothing is armed then, whatever the answer.
 
 | Code | Meaning | Owner step |
 |---|---|---|
