@@ -12561,7 +12561,8 @@ EOD_JUDGED = "    if _before_close(gw, started):\n        return False\n"
 EOD_TRADES = "    trades, outbox = list(gw.oms.trades.values()), gw.oms.s.ob\n"
 REFUSALS = "(400, 401, 403, 422)"
 WORKING = "    if working is None or t.entry_cid in working:\n        return False\n"
-OURS = "    return working_ids([o for o in open_orders if not _filled_completely(o)]) & outbox.legs.keys()\n"
+OURS = "    return working_ids(left) & legs.keys()\n"
+BOTH_KNOW = "min(o.filled_qty, leg.filled_qty)"  # the broker and our own leg
 # an open order of ours is not flat on its own: taken out where a row is about its trade
 NO_OURS = (OURS, "    return set()\n")
 # nor the second look at the positions
@@ -13428,31 +13429,31 @@ BREAKS += [
     ef(
         "an_open_order_that_is_over_or_not_of_the_journal_s_changes_nothing",
         "any open order at all is not flat",
-        (OURS, OURS.replace(" & outbox.legs.keys()", "")),
+        (OURS, OURS.replace(" & legs.keys()", "")),
         file="reconcile/eod.py",
     ),
     ef(
         "an_order_of_ours_filled_completely_and_still_listed_changes_nothing[calculated]",
         "an order of ours filled completely and still listed is not flat",
-        (OURS, "    return working_ids(open_orders) & outbox.legs.keys()\n"),
+        (OURS, OURS.replace("left", "open_orders")),
         file="reconcile/eod.py",
     ),
     ef(
         "an_order_of_ours_not_known_to_be_filled_completely_is_not_flat[new-q=10,f=9]",
         "an order of ours filled in part has nothing left to fill",
-        ("0 < o.qty <= o.filled_qty", "0 < o.qty and o.filled_qty"),
+        (BOTH_KNOW, "leg.filled_qty"),
         file="reconcile/eod.py",
     ),
     ef(
-        "an_order_of_ours_not_known_to_be_filled_completely_is_not_flat[new-q=x,f=10]",
-        "an order of ours with no quantity to read is filled completely",
-        ("0 < o.qty <= o.filled_qty and Decimal(", "o.qty <= o.filled_qty or Decimal("),
+        "an_order_of_ours_not_known_to_be_filled_completely_is_not_flat[new-q=0,f=10]",
+        "an order of ours of quantity zero is filled completely",
+        ("not 0 < o.qty <=", "not o.qty <="),
         file="reconcile/eod.py",
     ),
     ef(
         "an_order_of_ours_not_known_to_be_filled_completely_is_not_flat[new-q=10.5,f=10]",
         "a quantity is cut to a whole number before it is compared",
-        (' and Decimal(str(o.raw.get("qty", o.qty))) == o.qty', ""),
+        ('return Decimal(str(o.raw.get("qty", o.qty))) == o.qty', "return True"),
         file="reconcile/eod.py",
     ),
     ef(
@@ -13460,7 +13461,42 @@ BREAKS += [
         "an absent entry is let go when the list says it is filled",
         (
             "for o in open_orders if not statuses.is_terminal(o.status)",
-            "for o in open_orders if not statuses.is_terminal(o.status) and not _filled_completely(o)",
+            "for o in open_orders if not statuses.is_terminal(o.status) and not 0 < o.qty <= o.filled_qty",
+        ),
+        file="reconcile/eod.py",
+    ),
+    ef(
+        "the_journal_knows_every_fill_of_an_ordinary_night[sold_by_our_own_sell]",
+        "an ordinary night whose orders are still listed is not flat",
+        (OURS, OURS.replace("left", "open_orders")),
+        file="reconcile/eod.py",
+    ),
+    *(
+        ef(
+            test,
+            f"the broker's word alone says that a full fill is known{of}",
+            (BOTH_KNOW, "o.filled_qty"),
+            file="reconcile/eod.py",
+        )
+        for test, of in (
+            ("a_full_fill_our_own_leg_does_not_know_is_not_flat[duplicate-new]", ""),
+            ("a_full_fill_our_own_leg_does_not_know_is_not_flat[unknown-calculated]", ", with a leg never answered"),
+            (
+                "with_the_trade_file_gone_the_leg_says_whether_the_fill_is_known[False]",
+                ", with the trade file gone",
+            ),
+            (
+                "an_aborted_entry_filled_between_the_two_reads_and_still_listed_is_not_flat[there]",
+                ", between the two reads",
+            ),
+        )
+    ),
+    ef(
+        "a_full_fill_our_own_leg_does_not_know_is_not_flat[in-part-new]",
+        "a leg that knows a part of a full fill knows it",
+        (
+            f"if leg is None or not 0 < o.qty <= {BOTH_KNOW}:",
+            "if not (leg and leg.filled_qty and o.qty <= o.filled_qty):",
         ),
         file="reconcile/eod.py",
     ),

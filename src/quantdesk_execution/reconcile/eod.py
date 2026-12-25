@@ -33,7 +33,7 @@ from quantdesk_execution.broker import statuses
 from quantdesk_execution.oms.trades import Trade
 from quantdesk_execution.outbox.machine import S
 from quantdesk_execution.outbox.resolver import LATE_WATCH
-from quantdesk_execution.outbox.store import Outbox
+from quantdesk_execution.outbox.store import Leg, Outbox
 from quantdesk_execution.risk.latches import durable_write
 from quantdesk_execution.types import BrokerOrder, Fill
 
@@ -127,13 +127,19 @@ def working_ids(open_orders: list[BrokerOrder]) -> set[str]:
 def open_of_ours(outbox: Outbox, open_orders: list[BrokerOrder]) -> set[str]:
     """The client ids among the broker's open orders that the journal holds, whatever it says of them: the leg can
     have been refused, its trade aborted or closed, or the trade's file be gone. The broker says the order is there.
-    But not one it says is filled completely: the list is behind, and nothing of it is left to fill."""
-    return working_ids([o for o in open_orders if not _filled_completely(o)]) & outbox.legs.keys()
+    But not one filled completely that our own leg knows as filled too: the list is behind, and nothing is left to
+    fill. A full fill the leg does not know (refused, unknown, filled in part) is news: the order counts."""
+    legs = outbox.legs
+    left = [o for o in open_orders if not _filled_and_known(o, legs.get(o.client_order_id))]
+    return working_ids(left) & legs.keys()
 
 
-def _filled_completely(o: BrokerOrder) -> bool:
-    """False too for a quantity that is missing, zero or not whole (`qty` is cut to a whole number, `raw` is not)."""
-    return 0 < o.qty <= o.filled_qty and Decimal(str(o.raw.get("qty", o.qty))) == o.qty
+def _filled_and_known(o: BrokerOrder, leg: Leg | None) -> bool:
+    """Filled completely by the broker's word and by our leg's. False too for a quantity that is missing, zero or not
+    whole (`qty` is cut to a whole number, `raw` is not)."""
+    if leg is None or not 0 < o.qty <= min(o.filled_qty, leg.filled_qty):
+        return False
+    return Decimal(str(o.raw.get("qty", o.qty))) == o.qty
 
 
 def _never_arrived(t: Trade, outbox: Outbox, held: set[str] | None, working: set[str] | None, now: dt.datetime) -> bool:

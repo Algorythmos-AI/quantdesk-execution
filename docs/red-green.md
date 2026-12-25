@@ -1621,9 +1621,15 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | EODF | `test_eodflat_an_open_order_that_is_over_or_not_of_the_journal_s_changes_nothing` | any open order at all is not flat (`reconcile/eod.py`) | yes | yes |
 | EODF | `test_eodflat_an_order_of_ours_filled_completely_and_still_listed_changes_nothing[calculated]` | an order of ours filled completely and still listed is not flat (`reconcile/eod.py`) | yes | yes |
 | EODF | `test_eodflat_an_order_of_ours_not_known_to_be_filled_completely_is_not_flat[new-q=10,f=9]` | an order of ours filled in part has nothing left to fill (`reconcile/eod.py`) | yes | yes |
-| EODF | `test_eodflat_an_order_of_ours_not_known_to_be_filled_completely_is_not_flat[new-q=x,f=10]` | an order of ours with no quantity to read is filled completely (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_an_order_of_ours_not_known_to_be_filled_completely_is_not_flat[new-q=0,f=10]` | an order of ours of quantity zero is filled completely (`reconcile/eod.py`) | yes | yes |
 | EODF | `test_eodflat_an_order_of_ours_not_known_to_be_filled_completely_is_not_flat[new-q=10.5,f=10]` | a quantity is cut to a whole number before it is compared (`reconcile/eod.py`) | yes | yes |
 | EODF | `test_eodflat_an_entry_filled_completely_does_not_hide_what_is_open[absent]` | an absent entry is let go when the list says it is filled (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_the_journal_knows_every_fill_of_an_ordinary_night[sold_by_our_own_sell]` | an ordinary night whose orders are still listed is not flat (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_a_full_fill_our_own_leg_does_not_know_is_not_flat[duplicate-new]` | the broker's word alone says that a full fill is known (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_a_full_fill_our_own_leg_does_not_know_is_not_flat[unknown-calculated]` | the broker's word alone says that a full fill is known, with a leg never answered (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_with_the_trade_file_gone_the_leg_says_whether_the_fill_is_known[False]` | the broker's word alone says that a full fill is known, with the trade file gone (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_an_aborted_entry_filled_between_the_two_reads_and_still_listed_is_not_flat[there]` | the broker's word alone says that a full fill is known, between the two reads (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_a_full_fill_our_own_leg_does_not_know_is_not_flat[in-part-new]` | a leg that knows a part of a full fill knows it (`reconcile/eod.py`) | yes | yes |
 | EODF | `test_eodflat_an_absent_entry_filled_between_the_two_reads_is_not_flat[refused]` | an absent entry is let go without a second look at the positions (`jobs.py`) | yes | yes |
 | EODF | `test_eodflat_an_absent_entry_is_open_when_the_second_look_at_the_positions_cannot_be_read[_bad_row]` | a second look that was not whole lets the entry go (`jobs.py`) | yes | yes |
 | EODF | `test_eodflat_whatever_the_second_look_shows_held_is_not_flat` | the second look counts only the entry's own contract (`jobs.py`) | yes | yes |

@@ -121,10 +121,13 @@ something held, or that read failed or not whole (paged as `EOD_POSITIONS_UNREAD
 
 **An order of ours still open at the broker** is `EOD_NOT_FLAT` whatever we hold of it: every open order that may
 still fill and whose client order id is in the journal counts, its leg refused, its trade aborted or closed, or the
-trade's file gone. One the list still shows but that is filled completely does not: nothing of it is left to fill.
-Filled in part, or with a quantity that is missing, zero or not a whole number, it counts. An entry answered
-`client_order_id must be unique` and not found when it was looked for is one: its leg is refused and its trade
-aborted, and its order can be working all the same.
+trade's file gone. One the list still shows but that is filled completely does not, when our own leg in the journal
+knows that whole fill too: nothing of it is left to fill. A full fill the leg does not know (refused, never answered,
+filled in part) is news, and counts: what it bought may not be in the positions, or in the fills, yet. On an ordinary
+night the leg always knows: a trade counts its shares by its legs' fills, so the entry and the sells of a closed one
+are in the journal. Filled in part, or with a quantity that is missing, zero or not a whole number, it counts. An
+entry answered `client_order_id must be unique` and not found when it was looked for is one: its leg is refused and
+its trade aborted, and its order can be working all the same.
 
 A fill of such an entry that shows up is a mismatch like any other.
 
