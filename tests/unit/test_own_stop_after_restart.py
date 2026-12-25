@@ -20,6 +20,7 @@ holds the lots of a working sell back and one that does not, with and without ot
 from __future__ import annotations
 
 import itertools
+import json
 import os
 from collections.abc import Callable
 from pathlib import Path
@@ -46,7 +47,9 @@ class World:
     write to the broker; and what the trade's own orders did there."""
 
     def __init__(self, tmp: Path, mp: pytest.MonkeyPatch, *, lax: bool = False, others: int = 0) -> None:
-        self.full: set[str] = set()  # of "file", "journal"
+        self.full: set[str] = set()  # of "file", "journal": what the disk takes nothing of now
+        self.fills_up = {"file", "journal"}  # and from the moment `trouble` says so
+        self.counting = True
         self.steps, self.dies_at = 0, 0
         self.others = others
         self.wrong: list[str] = []
@@ -78,9 +81,9 @@ class World:
             self.step()
             return o
 
-        def cancels(broker_id: str, *, protective: bool = True) -> None:
+        def cancels(broker_order_id: str, *, protective: bool = True) -> None:
             self.step()
-            cancel(broker_id, protective=protective)
+            cancel(broker_order_id, protective=protective)
             self.step()
 
         mp.setattr(TradeStore, "save", saves)
@@ -89,8 +92,12 @@ class World:
         self.r.b.cancel = cancels  # type: ignore[method-assign]
         self.r.clock.on_sleep.append(self.look)
 
+    def trouble(self) -> None:
+        """The disk is full from here on (or part of it, or nothing of it), and the steps are counted from here."""
+        self.full, self.counting, self.steps = set(self.fills_up), True, 0
+
     def step(self) -> None:
-        self.steps += 1
+        self.steps += self.counting
         if self.steps == self.dies_at:
             raise ProcessDied
 
@@ -154,19 +161,19 @@ def part_sold(w: World) -> Trade:
     """Ten lots; the disk is full from here on; the entry's own stop sells three of them."""
     w.r.arm()
     _, t = w.r.entered()
-    w.full = {"file", "journal"}
+    w.trouble()
     w.r.b.fill(w.r.b.resting_stops(SYM)[0].id, "18.99", qty=FILLED)
     w.polls(1)
     return t
 
 
-def still_entering(w: World, *, journal_too: bool = True) -> None:
+def still_entering(w: World) -> None:
     """The entry is sent; the disk is full from here on; it fills and its own stop is live: the file says `entering`."""
     w.r.arm()
     w.r.quotes.set(SYM, "19.99", "20.01")
     doc = w.r.intent(qty=LOTS)
     assert w.r.submit(doc).status == "accepted"
-    w.full = {"file", "journal"} if journal_too else {"file"}
+    w.trouble()
     w.r.b.fill(w.r.trade(doc).entry_cid, "20.00")
     w.polls(2)
 
@@ -182,7 +189,8 @@ def test_fx2_a_raised_stop_stays_the_trade_s_when_the_file_is_still_at_entering(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, lax: bool, journal_too: bool
 ) -> None:
     w = World(tmp_path, monkeypatch, lax=lax, others=LOTS)
-    still_entering(w, journal_too=journal_too)
+    w.fills_up = {"file", "journal"} if journal_too else {"file"}
+    still_entering(w)
     assert w.raises_the_stop().status == "accepted"
     (raised,) = w.r.b.resting_stops(SYM)
     t = w.restart()
@@ -251,3 +259,212 @@ def test_fx2_a_part_filled_entry_keeps_the_stop_that_rests_for_it(
         t.state == "open" and t.held == 4 and t.stop_broker_id == stop.id and [x.id for x in w.resting()] == [stop.id]
     )
     assert w.wrong == []
+
+
+# ---- FX-1: what the entry's own stop filled is booked before anything is sized ---------------------------------------
+def _own(w: World) -> Rec:
+    return next(o for o in w.orders() if o.parent)
+
+
+def _own_stop_unanswered(w: World) -> Callable[[], None]:
+    """The broker does not answer for the entry nor for the stop made with it, until the returned function is called.
+    Everything else answers."""
+    real, ids = w.r.b.get, {_own(w).id, _own(w).parent}
+
+    def get(broker_id: str, *, priority: bool = False) -> Any:
+        if broker_id in ids:
+            raise TransportError("ReadTimeout")
+        return real(broker_id, priority=priority)
+
+    w.r.b.get = get  # type: ignore[method-assign,assignment]
+
+    def answers() -> None:
+        w.r.b.get = real  # type: ignore[method-assign]
+
+    return answers
+
+
+def _rest_goes(w: World, how: str) -> None:
+    """What takes the place of the entry's own stop: a raised stop, or a sell of the seven lots left."""
+    res = w.raises_the_stop() if how == "raise" else w.exits(LOTS - FILLED)
+    assert res.status == "accepted"
+    assert _own(w).filled == FILLED and _own(w).status == "canceled"
+
+
+@STRICT_AND_LAX
+@OTHER_LOTS
+@pytest.mark.parametrize("entering", [False, True], ids=["open", "entering"])
+@pytest.mark.parametrize("how", ["raise", "exit"])
+def test_fx1_lots_the_entry_s_own_stop_sold_are_not_sold_again_after_a_restart(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, how: str, entering: bool, others: int, lax: bool
+) -> None:
+    w = World(tmp_path, monkeypatch, lax=lax, others=others)
+    if entering:
+        still_entering(w)
+        w.r.b.fill(_own(w).id, "18.99", qty=FILLED)
+        w.polls(1)
+    else:
+        part_sold(w)
+    _rest_goes(w, how)
+    t = w.restart()
+    assert t.state == ("entering" if entering else "open") and t.sells == {}
+    w.polls(1)
+    assert t.sells[_own(w).id] == [str(FILLED), "18.99"] and t.held == LOTS - FILLED
+    w.polls(3)
+    assert sum(o.qty - o.filled for o in w.resting()) == LOTS - FILLED
+    w.market_takes_every_sell()
+    w.r.kill(3)
+    w.polls(20)
+    assert t.state == "closed" and w.sold() == w.bought() == LOTS and w.wrong == []
+
+
+@OTHER_LOTS
+def test_fx1_an_exit_asked_before_the_first_poll_sells_what_is_left(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, others: int
+) -> None:
+    w = World(tmp_path, monkeypatch, others=others)
+    part_sold(w)
+    _rest_goes(w, "raise")
+    t = w.restart()
+    w.market_takes_every_sell()
+    assert w.r.lease.acquire() and w.r.gw.last_view is None  # held, and no poll yet
+    assert w.exits(LOTS).status == "accepted"
+    w.polls(3)
+    assert t.state == "closed" and w.sold() == LOTS and w.wrong == []
+
+
+@OTHER_LOTS
+def test_fx1_while_the_broker_does_not_answer_for_it_the_trade_is_held_and_its_stop_stays(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, others: int
+) -> None:
+    w = World(tmp_path, monkeypatch, others=others)
+    part_sold(w)
+    _rest_goes(w, "raise")
+    (raised,) = w.resting()
+    t = w.restart()
+    answers, placed = _own_stop_unanswered(w), len(w.r.b.placed)
+    w.exits(LOTS)
+    w.r.kill(3)
+    w.polls(30)
+    assert [x.id for x in w.resting()] == [raised.id] and len(w.r.b.placed) == placed and w.sold() == FILLED
+    assert w.r.pages.count(UNREAD) == 1 and t.trade_id in w.r.oms.unread
+    answers()
+    w.market_takes_every_sell()
+    w.polls(10)
+    assert t.state == "closed" and w.sold() == LOTS and w.wrong == [] and not w.r.oms.unread
+
+
+def test_fx1_it_is_booked_by_value_and_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    w = World(tmp_path, monkeypatch)
+    part_sold(w)
+    _rest_goes(w, "raise")
+    for _ in range(3):
+        t = w.restart()
+        w.polls(3)
+        assert t.sells == {_own(w).id: [str(FILLED), "18.99"]} and t.held == LOTS - FILLED
+    text = (w.r.data / "journal" / "execution.jsonl").read_text(encoding="utf-8")
+    rows = [x for x in map(json.loads, text.splitlines()) if x.get("broker_order_id") == _own(w).id]
+    rows = [x for x in rows if "fill" in x["event"]]
+    assert [(x["event"], x["qty_filled"]) for x in rows] == [("partial_fill", FILLED)]
+
+
+def test_fx1_a_healthy_restart_asks_for_it_only_when_a_later_stop_took_its_place(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    w = World(tmp_path, monkeypatch)
+    w.r.arm()
+    w.r.entered()
+
+    def reads_of_a_restart() -> int:
+        w.restart()
+        before = w.r.b.calls.get("get", 0)
+        w.polls(10)
+        return w.r.b.calls.get("get", 0) - before
+
+    orders = len(w.r.b.orders)
+    assert reads_of_a_restart() == 0 and len(w.r.b.orders) == orders  # it is in the open orders that are read anyway
+    assert w.raises_the_stop().status == "accepted"
+    orders = len(w.r.b.orders)
+    assert reads_of_a_restart() == 1 and len(w.r.b.orders) == orders and UNREAD not in w.r.pages
+
+
+def test_fx1_an_option_trade_has_no_such_stop_and_nothing_is_asked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    w = World(tmp_path, monkeypatch)
+    r = w.r
+    r.arm()
+    r.quotes.set(OCC, "1.99", "2.01")
+    doc = r.intent(engine="options_clone", option=True, qty=2, limit=2.0, stop=1.5)
+    assert r.submit(doc).status == "accepted"
+    r.b.fill(r.trade(doc).entry_cid, "2.00")
+    w.polls(2)
+    t = w.restart()
+    before = r.b.calls.get("get", 0)
+    w.polls(5)
+    assert r.b.calls.get("get", 0) == before and t.state == "open" and t.held == t.qty and not r.oms.unread
+
+
+# ---- the process ends at every write and every call ----------------------------------------------------------------------
+def _story(w: World, story: str) -> None:
+    """What happens to the trade. The process can end at every step from the first trouble on."""
+    if story == "part_sold_then_raise":
+        part_sold(w)
+        w.raises_the_stop()
+    elif story == "part_sold_then_exit":
+        part_sold(w)
+        w.exits(LOTS - FILLED)
+    else:
+        still_entering(w)
+        w.raises_the_stop()
+        w.polls(2)
+        w.r.b.fill(w.resting()[0].id, "19.49", qty=2)
+        w.polls(1)
+        w.raises_the_stop(19.6)
+    w.polls(2)
+
+
+STORIES = ["part_sold_then_raise", "part_sold_then_exit", "entering_then_raises"]
+
+
+@STRICT_AND_LAX
+@pytest.mark.parametrize(
+    ("full", "others"),
+    [({"file", "journal"}, 0), ({"file", "journal"}, LOTS), ({"file"}, LOTS), (set(), LOTS)],
+    ids=["both_full-no_other_lots", "both_full-other_lots", "file_full-other_lots", "healthy-other_lots"],
+)
+@pytest.mark.parametrize("story", STORIES)
+def test_fx_a_process_that_ends_at_any_step_sells_no_lot_twice_and_leaves_none_behind(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, story: str, full: set[str], others: int, lax: bool
+) -> None:
+    """After each crash the disk has room and a new process starts. Then the price falls through every stop that rests
+    (every other time), and kill 3 closes what is left: ten bought, ten sold, whatever the step, and never more on sale
+    than is held."""
+    bad: list[tuple[int, str]] = []
+    for at in itertools.count(1):
+        with pytest.MonkeyPatch.context() as mp:
+            w = World(tmp_path / str(at), mp, lax=lax, others=others)
+            w.fills_up, w.counting, w.dies_at = full, False, at
+            died = False
+            try:
+                _story(w, story)
+            except ProcessDied:
+                died = True
+            t = w.restart()
+            w.polls(4)
+            on_sale = sum(o.qty - o.filled for o in w.resting())
+            if t.held != w.bought() - w.sold() or on_sale != t.held:
+                bad.append((at, f"held {t.held} of {w.bought() - w.sold()}, on sale {on_sale}"))
+            if at % 2:
+                for o in w.resting():
+                    w.r.b.fill(o.id, "18.00")
+            w.market_takes_every_sell()
+            w.r.kill(3)
+            for _ in range(12):
+                if t.state != "closed":
+                    w.polls(1)
+            if (t.state, w.bought(), w.sold(), w.wrong) != ("closed", LOTS, LOTS, []):
+                bad.append((at, f"{t.state}, bought {w.bought()}, sold {w.sold()}, {w.wrong[:2]}"))
+        if not died:
+            break
+    assert at > 10 and bad == []
