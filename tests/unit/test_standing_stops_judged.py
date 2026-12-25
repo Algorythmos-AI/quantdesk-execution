@@ -68,6 +68,7 @@ def test_s3_the_closer_goes_on_with_a_late_trade_left_exiting(tmp_path: Path, re
     r.fill_sells_when_sleeping(OCC)
     run(r, 5)  # the poll that sees the sell ended puts the stop back first
     assert any(n[1:2] == ["PROTECTED"] for n in t.notes[noted:])
+    assert [x.qty for x in r.b.resting_stops(OCC)] == [2]
     run(r, GIVE_UP_EVERY.total_seconds() + 15)
     assert t.state == "closed" and r.b.held_qty(OCC) == 0
     assert len(sells(r, OCC)) == 2 and most[0] == 1
