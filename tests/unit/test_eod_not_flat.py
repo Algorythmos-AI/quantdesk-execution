@@ -1,0 +1,397 @@
+"""EODF: a session that does not end flat is not OK at the end-of-day reconcile.
+
+The 16:45 run compared the journal's fills with the broker's and nothing else, so a night that ended still holding a
+contract, or with one of the gateway's own trades still active, was written `OK` whenever the fills agreed. `OK` is
+read as "the night closed clean": the next arming is allowed and the night is scored clean.
+
+Here, with the fills agreeing every time:
+
+- a position the broker still holds, or a trade of the gateway's still active, is `EOD_NOT_FLAT`: paged once, the
+  next arming refused by the block a fill mismatch writes, and the exit code a mismatch returns;
+- a positions read that fails is a failed run with its own code and page, never `OK`;
+- a fill mismatch keeps its code, its page and its block, whatever is held;
+- a flat night stays `OK`;
+- the day's result for the week latch, the cash flows, the option events, the deliveries and the orphan count are
+  still done in every case.
+
+The run is made as the host makes it: a job process on the same disk as the serving gateway."""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+import pytest
+from quantdesk_core.clock import ET
+
+from doubles.rig import Rig
+from quantdesk_execution import jobs, runtime
+from quantdesk_execution.broker.base import BrokerError, TransportError
+from quantdesk_execution.oms.trades import Trade
+from quantdesk_execution.reconcile import deliveries, eod
+from quantdesk_execution.types import AssetClass, BrokerOrder, OrderRequest, Position
+
+SESSION = dt.datetime(2026, 12, 22, 10, 30, tzinfo=ET)  # a Tuesday, a full session
+DAY = "2026-12-22"
+NEXT_SESSION = dt.datetime(2026, 12, 23, 10, 0, tzinfo=ET)
+CONTRACT = "ABC261231C00020000"  # an option on the rig's own symbol that outlives the session
+NOT_FLAT = "EOD_NOT_FLAT"
+UNREADABLE = "EOD_POSITIONS_UNREADABLE"
+D = Decimal
+
+
+# ---- helpers -----------------------------------------------------------------------------------------------------
+def armed(tmp_path: Path) -> Rig:
+    r = Rig(tmp_path, now=SESSION)
+    r.arm()
+    return r
+
+
+def round_trip(r: Rig) -> Trade:
+    """A stock trade opened and stopped out: two fills, booked on both sides, nothing held, nothing active."""
+    _, t = r.entered()
+    r.b.fill(t.stop_broker_id, "19.00")
+    r.gw.poll()
+    assert t.state == "closed" and r.b.positions() == [] and r.oms.active() == []
+    return t
+
+
+def option_entered(r: Rig) -> Trade:
+    """One option contract bought through the gateway: held at the broker, its trade open."""
+    r.quotes.set(CONTRACT, "1.95", "2.05")
+    doc = r.intent(engine="options_clone", option=True, occ=CONTRACT, qty=1, limit=2.0, stop=1.5, max_loss=300)
+    res = r.submit(doc)
+    assert res.status == "accepted", res.codes
+    t = r.trade(doc)
+    r.b.fill(t.entry_cid, "2.00")
+    r.gw.poll()
+    assert t.state == "open" and r.b.held_qty(CONTRACT) == 1
+    return t
+
+
+def hold_a_contract(r: Rig) -> None:
+    """The broker still holds one option contract that no trade of the gateway's accounts for."""
+    r.b.pos[CONTRACT] = [1, D("2.00"), AssetClass.OPTION]
+
+
+def run(r: Rig) -> int:
+    """16:45 New York, a job process on the same disk (`docker compose run --rm job eod-reconcile`)."""
+    r.clock.t = r.clock.t.replace(hour=16, minute=45)
+    r.build(job=True)
+    return jobs.eod_reconcile(r.gw, r.b, r.data)
+
+
+def result(r: Rig) -> dict[str, Any]:
+    out: dict[str, Any] = json.loads((r.data / eod.RESULT_DIR / f"{DAY}.json").read_text())
+    return out
+
+
+def block(r: Rig) -> dict[str, Any] | None:
+    path = r.data / eod.BLOCK_FILE
+    if not path.exists():
+        return None
+    out: dict[str, Any] = json.loads(path.read_text())
+    return out
+
+
+def arm_codes_next_session(r: Rig) -> list[str]:
+    """The serving gateway the next morning: what an arming would be refused for."""
+    r.build()
+    r.clock.t = NEXT_SESSION
+    return r.gw.common_arm_codes(r.b.account(), calendar_covered=True)
+
+
+def no_positions_read(r: Rig, err: Exception) -> None:
+    def down() -> list[Position]:
+        raise err
+
+    r.b.positions = down  # type: ignore[method-assign]
+
+
+# ---- not flat is not OK ------------------------------------------------------------------------------------------
+def test_eodflat_a_contract_still_held_is_not_ok_though_the_fills_agree(tmp_path: Path) -> None:
+    r = armed(tmp_path)
+    round_trip(r)
+    hold_a_contract(r)
+    assert run(r) == jobs.REFUSED  # the exit code a mismatch returns
+    got = result(r)
+    assert (got["code"], got["compared"], got["mismatches"]) == (NOT_FLAT, 2, 0)
+    assert r.pages.count(NOT_FLAT) == 1 and "RECONCILE_MISMATCH" not in r.pages
+    assert block(r) == {"date": DAY, "mismatches": 0, "code": NOT_FLAT}
+    assert "RECONCILE_BLOCK" in arm_codes_next_session(r)
+
+
+def test_eodflat_a_trade_still_active_is_not_ok_though_the_broker_is_flat(tmp_path: Path) -> None:
+    r = armed(tmp_path)
+    round_trip(r)
+    _, t = r.entered(fill=False, reason="SECOND")  # its entry never filled and was never brought to an end
+    assert t.state == "entering" and r.b.positions() == []
+    assert run(r) == jobs.REFUSED
+    got = result(r)
+    assert (got["code"], got["compared"], got["mismatches"]) == (NOT_FLAT, 2, 0)
+    assert r.pages.count(NOT_FLAT) == 1 and "RECONCILE_MISMATCH" not in r.pages
+    assert block(r) == {"date": DAY, "mismatches": 0, "code": NOT_FLAT}
+    assert "RECONCILE_BLOCK" in arm_codes_next_session(r)
+
+
+def test_eodflat_a_contract_held_and_its_trade_active_is_not_ok_and_paged_once(tmp_path: Path) -> None:
+    r = armed(tmp_path)
+    option_entered(r)
+    assert run(r) == jobs.REFUSED
+    got = result(r)
+    assert (got["code"], got["compared"], got["mismatches"]) == (NOT_FLAT, 1, 0)
+    assert r.pages.count(NOT_FLAT) == 1  # one page for the night, not one for each reason
+    assert block(r) == {"date": DAY, "mismatches": 0, "code": NOT_FLAT}
+    assert "RECONCILE_BLOCK" in arm_codes_next_session(r)
+
+
+def test_eodflat_the_page_is_urgent_like_a_mismatch_s(tmp_path: Path) -> None:
+    assert runtime.page_priority(NOT_FLAT) == runtime.page_priority("RECONCILE_MISMATCH") == 5
+    assert runtime.page_priority(UNREADABLE) == runtime.page_priority("EOD_RECONCILE_BROKER_UNREADABLE") == 5
+    r = armed(tmp_path)
+    hold_a_contract(r)
+    run(r)
+    assert NOT_FLAT in r.pages
+
+
+# ---- the two faulted nights that found it ------------------------------------------------------------------------
+class ProcessDied(BaseException):
+    """The process ends here: nothing in the gateway may catch it."""
+
+
+def exit_intent(r: Rig) -> dict[str, Any]:
+    return r.intent(
+        "exit", engine="options_clone", option=True, occ=CONTRACT, qty=1, limit=1.9, stop=None, reason="OUT"
+    )
+
+
+def test_eodflat_holding_a_sell_the_broker_took_before_a_restart_and_never_filled(tmp_path: Path) -> None:
+    """HOLDING. The process ended just after the broker took the exit's sell; a new one took over; the sell never
+    filled. At 16:45 the broker still holds the contract and the fills agree: it was written OK."""
+    r = armed(tmp_path)
+    t = option_entered(r)
+    place = r.b.place
+
+    def dies(req: OrderRequest) -> BrokerOrder:
+        o = place(req)
+        if req.side == "sell" and req.type == "limit":
+            r.b.place = place  # type: ignore[method-assign]
+            raise ProcessDied
+        return o
+
+    r.b.place = dies  # type: ignore[method-assign]
+    with pytest.raises(ProcessDied):
+        r.submit(exit_intent(r))
+    assert [x.type for x in r.b.working(CONTRACT)] == ["limit"]  # the broker took it
+    r.holder = "execution.serve.2"
+    r.restart()
+    for _ in range(3):
+        r.clock.sleep(5)
+        r.beat()
+        r.gw.poll()
+    assert r.b.held_qty(CONTRACT) == 1 and r.oms.trades[t.trade_id].active
+    assert run(r) == jobs.REFUSED
+    got = result(r)
+    assert (got["code"], got["compared"], got["mismatches"]) == (NOT_FLAT, 1, 0)  # the fills agree
+    assert r.pages.count(NOT_FLAT) == 1 and block(r) == {"date": DAY, "mismatches": 0, "code": NOT_FLAT}
+
+
+def test_eodflat_unbooked_a_sell_that_filled_and_was_never_booked_to_its_trade(tmp_path: Path) -> None:
+    """UNBOOKED. The process ended just after the broker took the exit's sell, and the sell filled. The new process
+    found the order by lookup, so the fill is in the journal (the outbox's leg) and the fills agree; but the trade's
+    file never named that leg, so the fill was never booked to the trade. At 16:45 the broker is flat and the trade
+    is still active: it was written OK. The end state is put together here as that night left it."""
+    r = armed(tmp_path)
+    t = option_entered(r)
+    r.fill_sells_when_sleeping(CONTRACT)
+    assert r.submit(exit_intent(r)).status == "accepted"
+    assert t.state == "closed" and r.b.positions() == []
+    (sell_id,) = t.sells
+    t.sells, t.exit_cids, t.state = {}, [], "exiting"  # what the trade's file held when the first process ended
+    r.oms.store.save(t)
+    assert run(r) == jobs.REFUSED
+    journal = eod.journal_fills(r.outbox, list(r.oms.trades.values()), dt.date(2026, 12, 22))
+    assert journal[sell_id] == 1  # in the journal by its leg, which is why the fills agree
+    assert r.b.positions() == [] and [x.held for x in r.oms.active()] == [1]  # flat at the broker, held in the books
+    got = result(r)
+    assert (got["code"], got["compared"], got["mismatches"]) == (NOT_FLAT, 2, 0)
+    assert r.pages.count(NOT_FLAT) == 1 and block(r) == {"date": DAY, "mismatches": 0, "code": NOT_FLAT}
+
+
+# ---- the flat night ----------------------------------------------------------------------------------------------
+def test_eodflat_a_flat_night_stays_ok_and_blocks_nothing(tmp_path: Path) -> None:
+    r = armed(tmp_path)
+    round_trip(r)
+    assert run(r) == jobs.OK
+    got = result(r)
+    assert (got["code"], got["compared"], got["mismatches"]) == ("OK", 2, 0)
+    assert NOT_FLAT not in r.pages and UNREADABLE not in r.pages and block(r) is None
+    assert "RECONCILE_BLOCK" not in arm_codes_next_session(r)
+    r.arm()
+    assert r.gw.armed()
+
+
+# ---- a positions read that fails ---------------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "err", [TransportError("down"), BrokerError("refused"), ValueError("a row that does not parse")]
+)
+def test_eodflat_a_positions_read_that_fails_is_a_failed_run_never_ok(tmp_path: Path, err: Exception) -> None:
+    r = armed(tmp_path)
+    round_trip(r)
+    no_positions_read(r, err)
+    assert run(r) == jobs.FAILED
+    got = result(r)
+    assert (got["code"], got["compared"], got["mismatches"]) == (UNREADABLE, 2, 0)
+    assert r.pages.count(UNREADABLE) == 1 and NOT_FLAT not in r.pages
+    assert block(r) is None  # as when the fills cannot be read: the run fails and pages, and blocks nothing
+
+
+def test_eodflat_a_trade_still_active_is_not_flat_whether_or_not_the_positions_read(tmp_path: Path) -> None:
+    r = armed(tmp_path)
+    r.entered()  # held, and its trade open
+    no_positions_read(r, TransportError("down"))
+    assert run(r) == jobs.REFUSED  # what is known decides: a trade is active
+    assert result(r)["code"] == NOT_FLAT
+    assert r.pages.count(NOT_FLAT) == 1 and UNREADABLE not in r.pages
+    assert block(r) == {"date": DAY, "mismatches": 0, "code": NOT_FLAT}
+
+
+# ---- never judged by what memory held ----------------------------------------------------------------------------
+def flat_in_memory(tmp_path: Path) -> tuple[Rig, Any]:
+    """The serving gateway's last good view is flat, and since then a contract is in fact held at the broker."""
+    r = armed(tmp_path)
+    round_trip(r)
+    r.gw.poll()
+    assert r.gw.positions == {} and r.gw.open_orders == []
+    hold_a_contract(r)
+    r.clock.t = r.clock.t.replace(hour=16, minute=45)
+    return r, r.gw
+
+
+def _nothing_reads(r: Rig) -> None:
+    r.b.fail_reads = 10**6
+
+
+def _positions_and_orders_do_not_read(r: Rig) -> None:
+    def down() -> list[Any]:
+        raise TransportError("down")
+
+    r.b.positions = r.b.open_orders = down  # type: ignore[method-assign]
+
+
+@pytest.mark.parametrize(
+    ("fault", "code"),
+    [(_nothing_reads, "EOD_RECONCILE_BROKER_UNREADABLE"), (_positions_and_orders_do_not_read, UNREADABLE)],
+    ids=["nothing", "positions"],
+)
+def test_eodflat_a_flat_view_held_in_memory_is_never_a_flat_night(tmp_path: Path, fault: Any, code: str) -> None:
+    """When the broker cannot be read the gateway keeps its last positions and orders and goes on answering from
+    them, stamped now. The end-of-day run is made here by that very gateway: it must not judge by them."""
+    r, serve = flat_in_memory(tmp_path)
+    fault(r)
+    r.beat()
+    serve.poll()
+    assert serve.positions == {} and serve.open_orders == []  # memory still says flat
+    assert jobs.eod_reconcile(serve, r.b, r.data) == jobs.FAILED
+    got = result(r)
+    assert got["code"] == code and r.pages.count(code) == 1
+    assert runtime.page_priority(code) == runtime.page_priority("RECONCILE_MISMATCH")
+    assert NOT_FLAT not in r.pages and block(r) is None
+
+
+def test_eodflat_the_run_reads_the_broker_itself_and_judges_that_read(tmp_path: Path) -> None:
+    r, serve = flat_in_memory(tmp_path)  # no poll since the contract: memory says flat, the broker does not
+    before = dict(r.b.calls)
+    assert jobs.eod_reconcile(serve, r.b, r.data) == jobs.REFUSED
+    assert result(r)["code"] == NOT_FLAT and r.pages.count(NOT_FLAT) == 1
+    assert serve.positions == {}  # never refreshed, and never asked
+    assert {k: r.b.calls[k] - before.get(k, 0) for k in ("positions", "open_orders")} == {
+        "positions": 1,
+        "open_orders": 1,
+    }
+
+
+# ---- a fill mismatch keeps precedence ----------------------------------------------------------------------------
+def test_eodflat_a_fill_mismatch_with_a_position_held_is_still_a_mismatch(tmp_path: Path) -> None:
+    r = armed(tmp_path)
+    r.entered()  # held, and its trade open
+    r.b.fill_log.append(r.b.fill_log[-1].__class__("b-99999", "ABC", "buy", 1, D(20), r.clock(), "x"))
+    assert run(r) == jobs.REFUSED
+    got = result(r)
+    assert (got["code"], got["compared"], got["mismatches"]) == ("RECONCILE_MISMATCH", 2, 1)
+    assert r.pages.count("RECONCILE_MISMATCH") == 1 and NOT_FLAT not in r.pages
+    assert block(r) == {"date": DAY, "mismatches": 1, "code": "RECONCILE_MISMATCH"}
+
+
+@pytest.mark.parametrize("err", [TransportError("down"), BrokerError("refused")])
+def test_eodflat_fills_that_cannot_be_read_stay_their_own_failure(tmp_path: Path, err: Exception) -> None:
+    r = armed(tmp_path)
+    r.entered()
+
+    def fills(_d: dt.date) -> list[Any]:
+        raise err
+
+    r.b.fills = fills  # type: ignore[method-assign,assignment]
+    assert run(r) == jobs.FAILED
+    assert result(r)["code"] == "EOD_RECONCILE_BROKER_UNREADABLE"
+    assert "EOD_RECONCILE_BROKER_UNREADABLE" in r.pages and NOT_FLAT not in r.pages and block(r) is None
+
+
+# ---- the block ---------------------------------------------------------------------------------------------------
+def test_eodflat_the_not_flat_block_names_the_date_and_its_own_code_and_no_mismatch(tmp_path: Path) -> None:
+    eod.write_not_flat_block(tmp_path, dt.date(2026, 12, 22))
+    assert json.loads((tmp_path / "reconcile_block.json").read_text()) == {
+        "date": DAY,
+        "mismatches": 0,
+        "code": "EOD_NOT_FLAT",
+    }
+    assert eod.blocked(tmp_path) is True
+
+
+def test_eodflat_a_block_already_there_is_left_as_the_owner_will_find_it(tmp_path: Path) -> None:
+    r = armed(tmp_path)
+    earlier = eod.EodResult(dt.date(2026, 12, 21), ["o1", "o2"])
+    eod.write_block(r.data, earlier)  # the night before's mismatch, not yet looked at
+    hold_a_contract(r)
+    assert run(r) == jobs.REFUSED
+    assert result(r)["code"] == NOT_FLAT and r.pages.count(NOT_FLAT) == 1
+    assert block(r) == {"date": "2026-12-21", "mismatches": 2, "code": "RECONCILE_MISMATCH"}
+
+
+# ---- everything else the run does --------------------------------------------------------------------------------
+def _held(r: Rig) -> None:
+    hold_a_contract(r)
+
+
+def _active(r: Rig) -> None:
+    r.entered(fill=False)
+    r.gw.poll()  # the serving gateway has seen its order resting, as it does within seconds
+
+
+def _unreadable(r: Rig) -> None:
+    no_positions_read(r, TransportError("down"))
+
+
+@pytest.mark.parametrize(
+    ("case", "code", "exit_code"),
+    [(_held, NOT_FLAT, jobs.REFUSED), (_active, NOT_FLAT, jobs.REFUSED), (_unreadable, UNREADABLE, jobs.FAILED)],
+    ids=["held", "active", "unreadable"],
+)
+def test_eodflat_the_rest_of_the_run_is_still_done(tmp_path: Path, case: Any, code: str, exit_code: int) -> None:
+    r = armed(tmp_path)
+    case(r)
+    r.b.equity += D(30)
+    r.b.flows = D(10)  # a deposit is not the day's result
+    r.b.nta = [{"type": "OPEXC", "symbol": CONTRACT, "qty": "-1"}, {"type": "OPTRD", "symbol": "ABC", "qty": "100"}]
+    stranger = BrokerOrder("b-x1", "other-1", "XYZ", "buy", 1, 0, "limit", D(1), None, "day", "new")
+    ours = r.b.open_orders()
+    r.b.open_orders = lambda: [*ours, stranger]  # type: ignore[method-assign]
+    assert run(r) == exit_code
+    got = result(r)
+    assert (got["code"], got["orphans"]) == (code, 1)
+    assert r.gw.latches.closed_days() == {DAY: "20"}  # the day's result for the week latch, less the cash flow
+    (d,) = deliveries.load(r.data).values()
+    assert (d["date"], d["qty"], d["kind"]) == (DAY, 100, "exercise") and "OPTION_DELIVERY" in r.pages
