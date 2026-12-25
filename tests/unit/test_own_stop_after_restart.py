@@ -206,6 +206,38 @@ def test_fx2_a_raised_stop_stays_the_trade_s_when_the_file_is_still_at_entering(
     assert t.state == "closed" and w.sold() == LOTS and w.wrong == []
 
 
+@STRICT_AND_LAX
+@pytest.mark.parametrize("option", [False, True], ids=["stock", "option"])
+def test_fx3_stops_found_for_a_trade_still_at_entering_never_close_it_before_its_entry_is_booked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, lax: bool, option: bool
+) -> None:
+    """Two raises, so the list shows two stops no record has. Until the entry is read the trade holds nothing in its
+    own books: that is not a trade whose lots are all sold."""
+    w = World(tmp_path, monkeypatch, lax=lax)
+    w.fills_up, r = {"file", "journal"}, w.r
+    sym, lots, levels = (OCC, 1, (1.6, 1.7)) if option else (SYM, LOTS, (19.5, 19.6))
+    kw: dict[str, Any] = {"engine": "options_clone", "option": True, "qty": 2} if option else {}
+    if option:
+        r.arm()
+        r.quotes.set(OCC, "1.99", "2.01")
+        doc = r.intent(limit=2.0, stop=1.5, **kw)
+        assert r.submit(doc).status == "accepted"
+        w.trouble()
+        r.b.fill(r.trade(doc).entry_cid, "2.00")
+        w.polls(2)
+    else:
+        still_entering(w)
+    for level in levels:
+        assert r.submit(r.intent("protect", stop=level, reason="TRAIL", **kw)).status == "accepted"
+        w.polls(2)
+    (stop,) = r.b.resting_stops(sym)
+    t = w.restart()
+    assert t.state == "entering"
+    w.polls(5)
+    assert t.state == "open" and t.held == lots == w.bought() and t.stop_broker_id == stop.id
+    assert [x.id for x in w.resting()] == [stop.id] and w.wrong == []
+
+
 def test_fx2_the_entry_s_own_stop_is_the_trade_s_when_nothing_took_its_place(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
