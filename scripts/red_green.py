@@ -4190,8 +4190,8 @@ BREAKS += [
         "outbox/resolver.py",
         "`if leg.state is S.PENDING_UNRESOLVED and waited and leg.lookups >= MIN_LOOKUPS:` -> `... > ...`",
         (
-            ">= window and leg.lookups >= MIN_LOOKUPS:\n",
-            ">= window and leg.lookups > MIN_LOOKUPS:\n",
+            "            and leg.lookups >= MIN_LOOKUPS\n",
+            "            and leg.lookups > MIN_LOOKUPS\n",
         ),
     ),
     b(
@@ -11493,7 +11493,7 @@ BREAKS += [
         f"{TX}::test_guard_t2_a_lost_sell_is_not_settled_before_its_window_has_passed_since_the_send",
         "outbox/resolver.py",
         "a lost sell is settled before its window has passed",
-        (" and tried and self._waited(leg.sent_at, self._asked.get(leg.cid)) >= window", " and tried"),
+        ("            and self._waited(leg.sent_at, self._asked.get(leg.cid)) >= window\n", ""),
     ),
     b(
         "T2",
