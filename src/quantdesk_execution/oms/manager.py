@@ -38,6 +38,7 @@ from quantdesk_execution.oms.sender import Sender
 from quantdesk_execution.oms.trades import Trade, TradeStore
 from quantdesk_execution.outbox.adopt import lost_orders, request_of
 from quantdesk_execution.outbox.machine import S
+from quantdesk_execution.outbox.store import leg_seq
 from quantdesk_execution.protect.orders import collared_sell_price, sell_request, stop_request
 from quantdesk_execution.protect.stocks import stop_leg
 from quantdesk_execution.risk.guard import exit_codes
@@ -164,16 +165,18 @@ class OMS:
 
     def _raised(self, t: Trade) -> None:
         """FF-5: a stop is never lowered, by a restart either. The file can be older than the last raise, so the
-        trade's level is the highest of its stops as they were sent (the journal's, or the broker's own order,
-        `find_lost`) that was not refused, when that is over the file's. An order sits on the tick at or above the
-        level that was asked: the same tick is the same level, and the file's own figure stays. A remembered raise
-        (`stop_deferred`) that this shows was made has ended. Memory only, as `_relink`."""
+        trade's level is that of its newest stop (the journal's, or the broker's own order, `find_lost`) that was not
+        refused, when that is over the file's (after a refused raise the old level went back, `move_stop`). An order
+        sits on the tick at or above the level that was asked: the same tick is the same level, and the file's own
+        figure stays. A remembered raise (`stop_deferred`) that this shows was made has ended. Memory only, as
+        `_relink`."""
         sent = [
-            x.request.stop_price
+            x
             for x in self.s.ob.for_intent(t.trade_id)
-            if x.kind == "protect" and x.request.stop_price is not None and x.state not in (S.REFUSED, S.REJECTED)
+            if x.kind == "protect" and x.state not in (S.REFUSED, S.REJECTED)
         ]
-        level = max(sent, default=None)
+        newest = max(sent, key=lambda x: leg_seq(x.cid), default=None)
+        level = newest.request.stop_price if newest is not None else None
         if level is None or level <= to_tick(t.stop_price, t.asset_class, "up"):
             return
         t.stop_price = level

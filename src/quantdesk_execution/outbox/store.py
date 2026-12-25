@@ -125,6 +125,11 @@ class Leg:
         return self.state in TERMINAL
 
 
+def leg_seq(cid: str) -> int:
+    """The number of a leg among its trade's of its kind, from its own client order id (`<trade>-<kind><n>`)."""
+    return int(cid.rsplit("-", 1)[1][1:])
+
+
 def _cid_parts(cid: str) -> tuple[str, str]:
     m = CLIENT_ORDER_ID_RE.fullmatch(cid)
     if m is None:
@@ -315,7 +320,7 @@ class Outbox:
         """The number after the highest one used, never a count: a leg given back by the broker (`adopt`) can be the
         second of its kind with the first known to nobody, and an id is never used twice."""
         used = [x.cid for x in self.legs.values() if x.intent_id == intent_id and x.kind == kind]
-        return max((int(c.rsplit("-", 1)[1][1:]) for c in used), default=-1) + 1
+        return max((leg_seq(c) for c in used), default=-1) + 1
 
     # ---- restart ---------------------------------------------------------------------------------------------
     def replay(self, records: Iterable[dict[str, Any]]) -> None:
