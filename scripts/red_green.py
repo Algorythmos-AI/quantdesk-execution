@@ -13168,8 +13168,8 @@ BREAKS += [
         "oms/manager.py",
         "the list is read with no trade open",
         (
-            "        if not self.unread:\n            return True\n        self._list_asked",
-            "        if not self.unread:\n            self.s.b.orders_since(self.now())\n            return True\n        self._list_asked",
+            "        if not self.unread:\n            return True\n        self.s.lease.assert_may_reduce()",
+            "        if not self.unread:\n            self.s.b.orders_since(self.now())\n            return True\n        self.s.lease.assert_may_reduce()",
         ),
     ),
     b(
