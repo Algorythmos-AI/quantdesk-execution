@@ -31,7 +31,7 @@ from quantdesk_core.ids import CLIENT_ORDER_ID_RE, client_order_id
 from quantdesk_execution.broker import statuses
 from quantdesk_execution.broker.base import BrokerRejected, TransportError
 from quantdesk_execution.broker.budget import EXIT_CALLS, PARTIAL_CALLS, RESIZE_CALLS, TAIL_CALLS
-from quantdesk_execution.oms.sender import Sender
+from quantdesk_execution.oms.sender import NOT_SENT, Sender
 from quantdesk_execution.oms.trades import Trade, TradeStore
 from quantdesk_execution.outbox.machine import S
 from quantdesk_execution.protect.orders import collared_sell_price, sell_request, stop_request
@@ -482,14 +482,15 @@ class OMS:
                 self._list_tries = 0
             elif since < ENTRY_LIST_S[min(self._list_tries, len(ENTRY_LIST_S)) - 1]:
                 return None
-        self._list_tries, self._list_at = self._list_tries + 1, now
         legs = [x for t in self.active() if (x := self.s.ob.legs.get(t.entry_cid)) is not None and not x.terminal]
         rows: list[BrokerOrder] | None = None
         try:
-            rows = self.s.b.orders_since(min(self.s.resolver.history_from(x) for x in legs))
-            self._list_unread = 0
-        except (TransportError, BrokerRejected):
-            self._list_unread += 1
+            rows = self.s.b.orders_since(min(self.s.resolver.history_from(x) for x in legs), priority=True)
+            self._list_unread, sent = 0, True
+        except (TransportError, BrokerRejected) as e:
+            self._list_unread, sent = self._list_unread + 1, e.args[:1] not in NOT_SENT
+        if sent:  # one that was refused before it was sent is tried again at the next poll
+            self._list_tries, self._list_at = self._list_tries + 1, now
         self._list = (rnd, rows)
         return rows
 

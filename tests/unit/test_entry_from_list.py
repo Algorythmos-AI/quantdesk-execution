@@ -91,11 +91,11 @@ def _reads(r: Rig, error: BrokerError | None = None) -> tuple[list[dt.datetime],
     """The times of the order-list reads; with `error` each of them fails until the second value is called."""
     real, at, bad = r.b.orders_since, [], [error]
 
-    def read(after: dt.datetime) -> Any:
+    def read(after: dt.datetime, **kw: Any) -> Any:
         at.append(r.clock())
         if bad[0] is not None:
             raise bad[0]
-        return real(after)
+        return real(after, **kw)
 
     r.b.orders_since = read  # type: ignore[method-assign]
     return at, lambda: bad.__setitem__(0, None)
@@ -168,8 +168,8 @@ def test_case3_an_order_that_is_not_ours_and_a_position_are_never_taken_for_the_
     r.b.fill(t.entry_cid, "2.00")
     real = r.b.orders_since
 
-    def changed(after: dt.datetime) -> Any:
-        rows = real(after)
+    def changed(after: dt.datetime, **kw: Any) -> Any:
+        rows = real(after, **kw)
         return [
             replace(o, qty=o.qty + 1) if other == "terms" else replace(o, client_order_id="someone-else") for o in rows
         ]
@@ -191,3 +191,32 @@ def test_case3_an_entry_whose_send_was_never_answered_is_found_in_the_list_too(t
     assert r.outbox.legs[t.entry_cid].unresolved
     r.b.fill(t.entry_cid, "2.00")
     assert polls(r, 300, until=lambda: _covered(r)) <= 30 and t.held == 2
+
+
+def test_case3_the_list_is_read_though_the_polls_leave_no_routine_call(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    t = _entry(r)
+    net = RealReads(r)
+    _watch(r, 4)
+    net.dead = lambda kind, key: kind in ("id", "cid")
+    r.b.fill(t.entry_cid, "2.00")
+
+    def the_rest_of_the_service() -> None:  # it leaves the poll its three reads and one lookup
+        while net.budget.used() < 96:
+            net.budget.take()
+
+    r.clock.on_sleep.append(the_rest_of_the_service)
+    seen = _watch(r, 120, until=lambda: _covered(r))
+    assert seen["after"] <= 15 and t.held == 2
+
+
+def test_case3_a_list_read_that_was_never_sent_is_tried_again_at_the_next_poll(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    t = _entry(r)
+    r.b.fail_gets = 10**6
+    r.b.fill(t.entry_cid, "2.00")
+    at, back = _reads(r, TransportError("RATE_BUDGET"))
+    _watch(r, 60, until=lambda: len(at) == 5)
+    assert [round((b - a).total_seconds()) for a, b in itertools.pairwise(at)] == [2, 2, 2, 2]
+    back()
+    assert _watch(r, 60, until=lambda: _covered(r))["after"] <= 4

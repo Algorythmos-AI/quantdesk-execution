@@ -406,11 +406,11 @@ class AlpacaBroker:
             raise TransportError("BAD_POSITIONS")
         return [parse_position(p) for p in raw if isinstance(p, Mapping)]
 
-    def _paged_orders(self, params: dict[str, Any]) -> list[BrokerOrder]:
+    def _paged_orders(self, params: dict[str, Any], pool: Pool = "routine") -> list[BrokerOrder]:
         out: list[BrokerOrder] = []
         q = {**params, "limit": PAGE, "direction": "asc", "nested": "false"}
         for _ in range(MAX_PAGES):
-            raw = self._read("/v2/orders", q)
+            raw = self._read("/v2/orders", q, pool=pool)
             if not isinstance(raw, list):
                 raise TransportError("BAD_ORDERS")
             page = [parse_order(o) for o in raw if isinstance(o, Mapping)]
@@ -424,8 +424,9 @@ class AlpacaBroker:
     def open_orders(self) -> list[BrokerOrder]:
         return self._paged_orders({"status": "open"})
 
-    def orders_since(self, after: dt.datetime) -> list[BrokerOrder]:
-        return self._paged_orders({"status": "all", "after": after.astimezone(dt.UTC).isoformat()})
+    def orders_since(self, after: dt.datetime, *, priority: bool = False) -> list[BrokerOrder]:
+        q = {"status": "all", "after": after.astimezone(dt.UTC).isoformat()}
+        return self._paged_orders(q, "priority" if priority else "routine")
 
     def get_by_client_id(self, client_order_id: str, *, priority: bool = False) -> BrokerOrder | None:
         o = self._read(

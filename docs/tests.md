@@ -621,6 +621,11 @@ trade is open (a disarm, an expiry or an arming withdrawn never removes it then)
 - `test_an_unauthorized_or_dropped_stream_reconnects_with_backoff_and_reports_down` (unit/test_stream.py)
 - `test_stream_updates_resolve_legs_and_a_reconnect_re_reads_every_unresolved_leg` (unit/test_stream.py)
 
+## C3-P and night B, case 3 (lookups of single orders without an answer)
+
+unit/test_order_lookups.py (the pause of one order, whose turn it is) and unit/test_entry_from_list.py (the entry found
+in the order list). `doubles/real_reads.py` puts the real adapter's reads, pauses and call budget in front of the double.
+
 ## Re-review (A, B, C, D5)
 
 The re-review's items, its reviewer-GREEN guards (`G-E*`) and the core re-pin's Pager.check. Tests in

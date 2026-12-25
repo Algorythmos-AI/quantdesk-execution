@@ -103,10 +103,23 @@ and one fresh open-orders read** still show the excess: a positions read lagging
 The OTO leg of an entry still working at the broker (same `group_id` as a live entry leg) is never cancelled as excess:
 its own trade's fills are the truth. Open orders are read before positions in every poll for the same reason.
 
+## An entry no lookup answers for
+
+With the trade stream down and no answer to lookups of single orders, the fill of an option's entry would never be
+known and its lots would have no stop. After two polls in a row without an answer the entry is looked for in the
+broker's order list, by our own order id with the same terms (`ENTRY_FROM_ORDER_LIST`): at most one read a poll for
+every entry, then 5, 10, 20 and 30 s apart (four in any minute at most), counted in the call budget. What the list says
+is booked as a lookup's answer would be, once. A position is never taken for a fill. A list that cannot be read says
+nothing: `NO_STOP_ORDER_UNKNOWN` is paged at its second failed read, there is no stop, and it is asked again.
+A stock's entry is not looked for: its stop is a leg of it and rests at the broker without this gateway.
+
 ## When the broker cannot be read (D5, E8)
 
 Every read to an unreachable or 5xx broker backs off per endpoint, 2 s doubling to 60 s, and each failed attempt
-counts against the budget. An outage longer than 60 s pages `BROKER_UNREACHABLE` once (resolved when reads come back).
+counts against the budget. One order looked up by its broker id has a pause of its own (C3-P): it holds back neither
+the lists nor another order, is no outage while the lists answer, and for a stop or a sell never lasts longer than 2 s.
+In one poll nothing more is looked up by id after the first that got no answer, and orders kept waiting go first in the
+next (`oms/turns.py`). An outage longer than 60 s pages `BROKER_UNREACHABLE` once (resolved when reads come back).
 Entries are refused meanwhile (`BROKER_VIEW_STALE`); exits are accepted while the last view is under 30 s old, and
 refused `BROKER_UNREADABLE` otherwise (a re-post of that exit is run again, docs/engine-api.md); stops already
 resting at the broker protect meanwhile.

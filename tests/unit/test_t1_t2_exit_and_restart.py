@@ -2108,7 +2108,7 @@ def test_v3_1_a_history_that_cannot_be_read_never_settles_a_lost_order(tmp_path:
         looks.append(r.clock())
         raise error
 
-    r.b.orders_since = unread  # type: ignore[method-assign]
+    r.b.orders_since = unread  # type: ignore[method-assign,assignment]
     assert polls(r, 120, until=lambda: "NO_STOP_ORDER_UNKNOWN_T1" in r.pages) <= 60
     polls(r, 120)
     leg = r.outbox.legs[t.exit_cids[-1]]
@@ -2128,7 +2128,7 @@ def test_v3_1_one_failed_look_in_the_history_is_asked_again_and_not_paged(tmp_pa
             raise TransportError("history")
         return real(after)
 
-    r.b.orders_since = once  # type: ignore[method-assign]
+    r.b.orders_since = once  # type: ignore[method-assign,assignment]
     polls(r, 60, until=lambda: looks[0] == 1)
     assert r.outbox.legs[t.exit_cids[-1]].unresolved and r.b.working(OCC) == []
     assert polls(r, 60, until=lambda: len(r.b.resting_stops(OCC)) == 1) <= 20

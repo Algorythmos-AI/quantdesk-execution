@@ -11,7 +11,9 @@ keeps three separate one-minute windows, so no kind of traffic can starve anothe
 Order lookups (`get`, by client id) come in two kinds, and both use the routine window first:
 
     priority   the read-backs of the protective paths themselves (the stop read before its cancel, the confirmation
-               of a cancel, the working sell followed to its end, a stop or sell leg whose send was not answered).
+               of a cancel, the working sell followed to its end, a stop or sell leg whose send was not answered),
+               and the order list read for an entry no lookup answers for, whose lots may have no stop (four a
+               minute at most, oms `ENTRY_LIST_S`: the poll's own reads leave the routine window next to nothing).
                They may take any free protective call but the last SEND_RESERVE: however often a cancel's
                confirmation or a working sell is read back, a protective send (the sell, the stop rested again)
                still has a call.

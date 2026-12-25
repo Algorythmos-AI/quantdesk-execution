@@ -12464,6 +12464,180 @@ BREAKS += [
 ]
 
 
+# C3-P: one order that cannot be looked up; night B, case 3: an entry whose lookups get no answer
+OL, EL = "unit/test_order_lookups.py", "unit/test_entry_from_list.py"
+BREAKS += [
+    b(
+        "C3-P1",
+        f"{OL}::test_c3p1_an_order_that_cannot_be_read_holds_back_neither_the_lists_nor_another_order",
+        "broker/alpaca.py",
+        "one order's failed lookup pauses the order lists",
+        (
+            "        if path.startswith(ONE_ORDER):\n            return path",
+            "        if False:\n            return path",
+        ),
+    ),
+    b(
+        "C3-P1",
+        f"{OL}::test_c3p1_an_order_nobody_asks_about_any_more_leaves_nothing_behind",
+        "broker/alpaca.py",
+        "the pauses of finished orders are kept for good",
+        ("now - at > ORDER_PAUSE_KEPT_S", "False"),
+    ),
+    b(
+        "C3-P2",
+        f"{OL}::test_c3p2_a_stop_s_lookup_waits_two_seconds_at_most_and_an_entry_s_doubles_to_sixty[True-2]",
+        "broker/alpaca.py",
+        "a stop's own lookup waits as long as any other read",
+        ('        if pool == "priority" and ep.startswith(ONE_ORDER):', "        if False:"),
+    ),
+    b(
+        "C3-P2",
+        f"{OL}::test_c3p2_a_landed_cancel_is_read_back_in_the_first_poll_after_the_lookups_return[200]",
+        "broker/alpaca.py",
+        "a stop's landed cancel is read back up to 60 s late",
+        ('        if pool == "priority" and ep.startswith(ONE_ORDER):', "        if False:"),
+    ),
+    b(
+        "C3-P3",
+        f"{OL}::test_c3p3_only_a_list_or_the_account_unread_is_an_outage",
+        "broker/alpaca.py",
+        "one order that cannot be read is an outage",
+        (
+            "        if not ep.startswith(ONE_ORDER):\n            self._down_since.setdefault(ep, now)",
+            "        self._down_since.setdefault(ep, now)\n        if not ep.startswith(ONE_ORDER):\n            pass",
+        ),
+    ),
+    b(
+        "C3-P5",
+        f"{OL}::test_c3p5_an_intent_has_a_lookup_of_its_own_and_a_job_is_never_held_back",
+        "oms/turns.py",
+        "a lookup without an answer does not end the round",
+        ("            self.spent = bool(self._in)", "            self.spent = False"),
+    ),
+    b(
+        "C3-P5",
+        f"{OL}::test_c3p5_a_cancel_whose_lookup_has_to_wait_its_turn_does_not_hold_up_the_poll",
+        "oms/sender.py",
+        "a cancel's confirmation waits in the poll for a turn that does not come",
+        ("if self.turns.spent or e.args[:1] == (WAITS,):", "if self.turns.spent:"),
+    ),
+    b(
+        "C3-P6",
+        f"{OL}::test_c3p6_a_stop_that_can_be_read_is_not_kept_waiting_by_those_that_cannot[1-0.0]",
+        "oms/turns.py",
+        "orders are looked up in the same order in every poll",
+        ("self._due, self._next = self._next, {}", "self._due, self._next = {}, {}"),
+    ),
+    b(
+        "C3-P6",
+        f"{OL}::test_c3p6_an_order_kept_waiting_goes_before_one_that_failed_and_a_stop_before_an_entry",
+        "oms/turns.py",
+        "an entry goes before a stop",
+        ("self._failed.get(broker_id, 0), not protective", "self._failed.get(broker_id, 0), protective"),
+    ),
+    b(
+        "NB-3",
+        f"{EL}::test_case3_an_entry_no_lookup_answers_for_is_found_in_the_order_list_and_has_its_stop[None-0.0]",
+        "oms/manager.py",
+        "an entry no lookup answers for is never found",
+        (
+            "        if not t.option:\n            return False\n        if failed is None:",
+            "        return False\n        if failed is None:",
+        ),
+    ),
+    b(
+        "NB-3",
+        f"{EL}::test_case3_an_entry_no_lookup_answers_for_is_found_in_the_order_list_and_has_its_stop[1-0.0]",
+        "oms/manager.py",
+        "a part fill's cancel is never confirmed from the list",
+        (
+            "            if not ok and not (parent is None and self._entry_from_list(t, leg) and leg.terminal):",
+            "            if not ok:",
+        ),
+    ),
+    b(
+        "NB-3",
+        f"{EL}::test_case3_one_lookup_without_an_answer_reads_no_list",
+        "oms/manager.py",
+        "one failed lookup reads the list",
+        ("        if failed < 2:\n", "        if failed < 1:\n"),
+    ),
+    b(
+        "NB-3",
+        f"{EL}::test_case3_an_order_that_is_not_ours_and_a_position_are_never_taken_for_the_entry[terms]",
+        "oms/sender.py",
+        "an order with our id and other terms is taken for the entry",
+        (
+            "o.client_order_id == leg.cid and leg.request.same_terms(o):\n                self._seen",
+            "o.client_order_id == leg.cid:\n                self._seen",
+        ),
+    ),
+    b(
+        "NB-3",
+        f"{EL}::test_case3_an_order_that_is_not_ours_and_a_position_are_never_taken_for_the_entry[id]",
+        "oms/sender.py",
+        "someone else's order with the same terms is taken for the entry",
+        ("if o.id and o.client_order_id == leg.cid and leg.request", "if o.id and leg.request"),
+    ),
+    b(
+        "NB-3",
+        f"{EL}::test_case3_a_list_that_cannot_be_read_says_nothing_and_pages_and_is_asked_again[error1]",
+        "oms/manager.py",
+        "a list the broker refuses raises",
+        (
+            "        except (TransportError, BrokerRejected) as e:\n            self._list_unread",
+            "        except TransportError as e:\n            self._list_unread",
+        ),
+    ),
+    b(
+        "NB-3",
+        f"{EL}::test_case3_a_list_that_cannot_be_read_says_nothing_and_pages_and_is_asked_again[error0]",
+        "oms/manager.py",
+        "a list that stays unread is not paged",
+        ("        if self._list_unread >= 2 and", "        if False and"),
+    ),
+    b(
+        "NB-3",
+        f"{EL}::test_case3_the_list_is_read_four_times_in_any_minute_at_most",
+        "oms/manager.py",
+        "the list is read at every poll",
+        ("ENTRY_LIST_S = (5.0, 10.0, 20.0, 30.0)", "ENTRY_LIST_S = (0.0, 0.0, 0.0, 0.0)"),
+    ),
+    b(
+        "NB-3",
+        f"{EL}::test_case3_one_read_of_the_list_answers_for_every_entry_in_the_poll",
+        "oms/manager.py",
+        "each entry reads the list for itself",
+        ("            return self._list[1]\n", "            pass\n"),
+    ),
+    b(
+        "NB-3",
+        f"{EL}::test_case3_the_list_is_read_though_the_polls_leave_no_routine_call",
+        "broker/alpaca.py",
+        "the list is read only with a routine call to spare",
+        ('"priority" if priority else "routine")', '"routine")'),
+    ),
+    b(
+        "NB-3",
+        f"{EL}::test_case3_a_list_read_that_was_never_sent_is_tried_again_at_the_next_poll",
+        "oms/manager.py",
+        "a list read that was never sent counts as one",
+        ("        if sent:  #", "        if True:  #"),
+    ),
+    b(
+        "NB-3",
+        f"{EL}::test_case3_an_entry_whose_send_was_never_answered_is_found_in_the_list_too",
+        "oms/manager.py",
+        "an entry whose send was not answered is not looked for in the list",
+        (
+            "        if leg.unresolved and not self._entry_from_list(t, leg, self.s.resolver.unanswered(leg)):",
+            "        if leg.unresolved:",
+        ),
+    ),
+]
+
+
 # T3x: each position of the engine-state answer carries the broker's mark and the time of the read it came from
 T3X = "unit/test_engine_state_carries_mark.py"
 BREAKS += [

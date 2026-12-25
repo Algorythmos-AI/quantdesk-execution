@@ -98,7 +98,7 @@ class Broker(Protocol):
         """Every working order, OTO legs included (flattened, each with its group id). Paged to the end."""
         ...
 
-    def orders_since(self, after: dt.datetime) -> list[BrokerOrder]:
+    def orders_since(self, after: dt.datetime, *, priority: bool = False) -> list[BrokerOrder]:
         """Every order submitted after `after`, any status, oldest first, paged to the end (C1 history search)."""
         ...
 
