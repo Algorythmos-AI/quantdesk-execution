@@ -5,7 +5,7 @@ Rules kept from production, whatever is asked:
   * The trade file is saved before an order is sent and after every change; every send has its own client id.
     An entry is never sent without its file. Past that, a file the disk will not take never stops the work that
     protects or closes the lots (F4, `OMS.save`): the trade goes on from memory, paged, and is written again later.
-  * At most one resting protective sell per trade. Every exit runs: cancel the stop -> CONFIRM the cancel (an error
+  * One resting protective sell per trade, two only after a lost sell of a part. Every exit runs: cancel each stop -> CONFIRM the cancel (an error
     or a 404 is not a confirmation) -> sell only the trade's own lots -> if the sell does not fill in time, cancel,
     confirm, and re-protect. An exit whose stop cancel cannot be confirmed holds the stop back for `exit_hold_s`
     (DEC-0071) so the next ask sells instead of cancelling a fresh stop.
@@ -194,6 +194,7 @@ class OMS:
         self._part_tried: dict[str, dt.datetime] = {}  # trade -> the last try of `_part_stops`
         sender.past_deadline = self.past_deadline
         sender.clock = lambda: self.now().timestamp()
+        sender.answered = lambda cid: self._heard(cid, True)
         sender.stop_owner = self.stop_owner
         sender.ob.on_replayed = self._replayed
 

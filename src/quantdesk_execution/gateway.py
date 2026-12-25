@@ -66,7 +66,7 @@ from quantdesk_execution.disarm_report import DisarmReports
 from quantdesk_execution.kill.controller import Heartbeats, KillController
 from quantdesk_execution.lease.lease import Lease, LeaseError
 from quantdesk_execution.oms.manager import OMS, QuoteSource
-from quantdesk_execution.oms.sender import EntryJournalRefused
+from quantdesk_execution.oms.sender import NOT_SENT, EntryJournalRefused
 from quantdesk_execution.oms.trades import Trade
 from quantdesk_execution.outbox.journal import Journal, JournalError, Tail, order_event, p95
 from quantdesk_execution.outbox.machine import S
@@ -120,6 +120,7 @@ ENTITLEMENT_WINDOW_S = 90.0
 # W6: listed after the serving process's own refusals in `pre_arm_codes`, as they always were (a refused arming is
 # paged again only when its list of codes changes)
 ARM_CODES_LAST: Final = frozenset({"CALENDAR_NOT_COVERED", "LATCHED"})
+CLOSING_RETRY_S = 5.0  # `_closing_view`: until a closing read that failed is tried again
 SNAPSHOT_MAX_AGE_S = 30.0
 QUOTE_AGE_HOLD_S = 120.0  # the SLO quote_age_ms is published for this long after the entry check it describes
 CLOCK_EVERY_S = 30.0
@@ -497,7 +498,8 @@ class Gateway:
         self._clock_failed = False
         self._clock_good_at: float | None = None  # the last good read of the broker clock (monotonic)
         self._closing_at: float | None = None  # `_closing_view`: its last orders and positions (monotonic)
-        self._closing_asked: float | None = None  # when it last asked for them, answered or not
+        self._closing_asked: float | None = None  # when they were last sent, answered or not
+        self._closing_failed = False  # that one got no answer
         self._view_at: float | None = None  # the last good view of the account (monotonic); `last_view` is its date
         # P-CAL 13: the first reading stamped today that found the market shut since the last one that found it
         # open: (day, its stamp, this host's time when it was read, confirmed by a later reading). An open reading
@@ -1512,16 +1514,24 @@ class Gateway:
         """LO-4: no routine call is left for a view, and the last one is too old to act on. With a trade open its
         stop, an exit or a kill must not wait for the minute to pass: the open orders and the positions, and nothing
         else, are read as priority calls. At most once in SNAPSHOT_MAX_AGE_S, so four of the protective calls a minute.
+        One that failed is tried again after CLOSING_RETRY_S while the budget has room for a close, this try and the
+        next; one that was not sent is no try (LO-13).
         It is no view: the account is not read, no entry is taken on it, reconcile and the latches do not run on it,
         and `view_fresh`, the fitness and BROKER_VIEW_STALE say what they say without it."""
-        asked = self._within(self._closing_asked, SNAPSHOT_MAX_AGE_S)  # one that failed is not asked again sooner
+        calls = getattr(self.b, "budget", None)
+        soon = self._closing_failed and calls is not None and calls.room(budget.CLOSE_CALLS + 2 * budget.CLOSING_CALLS)
+        asked = self._within(self._closing_asked, CLOSING_RETRY_S if soon else SNAPSHOT_MAX_AGE_S)
         if asked or self._may_close() or not self.oms.active():
             return
-        self._closing_asked = self.monotonic()
+        before = self._closing_asked, self._closing_failed
+        self._closing_asked, self._closing_failed = self.monotonic(), True
         try:
             open_orders, held = self._timed("closing_reads", self.b.closing_reads)
-        except BrokerError:
+        except BrokerError as e:
+            if e.args[:1] in NOT_SENT:
+                self._closing_asked, self._closing_failed = before
             return
+        self._closing_failed = False
         self.open_orders, self.positions = open_orders, {p.symbol: p for p in held}
         self._positions_at = self.now()
         self.trade_watch.orders(open_orders)  # QP: as in `_view`
@@ -1713,10 +1723,10 @@ class Gateway:
             for t in list(self.oms.active()):
                 try:
                     self.oms.settle_lost(t, account is not None, self.positions, self.open_orders)
+                    if account is None:
+                        self.oms.follow_cancel(t)
                 except Exception as e:  # noqa: BLE001 — one trade's failure (a full disk) never stops the poll
                     self._page_once(getattr(e, "code", "TRADE_SYNC_FAILED"))
-                if account is None:
-                    self.oms.follow_cancel(t)
             self._watch_conditions()
             self.own_flatten.begin()  # with a stale view too: a close that is due and cannot be sent counts
             self.trade_watch.may_sell(lease_ok and (account is not None or self._may_close()))  # QP: CANNOT_CLOSE
@@ -3169,8 +3179,8 @@ class Gateway:
         read gave it, with the time that read came back. It is not the snapshot's `mark_price` (`_mark`: the middle
         of a market-data quote, missing exactly when quotes are) and takes nothing from it.
 
-        `_view` writes `positions` and `_positions_at`, together and only for a view that came back whole (and so does
-        `_closing_view`, for its two reads), so
+        `_view` and `_closing_view` alone write `positions` and `_positions_at`, together and only when every read came
+        back, so
         the price is never stamped with the time of a later, failed read or of this answer. The time is taken when
         the positions read returns, not at the end of the view (`last_view`): the broker clock is read in between
         and may take as long as a read is allowed. Both are null when that read did not show the position, when the

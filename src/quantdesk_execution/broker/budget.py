@@ -12,6 +12,7 @@ Order lookups (`get`, by client id) come in two kinds, and both use the routine 
 
     priority   the read-backs of the protective paths themselves (the stop read before its cancel, the confirmation
                of a cancel, the working sell followed to its end, a stop or sell leg whose send was not answered),
+               the open orders and the positions read for the closes when no routine call is left (`closing_reads`),
                and the order list read for an entry no lookup answers for, whose lots may have no stop (four a
                minute at most, oms `ENTRY_LIST_S`: the poll's own reads leave the routine window next to nothing).
                They may take any free protective call but the last SEND_RESERVE: however often a cancel's
@@ -34,7 +35,7 @@ A held call is room taken out of its window for as long as it is held (the budge
 traffic can use it, however long the broker takes to confirm the cancel. Only that trade's own calls use them
 (`spending`), in the order they are needed: a read or a cancel never takes the call the sell or the stop needs
 and a sell never takes the stop's (HELD_KEEP); a read-back uses the windows first, and the reads of a cancel's
-confirmation use the windows only (`polling`). A held call that is used is counted in its window as a call made
+confirmation use the windows only (`polling`), but for the one held for it (`held_read`). A held call that is used is counted in its window as a call made
 at that moment. The calls stay held across polls until the stop rests again or the trade is closed (`release`:
 what was not used goes back to its window at once). `reserve` holds under the budget's own lock, so it is atomic
 whatever thread asks; `room` followed by `take` is not, and nothing that cancels a stop relies on that pair.
@@ -63,6 +64,7 @@ RELAY_PER_MIN: Final = 40
 # the stop rested again. Five protective calls and three priority lookups.
 EXIT_CALLS: Final = 7  # what must fit before a stop is cancelled: all of the above but the sell's own read-back
 CLOSE_CALLS: Final = 8
+CLOSING_CALLS: Final = 2  # `closing_reads`: the open orders and the positions
 SEND_RESERVE: Final = 2  # protective calls no read-back ever takes: a sell and a stop rested again
 # What a close holds before it asks for its stop's cancel (`RateBudget.reserve`): the fresh position read, the sell,
 # and the stop rested again when the sell is refused. A partial holds three more: the remainder's stop, and that

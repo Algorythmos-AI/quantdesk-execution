@@ -235,11 +235,12 @@ A stock's entry is not looked for: its stop is a leg of it and rests at the brok
 
 Every read to an unreachable or 5xx broker backs off per endpoint, 2 s doubling to 60 s, and each failed attempt
 counts against the budget. One order looked up by its broker id has a pause of its own (C3-P): it holds back neither
-the lists nor another order, is no outage while the lists answer, and for a stop or a sell never lasts longer than 2 s.
+the lists nor another order, is no outage while the lists answer, and for a stop or a sell never lasts longer than 2 s
+(8 s while no routine call is left). A lookup by our own order id has a pause of its own in the same way (LO-3).
 In one poll nothing more is looked up by id after the first that got no answer, and orders kept waiting go first in the
 next (`oms/turns.py`). An outage longer than 60 s pages `BROKER_UNREACHABLE` once (resolved when reads come back).
-Entries are refused meanwhile (`BROKER_VIEW_STALE`); exits are accepted while the last view is under 30 s old, and
-refused `BROKER_UNREADABLE` otherwise (a re-post of that exit is run again, docs/engine-api.md); stops already
+Entries are refused meanwhile (`BROKER_VIEW_STALE`); exits are accepted while the last view, or the open orders
+and positions read for the closes, are under 30 s old, and refused `BROKER_UNREADABLE` otherwise (a re-post of that exit is run again, docs/engine-api.md); stops already
 resting at the broker protect meanwhile.
 
 A paged condition is resolved at the first poll that no longer finds it. Two that can come and go poll by poll are

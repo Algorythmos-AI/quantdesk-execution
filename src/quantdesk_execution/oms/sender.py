@@ -159,6 +159,9 @@ class Sender:
         self.stop_owner: Callable[[str], str | None] = lambda _id: None  # the trade a resting stop protects (OMS)
         self.cancel_asks: dict[str, int] = {}  # how many times each was asked: a new ask starts its wait again
         self._open: dict[str, BrokerOrder] = {}
+        self.answered: Callable[[str], None] = lambda cid: (
+            None
+        )  # set by the OMS: a lookup by broker id showed this order
         self.past_deadline: Callable[[], bool] = lambda: False  # set by the OMS: the poll's 5 s lock budget
         self._done: dict[str, BrokerOrder] = {}
         self.clock: Callable[[], float] = time.monotonic  # set by the OMS: the clock the poll's budget runs on
@@ -333,6 +336,7 @@ class Sender:
         self.turns.had(broker_id, True)
         if o is not None:
             self._seen(o, self.ob.by_broker_id.get(o.id), "POLL")
+            self.answered(self.ob.by_broker_id.get(o.id, ""))
         return o
 
     def from_list(self, leg: Leg, orders: list[BrokerOrder]) -> bool:
@@ -412,7 +416,8 @@ class Sender:
         is never a confirmation (C1, M4 of the earlier audit): the order may still be working. `priority` as in
         `read_id`. `looks`: how often it is looked up at most (`confirm_polls` unless given)."""
         budget = getattr(self.b, "budget", None)
-        # the polls use the budget's windows only, never a call the trade holds for what comes after the cancel
+        # the polls use the budget's windows only, never a call the trade holds for what comes after the
+        # cancel; `held_read` below is the one exception, a call held for this
         with nullcontext() if budget is None else cast("AbstractContextManager[None]", budget.polling()):
             return self._confirm(broker_id, priority, self.confirm_polls if looks is None else looks)
 
