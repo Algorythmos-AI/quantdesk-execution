@@ -11336,6 +11336,14 @@ BREAKS += [
         f"{TX}::test_t2_a_lost_sell_of_a_part_keeps_the_stop_of_the_rest_and_is_paged",
         "oms/manager.py",
         "a lost sell is settled beside the trade's own smaller stop, which is then cancelled",
+        ("                or p.qty_available < t.held  #", "                or False  #"),
+        ("[o for o in open_orders if o.id not in others]", "[o for o in open_orders if False]"),
+    ),
+    b(
+        "T2",
+        f"{TX}::test_guard_t2_a_lost_order_is_not_settled_while_any_sell_works_on_its_contract",
+        "oms/manager.py",
+        "a lost order is settled while a sell works on its contract",
         ("[o for o in open_orders if o.id not in others]", "[o for o in open_orders if False]"),
     ),
     b(

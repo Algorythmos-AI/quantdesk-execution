@@ -1407,6 +1407,18 @@ def test_guard_t2_a_lost_order_of_one_trade_is_judged_with_the_lots_of_every_tra
     assert leg.state is S.ABSENT
 
 
+def test_guard_t2_a_lost_order_is_not_settled_while_any_sell_works_on_its_contract(tmp_path: Path) -> None:
+    """Also when the position still shows every lot free: the two reads are not made in the same instant."""
+    r, t = _lost_order(tmp_path, "sell")
+    (leg,) = [x for x in r.outbox.legs.values() if x.kind == "exit"]
+    polls(r, 60, until=lambda: r.oms.s.resolver.overdue(leg))
+    cid = r.b.place(dataclasses.replace(leg.request, client_order_id="somebody-elses")).client_order_id
+    (sell,) = [x for x in r.b.open_orders() if x.client_order_id == cid]
+    for _ in range(4):
+        r.oms.settle_lost(True, r.gw.positions, [sell])
+    assert r.gw.positions[OCC].qty_available == 1 and leg.unresolved and t.held == 1
+
+
 def test_t1_a_flatten_held_before_a_restart_never_holds_up_another_trades_stop_move_after_it(tmp_path: Path) -> None:
     r, _ = opened(tmp_path)
     _, other = r.entered(symbol="ABC")
