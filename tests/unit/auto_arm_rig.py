@@ -1,9 +1,5 @@
 """The gateway rig for the automatic-arming hole tests (`test_auto_arm_holes.py`): the real gateway on doubles, with
-the chain wired the way `runtime.build` wires it. Not collected (no `test_` name).
-
-The gateway's hooks into the chain are not in this branch (the gateway has one writer at a time): until they land
-the chain is attached here and nothing in the gateway calls it, so every test that needs a hook fails on its
-assertion, not on an error."""
+the chain wired the way `runtime.build` wires it. Not collected (no `test_` name)."""
 
 from __future__ import annotations
 
@@ -66,7 +62,7 @@ class AutoRig(Rig):
             serving=not job,
         )
         self.chain.started()
-        setattr(self.gw, "auto", self.chain)  # noqa: B010 — the attribute exists only once the gateway's hooks land
+        self.gw.auto = self.chain
 
     def _auto_state(self) -> object:
         return self.auto if self.auto_source is None else self.auto_source()

@@ -1,8 +1,4 @@
-"""The gateway's hooks into the automatic-arming chain, through the real gateway on doubles.
-
-THESE TESTS NEED THE GATEWAY'S HOOKS, as `test_auto_arm_holes.py` does: the chain is in this branch, the few lines
-of the gateway that call it are not. Until they land every test here fails on its assertion (a missing hook, not a
-broken build)."""
+"""The gateway's hooks into the automatic-arming chain, through the real gateway on doubles."""
 
 from __future__ import annotations
 
