@@ -82,14 +82,15 @@ keeps no page.
 
 **`FLATTEN_NOT_FLAT`** (`risk/own_flatten.py`). A close of the gateway's own (kill state 3, the session's end, the
 expiry flatten) that began 300 s ago with the trade still held is paged, whatever kept it from filling: no quote, no
-bid, a halt, an error, or price steps that ran out. It counts from the first poll at which the rule applied to the
-trade, also when that poll had no usable view of the broker. The start is kept with the trade over a restart; one that
-could not be saved is counted from the restart. When the rule no longer applies (a kill lowered below 3) nothing is
-being closed: the start is dropped, a page sent for it is told to be over, and a later close has a start and a page of
-its own. A kill file that cannot be read does not end the count, nor does a close of today that is not known. Kill
-state 3 counts only for the engines' trades, as it closes no others (a delivery is closed at the session's end).
-**Once for each start, and once for each process:** what was paged is remembered in memory only, because a page can die
-in the memory of the process that raised it.
+bid, a halt, an error, or price steps that ran out. It goes out at the end of a poll, and is judged by the time at
+which that poll asked which closes are due. It counts from the first poll at which the rule applied to the trade, also
+when that poll had no usable view of the broker. The start is kept with the trade over a restart; one that could not be
+saved is counted from the restart. When the rule no longer applies (a kill lowered below 3) nothing is being closed:
+the start is dropped, a page sent for it is told to be over, and a later close has a start and a page of its own. A
+kill file that cannot be read does not end the count, nor does a close of today that is not known. Kill state 3 counts
+only for the engines' trades, as it closes no others (a delivery is closed at the session's end). **Once for each
+start, and once for each process:** what was paged is remembered in memory only, because a page can die in the memory
+of the process that raised it.
 
 **`CLOSE_NOT_KNOWN`** (`risk/trade_watch.py`). For 300 s of the running process a trade was held and neither the
 calendar nor the broker's clock gave today's close, so the gateway cannot close it at the session's end. A day for
@@ -98,8 +99,9 @@ silent: the broker's clock may still give the close, and this page follows when 
 
 **A latch at a start** (`risk/trade_watch.py`). A latch whose page rings and that stood when the process started is
 paged once by that process while a trade is held, for the same reason: its file says nothing about whether its page got
-out. A latch file that cannot be read stands. It asks the lists, so the latches of other branches are covered when they
-join, and one on neither list too.
+out. A latch file that cannot be read stands. `LATCH_UNPROTECTED` is about a trade without a stop: a start that knows a
+stop for every lot does not page it, and the minute of `NO_KNOWN_STOP` tells what comes after. It asks the lists, so
+the latches of other branches are covered when they join, and one on neither list too.
 
 Core holds back a page with the same key that a channel took in the same half hour, so a restart does not ring twice for
 a page that did get out. These four are pages only: no order, price, step or time of a poll depends on them
@@ -140,8 +142,8 @@ core sends it, and one spooled before them and sent in them makes no sound.
   before it; an entry on its way; and a sell that was working, once it is stuck.
 - **A poll that is already stuck cannot ring.** When the disk hangs in a save that the poll itself needs (the journal,
   a trade's file, the read of a file), or a call never returns, nothing after it runs, no page either. Only a check
-  from outside can tell. The same holds for the pages behind the first one of a poll whose ledger line hangs: the first
-  has rung.
+  from outside can tell. The same holds for what comes after a page whose ledger line hangs (a second page, or a sell
+  of the same poll that follows the page): that page has rung.
 - **Delivered stock without a stop is told, not protected.** With no calendar, or for a second delivery of the same
   stock, the gateway sends no stop. That is older than these pages; the owner closes or protects the stock.
 - **A stop-limit order that the price jumped over rests and is counted as a stop.** `NO_KNOWN_STOP` is silent for it;
