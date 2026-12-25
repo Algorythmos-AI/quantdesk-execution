@@ -664,10 +664,13 @@ def test_db3_with_every_window_used_up_from_one_call_on_the_trade_ends_flat_or_u
     assert s.r.b.held_qty(OCCS[0]) == 0 or s.under_stops()
 
 
-@pytest.mark.parametrize("free", [10, 12, 14, 40])
-def test_db3_the_store_back_another_trades_exit_is_that_of_an_ordinary_day(tmp_path: Path, free: int) -> None:
+@pytest.mark.parametrize("free", [0, 10, 12, 13, 14, 40])
+def test_db3_the_store_back_another_trades_exit_waits_under_its_stop_or_holds_every_call(
+    tmp_path: Path, free: int
+) -> None:
     """The first trade's sell of the outage still works, and the second one gets its engine's exit with `free` calls
-    left in the windows. Sized for a way back that closes with the first sell, it would wait, or stand bare after."""
+    left. It holds the way back too: with room for all of it the exit goes, without it the stop stays, and the exit goes
+    out as the minute's calls come back. With 10 to 12 calls free it waits where it would not on an ordinary day."""
     s = Many(tmp_path, (1, 1), call_s=0.2)
     s.store.fail_s = 0.0
     s.lose()
@@ -679,13 +682,17 @@ def test_db3_the_store_back_another_trades_exit_is_that_of_an_ordinary_day(tmp_p
     _renew(s)
     assert s.sells(0) and _open(s)
     s.use_up(free)
+    held: list[int] = []
+    real, stop = s.r.b.cancel, s.trades[1].stop_broker_id
+    s.r.b.cancel = lambda i, *a, **k: held.append(_held(s, 1)) or real(i, *a, **k) if i == stop else real(i, *a, **k)  # type: ignore[method-assign, func-returns-value]
+    start = s.r.clock().timestamp()
     s.ask("exit", 1, 1)
-    assert (
-        s.sells(1) and _held(s, 1) == 1
-    )  # the stop rested again, as with no outage: nothing waits, nothing more is held
-    end, since, bare = s.r.clock().timestamp() + 130, None, 0.0
-    while (now := s.r.clock().timestamp()) < end:
+    if free >= 13:
+        assert s.sells(1) and held and held[0] >= 8  # the cancel's own call is taken: the other eight are held
+        return
+    while not s.sells(1):
+        assert s.stop_of(1) == 1 and not held
+        assert s.r.clock().timestamp() - start < 80
         s.poll()
-        since = None if s.stop_of(1) or s.sells(1) else (since or now)
-        bare = max(bare, now - since if since else 0.0)
-    assert bare < 10 and s.under_stops()
+        s.ask("exit", 1, 1)
+    assert held[0] >= 4  # by now the first sell has ended, and the exit is that of an ordinary day

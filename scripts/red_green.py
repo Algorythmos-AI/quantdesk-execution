@@ -14035,6 +14035,23 @@ BREAKS += [
     ),
     b(
         "DB-3",
+        f"{LC}::test_db3_the_store_back_another_trades_exit_waits_under_its_stop_or_holds_every_call[10]",
+        "oms/manager.py",
+        "the store back and a sell of the outage out, another trade's stop goes without room for its way back",
+        (
+            "elif not self.s.budget_room(EXIT_CALLS + self.s.outage.way_back()):",
+            "elif not self.s.budget_room(EXIT_CALLS):",
+        ),
+    ),
+    b(
+        "DB-3",
+        f"{LC}::test_db3_the_store_back_another_trades_exit_waits_under_its_stop_or_holds_every_call[14]",
+        "risk/database_lost.py",
+        "the store back and a sell of the outage out, another trade's exit holds no way back",
+        ("return WAY_BACK_CALLS if self._undo & self._sells_out() else 0", "return 0"),
+    ),
+    b(
+        "DB-3",
         f"{LC}::test_db3_with_no_outage_no_exit_ever_opens_a_way_back",
         "risk/database_lost.py",
         "every exit of an ordinary day opens a way back",
