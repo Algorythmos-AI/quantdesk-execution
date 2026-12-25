@@ -328,9 +328,8 @@ def _eod_reconcile(
     not_flat = something_open and _not_flat(gw, data_dir, started, out)
     if not read and not refused:
         gw.page("EOD_POSITIONS_UNREADABLE")
-    orders, working = (
-        (None, None) if refused else _open_orders(broker, ask)
-    )  # one read, for the decision and the orphans
+    # one read of the open orders, for the decision below and for the orphans
+    orders, working = (None, None) if refused else _open_orders(broker, ask)
     out["orphans"] = _orphans(gw, orders)
     if not something_open:  # then an entry given up as absent: over only when its order is not among them
         something_open = bool(eod.open_trades(trades, outbox, symbols, working, started))

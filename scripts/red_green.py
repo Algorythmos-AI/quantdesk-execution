@@ -12545,6 +12545,7 @@ BREAKS += [
 EF = "unit/test_eod_not_flat.py"
 STILL_OPEN = "bool(eod.open_trades(trades, outbox, symbols, set(), started))"
 NOT_FLAT_IS = f"    something_open = bool(held) or {STILL_OPEN}"
+NOT_FLAT_LAST = ("    if not something_open:  # then", "    if False:  # then")  # the second look at the same trades
 NOT_FLAT_WRITE = (
     "    _block_and_page(gw, out, eod.NOT_FLAT, lambda: eod.write_not_flat_block(data_dir, started.date()))\n"
 )
@@ -12592,6 +12593,7 @@ BREAKS += [
         "a_trade_still_active_is_not_ok_though_the_broker_is_flat",
         "a trade still active is OK when the broker is flat",
         (NOT_FLAT_IS, "    something_open = bool(held)"),
+        NOT_FLAT_LAST,
     ),
     ef(
         "a_contract_held_and_its_trade_active_is_not_ok_and_paged_once",
@@ -12602,11 +12604,13 @@ BREAKS += [
         "holding_a_sell_the_broker_took_before_a_restart_and_never_filled",
         "fills that agree are a clean night",
         (NOT_FLAT_IS, "    something_open = False"),
+        NOT_FLAT_LAST,
     ),
     ef(
         "unbooked_a_sell_that_filled_and_was_never_booked_to_its_trade",
         "only the broker's positions are read: a fill never booked to its trade is OK",
         (NOT_FLAT_IS, "    something_open = bool(held)"),
+        NOT_FLAT_LAST,
     ),
     ef(
         "a_flat_view_held_in_memory_is_never_a_flat_night[positions]",
@@ -12659,6 +12663,7 @@ BREAKS += [
         "a_trade_still_active_is_not_flat_whether_or_not_the_positions_read",
         "positions that cannot be read hide a trade known to be active (no block)",
         (NOT_FLAT_IS, f"    something_open = read and (bool(held) or {STILL_OPEN})"),
+        NOT_FLAT_LAST,
     ),
     ef(
         "a_fill_mismatch_with_a_position_held_is_still_a_mismatch",
@@ -12825,6 +12830,7 @@ BREAKS += [
         "a_row_that_reads_beside_one_that_does_not_is_still_held[body0]",
         "a malformed row hides a position that did read (no block)",
         (NOT_FLAT_IS, f"    something_open = read and (bool(held) or {STILL_OPEN})"),
+        NOT_FLAT_LAST,
     ),
     ef(
         "a_malformed_row_is_said_and_the_rows_themselves_read_as_before",
@@ -13207,7 +13213,7 @@ BREAKS += [
     ef(
         "a_refused_entry_that_is_working_after_all_is_not_flat[422]",
         "the trades given up as absent are not judged by the open orders",
-        ("    if not something_open:  # then", "    if False:  # then"),
+        NOT_FLAT_LAST,
     ),
     ef(
         "an_absent_entry_is_open_when_the_open_orders_cannot_be_read[err0-refused]",
