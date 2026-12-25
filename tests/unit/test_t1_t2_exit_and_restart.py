@@ -2257,6 +2257,28 @@ def test_v3_5_a_page_goes_out_once_when_the_trades_file_cannot_be_saved(
     assert failed[0] == 1 and r.pages.count("NO_STOP_ORDER_UNKNOWN_T1") == 1
 
 
+@pytest.mark.parametrize("asks", ["kill 3", "session end", "engine flatten"])
+@pytest.mark.parametrize("sells", [1, 2])
+def test_a_lost_sell_never_keeps_a_closer_from_selling_every_lot(tmp_path: Path, asks: str, sells: int) -> None:
+    """The lost sell was of one lot, or of both. Lookups by our own order id stay unanswered throughout."""
+    r, t = _lost_sell(tmp_path, qty=2, sells=sells)
+    r.arm()
+    r.fill_sells_when_sleeping(OCC)
+    if asks == "kill 3":
+        r.kill(3)
+    elif asks == "session end":
+        r.clock.t = r.clock.t.replace(hour=15, minute=51, second=0)
+    doc = exit_intent(r, "flatten", qty=2) if asks == "engine flatten" else None
+
+    def look() -> bool:
+        if doc is not None and t.held:
+            r.submit(doc)
+        return t.held == 0
+
+    assert _never_over(r, 300, until=look) <= 60
+    assert sold(r) == 2 and r.b.working(OCC) == [] and r.b.held_qty(OCC) == 0
+
+
 @pytest.mark.parametrize("sells", [1, 2])
 def test_v3_4_a_second_stop_waits_no_longer_for_a_clock_set_back(tmp_path: Path, sells: int) -> None:
     r, _ = _lost_sell(tmp_path, qty=2, sells=sells)
