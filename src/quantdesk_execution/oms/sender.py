@@ -31,6 +31,7 @@ from quantdesk_execution.broker.base import (
 )
 from quantdesk_execution.broker.budget import RESIZE_CALLS
 from quantdesk_execution.lease.lease import LeaseError
+from quantdesk_execution.oms.turns import LookupTurns
 from quantdesk_execution.outbox.journal import JournalError
 from quantdesk_execution.outbox.resolver import Resolver
 from quantdesk_execution.outbox.store import Leg, Outbox
@@ -48,6 +49,10 @@ def reject_class(e: BrokerRejected) -> str:
     if e.status == 403 and "buying power" in str(e).lower():
         return "FUNDS"
     return str(e.status) if e.status in (403, 422) else "OTHER"
+
+
+WAITS = "LOOKUP_WAITS"  # not this order's turn to be looked up (oms/turns.py)
+NOT_SENT = (("BACKING_OFF",), ("RATE_BUDGET",))  # the adapter's refusals of a read it did not make
 
 
 class LeaseCheck(Protocol):
@@ -105,6 +110,7 @@ class Sender:
         self.b, self.ob, self.lease, self.page, self.sleep = broker, outbox, lease, page, sleep
         self.outage = Outage()
         self.resolver = Resolver(broker, outbox)
+        self.turns = LookupTurns()
         self.confirm_polls, self.poll_s = confirm_polls, poll_s
         self.sent_times: list[float] = []
         self.gone: set[str] = set()  # broker ids read back terminal: never counted as resting again
@@ -116,6 +122,7 @@ class Sender:
         self._done: dict[str, BrokerOrder] = {}
         self.clock: Callable[[], float] = time.monotonic  # set by the OMS: the clock the poll's budget runs on
         self.cancel_took: deque[float] = deque(maxlen=5)  # seconds each of the last waits for a cancel lasted
+        self._broke_off = False  # the last such wait ended before its time: no lookup was left to it in this round
         self.reject_classes: dict[str, str] = {}  # F4: entry cid -> the class of the broker's refusal (memory only)
 
     def send(
@@ -220,7 +227,10 @@ class Sender:
     # ---- reads and cancels -------------------------------------------------------------------------------------
     def read(self, leg: Leg) -> BrokerOrder | None:
         # a TransportError propagates: unknown, never confirmation
-        o = self.b.get_by_client_id(leg.cid, priority=leg.kind != "entry")
+        try:
+            o = self.b.get_by_client_id(leg.cid, priority=leg.kind != "entry")
+        except BrokerRejected as e:
+            raise TransportError(f"HTTP {e.status or 0}") from e  # as in `read_id`
         if o is not None and leg.request.same_terms(o):
             self.ob.evidence(leg.cid, o, "POLL")
             if statuses.is_terminal(o.status):
@@ -265,22 +275,43 @@ class Sender:
         """A fresh lookup by broker id. A routine one unless the caller says `priority`: the protective, kill and
         exit paths do, for their stops and sells (it may then take any free protective call but the send reserve,
         broker/budget.py). An entry's lookups, its cancel's confirmation included, are routine."""
-        o = self.outage.timed(lambda: self.b.get(broker_id, priority=priority))
-        if o is not None and statuses.is_terminal(o.status):
+        if not self.turns.may(broker_id, priority):
+            raise TransportError(WAITS)  # nothing sent (oms/turns.py)
+        try:
+            o = self.outage.timed(lambda: self.b.get(broker_id, priority=priority))
+        except TransportError as e:
+            self.turns.had(broker_id, None if e.args[:1] in NOT_SENT else False)
+            raise
+        except BrokerRejected as e:  # a read the broker refuses says nothing about the order: no answer either
+            self.turns.had(broker_id, False)
+            raise TransportError(f"HTTP {e.status or 0}") from e
+        self.turns.had(broker_id, True)
+        if o is not None:
+            self._seen(o, self.ob.by_broker_id.get(o.id), "POLL")
+        return o
+
+    def from_list(self, leg: Leg, orders: list[BrokerOrder]) -> bool:
+        """The broker's own row for this leg in its order list, applied as the answer to a lookup would be. Ours only
+        by our own order id with the same terms."""
+        for o in orders:
+            if o.id and leg.request.same_terms(o):  # our own order id is one of the terms
+                self._seen(o, leg.cid, "HISTORY")
+                return True
+        return False
+
+    def _seen(self, o: BrokerOrder, cid: str | None, source: str) -> None:
+        if statuses.is_terminal(o.status):
             self._done[o.id] = o
             self._open.pop(o.id, None)
-        elif o is not None:
+        else:
             self._open[o.id] = o  # the freshest view until the next snapshot: `view` does not look it up again
-        if o is not None:
-            for leg in o.legs:
-                if statuses.is_terminal(leg.status):
-                    self.gone.add(leg.id)
-            cid = self.ob.by_broker_id.get(o.id)
-            if cid is not None:
-                self.ob.evidence(cid, o, "POLL")
-            if statuses.is_terminal(o.status):
-                self.gone.add(o.id)
-        return o
+        for x in o.legs:
+            if statuses.is_terminal(x.status):
+                self.gone.add(x.id)
+        if cid is not None:
+            self.ob.evidence(cid, o, source)
+        if statuses.is_terminal(o.status):
+            self.gone.add(o.id)
 
     def cancel(self, broker_id: str, *, protective: bool = True) -> bool:
         """Ask for a cancel. False when the request could not be sent (the caller tries again), and when this
@@ -339,16 +370,24 @@ class Sender:
     def _confirm(self, broker_id: str, priority: bool) -> tuple[bool, BrokerOrder | None]:
         start = self.clock()
         try:
-            return self._ended(broker_id, priority)
-        finally:
-            self.cancel_took.append(self.clock() - start)  # one not seen to land took at least that long
+            ok, last = self._ended(broker_id, priority)
+        except BaseException:
+            self.cancel_took.append(self.clock() - start)
+            raise
+        if ok or not self._broke_off:  # one not seen to land took at least that long; one not waited for says nothing
+            self.cancel_took.append(self.clock() - start)
+        return ok, last
 
     def _ended(self, broker_id: str, priority: bool) -> tuple[bool, BrokerOrder | None]:
         last: BrokerOrder | None = None
+        self._broke_off = False
         for i in range(self.confirm_polls):
             try:
                 o = self.read_id(broker_id, priority=priority)
-            except TransportError:
+            except TransportError as e:
+                if self.turns.spent or e.args[:1] == (WAITS,):
+                    self._broke_off = True
+                    break  # it is not looked up again in this round: the next one goes on, nobody waits here for it
                 o = None
             if o is not None:
                 last = o

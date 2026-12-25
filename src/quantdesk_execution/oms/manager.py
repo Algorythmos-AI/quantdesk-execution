@@ -35,11 +35,11 @@ from quantdesk_execution.broker.base import TransportError
 from quantdesk_execution.broker.budget import EXIT_CALLS, PARTIAL_CALLS, RESIZE_CALLS, TAIL_CALLS
 from quantdesk_execution.broker.ticks import to_tick
 from quantdesk_execution.lease.lease import LeaseError
-from quantdesk_execution.oms.sender import SELL_CALLS, Sender
+from quantdesk_execution.oms.sender import NOT_SENT, SELL_CALLS, Sender
 from quantdesk_execution.oms.trades import Trade, TradeStore
 from quantdesk_execution.outbox.adopt import lost_orders, request_of
 from quantdesk_execution.outbox.machine import S
-from quantdesk_execution.outbox.resolver import MIN_LOOKUPS, WINDOW
+from quantdesk_execution.outbox.resolver import MIN_LOOKUPS, PROTECT_WINDOW, WINDOW
 from quantdesk_execution.outbox.store import Leg, leg_seq
 from quantdesk_execution.protect.orders import collared_sell_price, sell_request, stop_request
 from quantdesk_execution.protect.stocks import stop_leg
@@ -73,6 +73,10 @@ HELD_DATABASE_LOST = "EXIT_DEFERRED_DATABASE_LOST"  # DB-3: no sell sent, there 
 # confirmed, the full stop. And the sell's own time (10 s) with two waits between polls (4 s each).
 # Counted from the first missed renewal
 PART_BACK = (16, 18.0, True)
+# after an order-list read for entries, the next one not before (the last repeats)
+ENTRY_LIST_S = (5.0, 10.0, 20.0, 30.0)
+ENTRY_LIST_FRESH_S = 60.0  # and from the start again when none was read for this long
+PART_STOPS_TRY_S = 10.0  # a second stop of a trade (a lost sell of a part) is tried this often
 RESIZE_SHORT_MAX_S = 15.0  # a stop for fewer lots than held is resized again within this, whatever the tries
 # F4: the page for a trade file the disk would not take (no space, a read-only volume, an I/O error). A code of its
 # own because no other says it: a failed save used to surface, if at all, as the work it stopped (TRADE_SYNC_FAILED,
@@ -147,6 +151,18 @@ class OMS:
         self._own_asked: set[str] = set()  # asked for since the last `find_lost`: not again before the next one
         # a trade whose protection was given up: risk/standing.py wires its latch, before the sell; never raises
         self.unprotected: Callable[[Trade], None] = lambda t: None
+        self._fresh = False  # this poll read the account, the open orders and the positions whole
+        # trade -> polls in a row its entry could not be looked up; our order id -> the same for a sell
+        self._unanswered: dict[str, tuple[int, int]] = {}
+        self._list: tuple[int, list[BrokerOrder] | None] = (-1, None)  # the round of the last order-list read, its rows
+        self._list_tries, self._list_misses = 0, 0
+        self._list_at: dt.datetime | None = None
+        self._positions: Mapping[str, Position] = {}  # this poll's
+        self._orders: list[BrokerOrder] = []  # and its open orders
+        self._told: set[str] = set()  # sells whose end only the order list told
+        self._no_end: dict[str, int] = {}  # reads of the list in a row that showed a sell without its end
+        self._gone_views: dict[str, int] = {}  # a stop's order id -> fresh views in a row that show it gone
+        self._part_tried: dict[str, dt.datetime] = {}  # trade -> the last try of `_part_stops`
         sender.past_deadline = self.past_deadline
         sender.clock = lambda: self.now().timestamp()
         sender.stop_owner = self.stop_owner
@@ -421,8 +437,8 @@ class OMS:
     def settle_lost(
         self, t: Trade, fresh: bool, positions: Mapping[str, Position], open_orders: list[BrokerOrder]
     ) -> None:
-        """An order a crash left untied keeps every other stop and sell of its trade back while its outcome is unknown,
-        and the position has no stop. When its lookups get no answer the wait is bounded all the same: once its own
+        """An order a crash left untied, or a sell whose send timed out, keeps every other stop and sell of its trade back while
+        its outcome is unknown, and the position has no stop. When its lookups get no answer the wait is bounded all the same: once its own
         window has passed since the send, two fresh views in a row that show every lot still held and free, and no sell
         working on it, settle it as never arrived (after a look in the order history) and the stop rests again. One that
         shows up later is reopened and booked, as any other. With no such view nothing is sent, and the owner is paged
@@ -434,6 +450,11 @@ class OMS:
         what it shows once it is read is booked. They say nothing of what the entry's own stop filled (other lots of
         the symbol would hide it), so while the broker does not answer for that the hold stays. A held trade is paged
         only while no stop of it rests."""
+        self._fresh = fresh
+        self._watch_stops(t, fresh, positions, open_orders)
+        for c in t.exit_cids:  # a sell whose send timed out in this process is lost just the same
+            if c not in t.relinked and (x := self.s.ob.legs.get(c)) is not None and self.s.resolver.overdue(x):
+                t.relinked.append(c)
         legs = [
             x
             for c in (*t.exit_cids, *t.protect_cids)
@@ -453,30 +474,196 @@ class OMS:
             self._views_agree.pop(t.trade_id, None)
             return  # nothing is held at the broker: the order may have sold, and there is nothing to protect
         lots = sum(x.held for x in self.active() if x.symbol == t.symbol)
-        others = {x.stop_broker_id for x in self.active() if x is not t}
+        # the trade's own stop (the rest's, of a lost partial) is known and holds its lots. Not so while an order nobody
+        # knows may be out (`unlisted`): then its own stop speaks against it too, and what is held stays held
+        own = 0 if unlisted else sum(o.remaining for o in self.stops_resting(t, open_orders))
+        known = [x for x in self.active() if not (unlisted and x is t)]
+        stops = {o.id for x in known for o in self.stops_resting(x, open_orders)}
         if (
             p is None
             or p.qty < lots
-            or p.qty_available < t.held  # a sell the open-orders list does not show would hold them
-            # its own stop for fewer lots counts too: raising it starts with a cancel, and while lookups get no
-            # answer that cancel may never be confirmed, which would leave every lot without a stop, not some
-            or self._resting_sells(t.symbol, [o for o in open_orders if o.id not in others])
+            or p.qty_available < t.held - own  # a sell the open-orders list does not show would hold them
+            or self._resting_sells(t.symbol, [o for o in open_orders if o.id not in stops])
             or (unlisted and t.trade_id in self._no_own_stop)
         ):
             self._views_agree.pop(t.trade_id, None)
-            if t.trade_id not in self._no_stop_paged and (legs or not self._rests(t.stop_broker_id)):
-                self._no_stop_paged.add(t.trade_id)
-                self._tpage(t, "NO_STOP_ORDER_UNKNOWN")
+            if legs or not self._rests(t.stop_broker_id):
+                self._no_stop(t)
             return
         self._views_agree[t.trade_id] = self._views_agree.get(t.trade_id, 0) + 1
         if self._views_agree[t.trade_id] >= 2:
             for leg in legs:
                 self.s.resolver.never_arrived(leg)
+            if any(self.s.resolver.unread(x) >= 2 for x in legs):  # it lasts: one failed look is asked again first
+                self._no_stop(t)
             if any(x.state is S.ABSENT for x in legs):  # not one the history has just shown
                 self.note(t, "LOST_ORDER_SETTLED")
             if unlisted:
                 self._no_list.discard(t.trade_id)
                 self.note(t, "ORDER_LIST_UNREAD_SETTLED")
+
+    # ---- a lost sell of a part: a second stop, never a cancel -----------------------------------------------------
+    def stops_resting(self, t: Trade, open_orders: list[BrokerOrder]) -> list[BrokerOrder]:
+        """Every stop of the trade that rests in `open_orders`: its own first, then any other its protect legs name.
+        There is another only after a sell of a part was lost in a crash (`_part_stops`)."""
+        ids = {t.stop_broker_id} | {
+            x.broker_id for c in t.protect_cids if (x := self.s.ob.legs.get(c)) is not None and not x.terminal
+        }
+        found = [o for o in open_orders if o.id and o.id in ids and o.id not in self.s.gone]
+        return sorted((o for o in found if statuses.is_resting_protection(o)), key=lambda o: o.id != t.stop_broker_id)
+
+    def _lost_part(self, t: Trade) -> bool:
+        """The trade's last sell was lost in a crash, then settled as never arrived (also if it showed up later). Once
+        another sell has gone out the stops it cancelled are gone, and the trade is as any other. The same for a sell
+        whose end only the order list told (V3-6): no lookup would confirm the cancel of the other lots' stop."""
+        if t.exit_cids and t.exit_cids[-1] in self._told:
+            return True
+        last = self.s.ob.legs.get(t.exit_cids[-1]) if t.exit_cids and t.exit_cids[-1] in t.relinked else None
+        return last is not None and (last.state is S.ABSENT or last.reopened)
+
+    def _no_stop(self, t: Trade) -> None:
+        """Lots of the trade have no stop and nothing can be sent for them: paged once a trade."""
+        if t.trade_id not in self._no_stop_paged:
+            self._no_stop_paged.add(t.trade_id)
+            self._tpage(t, "NO_STOP_ORDER_UNKNOWN")
+
+    def _part_stops(
+        self,
+        t: Trade,
+        cur: BrokerOrder | None,
+        target: int,
+        positions: Mapping[str, Position],
+        open_orders: list[BrokerOrder],
+    ) -> bool:
+        """The stop of a trade whose sell of a part was lost covers the other lots only. It is not raised: that starts
+        with its cancel, and lookups that fail before it is confirmed (one answered a moment ago proves nothing) would
+        leave every lot without a stop, not some. A second stop rests for the lots without one, on a fresh view that
+        shows them held and free, and both rest until an exit, a flatten or a stop move cancels them. True: nothing
+        more to do for this trade's stop in this poll."""
+        if cur is None or not statuses.is_resting_protection(cur) or self._cancel_asked(cur.id):
+            return False
+        extra = [o for o in self.stops_resting(t, open_orders) if o.id != cur.id]
+        if not extra and (cur.remaining >= target or not self._lost_part(t)):
+            return False
+        covered = cur.remaining + sum(o.remaining for o in extra)
+        last, now = self._part_tried.get(t.trade_id), self.s.resolver.steady()
+        due = last is None or (now - last).total_seconds() >= PART_STOPS_TRY_S
+        if covered == target:
+            self._resized(t)
+            if t.trade_id in self._no_stop_paged:  # every lot is under a stop again: a later loss is paged anew
+                self._no_stop_paged.discard(t.trade_id)
+                if self.resolve is not None:
+                    self.resolve(f"NO_STOP_ORDER_UNKNOWN_T{t.page_no}")
+            if not any(self._cancel_asked(o.id) for o in extra):
+                self.s.release(t.trade_id)  # as for one stop: what the trade still holds goes back
+            self._protection_seen(t, cur)
+            self._stop_limit_watch(t, cur, positions, open_orders)
+            return True
+        if covered > target:  # lots were sold beside them (the lost sell showed up and filled): the second one goes
+            if due:
+                self._part_tried[t.trade_id] = now
+                self._end_stops(t, [o.id for o in extra])
+            return True
+        p, need = positions.get(t.symbol), target - covered
+        lots = sum(x.held for x in self.active() if x.symbol == t.symbol)
+        free = 0 if p is None else min(p.qty_available, p.qty - self._resting_sells(t.symbol, open_orders))
+        seen = {cur.id, *(o.id for o in extra)}
+        # sent, not in the list, and its end not known
+        out = [x for x in self._stop_legs(t) if x.broker_id not in seen and not self._lots_free(x)]
+        if out and not due:
+            return True  # just sent: the next list shows it
+        if due and self._fresh and p is not None and p.qty >= lots and free >= need and not out:
+            self._part_tried[t.trade_id] = now
+            req = stop_request(self._cid(t, "protect"), t.symbol, need, t.asset_class, t.stop_price, t.stop_limit)
+            leg = self.s.send("protect", t.trade_id, t.engine, req, entry=False)
+            t.protect_cids.append(leg.cid)
+            if leg.state is not S.REFUSED:
+                self.note(t, "PART_STOP_RESTED", need)
+                return True
+            self.note(t, "STOP_REFUSED_BY_BROKER", leg.reason)
+        self._no_stop(t)
+        return True
+
+    # ---- every stop of a trade: known, and confirmed ended by its own order (LO-1) ---------------------------------
+    def _stop_legs(self, t: Trade) -> list[Leg]:
+        """Every stop this gateway sent for the trade whose end is not known: resting, or its outcome unknown. From
+        its own records, so a list that does not show one hides nothing. One settled as never arrived is not one."""
+        legs = (self.s.ob.legs.get(c) for c in t.protect_cids)
+        return [x for x in legs if x is not None and not x.terminal and x.state is not S.ABSENT]
+
+    def _watch_stops(
+        self, t: Trade, fresh: bool, positions: Mapping[str, Position], open_orders: list[BrokerOrder]
+    ) -> None:
+        """Counts, for each such stop, the fresh views in a row that show it gone: it is not in the open orders, the
+        account holds every lot of its trades, and it counts as held for orders only what the listed sells hold."""
+        p = positions.get(t.symbol) if fresh else None
+        lots = sum(x.held for x in self.active() if x.symbol == t.symbol)
+        free = p is not None and p.qty >= lots and p.qty_available >= p.qty - self._resting_sells(t.symbol, open_orders)
+        listed = {o.client_order_id for o in open_orders}
+        for x in self._stop_legs(t):
+            self._gone_views[x.cid] = self._gone_views.get(x.cid, 0) + 1 if free and x.cid not in listed else 0
+
+    def _lots_free(self, leg: Leg) -> bool:
+        """Two fresh views in a row show the stop gone and its lots free. Asked only when no lookup of it is answered
+        with its own state. One whose send was not answered may still be on its way: not before its window is over."""
+        if self._gone_views.get(leg.cid, 0) < 2:
+            return False
+        return bool(leg.broker_id) or self.now() - leg.sent_at >= PROTECT_WINDOW
+
+    def _unseen(self, t: Trade, open_orders: list[BrokerOrder]) -> int:
+        """Lots that stops of the trade may still hold though `open_orders` does not show them."""
+        listed = {o.client_order_id for o in open_orders}
+        legs = (x for x in self._stop_legs(t) if x.cid not in listed and not self._lots_free(x))
+        return sum(x.request.qty - x.filled_qty for x in legs)
+
+    def _end_stops(self, t: Trade, ids: list[str]) -> bool:
+        """Cancel and confirm the trade's stops `ids`. True: each is confirmed ended by its own order's answer, or, when
+        no lookup of it tells, by two fresh views that show its lots free (`_lots_free`). A 404 or a missing row
+        confirms nothing. Each is read before any is cancelled, one after the other is ended, and none is cancelled
+        without the calls held that end them all and rest the lots again."""
+        going: list[str] = []
+        for i in ids:
+            leg = self.s.ob.legs.get(self.s.ob.by_broker_id.get(i, ""))
+            if leg is not None and leg.terminal:  # its own answer is on record already
+                self._book_leg(t, i)
+                self._forget_stop(t, i)
+                continue
+            free = leg is not None and self._lots_free(leg)
+            try:
+                o = self.s.read_id(i, priority=True)
+            except TransportError:
+                if not free:
+                    return False
+                o = None
+            if o is not None:
+                self._book_sell(t, o)
+            if (o is None and free) or (o is not None and statuses.is_terminal(o.status)):
+                self._forget_stop(t, i)
+            else:
+                going.append(i)
+        if any(i != t.stop_broker_id for i in going):  # its own alone: whoever asks holds the calls already
+            asked = self._cancel_asked(going[0]) and self.s.holding(t.trade_id) >= 2  # the read-back and a stop again
+            if not self.s.reserve(t.trade_id, len(going) + RESIZE_CALLS - 1) and not asked:
+                return False
+        for i in going:
+            if not self.s.cancel(i) and not self._cancel_asked(i):
+                return False  # no cancel of ours is on its way (refused, or not sent): nothing to wait for or to read
+            ok, o = self.s.confirm_terminal(i, priority=True)
+            if o is not None:
+                self._book_sell(t, o)
+            if not ok:
+                return False
+            if self._forget_stop(t, i):
+                t.stop_is_leg = False
+                self.save(t)
+        return True
+
+    def _forget_stop(self, t: Trade, broker_id: str) -> bool:
+        """The stop has ended: when it was the trade's own, the trade has none now."""
+        if broker_id != t.stop_broker_id:
+            return False
+        t.stop_broker_id, t.stop_cid = "", ""
+        return True
 
     # ---- plumbing ----------------------------------------------------------------------------------------------
     def save(self, t: Trade, *, strict: bool = False) -> None:
@@ -554,7 +741,15 @@ class OMS:
 
     def stop_owner(self, broker_id: str) -> str | None:
         """The active trade whose resting stop `broker_id` is (None: not a trade's stop)."""
-        return next((t.trade_id for t in self.trades.values() if t.active and t.stop_broker_id == broker_id), None)
+        cid = self.s.ob.by_broker_id.get(broker_id)
+        return next(
+            (
+                t.trade_id
+                for t in self.trades.values()
+                if t.active and (t.stop_broker_id == broker_id or (cid is not None and cid in t.protect_cids))
+            ),
+            None,
+        )
 
     def active(self, engine: str | None = None) -> list[Trade]:
         return [t for t in self.trades.values() if t.active and (engine is None or t.engine == engine)]
@@ -603,18 +798,26 @@ class OMS:
 
     # ---- per poll ----------------------------------------------------------------------------------------------
     def sync(self, t: Trade, positions: Mapping[str, Position], open_orders: list[BrokerOrder]) -> None:
+        self._positions, self._orders = positions, open_orders
         if t.state in ("entering", "absent"):
             self._sync_entry(t)
         if t.state in ("open", "exiting"):
-            self._late_entry_fills(t)
-            self._book_sell_legs(t)
-            self._judge_sells(t)
+            failed: Exception | None = None
+            for step in (self._late_entry_fills, self._book_sell_legs, self._judge_sells):
+                try:
+                    step(t)
+                except Exception as e:  # noqa: BLE001 — raised below, once the trade has its stop (LO-2)
+                    failed = failed or e
             if self._list_unread(t):
+                if failed is not None:
+                    raise failed
                 return  # what is out stays out, and only what it fills is booked (`find_lost`)
             if self._working_sell(t) is not None:
                 self._resume_exit(t, positions, open_orders)
             if t.state in ("open", "exiting"):
                 self.protect(t, positions, open_orders)
+            if failed is not None:
+                raise failed
             self._move_remembered(t, positions, open_orders)
 
     def _sync_entry(self, t: Trade) -> None:
@@ -623,7 +826,7 @@ class OMS:
             t.state = "aborted"
             self.note(t, "ENTRY_NOT_IN_OUTBOX")
             return
-        if leg.unresolved:
+        if leg.unresolved and not self._entry_from_list(t, leg, self.s.resolver.unanswered(leg)):
             return  # the resolver settles it; nothing else is sent for this intent meanwhile (C1)
         if leg.state is S.ABSENT and leg.filled_qty == 0:
             if t.state != "absent":
@@ -636,8 +839,13 @@ class OMS:
             self._tpage(t, "LATE_FILL_AFTER_ABSENT")
         try:
             parent = self.s.view(leg.broker_id) if leg.broker_id else self.s.read(leg)
+            self._unanswered.pop(t.trade_id, None)
         except TransportError:
-            return
+            # an option's entry whose end and fill are known already needs no lookup, nor the list (LO-2)
+            known = t.option and leg.terminal and (not leg.filled_qty or leg.avg_price is not None)
+            if not known and not self._entry_from_list(t, leg):
+                return
+            parent = None  # an option's entry has no stop of its own at the broker
         self._book_entry(t)
         if leg.group_id and not t.group_id:
             t.group_id = leg.group_id
@@ -671,6 +879,85 @@ class OMS:
                 elif t.filled_qty > 0:
                     self._partial(t, leg.broker_id)
 
+    def _entry_from_list(self, t: Trade, leg: Any, failed: int | None = None) -> bool:
+        """An option's entry that could not be looked up, two polls (or `failed` lookups) in a row, is looked for in the
+        broker's order list (night B, case 3): its fill would otherwise never be known and its lots never have a stop.
+        True: the list shows it, by our own order id with the same terms, and the broker's status, quantity and price
+        are applied as a lookup's answer would be. Nothing is taken from a position. A list that cannot be read says
+        nothing. A stock's entry is left alone: its stop is a leg of it, which the list does not tie to it, and it
+        already rests once the entry has filled."""
+        if not t.option:
+            return False
+        if failed is None:
+            failed = self._polls_unanswered(t.trade_id)
+        if failed < 2:
+            return False
+        rows = self._entry_list(leg)
+        before = (leg.state, leg.filled_qty)
+        if rows is not None and self.s.from_list(leg, rows):
+            if (leg.state, leg.filled_qty) != before:
+                self.note(t, "ENTRY_FROM_ORDER_LIST", leg.filled_qty)
+            return True
+        p = self._positions.get(t.symbol)
+        lots = sum(x.held for x in self.active() if x.symbol == t.symbol)
+        if self._list_misses >= 2 and ((t.held > 0 and not t.stop_broker_id) or (p is not None and p.qty > lots)):
+            self._no_stop(t)
+        return False
+
+    def _polls_unanswered(self, key: str) -> int:
+        """Counts this poll, once, as one more in a row in which this order could not be looked up."""
+        n, rnd = self._unanswered.get(key, (0, -1))
+        if rnd != self.s.turns.round:
+            self._unanswered[key] = (n + 1, self.s.turns.round)
+        return self._unanswered[key][0]
+
+    def _sell_from_list(self, t: Trade, leg: Any) -> bool:
+        """A sell of the trade that has left the open orders and could not be looked up, two polls in a row, is looked
+        for in the order list as an entry is (V3-6): until its end is known its lots have neither a sell nor a
+        stop. True: the list shows it. While neither tells its end and lots are without a stop, that is paged."""
+        if self._polls_unanswered(leg.cid) < 2:
+            return False
+        rows = self._entry_list(leg)
+        shown = rows is not None and self.s.from_list(leg, rows)
+        if leg.terminal:
+            self._told.add(leg.cid)
+            return True
+        if shown:  # one such read may only be behind the open orders
+            self._no_end[leg.cid] = self._no_end.get(leg.cid, 0) + 1
+        covered = sum(o.remaining for o in self.stops_resting(t, self._orders))
+        if covered < t.held and (
+            (rows is not None and not shown) or self._list_misses >= 2 or self._no_end.get(leg.cid, 0) >= 2
+        ):
+            self._no_stop(t)
+        return shown
+
+    def _entry_list(self, asked: Leg) -> list[BrokerOrder] | None:
+        """The order list for `asked` and every other such order: read at most once a round, and not again for 5, 10,
+        20, then 30 s, so at most four times in any minute whatever the number of trades. None: not read now, or it
+        could not be read, whatever the reason."""
+        rnd, now = self.s.turns.round, self.s.resolver.steady()
+        if rnd and self._list[0] == rnd:
+            return self._list[1]
+        if self._list_at is not None:
+            since = (now - self._list_at).total_seconds()
+            if since >= ENTRY_LIST_FRESH_S:
+                self._list_tries = 0
+            elif since < ENTRY_LIST_S[min(self._list_tries, len(ENTRY_LIST_S)) - 1]:
+                return None
+        legs = [x for t in self.active() if (x := self.s.ob.legs.get(t.entry_cid)) is not None and not x.terminal]
+        legs += [x for c in self._unanswered if (x := self.s.ob.legs.get(c)) is not None and not x.terminal]
+        legs.append(asked)  # its own end may be known already: then neither line above has it (LO-2)
+        rows: list[BrokerOrder] | None = None
+        try:
+            rows = self.s.b.orders_since(min(self.s.resolver.history_from(x) for x in legs), priority=True)
+            self._list_misses, sent = 0, True
+        except Exception as e:  # noqa: BLE001 — a list not read, never a poll that ends here (LO-2)
+            self._list_misses, sent = self._list_misses + 1, e.args[:1] not in NOT_SENT
+        if sent:  # one that was refused before it was sent is tried again at the next poll
+            self._list_tries, self._list_at = self._list_tries + 1, now
+        self._list = (rnd, rows)
+        return rows
+
     def _book_sell_legs(self, t: Trade) -> None:
         """E1: every exit, flatten and protect leg of the trade is followed to its terminal state, and its fills
         reduce the trade, whenever they land (an exit whose cancel was unconfirmed can fill a poll later)."""
@@ -680,8 +967,12 @@ class OMS:
                 continue
             if not leg.terminal:
                 try:
-                    self.s.view(leg.broker_id, priority=True)
+                    answered = self.s.view(leg.broker_id, priority=True) is not None
                 except TransportError:
+                    answered = False
+                if answered:
+                    self._unanswered.pop(cid, None)
+                elif not self._sell_from_list(t, leg):  # a 404 for an order the broker took is no answer either
                     continue
             if (
                 leg.filled_qty
@@ -700,8 +991,10 @@ class OMS:
             return
         try:
             self.s.read_id(leg.broker_id)
+            self._unanswered.pop(t.trade_id, None)
         except TransportError:
-            return
+            if not self._entry_from_list(t, leg):
+                return
         if not leg.terminal:
             self.s.cancel(leg.broker_id, protective=False)
         if self._book_entry(t):
@@ -833,15 +1126,28 @@ class OMS:
                 return  # its outcome is not known yet: never a second stop on top
         cur: BrokerOrder | None = None
         if t.stop_broker_id:
+            own, answered = self.s.ob.legs.get(self.s.ob.by_broker_id.get(t.stop_broker_id, "")), True
             try:
                 cur = self.s.view(t.stop_broker_id, priority=True)
             except TransportError:
-                return
+                answered = False
             if cur is not None:
                 self._book_sell(t, cur)
+            elif own is None:  # a leg of a stock's entry: no order of its own in the outbox, a 404 is all there is
+                if not answered:
+                    return
+            elif not (own.terminal or self._lots_free(own)):
+                return  # no answer, or a 404: not known to have ended, and never a second stop on top (LO-1)
         if t.held <= 0:
             self._closed(t, "stop")
             return
+        if cur is None or statuses.is_terminal(cur.status):
+            left = [o for o in self.stops_resting(t, open_orders) if o.id != t.stop_broker_id]
+            if left and (cid := self.s.ob.by_broker_id.get(left[0].id)) is not None:
+                # its own stop ended (or never arrived) and another of its stops rests: that one is its stop now
+                t.stop_cid, t.stop_broker_id, t.stop_is_leg = cid, left[0].id, False
+                self.note(t, "PART_STOP_IS_THE_STOP")
+                cur = left[0]
         if (
             cur is not None
             and t.stop_move_cancel == cur.id
@@ -876,6 +1182,8 @@ class OMS:
                     return
         pos_now = positions.get(t.symbol)
         target = min(t.held, pos_now.qty) if pos_now is not None and pos_now.qty > 0 else t.held
+        if self._part_stops(t, cur, target, positions, open_orders):
+            return
         if cur is not None and statuses.is_resting_protection(cur) and cur.remaining == target:
             self._resized(t)
             if not self._cancel_asked(cur.id):
@@ -958,7 +1266,7 @@ class OMS:
             return
         others = self._resting_sells(
             t.symbol, [o for o in open_orders if o.id not in (t.stop_broker_id, cur.id if cur else "")]
-        )
+        ) + self._unseen(t, open_orders)
         # E1/E20: protect what is actually there. Never more than the position less other resting sells (no short),
         # and the broker's own qty_available, when larger, is allowed (our own count can lag a cancel).
         room = max(pos.qty - others, min(pos.qty_available, pos.qty))
@@ -1173,7 +1481,8 @@ class OMS:
         another's under the pager's day key (E2)."""
         if not t.page_no:
             t.page_no = 1 + sum(1 for x in self.trades.values() if x.date == t.date and x.page_no)
-            self.save(t)
+            with contextlib.suppress(Exception):  # the page goes out though its number could not be saved
+                self.save(t)
         self.page(f"{code}_T{t.page_no}")
 
     def note_once(self, t: Trade, code: str, *, note_every: bool = False) -> None:
@@ -1236,26 +1545,16 @@ class OMS:
 
     # ---- exits ---------------------------------------------------------------------------------------------------
     def _cancel_stop(self, t: Trade) -> bool:
-        """Cancel the trade's resting stop and confirm. True when no stop of the trade rests any more."""
-        if not t.stop_broker_id:
-            return True
-        try:
-            cur = self.s.read_id(t.stop_broker_id, priority=True)
-        except TransportError:
-            return False
-        if cur is not None:
-            self._book_sell(t, cur)
-            if statuses.is_terminal(cur.status):
-                t.stop_broker_id, t.stop_cid = "", ""
-                return True
-        if not self.s.cancel(t.stop_broker_id) and not self._cancel_asked(t.stop_broker_id):
-            return False  # no cancel of ours is on its way (refused, or not sent): nothing to wait for or to read
-        ok, o = self.s.confirm_terminal(t.stop_broker_id, priority=True)
-        if o is not None:
-            self._book_sell(t, o)
+        """Cancel every stop of the trade and confirm. True when none of them rests any more (`_end_stops`)."""
+        for leg in self._stop_legs(t):
+            if leg.unresolved and not leg.broker_id:  # it may rest: nobody knows its broker id, so nobody can cancel it
+                self.s.resolver.resolve(leg)
+                if leg.unresolved and not leg.broker_id and not self._lots_free(leg):
+                    return False
+        others = [x.broker_id for x in self._stop_legs(t) if x.broker_id and x.broker_id != t.stop_broker_id]
+        ok = self._end_stops(t, [*others, *([t.stop_broker_id] if t.stop_broker_id else [])])
         if ok:
-            t.stop_broker_id, t.stop_cid, t.stop_is_leg = "", "", False
-            self.save(t)
+            t.stop_cid = ""
         return ok
 
     def exit(
@@ -1398,12 +1697,13 @@ class OMS:
             self._tpage(t, "EXIT_POSITION_SHORTFALL")
             self.note(t, "EXIT_POSITION_SHORTFALL")
             return False
-        stop_id = t.stop_broker_id
+        n = sum(1 for x in self._stop_legs(t) if x.broker_id and x.broker_id != t.stop_broker_id)
+        stop_id = t.stop_broker_id or next((x.cid for x in self._stop_legs(t)), "")
         # P-BUD: a stop is never cancelled unless the calls to sell or to rest it again are already held. They are
         # held here, before the cancel is asked, all or none and counted as made: the cancel, the fresh position
         # read, the sell, the stop rested again, and a partial's two more. What is not used goes back.
         partial = qty < t.held
-        need = (1 if stop_id else 0) + TAIL_CALLS + (PARTIAL_CALLS if partial else 0)
+        need = n + (1 if t.stop_broker_id else 0) + TAIL_CALLS + (PARTIAL_CALLS if partial else 0)
         asked_before = bool(stop_id) and t.exit_hold_stop == stop_id
         if not self.s.reserve(t.trade_id, need) and not (asked_before and self.s.holding(t.trade_id) >= 2):
             self.note(t, "EXIT_DEFERRED_BUDGET")
@@ -1412,6 +1712,9 @@ class OMS:
             if t.exit_hold_stop != stop_id:  # the hold starts once per stop and is never extended (DEC-0071)
                 t.exit_hold_stop = stop_id
                 t.exit_hold_until = to_utc_iso(self.now() + dt.timedelta(seconds=self.cfg.exit_hold_s))
+            elif not t.exit_wait_paged and self.now() >= dt.datetime.fromisoformat(t.exit_hold_until):
+                t.exit_wait_paged = True  # the exit waits, and says so once a trade (LO-1)
+                self._tpage(t, "EXIT_STOP_UNCONFIRMED")
             self.note(t, "EXIT_DEFERRED_STOP_UNCONFIRMED", stop_id)
             return False
         t.exit_hold_until, t.exit_hold_stop = "", ""
@@ -1430,7 +1733,8 @@ class OMS:
             self.note(t, "EXIT_POSITION_SHORTFALL")
             self.protect(t, {**positions, **({t.symbol: fresh} if fresh else {})}, open_orders)
             return False
-        qty = min(qty, t.held, fresh.qty_available)
+        free = fresh.qty_available
+        qty = min(qty, t.held, free)
         if qty <= 0:
             self.note(t, "EXIT_NOTHING_AVAILABLE")
             self.protect(t, positions, open_orders)
@@ -1449,8 +1753,10 @@ class OMS:
             return False
         t.state, t.exit_reason = "exiting", reason
         self.save(t)
-        if qty < t.held:  # a partial: the remainder's stop rests before the sell goes out (multi.partial_exit)
-            rem = t.held - qty
+        # a partial: the remainder's stop rests before the sell goes out (multi.partial_exit); never for more than the
+        # broker counts as free beside the sell: what else is held, some order holds (LO-1)
+        rem = min(t.held, free) - qty
+        if rem > 0:
             req = stop_request(self._cid(t, "protect"), t.symbol, rem, t.asset_class, t.stop_price, t.stop_limit)
             sleg = self.s.send("protect", t.trade_id, t.engine, req, entry=False, requested_by=requester)
             t.protect_cids.append(sleg.cid)
@@ -1520,7 +1826,13 @@ class OMS:
         """DB-3: the lease store is lost and an exit begun now could not be undone in time. A part's way back is
         longer: its stop is for the rest only, and is made whole by one more cancel and one more stop."""
         calls, wait_s, at_once = PART_BACK if part else (0, 0.0, False)
-        return self.s.outage.late(calls + (SELL_CALLS if t.stop_broker_id else 0), wait_s, at_once)
+        return self.s.outage.late(calls + self.sell_calls(t), wait_s, at_once)
+
+    def sell_calls(self, t: Trade) -> int:
+        """DB-3: the calls from an exit's first check to its sell: with a second stop (`_part_stops`) that one is read,
+        cancelled and confirmed too."""
+        others = sum(1 for x in self._stop_legs(t) if x.broker_id and x.broker_id != t.stop_broker_id)
+        return (SELL_CALLS if t.stop_broker_id else 0) + 3 * others
 
     def _note_late(self, t: Trade, requester: str | None) -> None:
         """Every time for an engine's exit (it is why that one is held, `Gateway._hold`), else once in a row."""

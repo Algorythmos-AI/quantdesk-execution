@@ -272,7 +272,7 @@ class FakeBroker:
             if (statuses.can_fill(r.status) or r.status in statuses.DORMANT) and not r.hidden
         ]
 
-    def orders_since(self, after: dt.datetime) -> list[BrokerOrder]:
+    def orders_since(self, after: dt.datetime, *, priority: bool = False) -> list[BrokerOrder]:
         self._reads()
         return [
             self.view(r) for r in self.orders.values() if r.submitted_at and r.submitted_at > after and not r.hidden

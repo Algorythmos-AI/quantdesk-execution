@@ -745,8 +745,7 @@ class Gateway:
         for t in self.oms.active():
             if t.held <= 0:
                 continue
-            stop = next((o for o in self.open_orders if o.id == t.stop_broker_id), None)
-            if stop is not None and statuses.is_resting_protection(stop) and stop.remaining >= t.held:
+            if sum(o.remaining for o in self.oms.stops_resting(t, self.open_orders)) >= t.held:
                 continue
             if t.state != "open" or t.trade_id in self.oms.stop_rate_limited or t.trade_id in self.oms._closing:
                 continue
@@ -1508,7 +1507,8 @@ class Gateway:
             self._polling = self._untold = True
             try:
                 self.disarm_told.restore()
-                self._poll()
+                with self.oms.s.turns.one("poll"):
+                    self._poll()
                 self._keep_states()  # not after a raise: a kept answer never shows a poll half-way
             except BaseException:
                 self._drop_kept()  # G-2: nor is an earlier answer given after a poll that raised
@@ -2196,7 +2196,7 @@ class Gateway:
         self.hb.beat(engine)
 
     def submit(self, intent: Mapping[str, Any], engine: str) -> Result:
-        with self.lock, self.lease.turn():  # DB-0: and one for the intent's
+        with self.lock, self.lease.turn(), self.oms.s.turns.one("intent"):  # DB-0: and one for the intent's
             return self._submit(dict(intent), engine)
 
     def _submit(self, intent: dict[str, Any], engine: str) -> Result:
@@ -2978,8 +2978,10 @@ class Gateway:
             for t in trades:
                 if t.held <= 0:
                     continue
-                stop = next((o for o in self.open_orders if o.id == t.stop_broker_id), None)
-                protected = stop is not None and statuses.is_resting_protection(stop) and stop.remaining >= t.held
+                stops = self.oms.stops_resting(t, self.open_orders)
+                protected = sum(o.remaining for o in stops) >= t.held
+                ids = [t.stop_broker_id] if t.stop_broker_id else []  # its own stop first, listed or not
+                ids += [o.id for o in stops if o.id != t.stop_broker_id][:7]  # the snapshot's contract: 8 at most
                 positions.append(
                     {
                         "intent_id": t.trade_id,
@@ -2990,7 +2992,7 @@ class Gateway:
                         "avg_price": None if t.avg_entry is None else float(t.avg_entry),
                         "stop_price": float(t.stop_price),
                         "protected_at_broker": protected,
-                        "stop_order_ids": [t.stop_broker_id] if t.stop_broker_id else [],
+                        "stop_order_ids": ids,
                         **self._broker_mark(t.symbol),
                     }
                 )

@@ -118,6 +118,11 @@ def _retry_after(r: httpx.Response) -> float:
     return 5.0
 
 
+ONE_ORDER: Final = "/v2/orders/"  # one order by its broker id
+PROTECTIVE_RETRY_S: Final = 2.0
+ORDER_PAUSE_KEPT_S: Final = 600.0  # an order's own pause is forgotten this long after its last failure
+
+
 def parse_order(o: Mapping[str, Any]) -> BrokerOrder:
     side: Side = "buy" if o.get("side") == "buy" else "sell"
     legs = tuple(parse_order(x) for x in (o.get("legs") or []) if isinstance(x, Mapping))
@@ -236,6 +241,7 @@ class AlpacaBroker:
         self._next_try: dict[str, float] = {}
         self._down_since: dict[str, float] = {}
         self._one_run = False
+        self._order_failed: dict[str, float] = {}  # /v2/orders/<id> -> when its last lookup failed
         self._c = httpx.Client(
             base_url=self.base,
             timeout=TIMEOUT,
@@ -255,8 +261,18 @@ class AlpacaBroker:
 
     # ---- plumbing ------------------------------------------------------------------------------------------------
     def _endpoint(self, path: str) -> str:
+        if path.startswith(ONE_ORDER):
+            return path  # each order its own (C3-P1): one that cannot be read holds back neither the lists nor another
         parts = path.split("/")
-        return "/".join(parts[:3]) if len(parts) > 2 else path  # /v2/orders/<id> and /v2/orders share a back-off
+        return "/".join(parts[:3]) if len(parts) > 2 else path
+
+    def _paused_until(self, ep: str, pool: Pool) -> float:
+        """A stop's or a sell's own lookup never waits longer than PROTECTIVE_RETRY_S after it failed (C3-P2): it is
+        what confirms a cancel, and until then its lots have neither a stop nor a sell."""
+        until = self._next_try.get(ep, 0.0)
+        if pool == "priority" and ep.startswith(ONE_ORDER):
+            return min(until, self._order_failed.get(ep, 0.0) + PROTECTIVE_RETRY_S)
+        return until
 
     @contextmanager
     def one_run(self) -> Iterator[None]:
@@ -290,7 +306,7 @@ class AlpacaBroker:
         now = self._mono()
         if self._one_run:
             pool = "priority"  # no cool-down holds it
-        elif now < self._next_try.get(ep, 0.0):
+        elif now < self._paused_until(ep, pool):
             raise TransportError("BACKING_OFF")
         try:
             self.budget.take(pool)
@@ -325,12 +341,18 @@ class AlpacaBroker:
         step = min(self._backoff.get(ep, 1.0) * 2, BACKOFF_MAX_S)
         self._backoff[ep] = step
         self._next_try[ep] = now + step
-        self._down_since.setdefault(ep, now)
+        if not ep.startswith(ONE_ORDER):
+            self._down_since.setdefault(ep, now)  # an outage is a list or the account unread, not one order (C3-P3)
+            return
+        self._order_failed[ep] = now
+        for old in [x for x, at in self._order_failed.items() if now - at > ORDER_PAUSE_KEPT_S]:
+            self._ok(old)  # finished, or read some other way: nobody asks about it any more
 
     def _ok(self, ep: str) -> None:
         self._backoff.pop(ep, None)
         self._next_try.pop(ep, None)
         self._down_since.pop(ep, None)
+        self._order_failed.pop(ep, None)
 
     # ---- the account check (QD-DEC-0005) ---------------------------------------------------------------------------
     @property
@@ -406,11 +428,11 @@ class AlpacaBroker:
         rows.malformed = len(raw) - sum(1 for p in rows if p.broker_qty is not None)
         return rows
 
-    def _paged_orders(self, params: dict[str, Any]) -> list[BrokerOrder]:
+    def _paged_orders(self, params: dict[str, Any], pool: Pool = "routine") -> list[BrokerOrder]:
         out = OrderRows()
         q = {**params, "limit": PAGE, "direction": "asc", "nested": "false"}
         for _ in range(MAX_PAGES):
-            raw = self._read("/v2/orders", q)
+            raw = self._read("/v2/orders", q, pool=pool)
             if not isinstance(raw, list):
                 raise TransportError("BAD_ORDERS")
             page = [parse_order(o) for o in raw if isinstance(o, Mapping)]
@@ -426,8 +448,9 @@ class AlpacaBroker:
     def open_orders(self) -> list[BrokerOrder]:
         return self._paged_orders({"status": "open"})
 
-    def orders_since(self, after: dt.datetime) -> list[BrokerOrder]:
-        return self._paged_orders({"status": "all", "after": after.astimezone(dt.UTC).isoformat()})
+    def orders_since(self, after: dt.datetime, *, priority: bool = False) -> list[BrokerOrder]:
+        q = {"status": "all", "after": after.astimezone(dt.UTC).isoformat()}
+        return self._paged_orders(q, "priority" if priority else "routine")
 
     def get_by_client_id(self, client_order_id: str, *, priority: bool = False) -> BrokerOrder | None:
         o = self._read(
@@ -436,7 +459,7 @@ class AlpacaBroker:
             none_on_404=True,
             pool="priority" if priority else "lookup",
         )
-        return None if o is None else parse_order(o)
+        return self._asked_for(o, "client_order_id", client_order_id)
 
     def get(self, broker_order_id: str, *, priority: bool = False) -> BrokerOrder | None:
         o = self._read(
@@ -445,7 +468,17 @@ class AlpacaBroker:
             none_on_404=True,
             pool="priority" if priority else "lookup",
         )
-        return None if o is None else parse_order(o)
+        return self._asked_for(o, "id", broker_order_id)
+
+    @staticmethod
+    def _asked_for(o: Any, key: str, asked: str) -> BrokerOrder | None:
+        """The order a lookup asked for. An answer that is another order, or none, says nothing about the one that was
+        asked for (LO-5): it is an unread answer, never a stop that ended or a fill."""
+        if o is None:
+            return None
+        if not isinstance(o, Mapping) or str(o.get(key, "")) != asked:
+            raise TransportError("ANOTHER_ORDER")
+        return parse_order(o)
 
     def fills(self, date: dt.date) -> list[Fill]:
         out = FillRows()

@@ -43,7 +43,7 @@ from typing import TYPE_CHECKING, Final
 from quantdesk_execution.broker import statuses
 from quantdesk_execution.broker.base import CALL_READ_S
 from quantdesk_execution.oms.manager import DATABASE_LOST, HELD_DATABASE_LOST
-from quantdesk_execution.oms.sender import SELL_CALLS, Outage
+from quantdesk_execution.oms.sender import Outage
 from quantdesk_execution.oms.trades import Trade
 from quantdesk_execution.types import Quote
 
@@ -178,8 +178,14 @@ class DatabaseLost(Outage):
                 return
             stop = t.stop_broker_id
             if oms._working_sell(t) is None and stop and not oms._cancel_asked(stop):
-                o = oms.s.read_id(stop, priority=True)
-                if o is not None and statuses.is_resting_protection(o) and o.remaining >= t.held:
+                # its own first, and a second one it has after a lost sell of a part (`OMS._part_stops`)
+                others = [x.broker_id for x in oms._stop_legs(t) if x.broker_id and x.broker_id != stop]
+                rests = 0
+                for i in [stop, *others]:
+                    o = oms.s.read_id(i, priority=True) if not oms._cancel_asked(i) else None
+                    if o is not None and statuses.is_resting_protection(o):
+                        rests += o.remaining
+                if rests >= t.held:
                     self._kept[t.trade_id] = stop
                     self._bare.discard(t.trade_id)
 
@@ -211,7 +217,7 @@ class DatabaseLost(Outage):
         if self._started and gw.lease.token is not None and gw._snapshot_usable():  # no lease: nothing may be sold
             for t in trades:
                 # a kill, the session's end and the expiry close it themselves, under their own reason
-                if t.active and not gw._own_close_due(t) and not self.late(SELL_CALLS if t.stop_broker_id else 0):
+                if t.active and not gw._own_close_due(t) and not self.late(gw.oms.sell_calls(t)):
                     self._closing.add(t.trade_id)
                     gw.oms.flatten_isolated(t, DATABASE_LOST, gw.positions, gw.open_orders)
         if self._started or self.owed:

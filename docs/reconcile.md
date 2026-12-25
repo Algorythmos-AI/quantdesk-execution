@@ -46,6 +46,9 @@ does not take that cancel, nothing is read to confirm it and what was held for t
 waits 5 s, then twice as long each time, 60 s at most (`STOP_RESIZE_DEFERRED`, noted once); 15 s at most while the
 stop covers fewer lots than held, which is also paged once as a warning (`STOP_UNDERSIZED`) and resolved when the stop
 reads at the right size or the trade closes. The wait starts from 5 s again whenever the stop reads at the right size.
+One case adds a stop instead: a sell of a part lost in a crash (`docs/state-machine.md`, ABSENT). The other lots' stop is
+not cancelled, a second one rests for the lots without one, and `stop_order_ids` lists both until an exit, a flatten or
+a stop move cancels them.
 
 Arming requires a clean reconciliation (`RECONCILE_UNCLEAN` refuses it), a verified journal chain, no end-of-day
 block, the contracts lock, the lease and calendar coverage.
@@ -205,10 +208,28 @@ and one fresh open-orders read** still show the excess: a positions read lagging
 The OTO leg of an entry still working at the broker (same `group_id` as a live entry leg) is never cancelled as excess:
 its own trade's fills are the truth. Open orders are read before positions in every poll for the same reason.
 
+## An entry no lookup answers for
+
+With the trade stream down and no answer to lookups of single orders, the fill of an option's entry would never be
+known and its lots would have no stop. After two polls in a row without an answer the entry is looked for in the
+broker's order list, by our own order id with the same terms (`ENTRY_FROM_ORDER_LIST`): at most one read a poll for
+every entry, then 5, 10, 20 and 30 s apart (four in any minute at most), counted in the call budget. What the list says
+is booked as a lookup's answer would be, once. A position is never taken for a fill. A list that cannot be read says
+nothing: `NO_STOP_ORDER_UNKNOWN` is paged at its second failed read, there is no stop, and it is asked again.
+A sell that has left the open orders and that no lookup answers for is looked for in the same reads of the list, and its
+lots without a stop are paged while neither tells its end (V3-6), from the second read
+of the list that shows it without an end. When only the list told the end of a sell of a part,
+its lots get a second stop: the other lots' stop is not cancelled, since no lookup would confirm that. A sell whose
+send timed out is settled by the same rule as one lost in a crash.
+A stock's entry is not looked for: its stop is a leg of it and rests at the broker without this gateway.
+
 ## When the broker cannot be read (D5, E8)
 
 Every read to an unreachable or 5xx broker backs off per endpoint, 2 s doubling to 60 s, and each failed attempt
-counts against the budget. An outage longer than 60 s pages `BROKER_UNREACHABLE` once (resolved when reads come back).
+counts against the budget. One order looked up by its broker id has a pause of its own (C3-P): it holds back neither
+the lists nor another order, is no outage while the lists answer, and for a stop or a sell never lasts longer than 2 s.
+In one poll nothing more is looked up by id after the first that got no answer, and orders kept waiting go first in the
+next (`oms/turns.py`). An outage longer than 60 s pages `BROKER_UNREACHABLE` once (resolved when reads come back).
 Entries are refused meanwhile (`BROKER_VIEW_STALE`); exits are accepted while the last view is under 30 s old, and
 refused `BROKER_UNREADABLE` otherwise (a re-post of that exit is run again, docs/engine-api.md); stops already
 resting at the broker protect meanwhile.

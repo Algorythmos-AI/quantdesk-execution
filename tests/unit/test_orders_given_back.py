@@ -114,7 +114,7 @@ def _list_reads(r: Rig) -> list[dt.datetime]:
     """From here on, the starts asked of the broker's order list."""
     real, asked = r.b.orders_since, []
 
-    def orders_since(after: dt.datetime) -> list[BrokerOrder]:
+    def orders_since(after: dt.datetime, **_kw: object) -> list[BrokerOrder]:
         asked.append(after)
         return real(after)
 
@@ -126,7 +126,7 @@ def _list_fails(r: Rig) -> Callable[[], None]:
     """The order list alone cannot be read, until the returned function is called."""
     real = r.b.orders_since
 
-    def orders_since(after: dt.datetime) -> list[BrokerOrder]:
+    def orders_since(after: dt.datetime, **_kw: object) -> list[BrokerOrder]:
         raise TransportError("ReadTimeout")
 
     r.b.orders_since = orders_since  # type: ignore[method-assign]

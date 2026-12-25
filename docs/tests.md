@@ -621,6 +621,14 @@ trade is open (a disarm, an expiry or an arming withdrawn never removes it then)
 - `test_an_unauthorized_or_dropped_stream_reconnects_with_backoff_and_reports_down` (unit/test_stream.py)
 - `test_stream_updates_resolve_legs_and_a_reconnect_re_reads_every_unresolved_leg` (unit/test_stream.py)
 
+## C3-P and night B, case 3 (lookups of single orders without an answer)
+
+unit/test_order_lookups.py (the pause of one order, whose turn it is) and unit/test_entry_from_list.py (the entry found
+in the order list). `doubles/real_reads.py` puts the real adapter's reads, pauses and call budget in front of the double.
+
+unit/test_sell_unread.py (a sell no lookup answers for, V3-6; an order every lookup answers "not there" for, V3-1) and
+unit/test_lost_order_edges.py (each edge of the rule that settles a lost order, V3-7).
+
 ## Re-review (A, B, C, D5)
 
 The re-review's items, its reviewer-GREEN guards (`G-E*`) and the core re-pin's Pager.check. Tests in
@@ -1282,7 +1290,7 @@ each asserting the exact boundary, code, field or count the mutants changed. Eac
 - `test_a_lost_stop_is_paged_missing_and_re_rested_for_the_held_lots` (unit/test_mutants_oms_protect.py)
 - `test_the_re_rested_stop_carries_the_trades_price_and_kind` (unit/test_mutants_oms_protect.py)
 - `test_a_stop_known_by_client_id_only_is_found_and_left_resting` (unit/test_mutants_oms_protect.py)
-- `test_a_stale_broker_id_is_not_replaced_by_the_client_ids_leg` (unit/test_mutants_oms_protect.py)
+- `test_beside_a_stale_broker_id_the_stop_that_rests_is_the_trades_stop_again` (unit/test_mutants_oms_protect.py)
 - `test_a_stop_sized_to_the_smaller_of_held_and_the_row_counts_as_protection` (unit/test_mutants_oms_protect.py)
 - `test_a_stop_being_cancelled_is_waited_for` (unit/test_mutants_oms_protect.py)
 - `test_a_wrong_sized_stop_is_cancelled_confirmed_and_rested_for_every_lot` (unit/test_mutants_oms_protect.py)
