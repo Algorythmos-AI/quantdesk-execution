@@ -1,12 +1,14 @@
 """What the unattended-night tests share (tests only): the rig with its heartbeats on the rig's own clock from the
-gateway's first moment, and the few things those tests read back: the journal's disarm rows, the sells the broker
-double was asked for, and a clock that is stepped poll by poll."""
+gateway's first moment, and the few things those tests read back: the standing latches, the journal's disarm rows, the
+sells the broker double was asked for, and a clock that is stepped poll by poll."""
 
 from __future__ import annotations
 
 import datetime as dt
 from collections.abc import Iterable
 from typing import Any
+
+from quantdesk_core.clock import ET
 
 import doubles.rig as rig_module
 from doubles.fake_broker import Rec
@@ -25,7 +27,18 @@ class NightRig(Rig):
     gateway's own `heartbeats=` argument is used, so the clock is the rig's before the gateway's first line runs: a
     time counted from the gateway's start and one counted from a heartbeat are on the same clock, whichever clock of
     the gateway a rule reads (`now`, `monotonic`, or the heartbeats' own). The trade stream is up, so its own page
-    (five minutes down) stays out of what these tests count."""
+    (five minutes down) stays out of what these tests count.
+
+    The heartbeats' monotonic clock follows the rig's wall clock second for second, except for what `jump_wall_clock`
+    moves the wall clock alone."""
+
+    wall_only: float = 0.0  # seconds the wall clock was moved that the heartbeats' monotonic clock did not see
+
+    def jump_wall_clock(self, seconds: float, *, monotonic: float = 0.0) -> None:
+        """The wall clock moves `seconds` on while the monotonic clock moves `monotonic` (a clock that was set, a host
+        that was suspended)."""
+        self.clock.t += dt.timedelta(seconds=seconds)
+        self.wall_only += seconds - monotonic
 
     def build(self, job: bool = False) -> None:
         names = vars(rig_module)  # the rig builds its gateway by this module's name for it
@@ -33,7 +46,7 @@ class NightRig(Rig):
 
         def gateway(**kw: Any) -> Any:
             lim = kw.get("limits") or Limits()
-            beats = Heartbeats(lim.heartbeat_max_s, monotonic=lambda: self.clock().timestamp())
+            beats = Heartbeats(lim.heartbeat_max_s, monotonic=lambda: self.clock().timestamp() - self.wall_only)
             return real(**kw, heartbeats=beats)
 
         names["Gateway"] = gateway
@@ -42,6 +55,30 @@ class NightRig(Rig):
         finally:
             names["Gateway"] = real
         self.gw.on_stream_state(True)
+
+
+def latched(r: Rig, kind: str) -> bool:
+    """The standing latch `kind` is in force today, read as the gateway reads it (`Latches.active`)."""
+    return kind in r.gw.latches.active(r.gw.ny_date())
+
+
+def nothing_latched(r: Rig) -> bool:
+    """No latch of any kind is in force and no latch was paged."""
+    return not r.gw.latches.active(r.gw.ny_date()) and not any(p.startswith("LATCH_") for p in r.pages)
+
+
+def latch_page(kind: str) -> str:
+    """The page a latch sends when it trips, as `unprotected` sends LATCH_UNPROTECTED."""
+    return f"LATCH_{kind.upper()}"
+
+
+def holds_into_the_next_day(r: Rig, kind: str) -> bool:
+    """The latch is standing: on the next New York day it is still in force, and an arming issued that day is
+    refused for it. Moves the rig's clock to that day."""
+    day = r.gw.ny_date() + dt.timedelta(days=1)
+    r.clock.t = dt.datetime.combine(day, dt.time(10, 0), tzinfo=ET)
+    r.arm()
+    return kind in r.gw.latches.active(day) and not r.gw.armed() and "LATCHED" in r.gw.arm_refused
 
 
 def disarm_rows(r: Rig) -> list[dict[str, Any]]:
