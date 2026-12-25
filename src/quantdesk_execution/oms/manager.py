@@ -59,7 +59,7 @@ MOVE_BACKOFF_MAX_S = 60.0
 FLATTEN_QUIET_S = 60.0  # no remembered stop move is tried for this long after any flatten was asked
 MOVE_NOTE_EVERY_S = 300.0  # a remembered move that waits for the budget is noted again this often
 MOVE_PAGE_AFTER_S = 600.0  # and paged once (a warning) when it has waited longer than this, the trade open
-PART_STOPS_TRY_S = 10.0  # two stops of one trade become one at a try this often, once lookups are answered again
+PART_STOPS_TRY_S = 10.0  # a second stop of a trade (a lost sell of a part) is tried this often
 RESIZE_SHORT_MAX_S = 15.0  # a stop for fewer lots than held is resized again within this, whatever the tries
 
 
@@ -190,7 +190,7 @@ class OMS:
             if any(x.state is S.ABSENT for x in legs):  # not one the history has just shown
                 self.note(t, "LOST_ORDER_SETTLED")
 
-    # ---- a lost sell of a part: two stops until lookups are answered --------------------------------------------
+    # ---- a lost sell of a part: a second stop, never a cancel -----------------------------------------------------
     def stops_resting(self, t: Trade, open_orders: list[BrokerOrder]) -> list[BrokerOrder]:
         """Every stop of the trade that rests in `open_orders`: its own first, then any other its protect legs name.
         There is another only after a sell of a part was lost in a crash (`_part_stops`)."""
@@ -211,12 +211,6 @@ class OMS:
             self._no_stop_paged.add(t.trade_id)
             self._tpage(t, "NO_STOP_ORDER_UNKNOWN")
 
-    def _lookup_answers(self, broker_id: str) -> bool:
-        try:
-            return self.s.read_id(broker_id, priority=True) is not None
-        except TransportError:
-            return False
-
     def _part_stops(
         self,
         t: Trade,
@@ -225,34 +219,35 @@ class OMS:
         positions: Mapping[str, Position],
         open_orders: list[BrokerOrder],
     ) -> bool:
-        """The stop of a trade whose sell of a part was lost covers the other lots only. Raising it starts with its
-        cancel, and while lookups get no answer nothing confirms that: every lot would be without a stop, not some.
-        So it is touched only after a lookup was answered. Until then a second stop rests for the lots without one,
-        on a fresh view that shows them held and free. The two become one once lookups are answered. True: nothing
+        """The stop of a trade whose sell of a part was lost covers the other lots only. It is not raised: that starts
+        with its cancel, and lookups that fail before it is confirmed (one answered a moment ago proves nothing) would
+        leave every lot without a stop, not some. A second stop rests for the lots without one, on a fresh view that
+        shows them held and free, and both rest until an exit, a flatten or a stop move cancels them. True: nothing
         more to do for this trade's stop in this poll."""
         if cur is None or not statuses.is_resting_protection(cur) or self._cancel_asked(cur.id):
             return False
         extra = [o for o in self.stops_resting(t, open_orders) if o.id != cur.id]
         if not extra and (cur.remaining >= target or not self._lost_part(t)):
             return False
+        covered = cur.remaining + sum(o.remaining for o in extra)
         last, now = self._part_tried.get(t.trade_id), self.now()
         due = last is None or (now - last).total_seconds() >= PART_STOPS_TRY_S
-        if extra:
+        if covered == target:
+            self._resized(t)
+            self._protection_seen(t, cur)
+            return True
+        if covered > target:  # lots were sold beside them (the lost sell showed up and filled): the second one goes
             if due:
                 self._part_tried[t.trade_id] = now
-                if self._lookup_answers(extra[0].id) and self._drop_extra(t, extra):
-                    return False  # one stop again: it is raised below, as any that is too small
-            if cur.remaining + sum(o.remaining for o in extra) >= target:
-                self._resized(t)
-                self._protection_seen(t, cur)
+                self._drop_extra(t, extra)
             return True
-        if self._lookup_answers(cur.id):
-            return False
-        p, need = positions.get(t.symbol), target - cur.remaining
+        p, need = positions.get(t.symbol), target - covered
         lots = sum(x.held for x in self.active() if x.symbol == t.symbol)
         free = 0 if p is None else min(p.qty_available, p.qty - self._resting_sells(t.symbol, open_orders))
-        legs = [x for c in t.protect_cids if (x := self.s.ob.legs.get(c)) is not None and x.broker_id != cur.id]
-        out = [x for x in legs if not x.terminal and x.state is not S.ABSENT]  # sent, and its end not known
+        legs = [x for c in t.protect_cids if (x := self.s.ob.legs.get(c)) is not None]
+        seen = {cur.id, *(o.id for o in extra)}
+        # sent, not in the list, and its end not known
+        out = [x for x in legs if not x.terminal and x.state is not S.ABSENT and x.broker_id not in seen]
         if out and not due:
             return True  # just sent: the next list shows it
         if due and self._fresh and p is not None and p.qty >= lots and free >= need and not out:

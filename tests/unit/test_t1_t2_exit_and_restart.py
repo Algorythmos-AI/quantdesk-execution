@@ -1349,7 +1349,7 @@ def _never_over(r: Rig, seconds: float, until: Callable[[], bool] = lambda: Fals
 
 def test_t2_a_lost_sell_of_a_part_leaves_no_lot_without_a_stop(tmp_path: Path) -> None:
     """The other lot's stop is not touched: its cancel could not be confirmed. A second stop rests for the lot whose
-    sell was lost, on two fresh views, and the two become one once lookups are answered. (Until this change the test
+    sell was lost, on two fresh views, and both stay when lookups are answered again. (Until this change the test
     pinned the opposite: that lot had no stop for as long as the lookups failed.)"""
     r, t = _lost_part_sell(tmp_path, arrives=False)
     (own,) = r.b.resting_stops(OCC)
@@ -1359,9 +1359,40 @@ def test_t2_a_lost_sell_of_a_part_leaves_no_lot_without_a_stop(tmp_path: Path) -
     assert not [x for x in r.pages if x.startswith(("NO_STOP", "STOP_UNDERSIZED", "PROTECT_MISSING"))]
     assert r.gw.engine_state(t.engine)["positions"][0]["protected_at_broker"] is True
     r.b.fail_gets = 0
-    assert _never_over(r, 60, until=lambda: _stops(r) == [2]) <= 30
-    _never_over(r, 60)
-    assert _stops(r) == [2] and t.state == "open"
+    _never_over(r, 120)
+    assert _stops(r) == [1, 1] and t.state == "open"
+
+
+@pytest.mark.parametrize("answered", range(6))
+@pytest.mark.parametrize("two", [False, True])
+def test_t2_lookups_that_answer_a_few_times_and_fail_again_cost_no_stop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, answered: int, two: bool
+) -> None:
+    """A lookup that was just answered does not promise the one that confirms a cancel."""
+    r, t = _lost_part_sell(tmp_path, arrives=False)
+    if two:
+        _never_over(r, 60, until=lambda: _stops(r) == [1, 1])
+    left = [answered]
+
+    def flicker(real: Callable[..., Any]) -> Callable[..., Any]:
+        def get(*a: Any, **kw: Any) -> Any:
+            r.b.fail_gets = 0 if left[0] > 0 else 10**6
+            left[0] -= 1
+            return real(*a, **kw)
+
+        return get
+
+    monkeypatch.setattr(r.b, "get", flicker(r.b.get))
+    monkeypatch.setattr(r.b, "get_by_client_id", flicker(r.b.get_by_client_id))
+    low: list[int] = []
+
+    def look() -> bool:
+        low.append(sum(_stops(r)))
+        return False
+
+    _never_over(r, 300, until=look)
+    assert left[0] <= 0  # they did answer that often, and failed after it
+    assert min(low) >= (2 if two else 1) and sum(_stops(r)) == 2 and t.held == 2
 
 
 @pytest.mark.parametrize("back", [False, True])
@@ -1372,7 +1403,7 @@ def test_t2_a_second_crash_with_two_stops_resting_keeps_both(tmp_path: Path, bac
     next_process(r)
     r.b.fail_gets = 0 if back else 10**6
     _never_over(r, 120)
-    assert _stops(r) == ([2] if back else [1, 1]) and r.oms.trades[t.trade_id].held == 2
+    assert _stops(r) == [1, 1] and r.oms.trades[t.trade_id].held == 2
 
 
 @pytest.mark.parametrize("arrives", [False, True])
@@ -1396,7 +1427,7 @@ def test_t2_a_crash_as_the_second_stop_is_sent(tmp_path: Path, arrives: bool) ->
     assert _stops(r) == [1, 1]
     r.b.fail_gets = 0
     _never_over(r, 120)
-    assert _stops(r) == [2] and r.oms.trades[t.trade_id].held == 2
+    assert sum(_stops(r)) == 2 and r.oms.trades[t.trade_id].held == 2
 
 
 def test_t2_an_exit_with_two_stops_resting_waits_for_lookups_and_then_sells_every_lot_once(tmp_path: Path) -> None:
@@ -1458,7 +1489,7 @@ def test_t2_a_second_stop_the_broker_ends_while_nobody_can_look_is_paged(tmp_pat
     r.b.resting_stops(OCC)[1].status = "canceled"
     assert _never_over(r, 60, until=lambda: "NO_STOP_ORDER_UNKNOWN_T1" in r.pages) <= 30
     r.b.fail_gets = 0
-    assert _never_over(r, 60, until=lambda: _stops(r) == [2]) <= 30
+    assert _never_over(r, 60, until=lambda: _stops(r) == [1, 1]) <= 30
 
 
 def test_guard_t2_a_stop_that_filled_before_the_second_one_rested_is_not_guessed_at(tmp_path: Path) -> None:

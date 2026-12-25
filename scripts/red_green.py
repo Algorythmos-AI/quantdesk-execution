@@ -11357,17 +11357,14 @@ BREAKS += [
         f"{TX}::test_t2_a_lost_sell_of_a_part_leaves_no_lot_without_a_stop",
         "oms/manager.py",
         "a short stop is raised by its cancel while nobody can look",
-        (
-            "        if self._lookup_answers(cur.id):\n            return False\n",
-            "        if True:\n            return False\n",
-        ),
+        ("        if self._part_stops(t, cur, target, positions, open_orders):\n            return\n", ""),
     ),
     b(
         "T2",
-        f"{TX}::test_t2_a_lost_sell_of_a_part_leaves_no_lot_without_a_stop",
+        f"{TX}::test_t2_lookups_that_answer_a_few_times_and_fail_again_cost_no_stop[False-4]",
         "oms/manager.py",
-        "two stops are never made one",
-        ("if self._lookup_answers(extra[0].id) and self._drop_extra(t, extra):", "if False:"),
+        "a short stop is raised by its cancel once a lookup was answered",
+        ("        if self._part_stops(t, cur, target, positions, open_orders):\n            return\n", ""),
     ),
     b(
         "T2",
