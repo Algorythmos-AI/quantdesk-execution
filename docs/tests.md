@@ -870,6 +870,7 @@ and `Pager` on a tmp root, a failing mock wire and a clock the test moves; the s
 - `test_a_restarted_gateway_takes_no_entry_until_it_has_claimed_and_raised_its_predecessor_s_page`
 - `test_the_hold_ends_once_the_predecessor_s_page_is_delivered`
 - `test_the_predecessor_hold_counts_only_other_instances_markers`
+- `test_an_unreadable_marker_holds_entries_until_the_sweep_claims_it_and_page_lost_after`
 - `test_the_predecessor_hold_never_holds_an_exit_a_stop_or_a_flatten`
 - `test_a_fault_reading_the_markers_holds_entries`
 - `test_a_gateway_takes_no_entry_before_its_first_full_sweep_even_with_no_marker_left`
@@ -2533,6 +2534,8 @@ the fourth `FLATTEN_NOT_FLAT` (a close of the gateway's own that has not worked 
 - `test_joined_only_a_job_tells_the_api_at_once`
 - `test_joined_the_end_of_day_job_leaves_the_gateway_s_reports_alone`
 - `test_joined_a_loss_after_he_ended_the_automatic_arming_latches_at_its_journalled_limit`
+- `test_joined_a_latch_that_stands_is_one_disarm_however_many_healthy_starts_follow`
+- `test_joined_a_stop_given_up_before_the_poll_reads_the_arming_ends_the_one_that_read_shows`
 - `test_joined_a_trade_closed_in_an_outage_with_every_call_window_full_is_flat_or_under_its_stops_by_the_cut_off`
 - `test_joined_stops_refused_in_an_outage_give_no_try_back_when_a_sell_is_shown_late`
 - `test_joined_a_stop_shown_late_is_asked_to_end_again_when_the_trade_has_closed_meanwhile`

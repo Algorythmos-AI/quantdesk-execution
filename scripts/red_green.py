@@ -10112,6 +10112,23 @@ BREAKS += [
     ),
     b(
         "PH",
+        f"{CR}::test_an_unreadable_marker_holds_entries_until_the_sweep_claims_it_and_page_lost_after",
+        "runtime.py",
+        "an entry goes through beside a marker that cannot be read",
+        (
+            "            except (OSError, ValueError):\n                data = None\n",
+            "            except (OSError, ValueError):\n                continue\n",
+        ),
+    ),
+    b(
+        "PH",
+        f"{CR}::test_an_unreadable_marker_holds_entries_until_the_sweep_claims_it_and_page_lost_after",
+        "runtime.py",
+        "a page the sweep found lost is not heard of",
+        ("            raise PagerUnavailable\n        self.pager.check()\n", "            raise PagerUnavailable\n"),
+    ),
+    b(
+        "PH",
         f"{CR}::test_a_fault_reading_the_markers_holds_entries",
         "gateway.py",
         "markers that cannot be read hold nothing",
@@ -22017,6 +22034,30 @@ BREAKS += [
         "gateway.py",
         "no loss latch is judged after his kill 1 and a restart",
         ("            arm = self._day_arming()\n", "            arm = None\n"),
+    ),
+    b(
+        "JOIN",
+        "unit/test_joined_latch_restart.py::test_joined_a_latch_that_stands_is_one_disarm_however_many_healthy_starts_follow[database_lost-False-True]",
+        "gateway.py",
+        "a latch that stands at a start disarms a second time",
+        (
+            "        if self.arming is None:\n            self._recall_latch_disarm()\n",
+            "        if False:\n            self._recall_latch_disarm()\n",
+        ),
+    ),
+    b(
+        "JOIN",
+        "unit/test_joined_latch_restart.py::test_joined_a_stop_given_up_before_the_poll_reads_the_arming_ends_the_one_that_read_shows[True]",
+        "gateway.py",
+        "a latch no disk took before the read is not of the newer arming that read shows",
+        ("        self._hold_over(raw, early)\n", ""),
+    ),
+    b(
+        "JOIN",
+        "unit/test_joined_latch_restart.py::test_joined_a_stop_given_up_before_the_poll_reads_the_arming_ends_the_one_that_read_shows[False]",
+        "risk/standing.py",
+        "a latch no disk took disarms nothing",
+        ('            self.gw._disarm_for_latch(["latch:unreadable"])\n', "            pass\n"),
     ),
 ]
 
