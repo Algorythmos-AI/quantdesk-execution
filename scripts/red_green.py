@@ -13588,6 +13588,13 @@ BREAKS += [
     ),
     b(
         "DB-3",
+        "unit/test_ordinary_nights.py::test_db3_a_cancel_our_own_budget_refuses_on_an_ordinary_day_goes_on_as_before_the_rule",
+        "oms/manager.py",
+        "a refused cancel is read once with the store there too",
+        ("once = self.s.no_call and lost and not asked", "once = self.s.no_call and not (lost and asked)"),
+    ),
+    b(
+        "DB-3",
         f"{LC}::test_db3_a_cancel_the_broker_itself_refused_is_followed_as_before",
         "oms/sender.py",
         "a broker's own refusal is taken for our budget's",

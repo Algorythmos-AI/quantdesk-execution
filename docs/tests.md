@@ -1849,6 +1849,11 @@ unit/test_database_lost.py, on a clock of its own, with production's waits and a
 - `test_db3_a_page_goes_out_without_its_trades_number_when_that_cannot_be_saved`
 - `test_db5_a_fault_in_the_rule_itself_is_paged_and_the_poll_goes_on`
 
+unit/test_ordinary_nights.py, seeded nights on which the store answers, compared with what they did before the rule:
+
+- `test_db3_a_cancel_our_own_budget_refuses_on_an_ordinary_day_goes_on_as_before_the_rule`
+- `test_db3_a_night_on_which_the_store_answers_is_the_night_before_the_rule`
+
 unit/test_database_lost_calls.py, two to four trades behind the real call budget (`broker/budget.py`):
 
 - `test_db3_every_trade_is_back_under_its_stop_with_the_calls_of_one_minute`

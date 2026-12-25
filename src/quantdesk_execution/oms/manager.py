@@ -1213,15 +1213,15 @@ class OMS:
         return False
 
     def _take_back(self, t: Trade, sell_id: str) -> bool:
-        """Cancel the working sell and confirm. A cancel that our own budget refused is not on its way: one read (it
-        may have filled), and on. With the lease store lost the calls held for this are used: the first cancel, and one
-        read that leaves what the stop needs; asked again, the cancel uses a free call only."""
+        """Cancel the working sell and confirm. With the lease store lost the calls held for this are used: the first
+        cancel, and one read that leaves what the stop needs; asked again, the cancel uses a free call only. A first
+        cancel that our own budget refused is then not on its way: one read (it may have filled), and on."""
         asked, lost = self._cancel_asked(sell_id), self.s.outage.way_back() > 0
         after = self.s.outage.stop_calls() + (2 if t.stop_broker_id else 0)  # a part's stop goes first: two more
         with self.s.spending(t.trade_id, after) if lost else contextlib.nullcontext():
             with self.s.spending("", 0) if lost and asked else contextlib.nullcontext():
                 self.s.cancel(sell_id)
-            once = self.s.no_call and not (lost and asked)
+            once = self.s.no_call and lost and not asked
             return self.s.confirm_terminal(sell_id, priority=True, polls=1 if once else None)[0]
 
     def _book_leg(self, t: Trade, broker_id: str) -> None:

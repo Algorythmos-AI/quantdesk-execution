@@ -1664,3 +1664,4 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | DB-3 | `test_db3_with_every_window_used_up_from_one_call_on_the_trade_ends_flat_or_under_its_stop[sell-rests-store away]` | no call left from the sell on: nothing is held to take the sell back (`oms/manager.py`) | yes | yes |
 | DB-3 | `test_db3_with_every_window_used_up_from_one_call_on_the_trade_ends_flat_or_under_its_stop[cancel-fills-store away]` | no call left from the stop's cancel on: its confirmation is not held (`oms/manager.py`) | yes | yes |
 | DB-3 | `test_db3_the_store_back_another_trades_exit_waits_under_its_stop_or_holds_every_call[14]` | the store back and a sell of the outage out, another trade's exit holds no way back (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_a_cancel_our_own_budget_refuses_on_an_ordinary_day_goes_on_as_before_the_rule` | a refused cancel is read once with the store there too (`oms/manager.py`) | yes | yes |

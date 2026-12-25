@@ -216,10 +216,18 @@ def _sell_out(s: Many, *which: int) -> None:
         s.r.sender.release(t.trade_id)
 
 
+def _no_store(s: Many) -> None:
+    """The store is lost, and one renewal has failed; no poll."""
+    s.store.down = True
+    s.r.gw.lease.acquire()
+    assert s.r.gw.database_lost.way_back()
+
+
 def test_db3_a_cancel_our_own_budget_refused_is_read_once_and_the_next_trade_follows(tmp_path: Path) -> None:
     s = Many(tmp_path, (1, 1))
     _sell_out(s, 0, 1)
     s.r.clock.t += dt.timedelta(seconds=11)  # their time is over
+    _no_store(s)
     s.use_up()
     s.refused.clear()
     began = s.r.clock()
@@ -235,6 +243,7 @@ def test_db3_a_fill_is_seen_although_our_own_budget_refused_the_cancel(tmp_path:
     s = Many(tmp_path, (1,))
     _sell_out(s, 0)
     s.r.clock.t += dt.timedelta(seconds=11)
+    _no_store(s)
     s.refused.clear()
     real = s.r.b.cancel
 
@@ -252,6 +261,7 @@ def test_db3_a_cancel_the_broker_itself_refused_is_followed_as_before(tmp_path: 
     s = Many(tmp_path, (1,))
     _sell_out(s, 0)
     s.r.clock.t += dt.timedelta(seconds=11)
+    _no_store(s)
 
     def cancel(oid: str, *, protective: bool = True) -> None:
         raise RateLimited("cancel")

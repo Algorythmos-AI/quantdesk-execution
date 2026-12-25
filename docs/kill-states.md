@@ -131,7 +131,7 @@ A trade still open by then has only its stop at the broker. So:
   trade had neither for up to 56 s without those two, measured, and has neither for 8 s at most with them. Without room
   for all of them the stop stays and the trade waits for the next poll
   (`EXIT_DEFERRED_BUDGET`). A trade whose sell began before the outage holds them from the first poll that has them free.
-  A cancel this gateway's own budget refused is not waited for: one read, and the next trade. Trades without any stop go
+  A sell's cancel that this gateway's own budget refused in an outage is not waited for: one read, and the next trade. Trades without any stop go
   first, parts next, trades given up last. Held at most, measured: 9 calls for one trade and 12 for a part; 27 for four
   trades and 36 for four parts, of the 120 of a minute. Two closes and the polls' own reads can use up a minute: a third
   trade may then wait under its stop until the lease renews.
