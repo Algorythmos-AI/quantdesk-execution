@@ -13989,8 +13989,8 @@ BREAKS += [
         "oms/manager.py",
         "the cancel of an order shown late is asked once",
         (
-            "            asks = not self._cancel_asked(leg.broker_id) or self._cancel_overdue(leg.broker_id)\n",
-            "            asks = not self._cancel_asked(leg.broker_id)\n",
+            "        due = not self._cancel_asked(broker_id) or self._cancel_overdue(broker_id)",
+            "        due = not self._cancel_asked(broker_id)",
         ),
     ),
     b(
