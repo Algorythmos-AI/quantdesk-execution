@@ -162,13 +162,28 @@ def test_owner_stop_an_api_unreachable_for_a_while_in_the_session_costs_nothing(
     assert "held" not in _job(r) and not first_night.pending(r.data)
 
 
-def test_owner_stop_a_read_lost_only_after_the_close_costs_nothing(tmp_path: Path) -> None:
+@pytest.mark.parametrize("he", [False, True])
+def test_owner_stop_a_first_read_lost_after_the_close_is_not_known(tmp_path: Path, he: bool) -> None:
+    """Served three seconds before the end, and nothing after it could be read: he may have disarmed in between."""
     r = _first_night(tmp_path)
     taken_and_confirmed(r)
     _stopped_out(r)
     _at(r, 15, 59, 57)
     _polls(r, 1)
+    if he:
+        _disarms(r)
     _at(r, 16, 0)
+    r.arm_down = True
+    _polls(r, 3)
+    assert _rows(r) == []
+    _held(r, _job(r), NOT_KNOWN)
+
+
+def test_owner_stop_a_read_lost_after_the_night_was_ended_costs_nothing(tmp_path: Path) -> None:
+    r = _first_night(tmp_path)
+    taken_and_confirmed(r)
+    _stopped_out(r)
+    _close(r)
     r.arm_down = True
     _polls(r, 3)
     assert "held" not in _job(r) and not first_night.pending(r.data)
@@ -362,4 +377,5 @@ def test_owner_stop_a_state_that_cannot_be_looked_at_stops_no_poll(tmp_path: Pat
     _stopped_out(r)
     r.chain._at_hand = lambda: 1 / 0
     _close(r)
-    assert night.read(r.data).seen_out  # by the reads near the end
+    n = night.read(r.data)
+    assert n.status == night.ENDED and not n.seen_out

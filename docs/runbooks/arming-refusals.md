@@ -257,8 +257,10 @@ and nothing is paged or suspended, because it is no fault.
   with `OWNER` and the actor `api`, written when the api stopped serving the arming before its time. Switching automatic
   arming off after the noted take is no disarm: that night can pass.
 - `NOT_SEEN_TO_ITS_END`: the service did not see the api serve the arming up to its end, so you may have disarmed. The
-  api could not be read at the close (one lost read just before it is enough), or your yes was over and the last good
-  read was more than 30 s before the end, or the api stopped serving it in the last 5 s and your yes was over too.
+  api could not be read at the close (one lost read just before it or just after it is enough), or your yes was over and
+  the last good read was more than 30 s before the end, or the api stopped serving it in the last 5 s and your yes was
+  over too. What stays unseen: your yes was already over and you disarm between the last good read (30 s before the end at
+  most, two in a normal night) and the end. Such a night can pass.
 
 If the service restarts after your disarm and before it has read it, it finds the arming in force on its own record: that
 is a restart under an automatic arming, a fault as ever (`AUTO_RESTART`), and the night is not clean.

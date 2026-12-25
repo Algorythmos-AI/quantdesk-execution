@@ -15001,20 +15001,20 @@ BREAKS += [
     ),
     b(
         "AUTOARM",
-        f"{AOS}::test_owner_stop_with_the_api_unreachable_from_then_to_the_job_is_not_known",
+        f"{AOS}::test_owner_stop_an_api_back_after_the_close_tells_nothing_of_the_time_before",
         "auto_arm/chain.py",
-        "a night whose end nobody read passes",
-        (
-            "            if asked < arming.expires_at:\n                self._seen_on = None",
-            "            if False:\n                self._seen_on = None",
-        ),
+        "a night whose last reads failed passes",
+        ("        if served is None:\n            self._seen_on = None\n", "        if served is None:\n"),
     ),
     b(
         "AUTOARM",
-        f"{AOS}::test_owner_stop_a_read_lost_only_after_the_close_costs_nothing",
+        f"{AOS}::test_owner_stop_a_first_read_lost_after_the_close_is_not_known",
         "auto_arm/chain.py",
-        "a read lost after the close holds the night",
-        ("            if asked < arming.expires_at:", "            if True:"),
+        "a night passes with the api unreadable after the close",
+        (
+            "        if not isinstance(auto, Mapping):\n            return False\n        if yes is not None:",
+            "        if yes is not None and isinstance(auto, Mapping):",
+        ),
     ),
     b(
         "AUTOARM",
@@ -15056,7 +15056,10 @@ BREAKS += [
         f"{AOS}::test_owner_stop_a_service_that_stood_still_over_the_close_knows_only_by_the_yes",
         "auto_arm/chain.py",
         "the yes that still stands says nothing",
-        ("        if yes is not None and isinstance(auto, Mapping):", "        if False:"),
+        (
+            "        if yes is not None:\n            return self._stands(auto) == yes",
+            "        if False:\n            return True",
+        ),
     ),
     b(
         "AUTOARM",

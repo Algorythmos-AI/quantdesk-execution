@@ -177,7 +177,8 @@ def judge(
     """The verdict for `day`. `positions` None: the broker could not be read. `records`: the journal's rows, None
     when they could not be read. `suspended`: the marker is there or cannot be read, or a stop came in the night. `lost_page`: True, False, or
     None for "not known". Only exactly True and exactly False are answers.
-    `issued_at`: the arming this chain took tonight, as its record names it; None when it took none. `seen_out`: the api was seen to serve it up to its end."""
+    `issued_at`: the arming this chain took tonight, as its record names it; None when it took none.
+    `seen_out`: the api was seen to serve it up to its end."""
     his = False
     why: list[str] = []
     if positions is None:

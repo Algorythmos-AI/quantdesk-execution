@@ -628,8 +628,7 @@ class Chain:
         if arming is None or not self._held(arming):
             return False
         if served is None:
-            if asked < arming.expires_at:
-                self._seen_on = None
+            self._seen_on = None
             return False
         if served:
             self._seen_on = asked, self._stands(self._hand()), arming.expires_at
@@ -653,13 +652,15 @@ class Chain:
 
     def _seen_out(self, now: dt.datetime) -> bool:
         """The api served the arming up to its end. A disarm ends the owner's yes: the one that stood at the last read
-        that served the arming still stands, so there was none. With that yes revoked before, or no state read now, the
-        last read must lie shortly before the end. A read that failed since: not known."""
+        that served the arming still stands, so there was none. With that yes revoked before, that read must lie shortly
+        before the end. A read that failed since, this poll's too: not known."""
         if self._cut_short or self._seen_on is None:
             return False
         at, yes, end = self._seen_on
         auto = self._hand()
-        if yes is not None and isinstance(auto, Mapping):
+        if not isinstance(auto, Mapping):
+            return False
+        if yes is not None:
             return self._stands(auto) == yes
         return now >= end and (end - at).total_seconds() <= SEEN_S
 

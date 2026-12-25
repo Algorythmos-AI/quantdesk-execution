@@ -358,13 +358,14 @@ def test_disarm_report_that_cannot_be_kept_is_still_sent_and_is_paged(
     assert len(api.got) == 2 and "DISARM_FILE_UNWRITABLE" in r.pages
 
 
-def test_disarm_report_a_job_beside_the_gateway_leaves_the_file_alone(tmp_path: Path) -> None:
+@pytest.mark.parametrize("answers", [(), (LOST,)])
+def test_disarm_report_a_job_beside_the_gateway_leaves_the_file_alone(tmp_path: Path, answers: tuple[Any, ...]) -> None:
     r = _armed(tmp_path)
     Api(r, *[LOST] * 9)
     r.gw.disarm(DisarmReason.CLOCK_SKEW)
     before = (r.data / disarm_report.FILE).read_bytes()
     r.build(job=True)
-    api = Api(r)
+    api = Api(r, *answers)
     r.gw.disarm(DisarmReason.JOURNAL_FAILURE)
     assert [x["reason_code"] for x in api.got] == ["JOURNAL_FAILURE"]
     assert (r.data / disarm_report.FILE).read_bytes() == before
