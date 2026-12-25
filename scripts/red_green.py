@@ -11333,14 +11333,14 @@ BREAKS += [
         f"{TX}::test_t2_a_lost_order_is_settled_only_by_two_views_in_a_row",
         "oms/manager.py",
         "one view settles a lost order",
-        ("            if self._views_agree[t.trade_id] >= 2:", "            if self._views_agree[t.trade_id] >= 1:"),
+        ("        if self._views_agree[t.trade_id] >= 2:", "        if self._views_agree[t.trade_id] >= 1:"),
     ),
     b(
         "T2",
         f"{TX}::test_guard_t2_an_order_the_broker_has_but_does_not_list_is_never_doubled",
         "oms/manager.py",
         "lots a hidden order holds are taken as free",
-        ("                or p.qty_available < t.held  #", "                or False  #"),
+        ("            or p.qty_available < t.held  #", "            or False  #"),
     ),
     b(
         "T2",
@@ -11348,8 +11348,8 @@ BREAKS += [
         "oms/manager.py",
         "the position is held against one trade's lots only",
         (
-            "            lots = sum(x.held for x in self.active() if x.symbol == t.symbol)\n",
-            "            lots = t.held\n",
+            "        lots = sum(x.held for x in self.active() if x.symbol == t.symbol)\n",
+            "        lots = t.held\n",
         ),
     ),
     b(
@@ -11357,7 +11357,7 @@ BREAKS += [
         f"{TX}::test_t2_a_lost_sell_of_a_part_keeps_the_stop_of_the_rest_and_is_paged",
         "oms/manager.py",
         "a lost sell is settled beside the trade's own smaller stop, which is then cancelled",
-        ("                or p.qty_available < t.held  #", "                or False  #"),
+        ("            or p.qty_available < t.held  #", "            or False  #"),
         ("[o for o in open_orders if o.id not in others]", "[o for o in open_orders if False]"),
     ),
     b(
@@ -11372,7 +11372,7 @@ BREAKS += [
         f"{TX}::test_t2_a_lost_order_with_no_view_of_the_account_sends_nothing_and_says_there_is_no_stop",
         "oms/manager.py",
         "the owner is not told that a position has no stop",
-        ('                    self._tpage(t, "NO_STOP_ORDER_UNKNOWN")\n', ""),
+        ('                self._tpage(t, "NO_STOP_ORDER_UNKNOWN")\n', ""),
     ),
     b(
         "T2",

@@ -725,7 +725,7 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | Mutation | `test_flatten_follows_a_working_sell_and_re_protects_after_its_timeout` | `self.note(t, "EXIT_WORKING")` -> `self.note("EXIT_WORKING")` (`oms/manager.py`) | yes | yes |
 | Mutation | `test_an_option_bid_under_a_dollar_is_still_a_bid` | `if q is not None and q.halt_state != "halted" and (not q.bid.is_finite() or q.bid <= 0):` -> `if q is not ...` (`oms/manager.py`) | yes | yes |
 | Mutation | `test_a_trading_quote_ends_the_unknown_episode_and_sells_at_the_first_collar` | `t.halt_unknown_since = ""  # a confirmed halt or a `trading` reading ends the unknown episode (F1)` -> `t....` (`oms/manager.py`) | yes | yes |
-| Mutation | `test_a_flatten_without_a_trading_quote_is_deferred_and_paged` | `if not t.flatten_deferred_since:` -> `if t.flatten_deferred_since:` (`oms/manager.py`) | yes | yes |
+| Mutation | `test_a_flatten_without_a_trading_quote_is_deferred_and_paged` | `first = not t.flatten_deferred_since` -> `first = bool(t.flatten_deferred_since)` (`oms/manager.py`) | yes | yes |
 | Mutation | `test_an_unknown_halt_state_is_bounded_at_exactly_five_minutes` | `self.now() - since >= FLATTEN_WAIT or (close is not None and self.now() >= close - LAST_CALL)` -> `self.no...` (`oms/manager.py`) | yes | yes |
 | Mutation | `test_an_unknown_halt_state_is_bounded_at_five_minutes_before_the_close` | `self.now() - since >= FLATTEN_WAIT or (close is not None and self.now() >= close - LAST_CALL)` -> `self.no...` (`oms/manager.py`) | yes | yes |
 | Mutation | `test_no_quote_and_no_broker_price_sells_nothing` | `if mark is None or mark <= 0:` -> `if mark is None or mark < 0:` (`oms/manager.py`) | yes | yes |
@@ -1163,6 +1163,67 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | JT | `test_expiry_sweep_pages_before_its_timeout_however_many_contracts_expire[one-try-overruns]` | a sweep sends every instruction whatever the time left (`gateway.py`) | yes | yes |
 | JT | `test_expiry_sweep_pages_before_its_timeout_however_many_contracts_expire[retries-overrun]` | a retry starts with no time left for it (`jobs.py`) | yes | yes |
 | JT | `test_expiry_sweep_budgets_against_the_timeout_jobs_yaml_gives_it` | the budget is not the timeout jobs.yaml gives the job (`jobs.py`) | yes | yes |
+| LU | `test_an_unreadable_latch_file_refuses_entries_as_a_fault_never_as_a_loss[day]` | an unreadable day latch is refused as a day loss latch (`risk/guard.py`) | yes | yes |
+| LU | `test_an_unreadable_latch_file_refuses_entries_as_a_fault_never_as_a_loss[week]` | an unreadable week latch is refused as a week loss latch (`risk/guard.py`) | yes | yes |
+| LU | `test_an_unreadable_latch_file_refuses_entries_as_a_fault_never_as_a_loss[correlated]` | an unreadable correlated latch is refused as a correlated loss latch (`risk/guard.py`) | yes | yes |
+| LU | `test_an_unreadable_latch_file_refuses_entries_as_a_fault_never_as_a_loss[stop_slippage]` | an unreadable stop_slippage latch is refused as a stop_slippage loss latch (`risk/guard.py`) | yes | yes |
+| LU | `test_an_unreadable_latch_file_refuses_entries_as_a_fault_never_as_a_loss[engine_gap_hunter]` | an unreadable engine_gap_hunter latch is refused as a engine_gap_hunter loss latch (`risk/guard.py`) | yes | yes |
+| LU | `test_an_unreadable_latch_folder_refuses_entries_as_a_fault` | an unreadable latch folder is refused as LATCH_FOLDER (`risk/guard.py`) | yes | yes |
+| LU | `test_after_an_unreadable_latch_disarm_every_refusal_says_so_until_the_owner_arms_again` | a refusal after the disarm no longer says it was a fault (`gateway.py`) | yes | yes |
+| LU | `test_after_an_unreadable_latch_disarm_every_refusal_says_so_until_the_owner_arms_again` | an unreadable-latch disarm is not marked a fault (`gateway.py`) | yes | yes |
+| LU | `test_after_an_unreadable_latch_disarm_every_refusal_says_so_until_the_owner_arms_again` | the mark is lost at a restart (`gateway.py`) | yes | yes |
+| LU | `test_after_an_unreadable_latch_disarm_every_refusal_says_so_until_the_owner_arms_again` | the mark is not written with the disarm (`gateway.py`) | yes | yes |
+| LU | `test_after_an_unreadable_latch_disarm_every_refusal_says_so_until_the_owner_arms_again` | a new arming keeps the old mark (`gateway.py`) | yes | yes |
+| LU | `test_after_an_unreadable_latch_disarm_every_refusal_says_so_until_the_owner_arms_again` | an unreadable latch disarm is not logged with its files (`gateway.py`) | yes | yes |
+| LU | `test_a_loss_latch_disarm_carries_disarmed_latch_alone` | a fault after a loss disarm marks the loss disarm a fault (`gateway.py`) | yes | yes |
+| LU | `test_a_loss_latch_and_an_unreadable_one_at_once_disarm_as_a_loss_and_page_the_fault` | a loss latch beside an unreadable one marks the disarm a fault (`gateway.py`) | yes | yes |
+| LU | `test_a_disarm_whose_fault_mark_cannot_be_read_back_counts_as_a_fault[corrupt]` | a fault mark that cannot be read back counts as a loss (`gateway.py`) | yes | yes |
+| LU | `test_a_disarm_whose_fault_mark_cannot_be_read_back_counts_as_a_fault[missing]` | a fault mark that cannot be read back counts as a loss (`gateway.py`) | yes | yes |
+| LU | `test_a_disarm_whose_fault_mark_cannot_be_read_back_counts_as_a_fault[another_arming]` | a fault mark that cannot be read back counts as a loss (`gateway.py`) | yes | yes |
+| H4R | `test_h4_protected_events_written` | a resting stop is not journalled (`oms/manager.py`) | yes | yes |
+| H4R | `test_h4_protected_events_written` | protected is journalled at every poll (`oms/manager.py`) | yes | yes |
+| H4R | `test_h4_protected_events_written` | a stop found missing is not journalled (`oms/manager.py`) | yes | yes |
+| H4R | `test_h4_protected_events_written` | a missing stop that rests again is not rerested (`oms/manager.py`) | yes | yes |
+| H4R | `test_h4_a_trade_remembers_it_was_protected_across_a_restart` | the trade forgets it was protected (`oms/trades.py`) | yes | yes |
+| H4R | `test_h4_evidence_that_cannot_be_written_never_stops_protection[fault0]` | a journal failure in the evidence stops protection (`outbox/store.py`) | yes | yes |
+| H4R | `test_h4_protection_events_are_contract_documents_and_not_legs` | evidence is replayed as a step of a leg (`outbox/store.py`) | yes | yes |
+| H4R | `test_h4_protection_events_are_contract_documents_and_not_legs` | the broker's client order id of an OTO leg is journalled as ours (`outbox/store.py`) | yes | yes |
+| H4R | `test_h4_eod_result_written_every_run` | an OK run writes no result (`jobs.py`) | yes | yes |
+| H4R | `test_h4_eod_result_written_when_the_run_raises` | a run that raises writes no result (`jobs.py`) | yes | yes |
+| H4R | `test_h4_eod_result_when_the_broker_cannot_be_read[err1]` | a refused read (401/403) raises out of the reconcile (`jobs.py`) | yes | yes |
+| H4R | `test_h4_eod_orphans_unreadable_is_null_never_zero` | unreadable orphans are 0 (`jobs.py`) | yes | yes |
+| H4R | `test_h4_eod_counts_open_orders_the_journal_does_not_hold` | an order of ours by prefix that the journal does not hold is not an orphan (`reconcile/eod.py`) | yes | yes |
+| H4R | `test_h4_eod_result_unwritten_is_paged_and_fails_an_ok_run` | a result that could not be written is not paged (`jobs.py`) | yes | yes |
+| H4R | `test_h4_eod_result_unwritten_is_paged_and_fails_an_ok_run` | a lost result page disarms (`runtime.py`) | yes | yes |
+| H4R | `test_h4_page_ledger_line_per_page` | a page leaves no line (`runtime.py`) | yes | yes |
+| H4R | `test_h4_page_ledger_line_per_page` | the ledger claims a channel took the page (`runtime.py`) | yes | yes |
+| H4R | `test_h4_page_ledger_records_a_loss_and_no_pager` | a lost page leaves no line (`runtime.py`) | yes | yes |
+| H4R | `test_h4_page_ledger_that_cannot_be_written_never_stops_a_page` | a ledger that cannot be written stops the page (`runtime.py`) | yes | yes |
+| H4R | `test_h4_eod_an_oto_leg_is_known_by_its_group_or_as_a_trades_stop` | a trade's stop is an orphan (`reconcile/eod.py`) | yes | yes |
+| H4R | `test_h4_eod_an_oto_leg_is_known_by_its_group_or_as_a_trades_stop` | an OTO leg known only by its group is an orphan (`reconcile/eod.py`) | yes | yes |
+| H4R | `test_h4_a_refusal_journals_and_replays_every_code` | the gateway journals only the first code of a refusal (`gateway.py`) | yes | yes |
+| H4R | `test_h4_a_refusal_journals_and_replays_every_code` | replay restores only the first code of a refusal (`gateway.py`) | yes | yes |
+| H4R | `test_h4_a_legacy_refusal_row_replays_as_its_one_code` | a row without reason_codes replays as no code (`gateway.py`) | yes | yes |
+| H4R | `test_h4_order_event_keeps_reason_code_the_first_of_reason_codes` | reason_code is not the first of reason_codes (`outbox/journal.py`) | yes | yes |
+| H4R | `test_h4_order_event_keeps_reason_code_the_first_of_reason_codes` | reason_codes are not cut to 16 unique codes (`outbox/journal.py`) | yes | yes |
+| H4R | `test_h4_order_event_keeps_reason_code_the_first_of_reason_codes` | a one-code rejected row carries no reason_codes (`outbox/journal.py`) | yes | yes |
+| H4R | `test_h4_a_fill_row_carries_the_brokers_filled_at` | a fill row carries no broker order (`outbox/store.py`) | yes | yes |
+| H4R | `test_h4_an_end_row_carries_the_brokers_order[canceled-cancel_confirmed-canceled_at]` | a cancel_confirmed row carries no broker order (`outbox/store.py`) | yes | yes |
+| H4R | `test_h4_an_end_row_carries_the_brokers_order[expired-rejected-expired_at]` | a broker rejected or expired row carries no broker order (`outbox/store.py`) | yes | yes |
+| H4R | `test_h4_an_end_row_carries_the_brokers_order[canceled-cancel_confirmed-canceled_at]` | raw keeps fields outside the closed list (`outbox/journal.py`) | yes | yes |
+| H4R | `test_h4_an_end_row_carries_the_brokers_order[canceled-cancel_confirmed-canceled_at]` | raw keeps a nested value under a kept field (`outbox/journal.py`) | yes | yes |
+| H4R | `test_h4_every_leg_kind_is_told_apart_by_its_client_order_id` | a leg's client order id is not its kind's (`oms/manager.py`) | yes | yes |
+| H4R | `test_h4_a_broker_made_stop_leg_fill_is_journaled_under_its_trade` | a broker-made stop leg's fill is booked with no journal row (`oms/manager.py`) | yes | yes |
+| H4R | `test_h4_a_broker_made_stop_leg_fill_is_journaled_under_its_trade` | a broker-made stop leg's partial fill is journaled as a fill (`oms/manager.py`) | yes | yes |
+| H4R | `test_h4_only_this_trades_broker_made_stop_is_journaled_as_its_child` | our own leg's fill is journaled a second time, as a child (`oms/manager.py`) | yes | yes |
+| H4R | `test_h4_only_this_trades_broker_made_stop_is_journaled_as_its_child` | a broker-made order of another group is journaled as this trade's (`oms/manager.py`) | yes | yes |
+| H4R | `test_h4_a_broker_made_stop_leg_fill_is_journaled_under_its_trade` | a child fill row carries no broker order (`outbox/store.py`) | yes | yes |
+| H4R | `test_h4_a_stop_that_fills_before_a_poll_sees_it_resting_is_protected_first` | a stop that filled before a poll saw it resting gets no protected row (`oms/manager.py`) | yes | yes |
+| H4R | `test_h4_a_stop_that_fills_before_a_poll_sees_it_resting_is_protected_first` | the protected row written at a fill carries no broker order (no submitted_at) (`outbox/store.py`) | yes | yes |
+| H4R | `test_h4_a_stop_that_fills_before_a_poll_sees_it_resting_is_protected_first` | the trade does not remember it was protected (`oms/manager.py`) | yes | yes |
+| H4R | `test_h4_an_unknown_disarm_reason_is_journaled_and_read_back_as_a_fault` | a disarm reason core does not know is LATCH (an explained loss to the scorer) (`gateway.py`) | yes | yes |
+| H4R | `test_h4_an_unknown_disarm_reason_is_journaled_and_read_back_as_a_fault` | disarm journals a reason it was given as it is (`gateway.py`) | yes | yes |
+| H4R | `test_h4_a_journaled_disarm_reason_core_does_not_know_replays_as_a_fault` | a journaled disarm reason core does not know is restored as it is (`gateway.py`) | yes | yes |
 | D032 | `test_b1_send_refused_until_verified` | the adapter sends before its account is verified (`broker/alpaca.py`) | yes | yes |
 | D032 | `test_d032_startup_mismatch_refuses_every_send_and_is_never_undone` | a refused account is not kept (`broker/alpaca.py`) | yes | yes |
 | D032 | `test_d032_startup_mismatch_refuses_every_send_and_is_never_undone` | a later read undoes a refusal (`broker/alpaca.py`) | yes | yes |
@@ -1199,67 +1260,8 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | D032 | `test_d032_f5_not_relaxed_on_paper[multiplier-4]` | F5 skips the multiplier (`risk/guard.py`) | yes | yes |
 | D032 | `test_d032_serve_with_a_verified_account_runs` | the trade stream is not built for the adapter's env (`__main__.py`) | yes | yes |
 | D032 | `test_d032_a_malformed_policy_refuses_to_start[nested_too_deep]` | a policy fault core does not name crashes the start (`runtime.py`) | yes | yes |
-| H4R | `test_h4_protected_events_written` | a resting stop is not journalled (`oms/manager.py`) | yes | yes |
-| H4R | `test_h4_protected_events_written` | protected is journalled at every poll (`oms/manager.py`) | yes | yes |
-| H4R | `test_h4_protected_events_written` | a stop found missing is not journalled (`oms/manager.py`) | yes | yes |
-| H4R | `test_h4_protected_events_written` | a missing stop that rests again is not rerested (`oms/manager.py`) | yes | yes |
-| H4R | `test_h4_a_trade_remembers_it_was_protected_across_a_restart` | the trade forgets it was protected (`oms/trades.py`) | yes | yes |
-| H4R | `test_h4_evidence_that_cannot_be_written_never_stops_protection[fault0]` | a journal failure in the evidence stops protection (`outbox/store.py`) | yes | yes |
-| H4R | `test_h4_protection_events_are_contract_documents_and_not_legs` | evidence is replayed as a step of a leg (`outbox/store.py`) | yes | yes |
-| H4R | `test_h4_protection_events_are_contract_documents_and_not_legs` | the broker's client order id of an OTO leg is journalled as ours (`outbox/store.py`) | yes | yes |
-| H4R | `test_h4_eod_result_written_every_run` | an OK run writes no result (`jobs.py`) | yes | yes |
-| H4R | `test_h4_eod_result_written_when_the_run_raises` | a run that raises writes no result (`jobs.py`) | yes | yes |
-| H4R | `test_h4_eod_result_when_the_broker_cannot_be_read[err1]` | a refused read (401/403) raises out of the reconcile (`jobs.py`) | yes | yes |
-| H4R | `test_h4_eod_orphans_unreadable_is_null_never_zero` | unreadable orphans are 0 (`jobs.py`) | yes | yes |
-| H4R | `test_h4_eod_counts_open_orders_the_journal_does_not_hold` | an order of ours by prefix that the journal does not hold is not an orphan (`reconcile/eod.py`) | yes | yes |
-| H4R | `test_h4_eod_result_unwritten_is_paged_and_fails_an_ok_run` | a result that could not be written is not paged (`jobs.py`) | yes | yes |
-| H4R | `test_h4_eod_result_unwritten_is_paged_and_fails_an_ok_run` | a lost result page disarms (`runtime.py`) | yes | yes |
-| H4R | `test_h4_page_ledger_line_per_page` | a page leaves no line (`runtime.py`) | yes | yes |
-| H4R | `test_h4_page_ledger_line_per_page` | the ledger claims a channel took the page (`runtime.py`) | yes | yes |
-| H4R | `test_h4_page_ledger_records_a_loss_and_no_pager` | a lost page leaves no line (`runtime.py`) | yes | yes |
-| H4R | `test_h4_page_ledger_that_cannot_be_written_never_stops_a_page` | a ledger that cannot be written stops the page (`runtime.py`) | yes | yes |
-| H4R | `test_h4_eod_an_oto_leg_is_known_by_its_group_or_as_a_trades_stop` | a trade's stop is an orphan (`reconcile/eod.py`) | yes | yes |
-| H4R | `test_h4_eod_an_oto_leg_is_known_by_its_group_or_as_a_trades_stop` | an OTO leg known only by its group is an orphan (`reconcile/eod.py`) | yes | yes |
-| H4R | `test_h4_a_refusal_journals_and_replays_every_code` | the gateway journals only the first code of a refusal (`gateway.py`) | yes | yes |
-| H4R | `test_h4_a_refusal_journals_and_replays_every_code` | replay restores only the first code of a refusal (`gateway.py`) | yes | yes |
-| H4R | `test_h4_a_legacy_refusal_row_replays_as_its_one_code` | a row without reason_codes replays as no code (`gateway.py`) | yes | yes |
-| H4R | `test_h4_order_event_keeps_reason_code_the_first_of_reason_codes` | reason_code is not the first of reason_codes (`outbox/journal.py`) | yes | yes |
-| H4R | `test_h4_order_event_keeps_reason_code_the_first_of_reason_codes` | reason_codes are not cut to 16 unique codes (`outbox/journal.py`) | yes | yes |
-| H4R | `test_h4_order_event_keeps_reason_code_the_first_of_reason_codes` | a one-code rejected row carries no reason_codes (`outbox/journal.py`) | yes | yes |
-| H4R | `test_h4_a_fill_row_carries_the_brokers_filled_at` | a fill row carries no broker order (`outbox/store.py`) | yes | yes |
-| H4R | `test_h4_an_end_row_carries_the_brokers_order[canceled-cancel_confirmed-canceled_at]` | a cancel_confirmed row carries no broker order (`outbox/store.py`) | yes | yes |
-| H4R | `test_h4_an_end_row_carries_the_brokers_order[expired-rejected-expired_at]` | a broker rejected or expired row carries no broker order (`outbox/store.py`) | yes | yes |
-| H4R | `test_h4_an_end_row_carries_the_brokers_order[canceled-cancel_confirmed-canceled_at]` | raw keeps fields outside the closed list (`outbox/journal.py`) | yes | yes |
-| H4R | `test_h4_every_leg_kind_is_told_apart_by_its_client_order_id` | a leg's client order id is not its kind's (`oms/manager.py`) | yes | yes |
-| H4R | `test_h4_an_end_row_carries_the_brokers_order[canceled-cancel_confirmed-canceled_at]` | raw keeps a nested value under a kept field (`outbox/journal.py`) | yes | yes |
-| LU | `test_an_unreadable_latch_file_refuses_entries_as_a_fault_never_as_a_loss[day]` | an unreadable day latch is refused as a day loss latch (`risk/guard.py`) | yes | yes |
-| LU | `test_an_unreadable_latch_file_refuses_entries_as_a_fault_never_as_a_loss[week]` | an unreadable week latch is refused as a week loss latch (`risk/guard.py`) | yes | yes |
-| LU | `test_an_unreadable_latch_file_refuses_entries_as_a_fault_never_as_a_loss[correlated]` | an unreadable correlated latch is refused as a correlated loss latch (`risk/guard.py`) | yes | yes |
-| LU | `test_an_unreadable_latch_file_refuses_entries_as_a_fault_never_as_a_loss[stop_slippage]` | an unreadable stop_slippage latch is refused as a stop_slippage loss latch (`risk/guard.py`) | yes | yes |
-| LU | `test_an_unreadable_latch_file_refuses_entries_as_a_fault_never_as_a_loss[engine_gap_hunter]` | an unreadable engine_gap_hunter latch is refused as a engine_gap_hunter loss latch (`risk/guard.py`) | yes | yes |
-| LU | `test_an_unreadable_latch_folder_refuses_entries_as_a_fault` | an unreadable latch folder is refused as LATCH_FOLDER (`risk/guard.py`) | yes | yes |
-| LU | `test_after_an_unreadable_latch_disarm_every_refusal_says_so_until_the_owner_arms_again` | a refusal after the disarm no longer says it was a fault (`gateway.py`) | yes | yes |
-| LU | `test_after_an_unreadable_latch_disarm_every_refusal_says_so_until_the_owner_arms_again` | an unreadable-latch disarm is not marked a fault (`gateway.py`) | yes | yes |
-| LU | `test_after_an_unreadable_latch_disarm_every_refusal_says_so_until_the_owner_arms_again` | the mark is lost at a restart (`gateway.py`) | yes | yes |
-| LU | `test_after_an_unreadable_latch_disarm_every_refusal_says_so_until_the_owner_arms_again` | the mark is not written with the disarm (`gateway.py`) | yes | yes |
-| LU | `test_after_an_unreadable_latch_disarm_every_refusal_says_so_until_the_owner_arms_again` | a new arming keeps the old mark (`gateway.py`) | yes | yes |
-| LU | `test_after_an_unreadable_latch_disarm_every_refusal_says_so_until_the_owner_arms_again` | an unreadable latch disarm is not logged with its files (`gateway.py`) | yes | yes |
-| LU | `test_a_loss_latch_disarm_carries_disarmed_latch_alone` | a fault after a loss disarm marks the loss disarm a fault (`gateway.py`) | yes | yes |
-| LU | `test_a_loss_latch_and_an_unreadable_one_at_once_disarm_as_a_loss_and_page_the_fault` | a loss latch beside an unreadable one marks the disarm a fault (`gateway.py`) | yes | yes |
-| LU | `test_a_disarm_whose_fault_mark_cannot_be_read_back_counts_as_a_fault[corrupt]` | a fault mark that cannot be read back counts as a loss (`gateway.py`) | yes | yes |
-| LU | `test_a_disarm_whose_fault_mark_cannot_be_read_back_counts_as_a_fault[missing]` | a fault mark that cannot be read back counts as a loss (`gateway.py`) | yes | yes |
-| LU | `test_a_disarm_whose_fault_mark_cannot_be_read_back_counts_as_a_fault[another_arming]` | a fault mark that cannot be read back counts as a loss (`gateway.py`) | yes | yes |
-| H4R | `test_h4_a_broker_made_stop_leg_fill_is_journaled_under_its_trade` | a broker-made stop leg's fill is booked with no journal row (`oms/manager.py`) | yes | yes |
-| H4R | `test_h4_a_broker_made_stop_leg_fill_is_journaled_under_its_trade` | a broker-made stop leg's partial fill is journaled as a fill (`oms/manager.py`) | yes | yes |
-| H4R | `test_h4_only_this_trades_broker_made_stop_is_journaled_as_its_child` | our own leg's fill is journaled a second time, as a child (`oms/manager.py`) | yes | yes |
-| H4R | `test_h4_only_this_trades_broker_made_stop_is_journaled_as_its_child` | a broker-made order of another group is journaled as this trade's (`oms/manager.py`) | yes | yes |
-| H4R | `test_h4_a_broker_made_stop_leg_fill_is_journaled_under_its_trade` | a child fill row carries no broker order (`outbox/store.py`) | yes | yes |
-| H4R | `test_h4_a_stop_that_fills_before_a_poll_sees_it_resting_is_protected_first` | a stop that filled before a poll saw it resting gets no protected row (`oms/manager.py`) | yes | yes |
-| H4R | `test_h4_a_stop_that_fills_before_a_poll_sees_it_resting_is_protected_first` | the protected row written at a fill carries no broker order (no submitted_at) (`outbox/store.py`) | yes | yes |
-| H4R | `test_h4_a_stop_that_fills_before_a_poll_sees_it_resting_is_protected_first` | the trade does not remember it was protected (`oms/manager.py`) | yes | yes |
-| H4R | `test_h4_an_unknown_disarm_reason_is_journaled_and_read_back_as_a_fault` | a disarm reason core does not know is LATCH (an explained loss to the scorer) (`gateway.py`) | yes | yes |
-| H4R | `test_h4_an_unknown_disarm_reason_is_journaled_and_read_back_as_a_fault` | disarm journals a reason it was given as it is (`gateway.py`) | yes | yes |
-| H4R | `test_h4_a_journaled_disarm_reason_core_does_not_know_replays_as_a_fault` | a journaled disarm reason core does not know is restored as it is (`gateway.py`) | yes | yes |
+| P-FRZ | `test_frz_a_stop_move_that_waits_is_paged_as_a_warning_and_every_other_page_as_urgent[STOP_MOVE_WAITING_T12-3]` | a warning about one trade is paged as urgent (`runtime.py`) | yes | yes |
+| P-FRZ | `test_frz_a_stop_move_that_waits_is_paged_as_a_warning_and_every_other_page_as_urgent[STOP_UNDERSIZED_T1-3]` | a short stop that waits is paged as urgent (`runtime.py`) | yes | yes |
 | T1 | `test_t1_a_held_back_exit_posted_again_after_a_restart_goes_out` | an accepted exit that sent nothing is only a duplicate when posted again (`gateway.py`) | yes | yes |
 | T1 | `test_guard_t1_an_old_exit_never_sells_a_newer_trade_in_the_same_contract` | an exit posted again takes the open trade of its contract, not its own (`gateway.py`) | yes | yes |
 | T1 | `test_guard_t1_an_exit_left_untied_by_a_crash_never_sells_a_newer_trade` | an exit never tied to a trade takes one that was opened after it (`gateway.py`) | yes | yes |
@@ -1290,3 +1292,17 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | T1 | `test_t1_a_held_exit_sends_nothing_from_the_close_on` | with no close known a held exit is sent after 16:00 (`gateway.py`) | yes | yes |
 | T1 | `test_t1_a_flatten_held_through_many_posts_pages_each_cause_once` | every post of a held flatten pages (`oms/manager.py`) | yes | yes |
 | T2 | `test_t2_restarts_that_each_lose_a_stop_never_use_up_the_trades_tries` | a stop a crash kept from the broker counts as a lost one (`oms/manager.py`) | yes | yes |
+| T2 | `test_t2_a_lost_order_whose_lookups_get_no_answer_leaves_no_trade_without_a_stop` | a lost order whose lookups get no answer keeps the stop away for as long as they fail (`gateway.py`) | yes | yes |
+| T2 | `test_guard_t2_a_failure_while_a_lost_order_is_settled_never_stops_the_poll` | a fault while a lost order is settled ends the poll before any stop is worked (`gateway.py`) | yes | yes |
+| T2 | `test_guard_t2_a_stop_the_broker_gave_an_id_was_never_one_that_did_not_arrive` | a stop the broker gave an id counts as one that never arrived (`oms/manager.py`) | yes | yes |
+| T2 | `test_t2_a_lost_order_is_settled_only_by_two_views_in_a_row` | one view settles a lost order (`oms/manager.py`) | yes | yes |
+| T2 | `test_guard_t2_an_order_the_broker_has_but_does_not_list_is_never_doubled` | lots a hidden order holds are taken as free (`oms/manager.py`) | yes | yes |
+| T2 | `test_guard_t2_a_lost_order_of_one_trade_is_judged_with_the_lots_of_every_trade` | the position is held against one trade's lots only (`oms/manager.py`) | yes | yes |
+| T2 | `test_t2_a_lost_sell_of_a_part_keeps_the_stop_of_the_rest_and_is_paged` | a lost sell is settled beside the trade's own smaller stop, which is then cancelled (`oms/manager.py`) | yes | yes |
+| T2 | `test_guard_t2_a_lost_order_is_not_settled_while_any_sell_works_on_its_contract` | a lost order is settled while a sell works on its contract (`oms/manager.py`) | yes | yes |
+| T2 | `test_t2_a_lost_order_with_no_view_of_the_account_sends_nothing_and_says_there_is_no_stop` | the owner is not told that a position has no stop (`oms/manager.py`) | yes | yes |
+| T2 | `test_guard_t2_a_lost_sell_is_not_settled_before_its_window_has_passed_since_the_send` | a lost sell is settled before its window has passed (`outbox/resolver.py`) | yes | yes |
+| T2 | `test_t2_a_lost_order_the_history_shows_is_booked_and_not_settled_as_lost` | an order the history shows is settled as never arrived (`outbox/resolver.py`) | yes | yes |
+| T1 | `test_t1_a_flatten_held_before_a_restart_never_holds_up_another_trades_stop_move_after_it` | the first re-post after a restart holds up the stop moves of other trades (`oms/manager.py`) | yes | yes |
+| T1 | `test_guard_t1_an_exit_with_only_a_remainders_stop_that_ended_reads_as_done` | an exit whose legs have ended reads as accepted (`gateway.py`) | yes | yes |
+| T1 | `test_guard_t1_a_held_exit_does_not_wait_for_the_close_of_a_trade_given_up` | a held exit waits for the close of a trade given up (`gateway.py`) | yes | yes |
