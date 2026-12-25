@@ -1776,6 +1776,7 @@ Some run the real adapter over a mock transport.
 - `test_ff1_a_stop_that_went_back_while_the_disk_was_full_is_the_trade_s_one_stop`
 - `test_ff6_lots_whose_stop_went_back_while_the_disk_was_full_can_still_be_sold_once`
 - `test_ff1_a_stop_sent_on_an_earlier_day_is_found_too`
+- `test_ff1_a_sell_of_an_earlier_day_that_filled_is_booked_and_its_lots_are_not_sold_again`
 - `test_ff1_the_next_sell_never_takes_an_id_the_broker_has`
 - `test_ff1_an_order_that_is_not_the_trade_s_own_by_id_contract_and_side_is_never_booked`
 - `test_ff1_while_the_list_cannot_be_read_nothing_is_sold_or_cancelled_and_it_is_asked_again`
@@ -1854,6 +1855,7 @@ process at every write and every call to the broker.
 - `test_fx1_lots_the_entry_s_own_stop_sold_are_not_sold_again_after_a_restart`
 - `test_fx1_an_exit_asked_before_the_first_poll_sells_what_is_left`
 - `test_fx1_while_the_broker_does_not_answer_for_it_the_trade_is_held_and_its_stop_stays`
+- `test_fx1_a_refused_read_of_the_entry_holds_its_own_trade_and_ends_no_poll`
 - `test_fx1_an_answer_that_does_not_say_what_it_sold_ends_no_hold_and_takes_no_stop`
 - `test_fx1_no_order_shown_late_is_cancelled_while_the_trade_is_held`
 - `test_fx1_it_is_booked_by_value_and_once`
