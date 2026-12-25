@@ -354,13 +354,22 @@ class OMS:
         beside = t.stop_broker_id if t.stop_broker_id != leg.broker_id and self._rests(t.stop_broker_id) else ""
         # every stop of the trade: a second one can rest since a sell of a part was lost (`_part_stops`)
         stops = [o for o in self.stops_resting(t, list(self.s._open.values())) if o.id != leg.broker_id]
-        if beside and t.active and leg.kind != "protect" and not leg.terminal:
+        if beside and t.active and not leg.terminal:
             # by the whole orders, not by what is left of them: a fill of this poll is not booked yet
-            both = sum(o.qty for o in stops) + leg.request.qty
-            if both <= t.held + sum(
-                int(t.sells.get(x, ["0"])[0]) for x in (*(o.id for o in stops), leg.broker_id or "")
-            ):
-                return  # a partial exit's sell, and the stop of the lots that stay: each lot is under one order
+            out = {o.id: o.qty for o in stops} | {leg.broker_id or "": leg.request.qty}
+            if leg.kind == "protect":  # and every sell of the trade that may be working
+                sells = (self.s.ob.legs.get(c) for c in t.exit_cids)
+                out |= {
+                    x.broker_id or x.cid: x.request.qty
+                    for x in sells
+                    if x is not None and not x.terminal and x.state is not S.ABSENT
+                }
+            if sum(out.values()) <= t.held + sum(int(t.sells.get(x, ["0"])[0]) for x in out):
+                # a partial exit's sell, and the stop of the lots that stay: each lot is under one order. So with a
+                # stop that an earlier start gave back (`_shown_before`) and a newer one for other lots (`_part_stops`)
+                if leg.kind == "protect":
+                    self._shown_late.discard(leg.cid)
+                return
         if not leg.terminal and leg.broker_id and (beside or not t.active):
             asks = self._late_due(leg.broker_id)
             sent = asks and self._cancel_beside(t, leg.broker_id, own=t.active and leg.kind == "protect")

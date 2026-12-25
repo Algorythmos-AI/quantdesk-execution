@@ -14745,6 +14745,23 @@ JX = "unit/test_joined_second_exit.py"
 BREAKS += [
     b(
         "JOIN",
+        "unit/test_joined_lost.py::test_joined_a_stop_given_back_at_an_earlier_start_is_kept_when_the_next_finds_a_newer_one_for_other_lots",
+        "oms/manager.py",
+        "a stop given back that covers lots of its own is ended as one too many",
+        (
+            "        if beside and t.active and not leg.terminal:",
+            '        if beside and t.active and leg.kind != "protect" and not leg.terminal:',
+        ),
+    ),
+    b(
+        "JOIN",
+        "unit/test_joined_lost.py::test_joined_a_stop_shown_late_beside_a_working_sell_of_a_part_is_one_too_many",
+        "oms/manager.py",
+        "the sell that works is not counted beside a stop shown late",
+        ('            if leg.kind == "protect":  # and every', "            if False:  # and every"),
+    ),
+    b(
+        "JOIN",
         "unit/test_joined_lost.py::test_joined_the_second_ask_for_a_stop_shown_late_waits_for_calls_that_no_trade_holds",
         "oms/manager.py",
         "the one second ask is used up while no call is free",
@@ -17466,8 +17483,8 @@ BREAKS += [
         "oms/manager.py",
         "a sell given back is cancelled for a stop of other lots of the trade",
         (
-            "            if both <= t.held + sum(",
-            "            if both < 0 and sum(",
+            "            if sum(out.values()) <= t.held + sum(",
+            "            if sum(out.values()) < 0 and sum(",
         ),
     ),
     b(
@@ -17476,8 +17493,8 @@ BREAKS += [
         "oms/manager.py",
         "what is left of the two orders is held against lots not booked as sold yet",
         (
-            "            both = sum(o.qty for o in stops) + leg.request.qty",
-            "            both = sum(o.remaining for o in stops) + leg.request.qty - leg.filled_qty",
+            '            out = {o.id: o.qty for o in stops} | {leg.broker_id or "": leg.request.qty}',
+            '            out = {o.id: o.remaining for o in stops} | {leg.broker_id or "": leg.request.qty - leg.filled_qty}',
         ),
     ),
     b(
@@ -22276,7 +22293,7 @@ BREAKS += [
         "unit/test_joined_lost.py::test_joined_a_sell_shown_late_beside_two_stops_is_left_beside_neither",
         "oms/manager.py",
         "a second stop of the trade is not counted beside a sell shown late",
-        ("            both = sum(o.qty for o in stops) + leg", "            both = self.s._open[beside].qty + leg"),
+        ("            out = {o.id: o.qty for o in stops} |", "            out = {beside: self.s._open[beside].qty} |"),
     ),
     b(
         "JOIN",

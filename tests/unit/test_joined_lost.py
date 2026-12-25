@@ -22,14 +22,15 @@ from quantdesk_execution.protect.orders import stop_request
 from quantdesk_execution.types import AssetClass, BrokerOrder, OrderRequest
 from unit.test_budget_floor import _metered
 from unit.test_database_lost import Sim, Store
-from unit.test_exit_saves_unwritten import LOTS, SYM, polls
+from unit.test_exit_saves_unwritten import LOTS, SYM, opened, polls
 from unit.test_exits_under_faults import Disk
 from unit.test_joined_full_windows import _other_traffic
-from unit.test_orders_given_back import _full_disk_exit, _more_lots
+from unit.test_orders_given_back import _full_disk_exit, _more_lots, _restarted
 from unit.test_orders_shown_late import (
     _hidden_stop,
     _loses_a_cancel,
     _loses_cancels,
+    _on_sale,
     _reads_of,
     _restart_production,
     _restarted_again,
@@ -309,6 +310,30 @@ def test_joined_a_restart_whose_first_open_orders_fail_ends_the_stop_shown_late_
     assert _lots_bare(r, 60) == 0
     assert failed and late.status == "canceled" and mine == {x.id for x in r.b.resting_stops(OCC)}
     assert not [x for x in r.pages if x.startswith(("NO_STOP", "PROTECT_MISSING"))]
+
+
+def test_joined_a_stop_shown_late_beside_a_working_sell_of_a_part_is_one_too_many(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Six lots under the trade's stop, four under the sell that works: a stop for four, shown now, has none of its own."""
+    r, t, disk = opened(tmp_path, monkeypatch)
+    ids = r.outbox.next_seq
+    cid = f"{t.trade_id}-p{ids(t.trade_id, 'protect')}"  # an id used before, by a stop that no record has any more
+    monkeypatch.setattr(r.outbox, "next_seq", lambda i, kind: ids(i, kind) + (kind == "protect"))
+    _full_disk_exit(r, disk, 4)
+    t = _restarted(r, disk)
+    assert sorted((x.type, x.qty) for x in _on_sale(r)) == [("limit", 4), ("stop", LOTS - 4)]
+    _more_lots(r)  # so the broker takes the third order
+    late = r.b.orders[r.b.place(stop_request(cid, SYM, 4, AssetClass.STOCK, t.stop_price, None)).id]
+    settles, after = r.oms.adopt_shown, list[str]()
+
+    def then_looks(open_orders: list[BrokerOrder]) -> None:
+        settles(open_orders)
+        after.append(late.status)
+
+    monkeypatch.setattr(r.oms, "adopt_shown", then_looks)
+    polls(r, 1)
+    assert after == ["canceled"] and t.held == LOTS
 
 
 def test_joined_a_stop_given_back_at_an_earlier_start_is_kept_when_the_next_finds_a_newer_one_for_other_lots(
