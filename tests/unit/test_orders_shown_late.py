@@ -402,8 +402,9 @@ def test_fx4_the_list_is_still_asked_for_and_what_it_shows_later_is_booked(
     assert _on_sale(r) == [] and _trade_sold(r) == LOTS
 
 
+@pytest.mark.parametrize("list_read", [False, True], ids=["list_unread", "list_read"])
 def test_fx4_the_views_never_stand_in_for_what_the_entry_s_own_stop_filled(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, list_read: bool
 ) -> None:
     """Three of the ten were sold by the entry's own stop, and other lots hide it. While the broker does not answer for
     that stop the trade stays held, and is paged; once it does, the hold for the list ends as above, for seven."""
@@ -417,7 +418,8 @@ def test_fx4_the_views_never_stand_in_for_what_the_entry_s_own_stop_filled(
     sell.status = "canceled"
     _more_lots(r)
     t = _restarted(r, disk)
-    _list_fails(r)
+    if not list_read:
+        _list_fails(r)
     get = r.b.get
 
     def unanswered(broker_id: str, *, priority: bool = False) -> Any:

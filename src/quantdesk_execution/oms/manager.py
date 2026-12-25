@@ -39,6 +39,7 @@ from quantdesk_execution.oms.sender import Sender
 from quantdesk_execution.oms.trades import Trade, TradeStore
 from quantdesk_execution.outbox.adopt import lost_orders, request_of
 from quantdesk_execution.outbox.machine import S
+from quantdesk_execution.outbox.resolver import MIN_LOOKUPS, WINDOW
 from quantdesk_execution.outbox.store import Leg, leg_seq
 from quantdesk_execution.protect.orders import collared_sell_price, sell_request, stop_request
 from quantdesk_execution.protect.stocks import stop_leg
@@ -129,7 +130,9 @@ class OMS:
         self._unsaved: set[str] = set()  # F4: trades whose file is behind this process's memory (`save`)
         # FF-1: the trades this process started with, until the broker's own order list has been read (`find_lost`)
         self._no_list: set[str] = set()
-        self._list_due = False  # the list has not been read since the start
+        self._list_due: set[str] = set()  # those trades, until it has been read, held for it or not any more (FX-4)
+        self._list_since: dt.datetime | None = None  # the first time it was asked for with the lease held
+        self._asks_failed = 0  # how many times it, or an entry's own stop, got no answer
         self._list_asked = False  # it has been asked for since the start, whatever came of it
         # FX-1: the stock trades it started with, until what the entry's own stop filled is booked (`_read_own_stop`)
         self._no_own_stop: set[str] = set()
@@ -207,7 +210,7 @@ class OMS:
         """The journal's legs are back: the trades open now are the ones an earlier process may have sent for."""
         self._no_list = {t.trade_id for t in self.active()}
         self._no_own_stop = {t.trade_id for t in self.active() if not t.option and t.entry_cid}
-        self._list_due = bool(self._no_list)
+        self._list_due = set(self._no_list)
         self._relink()
 
     @property
@@ -246,15 +249,18 @@ class OMS:
             return True
         self._list_asked = True
         self.s.lease.assert_may_reduce()
+        self._list_since = self._list_since or self.now()
         read = not self._list_due or self._read_list()
         for t in opened:
             if t.active:
                 self._read_own_stop(t)
-        return read and not any(t.active and t.trade_id in self._no_own_stop for t in opened)
+        done = read and not any(t.active and t.trade_id in self._no_own_stop for t in opened)
+        self._asks_failed += not done
+        return done
 
     def _read_list(self) -> bool:
         """The broker's order list, for `find_lost`. False: it could not be read, and nothing is known."""
-        mine = {t.trade_id: t for t in self.active() if t.trade_id in self._no_list}
+        mine = {t.trade_id: t for t in self.active() if t.trade_id in self._list_due}
         if mine:
             day = min(dt.date.fromisoformat(t.date) for t in mine.values())
             try:
@@ -267,9 +273,11 @@ class OMS:
             self._relink()
             for trade_id, kind, o in lost:
                 self.note(mine[trade_id], "ORDER_FOUND_AT_BROKER", kind, o.client_order_id)
+                if trade_id not in self._no_list and kind != "entry":  # FX-4: a stop of this process may rest beside it
+                    self._shown_late.add(o.client_order_id)
             for t in mine.values():
                 self._book_known(t)
-        self._no_list, self._list_due = set(), False
+        self._no_list, self._list_due = set(), set()
         return True
 
     def adopt_shown(self, open_orders: list[BrokerOrder]) -> None:
@@ -406,13 +414,26 @@ class OMS:
         window has passed since the send, two fresh views in a row that show every lot still held and free, and no sell
         working on it, settle it as never arrived (after a look in the order history) and the stop rests again. One that
         shows up later is reopened and booked, as any other. With no such view nothing is sent, and the owner is paged
-        once a trade. Called every poll, after the lookups and before the trades are worked."""
+        once a trade. Called every poll, after the lookups and before the trades are worked.
+
+        FX-4: a trade held because the broker's order list cannot be read (`find_lost`) waits for an order of the same
+        kind, one nobody knows. So the same window, from the first time the list was asked for with the lease held (no
+        earlier process can have sent after that), and the same two views end that hold. The list is asked for on, and
+        what it shows once it is read is booked. They say nothing of what the entry's own stop filled (other lots of
+        the symbol would hide it), so while the broker does not answer for that the hold stays. A held trade is paged
+        only while no stop of it rests."""
         legs = [
             x
             for c in (*t.exit_cids, *t.protect_cids)
             if c in t.relinked and (x := self.s.ob.legs.get(c)) is not None and self.s.resolver.overdue(x)
         ]
-        if not legs or t.held <= 0:
+        unlisted = (
+            t.trade_id in self.unread
+            and self._list_since is not None
+            and self._asks_failed >= MIN_LOOKUPS
+            and self.now() - self._list_since >= WINDOW
+        )
+        if not (legs or unlisted) or t.held <= 0:
             self._views_agree.pop(t.trade_id, None)
             return
         p = positions.get(t.symbol) if fresh else None
@@ -428,9 +449,10 @@ class OMS:
             # its own stop for fewer lots counts too: raising it starts with a cancel, and while lookups get no
             # answer that cancel may never be confirmed, which would leave every lot without a stop, not some
             or self._resting_sells(t.symbol, [o for o in open_orders if o.id not in others])
+            or (unlisted and t.trade_id in self._no_own_stop)
         ):
             self._views_agree.pop(t.trade_id, None)
-            if t.trade_id not in self._no_stop_paged:
+            if t.trade_id not in self._no_stop_paged and (legs or not self._rests(t.stop_broker_id)):
                 self._no_stop_paged.add(t.trade_id)
                 self._tpage(t, "NO_STOP_ORDER_UNKNOWN")
             return
@@ -440,6 +462,9 @@ class OMS:
                 self.s.resolver.never_arrived(leg)
             if any(x.state is S.ABSENT for x in legs):  # not one the history has just shown
                 self.note(t, "LOST_ORDER_SETTLED")
+            if unlisted:
+                self._no_list.discard(t.trade_id)
+                self.note(t, "ORDER_LIST_UNREAD_SETTLED")
 
     # ---- plumbing ----------------------------------------------------------------------------------------------
     def save(self, t: Trade, *, strict: bool = False) -> None:
