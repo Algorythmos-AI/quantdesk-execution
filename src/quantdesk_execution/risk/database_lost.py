@@ -23,12 +23,13 @@ the place of is not. A post of the engine's own meanwhile changes nothing: the s
 
 A stop is cancelled for this rule only with a fresh quote in hand (DB-4). Never a stop beside a sell whose cancel is
 not confirmed: a double sell is worse than a missing stop. That case, and any other trade whose stop could not be read
-back, is paged DATABASE_LOST_NO_STOP; a trade kept, or put back, under its stop is paged DATABASE_LOST_STOP_KEPT. Once
-each for a trade.
+back, is paged DATABASE_LOST_NO_STOP; a trade kept, or put back, under its stop is paged DATABASE_LOST_STOP_KEPT; one
+this rule sold is paged DATABASE_LOST_SOLD. Once each for a trade in each outage.
 
 The outage trips the standing latch `database_lost` (risk/latches.py), paged LATCH_DATABASE_LOST, also with no trade
-open while armed: it disarms, and nothing is armed again until the owner has removed the file. A file removed during
-the outage is back at the next poll. A file that cannot be written refuses every arming from memory until it is."""
+open while armed (DATABASE_LOST_NO_TRADE): it disarms, and nothing is armed again until the owner has removed the file. A file removed during
+the outage is back at the next poll. A file that cannot be written refuses every arming from memory until it is (DATABASE_LOST_NOT_LATCHED).
+From the second outage of a process on, these codes carry its number: LATCH_DATABASE_LOST_2."""
 
 from __future__ import annotations
 
@@ -60,6 +61,9 @@ TAKE_BACK_CALLS: Final = 5  # the call under way at the cut-off, the sell's canc
 RECENT_S: Final = 120.0
 STOP_KEPT: Final = "DATABASE_LOST_STOP_KEPT"
 NO_STOP: Final = "DATABASE_LOST_NO_STOP"
+SOLD: Final = "DATABASE_LOST_SOLD"
+NO_TRADE: Final = "DATABASE_LOST_NO_TRADE"
+NOT_LATCHED: Final = "DATABASE_LOST_NOT_LATCHED"
 
 
 class DatabaseLost(Outage):
@@ -75,6 +79,9 @@ class DatabaseLost(Outage):
         self._bare: set[str] = set()  # trades past the cut-off with no stop read back
         self._tried: set[str] = set()  # those tried since this poll began: once a poll, not at each of its reads
         self._said: set[tuple[str, str]] = set()
+        self._told: set[str] = set()  # the pages about this outage itself
+        self._nth = 0  # outages of this process that reached the start
+        self._closing: set[str] = set()  # trades this rule has begun to close, until it is known who closed them
         gw.oms.s.outage = self
 
     # ---- what the exit path asks (oms/sender.py `Outage`) --------------------------------------------------------
@@ -178,7 +185,8 @@ class DatabaseLost(Outage):
 
     def poll(self) -> None:
         """After everything the poll does by itself to protect or close a position."""
-        for step in (self._poll, self._remember, self._carry_out):  # the latch first, and none stands in another's way
+        steps = (self._poll, self._say_sold, self._remember, self._carry_out)
+        for step in steps:  # the latch first, and none stands in another's way
             try:
                 step()
             except Exception as e:  # noqa: BLE001 — the poll goes on; asked again at the next one
@@ -191,16 +199,25 @@ class DatabaseLost(Outage):
         lost_s = gw.lease.outage_s()
         if lost_s is not None and lost_s >= START_S and self._failed >= FAILED_RENEWALS:
             # `_restore_waits`: a process started in the outage cannot restore its arming before the store is back
-            self._started = self._started or gw.arming is not None or bool(trades) or gw._restore_waits()
+            started = self._started or gw.arming is not None or bool(trades) or gw._restore_waits()
+            if started and not self._started:
+                self._nth += 1
+                self._told.clear()
+                if not trades:
+                    self._tell(NO_TRADE)
+            self._started = started
         if self._started or self.owed:
             self._trip()  # on disk before anything is sent for it
         if self._started and gw.lease.token is not None and gw._snapshot_usable():  # no lease: nothing may be sold
             for t in trades:
                 # a kill, the session's end and the expiry close it themselves, under their own reason
                 if t.active and not gw._own_close_due(t) and not self.late(SELL_CALLS if t.stop_broker_id else 0):
+                    self._closing.add(t.trade_id)
                     gw.oms.flatten_isolated(t, DATABASE_LOST, gw.positions, gw.open_orders)
         if self._started or self.owed:
-            gw._page_once("LATCH_DATABASE_LOST")
+            self._tell("LATCH_DATABASE_LOST")
+            if self.owed:
+                self._tell(NOT_LATCHED)
             if gw.arming is not None:
                 gw._disarm_for_latch(["latch:unreadable" if self.owed else KIND])
         if self._started:
@@ -284,6 +301,25 @@ class DatabaseLost(Outage):
         for t in self._active(set(self._kept) - self._bare):
             self._say(t, STOP_KEPT)
 
+    def _say_sold(self) -> None:
+        """Also when the fill is read only once the store is back."""
+        for t in [t for i, t in self.gw.oms.trades.items() if i in self._closing]:
+            if t.active:
+                if self._started or t.exit_reason == DATABASE_LOST:
+                    continue
+            elif t.exit_reason == DATABASE_LOST:
+                self._say(t, SOLD)
+            self._closing.discard(t.trade_id)
+
+    def _numbered(self, code: str) -> str:
+        """The second outage's pages have a code of their own: core sends one page a key in half an hour."""
+        return code if self._nth < 2 else f"{code}_{self._nth}"
+
+    def _tell(self, code: str) -> None:
+        if code not in self._told:
+            self._told.add(code)
+            self.gw.page(self._numbered(code))
+
     def _active(self, ids: set[str]) -> list[Trade]:
         return [t for t in self.gw.oms.active() if t.trade_id in ids and t.held > 0]
 
@@ -292,8 +328,8 @@ class DatabaseLost(Outage):
             return
         self._said.add((t.trade_id, code))
         try:
-            self.gw.oms._tpage(t, code)
+            self.gw.oms._tpage(t, self._numbered(code))
         except Exception:  # noqa: BLE001 — the trade's page number could not be saved: the bare code pages
-            self.gw.page(code)
+            self.gw.page(self._numbered(code))
         with contextlib.suppress(Exception):
             self.gw.oms.note(t, code)

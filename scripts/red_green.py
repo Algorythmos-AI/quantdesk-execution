@@ -12674,7 +12674,7 @@ BREAKS += [
         f"{LD}::test_db3_an_exit_held_by_the_cut_off_is_carried_out_once_when_the_database_is_back[False-False-exit]",
         "risk/database_lost.py",
         "an exit held by the cut-off is forgotten",
-        ("for step in (self._poll, self._remember, self._carry_out)", "for step in (self._poll,)"),
+        ("steps = (self._poll, self._say_sold, self._remember, self._carry_out)", "for step in (self._poll,)"),
     ),
     b(
         "DB-3",
@@ -12716,8 +12716,8 @@ BREAKS += [
         "risk/database_lost.py",
         "with no trade open nothing is latched",
         (
-            "self._started = self._started or gw.arming is not None or bool(trades) or gw._restore_waits()",
-            "self._started = self._started or bool(trades)",
+            "started = self._started or gw.arming is not None or bool(trades) or gw._restore_waits()",
+            "started = self._started or bool(trades)",
         ),
     ),
     b(
@@ -12726,8 +12726,8 @@ BREAKS += [
         "risk/database_lost.py",
         "a gateway that is off is latched by an outage",
         (
-            "self._started = self._started or gw.arming is not None or bool(trades) or gw._restore_waits()",
-            "self._started = True",
+            "started = self._started or gw.arming is not None or bool(trades) or gw._restore_waits()",
+            "started = True",
         ),
     ),
     b(
@@ -12787,7 +12787,7 @@ BREAKS += [
         f"{LD}::test_db3_an_exit_held_by_the_cut_off_outlives_the_lease_s_window_and_is_carried_out_once[True-True-flatten]",
         "risk/database_lost.py",
         "an exit held by the cut-off is forgotten when a later post was refused",
-        ("for step in (self._poll, self._remember, self._carry_out)", "for step in (self._poll,)"),
+        ("steps = (self._poll, self._say_sold, self._remember, self._carry_out)", "for step in (self._poll,)"),
     ),
     b(
         "DB-3",
@@ -13076,7 +13076,7 @@ BREAKS += [
     ),
     b(
         "DB-3",
-        f"{LD}::test_db3_an_exit_that_joined_the_rules_sell_and_was_taken_back_with_it_is_held_like_any_other[62.0-False-exit]",
+        f"{LD}::test_db3_an_exit_that_joined_the_rules_sell_and_was_taken_back_with_it_is_held_like_any_other[55.0-False-exit]",
         "risk/database_lost.py",
         "an exit that joined the rule's sell is forgotten with it",
         ('                was["codes"].append(HELD_DATABASE_LOST)\n', "                pass\n"),
@@ -13087,6 +13087,44 @@ BREAKS += [
         "risk/database_lost.py",
         "the answer hides that the sell it followed was taken back",
         ("            if intent_id not in t.exit_intents or not self._unsold(t):", "            if True:"),
+    ),
+    b(
+        "DB-5",
+        f"{LD}::test_db5_a_trade_the_rule_sold_is_paged_as_sold_and_only_that_one",
+        "risk/database_lost.py",
+        "a sale by the rule is not told",
+        ("                self._say(t, SOLD)\n", "                pass\n"),
+    ),
+    b(
+        "DB-5",
+        f"{LD}::test_db5_a_trade_put_back_and_sold_by_another_later_is_not_paged_as_sold_by_the_rule",
+        "risk/database_lost.py",
+        "every close after an outage is told as the rule's sale",
+        (
+            "            elif t.exit_reason == DATABASE_LOST:\n                self._say",
+            "            else:\n                self._say",
+        ),
+    ),
+    b(
+        "DB-5",
+        f"{LD}::test_db5_with_no_trade_open_the_page_says_so",
+        "risk/database_lost.py",
+        "the page does not say that nothing was open",
+        ("                    self._tell(NO_TRADE)\n", "                    pass\n"),
+    ),
+    b(
+        "DB-5",
+        f"{LD}::test_db5_a_latch_that_could_not_be_written_is_paged_as_such",
+        "risk/database_lost.py",
+        "the page hides that the latch is not on disk",
+        ("                self._tell(NOT_LATCHED)\n", "                pass\n"),
+    ),
+    b(
+        "DB-5",
+        f"{LD}::test_db5_a_second_outage_on_the_same_day_is_paged_again",
+        "risk/database_lost.py",
+        "the second outage's pages have the first one's key",
+        ("        return code if self._nth < 2 else", "        return code if True else"),
     ),
 ]
 

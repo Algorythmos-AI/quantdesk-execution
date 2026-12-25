@@ -842,7 +842,9 @@ def test_db6_the_close_carries_its_own_reason_and_no_other_page_speaks_for_it(tm
     before = len(s.r.pages)
     s.run(WINDOW_S + 20)
     assert s.t.exit_reason == CODE and [n[1:3] for n in s.t.notes if n[1] == "CLOSED"] == [["CLOSED", CODE]]
-    assert set(s.r.pages[before:]) == {"LEASE_LOST", "LATCH_DATABASE_LOST", "DISARMED_LATCH"}
+    assert set(s.r.pages[before:]) == {
+        *("LEASE_LOST", "LATCH_DATABASE_LOST", "DISARMED_LATCH", "DATABASE_LOST_SOLD", "DATABASE_LOST_SOLD_T1")
+    }
 
 
 def test_db6_an_unsold_trade_is_paged_once_and_never_as_a_failed_flatten(tmp_path: Path) -> None:
@@ -1123,6 +1125,74 @@ def test_db3_an_exit_whose_run_ends_with_the_rules_sell_taken_back_says_so(tmp_p
         if s.sent("place", "stop"):  # the sell it followed was taken back before it was answered
             said.append(res.detail.get("held"))
     assert said and set(said) == {"EXIT_DEFERRED_DATABASE_LOST"}
+
+
+def test_db5_a_trade_the_rule_sold_is_paged_as_sold_and_only_that_one(tmp_path: Path) -> None:
+    s = Sim(tmp_path)
+    s.sells_fill = True
+    s.lose()
+    s.run(80)
+    assert s.t.state == "closed" and s.paged("DATABASE_LOST_SOLD_T1") == 1
+    assert s.paged("LATCH_DATABASE_LOST") == 1 and s.paged("DATABASE_LOST_NO_TRADE") == 0
+    assert not [p for p in s.r.pages if "STOP_KEPT" in p or "NO_STOP" in p]
+
+
+def test_db5_a_sale_read_only_after_the_database_is_back_is_paged_as_sold(tmp_path: Path) -> None:
+    s = Sim(tmp_path)
+    s.lose()
+    s.poll_until(lambda: bool(s.working("limit")))
+    s.r.b.fill(s.t.exit_cids[-1], "1.95")
+    s.store.down = False
+    s.poll()
+    s.poll()
+    assert s.t.state == "closed" and s.paged("DATABASE_LOST_SOLD_T1") == 1
+
+
+def test_db5_a_trade_put_back_and_sold_by_another_later_is_not_paged_as_sold_by_the_rule(tmp_path: Path) -> None:
+    s = Sim(tmp_path)
+    s.lose()
+    s.run(100)
+    s.store.down = False
+    s.sells_fill = True
+    s.r.kill(3)
+    for _ in range(5):
+        s.poll()
+    assert s.t.state == "closed" and s.t.exit_reason == "KILL_3" and s.paged("DATABASE_LOST_SOLD_T1") == 0
+
+
+def test_db5_with_no_trade_open_the_page_says_so(tmp_path: Path) -> None:
+    s = Sim(tmp_path, trade=False)
+    s.lose()
+    s.run(80)
+    assert s.paged("LATCH_DATABASE_LOST") == s.paged("DATABASE_LOST_NO_TRADE") == 1
+    assert s.paged("DATABASE_LOST_NOT_LATCHED") == 0
+
+
+def test_db5_a_latch_that_could_not_be_written_is_paged_as_such(tmp_path: Path, monkeypatch: Any) -> None:
+    from quantdesk_execution.risk.latches import Latches
+
+    def full(*_: Any, **__: Any) -> None:
+        raise OSError(28, "No space left on device")
+
+    s = Sim(tmp_path, trade=False)
+    s.lose()
+    monkeypatch.setattr(Latches, "trip", full)
+    s.run(80)
+    assert s.paged("DATABASE_LOST_NOT_LATCHED") == s.paged("LATCH_UNREADABLE") == 1
+
+
+def test_db5_a_second_outage_on_the_same_day_is_paged_again(tmp_path: Path) -> None:
+    """Under a code of its own: core sends one page a key in half an hour."""
+    s = Sim(tmp_path)
+    s.lose()
+    s.run(100)
+    assert s.paged("LATCH_DATABASE_LOST") == s.paged("DATABASE_LOST_STOP_KEPT_T1") == 1
+    s.store.down = False
+    s.run_for(30)
+    s.lose()
+    s.run(100)
+    assert s.paged("LATCH_DATABASE_LOST") == s.paged("DATABASE_LOST_STOP_KEPT_T1") == 1
+    assert s.paged("LATCH_DATABASE_LOST_2") == s.paged("DATABASE_LOST_STOP_KEPT_2_T1") == 1
 
 
 def test_db3_a_broker_that_cannot_be_reached_after_the_sell_went_out_is_paged(tmp_path: Path) -> None:
