@@ -16453,7 +16453,7 @@ BREAKS += [
     ),
     b(
         "FF-1",
-        f"{GB}::test_ff1_a_failed_lookup_that_pauses_the_order_list_holds_the_exits_until_the_list_answers",
+        f"{GB}::test_ff1_a_failed_read_that_pauses_the_order_list_holds_the_exits_until_the_list_answers",
         "oms/manager.py",
         "a list that cannot be read is taken for an empty one",
         (

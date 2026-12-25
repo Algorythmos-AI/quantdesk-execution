@@ -651,11 +651,11 @@ class Wired:
     [("orders_since", "get", "open_orders"), ("orders_since", "get")],
     ids=["one_pause_for_every_order_read", "the_view_s_own_read_is_not_paused"],
 )
-def test_ff1_a_failed_lookup_that_pauses_the_order_list_holds_the_exits_until_the_list_answers(
+def test_ff1_a_failed_read_that_pauses_the_order_list_holds_the_exits_until_the_list_answers(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, real: tuple[str, ...]
 ) -> None:
-    """The real adapter backs off by endpoint, and a lookup by id shares its pause with the list: a list asked right
-    after a failed lookup fails at once, with no request made. That is a list that was not read, not an empty one."""
+    """The real adapter backs off by endpoint: a list asked right after a read of it that failed fails at once, with no
+    request made. That is a list that was not read, not an empty one. (A lookup by id has a pause of its own.)"""
     r, _, disk = opened(tmp_path, monkeypatch)
     _full_disk_exit(r, disk)
     (first,) = r.b.working(SYM)
@@ -667,20 +667,20 @@ def test_ff1_a_failed_lookup_that_pauses_the_order_list_holds_the_exits_until_th
     t = _restarted(r, disk)
     r.fill_sells_when_sleeping(SYM)
     r.kill(3)
-    w.down.add("by_id")
+    w.down.update({"by_id", "list"})
     with pytest.raises(TransportError):
         w.adapter.get(first.id)
-    with pytest.raises(TransportError, match="BACKING_OFF"):
-        w.adapter.orders_since(r.clock())
-    assert w.asked == ["by_id"]
+    for why in ("503|HTTP", "BACKING_OFF"):  # the lookup has paused nothing: the first one is sent, the second is not
+        with pytest.raises(TransportError, match=why):
+            w.adapter.orders_since(r.clock())
+    assert w.asked == ["by_id", "list"]
     r.beat()
     r.gw.poll()  # inside the pause: the list is refused here, and no request for it leaves
-    assert "list" not in w.asked and t.state == "open" and t.held == LOTS
+    assert w.asked.count("list") == 1 and t.state == "open" and t.held == LOTS
     r.submit(exit_doc(r, 19.97))
     assert set(r.b.orders) == orders and sold(r) == LOTS and UNREAD in r.pages
-    w.down.add("list")
-    polls(r, 10)  # the pause is over and the list itself fails: still held, still asked
-    assert "list" in w.asked and set(r.b.orders) == orders and t.held == LOTS
+    polls(r, 10)  # the pause is over and the list fails again: still held, still asked
+    assert w.asked.count("list") > 1 and set(r.b.orders) == orders and t.held == LOTS
     w.down.clear()
     polls(r, 40)  # the last pause runs out (60 s at most) and the list answers
     assert t.state == "closed" and t.exit_cids == [first.cid]

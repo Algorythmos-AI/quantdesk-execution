@@ -1969,7 +1969,7 @@ Some run the real adapter over a mock transport.
 - `test_ff1_what_was_found_is_in_the_journal_for_the_process_after`
 - `test_ff1_an_order_found_while_the_journal_still_takes_nothing_is_the_trade_s_all_the_same`
 - `test_ff1_an_option_s_lost_sell_is_found_the_same_way`
-- `test_ff1_a_failed_lookup_that_pauses_the_order_list_holds_the_exits_until_the_list_answers`
+- `test_ff1_a_failed_read_that_pauses_the_order_list_holds_the_exits_until_the_list_answers`
 
 ## FF-5: a restart never lowers a stop (unit/test_stop_level_after_restart.py)
 

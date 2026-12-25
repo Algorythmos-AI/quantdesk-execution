@@ -200,6 +200,9 @@ def test_f8_a_latch_fault_marked_before_a_restart_is_still_a_fault_after_it(tmp_
     assert "LATCH" in r.gw.disarmed and r.gw.latch_fault and _latch_disarms(r) == (1, 1, 1)
     r.restart()
     _polls(r, 3)
-    assert r.gw.arming is None and _latch_disarms(r) == (1, 1, 1)
+    rows, _, pages = _latch_disarms(r)
+    assert r.gw.arming is None and (rows, pages) == (1, 1)
+    reports = [x for x in r.disarm_reports if x["reason_code"] == "LATCH"]
+    assert reports and all(x == reports[0] for x in reports)  # told until it is answered: a repeat is the same document
     assert "LATCH" in r.gw.disarmed and r.gw.latch_fault
     assert json.loads((r.data / "disarms.json").read_text(encoding="utf-8"))["latch_fault"] is True

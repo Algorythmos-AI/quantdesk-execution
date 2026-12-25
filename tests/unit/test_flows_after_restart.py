@@ -165,8 +165,12 @@ def test_ff2_a_restart_reads_the_flows_once(tmp_path: Path) -> None:
 
 
 def test_ff2_flows_read_on_one_day_are_not_the_next_day_s(tmp_path: Path) -> None:
-    """The process runs on over midnight with an arming of the new day that its restart lost."""
+    """The process runs on over midnight with an arming of the new day that its restart lost. Each day has a trade of
+    its own: one held over the first day's close would let nothing be armed on the next (`held_past_close`)."""
     r = _restarted(tmp_path, MOVED, "restored")
+    r.b.fill(r.b.resting_stops("ABC")[0].id, "19.50")
+    _polls(r, 1)
+    assert not any(t.active for t in r.oms.trades.values())
     r.clock.t = dt.datetime(2026, 12, 1, 18, 0, tzinfo=ET)  # the first day's arming has ended
     _polls(r, 1)
     assert r.gw.arming is None
@@ -175,8 +179,10 @@ def test_ff2_flows_read_on_one_day_are_not_the_next_day_s(tmp_path: Path) -> Non
     _pnl(r, Decimal(0))
     r.arm(per_day_max_loss_usd=float(PER_DAY), per_week_max_loss_usd=float(PER_DAY * 100))
     assert r.gw.armed() and r.gw.cash_flows == -MOVED
+    r.entered(symbol="NEW")
     r.arm_record = None
     _polls(r, 3)
+    assert any(t.active for t in r.oms.trades.values())  # so the day is judged with no arming in force
     assert r.gw.arming is None and not _day_latch(r)
 
 

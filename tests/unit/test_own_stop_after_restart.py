@@ -438,9 +438,17 @@ def test_fx1_an_option_trade_has_no_such_stop_and_nothing_is_asked(
     r.b.fill(r.trade(doc).entry_cid, "2.00")
     w.polls(2)
     t = w.restart()
-    before = r.b.calls.get("get", 0)
+    read, asked = r.b.get, []
+
+    def get(broker_order_id: str, **k: Any) -> Any:
+        asked.append(broker_order_id)
+        return read(broker_order_id, **k)
+
+    r.b.get = get  # type: ignore[method-assign]
     w.polls(5)
-    assert r.b.calls.get("get", 0) == before and t.state == "open" and t.held == t.qty and not r.oms.unread
+    entry = r.outbox.legs[t.entry_cid].broker_id
+    assert asked == [entry]  # once, for the time it filled: the first stop's minute counts from there
+    assert t.state == "open" and t.held == t.qty and not r.oms.unread
 
 
 # ---- the process ends at every write and every call ----------------------------------------------------------------------

@@ -336,18 +336,19 @@ def test_f4_a_stop_that_went_back_unsaved_is_the_trade_s_one_stop_after_a_restar
     assert on_disk(r, t)["stop_broker_id"] == old_stop != stop.id
     pages = len(r.pages)
 
-    t = next_process(r)
+    # the new stop is the trade's through the journal's leg (`_relink` writes nothing), so every start finds it the same
+    # way for as long as the file is not saved again
+    for _ in range(2):
+        t = next_process(r)
+        assert t.stop_broker_id == stop.id and on_disk(r, t)["stop_broker_id"] == old_stop
     disk.full = None
     check = never_oversold(r)
-    assert t.stop_broker_id == stop.id
     polls(r, 20, check)
     assert (
         [x.id for x in r.b.resting_stops(SYM)] == [stop.id] and sells(r)[0].status == "canceled" and len(sells(r)) == 1
     )
     assert "PROTECT_MISSING" not in r.pages[pages:] and "UNPROTECTED_NO_ROOM" not in r.pages[pages:]
-    # the new stop is the trade's through the journal's leg (`_relink` writes nothing), so a second restart
-    # finds it the same way for as long as the file is not saved again
-    assert t.held == LOTS and on_disk(r, t)["stop_broker_id"] == old_stop
+    assert t.held == LOTS and on_disk(r, t)["stop_broker_id"] == stop.id  # saved with the count of its refused sells
     t = next_process(r)
     polls(r, 5, check)
     assert t.stop_broker_id == stop.id and [x.id for x in r.b.resting_stops(SYM)] == [stop.id] and len(sells(r)) == 1
