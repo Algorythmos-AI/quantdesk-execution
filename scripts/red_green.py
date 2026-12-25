@@ -10736,7 +10736,7 @@ BREAKS += [
 
 
 # B1R: an engine's state read is answered from the kept state while a poll holds the lock in a slow broker read (for
-# a hold past the 2 s wait, from an answer at most 15 s old, never from a poll that raised), and a long hold is logged
+# a hold past the 1 s wait, from an answer at most 15 s old, never from a poll that raised), and a long hold is logged
 # with its slowest read. B1b (an owed stop sent before the poll's reads) is not built: its wait is measured
 B1R = "unit/test_b1_slow_broker_read.py"
 B1K = "unit/test_b1_kept_state.py"
@@ -10766,9 +10766,9 @@ BREAKS += [
         "B1R",
         f"{B1K}::test_b1_the_wait_for_the_lock_is_the_hold_that_is_logged_as_slow",
         "gateway.py",
-        "the wait for the lock is shorter than the hold that is logged",
+        "the wait for the lock is a fifth of a second",
         (
-            "STATE_LOCK_S = 2.0\n",
+            "STATE_LOCK_S = 1.0\n",
             "STATE_LOCK_S = 0.2\n",
         ),
     ),

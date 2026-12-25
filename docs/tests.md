@@ -1511,7 +1511,7 @@ in the `lease-db` CI job against Postgres 16 set up by quantdesk-infra's `compos
 
 ## B1R: a slow broker read does not stand in front of an engine's read (unit/test_b1_slow_broker_read.py, unit/test_b1_kept_state.py, unit/test_b1_owed_stop_wait.py)
 
-`GET /v1/state/{engine}` waits 2 s for the gateway lock (`STATE_LOCK_S`, the hold that is logged as slow). Past that
+`GET /v1/state/{engine}` waits 1 s for the gateway lock (`STATE_LOCK_S`; a hold is logged as slow from 2 s). Past that
 it is answered from the kept state: the last answer built under the lock, at most 15 s old (`KEPT_MAX_AGE_S`), never
 one a poll that raised left, with `as_of` the time of the answer and `reconcile.as_of` the time of the view behind
 it. Older, or with none kept, the read waits for the lock. A poll that held the lock for more than 2 s logs

@@ -34,9 +34,10 @@ from quantdesk_execution.gateway import LOCK_BUDGET_S, STATE_LOCK_S
 from quantdesk_execution.oms.trades import Trade
 
 ENGINE = "options_clone"
-# What an engine's client allows one read of the engine API before it gives up (its `timeout_s`). The client lives
-# in the engine's own repository, which these tests cannot import, so the figure is repeated here.
-ENGINE_READ_TIMEOUT_S = 5.0
+# What an engine's client allows one read of the engine API before it gives up (its `timeout_s`): the shortest of
+# the engines' (3 s; the options engine allows 5 s). The clients live in the engines' own repositories, which these
+# tests cannot import, so the figure is repeated here.
+ENGINE_READ_TIMEOUT_S = 3.0
 # The bound for an answer while a broker read is under way: the time the read waits for the gateway lock before it
 # is answered from the kept state (`STATE_LOCK_S`, the code's own), and half a second to give the answer.
 ANSWER_WITHIN_S = STATE_LOCK_S + 0.5

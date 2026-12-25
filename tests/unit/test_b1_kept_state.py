@@ -152,10 +152,10 @@ def _protected(tmp_path: Path) -> Rig:
 
 
 def test_b1_the_wait_for_the_lock_is_the_hold_that_is_logged_as_slow() -> None:
-    """The read waits for the lock as long as a hold may last before it is logged (`LOCK_HOLD_LOG_S`), so only a
-    hold that is also logged as slow is answered from the kept state. And the wait is the shipped one: a module that
-    read it at import (as this file did) has the real number, whatever the seam sets."""
-    assert STATE_LOCK_S == LOCK_HOLD_LOG_S == 2.0
+    """The read waits one second for the lock: never longer than a hold may last before it is logged
+    (`LOCK_HOLD_LOG_S`), and short enough for the shortest read timeout of any engine's client (3 s). And the wait is
+    the shipped one: a module that read it at import (as this file did) has the real number, whatever the seam sets."""
+    assert STATE_LOCK_S == 1.0 <= LOCK_HOLD_LOG_S == 2.0
     assert gateway.STATE_LOCK_S == WAIT_S < STATE_LOCK_S  # the seam is in force here, and only shortens
 
 
