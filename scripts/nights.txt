@@ -1,0 +1,6 @@
+6d49d7a94d87fddda1f9476d7b95d89738d85535|PYTHONHASHSEED=0 tests/killdead.py shown,strict,kill3,60,0,0,660 shown,lax,kill3,60,0,0,660 shown,strict,end,60,0,0,640 shown,lax,end,60,0,0,640|-
+6d49d7a94d87fddda1f9476d7b95d89738d85535|PYTHONHASHSEED=0 tests/killdead.py idonly,strict,kill3,60,0,0,660 idonly,lax,kill3,60,0,0,660 idonly,strict,end,60,0,0,640 idonly,lax,end,60,0,0,640 listonly,strict,kill3,60,0,0,660|-
+6d49d7a94d87fddda1f9476d7b95d89738d85535|PYTHONHASHSEED=0 tests/killdead.py hidden,strict,kill3,60,94,0,660 hidden,strict,kill3,150,94,0,750 hidden,strict,end,60,94,0,640 hidden,lax,kill3,60,94,0,660|-
+6d49d7a94d87fddda1f9476d7b95d89738d85535|PYTHONHASHSEED=0 tests/killdead.py shown,strict,kill3,60,0,300,660 shown,lax,kill3,60,0,300,660 idonly,strict,end,60,0,300,640 hidden,strict,kill3,150,94,300,750|-
+6d8595162986a47b05802e1e75944b3665cc90a4|PYTHONHASHSEED=0 tests/killdead.py shown,strict,kill3,60,0,0,660 shown,lax,kill3,60,0,0,660 shown,strict,end,60,0,0,640 shown,lax,end,60,0,0,640|-
+6d8595162986a47b05802e1e75944b3665cc90a4|PYTHONHASHSEED=0 tests/killdead.py idonly,strict,kill3,60,0,0,660 idonly,lax,kill3,60,0,0,660 idonly,strict,end,60,0,0,640 idonly,lax,end,60,0,0,640 listonly,strict,kill3,60,0,0,660|-
