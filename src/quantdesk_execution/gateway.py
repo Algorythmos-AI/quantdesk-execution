@@ -62,7 +62,7 @@ from quantdesk_execution.broker.budget import protective_floor
 from quantdesk_execution.broker.stream import TradeUpdate
 from quantdesk_execution.broker.ticks import to_tick
 from quantdesk_execution.kill.controller import Heartbeats, KillController
-from quantdesk_execution.lease.lease import Lease
+from quantdesk_execution.lease.lease import Lease, LeaseError
 from quantdesk_execution.oms.manager import OMS, QuoteSource
 from quantdesk_execution.oms.sender import EntryJournalRefused
 from quantdesk_execution.oms.trades import Trade
@@ -1581,9 +1581,11 @@ class Gateway:
     def _find_lost(self) -> None:
         """FF-1: before the first exit, flatten or stop of this process, the orders an earlier one could write down
         nowhere are given back to their trades from the broker's own list (`OMS.find_lost`). While that list cannot be
-        read this is a condition: paged once, asked again at every poll, resolved when it has been read."""
-        if not self.oms.find_lost():
-            self._condition("ORDER_LIST_UNREADABLE")
+        read this is a condition: paged once, asked again at every poll, resolved when it has been read. Without the
+        lease nothing is read and nothing is wrong with the list: every send is refused by the lease itself."""
+        with contextlib.suppress(LeaseError):
+            if not self.oms.find_lost():
+                self._condition("ORDER_LIST_UNREADABLE")
 
     def _watch_conditions(self) -> None:
         """Pages for states the gateway works through on its own but the owner should hear of (no symbol, price or

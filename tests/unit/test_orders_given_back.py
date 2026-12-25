@@ -408,7 +408,7 @@ def test_ff1_what_the_process_before_sent_while_it_still_held_the_lease_is_found
     polls(r, 2)
     assert not r.lease.ok() and asked == []
     assert UNREAD not in r.pages  # nothing is wrong with the list: it was not asked for
-    assert "LEASE_FENCED" in r.submit(exit_doc(r)).codes  # as any sell of a process without the lease, before too
+    assert "LEASE_NOT_HELD" in r.submit(exit_doc(r)).codes  # as any sell of a process without the lease, before too
     (stop,) = r.b.resting_stops(SYM)
     r.b.cancel(stop.id)
     lost = OrderRequest(f"{t.trade_id}-x0", SYM, "sell", LOTS, "limit", "day", AssetClass.STOCK, Decimal("19.98"))

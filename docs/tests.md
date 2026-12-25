@@ -1779,6 +1779,7 @@ Some run the real adapter over a mock transport.
 - `test_ff1_the_next_sell_never_takes_an_id_the_broker_has`
 - `test_ff1_an_order_that_is_not_the_trade_s_own_by_id_contract_and_side_is_never_booked`
 - `test_ff1_while_the_list_cannot_be_read_nothing_is_sold_or_cancelled_and_it_is_asked_again`
+- `test_ff1_what_the_process_before_sent_while_it_still_held_the_lease_is_found_too`
 - `test_ff1_while_the_list_cannot_be_read_a_resting_stop_stays_as_it_is`
 - `test_ff1_while_the_list_cannot_be_read_a_known_sell_is_neither_cancelled_nor_doubled`
 - `test_ff1_a_trade_opened_by_this_process_is_not_held_for_the_list`

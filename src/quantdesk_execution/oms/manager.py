@@ -34,6 +34,7 @@ from quantdesk_execution.broker import statuses
 from quantdesk_execution.broker.base import TransportError
 from quantdesk_execution.broker.budget import EXIT_CALLS, PARTIAL_CALLS, RESIZE_CALLS, TAIL_CALLS
 from quantdesk_execution.broker.ticks import to_tick
+from quantdesk_execution.lease.lease import LeaseError
 from quantdesk_execution.oms.sender import Sender
 from quantdesk_execution.oms.trades import Trade, TradeStore
 from quantdesk_execution.outbox.adopt import lost_orders, request_of
@@ -203,9 +204,14 @@ class OMS:
         Until the list has been read, a sell or a stop of these trades may be at the broker unknown to us. So for them
         nothing is sold, cancelled or rested (`exit`, `_flatten`, `move_stop`, `protect`, kill 2's cancel of the
         exits): the stops and sells that are out stay out. False says so, the gateway pages it and asks again at its
-        next poll. A read that failed is never "nothing there"."""
+        next poll. A read that failed is never "nothing there".
+
+        It raises LeaseError, before anything is read, while this process may send nothing (`assert_may_reduce`):
+        until the lease of the process before has run out that one can still send, and a list read earlier would say
+        nothing of it. The trades stay held."""
         if not self.unread:
             return True
+        self.s.lease.assert_may_reduce()
         self._list_asked = True
         mine = {t.trade_id: t for t in self.active() if t.trade_id in self.unread}
         if mine:
@@ -244,7 +250,8 @@ class OMS:
         """Is this trade held for the broker's order list? Asked at every way to a sell, a stop or a stop's cancel.
         The gateway reads the list before any of them; should one be reached first all the same, it is read here."""
         if t.trade_id in self.unread and not self._list_asked:
-            self.find_lost()
+            with contextlib.suppress(LeaseError):  # nothing can be sent yet: the trade stays held
+                self.find_lost()
         return t.trade_id in self.unread
 
     def settle_lost(
@@ -1050,6 +1057,7 @@ class OMS:
         """`_exit`, with the trade's protective calls using the calls it holds (broker/budget.py). Held while the
         broker's order list has not been read since the start (`find_lost`)."""
         if self._list_unread(t):
+            self.s.lease.assert_may_reduce()  # without the lease it is refused, as it always was, not deferred
             self.note(t, "EXIT_DEFERRED_ORDER_LIST_UNREAD")
             return False
         with self.s.spending(t.trade_id, TAIL_CALLS):
@@ -1370,6 +1378,7 @@ class OMS:
             if t.state != "open":
                 return t.state in ("aborted", "closed")
         if self._list_unread(t):
+            self.s.lease.assert_may_reduce()
             self.note(t, "FLATTEN_DEFERRED", "ORDER_LIST_UNREAD")  # `find_lost`; no try of the collars is used up
             return False
         if self._working_sell(t) is not None:
@@ -1490,6 +1499,7 @@ class OMS:
         if new_stop <= t.stop_price:
             return "STOP_NOT_RAISED"
         if self._list_unread(t):
+            self.s.lease.assert_may_reduce()
             self._waits(t, requester)  # remembered, as for a move the budget holds back: made once the list is read
             self._wait_starts(t)
             t.stop_deferred = max(new_stop, t.stop_deferred or Decimal(0))

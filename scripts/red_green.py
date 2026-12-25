@@ -13114,6 +13114,16 @@ BREAKS += [
     ),
     b(
         "FF-1",
+        f"{GB}::test_ff1_what_the_process_before_sent_while_it_still_held_the_lease_is_found_too",
+        "oms/manager.py",
+        "the list is read before this process may send",
+        (
+            "            return True\n        self.s.lease.assert_may_reduce()\n        self._list_asked",
+            "            return True\n        self._list_asked",
+        ),
+    ),
+    b(
+        "FF-1",
         f"{GB}::test_ff1_while_the_list_cannot_be_read_a_resting_stop_stays_as_it_is",
         "oms/manager.py",
         "nothing is held while the list has not been read",

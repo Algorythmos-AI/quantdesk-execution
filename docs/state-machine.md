@@ -123,7 +123,9 @@ order itself is looked for first.
 ### An order no record has (FF-1)
 
 At the start, before any exit, flatten or stop is sent, `OMS.find_lost` reads the broker's own order list once, from
-the start of the New York day the oldest open trade is from. With no trade open nothing is read.
+the start of the New York day the oldest open trade is from. With no trade open nothing is read. It is read once this
+process may send: until the lease of the process before has run out, that one can still send an order the list would
+not show, and every send of this one is refused by the lease.
 
 - **What counts.** An order that carries our own client order id for a trade that is open, for that trade's contract
   and on the side its kind has (`outbox/adopt.py`), and that the outbox lacks. Never a position.
