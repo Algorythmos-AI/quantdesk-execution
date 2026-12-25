@@ -127,6 +127,24 @@ def test_fx3_with_no_other_lots_the_sell_shown_later_is_followed_and_the_stop_go
     assert t.state == "closed" and _trade_sold(r) == LOTS and _on_sale(r) == []
 
 
+def test_fx3_stops_refused_for_the_lots_of_a_sell_shown_later_use_up_no_try(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The broker refused every stop because that sell held the lots, and protection was given up. Once the sell is
+    known and has ended the lots are free: a stop rests again, and they are not left to one try a minute."""
+    r, t, sell = _hidden_sell(tmp_path, monkeypatch, lax=False, others=0)
+    polls(r, 3)
+    assert t.protect_given_up and r.b.resting_stops(SYM) == []
+    _shown(sell)
+    polls(r, 3)
+    assert sell.status == "canceled" and [x.qty for x in r.b.resting_stops(SYM)] == [LOTS] and not t.protect_given_up
+    for x in r.b.resting_stops(SYM):  # and from here on the tries count as ever
+        x.status = "canceled"
+    r.b.refuse_all_sells = True
+    polls(r, 6)
+    assert t.protect_given_up
+
+
 def test_fx3_a_sell_that_fills_while_its_cancel_is_out_takes_the_stop_with_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
