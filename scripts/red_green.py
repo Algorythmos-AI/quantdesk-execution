@@ -13064,6 +13064,10 @@ BREAKS += [
             '        self._tpage(t, "PROTECT_FAILED_CLOSING")\n        self.unprotected(t)\n',
             '        self._tpage(t, "PROTECT_FAILED_CLOSING")\n',
         ),
+        (
+            "            self.unprotected(t)  # a flatten of it is under way: the latch all the same, before any entry\n",
+            "",
+        ),
     ),
     b(
         "F7",
