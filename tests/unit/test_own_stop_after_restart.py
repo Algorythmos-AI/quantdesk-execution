@@ -363,6 +363,46 @@ def test_fx7_a_buy_that_completes_after_the_restart_still_has_its_own_stop(
     assert t.state == "closed" and t.sold_qty == w.sold() == LOTS and w.wrong == []
 
 
+# ---- FX-10: a buy that ends while the service is down, after its H1 timer ----------------------------------------------
+@OTHER_LOTS
+@pytest.mark.parametrize("ends", ["complete", "its_stop_sold_some", "its_stop_sold_all", "part_filled_and_cancelled"])
+def test_fx10_what_a_buy_filled_while_the_service_was_down_is_booked_and_covered(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, others: int, ends: str
+) -> None:
+    """The trade is open with the four lots the timer found. The read of the entry for its own stop is the one that
+    sees the buy ended: nobody reads it again, so its late lots are booked there, and before what the stop sold."""
+    w = World(tmp_path, monkeypatch, others=others)
+    r = w.r
+    r.arm()
+    r.quotes.set(SYM, "19.99", "20.01")
+    doc = r.intent(qty=LOTS)
+    assert r.submit(doc).status == "accepted"
+    r.b.slow_cancel, r.b.refuse_all_sells = True, True
+    cid = r.trade(doc).entry_cid
+    r.b.fill(cid, "20.00", qty=4)
+    w.polls(12)
+    assert r.trade(doc).state == "open" and r.trade(doc).held == 4 and r.trade(doc).protect_given_up
+    r.b.refuse_all_sells = r.b.slow_cancel = False
+    if ends == "part_filled_and_cancelled":
+        r.b.fill(cid, "20.00", qty=3)
+        r.b.settle()
+    else:
+        r.b.fill(cid, "20.00")
+    if ends.startswith("its_stop_sold"):
+        r.b.fill(_own(w).id, "18.99", qty=FILLED if ends == "its_stop_sold_some" else LOTS)
+    t = w.restart()
+    w.polls(3)
+    left = w.bought() - w.sold()
+    assert t.filled_qty == w.bought() and t.held == left and w.wrong == []
+    if ends in ("complete", "its_stop_sold_some"):
+        assert [x.id for x in w.resting()] == [t.stop_broker_id] == [_own(w).id] and t.stop_is_leg
+    w.market_takes_every_sell()
+    if left:
+        w.r.kill(3)
+    w.polls(40)
+    assert t.state == "closed" and t.sold_qty == w.sold() == w.bought() and w.resting() == [] and w.wrong == []
+
+
 # ---- FX-1: what the entry's own stop filled is booked before anything is sized ---------------------------------------
 def _own(w: World) -> Rec:
     return next(o for o in w.orders() if o.parent)
