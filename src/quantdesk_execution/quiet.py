@@ -164,12 +164,12 @@ class QuietPages:
             return True
 
     # ---- the two channels --------------------------------------------------------------------------------------------
-    def install(self, alerts: Alerts) -> None:
-        """Put the rule on both channels, before a `Pager` starts its threads on them. All or nothing: a core it does
+    def install(self, alerts: Alerts) -> Alerts:
+        """`alerts`, with the rule on both its channels, before a `Pager` starts its threads on them. All or nothing: a core it does
         not fit (other channels, another quiet form) keeps its own `post` everywhere, and every page rings. Never
         raises. With no quiet hours nothing is touched."""
         if self.hours is None:
-            return
+            return alerts
         done: list[Any] = []
         try:
             if dict(pushover.QUIET) != {"priority": -1}:
@@ -181,8 +181,9 @@ class QuietPages:
         except Exception:  # noqa: BLE001 — a page that rings, never a gateway without its pager
             for ch in done:
                 vars(ch).pop("post", None)
-            return
+            return alerts
         self.on, self.state = True, "on"
+        return alerts
 
     def _silent(self, msg: dict[str, Any]) -> bool:
         """May this page go without sound now? Only a key that says so: read from the latch, which core stores as it

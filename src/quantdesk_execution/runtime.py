@@ -364,13 +364,9 @@ def alerts_role(*, job: bool) -> str:
     return JOBS_ROLE if job else GATEWAY_ROLE
 
 
-def pager_alerts(data: Path, proxy: str | None, *, job: bool, quiet: QuietPages | None = None) -> Alerts:
-    """The Alerts under a process's own Pager: its own root (`alerts_root`) and its own role (`alerts_role`), its
-    channels under the owner's quiet hours (`QuietPages.install`)."""
-    alerts = Alerts.from_secrets(alerts_root(data, job=job), proxy=proxy, owner=alerts_role(job=job))
-    if quiet is not None:
-        quiet.install(alerts)
-    return alerts
+def pager_alerts(data: Path, proxy: str | None, *, job: bool) -> Alerts:
+    """The Alerts under a process's own Pager: its own root (`alerts_root`) and its own role (`alerts_role`)."""
+    return Alerts.from_secrets(alerts_root(data, job=job), proxy=proxy, owner=alerts_role(job=job))
 
 
 def probe_alerts(data: Path, proxy: str | None) -> Alerts:
@@ -411,7 +407,7 @@ def build(
         raise FailClosedError(codes, "the journal is another account's")
     quiet = QuietPages.of(settings.quiet_hours, utcnow)
     try:
-        pager: Pager | None = Pager(pager_alerts(p.data, settings.proxy_url, job=job, quiet=quiet))
+        pager: Pager | None = Pager(quiet.install(pager_alerts(p.data, settings.proxy_url, job=job)))
     except Exception:  # noqa: BLE001 — no pager: logged, and the gateway takes no entry (PAGER_UNAVAILABLE, W3)
         pager = None
         log("pager_unavailable")
