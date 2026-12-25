@@ -13707,7 +13707,7 @@ BREAKS += [
     ),
     b(
         "DB-3",
-        f"{L_UNREAD}::test_db3_a_stop_that_ends_after_the_return_is_followed_although_no_view_comes[positions-10.0]",
+        f"{L_UNREAD}::test_db3_a_stop_that_ends_after_the_return_is_followed_although_no_view_comes[positions-45.0]",
         "risk/database_lost.py",
         "the store back, a stop is seen to have ended and none is rested",
         ("for step in (self._go_on, self._rest_bare, self._say_alone):", "for step in (self._say_alone,):"),

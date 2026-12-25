@@ -282,7 +282,7 @@ def _back_unseen(tmp: Path, read: str, long: float = 60.0, *, land_s: float = 5.
     return s
 
 
-@pytest.mark.parametrize("land_s", [3.0, 5.0, 10.0])
+@pytest.mark.parametrize("land_s", [3.0, 5.0, 10.0, 45.0])
 @pytest.mark.parametrize("read", VIEW)
 def test_db3_a_stop_that_ends_after_the_return_is_followed_although_no_view_comes(
     tmp_path: Path, read: str, land_s: float

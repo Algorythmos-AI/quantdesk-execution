@@ -1683,3 +1683,8 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | D5 | `test_d5_an_order_list_that_fails_is_an_outage_although_orders_are_read_by_id` | an order read by its id ends the order list's outage (`broker/alpaca.py`) | yes | yes |
 | D5 | `test_d5_a_read_by_id_that_failed_once_is_no_outage_of_a_broker_that_answers` | the reads by id have an outage clock of their own (`broker/alpaca.py`) | yes | yes |
 | D5 | `test_d5_a_read_by_id_that_failed_long_ago_waits_2_s_again_and_not_the_doubled_time` | a wait of long ago goes on doubling (`broker/alpaca.py`) | yes | yes |
+| DB-3 | `test_db3_a_stop_that_ends_after_the_return_is_followed_although_no_view_comes[account-5.0]` | the store back, nobody follows a stop whose cancel is still out (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_a_stop_that_ends_after_the_return_is_followed_although_no_view_comes[positions-45.0]` | the store back, a stop is seen to have ended and none is rested (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_a_close_by_another_hand_right_after_the_return_leaves_no_lot_alone[account-kill 3-6.0]` | the store back, a sell's cancel that lands with no view is not followed (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_a_trade_left_bare_for_60_s_after_the_return_is_paged_once` | the store back, a trade with neither a stop nor a sell is not paged (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_the_follow_up_moves_no_stop_on_an_old_view` | the store back, the follow-up does all of a poll's work on an old view (`risk/database_lost.py`) | yes | yes |
