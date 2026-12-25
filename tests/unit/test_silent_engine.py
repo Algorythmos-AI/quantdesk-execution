@@ -211,6 +211,7 @@ def test_guard_f6_outside_the_session_nothing_is_sent(tmp_path: Path) -> None:
     assert not r.gw._in_session()
     assert r.b.placed == placed and not sells(r, OCC)  # no order of any kind
     assert t.state == "open" and t.stop_broker_id == stop and r.b.orders[stop].status == "new"  # and no cancel
+    assert REASON not in disarm_codes(r) and PAGE not in r.pages  # the ten minutes are counted in the session only
 
 
 def test_guard_f6_a_heartbeat_that_returns_before_ten_minutes_cancels_the_count(tmp_path: Path) -> None:
