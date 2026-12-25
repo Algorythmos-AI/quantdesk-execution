@@ -279,15 +279,17 @@ Everything an engine needs to trade without quantdesk-api. `/v1/reconcile/{engin
 - `protected_at_broker` is true only when a resting stop for at least the whole quantity was in the broker's
   open-orders list on the last poll (an OTO leg in `held` never counts).
 - `client_order_id` is null for an OTO stop leg.
-- `broker_mark`, `broker_mark_at`: the broker's own mark for the position (its positions row's `current_price`) as
-  the gateway's latest good broker read gave it, and the time of that read (UTC; the same read `reconcile.as_of`
-  names). A second price for an engine whose own quote read failed, never a quote: the snapshot's `mark_price` and
-  `mark_at` are another price (the middle of the last market-data quote the gateway used) and are not in this answer.
-  `broker_mark_at` is never the time of the answer: `as_of` less `broker_mark_at` is how old the price is, and a poll
-  whose read failed leaves both as the last good read gave them. `broker_mark` is a number, zero or more. Both are
-  null, and only together, when that read did not show the position (a positions read lagging a fill), when the
-  broker's row carried no price, or when its price was negative or not a number. The gateway makes no order decision
-  on either.
+- `broker_mark`, `broker_mark_at`: the broker's own mark for the position (its positions row's `current_price`),
+  exactly as the gateway's latest good positions read gave it, and the time that read came back (UTC; the gateway's
+  clock, taken as the positions read returns, so it can be a little earlier than `reconcile.as_of`, which is taken
+  when the whole view is in). A second price for an engine whose own quote read failed, never a quote: the snapshot's
+  `mark_price` and `mark_at` are another price (the middle of the last market-data quote the gateway used, clamped
+  at zero) and are not in this answer. `broker_mark_at` is never the time of the answer: `as_of` less
+  `broker_mark_at` is how long ago the gateway was given the price (the read itself took some of the time before
+  that), and a poll whose read failed leaves both as the last good read gave them. `broker_mark` is a number, zero
+  or more; a zero the broker gave is passed on as zero. Both are null, and only together, when that read did not
+  show the position (a positions read lagging a fill), when the broker's row carried no price, or when its price was
+  negative or not a number: never a clamp, a stand-in zero or a quote. The gateway makes no order decision on either.
 
 ## Read-only relays for market-data (no caller credential)
 

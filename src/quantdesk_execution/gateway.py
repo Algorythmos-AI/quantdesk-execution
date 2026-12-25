@@ -374,6 +374,7 @@ class Gateway:
         self.reconcile_codes: list[str] = []
         self.last_view: dt.datetime | None = None
         self.positions: dict[str, Position] = {}
+        self._positions_at: dt.datetime | None = None  # T3x: when the read that gave `positions` came back
         self.open_orders: list[BrokerOrder] = []
         self.market_halt = True
         self.stream_healthy = False
@@ -1231,6 +1232,7 @@ class Gateway:
             positions = {p.symbol: p for p in self.b.positions()}
         except BrokerError:  # unreachable, or refused (a 401/403 key): no view, and the poll goes on (QD-DEC-0005)
             return None
+        positions_at = self.now()  # T3x: the positions read has just come back; the clock read below may take long
         clock = None
         if self._clock_at is None or not 0 <= self.monotonic() - self._clock_at < CLOCK_EVERY_S:
             # the clock has a try of its own: a clock that cannot be read never throws away a good view of the
@@ -1243,6 +1245,7 @@ class Gateway:
             except TransportError:
                 self._clock_failed = True
         self.open_orders, self.positions = open_orders, positions
+        self._positions_at = positions_at  # with the positions it dates, and only for a view that came back whole
         self.oms.s.snapshot(open_orders)
         if clock is not None:
             self._clock = clock
@@ -2458,15 +2461,17 @@ class Gateway:
             }
 
     def _broker_mark(self, symbol: str) -> dict[str, Any]:
-        """T3x: the broker's own mark for a position (`Position.current_price`) as the latest good broker view gave
-        it, with the time of that view. It is not the snapshot's `mark_price` (`_mark`: the middle of a market-data
-        quote, missing exactly when quotes are) and takes nothing from it.
+        """T3x: the broker's own mark for a position (`Position.current_price`) exactly as the latest good positions
+        read gave it, with the time that read came back. It is not the snapshot's `mark_price` (`_mark`: the middle
+        of a market-data quote, missing exactly when quotes are) and takes nothing from it.
 
-        `_view` alone writes `positions` and `last_view`, both only for a read that came back whole, so the price is
-        never stamped with the time of a later, failed read or of this answer. Both are null when that view did not
-        show the position, when the broker gave no price, or when the price is not one (negative or not finite: no
-        made-up zero is handed on). Read-only: no order decision reads this."""
-        p, at = self.positions.get(symbol), self.last_view
+        `_view` alone writes `positions` and `_positions_at`, together and only for a view that came back whole, so
+        the price is never stamped with the time of a later, failed read or of this answer. The time is taken when
+        the positions read returns, not at the end of the view (`last_view`): the broker clock is read in between
+        and may take as long as a read is allowed. Both are null when that read did not show the position, when the
+        broker gave no price, or when the price is not one (negative or not finite): never a clamp, never a zero
+        standing in. A real zero is passed on. Read-only: no order decision reads this."""
+        p, at = self.positions.get(symbol), self._positions_at
         px = p.current_price if p is not None else None
         if px is None or at is None or not px.is_finite() or px < 0:
             return {"broker_mark": None, "broker_mark_at": None}
