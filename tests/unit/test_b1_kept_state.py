@@ -28,13 +28,22 @@ from quantdesk_core.clock import to_utc_iso
 from quantdesk_core.safety import DisarmReason
 
 from doubles.rig import OCC, Rig
-from quantdesk_execution import gateway, jobs
+from quantdesk_execution import gateway
 from quantdesk_execution.broker.base import TransportError
-from quantdesk_execution.gateway import LOCK_HOLD_LOG_S, STATE_LOCK_S
+from quantdesk_execution.gateway import LOCK_HOLD_LOG_S, STATE_LOCK_S  # the shipped values, read before any seam
 
 ENGINE = "options_clone"
-ANSWER_WITHIN_S = jobs.PUBLISH_LOCK_S  # the bound of test_b1_slow_broker_read.py
+# The seam. The shipped wait for the lock is STATE_LOCK_S of real time, and test_b1_slow_broker_read.py waits it for
+# real. The tests of this file are about WHAT is answered, so they shorten the wait (in the test process only, by
+# setting the module's value; nothing in the shipped code shortens it) and bound an answer by half a second.
+WAIT_S = 0.05
+ANSWER_WITHIN_S = 0.5
 CAP_S = 10.0  # real seconds after which a held lock lets go by itself: a broken test fails, it never hangs
+
+
+@pytest.fixture(autouse=True)
+def _short_wait(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(gateway, "STATE_LOCK_S", WAIT_S)
 
 
 @contextlib.contextmanager
@@ -142,8 +151,34 @@ def _protected(tmp_path: Path) -> Rig:
     return r
 
 
-def test_b1_the_bound_leaves_room_for_the_wait() -> None:
-    assert 0 < STATE_LOCK_S * 2 <= ANSWER_WITHIN_S  # the wait for the lock is at most half the bound for the answer
+def test_b1_the_wait_for_the_lock_is_the_hold_that_is_logged_as_slow() -> None:
+    """The read waits for the lock as long as a hold may last before it is logged (`LOCK_HOLD_LOG_S`), so only a
+    hold that is also logged as slow is answered from the kept state. And the wait is the shipped one: a module that
+    read it at import (as this file did) has the real number, whatever the seam sets."""
+    assert STATE_LOCK_S == LOCK_HOLD_LOG_S == 2.0
+    assert gateway.STATE_LOCK_S == WAIT_S < STATE_LOCK_S  # the seam is in force here, and only shortens
+
+
+def test_b1_a_lock_let_go_within_the_wait_is_answered_fresh_not_from_the_kept_state(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A healthy poll holds the lock for less than the wait: the read then has the lock and is built from the
+    gateway's state as it is, not from what was kept."""
+    monkeypatch.setattr(gateway, "STATE_LOCK_S", CAP_S)  # a wait this test cannot outlast: no timing in the proof
+    r = _protected(tmp_path)
+    assert r.gw.engine_state(ENGINE)["entries_off_codes"] == []  # kept: no code
+    real = r.gw.lock
+    with lock_held(r):
+        r.gw.entries_off.add("AFTER_THE_KEPT_ANSWER")
+        answers: list[dict[str, Any]] = []
+        lock = WatchedLock(real, lambda: None)
+        r.gw.lock = lock  # type: ignore[assignment]
+        reader = threading.Thread(target=lambda: answers.append(r.gw.engine_state(ENGINE)), daemon=True)
+        reader.start()
+    reader.join(CAP_S)
+    r.gw.lock = real
+    assert [a["entries_off_codes"] for a in answers] == [["AFTER_THE_KEPT_ANSWER"]]
+    assert not lock.waiting.is_set()  # it had the lock inside its wait: it never went on to the wait without limit
 
 
 def test_b1_the_kept_answer_is_the_last_one_built_under_the_lock_with_only_as_of_new(tmp_path: Path) -> None:
