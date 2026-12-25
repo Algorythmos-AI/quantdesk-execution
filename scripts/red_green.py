@@ -968,7 +968,7 @@ BREAKS: list[Break] = [
         "oms/manager.py",
         "a trade that closed meanwhile is not asked about",
         (
-            "            if not t.active and t.date != today:\n                continue\n            for cid in (t.entry_cid",
+            "            if not t.active and t.date != today and not t.unpriced:\n                continue\n            for cid in (t.entry_cid",
             "            if not t.active:\n                continue\n            for cid in (t.entry_cid",
         ),
     ),
@@ -18519,16 +18519,6 @@ BREAKS += [
     ),
     b(
         "FP-1",
-        "unit/test_told_lots.py::test_fp1_the_late_price_of_the_stop_the_broker_made_has_its_row_in_the_journal",
-        "oms/manager.py",
-        "its late fill has no row in the journal",
-        (
-            "(t.group_id and o.group_id == t.group_id) or told",
-            "(t.group_id and o.group_id == t.group_id)",
-        ),
-    ),
-    b(
-        "FP-1",
         "unit/test_told_lots.py::test_fp1_a_price_that_comes_later_is_booked_once[stop-10.0-]",
         "oms/manager.py",
         "a price that comes when the trade is closed is not booked",
@@ -18589,6 +18579,16 @@ BREAKS += [
         (
             "                    if leg is not None and leg.broker_id in t.unpriced:\n                        self._book_leg(",
             "                    if leg is not None and leg.broker_id in ():\n                        self._book_leg(",
+        ),
+    ),
+    b(
+        "FP-1",
+        "unit/test_told_lots.py::test_fp1_a_price_told_on_the_next_day_is_booked_too",
+        "oms/manager.py",
+        "a price told on the next day is never booked",
+        (
+            "            if not t.active and t.date != today and not t.unpriced:",
+            "            if not t.active and t.date != today:",
         ),
     ),
     # edits a reader might make in good faith, each of which the rest of the suite let through

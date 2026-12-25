@@ -346,14 +346,20 @@ trade does not pass; it is held, not a fault (`RESULT_UNKNOWN`, [arming-refusals
 waiting for the price only: it never ends in a sell or a stop for those lots. With lots left, `EXIT_STOP_UNCONFIRMED` and
 `FLATTEN_NOT_FLAT` are paged as ever.
 
-A result that never comes: the next day takes entries again, nobody has to clear anything. The limits of the day and of the
+A price told on a later day is still booked on its trade; the slippage of that stop is not judged any more, for each day judges
+its own trades. A result that never comes: the next day takes entries again, nobody has to clear anything. The limits of the day and of the
 week do not miss it, for they go by the account's own equity. The two limits of an engine (`ENGINE_LOSS`,
 `CORRELATED_LOSS`) go by its trades of the day, and miss it on that day, on which no entry is taken.
 
+A named limit: an order whose first part was told with a price and whose rest was told without one. All its lots are sold at
+once, but the rest is booked with the price known then, and a later average is not taken over: the booked result can be off by
+the difference. The limits of the day and of the week are not, for they go by the account's equity.
+
 A named limit: a sale the broker told without a price and later takes back, in whole or in part. What was once told as sold
 stays sold here, for a lower answer may be a late one, and a second sale is worse. If the broker still holds the lots, this
-service neither sells them nor stops them again: it pages `UNKNOWN_POSITION` and disarms, and the position has to be closed by
-hand at the broker.
+service neither sells them nor stops them again, neither an option nor a stock, whose own stop it even cancels as an order of a
+closed trade: the lots are bare. It pages `UNKNOWN_POSITION` and disarms, and the position has to be closed by hand at the
+broker.
 
 A named limit: the process ends before that fill has its stop, the next one starts, and the broker answers neither the
 order list nor any lookup. The fill is known, but a stop or a sell of the process before may be out unseen, so for the

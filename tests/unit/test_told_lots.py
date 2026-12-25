@@ -609,6 +609,19 @@ def test_fp1_delivered_shares_are_sold_once(tmp_path: Path, sold_by: str, shown_
     assert t.state == "closed" and t.result_unknown and len(_missing(r)) == 1
 
 
+def test_fp1_a_price_told_on_the_next_day_is_booked_too(tmp_path: Path) -> None:
+    s = Scene(tmp_path)
+    r, stop = s.r, s.stop()
+    s.unpriced(stop, 23 * 3600.0, 0.0)
+    run(r, 20, every=2)
+    assert s.t.state == "closed" and s.t.sells == {}
+    r.clock.sleep(24 * 3600)
+    r.restart()
+    run(r, 6, every=2)
+    t = r.oms.trades[s.id]
+    assert t.sells == {stop.id: ["1", "1.45"]} and t.realised() == Decimal("-55") and not t.result_unknown
+
+
 def test_fp1_a_result_that_never_comes_blocks_its_own_day_only_and_the_week_still_has_the_loss(tmp_path: Path) -> None:
     """Nobody has to clear it. The limits of the day and the week go by the account's own equity, which has the loss; the
     two limits of an engine go by its trades of the day and miss it, that day only."""

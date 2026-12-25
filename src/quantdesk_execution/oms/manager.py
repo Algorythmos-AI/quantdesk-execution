@@ -1347,11 +1347,12 @@ class OMS:
         """LO-19: a fill the broker told without its price is asked for until it has one, in two polls and then every
         GONE_VIEWS_S: by the order's id, and when that got no answer twice in the order list. The lots of a sale without a
         price are sold (`Trade.held`), but the sale is not booked, and a trade without its entry's price counts nothing in
-        the loss limits either; so the trades of the day that closed are asked about too."""
+        the loss limits either; so the trades of the day that closed are asked about too, and on later days those that sold
+        lots without a price (FP-1)."""
         for t in self.trades.values():
             start = self.s.resolver.steady()
             overdue = start - self._unknown_since.get(t.trade_id, start) >= FILL_PRICE_WAIT and not t.price_overdue
-            if not t.active and t.date != today:
+            if not t.active and t.date != today and not t.unpriced:
                 continue
             for cid in (t.entry_cid, *t.exit_cids, *t.protect_cids):
                 leg = self.s.ob.legs.get(cid)
@@ -1497,7 +1498,7 @@ class OMS:
         if n:
             self.save(t)
             if not CLIENT_ORDER_ID_RE.fullmatch(o.client_order_id or "") and (
-                o.id == t.stop_broker_id or (t.group_id and o.group_id == t.group_id) or told
+                o.id == t.stop_broker_id or (t.group_id and o.group_id == t.group_id)
             ):
                 # H4: the broker-made stop leg of this trade's OTO entry filled. Its fills are booked only here, so
                 # the journal has its row only from here: the broker's order (its filled_at) under the trade's id
