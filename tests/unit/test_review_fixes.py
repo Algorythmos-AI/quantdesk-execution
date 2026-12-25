@@ -379,8 +379,15 @@ def _goes_on(r: Rig, polls: int) -> None:
         r.gw.poll()
 
 
-@pytest.mark.parametrize("lag", [0, 1, 5])
-@pytest.mark.parametrize("sold_by", ["its_stop", "the_session_s_end", "the_owner"])
+@pytest.mark.parametrize(
+    ("sold_by", "lag"),  # its stop and the owner's sale need a read that lags; the session's end does not
+    [
+        (by, n)
+        for by in ("its_stop", "the_session_s_end", "the_owner")
+        for n in (0, 1, 5)
+        if n or by == "the_session_s_end"
+    ],
+)
 def test_e14_a_delivery_that_is_sold_is_not_opened_again_from_positions_read_before_the_sale(
     tmp_path: Path, sold_by: str, lag: int
 ) -> None:
@@ -462,6 +469,91 @@ def test_e14_a_later_delivery_of_the_stock_gets_a_stop_for_its_own_lots_only_whe
     assert later.held == 50 and [o.qty for o in r.b.orders.values() if o.type == "stop"] == [100, 50]
     assert [n[2:] for n in later.notes if n[1] == "DELIVERY"] == [["dlv-20261204-0001"]]
     assert [d["closed"] for d in deliveries.load(r.data).values()] == [True, False, *([False] if short else [])]
+
+
+@pytest.mark.parametrize("sold", [True, False], ids=["the_first_is_sold", "the_first_is_held"])
+@pytest.mark.parametrize("extra", [0, 30, 50, 80])
+def test_e14_shares_beyond_the_deliveries_are_paged_a_delivery_is_not_counted_twice(
+    tmp_path: Path, extra: int, sold: bool
+) -> None:
+    """A delivery the gateway's trade holds counts once, by its trade: counted by the file too, as many shares again
+    would have no stop and no page."""
+    r = _delivered(tmp_path, dt.datetime(2026, 12, 7, 10, 0, tzinfo=ET), 100)
+    if sold:
+        r.b.pos["ABC"][0] += 50
+        deliveries.record(r.data, dt.date(2026, 12, 4), {"ABC": 50})
+        (stop,) = r.b.resting_stops("ABC")
+        r.b.fill(stop.id, "17.99")
+        _goes_on(r, 3)
+    held = 50 if sold else 100
+    assert [s.qty for s in r.b.resting_stops("ABC")] == [held] and "UNKNOWN_POSITION" not in r.pages
+    r.b.pos["ABC"][0] += extra
+    _goes_on(r, 5)
+    paged = ["UNKNOWN_POSITION", "DISARMED_RECONCILE_MISMATCH"] if extra else []
+    assert [p for p in r.pages if p in ("UNKNOWN_POSITION", "DISARMED_RECONCILE_MISMATCH")] == paged
+    assert r.gw.reconcile_clean is (not extra)
+    assert [s.qty for s in r.b.resting_stops("ABC")] == [held] and r.b.held_qty("ABC") == held + extra
+
+
+@pytest.mark.parametrize("booked", ["the_day_before", "today"])
+def test_e14_only_a_delivery_sold_today_in_new_york_keeps_the_next_one_s_stop_to_its_own_shares(
+    tmp_path: Path, booked: str
+) -> None:
+    """The account shows more than the new delivery. Beside a sale booked today they may be shares just sold: a stop for
+    what is recorded, and the rest is paged. After an earlier sale the stop is for all of them. The day is New York's:
+    23:59 there is the next day already in UTC."""
+    r = _delivered(tmp_path, dt.datetime(2026, 12, 7, 10, 0, tzinfo=ET), 100)
+    (stop,) = r.b.resting_stops("ABC")
+    r.b.fill(stop.id, "17.99")
+    r.clock.t = dt.datetime(2026, 12, 7, 23, 59, 50, tzinfo=ET) + dt.timedelta(seconds=20 * (booked == "today"))
+    r.beat()
+    r.gw.poll()
+    assert [t.state for t in r.oms.trades.values()] == ["closed"]
+    r.b.pos["ABC"] = [150, Decimal(20), AssetClass.STOCK]
+    deliveries.record(r.data, dt.date(2026, 12, 7), {"ABC": 100})
+    r.clock.t = dt.datetime(2026, 12, 8, 10, 0, tzinfo=ET)
+    r.beat()
+    r.gw.poll()
+    _goes_on(r, 5)
+    assert [s.qty for s in r.b.resting_stops("ABC")] == [100 if booked == "today" else 150]
+    assert ("UNKNOWN_POSITION" in r.pages) is (booked == "today")
+
+
+def test_e14_the_sale_of_one_stock_s_delivery_leaves_another_stock_s_open(tmp_path: Path) -> None:
+    """Two stocks delivered the same day: each trade names its own, and the owner can still have the other closed."""
+    r = Rig(tmp_path, now=dt.datetime(2026, 12, 7, 10, 0, tzinfo=ET))
+    for sym, q in (("ABC", 100), ("XYZ", 40)):
+        r.b.pos[sym] = [q, Decimal(20), AssetClass.STOCK]
+        r.quotes.set(sym, "19.00", "19.02")
+    abc, xyz = deliveries.record(r.data, dt.date(2026, 12, 3), {"ABC": 100, "XYZ": 40})
+    r.arm()
+    r.gw.poll()
+    (stop,) = r.b.resting_stops("ABC")
+    r.b.fill(stop.id, "17.99")
+    _goes_on(r, 3)
+    assert {k: v["closed"] for k, v in deliveries.load(r.data).items()} == {abc: True, xyz: False}
+    assert [s.qty for s in r.b.resting_stops("XYZ")] == [40]
+    r.fill_sells_when_sleeping("XYZ")
+    r.close_requests = [{"seq": 41, "hash": "h", "engine": "execution", "symbol_ref": xyz, "qty": 40, "ts": "x"}]
+    _goes_on(r, 6)
+    assert r.b.held_qty("XYZ") == 0 and deliveries.load(r.data)[xyz]["closed"] is True
+
+
+def test_e14_a_delivery_sold_on_an_earlier_day_is_never_opened_again(tmp_path: Path) -> None:
+    """The process ended before the file said so. Next morning the account has other shares of the stock."""
+    r = _delivered(tmp_path, dt.datetime(2026, 12, 7, 10, 0, tzinfo=ET), 100)
+    (stop,) = r.b.resting_stops("ABC")
+    before = (r.data / "deliveries.json").read_text()
+    r.b.fill(stop.id, "17.99")
+    _goes_on(r, 2)
+    (r.data / "deliveries.json").write_text(before)
+    r.b.pos["ABC"] = [100, Decimal(20), AssetClass.STOCK]
+    r.clock.t = dt.datetime(2026, 12, 8, 10, 0, tzinfo=ET)
+    r.holder = "execution.serve.2"
+    r.restart()
+    _goes_on(r, 5)
+    assert not r.b.working("ABC") and "UNKNOWN_POSITION" in r.pages
+    assert [d["closed"] for d in deliveries.load(r.data).values()] == [True]
 
 
 def test_e14_the_0700_read_finds_the_previous_sessions_deliveries(tmp_path: Path) -> None:

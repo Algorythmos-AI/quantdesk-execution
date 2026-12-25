@@ -1230,6 +1230,11 @@ class Gateway:
     def ny_date(self) -> dt.date:
         return self.ny_now().date()
 
+    @staticmethod
+    def _ny_day(ts: str) -> dt.date:
+        """The New York day of a trade note's time."""
+        return dt.datetime.fromisoformat(ts).astimezone(ET).date()
+
     def _held_session(self) -> Any:
         """Today's session in the calendar held now, or None."""
         if self.calendar is None:
@@ -1895,7 +1900,7 @@ class Gateway:
             self.disarm(DisarmReason.RECONCILE_MISMATCH)
 
     def _deliveries(self) -> None:
-        """Deliveries (re-review B a): protect a long one with a plain stop; close only on the owner's control. One
+        """Deliveries (re-review B a): protect a long one with a plain stop; close it on the owner's control. One
         that its own trade has sold is closed, whatever this poll's positions still show: they were read before the
         sale, or lag it, and a trade opened from them rests a stop for lots that are gone, a short sale at a broker
         that lends the stock. Lots that do remain are UNKNOWN_POSITION, paged and disarmed."""
@@ -1905,7 +1910,8 @@ class Gateway:
         s = self._session()
         changed = deliveries.prune(known, self.ny_date())
         ended = [t for t in self.oms.trades.values() if t.engine == "execution" and not t.active]
-        sold = {did for t in ended for n in t.notes if n[1] == "DELIVERY" for did in n[2:]}
+        sold = {did for t in ended for n in t.notes if n[1] == "DELIVERY" for did in n[2:]}  # an id is never used again
+        today = {t.symbol for t in ended for n in t.notes if n[1] == "CLOSED" and self._ny_day(n[0]) == self.ny_date()}
         for did, d in list(known.items()):
             if d.get("closed"):
                 continue
@@ -1930,7 +1936,7 @@ class Gateway:
                 if v["symbol"] == sym and int(v["qty"]) > 0 and not v.get("closed") and k not in sold
             ]
             qty = pos.qty
-            if any(x.symbol == sym for x in ended):  # another delivery of it was sold: those lots may show still
+            if sym in today:  # another delivery of it was sold today (New York): those lots may show still
                 qty = min(qty, sum(int(known[k]["qty"]) for k in ours))
             t = Trade(
                 trade_id=intent_id("execution", self.ny_date(), canonical_json({"delivery": did})),
@@ -1953,7 +1959,7 @@ class Gateway:
             )
             t.notes.append([to_utc_iso(self.now()), "DELIVERY", *ours])
             self.oms.trades[t.trade_id] = t
-            self.oms.save(t)  # protect() rests its plain stop this poll; nothing sells it but the owner
+            self.oms.save(t)  # protect() rests its plain stop; the owner or the session's end sells it
             self._page_once("DELIVERY_PROTECTED")
         if changed:
             deliveries.save(self.data_dir, known)

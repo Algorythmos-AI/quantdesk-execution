@@ -170,7 +170,7 @@ All measured back from the session's close, so a half day moves them too (a 16:0
 **14:55** the gateway itself sends do-not-exercise for anything still held, and the `expiry-sweep` job (14:55, and
 11:55 for half days) is the backstop. Alpaca asks for DNE before 15:00 ET.
 
-## 4. Option deliveries (E14): protected, and sold at the session's end at the latest
+## 4. Option deliveries (E14): protected, sold at the session's end or by the owner
 
 Exercises and assignments are non-trade activities (OPEXC, OPASN, OPEXP and the paired stock OPTRD), never stream
 events, and Alpaca may post them the next morning. Two jobs read them: **16:45** (`eod-reconcile`, the session's own)
@@ -180,9 +180,10 @@ in `/data/deliveries.json` under its own id, `dlv-YYYYMMDD-nnnn` (`{id: {symbol,
 trade (engine `execution`). The page rings in the quiet hours, and lots of a delivery that no known stop covers for a
 minute of a session ring too (`NO_KNOWN_STOP`, [quiet-hours.md](quiet-hours.md)).
 
-The gateway rests a plain protective stop on a delivery. It sells one itself in two cases: **at the session's end**,
-with every other trade that is still open then (`SESSION_END`, `flat_before_close` ahead of the close), and when its
-stop cannot be put to rest (`PROTECT_FAILED_CLOSING`). Kill 3 closes only the engines' trades. Otherwise it waits for
+The gateway rests a plain protective stop on it. No engine and no kill sells it. The gateway sells one itself in two
+cases: **at the session's end**, when a delivery whose trade is open is flattened before the close like every trade
+(`_session_rules`, `SESSION_END`, `flat_before_close` ahead of the close), and when its stop cannot be put to rest
+(`PROTECT_FAILED_CLOSING`). Whether it should stay overnight instead is a question for the owner. Otherwise it waits for
 the owner:
 
 - the owner's `close_delivery` control appears in `GET /control/state` as `close_deliveries`:
@@ -202,6 +203,11 @@ session's end) they are closed at once, whatever the positions still show: that 
 it, and a trade opened from it would rest a stop for shares that are gone, which a broker that lends stock takes as a
 short sale. A read that lags past a second view, or shares that remain, are `UNKNOWN_POSITION`: paged, disarmed, nothing
 sent, and **shares that do remain have no stop** until the owner acts.
+
+A delivery the trade holds is counted once, by the trade, so shares beyond the deliveries are `UNKNOWN_POSITION` too.
+One gap stays: after the owner had a part of a delivery sold, up to as many other shares as that part are not reported
+(40 of 100 sold: 40 more shares are silent, the 41st pages). When a delivery was sold today (the New York day), the stop of the next one of that stock is for the
+recorded shares only; after an earlier sale, as with none, it is for all the account holds of it.
 
 A short delivery is paged for the owner and not touched.
 

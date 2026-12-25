@@ -78,6 +78,6 @@ the first deploy is P5's, by digest, after the owner's one-time journal `init`.
   account of the wrong kind for the policy's `env`, a denylisted account or an account the policy does not map is
   refused at start and before every order;
 - arm itself, raise a dollar limit, clear a latch, a kill or a reconcile block: those are the owner's;
-- adopt or sell a position it did not open, or sell an option delivery without the owner's `close_delivery`; send an entry without the guard; let a cap, latch or kill block an exit;
+- adopt or sell a position it did not open, or sell an option delivery without the owner's `close_delivery`, but for its protective stop and the flatten before the close (`docs/reconcile.md` section 4); send an entry without the guard; let a cap, latch or kill block an exit;
 - retry a send, treat a single 404 as "never placed", follow a redirect, or read a PDT field;
 - put a symbol, price or account number in a page.
