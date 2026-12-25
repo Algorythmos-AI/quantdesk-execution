@@ -1458,7 +1458,7 @@ class Gateway:
             self._watch_conditions()
             # the protective paths run on this poll's view, or on the last one when it is under 30 s old (a 429 or a
             # timeout never skips a stop, a kill or the session-end flatten, E3); reconcile and latches need a fresh one
-            if account is not None or self._snapshot_usable():
+            if self._snapshot_usable() or account is not None:
                 self.standing.ahead()  # a stop being cancelled, or left for want of time, before the poll's time goes
             if account is not None or self._snapshot_usable():
                 for t in list(self.oms.active()):

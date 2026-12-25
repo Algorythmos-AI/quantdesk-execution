@@ -12664,6 +12664,10 @@ BREAKS += [
             "        if not gw._in_session():\n            self._session_since = None\n            return\n        if self._session_since is None:",
             "        if self._session_since is None:",
         ),
+        (
+            "        if self._session_since is None or not gw._in_session():\n",
+            "        if self._session_since is None:\n",
+        ),
     ),
     b(
         "F6",
@@ -12784,6 +12788,7 @@ BREAKS += [
         ST,
         "the sell refusals are not checked at a poll",
         ("        self._checked(SELL_REFUSED, self._sells_refused)\n", ""),
+        ("for kind in [k for k, stood in t.latched.items() if not stood]:", "for kind in list[str]():"),
     ),
     b(
         "SRD",
@@ -13341,6 +13346,7 @@ BREAKS += [
         ST,
         "the closer steps in while a sell of the trade works",
         ('t.state == "exiting" and gw.oms._working_sell(t) is None\n', 't.state == "exiting"\n'),
+        ("if t.trade_id in self._gone_on or gw.oms._working_sell(t) is not None:", "if t.trade_id in self._gone_on:"),
     ),
     b(
         "S-4",
@@ -13396,14 +13402,14 @@ BREAKS += [
     # ---- ST-1 to ST-8 (the second safety review) ---------------------------------------------------------------
     b(
         "ST-1",
-        f"{CT}::test_st1_every_trade_gets_its_sell_and_no_lot_is_left_bare[late-0.1-0.3-4]",
+        f"{CT}::test_st1_every_trade_gets_its_sell_and_no_lot_is_left_bare[late-1.8-2.5-2]",
         ST,
         "a trade left for want of time is not the first at the next poll",
         ("t.trade_id in waiting and t not in going][:1]", "t.trade_id in waiting and t not in going][:0]"),
     ),
     b(
         "ST-1",
-        f"{CT}::test_st1_every_trade_gets_its_sell_and_no_lot_is_left_bare[silent-0.1-0.3-2]",
+        f"{CT}::test_st1_every_trade_gets_its_sell_and_no_lot_is_left_bare[silent-1.8-2.5-2]",
         ST,
         "a silent engine's trade left for want of time is not the first at the next poll",
         ("t.trade_id in waiting and t not in going][:1]", "t.trade_id in waiting and t not in going][:0]"),

@@ -1567,8 +1567,8 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | S-4 | `test_s4_a_sell_the_budget_turned_away_between_the_brokers_refusals_neither_counts_nor_ends_the_count[False]` | a sell the local budget turned away ends the count (`oms/manager.py`) | yes | yes |
 | S-4 | `test_s4_a_sell_the_budget_turned_away_between_the_brokers_refusals_neither_counts_nor_ends_the_count[True]` | the broker's refusals are not read back from the trade's file (`oms/trades.py`) | yes | yes |
 | S-4 | `test_guard_s4_a_sell_the_broker_takes_ends_the_count` | a sell the broker takes leaves its refusals counted (`oms/manager.py`) | yes | yes |
-| ST-1 | `test_st1_every_trade_gets_its_sell_and_no_lot_is_left_bare[late-0.1-0.3-4]` | a trade left for want of time is not the first at the next poll (`risk/standing.py`) | yes | yes |
-| ST-1 | `test_st1_every_trade_gets_its_sell_and_no_lot_is_left_bare[silent-0.1-0.3-2]` | a silent engine's trade left for want of time is not the first at the next poll (`risk/standing.py`) | yes | yes |
+| ST-1 | `test_st1_every_trade_gets_its_sell_and_no_lot_is_left_bare[late-1.8-2.5-2]` | a trade left for want of time is not the first at the next poll (`risk/standing.py`) | yes | yes |
+| ST-1 | `test_st1_every_trade_gets_its_sell_and_no_lot_is_left_bare[silent-1.8-2.5-2]` | a silent engine's trade left for want of time is not the first at the next poll (`risk/standing.py`) | yes | yes |
 | ST-1 | `test_st1_a_stop_is_not_cancelled_with_too_little_of_the_poll_left_and_goes_first_at_the_next` | a stop is cancelled however little of the poll is left (`risk/standing.py`) | yes | yes |
 | ST-1 | `test_st1_once_its_cancel_is_out_a_trade_is_closed_on_at_every_poll` | a trade whose stop is being cancelled waits its minute out (`risk/standing.py`) | yes | yes |
 | ST-1 | `test_st1_the_minute_between_two_finished_tries_of_a_late_trade_stands` | a late trade is tried at every poll (`risk/standing.py`) | yes | yes |
