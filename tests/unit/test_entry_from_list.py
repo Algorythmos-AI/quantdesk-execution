@@ -225,7 +225,7 @@ def test_case3_a_list_read_that_was_never_sent_is_tried_again_at_the_next_poll(t
 
 
 def test_case3_a_stop_goes_out_in_the_same_minute_as_four_reads_of_the_list(tmp_path: Path) -> None:
-    """With no routine call left, all four come out of the protective window."""
+    """With no routine call left, all four come out of the protective window, and more of them never take its last two."""
     r = Rig(tmp_path)
     t = _entry(r, 1)
     net = RealReads(r)
@@ -235,6 +235,9 @@ def test_case3_a_stop_goes_out_in_the_same_minute_as_four_reads_of_the_list(tmp_
             net.budget.take("routine")
     for _ in range(4):
         r.b.orders_since(r.clock() - dt.timedelta(hours=1), priority=True)
+    with pytest.raises(BudgetExhausted):
+        while True:
+            net.budget.take("priority")
     leg = r.sender.send(
         "protect",
         t.trade_id,

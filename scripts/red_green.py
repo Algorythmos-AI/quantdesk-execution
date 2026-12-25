@@ -12748,6 +12748,13 @@ BREAKS += [
     ),
     b(
         "V3-6",
+        "unit/test_entry_from_list.py::test_case3_a_stop_goes_out_in_the_same_minute_as_four_reads_of_the_list",
+        "broker/budget.py",
+        "reads of the order list may take the last two calls, a stop's own",
+        ('"priority": SEND_RESERVE}', '"priority": 0}'),
+    ),
+    b(
+        "V3-6",
         "unit/test_sell_unread.py::test_v3_6_with_the_list_unread_too_the_lots_are_paged_and_the_stop_is_back_when_it_reads",
         "oms/manager.py",
         "lots left without a stop while neither read tells the sell's end are not paged",
