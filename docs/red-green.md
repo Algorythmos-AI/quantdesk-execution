@@ -1464,3 +1464,13 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | T3x | `test_t3x_after_a_read_that_failed_the_mark_is_still_the_last_read_one_with_that_reads_time` | the time of a read that failed is kept for the mark (`gateway.py`) | yes | yes |
 | T3x | `test_t3x_a_positions_row_with_no_usable_current_price_is_read_as_no_price[row0]` | a positions row without a current price is read as zero (`broker/alpaca.py`) | yes | yes |
 | T3x | `test_t3x_a_current_price_that_is_not_a_number_is_read_as_no_price[NaN]` | a price that is not finite is read as a price (`broker/alpaca.py`) | yes | yes |
+| BVA | `test_bva_the_answer_carries_the_time_of_the_last_positions_read_not_its_own[options_clone]` | the positions are stamped with the time of the answer (`gateway.py`) | yes | yes |
+| BVA | `test_bva_the_answer_carries_the_time_of_the_last_positions_read_not_its_own[gap_hunter]` | an engine that holds nothing is not told when the positions were read (`gateway.py`) | yes | yes |
+| BVA | `test_bva_while_the_broker_cannot_be_read_the_time_stays_that_of_the_last_good_read[account]` | a read that failed is taken for a read (`gateway.py`) | yes | yes |
+| BVA | `test_bva_while_the_broker_cannot_be_read_the_time_stays_that_of_the_last_good_read[positions]` | the time is taken before the positions read, also when that read then fails (`gateway.py`) | yes | yes |
+| BVA | `test_bva_it_is_null_until_the_first_good_read` | with no good read yet the time of the answer stands in (`gateway.py`) | yes | yes |
+| BVA | `test_bva_after_a_restart_with_no_broker_the_position_is_listed_and_the_time_is_null` | after a restart a position from the disk is given as just read (`gateway.py`) | yes | yes |
+| BVA | `test_bva_a_slow_clock_read_does_not_make_the_positions_look_younger` | the end of the whole view is given for the positions read (`gateway.py`) | yes | yes |
+| BVA | `test_bva_a_kept_answer_carries_the_time_of_the_read_it_was_built_on` | a kept answer's positions are given as just read (`gateway.py`) | yes | yes |
+| BVA | `test_bva_the_snapshot_does_not_carry_it_and_still_passes_its_schema` | the field is published in the snapshot, whose contract refuses it (`gateway.py`) | yes | yes |
+| BVA | `test_bva_it_is_the_only_key_added_to_the_answer` | a key of the answer is dropped (`gateway.py`) | yes | yes |

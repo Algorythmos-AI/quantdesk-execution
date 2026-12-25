@@ -12429,6 +12429,117 @@ BREAKS += [
     ),
 ]
 
+# BVA, the age of the broker view: the engine-state answer says when the positions were last really read
+BVA = "unit/test_engine_state_positions_read_at.py"
+BREAKS += [
+    b(
+        "BVA",
+        f"{BVA}::test_bva_the_answer_carries_the_time_of_the_last_positions_read_not_its_own[options_clone]",
+        "gateway.py",
+        "the positions are stamped with the time of the answer",
+        (
+            '                "positions_read_at": to_utc_iso(self._positions_at) if self._positions_at is not None else None,',
+            '                "positions_read_at": to_utc_iso(self.now()),',
+        ),
+    ),
+    b(
+        "BVA",
+        f"{BVA}::test_bva_the_answer_carries_the_time_of_the_last_positions_read_not_its_own[gap_hunter]",
+        "gateway.py",
+        "an engine that holds nothing is not told when the positions were read",
+        (
+            '                "positions_read_at": to_utc_iso(self._positions_at) if self._positions_at is not None else None,',
+            '                "positions_read_at": to_utc_iso(self._positions_at) if self._positions_at is not None and positions else None,',
+        ),
+    ),
+    b(
+        "BVA",
+        f"{BVA}::test_bva_while_the_broker_cannot_be_read_the_time_stays_that_of_the_last_good_read[account]",
+        "gateway.py",
+        "a read that failed is taken for a read",
+        (
+            ("            return None\n        positions_at = self.now()"),
+            ("            self._positions_at = self.now()\n            return None\n        positions_at = self.now()"),
+        ),
+    ),
+    b(
+        "BVA",
+        f"{BVA}::test_bva_while_the_broker_cannot_be_read_the_time_stays_that_of_the_last_good_read[positions]",
+        "gateway.py",
+        "the time is taken before the positions read, also when that read then fails",
+        (
+            '            positions = {p.symbol: p for p in self._timed("positions", self.b.positions)}',
+            (
+                "            self._positions_at = self.now()\n"
+                '            positions = {p.symbol: p for p in self._timed("positions", self.b.positions)}'
+            ),
+        ),
+    ),
+    b(
+        "BVA",
+        f"{BVA}::test_bva_it_is_null_until_the_first_good_read",
+        "gateway.py",
+        "with no good read yet the time of the answer stands in",
+        (
+            '                "positions_read_at": to_utc_iso(self._positions_at) if self._positions_at is not None else None,',
+            '                "positions_read_at": to_utc_iso(self._positions_at or self.now()),',
+        ),
+    ),
+    b(
+        "BVA",
+        f"{BVA}::test_bva_after_a_restart_with_no_broker_the_position_is_listed_and_the_time_is_null",
+        "gateway.py",
+        "after a restart a position from the disk is given as just read",
+        (
+            '                "positions_read_at": to_utc_iso(self._positions_at) if self._positions_at is not None else None,',
+            '                "positions_read_at": to_utc_iso(self._positions_at or self.now()),',
+        ),
+    ),
+    b(
+        "BVA",
+        f"{BVA}::test_bva_a_slow_clock_read_does_not_make_the_positions_look_younger",
+        "gateway.py",
+        "the end of the whole view is given for the positions read",
+        (
+            '                "positions_read_at": to_utc_iso(self._positions_at) if self._positions_at is not None else None,',
+            '                "positions_read_at": to_utc_iso(self.last_view) if self.last_view is not None else None,',
+        ),
+    ),
+    b(
+        "BVA",
+        f"{BVA}::test_bva_a_kept_answer_carries_the_time_of_the_read_it_was_built_on",
+        "gateway.py",
+        "a kept answer's positions are given as just read",
+        (
+            '        answer = {**copy.deepcopy(kept[1]), "as_of": to_utc_iso(now)}',
+            '        answer = {**copy.deepcopy(kept[1]), "as_of": to_utc_iso(now), "positions_read_at": to_utc_iso(now)}',
+        ),
+    ),
+    b(
+        "BVA",
+        f"{BVA}::test_bva_the_snapshot_does_not_carry_it_and_still_passes_its_schema",
+        "gateway.py",
+        "the field is published in the snapshot, whose contract refuses it",
+        (
+            '                    "used_usd": st["used_usd"],',
+            (
+                '                    "used_usd": st["used_usd"],\n'
+                '                    "positions_read_at": st["positions_read_at"],'
+            ),
+        ),
+    ),
+    b(
+        "BVA",
+        f"{BVA}::test_bva_it_is_the_only_key_added_to_the_answer",
+        "gateway.py",
+        "a key of the answer is dropped",
+        (
+            ('                "ledger_ok": self.j.healthy,\n                "reconcile": self.reconcile_state(),'),
+            '                "reconcile": self.reconcile_state(),',
+        ),
+    ),
+]
+
 
 def run(test: str) -> bool:
     r = subprocess.run(
