@@ -27,7 +27,7 @@ from dataclasses import dataclass, replace
 from decimal import Decimal
 from typing import Any, Protocol
 
-from quantdesk_core.clock import to_utc_iso
+from quantdesk_core.clock import ET, to_utc_iso
 from quantdesk_core.ids import CLIENT_ORDER_ID_RE, client_order_id
 
 from quantdesk_execution.broker import statuses
@@ -35,6 +35,7 @@ from quantdesk_execution.broker.base import TransportError
 from quantdesk_execution.broker.budget import EXIT_CALLS, PARTIAL_CALLS, RESIZE_CALLS, TAIL_CALLS
 from quantdesk_execution.oms.sender import Sender
 from quantdesk_execution.oms.trades import Trade, TradeStore
+from quantdesk_execution.outbox.adopt import lost_orders, request_of
 from quantdesk_execution.outbox.machine import S
 from quantdesk_execution.protect.orders import collared_sell_price, sell_request, stop_request
 from quantdesk_execution.protect.stocks import stop_leg
@@ -123,9 +124,12 @@ class OMS:
         self._views_agree: dict[str, int] = {}  # trade -> fresh views in a row that show its lost order never arrived
         self._no_stop_paged: set[str] = set()  # trades paged NO_STOP_ORDER_UNKNOWN by this process
         self._unsaved: set[str] = set()  # F4: trades whose file is behind this process's memory (`save`)
+        # FF-1: the trades this process started with, until the broker's own order list has been read (`find_lost`)
+        self.unread: set[str] = set()
+        self._list_asked = False  # it has been asked for since the start, whatever came of it
         sender.past_deadline = self.past_deadline
         sender.stop_owner = self.stop_owner
-        sender.ob.on_replayed = self._relink
+        sender.ob.on_replayed = self._replayed
 
     def _relink(self) -> None:
         """T2: a sell or a stop is in the outbox before it is sent, and in its trade's file only after the answer. A
@@ -155,6 +159,69 @@ class OMS:
                 elif leg.kind in ("exit", "flatten"):
                     t.exit_cids.append(leg.cid)
                     t.exit_sent_at = to_utc_iso(leg.sent_at)
+
+    def _replayed(self) -> None:
+        """The journal's legs are back: the trades open now are the ones an earlier process may have sent for."""
+        self.unread = {t.trade_id for t in self.active()}
+        self._relink()
+
+    def find_lost(self) -> bool:
+        """FF-1: give back to its trade every order an earlier process sent and could write down nowhere (the whole
+        disk was full: neither the journal nor the trade's file has it). True once that is done, or when this process
+        started with no trade open.
+
+        One read of the broker's own order list, from the start of the New York day the oldest open trade is from (a
+        stop rests until it is cancelled, so one can be days old). What counts as a trade's own order is
+        `outbox/adopt.py`: our client order id, the trade's contract, the side of its kind. Each is journalled, tied
+        to its trade as a journalled leg is (`_relink`), and what it filled is booked here, before anything can be
+        sized by the trade's lots.
+
+        Until the list has been read, a sell or a stop of these trades may be at the broker unknown to us. So for them
+        nothing is sold, cancelled or rested (`exit`, `_flatten`, `move_stop`, `protect`, kill 2's cancel of the
+        exits): the stops and sells that are out stay out. False says so, the gateway pages it and asks again at its
+        next poll. A read that failed is never "nothing there"."""
+        if not self.unread:
+            return True
+        self._list_asked = True
+        mine = {t.trade_id: t for t in self.active() if t.trade_id in self.unread}
+        if mine:
+            day = min(dt.date.fromisoformat(t.date) for t in mine.values())
+            try:
+                orders = self.s.b.orders_since(dt.datetime.combine(day, dt.time(), ET))
+                lost = lost_orders(orders, {i: t.symbol for i, t in mine.items()}, self.s.ob.legs)
+                for trade_id, kind, o in lost:
+                    t = mine[trade_id]
+                    self.s.ob.adopt(kind, trade_id, t.engine, request_of(o, t.asset_class), o)
+            except Exception:  # noqa: BLE001 — not read, or not understood: nothing is known, and it is asked again
+                return False
+            self._relink()
+            for trade_id, kind, o in lost:
+                self.note(mine[trade_id], "ORDER_FOUND_AT_BROKER", kind, o.client_order_id)
+            for t in mine.values():
+                self._book_known(t)
+        self.unread = set()
+        return True
+
+    def _book_known(self, t: Trade) -> None:
+        """Book what the outbox already knows this open trade's stops and sells filled. Nothing is asked of the
+        broker: `_book_sell_legs` follows the ones that still work, at every poll."""
+        if t.state not in ("open", "exiting"):
+            return
+        for cid in (*t.exit_cids, *t.protect_cids):
+            leg = self.s.ob.legs.get(cid)
+            if leg is None or not leg.broker_id or not leg.filled_qty or leg.avg_price is None:
+                continue
+            if t.book_sell(leg.broker_id, leg.filled_qty, leg.avg_price):
+                self.note(t, "SELL_FILL_BOOKED", leg.kind, leg.filled_qty)
+        if t.held <= 0:
+            self._closed(t, t.exit_reason or "exit")
+
+    def _list_unread(self, t: Trade) -> bool:
+        """Is this trade held for the broker's order list? Asked at every way to a sell, a stop or a stop's cancel.
+        The gateway reads the list before any of them; should one be reached first all the same, it is read here."""
+        if t.trade_id in self.unread and not self._list_asked:
+            self.find_lost()
+        return t.trade_id in self.unread
 
     def settle_lost(
         self, t: Trade, fresh: bool, positions: Mapping[str, Position], open_orders: list[BrokerOrder]
@@ -327,6 +394,8 @@ class OMS:
         if t.state in ("open", "exiting"):
             self._late_entry_fills(t)
             self._book_sell_legs(t)
+            if self._list_unread(t):
+                return  # what is out stays out, and only what it fills is booked (`find_lost`)
             if self._working_sell(t) is not None:
                 self._resume_exit(t, positions, open_orders)
             if t.state in ("open", "exiting"):
@@ -491,6 +560,8 @@ class OMS:
     def protect(self, t: Trade, positions: Mapping[str, Position], open_orders: list[BrokerOrder]) -> None:
         """Keep one resting stop for the trade's lots (#716). Called every poll. Never under a working sell: the stop
         goes back once that sell has ended (review B b). Its protective calls use the calls the trade holds."""
+        if self._list_unread(t):
+            return  # a sell of these lots may be out, unknown to us: no stop is sent, moved or cancelled (`find_lost`)
         # What the stop's read-back may leave of the calls the trade holds. A stop this gateway cancelled (or none
         # at all) is followed by one call, the stop that rests again. A stop that still rests may turn out to be
         # the wrong size (a partial's remainder after its sell was refused): cancel, confirm and rest follow, and
@@ -950,7 +1021,11 @@ class OMS:
         requester: str | None = None,
         halt_unknown_ok: bool = False,
     ) -> bool:
-        """`_exit`, with the trade's protective calls using the calls it holds (broker/budget.py)."""
+        """`_exit`, with the trade's protective calls using the calls it holds (broker/budget.py). Held while the
+        broker's order list has not been read since the start (`find_lost`)."""
+        if self._list_unread(t):
+            self.note(t, "EXIT_DEFERRED_ORDER_LIST_UNREAD")
+            return False
         with self.s.spending(t.trade_id, TAIL_CALLS):
             return self._exit(
                 t,
@@ -1268,6 +1343,9 @@ class OMS:
                 self._partial(t, leg.broker_id if leg is not None and leg.broker_id else "")
             if t.state != "open":
                 return t.state in ("aborted", "closed")
+        if self._list_unread(t):
+            self.note(t, "FLATTEN_DEFERRED", "ORDER_LIST_UNREAD")  # `find_lost`; no try of the collars is used up
+            return False
         if self._working_sell(t) is not None:
             return self._resume_exit(t, positions, open_orders)
         q = self._quote(t)
@@ -1385,6 +1463,12 @@ class OMS:
             return "NOT_OPEN"
         if new_stop <= t.stop_price:
             return "STOP_NOT_RAISED"
+        if self._list_unread(t):
+            self._waits(t, requester)  # remembered, as for a move the budget holds back: made once the list is read
+            self._wait_starts(t)
+            t.stop_deferred = max(new_stop, t.stop_deferred or Decimal(0))
+            self.note(t, "STOP_MOVE_DEFERRED", "ORDER_LIST_UNREAD")
+            return "STOP_MOVE_DEFERRED"
         # P-BUD: the stop is cancelled only with its cancel, the read that learns it landed and the new stop held
         # (as a resize does). Without them it is not touched: it rests on at its old price, and the engine asks again.
         stop_id, had = t.stop_broker_id, self.s.holding(t.trade_id)

@@ -1495,6 +1495,7 @@ class Gateway:
             self._mirror_marker()  # E5
             if not self.contracts_ok():
                 self.disarm(DisarmReason.CONTRACT_MISMATCH)
+            self._find_lost()
             self.oms.s.resolver.sweep()
             for t in list(self.oms.active()):
                 try:
@@ -1549,6 +1550,13 @@ class Gateway:
                 self._marker(False)
             if not self.j.healthy:
                 self.j.try_recover()
+
+    def _find_lost(self) -> None:
+        """FF-1: before the first exit, flatten or stop of this process, the orders an earlier one could write down
+        nowhere are given back to their trades from the broker's own list (`OMS.find_lost`). While that list cannot be
+        read this is a condition: paged once, asked again at every poll, resolved when it has been read."""
+        if not self.oms.find_lost():
+            self._condition("ORDER_LIST_UNREADABLE")
 
     def _watch_conditions(self) -> None:
         """Pages for states the gateway works through on its own but the owner should hear of (no symbol, price or
@@ -1691,6 +1699,8 @@ class Gateway:
             if t is None:
                 self._mark_close_seq(seq, "NO_SUCH_DELIVERY")
                 continue
+            if t.trade_id in self.oms.unread:
+                return  # waits, in order, until the broker's order list has been read (`_find_lost`)
             q = self.quotes.quote(t.symbol, False)
             if q is None or q.halt_state != "trading":
                 return  # waits, in order, until the symbol is positively trading
@@ -2580,6 +2590,7 @@ class Gateway:
         self._notes_before = len(t.notes)  # what this run notes on the trade is why it was held (`_hold`)
         if self._view() is None and not self._snapshot_usable():
             return Result("refused", ["BROKER_UNREADABLE"])
+        self._find_lost()  # an intent can come before the first poll
         try:
             iid = intent["intent_id"]
             if intent["kind"] == "protect":
