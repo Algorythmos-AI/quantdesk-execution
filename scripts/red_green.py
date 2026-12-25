@@ -21821,6 +21821,20 @@ BREAKS += [
             '            if leg.reason == "BROKER_REJECTED_403":',
         ),
     ),
+    b(
+        "JOIN",
+        "unit/test_joined_owner_stop.py::test_joined_a_loss_after_he_ended_the_automatic_arming_latches_at_its_journalled_limit[disarm-day-False]",
+        "gateway.py",
+        "no loss latch is judged once he has ended the automatic arming",
+        ("            arm = self._day_arming()\n", "            arm = None\n"),
+    ),
+    b(
+        "JOIN",
+        "unit/test_joined_owner_stop.py::test_joined_a_loss_after_he_ended_the_automatic_arming_latches_at_its_journalled_limit[kill_1-week-True]",
+        "gateway.py",
+        "no loss latch is judged after his kill 1 and a restart",
+        ("            arm = self._day_arming()\n", "            arm = None\n"),
+    ),
 ]
 
 

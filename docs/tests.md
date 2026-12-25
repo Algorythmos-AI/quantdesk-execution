@@ -2529,6 +2529,7 @@ the fourth `FLATTEN_NOT_FLAT` (a close of the gateway's own that has not worked 
 - `test_joined_an_exit_whose_row_cannot_be_written_is_sold_before_the_api_hears`
 - `test_joined_only_a_job_tells_the_api_at_once`
 - `test_joined_the_end_of_day_job_leaves_the_gateway_s_reports_alone`
+- `test_joined_a_loss_after_he_ended_the_automatic_arming_latches_at_its_journalled_limit`
 - `test_joined_a_trade_closed_in_an_outage_with_every_call_window_full_is_flat_or_under_its_stops_by_the_cut_off`
 - `test_joined_stops_refused_in_an_outage_give_no_try_back_when_a_sell_is_shown_late`
 - `test_joined_a_stop_shown_late_is_asked_to_end_again_when_the_trade_has_closed_meanwhile`

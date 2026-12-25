@@ -5,6 +5,7 @@ of the day). The first ends no close and is no fault; no order waits for the api
 from __future__ import annotations
 
 import datetime as dt
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -251,3 +252,52 @@ def test_joined_the_end_of_day_job_leaves_the_gateway_s_reports_alone(tmp_path: 
     r.gw.report_disarm = report
     r.gw.disarm(DisarmReason.JOURNAL_FAILURE)
     assert at_the_send == [owed] and _owed(r) == owed
+
+
+# ---- a loss after he ended an automatic arming, with its trade still open -------------------------------------------------
+CENT = Decimal("0.01")
+
+
+def _ended(tmp_path: Path, by: str, *, then_restart: bool) -> tuple[Any, Any, dict[str, Decimal]]:
+    """One trade of the automatic night, held under its stop, and the arming ended by the owner. The limits returned are
+    the journal's: the night's own `arm` row."""
+    r, t, _ = _night(tmp_path, fills=False)
+    assert r.gw.arming.actor == "auto.standing"
+    rows = [x for x in r.journal.records() if x.get("type") == "arm" and x["issued_at"] >= "2026-12-01"]
+    limits = {k: Decimal(str(rows[-1][f"per_{k}_max_loss_usd"])) for k in ("day", "week")}
+    assert len(rows) == 1 and 0 < limits["day"] < limits["week"]
+    if by == "kill_1":
+        r.kill(1)
+    elif by == "disarm":
+        _disarms(r)
+    _go(r, 10)
+    if then_restart:
+        r.restart()
+        _go(r, 15)
+    assert not r.gw.armed() or (by == "nobody" and not then_restart)
+    assert t.held == t.qty > 0 and len(r.b.resting_stops("ABC")) == 1 and not r.gw.latches.active(r.gw.ny_date())
+    return r, t, limits
+
+
+def _loses(r: Any, kind: str, limits: dict[str, Decimal], short_of: Decimal) -> list[str]:
+    """The account's loss reaches the day's limit, or the week's by the days before it, less `short_of`."""
+    today = limits["day"] if kind == "day" else limits["day"] / 2
+    if kind == "week":  # Monday's books: the rest of the week's limit. The day's own is not reached
+        r.gw.latches.record_day(r.gw.ny_date() - dt.timedelta(days=1), today - limits["week"])
+    r.b.equity = r.b.last_equity - (today - short_of)
+    _go(r, 15)
+    return list(r.gw.latches.active(r.gw.ny_date()))
+
+
+@pytest.mark.parametrize("then_restart", [False, True])
+@pytest.mark.parametrize("kind", ["day", "week"])
+@pytest.mark.parametrize("by", ["nobody", "kill_1", "disarm"])
+def test_joined_a_loss_after_he_ended_the_automatic_arming_latches_at_its_journalled_limit(
+    tmp_path: Path, by: str, kind: str, then_restart: bool
+) -> None:
+    for name, short_of, latches in (("inside", CENT, []), ("at", Decimal(0), [kind])):
+        folder = tmp_path / name
+        folder.mkdir()
+        r, _, limits = _ended(folder, by, then_restart=then_restart)
+        assert _loses(r, kind, limits, short_of) == latches, (name, r.pages)
+        assert not latches or not r.gw.armed()
