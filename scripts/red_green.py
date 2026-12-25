@@ -10735,10 +10735,12 @@ BREAKS += [
 ]
 
 
-# B1R: an engine's state read is answered from the kept state while a poll holds the lock in a slow broker read, and
-# a long hold is logged with its slowest read
+# B1R: an engine's state read is answered from the kept state while a poll holds the lock in a slow broker read (for
+# a hold past the 2 s wait, from an answer at most 15 s old, never from a poll that raised), and a long hold is logged
+# with its slowest read. B1b (an owed stop sent before the poll's reads) is not built: its wait is measured
 B1R = "unit/test_b1_slow_broker_read.py"
 B1K = "unit/test_b1_kept_state.py"
+B1W = "unit/test_b1_owed_stop_wait.py"
 BREAKS += [
     b(
         "B1R",
@@ -10746,8 +10748,8 @@ BREAKS += [
         "gateway.py",
         "the read waits for the lock however long the poll holds it",
         (
-            "            if kept is not None:\n                return {**copy.deepcopy(kept)",
-            "            if False:\n                return {**copy.deepcopy(kept)",
+            "            if kept is not None and 0 <= self.monotonic() - kept[0] <= KEPT_MAX_AGE_S:",
+            "            if False:",
         ),
     ),
     b(
@@ -10756,23 +10758,39 @@ BREAKS += [
         "gateway.py",
         "the read waits for the lock however long the poll holds it (a position open)",
         (
-            "            if kept is not None:\n                return {**copy.deepcopy(kept)",
-            "            if False:\n                return {**copy.deepcopy(kept)",
+            "            if kept is not None and 0 <= self.monotonic() - kept[0] <= KEPT_MAX_AGE_S:",
+            "            if False:",
         ),
     ),
     b(
         "B1R",
-        f"{B1K}::test_b1_the_bound_leaves_room_for_the_wait",
+        f"{B1K}::test_b1_the_wait_for_the_lock_is_the_hold_that_is_logged_as_slow",
         "gateway.py",
-        "the wait for the lock is as long as the bound for the answer",
-        ("STATE_LOCK_S = 0.2\n", "STATE_LOCK_S = 2.0\n"),
+        "the wait for the lock is shorter than the hold that is logged",
+        (
+            "STATE_LOCK_S = 2.0\n",
+            "STATE_LOCK_S = 0.2\n",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_a_lock_let_go_within_the_wait_is_answered_fresh_not_from_the_kept_state",
+        "gateway.py",
+        "the read does not wait for the lock at all: any hold is answered from the kept state",
+        (
+            "        if not self.lock.acquire(timeout=STATE_LOCK_S):",
+            "        if not self.lock.acquire(blocking=False):",
+        ),
     ),
     b(
         "B1R",
         f"{B1R}::test_b1_an_engine_state_read_is_answered_while_a_poll_waits_on_a_slow_broker_read[account]",
         "gateway.py",
         "a poll keeps no state for the reads",
-        ("            finally:\n                self._keep_states()", "            finally:\n                pass"),
+        (
+            "                self._keep_states()  # not after a raise",
+            "                pass  # not after a raise",
+        ),
     ),
     b(
         "B1R",
@@ -10780,8 +10798,8 @@ BREAKS += [
         "gateway.py",
         "the kept answer is given under the time it was built at, so its age does not show",
         (
-            '                return {**copy.deepcopy(kept), "as_of": to_utc_iso(self.now())}',
-            "                return copy.deepcopy(kept)",
+            '                return {**copy.deepcopy(kept[1]), "as_of": to_utc_iso(self.now())}',
+            "                return copy.deepcopy(kept[1])",
         ),
     ),
     b(
@@ -10790,8 +10808,8 @@ BREAKS += [
         "gateway.py",
         "an engine's own read under the lock is not kept",
         (
-            "            self._kept[engine] = copy.deepcopy(doc)  # the caller owns",
-            "            pass  # the caller owns",
+            "            self._kept[engine] = (self.monotonic(), copy.deepcopy(doc))",
+            "            pass",
         ),
     ),
     b(
@@ -10800,8 +10818,8 @@ BREAKS += [
         "gateway.py",
         "the kept answer is given under the time it was built at, so its age does not show",
         (
-            '                return {**copy.deepcopy(kept), "as_of": to_utc_iso(self.now())}',
-            "                return copy.deepcopy(kept)",
+            '                return {**copy.deepcopy(kept[1]), "as_of": to_utc_iso(self.now())}',
+            "                return copy.deepcopy(kept[1])",
         ),
     ),
     b(
@@ -10809,14 +10827,50 @@ BREAKS += [
         f"{B1K}::test_b1_the_kept_answer_after_a_poll_is_the_state_that_poll_ended_with",
         "gateway.py",
         "a poll keeps no state for the reads",
-        ("            finally:\n                self._keep_states()", "            finally:\n                pass"),
+        (
+            "                self._keep_states()  # not after a raise",
+            "                pass  # not after a raise",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_a_kept_answer_is_given_while_it_is_at_most_fifteen_seconds_old_and_then_the_read_waits",
+        "gateway.py",
+        "a kept answer is given however old it is",
+        (
+            "            if kept is not None and 0 <= self.monotonic() - kept[0] <= KEPT_MAX_AGE_S:",
+            "            if kept is not None:",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_a_kept_answer_is_given_while_it_is_at_most_fifteen_seconds_old_and_then_the_read_waits",
+        "gateway.py",
+        "the limit of age is 16 s",
+        (
+            "KEPT_MAX_AGE_S = 15.0\n",
+            "KEPT_MAX_AGE_S = 16.0\n",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_a_kept_answer_is_given_while_it_is_at_most_fifteen_seconds_old_and_then_the_read_waits",
+        "gateway.py",
+        "an answer exactly 15 s old is not given",
+        (
+            "            if kept is not None and 0 <= self.monotonic() - kept[0] <= KEPT_MAX_AGE_S:",
+            "            if kept is not None and 0 <= self.monotonic() - kept[0] < KEPT_MAX_AGE_S:",
+        ),
     ),
     b(
         "B1R",
         f"{B1K}::test_b1_an_answer_kept_from_before_a_disarm_is_never_given_after_it",
         "gateway.py",
         "an answer kept from before a disarm is given after it",
-        ("            self._kept.clear()  # B1:", "            pass  # B1:"),
+        (
+            "            self._kept.clear()  # B1:",
+            "            pass  # B1:",
+        ),
     ),
     b(
         "B1R",
@@ -10825,7 +10879,7 @@ BREAKS += [
         "with nothing kept an answer is made up",
         (
             "            kept = self._kept.get(engine)",
-            '            kept = self._kept.get(engine, {"engine": engine, "armed": False, "positions": []})',
+            '            kept = self._kept.get(engine, (self.monotonic(), {"engine": engine, "armed": False, "positions": []}))',
         ),
     ),
     b(
@@ -10834,8 +10888,8 @@ BREAKS += [
         "gateway.py",
         "the answer handed to a caller is the kept one itself",
         (
-            "            self._kept[engine] = copy.deepcopy(doc)  # the caller owns",
-            "            self._kept[engine] = doc  # the caller owns",
+            "            self._kept[engine] = (self.monotonic(), copy.deepcopy(doc))",
+            "            self._kept[engine] = (self.monotonic(), doc)",
         ),
     ),
     b(
@@ -10844,18 +10898,28 @@ BREAKS += [
         "gateway.py",
         "a kept answer is handed out with its own lists",
         (
-            '                return {**copy.deepcopy(kept), "as_of": to_utc_iso(self.now())}',
-            '                return {**kept, "as_of": to_utc_iso(self.now())}',
+            '                return {**copy.deepcopy(kept[1]), "as_of": to_utc_iso(self.now())}',
+            '                return {**kept[1], "as_of": to_utc_iso(self.now())}',
         ),
     ),
     b(
         "B1R",
-        f"{B1K}::test_b1_a_poll_that_raised_has_kept_the_state_it_ended_with",
+        f"{B1K}::test_b1_a_poll_that_raised_keeps_nothing_new_and_the_earlier_answer_stays",
         "gateway.py",
-        "a poll that raises keeps nothing",
+        "a poll that raised keeps the state it stopped in",
         (
-            "            finally:\n                self._keep_states()\n                self._log_hold(self.monotonic() - start)",
-            "            else:\n                self._keep_states()\n            finally:\n                self._log_hold(self.monotonic() - start)",
+            "                self._poll()\n                self._keep_states()  # not after a raise: a kept answer never shows a poll half-way\n            finally:",
+            "                self._poll()\n            finally:\n                self._keep_states()",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_a_poll_that_raised_does_not_make_the_earlier_answer_younger",
+        "gateway.py",
+        "a poll that raised makes the earlier kept answers young again",
+        (
+            "            finally:\n                self._log_hold(self.monotonic() - start)",
+            "            finally:\n                self._kept = {e: (self.monotonic(), k[1]) for e, k in self._kept.items()}\n                self._log_hold(self.monotonic() - start)",
         ),
     ),
     b(
@@ -10863,7 +10927,10 @@ BREAKS += [
         f"{B1R}::test_b1_new_requirement_a_lock_hold_over_two_seconds_is_logged_with_the_read_that_caused_it[account]",
         "gateway.py",
         "a long lock hold is not logged",
-        ("        if held_s <= LOCK_HOLD_LOG_S:", "        if True:"),
+        (
+            "        if held_s <= LOCK_HOLD_LOG_S:",
+            "        if True:",
+        ),
     ),
     b(
         "B1R",
@@ -10890,7 +10957,10 @@ BREAKS += [
         f"{B1R}::test_b1_new_requirement_a_poll_whose_reads_are_quick_logs_no_lock_hold",
         "gateway.py",
         "every poll logs a lock hold",
-        ("        if held_s <= LOCK_HOLD_LOG_S:", "        if held_s <= 0:"),
+        (
+            "        if held_s <= LOCK_HOLD_LOG_S:",
+            "        if held_s <= 0:",
+        ),
     ),
     b(
         "B1R",
@@ -10900,6 +10970,16 @@ BREAKS += [
         (
             "        try:\n            return call()\n        finally:\n            self._view_reads.append((read, self.monotonic() - start))",
             "        got = call()\n        self._view_reads.append((read, self.monotonic() - start))\n        return got",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1W}::test_b1b_measured_an_owed_stop_rests_in_the_same_poll_after_three_reads_at_the_read_limit",
+        "gateway.py",
+        "the protective work of a poll is not done",
+        (
+            "            if account is not None or self._snapshot_usable():",
+            "            if False:",
         ),
     ),
 ]
