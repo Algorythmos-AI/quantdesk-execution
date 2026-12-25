@@ -1331,24 +1331,311 @@ def _lost_part_sell(tmp_path: Path, arrives: bool) -> tuple[Rig, Trade]:
     return r, r.oms.trades[t.trade_id]
 
 
-def test_t2_a_lost_sell_of_a_part_keeps_the_stop_of_the_rest_and_is_paged(tmp_path: Path) -> None:
-    """The wait is NOT bounded here (pending a ruling): the lot being sold has no stop until a lookup is answered.
-    Raising the other lot's stop would start with its cancel, which nothing can confirm while the lookups fail: then
-    neither lot would have one."""
+def _stops(r: Rig) -> list[int]:
+    return sorted(x.qty - x.filled for x in r.b.resting_stops(OCC))
+
+
+def _never_over(r: Rig, seconds: float, until: Callable[[], bool] = lambda: False) -> float:
+    """Polls on, and at every poll: no more lots are offered for sale at the broker than the account holds."""
+
+    def look() -> bool:
+        p = r.b.position(OCC) if r.b.fail_reads == 0 else None
+        if p is not None or r.b.fail_reads == 0:
+            assert sum(x.qty - x.filled for x in r.b.working(OCC) if x.side == "sell") <= (p.qty if p else 0)
+        return until()
+
+    return polls(r, seconds, until=look)
+
+
+def test_t2_a_lost_sell_of_a_part_leaves_no_lot_without_a_stop(tmp_path: Path) -> None:
+    """The other lot's stop is not touched: its cancel could not be confirmed. A second stop rests for the lot whose
+    sell was lost, on two fresh views, and both stay when lookups are answered again. (Until this change the test
+    pinned the opposite: that lot had no stop for as long as the lookups failed.)"""
     r, t = _lost_part_sell(tmp_path, arrives=False)
-    polls(r, 300)
-    assert [(x.type, x.qty) for x in r.b.working(OCC)] == [("stop", 1)] and t.held == 2
-    assert r.pages.count("NO_STOP_ORDER_UNKNOWN_T1") == 1
+    (own,) = r.b.resting_stops(OCC)
+    assert _never_over(r, 60, until=lambda: _stops(r) == [1, 1]) <= 30
+    _never_over(r, 300)
+    assert _stops(r) == [1, 1] and own.id in {x.id for x in r.b.resting_stops(OCC)} and t.held == 2
+    assert not [x for x in r.pages if x.startswith(("NO_STOP", "STOP_UNDERSIZED", "PROTECT_MISSING"))]
+    (pos,) = r.gw.engine_state(t.engine)["positions"]
+    assert pos["protected_at_broker"] is True and pos["stop_order_ids"][0] == own.id
+    assert sorted(pos["stop_order_ids"]) == sorted(x.id for x in r.b.resting_stops(OCC))
+    assert r.gw._held_unprotected() is False
     r.b.fail_gets = 0
-    waited = polls(r, 120, until=lambda: [x.qty for x in r.b.resting_stops(OCC)] == [2])
-    assert waited <= 90
+    _never_over(r, 120)
+    assert _stops(r) == [1, 1] and t.state == "open"
+
+
+@pytest.mark.parametrize("answered", range(6))
+@pytest.mark.parametrize("two", [False, True])
+def test_t2_lookups_that_answer_a_few_times_and_fail_again_cost_no_stop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, answered: int, two: bool
+) -> None:
+    """A lookup that was just answered does not promise the one that confirms a cancel."""
+    r, t = _lost_part_sell(tmp_path, arrives=False)
+    if two:
+        _never_over(r, 60, until=lambda: _stops(r) == [1, 1])
+    left = [answered]
+
+    def flicker(real: Callable[..., Any]) -> Callable[..., Any]:
+        def get(*a: Any, **kw: Any) -> Any:
+            r.b.fail_gets = 0 if left[0] > 0 else 10**6
+            left[0] -= 1
+            return real(*a, **kw)
+
+        return get
+
+    monkeypatch.setattr(r.b, "get", flicker(r.b.get))
+    monkeypatch.setattr(r.b, "get_by_client_id", flicker(r.b.get_by_client_id))
+    low: list[int] = []
+
+    def look() -> bool:
+        low.append(sum(_stops(r)))
+        return False
+
+    _never_over(r, 300, until=look)
+    assert left[0] <= 0  # they did answer that often, and failed after it
+    assert min(low) >= (2 if two else 1) and sum(_stops(r)) == 2 and t.held == 2
+
+
+@pytest.mark.parametrize("back", [False, True])
+def test_t2_a_second_crash_with_two_stops_resting_keeps_both(tmp_path: Path, back: bool) -> None:
+    r, t = _lost_part_sell(tmp_path, arrives=False)
+    _never_over(r, 60, until=lambda: _stops(r) == [1, 1])
+    r.clock.sleep(121)
+    next_process(r)
+    r.b.fail_gets = 0 if back else 10**6
+    _never_over(r, 120)
+    assert _stops(r) == [1, 1] and r.oms.trades[t.trade_id].held == 2
+
+
+@pytest.mark.parametrize("arrives", [False, True])
+def test_t2_a_crash_as_the_second_stop_is_sent(tmp_path: Path, arrives: bool) -> None:
+    r, t = _lost_part_sell(tmp_path, arrives=False)
+    if arrives:
+        die_after_accept(r, lambda q: q.type == "stop", "unanswered")
+    else:
+
+        def dies(req: OrderRequest) -> None:
+            r.b.on_place.clear()
+            raise ProcessDied
+
+        r.b.on_place.append(dies)
+    with pytest.raises(ProcessDied):
+        polls(r, 60)
+    r.clock.sleep(121)
+    next_process(r)
+    r.b.fail_gets = 10**6
+    _never_over(r, 60)
+    assert _stops(r) == [1, 1]
+    r.b.fail_gets = 0
+    _never_over(r, 120)
+    assert sum(_stops(r)) == 2 and r.oms.trades[t.trade_id].held == 2
+
+
+@pytest.mark.parametrize("kind", ["exit", "flatten"])
+def test_t2_an_exit_with_two_stops_resting_waits_for_lookups_and_then_sells_every_lot_once(
+    tmp_path: Path, kind: str
+) -> None:
+    r, t = _lost_part_sell(tmp_path, arrives=False)
+    _never_over(r, 60, until=lambda: _stops(r) == [1, 1])
+    r.arm()
+    doc = exit_intent(r, kind, qty=2)
+    r.submit(doc)
+    _never_over(r, 60)
+    assert _stops(r) == [1, 1]  # neither is cancelled on a guess
+    r.b.fail_gets = 0
+    r.fill_sells_when_sleeping(OCC)
+    r.submit(doc)
+    _never_over(r, 60)
+    assert r.b.working(OCC) == [] and t.held == 0 and sold(r) == 2
+
+
+def test_t2_both_stops_filling_close_the_trade(tmp_path: Path) -> None:
+    r, t = _lost_part_sell(tmp_path, arrives=False)
+    _never_over(r, 60, until=lambda: _stops(r) == [1, 1])
+    for x in list(r.b.resting_stops(OCC)):
+        r.b.fill(x.id, str(t.stop_price))
+    r.b.fail_gets = 0
+    _never_over(r, 60)
+    assert t.state == "closed" and t.held == 0 and r.b.working(OCC) == []
+
+
+@pytest.mark.parametrize("which", [0, 1])
+def test_t2_one_of_two_stops_filling_leaves_the_other_for_the_rest(tmp_path: Path, which: int) -> None:
+    r, t = _lost_part_sell(tmp_path, arrives=False)
+    _never_over(r, 60, until=lambda: _stops(r) == [1, 1])
+    r.b.fill(r.b.resting_stops(OCC)[which].id, str(t.stop_price))
+    _never_over(r, 60)
+    assert _stops(r) == [1]
+    r.b.fail_gets = 0
+    r.pages.clear()
+    _never_over(r, 60)
+    assert _stops(r) == [1] and t.held == 1 and t.state == "open"
+    assert t.stop_broker_id == r.b.resting_stops(OCC)[0].id  # the one that rests is the trade's stop now
+    assert not [x for x in r.pages if x.startswith(("PROTECT_MISSING", "UNPROTECTED", "NO_STOP"))]
+
+
+def test_t2_a_second_stop_the_broker_refuses_leaves_the_first_and_is_paged(tmp_path: Path) -> None:
+    r, t = _lost_part_sell(tmp_path, arrives=False)
+    r.b.refuse_stop_types = {"stop"}
+    sent: list[OrderRequest] = []
+    r.b.on_place.append(sent.append)
+    polls(r, 120)
+    assert _stops(r) == [1] and t.held == 2 and not t.protect_given_up
+    assert r.pages.count("NO_STOP_ORDER_UNKNOWN_T1") == 1
+    assert len(sent) <= 12  # one a PART_STOPS_TRY_S at most
+    r.b.refuse_stop_types = set()
+    assert _never_over(r, 60, until=lambda: _stops(r) == [1, 1]) <= 30
+
+
+def test_t2_a_second_stop_the_broker_ends_while_nobody_can_look_is_paged(tmp_path: Path) -> None:
+    r, _ = _lost_part_sell(tmp_path, arrives=False)
+    _never_over(r, 60, until=lambda: _stops(r) == [1, 1])
+    r.b.resting_stops(OCC)[1].status = "canceled"
+    assert _never_over(r, 60, until=lambda: "NO_STOP_ORDER_UNKNOWN_T1" in r.pages) <= 30
+    r.b.fail_gets = 0
+    assert _never_over(r, 60, until=lambda: _stops(r) == [1, 1]) <= 30
+
+
+def test_t2_a_second_stop_lost_after_an_earlier_page_is_paged_again(tmp_path: Path) -> None:
+    r, _ = _lost_part_sell(tmp_path, arrives=False)
+    r.b.fail_reads = 10**6
+    polls(r, 30)
+    assert r.pages.count("NO_STOP_ORDER_UNKNOWN_T1") == 1
+    r.b.fail_reads = 0
+    _never_over(r, 60, until=lambda: _stops(r) == [1, 1])
+    polls(r, 10)
+    r.b.resting_stops(OCC)[1].status = "canceled"
+    polls(r, 60, until=lambda: r.pages.count("NO_STOP_ORDER_UNKNOWN_T1") == 2)
+    assert r.pages.count("NO_STOP_ORDER_UNKNOWN_T1") == 2
+
+
+def test_guard_t2_no_second_stop_for_a_lot_a_hidden_order_holds(tmp_path: Path) -> None:
+    """The lost sell was settled and the second stop rested; the broker then ends that stop, and an order it does not
+    list holds the lot. The other stop stays and nothing is even tried."""
+    r, _ = _lost_part_sell(tmp_path, arrives=False)
+    _never_over(r, 60, until=lambda: _stops(r) == [1, 1])
+    r.b.resting_stops(OCC)[1].hidden = True
+    r.b.fail_gets = 0
+    r.b.on_place.clear()
+    sent: list[OrderRequest] = []
+    r.b.on_place.append(sent.append)
+    leg = r.oms.s.ob.legs[r.b.orders[next(x.id for x in r.b.orders.values() if x.hidden)].cid]
+    leg.state = S.ABSENT  # taken as never arrived
+    r.b.fail_gets = 10**6
+    polls(r, 60)
+    assert sent == [] and _stops(r) == [1, 1] and "NO_STOP_ORDER_UNKNOWN_T1" in r.pages
+
+
+def test_t2_a_later_partial_exit_that_does_not_fill_leaves_every_lot_under_a_stop(tmp_path: Path) -> None:
+    """In the same call, as for any trade: not a poll later."""
+    r, t = _lost_part_sell(tmp_path, arrives=False)
+    _never_over(r, 60, until=lambda: _stops(r) == [1, 1])
+    r.b.fail_gets = 0
+    r.arm()
+    r.submit(exit_intent(r, qty=1))
+    assert [x.type for x in r.b.working(OCC)] == ["stop"] and _stops(r) == [2] and t.held == 2
+
+
+@pytest.mark.parametrize("kind", ["exit", "flatten"])
+@pytest.mark.parametrize("qty", [1, 2])
+def test_t2_an_exit_right_after_the_second_stop_went_out_cancels_both(tmp_path: Path, kind: str, qty: int) -> None:
+    """No poll in between: the open-orders list the exit starts from was read before that stop was sent."""
+    r, t = _lost_part_sell(tmp_path, arrives=False)
+    r.b.fail_reads = 0
+    r.arm()
+    _never_over(r, 60, until=lambda: _stops(r) == [1, 1])
+    r.b.fail_gets = 0
+    r.fill_sells_when_sleeping(OCC)
+    r.submit(exit_intent(r, kind, qty=qty))
+    sells = sum(x.qty - x.filled for x in r.b.working(OCC) if x.side == "sell")
+    assert sells <= r.b.held_qty(OCC)
+    _never_over(r, 120)
+    left = 0 if kind == "flatten" else 2 - qty
+    assert t.held == left and sum(_stops(r)) == left and sold(r) == 2 - left
+
+
+def test_t2_a_stop_limit_beside_a_second_stop_is_still_watched(tmp_path: Path) -> None:
+    r, t = _lost_part_sell(tmp_path, arrives=False)
+    _never_over(r, 60, until=lambda: _stops(r) == [1, 1])
+    r.b.fail_gets = 0
+    own = r.b.orders[t.stop_broker_id]
+    own.type, own.limit = "stop_limit", t.stop_price
+    r.quotes.set(OCC, "1.40", "1.60", last="1.45")  # traded through, and it does not fill
+    polls(r, 40)
+    assert "STOP_LIMIT_UNFILLED_T1" in r.pages
+    assert sum(_stops(r)) == 2 and {x.type for x in r.b.resting_stops(OCC)} == {"stop"}
+
+
+@pytest.mark.parametrize("mode", ["never_arrived", "lost_response"])
+@pytest.mark.parametrize("kind", ["exit", "flatten"])
+@pytest.mark.parametrize("up", [False, True])
+def test_t2_an_exit_while_the_second_stops_send_is_unanswered_never_oversells(
+    tmp_path: Path, mode: str, kind: str, up: bool
+) -> None:
+    r, t = _lost_part_sell(tmp_path, arrives=False)
+    r.b.fail_next_place = mode
+    polls(r, 60, until=lambda: r.b.fail_next_place is None)
+    assert r.b.fail_next_place is None
+    r.b.fail_gets = 0 if up else 10**6
+    r.arm()
+    doc = exit_intent(r, kind, qty=2)
+    if up:
+        r.fill_sells_when_sleeping(OCC)
+    r.submit(doc)
+    assert sum(x.qty - x.filled for x in r.b.working(OCC) if x.side == "sell") <= r.b.held_qty(OCC)
+    _never_over(r, 60)
+    r.b.fail_gets = 0
+    if not up:
+        r.fill_sells_when_sleeping(OCC)
+    r.submit(doc)
+    _never_over(r, 300)
+    assert r.b.working(OCC) == [] and t.held == 0 and sold(r) == 2
+
+
+def test_guard_t2_a_stop_that_filled_before_the_second_one_rested_is_not_guessed_at(tmp_path: Path) -> None:
+    """The named limit: the other lot's stop fills while the next process waits for its lease, and nobody can look.
+    One lot is gone, and nothing tells whether that stop or the lost sell took it: nothing is sent, and it is paged."""
+    r, t = _lost_part_sell(tmp_path, arrives=False)
+    r.b.fill(r.b.resting_stops(OCC)[0].id, str(t.stop_price))
+    _never_over(r, 120)
+    assert r.b.working(OCC) == [] and r.pages.count("NO_STOP_ORDER_UNKNOWN_T1") == 1
+    r.b.fail_gets = 0
+    _never_over(r, 120)
+    assert _stops(r) == [1] and t.held == 1
+
+
+def test_guard_t2_a_late_sell_beside_two_stops_never_oversells(tmp_path: Path) -> None:
+    """The broker had the lost sell all along, hid it and counted its lot as free: against its own documents. The
+    second stop then rests beside it. Once it is listed, no more is left working than the account holds."""
+    r, t = _lost_part_sell(tmp_path, arrives=True)
+    (rec,) = [x for x in r.b.working(OCC) if x.type == "limit"]
+    rec.hidden = True
+    rec.qty = 0  # holds nothing in the broker's count
+    polls(r, 60, until=lambda: _stops(r) == [1, 1])
+    assert _stops(r) == [1, 1]
+    rec.hidden, rec.qty, r.b.fail_gets = False, 1, 0
+    polls(r, 10)
+    _never_over(r, 120)
+    assert t.held == 2
+
+
+def test_guard_t2_no_second_stop_without_a_fresh_view(tmp_path: Path) -> None:
+    r, _ = _lost_part_sell(tmp_path, arrives=False)
+    r.b.fail_reads = 10**6
+    polls(r, 120)
+    assert _stops(r) == [1] and r.pages.count("NO_STOP_ORDER_UNKNOWN_T1") == 1
 
 
 def test_guard_t2_a_sell_of_a_part_the_broker_has_but_does_not_list_is_never_doubled(tmp_path: Path) -> None:
     r, _ = _lost_part_sell(tmp_path, arrives=True)
     (rec,) = [x for x in r.b.working(OCC) if x.type == "limit"]
     rec.hidden = True
+    sent: list[OrderRequest] = []
+    r.b.on_place.append(sent.append)
     polls(r, 300)
+    assert sent == []  # not even tried: the broker's refusal is not the guard
     assert sorted((x.type, x.qty) for x in r.b.working(OCC)) == [("limit", 1), ("stop", 1)]
     assert r.pages.count("NO_STOP_ORDER_UNKNOWN_T1") == 1
 
