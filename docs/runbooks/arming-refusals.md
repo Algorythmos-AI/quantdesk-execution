@@ -40,7 +40,8 @@ calendar. Leave the desk disarmed and look into the cause after the close.
 ## `LATCH_UNREADABLE` (pages, and entry refusals beside `DISARMED_LATCH`)
 
 A latch file under the data folder's `latches/` (`day`, `week`, `correlated`, `unprotected`, `stop_slippage`,
-`engine_<name>`), or the folder itself, could not be read. That is an I/O fault, not a loss. It is still treated
+`engine_silent`, `exit_not_flat`, `sell_refused`, `held_past_close`, `blind_exits`, `engine_<name>`), or the folder
+itself, could not be read. That is an I/O fault, not a loss. It is still treated
 as a latch so the desk fails closed: entries are refused with `LATCH_UNREADABLE` (never `LATCH_DAY` and the
 rest), and an armed desk is disarmed. The disarm's journal and api record says `LATCH`, because the contract has
 no reason of its own for it yet. Two things tell it apart from a loss latch:
