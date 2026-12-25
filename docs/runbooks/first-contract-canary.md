@@ -241,9 +241,11 @@ journalctl -u qd-execution-eod-reconcile --since today
 ```
 
 **Read:** the job ends with exit 0 (it compares the journal's fills with the broker's FILL activities, and reads
-that nothing is held and no trade is active). Exit 3 is a mismatch, or a session that did not end flat
-(`EOD_NOT_FLAT`): either pages and blocks the next arming. Treat it as an abort (rule 3) and keep everything as it is
-for the incident. Exit 1 means the broker could not be read (it pages too): run it again after a minute.
+that nothing is held and no trade is open). Exit 3 is a mismatch, or a session that did not end flat
+(`EOD_NOT_FLAT`): either pages and blocks the next arming. Run by hand before the close, exit 3 without a page means
+that something is still held or a trade is still open. Treat exit 3 as an abort (rule 3) and keep everything as it is
+for the incident. Exit 1 with a page means the broker could not be read: run it again after a minute. The page
+`EOD_BLOCK_UNWRITTEN` means that nothing refuses the next arming: do not arm.
 
 ## Step 7: disarm
 

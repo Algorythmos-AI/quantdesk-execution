@@ -6,12 +6,14 @@ recorded on trades) is summed per broker order id and compared with the sum of t
 id. Any difference, either way, is a mismatch: it pages and writes `reconcile_block.json`, which refuses the next
 arming until the owner has looked and removed it (plan section 3).
 
-Fills that agree do not make a clean night (EODF). A position the broker still holds, or a trade of the gateway's
-still active, is `EOD_NOT_FLAT`: paged, and the next arming refused by the same block file (`write_not_flat_block`).
+Fills that agree do not make a clean night (EODF). From the session's close on, a position the broker still holds, or
+a trade of the gateway's still open (`open_trades`), is `EOD_NOT_FLAT` unless there is a mismatch too: paged, and the
+next arming refused by the same block file (`write_not_flat_block`), whether or not the fills could be read.
 
 Every run, whatever its outcome, also writes `eod/<date>.json` (H4, design 19.0): when it ran, how many orders were
-compared, how many disagreed, how many open broker orders the journal does not know (orphans), and its code. A
-figure that could not be read is null, never 0. It is evidence for the daily report and blocks nothing.
+compared, how many disagreed, how many open broker orders the journal does not know (orphans), and its code; and
+`block_unwritten` when it owed a block and could not write it. A figure that could not be read is null, never 0. It
+is evidence for the daily report and blocks nothing.
 """
 
 from __future__ import annotations
@@ -92,11 +94,11 @@ def blocked(data_dir: Path) -> bool:
 
 
 def write_not_flat_block(data_dir: Path, date: dt.date) -> None:
-    """EODF: a night that did not end flat refuses the next arming as a mismatch does, by the same file. Everything
-    that reads it reads only whether it is there (`blocked`), so it carries this case with its own code and no
-    mismatch. A block already there is left as the owner will find it: it refuses the arming already, and its
-    reason (an earlier mismatch) is never replaced by this one. A folder that cannot be read raises: it is not known
-    to hold one (`blocked` says it does, which is right for an arming only)."""
+    """EODF: a night that did not end flat refuses the next arming as a mismatch does, by the same file. The gateway
+    reads only whether it is there (`blocked`), so it carries this case with its own code and no mismatch. A block
+    already there is left as the owner will find it: it refuses the arming already, and its reason (an earlier
+    mismatch) is never replaced by this one. A folder that cannot be read raises: it is not known to hold one
+    (`blocked` says it does, which is right for an arming only)."""
     if (data_dir / BLOCK_FILE).exists():
         return
     durable_write(data_dir / BLOCK_FILE, json.dumps({"date": date.isoformat(), "mismatches": 0, "code": NOT_FLAT}))

@@ -59,13 +59,41 @@ paged) summed per order id. Any difference either way writes `/data/reconcile_bl
 postmortem is written, plan section 9). The job also records the day's P&L (equity - last_equity) for the week latch.
 
 Fills that agree do not make a clean night (EODF). The same run reads the broker's positions and counts the gateway's
-own active trades (`entering`, `open`, `exiting`, `absent`). A position still held, or a trade still active, is
-`EOD_NOT_FLAT`: paged once, exit 3, and the next arming refused by the same `/data/reconcile_block.json`
-(`{"date", "mismatches": 0, "code": "EOD_NOT_FLAT"}`; a block already there is left as it is). A fill mismatch comes
-first and is unchanged. A positions read that fails is a failed run, never OK: `EOD_POSITIONS_UNREADABLE`, paged,
-exit 1, no block (as when the fills cannot be read), unless a trade is known to be active, which is `EOD_NOT_FLAT`.
-The day's P&L, the cash flows, the option events and the deliveries are done in every one of these cases. An option
-delivery held for the owner (section 4) is a position too: a night that ends holding one is `EOD_NOT_FLAT`.
+own open trades. From the session's close on (13:00 on a half day), a position still held or a trade still open is
+`EOD_NOT_FLAT`: paged once, exit 3, and the next arming refused by the same `/data/reconcile_block.json` (`{"date",
+"mismatches": 0, "code": "EOD_NOT_FLAT"}`; a block already there is left as it is). That is decided, and the block
+written, before the fills, the account, the cash flows, the option events and the day's figures are read, and nothing
+that fails after it takes it away. When several things are true, the first row that applies is the outcome:
+
+| What the run found | Code | Exit | Block |
+|---|---|---|---|
+| the fills were read and disagree | `RECONCILE_MISMATCH` | 3 | written (over a not-flat one) |
+| something held, or a trade open, after the close | `EOD_NOT_FLAT` | 3 | written, unless one is there |
+| the fills or the account could not be read | `EOD_RECONCILE_BROKER_UNREADABLE` | 1 | none |
+| something held, or a trade open, before the close | `EOD_RECONCILE_FAILED` | 3 | none, and no page |
+| the positions could not be read, or not whole | `EOD_POSITIONS_UNREADABLE` | 1 | none |
+| the day's record could not be made, on a flat night or before the close | `EOD_RECONCILE_FAILED` | 1, the error is raised | none, and no page |
+| none of these | `OK` | 0 | none |
+
+Every outcome but `OK` is paged by its code, unless the table says no page. Three more pages can follow it, each with the
+outcome unchanged: `EOD_BLOCK_UNWRITTEN` (a block was owed and could not be written: **nothing refuses the next
+arming**, so the owner must not arm; the result file then carries `"block_unwritten": true`),
+`EOD_RECONCILE_BROKER_UNREADABLE` (the fills or the account were not read on a night that has a worse outcome) and
+`EOD_RECONCILE_FAILED` (a part of the day's record, its P&L or its deliveries, is missing).
+
+**Held** is any quantity but zero: a short and a fraction of a share included, a row of zero not. A row that is not an
+object, or whose quantity does not read as a number, is a positions read that failed, never "nothing held"; what the
+other rows show is still held.
+
+**Open** is every trade `entering`, `open`, `exiting` or `absent`, of any day and any engine, but one: an entry that
+never reached the broker stays `absent` for good, and stops counting once the positions were read whole and show none
+of its contract, nothing of it filled or was sold, and the 8 hours its order is still looked for (`LATE_WATCH`,
+`outbox/resolver.py`) are over. The night of that entry is therefore still `EOD_NOT_FLAT`; the next ones are not.
+
+The cash flows, the option events, the day's P&L and the deliveries are done whatever the outcome, unless the fills or
+the account could not be read. An option delivery held for the owner (section 4) is a position too: a night that ends
+holding one is `EOD_NOT_FLAT`, and the next arming is refused while the owner has not removed the block. Its stop and
+the owner's close need no arming.
 
 The positions the night is judged by are read from the broker by this run (`broker.positions()`), never taken from
 what a gateway holds in memory: when the broker cannot be read a gateway keeps its last good view and goes on

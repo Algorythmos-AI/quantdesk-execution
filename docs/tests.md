@@ -1394,24 +1394,60 @@ in the `lease-db` CI job against Postgres 16 set up by quantdesk-infra's `compos
 ## EODF: a session that does not end flat is not OK (unit/test_eod_not_flat.py; red/green item EODF)
 
 The 16:45 reconcile compared fills only: a night that ended holding a contract, or with a trade of the gateway's still
-active, was written `OK` whenever the fills agreed. Now it is `EOD_NOT_FLAT` (paged once, the next arming refused by
-the reconcile block, exit 3); a positions read that fails is `EOD_POSITIONS_UNREADABLE` (paged, exit 1); a fill
-mismatch keeps precedence. The run judges its own read of the broker (`jobs._positions`: `broker.positions()`), never
-the positions a gateway kept in memory from its last good view.
+open, was written `OK` whenever the fills agreed. Now, from the session's close on, it is `EOD_NOT_FLAT` (paged once,
+the next arming refused by the reconcile block, exit 3) unless the fills were read and disagree, which is still
+`RECONCILE_MISMATCH`. The block is written before anything else is read, and nothing that fails later takes the block
+or the page away. With nothing known to be held or open, fills or an account that cannot be read are
+`EOD_RECONCILE_BROKER_UNREADABLE`, and positions that cannot be read, or not whole, are `EOD_POSITIONS_UNREADABLE`
+(both paged, exit 1, no block). A block that cannot be written is paged too (`EOD_BLOCK_UNWRITTEN`). The run judges its
+own read of the broker (`jobs._positions`: `broker.positions()`), never the positions a gateway kept in memory from its
+last good view. docs/reconcile.md section 2 has the table.
 
 - `test_eodflat_a_contract_still_held_is_not_ok_though_the_fills_agree`
 - `test_eodflat_a_trade_still_active_is_not_ok_though_the_broker_is_flat`
 - `test_eodflat_a_contract_held_and_its_trade_active_is_not_ok_and_paged_once`
+- `test_eodflat_the_page_is_urgent_like_a_mismatch_s`
 - `test_eodflat_holding_a_sell_the_broker_took_before_a_restart_and_never_filled` (the faulted night HOLDING)
 - `test_eodflat_unbooked_a_sell_that_filled_and_was_never_booked_to_its_trade` (the faulted night UNBOOKED)
-- `test_eodflat_a_flat_view_held_in_memory_is_never_a_flat_night` (nothing reads; positions and orders do not read)
-- `test_eodflat_the_run_reads_the_broker_itself_and_judges_that_read`
-- `test_eodflat_the_page_is_urgent_like_a_mismatch_s`
+- `test_eodflat_a_trade_of_an_earlier_day_still_active_is_not_flat` (entering, open, exiting)
+- `test_eodflat_a_trade_still_active_counts_whichever_engine_it_is_of`
+- `test_eodflat_whatever_the_broker_holds_is_not_flat`
 - `test_eodflat_a_flat_night_stays_ok_and_blocks_nothing`
-- `test_eodflat_a_positions_read_that_fails_is_a_failed_run_never_ok` (unreachable, refused, a row that does not parse)
+- `test_eodflat_a_positions_read_that_fails_is_a_failed_run_never_ok` (unreachable, refused, a row that does not parse, anything else)
 - `test_eodflat_a_trade_still_active_is_not_flat_whether_or_not_the_positions_read`
+- `test_eodflat_a_row_of_quantity_zero_is_not_a_holding`
+- `test_eodflat_any_other_quantity_is_a_holding`
+- `test_eodflat_a_malformed_positions_row_is_unreadable_never_flat`
+- `test_eodflat_a_row_that_reads_beside_one_that_does_not_is_still_held`
+- `test_eodflat_a_malformed_row_is_said_and_the_rows_themselves_read_as_before`
+- `test_eodflat_a_flat_view_held_in_memory_is_never_a_flat_night` (nothing reads; positions and orders do not read)
+- `test_eodflat_a_contract_held_in_memory_never_stands_in_for_a_read_that_failed`
+- `test_eodflat_a_contract_held_in_memory_and_gone_at_the_broker_is_a_flat_night`
+- `test_eodflat_the_run_reads_the_broker_itself_and_judges_that_read`
 - `test_eodflat_a_fill_mismatch_with_a_position_held_is_still_a_mismatch`
-- `test_eodflat_fills_that_cannot_be_read_stay_their_own_failure` (unreachable, refused)
+- `test_eodflat_fills_that_cannot_be_read_stay_their_own_failure` (on a flat night: unreachable, refused)
+- `test_eodflat_known_not_flat_is_never_lost_to_a_later_fault` (the fills, the account, the cash flows, the option events, the day's record, the deliveries; held and active)
+- `test_eodflat_the_block_is_there_before_anything_else_is_read`
+- `test_eodflat_a_run_ended_in_the_middle_leaves_the_block_and_the_night_s_code`
+- `test_eodflat_the_owner_is_also_told_what_a_not_flat_run_could_not_do`
+- `test_eodflat_a_part_that_fails_does_not_stop_the_next_one`
+- `test_eodflat_a_mismatch_outranks_all_and_is_never_lost_to_a_later_fault`
+- `test_eodflat_positions_not_read_are_still_paged_when_a_later_part_fails`
+- `test_eodflat_the_page_goes_out_when_the_block_cannot_be_written_and_says_so`
+- `test_eodflat_a_data_folder_that_cannot_be_read_is_not_taken_for_a_block_already_there`
+- `test_eodflat_a_mismatch_s_page_goes_out_too_when_its_block_cannot_be_written`
+- `test_eodflat_a_block_not_written_and_a_later_fault_are_all_told`
+- `test_eodflat_the_result_file_says_nothing_of_a_block_that_was_written_or_not_owed`
+- `test_eodflat_a_trade_open_before_the_close_is_not_judged_and_never_ok`
+- `test_eodflat_a_flat_account_before_the_close_ends_clean_and_the_night_is_judged_after_it`
+- `test_eodflat_positions_not_read_before_the_close_are_told_as_at_any_hour`
+- `test_eodflat_from_the_close_on_a_night_not_flat_is_judged`
+- `test_eodflat_with_no_calendar_to_say_the_session_is_open_the_night_is_judged`
+- `test_eodflat_the_1645_run_does_not_wait_on_a_calendar`
+- `test_eodflat_a_mismatch_and_a_broker_not_read_are_told_before_the_close_as_ever`
+- `test_eodflat_an_entry_that_never_reached_the_broker_does_not_block_every_night`
+- `test_eodflat_an_absent_entry_is_open_until_its_late_watch_is_over`
+- `test_eodflat_everything_else_about_an_open_trade_stays_strict` (nine cases)
 - `test_eodflat_the_not_flat_block_names_the_date_and_its_own_code_and_no_mismatch`
 - `test_eodflat_a_block_already_there_is_left_as_the_owner_will_find_it`
 - `test_eodflat_the_rest_of_the_run_is_still_done` (held, active, unreadable)

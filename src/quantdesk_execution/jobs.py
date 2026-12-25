@@ -258,9 +258,16 @@ def pager_check(
 def eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path) -> int:
     """16:45 NY: journal fills vs the broker's FILL activities. A mismatch pages and blocks the next arming.
 
-    EODF: fills that agree are not enough. A position the broker still holds, or a trade of ours still active, is
-    EOD_NOT_FLAT: paged, the next arming blocked and the exit code as for a mismatch (which keeps precedence). A
-    positions read that fails is a failed run (EOD_POSITIONS_UNREADABLE, paged), never OK.
+    EODF: fills that agree are not enough. From the session's close on, a position the broker still holds, or a trade
+    of ours still open (`eod.open_trades`), is EOD_NOT_FLAT: paged, the next arming blocked and the exit code as for a
+    mismatch. Its block is written before anything else is read, and no read or write that fails after it takes the
+    outcome away. When several things are true the first of these is the outcome: a mismatch, not flat, the fills or
+    the account not read (EOD_RECONCILE_BROKER_UNREADABLE), the positions not read (EOD_POSITIONS_UNREADABLE). The
+    last two are failed runs: paged, never OK, and no block. Before the close something still open is not judged: no
+    page, no block, and not OK either (refused, EOD_RECONCILE_FAILED).
+
+    A block that cannot be written is paged (EOD_BLOCK_UNWRITTEN) after the outcome's own page. A part of the day's
+    record that fails on a night with an outcome above is paged (EOD_RECONCILE_FAILED); on a flat one it is raised.
 
     H4: every run writes `eod/<date>.json`, whatever its outcome, an exception included (written, then re-raised).
     A figure it could not read is null there, never 0. A result file that cannot be written pages; it fails a run

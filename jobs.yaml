@@ -34,7 +34,7 @@ jobs:
     args: ["eod-reconcile"]
     timeout_s: 600
     memory_max: 512M
-    description: "Journal fills against the broker's FILL activities; a mismatch blocks the next arming"
+    description: "Journal fills against the broker's FILL activities, and nothing held or open; a mismatch or a night not flat blocks the next arming"
   - name: deliveries-read
     calendar: "Mon..Fri 07:00"
     project: execution
