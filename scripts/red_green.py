@@ -1535,6 +1535,30 @@ BREAKS += [
     ),
     b(
         "E14",
+        "unit/test_review_fixes.py::test_e14_shares_beyond_the_deliveries_are_paged_a_delivery_is_not_counted_twice",
+        "reconcile/poll.py",
+        "a delivery the gateway's trade holds is counted a second time",
+        ("                delivered[t.symbol] = delivered.get(t.symbol, 0) - t.held\n", "                pass\n"),
+    ),
+    b(
+        "E14",
+        "unit/test_review_fixes.py::test_e14_only_a_delivery_sold_today_in_new_york_keeps_the_next_one_s_stop_to_its_own_shares",
+        "gateway.py",
+        "a delivery sold long ago cuts the stop of the next one",
+        ("            if sym in today:", "            if any(x.symbol == sym for x in ended):"),
+    ),
+    b(
+        "E14",
+        "unit/test_review_fixes.py::test_e14_only_a_delivery_sold_today_in_new_york_keeps_the_next_one_s_stop_to_its_own_shares",
+        "gateway.py",
+        "the day of the sale is the UTC day",
+        (
+            "        return dt.datetime.fromisoformat(ts).astimezone(ET).date()",
+            "        return dt.datetime.fromisoformat(ts).date()",
+        ),
+    ),
+    b(
+        "E14",
         "unit/test_review_fixes.py::test_e14_the_0700_read_after_a_friday_holiday_reads_every_date_since_the_previous_session",
         "jobs.py",
         "the morning read takes only the previous session and today",

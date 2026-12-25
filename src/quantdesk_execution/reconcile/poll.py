@@ -92,14 +92,17 @@ def reconcile(
 
     # positions
     held: dict[str, int] = {}
+    delivered = dict(deliveries or {})  # what no trade holds yet: a delivery the gateway's trade holds counts once
     for t in trades:
         if t.held:
             held[t.symbol] = held.get(t.symbol, 0) + t.held
+            if t.engine == "execution":
+                delivered[t.symbol] = delivered.get(t.symbol, 0) - t.held
     for sym, p in positions.items():
         if p.qty < 0:
             rep.codes.append("SHORT_POSITION")
             rep.position_findings.add(("SHORT_POSITION", sym))
-        elif p.qty > held.get(sym, 0) + max((deliveries or {}).get(sym, 0), 0):
+        elif p.qty > held.get(sym, 0) + max(delivered.get(sym, 0), 0):
             rep.codes.append("UNKNOWN_POSITION")
             rep.position_findings.add(("UNKNOWN_POSITION", sym))
     for sym, q in held.items():

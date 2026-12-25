@@ -176,6 +176,9 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | E14 | `test_e14_one_trade_holds_every_delivery_of_the_stock_and_its_sale_closes_them_all` | the trade names only one of the deliveries it holds (`gateway.py`) | yes | yes |
 | E14 | `test_e14_a_later_delivery_of_the_stock_gets_a_stop_for_its_own_lots_only_when_the_first_is_sold` | the lots of a sold delivery are counted in the next one (`gateway.py`) | yes | yes |
 | E14 | `test_e14_a_later_delivery_of_the_stock_gets_a_stop_for_its_own_lots_only_when_the_first_is_sold` | a short delivery is counted among the long ones (`gateway.py`) | yes | yes |
+| E14 | `test_e14_shares_beyond_the_deliveries_are_paged_a_delivery_is_not_counted_twice` | a delivery the gateway's trade holds is counted a second time (`reconcile/poll.py`) | yes | yes |
+| E14 | `test_e14_only_a_delivery_sold_today_in_new_york_keeps_the_next_one_s_stop_to_its_own_shares` | a delivery sold long ago cuts the stop of the next one (`gateway.py`) | yes | yes |
+| E14 | `test_e14_only_a_delivery_sold_today_in_new_york_keeps_the_next_one_s_stop_to_its_own_shares` | the day of the sale is the UTC day (`gateway.py`) | yes | yes |
 | E14 | `test_e14_the_0700_read_after_a_friday_holiday_reads_every_date_since_the_previous_session` | the morning read takes only the previous session and today (`jobs.py`) | yes | yes |
 | E14 | `test_e14_the_0700_read_refuses_a_previous_session_too_far_back` | the morning read's span is unbounded (`jobs.py`) | yes | yes |
 | E14 | `test_e14_the_0700_read_finds_the_previous_sessions_deliveries` | the morning read uses today (`jobs.py`) | yes | yes |

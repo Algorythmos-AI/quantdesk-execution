@@ -347,6 +347,8 @@ G1-G15) and of the re-review has at least one named test. Each named test was sh
 - `test_e14_lots_that_remain_when_the_delivery_is_sold_are_paged_and_not_taken_for_it` (unit/test_review_fixes.py)
 - `test_e14_one_trade_holds_every_delivery_of_the_stock_and_its_sale_closes_them_all` (unit/test_review_fixes.py)
 - `test_e14_a_later_delivery_of_the_stock_gets_a_stop_for_its_own_lots_only_when_the_first_is_sold` (unit/test_review_fixes.py)
+- `test_e14_shares_beyond_the_deliveries_are_paged_a_delivery_is_not_counted_twice` (unit/test_review_fixes.py)
+- `test_e14_only_a_delivery_sold_today_in_new_york_keeps_the_next_one_s_stop_to_its_own_shares` (unit/test_review_fixes.py)
 
 ## Review E16
 
