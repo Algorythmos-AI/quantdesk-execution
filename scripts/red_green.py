@@ -12672,6 +12672,36 @@ BREAKS += [
         ),
     ),
     b(
+        "F8",
+        f"{LD}::test_f8_a_latch_disarm_that_is_journalled_is_not_written_paged_or_reported_again_by_a_restart",
+        "gateway.py",
+        "with no arming held, the LATCH disarm already recorded for the arming is made again",
+        (
+            "        if self.arming is None:\n            self._recall_latch_disarm()\n",
+            "        if False:\n            self._recall_latch_disarm()\n",
+        ),
+    ),
+    b(
+        "F8",
+        f"{LD}::test_f8_a_latch_disarm_made_with_no_arming_held_is_not_made_again_by_a_restart",
+        "gateway.py",
+        "with no arming held, the LATCH disarm already recorded for the arming is made again",
+        (
+            "        if self.arming is None:\n            self._recall_latch_disarm()\n",
+            "        if False:\n            self._recall_latch_disarm()\n",
+        ),
+    ),
+    b(
+        "F8",
+        f"{LD}::test_f8_a_latch_fault_marked_before_a_restart_is_still_a_fault_after_it",
+        "gateway.py",
+        "the recorded LATCH disarm is taken back without its fault mark",
+        (
+            "        self.disarmed[code] = at\n        self.latch_fault = self._saved_latch_fault(raw)\n",
+            "        self.disarmed[code] = at\n",
+        ),
+    ),
+    b(
         "CLOCK",
         f"{CK}::test_guard_a_late_clock_answer_that_does_not_disarm_today_does_not_disarm",
         "gateway.py",

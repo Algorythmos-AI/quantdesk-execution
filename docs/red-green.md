@@ -1495,3 +1495,6 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | F8 | `test_f8_the_limit_judged_is_the_journalled_arming_s_not_a_tighter_one_the_source_serves_now` | the limits are those of the record the arm source serves now, accepted or not (`gateway.py`) | yes | yes |
 | F8 | `test_f8_a_journalled_arming_that_no_longer_reads_gives_no_limit_and_none_is_made_up` | a journalled arming that does not read stops the poll instead of giving no limit (`gateway.py`) | yes | yes |
 | F8 | `test_f8_a_position_that_is_no_trade_of_ours_is_a_position_open` | only a trade of ours counts as a position open (`gateway.py`) | yes | yes |
+| F8 | `test_f8_a_latch_disarm_that_is_journalled_is_not_written_paged_or_reported_again_by_a_restart` | with no arming held, the LATCH disarm already recorded for the arming is made again (`gateway.py`) | yes | yes |
+| F8 | `test_f8_a_latch_disarm_made_with_no_arming_held_is_not_made_again_by_a_restart` | with no arming held, the LATCH disarm already recorded for the arming is made again (`gateway.py`) | yes | yes |
+| F8 | `test_f8_a_latch_fault_marked_before_a_restart_is_still_a_fault_after_it` | the recorded LATCH disarm is taken back without its fault mark (`gateway.py`) | yes | yes |
