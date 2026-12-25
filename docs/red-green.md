@@ -1554,3 +1554,4 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | QP | `test_qp_the_orders_are_the_same_with_the_page_and_without_it` | the page takes a step of the close (`risk/own_flatten.py`) | yes | yes |
 | QP | `test_qp_every_close_the_gateway_begins_itself_is_one_that_is_counted` | a close for another reason comes in (`gateway.py`) | yes | yes |
 | QP | `test_qp_the_start_and_the_page_are_kept_over_a_restart` | the count begins again at every poll (`risk/own_flatten.py`) | yes | yes |
+| QP | `test_qp_a_kill_3_does_not_count_for_a_trade_it_does_not_close` | a kill counts for a trade it does not close (`risk/own_flatten.py`) | yes | yes |
