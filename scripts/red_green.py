@@ -12869,6 +12869,33 @@ BREAKS += [
     ),
     b(
         "AUTOARM",
+        f"{AT}::test_take_answer_only_a_200_is_noted_a_4xx_is_the_apis_refusal_and_all_else_is_not_known",
+        "auto_arm/take.py",
+        "a 200 that carries a code is the api taking note",
+        (
+            "        return NOTED if isinstance(codes, tuple | list) and not codes else NOT_KNOWN",
+            "        return NOTED",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AT}::test_take_a_200_that_comes_back_at_or_after_the_deadline_is_not_the_api_taking_note",
+        "auto_arm/chain.py",
+        "a 200 that comes back after the deadline is the api taking note",
+        ("        if how == take.NOTED and confirm.past_deadline(self.now(), self._today(now)):", "        if False:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AT}::test_take_report_pages_are_paged_again_on_a_later_night",
+        "auto_arm/chain.py",
+        "a later night's refused or failed report is not paged",
+        (
+            '            self._paged -= {"ARM_TAKE_REPORT_FAILED", "ARM_TAKE_REPORT_REFUSED"}  # a new night pages again\n',
+            "",
+        ),
+    ),
+    b(
+        "AUTOARM",
         f"{AW}::test_word_the_same_line_twice_fails",
         "../../scripts/check_no_paper_host.py",
         "the allowed line passes any number of times",

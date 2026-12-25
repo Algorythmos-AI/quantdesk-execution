@@ -262,6 +262,7 @@ class Chain:
             status = night.REFUSED if why else night.TAKEN
             self._night = night.Night(status, p.ny_date, p.issued_at, p.figures_sha256, False, why)
             self._confirmed = self._noted = self._api_refused = False
+            self._paged -= {"ARM_TAKE_REPORT_FAILED", "ARM_TAKE_REPORT_REFUSED"}  # a new night pages again
             self._write_night(self._night, now)  # not written: `judging` stays, and a restart suspends
         self._report = take.report_doc(self.account_ref, p.ny_date, p.issued_at, not why, why, now)
         self._send_report(now)
@@ -275,6 +276,8 @@ class Chain:
         except Exception:  # noqa: BLE001 — an api that cannot be reached is told again at a later poll
             got = None
         how = take.answer(got)
+        if how == take.NOTED and confirm.past_deadline(self.now(), self._today(now)):
+            how = take.NOT_KNOWN  # the api answers 200 to a take it hears of too late: that notes nothing
         if how == take.NOT_KNOWN:
             self._page_once("ARM_TAKE_REPORT_FAILED")  # root confirms only what the api shows as taken
             return

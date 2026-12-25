@@ -99,18 +99,18 @@ def report_doc(
 def answer(result: object) -> str:
     """How the api answered a take report, from `(http status or None, codes)`.
 
-    NOTED: a 200, and nothing else. REFUSED_BY_API: a 4xx, whatever its codes (`NO_SUCH_ARMING`, `TAKE_REFUSED`,
+    NOTED: a 200 that carries no code, and nothing else. REFUSED_BY_API: a 4xx, whatever its codes (`NO_SUCH_ARMING`, `TAKE_REFUSED`,
     `NOT_TAKEN_BY_DEADLINE`, a document it calls invalid, a key it does not accept): the api does not hold this
     arming as taken, and sending again cannot change it. NOT_KNOWN: everything else, a 5xx, no answer, a status
     that is not a number, a 408 or a 429 (try again), any other 2xx or 3xx: sent again, and until a 200 comes
     nothing counts as noted."""
     if not isinstance(result, tuple) or len(result) != 2:
         return NOT_KNOWN
-    status = result[0]
+    status, codes = result
     if not isinstance(status, int):  # (a bool is 0 or 1: never a 200, never a 4xx)
         return NOT_KNOWN
     if status == 200:
-        return NOTED
+        return NOTED if isinstance(codes, tuple | list) and not codes else NOT_KNOWN
     if 400 <= status < 500 and status not in AGAIN:
         return REFUSED_BY_API
     return NOT_KNOWN

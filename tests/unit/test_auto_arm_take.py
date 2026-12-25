@@ -546,13 +546,11 @@ def test_take_report_pages_are_paged_again_on_a_later_night(tmp_path: Path) -> N
     rec = w.take()
     assert w.chain.step(rec) == auto_arm.DROP
     w.t = w.t + dt.timedelta(days=1)
-    w.touch(w.t - dt.timedelta(hours=1))
     w.chain.step(None)
     w.report_answers = [(409, ("NO_SUCH_ARMING",))]
     rec = w.take()
     assert w.chain.step(rec) == auto_arm.DROP
     w.t = w.t + dt.timedelta(days=1)
-    w.touch(w.t - dt.timedelta(hours=1))
     w.chain.step(None)
     w.report_answers = [(None, ())] * 3
     w.take()
