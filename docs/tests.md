@@ -2981,3 +2981,17 @@ unit/test_told_lots.py: its lots are sold at once, for every stop and every sell
 - `test_fp1_a_bad_fill_whose_price_comes_later_is_counted_once_as_a_slip`
 - `test_fp1_a_stop_whose_price_never_comes_is_not_judged`
 - `test_fp1_the_lots_of_an_order_are_counted_once_priced_or_not`
+- `test_fp1_a_price_that_comes_later_is_booked_once`
+- `test_fp1_the_price_of_the_stop_the_broker_made_is_asked_for_too`
+- `test_fp1_the_late_price_of_the_stop_the_broker_made_has_its_row_in_the_journal`
+- `test_fp1_a_result_unknown_for_a_minute_is_paged_once_and_known_again_when_its_price_comes`
+- `test_fp1_the_end_of_day_counts_a_sale_without_its_price`
+- `test_fp1_with_a_lot_left_both_pages_of_an_exit_stay_as_they_are`
+- `test_fp1_delivered_shares_are_sold_once`
+- `test_fp1_a_result_that_never_comes_blocks_its_own_day_only_and_the_week_still_has_the_loss`
+- `test_fp1_a_first_automatic_night_whose_result_is_unknown_is_held_and_no_fault`
+- `test_fp1_a_price_the_stream_tells_after_the_trade_closed_is_booked`
+- `test_fp1_a_part_told_with_its_price_and_the_rest_without`
+- `test_fp1_a_price_told_on_the_next_day_is_booked_too`
+- `test_fp1_lots_once_told_as_sold_stay_sold_whatever_is_told_later`
+- `test_fp1_a_sale_with_its_price_and_an_entry_without_is_a_result_unknown_too`

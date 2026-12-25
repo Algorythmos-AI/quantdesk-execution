@@ -63,8 +63,8 @@ def journal_fills(outbox: Outbox, trades: list[Trade], date: dt.date) -> dict[st
     for t in trades:
         if t.date != date.isoformat():
             continue
-        for bid, (q, _) in t.sells.items():
-            out[bid] = max(out[bid], int(q))
+        for bid in {*t.sells, *t.unpriced}:  # a sale told without its price is a sale (FP-1)
+            out[bid] = max(out[bid], t.told(bid))
     return dict(out)
 
 

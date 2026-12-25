@@ -211,6 +211,10 @@ not show, and every send of this one is refused by the lease.
 - **A named limit: no view at all.** While the open orders or the positions cannot be read nothing is closed and nothing
   is disarmed for a stop that was never confirmed (F7): no sell goes out on a view that is not there. `NO_KNOWN_STOP`
   rings about 62 s after the fill.
+- **A named limit: a restart while the entry's own stop has sold a part without a price.** `find_lost` takes the end of that
+  stop only with its price (FX-1), so after a restart the stock trade is held until the price comes: neither kill 3 nor the
+  session's end sells the rest, and no new stop is sent for it. Nothing is sold twice. Without a restart the rest is stopped
+  and sold as ever (FP-1).
 - **A named limit: a restart with the order list and the lookups by id both dead.** The trade is held for the list
   first (FX-4) and only then do the views count that show its stop gone: a stop rests again after about 272 s.
   `NO_STOP_ORDER_UNKNOWN` is paged after 8 s and `NO_KNOWN_STOP` after 58 s.
@@ -338,6 +342,28 @@ positions still show: those are late, and no proof that the lots are held. No st
 the lots not told as sold are stopped and sold as ever. The sale itself is booked once, with its price. Until then the
 trade's loss counts as nothing in the loss limits, so its result is unknown and no entry is taken (`RESULT_UNKNOWN`), also
 after a restart, for the rest of that day if the price never comes. Closing orders are never held back by it.
+
+The price of the stop the broker made with a stock's entry is asked for like that of our own orders, and a price that comes
+when the trade is closed is still booked on it. After a minute without it (`FILL_PRICE_WAIT`; it is asked once more right
+before) the trade is noted and paged once with `FILL_PRICE_MISSING`: sold, result unknown. A first automatic night with such a
+trade does not pass; it is held, not a fault (`RESULT_UNKNOWN`, [arming-refusals.md](runbooks/arming-refusals.md)). That bound
+ends the waiting for the price only: it never ends in a sell or a stop for those lots. With lots left, `EXIT_STOP_UNCONFIRMED` and
+`FLATTEN_NOT_FLAT` are paged as ever.
+
+A price told on a later day is still booked on its trade; the slippage of that stop is not judged any more, for each day judges
+its own trades. A result that never comes: the next day takes entries again, nobody has to clear anything. The limits of the
+day and of the week do not miss it, for they go by the account's own equity. The two limits of an engine (`ENGINE_LOSS`,
+`CORRELATED_LOSS`) go by its trades of the day, and miss it on that day, on which no entry is taken.
+
+A named limit: an order whose first part was told with a price and whose rest was told without one. All its lots are sold at
+once, but the rest is booked with the price known then, and a later average is not taken over: the booked result can be off by
+the difference. The limits of the day and of the week are not, for they go by the account's equity.
+
+A named limit: a sale the broker told without a price and later takes back, in whole or in part. What was once told as sold
+stays sold here, for a lower answer may be a late one, and a second sale is worse. If the broker still holds the lots, this
+service neither sells them nor stops them again, neither an option nor a stock, whose own stop it even cancels as an order of a
+closed trade: the lots are bare. It pages `UNKNOWN_POSITION` and disarms, and the position has to be closed by hand at the
+broker.
 
 A named limit: the process ends before that fill has its stop, the next one starts, and the broker answers neither the
 order list nor any lookup. The fill is known, but a stop or a sell of the process before may be out unseen, so for the

@@ -23,12 +23,14 @@ Each clause has ONE durable source, and a source that cannot be read gives "not 
                        see). True is a loss, None ("not known": a file or folder could not be read) is not clean
 
 HELD. A clean first night has no disarm of the owner's either. That is his act and no fault: the night does not pass, the
-one-contract test goes on, and no marker is written and nothing is paged. Two sources:
+one-contract test goes on, and no marker is written and nothing is paged. Three sources:
 
     he disarmed        `owner_disarmed` in the night's record: the api ended the arming before its time: the owner's
                        disarm or his kill (a night with a kill is not clean either: the marker says `KILL`)
     not known          the night's record does not say that the api served the arming up to its end (`seen_out`): the api
                        could not be read then, so he may have disarmed
+    result unknown     a trade of today sold lots and the broker has not told for how much (`Trade.result_unknown`, the job's
+                       own read of the trades): no fault of this service, and no night to pass on (FP-1)
 
 A switch-off of the standing yes after the noted take is no disarm: the api goes on serving the arming. A fault outranks
 all of it.
@@ -67,6 +69,7 @@ CONTROL: Final = "quantdesk/control@1"
 OWN_ENGINE: Final = "execution"  # the gateway's own trades (a delivery it protects): never an engine's entry
 HIS: Final = "OWNER_DISARMED"
 NOT_SEEN: Final = "NOT_SEEN_TO_ITS_END"
+RESULT_UNKNOWN: Final = "RESULT_UNKNOWN"
 MISSING: Final = "protect_missing"
 RESTING: Final = ("protected", "rerested")
 FILLS: Final = ("fill", "partial_fill")
@@ -78,7 +81,7 @@ class Verdict:
     clean: bool  # no fault
     traded: bool
     reasons: tuple[str, ...]
-    held: tuple[str, ...] = ()  # why it does not pass all the same: the owner's own disarm, or it is not known
+    held: tuple[str, ...] = ()  # why it does not pass all the same: see HELD
 
 
 @dataclass(frozen=True)
@@ -169,13 +172,14 @@ def judge(
     issued_at: object,
     seen_out: object,
     owner_disarmed: object,
+    result_unknown: object = False,
 ) -> Verdict:
     """The verdict for `day`. `positions` None: the broker could not be read. `records`: the journal's rows, None
     when they could not be read. `suspended`: the marker is there or cannot be read, or a stop came in the night. `lost_page`: True, False, or
     None for "not known". Only exactly True and exactly False are answers.
     `issued_at`: the arming this chain took tonight, as its record names it; None when it took none.
     `seen_out`: the api was seen to serve it up to its end. `owner_disarmed`: it was seen to end it before:
-    the owner's disarm or his kill."""
+    the owner's disarm or his kill. `result_unknown`: a trade of the day was sold for a price that is not known."""
     why: list[str] = []
     if positions is None:
         why.append("POSITIONS_UNREADABLE")
@@ -205,6 +209,8 @@ def judge(
     elif lost_page is not False:
         why.append("PAGE_LOSS_NOT_KNOWN")
     held = (HIS,) if owner_disarmed is not False else (NOT_SEEN,) if seen_out is not True else ()
+    if result_unknown is not False:
+        held = (*held, RESULT_UNKNOWN)
     return Verdict(not why, traded, tuple(why), held)
 
 
@@ -305,6 +311,7 @@ def settle_night(
     records: Sequence[object] | None,
     lost_page: object,
     close: dt.datetime | None,
+    result_unknown: object = False,
 ) -> Outcome:
     """Judge tonight and write what the verdict calls for. `close`: see `over`. Never raises."""
     if not due(data_dir, day) or not over(day, now, close):
@@ -322,6 +329,7 @@ def settle_night(
         issued_at=n.issued_at if n.status in (night.TAKEN, night.ENDED) else None,
         seen_out=n.seen_out,
         owner_disarmed=n.owner_disarmed,
+        result_unknown=result_unknown,
     )
     if unreadable:
         v = Verdict(False, v.traded, (*v.reasons, "NIGHT_UNREADABLE"), v.held)

@@ -70,6 +70,8 @@ LATE_REFUSED_S = dt.timedelta(seconds=30)  # how long a refused cancel of an ord
 FOLLOW_AFTER_S = 2.0  # a cancel not seen landed at once is read back with a held call this long after it was asked
 READ_REFUSED_S = dt.timedelta(seconds=10)  # how long a read the broker refuses is asked at every poll (`_asked`)
 READ_REFUSED_EVERY = dt.timedelta(seconds=30)  # and how far apart after that
+# FP-1: a sale whose price is not told for this long is paged, once a trade
+FILL_PRICE_WAIT = dt.timedelta(seconds=60)
 # A remembered stop move whose cancel was not taken (refused, a 429, the read before it failing) waits before the
 # next try: 5 s, doubled each time, 60 s at most. It is upkeep; it never crowds a flatten out of the budget.
 MOVE_BACKOFF_S = 5.0
@@ -207,6 +209,7 @@ class OMS:
             str, tuple[int, dt.datetime]
         ] = {}  # an order -> how often its price was asked, last when
         self._missed: dict[str, str] = {}  # trade -> the stop last counted in `rerests` as missing
+        self._unknown_since: dict[str, dt.datetime] = {}
         self._said_gone: set[str] = set()  # stops whose own lookup answered 404: an answer, if not one that decides
         self._part_tried: dict[str, dt.datetime] = {}  # trade -> the last try of `_part_stops`
         sender.past_deadline = self.past_deadline
@@ -1344,18 +1347,23 @@ class OMS:
         """LO-19: a fill the broker told without its price is asked for until it has one, in two polls and then every
         GONE_VIEWS_S: by the order's id, and when that got no answer twice in the order list. The lots of a sale without a
         price are sold (`Trade.held`), but the sale is not booked, and a trade without its entry's price counts nothing in
-        the loss limits either; so the trades of the day that closed are asked about too."""
+        the loss limits either; so the trades of the day that closed are asked about too, and on later days those that sold
+        lots without a price (FP-1)."""
         for t in self.trades.values():
-            if not t.active and t.date != today:
+            start = self.s.resolver.steady()
+            overdue = start - self._unknown_since.get(t.trade_id, start) >= FILL_PRICE_WAIT and not t.price_overdue
+            if not t.active and t.date != today and not t.unpriced:
                 continue
             for cid in (t.entry_cid, *t.exit_cids, *t.protect_cids):
                 leg = self.s.ob.legs.get(cid)
                 if leg is None or not leg.broker_id or not leg.filled_qty or leg.avg_price is not None:
+                    if leg is not None and leg.broker_id in t.unpriced:
+                        self._book_leg(t, leg.broker_id)  # the stream told the price when the trade was closed (FP-1)
                     continue
                 key, now = f"price:{cid}", self.s.resolver.steady()
                 tries, last = self._price_asked.get(cid, (0, now))
-                if tries >= 2 and (now - last).total_seconds() < GONE_VIEWS_S:
-                    continue
+                if tries >= 2 and (now - last).total_seconds() < GONE_VIEWS_S and not overdue:
+                    continue  # once more right before it is paged
                 self._price_asked[cid] = tries + 1, now
                 try:
                     self.s.read_id(leg.broker_id)
@@ -1365,11 +1373,25 @@ class OMS:
                         self.s.from_list(leg, rows)
                 if cid != t.entry_cid:
                     self._book_leg(t, leg.broker_id)  # a closed trade is worked no more: its price is booked here
+            # the stop the broker made with a stock's entry is an order of the trade that no leg here is (FP-1)
+            for made in [i for i in t.unpriced if i not in self.s.ob.by_broker_id]:
+                tries, last = self._price_asked.get(made, (0, start))
+                if tries < 2 or (start - last).total_seconds() >= GONE_VIEWS_S or overdue:
+                    self._price_asked[made] = tries + 1, start
+                    with contextlib.suppress(TransportError):
+                        if (o := self.s.read_id(made)) is not None:
+                            self._book_sell(t, o)
             entry = self.s.ob.legs.get(t.entry_cid)
             if t.avg_entry is None and t.filled_qty and entry is not None and entry.avg_price is not None:
                 t.avg_entry = entry.avg_price
                 self.save(t)
                 self.note(t, "ENTRY_PRICE_LATE", t.avg_entry)
+            if not t.result_unknown:
+                self._unknown_since.pop(t.trade_id, None)
+            elif overdue:
+                self.note_once(t, "FILL_PRICE_MISSING")
+            else:
+                self._unknown_since.setdefault(t.trade_id, start)
 
     def _late_entry_fills(self, t: Trade) -> None:
         """An open trade whose entry is not known terminal (the H1 timer ran out before the cancel was confirmed):
