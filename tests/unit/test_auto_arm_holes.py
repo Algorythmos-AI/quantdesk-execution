@@ -498,6 +498,13 @@ def test_hole_f_the_nights_own_trade_passes_the_first_night_and_the_owners_does_
         r.beat()
         r.gw.poll()
     assert r.b.held_qty("ABC") == 0
+    r.quotes.set("DEF", "19.99", "20.01")
+    jobs.eod_reconcile(r.gw, r.b, r.data)  # by hand, in the session: nothing is judged
+    assert first_night.state(r.data) == "pending" and not marker_file.read(r.data).present
+    if not by_hand:
+        assert ONE_ENTRY_CODE in enter(r, "DEF")[1].codes
+    r.clock.t = T.replace(hour=16, minute=0)
+    r.gw.poll()  # the gateway sees the night end
     r.clock.t = T.replace(hour=16, minute=45)
     assert jobs.eod_reconcile(r.gw, r.b, r.data) == jobs.OK, r.pages
     assert not marker_file.read(r.data).present, marker_file.read(r.data).code

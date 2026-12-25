@@ -21,6 +21,10 @@ A trade, for "clean with a trade": an engine's entry dated today with a fill of 
 arming this night's record names. A trade under the owner's own arming, before it or after it was withdrawn, passes
 nothing.
 
+A night is judged when it is over: at or after that day's close by the calendar (a half day's too; with no calendar at
+or after 16:00 New York). The job run by hand before that judges nothing and writes nothing, no marker either. A record
+still in force after the close was not seen to its end by the gateway: not clean.
+
 `settle_night` is what the job calls. It judges only when tonight's record shows an automatic arming that was in
 force today (or cannot be read) and the first night is still pending. Clean with a trade: `passed`. Clean with no
 trade: nothing changes. Not clean: the suspended marker. A write that fails is told to the caller.
@@ -35,7 +39,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
 
-from quantdesk_core.clock import ET, ClockError, parse_ts
+from quantdesk_core.clock import ET, REGULAR_CLOSE, ClockError, parse_ts
 from quantdesk_core.ids import CLIENT_ORDER_ID_RE, IdError, parse_intent_id
 
 from quantdesk_execution.auto_arm import first_night, marker, night
@@ -220,11 +224,16 @@ def _names(folder: Path) -> set[str]:
 
 
 def due(data_dir: Path, day: dt.date) -> bool:
-    """Tonight is judged: the first night is pending, and tonight's record shows an automatic arming that was in
-    force on `day`, or cannot be read."""
+    """Tonight is to be judged: the first night is pending, and tonight's record shows an automatic arming that was in
+    force on `day`, or cannot be read. When: `over`."""
     n = night.read(data_dir)
     in_force = n.ny_date == day.isoformat() and n.status in (night.JUDGING, night.TAKEN, night.ENDED)
     return (n.status == night.UNREADABLE or in_force) and first_night.pending(data_dir)
+
+
+def over(day: dt.date, now: dt.datetime, close: dt.datetime | None) -> bool:
+    """`day`'s session is over. `close`: its close by the calendar; None (no calendar, or no session in it) is 16:00."""
+    return now >= (close if close is not None else dt.datetime.combine(day, REGULAR_CLOSE, tzinfo=ET))
 
 
 def settle_night(
@@ -237,9 +246,10 @@ def settle_night(
     journal_ok: object,
     records: Sequence[object] | None,
     lost_page: object,
+    close: dt.datetime | None,
 ) -> Outcome:
-    """Judge tonight and write what the verdict calls for. Never raises."""
-    if not due(data_dir, day):
+    """Judge tonight and write what the verdict calls for. `close`: see `over`. Never raises."""
+    if not due(data_dir, day) or not over(day, now, close):
         return Outcome(False, None, True)
     n = night.read(data_dir)
     unreadable = n.status == night.UNREADABLE
@@ -255,12 +265,14 @@ def settle_night(
     )
     if unreadable:
         v = Verdict(False, v.traded, (*v.reasons, "NIGHT_UNREADABLE"))
+    elif n.in_force:
+        v = Verdict(False, v.traded, (*v.reasons, "NIGHT_NOT_ENDED"))
     try:
         if not v.clean:
             marker.write(data_dir, NOT_CLEAN, now)
             return Outcome(True, v, marker.read(data_dir).present)
         if v.traded:
-            first_night.write(data_dir, first_night.PASSED, now)
+            first_night.write(data_dir, first_night.PASSED, now, day)
     except (OSError, ValueError):
         return Outcome(True, v, False)
     return Outcome(True, v, True)

@@ -93,6 +93,35 @@ def test_eod_a_marker_that_cannot_be_written_on_a_mismatch_is_paged(
 
 
 # ---- the first automatic night -------------------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("day", "hm", "calendar", "judged"),
+    [
+        (DAY, (10, 30), True, False),
+        (DAY, (15, 59), True, False),
+        (DAY, (16, 0), True, True),
+        (dt.date(2026, 11, 27), (12, 59), True, False),  # the day after Thanksgiving: 13:00
+        (dt.date(2026, 11, 27), (13, 0), True, True),
+        (dt.date(2026, 11, 27), (13, 30), False, False),  # no calendar: a full day's close
+        (DAY, (15, 59), False, False),
+        (DAY, (16, 0), False, True),
+    ],
+)
+def test_eod_the_job_run_by_hand_judges_no_night_before_that_days_close(
+    tmp_path: Path, day: dt.date, hm: tuple[int, int], calendar: bool, judged: bool
+) -> None:
+    at = dt.datetime(day.year, day.month, day.day, *hm, tzinfo=ET)
+    r = Rig(tmp_path, now=at - dt.timedelta(days=1))
+    r.clock.t = at
+    r.gw._page_lost()  # not a clean night: before the close that writes no marker either
+    if not calendar:
+        r.market.cal = None
+    r.build(job=True)
+    night.write(r.data, night.Night(night.ENDED, day.isoformat(), "2026-12-01T09:48:00-05:00", "ab" * 32, True), at)
+    jobs.eod_reconcile(r.gw, r.b, r.data)
+    assert marker.read(r.data).present is judged and not (r.data / first_night.FILE).exists()
+    assert next(x for x in r.logs if x[0] == "auto_night")[1]["judged"] is judged
+
+
 def test_eod_a_trade_under_the_owners_own_arming_does_not_pass_the_first_night(tmp_path: Path) -> None:
     r = rig(tmp_path)
     automatic_night(r)

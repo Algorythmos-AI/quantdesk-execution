@@ -295,9 +295,15 @@ def _suspend(gw: Gateway, data_dir: Path, code: str) -> None:
 
 def _auto_night(gw: Gateway, broker: Broker, data_dir: Path, day: dt.date, code: int) -> int:
     """The first automatic night's judgement (`auto_arm.clean`), after the reconcile and its result file. Nothing
-    is read or written on a night with no automatic arming, or once the first night has passed. A verdict that
-    could not be written pages and fails a run that was otherwise OK."""
+    is read or written on a night with no automatic arming, once the first night has passed, or before that day's
+    close (the job run by hand in the session). A verdict that could not be written pages and fails a run that was
+    otherwise OK."""
     if not clean.due(data_dir, day):
+        return code
+    gw.calendar = gw.market.calendar() or gw.calendar
+    close = gw.close_at()
+    if not clean.over(day, gw.now(), close):
+        gw.log("auto_night", judged=False, reasons=["SESSION_NOT_OVER"])
         return code
     positions: list[Position] | None
     try:
@@ -317,6 +323,7 @@ def _auto_night(gw: Gateway, broker: Broker, data_dir: Path, day: dt.date, code:
         journal_ok=journal_ok,
         records=records,
         lost_page=_lost_page(data_dir, day),
+        close=close,
     )
     if out.verdict is not None:
         v = out.verdict

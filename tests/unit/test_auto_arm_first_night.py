@@ -133,3 +133,31 @@ def test_first_night_a_file_where_the_trades_folder_should_be_is_the_limit_reach
 def test_first_night_quantity_is_one_at_most() -> None:
     assert first_night.MAX_QTY == 1
     assert [first_night.cap(q) for q in (0, 1, 2, 10)] == [0, 1, 1, 1]
+
+
+@pytest.mark.parametrize(
+    ("doc", "capped"),
+    [
+        ({"state": "passed", "ny_date": "2026-11-30"}, False),
+        ({"state": "passed", "ny_date": "2026-12-01"}, True),  # the first night's own day, to its end
+        ({"state": "passed", "ny_date": "2026-12-02"}, True),  # a clock was wrong once: no proof
+        ({"state": "passed", "ny_date": "soon"}, True),
+        ({"state": "passed", "ny_date": 5}, True),
+        ({"state": "passed"}, True),
+        ({"state": "pending", "ny_date": "2026-11-30"}, True),
+    ],
+)
+def test_first_night_the_limits_hold_until_the_day_after_the_night_that_passed(
+    tmp_path: Path, doc: dict[str, object], capped: bool
+) -> None:
+    (tmp_path / first_night.FILE).write_text(json.dumps({**doc, "ts": "2026-11-01T00:00:00+00:00"}))
+    assert first_night.capped(tmp_path, dt.date(2026, 12, 1)) is capped
+
+
+def test_first_night_no_file_holds_the_limits(tmp_path: Path) -> None:
+    assert first_night.capped(tmp_path, dt.date(2026, 12, 1)) is True
+
+
+def test_first_night_passed_is_dated_by_the_night_it_was(tmp_path: Path) -> None:
+    first_night.write(tmp_path, "passed", dt.datetime(2026, 12, 2, 0, 30, tzinfo=dt.UTC))  # 19:30 New York on the 1st
+    assert first_night.capped(tmp_path, dt.date(2026, 12, 1)) and not first_night.capped(tmp_path, dt.date(2026, 12, 2))

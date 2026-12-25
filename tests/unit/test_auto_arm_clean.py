@@ -305,10 +305,12 @@ def settle(tmp_path: Path, n: night.Night | None = TAKEN, **over: Any) -> clean.
         "journal_ok": True,
         "records": a_trade(),
         "lost_page": False,
+        "close": T.replace(hour=16, minute=0),
     }
     kw.update(over)
+    at = kw.pop("at", T.replace(hour=16, minute=45))
     kw["records"] = under_the_automatic(kw["records"])
-    return clean.settle_night(tmp_path, DAY, T.replace(hour=16, minute=45), **kw)
+    return clean.settle_night(tmp_path, DAY, at, **kw)
 
 
 def test_clean_settle_a_clean_night_with_a_trade_passes_the_first_night(tmp_path: Path) -> None:
@@ -454,3 +456,38 @@ def test_clean_a_night_whose_arming_is_not_named_counts_no_trade(issued_at: obje
 def test_clean_settle_a_night_the_chain_never_took_does_not_pass_the_first_night(tmp_path: Path) -> None:
     out = settle(tmp_path, TAKEN.to(night.JUDGING))
     assert out.judged and out.verdict is not None and not out.verdict.traded and first_night.pending(tmp_path)
+
+
+# ---- a night is judged when it is over -------------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("close", "at", "judged"),
+    [
+        ((16, 0), (10, 30), False),
+        ((16, 0), (15, 59), False),
+        ((16, 0), (16, 0), True),
+        ((13, 0), (12, 59), False),  # a half day
+        ((13, 0), (13, 0), True),
+        (None, (13, 30), False),  # no calendar: a full day's close
+        (None, (15, 59), False),
+        (None, (16, 0), True),
+    ],
+)
+@pytest.mark.parametrize("over", [{}, {"positions": [pos(1)]}])
+def test_clean_settle_judges_and_writes_nothing_before_the_days_close(
+    tmp_path: Path, close: tuple[int, int] | None, at: tuple[int, int], judged: bool, over: dict[str, Any]
+) -> None:
+    def t(hm: tuple[int, int]) -> dt.datetime:
+        return T.replace(hour=hm[0], minute=hm[1])
+
+    out = settle(tmp_path, close=None if close is None else t(close), at=t(at), **over)
+    assert out.judged is judged
+    if not judged:
+        assert out.verdict is None and out.written
+        assert not marker.read(tmp_path).present and not (tmp_path / first_night.FILE).exists()
+
+
+@pytest.mark.parametrize("status", [night.TAKEN, night.JUDGING])
+def test_clean_settle_a_night_nobody_saw_end_is_not_clean(tmp_path: Path, status: str) -> None:
+    out = settle(tmp_path, TAKEN.to(status))
+    assert out.verdict is not None and "NIGHT_NOT_ENDED" in out.verdict.reasons
+    assert marker.read(tmp_path).code == clean.NOT_CLEAN and first_night.pending(tmp_path)

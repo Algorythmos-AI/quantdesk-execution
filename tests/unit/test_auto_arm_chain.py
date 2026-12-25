@@ -485,8 +485,18 @@ def test_chain_first_night_one_contract(tmp_path: Path) -> None:
     w = World(tmp_path)
     rec = w.taken_and_confirmed()
     assert [w.chain.cap_qty(rec, q) for q in (1, 2, 10)] == [1, 1, 1]
-    first_night.write(w.data, "passed", w.t)
+    first_night.write(w.data, "passed", w.t - dt.timedelta(days=1))
     assert w.chain.cap_qty(rec, 10) == 10
+
+
+def test_chain_a_first_night_passed_today_still_holds_its_limits_for_the_whole_day(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    rec = w.taken_and_confirmed()
+    w.trade_file()
+    first_night.write(w.data, "passed", w.t)
+    assert w.chain.cap_qty(rec, 10) == 1 and w.chain.entry_codes(rec) == ["AUTO_FIRST_NIGHT_ONE_ENTRY"]
+    w.start()  # and after a restart, with no arming held
+    assert w.chain.entry_codes(None) == ["AUTO_FIRST_NIGHT_ONE_ENTRY"]
 
 
 def test_chain_first_night_one_entry_then_the_code_and_never_a_stop(tmp_path: Path) -> None:
@@ -532,7 +542,7 @@ def test_chain_first_night_trades_that_cannot_be_listed_are_the_limit_reached(tm
 
 def test_chain_after_a_passed_first_night_there_is_no_one_entry_limit(tmp_path: Path) -> None:
     w = World(tmp_path)
-    first_night.write(w.data, "passed", w.t)
+    first_night.write(w.data, "passed", w.t - dt.timedelta(days=1))
     rec = w.taken_and_confirmed()
     w.trade_file()
     w.trade_file(salt="b")

@@ -652,8 +652,9 @@ class Chain:
             return [KILL_SINCE_POLL]  # nothing is noted here: the next poll sees it too, disarms and suspends
         if not self._noted:
             return [UNREPORTED]  # the api has not answered 200 to the take report: it may not hold it as taken
-        if first_night.pending(self.data_dir) and first_night.one_entry_used(
-            self.trades_dir, self._today(now), self.engines
+        today = self._today(now)
+        if first_night.capped(self.data_dir, today) and first_night.one_entry_used(
+            self.trades_dir, today, self.engines
         ):
             return [ONE_ENTRY]
         return []
@@ -668,12 +669,14 @@ class Chain:
         n = night.read(self.data_dir)
         if n.ny_date != today.isoformat() or n.status not in (night.JUDGING, night.TAKEN, night.ENDED):
             return []
-        if first_night.pending(self.data_dir) and first_night.one_entry_used(self.trades_dir, today, self.engines):
+        if first_night.capped(self.data_dir, today) and first_night.one_entry_used(
+            self.trades_dir, today, self.engines
+        ):
             return [ONE_ENTRY]
         return []
 
     def cap_qty(self, arming: ArmingRecord | None, qty: int) -> int:
         """The first night's one contract."""
-        if self._held(arming) and first_night.pending(self.data_dir):
+        if self._held(arming) and first_night.capped(self.data_dir, self._today(self.now())):
             return first_night.cap(qty)
         return qty
