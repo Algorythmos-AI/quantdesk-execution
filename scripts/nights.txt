@@ -1,0 +1,6 @@
+60d824b|tests/probe_crash_sweep.py part_sold_then_raise strict|-
+60d824b|tests/probe_crash_sweep.py part_sold_then_raise lax|-
+60d824b|tests/probe_crash_sweep.py part_sold_then_exit strict|-
+60d824b|tests/probe_crash_sweep.py part_sold_then_exit lax|-
+60d824b|tests/probe_crash_sweep.py entering_then_raises strict|-
+60d824b|tests/probe_crash_sweep.py entering_then_raises lax|-
