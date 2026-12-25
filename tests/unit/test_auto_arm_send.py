@@ -159,6 +159,22 @@ def test_send_the_answer_to_a_take_let_go_meanwhile_changes_nothing(tmp_path: Pa
     assert not w.night().untold and [x[0] for x in said(w)] == [True, False]
 
 
+def test_send_a_refusal_of_a_take_let_go_meanwhile_is_nobodys(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    rec = _taken(w)
+    assert w.held is not None
+    w.at(9, 58, 55)
+    w.chain.step(rec)
+    w.at(9, 59)
+    assert w.chain.step(rec) == auto_arm.DROP
+    pages = list(w.pages)
+    w.report_answers = [(422, ("NO_SUCH_ARMING",))]
+    w.held[-1]()
+    w.later(1)
+    w.chain.step(None)
+    assert w.pages == pages and w.night().codes == ("AUTO_TAKE_UNREPORTED",) and w.night().untold
+
+
 def test_send_with_no_thread_to_be_had_is_a_failed_send(tmp_path: Path) -> None:
     w = World(tmp_path)
 

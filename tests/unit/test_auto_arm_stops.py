@@ -533,6 +533,18 @@ def test_stops_a_yes_from_an_api_clock_that_is_ahead_does_not_clear_a_later_stop
     assert not w.marker().present
 
 
+def test_stops_a_yes_first_read_in_the_poll_of_the_stop_is_older_than_it(tmp_path: Path) -> None:
+    """It came with the arming of the stop's own poll and is nowhere on the disk yet; the api's clock is ahead."""
+    w = World(tmp_path)
+    w.chain._at_hand = lambda: w.auto
+    w.at(11, 0)
+    w.chain.step(None)
+    w.auto = {**w.auto, "granted_at": clock(11, 0, 9).isoformat()}
+    w.later(2)
+    w.chain.suspend("CLOCK_SKEW")
+    assert w.marker().ts == clock(11, 0, 9)
+
+
 @pytest.mark.parametrize("auto", [None, "x", {}, {"granted_at": "soon"}, {"granted_at": 5}])
 def test_stops_a_state_with_no_readable_yes_leaves_the_stops_own_time(tmp_path: Path, auto: Any) -> None:
     w = World(tmp_path)

@@ -300,8 +300,8 @@ def _auto_night(gw: Gateway, data_dir: Path, day: dt.date, code: int, held: list
     """The first automatic night's judgement (`auto_arm.clean`), after the reconcile and its result file. Nothing
     is read or written on a night with no automatic arming, once the first night has passed, or before that day's
     close (the job run by hand in the session). `held`: the positions the run has read, None when it could not; nothing
-    is asked of the broker here. A night that is not clean is paged (a notice; its reasons are logged). A verdict that could not be written pages and fails a run that was
-    otherwise OK."""
+    is asked of the broker here. A night that is not clean is paged (a notice; its reasons are logged). A verdict that
+    could not be written pages and fails a run that was otherwise OK."""
     if not clean.due(data_dir, day):
         return code
     gw.calendar = gw.market.calendar() or gw.calendar

@@ -587,6 +587,22 @@ def test_hole_b_a_yes_read_in_the_poll_of_the_stop_itself_is_not_after_it(tmp_pa
     assert marker_file.known(r.data).seen == late.ts and late.ts is not None and m.ts is not None and late.ts > m.ts
 
 
+def test_hole_b_a_yes_read_before_a_disarm_of_the_same_poll_is_not_after_it(tmp_path: Path) -> None:
+    """As above for a stop that the gateway finds between its read of the api and the chain's step."""
+    r = proto.rig(tmp_path)
+    assert isinstance(r, proto.AutoRig)
+    taken_and_confirmed(r)
+    r.contracts_ok = False
+    proto.later(r, 2)
+    r.beat()
+    r.gw.poll()
+    m = marker_file.read(r.data)
+    assert m.code == "CONTRACT_MISMATCH" and marker_file.known(r.data).seen is None
+    r.contracts_ok = True
+    _polls(r, 1)
+    assert marker_file.known(r.data).seen == marker_file.read(r.data).ts
+
+
 def test_hole_c1_a_refusal_is_final_for_the_night_also_when_the_clock_was_a_day_ahead_in_between(
     tmp_path: Path,
 ) -> None:

@@ -456,6 +456,11 @@ def test_chain_the_marker_is_not_cleared_while_a_kill_or_a_latch_is_in_force(tmp
     w.later(100)
     w.chain.step(None)
     assert w.marker().present
+    for _ in range(3):  # the first yes is taken for one from before the stop; a later one is not
+        w.auto = {**w.auto, "granted_at": w.t.isoformat()}
+        w.later(100)
+        w.chain.step(None)
+        assert w.marker().present
     w.kill_clear()
     w.chain.step(None)  # the clearing of the kill is itself a change of the kill folder
     assert w.marker().present

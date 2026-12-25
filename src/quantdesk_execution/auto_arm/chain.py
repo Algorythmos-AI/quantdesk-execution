@@ -461,9 +461,9 @@ class Chain:
         starting: Callable[[], Iterable[str]],
     ) -> bool:  # fmt: skip
         """Nothing is against this arming but this process's own start, a broker account that this poll could not read
-        (until 09:57), or that its second has not come yet. Reads
-        only: every check of the judgement is asked, nothing of the night is written, and the judgement that follows the wait asks
-        them all again. Whatever else is found, or fails, is judged at once."""
+        (until 09:57), or that its second has not come yet. Reads only: every check of the judgement is asked, nothing
+        of the night is written, and the judgement that follows the wait asks them all again. Whatever else is found, or
+        fails, is judged at once."""
         now, today = self.now(), self._today(self.now())
         ahead = 0 < (rec.issued_at - now).total_seconds() <= AHEAD_S
         n = night.read(self.data_dir)

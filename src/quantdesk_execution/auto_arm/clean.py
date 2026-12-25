@@ -88,8 +88,9 @@ def _ny_day(value: object) -> dt.date:
 
 
 def _orders(records: Sequence[object], day: dt.date, issued_at: object) -> tuple[bool, bool, bool]:
-    """(a stop was seen resting before every exit sent today, no stop was found missing today, an engine's entry of today filled that was sent under the
-    automatic arming issued at `issued_at`). The arming in force at a row is the journal's last `arm` row before it."""
+    """(a stop was seen resting before every exit sent today, no stop was found missing today, an engine's entry of
+    today filled that was sent under the automatic arming issued at `issued_at`). The arming in force at a row is the
+    journal's last `arm` row before it."""
     automatic = False
     under: dict[str, bool] = {}  # trade -> its entry's first row came under that arming
     resting: dict[str, dt.datetime] = {}  # trade -> the time of its first `protected` row so far
