@@ -572,7 +572,7 @@ def test_fx1_a_refused_read_of_the_entry_holds_its_own_trade_and_ends_no_poll(
 
 
 # ---- a read the broker refuses, asked again and again ---------------------------------------------------------------------
-EVERY_POLL_S, FAR_APART_S = 30.0, 30.0
+EVERY_POLL_S, FAR_APART_S = 10.0, 30.0
 
 
 def _held_by_a_refused_read(
@@ -639,7 +639,7 @@ def test_fx1_refused_reads_of_held_trades_leave_the_calls_another_trade_needs(
     assert len(r.oms.unread) == held and r.pages.count(UNREAD) == 1
 
 
-def test_fx1_a_refused_read_is_asked_at_every_poll_for_30_s_then_once_in_30_s(
+def test_fx1_a_refused_read_is_asked_at_every_poll_for_10_s_then_once_in_30_s(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """And once the broker answers, the trade is held no more within those 30 s."""
@@ -656,7 +656,7 @@ def test_fx1_a_refused_read_is_asked_at_every_poll_for_30_s_then_once_in_30_s(
     gaps = [(b - a).total_seconds() for a, b in itertools.pairwise(times)]
     early = [g for at, g in zip(times[1:], gaps, strict=True) if (at - times[0]).total_seconds() < EVERY_POLL_S]
     late = gaps[len(early) :]
-    assert len(early) >= 13 and max(early) <= 2.0
+    assert len(early) >= 4 and max(early) <= 2.0
     assert len(late) >= 5 and min(late[1:]) >= FAR_APART_S and max(late) <= FAR_APART_S + 2.0
     assert t.trade_id in r.oms.unread and r.pages.count(UNREAD) == 1
     refused.clear()
@@ -705,7 +705,7 @@ def test_fx1_the_entry_s_own_stop_read_by_its_id_waits_after_a_refusal_too(
     asked = _refuses(r, refused)
     polls(r, 120)
     assert t.stop_broker_id == own.id and t.trade_id in r.oms.unread
-    assert 14 <= len(asked) <= 24  # 30 s at every poll of 2 s, then 210 s once in 30 s
+    assert 6 <= len(asked) <= 14  # 10 s at every poll of 2 s, then 230 s once in 30 s
     refused.clear()
     polls(r, 16)
     assert t.state == "closed" and w.sold() == LOTS and not r.oms.unread
@@ -801,7 +801,7 @@ def test_fx1_a_refused_read_of_the_trade_s_stop_rests_no_second_one_and_leaves_t
     placed = len(r.b.placed)
     w.polls(60)
     assert t.state == "open" and t.stop_broker_id == stop and len(r.b.placed) == placed
-    assert 14 <= len(asked) <= 19 and r.pages.count(REFUSED) == 1  # 30 s at every poll of 2 s, then 90 s once in 30 s
+    assert 6 <= len(asked) <= 10 and r.pages.count(REFUSED) == 1  # 10 s at every poll of 2 s, then 110 s once in 30 s
     refused.clear()
     w.polls(16)
     assert t.state == "closed" and t.sold_qty == w.sold() == LOTS and w.wrong == []

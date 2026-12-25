@@ -60,7 +60,7 @@ STOP_LIMIT_GRACE = dt.timedelta(seconds=10)
 # and a cancel that never lands must not keep them until the trade closes.
 CANCEL_OVERDUE_S = 180.0
 LATE_REFUSED_S = dt.timedelta(seconds=30)  # how long a refused cancel of an order shown late is asked at every poll
-READ_REFUSED_S = dt.timedelta(seconds=30)  # how long a read the broker refuses is asked at every poll (`_asked`)
+READ_REFUSED_S = dt.timedelta(seconds=10)  # how long a read the broker refuses is asked at every poll (`_asked`)
 READ_REFUSED_EVERY = dt.timedelta(seconds=30)  # and how far apart after that
 # A remembered stop move whose cancel was not taken (refused, a 429, the read before it failing) waits before the
 # next try: 5 s, doubled each time, 60 s at most. It is upkeep; it never crowds a flatten out of the budget.

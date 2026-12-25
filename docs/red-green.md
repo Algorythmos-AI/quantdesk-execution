@@ -1581,8 +1581,8 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | FX-1 | `test_fx1_while_the_broker_does_not_answer_for_it_the_trade_is_held_and_its_stop_stays` | a trade whose entry's own stop is not answered for is not held (`oms/manager.py`) | yes | yes |
 | FX-1 | `test_fx1_a_refused_read_of_the_entry_holds_its_own_trade_and_ends_no_poll` | a refused read of the entry leaves the poll (`oms/manager.py`) | yes | yes |
 | FX-1 | `test_fx1_refused_reads_of_held_trades_leave_the_calls_another_trade_needs` | a refused read is asked at every poll for ever (`oms/manager.py`) | yes | yes |
-| FX-1 | `test_fx1_a_refused_read_is_asked_at_every_poll_for_30_s_then_once_in_30_s` | a refused read is asked at every poll for ever (`oms/manager.py`) | yes | yes |
-| FX-1 | `test_fx1_a_refused_read_is_asked_at_every_poll_for_30_s_then_once_in_30_s` | an answer does not end the wait after a refusal (`oms/manager.py`) | yes | yes |
+| FX-1 | `test_fx1_a_refused_read_is_asked_at_every_poll_for_10_s_then_once_in_30_s` | a refused read is asked at every poll for ever (`oms/manager.py`) | yes | yes |
+| FX-1 | `test_fx1_a_refused_read_is_asked_at_every_poll_for_10_s_then_once_in_30_s` | an answer does not end the wait after a refusal (`oms/manager.py`) | yes | yes |
 | FX-1 | `test_fx1_a_read_without_an_answer_is_asked_once_at_every_poll` | a lost answer waits as a refused read does (`oms/manager.py`) | yes | yes |
 | FX-1 | `test_fx1_a_read_without_an_answer_is_asked_once_at_every_poll` | the entry is read again at every way to a sell (`oms/manager.py`) | yes | yes |
 | FX-1 | `test_fx1_the_entry_s_own_stop_read_by_its_id_waits_after_a_refusal_too` | the refused read of the entry's own stop by its id is asked at every poll for ever (`oms/manager.py`) | yes | yes |

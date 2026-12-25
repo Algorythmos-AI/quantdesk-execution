@@ -14155,7 +14155,7 @@ BREAKS += [
     ),
     b(
         "FX-1",
-        f"{OS}::test_fx1_a_refused_read_is_asked_at_every_poll_for_30_s_then_once_in_30_s",
+        f"{OS}::test_fx1_a_refused_read_is_asked_at_every_poll_for_10_s_then_once_in_30_s",
         "oms/manager.py",
         "a refused read is asked at every poll for ever",
         (
@@ -14165,7 +14165,7 @@ BREAKS += [
     ),
     b(
         "FX-1",
-        f"{OS}::test_fx1_a_refused_read_is_asked_at_every_poll_for_30_s_then_once_in_30_s",
+        f"{OS}::test_fx1_a_refused_read_is_asked_at_every_poll_for_10_s_then_once_in_30_s",
         "oms/manager.py",
         "an answer does not end the wait after a refusal",
         (
