@@ -1467,7 +1467,10 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | AUTOARM | `test_marker_unreadable_is_suspended_and_has_no_time` | a marker that cannot be read is not there (`auto_arm/marker.py`) | yes | yes |
 | AUTOARM | `test_marker_not_cleared_without_a_later_standing_yes` | a standing yes of the marker's own instant clears it (`auto_arm/marker.py`) | yes | yes |
 | AUTOARM | `test_marker_empty_or_unreadable_is_never_cleared_by_a_grant` | a marker with no readable time is cleared by any standing yes (`auto_arm/marker.py`) | yes | yes |
-| AUTOARM | `test_marker_the_first_stop_stands_a_later_one_does_not_move_its_time` | a later stop writes over the first one's time (`auto_arm/marker.py`) | yes | yes |
+| AUTOARM | `test_marker_a_later_stop_moves_the_time_and_keeps_the_first_code` | a later stop does not move the marker's time (`auto_arm/marker.py`) | yes | yes |
+| AUTOARM | `test_marker_the_time_never_goes_back` | a stop on a clock set back takes the marker's time back (`auto_arm/marker.py`) | yes | yes |
+| AUTOARM | `test_marker_with_no_readable_time_stays_exactly_as_it_is_at_a_later_stop` | a marker with no readable time is written over by a later stop, and a yes then clears it (`auto_arm/marker.py`) | yes | yes |
+| AUTOARM | `test_stops_the_end_of_day_verdict_moves_the_time_of_an_earlier_stop` | a later stop writes over the first one's code (`auto_arm/marker.py`) | yes | yes |
 | AUTOARM | `test_confirm_a_time_at_or_after_the_deadline_is_too_late_whenever_it_is_read` | a confirmation written at or after 09:59 is valid (`auto_arm/confirm.py`) | yes | yes |
 | AUTOARM | `test_confirm_anything_else_is_no_confirmation` | a confirmation for other figures is valid (`auto_arm/confirm.py`) | yes | yes |
 | AUTOARM | `test_confirm_deadline_is_0959_new_york` | the deadline passes only after 09:59:00 (`auto_arm/confirm.py`) | yes | yes |
@@ -1495,6 +1498,20 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | AUTOARM | `test_chain_every_latch_writes_the_marker_armed_or_not` | a latch writes no marker (`auto_arm/chain.py`) | yes | yes |
 | AUTOARM | `test_chain_a_reconcile_block_on_the_disk_writes_the_marker` | a reconcile block seen at a poll writes no marker (`auto_arm/chain.py`) | yes | yes |
 | AUTOARM | `test_chain_a_marker_that_cannot_be_written_is_owed_paged_and_written_at_a_later_poll` | a stop whose marker could not be written is forgotten (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_stops_a_yes_between_an_unreadable_kill_folder_and_a_real_kill_ends_nothing` | a kill after an unreadable folder is taken for the same stop (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_stops_a_yes_given_during_a_kill_does_not_outlive_the_kills_clearing` | a change of the kill folder during a kill is no stop of its own (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_stops_one_that_lasts_over_many_polls_is_written_once_at_its_beginning` | a kill that lasts is written at every poll (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_stops_a_yes_given_while_a_latch_or_a_block_lasts_ends_it_once_it_is_gone` | a latch that lasts is written at every poll (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_stops_a_second_latch_while_the_first_one_lasts_is_a_stop_of_its_own` | a second latch beside a first one is no stop of its own (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_stops_a_yes_given_while_a_latch_or_a_block_lasts_ends_it_once_it_is_gone` | a reconcile block that lasts is written at every poll (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_stops_what_is_owed_keeps_the_first_code_and_the_latest_time` | what is owed keeps the first stop's time (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_stops_a_later_stop_still_owed_is_not_lost_to_one_on_a_clock_set_back` | an owed stop is lost to one on a clock set back (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_stops_a_disarm_repeated_at_every_poll_is_written_once` | a disarm said again at every poll is written at every poll (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_stops_the_same_disarm_after_a_quiet_poll_is_a_stop_of_its_own` | the same disarm after quiet polls is taken for the old one (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_stops_the_same_disarm_a_while_later_with_no_poll_between_is_a_stop_of_its_own` | the same disarm minutes later is taken for the old one when no poll came between (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_stops_the_same_disarm_in_a_process_that_never_polls_is_a_stop_of_its_own` | a job's second disarm is taken for its first (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_stops_the_latch_disarm_after_a_broker_outage_is_still_the_same_latch` | a latch's disarm after a broker outage is a new stop (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_stops_a_marker_removed_by_hand_while_the_stop_lasts_is_written_again` | a marker removed while its stop lasts stays away (`auto_arm/chain.py`) | yes | yes |
 | AUTOARM | `test_chain_the_marker_is_not_cleared_while_a_kill_or_a_latch_is_in_force` | the marker is cleared while a kill is in force (`auto_arm/chain.py`) | yes | yes |
 | AUTOARM | `test_chain_the_end_of_the_window_ends_the_night_with_no_marker` | the end of the window leaves the night in force (the next start would suspend) (`auto_arm/chain.py`) | yes | yes |
 | AUTOARM | `test_clean_each_clause_alone_makes_the_night_not_clean` | a lost-page answer that is not known counts as none lost (`auto_arm/clean.py`) | yes | yes |
