@@ -19,7 +19,7 @@ from quantdesk_core.config import Environment, read_broker_keys
 from quantdesk_core.errors import FailClosedError
 from quantdesk_core.safety import AccountPolicy, live_flag_from
 
-from quantdesk_execution import __version__
+from quantdesk_execution import __version__, auto_arm
 from quantdesk_execution.api_client import ApiClient
 from quantdesk_execution.broker.alpaca import AlpacaBroker
 from quantdesk_execution.config import ExecutionSecrets, Settings
@@ -429,6 +429,25 @@ def build(
     md = MarketData(settings.market_data_url)
     api = ApiClient(settings.api_url, settings.api_key_id, secrets.qd_publish_key)
     oms = OMS(sender, TradeStore(p.trades), md, now=utcnow, page=pages.page)
+    latches = Latches(p.latches)
+    chain = auto_arm.Chain(
+        data_dir=p.data,
+        trades_dir=p.trades,
+        decisions_dir=p.auto_arm_decisions,
+        kill_root=p.kill_root,
+        engines=settings.engines,
+        account_ref=settings.account_ref,
+        latches=latches,
+        now=utcnow,
+        auto_state=api.auto_state,
+        report_take=api.report_take,
+        # a client of its own: this report leaves on its own thread and shares nothing with the polls' calls
+        report_suspended=ApiClient(settings.api_url, settings.api_key_id, secrets.qd_publish_key).report_suspended,
+        page=pages.page,
+        log=log,
+        serving=not job,  # a scheduled job beside the gateway takes no arming and judges no restart
+    )
+    chain.started()  # a start that finds an automatic arming still in force suspends, before the first poll
     gw = Gateway(
         broker=broker,
         oms=oms,
@@ -452,9 +471,10 @@ def build(
         pager_channels=pager_channels(pager),
         log=log,
         arrival=md.arrival,
-        latches=Latches(p.latches),
+        latches=latches,
         page=pages.page,
         now=utcnow,
+        auto=chain,
     )
     log("built", version=__version__, env=policy.env.value)
     logging.getLogger("httpx").setLevel(logging.WARNING)
