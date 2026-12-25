@@ -1,0 +1,31 @@
+5781662|tests/probe_k34.py table session strict 1|-
+5781662|tests/probe_k34.py table session strict 1 entry|-
+5781662|tests/probe_k34.py table expiry strict 1|-
+5781662|tests/probe_k34.py table expiry strict 1 entry|-
+5781662|tests/probe_k34.py table silent strict 1|-
+5781662|tests/probe_k34.py table silent strict 1 entry|-
+5781662|tests/probe_k34.py table kill strict 1 entry|-
+5781662|tests/probe_k34.py table loss strict 1|-
+5781662|tests/probe_k34.py table losskill strict 1|-
+5781662|tests/probe_k34.py table session lax 1|-
+5781662|tests/probe_k34.py table session lax 1 entry|-
+5781662|tests/probe_k34.py table expiry lax 1|-
+5781662|tests/probe_k34.py table expiry lax 1 entry|-
+5781662|tests/probe_k34.py table silent lax 1|-
+5781662|tests/probe_k34.py table silent lax 1 entry|-
+5781662|tests/probe_k34.py table kill lax 1 entry|-
+5781662|tests/probe_k34.py table loss lax 1|-
+5781662|tests/probe_k34.py table losskill lax 1|-
+5781662|tests/probe_k34.py late|-
+5781662|tests/probe_k34.py ninety exit|-
+5781662|tests/probe_k34.py ninety flatten|-
+5781662|tests/probe_k34.py ninety database|-
+8ca87fb|tests/probe_k34.py table session strict 1|-
+8ca87fb|tests/probe_k34.py table expiry strict 1|-
+8ca87fb|tests/probe_k34.py table silent strict 1|-
+8ca87fb|tests/probe_k34.py table loss strict 1|-
+8ca87fb|tests/probe_k34.py table losskill strict 1|-
+8ca87fb|tests/probe_k34.py late|-
+8ca87fb|tests/probe_k34.py ninety exit|-
+8ca87fb|tests/probe_k34.py ninety flatten|-
+8ca87fb|tests/probe_k34.py ninety database|-
