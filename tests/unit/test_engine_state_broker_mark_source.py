@@ -14,6 +14,7 @@ at once, and they differ: the quote's middle is 2.00 throughout.
 from __future__ import annotations
 
 import datetime as dt
+import json
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -83,6 +84,30 @@ def test_t3x_a_price_the_broker_did_not_give_is_null_with_a_null_time_never_a_st
     _quote_mark(r, t)  # a quote's middle is at hand the whole time, and is not used
     pos = _position(r)
     assert (pos["broker_mark"], pos["broker_mark_at"]) == (None, None)
+
+
+@pytest.mark.parametrize("given", ["1E+400", "9.9E+308", "1E+309"])
+def test_t3x_a_price_too_large_for_a_number_of_the_answer_is_no_mark_never_infinity(tmp_path: Path, given: str) -> None:
+    """G-3. A decimal can be finite and still too large for the number the answer carries (a float): 1E+400 left as
+    `Infinity`, which is not JSON, so an engine's parser may refuse the whole state. It is no mark: both null."""
+    r, t = _held(tmp_path)
+    _read(r, Decimal("2.35"))
+    _read(r, Decimal(given))
+    assert r.gw.positions[OCC].current_price == Decimal(given)  # the broker's row did carry it, and it is finite
+    _quote_mark(r, t)
+    st = r.gw.engine_state(ENGINE)
+    (pos,) = st["positions"]
+    assert (pos["broker_mark"], pos["broker_mark_at"]) == (None, None)
+    json.dumps(st, allow_nan=False)  # the whole answer is strict JSON
+
+
+def test_t3x_the_largest_price_a_number_can_carry_is_still_given(tmp_path: Path) -> None:
+    r, _ = _held(tmp_path)
+    read_at = _read(r, Decimal("1E+308"))
+    st = r.gw.engine_state(ENGINE)
+    (pos,) = st["positions"]
+    assert (pos["broker_mark"], pos["broker_mark_at"]) == (1e308, to_utc_iso(read_at))
+    json.dumps(st, allow_nan=False)
 
 
 # ---- a real price: as the broker gave it, with the time of that read -----------------------------------------------
