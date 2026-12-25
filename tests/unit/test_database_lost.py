@@ -1012,7 +1012,13 @@ def test_db3_a_fault_while_an_entry_is_ended_never_stops_the_poll(tmp_path: Path
         return real(*a, **k)
 
     setattr(s.r.b, fails, call)
-    s.r.gw._reconcile, reconcile = lambda: (polls.append(s.age), reconcile())[1], s.r.gw._reconcile
+    reconcile = s.r.gw._reconcile
+
+    def last_step() -> None:
+        polls.append(s.age)
+        reconcile()
+
+    s.r.gw._reconcile = last_step  # type: ignore[method-assign]
     s.run(WINDOW_S + 20)
     assert len([a for a in polls if 45 <= a < 80]) > 5  # the poll went on to its end every time
     assert s.r.b.held_qty(OCC) == 0 and not s.r.b.working(OCC) and s.latched

@@ -44,8 +44,12 @@ class Watched:
     def acquire(self, ref: str, holder: str, ttl: dt.timedelta) -> Held | None:
         at = self.clock().timestamp()
         got = self.store.acquire(ref, holder, ttl)
-        self.good_at = at if got is not None else self.good_at
+        self.good_at = at - self.late_s if got is not None else self.good_at
         return got
+
+    @property
+    def late_s(self) -> float:
+        return self.store.late_s
 
     def current(self, ref: str) -> tuple[str, int, bool] | None:
         return self.store.current(ref)

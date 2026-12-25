@@ -65,9 +65,25 @@ it, and a call on a connection already open waited for as long as the server did
 no session end, no stop, no page. TCP keepalive and user timeouts do not see such a server either. So the store's calls
 are made by one thread of its own, and a poll, or an intent, waits for it 2 s at most, all its calls together
 (`LIMIT_S`). After one failure the store is not asked again in that poll or intent, and the rest goes on as with a store
-that cannot be reached (close-only, above). A call given up has its socket shut down and its connection dropped; there
-is never more than one such thread, nor more than one connection, however long the store is away. A store that answers a
-connect or a query only after more than 2 s is therefore a store that cannot be reached.
+that cannot be reached (close-only, above).
+
+A store that is only slow is not lost by this. A renewal that takes longer than the poll waits goes on by itself, and the
+next poll has its answer; the lease's window then runs from the START of that call, and an answer older than its own
+window renews nothing. A row read that comes late is dropped: no check passes on an old one. One call is ended 10 s after
+it began (`LINK_S`), at the first poll or intent after that: its socket is shut down and its connection dropped. There is
+one thread, one call at a time and at most one connection, however long the store is away. On a good connection a renewal
+is one statement: the advisory lock is asked for once a connection, and held for as long as it lives. Measured against a
+real Postgres 16, one run each:
+
+| Store | After one dropped session |
+|---|---|
+| round trip 0.2 s | renewed at the third poll |
+| round trip 0.5 s | renewed at the fourth poll |
+| name lookup 2.2 s | renewed at the third poll |
+| 1.5 s for every statement | first renewed at the fourth poll, then at every poll; nothing latched, no order sent |
+
+From nothing, a server 0.8 s and 1.0 s away was first renewed at the fourth and the fifth poll. At 1.5 s it never was: the
+connect alone is longer than its own 5 s. That is a store that cannot be reached.
 
 **Our own old session is not another writer (DB-1).** A call given up, or a link that died, can leave this gateway's old
 session alive in the server, still holding the advisory lock. When the lock is not granted but the row still names this

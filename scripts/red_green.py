@@ -1395,7 +1395,7 @@ BREAKS += [
         "lease/lease.py",
         "no margin",
         (
-            "self._held_until = started + self.ttl.total_seconds() - SAFETY_MARGIN_S",
+            "self._held_until = began + self.window_s",
             "self._held_until = started + self.ttl.total_seconds()",
         ),
     ),
@@ -1859,7 +1859,6 @@ BREAKS += [
         "unit/test_rereview.py::test_g_e26_lease_queries_carry_a_statement_timeout",
         "lease/lease.py",
         "no statement timeout",
-        ('        c.execute("SET statement_timeout = 2000")  # E26', "        pass  # E26"),
         ('                c.execute("SET statement_timeout = 2000")\n', ""),
     ),
     b(
@@ -12455,9 +12454,9 @@ BREAKS += [
     ),
     b(
         "DB-0",
-        f"{DL}::test_db0_with_the_store_frozen_kill_3_sells",
+        f"{DL}::test_db0_a_poll_asks_a_store_that_fails_at_once_only_once",
         "gateway.py",
-        "each call of a poll waits on its own",
+        "each call of a poll asks a store that has failed again",
         (
             "        with self.lock, self.lease.turn():  # DB-0: one limit for all this poll's waiting on the lease store",
             "        with self.lock:",
@@ -12489,7 +12488,7 @@ BREAKS += [
         f"{DL}::test_db0_a_call_given_up_closes_its_connection_and_the_next_one_makes_a_new_one",
         "lease/bounded.py",
         "a call given up is left to run on its connection",
-        ("                    self._cut()  # under", "                    pass  # under"),
+        ("            self._cut()  # under", "            pass  # under"),
     ),
     b(
         "DB-0",
@@ -12503,10 +12502,7 @@ BREAKS += [
         f"{DL}::test_db0_an_hour_of_polls_against_a_frozen_server_leaves_one_thread_and_no_connection[connect]",
         "lease/bounded.py",
         "a new thread for a call while the old one is stuck",
-        (
-            '                    raise StoreUnreachable("a call given up has not ended yet")',
-            "                    self._thread = None",
-        ),
+        ('            raise StoreUnreachable("the last call has not ended yet")', "            self._thread = None"),
     ),
     b(
         "DB-0",
@@ -12587,8 +12583,8 @@ BREAKS += [
         "lease/lease.py",
         "a refusal counts as a store that cannot be reached",
         (
-            "self._good_at, self._lost = started if h is not None else None, False",
-            "self._good_at, self._lost = started if h is not None else self._good_at, h is None",
+            "        self._good_at, self._lost = began if h is not None else None, False\n        self._answered_at = began\n",
+            "        if h is not None:\n            self._good_at, self._answered_at = began, began\n        self._lost = h is None\n",
         ),
     ),
     b(
@@ -12597,8 +12593,8 @@ BREAKS += [
         "lease/lease.py",
         "a good renewal does not end the outage",
         (
-            "self._good_at, self._lost = started if h is not None else None, False",
-            "self._good_at = self._good_at or started",
+            "        self._good_at, self._lost = began if h is not None else None, False\n        self._answered_at = began\n",
+            "        self._good_at = self._good_at or began\n",
         ),
     ),
     b(
@@ -12904,7 +12900,7 @@ BREAKS += [
         f"{LD}::test_db5_a_process_refused_by_another_holder_counts_from_its_last_answer",
         "lease/lease.py",
         "an outage after a refusal is counted from the process's start",
-        ("        self._answered_at = started\n", ""),
+        ("        self._answered_at = began\n", ""),
     ),
     b(
         "DB-3",
@@ -12926,6 +12922,90 @@ BREAKS += [
         "risk/database_lost.py",
         "a fill found while an entry is cancelled waits for the poll's old view",
         ("                now = self.timed(partial(gw.b.position, t.symbol))\n", "                now = None\n"),
+    ),
+    b(
+        "DB-0",
+        f"{DL}::test_db0_a_connect_and_its_setup_that_take_longer_than_the_limit_still_end_in_a_renewal",
+        "lease/bounded.py",
+        "a call is ended with its caller's turn",
+        ("        if now - last.started >= self._link_s and not last.given_up:", "        if not last.given_up:"),
+    ),
+    b(
+        "DB-0",
+        f"{DL}::test_db0_the_window_of_a_renewal_picked_up_later_runs_from_the_start_of_its_call",
+        "lease/bounded.py",
+        "the answer of a call that went on is dropped",
+        ("                        self._kept = call\n", "                        pass\n"),
+    ),
+    b(
+        "DB-0",
+        f"{DL}::test_db0_the_window_of_a_renewal_picked_up_later_runs_from_the_start_of_its_call",
+        "lease/bounded.py",
+        "the window is counted from when the answer was picked up",
+        ("                self.late_s = max(asked - call.started, 0.0)", "                self.late_s = 0.0"),
+    ),
+    b(
+        "DB-0",
+        f"{DL}::test_db0_a_renewal_picked_up_after_its_own_window_grants_nothing",
+        "lease/lease.py",
+        "an answer older than its own window is a renewal",
+        ("            if h is not None and started >= began + self.window_s:", "            if False:"),
+    ),
+    b(
+        "DB-0",
+        f"{DL}::test_db0_a_renewal_that_began_before_another_writer_was_seen_is_not_used",
+        "lease/lease.py",
+        "an old grant gives back a lease that was seen taken",
+        ("        if began < self._fenced_at:", "        if False:"),
+    ),
+    b(
+        "DB-0",
+        f"{DL}::test_db0_a_row_read_that_comes_late_is_never_the_answer_to_a_later_check",
+        "lease/bounded.py",
+        "a late row read answers the next check",
+        (
+            "                if renewal is not None:\n                    call, self._kept",
+            "                if True:\n                    call, self._kept",
+        ),
+        ("                        and call.renewal is not None\n", ""),
+    ),
+    b(
+        "DB-0",
+        f"{DL}::test_db0_a_refusal_that_comes_late_is_a_refusal_and_not_an_outage",
+        "lease/bounded.py",
+        "a refusal that comes late is dropped",
+        (
+            "                        and (call.error is None or",
+            "                        and call.answer is not None\n                        and (call.error is None or",
+        ),
+    ),
+    b(
+        "DB-0",
+        f"{DL}::test_db0_a_late_error_is_not_the_answer_of_the_next_call",
+        "lease/bounded.py",
+        "a late error fails the next renewal",
+        ("                        and (call.error is None or isinstance(call.error, LeaseLockHeld))\n", ""),
+    ),
+    b(
+        "DB-0",
+        f"{DL}::test_db0_a_renewal_on_a_good_connection_is_one_statement",
+        "lease/lease.py",
+        "the lock is asked for at every renewal",
+        ("            self._locked = True\n", ""),
+    ),
+    b(
+        "DB-0",
+        f"{DL}::test_db0_with_a_slow_healthy_store_the_lease_is_held_nothing_latches_and_nothing_is_sent",
+        "lease/lease.py",
+        "a renewal is two round trips",
+        ("            self._locked = True\n", ""),
+    ),
+    b(
+        "DB-0",
+        f"{DL}::test_db0_the_shipped_limit_of_a_call_is_ten_seconds",
+        "lease/bounded.py",
+        "a dead link is waited on for a minute",
+        ("LINK_S: Final = 10.0", "LINK_S: Final = 60.0"),
     ),
 ]
 

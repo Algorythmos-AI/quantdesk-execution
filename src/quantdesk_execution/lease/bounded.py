@@ -13,11 +13,16 @@ left. That covers every step of a call alike: the name lookup, the connect, a st
   * The limit is for a whole TURN, not for a call: one poll, or one intent. Every call in it draws on the same
     `LIMIT_S`, and after one failure the store is not asked again in that turn: the calls after it fail at once. A
     call outside any turn is a turn of its own.
-  * A call given up is over. Its connection's socket is shut down, which wakes the thread wherever it waits on it, and
-    the thread closes and drops the connection. Its answer, if one still comes, is not used.
-  * There is one thread and at most one connection, however long the store is away. While the thread is still busy with
-    a call given up (a connect or a name lookup cannot be cut short), a new call fails almost at once (`ENDING_S`) and
-    starts nothing.
+  * A call that takes longer goes on without its caller, on the store's own thread: a store that is only slow (a long
+    way off, a slow name lookup) would otherwise lose its connection each time, start cold inside the same limit and
+    stay lost. The next renewal has the answer of the one that went on, and `late_s` says how long before it that call
+    began: the lease's window runs from there (`Lease.acquire`). A row read that ends late is dropped, since no check
+    may pass on an old one; so is a late error.
+  * A call is ended by its own limit, `LINK_S`, at the first ask after it: its connection's socket is shut down, which
+    wakes the thread wherever it waits on it, and the thread closes and drops the connection.
+  * There is one thread, one call at a time and at most one connection, however long the store is away. While the
+    thread is still busy with a call older than the limit, a new one fails almost at once (`ENDING_S`) and starts
+    nothing.
 
 A call that fails here raises, like any other fault of the store: `Lease` then does what it does when the store cannot
 be reached (entries stop, what reduces a position goes on for as long as the lease last granted runs)."""
@@ -34,7 +39,8 @@ from typing import Any, Final
 from quantdesk_execution.lease.lease import Held, LeaseLockHeld, LeaseStore
 
 LIMIT_S: Final = 2.0  # waiting for the lease store in one turn, all its calls together
-ENDING_S: Final = 0.05  # of that, at most this long for a call given up just before to finish closing its connection
+LINK_S: Final = 10.0  # one call, its connect included: after that the link is taken for dead
+ENDING_S: Final = 0.05  # of a turn, at most this long for a call that has already had a whole turn's limit
 
 
 class StoreUnreachable(ConnectionError):
@@ -42,12 +48,13 @@ class StoreUnreachable(ConnectionError):
 
 
 class _Call:
-    def __init__(self, ask: Callable[[], Any]) -> None:
-        self.ask = ask
+    def __init__(self, ask: Callable[[], Any], renewal: tuple[Any, ...] | None) -> None:
+        self.ask, self.renewal, self.started = ask, renewal, time.monotonic()
         self.done = threading.Event()
         self.answer: Any = None
         self.error: BaseException | None = None
-        self.given_up = False
+        self.left = False  # its caller has gone on without it
+        self.given_up = False  # past its own limit
 
 
 class BoundedStore:
@@ -55,11 +62,13 @@ class BoundedStore:
     call under way as soon as it can be) and `discard()` (called on the store's thread once that call is over: close
     and drop its connection)."""
 
-    def __init__(self, store: LeaseStore, *, limit_s: float = LIMIT_S) -> None:
-        self._store, self._limit_s = store, limit_s
+    def __init__(self, store: LeaseStore, *, limit_s: float = LIMIT_S, link_s: float = LINK_S) -> None:
+        self._store, self._limit_s, self._link_s = store, limit_s, link_s
+        self.late_s = 0.0  # the last renewal's answer: how long before it was asked for its call began
         self._callers = threading.Lock()  # one call at a time; the gateway lock already sees to it, a job has no lock
         self._state = threading.Condition()  # `_call`, and each call's `given_up` against its `done`
-        self._call: _Call | None = None  # the call the thread is on, given up or not
+        self._call: _Call | None = None  # the call the thread is on, with its caller waiting or not
+        self._kept: _Call | None = None  # a renewal that ended after its caller had gone on: for the next one
         self._thread: threading.Thread | None = None
         self._depth = 0  # turns open, one inside the other
         self._left_s = limit_s
@@ -80,20 +89,20 @@ class BoundedStore:
 
     # ---- the store's two calls -------------------------------------------------------------------------------------
     def acquire(self, account_ref: str, holder: str, ttl: dt.timedelta) -> Held | None:
-        got: Held | None = self._ask(lambda: self._store.acquire(account_ref, holder, ttl))
+        got: Held | None = self._ask(lambda: self._store.acquire(account_ref, holder, ttl), (account_ref, holder, ttl))
         return got
 
     def current(self, account_ref: str) -> tuple[str, int, bool] | None:
         got: tuple[str, int, bool] | None = self._ask(lambda: self._store.current(account_ref))
         return got
 
-    def _ask(self, ask: Callable[[], Any]) -> Any:
+    def _ask(self, ask: Callable[[], Any], renewal: tuple[Any, ...] | None = None) -> Any:
         with self.turn():
             if self._failed or self._left_s <= 0:
                 raise StoreUnreachable("the lease store already failed in this turn")
             started = time.monotonic()
             try:
-                return self._answer(ask, started + self._left_s)
+                return self._answer(ask, renewal, started + self._left_s)
             except LeaseLockHeld:
                 raise  # the store answered: the row may still be read in this turn
             except BaseException:
@@ -102,32 +111,49 @@ class BoundedStore:
             finally:
                 self._left_s -= time.monotonic() - started
 
-    def _answer(self, ask: Callable[[], Any], until: float) -> Any:
+    def _answer(self, ask: Callable[[], Any], renewal: tuple[Any, ...] | None, until: float) -> Any:
         if not self._callers.acquire(timeout=max(until - time.monotonic(), 0)):
             raise StoreUnreachable("another call is under way")
         try:
-            call = _Call(ask)
+            asked = time.monotonic()
             with self._state:
-                if not self._state.wait_for(
-                    lambda: self._call is None, min(ENDING_S, max(until - time.monotonic(), 0))
-                ):
-                    raise StoreUnreachable("a call given up has not ended yet")
-                self._call = call
-                if self._thread is None:
-                    self._thread = threading.Thread(target=self._serve, name="lease-store", daemon=True)
-                    self._thread.start()
-                self._state.notify_all()
-            call.done.wait(max(until - time.monotonic(), 0))
-            with self._state:  # the answer and the giving up cannot cross: one of them is first
-                if not call.done.is_set():
-                    call.given_up = True
-                    self._cut()  # under the lock: the thread cannot be past this call while it is cut
-                    raise StoreUnreachable("no answer in time")
+                self._end_the_last(until)
+                call = None
+                if renewal is not None:
+                    call, self._kept = self._kept, None
+                if call is None or call.renewal != renewal:
+                    call = self._call = _Call(ask, renewal)
+                    if self._thread is None:
+                        self._thread = threading.Thread(target=self._serve, name="lease-store", daemon=True)
+                        self._thread.start()
+                    self._state.notify_all()
+            try:
+                call.done.wait(max(until - time.monotonic(), 0))
+            finally:
+                with self._state:  # the answer and the leaving cannot cross: one of them is first
+                    call.left = not call.done.is_set()
+            if call.left:
+                raise StoreUnreachable("no answer in time")
+            if renewal is not None:
+                self.late_s = max(asked - call.started, 0.0)
             if call.error is not None:
                 raise call.error
             return call.answer
         finally:
             self._callers.release()
+
+    def _end_the_last(self, until: float) -> None:
+        """Under `_state`: a call that went on without its caller is waited for until it has had one turn's limit, and
+        ended once it has had its own. Raises while it is still under way: there are never two at once."""
+        last, now = self._call, time.monotonic()
+        if last is None:
+            return
+        if now - last.started >= self._link_s and not last.given_up:
+            last.given_up = True
+            self._cut()  # under the lock: the thread cannot be past this call while it is cut
+        wait_s = min(max(ENDING_S, last.started + self._limit_s - now), until - now)
+        if not self._state.wait_for(lambda: self._call is None, max(wait_s, 0)):
+            raise StoreUnreachable("the last call has not ended yet")
 
     def _cut(self) -> None:
         cut = getattr(self._store, "cut", None)
@@ -149,7 +175,14 @@ class BoundedStore:
             with self._state:
                 if not call.given_up:
                     self._call = None
+                    if (
+                        call.left
+                        and call.renewal is not None
+                        and (call.error is None or isinstance(call.error, LeaseLockHeld))
+                    ):
+                        self._kept = call
                     call.done.set()
+                    self._state.notify_all()
                     continue
             discard = getattr(self._store, "discard", None)
             if discard is not None:

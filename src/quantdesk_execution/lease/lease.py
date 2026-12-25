@@ -107,6 +107,7 @@ class PostgresLeaseStore:
         self._line: socket.socket | None = None
         self._line_lock = threading.Lock()
         self._cut_asked = False
+        self._locked = False  # this connection's session holds the advisory lock: for as long as it lives
 
     def _c(self) -> Any:
         if self._conn is None or getattr(self._conn, "closed", True):
@@ -122,7 +123,7 @@ class PostgresLeaseStore:
                 with contextlib.suppress(Exception):
                     c.close()
                 raise
-            self._conn = c
+            self._conn, self._locked = c, False
         return self._conn
 
     def _connect(self) -> Any:
@@ -170,15 +171,16 @@ class PostgresLeaseStore:
 
     def acquire(self, account_ref: str, holder: str, ttl: dt.timedelta) -> Held | None:
         c = self._c()
-        c.execute("SET statement_timeout = 2000")  # E26: a blocked lease query never hangs the poll
-        got = c.execute("SELECT pg_try_advisory_lock(%(k)s)", {"k": advisory_key(account_ref)}).fetchone()
-        if not got or not got[0]:
-            # DB-1: another gateway's session holds the lock, or our own old one that the server has not ended yet (a
-            # call given up while the server was frozen, a link that died). Only the row tells them apart
-            cur = c.execute(CHECK_SQL, {"ref": account_ref}).fetchone()
-            if cur is not None and str(cur[0]) == holder and cur[2] is True:
-                raise LeaseLockHeld(int(cur[1]))
-            return None
+        if not self._locked:  # once a connection: a renewal is then one round trip, which a slow link has time for
+            got = c.execute("SELECT pg_try_advisory_lock(%(k)s)", {"k": advisory_key(account_ref)}).fetchone()
+            if not got or not got[0]:
+                # DB-1: another gateway's session holds the lock, or our own old one that the server has not ended yet
+                # (a call given up while the server was frozen, a link that died). Only the row tells them apart
+                cur = c.execute(CHECK_SQL, {"ref": account_ref}).fetchone()
+                if cur is not None and str(cur[0]) == holder and cur[2] is True:
+                    raise LeaseLockHeld(int(cur[1]))
+                return None
+            self._locked = True
         row = c.execute(
             ACQUIRE_SQL, {"ref": account_ref, "holder": holder, "ttl": f"{int(ttl.total_seconds())} seconds"}
         ).fetchone()
@@ -221,6 +223,7 @@ class Lease:
         self._renewed = False  # the last renewal was granted (`held`)
         self._good_at: float | None = None  # when the last good renewal began
         self._lost = False  # the store could not be reached since then (`unrenewed_s`)
+        self._fenced_at = float("-inf")  # when a row read last showed another writer
         self._answered_at = monotonic()  # the start of the last renewal the store answered, or of this process
 
     def acquire(self) -> bool:
@@ -228,6 +231,11 @@ class Lease:
         self._renewed = False
         try:
             h = self._ask_store()
+            # the answer may be that of a call which began before this one was asked for (lease/bounded.py): the store
+            # counts the lease from then at the earliest, and so does the window here
+            began = started - getattr(self.store, "late_s", 0.0)
+            if h is not None and started >= began + self.window_s:
+                raise LeaseError("LEASE_ANSWER_TOO_OLD")
         except Exception:  # noqa: BLE001 — a store that cannot be reached renews nothing, and takes nothing away
             # The lease last granted still runs by this gateway's own clock (`_held_until`: the store grants it
             # to no one else before then), so risk reduction goes on until it has run out (`assert_may_reduce`).
@@ -237,15 +245,17 @@ class Lease:
             if started >= self._held_until:
                 self.token = None  # run out: nothing is held any more
             return False
+        if began < self._fenced_at:
+            h = None  # granted before the row was seen under another writer: it says nothing about now
         # The store answered and did not grant it: the token goes at once, with no time of grace. Whether another
         # writer has the account is then for the row to say (`assert_may_reduce`), where it can be read.
-        self._good_at, self._lost = started if h is not None else None, False
-        self._answered_at = started
+        self._good_at, self._lost = began if h is not None else None, False
+        self._answered_at = began
         if h is None:
             self.token = None
             return False
         self.token = h.token
-        self._held_until = started + self.ttl.total_seconds() - SAFETY_MARGIN_S
+        self._held_until = began + self.window_s
         self._renewed = True
         return True
 
@@ -270,6 +280,7 @@ class Lease:
     def _fenced(self) -> None:
         """The store answered, and the account is not ours: an end, not an outage."""
         self.token, self._good_at, self._lost = None, None, False
+        self._fenced_at = self._mono()
 
     @property
     def window_s(self) -> float:

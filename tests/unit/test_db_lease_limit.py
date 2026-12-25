@@ -159,10 +159,15 @@ def test_db0_the_limit_covers_a_connect_that_hangs_too(server: Silent) -> None:
 
 
 def test_db0_a_call_given_up_closes_its_connection_and_the_next_one_makes_a_new_one(server: Silent) -> None:
-    store = bounded(PostgresLeaseStore(server.connect))
+    store = bounded(PostgresLeaseStore(server.connect), link_s=3 * LIMIT_S)
     store.current(REF)
     server.frozen = True
     in_time(lambda: store.current(REF))
+    in_time(lambda: store.current(REF))
+    assert server.open == 1 and len(server.conns) == 1  # the store may only be slow: not ended yet, and no second one
+    time.sleep(3 * LIMIT_S)
+    with store._state:
+        store._end_the_last(time.monotonic() + SLACK_S)  # what the next ask does first
     ended(store)
     assert server.open == 0  # closed by the thread that was using it, not left for the garbage collector
     server.frozen = False
@@ -194,9 +199,10 @@ def test_db0_an_answer_that_comes_after_the_call_was_given_up_is_not_used_and_it
         made.append(c)
         return c
 
-    store = bounded(PostgresLeaseStore(connect))
-    got, _ = in_time(lambda: store.current(REF))
-    assert isinstance(got, ConnectionError)
+    store = bounded(PostgresLeaseStore(connect), link_s=LIMIT_S)
+    for _ in range(2):  # the second ask gives the first call up
+        got, _ = in_time(lambda: store.current(REF))
+        assert isinstance(got, ConnectionError)
     held.set()
     ended(store)
     assert made[0].closed
@@ -205,7 +211,7 @@ def test_db0_an_answer_that_comes_after_the_call_was_given_up_is_not_used_and_it
 
 def test_db0_a_call_right_after_one_given_up_is_made_not_refused(server: Silent) -> None:
     """The next intent may come within a millisecond: the few it takes to close the old connection are waited for."""
-    store = bounded(PostgresLeaseStore(server.connect), 0.05)
+    store = bounded(PostgresLeaseStore(server.connect), 0.05, link_s=0.05)
     refused = 0
     for _ in range(20):
         server.frozen = False
@@ -304,7 +310,7 @@ def test_db0_an_hour_of_polls_against_a_frozen_server_leaves_one_thread_and_no_c
     server: Silent, where: str
 ) -> None:
     polls = 1800  # an hour at one poll every 2 s
-    store = bounded(PostgresLeaseStore(server.connect), 0.002)
+    store = bounded(PostgresLeaseStore(server.connect), 0.002, link_s=0.01)
     before = threading.active_count()
     if where == "connect":
         server.connect_blocks = threading.Event()
@@ -450,7 +456,7 @@ def test_db0_a_renewal_on_a_good_connection_is_one_statement() -> None:
     slow.asked.clear()
     assert lease.acquire() and len(slow.asked) == 1 and "INSERT" in slow.asked[0]
     slow.conns[0].closed = True
-    assert lease.acquire() is False and lease.acquire()  # a new session holds no lock before it has asked for it
+    assert lease.acquire()  # a new session holds no lock before it has asked for it
     assert sum("advisory" in q for q in slow.asked) == 1
 
 
@@ -523,11 +529,11 @@ def test_db0_a_row_read_that_comes_late_is_never_the_answer_to_a_later_check() -
 
 
 def test_db0_a_refusal_that_comes_late_is_a_refusal_and_not_an_outage() -> None:
-    slow = Slow()
-    slow.row, slow.connect_s = ["other", 5], 0.3
+    slow = Slow(0.2)  # no statement ever ends inside the turn that asked it
+    slow.row, slow.connect_s = ["other", 5], 0.0
     lease = Lease(bounded(PostgresLeaseStore(slow.connect)), REF, "gw")
     assert lease.acquire() is False and lease.outage_s() is not None
-    time.sleep(0.4)
+    time.sleep(1.5)
     assert lease.acquire() is False and lease.outage_s() is None
 
 
@@ -668,6 +674,17 @@ def test_db0_with_the_store_frozen_a_missing_stop_is_put_back(tmp_path: Path) ->
         inner.cut()
 
 
+def test_db0_a_poll_asks_a_store_that_fails_at_once_only_once(tmp_path: Path) -> None:
+    r, inner = rig(tmp_path)
+    bought(r)
+    r.fill_sells_when_sleeping(OCC)
+    inner.down = True
+    r.kill(3)
+    asked = inner.calls
+    poll(r)
+    assert r.oms.active() == [] and inner.calls == asked + 1  # not again before the cancel and before the sell
+
+
 def test_db0_with_the_store_frozen_kill_3_sells(tmp_path: Path) -> None:
     r, inner = rig(tmp_path)
     bought(r)
@@ -774,6 +791,7 @@ def orphaned() -> tuple[Lease, Orphaned, Mono]:
     lease = Lease(PostgresLeaseStore(lambda: c), REF, "gw", monotonic=mono)
     assert lease.acquire() and lease.token == 1
     c.lock_free = False  # our session was given up; its server side still holds the lock
+    lease.store._conn = None  # type: ignore[attr-defined]  # and the next renewal comes on a new one
     return lease, c, mono
 
 
