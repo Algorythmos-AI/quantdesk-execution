@@ -1628,6 +1628,23 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | AUTOARM | `test_first_night_the_limits_hold_until_the_day_after_the_night_that_passed` | the limits end the moment the night is judged (`auto_arm/first_night.py`) | yes | yes |
 | AUTOARM | `test_first_night_the_limits_hold_until_the_day_after_the_night_that_passed` | a passed night with no readable date lifts the limits (`auto_arm/first_night.py`) | yes | yes |
 | AUTOARM | `test_chain_a_first_night_passed_today_still_holds_its_limits_for_the_whole_day` | the one contract ends with the verdict, on the same day (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_cap_after_a_clean_first_night_a_night_still_takes_one_entry[working-options_clone]` | a clean first night alone ends the one entry a night (`auto_arm/first_night.py`) | yes | yes |
+| AUTOARM | `test_first_night_the_limits_hold_until_the_day_after_the_night_that_passed` | the owner's word takes the cap off before any night has passed (`auto_arm/first_night.py`) | yes | yes |
+| AUTOARM | `test_cap_a_file_that_is_no_plain_readable_file_leaves_it_on[no_list]` | the owner's file counts in a folder that cannot be listed (`auto_arm/first_night.py`) | yes | yes |
+| AUTOARM | `test_cap_a_file_that_is_no_plain_readable_file_leaves_it_on[link]` | a link takes the cap off (`auto_arm/first_night.py`) | yes | yes |
+| AUTOARM | `test_cap_a_pipe_nobody_writes_to_is_not_waited_for` | an entry waits for ever on a pipe in the place of the owner's file (`auto_arm/first_night.py`) | yes | yes |
+| AUTOARM | `test_cap_a_file_that_is_no_plain_readable_file_leaves_it_on[pipe]` | a pipe takes the cap off (`auto_arm/first_night.py`) | yes | yes |
+| AUTOARM | `test_cap_a_file_that_is_no_plain_readable_file_leaves_it_on[unreadable]` | an owner's file that cannot be read raises (`auto_arm/first_night.py`) | yes | yes |
+| AUTOARM | `test_cap_any_other_word_leaves_it_on[text7]` | the owner's file is judged by its beginning (`auto_arm/first_night.py`) | yes | yes |
+| AUTOARM | `test_cap_any_other_word_leaves_it_on[cap off]` | any text with the word in it takes the cap off (`auto_arm/first_night.py`) | yes | yes |
+| AUTOARM | `test_cap_a_nights_record_that_does_not_say_lifted_is_capped[missing]` | a night's record that says nothing of the cap is a lifted one (`auto_arm/night.py`) | yes | yes |
+| AUTOARM | `test_cap_a_lifted_night_is_not_called_capped_after_a_restart` | the night's record does not keep that the cap was off (`auto_arm/night.py`) | yes | yes |
+| AUTOARM | `test_cap_the_owners_file_counts_from_the_next_arming_on` | the owner's file is never asked when an arming is taken (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_cap_the_owners_file_counts_from_the_next_arming_on` | the owner's file counts in the middle of a night (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_cap_the_owners_file_counts_from_the_next_arming_on` | the owner's file taken away leaves the cap off (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_cap_the_owners_file_counts_from_the_next_arming_on` | an entry asks the owner's file and not the night's record (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_cap_a_restart_in_the_same_night_does_not_free_the_entry[True]` | after a restart the owner's file frees the night's entry (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_chain_first_night_one_contract` | the quantity asks the owner's file and not the night's record (`auto_arm/chain.py`) | yes | yes |
 | AUTOARM | `test_clean_settle_judges_and_writes_nothing_before_the_days_close` | a night is judged while its session runs (`auto_arm/clean.py`) | yes | yes |
 | AUTOARM | `test_clean_settle_a_night_nobody_saw_end_is_not_clean` | a record still in force after the close is a night that ended (`auto_arm/clean.py`) | yes | yes |
 | AUTOARM | `test_eod_the_job_run_by_hand_judges_no_night_before_that_days_close` | the job knows no early close (`jobs.py`) | yes | yes |

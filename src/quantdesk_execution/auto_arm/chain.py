@@ -12,8 +12,8 @@
                                    the marker says (`suspended`), on a thread of its own
     suspend(code)                  every disarm: the suspended marker
     entry_codes(arming)            before an entry is accepted: the confirm lock, the kill folder as it is now, and
-                                   the first night's one entry
-    cap_qty(arming, qty)           the first night's one contract
+                                   one entry a night: the first, and every later one until the owner lifts it
+    cap_qty(arming, qty)           the one contract of the same nights
 
 The rules, in one place:
 
@@ -523,8 +523,9 @@ class Chain:
         if p.mine:
             status = night.REFUSED if why else night.TAKEN
             self._night = night.Night(
-                status, p.ny_date, p.issued_at, p.figures_sha256, False, why, until=p.until, untold=bool(why)
-            )
+                status, p.ny_date, p.issued_at, p.figures_sha256, False, why, until=p.until, untold=bool(why),
+                capped=first_night.capped(self.data_dir, dt.date.fromisoformat(p.ny_date)),
+            )  # fmt: skip
             self._confirmed = self._noted = self._api_refused = False
             self._paged -= {"ARM_TAKE_REPORT_FAILED", "ARM_TAKE_REPORT_REFUSED"}  # a new night pages again
             self._write_night(self._night, now)  # not written: `judging` stays, and a restart suspends
@@ -797,14 +798,12 @@ class Chain:
         if not self._noted:
             return [UNREPORTED]  # the api has not answered 200 to the take report: it may not hold it as taken
         today = self._today(now)
-        if first_night.capped(self.data_dir, today) and first_night.one_entry_used(
-            self.trades_dir, today, self.engines
-        ):
+        if self._capped(self._night, today) and first_night.one_entry_used(self.trades_dir, today, self.engines):
             return [ONE_ENTRY]
         return []
 
     def _spent_codes(self) -> list[str]:
-        """With no arming held: the first night's one entry is still the night's one, read from the disk. After a
+        """With no arming held: the one entry of a capped night is still the night's one, read from the disk. After a
         restart the automatic arming is gone for good, and an engine that asks again is told why by this code
         beside the gateway's own. Nothing when today was not an automatic night, or its entry was not used."""
         if not self.wired:
@@ -813,14 +812,17 @@ class Chain:
         n = night.read(self.data_dir)
         if not n.used(today.isoformat()) or n.status not in (night.JUDGING, night.TAKEN, night.ENDED):
             return []
-        if first_night.capped(self.data_dir, today) and first_night.one_entry_used(
-            self.trades_dir, today, self.engines
-        ):
+        if self._capped(n, today) and first_night.one_entry_used(self.trades_dir, today, self.engines):
             return [ONE_ENTRY]
         return []
 
+    def _capped(self, n: night.Night, today: dt.date) -> bool:
+        """One entry a night, of one contract: so it was when the arming was taken, or so it is now. The owner's file
+        lifts it for the next arming, never in the middle of a night; taking the file away holds it at once."""
+        return n.capped or first_night.capped(self.data_dir, today)
+
     def cap_qty(self, arming: ArmingRecord | None, qty: int) -> int:
-        """The first night's one contract."""
-        if self._held(arming) and first_night.capped(self.data_dir, self._today(self.now())):
+        """One contract, on every night the cap holds."""
+        if self._held(arming) and self._capped(self._night, self._today(self.now())):
             return first_night.cap(qty)
         return qty

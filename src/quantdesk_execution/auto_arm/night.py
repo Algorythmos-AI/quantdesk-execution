@@ -1,7 +1,7 @@
 """The night's record: one file in the data folder that says what became of tonight's automatic arming.
 
 `auto-arm-night` holds `{ny_date, status, issued_at, figures_sha256, confirmed, codes, until, untold, suspended, seen_out,
-owner_disarmed, ts}`. It is written as `judging` BEFORE anything about the arming is judged, so the night's one try is on the disk whatever happens next: a
+owner_disarmed, capped, ts}`. It is written as `judging` BEFORE anything about the arming is judged, so the night's one try is on the disk whatever happens next: a
 refusal, a crash or a restart cannot get a second one. Then:
 
     taken     the arming was accepted and is in force
@@ -26,7 +26,10 @@ whether the owner disarmed before it.
 `owner_disarmed` true: the api ended the arming before its time: the owner's disarm or his kill. After a kill the marker
 says `KILL`; he set it himself, so there is no disarm page and no `disarm` row for it. Written at the poll that saw it and
 never taken back: every later write of the same night leaves it, as with `suspended`. It is kept here and not in the
-journal, whose `disarm` rows are this service's own. Every write is under the lock of `lock`.
+journal, whose `disarm` rows are this service's own.
+
+`capped` false: the owner's file had taken the cap (one entry a night, one contract) off when this arming was taken (`first_night.lifted`).
+Anything else, or not there: they hold for this night. Every write is under the lock of `lock`.
 """
 
 from __future__ import annotations
@@ -71,6 +74,7 @@ class Night:
     suspended: bool = False  # a stop came while this was the night's record, whatever ended it later
     seen_out: bool = False  # the api served the arming up to its own end
     owner_disarmed: bool = False  # the api ended it before that: the owner's disarm or his kill
+    capped: bool = True  # one entry a night, one contract, as asked when the arming was taken (`first_night.capped`)
 
     @property
     def in_force(self) -> bool:
@@ -129,6 +133,7 @@ def read(data_dir: Path) -> Night:
     return Night(
         str(status), day, issued, sha, doc.get("confirmed") is True, tuple(codes), until, untold, suspended,
         doc.get("seen_out") is True, doc.get("owner_disarmed", False) is not False,
+        doc.get("capped", True) is not False,
     )  # fmt: skip
 
 
@@ -168,6 +173,7 @@ def _put(data_dir: Path, night: Night, now: dt.datetime) -> None:
         "suspended": night.suspended,
         "seen_out": night.seen_out,
         "owner_disarmed": night.owner_disarmed,
+        "capped": night.capped,
         "ts": to_utc_iso(now),
     }
     durable_write(data_dir / FILE, json.dumps(doc, sort_keys=True))
