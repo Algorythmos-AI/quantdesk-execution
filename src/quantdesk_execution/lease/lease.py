@@ -219,6 +219,8 @@ class Lease:
         self._mono = monotonic
         self._held_until = 0.0
         self._renewed = False  # the last renewal was granted (`held`)
+        self._good_at: float | None = None  # when the last good renewal began
+        self._lost = False  # the store could not be reached since then (`unrenewed_s`)
 
     def acquire(self) -> bool:
         started = self._mono()  # the local window starts BEFORE the round trip, less a margin (re-review B c)
@@ -230,15 +232,17 @@ class Lease:
             # to no one else before then), so risk reduction goes on until it has run out (`assert_may_reduce`).
             # Entries are checked against the store itself (`assert_held`): they are off while its read fails
             # too, and are let through when only this renewal failed and the row can be read, ours and unexpired.
+            self._lost = True
             if started >= self._held_until:
                 self.token = None  # run out: nothing is held any more
             return False
         # The store answered and did not grant it: the token goes at once, with no time of grace. Whether another
         # writer has the account is then for the row to say (`assert_may_reduce`), where it can be read.
         if h is None:
-            self.token = None
+            self._fenced()
             return False
         self.token = h.token
+        self._good_at, self._lost = started, False
         self._held_until = started + self.ttl.total_seconds() - SAFETY_MARGIN_S
         self._renewed = True
         return True
@@ -261,18 +265,33 @@ class Lease:
         turn = getattr(self.store, "turn", None)
         return contextlib.nullcontext() if turn is None else turn()
 
+    def _fenced(self) -> None:
+        """The store answered, and the account is not ours: an end, not an outage."""
+        self.token, self._good_at, self._lost = None, None, False
+
+    @property
+    def window_s(self) -> float:
+        """How long after the start of a good renewal this gateway may still reduce risk with the store lost."""
+        return self.ttl.total_seconds() - SAFETY_MARGIN_S
+
+    def unrenewed_s(self) -> float | None:
+        """DB-2: the seconds since the last good renewal began, while the store cannot be reached (the last renewal,
+        or a check made since, failed). None with a store that answered: it renewed, or it refused."""
+        return self._mono() - self._good_at if self._lost and self._good_at is not None else None
+
     def assert_held(self) -> None:
         if self.token is None:
             raise LeaseError("LEASE_NOT_HELD")
         try:
             cur = self.store.current(self.account_ref)
         except Exception as e:
+            self._lost = True
             raise LeaseError("LEASE_STORE_UNREACHABLE") from e
         if cur is None:
             raise LeaseError("LEASE_MISSING")
         holder, token, live = cur
         if holder != self.holder or token != self.token:
-            self.token = None
+            self._fenced()
             raise LeaseError("LEASE_FENCED")
         if not live:
             raise LeaseError("LEASE_EXPIRED")
@@ -282,6 +301,7 @@ class Lease:
         try:
             cur = self.store.current(self.account_ref)
         except Exception:  # noqa: BLE001 — store unreachable: our own unexpired lease still allows risk reduction
+            self._lost = True
             if self.token is not None and self._mono() < self._held_until:
                 return
             raise LeaseError("LEASE_STORE_UNREACHABLE") from None
@@ -291,7 +311,7 @@ class Lease:
             raise LeaseError("LEASE_MISSING")
         holder, token, _ = cur
         if holder != self.holder or (self.token is not None and token != self.token):
-            self.token = None
+            self._fenced()
             raise LeaseError("LEASE_FENCED")
         if self.token is None and self._mono() >= self._held_until:
             raise LeaseError("LEASE_NOT_HELD")

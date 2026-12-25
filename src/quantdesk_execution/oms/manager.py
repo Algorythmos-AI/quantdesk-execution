@@ -31,7 +31,7 @@ from quantdesk_core.ids import CLIENT_ORDER_ID_RE, client_order_id
 from quantdesk_execution.broker import statuses
 from quantdesk_execution.broker.base import TransportError
 from quantdesk_execution.broker.budget import EXIT_CALLS, PARTIAL_CALLS, RESIZE_CALLS, TAIL_CALLS
-from quantdesk_execution.oms.sender import Sender
+from quantdesk_execution.oms.sender import SELL_CALLS, Sender
 from quantdesk_execution.oms.trades import Trade, TradeStore
 from quantdesk_execution.outbox.machine import S
 from quantdesk_execution.protect.orders import collared_sell_price, sell_request, stop_request
@@ -59,6 +59,7 @@ MOVE_BACKOFF_MAX_S = 60.0
 FLATTEN_QUIET_S = 60.0  # no remembered stop move is tried for this long after any flatten was asked
 MOVE_NOTE_EVERY_S = 300.0  # a remembered move that waits for the budget is noted again this often
 MOVE_PAGE_AFTER_S = 600.0  # and paged once (a warning) when it has waited longer than this, the trade open
+DATABASE_LOST = "DATABASE_LOST"  # DB-6: the reason of a close made because the lease store is lost
 RESIZE_SHORT_MAX_S = 15.0  # a stop for fewer lots than held is resized again within this, whatever the tries
 
 
@@ -403,6 +404,8 @@ class OMS:
             self.save(t)
 
     def _hold_active(self, t: Trade) -> bool:
+        if self.s.outage.late():
+            return False  # DB-3: no sell follows any more, so no stop is held back for one
         return bool(t.exit_hold_until) and self.now() < dt.datetime.fromisoformat(t.exit_hold_until)
 
     def _book_sell(self, t: Trade, o: BrokerOrder) -> int:
@@ -928,6 +931,9 @@ class OMS:
             return t.state == "closed"
         if self._working_sell(t) is not None:
             return self._resume_exit(t, positions, open_orders)
+        if self._too_late(t) or (qty < t.held and self.s.outage.closing()):
+            self._note_late(t)
+            return False
         if t.sell_blocked:
             at = t.blocked_try_at or t.exit_sent_at  # the last try, or the last refused sell before any
             last = dt.datetime.fromisoformat(at) if at else None
@@ -1040,6 +1046,10 @@ class OMS:
             self.note(t, "EXIT_NOTHING_AVAILABLE")
             self.protect(t, positions, open_orders)
             return False
+        if self.s.outage.late() or (qty < t.held and self.s.outage.closing()):
+            self._note_late(t)  # DB-3: the stop's cancel took too long: no sell, the stop goes back
+            self.protect(t, positions, open_orders)
+            return False
         if qty < t.held and not self.s.reserve(t.trade_id, TAIL_CALLS - 1 + PARTIAL_CALLS):
             # a partial goes on only while the trade holds all that follows: the remainder's stop, the sell, and the
             # three calls that put every lot back under one stop when the sell is refused. Earlier polls' reads may
@@ -1087,6 +1097,14 @@ class OMS:
             self.save(t)
         return self._resume_exit(t, positions, open_orders)
 
+    def _too_late(self, t: Trade) -> bool:
+        """DB-3: the lease store is lost and a close begun now could not be undone in time."""
+        return self.s.outage.late(SELL_CALLS if t.stop_broker_id else 0)
+
+    def _note_late(self, t: Trade) -> None:
+        if t.notes[-1][1:2] != ["EXIT_DEFERRED_DATABASE_LOST"]:
+            self.note(t, "EXIT_DEFERRED_DATABASE_LOST")
+
     def _working_sell(self, t: Trade) -> Any:
         for cid in reversed(t.exit_cids):
             leg = self.s.ob.legs.get(cid)
@@ -1096,7 +1114,8 @@ class OMS:
 
     def _resume_exit(self, t: Trade, positions: Mapping[str, Position], open_orders: list[BrokerOrder]) -> bool:
         """Follow the working sell until it fills, its time runs out (then cancel, confirm, re-protect), or the
-        poll's deadline comes (then the next poll goes on). The stop is never put back under a working sell."""
+        poll's deadline comes (then the next poll goes on). The stop is never put back under a working sell. DB-3: with
+        the lease store lost and the cut-off come, its time has run out at once."""
         leg = self._working_sell(t)
         if leg is None:
             return t.held <= 0
@@ -1104,14 +1123,14 @@ class OMS:
         while True:
             if leg.unresolved:
                 self.s.resolver.resolve(leg)
-            elif leg.broker_id:
+            elif leg.broker_id and not self.s.outage.late():
                 try:
                     self.s.read_id(leg.broker_id, priority=True)
                 except TransportError:
                     pass
             if leg.terminal or leg.state is S.ABSENT:
                 break
-            if self.now() - sent >= dt.timedelta(seconds=self.cfg.sell_timeout_s):
+            if self.s.outage.late() or self.now() - sent >= dt.timedelta(seconds=self.cfg.sell_timeout_s):
                 if leg.broker_id:
                     self.s.cancel(leg.broker_id)
                     ok, _ = self.s.confirm_terminal(leg.broker_id, priority=True)
@@ -1131,6 +1150,8 @@ class OMS:
             self._closed(t, t.exit_reason or "exit")
             return True
         t.state = "open"
+        if t.exit_reason == DATABASE_LOST:
+            t.exit_reason = ""  # DB-6: this close did not happen; what closes the trade later gives its own reason
         self.save(t)
         self.protect(t, positions, open_orders)
         return False
@@ -1208,7 +1229,15 @@ class OMS:
                 return t.state in ("aborted", "closed")
         if self._working_sell(t) is not None:
             return self._resume_exit(t, positions, open_orders)
+        if self._too_late(t):
+            self._note_late(t)
+            return False
         q = self._quote(t)
+        if reason == DATABASE_LOST and not self.s.outage.fresh(q, t.option):
+            # DB-4: no price for the sell in hand: the stop is left alone, and the next poll asks again
+            if t.notes[-1][1:2] != ["EXIT_NO_QUOTE"]:
+                self.note(t, "EXIT_NO_QUOTE")
+            return False
         if q is not None and q.halt_state != "halted" and (not q.bid.is_finite() or q.bid <= 0):
             # F2 (review 2026-12-06): no bid is no quote. Nothing is sold off it; journalled and paged once a trade.
             # A confirmed halt (often shown with a zero bid) stays a halt: it never counts toward the unknown bound

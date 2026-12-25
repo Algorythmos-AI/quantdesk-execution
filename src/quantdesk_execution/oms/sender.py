@@ -29,10 +29,16 @@ from quantdesk_execution.broker.base import (
     TransportError,
 )
 from quantdesk_execution.broker.budget import RESIZE_CALLS
+from quantdesk_execution.lease.lease import LeaseError
 from quantdesk_execution.outbox.journal import JournalError
 from quantdesk_execution.outbox.resolver import Resolver
 from quantdesk_execution.outbox.store import Leg, Outbox
-from quantdesk_execution.types import BrokerOrder, OrderRequest
+from quantdesk_execution.types import BrokerOrder, OrderRequest, Quote
+
+SELL_CALLS = (
+    5  # DB-3: from an exit's first check to its sell: a position, the stop, its cancel, that confirmed, a position
+)
+CANCEL_CALLS = 3  # DB-3: from a stop's cancel to the sell it makes room for: the cancel, its confirmation, a position
 
 
 def reject_class(e: BrokerRejected) -> str:
@@ -47,6 +53,28 @@ class LeaseCheck(Protocol):
     def assert_held(self) -> None: ...
 
     def assert_may_reduce(self) -> None: ...
+
+
+class Outage:
+    """What the exit path asks about a lost lease store (risk/database_lost.py, which the gateway puts here). As it
+    stands: nothing is lost."""
+
+    def timed[T](self, call: Callable[[], T]) -> T:
+        """Make a broker call, its time noted."""
+        return call()
+
+    def late(self, ahead: int = 0) -> bool:
+        """The store is lost, and after `ahead` more broker calls there is no time left to undo a sell: no stop is
+        cancelled and no sell is sent."""
+        return False
+
+    def closing(self) -> bool:
+        """The store has been lost for so long that every trade is being closed whole."""
+        return False
+
+    def fresh(self, q: Quote | None, option: bool) -> bool:
+        """The quote prices a sell now."""
+        return q is not None
 
 
 class EntryJournalRefused(RuntimeError):
@@ -66,6 +94,7 @@ class Sender:
         poll_s: float = 0.25,
     ) -> None:
         self.b, self.ob, self.lease, self.page, self.sleep = broker, outbox, lease, page, sleep
+        self.outage = Outage()
         self.resolver = Resolver(broker, outbox)
         self.confirm_polls, self.poll_s = confirm_polls, poll_s
         self.sent_times: list[float] = []
@@ -85,6 +114,8 @@ class Sender:
             self.lease.assert_held()  # raises: no entry is written or sent without the lease (H2)
         else:
             self.lease.assert_may_reduce()  # exits and stops go out in close-only mode too (E11)
+            if kind in ("exit", "flatten") and self.outage.late():
+                raise LeaseError("LEASE_STORE_UNREACHABLE")  # DB-3: the last guard; the exit path looks before it
         if not self.b.account_verified:
             # QD-DEC-0005: raised like a lost lease, before anything is journalled: no leg, nothing to resolve
             raise AccountUnverified("account not verified")
@@ -94,7 +125,7 @@ class Sender:
             raise EntryJournalRefused("JOURNAL_FAILURE") from e
         self.sent_times.append(time.monotonic())
         try:
-            o = self.b.place(req)
+            o = self.outage.timed(lambda: self.b.place(req))
         except DuplicateOrder:
             self._duplicate(leg)
         except RateLimited:  # refused by the local budget before anything was sent
@@ -223,7 +254,7 @@ class Sender:
         """A fresh lookup by broker id. A routine one unless the caller says `priority`: the protective, kill and
         exit paths do, for their stops and sells (it may then take any free protective call but the send reserve,
         broker/budget.py). An entry's lookups, its cancel's confirmation included, are routine."""
-        o = self.b.get(broker_id, priority=priority)
+        o = self.outage.timed(lambda: self.b.get(broker_id, priority=priority))
         if o is not None and statuses.is_terminal(o.status):
             self._done[o.id] = o
             self._open.pop(o.id, None)
@@ -257,9 +288,9 @@ class Sender:
             self.ob.cancel_requested(self.ob.legs[cid])
         try:
             if protective:
-                self.b.cancel(broker_id)
+                self.outage.timed(lambda: self.b.cancel(broker_id))
             else:
-                self.b.cancel(broker_id, protective=False)
+                self.outage.timed(lambda: self.b.cancel(broker_id, protective=False))
         except BrokerRejected:
             return False  # answered and not taken (a 429 included): no cancel of ours is on its way
         except TransportError:
@@ -271,9 +302,11 @@ class Sender:
     def _may_cancel(self, broker_id: str) -> bool:
         """P-BUD, the last guard: the stop of an active trade, whose cancel was not asked before, is cancelled only
         while its trade holds the cancel itself, the read that learns it landed and the stop rested again
-        (RESIZE_CALLS), whoever asks. Any other order, and a broker without a budget: yes."""
+        (RESIZE_CALLS), whoever asks. DB-3: with the lease store lost, no trade's stop once it is late. Any other order, and a broker without a budget: yes."""
         budget = getattr(self.b, "budget", None)
         owner = self.stop_owner(broker_id)
+        if owner is not None and self.outage.late(CANCEL_CALLS):
+            return False  # DB-3: no time left to rest it again before the lease's window ends, whoever asks
         if budget is None or owner is None or broker_id in self.cancel_asked:
             return True
         return int(budget.held(owner)) >= RESIZE_CALLS

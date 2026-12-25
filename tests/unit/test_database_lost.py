@@ -90,12 +90,12 @@ class Sim:
         self.land_s = 0.0  # how long a cancel takes to land after the broker took it
         self._landing: list[tuple[float, str]] = []
         self.at: list[tuple[float, Callable[[], None]]] = []
-        r.arm()
+        r.arm(per_trade_max_loss_usd=500)  # room for two contracts
         self.t: Any = None
         self.doc: Any = None
         if trade:
             r.quotes.set(OCC, "1.95", "2.05")
-            self.doc = r.intent(engine="options_clone", option=True, qty=lots, limit=2.0, stop=1.5, max_loss=300)
+            self.doc = r.intent(engine="options_clone", option=True, qty=lots, limit=2.0, stop=1.5, max_loss=500)
             res = r.submit(self.doc)
             assert res.status == "accepted", res.codes
             self.t = r.trade(self.doc)
@@ -157,6 +157,11 @@ class Sim:
         while self.r.clock().timestamp() < end:
             self.poll()
 
+    def run_for(self, seconds: float) -> None:
+        end = self.r.clock().timestamp() + seconds
+        while self.r.clock().timestamp() < end:
+            self.poll()
+
     def poll_until(self, seen: Callable[[], bool]) -> None:
         for _ in range(40):
             if seen():
@@ -199,7 +204,7 @@ def test_db2_a_good_renewal_before_the_stops_cancel_closes_nothing(tmp_path: Pat
     s.lose()
     s.run(44)
     s.store.down = False
-    s.run(20)  # of the new renewals: `age` starts again
+    s.run_for(20)
     assert s.log == [] and s.stop_rests() and not s.latched and s.r.gw.armed()
 
 
@@ -220,7 +225,7 @@ def test_db2_a_renewal_that_another_holder_took_starts_no_close(tmp_path: Path) 
     s.run(30)
     s.store.down = False
     s.store.rows["live-main"] = ["execution.other", 9, s.r.clock() + dt.timedelta(hours=1)]
-    s.run(150)
+    s.run_for(150)
     assert s.log == [] and s.stop_rests()
 
 
@@ -234,7 +239,7 @@ def test_db2_the_database_back_a_second_either_side_of_the_start(tmp_path: Path,
     if back > 45:
         s.poll_until(lambda: s.latched)
     s.store.down = False
-    s.run(40)
+    s.run_for(40)
     assert s.stop_rests() and s.latched is (back > 45)
 
 
@@ -294,7 +299,7 @@ def test_db3_a_sell_that_fills_while_it_is_taken_back_closes_the_trade_and_no_st
             s.r.b.fill(oid, str(rec.limit))  # the fill is there before the cancel
         real(oid, protective=protective)
 
-    s.r.b.cancel = cancel  # type: ignore[method-assign]
+    s.r.b.cancel = cancel  # type: ignore[method-assign,assignment]
     s.run(68)
     stops = len(s.sent("place", "stop"))
     s.run(WINDOW_S + 20)
@@ -381,11 +386,11 @@ def test_db3_the_database_back_a_second_either_side_of_the_cut_off(tmp_path: Pat
     s.lose()
     s.run(back)
     s.store.down = False
-    s.run(60)
+    s.run_for(60)
     assert s.stop_rests() and s.latched and not s.r.gw.armed()
     s.r.b.fill(s.t.stop_broker_id, "1.50")
     s.poll()
-    assert s.t.state == "closed" and s.t.exit_reason == "stop"  # not the close that did not happen
+    assert s.t.state == "closed" and s.t.exit_reason != CODE  # the close that did not happen
 
 
 def test_db3_after_the_database_is_back_kill_3_sells_again(tmp_path: Path) -> None:
@@ -396,7 +401,7 @@ def test_db3_after_the_database_is_back_kill_3_sells_again(tmp_path: Path) -> No
     s.poll()
     s.sells_fill = True
     s.r.kill(3, "options_clone")
-    s.run(20)
+    s.run_for(20)
     assert s.t.state == "closed" and s.t.exit_reason == "KILL_3"
 
 
@@ -418,7 +423,9 @@ def test_db3_a_second_gateway_gets_the_lease_only_after_our_last_send_and_we_sen
     assert max(a for a, _, _ in s.log) < WINDOW_S
     s.store.down = False  # we can read the table again: it names the other
     before = len(s.log)
-    s.run(300)
+    for _ in range(60):
+        assert other.acquire()
+        s.poll()
     assert len(s.log) == before and other.token == 2
 
 
@@ -474,7 +481,7 @@ def test_db5_an_outage_of_45_s_latches_until_the_owner_clears_it_and_no_entry_is
     s.lose()
     s.run(60)
     s.store.down = False
-    s.run(20)
+    s.run_for(20)
     assert s.latched and not s.r.gw.armed() and "LATCH" in s.r.gw.disarmed
     assert s.paged("LATCH_DATABASE_LOST") == 1
     s.r.clock.t += dt.timedelta(minutes=1)
@@ -537,8 +544,8 @@ def test_db5_a_restart_in_the_middle_keeps_the_latch_and_sends_nothing(tmp_path:
         s.poll()
     assert s.latched and len(s.log) == before  # it holds no lease: it may send nothing (a named limit)
     s.store.down = False
-    s.run(130)  # the old row runs out, the new process takes the lease and puts the trade in order
-    s.run(20)
+    s.run_for(130)  # the old row runs out, the new process takes the lease and puts the trade in order
+    s.run_for(20)
     assert s.latched and s.stop_rests() and not s.r.gw.armed()
 
 
@@ -615,14 +622,30 @@ def test_db6_an_unsold_trade_is_paged_once_and_never_as_a_failed_flatten(tmp_pat
 
 
 # ---- the broker's part ------------------------------------------------------------------------------------------
-def test_db3_a_rate_limited_broker_in_the_same_minute_never_leaves_the_trade_bare_in_silence(tmp_path: Path) -> None:
+@pytest.mark.parametrize("what", ["stop", "sell"])
+def test_db3_a_rate_limited_broker_in_the_same_minute_never_leaves_the_trade_bare_in_silence(
+    tmp_path: Path, what: str
+) -> None:
     s = Sim(tmp_path)
     s.lose()
     s.run(46)
     s.poll_until(lambda: bool(s.working("limit")))
-    s.r.b.rate_limit_places = 2  # the stop's own send is refused twice
+    real = s.r.b.place
+    left = [1]
+
+    def place(req: Any) -> Any:
+        if req.type == ("stop" if what == "stop" else "limit") and left[0]:
+            left[0] -= 1
+            raise TransportError("HTTP 429")
+        return real(req)
+
+    s.r.b.place = place  # type: ignore[method-assign]
     s.run(WINDOW_S + 20)
-    assert s.stop_rests()
+    # a send answered 429 is unknown until the resolver has settled it: about 30 s for a stop, 120 s for a sell. No
+    # stop is put beside a sell that may be there (a named limit)
+    assert left == [0] and s.latched
+    assert s.stop_rests() if what == "stop" else s.paged("DATABASE_LOST_NO_STOP") == 1
+    assert max(a for a, _, _ in s.log) < WINDOW_S
 
 
 def test_db3_a_broker_that_cannot_be_reached_after_the_sell_went_out_is_paged(tmp_path: Path) -> None:

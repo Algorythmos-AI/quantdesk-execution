@@ -75,6 +75,7 @@ from quantdesk_execution.reconcile import deliveries, eod
 from quantdesk_execution.reconcile.expiry import expiring_today
 from quantdesk_execution.reconcile.poll import BLOCKING, reconcile
 from quantdesk_execution.risk import guard
+from quantdesk_execution.risk.database_lost import DatabaseLost
 from quantdesk_execution.risk.latches import Latches, durable_write
 from quantdesk_execution.risk.limits import Limits
 from quantdesk_execution.types import Account, AssetClass, BrokerClock, BrokerOrder, OrderRequest, Position, StopLoss
@@ -339,6 +340,7 @@ class Gateway:
         self.lim: Limits = limits or Limits()
         self.hb = heartbeats or Heartbeats(self.lim.heartbeat_max_s)
         self.kill = KillController(kill_root, oms, page, self.hb, engines)
+        self.database_lost = DatabaseLost(self)  # risk/database_lost.py: DB-2 to DB-6, called three times a poll
         self.skew = skew or SkewMonitor()
         self.contracts_ok = contracts_ok or _contracts_ok
         self.lock = threading.RLock()
@@ -926,6 +928,8 @@ class Gateway:
             own.append("JOURNAL_FAILURE")
         if not self.lease.acquire():
             own.append("LEASE_NOT_HELD")
+        if self.database_lost.owed:  # DB-5: tripped, and not on disk yet
+            own.append("LATCHED")
         if not self.reconcile_clean:
             own.append("RECONCILE_UNCLEAN")
         if any(c not in self.pager_channels for c in PAGER_CHANNELS):  # R1: this process's own pager lacks one
@@ -1301,6 +1305,8 @@ class Gateway:
             return call()
         finally:
             self._view_reads.append((read, self.monotonic() - start))
+            self.database_lost.took(self.monotonic() - start)
+            self.database_lost.put_back()  # DB-3: a slow view never stands in front of a sell to be taken back
 
     def _account_gate(self) -> None:
         """QD-DEC-0005: until this process has read the broker's account and the owner's policy found it to be its
@@ -1426,6 +1432,7 @@ class Gateway:
                 self._apply_update(self._stream_q.popleft())
             self._new_day()
             lease_ok = self.lease.acquire()
+            self.database_lost.renewed()
             # P-CAL: with no calendar held the fetch comes first (nothing below can be timed without one, and the
             # arming needs it); a held calendar's daily fetch and its retries wait until the protective work of
             # this poll is done, so a slow calendar answer never stands in front of a stop, a kill or a flatten
@@ -1465,6 +1472,7 @@ class Gateway:
                 self._expiry_rules()
             else:
                 self._condition("BROKER_VIEW_STALE")
+            self.database_lost.poll()
             self.oms.stop_rate_limited &= {t.trade_id for t in self.oms.active()}
             if self.oms.stop_rate_limited:
                 # one page while the last send of any open trade's stop was refused for the rate limit, whatever
