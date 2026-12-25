@@ -129,6 +129,11 @@ class Leg:
         return self.state in TERMINAL
 
 
+def leg_seq(cid: str) -> int:
+    """The number of a leg among its trade's of its kind, from its own client order id (`<trade>-<kind><n>`)."""
+    return int(cid.rsplit("-", 1)[1][1:])
+
+
 def _cid_parts(cid: str) -> tuple[str, str]:
     m = CLIENT_ORDER_ID_RE.fullmatch(cid)
     if m is None:
@@ -236,6 +241,18 @@ class Outbox:
                 raise
         return leg
 
+    def adopt(self, kind: str, intent_id: str, engine: str, req: OrderRequest, o: BrokerOrder) -> Leg:
+        """FF-1: a leg this gateway sent and no record has, from the broker's own order. It is journalled as any other
+        (a journal that still takes nothing does not stop it), it was sent when the broker took it, and the time
+        between that and now is no answer time of the broker's. A leg of ours that was refused gives its id up to it:
+        the broker had this order under that id, and refused ours for it."""
+        if (old := self.legs.get(req.client_order_id)) is not None and old.state is S.REFUSED:
+            del self.legs[old.cid]
+        leg = self.sent(kind, intent_id, engine, req, must_journal=False)
+        leg.sent_at, leg.ack_unmeasured = o.submitted_at or leg.sent_at, True
+        self.evidence(leg.cid, o, "ORDER_LIST")
+        return leg
+
     def unknown(self, leg: Leg) -> None:
         leg.state = step(leg.state, S.UNKNOWN)
         leg.broker_refused = leg.reason in REFUSED_BY_BROKER
@@ -313,7 +330,10 @@ class Outbox:
         return [x for x in self.legs.values() if x.unresolved]
 
     def next_seq(self, intent_id: str, kind: str) -> int:
-        return sum(1 for x in self.legs.values() if x.intent_id == intent_id and x.kind == kind)
+        """The number after the highest one used, never a count: a leg given back by the broker (`adopt`) can be the
+        second of its kind with the first known to nobody, and an id is never used twice."""
+        used = [x.cid for x in self.legs.values() if x.intent_id == intent_id and x.kind == kind]
+        return max((leg_seq(c) for c in used), default=-1) + 1
 
     # ---- restart ---------------------------------------------------------------------------------------------
     def replay(self, records: Iterable[dict[str, Any]]) -> None:

@@ -4683,10 +4683,10 @@ BREAKS += [
         "Mutation",
         f"{MT_OUTBOX_STORE}::test_for_intent_and_next_seq_count_only_the_intents_own_legs",
         "outbox/store.py",
-        "`return sum(1 for x in self.legs.values() if x.intent_id == intent_id and x.kind == kind)` -> `return sum(2...`",
+        "`default=-1) + 1` -> `default=-1) + 2`",
         (
-            "        return sum(1 for x in self.legs.values() if x.intent_id == intent_id and x.kind == kind)\n",
-            "        return sum(2 for x in self.legs.values() if x.intent_id == intent_id and x.kind == kind)\n",
+            "        return max((leg_seq(c) for c in used), default=-1) + 1\n",
+            "        return max((leg_seq(c) for c in used), default=-1) + 2\n",
         ),
     ),
     b(
@@ -6822,7 +6822,7 @@ BREAKS += [
         "gateway.py",
         "a good read of the broker clock is not kept as one",
         (
-            "                self._clock_failed, self._clock_good_at = False, self.monotonic()",
+            "                self._clock_failed, self._clock_good_at = False, self._clock_at + took",
             "                self._clock_failed, self._clock_good_at = False, self._clock_good_at",
         ),
     ),
@@ -6868,7 +6868,7 @@ BREAKS += [
             "self._clock_good_at is not None and self.now().timestamp() - self._clock_good_at <= CLOCK_STALE_S",
         ),
         (
-            "                self._clock_failed, self._clock_good_at = False, self.monotonic()",
+            "                self._clock_failed, self._clock_good_at = False, self._clock_at + took",
             "                self._clock_failed, self._clock_good_at = False, self.now().timestamp()",
         ),
     ),
@@ -11985,9 +11985,12 @@ BREAKS += [
     b(
         "T1",
         f"{TX}::test_t1_a_held_record_that_cannot_be_saved_never_stops_the_exit",
-        "gateway.py",
-        "a record that could not be saved stays on the trade and stops its later saves",
-        ("                del t.held_exits[intent_id]\n", "                pass\n"),
+        "oms/manager.py",
+        "only a trade's first failed save is passed over: the record that could not be saved stops its later saves",
+        (
+            "            if strict:\n                raise\n",
+            "            if strict or not first:\n                raise\n",
+        ),
     ),
     b(
         "T1",
@@ -13534,6 +13537,1042 @@ BREAKS += [
         "open_orders_that_fail_twice_leave_a_refused_entry_open_before_the_fills",
         "the fills are read before the open orders decide",
         ("    orders, working = ", EOD_FILLS_READ + "    orders, working = "),
+    ),
+]
+
+
+# The guards of the overnight-run tests (F4, F8, the clock sample, F9). Their red tests wait for the fixes and are
+# not here: an entry must go green.
+XF = "unit/test_exits_under_faults.py"
+LA = "unit/test_loss_latch_unarmed.py"
+CK = "unit/test_clock_sample.py"
+FS = "unit/test_flatten_stop_between_tries.py"
+CKS = "unit/test_clock_sample_span.py"
+# the clock fix: the stamp is compared with the moment nearest to it between the host's two times (`_host_time_at`)
+_SAMPLE = "self.skew.observe(clock.timestamp, _host_time_at(clock.timestamp, asked, answered))"
+_NEAREST = "        return min(max(stamp, asked), answered)  # `answered` whenever it is before `asked`\n"
+LD = "unit/test_loss_latch_day_arming.py"
+XU = "unit/test_exit_saves_unwritten.py"
+# the F4 fix (`OMS.save`): a trade file the disk refuses is kept in memory, paged, and written again later
+_RAISES = "            if strict:\n                raise\n"
+_ALWAYS_RAISES = (_RAISES, "            raise\n")
+_FIRST_ONLY = (_RAISES, "            if strict or not first:\n                raise\n")
+_NOT_PAGED = (
+    "            if first:\n                self.page(TRADE_FILE_UNWRITABLE)\n",
+    "            if False:\n                self.page(TRADE_FILE_UNWRITABLE)\n",
+)
+_SELL_NOT_GIVEN_BACK = (
+    "                    t.exit_cids.append(leg.cid)\n                    t.exit_sent_at",
+    "                    t.exit_sent_at",
+)
+# the F8 fix: with no arming held, the loss latches are judged by the day's journalled arming (`_day_arming`)
+_DAY_ARMING = "            arm = self._day_arming()\n"
+_HELD_ONLY = (
+    "        if raw is None or not any(t.held > 0 for t in self.oms.active()):\n",
+    "        if raw is None:\n",
+)
+_TODAY_ONLY = (
+    "        return rec if rec.issued_at.astimezone(ET).date() == self.ny_date() else None\n",
+    "        return rec\n",
+)
+_FROM_THE_SOURCE = (
+    "        raw = self._journal_arm\n        if raw is None or not any(t.held > 0 for t in self.oms.active()):\n",
+    "        raw = self._journal_arm and canonical_json(dict(self.arm_source() or {}))\n"
+    "        if raw is None or not any(t.held > 0 for t in self.oms.active()):\n",
+)
+
+
+BREAKS += [
+    b(
+        "F4",
+        f"{XF}::test_guard_f4_on_a_healthy_disk_each_scenario_does_what_it_says_and_meets_the_oracle",
+        "oms/manager.py",
+        "the stop does not go back after an exit's sell timed out",
+        (
+            '        t.state = "open"\n        self.save(t)\n        self.protect(t, positions, open_orders)\n',
+            '        t.state = "open"\n        self.save(t)\n',
+        ),
+    ),
+    b(
+        "F4",
+        f"{XF}::test_guard_f4_the_fault_is_a_full_disk_s_error_out_of_the_real_save",
+        "oms/trades.py",
+        "the trade file is not synced, so a full disk is not met",
+        ("            fh.flush()\n            os.fsync(fh.fileno())\n", "            fh.flush()\n"),
+        (
+            "        try:\n            os.fsync(fd)\n        finally:",
+            "        try:\n            pass\n        finally:",
+        ),
+    ),
+    b(
+        "F8",
+        f"{LA}::test_guard_f8_a_day_loss_just_inside_the_limit_trips_nothing",
+        "gateway.py",
+        "the day limit judged is tighter than the arming's",
+        ("per_day=arm.per_day_max_loss_usd,", "per_day=arm.per_day_max_loss_usd - 1,"),
+    ),
+    b(
+        "F8",
+        f"{LA}::test_guard_f8_with_no_position_open_a_loss_trips_nothing_once_the_arming_is_lost",
+        "gateway.py",
+        "unarmed, the journal's arming is judged with no position open",
+        _HELD_ONLY,
+    ),
+    b(
+        "F8",
+        f"{LA}::test_guard_f8_with_no_arm_record_for_the_day_nothing_is_judged",
+        "gateway.py",
+        "unarmed, an arming of another day is judged",
+        _TODAY_ONLY,
+    ),
+    b(
+        "F8",
+        f"{LA}::test_guard_f8_armed_the_day_loss_latches_at_the_journalled_limit_and_not_a_cent_inside",
+        "gateway.py",
+        "a latch in force does not disarm",
+        ("        if active:\n            self._disarm_for_latch(active)", "        if False:\n            pass"),
+    ),
+    b(
+        "F4",
+        f"{XF}::test_f4_one_failed_save_never_stops_the_exit_or_leaves_the_lots_bare",
+        "oms/manager.py",
+        "a trade save the disk refuses is raised into the exit, as before the fix",
+        _ALWAYS_RAISES,
+    ),
+    b(
+        "F4",
+        f"{XF}::test_f4_one_failed_save_never_stops_the_exit_or_leaves_the_lots_bare",
+        "oms/manager.py",
+        "the failed save is not paged",
+        _NOT_PAGED,
+    ),
+    b(
+        "F4",
+        f"{XF}::test_f4_a_disk_full_for_the_whole_exit_never_stops_it_or_leaves_the_lots_bare",
+        "oms/manager.py",
+        "only the first failed save is passed over; the next one raises",
+        _FIRST_ONLY,
+    ),
+    b(
+        "F4",
+        f"{XU}::test_f4_a_trade_file_that_cannot_be_written_is_paged_once_and_written_at_the_first_poll_with_room",
+        "gateway.py",
+        "no poll writes an unsaved trade's file again",
+        ("        self.oms.save_again()\n", "        pass\n"),
+    ),
+    b(
+        "F4",
+        f"{XU}::test_f4_a_later_episode_is_paged_again",
+        "oms/manager.py",
+        "a trade whose file was written again is still counted unsaved",
+        ("        self._unsaved.discard(t.trade_id)\n", "        pass\n"),
+    ),
+    b(
+        "F4",
+        f"{XU}::test_f4_an_error_that_is_not_the_disk_s_is_raised_as_before",
+        "oms/manager.py",
+        "every error of a save is passed over, not only the disk's",
+        (
+            "        except OSError:\n            first = not self._unsaved\n",
+            "        except Exception:\n            first = not self._unsaved\n",
+        ),
+    ),
+    b(
+        "F4",
+        f"{XU}::test_f4_no_entry_is_sent_while_its_trade_file_cannot_be_written",
+        "oms/manager.py",
+        "an entry is sent although its trade file could not be written",
+        (
+            "        self.trades[t.trade_id] = t\n        self.save(t, strict=True)\n",
+            "        self.trades[t.trade_id] = t\n        self.save(t)\n",
+        ),
+    ),
+    b(
+        "F4",
+        f"{XU}::test_f4_a_slippage_count_that_cannot_be_saved_is_still_a_latch_fault",
+        "gateway.py",
+        "a slippage count that could not be saved is passed over: no latch fault, no disarm",
+        ("            self.oms.save(t, strict=True)\n", "            self.oms.save(t)\n"),
+    ),
+    b(
+        "F4",
+        f"{XU}::test_f4_a_trade_kept_only_in_memory_is_managed_from_memory_until_it_is_flat",
+        "oms/manager.py",
+        "every failed save is paged, not the first of the episode",
+        (
+            "            if first:\n                self.page(TRADE_FILE_UNWRITABLE)\n",
+            "            if True:\n                self.page(TRADE_FILE_UNWRITABLE)\n",
+        ),
+    ),
+    b(
+        "F4",
+        f"{XU}::test_f4_a_trade_kept_only_in_memory_is_managed_from_memory_until_it_is_flat",
+        "oms/manager.py",
+        "only the first failed save is passed over; the next one raises",
+        _FIRST_ONLY,
+    ),
+    b(
+        "F4",
+        f"{XU}::test_f4_a_restart_after_a_sell_that_filled_unsaved_sends_no_second_sell",
+        "oms/manager.py",
+        "a restart does not give a sell the trade's file does not name back to its trade",
+        _SELL_NOT_GIVEN_BACK,
+    ),
+    b(
+        "F4",
+        f"{XU}::test_f4_a_restart_with_the_unsaved_sell_filled_meanwhile_sends_no_second_sell",
+        "oms/manager.py",
+        "a restart does not give a sell the trade's file does not name back to its trade",
+        _SELL_NOT_GIVEN_BACK,
+    ),
+    b(
+        "F4",
+        f"{XU}::test_f4_a_restart_with_the_unsaved_sell_still_working_keeps_it_the_trade_s_one_sell",
+        "oms/manager.py",
+        "a restart does not give a sell the trade's file does not name back to its trade",
+        _SELL_NOT_GIVEN_BACK,
+    ),
+    b(
+        "F4",
+        f"{XU}::test_f4_a_stop_that_went_back_unsaved_is_the_trade_s_one_stop_after_a_restart",
+        "oms/manager.py",
+        "a restart does not take the stop the trade's file does not name for the trade's stop",
+        (
+            '                        t.stop_cid, t.stop_broker_id, t.stop_is_leg = leg.cid, leg.broker_id or "", False\n',
+            "                        pass\n",
+        ),
+    ),
+    b(
+        "F4",
+        f"{XU}::test_f4_a_restart_after_a_disk_that_took_neither_the_file_nor_the_journal_sends_no_second_sell",
+        "oms/manager.py",
+        "the broker's order list is never read at a start",
+        ("        if not self.unread:\n            return True\n", "        return True\n"),
+    ),
+    b(
+        "F8",
+        f"{LA}::test_f8_a_day_loss_at_the_journalled_limit_latches_after_a_restart_that_lost_the_arming",
+        "gateway.py",
+        "with no arming held the loss latches are not judged",
+        (_DAY_ARMING, "            arm = None\n"),
+    ),
+    b(
+        "F8",
+        f"{LD}::test_f8_an_arming_the_owner_withdrew_with_a_position_open_leaves_its_day_limit_judged",
+        "gateway.py",
+        "with no arming held the loss latches are not judged",
+        (_DAY_ARMING, "            arm = None\n"),
+    ),
+    b(
+        "F8",
+        f"{LD}::test_f8_an_arming_that_ran_out_with_a_position_open_leaves_its_day_limit_judged",
+        "gateway.py",
+        "with no arming held the loss latches are not judged",
+        (_DAY_ARMING, "            arm = None\n"),
+    ),
+    b(
+        "F8",
+        f"{LD}::test_f8_the_limit_judged_is_the_journalled_arming_s_not_a_wider_one_the_source_serves_now",
+        "gateway.py",
+        "the limits are those of the record the arm source serves now, accepted or not",
+        _FROM_THE_SOURCE,
+    ),
+    b(
+        "F8",
+        f"{LD}::test_f8_the_limit_judged_is_the_journalled_arming_s_not_a_tighter_one_the_source_serves_now",
+        "gateway.py",
+        "the limits are those of the record the arm source serves now, accepted or not",
+        _FROM_THE_SOURCE,
+    ),
+    b(
+        "F8",
+        f"{LD}::test_f8_a_journalled_arming_that_no_longer_reads_gives_no_limit_and_none_is_made_up",
+        "gateway.py",
+        "a journalled arming that does not read stops the poll instead of giving no limit",
+        (
+            "        except (ArmingError, ValueError):\n            return None\n        return rec if",
+            "        except ArithmeticError:\n            return None\n        return rec if",
+        ),
+    ),
+    b(
+        "F8",
+        f"{LD}::test_f8_a_position_that_is_no_trade_of_ours_is_not_judged_once_the_arming_is_lost",
+        "gateway.py",
+        "lots that are no trade of ours are judged by an arming nobody holds",
+        (
+            "        if raw is None or not any(t.held > 0 for t in self.oms.active()):\n",
+            "        if raw is None or not self._holding():\n",
+        ),
+    ),
+    b(
+        "F8",
+        f"{LD}::test_f8_a_latch_disarm_that_is_journalled_is_not_written_paged_or_reported_again_by_a_restart",
+        "gateway.py",
+        "with no arming held, the LATCH disarm already recorded for the arming is made again",
+        (
+            "        if self.arming is None:\n            self._recall_latch_disarm()\n",
+            "        if False:\n            self._recall_latch_disarm()\n",
+        ),
+    ),
+    b(
+        "F8",
+        f"{LD}::test_f8_a_latch_disarm_made_with_no_arming_held_is_not_made_again_by_a_restart",
+        "gateway.py",
+        "with no arming held, the LATCH disarm already recorded for the arming is made again",
+        (
+            "        if self.arming is None:\n            self._recall_latch_disarm()\n",
+            "        if False:\n            self._recall_latch_disarm()\n",
+        ),
+    ),
+    b(
+        "F8",
+        f"{LD}::test_f8_a_latch_fault_marked_before_a_restart_is_still_a_fault_after_it",
+        "gateway.py",
+        "the recorded LATCH disarm is taken back without its fault mark",
+        (
+            "        self.disarmed[code] = at\n        self.latch_fault = self._saved_latch_fault(raw)\n",
+            "        self.disarmed[code] = at\n",
+        ),
+    ),
+    b(
+        "CLOCK",
+        f"{CK}::test_guard_a_late_clock_answer_that_does_not_disarm_today_does_not_disarm",
+        "gateway.py",
+        "the stamp is compared with the host's time before the request alone",
+        (_SAMPLE, "self.skew.observe(clock.timestamp, asked)"),
+    ),
+    b(
+        "CLOCK",
+        f"{CK}::test_guard_a_true_skew_over_two_seconds_disarms_at_a_prompt_read",
+        "gateway.py",
+        "the first sample over the bound is let go",
+        (
+            "            except ClockError:\n                self.disarm(DisarmReason.CLOCK_SKEW)",
+            "            except ClockError:\n                if getattr(self, '_skew_seen', False):\n"
+            "                    self.disarm(DisarmReason.CLOCK_SKEW)\n                self._skew_seen = True",
+        ),
+    ),
+    b(
+        "CLOCK",
+        f"{CK}::test_guard_a_true_skew_of_two_seconds_or_less_does_not_disarm",
+        "gateway.py",
+        "the sample is 1.5 s more than the skew",
+        (_SAMPLE, _SAMPLE[:-1] + " + dt.timedelta(seconds=1.5))"),
+    ),
+    b(
+        "CLOCK",
+        f"{CK}::test_guard_a_late_answer_does_not_hide_a_true_skew_past_the_next_prompt_read",
+        "gateway.py",
+        "a skew over the bound does not disarm",
+        (
+            "            except ClockError:\n                self.disarm(DisarmReason.CLOCK_SKEW)",
+            "            except ClockError:\n                pass",
+        ),
+    ),
+    b(
+        "CLOCK",
+        f"{CK}::test_guard_the_skew_bound_is_two_seconds_and_cannot_be_set_wider",
+        "gateway.py",
+        "the bound is widened after the monitor is made",
+        (
+            "        self.skew = skew or SkewMonitor()\n",
+            "        self.skew = skew or SkewMonitor()\n        self.skew.max_s = 12.0\n",
+        ),
+    ),
+    b(
+        "CLOCK",
+        f"{CK}::test_a_clock_answer_seconds_late_with_no_true_skew_does_not_disarm_or_write_a_disarm_row",
+        "gateway.py",
+        "the stamp is compared with the host's time after the answer alone, so the answer's delay counts as skew",
+        (_SAMPLE, "self.skew.observe(clock.timestamp, answered)"),
+    ),
+    b(
+        "CLOCK",
+        f"{CKS}::test_clock_sample_counts_for_the_least_difference_it_proves",
+        "gateway.py",
+        "the stamp is compared with the middle of the read, not with the moment nearest to it",
+        (_NEAREST, "        return asked + (answered - asked) / 2\n"),
+    ),
+    b(
+        "CLOCK",
+        f"{CKS}::test_clock_sample_with_no_span_is_judged_against_the_time_after_the_answer_as_before",
+        "gateway.py",
+        "a wall clock set back during the read is judged against the time before the request",
+        (_NEAREST, "        return max(min(stamp, answered), asked)\n"),
+    ),
+    b(
+        "CLOCK",
+        f"{CKS}::test_clock_answer_that_is_late_hides_no_more_of_a_true_skew_than_the_time_it_took",
+        "gateway.py",
+        "a late answer hides twice the time it took",
+        (_NEAREST, "        return min(max(stamp, asked - (answered - asked)), answered)\n"),
+    ),
+    b(
+        "F9",
+        f"{FS}::test_guard_f9_a_flatten_sell_that_does_not_fill_is_cancelled_and_the_stop_rests_again_before_the_next_try",
+        "oms/manager.py",
+        "the stop does not go back between flatten tries",
+        (
+            '        t.state = "open"\n        self.save(t)\n        self.protect(t, positions, open_orders)\n',
+            '        t.state = "open"\n        self.save(t)\n',
+        ),
+        (
+            '            if t.state in ("open", "exiting"):\n                self.protect(t, positions, open_orders)\n'
+            "            self._move_remembered",
+            '            if t.state in ("open", "exiting") and not t.flatten_attempts:\n'
+            "                self.protect(t, positions, open_orders)\n            self._move_remembered",
+        ),
+    ),
+    b(
+        "F9",
+        f"{FS}::test_guard_f9_the_longest_time_without_a_stop_is_the_sell_s_ten_seconds_plus_the_wait_for_a_poll",
+        "oms/manager.py",
+        "a sell has 30 s before it is cancelled",
+        ("sell_timeout_s: float = 10.0", "sell_timeout_s: float = 30.0"),
+    ),
+    b(
+        "F9",
+        f"{FS}::test_guard_f9_while_the_sell_s_cancel_is_unconfirmed_no_stop_is_sent",
+        "oms/manager.py",
+        "a stop is sent while the sell's cancel is unconfirmed",
+        (
+            '                        self.note(t, "EXIT_CANCEL_UNCONFIRMED")\n',
+            '                        self.note(t, "EXIT_CANCEL_UNCONFIRMED")\n'
+            '                        req = stop_request(self._cid(t, "protect"), t.symbol, t.held, t.asset_class,'
+            " t.stop_price, t.stop_limit)\n"
+            '                        self.s.send("protect", t.trade_id, t.engine, req, entry=False)\n',
+        ),
+    ),
+    b(
+        "F9",
+        f"{FS}::test_guard_f9_while_the_sell_s_outcome_is_unknown_no_stop_is_sent",
+        "oms/manager.py",
+        "a stop is sent under a sell that is working or unknown",
+        (
+            "        if self._working_sell(t) is not None:\n            return\n        if not t.stop_cid and not",
+            "        if not t.stop_cid and not",
+        ),
+    ),
+]
+
+
+# the second round on these fixes: orders found again at the broker (FF-1, FF-6), the stop's level after a restart (FF-5),
+# the day's flows and whose lots are judged (FF-2, FF-3), late clock answers (FF-4), and edits a review found unnoticed
+GB = "unit/test_orders_given_back.py"
+SL = "unit/test_stop_level_after_restart.py"
+FR = "unit/test_flows_after_restart.py"
+CKR = "unit/test_clock_round_trip.py"
+SP = "unit/test_saves_and_arming_pins.py"
+
+BREAKS += [
+    b(
+        "FF-1",
+        f"{GB}::test_ff1_a_sell_the_disk_never_took_that_filled_is_not_sold_again_from_other_lots",
+        "oms/manager.py",
+        "the broker's order list is never read at a start",
+        (
+            "        if not self.unread:\n            return True\n",
+            "        return True\n",
+        ),
+    ),
+    b(
+        "FF-1",
+        f"{GB}::test_ff1_an_unfilled_sell_the_disk_never_took_is_followed_to_its_end_and_the_stop_rests_again",
+        "oms/manager.py",
+        "the broker's order list is never read at a start",
+        (
+            "        if not self.unread:\n            return True\n",
+            "        return True\n",
+        ),
+    ),
+    b(
+        "FF-1",
+        f"{GB}::test_ff1_a_stop_that_went_back_while_the_disk_was_full_is_the_trade_s_one_stop",
+        "oms/manager.py",
+        "the broker's order list is never read at a start",
+        (
+            "        if not self.unread:\n            return True\n",
+            "        return True\n",
+        ),
+    ),
+    b(
+        "FF-1",
+        f"{GB}::test_ff1_after_a_partial_exit_the_disk_never_took_kill_3_sells_the_rest_and_no_more",
+        "oms/manager.py",
+        "the broker's order list is never read at a start",
+        (
+            "        if not self.unread:\n            return True\n",
+            "        return True\n",
+        ),
+    ),
+    b(
+        "FF-1",
+        f"{GB}::test_ff1_an_option_s_lost_sell_is_found_the_same_way",
+        "oms/manager.py",
+        "the broker's order list is never read at a start",
+        (
+            "        if not self.unread:\n            return True\n",
+            "        return True\n",
+        ),
+    ),
+    b(
+        "FF-6",
+        f"{GB}::test_ff6_lots_whose_stop_went_back_while_the_disk_was_full_can_still_be_sold_once",
+        "oms/manager.py",
+        "the broker's order list is never read at a start",
+        (
+            "        if not self.unread:\n            return True\n",
+            "        return True\n",
+        ),
+    ),
+    b(
+        "FF-1",
+        f"{GB}::test_ff1_an_exit_asked_before_the_first_poll_finds_the_sell_first",
+        "oms/manager.py",
+        "the broker's order list is never read at a start",
+        ("        if not self.unread:\n            return True\n", "        return True\n"),
+    ),
+    b(
+        "FF-1",
+        f"{GB}::test_ff1_the_time_an_adopted_sell_has_worked_runs_from_when_the_broker_took_it",
+        "outbox/store.py",
+        "a sell found at the broker counts as sent now",
+        (
+            "leg.sent_at, leg.ack_unmeasured = o.submitted_at or leg.sent_at, True",
+            "leg.sent_at, leg.ack_unmeasured = leg.sent_at, True",
+        ),
+    ),
+    b(
+        "FF-1",
+        f"{GB}::test_ff1_an_exit_asked_before_the_first_poll_finds_the_sell_first",
+        "oms/manager.py",
+        "what a found sell filled is not booked before the next sell is sized",
+        (
+            "            for t in mine.values():\n                self._book_known(t)\n",
+            "",
+        ),
+    ),
+    b(
+        "FF-1",
+        f"{GB}::test_ff1_what_an_adopted_sell_filled_in_part_is_booked_and_only_the_rest_is_sold",
+        "oms/manager.py",
+        "the broker's order list is never read at a start",
+        ("        if not self.unread:\n            return True\n", "        return True\n"),
+    ),
+    b(
+        "FF-1",
+        f"{GB}::test_ff1_a_stop_sent_on_an_earlier_day_is_found_too",
+        "oms/manager.py",
+        "only today's orders are read",
+        (
+            "            day = min(dt.date.fromisoformat(t.date) for t in mine.values())\n",
+            "            day = self.now().astimezone(ET).date()\n",
+        ),
+    ),
+    b(
+        "FF-1",
+        f"{GB}::test_ff1_the_next_sell_never_takes_an_id_the_broker_has",
+        "outbox/store.py",
+        "the next leg's number is a count of the legs known",
+        (
+            "        return max((leg_seq(c) for c in used), default=-1) + 1\n",
+            "        return len(used)\n",
+        ),
+    ),
+    b(
+        "FF-1",
+        f"{GB}::test_ff1_an_order_that_is_not_the_trade_s_own_by_id_contract_and_side_is_never_booked[contract]",
+        "outbox/adopt.py",
+        "an order for another contract is taken for the trade's",
+        (
+            "contracts.get(trade_id) == o.symbol and",
+            "trade_id in contracts and",
+        ),
+    ),
+    b(
+        "FF-1",
+        f"{GB}::test_ff1_an_order_that_is_not_the_trade_s_own_by_id_contract_and_side_is_never_booked[side]",
+        "outbox/adopt.py",
+        "a buy is taken for the trade's sell",
+        (
+            ' and o.side == ("buy" if kind == "entry" else "sell"):',
+            ":",
+        ),
+    ),
+    b(
+        "FF-1",
+        f"{GB}::test_ff1_while_the_list_cannot_be_read_nothing_is_sold_or_cancelled_and_it_is_asked_again",
+        "oms/manager.py",
+        "a list that cannot be read is taken for an empty one",
+        (
+            "            except Exception:  # noqa: BLE001 — not read, or not understood: nothing is known, and it is asked again\n                return False\n",
+            "            except Exception:  # noqa: BLE001\n                lost = []\n",
+        ),
+    ),
+    b(
+        "FF-1",
+        f"{GB}::test_ff1_what_the_process_before_sent_while_it_still_held_the_lease_is_found_too",
+        "oms/manager.py",
+        "the list is read before this process may send",
+        (
+            "        self._list_asked = True\n        self.s.lease.assert_may_reduce()\n",
+            "        self._list_asked = True\n",
+        ),
+    ),
+    b(
+        "FF-1",
+        f"{GB}::test_ff1_kill_3_set_while_the_lease_is_awaited_goes_on_as_in_any_restart",
+        "oms/manager.py",
+        "the ladder stands still until the list is read",
+        (
+            "if self._list_unread(t) and (self._may_send() or self._working_sell(t) is not None):",
+            "if self._list_unread(t):",
+        ),
+    ),
+    b(
+        "FF-1",
+        f"{GB}::test_ff1_while_the_list_cannot_be_read_a_resting_stop_stays_as_it_is",
+        "oms/manager.py",
+        "nothing is held while the list has not been read",
+        (
+            "        return t.trade_id in self.unread\n",
+            "        return False\n",
+        ),
+    ),
+    b(
+        "FF-1",
+        f"{GB}::test_ff1_while_the_list_cannot_be_read_a_known_sell_is_neither_cancelled_nor_doubled",
+        "kill/controller.py",
+        "kill 2 cancels an exit while no stop may go back for it",
+        (
+            '            if leg.kind == "exit" and leg.intent_id in self.oms.unread:\n                continue',
+            "            if False:\n                continue",
+        ),
+    ),
+    b(
+        "FF-1",
+        f"{GB}::test_ff1_a_trade_opened_by_this_process_is_not_held_for_the_list",
+        "oms/manager.py",
+        "every open trade is held, not only the ones of the process before",
+        (
+            "        return t.trade_id in self.unread\n",
+            "        return bool(self.unread)\n",
+        ),
+    ),
+    b(
+        "FF-1",
+        f"{GB}::test_ff1_a_healthy_restart_reads_the_list_once_and_sends_nothing",
+        "oms/manager.py",
+        "the list is read again at every poll",
+        (
+            "        self.unread = set()\n        return True\n",
+            "        return True\n",
+        ),
+    ),
+    b(
+        "FF-1",
+        f"{GB}::test_ff1_a_start_with_no_trade_open_reads_no_list",
+        "oms/manager.py",
+        "the list is read with no trade open",
+        (
+            "        if not self.unread:\n            return True\n        self._list_asked",
+            "        if not self.unread:\n            self.s.b.orders_since(self.now())\n            return True\n        self._list_asked",
+        ),
+    ),
+    b(
+        "FF-1",
+        f"{GB}::test_ff1_what_was_found_is_in_the_journal_for_the_process_after",
+        "outbox/store.py",
+        "an order found at the broker is not journalled",
+        (
+            "        leg = self.sent(kind, intent_id, engine, req, must_journal=False)\n",
+            "        leg = self.legs[o.client_order_id] = Leg(o.client_order_id, intent_id, engine, kind, req, self.now())\n"
+            "        leg.state = step(leg.state, S.SENT)\n",
+        ),
+    ),
+    b(
+        "FF-1",
+        f"{GB}::test_ff1_an_order_found_while_the_journal_still_takes_nothing_is_the_trade_s_all_the_same",
+        "outbox/store.py",
+        "an order found is dropped when the journal cannot take it",
+        (
+            "leg = self.sent(kind, intent_id, engine, req, must_journal=False)\n        leg.sent_at",
+            "leg = self.sent(kind, intent_id, engine, req)\n        leg.sent_at",
+        ),
+    ),
+    b(
+        "FF-1",
+        f"{GB}::test_ff1_a_failed_lookup_that_pauses_the_order_list_holds_the_exits_until_the_list_answers",
+        "oms/manager.py",
+        "a list that cannot be read is taken for an empty one",
+        (
+            "            except Exception:  # noqa: BLE001 — not read, or not understood: nothing is known, and it is asked again\n                return False\n",
+            "            except Exception:  # noqa: BLE001\n                lost = []\n",
+        ),
+    ),
+    b(
+        "FF-5",
+        f"{SL}::test_ff5_a_move_under_the_raised_stop_is_refused_after_a_restart_from_an_older_file",
+        "oms/manager.py",
+        "the stop's level is the older file's",
+        (
+            "            self._raised(t)\n",
+            "",
+        ),
+    ),
+    b(
+        "FF-5",
+        f"{SL}::test_ff5_an_exit_that_does_not_fill_puts_the_stop_back_at_the_raised_level",
+        "oms/manager.py",
+        "the stop's level is the older file's",
+        (
+            "            self._raised(t)\n",
+            "",
+        ),
+    ),
+    b(
+        "FF-5",
+        f"{SL}::test_ff5_a_refused_raise_is_not_the_level_when_the_old_stop_could_not_go_back_either",
+        "oms/manager.py",
+        "a refused stop counts for the level",
+        (
+            'x.kind == "protect" and x.state not in (S.REFUSED, S.REJECTED)',
+            'x.kind == "protect"',
+        ),
+    ),
+    b(
+        "FF-5",
+        f"{SL}::test_ff5_the_newest_stop_says_the_level_and_not_the_highest_one",
+        "oms/manager.py",
+        "the level is the highest stop ever sent",
+        (
+            "newest = max(sent, key=lambda x: leg_seq(x.cid), default=None)",
+            "newest = max(sent, key=lambda x: x.request.stop_price or 0, default=None)",
+        ),
+    ),
+    b(
+        "FF-5",
+        f"{SL}::test_ff5_a_level_between_two_ticks_stays_as_it_was_asked",
+        "oms/manager.py",
+        "the order's tick replaces the level that was asked",
+        (
+            'if level is None or level <= to_tick(t.stop_price, t.asset_class, "up"):',
+            "if level is None or level <= t.stop_price:",
+        ),
+    ),
+    b(
+        "FF-5",
+        f"{SL}::test_ff5_a_remembered_raise_that_was_made_is_not_still_waiting_after_the_restart",
+        "oms/manager.py",
+        "a remembered raise that was made waits on",
+        (
+            "        if t.stop_deferred is not None and to_tick(",
+            "        if False and to_tick(",
+        ),
+    ),
+    b(
+        "FF-2",
+        f"{FR}::test_ff2_a_withdrawal_is_not_a_loss_after_a_restart",
+        "gateway.py",
+        "the day's flows are not read again after a restart",
+        (
+            "        if self._flows_day == day:\n            return True\n",
+            "        return True\n",
+        ),
+    ),
+    b(
+        "FF-2",
+        f"{FR}::test_ff2_a_deposit_hides_no_loss_after_a_restart",
+        "gateway.py",
+        "the day's flows are not read again after a restart",
+        (
+            "        if self._flows_day == day:\n            return True\n",
+            "        return True\n",
+        ),
+    ),
+    b(
+        "FF-2",
+        f"{FR}::test_ff2_a_restart_reads_the_flows_once",
+        "gateway.py",
+        "the day's flows are not read again after a restart",
+        (
+            "        if self._flows_day == day:\n            return True\n",
+            "        return True\n",
+        ),
+    ),
+    b(
+        "FF-2",
+        f"{FR}::test_ff2_an_arming_restored_with_nothing_held_has_the_flows_too",
+        "gateway.py",
+        "a restored arming is judged without the day's flows",
+        (
+            "            if not self._flows_known():  # FF-2",
+            "            if False:  # FF-2",
+        ),
+    ),
+    b(
+        "FF-2",
+        f"{FR}::test_ff2_a_deposit_hides_no_loss_after_a_restart[gone]",
+        "gateway.py",
+        "the journalled arming is judged without the day's flows",
+        (
+            "            if arm is None or not self._flows_known():",
+            "            if arm is None:",
+        ),
+    ),
+    b(
+        "FF-2",
+        f"{FR}::test_ff2_while_the_flows_cannot_be_read_nothing_is_judged_the_state_says_so_and_they_are_asked_again",
+        "gateway.py",
+        "flows that cannot be read count as none",
+        (
+            '        self._condition("CASH_FLOWS_UNREADABLE")\n        return False\n',
+            '        self._condition("CASH_FLOWS_UNREADABLE")\n        return True\n',
+        ),
+    ),
+    b(
+        "FF-2",
+        f"{FR}::test_ff2_while_the_flows_cannot_be_read_nothing_is_judged_the_state_says_so_and_they_are_asked_again",
+        "gateway.py",
+        "the state does not say that no limit is judged",
+        (
+            '*(("CASH_FLOWS_UNREADABLE",) if self._flows_unread else ()),',
+            "*(),",
+        ),
+    ),
+    b(
+        "FF-2",
+        f"{FR}::test_ff2_an_arming_waits_for_the_flows_and_is_then_restored",
+        "gateway.py",
+        "flows that could not be read are never asked for again",
+        (
+            "            self._flows_unread = False\n            self._read_arm(account)\n",
+            "            self._read_arm(account)\n",
+        ),
+    ),
+    b(
+        "FF-2",
+        f"{FR}::test_ff2_flows_read_on_one_day_are_not_the_next_day_s",
+        "gateway.py",
+        "flows read on an earlier day count for this one",
+        (
+            "        if self._flows_day == day:\n",
+            "        if self._flows_day is not None:\n",
+        ),
+        (
+            "            self.cash_flows, self._flows_day = self.b.cash_flows(day), day\n        except Exception:  # noqa: BLE001 — unreadable: no adjustment",
+            "            if self._flows_day is None:\n                self.cash_flows, self._flows_day = self.b.cash_flows(day), day\n        except Exception:  # noqa: BLE001 — unreadable: no adjustment",
+        ),
+    ),
+    b(
+        "FF-3",
+        f"{FR}::test_ff3_lots_that_are_no_trade_of_ours_are_not_judged_by_an_arming_that_is_not_held",
+        "gateway.py",
+        "lots that are no trade of ours are judged by an arming nobody holds",
+        (
+            "        if raw is None or not any(t.held > 0 for t in self.oms.active()):\n",
+            "        if raw is None or not self._holding():\n",
+        ),
+    ),
+    b(
+        "FF-3",
+        f"{FR}::test_ff3_a_trade_of_ours_held_past_the_arming_s_end_is_judged_on",
+        "gateway.py",
+        "the journalled arming is judged only until its own end",
+        (
+            "        return rec if rec.issued_at.astimezone(ET).date() == self.ny_date() else None\n",
+            "        return rec if self.now() < rec.expires_at else None\n",
+        ),
+    ),
+    b(
+        "FF-4",
+        f"{CKR}::test_ff4_a_true_skew_behind_late_answers_takes_no_entry_once_the_last_proof_is_old",
+        "gateway.py",
+        "every answer of the broker clock is a good reading, however late",
+        (
+            "            if clock is not None and _skew_within(clock.timestamp, asked, answered, took, self.skew.max_s):\n",
+            "            if clock is not None:\n",
+        ),
+    ),
+    b(
+        "FF-4",
+        f"{CKR}::test_ff4_a_new_process_that_only_ever_had_late_answers_takes_no_entry_at_all",
+        "gateway.py",
+        "every answer of the broker clock is a good reading, however late",
+        (
+            "            if clock is not None and _skew_within(clock.timestamp, asked, answered, took, self.skew.max_s):\n",
+            "            if clock is not None:\n",
+        ),
+    ),
+    b(
+        "FF-4",
+        f"{CKR}::test_ff4_a_late_answer_does_not_count_a_failed_read_as_mended",
+        "gateway.py",
+        "every answer of the broker clock is a good reading, however late",
+        (
+            "            if clock is not None and _skew_within(clock.timestamp, asked, answered, took, self.skew.max_s):\n",
+            "            if clock is not None:\n",
+        ),
+    ),
+    b(
+        "FF-4",
+        f"{CKR}::test_ff4_one_late_answer_between_agreeing_clocks_neither_disarms_nor_holds_an_entry",
+        "gateway.py",
+        "one late answer counts as a failed read",
+        (
+            "            if clock is not None and _skew_within(clock.timestamp, asked, answered, took, self.skew.max_s):\n",
+            "            self._clock_failed = True\n            if clock is not None and _skew_within(clock.timestamp, asked, answered, took, self.skew.max_s):\n",
+        ),
+    ),
+    b(
+        "FF-4",
+        f"{CKR}::test_ff4_a_prompt_answer_at_the_bound_is_a_fresh_reading",
+        "gateway.py",
+        "a reading at the bound is not a good one",
+        (
+            "abs((host - stamp).total_seconds()) <= max_s for host",
+            "abs((host - stamp).total_seconds()) < max_s for host",
+        ),
+    ),
+    b(
+        "FF-4",
+        f"{CKR}::test_ff4_a_host_clock_stepped_during_a_read_is_not_taken_for_a_good_reading",
+        "gateway.py",
+        "only the end of the read nearer the stamp counts",
+        (
+            "        return all(\n            abs((host - stamp)",
+            "        return any(\n            abs((host - stamp)",
+        ),
+    ),
+    b(
+        "FF-4",
+        f"{CKR}::test_ff4_a_late_answer_whose_time_a_clock_set_back_hides_is_not_a_good_reading",
+        "gateway.py",
+        "the time an answer took is told by the wall clock alone",
+        (
+            "for host in (asked, answered, asked + took, answered - took)",
+            "for host in (asked, answered)",
+        ),
+    ),
+    b(
+        "FF-7",
+        f"{SP}::test_ff7_both_files_are_written_again_by_one_poll_with_room",
+        "oms/manager.py",
+        "only the first unsaved trade is written again",
+        (
+            "        for tid in sorted(self._unsaved):\n",
+            "        for tid in sorted(self._unsaved)[:1]:\n",
+        ),
+    ),
+    b(
+        "FF-7",
+        f"{SP}::test_ff7_one_trade_saved_does_not_forget_the_other",
+        "oms/manager.py",
+        "one trade saved forgets every other unsaved one",
+        (
+            "            return\n        self._unsaved.discard(t.trade_id)\n",
+            "            return\n        self._unsaved.clear()\n",
+        ),
+    ),
+    b(
+        "FF-9",
+        f"{SP}::test_ff9_two_trades_unsaved_in_one_episode_are_one_page_under_its_own_name",
+        "oms/manager.py",
+        "the page's name is another",
+        (
+            'TRADE_FILE_UNWRITABLE = "TRADE_FILE_UNWRITABLE"',
+            'TRADE_FILE_UNWRITABLE = "TRADE_FILE_UNSAVED"',
+        ),
+    ),
+    b(
+        "FF-9",
+        f"{SP}::test_ff9_two_trades_unsaved_in_one_episode_are_one_page_under_its_own_name",
+        "oms/manager.py",
+        "each trade of the episode is paged",
+        (
+            "            first = not self._unsaved\n",
+            "            first = t.trade_id not in self._unsaved\n",
+        ),
+    ),
+    b(
+        "FF-9",
+        f"{SP}::test_ff9_a_value_error_of_a_save_is_raised_and_not_taken_for_a_full_disk",
+        "oms/manager.py",
+        "a trade that cannot be written as JSON is taken for a full disk",
+        (
+            "            self.store.save(t)\n        except OSError:\n",
+            "            self.store.save(t)\n        except (OSError, ValueError):\n",
+        ),
+    ),
+    b(
+        "FF-9",
+        f"{SP}::test_ff9_a_latch_disarm_only_one_of_its_two_records_has_is_not_made_again_by_a_restart",
+        "gateway.py",
+        "the recorded LATCH disarm is read from the file only",
+        (
+            "        at = {**self._journal_disarms, **self._saved_disarms(raw)}.get(code)\n",
+            "        at = self._saved_disarms(raw).get(code)\n",
+        ),
+    ),
+    b(
+        "FF-9",
+        f"{SP}::test_ff9_a_latch_disarm_only_one_of_its_two_records_has_is_not_made_again_by_a_restart",
+        "gateway.py",
+        "the recorded LATCH disarm is read from the journal only",
+        (
+            "        at = {**self._journal_disarms, **self._saved_disarms(raw)}.get(code)\n",
+            "        at = self._journal_disarms.get(code)\n",
+        ),
+    ),
+    b(
+        "FF-9",
+        f"{SP}::test_ff9_the_time_of_a_latch_disarm_is_the_file_s_when_both_have_one_as_a_restore_reads_it",
+        "gateway.py",
+        "the journal's time of the LATCH disarm goes before the file's",
+        (
+            "        at = {**self._journal_disarms, **self._saved_disarms(raw)}.get(code)\n",
+            "        at = {**self._saved_disarms(raw), **self._journal_disarms}.get(code)\n",
+        ),
+    ),
+    b(
+        "FF-9",
+        f"{SP}::test_ff9_an_arming_stamped_in_another_zone_is_of_its_new_york_day",
+        "gateway.py",
+        "the arming's day is read in the zone it was stamped in",
+        (
+            "        return rec if rec.issued_at.astimezone(ET).date() == self.ny_date() else None\n",
+            "        return rec if rec.issued_at.date() == self.ny_date() else None\n",
+        ),
+    ),
+    b(
+        "FF-9",
+        f"{SP}::test_ff9_the_evening_is_still_the_arming_s_day_when_the_utc_day_is_over",
+        "gateway.py",
+        "today is the UTC day",
+        (
+            "        return rec if rec.issued_at.astimezone(ET).date() == self.ny_date() else None\n",
+            "        return rec if rec.issued_at.astimezone(ET).date() == self.now().astimezone(dt.UTC).date() else None\n",
+        ),
+    ),
+    b(
+        "FF-9",
+        f"{SP}::test_ff9_an_arming_held_but_disarmed_is_still_the_one_judged",
+        "gateway.py",
+        "a disarmed arming counts as none held",
+        (
+            "        arm = self.arming\n        if arm is None:\n            arm = self._day_arming()",
+            "        arm = self.arming if self.armed() else None\n        if arm is None:\n            arm = self._day_arming()",
+        ),
+    ),
+    b(
+        "FF-9",
+        f"{SP}::test_ff9_a_trade_of_ours_is_judged_when_the_view_does_not_show_its_lots",
+        "gateway.py",
+        "only the broker's positions say that something is held",
+        (
+            "        if raw is None or not any(t.held > 0 for t in self.oms.active()):\n",
+            "        if raw is None or not any(p.qty != 0 for p in self.positions.values()):\n",
+        ),
     ),
 ]
 

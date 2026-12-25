@@ -191,7 +191,10 @@ A short delivery is paged for the owner and not touched.
 ## 5. Deposits and withdrawals (E24)
 
 Cash movements are not P&L. The day latch subtracts today's deposits less withdrawals (`CSD`, `CSW` activities), read
-once at arming (unreadable: no adjustment, paged `CASH_FLOWS_UNREADABLE`); the 16:45 job reads them again before it
+once at arming (unreadable: no adjustment, paged `CASH_FLOWS_UNREADABLE`). A restart loses that figure, so it is read
+again before the journalled arming is restored or its limits are judged (FF-2). While it cannot be read then, that
+arming is not restored and nothing is judged by it, `CASH_FLOWS_UNREADABLE` is paged and stands in `entries_off_codes`,
+and it is asked for again at every poll; no figure is made up. The 16:45 job reads the movements again before it
 records the day's P&L for the week latch. A movement made during the session is seen only by the evening job: do not
 move cash while armed.
 

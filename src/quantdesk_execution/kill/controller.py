@@ -73,6 +73,8 @@ class KillController:
             leg = ob.legs.get(cid) if cid else None
             if leg is None or leg.engine != engine or leg.kind not in kinds:
                 continue
+            if leg.kind == "exit" and leg.intent_id in self.oms.unread:
+                continue  # no stop may go back for it yet (`OMS.find_lost`): the lots would have no order at all
             if self.oms.s.cancel(o.id):
                 n += 1
         return n

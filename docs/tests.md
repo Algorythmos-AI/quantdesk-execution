@@ -1822,3 +1822,146 @@ published snapshot does not carry it.
 - `test_bva_a_kept_answer_carries_the_time_of_the_read_it_was_built_on`
 - `test_bva_the_snapshot_does_not_carry_it_and_still_passes_its_schema` (guard)
 - `test_bva_it_is_the_only_key_added_to_the_answer` (guard: no key dropped)
+
+## CLOCK: one slow clock read never disarms (unit/test_clock_sample.py, unit/test_clock_sample_span.py)
+
+The poll compared the broker clock's stamp with this host's time taken after the answer arrived, so the time an
+answer took counted as skew and one answer over 2 s late disarmed. The stamp is now compared with the moment nearest
+to it between the host's time before the request and its time after the answer (`gateway._host_time_at`): a sample
+counts for the least difference it proves. The 2 s bound is core's and is not touched.
+
+- `test_a_clock_answer_seconds_late_with_no_true_skew_does_not_disarm_or_write_a_disarm_row` (armed or not; no
+  disarm, page, journal row or report)
+- `test_guard_a_late_clock_answer_that_does_not_disarm_today_does_not_disarm` (guard: the delay before the stamp)
+- `test_guard_a_true_skew_over_two_seconds_disarms_at_a_prompt_read` (guard)
+- `test_guard_a_true_skew_of_two_seconds_or_less_does_not_disarm` (guard)
+- `test_guard_a_late_answer_does_not_hide_a_true_skew_past_the_next_prompt_read` (guard)
+- `test_guard_the_skew_bound_is_two_seconds_and_cannot_be_set_wider` (guard)
+- `test_clock_sample_counts_for_the_least_difference_it_proves`
+- `test_clock_sample_with_no_span_is_judged_against_the_time_after_the_answer_as_before` (a wall clock set back
+  during the read; a stamp with no zone)
+- `test_clock_answer_that_is_late_hides_no_more_of_a_true_skew_than_the_time_it_took` (what the rule gives up, pinned)
+
+## F8: the loss limits are judged after a restart with a position open (unit/test_loss_latch_unarmed.py, unit/test_loss_latch_day_arming.py)
+
+`Gateway._latches` returned at once with no arming in memory, so a position open after a restart that did not get its
+arming back had no day, week or engine loss latch. With no arming held and a trade of ours held (FF-3), the latches are now
+judged with the limits of the arm record this gateway last accepted and journalled, if that was today in New York
+(`Gateway._day_arming`). Nothing else is ever read for a limit and none is made up; with no such record nothing is
+judged, as before.
+
+- `test_f8_a_day_loss_at_the_journalled_limit_latches_after_a_restart_that_lost_the_arming` (the source answers
+  without it, cannot be reached, or the restore is refused; at the limit and past it)
+- `test_guard_f8_a_day_loss_just_inside_the_limit_trips_nothing` (guard)
+- `test_guard_f8_with_no_position_open_a_loss_trips_nothing_once_the_arming_is_lost` (guard)
+- `test_guard_f8_with_no_arm_record_for_the_day_nothing_is_judged` (guard: a position held into the next day)
+- `test_guard_f8_armed_the_day_loss_latches_at_the_journalled_limit_and_not_a_cent_inside` (guard)
+- `test_f8_an_arming_the_owner_withdrew_with_a_position_open_leaves_its_day_limit_judged` (no restart)
+- `test_f8_an_arming_that_ran_out_with_a_position_open_leaves_its_day_limit_judged`
+- `test_f8_the_limit_judged_is_the_journalled_arming_s_not_a_wider_one_the_source_serves_now`
+- `test_f8_the_limit_judged_is_the_journalled_arming_s_not_a_tighter_one_the_source_serves_now`
+- `test_f8_a_journalled_arming_that_no_longer_reads_gives_no_limit_and_none_is_made_up`
+- `test_f8_a_position_that_is_no_trade_of_ours_is_not_judged_once_the_arming_is_lost`
+- `test_f8_a_latch_disarm_that_is_journalled_is_not_written_paged_or_reported_again_by_a_restart` (one event, one
+  page, one journal row, one report, however many restarts follow)
+- `test_f8_a_latch_disarm_made_with_no_arming_held_is_not_made_again_by_a_restart`
+- `test_f8_a_latch_fault_marked_before_a_restart_is_still_a_fault_after_it`
+
+## F4: a full disk never stops an exit (unit/test_exits_under_faults.py, unit/test_exit_saves_unwritten.py)
+
+A trade-file save that fails no longer raises into an exit, a flatten or a stop that goes back (`OMS.save`): the
+trade goes on from memory, the owner is paged `TRADE_FILE_UNWRITABLE`, and the file is written again by the next save
+and by every poll. docs/state-machine.md says what a restart loses meanwhile and why no second sell can follow.
+
+- `test_f4_one_failed_save_never_stops_the_exit_or_leaves_the_lots_bare` (twelve cases: each of eleven saves alone)
+- `test_f4_a_disk_full_for_the_whole_exit_never_stops_it_or_leaves_the_lots_bare` (nine scenarios, every save)
+- `test_guard_f4_on_a_healthy_disk_each_scenario_does_what_it_says_and_meets_the_oracle` (guard)
+- `test_guard_f4_the_fault_is_a_full_disk_s_error_out_of_the_real_save` (guard)
+- `test_f4_a_trade_file_that_cannot_be_written_is_paged_once_and_written_at_the_first_poll_with_room`
+- `test_f4_a_later_episode_is_paged_again`
+- `test_f4_an_error_that_is_not_the_disk_s_is_raised_as_before`
+- `test_f4_no_entry_is_sent_while_its_trade_file_cannot_be_written` (the save that still raises)
+- `test_f4_a_slippage_count_that_cannot_be_saved_is_still_a_latch_fault` (the other one)
+- `test_f4_a_trade_kept_only_in_memory_is_managed_from_memory_until_it_is_flat`
+- `test_f4_a_restart_after_a_sell_that_filled_unsaved_sends_no_second_sell`
+- `test_f4_a_restart_with_the_unsaved_sell_filled_meanwhile_sends_no_second_sell`
+- `test_f4_a_restart_with_the_unsaved_sell_still_working_keeps_it_the_trade_s_one_sell`
+- `test_f4_a_stop_that_went_back_unsaved_is_the_trade_s_one_stop_after_a_restart`
+- `test_f4_a_restart_after_a_disk_that_took_neither_the_file_nor_the_journal_sends_no_second_sell`
+
+## FF-1 and FF-6: an order neither the file nor the journal has is found at the broker (unit/test_orders_given_back.py)
+
+A sell or a stop goes out even when the whole disk is full. The next process reads the broker's own order list once,
+before any exit, flatten or stop, and gives back every order that carries an open trade's own client order id
+(`OMS.find_lost`, `outbox/adopt.py`). Until the list has been read those trades are held, and the owner is paged.
+Some run the real adapter over a mock transport.
+
+- `test_ff1_a_sell_the_disk_never_took_that_filled_is_not_sold_again_from_other_lots`
+- `test_ff1_an_exit_asked_before_the_first_poll_finds_the_sell_first`
+- `test_ff1_an_unfilled_sell_the_disk_never_took_is_followed_to_its_end_and_the_stop_rests_again`
+- `test_ff1_the_time_an_adopted_sell_has_worked_runs_from_when_the_broker_took_it`
+- `test_ff1_what_an_adopted_sell_filled_in_part_is_booked_and_only_the_rest_is_sold`
+- `test_ff1_after_a_partial_exit_the_disk_never_took_kill_3_sells_the_rest_and_no_more`
+- `test_ff1_a_process_that_died_with_only_the_rest_s_stop_out_keeps_that_stop_and_covers_every_lot`
+- `test_ff1_a_stop_that_went_back_while_the_disk_was_full_is_the_trade_s_one_stop`
+- `test_ff6_lots_whose_stop_went_back_while_the_disk_was_full_can_still_be_sold_once`
+- `test_ff1_a_stop_sent_on_an_earlier_day_is_found_too`
+- `test_ff1_the_next_sell_never_takes_an_id_the_broker_has`
+- `test_ff1_an_order_that_is_not_the_trade_s_own_by_id_contract_and_side_is_never_booked`
+- `test_ff1_while_the_list_cannot_be_read_nothing_is_sold_or_cancelled_and_it_is_asked_again`
+- `test_ff1_what_the_process_before_sent_while_it_still_held_the_lease_is_found_too`
+- `test_ff1_kill_3_set_while_the_lease_is_awaited_goes_on_as_in_any_restart`
+- `test_ff1_while_the_list_cannot_be_read_a_resting_stop_stays_as_it_is`
+- `test_ff1_while_the_list_cannot_be_read_a_known_sell_is_neither_cancelled_nor_doubled`
+- `test_ff1_a_trade_opened_by_this_process_is_not_held_for_the_list`
+- `test_ff1_a_healthy_restart_reads_the_list_once_and_sends_nothing`
+- `test_ff1_a_start_with_no_trade_open_reads_no_list`
+- `test_ff1_what_was_found_is_in_the_journal_for_the_process_after`
+- `test_ff1_an_order_found_while_the_journal_still_takes_nothing_is_the_trade_s_all_the_same`
+- `test_ff1_an_option_s_lost_sell_is_found_the_same_way`
+- `test_ff1_a_failed_lookup_that_pauses_the_order_list_holds_the_exits_until_the_list_answers`
+
+## FF-5: a restart never lowers a stop (unit/test_stop_level_after_restart.py)
+
+- `test_ff5_a_move_under_the_raised_stop_is_refused_after_a_restart_from_an_older_file`
+- `test_ff5_an_exit_that_does_not_fill_puts_the_stop_back_at_the_raised_level`
+- `test_ff5_a_raise_the_broker_refused_is_not_the_level`
+- `test_ff5_a_refused_raise_is_not_the_level_when_the_old_stop_could_not_go_back_either`
+- `test_ff5_the_newest_stop_says_the_level_and_not_the_highest_one`
+- `test_ff5_a_level_between_two_ticks_stays_as_it_was_asked`
+- `test_ff5_a_remembered_raise_that_was_made_is_not_still_waiting_after_the_restart`
+
+## FF-2 and FF-3: the day's flows after a restart, and whose lots are judged (unit/test_flows_after_restart.py)
+
+- `test_ff2_a_withdrawal_is_not_a_loss_after_a_restart`
+- `test_ff2_a_deposit_hides_no_loss_after_a_restart`
+- `test_ff2_while_the_flows_cannot_be_read_nothing_is_judged_the_state_says_so_and_they_are_asked_again`
+- `test_ff2_an_arming_waits_for_the_flows_and_is_then_restored`
+- `test_ff2_an_arming_restored_with_nothing_held_has_the_flows_too`
+- `test_ff2_a_restart_reads_the_flows_once`
+- `test_ff2_flows_read_on_one_day_are_not_the_next_day_s`
+- `test_ff3_lots_that_are_no_trade_of_ours_are_not_judged_by_an_arming_that_is_not_held`
+- `test_ff3_a_trade_of_ours_held_past_the_arming_s_end_is_judged_on`
+
+## FF-4: a late clock answer is no proof (unit/test_clock_round_trip.py)
+
+- `test_ff4_a_true_skew_behind_late_answers_takes_no_entry_once_the_last_proof_is_old`
+- `test_ff4_a_new_process_that_only_ever_had_late_answers_takes_no_entry_at_all`
+- `test_ff4_one_late_answer_between_agreeing_clocks_neither_disarms_nor_holds_an_entry`
+- `test_ff4_a_late_answer_does_not_count_a_failed_read_as_mended`
+- `test_ff4_a_prompt_answer_at_the_bound_is_a_fresh_reading`
+- `test_ff4_a_host_clock_stepped_during_a_read_is_not_taken_for_a_good_reading`
+- `test_ff4_a_late_answer_whose_time_a_clock_set_back_hides_is_not_a_good_reading`
+
+## FF-7 and FF-9: edits a review found unnoticed (unit/test_saves_and_arming_pins.py)
+
+- `test_ff7_both_files_are_written_again_by_one_poll_with_room`
+- `test_ff7_one_trade_saved_does_not_forget_the_other`
+- `test_ff9_two_trades_unsaved_in_one_episode_are_one_page_under_its_own_name`
+- `test_ff9_a_value_error_of_a_save_is_raised_and_not_taken_for_a_full_disk`
+- `test_ff9_a_latch_disarm_only_one_of_its_two_records_has_is_not_made_again_by_a_restart`
+- `test_ff9_the_time_of_a_latch_disarm_is_the_file_s_when_both_have_one_as_a_restore_reads_it`
+- `test_ff9_an_arming_stamped_in_another_zone_is_of_its_new_york_day`
+- `test_ff9_the_evening_is_still_the_arming_s_day_when_the_utc_day_is_over`
+- `test_ff9_an_arming_held_but_disarmed_is_still_the_one_judged`
+- `test_ff9_a_trade_of_ours_is_judged_when_the_view_does_not_show_its_lots`

@@ -62,7 +62,7 @@ from quantdesk_execution.broker.budget import protective_floor
 from quantdesk_execution.broker.stream import TradeUpdate
 from quantdesk_execution.broker.ticks import to_tick
 from quantdesk_execution.kill.controller import Heartbeats, KillController
-from quantdesk_execution.lease.lease import Lease
+from quantdesk_execution.lease.lease import Lease, LeaseError
 from quantdesk_execution.oms.manager import OMS, QuoteSource
 from quantdesk_execution.oms.sender import EntryJournalRefused
 from quantdesk_execution.oms.trades import Trade
@@ -281,6 +281,51 @@ class EventFeed:
     unreadable: bool = False
 
 
+def _host_time_at(stamp: dt.datetime, asked: dt.datetime, answered: dt.datetime) -> dt.datetime:
+    """The host time one read of the broker clock is compared with: the moment between `asked` (this host's wall
+    clock before the request left) and `answered` (the same clock once the answer was in) that lies nearest the
+    broker's `stamp`.
+
+    The broker stamped its answer at some moment of this host's clock between those two; which one, the sample does
+    not say. So the sample proves only that the clocks differ by AT LEAST the distance from the stamp to that span:
+    nothing when the stamp falls inside it, `asked - stamp` when the stamp is older than the request (this host is
+    ahead), `answered - stamp` (negative) when it is later than the answer (this host is behind). That least
+    difference is what core's SkewMonitor is given, against its own bound (MAX_SKEW_S, 2 s, which nothing here
+    widens or sets): a sample over it disarms as before. Comparing with `answered` alone, as was done, counted the
+    time the answer took as skew, and one slow answer between two agreeing clocks ended the session.
+
+    What this gives up, and why it must: a true skew is seen in full only by an answer that takes no time. One that
+    takes `d` seconds can show up to `d` less of it, because a skew that large is then not told apart from a slow
+    answer. When every answer is slow such a skew is never proved here, however long it lasts; and a wall clock that
+    is stepped during the read moves one end of the span, so that the step shows only at the next read. So a sample
+    that raises nothing is not a good reading for that alone: `_skew_within` says which one is (FF-4).
+
+    Never looser than the comparison it replaces in the two cases that leave no span. A wall clock set back during
+    the read (`answered` before `asked`): the answer is `answered`, as before. A time with no zone cannot be placed
+    in the span: `answered` again, and it is core's monitor that refuses it (CLOCK_NAIVE), as before."""
+    try:
+        return min(max(stamp, asked), answered)  # `answered` whenever it is before `asked`
+    except TypeError:
+        return answered
+
+
+def _skew_within(stamp: dt.datetime, asked: dt.datetime, answered: dt.datetime, took_s: float, max_s: float) -> bool:
+    """FF-4: does one read of the broker clock PROVE that the two clocks differ by no more than `max_s`?
+
+    `_host_time_at` gives the least difference the read shows; this is about the most it leaves possible. The stamp
+    was made at some moment of the read, so the whole span has to lie within `max_s` of it: the time the answer took
+    is part of the reading's error. The span is told twice, by the wall clock (`asked` to `answered`) and by the
+    monotonic clock (`took_s`, from either end): a wall clock that was stepped during the read makes them differ, and
+    then neither is taken on trust. A time that cannot be compared (no zone) proves nothing."""
+    took = dt.timedelta(seconds=max(took_s, 0.0))
+    try:
+        return all(
+            abs((host - stamp).total_seconds()) <= max_s for host in (asked, answered, asked + took, answered - took)
+        )
+    except TypeError:
+        return False
+
+
 def _covers(cal: Calendar, day: dt.date) -> bool:
     try:
         cal.session_for(day)
@@ -361,6 +406,8 @@ class Gateway:
         self._close_seq = 0
         self.dne_left: list[str] = []  # the expiring contracts the last sweep did not instruct (refused, or no time)
         self.cash_flows = Decimal(0)
+        self._flows_day: dt.date | None = None  # FF-2: the New York day this process read `cash_flows` for
+        self._flows_unread = False  # asked for at this poll and not read: the journalled arming is not judged
         self.controls = controls
         self.pager_check = pager_check  # None is no pager: entries off (PAGER_UNAVAILABLE, W3), never "no check"
         # a predecessor's unsent priority-5 pages on this pager's root (runtime.Pages.unclaimed_foreign): entries held
@@ -800,6 +847,8 @@ class Gateway:
         """Disarm on the latches in force. Every file that could not be read is paged LATCH_UNREADABLE and logged.
         When those are all of them (and there is no LATCH disarm yet this arming), the disarm is a fault, marked so
         entries say so until the next arming; with a loss latch among them it is a loss."""
+        if self.arming is None:
+            self._recall_latch_disarm()
         unreadable = [a for a in active if a.endswith(":unreadable")]
         if unreadable:
             self.log("latch_unreadable", latches=unreadable)
@@ -807,6 +856,26 @@ class Gateway:
             if len(unreadable) == len(active) and str(DisarmReason.LATCH) not in self.disarmed:
                 self.latch_fault = True
         self.disarm(DisarmReason.LATCH)
+
+    def _recall_latch_disarm(self) -> None:
+        """F8: with no arming held, the LATCH disarm already recorded for the journal's arming is this one.
+
+        `disarmed` is filled from the journal and disarms.json only when an arming is restored, and a restore is
+        refused while a latch is in force (LATCHED). So after a restart with a latch tripped, a position open and no
+        arming held, `disarmed` is empty, and the latch found again by `_latches` would be a second DISARMED_LATCH
+        page, a second journal row and a second report for one event, at every restart. The recorded LATCH disarm
+        of that arming (its journal rows since the arm record, and the file, as a restore reads them) is taken back
+        first, with its fault mark, so `disarm` sees it and does nothing.
+
+        Only the LATCH code and only here: every other disarm made with no arming held pages as it did."""
+        code, raw = str(DisarmReason.LATCH), self._journal_arm
+        if raw is None or code in self.disarmed:
+            return
+        at = {**self._journal_disarms, **self._saved_disarms(raw)}.get(code)
+        if at is None:
+            return
+        self.disarmed[code] = at
+        self.latch_fault = self._saved_latch_fault(raw)
 
     def _marker(self, on: bool) -> None:
         """Write or remove the armed marker. Only the process that holds the account's lease and writes the journal
@@ -987,6 +1056,9 @@ class Gateway:
                     self.page("ARM_REFUSED")
                 self.arm_refused, self._arm_unpaged = codes, waits
                 return
+            if not self._flows_known():  # FF-2: its loss limits could not be judged: restored once they can be
+                self.arm_refused, self._arm_unpaged = ["CASH_FLOWS_UNREADABLE"], False
+                return
             self._drop_kept()  # G-2: an answer kept before the arming was restored is not this arming's
             self.arm_seen, self.arming, self.arm_refused = raw, rec, []
             self._size_floor(rec)
@@ -1123,9 +1195,11 @@ class Gateway:
         return shut[1] if s.open <= shut[1] < s.close else None
 
     def _clock_fresh(self) -> bool:
-        """P-CAL 12: the broker clock was read, the last read did not fail, and the last good reading is no older
-        than CLOCK_STALE_S on this host's monotonic clock (a wall clock that is set back or forward changes nothing
-        here). Entries need it (BROKER_CLOCK_STALE); exits and flattens do not."""
+        """P-CAL 12: the broker clock was read, no read has failed since the last good reading, and that reading is
+        no older than CLOCK_STALE_S on this host's monotonic clock (a wall clock that is set back or forward changes
+        nothing here). A good reading is one that proves the skew is inside the bound, its own round trip counted
+        (`_skew_within`, FF-4): an answer too late to prove it is no failed read, and no good one. Entries need it
+        (BROKER_CLOCK_STALE); exits and flattens do not."""
         return not self._clock_failed and self._within(self._clock_good_at, CLOCK_STALE_S)
 
     def _within(self, at: float | None, limit: float) -> bool:
@@ -1273,12 +1347,15 @@ class Gateway:
             # the clock has a try of its own: a clock that cannot be read never throws away a good view of the
             # account, the orders and the positions, and is tried again after the same 30 s, not at every poll.
             # The 30 s run on this host's monotonic clock: a wall clock that is set back does not put the read off
+            asked = self.now()  # this host's wall clock before the request leaves, and again once the answer is in
             self._clock_at = self.monotonic()
             try:
                 clock = self.b.clock()
-                self._clock_failed, self._clock_good_at = False, self.monotonic()
             except TransportError:
                 self._clock_failed = True
+            answered, took = self.now(), self.monotonic() - self._clock_at
+            if clock is not None and _skew_within(clock.timestamp, asked, answered, took, self.skew.max_s):
+                self._clock_failed, self._clock_good_at = False, self._clock_at + took
         self.open_orders, self.positions = open_orders, positions
         self._positions_at = positions_at  # with the positions it dates, and only for a view that came back whole
         self.oms.s.snapshot(open_orders)
@@ -1286,7 +1363,8 @@ class Gateway:
             self._clock = clock
             self._note_clock(clock)
             try:
-                self.skew.observe(clock.timestamp, self.now())  # the wall clock here: it is what is being checked
+                # the wall clock here: it is what is being checked
+                self.skew.observe(clock.timestamp, _host_time_at(clock.timestamp, asked, answered))
             except ClockError:
                 self.disarm(DisarmReason.CLOCK_SKEW)
         self.last_view, self._view_at = self.now(), self.monotonic()
@@ -1439,10 +1517,17 @@ class Gateway:
             outage = getattr(self.b, "outage_s", None)
             if outage is not None and outage() > BROKER_OUTAGE_PAGE_S:
                 self._condition("BROKER_UNREACHABLE")  # one page when an outage passes 60 s (stack-run D5)
+            self._flows_unread = False
             self._read_arm(account)
             self._mirror_marker()  # E5
             if not self.contracts_ok():
                 self.disarm(DisarmReason.CONTRACT_MISMATCH)
+            self._find_lost()
+            if account is not None:
+                try:
+                    self.oms.adopt_shown(self.open_orders)
+                except Exception as e:  # noqa: BLE001 — an order that cannot be given back never stops the poll
+                    self._page_once(getattr(e, "code", "TRADE_SYNC_FAILED"))
             self.oms.s.resolver.sweep()
             for t in list(self.oms.active()):
                 try:
@@ -1498,6 +1583,15 @@ class Gateway:
             if not self.j.healthy:
                 self.j.try_recover()
 
+    def _find_lost(self) -> None:
+        """FF-1: before the first exit, flatten or stop of this process, the orders an earlier one could write down
+        nowhere are given back to their trades from the broker's own list (`OMS.find_lost`). While that list cannot be
+        read this is a condition: paged once, asked again at every poll, resolved when it has been read. Without the
+        lease nothing is read and nothing is wrong with the list: every send is refused by the lease itself."""
+        with contextlib.suppress(LeaseError):
+            if not self.oms.find_lost():
+                self._condition("ORDER_LIST_UNREADABLE")
+
     def _watch_conditions(self) -> None:
         """Pages for states the gateway works through on its own but the owner should hear of (no symbol, price or
         account in any of them). ORDER_OUTCOME_UNKNOWN: an order was sent and, after this poll's look for it, it is
@@ -1506,7 +1600,11 @@ class Gateway:
         up for STREAM_DOWN_PAGE_S on the monotonic clock, counted from the first poll that found it so; the gateway
         polls faster meanwhile. Both are conditions: paged once while they last, resolved when they end.
         RESTARTED_WITH_OPEN_TRADES: this process started with trades open or an entry in flight; paged once, at
-        its first poll."""
+        its first poll.
+
+        F4: a trade file the disk would not take is written again here, every poll (`OMS.save_again`). The manager
+        pages it itself (TRADE_FILE_UNWRITABLE), at the save that failed."""
+        self.oms.save_again()
         if self.oms.s.ob.unresolved():
             self._condition("ORDER_OUTCOME_UNKNOWN")
         if self.stream_healthy:
@@ -1635,6 +1733,8 @@ class Gateway:
             if t is None:
                 self._mark_close_seq(seq, "NO_SUCH_DELIVERY")
                 continue
+            if t.trade_id in self.oms.unread:
+                return  # waits, in order, until the broker's order list has been read (`_find_lost`)
             q = self.quotes.quote(t.symbol, False)
             if q is None or q.halt_state != "trading":
                 return  # waits, in order, until the symbol is positively trading
@@ -1667,17 +1767,75 @@ class Gateway:
     def _read_flows(self) -> None:
         """E24: today's deposits less withdrawals, read once at arming, so a deposit before arming never masks a loss
         in the day latch (one made during the session still does until the evening job: do not move cash while
-        armed)."""
+        armed). Kept in memory only: after a restart `_flows_known` reads them again."""
+        day = self.ny_date()
         try:
-            self.cash_flows = self.b.cash_flows(self.ny_date())
+            self.cash_flows, self._flows_day = self.b.cash_flows(day), day
         except Exception:  # noqa: BLE001 — unreadable: no adjustment, and paged
-            self.cash_flows = Decimal(0)
+            self.cash_flows, self._flows_day = Decimal(0), None
             self._page_once("CASH_FLOWS_UNREADABLE")
 
+    def _flows_known(self) -> bool:
+        """FF-2: whether this process has read today's flows, asking for them when it has not (once a poll). The
+        limits of the journalled arming are judged, and that arming is restored, only with them: a restart that took
+        them for nothing read a withdrawal as a loss and let a deposit hide one. A read that fails gives no figure:
+        CASH_FLOWS_UNREADABLE is paged as a condition and shown with the reasons entries are off."""
+        day = self.ny_date()
+        if self._flows_day == day:
+            return True
+        if not self._flows_unread:
+            try:
+                self.cash_flows, self._flows_day = self.b.cash_flows(day), day
+                return True
+            except Exception:  # noqa: BLE001 — not read, whatever the cause: never a figure of our own
+                self._flows_unread = True
+        self._condition("CASH_FLOWS_UNREADABLE")
+        return False
+
+    def _day_arming(self) -> ArmingRecord | None:
+        """F8: the arming whose limits the loss latches are judged by while no arming is held, or None.
+
+        `_latches` used to return at once with no arming in memory. A restart that does not get its arming back (the
+        source answers without it, cannot be reached, or the restore is refused), an arming the owner withdrew and
+        one that ran out all leave that state, and a position open in it had no day, week or engine loss latch for
+        the rest of the session.
+
+        The limits are the owner's and are read from one place only: the last `quantdesk/control@1` `arm` record in
+        this gateway's own journal (`_journal_arm`: written there by `_read_arm` when it accepted the arming, read
+        back by `_replay` at a start). Never the arm source, never a file, never a figure made up here. It counts
+        only when both hold:
+
+          * a trade of OURS holds lots (FF-3). Lots in the account that are no trade of ours are not judged by an
+            arming nobody holds: a latch they tripped after hours would refuse the owner's next arming. With an
+            arming held the whole account is judged, as it always was;
+          * the record is today's: it was issued on this New York day. An arming ends on the day it was issued
+            (core refuses any other) and is accepted only between its issue and its end, so that is the day it was
+            journalled. A position carried into a later day has no limit of that day to be judged by: as before.
+
+        Its own end (`expires_at`) does not stop it while a trade of ours is still held: those lots can lose as much
+        after the end as before it, and the owner's figure for the day is still the only one there is.
+
+        A journalled record that no longer reads as an arming (a contract that changed under it) gives no limit
+        either: an unreadable arming is no arming (AGENTS rule 14), and nothing is invented in its place."""
+        raw = self._journal_arm
+        if raw is None or not any(t.held > 0 for t in self.oms.active()):
+            return None
+        try:
+            rec = ArmingRecord.from_dict(json.loads(raw))
+        except (ArmingError, ValueError):
+            return None
+        return rec if rec.issued_at.astimezone(ET).date() == self.ny_date() else None
+
     def _latches(self, account: Account) -> None:
+        """The loss latches, judged on a fresh account read: with the limits of the arming held, or, with none held
+        and a trade of ours held, with those of the day's journalled arming (`_day_arming`, F8). A latch in force disarms
+        (page, journal row, report) whether or not an arming is held: `disarm` needs none. The journalled arming is
+        judged only with today's deposits and withdrawals read by this process (`_flows_known`, FF-2)."""
         arm = self.arming
         if arm is None:
-            return
+            arm = self._day_arming()
+            if arm is None or not self._flows_known():
+                return
         realised: dict[str, Decimal] = {}
         today = self.ny_date().isoformat()
         for t in self.oms.trades.values():
@@ -1785,7 +1943,9 @@ class Gateway:
                 ):
                     self._page_once("LATCH_STOP_SLIPPAGE")
             t.slip_checked = True  # only once it is counted: a failed write judges it again next poll
-            self.oms.save(t)
+            # strict (F4): a save that fails here still raises, so `_execution_stops` pages LATCH_UNREADABLE and
+            # disarms as it always has. An exit never passes through this save.
+            self.oms.save(t, strict=True)
 
     def _session_rules(self) -> None:
         """Intraday only: every trade is flat by the close minus `flat_before_close` (earlier on a half day, and by
@@ -2489,6 +2649,7 @@ class Gateway:
         self._notes_before = len(t.notes)  # what this run notes on the trade is why it was held (`_hold`)
         if self._view() is None and not self._snapshot_usable():
             return Result("refused", ["BROKER_UNREADABLE"])
+        self._find_lost()  # an intent can come before the first poll
         try:
             iid = intent["intent_id"]
             if intent["kind"] == "protect":
@@ -2762,7 +2923,11 @@ class Gateway:
                 "disarmed_codes": sorted(self.disarmed),
                 # P-CAL 12: with the pauses, so an engine sees why its entries are refused
                 "entries_off_codes": sorted(
-                    {*self.entries_off, *(() if self._clock_fresh() else ("BROKER_CLOCK_STALE",))}
+                    {
+                        *self.entries_off,
+                        *(() if self._clock_fresh() else ("BROKER_CLOCK_STALE",)),
+                        *(("CASH_FLOWS_UNREADABLE",) if self._flows_unread else ()),  # FF-2: no limit is judged
+                    }
                 ),
                 "broker_rejected_entries": dict(sorted(self.entry_rejects.items())),  # F4: this session, by class
                 "kill_state": int(kill.state) if kill.state is not None else 0,

@@ -151,6 +151,8 @@ def reconcile(
             if o.group_id and o.group_id in live_groups:
                 continue  # never the OTO leg of a live entry: its own trade's fills are the truth
             owner = oms.stop_owner(o.id)
+            if owner in oms.unread:
+                continue  # its stop stays as it is until the broker's order list has been read (`OMS.find_lost`)
             had = oms.s.holding(owner) if owner is not None else 0
             if owner is not None and not oms.s.reserve(owner, RESIZE_CALLS):
                 continue  # P-BUD: a trade's stop is cancelled only with the calls that rest it again held

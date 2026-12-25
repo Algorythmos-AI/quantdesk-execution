@@ -203,7 +203,7 @@ whether it is fit:
   view at most 30 s old, `SNAPSHOT_MAX_AGE_S`, not the 10 s entry limit), `RECONCILE_MISMATCH` (a confirmed position
   finding: placed right after the view because it is only known from a fresh view, and before everything else because
   a position nobody accounts for matters at every hour), `BROKER_CLOCK_STALE` (a good broker clock read at most 90 s
-  ago, `_clock_fresh` as entries use it, unchanged here), `CALENDAR_NOT_COVERED`, `TRADE_STREAM_DOWN` (up, or down
+  ago, `_clock_fresh` as entries use it: an answer too late to prove the skew is inside the bound is not one, FF-4), `CALENDAR_NOT_COVERED`, `TRADE_STREAM_DOWN` (up, or down
   for under 300 s, `STREAM_DOWN_PAGE_S`; a down time that reads as ahead of the clock is not fit),
   `UNPROTECTED_LATCH` (the latch, or its file unreadable), `POSITION_UNPROTECTED` (every held position
   `protected_at_broker`, or inside its 2-poll unprotected latch: counted fewer than 2 fresh polls with no stop working,
