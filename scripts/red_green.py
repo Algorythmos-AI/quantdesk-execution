@@ -13091,7 +13091,7 @@ BREAKS += [
     ),
     b(
         "AUTOARM",
-        f"{AG}::test_hook_a_restart_under_an_automatic_arming_suspends_and_never_restores_it",
+        f"{AG}::test_hook_an_automatic_arming_first_read_long_after_a_restart_is_not_restored",
         "gateway.py",
         "an automatic arming is restored after a restart like the owner's",
         ("        if raw == self._journal_arm and not auto:", "        if raw == self._journal_arm:"),

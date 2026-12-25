@@ -90,6 +90,27 @@ def test_hook_a_restart_under_an_automatic_arming_suspends_and_never_restores_it
     assert night.read(r.data).status == night.ENDED
 
 
+def test_hook_an_automatic_arming_first_read_long_after_a_restart_is_not_restored(tmp_path: Path) -> None:
+    """The api is down for the first polls after the restart, so when it serves the arming again the view is
+    reconciled and nothing of the gateway's own refuses it: the owner's arming would be restored here."""
+    r = proto.rig(tmp_path)
+    taken_and_confirmed(r)
+    r.arm_down = True
+    r.restart()
+    for _ in range(3):
+        proto.later(r, 2)
+        r.beat()
+        r.gw.poll()
+    assert r.gw.reconcile_clean
+    r.arm_down = False
+    for _ in range(3):
+        proto.later(r, 2)
+        r.beat()
+        r.gw.poll()
+        assert r.gw.arming is None and not r.gw.armed()
+    assert "AUTO_RESTART" in r.gw.arm_refused and not (r.data / "armed").exists()
+
+
 def test_hook_a_dropped_arming_writes_no_disarm_row_and_removes_the_armed_marker(tmp_path: Path) -> None:
     r = proto.rig(tmp_path)
     take(r)
