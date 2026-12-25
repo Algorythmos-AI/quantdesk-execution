@@ -2487,18 +2487,25 @@ unit/test_database_lost_unread_stop.py, a cancelled stop whose end the gateway d
 - `test_db3_a_restart_right_after_the_return_puts_the_stop_back_with_the_first_view`
 - `test_db3_the_follow_up_moves_no_stop_on_an_old_view`
 - `test_db3_a_trade_left_bare_for_60_s_after_the_return_is_paged_once`
+- `test_db3_a_sell_whose_cancel_is_out_and_cannot_be_read_does_not_silence_the_page`
+- `test_db3_the_page_counts_from_the_last_time_the_trade_became_bare`
+- `test_db3_a_store_that_comes_and_goes_does_not_start_the_count_again`
 - `test_db3_a_restart_between_the_cancel_and_its_landing_puts_the_stop_back_once_the_lease_is_there`
 
 unit/test_read_backoff.py, how long the adapter waits after a read that failed:
 
 - `test_db3_an_order_is_read_by_its_id_while_the_order_list_fails`
 - `test_db3_the_order_list_is_read_while_a_read_by_id_waits`
-- `test_db3_every_order_read_by_id_waits_together`
 - `test_d5_a_read_by_id_that_failed_once_is_no_outage_of_a_broker_that_answers`
 - `test_d5_an_order_list_that_fails_is_an_outage_although_orders_are_read_by_id`
 - `test_d5_a_read_by_id_that_failed_long_ago_waits_2_s_again_and_not_the_doubled_time`
 - `test_d5_one_position_waits_with_the_list_of_positions`
 - `test_d5_a_list_that_answers_does_not_shorten_a_wait_that_runs`
+
+unit/test_joined_four_trades.py, four trades while the lease store is lost and the broker, or our call budget, gives nothing:
+
+- `test_joined_a_dark_broker_takes_one_lookups_time_out_a_poll_and_four_trades_come_back_under_their_stops`
+- `test_joined_four_trades_in_an_outage_with_every_window_used_up_end_under_their_stops`
 
 unit/test_database_lost_age.py, when nobody has asked the store for a while:
 

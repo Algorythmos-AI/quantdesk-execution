@@ -14208,7 +14208,7 @@ BREAKS += [
     ),
     b(
         "DB-3",
-        f"{LC}::test_db3_every_trade_is_back_under_its_stop_with_the_calls_of_one_minute[4-0.1-2.0]",
+        f"{LC}::test_db3_a_stop_stays_when_the_calls_of_its_way_back_cannot_be_held[rule]",
         "risk/database_lost.py",
         "a stop is taken away without the calls of its way back held",
         ("            self._lost = True\n            return WAY_BACK_CALLS", "            return 0"),
@@ -14371,13 +14371,6 @@ BREAKS += [
     ),
     b(
         "DB-3",
-        f"{L_UNREAD}::test_db3_the_store_back_between_a_stops_cancel_and_its_landing_leaves_the_lots_bare_for_two_polls_at_most[0.0-3.0]",
-        "risk/database_lost.py",
-        "the store back, a stop is still kept away for a sell that no longer comes",
-        ("                self._each(self._active(self._closing), self._no_hold)\n", ""),
-    ),
-    b(
-        "DB-3",
         f"{L_UNREAD}::test_db3_a_stop_that_ends_after_the_return_is_followed_although_no_view_comes[account-5.0]",
         "risk/database_lost.py",
         "the store back, nobody follows a stop whose cancel is still out",
@@ -14388,7 +14381,7 @@ BREAKS += [
         f"{L_UNREAD}::test_db3_a_stop_that_ends_after_the_return_is_followed_although_no_view_comes[positions-45.0]",
         "risk/database_lost.py",
         "the store back, a stop is seen to have ended and none is rested",
-        ("for step in (self._go_on, self._rest_bare, self._say_alone):", "for step in (self._say_alone,):"),
+        ("for step in (self._rest_bare, self._go_on, self._say_alone):", "for step in (self._say_alone,):"),
     ),
     b(
         "DB-3",
@@ -14396,7 +14389,7 @@ BREAKS += [
         "risk/database_lost.py",
         "the store back, a sell's cancel that lands with no view is not followed",
         (
-            "for step in (self._go_on, self._rest_bare, self._say_alone):",
+            "for step in (self._rest_bare, self._go_on, self._say_alone):",
             "for step in (self._rest_bare, self._say_alone):",
         ),
     ),
@@ -14405,7 +14398,7 @@ BREAKS += [
         f"{L_UNREAD}::test_db3_a_trade_left_bare_for_60_s_after_the_return_is_paged_once",
         "risk/database_lost.py",
         "the store back, a trade with neither a stop nor a sell is not paged",
-        ("for step in (self._go_on, self._rest_bare, self._say_alone):", "for step in (self._go_on, self._rest_bare):"),
+        ("for step in (self._rest_bare, self._go_on, self._say_alone):", "for step in (self._rest_bare, self._go_on):"),
     ),
     b(
         "DB-3",
@@ -14419,6 +14412,33 @@ BREAKS += [
         (
             " and self.gw.oms._working_sell(t) is not None:\n            self.gw.oms.sync",
             ":\n            self.gw.oms.sync",
+        ),
+    ),
+    b(
+        "DB-3",
+        f"{L_UNREAD}::test_db3_a_sell_whose_cancel_is_out_and_cannot_be_read_does_not_silence_the_page",
+        "risk/database_lost.py",
+        "the store back, any sell that is not known to have ended counts as one that works",
+        (
+            "        if order and not oms._cancel_asked(order):",
+            "        if sell is not None or (order and not oms._cancel_asked(order)):",
+        ),
+    ),
+    b(
+        "DB-3",
+        f"{L_UNREAD}::test_db3_the_page_counts_from_the_last_time_the_trade_became_bare",
+        "risk/database_lost.py",
+        "the time with neither a stop nor a sell runs on through a second outage",
+        ("            self._each(self._followed(), self._say_alone)\n", ""),
+    ),
+    b(
+        "DB-3",
+        f"{L_UNREAD}::test_db3_a_store_that_comes_and_goes_does_not_start_the_count_again",
+        "risk/database_lost.py",
+        "each return of the store starts the time with neither a stop nor a sell again",
+        (
+            "                self._after.update({t.trade_id: until for t in self._active(self._closing)})\n",
+            "                self._after.update({t.trade_id: until for t in self._active(self._closing)})\n                self._alone.clear()\n",
         ),
     ),
     b(
@@ -14813,14 +14833,14 @@ BREAKS += [
     ),
     b(
         "DB-3",
-        f"{LC}::test_db3_one_trade_with_every_window_used_up_is_not_left_without_a_stop_or_a_sell[0.3-sells rest]",
+        f"{L_UNREAD}::test_db3_with_every_window_used_up_a_stop_that_ends_late_is_still_followed_by_the_sell[3.0]",
         "oms/manager.py",
         "the reads round the stop's cancel are not held in an outage",
         ("need = STOP_CALLS * (", "need = 1 * ("),
     ),
     b(
         "DB-3",
-        f"{LC}::test_db3_one_trade_with_every_window_used_up_is_not_left_without_a_stop_or_a_sell[0.3-sells rest]",
+        f"{L_UNREAD}::test_db3_with_every_window_used_up_a_stop_that_ends_late_is_still_followed_by_the_sell[3.0]",
         "oms/manager.py",
         "only one of the two reads round the stop's cancel is held",
         ("need = STOP_CALLS * (", "need = 2 * ("),
@@ -24854,7 +24874,10 @@ BREAKS += [
         "unit/test_budget_floor.py::test_pbud_with_the_routine_window_full_the_sells_of_one_two_and_four_positions_go_out[2-exit]",
         "oms/manager.py",
         "what a landed cancel no longer needs stays held",
-        ("        self.s.release(t.trade_id, keep=self._calls_after(t, partial) + (0 if gone else 1))", "        pass"),
+        (
+            "        if not self.s.outage.way_back():\n            self.s.release(t.trade_id, keep=after",
+            "        if False:\n            self.s.release(t.trade_id, keep=after",
+        ),
     ),
     b(
         "LO-4",
@@ -25214,6 +25237,23 @@ BREAKS += [
         "risk/standing.py",
         "a latch no disk took disarms nothing",
         ('            self.gw._disarm_for_latch(["latch:unreadable"])\n', "            pass\n"),
+    ),
+    b(
+        "JOIN",
+        f"{L_UNREAD}::test_db3_a_sells_cancel_that_lands_late_with_every_window_used_up_is_seen_too[8.0]",
+        "oms/manager.py",
+        "in an outage a landed cancel gives back the reads its trade's way back needs",
+        (
+            "        if not self.s.outage.way_back():\n            self.s.release(t.trade_id, keep=after",
+            "        if True:\n            self.s.release(t.trade_id, keep=after",
+        ),
+    ),
+    b(
+        "JOIN",
+        "unit/test_joined_four_trades.py::test_joined_a_dark_broker_takes_one_lookups_time_out_a_poll_and_four_trades_come_back_under_their_stops[reads by id-10.0]",
+        "oms/turns.py",
+        "with the broker dark each trade's lookup takes a time-out of its own in one poll",
+        ("        if self.spent or (poll and any(", "        if (poll and any("),
     ),
 ]
 

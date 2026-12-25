@@ -161,9 +161,19 @@ A trade still open by then has only its stop at the broker. So:
   poll that sees the cancel landed, not after the 15 s for which an ordinary exit keeps it away for its sell. From the
   first renewal that is granted, each trade this rule was closing is followed for one window more (110 s): its cancelled stop
   is read by its id at the start of every poll, and one rests at the end if that stop has ended and nothing was sent. So a
-  view that fails just then hides nothing. While a stop rests the follow-up does nothing, and it starts no exit. A sell that
-  already works, whoever sent it, is followed through a view that stays away: it fills, or is taken back after its ordinary
-  time and the stop rests again. A trade with neither for 60 s is paged `DATABASE_LOST_NO_STOP`.
+  view that fails just then hides nothing. While a stop rests the follow-up does nothing. A sell that already works, whoever
+  sent it, is followed through a view that stays away: it fills, or is taken back after its ordinary time and the stop rests
+  again. It starts no exit, but for the ordinary one after a stop that the broker refused more than three times
+  (`PROTECT_FAILED_CLOSING`): that one starts without a view too, and reads the position itself before it sells.
+- **The page of that time**: a trade with neither a stop nor a sell for 60 s is paged `DATABASE_LOST_NO_STOP`. An order that
+  this gateway asked away and cannot read counts as gone, so the page can come for a stop that rests, when the broker lost
+  the cancel. The 60 s run on through a second outage, unless a stop rested or a sell worked in it.
+- **What the follow-up does not cover**: it ends after 110 s, so a trade that becomes bare in its last 60 s is not paged by
+  it. A store that first refuses the lease and grants it later leaves nothing to follow, like a restart. It follows the
+  trade and not one stop, so it also ends the 15 s for which a new exit keeps the stop away: with a broker whose cancels
+  land later than an exit waits, that exit may not sell before the follow-up ends, and the stop rests meanwhile. Lots that
+  were sold by hand while no view came are still held in our books, and a stop is sent for them: for an option the broker
+  is expected to refuse it (not tried at the broker), for a stock with no position left it could open a short.
 - **The store back while a sell still works**: those calls stay the sell's own (`DatabaseLost.way_back`), whoever sent it,
   until it has filled, was taken back or is known absent; for one window (110 s) at the most, since a sell's end may never
   be known, and not at all once the lease is refused. The sell has its ordinary time again, then the ordinary way back.
@@ -229,7 +239,10 @@ A trade that is held back pages these and not `FLATTEN_FAILED`: the cut-off is a
 *What this does not cover.*
 - The gateway restarts while the store is away: it holds no lease and sends nothing. The stops at the broker stay, but a
   trade whose stop was just cancelled stays without one as long as the store stays away, and up to about two minutes more:
-  the new process waits until 120 s after the last renewal that reached the row.
+  the new process waits until 120 s after the last renewal that reached the row. The two minutes hold only while the
+  minute's windows have calls left; with other traffic in them the longest seen was 258.5 s. This is the price of the rule:
+  in the simulated nights with a restart in the outage, more were without a stop and a sell for over 60 s than with no rule
+  at all (94 and 61 against 32 and 22, in two sets), since without it no stop is cancelled in an outage.
 - **After a freeze the next gateway can wait one more TTL** (above): about 120 s from the store's return, when the old
   gateway is gone. There are never two holders, and the stops rest meanwhile.
 - **A gateway that hangs after a freeze, its connection alive, keeps the next one out for as long as it lives,** also when
