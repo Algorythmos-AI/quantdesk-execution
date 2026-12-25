@@ -261,13 +261,13 @@ class Uncovered:
 
     def _count(self) -> None:
         now = self.r.clock()
+        for page in self.r.pages:  # raised since the last look, and the clock has stood still from then to this step
+            self._paged.setdefault(page, self.last)
         if self._bare:
             step = (now - self.last).total_seconds()
             self._run, self.total = self._run + step, self.total + step
             self.longest = max(self.longest, self._run)
         self.last = now
-        for page in self.r.pages:
-            self._paged.setdefault(page, now)
 
     def told(self, code: str) -> float | None:
         at = [x for page, x in self._paged.items() if page.startswith(code)]

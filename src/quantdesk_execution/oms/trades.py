@@ -14,6 +14,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import os
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path
@@ -118,6 +119,13 @@ class Trade:
     @property
     def exit_value(self) -> Decimal:
         return sum((int(q) * Decimal(px) for q, px in self.sells.values()), Decimal(0))
+
+    def number(self, others: Iterable[Trade]) -> bool:
+        """Give the trade its number that day (`page_no`) if it has none yet; True when it is new, and to be saved."""
+        if self.page_no:
+            return False
+        self.page_no = 1 + sum(1 for x in others if x.date == self.date and x.page_no)
+        return True
 
     def book_sell(self, broker_id: str, filled_qty: int, avg: Decimal | None) -> int:
         """Record a sell order's cumulative fill (idempotent: the same report twice books nothing). Returns the new

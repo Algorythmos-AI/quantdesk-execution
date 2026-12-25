@@ -11,15 +11,14 @@ from typing import Any
 import pytest
 
 from doubles.night import PatientRig, run
-from doubles.rig import OCC, Rig
+from doubles.rig import OCC
 from quantdesk_execution.broker.base import BrokerRejected, TransportError
 from quantdesk_execution.oms.manager import MAX_SELL_REFUSALS, OMS
 from quantdesk_execution.oms.trades import Trade
 from quantdesk_execution.types import OrderRequest
+from unit import test_quiet_pages_flatten as flat
 from unit import test_standing_stops_restart as marks
 from unit.test_database_lost import Sim
-from unit.test_quiet_pages_flatten import CODE, after, armed, stock
-from unit.test_quiet_pages_flatten import polls as quiet_polls
 from unit.test_t1_t2_exit_and_restart import _lost_sell, polls
 
 
@@ -61,39 +60,6 @@ def test_joined_a_page_of_the_lost_store_goes_out_bare_when_the_trades_own_page_
     _no_number(monkeypatch, 1)
     s.r.gw.database_lost._say(s.t, "DATABASE_LOST_NO_STOP")
     assert s.r.pages.count("DATABASE_LOST_NO_STOP") == 1
-
-
-def _not_flat(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, times: int) -> tuple[Rig, Trade]:
-    """A close of the gateway's own that has not worked for five minutes, and the page about it fails `times` times."""
-    r: Rig = armed(tmp_path)
-    t = stock(r)
-    r.quotes.q.clear()
-    r.kill(3)
-    quiet_polls(r, after(r, 290))
-    vars(r.oms).update(_flatten=lambda *_a, **_k: False)
-    _no_number(monkeypatch, times)
-    r.clock.sleep(20)
-    r.beat()
-    r.gw.poll()
-    return r, t
-
-
-def test_joined_the_page_of_a_close_that_does_not_work_goes_out_at_the_poll_that_finds_it(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    r, t = _not_flat(tmp_path, monkeypatch, 1)
-    assert r.pages.count(f"{CODE}_T{t.page_no}") == 1
-
-
-def test_joined_the_page_of_a_close_that_does_not_work_is_sent_again_when_it_failed(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    r, t = _not_flat(tmp_path, monkeypatch, 2)
-    assert not [p for p in r.pages if p.startswith(CODE)]
-    r.clock.sleep(2)
-    r.beat()
-    r.gw.poll()
-    assert r.pages.count(f"{CODE}_T{t.page_no}") == 1
 
 
 @pytest.mark.parametrize(
@@ -152,3 +118,20 @@ def test_joined_a_mark_the_order_manager_made_is_saved_later_when_its_save_faile
     monkeypatch.setattr(r.oms.store, "save", real)
     run(r, 10)
     assert marks._on_file(r, t) == {"sell_refused": False}
+
+
+@pytest.mark.parametrize(
+    "scene",
+    [
+        flat.test_qp_a_start_that_cannot_be_saved_counts_from_the_restart_and_the_page_still_goes_out,
+        flat.test_qp_a_trade_number_that_cannot_be_saved_does_not_hold_the_page_back,
+    ],
+    ids=["start", "number"],
+)
+def test_joined_a_save_that_fails_for_another_reason_than_the_disk_does_not_hold_the_page_of_a_close_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scene: Callable[[Path], None]
+) -> None:
+    """The same two scenes: what a full disk refuses is no longer raised (F4), any other failure is, and the page of a
+    close that does not work waits for neither."""
+    monkeypatch.setattr(flat, "OSError", RuntimeError, raising=False)  # what the scenes' saves fail with
+    scene(tmp_path)

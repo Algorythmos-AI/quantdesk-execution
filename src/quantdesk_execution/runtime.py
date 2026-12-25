@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import json
 import logging
@@ -40,9 +41,11 @@ from quantdesk_execution.risk.latches import Latches
 
 
 def log(event: str, **fields: Any) -> None:
-    """One structured JSON line per event, no secrets (callers pass codes and counts only)."""
-    sys.stdout.write(json.dumps({"ts": dt.datetime.now(dt.UTC).isoformat(), "event": event, **fields}) + "\n")
-    sys.stdout.flush()
+    """One structured JSON line per event, no secrets (callers pass codes and counts only). Never raises: a stdout that
+    is broken must not end a poll, nor keep a page or a sell from going out."""
+    with contextlib.suppress(Exception):
+        sys.stdout.write(json.dumps({"ts": dt.datetime.now(dt.UTC).isoformat(), "event": event, **fields}) + "\n")
+        sys.stdout.flush()
 
 
 def page_key(code: str, now: dt.datetime) -> str:
@@ -135,7 +138,10 @@ class Pages:
     stops a page.
 
     QP: with `quiet`, a page's key says whether it may be sent without sound in the owner's quiet hours
-    (`QuietPages.suffix`). The code, the priority and the ledger line do not change."""
+    (`QuietPages.suffix`). The code, the priority and the ledger line do not change.
+
+    QP: a page, and the end of one, is handed to the pager first, which is memory only. The log line and the ledger line
+    follow it: a disk that hangs, or a log that breaks, holds back neither the page nor the loss of an earlier one."""
 
     def __init__(
         self,
@@ -211,38 +217,42 @@ class Pages:
             finally:
                 os.close(fd)
         except Exception:  # noqa: BLE001 — evidence only: a page is never stopped by its ledger
-            self.log("page_ledger_unwritten", code=code or "")
+            self._log_line("page_ledger_unwritten", code=code or "")
 
-    def page(self, code: str) -> None:
-        self.log("page", code=code)
-        self._ledger("page", code, page_priority(code))
+    def _log_line(self, event: str, **fields: Any) -> None:
+        with contextlib.suppress(Exception):  # a log that breaks keeps no page, and no line of the ledger
+            self.log(event, **fields)
+
+    def _hand(self, call: Callable[[Pager], None], code: str, event: str, line: str, priority: int) -> None:
+        """To the pager, and then what is written of it: the log's `event`, the ledger's `line`, and a loss."""
+        lost: Exception | None = None
         if self.pager is not None:
             try:
-                mark = self.quiet.suffix(code) if self.quiet is not None else ""
-                fire(self.pager, self.key(code) + mark, code, self.env)
+                call(self.pager)
             except Exception as e:  # noqa: BLE001 — PageLostError, of an earlier page
-                self._keep(e, code)
+                lost = e
+        self._log_line(event, code=code)
+        self._ledger(line, code, priority)
+        if lost is not None:
+            self._keep(lost, code)
+
+    def page(self, code: str) -> None:
+        def call(pager: Pager) -> None:
+            mark = self.quiet.suffix(code) if self.quiet is not None else ""
+            fire(pager, self.key(code) + mark, code, self.env)
+
+        self._hand(call, code, "page", "page", page_priority(code))
 
     def resolve(self, code: str) -> None:
         """A paged condition ended. One call ends it under the plain key and under the one marked quiet: core clears
         every latch of `<key>` and of `<key>@...`."""
-        self.log("resolved", code=code)
-        self._ledger("resolve", code, 2)
-        if self.pager is not None:
-            try:
-                self.pager.resolve(self.key(code), "QD execution", page_text(self.env, resolve_text(code)))
-            except Exception as e:  # noqa: BLE001 — PageLostError, of an earlier page
-                self._keep(e, code)
+        text = page_text(self.env, resolve_text(code))
+        self._hand(lambda p: p.resolve(self.key(code), "QD execution", text), code, "resolved", "resolve", 2)
 
     def lapsed(self, code: str) -> None:
         """A paged condition that no longer applies though it did not clear (`resolve_text`, lapsed)."""
-        self.log("lapsed", code=code)
-        self._ledger("lapsed", code, 2)
-        if self.pager is not None:
-            try:
-                self.pager.resolve(self.key(code), "QD execution", page_text(self.env, resolve_text(code, lapsed=True)))
-            except Exception as e:  # noqa: BLE001 — PageLostError, of an earlier page
-                self._keep(e, code)
+        text = page_text(self.env, resolve_text(code, lapsed=True))
+        self._hand(lambda p: p.resolve(self.key(code), "QD execution", text), code, "lapsed", "lapsed", 2)
 
     def rings_now(self, code: str) -> bool:
         """QP: a page already sent today that must be sent again, to ring (`QuietPages.rings_now`). Never raises."""
@@ -254,7 +264,7 @@ class Pages:
 
     def _keep(self, e: Exception, code: str) -> None:
         self._lost = e
-        self.log("page_lost", code=code)
+        self._log_line("page_lost", code=code)
         self._ledger("lost", None, 5)  # core names no page: `code` is the page that heard of an earlier loss
 
     def close(self, timeout_s: float) -> bool:

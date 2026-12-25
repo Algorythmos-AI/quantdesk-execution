@@ -82,6 +82,7 @@ from quantdesk_execution.risk.latches import Latches, durable_write
 from quantdesk_execution.risk.limits import Limits
 from quantdesk_execution.risk.own_flatten import OwnFlatten
 from quantdesk_execution.risk.standing import StandingStops
+from quantdesk_execution.risk.trade_watch import TradeWatch
 from quantdesk_execution.types import Account, AssetClass, BrokerClock, BrokerOrder, OrderRequest, Position, StopLoss
 
 STALE_VIEW_S = 10.0
@@ -528,6 +529,7 @@ class Gateway:
         self.lapsed, self.held = lapsed, held  # a page that no longer applies; a page held back (DAMPED)
         self.rings_now = rings_now  # QP: a page sent without sound that is a danger now
         self.own_flatten = OwnFlatten(self)  # QP: FLATTEN_NOT_FLAT
+        self.trade_watch = TradeWatch(self)  # QP: NO_KNOWN_STOP, CLOSE_NOT_KNOWN, CANNOT_CLOSE, latches
         oms.opening_minute = self.in_opening_minute  # E7: wired here, so every gateway (and every test) has it
         oms.session_close = self._close_at
         oms.in_session = self._in_session
@@ -1468,6 +1470,7 @@ class Gateway:
         try:
             account = self._timed("account", self.b.account)
             open_orders = self._timed("open_orders", self.b.open_orders)
+            self.trade_watch.orders(open_orders)  # QP: known though the next read fails. A page only; it never raises
             positions = {p.symbol: p for p in self._timed("positions", self.b.positions)}
         except BrokerError:  # unreachable, or refused (a 401/403 key): no view, and the poll goes on (QD-DEC-0005)
             return None
@@ -1565,9 +1568,17 @@ class Gateway:
             self._untold, self._arm_read = True, False
             self._unread, self._early = True, {}
             try:
-                self.disarm_told.restore()
-                with self.oms.s.turns.one("poll"):
-                    self._poll()
+                try:
+                    self.disarm_told.restore()
+                    with self.oms.s.turns.one("poll"):
+                        self._poll()
+                finally:
+                    # QP: pages only, after a poll that raised too; none of these raises. First what may ring, then
+                    # all that is written: a disk that hangs holds back no page of this poll, and nothing it sends
+                    self.own_flatten.check()  # it asks no file
+                    self.trade_watch.check()
+                    self.trade_watch.finish()
+                    self.own_flatten.finish()
                 self._keep_states()  # not after a raise: a kept answer never shows a poll half-way
             except BaseException:
                 self._drop_kept()  # G-2: nor is an earlier answer given after a poll that raised
@@ -1654,6 +1665,7 @@ class Gateway:
             self.market_halt = self.market.market_halt()
             self._entitlement()
             account = self._view()
+            self.trade_watch.look(read=account is not None)  # QP: what it shows, before this poll changes anything
             self._account_gate()
             outage = getattr(self.b, "outage_s", None)
             if outage is not None and outage() > BROKER_OUTAGE_PAGE_S:
@@ -1677,6 +1689,7 @@ class Gateway:
                     self._page_once(getattr(e, "code", "TRADE_SYNC_FAILED"))
             self._watch_conditions()
             self.own_flatten.begin()  # with a stale view too: a close that is due and cannot be sent counts
+            self.trade_watch.may_sell(lease_ok and (account is not None or self._snapshot_usable()))  # QP: CANNOT_CLOSE
             # the protective paths run on this poll's view, or on the last one when it is under 30 s old (a 429 or a
             # timeout never skips a stop, a kill or the session-end flatten, E3); reconcile and latches need a fresh one
             if self._snapshot_usable() or account is not None:
@@ -1710,7 +1723,6 @@ class Gateway:
             elif not lease_ok and "LEASE_LOST" in self._episode:
                 # still not renewed, with no arming and nothing open: it did not clear, it stopped mattering
                 self._end_episode("LEASE_LOST", lapsed=True)
-            self.own_flatten.check()
             self._dne_rules()  # F3: its own read, so a stale view never skips the do-not-exercise sweep
             if account is not None or self._snapshot_usable():
                 # after every rule above that closes a position by itself, and before `_latches` disarms on what trips

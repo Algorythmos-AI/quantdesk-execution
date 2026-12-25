@@ -1,7 +1,8 @@
 """The owner's quiet hours (`QD_QUIET_HOURS`): in them a page makes a sound only for a danger.
 
-A danger is a page of `RINGS` (a trade that has no stop, or that cannot be closed) while a trade may be open. Every
-other page is still sent, on the same channels, without sound. Nothing else about a page changes: its priority, its
+A danger is a page of `RINGS` (a trade that has no stop, or that cannot be closed) while a trade may be open. A page of
+`SILENT` never is one. A code on neither list was not decided by anyone, so it is not known to be harmless: it is taken
+for a listed one. Every page that is no danger is still sent, on the same channels, without sound. Nothing else about a page changes: its priority, its
 60 s marker, its spool, its ledger line and its loss are core's and the gateway's as before, so a priority-5 page that
 is lost turns entries off whether it would have made a sound or not (W2).
 
@@ -11,9 +12,9 @@ are no quiet hours and every page rings.
 Whether a page is a danger is decided once, when it is raised, on the thread that raises it (`suffix`), and travels in
 the page's key, which core keeps with the page through its spool and a restart:
 
-  * a code off the list keeps the key it always had, and is silent in the hours by its code;
-  * a listed code raised while a trade may be open, or while that is not known, keeps the key it always had, and rings;
-  * a listed code raised while nothing is held (`Gateway.may_hold`) has `MARK` after its key, and is
+  * a code of `SILENT` keeps the key it always had, and is silent in the hours by its code;
+  * any other code raised while a trade may be open, or while that is not known, keeps the key it always had, and rings;
+  * any other code raised while nothing is held (`Gateway.may_hold`) has `MARK` after its key, and is
     silent in the hours. Should it become a danger the same night, it is paged again (`rings_now`) under the plain key,
     which core has not seen: it rings.
 
@@ -39,11 +40,11 @@ from zoneinfo import ZoneInfo
 from quantdesk_core import pushover, telegram
 from quantdesk_core.alerts import Alerts
 
-# The pages that ring in the quiet hours while a trade may be open. Numbers may follow the code (`listed`). A code that
-# is not here is sent without sound; tests/unit/test_quiet_pages_codes.py has the list of those, and fails for a code
-# of `src` that is on neither.
+# The pages that ring in the quiet hours while a trade may be open. Numbers may follow the code (`listed`). `SILENT`
+# below has the others; tests/unit/test_quiet_pages_codes.py fails for a code of `src` that is on neither or on both.
 UNPROTECTED: Final = frozenset(
     {
+        "NO_KNOWN_STOP",  # for a minute: whatever the reason
         "NO_STOP_ORDER_UNKNOWN",
         "DATABASE_LOST_NO_STOP",
         "DATABASE_LOST_CHECK_FAILED",  # the rule that protects a trade in an outage has itself failed
@@ -62,10 +63,13 @@ NOT_CLOSED: Final = frozenset(
         "LATCH_SELL_REFUSED",
         "FLATTEN_LADDER_EXHAUSTED",
         "FLATTEN_NOT_FLAT",  # the gateway's own close, five minutes on
+        "CLOSE_NOT_KNOWN",  # so it cannot be closed at the session's end
+        "CANNOT_CLOSE",  # five minutes without the lease or a view of the broker: no sale could be sent
         "EOD_NOT_FLAT",
         "SHORT_POSITION",
         "UNKNOWN_POSITION",
         "SHORT_DELIVERY",
+        "OPTION_DELIVERY",  # stock is held, and nothing can protect it before the open
         "PROTECT_FAILED_CLOSING",  # bare while it is closed
         "LATCH_EXIT_NOT_FLAT",
         "LATCH_HELD_PAST_CLOSE",
@@ -74,6 +78,113 @@ NOT_CLOSED: Final = frozenset(
 # a job that could not find out whether a trade is open, or whether an option that expires today was dealt with
 NOT_KNOWN: Final = frozenset({"EOD_POSITIONS_UNREADABLE", "DNE_SWEEP_FAILED"})
 RINGS: Final = UNPROTECTED | NOT_CLOSED | NOT_KNOWN
+# Sent without sound in the quiet hours, trade or no trade, and one word why.
+SILENT: Final = {
+    # entries: off or refused; nothing that is open is touched
+    "ACCOUNT_UNVERIFIED": "entries",
+    "ARM_REFUSED": "entries",
+    "ARM_SOURCE_UNREACHABLE": "entries",
+    "ARM_WINDOW_NOT_READY": "entries",
+    "CALENDAR_CONTRADICTS_CLOCK": "entries",
+    "CALENDAR_REFETCH_FAILED": "entries",
+    "CALENDAR_UNAVAILABLE": "entries",
+    "DATABASE_LOST_NOT_LATCHED": "entries",
+    "ENTITLEMENT_LOST": "entries",
+    "KILL_FILE_UNREADABLE": "entries",
+    "PREDECESSOR_PAGE_UNCLAIMED": "entries",
+    # the automatic arming: a night stays off, or its record is late
+    "ARM_TAKE_REPORT_FAILED": "entries",
+    "ARM_TAKE_REPORT_REFUSED": "entries",
+    "AUTO_NIGHT_NOT_CLEAN": "entries",
+    "AUTO_NIGHT_UNWRITABLE": "entries",
+    "AUTO_NIGHT_UNWRITTEN": "entries",
+    "AUTO_SUSPEND_UNWRITTEN": "entries",
+    # a connection lost while the stop rests at the broker
+    "BROKER_CLOCK_UNREADABLE": "connection",
+    "BROKER_RATE_LIMITED": "connection",
+    "BROKER_UNREACHABLE": "connection",
+    "BROKER_VIEW_STALE": "connection",
+    "LEASE_LOST": "connection",
+    "TRADE_STREAM_DOWN": "connection",
+    # a latch alone
+    "LATCH_BLIND_EXITS": "latch",
+    "LATCH_CORRELATED": "latch",
+    "LATCH_DATABASE_LOST": "latch",
+    "LATCH_DAY": "latch",
+    "LATCH_ENGINE_SILENT": "latch",
+    "LATCH_STOP_SLIPPAGE": "latch",
+    "LATCH_UNREADABLE": "latch",
+    "LATCH_WEEK": "latch",
+    # tried again at the next poll; one of the ringing pages follows when it goes on
+    "BROKER_DUPLICATE": "retried",
+    "CALENDAR_MISSING_TRADE_OPEN": "retried",  # fetched again each minute; CLOSE_NOT_KNOWN when no clock says it either
+    "BROKER_ERROR": "retried",
+    "BROKER_REJECTED": "retried",
+    "BROKER_TRANSPORT": "retried",
+    "EXIT_NO_BID": "retried",
+    "EXIT_STOP_UNCONFIRMED": "retried",  # the exit waits; NO_KNOWN_STOP rings when no stop is known to rest
+    "EXIT_POSITION_SHORTFALL": "retried",
+    "FLATTEN_DEFERRED": "retried",
+    "FLATTEN_FAILED": "retried",
+    "FLATTEN_NO_BID": "retried",
+    "JOURNAL_FAILURE": "retried",
+    "LEASE_NOT_HELD": "retried",
+    "ORDER_LIST_UNREADABLE": "retried",  # NO_KNOWN_STOP rings for a bare trade
+    "ORDER_OUTCOME_UNKNOWN": "retried",
+    "RATE_BUDGET": "retried",
+    "SELL_NO_FRESH_POSITION": "retried",
+    "STANDING_CHECK_FAILED": "retried",  # it disarms; the stop rests
+    "STOP_MOVE_WAITING": "retried",
+    "TRADE_SYNC_FAILED": "retried",
+    # exception classes that are never raised on a trade's path; their code is taken with the others'
+    "API_UNREACHABLE": "unreached",
+    "RELAY_BUDGET": "unreached",
+    # an order or a position that was set right, or that is only told
+    "BROKER_ACK_TERMS_DIFFER": "told",
+    "DATABASE_LOST_NO_TRADE": "told",
+    "DATABASE_LOST_SOLD": "told",
+    "DATABASE_LOST_STOP_KEPT": "told",
+    "DELIVERY_PROTECTED": "told",
+    "DNE_SENT": "told",
+    "DUPLICATE_TERMS_DIFFER": "told",
+    "EXCESS_SELLS_CANCELLED": "told",
+    "LATE_FILL_AFTER_ABSENT": "told",
+    "OVERNIGHT_HOLD": "told",
+    "POSITION_SHORTFALL": "told",
+    "RECONCILE_MISMATCH": "told",
+    "RESTARTED_WITH_OPEN_TRADES": "told",
+    "STRAY_ORDER_CANCELLED": "told",
+    "UNKNOWN_LEG_EVIDENCE": "told",
+    "UNKNOWN_ORDER": "told",
+    # the do-not-exercise sweep goes on trying; DNE_SWEEP_FAILED rings when it ends without success
+    "DNE_REFUSED": "retried",
+    "DNE_SWEEP_BROKER_UNREADABLE": "retried",
+    "DNE_SWEEP_NO_CALENDAR": "retried",
+    # evidence, reports and the feed to the api
+    "ARMED_MARKER_UNWRITABLE": "record",
+    "ARRIVAL_MARK_FAILED": "record",
+    "CASH_FLOWS_UNREADABLE": "record",
+    "DELIVERIES_NO_CALENDAR": "record",
+    "DELIVERIES_UNREADABLE": "record",
+    "DISARM_FILE_UNWRITABLE": "record",
+    "DISARM_REPORT_FAILED": "record",
+    "DISARM_REPORT_REFUSED": "record",
+    "EOD_BLOCK_UNWRITTEN": "record",
+    "EOD_CASH_FLOWS_UNREADABLE": "record",
+    "EOD_OPTION_EVENTS_UNREADABLE": "record",
+    "EOD_RECONCILE_BROKER_UNREADABLE": "record",
+    "EOD_RECONCILE_FAILED": "record",  # EOD_NOT_FLAT and EOD_POSITIONS_UNREADABLE ring by themselves
+    "EOD_RESULT_UNWRITTEN": "record",
+    "ORDER_EVENTS_CONFLICT": "record",
+    "ORDER_EVENTS_JOURNAL_UNREADABLE": "record",
+    "ORDER_EVENTS_REFUSED": "record",
+    "ORDER_EVENTS_UNDELIVERED": "record",
+    "ORDER_EVENT_AHEAD_OF_CLOCK": "record",
+    "ORDER_EVENT_SKIPPED": "record",
+    "TRADE_FILE_UNWRITABLE": "record",
+}
+# codes made of a fixed word and a reason or a class: silent whatever follows
+SILENT_FAMILIES: Final = {"DISARMED_": "disarm", "BROKER_REJECTED_ENTRY_": "entries"}
 
 MARK: Final = "@quiet"  # after `@`, so that core's `resolve` of the plain key ends the marked page too
 
@@ -90,8 +201,11 @@ LONGEST: Final = dt.timedelta(hours=12)  # more is a start and an end the wrong 
 
 
 def listed(code: str) -> bool:
-    """On the ringing list, whatever numbers follow: a second outage's (`_2`), a trade's (`_T<n>`), or both."""
-    return re.sub(r"(_\d+)?(_T\d+)?$", "", code, count=1) in RINGS
+    """Does it ring while a trade may be open? `RINGS`, and a code on neither list. Whatever numbers follow the code: a
+    second outage's (`_2`), a trade's (`_T<n>`), or both."""
+    if code.startswith(tuple(SILENT_FAMILIES)):
+        return False
+    return re.sub(r"(_\d+)?(_T\d+)?$", "", code, count=1) not in SILENT
 
 
 @dataclass(frozen=True)

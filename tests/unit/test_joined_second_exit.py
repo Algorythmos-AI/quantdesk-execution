@@ -18,7 +18,7 @@ from quantdesk_execution.oms.manager import OmsConfig
 from quantdesk_execution.oms.trades import Trade
 from unit.test_database_lost import Store
 from unit.test_exits_under_faults import Disk, always
-from unit.test_joined_night import NEEDS_THE_WATCH, RINGS_BY_S
+from unit.test_joined_night import RINGS_BY_S
 
 ENGINE = "options_clone"
 DARK_S = 20  # how long what held or hid the first exit lasts after the second one is posted
@@ -221,7 +221,6 @@ def test_joined_a_second_exit_under_a_new_id_sells_no_lot_twice(
     assert all((x.submitted_at - began).total_seconds() >= UNKNOWN_FOR_S for x in sells(r, OCC) if x.submitted_at)
 
 
-@NEEDS_THE_WATCH
 @pytest.mark.parametrize("full", [False, True], ids=["disk_ok", "disk_full"])
 @pytest.mark.parametrize("second", ["exit", "flatten"])
 @pytest.mark.parametrize("lots", [1, 2])
@@ -241,5 +240,5 @@ def test_joined_a_first_sell_nobody_can_find_rings_after_a_minute(
     run(r, 100, every=POLL_S)
     told = exact.told("NO_KNOWN_STOP")
     if exact.longest <= RINGS_BY_S:
-        pytest.fail("the scene has to leave the lot bare for longer than a minute")  # not what the mark is for
+        pytest.fail("the scene has to leave the lot bare for longer than a minute")
     assert told is not None and told <= RINGS_BY_S

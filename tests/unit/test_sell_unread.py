@@ -179,11 +179,6 @@ def test_joined_with_the_list_never_read_since_the_start_a_working_sell_is_left_
     assert _never_over(r, 120, until=lambda: _covered(r)) <= 35 and len(sells_sent(r)) == 1
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="red until the quiet part's NO_KNOWN_STOP counts lots (risk/trade_watch.py) and is merged",
-)
 @pytest.mark.parametrize("ids", ["dark", "not_there"])
 def test_joined_with_the_list_never_read_a_lot_in_a_sell_long_past_its_time_rings(tmp_path: Path, ids: str) -> None:
     """The same limit with one of two lots in the sell: the other lot has its stop, so no page for a trade without any stop
@@ -200,9 +195,7 @@ def test_joined_with_the_list_never_read_a_lot_in_a_sell_long_past_its_time_ring
     due = max(r.oms.cfg.sell_timeout_s + 60 - since, 0) + 60
     took = polls(r, 300, until=lambda: any(p.startswith("NO_KNOWN_STOP") for p in r.pages))
     if t.held != 2 or [x.qty for x in r.b.resting_stops(OCC)] != [1] or [x.qty for x in r.b.working(OCC)] != [1, 1]:
-        pytest.fail(
-            "the scene has to keep two lots, a stop for one and the sell of the other"
-        )  # not what the mark is for
+        pytest.fail("the scene has to keep two lots, a stop for one and the sell of the other")
     assert took <= due + 5
 
 

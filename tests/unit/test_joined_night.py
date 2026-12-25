@@ -56,11 +56,6 @@ DARK_S = 60
 STOP_BACK_S = 30  # after a cancel no read by id can confirm
 POLL_S = 5
 RINGS_BY_S = 65  # a lot with no known stop for a minute, and the poll that sees it
-NEEDS_THE_WATCH = pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="red until the quiet part's NO_KNOWN_STOP (risk/trade_watch.py) is merged",
-)
 
 
 def _kill_3(r: NightRig) -> None:
@@ -146,7 +141,6 @@ def test_joined_a_closer_s_sell_that_is_not_answered(tmp_path: Path, closer: str
         assert len(sent) > 1 and (sent[1] - sent[0]).total_seconds() >= UNKNOWN_FOR_S
 
 
-@NEEDS_THE_WATCH
 @pytest.mark.parametrize("fault", ["429", "never_arrived"])
 @pytest.mark.parametrize("closer", CLOSERS)
 def test_joined_a_closer_s_sell_nobody_can_find_rings_after_a_minute(tmp_path: Path, closer: str, fault: str) -> None:
@@ -157,7 +151,7 @@ def test_joined_a_closer_s_sell_nobody_can_find_rings_after_a_minute(tmp_path: P
     run(r, 200 + (r.gw.lim.engine_silent_s if closer == "silent" else 0), beat=_beats(closer))
     told = exact.told("NO_KNOWN_STOP")
     if exact.longest <= RINGS_BY_S:
-        pytest.fail("the scene has to leave the lot bare for longer than a minute")  # not what the mark is for
+        pytest.fail("the scene has to leave the lot bare for longer than a minute")
     assert told is not None and told <= RINGS_BY_S
 
 
