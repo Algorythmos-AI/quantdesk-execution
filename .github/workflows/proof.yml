@@ -1,0 +1,21 @@
+name: proof
+on: [pull_request]
+permissions:
+  contents: read
+jobs:
+  outage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5
+      - name: Install (hash-locked) and quantdesk-core at core.pin
+        run: |
+          uv venv .venv --python 3.12
+          uv pip install --python .venv/bin/python --require-hashes -r requirements-dev.txt
+          uv pip install --python .venv/bin/python --no-deps "quantdesk-core @ git+https://github.com/Algorythmos-AI/quantdesk-core@$(cat core.pin)"
+      - name: The outage tests, those with a real Postgres included
+        run: if [ -d tests/outage ]; then QD_TEST_POSTGRES=1 .venv/bin/pytest tests/outage -rs -s --durations=30; else echo none on this branch; fi
