@@ -701,6 +701,7 @@ def test_l1_serve_starts_the_loop_with_its_own_wait_and_the_poll_writes_health(
         on_trade_update=None,
         on_stream_state=None,
         j=SimpleNamespace(healthy=True, seq=0, backlog=[]),
+        auto=SimpleNamespace(started=lambda: None),  # serve judges its start under the process lock
     )
     secrets = SimpleNamespace(
         qd_engine_keys=SecretStr("{}"),
