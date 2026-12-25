@@ -112,7 +112,10 @@ A trade still open by then has only its stop at the broker. So:
   nothing is sent. A good renewal ends it, and a trade whose stop was not touched yet stays open.
 - **A delivery is not closed** (`docs/reconcile.md`, section 4): it is a trade of no engine, nothing sells it but the owner,
   and it keeps its plain stop, which is read back and paged like any other. It counts as a held trade in the cut-off. The
-  owner's request to sell one waits, in order, while no sell may go, and is acted on once the lease is renewed.
+  owner's request to sell one waits, in order, while no sell may go, and is tried once the lease is renewed. A request that
+  is tried and held back counts as acted on, whatever held it back: nothing is sold, there is no page, and it is not tried
+  again. The delivery keeps its stop, or gets a new one once the old one's cancel is confirmed. The owner looks and asks
+  again.
 - **Each trade is closed, held for, paged and carried out by itself**: an error in one keeps no other from its turn, nor the
   latch, the end of the arming and the pages behind it. It is paged `DATABASE_LOST_CHECK_FAILED`, and that trade is tried
   again at the next poll; until then it keeps what rests for it.
@@ -135,12 +138,29 @@ A trade still open by then has only its stop at the broker. So:
   first, parts next, trades given up last. Held at most, measured: 9 calls for one trade and 12 for a part; 27 for four
   trades and 36 for four parts, of the 120 of a minute. Two closes and the polls' own reads can use up a minute: a third
   trade may then wait under its stop until the lease renews.
+- **A stop whose cancel is out is read by its id, at the start of every poll of the outage** and before anything else is
+  spent on its trade: never judged from the last complete view, which is as old as the last poll in which the account, the
+  orders and the positions could all be read. Until the read shows how the stop ended, nothing is sent for its lots. Then
+  what it had filled is booked first, and the rest is sized from the trade's own lots: a stop that filled closes the trade,
+  also while the positions cannot be read. A trade that a poll would leave with neither a stop nor a sell gets its stop at
+  the end of that poll, before the cut-off as well.
+  A free call is used when there is one, one read a poll. With every window used up it is a call the trade holds, and then
+  the reads come 2, 4, 8 and 16 s apart, 16 s from there on. After its stop's cancel a trade holds 7 calls or more and the
+  reads leave one, for the new stop: at least 6 reads, over 46 s, where the way back from 70 to 110 s is 40 s long. A trade whose cancel
+  was out before the outage holds 4: 3 reads in 6 s, and from there on it is read with a free call only. When only one call
+  is left the new stop goes out and is not read back: `DATABASE_LOST_NO_STOP` is then paged although it rests.
+  The sell's own cancel is followed the same way. A sell goes out only while the trade holds as many further reads as its
+  stop's cancel took; without them the stop goes back instead.
+- **The reads by id wait by themselves after a failure** (`broker/alpaca.py`): a failing order list does not hold them up. All
+  of them share one wait, so a dark broker costs a poll one time-out more at the most, and not one for each trade.
+- **The store back between a stop's cancel and its landing**: this rule's close ends there, and the stop goes back in the next
+  poll that sees the cancel landed, not after the 15 s for which an ordinary exit keeps it away for its sell.
 - **The store back while a sell still works**: those calls stay the sell's own (`DatabaseLost.way_back`), whoever sent it,
   until it has filled, was taken back or is known absent; for one window (110 s) at the most, since a sell's end may never
   be known, and not at all once the lease is refused. The sell has its ordinary time again, then the ordinary way back.
   Without this, a store back 45 to 60 s after the last good renewal left the sell's cancel unconfirmed for as long as
   other traffic used every window up. Which sells these are is known in memory only (below).
-- **A stop goes only on a renewal younger than 45 s.** Renewals are asked at the start of a poll, and a slow broker can make
+- **Past 45 s a renewal is asked for once more before a stop is cancelled or a sell sent.** Renewals are asked at the start of a poll, and a slow broker can make
   one last a minute. With the last good one 45 s old or older, one more is asked before a stop is cancelled or a sell
   sent: granted, the exit goes on; failed, the outage's clock decides; refused, nothing goes.
 - **A trade whose protection was given up before the outage** gets its stop back from the cut-off on, since no sell may go
@@ -226,8 +246,8 @@ A trade that is held back pages these and not `FLATTEN_FAILED`: the cut-off is a
 - `DATABASE_LOST_NO_STOP` can be paged now and then for a stop that does rest, when it could not be read back.
 - A do-not-exercise instruction is still sent after the window has ended, as before this rule.
 - A latch folder that cannot be written, and then a restart: the latch is lost with the memory that held it.
-- **The latch file removed in the last seconds before the store is back** stays removed: it is put back only by a poll that
-  could not renew. The gateway is disarmed all the same, and takes a new arming then.
+- **The latch file removed in the last seconds before the store is back** stays removed, and so does one removed while the
+  store answers and refuses to renew, for as long as it does: it is put back only by a poll that could not reach the store. The gateway is disarmed all the same, and takes a new arming then.
 - **A store that can be read but does not renew, past 110 s** (an old session still holds the lock). While its row names this
   gateway, also a row that has run out, a stop can still be put back and a purchase cancelled: when the row was read nobody
   else had taken it. A gateway that takes it between that read and the send is not seen. No trade's stop is cancelled and no
@@ -235,6 +255,12 @@ A trade that is held back pages these and not `FLATTEN_FAILED`: the cut-off is a
 - **A trade the broker refuses every stop for**, given up before the outage or not, has none: nothing can be sold after the
   cut-off. Paged `DATABASE_LOST_NO_STOP`.
 - The host or its network is down, or the broker cannot be reached.
+- **The reads by id fail as well as one of the three reads of the view**: then nobody can tell that a cancelled stop has
+  ended, and none is put beside it. Paged `DATABASE_LOST_NO_STOP`.
+- **A sell whose cancel lands more than about 10 s late, with every window used up to the end:** its lots have neither until a
+  window has a call again. Paged the same.
+- **Lots sold by hand at the broker after the stop's cancel**: the trade's own books still have them, so the way back sends
+  a stop for them at every poll until the window ends, and the broker refuses it.
 - **A sell whose cancel is not confirmed, or whose send had no clear answer, has no stop put beside it**: both could fill,
   and that sells the lots twice. An unknown sell is settled only after 120 s, past the window. Paged
   `DATABASE_LOST_NO_STOP`.

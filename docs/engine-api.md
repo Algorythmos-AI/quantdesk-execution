@@ -96,8 +96,8 @@ the entry is refused (`BROKER_REJECTED_<http status>` or `NOT_PLACED`); not know
 more than the trade's own lots. When the account holds fewer shares than the trade (a lot closed by hand), the stop is
 left in place, nothing is sold, and `EXIT_POSITION_SHORTFALL` is paged. A resting stop is cancelled only once the
 cancel, the fresh read, the sell and a re-rest are held in the protective budget (`broker/budget.py`), with the lease
-store lost also the three calls that take the sell back (docs/kill-states.md, DB-3), and the sell goes
-out only once the cancel is confirmed.
+store lost also five more: two for reading the stop round its cancel, three for taking the sell back
+(docs/kill-states.md, DB-3), and the sell goes out only once the cancel is confirmed.
 
 **Repeated sell refusals.** When the broker refuses a trade's sell three times, that trade's sells stop (`SELL_BLOCKED`
 in its notes), the stop is rested again, and `SELL_REFUSED_REPEATEDLY` is paged once. Later exits for the trade are

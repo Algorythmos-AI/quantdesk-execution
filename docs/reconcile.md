@@ -83,7 +83,9 @@ The gateway **never sells a delivery by itself**. It rests a plain protective st
 - only the referenced delivery is sold, at most `qty` and never more than it holds, with a collared limit (never at
   market), and only while the symbol's halt state is `trading` (otherwise the request waits, in order), and with the lease
   store lost only while a sell may still go (`docs/kill-states.md`, DB-3: it waits until the lease is
-  renewed), and never by a process that holds no lease;
+  renewed), and never by a process that holds no lease. A request that is tried and held back counts as acted on, whatever
+  held it back: nothing is sold, there is no page, and it is not tried again. The delivery keeps its stop, or gets a new
+  one once the old one's cancel is confirmed. The owner looks and asks again;
 - a request naming no recorded delivery is journalled `NO_SUCH_DELIVERY` and skipped.
 
 A short delivery is paged for the owner and not touched.
@@ -105,7 +107,8 @@ its own trade's fills are the truth. Open orders are read before positions in ev
 ## When the broker cannot be read (D5, E8)
 
 Every read to an unreachable or 5xx broker backs off per endpoint, 2 s doubling to 60 s, and each failed attempt
-counts against the budget. An outage longer than 60 s pages `BROKER_UNREACHABLE` once (resolved when reads come back).
+counts against the budget. The reads of single orders by their id share one wait of their own, apart from the order
+list's, but one outage with it. An outage longer than 60 s pages `BROKER_UNREACHABLE` once (resolved when reads come back).
 Entries are refused meanwhile (`BROKER_VIEW_STALE`); exits are accepted while the last view is under 30 s old, and
 refused `BROKER_UNREADABLE` otherwise (a re-post of that exit is run again, docs/engine-api.md); stops already
 resting at the broker protect meanwhile.

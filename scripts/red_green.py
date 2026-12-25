@@ -43,6 +43,8 @@ LU = "unit/test_latch_unreadable.py"
 DL = "unit/test_db_lease_limit.py"
 LD = "unit/test_database_lost.py"
 LC = "unit/test_database_lost_calls.py"
+LU = "unit/test_database_lost_unread_stop.py"
+RB = "unit/test_read_backoff.py"
 LA = "unit/test_database_lost_age.py"
 LG = "unit/test_database_lost_given_up.py"
 LV = "unit/test_database_lost_delivery.py"
@@ -1538,7 +1540,7 @@ BREAKS += [
         "broker/alpaca.py",
         "no back-off",
         (
-            '        if now < self._next_try.get(ep, 0.0):\n            raise TransportError("BACKING_OFF")',
+            '        if now < self._next_try.get(wait, 0.0):\n            raise TransportError("BACKING_OFF")',
             '        if False:\n            raise TransportError("BACKING_OFF")',
         ),
     ),
@@ -13601,6 +13603,138 @@ BREAKS += [
         "oms/manager.py",
         "a refused cancel is read once with the store there too",
         ("once = self.s.no_call and lost and not asked", "once = self.s.no_call and not (lost and asked)"),
+    ),
+    b(
+        "DB-3",
+        f"{LU}::test_db3_a_stop_that_ended_while_the_view_fails_is_seen_and_put_back[account-56.0-5.0]",
+        "risk/database_lost.py",
+        "a stop whose cancel is out is judged from the last complete view",
+        ("        self._each(self._barest_first(), self._ask_stop)\n", ""),
+    ),
+    b(
+        "DB-3",
+        f"{LU}::test_db3_a_stop_that_filled_while_the_view_fails_is_booked_and_nothing_is_sold_twice[account]",
+        "risk/database_lost.py",
+        "what the cancelled stop had filled is not booked",
+        ("        oms._book_sell(t, o)  # it may have filled: before anything is sized\n", ""),
+    ),
+    b(
+        "DB-3",
+        f"{LU}::test_db3_a_stop_that_filled_while_the_view_fails_is_booked_and_nothing_is_sold_twice[open_orders]",
+        "risk/database_lost.py",
+        "a trade whose stop filled meanwhile is not closed",
+        ('            oms._closed(t, "stop")\n', "            pass\n"),
+    ),
+    b(
+        "DB-3",
+        f"{LU}::test_db3_a_stop_that_ended_while_the_view_fails_is_seen_and_put_back[account-30.0-10.0]",
+        "risk/database_lost.py",
+        "a trade left with neither waits for its exit's hold to end",
+        ("steps = (self._poll, self._rest_all, ", "steps = (self._poll, "),
+    ),
+    b(
+        "DB-3",
+        f"{LU}::test_db3_a_stop_that_ended_with_every_window_used_up_is_seen_with_the_trades_own_calls[30.0-0.05]",
+        "oms/manager.py",
+        "an exit spends calls before its stop is known to have ended",
+        ("        if self._stop_going(t):\n", "        if False:\n"),
+    ),
+    b(
+        "DB-3",
+        f"{LU}::test_db3_a_stop_whose_cancel_never_reached_the_broker_is_asked_again_and_the_trade_is_sold",
+        "oms/manager.py",
+        "a stop's cancel that was lost is not asked again",
+        (
+            '        if cur is not None and statuses.is_resting_protection(cur):\n            with self.s.spending("", 0):\n',
+            '        if False:\n            with self.s.spending("", 0):\n',
+        ),
+    ),
+    b(
+        "DB-3",
+        f"{LU}::test_db3_with_every_window_used_up_a_stop_that_ends_late_is_still_followed_by_the_sell[3.0]",
+        "oms/manager.py",
+        "with no stop left the position is read twice before the sell",
+        ("bare = not t.stop_broker_id and self.s.outage.way_back() > 0", "bare = False"),
+    ),
+    b(
+        "DB-3",
+        f"{LU}::test_db3_a_stop_that_ended_with_every_window_used_up_is_seen_with_the_trades_own_calls[3.0-0.2]",
+        "risk/database_lost.py",
+        "the held reads of a cancelled order follow each other at every poll",
+        ("keep if now >= after else had", "keep"),
+    ),
+    b(
+        "DB-3",
+        f"{LU}::test_db3_a_stop_that_ended_with_every_window_used_up_is_seen_with_the_trades_own_calls[3.0-0.05]",
+        "risk/database_lost.py",
+        "the reads of a cancelled order use no held call",
+        ("keep if now >= after else had", "had"),
+    ),
+    b(
+        "DB-3",
+        f"{LU}::test_db3_a_stop_that_ended_with_every_window_used_up_is_seen_with_the_trades_own_calls[10.0-0.05]",
+        "risk/database_lost.py",
+        "a sell goes without the further reads that its cancel may take",
+        ("return self._late_by.get(trade_id, 0)", "return 0"),
+    ),
+    b(
+        "DB-3",
+        f"{LU}::test_db3_the_reads_of_a_stops_cancel_leave_the_call_of_the_new_stop",
+        "risk/database_lost.py",
+        "the reads of a stop's cancel use up the call of the new stop",
+        ("self.asking(t.trade_id, stop, 1)", "self.asking(t.trade_id, stop, 0)"),
+    ),
+    b(
+        "DB-3",
+        f"{LU}::test_db3_a_stop_that_ended_with_every_window_used_up_is_seen_with_the_trades_own_calls[3.0-0.05]",
+        "oms/manager.py",
+        "the held reads of a sell's cancel do not wait for each other",
+        ("self.s.outage.asking(t.trade_id, sell_id, after - asked)", "self.s.spending(t.trade_id, after)"),
+    ),
+    b(
+        "DB-3",
+        f"{LU}::test_db3_the_store_back_between_a_stops_cancel_and_its_landing_leaves_the_lots_bare_for_two_polls_at_most[0.0-3.0]",
+        "risk/database_lost.py",
+        "the store back, a stop is still kept away for a sell that no longer comes",
+        ("                self._each(self._active(self._closing), self._no_hold)\n", ""),
+    ),
+    b(
+        "DB-3",
+        f"{RB}::test_db3_an_order_is_read_by_its_id_while_the_order_list_fails",
+        "broker/alpaca.py",
+        "a failing order list holds up the reads by id",
+        ('wait = ONE_ORDER if path.startswith("/v2/orders/") else ep', "wait = ep"),
+    ),
+    b(
+        "DB-3",
+        f"{RB}::test_db3_every_order_read_by_id_waits_together",
+        "broker/alpaca.py",
+        "each order read by its id has a wait of its own",
+        (
+            'wait = ONE_ORDER if path.startswith("/v2/orders/") else ep',
+            'wait = path if path.startswith("/v2/orders/") else ep',
+        ),
+    ),
+    b(
+        "D5",
+        f"{RB}::test_d5_an_order_list_that_fails_is_an_outage_although_orders_are_read_by_id",
+        "broker/alpaca.py",
+        "an order read by its id ends the order list's outage",
+        ("        if ep not in self._backoff:  # an order", "        if True:  # an order"),
+    ),
+    b(
+        "D5",
+        f"{RB}::test_d5_a_read_by_id_that_failed_once_is_no_outage_of_a_broker_that_answers",
+        "broker/alpaca.py",
+        "the reads by id have an outage clock of their own",
+        ("        self._down_since.setdefault(ep, now)", "        self._down_since.setdefault(wait, now)"),
+    ),
+    b(
+        "D5",
+        f"{RB}::test_d5_a_read_by_id_that_failed_long_ago_waits_2_s_again_and_not_the_doubled_time",
+        "broker/alpaca.py",
+        "a wait of long ago goes on doubling",
+        ("            self._backoff.pop(ONE_ORDER, None)", "            pass"),
     ),
     b(
         "DB-3",

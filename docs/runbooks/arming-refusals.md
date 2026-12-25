@@ -48,7 +48,8 @@ The lease database could not be reached for 45 s while the gateway was armed or 
    With `DATABASE_LOST_NOT_LATCHED` the latch is in memory only: free the disk, and do not restart the gateway first.
 2. **Find the cause.** Why did the database stop answering, and does it answer now? Do not go on without knowing.
 3. **Only then remove the latch**, with the gateway disarmed: `sudo rm /srv/quantdesk/execution/latches/database_lost`.
-   Only the owner does this. Removed during an outage, it is back at the next poll.
+   Only the owner does this. Removed during an outage, it is back at the next poll that cannot
+   reach the database; removed in the last seconds before the database answers again, it stays removed.
 4. Arm again as usual, never the same session.
 
 ## `LATCH_UNREADABLE` (pages, and entry refusals beside `DISARMED_LATCH`)
