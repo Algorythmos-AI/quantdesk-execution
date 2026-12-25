@@ -1484,3 +1484,14 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | CLOCK | `test_clock_sample_counts_for_the_least_difference_it_proves` | the stamp is compared with the middle of the read, not with the moment nearest to it (`gateway.py`) | yes | yes |
 | CLOCK | `test_clock_sample_with_no_span_is_judged_against_the_time_after_the_answer_as_before` | a wall clock set back during the read is judged against the time before the request (`gateway.py`) | yes | yes |
 | CLOCK | `test_clock_answer_that_is_late_hides_no_more_of_a_true_skew_than_the_time_it_took` | a late answer hides twice the time it took (`gateway.py`) | yes | yes |
+| F8 | `test_guard_f8_a_day_loss_just_inside_the_limit_trips_nothing` | the day limit judged is tighter than the arming's (`gateway.py`) | yes | yes |
+| F8 | `test_guard_f8_with_no_position_open_a_loss_trips_nothing_once_the_arming_is_lost` | unarmed, the journal's arming is judged with no position open (`gateway.py`) | yes | yes |
+| F8 | `test_guard_f8_with_no_arm_record_for_the_day_nothing_is_judged` | unarmed, an arming of another day is judged (`gateway.py`) | yes | yes |
+| F8 | `test_guard_f8_armed_the_day_loss_latches_at_the_journalled_limit_and_not_a_cent_inside` | a latch in force does not disarm (`gateway.py`) | yes | yes |
+| F8 | `test_f8_a_day_loss_at_the_journalled_limit_latches_after_a_restart_that_lost_the_arming` | with no arming held the loss latches are not judged (`gateway.py`) | yes | yes |
+| F8 | `test_f8_an_arming_the_owner_withdrew_with_a_position_open_leaves_its_day_limit_judged` | with no arming held the loss latches are not judged (`gateway.py`) | yes | yes |
+| F8 | `test_f8_an_arming_that_ran_out_with_a_position_open_leaves_its_day_limit_judged` | with no arming held the loss latches are not judged (`gateway.py`) | yes | yes |
+| F8 | `test_f8_the_limit_judged_is_the_journalled_arming_s_not_a_wider_one_the_source_serves_now` | the limits are those of the record the arm source serves now, accepted or not (`gateway.py`) | yes | yes |
+| F8 | `test_f8_the_limit_judged_is_the_journalled_arming_s_not_a_tighter_one_the_source_serves_now` | the limits are those of the record the arm source serves now, accepted or not (`gateway.py`) | yes | yes |
+| F8 | `test_f8_a_journalled_arming_that_no_longer_reads_gives_no_limit_and_none_is_made_up` | a journalled arming that does not read stops the poll instead of giving no limit (`gateway.py`) | yes | yes |
+| F8 | `test_f8_a_position_that_is_no_trade_of_ours_is_a_position_open` | only a trade of ours counts as a position open (`gateway.py`) | yes | yes |

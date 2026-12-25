@@ -1711,3 +1711,24 @@ counts for the least difference it proves. The 2 s bound is core's and is not to
 - `test_clock_sample_with_no_span_is_judged_against_the_time_after_the_answer_as_before` (a wall clock set back
   during the read; a stamp with no zone)
 - `test_clock_answer_that_is_late_hides_no_more_of_a_true_skew_than_the_time_it_took` (what the rule gives up, pinned)
+
+## F8: the loss limits are judged after a restart with a position open (unit/test_loss_latch_unarmed.py, unit/test_loss_latch_day_arming.py)
+
+`Gateway._latches` returned at once with no arming in memory, so a position open after a restart that did not get its
+arming back had no day, week or engine loss latch. With no arming held and a position open, the latches are now
+judged with the limits of the arm record this gateway last accepted and journalled, if that was today in New York
+(`Gateway._day_arming`). Nothing else is ever read for a limit and none is made up; with no such record nothing is
+judged, as before.
+
+- `test_f8_a_day_loss_at_the_journalled_limit_latches_after_a_restart_that_lost_the_arming` (the source answers
+  without it, cannot be reached, or the restore is refused; at the limit and past it)
+- `test_guard_f8_a_day_loss_just_inside_the_limit_trips_nothing` (guard)
+- `test_guard_f8_with_no_position_open_a_loss_trips_nothing_once_the_arming_is_lost` (guard)
+- `test_guard_f8_with_no_arm_record_for_the_day_nothing_is_judged` (guard: a position held into the next day)
+- `test_guard_f8_armed_the_day_loss_latches_at_the_journalled_limit_and_not_a_cent_inside` (guard)
+- `test_f8_an_arming_the_owner_withdrew_with_a_position_open_leaves_its_day_limit_judged` (no restart)
+- `test_f8_an_arming_that_ran_out_with_a_position_open_leaves_its_day_limit_judged`
+- `test_f8_the_limit_judged_is_the_journalled_arming_s_not_a_wider_one_the_source_serves_now`
+- `test_f8_the_limit_judged_is_the_journalled_arming_s_not_a_tighter_one_the_source_serves_now`
+- `test_f8_a_journalled_arming_that_no_longer_reads_gives_no_limit_and_none_is_made_up`
+- `test_f8_a_position_that_is_no_trade_of_ours_is_a_position_open`

@@ -12551,17 +12551,19 @@ CKS = "unit/test_clock_sample_span.py"
 # the clock fix: the stamp is compared with the moment nearest to it between the host's two times (`_host_time_at`)
 _SAMPLE = "self.skew.observe(clock.timestamp, _host_time_at(clock.timestamp, asked, answered))"
 _NEAREST = "        return min(max(stamp, asked), answered)  # `answered` whenever it is before `asked`\n"
-_UNARMED = (
-    "        arm = self.arming\n        if arm is None:\n            return\n        realised: dict[str, Decimal]"
+LD = "unit/test_loss_latch_day_arming.py"
+# the F8 fix: with no arming held, the loss latches are judged by the day's journalled arming (`_day_arming`)
+_DAY_ARMING = "        arm = self.arming if self.arming is not None else self._day_arming()\n"
+_HELD_ONLY = ("        if raw is None or not self._holding():\n", "        if raw is None:\n")
+_TODAY_ONLY = (
+    "        return rec if rec.issued_at.astimezone(ET).date() == self.ny_date() else None\n",
+    "        return rec\n",
 )
-
-
-def _journal_arming(when: str) -> str:
-    return (
-        f"        arm = self.arming\n        if arm is None and self._journal_arm{when}:\n"
-        "            arm = ArmingRecord.from_dict(json.loads(self._journal_arm))\n"
-        "        if arm is None:\n            return\n        realised: dict[str, Decimal]"
-    )
+_FROM_THE_SOURCE = (
+    "        raw = self._journal_arm\n        if raw is None or not self._holding():\n",
+    "        raw = self._journal_arm and canonical_json(dict(self.arm_source() or {}))\n"
+    "        if raw is None or not self._holding():\n",
+)
 
 
 BREAKS += [
@@ -12598,14 +12600,14 @@ BREAKS += [
         f"{LA}::test_guard_f8_with_no_position_open_a_loss_trips_nothing_once_the_arming_is_lost",
         "gateway.py",
         "unarmed, the journal's arming is judged with no position open",
-        (_UNARMED, _journal_arming("")),
+        _HELD_ONLY,
     ),
     b(
         "F8",
         f"{LA}::test_guard_f8_with_no_arm_record_for_the_day_nothing_is_judged",
         "gateway.py",
         "unarmed, an arming of another day is judged",
-        (_UNARMED, _journal_arming(" and self.oms.active()")),
+        _TODAY_ONLY,
     ),
     b(
         "F8",
@@ -12613,6 +12615,61 @@ BREAKS += [
         "gateway.py",
         "a latch in force does not disarm",
         ("        if active:\n            self._disarm_for_latch(active)", "        if False:\n            pass"),
+    ),
+    b(
+        "F8",
+        f"{LA}::test_f8_a_day_loss_at_the_journalled_limit_latches_after_a_restart_that_lost_the_arming",
+        "gateway.py",
+        "with no arming held the loss latches are not judged",
+        (_DAY_ARMING, "        arm = self.arming\n"),
+    ),
+    b(
+        "F8",
+        f"{LD}::test_f8_an_arming_the_owner_withdrew_with_a_position_open_leaves_its_day_limit_judged",
+        "gateway.py",
+        "with no arming held the loss latches are not judged",
+        (_DAY_ARMING, "        arm = self.arming\n"),
+    ),
+    b(
+        "F8",
+        f"{LD}::test_f8_an_arming_that_ran_out_with_a_position_open_leaves_its_day_limit_judged",
+        "gateway.py",
+        "with no arming held the loss latches are not judged",
+        (_DAY_ARMING, "        arm = self.arming\n"),
+    ),
+    b(
+        "F8",
+        f"{LD}::test_f8_the_limit_judged_is_the_journalled_arming_s_not_a_wider_one_the_source_serves_now",
+        "gateway.py",
+        "the limits are those of the record the arm source serves now, accepted or not",
+        _FROM_THE_SOURCE,
+    ),
+    b(
+        "F8",
+        f"{LD}::test_f8_the_limit_judged_is_the_journalled_arming_s_not_a_tighter_one_the_source_serves_now",
+        "gateway.py",
+        "the limits are those of the record the arm source serves now, accepted or not",
+        _FROM_THE_SOURCE,
+    ),
+    b(
+        "F8",
+        f"{LD}::test_f8_a_journalled_arming_that_no_longer_reads_gives_no_limit_and_none_is_made_up",
+        "gateway.py",
+        "a journalled arming that does not read stops the poll instead of giving no limit",
+        (
+            "        except (ArmingError, ValueError):\n            return None\n        return rec if",
+            "        except ArithmeticError:\n            return None\n        return rec if",
+        ),
+    ),
+    b(
+        "F8",
+        f"{LD}::test_f8_a_position_that_is_no_trade_of_ours_is_a_position_open",
+        "gateway.py",
+        "only a trade of ours counts as a position open",
+        (
+            "        if raw is None or not self._holding():\n",
+            "        if raw is None or not self.oms.active():\n",
+        ),
     ),
     b(
         "CLOCK",
