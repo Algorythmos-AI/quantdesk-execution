@@ -26,7 +26,7 @@ from quantdesk_core import ledger
 
 from doubles.fake_broker import Rec
 from doubles.rig import OCC, Rig
-from quantdesk_execution.broker.base import TransportError
+from quantdesk_execution.broker.base import BrokerRejected, TransportError
 from quantdesk_execution.oms.trades import Trade
 from quantdesk_execution.outbox.machine import S
 from quantdesk_execution.types import OrderRequest
@@ -143,6 +143,28 @@ def test_fx3_stops_refused_for_the_lots_of_a_sell_shown_later_use_up_no_try(
     r.b.refuse_all_sells = True
     polls(r, 6)
     assert t.protect_given_up
+
+
+def test_fx3_stops_refused_for_another_reason_leave_protection_given_up(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The sell shown later explains only a refusal for lots that are not free (403), and no other."""
+    r, _, disk = opened(tmp_path, monkeypatch)
+    _full_disk_exit(r, disk)
+    (sell,) = [x for x in r.b.working(SYM) if x.type == "limit"]
+    sell.hidden, sell.lag = True, 10**6
+    t = _restarted(r, disk)
+
+    def refuses(req: OrderRequest) -> None:
+        if req.type == "stop":
+            raise BrokerRejected(422, "refused")
+
+    r.b.on_place.append(refuses)
+    polls(r, 6)
+    assert t.protect_given_up
+    _shown(sell)
+    polls(r, 1)
+    assert t.exit_cids == [sell.cid] and t.protect_given_up
 
 
 def test_fx3_a_sell_that_fills_while_its_cancel_is_out_takes_the_stop_with_it(
