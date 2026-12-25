@@ -492,14 +492,19 @@ class OMS:
             sl = self.s.view(t.stop_broker_id, priority=True) if followed else self._entry_s_stop(t)
         except TransportError:
             return
+        if self._book_entry(t):  # FX-10: that read ended the buy's leg, so `_late_entry_fills` never asks for it again
+            self.note(t, "ENTRY_FILL_AFTER_OPEN", t.filled_qty)
         if sl is None or (sl.filled_qty and sl.filled_avg_price is None):
             return
         if sl.id != t.stop_broker_id:
             t.group_id = t.group_id or sl.group_id or ""
             # one that has ended is booked and never made the trade's stop here: after a partial fill (H1) it was not.
             # Nor is one that is `held` (FX-7): it waits for the rest of the buy and protects nothing. Taken as the
-            # stop it would block every other stop and sell until the buy ends; if the buy completes, E16 takes it
-            if sl.status != "held" and statuses.can_fill(sl.status) and not self._own_stop(t, sl):
+            # stop it would block every other stop and sell until the buy ends; if the buy completes, E16 takes it.
+            # Beside a buy that is filled `held` is only shown late (FX-10): taken here, for E16 looks no more
+            entry = self.s.ob.legs.get(t.entry_cid)
+            waits = sl.status == "held" and not (entry is not None and entry.state is S.FILLED)
+            if not waits and statuses.can_fill(sl.status) and not self._own_stop(t, sl):
                 return  # a later stop is the trade's and this one can still sell the same lots: not the end of it
         self._no_own_stop.discard(t.trade_id)
         if self._book_sell(t, sl) and not followed:

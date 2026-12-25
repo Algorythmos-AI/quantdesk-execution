@@ -415,6 +415,28 @@ def test_fx8_a_stuck_cancel_of_a_stop_shown_late_is_confirmed_once_and_then_foll
     assert t.stop_broker_id == new.id and _on_sale(r) == [new]
 
 
+def test_fx8_a_late_stop_that_left_the_open_orders_is_read_with_a_protective_call(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """How it ended, and what it sold, is not left to the routine calls of a minute that may be used up."""
+    r, _, old, _ = _hidden_stop(tmp_path, monkeypatch)
+    r.b.slow_cancel = True
+    _shown(old)
+    polls(r, 2)
+    get, reads = r.b.get, []
+
+    def gets(broker_order_id: str, *, priority: bool = False) -> BrokerOrder | None:
+        if broker_order_id == old.id:
+            reads.append("priority" if priority else "routine")
+        return get(broker_order_id, priority=priority)
+
+    r.b.get = gets  # type: ignore[method-assign]
+    r.b.slow_cancel = False
+    r.b.settle()
+    polls(r, 2)
+    assert reads == ["priority"] and r.outbox.legs[old.cid].terminal
+
+
 def test_fx8_a_sell_shown_late_whose_cancel_is_stuck_is_waited_for_once_a_poll_and_its_fills_are_booked(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

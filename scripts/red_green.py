@@ -6291,8 +6291,8 @@ BREAKS += [
         "oms/manager.py",
         '`self.note(t, "ENTRY_FILL_AFTER_OPEN", t.filled_qty)` -> `self.note(t, "XXENTRY_FILL_AFTER_OPENXX", t.fille...`',
         (
-            '            self.note(t, "ENTRY_FILL_AFTER_OPEN", t.filled_qty)\n',
-            '            self.note(t, "XXENTRY_FILL_AFTER_OPENXX", t.filled_qty)\n',
+            '_book_entry(t):\n            self.note(t, "ENTRY_FILL_AFTER_OPEN", t.filled_qty)\n',
+            '_book_entry(t):\n            self.note(t, "XXENTRY_FILL_AFTER_OPENXX", t.filled_qty)\n',
         ),
     ),
     b(
@@ -18410,8 +18410,8 @@ BREAKS += [
         "oms/manager.py",
         "the entry's own stop is made the trade's stop after it ended",
         (
-            '            if sl.status != "held" and statuses.can_fill(sl.status) and not self._own_stop(t, sl):\n',
-            '            if sl.status != "held" and not self._own_stop(t, sl) and statuses.can_fill(sl.status):\n',
+            "            if not waits and statuses.can_fill(sl.status) and not self._own_stop(t, sl):\n",
+            "            if not waits and not self._own_stop(t, sl) and statuses.can_fill(sl.status):\n",
         ),
     ),
     b(
@@ -18874,8 +18874,25 @@ BREAKS += [
         "oms/manager.py",
         "a stop held behind the rest of the buy is taken as the trade's",
         (
-            'if sl.status != "held" and statuses.can_fill(sl.status) and not self._own_stop(t, sl):',
+            "if not waits and statuses.can_fill(sl.status) and not self._own_stop(t, sl):",
             "if statuses.can_fill(sl.status) and not self._own_stop(t, sl):",
+        ),
+    ),
+    b(
+        "FX-10",
+        f"{OS}::test_fx10_what_a_buy_filled_while_the_service_was_down_is_booked_and_covered",
+        "oms/manager.py",
+        "the read that sees the buy ended does not book its late lots",
+        ("        if self._book_entry(t):  # FX-10", "        if False:  # FX-10"),
+    ),
+    b(
+        "FX-10",
+        f"{OS}::test_fx10_the_stop_of_a_filled_buy_is_the_trade_s_though_still_shown_held",
+        "oms/manager.py",
+        "a stop still shown held is passed over though its buy is filled",
+        (
+            'waits = sl.status == "held" and not (entry is not None and entry.state is S.FILLED)',
+            'waits = sl.status == "held"',
         ),
     ),
     b(
@@ -18900,6 +18917,16 @@ BREAKS += [
         (
             "            if sent:\n                self.s.confirm_terminal(leg.broker_id",
             "            if True:\n                self.s.confirm_terminal(leg.broker_id",
+        ),
+    ),
+    b(
+        "FX-8",
+        f"{SH}::test_fx8_a_late_stop_that_left_the_open_orders_is_read_with_a_protective_call",
+        "oms/manager.py",
+        "a late stop that left the list is read as a routine lookup",
+        (
+            "TransportError):\n                    self.s.view(leg.broker_id, priority=True)\n",
+            "TransportError):\n                    self.s.view(leg.broker_id)\n",
         ),
     ),
     b(
