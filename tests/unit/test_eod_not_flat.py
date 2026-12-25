@@ -1440,6 +1440,149 @@ def test_eodflat_an_entry_filled_completely_does_not_hide_what_is_open(tmp_path:
     assert run(r) == jobs.REFUSED and result(r)["code"] == NOT_FLAT and block(r) is not None
 
 
+def polls(r: Rig, n: int = 3) -> None:
+    for _ in range(n):
+        r.clock.sleep(5)
+        r.beat()
+        r.gw.poll()
+
+
+def sold_by_our_own_sell(r: Rig) -> Trade:
+    """Ten shares bought and sold again by the gateway: both orders are legs of the journal's."""
+    _, t = r.entered()
+    r.fill_sells_when_sleeping("ABC")
+    r.oms.flatten(t, "TEST", r.gw.positions, r.gw.open_orders)
+    polls(r)
+    assert t.state == "closed" and r.b.positions() == []
+    return t
+
+
+def filled_in_part(r: Rig) -> Trade:
+    """Six of ten were filled, the rest cancelled, and the six stopped out."""
+    _, t = r.entered(fill=False)
+    r.b.fill(t.entry_cid, "20.00", 6)
+    polls(r)
+    r.b.fill(r.b.resting_stops("ABC")[0].id, "19.00")
+    polls(r)
+    assert t.state == "closed" and r.b.positions() == [] and r.outbox.legs[t.entry_cid].filled_qty == 6
+    return t
+
+
+def an_option_s_exit(r: Rig) -> Trade:
+    t = option_entered(r)
+    r.fill_sells_when_sleeping(CONTRACT)
+    assert r.submit(exit_intent(r)).status == "accepted"
+    polls(r)
+    assert t.state == "closed"
+    return t
+
+
+def an_option_s_stop(r: Rig) -> Trade:
+    t = option_entered(r)
+    polls(r)
+    r.b.fill(r.b.resting_stops(CONTRACT)[0].id, "1.50")
+    polls(r)
+    assert t.state == "closed"
+    return t
+
+
+@pytest.mark.parametrize(
+    "night_of", [round_trip, sold_by_our_own_sell, filled_in_part, an_option_s_exit, an_option_s_stop]
+)
+def test_eodflat_the_journal_knows_every_fill_of_an_ordinary_night(tmp_path: Path, night_of: Any) -> None:
+    """Each order of ours that was filled completely is still listed as `new`: the job, a process that knows only the
+    journal, has its fill, and the night is OK."""
+    r = armed(tmp_path)
+    night_of(r)
+    ours = [x for x in r.b.orders.values() if x.cid in r.outbox.legs and x.filled == x.qty]
+    assert ours or night_of is filled_in_part
+    rows = [
+        {
+            "id": x.id,
+            "client_order_id": x.cid,
+            "side": x.side,
+            "status": "new",
+            "qty": str(x.qty),
+            "filled_qty": str(x.filled),
+        }
+        for x in ours
+    ]
+    orders_answer(r, rows)
+    assert run(r) == jobs.OK and result(r)["code"] == "OK" and block(r) is None
+    assert [r.outbox.legs[x.cid].filled_qty for x in ours] == [x.qty for x in ours]
+
+
+def test_eodflat_a_fill_after_the_gateway_s_last_poll_was_never_an_ok_night(tmp_path: Path) -> None:
+    """The one way a leg is behind: nothing polled after the fill. Its trade is then open and its fill a mismatch."""
+    r = armed(tmp_path)
+    t = option_entered(r)
+    polls(r)
+    r.b.fill(r.b.resting_stops(CONTRACT)[0].id, "1.50")
+    assert r.b.positions() == [] and t.state == "open"
+    assert run(r) == jobs.REFUSED and result(r)["code"] == "RECONCILE_MISMATCH" and r.pages.count(NOT_FLAT) == 1
+
+
+@pytest.mark.parametrize("status", ["new", "calculated"])
+@pytest.mark.parametrize("leg", ["duplicate", "refused", "unknown", "in-part"])
+def test_eodflat_a_full_fill_our_own_leg_does_not_know_is_not_flat(tmp_path: Path, leg: str, status: str) -> None:
+    """The broker shows 10 of 10 and the account flat; the leg says refused, given up, unknown, or six: news to us."""
+    if leg == "duplicate":
+        r, t = taken_as_a_duplicate(tmp_path)
+    elif leg == "refused":
+        r, t = answered(tmp_path, NO_FUNDS)
+        r.oms.store.path(t.trade_id).unlink()
+    elif leg == "unknown":
+        r = armed(tmp_path)
+        r.b.lookup_lag, r.b.hide_new, r.b.fail_next_place = 10**6, True, "never_arrived"
+        r.quotes.set("ABC", "19.99", "20.01")
+        doc = r.intent()
+        r.submit(doc)
+        t = r.trade(doc)
+        assert r.outbox.legs[t.entry_cid].unresolved
+        r.oms.store.path(t.trade_id).unlink()
+    else:
+        r = armed(tmp_path)
+        t = filled_in_part(r)
+    listed(r, t.entry_cid, status, qty="10", filled_qty="10")
+    assert run(r) == jobs.REFUSED and result(r)["code"] == NOT_FLAT
+    assert r.pages.count(NOT_FLAT) == 1 and block(r) is not None
+
+
+@pytest.mark.parametrize("known", [True, False])
+def test_eodflat_with_the_trade_file_gone_the_leg_says_whether_the_fill_is_known(tmp_path: Path, known: bool) -> None:
+    if known:
+        r = armed(tmp_path)
+        t = sold_by_our_own_sell(r)
+    else:
+        r, t = taken_as_a_duplicate(tmp_path)
+    r.oms.store.path(t.trade_id).unlink()
+    listed(r, t.entry_cid, "new", qty="10", filled_qty="10")
+    assert (run(r), result(r)["code"]) == ((jobs.OK, "OK") if known else (jobs.REFUSED, NOT_FLAT))
+    assert (block(r) is None) is known
+
+
+@pytest.mark.parametrize("trade_file", ["there", "gone"])
+def test_eodflat_an_aborted_entry_filled_between_the_two_reads_and_still_listed_is_not_flat(
+    tmp_path: Path, trade_file: str
+) -> None:
+    """The positions were read before its fill, its FILL activity is late: only the list shows it, as filled."""
+    r, t = taken_as_a_duplicate(tmp_path)
+    if trade_file == "gone":
+        r.oms.store.path(t.trade_id).unlink()
+    real = r.b.open_orders
+
+    def open_orders() -> list[BrokerOrder]:
+        if r.b.rec(t.entry_cid).status == "new":
+            r.b.fill(t.entry_cid, "20.00")
+            r.b.rec(t.entry_cid).status = "calculated"  # filled, and not yet called so
+        return real()
+
+    r.b.open_orders = open_orders  # type: ignore[method-assign]
+    r.b.fills = lambda _d: []  # type: ignore[method-assign,assignment]
+    assert run(r) == jobs.REFUSED and result(r)["code"] == NOT_FLAT
+    assert r.pages.count(NOT_FLAT) == 1 and block(r) is not None
+
+
 def test_eodflat_an_open_order_that_is_over_or_not_of_the_journal_s_changes_nothing(tmp_path: Path) -> None:
     """An order that is not ours is counted as an orphan and blocks nothing: a named limit."""
     r = armed(tmp_path)
