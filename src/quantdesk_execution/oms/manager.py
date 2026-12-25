@@ -758,18 +758,22 @@ class OMS:
         """An open trade whose entry is not known terminal (the H1 timer ran out before the cancel was confirmed):
         keep cancelling it and keep booking its fills, so a late fill is protected, never an unknown position."""
         leg = self.s.ob.legs.get(t.entry_cid)
-        if leg is None or leg.terminal or not leg.broker_id:
+        if leg is None or not leg.broker_id:
             return
-        try:
-            self.s.read_id(leg.broker_id)
-            self._unanswered.pop(t.trade_id, None)
-        except TransportError:
-            if not self._entry_from_list(t, leg):
-                return
+        ended = leg.terminal  # nothing is looked up then, but the stream may have told fills the trade does not have
+        if not ended:
+            try:
+                self.s.read_id(leg.broker_id)
+                self._unanswered.pop(t.trade_id, None)
+            except TransportError:
+                if not self._entry_from_list(t, leg):
+                    return
         if not leg.terminal:
             self.s.cancel(leg.broker_id, protective=False)
         if self._book_entry(t):
             self.note(t, "ENTRY_FILL_AFTER_OPEN", t.filled_qty)
+        elif ended:
+            return
         if leg.state is S.FILLED and not t.option and not t.stop_broker_id:
             # E16: the parent completed after the H1 timer: its OTO leg is live and is this trade's stop
             parent = self.s.read_id(leg.broker_id)

@@ -11,9 +11,11 @@ from quantdesk_core import ledger
 from quantdesk_core.clock import ET
 
 from doubles.rig import OCC, Rig
+from quantdesk_execution.broker.stream import TradeUpdate
 from quantdesk_execution.lease.lease import Lease
 from quantdesk_execution.outbox.machine import S
 from quantdesk_execution.types import AssetClass, OrderRequest
+from unit.test_t1_t2_exit_and_restart import polls
 
 
 # ---- H1: a partial fill against the wash-trade 403 -------------------------------------------------------------
@@ -67,6 +69,31 @@ def test_h1_when_the_timer_runs_out_it_pages_and_closes_the_filled_shares_with_a
     r.beat()
     r.gw.poll()
     assert sells and t.held == 0 and t.state == "closed"
+
+
+def test_h1_lots_the_stream_shows_filled_after_the_timer_are_the_trades_and_are_sold_with_the_rest(
+    tmp_path: Path,
+) -> None:
+    """Three contracts, one filled, the cancel of the rest lost, no lookup answered: the timer runs out. The other two
+    fill, and only the stream says so."""
+    r = Rig(tmp_path)
+    r.arm(per_trade_max_loss_usd=500)
+    r.quotes.set(OCC, "0.98", "1.00")
+    doc = r.intent(engine="options_clone", option=True, qty=3, limit=1.0, stop=0.5, max_loss=400)
+    assert r.submit(doc).status == "accepted"
+    t = r.trade(doc)
+    r.b.fill(t.entry_cid, "1.00", qty=1)
+    r.b.slow_cancel, r.b.fail_gets = True, 10**6
+    polls(r, 14)
+    assert "H1_PROTECTION_TIMEOUT" in r.pages and t.held == 1
+    r.b.fill(t.entry_cid, "1.00", qty=2)
+    r.gw.on_trade_update(TradeUpdate("fill", r.b.view(r.b.rec(t.entry_cid)), None, 2, 3, "x2", ""))
+    polls(r, 2)
+    assert t.held == 3
+    r.b.slow_cancel, r.b.fail_gets = False, 0
+    r.fill_sells_when_sleeping(OCC)
+    polls(r, 200, until=lambda: not t.active)
+    assert t.state == "closed" and r.b.held_qty(OCC) == 0
 
 
 # ---- H2: one writer per account --------------------------------------------------------------------------------

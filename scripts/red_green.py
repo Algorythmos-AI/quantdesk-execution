@@ -723,6 +723,30 @@ BREAKS: list[Break] = [
             '        for c in codes:\n            self._condition(c + " " + ",".join(self.positions))',
         ),
     ),
+    b(
+        "LO-9",
+        "unit/test_h_items.py::test_h1_lots_the_stream_shows_filled_after_the_timer_are_the_trades_and_are_sold_with_the_rest",
+        "oms/manager.py",
+        "the last fills of a buy whose end is known are not booked to its open trade",
+        (
+            '        if self._book_entry(t):\n            self.note(t, "ENTRY_FILL_AFTER_OPEN"',
+            '        if not ended and self._book_entry(t):\n            self.note(t, "ENTRY_FILL_AFTER_OPEN"',
+        ),
+    ),
+    b(
+        "LO-9",
+        "unit/test_mutants_oms_entry_flatten.py::test_an_open_trade_books_the_fills_of_an_entry_whose_end_is_known_already[True]",
+        "oms/manager.py",
+        "a buy that has ended is looked up all the same",
+        ("        if not ended:\n", "        if True:\n"),
+    ),
+    b(
+        "LO-9",
+        "unit/test_mutants_oms_entry_flatten.py::test_an_open_trade_books_the_fills_of_an_entry_whose_end_is_known_already[False]",
+        "oms/manager.py",
+        "a stock's buy that has ended is read at every poll while the trade has no stop",
+        ("        elif ended:\n            return\n", ""),
+    ),
 ]
 
 
