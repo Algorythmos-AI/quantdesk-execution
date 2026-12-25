@@ -14,7 +14,7 @@ import pytest
 
 from doubles.real_reads import RealReads
 from doubles.rig import OCC, Rig
-from quantdesk_execution.broker.base import BrokerError, BrokerRejected, TransportError
+from quantdesk_execution.broker.base import BrokerRejected, TransportError
 from quantdesk_execution.broker.budget import BudgetExhausted
 from quantdesk_execution.oms.trades import Trade
 from quantdesk_execution.protect.orders import stop_request
@@ -89,7 +89,7 @@ def test_case3_a_fill_the_list_told_is_not_booked_again_by_the_lookup_or_the_str
     assert t.held == t.filled_qty == 2 and _covered(r) and len(r.b.resting_stops(OCC)) == 1
 
 
-def _reads(r: Rig, error: BrokerError | None = None) -> tuple[list[dt.datetime], Callable[[], None]]:
+def _reads(r: Rig, error: Exception | None = None) -> tuple[list[dt.datetime], Callable[[], None]]:
     """The times of the order-list reads; with `error` each of them fails until the second value is called."""
     real, at, bad = r.b.orders_since, [], [error]
 
@@ -103,9 +103,9 @@ def _reads(r: Rig, error: BrokerError | None = None) -> tuple[list[dt.datetime],
     return at, lambda: bad.__setitem__(0, None)
 
 
-@pytest.mark.parametrize("error", [TransportError("list"), BrokerRejected(403, "read refused")])
+@pytest.mark.parametrize("error", [TransportError("list"), BrokerRejected(403, "read refused"), ValueError("list")])
 def test_case3_a_list_that_cannot_be_read_says_nothing_and_pages_and_is_asked_again(
-    tmp_path: Path, error: BrokerError
+    tmp_path: Path, error: Exception
 ) -> None:
     r = Rig(tmp_path)
     t = _entry(r)

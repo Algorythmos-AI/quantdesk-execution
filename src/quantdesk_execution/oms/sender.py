@@ -184,7 +184,10 @@ class Sender:
     # ---- reads and cancels -------------------------------------------------------------------------------------
     def read(self, leg: Leg) -> BrokerOrder | None:
         # a TransportError propagates: unknown, never confirmation
-        o = self.b.get_by_client_id(leg.cid, priority=leg.kind != "entry")
+        try:
+            o = self.b.get_by_client_id(leg.cid, priority=leg.kind != "entry")
+        except BrokerRejected as e:
+            raise TransportError(f"HTTP {e.status or 0}") from e  # as in `read_id`
         if o is not None and leg.request.same_terms(o):
             self.ob.evidence(leg.cid, o, "POLL")
             if statuses.is_terminal(o.status):
@@ -236,6 +239,9 @@ class Sender:
         except TransportError as e:
             self.turns.had(broker_id, None if e.args[:1] in NOT_SENT else False)
             raise
+        except BrokerRejected as e:  # a read the broker refuses says nothing about the order: no answer either
+            self.turns.had(broker_id, False)
+            raise TransportError(f"HTTP {e.status or 0}") from e
         self.turns.had(broker_id, True)
         if o is not None:
             self._seen(o, self.ob.by_broker_id.get(o.id), "POLL")

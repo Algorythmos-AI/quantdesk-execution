@@ -24,12 +24,14 @@ LIVE = ("new", "accepted", "held", "partially_filled", "pending_cancel", "pendin
 
 class RealReads:
     """`dead(kind, key)`: does this read get no answer. Kinds: "id" (one order by its broker id), "cid" (by our own),
-    "open" (the open orders) and "list" (every order since). Such a read takes `slow` seconds. `calls`: every request
-    sent, as (time, kind, key)."""
+    "open" (the open orders) and "list" (every order since). Such a read takes `slow` seconds. `change(kind, key, body)`:
+    the answer as the broker really sends it (rows left out, another order, None: 404). `calls`: every request sent, as
+    (time, kind, key)."""
 
     def __init__(self, r: Rig, *, slow: float = 0.0) -> None:
         self.r, self.slow = r, slow
         self.dead: Callable[[str, str], bool] = lambda kind, key: False
+        self.change: Callable[[str, str, Any], Any] = lambda kind, key, body: body
         self.calls: list[tuple[dt.datetime, str, str]] = []
 
         def mono() -> float:
@@ -83,10 +85,11 @@ class RealReads:
             if found is None:
                 return httpx.Response(404)
             nested = {"legs": [self.r.b.wire(self.r.b.orders[x]) for x in found.legs]} if kind == "id" else {}
-            return httpx.Response(200, json=self.r.b.wire(found) | nested)
+            body = self.change(kind, key, self.r.b.wire(found) | nested)
+            return httpx.Response(404) if body is None else httpx.Response(200, json=body)
         if kind == "open":
             rows = [x for x in orders if x.status in LIVE]
         else:
             after = dt.datetime.fromisoformat(q.url.params["after"])
             rows = [x for x in orders if x.submitted_at is not None and x.submitted_at > after]
-        return httpx.Response(200, json=[self.r.b.wire(x) for x in rows])
+        return httpx.Response(200, json=self.change(kind, key, [self.r.b.wire(x) for x in rows]))

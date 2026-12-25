@@ -435,7 +435,7 @@ class AlpacaBroker:
             none_on_404=True,
             pool="priority" if priority else "lookup",
         )
-        return None if o is None else parse_order(o)
+        return self._asked_for(o, "client_order_id", client_order_id)
 
     def get(self, broker_order_id: str, *, priority: bool = False) -> BrokerOrder | None:
         o = self._read(
@@ -444,7 +444,17 @@ class AlpacaBroker:
             none_on_404=True,
             pool="priority" if priority else "lookup",
         )
-        return None if o is None else parse_order(o)
+        return self._asked_for(o, "id", broker_order_id)
+
+    @staticmethod
+    def _asked_for(o: Any, key: str, asked: str) -> BrokerOrder | None:
+        """The order a lookup asked for. An answer that is another order, or none, says nothing about the one that was
+        asked for (LO-5): it is an unread answer, never a stop that ended or a fill."""
+        if o is None:
+            return None
+        if not isinstance(o, Mapping) or str(o.get(key, "")) != asked:
+            raise TransportError("ANOTHER_ORDER")
+        return parse_order(o)
 
     def fills(self, date: dt.date) -> list[Fill]:
         out: list[Fill] = []

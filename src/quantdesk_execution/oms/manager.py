@@ -29,11 +29,12 @@ from quantdesk_core.clock import to_utc_iso
 from quantdesk_core.ids import CLIENT_ORDER_ID_RE, client_order_id
 
 from quantdesk_execution.broker import statuses
-from quantdesk_execution.broker.base import BrokerRejected, TransportError
+from quantdesk_execution.broker.base import TransportError
 from quantdesk_execution.broker.budget import EXIT_CALLS, PARTIAL_CALLS, RESIZE_CALLS, TAIL_CALLS
 from quantdesk_execution.oms.sender import NOT_SENT, Sender
 from quantdesk_execution.oms.trades import Trade, TradeStore
 from quantdesk_execution.outbox.machine import S
+from quantdesk_execution.outbox.store import Leg
 from quantdesk_execution.protect.orders import collared_sell_price, sell_request, stop_request
 from quantdesk_execution.protect.stocks import stop_leg
 from quantdesk_execution.risk.guard import exit_codes
@@ -385,12 +386,18 @@ class OMS:
         if t.state in ("entering", "absent"):
             self._sync_entry(t)
         if t.state in ("open", "exiting"):
-            self._late_entry_fills(t)
-            self._book_sell_legs(t)
+            failed: Exception | None = None
+            for step in (self._late_entry_fills, self._book_sell_legs):
+                try:
+                    step(t)
+                except Exception as e:  # noqa: BLE001 — raised below, once the trade has its stop (LO-2)
+                    failed = failed or e
             if self._working_sell(t) is not None:
                 self._resume_exit(t, positions, open_orders)
             if t.state in ("open", "exiting"):
                 self.protect(t, positions, open_orders)
+            if failed is not None:
+                raise failed
             self._move_remembered(t, positions, open_orders)
 
     def _sync_entry(self, t: Trade) -> None:
@@ -414,7 +421,9 @@ class OMS:
             parent = self.s.view(leg.broker_id) if leg.broker_id else self.s.read(leg)
             self._unanswered.pop(t.trade_id, None)
         except TransportError:
-            if not self._entry_from_list(t, leg):
+            # an option's entry whose end and fill are known already needs no lookup, nor the list (LO-2)
+            known = t.option and leg.terminal and (not leg.filled_qty or leg.avg_price is not None)
+            if not known and not self._entry_from_list(t, leg):
                 return
             parent = None  # an option's entry has no stop of its own at the broker
         self._book_entry(t)
@@ -461,7 +470,7 @@ class OMS:
             failed = self._polls_unanswered(t.trade_id)
         if failed < 2:
             return False
-        rows = self._entry_list()
+        rows = self._entry_list(leg)
         before = (leg.state, leg.filled_qty)
         if rows is not None and self.s.from_list(leg, rows):
             if (leg.state, leg.filled_qty) != before:
@@ -486,7 +495,7 @@ class OMS:
         stop. True: the list shows it. While neither tells its end and lots are without a stop, that is paged."""
         if self._polls_unanswered(leg.cid) < 2:
             return False
-        rows = self._entry_list()
+        rows = self._entry_list(leg)
         shown = rows is not None and self.s.from_list(leg, rows)
         if leg.terminal:
             self._told.add(leg.cid)
@@ -500,9 +509,10 @@ class OMS:
             self._no_stop(t)
         return shown
 
-    def _entry_list(self) -> list[BrokerOrder] | None:
-        """The order list for every such order: read at most once a round, and not again for 5, 10, 20, then 30 s, so
-        at most four times in any minute whatever the number of trades. None: not read now."""
+    def _entry_list(self, asked: Leg) -> list[BrokerOrder] | None:
+        """The order list for `asked` and every other such order: read at most once a round, and not again for 5, 10,
+        20, then 30 s, so at most four times in any minute whatever the number of trades. None: not read now, or it
+        could not be read, whatever the reason."""
         rnd, now = self.s.turns.round, self.s.resolver.steady()
         if rnd and self._list[0] == rnd:
             return self._list[1]
@@ -514,11 +524,12 @@ class OMS:
                 return None
         legs = [x for t in self.active() if (x := self.s.ob.legs.get(t.entry_cid)) is not None and not x.terminal]
         legs += [x for c in self._unanswered if (x := self.s.ob.legs.get(c)) is not None and not x.terminal]
+        legs.append(asked)  # its own end may be known already: then neither line above has it (LO-2)
         rows: list[BrokerOrder] | None = None
         try:
             rows = self.s.b.orders_since(min(self.s.resolver.history_from(x) for x in legs), priority=True)
             self._list_unread, sent = 0, True
-        except (TransportError, BrokerRejected) as e:
+        except Exception as e:  # noqa: BLE001 — a list not read, never a poll that ends here (LO-2)
             self._list_unread, sent = self._list_unread + 1, e.args[:1] not in NOT_SENT
         if sent:  # one that was refused before it was sent is tried again at the next poll
             self._list_tries, self._list_at = self._list_tries + 1, now

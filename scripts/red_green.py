@@ -12971,6 +12971,50 @@ BREAKS += [
     ),
 ]
 
+BREAKS += [
+    b(
+        "LO-5",
+        "unit/test_wrong_answers.py::test_lo5_a_stops_lookup_answered_with_the_filled_entry_closes_nothing",
+        "broker/alpaca.py",
+        "a lookup's answer is taken whichever order it is",
+        ('or str(o.get(key, "")) != asked:', "or False:"),
+    ),
+    b(
+        "LO-2",
+        "unit/test_wrong_answers.py::test_lo2_a_fill_the_stream_told_has_its_stop_though_no_lookup_answers",
+        "oms/manager.py",
+        "an entry whose end is known waits for a lookup or the list all the same",
+        ("known = t.option and leg.terminal and", "known = False and"),
+    ),
+    b(
+        "LO-2",
+        "unit/test_wrong_answers.py::test_lo2_a_step_of_the_poll_that_fails_leaves_no_open_trade_without_its_stop",
+        "oms/manager.py",
+        "a failure while fills are booked ends the trade's poll before its stop",
+        ("                    failed = failed or e", "                    raise"),
+    ),
+    b(
+        "LO-2",
+        "unit/test_entry_from_list.py::test_case3_a_list_that_cannot_be_read_says_nothing_and_pages_and_is_asked_again",
+        "oms/manager.py",
+        "an unexpected failure of the list read ends the trade's poll",
+        (
+            "        except Exception as e:  # noqa: BLE001 — a list not read",
+            "        except TransportError as e:  # a list not read",
+        ),
+    ),
+    b(
+        "LO-2",
+        "unit/test_wrong_answers.py::test_lo2_a_lookup_the_broker_refuses_is_one_without_an_answer",
+        "oms/sender.py",
+        "a lookup the broker refuses ends what asked for it",
+        (
+            "        except BrokerRejected as e:  # a read the broker refuses",
+            "        except ZeroDivisionError as e:  # a read the broker refuses",
+        ),
+    ),
+]
+
 
 def run(test: str) -> bool:
     r = subprocess.run(
