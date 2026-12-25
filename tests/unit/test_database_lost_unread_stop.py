@@ -22,7 +22,7 @@ WAITS_WITH = {"position": "positions"}  # one wait after a failed read for both 
 
 
 class Unread(Many):
-    """`bare`: (from, to) of every time a trade's lots had neither a stop nor a sell; `fail`: the reads that fail, with
+    """`bare`: (from, to), by the clock and not by the outage's age, of every time a trade's lots had neither a stop nor a sell; `fail`: the reads that fail, with
     from when and for how long, and with the adapter's own growing wait after each; `full_from`: from then on other traffic takes every free call of the minute."""
 
     fills_stop = False  # the stop fills where its cancel would have landed
@@ -80,13 +80,14 @@ class Unread(Many):
 
     def look(self) -> None:
         self.land()
+        now = self.r.clock().timestamp()
         for i in self.bare:
             naked = self.r.b.held_qty(OCCS[i]) > self.stop_of(i) + sum(x.qty - x.filled for x in self.sells(i))
             if naked and i not in self._open:
-                self.bare[i].append([self.age, self.age])
+                self.bare[i].append([now, now])
                 self._open.add(i)
             elif self.bare[i] and i in self._open:
-                self.bare[i][-1][1] = self.age
+                self.bare[i][-1][1] = now
             if not naked:
                 self._open.discard(i)
 
@@ -178,7 +179,7 @@ def test_db3_a_stop_whose_cancel_never_reached_the_broker_is_asked_again_and_the
             raise TransportError("probe")
         real(oid, protective=protective)
 
-    s.r.b.cancel = cancel
+    s.r.b.cancel = cancel  # type: ignore[method-assign, assignment]
     s.lose()
     s.run(65)
     assert s.sells(0) and s.stop_of(0) == 0
@@ -245,6 +246,21 @@ def test_db3_with_every_window_used_up_no_call_is_spent_before_the_stop_is_known
     s.run(asked + 8)
     assert [w for _, w, _ in s.calls if w != "get stop"] == []
     assert 1 <= len(s.seen("get stop")) <= 3
+
+
+# ---- the store comes back ----------------------------------------------------------------------------------------
+@pytest.mark.parametrize("land_s", [1.0, 3.0, 5.0])
+@pytest.mark.parametrize("after", [0.0, 2.0])
+def test_db3_the_store_back_between_a_stops_cancel_and_its_landing_leaves_the_lots_bare_for_two_polls_at_most(
+    tmp_path: Path, after: float, land_s: float
+) -> None:
+    """The close was this rule's own and does not go on. Nobody sells, so the stop is not kept away for that sell."""
+    s = Unread(tmp_path, land_s=land_s)
+    s.lose()
+    s.poll_until(lambda: bool(s.sent("cancel", "stop")) and s.age >= s.sent("cancel", "stop")[0] + after)
+    s.store.down = False
+    s.run_for(40)
+    assert s.under_stops() and s.longest() <= 6
 
 
 # ---- a restart ---------------------------------------------------------------------------------------------------
