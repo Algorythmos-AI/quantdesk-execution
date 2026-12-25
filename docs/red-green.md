@@ -1647,3 +1647,9 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | DB-3 | `test_db3_a_second_stop_of_a_trade_counts_three_calls_more_wherever_its_way_back_is_counted` | a second stop that has ended is still counted (`oms/manager.py`) | yes | yes |
 | DB-3 | `test_db3_the_way_back_of_a_trade_with_a_second_stop_is_held_whole` | a second stop's calls are not held for the way back (`risk/database_lost.py`) | yes | yes |
 | DB-3 | `test_db3_a_part_has_sixteen_calls_and_18_s_to_undo[19.0-False]` | a trade's own stop is counted as a second one (`oms/manager.py`) | yes | yes |
+| DB-3 | `test_db3_two_requests_that_waited_out_the_outage_sell_once_each_also_over_a_restart[in the outage]` | an owner's request is marked as done by a process that holds no lease (`gateway.py`) | yes | yes |
+| DB-3 | `test_db3_two_requests_that_waited_out_the_outage_sell_once_each_also_over_a_restart[between the two]` | a request already sold is sold again by the next process (`gateway.py`) | yes | yes |
+| DB-3 | `test_db3_one_trade_with_every_window_used_up_is_not_left_without_a_stop_or_a_sell[0.3-sells rest]` | the reads round the stop's cancel are not held in an outage (`oms/manager.py`) | yes | yes |
+| DB-3 | `test_db3_one_trade_with_every_window_used_up_is_not_left_without_a_stop_or_a_sell[0.3-sells rest]` | only one of the two reads round the stop's cancel is held (`oms/manager.py`) | yes | yes |
+| DB-3 | `test_db3_room_taken_between_the_first_check_and_the_hold_leaves_the_stop_untouched[1]` | room taken after the early check: the stop goes with what is left (`oms/manager.py`) | yes | yes |
+| DB-3 | `test_db3_the_number_a_close_holds_changes_only_while_the_lease_store_is_lost[lease renews]` | an ordinary day holds the two reads round the stop's cancel too (`oms/manager.py`) | yes | yes |
