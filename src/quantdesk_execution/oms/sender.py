@@ -218,7 +218,7 @@ class Sender:
     def release(self, key: str, keep: int = 0) -> None:
         budget = getattr(self.b, "budget", None)
         if budget is not None:
-            budget.release(key, keep)
+            budget.release(key, *((keep,) if keep else ()))
 
     def spending(self, key: str, reads_keep: int) -> AbstractContextManager[None]:
         """The protective calls made inside are the trade `key`'s and use the calls it holds; its read-backs leave
