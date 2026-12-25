@@ -25753,6 +25753,13 @@ BREAKS += [
             "            if k in ending or self.gw.lease.token is None:\n                continue\n            since = [",
         ),
     ),
+    b(
+        "JOIN",
+        "unit/test_joined_outage_restart.py::test_joined_a_stop_for_one_of_two_lots_after_a_restart_in_an_outage_is_told_after_60_s",
+        "risk/trade_watch.py",
+        "one covered lot covers the trade",
+        ("            if stop + sell >= lots:\n", "            if stop + sell > 0:\n"),
+    ),
 ]
 
 

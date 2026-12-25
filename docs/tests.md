@@ -2538,6 +2538,7 @@ unit/test_joined_hidden_stop.py, a live stop that neither the lists nor its own 
 unit/test_joined_outage_restart.py, the process ends in an outage just after a stop was taken away:
 
 - `test_joined_a_trade_left_bare_by_a_restart_in_an_outage_is_told_after_60_s`
+- `test_joined_a_stop_for_one_of_two_lots_after_a_restart_in_an_outage_is_told_after_60_s`
 
 unit/test_database_lost_age.py, when nobody has asked the store for a while:
 
