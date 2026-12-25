@@ -179,6 +179,7 @@ def test_flat_view_a_position_held_is_counted_whoever_opened_it(tmp_path: Path, 
 def test_flat_view_a_trade_of_an_engine_from_its_working_entry_to_its_resting_stop(tmp_path: Path) -> None:
     d = Desk(tmp_path)
     d.arm()
+    d.quotes.set("ABC", "19.98", "20.00")
     doc = d.intent()
     assert d.submit(doc).status == "accepted"
     d.poll()
@@ -223,7 +224,8 @@ def test_flat_view_a_sent_order_nobody_has_seen_is_counted_until_it_is_settled(t
     not two."""
     d = Desk(tmp_path)
     d.arm()
-    d.b.hide_new = True
+    d.quotes.set("ABC", "19.98", "20.00")
+    d.b.fail_gets = 10**6
     d.b.fail_next_place = "lost_response"
     d.submit(d.intent())
     (leg,) = d.outbox.unresolved()
