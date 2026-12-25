@@ -5,6 +5,7 @@ the broker's double here; everything else is as in `test_database_lost`."""
 
 from __future__ import annotations
 
+import dataclasses
 import datetime as dt
 from pathlib import Path
 from typing import Any
@@ -14,6 +15,7 @@ import pytest
 from quantdesk_execution.broker.alpaca import place_pool
 from quantdesk_execution.broker.base import RateLimited, TransportError
 from quantdesk_execution.broker.budget import BudgetExhausted, RateBudget
+from quantdesk_execution.outbox.machine import S
 from unit.test_database_lost import CALLS, WINDOW_S, Sim
 from unit.test_database_lost_age import _lock_held
 
@@ -342,3 +344,48 @@ def test_db3_a_renewal_that_grows_old_inside_an_exit_leaves_no_sell_without_its_
     assert s.under_stops() or (s.sells(0) and s.bud.held(s.trades[0].trade_id) == 4)
     s.run(WINDOW_S - 5)
     assert s.under_stops()
+
+
+# ---- a second stop -----------------------------------------------------------------------------------------------
+def _second_stop(s: Many, i: int) -> str:
+    """One more stop of trade `i` in its records, its end not known: what the lost sell of a part can leave."""
+    t, legs = s.trades[i], s.r.sender.ob.legs
+    own = next(x for x in legs.values() if x.broker_id == t.stop_broker_id)
+    legs["second"] = dataclasses.replace(own, cid="second", broker_id="b-second")
+    t.protect_cids.append("second")
+    return "b-second"
+
+
+def test_db3_a_second_stop_of_a_trade_counts_three_calls_more_wherever_its_way_back_is_counted(
+    tmp_path: Path,
+) -> None:
+    s = Many(tmp_path, (2, 1), call_s=1.0)
+    oms, dl, (t, other) = s.r.gw.oms, s.r.gw.database_lost, s.trades
+    s.lose()
+    assert (oms.sell_calls(t), oms._calls_after(t), oms._calls_after(t, True)) == (5, 3, 6)
+    s.poll()  # the first renewal that failed
+    whole, part, cut_off = oms._calls_after(t), oms._calls_after(t, True), dl.cut_off_s()
+    assert (whole, part, cut_off) == (6, 9, 70)
+    slow, dl._call_s = 6.0, lambda: 6.0  # type: ignore[method-assign]
+    before = dl.cut_off_s()
+    second = _second_stop(s, 0)
+    assert (oms.sell_calls(t), oms._calls_after(t), oms._calls_after(t, True)) == (8, whole + 3, part + 3)
+    assert dl.cut_off_s() == before - 3 * slow
+    assert (oms.sell_calls(other), oms._calls_after(other)) == (5, whole)
+    asked: list[int] = []
+    dl.late = lambda ahead=0, *_a, **_k: asked.append(ahead) or True  # type: ignore[assignment,func-returns-value,misc,method-assign]
+    assert not s.r.sender._may_cancel(t.stop_broker_id) and not s.r.sender._may_cancel(other.stop_broker_id)
+    assert asked == [6, 3]  # the first of two: the second one's end comes before the sell as well
+    s.r.sender.ob.legs[second.removeprefix("b-")].state = S.CANCELED
+    assert (oms.sell_calls(t), oms._calls_after(t), dl.cut_off_s()) == (5, whole, before)
+
+
+def test_db3_the_way_back_of_a_trade_with_a_second_stop_is_held_whole(tmp_path: Path) -> None:
+    s = Many(tmp_path, (2,))
+    t = s.trades[0]
+    s.lose()
+    s.poll()
+    _second_stop(s, 0)
+    t.stop_broker_id, first = "", t.stop_broker_id  # its own is gone, the second one is not
+    s.r.gw.database_lost._hold_calls()
+    assert first and s.bud.held(t.trade_id) == 2 + 3
