@@ -45,6 +45,7 @@ LD = "unit/test_database_lost.py"
 LC = "unit/test_database_lost_calls.py"
 L_UNREAD = "unit/test_database_lost_unread_stop.py"
 RB = "unit/test_read_backoff.py"
+VL = "unit/test_view_lost_stop.py"
 LA = "unit/test_database_lost_age.py"
 LG = "unit/test_database_lost_given_up.py"
 LV = "unit/test_database_lost_delivery.py"
@@ -13761,6 +13762,44 @@ BREAKS += [
         (
             "                self._after.update({t.trade_id: until for t in self._active(self._closing)})\n",
             "                self._after.update({t.trade_id: until for t in self._active(self._closing)})\n                self._alone.clear()\n",
+        ),
+    ),
+    b(
+        "DB-3",
+        f"{VL}::test_db3_the_stop_of_a_close_goes_back_when_the_view_stays_away[account-kill 3-100.0]",
+        "risk/database_lost.py",
+        "the view stays away, nobody follows a stop asked away",
+        ("            self._each(self._unseen(), self._rest_unseen)\n", ""),
+    ),
+    b(
+        "DB-3",
+        f"{VL}::test_db3_a_stop_that_filled_unseen_is_booked_and_nothing_is_sent[account]",
+        "risk/database_lost.py",
+        "the view stays away, a stop asked away is not read",
+        ("            followed += [t for t in self._unseen() if t not in followed]\n", ""),
+    ),
+    b(
+        "DB-3",
+        f"{VL}::test_db3_a_sell_asked_away_is_followed_to_its_end_and_the_stop_is_for_what_is_left[account-kill 3-1]",
+        "risk/database_lost.py",
+        "the view stays away, a sell asked away is not read",
+        ("            self._each(self._unseen(), self._ask_sell)\n", ""),
+    ),
+    b(
+        "DB-3",
+        f"{VL}::test_db3_a_sell_asked_away_is_followed_to_its_end_and_the_stop_is_for_what_is_left[account-kill 3-2]",
+        "risk/database_lost.py",
+        "the view stays away, a sell's fills are not booked",
+        ("            if sell.terminal:\n                oms._book_sell_legs(t)\n", ""),
+    ),
+    b(
+        "DB-3",
+        f"{VL}::test_db3_a_stop_the_broker_refuses_starts_no_sell_without_a_view",
+        "risk/database_lost.py",
+        "the view stays away, a stop refused too often starts a close",
+        (
+            "        self.gw.oms._closing.add(t.trade_id)\n        try:\n            self._rest_bare(t)",
+            "        try:\n            self._rest_bare(t)",
         ),
     ),
     b(
