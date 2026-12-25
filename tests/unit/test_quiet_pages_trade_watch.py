@@ -586,17 +586,17 @@ def test_qp_a_trade_number_that_cannot_be_saved_does_not_hold_it_back(tmp_path: 
 
 def test_qp_each_bare_trade_has_its_own_page_and_a_fault_in_one_does_not_stop_the_other(tmp_path: Path) -> None:
     r = armed(tmp_path)
-    a, b = stock(r), stock(r, "XYZ")
-    r.beat()
-    r.gw.poll()
     real = r.gw.trade_watch.lots
 
     def lots(t: Trade) -> int:
-        if t is a:
+        if t.symbol == "ABC":
             raise ValueError("nothing about it can be worked out")  # that is not known, and counts
         return real(t)
 
-    vars(r.gw.trade_watch).update(lots=lots)
+    vars(r.gw.trade_watch).update(lots=lots)  # from before the first look at either
+    a, b = stock(r), stock(r, "XYZ")
+    r.beat()
+    r.gw.poll()
     r.b.local_budget_refusals = 10**9
     for o in [*r.b.resting_stops("ABC"), *r.b.resting_stops("XYZ")]:
         o.status = "canceled"
