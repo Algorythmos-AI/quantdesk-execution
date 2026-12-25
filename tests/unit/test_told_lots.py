@@ -15,7 +15,8 @@ import pytest
 from quantdesk_core.clock import ET
 
 from doubles.fake_broker import Rec
-from doubles.night import OCC, PatientRig, option_trade, run, slow_broker
+from doubles.night import PatientRig, option_trade, run, slow_broker
+from doubles.rig import OCC
 from quantdesk_execution.broker.stream import TradeUpdate
 from quantdesk_execution.oms.trades import Trade
 from quantdesk_execution.protect.orders import stop_request
@@ -289,7 +290,7 @@ def test_fp1_a_fill_the_stream_told_before_a_crash_is_known_to_the_next_process(
         held.append(t.held)
         sync(t, *a)
 
-    s.r.oms.sync = synced  # type: ignore[method-assign]
+    s.r.oms.sync = synced  # type: ignore[method-assign,assignment]
     run(s.r, 60, every=2)
     assert held[0] == 1 and set(held[1:]) <= {0}
     assert s.sent() == [] and s.lowest == 0 and s.t.state == "closed"
