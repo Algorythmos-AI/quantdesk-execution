@@ -635,7 +635,7 @@ unit/test_closes_under_load.py (closes with every routine call used, LO-4). LO-2
 unit/test_silent_gap.py (lots with no stop and no sell that can fill are paged, LO-6 and V3-9),
 unit/test_closed_trade_leaves_nothing.py (LO-7) and unit/test_told_by_the_list.py (LO-8). LO-10 (a stop that filled
 beside a lot no trade owns; wrong views, failed reads and leftovers that cost calls) is in unit/test_two_stops.py
-and unit/test_closed_trade_leaves_nothing.py. unit/test_gone_by_the_views.py: when the views alone end a stop (LO-12, LO-15).
+and unit/test_closed_trade_leaves_nothing.py. unit/test_gone_by_the_views.py: when the views alone end a stop (LO-12, LO-15, LO-17).
 unit/test_refused_second_stop.py: a stop or a sell refused beside a stop nothing shows (LO-16).
 
 ## Re-review (A, B, C, D5)

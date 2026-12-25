@@ -877,8 +877,18 @@ BREAKS: list[Break] = [
         "gateway.py",
         "an error of the read after a cancel ends the poll",
         (
-            '                    if account is None:\n                        self.oms.follow_cancel(t)\n                except Exception as e:  # noqa: BLE001 — one trade\'s failure (a full disk) never stops the poll\n                    self._page_once(getattr(e, "code", "TRADE_SYNC_FAILED"))\n',
-            '                except Exception as e:  # noqa: BLE001 — one trade\'s failure (a full disk) never stops the poll\n                    self._page_once(getattr(e, "code", "TRADE_SYNC_FAILED"))\n                if account is None:\n                    self.oms.follow_cancel(t)\n',
+            '                try:  # its own: a failure above never leaves a cancel unread (LO-17)\n                    if account is None:\n                        self.oms.follow_cancel(t)\n                except Exception as e:  # noqa: BLE001 — one trade\'s failure (a full disk) never stops the poll\n                    self._page_once(getattr(e, "code", "TRADE_SYNC_FAILED"))\n',
+            "                if account is None:\n                    self.oms.follow_cancel(t)\n",
+        ),
+    ),
+    b(
+        "LO-17",
+        "unit/test_gone_by_the_views.py::test_lo17_a_trade_whose_settling_fails_still_has_its_cancel_followed",
+        "gateway.py",
+        "a failure while a lost order is settled leaves the cancel of that trade unread",
+        (
+            '                    self.oms.settle_lost(t, account is not None, self.positions, self.open_orders)\n                except Exception as e:  # noqa: BLE001 — one trade\'s failure (a full disk) never stops the poll\n                    self._page_once(getattr(e, "code", "TRADE_SYNC_FAILED"))\n                try:  # its own: a failure above never leaves a cancel unread (LO-17)\n                    if account is None:\n                        self.oms.follow_cancel(t)\n                except Exception as e:  # noqa: BLE001 — one trade\'s failure (a full disk) never stops the poll\n                    self._page_once(getattr(e, "code", "TRADE_SYNC_FAILED"))\n',
+            '                    self.oms.settle_lost(t, account is not None, self.positions, self.open_orders)\n                    if account is None:\n                        self.oms.follow_cancel(t)\n                except Exception as e:  # noqa: BLE001 — one trade\'s failure (a full disk) never stops the poll\n                    self._page_once(getattr(e, "code", "TRADE_SYNC_FAILED"))\n',
         ),
     ),
     b(

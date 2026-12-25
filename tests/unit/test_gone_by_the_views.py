@@ -172,6 +172,25 @@ def test_lo12_a_read_after_a_cancel_that_raises_is_one_trades_failure(tmp_path: 
     assert "TRADE_SYNC_FAILED" in r.pages
 
 
+def test_lo17_a_trade_whose_settling_fails_still_has_its_cancel_followed(tmp_path: Path) -> None:
+    """With no view the read of a stop by its id is all that tells that its cancel landed: a failure in the step before
+    does not take it away, and each is paged."""
+    r, t = opened(tmp_path)
+    followed: list[str] = []
+
+    def dead() -> Any:
+        raise TransportError("http 503")
+
+    def breaks(*_: Any) -> None:
+        raise OSError("disk full")
+
+    r.b.account = dead  # type: ignore[method-assign]
+    r.oms.settle_lost = breaks  # type: ignore[method-assign,assignment]
+    r.oms.follow_cancel = lambda t: followed.append(t.trade_id)  # type: ignore[method-assign]
+    polls(r, 4, every=2.0)
+    assert len(followed) >= 2 and set(followed) == {t.trade_id} and "TRADE_SYNC_FAILED" in r.pages
+
+
 def _cancel_lost(r: Rig, own: str, lands: bool) -> list[str]:
     """The answer to every cancel of the stop is lost: on the way there, or on the way back."""
     plain, asked = r.b.cancel, list[str]()

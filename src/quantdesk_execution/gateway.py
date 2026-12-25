@@ -1484,6 +1484,9 @@ class Gateway:
             for t in list(self.oms.active()):
                 try:
                     self.oms.settle_lost(t, account is not None, self.positions, self.open_orders)
+                except Exception as e:  # noqa: BLE001 — one trade's failure (a full disk) never stops the poll
+                    self._page_once(getattr(e, "code", "TRADE_SYNC_FAILED"))
+                try:  # its own: a failure above never leaves a cancel unread (LO-17)
                     if account is None:
                         self.oms.follow_cancel(t)
                 except Exception as e:  # noqa: BLE001 — one trade's failure (a full disk) never stops the poll
