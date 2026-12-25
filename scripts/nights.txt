@@ -1,0 +1,6 @@
+79b8df4|ONE=1 CLEAN=1 tests/probe_db4_nights.py 0 1200 out out.txt|out.txt
+79b8df4|ONE=1 CLEAN=1 VIEW=1 tests/probe_db4_nights.py 0 1200 out out.txt|out.txt
+9fe1a24|ONE=1 CLEAN=1 VIEW=1 tests/probe_db4_nights.py 0 1200 out out.txt|out.txt
+79b8df4|VIEW=1 tests/probe_db4_nights.py 0 1200 out out.txt|out.txt
+79b8df4|ONE=1 CLEAN=1 tests/probe_db6_trace.py out 321,152,329 30|-
+79b8df4|ONE=1 CLEAN=1 VIEW=1 tests/probe_db6_trace.py out 725,382 30|-
