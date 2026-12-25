@@ -417,7 +417,7 @@ def test_take_report_that_the_api_did_not_take_is_sent_again_until_the_deadline(
     w.later(4)
     w.chain.step(rec)
     assert len(w.reports) == 2
-    w.later(6)
+    w.later(10)
     w.chain.step(rec)
     assert len(w.reports) == 3 and w.reports[0] == w.reports[2]
     w.later(60)
@@ -538,12 +538,12 @@ def test_take_no_entry_until_the_api_has_noted_the_take_even_with_a_valid_confir
     w.confirm()
     assert w.chain.step(rec) is None
     assert w.chain.entry_codes(rec) == ["AUTO_TAKE_UNREPORTED"]
-    for _ in range(2):
-        w.later(6)
+    for wait in (5, 10, 30):
+        w.later(wait)
         assert w.chain.step(rec) is None
         assert w.chain.entry_codes(rec) == ["AUTO_TAKE_UNREPORTED"]
-    w.later(6)
-    assert w.chain.step(rec) is None  # the fourth send: the api took note
+    w.later(2)
+    assert w.chain.step(rec) is None  # the answer of the fourth send: the api took note
     assert w.chain.entry_codes(rec) == []
     assert len(w.reports) == 4 and "ARM_TAKE_REPORT_FAILED" in w.pages
 

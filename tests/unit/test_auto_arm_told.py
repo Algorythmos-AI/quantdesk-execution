@@ -1,5 +1,5 @@
-"""Letting an automatic arming go is told to the api: `arm_taken` with `taken: false` and the reason, every 5 s until
-a 200 or a 4xx, up to the session's close, and again after a restart when no answer had come (`auto_arm.Chain`)."""
+"""Letting an automatic arming go is told to the api: `arm_taken` with `taken: false` and the reason, again and again
+until a 200 or a 4xx, up to the session's close, and again after a restart when no answer had come (`auto_arm.Chain`)."""
 
 from __future__ import annotations
 
@@ -43,10 +43,10 @@ def test_told_no_confirmation_by_0959_is_told_in_the_poll_that_lets_the_arming_g
     assert len(w.reports) == 1  # answered: never again
 
 
-def test_told_a_refusal_is_sent_every_5_s_until_a_200(tmp_path: Path) -> None:
+def test_told_a_refusal_is_sent_again_and_again_until_a_200(tmp_path: Path) -> None:
     w = World(tmp_path)
     _dropped(w, [(503, ()), (None, ()), (200, ("X",)), (429, ())])
-    for n, wait in [(1, 2), (2, 4), (3, 6), (4, 6), (5, 6), (5, 6), (5, 600)]:
+    for n, wait in [(1, 2), (2, 4), (3, 10), (4, 30), (4, 58), (5, 2), (5, 60), (5, 600)]:
         w.later(wait)
         w.chain.step(None)
         assert len(w.reports) == n, (n, wait)
@@ -135,10 +135,12 @@ def test_told_a_drop_with_no_answer_yet_is_told_again_after_a_restart_and_only_u
     w.chain.step(None)
     assert said(w) == [(False, ["AUTO_UNCONFIRMED"])] and w.reports[0]["issued_at"] == T.isoformat()
     assert w.night().status == night.DROPPED
+    w.later(1)
+    w.chain.step(None)  # the answer is picked up, and is on the disk
     w.start()
     w.later(6)
     w.chain.step(None)
-    assert len(w.reports) == 1  # the answer is on the disk
+    assert len(w.reports) == 1
 
 
 def test_told_an_unanswered_drop_keeps_its_reason_when_the_api_still_serves_the_arming(tmp_path: Path) -> None:

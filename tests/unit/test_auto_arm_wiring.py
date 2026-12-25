@@ -13,6 +13,7 @@ from quantdesk_execution import __main__ as cli
 from quantdesk_execution import runtime
 from quantdesk_execution.api_client import ApiClient
 from quantdesk_execution.auto_arm import flat_view, marker, night
+from quantdesk_execution.auto_arm.chain import send_thread
 from quantdesk_execution.config import Settings
 from quantdesk_execution.lease.locks import process_lock
 from unit.test_d032_account_gate import _serve
@@ -34,17 +35,19 @@ def test_wiring_build_gives_the_serving_gateway_its_chain(tmp_path: Path, monkey
     assert c.latches is gw.latches  # the same latches the gateway trips
     # the state comes with the poll's own read of the arming: no read of the chain's own
     assert c._auto_state.__name__ == "last_auto" and c._at_hand == c._auto_state
-    assert _client(c._auto_state) is _client(c._report_take)
 
 
-def test_wiring_the_markers_report_has_a_client_of_its_own_with_the_gateways_key(
+def test_wiring_each_report_has_a_client_of_its_own_with_the_gateways_key(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """It is sent from a thread of its own: it shares no connection and no last-used signing time with the polls."""
+    """Each is sent from a thread of its own: it shares no connection and no last-used signing time with the polls."""
     gw, _b, _ = _build(tmp_path, monkeypatch, "paper", PAPER_NUMBER)
     assert gw.auto.switch is not None
-    mine, polls = _client(gw.auto.switch.send), _client(gw.auto._report_take)
-    assert mine is not polls and mine.key_id == polls.key_id == "gateway-1"
+    marker_s, take_s = _client(gw.auto.switch.send), _client(gw.auto._report_take)
+    polls = _client(gw.auto._auto_state)
+    assert len({id(c) for c in (marker_s, take_s, polls)}) == 3
+    assert marker_s.key_id == take_s.key_id == polls.key_id == "gateway-1"
+    assert gw.auto.spawn is send_thread and gw.auto._report_take.__name__ == "report_take"
     assert gw.auto.switch.send.__name__ == "report_suspended" and gw.auto.switch.account_ref == "desk-main"
 
 

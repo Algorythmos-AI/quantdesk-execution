@@ -85,7 +85,7 @@ def delivered(answer: object) -> bool:
     return _read(answer)[0] == 200
 
 
-class _Send:
+class Send:
     """One send and its answer. Each has its own, so the late answer of one left behind is never read as another's."""
 
     def __init__(self) -> None:
@@ -110,7 +110,7 @@ class Reporter:
         self.account_ref, self.send, self.now, self.log, self.spawn = account_ref, send, now, log, spawn
         self._sent: View | None = None  # what the last send said, whatever became of it
         self._at: dt.datetime | None = None  # when it left
-        self._flying: _Send | None = None
+        self._flying: Send | None = None
         self._failed = 0  # sends failed in a row
 
     def step(self, v: View) -> None:
@@ -130,7 +130,7 @@ class Reporter:
         if not due and v == self._sent:
             return
         body = doc(self.account_ref, v, now)
-        s = _Send()
+        s = Send()
 
         def run() -> None:
             try:

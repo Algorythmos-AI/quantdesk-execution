@@ -257,12 +257,16 @@ def test_decision_to_revisit_one_failed_read_at_take_is_final_for_the_night(tmp_
 
 
 @pytest.mark.parametrize("code", ["NO_SUCH_ARMING", "TAKE_REFUSED", "NOT_TAKEN_BY_DEADLINE"])
-def test_hook_the_api_refusing_the_take_report_drops_the_arming_in_the_same_poll(tmp_path: Path, code: str) -> None:
-    """The api does not hold the arming as taken: the gateway lets it go at once, as it lets an unconfirmed one go
-    (no disarm row, no disarm report, no suspended marker), and no entry was possible in between."""
+def test_hook_the_api_refusing_the_take_report_drops_the_arming_in_the_poll_that_picks_it_up(
+    tmp_path: Path, code: str
+) -> None:
+    """The api does not hold the arming as taken: the next poll lets it go, as it lets an unconfirmed one go (no
+    disarm row, no disarm report, no suspended marker), and no entry was possible in between."""
     r = proto.rig(tmp_path)
     r.take_answer = (409, (code,))
     proto.issue(r)
+    r.gw.poll()
+    assert r.gw.armed() and enter(r, "DEF")[1].status == "refused" and r.b.orders == {}
     r.gw.poll()
     assert r.gw.arming is None and not r.gw.armed() and proto.arms(r) == 1
     assert disarm_rows(r) == [] and r.disarm_reports == [] and not marker.read(r.data).present
@@ -270,7 +274,7 @@ def test_hook_the_api_refusing_the_take_report_drops_the_arming_in_the_same_poll
     confirm(r)
     _doc, res = enter(r, "ABC")
     assert res.status == "refused"
-    assert [x["taken"] for x in r.take_reports] == [True, False]  # the take, and in the same poll that it was let go
+    assert [x["taken"] for x in r.take_reports] == [True, False]  # the take, and in the poll that let it go that it did
 
 
 @pytest.mark.parametrize("code", ["ARMING_WITHDRAWN", "NOT_TAKEN_BY_DEADLINE"])
@@ -278,7 +282,7 @@ def test_hook_the_apis_422_for_a_withdrawn_or_a_late_take_leaves_the_gateway_dis
     tmp_path: Path, code: str
 ) -> None:
     """What the api answers when it withdrew the night, or heard of the take after the deadline: the gateway is
-    not armed after that poll, with a valid confirmation or without, and no order goes out."""
+    not armed after the poll that picks the answer up, with a valid confirmation or without, and no order goes out."""
     r = proto.rig(tmp_path)
     r.take_answer = (422, (code,))
     proto.issue(r)

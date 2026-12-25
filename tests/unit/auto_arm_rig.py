@@ -43,6 +43,7 @@ class AutoRig(Rig):
     auto_source: Callable[[], object] | None = None
     take_sink: Callable[[Mapping[str, Any]], object] | None = None
     chain: auto_arm.Chain
+    spawn: Callable[[Callable[[], None]], None] = staticmethod(lambda send: send())
     last_auto: object = None
 
     def build(self, job: bool = False) -> None:
@@ -71,6 +72,7 @@ class AutoRig(Rig):
             log=self._log,
             serving=not job,
         )
+        self.chain.spawn = self.spawn  # the send runs inside the poll that starts it; the service uses a thread
         self.chain.started()
         self.gw.auto = self.chain
 

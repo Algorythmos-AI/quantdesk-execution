@@ -134,12 +134,13 @@ def test_order_one_report_a_poll_and_the_state_is_not_asked_in_the_same_poll(tmp
     assert each[:3] == [["report"]] * 3 and ["state"] in each  # each told at once in its turn; the state in between
 
 
-def test_order_a_report_the_api_refuses_lets_the_arming_go_in_the_same_poll(tmp_path: Path) -> None:
+def test_order_a_report_the_api_refuses_lets_the_arming_go_in_the_poll_that_picks_it_up(tmp_path: Path) -> None:
     w = World(tmp_path)
     w.report_answers = [(409, ("NO_SUCH_ARMING",))]
     raw, rec = w.record()
     assert w.judge(raw, rec) == []
     w.chain.settle([])
+    assert w.chain.step(rec) is None and w.chain.entry_codes(rec) != []
     assert w.chain.step(rec) == "drop"
 
 

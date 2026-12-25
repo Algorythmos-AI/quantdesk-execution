@@ -7,6 +7,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import os
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -61,6 +62,9 @@ class World:
         self.reports: list[dict[str, Any]] = []
         # the api's next answers to a take report, as (http status or None, codes); then 200
         self.report_answers: list[Any] = []
+        # the take report's send runs inside the poll that starts it, where the service uses a thread; a list here
+        # keeps each send back until the test runs it
+        self.held: list[Callable[[], None]] | None = None
         self.pages: list[str] = []
         self.logs: list[tuple[str, dict[str, Any]]] = []
         self.pre_arm: list[str] = []
@@ -85,6 +89,12 @@ class World:
     def _report(self, doc: Any) -> Any:
         self.reports.append(dict(doc))
         return self.report_answers.pop(0) if self.report_answers else (200, ())
+
+    def _spawn(self, send: Callable[[], None]) -> None:
+        if self.held is None:
+            send()
+        else:
+            self.held.append(send)
 
     def _switch(self, doc: Any) -> Any:
         self.switch_docs.append(dict(doc))
@@ -113,6 +123,7 @@ class World:
             serving=serving,
             **told,
         )
+        self.chain.spawn = self._spawn
         if self.switch_on:
             assert self.chain.switch is not None
             self.chain.switch.spawn = lambda send: send()
@@ -158,9 +169,11 @@ class World:
         return rec
 
     def settle(self, codes: list[str]) -> None:
-        """The judgement is settled, and the poll it was in ends: its one api call, the last thing in it."""
+        """The judgement is settled, and the poll it was in ends: its one api call, the last thing in it. The answer is
+        picked up as the next poll does it first of all."""
         self.chain.settle(codes)
         self.chain._send_report()
+        self.chain._collect()
 
     def confirm(self, **over: Any) -> None:
         """Root's confirmation of tonight's arming, written now."""
