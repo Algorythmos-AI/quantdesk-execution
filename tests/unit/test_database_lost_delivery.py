@@ -106,6 +106,45 @@ def test_db3_an_owners_request_to_sell_a_delivery_waits_out_the_outage(tmp_path:
     assert len(s.seen("place limit", None)) == 1
 
 
+@pytest.mark.parametrize("restart", ["", "in the outage", "between the two"])
+def test_db3_two_requests_that_waited_out_the_outage_sell_once_each_also_over_a_restart(
+    tmp_path: Path, restart: str
+) -> None:
+    s = Delivered(tmp_path, 0, 0)
+    s.lose()
+    s.run(80)
+    s.r.close_requests = [
+        {"seq": n, "hash": "h", "engine": "execution", "symbol_ref": "dlv-20261203-0001", "qty": qty, "ts": "x"}
+        for n, qty in ((41, 40), (42, 25))
+    ]
+    s.run(100)
+    if restart == "in the outage":
+        s.r.restart()
+    s.run(108)
+    assert s.touched() == [] and s.shares_stop() == 100 and s.r.gw._close_seq == 0
+    if restart == "between the two":  # no price once the first has sold: the second waits, and the process ends
+        real = s.r.b.place
+
+        def place(req: Any) -> Any:
+            if req.symbol == SHARES and req.type == "limit":
+                s.r.quotes.q.pop(SHARES, None)
+            return real(req)
+
+        s.r.b.place = place  # type: ignore[method-assign]
+    s.store.down = False
+    s.poll_until(lambda: s.r.gw._close_seq > 0)
+    if restart == "between the two":
+        s.run_for(10)
+        assert s.r.gw._close_seq == 41 and s.r.b.held_qty(SHARES) == s.shares_stop() == 60
+        s.r.b.place = real  # type: ignore[method-assign]
+        s.r.restart()
+        s.r.quotes.set(SHARES, "19.99", "20.01")
+    s.run_for(150)  # an old lease of the process before may have to run out first
+    assert s.r.gw._close_seq == 42 and s.r.b.held_qty(SHARES) == s.shares_stop() == 35
+    sold = [o.qty for o in s.r.b.orders.values() if o.symbol == SHARES and o.side == "sell" and o.type == "limit"]
+    assert sold == [40, 25]
+
+
 # ---- an error in one trade ---------------------------------------------------------------------------------------
 def _fails_for(s: Many, obj: Any, name: str, trade_id: Callable[..., bool]) -> list[int]:
     real, seen = getattr(obj, name), [0]
