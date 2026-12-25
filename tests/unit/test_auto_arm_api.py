@@ -1,5 +1,5 @@
 """The api calls of automatic arming (`ApiClient.report_take`, `ApiClient.auto_state`): the take report is one
-signed POST of the report document to `/ingest/arm_taken`, true only on a 200; the `auto` object is read from the
+signed POST of the report document to `/ingest/arm_taken`, answered with the api's status and codes; the `auto` object is read from the
 same signed `/control/state` the gateway already reads."""
 
 from __future__ import annotations
@@ -35,13 +35,14 @@ def test_api_take_report_is_one_signed_post_of_the_document() -> None:
         return httpx.Response(200, json={"status": "ok"})
 
     doc = take.report_doc("live-main", "2026-12-01", T.isoformat(), True, [], T)
-    assert client(h).report_take(doc) is True
+    assert client(h).report_take(doc) == (200, ())
     assert len(seen) == 1
     req = seen[0]
     assert req.method == "POST" and req.url.path == "/ingest/arm_taken"
     assert req.content == canonical_json(doc).encode()
     assert verify(req.content, req.headers, {"gateway-1": KEY}, NOW) == "gateway-1"
     assert json.loads(req.content) == {
+        "schema": "quantdesk/arm_taken@1",
         "account_ref": "live-main",
         "ny_date": "2026-12-01",
         "issued_at": "2026-12-01T09:48:00-05:00",
@@ -59,20 +60,34 @@ def test_api_a_refused_take_carries_its_codes() -> None:
         return httpx.Response(200)
 
     doc = take.report_doc("live-main", "2026-12-01", T.isoformat(), False, ("AUTO_SUSPENDED", "LATCHED"), T)
-    assert client(h).report_take(doc) is True
+    assert client(h).report_take(doc) == (200, ())
     assert bodies[0]["taken"] is False and bodies[0]["codes"] == ["AUTO_SUSPENDED", "LATCHED"]
 
 
 @pytest.mark.parametrize("status", [201, 202, 204, 400, 401, 404, 409, 422, 500, 503])
-def test_api_take_report_is_taken_only_on_a_200(status: int) -> None:
-    assert client(lambda _r: httpx.Response(status)).report_take({"taken": True}) is False
+def test_api_take_report_gives_the_status_as_it_came(status: int) -> None:
+    assert client(lambda _r: httpx.Response(status)).report_take({"taken": True}) == (status, ())
 
 
-def test_api_take_report_that_cannot_reach_the_api_is_false_not_an_error() -> None:
+@pytest.mark.parametrize(
+    "body",
+    [{"status": "refused", "codes": ["NO_SUCH_ARMING"]}, {"error": {"codes": ["NO_SUCH_ARMING"]}}],
+)
+def test_api_take_report_gives_the_apis_codes(body: Any) -> None:
+    assert client(lambda _r: httpx.Response(409, json=body)).report_take({"taken": True}) == (409, ("NO_SUCH_ARMING",))
+
+
+@pytest.mark.parametrize("body", [b"", b"not json", b"[1, 2]", b'{"codes": "TAKE_REFUSED"}', b'{"codes": [5, null]}'])
+def test_api_take_report_an_answer_that_cannot_be_read_has_no_codes(body: bytes) -> None:
+    assert client(lambda _r: httpx.Response(409, content=body)).report_take({"taken": True}) == (409, ())
+
+
+@pytest.mark.parametrize("fault", [httpx.ConnectError("down"), httpx.ReadTimeout("slow")])
+def test_api_take_report_that_gets_no_answer_has_no_status_and_is_not_an_error(fault: Exception) -> None:
     def h(_req: httpx.Request) -> httpx.Response:
-        raise httpx.ConnectError("down")
+        raise fault
 
-    assert client(h).report_take({"taken": True}) is False
+    assert client(h).report_take({"taken": True}) == (None, ())
 
 
 def test_api_auto_state_is_the_auto_object_of_the_signed_state_read() -> None:

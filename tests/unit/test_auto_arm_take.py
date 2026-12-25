@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 from quantdesk_execution import auto_arm
-from quantdesk_execution.auto_arm import marker, night
+from quantdesk_execution.auto_arm import marker, night, take
 from unit.auto_arm_world import AUTO_ENV, OTHER_ENV, SHA, T, World
 
 
@@ -302,8 +302,8 @@ def test_take_report_on_the_take(tmp_path: Path) -> None:
     assert w.judge(raw, rec) == [] and w.reports == []  # nothing is told before the arming is in the journal
     w.chain.settle([])
     assert w.reports == [
-        {"account_ref": "live-main", "ny_date": "2026-12-01", "issued_at": T.isoformat(), "taken": True, "codes": [],
-         "ts": T.astimezone(dt.UTC).isoformat()}
+        {"schema": "quantdesk/arm_taken@1", "account_ref": "live-main", "ny_date": "2026-12-01",
+         "issued_at": T.isoformat(), "taken": True, "codes": [], "ts": T.astimezone(dt.UTC).isoformat()}
     ]  # fmt: skip
 
 
@@ -341,7 +341,7 @@ def test_take_report_a_refusal_by_a_restart_is_reported_too(tmp_path: Path) -> N
 
 def test_take_report_that_the_api_did_not_take_is_sent_again_until_the_deadline(tmp_path: Path) -> None:
     w = World(tmp_path)
-    w.report_answers = [False, False]
+    w.report_answers = [(503, ()), (None, ())]  # a fault at the api, then no answer at all
     rec = w.take()
     assert len(w.reports) == 1
     w.later(2)
@@ -360,7 +360,7 @@ def test_take_report_that_the_api_did_not_take_is_sent_again_until_the_deadline(
 
 def test_take_report_is_given_up_at_the_deadline(tmp_path: Path) -> None:
     w = World(tmp_path)
-    w.report_answers = [False] * 50
+    w.report_answers = [(None, ())] * 50
     rec = w.take()
     w.at(9, 58, 58)
     w.chain.step(rec)
@@ -375,7 +375,7 @@ def test_take_report_is_given_up_at_the_deadline(tmp_path: Path) -> None:
 def test_take_report_that_raises_never_stops_the_take(tmp_path: Path) -> None:
     w = World(tmp_path)
 
-    def boom(_doc: Any) -> bool:
+    def boom(_doc: Any) -> Any:
         raise ConnectionError("api unreachable")
 
     w.chain._report_take = boom
@@ -396,3 +396,119 @@ def test_take_a_gateway_with_no_chain_wired_refuses_every_automatic_arming(tmp_p
     assert c.step(rec) is None and c.entry_codes(rec) == ["AUTO_UNCONFIRMED"] and c.cap_qty(rec, 10) == 10
     assert c.entry_codes(w.owner_record()) == [] and c.entry_codes(None) == []
     assert list(w.data.iterdir()) == [w.data / "latches"] or list(w.data.iterdir()) == []  # it writes nothing
+
+
+def test_take_report_document_is_the_apis_arm_taken_schema_and_nothing_else() -> None:
+    doc = take.report_doc("live-main", "2026-12-01", T.isoformat(), False, ("KILL_IN_FORCE",), T)
+    assert doc["schema"] == "quantdesk/arm_taken@1"
+    assert sorted(doc) == ["account_ref", "codes", "issued_at", "ny_date", "schema", "taken", "ts"]
+    assert doc["issued_at"] == T.isoformat()  # exactly as it was served: with the account it names the arming
+
+
+# ---- what the api answered ------------------------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("answer", "want"),
+    [
+        ((200, ()), "noted"),
+        ((409, ("NO_SUCH_ARMING",)), "refused"),
+        ((409, ("TAKE_REFUSED",)), "refused"),
+        ((409, ("NOT_TAKEN_BY_DEADLINE",)), "refused"),
+        ((422, ()), "refused"),
+        ((400, ()), "refused"),
+        ((401, ()), "refused"),
+        ((403, ()), "refused"),
+        ((404, ()), "refused"),
+        ((408, ()), "not_known"),
+        ((429, ()), "not_known"),
+        ((500, ()), "not_known"),
+        ((503, ("TAKE_REFUSED",)), "not_known"),
+        ((None, ()), "not_known"),
+        ((201, ()), "not_known"),
+        ((204, ()), "not_known"),
+        ((302, ()), "not_known"),
+        (True, "not_known"),
+        (False, "not_known"),
+        (None, "not_known"),
+        ("200", "not_known"),
+        ((True, ()), "not_known"),
+        (("200", ()), "not_known"),
+        ((200,), "not_known"),
+        ({}, "not_known"),
+    ],
+)
+def test_take_answer_only_a_200_is_noted_a_4xx_is_the_apis_refusal_and_all_else_is_not_known(
+    answer: Any, want: str
+) -> None:
+    assert getattr(take, "answer")(answer) == want  # noqa: B009
+
+
+def test_take_no_entry_until_the_api_has_noted_the_take_even_with_a_valid_confirmation(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    w.report_answers = [(503, ()), (None, ()), ("garbage", ())]
+    rec = w.take()
+    w.confirm()
+    assert w.chain.step(rec) is None
+    assert w.chain.entry_codes(rec) == ["AUTO_TAKE_UNREPORTED"]
+    for _ in range(2):
+        w.later(6)
+        assert w.chain.step(rec) is None
+        assert w.chain.entry_codes(rec) == ["AUTO_TAKE_UNREPORTED"]
+    w.later(6)
+    assert w.chain.step(rec) is None  # the fourth send: the api took note
+    assert w.chain.entry_codes(rec) == []
+    assert len(w.reports) == 4 and "ARM_TAKE_REPORT_FAILED" in w.pages
+
+
+def test_take_never_noted_by_the_deadline_is_dropped_though_root_confirmed(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    w.report_answers = [(None, ())] * 500
+    rec = w.take()
+    w.confirm()
+    w.at(9, 58, 59)
+    assert w.chain.step(rec) is None and w.chain.entry_codes(rec) == ["AUTO_TAKE_UNREPORTED"]
+    w.at(9, 59, 0)
+    assert w.chain.step(rec) == auto_arm.DROP
+    assert w.night().status == night.DROPPED and not w.marker().present
+    assert w.chain.entry_codes(rec) != []
+    w.report_answers = []
+    w.later(30)
+    assert w.chain.step(rec) == auto_arm.DROP  # and an answer after the deadline changes nothing
+    assert w.chain.entry_codes(rec) != []
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [(409, ("NO_SUCH_ARMING",)), (409, ("TAKE_REFUSED",)), (409, ("NOT_TAKEN_BY_DEADLINE",)), (422, ()), (403, ())],
+    ids=["no_such_arming", "take_refused", "not_taken_by_deadline", "422", "403"],
+)
+def test_take_the_api_refusing_the_report_of_a_take_drops_the_arming_at_once(tmp_path: Path, answer: Any) -> None:
+    """The api does not hold this arming as taken: nothing stays armed here on its own. Dropped with no disarm and
+    no marker (the api's own record says why), paged once, and the report is never sent again."""
+    w = World(tmp_path)
+    w.report_answers = [answer]
+    rec = w.take()
+    w.confirm()
+    assert w.chain.entry_codes(rec) != []  # between the answer and the poll that drops it: no entry
+    assert w.chain.step(rec) == auto_arm.DROP
+    assert w.night().status == night.DROPPED and not w.marker().present
+    assert w.pages.count("ARM_TAKE_REPORT_REFUSED") == 1
+    assert ("auto_arm_take_report_refused", {"status": answer[0], "codes": list(answer[1])}) in w.logs
+    for _ in range(3):
+        w.later(10)
+        assert w.chain.step(None) is None
+    assert len(w.reports) == 1
+    w.start()
+    raw, again = w.record()
+    assert w.judge(raw, again) not in ([], None)  # and never taken again that day
+
+
+def test_take_the_api_refusing_the_report_of_a_refused_take_ends_the_sending(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    w.pre_arm = ["LATCHED"]
+    w.report_answers = [(409, ("NO_SUCH_ARMING",))]
+    raw, rec = w.record()
+    w.chain.settle(w.judge(raw, rec))
+    for _ in range(3):
+        w.later(10)
+        assert w.chain.step(None) is None
+    assert len(w.reports) == 1 and w.night().status == night.REFUSED

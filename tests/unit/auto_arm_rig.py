@@ -59,9 +59,9 @@ class AutoRig(Rig):
         self.chain.started()
         setattr(self.gw, "auto", self.chain)  # noqa: B010 — the attribute exists only once the gateway's hooks land
 
-    def _take_report(self, doc: Any) -> bool:
+    def _take_report(self, doc: Any) -> Any:
         self.take_reports.append(dict(doc))
-        return True
+        return 200, ()  # the api took note
 
 
 def touch(r: Rig, t: dt.datetime | None = None) -> None:

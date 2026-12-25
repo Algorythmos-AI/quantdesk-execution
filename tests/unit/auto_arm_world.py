@@ -41,7 +41,8 @@ class World:
             "grant_figures_sha256": SHA,
         }
         self.reports: list[dict[str, Any]] = []
-        self.report_answers: list[bool] = []  # the next answers of the api to a take report; then True
+        # the api's next answers to a take report, as (http status or None, codes); then 200
+        self.report_answers: list[Any] = []
         self.pages: list[str] = []
         self.logs: list[tuple[str, dict[str, Any]]] = []
         self.pre_arm: list[str] = []
@@ -63,9 +64,9 @@ class World:
         ts = (t or self.t).timestamp()
         os.utime(self.control, (ts, ts))
 
-    def _report(self, doc: Any) -> bool:
+    def _report(self, doc: Any) -> Any:
         self.reports.append(dict(doc))
-        return self.report_answers.pop(0) if self.report_answers else True
+        return self.report_answers.pop(0) if self.report_answers else (200, ())
 
     def _log(self, event: str, **fields: Any) -> None:
         self.logs.append((event, fields))
