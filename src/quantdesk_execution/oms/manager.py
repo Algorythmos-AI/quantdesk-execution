@@ -1042,6 +1042,8 @@ class OMS:
                 self.s.release(t.trade_id)
             self._protection_seen(t, cur)
             self._stop_limit_watch(t, cur, positions, open_orders)
+            if t.protect_given_up and t.active and self._working_sell(t) is None:
+                self._give_up(t, positions, open_orders, rests=True)  # its close goes on once a minute (LO-22)
             return  # protected at the broker
         if cur is not None and cur.status == "held":
             return  # an OTO leg before the parent completes: H1 handles it, never counted as protection
@@ -1098,10 +1100,9 @@ class OMS:
                 reason_code="PROTECT_MISSING",
             )
         t.stop_broker_id, t.stop_cid, t.stop_is_leg = "", "", False
-        if t.protect_given_up:
-            self._give_up(t, positions, open_orders)
+        if t.protect_given_up and (self._give_up(t, positions, open_orders) or not self._stop_due(t)):
             return
-        if t.rerests > self.cfg.max_rerest:
+        if t.rerests > self.cfg.max_rerest and not t.protect_given_up:
             t.protect_given_up = True
             self.note(t, "PROTECT_GIVEN_UP")
             self._give_up(t, positions, open_orders)
@@ -1382,17 +1383,35 @@ class OMS:
         leg = self.s.ob.legs.get(cid) if cid else None
         return leg is not None and leg.state is S.ABSENT and leg.reason.startswith("HTTP 429")
 
-    def _give_up(self, t: Trade, positions: Mapping[str, Position], open_orders: list[BrokerOrder]) -> None:
-        """Protection cannot be rested: page and close (C2), and keep managing the trade until it is flat (#635)."""
+    def _stop_due(self, t: Trade) -> bool:
+        """LO-22: a give-up is not for ever. A stop is tried again a minute after the trade's last one was sent, or at
+        once when that one was cancelled for a sell, in a poll in which no close is due and none works (`_protect`)."""
+        last = max(
+            (x for c in t.protect_cids if (x := self.s.ob.legs.get(c)) is not None),
+            key=lambda x: x.sent_at,
+            default=None,
+        )
+        if last is None or (last.broker_id and self._cancel_asked(last.broker_id)):
+            return True
+        # a clock set back since then does not hold it
+        return not dt.timedelta(0) <= self.now() - last.sent_at < GIVE_UP_EVERY
+
+    def _give_up(
+        self, t: Trade, positions: Mapping[str, Position], open_orders: list[BrokerOrder], *, rests: bool = False
+    ) -> bool:
+        """Protection cannot be rested: page and close (C2), and keep managing the trade until it is flat (#635). True
+        while a close is under way or was tried just now. `rests`: a stop rests again (LO-22), so nothing is paged."""
         if t.trade_id in self._closing:
-            return
-        self._tpage(t, "PROTECT_FAILED_CLOSING")
+            return True
+        if not rests:
+            self._tpage(t, "PROTECT_FAILED_CLOSING")
         last = dt.datetime.fromisoformat(t.give_up_at) if t.give_up_at else None
         if last is not None and self.now() - last < GIVE_UP_EVERY:
-            return  # one collared close a minute, never a loop of sends (E10)
+            return False  # one collared close a minute, never a loop of sends (E10)
         t.give_up_at = to_utc_iso(self.now())
         self.save(t)
         self.flatten(t, "PROTECT_FAILED", positions, open_orders)
+        return True
 
     def _closed(self, t: Trade, reason: str) -> None:
         self.s.release(t.trade_id)

@@ -4,6 +4,7 @@ protection: the trade is not given up, and the first stop is its stop again. Thr
 
 from __future__ import annotations
 
+import itertools
 from collections.abc import Callable
 from dataclasses import replace
 from decimal import Decimal
@@ -230,3 +231,75 @@ def test_lo16_a_refused_part_of_a_trade_is_counted_and_the_third_blocks_its_sell
         polls(r, 4, every=2.0)
     assert len(refused) == 3 and t.sell_blocked and r.pages.count("SELL_REFUSED_REPEATEDLY") == 1
     assert sum(resting(r)) == 2 and t.held == 2
+
+
+@pytest.mark.parametrize("sell", ["refused", "taken"])
+def test_lo22_a_trade_given_up_gets_a_stop_again_within_a_minute_and_a_bit(tmp_path: Path, sell: str) -> None:
+    """The broker refuses every stop for 30 s, for a reason of its own. The close is tried first and does not fill."""
+    r, t = opened(tmp_path)
+    polls(r, 4, every=2.0)
+    r.b.cancel(t.stop_broker_id)
+    plain, start, sent = r.b.place, r.clock(), list[tuple[str, float]]()
+
+    def place(req: OrderRequest) -> Any:
+        at = (r.clock() - start).total_seconds()
+        if req.side == "sell":
+            sent.append((req.type, at))
+            if (req.type == "stop" and at < 30) or (req.type == "limit" and sell == "refused"):
+                raise BrokerRejected(422, "no")
+        return plain(req)
+
+    r.b.place = place  # type: ignore[method-assign]
+    took = polls(r, 200, every=2.0, until=lambda: resting(r) == [1])
+    assert t.protect_given_up and took <= 75 and t.held == 1 and not t.sell_blocked
+    assert "PROTECT_FAILED_CLOSING" in r.pages
+    sent.clear()
+    seen, bare = list[int](), [0]
+    for _ in range(100):  # the close goes on once a minute, and a stop it cancelled is back in the next poll
+        before = resting(r)
+        r.pages.clear()
+        polls(r, 2, every=2.0)
+        if before == resting(r) == [1]:
+            assert "PROTECT_FAILED_CLOSING" not in r.pages  # not while the stop rests
+        seen.append(len(r.b.working(OCC)))
+        bare.append(0 if r.b.working(OCC) else bare[-1] + 2)
+    closes = [at for k, at in sent if k == "limit"]
+    assert len(closes) >= 3 and min(b - a for a, b in itertools.pairwise(closes)) >= 60
+    assert max(seen) == 1 and max(bare) <= 4 and resting(r) == [1] and t.held == 1
+
+
+def test_lo22_the_stops_of_a_trade_given_up_are_tried_once_a_minute_and_the_close_as_often_as_before(
+    tmp_path: Path,
+) -> None:
+    r, t = opened(tmp_path)
+    polls(r, 4, every=2.0)
+    r.b.cancel(t.stop_broker_id)
+    plain, start, sent = r.b.place, r.clock(), list[tuple[str, float]]()
+
+    def place(req: OrderRequest) -> Any:
+        if req.side == "sell":
+            sent.append((req.type, (r.clock() - start).total_seconds()))
+            raise BrokerRejected(422, "no")
+        return plain(req)
+
+    r.b.place = place  # type: ignore[method-assign]
+    polls(r, 600, every=2.0)
+    stops, closes = ([at for k, at in sent if k == kind] for kind in ("stop", "limit"))
+    later = [b - a for a, b in itertools.pairwise(stops) if a > 20]
+    assert len(later) >= 7 and min(later) >= 60 and max(later) <= 66
+    assert len(closes) >= 9 and max(b - a for a, b in itertools.pairwise(closes)) <= 66
+
+
+def test_lo22_a_stop_an_exit_cancelled_is_back_at_once_for_a_trade_given_up_too(tmp_path: Path) -> None:
+    """A stop rests again after the give-up. 20 s later the engine's exit takes it away and does not fill."""
+    r, t = opened(tmp_path)
+    polls(r, 4, every=2.0)
+    r.b.cancel(t.stop_broker_id)
+    t.rerests = r.oms.cfg.max_rerest
+    polls(r, 90, every=2.0, until=lambda: resting(r) == [1] and t.protect_given_up)
+    assert resting(r) == [1] and t.protect_given_up
+    polls(r, 20, every=2.0)
+    n = len(t.exit_cids)
+    r.submit(exit_intent(r))
+    assert len(t.exit_cids) == n + 1
+    assert polls(r, 40, every=2.0, until=lambda: resting(r) == [1]) <= 4 and t.held == 1

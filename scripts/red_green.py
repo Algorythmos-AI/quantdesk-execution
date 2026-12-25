@@ -637,8 +637,8 @@ BREAKS: list[Break] = [
         "oms/manager.py",
         "no re-rest",
         (
-            '        t.stop_broker_id, t.stop_cid, t.stop_is_leg = "", "", False\n        if t.protect_given_up:',
-            "        return\n        if t.protect_given_up:",
+            '        t.stop_broker_id, t.stop_cid, t.stop_is_leg = "", "", False\n        if t.protect_given_up and',
+            "        return\n        if t.protect_given_up and",
         ),
     ),
     b(
@@ -695,8 +695,8 @@ BREAKS: list[Break] = [
         "oms/manager.py",
         "a given-up trade is abandoned",
         (
-            "        if t.protect_given_up:\n            self._give_up(t, positions, open_orders)\n            return",
-            "        if t.protect_given_up:\n            return",
+            "if t.protect_given_up and (self._give_up(t, positions, open_orders) or not self._stop_due(t)):",
+            "if t.protect_given_up:",
         ),
     ),
     b(
@@ -1000,6 +1000,54 @@ BREAKS: list[Break] = [
         "gateway.py",
         "a quick try leaves the calls of one close only, whatever the number of trades",
         ("            budget.CLOSE_CALLS * len(self.oms.active()) + budget.CLOSING_CALLS,\n", ""),
+    ),
+    b(
+        "LO-22",
+        "unit/test_refused_second_stop.py::test_lo22_a_trade_given_up_gets_a_stop_again_within_a_minute_and_a_bit[refused]",
+        "oms/manager.py",
+        "a trade given up gets no stop again",
+        (" or not self._stop_due(t)):", " or True):"),
+    ),
+    b(
+        "LO-22",
+        "unit/test_refused_second_stop.py::test_lo22_a_trade_given_up_gets_a_stop_again_within_a_minute_and_a_bit[refused]",
+        "oms/manager.py",
+        "the count of tries gives it up again before each stop",
+        (
+            " and not t.protect_given_up:\n            t.protect_given_up = True",
+            ":\n            t.protect_given_up = True",
+        ),
+    ),
+    b(
+        "LO-22",
+        "unit/test_refused_second_stop.py::test_lo22_the_stops_of_a_trade_given_up_are_tried_once_a_minute_and_the_close_as_often_as_before",
+        "oms/manager.py",
+        "its stops are tried at every poll",
+        (
+            "        return not dt.timedelta(0) <= self.now() - last.sent_at < GIVE_UP_EVERY",
+            "        return True",
+        ),
+    ),
+    b(
+        "LO-22",
+        "unit/test_t1_t2_exit_and_restart.py::test_guard_t1_a_held_exit_and_the_close_of_a_trade_given_up_sell_it_once[exit-True-1.50]",
+        "oms/manager.py",
+        "the close ends once a stop rests again",
+        ("if t.protect_given_up and t.active and self._working_sell(t) is None:", "if False:"),
+    ),
+    b(
+        "LO-22",
+        "unit/test_refused_second_stop.py::test_lo22_a_stop_an_exit_cancelled_is_back_at_once_for_a_trade_given_up_too",
+        "oms/manager.py",
+        "a stop an exit cancelled waits a minute",
+        ("if last is None or (last.broker_id and self._cancel_asked(last.broker_id)):", "if last is None:"),
+    ),
+    b(
+        "LO-22",
+        "unit/test_refused_second_stop.py::test_lo22_a_trade_given_up_gets_a_stop_again_within_a_minute_and_a_bit[taken]",
+        "oms/manager.py",
+        "the failed protection is paged while a stop rests",
+        ("        if not rests:\n            self._tpage", "        if True:\n            self._tpage"),
     ),
     b(
         "LO-13",
@@ -10795,8 +10843,8 @@ BREAKS += [
         "oms/manager.py",
         "a resting stop is not journalled",
         (
-            "            self._protection_seen(t, cur)\n            self._stop_limit_watch(t, cur, positions, open_orders)\n            return  #",
-            "            self._stop_limit_watch(t, cur, positions, open_orders)\n            return  #",
+            "            self._protection_seen(t, cur)\n            self._stop_limit_watch(t, cur, positions, open_orders)\n            if t.protect_given_up and",
+            "            self._stop_limit_watch(t, cur, positions, open_orders)\n            if t.protect_given_up and",
         ),
     ),
     b(

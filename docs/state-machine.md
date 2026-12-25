@@ -125,6 +125,11 @@ not held sells one contract too many; one that refuses it never does. Which of t
 position is gone has not been seen. And while the stop's own lookups and the order list are both dead, exits and kill 3
 wait for as long as that lasts: the stop rests on, and `EXIT_STOP_UNCONFIRMED` is paged.
 
+A give-up is not for ever (LO-22). After the fourth refusal or loss the close is tried first and once a minute, as before. In
+a poll in which no close is due and no sell works or is unknown, a stop is tried too, at most once a minute. While it rests
+the close goes on once a minute: it cancels that stop as any exit does, sells, and when the sell does not fill the stop is
+back in the next poll. `PROTECT_FAILED_CLOSING` is not paged while the stop rests.
+
 A fill the broker tells without its price (LO-19) is a fill: an option's stop rests at once, for its level comes from the
 intent. The price is asked for in two polls, then every 30 s, by the order's id and in the order list, until it is known, also
 for a trade that closed that day. Until then the trade's loss counts as nothing in the loss limits, and a sale without a
@@ -166,4 +171,4 @@ Measured with the broker double and the real adapter's reads, every other answer
 | the only sell reads `done_for_day` or `calculated` | while it lasts | `NO_STOP_ORDER_UNKNOWN` after 20 to 30 s |
 | a stop ended, and its lookups and the order history both unread | 32 s, if the views agree; while it lasts, if a lot no trade owns is missing or the stop ended before a restart beside one | `NO_STOP_ORDER_UNKNOWN` |
 | no lot no trade owns, two held, one sold by the stop at its cancel, its lookups 404 and the order list dead | 114 to 116 s | not measured |
-| the broker refuses every stop, then every sell | while it lasts | `PROTECT_FAILED_CLOSING`, `LATCH_UNPROTECTED` |
+| the broker refuses every stop, then every sell | while it lasts; a stop is tried again a minute after the last one (LO-22) | `PROTECT_FAILED_CLOSING`, `LATCH_UNPROTECTED` |
