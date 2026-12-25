@@ -28,7 +28,8 @@ def wrong(r):
 def meant(r):
     """Did the night do what its case is for?"""
     said = " ".join(r["said"]); own = {"expiry": "f", "session": "f", "silent": "f", "database": "f", "orders": "x"}[r["why"]]
-    return {"none": r["closed_by"] and r["closed_by"][0][0] == own, "answer": any(x["reason_code"] == "TRANSPORT_UNKNOWN" for x in r["rows"]), "dies": "no record" in said and r["found"] > 0,
+    if r["bad"] != "stop" and (not r["closed_by"] or r["closed_by"][0][0] != own): return False  # somebody else closed it
+    return {"none": True, "answer": any(x["reason_code"] == "TRANSPORT_UNKNOWN" for x in r["rows"]), "dies": "no record" in said and r["found"] > 0,
             "nofill": sum(x["event"] == "sent" and armed._leg_of(x) in ("x", "f") for x in r["rows"]) > 1, "stop": "the stop fills" in said, "stopdies": "no record" in said and r["found"] > 0}[r["bad"]]
 R = [json.loads(l) for p in sorted(OUT.rglob("nights-*.jsonl")) for l in p.read_text().splitlines()]; bad = 0
 # the check itself: a night that is right, with one id that is not ours, must be told

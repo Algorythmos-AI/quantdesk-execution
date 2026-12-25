@@ -113,7 +113,10 @@ class Case(joined.Night):
             s.boot_at = None; s.full = False; s.rig.restart(); s.rig.gw.lock = s.rig.gw.lock; s.hooks()
             s.handler = s.x.http_api.handler(s.rig.gw, s.x.keys, joined.VERSION, clock=s._epoch); s.wire.handler_cls = s.handler; s.note("up again")
         if s.open_at is None and s.r and any(p.state == "open" for p in s.r.plans) and not s.boot_at and any(x.get("event") == "protected" for x in s.rig.journal.records()):
-            s.open_at = now; s.note("bought, its stop rests"); s.went = now + secs(s.wait0)
+            s.open_at = now; s.note("bought, its stop rests")
+            p = next(p for p in s.r.plans if p.state == "open"); up = round(p.fill + 0.10, 2)
+            if s.why not in ("expiry", "session"): s.script.bid_paths[p.symbol] = lambda t: up  # just in profit: the bot's 5 minutes do not end it
+            s.went = now + secs(s.wait0)
         if s.went and now >= s.went:
             s.went = None
             if s.why == "silent": s.next_step = s.next_beat = None; s.quiet = True; s.returns = now + secs(s.gone_s); s.note("the bot stops")
