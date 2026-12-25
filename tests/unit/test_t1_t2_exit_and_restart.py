@@ -1813,7 +1813,8 @@ def test_guard_t1_an_exit_with_only_a_remainders_stop_that_ended_reads_as_done(t
 
 
 def test_t2_restarts_that_each_lose_a_stop_never_use_up_the_trades_tries(tmp_path: Path) -> None:
-    """Every process dies as it sends the stop, and the broker gets none of them. The trade is not given up."""
+    """Every process dies as it sends the stop, and the broker gets none of them. The trade is not given up; twelve
+    minutes without a first stop end it all the same, by the rule for that: one sell, under the reason of the rule."""
     r = Rig(tmp_path)
     r.arm(per_trade_max_loss_usd=500)
     r.quotes.set(OCC, "1.98", "2.00")
@@ -1832,9 +1833,12 @@ def test_t2_restarts_that_each_lose_a_stop_never_use_up_the_trades_tries(tmp_pat
             polls(r, 300)
         r.holder = f"execution.serve.{n}"
         r.restart()
-    polls(r, 300, until=lambda: bool(r.b.resting_stops(OCC)))
+    r.fill_sells_when_sleeping(OCC)
+    polls(r, 300, until=lambda: not r.oms.trades[doc["intent_id"]].active)
     t = r.oms.trades[doc["intent_id"]]
-    assert len(r.b.resting_stops(OCC)) == 1 and sells_sent(r) == []
+    assert (t.state, t.held, t.exit_reason) == ("closed", 0, "PROTECT_FAILED")
+    assert [n[1] for n in t.notes].count("STOP_NOT_CONFIRMED_IN_TIME") == 1
+    assert len(sells_sent(r)) == 1 and sold(r) == 1 and r.b.held_qty(OCC) == 0 and r.b.working(OCC) == []
     assert (t.rerests, t.protect_given_up) == (0, False)
 
 
