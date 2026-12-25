@@ -14558,10 +14558,10 @@ BREAKS += [
         "QP",
         f"{QPN}::test_qp_the_orders_are_the_same_with_the_page_for_no_sale_and_without_it",
         "risk/trade_watch.py",
-        "the page closes the trade",
+        "the page takes the stop back",
         (
             "            self.gw._condition(CANNOT_CLOSE)  # as CLOSE_NOT_KNOWN\n",
-            "            self.gw._condition(CANNOT_CLOSE)  # as CLOSE_NOT_KNOWN\n            for t in self.gw.oms.active():\n                self.gw.oms.b.cancel(t.stop_broker_id)\n",
+            "            self.gw._condition(CANNOT_CLOSE)  # as CLOSE_NOT_KNOWN\n            for t in self.gw.oms.active():\n                self.gw.b.cancel(t.stop_broker_id)\n",
         ),
     ),
     b(
