@@ -389,6 +389,8 @@ class OMS:
             sl = self.s.view(t.stop_broker_id, priority=True) if followed else self._entry_s_stop(t)
         except TransportError:
             return
+        if self._book_entry(t):  # FX-10: that read ended the buy's leg, so `_late_entry_fills` never asks for it again
+            self.note(t, "ENTRY_FILL_AFTER_OPEN", t.filled_qty)
         if sl is None or (sl.filled_qty and sl.filled_avg_price is None):
             return
         if sl.id != t.stop_broker_id:
