@@ -296,8 +296,9 @@ def _host_time_at(stamp: dt.datetime, asked: dt.datetime, answered: dt.datetime)
 
     What this gives up, and why it must: a true skew is seen in full only by an answer that takes no time. One that
     takes `d` seconds can show up to `d` less of it, because a skew that large is then not told apart from a slow
-    answer. `d` is at most the broker read's own timeout, and the clock is read again every CLOCK_EVERY_S, so a skew
-    that lasts is met by the next prompt answer.
+    answer. When every answer is slow such a skew is never proved here, however long it lasts; and a wall clock that
+    is stepped during the read moves one end of the span, so that the step shows only at the next read. So a sample
+    that raises nothing is not a good reading for that alone: `_skew_within` says which one is (FF-4).
 
     Never looser than the comparison it replaces in the two cases that leave no span. A wall clock set back during
     the read (`answered` before `asked`): the answer is `answered`, as before. A time with no zone cannot be placed
@@ -306,6 +307,23 @@ def _host_time_at(stamp: dt.datetime, asked: dt.datetime, answered: dt.datetime)
         return min(max(stamp, asked), answered)  # `answered` whenever it is before `asked`
     except TypeError:
         return answered
+
+
+def _skew_within(stamp: dt.datetime, asked: dt.datetime, answered: dt.datetime, took_s: float, max_s: float) -> bool:
+    """FF-4: does one read of the broker clock PROVE that the two clocks differ by no more than `max_s`?
+
+    `_host_time_at` gives the least difference the read shows; this is about the most it leaves possible. The stamp
+    was made at some moment of the read, so the whole span has to lie within `max_s` of it: the time the answer took
+    is part of the reading's error. The span is told twice, by the wall clock (`asked` to `answered`) and by the
+    monotonic clock (`took_s`, from either end): a wall clock that was stepped during the read makes them differ, and
+    then neither is taken on trust. A time that cannot be compared (no zone) proves nothing."""
+    took = dt.timedelta(seconds=max(took_s, 0.0))
+    try:
+        return all(
+            abs((host - stamp).total_seconds()) <= max_s for host in (asked, answered, asked + took, answered - took)
+        )
+    except TypeError:
+        return False
 
 
 def _covers(cal: Calendar, day: dt.date) -> bool:
@@ -1177,9 +1195,11 @@ class Gateway:
         return shut[1] if s.open <= shut[1] < s.close else None
 
     def _clock_fresh(self) -> bool:
-        """P-CAL 12: the broker clock was read, the last read did not fail, and the last good reading is no older
-        than CLOCK_STALE_S on this host's monotonic clock (a wall clock that is set back or forward changes nothing
-        here). Entries need it (BROKER_CLOCK_STALE); exits and flattens do not."""
+        """P-CAL 12: the broker clock was read, no read has failed since the last good reading, and that reading is
+        no older than CLOCK_STALE_S on this host's monotonic clock (a wall clock that is set back or forward changes
+        nothing here). A good reading is one that proves the skew is inside the bound, its own round trip counted
+        (`_skew_within`, FF-4): an answer too late to prove it is no failed read, and no good one. Entries need it
+        (BROKER_CLOCK_STALE); exits and flattens do not."""
         return not self._clock_failed and self._within(self._clock_good_at, CLOCK_STALE_S)
 
     def _within(self, at: float | None, limit: float) -> bool:
@@ -1331,10 +1351,11 @@ class Gateway:
             self._clock_at = self.monotonic()
             try:
                 clock = self.b.clock()
-                self._clock_failed, self._clock_good_at = False, self.monotonic()
             except TransportError:
                 self._clock_failed = True
-            answered = self.now()
+            answered, took = self.now(), self.monotonic() - self._clock_at
+            if clock is not None and _skew_within(clock.timestamp, asked, answered, took, self.skew.max_s):
+                self._clock_failed, self._clock_good_at = False, self._clock_at + took
         self.open_orders, self.positions = open_orders, positions
         self._positions_at = positions_at  # with the positions it dates, and only for a view that came back whole
         self.oms.s.snapshot(open_orders)
