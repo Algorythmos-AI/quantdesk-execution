@@ -116,6 +116,25 @@ class ApiClient:
         reqs = self.control_state().get("close_deliveries") or []
         return [r for r in reqs if isinstance(r, dict)]
 
+    def auto_state(self) -> object:
+        """The `auto` object of the api's state (the owner's standing yes and tonight's automatic arming), or None
+        when the state has none. Raises ApiError when the state cannot be read."""
+        return self.control_state().get("auto")
+
+    def report_take(self, record: Mapping[str, Any]) -> bool:
+        """Tell the api what became of tonight's automatic arming (`auto_arm.take.report_doc`): taken, or refused
+        with its codes. True only on a 200; an api that cannot be reached is False, and the caller sends again."""
+        body = canonical_json(dict(record)).encode()
+        try:
+            r = self._c.post(
+                "/ingest/arm_taken",
+                content=body,
+                headers={**self._headers(body), "Content-Type": "application/json"},
+            )
+        except httpx.HTTPError:
+            return False
+        return r.status_code == 200
+
     def report_disarm(self, record: Mapping[str, Any]) -> bool:
         body = canonical_json(dict(record)).encode()
         try:
