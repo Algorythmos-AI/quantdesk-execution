@@ -33,6 +33,7 @@ the outage is back at the next poll. A file that cannot be written refuses every
 from __future__ import annotations
 
 import contextlib
+import datetime as dt
 from collections import deque
 from collections.abc import Callable
 from functools import partial
@@ -177,7 +178,7 @@ class DatabaseLost(Outage):
 
     def poll(self) -> None:
         """After everything the poll does by itself to protect or close a position."""
-        for step in (self._poll, self._carry_out):  # the latch first, and neither stands in the other's way
+        for step in (self._poll, self._remember, self._carry_out):  # the latch first, and none stands in another's way
             try:
                 step()
             except Exception as e:  # noqa: BLE001 — the poll goes on; asked again at the next one
@@ -207,10 +208,32 @@ class DatabaseLost(Outage):
 
     def held(self, t: Trade, intent_id: str) -> dict[str, str]:
         """For the answer to an exit that has just run: why it sent nothing, when that was the cut-off. Never raises."""
-        new = [x for n in t.notes[self.gw._notes_before :] for x in n[1:2]]
-        if HELD_DATABASE_LOST not in new or self.gw._exit_sells(intent_id):
+        if self.gw._exit_sells(intent_id):
             return {}
+        new = [x for n in t.notes[self.gw._notes_before :] for x in n[1:2]]
+        if HELD_DATABASE_LOST not in new:
+            if intent_id not in t.exit_intents or not self._unsold(t):
+                return {}
+            with contextlib.suppress(Exception):  # it followed this rule's sell, which was taken back meanwhile
+                self.gw.oms.note(t, HELD_DATABASE_LOST)
         return {"held": HELD_DATABASE_LOST}
+
+    def _unsold(self, t: Trade) -> bool:
+        return t.active and t.held > 0 and self.late() and self.gw.oms._working_sell(t) is None
+
+    def _remember(self) -> None:
+        """An exit posted in this outage that joined this rule's sell sent none of its own. Once that sell is taken
+        back it is held back by the cut-off like any other, and carried out with them."""
+        gw = self.gw
+        for t in gw.oms.active():
+            iid = t.exit_intents[-1] if t.exit_intents else ""
+            was = t.held_exits.get(iid)
+            if was is None or HELD_DATABASE_LOST in was["codes"] or not self._unsold(t) or gw._exit_sells(iid):
+                continue
+            since = gw.now() - dt.timedelta(seconds=gw.lease.unrenewed_s() or 0.0)
+            if dt.datetime.fromisoformat(was["first_at"]) >= since:
+                was["codes"].append(HELD_DATABASE_LOST)
+                gw.oms.save(t)
 
     def _carry_out(self) -> None:
         gw = self.gw

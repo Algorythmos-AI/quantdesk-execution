@@ -1085,6 +1085,46 @@ def test_db3_polls_that_a_slow_broker_makes_long_do_not_put_the_cut_off_off(
         assert s.stop_rests(), at
 
 
+@pytest.mark.parametrize("kind", ["exit", "flatten"])
+@pytest.mark.parametrize("restarts", [False, True])
+@pytest.mark.parametrize("at", [55.0, 62.0, 67.0, 69.5])
+def test_db3_an_exit_that_joined_the_rules_sell_and_was_taken_back_with_it_is_held_like_any_other(
+    tmp_path: Path, at: float, restarts: bool, kind: str
+) -> None:
+    s = Sim(tmp_path)
+    s.lose()
+    asked = s.r.intent(kind, engine="options_clone", option=True, qty=1, limit=1.9, stop=None, reason="TARGET")
+    s.run(at)
+    first = s.r.submit(asked)
+    assert first.status == "accepted" and first.detail["flat"] is False
+    s.run(90)
+    assert s.stop_rests() and not s.r.gw._exit_sells(asked["intent_id"])
+    assert "EXIT_DEFERRED_DATABASE_LOST" in s.t.held_exits[asked["intent_id"]]["codes"]
+    assert s.r.submit(asked).detail["held"] == "EXIT_DEFERRED_DATABASE_LOST"
+    s.sells_fill = True
+    if restarts:
+        s.r.restart()
+        s.t = s.r.oms.trades[s.t.trade_id]
+    s.store.down = False
+    for _ in range(4):
+        s.poll()
+    assert s.t.state == "closed" and s.t.exit_reason == "TARGET"
+
+
+def test_db3_an_exit_whose_run_ends_with_the_rules_sell_taken_back_says_so(tmp_path: Path) -> None:
+    said = []
+    for tenth in range(640, 700, 5):
+        s = Sim(tmp_path / f"{tenth}")
+        s.lose()
+        s.run(tenth / 10)
+        res = s.r.submit(
+            s.r.intent("exit", engine="options_clone", option=True, qty=1, limit=1.9, stop=None, reason="TARGET")
+        )
+        if s.sent("place", "stop"):  # the sell it followed was taken back before it was answered
+            said.append(res.detail.get("held"))
+    assert said and set(said) == {"EXIT_DEFERRED_DATABASE_LOST"}
+
+
 def test_db3_a_broker_that_cannot_be_reached_after_the_sell_went_out_is_paged(tmp_path: Path) -> None:
     s = Sim(tmp_path)
     s.lose()

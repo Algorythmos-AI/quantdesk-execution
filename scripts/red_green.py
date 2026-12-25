@@ -12674,7 +12674,7 @@ BREAKS += [
         f"{LD}::test_db3_an_exit_held_by_the_cut_off_is_carried_out_once_when_the_database_is_back[False-False-exit]",
         "risk/database_lost.py",
         "an exit held by the cut-off is forgotten",
-        ("for step in (self._poll, self._carry_out)", "for step in (self._poll,)"),
+        ("for step in (self._poll, self._remember, self._carry_out)", "for step in (self._poll,)"),
     ),
     b(
         "DB-3",
@@ -12787,7 +12787,7 @@ BREAKS += [
         f"{LD}::test_db3_an_exit_held_by_the_cut_off_outlives_the_lease_s_window_and_is_carried_out_once[True-True-flatten]",
         "risk/database_lost.py",
         "an exit held by the cut-off is forgotten when a later post was refused",
-        ("for step in (self._poll, self._carry_out)", "for step in (self._poll,)"),
+        ("for step in (self._poll, self._remember, self._carry_out)", "for step in (self._poll,)"),
     ),
     b(
         "DB-3",
@@ -13073,6 +13073,20 @@ BREAKS += [
         "oms/manager.py",
         "a part's way back counts only from the third missed renewal",
         ("PART_BACK = (16, 18.0, True)", "PART_BACK = (16, 18.0, False)"),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_an_exit_that_joined_the_rules_sell_and_was_taken_back_with_it_is_held_like_any_other[62.0-False-exit]",
+        "risk/database_lost.py",
+        "an exit that joined the rule's sell is forgotten with it",
+        ('                was["codes"].append(HELD_DATABASE_LOST)\n', "                pass\n"),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_an_exit_whose_run_ends_with_the_rules_sell_taken_back_says_so",
+        "risk/database_lost.py",
+        "the answer hides that the sell it followed was taken back",
+        ("            if intent_id not in t.exit_intents or not self._unsold(t):", "            if True:"),
     ),
 ]
 
