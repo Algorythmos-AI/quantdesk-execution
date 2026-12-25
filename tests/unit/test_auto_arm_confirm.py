@@ -128,7 +128,8 @@ def test_confirm_a_file_too_large_to_be_one_is_not_read(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    ("hms", "past"), [((9, 58, 59), False), ((9, 59, 0), True), ((9, 59, 1), True), ((16, 0, 0), True), ((0, 0, 1), False)]
+    ("hms", "past"),
+    [((9, 58, 59), False), ((9, 59, 0), True), ((9, 59, 1), True), ((16, 0, 0), True), ((0, 0, 1), False)],
 )
 def test_confirm_deadline_is_0959_new_york(hms: tuple[int, int, int], past: bool) -> None:
     now = T.replace(hour=hms[0], minute=hms[1], second=hms[2])
