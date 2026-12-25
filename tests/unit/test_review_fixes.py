@@ -327,6 +327,9 @@ def test_e14_a_delivery_is_protected_and_closed_only_on_the_owners_request(tmp_p
     assert "OPTION_DELIVERY" in r.pages and did.startswith("dlv-20261204-")
     r.clock.t = dt.datetime(2026, 12, 7, 10, 0, tzinfo=ET)  # Monday
     r.arm()
+    # Friday ended holding the shares (EOD_NOT_FLAT): no arming until the owner has looked. All that follows, the stop
+    # and the owner's close, is done without one
+    assert not r.gw.armed() and "RECONCILE_BLOCK" in r.gw.arm_refused
     r.quotes.set("ABC", "19.00", "19.02")
     r.fill_sells_when_sleeping("ABC")
     r.gw.poll()
