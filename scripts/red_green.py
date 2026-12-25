@@ -2823,7 +2823,7 @@ BREAKS += [
         "unit/test_event_publish.py::test_o2_a_lost_page_still_turns_entries_off_when_another_page_was_fired_after_it",
         "runtime.py",
         "the loss of a page handed to a page or a resolve is only logged",
-        ("        self._lost = e\n", "        pass\n"),
+        ("lost = self._lost = e\n", "lost = e\n"),
     ),
     b(
         "O2",
@@ -2923,8 +2923,8 @@ BREAKS += [
         "runtime.py",
         "a page that no longer applies is resolved as cleared",
         (
-            "resolve_text(code, lapsed=True)))\n            except Exception as e:",
-            "resolve_text(code)))\n            except Exception as e:",
+            "resolve_text(code, lapsed=True))\n",
+            "resolve_text(code))\n",
         ),
     ),
     b(
@@ -6017,11 +6017,11 @@ BREAKS += [
     b(
         "Mutation",
         f"{MT_OMS_PROTECT}::test_a_trades_page_number_counts_numbered_trades_of_its_own_day_once",
-        "oms/manager.py",
+        "oms/trades.py",
         "`t.page_no = 1 + sum(1 for x in self.trades.values() if x.date == t.date and x.page_no)` -> `t.page_no = 1 ...`",
         (
-            "            t.page_no = 1 + sum(1 for x in self.trades.values() if x.date == t.date and x.page_no)\n",
-            "            t.page_no = 1 + sum(1 for x in self.trades.values() if x.date != t.date and x.page_no)\n",
+            "        self.page_no = 1 + sum(1 for x in others if x.date == self.date and x.page_no)\n",
+            "        self.page_no = 1 + sum(1 for x in others if x.date != self.date and x.page_no)\n",
         ),
     ),
     b(
@@ -10505,7 +10505,7 @@ BREAKS += [
         f"{H4}::test_h4_page_ledger_line_per_page",
         "runtime.py",
         "a page leaves no line",
-        ('        self._ledger("page", code, page_priority(code))\n', ""),
+        ("        self._ledger(line, code, priority)\n", ""),
     ),
     b(
         "H4R",
@@ -12546,6 +12546,7 @@ QPC = "unit/test_quiet_pages_core.py"
 QPL = "unit/test_quiet_pages_codes.py"
 QPF = "unit/test_quiet_pages_flatten.py"
 QPW = "unit/test_quiet_pages_trade_watch.py"
+QPX = "unit/test_quiet_pages_faults.py"
 BREAKS += [
     b(
         "QP",
@@ -13038,7 +13039,7 @@ BREAKS += [
         "gateway.py",
         "nobody looks whether the close worked",
         (
-            "            self.own_flatten.check()\n",
+            "                    self.own_flatten.check()\n",
             "",
         ),
     ),
@@ -13128,7 +13129,7 @@ BREAKS += [
         "risk/own_flatten.py",
         "a kill that was lowered goes on counting",
         (
-            "elif due is False and t.own_flatten_at:",
+            "elif due is False:",
             "elif False:",
         ),
     ),
@@ -13148,8 +13149,8 @@ BREAKS += [
         "gateway.py",
         "only a poll with a usable view counts",
         (
-            "            self.own_flatten.check()\n",
-            "            if self._snapshot_usable():\n                self.own_flatten.check()\n",
+            "                    self.own_flatten.check()\n",
+            "                    if self._snapshot_usable():\n                        self.own_flatten.check()\n",
         ),
     ),
     b(
@@ -13158,8 +13159,8 @@ BREAKS += [
         "risk/own_flatten.py",
         "the start is not saved",
         (
-            "            self.gw.oms.save(t)\n",
-            "            pass\n",
+            "                self.gw.oms.save(self._unsaved.pop(0))\n",
+            "                self._unsaved.pop(0)\n",
         ),
     ),
     b(
@@ -13168,8 +13169,8 @@ BREAKS += [
         "risk/own_flatten.py",
         "a page that cannot be noted is not sent",
         (
-            "        page_trade(self.gw, t, FLATTEN_NOT_FLAT)\n",
-            "        self.gw.oms.save(t)\n        page_trade(self.gw, t, FLATTEN_NOT_FLAT)\n",
+            "                    page_trade(self.gw, t, FLATTEN_NOT_FLAT)\n",
+            "                    self.gw.oms.save(t)\n                    page_trade(self.gw, t, FLATTEN_NOT_FLAT)\n",
         ),
     ),
     b(
@@ -13178,8 +13179,9 @@ BREAKS += [
         "risk/own_flatten.py",
         "the page waits for the disk",
         (
-            "    except Exception:  # noqa: BLE001\n        gw.oms._tpage(t, code)",
-            "    except Exception:  # noqa: BLE001\n        return",
+            "    new = t.number(gw.oms.trades.values())\n",
+            "    new = t.number(gw.oms.trades.values())\n    if new:\n        try:\n            gw.oms.save(t)\n"
+            "        except OSError:\n            return True\n",
         ),
     ),
     b(
@@ -13218,8 +13220,8 @@ BREAKS += [
         "risk/own_flatten.py",
         "the page takes a step of the close",
         (
-            "            self.gw.oms.note(t, FLATTEN_NOT_FLAT)\n",
-            "            t.flatten_attempts += 1\n            self.gw.oms.note(t, FLATTEN_NOT_FLAT)\n",
+            "                    self._noted.append(t)\n",
+            "                    self._noted.append(t)\n                    t.flatten_attempts += 1\n",
         ),
     ),
     b(
@@ -13380,7 +13382,7 @@ BREAKS += [
         "risk/own_flatten.py",
         "a fault where the count begins is not logged",
         (
-            'close itself\n                self.gw.log("own_flatten_failed", error=e.__class__.__name__)',
+            'close itself\n                fault(self.gw, "own_flatten_failed", e)',
             "close itself\n                del e",
         ),
     ),
@@ -13416,7 +13418,7 @@ BREAKS += [
         f"{QPW}::test_qp_a_trade_with_no_known_stop_rings_after_a_minute_and_once",
         "risk/trade_watch.py",
         "a trade without a known stop is not paged",
-        ("            page_trade(self.gw, t, NO_KNOWN_STOP)\n", ""),
+        ("if page_trade(self.gw, t, NO_KNOWN_STOP):", "if False:"),
     ),
     b(
         "QP",
@@ -13480,8 +13482,8 @@ BREAKS += [
         "gateway.py",
         "only a poll that came to its end is checked",
         (
-            "                finally:\n                    self.trade_watch.check()  # QP",
-            "                else:\n                    self.trade_watch.check()  # QP",
+            "                finally:\n                    # QP: pages only",
+            "                else:\n                    # QP: pages only",
         ),
         (
             "                    self._poll()\n",
@@ -13504,8 +13506,9 @@ BREAKS += [
         "risk/own_flatten.py",
         "the page waits for the disk",
         (
-            "    except Exception:  # noqa: BLE001\n        gw.oms._tpage(t, code)",
-            "    except Exception:  # noqa: BLE001\n        return",
+            "    new = t.number(gw.oms.trades.values())\n",
+            "    new = t.number(gw.oms.trades.values())\n    if new:\n        try:\n            gw.oms.save(t)\n"
+            "        except OSError:\n            return True\n",
         ),
     ),
     b(
@@ -13537,7 +13540,7 @@ BREAKS += [
         f"{QPW}::test_qp_a_stop_that_the_broker_is_taking_off_is_no_stop",
         "risk/trade_watch.py",
         "any order that is a sell is a stop",
-        ("if is_resting_protection(o) if stop", "if True if stop"),
+        ("works = is_resting_protection(o) if stop", "works = True if stop"),
     ),
     b(
         "QP",
@@ -13545,7 +13548,7 @@ BREAKS += [
         "risk/trade_watch.py",
         "a sale only the stream told is not taken off",
         (
-            "sold[i] = max(sold.get(i, 0), o.filled_qty if o is not None else 0, s.ob.legs[cid].filled_qty if cid else 0)",
+            "sold[i] = max(sold.get(i, 0), *fills, s.ob.legs[cid].filled_qty if cid else 0)",
             "sold[i] = sold.get(i, 0)",
         ),
     ),
@@ -13631,7 +13634,7 @@ BREAKS += [
         f"{QPW}::test_qp_a_latch_at_a_start_waits_for_a_trade_that_is_held_and_ends_with_the_file",
         "risk/trade_watch.py",
         "a latch that was lifted is paged",
-        ("sorted(self._stood & self._ringing())", "sorted(self._stood)"),
+        ("        stood = self._stood & self._ringing()\n", "        stood = set(self._stood)\n"),
     ),
     b(
         "QP",
@@ -13646,8 +13649,8 @@ BREAKS += [
         "risk/trade_watch.py",
         "the page gives the trade up",
         (
-            "            page_trade(self.gw, t, NO_KNOWN_STOP)\n",
-            "            page_trade(self.gw, t, NO_KNOWN_STOP)\n            t.protect_given_up = True\n",
+            "                self._told[k] = t  # it went out\n",
+            "                self._told[k] = t  # it went out\n                t.protect_given_up = True\n",
         ),
     ),
     b(
@@ -13696,21 +13699,22 @@ BREAKS += [
         f"{QPW}::test_qp_a_stop_that_stays_too_small_for_a_minute_rings",
         "risk/trade_watch.py",
         "a stop covers more lots than it is for",
-        ("                lots += o.remaining", "                lots += 10**6"),
+        ("return o.remaining if works else 0", "return 10**6 if works else 0"),
     ),
     b(
         "QP",
         f"{QPW}::test_qp_two_stops_that_hold_every_lot_between_them_are_silent",
         "risk/trade_watch.py",
         "only the biggest stop counts",
-        ("                lots += o.remaining", "                lots = max(lots, o.remaining)"),
+        ("            lots += min(", "            lots = max(lots, min("),
+        ("for x in (o, self._listed_as(i, o)))\n", "for x in (o, self._listed_as(i, o))))\n"),
     ),
     b(
         "QP",
         f"{QPW}::test_qp_a_sell_covers_its_lots_until_a_minute_after_its_time_limit",
         "risk/trade_watch.py",
         "a stuck sell covers its lots for ever",
-        (" and not self._stuck(i)", ""),
+        (" or (not stop and self._stuck(i))", ""),
     ),
     b(
         "QP",
@@ -13731,7 +13735,7 @@ BREAKS += [
         f"{QPW}::test_qp_a_stop_seen_gone_before_the_broker_went_dark_is_not_known",
         "risk/trade_watch.py",
         "a stop that is off the list of orders rests",
-        (" or self._off.get(i) is o", ""),
+        ("return row if was is o else o", "return o"),
     ),
     b(
         "QP",
@@ -13759,7 +13763,7 @@ BREAKS += [
         f"{QPW}::test_qp_a_lookup_later_than_the_list_of_orders_is_believed",
         "risk/trade_watch.py",
         "a list outweighs the lookup that came after it",
-        (" or self._off.get(i) is o", " or i in self._off"),
+        ("return row if was is o else o", "return row if was is not None else o"),
     ),
     b(
         "QP",
@@ -13793,7 +13797,7 @@ BREAKS += [
         f"{QPW}::test_qp_the_end_of_a_page_that_hangs_holds_back_no_sell_of_its_poll",
         "risk/trade_watch.py",
         "the end of a page is told before the poll has sent anything",
-        ("            self._ended.append(t)\n", "            end_trade_page(self.gw, t, NO_KNOWN_STOP)\n"),
+        ("self._ended.append(told or t)", "end_trade_page(self.gw, told or t, NO_KNOWN_STOP)"),
     ),
     b(
         "QP",
@@ -13821,7 +13825,7 @@ BREAKS += [
         f"{QPW}::test_qp_an_entry_that_works_or_rests_is_silent_while_anything_says_so",
         "risk/trade_watch.py",
         "what is said of it does not count",
-        ("        if said or was is None:\n", "        if was is None:\n"),
+        ("        if said:\n            self._entries", "        if False:\n            self._entries"),
     ),
     b(
         "QP",
@@ -13878,6 +13882,501 @@ BREAKS += [
         "risk/trade_watch.py",
         "a filled entry ends the page",
         ("            if stop >= lots and not unsaid:\n", "            if not unsaid:\n"),
+    ),
+    b(
+        "QP",
+        f"{QPX}::test_qp_core_a_page_and_its_end_leave_before_the_ledger_is_written",
+        "runtime.py",
+        "the ledger line first",
+        (
+            "        lost: Exception | None = None\n        if self.pager",
+            "        self._ledger(line, code, priority)\n        lost: Exception | None = None\n        if self.pager",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPX}::test_qp_core_a_disk_that_hangs_holds_back_neither_the_order_nor_the_page_of_its_poll",
+        "runtime.py",
+        "the ledger line first",
+        (
+            "        lost: Exception | None = None\n        if self.pager",
+            "        self._ledger(line, code, priority)\n        lost: Exception | None = None\n        if self.pager",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPX}::test_qp_a_log_line_that_fails_keeps_neither_a_page_nor_its_ledger_line_nor_a_loss",
+        "runtime.py",
+        "a log line that fails goes up",
+        (
+            "        with contextlib.suppress(Exception):  # a log that breaks keeps no page",
+            "        if True:  # a log that breaks keeps no page",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPX}::test_qp_a_log_line_that_fails_keeps_neither_a_page_nor_its_ledger_line_nor_a_loss",
+        "runtime.py",
+        "an earlier loss is not kept",
+        ("                lost = self._lost = e\n", "                lost = e\n"),
+    ),
+    b(
+        "QP",
+        f"{QPX}::test_qp_a_trade_s_number_is_saved_after_its_page_and_a_save_that_fails_is_still_heard_of",
+        "oms/manager.py",
+        "the number is saved before the page",
+        (
+            '        self.page(f"{code}_T{t.page_no}")\n        if new:\n            self.save(t)\n',
+            '        if new:\n            self.save(t)\n        self.page(f"{code}_T{t.page_no}")\n',
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPX}::test_qp_the_pages_of_every_trade_go_out_before_the_watch_writes_anything",
+        "risk/trade_watch.py",
+        "a number is saved between two pages",
+        ("                    self._unsaved.append(t)\n", "                    self.gw.oms.save(t)\n"),
+    ),
+    b(
+        "QP",
+        f"{QPX}::test_qp_a_page_that_did_not_go_out_is_tried_again_at_the_next_poll",
+        "risk/trade_watch.py",
+        "told before it went out",
+        (
+            "            try:\n                if page_trade",
+            "            self._told[k] = t\n            try:\n                if page_trade",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPX}::test_qp_a_page_that_never_goes_out_does_not_keep_the_other_trades_from_theirs",
+        "risk/trade_watch.py",
+        "the first failure ends the round",
+        (
+            '            except Exception as e:  # noqa: BLE001 — tried again at the next poll; the other trades have theirs\n                fault(self.gw, "trade_watch_failed", e)\n',
+            '            except KeyError as e:\n                fault(self.gw, "trade_watch_failed", e)\n',
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPX}::test_qp_a_broken_stdout_ends_no_poll_and_kill_3_sells",
+        "runtime.py",
+        "a log line raises",
+        (
+            "    with contextlib.suppress(Exception):\n        sys.stdout.write(",
+            "    if True:\n        sys.stdout.write(",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPX}::test_qp_a_fault_and_a_log_that_breaks_as_it_is_told_end_no_poll",
+        "risk/own_flatten.py",
+        "the log of a fault is not guarded",
+        ("    with contextlib.suppress(Exception):\n        gw.log(event", "    if True:\n        gw.log(event"),
+    ),
+    b(
+        "QP",
+        f"{QPX}::test_qp_core_bare_again_after_a_restart_in_the_same_half_hour_rings_again",
+        "risk/trade_watch.py",
+        "only its own page is told as over",
+        ("(trade_id not in self._settled and t is not None and t.page_no)", "False"),
+    ),
+    b(
+        "QP",
+        f"{QPX}::test_qp_a_process_ends_the_page_of_one_before_it_once",
+        "risk/trade_watch.py",
+        "at every look",
+        ("        self._settled.add(trade_id)\n", "        pass\n"),
+    ),
+    b(
+        "QP",
+        f"{QPX}::test_qp_a_process_ends_the_page_of_one_before_it_once",
+        "risk/trade_watch.py",
+        "a trade without a number too",
+        ("t is not None and t.page_no)", "t is not None)"),
+    ),
+    b(
+        "QP",
+        f"{QPX}::test_qp_a_process_ends_the_page_of_one_before_it_once",
+        "risk/own_flatten.py",
+        "at every poll",
+        ("                    self._settled.add(t.trade_id)\n", ""),
+    ),
+    b(
+        "QP",
+        f"{QPX}::test_qp_core_a_close_that_does_not_work_after_a_restart_rings_in_the_same_half_hour_too",
+        "risk/own_flatten.py",
+        "only its own page is told as over",
+        ("(t.trade_id not in self._settled and t.page_no)", "False"),
+    ),
+    b(
+        "QP",
+        f"{QPX}::test_qp_the_clock_of_a_close_writes_nothing_before_the_close",
+        "risk/own_flatten.py",
+        "the start is saved at once",
+        ("        self._unsaved.append(t)\n", "        self.gw.oms.save(t)\n"),
+    ),
+    b(
+        "QP",
+        f"{QPX}::test_qp_delivered_stock_without_a_calendar_rings_after_a_minute_and_once",
+        "risk/loose_stock.py",
+        "no calendar is no session",
+        (
+            "        if not gw._days_ok():\n            return True\n",
+            "        if not gw._days_ok():\n            return False\n",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPX}::test_qp_delivered_stock_without_a_calendar_rings_after_a_minute_and_once",
+        "risk/loose_stock.py",
+        "at every poll",
+        ("if key not in self._told and not 0", "if not 0"),
+    ),
+    b(
+        "QP",
+        f"{QPX}::test_qp_a_second_delivery_of_the_same_stock_rings_for_the_lots_without_a_stop",
+        "risk/loose_stock.py",
+        "a stock with a trade is not counted",
+        ("            if min(recorded, there) > own:\n", "            if min(recorded, there) > own == 0:\n"),
+    ),
+    b(
+        "QP",
+        f"{QPX}::test_qp_a_second_delivery_of_the_same_stock_rings_for_the_lots_without_a_stop",
+        "risk/loose_stock.py",
+        "the end is not told",
+        ("            self._ended.append(told or number)\n", "            pass\n"),
+    ),
+    b(
+        "QP",
+        f"{QPX}::test_qp_two_stocks_delivered_each_have_their_page",
+        "risk/loose_stock.py",
+        "one page for all of them",
+        ("self.gw.page(numbered(NO_KNOWN_STOP, n))", "self.gw.page(NO_KNOWN_STOP)"),
+    ),
+    b(
+        "QP",
+        f"{QPX}::test_qp_delivered_stock_is_silent_while_no_session_is_on_and_when_its_stop_rests",
+        "risk/loose_stock.py",
+        "a day without a session counts",
+        ("        if s is None:\n            return False\n", "        if s is None:\n            return True\n"),
+    ),
+    b(
+        "QP",
+        f"{QPX}::test_qp_delivered_stock_is_silent_while_no_session_is_on_and_when_its_stop_rests",
+        "risk/loose_stock.py",
+        "before the open counts",
+        ("s.open <= gw.now() < (", "gw.now() < ("),
+    ),
+    b(
+        "QP",
+        f"{QPX}::test_qp_delivered_stock_is_silent_while_no_session_is_on_and_when_its_stop_rests",
+        "risk/loose_stock.py",
+        "after the close counts",
+        ("gw.now() < (s.close if shown is None else max(s.close, shown))", "gw.now()"),
+    ),
+    b(
+        "QP",
+        f"{QPX}::test_qp_delivered_stock_at_the_open_with_the_broker_dark_rings",
+        "risk/loose_stock.py",
+        "no view is taken for nothing held",
+        ("recorded if gw.last_view is None else ", ""),
+    ),
+    b(
+        "QP",
+        f"{QPX}::test_qp_delivered_lots_that_were_sold_and_lots_of_an_engine_do_not_count",
+        "risk/loose_stock.py",
+        "the record alone counts",
+        ("min(recorded, there)", "recorded"),
+    ),
+    b(
+        "QP",
+        f"{QPX}::test_qp_delivered_lots_that_were_sold_and_lots_of_an_engine_do_not_count",
+        "risk/loose_stock.py",
+        "the lots of an engine count as delivered",
+        ("(pos.qty if pos is not None else 0) - other", "(pos.qty if pos is not None else 0)"),
+    ),
+    b(
+        "QP",
+        f"{QPX}::test_qp_delivered_stock_rings_again_in_the_next_session_and_is_not_said_to_be_over",
+        "risk/loose_stock.py",
+        "once for all sessions",
+        ("            self._told.clear()", "            pass"),
+    ),
+    b(
+        "QP",
+        f"{QPX}::test_qp_core_a_gateway_that_starts_again_faster_than_a_minute_rings",
+        "risk/trade_watch.py",
+        "the minute of the lots begins at each start",
+        (
+            "self._bare.setdefault(t.trade_id, self.times.start(t.trade_id, now))",
+            "self._bare.setdefault(t.trade_id, now)",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPX}::test_qp_core_a_gateway_that_starts_again_faster_than_a_minute_rings",
+        "risk/trade_watch.py",
+        "the minute of an entry begins at each start",
+        (
+            "            self._entries[t.trade_id] = self.times.start(t.trade_id, now)\n",
+            "            self._entries[t.trade_id] = now\n",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPX}::test_qp_core_a_gateway_that_starts_again_faster_than_a_minute_rings",
+        "risk/loose_stock.py",
+        "the minute of delivered stock begins at each start",
+        ("self.times.start(k, now)", "now"),
+    ),
+    b(
+        "QP",
+        f"{QPX}::test_qp_the_time_is_written_when_it_turns_bare_or_covered_and_after_the_page",
+        "risk/bare_times.py",
+        "at every poll",
+        ("        if since == self._last:\n            return\n", ""),
+    ),
+    b(
+        "QP",
+        f"{QPX}::test_qp_a_page_goes_out_before_the_file_is_written",
+        "gateway.py",
+        "the file first",
+        (
+            "                    self.trade_watch.check()\n                    self.own_flatten.check()\n                    self.trade_watch.finish()\n",
+            "                    self.trade_watch.finish()\n                    self.trade_watch.check()\n                    self.own_flatten.check()\n",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPX}::test_qp_a_kept_time_that_cannot_be_used_counts_as_none",
+        "risk/bare_times.py",
+        "another day's file counts",
+        ('doc["since"] if doc["day"] == self.gw.ny_date().isoformat() else {}', 'doc["since"]'),
+    ),
+    b(
+        "QP",
+        f"{QPX}::test_qp_a_kept_time_that_cannot_be_used_counts_as_none",
+        "risk/bare_times.py",
+        "a time still to come counts",
+        ("        return now - age if age > 0 else now\n", "        return now - abs(age)\n"),
+    ),
+    b(
+        "QP",
+        f"{QPX}::test_qp_a_kept_time_that_cannot_be_used_counts_as_none",
+        "risk/bare_times.py",
+        "a time without a zone goes up",
+        ("        except (KeyError, TypeError, ValueError):\n", "        except (KeyError, ValueError):\n"),
+    ),
+    b(
+        "QP",
+        f"{QPX}::test_qp_a_kept_time_a_minute_old_rings_at_the_end_of_the_first_poll",
+        "risk/bare_times.py",
+        "nothing is kept",
+        ("        return now - age if age > 0 else now\n", "        return now\n"),
+    ),
+    b(
+        "QP",
+        f"{QPX}::test_qp_a_kept_time_is_for_what_the_first_poll_finds_and_for_nothing_later",
+        "risk/bare_times.py",
+        "it is used later too",
+        ("        self._kept = {}  # for the first poll only\n", ""),
+    ),
+    b(
+        "QP",
+        f"{QPX}::test_qp_a_file_that_cannot_be_written_or_read_stops_nothing",
+        "risk/bare_times.py",
+        "a file that cannot be read stops the start",
+        ("        except Exception:  # noqa: BLE001 — nothing kept\n", "        except KeyError:\n"),
+    ),
+    b(
+        "QP",
+        f"{QPX}::test_qp_a_standing_unprotected_latch_is_silent_while_every_lot_has_its_stop",
+        "risk/trade_watch.py",
+        "it rings at each start",
+        ('            stood.discard("unprotected")\n', "            pass\n"),
+    ),
+    b(
+        "QP",
+        f"{QPX}::test_qp_a_standing_unprotected_latch_rings_when_one_lot_has_no_known_stop",
+        "risk/trade_watch.py",
+        "it never rings at a start",
+        ("        if self._every_lot_stopped():\n", "        if True:\n"),
+    ),
+    b(
+        "QP",
+        f"{QPX}::test_qp_a_standing_unprotected_latch_rings_when_one_lot_has_no_known_stop",
+        "risk/trade_watch.py",
+        "a trade without a known stop is not looked at",
+        ("                self._stops_only = False\n", "                pass\n"),
+    ),
+    b(
+        "QP",
+        f"{QPX}::test_qp_a_standing_unprotected_latch_rings_when_one_lot_has_no_known_stop",
+        "risk/trade_watch.py",
+        "a position of nobody's is not looked at",
+        ("0 <= p.qty <= self._stopped.get(symbol, 0) for", "True for"),
+    ),
+    b(
+        "QP",
+        f"{QPX}::test_qp_the_latches_that_say_it_cannot_be_closed_ring_though_every_lot_has_its_stop",
+        "risk/trade_watch.py",
+        "every latch is dropped",
+        ('            stood.discard("unprotected")\n', "            stood.clear()\n"),
+    ),
+    b(
+        "QP",
+        f"{QPX}::test_qp_an_option_delivery_rings",
+        "quiet.py",
+        "it is silent",
+        ("SILENT: Final = {\n", 'SILENT: Final = {\n    "OPTION_DELIVERY": "told",\n'),
+    ),
+    b(
+        "QP",
+        f"{QPW}::test_qp_what_a_trade_holds_and_what_covers_it",
+        "risk/trade_watch.py",
+        "the fills each of them knows are added up",
+        (
+            "sold[i] = max(sold.get(i, 0), *fills, s.ob.legs[cid].filled_qty if cid else 0)",
+            "sold[i] = sold.get(i, 0) + max(fills, default=0)",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPW}::test_qp_what_a_trade_holds_and_what_covers_it",
+        "risk/trade_watch.py",
+        "what the outbox knows was sold is left out",
+        ("*fills, s.ob.legs[cid].filled_qty if cid else 0)", "*fills, 0)"),
+    ),
+    b(
+        "QP",
+        f"{QPW}::test_qp_what_a_trade_holds_and_what_covers_it",
+        "risk/trade_watch.py",
+        "what an open order has sold is left out",
+        ("seen = (s._done.get(i) or s._open.get(i), ", "seen = (s._done.get(i), "),
+    ),
+    b(
+        "QP",
+        f"{QPW}::test_qp_what_a_trade_holds_and_what_covers_it",
+        "risk/trade_watch.py",
+        "the exits are not looked at",
+        ("for i in self._ids(t, stop=True) | self._ids(t, stop=False):", "for i in self._ids(t, stop=True):"),
+    ),
+    b(
+        "QP",
+        f"{QPW}::test_qp_what_a_trade_holds_and_what_covers_it",
+        "risk/trade_watch.py",
+        "an order covers what it was for, not what is left of it",
+        ("return o.remaining if works else 0", "return o.qty if works else 0"),
+    ),
+    b(
+        "QP",
+        f"{QPW}::test_qp_what_a_trade_holds_and_what_covers_it",
+        "risk/trade_watch.py",
+        "a sell of any status covers",
+        ('o.side == "sell" and o.status in RESTING', 'o.side == "sell"'),
+    ),
+    b(
+        "QP",
+        f"{QPW}::test_qp_what_a_trade_holds_and_what_covers_it",
+        "risk/trade_watch.py",
+        "what was bought is asked of the outbox only",
+        (
+            "bought = max(t.filled_qty, entry.filled_qty if entry is not None else 0)",
+            "bought = entry.filled_qty if entry is not None else 0",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPW}::test_qp_what_a_trade_holds_and_what_covers_it",
+        "risk/trade_watch.py",
+        "a sell whose age reads as negative is young",
+        (
+            "if not 0 <= now - self._sells.setdefault(broker_id, now) < limit:",
+            "if now - self._sells.setdefault(broker_id, now) >= limit:",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPW}::test_qp_a_stop_the_list_of_orders_shows_changed_is_what_the_list_says",
+        "risk/trade_watch.py",
+        "only a stop missing from the list is heard",
+        ("return row if was is o else o", "return row if was is o and row is None else o"),
+    ),
+    b(
+        "QP",
+        f"{QPW}::test_qp_a_stop_the_list_of_orders_shows_changed_is_what_the_list_says",
+        "risk/trade_watch.py",
+        "a stop the list shows for fewer lots covers none",
+        (
+            "lots += min(self._covers(x, stop=stop) for x in (o, self._listed_as(i, o)))",
+            "lots += self._covers(o, stop=stop) if self._listed_as(i, o) in (o, None) else 0",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPW}::test_qp_a_sell_the_list_of_orders_shows_changed_is_what_the_list_says",
+        "risk/trade_watch.py",
+        "a sell's row in the list is not heard",
+        ("for x in (o, self._listed_as(i, o)))", "for x in (o, self._listed_as(i, o) if stop else o))"),
+    ),
+    b(
+        "QP",
+        f"{QPW}::test_qp_a_stop_the_list_shows_half_filled_covers_the_other_half",
+        "risk/trade_watch.py",
+        "what the list says was sold is not taken off",
+        ("s._open.get(i), self._older.get(i, (None, None))[1])", "s._open.get(i),)"),
+    ),
+    b(
+        "QP",
+        f"{QPW}::test_qp_a_lookup_later_than_a_changed_row_of_the_list_is_believed",
+        "risk/trade_watch.py",
+        "the list outweighs a later lookup",
+        ("return row if was is o else o", "return row if was is not None else o"),
+    ),
+    b(
+        "QP",
+        f"{QPW}::test_qp_an_exit_whose_cancel_does_not_land_is_silent_while_the_reads_are_good",
+        "risk/trade_watch.py",
+        "a cancel that was asked counts as done",
+        ("(i in s.cancel_asked and not read)", "i in s.cancel_asked"),
+    ),
+    b(
+        "QP",
+        f"{QPW}::test_qp_a_latch_at_a_start_is_paged_for_what_either_the_watch_or_the_broker_s_view_knows",
+        "risk/trade_watch.py",
+        "the watch's lots only",
+        ("if not self._stood or not (self._held or self.gw._holding()):", "if not self._stood or not self._held:"),
+    ),
+    b(
+        "QP",
+        f"{QPW}::test_qp_a_latch_at_a_start_is_paged_for_what_either_the_watch_or_the_broker_s_view_knows",
+        "risk/trade_watch.py",
+        "the broker's view only",
+        (
+            "if not self._stood or not (self._held or self.gw._holding()):",
+            "if not self._stood or not self.gw._holding():",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPF}::test_qp_a_page_that_did_not_go_out_is_tried_again_at_the_next_poll_and_a_note_that_fails_is_not",
+        "risk/own_flatten.py",
+        "told before it went out",
+        (
+            "                    page_trade(self.gw, t, FLATTEN_NOT_FLAT)\n                    self._paged[t.trade_id] = t.own_flatten_at\n",
+            "                    self._paged[t.trade_id] = t.own_flatten_at\n                    page_trade(self.gw, t, FLATTEN_NOT_FLAT)\n",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPF}::test_qp_a_page_that_did_not_go_out_is_tried_again_at_the_next_poll_and_a_note_that_fails_is_not",
+        "risk/own_flatten.py",
+        "the note stands before the page",
+        (
+            "                    page_trade(self.gw, t, FLATTEN_NOT_FLAT)\n",
+            "                    self.gw.oms.note(t, FLATTEN_NOT_FLAT)\n                    page_trade(self.gw, t, FLATTEN_NOT_FLAT)\n",
+        ),
     ),
 ]
 

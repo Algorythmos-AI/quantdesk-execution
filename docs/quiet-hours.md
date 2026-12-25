@@ -23,7 +23,7 @@ with its 60 s marker, its spool and its ledger line, and when it is lost entries
 | The trade | Codes |
 |---|---|
 | has no stop, or it is not known | `NO_KNOWN_STOP` (for a minute, whatever the reason), `NO_STOP_ORDER_UNKNOWN`, `DATABASE_LOST_NO_STOP`, `PROTECT_MISSING`, `UNPROTECTED_NO_ROOM`, `H1_PROTECTION_TIMEOUT`, `LATCH_UNPROTECTED`, `PROTECTED_SHORTFALL` and `STOP_UNDERSIZED` (some lots without a stop), `STOP_LIMIT_UNFILLED` (reached, not filled) |
-| cannot be closed, or is not one the system manages | `SELL_REFUSED_REPEATEDLY`, `FLATTEN_LADDER_EXHAUSTED`, `FLATTEN_NOT_FLAT`, `CLOSE_NOT_KNOWN`, `EOD_NOT_FLAT`, `SHORT_POSITION`, `UNKNOWN_POSITION`, `SHORT_DELIVERY`, `PROTECT_FAILED_CLOSING` (bare while it is closed), `LATCH_EXIT_NOT_FLAT`, `LATCH_HELD_PAST_CLOSE` |
+| cannot be closed, or is not one the system manages | `SELL_REFUSED_REPEATEDLY`, `FLATTEN_LADDER_EXHAUSTED`, `FLATTEN_NOT_FLAT`, `CLOSE_NOT_KNOWN`, `EOD_NOT_FLAT`, `SHORT_POSITION`, `UNKNOWN_POSITION`, `SHORT_DELIVERY`, `OPTION_DELIVERY` (stock is held, and nothing can protect it before the open), `PROTECT_FAILED_CLOSING` (bare while it is closed), `LATCH_EXIT_NOT_FLAT`, `LATCH_HELD_PAST_CLOSE` |
 | is not known to a job | `EOD_POSITIONS_UNREADABLE`, `DNE_SWEEP_FAILED` |
 
 Numbers may follow a code: a trade's (`_T3`), a second outage's (`_2`).
@@ -46,10 +46,10 @@ said of an order of the trade, with no cancel of ours asked for it since. So it 
 the stop was seen resting, and while reads go on showing a stop whose cancel does not land. It rings for a stop or a
 sell whose send was not answered, a rate limit (the broker's or the gateway's own), a stop whose cancel was asked while
 the sell after it is in doubt, a save that fails, a process that has not read the broker since it started, and a stop
-that is not on the last list of open orders, though the positions read after that list failed. A sell covers its lots
-until 60 s after its own time limit (`sell_timeout_s`, 10 s): one that is still there then is stuck, whatever its
-price; its age is counted over a restart too. An answer to a send is no read: a broker lost in the two seconds between
-a stop's answer and the next read rings.
+that the last list of open orders does not have, shows as no longer resting, or has for fewer lots (then for the
+others), though the positions read after that list failed. A sell covers its lots until 60 s after its own time limit
+(`sell_timeout_s`, 10 s): one that is still there then is stuck, whatever its price; its age is counted over a restart
+too. An answer to a send is no read: a broker lost in the two seconds between a stop's answer and the next read rings.
 
 An **entry on its way** counts as held and uncovered for all it has not bought, because it may be filled, and a filled
 option entry has no stop at all. Its minute runs from the last look at which a list of open orders with it, a lookup or
@@ -57,12 +57,28 @@ an event of the stream said what it is. So an entry that works or rests is silen
 and one whose send got no answer, or that was on its way when the broker went dark, rings after a minute. One known to
 have ended, known absent or refused is nothing.
 
-The minute runs on the monotonic clock from the last look (two in each poll) that knew every lot covered, and is kept
-in memory; it rings at the end of the first poll a minute after that, when that poll has sent the stops and sells it
-owes: a page waits for the disk. No save, latch or note is asked, and it goes on when a poll raises. A trade rings
-once, and again only when stops for every lot were known in between; the end is told (a silent `cleared`). A normal
-exit that works to its time limit and is asked again, a part exit, an entry that fills in parts, a stop raise and a
-flatten between its price steps put a stop or a sell there within the minute, and are silent.
+The minute runs on the monotonic clock from the last look (two in each poll) that knew every lot covered; it rings at
+the end of the first poll a minute after that. No save, latch or note is asked, and it goes on when a poll raises. A
+trade rings once, and again only when stops for every lot were known in between; the end is told (a silent `cleared`).
+A process tells the end once for each trade at its first look that knows a stop for every lot, because the page may be
+one of the process before it, and core would hold back a second one in the same half hour. A normal exit that works to
+its time limit and is asked again, a part exit, an entry that fills in parts, a stop raise and a flatten between its
+price steps put a stop or a sell there within the minute, and are silent.
+
+**A gateway that starts again faster than a minute** rings too. Since when each trade is bare is written to
+`/data/bare_since.json` when it turns bare or covered, not at each poll, and after the pages (`risk/bare_times.py`). A
+start that finds the trade bare, and the kept time a minute old, rings at the end of its first poll. A file that is
+torn or of another New York day, a trade that is gone, or a time still to come counts as nothing kept.
+
+**Delivered stock** (`risk/loose_stock.py`). Lots of an option delivery that are in no trade have no stop, and count as
+bare while a session is on, or while nobody can say that none is: with no calendar no stop is sent for them, and a
+second delivery of a stock that has its trade already gets none. They ring `NO_KNOWN_STOP` without a trade's number (a
+second stock `NO_KNOWN_STOP_2`), once a session.
+
+**No page stands behind a disk.** A page and the end of one go to core's pager first, which is memory only; the log
+line, the ledger line and a trade's new number are written after it. The pages of this section go out when the poll has
+sent its stops and sells, and what they write comes last of all. A log that fails (a broken stdout) ends no poll and
+keeps no page.
 
 **`FLATTEN_NOT_FLAT`** (`risk/own_flatten.py`). A close of the gateway's own (kill state 3, the session's end, the
 expiry flatten) that began 300 s ago with the trade still held is paged, whatever kept it from filling: no quote, no
@@ -122,6 +138,20 @@ core sends it, and one spooled before them and sent in them makes no sound.
   expires that day rings at 14:50, and a broker dark from after the close on rings at 14:57 of the next session. What
   rings in the dark after a minute: a restart; a stop that a read, the stream or the list of open orders showed gone
   before it; an entry on its way; and a sell that was working, once it is stuck.
+- **A poll that is already stuck cannot ring.** When the disk hangs in a save that the poll itself needs (the journal,
+  a trade's file, the read of a file), or a call never returns, nothing after it runs, no page either. Only a check
+  from outside can tell. The same holds for the pages behind the first one of a poll whose ledger line hangs: the first
+  has rung.
+- **Delivered stock without a stop is told, not protected.** With no calendar, or for a second delivery of the same
+  stock, the gateway sends no stop. That is older than these pages; the owner closes or protects the stock.
+- **A stop-limit order that the price jumped over rests and is counted as a stop.** `NO_KNOWN_STOP` is silent for it;
+  `STOP_LIMIT_UNFILLED` rings when a last price says that the stop was reached, and not while there is no such price or
+  the symbol is halted. The engines send plain stops today; one that sends a stop-limit has to look at this first.
+- **A sell taken back between the read of the open orders and the look still counts for that one look.** The list was
+  read before the cancel, so the minute can begin one view later, and not more.
+- **The time since a trade is bare is kept as well as it can be.** Nothing forces it to the disk, so a host that dies
+  may lose it, and the minute then begins at the start. A write that failed when the trade turned covered leaves the
+  older time: a start in the dark then rings at once.
 - **`PROTECT_MISSING` can ring for a stop that is back seconds later.** It is paged when the stop is found missing, and
   the stop is put back in the same poll where that works. It rings all the same, because there are ways on from there
   with no other page at that time: the stop is refused by the guard (`STOP_REFUSED_BY_GUARD`), the position read lags
@@ -143,9 +173,9 @@ core sends it, and one spooled before them and sent in them makes no sound.
   that finds nothing is no answer: it is known absent only after 120 s (`Resolver.WINDOW`). So it rings at 60 s, and
   the end is told at 120 s when the order never arrived. One the broker **refused** (a 4xx) is taken as nothing at once,
   though the gateway goes on looking for it over the same 120 s.
-- **A bare trade can ring twice.** `NO_KNOWN_STOP` rings beside `LATCH_UNPROTECTED` or `PROTECT_MISSING`, beside
-  `STOP_UNDERSIZED` when the resize takes a minute, and beside `NO_STOP_ORDER_UNKNOWN` once that branch is merged. Two
-  rings are accepted.
+- **A bare trade can ring twice.** `NO_KNOWN_STOP` rings beside `LATCH_UNPROTECTED` or `PROTECT_MISSING`, and beside
+  `STOP_UNDERSIZED` when the resize takes a minute. Two rings are accepted. For a gap in which nothing else is paged it
+  is the only one.
 - **A danger spooled while both channels were down waits behind the silent pages spooled before it:** core sends one page
   of a spool every five seconds, in order (105 s were seen behind 20 silent ones).
 - **A danger more than 10 minutes old when it gets through rings once,** not until it is acknowledged (core's rule).
@@ -165,16 +195,17 @@ core sends it, and one spooled before them and sent in them makes no sound.
 To copy at assembly. `quiet.RINGS` takes the first row and `quiet.SILENT` the next ones; `PLACES` is in
 `tests/unit/test_quiet_pages_codes.py`. Until a code is copied it rings. A code added to `RINGS` also goes into
 `LISTED` (`tests/unit/test_quiet_pages.py`). A code on a list that no merged branch raises fails the tests of
-`tests/unit/test_quiet_pages_codes.py` unless it is in `COMING` there; take it out of `COMING` once one does.
-`EXIT_STOP_UNCONFIRMED` (the exit waits for its stop's cancel) is on the silent list already, in that way.
+`tests/unit/test_quiet_pages_codes.py` unless it is in `COMING` there, and one that is raised fails them until it is
+taken out of `COMING`. `EXIT_STOP_UNCONFIRMED` (the exit waits for its stop's cancel) is on the silent list already, in
+that way.
 
 | Where | Codes | Word |
 |---|---|---|
 | `RINGS` | `LATCH_SELL_REFUSED`, `DATABASE_LOST_CHECK_FAILED` (the rule that protects a trade in an outage has itself failed), `FLATTEN_NOT_FLAT` (already here) | |
 | `SILENT` | `LATCH_BLIND_EXITS`, `LATCH_ENGINE_SILENT`, `LATCH_DATABASE_LOST` | latch |
-| `SILENT` | `STANDING_CHECK_FAILED` (it disarms; the stop rests), `ORDER_LIST_UNREADABLE` (`NO_STOP_ORDER_UNKNOWN` rings for a bare trade) | retried |
+| `SILENT` | `STANDING_CHECK_FAILED` (it disarms; the stop rests), `ORDER_LIST_UNREADABLE` (`NO_KNOWN_STOP` rings for a bare trade) | retried |
 | `SILENT` | `DATABASE_LOST_NOT_LATCHED` | entries |
 | `SILENT` | `DATABASE_LOST_NO_TRADE`, `DATABASE_LOST_SOLD`, `DATABASE_LOST_STOP_KEPT` | told |
-| `SILENT` | `TRADE_FILE_UNWRITABLE`, `EOD_BLOCK_UNWRITTEN`, `EOD_RECONCILE_FAILED` (`EOD_NOT_FLAT` and `EOD_POSITIONS_UNREADABLE` ring by themselves) | record |
+| `SILENT` | `DISARM_REPORT_REFUSED` (as `DISARM_REPORT_FAILED`, here already), `TRADE_FILE_UNWRITABLE`, `EOD_BLOCK_UNWRITTEN`, `EOD_RECONCILE_FAILED` (`EOD_NOT_FLAT` and `EOD_POSITIONS_UNREADABLE` ring by themselves) | record |
 | `SILENT` | `ARM_TAKE_REPORT_FAILED`, `ARM_TAKE_REPORT_REFUSED`, `AUTO_NIGHT_UNWRITABLE`, `AUTO_NIGHT_UNWRITTEN`, `AUTO_SUSPEND_UNWRITTEN`, `AUTO_NIGHT_NOT_CLEAN` | entries |
 | `PLACES` | `("jobs.py", "_eod_reconcile", "code")` | the policy's reasons, as the service pages them at its start |
