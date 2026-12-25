@@ -44,6 +44,7 @@ calendar. Leave the desk disarmed and look into the cause after the close.
   engine is down: start it. Its trade keeps its stop, and is closed after 10 minutes of silence in session.
 - **After a `LATCH_UNREADABLE` page.** A latch tripped and its file could not be written. It is tried at every poll. Find
   the disk or permission fault (below); the file appears once it can be written, and is then yours to clear.
+  Check the disk before arming: with the disk full a restart can forget the latch.
 - **A condition that still holds** after its file was removed: `docs/kill-states.md`, the standing stops.
 
 ## `LATCH_UNREADABLE` (pages, and entry refusals beside `DISARMED_LATCH`)
