@@ -507,6 +507,8 @@ class Gateway:
         oms.session_close = self._close_at
         oms.in_session = self._in_session
         oms.resolve = self._resolve_page
+        oms.page_once = self._page_once
+        oms.log = self.log
         j_on_fail = journal._on_failure
         if j_on_fail is None:
             journal._on_failure = lambda why: self.disarm(DisarmReason.JOURNAL_FAILURE)

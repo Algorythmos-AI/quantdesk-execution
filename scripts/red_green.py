@@ -3310,7 +3310,7 @@ BREAKS += [
         "oms/manager.py",
         "protect reads its stop as a routine lookup",
         (
-            "                cur = self.s.view(t.stop_broker_id, priority=True)",
+            "                cur = self._viewed(t.stop_broker_id)",
             "                cur = self.s.view(t.stop_broker_id)",
         ),
     ),
@@ -3320,8 +3320,8 @@ BREAKS += [
         "oms/manager.py",
         "a sell leg that left the list is read as a routine lookup",
         (
-            "                    self.s.view(leg.broker_id, priority=True)\n                except TransportError:\n",
-            "                    self.s.view(leg.broker_id)\n                except TransportError:\n",
+            "                    self._viewed(leg.broker_id)\n",
+            "                    self.s.view(leg.broker_id)\n",
         ),
     ),
     b(
@@ -14139,8 +14139,138 @@ BREAKS += [
         "oms/manager.py",
         "a refused read of the entry leaves the poll",
         (
-            "        except Exception:  # noqa: BLE001 — no answer, or a refused one",
-            "        except TransportError:  #",
+            "else self._asked(t.entry_cid, lambda: self._entry_s_stop(t), page=False)\n            )\n        except ReadWaits:\n            return\n        except Exception as e:",
+            "else self._entry_s_stop(t)\n            )\n        except ReadWaits:\n            return\n        except TransportError as e:",
+        ),
+    ),
+    b(
+        "FX-1",
+        f"{OS}::test_fx1_refused_reads_of_held_trades_leave_the_calls_another_trade_needs",
+        "oms/manager.py",
+        "a refused read is asked at every poll for ever",
+        (
+            "            if now - last < READ_REFUSED_EVERY and (",
+            "            if False and (",
+        ),
+    ),
+    b(
+        "FX-1",
+        f"{OS}::test_fx1_a_refused_read_is_asked_at_every_poll_for_30_s_then_once_in_30_s",
+        "oms/manager.py",
+        "a refused read is asked at every poll for ever",
+        (
+            "            if now - last < READ_REFUSED_EVERY and (",
+            "            if False and (",
+        ),
+    ),
+    b(
+        "FX-1",
+        f"{OS}::test_fx1_a_refused_read_is_asked_at_every_poll_for_30_s_then_once_in_30_s",
+        "oms/manager.py",
+        "an answer does not end the wait after a refusal",
+        (
+            "        self._reads_refused.pop(order, None)\n",
+            "        pass\n",
+        ),
+    ),
+    b(
+        "FX-1",
+        f"{OS}::test_fx1_a_read_without_an_answer_is_asked_once_at_every_poll",
+        "oms/manager.py",
+        "a lost answer waits as a refused read does",
+        (
+            "        except BrokerRejected as e:\n            self._reads_refused[",
+            "        except (BrokerRejected, TransportError) as e:\n            self._reads_refused[",
+        ),
+    ),
+    b(
+        "FX-1",
+        f"{OS}::test_fx1_a_read_without_an_answer_is_asked_once_at_every_poll",
+        "oms/manager.py",
+        "the entry is read again at every way to a sell",
+        (
+            "elif t.trade_id in self._no_own_stop and t.trade_id not in self._own_asked and self._may_send():",
+            "elif t.trade_id in self._no_own_stop and self._may_send():",
+        ),
+    ),
+    b(
+        "FX-1",
+        f"{OS}::test_fx1_the_entry_s_own_stop_read_by_its_id_waits_after_a_refusal_too",
+        "oms/manager.py",
+        "the refused read of the entry's own stop by its id is asked at every poll for ever",
+        (
+            "                self._viewed(t.stop_broker_id, page=False)\n",
+            "                self.s.view(t.stop_broker_id, priority=True)\n",
+        ),
+    ),
+    b(
+        "FX-1",
+        f"{OS}::test_fx1_the_log_names_the_error_that_holds_a_trade_and_never_its_text",
+        "oms/manager.py",
+        "the log has the text of the error",
+        (
+            "            why = (e.__cause__ or e).__class__.__name__",
+            "            why = str(e.__cause__ or e)",
+        ),
+    ),
+    b(
+        "FX-1",
+        f"{OS}::test_fx1_a_refused_read_of_a_filled_entry_is_paged_once_and_taken_up_by_the_next_poll_that_is_answered",
+        "oms/manager.py",
+        "lots just bought wait 30 s for a read that was refused",
+        (
+            "            parent = self.s.view(leg.broker_id) if leg.broker_id else self.s.read(leg)",
+            "            parent = self._viewed(leg.broker_id) if leg.broker_id else self.s.read(leg)",
+        ),
+    ),
+    b(
+        "FX-1",
+        f"{OS}::test_fx1_a_refused_read_of_a_buy_that_has_not_ended_keeps_nothing_of_its_trade_waiting",
+        "oms/manager.py",
+        "a refused read of the buy ends its trade's turn",
+        (
+            "        except BrokerRejected as e:  # no answer either.",
+            "        except ZeroDivisionError as e:  # no answer either.",
+        ),
+    ),
+    b(
+        "FX-1",
+        f"{OS}::test_fx1_a_refused_read_of_one_sell_leaves_the_others_booked",
+        "oms/manager.py",
+        "a refused read of one sell ends its trade's turn",
+        (
+            "                    self._viewed(leg.broker_id)\n",
+            "                    self.s.view(leg.broker_id, priority=True)\n",
+        ),
+    ),
+    b(
+        "FX-1",
+        f"{OS}::test_fx1_a_refused_read_of_one_sell_leaves_the_others_booked",
+        "oms/manager.py",
+        "a refused read is not paged",
+        (
+            "            if page:\n                self.page_once(e.code)",
+            "            if False:\n                self.page_once(e.code)",
+        ),
+    ),
+    b(
+        "FX-1",
+        f"{OS}::test_fx1_a_refused_read_of_the_trade_s_stop_rests_no_second_one_and_leaves_the_calls_to_the_others",
+        "oms/manager.py",
+        "a refused read of the trade's stop is asked at every poll for ever",
+        (
+            "                cur = self._viewed(t.stop_broker_id)",
+            "                cur = self.s.view(t.stop_broker_id, priority=True)",
+        ),
+    ),
+    b(
+        "FX-1",
+        f"{OS}::test_fx1_a_refused_read_of_the_trade_s_stop_rests_no_second_one_and_leaves_the_calls_to_the_others",
+        "oms/manager.py",
+        "a refused read is asked twice in one poll",
+        (
+            " or (poll and poll == self.deadline)",
+            "",
         ),
     ),
     b(
