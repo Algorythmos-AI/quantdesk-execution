@@ -152,6 +152,9 @@ def test_ff2_a_restart_reads_the_flows_once(tmp_path: Path) -> None:
 def test_ff2_flows_read_on_one_day_are_not_the_next_day_s(tmp_path: Path) -> None:
     """The process runs on over midnight with an arming of the new day that its restart lost."""
     r = _restarted(tmp_path, MOVED, "restored")
+    r.clock.t = dt.datetime(2026, 12, 1, 18, 0, tzinfo=ET)  # the first day's arming has ended
+    _polls(r, 1)
+    assert r.gw.arming is None
     r.clock.t = dt.datetime(2026, 12, 2, 10, 0, tzinfo=ET)
     r.b.flows = -MOVED
     _pnl(r, Decimal(0))
