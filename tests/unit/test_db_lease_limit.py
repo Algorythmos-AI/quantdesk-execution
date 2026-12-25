@@ -578,6 +578,24 @@ def test_db0_with_a_slow_healthy_store_the_lease_is_held_nothing_latches_and_not
     assert len(r.b.placed) == sent and len(slow.conns) == 1 and slow.most == 1
 
 
+def test_db0_a_thread_that_could_not_be_started_is_a_failed_call_and_is_tried_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    real, refuse = threading.Thread.start, [True, True]
+
+    def start(self: threading.Thread) -> None:
+        if self.name == "lease-store" and refuse:
+            refuse.pop()
+            raise RuntimeError("can't start new thread")
+        real(self)
+
+    monkeypatch.setattr(threading.Thread, "start", start)
+    lease = Lease(bounded(PostgresLeaseStore(Slow().connect)), REF, "gw")
+    t0 = time.monotonic()
+    assert [lease.acquire() for _ in range(3)] == [False, False, True]
+    assert time.monotonic() - t0 < LIMIT_S  # and nobody waited for a call that was never begun
+
+
 # ---- DB-0: the gateway --------------------------------------------------------------------------------------------
 
 
@@ -848,6 +866,62 @@ def test_db1_a_process_that_never_held_the_lease_is_refused_by_a_row_in_its_own_
     c.lock_free = False
     lease = Lease(PostgresLeaseStore(lambda: c), REF, "gw", monotonic=Mono())
     assert lease.acquire() is False and lease.token is None and c.inserts == 0
+
+
+class Locks:
+    """Sessions that share one advisory lock, counted as Postgres counts it, and one row."""
+
+    def __init__(self) -> None:
+        self.held: dict[int, int] = {}
+        self.row = ("gw-old", True)
+        self.fail_unlock = False
+
+    def connect(self) -> Any:
+        me = self
+
+        class Conn:
+            closed = False
+
+            def execute(self, sql: str, params: Any = None) -> Any:
+                out: Any = None
+                if "pg_advisory_unlock" in sql:
+                    if me.fail_unlock:
+                        raise ConnectionError("no answer")
+                    me.held.pop(id(self), None)
+                elif "advisory" in sql:
+                    out = (not me.held or id(self) in me.held,)
+                    if out[0]:
+                        me.held[id(self)] = me.held.get(id(self), 0) + 1
+                elif "INSERT" in sql and (me.row[0] == params["holder"] or not me.row[1]):
+                    me.row = (params["holder"], True)
+                    out = (1, dt.datetime(2026, 1, 1, tzinfo=dt.UTC))
+                elif "SELECT holder" in sql:
+                    out = (me.row[0], 1, me.row[1])
+                return type("R", (), {"fetchone": lambda _: out})()
+
+            def close(self) -> None:
+                self.closed = True
+                me.held.pop(id(self), None)
+
+        return Conn()
+
+
+@pytest.mark.parametrize("fail_unlock", [False, True])
+def test_db1_a_gateway_that_got_the_lock_and_not_the_row_lets_the_lock_go_at_once(fail_unlock: bool) -> None:
+    """A deploy: the old gateway's session drops, the new one asks first. With the lock kept neither could renew."""
+    server = Locks()
+    server.fail_unlock = fail_unlock
+    old = Lease(PostgresLeaseStore(server.connect), REF, "gw-old", monotonic=Mono())
+    new = Lease(PostgresLeaseStore(server.connect), REF, "gw-new", monotonic=Mono())
+    assert old.acquire() and not new.acquire()
+    old.store._conn.close()  # type: ignore[attr-defined]
+    for _ in range(3):
+        assert new.acquire() is False and new.outage_s() is None  # refused by the row: another writer
+        assert server.held == {}
+    assert old.acquire() and old.token == 1
+    server.row = ("gw-old", False)
+    old.store._conn.close()  # type: ignore[attr-defined]
+    assert new.acquire() and len(server.held) == 1
 
 
 def test_db1_the_store_itself_still_answers_none_for_another_holder() -> None:

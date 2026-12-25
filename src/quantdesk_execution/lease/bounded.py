@@ -122,10 +122,12 @@ class BoundedStore:
                 if renewal is not None:
                     call, self._kept = self._kept, None
                 if call is None or call.renewal != renewal:
-                    call = self._call = _Call(ask, renewal)
+                    call = _Call(ask, renewal)
                     if self._thread is None:
-                        self._thread = threading.Thread(target=self._serve, name="lease-store", daemon=True)
-                        self._thread.start()
+                        thread = threading.Thread(target=self._serve, name="lease-store", daemon=True)
+                        thread.start()  # refused (no memory, too many threads): a failed call, tried again at the next
+                        self._thread = thread
+                    self._call = call
                     self._state.notify_all()
             try:
                 call.done.wait(max(until - time.monotonic(), 0))

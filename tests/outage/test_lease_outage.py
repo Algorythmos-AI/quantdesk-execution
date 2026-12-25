@@ -125,6 +125,21 @@ def test_db1_another_gateway_is_still_refused_at_once(server: Server) -> None:
     assert first.acquire()
 
 
+def test_db1_a_new_gateway_that_asks_first_after_the_old_ones_session_dropped_does_not_keep_the_lock(
+    server: Server,
+) -> None:
+    old = leased(server)
+    token = old.token
+    new = Lease(runtime.lease_store(PostgresLeaseStore(server.execution)), "live-main", "gw-2")
+    server.admin("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = 'qd_execution'")
+    time.sleep(0.3)
+    for _ in range(3):
+        assert new.acquire() is False and new.token is None
+        assert server.admin("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory'") == [(0,)]
+    renewed_within(old, 5.0)
+    assert old.token == token and new.acquire() is False
+
+
 def test_db1_the_server_was_asked_to_end_a_session_whose_link_dies(server: Server) -> None:
     lease = leased(server)
     c = lease.store._store._conn  # type: ignore[attr-defined]
