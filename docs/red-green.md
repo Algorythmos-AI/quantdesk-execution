@@ -680,7 +680,7 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | Mutation | `test_a_traded_through_stop_limit_is_replaced_by_a_plain_stop_after_ten_seconds` | `if self.now() - dt.datetime.fromisoformat(t.stop_crossed_at) >= STOP_LIMIT_GRACE:` -> `if self.now() - dt....` (`oms/manager.py`) | yes | yes |
 | Mutation | `test_a_stop_limit_back_above_its_stop_clears_the_crossing` | `t.stop_crossed_at = ""` -> `t.stop_crossed_at = "XXXX"` (`oms/manager.py`) | yes | yes |
 | Mutation | `test_a_give_up_close_is_tried_once_a_minute` | `if last is not None and self.now() - last < GIVE_UP_EVERY:` -> `if last is not None and self.now() - last ...` (`oms/manager.py`) | yes | yes |
-| Mutation | `test_a_trades_page_number_counts_numbered_trades_of_its_own_day_once` | `t.page_no = 1 + sum(1 for x in self.trades.values() if x.date == t.date and x.page_no)` -> `t.page_no = 1 ...` (`oms/manager.py`) | yes | yes |
+| Mutation | `test_a_trades_page_number_counts_numbered_trades_of_its_own_day_once` | `t.page_no = 1 + sum(1 for x in self.trades.values() if x.date == t.date and x.page_no)` -> `t.page_no = 1 ...` (`oms/trades.py`) | yes | yes |
 | Mutation | `test_the_h1_timer_expires_at_exactly_its_seconds` | `if self.now() - started >= dt.timedelta(seconds=self.cfg.h1_timer_s):` -> `if self.now() - started > dt.ti...` (`oms/manager.py`) | yes | yes |
 | Mutation | `test_other_resting_sells_count_only_working_unheld_sells_of_the_symbol` | `and o.status != "held"` -> `and o.status == "held"` (`oms/manager.py`) | yes | yes |
 | Mutation | `test_the_poll_deadline_is_reached_at_its_instant` | `return self.deadline is not None and self.now() >= self.deadline` -> `return self.deadline is not None and...` (`oms/manager.py`) | yes | yes |
@@ -1624,4 +1624,84 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | QP | `test_qp_a_lookup_later_than_the_list_of_orders_is_believed` | a list outweighs the lookup that came after it (`risk/trade_watch.py`) | yes | yes |
 | QP | `test_qp_after_a_restart_with_the_order_list_unread_each_lot_is_judged_by_its_own_order` | one covered lot covers the trade (`risk/trade_watch.py`) | yes | yes |
 | QP | `test_qp_the_minute_runs_from_the_last_look_that_knew_every_lot_covered` | the minute begins at the first look that knows of no cover (`risk/trade_watch.py`) | yes | yes |
-| QP | `test_qp_it_rings_as_soon_as_the_poll_has_read_the_broker` | it waits for the end of the poll (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_a_page_that_hangs_holds_back_no_stop_and_no_sell_of_its_poll` | the page goes out before the poll has sent anything (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_the_end_of_a_page_that_hangs_holds_back_no_sell_of_its_poll` | the end of a page is told before the poll has sent anything (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_an_entry_nobody_can_say_anything_of_for_a_minute_rings_once` | only lots that are booked count (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_an_entry_nobody_can_say_anything_of_for_a_minute_rings_once` | it rings at each look (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_two_entries_of_one_engine_each_have_their_page` | an entry's minute is not looked at (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_an_entry_that_works_or_rests_is_silent_while_anything_says_so` | what is said of it does not count (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_an_entry_that_works_or_rests_is_silent_while_anything_says_so` | the list of open orders alone does not count (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_an_entry_that_works_or_rests_is_silent_while_anything_says_so` | a lookup and the stream do not count (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_an_entry_found_by_our_own_id_in_the_dark_has_its_minute_from_then` | a lookup by our own id does not count (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_an_entry_that_is_known_to_be_nothing_is_silent` | a refused entry counts (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_an_entry_that_is_known_to_be_nothing_is_silent` | an entry that ended counts (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_a_part_of_an_entry_that_only_the_list_of_orders_shows_filled_counts_as_held` | what the list of orders shows filled is not looked at (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_an_entry_seen_again_ends_the_page_and_the_next_dark_minute_rings_again` | the page is never ended (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_an_entry_found_filled_after_its_page_is_not_paged_again_before_a_stop_was_known` | a filled entry ends the page (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_core_a_page_and_its_end_leave_before_the_ledger_is_written` | the ledger line first (`runtime.py`) | yes | yes |
+| QP | `test_qp_core_a_disk_that_hangs_holds_back_neither_the_order_nor_the_page_of_its_poll` | the ledger line first (`runtime.py`) | yes | yes |
+| QP | `test_qp_a_log_line_that_fails_keeps_neither_a_page_nor_its_ledger_line_nor_a_loss` | a log line that fails goes up (`runtime.py`) | yes | yes |
+| QP | `test_qp_a_log_line_that_fails_keeps_neither_a_page_nor_its_ledger_line_nor_a_loss` | an earlier loss is not kept (`runtime.py`) | yes | yes |
+| QP | `test_qp_a_trade_s_number_is_saved_after_its_page_and_a_save_that_fails_stops_nothing` | the number is saved before the page (`oms/manager.py`) | yes | yes |
+| QP | `test_qp_a_trade_s_number_is_saved_after_its_page_and_a_save_that_fails_stops_nothing` | a number that cannot be saved stops what paged (`oms/manager.py`) | yes | yes |
+| QP | `test_qp_the_pages_of_every_trade_go_out_before_the_watch_writes_anything` | a number is saved between two pages (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_a_page_that_did_not_go_out_is_tried_again_at_the_next_poll` | told before it went out (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_a_page_that_never_goes_out_does_not_keep_the_other_trades_from_theirs` | the first failure ends the round (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_a_broken_stdout_ends_no_poll_and_kill_3_sells` | a log line raises (`runtime.py`) | yes | yes |
+| QP | `test_qp_a_fault_and_a_log_that_breaks_as_it_is_told_end_no_poll` | the log of a fault is not guarded (`risk/own_flatten.py`) | yes | yes |
+| QP | `test_qp_core_bare_again_after_a_restart_in_the_same_half_hour_rings_again` | only its own page is told as over (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_a_process_ends_the_page_of_one_before_it_once` | at every look (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_a_process_ends_the_page_of_one_before_it_once` | a trade without a number too (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_a_process_ends_the_page_of_one_before_it_once` | at every poll (`risk/own_flatten.py`) | yes | yes |
+| QP | `test_qp_core_a_close_that_does_not_work_after_a_restart_rings_in_the_same_half_hour_too` | only its own page is told as over (`risk/own_flatten.py`) | yes | yes |
+| QP | `test_qp_the_clock_of_a_close_writes_nothing_before_the_close` | the start is saved at once (`risk/own_flatten.py`) | yes | yes |
+| QP | `test_qp_delivered_stock_without_a_calendar_rings_after_a_minute_and_once` | no calendar is no session (`risk/loose_stock.py`) | yes | yes |
+| QP | `test_qp_delivered_stock_without_a_calendar_rings_after_a_minute_and_once` | at every poll (`risk/loose_stock.py`) | yes | yes |
+| QP | `test_qp_a_second_delivery_of_the_same_stock_rings_for_the_lots_without_a_stop` | a stock with a trade is not counted (`risk/loose_stock.py`) | yes | yes |
+| QP | `test_qp_a_second_delivery_of_the_same_stock_rings_for_the_lots_without_a_stop` | the end is not told (`risk/loose_stock.py`) | yes | yes |
+| QP | `test_qp_two_stocks_delivered_each_have_their_page` | one page for all of them (`risk/loose_stock.py`) | yes | yes |
+| QP | `test_qp_delivered_stock_is_silent_while_no_session_is_on_and_when_its_stop_rests` | a day without a session counts (`risk/loose_stock.py`) | yes | yes |
+| QP | `test_qp_delivered_stock_is_silent_while_no_session_is_on_and_when_its_stop_rests` | before the open counts (`risk/loose_stock.py`) | yes | yes |
+| QP | `test_qp_delivered_stock_is_silent_while_no_session_is_on_and_when_its_stop_rests` | after the close counts (`risk/loose_stock.py`) | yes | yes |
+| QP | `test_qp_delivered_stock_at_the_open_with_the_broker_dark_rings` | no view is taken for nothing held (`risk/loose_stock.py`) | yes | yes |
+| QP | `test_qp_delivered_lots_that_were_sold_and_lots_of_an_engine_do_not_count` | the record alone counts (`risk/loose_stock.py`) | yes | yes |
+| QP | `test_qp_delivered_lots_that_were_sold_and_lots_of_an_engine_do_not_count` | the lots of an engine count as delivered (`risk/loose_stock.py`) | yes | yes |
+| QP | `test_qp_delivered_stock_rings_again_in_the_next_session_and_is_not_said_to_be_over` | once for all sessions (`risk/loose_stock.py`) | yes | yes |
+| QP | `test_qp_core_a_gateway_that_starts_again_faster_than_a_minute_rings` | the minute of the lots begins at each start (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_core_a_gateway_that_starts_again_faster_than_a_minute_rings` | the minute of an entry begins at each start (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_core_a_gateway_that_starts_again_faster_than_a_minute_rings` | the minute of delivered stock begins at each start (`risk/loose_stock.py`) | yes | yes |
+| QP | `test_qp_the_time_is_written_when_it_turns_bare_or_covered_and_after_the_page` | at every poll (`risk/bare_times.py`) | yes | yes |
+| QP | `test_qp_a_page_goes_out_before_the_file_is_written` | the file first (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_a_kept_time_that_cannot_be_used_counts_as_none` | another day's file counts (`risk/bare_times.py`) | yes | yes |
+| QP | `test_qp_a_kept_time_that_cannot_be_used_counts_as_none` | a time still to come counts (`risk/bare_times.py`) | yes | yes |
+| QP | `test_qp_a_kept_time_that_cannot_be_used_counts_as_none` | a time without a zone goes up (`risk/bare_times.py`) | yes | yes |
+| QP | `test_qp_a_kept_time_a_minute_old_rings_at_the_end_of_the_first_poll` | nothing is kept (`risk/bare_times.py`) | yes | yes |
+| QP | `test_qp_a_kept_time_is_for_what_the_first_poll_finds_and_for_nothing_later` | it is used later too (`risk/bare_times.py`) | yes | yes |
+| QP | `test_qp_a_file_that_cannot_be_written_or_read_stops_nothing` | a file that cannot be read stops the start (`risk/bare_times.py`) | yes | yes |
+| QP | `test_qp_a_standing_unprotected_latch_is_silent_while_every_lot_has_its_stop` | it rings at each start (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_a_standing_unprotected_latch_rings_when_one_lot_has_no_known_stop` | it never rings at a start (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_a_standing_unprotected_latch_rings_when_one_lot_has_no_known_stop` | a trade without a known stop is not looked at (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_a_standing_unprotected_latch_rings_when_one_lot_has_no_known_stop` | a position of nobody's is not looked at (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_the_latches_that_say_it_cannot_be_closed_ring_though_every_lot_has_its_stop` | every latch is dropped (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_an_option_delivery_rings` | it is silent (`quiet.py`) | yes | yes |
+| QP | `test_qp_what_a_trade_holds_and_what_covers_it` | the fills each of them knows are added up (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_what_a_trade_holds_and_what_covers_it` | what the outbox knows was sold is left out (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_what_a_trade_holds_and_what_covers_it` | what an open order has sold is left out (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_what_a_trade_holds_and_what_covers_it` | the exits are not looked at (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_what_a_trade_holds_and_what_covers_it` | an order covers what it was for, not what is left of it (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_what_a_trade_holds_and_what_covers_it` | a sell of any status covers (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_what_a_trade_holds_and_what_covers_it` | what was bought is asked of the outbox only (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_what_a_trade_holds_and_what_covers_it` | a sell whose age reads as negative is young (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_a_stop_the_list_of_orders_shows_changed_is_what_the_list_says` | only a stop missing from the list is heard (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_a_stop_the_list_of_orders_shows_changed_is_what_the_list_says` | a stop the list shows for fewer lots covers none (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_a_sell_the_list_of_orders_shows_changed_is_what_the_list_says` | a sell's row in the list is not heard (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_a_stop_the_list_shows_half_filled_covers_the_other_half` | what the list says was sold is not taken off (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_a_lookup_later_than_a_changed_row_of_the_list_is_believed` | the list outweighs a later lookup (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_an_exit_whose_cancel_does_not_land_is_silent_while_the_reads_are_good` | a cancel that was asked counts as done (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_a_latch_at_a_start_is_paged_for_what_either_the_watch_or_the_broker_s_view_knows` | the watch's lots only (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_a_latch_at_a_start_is_paged_for_what_either_the_watch_or_the_broker_s_view_knows` | the broker's view only (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_a_page_that_did_not_go_out_is_tried_again_at_the_next_poll_and_a_note_that_fails_is_not` | told before it went out (`risk/own_flatten.py`) | yes | yes |
+| QP | `test_qp_a_page_that_did_not_go_out_is_tried_again_at_the_next_poll_and_a_note_that_fails_is_not` | the note stands before the page (`risk/own_flatten.py`) | yes | yes |
+| QP | `test_qp_a_poll_that_takes_long_is_judged_by_the_time_its_rules_were_asked` | it is judged by when the poll ends (`risk/own_flatten.py`) | yes | yes |
+| QP | `test_qp_no_page_of_a_close_stands_behind_the_record_of_the_deliveries` | the pages that ask a file come first (`gateway.py`) | yes | yes |
+| QP | `test_qp_a_code_is_no_longer_coming_once_its_source_is_here` | a branch that raises a coming code is merged (`risk/trade_watch.py`) | yes | yes |
