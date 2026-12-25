@@ -17,6 +17,7 @@ stop resting is paged.
 from __future__ import annotations
 
 import datetime as dt
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -24,12 +25,21 @@ import pytest
 from quantdesk_core import ledger
 
 from doubles.fake_broker import Rec
-from doubles.rig import Rig
+from doubles.rig import OCC, Rig
+from quantdesk_execution.broker.base import TransportError
 from quantdesk_execution.oms.trades import Trade
 from quantdesk_execution.outbox.machine import S
 from quantdesk_execution.types import OrderRequest
 from unit.test_exit_saves_unwritten import LOTS, SYM, exit_doc, opened, polls, sells
-from unit.test_orders_given_back import LEASE_RUNS_OUT_S, _full_disk_exit, _more_lots, _no_space, _restarted
+from unit.test_orders_given_back import (
+    LEASE_RUNS_OUT_S,
+    UNREAD,
+    _full_disk_exit,
+    _list_fails,
+    _more_lots,
+    _no_space,
+    _restarted,
+)
 
 FOUND = "ORDER_FOUND_AT_BROKER"
 
@@ -273,3 +283,152 @@ def test_fx3_an_order_that_cannot_be_given_back_does_not_stop_the_poll(
     r.outbox.adopt = adopt  # type: ignore[method-assign]
     polls(r, 1)
     assert len(_notes(t, FOUND)) == 1
+
+
+# ---- FX-4: a list that cannot be read does not leave lots without a stop for good --------------------------------------
+WINDOW_S = 120.0
+NO_STOP = "NO_STOP_ORDER_UNKNOWN"
+
+
+def _bare(tmp: Path, mp: pytest.MonkeyPatch, *, others: int = 0) -> tuple[Rig, Trade, Rec, Callable[[], None]]:
+    """The process ended with its exit's sell out and the stop cancelled, and nothing on the disk; the sell has ended
+    since, unfilled. The next process cannot read the order list: it knows no order of these lots."""
+    r, _, disk = opened(tmp, mp)
+    _full_disk_exit(r, disk)
+    (sell,) = r.b.working(SYM)
+    sell.status = "canceled"
+    if others:
+        _more_lots(r, others)
+    t = _restarted(r, disk)
+    return r, t, sell, _list_fails(r)
+
+
+def _until(r: Rig, done: Callable[[], bool], limit_s: float = 900.0) -> float:
+    """Seconds of polls until `done`."""
+    start = r.clock()
+    while not done() and (r.clock() - start).total_seconds() < limit_s:
+        polls(r, 1)
+    return (r.clock() - start).total_seconds()
+
+
+def test_fx4_the_stop_rests_again_once_the_window_has_passed_and_two_views_show_the_lots_free(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    r, t, _, answers = _bare(tmp_path, monkeypatch)
+    took = _until(r, lambda: bool(r.b.resting_stops(SYM)))
+    assert WINDOW_S <= took <= WINDOW_S + 6
+    assert [x.qty for x in r.b.resting_stops(SYM)] == [LOTS] and not r.oms.unread and NO_STOP not in r.pages
+    assert len(_notes(t, "ORDER_LIST_UNREAD_SETTLED")) == 1 and r.pages.count(UNREAD) == 1
+    r.fill_sells_when_sleeping(SYM)
+    r.kill(3)
+    polls(r, 5)  # the list still cannot be read
+    assert t.state == "closed" and _trade_sold(r) == LOTS
+    answers()
+
+
+def test_fx4_an_option_s_lots_are_not_left_without_a_stop_either(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its entry filled while no process ran: there is no stop yet, and nobody knows that."""
+    r = Rig(tmp_path)
+    r.arm()
+    r.quotes.set(OCC, "1.99", "2.01")
+    doc = r.intent(engine="options_clone", option=True, qty=2, limit=2.0, stop=1.5)
+    assert r.submit(doc).status == "accepted"
+    cid = r.trade(doc).entry_cid
+    r.b.fill(cid, "2.00")
+    r.clock.sleep(LEASE_RUNS_OUT_S)
+    r.holder = "execution.serve.2"
+    r.restart()
+    _list_fails(r)
+    took = _until(r, lambda: bool(r.b.resting_stops(OCC)))
+    assert WINDOW_S <= took <= WINDOW_S + 6 and NO_STOP not in r.pages
+
+
+def test_fx4_a_sell_the_views_show_by_the_lots_it_holds_keeps_the_trade_held_and_is_paged_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    r, t, sell, answers = _bare(tmp_path, monkeypatch)
+    sell.status, sell.hidden = "new", True  # it works after all, and no list shows it: its lots are not free
+    placed = len(r.b.placed)
+    r.kill(3)
+    polls(r, 300)
+    assert len(r.b.placed) == placed and t.trade_id in r.oms.unread and r.pages.count(NO_STOP) == 1
+    _shown(sell)
+    r.b.fill(sell.id, "19.98")
+    answers()
+    polls(r, 2)
+    assert t.state == "closed" and _trade_sold(r) == LOTS
+
+
+def test_fx4_a_view_that_fails_between_two_that_agree_starts_the_count_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    r, t, _, _ = _bare(tmp_path, monkeypatch)
+    for i in range(100):
+        r.b.fail_reads = i % 2  # every other view is not read: no two in a row
+        polls(r, 1)
+    assert r.b.resting_stops(SYM) == [] and t.trade_id in r.oms.unread and r.pages.count(NO_STOP) == 1
+    polls(r, 2)
+    assert len(r.b.resting_stops(SYM)) == 1
+
+
+def test_fx4_a_trade_whose_stop_rests_is_neither_released_nor_paged_as_bare(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    r, _, disk = opened(tmp_path, monkeypatch)
+    (stop,) = r.b.resting_stops(SYM)
+    t = _restarted(r, disk)
+    _list_fails(r)
+    polls(r, 300)
+    assert [x.id for x in r.b.resting_stops(SYM)] == [stop.id] and t.trade_id in r.oms.unread
+    assert NO_STOP not in r.pages and r.pages.count(UNREAD) == 1
+
+
+def test_fx4_the_list_is_still_asked_for_and_what_it_shows_later_is_booked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With other lots free the two views cannot tell the trade's lots from them: the sell had filled. The hold ends,
+    a stop rests, and the first list that is read closes the trade and takes the stop away."""
+    r, t, sell, answers = _bare(tmp_path, monkeypatch, others=LOTS)
+    sell.status = "new"
+    r.b.fill(sell.id, "19.98")
+    _until(r, lambda: bool(r.b.resting_stops(SYM)))
+    assert t.held == LOTS and not r.oms.unread
+    polls(r, 5)
+    answers()
+    polls(r, 2)
+    assert t.state == "closed" and t.held == 0 and _notes(t, FOUND) == [[FOUND, "exit", sell.cid]]
+    assert _on_sale(r) == [] and _trade_sold(r) == LOTS
+
+
+def test_fx4_the_views_never_stand_in_for_what_the_entry_s_own_stop_filled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Three of the ten were sold by the entry's own stop, and other lots hide it. While the broker does not answer for
+    that stop the trade stays held, and is paged; once it does, the hold for the list ends as above, for seven."""
+    r, _, disk = opened(tmp_path, monkeypatch)
+    own = r.b.resting_stops(SYM)[0]
+    disk.full = lambda was, now: True
+    r.b.fill(own.id, "18.99", qty=3)
+    polls(r, 1)
+    _full_disk_exit(r, disk, LOTS - 3)
+    (sell,) = r.b.working(SYM)
+    sell.status = "canceled"
+    _more_lots(r)
+    t = _restarted(r, disk)
+    _list_fails(r)
+    get = r.b.get
+
+    def unanswered(broker_id: str, *, priority: bool = False) -> Any:
+        if broker_id in (own.id, own.parent):
+            raise TransportError("ReadTimeout")
+        return get(broker_id, priority=priority)
+
+    r.b.get = unanswered  # type: ignore[method-assign,assignment]
+    placed = len(r.b.placed)
+    polls(r, 200)
+    assert len(r.b.placed) == placed and t.trade_id in r.oms.unread and r.pages.count(NO_STOP) == 1
+    r.b.get = get  # type: ignore[method-assign]
+    polls(r, 3)
+    assert [x.qty for x in r.b.resting_stops(SYM)] == [LOTS - 3] and t.held == LOTS - 3
