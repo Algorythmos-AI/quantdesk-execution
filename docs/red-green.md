@@ -1618,3 +1618,4 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | FX-3 | `test_fx3_an_order_shown_that_is_not_the_trade_s_by_id_contract_and_side_is_not_adopted[entry]` | a buy the open orders show is given back (`oms/manager.py`) | yes | yes |
 | FX-4 | `test_fx4_the_window_alone_is_not_enough_the_list_must_have_been_asked_for_three_times` | the window alone ends the hold (`oms/manager.py`) | yes | yes |
 | FX-3 | `test_fx3_stops_refused_for_another_reason_leave_protection_given_up` | every refused stop is forgiven, whatever the reason (`oms/manager.py`) | yes | yes |
+| FX-3 | `test_fx3_an_older_stop_shown_later_never_takes_the_place_of_the_one_that_rests` | the cancel of an order shown late is not confirmed (`oms/manager.py`) | yes | yes |

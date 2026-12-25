@@ -226,6 +226,7 @@ def test_fx3_an_older_stop_shown_later_never_takes_the_place_of_the_one_that_res
     polls(r, 1)
     assert t.stop_broker_id == new.id and [x.id for x in r.b.resting_stops(SYM)] == [new.id]
     assert "PROTECT_MISSING_T1" not in r.pages[-3:]
+    assert r.outbox.legs[old.cid].terminal  # confirmed in the same poll, and what it had filled is booked
     r.fill_sells_when_sleeping(SYM)
     assert r.submit(exit_doc(r)).status == "accepted"
     polls(r, 2)

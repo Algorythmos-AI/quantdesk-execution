@@ -14038,6 +14038,16 @@ BREAKS += [
             "            if True:",
         ),
     ),
+    b(
+        "FX-3",
+        f"{SH}::test_fx3_an_older_stop_shown_later_never_takes_the_place_of_the_one_that_rests",
+        "oms/manager.py",
+        "the cancel of an order shown late is not confirmed",
+        (
+            "            self.s.confirm_terminal(leg.broker_id, priority=True)\n        if t.active and leg.broker_id:\n",
+            "        if t.active and leg.broker_id:\n",
+        ),
+    ),
 ]
 
 
