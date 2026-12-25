@@ -10,9 +10,11 @@ Required:
   * a true skew over 2 s still disarms;
   * the 2 s bound is not widened.
 
-The late answer here: the broker stamps its answer when the request reaches it, and the answer is then `late_s` on
-its way back, so this host reads its own time `late_s` after the stamp. One read is late; the reads after it are
-prompt. Only what the clock check itself does is judged (its disarm, its page, its journal row, its report).
+The late answer here: the broker stamps its answer when the request reaches it. The delay is on the way `back`
+(this host reads its own time `late_s` after the stamp: the case that disarms today), on the way `there` (the stamp
+is `late_s` after the request left) or half on `each` way. In all three the clocks agree and the answer is `late_s`
+late, so none may disarm, wherever a fix takes its own time from. One read is late; the reads after it are prompt.
+Only what the clock check itself does is judged (its disarm, its page, its journal row, its report).
 
 `test_guard_...` tests pass today and must pass after any fix.
 """
@@ -30,6 +32,7 @@ from doubles.rig import Rig
 from quantdesk_execution.types import BrokerClock
 
 CLOCK_EVERY_S = 31.0  # past the 30 s between two reads of the broker clock
+WAY = {"back": (0.0, 1.0), "there": (1.0, 0.0), "each": (0.5, 0.5)}  # the share of the delay before and after the stamp
 
 
 def _rig(tmp: Path, *, armed: bool) -> Rig:
@@ -45,16 +48,19 @@ def _rig(tmp: Path, *, armed: bool) -> Rig:
     return r
 
 
-def _one_late_answer(r: Rig, late_s: float) -> list[int]:
-    """The next clock answer is `late_s` on its way back; the ones after it are prompt. Returns the late answers
-    given so far (a one-item list the test reads)."""
+def _one_late_answer(r: Rig, late_s: float, way: str = "back") -> list[int]:
+    """The next clock answer takes `late_s` in all, on the `way` given; the ones after it are prompt. Returns the
+    late answers given so far (a one-item list the test reads)."""
     real, given = r.b.clock, [0]
+    there, back = WAY[way]
 
     def clock() -> BrokerClock:
-        c = real()  # stamped by the broker now
-        if not given[0]:
-            given[0] = 1
-            r.clock.sleep(late_s)  # and read here this much later
+        if given[0]:
+            return real()
+        given[0] = 1
+        r.clock.sleep(late_s * there)  # the request on its way
+        c = real()  # stamped by the broker when it gets there
+        r.clock.sleep(late_s * back)  # the answer on its way back
         return c
 
     r.b.clock = clock  # type: ignore[method-assign]
@@ -88,9 +94,9 @@ def _clock_artefacts(r: Rig) -> list[str]:
     return out
 
 
-def _after_one_late_answer(tmp: Path, late_s: float, *, armed: bool) -> list[str]:
+def _after_one_late_answer(tmp: Path, late_s: float, way: str, *, armed: bool) -> list[str]:
     r = _rig(tmp, armed=armed)
-    given = _one_late_answer(r, late_s)
+    given = _one_late_answer(r, late_s, way)
     _read_clock(r)
     assert given == [1]  # the late answer was the one read
     found = _clock_artefacts(r)
@@ -99,19 +105,25 @@ def _after_one_late_answer(tmp: Path, late_s: float, *, armed: bool) -> list[str
 
 
 @pytest.mark.parametrize("armed", [True, False], ids=["armed", "not_armed"])
-@pytest.mark.parametrize("late_s", [3.0, 10.0])
+@pytest.mark.parametrize(("late_s", "way"), [(3.0, "back"), (10.0, "back"), (10.0, "each")])
 def test_a_clock_answer_seconds_late_with_no_true_skew_does_not_disarm_or_write_a_disarm_row(
-    tmp_path: Path, late_s: float, armed: bool
+    tmp_path: Path, late_s: float, way: str, armed: bool
 ) -> None:
-    found = _after_one_late_answer(tmp_path, late_s, armed=armed)
-    assert not found, f"the clocks agree and one answer was {late_s:g} s late: " + ", ".join(found)
+    found = _after_one_late_answer(tmp_path, late_s, way, armed=armed)
+    assert not found, f"the clocks agree and one answer was {late_s:g} s late (on the way {way}): " + ", ".join(found)
 
 
 @pytest.mark.parametrize("armed", [True, False], ids=["armed", "not_armed"])
-def test_guard_a_clock_answer_one_second_late_does_not_disarm_or_write_a_disarm_row(
-    tmp_path: Path, armed: bool
+@pytest.mark.parametrize(
+    ("late_s", "way"),
+    [(1.0, "back"), (1.0, "there"), (1.0, "each"), (3.0, "there"), (3.0, "each"), (10.0, "there")],
+)
+def test_guard_a_late_clock_answer_that_does_not_disarm_today_does_not_disarm(
+    tmp_path: Path, late_s: float, way: str, armed: bool
 ) -> None:
-    assert _after_one_late_answer(tmp_path, 1.0, armed=armed) == []
+    """One second late on any way, and the delays today's sample does not see (before the stamp) or sees half of:
+    a fix that takes its time from before the request, or from the middle, must not turn these into a disarm."""
+    assert _after_one_late_answer(tmp_path, late_s, way, armed=armed) == []
 
 
 @pytest.mark.parametrize("skew_s", [2.001, -2.001, 5.0, -5.0, 60.0])
