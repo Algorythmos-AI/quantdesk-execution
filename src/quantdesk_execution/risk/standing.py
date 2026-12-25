@@ -31,7 +31,9 @@ is paged once, `LATCH_<KIND>`, at the priority that wakes the owner. Exits and p
                   engine's exit or flatten whose reason code is EXIT_BLIND, or EXIT_BLIND_R<n> for a later attempt:
                   every one of them for one trade is one. An intent the gateway could not match to a trade is not
                   counted (it never reaches `asked`). The latch trips when an engine posts the first blind exit of a
-                  trade and another trade of that engine already has one that day. It is counted from what is on
+                  trade and another trade of that engine already has one that day. The day's count is kept when the
+                  owner removes the file: it does not trip the latch again by itself, and that engine's next blind
+                  exit of the day, of any trade, does at once. It is counted from what is on
                   disk (each trade's `exit_intents`, and the intents themselves, which a start reads back from the
                   journal), so a restart between the two loses nothing. The exit itself goes out as any other.
 
@@ -46,9 +48,13 @@ not keep it protected trips `unprotected`, the latch that already means that.
     Judged on a fresh view only, once a trade in this process; a trade judged in time is not asked again, and one
     the manager has itself given up is the manager's to close.
   * A trade the manager gave up (more than `max_rerest` tries to rest its stop again, the H1 timer) or that the
-    rule above closes trips `unprotected`, once a trade, at the next poll with a fresh view: the gateway does not
-    stay armed after closing a trade it could not protect. One already closed before this process started is not
-    counted again.
+    rule above closes trips `unprotected` at the next poll with a fresh view: the gateway does not stay armed after
+    closing a trade it could not protect. While the trade is open the condition holds; once it is closed it has
+    tripped the latch once, and does not again. One already closed before this process started is not counted again.
+
+A latch whose condition still holds is in force again at the next poll after its file was removed, and no arming is
+taken before that (`holds`). Only a condition that is over ends with the file; `blind_exits` is an event, not a
+condition.
 
 The gateway calls `poll` once a poll, on this poll's view of the broker or the last usable one, after everything the
 poll does by itself to protect or close a position (the trades synced, the kill states, the session-end and expiry
@@ -111,6 +117,8 @@ class StandingStops:
         self._session_since: float | None = None  # the first poll that found the session open, on the same clock
         # each check that failed when it was last asked: the class of its error, and whether FAILED is its page
         self._failing: dict[str, tuple[str, bool]] = {}
+        # the latches whose condition held when it was last judged (`_trip` was asked for it), file or no file
+        self._holding: set[str] = set()
         self._stop_in_time: set[str] = set()  # trades whose first stop was judged in time (F7), in this process
         # trades given up that `unprotected` was tripped for; one closed before this start is not counted again
         self._given_up = {
@@ -118,9 +126,12 @@ class StandingStops:
         }
 
     # ---- plumbing --------------------------------------------------------------------------------------------
-    def _trip(self, kind: str) -> None:
-        """Trip the standing latch `kind` and page it, once: a latch already in force is left as it stands."""
+    def _trip(self, kind: str, *, holds: bool = True) -> None:
+        """Trip the standing latch `kind` and page it, once: a latch already in force is left as it stands. Asked at
+        every poll that finds the condition (`holds`), so a file removed meanwhile is back; an event trips it once."""
         gw = self.gw
+        if holds:
+            self._holding.add(kind)
         day = gw.ny_date()
         if kind in gw.latches.active(day):
             return
@@ -134,10 +145,15 @@ class StandingStops:
             self.gw._disarm_for_latch(["latch:unreadable"])
 
     def _checked(self, name: str, check: Callable[[], None]) -> None:
-        """Run one check of the poll. Whatever it raises stops neither the other checks nor the poll."""
+        """Run one check of the poll. Whatever it raises stops neither the other checks nor the poll. A check that
+        did not come to its end does not say that its latch's condition is over."""
+        held = name in self._holding
+        self._holding.discard(name)
         try:
             check()
         except Exception as e:  # noqa: BLE001 — see the module's text: told, and never in the way of the poll
+            if held:
+                self._holding.add(name)
             with contextlib.suppress(Exception):
                 self._failed(name, e)
         else:
@@ -155,6 +171,13 @@ class StandingStops:
             if str(DisarmReason.LATCH) not in gw.disarmed:
                 gw.latch_fault = True  # a fault, not a loss: said so beside every refusal until the next arming
             gw.disarm(DisarmReason.LATCH)
+
+    def holds(self) -> bool:
+        """The condition of a standing latch held when it was last judged. An arming is then refused (LATCHED,
+        `Gateway.pre_arm_codes`) with its file or without: a poll reads the arming before it judges, and a file removed
+        while its condition holds is back only at that poll's end. Reads only; never raises."""
+        bare = any(n >= self.gw.lim.unprotected_polls_latch for n in self.gw._unprotected.values())
+        return bool(self._holding) or bare
 
     # ---- each engine intent matched to a trade ----------------------------------------------------------------
     def asked(self, intent: Mapping[str, Any], t: Trade) -> None:
@@ -177,12 +200,11 @@ class StandingStops:
         if not t.exit_asked_at and (kind == "flatten" or int(intent["qty"]) >= t.held):
             t.exit_asked_at = to_utc_iso(self.gw.now())  # saved with the tie, before anything is sent
         day = self.gw.ny_date()
-        if (
-            BLIND.fullmatch(str(intent["reason_code"]))
-            and not self._blind(t, day)  # this trade's first
-            and any(self._blind(x, day) for x in self.gw.oms.trades.values() if x is not t and x.engine == t.engine)
+        if BLIND.fullmatch(str(intent["reason_code"])) and any(
+            self._blind(x, day) for x in self.gw.oms.trades.values() if x is not t and x.engine == t.engine
         ):
-            self._trip(BLIND_EXITS)
+            # this trade's first trips it. A later one finds it in force, or trips it again after a removal
+            self._trip(BLIND_EXITS, holds=False)
 
     def _blind(self, t: Trade, day: dt.date) -> bool:
         """An exit or flatten tied to the trade `t` was blind and is of the New York day `day` (the day in its id,
@@ -247,8 +269,11 @@ class StandingStops:
 
     def _closed_unprotected(self) -> None:
         for t in list(self.gw.oms.trades.values()):
-            if (t.protect_given_up or _late(t)) and t.trade_id not in self._given_up:
-                self._trip(UNPROTECTED)
+            if not (t.protect_given_up or _late(t)):
+                continue
+            still = t.active and t.held > 0  # still open: the condition holds, and a file removed meanwhile is back
+            if still or t.trade_id not in self._given_up:
+                self._trip(UNPROTECTED, holds=still)
                 self._given_up.add(t.trade_id)  # only once the latch stands: a failed write is tried again
 
     def _silent_engines(self) -> None:

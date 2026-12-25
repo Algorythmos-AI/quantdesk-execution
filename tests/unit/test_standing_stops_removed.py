@@ -201,7 +201,7 @@ def test_guard_s2_after_a_removal_the_old_blind_exits_alone_do_not_trip_the_latc
     r = _two_blind(tmp_path)
     _remove(r, "blind_exits")
     _new_arming_waits(r)
-    doc = r.intent("exit", engine=ENGINE, option=True, occ=OCC, qty=1, limit=2.5, stop=None, reason="EXIT_BLIND")
+    doc = next(dict(d) for d in r.gw.intents.values() if d["reason_code"] == "EXIT_BLIND")
     for _ in range(12):
         run(r, 5)
         r.submit(doc)  # the same exit posted again is no new blind exit

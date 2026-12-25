@@ -936,10 +936,11 @@ class Gateway:
             own.append("ACCOUNT_UNVERIFIED")
         if not self._calendar_fresh():
             own.append("CALENDAR_STALE")
+        latched = ["LATCHED"] if self.standing.holds() else []  # its file was removed: this poll puts it back
         common = self.common_arm_codes(account, calendar_covered=self._calendar_ok())
         late = [c for c in common if c in ARM_CODES_LAST]  # the order the refusals were always listed in
         codes = arming_violations(rec, self.now(), account.account_number, self.env, self.policy)
-        return list(dict.fromkeys([*codes, *(c for c in common if c not in late), *own, *late]))
+        return list(dict.fromkeys([*codes, *(c for c in common if c not in late), *own, *late, *latched]))
 
     def _size_floor(self, rec: ArmingRecord) -> None:
         """P-BUD: the protective calls routine lookups never take are sized from the positions this arming allows
