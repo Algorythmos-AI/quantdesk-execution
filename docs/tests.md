@@ -1566,6 +1566,8 @@ price; a real zero is passed on.
 
 - `test_t3x_a_price_the_broker_did_not_give_is_null_with_a_null_time_never_a_stand_in` (absent, not a number, infinite, negative)
 - `test_t3x_a_real_price_is_given_as_the_broker_gave_it_with_the_time_of_that_read` (2.35, 0.01, 1234.5)
+- `test_t3x_a_price_too_large_for_a_number_of_the_answer_is_no_mark_never_infinity` (G-3: 1E+400, 9.9E+308, 1E+309)
+- `test_t3x_the_largest_price_a_number_can_carry_is_still_given`
 - `test_t3x_a_real_zero_from_the_broker_is_passed_on_as_zero`
 - `test_t3x_the_time_is_when_the_positions_read_came_back_not_the_end_of_a_view_with_a_slow_clock_read`
 - `test_t3x_the_quotes_mark_never_appears_in_the_engine_state_answer`

@@ -1270,7 +1270,9 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | T3x | `test_t3x_the_brokers_mark_is_given_when_the_gateway_holds_no_quote_mark_at_all` | the engine state is given the quote's mark under the broker's names (no quote used) (`gateway.py`) | yes | yes |
 | T3x | `test_t3x_a_price_the_broker_did_not_give_is_null_with_a_null_time_never_a_stand_in[absent]` | a missing price is given as zero (`gateway.py`) | yes | yes |
 | T3x | `test_t3x_a_price_the_broker_did_not_give_is_null_with_a_null_time_never_a_stand_in[negative]` | a negative price is clamped to zero, as the quote's mark is (`gateway.py`) | yes | yes |
-| T3x | `test_t3x_a_price_the_broker_did_not_give_is_null_with_a_null_time_never_a_stand_in[infinite]` | a price that is not finite is handed on (`gateway.py`) | yes | yes |
+| T3x | `test_t3x_a_price_the_broker_did_not_give_is_null_with_a_null_time_never_a_stand_in[not_a_number]` | a price that is not a number is not turned away as a decimal (the read then raises) (`gateway.py`) | yes | yes |
+| T3x | `test_t3x_a_price_too_large_for_a_number_of_the_answer_is_no_mark_never_infinity[1E+400]` | a price too large for a float is handed on as Infinity (`gateway.py`) | yes | yes |
+| T3x | `test_t3x_the_largest_price_a_number_can_carry_is_still_given` | a large price a float can carry is taken for no price (`gateway.py`) | yes | yes |
 | T3x | `test_t3x_a_real_zero_from_the_broker_is_passed_on_as_zero` | a real zero is taken for no price (`gateway.py`) | yes | yes |
 | T3x | `test_t3x_a_real_price_is_given_as_the_broker_gave_it_with_the_time_of_that_read[2.35]` | the mark is stamped with the time of the answer (`gateway.py`) | yes | yes |
 | T3x | `test_t3x_the_time_is_when_the_positions_read_came_back_not_the_end_of_a_view_with_a_slow_clock_read` | the mark is dated at the end of the view, after the clock read (`gateway.py`) | yes | yes |

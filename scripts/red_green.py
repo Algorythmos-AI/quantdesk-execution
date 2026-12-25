@@ -11162,13 +11162,27 @@ BREAKS += [
     ),
     b(
         "T3x",
-        f"{T3S}::test_t3x_a_price_the_broker_did_not_give_is_null_with_a_null_time_never_a_stand_in[infinite]",
+        f"{T3S}::test_t3x_a_price_the_broker_did_not_give_is_null_with_a_null_time_never_a_stand_in[not_a_number]",
         "gateway.py",
-        "a price that is not finite is handed on",
+        "a price that is not a number is not turned away as a decimal (the read then raises)",
         (
             "        if px is None or at is None or not px.is_finite() or px < 0:",
             "        if px is None or at is None or px < 0:",
         ),
+    ),
+    b(
+        "T3x",
+        f"{T3S}::test_t3x_a_price_too_large_for_a_number_of_the_answer_is_no_mark_never_infinity[1E+400]",
+        "gateway.py",
+        "a price too large for a float is handed on as Infinity",
+        ("        if not math.isfinite(float(px)):  # G-3", "        if False:  # G-3"),
+    ),
+    b(
+        "T3x",
+        f"{T3S}::test_t3x_the_largest_price_a_number_can_carry_is_still_given",
+        "gateway.py",
+        "a large price a float can carry is taken for no price",
+        ("        if not math.isfinite(float(px)):  # G-3", "        if float(px) > 1e300:  # G-3"),
     ),
     b(
         "T3x",

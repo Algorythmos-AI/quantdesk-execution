@@ -289,7 +289,8 @@ Everything an engine needs to trade without quantdesk-api. `/v1/reconcile/{engin
   that), and a poll whose read failed leaves both as the last good read gave them. `broker_mark` is a number, zero
   or more; a zero the broker gave is passed on as zero. Both are null, and only together, when that read did not
   show the position (a positions read lagging a fill), when the broker's row carried no price, or when its price was
-  negative or not a number: never a clamp, a stand-in zero or a quote. The gateway makes no order decision on either.
+  negative, not a number, or too large to be carried as a JSON number (never `Infinity`): never a clamp, a stand-in
+  zero or a quote. The gateway makes no order decision on either.
 
 ## Read-only relays for market-data (no caller credential)
 
