@@ -3,16 +3,18 @@ writes the flat view after each poll."""
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from quantdesk_core.kill import KillFiles, KillState
 
 from quantdesk_execution import __main__ as cli
 from quantdesk_execution import runtime
 from quantdesk_execution.api_client import ApiClient
-from quantdesk_execution.auto_arm import flat_view, marker, night
+from quantdesk_execution.auto_arm import flat_view, marker, night, take
 from quantdesk_execution.auto_arm.chain import send_thread
 from quantdesk_execution.config import Settings
 from quantdesk_execution.lease.locks import process_lock
@@ -99,7 +101,7 @@ def test_wiring_a_second_start_beside_a_running_one_touches_neither_file(
         return [(p.name, p.read_bytes(), p.stat().st_mtime_ns) for p in sorted(tmp_path.glob("auto-arm*"))]
 
     before = files()
-    assert len(before) == 1 + 3 * suspended  # the night; the marker, its memory and their lock
+    assert len(before) == 2 + 2 * suspended  # the night and the lock; the marker and its memory
     for k, v in {"QD_DATA": str(tmp_path), "QD_CONTROL": str(tmp_path), "QD_ACCOUNT_REF": "desk-main"}.items():
         monkeypatch.setenv(k, v)
     monkeypatch.setenv("QD_LIVE", "false")
@@ -164,3 +166,26 @@ def test_wiring_no_job_writes_the_flat_view() -> None:
     src = Path(runtime.__file__).parent
     users = [p.name for p in src.rglob("*.py") if "flat_view.Writer(" in p.read_text(encoding="utf-8")]
     assert users == ["__main__.py"]
+
+
+@pytest.mark.parametrize("scope", ["root", "engine"])
+@pytest.mark.parametrize("level", list(KillState))
+def test_wiring_the_built_chain_watches_the_kill_folder_and_no_other(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, level: KillState, scope: str
+) -> None:
+    """The kill folder is not the data folder on the host: `/control`, which the api writes. A kill of every level there
+    suspends; a change in the data folder is none."""
+    control = tmp_path / "control"
+    control.mkdir()
+    gw, _b, _ = _build(tmp_path, monkeypatch, "paper", PAPER_NUMBER, {"QD_CONTROL": str(control)})
+    c = gw.auto
+    c.started()
+    for i in range(3):
+        (tmp_path / f"some-file-{i}").write_text("x")
+        os.utime(tmp_path, (1e9 + i, 1e9 + i))
+        assert c.step(None) is None and not marker.read(tmp_path).present
+    engine = gw.engines[0]
+    KillFiles(control, engine, engines=gw.engines).set(level, scope, "owner", "TEST", runtime.utcnow())
+    c.step(None)
+    m = marker.read(tmp_path)
+    assert m.present and m.code == "KILL" and take.kill_view(control, gw.engines).in_force

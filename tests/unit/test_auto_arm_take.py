@@ -445,12 +445,13 @@ def test_take_report_of_a_take_is_given_up_at_the_deadline_also_when_the_arming_
     w.report_answers = [(None, ())] * 50
     w.take()
     w.later(10)
-    w.chain.step(None)  # the owner withdrew it at the api: nobody lets it go here
-    n = len(w.reports)
-    assert n == 2
+    w.chain.step(None)  # the api serves it no more and never answered: the take is over, and that is told instead
+    assert w.night().status == night.DROPPED
+    w.at(9, 58, 59)
+    w.chain.step(None)
     w.at(9, 59, 0)
     w.chain.step(None)
-    assert len(w.reports) == n
+    assert [r["taken"] for r in w.reports[:2]] == [True, False] and not any(r["taken"] for r in w.reports[1:])
 
 
 def test_take_report_that_raises_never_stops_the_take(tmp_path: Path) -> None:

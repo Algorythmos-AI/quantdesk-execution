@@ -11,8 +11,12 @@ Each clause has ONE durable source, and a source that cannot be read gives "not 
                        acknowledgement, and "row before the send" is the stricter test
     no disarm          the journal's control rows: no `disarm` dated today (New York); a time that cannot be read
                        counts as today
-    no kill, no stop   the suspended marker. A kill is not a journal row in this service; the serving process
-                       writes the marker when the kill folder shows a kill or changed, and at every other stop
+    no stop missing    the journal's order rows: no `protect_missing` dated today (the broker ended a stop that this
+                       service still needed)
+    no kill, no stop   the suspended marker, and `suspended` in the night's record: a stop from the take to this
+                       judgement stays there whatever ended the marker since (a new yes, the owner's own removal).
+                       A kill is not a journal row in this service; the serving process writes the marker when the
+                       kill folder shows a kill or changed, and at every other stop
     no lost page       no page of THIS service known lost today: its page ledger, the gateway's held loss and
                        the priority-5 markers in its two spools (`own_pages_lost`, which says what it cannot
                        see). True is a loss, None ("not known": a file or folder could not be read) is not clean
@@ -49,6 +53,7 @@ NOT_CLEAN: Final = "AUTO_NIGHT_NOT_CLEAN"
 ORDER: Final = "quantdesk/order_event@1"
 CONTROL: Final = "quantdesk/control@1"
 OWN_ENGINE: Final = "execution"  # the gateway's own trades (a delivery it protects): never an engine's entry
+MISSING: Final = "protect_missing"
 RESTING: Final = ("protected", "rerested")
 FILLS: Final = ("fill", "partial_fill")
 EXITS: Final = ("x", "f")  # the client order id's leg letter: exit, flatten
@@ -82,13 +87,13 @@ def _ny_day(value: object) -> dt.date:
         raise _Unreadable from e
 
 
-def _orders(records: Sequence[object], day: dt.date, issued_at: object) -> tuple[bool, bool]:
-    """(a stop was seen resting before every exit sent today, an engine's entry of today filled that was sent under the
+def _orders(records: Sequence[object], day: dt.date, issued_at: object) -> tuple[bool, bool, bool]:
+    """(a stop was seen resting before every exit sent today, no stop was found missing today, an engine's entry of today filled that was sent under the
     automatic arming issued at `issued_at`). The arming in force at a row is the journal's last `arm` row before it."""
     automatic = False
     under: dict[str, bool] = {}  # trade -> its entry's first row came under that arming
     resting: dict[str, dt.datetime] = {}  # trade -> the time of its first `protected` row so far
-    ok, traded = True, False
+    ok, kept, traded = True, True, False
     for r in records:
         if not isinstance(r, Mapping):
             raise _Unreadable
@@ -114,13 +119,15 @@ def _orders(records: Sequence[object], day: dt.date, issued_at: object) -> tuple
             under.setdefault(tid, automatic)
         if event in RESTING:
             resting.setdefault(tid, at)
+        elif event == MISSING:
+            kept = kept and at.astimezone(ET).date() != day
         elif event == "sent" and leg in EXITS and at.astimezone(ET).date() == day:
             seen = resting.get(tid)
             ok = ok and seen is not None and seen <= at
         elif event in FILLS and leg == "e" and dated == day and engine != OWN_ENGINE:
             qty = r.get("qty_filled")
             traded = traded or (under[tid] and isinstance(qty, int) and not isinstance(qty, bool) and qty >= 1)
-    return ok, traded
+    return ok, kept, traded
 
 
 def _disarmed(records: Sequence[object], day: dt.date) -> bool:
@@ -146,7 +153,7 @@ def judge(
     issued_at: object,
 ) -> Verdict:
     """The verdict for `day`. `positions` None: the broker could not be read. `records`: the journal's rows, None
-    when they could not be read. `suspended`: the marker is there or cannot be read. `lost_page`: True, False, or
+    when they could not be read. `suspended`: the marker is there or cannot be read, or a stop came in the night. `lost_page`: True, False, or
     None for "not known". Only exactly True and exactly False are answers.
     `issued_at`: the arming this chain took tonight, as its record names it; None when it took none."""
     why: list[str] = []
@@ -161,12 +168,14 @@ def judge(
         why.append("JOURNAL_UNREADABLE")
     else:
         try:
-            stops_ok, traded = _orders(records, day, issued_at)
+            stops_ok, kept, traded = _orders(records, day, issued_at)
         except _Unreadable:
             why.append("JOURNAL_UNREADABLE")
         else:
             if not stops_ok:
                 why.append("STOP_NOT_BEFORE_EXIT")
+            if not kept:
+                why.append("PROTECT_MISSING")
         if _disarmed(records, day):
             why.append("DISARMED")
     if suspended is not False:
@@ -259,7 +268,7 @@ def settle_night(
         reconcile_ok=reconcile_ok,
         journal_ok=journal_ok,
         records=records,
-        suspended=marker.read(data_dir).present,
+        suspended=marker.read(data_dir).present or n.suspended,
         lost_page=lost_page,
         issued_at=n.issued_at if n.status in (night.TAKEN, night.ENDED) else None,
     )

@@ -23,6 +23,7 @@ from quantdesk_core.clock import ET
 from quantdesk_core.ids import canonical_json, client_order_id, intent_id
 
 from quantdesk_execution.auto_arm import clean, first_night, marker, night
+from quantdesk_execution.risk.latches import durable_write
 from quantdesk_execution.types import AssetClass, Position
 
 DAY = dt.date(2026, 12, 1)
@@ -491,3 +492,86 @@ def test_clean_settle_a_night_nobody_saw_end_is_not_clean(tmp_path: Path, status
     out = settle(tmp_path, TAKEN.to(status))
     assert out.verdict is not None and "NIGHT_NOT_ENDED" in out.verdict.reasons
     assert marker.read(tmp_path).code == clean.NOT_CLEAN and first_night.pending(tmp_path)
+
+
+# ---- a suspension of the night, whatever ended it later -----------------------------------------------------------
+STOPS = ["AUTO_RESTART", "KILL", "LATCH_DAY", "OWNER", "CLOCK_SKEW", "RECONCILE_MISMATCH"]
+
+
+@pytest.mark.parametrize("ended_by", ["a_new_yes", "the_owners_rm"])
+@pytest.mark.parametrize("code", STOPS)
+def test_clean_settle_a_suspension_of_the_night_stays_whatever_ends_it(
+    tmp_path: Path, code: str, ended_by: str
+) -> None:
+    night.write(tmp_path, TAKEN.to(night.TAKEN), T)
+    marker.write(tmp_path, code, T + dt.timedelta(hours=2))
+    if ended_by == "a_new_yes":
+        marker.note(tmp_path, {"granted": False, "granted_at": None}, after=True)
+        yes = {"granted": True, "granted_at": (T + dt.timedelta(hours=4)).isoformat()}
+        assert marker.clear_if_granted(tmp_path, yes)
+    else:
+        (tmp_path / marker.FILE).unlink()
+    night.write(tmp_path, TAKEN, T + dt.timedelta(hours=6))  # the serving process ends it from its own memory
+    assert night.read(tmp_path).status == night.ENDED and not marker.read(tmp_path).present
+    out = settle(tmp_path)
+    assert out.verdict is not None and out.verdict.reasons == ("SUSPENDED",)
+    assert first_night.pending(tmp_path) and marker.read(tmp_path).code == clean.NOT_CLEAN
+
+
+def test_clean_settle_a_night_judged_not_clean_stays_so_after_a_new_yes(tmp_path: Path) -> None:
+    night.write(tmp_path, TAKEN, T)
+    assert settle(tmp_path, reconcile_ok=False).verdict is not None
+    (tmp_path / marker.FILE).unlink()
+    out = settle(tmp_path)
+    assert out.verdict is not None and not out.verdict.clean and first_night.pending(tmp_path)
+
+
+def test_clean_settle_a_suspension_ended_before_the_take_is_not_the_nights(tmp_path: Path) -> None:
+    night.write(tmp_path, night.Night(night.ENDED, "2026-11-30", "2026-11-30T09:48:00-05:00"), T)
+    marker.write(tmp_path, "KILL", T - dt.timedelta(hours=12))
+    (tmp_path / marker.FILE).unlink()
+    night.write(tmp_path, night.Night(night.JUDGING, DAY.isoformat(), T.isoformat()), T)
+    night.write(tmp_path, TAKEN, T)
+    out = settle(tmp_path)
+    assert out.verdict is not None and out.verdict.clean and not first_night.pending(tmp_path)
+
+
+def test_clean_a_suspension_that_cannot_be_kept_with_the_night_is_a_marker_not_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The caller holds the stop as owed, and the night stays in force on the disk: not clean either way."""
+    night.write(tmp_path, TAKEN.to(night.TAKEN), T)
+    real = durable_write
+
+    def full(p: Path, text: str) -> None:
+        if p.name == night.FILE:
+            raise OSError(28, "full")
+        real(p, text)
+
+    monkeypatch.setattr("quantdesk_execution.auto_arm.night.durable_write", full)
+    with pytest.raises(OSError):
+        marker.write(tmp_path, "KILL", T + dt.timedelta(hours=1))
+    monkeypatch.setattr("quantdesk_execution.auto_arm.night.durable_write", real)
+    marker.write(tmp_path, "KILL", T + dt.timedelta(hours=1))
+    assert night.read(tmp_path).suspended
+
+
+def test_clean_a_night_record_that_was_unreadable_when_it_was_written_over_counts_as_suspended(tmp_path: Path) -> None:
+    night.write(tmp_path, TAKEN.to(night.TAKEN), T)
+    (tmp_path / night.FILE).write_text("{")
+    night.write(tmp_path, TAKEN, T)
+    out = settle(tmp_path)
+    assert out.verdict is not None and out.verdict.reasons == ("SUSPENDED",)
+
+
+# ---- a stop that was missing -----------------------------------------------------------------------------------------
+def test_clean_a_stop_missing_at_the_broker_that_day_is_not_clean() -> None:
+    rows = a_trade()
+    rows.insert(3, row("protect_missing", TID, "protect", T + dt.timedelta(seconds=60)))
+    v = judge(records=rows)
+    assert not v.clean and v.reasons == ("PROTECT_MISSING",)
+
+
+def test_clean_a_stop_missing_on_another_day_says_nothing_about_tonight() -> None:
+    old = row("protect_missing", TID, "protect", T - dt.timedelta(days=1))
+    assert judge(records=[old, *a_trade()]).clean

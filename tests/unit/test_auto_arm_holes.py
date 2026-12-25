@@ -662,3 +662,81 @@ def test_hole_c1_a_confirmation_seen_before_0959_stands_for_the_night(tmp_path: 
     r.beat()
     r.gw.poll()
     assert r.gw.armed() and enter(r, "ABC")[1].status == "accepted"
+
+
+# ---- what the end-of-day job must still know ---------------------------------------------------------------------------
+def _first_night(tmp_path: Path) -> Any:
+    r = proto.rig(tmp_path, now=T - dt.timedelta(days=1))  # a journal begins with a disarm row of its own day
+    r.clock.t = T
+    r.verify_pager()
+    _polls(r, 2)
+    r.pages.clear()
+    return r
+
+
+def _stopped_out(r: Any) -> None:
+    doc, res = enter(r, "ABC")
+    assert res.status == "accepted"
+    r.b.fill(r.trade(doc).entry_cid, "20.00")
+    _polls(r, 2)
+    r.b.fill(r.b.resting_stops("ABC")[0].id, "18.99")
+    _polls(r, 3)
+
+
+def _end_of_day(r: Any) -> dict[str, Any]:
+    for h, m, s in ((15, 40, 0), (16, 0, 2), (16, 0, 8)):
+        r.clock.t = max(r.clock.t, T.replace(hour=h, minute=m, second=s))
+        r.beat()
+        r.gw.poll()
+    r.clock.t = T.replace(hour=16, minute=45)
+    r.build(job=True)
+    jobs.eod_reconcile(r.gw, r.b, r.data)
+    rows = [f for e, f in r.logs if e == "auto_night"]
+    return rows[-1] if rows else {}
+
+
+@pytest.mark.parametrize("what", ["nothing", "restart", "disarm", "kill"])
+def test_hole_f_a_stop_of_the_night_is_not_hidden_from_the_verdict_by_a_new_yes(tmp_path: Path, what: str) -> None:
+    r = _first_night(tmp_path)
+    taken_and_confirmed(r)
+    _stopped_out(r)
+    r.clock.t = T.replace(hour=12, minute=0)
+    if what == "restart":
+        r.restart()
+    elif what == "disarm":
+        r.gw.disarm("OWNER")
+    elif what == "kill":
+        r.kill(1)
+        proto.touch(r)
+        _polls(r, 2)
+        for p in r.control.iterdir():
+            p.unlink()
+        proto.touch(r)
+    _polls(r, 3)
+    r.arm_record = None if what != "nothing" else r.arm_record
+    r.clock.t = T.replace(hour=14, minute=0)
+    r.auto = {**r.auto, "granted_at": r.clock().isoformat()}
+    _polls(r, 40)
+    assert not marker_file.read(r.data).present
+    got = _end_of_day(r)
+    assert got["judged"] and got["traded"] and got["clean"] is (what == "nothing"), got
+    assert first_night.pending(r.data) is (what != "nothing") and marker_file.read(r.data).present is (
+        what != "nothing"
+    )
+
+
+def test_hole_c2_an_arming_the_api_withdraws_with_no_answer_to_its_take_ends_as_dropped(tmp_path: Path) -> None:
+    """The api answers no report and, from 09:59, serves the arming no more; its state is readable all the time."""
+    r = _first_night(tmp_path)
+    r.take_answer = (None, ())
+    take(r)
+    confirm(r)
+    r.clock.t = T.replace(minute=59)
+    r.arm_record = None
+    _polls(r, 1)
+    n = night_file.read(r.data)
+    assert not r.gw.armed() and n.status == night_file.DROPPED and n.codes == ("AUTO_TAKE_UNREPORTED",)
+    r.take_answer = (200, ())
+    _polls(r, 30)
+    assert [(x["taken"], x["codes"]) for x in r.take_reports][-1] == (False, ["AUTO_TAKE_UNREPORTED"])
+    assert _end_of_day(r) == {} and first_night.pending(r.data) and not marker_file.read(r.data).present

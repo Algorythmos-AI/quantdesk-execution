@@ -29,33 +29,32 @@ is missing or cannot be read is a stop nobody has read the api since, so the sam
 between: the marker is moved first and the memory written after it.
 
 Two processes write here: the gateway, and the end-of-day job beside it. Every write, look and removal is one step under
-one short lock on `auto-arm.lock` (a file of its own, never renamed or removed), so a stop never falls between the look at
+one short lock (`lock`), so a stop never falls between the look at
 an old marker and its removal. Not locked is not cleared and not looked at. A stop is written all the same, and then said
 to have failed, so its caller writes it again.
+
+A stop is kept with the night's record as well (`night.keep_suspended`), and stays there when the marker goes: the
+end-of-day judgement asks both. When that cannot be written the stop is said to have failed too.
 """
 
 from __future__ import annotations
 
-import contextlib
 import datetime as dt
-import errno
-import fcntl
 import json
 import os
-import time
-from collections.abc import Iterator, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 
 from quantdesk_core.clock import ClockError, parse_ts, to_utc_iso
 
+from quantdesk_execution.auto_arm import night
+from quantdesk_execution.auto_arm.lock import locked, not_locked
 from quantdesk_execution.risk.latches import durable_remove, durable_write
 
 FILE: Final = "auto-arm-suspended"
 YES_FILE: Final = "auto-arm-yes"
-LOCK_FILE: Final = "auto-arm.lock"
-LOCK_WAIT_S: Final = 0.5  # what it guards takes milliseconds; a poll never waits longer for it
 MAX_BYTES: Final = 4096  # a marker is two short fields: more than this is not one
 
 
@@ -80,36 +79,6 @@ class Known:
 ABSENT: Final = Marker(False)
 UNREADABLE: Final = Marker(True)
 NOTHING: Final = Known()
-
-
-@contextlib.contextmanager
-def _locked(data_dir: Path) -> Iterator[bool]:
-    """The one lock of the marker and its memory. False when it was not to be had in `LOCK_WAIT_S`."""
-    try:
-        fd = os.open(data_dir / LOCK_FILE, os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o600)
-    except OSError:
-        yield False
-        return
-    try:
-        yield _flock(fd)
-    finally:
-        os.close(fd)  # and that lets it go
-
-
-def _flock(fd: int) -> bool:
-    end = time.monotonic() + LOCK_WAIT_S
-    while True:
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            return True
-        except OSError:
-            if time.monotonic() >= end:
-                return False
-        time.sleep(0.01)
-
-
-def _not_locked() -> OSError:
-    return OSError(errno.EWOULDBLOCK, f"{LOCK_FILE} is held")
 
 
 def read(data_dir: Path) -> Marker:
@@ -162,9 +131,17 @@ def write(data_dir: Path, code: str, now: dt.datetime) -> None:
     written, the memory of it included, or was written without the lock. A marker already there keeps its code and takes
     the later time; with no readable time it stays as it is."""
     to_utc_iso(now)  # a time with no zone is refused before anything is written
-    with _locked(data_dir) as held:
-        if _write(data_dir, code, now) and not held:
-            raise _not_locked()  # the holder may be about to remove what was just written
+    with locked(data_dir) as held:
+        unkept: OSError | None = None
+        try:
+            night.keep_suspended(data_dir, now)
+        except OSError as e:
+            unkept = e  # the marker comes all the same
+        written = _write(data_dir, code, now)
+        if unkept is not None:
+            raise unkept
+        if written and not held:
+            raise not_locked()  # the holder may be about to remove what was just written
 
 
 def _write(data_dir: Path, code: str, now: dt.datetime) -> bool:
@@ -191,9 +168,9 @@ def note(data_dir: Path, auto: object, *, after: bool) -> None:
     at = granted_at(auto)
     if at is None and (auto["granted"] or auto.get("granted_at") is not None):
         return
-    with _locked(data_dir) as held:
+    with locked(data_dir) as held:
         if not held:
-            raise _not_locked()
+            raise not_locked()
         _note(data_dir, at, after=after)
 
 
@@ -250,7 +227,7 @@ def clear_if_granted(data_dir: Path, auto: object) -> bool:
     only when it was removed. Never raises: a removal that fails leaves it suspended."""
     if not clearable(data_dir, auto):
         return False  # the usual poll takes no lock
-    with _locked(data_dir) as held:
+    with locked(data_dir) as held:
         if not held or not clearable(data_dir, auto):
             return False
         try:

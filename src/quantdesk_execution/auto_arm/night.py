@@ -1,7 +1,7 @@
 """The night's record: one file in the data folder that says what became of tonight's automatic arming.
 
-`auto-arm-night` holds `{ny_date, status, issued_at, figures_sha256, confirmed, codes, until, untold, ts}`. It is
-written as `judging` BEFORE anything about the arming is judged, so the night's one try is on the disk whatever happens next: a
+`auto-arm-night` holds `{ny_date, status, issued_at, figures_sha256, confirmed, codes, until, untold, suspended, ts}`. It
+is written as `judging` BEFORE anything about the arming is judged, so the night's one try is on the disk whatever happens next: a
 refusal, a crash or a restart cannot get a second one. Then:
 
     taken     the arming was accepted and is in force
@@ -15,6 +15,10 @@ A record that cannot be read is `unreadable`, and counts as in force too.
 
 `untold` true: the arming was refused or let go and the api has not answered that yet. It is told again, also by the
 next process, until it answers or `until` (the session's close) has come.
+
+`suspended` true: a stop was written while this was the night's record (`marker.write` keeps it here, from any process). It
+is never taken back: a new yes, the owner's `rm` of the marker and every later write of the same night leave it. A record
+that could not be read when it was written over counts as suspended. Every write is under the lock of `lock`.
 """
 
 from __future__ import annotations
@@ -29,6 +33,7 @@ from typing import Final
 
 from quantdesk_core.clock import to_utc_iso
 
+from quantdesk_execution.auto_arm.lock import locked, not_locked
 from quantdesk_execution.risk.latches import durable_write
 
 FILE: Final = "auto-arm-night"
@@ -55,6 +60,7 @@ class Night:
     codes: tuple[str, ...] = ()
     until: str | None = None  # the session's close, as an ISO-8601 time
     untold: bool = False
+    suspended: bool = False  # a stop came while this was the night's record, whatever ended it later
 
     @property
     def in_force(self) -> bool:
@@ -109,11 +115,32 @@ def read(data_dir: Path) -> Night:
     if not ok:
         return BAD
     untold = doc.get("untold") is True
-    return Night(str(status), day, issued, sha, doc.get("confirmed") is True, tuple(codes), until, untold)
+    suspended = doc.get("suspended", False) is not False
+    return Night(str(status), day, issued, sha, doc.get("confirmed") is True, tuple(codes), until, untold, suspended)
 
 
 def write(data_dir: Path, night: Night, now: dt.datetime) -> None:
-    """Durable. Raises OSError when it could not be written."""
+    """Durable. Raises OSError when it could not be written, or not under the lock. A stop kept with the same night's
+    record on the disk stays (`suspended`)."""
+    with locked(data_dir) as held:
+        if not held:
+            raise not_locked()
+        old = read(data_dir)
+        same = (old.ny_date, old.issued_at) == (night.ny_date, night.issued_at)
+        if old.status == UNREADABLE or (same and old.suspended):
+            night = replace(night, suspended=True)
+        _put(data_dir, night, now)
+
+
+def keep_suspended(data_dir: Path, now: dt.datetime) -> None:
+    """A stop came: keep that with the record of a night whose arming was in force. For the holder of the lock
+    (`marker.write`). Raises OSError when it could not be written."""
+    n = read(data_dir)
+    if n.status in (JUDGING, TAKEN, ENDED) and not n.suspended:
+        _put(data_dir, replace(n, suspended=True), now)
+
+
+def _put(data_dir: Path, night: Night, now: dt.datetime) -> None:
     doc = {
         "ny_date": night.ny_date,
         "status": night.status,
@@ -123,6 +150,7 @@ def write(data_dir: Path, night: Night, now: dt.datetime) -> None:
         "codes": list(night.codes),
         "until": night.until,
         "untold": night.untold,
+        "suspended": night.suspended,
         "ts": to_utc_iso(now),
     }
     durable_write(data_dir / FILE, json.dumps(doc, sort_keys=True))

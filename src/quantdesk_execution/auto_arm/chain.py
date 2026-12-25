@@ -648,7 +648,10 @@ class Chain:
         self._may_clear = not (killed or latched or blocked)
         if not take.is_auto(arming):
             if self._night.status == night.TAKEN:
-                self._end(night.ENDED, now)  # its window ended, or the owner withdrew it through the api
+                if self._noted:
+                    self._end(night.ENDED, now)  # its window ended, or the owner withdrew it through the api
+                else:  # the api never held it as taken, and serves it no more: no entry was ever possible
+                    self._let_go(UNREPORTED, now)
             return None
         if self._night.status != night.TAKEN:
             return DROP if self._night.status == night.DROPPED else None

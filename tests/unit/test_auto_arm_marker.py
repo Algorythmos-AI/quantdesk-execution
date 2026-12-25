@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 from quantdesk_core.clock import ET
 
-from quantdesk_execution.auto_arm import marker
+from quantdesk_execution.auto_arm import lock, marker
 from quantdesk_execution.risk.latches import durable_remove, durable_write
 
 T = dt.datetime(2026, 12, 1, 11, 0, tzinfo=ET)
@@ -361,7 +361,7 @@ def test_marker_a_stop_written_while_the_old_one_is_removed_is_kept(tmp_path: Pa
 
 
 def _held(tmp_path: Path) -> int:
-    fd = os.open(tmp_path / marker.LOCK_FILE, os.O_RDWR | os.O_CREAT, 0o600)
+    fd = os.open(tmp_path / lock.FILE, os.O_RDWR | os.O_CREAT, 0o600)
     fcntl.flock(fd, fcntl.LOCK_EX)
     return fd
 
@@ -374,7 +374,7 @@ def test_marker_not_locked_is_not_cleared_and_not_looked_at(tmp_path: Path) -> N
         assert marker.clear_if_granted(tmp_path, YES) is False
         with pytest.raises(OSError):
             marker.note(tmp_path, grant(T + 9 * DAY), after=True)
-        assert time.monotonic() - began < 4 * marker.LOCK_WAIT_S
+        assert time.monotonic() - began < 4 * lock.WAIT_S
     finally:
         os.close(fd)
     assert marker.read(tmp_path).ts == T
@@ -396,7 +396,7 @@ def test_marker_a_stop_that_gets_no_lock_is_written_all_the_same_and_told_as_not
 def test_marker_the_lock_is_let_go_and_its_file_says_nothing(tmp_path: Path) -> None:
     for i in range(3):
         marker.write(tmp_path, "KILL", T + i * DAY)
-    assert (tmp_path / marker.LOCK_FILE).read_bytes() == b""
+    assert (tmp_path / lock.FILE).read_bytes() == b""
     os.close(_held(tmp_path))  # free: this would wait for ever
 
 
