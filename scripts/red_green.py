@@ -13479,8 +13479,14 @@ BREAKS += [
         f"{QPW}::test_qp_a_poll_that_raises_every_time_does_not_hide_it",
         "gateway.py",
         "only a poll that came to its end is checked",
-        ("                self._poll()\n", "                self._poll()\n                self.trade_watch.check()\n"),
-        ("                self.trade_watch.check()  # QP", "                pass  # QP"),
+        (
+            "                finally:\n                    self.trade_watch.check()  # QP",
+            "                else:\n                    self.trade_watch.check()  # QP",
+        ),
+        (
+            "                    self._poll()\n",
+            "                    self._poll()\n                except ZeroDivisionError:\n                    raise\n",
+        ),
     ),
     b(
         "QP",
