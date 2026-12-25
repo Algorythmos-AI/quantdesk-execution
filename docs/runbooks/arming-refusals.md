@@ -166,8 +166,9 @@ dealt with.
   and it is no fault: no page, no `auto-arm-suspended`. The next automatic night is the one-contract test again. See
   `held` at the 16:45 job below.
 - **You set a kill and clear it while the service is down:** at its start the service finds the kill folder changed after
-  your newest yes (`granted_at` in `auto-arm-yes`) and suspends as for any kill (`KILL`). Give the yes again. With no yes
-  on file it cannot know; the api refuses such a night by the same rule.
+  your newest yes (`granted_at` in `auto-arm-yes`) and suspends as for any kill (`KILL`). Give the yes again once the
+  service runs, also when you gave one after the kill while it was down: the stop counts from the start. With no yes on
+  file it cannot know; the api refuses such a night by the same rule.
 
 ### A disarm of the service's own is told until the api answers
 

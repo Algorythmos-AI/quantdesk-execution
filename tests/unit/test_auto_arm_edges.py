@@ -392,6 +392,24 @@ def test_edge_a_kill_set_and_cleared_while_the_service_was_down_suspends_at_the_
     assert w.marker().present  # the old yes does not end it
 
 
+def test_edge_a_yes_given_while_the_service_was_down_does_not_end_the_kill_found_at_the_start(tmp_path: Path) -> None:
+    """The stop counts from the start, as one between two polls counts from its poll. A yes after it ends it."""
+    w = _yes_read(tmp_path)
+    w.later(5)
+    w.touch()
+    w.later(5)
+    w.auto = {**w.auto, "granted": True, "granted_at": w.t.isoformat()}
+    w.later(5)
+    w.start()
+    w.chain.step(None)
+    assert w.marker().code == "KILL"
+    w.later(5)
+    w.auto = {**w.auto, "granted_at": w.t.isoformat()}
+    w.later(60)  # past the wait between two looks at the marker
+    w.chain.step(None)
+    assert not w.marker().present
+
+
 def test_edge_a_kill_folder_that_changed_before_the_yes_or_with_it_says_nothing_at_a_start(tmp_path: Path) -> None:
     w = _yes_read(tmp_path)
     given = marker.known(w.data).granted_at
