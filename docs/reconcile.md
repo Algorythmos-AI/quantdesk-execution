@@ -23,6 +23,12 @@ a row does, whatever else the second one holds). Seen once, it is listed as `<CO
 already not clean, so entries are refused from the first sighting. A poll whose broker read failed reconciles nothing
 and keeps what the last view held.
 
+A finding that moves from symbol to symbol is bounded (R1, `R1_VIEWS_IN_A_ROW` = 5): when five reconciled views in a
+row each held a position finding, on any symbol, confirmed or not, the findings of the fifth view are confirmed, paged
+and disarm exactly as the same symbol at two views does. It is then not a read that lags, and it is not left with
+entries off and nobody paged. A view with no position finding starts the count again; a poll whose read failed neither
+counts nor starts it again.
+
 An order with one of our client ids seen in the open-orders list is applied to its leg: a fill after ABSENT is
 booked once and the trade is protected (C1). Missing protection is not a reconcile finding: every poll's `protect()`
 re-rests a missing stop (#716) and pages `PROTECT_MISSING`. A stop whose cancel a stop move asked is marked on the

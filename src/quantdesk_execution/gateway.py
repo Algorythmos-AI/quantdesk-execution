@@ -122,6 +122,10 @@ CLEAR_POLLS: Final = 3
 REPAGE_QUIET_S: Final = 1800.0
 REPAGE_AFTER_S: Final = {"LEASE_LOST": 30.0, "BROKER_RATE_LIMITED": 60.0}
 POSITION_FINDINGS = frozenset({"UNKNOWN_POSITION", "POSITION_SHORTFALL", "SHORT_POSITION"})
+# R1: this many reconciled views in a row, each with a position finding on any symbol, confirm the findings of the
+# last of them. A finding that moves between symbols is never "the same symbol at two views", and is not left
+# unconfirmed (entries off, nobody paged) for longer than this
+R1_VIEWS_IN_A_ROW: Final = 5
 # W2: a lost priority-5 page, kept on the data volume with its New York date, so a restart does not clear it
 PAGE_LOST_FILE: Final = "page-lost.json"
 PAGER_CODES: Final = ("PAGE_LOST", "PAGER_UNAVAILABLE")
@@ -384,6 +388,7 @@ class Gateway:
         self._journal_disarms: dict[str, str] = {}  # and the disarms journalled after it: a restart keeps them
         self._lease_journalled: tuple[str, int] | None = None  # the (holder, token) this process last journalled
         self._position_findings: set[tuple[str, str]] = set()  # R1: (code, symbol) the last reconciled view held
+        self._finding_views = 0  # R1: the reconciled views in a row, this one included, that held a position finding
         self._excess_prev: set[str] = set()
         self._firing: set[str] = set()
         self._firing_now: set[str] = set()
@@ -1400,7 +1405,12 @@ class Gateway:
         consecutive ones: what the last view held replaces what was kept, it is never added to it, so A, then B,
         then A confirms nothing. A poll with no view runs no reconcile and keeps what the last view held, as before.
         Nothing is loosened for one sighting: it is still listed (`<CODE>_UNCONFIRMED`) and the view is still not
-        clean, so entries are refused at once."""
+        clean, so entries are refused at once.
+
+        R1, the bound: a finding that moves from symbol to symbol is never the same symbol twice. When
+        R1_VIEWS_IN_A_ROW views in a row each held a position finding (any symbol, confirmed or not), every finding
+        of the last of them is confirmed, exactly as above: the same codes, page and disarm. A view with no position
+        finding starts the count again; a poll with no view does not come here, so it neither counts nor resets."""
         self._deliveries()
         self._reconciled = True
         rep = reconcile(
@@ -1416,6 +1426,9 @@ class Gateway:
         # shows it for the first time never hides the first
         confirmed = {c for c, _ in rep.position_findings & self._position_findings}
         self._position_findings = set(rep.position_findings)
+        self._finding_views = self._finding_views + 1 if found else 0
+        if self._finding_views >= R1_VIEWS_IN_A_ROW:
+            confirmed = found  # too many views in a row to be a read that lags: confirmed whatever the symbols
         codes = [c for c in rep.codes if c not in POSITION_FINDINGS or c in confirmed]
         pending = sorted(found - confirmed)
         self.reconcile_codes = codes + [f"{c}_UNCONFIRMED"[:32] for c in pending]
