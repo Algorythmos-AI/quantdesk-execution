@@ -1835,3 +1835,46 @@ Some run the real adapter over a mock transport.
 - `test_ff9_the_evening_is_still_the_arming_s_day_when_the_utc_day_is_over`
 - `test_ff9_an_arming_held_but_disarmed_is_still_the_one_judged`
 - `test_ff9_a_trade_of_ours_is_judged_when_the_view_does_not_show_its_lots`
+
+## FX-1 and FX-2: what the entry's own stop did, over a restart (unit/test_own_stop_after_restart.py)
+
+The stop the broker makes with a stock entry has no leg in the outbox. After a start, what it filled is booked before
+anything of its trade is sized or sent, and it never takes the place of a later stop that is out. The sweep ends the
+process at every write and every call to the broker.
+
+- `test_fx2_a_raised_stop_stays_the_trade_s_when_the_file_is_still_at_entering`
+- `test_fx2_the_entry_s_own_stop_is_the_trade_s_when_nothing_took_its_place`
+- `test_fx2_the_entry_s_own_stop_that_ended_is_not_taken_after_a_sell_and_the_lots_get_a_new_one`
+- `test_fx2_a_part_filled_entry_keeps_the_stop_that_rests_for_it`
+- `test_fx1_lots_the_entry_s_own_stop_sold_are_not_sold_again_after_a_restart`
+- `test_fx1_an_exit_asked_before_the_first_poll_sells_what_is_left`
+- `test_fx1_while_the_broker_does_not_answer_for_it_the_trade_is_held_and_its_stop_stays`
+- `test_fx1_it_is_booked_by_value_and_once`
+- `test_fx1_a_healthy_restart_asks_for_it_only_when_a_later_stop_took_its_place`
+- `test_fx1_a_healthy_restart_around_a_partial_fill_pages_no_missing_stop`
+- `test_fx1_a_healthy_restart_books_the_fills_of_the_stop_it_follows_as_before`
+- `test_fx1_an_option_trade_has_no_such_stop_and_nothing_is_asked`
+- `test_fx_a_process_that_ends_at_any_step_sells_no_lot_twice_and_leaves_none_behind`
+
+## FX-3 and FX-4: an order shown late, and an order list that cannot be read (unit/test_orders_shown_late.py)
+
+A sell or a stop the open orders show after the start is given back to its trade at any poll. A list that cannot be
+read holds a trade no longer than the evidence of `settle_lost` needs.
+
+- `test_fx3_a_sell_the_open_orders_show_later_is_the_trade_s_and_no_lot_is_sold_twice`
+- `test_fx3_with_no_other_lots_the_sell_shown_later_is_followed_and_the_stop_goes_back`
+- `test_fx3_a_sell_that_fills_while_its_cancel_is_out_takes_the_stop_with_it`
+- `test_fx3_a_sell_whose_id_the_next_exit_was_refused_for_is_found_all_the_same`
+- `test_fx3_an_older_stop_shown_later_never_takes_the_place_of_the_one_that_rests`
+- `test_fx3_an_order_of_this_process_whose_answer_is_still_out_is_never_adopted`
+- `test_fx3_a_send_that_timed_out_is_settled_by_its_own_leg_and_not_adopted`
+- `test_fx3_an_order_shown_while_another_process_has_the_lease_is_not_taken`
+- `test_fx3_an_order_shown_that_is_not_the_trade_s_by_id_contract_and_side_is_not_adopted`
+- `test_fx3_an_order_that_cannot_be_given_back_does_not_stop_the_poll`
+- `test_fx4_the_stop_rests_again_once_the_window_has_passed_and_two_views_show_the_lots_free`
+- `test_fx4_an_option_s_lots_are_not_left_without_a_stop_either`
+- `test_fx4_a_sell_the_views_show_by_the_lots_it_holds_keeps_the_trade_held_and_is_paged_once`
+- `test_fx4_a_view_that_fails_between_two_that_agree_starts_the_count_again`
+- `test_fx4_a_trade_whose_stop_rests_is_neither_released_nor_paged_as_bare`
+- `test_fx4_the_list_is_still_asked_for_and_what_it_shows_later_is_booked`
+- `test_fx4_the_views_never_stand_in_for_what_the_entry_s_own_stop_filled`

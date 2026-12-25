@@ -133,23 +133,44 @@ not show, and every send of this one is refused by the lease.
   journalled leg is, and what it filled is booked at once, before anything is sized by the trade's lots. The trade
   notes `ORDER_FOUND_AT_BROKER`. A sell is then followed to its end; a stop is the trade's stop, which an exit or
   kill 3 can cancel; the lots a partial exit left can be sold.
+- **What the entry's own stop filled (FX-1).** The stop the broker makes with a stock entry (its OTO leg) is no order of
+  ours: it is in neither the journal nor the list above. After the list, `find_lost` books what that stop filled, by
+  value and once, for every stock trade the process started with, whatever stop the trade has now. While it is still the
+  trade's stop this costs no read (the open orders show it); otherwise the entry is read once, with its legs. While the
+  broker does not answer for it, that trade is held as for an unread list. An option entry has no such stop.
+- **Which stop is the trade's (FX-2).** A stop of ours that is tied to the trade and has not ended stays the trade's
+  stop. The entry's own one is taken only when none is, and only while it can still fill, with one exception: a trade
+  that never sent any other order keeps its own stop when that has ended, so that its fill closes the trade, and a stop
+  that is gone is paged `PROTECT_MISSING`, as in a process that did not restart.
 - **While the list cannot be read** nothing is known, and a failed read is never "nothing there". For the trades the
   process started with, no exit and no flatten is sent, no stop is sent, moved or cancelled, and a sell we know of is
   not cancelled (kill 2, the excess-sell rule). `ORDER_LIST_UNREADABLE` is paged as a condition, and the list is
   asked for again at every poll. What the orders that are out fill is booked meanwhile. A trade opened since the start
   is not held. A raise asked meanwhile is remembered (`STOP_MOVE_DEFERRED`). Lots that had no stop when the process
-  started have none until the lease is this process's and the list is read: a sell of them may be working, and a stop
-  beside it could sell them twice. The longest wait measured at a restart under a new lease holder was 118 s (59 polls
-  of 2 s: the lease of the process before runs two minutes); a list that cannot be read adds to it for as long as that
-  lasts, paged.
-- **A named limit: a sell the broker's list does not show yet when it is read.** The list is read once, so this
-  process does not learn of that sell. Its lots are committed to it at the broker, so every stop and every sell we send
-  for them is refused there (`403`, not enough free quantity), or not sent because none is free: nothing is sold twice.
-  After three refused stops protection is given up. The trade is not closed by this process while that sell works, and
-  its lots have no stop. The owner is paged (`PROTECT_MISSING`, `PROTECT_FAILED_CLOSING`, and `POSITION_SHORTFALL` once
-  the sell has filled, in part or whole, because the trade still shows those lots) and entries are disarmed. The next
-  start reads the list again: it takes the sell up, books what it filled, and closes what is left.
+  started have none meanwhile: a sell of them may be working, and a stop beside it could sell them twice.
+- **How long that lasts at most (FX-4).** The hold for the list ends for a trade on the evidence `settle_lost` asks for:
+  120 s after the list was first asked for with the lease held (and three failed reads), two fresh views in a row that
+  show every lot still held and free, and no sell working on it. The trade notes `ORDER_LIST_UNREAD_SETTLED`, its stop
+  rests again and it can be sold. The list is asked for on, and what it shows once it is read is booked. Without that
+  evidence the trade stays held, and `NO_STOP_ORDER_UNKNOWN` is paged once for a trade with no stop resting. The hold
+  for the entry's own stop (FX-1) never ends this way: other lots of the contract would hide what it sold. The longest
+  time without a stop measured, with a list that never answers, is 242 s: up to two minutes until the lease of the
+  process before has run out, then the 120 s. With a list that can be read it is the first part alone (118 s measured).
+- **An order the list did not show yet (FX-3).** At every poll a sell or a stop in the open orders that is a trade's own
+  by the same three marks, and that the outbox lacks, is given back in the same way (`OMS.adopt_shown`; the lease is
+  needed). When a stop has been rested for the same lots meanwhile, that stop stays, and the order found late is
+  cancelled, confirmed and booked; when its fills closed the trade, the stop goes. An order of this process whose answer
+  is still out is never taken: its leg is in the outbox before it is sent.
+- **A named limit: a sell the broker never shows, or not before the next one is sent.** Where the broker holds the lots of
+  a working order back and the account holds no other lots of the contract, every stop and every sell we send for those
+  lots is refused (`403`) or not sent because none is free: nothing is sold twice, protection is given up after three
+  refused stops, and the owner is paged (`PROTECT_MISSING`, `PROTECT_FAILED_CLOSING`, `POSITION_SHORTFALL`). **On an
+  account with other free lots of the same contract, or at a broker that does not hold lots back, such a sell CAN be sent
+  twice**: until it is shown, a stop, an exit or a flatten for the same lots is taken beside it, and both can fill. Once
+  the open orders show it, FX-3 ends that; one that fills without ever having been shown is found by the next start's
+  read of the list. The same holds once FX-4 has ended a hold: among other free lots of the contract two views cannot
+  show that a lost sell had already filled, so until the list is read the trade's lots can be sold a second time.
 - **Not covered.** A delivery whose trade file was never written.
 
 Tests: `unit/test_exits_under_faults.py`, `unit/test_exit_saves_unwritten.py`, `unit/test_orders_given_back.py`,
-`unit/test_stop_level_after_restart.py`.
+`unit/test_stop_level_after_restart.py`, `unit/test_own_stop_after_restart.py`, `unit/test_orders_shown_late.py`.

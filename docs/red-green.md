@@ -1516,7 +1516,7 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | F4 | `test_f4_a_restart_after_a_disk_that_took_neither_the_file_nor_the_journal_sends_no_second_sell` | the broker's order list is never read at a start (`oms/manager.py`) | yes | yes |
 | FF-1 | `test_ff1_a_sell_the_disk_never_took_that_filled_is_not_sold_again_from_other_lots` | the broker's order list is never read at a start (`oms/manager.py`) | yes | yes |
 | FF-1 | `test_ff1_an_unfilled_sell_the_disk_never_took_is_followed_to_its_end_and_the_stop_rests_again` | the broker's order list is never read at a start (`oms/manager.py`) | yes | yes |
-| FF-1 | `test_ff1_a_stop_that_went_back_while_the_disk_was_full_is_the_trade_s_one_stop` | the broker's order list is never read at a start (`oms/manager.py`) | yes | yes |
+| FF-1 | `test_ff1_a_stop_that_went_back_while_the_disk_was_full_is_the_trade_s_one_stop` | neither the broker's order list nor its open orders are looked at (`oms/manager.py`) | yes | yes |
 | FF-1 | `test_ff1_after_a_partial_exit_the_disk_never_took_kill_3_sells_the_rest_and_no_more` | the broker's order list is never read at a start (`oms/manager.py`) | yes | yes |
 | FF-1 | `test_ff1_an_option_s_lost_sell_is_found_the_same_way` | the broker's order list is never read at a start (`oms/manager.py`) | yes | yes |
 | FF-6 | `test_ff6_lots_whose_stop_went_back_while_the_disk_was_full_can_still_be_sold_once` | the broker's order list is never read at a start (`oms/manager.py`) | yes | yes |
@@ -1524,7 +1524,7 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | FF-1 | `test_ff1_the_time_an_adopted_sell_has_worked_runs_from_when_the_broker_took_it` | a sell found at the broker counts as sent now (`outbox/store.py`) | yes | yes |
 | FF-1 | `test_ff1_an_exit_asked_before_the_first_poll_finds_the_sell_first` | what a found sell filled is not booked before the next sell is sized (`oms/manager.py`) | yes | yes |
 | FF-1 | `test_ff1_what_an_adopted_sell_filled_in_part_is_booked_and_only_the_rest_is_sold` | the broker's order list is never read at a start (`oms/manager.py`) | yes | yes |
-| FF-1 | `test_ff1_a_stop_sent_on_an_earlier_day_is_found_too` | only today's orders are read (`oms/manager.py`) | yes | yes |
+| FF-1 | `test_ff1_a_stop_sent_on_an_earlier_day_is_found_too` | only today's orders are read, and the open orders are not looked at (`oms/manager.py`) | yes | yes |
 | FF-1 | `test_ff1_the_next_sell_never_takes_an_id_the_broker_has` | the next leg's number is a count of the legs known (`outbox/store.py`) | yes | yes |
 | FF-1 | `test_ff1_an_order_that_is_not_the_trade_s_own_by_id_contract_and_side_is_never_booked[contract]` | an order for another contract is taken for the trade's (`outbox/adopt.py`) | yes | yes |
 | FF-1 | `test_ff1_an_order_that_is_not_the_trade_s_own_by_id_contract_and_side_is_never_booked[side]` | a buy is taken for the trade's sell (`outbox/adopt.py`) | yes | yes |
@@ -1575,3 +1575,37 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | FF-9 | `test_ff9_the_evening_is_still_the_arming_s_day_when_the_utc_day_is_over` | today is the UTC day (`gateway.py`) | yes | yes |
 | FF-9 | `test_ff9_an_arming_held_but_disarmed_is_still_the_one_judged` | a disarmed arming counts as none held (`gateway.py`) | yes | yes |
 | FF-9 | `test_ff9_a_trade_of_ours_is_judged_when_the_view_does_not_show_its_lots` | only the broker's positions say that something is held (`gateway.py`) | yes | yes |
+| FX-1 | `test_fx1_lots_the_entry_s_own_stop_sold_are_not_sold_again_after_a_restart` | what the entry's own stop filled is never asked for after a start (`oms/manager.py`) | yes | yes |
+| FX-1 | `test_fx1_an_exit_asked_before_the_first_poll_sells_what_is_left` | what the entry's own stop filled is never asked for after a start (`oms/manager.py`) | yes | yes |
+| FX-1 | `test_fx1_while_the_broker_does_not_answer_for_it_the_trade_is_held_and_its_stop_stays` | a trade whose entry's own stop is not answered for is not held (`oms/manager.py`) | yes | yes |
+| FX-1 | `test_fx1_it_is_booked_by_value_and_once` | what the entry's own stop filled is never asked for after a start (`oms/manager.py`) | yes | yes |
+| FX-1 | `test_fx1_a_healthy_restart_asks_for_it_only_when_a_later_stop_took_its_place` | the entry is read also while its own stop is followed (`oms/manager.py`) | yes | yes |
+| FX-1 | `test_fx1_a_healthy_restart_around_a_partial_fill_pages_no_missing_stop` | the entry's own stop is made the trade's stop after it ended (`oms/manager.py`) | yes | yes |
+| FX-1 | `test_fx1_a_healthy_restart_books_the_fills_of_the_stop_it_follows_as_before` | the fills of the stop that is followed are noted as found (`oms/manager.py`) | yes | yes |
+| FX-1 | `test_fx1_an_option_trade_has_no_such_stop_and_nothing_is_asked` | an option trade is asked for a stop its entry never had (`oms/manager.py`) | yes | yes |
+| FX-1 | `test_fx_a_process_that_ends_at_any_step_sells_no_lot_twice_and_leaves_none_behind` | what the entry's own stop filled is never asked for after a start (`oms/manager.py`) | yes | yes |
+| FX-2 | `test_fx_a_process_that_ends_at_any_step_sells_no_lot_twice_and_leaves_none_behind` | the entry's own stop is put over a later one (`oms/manager.py`) | yes | yes |
+| FX-2 | `test_fx2_a_raised_stop_stays_the_trade_s_when_the_file_is_still_at_entering` | the entry's own stop is put over a later one (`oms/manager.py`) | yes | yes |
+| FX-2 | `test_fx2_the_entry_s_own_stop_is_the_trade_s_when_nothing_took_its_place` | the entry's own stop is never the trade's (`oms/manager.py`) | yes | yes |
+| FX-2 | `test_fx2_the_entry_s_own_stop_that_ended_is_not_taken_after_a_sell_and_the_lots_get_a_new_one` | the entry's own stop is taken after a sell also when it has ended (`oms/manager.py`) | yes | yes |
+| FX-2 | `test_fx2_a_part_filled_entry_keeps_the_stop_that_rests_for_it` | a partial entry forgets the stop that rests for it (`oms/manager.py`) | yes | yes |
+| FX-3 | `test_fx3_a_sell_the_open_orders_show_later_is_the_trade_s_and_no_lot_is_sold_twice` | an order the open orders show later is left to nobody (`gateway.py`) | yes | yes |
+| FX-3 | `test_fx3_with_no_other_lots_the_sell_shown_later_is_followed_and_the_stop_goes_back` | an order the open orders show later is left to nobody (`gateway.py`) | yes | yes |
+| FX-3 | `test_fx3_a_sell_that_fills_while_its_cancel_is_out_takes_the_stop_with_it` | the stop beside a sell that closed the trade stays (`oms/manager.py`) | yes | yes |
+| FX-3 | `test_fx3_a_sell_whose_id_the_next_exit_was_refused_for_is_found_all_the_same` | an id the broker refused as taken counts as known (`oms/manager.py`) | yes | yes |
+| FX-3 | `test_fx3_an_older_stop_shown_later_never_takes_the_place_of_the_one_that_rests` | an older stop given back is put over the one that rests (`oms/manager.py`) | yes | yes |
+| FX-3 | `test_fx3_an_order_of_this_process_whose_answer_is_still_out_is_never_adopted` | an order whose answer is still out is adopted (`oms/manager.py`) | yes | yes |
+| FX-3 | `test_fx3_a_send_that_timed_out_is_settled_by_its_own_leg_and_not_adopted` | an order the outbox has is given back over its own leg (`oms/manager.py`) | yes | yes |
+| FX-3 | `test_fx3_an_order_shown_while_another_process_has_the_lease_is_not_taken` | an order is taken without the lease (`oms/manager.py`) | yes | yes |
+| FX-3 | `test_fx3_an_order_shown_that_is_not_the_trade_s_by_id_contract_and_side_is_not_adopted[contract]` | an order of another contract is the trade's (`outbox/adopt.py`) | yes | yes |
+| FX-3 | `test_fx3_an_order_shown_that_is_not_the_trade_s_by_id_contract_and_side_is_not_adopted[side]` | an order of another side is the trade's (`outbox/adopt.py`) | yes | yes |
+| FX-3 | `test_fx3_an_order_that_cannot_be_given_back_does_not_stop_the_poll` | an order that cannot be given back stops the poll (`gateway.py`) | yes | yes |
+| FX-4 | `test_fx4_the_stop_rests_again_once_the_window_has_passed_and_two_views_show_the_lots_free` | an unread list holds a trade for good (`oms/manager.py`) | yes | yes |
+| FX-4 | `test_fx4_an_option_s_lots_are_not_left_without_a_stop_either` | an unread list holds a trade for good (`oms/manager.py`) | yes | yes |
+| FX-4 | `test_fx4_the_stop_rests_again_once_the_window_has_passed_and_two_views_show_the_lots_free` | an unread list ends its hold before the window has passed (`oms/manager.py`) | yes | yes |
+| FX-4 | `test_fx4_a_sell_the_views_show_by_the_lots_it_holds_keeps_the_trade_held_and_is_paged_once` | lots a hidden sell holds count as free (`oms/manager.py`) | yes | yes |
+| FX-4 | `test_fx4_a_sell_the_views_show_by_the_lots_it_holds_keeps_the_trade_held_and_is_paged_once` | a bare trade held for the list is not paged (`oms/manager.py`) | yes | yes |
+| FX-4 | `test_fx4_a_view_that_fails_between_two_that_agree_starts_the_count_again` | one view that shows the lots free is enough (`oms/manager.py`) | yes | yes |
+| FX-4 | `test_fx4_a_trade_whose_stop_rests_is_neither_released_nor_paged_as_bare` | a trade whose stop rests is paged as bare (`oms/manager.py`) | yes | yes |
+| FX-4 | `test_fx4_the_list_is_still_asked_for_and_what_it_shows_later_is_booked` | the list is not asked for any more once the hold ended (`oms/manager.py`) | yes | yes |
+| FX-4 | `test_fx4_the_views_never_stand_in_for_what_the_entry_s_own_stop_filled` | a trade held for its entry's own stop is never paged as bare (`oms/manager.py`) | yes | yes |
