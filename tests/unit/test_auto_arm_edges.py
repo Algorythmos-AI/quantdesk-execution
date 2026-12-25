@@ -6,8 +6,8 @@ import datetime as dt
 import json
 import os
 import runpy
-import stat
 import sys
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +17,7 @@ from doubles.rig import Rig
 from quantdesk_execution import auto_arm
 from quantdesk_execution.auto_arm import clean, confirm, first_night, marker, night, requester, take
 from quantdesk_execution.risk.latches import durable_remove, durable_write
+from quantdesk_execution.types import AssetClass
 from unit.auto_arm_world import AUTO_ENV, ENGINES, OTHER_ENV, SHA, T, World
 from unit.test_auto_arm_flat_view import Desk
 
@@ -287,17 +288,15 @@ def test_edge_a_file_that_is_no_trade_file_is_no_entry(tmp_path: Path) -> None:
     assert first_night.entries_today(w.trades, TODAY, ENGINES) == 0
 
 
-def test_edge_flat_view_a_second_failure_is_logged_again(tmp_path: Path) -> None:
+def test_edge_flat_view_a_second_failure_is_logged_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     d = Desk(tmp_path)
     d.poll()
     for n in (1, 2):
-        d.data.chmod(stat.S_IRUSR | stat.S_IXUSR)
-        try:
+        with monkeypatch.context() as m:
+            m.setattr(os, "fsync", _full)
             d.w._written = None
             d.w.write()
             d.w.write()
-        finally:
-            d.data.chmod(0o755)
         assert [e for e, _ in d.events].count("flat_view_unwritten") == n
         d.w.write()
 
@@ -351,3 +350,21 @@ def test_edge_an_arming_refused_like_the_restored_one_of_the_same_day_is_not_pag
     r.arm_record = r.arm_doc(issued_at=r.clock().isoformat())
     r.gw.poll()
     assert r.gw.arm_refused == ["LATCHED"] and r.pages.count("ARM_REFUSED") == told
+
+
+def test_edge_a_restore_that_waited_unpaged_never_hides_the_refusal_of_the_next_arming(tmp_path: Path) -> None:
+    """The restore waits for the first reconcile and is not paged; an arming refused after it, alike, is, once."""
+    r = Rig(tmp_path)
+    r.arm()
+    r.b.pos["ZZZ"] = [5, Decimal(1), AssetClass.STOCK]  # a position no trade of the gateway explains
+    r.restart()
+    r.beat()
+    r.gw.poll()
+    assert r.gw.arm_refused == ["RECONCILE_UNCLEAN"] and "ARM_REFUSED" not in r.pages
+    r.clock.t += dt.timedelta(seconds=2)
+    r.arm_record = r.arm_doc(issued_at=r.clock().isoformat())
+    for _ in range(3):
+        r.beat()
+        r.gw.poll()
+        assert r.gw.arm_refused == ["RECONCILE_UNCLEAN"] and r.pages.count("ARM_REFUSED") == 1
+        r.clock.t += dt.timedelta(seconds=2)

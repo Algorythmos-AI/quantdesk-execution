@@ -1043,9 +1043,9 @@ class Gateway:
             return
         codes = judged if judged is not None else self.pre_arm_codes(rec, account)
         if codes:
-            if (codes, issued) != (self.arm_refused, self._refused_of):
+            if (codes, issued) != (self.arm_refused, self._refused_of) or self._arm_unpaged:
                 self.page("ARM_REFUSED")  # asked again at every poll: once, and again for another night's arming
-            self.arm_refused, self._refused_of = codes, issued
+            self.arm_refused, self._refused_of, self._arm_unpaged = codes, issued, False
             self.auto.settle(codes)
             return
         try:

@@ -14263,7 +14263,7 @@ BREAKS += [
         f"{AO}::test_hole_h_the_same_refusal_on_a_second_night_is_paged_again",
         "gateway.py",
         "the same refusal on a second night is silent",
-        ("if (codes, issued) != (self.arm_refused, self._refused_of):", "if codes != self.arm_refused:"),
+        ("(codes, issued) != (self.arm_refused, self._refused_of) or", "codes != self.arm_refused or"),
     ),
     b(
         "AUTOARM",
@@ -14277,10 +14277,17 @@ BREAKS += [
     ),
     b(
         "AUTOARM",
+        f"{AED}::test_edge_a_restore_that_waited_unpaged_never_hides_the_refusal_of_the_next_arming",
+        "gateway.py",
+        "a restore that waited unpaged hides the refusal of the next arming",
+        (" != (self.arm_refused, self._refused_of) or self._arm_unpaged:", " != (self.arm_refused, self._refused_of):"),
+    ),
+    b(
+        "AUTOARM",
         f"{AO}::test_hole_h_the_owners_arming_refused_at_every_poll_is_paged_once",
         "gateway.py",
         "a refusal is paged at every poll",
-        ("if (codes, issued) != (self.arm_refused, self._refused_of):", "if True:"),
+        ("if (codes, issued) != (self.arm_refused, self._refused_of) or self._arm_unpaged:", "if True:"),
     ),
     b(
         "AUTOARM",
