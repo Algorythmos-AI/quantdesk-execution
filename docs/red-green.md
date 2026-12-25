@@ -1464,3 +1464,55 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | T3x | `test_t3x_after_a_read_that_failed_the_mark_is_still_the_last_read_one_with_that_reads_time` | the time of a read that failed is kept for the mark (`gateway.py`) | yes | yes |
 | T3x | `test_t3x_a_positions_row_with_no_usable_current_price_is_read_as_no_price[row0]` | a positions row without a current price is read as zero (`broker/alpaca.py`) | yes | yes |
 | T3x | `test_t3x_a_current_price_that_is_not_a_number_is_read_as_no_price[NaN]` | a price that is not finite is read as a price (`broker/alpaca.py`) | yes | yes |
+| DB-0 | `test_db0_a_call_on_an_open_connection_to_a_frozen_server_comes_back_inside_the_limit` | the caller waits for the answer without a limit (`lease/bounded.py`) | yes | yes |
+| DB-0 | `test_db0_with_the_store_frozen_kill_3_sells` | the gateway's lease store has no limit (`runtime.py`) | yes | yes |
+| DB-0 | `test_db0_the_gateway_is_built_on_a_store_with_the_limit` | build uses the bare Postgres store (`runtime.py`) | yes | yes |
+| DB-0 | `test_db0_with_the_store_frozen_kill_3_sells` | each call of a poll waits on its own (`gateway.py`) | yes | yes |
+| DB-0 | `test_db0_after_one_failure_in_a_turn_the_store_is_not_asked_again_until_the_next_turn` | a store that failed is asked again in the same turn (`lease/bounded.py`) | yes | yes |
+| DB-0 | `test_db0_the_limit_is_for_the_whole_turn_not_for_each_call` | every call of a turn has the whole limit (`lease/bounded.py`) | yes | yes |
+| DB-0 | `test_db0_a_turn_inside_a_turn_does_not_start_the_limit_again` | a turn inside a turn starts over (`lease/bounded.py`) | yes | yes |
+| DB-0 | `test_db0_a_call_given_up_closes_its_connection_and_the_next_one_makes_a_new_one` | a call given up is left to run on its connection (`lease/bounded.py`) | yes | yes |
+| DB-0 | `test_db0_an_answer_that_comes_after_the_call_was_given_up_is_not_used_and_its_connection_is_closed` | the connection of a call given up is kept (`lease/bounded.py`) | yes | yes |
+| DB-0 | `test_db0_an_hour_of_polls_against_a_frozen_server_leaves_one_thread_and_no_connection[connect]` | a new thread for a call while the old one is stuck (`lease/bounded.py`) | yes | yes |
+| DB-0 | `test_db0_a_connect_that_timed_out_leaves_no_socket_for_the_garbage_collector` | a failed connect keeps its socket until a garbage collection (`lease/lease.py`) | yes | yes |
+| DB-1 | `test_db1_a_lock_our_own_old_session_still_holds_is_a_store_that_cannot_be_reached_not_a_refusal` | a lock our own old session holds ends the lease (`lease/lease.py`) | yes | yes |
+| DB-1 | `test_db1_any_other_row_is_a_refusal_at_once[our name, higher token]` | a row in our name under another token is taken for ours (`lease/lease.py`) | yes | yes |
+| DB-1 | `test_db1_any_other_row_is_a_refusal_at_once[another holder]` | a lock another gateway holds is taken for our own old session's (`lease/lease.py`) | yes | yes |
+| DB-1 | `test_db1_any_other_row_is_a_refusal_at_once[ours but expired]` | an expired row is taken for a lease still running (`lease/lease.py`) | yes | yes |
+| DB-1 | `test_db1_every_connection_asks_the_server_to_end_it_soon_after_its_link_dies` | a session whose link died keeps the lock for the server's default two hours (`lease/lease.py`) | yes | yes |
+| DB-2 | `test_db2_a_trade_is_closed_from_45_s_after_the_last_good_renewal_began` | an outage closes no trade (`risk/database_lost.py`) | yes | yes |
+| DB-2 | `test_db2_the_database_back_a_second_either_side_of_the_start[44.0]` | a trade is closed a second before 45 s (`risk/database_lost.py`) | yes | yes |
+| DB-2 | `test_db2_two_failed_renewals_are_not_enough_however_long_ago_the_last_good_one` | two failed renewals are enough (`risk/database_lost.py`) | yes | yes |
+| DB-2 | `test_db2_a_renewal_that_another_holder_took_starts_no_close` | a refusal counts as a store that cannot be reached (`lease/lease.py`) | yes | yes |
+| DB-2 | `test_db2_a_database_up_and_down_every_few_seconds_closes_nothing_and_latches_nothing` | a good renewal does not end the outage (`lease/lease.py`) | yes | yes |
+| DB-2 | `test_db2_a_good_renewal_after_the_start_with_the_stop_not_touched_yet_closes_nothing` | an outage that is over still closes the trade (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_kill_3_and_the_engines_exit_in_the_same_seconds_obey_the_cut_off` | the last guard and the cut-off are gone: an exit goes at any time of the outage (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_an_unsold_trade_is_back_under_its_stop_with_20_s_to_spare` | a working sell is not taken back at the cut-off (`oms/manager.py`) | yes | yes |
+| DB-3 | `test_db3_a_broker_that_turns_slow_during_the_close_ends_with_the_stop_or_with_a_page` | the cut-off is 70 s however slow the broker is (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_two_trades_leave_room_to_put_back_both` | the time to put back is counted for one trade only (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_a_stop_whose_cancel_lands_late_is_put_back_and_nothing_is_sold[1.6]` | a sell goes out although the stop's cancel took it past the cut-off (`oms/manager.py`) | yes | yes |
+| DB-3 | `test_db3_a_sell_whose_cancel_is_never_confirmed_has_no_stop_beside_it_and_is_paged` | a trade left without a stop is not paged (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_a_partial_exit_is_not_started_once_the_whole_trade_is_being_closed` | a part is sold while the whole trade is being closed (`oms/manager.py`) | yes | yes |
+| DB-3 | `test_db3_a_healthy_database_changes_nothing_for_a_slow_broker` | a slow broker alone holds the exits back (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_an_exit_held_by_the_cut_off_is_carried_out_once_when_the_database_is_back[False-False-exit]` | an exit held by the cut-off is forgotten (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_an_exit_held_by_the_cut_off_is_carried_out_once_when_the_database_is_back[True-True-flatten]` | the answer to an exit held by the cut-off does not say why (`gateway.py`) | yes | yes |
+| DB-4 | `test_db4_without_a_fresh_quote_the_stop_is_left_alone` | the stop is cancelled with no price for the sell in hand (`oms/manager.py`) | yes | yes |
+| DB-4 | `test_db4_an_old_unknown_halt_never_sells_on_the_brokers_mark_without_a_quote` | any quote prices the sell (`risk/database_lost.py`) | yes | yes |
+| DB-5 | `test_db5_an_outage_of_45_s_latches_until_the_owner_clears_it_and_no_entry_is_taken` | the outage is not latched (`risk/database_lost.py`) | yes | yes |
+| DB-5 | `test_db5_with_no_trade_open_an_armed_gateway_latches_too_and_a_shorter_outage_does_not` | with no trade open nothing is latched (`risk/database_lost.py`) | yes | yes |
+| DB-5 | `test_db5_neither_armed_nor_holding_nothing_is_latched` | a gateway that is off is latched by an outage (`risk/database_lost.py`) | yes | yes |
+| DB-5 | `test_db5_a_latch_removed_during_the_outage_is_back_at_the_next_poll` | the latch is written once an outage (`risk/database_lost.py`) | yes | yes |
+| DB-5 | `test_db5_a_full_disk_at_the_same_time_leaves_a_stop_and_no_arming` | an arming is taken while the latch is owed to a full disk (`gateway.py`) | yes | yes |
+| DB-6 | `test_db6_the_close_carries_its_own_reason_and_no_other_page_speaks_for_it` | the close goes under another reason (`risk/database_lost.py`) | yes | yes |
+| DB-6 | `test_db6_an_unsold_trade_is_paged_once_and_never_as_a_failed_flatten` | the stop that was kept is not paged (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_an_engine_that_raises_its_stop_too_late_to_undo_it_leaves_the_old_one_resting[72.0]` | a stop is cancelled for a raise after the cut-off (`oms/sender.py`) | yes | yes |
+| DB-3 | `test_db3_an_engine_that_raises_its_stop_too_late_to_undo_it_leaves_the_old_one_resting[55.0]` | a stop is cancelled when its cut-off comes before the new one can rest (`oms/sender.py`) | yes | yes |
+| DB-3 | `test_db3_the_last_guard_no_sell_is_sent_past_the_cut_off_by_any_path[exit]` | the sender itself sends a sell past the cut-off (`oms/sender.py`) | yes | yes |
+| DB-3 | `test_db3_an_exit_held_by_the_cut_off_outlives_the_lease_s_window_and_is_carried_out_once[True-True-flatten]` | an exit held by the cut-off is forgotten when a later post was refused (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_a_sell_that_fills_while_it_is_taken_back_closes_the_trade_and_no_stop_is_sent` | a sell taken back is not asked what it had filled (`oms/manager.py`) | yes | yes |
+| DB-3 | `test_db3_a_part_fill_leaves_the_rest_under_a_stop_of_its_size[69]` | a sell taken back is not asked for the part it had filled (`oms/manager.py`) | yes | yes |
+| DB-3 | `test_db3_the_database_back_a_second_either_side_of_the_cut_off[69.0]` | a close that did not happen keeps its reason (`oms/manager.py`) | yes | yes |
+| DB-3 | `test_db3_a_rate_limited_broker_in_the_same_minute_never_leaves_the_trade_bare_in_silence[sell]` | a trade left without a stop is not paged (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_a_broker_that_cannot_be_reached_after_the_sell_went_out_is_paged` | a trade left bare with the broker away is not paged (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_a_second_gateway_gets_the_lease_only_after_our_last_send_and_we_send_nothing_after[60.0]` | with the store lost this gateway sends past its own window (`lease/lease.py`) | yes | yes |
+| DB-5 | `test_db5_a_restart_in_the_middle_keeps_the_latch_and_sends_nothing` | the latch is not on disk (`risk/database_lost.py`) | yes | yes |

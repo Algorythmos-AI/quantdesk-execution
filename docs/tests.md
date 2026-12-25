@@ -1742,6 +1742,9 @@ unit/test_database_lost.py, on a clock of its own, with production's waits and a
 - `test_db3_the_database_back_a_second_either_side_of_the_cut_off` (69 and 71 s)
 - `test_db3_after_the_database_is_back_kill_3_sells_again`
 - `test_db3_an_exit_held_by_the_cut_off_is_carried_out_once_when_the_database_is_back`
+- `test_db3_an_exit_held_by_the_cut_off_outlives_the_lease_s_window_and_is_carried_out_once`
+- `test_db3_an_engine_that_raises_its_stop_too_late_to_undo_it_leaves_the_old_one_resting`
+- `test_db3_the_last_guard_no_sell_is_sent_past_the_cut_off_by_any_path`
 - `test_db3_an_exit_held_by_the_cut_off_waits_for_a_price_and_ends_with_its_trade`
 - `test_db3_kill_3_set_between_the_cut_off_and_the_windows_end_sells_once_the_database_is_back`
 - `test_db3_two_trades_leave_room_to_put_back_both`

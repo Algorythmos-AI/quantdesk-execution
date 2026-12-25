@@ -55,7 +55,8 @@ never holds the gateway's lock for more than 5 s across broker calls (the rest c
 **Close-only mode (E11).** When the lease store cannot be read, a gateway whose own lease has not run out keeps
 reducing risk: entries stop, but stops, exits, flattens and cancels still go out. Its own lease counts as run out
 10 s before its recorded expiry (a safety margin against clock drift and a slow renewal), so a standby can never act
-while this one still might. Only another writer (a different holder or a higher fencing token) stops everything. The
+while this one still might. From the cut-off of a lost store on (DB-3, below) no new sell goes out and no trade's stop is
+cancelled. Only another writer (a different holder or a higher fencing token) stops everything. The
 holder id is the host name, the process id and a random suffix, new for every process; there is no override.
 
 **The wait for the lease store has a limit kept on this side (DB-0, `lease/bounded.py`).** The statement timeout is
@@ -113,8 +114,8 @@ before the cut-off, a stop's cancel only if the three calls up to its sell do. F
 | 10 s | 35 s | before the start: the stop is never touched |
 
 A fixed 70 s would not hold: with 10 s calls the stop would be read back at 70 + 50 = 120 s, after the window. Against a
-real Postgres (broker calls of 0.15 s, cancels landing in 0.5 s) the stop was back at 71 to 73 s, 37 to 39 s before the
-end, in five runs with the server paused, five with it stopped and one with its network link cut.
+real Postgres (broker calls of 0.15 s, cancels landing in 0.5 s) the stop was back at 70.9 to 73.4 s, 36.6 to 39.1 s before
+the end, in five runs with the server paused, five with it stopped and one with its network link cut.
 
 | Page | Meaning |
 |---|---|
@@ -131,9 +132,12 @@ A trade that is held back pages these and not `FLATTEN_FAILED`: the cut-off is a
 - **A sell whose cancel is not confirmed, or whose send had no clear answer, has no stop put beside it**: both could fill,
   and that sells the lots twice. An unknown sell is settled only after 120 s, past the window. Paged
   `DATABASE_LOST_NO_STOP`.
-- **A broker that turns slow after the sell went out.** Simulated with one trade: up to 7 s a call the stop came back in
-  every run; from 10 s a call, turning slow between 66 and 71 s, it did not come back in time. Paged. With two trades it
-  can already happen at 10 s a call turning slow at 54 s.
+- **A broker that turns slow after the stop's cancel or the sell.** The 20 s to spare hold for calls that stay as slow as
+  they were measured, not here. Simulated from 0.2 s a call, turning slow at any time from 44 to 75 s, one trade: at 5 s
+  a call the stop was accepted at 96 s at the latest, at 7 s at 106 s; at 10 s, turning slow from 66 to 71 s, it was not
+  back in time, and paged. Two trades: at 6 s a call a stop sent inside the window arrived at 112 s; at 10 s, turning
+  slow at 54 s, one trade had no stop, and paged. A call begun inside the window can arrive one call's time after it: the
+  lease's 10 s margin is for that.
 - A stop left smaller than the lots after a part fill is not resized after the cut-off.
 - The start needs three failed polls, so polls that a slow broker makes long start it later than 45 s.
 

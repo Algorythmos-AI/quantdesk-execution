@@ -12750,6 +12750,95 @@ BREAKS += [
         "the stop that was kept is not paged",
         ("            self._say(t, STOP_KEPT)\n", "            pass\n"),
     ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_an_engine_that_raises_its_stop_too_late_to_undo_it_leaves_the_old_one_resting[72.0]",
+        "oms/sender.py",
+        "a stop is cancelled for a raise after the cut-off",
+        ("        if owner is not None and self.outage.late(CANCEL_CALLS):", "        if False:"),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_an_engine_that_raises_its_stop_too_late_to_undo_it_leaves_the_old_one_resting[55.0]",
+        "oms/sender.py",
+        "a stop is cancelled when its cut-off comes before the new one can rest",
+        ("self.outage.late(CANCEL_CALLS)", "self.outage.late()"),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_the_last_guard_no_sell_is_sent_past_the_cut_off_by_any_path[exit]",
+        "oms/sender.py",
+        "the sender itself sends a sell past the cut-off",
+        ('            if kind in ("exit", "flatten") and self.outage.late():', "            if False:"),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_an_exit_held_by_the_cut_off_outlives_the_lease_s_window_and_is_carried_out_once[True-True-flatten]",
+        "risk/database_lost.py",
+        "an exit held by the cut-off is forgotten when a later post was refused",
+        ("for step in (self._poll, self._carry_out)", "for step in (self._poll,)"),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_a_sell_that_fills_while_it_is_taken_back_closes_the_trade_and_no_stop_is_sent",
+        "oms/manager.py",
+        "a sell taken back is not asked what it had filled",
+        (
+            "        if leg.broker_id:\n            self._book_leg(t, leg.broker_id)\n        if t.held <= 0:\n",
+            "        if t.held <= 0:\n",
+        ),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_a_part_fill_leaves_the_rest_under_a_stop_of_its_size[69]",
+        "oms/manager.py",
+        "a sell taken back is not asked for the part it had filled",
+        (
+            "        if leg.broker_id:\n            self._book_leg(t, leg.broker_id)\n        if t.held <= 0:\n",
+            "        if t.held <= 0:\n",
+        ),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_the_database_back_a_second_either_side_of_the_cut_off[69.0]",
+        "oms/manager.py",
+        "a close that did not happen keeps its reason",
+        ("        if t.exit_reason == DATABASE_LOST:\n", "        if False:\n"),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_a_rate_limited_broker_in_the_same_minute_never_leaves_the_trade_bare_in_silence[sell]",
+        "risk/database_lost.py",
+        "a trade left without a stop is not paged",
+        ("                self._say(t, NO_STOP)\n        for t", "                pass\n        for t"),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_a_broker_that_cannot_be_reached_after_the_sell_went_out_is_paged",
+        "risk/database_lost.py",
+        "a trade left bare with the broker away is not paged",
+        ("                self._say(t, NO_STOP)\n        for t", "                pass\n        for t"),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_a_second_gateway_gets_the_lease_only_after_our_last_send_and_we_send_nothing_after[60.0]",
+        "lease/lease.py",
+        "with the store lost this gateway sends past its own window",
+        (
+            '            if self.token is not None and self._mono() < self._held_until:\n                return\n            raise LeaseError("LEASE_STORE_UNREACHABLE")',
+            '            return\n            raise LeaseError("LEASE_STORE_UNREACHABLE")',
+        ),
+    ),
+    b(
+        "DB-5",
+        f"{LD}::test_db5_a_restart_in_the_middle_keeps_the_latch_and_sends_nothing",
+        "risk/database_lost.py",
+        "the latch is not on disk",
+        (
+            "                gw.latches.trip(KIND, gw.ny_date().isoformat(), DATABASE_LOST, gw.now())\n",
+            "                pass\n",
+        ),
+    ),
 ]
 
 

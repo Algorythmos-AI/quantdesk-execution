@@ -18,7 +18,7 @@ import pytest
 from doubles.rig import OCC, Clock, MemoryLeaseStore, Rig
 from quantdesk_execution.broker import statuses
 from quantdesk_execution.broker.base import TransportError
-from quantdesk_execution.lease.lease import Held, Lease
+from quantdesk_execution.lease.lease import Held, Lease, LeaseError
 from quantdesk_execution.oms.manager import OmsConfig
 
 WINDOW_S = 110.0
@@ -323,15 +323,27 @@ def test_db3_a_sell_that_fills_while_it_is_taken_back_closes_the_trade_and_no_st
     assert s.paged("DATABASE_LOST_NO_STOP") == 0
 
 
-def test_db3_a_part_fill_leaves_the_rest_under_a_stop_of_its_size(tmp_path: Path) -> None:
+@pytest.mark.parametrize("fills_at", [47, 69])  # while the sell works, and as it is taken back
+def test_db3_a_part_fill_leaves_the_rest_under_a_stop_of_its_size(tmp_path: Path, fills_at: float) -> None:
     s = Sim(tmp_path, lots=2)
     s.lose()
-    s.run(46)
-    s.poll_until(lambda: bool(s.working("limit")))
-    x = s.working("limit")[0]
-    s.r.b.fill(x.id, str(x.limit), 1)
+    real = s.r.b.cancel
+
+    def cancel(oid: str, *, protective: bool = True) -> None:
+        rec = s.r.b.orders[oid]
+        if rec.type == "limit" and s.age >= fills_at == 69:
+            s.r.b.fill(oid, str(rec.limit), 1)
+        real(oid, protective=protective)
+
+    s.r.b.cancel = cancel  # type: ignore[method-assign,assignment]
+    if fills_at < 69:
+        s.run(46)
+        s.poll_until(lambda: bool(s.working("limit")))
+        x = s.working("limit")[0]
+        s.r.b.fill(x.id, str(x.limit), 1)
     s.run(WINDOW_S + 20)
     assert s.t.held == 1 and s.stop_rests(1)
+    assert all(h == "stop 1" for at, w, h in s.log if w == "place" and at > s.sent("cancel", "limit")[-1])
 
 
 def test_db3_a_sell_whose_cancel_is_never_confirmed_has_no_stop_beside_it_and_is_paged(tmp_path: Path) -> None:
@@ -453,6 +465,72 @@ def test_db3_an_exit_held_by_the_cut_off_is_carried_out_once_when_the_database_i
     assert s.r.submit(asked).status == "duplicate"
 
 
+@pytest.mark.parametrize("kind", ["exit", "flatten"])
+@pytest.mark.parametrize("posts_again", [False, True])
+@pytest.mark.parametrize("restarts", [False, True])
+def test_db3_an_exit_held_by_the_cut_off_outlives_the_lease_s_window_and_is_carried_out_once(
+    tmp_path: Path, kind: str, posts_again: bool, restarts: bool
+) -> None:
+    """The outage outlasts the 110 s: a post in between is refused, and what was asked at 90 s still stands."""
+    s = Sim(tmp_path)
+    s.lose()
+    s.run(90)
+    asked = s.r.intent(kind, engine="options_clone", option=True, qty=1, limit=1.9, stop=None, reason="TARGET")
+    assert s.r.submit(asked).detail["held"] == "EXIT_DEFERRED_DATABASE_LOST"
+    s.run(130)
+    if posts_again:
+        res = s.r.submit(asked)
+        assert res.status == "refused" and res.codes == ["LEASE_NOT_HELD"]
+    if restarts:
+        s.r.holder = "execution.serve2"
+        s.r.restart()
+        s.t = s.r.oms.trades[s.t.trade_id]
+    s.sells_fill = True
+    before = len(s.sent("place", "limit"))
+    s.store.down = False
+    s.run_for(40)
+    assert s.t.state == "closed" and s.t.exit_reason == "TARGET"
+    assert len(s.sent("place", "limit")) == before + 1
+
+
+@pytest.mark.parametrize("at", [55.0, 72.0, 90.0])
+def test_db3_an_engine_that_raises_its_stop_too_late_to_undo_it_leaves_the_old_one_resting(
+    tmp_path: Path, at: float
+) -> None:
+    """A raise is a cancel and a new stop. Asked at 55 s with calls of 2 s, it has made its reads at 67 s, and the
+    three calls that follow the cancel do not end before the cut-off."""
+    s = Sim(tmp_path, call_s=2.0)
+    s.r.quotes.q.pop(OCC)  # the close itself waits (DB-4)
+    s.lose()
+    raised = s.r.intent("protect", engine="options_clone", option=True, qty=1, limit=2.0, stop=1.7, reason="TRAIL")
+    got: list[Any] = []
+
+    def ask() -> None:
+        s.r.clock.t += dt.timedelta(seconds=max(0.0, at - s.age))
+        got.append(s.r.submit(raised))
+
+    s.at = [(at - 12, ask)]
+    s.run(WINDOW_S + 20)
+    assert got[0].codes == ["STOP_MOVE_DEFERRED"]
+    assert s.log == [] and s.stop_rests() and str(s.working("stop")[0].stop) == "1.50"
+    s.r.quotes.set(OCC, "1.95", "2.05")
+    s.store.down = False
+    s.run_for(60)
+    assert s.stop_rests() and str(s.working("stop")[0].stop) == "1.70"  # the promise is kept afterwards
+
+
+@pytest.mark.parametrize("kind", ["exit", "flatten"])
+def test_db3_the_last_guard_no_sell_is_sent_past_the_cut_off_by_any_path(tmp_path: Path, kind: str) -> None:
+    s = Sim(tmp_path)
+    s.lose()
+    s.run(80)
+    legs, sent = dict(s.r.sender.ob.legs), len(s.log)
+    req = next(x.request for x in legs.values() if x.kind == "flatten")  # the sell that was taken back
+    with pytest.raises(LeaseError):
+        s.r.sender.send(kind, s.t.trade_id, s.t.engine, req, entry=False)
+    assert dict(s.r.sender.ob.legs) == legs and len(s.log) == sent
+
+
 def test_db3_an_exit_held_by_the_cut_off_waits_for_a_price_and_ends_with_its_trade(tmp_path: Path) -> None:
     s = Sim(tmp_path)
     s.lose()
@@ -503,8 +581,9 @@ def test_db3_two_trades_leave_room_to_put_back_both(tmp_path: Path) -> None:
     assert max(s.sent("place", "stop")) <= WINDOW_S - 20
 
 
+@pytest.mark.parametrize("lands_s", [0.0, 60.0])  # the sell's cancel: at once, or only when our window is over
 def test_db3_a_second_gateway_gets_the_lease_only_after_our_last_send_and_we_send_nothing_after(
-    tmp_path: Path,
+    tmp_path: Path, lands_s: float
 ) -> None:
     s = Sim(tmp_path)
     other_store = MemoryLeaseStore(s.r.clock)
@@ -512,12 +591,14 @@ def test_db3_a_second_gateway_gets_the_lease_only_after_our_last_send_and_we_sen
     other = Lease(other_store, "live-main", "execution.other", monotonic=lambda: s.r.clock().timestamp())
     s.lose()
     s.r.kill(3, "options_clone")
+    s.at = [(68.0, lambda: setattr(s, "land_s", lands_s))]
     taken: float | None = None
     while s.age < 200:
         s.poll()
         if taken is None and other.acquire():
             taken = s.age
-    assert taken is not None and taken >= 119 and s.log
+    assert taken is not None and taken >= 119 and s.sent("cancel", "limit")[-1] > 69
+    assert s.stop_rests() is (lands_s == 0) and s.paged("DATABASE_LOST_NO_STOP") == (lands_s > 0)
     assert max(a for a, _, _ in s.log) < WINDOW_S
     s.store.down = False  # we can read the table again: it names the other
     before = len(s.log)
