@@ -373,8 +373,15 @@ def _goes_on(r: Rig, polls: int) -> None:
         r.gw.poll()
 
 
-@pytest.mark.parametrize("lag", [0, 1, 5])
-@pytest.mark.parametrize("sold_by", ["its_stop", "the_session_s_end", "the_owner"])
+@pytest.mark.parametrize(
+    ("sold_by", "lag"),  # its stop and the owner's sale need a read that lags; the session's end does not
+    [
+        (by, n)
+        for by in ("its_stop", "the_session_s_end", "the_owner")
+        for n in (0, 1, 5)
+        if n or by == "the_session_s_end"
+    ],
+)
 def test_e14_a_delivery_that_is_sold_is_not_opened_again_from_positions_read_before_the_sale(
     tmp_path: Path, sold_by: str, lag: int
 ) -> None:
@@ -504,6 +511,43 @@ def test_e14_only_a_delivery_sold_today_in_new_york_keeps_the_next_one_s_stop_to
     _goes_on(r, 5)
     assert [s.qty for s in r.b.resting_stops("ABC")] == [100 if booked == "today" else 150]
     assert ("UNKNOWN_POSITION" in r.pages) is (booked == "today")
+
+
+def test_e14_the_sale_of_one_stock_s_delivery_leaves_another_stock_s_open(tmp_path: Path) -> None:
+    """Two stocks delivered the same day: each trade names its own, and the owner can still have the other closed."""
+    r = Rig(tmp_path, now=dt.datetime(2026, 12, 7, 10, 0, tzinfo=ET))
+    for sym, q in (("ABC", 100), ("XYZ", 40)):
+        r.b.pos[sym] = [q, Decimal(20), AssetClass.STOCK]
+        r.quotes.set(sym, "19.00", "19.02")
+    abc, xyz = deliveries.record(r.data, dt.date(2026, 12, 3), {"ABC": 100, "XYZ": 40})
+    r.arm()
+    r.gw.poll()
+    (stop,) = r.b.resting_stops("ABC")
+    r.b.fill(stop.id, "17.99")
+    _goes_on(r, 3)
+    assert {k: v["closed"] for k, v in deliveries.load(r.data).items()} == {abc: True, xyz: False}
+    assert [s.qty for s in r.b.resting_stops("XYZ")] == [40]
+    r.fill_sells_when_sleeping("XYZ")
+    r.close_requests = [{"seq": 41, "hash": "h", "engine": "execution", "symbol_ref": xyz, "qty": 40, "ts": "x"}]
+    _goes_on(r, 6)
+    assert r.b.held_qty("XYZ") == 0 and deliveries.load(r.data)[xyz]["closed"] is True
+
+
+def test_e14_a_delivery_sold_on_an_earlier_day_is_never_opened_again(tmp_path: Path) -> None:
+    """The process ended before the file said so. Next morning the account has other shares of the stock."""
+    r = _delivered(tmp_path, dt.datetime(2026, 12, 7, 10, 0, tzinfo=ET), 100)
+    (stop,) = r.b.resting_stops("ABC")
+    before = (r.data / "deliveries.json").read_text()
+    r.b.fill(stop.id, "17.99")
+    _goes_on(r, 2)
+    (r.data / "deliveries.json").write_text(before)
+    r.b.pos["ABC"] = [100, Decimal(20), AssetClass.STOCK]
+    r.clock.t = dt.datetime(2026, 12, 8, 10, 0, tzinfo=ET)
+    r.holder = "execution.serve.2"
+    r.restart()
+    _goes_on(r, 5)
+    assert not r.b.working("ABC") and "UNKNOWN_POSITION" in r.pages
+    assert [d["closed"] for d in deliveries.load(r.data).values()] == [True]
 
 
 def test_e14_the_0700_read_finds_the_previous_sessions_deliveries(tmp_path: Path) -> None:

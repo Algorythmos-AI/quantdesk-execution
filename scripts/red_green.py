@@ -1559,6 +1559,23 @@ BREAKS += [
     ),
     b(
         "E14",
+        "unit/test_review_fixes.py::test_e14_the_sale_of_one_stock_s_delivery_leaves_another_stock_s_open",
+        "gateway.py",
+        "a trade names the deliveries of every stock",
+        (
+            '                if v["symbol"] == sym and int(v["qty"]) > 0 and not',
+            '                if int(v["qty"]) > 0 and not',
+        ),
+    ),
+    b(
+        "E14",
+        "unit/test_review_fixes.py::test_e14_a_delivery_sold_on_an_earlier_day_is_never_opened_again",
+        "gateway.py",
+        "a delivery sold on an earlier day is opened again",
+        ("            if did in sold:\n", "            if did in sold and sym in today:\n"),
+    ),
+    b(
+        "E14",
         "unit/test_review_fixes.py::test_e14_the_0700_read_after_a_friday_holiday_reads_every_date_since_the_previous_session",
         "jobs.py",
         "the morning read takes only the previous session and today",
