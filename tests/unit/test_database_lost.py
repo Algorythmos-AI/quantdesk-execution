@@ -1195,6 +1195,115 @@ def test_db5_a_second_outage_on_the_same_day_is_paged_again(tmp_path: Path) -> N
     assert s.paged("LATCH_DATABASE_LOST_2") == s.paged("DATABASE_LOST_STOP_KEPT_2_T1") == 1
 
 
+def test_db2_the_shipped_start_is_45_s_and_three_missed_renewals() -> None:
+    from quantdesk_execution.risk import database_lost as mod
+
+    assert (mod.START_S, mod.FAILED_RENEWALS) == (45.0, 3)
+
+
+def test_db3_the_slowest_call_counts_for_two_minutes_and_with_none_the_longest_one_can_take(tmp_path: Path) -> None:
+    s = Sim(tmp_path)
+    rule = s.r.gw.database_lost
+    rule._calls.clear()
+    assert rule.cut_off_s() == 110 - 20 - 5 - 5 * 10
+    rule.took(8.0)
+    s.r.clock.t += dt.timedelta(seconds=119)
+    rule.took(0.2)
+    assert rule.cut_off_s() == 110 - 20 - 5 - 5 * 8
+    s.r.clock.t += dt.timedelta(seconds=2)
+    assert rule.cut_off_s() == 70
+
+
+def test_db3_the_time_a_broker_takes_for_an_order_is_measured_too(tmp_path: Path) -> None:
+    s = Sim(tmp_path)
+    s.call_s = lambda _age, name: 8.0 if name == "place" else 0.2
+    s.r.gw.database_lost._calls.clear()
+    s.r.submit(s.r.intent("flatten", engine="options_clone", option=True, qty=1, limit=1.9, stop=None, reason="TARGET"))
+    assert s.r.gw.database_lost.cut_off_s() == 110 - 20 - 5 - 5 * 8
+
+
+def test_db3_an_exit_starts_only_with_time_for_the_five_calls_up_to_its_sell(tmp_path: Path) -> None:
+    for left, starts in ((9.0, False), (11.0, True)):
+        s = Sim(tmp_path / f"{left}", call_s=0.2)
+        s.lose()
+        s.r.quotes.q.pop(OCC)  # the rule's own close waits
+        s.run(50)
+        rule = s.r.gw.database_lost
+        rule.took(2.0)
+        assert rule.cut_off_s() == 70
+        s.r.clock.t += dt.timedelta(seconds=70 - left - s.age)
+        assert s.r.oms._too_late(s.t) is not starts
+
+
+def test_db2_missed_renewals_before_a_good_one_are_not_counted_after_it(tmp_path: Path) -> None:
+    s = Sim(tmp_path)
+    s.lose()
+    for _ in range(5):
+        s.poll()
+    s.store.down = False
+    s.poll()
+    s.store.down = True
+    s.poll()
+    assert s.r.gw.database_lost._failed == 1
+    one_slow_call(s, 18.0)
+    asked = s.r.intent("exit", engine="options_clone", option=True, qty=1, limit=1.9, stop=None, reason="TARGET")
+    assert "held" not in s.r.submit(asked).detail
+
+
+def test_db3_a_stop_for_fewer_lots_than_held_is_not_told_as_kept(tmp_path: Path) -> None:
+    s = Sim(tmp_path, lots=2)
+    s.lose()
+    s.r.quotes.q.pop(OCC)
+    s.run(60)
+    s.r.clock.t += dt.timedelta(seconds=70 - s.age)  # past the cut-off: nothing may be cancelled to put it right
+    s.r.b.orders[s.t.stop_broker_id].qty = 1
+    s.run(WINDOW_S + 10)
+    assert s.paged("DATABASE_LOST_STOP_KEPT") == 0 and s.paged("DATABASE_LOST_NO_STOP") == 1
+
+
+def test_db3_a_stop_that_cannot_be_read_until_the_window_ends_is_paged(tmp_path: Path) -> None:
+    s = Sim(tmp_path)
+    s.lose()
+    s.r.quotes.q.pop(OCC)
+    real = s.r.b.get
+
+    def get(oid: str, *, priority: bool = False) -> Any:
+        if s.age > 60:
+            raise TransportError("no answer")
+        return real(oid, priority=priority)
+
+    s.r.b.get = get  # type: ignore[method-assign]
+    s.run(WINDOW_S - 5)
+    assert s.paged("DATABASE_LOST_STOP_KEPT") == s.paged("DATABASE_LOST_NO_STOP") == 0  # not known yet
+    s.run(WINDOW_S + 10)
+    assert s.paged("DATABASE_LOST_NO_STOP") == 1
+
+
+def test_db3_a_page_goes_out_without_its_trades_number_when_that_cannot_be_saved(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    from quantdesk_execution.oms.trades import TradeStore
+
+    s = Sim(tmp_path)
+    s.lose()
+    s.r.quotes.q.pop(OCC)
+
+    def full(*_: Any, **__: Any) -> None:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(TradeStore, "save", full)
+    s.run(100)
+    assert s.r.pages.count("DATABASE_LOST_STOP_KEPT") == 1
+
+
+def test_db5_a_fault_in_the_rule_itself_is_paged_and_the_poll_goes_on(tmp_path: Path) -> None:
+    s = Sim(tmp_path)
+    s.r.gw.database_lost._poll = lambda: 1 / 0  # type: ignore[assignment,method-assign]
+    s.poll()
+    s.poll()
+    assert s.paged("DATABASE_LOST_CHECK_FAILED") == 1
+
+
 def test_db3_a_broker_that_cannot_be_reached_after_the_sell_went_out_is_paged(tmp_path: Path) -> None:
     s = Sim(tmp_path)
     s.lose()

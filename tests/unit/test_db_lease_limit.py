@@ -373,6 +373,60 @@ def test_db0_a_connect_that_timed_out_leaves_no_socket_for_the_garbage_collector
         gc.enable()
 
 
+def test_db0_a_lock_held_by_an_old_session_is_an_answer_and_the_row_is_still_read_in_that_turn() -> None:
+    from quantdesk_execution.lease.lease import LeaseLockHeld
+
+    class Old:
+        def acquire(self, *_: Any) -> Any:
+            raise LeaseLockHeld(1)
+
+        def current(self, ref: str) -> Any:
+            return ("gw", 1, True)
+
+    store = bounded(Old())
+    with store.turn():
+        with pytest.raises(LeaseLockHeld):
+            store.acquire(REF, "gw", TTL)
+        assert store.current(REF) == ("gw", 1, True)
+
+
+def test_db0_an_error_of_any_kind_ends_the_asking_for_that_turn() -> None:
+    asked: list[int] = []
+
+    class Refusing:
+        def current(self, ref: str) -> Any:
+            asked.append(1)
+            raise PermissionError("no such schema")
+
+    store = bounded(Refusing())
+    with store.turn():
+        for _ in range(3):
+            with pytest.raises(OSError):
+                store.current(REF)
+    assert len(asked) == 1
+
+
+def test_db0_a_call_waits_only_for_what_the_turn_has_left(server: Silent) -> None:
+    store = bounded(PostgresLeaseStore(server.connect), 0.6)
+    store.current(REF)
+    with store.turn():
+        server.delay_s = 0.45
+        store.current(REF)
+        server.delay_s, server.frozen = 0.0, True
+        _, took = in_time(lambda: store.current(REF))
+    assert took < 0.4  # 0.15 s are left, and not a limit of its own
+
+
+def test_db0_a_connect_that_ends_after_it_was_given_up_is_closed_and_asked_nothing(server: Silent) -> None:
+    server.connect_blocks = threading.Event()
+    store = bounded(PostgresLeaseStore(server.connect), link_s=LIMIT_S)
+    for _ in range(2):  # the second ask gives the first call up
+        in_time(lambda: store.current(REF))
+    server.connect_blocks.set()
+    ended(store)
+    assert server.conns[0].closed and server.conns[0].asked == []
+
+
 # ---- DB-0: a store that is slow and not away ----------------------------------------------------------------------
 
 
@@ -479,13 +533,33 @@ class Kept:
 
     def __init__(self) -> None:
         self.late_s = 0.0
+        self.down = False
         self.row: tuple[str, int, bool] = ("gw", 1, True)
 
     def acquire(self, account_ref: str, holder: str, ttl: dt.timedelta) -> Held | None:
         return Held(1, dt.datetime(2026, 1, 1, tzinfo=dt.UTC))
 
     def current(self, account_ref: str) -> tuple[str, int, bool] | None:
+        if self.down:
+            raise ConnectionError("away")
         return self.row
+
+
+def test_db2_a_row_that_cannot_be_read_between_two_renewals_begins_the_outage_and_another_writer_ends_it() -> None:
+    mono, store = Mono(), Kept()
+    lease = Lease(store, REF, "gw", monotonic=mono)
+    for check in (lease.assert_held, lease.assert_may_reduce):
+        store.down = False
+        assert lease.acquire() and lease.unrenewed_s() is None
+        store.down = True
+        mono.t += 5
+        with contextlib.suppress(LeaseError):
+            check()
+        assert lease.unrenewed_s() == lease.outage_s() == 5
+    store.down, store.row = False, ("other", 2, True)
+    with pytest.raises(LeaseError):
+        lease.assert_may_reduce()
+    assert lease.unrenewed_s() is None and lease.outage_s() is None
 
 
 def test_db0_a_renewal_picked_up_after_its_own_window_grants_nothing() -> None:
