@@ -1705,3 +1705,22 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | QP | `test_qp_a_poll_that_takes_long_is_judged_by_the_time_its_rules_were_asked` | it is judged by when the poll ends (`risk/own_flatten.py`) | yes | yes |
 | QP | `test_qp_no_page_of_a_close_stands_behind_the_record_of_the_deliveries` | the pages that ask a file come first (`gateway.py`) | yes | yes |
 | QP | `test_qp_a_code_is_no_longer_coming_once_its_source_is_here` | a branch that raises a coming code is merged (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_no_sale_for_five_minutes_rings_once_and_not_before` | it is not paged (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_no_sale_for_five_minutes_rings_once_and_not_before` | a lease that is not ours is not asked about (`gateway.py`) | yes | yes |
+| QP | `test_qp_no_sale_for_five_minutes_rings_once_and_not_before` | a view too old to act on is not asked about (`gateway.py`) | yes | yes |
+| QP | `test_qp_a_loss_of_299_seconds_is_silent_and_the_next_one_counts_from_zero` | the five minutes are shorter (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_the_five_minutes_without_a_sale_are_on_the_monotonic_clock` | the wall clock counts (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_a_lease_loss_that_turns_into_a_broker_loss_is_one_loss` | one of the two is enough for a sale (`gateway.py`) | yes | yes |
+| QP | `test_qp_one_poll_that_could_sell_ends_the_count_and_the_page` | a poll that could sell does not end the count (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_a_poll_that_ends_before_it_knows_whether_it_could_sell_counts_as_one_that_could_not` | what an earlier poll found counts for it (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_no_sale_is_silent_with_nothing_held` | nothing held counts too (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_a_trade_that_is_closed_meanwhile_ends_it` | nothing held counts too (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_a_second_gateway_that_never_gets_the_lease_rings` | a lease that is not ours is not asked about (`gateway.py`) | yes | yes |
+| QP | `test_qp_a_gateway_that_starts_again_and_again_without_a_sale_rings` | a start begins the five minutes again (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_a_gateway_that_starts_again_and_again_without_a_sale_rings` | the time is not kept (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_core_no_sale_again_after_a_restart_in_the_same_half_hour_rings_again` | only its own page is told as over (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_core_no_sale_rings_in_the_quiet_hours_and_the_page_before_it_does_not` | it is on the silent list (`quiet.py`) | yes | yes |
+| QP | `test_qp_no_sale_rings_with_no_lease_no_broker_and_a_full_disk` | a file stands in front of the page (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_a_new_day_tells_again_that_nothing_can_be_sold` | a page of yesterday counts for today (`gateway.py`) | yes | yes |
+| QP | `test_qp_the_orders_are_the_same_with_the_page_for_no_sale_and_without_it` | the page takes the stop back (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_a_short_loss_with_the_stop_last_seen_resting_is_silent` | the five minutes are shorter (`risk/trade_watch.py`) | yes | yes |
