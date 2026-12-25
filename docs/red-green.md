@@ -1610,3 +1610,18 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | QP | `test_qp_a_fault_in_the_watch_never_stops_a_poll` | a fault in the watch stops the poll (`risk/trade_watch.py`) | yes | yes |
 | QP | `test_qp_core_two_bare_periods_in_the_same_half_hour_both_ring` | the end of a page is not told (`risk/own_flatten.py`) | yes | yes |
 | QP | `test_qp_core_a_page_that_died_with_its_process_rings_from_the_next_one` | what was paged is read from the trade's file (`risk/own_flatten.py`) | yes | yes |
+| QP | `test_qp_lots_with_neither_a_stop_nor_a_sell_ring_though_the_others_have_one` | one covered lot covers the trade (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_lots_with_neither_a_stop_nor_a_sell_ring_though_the_others_have_one` | a stop for some of the lots lets it ring again (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_a_stop_that_stays_too_small_for_a_minute_rings` | a stop covers more lots than it is for (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_two_stops_that_hold_every_lot_between_them_are_silent` | only the biggest stop counts (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_a_sell_covers_its_lots_until_a_minute_after_its_time_limit` | a stuck sell covers its lots for ever (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_a_sell_from_before_a_restart_has_the_age_it_has` | a restart begins the sell's time again (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_a_sell_grows_old_though_the_wall_clock_goes_back` | a sell's age is the wall clock's alone (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_a_stop_seen_gone_before_the_broker_went_dark_is_not_known` | a stop that is off the list of orders rests (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_the_list_of_orders_goes_on_showing_what_the_positions_read_hides` | a list of orders is thrown away with its view (`gateway.py`) | yes | yes |
+| QP | `test_qp_a_stop_the_broker_ended_in_the_dark_counts_until_the_first_good_read` | a stop is known only in the poll that read it (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_a_code_of_the_silent_list_keeps_its_key_and_the_trades_are_not_even_asked` | an exit that waits for its stop's cancel rings (`quiet.py`) | yes | yes |
+| QP | `test_qp_a_lookup_later_than_the_list_of_orders_is_believed` | a list outweighs the lookup that came after it (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_after_a_restart_with_the_order_list_unread_each_lot_is_judged_by_its_own_order` | one covered lot covers the trade (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_the_minute_runs_from_the_last_look_that_knew_every_lot_covered` | the minute begins at the first look that knows of no cover (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_it_rings_as_soon_as_the_poll_has_read_the_broker` | it waits for the end of the poll (`risk/trade_watch.py`) | yes | yes |
