@@ -35,13 +35,13 @@ from doubles.adapter import verified_adapter
 from doubles.rig import Rig
 from quantdesk_execution import jobs, runtime
 from quantdesk_execution.broker.alpaca import parse_position
-from quantdesk_execution.broker.base import BrokerError, TransportError
+from quantdesk_execution.broker.base import BrokerError, BrokerRejected, TransportError
 from quantdesk_execution.oms.trades import Trade
 from quantdesk_execution.outbox.machine import S
 from quantdesk_execution.outbox.resolver import LATE_WATCH
 from quantdesk_execution.reconcile import deliveries, eod
 from quantdesk_execution.risk.latches import durable_write
-from quantdesk_execution.types import AssetClass, BrokerOrder, OrderRequest, Position
+from quantdesk_execution.types import AssetClass, BrokerOrder, Fill, OrderRequest, Position
 
 SESSION = dt.datetime(2026, 12, 22, 10, 30, tzinfo=ET)  # a Tuesday, a full session
 DAY = "2026-12-22"
@@ -995,6 +995,92 @@ def test_eodflat_everything_else_about_an_open_trade_stays_strict(tmp_path: Path
     but(r, t)
     assert night(r, NEXT_NIGHT) == (jobs.REFUSED, NOT_FLAT)
     assert r.pages.count(NOT_FLAT) == 1 and block(r) is not None
+
+
+# ---- an entry the broker refused ---------------------------------------------------------------------------------
+def answered(tmp_path: Path, err: Exception) -> tuple[Rig, Trade]:
+    """An entry whose send ended in `err`, looked for by id, not found, and given up as absent."""
+    r = armed(tmp_path)
+    r.quotes.set("ABC", "19.99", "20.01")
+    place = r.b.place
+    r.b.place = boom(err)  # type: ignore[method-assign]
+    doc = r.intent()
+    r.submit(doc)
+    r.b.place = place  # type: ignore[method-assign]
+    for _ in range(40):
+        r.clock.sleep(5)
+        r.beat()
+        r.gw.poll()
+    t = r.trade(doc)
+    assert t.state == "absent" and r.outbox.legs[t.entry_cid].state is S.ABSENT
+    return r, t
+
+
+NO_FUNDS = BrokerRejected(403, "insufficient buying power")
+
+
+@pytest.mark.parametrize("status", [400, 403, 404, 422])
+def test_eodflat_an_entry_the_broker_refused_does_not_cost_the_next_night(tmp_path: Path, status: int) -> None:
+    """The run is another process: it knows of the refusal what the journal says."""
+    r, _ = answered(tmp_path, BrokerRejected(status, "insufficient buying power"))
+    assert run(r) == jobs.OK
+    assert result(r)["code"] == "OK" and NOT_FLAT not in r.pages and block(r) is None
+    assert "RECONCILE_BLOCK" not in arm_codes_next_session(r)
+
+
+@pytest.mark.parametrize(
+    "err",
+    [
+        TransportError("ReadTimeout"),
+        TransportError("HTTP 429"),
+        TransportError("HTTP 503"),
+        BrokerRejected(None, "no status"),
+        BrokerRejected(408, "request timeout"),
+        BrokerRejected(429, "too many requests"),
+        BrokerRejected(500, "not a refusal"),
+    ],
+    ids=str,
+)
+def test_eodflat_any_answer_that_is_no_refusal_stays_open_for_the_late_watch(tmp_path: Path, err: Exception) -> None:
+    r, _ = answered(tmp_path, err)
+    assert run(r) == jobs.REFUSED and result(r)["code"] == NOT_FLAT and block(r) is not None
+
+
+@pytest.mark.parametrize(
+    "but",
+    [
+        _its_contract_is_held,
+        _positions_not_read,
+        _positions_not_read_whole,
+        _something_filled,
+        _something_sold,
+        _still_entering,
+        _still_open,
+        _no_such_leg,
+        _another_trade_open,
+    ],
+)
+def test_eodflat_a_refused_entry_is_let_go_on_nothing_less_than_all_the_conditions(tmp_path: Path, but: Any) -> None:
+    r, t = answered(tmp_path, NO_FUNDS)
+    but(r, t)
+    assert run(r) == jobs.REFUSED and result(r)["code"] == NOT_FLAT and block(r) is not None
+
+
+def test_eodflat_a_fill_of_a_refused_entry_that_shows_up_is_a_mismatch(tmp_path: Path) -> None:
+    r, _ = answered(tmp_path, NO_FUNDS)
+    r.b.fill_log.append(Fill("b-late", "ABC", "buy", 10, D(20), r.clock(), "z"))
+    assert run(r) == jobs.REFUSED
+    assert result(r)["code"] == "RECONCILE_MISMATCH" and r.pages.count("RECONCILE_MISMATCH") == 1
+    assert block(r) == {"date": DAY, "mismatches": 1, "code": "RECONCILE_MISMATCH"}
+
+
+def test_eodflat_the_refusal_is_all_a_restart_learns_from_its_new_journal_field(tmp_path: Path) -> None:
+    """The serving gateway answers a re-post after a restart as it did before the journal kept the refusal."""
+    r, t = answered(tmp_path, NO_FUNDS)
+    assert r.outbox.legs[t.entry_cid].reason == "BROKER_REJECTED_403"
+    r.restart()
+    leg = r.outbox.legs[t.entry_cid]
+    assert (leg.state, leg.reason, leg.broker_refused) == (S.ABSENT, "", True)
 
 
 # ---- the block ---------------------------------------------------------------------------------------------------
