@@ -27,7 +27,7 @@ CLOSE_NOT_KNOWN: for `NO_CLOSE_AFTER_S` of this process a trade was held while n
 clock said when today's session ends, so the gateway cannot close it then. A day the calendar has no session for is
 known. CALENDAR_MISSING_TRADE_OPEN tells at once, without sound, that the calendar is missing: the clock may do.
 
-A latch of the ringing list (`quiet.RINGS`) that stood when this process started is paged once more by it while a trade
+A latch whose page rings (`quiet.listed`) and that stood when this process started is paged once more by it while a trade
 is held: the page of the process that tripped it may have died in its memory, and the file says nothing of that. A file
 that cannot be read is a latch in force.
 
@@ -171,6 +171,6 @@ class TradeWatch:
         self._stood = set()
 
     def _ringing(self) -> set[str]:
-        """The latches in force whose page is on the ringing list, one whose file cannot be read among them."""
+        """The latches in force whose page rings, one whose file cannot be read among them."""
         kinds = {x.split(":")[0] for x in self.gw.latches.active(self.gw.ny_date())}
         return {k for k in kinds if listed(f"LATCH_{k.upper()}")}

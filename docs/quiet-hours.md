@@ -68,10 +68,10 @@ calendar nor the broker's clock gave today's close, so the gateway cannot close 
 which the calendar has no session is known. `CALENDAR_MISSING_TRADE_OPEN` tells the missing calendar at once and is
 silent: the broker's clock may still give the close, and this page follows when it does not.
 
-**A latch at a start** (`risk/trade_watch.py`). A latch whose page is on the ringing list and that stood when the
-process started is paged once by that process while a trade is held, for the same reason: its file says nothing about
-whether its page got out. A latch file that cannot be read stands. It reads the list, so the latches of other branches
-are covered when they join.
+**A latch at a start** (`risk/trade_watch.py`). A latch whose page rings and that stood when the process started is
+paged once by that process while a trade is held, for the same reason: its file says nothing about whether its page got
+out. A latch file that cannot be read stands. It asks the lists, so the latches of other branches are covered when they
+join, and one on neither list too.
 
 Core holds back a page with the same key that a channel took in the same half hour, so a restart does not ring twice for
 a page that did get out. These four are pages only: no order, price, step or time of a poll depends on them

@@ -1693,12 +1693,13 @@ published snapshot does not carry it.
 - `test_bva_the_snapshot_does_not_carry_it_and_still_passes_its_schema` (guard)
 - `test_bva_it_is_the_only_key_added_to_the_answer` (guard: no key dropped)
 
-## QP: the owner's quiet hours (unit/test_quiet_pages.py, unit/test_quiet_pages_core.py, unit/test_quiet_pages_codes.py, unit/test_quiet_pages_flatten.py)
+## QP: the owner's quiet hours (unit/test_quiet_pages.py, unit/test_quiet_pages_core.py, unit/test_quiet_pages_codes.py, unit/test_quiet_pages_flatten.py, unit/test_quiet_pages_trade_watch.py)
 
 In the quiet hours a page makes a sound only when a trade may be open and the system cannot protect or close it;
 every other page is sent without sound (docs/quiet-hours.md). The first file is the rule, the second the two channels
 on core's real `Alerts` and `Pager`, down to the request on the wire, the third the list of every page code in `src`,
-the fourth `FLATTEN_NOT_FLAT` (a close of the gateway's own that has not worked after five minutes).
+the fourth `FLATTEN_NOT_FLAT` (a close of the gateway's own that has not worked after five minutes), the fifth
+`NO_KNOWN_STOP` (a held trade with no known stop for a minute), `CLOSE_NOT_KNOWN` and the ringing latches at a start.
 
 - `test_qp_a_setting_that_is_missing_malformed_or_names_no_time_zone_gives_no_quiet_hours`
 - `test_qp_up_to_twelve_hours_in_an_area_and_city_are_quiet_hours`
@@ -1711,7 +1712,10 @@ the fourth `FLATTEN_NOT_FLAT` (a close of the gateway's own that has not worked 
 - `test_qp_the_ringing_codes_are_the_owner_s_list_and_the_two_of_a_job_that_cannot_tell`
 - `test_qp_a_listed_code_is_marked_silent_only_when_nothing_is_held`
 - `test_qp_a_trade_state_that_cannot_be_read_rings`
-- `test_qp_a_code_off_the_list_keeps_its_key_and_the_trades_are_not_even_asked`
+- `test_qp_a_code_of_the_silent_list_keeps_its_key_and_the_trades_are_not_even_asked`
+- `test_qp_a_code_on_neither_list_is_taken_for_a_danger`
+- `test_qp_a_clock_that_fails_never_keeps_a_page_that_became_a_danger_from_ringing`
+- `test_qp_the_setting_is_read_as_it_was_written_and_never_tidied`
 - `test_qp_with_no_usable_setting_no_key_is_marked`
 - `test_qp_until_the_channels_carry_the_rule_no_key_is_marked`
 - `test_qp_the_priority_and_the_ledger_line_of_a_silent_page_are_what_they_were`
@@ -1758,6 +1762,7 @@ the fourth `FLATTEN_NOT_FLAT` (a close of the gateway's own that has not worked 
 - `test_qp_core_the_silent_request_to_pushover_is_core_s_own_but_for_its_priority`
 - `test_qp_core_the_notice_that_a_channel_did_not_take_a_page_makes_no_sound`
 - `test_qp_core_a_key_that_is_not_one_of_ours_rings`
+- `test_qp_core_a_code_on_neither_list_rings_with_a_trade_held`
 - `test_qp_core_a_clock_that_fails_rings_and_the_page_goes_out_once`
 - `test_qp_core_a_page_is_queued_at_once_while_both_channels_hang`
 - `test_qp_core_the_host_finds_every_silent_page_off_the_list_and_every_one_that_rang`
@@ -1769,12 +1774,18 @@ the fourth `FLATTEN_NOT_FLAT` (a close of the gateway's own that has not worked 
 - `test_qp_every_page_code_is_on_the_ringing_list_or_is_written_down_as_silent`
 - `test_qp_every_ringing_code_is_one_this_tree_raises`
 - `test_qp_no_code_is_on_both_lists_and_every_silent_one_says_why_in_a_word`
+- `test_qp_only_what_is_on_the_silent_list_is_silent`
 - `test_qp_the_silent_list_and_the_places_hold_nothing_that_is_gone`
 - `test_qp_a_new_code_is_found_however_it_is_raised`
 - `test_qp_a_kill_3_that_cannot_close_a_trade_is_paged_once_after_five_minutes`
 - `test_qp_an_option_whose_price_steps_ran_out_is_paged_though_it_has_no_page_of_its_own`
 - `test_qp_the_session_end_and_the_expiry_flatten_count_from_when_they_are_due`
 - `test_qp_the_page_goes_out_at_300_seconds_and_not_before`
+- `test_qp_a_close_is_due_at_its_very_second`
+- `test_qp_an_option_that_does_not_expire_today_counts_from_the_session_end_only`
+- `test_qp_a_kill_below_3_closes_nothing_and_does_not_count`
+- `test_qp_each_engine_s_own_kill_file_counts_for_its_own_trades`
+- `test_qp_a_fault_where_the_count_begins_is_logged`
 - `test_qp_each_trade_has_its_own_page`
 - `test_qp_a_close_that_fills_in_time_is_not_paged`
 - `test_qp_an_entry_with_nothing_filled_is_not_a_trade_that_cannot_be_closed`
@@ -1783,7 +1794,10 @@ the fourth `FLATTEN_NOT_FLAT` (a close of the gateway's own that has not worked 
 - `test_qp_a_kill_that_is_lowered_ends_the_count_and_a_new_one_starts_again`
 - `test_qp_a_kill_file_that_cannot_be_read_does_not_end_the_count`
 - `test_qp_a_broker_that_does_not_answer_does_not_stop_the_count`
-- `test_qp_the_start_and_the_page_are_kept_over_a_restart`
+- `test_qp_the_start_is_kept_over_a_restart_and_each_process_pages_it`
+- `test_qp_a_restart_after_the_close_worked_pages_nothing`
+- `test_qp_a_second_close_of_the_same_trade_that_does_not_work_is_paged_too`
+- `test_qp_a_close_that_is_not_known_does_not_end_the_count`
 - `test_qp_the_start_is_on_disk_at_the_poll_that_began_it_whatever_the_close_writes`
 - `test_qp_a_start_that_cannot_be_saved_counts_from_the_restart_and_the_page_still_goes_out`
 - `test_qp_a_trade_number_that_cannot_be_saved_does_not_hold_the_page_back`
@@ -1793,3 +1807,40 @@ the fourth `FLATTEN_NOT_FLAT` (a close of the gateway's own that has not worked 
 - `test_qp_it_rings_in_the_quiet_hours`
 - `test_qp_every_close_the_gateway_begins_itself_is_one_that_is_counted`
 - `test_qp_a_trade_file_from_before_has_no_start`
+- `test_qp_a_trade_with_no_known_stop_rings_after_a_minute_and_once`
+- `test_qp_sixty_seconds_on_the_monotonic_clock_and_not_before`
+- `test_qp_a_clock_that_cannot_be_is_not_too_soon`
+- `test_qp_it_must_be_a_minute_in_a_row`
+- `test_qp_once_until_a_stop_was_known_again`
+- `test_qp_a_sell_alone_does_not_make_it_ring_again`
+- `test_qp_a_trade_that_is_flat_ends_the_page`
+- `test_qp_a_poll_that_raises_every_time_does_not_hide_it`
+- `test_qp_neither_a_latch_nor_a_note_nor_a_file_keeps_it_silent`
+- `test_qp_a_trade_number_that_cannot_be_saved_does_not_hold_it_back`
+- `test_qp_each_bare_trade_has_its_own_page_and_a_fault_in_one_does_not_stop_the_other`
+- `test_qp_the_broker_lost_while_the_stop_rests_is_silent`
+- `test_qp_a_stop_whose_cancel_does_not_land_is_known_by_each_read_that_shows_it_and_by_nothing_else`
+- `test_qp_a_stop_that_the_broker_is_taking_off_is_no_stop`
+- `test_qp_a_restart_that_reads_the_stop_is_silent`
+- `test_qp_a_stop_that_filled_as_the_stream_told_is_silent_though_no_read_comes_back`
+- `test_qp_a_fill_that_only_the_stream_told_counts_as_held`
+- `test_qp_a_normal_exit_is_silent`
+- `test_qp_a_stop_raise_is_silent`
+- `test_qp_a_flatten_between_its_price_steps_is_silent`
+- `test_qp_a_stop_that_is_too_small_is_left_to_its_own_page`
+- `test_qp_nothing_held_is_silent`
+- `test_qp_a_close_nobody_knows_rings_after_five_minutes_and_once`
+- `test_qp_the_five_minutes_are_this_process_s_own_on_the_monotonic_clock`
+- `test_qp_a_close_that_becomes_known_ends_the_page_and_the_count`
+- `test_qp_a_day_without_a_session_is_known`
+- `test_qp_a_close_nobody_knows_is_silent_with_nothing_held`
+- `test_qp_a_ringing_latch_that_stands_at_a_start_is_paged_once_by_each_process`
+- `test_qp_a_latch_of_another_branch_is_covered_by_the_list_alone`
+- `test_qp_a_ringing_latch_that_cannot_be_read_stands`
+- `test_qp_a_latch_at_a_start_waits_for_a_trade_that_is_held_and_ends_with_the_file`
+- `test_qp_a_latch_this_process_tripped_itself_is_paged_once`
+- `test_qp_the_orders_are_the_same_with_the_watch_and_without_it`
+- `test_qp_a_fault_in_the_watch_never_stops_a_poll`
+- `test_qp_the_orders_are_the_same_with_the_other_two_pages_and_without_them`
+- `test_qp_core_two_bare_periods_in_the_same_half_hour_both_ring`
+- `test_qp_core_a_page_that_died_with_its_process_rings_from_the_next_one`
