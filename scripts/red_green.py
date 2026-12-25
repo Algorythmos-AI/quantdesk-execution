@@ -14879,14 +14879,20 @@ BREAKS += [
         "unit/test_joined_lost.py::test_joined_the_cancel_of_a_stop_shown_late_takes_none_of_the_calls_the_trade_holds_for_its_own_way_back[3]",
         "oms/manager.py",
         "the cancel of a stop given back late uses a call the trade holds for its own way back",
-        ("max(RESIZE_CALLS, had + 1)", "RESIZE_CALLS"),
+        (
+            "if not self.s.reserve(t.trade_id, max(RESIZE_CALLS, had + 1)):",
+            "if not self.s.reserve(t.trade_id, RESIZE_CALLS):",
+        ),
     ),
     b(
         "JOIN",
         "unit/test_joined_lost.py::test_joined_the_cancel_of_a_stop_shown_late_takes_none_of_the_calls_the_trade_holds_for_its_own_way_back[0]",
         "oms/manager.py",
         "the calls held for the cancel of a stop given back late are never given back",
-        ("self.s.release(t.trade_id, had)", "pass"),
+        (
+            "return self.s.cancel(broker_id)\n        finally:\n            self.s.release(t.trade_id, had)",
+            "return self.s.cancel(broker_id)\n        finally:\n            pass",
+        ),
     ),
     b(
         "JOIN",
