@@ -265,6 +265,25 @@ def test_after_the_close_armed_or_holding_needs_only_the_journal_lease_and_view(
     assert hc.fails == ["BROKER_VIEW_STALE"]
 
 
+def test_after_the_close_an_armed_gateway_needs_only_the_journal_lease_and_view(tmp_path: Path) -> None:
+    """The armed half of the test above. Armed and holding lasts after a close only until a poll reads the account
+    (`held_past_close` then disarms), so this one holds nothing."""
+    r, hc = _armed(tmp_path), _Ping()
+    r.clock.t = dt.datetime(2026, 12, 1, 16, 5, tzinfo=ET)
+    r.gw.poll()
+    assert r.gw.armed() and not r.gw._holding() and r.gw._off_hours()
+    r.gw.stream_healthy = False
+    r.gw._stream_down_since = r.clock().timestamp() - 3600  # down an hour
+    r.gw._clock_good_at = r.clock().timestamp() - 3600  # and the broker clock not read for an hour
+    r.gw.entries_off.add("ENTITLEMENT_LOST")
+    _tick(r, hc, 3)
+    assert r.gw.armed() and hc.fails == [] and hc.oks == 3  # a weekend arming would not page either
+    r.b.fail_reads = 10_000
+    _polls(r, 40)
+    _tick(r, hc, 2)
+    assert r.gw.armed() and hc.fails == ["BROKER_VIEW_STALE"]
+
+
 def test_a_disarmed_holder_whose_calendar_is_lost_in_session_gets_the_full_rule(tmp_path: Path) -> None:
     """Off hours must be proven: with no calendar the session cannot be told, so the full rule applies."""
     r, hc = _holding(tmp_path), _Ping()
