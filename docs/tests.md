@@ -1699,6 +1699,10 @@ The chain is `quantdesk_execution.auto_arm`; each module has its own tests and e
 - `test_auto_arm_requester.py`: the requester job (`request`, `state`)
 - `test_auto_arm_api.py`, `test_auto_arm_config.py`, `test_auto_arm_word.py`: the api calls, the decisions folder
   setting, the word check's one allowed line
+- `test_auto_arm_told.py`: an arming refused or let go is told to the api until it answers, up to the close, over a
+  restart too
+- `test_auto_arm_wait.py`: a start, or an arming up to 5 s ahead, waits and uses no try; nothing else waits, no wait
+  ends in an arming a fresh judgement would refuse, and none is taken at 09:59
 - `test_auto_arm_gateway.py`, `test_auto_arm_holes.py`: the chain through the real gateway (every hook);
   `test_auto_arm_wiring.py`: `build` gives the gateway its chain, `serve` judges its start only under the process
   lock and writes the flat view after each poll

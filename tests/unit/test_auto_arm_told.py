@@ -167,6 +167,15 @@ def test_told_a_restart_under_the_arming_is_told_at_any_hour_until_it_is_answere
     assert w.night().status == night.ENDED and w.marker().code == "AUTO_RESTART"
 
 
+def test_told_a_crash_inside_the_judgement_is_told_by_the_next_process(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    raw, rec = w.record()
+    assert w.judge(raw, rec) == [] and w.night().status == night.JUDGING  # and the process is gone
+    w.start()
+    w.chain.step(None)
+    assert said(w) == [(False, ["AUTO_RESTART"])]
+
+
 @pytest.mark.parametrize("when", ["after_the_close", "the_next_day"])
 def test_told_a_start_too_late_tells_nothing(tmp_path: Path, when: str) -> None:
     w = World(tmp_path)

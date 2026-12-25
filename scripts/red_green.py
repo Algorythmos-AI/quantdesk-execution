@@ -12547,6 +12547,7 @@ AM, AC, AF = "unit/test_auto_arm_marker.py", "unit/test_auto_arm_confirm.py", "u
 AT, AH, AW = "unit/test_auto_arm_take.py", "unit/test_auto_arm_chain.py", "unit/test_auto_arm_word.py"
 AUS, AFV = "unit/test_auto_arm_suspended.py", "unit/test_auto_arm_flat_view.py"
 AG, AO, AN = "unit/test_auto_arm_gateway.py", "unit/test_auto_arm_holes.py", "unit/test_auto_arm_wiring.py"
+ATO, AWA = "unit/test_auto_arm_told.py", "unit/test_auto_arm_wait.py"
 AJ, AE, AR = "unit/test_auto_arm_clean.py", "unit/test_auto_arm_eod.py", "unit/test_auto_arm_requester.py"
 BREAKS += [
     b(
@@ -12572,8 +12573,8 @@ BREAKS += [
         "auto_arm/marker.py",
         "a marker with no readable time is cleared by any standing yes",
         (
-            "    if not m.present or m.ts is None or not _later_grant(auto, m.ts):",
-            "    if not m.present or (m.ts is not None and not _later_grant(auto, m.ts)):",
+            "    return m.present and m.ts is not None and _later_grant(auto, m.ts)",
+            "    return m.present and (m.ts is None or _later_grant(auto, m.ts))",
         ),
     ),
     b(
@@ -12716,8 +12717,8 @@ BREAKS += [
         "auto_arm/chain.py",
         "a scheduled job's start counts as a restart of the gateway",
         (
-            "        if not (self.wired and self.serving):\n            return\n        kill = ",
-            "        kill = ",
+            "        if not (self.wired and self.serving):\n            return\n        self._started_at = ",
+            "        self._started_at = ",
         ),
     ),
     b(
@@ -13016,8 +13017,8 @@ BREAKS += [
         "auto_arm/chain.py",
         "an arming the api refused to note is kept",
         (
-            "        if self._api_refused:\n            self._end(night.DROPPED, now)",
-            "        if False:\n            self._end(night.DROPPED, now)",
+            "        if self._api_refused:\n            return self._let_go(",
+            "        if False:\n            return self._let_go(",
         ),
     ),
     b(
@@ -13052,7 +13053,10 @@ BREAKS += [
         f"{AT}::test_take_a_200_that_comes_back_at_or_after_the_deadline_is_not_the_api_taking_note",
         "auto_arm/chain.py",
         "a 200 that comes back after the deadline is the api taking note",
-        ("        if how == take.NOTED and confirm.past_deadline(self.now(), self._today(now)):", "        if False:"),
+        (
+            "        if taken and how == take.NOTED and confirm.past_deadline(self.now(), self._today(now)):",
+            "        if False:",
+        ),
     ),
     b(
         "AUTOARM",
@@ -13371,6 +13375,181 @@ BREAKS += [
         "runtime.py",
         "a start judges the night before it holds the process lock",
         ("    )  # `serve` calls its", "    )\n    chain.started()  # `serve` calls its"),
+    ),
+    b(
+        "AUTOARM",
+        f"{ATO}::test_told_no_confirmation_by_0959_is_told_in_the_poll_that_lets_the_arming_go",
+        "auto_arm/chain.py",
+        "an arming let go is not told to the api",
+        ('        self._owe(str(n.ny_date), str(n.issued_at), n.codes, n.until or "", now)\n', ""),
+    ),
+    b(
+        "AUTOARM",
+        f"{ATO}::test_told_a_refused_take_with_no_answer_goes_on_past_0959",
+        "auto_arm/chain.py",
+        "a refusal is given up at 09:59 like a take",
+        (
+            '        if doc["taken"] is True:\n            return confirm',
+            "        if True:\n            return confirm",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AT}::test_take_report_of_a_take_is_given_up_at_the_deadline_also_when_the_arming_is_gone",
+        "auto_arm/chain.py",
+        "a take is told after 09:59",
+        (
+            '        if doc["taken"] is True:\n            return confirm',
+            "        if False:\n            return confirm",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{ATO}::test_told_it_is_sent_up_to_the_sessions_close_and_not_after",
+        "auto_arm/chain.py",
+        "a refusal is told for ever",
+        ("        return take.closed(until, now)", "        return False"),
+    ),
+    b(
+        "AUTOARM",
+        f"{ATO}::test_told_a_drop_with_no_answer_yet_is_told_again_after_a_restart_and_only_until_it_is_answered",
+        "auto_arm/chain.py",
+        "that an arming let go is not told yet is not on the disk",
+        ("codes=(why,), untold=True)", "codes=(why,))"),
+    ),
+    b(
+        "AUTOARM",
+        f"{ATO}::test_told_a_drop_with_no_answer_yet_is_told_again_after_a_restart_and_only_until_it_is_answered",
+        "auto_arm/chain.py",
+        "the api's answer to a refusal is not on the disk",
+        ("str(self._night.status), untold=False)", "str(self._night.status))"),
+    ),
+    b(
+        "AUTOARM",
+        f"{ATO}::test_told_a_restart_under_the_arming_is_told_at_any_hour_until_it_is_answered",
+        "auto_arm/chain.py",
+        "a restart under the arming is told only when the arming is read again",
+        ("codes=(RESTART,), untold=True)", "codes=(RESTART,))"),
+    ),
+    b(
+        "AUTOARM",
+        f"{ATO}::test_told_an_unanswered_drop_keeps_its_reason_when_the_api_still_serves_the_arming",
+        "auto_arm/chain.py",
+        "the restart's code takes the place of the reason it was let go for",
+        (
+            '        if any(d["issued_at"] == issued_at and d["taken"] is False for d, _ in self._reports):',
+            "        if False:",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{ATO}::test_told_a_crash_inside_the_judgement_is_told_by_the_next_process",
+        "auto_arm/chain.py",
+        "the night's close is not on the disk before the judgement",
+        ("issued_at, until=until), now)", "issued_at), now)"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AWA}::test_wait_hook_a_first_poll_waits_and_the_second_takes",
+        "auto_arm/chain.py",
+        "a start is a refusal for the night",
+        ("        if self.wired and self.serving and self._waits(", "        if False and self._waits("),
+    ),
+    b(
+        "AUTOARM",
+        f"{AWA}::test_wait_for_the_old_lease_lasts_150_s_from_the_start_and_then_it_is_judged",
+        "auto_arm/chain.py",
+        "the old lease is waited for without end",
+        ("total_seconds() < LEASE_WAIT_S:", "total_seconds() < 1e9:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AWA}::test_wait_hook_a_view_that_is_unclean_after_the_first_reconcile_is_a_refusal",
+        "gateway.py",
+        "an unclean view after the first reconcile is waited out",
+        (
+            "        out = [] if self.reconcile_clean or self._reconciled else",
+            "        out = [] if self.reconcile_clean else",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AWA}::test_wait_any_other_code_beside_them_is_judged_at_once",
+        "auto_arm/chain.py",
+        "another code beside the start's waits too",
+        ("        if not set(codes) <= may or not (codes or ahead):", "        if not (codes or ahead):"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AWA}::test_wait_what_only_the_chain_sees_against_it_is_judged_at_once_too",
+        "auto_arm/chain.py",
+        "a suspended marker waits too",
+        ("        return self._owed is None and (not m.present or marker.answered(m, auto))", "        return True"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AWA}::test_wait_a_check_that_raises_uses_the_try_once_and_never_again",
+        "auto_arm/chain.py",
+        "a check that raises is met again at every poll",
+        (
+            "        except Exception:  # noqa: BLE001 — the judgement meets it once",
+            "        except ZeroDivisionError:  # the judgement meets it once",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AWA}::test_wait_never_ends_in_an_arming_that_a_fresh_judgement_would_refuse",
+        "auto_arm/chain.py",
+        "a kill set and cleared during the wait is not seen by the judgement",
+        ("        if not codes and raw == self._waited and", "        if False and"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AWA}::test_wait_not_for_an_arming_more_than_5_s_ahead",
+        "auto_arm/chain.py",
+        "an arming far ahead of the clock waits",
+        ("total_seconds() <= AHEAD_S", "total_seconds() <= 60"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AWA}::test_wait_an_arming_issued_up_to_5_s_ahead_is_taken_when_its_second_has_come",
+        "auto_arm/chain.py",
+        "an arming whose second has not come is judged",
+        ("        if not set(codes) <= may or not (codes or ahead):", "        if not set(codes) <= may or not codes:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AWA}::test_wait_no_take_at_or_after_0959",
+        "auto_arm/chain.py",
+        "an arming is taken at 09:59",
+        (
+            "        if confirm.past_deadline(self.now(), self._today(now)):  # asked last",
+            "        if False:  # asked last",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AWA}::test_wait_a_judgement_that_begins_before_0959_and_ends_after_it_takes_nothing",
+        "auto_arm/chain.py",
+        "the deadline is asked before the checks that take time",
+        (
+            "        if confirm.past_deadline(self.now(), self._today(now)):  # asked last",
+            "        if confirm.past_deadline(now, self._today(now)):  # asked last",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AWA}::test_wait_ends_at_0959",
+        "auto_arm/chain.py",
+        "the wait goes on past 09:59",
+        ("        if armed or confirm.past_deadline(now, today) or", "        if armed or"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AR}::test_requester_state_is_the_document_from_the_apis_auto_object",
+        "auto_arm/requester.py",
+        "the state has no time of the standing yes",
+        ('"granted_at": auto.get("granted_at"),', '"granted_at": None,'),
     ),
 ]
 

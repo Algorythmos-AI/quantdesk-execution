@@ -14,7 +14,7 @@ import pytest
 
 from quantdesk_execution.auto_arm import marker, night
 from unit import auto_arm_rig as proto
-from unit.auto_arm_world import T, World
+from unit.auto_arm_world import AUTO_ENV, T, World
 
 UNCLEAN, NO_LEASE = "RECONCILE_UNCLEAN", "LEASE_NOT_HELD"
 
@@ -70,6 +70,22 @@ def test_wait_any_other_code_beside_them_is_judged_at_once(tmp_path: Path, other
     assert w.judge(raw, rec) is None  # and final
 
 
+@pytest.mark.parametrize("what", ["marker", "no_figures", "kill"])
+def test_wait_what_only_the_chain_sees_against_it_is_judged_at_once_too(tmp_path: Path, what: str) -> None:
+    w = World(tmp_path)
+    raw, rec = w.record()
+    if what == "marker":
+        w.chain.suspend("LATCH_DAY")
+    elif what == "kill":
+        w.kill(1)
+    else:
+        w.auto = {"granted": True}
+    w.pre_arm = [UNCLEAN]
+    codes = w.judge(raw, rec, reconciled=False)
+    want = {"marker": "AUTO_SUSPENDED", "kill": "KILL_IN_FORCE", "no_figures": "AUTO_STATE_UNREADABLE"}[what]
+    assert codes == [want, UNCLEAN]
+
+
 def test_wait_not_for_an_arming_this_night_already_had(tmp_path: Path) -> None:
     w = World(tmp_path)
     raw, rec = w.record()
@@ -101,7 +117,7 @@ def test_wait_a_check_that_raises_uses_the_try_once_and_never_again(tmp_path: Pa
         raise RuntimeError("half-way")
 
     with pytest.raises(RuntimeError):
-        w.chain.judge(raw, rec, proto.Environment("paper"), boom, armed=False, reconciled=False)
+        w.chain.judge(raw, rec, AUTO_ENV, boom, armed=False, starting=lambda: [UNCLEAN])
     assert w.night().status == night.JUDGING
     assert w.judge(raw, rec, reconciled=False) is None
 
@@ -146,7 +162,7 @@ def test_wait_a_judgement_that_begins_before_0959_and_ends_after_it_takes_nothin
         w.later(3)
         return []
 
-    assert w.chain.judge(raw, rec, proto.Environment("paper"), slow, armed=False) == ["AUTO_PAST_DEADLINE"]
+    assert w.chain.judge(raw, rec, AUTO_ENV, slow, armed=False) == ["AUTO_PAST_DEADLINE"]
 
 
 @pytest.mark.parametrize("why", ["start", "ahead"])
@@ -260,6 +276,14 @@ def test_wait_hook_a_first_poll_waits_and_the_second_takes(tmp_path: Path) -> No
     _polls(r, 1)
     assert r.gw.armed() and [x["taken"] for x in r.take_reports] == [True]
     assert "ARM_REFUSED" not in r.pages
+
+
+def test_wait_hook_a_view_that_is_unclean_after_the_first_reconcile_is_a_refusal(tmp_path: Path) -> None:
+    r = proto.rig(tmp_path)
+    r.gw.reconcile_clean = False
+    proto.issue(r)
+    _polls(r, 1)
+    assert not r.gw.armed() and r.gw.arm_refused == [UNCLEAN] and night.read(r.data).status == night.REFUSED
 
 
 def test_wait_hook_the_old_process_s_lease_is_waited_for(tmp_path: Path) -> None:

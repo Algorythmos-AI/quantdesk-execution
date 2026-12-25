@@ -130,8 +130,15 @@ class World:
     def judge(
         self, raw: str, rec: ArmingRecord, *, env: Environment = AUTO_ENV, armed: bool = False, reconciled: bool = True
     ) -> Any:
-        first = {} if reconciled else {"reconciled": False}
-        return self.chain.judge(raw, rec, env, lambda: list(self.pre_arm), armed=armed, **first)
+        own = {"LEASE_NOT_HELD"} | (set() if reconciled else {"RECONCILE_UNCLEAN"})
+        return self.chain.judge(
+            raw,
+            rec,
+            env,
+            lambda: list(self.pre_arm),
+            armed=armed,
+            starting=lambda: [c for c in self.pre_arm if c in own],
+        )
 
     def take(self, **over: Any) -> ArmingRecord:
         """Everything green: judged, taken and settled, as the gateway does in one poll."""

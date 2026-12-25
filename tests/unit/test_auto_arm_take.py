@@ -5,6 +5,7 @@ restart; a restart under one writes the suspended marker; the api is told of the
 from __future__ import annotations
 
 import datetime as dt
+import json
 import os
 from pathlib import Path
 from typing import Any
@@ -376,6 +377,19 @@ def test_take_report_of_a_take_is_given_up_at_the_deadline(tmp_path: Path) -> No
     assert len(w.reports) > n and not any(r["taken"] for r in w.reports[n:])
 
 
+def test_take_report_of_a_take_is_given_up_at_the_deadline_also_when_the_arming_is_gone(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    w.report_answers = [(None, ())] * 50
+    w.take()
+    w.later(10)
+    w.chain.step(None)  # the owner withdrew it at the api: nobody lets it go here
+    n = len(w.reports)
+    assert n == 2
+    w.at(9, 59, 0)
+    w.chain.step(None)
+    assert len(w.reports) == n
+
+
 def test_take_report_that_raises_never_stops_the_take(tmp_path: Path) -> None:
     w = World(tmp_path)
 
@@ -495,7 +509,7 @@ def test_take_never_noted_by_the_deadline_is_dropped_though_root_confirmed(tmp_p
 )
 def test_take_the_api_refusing_the_report_of_a_take_drops_the_arming_at_once(tmp_path: Path, answer: Any) -> None:
     """The api does not hold this arming as taken: nothing stays armed here on its own. Dropped with no disarm and
-    no marker (the api's own record says why), paged once, and the report is never sent again."""
+    no marker (the api's own record says why), paged once, and the take is never reported again."""
     w = World(tmp_path)
     w.report_answers = [answer]
     rec = w.take()
@@ -508,7 +522,8 @@ def test_take_the_api_refusing_the_report_of_a_take_drops_the_arming_at_once(tmp
     for _ in range(3):
         w.later(10)
         assert w.chain.step(None) is None
-    assert len(w.reports) == 1
+    # the take once, and once that it was let go
+    assert [(r["taken"], r["codes"]) for r in w.reports] == [(True, []), (False, ["ARM_TAKE_REPORT_REFUSED"])]
     w.start()
     raw, again = w.record()
     assert w.judge(raw, again) not in ([], None)  # and never taken again that day
@@ -521,13 +536,13 @@ def test_take_the_apis_422_for_a_withdrawn_or_a_late_take_drops_the_arming(
 ) -> None:
     """The api's own answer to a take it withdrew, or heard of after the deadline, through the real client: a 422
     whose body is the api's error body (`error` and `codes`). Nothing stays armed here: dropped in the next step,
-    no disarm, no marker, paged once with the api's code in the log line, the report never sent again and the
+    no disarm, no marker, paged once with the api's code in the log line, the take never reported again and the
     arming never taken again that day. The status alone drops it: a body that cannot be read changes only the log."""
     w = World(tmp_path)
-    posts: list[str] = []
+    posts: list[tuple[str, bool]] = []
 
     def api(req: httpx.Request) -> httpx.Response:
-        posts.append(req.url.path)
+        posts.append((req.url.path, json.loads(req.content)["taken"]))
         if shape == "not_json":
             return httpx.Response(422, content=b"<html>")
         return httpx.Response(
@@ -548,7 +563,7 @@ def test_take_the_apis_422_for_a_withdrawn_or_a_late_take_drops_the_arming(
     for _ in range(3):
         w.later(10)
         assert w.chain.step(None) is None
-    assert posts == ["/ingest/arm_taken"]
+    assert posts == [("/ingest/arm_taken", True), ("/ingest/arm_taken", False)]  # the take, and that it was let go
     raw, again = w.record()
     assert w.judge(raw, again) not in ([], None)
 
@@ -583,7 +598,8 @@ def test_take_a_200_that_comes_back_at_or_after_the_deadline_is_not_the_api_taki
     w.chain.step(rec)
     assert w.chain.entry_codes(rec) == ["AUTO_TAKE_UNREPORTED"]
     assert w.chain.step(rec) == auto_arm.DROP
-    assert w.chain.entry_codes(rec) != [] and w.night().status == night.DROPPED and len(w.reports) == 2
+    assert w.chain.entry_codes(rec) != [] and w.night().status == night.DROPPED
+    assert [r["taken"] for r in w.reports] == [True, True, False]
 
 
 def test_take_report_pages_are_paged_again_on_a_later_night(tmp_path: Path) -> None:

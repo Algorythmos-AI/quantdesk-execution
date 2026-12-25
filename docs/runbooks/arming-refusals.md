@@ -74,10 +74,19 @@ record is the data folder's `auto-arm-night`; execution reports each take and ea
 | The api's answer to the report of a take | Execution |
 |---|---|
 | 200 | the take is noted; entries open once the confirmation is valid too |
-| any other 4xx, whatever its codes: 422 `NO_SUCH_ARMING` (the api serves no such arming), 422 `ARMING_WITHDRAWN` (the api withdrew it before it heard of the take), 422 `NOT_TAKEN_BY_DEADLINE` (the api heard of the take at or after 09:59 by its own clock), an invalid document, a key not accepted | drops the arming in that poll: no disarm row, no disarm report, no `auto-arm-suspended`. Pages `ARM_TAKE_REPORT_REFUSED`; the status and codes are in the log line `auto_arm_take_report_refused`. Never sent again, never taken again that day |
+| any other 4xx, whatever its codes: 422 `NO_SUCH_ARMING` (the api serves no such arming), 422 `ARMING_WITHDRAWN` (the api withdrew it before it heard of the take), 422 `NOT_TAKEN_BY_DEADLINE` (the api heard of the take at or after 09:59 by its own clock), an invalid document, a key not accepted | drops the arming in that poll: no disarm row, no disarm report, no `auto-arm-suspended`. Pages `ARM_TAKE_REPORT_REFUSED`; the status and codes are in the log line `auto_arm_take_report_refused`. The take is never reported again; that it was let go is (below). Never taken again that day |
 | a 5xx, a 408, 425 or 429, no answer (unreachable, a timeout after 3 s), anything that cannot be read | pages `ARM_TAKE_REPORT_FAILED` once and sends again every 5 s until 09:59. Meanwhile every entry is refused with `AUTO_TAKE_UNREPORTED`, confirmed or not; at 09:59 the arming is dropped as an unconfirmed one is |
 
-The report of a refused take is sent the same way; nothing is armed then, whatever the answer.
+Whatever is refused or let go is told as well: `taken: false` with the reason, every 5 s until the api answers 200 or
+a 4xx, up to the session's close, and by the next process when none came before a restart. The reasons of an arming
+that had been taken: `AUTO_UNCONFIRMED` (no valid confirmation by 09:59), `AUTO_TAKE_UNREPORTED` (confirmed, but the
+api never took note of the take), `ARM_TAKE_REPORT_REFUSED` (the api's 4xx), `AUTO_RESTART`. Nothing is armed then,
+whatever the answer.
+
+A start is not a refusal. While the only thing against the arming is that this process has not reconciled yet
+(`RECONCILE_UNCLEAN`), that the lease is not its own yet (`LEASE_NOT_HELD`, up to 150 s after the start), or that the
+arming was issued up to 5 s ahead of this clock, it is not judged: nothing is written, paged or told, and the next poll
+looks again. Anything else against it is judged at once. The wait ends at 09:59 New York.
 
 | Code | Meaning | Owner step |
 |---|---|---|
@@ -87,6 +96,7 @@ The report of a refused take is sent the same way; nothing is armed then, whatev
 | `AUTO_SECOND_TODAY` | an automatic arming was already judged today (taken, refused or dropped) | none: one a day. Arm by hand if wanted |
 | `AUTO_RESTART` | the service started while today's automatic arming was in force. Also the `code` of the suspended file it writes | as `AUTO_SUSPENDED` |
 | `AUTO_ENV_NOT_ALLOWED` | the account's environment, or the record's, is not the one automatic arming exists for | none: arm by hand |
+| `AUTO_PAST_DEADLINE` | read or judged at or after 09:59 New York, by this clock: nothing is taken any more | none: arm by hand |
 | `AUTO_NOT_TODAY` | the record was issued on another New York date | look at the api's clock and the record it serves |
 | `AUTO_STATE_UNREADABLE` | the api's `auto` state gave no figures hash to hold the confirmation against | look at the api (`GET /control/state`) |
 | `KILL_IN_FORCE`, `KILL_SINCE_ISSUE` | a kill is set, the kill folder cannot be read, or it changed after the record was issued | the kill is the owner's: clear it, then give the standing yes again |

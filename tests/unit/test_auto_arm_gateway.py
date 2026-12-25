@@ -268,7 +268,7 @@ def test_hook_the_api_refusing_the_take_report_drops_the_arming_in_the_same_poll
     confirm(r)
     _doc, res = enter(r, "ABC")
     assert res.status == "refused"
-    assert len(r.take_reports) == 1
+    assert [x["taken"] for x in r.take_reports] == [True, False]  # the take, and in the same poll that it was let go
 
 
 @pytest.mark.parametrize("code", ["ARMING_WITHDRAWN", "NOT_TAKEN_BY_DEADLINE"])
@@ -290,7 +290,7 @@ def test_hook_the_apis_422_for_a_withdrawn_or_a_late_take_leaves_the_gateway_dis
     for _ in range(3):
         r.beat()
         r.gw.poll()
-    assert r.gw.arming is None and len(r.take_reports) == 1 and proto.arms(r) == 1
+    assert r.gw.arming is None and [x["taken"] for x in r.take_reports] == [True, False] and proto.arms(r) == 1
 
 
 @pytest.mark.parametrize("answer", [(503, ()), (None, ()), True, None])
