@@ -12,8 +12,10 @@ The T1 tests look at what reaches the broker, not at how the gateway words its a
 
 from __future__ import annotations
 
+import copy
 import dataclasses
 import datetime as dt
+import itertools
 from collections.abc import Callable
 from decimal import Decimal
 from pathlib import Path
@@ -24,7 +26,7 @@ from quantdesk_core import ledger
 from quantdesk_core.clock import ET, to_utc_iso
 
 from doubles.rig import OCC, Rig
-from quantdesk_execution.broker.base import BrokerError, TransportError
+from quantdesk_execution.broker.base import BrokerError, BrokerRejected, TransportError
 from quantdesk_execution.oms.trades import Trade
 from quantdesk_execution.outbox.machine import S
 from quantdesk_execution.protect.orders import collared_sell_price
@@ -2061,3 +2063,266 @@ def test_guard_t1_executions_own_held_flatten_is_paged_at_every_poll(tmp_path: P
     r.kill(3)
     polls(r, 15)
     assert r.pages.count("FLATTEN_DEFERRED_T1") == 3
+
+
+# ---- the safety review of a lost order's settlement (V3) ----------------------------------------------------------
+def _lost_sell(
+    tmp_path: Path, ids_only: bool = True, qty: int = 1, sells: int = 1, after_s: float = 121
+) -> tuple[Rig, Trade]:
+    """A sell the broker never got, its process dead, the next one holding the lease. `ids_only`: only lookups by our
+    own order id get no answer; else no lookup of one order does."""
+    r, t = opened(tmp_path, qty)
+
+    def dies(req: OrderRequest) -> None:
+        if is_sell(req):
+            r.b.on_place.clear()
+            raise ProcessDied
+
+    r.b.on_place.append(dies)
+    with pytest.raises(ProcessDied):
+        r.submit(exit_intent(r, qty=sells))
+    r.clock.sleep(after_s)
+    if after_s < 121:
+        r.lease_store.rows.clear()  # the lease is not what is measured
+    next_process(r)
+    r.pages.clear()
+    if ids_only:
+
+        def lost(*_a: Any, **_kw: Any) -> Any:
+            raise TransportError("lookup timeout")
+
+        r.b.get_by_client_id = lost  # type: ignore[method-assign]
+    else:
+        r.b.fail_gets = 10**6
+    return r, r.oms.trades[t.trade_id]
+
+
+@pytest.mark.parametrize("error", [TransportError("history"), BrokerRejected(403, "read refused")])
+def test_v3_1_a_history_that_cannot_be_read_never_settles_a_lost_order(tmp_path: Path, error: BrokerError) -> None:
+    r, t = _lost_sell(tmp_path)
+    real = r.b.orders_since
+
+    looks: list[dt.datetime] = []
+
+    def unread(_after: dt.datetime) -> Any:
+        looks.append(r.clock())
+        raise error
+
+    r.b.orders_since = unread  # type: ignore[method-assign]
+    assert polls(r, 120, until=lambda: "NO_STOP_ORDER_UNKNOWN_T1" in r.pages) <= 60
+    polls(r, 120)
+    leg = r.outbox.legs[t.exit_cids[-1]]
+    assert leg.unresolved and r.b.working(OCC) == [] and r.pages.count("NO_STOP_ORDER_UNKNOWN_T1") == 1
+    assert all((b - a).total_seconds() >= 10 for a, b in itertools.pairwise(looks))  # a page of calls, not each poll
+    r.b.orders_since = real  # type: ignore[method-assign]
+    assert polls(r, 60, until=lambda: len(r.b.resting_stops(OCC)) == 1) <= 20  # asked again
+
+
+def test_v3_1_one_failed_look_in_the_history_is_asked_again_and_not_paged(tmp_path: Path) -> None:
+    r, t = _lost_sell(tmp_path)
+    real, looks = r.b.orders_since, [0]
+
+    def once(after: dt.datetime) -> Any:
+        looks[0] += 1
+        if looks[0] == 1:
+            raise TransportError("history")
+        return real(after)
+
+    r.b.orders_since = once  # type: ignore[method-assign]
+    polls(r, 60, until=lambda: looks[0] == 1)
+    assert r.outbox.legs[t.exit_cids[-1]].unresolved and r.b.working(OCC) == []
+    assert polls(r, 60, until=lambda: len(r.b.resting_stops(OCC)) == 1) <= 20
+    assert not [x for x in r.pages if x.startswith("NO_STOP")]
+
+
+def test_v3_2_lookups_that_fail_for_hours_never_stop_the_poll(tmp_path: Path) -> None:
+    r, t = _lost_sell(tmp_path)
+    r.oms.s.resolver._failed[t.exit_cids[-1]] = 5000  # what hours of polls reach
+    polls(r, 120)
+    assert len(r.b.resting_stops(OCC)) == 1
+
+
+def _lost_stop(tmp_path: Path) -> tuple[Rig, Trade]:
+    """The broker ended the stop; the one sent in its place never arrived, and its process is dead."""
+    r, t = opened(tmp_path)
+    r.b.cancel(r.b.resting_stops(OCC)[0].id)
+
+    def dies(req: OrderRequest) -> None:
+        if is_stop(req):
+            r.b.on_place.clear()
+            raise ProcessDied
+
+    r.b.on_place.append(dies)
+    with pytest.raises(ProcessDied):
+        polls(r, 5)
+    r.lease_store.rows.clear()  # the lease is not what is measured
+    next_process(r)
+    r.pages.clear()
+
+    def lost(*_a: Any, **_kw: Any) -> Any:
+        raise TransportError("lookup timeout")
+
+    r.b.get_by_client_id = lost  # type: ignore[method-assign]
+    return r, r.oms.trades[t.trade_id]
+
+
+def _watched(r: Rig, t: Trade, n: int) -> list[str]:
+    """`n` orders of the day already settled ABSENT, older than any other in the outbox."""
+    old = {}
+    for i in range(n):
+        leg = copy.copy(r.outbox.legs[t.entry_cid])
+        leg.cid, leg.intent_id, leg.state, leg.broker_id = f"{t.entry_cid[:-1]}{i + 4}", f"other{i}", S.ABSENT, None
+        old[leg.cid] = leg
+    now = dict(r.outbox.legs)
+    r.outbox.legs.clear()
+    r.outbox.legs.update({**old, **now})
+    return list(old)
+
+
+@pytest.mark.parametrize("n", [5, 8])
+def test_v3_3_absent_legs_that_are_only_watched_never_starve_a_lost_stop(tmp_path: Path, n: int) -> None:
+    r, t = _lost_stop(tmp_path)
+    _watched(r, t, n)
+    assert polls(r, 600, until=lambda: len(r.b.resting_stops(OCC)) == 1) <= 60
+
+
+def test_guard_v3_3_absent_legs_take_turns_while_a_lost_stop_is_looked_up(tmp_path: Path) -> None:
+    r, t = _lost_stop(tmp_path)
+    watched = _watched(r, t, 5)
+    r.b.fail_reads = 10**6  # no view: the stop stays unresolved throughout
+    real, seen = r.oms.s.resolver.resolve, []
+
+    def resolve(leg: Any) -> Any:
+        seen.append((r.clock(), leg.cid))
+        return real(leg)
+
+    r.oms.s.resolver.resolve = resolve  # type: ignore[method-assign]
+    polls(r, 300)
+    assert set(watched) <= {c for _, c in seen}
+    for at, _ in seen:
+        assert len([1 for x, _ in seen if 0 <= (at - x).total_seconds() < 60]) <= 5  # the cap of all legs stands
+
+
+@pytest.mark.parametrize("when", ["before the start", "after the start"])
+def test_v3_4_a_clock_set_back_an_hour_holds_a_lost_order_no_longer_than_its_window(tmp_path: Path, when: str) -> None:
+    r, t = _lost_sell(tmp_path)
+    if when == "after the start":
+        polls(r, 4)
+        assert r.outbox.legs[t.exit_cids[-1]].unresolved
+    r.clock.t -= dt.timedelta(hours=1)
+    if when == "before the start":
+        next_process(r)
+        r.b.get_by_client_id = lambda *_a, **_kw: (_ for _ in ()).throw(TransportError("lookup timeout"))  # type: ignore
+        r.lease_store.rows.clear()  # the rig's lease reads the clock that was set back, the real one the database's
+    waited = [0]
+
+    def look() -> bool:
+        waited[0] += 1
+        return len(r.b.resting_stops(OCC)) == 1
+
+    polls(r, 1200, until=look)
+    assert waited[0] * POLL_S <= 400
+
+
+def test_guard_v3_4_an_order_sent_after_the_clock_was_set_back_still_has_its_whole_window(tmp_path: Path) -> None:
+    r, t = opened(tmp_path)
+    r.oms.s.resolver.sweep()
+    r.clock.t -= dt.timedelta(hours=1)
+    r.oms.s.resolver.sweep()
+    leg = r.outbox.sent("exit", t.trade_id, t.engine, _a_sell(r, t), must_journal=False)
+    start = r.clock()
+    while leg.state is not S.ABSENT and (r.clock() - start).total_seconds() < 600:
+        r.clock.sleep(5)
+        r.oms.s.resolver.sweep()
+    assert (r.clock() - start).total_seconds() >= 120
+
+
+def _a_sell(r: Rig, t: Trade) -> OrderRequest:
+    return dataclasses.replace(
+        r.outbox.legs[t.entry_cid].request, client_order_id=t.entry_cid.replace("-e0", "-x0"), side="sell"
+    )
+
+
+def test_v3_5_a_page_goes_out_once_when_the_trades_file_cannot_be_saved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    r, t = _lost_sell(tmp_path)
+    r.b.fail_reads = 10**6
+    t.page_no = 0
+    real, failed = r.oms.save, [0]
+
+    def save(x: Trade) -> None:
+        if failed[0] == 0:
+            failed[0] = 1
+            raise OSError("disk full")
+        real(x)
+
+    monkeypatch.setattr(r.oms, "save", save)
+    polls(r, 120)
+    assert failed[0] == 1 and r.pages.count("NO_STOP_ORDER_UNKNOWN_T1") == 1
+
+
+@pytest.mark.parametrize("asks", ["kill 3", "session end", "engine flatten"])
+@pytest.mark.parametrize("sells", [1, 2])
+def test_a_lost_sell_never_keeps_a_closer_from_selling_every_lot(tmp_path: Path, asks: str, sells: int) -> None:
+    """The lost sell was of one lot, or of both. Lookups by our own order id stay unanswered throughout."""
+    r, t = _lost_sell(tmp_path, qty=2, sells=sells)
+    r.arm()
+    r.fill_sells_when_sleeping(OCC)
+    if asks == "kill 3":
+        r.kill(3)
+    elif asks == "session end":
+        r.clock.t = r.clock.t.replace(hour=15, minute=51, second=0)
+    doc = exit_intent(r, "flatten", qty=2) if asks == "engine flatten" else None
+
+    def look() -> bool:
+        if doc is not None and t.held:
+            r.submit(doc)
+        return t.held == 0
+
+    assert _never_over(r, 300, until=look) <= 60
+    assert sold(r) == 2 and r.b.working(OCC) == [] and r.b.held_qty(OCC) == 0
+
+
+@pytest.mark.parametrize("sells", [1, 2])
+def test_v3_4_a_second_stop_waits_no_longer_for_a_clock_set_back(tmp_path: Path, sells: int) -> None:
+    r, _ = _lost_sell(tmp_path, qty=2, sells=sells)
+    polls(r, 4)
+    r.clock.t -= dt.timedelta(hours=1)
+    waited = [0]
+
+    def look() -> bool:
+        waited[0] += 1
+        return sum(x.qty for x in r.b.resting_stops(OCC)) == 2
+
+    polls(r, 1200, until=look)
+    assert waited[0] * POLL_S <= 400
+
+
+def test_v3_4_an_order_recorded_ahead_of_the_clock_is_looked_for_in_the_whole_session(tmp_path: Path) -> None:
+    """The clock ran an hour ahead when the sell went out and was set right after: its record is in the future."""
+    r, _ = opened(tmp_path)
+    die_after_accept(r, is_sell, "unanswered")
+    with pytest.raises(ProcessDied):
+        r.submit(exit_intent(r))
+    (rec,) = [x for x in r.b.working(OCC) if x.type == "limit"]
+    r.lease_store.rows.clear()
+    next_process(r)
+    leg = r.outbox.legs[rec.cid]
+    leg.sent_at += dt.timedelta(hours=1)
+    asked: list[dt.datetime] = []
+    real = r.b.orders_since
+    r.b.orders_since = lambda after: asked.append(after) or real(after)  # type: ignore
+    r.b.get_by_client_id = lambda *_a, **_kw: None  # type: ignore
+    r.oms.s.resolver.resolve(leg)
+    assert asked[0] < rec.submitted_at and leg.broker_id == rec.id
+
+
+def test_v3_1_a_lookup_the_broker_refuses_is_a_lookup_without_an_answer(tmp_path: Path) -> None:
+    r, _ = _lost_sell(tmp_path)
+
+    def refused(*_a: Any, **_kw: Any) -> Any:
+        raise BrokerRejected(403, "read refused")
+
+    r.b.get_by_client_id = refused  # type: ignore[method-assign]
+    assert polls(r, 120, until=lambda: len(r.b.resting_stops(OCC)) == 1) <= 60

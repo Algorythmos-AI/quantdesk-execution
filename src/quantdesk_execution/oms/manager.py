@@ -187,6 +187,8 @@ class OMS:
         if self._views_agree[t.trade_id] >= 2:
             for leg in legs:
                 self.s.resolver.never_arrived(leg)
+            if any(self.s.resolver.unread(x) >= 2 for x in legs):  # it lasts: one failed look is asked again first
+                self._no_stop(t)
             if any(x.state is S.ABSENT for x in legs):  # not one the history has just shown
                 self.note(t, "LOST_ORDER_SETTLED")
 
@@ -231,7 +233,7 @@ class OMS:
         if not extra and (cur.remaining >= target or not self._lost_part(t)):
             return False
         covered = cur.remaining + sum(o.remaining for o in extra)
-        last, now = self._part_tried.get(t.trade_id), self.now()
+        last, now = self._part_tried.get(t.trade_id), self.s.resolver.steady()
         due = last is None or (now - last).total_seconds() >= PART_STOPS_TRY_S
         if covered == target:
             self._resized(t)
@@ -901,7 +903,8 @@ class OMS:
         another's under the pager's day key (E2)."""
         if not t.page_no:
             t.page_no = 1 + sum(1 for x in self.trades.values() if x.date == t.date and x.page_no)
-            self.save(t)
+            with contextlib.suppress(Exception):  # the page goes out though its number could not be saved
+                self.save(t)
         self.page(f"{code}_T{t.page_no}")
 
     def note_once(self, t: Trade, code: str, *, note_every: bool = False) -> None:
