@@ -38,18 +38,27 @@ class Unread(Many):
         for name in ("account", "open_orders", "positions", "position", "get", "place", "cancel"):
             self._watch(name)
 
+    @property
+    def gone(self) -> float:
+        """Seconds since the last good renewal before the outage: unlike `age`, it goes on when the store is back."""
+        return self.age if self.lost_at is None else self.r.clock().timestamp() - self.lost_at
+
+    def lose(self) -> None:
+        super().lose()
+        self.lost_at = self.store.good_at
+
     def _watch(self, name: str) -> None:
         real = getattr(self.r.b, name)
 
         def call(*a: Any, **k: Any) -> Any:
-            if self.age >= self.full_from:
+            if self.gone >= self.full_from:
                 self.use_up()
             names, start, long = self.fail
             path, now = WAITS_WITH.get(name, name), self.r.clock().timestamp()
             step, until = self.wait.get(path, (1.0, 0.0))
             if now < until:
                 raise TransportError("BACKING_OFF")
-            if path in names and start <= self.age < start + long:
+            if path in names and start <= self.gone < start + long:
                 self.r.clock.t += dt.timedelta(seconds=1)
                 self.wait[path] = (min(step * 2, 60.0), self.r.clock().timestamp() + min(step * 2, 60.0))
                 self.look()
@@ -261,6 +270,82 @@ def test_db3_the_store_back_between_a_stops_cancel_and_its_landing_leaves_the_lo
     s.store.down = False
     s.run_for(40)
     assert s.under_stops() and s.longest() <= 6
+
+
+def _back_unseen(tmp: Path, read: str, long: float = 60.0, *, land_s: float = 5.0, **kw: Any) -> Unread:
+    """The store comes back while a stop's cancel is under way, and from then on `read` fails for `long` seconds."""
+    s = Unread(tmp, land_s=land_s, **kw)
+    s.lose()
+    s.poll_until(lambda: bool(s.sent("cancel", "stop")))
+    s.store.down, s.fail = False, ((read,), s.gone, long)
+    return s
+
+
+@pytest.mark.parametrize("land_s", [3.0, 5.0, 10.0])
+@pytest.mark.parametrize("read", VIEW)
+def test_db3_a_stop_that_ends_after_the_return_is_followed_although_no_view_comes(
+    tmp_path: Path, read: str, land_s: float
+) -> None:
+    s = _back_unseen(tmp_path, read, land_s=land_s)
+    s.run_for(55)
+    assert s.bare[0] and s.longest() <= 6 and s.under_stops()
+    s.run_for(60)
+    assert s.under_stops() and not s.sells(0)
+
+
+def test_db3_a_stop_that_ends_after_the_return_is_followed_with_the_trades_own_calls(tmp_path: Path) -> None:
+    """Every window used up from the return on: not one read of the view goes out either."""
+    s = _back_unseen(tmp_path, "account", 0.0)
+    s.full_from = 0.0
+    s.run_for(60)
+    assert s.bare[0] and s.longest() <= 8 and s.under_stops()
+
+
+@pytest.mark.parametrize("wait", [0.0, 6.0, 20.0, 40.0])
+@pytest.mark.parametrize("who", ["kill 3", "exit", "flatten"])
+@pytest.mark.parametrize("read", VIEW)
+def test_db3_a_close_by_another_hand_right_after_the_return_leaves_no_lot_alone(
+    tmp_path: Path, read: str, who: str, wait: float
+) -> None:
+    """Never two orders for one lot (`one_order_a_lot`), and the stop put back is not taken away and forgotten."""
+    s = _back_unseen(tmp_path, read)
+    s.run_for(wait)
+    if who == "kill 3":
+        s.r.kill(3, "options_clone")
+    else:
+        s.ask(who, 0, 1)
+    s.run_for(60)
+    assert s.longest() <= 12
+    s.sells_fill = True
+    s.run_for(80)
+    assert s.r.b.held_qty(OCCS[0]) == 0 or (who != "kill 3" and s.under_stops())
+
+
+@pytest.mark.parametrize("read", VIEW)
+def test_db3_a_stop_that_fills_after_the_return_is_booked_although_no_view_comes(tmp_path: Path, read: str) -> None:
+    s = _back_unseen(tmp_path, read)
+    s.fills_stop = True
+    s.run_for(50)
+    assert s.r.b.held_qty(OCCS[0]) == 0 and s.trades[0].state == "closed" and s.trades[0].exit_reason == "stop"
+    assert not s.sent("place")
+
+
+@pytest.mark.parametrize("read", VIEW)
+def test_db3_a_restart_right_after_the_return_puts_the_stop_back_with_the_first_view(tmp_path: Path, read: str) -> None:
+    s = _back_unseen(tmp_path, read, 20.0)
+    s.r.restart()
+    s.r.sender.confirm_polls = 20
+    s.run_for(160)  # the new process has the lease once the old one's row has run out
+    assert s.under_stops() and not s.sells(0)
+
+
+def test_db3_a_trade_left_bare_for_60_s_after_the_return_is_paged_once(tmp_path: Path) -> None:
+    s = _back_unseen(tmp_path, "account", 200.0)
+    s.fail = (("account", "get"), s.gone, 200.0)
+    s.run_for(50)
+    assert not [p for p in s.r.pages if "NO_STOP" in p]
+    s.run_for(50)
+    assert [p for p in s.r.pages if "NO_STOP" in p] == ["DATABASE_LOST_NO_STOP_T1"]
 
 
 # ---- a restart ---------------------------------------------------------------------------------------------------
