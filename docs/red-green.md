@@ -1580,6 +1580,23 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | FX-1 | `test_fx1_an_exit_asked_before_the_first_poll_sells_what_is_left` | what the entry's own stop filled is never asked for after a start (`oms/manager.py`) | yes | yes |
 | FX-1 | `test_fx1_while_the_broker_does_not_answer_for_it_the_trade_is_held_and_its_stop_stays` | a trade whose entry's own stop is not answered for is not held (`oms/manager.py`) | yes | yes |
 | FX-1 | `test_fx1_a_refused_read_of_the_entry_holds_its_own_trade_and_ends_no_poll` | a refused read of the entry leaves the poll (`oms/manager.py`) | yes | yes |
+| FX-1 | `test_fx1_refused_reads_of_held_trades_leave_the_calls_another_trade_needs` | a refused read is asked at every poll for ever (`oms/manager.py`) | yes | yes |
+| FX-1 | `test_fx1_a_refused_read_is_asked_at_every_poll_for_30_s_then_once_in_30_s` | a refused read is asked at every poll for ever (`oms/manager.py`) | yes | yes |
+| FX-1 | `test_fx1_a_refused_read_is_asked_at_every_poll_for_30_s_then_once_in_30_s` | an answer does not end the wait after a refusal (`oms/manager.py`) | yes | yes |
+| FX-1 | `test_fx1_a_read_without_an_answer_is_asked_once_at_every_poll` | a lost answer waits as a refused read does (`oms/manager.py`) | yes | yes |
+| FX-1 | `test_fx1_a_read_without_an_answer_is_asked_once_at_every_poll` | the entry is read again at every way to a sell (`oms/manager.py`) | yes | yes |
+| FX-1 | `test_fx1_the_entry_s_own_stop_read_by_its_id_waits_after_a_refusal_too` | the refused read of the entry's own stop by its id is asked at every poll for ever (`oms/manager.py`) | yes | yes |
+| FX-1 | `test_fx1_the_log_names_the_error_that_holds_a_trade_and_never_its_text` | the log has the text of the error (`oms/manager.py`) | yes | yes |
+| FX-1 | `test_fx1_a_refused_read_of_a_filled_entry_is_paged_once_and_taken_up_by_the_next_poll_that_is_answered` | lots just bought wait 30 s for a read that was refused (`oms/manager.py`) | yes | yes |
+| FX-1 | `test_fx1_a_refused_read_of_a_buy_that_has_not_ended_keeps_nothing_of_its_trade_waiting` | a refused read of the buy ends its trade's turn (`oms/manager.py`) | yes | yes |
+| FX-1 | `test_fx1_a_refused_read_of_one_sell_leaves_the_others_booked` | a refused read of one sell ends its trade's turn (`oms/manager.py`) | yes | yes |
+| FX-1 | `test_fx1_a_refused_read_of_one_sell_leaves_the_others_booked` | a refused read is not paged (`oms/manager.py`) | yes | yes |
+| FX-1 | `test_fx1_a_refused_read_of_the_trade_s_stop_rests_no_second_one_and_leaves_the_calls_to_the_others` | a refused read of the trade's stop is asked at every poll for ever (`oms/manager.py`) | yes | yes |
+| FX-1 | `test_fx1_a_refused_read_of_the_trade_s_stop_rests_no_second_one_and_leaves_the_calls_to_the_others` | a refused read is asked twice in one poll (`oms/manager.py`) | yes | yes |
+| FX-1 | `test_fx1_a_delivery_has_no_entry_of_ours_and_is_not_held_after_a_restart` | a delivery is held for the stop of an entry it never had (`oms/manager.py`) | yes | yes |
+| FF-1 | `test_ff1_a_filled_buy_the_list_gives_back_is_never_settled_as_a_late_sell` | a buy given back by the list is settled as a late sell (`oms/manager.py`) | yes | yes |
+| FX-8 | `test_fx8_a_cancel_the_broker_refused_for_longer_than_30_s_is_still_asked_and_ends_the_late_stop` | a cancel refused for over 30 s is never asked again (`oms/manager.py`) | yes | yes |
+| FX-1 | `test_fx1_an_answer_that_does_not_say_what_it_sold_ends_no_hold_and_takes_no_stop` | an entry shown without its stop ends the hold (`oms/manager.py`) | yes | yes |
 | FX-1 | `test_fx1_it_is_booked_by_value_and_once` | what the entry's own stop filled is never asked for after a start (`oms/manager.py`) | yes | yes |
 | FX-1 | `test_fx1_a_healthy_restart_asks_for_it_only_when_a_later_stop_took_its_place` | the entry is read also while its own stop is followed (`oms/manager.py`) | yes | yes |
 | FX-1 | `test_fx1_a_healthy_restart_around_a_partial_fill_pages_no_missing_stop` | the entry's own stop is made the trade's stop after it ended (`oms/manager.py`) | yes | yes |

@@ -958,9 +958,9 @@ def test_fx1_a_delivery_has_no_entry_of_ours_and_is_not_held_after_a_restart(
     reads: list[str] = []
     by_client_id = r.b.get_by_client_id
 
-    def reads_of(cid: str, *, priority: bool = False) -> Any:
-        reads.append(cid)
-        return by_client_id(cid, priority=priority)
+    def reads_of(client_order_id: str, *, priority: bool = False) -> Any:
+        reads.append(client_order_id)
+        return by_client_id(client_order_id, priority=priority)
 
     r.b.get_by_client_id = reads_of  # type: ignore[method-assign]
     polls(r, 1)

@@ -205,8 +205,19 @@ not show, and every send of this one is refused by the lease.
   422 while the broker still shows the stop resting, another trade can wait 204 to 223 s for its close (measured with
   two trades, 3 of 7 start moments), until close-in-turn. The trade whose own stop it is, late or not, is not closed for
   as long as this lasts, by an exit, by kill 3 or at the end of the session: no sell is sent beside a stop that rests.
-  The stop covers the lots meanwhile (an option's stop is a day order: until the close), no page names the close that
-  waits, and the trade is sold within seconds once the cancel lands.
+  The stop covers the lots meanwhile (an option's stop is a day order: until the close), the gateway's own close (kill 3,
+  the session's end) is paged after five minutes by `FLATTEN_NOT_FLAT`, an engine's exit that waits is not, and the trade
+  is sold within seconds once the cancel lands.
+- **A named limit: a read of a stock trade's entry that the broker refuses.** After a restart it holds that trade without
+  a time limit (FX-1), as does an answer that shows no such order: no exit, no kill 3, no new stop, while a stop that
+  rests stays. A read that is refused (a `401`, `403` or `422`, not one without an answer) is asked at every poll for
+  30 s, then once in 30 s for that order, so that several held trades leave the calls another trade's stop or close
+  needs; an answer is taken up within 30 s. What is seen is `ORDER_LIST_UNREADABLE` at once, which names no trade, and
+  for a trade with no stop resting `NO_STOP_ORDER_UNKNOWN` at about two minutes, and `NO_KNOWN_STOP` at 60 s once the
+  alarms are joined. The 30 s at every poll still cost something: with two or three trades held, a stop another trade
+  loses 34 to 62 s after the restart is seen late, up to 18 s with two and 28 s with three (measured). The same rule goes
+  for the reads of a trade's stops and sells; a refused read of a buy is asked at every poll, for it takes none of the
+  protective calls. A refusal is paged by its code (`BROKER_REJECTED`) and ends no trade's turn.
 - **A named limit: a restart forgets a late stop whose cancel has not landed.** Only the running process knows that the
   stop is one too many, so after a restart nobody asks for its cancel again: it rests on beside the trade's own stop,
   also once the trade has closed, and among other lots of the contract it can sell those. What is seen is two stops for
