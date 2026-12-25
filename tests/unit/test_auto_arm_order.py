@@ -20,6 +20,14 @@ from unit.test_auto_arm_holes import take, taken_and_confirmed
 SLOW_S = 2.6
 
 
+def _noted(into: list[str], name: str, then: Callable[..., Any]) -> Callable[..., Any]:
+    def call(*a: Any) -> Any:
+        into.append(name)
+        return then(*a)
+
+    return call
+
+
 def _slow(r: Any, calls: list[str]) -> None:
     """Every api call takes 2.6 s and, but for the arming's read, brings nothing."""
 
@@ -62,7 +70,9 @@ def _first_sells(tmp: Path, who: str, why: str) -> tuple[dict[str, float], list[
     else:
         for o in r.b.resting_stops("ABC"):
             o.status = "canceled"
-    start, at, each = r.clock(), {}, []
+    start = r.clock()
+    at: dict[str, float] = {}
+    each: list[list[str]] = []
     r.b.on_place.append(lambda q: at.setdefault(q.type, (r.clock() - start).total_seconds()))
     for _ in range(4):
         calls.clear()
@@ -89,8 +99,8 @@ def test_order_a_refusal_and_a_take_are_told_after_the_protective_work(tmp_path:
             r.kill(1)
         order: list[str] = []
         apply, send = r.gw.kill.apply, r.chain._report_take
-        r.gw.kill.apply = lambda *a, apply=apply, order=order: (order.append("protect"), apply(*a))[1]
-        r.chain._report_take = lambda d, send=send, order=order: (order.append("report"), send(d))[1]
+        r.gw.kill.apply = _noted(order, "protect", apply)
+        r.chain._report_take = _noted(order, "report", send)
         take(r)
         assert order == ["protect", "report"] and r.take_reports[0]["taken"] is not kill
 
@@ -108,9 +118,8 @@ def test_order_settling_a_judgement_asks_nothing_of_the_api(tmp_path: Path) -> N
 def test_order_one_report_a_poll_and_the_state_is_not_asked_in_the_same_poll(tmp_path: Path) -> None:
     w = World(tmp_path)
     calls: list[str] = []
-    state = w.chain._auto_state
-    w.chain._auto_state = lambda: (calls.append("state"), state())[1]
-    w.chain._report_take = lambda _d: (calls.append("report"), (None, ()))[1]
+    w.chain._auto_state = _noted(calls, "state", w.chain._auto_state)
+    w.chain._report_take = _noted(calls, "report", lambda _d: (None, ()))
     w.chain.suspend("CLOCK_SKEW")
     now, until = w.t, w.t.replace(hour=16).isoformat()
     for i in range(3):

@@ -12,14 +12,15 @@ from typing import Any
 
 import pytest
 from quantdesk_core.clock import ET, parse_ts
+from quantdesk_core.safety import DisarmReason
 
 from quantdesk_execution import auto_arm, jobs
-from quantdesk_execution.auto_arm import marker
+from quantdesk_execution.auto_arm import marker, night
 from quantdesk_execution.reconcile import eod
 from quantdesk_execution.risk.latches import durable_write
 from unit import auto_arm_rig as proto
 from unit.auto_arm_world import World
-from unit.test_auto_arm_holes import taken_and_confirmed
+from unit.test_auto_arm_holes import next_night, take, taken_and_confirmed
 
 Writes = list[tuple[str, dt.datetime]]
 
@@ -404,3 +405,70 @@ def test_stops_the_same_disarm_in_a_process_that_never_polls_is_a_stop_of_its_ow
     w.at(11, 0, 10)
     w.chain.suspend("JOURNAL_FAILURE")
     assert w.marker().ts == clock(11, 0, 10)
+
+
+# ---- the night never ends on the disk while a stop is owed ----------------------------------------------------------
+def _full(*_a: Any, **_k: Any) -> None:
+    raise OSError(28, "No space left on device")
+
+
+def _next_night_is_refused(r: Any) -> None:
+    next_night(r)
+    take(r)
+    assert not r.gw.armed() and "AUTO_SUSPENDED" in r.gw.arm_refused
+
+
+@pytest.mark.parametrize("end", ["restart", "window_end", "withdrawal"])
+def test_stops_a_night_is_not_ended_on_the_disk_while_its_marker_is_owed(tmp_path: Path, end: str) -> None:
+    """Only the marker's file cannot be written; the night's record can. The process is replaced before a repair: the
+    next one must still find a night that was in force."""
+    r: Any = proto.rig(tmp_path)
+    taken_and_confirmed(r)
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(marker, "durable_write", _full)
+        if end == "restart":
+            r.restart()
+        else:
+            r.gw.disarm(DisarmReason.CLOCK_SKEW)
+        for i in range(3):
+            if i == 1 and end == "window_end":
+                r.clock.t = clock(16, 1)
+            elif i == 1 and end == "withdrawal":
+                r.arm_record = None
+            proto.later(r, 2)
+            r.beat()
+            r.gw.poll()
+        assert not marker.read(r.data).present and night.read(r.data).in_force
+    r.restart()
+    assert marker.read(r.data).code == "AUTO_RESTART"
+    _next_night_is_refused(r)
+
+
+def test_stops_a_refused_night_is_not_closed_on_the_disk_while_a_marker_is_owed(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(marker, "durable_write", _full)
+        w.chain.suspend("CLOCK_SKEW")
+        raw, rec = w.record()
+        codes = w.judge(raw, rec)
+        assert codes == ["AUTO_SUSPENDED"]
+        w.settle(codes)
+        w.chain.step(None)
+        assert w.night().in_force
+    w.start()
+    assert w.marker().code == "AUTO_RESTART"
+
+
+def test_stops_the_nights_end_is_written_as_soon_as_the_marker_is(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    rec = w.taken_and_confirmed()
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(marker, "durable_write", _full)
+        w.chain.suspend("CLOCK_SKEW")
+        w.chain.step(rec)
+        w.later(2)
+        w.chain.step(None)
+        assert w.night().status == night.TAKEN and w.chain._night.status == night.ENDED
+    w.later(2)
+    w.chain.step(None)
+    assert w.marker().code == "CLOCK_SKEW" and w.night().status == night.ENDED

@@ -22,6 +22,7 @@ The rules, in one place:
   a process that starts and finds the night's record still in force writes the suspended marker.
 - It is never taken while suspended: the marker is there, cannot be read, or is owed (a stop whose marker could not
   be written is kept in memory, paged, and written again at every poll).
+- The night's record never says it is over while a stop is owed: first the marker, then the night.
 - Every stop counts from its own time: the marker keeps the first stop's code and the last stop's time, on the disk and
   while it is owed. One stop that lasts is one stop, written when it begins and not at every poll: a kill until its
   folder changes, a latch while it is in force, a reconcile block while it is there, a disarm reported again at the
@@ -158,6 +159,7 @@ class Chain:
         self._mine: str | None = None  # the New York day whose record this process wrote
         self._pending: _Pending | None = None
         self._night: night.Night = night.NONE  # the night this process holds in force, or its end
+        self._late_night: night.Night | None = None  # the night's end, not on the disk while a marker is owed
         self._confirmed = False
         self._noted = False  # the api answered 200 to the report of this night's take
         self._api_refused = False  # the api answered the report of this night's take with a refusal
@@ -199,6 +201,12 @@ class Chain:
                 self._page(code)
 
     def _write_night(self, n: night.Night, now: dt.datetime) -> bool:
+        """First the marker, then the night: while a stop is owed, a night that is over stays in force on the disk, so
+        a process that starts before the repair finds it and suspends. `_repair` writes it then."""
+        self._late_night = None
+        if self._owed is not None and not n.in_force:
+            self._late_night = n
+            return False
         try:
             night.write(self.data_dir, n, now)
         except (OSError, ValueError):
@@ -257,6 +265,9 @@ class Chain:
             return
         self._owed = None
         self._paged.discard("AUTO_SUSPEND_UNWRITTEN")
+        if self._late_night is not None:
+            with contextlib.suppress(Exception):  # a clock that fails: the next night's write, or a restart, says it
+                self._write_night(self._late_night, self.now())
 
     def suspended(self) -> bool:
         return self._owed is not None or marker.read(self.data_dir).present
@@ -309,7 +320,7 @@ class Chain:
             night.write(self.data_dir, night.Night(night.JUDGING, today, issued_at, until=until), now)
         except (OSError, ValueError):
             return ["AUTO_MARK_UNWRITABLE"], False
-        self._mine = today
+        self._mine, self._late_night = today, None
         return [], True
 
     def judge(
