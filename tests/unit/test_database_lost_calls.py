@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 
 from quantdesk_execution.broker.alpaca import place_pool
-from quantdesk_execution.broker.base import RateLimited, TransportError
+from quantdesk_execution.broker.base import BrokerRejected, RateLimited, TransportError
 from quantdesk_execution.broker.budget import BudgetExhausted, RateBudget, protective_floor
 from quantdesk_execution.outbox.machine import S
 from quantdesk_execution.risk.database_lost import CUT_OFF_S, START_S
@@ -615,3 +615,50 @@ def _renew(s: Many) -> None:
 
 def _held(s: Many, i: int) -> int:
     return s.bud.held(s.trades[i].trade_id)
+
+
+@pytest.mark.parametrize("back", [None, 52.0], ids=["store away", "store back"])
+@pytest.mark.parametrize("sell", ["rests", "fills", "refused"])
+@pytest.mark.parametrize("full_from", ["cancel", "sell"])
+def test_db3_with_every_window_used_up_from_one_call_on_the_trade_ends_flat_or_under_its_stop(
+    tmp_path: Path, full_from: str, sell: str, back: float | None
+) -> None:
+    """Other traffic takes all that is left at the worst moment: once the stop's cancel, or the sell, has gone out."""
+    s = Many(tmp_path, (1,), call_s=0.2)
+    s.store.fail_s = 0.0
+    full = False
+
+    def after(name: str, real: Any) -> Any:
+        def call(*a: Any, **k: Any) -> Any:
+            nonlocal full
+            if full:
+                s.use_up()
+            a_sell = name == "place" and a[0].type == "limit"
+            if a_sell and sell == "refused":
+                full = True
+                raise BrokerRejected(422, "refused")
+            out = real(*a, **k)
+            full = full or (a_sell if full_from == "sell" else name == "cancel")
+            if a_sell and sell == "fills":
+                s.r.b.fill(a[0].client_order_id, str(a[0].limit_price))
+            return out
+
+        return call
+
+    s.lose()
+    for name in ("cancel", "place", "position", "get"):
+        setattr(s.r.b, name, after(name, getattr(s.r.b, name)))
+    if back is not None:
+        s.at = [(back, lambda: setattr(s.store, "down", False))]
+    since, bare = None, 0.0
+    end = s.r.clock().timestamp() + CUT_OFF_S + 10
+    while s.r.clock().timestamp() < end:
+        s.poll()
+        now = s.r.clock().timestamp()
+        covered = s.r.b.held_qty(OCCS[0]) == 0 or s.stop_of(0) or s.sells(0)
+        since = None if covered else (since or now)
+        bare = max(bare, now - since if since else 0.0)
+    assert bare < 10 and full
+    assert s.r.b.held_qty(OCCS[0]) == 0 if sell == "fills" else s.under_stops()
+    s.run_for(WINDOW_S)
+    assert s.r.b.held_qty(OCCS[0]) == 0 or s.under_stops()
