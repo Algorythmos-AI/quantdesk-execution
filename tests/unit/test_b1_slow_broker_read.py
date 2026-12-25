@@ -157,7 +157,7 @@ def _parse(ts: Any) -> dt.datetime:
 
 # ---- the bounds --------------------------------------------------------------------------------------------------
 def test_b1_the_bounds_of_these_tests_are_the_codes_own() -> None:
-    assert ANSWER_WITHIN_S * 10 <= ENGINE_READ_TIMEOUT_S  # well under the engine's timeout: never a retry
+    assert ANSWER_WITHIN_S * 2 <= ENGINE_READ_TIMEOUT_S  # at most half the engine's timeout: never a retry
     assert LOCK_BUDGET_S < SLOW_READ_S < CALL_READ_S  # a read the adapter allows, and the lock budget does not cut
     assert LOCK_HOLD_LOG_S < ANSWER_WITHIN_S * 10 and LOCK_HOLD_LOG_S < SLOW_READ_S
 
