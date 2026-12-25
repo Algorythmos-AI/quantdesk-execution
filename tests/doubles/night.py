@@ -14,7 +14,9 @@ import doubles.rig as rig_module
 from doubles.fake_broker import Rec
 from doubles.rig import OCC, Rig
 from quantdesk_execution import runtime
+from quantdesk_execution.broker import statuses
 from quantdesk_execution.kill.controller import Heartbeats
+from quantdesk_execution.oms.manager import OmsConfig
 from quantdesk_execution.oms.trades import Trade
 from quantdesk_execution.risk.limits import Limits
 
@@ -132,3 +134,86 @@ def run_until(r: Rig, when: dt.datetime, *, every: float = 5.0, beat: Iterable[s
 def wakes(code: str) -> bool:
     """`code` goes out at the priority that wakes the owner."""
     return runtime.page_priority(code) == WAKING
+
+
+# ---- a broker that takes time ------------------------------------------------------------------------------------
+class PatientRig(NightRig):
+    """The night rig with the service's own times: a sell works 10 s, a cancel is confirmed over up to 20 reads."""
+
+    def __init__(self, *a: Any, **kw: Any) -> None:
+        super().__init__(*a, cfg=OmsConfig(), **kw)
+
+    def build(self, job: bool = False) -> None:
+        super().build(job)
+        self.sender.confirm_polls = 20
+
+
+def slow_broker(r: Rig, *, read: float, cancel: float) -> list[tuple[dt.datetime, str]]:
+    """From now on every read takes `read` seconds and a cancel lands `cancel` seconds after it was asked. Returns the
+    list the asked cancels are added to (when, order id); a second ask of one order is not added."""
+    b, asked = r.b, list[tuple[dt.datetime, str]]()
+    due: dict[str, dt.datetime] = {}
+
+    def land() -> None:
+        for oid, at in list(due.items()):
+            if r.clock() >= at:
+                del due[oid]
+                b._cancel_now(b.orders[oid])
+
+    def slow(name: str) -> None:
+        real = getattr(b, name)
+
+        def call(*a: Any, **kw: Any) -> Any:
+            r.clock.sleep(read)
+            land()
+            return real(*a, **kw)
+
+        setattr(b, name, call)
+
+    def ask(broker_order_id: str, *, protective: bool = True) -> None:
+        oid = broker_order_id
+        x = b.orders.get(oid)
+        if x is not None and statuses.can_fill(x.status) and oid not in due:
+            due[oid] = r.clock() + dt.timedelta(seconds=cancel)
+            asked.append((r.clock(), oid))
+
+    r.clock.on_sleep.append(land)
+    for name in ("account", "open_orders", "positions", "position", "get"):
+        slow(name)
+    b.cancel = ask  # type: ignore[method-assign]
+    return asked
+
+
+class Lots:
+    """Watches the lots at the broker at every step of the clock: how long each symbol went with fewer lots under a
+    working stop or sell than are held (`bare`, the longest stretch in seconds, from when they were first all covered:
+    the wait for a first stop is not counted), and whether more was ever working to
+    be sold than is held, or a position went short (`oversold`)."""
+
+    def __init__(self, r: Rig) -> None:
+        self.r, self.last = r, r.clock()
+        self._now: dict[str, bool] = {}
+        self._covered: set[str] = set()
+        self._run: dict[str, float] = {}
+        self.bare: dict[str, float] = {}
+        self.oversold = False
+        self._look()
+        r.clock.on_sleep.insert(0, self._tick)
+
+    def _look(self) -> None:
+        self._now = {}
+        for symbol, (held, *_) in self.r.b.pos.items():
+            working = sum(x.qty - x.filled for x in self.r.b.working(symbol) if x.status != "held")
+            if 0 < held <= working:
+                self._covered.add(symbol)
+            self._now[symbol] = symbol in self._covered and held > 0 and working < held
+            self.oversold = self.oversold or held < 0 or (held > 0 and working > held)
+
+    def _tick(self) -> None:
+        before, now = self._now, self.r.clock()
+        self._look()
+        for symbol, bare in before.items():  # bare over a step: at both its ends
+            still = bare and self._now.get(symbol, False)
+            self._run[symbol] = self._run.get(symbol, 0.0) + (now - self.last).total_seconds() if still else 0.0
+            self.bare[symbol] = max(self.bare.get(symbol, 0.0), self._run[symbol])
+        self.last = now
