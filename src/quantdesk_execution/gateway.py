@@ -126,6 +126,11 @@ CLEAR_POLLS: Final = 3
 REPAGE_QUIET_S: Final = 1800.0
 REPAGE_AFTER_S: Final = {"LEASE_LOST": 30.0, "BROKER_RATE_LIMITED": 60.0}
 POSITION_FINDINGS = frozenset({"UNKNOWN_POSITION", "POSITION_SHORTFALL", "SHORT_POSITION"})
+# R1: the fifth reconciled view with a position finding, on any symbol, confirms the findings of that view. A finding
+# that moves between symbols, or comes and goes, is never "the same symbol at two views in a row", and is not left
+# unconfirmed (nobody paged) for longer than this. G-1: a view with no finding does not start the count again; only
+# this many views IN A ROW with no position finding do
+R1_VIEWS_IN_A_ROW: Final = 5
 # W2: a lost priority-5 page, kept on the data volume with its New York date, so a restart does not clear it
 PAGE_LOST_FILE: Final = "page-lost.json"
 PAGER_CODES: Final = ("PAGE_LOST", "PAGER_UNAVAILABLE")
@@ -389,7 +394,9 @@ class Gateway:
         self._journal_arm_gone = False  # since this start the source answered without the journal's arming
         self._journal_disarms: dict[str, str] = {}  # and the disarms journalled after it: a restart keeps them
         self._lease_journalled: tuple[str, int] | None = None  # the (holder, token) this process last journalled
-        self._position_findings: set[str] = set()
+        self._position_findings: set[tuple[str, str]] = set()  # R1: (code, symbol) the last reconciled view held
+        self._finding_views = 0  # R1: the reconciled views that held a position finding since the count last began
+        self._clean_views = 0  # G-1: the reconciled views in a row, this one included, with no position finding
         self._excess_prev: set[str] = set()
         self._firing: set[str] = set()
         self._firing_now: set[str] = set()
@@ -1408,7 +1415,22 @@ class Gateway:
     def _reconcile(self) -> None:
         """Reconcile this poll's view, and let a position finding block only when the previous poll saw it too: one
         position read lagging a fill is not a mismatch (production's two-read rule). Excess sells are cancelled
-        only when the previous poll saw them too (E4). Order findings block at once."""
+        only when the previous poll saw them too (E4). Order findings block at once.
+
+        R1: "saw it too" is the same finding on the same symbol, as it is for excess sells. A finding on symbol A at
+        one view and on symbol B at the next is two first sightings, not one mismatch seen twice. The views are
+        consecutive ones: what the last view held replaces what was kept, it is never added to it, so A, then B,
+        then A confirms nothing. A poll with no view runs no reconcile and keeps what the last view held, as before.
+        Nothing is loosened for one sighting: it is still listed (`<CODE>_UNCONFIRMED`) and the view is still not
+        clean, so entries are refused at once.
+
+        R1, the bound: a finding that moves from symbol to symbol, or comes and goes, is never the same symbol at
+        two views in a row. At the R1_VIEWS_IN_A_ROW-th view that holds a position finding (any symbol, confirmed or
+        not), every finding of that view is confirmed, exactly as above: the same codes, page and disarm; and so at
+        every finding view after it. G-1: a view with no position finding does not start the count again (A, B,
+        clean, repeated, would then never be confirmed, and an entry at the clean view would be taken); the count
+        starts again only after R1_VIEWS_IN_A_ROW views in a row with none. A poll with no view does not come here,
+        so it neither counts nor resets."""
         self._deliveries()
         self._reconciled = True
         rep = reconcile(
@@ -1420,8 +1442,18 @@ class Gateway:
         )
         self._excess_prev = rep.excess
         found = {c for c in rep.codes if c in POSITION_FINDINGS}
-        confirmed = found & self._position_findings
-        self._position_findings = found
+        # a code is confirmed when at least one symbol showed it at the previous view too; a second symbol that
+        # shows it for the first time never hides the first
+        confirmed = {c for c, _ in rep.position_findings & self._position_findings}
+        self._position_findings = set(rep.position_findings)
+        if found:
+            self._finding_views, self._clean_views = self._finding_views + 1, 0
+        else:
+            self._clean_views += 1
+            if self._clean_views >= R1_VIEWS_IN_A_ROW:
+                self._finding_views = 0  # G-1: only this many clean views in a row start the count again
+        if self._finding_views >= R1_VIEWS_IN_A_ROW:
+            confirmed = found  # too many finding views to be a read that lags: confirmed whatever the symbols
         codes = [c for c in rep.codes if c not in POSITION_FINDINGS or c in confirmed]
         pending = sorted(found - confirmed)
         self.reconcile_codes = codes + [f"{c}_UNCONFIRMED"[:32] for c in pending]

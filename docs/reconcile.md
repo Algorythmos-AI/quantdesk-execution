@@ -16,6 +16,22 @@ Inputs: the broker's positions and open orders (read fresh every poll), the outb
 | `STRAY_ORDER_CANCELLED` | one of our buys the outbox does not know | cancelled | no |
 | `EXCESS_SELLS_CANCELLED` | our resting sells exceed the position (they could open a short) | the newest are cancelled | no |
 
+A position finding (`UNKNOWN_POSITION`, `POSITION_SHORTFALL`, `SHORT_POSITION`) pages and disarms only when **two
+consecutive views showed it on the same symbol** (R1): one positions read lagging a fill is not a mismatch, and nor
+is the same kind of finding on another symbol at the next view (A, then B, then A confirms nothing; A at two views in
+a row does, whatever else the second one holds). Seen once, it is listed as `<CODE>_UNCONFIRMED` and the view is
+already not clean, so entries are refused from the first sighting. A poll whose broker read failed reconciles nothing
+and keeps what the last view held.
+
+A finding that moves from symbol to symbol, or comes and goes, is bounded (R1, `R1_VIEWS_IN_A_ROW` = 5): the fifth
+reconciled view that holds a position finding, on any symbol, confirmed or not, confirms the findings of that view;
+they are paged and disarm exactly as the same symbol at two views does, and so does every finding view after it. It
+is then not a read that lags, and it is not left unconfirmed with nobody paged. A view with no position finding does
+**not** start the count again (G-1): findings that go A, B, clean and repeat are confirmed at their fifth finding
+view, and so is one that shows on a single symbol at every other view. The count starts again only after five views
+in a row with no position finding. A poll whose read failed neither counts nor starts anything again. By design, two
+different symbols that show a finding for one view each are not confirmed at once.
+
 An order with one of our client ids seen in the open-orders list is applied to its leg: a fill after ABSENT is
 booked once and the trade is protected (C1). Missing protection is not a reconcile finding: every poll's `protect()`
 re-rests a missing stop (#716) and pages `PROTECT_MISSING`. A stop whose cancel a stop move asked is marked on the

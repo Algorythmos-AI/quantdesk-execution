@@ -1496,6 +1496,41 @@ in the `lease-db` CI job against Postgres 16 set up by quantdesk-infra's `compos
 - `test_a_latch_exemption_holds_only_while_its_condition_does` (one case per exemption)
 - `test_a_stop_held_back_for_an_exit_is_exempt_only_until_its_time`
 
+## R1: a position finding is confirmed per symbol (unit/test_r1_confirm_by_symbol.py, unit/test_r1_short_by_symbol.py, unit/test_r1_shortfall_confirmed.py)
+
+The two-read rule of `Gateway._reconcile` confirms a position finding only when the previous view showed the same
+finding on the same symbol (`Report.position_findings`, reconcile/poll.py), as the rule for excess sells already
+does. One sighting still turns entries off at once.
+
+- `test_r1_an_unknown_position_on_one_symbol_then_on_another_is_not_confirmed`
+- `test_r1_a_shortfall_on_one_trade_then_on_another_is_not_confirmed`
+- `test_r1_the_same_finding_on_the_same_symbol_at_two_polls_in_a_row_is_confirmed`
+- `test_r1_a_symbol_seen_twice_is_confirmed_whatever_else_the_second_poll_finds`
+- `test_r1_a_finding_that_skips_a_poll_is_not_confirmed_by_its_return`
+- `test_r1_a_short_position_on_one_symbol_then_on_another_is_not_confirmed` (unit/test_r1_short_by_symbol.py)
+- `test_r1_a_short_position_on_the_same_symbol_at_two_polls_in_a_row_is_confirmed` (unit/test_r1_short_by_symbol.py)
+- `test_r1_a_shortfall_on_the_same_trade_at_two_polls_in_a_row_is_confirmed` (unit/test_r1_shortfall_confirmed.py)
+- `test_r1_a_shortfall_that_stays_on_one_trade_is_confirmed_while_another_trade_lags_once` (unit/test_r1_shortfall_confirmed.py)
+
+The bound on a finding that moves between symbols or comes and goes (unit/test_r1_views_in_a_row.py): the fifth
+reconciled view with a position finding confirms the findings of that view (`R1_VIEWS_IN_A_ROW`), so it is not left
+unconfirmed, with nobody paged, for a whole session. A clean view does not start the count again; five clean views
+in a row do (G-1).
+
+- `test_r1_the_bound_is_five_views`
+- `test_r1_a_finding_that_moves_between_symbols_is_confirmed_at_the_fifth_view_in_a_row` (A, B, A, B, A)
+- `test_r1_a_finding_that_comes_and_goes_is_confirmed_at_its_fifth_finding_view` (G-1: A B clean repeated; A B A B clean twenty times; A clean repeated)
+- `test_r1_four_finding_views_around_a_clean_one_are_not_confirmed_yet` (A, B, clean, A, B)
+- `test_r1_four_clean_views_in_a_row_do_not_start_the_count_again`
+- `test_r1_five_clean_views_in_a_row_start_the_count_again`
+- `test_r1_clean_views_count_towards_the_restart_only_in_a_row`
+- `test_r1_the_count_does_not_start_again_once_it_has_confirmed` (G-4)
+- `test_r1_the_fifth_view_confirms_its_own_findings_whatever_their_code`
+- `test_r1_the_same_symbol_under_another_code_is_a_first_sighting` (G-4)
+- `test_r1_a_poll_with_no_view_neither_counts_nor_starts_the_count_again`
+- `test_r1_the_same_symbol_at_two_views_is_still_confirmed_at_the_second`
+- `test_r1_the_same_symbol_twice_is_confirmed_before_the_bound_is_reached`
+
 ## CS: no arming on a calendar not fetched today (unit/test_calendar_stale.py)
 
 `CALENDAR_STALE` at arming and at 09:20 only; P-CAL 4 unchanged for an armed session (docs/kill-states.md).

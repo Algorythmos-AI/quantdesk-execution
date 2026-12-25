@@ -1248,6 +1248,34 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | D032 | `test_b3_an_account_trading_above_level_2_cannot_arm` | the arming's F5 ignores the trading level (`risk/guard.py`) | yes | yes |
 | D032 | `test_b3_an_account_approved_at_3_and_trading_at_2_arms` | the approved level must equal the limit (an account approved at 3 cannot arm) (`risk/guard.py`) | yes | yes |
 | D032 | `test_d032_no_paper_word_in_src_but_provenance` | the word rule unchecked (`../../scripts/check_no_paper_host.py`) | yes | yes |
+| R1 | `test_r1_an_unknown_position_on_one_symbol_then_on_another_is_not_confirmed` | a position finding is confirmed by its code alone (`gateway.py`) | yes | yes |
+| R1 | `test_r1_an_unknown_position_on_one_symbol_then_on_another_is_not_confirmed` | an unknown position is reported without its symbol (`reconcile/poll.py`) | yes | yes |
+| R1 | `test_r1_a_shortfall_on_one_trade_then_on_another_is_not_confirmed` | a shortfall is reported without its symbol (`reconcile/poll.py`) | yes | yes |
+| R1 | `test_r1_a_short_position_on_one_symbol_then_on_another_is_not_confirmed` | a short position is reported without its symbol (`reconcile/poll.py`) | yes | yes |
+| R1 | `test_r1_a_finding_that_skips_a_poll_is_not_confirmed_by_its_return` | what earlier views held is added to, not replaced (`gateway.py`) | yes | yes |
+| R1 | `test_r1_the_same_finding_on_the_same_symbol_at_two_polls_in_a_row_is_confirmed` | a position finding is never confirmed (`gateway.py`) | yes | yes |
+| R1 | `test_r1_a_short_position_on_the_same_symbol_at_two_polls_in_a_row_is_confirmed` | a short position is reported under no finding the gateway can confirm (`reconcile/poll.py`) | yes | yes |
+| R1 | `test_r1_a_symbol_seen_twice_is_confirmed_whatever_else_the_second_poll_finds` | a second symbol seen for the first time hides the first (`gateway.py`) | yes | yes |
+| R1 | `test_r1_a_shortfall_on_the_same_trade_at_two_polls_in_a_row_is_confirmed` | a shortfall is reported under no finding the gateway can confirm (`reconcile/poll.py`) | yes | yes |
+| R1 | `test_r1_a_shortfall_that_stays_on_one_trade_is_confirmed_while_another_trade_lags_once` | a second trade seen short for the first time hides the first (`gateway.py`) | yes | yes |
+| R1 | `test_r1_the_bound_is_five_views` | the bound is six views (`gateway.py`) | yes | yes |
+| R1 | `test_r1_a_finding_that_moves_between_symbols_is_confirmed_at_the_fifth_view_in_a_row` | a finding that moves between symbols is never confirmed (`gateway.py`) | yes | yes |
+| R1 | `test_r1_a_finding_that_moves_between_symbols_is_confirmed_at_the_fifth_view_in_a_row` | the bound is one view later (`gateway.py`) | yes | yes |
+| R1 | `test_r1_a_finding_that_comes_and_goes_is_confirmed_at_its_fifth_finding_view[A_B_clean_repeated]` | a view with no finding starts the count again (G-1) (`gateway.py`) | yes | yes |
+| R1 | `test_r1_a_finding_that_comes_and_goes_is_confirmed_at_its_fifth_finding_view[A_B_A_B_clean_twenty_times]` | a view with no finding starts the count again (G-1) (`gateway.py`) | yes | yes |
+| R1 | `test_r1_a_finding_that_comes_and_goes_is_confirmed_at_its_fifth_finding_view[A_clean_repeated]` | a view with no finding starts the count again (G-1) (`gateway.py`) | yes | yes |
+| R1 | `test_r1_four_finding_views_around_a_clean_one_are_not_confirmed_yet` | the fourth finding view confirms (`gateway.py`) | yes | yes |
+| R1 | `test_r1_four_clean_views_in_a_row_do_not_start_the_count_again` | four clean views in a row start the count again (`gateway.py`) | yes | yes |
+| R1 | `test_r1_five_clean_views_in_a_row_start_the_count_again` | the count never starts again (`gateway.py`) | yes | yes |
+| R1 | `test_r1_five_clean_views_in_a_row_start_the_count_again` | six clean views in a row are needed (`gateway.py`) | yes | yes |
+| R1 | `test_r1_clean_views_count_towards_the_restart_only_in_a_row` | clean views are counted whether in a row or not (`gateway.py`) | yes | yes |
+| R1 | `test_r1_the_count_does_not_start_again_once_it_has_confirmed` | the count starts again after it confirmed (G-4) (`gateway.py`) | yes | yes |
+| R1 | `test_r1_the_fifth_view_confirms_its_own_findings_whatever_their_code` | the bound confirms unknown positions only (`gateway.py`) | yes | yes |
+| R1 | `test_r1_the_same_symbol_under_another_code_is_a_first_sighting` | a finding is confirmed by symbol whatever the code (G-4) (`gateway.py`) | yes | yes |
+| R1 | `test_r1_a_poll_with_no_view_neither_counts_nor_starts_the_count_again` | a poll with no view is counted (`gateway.py`) | yes | yes |
+| R1 | `test_r1_a_poll_with_no_view_neither_counts_nor_starts_the_count_again` | a poll with no view starts the count again (`gateway.py`) | yes | yes |
+| R1 | `test_r1_the_same_symbol_at_two_views_is_still_confirmed_at_the_second` | only the bound confirms: the same symbol at two views does not (`gateway.py`) | yes | yes |
+| R1 | `test_r1_the_same_symbol_twice_is_confirmed_before_the_bound_is_reached` | under the bound nothing is confirmed (`gateway.py`) | yes | yes |
 | D032 | `test_d032_account_ref_required_and_equal_to_policy[desk-other]` | a ref the policy does not name starts (`runtime.py`) | yes | yes |
 | D032 | `test_d032_paper_policy_builds_paper_host_and_reads_paper_keys[paper-PA0000000042]` | the live key pair is read whatever the policy says (`runtime.py`) | yes | yes |
 | D032 | `test_d032_paper_policy_builds_paper_host_and_reads_paper_keys[paper-PA0000000042]` | the adapter is built for live whatever the policy says (`runtime.py`) | yes | yes |

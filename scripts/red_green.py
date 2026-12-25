@@ -10941,6 +10941,284 @@ BREAKS += [
 ]
 
 
+# R1: a position finding is confirmed for the symbol it was made on, at two views in a row
+R1 = "unit/test_r1_confirm_by_symbol.py"
+R1S = "unit/test_r1_short_by_symbol.py"
+R1F = "unit/test_r1_shortfall_confirmed.py"
+R1V = "unit/test_r1_views_in_a_row.py"
+BREAKS += [
+    b(
+        "R1",
+        f"{R1}::test_r1_an_unknown_position_on_one_symbol_then_on_another_is_not_confirmed",
+        "gateway.py",
+        "a position finding is confirmed by its code alone",
+        (
+            "        confirmed = {c for c, _ in rep.position_findings & self._position_findings}",
+            "        confirmed = found & {c for c, _ in self._position_findings}",
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1}::test_r1_an_unknown_position_on_one_symbol_then_on_another_is_not_confirmed",
+        "reconcile/poll.py",
+        "an unknown position is reported without its symbol",
+        ('rep.position_findings.add(("UNKNOWN_POSITION", sym))', 'rep.position_findings.add(("UNKNOWN_POSITION", ""))'),
+    ),
+    b(
+        "R1",
+        f"{R1}::test_r1_a_shortfall_on_one_trade_then_on_another_is_not_confirmed",
+        "reconcile/poll.py",
+        "a shortfall is reported without its symbol",
+        (
+            'rep.position_findings.add(("POSITION_SHORTFALL", sym))',
+            'rep.position_findings.add(("POSITION_SHORTFALL", ""))',
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1S}::test_r1_a_short_position_on_one_symbol_then_on_another_is_not_confirmed",
+        "reconcile/poll.py",
+        "a short position is reported without its symbol",
+        ('rep.position_findings.add(("SHORT_POSITION", sym))', 'rep.position_findings.add(("SHORT_POSITION", ""))'),
+    ),
+    b(
+        "R1",
+        f"{R1}::test_r1_a_finding_that_skips_a_poll_is_not_confirmed_by_its_return",
+        "gateway.py",
+        "what earlier views held is added to, not replaced",
+        (
+            "        self._position_findings = set(rep.position_findings)",
+            "        self._position_findings |= rep.position_findings",
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1}::test_r1_the_same_finding_on_the_same_symbol_at_two_polls_in_a_row_is_confirmed",
+        "gateway.py",
+        "a position finding is never confirmed",
+        (
+            "        confirmed = {c for c, _ in rep.position_findings & self._position_findings}",
+            "        confirmed: set[str] = set()",
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1S}::test_r1_a_short_position_on_the_same_symbol_at_two_polls_in_a_row_is_confirmed",
+        "reconcile/poll.py",
+        "a short position is reported under no finding the gateway can confirm",
+        ('rep.position_findings.add(("SHORT_POSITION", sym))', "pass"),
+    ),
+    b(
+        "R1",
+        f"{R1}::test_r1_a_symbol_seen_twice_is_confirmed_whatever_else_the_second_poll_finds",
+        "gateway.py",
+        "a second symbol seen for the first time hides the first",
+        (
+            "        confirmed = {c for c, _ in rep.position_findings & self._position_findings}",
+            "        confirmed = {c for c, _ in rep.position_findings & self._position_findings} if rep.position_findings <= self._position_findings else set()",
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1F}::test_r1_a_shortfall_on_the_same_trade_at_two_polls_in_a_row_is_confirmed",
+        "reconcile/poll.py",
+        "a shortfall is reported under no finding the gateway can confirm",
+        ('            rep.position_findings.add(("POSITION_SHORTFALL", sym))', "            pass"),
+    ),
+    b(
+        "R1",
+        f"{R1F}::test_r1_a_shortfall_that_stays_on_one_trade_is_confirmed_while_another_trade_lags_once",
+        "gateway.py",
+        "a second trade seen short for the first time hides the first",
+        (
+            "        confirmed = {c for c, _ in rep.position_findings & self._position_findings}",
+            "        same = rep.position_findings == self._position_findings\n"
+            "        confirmed = {c for c, _ in rep.position_findings} if same else set()",
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1V}::test_r1_the_bound_is_five_views",
+        "gateway.py",
+        "the bound is six views",
+        (
+            "R1_VIEWS_IN_A_ROW: Final = 5",
+            "R1_VIEWS_IN_A_ROW: Final = 6",
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1V}::test_r1_a_finding_that_moves_between_symbols_is_confirmed_at_the_fifth_view_in_a_row",
+        "gateway.py",
+        "a finding that moves between symbols is never confirmed",
+        (
+            "        if self._finding_views >= R1_VIEWS_IN_A_ROW:",
+            "        if False:",
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1V}::test_r1_a_finding_that_moves_between_symbols_is_confirmed_at_the_fifth_view_in_a_row",
+        "gateway.py",
+        "the bound is one view later",
+        (
+            "        if self._finding_views >= R1_VIEWS_IN_A_ROW:",
+            "        if self._finding_views > R1_VIEWS_IN_A_ROW:",
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1V}::test_r1_a_finding_that_comes_and_goes_is_confirmed_at_its_fifth_finding_view[A_B_clean_repeated]",
+        "gateway.py",
+        "a view with no finding starts the count again (G-1)",
+        (
+            "            self._clean_views += 1\n            if self._clean_views >= R1_VIEWS_IN_A_ROW:",
+            "            self._clean_views += 1\n            if True:",
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1V}::test_r1_a_finding_that_comes_and_goes_is_confirmed_at_its_fifth_finding_view[A_B_A_B_clean_twenty_times]",
+        "gateway.py",
+        "a view with no finding starts the count again (G-1)",
+        (
+            "            self._clean_views += 1\n            if self._clean_views >= R1_VIEWS_IN_A_ROW:",
+            "            self._clean_views += 1\n            if True:",
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1V}::test_r1_a_finding_that_comes_and_goes_is_confirmed_at_its_fifth_finding_view[A_clean_repeated]",
+        "gateway.py",
+        "a view with no finding starts the count again (G-1)",
+        (
+            "            self._clean_views += 1\n            if self._clean_views >= R1_VIEWS_IN_A_ROW:",
+            "            self._clean_views += 1\n            if True:",
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1V}::test_r1_four_finding_views_around_a_clean_one_are_not_confirmed_yet",
+        "gateway.py",
+        "the fourth finding view confirms",
+        (
+            "        if self._finding_views >= R1_VIEWS_IN_A_ROW:",
+            "        if self._finding_views >= R1_VIEWS_IN_A_ROW - 1:",
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1V}::test_r1_four_clean_views_in_a_row_do_not_start_the_count_again",
+        "gateway.py",
+        "four clean views in a row start the count again",
+        (
+            "            if self._clean_views >= R1_VIEWS_IN_A_ROW:",
+            "            if self._clean_views >= R1_VIEWS_IN_A_ROW - 1:",
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1V}::test_r1_five_clean_views_in_a_row_start_the_count_again",
+        "gateway.py",
+        "the count never starts again",
+        (
+            "                self._finding_views = 0  # G-1",
+            "                pass  # G-1",
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1V}::test_r1_five_clean_views_in_a_row_start_the_count_again",
+        "gateway.py",
+        "six clean views in a row are needed",
+        (
+            "            if self._clean_views >= R1_VIEWS_IN_A_ROW:",
+            "            if self._clean_views > R1_VIEWS_IN_A_ROW:",
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1V}::test_r1_clean_views_count_towards_the_restart_only_in_a_row",
+        "gateway.py",
+        "clean views are counted whether in a row or not",
+        (
+            "            self._finding_views, self._clean_views = self._finding_views + 1, 0",
+            "            self._finding_views += 1",
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1V}::test_r1_the_count_does_not_start_again_once_it_has_confirmed",
+        "gateway.py",
+        "the count starts again after it confirmed (G-4)",
+        (
+            "            confirmed = found  # too many finding views",
+            "            confirmed, self._finding_views = found, 0  # too many finding views",
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1V}::test_r1_the_fifth_view_confirms_its_own_findings_whatever_their_code",
+        "gateway.py",
+        "the bound confirms unknown positions only",
+        (
+            "            confirmed = found  # too many finding views",
+            '            confirmed = found & {"UNKNOWN_POSITION"}  # too many finding views',
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1V}::test_r1_the_same_symbol_under_another_code_is_a_first_sighting",
+        "gateway.py",
+        "a finding is confirmed by symbol whatever the code (G-4)",
+        (
+            "        confirmed = {c for c, _ in rep.position_findings & self._position_findings}",
+            "        confirmed = found if {x for _, x in rep.position_findings} & {x for _, x in self._position_findings} else set()",
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1V}::test_r1_a_poll_with_no_view_neither_counts_nor_starts_the_count_again",
+        "gateway.py",
+        "a poll with no view is counted",
+        (
+            "        except BrokerError:  # unreachable, or refused (a 401/403 key): no view, and the poll goes on (QD-DEC-0005)\n            return None",
+            "        except BrokerError:  # unreachable, or refused (a 401/403 key): no view, and the poll goes on (QD-DEC-0005)\n            self._finding_views += 1\n            return None",
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1V}::test_r1_a_poll_with_no_view_neither_counts_nor_starts_the_count_again",
+        "gateway.py",
+        "a poll with no view starts the count again",
+        (
+            "        except BrokerError:  # unreachable, or refused (a 401/403 key): no view, and the poll goes on (QD-DEC-0005)\n            return None",
+            "        except BrokerError:  # unreachable, or refused (a 401/403 key): no view, and the poll goes on (QD-DEC-0005)\n            self._finding_views = 0\n            return None",
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1V}::test_r1_the_same_symbol_at_two_views_is_still_confirmed_at_the_second",
+        "gateway.py",
+        "only the bound confirms: the same symbol at two views does not",
+        (
+            "        confirmed = {c for c, _ in rep.position_findings & self._position_findings}",
+            "        confirmed: set[str] = set()",
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1V}::test_r1_the_same_symbol_twice_is_confirmed_before_the_bound_is_reached",
+        "gateway.py",
+        "under the bound nothing is confirmed",
+        (
+            "            confirmed = found  # too many finding views",
+            "            confirmed = found\n        else:\n            confirmed = set()  # too many finding views",
+        ),
+    ),
+]
+
+
 # D-032 (QD-DEC-0005): the environment is the owner's policy's, and only the policy's
 GE = "unit/test_d032_env.py"
 BREAKS += [
