@@ -1650,6 +1650,8 @@ class Gateway:
                 self.oms.note_once(t, "EXIT_NO_BID", note_every=True)  # no bid: waits, in order, like no quote (F2)
                 return
             qty = min(int(Decimal(str(r.get("qty", 0)))), t.held)
+            if qty > 0 and self.oms.sell_waits(t, qty):
+                return  # DB-3: waits, in order, until the lease is renewed
             if qty > 0:
                 px = collared_sell_price(q, self.oms.cfg.collar_stock_pct, AssetClass.STOCK)
                 self.oms.exit(t, qty, px, "CLOSE_DELIVERY", self.positions, self.open_orders)

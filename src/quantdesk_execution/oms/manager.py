@@ -973,7 +973,7 @@ class OMS:
             return t.state == "closed"
         if self._working_sell(t) is not None:
             return self._resume_exit(t, positions, open_orders)
-        if self._too_late(t, part=qty < t.held) or (qty < t.held and self.s.outage.closing()):
+        if self.sell_waits(t, qty):
             self._note_late(t, requester)
             return False
         if t.sell_blocked:
@@ -1140,6 +1140,11 @@ class OMS:
             t.sell_refusals, t.sell_blocked, t.blocked_try_at = 0, False, ""
             self.save(t)
         return self._resume_exit(t, positions, open_orders)
+
+    def sell_waits(self, t: Trade, qty: int) -> bool:
+        """DB-3: the lease store is lost, and no sell of `qty` lots may begin now."""
+        part = qty < t.held
+        return self._too_late(t, part) or (part and self.s.outage.closing())
 
     def _too_late(self, t: Trade, part: bool = False) -> bool:
         """DB-3: the lease store is lost and an exit begun now could not be undone in time. A part's way back is
