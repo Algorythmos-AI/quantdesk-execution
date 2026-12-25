@@ -163,14 +163,14 @@ class OMS:
     def settle_lost(
         self, t: Trade, fresh: bool, positions: Mapping[str, Position], open_orders: list[BrokerOrder]
     ) -> None:
-        """An order a crash left untied, or whose send timed out, keeps every other stop and sell of its trade back while
+        """An order a crash left untied, or a sell whose send timed out, keeps every other stop and sell of its trade back while
         its outcome is unknown, and the position has no stop. When its lookups get no answer the wait is bounded all the same: once its own
         window has passed since the send, two fresh views in a row that show every lot still held and free, and no sell
         working on it, settle it as never arrived (after a look in the order history) and the stop rests again. One that
         shows up later is reopened and booked, as any other. With no such view nothing is sent, and the owner is paged
         once a trade. Called every poll, after the lookups and before the trades are worked."""
         self._fresh = fresh
-        for c in (*t.exit_cids, *t.protect_cids):  # one whose send timed out in this process is lost just the same
+        for c in t.exit_cids:  # a sell whose send timed out in this process is lost just the same
             if c not in t.relinked and (x := self.s.ob.legs.get(c)) is not None and self.s.resolver.overdue(x):
                 t.relinked.append(c)
         legs = [

@@ -113,8 +113,8 @@ is booked as a lookup's answer would be, once. A position is never taken for a f
 nothing: `NO_STOP_ORDER_UNKNOWN` is paged at its second failed read, there is no stop, and it is asked again.
 A sell that has left the open orders and that no lookup answers for is looked for in the same reads of the list, and its
 lots without a stop are paged while neither tells its end (V3-6). When only the list told the end of a sell of a part,
-its lots get a second stop: the other lots' stop is not cancelled, since no lookup would confirm that. A sell or a stop
-whose send timed out is settled by the same rule as one lost in a crash.
+its lots get a second stop: the other lots' stop is not cancelled, since no lookup would confirm that. A sell whose
+send timed out is settled by the same rule as one lost in a crash.
 A stock's entry is not looked for: its stop is a leg of it and rests at the broker without this gateway.
 
 ## When the broker cannot be read (D5, E8)
