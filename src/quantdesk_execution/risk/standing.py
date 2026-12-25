@@ -106,6 +106,7 @@ from quantdesk_execution.oms.manager import GIVE_UP_EVERY, MAX_SELL_REFUSALS
 from quantdesk_execution.oms.trades import Trade
 from quantdesk_execution.protect.first_stop import stop_in_time
 from quantdesk_execution.risk.latches import STANDING
+from quantdesk_execution.types import BrokerOrder, Position
 
 if TYPE_CHECKING:
     from quantdesk_execution.gateway import Gateway
@@ -154,6 +155,7 @@ class StandingStops:
         self._tried: dict[str, float] = {}
         self._waiting: dict[str, str] = {}
         self._gone_on: set[str] = set()
+        self._own_tried: set[str] = set()
         gw.oms.unprotected = self.given_up
 
     # ---- plumbing --------------------------------------------------------------------------------------------
@@ -404,29 +406,65 @@ class StandingStops:
             t.give_up_at = ""  # its minute is over, or its last try is not: the manager's own closer goes now
             gw.oms._give_up(t, gw.positions, gw.open_orders)
 
+    def own_close(self, t: Trade, why: str, positions: Mapping[str, Position], open_orders: list[BrokerOrder]) -> None:
+        """The close of `t` by kill 3, the session's end or the expiry rule (`why`), at every poll until it is flat: once
+        a poll while its stop is taken away for it. A stop rested after a try that sent nothing stays for that poll."""
+        oms = self.gw.oms
+        if t.trade_id in self._own_tried and t.stop_broker_id and oms._working_sell(t) is None:
+            return
+        oms.flatten_isolated(t, why, positions, open_orders)
+
     def _in_turn(self, trades: list[Trade]) -> list[Trade]:
         """The oldest try first, so no trade without a buyer keeps another from its sell."""
         return sorted(trades, key=lambda t: self._tried.get(t.trade_id, float("-inf")))
 
     def ahead(self) -> None:
-        """Before the poll works any trade: the closers' trades whose stop is being cancelled, and the first of those
-        that waited for time at the last poll. Never raises."""
-        self._gone_on = set()
+        """Before the poll works any trade: the closers' trades whose stop has ended for a sell not sent yet (`protect`
+        would rest a new one once the hold is over, only for the closer to cancel it again); a late trade's or a silent
+        engine's also while the cancel is on its way, and the first of those that waited for time at the last poll.
+        Never raises."""
+        self._gone_on, self._own_tried = set(), set()
         self._checked(CLOSERS_AHEAD, self._ahead)
 
     def _ahead(self) -> None:
         waiting, self._waiting = self._waiting, {}
-        trades = self._in_turn([t for t in self.gw.oms.active() if self._to_close(t)])
-        going = [t for t in trades if self._unfinished(t)]
+        oms = self.gw.oms
+        # an engine's own exit is not looked at: it goes on when the engine posts it again
+        asked = [t for t in oms.active() if t.stop_broker_id and t.exit_hold_stop == t.stop_broker_id]
+        why_own = {t.trade_id: self.gw.own_close(t) for t in asked}
+        due = [t for t in asked if why_own[t.trade_id] or _late(t) or self.closes(t)]
+        ended = {t.trade_id for t in due if oms.awaited_stop_ended(t)}
+        own = {i: why_own[i] for i in ended}
+        trades = self._in_turn(
+            [t for t in oms.active() if self._to_close(t, own=bool(own.get(t.trade_id)), ended=t.trade_id in ended)]
+        )
+        going = [t for t in trades if self._unfinished(t) or t.trade_id in ended]
         going += [t for t in trades if t.trade_id in waiting and t not in going][:1]
+        if ended:
+            self._first_stops_go_first()
         for t in going:
-            self._close_late(t, ahead=True) if _late(t) else self._close(t, ENGINE_SILENT, ahead=True)
+            if why := own.get(t.trade_id):
+                self.own_close(t, why, self.gw.positions, self.gw.open_orders)
+                self._gone_on.add(t.trade_id)
+                self._own_tried.add(t.trade_id)
+            else:
+                self._close_late(t, ahead=True) if _late(t) else self._close(t, ENGINE_SILENT, ahead=True)
 
-    def _to_close(self, t: Trade) -> bool:
+    def _first_stops_go_first(self) -> None:
+        """A trade just filled that never had a stop gets it before another's early sell takes the poll's time."""
+        gw = self.gw
+        for t in gw.oms.active():
+            pos = gw.positions.get(t.symbol)
+            if t.stop_broker_id or t.stop_cid or t.protect_cids or t.exit_cids or pos is None or pos.qty <= 0:
+                continue
+            with contextlib.suppress(Exception):  # the poll's own pass over the trades tries it again, and tells
+                gw.oms.sync(t, gw.positions, gw.open_orders)
+
+    def _to_close(self, t: Trade, *, own: bool, ended: bool) -> bool:
         """The trade is still one a closer here goes on with."""
         if t.held <= 0 or t.state not in ("open", "exiting") or self.gw.oms._working_sell(t) is not None:
             return False
-        return self._due(t) if _late(t) else self.closes(t)
+        return own or (ended or self._due(t) if _late(t) else self.closes(t))
 
     # ---- each poll -------------------------------------------------------------------------------------------
     def poll(self, *, fresh: bool) -> None:

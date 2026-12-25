@@ -503,9 +503,9 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | Mutation | `test_a_trade_whose_entry_leg_is_gone_from_the_outbox_is_skipped_not_an_error` | `if leg is not None and leg.broker_id and not leg.terminal:` -> `if leg is not None or leg.broker_id and no...` (`kill/controller.py`) | yes | yes |
 | Mutation | `test_an_unreadable_kill_file_pages_once_per_engine_and_every_engine_is_still_read` | `self.page("KILL_FILE_UNREADABLE")` -> `self.page("XXKILL_FILE_UNREADABLEXX")` (`kill/controller.py`) | yes | yes |
 | Mutation | `test_state_two_cancels_the_engine_s_working_exits_and_state_one_does_not` | `if r.state >= KillState.CANCEL_ALL:` -> `if r.state > KillState.CANCEL_ALL:` (`kill/controller.py`) | yes | yes |
-| Mutation | `test_state_three_flattens_every_trade_of_the_engine_with_the_kill_reason` | `self.oms.flatten_isolated(t, "KILL_3", positions, open_orders)` -> `self.oms.flatten_isolated(t, "XXKILL_3...` (`kill/controller.py`) | yes | yes |
+| Mutation | `test_state_three_flattens_every_trade_of_the_engine_with_the_kill_reason` | `self.close(t, "KILL_3", positions, open_orders)` -> `self.close(t, "XXKILL_3...` (`kill/controller.py`) | yes | yes |
 | Mutation | `test_an_engine_without_a_kill_state_does_not_stop_the_other_engines_from_being_read` | `continue` -> `break` (`kill/controller.py`) | yes | yes |
-| Mutation | `test_a_state_three_sell_that_never_fills_is_cancelled_and_the_stop_goes_back_without_a_page` | `self.oms.flatten_isolated(t, "KILL_3", positions, open_orders)` -> `self.oms.flatten_isolated(t, "KILL_3",...` (`kill/controller.py`) | yes | yes |
+| Mutation | `test_a_state_three_sell_that_never_fills_is_cancelled_and_the_stop_goes_back_without_a_page` | `self.close(t, "KILL_3", positions, open_orders)` -> `self.close(t, "KILL_3",...` (`kill/controller.py`) | yes | yes |
 | Mutation | `test_quote_codes_at_each_boundary` | `if age < -lim.future_tolerance_s:` -> `if age <= -lim.future_tolerance_s:` (`risk/guard.py`) | yes | yes |
 | Mutation | `test_each_entry_check_alone_gives_its_exact_code` | `codes += [f"DISARMED_{c}"[:32] for c in ctx.disarmed_codes]` -> `codes += [f"DISARMED_{c}"[:33] for c in c...` (`risk/guard.py`) | yes | yes |
 | Mutation | `test_an_option_on_its_expiry_day_opens_nothing_from_90_minutes_before_the_close` | `if ask.option and ctx.expiry_day and s is not None and ctx.now >= s.close - lim.option_no_open_before_clos...` (`risk/guard.py`) | yes | yes |
@@ -1972,3 +1972,22 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | EODF | `test_eodflat_the_positions_are_read_twice_only_to_let_an_absent_entry_go[flat-1]` | the positions are read twice on every flat night (`jobs.py`) | yes | yes |
 | EODF | `test_eodflat_the_serving_gateway_s_reads_keep_their_back_off_and_their_limits` | the adapter goes on asking as the end-of-day run does (`broker/alpaca.py`) | yes | yes |
 | EODF | `test_eodflat_open_orders_that_fail_twice_leave_a_refused_entry_open_before_the_fills` | the fills are read before the open orders decide (`jobs.py`) | yes | yes |
+| KR-1 | `test_kr1_the_sell_goes_before_a_new_stop_whenever_the_cancel_lands[kill-5.0-12.0-False]` | a new stop rests before kill 3 looks again once the hold is over (`risk/standing.py`) | yes | yes |
+| KR-1 | `test_kr1_the_sell_goes_before_a_new_stop_whenever_the_cancel_lands[session-1.0-12.0-True]` | the session's end does not go on with its own trade before the poll's pass (`risk/standing.py`) | yes | yes |
+| KR-1 | `test_kr1_the_sell_goes_before_a_new_stop_whenever_the_cancel_lands[expiry-1.0-12.0-False]` | the expiry rule is not one of the gateway's own closes (`gateway.py`) | yes | yes |
+| KR-1 | `test_kr1_the_sell_goes_before_a_new_stop_whenever_the_cancel_lands[silent-5.0-12.0-False]` | a new stop rests before a silent engine's closer looks again (`risk/standing.py`) | yes | yes |
+| KR-1 | `test_kr1_a_late_trade_is_not_left_to_its_next_minute[1.0-20.0]` | a late trade whose stop has ended waits its minute out (`risk/standing.py`) | yes | yes |
+| KR-1 | `test_kr1_an_entry_that_never_filled_does_not_bring_the_round_back` | with an unfilled entry beside it the round starts again (`risk/standing.py`) | yes | yes |
+| KR-1 | `test_kr1_a_stop_missing_from_the_list_is_not_sold_beside[dead-True]` | a lookup that is not answered counts as the stop's end (`oms/manager.py`) | yes | yes |
+| KR-1 | `test_kr1_a_stop_missing_from_the_list_is_not_sold_beside[404-True]` | a 404 counts as the stop's end (`oms/manager.py`) | yes | yes |
+| KR-1 | `test_kr1_a_try_that_sends_nothing_ends_in_a_stop_that_stays_for_the_poll` | the stop just rested is cancelled again in the same poll (`risk/standing.py`) | yes | yes |
+| KR-1 | `test_kr1_with_the_lease_store_lost_its_own_rule_decides[silent]` | a stop that ended counts for a closer while the lease store is lost (`oms/manager.py`) | yes | yes |
+| KR-1 | `test_kr1_a_kill_set_inside_a_poll_is_acted_on_in_that_poll[silent]` | a try for a silent engine counts as kill 3's own (`risk/standing.py`) | yes | yes |
+| KR-1 | `test_kr1_a_kill_controller_without_a_gateway_closes_at_kill_3` | kill 3 closes nothing until a gateway says how (`kill/controller.py`) | yes | yes |
+| KR-1 | `test_kr1_a_kill_taken_back_brings_the_stop_back` | a trade that nothing closes any more is sold (`risk/standing.py`) | yes | yes |
+| KR-1 | `test_kr1_another_trades_first_stop_does_not_wait_for_the_early_sell` | a trade just filled waits for its first stop until another's early sell is over (`risk/standing.py`) | yes | yes |
+| KR-1 | `test_kr1_an_early_step_that_fails_leaves_the_close_to_the_same_poll` | a fault of the early step ends the poll (`risk/standing.py`) | yes | yes |
+| KR-1 | `test_kr1_a_stop_whose_read_the_broker_refuses_is_not_known_to_have_ended[True]` | a read the broker refuses counts as the stop's end (`oms/manager.py`) | yes | yes |
+| KR-1 | `test_kr1_nothing_goes_beside_an_early_sell_whose_answer_was_lost[True]` | a stop is rested beside a sell whose answer was lost (`oms/manager.py`) | yes | yes |
+| KR-1 | `test_kr1_an_engines_exit_costs_no_more_lookups` | the stop of an engine's own exit is looked up twice a poll (`risk/standing.py`) | yes | yes |
+| KR-1 | `test_kr1_a_stock_under_its_entrys_own_stop_is_sold_before_a_new_one` | a stock's new stop rests before kill 3 looks again (`risk/standing.py`) | yes | yes |
