@@ -1,0 +1,4 @@
+60d824b|tests/probe_sf_run.py tests/probe_sf_refused.py|-
+60d824b|tests/probe_sf_run.py tests/probe_sf_fx10.py tests/probe_sf_fx7_down.py tests/probe_sf_oto.py tests/probe_sf_entering.py|-
+60d824b|PYTHONHASHSEED=0 SF_LAX=0 SF_LISTS=1 SF_SEEDS=0-1500 tests/probe_sf_run.py tests/probe_sf_random2.py::test_random|-
+60d824b|PYTHONHASHSEED=0 SF_LAX=0 SF_LISTS=1 SF_SEEDS=1500-3000 tests/probe_sf_run.py tests/probe_sf_random2.py::test_random|-
