@@ -511,16 +511,16 @@ def test_db3_a_sell_still_out_when_the_store_is_back_is_taken_back_with_the_call
 def test_db3_the_store_back_a_sell_keeps_its_ordinary_time(tmp_path: Path) -> None:
     s = _sold_then_back(tmp_path, 47.0)
     sent = s.r.clock().timestamp() - (s.age - s.seen("place limit")[0])
-    s.poll()
-    assert not s.r.oms.s.outage.late() and s.sells(0)
+    asked: list[float] = []
+    real = s.r.b.cancel
+    s.r.b.cancel = lambda *a, **k: asked.append(s.r.clock().timestamp()) or real(*a, **k)  # type: ignore[method-assign, func-returns-value]
     s.poll_until(lambda: not s.sells(0))
-    assert s.r.clock().timestamp() - sent >= s.r.oms.cfg.sell_timeout_s
+    assert not s.r.oms.s.outage.late() and asked[0] - sent >= s.r.oms.cfg.sell_timeout_s
 
 
 def test_db3_the_way_back_of_a_sell_ends_with_its_fill(tmp_path: Path) -> None:
     s = _sold_then_back(tmp_path, 47.0)
-    s.r.gw.lease.acquire()
-    s.r.gw.database_lost.renewed()
+    _renew(s)
     assert _open(s)
     s.r.b.fill(s.sells(0)[0].cid, "1.90")
     s.run_for(80)
@@ -569,11 +569,10 @@ def test_db3_a_new_outage_on_top_is_undone_by_its_own_cut_off(tmp_path: Path) ->
 
 def test_db3_of_two_sells_the_last_one_ends_the_way_back(tmp_path: Path) -> None:
     s = _sold_then_back(tmp_path, 47.0, n=2)
-    s.poll()
-    assert _open(s)
+    _renew(s)
     s.r.b.fill(s.sells(0)[0].cid, "1.90")
-    s.poll_until(lambda: not s.trades[0].active)
-    assert _open(s) == bool(s.sells(1))
+    s.r.oms.sync(s.trades[0], s.r.gw.positions, s.r.gw.open_orders)
+    assert not s.trades[0].active and s.sells(1) and _open(s)
     s.run_for(45)
     assert s.stop_of(1) == 1 and not s.sells(1) and not _open(s)
 
@@ -587,10 +586,10 @@ def test_db3_an_engines_sell_from_before_the_outage_is_undone_the_same_way(tmp_p
     s.ask("exit", 0, 1)
     assert s.sells(0)
     s.store.down = True
-    s.poll()
+    _renew(s)  # not renewed: its calls are held
     assert _held(s, 0) >= 4
     s.store.down = False
-    s.poll()
+    _renew(s)
     assert _open(s)
     s.run_for(20)
     assert s.under_stops() and not _open(s)
@@ -606,6 +605,12 @@ def test_db3_with_no_outage_no_exit_ever_opens_a_way_back(tmp_path: Path) -> Non
         s.r.gw.poll()
         s.r.clock.t += dt.timedelta(seconds=2)
         assert not _open(s)
+
+
+def _renew(s: Many) -> None:
+    """What a poll begins with, and nothing after it."""
+    s.r.gw.lease.acquire()
+    s.r.gw.database_lost.renewed()
 
 
 def _held(s: Many, i: int) -> int:
