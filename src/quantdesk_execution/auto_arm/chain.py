@@ -176,7 +176,8 @@ class Chain:
         """The owner switched it on again: remove the marker when the grant is newer than it."""
         m = marker.read(self.data_dir)
         if m.present and self._owed is None and marker.clear_if_granted(self.data_dir, auto):
-            self._log("auto_arm_marker_cleared", code=m.code)
+            with contextlib.suppress(Exception):  # a log that fails must not stop a poll
+                self._log("auto_arm_marker_cleared", code=m.code)
 
     # ---- the start ---------------------------------------------------------------------------------------------
     def started(self) -> None:
