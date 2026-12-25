@@ -13,8 +13,9 @@ the page's key, which core keeps with the page through its spool and a restart:
 
   * a code off the list keeps the key it always had, and is silent in the hours by its code;
   * a listed code raised while a trade may be open, or while that is not known, keeps the key it always had, and rings;
-  * a listed code raised while nothing is held (`Gateway.may_hold`) has `MARK` after its key, and is silent in the hours. Should it become a
-    danger the same night, it is paged again (`rings_now`) under the plain key, which core has not seen: it rings.
+  * a listed code raised while nothing is held (`Gateway.may_hold`) has `MARK` after its key, and is
+    silent in the hours. Should it become a danger the same night, it is paged again (`rings_now`) under the plain key,
+    which core has not seen: it rings.
 
 So the mark can only ever take a sound away, and a key that is not one of ours rings. The plain key is also what the
 host's evening command reads out of core's delivery latches: a marked one it passes over.
@@ -38,9 +39,8 @@ from zoneinfo import ZoneInfo
 from quantdesk_core import pushover, telegram
 from quantdesk_core.alerts import Alerts
 
-# The pages that ring in the quiet hours while a trade may be open. A page about one trade carries its number after the
-# code (`_T<n>`). A code that is raised and is on no list is sent without sound: a new page for a trade that cannot be
-# protected or closed belongs here.
+# The pages that ring in the quiet hours while a trade may be open. Numbers may follow the code (`listed`). A code that is not here is sent without sound; tests/unit/test_quiet_pages_codes.py has the list of
+# those, and fails for a code of `src` that is on neither.
 UNPROTECTED: Final = frozenset(
     {
         "NO_STOP_ORDER_UNKNOWN",
@@ -49,6 +49,8 @@ UNPROTECTED: Final = frozenset(
         "UNPROTECTED_NO_ROOM",
         "H1_PROTECTION_TIMEOUT",
         "LATCH_UNPROTECTED",
+        "PROTECTED_SHORTFALL",  # some of its lots have no stop
+        "STOP_LIMIT_UNFILLED",  # the stop was reached and has not filled
     }
 )
 NOT_CLOSED: Final = frozenset(
@@ -58,6 +60,10 @@ NOT_CLOSED: Final = frozenset(
         "EOD_NOT_FLAT",
         "SHORT_POSITION",
         "UNKNOWN_POSITION",
+        "SHORT_DELIVERY",
+        "PROTECT_FAILED_CLOSING",  # bare while it is closed
+        "LATCH_EXIT_NOT_FLAT",
+        "LATCH_HELD_PAST_CLOSE",
     }
 )
 # a job that could not find out whether a trade is open, or whether an option that expires today was dealt with
@@ -77,7 +83,8 @@ _SETTING: Final = re.compile(
 
 
 def listed(code: str) -> bool:
-    return re.sub(r"_T\d+$", "", code) in RINGS
+    """On the ringing list, whatever numbers follow: a second outage's (`_2`), a trade's (`_T<n>`), or both."""
+    return re.sub(r"(_\d+)?(_T\d+)?$", "", code, count=1) in RINGS
 
 
 @dataclass(frozen=True)
