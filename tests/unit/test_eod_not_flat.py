@@ -385,6 +385,79 @@ def test_eodflat_a_malformed_row_is_said_and_the_rows_themselves_read_as_before(
     assert getattr(r.b.positions(), "malformed", None) == 0
 
 
+# ---- a fills row that says no whole quantity ---------------------------------------------------------------------
+BROKER_UNREADABLE = "EOD_RECONCILE_BROKER_UNREADABLE"
+FILL = {
+    "id": "a1",
+    "order_id": "b-77777",
+    "symbol": "ABC",
+    "side": "buy",
+    "qty": "5",
+    "price": "20",
+    "transaction_time": "2026-12-22T15:40:00Z",
+}
+
+
+def fills_answer(r: Rig, body: Any) -> None:
+    """The fills as the real adapter reads them from this answer; everything else is the double's."""
+    key = SecretStr("k" * 20)
+    wire = httpx.MockTransport(lambda _req: httpx.Response(200, json=body))
+    r.b.fills = verified_adapter(key, key, Environment.LIVE, transport=wire).fills  # type: ignore[method-assign]
+
+
+BAD_FILLS: list[tuple[str, Any]] = [
+    ("missing", {k: v for k, v in FILL.items() if k != "qty"}),
+    ("null", {**FILL, "qty": None}),
+    ("text", {**FILL, "qty": "abc"}),
+    ("nan", {**FILL, "qty": "NaN"}),
+    ("not-whole", {**FILL, "qty": "0.4"}),
+    ("more-than-one-not-whole", {**FILL, "qty": "5.5"}),
+    ("zero", {**FILL, "qty": "0"}),
+    ("negative", {**FILL, "qty": "-5"}),
+    ("true", {**FILL, "qty": True}),
+    ("no-object", None),
+    ("only-text", "x"),
+]
+
+
+@pytest.mark.parametrize("row", [x for _, x in BAD_FILLS], ids=[n for n, _ in BAD_FILLS])
+def test_eodflat_a_fills_row_without_a_whole_quantity_is_unreadable_never_dropped(tmp_path: Path, row: Any) -> None:
+    r = armed(tmp_path)
+    fills_answer(r, [row])
+    assert run(r) == jobs.FAILED
+    got = result(r)
+    assert (got["code"], got["compared"], got["mismatches"]) == (BROKER_UNREADABLE, None, None)
+    assert r.pages.count(BROKER_UNREADABLE) == 1 and block(r) is None
+
+
+def test_eodflat_our_own_fills_are_never_cut_to_a_whole_number(tmp_path: Path) -> None:
+    r = armed(tmp_path)
+    round_trip(r)
+    rows = [{**FILL, "id": f.activity_id, "order_id": f.order_id, "qty": f"{f.qty}.9"} for f in r.b.fill_log]
+    fills_answer(r, rows)
+    assert run(r) == jobs.FAILED and result(r)["code"] == BROKER_UNREADABLE
+
+
+def test_eodflat_a_bad_fills_row_never_hides_a_night_not_flat(tmp_path: Path) -> None:
+    r = armed(tmp_path)
+    hold_a_contract(r)
+    fills_answer(r, [{**FILL, "qty": "abc"}])
+    assert run(r) == jobs.REFUSED and result(r)["code"] == NOT_FLAT and block(r) is not None
+    assert r.pages[-2:] == [NOT_FLAT, BROKER_UNREADABLE]
+
+
+def test_eodflat_a_bad_fills_row_is_counted_and_the_rows_themselves_read_as_before(tmp_path: Path) -> None:
+    """`fills()` gives any other reader what it always gave: this only lets the end-of-day run see such a row."""
+    r = armed(tmp_path)
+    fills_answer(r, [FILL, {**FILL, "qty": "abc"}, {**FILL, "qty": "5.5"}, {**FILL, "qty": "7.0"}])
+    rows = r.b.fills(dt.date(2026, 12, 22))
+    assert isinstance(rows, list) and [f.qty for f in rows] == [5, 0, 5, 7]
+    assert all((f.order_id, f.symbol, f.side, f.price) == ("b-77777", "ABC", "buy", D(20)) for f in rows)
+    assert getattr(rows, "malformed", None) == 2
+    fills_answer(r, [FILL])
+    assert getattr(r.b.fills(dt.date(2026, 12, 22)), "malformed", None) == 0
+
+
 # ---- never judged by what memory held ----------------------------------------------------------------------------
 def flat_in_memory(tmp_path: Path) -> tuple[Rig, Any]:
     """The serving gateway's last good view is flat, and since then a contract is in fact held at the broker."""
