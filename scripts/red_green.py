@@ -11598,14 +11598,14 @@ BREAKS += [
     ),
     b(
         "V3-4",
-        f"{TX}::test_v3_4_a_clock_set_back_an_hour_holds_a_lost_order_no_longer_than_its_window",
+        f"{TX}::test_v3_4_a_clock_set_back_holds_a_lost_order_no_longer_than_its_window",
         "outbox/resolver.py",
         "the resolver's own time goes back with the clock",
         ("            self._back = self._last - now\n", "            pass\n"),
     ),
     b(
         "V3-4",
-        f"{TX}::test_v3_4_a_clock_set_back_an_hour_holds_a_lost_order_no_longer_than_its_window[after the start]",
+        f"{TX}::test_v3_4_a_clock_set_back_holds_a_lost_order_no_longer_than_its_window",
         "outbox/resolver.py",
         "a window is measured by the record alone",
         ("max(by_record, self.steady() - seen)", "by_record"),
