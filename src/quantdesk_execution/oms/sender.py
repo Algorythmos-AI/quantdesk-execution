@@ -35,10 +35,10 @@ from quantdesk_execution.outbox.resolver import Resolver
 from quantdesk_execution.outbox.store import Leg, Outbox
 from quantdesk_execution.types import BrokerOrder, OrderRequest, Quote
 
-SELL_CALLS = (
-    5  # DB-3: from an exit's first check to its sell: a position, the stop, its cancel, that confirmed, a position
-)
-CANCEL_CALLS = 3  # DB-3: from a stop's cancel to the sell it makes room for: the cancel, its confirmation, a position
+# DB-3: from an exit's first check to its sell: a position, the stop, its cancel, that confirmed, a position
+SELL_CALLS = 5
+# DB-3: from a stop's cancel to the sell it makes room for: the cancel, its confirmation, a position
+CANCEL_CALLS = 3
 
 
 def reject_class(e: BrokerRejected) -> str:
@@ -302,7 +302,8 @@ class Sender:
     def _may_cancel(self, broker_id: str) -> bool:
         """P-BUD, the last guard: the stop of an active trade, whose cancel was not asked before, is cancelled only
         while its trade holds the cancel itself, the read that learns it landed and the stop rested again
-        (RESIZE_CALLS), whoever asks. DB-3: with the lease store lost, no trade's stop once it is late. Any other order, and a broker without a budget: yes."""
+        (RESIZE_CALLS), whoever asks. DB-3: with the lease store lost, no trade's stop once it is late.
+        Any other order, and a broker without a budget: yes."""
         budget = getattr(self.b, "budget", None)
         owner = self.stop_owner(broker_id)
         if owner is not None and self.outage.late(CANCEL_CALLS):

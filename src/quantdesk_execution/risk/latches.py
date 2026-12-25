@@ -34,11 +34,8 @@ from pathlib import Path
 from typing import Final
 
 KINDS: Final = ("week", "day", "correlated")
-STANDING: Final = (
-    "unprotected",
-    "stop_slippage",
-    "database_lost",
-)  # no date: in force until the owner removes the file
+# no date: in force until the owner removes the file
+STANDING: Final = ("unprotected", "stop_slippage", "database_lost")
 
 
 def week_key(d: dt.date) -> str:

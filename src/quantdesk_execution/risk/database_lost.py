@@ -15,6 +15,11 @@ The cut-off is the earlier of CUT_OFF_S and what the broker allows: the window's
 SLOWEST broker call of the last RECENT_S. A cancel or a sell needs its own calls before the cut-off too. With a broker
 too slow for that the stop is never touched. The cut-off is in force in every outage, also before START_S.
 
+An engine's exit or flatten that the cut-off held back sent nothing: it is accepted, not flat, and says so (`held`). It
+is remembered with its trade (`held_exits`, also after a restart), and once the lease is renewed it is run again as
+if the engine had posted it again, at each poll until it has sent a sell or its trade is closed; one a later exit took
+the place of is not. A post of the engine's own meanwhile changes nothing: the same record answers both.
+
 A stop is cancelled for this rule only with a fresh quote in hand (DB-4). Never a stop beside a sell whose cancel is
 not confirmed: a double sell is worse than a missing stop. That case, and any other trade whose stop could not be read
 back, is paged DATABASE_LOST_NO_STOP; a trade kept, or put back, under its stop is paged DATABASE_LOST_STOP_KEPT. Once
@@ -33,7 +38,7 @@ from typing import TYPE_CHECKING, Final
 
 from quantdesk_execution.broker import statuses
 from quantdesk_execution.broker.base import CALL_READ_S
-from quantdesk_execution.oms.manager import DATABASE_LOST
+from quantdesk_execution.oms.manager import DATABASE_LOST, HELD_DATABASE_LOST
 from quantdesk_execution.oms.sender import SELL_CALLS, Outage
 from quantdesk_execution.oms.trades import Trade
 from quantdesk_execution.types import Quote
@@ -155,11 +160,12 @@ class DatabaseLost(Outage):
 
     def poll(self) -> None:
         """After everything the poll does by itself to protect or close a position."""
-        try:
-            self._poll()
-        except Exception as e:  # noqa: BLE001 — the poll goes on; asked again at the next one
-            self.gw.log("database_lost_failed", error=e.__class__.__name__)
-            self.gw._page_once("DATABASE_LOST_CHECK_FAILED")
+        for step in (self._poll, self._carry_out):  # the latch first, and neither stands in the other's way
+            try:
+                step()
+            except Exception as e:  # noqa: BLE001 — the poll goes on; asked again at the next one
+                self.gw.log("database_lost_failed", error=e.__class__.__name__)
+                self.gw._page_once("DATABASE_LOST_CHECK_FAILED")
 
     def _poll(self) -> None:
         gw = self.gw
@@ -179,6 +185,23 @@ class DatabaseLost(Outage):
                 gw._disarm_for_latch(["latch:unreadable" if self.owed else KIND])
         if self._started:
             self._report()
+
+    def held(self, t: Trade, intent_id: str) -> dict[str, str]:
+        """For the answer to an exit that has just run: why it sent nothing, when that was the cut-off. Never raises."""
+        new = [x for n in t.notes[self.gw._notes_before :] for x in n[1:2]]
+        if HELD_DATABASE_LOST not in new or self.gw._exit_sells(intent_id):
+            return {}
+        return {"held": HELD_DATABASE_LOST}
+
+    def _carry_out(self) -> None:
+        gw = self.gw
+        for t in gw.oms.active() if gw.lease.held() else []:
+            iid = t.exit_intents[-1] if t.exit_intents else ""
+            asked = gw.intents.get(iid)
+            if asked is None or HELD_DATABASE_LOST not in t.held_exits.get(iid, {}).get("codes", ()):
+                continue
+            if t.active and not gw._exit_sells(iid):
+                gw.submit(asked, asked["engine"])
 
     def _trip(self) -> None:
         gw = self.gw

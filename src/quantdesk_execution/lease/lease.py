@@ -238,11 +238,11 @@ class Lease:
             return False
         # The store answered and did not grant it: the token goes at once, with no time of grace. Whether another
         # writer has the account is then for the row to say (`assert_may_reduce`), where it can be read.
+        self._good_at, self._lost = started if h is not None else None, False
         if h is None:
-            self._fenced()
+            self.token = None
             return False
         self.token = h.token
-        self._good_at, self._lost = started, False
         self._held_until = started + self.ttl.total_seconds() - SAFETY_MARGIN_S
         self._renewed = True
         return True

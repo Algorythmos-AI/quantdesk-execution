@@ -413,7 +413,7 @@ def test_db3_an_exit_held_by_the_cut_off_is_carried_out_once_when_the_database_i
 ) -> None:
     s = Sim(tmp_path)
     s.lose()
-    s.run(104)
+    s.run(90)
     asked = s.r.intent(kind, engine="options_clone", option=True, qty=1, limit=1.9, stop=None, reason="TARGET")
     res = s.r.submit(asked)
     assert res.status == "accepted" and res.detail["held"] == "EXIT_DEFERRED_DATABASE_LOST"

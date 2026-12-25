@@ -1472,7 +1472,6 @@ class Gateway:
                 self._expiry_rules()
             else:
                 self._condition("BROKER_VIEW_STALE")
-            self.database_lost.poll()
             self.oms.stop_rate_limited &= {t.trade_id for t in self.oms.active()}
             if self.oms.stop_rate_limited:
                 # one page while the last send of any open trade's stop was refused for the rate limit, whatever
@@ -1480,6 +1479,7 @@ class Gateway:
                 # rests); a later episode is paged again, at once or (soon after) when it has lasted (DAMPED). A
                 # poll that could send nothing (no view, a failed read) ends nothing.
                 self._condition("BROKER_RATE_LIMITED")
+            self.database_lost.poll()
             if not lease_ok and (self.arming is not None or self.oms.active()):
                 # a condition: paged once while the lease cannot be renewed, resolved after CLEAR_POLLS renewals
                 # in a row, and paged again by a later loss, at once or (soon after) when it has lasted (DAMPED).
@@ -2527,7 +2527,7 @@ class Gateway:
             if intent["kind"] in CLOSING_KINDS and self._exit_sells(iid):
                 return Result("accepted", [], {"flat": False, "state": t.state})  # its sell is out: read, not re-run
             return Result("refused", [getattr(e, "code", "EXIT_FAILED")])
-        return Result("accepted", [], {"flat": done, "state": t.state})
+        return Result("accepted", [], {"flat": done, "state": t.state, **self.database_lost.held(t, iid)})
 
     # ---- the internal relay for market-data (it may not reach the trading host) ------------------------------------
     RELAY_TTL_S: ClassVar[dict[str, float]] = {
