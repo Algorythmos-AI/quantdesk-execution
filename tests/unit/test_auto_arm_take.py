@@ -1,0 +1,393 @@
+"""The take of an automatic arming (`auto_arm.Chain.judge` and `settle`): once a night, for the one account it
+exists for, with no kill since its issue, never while suspended, final at the first refusal, never again after a
+restart; a restart under one writes the suspended marker; the api is told of the take and of a refused take."""
+
+from __future__ import annotations
+
+import datetime as dt
+import os
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from quantdesk_execution import auto_arm
+from quantdesk_execution.auto_arm import marker, night
+from unit.auto_arm_world import AUTO_ENV, OTHER_ENV, SHA, T, World
+
+
+def test_take_green_is_taken_and_recorded(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    raw, rec = w.record()
+    assert w.judge(raw, rec) == []
+    assert w.night().status == night.JUDGING  # on the disk before anything was judged
+    w.chain.settle([])
+    n = w.night()
+    assert n.status == night.TAKEN and n.ny_date == "2026-12-01" and n.figures_sha256 == SHA and not n.confirmed
+    assert not w.marker().present and w.pages == []
+
+
+def test_take_is_judged_once_in_a_process(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    raw, rec = w.record()
+    calls: list[int] = []
+
+    def pre() -> list[str]:
+        calls.append(1)
+        return []
+
+    assert w.chain.judge(raw, rec, AUTO_ENV, pre, armed=False) == []
+    w.chain.settle([])
+    for _ in range(3):
+        w.later(2)
+        assert w.chain.judge(raw, rec, AUTO_ENV, pre, armed=False) is None  # nothing more to do: it stands
+    assert calls == [1] and len(w.reports) == 1
+
+
+def test_take_only_in_the_one_environment_it_exists_in(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    raw, rec = w.record()
+    assert "AUTO_ENV_NOT_ALLOWED" in w.judge(raw, rec, env=OTHER_ENV)  # the owner's policy is for the other one
+
+
+def test_take_a_record_for_the_other_environment_is_refused(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    raw, rec = w.record(env=OTHER_ENV.value)
+    assert "AUTO_ENV_NOT_ALLOWED" in w.judge(raw, rec)
+    w2 = World(tmp_path / "b")
+    raw, rec = w2.record(env=OTHER_ENV.value)
+    assert "AUTO_ENV_NOT_ALLOWED" in w2.judge(raw, rec, env=OTHER_ENV)  # nor with both on the other one
+
+
+def test_take_an_unknown_automatic_actor_is_refused(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    raw, rec = w.record(actor="auto.other")
+    assert auto_arm.is_auto(rec) and "AUTO_ACTOR_UNKNOWN" in w.judge(raw, rec)
+
+
+def test_take_is_auto_tells_the_owners_arming_from_the_automatic_one(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    assert auto_arm.is_auto(w.record()[1]) and not auto_arm.is_auto(w.owner_record()) and not auto_arm.is_auto(None)
+
+
+# ---- kill ------------------------------------------------------------------------------------------------------------
+def _stray(w: World) -> None:
+    (w.control / "stop").write_text("x")
+    w.touch(T - dt.timedelta(days=1))
+
+
+def _engine_kill(w: World) -> None:
+    w.kill(1, "options_clone")
+    w.touch(T - dt.timedelta(days=1))
+
+
+def _root_kill(w: World) -> None:
+    w.kill(1)
+    w.touch(T - dt.timedelta(days=1))
+
+
+def _no_folder(w: World) -> None:
+    w.control.rename(w.tmp / "gone")
+
+
+@pytest.mark.parametrize("make", [_root_kill, _engine_kill, _stray, _no_folder])
+def test_take_a_kill_in_force_refuses(tmp_path: Path, make: Any) -> None:
+    w = World(tmp_path)
+    make(w)
+    raw, rec = w.record()
+    assert "KILL_IN_FORCE" in w.judge(raw, rec)
+
+
+def test_take_a_kill_set_and_cleared_since_the_issue_refuses(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    raw, rec = w.record()
+    w.later(0.5)
+    w.kill(1)
+    w.kill_clear()  # no file is left: only the folder's own time of last change
+    w.later(1)
+    assert w.judge(raw, rec) == ["KILL_SINCE_ISSUE"]
+
+
+# ---- the suspended marker ------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("how", ["written", "empty", "garbage", "a_folder", "no_permission"])
+def test_take_refused_while_the_marker_is_there_or_cannot_be_read(tmp_path: Path, how: str) -> None:
+    w = World(tmp_path)
+    p = w.data / marker.FILE
+    if how == "written":
+        marker.write(w.data, "LATCH", w.t - dt.timedelta(hours=1))  # after the standing yes of the evening before
+    elif how == "a_folder":
+        p.mkdir()
+    else:
+        p.write_text("" if how == "empty" else "{")
+        if how == "no_permission":
+            p.chmod(0)
+    raw, rec = w.record()
+    try:
+        codes = w.judge(raw, rec)
+    finally:
+        if how == "no_permission":
+            p.chmod(0o644)
+    assert codes == ["AUTO_SUSPENDED"]
+    w.chain.settle(codes)
+    assert w.night().status == night.REFUSED and w.marker().present
+
+
+def test_take_a_marker_older_than_the_standing_yes_is_cleared_and_the_arming_taken(tmp_path: Path) -> None:
+    """The owner switched it on again after the stop: the api shows a yes granted after the marker's own time."""
+    w = World(tmp_path)
+    marker.write(w.data, "LATCH", w.t - dt.timedelta(days=2))
+    raw, rec = w.record()
+    assert w.judge(raw, rec) == []
+    assert not w.marker().present
+    assert ("auto_arm_marker_cleared", {"code": "LATCH"}) in w.logs
+
+
+def test_take_refused_when_the_night_cannot_be_recorded(tmp_path: Path) -> None:
+    """The folder cannot be written: nothing on the disk would say that this night was used, or keep a stop."""
+    assert os.geteuid() != 0
+    w = World(tmp_path)
+    raw, rec = w.record()
+    w.data.chmod(0o555)
+    try:
+        codes = w.judge(raw, rec)
+    finally:
+        w.data.chmod(0o755)
+    assert codes == ["AUTO_MARK_UNWRITABLE"]
+    w.later(5)
+    assert w.judge(raw, rec) is None  # and it stays refused when the folder is writable again
+
+
+@pytest.mark.parametrize("content", ["", "{", "[]", '{"ny_date": "2026-12-01"}', '{"status": "taken"}'])
+def test_take_refused_when_the_nights_record_cannot_be_read(tmp_path: Path, content: str) -> None:
+    w = World(tmp_path)
+    (w.data / night.FILE).write_text(content)
+    w.start()
+    raw, rec = w.record()
+    assert w.judge(raw, rec) == ["AUTO_MARK_UNREADABLE"]
+    assert (w.data / night.FILE).read_text() == content  # kept as it is, for the owner
+
+
+# ---- final at the first refusal --------------------------------------------------------------------------------------
+def test_take_a_refusal_is_final_also_after_one_failed_read(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    raw, rec = w.record()
+    w.pre_arm = ["ACCOUNT_UNREADABLE"]  # one read that failed at the poll that judged it
+    codes = w.judge(raw, rec)
+    assert codes == ["ACCOUNT_UNREADABLE"]
+    w.chain.settle(codes)
+    w.pre_arm = []
+    for _ in range(4):
+        w.later(2)
+        assert w.judge(raw, rec) is None
+    assert w.night().status == night.REFUSED and w.night().codes == ("ACCOUNT_UNREADABLE",)
+    w.start()  # nor does a new process judge it again
+    assert w.judge(raw, rec) == ["AUTO_RESTART"]
+    assert not w.marker().present  # a refused night was never in force: a restart suspends nothing
+
+
+def test_take_an_arming_already_in_force_is_not_replaced(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    raw, rec = w.record()
+    assert w.judge(raw, rec, armed=True) == ["ALREADY_ARMED"]
+
+
+@pytest.mark.parametrize("auto", [None, {}, {"granted": True}, {"grant_figures_sha256": "zz"}, "x", {"grant_figures_sha256": 5}])
+def test_take_refused_when_the_apis_state_gives_no_figures_hash(tmp_path: Path, auto: Any) -> None:
+    """Without the grant's own hash no confirmation could ever be checked against this arming."""
+    w = World(tmp_path)
+    w.auto = auto
+    raw, rec = w.record()
+    assert w.judge(raw, rec) == ["AUTO_STATE_UNREADABLE"]
+
+
+def test_take_every_reason_is_listed_and_the_gateways_own_come_last(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    w.kill(1)
+    w.pre_arm = ["RECONCILE_UNCLEAN", "LATCHED"]
+    raw, rec = w.record(actor="auto.other")
+    codes = w.judge(raw, rec, env=OTHER_ENV, armed=True)
+    assert codes[:2] == ["AUTO_ACTOR_UNKNOWN", "AUTO_ENV_NOT_ALLOWED"] and codes[-2:] == ["RECONCILE_UNCLEAN", "LATCHED"]
+    assert "KILL_IN_FORCE" in codes and "ALREADY_ARMED" in codes and len(codes) == len(set(codes))
+
+
+def test_take_a_second_automatic_record_the_same_day_is_refused(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    w.take()
+    w.later(120)
+    raw, rec = w.record()  # another record, issued later the same day
+    assert w.judge(raw, rec) == ["AUTO_SECOND_TODAY"]
+    assert w.night().status == night.TAKEN  # the first one's record stands
+
+
+def test_take_the_next_day_is_a_new_night(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    rec = w.take()
+    w.at(16, 0, 5)
+    assert w.chain.step(None) is None  # the window ended
+    w.later(17 * 3600 + 48 * 60)
+    w.at(9, 48)
+    w.touch(w.t - dt.timedelta(hours=20))
+    raw, rec = w.record()
+    assert w.judge(raw, rec) == []
+
+
+# ---- restarts --------------------------------------------------------------------------------------------------------
+def test_take_a_restart_under_an_automatic_arming_writes_the_marker_and_never_restores_it(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    raw, rec = w.record()
+    assert w.judge(raw, rec) == []
+    w.chain.settle([])
+    w.later(5)
+    w.start()
+    m = w.marker()
+    assert m.present and m.code == "AUTO_RESTART" and m.ts == w.t
+    assert w.night().status == night.ENDED
+    assert w.judge(raw, rec) == ["AUTO_RESTART"]
+    w.start()  # a second restart finds nothing in force and judges nothing anew
+    assert w.judge(raw, rec) == ["AUTO_RESTART"]
+
+
+def test_take_a_crash_between_the_mark_and_the_journal_does_not_arm_and_suspends(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    raw, rec = w.record()
+
+    def boom() -> list[str]:
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        w.chain.judge(raw, rec, AUTO_ENV, boom, armed=False)
+    assert w.night().status == night.JUDGING
+    w.start()
+    assert w.judge(raw, rec) == ["AUTO_RESTART"]
+    assert w.marker().present  # nobody can say how far the take got: it counts as in force
+
+
+def test_take_a_restart_days_later_still_suspends_for_the_arming_the_process_died_under(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    w.take()
+    w.later(3 * 86400)
+    w.start()
+    assert w.marker().present and w.marker().code == "AUTO_RESTART"
+
+
+def test_take_a_restart_with_an_unreadable_night_record_suspends(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    (w.data / night.FILE).write_text("{")
+    w.start()
+    assert w.marker().present and w.marker().code == "AUTO_NIGHT_UNREADABLE"
+
+
+def test_take_a_restart_with_nothing_in_force_suspends_nothing(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    w.start()
+    assert not w.marker().present and w.pages == []
+
+
+def test_take_a_scheduled_job_beside_the_gateway_never_suspends_at_its_start(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    w.take()
+    w.start(serving=False)  # the 16:45 job builds its own objects on the same disk
+    assert not w.marker().present and w.night().status == night.TAKEN
+
+
+# ---- the take report -------------------------------------------------------------------------------------------------
+def test_take_report_on_the_take(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    raw, rec = w.record()
+    assert w.judge(raw, rec) == [] and w.reports == []  # nothing is told before the arming is in the journal
+    w.chain.settle([])
+    assert w.reports == [
+        {"account_ref": "live-main", "ny_date": "2026-12-01", "issued_at": T.isoformat(), "taken": True, "codes": [],
+         "ts": T.astimezone(dt.UTC).isoformat()}
+    ]  # fmt: skip
+
+
+def test_take_report_on_a_refused_take_with_its_codes(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    w.pre_arm = ["PAGER_UNVERIFIED", "LATCHED"]
+    raw, rec = w.record()
+    codes = w.judge(raw, rec)
+    w.chain.settle(codes)
+    assert len(w.reports) == 1
+    assert w.reports[0]["taken"] is False and w.reports[0]["codes"] == ["PAGER_UNVERIFIED", "LATCHED"]
+
+
+def test_take_report_when_the_journal_refused_the_arming_after_a_green_judgement(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    raw, rec = w.record()
+    assert w.judge(raw, rec) == []
+    w.chain.settle(["JOURNAL_FAILURE"])
+    assert w.night().status == night.REFUSED and w.reports[0]["taken"] is False
+    assert w.chain.entry_codes(None) == []
+
+
+def test_take_report_a_refusal_by_a_restart_is_reported_too(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    raw, rec = w.record()
+    assert w.judge(raw, rec) == []
+    w.chain.settle([])
+    w.start()
+    w.reports.clear()
+    codes = w.judge(raw, rec)
+    w.chain.settle(codes)
+    assert [(r["taken"], r["codes"]) for r in w.reports] == [(False, ["AUTO_RESTART"])]
+    assert w.night().status == night.ENDED  # the record of the night that was taken is not written over
+
+
+def test_take_report_that_the_api_did_not_take_is_sent_again_until_the_deadline(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    w.report_answers = [False, False]
+    rec = w.take()
+    assert len(w.reports) == 1
+    w.later(2)
+    w.chain.step(rec)
+    assert len(w.reports) == 1  # not at every poll
+    w.later(4)
+    w.chain.step(rec)
+    assert len(w.reports) == 2
+    w.later(6)
+    w.chain.step(rec)
+    assert len(w.reports) == 3 and w.reports[0] == w.reports[2]
+    w.later(60)
+    w.chain.step(rec)
+    assert len(w.reports) == 3  # taken by the api: nothing more is sent
+
+
+def test_take_report_is_given_up_at_the_deadline(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    w.report_answers = [False] * 50
+    rec = w.take()
+    w.at(9, 58, 58)
+    w.chain.step(rec)
+    n = len(w.reports)
+    w.at(9, 59, 5)
+    w.chain.step(rec)
+    w.later(30)
+    w.chain.step(None)
+    assert len(w.reports) == n
+
+
+def test_take_report_that_raises_never_stops_the_take(tmp_path: Path) -> None:
+    w = World(tmp_path)
+
+    def boom(_doc: Any) -> bool:
+        raise ConnectionError("api unreachable")
+
+    w.chain._report_take = boom
+    w.take()
+    assert w.night().status == night.TAKEN
+
+
+# ---- nothing wired ---------------------------------------------------------------------------------------------------
+def test_take_a_gateway_with_no_chain_wired_refuses_every_automatic_arming(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    c = auto_arm.Chain.unwired(w.data, w.now)
+    raw, rec = w.record()
+    assert c.judge(raw, rec, AUTO_ENV, list, armed=False) == ["AUTO_NOT_WIRED"]
+    c.settle(["AUTO_NOT_WIRED"])
+    assert c.judge(raw, rec, AUTO_ENV, list, armed=False) is None
+    c.started()
+    c.suspend("LATCH")
+    assert c.step(rec) is None and c.entry_codes(rec) == ["AUTO_UNCONFIRMED"] and c.cap_qty(rec, 10) == 10
+    assert c.entry_codes(w.owner_record()) == [] and c.entry_codes(None) == []
+    assert list(w.data.iterdir()) == [w.data / "latches"] or list(w.data.iterdir()) == []  # it writes nothing
