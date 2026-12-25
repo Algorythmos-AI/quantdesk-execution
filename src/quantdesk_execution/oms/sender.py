@@ -83,6 +83,7 @@ class Sender:
         self.gone: set[str] = set()  # broker ids read back terminal: never counted as resting again
         self.cancel_asked: set[str] = set()  # broker ids whose cancel this process asked and was not refused
         self.stop_owner: Callable[[str], str | None] = lambda _id: None  # the trade a resting stop protects (OMS)
+        self.cancel_answered: set[str] = set()  # of those, the ones the broker took: it answered (LO-15)
         self.cancel_asks: dict[str, int] = {}  # how many times each was asked: a new ask starts its wait again
         self._open: dict[str, BrokerOrder] = {}
         self.answered: Callable[[str], None] = lambda cid: (
@@ -305,6 +306,7 @@ class Sender:
             self._asked(broker_id)  # the answer was lost: the cancel may still land
             return False
         self._asked(broker_id)
+        self.cancel_answered.add(broker_id)
         return True
 
     def _may_cancel(self, broker_id: str) -> bool:
