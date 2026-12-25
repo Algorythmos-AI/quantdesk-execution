@@ -245,3 +245,62 @@ def test_lo16_a_refused_part_of_a_trade_is_counted_and_the_third_blocks_its_sell
         polls(r, 4, every=2.0)
     assert len(refused) == 3 and t.sell_blocked and r.pages.count("SELL_REFUSED_REPEATEDLY") == 1
     assert sum(resting(r)) == 2 and t.held == 2
+
+
+@pytest.mark.parametrize("ends", ["rests", "filled", "cancelled"])
+@pytest.mark.parametrize("asks", ["stop", "exit", "exit, 404"])
+@pytest.mark.parametrize("text", [UNCOVERED, TOO_MANY], ids=["uncovered", "too many"])
+def test_lo16_refused_four_times_and_then_the_first_stop_shows_up(
+    tmp_path: Path, text: str, asks: str, ends: str
+) -> None:
+    """`exit`: its cancel of the stop is taken and does not land, and nothing shows the stop any more; `404`: its own
+    lookup says it is not there. After four refusals and more the truth is seen: one stop or flat, never given up."""
+    r, t = opened(tmp_path)
+    polls(r, 4, every=2.0)
+    own, plain, most = t.stop_broker_id, r.b.cancel, list[int]()
+    refused, on, seen = _refuses(r, text), list[Callable[[], None]](), list[bool]()
+
+    def cancel(oid: str, **kw: Any) -> None:
+        if oid == own and not on:
+            on.append(_hidden(r, own, says_404="404" in asks))
+        elif oid != own or seen:  # a later cancel lands once the truth is seen
+            plain(oid, **kw)
+
+    r.b.cancel = cancel  # type: ignore[method-assign,assignment]
+    r.b.on_place.append(lambda _q: most.append(len(r.b.working(OCC)) + 1))
+    if asks == "stop":
+        on.append(_hidden(r, own))
+
+    def step() -> None:
+        if asks != "stop" and t.active:
+            r.submit(exit_intent(r))
+        polls(r, 5, every=5.0)
+
+    def stops() -> int:
+        return sum(x.type == "stop" for x in refused)
+
+    for _ in range(120):
+        if stops() >= 5:
+            break
+        step()
+    assert stops() >= 5 and not t.protect_given_up and not t.sell_blocked
+    if ends == "filled":
+        r.b.fill(own, "1.40")
+    elif ends == "cancelled":
+        r.b._cancel_now(r.b.orders[own])
+    on[0]()
+    seen.append(True)
+    r.pages.clear()
+    for _ in range(24):
+        step()
+    polls(r, 20, every=2.0)
+    assert max(most, default=1) == 1 and not t.protect_given_up and not t.sell_blocked
+    assert "PROTECT_FAILED_CLOSING" not in r.pages and "SELL_REFUSED_REPEATEDLY" not in r.pages
+    if ends == "filled":
+        assert t.state == "closed" and r.b.held_qty(OCC) == 0 and r.b.working(OCC) == []
+    else:
+        assert t.held == 1 and r.b.held_qty(OCC) == 1 and len(r.b.working(OCC)) == 1
+    if asks == "stop" or ends == "filled":
+        assert r.gw.armed()
+    else:  # an engine's exit that is not flat after 300 s disarms: the join's own rule, no other latch
+        assert r.gw.latches.active(r.gw.ny_date()) == ["exit_not_flat"]

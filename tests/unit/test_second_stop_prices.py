@@ -19,7 +19,7 @@ from quantdesk_execution.oms.trades import Trade
 from quantdesk_execution.types import OrderRequest
 from unit.test_gone_by_the_views import _bought
 from unit.test_refused_second_stop import UNCOVERED
-from unit.test_t1_t2_exit_and_restart import is_stop, opened, polls
+from unit.test_t1_t2_exit_and_restart import ENGINE, exit_intent, is_stop, opened, polls
 from unit.test_two_stops import Watched
 
 SCENES = ["hidden", "filled unseen", "late beside", "late after"]
@@ -153,3 +153,49 @@ def test_lo18_the_extra_stop_is_cancelled_in_the_first_poll_that_reads_the_truth
 def test_lo18_a_stop_whose_send_got_no_answer_has_no_second_one_while_the_order_history_is_dead(tmp_path: Path) -> None:
     r, t, w = _run(tmp_path, "late beside", lax=True, old=False, after=0.0, history=False)
     assert w.tries == [] and r.b.working(OCC) == [] and t.held == 1 and "ORDER_OUTCOME_UNKNOWN" in r.pages
+
+
+@pytest.mark.parametrize("how", ["exit", "move", "kill3"])
+@pytest.mark.parametrize("old", [False, True], ids=["true positions", "old positions"])
+@pytest.mark.parametrize("lax", [False, True], ids=["strict", "lax"])
+def test_lo15_a_lost_cancel_with_dead_lookups_puts_no_second_sell_out(
+    tmp_path: Path, lax: bool, old: bool, how: str
+) -> None:
+    """Random night 40612 with one contract. The stop's cancel gets no answer and never arrives, no lookup answers and
+    the open orders leave the stop out from then on, until 40 s. Two sells work together only for a broker that takes them, only when
+    the positions are wrong as well, and never before the stop has been out of the views for GONE_VIEWS_S."""
+    r, t = opened(tmp_path)
+    polls(r, 4, every=2.0)
+    own, start = t.stop_broker_id, r.clock()
+    _broker(r, lax)
+    plain, asked = r.b.cancel, list[str]()
+
+    def at() -> float:
+        return (r.clock() - start).total_seconds()
+
+    def cancel(oid: str, **kw: Any) -> Any:
+        if at() < 40:
+            asked.append(oid)
+            raise TransportError("ReadTimeout")
+        return plain(oid, **kw)
+
+    r.b.cancel = cancel  # type: ignore[method-assign,assignment]
+    _dark(r, lambda: own, old, on=lambda: bool(asked) and at() < 40, history=True)
+    if how == "move":
+        r.submit(r.intent("protect", engine=ENGINE, option=True, stop=1.7, reason="TRAIL"))
+    elif how == "kill3":
+        r.kill(3)
+    two = list[float]()
+    while at() < 120:
+        if how == "exit" and at() < 8:
+            r.submit(exit_intent(r))
+        polls(r, 2, every=2.0)
+        if len(r.b.working(OCC)) > 1:
+            two.append(at())
+    assert own in asked and r.b.held_qty(OCC) == 1
+    if lax and old:
+        assert not two or (two[0] >= 30 and two[-1] <= 50)
+    else:
+        assert two == []
+    _price_goes_through(r)
+    assert _sold(r) == 1 and r.b.held_qty(OCC) == 0
