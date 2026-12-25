@@ -462,6 +462,58 @@ def test_fp1_a_price_that_comes_later_is_booked_once(tmp_path: Path, which: str,
     assert leg.history.count("fill") == 1 and _missing(s.r) == [] and s.r.gw.latches.active(s.r.gw.ny_date()) == []
 
 
+@pytest.mark.parametrize("restart", ["never", "before", "right after", "later"])
+@pytest.mark.parametrize("which", ["stop", "sell"])
+def test_fp1_a_price_the_stream_tells_after_the_trade_closed_is_booked(
+    tmp_path: Path, which: str, restart: str
+) -> None:
+    """The outbox has the price then, and no lookup is left to ask for it: the trade gets it all the same."""
+    s = Scene(tmp_path)
+    r = s.r
+    if which == "sell":
+        s.ask("exit")
+    (x,) = [x for x in r.b.working(OCC) if x.type == ("limit" if which == "sell" else "stop")]
+    s.unpriced(x, None, 0.0, price="0.80")
+    run(r, 4, every=2)
+    assert s.t.state == "closed" and s.t.result_unknown
+    if restart == "before":
+        r.restart()
+    x.avg = Decimal("0.80")
+    r.gw.on_stream_state(True)
+    r.gw.on_trade_update(TradeUpdate("fill", r.b.view(x), x.avg, 1, 0, "x", ""))
+    if restart == "right after":
+        r.restart()
+    run(r, 20, every=2)
+    if restart == "later":
+        r.restart()
+        run(r, 10, every=2)
+    t = r.oms.trades[s.id]
+    assert list(t.sells) == [x.id] and t.sold_qty == 1 and t.realised() == Decimal("-120") and not t.result_unknown
+    assert r.gw.latches.stop_slips() == ([s.id] if which == "stop" else []) and _missing(r) == []
+
+
+@pytest.mark.parametrize("by", ["poll", "stream"])
+def test_fp1_a_part_told_with_its_price_and_the_rest_without(tmp_path: Path, by: str) -> None:
+    """Both lots are sold at once. The rest is booked with the price known then, the first part's (a named limit)."""
+    s = Scene(tmp_path, qty=2)
+    r, x = s.r, s.stop()
+    r.gw.on_stream_state(True)
+
+    def told() -> None:
+        if by == "stream":
+            r.gw.on_trade_update(TradeUpdate("fill", r.b.view(x), x.avg, x.filled, 0, "x", ""))
+
+    r.b.fill(x.id, "1.45", 1)
+    told()
+    run(r, 4, every=2)
+    assert s.t.sells == {x.id: ["1", "1.45"]} and s.t.held == 1
+    s.unpriced(x, 20.0, 0.0, price="1.35")
+    told()
+    run(r, 60, every=2)
+    assert s.t.state == "closed" and s.t.sold_qty == 2 and not s.t.result_unknown
+    assert s.t.sells == {x.id: ["2", "1.45"]} and x.avg == Decimal("1.40") and _missing(r) == []
+
+
 @pytest.mark.parametrize("restart", [False, True], ids=["", "restart"])
 @pytest.mark.parametrize("n", [10, 4])
 def test_fp1_the_price_of_the_stop_the_broker_made_is_asked_for_too(tmp_path: Path, n: int, restart: bool) -> None:

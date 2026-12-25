@@ -1356,6 +1356,8 @@ class OMS:
             for cid in (t.entry_cid, *t.exit_cids, *t.protect_cids):
                 leg = self.s.ob.legs.get(cid)
                 if leg is None or not leg.broker_id or not leg.filled_qty or leg.avg_price is not None:
+                    if leg is not None and leg.broker_id in t.unpriced:
+                        self._book_leg(t, leg.broker_id)  # the stream told the price when the trade was closed (FP-1)
                     continue
                 key, now = f"price:{cid}", self.s.resolver.steady()
                 tries, last = self._price_asked.get(cid, (0, now))

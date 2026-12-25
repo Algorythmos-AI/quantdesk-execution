@@ -1986,3 +1986,4 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | FP-1 | `test_fp1_a_result_unknown_for_a_minute_is_paged_once_and_known_again_when_its_price_comes` | a price that never comes is never paged (`oms/manager.py`) | yes | yes |
 | FP-1 | `test_fp1_the_end_of_day_counts_a_sale_without_its_price` | the end of day misses a sale without its price (`reconcile/eod.py`) | yes | yes |
 | FP-1 | `test_fp1_a_first_automatic_night_whose_result_is_unknown_is_held_and_no_fault[unknown]` | a first automatic night passes though the result of its trade is unknown (`auto_arm/clean.py`) | yes | yes |
+| FP-1 | `test_fp1_a_price_the_stream_tells_after_the_trade_closed_is_booked[stop-never]` | a price the stream tells when the trade is closed is never booked (`oms/manager.py`) | yes | yes |
