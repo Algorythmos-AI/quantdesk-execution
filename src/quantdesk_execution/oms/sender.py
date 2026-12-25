@@ -44,6 +44,15 @@ def reject_class(e: BrokerRejected) -> str:
     return str(e.status) if e.status in (403, 422) else "OTHER"
 
 
+def lots_held(e: BrokerRejected) -> bool:
+    """LO-16: a refusal of a sell that says its lots are not free: a 403 with Alpaca's code 40310000 or with one of its
+    two texts for it. The paper broker answered the first text to a second option stop beside one that rested (22
+    December 2026). A 403 with neither code nor text says nothing about lots."""
+    said = str(e).lower()
+    words = ("40310000", "uncovered option", "insufficient qty available")
+    return e.status == 403 and any(w in said for w in words)
+
+
 WAITS = "LOOKUP_WAITS"  # not this order's turn to be looked up (oms/turns.py)
 NOT_SENT = (("BACKING_OFF",), ("RATE_BUDGET",))  # the adapter's refusals of a read it did not make
 
@@ -83,6 +92,7 @@ class Sender:
         self.gone: set[str] = set()  # broker ids read back terminal: never counted as resting again
         self.cancel_asked: set[str] = set()  # broker ids whose cancel this process asked and was not refused
         self.stop_owner: Callable[[str], str | None] = lambda _id: None  # the trade a resting stop protects (OMS)
+        self.held_refusals: set[str] = set()  # sells the broker refused because their lots are not free (LO-16)
         self.cancel_answered: set[str] = set()  # of those, the ones the broker took: it answered (LO-15)
         self.cancel_asks: dict[str, int] = {}  # how many times each was asked: a new ask starts its wait again
         self._open: dict[str, BrokerOrder] = {}
@@ -130,6 +140,8 @@ class Sender:
                 self.ob.unknown(leg)
                 self.resolver.resolve(leg)
             else:
+                if lots_held(e):
+                    self.held_refusals.add(leg.cid)
                 self.ob.refused(leg, f"BROKER_REJECTED_{e.status or 0}")
         except TransportError as e:
             leg.reason = str(e)[:32]  # "HTTP 429", "ReadTimeout", ...: why the outcome is unknown
