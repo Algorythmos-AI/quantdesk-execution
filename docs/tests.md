@@ -1693,13 +1693,16 @@ published snapshot does not carry it.
 - `test_bva_the_snapshot_does_not_carry_it_and_still_passes_its_schema` (guard)
 - `test_bva_it_is_the_only_key_added_to_the_answer` (guard: no key dropped)
 
-## QP: the owner's quiet hours (unit/test_quiet_pages.py, unit/test_quiet_pages_core.py, unit/test_quiet_pages_codes.py)
+## QP: the owner's quiet hours (unit/test_quiet_pages.py, unit/test_quiet_pages_core.py, unit/test_quiet_pages_codes.py, unit/test_quiet_pages_flatten.py)
 
 In the quiet hours a page makes a sound only when a trade may be open and the system cannot protect or close it;
 every other page is sent without sound (docs/quiet-hours.md). The first file is the rule, the second the two channels
-on core's real `Alerts` and `Pager`, down to the request on the wire, the third the list of every page code in `src`.
+on core's real `Alerts` and `Pager`, down to the request on the wire, the third the list of every page code in `src`,
+the fourth `FLATTEN_NOT_FLAT` (a close of the gateway's own that has not worked after five minutes).
 
 - `test_qp_a_setting_that_is_missing_malformed_or_names_no_time_zone_gives_no_quiet_hours`
+- `test_qp_up_to_twelve_hours_in_an_area_and_city_are_quiet_hours`
+- `test_qp_quiet_now_says_whether_pages_go_without_sound_now_and_never_raises`
 - `test_qp_the_setting_is_read_from_its_variable_and_has_no_default`
 - `test_qp_the_hours_begin_at_their_start_and_are_over_at_their_end_across_midnight`
 - `test_qp_hours_inside_one_day_have_the_same_edges`
@@ -1735,6 +1738,7 @@ on core's real `Alerts` and `Pager`, down to the request on the wire, the third 
 - `test_qp_core_a_trade_state_that_cannot_be_read_rings`
 - `test_qp_core_the_words_of_a_silent_page_still_say_urgent_on_both`
 - `test_qp_core_the_lower_priorities_make_no_sound_either_and_keep_their_word`
+- `test_qp_core_a_stop_for_too_few_lots_makes_a_sound_on_the_one_channel_a_warning_goes_to`
 - `test_qp_core_outside_the_hours_and_with_no_usable_setting_each_request_is_core_s_own_byte_for_byte`
 - `test_qp_core_with_no_usable_setting_core_s_channels_are_not_touched`
 - `test_qp_core_a_silent_page_that_becomes_danger_rings_in_the_same_half_hour_and_one_resolve_ends_both`
@@ -1748,6 +1752,7 @@ on core's real `Alerts` and `Pager`, down to the request on the wire, the third 
 - `test_qp_core_a_silent_page_and_the_same_page_ringing_are_two_pages_each_lost_once`
 - `test_qp_core_a_channel_that_refuses_our_key_is_held_after_a_silent_page_too`
 - `test_qp_core_a_silent_page_that_gets_no_answer_is_tried_later_and_never_sent_a_second_time_with_sound`
+- `test_qp_core_an_error_once_the_request_is_with_the_client_never_leads_to_a_second_page_with_sound`
 - `test_qp_core_a_lost_silent_page_leaves_the_ledger_lines_a_lost_ringing_one_leaves`
 - `test_qp_core_a_restarted_gateway_ends_both_pages_with_one_word`
 - `test_qp_core_the_silent_request_to_pushover_is_core_s_own_but_for_its_priority`
@@ -1766,3 +1771,23 @@ on core's real `Alerts` and `Pager`, down to the request on the wire, the third 
 - `test_qp_no_code_is_on_both_lists_and_every_silent_one_says_why_in_a_word`
 - `test_qp_the_silent_list_and_the_places_hold_nothing_that_is_gone`
 - `test_qp_a_new_code_is_found_however_it_is_raised`
+- `test_qp_a_kill_3_that_cannot_close_a_trade_is_paged_once_after_five_minutes`
+- `test_qp_an_option_whose_price_steps_ran_out_is_paged_though_it_has_no_page_of_its_own`
+- `test_qp_the_session_end_and_the_expiry_flatten_count_from_when_they_are_due`
+- `test_qp_the_page_goes_out_at_300_seconds_and_not_before`
+- `test_qp_each_trade_has_its_own_page`
+- `test_qp_a_close_that_fills_in_time_is_not_paged`
+- `test_qp_an_entry_with_nothing_filled_is_not_a_trade_that_cannot_be_closed`
+- `test_qp_a_close_an_engine_asked_for_is_not_the_gateway_s_own`
+- `test_qp_a_kill_that_is_lowered_ends_the_count_and_a_new_one_starts_again`
+- `test_qp_a_kill_file_that_cannot_be_read_does_not_end_the_count`
+- `test_qp_a_broker_that_does_not_answer_does_not_stop_the_count`
+- `test_qp_the_start_and_the_page_are_kept_over_a_restart`
+- `test_qp_a_start_that_cannot_be_saved_counts_from_the_restart_and_the_page_still_goes_out`
+- `test_qp_a_trade_number_that_cannot_be_saved_does_not_hold_the_page_back`
+- `test_qp_a_kept_start_that_cannot_be_used_counts_from_now`
+- `test_qp_a_fault_in_the_count_never_stops_the_close`
+- `test_qp_the_orders_are_the_same_with_the_page_and_without_it`
+- `test_qp_it_rings_in_the_quiet_hours`
+- `test_qp_every_close_the_gateway_begins_itself_is_one_that_is_counted`
+- `test_qp_a_trade_file_from_before_has_no_start`

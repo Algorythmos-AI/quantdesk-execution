@@ -4,11 +4,14 @@ In the owner's quiet hours the phone makes a sound only for a danger: a trade ma
 protect it or cannot close it. Every other page is still sent, on the same channels, without sound, and is read later.
 
 **The setting.** `QD_QUIET_HOURS` is `HH:MM-HH:MM Area/City`, exactly: the start (in), the end (out) and an IANA time
-zone, for example `22:00-07:00 Europe/Berlin`. It has no default. Missing, malformed, a start equal to the end, or a
-time zone that does not exist: there are no quiet hours, and every page is core's own request, byte for byte. The
-hours follow the wall clock of the zone, both daylight-saving changes included. The start logs `quiet_hours` with a
-`state`: `on`, `unset`, `unreadable`, or `not_set` (core's channels could not take the rule, or there is no pager;
-every page rings). Never the hours or the zone.
+zone with an area and a city, for example `22:00-07:00 Europe/Berlin`. A zone without a slash (`UTC`, `EST`) is not
+usable, and neither are more than 12 hours on the clock (`07:00-22:00` is a start and an end the wrong way round). It
+has no default. Missing, malformed, not usable, a start equal to the end, or a time zone that does not exist: there are
+no quiet hours, and every page is core's own request, byte for byte. The hours follow the wall clock of the zone, both
+daylight-saving changes included. The start logs `quiet_hours` with a `state`: `on`, `unset`, `unreadable` (not one of
+the above, or not usable), or `not_set` (core's channels could not take the rule, or there is no pager; every page
+rings), and with `quiet_now`: true when the state is `on` and these are quiet hours, false otherwise. Never the hours
+or the zone.
 
 **What a silent page is.** Pushover priority -1, with nothing repeated, and Telegram without a notification sound. Its
 text still says `URGENT` (or `ALERT`, `NOTICE`): on Pushover as always, on Telegram after core's own word for a silent
@@ -19,8 +22,8 @@ with its 60 s marker, its spool and its ledger line, and when it is lost entries
 
 | The trade | Codes |
 |---|---|
-| has no stop, or it is not known | `NO_STOP_ORDER_UNKNOWN`, `DATABASE_LOST_NO_STOP`, `PROTECT_MISSING`, `UNPROTECTED_NO_ROOM`, `H1_PROTECTION_TIMEOUT`, `LATCH_UNPROTECTED`, `PROTECTED_SHORTFALL` (some lots without a stop), `STOP_LIMIT_UNFILLED` (reached, not filled) |
-| cannot be closed, or is not one the system manages | `SELL_REFUSED_REPEATEDLY`, `FLATTEN_LADDER_EXHAUSTED`, `EOD_NOT_FLAT`, `SHORT_POSITION`, `UNKNOWN_POSITION`, `SHORT_DELIVERY`, `PROTECT_FAILED_CLOSING` (bare while it is closed), `LATCH_EXIT_NOT_FLAT`, `LATCH_HELD_PAST_CLOSE` |
+| has no stop, or it is not known | `NO_STOP_ORDER_UNKNOWN`, `DATABASE_LOST_NO_STOP`, `PROTECT_MISSING`, `UNPROTECTED_NO_ROOM`, `H1_PROTECTION_TIMEOUT`, `LATCH_UNPROTECTED`, `PROTECTED_SHORTFALL` and `STOP_UNDERSIZED` (some lots without a stop), `STOP_LIMIT_UNFILLED` (reached, not filled) |
+| cannot be closed, or is not one the system manages | `SELL_REFUSED_REPEATEDLY`, `FLATTEN_LADDER_EXHAUSTED`, `FLATTEN_NOT_FLAT`, `EOD_NOT_FLAT`, `SHORT_POSITION`, `UNKNOWN_POSITION`, `SHORT_DELIVERY`, `PROTECT_FAILED_CLOSING` (bare while it is closed), `LATCH_EXIT_NOT_FLAT`, `LATCH_HELD_PAST_CLOSE` |
 | is not known to a job | `EOD_POSITIONS_UNREADABLE`, `DNE_SWEEP_FAILED` |
 
 Numbers may follow a code: a trade's (`_T3`), a second outage's (`_2`). Every other code is sent without sound, and is
@@ -28,7 +31,16 @@ written down with one word why in `tests/unit/test_quiet_pages_codes.py`
 (`test_qp_every_page_code_is_on_the_ringing_list_or_is_written_down_as_silent`). That test reads the codes from `src`
 and fails for one that is on neither list, or whose code it cannot work out, so a page that comes with another branch
 is decided before it is merged. `FLATTEN_DEFERRED` (no quote, or a halt) is on the silent one: the stop rests and the
-close is tried at every poll. Core's own notices ("Pushover did not accept a page") are silent.
+close is tried at every poll; `FLATTEN_FAILED` too. When such a close goes on for five minutes, `FLATTEN_NOT_FLAT`
+rings. Core's own notices ("Pushover did not accept a page") are silent.
+
+**`FLATTEN_NOT_FLAT`** (`risk/own_flatten.py`). A close of the gateway's own (kill state 3, the session's end, the
+expiry flatten) that began 300 s ago with the trade still held is paged, once a trade, whatever kept it from filling:
+no quote, no bid, a halt, an error, or price steps that ran out. It is a page only; no order, price or step depends on
+it. It counts from the first poll at which the rule applied to the trade, also when that poll had no usable view of the
+broker. The start is kept with the trade over a restart; one that could not be saved is counted from the restart. When
+the rule no longer applies (a kill lowered below 3) nothing is being closed: the start is dropped, and a later close
+has its own. A kill file that cannot be read does not end the count.
 
 **May a trade be open?** (`Gateway.may_hold`) Yes, unless a view of the broker at most 30 s old shows no position and
 no trade of ours is active; an entry not settled yet may have filled, so it counts. It is read from memory, without the
@@ -59,12 +71,35 @@ core sends it, and one spooled before them and sent in them makes no sound.
   with no other page at that time: the stop is refused by the guard (`STOP_REFUSED_BY_GUARD`), the position read lags
   the fill (`FLAT_READ_LAGGING`), or the send of the new stop is not known to have arrived. Those are notes on the
   trade only.
+- **`STOP_UNDERSIZED` can ring the same way,** for a stop that covers every lot again seconds later. It is a warning
+  (priority 3), and core sends those to Telegram only: it makes a sound there, and nothing goes to Pushover.
 - **An option whose flatten runs out of price steps has no page of its own.** `FLATTEN_LADDER_EXHAUSTED` is for a stock.
-  When an **engine** asked for the exit or the flatten, `LATCH_EXIT_NOT_FLAT` rings five minutes after the first ask
+  When the gateway closes by itself, `FLATTEN_NOT_FLAT` rings after five minutes. When an **engine** asked for the exit
+  or the flatten, `LATCH_EXIT_NOT_FLAT` rings five minutes after the first ask
   (the `exit_not_flat` latch, which comes with the standing latches). Until that is merged nothing does. **At assembly
   `test_qp_joined_an_option_an_engine_cannot_flatten_rings_five_minutes_on_though_its_price_steps_ran_out`
   (`tests/unit/test_quiet_pages.py`) must run and pass.** It is skipped while `exit_not_flat` is not in
   `risk/latches.py` `STANDING`; skipped after the merge means that the page is missing.
-- **That latch does not count a flatten the gateway began itself** (kill state 3, the session's end): it runs from an
-  engine's ask. For an option such a close can go on failing with the stop at rest and no sound, until
-  `LATCH_HELD_PAST_CLOSE` rings after the close.
+- **A trade can ring twice for one close.** `LATCH_EXIT_NOT_FLAT` counts from an engine's ask and `FLATTEN_NOT_FLAT`
+  from the gateway's own close. A trade that an engine asked to close, and that the session's end then closes, can get
+  both. Leaving the second one out is for after the standing latches are merged.
+- **`FLATTEN_NOT_FLAT` counts the three closes above and no other.** The standing latches (`ENGINE_SILENT`) and the
+  database rule (`DATABASE_LOST`) bring closes of their own. `test_qp_every_close_the_gateway_begins_itself_is_one_that_is_counted`
+  (`tests/unit/test_quiet_pages_flatten.py`) fails for each when they are merged, until it is decided whether they
+  count or what rings instead.
+
+## Decided for the branches not merged yet
+
+To copy at assembly. `quiet.RINGS` takes the first row; the others go to `SILENT` and `PLACES` in
+`tests/unit/test_quiet_pages_codes.py`.
+
+| Where | Codes | Word |
+|---|---|---|
+| `RINGS` | `LATCH_SELL_REFUSED`, `DATABASE_LOST_CHECK_FAILED` (the rule that protects a trade in an outage has itself failed), `FLATTEN_NOT_FLAT` (already here) | |
+| `SILENT` | `LATCH_BLIND_EXITS`, `LATCH_ENGINE_SILENT`, `LATCH_DATABASE_LOST` | latch |
+| `SILENT` | `STANDING_CHECK_FAILED` (it disarms; the stop rests), `ORDER_LIST_UNREADABLE` (`NO_STOP_ORDER_UNKNOWN` rings for a bare trade) | retried |
+| `SILENT` | `DATABASE_LOST_NOT_LATCHED` | entries |
+| `SILENT` | `DATABASE_LOST_NO_TRADE`, `DATABASE_LOST_SOLD`, `DATABASE_LOST_STOP_KEPT` | told |
+| `SILENT` | `TRADE_FILE_UNWRITABLE`, `EOD_BLOCK_UNWRITTEN`, `EOD_RECONCILE_FAILED` (`EOD_NOT_FLAT` and `EOD_POSITIONS_UNREADABLE` ring by themselves) | record |
+| `SILENT` | `ARM_TAKE_REPORT_FAILED`, `ARM_TAKE_REPORT_REFUSED`, `AUTO_NIGHT_UNWRITABLE`, `AUTO_NIGHT_UNWRITTEN`, `AUTO_SUSPEND_UNWRITTEN`, `AUTO_NIGHT_NOT_CLEAN` | entries |
+| `PLACES` | `("jobs.py", "_eod_reconcile", "code")` | the policy's reasons, as the service pages them at its start |

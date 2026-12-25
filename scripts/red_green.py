@@ -12544,6 +12544,7 @@ BREAKS += [
 QP = "unit/test_quiet_pages.py"
 QPC = "unit/test_quiet_pages_core.py"
 QPL = "unit/test_quiet_pages_codes.py"
+QPF = "unit/test_quiet_pages_flatten.py"
 BREAKS += [
     b(
         "QP",
@@ -12608,7 +12609,7 @@ BREAKS += [
         f"{QP}::test_qp_a_setting_that_is_missing_malformed_or_names_no_time_zone_gives_no_quiet_hours",
         "quiet.py",
         "a start equal to the end is a silent whole day",
-        ("return cls(start, end, zone) if start != end else None", "return cls(start, end, zone)"),
+        ("if dt.timedelta(0) < span <= LONGEST", "if span <= LONGEST"),
     ),
     b(
         "QP",
@@ -12958,6 +12959,276 @@ BREAKS += [
         (
             '        self._tpage(t, "PROTECT_FAILED_CLOSING")\n',
             '        self._tpage(t, "PROTECT_FAILED_CLOSING")\n        self._tpage(t, str(t.notes[-1][1]))\n',
+        ),
+    ),
+    b(
+        "QP",
+        f"{QP}::test_qp_a_setting_that_is_missing_malformed_or_names_no_time_zone_gives_no_quiet_hours",
+        "quiet.py",
+        "a zone that is no area and city is taken",
+        (
+            '(?:/[A-Za-z0-9_+-]+)+)"',
+            '(?:/[A-Za-z0-9_+-]+)*)"',
+        ),
+    ),
+    b(
+        "QP",
+        f"{QP}::test_qp_a_setting_that_is_missing_malformed_or_names_no_time_zone_gives_no_quiet_hours",
+        "quiet.py",
+        "hours with start and end the wrong way round are taken",
+        (
+            " < span <= LONGEST",
+            " < span",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QP}::test_qp_up_to_twelve_hours_in_an_area_and_city_are_quiet_hours",
+        "quiet.py",
+        "exactly twelve hours are refused",
+        (
+            "span <= LONGEST",
+            "span < LONGEST",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QP}::test_qp_quiet_now_says_whether_pages_go_without_sound_now_and_never_raises",
+        "quiet.py",
+        "the log says quiet though every page rings",
+        (
+            "return self.on and self._in_hours()",
+            "return self._in_hours()",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPC}::test_qp_core_the_service_and_the_jobs_are_built_with_the_rule_and_the_gateway_s_own_answer",
+        "runtime.py",
+        "the start does not say whether it is quiet now",
+        (
+            ", quiet_now=quiet.quiet_now())",
+            ")",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPC}::test_qp_core_an_error_once_the_request_is_with_the_client_never_leads_to_a_second_page_with_sound",
+        "quiet.py",
+        "an answer that cannot be read is core's to send again, with sound",
+        (
+            "                return pushover.classify(r)\n            except Exception:",
+            "                try:\n                    return pushover.classify(r)\n                except Exception:  # noqa: BLE001\n                    return core(msg)\n            except Exception:",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPC}::test_qp_core_a_stop_for_too_few_lots_makes_a_sound_on_the_one_channel_a_warning_goes_to",
+        "quiet.py",
+        "a stop for too few lots is off the list",
+        (
+            '        "STOP_UNDERSIZED",',
+            "        # gone:",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPF}::test_qp_a_kill_3_that_cannot_close_a_trade_is_paged_once_after_five_minutes",
+        "gateway.py",
+        "nobody looks whether the close worked",
+        (
+            "            self.own_flatten.check()\n",
+            "",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPF}::test_qp_a_kill_3_that_cannot_close_a_trade_is_paged_once_after_five_minutes",
+        "gateway.py",
+        "no close ever begins",
+        (
+            "            self.own_flatten.begin()  #",
+            "            #",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPF}::test_qp_a_kill_3_that_cannot_close_a_trade_is_paged_once_after_five_minutes",
+        "risk/own_flatten.py",
+        "the page goes out at every poll",
+        (
+            "if not any(n[1:2] == [FLATTEN_NOT_FLAT] for n in t.notes):",
+            "if True:",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPF}::test_qp_an_option_whose_price_steps_ran_out_is_paged_though_it_has_no_page_of_its_own",
+        "risk/own_flatten.py",
+        "an option is left out",
+        (
+            "if since is None or t.held <= 0",
+            "if t.option or since is None or t.held <= 0",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPF}::test_qp_the_session_end_and_the_expiry_flatten_count_from_when_they_are_due",
+        "risk/own_flatten.py",
+        "the session's end does not count",
+        (
+            "            if left <= gw.lim.flat_before_close:\n                return True\n",
+            "",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPF}::test_qp_the_session_end_and_the_expiry_flatten_count_from_when_they_are_due",
+        "risk/own_flatten.py",
+        "the expiry flatten does not count",
+        (
+            "if t.option and left",
+            "if False and left",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPF}::test_qp_the_page_goes_out_at_300_seconds_and_not_before",
+        "risk/own_flatten.py",
+        "a poll too late",
+        (
+            " - since < NOT_FLAT_AFTER",
+            " - since <= NOT_FLAT_AFTER",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPF}::test_qp_an_entry_with_nothing_filled_is_not_a_trade_that_cannot_be_closed",
+        "risk/own_flatten.py",
+        "an entry with nothing filled is paged",
+        (
+            " or t.held <= 0",
+            "",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPF}::test_qp_a_close_an_engine_asked_for_is_not_the_gateway_s_own",
+        "risk/own_flatten.py",
+        "every open trade counts",
+        (
+            "return None if kill.unreadable else False",
+            "return True",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPF}::test_qp_a_kill_that_is_lowered_ends_the_count_and_a_new_one_starts_again",
+        "risk/own_flatten.py",
+        "a kill that was lowered goes on counting",
+        (
+            "elif due is False and t.own_flatten_at:",
+            "elif False:",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPF}::test_qp_a_kill_file_that_cannot_be_read_does_not_end_the_count",
+        "risk/own_flatten.py",
+        "a kill file that cannot be read ends the count",
+        (
+            "return None if kill.unreadable else False",
+            "return False",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPF}::test_qp_a_broker_that_does_not_answer_does_not_stop_the_count",
+        "gateway.py",
+        "only a poll with a usable view counts",
+        (
+            "            self.own_flatten.check()\n",
+            "            if self._snapshot_usable():\n                self.own_flatten.check()\n",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPF}::test_qp_the_start_and_the_page_are_kept_over_a_restart",
+        "risk/own_flatten.py",
+        "the start is not saved",
+        (
+            "            self.gw.oms.save(t)\n",
+            "            pass\n",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPF}::test_qp_a_start_that_cannot_be_saved_counts_from_the_restart_and_the_page_still_goes_out",
+        "risk/own_flatten.py",
+        "a page that cannot be noted is not sent",
+        (
+            "        try:\n            oms._tpage(t, FLATTEN_NOT_FLAT)",
+            "        oms.save(t)\n        try:\n            oms._tpage(t, FLATTEN_NOT_FLAT)",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPF}::test_qp_a_trade_number_that_cannot_be_saved_does_not_hold_the_page_back",
+        "risk/own_flatten.py",
+        "the page waits for the disk",
+        (
+            "            oms._tpage(t, FLATTEN_NOT_FLAT)\n        with",
+            "            return\n        with",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPF}::test_qp_a_kept_start_that_cannot_be_used_counts_from_now",
+        "risk/own_flatten.py",
+        "a start still to come is taken",
+        (
+            "return at if at <= self.gw.now() else None",
+            "return at",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPF}::test_qp_a_fault_in_the_count_never_stops_the_close",
+        "risk/own_flatten.py",
+        "a fault in the count stops the poll",
+        (
+            "            except Exception as e:  # noqa: BLE001 — a page's clock never stands in front of the close itself",
+            "            except OSError as e:",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPF}::test_qp_it_rings_in_the_quiet_hours",
+        "quiet.py",
+        "the page is off the list",
+        (
+            '        "FLATTEN_NOT_FLAT",',
+            "        # gone:",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPF}::test_qp_the_orders_are_the_same_with_the_page_and_without_it",
+        "risk/own_flatten.py",
+        "the page takes a step of the close",
+        (
+            "            oms.note(t, FLATTEN_NOT_FLAT)\n",
+            "            t.flatten_attempts += 1\n            oms.note(t, FLATTEN_NOT_FLAT)\n",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPF}::test_qp_every_close_the_gateway_begins_itself_is_one_that_is_counted",
+        "gateway.py",
+        "a close for another reason comes in",
+        (
+            "            if t.option and self._is_expiry(t.symbol):\n",
+            '            if t.held < 0:\n                self.oms.flatten_isolated(t, "ANOTHER_REASON", self.positions, self.open_orders)\n            if t.option and self._is_expiry(t.symbol):\n',
         ),
     ),
 ]
