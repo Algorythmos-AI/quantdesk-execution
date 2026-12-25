@@ -139,7 +139,7 @@ A trade still open by then has only its stop at the broker. So:
   until it has filled, was taken back or is known absent; for one window (110 s) at the most, since a sell's end may never
   be known, and not at all once the lease is refused. The sell has its ordinary time again, then the ordinary way back.
   Without this, a store back 45 to 60 s after the last good renewal left the sell's cancel unconfirmed for as long as
-  other traffic used every window up. Which sells these are is known in memory only: a restart right then forgets it.
+  other traffic used every window up. Which sells these are is known in memory only (below).
 - **A stop goes only on a renewal younger than 45 s.** Renewals are asked at the start of a poll, and a slow broker can make
   one last a minute. With the last good one 45 s old or older, one more is asked before a stop is cancelled or a sell
   sent: granted, the exit goes on; failed, the outage's clock decides; refused, nothing goes.
@@ -201,6 +201,10 @@ A trade that is held back pages these and not `FLATTEN_FAILED`: the cut-off is a
 - The gateway restarts while the store is away: it holds no lease and sends nothing. The stops at the broker stay.
 - **After a freeze the next gateway can wait one more TTL** (above): about 120 s from the store's return, when the old
   gateway is gone. There are never two holders, and the stops rest meanwhile.
+- **A restart just as the store comes back, with a sell of this rule still working,** forgets the calls held for undoing it.
+  The next gateway takes the sell back like any other. With every window used up by other traffic its cancel can be
+  refused: in 7 to 11 of 120 simulated nights with sells that do not fill, the sell then went on working, with no stop,
+  for as long as that traffic lasted. It was never without both for more than 4.2 s.
 - **A store 1.5 s away for each round trip** was never renewed on a new connection (above): it is treated as a store
   that cannot be reached.
 - **A broker so slow that fewer than three polls fit in the outage.** The start needs 45 s and three missed renewals. When
