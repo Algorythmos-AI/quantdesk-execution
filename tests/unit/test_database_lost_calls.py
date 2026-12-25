@@ -15,6 +15,7 @@ from quantdesk_execution.broker.alpaca import place_pool
 from quantdesk_execution.broker.base import RateLimited, TransportError
 from quantdesk_execution.broker.budget import BudgetExhausted, RateBudget
 from unit.test_database_lost import CALLS, WINDOW_S, Sim
+from unit.test_database_lost_age import _lock_held
 
 NAMES = ("ABC", "DEF", "GHI", "JKL")
 OCCS = tuple(f"{n}261204C000{i}000" for i, n in enumerate(NAMES, 20))
@@ -297,3 +298,47 @@ def test_db3_on_the_way_back_the_trades_without_any_stop_come_first(tmp_path: Pa
     assert s.seen("place stop", 1)[0] < s.seen("cancel limit", 0)[0]
     # past the cut-off no stop is cancelled, a part's short one neither: those lots stay under it
     assert (s.stop_of(0), s.stop_of(1)) == (1, 1) and not s.sells(0) and not s.sells(1)
+
+
+# ---- the outage found by the exit itself ---------------------------------------------------------------------------
+def _old_renewal(s: Many, age_s: float) -> None:
+    """The last good renewal is `age_s` old, none was asked since, and the next one meets an old session's lock."""
+    s.poll()
+    s.r.gw.poll()
+    s.r.clock.t += dt.timedelta(seconds=age_s - s.age)
+    _lock_held(s)
+    assert s.r.gw.lease.unrenewed_s() is None
+
+
+def test_db3_an_exit_that_finds_the_outage_itself_holds_the_way_back_before_the_stop_goes(tmp_path: Path) -> None:
+    s = Many(tmp_path / "a", (1, 1))
+    _old_renewal(s, 46)
+    s.use_up(leave=12)  # enough on an ordinary day
+    s.ask("flatten", 0, 1)
+    assert s.seen("cancel stop") == [] and s.under_stops()
+    s = Many(tmp_path / "b", (1, 1))
+    _old_renewal(s, 46)
+    s.ask("flatten", 0, 1)
+    assert s.sells(0) and s.bud.held(s.trades[0].trade_id) == 4  # the sell's cancel, its read, the stop, its read
+    s.run(WINDOW_S - 5)
+    assert s.under_stops()
+
+
+@pytest.mark.parametrize("leave", range(8, 20))
+def test_db3_a_renewal_that_grows_old_inside_an_exit_leaves_no_sell_without_its_way_back(
+    tmp_path: Path, leave: int
+) -> None:
+    s = Many(tmp_path, (1, 1))
+    _old_renewal(s, 44)
+    s.use_up(leave=leave)
+    real = s.r.b.position
+
+    def position(symbol: str) -> Any:
+        s.r.clock.t += dt.timedelta(seconds=max(46 - s.age, 0))  # a slow read: past 45 s now
+        return real(symbol)
+
+    s.r.b.position = position  # type: ignore[method-assign]
+    s.ask("flatten", 0, 1)
+    assert s.under_stops() or (s.sells(0) and s.bud.held(s.trades[0].trade_id) == 4)
+    s.run(WINDOW_S - 5)
+    assert s.under_stops()
