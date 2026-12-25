@@ -1700,7 +1700,8 @@ The chain is `quantdesk_execution.auto_arm`; each module has its own tests and e
 - `test_auto_arm_api.py`, `test_auto_arm_config.py`, `test_auto_arm_word.py`: the api calls, the decisions folder
   setting, the word check's one allowed line
 - `test_auto_arm_gateway.py`, `test_auto_arm_holes.py`: the chain through the real gateway (every hook);
-  `test_auto_arm_wiring.py`: `build` gives the gateway its chain, `serve` writes the flat view after each poll
+  `test_auto_arm_wiring.py`: `build` gives the gateway its chain, `serve` judges its start only under the process
+  lock and writes the flat view after each poll
 
 ## BVA: the age of the broker view (unit/test_engine_state_positions_read_at.py)
 

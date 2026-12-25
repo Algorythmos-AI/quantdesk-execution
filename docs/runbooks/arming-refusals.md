@@ -89,7 +89,7 @@ The report of a refused take is sent the same way; nothing is armed then, whatev
 | `AUTO_ENV_NOT_ALLOWED` | the account's environment, or the record's, is not the one automatic arming exists for | none: arm by hand |
 | `AUTO_NOT_TODAY` | the record was issued on another New York date | look at the api's clock and the record it serves |
 | `AUTO_STATE_UNREADABLE` | the api's `auto` state gave no figures hash to hold the confirmation against | look at the api (`GET /control/state`) |
-| `KILL_IN_FORCE`, `KILL_SINCE_ISSUE` | a kill is set, or the kill folder changed after the record was issued | the kill is the owner's: clear it, then give the standing yes again |
+| `KILL_IN_FORCE`, `KILL_SINCE_ISSUE` | a kill is set, the kill folder cannot be read, or it changed after the record was issued | the kill is the owner's: clear it, then give the standing yes again |
 | `ALREADY_ARMED` | an arming (the owner's) is already held | none |
 | `AUTO_NOT_WIRED`, `AUTO_NOT_SERVING` | this process does not take automatic armings (a scheduled job, or a gateway built without the chain) | none for a job; for the service, a deploy fault |
 
@@ -97,6 +97,19 @@ Entries under an automatic arming are refused with `AUTO_UNCONFIRMED` until the 
 (`<date>.confirm.json` in the folder `QD_AUTO_ARM_DECISIONS` names; unset, nothing is ever confirmed) is valid. With
 none by 09:59 New York the arming is dropped: no disarm row, no disarm report, no `auto-arm-suspended`, and the next
 night is not affected.
+
+A kill under an automatic arming disarms it with `OWNER` and the suspended file says `KILL`: a kill is set, or was set
+and cleared between two polls. A kill folder that cannot be read, or holds a file that does not belong there, stops it
+too, but nobody did that: the disarm is `CONTRACT_MISMATCH` (a fault without a name of its own) and the file says
+`KILL_UNREADABLE`, also when no arming was held or the service started like that. Look at the kill folder on the host
+(what is in it, who owns it), put it right, then give the standing yes again. When a real kill follows, `OWNER` is
+journalled as well and the file keeps the first stop.
+
+A start judges the night's record only once it holds the process lock: a second start beside a running gateway is
+refused (`GATEWAY_ALREADY_RUNNING`) and touches neither `auto-arm-suspended` nor `auto-arm-night`.
+
+Release: the chain (`feat/auto-arm-execution`) and the gateway's calls into it (`feat/auto-arm-hooks`) are released
+together only, never one without the other.
 
 Pages of this chain: `AUTO_SUSPEND_UNWRITTEN` (a stop happened and `auto-arm-suspended` could not be written: the
 service keeps trying at every poll, but a restart before it succeeds loses it, so check the disk now),

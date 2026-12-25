@@ -12650,14 +12650,17 @@ BREAKS += [
         f"{AT}::test_take_a_kill_set_and_cleared_since_the_issue_refuses",
         "auto_arm/take.py",
         "a kill set and cleared since the issue is not seen",
-        ('    return ["KILL_SINCE_ISSUE"] if view[1] >= rec.issued_at.timestamp() else []', "    return []"),
+        ('    return ["KILL_SINCE_ISSUE"] if view.changed >= rec.issued_at.timestamp() else []', "    return []"),
     ),
     b(
         "AUTOARM",
         f"{AT}::test_take_a_kill_in_force_refuses",
         "auto_arm/take.py",
         "a kill in force does not refuse the take",
-        ('    if view[0]:\n        return ["KILL_IN_FORCE"]', "    if False:\n        return []"),
+        (
+            '    if view.in_force or view.unreadable or view.changed is None:\n        return ["KILL_IN_FORCE"]',
+            "    if view.changed is None:\n        return []",
+        ),
     ),
     b(
         "AUTOARM",
@@ -12713,8 +12716,8 @@ BREAKS += [
         "auto_arm/chain.py",
         "a scheduled job's start counts as a restart of the gateway",
         (
-            "        if not (self.wired and self.serving):\n            return\n        self._kill_seen",
-            "        self._kill_seen",
+            "        if not (self.wired and self.serving):\n            return\n        kill = ",
+            "        kill = ",
         ),
     ),
     b(
@@ -12762,7 +12765,10 @@ BREAKS += [
         f"{AH}::test_chain_a_kill_writes_the_marker_with_no_arming_at_all",
         "auto_arm/chain.py",
         "a kill writes no marker",
-        ('        if killed:\n            self.suspend("KILL")', '        if False:\n            self.suspend("KILL")'),
+        (
+            '        if killed:\n            self.suspend("KILL" if',
+            '        if False:\n            self.suspend("KILL" if',
+        ),
     ),
     b(
         "AUTOARM",
@@ -12770,8 +12776,8 @@ BREAKS += [
         "auto_arm/chain.py",
         "a kill set and cleared between two polls is not seen",
         (
-            "        killed = in_force or (self._kill_seen is not None and changed != self._kill_seen)",
-            "        killed = in_force",
+            "        if kill.in_force or (moved and not blind):",
+            "        moved = False\n        if kill.in_force:",
         ),
     ),
     b(
@@ -12779,7 +12785,7 @@ BREAKS += [
         f"{AH}::test_chain_a_kill_under_the_automatic_arming_asks_the_gateway_to_disarm",
         "auto_arm/chain.py",
         "a kill under the automatic arming does not disarm it",
-        ("        if killed:\n            return KILL", "        if False:\n            return KILL"),
+        ("        if killed:\n            return killed", "        if False:\n            return killed"),
     ),
     b(
         "AUTOARM",
@@ -13286,9 +13292,9 @@ BREAKS += [
     b(
         "AUTOARM",
         f"{AN}::test_wiring_a_serve_that_starts_under_an_automatic_arming_suspends",
-        "runtime.py",
+        "__main__.py",
         "a start under an automatic arming is not looked for",
-        ("    chain.started()  #", "    pass  #"),
+        ("        gw.auto.started()  #", "        pass  #"),
     ),
     b(
         "AUTOARM",
@@ -13303,6 +13309,68 @@ BREAKS += [
         "__main__.py",
         "serve writes no flat view",
         ("            flat.write()", "            pass"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AH}::test_chain_a_kill_folder_that_cannot_be_read_stops_as_a_fault_not_as_the_owners_kill",
+        "auto_arm/chain.py",
+        "an unreadable kill folder counts as the owner's kill",
+        ("        if kill.in_force or (moved", "        if kill.in_force or kill.unreadable or (moved"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AH}::test_chain_a_kill_folder_that_cannot_be_read_stops_as_a_fault_not_as_the_owners_kill",
+        "auto_arm/chain.py",
+        "an unreadable kill folder stops nothing",
+        ("        return KILL_UNREADABLE if kill.unreadable or moved else None", "        return None"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AH}::test_chain_a_real_kill_beside_something_unreadable_is_the_owners_kill",
+        "auto_arm/take.py",
+        "a real kill beside an unreadable file is not told from the fault",
+        (" or (unreadable and _kill_set(root, names))", ""),
+    ),
+    b(
+        "AUTOARM",
+        f"{AH}::test_chain_the_repair_of_an_unreadable_kill_folder_is_never_taken_for_a_kill_of_the_owner",
+        "auto_arm/chain.py",
+        "the repair of an unreadable kill folder counts as the owner's kill",
+        ("(moved and not blind)", "moved"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AH}::test_chain_a_start_that_cannot_read_the_kill_folder_suspends_even_when_the_first_poll_can",
+        "auto_arm/chain.py",
+        "a start that cannot read the kill folder is forgotten",
+        ("        if kill.unreadable:\n            self.suspend(", "        if False:\n            self.suspend("),
+    ),
+    b(
+        "AUTOARM",
+        f"{AG}::test_hook_a_kill_folder_that_cannot_be_read_under_the_automatic_arming_is_a_fault_never_the_owners_act",
+        "gateway.py",
+        "an unreadable kill folder is journalled as the owner's act",
+        (
+            "a fault without a name of its own\n                self.disarm(DisarmReason.CONTRACT_MISMATCH)",
+            "a fault without a name of its own\n                self.disarm(DisarmReason.OWNER)",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AG}::test_hook_a_real_kill_under_the_automatic_arming_is_the_owners_disarm",
+        "gateway.py",
+        "the owner's kill is journalled as a fault",
+        (
+            "the owner's kill under the automatic arming\n                self.disarm(DisarmReason.OWNER)",
+            "the owner's kill under the automatic arming\n                self.disarm(DisarmReason.CONTRACT_MISMATCH)",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AN}::test_wiring_a_second_start_beside_a_running_one_touches_neither_file",
+        "runtime.py",
+        "a start judges the night before it holds the process lock",
+        ("    )  # `serve` calls its", "    )\n    chain.started()  # `serve` calls its"),
     ),
 ]
 

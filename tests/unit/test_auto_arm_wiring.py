@@ -65,7 +65,12 @@ def test_wiring_a_serve_that_starts_under_an_automatic_arming_suspends(
         real()
 
     monkeypatch.setattr(gw.auto, "started", started)
-    broker = SimpleNamespace(verify_account=lambda: ran.append("account") or True, account_refused=())
+
+    def verify_account() -> bool:
+        ran.append("account")
+        return True
+
+    broker = SimpleNamespace(verify_account=verify_account, account_refused=())
     _serve(monkeypatch, tmp_path, broker, lambda: ran.append(f"poll {marker.read(tmp_path).code}"), ran, gw.auto)
     assert cli.main(["serve"]) == cli.OK
     assert ran[:3] == ["started, lock held", "account", "stream"]
