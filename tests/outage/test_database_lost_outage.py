@@ -91,10 +91,13 @@ def test_db3_a_real_outage_ends_with_the_stop_back_in_time_and_the_next_gateway_
     assert s.latched and s.paged("LATCH_DATABASE_LOST") == s.paged("DATABASE_LOST_STOP_KEPT") == 1
     {"pause": server.unpause, "stop": server.start, "cut": server.mend}[fault]()
     other = Lease(runtime.lease_store(PostgresLeaseStore(server.execution)), "live-main", "gw-2")
-    until = time.monotonic() + 20
-    while not other.acquire():  # our old session may hold the lock for a moment
-        assert time.monotonic() < until
+    # Our old session may hold the lock for a moment. A frozen server also carries out, once it runs again, the renewal
+    # that lay in its socket: the row is ours for one more TTL, though this gateway never uses it.
+    back = time.monotonic()
+    while not other.acquire():
+        assert time.monotonic() < back + (125 if fault == "pause" else 20)
         time.sleep(0.2)
+    print(f"HAND-OVER {fault}: {round(time.monotonic() - back, 1)} s after the server's return")
     before = len(s.log)
     for _ in range(4):
         s.poll()

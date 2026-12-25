@@ -12568,14 +12568,14 @@ BREAKS += [
         f"{LD}::test_db2_the_database_back_a_second_either_side_of_the_start[44.0]",
         "risk/database_lost.py",
         "a trade is closed a second before 45 s",
-        ("age >= START_S and", "age >= START_S - 2 and"),
+        ("lost_s >= START_S and", "lost_s >= START_S - 2 and"),
     ),
     b(
         "DB-2",
         f"{LD}::test_db2_two_failed_renewals_are_not_enough_however_long_ago_the_last_good_one",
         "risk/database_lost.py",
         "two failed renewals are enough",
-        (" and self._failed >= FAILED_RENEWALS", ""),
+        ("lost_s >= START_S and self._failed >= FAILED_RENEWALS", "lost_s >= START_S"),
     ),
     b(
         "DB-2",

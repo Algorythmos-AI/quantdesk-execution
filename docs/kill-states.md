@@ -95,6 +95,12 @@ half a second and the next poll renewed; after a dead link, without those settin
 another 5 s (link dead for 10 s), 22 s (60 s) and more than 75 s (150 s); with them, in six runs of six, it was gone 10
 to 12 s after the link died and the first poll after the link's return renewed.
 
+**After a freeze the next gateway can wait one more TTL.** A renewal that lay in the frozen server's socket is carried out
+when the server runs again, and the row is then this holder's for 120 s from that moment. A gateway that still polls simply
+goes on. If it is gone, the next one gets the lease only when the row runs out: 121 s after a freeze of 33 s, in one run.
+There is never a second writer: an answer to a call given up is not used, and the next gateway is refused until then. A
+gateway that is refused lets the advisory lock go at once, so an old and a new one can overlap at a deploy.
+
 **A lease store lost for 45 s closes the trades, or leaves them under their stops (DB-2 to DB-6,
 `risk/database_lost.py`).** This gateway may send for 110 s after the START of its last good renewal, and then nothing.
 A trade still open by then has only its stop at the broker. So:
@@ -111,8 +117,8 @@ A trade still open by then has only its stop at the broker. So:
   beside one slow broker call holds nothing back.
 - **A partial exit** leaves a stop for the rest only until it is over, so it is held back unless all of its way back fits
   before the cut-off: 16 calls and 18 s, counted from the first missed renewal. Then the full stop is not touched.
-- **An entry that still works is cancelled** from 45 s on, at every poll while one more call ends inside the window,
-  the cut-off or not: a fill after the window would have no stop. What it had filled gets its stop at once.
+- **An entry that still works is cancelled** from 45 s on, at every poll while one more call ends inside the
+  window, the cut-off or not: a fill after the window would have no stop. What it had filled gets its stop at once.
 - **An exit held back by the cut-off** is journalled `EXIT_DEFERRED_DATABASE_LOST` and remembered. Once the lease is
   renewed it is carried out once, also after a restart, whether or not its engine posts it again. So is one that
   followed this rule's own sell, once that sell was taken back.
@@ -139,8 +145,8 @@ before the cut-off, a stop's cancel only if the three calls up to its sell do. F
 | 10 s | 35 s | before the start: the stop is never touched |
 
 A fixed 70 s would not hold: with 10 s calls the stop would be read back at 70 + 50 = 120 s, after the window. Against a
-real Postgres (broker calls of 0.15 s, cancels landing in 0.5 s) the stop was back at 70.9 to 73.4 s, 36.6 to 39.1 s before
-the end, in five runs with the server paused, five with it stopped and one with its network link cut.
+real Postgres (broker calls of 0.15 s, cancels landing in 0.5 s) the stop was back at 70.9 to 75.3 s, 34.7 to 39.1 s before
+the end, in two runs each with the server paused, stopped and its network link cut.
 
 | Page | Meaning |
 |---|---|
