@@ -96,6 +96,14 @@ class FillRows(list[Fill]):
     malformed: int = 0
 
 
+class OrderRows(list[BrokerOrder]):
+    """The orders the broker answered. `malformed`: how many rows are not an object or name no client order id. The
+    rows are what they always were: this only lets the end-of-day reconcile, which looks for one order by its client
+    id, see that there was one it could not have found."""
+
+    malformed: int = 0
+
+
 class Broker(Protocol):
     """The live broker. One implementation ships (`broker.alpaca.AlpacaBroker`); tests use a double under tests/."""
 

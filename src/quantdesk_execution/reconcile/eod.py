@@ -105,23 +105,37 @@ def write_not_flat_block(data_dir: Path, date: dt.date) -> None:
     durable_write(data_dir / BLOCK_FILE, json.dumps({"date": date.isoformat(), "mismatches": 0, "code": NOT_FLAT}))
 
 
-def open_trades(trades: list[Trade], outbox: Outbox, held: set[str] | None, now: dt.datetime) -> list[Trade]:
+def open_trades(
+    trades: list[Trade],
+    outbox: Outbox,
+    held: set[str] | None,
+    working: set[str] | None,
+    now: dt.datetime,
+) -> list[Trade]:
     """The gateway's trades that are not over at the end of the day: every active one but an entry that never reached
     the broker (`_never_arrived`), which stays `absent` for good. `held`: the contracts the broker holds, None when
-    its positions were not read whole."""
-    return [t for t in trades if t.active and not _never_arrived(t, outbox, held, now)]
+    its positions were not read whole. `working`: the client ids of its open orders (`working_ids`), None as well."""
+    return [t for t in trades if t.active and not _never_arrived(t, outbox, held, working, now)]
 
 
-def _never_arrived(t: Trade, outbox: Outbox, held: set[str] | None, now: dt.datetime) -> bool:
+def working_ids(open_orders: list[BrokerOrder]) -> set[str]:
+    """The client order ids among the broker's open orders that may still fill, in this session or a later one."""
+    return {o.client_order_id for o in open_orders if not statuses.is_terminal(o.status)}
+
+
+def _never_arrived(t: Trade, outbox: Outbox, held: set[str] | None, working: set[str] | None, now: dt.datetime) -> bool:
     """Given up as absent with nothing filled or sold, by the trade and by its entry's leg; the broker's positions
-    show none of its contract; and either the broker answered the send with a refusal, or the resolver no longer looks
-    for the order (LATE_WATCH after the send). Until all of it holds, a fill may still turn up: the trade is open."""
+    show none of its contract and its open orders not the entry; and either the broker answered the send with a
+    refusal, or the resolver no longer looks for the order (LATE_WATCH after the send). Until all of it holds, a fill
+    may still turn up: the trade is open."""
     leg = outbox.legs.get(t.entry_cid)
     if leg is None or t.state != "absent" or leg.state is not S.ABSENT:
         return False
     if t.filled_qty or t.sells or leg.filled_qty:
         return False
     if held is None or t.symbol in held:
+        return False
+    if working is None or t.entry_cid in working:
         return False
     return leg.broker_refused or now - leg.sent_at >= LATE_WATCH
 

@@ -28,7 +28,7 @@ from quantdesk_execution.gateway import (
 )
 from quantdesk_execution.reconcile import deliveries, eod
 from quantdesk_execution.risk.latches import durable_remove, durable_write
-from quantdesk_execution.types import Position
+from quantdesk_execution.types import BrokerOrder, Position
 
 OK, FAILED, REFUSED = 0, 1, 3
 HC_SLUG = "qd-execution"
@@ -291,15 +291,17 @@ def _eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path, started: dt.date
     held, read = ([], False) if refused else _positions(broker)
     # what is known decides, also when the positions were not read. Only our own account's say that a contract is gone
     symbols = {p.symbol for p in held} if read and broker.account_verified else None
-    still_open = eod.open_trades(list(gw.oms.trades.values()), gw.oms.s.ob, symbols, started)
-    something_open = bool(held) or bool(still_open)
-    not_flat = something_open and not _before_close(gw, started)
-    if not_flat:  # the block first: nothing read or written after this can take it away
-        out["code"], out["not_flat"] = eod.NOT_FLAT, True
-        _block_and_page(gw, out, eod.NOT_FLAT, lambda: eod.write_not_flat_block(data_dir, day))
+    trades, outbox = list(gw.oms.trades.values()), gw.oms.s.ob
+    # first what is open whatever the open orders say: it does not wait for their read
+    something_open = bool(held) or bool(eod.open_trades(trades, outbox, symbols, set(), started))
+    not_flat = something_open and _not_flat(gw, data_dir, started, out)
     if not read and not refused:
         gw.page("EOD_POSITIONS_UNREADABLE")
-    out["orphans"] = None if refused else _orphans(gw, broker)
+    orders, working = (None, None) if refused else _open_orders(broker)  # one read, for the decision and the orphans
+    out["orphans"] = _orphans(gw, orders)
+    if not something_open:  # then an entry given up as absent: over only when its order is not among them
+        something_open = bool(eod.open_trades(trades, outbox, symbols, working, started))
+        not_flat = something_open and _not_flat(gw, data_dir, started, out)
     unreadable, errors = (True, []) if refused else _eod_records(gw, broker, data_dir, day, out)
     for code in getattr(broker, "account_refused", ()):  # the policy's codes, as the service pages them at its start
         gw.page(code)
@@ -345,6 +347,16 @@ def _another_account(broker: Broker) -> bool:
     except Exception:  # noqa: BLE001 — not read, so nothing is known of it
         return bool(getattr(broker, "account_refused", ()))
     return not broker.account_verified
+
+
+def _not_flat(gw: Gateway, data_dir: Path, started: dt.datetime, out: dict[str, Any]) -> bool:
+    """Something is still held or open. Before the close that is not judged (False). From then on the night is not
+    flat, and its block and page go out here, at once: nothing read or written after this can take them away."""
+    if _before_close(gw, started):
+        return False
+    out["code"], out["not_flat"] = eod.NOT_FLAT, True
+    _block_and_page(gw, out, eod.NOT_FLAT, lambda: eod.write_not_flat_block(data_dir, started.date()))
+    return True
 
 
 def _before_close(gw: Gateway, now: dt.datetime) -> bool:
@@ -425,11 +437,23 @@ def _log_eod_errors(errors: list[Exception]) -> None:
     log("eod_reconcile_incomplete", errors=[e.__class__.__name__ for e in errors])
 
 
-def _orphans(gw: Gateway, broker: Broker) -> int | None:
-    """H4: the open broker orders the journal does not hold, for the end-of-day file; None when unreadable."""
+def _open_orders(broker: Broker) -> tuple[list[BrokerOrder] | None, set[str] | None]:
+    """The broker's open orders, None when unreadable; and the client ids an entry given up as absent is looked for
+    in, None also when a row of the answer names none: the entry's own order could be that row."""
     try:
-        return eod.orphans(gw.oms.s.ob, list(gw.oms.trades.values()), broker.open_orders())
-    except Exception:  # noqa: BLE001 — unknown, never 0, and never a reason the reconcile does not run
+        orders = broker.open_orders()
+        return orders, None if getattr(orders, "malformed", 0) else eod.working_ids(orders)
+    except Exception:  # noqa: BLE001 — unknown, never "none", and never a reason the reconcile does not run
+        return None, None
+
+
+def _orphans(gw: Gateway, orders: list[BrokerOrder] | None) -> int | None:
+    """H4: the open broker orders the journal does not hold, for the end-of-day file; None when unreadable."""
+    if orders is None:
+        return None
+    try:
+        return eod.orphans(gw.oms.s.ob, list(gw.oms.trades.values()), orders)
+    except Exception:  # noqa: BLE001 — as above: unknown, never 0
         return None
 
 

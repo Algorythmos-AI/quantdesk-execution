@@ -41,6 +41,7 @@ from quantdesk_execution.broker.base import (
     BrokerRejected,
     DuplicateOrder,
     FillRows,
+    OrderRows,
     PositionRows,
     RateLimited,
     TransportError,
@@ -390,13 +391,15 @@ class AlpacaBroker:
         return rows
 
     def _paged_orders(self, params: dict[str, Any]) -> list[BrokerOrder]:
-        out: list[BrokerOrder] = []
+        out = OrderRows()
         q = {**params, "limit": PAGE, "direction": "asc", "nested": "false"}
         for _ in range(MAX_PAGES):
             raw = self._read("/v2/orders", q)
             if not isinstance(raw, list):
                 raise TransportError("BAD_ORDERS")
             page = [parse_order(o) for o in raw if isinstance(o, Mapping)]
+            named = [o.get("client_order_id") for o in raw if isinstance(o, Mapping)]
+            out.malformed += len(raw) - sum(1 for cid in named if cid and isinstance(cid, str))
             out += page
             if len(raw) < PAGE:
                 return out
