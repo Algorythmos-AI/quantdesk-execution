@@ -194,13 +194,14 @@ def test_a_blind_exit_posted_again_after_the_owner_cleared_the_latch_trips_nothi
     r = NightRig(tmp_path)
     r.arm()
     option_trade(r, engine=ENGINE)
-    option_trade(r, engine=ENGINE, occ=OCC_2)
+    t = option_trade(r, engine=ENGINE, occ=OCC_2)
     _exit(r, reason="EXIT_BLIND")
     doc = r.intent("exit", engine=ENGINE, option=True, occ=OCC_2, qty=1, limit=1.9, stop=None, reason="EXIT_BLIND")
     r.submit(doc)
     assert latched(r, "blind_exits")
     (r.gw.latches.root / "blind_exits").unlink()
     r.submit(doc)
+    r.gw.standing.asked(doc, r.gw.oms.trades[t.trade_id])  # and the hook itself, whatever hands it the intent again
     assert not latched(r, "blind_exits")
 
 
