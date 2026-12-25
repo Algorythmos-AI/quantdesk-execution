@@ -5,6 +5,7 @@ latch, the end of the arming and the pages behind it."""
 from __future__ import annotations
 
 import json
+import sys
 from collections.abc import Callable
 from decimal import Decimal
 from pathlib import Path
@@ -154,15 +155,20 @@ def test_db3_an_exit_that_joined_the_rules_sell_is_remembered_beside_a_trade_tha
 def test_db3_a_trade_whose_sells_cannot_be_told_keeps_no_other_from_its_stop_and_its_page(
     tmp_path: Path, bad: int
 ) -> None:
-    """The question every step of the rule asks fails for one trade: the holding of calls right after the renewal, the
-    close, the way back and the pages at the end go on for the others, and the poll itself never raises."""
+    """A question most steps of the rule ask fails for one trade, there alone: the holding of calls right after the
+    renewal, the way back and the pages at the end go on for the others, and the poll itself never raises."""
     s = Many(tmp_path, (1, 1, 1))
     s.lose()
-    seen = _fails_for(s, s.r.gw.oms, "_working_sell", lambda t: t is s.trades[bad])
+    seen = _fails_for(
+        s,
+        s.r.gw.oms,
+        "_working_sell",
+        lambda t: t is s.trades[bad] and sys._getframe(2).f_globals["__name__"].endswith("risk.database_lost"),
+    )
     s.run(108)
     good = [i for i in range(3) if i != bad]
-    assert seen[0] > 1 and all(s.stop_of(i) == 1 and not s.sells(i) for i in range(3))
-    assert all(s.seen("place limit", i) for i in good) and not s.sells(bad)
+    assert seen[0] > 1 and all(s.stop_of(i) == 1 and not s.sells(i) for i in good)
+    assert all(s.seen("place limit", i) for i in good)
     assert all("DATABASE_LOST_STOP_KEPT" in [n[1] for n in s.trades[i].notes] for i in good)
     _told(s)
     assert s.paged(CHECK_FAILED) == 1

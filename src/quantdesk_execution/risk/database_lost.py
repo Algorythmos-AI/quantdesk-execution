@@ -6,6 +6,7 @@ last good renewal (lease/lease.py). After that it sends nothing, and another gat
   START_S    from this long after the last good renewal began, with FAILED_RENEWALS polls in a row that could not reach
              the store, every open trade is closed with the collared flatten (`OMS.flatten_isolated`, reason
              DATABASE_LOST), one try a poll. A store that REFUSES the renewal is another holder, never this rule.
+             Not a delivery (a trade of no engine): nothing sells it but the owner, and it keeps its plain stop.
   cut-off    from then on no stop is cancelled and no sell is sent, whoever asks (this rule, a kill, the session's
              end, an engine). A sell still working is taken back, the stop is rested again and read back at the
              broker, at the start of each poll and between its reads, until that has succeeded.
@@ -202,17 +203,19 @@ class DatabaseLost(Outage):
     def _hold_calls(self) -> None:
         """At the start of every poll that could not renew, before anything else takes a call: a trade whose stop is off
         holds the calls of its way back, also when its sell began before the outage or its calls were used up."""
+        self._each(self._barest_first(), self._hold)
+
+    def _hold(self, t: Trade) -> None:
         oms = self.gw.oms
-        for t in self._barest_first():
-            sell, rests = oms._working_sell(t), bool(t.stop_broker_id)
-            if sell is None and rests:
-                continue  # under its stop, or its cancel is out and the exit holds what follows
-            if sell is None and t.protect_given_up and not self.late():
-                continue  # no stop is tried for it yet
-            n = self.stop_calls() + (2 if rests else 0)
-            if sell is not None:
-                n += 1 if oms._cancel_asked(sell.broker_id or "") else 2
-            oms.s.reserve(t.trade_id, n)
+        sell, rests = oms._working_sell(t), bool(t.stop_broker_id)
+        if sell is None and rests:
+            return  # under its stop, or its cancel is out and the exit holds what follows
+        if sell is None and t.protect_given_up and not self.late():
+            return  # no stop is tried for it yet
+        n = self.stop_calls() + (2 if rests else 0)
+        if sell is not None:
+            n += 1 if oms._cancel_asked(sell.broker_id or "") else 2
+        oms.s.reserve(t.trade_id, n)
 
     def _put_back(self, t: Trade) -> None:
         gw, oms = self.gw, self.gw.oms
@@ -262,11 +265,7 @@ class DatabaseLost(Outage):
         if self._started or self.owed:
             self._trip()  # on disk before anything is sent for it
         if self._started and gw.lease.token is not None and gw._snapshot_usable():  # no lease: nothing may be sold
-            for t in trades:
-                # a kill, the session's end and the expiry close it themselves, under their own reason
-                if t.active and not gw._own_close_due(t) and not self.late(SELL_CALLS if t.stop_broker_id else 0):
-                    self._closing.add(t.trade_id)
-                    gw.oms.flatten_isolated(t, DATABASE_LOST, gw.positions, gw.open_orders)
+            self._each(trades, self._close)
         if self._started or self.owed:
             self._tell("LATCH_DATABASE_LOST")
             if self.owed:
@@ -275,6 +274,24 @@ class DatabaseLost(Outage):
                 gw._disarm_for_latch(["latch:unreadable" if self.owed else KIND])
         if self._started:
             self._report()
+
+    def _each(self, trades: list[Trade], step: Callable[[Trade], None]) -> None:
+        """`step` for each trade by itself: an error in one keeps no other from it, nor what the poll does next."""
+        for t in trades:
+            try:
+                step(t)
+            except Exception as e:  # noqa: BLE001 — this trade is tried again at the next poll
+                self.gw.log("database_lost_failed", error=e.__class__.__name__)
+                self.gw._page_once("DATABASE_LOST_CHECK_FAILED")
+
+    def _close(self, t: Trade) -> None:
+        gw = self.gw
+        if t.engine == "execution":  # a delivery: nothing sells it but the owner, and its plain stop rests
+            return
+        # a kill, the session's end and the expiry close it themselves, under their own reason
+        if t.active and not gw._own_close_due(t) and not self.late(SELL_CALLS if t.stop_broker_id else 0):
+            self._closing.add(t.trade_id)
+            gw.oms.flatten_isolated(t, DATABASE_LOST, gw.positions, gw.open_orders)
 
     def held(self, t: Trade, intent_id: str) -> dict[str, str]:
         """For the answer to an exit that has just run: why it sent nothing, when that was the cut-off. Never raises."""
@@ -294,47 +311,53 @@ class DatabaseLost(Outage):
     def _remember(self) -> None:
         """An exit posted in this outage that joined this rule's sell sent none of its own. Once that sell is taken
         back it is held back by the cut-off like any other, and carried out with them."""
+        self._each(self.gw.oms.active(), self._remember_one)
+
+    def _remember_one(self, t: Trade) -> None:
         gw = self.gw
-        for t in gw.oms.active():
-            iid = t.exit_intents[-1] if t.exit_intents else ""
-            was = t.held_exits.get(iid)
-            if was is None or HELD_DATABASE_LOST in was["codes"] or not self._unsold(t) or gw._exit_sells(iid):
-                continue
-            since = gw.now() - dt.timedelta(seconds=gw.lease.unrenewed_s() or 0.0)
-            if dt.datetime.fromisoformat(was["first_at"]) >= since:
-                was["codes"].append(HELD_DATABASE_LOST)
-                gw.oms.save(t)
+        iid = t.exit_intents[-1] if t.exit_intents else ""
+        was = t.held_exits.get(iid)
+        if was is None or HELD_DATABASE_LOST in was["codes"] or not self._unsold(t) or gw._exit_sells(iid):
+            return
+        since = gw.now() - dt.timedelta(seconds=gw.lease.unrenewed_s() or 0.0)
+        if dt.datetime.fromisoformat(was["first_at"]) >= since:
+            was["codes"].append(HELD_DATABASE_LOST)
+            gw.oms.save(t)
 
     def _carry_out(self) -> None:
+        self._each(self.gw.oms.active() if self.gw.lease.held() else [], self._carry_out_one)
+
+    def _carry_out_one(self, t: Trade) -> None:
         gw = self.gw
-        for t in gw.oms.active() if gw.lease.held() else []:
-            iid = t.exit_intents[-1] if t.exit_intents else ""
-            asked = gw.intents.get(iid)
-            if asked is None or HELD_DATABASE_LOST not in t.held_exits.get(iid, {}).get("codes", ()):
-                continue
-            if t.active and not gw._exit_sells(iid):
-                gw.submit(asked, asked["engine"])
+        iid = t.exit_intents[-1] if t.exit_intents else ""
+        asked = gw.intents.get(iid)
+        if asked is None or HELD_DATABASE_LOST not in t.held_exits.get(iid, {}).get("codes", ()):
+            return
+        if t.active and not gw._exit_sells(iid):
+            gw.submit(asked, asked["engine"])
 
     def _end_entries(self) -> None:
         """Every entry that still works is cancelled, tried at each poll for as long as one more call ends inside the
         lease's window: the cut-off never holds this back, for a fill after the window would have no stop until the
         store is back. Before the poll's own reads, which a slow broker makes long. What an entry had filled goes
         the ordinary way, on a position read for it now: the poll's view is older than the fill."""
+        self._each([t for t in self.gw.oms.active() if t.state in ("entering", "absent")], self._end_entry)
+
+    def _end_entry(self, t: Trade) -> None:
         gw = self.gw
-        for t in [t for t in gw.oms.active() if t.state in ("entering", "absent")]:
-            age = gw.lease.unrenewed_s()
-            if age is None or age + self._call_s() >= gw.lease.window_s:
-                return
-            gw.oms.flatten_isolated(t, DATABASE_LOST, gw.positions, gw.open_orders)
-            if t.state != "open" or t.held <= 0 or gw.oms._working_sell(t) is not None:
-                continue
-            try:
-                now = self.timed(partial(gw.b.position, t.symbol))
-                if now is not None:
-                    gw.positions = {**gw.positions, t.symbol: now}
-                gw.oms.sync(t, gw.positions, gw.open_orders)
-            except Exception as e:  # noqa: BLE001 — the next poll puts its stop
-                gw.log("database_lost_entry_stop_failed", error=e.__class__.__name__)
+        age = gw.lease.unrenewed_s()
+        if age is None or age + self._call_s() >= gw.lease.window_s:
+            return
+        gw.oms.flatten_isolated(t, DATABASE_LOST, gw.positions, gw.open_orders)
+        if t.state != "open" or t.held <= 0 or gw.oms._working_sell(t) is not None:
+            return
+        try:
+            now = self.timed(partial(gw.b.position, t.symbol))
+            if now is not None:
+                gw.positions = {**gw.positions, t.symbol: now}
+            gw.oms.sync(t, gw.positions, gw.open_orders)
+        except Exception as e:  # noqa: BLE001 — the next poll puts its stop
+            gw.log("database_lost_entry_stop_failed", error=e.__class__.__name__)
 
     def _trip(self) -> None:
         gw = self.gw
@@ -347,12 +370,13 @@ class DatabaseLost(Outage):
             gw._page_once("LATCH_UNREADABLE")
 
     def _report(self) -> None:
-        age = self.gw.lease.unrenewed_s() or 0.0
-        for t in self._active(self._bare):
-            if t.trade_id in self.refused or self.gw.oms._working_sell(t) is not None or age >= self.gw.lease.window_s:
-                self._say(t, NO_STOP)
-        for t in self._active(set(self._kept) - self._bare):
-            self._say(t, STOP_KEPT)
+        self._each(self._active(self._bare), self._report_bare)
+        self._each(self._active(set(self._kept) - self._bare), partial(self._say, code=STOP_KEPT))
+
+    def _report_bare(self, t: Trade) -> None:
+        over = (self.gw.lease.unrenewed_s() or 0.0) >= self.gw.lease.window_s
+        if over or t.trade_id in self.refused or self.gw.oms._working_sell(t) is not None:
+            self._say(t, NO_STOP)
 
     def _say_sold(self) -> None:
         """Also when the fill is read only once the store is back."""
