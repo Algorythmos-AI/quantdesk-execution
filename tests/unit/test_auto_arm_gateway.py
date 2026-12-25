@@ -190,3 +190,38 @@ def test_decision_to_revisit_one_failed_read_at_take_is_final_for_the_night(tmp_
     r.gw.poll()
     assert not r.gw.armed() and proto.arms(r) == 0
     assert r.take_reports and not any(x["taken"] for x in r.take_reports)  # the api is told, each time, that none was
+
+
+@pytest.mark.parametrize("code", ["NO_SUCH_ARMING", "TAKE_REFUSED", "NOT_TAKEN_BY_DEADLINE"])
+def test_hook_the_api_refusing_the_take_report_drops_the_arming_in_the_same_poll(tmp_path: Path, code: str) -> None:
+    """The api does not hold the arming as taken: the gateway lets it go at once, as it lets an unconfirmed one go
+    (no disarm row, no disarm report, no suspended marker), and no entry was possible in between."""
+    r = proto.rig(tmp_path)
+    r.take_answer = (409, (code,))
+    proto.issue(r)
+    r.gw.poll()
+    assert r.gw.arming is None and not r.gw.armed() and proto.arms(r) == 1
+    assert disarm_rows(r) == [] and r.disarm_reports == [] and not marker.read(r.data).present
+    assert night.read(r.data).status == night.DROPPED and "ARM_TAKE_REPORT_REFUSED" in r.pages
+    confirm(r)
+    _doc, res = enter(r, "ABC")
+    assert res.status == "refused"
+    assert len(r.take_reports) == 1
+
+
+@pytest.mark.parametrize("answer", [(503, ()), (None, ()), True, None])
+def test_hook_a_take_report_with_no_readable_answer_gives_no_entry_and_no_arming_after_the_deadline(
+    tmp_path: Path, answer: Any
+) -> None:
+    r = proto.rig(tmp_path)
+    r.take_answer = answer
+    take(r)
+    confirm(r)  # root confirmed; the api never said it took note
+    _doc, res = enter(r, "ABC")
+    assert res.status == "refused" and res.codes[0] == "AUTO_TAKE_UNREPORTED"
+    _to(r, 9, 58, 59)
+    assert r.gw.arming is not None and len(r.take_reports) > 2  # held, sent again and again, still locked
+    _to(r, 9, 59, 1)
+    assert r.gw.arming is None and not r.gw.armed()
+    assert disarm_rows(r) == [] and not marker.read(r.data).present
+    assert night.read(r.data).status == night.DROPPED

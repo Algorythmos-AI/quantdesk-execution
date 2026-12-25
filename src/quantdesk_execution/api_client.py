@@ -133,20 +133,12 @@ class ApiClient:
             )
         except httpx.HTTPError:
             return None, ()
-        try:
-            doc = r.json()
-        except ValueError:
-            doc = None
-        found: object = None
-        if isinstance(doc, dict):
-            err = doc.get("error")
-            found = doc.get("codes") or (err.get("codes") if isinstance(err, dict) else None)
-        codes = tuple(c for c in found if isinstance(c, str))[:16] if isinstance(found, list) else ()
-        return r.status_code, codes
+        return r.status_code, _codes(r)
 
-    def report_take(self, record: Mapping[str, Any]) -> bool:
+    def report_take(self, record: Mapping[str, Any]) -> tuple[int | None, tuple[str, ...]]:
         """Tell the api what became of tonight's automatic arming (`auto_arm.take.report_doc`): taken, or refused
-        with its codes. True only on a 200; an api that cannot be reached is False, and the caller sends again."""
+        with its codes. (http status, the api's codes); the status is None when no answer came (unreachable, a
+        timeout). What each answer means is `auto_arm.take.answer`: only a 200 is the api taking note."""
         body = canonical_json(dict(record)).encode()
         try:
             r = self._c.post(
@@ -155,8 +147,8 @@ class ApiClient:
                 headers={**self._headers(body), "Content-Type": "application/json"},
             )
         except httpx.HTTPError:
-            return False
-        return r.status_code == 200
+            return None, ()
+        return r.status_code, _codes(r)
 
     def report_disarm(self, record: Mapping[str, Any]) -> bool:
         body = canonical_json(dict(record)).encode()
@@ -169,3 +161,16 @@ class ApiClient:
         except httpx.HTTPError:
             return False
         return r.status_code == 200
+
+
+def _codes(r: httpx.Response) -> tuple[str, ...]:
+    """The codes of an api answer (`codes`, or `error.codes`); none when the body cannot be read as that."""
+    try:
+        doc = r.json()
+    except ValueError:
+        return ()
+    found: object = None
+    if isinstance(doc, dict):
+        err = doc.get("error")
+        found = doc.get("codes") or (err.get("codes") if isinstance(err, dict) else None)
+    return tuple(c for c in found if isinstance(c, str))[:16] if isinstance(found, list) else ()

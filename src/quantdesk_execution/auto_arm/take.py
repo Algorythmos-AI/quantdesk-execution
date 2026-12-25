@@ -22,6 +22,11 @@ from quantdesk_core.safety import ArmingRecord
 
 ACTOR: Final = "auto.standing"
 ALLOWED_ENV: Final = {"paper": True}  # the one line of shipped source that names it: scripts/check_no_paper_host.py
+REPORT_SCHEMA: Final = "quantdesk/arm_taken@1"  # the api's own schema for the take report
+NOTED: Final = "noted"  # the api's answers to a take report (`answer`)
+REFUSED_BY_API: Final = "refused"
+NOT_KNOWN: Final = "not_known"
+AGAIN: Final = frozenset({408, 425, 429})  # a 4xx that says "later", not "no"
 
 
 def is_auto(rec: ArmingRecord | None) -> bool:
@@ -81,6 +86,7 @@ def report_doc(
     """What the api is told about tonight's arming: taken, or refused with the codes. The arming is named by its
     account and its own `issued_at`, exactly as it was served (an arming record carries no other identity)."""
     return {
+        "schema": REPORT_SCHEMA,
         "account_ref": account_ref,
         "ny_date": ny_date,
         "issued_at": issued_at,
@@ -88,3 +94,23 @@ def report_doc(
         "codes": list(codes),
         "ts": to_utc_iso(now),
     }
+
+
+def answer(result: object) -> str:
+    """How the api answered a take report, from `(http status or None, codes)`.
+
+    NOTED: a 200, and nothing else. REFUSED_BY_API: a 4xx, whatever its codes (`NO_SUCH_ARMING`, `TAKE_REFUSED`,
+    `NOT_TAKEN_BY_DEADLINE`, a document it calls invalid, a key it does not accept): the api does not hold this
+    arming as taken, and sending again cannot change it. NOT_KNOWN: everything else, a 5xx, no answer, a status
+    that is not a number, a 408 or a 429 (try again), any other 2xx or 3xx: sent again, and until a 200 comes
+    nothing counts as noted."""
+    if not isinstance(result, tuple) or len(result) != 2:
+        return NOT_KNOWN
+    status = result[0]
+    if isinstance(status, bool) or not isinstance(status, int):
+        return NOT_KNOWN
+    if status == 200:
+        return NOTED
+    if 400 <= status < 500 and status not in AGAIN:
+        return REFUSED_BY_API
+    return NOT_KNOWN

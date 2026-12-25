@@ -49,6 +49,7 @@ from quantdesk_execution.reconcile import eod
 KILL: Final = "kill"  # a kill while an automatic arming is in force: the gateway disarms
 DROP: Final = "drop"  # no valid confirmation by the deadline: the gateway lets the arming go, with no disarm
 UNCONFIRMED: Final = "AUTO_UNCONFIRMED"
+UNREPORTED: Final = "AUTO_TAKE_UNREPORTED"
 ONE_ENTRY: Final = "AUTO_FIRST_NIGHT_ONE_ENTRY"
 SUSPENDED: Final = "AUTO_SUSPENDED"
 REPORT_RETRY_S: Final = 5.0
@@ -86,7 +87,7 @@ class Chain:
         latches: LatchView | None,
         now: Callable[[], dt.datetime],
         auto_state: Callable[[], object],
-        report_take: Callable[[Mapping[str, Any]], bool],
+        report_take: Callable[[Mapping[str, Any]], object],
         page: Callable[[str], object],
         log: Callable[..., object] = _quiet,
         serving: bool = True,
@@ -102,6 +103,8 @@ class Chain:
         self._pending: _Pending | None = None
         self._night: night.Night = night.NONE  # the night this process holds in force, or its end
         self._confirmed = False
+        self._noted = False  # the api answered 200 to the report of this night's take
+        self._api_refused = False  # the api answered the report of this night's take with a refusal
         self._owed: tuple[str, dt.datetime] | None = None  # a stop whose marker could not be written
         self._kill_seen: float | None = None
         self._report: dict[str, Any] | None = None  # a take report the api has not taken yet
@@ -258,7 +261,7 @@ class Chain:
         if p.mine:
             status = night.REFUSED if why else night.TAKEN
             self._night = night.Night(status, p.ny_date, p.issued_at, p.figures_sha256, False, why)
-            self._confirmed = False
+            self._confirmed = self._noted = self._api_refused = False
             self._write_night(self._night, now)  # not written: `judging` stays, and a restart suspends
         self._report = take.report_doc(self.account_ref, p.ny_date, p.issued_at, not why, why, now)
         self._send_report(now)
@@ -268,13 +271,23 @@ class Chain:
             return
         self._report_at = now
         try:
-            ok = self._report_take(self._report) is True
+            got = self._report_take(self._report)
         except Exception:  # noqa: BLE001 — an api that cannot be reached is told again at a later poll
-            ok = False
-        if ok:
-            self._report = None
-        else:
+            got = None
+        how = take.answer(got)
+        if how == take.NOT_KNOWN:
             self._page_once("ARM_TAKE_REPORT_FAILED")  # root confirms only what the api shows as taken
+            return
+        taken, self._report = self._report.get("taken") is True, None  # answered: never sent again
+        if how == take.NOTED:
+            self._noted = self._noted or taken
+            return
+        # the api's refusal: it does not hold this arming as taken, so nothing stays armed here on its own
+        self._api_refused = self._api_refused or taken
+        self._page_once("ARM_TAKE_REPORT_REFUSED")
+        with contextlib.suppress(Exception):
+            status, codes = got if isinstance(got, tuple) else (None, ())
+            self._log("auto_arm_take_report_refused", status=status, codes=[str(c) for c in codes][:16])
 
     # ---- every poll --------------------------------------------------------------------------------------------
     def _held(self, arming: ArmingRecord | None) -> bool:
@@ -327,8 +340,12 @@ class Chain:
             return DROP if self._night.status == night.DROPPED else None
         if killed:
             return KILL
-        if self._confirmed or self._confirm_now(now):
-            return None
+        if self._api_refused:
+            self._end(night.DROPPED, now)
+            return DROP
+        confirmed = self._confirmed or self._confirm_now(now)
+        if confirmed and self._noted:
+            return None  # held for the night: root confirmed it, and the api took note that it was taken
         if confirm.past_deadline(now, dt.date.fromisoformat(str(self._night.ny_date))):
             self._end(night.DROPPED, now)
             return DROP
@@ -369,6 +386,8 @@ class Chain:
         now = self.now()
         if not self._confirm_now(now):
             return [UNCONFIRMED]
+        if not self._noted:
+            return [UNREPORTED]  # the api has not answered 200 to the take report: it may not hold it as taken
         if first_night.pending(self.data_dir) and first_night.one_entry_used(
             self.trades_dir, self._today(now), self.engines
         ):

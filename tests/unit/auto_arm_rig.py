@@ -10,6 +10,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import os
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -26,11 +27,19 @@ SHA = "ab" * 32  # the figures hash of the owner's standing yes
 
 
 class AutoRig(Rig):
-    """`Rig` whose every build (the first, and each restart) gets a new chain on the same disk."""
+    """`Rig` whose every build (the first, and each restart) gets a new chain on the same disk.
+
+    The api is a double here: `auto` is the `auto` object of its state, and every take report is answered 200 (or
+    with `take_answer`) and kept in `take_reports`. A test that joins the real api to this rig sets `auto_source`
+    (called for the `auto` object) and `take_sink` (called with each report; returns `(http status, codes)`, as
+    `ApiClient.report_take` does); both are read at every call, so they may be set after the rig is built."""
 
     decisions: Path
     auto: dict[str, Any]
     take_reports: list[dict[str, Any]]
+    take_answer: Any = (200, ())
+    auto_source: Callable[[], object] | None = None
+    take_sink: Callable[[Mapping[str, Any]], object] | None = None
     chain: auto_arm.Chain
 
     def build(self, job: bool = False) -> None:
@@ -50,7 +59,7 @@ class AutoRig(Rig):
             account_ref="live-main",
             latches=self.gw.latches,
             now=self.clock,
-            auto_state=lambda: self.auto,
+            auto_state=self._auto_state,
             report_take=self._take_report,
             page=self.page,
             log=self._log,
@@ -59,9 +68,12 @@ class AutoRig(Rig):
         self.chain.started()
         setattr(self.gw, "auto", self.chain)  # noqa: B010 — the attribute exists only once the gateway's hooks land
 
+    def _auto_state(self) -> object:
+        return self.auto if self.auto_source is None else self.auto_source()
+
     def _take_report(self, doc: Any) -> Any:
         self.take_reports.append(dict(doc))
-        return 200, ()  # the api took note
+        return self.take_answer if self.take_sink is None else self.take_sink(doc)
 
 
 def touch(r: Rig, t: dt.datetime | None = None) -> None:
