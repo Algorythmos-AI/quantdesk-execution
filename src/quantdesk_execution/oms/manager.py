@@ -201,6 +201,12 @@ class OMS:
         self._left: dict[str, tuple[dt.datetime, int, dt.datetime]] = {}
         self._left_paged: set[str] = set()
         self._ended: set[str] = set()  # orders of closed trades that ended as far as `_end_stops` can tell
+        # LO-16: a stop whose end is not known -> when a sell beside it was last refused because the lots are held
+        self._holds_lots: dict[str, dt.datetime] = {}
+        self._price_asked: dict[
+            str, tuple[int, dt.datetime]
+        ] = {}  # an order -> how often its price was asked, last when
+        self._missed: dict[str, str] = {}  # trade -> the stop last counted in `rerests` as missing
         self._said_gone: set[str] = set()  # stops whose own lookup answered 404: an answer, if not one that decides
         self._part_tried: dict[str, dt.datetime] = {}  # trade -> the last try of `_part_stops`
         sender.past_deadline = self.past_deadline
@@ -739,7 +745,9 @@ class OMS:
             part = entry is not None and not entry.terminal  # a sell is on offer for seconds at a time then
             if sell is not None and not asleep and not part:
                 continue
+            first = self._open_end(t)
             asked = bool(t.stop_broker_id) and self._cancel_asked(t.stop_broker_id)
+            asked = asked or (first is not None and first.cid in self._holds_lots)  # no view shows it (LO-16)
             if not asked and ((not asleep and not part) or self.stops_resting(t, open_orders)):
                 continue
             seen.add(t.trade_id)
@@ -841,6 +849,8 @@ class OMS:
         others = (p.qty if p is not None else 0) - lots
         for x in self._stop_legs(t) if t.active else self._left_legs(t):
             seen = self._ownerless.get(x.cid, [])
+            if fresh and x.cid in listed:
+                self._holds_lots.pop(x.cid, None)
             if fresh and (x.cid in listed or (not seen and not x.broker_id)):
                 seen = [s for s in seen if (now - s[0]).total_seconds() <= GONE_VIEWS_S] + [(now, others)]
                 self._ownerless[x.cid] = seen
@@ -856,8 +866,38 @@ class OMS:
         if there:
             self._said_gone.discard(cid)
             self._gone_views.pop(cid, None)  # the views that showed it gone were wrong: they count anew
+            self._holds_lots.pop(cid, None)
         else:
             self._said_gone.add(cid)
+
+    def _open_end(self, t: Trade) -> Leg | None:
+        """A stop of the trade that may rest though nothing shows it: its end is not known, or it is the last one that
+        went out and was settled as never arrived."""
+        legs = [x for c in reversed(t.protect_cids) if (x := self.s.ob.legs.get(c)) and x.state is not S.REFUSED]
+        live = next((x for x in legs if not x.terminal and x.state is not S.ABSENT), None)
+        return live or (legs[0] if legs and legs[0].state is S.ABSENT else None)
+
+    def _held_by_a_stop(self, t: Trade, refused: Leg) -> bool:
+        """LO-16: the broker refused a stop or a sell because its lots are not free, and a stop of the trade has no
+        known end: that one holds them. It is the trade's stop again, what said it was gone counts no more, and
+        nothing is sent beside it for GONE_VIEWS_S. The refusal is no failed protection and blocks no sell. With no
+        such stop something else holds the lots, and the refusal counts as any other."""
+        first = self._open_end(t) if refused.cid in self.s.held_refusals else None
+        if first is None:
+            return False
+        self._heard(first.cid, True)
+        self.s.cancel_answered.discard(first.broker_id or "")
+        self._holds_lots[first.cid] = self.s.resolver.steady()
+        if self._missed.pop(t.trade_id, None) == first.cid:
+            t.rerests -= 1  # it was not missing
+        if first.state is not S.ABSENT:
+            t.stop_cid, t.stop_broker_id = first.cid, first.broker_id or ""
+        self.note(t, "LOTS_HELD_BY_A_STOP", first.cid)
+        return True
+
+    def _just_refused(self, leg: Leg) -> bool:
+        at = self._holds_lots.get(leg.cid)
+        return at is not None and (self.s.resolver.steady() - at).total_seconds() < GONE_VIEWS_S
 
     def _lots_free(self, leg: Leg) -> bool:
         """Two fresh views in a row show the stop gone and its lots free. Asked only when no lookup of it is answered
@@ -865,7 +905,7 @@ class OMS:
         One the broker took was there. With no cancel of ours that the broker answered (one whose answer was lost may
         never have arrived, LO-15), and with no answer to its own lookup, not even a 404, nothing but the views speaks
         for its end, and views of a while ago look just the same: they agree for GONE_VIEWS_S first."""
-        if leg.cid not in self._gone_views or self._gone_views[leg.cid][0] < 2:
+        if leg.cid not in self._gone_views or self._gone_views[leg.cid][0] < 2 or self._just_refused(leg):
             return False
         if leg.broker_id:
             agreed = (self.s.resolver.steady() - self._gone_views[leg.cid][1]).total_seconds()
@@ -1146,8 +1186,9 @@ class OMS:
             self._unanswered.pop(t.trade_id, None)
         except TransportError as e:
             self._say_refused(e)
-            # an option's entry whose end and fill are known already needs no lookup, nor the list (LO-2)
-            known = t.option and leg.terminal and (not leg.filled_qty or leg.avg_price is not None)
+            # an option's entry whose end and fill are known already needs no lookup, nor the list (LO-2): its stop's
+            # level comes from the intent, and a price that is missing is asked for by `price_fills` (LO-19)
+            known = t.option and leg.terminal
             if not known and not self._entry_from_list(t, leg):
                 return
             parent = None  # an option's entry has no stop of its own at the broker
@@ -1303,6 +1344,34 @@ class OMS:
             if self.s.read_id(leg.broker_id) is not None:
                 del self._read_again[leg.cid]
 
+    def price_fills(self, today: str) -> None:
+        """LO-19: a fill the broker told without its price is asked for until it has one, in two polls and then every
+        GONE_VIEWS_S: by the order's id, and when that got no answer twice in the order list. A sale without a price is not booked, and a trade without its
+        entry's counts nothing in the loss limits; so the trades of the day that closed are asked about too."""
+        for t in self.trades.values():
+            if not t.active and t.date != today:
+                continue
+            for cid in (t.entry_cid, *t.exit_cids, *t.protect_cids):
+                leg = self.s.ob.legs.get(cid)
+                if leg is None or not leg.broker_id or not leg.filled_qty or leg.avg_price is not None:
+                    continue
+                key, now = f"price:{cid}", self.s.resolver.steady()
+                tries, last = self._price_asked.get(cid, (0, now))
+                if tries >= 2 and (now - last).total_seconds() < GONE_VIEWS_S:
+                    continue
+                self._price_asked[cid] = tries + 1, now
+                try:
+                    self.s.read_id(leg.broker_id)
+                    self._unanswered.pop(key, None)
+                except TransportError:
+                    if self._polls_unanswered(key) >= 2 and (rows := self._entry_list(leg)) is not None:
+                        self.s.from_list(leg, rows)
+            entry = self.s.ob.legs.get(t.entry_cid)
+            if t.avg_entry is None and t.filled_qty and entry is not None and entry.avg_price is not None:
+                t.avg_entry = entry.avg_price
+                self.save(t)
+                self.note(t, "ENTRY_PRICE_LATE", t.avg_entry)
+
     def _late_entry_fills(self, t: Trade) -> None:
         """An open trade whose entry is not known terminal (the H1 timer ran out before the cancel was confirmed):
         keep cancelling it and keep booking its fills, so a late fill is protected, never an unknown position."""
@@ -1451,6 +1520,8 @@ class OMS:
             if late is not None and late.broker_id:
                 t.stop_cid, t.stop_broker_id = late.cid, late.broker_id
                 self.note(t, "STOP_FOUND_LATE")
+            elif (first := self._open_end(t)) is not None and self._just_refused(first):
+                return  # settled as never arrived, and the broker says its lots are held (LO-16)
         if t.stop_cid and not t.stop_broker_id:
             sleg = self.s.ob.legs.get(t.stop_cid)
             if sleg is not None and sleg.broker_id:
@@ -1578,7 +1649,9 @@ class OMS:
             and not self._cancel_asked(t.stop_broker_id)  # a stop this gateway cancelled is gone, not missing
             and not self._never_arrived(t)
         ):
-            t.rerests += 0 if self.s.outage.keeps_trying(t.trade_id) else 1
+            if not self.s.outage.keeps_trying(t.trade_id):  # not counted then, so nothing to take back (LO-16)
+                self._missed[t.trade_id] = self.s.ob.by_broker_id.get(t.stop_broker_id, t.stop_cid)
+                t.rerests += 1
             t.rerest_due = True
             self.note(t, "PROTECT_MISSING", t.rerests)
             self._tpage(t, "PROTECT_MISSING")
@@ -1640,6 +1713,8 @@ class OMS:
             if leg.reason == "BROKER_RATE_LIMITED":  # transient: tried again next poll, never a reason to give up
                 self.note(t, "STOP_RATE_LIMITED")
                 self.stop_rate_limited.add(t.trade_id)  # the gateway pages it, as one condition for every trade
+                return
+            if self._held_by_a_stop(t, leg):
                 return
             if t.stop_deferred is not None:
                 # a remembered level the broker does not take is tried once: it is dropped, and the stop rests
@@ -2218,6 +2293,11 @@ class OMS:
         t.exit_cids.append(leg.cid)
         t.exit_sent_at = to_utc_iso(self.now())
         self.save(t)
+        # not for a part of the trade: the stop that rests for the remainder holds the other lots, not these
+        if leg.state is S.REFUSED and rem <= 0 and self._held_by_a_stop(t, leg):
+            t.state = "open"  # the exit is asked again; until then the lots are under the stop that holds them
+            self.save(t)
+            return False
         if leg.state is S.REFUSED:
             t.sell_refusals += 1
             if leg.reason != "BROKER_RATE_LIMITED":  # the local budget's: the broker was never asked
@@ -2594,7 +2674,8 @@ class OMS:
         t.stop_price, t.stop_deferred = new_stop, None
         self.save(t)
         self.protect(t, positions, open_orders)
-        if not t.stop_broker_id and not t.stop_cid:
+        first = self._open_end(t)
+        if (not t.stop_broker_id and not t.stop_cid) or (first is not None and self._just_refused(first)):
             t.stop_price = old
             self._moves_ended(t, "STOP_MOVE_REFUSED")
             self.note(t, "STOP_MOVE_REFUSED", new_stop)

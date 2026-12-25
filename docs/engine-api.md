@@ -99,8 +99,8 @@ cancel, the read that confirms it, the fresh read, the sell and a re-rest are he
 (`broker/budget.py`), with the lease store lost also three more for taking the sell back (docs/kill-states.md,
 DB-3), and the sell goes out only once the cancel is confirmed. With no routine call left and a trade
 open, the poll reads the open orders and the positions with protective calls, at most once in 30 s.
-When one of them fails, both are tried again after 5 s, as long as the calls of a close stay free, and else after 30 s
-(LO-13); a list that keeps answering 5xx has its own pause (docs/reconcile.md). When only one of the two could go out,
+When one of them fails, both are tried again after 5 s, as long as the calls of a close of every open trade stay free
+(LO-20), and else 30 s after the last try, so up to 32 s apart with a poll every 2 s (LO-13); a list that keeps answering 5xx has its own pause (docs/reconcile.md). When only one of the two could go out,
 neither is sent, and that is no try.
 
 **After a restart**, no exit, flatten or stop is sent for a trade that was open until the broker's own order list has been
@@ -110,7 +110,8 @@ under FX-4 in docs/state-machine.md), nor for a stock trade until the broker has
 with `"flat": false` and nothing is sent; a `protect` is `STOP_MOVE_DEFERRED` (docs/state-machine.md, FF-1).
 
 **Repeated sell refusals.** When the broker refuses a trade's sell three times, that trade's sells stop (`SELL_BLOCKED`
-in its notes), the stop is rested again, and `SELL_REFUSED_REPEATEDLY` is paged once. Later exits for the trade are
+in its notes; a refusal because a stop of the trade whose end is not known still holds the lots is not counted,
+state-machine.md, LO-16), the stop is rested again, and `SELL_REFUSED_REPEATEDLY` is paged once. Later exits for the trade are
 accepted with `"flat": false` but send nothing until the owner acts. A flatten (an engine's, kill 3, the session end,
 the expiry flatten, a protection given up) still tries one collared limit sell every 30 s, only inside the session and
 before its close, never a market order; a sell the broker takes ends the block (`SELL_UNBLOCKED`) and its count of

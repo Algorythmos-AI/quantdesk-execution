@@ -8,13 +8,17 @@ import itertools
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
+from pydantic import SecretStr
+from quantdesk_core.config import Environment
 from quantdesk_core.kill import KillState
 
+from doubles.adapter import verified_adapter
 from doubles.real_reads import RealReads
 from doubles.rig import OCC, Rig
 from quantdesk_execution.broker.base import TransportError
-from quantdesk_execution.broker.budget import CLOSE_CALLS, SEND_RESERVE
+from quantdesk_execution.broker.budget import CLOSE_CALLS, CLOSING_CALLS, SEND_RESERVE, RateBudget
 from unit.test_t1_t2_exit_and_restart import ENGINE, exit_intent, option_entry, polls
 from unit.test_two_stops import Watched, covered
 
@@ -239,6 +243,35 @@ def test_lo13_a_closing_read_that_failed_is_tried_again_after_5_s_and_a_close_ke
     assert len(asked) >= 3 and min(gaps) >= 30
 
 
+def _positions_429(r: Rig) -> None:
+    def positions() -> Any:
+        raise TransportError("HTTP 429")
+
+    r.b.positions = positions  # type: ignore[method-assign]
+
+
+def test_lo20_a_quick_try_leaves_the_calls_of_a_close_for_every_open_trade(tmp_path: Path) -> None:
+    """Two trades are open. A try 5 s after the last goes out only while two closes fit beside it; the others wait 30 s."""
+    r = _rig(tmp_path)
+    option_entry(r, 1)
+    _another(r)
+    _positions_429(r)
+    net = RealReads(r)
+    _full(r, net)
+    asked, _ = _closing(r, net)
+    before, reads = list[int](), r.b.closing_reads
+
+    def closing_reads() -> Any:
+        before.append(20 - net.budget.used("protect"))
+        return reads()
+
+    r.b.closing_reads = closing_reads  # type: ignore[method-assign]
+    polls(r, 170, every=2.0)
+    gaps = [(b - a).total_seconds() for a, b in itertools.pairwise(asked)]
+    quick = [n for n, gap in zip(before[1:], gaps, strict=True) if gap < 30]
+    assert quick and min(quick) >= 2 * CLOSE_CALLS + CLOSING_CALLS and max(gaps) <= 32
+
+
 def test_lo13_a_closing_read_that_was_not_sent_is_no_try(tmp_path: Path) -> None:
     """Only one of the two reads has a call: neither is sent. Both go out at the first poll that finds the calls."""
     r = _rig(tmp_path)
@@ -262,3 +295,35 @@ def test_lo13_a_closing_read_that_was_not_sent_is_no_try(tmp_path: Path) -> None
     net.budget.release("another trade")
     polls(r, 2, every=2.0)
     assert len(asked) == 1
+
+
+def test_lo13_while_the_positions_pause_the_open_orders_are_not_read_either() -> None:
+    """No routine call is left and the positions answer 504. During the pause that follows, neither read goes out; once
+    it is over both do."""
+    now, dead, sent = [0.0], [True], list[str]()
+
+    def answer(q: httpx.Request) -> httpx.Response:
+        sent.append(q.url.path)
+        return httpx.Response(504 if dead[0] and q.url.path == "/v2/positions" else 200, json=[])
+
+    budget = RateBudget(monotonic=lambda: now[0])
+    b = verified_adapter(
+        SecretStr("k"),
+        SecretStr("s"),
+        Environment.PAPER,
+        transport=httpx.MockTransport(answer),
+        monotonic=lambda: now[0],
+        sleep=lambda _s: None,
+        budget=budget,
+    )
+    while budget.room(1, protective=False):
+        budget.take()
+    with pytest.raises(TransportError):
+        b.closing_reads()
+    assert sent == ["/v2/orders", "/v2/positions"]
+    now[0] += 1.0
+    with pytest.raises(TransportError, match="BACKING_OFF"):
+        b.closing_reads()
+    assert len(sent) == 2
+    now[0], dead[0] = 5.0, False
+    assert b.closing_reads() == ([], []) and sent[2:] == ["/v2/orders", "/v2/positions"]

@@ -294,6 +294,45 @@ A broker that shows a live stop in no list and answers no lookup of it, and says
 (`qty_available`), cannot be told from one that never got the stop: a second stop goes out after about 22 s. A broker
 that refuses a sell for lots held back refuses it; one that takes it can sell the lot twice.
 
+When the broker refuses a stop or a sell because its lots are not free (403 with the text "uncovered
+option", seen on 22 December 2026, or "insufficient qty available", which has no source of ours; the code
+40310000 alone is not enough, other refusals carry it), and a stop of the trade has no known end, that stop holds the lots (LO-16). The
+refusal is no failed protection and blocks no sell (but for the sell of a part of the trade, which counts as any other): it is not counted, the first stop is the trade's stop again, a 404 or a
+cancel's answer from before counts no more, and nothing is sent beside it for 30 s. While no view shows it,
+`NO_STOP_ORDER_UNKNOWN` is paged. With no such stop, or for any other refusal, it counts, and the fourth gives the
+protection up. A cancel that lands just after such a refusal costs up to about 30 s without a stop when no lookup answers.
+
+What has been read before a second stop goes out for a lot (`oms/manager.py`, `outbox/resolver.py`):
+
+| Path | Read before it |
+|---|---|
+| `_protect`: the first stop's own order | it ended: `canceled`, `expired`, `rejected`. The only path that reads the end itself |
+| `_lots_free`: the broker had taken the first stop, no lookup answers | two whole views in a row (`_watch_stops`) without it, with the lots held and free, and one of: our cancel answered, a 404 to its own lookup, 30 s of such views |
+| `never_arrived`: its send got no answer, its lookups neither | the same two views, 20 s since the send, and the order history read without it |
+| the resolver's sweep: its send got no answer, its lookups say 404 | 404s for 20 s and the order history asked; a history that could not be read does not hold it back |
+| `_part_stops`, and the remainder of a partial exit | only for lots without a stop: a fresh view, or the confirmed cancel and a fresh position, that shows them free |
+
+But for the first, the first stop may in truth still rest, have filled unseen, or still arrive. A broker that refuses a sell
+of lots that are not free never sells more than was held then, in any order of events (LO-18). A named limit: one that
+takes it can sell one lot too many, when the price goes through both stops before a poll reads the truth. That needs, for a
+stop that rests or filled unseen, no answer to its lookups and the order history, open orders without it and positions that
+call its lot held and free, all at once and for 30 s (two views after an answered cancel or a 404). For a late arrival it
+needs a lost answer AND a landing after the second stop AND the broker not refusing it; the positions may all be true. The
+first poll that reads the truth cancels the extra stop. The paper broker refused such a stop on 22 December 2026
+(alpaca-facts.md, with what was not seen). It rests on one trade a contract too: the second stop of one trade could be
+taken for the lots of another in the same contract that has no stop.
+
+Two more named limits. An exit's sell that gets no answer and is not shown for 120 s is taken as lost and a second one goes
+out. If the first arrives after the second has filled (tried at 124, 130, 160 and 300 s), a broker that takes a sell for a lot
+not held sells one contract too many; one that refuses it never does. Which of the two the paper broker is once the
+position is gone has not been seen. And while the stop's own lookups and the order list are both dead, exits and kill 3
+wait for as long as that lasts: the stop rests on, and `EXIT_STOP_UNCONFIRMED` is paged.
+
+A fill the broker tells without its price (LO-19) is a fill: an option's stop rests at once, for its level comes from the
+intent. The price is asked for in two polls, then every 30 s, by the order's id and in the order list, until it is known, also
+for a trade that closed that day. Until then the trade's loss counts as nothing in the loss limits, and a sale without a
+price is not booked.
+
 A trade that closes leaves no order behind. A sell settled as lost can still arrive and fill; the stop that rests by
 then, or a later sell, would sell lots nobody holds. Each is cancelled and confirmed ended as above, after 4, 4, 10 and
 then every 15 s, until it is, and looked up twice a try at most. `ORDER_LEFT_BY_CLOSED_TRADE`
