@@ -472,7 +472,9 @@ class OMS:
             if not t.option and parent is not None:
                 sl = stop_leg(parent)
                 if sl is not None:
-                    t.stop_broker_id, t.stop_is_leg, t.group_id = sl.id, True, sl.group_id or ""
+                    t.group_id = sl.group_id or ""
+                    if not self._own_stop(t, sl):
+                        self._book_sell(t, sl)  # not followed as the trade's stop: what it filled is booked here
             t.state = "open"
             self.note(t, "ENTRY_FILLED", t.filled_qty)
             return
@@ -530,13 +532,31 @@ class OMS:
             self.s.cancel(leg.broker_id, protective=False)
         if self._book_entry(t):
             self.note(t, "ENTRY_FILL_AFTER_OPEN", t.filled_qty)
-        if leg.state is S.FILLED and not t.option and not t.stop_broker_id:
+        if leg.state is S.FILLED and not t.option and not t.stop_broker_id and not self._stop_tied(t):
             # E16: the parent completed after the H1 timer: its OTO leg is live and is this trade's stop
             parent = self.s.read_id(leg.broker_id)
             sl = stop_leg(parent) if parent is not None else None
             if sl is not None and statuses.can_fill(sl.status):
-                t.stop_broker_id, t.stop_is_leg, t.group_id = sl.id, True, sl.group_id or t.group_id
+                self._own_stop(t, sl)
+                t.group_id = sl.group_id or t.group_id
                 self.note(t, "OTO_LEG_ADOPTED")
+
+    def _stop_tied(self, t: Trade) -> bool:
+        """A stop of ours (`-p<n>`) is tied to the trade and is not known to have ended (its outcome may be unknown)."""
+        leg = self.s.ob.legs.get(t.stop_cid) if t.stop_cid else None
+        return leg is not None and not leg.terminal and leg.state is not S.ABSENT
+
+    def _own_stop(self, t: Trade, sl: BrokerOrder) -> bool:
+        """FX-2: `sl` is the stop the broker made with this trade's filled entry (its OTO leg). Make it the trade's
+        stop, unless a stop or a sell of ours came after it. A later stop that is tied and has not ended stays: the
+        entry's own one ended before that was sent, and put over it would leave the one that rests to nobody. With no
+        such stop it is taken while it can still fill. One that has ended is taken only by a trade that never sent
+        another order: then its fill is the trade's close, or it is missing and paged (`_protect`). Is it the trade's
+        stop now?"""
+        if self._stop_tied(t) or (not statuses.can_fill(sl.status) and (t.protect_cids or t.exit_cids)):
+            return False
+        t.stop_cid, t.stop_broker_id, t.stop_is_leg = "", sl.id, True
+        return True
 
     def _partial(self, t: Trade, entry_broker_id: str) -> None:
         """H1: a partial fill is not protected by the OTO leg. Cancel the rest, CONFIRM, then a standalone stop."""
@@ -562,7 +582,8 @@ class OMS:
                         return
         self._book_entry(t)
         t.state = "open"
-        t.stop_broker_id, t.stop_is_leg = "", False
+        if not self._stop_tied(t):  # FX-2: after a restart one can rest already, for these lots
+            t.stop_broker_id, t.stop_is_leg = "", False
         self.note(t, "H1_PARENT_CANCEL_CONFIRMED", t.filled_qty)
 
     def _h1_timer(self, t: Trade) -> None:
