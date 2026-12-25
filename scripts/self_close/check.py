@@ -27,8 +27,11 @@ def wrong(r):
     return out
 def meant(r):
     """Did the night do what its case is for?"""
-    said = " ".join(r["said"]); own = {"expiry": "f", "session": "f", "silent": "f", "database": "f", "orders": "x"}[r["why"]]
-    if r["bad"] != "stop" and (not r["closed_by"] or r["closed_by"][0][0] != own): return False  # somebody else closed it
+    said = " ".join(r["said"]); own = {"expiry": "f", "session": "f", "silent": "f", "database": "f", "orders": "x"}[r["why"].split("-")[0]]
+    if r["why"].startswith("database-") and not (r["option"] or "")[3:9] > "261228": return False  # the contract had to run out later
+    if r["why"] == "session" and not (r["option"] or "")[3:9] > "261228": return False
+    if r["why"] == "database-later" and r["bad"] == "nofill" and r["back"]: own = "xf"  # the bot sells it later
+    if r["bad"] != "stop" and (not r["closed_by"] or r["closed_by"][0][0] not in own): return False  # somebody else closed it
     return {"none": True, "answer": any(x["reason_code"] == "TRANSPORT_UNKNOWN" for x in r["rows"]), "dies": "no record" in said and r["found"] > 0,
             "nofill": sum(x["event"] == "sent" and armed._leg_of(x) in ("x", "f") for x in r["rows"]) > 1, "stop": "the stop fills" in said, "stopdies": "no record" in said and r["found"] > 0}[r["bad"]]
 R = [json.loads(l) for p in sorted(OUT.rglob("nights-*.jsonl")) for l in p.read_text().splitlines()]; bad = 0
@@ -42,7 +45,7 @@ by = collections.defaultdict(list)
 for r in R: by[(r["why"], r["bad"], "bot back" if r["back"] else "bot gone")].append(r)
 print(f"{len(R)} nights, {len(by)} cases"); print(f"{'case':34}{'nights':>7}{'as meant':>9}{'wrong':>6}{'R2 bad':>7}{'R3 bad':>7}  closed by | bot's state and reason")
 for k, rs in sorted(by.items()):
-    w = [m for r in rs for m in wrong(r)]; ok = sum(bool(meant(r)) for r in rs); bad += len(w) + (ok == 0)
+    w = [m for r in rs for m in wrong(r)]; ok = sum(bool(meant(r)) for r in rs); bad += len(w) + (ok < len(rs))
     r2 = sum(armed._r2(r["rows"]) != "PASS" for r in rs); r3 = collections.Counter(armed._r3(r["rows"], {"eod": {"orphans": 0}}) for r in rs)
     c = lambda f: ", ".join(f"{a} {n}" for a, n in collections.Counter(map(f, rs)).most_common(5))
     print(f"{' '.join(k):34}{len(rs):7}{ok:9}{sum(bool(wrong(r)) for r in rs):6}{r2:7}{len(rs) - r3['PASS']:7}  {c(lambda r: '+'.join(r['closed_by']) or 'nothing')} | {c(lambda r: str(r['state']) + '/' + str(r['reason']))}")
