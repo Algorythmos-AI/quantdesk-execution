@@ -294,6 +294,12 @@ A trade that is held back pages these and not `FLATTEN_FAILED`: the cut-off is a
   one poll or one exit lasts most of the outage, the store can be back before the third miss, after 60 to 90 s in the
   cases seen (calls of 2 to 3 s): then nothing is latched and the gateway stays armed. The cut-off holds from 45 s all
   the same.
+- **The engine's own exit, its sell taken back as the store returns,** can leave the trade `exiting` under its resting stop:
+  only a trade with this rule's reason is set `open` again. Seen in 5 of 48 simulated scenes, all with a frozen store that
+  was back 68 to 72 s after the last good renewal. The stop cannot be raised (`NOT_OPEN`) until a new exit has sent its
+  sell and that was taken back, and `unprotected` does not count the trade: a stop that is lost is still put back, and
+  `NO_KNOWN_STOP` is still paged. A new exit, kill 3, the session's end and the expiry sell it as any other trade; a fill
+  of its stop closes it under the reason of the exit that did not happen.
 - `DATABASE_LOST_NO_STOP` can be paged now and then for a stop that does rest, when it could not be read back.
 - A do-not-exercise instruction is still sent after the window has ended, as before this rule.
 - A latch folder that cannot be written, and then a restart: the latch is lost with the memory that held it.
