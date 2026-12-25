@@ -1540,3 +1540,18 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | AUTOARM | `test_flat_view_nothing_is_written_until_the_account_is_verified` | a view of an account not verified is written (`auto_arm/flat_view.py`) | yes | yes |
 | AUTOARM | `test_flat_view_an_order_is_working_unless_the_broker_says_it_is_over` | an order done for the day that may wake again is not counted (`auto_arm/flat_view.py`) | yes | yes |
 | AUTOARM | `test_flat_view_a_sent_order_nobody_has_seen_is_counted_until_it_is_settled` | a sent order of unknown fate is not counted (`auto_arm/flat_view.py`) | yes | yes |
+| AUTOARM | `test_hook_every_disarm_names_its_reason_in_the_marker` | a disarm writes no suspended marker (`gateway.py`) | yes | yes |
+| AUTOARM | `test_hook_an_automatic_arming_first_read_long_after_a_restart_is_not_restored` | an automatic arming is restored after a restart like the owner's (`gateway.py`) | yes | yes |
+| AUTOARM | `test_hook_a_restart_under_an_automatic_arming_suspends_and_never_restores_it` | an automatic arming after a restart counts as one waiting to be restored (`gateway.py`) | yes | yes |
+| AUTOARM | `test_hook_the_other_environment_refuses_the_automatic_arming` | the chain's judgement of an automatic arming is not used (`gateway.py`) | yes | yes |
+| AUTOARM | `test_hook_the_take_and_a_refused_take_are_reported_to_the_api` | the chain is not told of the take (`gateway.py`) | yes | yes |
+| AUTOARM | `test_hook_an_entry_under_the_automatic_arming_is_refused_before_the_confirmation_and_makes_no_trade` | an entry is not held back until the confirmation (`gateway.py`) | yes | yes |
+| AUTOARM | `test_hook_first_night_an_entry_for_ten_is_one_contract` | the first night's quantity is the engine's (`gateway.py`) | yes | yes |
+| AUTOARM | `test_hook_a_dropped_arming_writes_no_disarm_row_and_removes_the_armed_marker` | an unconfirmed arming is kept by the gateway (`gateway.py`) | yes | yes |
+| AUTOARM | `test_hook_a_dropped_arming_leaves_no_kept_answer_that_says_armed` | a kept answer still says armed when the arming is let go (`gateway.py`) | yes | yes |
+| AUTOARM | `test_hole_b_a_kill_between_the_take_and_the_confirmation_suspends` | a kill under an automatic arming does not disarm it (`gateway.py`) | yes | yes |
+| AUTOARM | `test_wiring_build_gives_the_serving_gateway_its_chain` | the gateway is built without the chain (`runtime.py`) | yes | yes |
+| AUTOARM | `test_wiring_the_markers_report_has_a_client_of_its_own_with_the_gateways_key` | the marker's report shares the polls' client (`runtime.py`) | yes | yes |
+| AUTOARM | `test_wiring_a_serve_that_starts_under_an_automatic_arming_suspends` | a start under an automatic arming is not looked for (`runtime.py`) | yes | yes |
+| AUTOARM | `test_wiring_a_job_beside_the_gateway_suspends_nothing_and_tells_nothing` | a scheduled job counts as the serving gateway (`runtime.py`) | yes | yes |
+| AUTOARM | `test_wiring_serve_writes_the_flat_view_after_each_poll` | serve writes no flat view (`__main__.py`) | yes | yes |
