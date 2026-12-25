@@ -422,6 +422,23 @@ def test_ff1_what_the_process_before_sent_while_it_still_held_the_lease_is_found
     assert t.state == "closed" and sold(r) == LOTS and r.b.held_qty(SYM) == LOTS
 
 
+def test_ff1_kill_3_set_while_the_lease_is_awaited_goes_on_as_in_any_restart(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A healthy restart, kill 3 set at once: no page for a stop that rests, and the polls that could send nothing
+    count as its tries, so that the lots are sold at the market as soon as the lease is this process's."""
+    r, _, _ = opened(tmp_path, monkeypatch)
+    t, pages = next_process(r), len(r.pages)
+    r.kill(3)
+    polls(r, 6)
+    assert not r.lease.ok() and t.flatten_attempts == 6 and covered(r) and sells(r) == []
+    assert not [p for p in r.pages[pages:] if p.startswith(("LEASE_NOT_HELD", "FLATTEN", "LATCH"))]
+    r.clock.sleep(LEASE_RUNS_OUT_S)
+    r.fill_sells_when_sleeping(SYM, "market", "19.98")
+    polls(r, 3)
+    assert [x.type for x in sells(r)] == ["market"] and t.state == "closed" and sold(r) == LOTS
+
+
 def test_ff1_while_the_list_cannot_be_read_a_resting_stop_stays_as_it_is(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
