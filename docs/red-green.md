@@ -1519,3 +1519,5 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | QP | `test_qp_core_the_service_and_the_jobs_are_built_with_the_rule_and_the_gateway_s_own_answer` | the pager is built without the rule (`runtime.py`) | yes | yes |
 | QP | `test_qp_core_the_service_and_the_jobs_are_built_with_the_rule_and_the_gateway_s_own_answer` | the gateway is never asked what it holds (`runtime.py`) | yes | yes |
 | QP | `test_qp_core_the_service_and_the_jobs_are_built_with_the_rule_and_the_gateway_s_own_answer` | the gateway is not given the question that lets a page ring again (`runtime.py`) | yes | yes |
+| QP | `test_qp_core_the_silent_request_to_pushover_is_core_s_own_but_for_its_priority` | a silent page to Pushover loses its word (`quiet.py`) | yes | yes |
+| QP | `test_qp_a_do_not_exercise_sweep_that_never_read_the_positions_rings` | a flat view from before the reads failed says that nothing is held (`gateway.py`) | yes | yes |

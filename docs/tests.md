@@ -1723,6 +1723,10 @@ on core's real `Alerts` and `Pager`, down to the request on the wire.
 - `test_qp_a_page_sent_silently_at_night_that_becomes_danger_in_the_morning_rings`
 - `test_qp_a_code_off_the_list_is_still_paged_once_a_day_whatever_is_held`
 - `test_qp_a_question_that_cannot_be_answered_never_breaks_the_page_path`
+- `test_qp_a_poll_that_finds_a_position_the_system_will_not_manage_rings`
+- `test_qp_a_poll_that_finds_a_trade_with_no_stop_rings`
+- `test_qp_a_do_not_exercise_sweep_that_never_read_the_positions_rings`
+- `test_qp_the_expiry_job_that_cannot_read_the_positions_rings`
 - `test_qp_core_a_listed_page_rings_on_both_channels_with_a_trade_held`
 - `test_qp_core_a_listed_page_makes_no_sound_on_either_channel_with_nothing_held`
 - `test_qp_core_any_other_page_makes_no_sound_whatever_is_held`
@@ -1742,6 +1746,9 @@ on core's real `Alerts` and `Pager`, down to the request on the wire.
 - `test_qp_core_a_silent_page_and_the_same_page_ringing_are_two_pages_each_lost_once`
 - `test_qp_core_a_channel_that_refuses_our_key_is_held_after_a_silent_page_too`
 - `test_qp_core_a_silent_page_that_gets_no_answer_is_tried_later_and_never_sent_a_second_time_with_sound`
+- `test_qp_core_a_lost_silent_page_leaves_the_ledger_lines_a_lost_ringing_one_leaves`
+- `test_qp_core_a_restarted_gateway_ends_both_pages_with_one_word`
+- `test_qp_core_the_silent_request_to_pushover_is_core_s_own_but_for_its_priority`
 - `test_qp_core_the_notice_that_a_channel_did_not_take_a_page_makes_no_sound`
 - `test_qp_core_a_key_that_is_not_one_of_ours_rings`
 - `test_qp_core_a_clock_that_fails_rings_and_the_page_goes_out_once`

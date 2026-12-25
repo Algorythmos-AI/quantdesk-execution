@@ -12882,7 +12882,10 @@ BREAKS += [
         f"{QPC}::test_qp_core_the_service_and_the_jobs_are_built_with_the_rule_and_the_gateway_s_own_answer",
         "runtime.py",
         "the pager is built without the rule",
-        ("job=job, quiet=quiet))", "job=job))"),
+        (
+            "Pager(quiet.install(pager_alerts(p.data, settings.proxy_url, job=job)))",
+            "Pager(pager_alerts(p.data, settings.proxy_url, job=job))",
+        ),
     ),
     b(
         "QP",
@@ -12897,6 +12900,23 @@ BREAKS += [
         "runtime.py",
         "the gateway is not given the question that lets a page ring again",
         ("        rings_now=pages.rings_now,\n", ""),
+    ),
+    b(
+        "QP",
+        f"{QPC}::test_qp_core_the_silent_request_to_pushover_is_core_s_own_but_for_its_priority",
+        "quiet.py",
+        "a silent page to Pushover loses its word",
+        ('int(msg["priority"]), pushover.QUIET)', "1, pushover.QUIET)"),
+    ),
+    b(
+        "QP",
+        f"{QP}::test_qp_a_do_not_exercise_sweep_that_never_read_the_positions_rings",
+        "gateway.py",
+        "a flat view from before the reads failed says that nothing is held",
+        (
+            "        return not self._snapshot_usable() or bool(self.oms.active())",
+            "        return bool(self.oms.active())",
+        ),
     ),
 ]
 

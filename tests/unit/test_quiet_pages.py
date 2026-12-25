@@ -16,10 +16,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from quantdesk_core.clock import ET
 from quantdesk_core.config import Environment
 
-from doubles.rig import Rig
-from quantdesk_execution import runtime
+from doubles.rig import OCC, Rig
+from quantdesk_execution import jobs, runtime
+from quantdesk_execution.broker.base import TransportError
 from quantdesk_execution.config import Settings
 from quantdesk_execution.quiet import MARK, RINGS, QuietHours, QuietPages
 from quantdesk_execution.types import AssetClass
@@ -396,3 +398,84 @@ def test_qp_a_question_that_cannot_be_answered_never_breaks_the_page_path(tmp_pa
     q.may_hold = _boom
     r.gw._condition("SHORT_POSITION")
     assert f.keys == [runtime.page_key("SHORT_POSITION", IN) + MARK, runtime.page_key("SHORT_POSITION", IN)]
+
+
+# ---- from where the gateway and the job raise them -------------------------------------------------------------------
+def _real(r: Rig) -> Fired:
+    """The rig's own pages through `runtime.Pages`, in the hours, with the gateway's own answer (as `build` wires it)."""
+    q = quiet(r.gw.may_hold)
+    pages, f = pages_of(q)
+    raised = r.gw.page
+
+    def page(code: str) -> None:
+        raised(code)
+        pages.page(code)
+
+    r.gw.page, r.gw.rings_now = page, pages.rings_now
+    return f
+
+
+def _keys(f: Fired, code: str) -> set[str]:
+    return {k for k in f.keys if k.startswith(code.lower() + ":")}
+
+
+@pytest.mark.parametrize(("code", "qty"), [("SHORT_POSITION", -5), ("UNKNOWN_POSITION", 5)])
+def test_qp_a_poll_that_finds_a_position_the_system_will_not_manage_rings(tmp_path: Path, code: str, qty: int) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    f = _real(r)
+    r.b.pos["XYZ"] = [qty, Decimal(10), AssetClass.STOCK]
+    r.gw.poll()
+    r.gw.poll()
+    assert _keys(f, code) == {runtime.page_key(code, IN)}  # the plain key: it rings
+    assert not [k for k in f.keys if k.endswith(MARK)]
+
+
+def test_qp_a_poll_that_finds_a_trade_with_no_stop_rings(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm()
+    f = _real(r)
+    r.quotes.set(OCC, "1.95", "2.05")
+    doc = r.intent(engine="options_clone", option=True, qty=1, limit=2.0, stop=1.5, max_loss=300)
+    assert r.submit(doc).status == "accepted"
+    t = r.trade(doc)
+    r.b.refuse_stop_types = {"stop"}  # the broker takes the entry and never a stop
+    r.b.fill(t.entry_cid, "2.00")
+    for _ in range(65):
+        r.clock.sleep(2)
+        r.beat()
+        r.gw.poll()
+        if "LATCH_UNPROTECTED" in r.pages:
+            break
+    assert "LATCH_UNPROTECTED" in r.pages and t.held > 0
+    assert _keys(f, "LATCH_UNPROTECTED") == {runtime.page_key("LATCH_UNPROTECTED", IN)}
+
+
+def test_qp_a_do_not_exercise_sweep_that_never_read_the_positions_rings(tmp_path: Path) -> None:
+    """The gateway's own sweep, two minutes of failed reads: the last view of the broker is too old to say anything."""
+    r = Rig(tmp_path, now=dt.datetime(2026, 12, 4, 14, 54, tzinfo=ET))
+    r.gw.poll()
+    assert r.gw.may_hold() is False  # flat, by a view just taken
+    f = _real(r)
+
+    def unreadable() -> Any:
+        raise TransportError("HTTP 503")
+
+    r.b.positions = unreadable  # type: ignore[method-assign]
+    for _ in range(100):
+        r.clock.sleep(2)
+        r.gw.poll()
+    assert _keys(f, "DNE_SWEEP_FAILED") == {runtime.page_key("DNE_SWEEP_FAILED", IN)}
+
+
+def test_qp_the_expiry_job_that_cannot_read_the_positions_rings(tmp_path: Path) -> None:
+    r = Rig(tmp_path, now=dt.datetime(2026, 12, 4, 14, 55, tzinfo=ET))
+    r.build(job=True)
+    f = _real(r)
+
+    def unreadable() -> Any:
+        raise TransportError("HTTP 503")
+
+    r.b.positions = unreadable  # type: ignore[method-assign]
+    assert jobs.expiry_sweep(r.gw, sleep=r.clock.sleep) == jobs.FAILED
+    assert _keys(f, "DNE_SWEEP_FAILED") == {runtime.page_key("DNE_SWEEP_FAILED", IN)}

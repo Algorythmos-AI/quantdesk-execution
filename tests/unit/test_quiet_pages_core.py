@@ -1,6 +1,6 @@
 """QP: the owner's quiet hours on core's real `Alerts` and `Pager`, down to what goes over the wire.
 
-`runtime.pager_alerts` replaces `post` on each of core's two channel objects (`Alerts.channels`). These tests fail if
+`QuietPages.install` replaces `post` on each of core's two channel objects (`Alerts.channels`). These tests fail if
 core stops delivering through those objects (a page sent at once, and one sent later from the spool), renames
 `channels`, or changes what a quiet message is. The rule itself is in test_quiet_pages.py."""
 
@@ -57,6 +57,7 @@ class Sent:
     def __init__(self, req: httpx.Request) -> None:
         self.ch = "telegram" if "telegram" in req.url.host else "pushover"
         self.raw = req.content
+        self.head = (req.method, str(req.url), req.headers["content-type"])
         if self.ch == "telegram":
             body = json.loads(req.content)
             self.sound: Any = body["disable_notification"]
@@ -85,7 +86,7 @@ class Desk:
         self.quiet.may_hold = lambda: self.holds
         with mp.context() as m:
             m.setattr(Alerts, "from_secrets", staticmethod(self._from_secrets))
-            self.alerts = runtime.pager_alerts(root, None, job=False, quiet=self.quiet)
+            self.alerts = self.quiet.install(runtime.pager_alerts(root, None, job=False))
         self.pager = Pager(self.alerts, tick_s=0.01, flush_every_s=0.01)
         self.logs: list[tuple[str, dict[str, Any]]] = []
         self.pages = runtime.Pages(
@@ -121,9 +122,22 @@ class Desk:
     def sounds(self, n: int = 2) -> dict[str, Any]:
         return {s.ch: s.sound for s in self.settled(n)[-2:]}
 
+    def until_lost(self) -> None:
+        assert _until(lambda: self.pager.lost == 1)
+
+    def first(self, ch: str, text: str) -> Sent:
+        assert _until(lambda: any(s.ch == ch and text in s.text for s in self.sent))
+        return next(s for s in self.sent if s.ch == ch and text in s.text)
+
     def spool(self) -> list[dict[str, Any]]:
         d = self.root / "alerts" / "spool"
-        return [json.loads(f.read_text()) for c in ("pushover", "telegram") for f in sorted((d / c).glob("*.json"))]
+        out = []
+        for f in [f for c in ("pushover", "telegram") for f in sorted((d / c).glob("*.json"))]:
+            try:
+                out.append(json.loads(f.read_text()))
+            except FileNotFoundError:
+                pass  # sent and removed since it was listed
+        return out
 
     def markers(self) -> int:
         return len(list((self.root / "alerts" / "spool" / ".p5").glob("*.json")))
@@ -371,6 +385,67 @@ def test_qp_core_a_silent_page_that_gets_no_answer_is_tried_later_and_never_sent
     assert _until(lambda: len(desk.spool()) == 2)
     assert {(s.ch, s.sound) for s in desk.sent} == {("pushover", -1), ("telegram", True)}
     assert sum(s.ch == "pushover" for s in desk.sent) == 1
+
+
+@pytest.mark.parametrize("code", ["LEASE_LOST", "SHORT_POSITION"])
+def test_qp_core_a_lost_silent_page_leaves_the_ledger_lines_a_lost_ringing_one_leaves(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, code: str
+) -> None:
+    """The clean-night rule asks the ledger for a `lost` line: one loss heard is one, with the hours and without."""
+    rows = []
+    for name, setting in (("hours", NIGHT), ("none", None)):
+        (tmp_path / name).mkdir()
+        d = Desk(tmp_path / name, monkeypatch, setting)
+        d.status = {"pushover": 400, "telegram": 401}
+        d.pages.page(code)
+        d.until_lost()
+        d.status = {"pushover": 200, "telegram": 200}
+        d.pages.page("ARMED")  # the next page hears of it
+        lines = [json.loads(x) for x in (d.root / runtime.PAGE_LEDGER).read_text().splitlines()]
+        rows.append([(x["event"], x["code"], x["priority"], x["outcome"]) for x in lines])
+        d.close()
+    assert rows[0] == rows[1] and [r[0] for r in rows[0]].count("lost") == 1
+
+
+def test_qp_core_a_restarted_gateway_ends_both_pages_with_one_word(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = Desk(tmp_path, monkeypatch)
+    first.pages.page("SHORT_POSITION")
+    first.settled(2)
+    first.holds = True
+    first.pages.page("SHORT_POSITION")
+    first.settled(4)
+    assert _until(lambda: sum(bool(v["firing"]) for v in first.latches().values()) == 4)
+    first.close()
+    again = Desk(tmp_path, monkeypatch)
+    again.pages.resolve("SHORT_POSITION")
+    assert [s.ch for s in again.settled(1)] == ["telegram"]
+    assert len(again.latches()) == 4 and not any(v["firing"] for v in again.latches().values())
+    again.close()
+
+
+@pytest.mark.parametrize("minutes", [0, 480])
+def test_qp_core_the_silent_request_to_pushover_is_core_s_own_but_for_its_priority(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, minutes: int
+) -> None:
+    got = []
+    for name, setting in (("ours", NIGHT), ("core", None)):
+        (tmp_path / name).mkdir()
+        with monkeypatch.context() as m:
+            d = Desk(tmp_path / name, monkeypatch, setting)
+            if minutes:
+                _spooled(d, "LEASE_LOST", m, minutes)
+            else:
+                d.pages.page("LEASE_LOST")
+            s = d.first("pushover", "lease_lost")
+            d.close()
+        got.append((s, {k: v for k, v in parse_qsl(s.raw.decode()) if k not in ("priority", "retry", "expire")}))
+    assert (got[0][0].sound, got[1][0].sound) == (-1, 1 if minutes else 2)
+    assert got[0][0].head == got[1][0].head and got[0][1].keys() == got[1][1].keys()
+    assert {k: re.sub(r"\d", "0", v) for k, v in got[0][1].items()} == {
+        k: re.sub(r"\d", "0", v) for k, v in got[1][1].items()
+    }  # the note of a late page carries the minute it was raised
 
 
 # ---- core's own notices, and keys that are not ours ------------------------------------------------------------------
