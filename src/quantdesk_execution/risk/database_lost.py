@@ -44,12 +44,12 @@ from __future__ import annotations
 import contextlib
 import datetime as dt
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from functools import partial
 from typing import TYPE_CHECKING, Final
 
 from quantdesk_execution.broker import statuses
-from quantdesk_execution.broker.base import CALL_READ_S
+from quantdesk_execution.broker.base import CALL_READ_S, TransportError
 from quantdesk_execution.broker.budget import WAY_BACK_CALLS
 from quantdesk_execution.lease.lease import LOST_S
 from quantdesk_execution.oms.manager import DATABASE_LOST, HELD_DATABASE_LOST
@@ -69,6 +69,8 @@ SPARE_S: Final = 20.0
 BETWEEN_S: Final = 5.0
 TAKE_BACK_CALLS: Final = 5  # the call under way at the cut-off, the sell's cancel, its confirmation, the stop, its read
 RECENT_S: Final = 120.0
+# between two reads of a cancelled order that take a call its trade holds
+ASK_AGAIN_S: Final = (2.0, 4.0, 8.0, 16.0)
 STOP_KEPT: Final = "DATABASE_LOST_STOP_KEPT"
 NO_STOP: Final = "DATABASE_LOST_NO_STOP"
 SOLD: Final = "DATABASE_LOST_SOLD"
@@ -94,6 +96,9 @@ class DatabaseLost(Outage):
         self._lost = False  # an exit has been told of a lost store since the last good renewal
         self._undo: set[str] = set()  # the sells still out when the store came back, with the calls they hold
         self._back_at = 0.0  # when it came back
+        self._asks: dict[str, tuple[int, float]] = {}  # an order -> its reads with a held call, and the next not before
+        self._late_by: dict[str, int] = {}  # trade -> the held reads it took to see its last stop's cancel land
+        self._tries: dict[str, int] = {}  # trade -> the stops sent for it when this poll began
         self._closing: set[str] = set()  # trades this rule has begun to close, until it is known who closed them
         gw.oms.s.outage = self
 
@@ -127,6 +132,9 @@ class DatabaseLost(Outage):
     def was_given_up(self, trade_id: str) -> bool:
         return trade_id in self._given_up
 
+    def lost(self) -> bool:
+        return self.gw.lease.outage_s() is not None
+
     def way_back(self) -> int:
         """Also once the store is back, until the sells still out then have ended: what they hold is for undoing them,
         whoever sent them. For one window at the most: a sell's end may never be known."""
@@ -146,6 +154,23 @@ class DatabaseLost(Outage):
     def second_stop_calls(self, trade_id: str, broker_id: str) -> int:
         t = self.gw.oms.trades.get(trade_id)
         return 0 if t is None else self.gw.oms.second_stop_calls(t, broker_id)
+
+    @contextlib.contextmanager
+    def asking(self, trade_id: str, order_id: str, keep: int) -> Iterator[None]:
+        """The calls to `order_id` inside may use what the trade holds, down to `keep`. Once one did, the next may only
+        after a wait that grows (ASK_AGAIN_S): the cancel may land late, and what is held is not made up again."""
+        s, now = self.gw.oms.s, self.gw.monotonic()
+        had = s.holding(trade_id)
+        n, after = self._asks.get(order_id, (0, now))
+        try:
+            with s.spending(trade_id, keep if now >= after else had):
+                yield
+        finally:
+            if s.holding(trade_id) < had:
+                self._asks[order_id] = (n + 1, now + ASK_AGAIN_S[min(n, len(ASK_AGAIN_S) - 1)])
+
+    def more_reads(self, trade_id: str) -> int:
+        return self._late_by.get(trade_id, 0)
 
     def closing(self) -> bool:
         age = self.gw.lease.unrenewed_s()
@@ -189,6 +214,8 @@ class DatabaseLost(Outage):
             self._failed, self._started = 0, False
             self._lost = False
             self._kept.clear()
+            self._asks.clear()
+            self._late_by.clear()
             self._bare.clear()
             self._said.clear()
             return
@@ -196,6 +223,7 @@ class DatabaseLost(Outage):
         if self._failed == 1:
             self._given_up = {t.trade_id for t in self.gw.oms.active() if t.protect_given_up}
         self._hold_calls()
+        self._each(self._barest_first(), self._ask_stop)
         self.put_back()
         if (self.gw.lease.unrenewed_s() or 0.0) >= START_S:  # with a slow broker the third miss can come too late
             self._end_entries()
@@ -234,14 +262,54 @@ class DatabaseLost(Outage):
     def _hold(self, t: Trade) -> None:
         oms = self.gw.oms
         sell, rests = oms._working_sell(t), bool(t.stop_broker_id)
-        if sell is None and rests:
-            return  # under its stop, or its cancel is out and the exit holds what follows
+        if sell is None and rests and not oms._cancel_asked(t.stop_broker_id):
+            return  # under its stop
         if sell is None and t.protect_given_up and not self.late():
             return  # no stop is tried for it yet
         n = self.stop_calls() + (2 if rests else 0) + oms.second_stop_calls(t)
         if sell is not None:
             n += 1 if oms._cancel_asked(sell.broker_id or "") else 2
         oms.s.reserve(t.trade_id, n)
+
+    def _ask_stop(self, t: Trade) -> None:
+        """A stop whose cancel this gateway asked: the broker's answer now, by its id, once a poll and before anything
+        else is spent on the trade. Never the last complete view, which may be minutes old. With no call left in the
+        windows it is one the trade holds, all but the one that rests the new stop (`asking`)."""
+        oms, stop = self.gw.oms, t.stop_broker_id
+        self._tries[t.trade_id] = len(t.protect_cids)
+        if not stop or not oms._cancel_asked(stop) or oms._working_sell(t) is not None:
+            return
+        o = oms.s.known(stop)
+        if o is None or not statuses.is_terminal(o.status):
+            with self.asking(t.trade_id, stop, 1):
+                try:
+                    o = oms.s.read_id(stop, priority=True)
+                except TransportError:
+                    return
+        if o is None:
+            return
+        oms._book_sell(t, o)  # it may have filled: before anything is sized
+        if statuses.is_terminal(o.status):
+            self._late_by[t.trade_id] = self._asks.pop(stop, (0, 0.0))[0]
+            t.stop_broker_id, t.stop_cid, t.stop_is_leg = "", "", False
+            oms.save(t)
+        if t.held <= 0:
+            oms._closed(t, "stop")
+
+    def _rest_bare(self, t: Trade) -> None:
+        """At the end of a poll: a trade whose stop has ended and for which nothing was sent in this poll, whatever
+        held the sell back, gets its stop now and not after the hold of an exit that may not come again."""
+        oms = self.gw.oms
+        if t.state not in ("open", "exiting") or t.held <= 0 or oms._working_sell(t) is not None:
+            return
+        cur = oms.s.known(t.stop_broker_id)
+        if t.stop_broker_id and (cur is None or not statuses.is_terminal(cur.status)):
+            return  # it rests, or its end is not known
+        if t.protect_given_up and not self.late():
+            return  # no stop is tried for it yet
+        if len(t.protect_cids) == self._tries.get(t.trade_id, -1):
+            t.exit_hold_until = ""
+            oms.protect(t, self.gw.positions, self.gw.open_orders)
 
     def _put_back(self, t: Trade) -> None:
         gw, oms = self.gw, self.gw.oms
@@ -267,7 +335,7 @@ class DatabaseLost(Outage):
 
     def poll(self) -> None:
         """After everything the poll does by itself to protect or close a position."""
-        steps = (self._poll, self._say_sold, self._remember, self._carry_out)
+        steps = (self._poll, self._rest_all, self._say_sold, self._remember, self._carry_out)
         for step in steps:  # the latch first, and none stands in another's way
             try:
                 step()
@@ -300,6 +368,11 @@ class DatabaseLost(Outage):
                 gw._disarm_for_latch(["latch:unreadable" if self.owed else KIND])
         if self._started:
             self._report()
+
+    def _rest_all(self) -> None:
+        age = self.gw.lease.unrenewed_s()
+        if age is not None and age < self.gw.lease.window_s:
+            self._each(self._barest_first(), self._rest_bare)
 
     def _each(self, trades: list[Trade], step: Callable[[Trade], None]) -> None:
         """`step` for each trade by itself: an error in one keeps no other from it, nor what the poll does next."""

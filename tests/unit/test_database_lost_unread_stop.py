@@ -18,11 +18,12 @@ from unit.test_database_lost import WINDOW_S
 from unit.test_database_lost_calls import OCCS, Many
 
 VIEW = ("account", "open_orders", "positions")
+WAITS_WITH = {"position": "positions"}  # one wait after a failed read for both (broker/alpaca.py `_read`)
 
 
 class Unread(Many):
     """`bare`: (from, to) of every time a trade's lots had neither a stop nor a sell; `fail`: the reads that fail, with
-    from when and for how long; `full_from`: from then on other traffic takes every free call of the minute."""
+    from when and for how long, and with the adapter's own growing wait after each; `full_from`: from then on other traffic takes every free call of the minute."""
 
     fills_stop = False  # the stop fills where its cancel would have landed
 
@@ -30,6 +31,7 @@ class Unread(Many):
         super().__init__(tmp, lots, call_s=call_s)
         self.land_s = land_s
         self.fail: tuple[tuple[str, ...], float, float] = ((), 0.0, 0.0)
+        self.wait: dict[str, tuple[float, float]] = {}  # a read that failed: its last wait, and until when
         self.full_from = float("inf")
         self.bare: dict[int, list[list[float]]] = {i: [] for i in range(len(lots))}
         self._open: set[int] = set()
@@ -43,10 +45,16 @@ class Unread(Many):
             if self.age >= self.full_from:
                 self.use_up()
             names, start, long = self.fail
-            if name in names and start <= self.age < start + long:
+            path, now = WAITS_WITH.get(name, name), self.r.clock().timestamp()
+            step, until = self.wait.get(path, (1.0, 0.0))
+            if now < until:
+                raise TransportError("BACKING_OFF")
+            if path in names and start <= self.age < start + long:
                 self.r.clock.t += dt.timedelta(seconds=1)
+                self.wait[path] = (min(step * 2, 60.0), self.r.clock().timestamp() + min(step * 2, 60.0))
                 self.look()
                 raise TransportError("probe")
+            self.wait.pop(path, None)
             if name == "place" and a[0].side == "sell":
                 self.one_order_a_lot(a[0].symbol, a[0].qty)
             try:
@@ -101,7 +109,9 @@ def test_db3_a_stop_that_ended_while_the_view_fails_is_seen_and_put_back(
     s.fail = ((read,), start, 90.0)
     s.lose()
     s.run(WINDOW_S - 5)
-    assert s.bare[0] and s.longest() <= 6  # one poll, with its failing read, and the calls to the stop
+    assert s.longest() <= 6  # one poll, with its failing read, and the calls to the stop
+    # with no position to be read the stop is not cancelled in the first place
+    assert s.bare[0] or (read == "positions" and not s.sent("cancel", "stop"))
     assert s.under_stops() and s.latched
     assert "DATABASE_LOST_STOP_KEPT_T1" in s.r.pages
 
@@ -115,12 +125,25 @@ def test_db3_a_slow_broker_and_a_view_that_fails_leave_the_lots_bare_for_two_pol
 
 
 @pytest.mark.parametrize("read", VIEW)
+def test_db3_the_last_cancel_before_the_cut_off_is_read_although_no_view_comes(tmp_path: Path, read: str) -> None:
+    """No full window and no late landing: the first sell did not fill and was taken back, the stop is cancelled again
+    for a second one just before the cut-off, and that is when the view fails."""
+    s = Unread(tmp_path, call_s=0.3, land_s=1.0)
+    s.fail = ((read,), 54.0, 60.0)
+    s.lose()
+    s.run(WINDOW_S - 5)
+    assert s.under_stops() and s.longest() <= 6
+
+
+@pytest.mark.parametrize("read", VIEW)
 def test_db3_a_stop_that_filled_while_the_view_fails_is_booked_and_nothing_is_sold_twice(
     tmp_path: Path, read: str
 ) -> None:
     s = Unread(tmp_path, land_s=5.0)
-    s.fills_stop, s.fail = True, ((read,), 47.0, 90.0)
+    s.fills_stop = True
     s.lose()
+    s.poll_until(lambda: bool(s.sent("cancel", "stop")))
+    s.fail = ((read,), s.age, 90.0)
     s.run(WINDOW_S - 5)
     assert s.r.b.held_qty(OCCS[0]) == 0 and s.trades[0].state == "closed" and s.trades[0].exit_reason == "stop"
     assert not s.sent("place")  # neither a sell nor a stop after it
@@ -136,6 +159,15 @@ def test_db3_the_rest_of_a_part_comes_back_whole_while_the_view_fails(tmp_path: 
     assert s.under_stops() and s.longest() <= 6
 
 
+def test_db3_an_exit_posted_after_the_cut_off_with_the_stops_cancel_still_out_says_it_is_held(tmp_path: Path) -> None:
+    s = Unread(tmp_path, land_s=40.0)
+    s.lose()
+    s.run(72)
+    assert s.sent("cancel", "stop") and s.stop_of(0)
+    answer = s.ask("exit", 0, 1).detail
+    assert answer["flat"] is False and answer["held"] == "EXIT_DEFERRED_DATABASE_LOST"
+
+
 # ---- our own budget has nothing left -----------------------------------------------------------------------------
 @pytest.mark.parametrize("call_s", [0.05, 0.2, 0.5])
 @pytest.mark.parametrize("land_s", [3.0, 5.0, 10.0, 30.0])
@@ -144,21 +176,30 @@ def test_db3_a_stop_that_ended_with_every_window_used_up_is_seen_with_the_trades
 ) -> None:
     s = Unread(tmp_path, call_s=call_s, land_s=land_s)
     s.lose()
-    s.run(44)
-    while not s.sent("cancel", "stop"):
-        s.poll()
+    s.poll_until(lambda: bool(s.sent("cancel", "stop")))
     s.full_from = 0.0  # from the poll after the cancel on
     s.run(WINDOW_S - 5)
     assert s.under_stops() and s.bare[0]
     assert s.longest() <= max(6.0, land_s)  # its reads come at growing distances: never later than as long again
 
 
+@pytest.mark.parametrize("land_s", [1.0, 3.0, 5.0, 8.0])
+def test_db3_a_sells_cancel_that_lands_late_with_every_window_used_up_is_seen_too(
+    tmp_path: Path, land_s: float
+) -> None:
+    s = Unread(tmp_path)
+    s.lose()
+    s.poll_until(lambda: bool(s.sells(0)))
+    s.full_from, s.land_s = 0.0, land_s
+    s.run(WINDOW_S - 5)
+    assert s.under_stops() and s.sent("cancel", "limit")
+    assert s.longest() <= max(6.0, land_s)
+
+
 def test_db3_with_every_window_used_up_no_call_is_spent_before_the_stop_is_known_to_have_ended(tmp_path: Path) -> None:
     s = Unread(tmp_path, land_s=8.0)
     s.lose()
-    s.run(44)
-    while not s.sent("cancel", "stop"):
-        s.poll()
+    s.poll_until(lambda: bool(s.sent("cancel", "stop")))
     s.full_from, asked = 0.0, s.sent("cancel", "stop")[0]
     s.calls.clear()
     s.run(asked + 8)
@@ -172,11 +213,9 @@ def test_db3_a_restart_between_the_cancel_and_its_landing_puts_the_stop_back_onc
     tmp_path: Path, read: str
 ) -> None:
     s = Unread(tmp_path, land_s=5.0)
-    s.fail = ((read,), 47.0, 20.0)
     s.lose()
-    s.run(44)
-    while not s.sent("cancel", "stop"):
-        s.poll()
+    s.poll_until(lambda: bool(s.sent("cancel", "stop")))
+    s.fail = ((read,), s.age, 20.0)
     s.r.restart()
     s.r.sender.confirm_polls = 20
     s.run(75)

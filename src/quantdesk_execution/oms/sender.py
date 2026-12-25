@@ -82,6 +82,10 @@ class Outage:
         no stop is cancelled and no sell is sent."""
         return False
 
+    def lost(self) -> bool:
+        """The last renewal could not reach the store."""
+        return False
+
     def way_back(self) -> int:
         """The calls a trade holds, beside those of an ordinary close, before its stop is taken away: for taking the
         sell back at the cut-off. None while the lease renews."""
@@ -93,6 +97,14 @@ class Outage:
 
     def second_stop_calls(self, trade_id: str, broker_id: str) -> int:
         """The calls the trade's stops other than `broker_id` add to an exit and to its way back."""
+        return 0
+
+    def asking(self, trade_id: str, order_id: str, keep: int) -> AbstractContextManager[None]:
+        """Around the reads of an order whose cancel is out: they may use the trade's held calls down to `keep`."""
+        return nullcontext()
+
+    def more_reads(self, trade_id: str) -> int:
+        """What the cancel of the trade's stop took to be seen: its sell's cancel may take as many."""
         return 0
 
     def closing(self) -> bool:
@@ -282,6 +294,10 @@ class Sender:
         if broker_id in self._open:
             return self._open[broker_id]
         return self.read_id(broker_id, priority=priority)
+
+    def known(self, broker_id: str) -> BrokerOrder | None:
+        """The order as last seen, without a call."""
+        return self._done.get(broker_id) or self._open.get(broker_id)
 
     def read_id(self, broker_id: str, *, priority: bool = False) -> BrokerOrder | None:
         """A fresh lookup by broker id. A routine one unless the caller says `priority`: the protective, kill and

@@ -930,11 +930,28 @@ class OMS:
                 halt_unknown_ok=halt_unknown_ok,
             )
 
+    def _stop_going(self, t: Trade) -> bool:
+        """DB-3: the lease store is lost, and the cancel of the trade's stop is out and not known to have landed: its
+        exit spends nothing before that is known (`DatabaseLost._ask_stop` reads it, once a poll). A cancel that was
+        lost, the stop reading as resting, is asked again with a call that nobody holds."""
+        stop = t.stop_broker_id
+        if not (self.s.outage.lost() and stop and self._cancel_asked(stop)):
+            return False
+        cur = self.s.known(stop)
+        if cur is not None and statuses.is_terminal(cur.status):
+            return False
+        if cur is not None and statuses.is_resting_protection(cur):
+            with self.s.spending("", 0):
+                self.s.cancel(stop)
+        return True
+
     def _calls_after(self, t: Trade, part: bool = False) -> int:
         """What a trade holds once its stop's cancel is asked: for a fresh position, the sell and the stop rested
         again, for a part's stop made whole, and with the lease store lost for taking the sell back (DB-3)."""
         lost = self.s.outage.way_back()
-        return TAIL_CALLS + (PARTIAL_CALLS if part else 0) + lost + (self.second_stop_calls(t) if lost else 0)
+        if lost:
+            lost += self.second_stop_calls(t) + self.s.outage.more_reads(t.trade_id)
+        return TAIL_CALLS + (PARTIAL_CALLS if part else 0) + lost
 
     def second_stop_calls(self, t: Trade, but: str = "") -> int:
         """DB-3, the one place that counts them: the calls of every stop the trade has besides its own (or besides
@@ -975,6 +992,9 @@ class OMS:
             return self._resume_exit(t, positions, open_orders)
         if self.sell_waits(t, qty):
             self._note_late(t, requester)
+            return False
+        if self._stop_going(t):
+            self.note(t, "EXIT_DEFERRED_STOP_UNCONFIRMED", t.stop_broker_id)
             return False
         if t.sell_blocked:
             at = t.blocked_try_at or t.exit_sent_at  # the last try, or the last refused sell before any
@@ -1024,8 +1044,11 @@ class OMS:
         elif not self.s.budget_room(EXIT_CALLS + self.s.outage.way_back()):
             self.note(t, "EXIT_DEFERRED_BUDGET")
             return False
+        # DB-3: no stop rests, so there is none to keep: the calls held are for the read that sizes the sell, below
+        bare = not t.stop_broker_id and self.s.outage.way_back() > 0
         try:
-            pre = self.s.b.position(t.symbol)  # review B d: the account still holds the lots before the stop goes
+            # review B d: the account still holds the lots before the stop goes
+            pre = None if bare else self.s.b.position(t.symbol)
         except TransportError as e:
             if e.args[:1] == ("RATE_BUDGET",):
                 self._still_asks(t)  # the budget's own refusal: the exit would have gone on to its stop's cancel
@@ -1045,7 +1068,7 @@ class OMS:
             if t.held <= 0:
                 self._closed(t, "stop")
                 return True
-        if pre is None or pre.qty < t.held:
+        if not bare and (pre is None or pre.qty < t.held):
             # less than the trade's own lots (taken by hand, or a fill the view has not shown yet): the stop stays,
             # nothing is sold, and the next poll looks again; no cancel and re-rest churn on every poll
             self._tpage(t, "EXIT_POSITION_SHORTFALL")
@@ -1214,11 +1237,12 @@ class OMS:
 
     def _take_back(self, t: Trade, sell_id: str) -> bool:
         """Cancel the working sell and confirm. With the lease store lost the calls held for this are used: the first
-        cancel, and one read that leaves what the stop needs; asked again, the cancel uses a free call only. A first
+        cancel, and one read that leaves what the stop needs; asked again, the cancel uses a free call only and a read
+        may take the one that would show the new stop resting: the stop goes before its proof (`asking`). A first
         cancel that our own budget refused is then not on its way: one read (it may have filled), and on."""
         asked, lost = self._cancel_asked(sell_id), self.s.outage.way_back() > 0
         after = self.s.outage.stop_calls() + (2 if t.stop_broker_id else 0)  # a part's stop goes first: two more
-        with self.s.spending(t.trade_id, after) if lost else contextlib.nullcontext():
+        with self.s.outage.asking(t.trade_id, sell_id, after - asked) if lost else contextlib.nullcontext():
             with self.s.spending("", 0) if lost and asked else contextlib.nullcontext():
                 self.s.cancel(sell_id)
             once = self.s.no_call and lost and not asked
