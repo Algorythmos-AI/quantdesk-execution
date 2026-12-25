@@ -97,8 +97,10 @@ more than the trade's own lots. When the account holds fewer shares than the tra
 left in place, nothing is sold, and `EXIT_POSITION_SHORTFALL` is paged. A resting stop is cancelled only once the
 cancel, the read that confirms it, the fresh read, the sell and a re-rest are held in the protective budget
 (`broker/budget.py`), and the sell goes out only once the cancel is confirmed. With no routine call left and a trade
-open, the poll reads the open orders and the positions with protective calls, at most once in 30 s, answered or not. So
-one such read that fails can leave a close waiting for up to 30 s.
+open, the poll reads the open orders and the positions with protective calls, at most once in 30 s.
+When one of them fails, both are tried again after 5 s, as long as the calls of a close stay free, and else after 30 s
+(LO-13); a list that keeps answering 5xx has its own pause (docs/reconcile.md). When only one of the two could go out,
+neither is sent, and that is no try.
 
 **Repeated sell refusals.** When the broker refuses a trade's sell three times, that trade's sells stop (`SELL_BLOCKED`
 in its notes), the stop is rested again, and `SELL_REFUSED_REPEATEDLY` is paged once. Later exits for the trade are

@@ -4,13 +4,17 @@ cancelled without the call that reads its cancel back (LO-4). Through the real a
 from __future__ import annotations
 
 import datetime as dt
+import itertools
 from pathlib import Path
+from typing import Any
 
 import pytest
 from quantdesk_core.kill import KillState
 
 from doubles.real_reads import RealReads
 from doubles.rig import OCC, Rig
+from quantdesk_execution.broker.base import TransportError
+from quantdesk_execution.broker.budget import CLOSE_CALLS, SEND_RESERVE
 from unit.test_t1_t2_exit_and_restart import ENGINE, exit_intent, option_entry, polls
 from unit.test_two_stops import Watched, covered
 
@@ -152,3 +156,69 @@ def test_lo4_a_cancel_that_lands_late_with_every_call_used_is_followed_with_the_
     r.clock.on_sleep.append(step)
     _, bare = _close(r, how, 150)
     assert bare <= 12 and w.tries == []
+
+
+def _closing(r: Rig, net: RealReads) -> tuple[list[dt.datetime], list[int]]:
+    """When the open orders were asked for, and what the protective window had left after each step."""
+    asked, left = list[dt.datetime](), list[int]()
+    r.clock.on_sleep.append(lambda: left.append(20 - net.budget.used("protect")))
+
+    def change(kind: str, key: str, body: Any) -> Any:
+        if kind == "open":
+            asked.append(r.clock())
+        return body
+
+    net.change = change
+    return asked, left
+
+
+def test_lo13_a_closing_read_that_failed_is_tried_again_after_5_s_and_a_close_keeps_its_calls(tmp_path: Path) -> None:
+    """The positions answer 429, so the open orders before them cost a call each time. The next try comes after 5 s, not
+    after 30, while a close and one more try still fit. Once they answer, the reads are 30 s apart again."""
+    r = _rig(tmp_path)
+    option_entry(r, 1)
+    plain, bad = r.b.positions, [False]
+
+    def positions() -> Any:
+        if bad[0]:
+            raise TransportError("HTTP 429")
+        return plain()
+
+    r.b.positions = positions  # type: ignore[method-assign]
+    net = RealReads(r)
+    _full(r, net)
+    bad[0] = True
+    asked, left = _closing(r, net)
+    polls(r, 150, every=2.0)
+    gaps = [(b - a).total_seconds() for a, b in itertools.pairwise(asked)]
+    assert gaps[0] <= 8 and min(gaps) >= 5 and min(left) >= CLOSE_CALLS
+    asked.clear()
+    bad[0] = False
+    polls(r, 100, every=2.0)
+    gaps = [(b - a).total_seconds() for a, b in itertools.pairwise(asked)]
+    assert len(asked) >= 3 and min(gaps) >= 30
+
+
+def test_lo13_a_closing_read_that_was_not_sent_is_no_try(tmp_path: Path) -> None:
+    """Only one of the two reads has a call: neither is sent. Both go out at the first poll that finds the calls."""
+    r = _rig(tmp_path)
+    option_entry(r, 1)
+    net = RealReads(r)
+    _full(r, net)
+    asked, left = _closing(r, net)
+    assert net.budget.reserve("another trade", 16)
+    refused, reads = list[str](), r.b.closing_reads
+
+    def closing_reads() -> Any:
+        try:
+            return reads()
+        except TransportError as e:
+            refused.append(str(e))
+            raise
+
+    r.b.closing_reads = closing_reads  # type: ignore[method-assign]
+    polls(r, 60, every=2.0, until=lambda: bool(refused))
+    assert refused == ["RATE_BUDGET"] and asked == [] and left[-1] == SEND_RESERVE + 1
+    net.budget.release("another trade")
+    polls(r, 2, every=2.0)
+    assert len(asked) == 1

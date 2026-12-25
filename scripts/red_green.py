@@ -881,6 +881,37 @@ BREAKS: list[Break] = [
             '                except Exception as e:  # noqa: BLE001 — one trade\'s failure (a full disk) never stops the poll\n                    self._page_once(getattr(e, "code", "TRADE_SYNC_FAILED"))\n                if account is None:\n                    self.oms.follow_cancel(t)\n',
         ),
     ),
+    b(
+        "LO-13",
+        "unit/test_closes_under_load.py::test_lo13_a_closing_read_that_failed_is_tried_again_after_5_s_and_a_close_keeps_its_calls",
+        "gateway.py",
+        "a closing read that failed waits 30 s",
+        ("CLOSING_RETRY_S if soon else SNAPSHOT_MAX_AGE_S", "SNAPSHOT_MAX_AGE_S"),
+    ),
+    b(
+        "LO-13",
+        "unit/test_closes_under_load.py::test_lo13_a_closing_read_that_failed_is_tried_again_after_5_s_and_a_close_keeps_its_calls",
+        "gateway.py",
+        "closing reads that fail use up the calls of a close",
+        (" and calls.room(budget.CLOSE_CALLS + 2 * budget.CLOSING_CALLS)", ""),
+    ),
+    b(
+        "LO-13",
+        "unit/test_closes_under_load.py::test_lo13_a_closing_read_that_was_not_sent_is_no_try",
+        "gateway.py",
+        "a closing read that was not sent counts as a try",
+        ("                self._closing_asked, self._closing_failed = before\n", "                pass\n"),
+    ),
+    b(
+        "LO-13",
+        "unit/test_closes_under_load.py::test_lo13_a_closing_read_that_was_not_sent_is_no_try",
+        "broker/alpaca.py",
+        "the open orders are read though the positions have no call",
+        (
+            '        if not self.budget.room(CLOSING_CALLS + SEND_RESERVE):\n            raise TransportError("RATE_BUDGET")\n',
+            "",
+        ),
+    ),
 ]
 
 

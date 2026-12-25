@@ -57,15 +57,15 @@ class RealReads:
 
         b.position = position
 
-        def closing_reads() -> Any:  # the orders over the real adapter, the positions counted as it counts them
-            rows = self.real._paged_orders({"status": "open"}, "priority")
+        def positions(pool: Any = "routine") -> Any:  # the double's own, counted as the adapter counts them
             try:
-                self.budget.take("priority")
+                self.budget.take(pool)
             except BudgetExhausted:
                 raise TransportError("RATE_BUDGET") from None
-            return rows, held()
+            return held()
 
-        b.closing_reads = closing_reads
+        setattr(self.real, "positions", positions)  # noqa: B010 (mypy: a method)
+        b.closing_reads = self.real.closing_reads
         for name, pool in (("account", "routine"), ("positions", "routine"), ("clock", "routine")):
             self._charge(name, lambda *a, _p=pool, **kw: _p, TransportError("RATE_BUDGET"))
         self._charge("position", lambda *a, **kw: "protect", TransportError("RATE_BUDGET"))

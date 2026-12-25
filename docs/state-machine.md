@@ -84,8 +84,11 @@ the one sold. So the lots no trade owns are counted while the stop is still list
 views no longer end it: its own answer or its row in the order history must. The same holds for a stop the broker took
 that this process never saw listed while the account holds more lots than the books. Its lots can then be without a stop
 for as long as neither is answered (`NO_STOP_ORDER_UNKNOWN`). One case is left: exactly one trade's worth of lots no
-trade owns, a stop that filled and that this process never saw listed (a restart), and no answer about it. The views
-then match the books and a stop is rested for a lot that is sold already.
+trade owns, a stop that filled and that this process never saw listed (a restart; or its send got no answer, and it
+arrived and filled before the first whole view), and no answer about it. The views
+then match the books and a stop is rested for a lot that is sold already. The count errs the other way too: a surplus
+lot that one view shows by mistake while the stop is listed is remembered, and if the stop then ends and neither its
+lookup nor the list answers, its lots are without a stop as long as that lasts (`NO_STOP_ORDER_UNKNOWN`).
 
 A trade that closes leaves no order behind. A sell settled as lost can still arrive and fill; the stop that rests by
 then, or a later sell, would sell lots nobody holds. Each is cancelled and confirmed ended as above, after 4, 4, 10 and
@@ -121,4 +124,5 @@ Measured with the broker double and the real adapter's reads, every other answer
 | the order lookups and the open orders both unread | while it lasts | `BROKER_VIEW_STALE` |
 | the only sell reads `done_for_day` or `calculated` | while it lasts | `NO_STOP_ORDER_UNKNOWN` after 20 to 30 s |
 | a stop ended, and its lookups and the order history both unread | 32 s, if the views agree; while it lasts, if a lot no trade owns is missing or the stop ended before a restart beside one | `NO_STOP_ORDER_UNKNOWN` |
+| no lot no trade owns, two held, one sold by the stop at its cancel, its lookups 404 and the order list dead | 114 to 116 s | not measured |
 | the broker refuses every stop, then every sell | while it lasts | `PROTECT_FAILED_CLOSING`, `LATCH_UNPROTECTED` |

@@ -63,6 +63,7 @@ RELAY_PER_MIN: Final = 40
 # the stop rested again. Five protective calls and three priority lookups.
 EXIT_CALLS: Final = 7  # what must fit before a stop is cancelled: all of the above but the sell's own read-back
 CLOSE_CALLS: Final = 8
+CLOSING_CALLS: Final = 2  # `closing_reads`: the open orders and the positions
 SEND_RESERVE: Final = 2  # protective calls no read-back ever takes: a sell and a stop rested again
 # What a close holds before it asks for its stop's cancel (`RateBudget.reserve`): the fresh position read, the sell,
 # and the stop rested again when the sell is refused. A partial holds three more: the remainder's stop, and that

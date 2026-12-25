@@ -43,7 +43,7 @@ from quantdesk_execution.broker.base import (
     RateLimited,
     TransportError,
 )
-from quantdesk_execution.broker.budget import BudgetExhausted, Pool, RateBudget
+from quantdesk_execution.broker.budget import CLOSING_CALLS, SEND_RESERVE, BudgetExhausted, Pool, RateBudget
 from quantdesk_execution.broker.ticks import to_tick
 from quantdesk_execution.types import (
     Account,
@@ -431,6 +431,12 @@ class AlpacaBroker:
         return self._paged_orders({"status": "open"})
 
     def closing_reads(self) -> tuple[list[BrokerOrder], list[Position]]:
+        """Both or neither: one that would be refused unsent (its endpoint's pause, no call free) is refused before the
+        other is sent, so BACKING_OFF and RATE_BUDGET here say that nothing went out (LO-13)."""
+        if any(self._mono() < self._paused_until(ep, "priority") for ep in ("/v2/orders", "/v2/positions")):
+            raise TransportError("BACKING_OFF")
+        if not self.budget.room(CLOSING_CALLS + SEND_RESERVE):
+            raise TransportError("RATE_BUDGET")
         return self._paged_orders({"status": "open"}, "priority"), self.positions("priority")
 
     def orders_since(self, after: dt.datetime, *, priority: bool = False) -> list[BrokerOrder]:
