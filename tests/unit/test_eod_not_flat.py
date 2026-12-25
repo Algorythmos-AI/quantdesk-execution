@@ -34,6 +34,7 @@ from quantdesk_core.config import Environment
 from doubles.adapter import verified_adapter
 from doubles.rig import Rig
 from quantdesk_execution import jobs, runtime
+from quantdesk_execution.broker import statuses
 from quantdesk_execution.broker.alpaca import AlpacaBroker, parse_position
 from quantdesk_execution.broker.base import BrokerError, BrokerRejected, DuplicateOrder, PositionRows, TransportError
 from quantdesk_execution.oms.trades import Trade
@@ -1371,6 +1372,71 @@ def test_eodflat_any_open_order_the_journal_knows_is_not_flat(tmp_path: Path, ro
     status = "new" if row.startswith("ours") else row
     rows: list[Any] = [{"id": "b-9", "client_order_id": t.entry_cid, "symbol": "ABC", "side": "buy", "status": status}]
     orders_answer(r, [*rows, None] if row == "ours-and-a-bad-row" else rows)
+    assert run(r) == jobs.REFUSED and result(r)["code"] == NOT_FLAT and block(r) is not None
+
+
+def listed(r: Rig, cid: str, status: str, **quantities: Any) -> None:
+    """The open orders show this one order of ours."""
+    row = {"id": "b-9", "client_order_id": cid, "symbol": "ABC", "side": "buy", "status": status}
+    orders_answer(r, [{**row, **quantities}])
+
+
+NOT_OVER = [*sorted(statuses.ALL - statuses.TERMINAL), "a_new_word"]
+
+
+@pytest.mark.parametrize("status", NOT_OVER)
+def test_eodflat_an_order_of_ours_filled_completely_and_still_listed_changes_nothing(
+    tmp_path: Path, status: str
+) -> None:
+    """The list is behind: nothing of it is left to fill, and what it bought was sold."""
+    r = armed(tmp_path)
+    t = round_trip(r)
+    listed(r, t.entry_cid, status, qty="10", filled_qty="10")
+    assert run(r) == jobs.OK and result(r)["code"] == "OK"
+    assert NOT_FLAT not in r.pages and block(r) is None
+
+
+@pytest.mark.parametrize(
+    "quantities",
+    [
+        {"qty": "10", "filled_qty": "9"},
+        {"qty": "10", "filled_qty": "0"},
+        {"qty": "10"},
+        {"qty": "10", "filled_qty": "x"},
+        {"filled_qty": "10"},
+        {"qty": None, "filled_qty": "10"},
+        {"qty": "x", "filled_qty": "10"},
+        {"qty": "0", "filled_qty": "0"},
+        {"qty": "0", "filled_qty": "10"},
+        {"qty": "10.5", "filled_qty": "10"},
+        {"qty": "-10", "filled_qty": "10"},
+    ],
+    ids=lambda q: ",".join(f"{k[0]}={v}" for k, v in q.items()),
+)
+@pytest.mark.parametrize("status", ["new", "calculated"])
+def test_eodflat_an_order_of_ours_not_known_to_be_filled_completely_is_not_flat(
+    tmp_path: Path, status: str, quantities: dict[str, Any]
+) -> None:
+    r = armed(tmp_path)
+    t = round_trip(r)
+    listed(r, t.entry_cid, status, **quantities)
+    assert run(r) == jobs.REFUSED and result(r)["code"] == NOT_FLAT
+    assert r.pages.count(NOT_FLAT) == 1 and block(r) is not None
+
+
+@pytest.mark.parametrize("what", ["trade-open", "shares-held", "absent"])
+def test_eodflat_an_entry_filled_completely_does_not_hide_what_is_open(tmp_path: Path, what: str) -> None:
+    """Its trade still open, its shares still held, or an entry given up as absent: judged as ever."""
+    if what == "absent":
+        r, t = answered(tmp_path, NO_FUNDS)
+    else:
+        r = armed(tmp_path)
+        t = round_trip(r)
+    if what == "trade-open":
+        r.oms.store.save(dataclasses.replace(t, state="open"))
+    if what == "shares-held":
+        positions_answer(r, [{**ROW, "symbol": "ABC", "qty": "10"}])
+    listed(r, t.entry_cid, "calculated", qty="10", filled_qty="10")
     assert run(r) == jobs.REFUSED and result(r)["code"] == NOT_FLAT and block(r) is not None
 
 
