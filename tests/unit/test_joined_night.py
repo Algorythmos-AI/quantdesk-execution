@@ -154,7 +154,7 @@ def test_joined_a_closer_s_sell_nobody_can_find_rings_after_a_minute(tmp_path: P
     exact = Uncovered(r, OCC)
     _one_sell_not_answered(r, fault)
     CLOSERS[closer](r)
-    run(r, 200, beat=_beats(closer))
+    run(r, 200 + (r.gw.lim.engine_silent_s if closer == "silent" else 0), beat=_beats(closer))
     told = exact.told("NO_KNOWN_STOP")
     if exact.longest <= RINGS_BY_S:
         pytest.fail("the scene has to leave the lot bare for longer than a minute")  # not what the mark is for

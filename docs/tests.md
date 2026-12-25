@@ -2521,6 +2521,7 @@ the fourth `FLATTEN_NOT_FLAT` (a close of the gateway's own that has not worked 
 - `test_joined_a_second_exit_under_a_new_id_sells_no_lot_twice`
 - `test_joined_a_first_sell_nobody_can_find_rings_after_a_minute`
 - `test_joined_with_the_list_never_read_since_the_start_a_working_sell_is_left_alone_until_it_is`
+- `test_joined_with_the_list_never_read_a_lot_in_a_sell_long_past_its_time_rings`
 - `test_joined_a_closer_s_sell_nobody_can_find_rings_after_a_minute`
 - `test_joined_his_disarm_ends_no_close_of_the_gateway_s_own`
 - `test_joined_a_night_he_disarmed_while_the_gateway_worked_is_held_with_no_marker_and_no_row`
