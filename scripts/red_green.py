@@ -12906,6 +12906,27 @@ BREAKS += [
         "an outage after a refusal is counted from the process's start",
         ("        self._answered_at = started\n", ""),
     ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_an_entry_that_still_works_is_cancelled_before_the_window_ends_however_slow_the_broker[5.0]",
+        "risk/database_lost.py",
+        "an entry that still works is left to fill after the window",
+        ("        if self.closing():\n            self._end_entries()\n", ""),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_an_entry_that_still_works_is_cancelled_before_the_window_ends_however_slow_the_broker[7.0]",
+        "risk/database_lost.py",
+        "the cut-off holds back the cancel of an entry",
+        ("            if age is None or age + self._call_s() >= gw.lease.window_s:\n", "            if self.late():\n"),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_an_entry_that_fills_while_it_is_cancelled_past_the_cut_off_gets_its_stop_at_once[2]",
+        "risk/database_lost.py",
+        "a fill found while an entry is cancelled waits for the poll's old view",
+        ("                now = self.timed(partial(gw.b.position, t.symbol))\n", "                now = None\n"),
+    ),
 ]
 
 

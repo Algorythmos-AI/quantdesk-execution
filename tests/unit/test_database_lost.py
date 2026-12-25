@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import contextlib
 import datetime as dt
+import itertools
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -610,10 +611,11 @@ def test_db3_a_second_gateway_gets_the_lease_only_after_our_last_send_and_we_sen
 
 def test_db3_a_partial_exit_is_not_started_once_the_whole_trade_is_being_closed(tmp_path: Path) -> None:
     s = Sim(tmp_path, lots=2, call_s=0.05)  # so fast that there would be time for the part
+    s.store.fail_s = 0.0
     s.lose()
     s.r.quotes.q.pop(OCC)  # so that the close itself waits (DB-4); the part has a price of its own
     part = s.r.intent("exit", engine="options_clone", option=True, qty=1, limit=1.9, stop=None, reason="TARGET")
-    s.at = [(47.0, lambda: s.r.submit(part))]
+    s.at = [(46.0, lambda: s.r.submit(part))]
     s.run(WINDOW_S + 20)
     assert s.log == [] and s.stop_rests(2)
 
@@ -953,6 +955,65 @@ def test_db3_a_partial_exit_with_no_time_for_its_resize_leaves_the_full_stop_unt
     assert s.r.submit(part).detail["held"] == "EXIT_DEFERRED_DATABASE_LOST"
     s.run(WINDOW_S + 20)
     assert s.log == [] and s.stop_rests(2)
+
+
+def entering(tmp_path: Path, *, call_s: float, lots: int = 2, ttl: int = 120) -> Sim:
+    """An armed gateway whose only trade is an entry that works at the broker, unfilled, when the store is lost."""
+    s = Sim(tmp_path, trade=False)
+    s.r.quotes.set(OCC, "1.95", "2.05")
+    doc = s.r.intent(engine="options_clone", option=True, qty=lots, limit=2.0, stop=1.5, max_loss=500, ttl=ttl)
+    s.lose()
+    s.store.down = False
+    assert s.r.submit(doc).status == "accepted"
+    s.t = s.r.trade(doc)
+    s.call_s = lambda _age, _name: call_s
+    s.lose()
+    return s
+
+
+@pytest.mark.parametrize("call_s", [0.2, 2.0, 4.0, 5.0, 6.0, 7.0])
+def test_db3_an_entry_that_still_works_is_cancelled_before_the_window_ends_however_slow_the_broker(
+    tmp_path: Path, call_s: float
+) -> None:
+    s = entering(tmp_path, call_s=call_s)
+    s.at = [(112.0, lambda: s.r.b.fill(s.t.entry_cid, "2.00") if s.r.b.working(OCC) else None)]
+    s.run(WINDOW_S + 40)
+    assert s.sent("cancel", "limit") and s.sent("cancel", "limit")[0] < WINDOW_S
+    assert s.r.b.held_qty(OCC) == 0 and s.t.state == "aborted"
+
+
+@pytest.mark.parametrize("fills", [1, 2])
+def test_db3_an_entry_that_fills_while_it_is_cancelled_past_the_cut_off_gets_its_stop_at_once(
+    tmp_path: Path, fills: int
+) -> None:
+    s = entering(tmp_path, call_s=5.0)
+    real = s.r.b.cancel
+
+    def cancel(oid: str, *, protective: bool = True) -> None:
+        if s.r.b.orders[oid].type == "limit" and s.r.b.held_qty(OCC) == 0:
+            s.r.b.fill(oid, "2.00", fills)  # the fill is there before the cancel
+        real(oid, protective=protective)
+
+    s.r.b.cancel = cancel  # type: ignore[method-assign,assignment]
+    s.run(WINDOW_S + 40)
+    assert s.sent("cancel", "limit")[0] >= 60 and s.stop_rests(fills)  # past the cut-off of a broker of 5 s
+    assert s.sent("place", "stop")[-1] <= WINDOW_S - 20 and s.sent("place", "limit") == []
+
+
+def test_db3_an_entrys_cancel_that_was_not_taken_is_asked_again_at_every_poll_of_the_window(tmp_path: Path) -> None:
+    s = entering(tmp_path, call_s=0.2)
+    real, asked = s.r.b.cancel, []
+
+    def cancel(oid: str, *, protective: bool = True) -> None:
+        asked.append(s.age)
+        if s.age < 100:
+            raise BrokerRejected(429, "later")
+        real(oid, protective=protective)
+
+    s.r.b.cancel = cancel  # type: ignore[method-assign,assignment]
+    s.run(WINDOW_S + 40)
+    assert len(asked) > 10 and max(b - a for a, b in itertools.pairwise(asked)) < 9
+    assert s.t.state == "aborted" and s.r.b.held_qty(OCC) == 0
 
 
 def test_db3_a_broker_that_cannot_be_reached_after_the_sell_went_out_is_paged(tmp_path: Path) -> None:

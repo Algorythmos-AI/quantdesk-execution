@@ -34,6 +34,7 @@ from __future__ import annotations
 import contextlib
 from collections import deque
 from collections.abc import Callable
+from functools import partial
 from typing import TYPE_CHECKING, Final
 
 from quantdesk_execution.broker import statuses
@@ -132,6 +133,8 @@ class DatabaseLost(Outage):
         if self._failed == 1:
             self._given_up = {t.trade_id for t in self.gw.oms.active() if t.protect_given_up}
         self.put_back()
+        if self.closing():
+            self._end_entries()
 
     def put_back(self) -> None:
         """Past the cut-off: the working sells are taken back, and every held trade's stop rests and is read back."""
@@ -212,6 +215,27 @@ class DatabaseLost(Outage):
                 continue
             if t.active and not gw._exit_sells(iid):
                 gw.submit(asked, asked["engine"])
+
+    def _end_entries(self) -> None:
+        """Every entry that still works is cancelled, tried at each poll for as long as one more call ends inside the
+        lease's window: the cut-off never holds this back, for a fill after the window would have no stop until the
+        store is back. Before the poll's own reads, which a slow broker makes long. What an entry had filled goes
+        the ordinary way, on a position read for it now: the poll's view is older than the fill."""
+        gw = self.gw
+        for t in [t for t in gw.oms.active() if t.state in ("entering", "absent")]:
+            age = gw.lease.unrenewed_s()
+            if age is None or age + self._call_s() >= gw.lease.window_s:
+                return
+            gw.oms.flatten_isolated(t, DATABASE_LOST, gw.positions, gw.open_orders)
+            if t.state != "open" or t.held <= 0 or gw.oms._working_sell(t) is not None:
+                continue
+            try:
+                now = self.timed(partial(gw.b.position, t.symbol))
+                if now is not None:
+                    gw.positions = {**gw.positions, t.symbol: now}
+                gw.oms.sync(t, gw.positions, gw.open_orders)
+            except Exception as e:  # noqa: BLE001 — the next poll puts its stop
+                gw.log("database_lost_entry_stop_failed", error=e.__class__.__name__)
 
     def _trip(self) -> None:
         gw = self.gw
