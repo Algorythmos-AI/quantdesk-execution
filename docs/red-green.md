@@ -1605,13 +1605,23 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | EODF | `test_eodflat_a_read_with_no_answer_is_asked_once_more_after_two_seconds[/v2/positions-429]` | a 429 is not asked again (`broker/alpaca.py`) | yes | yes |
 | EODF | `test_eodflat_a_read_with_no_answer_is_asked_once_more_after_two_seconds[/v2/positions-no-connection]` | no connection is not asked again (`broker/alpaca.py`) | yes | yes |
 | EODF | `test_eodflat_a_read_with_no_answer_is_asked_once_more_after_two_seconds[/v2/positions-read-timeout]` | a timeout is not asked again (`broker/alpaca.py`) | yes | yes |
+| EODF | `test_eodflat_a_read_with_no_answer_is_asked_once_more_after_two_seconds[/v2/positions-proxy]` | a proxy's refusal is not asked again (`broker/alpaca.py`) | yes | yes |
+| EODF | `test_eodflat_a_read_with_no_answer_is_asked_once_more_after_two_seconds[/v2/positions-disconnected]` | a dropped connection is not asked again (`broker/alpaca.py`) | yes | yes |
 | EODF | `test_eodflat_an_answer_that_refuses_or_is_malformed_is_never_asked_again[/v2/positions-no-json]` | an answer that cannot be used is asked for again (`jobs.py`) | yes | yes |
 | EODF | `test_eodflat_an_answer_that_refuses_or_is_malformed_is_never_asked_again[/v2/orders-403]` | a refused read is asked again (`jobs.py`) | yes | yes |
 | EODF | `test_eodflat_no_read_is_asked_a_third_time_and_none_is_refused_for_another_s_fault[503]` | a read is asked until it answers (`jobs.py`) | yes | yes |
 | EODF | `test_eodflat_no_read_is_asked_a_third_time_and_none_is_refused_for_another_s_fault[500]` | an earlier read's back-off refuses a later one unsent (`broker/alpaca.py`) | yes | yes |
 | EODF | `test_eodflat_no_read_is_asked_a_third_time_and_none_is_refused_for_another_s_fault[429-for-a-minute]` | a 429's cool-down refuses every later read unsent (`broker/alpaca.py`) | yes | yes |
-| EODF | `test_eodflat_the_run_is_under_a_minute_with_every_read_hanging_twice` | a second try is made however old the run is (`jobs.py`) | yes | yes |
-| EODF | `test_eodflat_every_read_that_times_out_twice_is_asked_twice_and_in_time` | a read of the run waits as long as the gateway's do (`broker/alpaca.py`) | yes | yes |
-| EODF | `test_eodflat_only_the_reads_that_are_asked_twice_have_less_time_to_answer` | every read of the run has the short limit, those with one try too (`broker/alpaca.py`) | yes | yes |
+| EODF | `test_eodflat_no_second_try_begins_so_late_that_the_run_could_pass_three_minutes` | a second try is made however old the run is (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_flat_night_whose_answers_are_slow_is_ok[all-6.0]` | a read of the run has less time to answer than the gateway's do (`broker/alpaca.py`) | yes | yes |
+| EODF | `test_eodflat_the_slowest_run_is_under_three_minutes` | no second try once the run is a minute old (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_an_entry_refused_as_a_duplicate_and_working_is_not_flat` | an open order of ours counts only through its trade (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_working_order_of_the_journal_s_is_not_flat_with_its_trade_file_gone[refused]` | an open order of ours counts only while its trade is there (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_any_open_order_the_journal_knows_is_not_flat[ours-and-a-bad-row]` | a bad row beside it hides an open order of ours (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_an_open_order_that_is_over_or_not_of_the_journal_s_changes_nothing` | any open order at all is not flat (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_an_absent_entry_filled_between_the_two_reads_is_not_flat[refused]` | an absent entry is let go without a second look at the positions (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_an_absent_entry_is_open_when_the_second_look_at_the_positions_cannot_be_read[_bad_row]` | a second look that was not whole lets the entry go (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_whatever_the_second_look_shows_held_is_not_flat` | the second look counts only the entry's own contract (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_the_positions_are_read_twice_only_to_let_an_absent_entry_go[flat-1]` | the positions are read twice on every flat night (`jobs.py`) | yes | yes |
 | EODF | `test_eodflat_the_serving_gateway_s_reads_keep_their_back_off_and_their_limits` | the adapter goes on asking as the end-of-day run does (`broker/alpaca.py`) | yes | yes |
 | EODF | `test_eodflat_open_orders_that_fail_twice_leave_a_refused_entry_open_before_the_fills` | the fills are read before the open orders decide (`jobs.py`) | yes | yes |

@@ -32,8 +32,6 @@ from quantdesk_execution.types import Account, BrokerClock, BrokerOrder, Fill, O
 # one broker call's limits (the adapter's TIMEOUT): kept here so a job can budget for a call without the adapter
 CALL_CONNECT_S: Final = 3.05
 CALL_READ_S: Final = 10.0
-# a read of the end-of-day run (`AlpacaBroker.one_run`): short enough for each of its four to fail twice in a minute
-ONE_RUN_READ_S: Final = 5.0
 RELAY_PATHS = ("/v2/calendar", "/v2/clock", "/v2/options/contracts", "/v2/assets")
 
 
@@ -45,8 +43,9 @@ class BrokerError(Exception):
 
 class TransportError(BrokerError):
     """The broker could not be reached, or its answer was lost. The order state is unknown. `no_answer`: a read that
-    got none (a timeout, no connection, a 5xx or a 429), which the end-of-day run may ask once more; False for an
-    answer that came and cannot be used, and for a read that was never sent."""
+    got none (any fault of the transport, such as a timeout, no connection or a dropped one, or a proxy's refusal; a
+    5xx; a 429), which the end-of-day run may ask once more; False for an answer that came and cannot be used, and
+    for a read that was never sent."""
 
     code = "BROKER_TRANSPORT"
 

@@ -36,7 +36,6 @@ from quantdesk_core.errors import FailClosedError
 from quantdesk_execution.broker.base import (
     CALL_CONNECT_S,
     CALL_READ_S,
-    ONE_RUN_READ_S,
     RELAY_PATHS,
     AccountUnverified,
     BrokerError,
@@ -62,9 +61,6 @@ from quantdesk_execution.types import (
 )
 
 TIMEOUT: Final = httpx.Timeout(CALL_READ_S, connect=CALL_CONNECT_S)
-ONE_RUN_TIMEOUT: Final = httpx.Timeout(ONE_RUN_READ_S, connect=CALL_CONNECT_S)
-# the reads the end-of-day run asks twice: the account, the positions, the open orders and the fills
-ONE_RUN_TWICE: Final = frozenset({"/v2/account", "/v2/positions", "/v2/orders", "/v2/account/activities/FILL"})
 # P-CAL: the calendar is fetched from the poll, under the gateway lock. Its answer is small and is only ever a
 # refresh or a retry, so it gets 3 s in all (1 to connect, 2 to answer) and never holds a submit or a flatten longer.
 CALENDAR_TIMEOUT: Final = httpx.Timeout(2.0, connect=1.0)
@@ -265,8 +261,8 @@ class AlpacaBroker:
     @contextmanager
     def one_run(self) -> Iterator[None]:
         """Inside, the reads are those of the end-of-day run, which asks each thing at most twice and does its own
-        waiting: neither the back-off nor a 429's cool-down of an earlier read refuses one unsent, and those it asks
-        twice (ONE_RUN_TWICE) have ONE_RUN_TIMEOUT. They are counted by the budget as ever. The serving gateway never asks this way."""
+        waiting: neither the back-off nor a 429's cool-down of an earlier read refuses one unsent. They have the
+        usual time to answer and are counted by the budget as ever. The serving gateway never asks this way."""
         self._one_run = True
         try:
             yield
@@ -294,7 +290,6 @@ class AlpacaBroker:
         now = self._mono()
         if self._one_run:
             pool = "priority"  # no cool-down holds it
-            timeout = ONE_RUN_TIMEOUT if path in ONE_RUN_TWICE else timeout
         elif now < self._next_try.get(ep, 0.0):
             raise TransportError("BACKING_OFF")
         try:
@@ -305,7 +300,7 @@ class AlpacaBroker:
             r = self._c.get(path, params=dict(params or {}), timeout=timeout)
         except httpx.HTTPError as e:
             self._failed(ep)
-            none_came = isinstance(e, httpx.TimeoutException | httpx.NetworkError)
+            none_came = isinstance(e, httpx.TransportError)
             raise TransportError(e.__class__.__name__, no_answer=none_came) from e
         if r.is_redirect:
             raise TransportError("REDIRECT_REFUSED")

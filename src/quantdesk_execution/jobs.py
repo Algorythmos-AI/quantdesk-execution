@@ -257,13 +257,15 @@ def pager_check(
 
 # a read of the end-of-day run that got no answer is asked once more, this much later
 EOD_AGAIN_S: Final = 2.0
-# and not when the run is older than this: a second try begun by then, and one more read, are over within the minute
-EOD_AGAIN_BY_S: Final = 43.5
+# and not when the run is older than this: from a second try begun by then on, at most five calls are left (the
+# positions again, the fills, the account, the cash flows and the option events), and the run is under 3 minutes
+EOD_AGAIN_BY_S: Final = 110.0
 
 
 class _Asks:
     """How the end-of-day run reads the broker: once, and once more when no answer came (`TransportError.no_answer`:
-    a timeout, no connection, a 5xx, a 429). Never after a refusal, nor for an answer that cannot be used."""
+    a timeout, no connection or a dropped one, a proxy's refusal, a 5xx, a 429). Never after a refusal, nor for an
+    answer that cannot be used."""
 
     def __init__(self, gw: Gateway) -> None:
         self.sleep, self.monotonic = gw.oms.sleep, gw.monotonic
@@ -284,16 +286,17 @@ def eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path) -> int:
 
     EODF: fills that agree are not enough. From the session's close on, a position the broker still holds, or a trade
     of ours still open (`eod.open_trades`), is EOD_NOT_FLAT: paged, the next arming blocked and the exit code as for a
-    mismatch. Only the account and the positions are read before its block and its page, and the open orders too when
-    all that is left is an entry given up as absent (it is over only when they were read and do not hold it). No read
-    or write that fails after them takes the outcome away. When several things are true each is paged, and the first
-    of these is the outcome: a mismatch, not flat, the fills or the account not read or another account's
-    (EOD_RECONCILE_BROKER_UNREADABLE), the positions not read (EOD_POSITIONS_UNREADABLE). The last two are failed
-    runs: never OK, and no block. Before the close something still open is not judged: no page and no block for it,
+    mismatch. So is an open order at the broker whose client id is in our journal, whatever its leg or its trade says
+    (`eod.open_of_ours`). Only the account and the positions are read before the block and the page, and the open
+    orders too when those show nothing open. An entry given up as absent is over only when they were read and do not
+    hold it, and the positions, read once more after them, still show nothing. No read or write that fails after
+    these takes the outcome away. When several things are true each is paged, and the first of these is the outcome: a
+    mismatch, not flat, the fills or the account not read or another account's (EOD_RECONCILE_BROKER_UNREADABLE), the
+    positions not read (EOD_POSITIONS_UNREADABLE). The last two are failed runs: never OK, and no block. Before the close something still open is not judged: no page and no block for it,
     and not OK either (refused, EOD_RECONCILE_FAILED). The day and the hour are those of the run's start.
 
     The account, the positions, the open orders and the fills are each asked once more, 2 s later, when no answer
-    came (`_Asks`); with every one failing twice the run is still under a minute.
+    came (`_Asks`); the slowest run is under 3 minutes (docs/reconcile.md section 2).
 
     A block that cannot be written is paged (EOD_BLOCK_UNWRITTEN) after its own page. A part of the day's
     record that fails on a night with an outcome above is paged (EOD_RECONCILE_FAILED); on a flat one it is raised.

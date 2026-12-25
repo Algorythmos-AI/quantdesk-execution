@@ -12545,6 +12545,7 @@ BREAKS += [
 EF = "unit/test_eod_not_flat.py"
 STILL_OPEN = "bool(eod.open_trades(trades, outbox, symbols, set(), started))"
 NOT_FLAT_IS = f"    something_open = bool(held) or {STILL_OPEN}"
+NO_ANSWER_CAME = "isinstance(e, httpx.TransportError)"
 NOT_FLAT_LAST = ("    if not something_open:  # then", "    if False:  # then")  # the second look at the same trades
 NOT_FLAT_WRITE = (
     "    _block_and_page(gw, out, eod.NOT_FLAT, lambda: eod.write_not_flat_block(data_dir, started.date()))\n"
@@ -12560,6 +12561,10 @@ EOD_JUDGED = "    if _before_close(gw, started):\n        return False\n"
 EOD_TRADES = "    trades, outbox = list(gw.oms.trades.values()), gw.oms.s.ob\n"
 REFUSALS = "(400, 401, 403, 422)"
 WORKING = "    if working is None or t.entry_cid in working:\n        return False\n"
+# an open order of ours is not flat on its own: taken out where a row is about its trade
+NO_OURS = ("    return working_ids(open_orders) & outbox.legs.keys()\n", "    return set()\n")
+# nor the second look at the positions
+NO_SECOND_LOOK = ("        if not something_open and any(t.active for t in trades):", "        if False:")
 EOD_FILLS_READ = "    with contextlib.suppress(Exception):\n        broker.fills(day)\n"
 POSITIONS_EXCEPT = (
     '    except Exception:  # noqa: BLE001 — not known to be flat: never "none held"; the run fails for it'
@@ -12920,6 +12925,7 @@ BREAKS += [
         "everything_else_about_an_open_trade_stays_strict[_positions_not_read_whole]",
         "an absent entry is let go though a row of the positions was malformed",
         ("in held} if read and broker.account_verified else", "in held} if broker.account_verified else"),
+        NO_SECOND_LOOK,
     ),
     Break(
         "EODF",
@@ -12944,6 +12950,7 @@ BREAKS += [
                 "list(gw.oms.trades.values())", "[t for t in gw.oms.trades.values() if t.date == day.isoformat()]"
             ),
         ),
+        ("something_open = bool(ours) or ", "something_open = "),
     ),
     ef(
         "a_trade_still_active_counts_whichever_engine_it_is_of[execution]",
@@ -13196,6 +13203,7 @@ BREAKS += [
         "a_refused_entry_that_is_working_after_all_is_not_flat[403]",
         "the open orders are not asked whether the entry is among them",
         (WORKING, ""),
+        NO_OURS,
         file="reconcile/eod.py",
     ),
     ef(
@@ -13208,6 +13216,7 @@ BREAKS += [
                 "if leg.broker_refused and (working is None or t.entry_cid in working)",
             ),
         ),
+        NO_OURS,
         file="reconcile/eod.py",
     ),
     ef(
@@ -13325,12 +13334,22 @@ BREAKS += [
             (
                 "no-connection",
                 "no connection is not asked again",
-                ("httpx.TimeoutException | httpx.NetworkError", "httpx.TimeoutException"),
+                (NO_ANSWER_CAME, "isinstance(e, httpx.TimeoutException)"),
             ),
             (
                 "read-timeout",
                 "a timeout is not asked again",
-                ("httpx.TimeoutException | httpx.NetworkError", "httpx.NetworkError"),
+                (NO_ANSWER_CAME, "isinstance(e, httpx.NetworkError)"),
+            ),
+            (
+                "proxy",
+                "a proxy's refusal is not asked again",
+                (NO_ANSWER_CAME, "not isinstance(e, httpx.ProxyError)"),
+            ),
+            (
+                "disconnected",
+                "a dropped connection is not asked again",
+                (NO_ANSWER_CAME, "not isinstance(e, httpx.RemoteProtocolError)"),
             ),
         )
     ),
@@ -13364,25 +13383,76 @@ BREAKS += [
     ef(
         "no_read_is_asked_a_third_time_and_none_is_refused_for_another_s_fault[429-for-a-minute]",
         "a 429's cool-down refuses every later read unsent",
-        ('            pool = "priority"  # no cool-down holds it\n', ""),
+        ('            pool = "priority"  # no cool-down holds it\n', "            pass\n"),
         file="broker/alpaca.py",
     ),
     ef(
-        "the_run_is_under_a_minute_with_every_read_hanging_twice",
+        "no_second_try_begins_so_late_that_the_run_could_pass_three_minutes",
         "a second try is made however old the run is",
         (" or self.monotonic() - self.began + EOD_AGAIN_S > EOD_AGAIN_BY_S", ""),
     ),
     ef(
-        "every_read_that_times_out_twice_is_asked_twice_and_in_time",
-        "a read of the run waits as long as the gateway's do",
-        ("ONE_RUN_TIMEOUT if path in ONE_RUN_TWICE else timeout", "timeout"),
+        "a_flat_night_whose_answers_are_slow_is_ok[all-6.0]",
+        "a read of the run has less time to answer than the gateway's do",
+        (
+            '            pool = "priority"  # no cool-down holds it\n',
+            '            pool, timeout = "priority", httpx.Timeout(5.0)\n',
+        ),
         file="broker/alpaca.py",
     ),
     ef(
-        "only_the_reads_that_are_asked_twice_have_less_time_to_answer",
-        "every read of the run has the short limit, those with one try too",
-        ("ONE_RUN_TIMEOUT if path in ONE_RUN_TWICE else timeout", "ONE_RUN_TIMEOUT"),
-        file="broker/alpaca.py",
+        "the_slowest_run_is_under_three_minutes",
+        "no second try once the run is a minute old",
+        ("EOD_AGAIN_BY_S: Final = 110.0", "EOD_AGAIN_BY_S: Final = 43.5"),
+    ),
+    # an open order of ours, whatever we hold of it
+    ef(
+        "an_entry_refused_as_a_duplicate_and_working_is_not_flat",
+        "an open order of ours counts only through its trade",
+        ("something_open = bool(ours) or ", "something_open = "),
+    ),
+    ef(
+        "a_working_order_of_the_journal_s_is_not_flat_with_its_trade_file_gone[refused]",
+        "an open order of ours counts only while its trade is there",
+        (
+            "        ours = eod.open_of_ours(outbox, orders or [])\n",
+            "        ours = eod.open_of_ours(outbox, orders or []) & {t.entry_cid for t in trades}\n",
+        ),
+    ),
+    ef(
+        "any_open_order_the_journal_knows_is_not_flat[ours-and-a-bad-row]",
+        "a bad row beside it hides an open order of ours",
+        ("eod.open_of_ours(outbox, orders or [])", "eod.open_of_ours(outbox, orders or []) if working else set()"),
+    ),
+    ef(
+        "an_open_order_that_is_over_or_not_of_the_journal_s_changes_nothing",
+        "any open order at all is not flat",
+        ("    return working_ids(open_orders) & outbox.legs.keys()\n", "    return working_ids(open_orders)\n"),
+        file="reconcile/eod.py",
+    ),
+    # filled between the two reads
+    ef(
+        "an_absent_entry_filled_between_the_two_reads_is_not_flat[refused]",
+        "an absent entry is let go without a second look at the positions",
+        NO_SECOND_LOOK,
+    ),
+    ef(
+        "an_absent_entry_is_open_when_the_second_look_at_the_positions_cannot_be_read[_bad_row]",
+        "a second look that was not whole lets the entry go",
+        ("symbols = {p.symbol for p in held} if read_again else None", "symbols = {p.symbol for p in held}"),
+    ),
+    ef(
+        "whatever_the_second_look_shows_held_is_not_flat",
+        "the second look counts only the entry's own contract",
+        (
+            "            something_open = bool(held) or bool(eod.open_trades(trades, outbox, symbols, working, started))\n",
+            "            something_open = bool(eod.open_trades(trades, outbox, symbols, working, started))\n",
+        ),
+    ),
+    ef(
+        "the_positions_are_read_twice_only_to_let_an_absent_entry_go[flat-1]",
+        "the positions are read twice on every flat night",
+        ("if not something_open and any(t.active for t in trades):", "if not something_open:"),
     ),
     ef(
         "the_serving_gateway_s_reads_keep_their_back_off_and_their_limits",
