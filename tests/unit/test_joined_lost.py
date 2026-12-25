@@ -2,16 +2,21 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from doubles.night import NightRig, option_trade, run
 from doubles.rig import OCC, Rig
-from quantdesk_execution.broker.base import TransportError
+from quantdesk_execution.broker.base import BrokerRejected, TransportError
 from quantdesk_execution.oms.sender import SELL_CALLS
 from quantdesk_execution.oms.turns import LookupTurns
-from unit.test_database_lost import Store
+from quantdesk_execution.types import AssetClass, BrokerOrder, OrderRequest
+from unit.test_database_lost import Sim, Store
+from unit.test_exit_saves_unwritten import SYM, polls
+from unit.test_orders_shown_late import _hidden_stop, _loses_cancels, _shown
 from unit.test_two_stops import resting, two_stops
 
 
@@ -105,3 +110,85 @@ def test_joined_a_trade_s_own_stop_does_not_end_the_hold_for_an_order_nobody_kno
     (t,) = r.oms.trades.values()
     assert (t.trade_id in r.oms.unread) is (stop == "rests")
     assert len(r.b.resting_stops(OCC)) == 1
+
+
+# ---- a sell the broker shows late, beside two stops ------------------------------------------------------------------------------
+def test_joined_a_sell_shown_late_beside_two_stops_is_left_beside_neither(tmp_path: Path) -> None:
+    """A partial sell and one smaller stop are left alone when they are for different lots. Here a second stop has the lots
+    the first one leaves: every stop of the trade is counted, not its own alone."""
+    r, t, _, _, _ = two_stops(tmp_path)
+    r.b.pos[OCC][0] += 3  # other free lots of the contract: the broker takes the sell beside both stops
+    cid = r.oms._cid(t, "exit")
+    r.b.place(OrderRequest(cid, OCC, "sell", 1, "limit", "day", AssetClass.OPTION, limit_price=Decimal("9.00")))
+    settle, after = r.oms.adopt_shown, []
+
+    def settles(open_orders: list[BrokerOrder]) -> None:
+        settle(open_orders)
+        after.append(sorted((x.type, x.qty - x.filled) for x in r.b.working(OCC)))
+
+    r.oms.adopt_shown = settles  # type: ignore[method-assign]
+    run_plain(r, 2)
+    assert cid in t.exit_cids and t.held == 3
+    assert after == [[("stop", 1), ("stop", 2)]]
+
+
+def test_joined_a_sell_shown_late_that_closes_the_trade_leaves_neither_of_two_stops(tmp_path: Path) -> None:
+    r, t, _, _, _ = two_stops(tmp_path)
+    r.b.pos[OCC][0] += 3
+    cid = r.oms._cid(t, "exit")
+    r.b.place(OrderRequest(cid, OCC, "sell", 3, "limit", "day", AssetClass.OPTION, limit_price=Decimal("1.90")))
+    cancel = r.b.cancel
+
+    def filled_first(broker_order_id: str, *, protective: bool = True) -> None:
+        o = r.b.orders[broker_order_id]
+        if o.cid == cid and not o.filled:
+            r.b.fill(o.id, "1.90")
+        cancel(broker_order_id, protective=protective)
+
+    r.b.cancel = filled_first  # type: ignore[method-assign]
+    run_plain(r, 30)
+    assert not t.active and r.b.working(OCC) == [] and r.b.held_qty(OCC) == 3
+
+
+def test_joined_a_stop_shown_late_is_asked_to_end_again_when_the_trade_has_closed_meanwhile(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """While the trade is open a stop too many is ended with its own second stops (`_part_stops`). A closed trade has no
+    such look, and other lots of the symbol would be sold by what rests on: the ask that never landed is made again."""
+    r, t, old, new = _hidden_stop(tmp_path, monkeypatch)
+    lost = _loses_cancels(r, old)
+    _shown(old)
+    polls(r, 2)
+    r.b.fill(new.id, "19.50")
+    polls(r, 3)
+    assert not t.active and old.status == "new"
+    lost.clear()
+    polls(r, 100)  # past the time after which a cancel counts as lost
+    assert old.status == "canceled" and r.b.working(SYM) == []
+
+
+def test_joined_stops_refused_in_an_outage_give_no_try_back_when_a_sell_is_shown_late(tmp_path: Path) -> None:
+    """From the outage's cut-off on a refused stop uses up no try (`Outage.keeps_trying`), so there is none to give back
+    for it: the tries the trade had used up before stay used up."""
+    s = Sim(tmp_path)
+    s.t.rerests = 2
+    s.lose()
+    real = s.r.b.place
+    refused: list[float] = []
+
+    def place(req: Any) -> Any:
+        if req.type == "stop" and s.age >= 70 and len(refused) < 3:
+            refused.append(s.age)
+            raise BrokerRejected(403, "insufficient qty")
+        return real(req)
+
+    s.r.b.place = place  # type: ignore[method-assign]
+    s.run(95)
+    s.store.down = False
+    s.run_for(10)
+    assert len(refused) == 3 and s.stop_rests() and s.t.rerests == 2
+    s.r.b.pos[OCC][0] += 1  # another free lot of the contract
+    cid = s.r.oms._cid(s.t, "exit")
+    real(OrderRequest(cid, OCC, "sell", 1, "limit", "day", AssetClass.OPTION, limit_price=Decimal("9.00")))
+    s.run_for(4)
+    assert cid in s.t.exit_cids and s.t.rerests == 2

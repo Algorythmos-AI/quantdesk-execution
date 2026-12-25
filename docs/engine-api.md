@@ -99,7 +99,9 @@ cancel, the fresh read, the sell and a re-rest are held in the protective budget
 out only once the cancel is confirmed.
 
 **After a restart**, no exit, flatten or stop is sent for a trade that was open until the broker's own order list has been
-read once (`ORDER_LIST_UNREADABLE` is paged while it cannot be). An `exit` or `flatten` asked meanwhile is answered 202
+read once (`ORDER_LIST_UNREADABLE` is paged while it cannot be; the hold ends without it only on the evidence named
+under FX-4 in docs/state-machine.md), nor for a stock trade until the broker has said what the entry's own stop filled
+(FX-1). An `exit` or `flatten` asked meanwhile is answered 202
 with `"flat": false` and nothing is sent; a `protect` is `STOP_MOVE_DEFERRED` (docs/state-machine.md, FF-1).
 
 **Repeated sell refusals.** When the broker refuses a trade's sell three times, that trade's sells stop (`SELL_BLOCKED`

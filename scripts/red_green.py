@@ -1116,7 +1116,7 @@ BREAKS += [
         "oms/manager.py",
         "a late OTO leg orphaned",
         (
-            "        if leg.state is S.FILLED and not t.option and not t.stop_broker_id and not self._stop_tied(t):",
+            "        if leg.state is S.FILLED and not t.option and not t.stop_broker_id:",
             "        if False:",
         ),
     ),
@@ -1624,7 +1624,14 @@ BREAKS += [
         "unit/test_rereview.py::test_g_e16_a_late_leg_is_adopted_only_while_it_can_fill",
         "oms/manager.py",
         "dead legs adopted",
-        ("            if sl is not None and statuses.can_fill(sl.status):", "            if sl is not None:"),
+        (
+            "            if sl is not None and statuses.can_fill(sl.status) and self._own_stop(t, sl):",
+            "            if sl is not None and self._own_stop(t, sl):",
+        ),
+        (
+            "        if self._stop_tied(t) or (not statuses.can_fill(sl.status) and (t.protect_cids or t.exit_cids)):\n",
+            "        if self._stop_tied(t):\n",
+        ),
     ),
     b(
         "G-E18",
@@ -5971,8 +5978,8 @@ BREAKS += [
         "oms/manager.py",
         '`self.note(t, "STOP_REFUSED_BY_BROKER", leg.reason)` -> `self.note(t, "XXSTOP_REFUSED_BY_BROKERXX", leg.rea...`',
         (
-            '            t.rerests += 0 if keep else 1\n            self.note(t, "STOP_REFUSED_BY_BROKER", leg.reason)\n',
-            '            t.rerests += 0 if keep else 1\n            self.note(t, "XXSTOP_REFUSED_BY_BROKERXX", leg.reason)\n',
+            '            self.note(t, "STOP_REFUSED_BY_BROKER", leg.reason)\n            if not keep and',
+            '            self.note(t, "XXSTOP_REFUSED_BY_BROKERXX", leg.reason)\n            if not keep and',
         ),
     ),
     b(
@@ -16241,10 +16248,14 @@ BREAKS += [
         "FF-1",
         f"{GB}::test_ff1_a_stop_that_went_back_while_the_disk_was_full_is_the_trade_s_one_stop",
         "oms/manager.py",
-        "the broker's order list is never read at a start",
+        "neither the broker's order list nor its open orders are looked at",
         (
             "        if not self._list_due and not opened:\n            return True\n",
             "        return True\n",
+        ),
+        (
+            '        lost = [x for x in lost if x[1] != "entry"]\n',
+            "        lost = []\n",
         ),
     ),
     b(
@@ -16315,10 +16326,14 @@ BREAKS += [
         "FF-1",
         f"{GB}::test_ff1_a_stop_sent_on_an_earlier_day_is_found_too",
         "oms/manager.py",
-        "only today's orders are read",
+        "only today's orders are read, and the open orders are not looked at",
         (
             "            day = min(dt.date.fromisoformat(t.date) for t in mine.values())\n",
             "            day = self.now().astimezone(ET).date()\n",
+        ),
+        (
+            '        lost = [x for x in lost if x[1] != "entry"]\n',
+            "        lost = []\n",
         ),
     ),
     b(
@@ -16824,6 +16839,523 @@ BREAKS += [
         (
             "        if raw is None or not any(t.held > 0 for t in self.oms.active()):\n",
             "        if raw is None or not any(p.qty != 0 for p in self.positions.values()):\n",
+        ),
+    ),
+]
+
+
+# the third round: what the entry's own stop did over a restart (FX-1, FX-2), an order the broker shows only later
+# (FX-3), and a list that cannot be read (FX-4)
+OS = "unit/test_own_stop_after_restart.py"
+SH = "unit/test_orders_shown_late.py"
+
+BREAKS += [
+    b(
+        "FX-1",
+        f"{OS}::test_fx1_lots_the_entry_s_own_stop_sold_are_not_sold_again_after_a_restart",
+        "oms/manager.py",
+        "what the entry's own stop filled is never asked for after a start",
+        (
+            "        self._no_own_stop = {t.trade_id for t in self.active() if not t.option and t.entry_cid}\n",
+            "        self._no_own_stop = set()\n",
+        ),
+    ),
+    b(
+        "FX-1",
+        f"{OS}::test_fx1_an_exit_asked_before_the_first_poll_sells_what_is_left",
+        "oms/manager.py",
+        "what the entry's own stop filled is never asked for after a start",
+        (
+            "        self._no_own_stop = {t.trade_id for t in self.active() if not t.option and t.entry_cid}\n",
+            "        self._no_own_stop = set()\n",
+        ),
+    ),
+    b(
+        "FX-1",
+        f"{OS}::test_fx1_while_the_broker_does_not_answer_for_it_the_trade_is_held_and_its_stop_stays",
+        "oms/manager.py",
+        "a trade whose entry's own stop is not answered for is not held",
+        (
+            "        return self._no_list | self._no_own_stop\n",
+            "        return self._no_list\n",
+        ),
+    ),
+    b(
+        "FX-1",
+        f"{OS}::test_fx1_it_is_booked_by_value_and_once",
+        "oms/manager.py",
+        "what the entry's own stop filled is never asked for after a start",
+        (
+            "        self._no_own_stop = {t.trade_id for t in self.active() if not t.option and t.entry_cid}\n",
+            "        self._no_own_stop = set()\n",
+        ),
+    ),
+    b(
+        "FX-1",
+        f"{OS}::test_fx1_a_healthy_restart_asks_for_it_only_when_a_later_stop_took_its_place",
+        "oms/manager.py",
+        "the entry is read also while its own stop is followed",
+        (
+            "        followed = t.stop_is_leg and t.stop_broker_id and not t.stop_cid\n",
+            "        followed = False\n",
+        ),
+    ),
+    b(
+        "FX-1",
+        f"{OS}::test_fx1_a_healthy_restart_around_a_partial_fill_pages_no_missing_stop",
+        "oms/manager.py",
+        "the entry's own stop is made the trade's stop after it ended",
+        (
+            "            if statuses.can_fill(sl.status) and not self._own_stop(t, sl):\n",
+            "            if not self._own_stop(t, sl) and statuses.can_fill(sl.status):\n",
+        ),
+    ),
+    b(
+        "FX-1",
+        f"{OS}::test_fx1_a_healthy_restart_books_the_fills_of_the_stop_it_follows_as_before",
+        "oms/manager.py",
+        "the fills of the stop that is followed are noted as found",
+        (
+            "        if self._book_sell(t, sl) and not followed:\n",
+            "        if self._book_sell(t, sl):\n",
+        ),
+    ),
+    b(
+        "FX-1",
+        f"{OS}::test_fx1_an_option_trade_has_no_such_stop_and_nothing_is_asked",
+        "oms/manager.py",
+        "an option trade is asked for a stop its entry never had",
+        (
+            "        self._no_own_stop = {t.trade_id for t in self.active() if not t.option and t.entry_cid}\n",
+            "        self._no_own_stop = {t.trade_id for t in self.active() if t.entry_cid}\n",
+        ),
+    ),
+    b(
+        "FX-1",
+        f"{OS}::test_fx_a_process_that_ends_at_any_step_sells_no_lot_twice_and_leaves_none_behind",
+        "oms/manager.py",
+        "what the entry's own stop filled is never asked for after a start",
+        (
+            "        self._no_own_stop = {t.trade_id for t in self.active() if not t.option and t.entry_cid}\n",
+            "        self._no_own_stop = set()\n",
+        ),
+    ),
+    b(
+        "FX-2",
+        f"{OS}::test_fx_a_process_that_ends_at_any_step_sells_no_lot_twice_and_leaves_none_behind",
+        "oms/manager.py",
+        "the entry's own stop is put over a later one",
+        (
+            "        if self._stop_tied(t) or (not statuses.can_fill(sl.status) and (t.protect_cids or t.exit_cids)):\n",
+            "        if False:\n",
+        ),
+    ),
+    b(
+        "FX-2",
+        f"{OS}::test_fx2_a_raised_stop_stays_the_trade_s_when_the_file_is_still_at_entering",
+        "oms/manager.py",
+        "the entry's own stop is put over a later one",
+        (
+            "        if self._stop_tied(t) or (not statuses.can_fill(sl.status) and (t.protect_cids or t.exit_cids)):\n",
+            "        if False:\n",
+        ),
+    ),
+    b(
+        "FX-2",
+        f"{OS}::test_fx2_the_entry_s_own_stop_is_the_trade_s_when_nothing_took_its_place",
+        "oms/manager.py",
+        "the entry's own stop is never the trade's",
+        (
+            "        if self._stop_tied(t) or (not statuses.can_fill(sl.status) and (t.protect_cids or t.exit_cids)):\n",
+            "        if True:\n",
+        ),
+    ),
+    b(
+        "FX-2",
+        f"{OS}::test_fx2_the_entry_s_own_stop_that_ended_is_not_taken_after_a_sell_and_the_lots_get_a_new_one",
+        "oms/manager.py",
+        "the entry's own stop is taken after a sell also when it has ended",
+        (
+            "        if self._stop_tied(t) or (not statuses.can_fill(sl.status) and (t.protect_cids or t.exit_cids)):\n",
+            "        if self._stop_tied(t):\n",
+        ),
+    ),
+    b(
+        "FX-2",
+        f"{OS}::test_fx2_a_part_filled_entry_keeps_the_stop_that_rests_for_it",
+        "oms/manager.py",
+        "a partial entry forgets the stop that rests for it",
+        (
+            '        if not self._stop_tied(t):  # FX-2: after a restart one can rest already, for these lots\n            t.stop_broker_id, t.stop_is_leg = "", False\n',
+            '        t.stop_cid, t.stop_broker_id, t.stop_is_leg = "", "", False\n',
+        ),
+        (
+            "x.live and (x.reopened or x.cid in self._shown_late)",  # it would take the forgotten stop back
+            "x.live and x.reopened",
+        ),
+    ),
+    b(
+        "FX-3",
+        f"{SH}::test_fx3_a_sell_the_open_orders_show_later_is_the_trade_s_and_no_lot_is_sold_twice",
+        "gateway.py",
+        "an order the open orders show later is left to nobody",
+        (
+            "                    self.oms.adopt_shown(self.open_orders)\n",
+            "                    pass\n",
+        ),
+    ),
+    b(
+        "FX-3",
+        f"{SH}::test_fx3_with_no_other_lots_the_sell_shown_later_is_followed_and_the_stop_goes_back",
+        "gateway.py",
+        "an order the open orders show later is left to nobody",
+        (
+            "                    self.oms.adopt_shown(self.open_orders)\n",
+            "                    pass\n",
+        ),
+    ),
+    b(
+        "FX-3",
+        f"{SH}::test_fx3_a_sell_that_fills_while_its_cancel_is_out_takes_the_stop_with_it",
+        "oms/manager.py",
+        "the stop beside a sell that closed the trade stays",
+        (
+            "        if stops and not t.active:\n",
+            "        if False:\n",
+        ),
+    ),
+    b(
+        "FX-3",
+        f"{SH}::test_fx3_a_sell_whose_id_the_next_exit_was_refused_for_is_found_all_the_same",
+        "oms/manager.py",
+        "an id the broker refused as taken counts as known",
+        (
+            'if x.kind == "entry" or x.state is not S.REFUSED}',
+            "}",
+        ),
+    ),
+    b(
+        "FX-3",
+        f"{SH}::test_fx3_an_older_stop_shown_later_never_takes_the_place_of_the_one_that_rests",
+        "oms/manager.py",
+        "an older stop given back is put over the one that rests",
+        (
+            " and not self._stays(t, leg):\n",
+            ":\n",
+        ),
+    ),
+    b(
+        "FX-3",
+        f"{SH}::test_fx3_an_order_of_this_process_whose_answer_is_still_out_is_never_adopted",
+        "oms/manager.py",
+        "an order whose answer is still out is adopted",
+        (
+            '        return {x.cid for x in self.s.ob.legs.values() if x.kind == "entry" or x.state is not S.REFUSED}\n',
+            "        return {x.cid for x in self.s.ob.legs.values() if x.broker_id}\n",
+        ),
+    ),
+    b(
+        "FX-3",
+        f"{SH}::test_fx3_a_send_that_timed_out_is_settled_by_its_own_leg_and_not_adopted",
+        "oms/manager.py",
+        "an order the outbox has is given back over its own leg",
+        (
+            "        lost = lost_orders(open_orders, {i: t.symbol for i, t in mine.items()}, self._known())\n",
+            "        lost = lost_orders(open_orders, {i: t.symbol for i, t in mine.items()}, set())\n",
+        ),
+        (
+            "        self.s.ob.adopt(kind, t.trade_id, t.engine, request_of(o, t.asset_class), o)\n",
+            "        self.s.ob.legs.pop(o.client_order_id, None)\n        self.s.ob.adopt(kind, t.trade_id, t.engine, request_of(o, t.asset_class), o)\n",
+        ),
+    ),
+    b(
+        "FX-3",
+        f"{SH}::test_fx3_an_order_shown_while_another_process_has_the_lease_is_not_taken",
+        "oms/manager.py",
+        "an order is taken without the lease",
+        (
+            "        if lost and self._may_send():\n",
+            "        if lost:\n",
+        ),
+    ),
+    b(
+        "FX-3",
+        f"{SH}::test_fx3_an_order_shown_that_is_not_the_trade_s_by_id_contract_and_side_is_not_adopted[contract]",
+        "outbox/adopt.py",
+        "an order of another contract is the trade's",
+        (
+            "contracts.get(trade_id) == o.symbol and",
+            "trade_id in contracts and",
+        ),
+    ),
+    b(
+        "FX-3",
+        f"{SH}::test_fx3_an_order_shown_that_is_not_the_trade_s_by_id_contract_and_side_is_not_adopted[side]",
+        "outbox/adopt.py",
+        "an order of another side is the trade's",
+        (
+            'and o.side == ("buy" if kind == "entry" else "sell")',
+            "",
+        ),
+    ),
+    b(
+        "FX-3",
+        f"{SH}::test_fx3_an_order_that_cannot_be_given_back_does_not_stop_the_poll",
+        "gateway.py",
+        "an order that cannot be given back stops the poll",
+        (
+            "                except Exception as e:  # noqa: BLE001 — an order that cannot be given back never stops the poll\n",
+            "                except LeaseError as e:\n",
+        ),
+    ),
+    b(
+        "FX-4",
+        f"{SH}::test_fx4_the_stop_rests_again_once_the_window_has_passed_and_two_views_show_the_lots_free",
+        "oms/manager.py",
+        "an unread list holds a trade for good",
+        (
+            "        if not (legs or unlisted) or t.held <= 0:\n",
+            "        if not legs or t.held <= 0:\n",
+        ),
+    ),
+    b(
+        "FX-4",
+        f"{SH}::test_fx4_an_option_s_lots_are_not_left_without_a_stop_either",
+        "oms/manager.py",
+        "an unread list holds a trade for good",
+        (
+            "        if not (legs or unlisted) or t.held <= 0:\n",
+            "        if not legs or t.held <= 0:\n",
+        ),
+    ),
+    b(
+        "FX-4",
+        f"{SH}::test_fx4_the_stop_rests_again_once_the_window_has_passed_and_two_views_show_the_lots_free",
+        "oms/manager.py",
+        "an unread list ends its hold before the window has passed",
+        (
+            "            and self.now() - self._list_since >= WINDOW\n",
+            "",
+        ),
+    ),
+    b(
+        "FX-4",
+        f"{SH}::test_fx4_a_sell_the_views_show_by_the_lots_it_holds_keeps_the_trade_held_and_is_paged_once",
+        "oms/manager.py",
+        "lots a hidden sell holds count as free",
+        (
+            "            or p.qty_available < t.held - own  # a sell the open-orders list does not show would hold them\n",
+            "",
+        ),
+    ),
+    b(
+        "FX-4",
+        f"{SH}::test_fx4_a_sell_the_views_show_by_the_lots_it_holds_keeps_the_trade_held_and_is_paged_once",
+        "oms/manager.py",
+        "a bare trade held for the list is not paged",
+        (
+            "            if legs or not self._rests(t.stop_broker_id):\n",
+            "            if legs:\n",
+        ),
+    ),
+    b(
+        "FX-4",
+        f"{SH}::test_fx4_a_view_that_fails_between_two_that_agree_starts_the_count_again",
+        "oms/manager.py",
+        "one view that shows the lots free is enough",
+        (
+            "        if self._views_agree[t.trade_id] >= 2:\n",
+            "        if self._views_agree[t.trade_id] >= 1:\n",
+        ),
+    ),
+    b(
+        "FX-4",
+        f"{SH}::test_fx4_a_trade_whose_stop_rests_is_neither_released_nor_paged_as_bare",
+        "oms/manager.py",
+        "a trade whose stop rests is paged as bare",
+        (
+            "            if legs or not self._rests(t.stop_broker_id):\n",
+            "            if True:\n",
+        ),
+    ),
+    b(
+        "FX-4",
+        f"{SH}::test_fx4_the_list_is_still_asked_for_and_what_it_shows_later_is_booked",
+        "oms/manager.py",
+        "the list is not asked for any more once the hold ended",
+        (
+            "                self._no_list.discard(t.trade_id)\n",
+            "                self._no_list.discard(t.trade_id)\n                self._list_due.discard(t.trade_id)\n",
+        ),
+    ),
+    b(
+        "FX-4",
+        f"{SH}::test_fx4_the_views_never_stand_in_for_what_the_entry_s_own_stop_filled",
+        "oms/manager.py",
+        "a trade held for its entry's own stop is never paged as bare",
+        (
+            "            or (unlisted and t.trade_id in self._no_own_stop)\n",
+            "",
+        ),
+    ),
+    b(
+        "FX-1",
+        f"{OS}::test_fx1_an_answer_that_does_not_say_what_it_sold_ends_no_hold_and_takes_no_stop[still_working]",
+        "oms/manager.py",
+        "the entry's own stop is taken beside a later one that is tied",
+        (
+            "        if self._stop_tied(t) or (not statuses.can_fill(sl.status) and (t.protect_cids or t.exit_cids)):\n",
+            "        if not statuses.can_fill(sl.status) and (t.protect_cids or t.exit_cids):\n",
+        ),
+    ),
+    b(
+        "FX-1",
+        f"{OS}::test_fx1_an_answer_that_does_not_say_what_it_sold_ends_no_hold_and_takes_no_stop[no_price]",
+        "oms/manager.py",
+        "a fill without its price ends the hold",
+        (
+            "        if sl is None or (sl.filled_qty and sl.filled_avg_price is None):\n",
+            "        if sl is None:\n",
+        ),
+    ),
+    b(
+        "FX-1",
+        f"{OS}::test_fx1_no_order_shown_late_is_cancelled_while_the_trade_is_held",
+        "oms/manager.py",
+        "an order shown late is cancelled while its trade is held",
+        (
+            "        if t.trade_id in self.unread:\n            return  # nothing is cancelled for a trade that is held\n",
+            "",
+        ),
+    ),
+    b(
+        "FX-3",
+        "unit/test_joined_lost.py::test_joined_a_stop_shown_late_is_asked_to_end_again_when_the_trade_has_closed_meanwhile",
+        "oms/manager.py",
+        "the cancel of an order shown late is asked once",
+        (
+            " or self._cancel_overdue(leg.broker_id):\n",
+            ":\n",
+        ),
+    ),
+    b(
+        "FX-3",
+        f"{SH}::test_fx3_a_stop_shown_late_takes_over_when_the_one_beside_it_ends",
+        "oms/manager.py",
+        "a stop shown late is never the one that takes over",
+        (
+            " or x.cid in self._shown_late)",
+            ")",
+        ),
+    ),
+    b(
+        "FX-3",
+        f"{SH}::test_fx3_stops_refused_for_the_lots_of_a_sell_shown_later_use_up_no_try",
+        "oms/manager.py",
+        "stops refused for the lots of a sell shown later use up the tries",
+        (
+            "(n := self._stops_refused.pop(t.trade_id, 0)):",
+            "(n := 0):",
+        ),
+    ),
+    b(
+        "FX-3",
+        f"{SH}::test_fx3_an_order_shown_that_is_not_the_trade_s_by_id_contract_and_side_is_not_adopted[entry]",
+        "oms/manager.py",
+        "a buy the open orders show is given back",
+        (
+            '        lost = [x for x in lost if x[1] != "entry"]\n',
+            "",
+        ),
+    ),
+    b(
+        "FX-4",
+        f"{SH}::test_fx4_the_window_alone_is_not_enough_the_list_must_have_been_asked_for_three_times",
+        "oms/manager.py",
+        "the window alone ends the hold",
+        (
+            "            and self._asks_failed >= MIN_LOOKUPS\n",
+            "",
+        ),
+    ),
+    b(
+        "FX-3",
+        f"{SH}::test_fx3_stops_refused_for_another_reason_leave_protection_given_up",
+        "oms/manager.py",
+        "every refused stop is forgiven, whatever the reason",
+        (
+            '            if not keep and leg.reason == "BROKER_REJECTED_403":',
+            "            if not keep:",
+        ),
+    ),
+    b(
+        "FX-3",
+        f"{SH}::test_fx3_an_older_stop_shown_later_never_takes_the_place_of_the_one_that_rests",
+        "oms/manager.py",
+        "the cancel of an order shown late is not confirmed",
+        (
+            "            self.s.confirm_terminal(leg.broker_id, priority=True)\n        if t.active and leg.broker_id:\n",
+            "        if t.active and leg.broker_id:\n",
+        ),
+    ),
+    b(
+        "FX-3",
+        f"{SH}::test_fx3_an_older_stop_the_next_start_finds_never_rests_on_beside_the_trade_s_own",
+        "oms/manager.py",
+        "an older stop found at a start is left beside the trade's own",
+        (
+            '                if kind != "entry":  # a stop of the trade',
+            '                if kind != "entry" and trade_id not in self._no_list:  # a stop of the trade',
+        ),
+    ),
+    b(
+        "FX-3",
+        f"{SH}::test_fx3_a_sell_whose_id_the_next_exit_was_refused_for_is_found_all_the_same",
+        "oms/manager.py",
+        "an order given back under an id the trade lists as refused is not tied",
+        (
+            "                cids.remove(o.client_order_id)\n",
+            "                pass\n",
+        ),
+    ),
+    b(
+        "FX-3",
+        f"{SH}::test_fx3_a_sell_the_next_start_finds_beside_a_stop_never_sells_its_lots_too",
+        "oms/manager.py",
+        "the stop beside a sell found at a start is not looked at",
+        (
+            '                if kind != "entry":  # a stop of the trade',
+            '                if kind == "protect":  # a stop of the trade',
+        ),
+    ),
+    b(
+        "FX-3",
+        f"{SH}::test_fx3_a_partial_sell_and_the_stop_of_the_other_lots_are_both_left_alone",
+        "oms/manager.py",
+        "a sell given back is cancelled for a stop of other lots of the trade",
+        (
+            "            if both <= t.held + sum(",
+            "            if both < 0 and sum(",
+        ),
+    ),
+    b(
+        "FX-3",
+        f"{SH}::test_fx3_a_partial_sell_shown_when_the_stop_has_just_filled_does_not_work_on_beside_it",
+        "oms/manager.py",
+        "what is left of the two orders is held against lots not booked as sold yet",
+        (
+            "            both = sum(o.qty for o in stops) + leg.request.qty",
+            "            both = sum(o.remaining for o in stops) + leg.request.qty - leg.filled_qty",
+        ),
+    ),
+    b(
+        "FX-3",
+        f"{OS}::test_fx3_stops_found_for_a_trade_still_at_entering_never_close_it_before_its_entry_is_booked",
+        "oms/manager.py",
+        "orders given back are settled before the entry is booked",
+        (
+            '        if t.state in ("entering", "absent"):\n            return  # what it bought',
+            "        if False:\n            return  # what it bought",
         ),
     ),
 ]
@@ -21253,10 +21785,37 @@ BREAKS += [
     ),
     b(
         "JOIN",
-        f"{JD}::test_joined_only_a_job_tells_the_api_at_once[LATCH]",
+        f"{JD}::test_joined_the_end_of_day_job_leaves_the_gateway_s_reports_alone",
         "disarm_report.py",
         "a job beside the gateway takes over the file of what the gateway owes",
         ("        if self._keeps or not self.polls:\n", "        if self._keeps:\n"),
+    ),
+    b(
+        "JOIN",
+        "unit/test_joined_lost.py::test_joined_a_sell_shown_late_beside_two_stops_is_left_beside_neither",
+        "oms/manager.py",
+        "a second stop of the trade is not counted beside a sell shown late",
+        ("            both = sum(o.qty for o in stops) + leg", "            both = self.s._open[beside].qty + leg"),
+    ),
+    b(
+        "JOIN",
+        "unit/test_joined_lost.py::test_joined_a_sell_shown_late_that_closes_the_trade_leaves_neither_of_two_stops",
+        "oms/manager.py",
+        "a sell shown late that closed the trade ends the trade's own stop only",
+        (
+            "        if stops and not t.active:\n            for o in stops:\n",
+            "        if stops and not t.active:\n            for o in stops[:1]:\n",
+        ),
+    ),
+    b(
+        "JOIN",
+        "unit/test_joined_lost.py::test_joined_stops_refused_in_an_outage_give_no_try_back_when_a_sell_is_shown_late",
+        "oms/manager.py",
+        "a stop refused after the outage's cut-off is counted for a sell shown late",
+        (
+            '            if not keep and leg.reason == "BROKER_REJECTED_403":',
+            '            if leg.reason == "BROKER_REJECTED_403":',
+        ),
     ),
 ]
 

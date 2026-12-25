@@ -340,7 +340,8 @@ whether it is fit:
   view at most 30 s old, `SNAPSHOT_MAX_AGE_S`, not the 10 s entry limit), `RECONCILE_MISMATCH` (a confirmed position
   finding: placed right after the view because it is only known from a fresh view, and before everything else because
   a position nobody accounts for matters at every hour), `BROKER_CLOCK_STALE` (a good broker clock read at most 90 s
-  ago, `_clock_fresh` as entries use it: an answer too late to prove the skew is inside the bound is not one, FF-4), `CALENDAR_NOT_COVERED`, `TRADE_STREAM_DOWN` (up, or down
+  ago, `_clock_fresh` as entries use it: an answer too late to prove the skew is inside the bound is not one, FF-4; the limit of that is under
+  "A clock difference late answers hide" below), `CALENDAR_NOT_COVERED`, `TRADE_STREAM_DOWN` (up, or down
   for under 300 s, `STREAM_DOWN_PAGE_S`; a down time that reads as ahead of the clock is not fit),
   `UNPROTECTED_LATCH` (the latch, or its file unreadable), `POSITION_UNPROTECTED` (every held position
   `protected_at_broker`, or inside its 2-poll unprotected latch: counted fewer than 2 fresh polls with no stop working,
@@ -458,3 +459,21 @@ To clear a standing stop the owner removes its file by hand, once the cause is u
 the condition still holds the file is back at the next poll, and no arming is taken before that (`LATCHED`): the trade
 must be flat, or the engine beating again, first. `unprotected` holds for as long as a trade the gateway could not protect
 is open.
+
+## Two known limits of a disarm
+
+**A disarm that nothing could record is lost by a restart.** A disarm is written to the journal and to
+`disarms.json`, and a restart reads it from either (E18). When neither could be written (a full disk, `JOURNAL_FAILURE`
+and `DISARM_FILE_UNWRITABLE` paged), a process that starts again within the same arming knows of no disarm: the arming
+is restored while its source still serves it, and entries are taken again once the disk has room. The same holds for
+the journal's own failure when `disarms.json` alone could not be written. A cause that is still there is found again
+by the first polls (a clock difference, a position nobody knows, lots without a stop), and a loss latch by its own file
+or by the day's equity. One that has gone is not. After these two pages: do not start the process again under the same
+arming before the reason is known.
+
+**A clock difference late answers hide.** The host clock is compared with the broker's by a read that takes time, and
+only what the answer proves counts (FF-4). A host clock 3 s off, over the 2 s bound, behind answers that take 2 to 5 s
+could as well be inside the bound: it does not disarm (`CLOCK_SKEW`). It is no good reading either, so entries stop
+once the last good one is 90 s old (`BROKER_CLOCK_STALE`): the last entry was taken 82 to 86 s after the clock went
+wrong. A difference the answer cannot explain (10 s behind the same answers) disarms at the first read, after 32 to
+35 s. Accepted: the difference cannot be proven from such answers. Exits, flattens and stops do not depend on it.

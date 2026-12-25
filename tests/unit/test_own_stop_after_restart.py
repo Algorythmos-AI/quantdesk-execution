@@ -23,6 +23,8 @@ import itertools
 import json
 import os
 from collections.abc import Callable
+from dataclasses import replace
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -204,6 +206,38 @@ def test_fx2_a_raised_stop_stays_the_trade_s_when_the_file_is_still_at_entering(
     assert t.state == "closed" and w.sold() == LOTS and w.wrong == []
 
 
+@STRICT_AND_LAX
+@pytest.mark.parametrize("option", [False, True], ids=["stock", "option"])
+def test_fx3_stops_found_for_a_trade_still_at_entering_never_close_it_before_its_entry_is_booked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, lax: bool, option: bool
+) -> None:
+    """Two raises, so the list shows two stops no record has. Until the entry is read the trade holds nothing in its
+    own books: that is not a trade whose lots are all sold."""
+    w = World(tmp_path, monkeypatch, lax=lax)
+    w.fills_up, r = {"file", "journal"}, w.r
+    sym, lots, levels = (OCC, 1, (1.6, 1.7)) if option else (SYM, LOTS, (19.5, 19.6))
+    kw: dict[str, Any] = {"engine": "options_clone", "option": True, "qty": 2} if option else {}
+    if option:
+        r.arm()
+        r.quotes.set(OCC, "1.99", "2.01")
+        doc = r.intent(limit=2.0, stop=1.5, **kw)
+        assert r.submit(doc).status == "accepted"
+        w.trouble()
+        r.b.fill(r.trade(doc).entry_cid, "2.00")
+        w.polls(2)
+    else:
+        still_entering(w)
+    for level in levels:
+        assert r.submit(r.intent("protect", stop=level, reason="TRAIL", **kw)).status == "accepted"
+        w.polls(2)
+    (stop,) = r.b.resting_stops(sym)
+    t = w.restart()
+    assert t.state == "entering"
+    w.polls(5)
+    assert t.state == "open" and t.held == lots == w.bought() and t.stop_broker_id == stop.id
+    assert [x.id for x in w.resting()] == [stop.id] and w.wrong == []
+
+
 def test_fx2_the_entry_s_own_stop_is_the_trade_s_when_nothing_took_its_place(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -352,6 +386,59 @@ def test_fx1_while_the_broker_does_not_answer_for_it_the_trade_is_held_and_its_s
     w.market_takes_every_sell()
     w.polls(10)
     assert t.state == "closed" and w.sold() == LOTS and w.wrong == [] and not w.r.oms.unread
+
+
+@pytest.mark.parametrize("says", ["still_working", "no_price"])
+def test_fx1_an_answer_that_does_not_say_what_it_sold_ends_no_hold_and_takes_no_stop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, says: str
+) -> None:
+    """A read of the entry that lags: its own stop still works, or it filled and the price is not there yet."""
+    w = World(tmp_path, monkeypatch, others=LOTS)
+    part_sold(w)
+    _rest_goes(w, "raise")
+    (raised,) = w.resting()
+    t = w.restart()
+    real, own = w.r.b.get, _own(w)
+    lags: dict[str, Any] = {"status": "pending_cancel", "filled_qty": 0} if says == "still_working" else {}
+
+    def get(broker_id: str, *, priority: bool = False) -> Any:
+        o = real(broker_id, priority=priority)
+        if o is None or broker_id != own.parent:
+            return o
+        return replace(o, legs=tuple(replace(x, **{**lags, "filled_avg_price": None}) for x in o.legs))
+
+    w.r.b.get = get  # type: ignore[method-assign,assignment]
+    placed = len(w.r.b.placed)
+    w.r.kill(3)
+    w.polls(10)
+    assert t.trade_id in w.r.oms.unread and t.stop_broker_id == raised.id and not t.stop_is_leg
+    assert len(w.r.b.placed) == placed and [x.id for x in w.resting()] == [raised.id]
+    w.r.b.get = real  # type: ignore[method-assign]
+    w.market_takes_every_sell()
+    w.polls(10)
+    assert t.state == "closed" and w.sold() == LOTS and w.wrong == []
+
+
+def test_fx1_no_order_shown_late_is_cancelled_while_the_trade_is_held(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    w = World(tmp_path, monkeypatch, others=LOTS)
+    part_sold(w)
+    _rest_goes(w, "raise")
+    (raised,) = w.resting()
+    t = w.restart()
+    answers = _own_stop_unanswered(w)
+    w.polls(2)
+    req = w.r.outbox.legs[t.protect_cids[-1]].request
+    cid = f"{t.trade_id}-x7"
+    req = replace(req, client_order_id=cid, type="limit", stop_price=None, limit_price=Decimal("25.00"))
+    shown = w.r.b.place(req)  # sent by the process before, and in no list until now
+    w.wrong.clear()
+    w.polls(5)
+    assert {x.id for x in w.resting()} == {raised.id, shown.id} and t.trade_id in w.r.oms.unread
+    answers()
+    w.polls(3)
+    assert [x.id for x in w.resting()] == [raised.id] and t.held == LOTS - FILLED and t.state == "open"
 
 
 def test_fx1_it_is_booked_by_value_and_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

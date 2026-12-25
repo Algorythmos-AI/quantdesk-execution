@@ -147,7 +147,8 @@ class OMS:
         self._list_asked = False  # it has been asked for since the start, whatever came of it
         # FX-1: the stock trades it started with, until what the entry's own stop filled is booked (`_read_own_stop`)
         self._no_own_stop: set[str] = set()
-        self._shown_late: set[str] = set()  # FX-3: orders given back after the start, not settled yet (`adopt_shown`)
+        self._shown_late: set[str] = set()  # FX-3: orders given back and not settled yet (`_settle_shown`)
+        self._stops_refused: dict[str, int] = {}  # by trade: stops refused to this process for lots not free
         self._own_asked: set[str] = set()  # asked for since the last `find_lost`: not again before the next one
         # a trade whose protection was given up: risk/standing.py wires its latch, before the sell; never raises
         self.unprotected: Callable[[Trade], None] = lambda t: None
@@ -299,7 +300,7 @@ class OMS:
             self._relink()
             for trade_id, kind, o in lost:
                 self.note(mine[trade_id], "ORDER_FOUND_AT_BROKER", kind, o.client_order_id)
-                if trade_id not in self._no_list and kind != "entry":  # FX-4: a stop of this process may rest beside it
+                if kind != "entry":  # a stop of the trade may rest beside it, rested when nobody knew of it
                     self._shown_late.add(o.client_order_id)
             for t in mine.values():
                 self._book_known(t)
@@ -327,29 +328,42 @@ class OMS:
             self._settle_shown(self.s.ob.legs[cid])
 
     def _settle_shown(self, leg: Leg) -> None:
-        """An order given back after the start can work beside a stop this process has rested for the same lots. The
+        """An order given back can work beside a stop that was rested for the same lots when nobody knew of it. The
         stop stays and the order found late is cancelled, confirmed and booked: a lot is never left under two orders,
         nor under none. A sell with no stop beside it is followed as any sell of the trade (`_working_sell`). When its
-        fills closed the trade, the stop beside it goes. Tried again at every poll until it is so."""
+        fills closed the trade, the stop beside it goes. Looked at in every poll until it is so; a cancel
+        that never landed is asked again."""
         t = self.trades[leg.intent_id]
         if t.trade_id in self.unread:
             return  # nothing is cancelled for a trade that is held
+        if t.state in ("entering", "absent"):
+            return  # what it bought is not booked yet (`_sync_entry`): holding nothing does not mean all is sold
         alone = not (t.stop_cid or t.stop_broker_id) and leg.kind != "protect"  # a stop alone: `_protect` takes it
         if t.active and (t.stop_cid == leg.cid or alone):
             self._shown_late.discard(leg.cid)
             return
         beside = t.stop_broker_id if t.stop_broker_id != leg.broker_id and self._rests(t.stop_broker_id) else ""
+        # every stop of the trade: a second one can rest since a sell of a part was lost (`_part_stops`)
+        stops = [o for o in self.stops_resting(t, list(self.s._open.values())) if o.id != leg.broker_id]
+        if beside and t.active and leg.kind != "protect" and not leg.terminal:
+            # by the whole orders, not by what is left of them: a fill of this poll is not booked yet
+            both = sum(o.qty for o in stops) + leg.request.qty
+            if both <= t.held + sum(
+                int(t.sells.get(x, ["0"])[0]) for x in (*(o.id for o in stops), leg.broker_id or "")
+            ):
+                return  # a partial exit's sell, and the stop of the lots that stay: each lot is under one order
         if not leg.terminal and leg.broker_id and (beside or not t.active):
-            if not self._cancel_asked(leg.broker_id):
+            if not self._cancel_asked(leg.broker_id) or self._cancel_overdue(leg.broker_id):
                 self.s.cancel(leg.broker_id)
             self.s.confirm_terminal(leg.broker_id, priority=True)
         if t.active and leg.broker_id:
             self._book_leg(t, leg.broker_id)
             if t.held <= 0:
                 self._closed(t, t.exit_reason or "exit")
-        if beside and not t.active:
-            if not self._cancel_asked(beside):
-                self.s.cancel(beside)
+        if stops and not t.active:
+            for o in stops:
+                if not self._cancel_asked(o.id) or self._cancel_overdue(o.id):
+                    self.s.cancel(o.id)
             return  # looked at again by the next poll
         if leg.terminal:
             self._shown_late.discard(leg.cid)
@@ -364,6 +378,10 @@ class OMS:
         for cids in (t.exit_cids, t.protect_cids):
             if o.client_order_id in cids:  # the refused one's: `_relink` ties the order there is
                 cids.remove(o.client_order_id)
+        if kind in ("exit", "flatten") and (n := self._stops_refused.pop(t.trade_id, 0)):
+            # it held the lots those stops were for, and nobody knew: they use up none of the trade's tries
+            t.rerests = max(t.rerests - n, 0)
+            t.protect_given_up = t.protect_given_up and t.rerests > self.cfg.max_rerest
 
     def _read_own_stop(self, t: Trade) -> None:
         """FX-1: book what the stop the broker made with this stock trade's entry (its OTO leg) has filled, by value,
@@ -380,7 +398,7 @@ class OMS:
             return
         if sl is None or (sl.filled_qty and sl.filled_avg_price is None):
             return
-        if sl.id != t.stop_broker_id and sl.status != "held":  # `held`: its entry is not complete, it sold nothing
+        if sl.id != t.stop_broker_id:
             t.group_id = t.group_id or sl.group_id or ""
             # one that has ended is booked and never made the trade's stop here: after a partial fill (H1) it was not
             if statuses.can_fill(sl.status) and not self._own_stop(t, sl):
@@ -855,8 +873,7 @@ class OMS:
                 sl = stop_leg(parent)
                 if sl is not None:
                     t.group_id = sl.group_id or ""
-                    if not self._own_stop(t, sl):
-                        self._book_sell(t, sl)  # not followed as the trade's stop: what it filled is booked here
+                    self._own_stop(t, sl)  # what it filled when it is not taken: `_read_own_stop`, before any send
             t.state = "open"
             self.note(t, "ENTRY_FILLED", t.filled_qty)
             return
@@ -999,12 +1016,11 @@ class OMS:
             self.s.cancel(leg.broker_id, protective=False)
         if self._book_entry(t):
             self.note(t, "ENTRY_FILL_AFTER_OPEN", t.filled_qty)
-        if leg.state is S.FILLED and not t.option and not t.stop_broker_id and not self._stop_tied(t):
+        if leg.state is S.FILLED and not t.option and not t.stop_broker_id:
             # E16: the parent completed after the H1 timer: its OTO leg is live and is this trade's stop
             parent = self.s.read_id(leg.broker_id)
             sl = stop_leg(parent) if parent is not None else None
-            if sl is not None and statuses.can_fill(sl.status):
-                self._own_stop(t, sl)
+            if sl is not None and statuses.can_fill(sl.status) and self._own_stop(t, sl):
                 t.group_id = sl.group_id or t.group_id
                 self.note(t, "OTO_LEG_ADOPTED")
 
@@ -1302,6 +1318,8 @@ class OMS:
                 self._protect(t, positions, open_orders)
                 return
             t.rerests += 0 if keep else 1
+            if not keep and leg.reason == "BROKER_REJECTED_403":  # what an order nobody knows of these lots causes
+                self._stops_refused[t.trade_id] = self._stops_refused.get(t.trade_id, 0) + 1  # `_give_back`
             self.note(t, "STOP_REFUSED_BY_BROKER", leg.reason)
             if not keep and t.rerests > self.cfg.max_rerest:
                 t.protect_given_up = True
