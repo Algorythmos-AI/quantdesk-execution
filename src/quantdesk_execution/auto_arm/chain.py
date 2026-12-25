@@ -516,7 +516,7 @@ class Chain:
         return take.is_auto(arming) and self._night.status == night.TAKEN
 
     def _confirm_now(self, now: dt.datetime) -> bool:
-        ok = confirm.valid(self.decisions_dir, now, self._night.figures_sha256)
+        ok = confirm.valid(self.decisions_dir, now, self._night.figures_sha256, self._night.issued_at)
         if ok and not self._confirmed:
             self._confirmed = True
             self._night = self._night.to(self._night.status or night.TAKEN, confirmed=True)

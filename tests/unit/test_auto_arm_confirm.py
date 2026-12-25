@@ -17,6 +17,7 @@ from quantdesk_execution.auto_arm import confirm
 
 T = dt.datetime(2026, 12, 1, 9, 50, tzinfo=ET)  # the arming is taken; root confirms
 SHA = "ab" * 32
+ISSUED = (T - dt.timedelta(minutes=2)).isoformat()
 
 
 def doc(**over: Any) -> dict[str, Any]:
@@ -31,19 +32,19 @@ def put(folder: Path, body: Any, name: str = "2026-12-01.confirm.json") -> None:
 
 def test_confirm_a_valid_file_confirms(tmp_path: Path) -> None:
     put(tmp_path, doc())
-    assert confirm.valid(tmp_path, T + dt.timedelta(seconds=20), SHA) is True
+    assert confirm.valid(tmp_path, T + dt.timedelta(seconds=20), SHA, ISSUED) is True
 
 
 def test_confirm_the_file_is_the_dated_one_in_the_decisions_folder(tmp_path: Path) -> None:
     assert confirm.path(tmp_path, dt.date(2026, 12, 1)) == tmp_path / "2026-12-01.confirm.json"
     put(tmp_path, doc(), name="2026-11-30.confirm.json")  # yesterday's file under yesterday's name: not today's
-    assert confirm.valid(tmp_path, T, SHA) is False
+    assert confirm.valid(tmp_path, T, SHA, ISSUED) is False
 
 
 def test_confirm_no_folder_configured_or_no_file_is_no_confirmation(tmp_path: Path) -> None:
-    assert confirm.valid(None, T, SHA) is False
-    assert confirm.valid(tmp_path / "gone", T, SHA) is False
-    assert confirm.valid(tmp_path, T, SHA) is False
+    assert confirm.valid(None, T, SHA, ISSUED) is False
+    assert confirm.valid(tmp_path / "gone", T, SHA, ISSUED) is False
+    assert confirm.valid(tmp_path, T, SHA, ISSUED) is False
 
 
 @pytest.mark.parametrize(
@@ -78,41 +79,41 @@ def test_confirm_no_folder_configured_or_no_file_is_no_confirmation(tmp_path: Pa
 )
 def test_confirm_anything_else_is_no_confirmation(tmp_path: Path, body: Any) -> None:
     put(tmp_path, body)
-    assert confirm.valid(tmp_path, T + dt.timedelta(seconds=30), SHA) is False
+    assert confirm.valid(tmp_path, T + dt.timedelta(seconds=30), SHA, ISSUED) is False
 
 
 @pytest.mark.parametrize("known", [None, "", "zz" * 32, SHA[:-2], 7])
 def test_confirm_without_the_armings_own_hash_nothing_confirms(tmp_path: Path, known: Any) -> None:
     put(tmp_path, doc(figures_sha256=known if isinstance(known, str) else SHA))
-    assert confirm.valid(tmp_path, T, known) is False
+    assert confirm.valid(tmp_path, T, known, ISSUED) is False
 
 
 def test_confirm_a_time_one_second_before_the_deadline_is_in_time_even_when_read_after_it(tmp_path: Path) -> None:
     """The confirmation was written by 09:59; a poll that reads it a moment later still finds it valid."""
     put(tmp_path, doc(ts=T.replace(hour=9, minute=58, second=59).isoformat()))
-    assert confirm.valid(tmp_path, T.replace(hour=9, minute=59, second=2), SHA) is True
+    assert confirm.valid(tmp_path, T.replace(hour=9, minute=59, second=2), SHA, ISSUED) is True
 
 
 def test_confirm_a_time_at_or_after_the_deadline_is_too_late_whenever_it_is_read(tmp_path: Path) -> None:
     for late in (T.replace(minute=59, second=0), T.replace(minute=59, second=30), T.replace(hour=10, minute=0)):
         put(tmp_path, doc(ts=late.isoformat()))
-        assert confirm.valid(tmp_path, late, SHA) is False  # read in the very second it was written
-        assert confirm.valid(tmp_path, T.replace(hour=10, minute=5), SHA) is False
+        assert confirm.valid(tmp_path, late, SHA, ISSUED) is False  # read in the very second it was written
+        assert confirm.valid(tmp_path, T.replace(hour=10, minute=5), SHA, ISSUED) is False
 
 
 def test_confirm_todays_file_read_tomorrow_is_not_valid(tmp_path: Path) -> None:
     put(tmp_path, doc())
     put(tmp_path, doc(), name="2026-12-02.confirm.json")  # a copy under tomorrow's name still says 1 December inside
-    assert confirm.valid(tmp_path, T + dt.timedelta(days=1), SHA) is False
+    assert confirm.valid(tmp_path, T + dt.timedelta(days=1), SHA, ISSUED) is False
 
 
 def test_confirm_a_time_given_in_another_zone_is_judged_in_new_york(tmp_path: Path) -> None:
     put(tmp_path, doc(ts=T.astimezone(dt.UTC).isoformat()))  # 14:50 UTC is 09:50 New York
-    assert confirm.valid(tmp_path, T + dt.timedelta(seconds=5), SHA) is True
+    assert confirm.valid(tmp_path, T + dt.timedelta(seconds=5), SHA, ISSUED) is True
     put(tmp_path, doc(ts="2026-12-01T09:50:00+00:00"))  # 04:50 New York: today, before the deadline, in the past
-    assert confirm.valid(tmp_path, T, SHA) is True
+    assert confirm.valid(tmp_path, T, SHA, ISSUED) is True
     put(tmp_path, doc(ts="2026-12-01T03:00:00+00:00"))  # 22:00 on 30 November in New York: not today
-    assert confirm.valid(tmp_path, T, SHA) is False
+    assert confirm.valid(tmp_path, T, SHA, ISSUED) is False
 
 
 def test_confirm_an_unreadable_file_or_a_folder_is_no_confirmation(tmp_path: Path) -> None:
@@ -121,17 +122,17 @@ def test_confirm_an_unreadable_file_or_a_folder_is_no_confirmation(tmp_path: Pat
     p = tmp_path / "2026-12-01.confirm.json"
     p.chmod(0)
     try:
-        assert confirm.valid(tmp_path, T, SHA) is False
+        assert confirm.valid(tmp_path, T, SHA, ISSUED) is False
     finally:
         p.chmod(0o644)
     p.unlink()
     p.mkdir()
-    assert confirm.valid(tmp_path, T, SHA) is False
+    assert confirm.valid(tmp_path, T, SHA, ISSUED) is False
 
 
 def test_confirm_a_file_too_large_to_be_one_is_not_read(tmp_path: Path) -> None:
     put(tmp_path, json.dumps({**doc(), "pad": "x" * 70000}))
-    assert confirm.valid(tmp_path, T, SHA) is False
+    assert confirm.valid(tmp_path, T, SHA, ISSUED) is False
 
 
 @pytest.mark.parametrize(
@@ -152,3 +153,19 @@ def test_confirm_deadline_is_read_in_new_york_whatever_zone_the_clock_gives() ->
     utc = dt.datetime(2026, 12, 1, 14, 59, 0, tzinfo=dt.UTC)  # 09:59:00 New York
     assert confirm.past_deadline(utc, dt.date(2026, 12, 1)) is True
     assert confirm.past_deadline(utc - dt.timedelta(seconds=1), dt.date(2026, 12, 1)) is False
+
+
+@pytest.mark.parametrize(
+    ("before_s", "ok"), [(-1, True), (0, True), (0.001, False), (60, False), (9 * 3600, False)]
+)  # fmt: skip
+def test_confirm_one_written_before_the_arming_was_issued_does_not_count(
+    tmp_path: Path, before_s: float, ok: bool
+) -> None:
+    put(tmp_path, doc(ts=(dt.datetime.fromisoformat(ISSUED) - dt.timedelta(seconds=before_s)).isoformat()))
+    assert confirm.valid(tmp_path, T, SHA, ISSUED) is ok
+
+
+@pytest.mark.parametrize("issued", [None, "", "soon", "2026-12-01T09:48:00", 5])
+def test_confirm_nothing_confirms_an_arming_whose_own_time_cannot_be_read(tmp_path: Path, issued: Any) -> None:
+    put(tmp_path, doc())
+    assert confirm.valid(tmp_path, T, SHA, issued) is False

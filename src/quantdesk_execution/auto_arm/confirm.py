@@ -4,7 +4,7 @@ Root writes `<ny_date>.confirm.json` into its decisions folder once the api serv
 at or after 09:59 New York. The folder is mounted read-only here; nothing in this package writes there.
 
 `valid` is true only when today's file reads and holds: the known schema; today's New York date; a `ts` with an
-offset that is today in New York, before 09:59 there and not ahead of this clock; and the `figures_sha256` of the
+offset that is today in New York, before 09:59 there, not ahead of this clock and not before the arming was issued; and the `figures_sha256` of the
 arming that was taken. A file that is missing, unreadable, too large, not an object, or wrong in any of these is no
 confirmation. With no folder configured, or no known hash for the arming, nothing confirms.
 """
@@ -41,9 +41,9 @@ def past_deadline(now: dt.datetime, day: dt.date) -> bool:
     return ny.date() > day or (ny.date() == day and ny.time() >= DEADLINE)
 
 
-def valid(folder: Path | None, now: dt.datetime, figures_sha256: object) -> bool:
-    """Whether today's confirmation is there and valid for the arming whose figures hash is `figures_sha256`.
-    Never raises."""
+def valid(folder: Path | None, now: dt.datetime, figures_sha256: object, issued_at: object) -> bool:
+    """Whether today's confirmation is there and valid for the arming whose figures hash is `figures_sha256` and that
+    was issued at `issued_at` (as it was served). Never raises."""
     if folder is None or not is_hash(figures_sha256):
         return False
     today = now.astimezone(ET).date()
@@ -56,6 +56,8 @@ def valid(folder: Path | None, now: dt.datetime, figures_sha256: object) -> bool
         if not isinstance(doc, dict) or doc.get("schema") != SCHEMA or doc.get("ny_date") != today.isoformat():
             return False
         ts = parse_ts(doc.get("ts"))  # type: ignore[arg-type]
+        if ts < parse_ts(issued_at):  # type: ignore[arg-type]
+            return False  # written before there was anything to confirm
     except (OSError, ValueError, TypeError, ClockError, RecursionError):
         return False
     ny = ts.astimezone(ET)
