@@ -137,7 +137,7 @@ class OMS:
         # FX-1: the stock trades it started with, until what the entry's own stop filled is booked (`_read_own_stop`)
         self._no_own_stop: set[str] = set()
         self._shown_late: set[str] = set()  # FX-3: orders given back after the start, not settled yet (`adopt_shown`)
-        self._stops_refused: dict[str, int] = {}  # the stops the broker refused this process, by trade (`_give_back`)
+        self._stops_refused: dict[str, int] = {}  # by trade: stops refused to this process for lots not free
         self._own_asked: set[str] = set()  # asked for since the last `find_lost`: not again before the next one
         sender.past_deadline = self.past_deadline
         sender.stop_owner = self.stop_owner
@@ -978,7 +978,8 @@ class OMS:
                 self._protect(t, positions, open_orders)
                 return
             t.rerests += 1
-            self._stops_refused[t.trade_id] = self._stops_refused.get(t.trade_id, 0) + 1
+            if leg.reason == "BROKER_REJECTED_403":  # what an order nobody knows of these lots causes (`_give_back`)
+                self._stops_refused[t.trade_id] = self._stops_refused.get(t.trade_id, 0) + 1
             self.note(t, "STOP_REFUSED_BY_BROKER", leg.reason)
             if t.rerests > self.cfg.max_rerest:
                 t.protect_given_up = True

@@ -1866,6 +1866,7 @@ read holds a trade no longer than the evidence of `settle_lost` needs.
 - `test_fx3_a_sell_the_open_orders_show_later_is_the_trade_s_and_no_lot_is_sold_twice`
 - `test_fx3_with_no_other_lots_the_sell_shown_later_is_followed_and_the_stop_goes_back`
 - `test_fx3_stops_refused_for_the_lots_of_a_sell_shown_later_use_up_no_try`
+- `test_fx3_stops_refused_for_another_reason_leave_protection_given_up`
 - `test_fx3_a_sell_that_fills_while_its_cancel_is_out_takes_the_stop_with_it`
 - `test_fx3_a_sell_whose_id_the_next_exit_was_refused_for_is_found_all_the_same`
 - `test_fx3_an_older_stop_shown_later_never_takes_the_place_of_the_one_that_rests`

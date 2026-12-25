@@ -14028,6 +14028,16 @@ BREAKS += [
             "",
         ),
     ),
+    b(
+        "FX-3",
+        f"{SH}::test_fx3_stops_refused_for_another_reason_leave_protection_given_up",
+        "oms/manager.py",
+        "every refused stop is forgiven, whatever the reason",
+        (
+            '            if leg.reason == "BROKER_REJECTED_403":',
+            "            if True:",
+        ),
+    ),
 ]
 
 
