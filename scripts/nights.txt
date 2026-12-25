@@ -1,0 +1,8 @@
+f61dea6|-m pytest -q -p no:cacheprovider -s tests/probe_s4e.py::test_e1_the_engine_moves_the_first_stop tests/probe_s4e.py::test_e2_an_exit_over_the_first_stop|-
+f61dea6|-m pytest -q -p no:cacheprovider -s tests/probe_s4e.py::test_e3_the_answer_to_the_first_stop|-
+f61dea6|-m pytest -q -p no:cacheprovider -s tests/probe_s4e.py::test_e4_a_late_lot_beside_the_first_stop tests/probe_s4e.py::test_e5_a_resting_buy_runs_out_of_time tests/probe_s4e.py::test_e6_a_stock_buy_filled_in_part_while_the_view_is_dead tests/probe_s4e.py::test_e7_another_trades_exit_beside_an_unread_buy|-
+f61dea6|-m pytest -q -p no:cacheprovider -s tests/probe_s4e.py::test_e8_the_process_dies_at_the_first_stop tests/probe_s4e.py::test_e9_the_intents_own_view_is_whole_and_shows_no_lot tests/probe_s4e.py::test_e10_refused_by_the_broker_for_the_whole_time|-
+490e981|-m pytest -q -p no:cacheprovider -s tests/probe_s4e.py::test_e1_the_engine_moves_the_first_stop tests/probe_s4e.py::test_e2_an_exit_over_the_first_stop|-
+490e981|-m pytest -q -p no:cacheprovider -s tests/probe_s4e.py::test_e3_the_answer_to_the_first_stop|-
+490e981|-m pytest -q -p no:cacheprovider -s tests/probe_s4e.py::test_e4_a_late_lot_beside_the_first_stop tests/probe_s4e.py::test_e5_a_resting_buy_runs_out_of_time tests/probe_s4e.py::test_e6_a_stock_buy_filled_in_part_while_the_view_is_dead tests/probe_s4e.py::test_e7_another_trades_exit_beside_an_unread_buy|-
+490e981|-m pytest -q -p no:cacheprovider -s tests/probe_s4e.py::test_e8_the_process_dies_at_the_first_stop tests/probe_s4e.py::test_e9_the_intents_own_view_is_whole_and_shows_no_lot tests/probe_s4e.py::test_e10_refused_by_the_broker_for_the_whole_time|-
