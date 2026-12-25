@@ -22,6 +22,11 @@ is paged once, `LATCH_<KIND>`, at the priority that wakes the owner. Exits and p
                   (`Trade.sell_blocked`, oms/manager.py), whoever asked for the sells (an engine's exits, the
                   gateway's own flatten). The block itself is as before: SELL_REFUSED_REPEATEDLY paged once, the stop
                   put back after every refusal, a flatten still trying a collared sell each BLOCKED_SELL_EVERY.
+  held_past_close a trade still holds a position after its session's close: today's protective close
+                  (`Gateway._close_at`) has come, or the trade is of an earlier New York day (a close nobody
+                  watched: found at the first poll of a later start). Held means the trade's own fills say so and
+                  this poll's fresh view of the broker shows the position. It trips also when nothing is armed:
+                  there is then no arming to disarm (`Gateway._latches`), and the file refuses the next arming.
 
 The gateway calls `poll` once a poll, after the trades are synced and the kill states applied, on this poll's view of
 the broker or the last usable one, and `asked` for each engine intent it has matched to a trade, before that intent
@@ -45,6 +50,7 @@ if TYPE_CHECKING:
 ENGINE_SILENT: Final = "engine_silent"
 EXIT_NOT_FLAT: Final = "exit_not_flat"
 SELL_REFUSED: Final = "sell_refused"
+HELD_PAST_CLOSE: Final = "held_past_close"
 CLOSING: Final = ("exit", "flatten")
 
 
@@ -94,6 +100,7 @@ class StandingStops:
         self._checked(self._sells_refused)
         if fresh:
             self._checked(self._exits_not_flat)
+            self._checked(self._held_past_close)
 
     def _silent_engines(self) -> None:
         gw = self.gw
@@ -128,3 +135,15 @@ class StandingStops:
     def _sells_refused(self) -> None:
         if any(t.sell_blocked for t in self.gw.oms.active()):
             self._trip(SELL_REFUSED)
+
+    def _held_past_close(self) -> None:
+        gw = self.gw
+        today, close = gw.ny_date().isoformat(), gw._close_at()
+        closed = close is not None and gw.now() >= close
+        for t in gw.oms.active():
+            if t.held <= 0 or not (closed or t.date < today):
+                continue
+            pos = gw.positions.get(t.symbol)
+            if pos is not None and pos.qty > 0:
+                self._trip(HELD_PAST_CLOSE)
+                return

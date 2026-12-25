@@ -24,6 +24,7 @@ the cause. They are execution faults, not losses:
   exit_not_flat   an engine's exit or flatten of a whole trade was first asked `exit_not_flat_s` ago and the trade
                   still holds
   sell_refused    the broker refused a trade's sell `MAX_SELL_REFUSALS` times in a row (the trade is blocked)
+  held_past_close a trade still held a position after its session's close (tripped also when nothing is armed)
 """
 
 from __future__ import annotations
@@ -38,7 +39,14 @@ from typing import Final
 
 KINDS: Final = ("week", "day", "correlated")
 # no date: in force until the owner removes the file
-STANDING: Final = ("unprotected", "stop_slippage", "engine_silent", "exit_not_flat", "sell_refused")
+STANDING: Final = (
+    "unprotected",
+    "stop_slippage",
+    "engine_silent",
+    "exit_not_flat",
+    "sell_refused",
+    "held_past_close",
+)
 
 
 def week_key(d: dt.date) -> str:
