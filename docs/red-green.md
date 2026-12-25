@@ -1980,7 +1980,7 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | KR-1 | `test_kr1_an_entry_that_never_filled_does_not_bring_the_round_back` | with an unfilled entry beside it the round starts again (`risk/standing.py`) | yes | yes |
 | KR-1 | `test_kr1_a_stop_missing_from_the_list_is_not_sold_beside[dead-True]` | a lookup that is not answered counts as the stop's end (`oms/manager.py`) | yes | yes |
 | KR-1 | `test_kr1_a_stop_missing_from_the_list_is_not_sold_beside[404-True]` | a 404 counts as the stop's end (`oms/manager.py`) | yes | yes |
-| KR-1 | `test_kr1_a_try_that_sends_nothing_ends_in_a_stop_that_stays_for_the_poll` | the stop just rested is cancelled again in the same poll (`risk/standing.py`) | yes | yes |
+| KR-1 | `test_kr1_a_try_that_sends_nothing_ends_in_a_stop_that_stays_for_the_poll[kill]` | the stop just rested is cancelled again in the same poll (`risk/standing.py`) | yes | yes |
 | KR-1 | `test_kr1_with_the_lease_store_lost_its_own_rule_decides[silent]` | a stop that ended counts for a closer while the lease store is lost (`oms/manager.py`) | yes | yes |
 | KR-1 | `test_kr1_a_kill_set_inside_a_poll_is_acted_on_in_that_poll[silent]` | a try for a silent engine counts as kill 3's own (`risk/standing.py`) | yes | yes |
 | KR-1 | `test_kr1_a_kill_controller_without_a_gateway_closes_at_kill_3` | kill 3 closes nothing until a gateway says how (`kill/controller.py`) | yes | yes |
@@ -1989,7 +1989,7 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | KR-1 | `test_kr1_an_early_step_that_fails_leaves_the_close_to_the_same_poll` | a fault of the early step ends the poll (`risk/standing.py`) | yes | yes |
 | KR-1 | `test_kr1_a_stop_whose_read_the_broker_refuses_is_not_known_to_have_ended[True]` | a read the broker refuses counts as the stop's end (`oms/manager.py`) | yes | yes |
 | KR-1 | `test_kr1_nothing_goes_beside_an_early_sell_whose_answer_was_lost[True]` | a stop is rested beside a sell whose answer was lost (`oms/manager.py`) | yes | yes |
-| KR-1 | `test_kr1_an_engines_exit_costs_no_more_lookups` | the stop of an engine's own exit is looked up twice a poll (`risk/standing.py`) | yes | yes |
+| KR-1 | `test_kr1_the_early_step_does_not_ask_for_the_stop_of_an_engines_exit` | the stop of an engine's own exit is looked up twice a poll (`risk/standing.py`) | yes | yes |
 | KR-1 | `test_kr1_a_stock_under_its_entrys_own_stop_is_sold_before_a_new_one` | a stock's new stop rests before kill 3 looks again (`risk/standing.py`) | yes | yes |
 | KR-1 | `test_kr1_a_stop_that_filled_before_its_cancel_landed_is_not_sold_again[1-False]` | a stop's fill is not booked to its trade (`oms/trades.py`) | yes | yes |
 | KR-1 | `test_kr1_the_lease_lost_after_the_early_try_sends_nothing_more_in_that_poll[True]` | no early sell, so none before the lease is lost (`risk/standing.py`) | yes | yes |
@@ -1997,5 +1997,15 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | KR-1 | `test_kr1_a_restart_between_the_cancel_and_the_sell_sells_once` | after a restart the new stop goes first again (`risk/standing.py`) | yes | yes |
 | KR-1 | `test_kr1_the_lease_store_lost_and_back_within_one_close` | with the lease store back the new stop goes first again (`risk/standing.py`) | yes | yes |
 | KR-1 | `test_kr1_what_can_never_be_sold_stays_under_a_stop_with_a_page[no quote-FLATTEN_DEFERRED-240]` | a close without a quote does not wait (`oms/manager.py`) | yes | yes |
-| KR-1 | `test_kr1_a_try_that_sends_nothing_ends_in_a_stop_that_stays_for_the_poll` | a try is remembered beyond its poll (`risk/standing.py`) | yes | yes |
+| KR-1 | `test_kr1_a_try_that_sends_nothing_ends_in_a_stop_that_stays_for_the_poll[kill]` | a try is remembered beyond its poll (`risk/standing.py`) | yes | yes |
 | KR-1 | `test_kr1_with_one_trade_the_rule_for_first_stops_changes_nothing[1.0-True]` | the rule for first stops gives a trade whose stop has ended a new one (`risk/standing.py`) | yes | yes |
+| KR-1 | `test_kr1_a_stop_that_filled_without_a_price_is_not_sold_beside[6.0-True]` | a fill without a price counts as booked (`oms/manager.py`) | yes | yes |
+| KR-1 | `test_kr1_a_stop_that_filled_without_a_price_is_not_sold_beside[15.0-True]` | a fill without a price is forgotten with the stop's id (`oms/manager.py`) | yes | yes |
+| KR-1 | `test_kr1_a_stop_that_filled_without_a_price_is_not_sold_beside[13.0-False]` | the price is looked for in the answer already known (`oms/manager.py`) | yes | yes |
+| KR-1 | `test_kr1_a_price_that_never_comes_is_paged_and_nothing_is_sold` | a price that does not come is not paged (`oms/manager.py`) | yes | yes |
+| KR-1 | `test_kr1_a_try_that_sends_nothing_ends_in_a_stop_that_stays_for_the_poll[silent kill]` | kill 3 takes away the stop rested after a silent engine's try (`risk/standing.py`) | yes | yes |
+| KR-1 | `test_kr1_a_try_that_sends_nothing_ends_in_a_stop_that_stays_for_the_poll[session]` | the session's end takes away the stop rested after its own try (`gateway.py`) | yes | yes |
+| KR-1 | `test_kr1_a_try_that_sends_nothing_ends_in_a_stop_that_stays_for_the_poll[expiry]` | the expiry rule takes away the stop rested after its own try (`gateway.py`) | yes | yes |
+| KR-1 | `test_kr1_a_stop_whose_lookup_says_404_once_it_has_ended_is_sold_before_a_new_one` | views that show the stop's lots free are not asked (`oms/manager.py`) | yes | yes |
+| KR-1 | `test_kr1_a_trade_left_without_a_stop_after_its_try_is_closed_in_the_same_poll` | a trade without a stop waits for the next poll after its try (`risk/standing.py`) | yes | yes |
+| KR-1 | `test_kr1_a_first_stop_that_fails_does_not_keep_the_other_trade_from_its_sell` | a first stop that fails ends the early step (`risk/standing.py`) | yes | yes |

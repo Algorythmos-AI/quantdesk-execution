@@ -412,7 +412,12 @@ class StandingStops:
         oms = self.gw.oms
         if t.trade_id in self._own_tried and t.stop_broker_id and oms._working_sell(t) is None:
             return
-        oms.flatten_isolated(t, why, positions, open_orders)
+        if why == "KILL_3":
+            oms.flatten_isolated(t, "KILL_3", positions, open_orders)
+        elif why == "SESSION_END":
+            oms.flatten_isolated(t, "SESSION_END", positions, open_orders)
+        elif why == "EXPIRY_FLAT":
+            oms.flatten_isolated(t, "EXPIRY_FLAT", positions, open_orders)
 
     def _in_turn(self, trades: list[Trade]) -> list[Trade]:
         """The oldest try first, so no trade without a buyer keeps another from its sell."""
@@ -449,6 +454,8 @@ class StandingStops:
                 self._own_tried.add(t.trade_id)
             else:
                 self._close_late(t, ahead=True) if _late(t) else self._close(t, ENGINE_SILENT, ahead=True)
+                if why_own.get(t.trade_id):  # kill 3 too: it leaves the stop rested after this try alone in this poll
+                    self._own_tried.add(t.trade_id)
 
     def _first_stops_go_first(self) -> None:
         """A trade just filled that never had a stop gets it before another's early sell takes the poll's time."""

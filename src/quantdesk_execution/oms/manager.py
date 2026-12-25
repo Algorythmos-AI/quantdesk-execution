@@ -849,8 +849,9 @@ class OMS:
             leg = self.s.ob.legs.get(self.s.ob.by_broker_id.get(i, ""))
             if leg is not None and leg.terminal:  # its own answer is on record already
                 self._book_leg(t, i)
-                self._forget_stop(t, i)
-                continue
+                if not self._unbooked(t, i, leg.filled_qty):
+                    self._forget_stop(t, i)
+                    continue
             free = leg is not None and self._lots_free(leg)
             try:
                 o = self.s.read_id(i, priority=True)
@@ -861,6 +862,8 @@ class OMS:
             if o is not None:
                 self._book_sell(t, o)
             if (o is None and free) or (o is not None and statuses.is_terminal(o.status)):
+                if self._unbooked(t, i, o.filled_qty if o is not None else leg.filled_qty if leg is not None else 0):
+                    return False
                 self._forget_stop(t, i)
             else:
                 going.append(i)
@@ -876,12 +879,34 @@ class OMS:
             ok, o = self.s.confirm_terminal(i, priority=True, looks=None if t.active else 1)
             if o is not None:
                 self._book_sell(t, o)
-            if not ok:
+            if not ok or (o is not None and self._unbooked(t, i, o.filled_qty)):
                 return False
             if self._forget_stop(t, i):
                 t.stop_is_leg = False
                 self.save(t)
         return True
+
+    def _unbooked(self, t: Trade, broker_id: str, filled: int) -> bool:
+        """The order has filled more than the open trade has booked of it: the broker gave no price with the fill
+        (`Trade.book_sell`), so what the trade still holds is not known."""
+        return t.active and filled > int(t.sells.get(broker_id, ["0"])[0])
+
+    def _fill_unpriced(self, t: Trade) -> bool:
+        """A stop or sell of the trade has a fill that is not booked for want of its price: no sell may go. Each such
+        order is read by its id once a try, for the outbox and the views keep the answer they had."""
+        for cid in (*t.exit_cids, *t.protect_cids):
+            leg = self.s.ob.legs.get(cid)
+            if leg is None or not leg.broker_id or not self._unbooked(t, leg.broker_id, leg.filled_qty):
+                continue
+            self._book_leg(t, leg.broker_id)
+            if self._unbooked(t, leg.broker_id, leg.filled_qty):
+                with contextlib.suppress(TransportError):
+                    o = self.s.read_id(leg.broker_id, priority=True)
+                    if o is not None:
+                        self._book_sell(t, o)
+            if self._unbooked(t, leg.broker_id, leg.filled_qty):
+                return True
+        return False
 
     def _left_legs(self, t: Trade) -> list[Leg]:
         """Every sell and stop of a closed trade whose end is not known."""
@@ -1993,6 +2018,15 @@ class OMS:
         if self._stop_going(t):
             self.note(t, "EXIT_DEFERRED_STOP_UNCONFIRMED", t.stop_broker_id)
             return False
+        if self._fill_unpriced(t):  # until the general rule for a fill without its price is joined
+            if not t.exit_wait_paged and self.now() >= dt.datetime.fromisoformat(t.exit_hold_until or t.entry_sent_at):
+                t.exit_wait_paged = True
+                self._tpage(t, "EXIT_STOP_UNCONFIRMED")
+            self.note(t, "EXIT_DEFERRED_FILL_UNPRICED")
+            return False
+        if t.held <= 0:
+            self._closed(t, "stop")
+            return True
         if t.sell_blocked:
             at = t.blocked_try_at or t.exit_sent_at  # the last try, or the last refused sell before any
             last = dt.datetime.fromisoformat(at) if at else None

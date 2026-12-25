@@ -511,13 +511,16 @@ close that is still due tries its sell once a poll before a new stop is rested, 
 first and the close cancelled it again: with a broker that lands a cancel between two polls this went on for ever, and
 nothing was sold. The try is made only when the stop is known to have ended, by its own order's answer or by the views
 that an ordinary close accepts; a 404 or a row missing from the list says nothing. What the try cannot sell is under a
-stop again in the same poll, and that stop stays for the poll; a sell whose answer was lost counts as working, and no
+stop again in the same poll once the 15 s are over; within them it can be without a stop for up to 15 s, as before. That
+stop stays for the poll; a sell whose answer was lost counts as working, and no
 stop goes beside it. An exit that nobody asks for again gets its stop back after the 15 s, as before. While the lease
 store is lost only its own rule decides. A second change, for the owner to accept too: a trade just filled that never had
 a stop gets it before another trade's early sell, so that its first stop comes no later than it did. `EXIT_STOP_UNCONFIRMED` and `FLATTEN_NOT_FLAT` page as before.
 
-From the cancel's landing to the sell it takes one trade at most the 2 s between two polls and 8 broker calls, 12 with an
-entry beside it that has not filled. A read that is refused at that moment costs one more round, under a stop. Measured
+From the cancel's landing to the sell it takes one trade at most the 2 s between two polls and 8 broker calls, when the
+broker answers for the stop, and 12 with an entry beside it that has not filled. When the stop's own lookup says 404 or
+fails it takes 24 s and 19 s at 1 s a read (19 s and 15 s before). An entry beside it that has just filled costs the
+closing trade 1, 3 and 5 s more at 1, 3 and 5 s a read. A read that is refused at that moment costs one more round, under a stop. Measured
 with kill 3 and one trade, at 1, 2, 3, 5 and 9 s a call and cancels that land after 0.3 to 40 s: 21 of 30 cases closed
 before and are unchanged, 9 never closed and now do.
 
@@ -553,7 +556,31 @@ from its fill, seen 14 s later, under kill 3:
 
 At 5 s its time without a working order is 30 s and not 10 s; at the other speeds it is the same. This limit holds only
 while one trade at a time is a condition of the first nights: with one trade the rule changes nothing. The rule must
-skip a trade that is due to close itself before anybody raises the number of trades above one.
+skip a trade that is due to close itself before anybody raises the number of trades above one. Nor does it reach a trade
+whose stop the broker ended by itself, for that stop's id is still the trade's.
+
+*Known limit of several trades under kill 3,* a cancel that lands after 12 s, the longest stretch without a working order,
+before and now: 2 trades at 3 s a call 30 s and 33 s; 4 trades at 1 s 15 s and 17 s, at 3 s 60 s and 69 s, at 5 s 72 s with
+none closed in 560 s, and 125 s with all closed.
+
+*Known limit of two trades that close together:* the trade whose stop has ended sells at the start of the poll, before the
+other trade's working sell is followed. The two sells then share one budget of calls. In one simulated night the later
+trade had neither stop nor sell for 22.8 s and not 5.4 s, because the budget refused the read of its cancelled sell; the
+earlier one 0.2 s and not 7.1 s. It takes a second trade with a working sell, so it does not arise with one trade.
+
+*Known limit of an engine's own ask:* an exit or flatten that an engine posts once, or every 30 s, does not sell with 5 s a
+call and a cancel that lands after 8 or 12 s: its stop is back before the next ask. Kill 3 and the session's end do close
+there.
+
+*Known limit, the lease store back while the stop's cancel is out:* the database rule has taken the stop off the trade, so
+the sell before a new stop does not know it, and new stops are rested and cancelled until the rule's 120 s are over. Kill 3
+at 50 s, a cancel that lands after 20 s, the store back at 62 s: sold at 185 s, after 5 new stops. One sell in every case.
+
+**A fill without its price.** When a stop or a sell of the trade has filled and the broker gives no price yet, the fill is
+not booked, so what the trade holds is not known and no sell goes out. The order is read by its id at each try until the
+price comes. Without it nothing is sold, however long it takes, and the owner is called: `EXIT_STOP_UNCONFIRMED` once the
+15 s are over, and `FLATTEN_NOT_FLAT` 5 minutes after a close of the gateway's own began. With two lots of which one filled in this way the other waits
+for the price too, under a stop that is rested once the 15 s are over (at 1 s a call at most 18 s without one). Until the price or the position says that the lot is gone, a new stop can still be rested for it, as before.
 
 **What closes a trade, and what does not**
 

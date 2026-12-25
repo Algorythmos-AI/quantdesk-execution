@@ -3,11 +3,12 @@
 The cancel of a stop may land after the hold of its exit has run out, or between two polls. The gateway then rested a
 new stop first, which the closer cancelled again: at some speeds of the broker for ever, and nothing was sold. Now the
 closer tries its sell once before, and only when the stop is known to have ended. What it cannot sell is under a stop
-again in the same poll.
+again in the same poll once the hold's 15 s are over; within them it can be without a stop for up to 15 s, as before.
 """
 
 from __future__ import annotations
 
+import dataclasses
 import datetime as dt
 from collections.abc import Callable
 from pathlib import Path
@@ -24,6 +25,7 @@ from quantdesk_execution.broker.budget import BudgetExhausted
 from quantdesk_execution.kill.controller import KillController
 from quantdesk_execution.lease.lease import LeaseError
 from quantdesk_execution.oms.trades import Trade
+from quantdesk_execution.risk.standing import LATE
 
 ENGINE = "options_clone"
 OCC = "ABC261231C00020000"
@@ -68,11 +70,11 @@ def _start(r: PatientRig, why: str, monkeypatch: pytest.MonkeyPatch) -> tuple[st
     return ENGINES
 
 
-def _until(r: PatientRig, reached: Callable[[], bool]) -> None:
+def _until(r: PatientRig, reached: Callable[[], bool], beat: tuple[str, ...] = ENGINES) -> None:
     for _ in range(60):
         if reached():
             return
-        run(r, 1, every=2)
+        run(r, 1, every=2, beat=beat)
     raise AssertionError("not reached")
 
 
@@ -193,12 +195,20 @@ def test_kr1_nothing_goes_beside_an_early_sell_whose_answer_was_lost(
     assert len(sells(r, OCC)) >= int(arrived) and not lots.oversold
 
 
+@pytest.mark.parametrize(
+    "why", ["kill", "session", "expiry", "silent kill", "silent session", "silent expiry", "late kill"]
+)
 def test_kr1_a_try_that_sends_nothing_ends_in_a_stop_that_stays_for_the_poll(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, why: str
 ) -> None:
-    r, t = _held(tmp_path)
-    _start(r, "kill", monkeypatch)
-    slow_broker(r, read=3.0, cancel=8.0)
+    r, t = _held(tmp_path, why.rsplit(maxsplit=1)[-1])
+    if why.startswith("late"):
+        r.gw.oms.note(t, LATE)
+    if why.startswith("silent"):
+        _start(r, "silent", monkeypatch)
+    beat = _start(r, why.rsplit(maxsplit=1)[-1], monkeypatch)
+    # with two closers the cancel lands inside the first one's look at it, just before the 15 s are over
+    slow_broker(r, read=1.0 if " " in why else 3.0, cancel=12.0 if " " in why else 8.0)
     r.fill_sells_when_sleeping(OCC)
     real = r.b.position
 
@@ -208,10 +218,10 @@ def test_kr1_a_try_that_sends_nothing_ends_in_a_stop_that_stays_for_the_poll(
         return real(symbol)
 
     monkeypatch.setattr(r.b, "position", position)
-    _until(r, lambda: _stops_sent(r) == 2)
+    _until(r, lambda: _stops_sent(r) == 2, beat)
     # the poll that could not read the position has rested the stop, and kill 3 has not asked it away again
     assert len(r.b.resting_stops(OCC)) == 1 and not r.gw.oms._cancel_asked(t.stop_broker_id)
-    run(r, 120, every=2)
+    run(r, 120, every=2, beat=beat)
     assert t.held == 0 and _stops_sent(r) == 2 and len(sells(r, OCC)) == 1
 
 
@@ -451,7 +461,9 @@ def test_kr1_a_stop_whose_read_the_broker_refuses_is_not_known_to_have_ended(
     assert t.held == 0 and not sells(r, OCC) and r.b.held_qty(OCC) == 0
 
 
-def test_kr1_an_engines_exit_costs_no_more_lookups(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_kr1_the_early_step_does_not_ask_for_the_stop_of_an_engines_exit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """It goes on when the engine posts it again, so the early step does not ask for its stop."""
     r, t = _held(tmp_path)
     monkeypatch.setattr(r.b, "cancel", lambda broker_order_id, *, protective=True: None)
@@ -539,3 +551,116 @@ def test_kr1_with_one_trade_the_rule_for_first_stops_changes_nothing(
     (tmp_path / "with").mkdir()
     (tmp_path / "without").mkdir()
     assert night(tmp_path / "with", True) == night(tmp_path / "without", False)
+
+
+def _fills_without_a_price(
+    r: PatientRig, t: Trade, patch: pytest.MonkeyPatch, *, after: float, price_after: float | None, shown_for: float
+) -> str:
+    """The stop, asked away, fills `after` seconds later. The broker says so without a price, for `price_after`
+    seconds, and its positions still show the lot, as free, for `shown_for` seconds."""
+    _until(r, lambda: bool(t.exit_hold_stop))
+    stop, real = r.b.orders[t.stop_broker_id], r.b.positions
+    shown = [dataclasses.replace(x, qty_available=x.qty) for x in real()]
+    r.clock.sleep(0.1)
+    fills = r.clock() + dt.timedelta(seconds=after)
+    done, price = list[bool](), list[Any]()
+
+    def step() -> None:
+        if not done and r.clock() >= fills and stop.status == "new":
+            done.append(True)
+            r.b.fill(stop.id, "1.50")
+            price.append(stop.avg)
+            stop.avg = None
+        if price and price_after is not None and r.clock() >= fills + dt.timedelta(seconds=price_after):
+            stop.avg = price.pop()
+
+    gone = fills + dt.timedelta(seconds=shown_for)
+    patch.setattr(r.b, "positions", lambda: shown if done and r.clock() < gone else real())
+    r.clock.on_sleep.append(step)
+    return stop.id
+
+
+@pytest.mark.parametrize("lax", [False, True])
+@pytest.mark.parametrize("after", [6.0, 10.0, 13.0, 15.0])
+def test_kr1_a_stop_that_filled_without_a_price_is_not_sold_beside(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, after: float, lax: bool
+) -> None:
+    r, t = _held(tmp_path, lax=lax)
+    _start(r, "kill", monkeypatch)
+    slow_broker(r, read=1.0, cancel=20.0)
+    r.fill_sells_when_sleeping(OCC)
+    stop = _fills_without_a_price(r, t, monkeypatch, after=after, price_after=30.0, shown_for=20.0)
+    run(r, 90, every=2)
+    assert r.b.orders[stop].filled == 1 and not sells(r, OCC)
+    assert r.b.held_qty(OCC) == 0 and t.held == 0 and not r.b.resting_stops(OCC)
+
+
+def test_kr1_a_price_that_never_comes_is_paged_and_nothing_is_sold(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    r, t = _held(tmp_path, lax=True)
+    _start(r, "kill", monkeypatch)
+    slow_broker(r, read=1.0, cancel=20.0)
+    r.fill_sells_when_sleeping(OCC)
+    asked = r.clock()
+    _fills_without_a_price(r, t, monkeypatch, after=10.0, price_after=None, shown_for=600.0)
+    _until(r, lambda: "EXIT_STOP_UNCONFIRMED" in r.pages)
+    assert (r.clock() - asked).total_seconds() <= 40
+    run(r, 330, every=2)
+    assert not sells(r, OCC) and r.b.held_qty(OCC) == 0
+    assert r.pages.count("FLATTEN_NOT_FLAT") == 1
+
+
+def test_kr1_a_stop_whose_lookup_says_404_once_it_has_ended_is_sold_before_a_new_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its cancel was answered, and two views show its lots free: that is what an ordinary close accepts."""
+    r, t = _held(tmp_path)
+    _start(r, "kill", monkeypatch)
+    slow_broker(r, read=1.0, cancel=12.0)
+    r.fill_sells_when_sleeping(OCC)
+    stop, real = r.b.orders[t.stop_broker_id], r.b.get
+
+    def get(broker_order_id: str, *, priority: bool = False) -> Any:
+        if broker_order_id == stop.id and stop.status == "canceled":
+            r.clock.sleep(1.0)
+            return None
+        return real(broker_order_id, priority=priority)
+
+    monkeypatch.setattr(r.b, "get", get)
+    lots = Lots(r)
+    run(r, 120, every=2)
+    assert t.held == 0 and len(sells(r, OCC)) == 1 and _stops_sent(r) == 1 and not lots.oversold
+
+
+def test_kr1_a_trade_left_without_a_stop_after_its_try_is_closed_in_the_same_poll(tmp_path: Path) -> None:
+    r, t = _held(tmp_path)
+    r.b.cancel(t.stop_broker_id)
+    t.stop_broker_id = t.stop_cid = ""
+    r.gw.standing._own_tried = {t.trade_id}
+    r.gw.standing.own_close(t, "KILL_3", {p.symbol: p for p in r.b.positions()}, r.b.open_orders())
+    assert len(sells(r, OCC)) == 1
+
+
+def test_kr1_a_first_stop_that_fails_does_not_keep_the_other_trade_from_its_sell(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    r, t = _held(tmp_path)
+    other = _entry(r, OTHER, fill=False)
+    slow_broker(r, read=1.0, cancel=12.0)
+    monkeypatch.setattr(r.gw, "own_close", lambda x: "KILL_3" if x is t else "")
+    monkeypatch.setattr(r.gw.kill, "apply", lambda *a, **k: r.gw.standing.own_close(t, "KILL_3", *a[1:3]))
+    _until(r, lambda: bool(t.exit_hold_stop))
+    r.clock.sleep(20)
+    r.b.fill(other.entry_cid, "2.00")
+    real = r.gw.oms.sync
+
+    def sync(x: Trade, *a: Any, **k: Any) -> None:
+        if x is other:
+            raise RuntimeError
+        real(x, *a, **k)
+
+    monkeypatch.setattr(r.gw.oms, "sync", sync)
+    r.gw.standing.ahead()
+    r.gw.poll()
+    assert len(sells(r, OCC)) == 1 and _stops_sent(r) == 1

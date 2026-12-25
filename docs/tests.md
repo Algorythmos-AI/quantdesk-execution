@@ -2222,10 +2222,15 @@ the hold of the exit.
 - `test_kr1_the_lease_store_lost_and_back_within_one_close`
 - `test_kr1_another_trades_first_stop_does_not_wait_for_the_early_sell`
 - `test_kr1_a_stop_whose_read_the_broker_refuses_is_not_known_to_have_ended`
-- `test_kr1_an_engines_exit_costs_no_more_lookups`
+- `test_kr1_the_early_step_does_not_ask_for_the_stop_of_an_engines_exit`
 - `test_kr1_a_stock_under_its_entrys_own_stop_is_sold_before_a_new_one`
 - `test_kr1_what_can_never_be_sold_stays_under_a_stop_with_a_page`
 - `test_kr1_with_one_trade_the_rule_for_first_stops_changes_nothing`
+- `test_kr1_a_stop_that_filled_without_a_price_is_not_sold_beside`
+- `test_kr1_a_price_that_never_comes_is_paged_and_nothing_is_sold`
+- `test_kr1_a_stop_whose_lookup_says_404_once_it_has_ended_is_sold_before_a_new_one`
+- `test_kr1_a_trade_left_without_a_stop_after_its_try_is_closed_in_the_same_poll`
+- `test_kr1_a_first_stop_that_fails_does_not_keep_the_other_trade_from_its_sell`
 
 ## ST-2 to ST-8: the latch first, and what a restart remembers (unit/test_standing_stops_latch_first.py)
 
