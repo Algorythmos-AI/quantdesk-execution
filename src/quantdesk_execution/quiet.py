@@ -61,6 +61,7 @@ NOT_CLOSED: Final = frozenset(
         "SELL_REFUSED_REPEATEDLY",
         "FLATTEN_LADDER_EXHAUSTED",
         "FLATTEN_NOT_FLAT",  # the gateway's own close, five minutes on
+        "CLOSE_NOT_KNOWN",  # so it cannot be closed at the session's end
         "EOD_NOT_FLAT",
         "SHORT_POSITION",
         "UNKNOWN_POSITION",

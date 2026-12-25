@@ -22,8 +22,8 @@ with its 60 s marker, its spool and its ledger line, and when it is lost entries
 
 | The trade | Codes |
 |---|---|
-| has no stop, or it is not known | `NO_STOP_ORDER_UNKNOWN`, `DATABASE_LOST_NO_STOP`, `PROTECT_MISSING`, `UNPROTECTED_NO_ROOM`, `H1_PROTECTION_TIMEOUT`, `LATCH_UNPROTECTED`, `PROTECTED_SHORTFALL` and `STOP_UNDERSIZED` (some lots without a stop), `STOP_LIMIT_UNFILLED` (reached, not filled) |
-| cannot be closed, or is not one the system manages | `SELL_REFUSED_REPEATEDLY`, `FLATTEN_LADDER_EXHAUSTED`, `FLATTEN_NOT_FLAT`, `EOD_NOT_FLAT`, `SHORT_POSITION`, `UNKNOWN_POSITION`, `SHORT_DELIVERY`, `PROTECT_FAILED_CLOSING` (bare while it is closed), `LATCH_EXIT_NOT_FLAT`, `LATCH_HELD_PAST_CLOSE` |
+| has no stop, or it is not known | `NO_KNOWN_STOP` (for a minute, whatever the reason), `NO_STOP_ORDER_UNKNOWN`, `DATABASE_LOST_NO_STOP`, `PROTECT_MISSING`, `UNPROTECTED_NO_ROOM`, `H1_PROTECTION_TIMEOUT`, `LATCH_UNPROTECTED`, `PROTECTED_SHORTFALL` and `STOP_UNDERSIZED` (some lots without a stop), `STOP_LIMIT_UNFILLED` (reached, not filled) |
+| cannot be closed, or is not one the system manages | `SELL_REFUSED_REPEATEDLY`, `FLATTEN_LADDER_EXHAUSTED`, `FLATTEN_NOT_FLAT`, `CLOSE_NOT_KNOWN`, `EOD_NOT_FLAT`, `SHORT_POSITION`, `UNKNOWN_POSITION`, `SHORT_DELIVERY`, `PROTECT_FAILED_CLOSING` (bare while it is closed), `LATCH_EXIT_NOT_FLAT`, `LATCH_HELD_PAST_CLOSE` |
 | is not known to a job | `EOD_POSITIONS_UNREADABLE`, `DNE_SWEEP_FAILED` |
 
 Numbers may follow a code: a trade's (`_T3`), a second outage's (`_2`). Every other code is sent without sound, and is
@@ -34,14 +34,42 @@ is decided before it is merged. `FLATTEN_DEFERRED` (no quote, or a halt) is on t
 close is tried at every poll; `FLATTEN_FAILED` too. When such a close goes on for five minutes, `FLATTEN_NOT_FLAT`
 rings. Core's own notices ("Pushover did not accept a page") are silent.
 
+**`NO_KNOWN_STOP`** (`risk/trade_watch.py`). For 60 s in a row a trade held lots, no stop was **known** to rest for them
+and no sell of it was **known** to work. Known is what a good read of the broker, or its stream, last said of an order of
+the trade, with no cancel of ours asked for it since. So it is silent when the broker is lost while the stop was seen
+resting, and while reads go on showing a stop whose cancel does not land. It rings for a stop or a sell whose send was not answered, a rate limit (the broker's or the gateway's
+own), a stop whose cancel was asked while the sell after it is in doubt, a save that fails, and a process that has not
+read the broker since it started. A stop of any size counts as one (`STOP_UNDERSIZED` tells one that is too small). An
+answer to a send is no read: a broker lost in the two seconds between a stop's answer and the next read rings. The
+minute runs on the monotonic clock and is kept in memory; no save, latch or note is asked, and it goes on when a poll
+raises. A trade rings once, and again only when a stop was known in between; the end is told (a silent `cleared`). A
+normal exit, a stop raise and a flatten between its price steps put a stop or a sell there within the minute, and are
+silent.
+
 **`FLATTEN_NOT_FLAT`** (`risk/own_flatten.py`). A close of the gateway's own (kill state 3, the session's end, the
-expiry flatten) that began 300 s ago with the trade still held is paged, once a trade, whatever kept it from filling:
-no quote, no bid, a halt, an error, or price steps that ran out. It is a page only; no order, price or step depends on
-it. It counts from the first poll at which the rule applied to the trade, also when that poll had no usable view of the
-broker. The start is kept with the trade over a restart; one that could not be saved is counted from the restart. When
-the rule no longer applies (a kill lowered below 3) nothing is being closed: the start is dropped, and a later close
-has its own, though not a second page. A kill file that cannot be read does not end the count, and kill state 3 counts
-only for the engines' trades, as it closes no others (a delivery is closed at the session's end).
+expiry flatten) that began 300 s ago with the trade still held is paged, whatever kept it from filling: no quote, no
+bid, a halt, an error, or price steps that ran out. It counts from the first poll at which the rule applied to the
+trade, also when that poll had no usable view of the broker. The start is kept with the trade over a restart; one that
+could not be saved is counted from the restart. When the rule no longer applies (a kill lowered below 3) nothing is
+being closed: the start is dropped, a page sent for it is told to be over, and a later close has a start and a page of
+its own. A kill file that cannot be read does not end the count, nor does a close of today that is not known. Kill
+state 3 counts only for the engines' trades, as it closes no others (a delivery is closed at the session's end).
+**Once for each start, and once for each process:** what was paged is remembered in memory only, because a page can die
+in the memory of the process that raised it.
+
+**`CLOSE_NOT_KNOWN`** (`risk/trade_watch.py`). For 300 s of the running process a trade was held and neither the calendar
+nor the broker's clock gave today's close, so the gateway cannot close it at the session's end. A day for which the
+calendar has no session is known. `CALENDAR_MISSING_TRADE_OPEN` tells the missing calendar at once and is silent: the
+broker's clock may still give the close, and this page follows when it does not.
+
+**A latch at a start** (`risk/trade_watch.py`). A latch whose page is on the ringing list and that stood when the process
+started is paged once by that process while a trade is held, for the same reason: its file says nothing about whether its
+page got out. A latch file that cannot be read stands. It reads the list, so the latches of other branches are covered
+when they join.
+
+Core holds back a page with the same key that a channel took in the same half hour, so a restart does not ring twice for
+a page that did get out. These four are pages only: no order, price, step or time of a poll depends on them
+(`test_qp_the_orders_are_the_same_with_...`).
 
 **May a trade be open?** (`Gateway.may_hold`) Yes, unless a view of the broker at most 30 s old shows no position and
 no trade of ours is active; an entry not settled yet may have filled, so it counts. It is read from memory, without the
@@ -84,6 +112,15 @@ core sends it, and one spooled before them and sent in them makes no sound.
 - **A trade can ring twice for one close.** `LATCH_EXIT_NOT_FLAT` counts from an engine's ask and `FLATTEN_NOT_FLAT`
   from the gateway's own close. A trade that an engine asked to close, and that the session's end then closes, can get
   both. Leaving the second one out is for after the standing latches are merged.
+- **A bare trade can ring twice.** `NO_KNOWN_STOP` rings beside `LATCH_UNPROTECTED` or `PROTECT_MISSING`, and beside
+  `NO_STOP_ORDER_UNKNOWN` once that branch is merged. Two rings are accepted.
+- **An entry on its way when the broker is lost is not a held trade.** It may fill, and an option entry then has no stop;
+  nothing here knows of the fill until a read or the stream tells it. `BROKER_UNREACHABLE` is silent.
+- **A danger spooled while both channels were down waits behind the silent pages spooled before it:** core sends one page
+  of a spool every five seconds, in order (105 s were seen behind 20 silent ones).
+- **A danger more than 10 minutes old when it gets through rings once,** not until it is acknowledged (core's rule).
+- **`Etc/GMT+10` is accepted and means the opposite of its sign** (ten hours behind UTC). The start's log line shows it:
+  `quiet_now` is not what it should be at that hour.
 - **`FLATTEN_NOT_FLAT` counts the three closes above and no other.** The standing latches (`ENGINE_SILENT`) and the
   database rule (`DATABASE_LOST`) bring closes of their own. `test_qp_every_close_the_gateway_begins_itself_is_one_that_is_counted`
   (`tests/unit/test_quiet_pages_flatten.py`) fails for each when they are merged, until it is decided whether they

@@ -27,7 +27,6 @@ SILENT = {
     "ARM_SOURCE_UNREACHABLE": "entries",
     "ARM_WINDOW_NOT_READY": "entries",
     "CALENDAR_CONTRADICTS_CLOCK": "entries",
-    "CALENDAR_MISSING_TRADE_OPEN": "entries",
     "CALENDAR_REFETCH_FAILED": "entries",
     "CALENDAR_UNAVAILABLE": "entries",
     "ENTITLEMENT_LOST": "entries",
@@ -48,6 +47,7 @@ SILENT = {
     "LATCH_WEEK": "latch",
     # tried again at the next poll; one of the ringing pages follows when it goes on
     "BROKER_DUPLICATE": "retried",
+    "CALENDAR_MISSING_TRADE_OPEN": "retried",  # fetched again each minute; CLOSE_NOT_KNOWN when no clock says it either
     "BROKER_ERROR": "retried",
     "BROKER_REJECTED": "retried",
     "BROKER_TRANSPORT": "retried",

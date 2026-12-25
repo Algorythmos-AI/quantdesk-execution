@@ -461,7 +461,7 @@ class Gateway:
         self.lapsed, self.held = lapsed, held  # a page that no longer applies; a page held back (DAMPED)
         self.rings_now = rings_now  # QP: a page sent without sound that is a danger now
         self.own_flatten = OwnFlatten(self)  # QP: FLATTEN_NOT_FLAT
-        self.trade_watch = TradeWatch(self)  # QP: NO_KNOWN_STOP
+        self.trade_watch = TradeWatch(self)  # QP: NO_KNOWN_STOP, CLOSE_NOT_KNOWN, the latches at a start
         oms.opening_minute = self.in_opening_minute  # E7: wired here, so every gateway (and every test) has it
         oms.session_close = self._close_at
         oms.in_session = self._in_session
@@ -1448,6 +1448,7 @@ class Gateway:
             self.market_halt = self.market.market_halt()
             self._entitlement()
             account = self._view()
+            self.trade_watch.look(read=account is not None)  # QP: what it shows, before this poll changes anything
             self._account_gate()
             outage = getattr(self.b, "outage_s", None)
             if outage is not None and outage() > BROKER_OUTAGE_PAGE_S:
@@ -1463,7 +1464,6 @@ class Gateway:
                 except Exception as e:  # noqa: BLE001 — one trade's failure (a full disk) never stops the poll
                     self._page_once(getattr(e, "code", "TRADE_SYNC_FAILED"))
             self._watch_conditions()
-            self.trade_watch.look()  # what the read above shows, before this poll changes it
             self.own_flatten.begin()  # with a stale view too: a close that is due and cannot be sent counts
             # the protective paths run on this poll's view, or on the last one when it is under 30 s old (a 429 or a
             # timeout never skips a stop, a kill or the session-end flatten, E3); reconcile and latches need a fresh one

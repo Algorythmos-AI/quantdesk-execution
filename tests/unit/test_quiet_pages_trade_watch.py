@@ -11,8 +11,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from quantdesk_core.clock import ET
 
-from doubles.rig import OCC, Rig
+from doubles.rig import OCC, Rig, calendar
 from quantdesk_execution import runtime
 from quantdesk_execution.broker.base import TransportError
 from quantdesk_execution.broker.stream import TradeUpdate
@@ -373,6 +374,32 @@ def test_qp_the_broker_lost_while_the_stop_rests_is_silent(tmp_path: Path) -> No
         assert "BROKER_VIEW_STALE" in r.pages
 
 
+def test_qp_a_stop_whose_cancel_does_not_land_is_known_by_each_read_that_shows_it_and_by_nothing_else(
+    tmp_path: Path,
+) -> None:
+    """A read later than the ask that shows it resting: it rests. No read since the ask: the cancel may have landed."""
+    r = armed(tmp_path)
+    t = stock(r)
+    r.b.slow_cancel = True
+
+    def ask() -> None:
+        r.oms.s.cancel(t.stop_broker_id)
+
+    ask()
+    assert serve(r, 600, ask) == [] and r.b.resting_stops("ABC")
+    away(r)
+    at = serve(r, 300)
+    assert len(at) == 1 and 60 <= at[0] < 80
+
+
+def test_qp_a_stop_that_the_broker_is_taking_off_is_no_stop(tmp_path: Path) -> None:
+    r = armed(tmp_path)
+    t = stock(r)
+    r.b.rec(t.stop_broker_id).status = "pending_cancel"
+    at = serve(r, 300)
+    assert len(at) == 1 and 60 <= at[0] < 80
+
+
 def test_qp_a_restart_that_reads_the_stop_is_silent(tmp_path: Path) -> None:
     for make in (stock, option):
         (tmp_path / make.__name__).mkdir()
@@ -476,6 +503,160 @@ def test_qp_nothing_held_is_silent(tmp_path: Path) -> None:
     assert serve(r, 600) == [] and t.held == 0
 
 
+# ---- CLOSE_NOT_KNOWN -------------------------------------------------------------------------------------------------
+def _no_close(r: Rig) -> None:
+    r.market.cal = None
+    vars(r.b).update(clock=no_route)
+
+
+def _held_with_no_close(tmp_path: Path, at: dt.datetime = dt.datetime(2026, 12, 1, 15, 40, tzinfo=ET)) -> Rig:
+    r = armed(tmp_path, dt.datetime(2026, 12, 1, 15, 40, tzinfo=ET))
+    stock(r)
+    _no_close(r)
+    r.clock.t = at
+    r.restart()
+    return r
+
+
+def test_qp_a_close_nobody_knows_rings_after_five_minutes_and_once(tmp_path: Path) -> None:
+    r = _held_with_no_close(tmp_path)
+    serve(r, 290)
+    assert r.gw._close_at() is None and CLOSE not in r.pages and "CALENDAR_MISSING_TRADE_OPEN" in r.pages
+    serve(r, 20)
+    assert r.pages.count(CLOSE) == 1
+    serve(r, 3600)
+    assert r.pages.count(CLOSE) == 1 and any(t.held for t in r.oms.active())
+    assert listed(CLOSE) and runtime.page_priority(CLOSE) == 5
+
+
+def test_qp_the_five_minutes_are_this_process_s_own_on_the_monotonic_clock(tmp_path: Path) -> None:
+    r = _held_with_no_close(tmp_path)
+    mono = [1000.0]
+    r.gw.monotonic = lambda: mono[0]
+    r.beat()
+    r.gw.poll()
+    r.clock.t += dt.timedelta(minutes=10)
+    for at, want in ((1299.999, 0), (1300.0, 1)):
+        mono[0] = at
+        r.gw.trade_watch.check()
+        assert r.pages.count(CLOSE) == want
+
+
+@pytest.mark.parametrize("told", ["the calendar", "the broker's clock"])
+def test_qp_a_close_that_becomes_known_ends_the_page_and_the_count(tmp_path: Path, told: str) -> None:
+    for wait, paged in ((200, 0), (400, 1)):
+        (tmp_path / str(wait)).mkdir()
+        r = _held_with_no_close(tmp_path / str(wait), dt.datetime(2026, 12, 1, 12, 0, tzinfo=ET))
+        ended: list[str] = []
+        r.gw.resolve = ended.append
+        serve(r, wait)
+        assert r.pages.count(CLOSE) == paged
+        if told == "the calendar":
+            r.market.cal = calendar()
+        else:
+            del vars(r.b)["clock"]
+        serve(r, 200)
+        assert r.gw._close_at() is not None and r.pages.count(CLOSE) == paged == ended.count(CLOSE)
+        serve(r, 400)
+        assert r.pages.count(CLOSE) == paged
+
+
+def test_qp_a_day_without_a_session_is_known(tmp_path: Path) -> None:
+    """A stock held over the weekend, under its stop: the calendar says that there is no close today."""
+    r = armed(tmp_path)
+    t = stock(r)
+    r.clock.t = dt.datetime(2026, 12, 5, 12, 0, tzinfo=ET)
+    serve(r, 900)
+    assert t.held == 10 and r.gw._close_at() is None and CLOSE not in r.pages and CODE not in r.pages
+    _no_close(r)
+    r.restart()
+    serve(r, 400)
+    assert r.pages.count(CLOSE) == 1  # with neither, nobody knows even that
+
+
+def test_qp_a_close_nobody_knows_is_silent_with_nothing_held(tmp_path: Path) -> None:
+    r = armed(tmp_path, dt.datetime(2026, 12, 1, 15, 40, tzinfo=ET))
+    _no_close(r)
+    r.restart()
+    serve(r, 900)
+    assert r.gw._close_at() is None and CLOSE not in r.pages
+
+
+# ---- a latch that stood at the start ---------------------------------------------------------------------------------
+def _trip(r: Rig, *kinds: str) -> None:
+    for k in kinds:
+        r.gw.latches.trip(k, r.gw.ny_date().isoformat(), k.upper(), r.clock())
+
+
+def test_qp_a_ringing_latch_that_stands_at_a_start_is_paged_once_by_each_process(tmp_path: Path) -> None:
+    r = armed(tmp_path)
+    stock(r)
+    _trip(r, "unprotected", "stop_slippage", "day")
+    for n in (1, 2):
+        r.restart()
+        r.beat()
+        r.gw.poll()
+        assert r.pages.count("LATCH_UNPROTECTED") == n
+        serve(r, 300)
+        r.gw._paged.clear()  # as a new New York day does
+        serve(r, 300)
+        assert r.pages.count("LATCH_UNPROTECTED") == n
+    assert not {"LATCH_STOP_SLIPPAGE", "LATCH_DAY"} & set(r.pages)  # not on the ringing list
+
+
+def test_qp_a_latch_of_another_branch_is_covered_by_the_list_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    kinds = ("unprotected", "exit_not_flat", "held_past_close", "engine_silent", "blind_exits")
+    monkeypatch.setattr(latch_files, "STANDING", kinds)
+    r = armed(tmp_path)
+    stock(r)
+    _trip(r, *kinds)
+    r.restart()
+    r.beat()
+    r.gw.poll()
+    told = {p for p in r.pages if p.startswith("LATCH_")}
+    assert told == {"LATCH_UNPROTECTED", "LATCH_EXIT_NOT_FLAT", "LATCH_HELD_PAST_CLOSE"}
+    assert all(listed(c) for c in told)
+
+
+def test_qp_a_ringing_latch_that_cannot_be_read_stands(tmp_path: Path) -> None:
+    r = armed(tmp_path)
+    stock(r)
+    _trip(r, "unprotected")
+    (r.data / "latches" / "unprotected").write_text("{", encoding="utf-8")
+    r.restart()
+    r.beat()
+    r.gw.poll()
+    assert r.pages.count("LATCH_UNPROTECTED") == 1
+
+
+def test_qp_a_latch_at_a_start_waits_for_a_trade_that_is_held_and_ends_with_the_file(tmp_path: Path) -> None:
+    for name, gone in (("stands", False), ("removed", True)):
+        (tmp_path / name).mkdir()
+        r = armed(tmp_path / name)
+        _, t = r.entered(fill=False)
+        _trip(r, "unprotected")
+        r.restart()
+        serve(r, 20)
+        assert "LATCH_UNPROTECTED" not in r.pages, name
+        if gone:
+            (r.data / "latches" / "unprotected").unlink()
+        r.b.fill(t.entry_cid, "20.00")  # the entry was on its way when the last process ended
+        serve(r, 20)
+        assert r.oms.trades[t.trade_id].held == 10 and r.pages.count("LATCH_UNPROTECTED") == (0 if gone else 1), name
+
+
+def test_qp_a_latch_this_process_tripped_itself_is_paged_once(tmp_path: Path) -> None:
+    r = armed(tmp_path)
+    stock(r)
+    for o in r.b.resting_stops("ABC"):
+        o.status = "canceled"
+    r.b.positions = lambda: []  # type: ignore[method-assign]  # the read lags the fill: no stop goes back
+    serve(r, 120)
+    assert "unprotected" in r.gw.latches.active(r.gw.ny_date()) and r.pages.count("LATCH_UNPROTECTED") == 1
+
+
 # ---- a page only -----------------------------------------------------------------------------------------------------
 def _same_with_and_without(tmp_path: Path, mp: pytest.MonkeyPatch, code: str, play: Callable[[Rig], Trade]) -> None:
     got = []
@@ -483,7 +664,7 @@ def _same_with_and_without(tmp_path: Path, mp: pytest.MonkeyPatch, code: str, pl
         (tmp_path / name).mkdir()
         r = armed(tmp_path / name)
         if name == "without":  # for the process after a restart too
-            mp.setattr(TradeWatch, "look", lambda _self: None)
+            mp.setattr(TradeWatch, "look", lambda _self, *, read: None)
             mp.setattr(TradeWatch, "check", lambda _self: None)
         t = play(r)
         assert (code in r.pages) is (name == "with"), name
@@ -523,6 +704,23 @@ def test_qp_a_fault_in_the_watch_never_stops_a_poll(tmp_path: Path) -> None:
     assert t.state == "closed" and [k for e, k in r.logs if e == "trade_watch_failed"]
 
 
+def test_qp_the_orders_are_the_same_with_the_other_two_pages_and_without_them(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def play(r: Rig) -> Trade:
+        t = stock(r)
+        _trip(r, "unprotected")
+        _no_close(r)
+        r.restart()
+        serve(r, 400)
+        assert ("LATCH_UNPROTECTED" in r.pages) is (CLOSE in r.pages)
+        r.kill(3)
+        serve(r, 200, lambda: r.quotes.set("ABC", "19.99", "20.01"))
+        return r.oms.trades[t.trade_id]
+
+    _same_with_and_without(tmp_path, monkeypatch, CLOSE, play)
+
+
 # ---- on core's own pager ---------------------------------------------------------------------------------------------
 def _reaches(count: Callable[[], int], n: int) -> bool:
     return _until(lambda: count() >= n)
@@ -534,10 +732,7 @@ def test_qp_core_two_bare_periods_in_the_same_half_hour_both_ring(
     r = armed(tmp_path / "rig")
     d = Desk(tmp_path, monkeypatch)
     try:
-        d.quiet.may_hold = r.gw.may_hold
-        for o in (r.gw, r.oms, r.oms.s, r.gw.kill):
-            vars(o).update(page=d.pages.page)
-        r.gw.resolve, r.gw.rings_now = d.pages.resolve, d.pages.rings_now
+        _wired(r, d)
         t = entry(r)
 
         def loud() -> int:
@@ -558,3 +753,62 @@ def test_qp_core_two_bare_periods_in_the_same_half_hour_both_ring(
             assert _reaches(cleared, n)
     finally:
         d.close()
+
+
+def _wired(r: Rig, d: Desk) -> None:
+    d.quiet.may_hold = r.gw.may_hold
+    for o in (r.gw, r.oms, r.oms.s, r.gw.kill):
+        vars(o).update(page=d.pages.page)
+    r.gw.resolve, r.gw.rings_now = d.pages.resolve, d.pages.rings_now
+    d.t = r.clock().timestamp()
+
+
+@pytest.mark.parametrize("code", ["LATCH_UNPROTECTED", "FLATTEN_NOT_FLAT", CODE])
+@pytest.mark.parametrize("delivered", [False, True])
+def test_qp_core_a_page_that_died_with_its_process_rings_from_the_next_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, code: str, delivered: bool
+) -> None:
+    """Nothing of it is on the disk but the latch, the note or the start. A page that did get out is not sent twice."""
+    r = armed(tmp_path / "rig")
+    d = Desk(tmp_path, monkeypatch)
+    if code == "FLATTEN_NOT_FLAT":
+        stock(r)
+        r.quotes.q.clear()
+        r.kill(3)
+        wait = 310.0
+    else:
+        entry(r)
+        wait = 90.0
+        if code == CODE:
+            r.b.local_budget_refusals = 10**9
+        else:
+            r.b.positions = lambda: []  # type: ignore[method-assign]
+    _wired(r, d)
+
+    def loud(x: Desk) -> int:
+        return sum(code.lower() in s.text and s.sound in (1, 2) for s in x.sent)
+
+    if not delivered:
+        d.gate.clear()  # the network hangs
+    serve(r, wait)
+    if delivered:
+        assert _reaches(lambda: loud(d), 1)
+    else:
+        assert _until(lambda: d.pager._queues["pushover"].unfinished_tasks > 0)
+    (tmp_path / "junk").mkdir()
+    d.alerts.root, d.fault = tmp_path / "junk", RuntimeError  # the process ends: its threads reach nothing any more
+    n = loud(d)
+
+    e = Desk(tmp_path, monkeypatch)
+    try:
+        r.restart()
+        _wired(r, e)
+        serve(r, 90)
+        if delivered:
+            assert _until(lambda: e.pager._queues["pushover"].unfinished_tasks == 0) and loud(e) == 0 and n == 1
+        else:
+            assert _reaches(lambda: loud(e), 1)
+        assert any(t.held for t in r.oms.active())
+    finally:
+        d.close()
+        e.close()

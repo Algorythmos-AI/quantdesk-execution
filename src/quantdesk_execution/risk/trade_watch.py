@@ -9,8 +9,10 @@ Known is what a good read of the broker, or its stream, last said of an order of
 cancel of ours asked for it since. So:
 
   * the broker lost while the stop was seen resting: known, and silent;
+  * a cancel that does not land: known at every read, later than the ask, that shows the stop resting. When the reads
+    end it is not known, because the cancel may have landed;
   * a stop or a sell whose send was not answered, was refused, or was taken and not seen yet; a stop whose cancel was
-    asked, whatever came of it; a process that has not read the broker since it started: not known.
+    asked and that was not read since; a process that has not read the broker since it started: not known.
 
 What the outbox, the trade's file, its notes and the latches say proves nothing here: they are what the gateway meant to
 do. A stop of any size is a stop (STOP_UNDERSIZED tells one that is too small). Lots are what the trade's own book has,
@@ -20,6 +22,14 @@ It looks twice in a poll: when the broker has just been read, which shows what t
 So a stop that is put back between two sells of a close is seen. The minute runs on the monotonic clock and is kept in
 memory; no save, latch or note is asked, and a poll that raises does not skip it (`Gateway.poll`). A trade rings once,
 and again only when a stop was known in between; the end of a page is told, so that core takes the next one at once.
+
+CLOSE_NOT_KNOWN: for `NO_CLOSE_AFTER_S` of this process a trade was held while neither the calendar nor the broker's
+clock said when today's session ends, so the gateway cannot close it then. A day the calendar has no session for is
+known. CALENDAR_MISSING_TRADE_OPEN tells at once, without sound, that the calendar is missing: the clock may do.
+
+A latch of the ringing list (`quiet.RINGS`) that stood when this process started is paged once more by it while a trade
+is held: the page of the process that tripped it may have died in its memory, and the file says nothing of that. A file
+that cannot be read is a latch in force.
 
 No order, price, step or time of the gateway depends on anything here, it makes no call to the broker, and a fault in it
 never stops a poll."""
@@ -31,6 +41,7 @@ from typing import TYPE_CHECKING, Final
 
 from quantdesk_execution.broker.statuses import RESTING, is_resting_protection
 from quantdesk_execution.oms.trades import Trade
+from quantdesk_execution.quiet import listed
 from quantdesk_execution.risk.own_flatten import end_trade_page, page_trade
 
 if TYPE_CHECKING:
@@ -38,6 +49,8 @@ if TYPE_CHECKING:
 
 BARE_AFTER_S: Final = 60.0
 NO_KNOWN_STOP: Final = "NO_KNOWN_STOP"
+NO_CLOSE_AFTER_S: Final = 300.0
+CLOSE_NOT_KNOWN: Final = "CLOSE_NOT_KNOWN"
 
 
 class TradeWatch:
@@ -45,15 +58,20 @@ class TradeWatch:
         self.gw = gw
         self._bare: dict[str, float] = {}  # trade id -> since when nothing is known to cover it (monotonic)
         self._told: dict[str, Trade] = {}  # paged, and no stop known since
+        self._held = False  # the last look found lots
+        self._no_close: float | None = None  # since when today's close is not known with a trade held (monotonic)
+        self._stood: set[str] | None = None  # the ringing latches in force at the start, until they are paged
 
-    def look(self) -> None:
-        """The broker has just been read, or could not be."""
-        self._try(self._look)
+    def look(self, *, read: bool) -> None:
+        """At the start of a poll, when the broker has just been read (`read`), or could not be."""
+        self._try(lambda: self._look(read=read))
 
     def check(self) -> None:
         """At the end of every poll, one that raised too."""
-        self._try(self._look)
+        self._try(lambda: self._look(read=False))
         self._try(self._stops)
+        self._try(self._close)
+        self._try(self._latches)
 
     def _try(self, step: Callable[[], None]) -> None:
         try:
@@ -62,11 +80,11 @@ class TradeWatch:
             self.gw.log("trade_watch_failed", error=e.__class__.__name__)
 
     # ---- NO_KNOWN_STOP -----------------------------------------------------------------------------------------------
-    def _look(self) -> None:
+    def _look(self, *, read: bool) -> None:
         now, held = self.gw.monotonic(), set()
         for t in self.gw.oms.active():
             try:
-                lots, stop, sell = self.lots(t) > 0, self._known(t, stop=True), self._known(t, stop=False)
+                lots, stop, sell = self.lots(t) > 0, self._known(t, read, stop=True), self._known(t, read, stop=False)
             except Exception as e:  # noqa: BLE001 — not known, which counts; the other trades are looked at
                 self.gw.log("trade_watch_failed", error=e.__class__.__name__)
                 lots, stop, sell = True, False, False
@@ -79,6 +97,7 @@ class TradeWatch:
                 self._bare.pop(t.trade_id, None)
             else:
                 self._bare.setdefault(t.trade_id, now)
+        self._held = bool(held)
         for k in (self._bare.keys() | self._told.keys()) - held:
             self._bare.pop(k, None)
             self._over(k)
@@ -97,12 +116,13 @@ class TradeWatch:
             self._told[k] = t
             page_trade(self.gw, t, NO_KNOWN_STOP)
 
-    def _known(self, t: Trade, *, stop: bool) -> bool:
-        """Is a stop of the trade known to rest (`stop`), or a sell of it known to work?"""
+    def _known(self, t: Trade, read: bool, *, stop: bool) -> bool:
+        """Is a stop of the trade known to rest (`stop`), or a sell of it known to work? `read`: what is kept of the
+        orders was read after every cancel asked so far."""
         s = self.gw.oms.s
         for i in self._ids(t, stop=stop):
             o = s._open.get(i)
-            if o is None or i in s.cancel_asked or i in s.gone:
+            if o is None or i in s.gone or (i in s.cancel_asked and not read):
                 continue
             if is_resting_protection(o) if stop else (o.side == "sell" and o.status in RESTING and o.remaining > 0):
                 return True
@@ -127,3 +147,30 @@ class TradeWatch:
             cid = s.ob.by_broker_id.get(i)
             sold[i] = max(sold.get(i, 0), o.filled_qty if o is not None else 0, s.ob.legs[cid].filled_qty if cid else 0)
         return max(bought - sum(sold.values()), 0)
+
+    # ---- CLOSE_NOT_KNOWN ---------------------------------------------------------------------------------------------
+    def _close(self) -> None:
+        gw = self.gw
+        if not self._held or gw._close_at() is not None or (gw._days_ok() and gw._session() is None):
+            self._no_close = None
+            return
+        now = gw.monotonic()
+        if self._no_close is None:
+            self._no_close = now
+        if not 0 <= now - self._no_close < NO_CLOSE_AFTER_S:
+            gw._condition(CLOSE_NOT_KNOWN)  # paged once a day while it lasts, and resolved when it ends
+
+    # ---- the latches at the start ------------------------------------------------------------------------------------
+    def _latches(self) -> None:
+        if self._stood is None:
+            self._stood = self._ringing()
+        if not self._stood or not (self._held or self.gw._holding()):
+            return
+        for kind in sorted(self._stood & self._ringing()):
+            self.gw._page_once(f"LATCH_{kind.upper()}")  # one this process tripped itself is paged already
+        self._stood = set()
+
+    def _ringing(self) -> set[str]:
+        """The latches in force whose page is on the ringing list, one whose file cannot be read among them."""
+        kinds = {x.split(":")[0] for x in self.gw.latches.active(self.gw.ny_date())}
+        return {k for k in kinds if listed(f"LATCH_{k.upper()}")}
