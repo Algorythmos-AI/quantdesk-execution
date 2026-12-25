@@ -183,6 +183,8 @@ class OMS:
         self._no_end: dict[str, int] = {}  # reads of the list in a row that showed a sell without its end
         # a stop's order id -> the fresh views in a row that show it gone, and when the first of them was read
         self._gone_views: dict[str, tuple[int, dt.datetime]] = {}
+        # for each stop: the lots no trade owns in the fresh views of the last GONE_VIEWS_S that still showed it
+        self._ownerless: dict[str, list[tuple[dt.datetime, int]]] = {}
         self._gap_since: dict[str, dt.datetime] = {}  # LO-6: a trade in one of the gaps of `watch_gaps` -> since when
         # LO-7: a closed trade with an order left -> since when, how many tries, and the last of them
         self._left: dict[str, tuple[dt.datetime, int, dt.datetime]] = {}
@@ -768,16 +770,25 @@ class OMS:
     ) -> None:
         """Counts, for each such stop, the fresh views in a row that show it gone: it is not in the open orders, the
         account holds every lot of its trades, and it counts as held for orders only what the listed sells hold. So
-        for each order a closed trade left; the account may hold none of its lots any more."""
+        for each order a closed trade left; the account may hold none of its lots any more.
+        A stop that filled looks the same when the account also holds a lot no trade owns: that lot then stands in for
+        the one sold. So the lots no trade owns must be no fewer than while the stop was still shown. One the broker
+        took that this process never saw listed is not gone by the views while the account holds such lots."""
         p = positions.get(t.symbol) if fresh else None
         lots = sum(x.held for x in self.active() if x.symbol == t.symbol)
         free = p is not None and p.qty >= lots and p.qty_available >= p.qty - self._resting_sells(t.symbol, open_orders)
         if not t.active:
             free = free or (fresh and p is None and not lots)
-        listed = {o.client_order_id for o in open_orders}
+        listed, now = {o.client_order_id for o in open_orders}, self.s.resolver.steady()
+        others = (p.qty if p is not None else 0) - lots
         for x in self._stop_legs(t) if t.active else self._left_legs(t):
-            if free and x.cid not in listed:
-                n, since = self._gone_views.get(x.cid, (0, self.s.resolver.steady()))
+            seen = self._ownerless.get(x.cid, [])
+            if fresh and (x.cid in listed or (not seen and not x.broker_id)):
+                seen = [s for s in seen if (now - s[0]).total_seconds() <= GONE_VIEWS_S] + [(now, others)]
+                self._ownerless[x.cid] = seen
+            may_have_filled = t.active and (others < max(n for _, n in seen) if seen else others > 0)
+            if free and x.cid not in listed and not may_have_filled:
+                n, since = self._gone_views.get(x.cid, (0, now))
                 self._gone_views[x.cid] = n + 1, since
             else:
                 self._gone_views.pop(x.cid, None)
@@ -786,6 +797,7 @@ class OMS:
         """Its own lookup answered: the order, or a 404."""
         if there:
             self._said_gone.discard(cid)
+            self._gone_views.pop(cid, None)  # the views that showed it gone were wrong: they count anew
         else:
             self._said_gone.add(cid)
 
@@ -841,7 +853,8 @@ class OMS:
         for i in going:
             if not self.s.cancel(i) and not self._cancel_asked(i):
                 return False  # no cancel of ours is on its way (refused, or not sent): nothing to wait for or to read
-            ok, o = self.s.confirm_terminal(i, priority=True)
+            # what a closed trade left is looked at once a try (`LEFT_S`): the other trades need the calls and the poll
+            ok, o = self.s.confirm_terminal(i, priority=True, looks=None if t.active else 1)
             if o is not None:
                 self._book_sell(t, o)
             if not ok:

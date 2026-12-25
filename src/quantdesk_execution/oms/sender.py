@@ -363,36 +363,40 @@ class Sender:
         self.cancel_asked.add(broker_id)
         self.cancel_asks[broker_id] = self.cancel_asks.get(broker_id, 0) + 1
 
-    def confirm_terminal(self, broker_id: str, *, priority: bool = False) -> tuple[bool, BrokerOrder | None]:
+    def confirm_terminal(
+        self, broker_id: str, *, priority: bool = False, looks: int | None = None
+    ) -> tuple[bool, BrokerOrder | None]:
         """(True, order) once the broker reports a terminal status; (False, last) otherwise. A 404 or a failed read
         is never a confirmation (C1, M4 of the earlier audit): the order may still be working. `priority` as in
-        `read_id`."""
+        `read_id`. `looks`: how often it is looked up at most (`confirm_polls` unless given)."""
         budget = getattr(self.b, "budget", None)
         # the polls use the budget's windows only, never a call the trade holds for what comes after the cancel
         with nullcontext() if budget is None else cast("AbstractContextManager[None]", budget.polling()):
-            return self._confirm(broker_id, priority)
+            return self._confirm(broker_id, priority, looks or self.confirm_polls)
 
-    def _confirm(self, broker_id: str, priority: bool) -> tuple[bool, BrokerOrder | None]:
+    def _confirm(self, broker_id: str, priority: bool, looks: int) -> tuple[bool, BrokerOrder | None]:
         start = self.clock()
         try:
-            ok, last = self._ended(broker_id, priority)
+            ok, last = self._ended(broker_id, priority, looks)
         except BaseException:
             self.cancel_took.append(self.clock() - start)
             raise
+        if looks < self.confirm_polls:
+            return ok, last  # one look for an order a closed trade left: it waits for no cancel
         if ok or not self._broke_off:  # one not seen to land took at least that long; one not waited for says nothing
             self.cancel_took.append(self.clock() - start)
         return ok, last
 
-    def _ended(self, broker_id: str, priority: bool) -> tuple[bool, BrokerOrder | None]:
+    def _ended(self, broker_id: str, priority: bool, looks: int) -> tuple[bool, BrokerOrder | None]:
         last: BrokerOrder | None = None
         self._broke_off = False
         budget, refused = getattr(self.b, "budget", None), 0
         if self.cancel_asks.get(broker_id, 0) > 1:
             budget = None  # asked again: `OMS.follow_cancel` reads for it, not every post of the exit
-        for i in range(self.confirm_polls):
+        for i in range(looks):
             try:
                 if budget is not None and (
-                    refused == HELD_READ_AFTER or (0 < refused < HELD_READ_AFTER and i == self.confirm_polls - 1)
+                    refused == HELD_READ_AFTER or (0 < refused < HELD_READ_AFTER and i == looks - 1)
                 ):
                     refused = HELD_READ_AFTER + 1  # no window has a call: the held one, once, at the last look latest
                     with budget.held_read():
@@ -409,7 +413,7 @@ class Sender:
                 last = o
                 if statuses.is_terminal(o.status):
                     return True, o
-            if i < self.confirm_polls - 1:
+            if i < looks - 1:
                 if self.past_deadline():
                     break  # not confirmed in this poll: the caller treats it as unconfirmed and the next poll goes on
                 self.sleep(self.poll_s)

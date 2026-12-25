@@ -80,6 +80,24 @@ def test_joined_a_wait_for_a_cancel_that_was_broken_off_says_nothing_of_how_long
     assert len(s.cancel_took) == 1 and s.cancel_took[0] > 0
 
 
+def test_joined_one_look_for_an_order_a_closed_trade_left_says_nothing_of_how_long_a_cancel_takes(
+    tmp_path: Path,
+) -> None:
+    """Five such looks would push the times of the real waits out, and a stop would go too late for its sell to follow."""
+    r = Rig(tmp_path)
+    r.arm()
+    _, t = r.entered()
+    s = r.oms.s
+    s.cancel_took.clear()
+    s.cancel_took.append(4.0)
+    for ends in (False, True):
+        if ends:
+            r.b.cancel(t.stop_broker_id)
+        for _ in range(5):
+            assert s.confirm_terminal(t.stop_broker_id, priority=True, looks=1)[0] is ends
+    assert list(s.cancel_took) == [4.0]
+
+
 # ---- two stops in an outage of the lease store --------------------------------------------------------------------------------
 def test_joined_a_trade_under_two_stops_is_kept_under_them_in_an_outage_and_not_paged_as_bare(tmp_path: Path) -> None:
     r, t, _, _, _ = two_stops(tmp_path)

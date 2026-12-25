@@ -5,6 +5,7 @@ lots it counts as free (strict) and with one that takes it (lax)."""
 from __future__ import annotations
 
 import datetime as dt
+import itertools
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -15,6 +16,7 @@ from quantdesk_core.kill import KillState
 from doubles.fake_broker import Rec
 from doubles.real_reads import RealReads
 from doubles.rig import OCC, Rig
+from quantdesk_execution.broker.base import TransportError
 from quantdesk_execution.broker.budget import RESIZE_CALLS
 from quantdesk_execution.oms.trades import Trade
 from quantdesk_execution.outbox.machine import S
@@ -487,3 +489,113 @@ def test_lo1_two_stops_that_came_without_a_crash_are_closed_as_safely(
     took, bare = go(r, how, 90)
     assert w.tries == [] and w.over == 0
     assert r.b.held_qty(OCC) == 0 and took <= 75 and bare <= 20
+
+
+# ---- what the views alone may not end ----------------------------------------------------------------------------
+@pytest.mark.parametrize("ids", ["504", "404"])
+@pytest.mark.parametrize("moment", ["at its cancel", "before"])
+def test_lo10_a_stop_that_filled_beside_a_lot_no_trade_owns_is_not_taken_for_ended_unsold(
+    tmp_path: Path, ids: str, moment: str
+) -> None:
+    """The account holds one more lot than the trade. The stop fills, and neither its lookups nor the order list tell:
+    the account still holds one free lot, which is not the trade's. The exit sells nothing until its fill is known."""
+    r = Rig(tmp_path)
+    r.arm(per_trade_max_loss_usd=1000, per_day_max_loss_usd=5000, per_week_max_loss_usd=9000)
+    t = option_entry(r, 1)
+    r.b.pos[OCC][0] += 1
+    polls(r, 10, every=2.0)
+    net, own, real = RealReads(r), t.stop_broker_id, r.b.cancel
+
+    def fills() -> None:
+        r.b.fill(own, "1.50")
+        net.dead = lambda kind, key: kind == "list" or (kind in ("id", "cid") and ids == "504")
+        net.change = lambda kind, key, body: None if kind in ("id", "cid") else body
+
+    def cancel(oid: str, **kw: Any) -> None:
+        if oid == own and r.b.orders[own].filled == 0:
+            fills()
+        real(oid, **kw)
+
+    r.b.cancel = cancel  # type: ignore[method-assign,assignment]
+    if moment == "before":
+        fills()
+    doc = exit_intent(r, qty=1)
+    for _ in range(45):
+        r.submit(doc)
+        r.clock.sleep(2.0)
+        r.beat()
+        r.gw.poll()
+    assert [x for x in r.b.orders.values() if x.side == "sell" and x.id != own] == []
+    net.dead, net.change = (lambda kind, key: False), (lambda kind, key, body: body)
+    polls(r, 40, until=lambda: not t.active, every=2.0)
+    assert t.state == "closed" and t.sold_qty == 1 and r.b.held_qty(OCC) == 1
+
+
+def test_lo10_a_stop_that_ended_unsold_beside_a_lot_no_trade_owns_still_rests_again(tmp_path: Path) -> None:
+    """The same dark, but the broker ended the stop: no lot is missing, so the views may tell its end as before."""
+    r = Rig(tmp_path)
+    r.arm(per_trade_max_loss_usd=1000, per_day_max_loss_usd=5000, per_week_max_loss_usd=9000)
+    t = option_entry(r, 1)
+    r.b.pos[OCC][0] += 1
+    polls(r, 10, every=2.0)
+    net, own = RealReads(r), t.stop_broker_id
+    net.dead = lambda kind, key: kind in ("id", "cid", "list")
+    r.b._cancel_now(r.b.orders[own])
+    polls(r, 40, until=lambda: resting(r) == [1], every=2.0)
+    assert resting(r) == [1] and t.stop_broker_id != own
+
+
+@pytest.mark.parametrize("foreign", [0, 1])
+def test_lo10_after_a_restart_a_stop_nobody_saw_listed_rests_again_unless_the_account_holds_more_than_the_books(
+    tmp_path: Path, foreign: int
+) -> None:
+    """The broker ended the stop while no process ran, and nothing but the views tells. With exactly the lots of the
+    books in the account they may tell its end; with more it waits, and is paged. Joined: with the order list unread
+    the trade is held for it first (FX-4), so the views count from then on, and the stop is back later."""
+    r = Rig(tmp_path)
+    r.arm(per_trade_max_loss_usd=1000, per_day_max_loss_usd=5000, per_week_max_loss_usd=9000)
+    t = option_entry(r, 1)
+    r.b.pos[OCC][0] += foreign
+    r.b._cancel_now(r.b.orders[t.stop_broker_id])
+    next_process(r)
+    r.pages.clear()
+    RealReads(r).dead = lambda kind, key: kind in ("id", "cid", "list")
+    polls(r, 300, every=2.0)
+    assert resting(r) == ([] if foreign else [1])
+    assert "NO_STOP_ORDER_UNKNOWN" in r.pages
+
+
+def test_lo10_a_stop_its_own_lookup_shows_working_is_not_ended_by_the_views_before_it(tmp_path: Path) -> None:
+    """For 40 s the views leave the stop out and call its lot free, while its own lookup says that it rests. One lookup
+    then fails: the wrong views before it count for nothing."""
+    r = Rig(tmp_path)
+    r.arm(per_trade_max_loss_usd=1000, per_day_max_loss_usd=5000, per_week_max_loss_usd=9000)
+    t = option_entry(r, 1)
+    polls(r, 4)
+    net, w, own, plain = RealReads(r), Watched(r, lax=True), t.stop_broker_id, r.b.positions
+    r.b.positions = lambda: [replace(p, qty_available=p.qty) for p in plain()]  # type: ignore[method-assign]
+    net.change = lambda kind, key, body: [x for x in body if x["id"] != own] if kind == "open" else body
+    polls(r, 40, every=2.0)
+    net.dead = lambda kind, key: kind in ("id", "cid", "list")
+    polls(r, 6, every=2.0)
+    assert w.tries == [] and [x.id for x in r.b.resting_stops(OCC)] == [own] and t.stop_broker_id == own
+
+
+def test_lo10_closing_reads_that_fail_are_not_asked_again_at_every_poll(tmp_path: Path) -> None:
+    """No routine call is left and the positions do not answer: the open orders before them cost a protective call each
+    time, so the two are asked for at most once in 30 s, answered or not."""
+    r = Rig(tmp_path)
+    r.arm(per_trade_max_loss_usd=1000, per_day_max_loss_usd=5000, per_week_max_loss_usd=9000)
+    option_entry(r, 1)
+    asked: list[dt.datetime] = []
+
+    def no_view() -> Any:
+        raise TransportError("RATE_BUDGET")
+
+    def fails() -> Any:
+        asked.append(r.clock())
+        raise TransportError("http 503")
+
+    r.b.account, r.b.closing_reads = no_view, fails  # type: ignore[method-assign]
+    polls(r, 100, every=2.0)
+    assert len(asked) == 3 and all((b - a).total_seconds() >= 30 for a, b in itertools.pairwise(asked))

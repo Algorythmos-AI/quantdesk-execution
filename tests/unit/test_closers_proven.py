@@ -29,6 +29,8 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from doubles.night import NightRig, disarm_codes, option_trade, run, run_until, sells, wakes
 from doubles.rig import OCC
 from quantdesk_execution.broker.base import TransportError
@@ -282,19 +284,43 @@ def test_f7_a_stop_never_acknowledged_within_sixty_seconds_of_the_fill_is_closed
 
 
 def test_f7_a_stop_whose_outcome_stays_unknown_for_sixty_seconds_after_the_fill_is_closed_and_disarmed(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Its lookups are not answered and the order history cannot be read, so nothing proves that it never arrived."""
     r = NightRig(tmp_path)
     r.arm()
     before = disarm_codes(r)
     t, filled_at = _filled(r)
     _stop_lookups_get_no_answer(r)
+
+    def unread(*_a: object, **_kw: object) -> Any:
+        raise TransportError("ReadTimeout")
+
+    monkeypatch.setattr(r.b, "orders_since", unread)
     r.fill_sells_when_sleeping(OCC)
     run_until(r, filled_at + SIXTY + A_FEW_POLLS, every=2)
     assert len(t.protect_cids) == 1 and not r.b.resting_stops(OCC)  # one stop sent; the broker has none
     assert t.state == "closed", "sixty seconds after the fill with no stop the broker confirmed: the trade is open"
     _closed_by_the_closer(r, t)
     assert len(disarm_codes(r)) > len(before) and not r.gw.armed()
+
+
+def test_f7_a_stop_the_order_history_shows_never_arrived_is_sent_again_and_its_trade_is_kept(tmp_path: Path) -> None:
+    """The same loss with an order history that answers: two whole views show no stop, and the history has none (LO-3)."""
+    r = NightRig(tmp_path)
+    r.arm()
+    before = disarm_codes(r)
+    t, filled_at = _filled(r)
+    _stop_lookups_get_no_answer(r)
+    r.fill_sells_when_sleeping(OCC)
+    most = 0
+    for s in range(2, 121, 2):
+        run_until(r, filled_at + dt.timedelta(seconds=s), every=2)
+        most = max(most, len(r.b.resting_stops(OCC)))
+        assert s < 30 or len(r.b.resting_stops(OCC)) == 1
+    assert most == 1 and len(t.protect_cids) == 2  # the one that was lost, and the one that rests
+    assert t.state == "open" and t.held == 1 and not sells(r, OCC)
+    assert disarm_codes(r) == before and r.gw.armed()
 
 
 # ---- (d) the broker's own timestamps, not the polls' -------------------------------------------------------------

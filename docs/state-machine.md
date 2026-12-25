@@ -217,9 +217,17 @@ answer or by its row in the order history. A 404 or a missing row confirms nothi
 it is taken as ended by the views alone: two fresh ones in a row that show every lot held and free, if this gateway
 asked for its cancel or its own lookup answered 404; else views that agree for 30 s. Until then nothing is sold.
 
+A stop that filled looks the same in the views when the account also holds a lot no trade owns: that lot stands in for
+the one sold. So the lots no trade owns are counted while the stop is still listed, and once there are fewer of them the
+views no longer end it: its own answer or its row in the order history must. The same holds for a stop the broker took
+that this process never saw listed while the account holds more lots than the books. Its lots can then be without a stop
+for as long as neither is answered (`NO_STOP_ORDER_UNKNOWN`). One case is left: exactly one trade's worth of lots no
+trade owns, a stop that filled and that this process never saw listed (a restart), and no answer about it. The views
+then match the books and a stop is rested for a lot that is sold already.
+
 A trade that closes leaves no order behind. A sell settled as lost can still arrive and fill; the stop that rests by
 then, or a later sell, would sell lots nobody holds. Each is cancelled and confirmed ended as above, after 4, 4, 10 and
-then every 15 s, until it is. `ORDER_LEFT_BY_CLOSED_TRADE` is paged once a trade when that takes longer than 20 s.
+then every 15 s, until it is, and looked up twice a try at most. `ORDER_LEFT_BY_CLOSED_TRADE` is paged once a trade when that takes longer than 20 s.
 
 `NO_STOP_ORDER_UNKNOWN` is paged once a trade when, for 20 s, lots are held and no sell works on them while the cancel of
 their stop is out and unconfirmed, while nothing tells whether the rest of a part-filled purchase has ended, or while
@@ -243,6 +251,8 @@ Measured with the broker double and the real adapter's reads, every other answer
 | a sell's send was lost and never arrived | about 120 s, up to 129 s after a crash (the window above) | `ORDER_OUTCOME_UNKNOWN` |
 | an entry filled in part, its lookups dead, 404 or 429 | up to 8 s (the order list shows the rest ended) | none |
 | the same, and the order list unread, or without its end | while it lasts: the rest may still fill, so no stop is rested on a guess; past 15 s a sell is offered for seconds at a time | `NO_STOP_ORDER_UNKNOWN` after 12 to 26 s, `PROTECT_FAILED_CLOSING` |
+| one lot, its entry filled, and the account, the positions or the open orders alone unread since before the fill | while it lasts, and one poll more | `BROKER_VIEW_STALE` after about 32 s, `BROKER_UNREACHABLE` after about 64 s |
+| more than one lot, every lot known to have filled sold again while the entry is not known to have ended | not cured: a lot that fills after that has no stop until the entry's end is known | not measured |
 | no call left in any window when a stop's cancel lands late | up to 12 s | `BROKER_VIEW_STALE` |
 | the order lookups and the open orders both unread | while it lasts | `BROKER_VIEW_STALE` |
 | the only sell reads `done_for_day` or `calculated` | while it lasts | `NO_STOP_ORDER_UNKNOWN` after 20 to 30 s |
