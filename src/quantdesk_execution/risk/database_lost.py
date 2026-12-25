@@ -405,6 +405,8 @@ class DatabaseLost(Outage):
                 self._each(self._followed(), step)
 
     def _reopen_all(self) -> None:
+        """`renewed` has cleared `_started` by now. It is asked all the same: whatever the order of the poll's steps, no
+        trade that `_close` still closes is set open."""
         gw = self.gw
         if gw.lease.outage_s() is None and gw.lease.token is not None and not self._started and gw._may_close():
             self._each(gw.oms.active(), self._reopen)
@@ -419,11 +421,13 @@ class DatabaseLost(Outage):
         for leg in (oms.s.ob.legs.get(c) for c in t.exit_cids):
             if leg is None or not leg.terminal or (leg.filled_qty and leg.avg_price is None):
                 return  # it may still sell, or what it sold is not booked yet
+            if leg.cid in oms._read_again:
+                return  # only the order list told its end, and its row may lack a fill (LO-8): asked again next poll
         stops = oms.stops_resting(t, gw.open_orders)
         if any(oms._cancel_asked(o.id) for o in stops) or sum(o.remaining for o in stops) < t.held:
             return
         t.state, t.exit_reason = "open", ""
-        oms.save(t)
+        oms.note(t, "REOPENED_AFTER_DATABASE_LOST")  # saves the trade
 
     def _go_on(self, t: Trade) -> None:
         """With no view the poll leaves a working sell alone, and its cancel would land unseen too."""

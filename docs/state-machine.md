@@ -99,7 +99,7 @@ process starts from the file, from the journal and, for an order neither of them
 |---|---|
 | the sells and stops sent (`exit_cids`, `protect_cids`, `exit_sent_at`) | each is in the journal before it is sent; `_relink` gives them back to the trade. A stop sent later than the one the file names is the trade's stop |
 | the fills booked (`sells`), and `closed` | booked again from the legs by the first poll (`_book_sell_legs`, by value: a fill is never booked twice), and the trade closes again |
-| `state` (`open` for `exiting`, or the reverse) | a working sell is followed whatever the state says; with none the trade is open and its stop is checked |
+| `state` (`open` for `exiting`, or the reverse) | a working sell is followed whatever the state says, and the trade is open when that poll sees it end unsold; with none its stop is checked, and a trade left `exiting` stays so, but for one of the database rule (kill-states.md) |
 | the stop's id, when the file names a stop this gateway cancelled and no later one is in the journal | read as ended and taken for a missing stop: one `PROTECT_MISSING` page too many, and a stop rests again (never a lot without one) |
 | the exit tied to the trade (`exit_intents`), its held record (`held_exits`) | an exit posted again is answered `duplicate` when its sell is in the journal; otherwise it is matched by engine and symbol, never to a trade opened after it was created |
 | the flatten's tries, the starts of a deferral or of an unknown halt | the collars start from the narrowest again (a market order comes later, never sooner) and the 5-minute bound starts again; the last call before the close does not depend on it |

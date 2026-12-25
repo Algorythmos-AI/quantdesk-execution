@@ -2445,6 +2445,7 @@ unit/test_database_lost_reopened.py, the trade once the database is back and its
 - `test_db6_a_stop_that_fills_after_the_trade_is_open_again_is_no_sale_of_this_rule`
 - `test_db6_a_trade_is_not_open_again_while_its_sell_may_still_work`
 - `test_db6_a_trade_that_a_kill_closes_is_left_to_the_kill`
+- `test_db6_a_sell_whose_end_only_the_list_told_is_read_by_its_id_first`
 - `test_db6_any_doubt_leaves_the_trade_as_it_is`
 
 unit/test_ordinary_nights.py, seeded nights on which the store answers, compared with what they did before the rule:
