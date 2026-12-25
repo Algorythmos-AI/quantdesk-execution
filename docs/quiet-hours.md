@@ -9,9 +9,9 @@ usable, and neither are more than 12 hours on the clock (`07:00-22:00` is a star
 has no default. Missing, malformed, not usable, a start equal to the end, or a time zone that does not exist: there are
 no quiet hours, and every page is core's own request, byte for byte. The hours follow the wall clock of the zone, both
 daylight-saving changes included. The start logs `quiet_hours` with a `state`: `on`, `unset`, `unreadable` (not one of
-the above, or not usable), or `not_set` (core's channels could not take the rule, or there is no pager; every page
-rings), and with `quiet_now`: true when the state is `on` and these are quiet hours, false otherwise. Never the hours
-or the zone.
+the above, or not usable), or `not_set` (core's channels could not take the rule, and every page rings; or there is no
+pager, and no page goes out at all), and with `quiet_now`: true when the state is `on` and these are quiet hours, false
+otherwise. Never the hours or the zone. A clock that cannot be read means that the page rings.
 
 **What a silent page is.** Pushover priority -1, with nothing repeated, and Telegram without a notification sound. Its
 text still says `URGENT` (or `ALERT`, `NOTICE`): on Pushover as always, on Telegram after core's own word for a silent
@@ -26,25 +26,31 @@ with its 60 s marker, its spool and its ledger line, and when it is lost entries
 | cannot be closed, or is not one the system manages | `SELL_REFUSED_REPEATEDLY`, `FLATTEN_LADDER_EXHAUSTED`, `FLATTEN_NOT_FLAT`, `CLOSE_NOT_KNOWN`, `EOD_NOT_FLAT`, `SHORT_POSITION`, `UNKNOWN_POSITION`, `SHORT_DELIVERY`, `PROTECT_FAILED_CLOSING` (bare while it is closed), `LATCH_EXIT_NOT_FLAT`, `LATCH_HELD_PAST_CLOSE` |
 | is not known to a job | `EOD_POSITIONS_UNREADABLE`, `DNE_SWEEP_FAILED` |
 
-Numbers may follow a code: a trade's (`_T3`), a second outage's (`_2`). Every other code is sent without sound, and is
-written down with one word why in `tests/unit/test_quiet_pages_codes.py`
-(`test_qp_every_page_code_is_on_the_ringing_list_or_is_written_down_as_silent`). That test reads the codes from `src`
-and fails for one that is on neither list, or whose code it cannot work out, so a page that comes with another branch
-is decided before it is merged. `FLATTEN_DEFERRED` (no quote, or a halt) is on the silent one: the stop rests and the
-close is tried at every poll; `FLATTEN_FAILED` too. When such a close goes on for five minutes, `FLATTEN_NOT_FLAT`
-rings. Core's own notices ("Pushover did not accept a page") are silent.
+Numbers may follow a code: a trade's (`_T3`), a second outage's (`_2`).
 
-**`NO_KNOWN_STOP`** (`risk/trade_watch.py`). For 60 s in a row a trade held lots, no stop was **known** to rest for them
-and no sell of it was **known** to work. Known is what a good read of the broker, or its stream, last said of an order of
-the trade, with no cancel of ours asked for it since. So it is silent when the broker is lost while the stop was seen
-resting, and while reads go on showing a stop whose cancel does not land. It rings for a stop or a sell whose send was not answered, a rate limit (the broker's or the gateway's
-own), a stop whose cancel was asked while the sell after it is in doubt, a save that fails, and a process that has not
-read the broker since it started. A stop of any size counts as one (`STOP_UNDERSIZED` tells one that is too small). An
-answer to a send is no read: a broker lost in the two seconds between a stop's answer and the next read rings. The
-minute runs on the monotonic clock and is kept in memory; no save, latch or note is asked, and it goes on when a poll
-raises. A trade rings once, and again only when a stop was known in between; the end is told (a silent `cleared`). A
-normal exit, a stop raise and a flatten between its price steps put a stop or a sell there within the minute, and are
-silent.
+**What is silent** (`quiet.SILENT`, and `quiet.SILENT_FAMILIES` for codes with a reason after a fixed word), each with
+one word why. **A code on neither list rings as a listed one does:** nobody decided it, so it is not known to be
+harmless. `test_qp_every_page_code_is_on_the_ringing_list_or_is_written_down_as_silent`
+(`tests/unit/test_quiet_pages_codes.py`) reads the codes from `src` and fails for one that is on neither, so that a page
+that comes with another branch is decided before it is merged. It sees the usual ways to raise a page (a literal, a
+constant, a local name, a function that hands its code on). It does not see all of them: not a code out of a dict, for
+example, nor one passed through `getattr`, `*args` or a lambda. A page it misses rings while a trade may be open.
+
+`FLATTEN_DEFERRED` (no quote, or a halt) is silent: the stop rests and the close is tried at every poll;
+`FLATTEN_FAILED` too. When such a close goes on for five minutes, `FLATTEN_NOT_FLAT` rings. Core's own notices
+("Pushover did not accept a page") are silent.
+
+**`NO_KNOWN_STOP`** (`risk/trade_watch.py`). For 60 s in a row a trade held lots, no stop was **known** to rest for
+them and no sell of it was **known** to work. Known is what a good read of the broker, or its stream, last said of an
+order of the trade, with no cancel of ours asked for it since. So it is silent when the broker is lost while the stop
+was seen resting, and while reads go on showing a stop whose cancel does not land. It rings for a stop or a sell whose
+send was not answered, a rate limit (the broker's or the gateway's own), a stop whose cancel was asked while the sell
+after it is in doubt, a save that fails, and a process that has not read the broker since it started. A stop of any
+size counts as one (`STOP_UNDERSIZED` tells one that is too small). An answer to a send is no read: a broker lost in
+the two seconds between a stop's answer and the next read rings. The minute runs on the monotonic clock and is kept in
+memory; no save, latch or note is asked, and it goes on when a poll raises. A trade rings once, and again only when a
+stop was known in between; the end is told (a silent `cleared`). A normal exit, a stop raise and a flatten between its
+price steps put a stop or a sell there within the minute, and are silent.
 
 **`FLATTEN_NOT_FLAT`** (`risk/own_flatten.py`). A close of the gateway's own (kill state 3, the session's end, the
 expiry flatten) that began 300 s ago with the trade still held is paged, whatever kept it from filling: no quote, no
@@ -57,15 +63,15 @@ state 3 counts only for the engines' trades, as it closes no others (a delivery 
 **Once for each start, and once for each process:** what was paged is remembered in memory only, because a page can die
 in the memory of the process that raised it.
 
-**`CLOSE_NOT_KNOWN`** (`risk/trade_watch.py`). For 300 s of the running process a trade was held and neither the calendar
-nor the broker's clock gave today's close, so the gateway cannot close it at the session's end. A day for which the
-calendar has no session is known. `CALENDAR_MISSING_TRADE_OPEN` tells the missing calendar at once and is silent: the
-broker's clock may still give the close, and this page follows when it does not.
+**`CLOSE_NOT_KNOWN`** (`risk/trade_watch.py`). For 300 s of the running process a trade was held and neither the
+calendar nor the broker's clock gave today's close, so the gateway cannot close it at the session's end. A day for
+which the calendar has no session is known. `CALENDAR_MISSING_TRADE_OPEN` tells the missing calendar at once and is
+silent: the broker's clock may still give the close, and this page follows when it does not.
 
-**A latch at a start** (`risk/trade_watch.py`). A latch whose page is on the ringing list and that stood when the process
-started is paged once by that process while a trade is held, for the same reason: its file says nothing about whether its
-page got out. A latch file that cannot be read stands. It reads the list, so the latches of other branches are covered
-when they join.
+**A latch at a start** (`risk/trade_watch.py`). A latch whose page is on the ringing list and that stood when the
+process started is paged once by that process while a trade is held, for the same reason: its file says nothing about
+whether its page got out. A latch file that cannot be read stands. It reads the list, so the latches of other branches
+are covered when they join.
 
 Core holds back a page with the same key that a channel took in the same half hour, so a restart does not ring twice for
 a page that did get out. These four are pages only: no order, price, step or time of a poll depends on them
@@ -74,15 +80,15 @@ a page that did get out. These four are pages only: no order, price, step or tim
 **May a trade be open?** (`Gateway.may_hold`) Yes, unless a view of the broker at most 30 s old shows no position and
 no trade of ours is active; an entry not settled yet may have filled, so it counts. It is read from memory, without the
 gateway's lock and without a call, so it neither waits for a poll nor holds one up. Anything that cannot be read is a
-yes. A scheduled job never polls, so its listed pages always ring.
+yes. A scheduled job never polls, so its pages that are not on the silent list always ring, trade or no trade.
 
 **Decided once, when the page is raised, and kept in its key.** Core's threads deliver the page, some of them later and
 from the spool. They read only the message and the clock.
 
-- A code off the list has the key it always had (`<code>:<New York date>`) and is silent in the hours by its code.
-- A listed code raised while a trade may be open has the key it always had, and rings, also when it gets through later
+- A code of the silent list has the key it always had (`<code>:<New York date>`) and is silent in the hours by its code.
+- Any other code raised while a trade may be open has the key it always had, and rings, also when it gets through later
   and nothing is held any more.
-- A listed code raised while nothing is held has `@quiet` after the key. If a trade is then opened and the page is
+- Any other code raised while nothing is held has `@quiet` after the key. If a trade is then opened and the page is
   raised again the same night, it goes out once more under the plain key and rings: neither the gateway's once-a-day
   rule nor core's 30-minute one holds it back. One resolve ends both.
 - A key of any other shape rings.
@@ -121,18 +127,22 @@ core sends it, and one spooled before them and sent in them makes no sound.
 - **A danger more than 10 minutes old when it gets through rings once,** not until it is acknowledged (core's rule).
 - **`Etc/GMT+10` is accepted and means the opposite of its sign** (ten hours behind UTC). The start's log line shows it:
   `quiet_now` is not what it should be at that hour.
-- **`FLATTEN_NOT_FLAT` counts the three closes above and no other.** The standing latches (`ENGINE_SILENT`) and the
+- **A silent condition that goes on into the day does not ring that day.** It was paged in the night, and most pages go
+  out once a day (or once until the condition ends). The phone shows it without sound; it is there to be read.
+- **`FLATTEN_NOT_FLAT` counts the three closes above and no other.** When a trade that cannot be protected is given up,
+  the gateway calls `flatten` directly: that close is not counted, and has a ringing page of its own
+  (`PROTECT_FAILED_CLOSING`). The standing latches (`ENGINE_SILENT`) and the
   database rule (`DATABASE_LOST`) bring closes of their own. `test_qp_every_close_the_gateway_begins_itself_is_one_that_is_counted`
   (`tests/unit/test_quiet_pages_flatten.py`) fails for each when they are merged, until it is decided whether they
   count or what rings instead.
 
 ## Decided for the branches not merged yet
 
-To copy at assembly. `quiet.RINGS` takes the first row; the others go to `SILENT` and `PLACES` in
-`tests/unit/test_quiet_pages_codes.py`. A code added to `RINGS` also goes into `LISTED` (`tests/unit/test_quiet_pages.py`),
-and one that is raised by then comes out of `COMING` (`tests/unit/test_quiet_pages_codes.py`). A code of this table that
-no merged branch raises fails `test_qp_the_silent_list_and_the_places_hold_nothing_that_is_gone`: leave it out until
-one does.
+To copy at assembly. `quiet.RINGS` takes the first row and `quiet.SILENT` the next ones; `PLACES` is in
+`tests/unit/test_quiet_pages_codes.py`. Until a code is copied it rings. A code added to `RINGS` also goes into
+`LISTED` (`tests/unit/test_quiet_pages.py`), and one that is raised by then comes out of `COMING`
+(`tests/unit/test_quiet_pages_codes.py`). A code of this table that no merged branch raises fails
+`test_qp_the_silent_list_and_the_places_hold_nothing_that_is_gone`: leave it out until one does.
 
 | Where | Codes | Word |
 |---|---|---|

@@ -1371,8 +1371,8 @@ class Gateway:
                 self._drop_kept()  # G-2: nor is an earlier answer given after a poll that raised
                 raise
             finally:
-                self.trade_watch.check()  # QP: pages only; after a poll that raised too. It never raises
                 self._log_hold(self.monotonic() - start)
+                self.trade_watch.check()  # QP: pages only; after a poll that raised too. It never raises
 
     def _log_hold(self, held_s: float) -> None:
         """B1 (observability only): one line when a poll held the gateway lock for longer than LOCK_HOLD_LOG_S, the
