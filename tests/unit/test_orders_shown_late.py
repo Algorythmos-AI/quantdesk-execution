@@ -478,6 +478,27 @@ def test_fx8_a_late_order_whose_cancel_the_broker_refuses_is_not_read_over_and_o
     assert _on_sale(r) == [new] and r.outbox.legs[old.cid].terminal
 
 
+def test_fx8_a_cancel_the_broker_refused_for_longer_than_30_s_is_still_asked_and_ends_the_late_stop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    r, t, old, new = _hidden_stop(tmp_path, monkeypatch)
+    cancel, start = r.b.cancel, r.clock()
+    refused: list[dt.datetime] = []
+
+    def cancels(broker_order_id: str, *, protective: bool = True) -> None:
+        if broker_order_id == old.id and (r.clock() - start).total_seconds() <= 80:
+            refused.append(r.clock())
+            raise BrokerRejected(429, "too many requests")
+        cancel(broker_order_id, protective=protective)
+
+    r.b.cancel = cancels  # type: ignore[method-assign]
+    _shown(old)
+    polls(r, 40)
+    assert (refused[-1] - refused[0]).total_seconds() > 30 and {x.id for x in _on_sale(r)} == {old.id, new.id}
+    polls(r, 16)
+    assert _on_sale(r) == [new] and r.outbox.legs[old.cid].terminal and t.stop_broker_id == new.id
+
+
 def test_fx8_a_cancel_asked_again_and_refused_then_is_not_read_over_and_over_either(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

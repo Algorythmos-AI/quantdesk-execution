@@ -343,6 +343,10 @@ G1-G15) and of the re-review has at least one named test. Each named test was sh
 - `test_e14_the_0700_read_after_a_friday_holiday_reads_every_date_since_the_previous_session` (unit/test_review_fixes.py)
 - `test_e14_the_0700_read_refuses_a_previous_session_too_far_back` (unit/test_review_fixes.py)
 - `test_e14_a_delivery_is_protected_and_closed_only_on_the_owners_request` (unit/test_review_fixes.py)
+- `test_e14_a_delivery_that_is_sold_is_not_opened_again_from_positions_read_before_the_sale` (unit/test_review_fixes.py)
+- `test_e14_lots_that_remain_when_the_delivery_is_sold_are_paged_and_not_taken_for_it` (unit/test_review_fixes.py)
+- `test_e14_one_trade_holds_every_delivery_of_the_stock_and_its_sale_closes_them_all` (unit/test_review_fixes.py)
+- `test_e14_a_later_delivery_of_the_stock_gets_a_stop_for_its_own_lots_only_when_the_first_is_sold` (unit/test_review_fixes.py)
 
 ## Review E16
 
@@ -1992,6 +1996,7 @@ Some run the real adapter over a mock transport.
 - `test_ff1_what_was_found_is_in_the_journal_for_the_process_after`
 - `test_ff1_an_order_found_while_the_journal_still_takes_nothing_is_the_trade_s_all_the_same`
 - `test_ff1_an_option_s_lost_sell_is_found_the_same_way`
+- `test_ff1_a_filled_buy_the_list_gives_back_is_never_settled_as_a_late_sell`
 - `test_ff1_a_failed_read_that_pauses_the_order_list_holds_the_exits_until_the_list_answers`
 
 ## FF-5: a restart never lowers a stop (unit/test_stop_level_after_restart.py)
@@ -2882,12 +2887,22 @@ process at every write and every call to the broker.
 - `test_fx1_an_exit_asked_before_the_first_poll_sells_what_is_left`
 - `test_fx1_while_the_broker_does_not_answer_for_it_the_trade_is_held_and_its_stop_stays`
 - `test_fx1_a_refused_read_of_the_entry_holds_its_own_trade_and_ends_no_poll`
+- `test_fx1_refused_reads_of_held_trades_leave_the_calls_another_trade_needs`
+- `test_fx1_a_refused_read_is_asked_at_every_poll_for_10_s_then_once_in_30_s`
+- `test_fx1_a_read_without_an_answer_is_asked_once_at_every_poll`
+- `test_fx1_the_entry_s_own_stop_read_by_its_id_waits_after_a_refusal_too`
+- `test_fx1_the_log_names_the_error_that_holds_a_trade_and_never_its_text`
+- `test_fx1_a_refused_read_of_a_filled_entry_is_paged_once_and_taken_up_by_the_next_poll_that_is_answered`
+- `test_fx1_a_refused_read_of_a_buy_that_has_not_ended_keeps_nothing_of_its_trade_waiting`
+- `test_fx1_a_refused_read_of_one_sell_leaves_the_others_booked`
+- `test_fx1_a_refused_read_of_the_trade_s_stop_rests_no_second_one_and_leaves_the_calls_to_the_others`
 - `test_fx1_an_answer_that_does_not_say_what_it_sold_ends_no_hold_and_takes_no_stop`
 - `test_fx1_no_order_shown_late_is_cancelled_while_the_trade_is_held`
 - `test_fx1_it_is_booked_by_value_and_once`
 - `test_fx1_a_healthy_restart_asks_for_it_only_when_a_later_stop_took_its_place`
 - `test_fx1_a_healthy_restart_around_a_partial_fill_pages_no_missing_stop`
 - `test_fx1_a_healthy_restart_books_the_fills_of_the_stop_it_follows_as_before`
+- `test_fx1_a_delivery_has_no_entry_of_ours_and_is_not_held_after_a_restart`
 - `test_fx1_an_option_trade_has_no_such_stop_and_nothing_is_asked`
 - `test_fx_a_process_that_ends_at_any_step_sells_no_lot_twice_and_leaves_none_behind`
 
@@ -2913,6 +2928,7 @@ read holds a trade no longer than the evidence of `settle_lost` needs.
 - `test_fx8_a_sell_shown_late_whose_cancel_is_stuck_is_waited_for_once_a_poll_and_its_fills_are_booked`
 - `test_fx8_a_stuck_cancel_of_a_late_stop_leaves_the_calls_another_trade_needs`
 - `test_fx8_a_late_order_whose_cancel_the_broker_refuses_is_not_read_over_and_over`
+- `test_fx8_a_cancel_the_broker_refused_for_longer_than_30_s_is_still_asked_and_ends_the_late_stop`
 - `test_fx8_a_cancel_asked_again_and_refused_then_is_not_read_over_and_over_either`
 - `test_fx8_a_cancel_of_a_late_stop_that_is_refused_for_minutes_leaves_the_calls_another_trade_needs`
 - `test_fx8_a_late_stop_is_asked_to_end_again_when_the_broker_shows_it_resting_after_all`

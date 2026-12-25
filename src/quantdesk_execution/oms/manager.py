@@ -31,7 +31,7 @@ from quantdesk_core.clock import ET, to_utc_iso
 from quantdesk_core.ids import CLIENT_ORDER_ID_RE, client_order_id
 
 from quantdesk_execution.broker import statuses
-from quantdesk_execution.broker.base import TransportError
+from quantdesk_execution.broker.base import BrokerRejected, TransportError
 from quantdesk_execution.broker.budget import (
     EXIT_CALLS,
     NO_HELD_READS,
@@ -68,6 +68,8 @@ STOP_LIMIT_GRACE = dt.timedelta(seconds=10)
 CANCEL_OVERDUE_S = 180.0
 LATE_REFUSED_S = dt.timedelta(seconds=30)  # how long a refused cancel of an order shown late is asked at every poll
 FOLLOW_AFTER_S = 2.0  # a cancel not seen landed at once is read back with a held call this long after it was asked
+READ_REFUSED_S = dt.timedelta(seconds=10)  # how long a read the broker refuses is asked at every poll (`_asked`)
+READ_REFUSED_EVERY = dt.timedelta(seconds=30)  # and how far apart after that
 # A remembered stop move whose cancel was not taken (refused, a 429, the read before it failing) waits before the
 # next try: 5 s, doubled each time, 60 s at most. It is upkeep; it never crowds a flatten out of the budget.
 MOVE_BACKOFF_S = 5.0
@@ -102,6 +104,10 @@ TRADE_FILE_UNWRITABLE = "TRADE_FILE_UNWRITABLE"
 
 class QuoteSource(Protocol):
     def quote(self, symbol: str, option: bool) -> Quote | None: ...
+
+
+class ReadWaits(TransportError):
+    """No request was made: the last read of this order was refused, and the next one is not due (`OMS._asked`)."""
 
 
 @dataclass(frozen=True)
@@ -167,6 +173,11 @@ class OMS:
         self._shown_late: set[str] = set()  # FX-3: orders given back and not settled yet (`_settle_shown`)
         self._asked_again: set[str] = set()  # broker ids whose lost cancel was asked again (`_ask_once_more`)
         self._stops_refused: dict[str, int] = {}  # by trade: stops refused to this process for lots not free
+        # an order's read that was refused: the first time, the last, and the deadline of the poll it was in (`_asked`)
+        self._reads_refused: dict[str, tuple[dt.datetime, dt.datetime, dt.datetime | None]] = {}
+        self._unread_why: set[tuple[str, str]] = set()  # trade and error, logged by `_read_own_stop`
+        self.page_once: Callable[[str], None] = page  # once a day, and
+        self.log: Callable[..., None] = lambda event, **fields: None  # the service's log (the gateway wires both)
         self._own_asked: set[str] = set()  # asked for since the last `find_lost`: not again before the next one
         # a trade whose protection was given up: risk/standing.py wires its latch, before the sell; never raises
         self.unprotected: Callable[[Trade], None] = lambda t: None
@@ -488,6 +499,42 @@ class OMS:
         finally:
             self.s.release(t.trade_id, had)
 
+    def _asked(self, order: str, read: Callable[[], BrokerOrder | None], *, page: bool = True) -> BrokerOrder | None:
+        """`read`, a lookup of `order`. One the broker REFUSED (`BrokerRejected`: a 401, 403, 422) is no answer, so it
+        raises TransportError as a lost one does, and is paged by its code. It is asked once a poll for READ_REFUSED_S,
+        then once in READ_REFUSED_EVERY: at every poll for ever, a few such orders would take the calls another trade's
+        stop or close needs (as FX-8). A lost answer is asked again at every poll, as before."""
+        now, refused = self.now(), self._reads_refused.get(order)
+        if refused is not None:
+            first, last, poll = refused
+            if now - last < READ_REFUSED_EVERY and (now - first >= READ_REFUSED_S or (poll and poll == self.deadline)):
+                raise ReadWaits("READ_REFUSED")
+        try:
+            o = read()
+        except (BrokerRejected, TransportError) as e:
+            no = e if isinstance(e, BrokerRejected) else e.__cause__  # `Sender.read_id` hands a refusal on as no answer
+            if not isinstance(no, BrokerRejected):
+                raise
+            self._reads_refused[order] = (refused[0] if refused else now, now, self.deadline)
+            if page:
+                self.page_once(no.code)
+            raise TransportError("READ_REFUSED") from no
+        self._reads_refused.pop(order, None)
+        return o
+
+    def _say_refused(self, e: TransportError) -> None:
+        """A read of a buy that the broker refused is paged by its code, once a day. It is a routine read: asked at
+        every poll it takes no protective call."""
+        if isinstance(e.__cause__, BrokerRejected):
+            self.page_once(e.__cause__.code)
+
+    def _viewed(self, broker_id: str, *, page: bool = True) -> BrokerOrder | None:
+        """`Sender.view` of a trade's stop or sell; a lookup it needs goes by `_asked`. What this poll knows already
+        costs no call."""
+        if broker_id in self.s._done or broker_id in self.s._open:
+            return self.s.view(broker_id, priority=True)
+        return self._asked(broker_id, lambda: self.s.read_id(broker_id, priority=True), page=page)
+
     def _known(self) -> set[str]:
         """The client order ids the outbox has an order for. Not those of a sell or a stop the broker refused: what its
         list shows under such an id is another order of ours, one no record has, and it is why the id was refused."""
@@ -509,12 +556,22 @@ class OMS:
         and once a later order took the stop's place nothing else would ever ask for them: the lots would be sold
         again. While it is the trade's stop its own order says it (in the open orders of this poll, so no read more);
         otherwise the entry is read, with its stop in it, once. No answer, or one that does not say: the trade stays
-        held and is asked for again by the next poll."""
+        held and is asked for again by the next poll; after a refused read not by every one (`_asked`)."""
         self._own_asked.add(t.trade_id)
         followed = t.stop_is_leg and t.stop_broker_id and not t.stop_cid
         try:
-            sl = self.s.view(t.stop_broker_id, priority=True) if followed else self._entry_s_stop(t)
-        except Exception:  # noqa: BLE001 — no answer, or a refused one (`_read_list`): it never ends the poll of the others
+            sl = (  # no page of its own: a trade that is held is paged by who asks `find_lost`
+                self._viewed(t.stop_broker_id, page=False)
+                if followed
+                else self._asked(t.entry_cid, lambda: self._entry_s_stop(t), page=False)
+            )
+        except ReadWaits:
+            return
+        except Exception as e:  # noqa: BLE001 — no answer, or not understood: it never ends the poll of the others
+            why = (e.__cause__ or e).__class__.__name__  # never its text, which can hold an address
+            if (t.trade_id, why) not in self._unread_why:
+                self._unread_why.add((t.trade_id, why))
+                self.log("own_stop_unread", error=why)
             return
         if self._book_entry(t):  # FX-10: that read ended the buy's leg, so `_late_entry_fills` never asks for it again
             self.note(t, "ENTRY_FILL_AFTER_OPEN", t.filled_qty)
@@ -1087,7 +1144,8 @@ class OMS:
         try:
             parent = self.s.view(leg.broker_id) if leg.broker_id else self.s.read(leg)
             self._unanswered.pop(t.trade_id, None)
-        except TransportError:
+        except TransportError as e:
+            self._say_refused(e)
             # an option's entry whose end and fill are known already needs no lookup, nor the list (LO-2)
             known = t.option and leg.terminal and (not leg.filled_qty or leg.avg_price is not None)
             if not known and not self._entry_from_list(t, leg):
@@ -1215,7 +1273,7 @@ class OMS:
                 continue
             if not leg.terminal:
                 try:
-                    answered = self.s.view(leg.broker_id, priority=True) is not None
+                    answered = self._viewed(leg.broker_id) is not None
                     self._heard(cid, answered)
                 except TransportError:
                     answered = False
@@ -1257,7 +1315,8 @@ class OMS:
             try:
                 self.s.read_id(leg.broker_id)
                 self._unanswered.pop(t.trade_id, None)
-            except TransportError:
+            except TransportError as e:
+                self._say_refused(e)
                 if not self._entry_from_list(t, leg):
                     return
         if not leg.terminal:
@@ -1407,7 +1466,7 @@ class OMS:
         if t.stop_broker_id:
             own, answered = self.s.ob.legs.get(self.s.ob.by_broker_id.get(t.stop_broker_id, "")), True
             try:
-                cur = self.s.view(t.stop_broker_id, priority=True)
+                cur = self._viewed(t.stop_broker_id)
             except TransportError:
                 answered = False
             if cur is not None:

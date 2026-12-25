@@ -19,6 +19,7 @@ holds the lots of a working sell back and one that does not, with and without ot
 
 from __future__ import annotations
 
+import datetime as dt
 import itertools
 import json
 import os
@@ -30,13 +31,18 @@ from typing import Any
 
 import pytest
 from quantdesk_core import ledger
+from quantdesk_core.clock import ET
 
 from doubles.fake_broker import FakeBroker, Rec
 from doubles.rig import OCC, Rig
+from quantdesk_execution import jobs
 from quantdesk_execution.broker import statuses
 from quantdesk_execution.broker.base import BrokerRejected, TransportError
+from quantdesk_execution.broker.budget import protective_floor
 from quantdesk_execution.oms.trades import Trade, TradeStore
-from quantdesk_execution.types import OrderRequest
+from quantdesk_execution.outbox.machine import S
+from quantdesk_execution.types import AssetClass, OrderRequest
+from unit.test_budget_floor import _metered
 from unit.test_exit_saves_unwritten import LOTS, SYM, ProcessDied, polls
 
 UNREAD = "ORDER_LIST_UNREADABLE"
@@ -571,11 +577,253 @@ def test_fx1_a_refused_read_of_the_entry_holds_its_own_trade_and_ends_no_poll(
     assert not r.oms.unread and (held.state == "closed") is (need == "kill3")
 
 
-@pytest.mark.parametrize("says", ["still_working", "no_price"])
+# ---- a read the broker refuses, asked again and again ---------------------------------------------------------------------
+EVERY_POLL_S, FAR_APART_S = 10.0, 30.0
+
+
+def _held_by_a_refused_read(
+    tmp: Path, mp: pytest.MonkeyPatch, symbols: list[str], error: Exception | None = None
+) -> tuple[Rig, set[str], list[tuple[str, Any]]]:
+    """Each of `symbols` has a raised stop, so the next process reads its entry, and that read is refused; DEF keeps the
+    stop made with its entry. The refused orders (emptied: the reads answer), and every read of one with its time."""
+    mp.setattr(os, "fsync", lambda fd: None)
+    r = Rig(tmp)
+    r.arm(max_positions=4)
+    for symbol in [*symbols, "DEF"]:
+        r.entered(symbol=symbol, qty=LOTS)
+    for symbol in symbols:
+        assert r.submit(r.intent("protect", symbol=symbol, stop=19.5, reason="TRAIL")).status == "accepted"
+    refused = {o.parent for o in r.b.orders.values() if o.symbol in symbols and o.parent}
+    assert len(refused) == len(symbols)
+    r.clock.sleep(LEASE_RUNS_OUT_S)
+    r.holder = "execution.serve.2"
+    r.restart()
+    r.oms.s.confirm_polls = 20  # as in production
+    return r, refused, _refuses(r, refused, error)
+
+
+def _refuses(r: Rig, ids: set[str], error: Exception | None = None) -> list[tuple[str, Any]]:
+    real, asked = r.b.get, []
+
+    def get(broker_id: str, *, priority: bool = False) -> Any:
+        if broker_id in ids:
+            asked.append((broker_id, r.clock()))
+            raise error or BrokerRejected(403, "read refused")
+        return real(broker_id, priority=priority)
+
+    r.b.get = get  # type: ignore[method-assign,assignment]
+    return asked
+
+
+def _by(r: Rig, symbol: str) -> Trade:
+    (t,) = [t for t in r.oms.trades.values() if t.symbol == symbol]
+    return t
+
+
+@pytest.mark.parametrize("need", ["stop", "kill3"])
+@pytest.mark.parametrize("held", [1, 2, 3])
+def test_fx1_refused_reads_of_held_trades_leave_the_calls_another_trade_needs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, held: int, need: str
+) -> None:
+    """Behind the real call budget: two trades whose read was refused at every poll took every call there is, and the
+    third got no stop and was never closed. It is done as fast as with one."""
+    r, _, _ = _held_by_a_refused_read(tmp_path, monkeypatch, ["ABC", "GHI", "JKL"][:held])
+    bud, _ = _metered(r)
+    bud.set_floor(protective_floor(4))
+    polls(r, 60)
+    other = _by(r, "DEF")
+    if need == "stop":
+        r.b._cancel_now(r.b.resting_stops("DEF")[0])
+    else:
+        r.fill_sells_when_sleeping("DEF")
+        r.kill(3)
+    start, done = r.clock(), False
+    while not done and (r.clock() - start).total_seconds() < 60:
+        polls(r, 1)
+        done = bool(r.b.resting_stops("DEF")) if need == "stop" else other.state == "closed"
+    assert done and (r.clock() - start).total_seconds() <= {"stop": 2.0, "kill3": 2.5}[need]
+    assert len(r.oms.unread) == held and r.pages.count(UNREAD) == 1
+
+
+def test_fx1_a_refused_read_is_asked_at_every_poll_for_10_s_then_once_in_30_s(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """And once the broker answers, the trade is held no more within those 30 s."""
+    r, refused, asked = _held_by_a_refused_read(tmp_path, monkeypatch, [SYM])
+    t = _by(r, SYM)
+    for ask in range(
+        24
+    ):  # an exit, and from then on kill 3 too, ask for the read themselves: it is not made more often
+        r.submit(r.intent("exit", qty=LOTS, limit=19.98 - ask / 100, stop=None))
+        if ask == 4:
+            r.kill(3)
+        polls(r, 5)
+    times = [at for _, at in asked]
+    gaps = [(b - a).total_seconds() for a, b in itertools.pairwise(times)]
+    early = [g for at, g in zip(times[1:], gaps, strict=True) if (at - times[0]).total_seconds() < EVERY_POLL_S]
+    late = gaps[len(early) :]
+    assert len(early) >= 4 and max(early) <= 2.0
+    assert len(late) >= 5 and min(late[1:]) >= FAR_APART_S and max(late) <= FAR_APART_S + 2.0
+    assert t.trade_id in r.oms.unread and r.pages.count(UNREAD) == 1
+    refused.clear()
+    start = r.clock()
+    while r.oms.unread and (r.clock() - start).total_seconds() < 60:
+        polls(r, 1)
+    assert (r.clock() - start).total_seconds() <= FAR_APART_S
+    refused.add(asked[0][0])  # refused again after an answer: a new refusal, asked at every poll again
+    r.oms._no_own_stop.add(t.trade_id)
+    n = len(asked)
+    polls(r, 3)  # one unanswered lookup a poll (C3-P5): in the second of them it is the turn of the trade kill 3 closes
+    assert len(asked) == n + 2
+
+
+def test_fx1_a_read_without_an_answer_is_asked_once_at_every_poll(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The wait is for a refusal only: a lost answer says nothing of the next one. An exit asks for the read once more,
+    and kill 3, which goes to the sell at every poll, not at all: every read of the entry is counted. While kill 3
+    closes the other trade, that one's lookups have every second poll (one unanswered lookup a poll, C3-P5)."""
+    r, _, asked = _held_by_a_refused_read(tmp_path, monkeypatch, [SYM], TransportError("TIMEOUT"))
+    polls(r, 10)
+    assert len(asked) == 10
+    r.submit(r.intent("exit", qty=LOTS, limit=19.98, stop=None))
+    assert len(asked) == 11
+    r.kill(3)
+    polls(r, 40)
+    assert len(asked) == 11 + 20 and _by(r, SYM).held == LOTS
+
+
+def test_fx1_the_entry_s_own_stop_read_by_its_id_waits_after_a_refusal_too(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The trade's stop is the one made with its entry, it sold everything while the service was down, and the read of
+    it is refused."""
+    w = World(tmp_path, monkeypatch)
+    w.r.arm()
+    _, t = w.r.entered()
+    own = _own(w)
+    r = w.r
+    r.clock.sleep(LEASE_RUNS_OUT_S)
+    r.b.fill(own.id, "18.99")
+    r.holder = "execution.serve.2"
+    r.restart()
+    t = _by(r, SYM)
+    refused = {own.id}
+    asked = _refuses(r, refused)
+    polls(r, 120)
+    assert t.stop_broker_id == own.id and t.trade_id in r.oms.unread
+    assert 6 <= len(asked) <= 14  # 10 s at every poll of 2 s, then 230 s once in 30 s
+    refused.clear()
+    polls(r, 16)
+    assert t.state == "closed" and w.sold() == LOTS and not r.oms.unread
+
+
+def test_fx1_the_log_names_the_error_that_holds_a_trade_and_never_its_text(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A defect of our own holds the trade as a refusal does: the class of the error is what tells them apart."""
+    defect: list[Exception] = [KeyError("https://broker.example/v2/orders/1")]
+    r, _, _ = _held_by_a_refused_read(tmp_path, monkeypatch, [SYM], defect[0])
+    lines: list[tuple[str, dict[str, Any]]] = []
+    r.oms.log = lambda event, **fields: lines.append((event, fields))
+    polls(r, 5)
+    assert [x for x in lines if x[0] == "own_stop_unread"] == [("own_stop_unread", {"error": "KeyError"})]
+    assert "broker.example" not in repr(lines) and "/v2/orders" not in repr(lines)
+    r2, _, _ = _held_by_a_refused_read(tmp_path / "2", monkeypatch, [SYM])
+    r2.oms.log = lambda event, **fields: lines.append((event, fields))
+    polls(r2, 5)
+    assert [x for x in lines if x[0] == "own_stop_unread"][1:] == [("own_stop_unread", {"error": "BrokerRejected"})]
+
+
+REFUSED = "BROKER_REJECTED"
+
+
+def test_fx1_a_refused_read_of_a_filled_entry_is_paged_once_and_taken_up_by_the_next_poll_that_is_answered(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`_sync_entry`: a routine read, so it is asked at every poll. Lots just bought are not left waiting for it."""
+    w = World(tmp_path, monkeypatch)
+    w.r.arm()
+    _, t = w.r.entered(fill=False)
+    refused = {w.r.b.by_cid[t.entry_cid]}
+    asked = _refuses(w.r, refused)
+    w.r.b.fill(t.entry_cid, "20.00")  # it has left the open orders: only a read says how it ended
+    w.polls(40)
+    assert t.state == "entering" and len(asked) == 40 and w.r.pages.count(REFUSED) == 1
+    refused.clear()
+    w.polls(1)
+    assert t.state == "open" and t.held == LOTS and [x.id for x in w.resting()] == [t.stop_broker_id]
+
+
+def test_fx1_a_refused_read_of_a_buy_that_has_not_ended_keeps_nothing_of_its_trade_waiting(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`_late_entry_fills`: the H1 timer opened the trade, and the buy's cancel hangs. The lots it has are sold, and
+    that sale is booked, though the read of the buy is refused."""
+    w = World(tmp_path, monkeypatch)
+    w.r.b.wash_trade = False
+    cid = _open_after_the_timer(w)
+    w.r.b.slow_cancel = True
+    t = _by(w.r, SYM)
+    asked = _refuses(w.r, {w.r.b.by_cid[cid]})
+    w.market_takes_every_sell()
+    w.polls(40)
+    assert asked and not w.r.outbox.legs[cid].terminal
+    assert t.held == 0 and w.sold() == 4 and w.wrong == [] and w.r.pages.count(REFUSED) == 1
+
+
+def test_fx1_a_refused_read_of_one_sell_leaves_the_others_booked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`_book_sell_legs`: an old stop whose end cannot be read does not hide what the next one sold."""
+    w = World(tmp_path, monkeypatch)
+    r = w.r
+    r.arm()
+    _, t = r.entered()
+    for stop in (19.4, 19.5):
+        assert r.submit(r.intent("protect", stop=stop, reason="TRAIL")).status == "accepted"
+    first, second = (r.outbox.legs[c] for c in t.protect_cids)
+    first.state, first.status = S.WORKING, "new"  # its end was never seen
+    r.oms.s._done.clear()
+    asked = _refuses(r, {first.broker_id or ""})
+    r.b.fill(second.broker_id or "", "19.49")
+    w.polls(2)  # nothing more is looked up in the poll of the refused read (C3-P5): the next one asks for the second
+    assert len(asked) == 1 and t.state == "closed" and t.sold_qty == w.sold() == LOTS and r.pages.count(REFUSED) == 1
+
+
+def test_fx1_a_refused_read_of_the_trade_s_stop_rests_no_second_one_and_leaves_the_calls_to_the_others(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`_book_sell_legs`, then `_protect`: the stop filled, and the read that says so is refused. One read a poll, then
+    one in 30 s, never one for each of the two; nothing is sent for lots that may be sold.
+    The order history, which would tell the fill (V3-6), has no row of the stop here."""
+    w = World(tmp_path, monkeypatch)
+    r = w.r
+    refused: set[str] = set()
+    past = r.b.orders_since
+    r.b.orders_since = lambda *a, **k: [o for o in past(*a, **k) if o.id not in refused]  # type: ignore[method-assign]
+    r.arm()
+    _, t = r.entered()
+    assert r.submit(r.intent("protect", stop=19.5, reason="TRAIL")).status == "accepted"
+    stop = t.stop_broker_id
+    refused.add(stop)
+    asked = _refuses(r, refused)
+    r.b.fill(stop, "19.49")
+    placed = len(r.b.placed)
+    w.polls(60)
+    assert t.state == "open" and t.stop_broker_id == stop and len(r.b.placed) == placed
+    assert 6 <= len(asked) <= 10 and r.pages.count(REFUSED) == 1  # 10 s at every poll of 2 s, then 110 s once in 30 s
+    refused.clear()
+    w.polls(16)
+    assert t.state == "closed" and t.sold_qty == w.sold() == LOTS and w.wrong == []
+
+
+@pytest.mark.parametrize("says", ["still_working", "no_price", "no_leg"])
 def test_fx1_an_answer_that_does_not_say_what_it_sold_ends_no_hold_and_takes_no_stop(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, says: str
 ) -> None:
-    """A read of the entry that lags: its own stop still works, or it filled and the price is not there yet."""
+    """A read of the entry that lags: its own stop still works, or it filled and the price is not there yet, or the
+    entry is shown without it."""
     w = World(tmp_path, monkeypatch, others=LOTS)
     part_sold(w)
     _rest_goes(w, "raise")
@@ -588,6 +836,8 @@ def test_fx1_an_answer_that_does_not_say_what_it_sold_ends_no_hold_and_takes_no_
         o = real(broker_id, priority=priority)
         if o is None or broker_id != own.parent:
             return o
+        if says == "no_leg":
+            return replace(o, legs=())
         return replace(o, legs=tuple(replace(x, **{**lags, "filled_avg_price": None}) for x in o.legs))
 
     w.r.b.get = get  # type: ignore[method-assign,assignment]
@@ -694,6 +944,47 @@ def test_fx1_a_healthy_restart_books_the_fills_of_the_stop_it_follows_as_before(
     w.polls(3)
     assert t.held == LOTS - FILLED and t.stop_broker_id == own.id
     assert [n[1] for n in t.notes] == ["ENTRY_FILLED"]
+
+
+def test_fx1_a_delivery_has_no_entry_of_ours_and_is_not_held_after_a_restart(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The stock of an exercised option was bought by no order of ours, so there is no stop made with one to ask for: a
+    hold for it would never end, with no stop and no owner's close. (Kill 3 does not sell a delivery, restart or not:
+    only the owner does.)"""
+    monkeypatch.setattr(os, "fsync", lambda fd: None)
+    r = Rig(tmp_path, now=dt.datetime(2026, 12, 4, 16, 45, tzinfo=ET))
+    r.b.nta = [{"type": "OPEXC", "symbol": OCC, "qty": "-1"}, {"type": "OPTRD", "symbol": SYM, "qty": "100"}]
+    r.b.pos[SYM] = [100, Decimal(20), AssetClass.STOCK]
+    jobs.eod_reconcile(r.gw, r.b, r.data)
+    (did,) = json.loads((r.data / "deliveries.json").read_text())
+    r.clock.t = dt.datetime(2026, 12, 7, 10, 0, tzinfo=ET)
+    r.arm()
+    r.quotes.set(SYM, "19.00", "19.02")
+    polls(r, 1)
+    (stop,) = r.b.resting_stops(SYM)
+    r.clock.sleep(LEASE_RUNS_OUT_S)
+    r.holder = "execution.serve.2"
+    r.restart()
+    reads: list[str] = []
+    by_client_id = r.b.get_by_client_id
+
+    def reads_of(client_order_id: str, *, priority: bool = False) -> Any:
+        reads.append(client_order_id)
+        return by_client_id(client_order_id, priority=priority)
+
+    r.b.get_by_client_id = reads_of  # type: ignore[method-assign]
+    polls(r, 1)
+    t = _by(r, SYM)
+    assert t.entry_cid == "" and t.held == 100 and not r.oms.unread and UNREAD not in r.pages
+    assert r.b.resting_stops(SYM) == [stop]
+    r.b._cancel_now(stop)
+    polls(r, 2)
+    assert [x.qty for x in r.b.resting_stops(SYM)] == [100] and r.b.resting_stops(SYM) != [stop]
+    r.fill_sells_when_sleeping(SYM)
+    r.close_requests = [{"seq": 41, "hash": "h", "engine": "execution", "symbol_ref": did, "qty": 100, "ts": "x"}]
+    polls(r, 15)
+    assert r.b.held_qty(SYM) == 0 and t.state == "closed" and "" not in reads
 
 
 def test_fx1_an_option_trade_has_no_such_stop_and_nothing_is_asked(

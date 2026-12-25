@@ -214,6 +214,16 @@ not show, and every send of this one is refused by the lease.
 - **A named limit: a restart with the order list and the lookups by id both dead.** The trade is held for the list
   first (FX-4) and only then do the views count that show its stop gone: a stop rests again after about 272 s.
   `NO_STOP_ORDER_UNKNOWN` is paged after 8 s and `NO_KNOWN_STOP` after 58 s.
+- **A named limit: a read of a stock trade's entry that the broker refuses.** After a restart it holds that trade without
+  a time limit (FX-1), as does an answer that shows no such order: no exit, no kill 3, no new stop, while a stop that
+  rests stays. A read that is refused (a `401`, `403` or `422`, not one without an answer) is asked at every poll for
+  10 s, then once in 30 s for that order, so that several held trades leave the calls another trade's stop or close
+  needs; an answer is taken up within 30 s. What is seen is `ORDER_LIST_UNREADABLE` at once, which names no trade, and
+  for a trade with no stop resting `NO_STOP_ORDER_UNKNOWN` at about two minutes and `NO_KNOWN_STOP` at 60 s. The 10 s at every poll still cost something: with two or three trades held, a stop another trade
+  loses 52 to 56 s after the restart is seen late, up to 6 s with two and 10 s with three; kill 3 closes that other trade
+  in 2.5 s at every moment tried (measured at 18 moments, each with one, two and three held). The same rule goes for the
+  reads of a trade's stops and sells; a refused read of a buy is asked at every poll, for it takes none of the
+  protective calls. A refusal is paged by its code (`BROKER_REJECTED`) and ends no trade's turn.
 - **A named limit: a restart forgets a late stop whose cancel has not landed.** Only the running process knows that the
   stop is one too many, so after a restart nobody asks for its cancel again: it rests on beside the trade's own stop,
   also once the trade has closed, and among other lots of the contract it can sell those. What is seen is two stops for

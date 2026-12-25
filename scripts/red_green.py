@@ -1701,6 +1701,44 @@ BREAKS += [
     ),
     b(
         "E14",
+        "unit/test_review_fixes.py::test_e14_a_delivery_that_is_sold_is_not_opened_again_from_positions_read_before_the_sale",
+        "gateway.py",
+        "a delivery its own trade has sold is opened again",
+        ("            if did in sold:\n", "            if False:\n"),
+    ),
+    b(
+        "E14",
+        "unit/test_review_fixes.py::test_e14_lots_that_remain_when_the_delivery_is_sold_are_paged_and_not_taken_for_it",
+        "gateway.py",
+        "lots that remain are taken for the sold delivery",
+        ("            if did in sold:\n", "            if False:\n"),
+    ),
+    b(
+        "E14",
+        "unit/test_review_fixes.py::test_e14_one_trade_holds_every_delivery_of_the_stock_and_its_sale_closes_them_all",
+        "gateway.py",
+        "the trade names only one of the deliveries it holds",
+        ('"DELIVERY", *ours])', '"DELIVERY", did])'),
+    ),
+    b(
+        "E14",
+        "unit/test_review_fixes.py::test_e14_a_later_delivery_of_the_stock_gets_a_stop_for_its_own_lots_only_when_the_first_is_sold",
+        "gateway.py",
+        "the lots of a sold delivery are counted in the next one",
+        ('                qty = min(qty, sum(int(known[k]["qty"]) for k in ours))\n', "                pass\n"),
+    ),
+    b(
+        "E14",
+        "unit/test_review_fixes.py::test_e14_a_later_delivery_of_the_stock_gets_a_stop_for_its_own_lots_only_when_the_first_is_sold",
+        "gateway.py",
+        "a short delivery is counted among the long ones",
+        (
+            '                if v["symbol"] == sym and int(v["qty"]) > 0 and not',
+            '                if v["symbol"] == sym and not',
+        ),
+    ),
+    b(
+        "E14",
         "unit/test_review_fixes.py::test_e14_the_0700_read_after_a_friday_holiday_reads_every_date_since_the_previous_session",
         "jobs.py",
         "the morning read takes only the previous session and today",
@@ -3511,7 +3549,7 @@ BREAKS += [
         "oms/manager.py",
         "protect reads its stop as a routine lookup",
         (
-            "                cur = self.s.view(t.stop_broker_id, priority=True)",
+            "                cur = self._viewed(t.stop_broker_id)",
             "                cur = self.s.view(t.stop_broker_id)",
         ),
     ),
@@ -3521,8 +3559,8 @@ BREAKS += [
         "oms/manager.py",
         "a sell leg that left the list is read as a routine lookup",
         (
-            "                    answered = self.s.view(leg.broker_id, priority=True)",
-            "                    answered = self.s.view(leg.broker_id)",
+            "                    answered = self._viewed(leg.broker_id) is not None",
+            "                    answered = self.s.view(leg.broker_id) is not None",
         ),
     ),
     b(
@@ -20293,8 +20331,189 @@ BREAKS += [
         "oms/manager.py",
         "a refused read of the entry leaves the poll",
         (
-            "        except Exception:  # noqa: BLE001 — no answer, or a refused one",
-            "        except TransportError:  #",
+            "else self._asked(t.entry_cid, lambda: self._entry_s_stop(t), page=False)\n            )\n        except ReadWaits:\n            return\n        except Exception as e:",
+            "else self._entry_s_stop(t)\n            )\n        except ReadWaits:\n            return\n        except TransportError as e:",
+        ),
+    ),
+    b(
+        "FX-1",
+        f"{OS}::test_fx1_refused_reads_of_held_trades_leave_the_calls_another_trade_needs",
+        "oms/manager.py",
+        "a refused read is asked at every poll for ever",
+        (
+            "            if now - last < READ_REFUSED_EVERY and (",
+            "            if False and (",
+        ),
+    ),
+    b(
+        "FX-1",
+        f"{OS}::test_fx1_a_refused_read_is_asked_at_every_poll_for_10_s_then_once_in_30_s",
+        "oms/manager.py",
+        "a refused read is asked at every poll for ever",
+        (
+            "            if now - last < READ_REFUSED_EVERY and (",
+            "            if False and (",
+        ),
+    ),
+    b(
+        "FX-1",
+        f"{OS}::test_fx1_a_refused_read_is_asked_at_every_poll_for_10_s_then_once_in_30_s",
+        "oms/manager.py",
+        "an answer does not end the wait after a refusal",
+        (
+            "        self._reads_refused.pop(order, None)\n",
+            "        pass\n",
+        ),
+    ),
+    b(
+        "FX-1",
+        f"{OS}::test_fx1_a_read_without_an_answer_is_asked_once_at_every_poll",
+        "oms/manager.py",
+        "a lost answer waits as a refused read does",
+        (
+            "            if not isinstance(no, BrokerRejected):\n                raise\n",
+            '            if not isinstance(no, BrokerRejected):\n                no = BrokerRejected(0, "")\n',
+        ),
+    ),
+    b(
+        "FX-1",
+        f"{OS}::test_fx1_a_read_without_an_answer_is_asked_once_at_every_poll",
+        "oms/manager.py",
+        "the entry is read again at every way to a sell",
+        (
+            "elif t.trade_id in self._no_own_stop and t.trade_id not in self._own_asked and self._may_send():",
+            "elif t.trade_id in self._no_own_stop and self._may_send():",
+        ),
+    ),
+    b(
+        "FX-1",
+        f"{OS}::test_fx1_the_entry_s_own_stop_read_by_its_id_waits_after_a_refusal_too",
+        "oms/manager.py",
+        "the refused read of the entry's own stop by its id is asked at every poll for ever",
+        (
+            "                self._viewed(t.stop_broker_id, page=False)\n",
+            "                self.s.view(t.stop_broker_id, priority=True)\n",
+        ),
+    ),
+    b(
+        "FX-1",
+        f"{OS}::test_fx1_the_log_names_the_error_that_holds_a_trade_and_never_its_text",
+        "oms/manager.py",
+        "the log has the text of the error",
+        (
+            "            why = (e.__cause__ or e).__class__.__name__",
+            "            why = str(e.__cause__ or e)",
+        ),
+    ),
+    b(
+        "FX-1",
+        f"{OS}::test_fx1_a_refused_read_of_a_filled_entry_is_paged_once_and_taken_up_by_the_next_poll_that_is_answered",
+        "oms/manager.py",
+        "lots just bought wait 30 s for a read that was refused",
+        (
+            "            parent = self.s.view(leg.broker_id) if leg.broker_id else self.s.read(leg)",
+            "            parent = self._viewed(leg.broker_id) if leg.broker_id else self.s.read(leg)",
+        ),
+    ),
+    b(
+        "JOIN",
+        f"{OS}::test_fx1_a_refused_read_of_a_filled_entry_is_paged_once_and_taken_up_by_the_next_poll_that_is_answered",
+        "oms/manager.py",
+        "a refused read of the buy that `Sender.read_id` hands on as no answer is not paged",
+        ("            self.page_once(e.__cause__.code)\n", "            pass\n"),
+    ),
+    b(
+        "JOIN",
+        f"{OS}::test_fx1_a_refused_read_is_asked_at_every_poll_for_10_s_then_once_in_30_s",
+        "oms/manager.py",
+        "a refusal that `Sender.read_id` hands on as no answer is asked at every poll for ever",
+        ("no = e if isinstance(e, BrokerRejected) else e.__cause__", "no = e"),
+    ),
+    b(
+        "FX-1",
+        f"{OS}::test_fx1_a_refused_read_of_a_buy_that_has_not_ended_keeps_nothing_of_its_trade_waiting",
+        "oms/manager.py",
+        "a refused read of the buy ends its trade's turn",
+        (
+            "                self.s.read_id(leg.broker_id)\n                self._unanswered.pop(t.trade_id, None)\n            except TransportError as e:\n",
+            "                self.s.read_id(leg.broker_id)\n                self._unanswered.pop(t.trade_id, None)\n            except ZeroDivisionError as e:\n",
+        ),
+    ),
+    b(
+        "FX-1",
+        f"{OS}::test_fx1_a_refused_read_of_one_sell_leaves_the_others_booked",
+        "oms/manager.py",
+        "a refused read of one sell ends its trade's turn",
+        (
+            '            raise TransportError("READ_REFUSED") from no\n',
+            "            raise no\n",
+        ),
+    ),
+    b(
+        "FX-1",
+        f"{OS}::test_fx1_a_refused_read_of_one_sell_leaves_the_others_booked",
+        "oms/manager.py",
+        "a refused read is not paged",
+        (
+            "            if page:\n                self.page_once(no.code)",
+            "            if False:\n                self.page_once(no.code)",
+        ),
+    ),
+    b(
+        "FX-1",
+        f"{OS}::test_fx1_a_refused_read_of_the_trade_s_stop_rests_no_second_one_and_leaves_the_calls_to_the_others",
+        "oms/manager.py",
+        "a refused read of the trade's stop is asked at every poll for ever",
+        (
+            "                cur = self._viewed(t.stop_broker_id)",
+            "                cur = self.s.view(t.stop_broker_id, priority=True)",
+        ),
+    ),
+    b(
+        "FX-1",
+        f"{OS}::test_fx1_a_refused_read_of_the_trade_s_stop_rests_no_second_one_and_leaves_the_calls_to_the_others",
+        "oms/manager.py",
+        "a refused read is asked twice in one poll",
+        (
+            " or (poll and poll == self.deadline)",
+            "",
+        ),
+    ),
+    b(
+        "FX-1",
+        f"{OS}::test_fx1_a_delivery_has_no_entry_of_ours_and_is_not_held_after_a_restart",
+        "oms/manager.py",
+        "a delivery is held for the stop of an entry it never had",
+        ("if not t.option and t.entry_cid}", "if not t.option}"),
+    ),
+    b(
+        "FF-1",
+        f"{GB}::test_ff1_a_filled_buy_the_list_gives_back_is_never_settled_as_a_late_sell",
+        "oms/manager.py",
+        "a buy given back by the list is settled as a late sell",
+        (
+            '                if kind != "entry":  # a stop of the trade',
+            "                if True:  # a stop of the trade",
+        ),
+    ),
+    b(
+        "FX-8",
+        f"{SH}::test_fx8_a_cancel_the_broker_refused_for_longer_than_30_s_is_still_asked_and_ends_the_late_stop",
+        "oms/manager.py",
+        "a cancel refused for over 30 s is never asked again",
+        (
+            "now - refused[0] < LATE_REFUSED_S or now - refused[1] >= LATE_REFUSED_S",
+            "now - refused[0] < LATE_REFUSED_S",
+        ),
+    ),
+    b(
+        "FX-1",
+        f"{OS}::test_fx1_an_answer_that_does_not_say_what_it_sold_ends_no_hold_and_takes_no_stop",
+        "oms/manager.py",
+        "an entry shown without its stop ends the hold",
+        (
+            "        if sl is None or (sl.filled_qty and sl.filled_avg_price is None):\n            return\n",
+            "        if sl is None:\n            self._no_own_stop.discard(t.trade_id)\n            return\n        if sl.filled_qty and sl.filled_avg_price is None:\n            return\n",
         ),
     ),
     b(

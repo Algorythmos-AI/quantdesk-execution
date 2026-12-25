@@ -538,6 +538,8 @@ class Gateway:
         oms.session_close = self._close_at
         oms.in_session = self._in_session
         oms.resolve = self._resolve_page
+        oms.page_once = self._page_once
+        oms.log = self.log
         j_on_fail = journal._on_failure
         if j_on_fail is None:
             journal._on_failure = lambda why: self.disarm(DisarmReason.JOURNAL_FAILURE)
@@ -1893,16 +1895,25 @@ class Gateway:
             self.disarm(DisarmReason.RECONCILE_MISMATCH)
 
     def _deliveries(self) -> None:
-        """Deliveries (re-review B a): protect a long one with a plain stop; close only on the owner's control."""
+        """Deliveries (re-review B a): protect a long one with a plain stop; close only on the owner's control. One
+        that its own trade has sold is closed, whatever this poll's positions still show: they were read before the
+        sale, or lag it, and a trade opened from them rests a stop for lots that are gone, a short sale at a broker
+        that lends the stock. Lots that do remain are UNKNOWN_POSITION, paged and disarmed."""
         known = deliveries.load(self.data_dir)
         if not known:
             return
         s = self._session()
         changed = deliveries.prune(known, self.ny_date())
+        ended = [t for t in self.oms.trades.values() if t.engine == "execution" and not t.active]
+        sold = {did for t in ended for n in t.notes if n[1] == "DELIVERY" for did in n[2:]}
         for did, d in list(known.items()):
             if d.get("closed"):
                 continue
             sym = str(d["symbol"])
+            if did in sold:
+                deliveries.mark_closed(known, did)
+                changed = True
+                continue
             pos = self.positions.get(sym)
             if pos is None or pos.qty == 0:
                 deliveries.mark_closed(known, did)  # kept (closed): its id is never reused, the console shows it
@@ -1913,6 +1924,14 @@ class Gateway:
                 continue
             if s is None or not (s.open <= self.now() < s.close) or self.oms.find("execution", sym) is not None:
                 continue
+            ours = [
+                k
+                for k, v in known.items()
+                if v["symbol"] == sym and int(v["qty"]) > 0 and not v.get("closed") and k not in sold
+            ]
+            qty = pos.qty
+            if any(x.symbol == sym for x in ended):  # another delivery of it was sold: those lots may show still
+                qty = min(qty, sum(int(known[k]["qty"]) for k in ours))
             t = Trade(
                 trade_id=intent_id("execution", self.ny_date(), canonical_json({"delivery": did})),
                 engine="execution",
@@ -1920,7 +1939,7 @@ class Gateway:
                 symbol=sym,
                 underlying=sym,
                 date=self.ny_date().isoformat(),
-                qty=pos.qty,
+                qty=qty,
                 entry_cid="",
                 entry_limit=pos.avg_entry_price,
                 stop_price=(pos.avg_entry_price * Decimal("0.9")).quantize(Decimal("0.01")),
@@ -1928,11 +1947,11 @@ class Gateway:
                 ttl_s=None,
                 entry_sent_at=to_utc_iso(self.now()),
                 state="open",
-                filled_qty=pos.qty,
+                filled_qty=qty,
                 avg_entry=pos.avg_entry_price,
                 exit_reason="",
             )
-            t.notes.append([to_utc_iso(self.now()), "DELIVERY", did])
+            t.notes.append([to_utc_iso(self.now()), "DELIVERY", *ours])
             self.oms.trades[t.trade_id] = t
             self.oms.save(t)  # protect() rests its plain stop this poll; nothing sells it but the owner
             self._page_once("DELIVERY_PROTECTED")

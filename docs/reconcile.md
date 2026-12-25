@@ -197,6 +197,12 @@ the owner:
   one once the old one's cancel is confirmed. The owner looks and asks again;
 - a request naming no recorded delivery is journalled `NO_SUCH_DELIVERY` and skipped.
 
+One trade holds every open delivery of its stock. Once that trade has sold them (its stop, the owner's request, the
+session's end) they are closed at once, whatever the positions still show: that read can be older than the sale, or lag
+it, and a trade opened from it would rest a stop for shares that are gone, which a broker that lends stock takes as a
+short sale. A read that lags past a second view, or shares that remain, are `UNKNOWN_POSITION`: paged, disarmed, nothing
+sent, and **shares that do remain have no stop** until the owner acts.
+
 A short delivery is paged for the owner and not touched.
 
 ## 5. Deposits and withdrawals (E24)

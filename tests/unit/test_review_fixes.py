@@ -28,7 +28,10 @@ from quantdesk_execution.broker.budget import ROUTINE_PER_MIN, RateBudget
 from quantdesk_execution.gateway import CLOCK_EVERY_S
 from quantdesk_execution.lease.lease import Lease, holder_id
 from quantdesk_execution.outbox.machine import S
+from quantdesk_execution.reconcile import deliveries
 from quantdesk_execution.types import AssetClass
+
+TWO_S = dt.timedelta(seconds=2)
 
 
 def _option(r: Rig, occ: str = OCC, limit: float = 2.0, stop: float = 1.5) -> object:
@@ -345,6 +348,120 @@ def test_e14_a_delivery_is_protected_and_closed_only_on_the_owners_request(tmp_p
         r.beat()
     assert not [o for o in r.b.orders.values() if o.type == "market"]
     assert r.b.held_qty("ABC") == 60  # the 40 asked for, once: a request is acted on a single time
+
+
+def _delivered(tmp_path: Path, now: dt.datetime, *qty: int) -> Rig:
+    """Monday, armed, at a broker that lends stock: `qty` shares of ABC, one recorded delivery each."""
+    r = Rig(tmp_path, now=now)
+    r.b.holds_lots_back = False
+    r.b.pos["ABC"] = [sum(qty), Decimal(20), AssetClass.STOCK]
+    for k, q in enumerate(qty):
+        deliveries.record(r.data, dt.date(2026, 12, 3) + dt.timedelta(days=k), {"ABC": q})
+    r.arm()
+    r.quotes.set("ABC", "19.00", "19.02")
+    r.gw.poll()
+    return r
+
+
+def _lags(r: Rig, polls: int) -> None:
+    """The positions read says for `polls` more polls what it says now."""
+    positions, position, was, until = r.b.positions, r.b.position, r.b.positions(), r.clock() + polls * TWO_S
+    r.b.positions = lambda: was if r.clock() < until else positions()  # type: ignore[method-assign]
+    r.b.position = lambda symbol: (  # type: ignore[method-assign]
+        next((p for p in was if p.symbol == symbol), None) if r.clock() < until else position(symbol)
+    )
+
+
+def _goes_on(r: Rig, polls: int) -> None:
+    for _ in range(polls):
+        r.clock.sleep(2)
+        r.beat()
+        r.gw.poll()
+
+
+@pytest.mark.parametrize("lag", [0, 1, 5])
+@pytest.mark.parametrize("sold_by", ["its_stop", "the_session_s_end", "the_owner"])
+def test_e14_a_delivery_that_is_sold_is_not_opened_again_from_positions_read_before_the_sale(
+    tmp_path: Path, sold_by: str, lag: int
+) -> None:
+    """The positions of the poll that sees the sale, or a read that lags, still show the lots. A trade opened again from
+    them holds 100 that are gone: its stop is a short sale at a broker that takes it, and it never ends by itself."""
+    end = sold_by == "the_session_s_end"
+    r = _delivered(tmp_path, dt.datetime(2026, 12, 7, 15 if end else 10, 49 if end else 0, 50, tzinfo=ET), 100)
+    (t,) = r.oms.trades.values()
+    (stop,) = r.b.resting_stops("ABC")
+    (did,) = deliveries.load(r.data)
+    placed: list[int] = []  # how many orders were sent when the lots were sold: not one more after that
+    if sold_by == "its_stop":
+        _lags(r, lag + 1)
+        placed.append(len(r.b.placed))
+        r.b.fill(stop.id, "17.99")
+    else:
+        if sold_by == "the_owner":
+            r.close_requests = [
+                {"seq": 41, "hash": "h", "engine": "execution", "symbol_ref": did, "qty": 100, "ts": "x"}
+            ]
+
+        def sells() -> None:
+            for o in r.b.working("ABC"):
+                if o.type == "limit" and not placed:
+                    _lags(r, lag + 1)
+                    placed.append(len(r.b.placed))
+                    r.b.fill(o.id, "19.00")
+
+        r.clock.on_sleep.append(sells)
+    _goes_on(r, 15)
+    r.holder = "execution.serve.2"
+    r.clock.sleep(120)
+    r.restart()
+    _goes_on(r, 5)
+    assert r.b.held_qty("ABC") == 0 and [len(r.b.placed)] == placed and not r.b.working("ABC")
+    assert [(x.trade_id, x.state, x.sold_qty) for x in r.oms.trades.values()] == [(t.trade_id, "closed", 100)]
+    assert deliveries.load(r.data)[did]["closed"] is True and "POSITION_SHORTFALL" not in r.pages
+
+
+def test_e14_lots_that_remain_when_the_delivery_is_sold_are_paged_and_not_taken_for_it(tmp_path: Path) -> None:
+    """100 more of the stock came by another way: they are nobody's, so UNKNOWN_POSITION, and nothing is sent."""
+    r = _delivered(tmp_path, dt.datetime(2026, 12, 7, 10, 0, tzinfo=ET), 100)
+    (stop,) = r.b.resting_stops("ABC")
+    r.b.fill(stop.id, "17.99")
+    r.b.pos["ABC"][0] += 100
+    placed = len(r.b.placed)
+    _goes_on(r, 5)
+    assert r.pages.count("UNKNOWN_POSITION") == 1 and "DISARMED_RECONCILE_MISMATCH" in r.pages
+    assert len(r.b.placed) == placed and r.b.held_qty("ABC") == 100
+
+
+def test_e14_one_trade_holds_every_delivery_of_the_stock_and_its_sale_closes_them_all(tmp_path: Path) -> None:
+    r = _delivered(tmp_path, dt.datetime(2026, 12, 7, 10, 0, tzinfo=ET), 100, 50)
+    (stop,) = r.b.resting_stops("ABC")
+    assert stop.qty == 150
+    _lags(r, 3)
+    r.b.fill(stop.id, "17.99")
+    placed = len(r.b.placed)
+    _goes_on(r, 6)
+    assert len(r.b.placed) == placed and [d["closed"] for d in deliveries.load(r.data).values()] == [True, True]
+
+
+@pytest.mark.parametrize("short", [0, -20])
+def test_e14_a_later_delivery_of_the_stock_gets_a_stop_for_its_own_lots_only_when_the_first_is_sold(
+    tmp_path: Path, short: int
+) -> None:
+    """The second came while the first one's trade was open: the read that lags shows the lots of both. A short one is
+    the owner's, never counted and never closed with them."""
+    r = _delivered(tmp_path, dt.datetime(2026, 12, 7, 10, 0, tzinfo=ET), 100)
+    r.b.pos["ABC"][0] += 50
+    deliveries.record(r.data, dt.date(2026, 12, 4), {"ABC": 50})
+    deliveries.record(r.data, dt.date(2026, 12, 5), {"ABC": short} if short else {})
+    (stop,) = r.b.resting_stops("ABC")
+    _lags(r, 3)
+    r.b.fill(stop.id, "17.99")
+    _goes_on(r, 6)
+    assert [s.qty for s in r.b.resting_stops("ABC")] == [50] and r.b.held_qty("ABC") == 50
+    (later,) = [t for t in r.oms.trades.values() if t.active]
+    assert later.held == 50 and [o.qty for o in r.b.orders.values() if o.type == "stop"] == [100, 50]
+    assert [n[2:] for n in later.notes if n[1] == "DELIVERY"] == [["dlv-20261204-0001"]]
+    assert [d["closed"] for d in deliveries.load(r.data).values()] == [True, False, *([False] if short else [])]
 
 
 def test_e14_the_0700_read_finds_the_previous_sessions_deliveries(tmp_path: Path) -> None:
