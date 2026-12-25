@@ -70,8 +70,10 @@ def test_db3_a_trade_given_up_gets_no_stop_beside_a_sell_whose_cancel_is_not_con
     s.land_s = 10_000.0  # the broker takes every cancel, and none lands
     s.t.give_up_at = ""  # its close may try a sell now
     s.poll_until(lambda: bool(s.working("limit")))
+    tried: list[int] = []
+    s.r.b.on_place.append(lambda q: tried.append(len(s.working("limit"))) if q.type == "stop" else None)
     s.run(WINDOW_S + 20)
-    assert s.working("limit") and not s.working("stop")
+    assert s.working("limit") and not s.working("stop") and tried == []
     assert s.paged("DATABASE_LOST_NO_STOP_T1") == 1
 
 
@@ -110,7 +112,8 @@ def test_db3_once_the_store_is_back_the_close_of_a_trade_given_up_goes_on(
 
 def test_db3_a_trade_given_up_during_the_outage_keeps_the_stop_it_got(tmp_path: Path) -> None:
     s = Sim(tmp_path)
-    s.r.quotes.q.pop(next(iter(s.r.quotes.q)))
+    quote = next(iter(s.r.quotes.q))
+    s.r.quotes.q.pop(quote)
     s.lose()
     real, refuse = s.r.b.place, [True]
 
@@ -121,10 +124,13 @@ def test_db3_a_trade_given_up_during_the_outage_keeps_the_stop_it_got(tmp_path: 
 
     s.r.b.place = place  # type: ignore[method-assign]
     s.at = [(30.0, lambda: s.r.b._cancel_now(s.r.b.orders[s.t.stop_broker_id]))]
+    given_up: list[bool] = []
+    s.at.append((66.0, lambda: given_up.append(s.t.protect_given_up)))
     s.at.append((72.0, lambda: refuse.__setitem__(0, False)))
     s.run(90)
-    assert s.stop_rests()
+    assert s.stop_rests() and given_up == [True]
     s.store.down = False
+    s.r.quotes.set(quote, "1.95", "2.05")  # a sell could go now
     s.log.clear()
     s.run_for(90)
     assert s.stop_rests() and s.log == []
@@ -177,13 +183,25 @@ def test_db3_a_stop_that_stays_refused_takes_no_call_of_the_other_trades(tmp_pat
 
 
 def test_db3_a_trade_given_up_tries_its_stop_only_with_the_calls_for_it_held(tmp_path: Path) -> None:
-    s = Many(tmp_path, (1, 1))
-    _give_up(s, 0)
-    s.lose()
-    s.run(5)
-    s.r.clock.t += dt.timedelta(seconds=71 - s.age)
-    s.r.sender.release(s.trades[0].trade_id)  # what its last close still held
-    s.use_up(leave=1)  # one call: the stop, and none to read it back
-    s.calls.clear()
-    s.poll()
-    assert s.seen("place stop", 0) == []
+    tried = []
+    for leave in range(12):  # the calls free as the poll begins; its own reads take some of them
+        s = Many(tmp_path / str(leave), (1, 1))
+        _give_up(s, 0)
+        s.lose()
+        s.run(5)
+        s.r.clock.t += dt.timedelta(seconds=71 - s.age)
+        s.r.sender.release(s.trades[0].trade_id)  # what its last close still held
+        s.use_up(leave=leave)
+        held: list[int] = []
+        real = s.r.b.place
+
+        def place(req: Any, s: Many = s, held: list[int] = held, real: Any = real) -> Any:
+            if req.symbol == OCCS[0]:
+                held.append(s.bud.held(s.trades[0].trade_id))
+            return real(req)
+
+        s.r.b.place = place  # type: ignore[method-assign]
+        s.poll()
+        assert all(n == 2 for n in held), (leave, held)  # the stop, and its read
+        tried.append(bool(held))
+    assert tried[0] is False and tried[-1] is True

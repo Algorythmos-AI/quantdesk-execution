@@ -12875,9 +12875,9 @@ BREAKS += [
     ),
     b(
         "DB-3",
-        f"{LD}::test_db3_a_stop_given_up_during_the_outage_is_tried_again_from_the_cut_off_on",
+        f"{LG}::test_db3_a_trade_given_up_during_the_outage_keeps_the_stop_it_got",
         "oms/manager.py",
-        "a trade given up during the outage stays without a stop",
+        "a trade given up during the outage stays given up",
         (
             "        if keep and not self.s.outage.was_given_up(t.trade_id):\n            t.protect_given_up = False",
             "        if False:\n            t.protect_given_up = False",
@@ -13506,7 +13506,7 @@ BREAKS += [
     ),
     b(
         "DB-3",
-        f"{LC}::test_db3_every_trade_is_back_under_its_stop_with_the_calls_of_one_minute[4-0.1-0.0]",
+        f"{LC}::test_db3_every_trade_is_back_under_its_stop_with_the_calls_of_one_minute[4-0.1-2.0]",
         "risk/database_lost.py",
         "a stop is taken away without the calls of its way back held",
         ("        return WAY_BACK_CALLS if self.gw.lease.outage_s() is not None else 0", "        return 0"),
@@ -13678,7 +13678,7 @@ BREAKS += [
     ),
     b(
         "DB-3",
-        f"{LG}::test_db3_once_the_store_is_back_the_close_of_a_trade_given_up_goes_on[True-False]",
+        f"{LG}::test_db3_once_the_store_is_back_the_close_of_a_trade_given_up_goes_on[False-True]",
         "oms/trades.py",
         "the stop of a given-up trade is forgotten over a restart",
         (

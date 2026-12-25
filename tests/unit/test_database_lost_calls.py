@@ -232,10 +232,10 @@ def test_db3_a_fill_is_seen_although_our_own_budget_refused_the_cancel(tmp_path:
     _sell_out(s, 0)
     s.r.clock.t += dt.timedelta(seconds=11)
     s.refused.clear()
-    s.r.b.fill(s.trades[0].exit_cids[-1], "1.95")
     real = s.r.b.cancel
 
     def cancel(oid: str, *, protective: bool = True) -> None:
+        s.r.b.fill(s.trades[0].exit_cids[-1], "1.95")  # just now, after the read before it
         raise RateLimited("local budget")
 
     s.r.b.cancel = cancel  # type: ignore[method-assign,assignment]
@@ -273,11 +273,14 @@ def test_db3_past_the_cut_off_a_refused_cancel_is_asked_again_in_the_same_poll_o
 
     def account() -> Any:
         s.bud._w["protect"].calls.clear()  # a minute has passed for them
+        s.bud._w["routine"].calls.clear()
         return real()
 
     s.r.b.account = account  # type: ignore[method-assign]
     s.poll()
     assert s.under_stops() and len(s.seen("cancel limit", 0)) == 1
+    order = [w for _, w, _ in s.calls]
+    assert order.index("cancel limit") == order.index("account") + 1  # before the rest of the poll's reads
 
 
 # ---- the order ---------------------------------------------------------------------------------------------------
