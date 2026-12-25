@@ -18,7 +18,7 @@ from doubles.fake_broker import Rec
 from doubles.night import PatientRig, option_trade, run, slow_broker
 from doubles.rig import OCC, Rig
 from quantdesk_execution import jobs
-from quantdesk_execution.auto_arm import first_night, marker
+from quantdesk_execution.auto_arm import clean, first_night, marker
 from quantdesk_execution.broker.stream import TradeUpdate
 from quantdesk_execution.oms.trades import Trade
 from quantdesk_execution.protect.orders import stop_request
@@ -416,6 +416,27 @@ def test_fp1_a_bad_fill_whose_price_comes_later_is_counted_once_as_a_slip(
     assert s.r.gw.latches.stop_slips() == [s.id]
 
 
+@pytest.mark.parametrize("restart", [False, True], ids=["", "restart"])
+def test_fp1_a_bad_fill_of_a_stocks_own_stop_whose_price_comes_later_is_a_slip(tmp_path: Path, restart: bool) -> None:
+    r = PatientRig(tmp_path, now=EARLY)
+    r.arm()
+    _, t = r.entered(qty=10)
+    run(r, 4, every=2)
+    assert t.stop_is_leg and t.stop_broker_id not in r.oms.s.ob.by_broker_id  # the broker made it: no order of ours
+    stop = r.b.orders[t.stop_broker_id]
+    r.b.fill(stop.id, "15.00")
+    price, stop.avg = stop.avg, None
+    run(r, 8, every=2)
+    assert t.state == "closed" and t.result_unknown and r.gw.latches.stop_slips() == []
+    if restart:
+        r.restart()
+    stop.avg = price
+    run(r, 60, every=2)
+    now = r.oms.trades[t.trade_id]
+    assert now.sold_qty == 10 and Decimal(now.sells[stop.id][1]) == 15 and not now.result_unknown
+    assert r.gw.latches.stop_slips() == [t.trade_id]
+
+
 def test_fp1_a_stop_whose_price_never_comes_is_not_judged(tmp_path: Path) -> None:
     s = Scene(tmp_path)
     s.unpriced(s.stop(), None, 0.0, price="0.90")
@@ -596,6 +617,23 @@ def test_fp1_a_first_automatic_night_whose_result_is_unknown_is_held_and_no_faul
     assert not marker.read(r.data).present and "AUTO_NIGHT_NOT_CLEAN" not in r.pages
 
 
+def test_fp1_a_fault_outranks_a_result_that_is_unknown(tmp_path: Path) -> None:
+    """Both in one first automatic night: no stop rested before the exit, and its price is not known. The night is not
+    clean, so the marker is written and paged. A night that is only held writes nothing and pages nothing."""
+    r = eod_rig(tmp_path)
+    automatic_night(r)
+    journal_a_trade(r, stop=False)
+    t = closed_trade(filled_qty=1, avg_entry=Decimal(20), state="closed")
+    t.book_sell("b-9", 1, None)
+    r.oms.trades[t.trade_id] = t
+    r.b.fill_log.append(Fill("b-9", "ABC", "sell", 1, Decimal(19), r.clock(), "x"))
+    assert jobs.eod_reconcile(r.gw, r.b, r.data) == jobs.OK
+    got = next(f for e, f in r.logs if e == "auto_night")
+    assert got["clean"] is False and got["reasons"] == ["STOP_NOT_BEFORE_EXIT"] and got["held"] == ["RESULT_UNKNOWN"]
+    assert marker.read(r.data).code == clean.NOT_CLEAN and r.pages.count(clean.NOT_CLEAN) == 1
+    assert first_night.pending(r.data)
+
+
 def test_fp1_the_end_of_day_counts_a_sale_without_its_price(tmp_path: Path) -> None:
     s = Stock(tmp_path, after=6.0, shown_s=0.0, price_s=None, n=10, lax=True)
     run(s.r, 40, every=2)
@@ -648,6 +686,32 @@ def test_fp1_a_price_told_on_the_next_day_is_booked_too(tmp_path: Path) -> None:
     run(r, 6, every=2)
     t = r.oms.trades[s.id]
     assert t.sells == {stop.id: ["1", "1.45"]} and t.realised() == Decimal("-55") and not t.result_unknown
+
+
+def test_fp1_on_the_next_day_a_price_never_told_is_asked_for_twice_a_minute_and_by_no_protective_call(
+    tmp_path: Path,
+) -> None:
+    r = PatientRig(tmp_path, now=EARLY)
+    r.arm()
+    _, t = r.entered(qty=10)
+    run(r, 4, every=2)
+    stop = r.b.orders[t.stop_broker_id]
+    r.b.fill(stop.id, "18.90")
+    stop.avg = None
+    run(r, 90, every=2)
+    r.clock.sleep(24 * 3600)
+    r.restart()
+    run(r, 10, every=2)
+    asked, real = list[bool](), r.b.get
+
+    def get(broker_order_id: str, **k: Any) -> Any:
+        if broker_order_id == stop.id:
+            asked.append(bool(k.get("priority")))
+        return real(broker_order_id, **k)
+
+    r.b.get = get  # type: ignore[method-assign]
+    run(r, 300, every=2)
+    assert 9 <= len(asked) <= 11 and not any(asked)
 
 
 def test_fp1_a_result_that_never_comes_blocks_its_own_day_only_and_the_week_still_has_the_loss(tmp_path: Path) -> None:

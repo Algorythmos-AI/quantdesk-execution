@@ -150,7 +150,9 @@ A trade still open by then has only its stop at the broker. So:
   the end of that poll, before the cut-off as well. What the answer to a sell of that poll said it filled is booked first
   (DB-7), so that stop is for the lots that are left, and none goes out when none are.
   With the store well too, that answer is booked as soon as it comes: a second rule that closes the trade in the same poll
-  finds only the lots that are left, and with none left it asks for nothing and pages nothing.
+  finds only the lots that are left, and with none left it asks for nothing and pages nothing. Before that a second rule
+  could ask for more than the trade held when another trade had the same contract: in 10 of 120 measured cases, 2 of them
+  with the store well; now in none.
   A free call is used when there is one, one read a poll. With every window used up it is a call the trade holds, and then
   the reads come 2, 4, 8 and 16 s apart, 16 s from there on. After its stop's cancel a trade holds 7 calls or more and the
   reads leave one, for the new stop: at least 6 reads, over 46 s, where the way back from 70 to 110 s is 40 s long. A trade whose cancel
@@ -550,7 +552,8 @@ The mark is taken back (noted `STOP_WAS_IN_TIME`) when a first stop whose send w
 proves it: the stop rests for every lot held, the broker's own two times say that it was there within the 60 seconds,
 its cancel is not asked and no sell of the trade is without a proven end. With a time that is missing, unreadable or
 before the fill the mark stays, and the trade is closed; so it does while the order list is unread after a restart. The
-latch and the disarm stand in either case.
+latch and the disarm stand in either case. *Known limit:* a trade whose close had already sent a sell can stay `exiting` under
+its stop then. It is protected and can be closed, but no raise of its stop is accepted (`NOT_OPEN`).
 
 **The closers' time.** Closing a late trade, or a silent engine's, starts by cancelling its stop. That is asked only
 when what is left of the poll's 5 s holds the cancel, its landing and the sell, at the times the broker has just taken;
@@ -628,22 +631,64 @@ working sell to go before, so this change of order does not arise.
 call and a cancel that lands after 8 or 12 s: its stop is back before the next ask. Kill 3 and the session's end do close
 there.
 
-*Known limit, the lease store back while the stop's cancel is out:* the database rule has taken the stop off the trade, so
-the sell before a new stop does not know it, and new stops are rested and cancelled until the rule's 120 s are over. Kill 3
-at 50 s, a cancel that lands after 20 s, the store back at 62 s: sold at 185 s, after 5 new stops. One sell in every case.
+*Known limit, the lease store back while the stop's cancel is out:* when the database rule had begun to close the trade and
+the cancel lands after the 15 s hold, the rule has taken the stop off the trade, so the sell before a new stop does not know
+it. A new stop is rested first and the kill cancels it again, until the rule's follow-up of 110 s is over: the close comes up
+to about two minutes late. Kill 3 at 50 s, a cancel that lands after 20 s, the store back at 62 s: sold at 185 s, after 5 new
+stops. Nothing is sold twice. (Measured on the kill rule before it was joined with the rest, not again since.)
+
+*The same with a close that comes due only once the store is back,* the rule having asked for the stop's cancel before. One
+contract, kill 3 or the session's end due 0, 30 or 100 s after the return, seconds from then until it is sold:
+
+| The stop's cancel lands after | Due at 0 s | at 30 s | at 100 s | The version before (06194b5) |
+|---|---|---|---|---|
+| 10 s | 34 s | 15 s | 15 s | 15 s |
+| 20 s | 56 s | 92 s, after 3 new stops | 26 s | 47 s |
+| 30 s | 73 s | 35 s | 35 s | 35 s |
+| 60 s | 135 s | 64 s | 65 s | 65 s |
+
+Sold once in every case, and never more than 2 s without a stop or a sell. The figures differ by up to 1 s between kill 3 and
+the session's end.
+
+*Known limit, the lease store lost and a slow broker.* The sell before a new stop does not run while the store is lost.
+Measured with one contract, 0.2 s a call, the store away for good. Nobody pressing anything, the database rule alone:
+
+| The stop's cancel lands after | What becomes of the trade |
+|---|---|
+| up to 11 s | sold, 51 to 63 s after the loss |
+| 12 s and more | not sold, the stop rests again; `CANNOT_CLOSE` is paged after about 5 minutes |
+| 56 s and more | not sold, and from the cancel's landing no stop until the store is back, then one within 3 s |
+
+With kill 3 or the session's end due during the outage:
+
+| Due | Sold when the cancel lands within | Slower |
+|---|---|---|
+| 10 s after the loss | 15 s | nothing is sold until the store is back, then 21 to 65 s later |
+| 60 s after the loss | 11 s | nothing is sold until the store is back, then 19 to 65 s later |
+
+Its stop rests meanwhile, but not always: with a cancel of 45 s (due at 10 s) and one of 60 s (due at 60 s) the trade had
+neither a stop nor a sell until the store was back, 13 minutes in the measurement. Due at 10 s, a cancel of 60 s left it a
+stop; due at 60 s, one of 45 s did. Between 30 and 45 s and between 45 and 60 s this was not measured. The version before
+(06194b5) sells there with cancels of up to 60 s (due at 10 s) and 45 s (due at 60 s), partly after 70 s, when a sell could no
+longer be taken back in time; due at 60 s with a cancel of 60 s it does not sell either, and has no stop.
+
+One broker read of 5 s or more without an answer that ends up to 30 s before the loss keeps the rule from selling at all, for
+the slowest call of the last two minutes sets the cut-off; the stop stays. One that ends 60 s before the loss only delays it:
+sold at 63 s and not at 49 s. One that ends 80 s or more before it changes nothing, nor does a read of 3 s. Between 30 and 60 s
+before the loss it was not measured.
 
 **A fill without its price.** What the broker tells as filled counts as sold at once, also when it gives no price yet: no
 sell and no new stop goes out for that lot. Any other lot of the trade is closed or protected as usual. Only the price
 stays open. While no trade holds a lot it is asked for in two polls, then every 30 s, by the order's id and in the order
-list, also for a trade that closed that day, and on later days for one that sold lots without a price (FP-2). After a minute without it `FILL_PRICE_MISSING`
-is paged, once a trade and silent in the quiet hours. Until the price is known no entry is taken that day
-(`RESULT_UNKNOWN`). The wait never ends in a sell or a stop for those lots.
+list, also for a trade that closed that day, and on later days for one that sold lots without a price (FP-2). After a
+minute without it `FILL_PRICE_MISSING` is paged, once a trade and silent in the quiet hours. Until the price is known no
+entry is taken that day (`RESULT_UNKNOWN`). The wait never ends in a sell or a stop for those lots.
 
 **What closes a trade, and what does not**
 
 | Path | Closes the trade? | Its sell before a new stop |
 |---|---|---|
-| kill 3, the session's end, the expiry rule | yes, tried at every poll | yes, as above |
+| kill 3, the session's end, the expiry rule | yes, tried at every poll | yes, as above; not while the lease store is lost, and not always once it is back (the limits above) |
 | a first stop that comes too late | yes, tried once a minute, and at every poll while the cancel of its stop is out | yes, as above |
 | a silent engine | yes, tried at every poll | yes, as above |
 | an engine's exit or flatten | yes, when the engine posts it again | no: with no new ask the stop is rested after the 15 s |

@@ -645,8 +645,10 @@ unit/test_silent_gap.py (lots with no stop and no sell that can fill are paged, 
 unit/test_closed_trade_leaves_nothing.py (LO-7) and unit/test_told_by_the_list.py (LO-8). LO-10 (a stop that filled
 beside a lot no trade owns; wrong views, failed reads and leftovers that cost calls) is in unit/test_two_stops.py
 and unit/test_closed_trade_leaves_nothing.py. unit/test_gone_by_the_views.py: when the views alone end a stop (LO-12, LO-15, LO-17).
-unit/test_refused_second_stop.py: a stop or a sell refused beside a stop nothing shows (LO-16).
-unit/test_second_stop_prices.py: the price goes through both stops, with a broker that refuses a second one and one that takes it (LO-18).
+unit/test_refused_second_stop.py: a stop or a sell refused beside a stop nothing shows (LO-16), with
+`test_lo16_refused_four_times_and_then_the_first_stop_shows_up`.
+unit/test_second_stop_prices.py: the price goes through both stops, with a broker that refuses a second one and one that takes it (LO-18),
+and `test_lo15_a_lost_cancel_with_dead_lookups_puts_no_second_sell_out` (LO-15).
 unit/test_fill_without_price.py: a fill told without its price: the stop, the price and the loss (LO-19).
 
 ## Re-review (A, B, C, D5)
@@ -3065,6 +3067,7 @@ unit/test_told_lots.py: its lots are sold at once, for every stop and every sell
 - `test_fp1_no_entry_while_a_result_is_unknown_and_a_close_still_goes`
 - `test_fp1_the_stop_the_broker_made_with_a_stocks_entry`
 - `test_fp1_a_bad_fill_whose_price_comes_later_is_counted_once_as_a_slip`
+- `test_fp1_a_bad_fill_of_a_stocks_own_stop_whose_price_comes_later_is_a_slip`
 - `test_fp1_a_stop_whose_price_never_comes_is_not_judged`
 - `test_fp1_the_lots_of_an_order_are_counted_once_priced_or_not`
 - `test_fp1_a_price_that_comes_later_is_booked_once`
@@ -3076,9 +3079,11 @@ unit/test_told_lots.py: its lots are sold at once, for every stop and every sell
 - `test_fp1_delivered_shares_are_sold_once`
 - `test_fp1_a_result_that_never_comes_blocks_its_own_day_only_and_the_week_still_has_the_loss`
 - `test_fp1_a_first_automatic_night_whose_result_is_unknown_is_held_and_no_fault`
+- `test_fp1_a_fault_outranks_a_result_that_is_unknown`
 - `test_fp1_a_price_the_stream_tells_after_the_trade_closed_is_booked`
 - `test_fp1_a_part_told_with_its_price_and_the_rest_without`
 - `test_fp1_a_price_told_on_the_next_day_is_booked_too`
+- `test_fp1_on_the_next_day_a_price_never_told_is_asked_for_twice_a_minute_and_by_no_protective_call`
 - `test_fp1_lots_once_told_as_sold_stay_sold_whatever_is_told_later`
 - `test_fp1_a_sale_with_its_price_and_an_entry_without_is_a_result_unknown_too`
 

@@ -18804,6 +18804,16 @@ BREAKS += [
         "FP-1",
         "unit/test_told_lots.py::test_fp1_a_price_that_comes_later_is_booked_once[stop-50.0-]",
         "oms/manager.py",
+        "a price read right before the page is booked only at the next poll, and paged as missing",
+        (
+            "                if cid != t.entry_cid:\n                    self._book_leg(",
+            "                if cid is None:\n                    self._book_leg(",
+        ),
+    ),
+    b(
+        "FP-1",
+        "unit/test_told_lots.py::test_fp1_a_price_that_comes_later_is_booked_once[stop-50.0-]",
+        "oms/manager.py",
         "a price that is there is paged as missing",
         (
             "< GONE_VIEWS_S and not overdue:",
@@ -18980,6 +18990,13 @@ BREAKS += [
         "oms/manager.py",
         "the position's average stays when the order tells its price",
         (" and (t.avg_entry is None or _noted(t, ENTRY_PRICE_SHOWN)):", " and t.avg_entry is None:"),
+    ),
+    b(
+        "FP-1",
+        "unit/test_told_lots.py::test_fp1_a_fault_outranks_a_result_that_is_unknown",
+        "auto_arm/clean.py",
+        "a fault in a night whose result is unknown is only held",
+        ("        if not v.clean:", "        if not v.clean and not v.held:"),
     ),
     # edits a reader might make in good faith, each of which the rest of the suite let through
     ef(

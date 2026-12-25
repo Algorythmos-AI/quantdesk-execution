@@ -90,6 +90,9 @@ the entry is refused (`BROKER_REJECTED_<http status>` or `NOT_PLACED`); not know
   null. A partial exit rests the remainder's stop first.
 - `flatten`: close everything the trade holds: one collared limit per poll (wider each time); a market order only as
   the last resort, only while the symbol's halt state is `trading`, and never for an option.
+- The answer to an `exit` or `flatten`: when the broker's own answer to the sell already says that all of the trade's lots
+  are sold, it is `"flat": true, "state": "closed"` at once, also when no price is told yet (DB-7). Before, it was
+  `"flat": false, "state": "exiting"` until the next poll. With a part sold it still is.
 - `cancel` with `target_intent_id`: withdraw the target entry's working order (below).
 
 **Before any sell** the gateway reads the position fresh from the broker, sells at most its `qty_available`, and never
@@ -255,6 +258,8 @@ entry's.
   not be found within the window; a late fill reopens it). For any other kind: `working` while one of its legs is
   live, `done` once they have all ended, or the answer's status when it sent nothing.
 - `filled_qty`: an entry's bought quantity; for any other kind, the quantity its own legs sold.
+- `avg_entry`: the entry's average price. While its order has not told it, it can be the average of the position, and
+  changes once when the order tells its own; null when neither is known (docs/state-machine.md, FP-2).
 - `stop_order_id`: an entry's current protective stop at the broker (it changes when a `protect` moves it); null for
   other kinds.
 - `stop_pending`: for a `protect` answered `STOP_MOVE_DEFERRED` that still waits, the level that will be rested
@@ -344,7 +349,7 @@ gateway's own record, under the lock. A poll that held the lock for more than 2 
   `{"FUNDS": 2}` (F4). Not a latch: entries go on. Counted since the process started: after a restart the class of an
   earlier refusal is its raw HTTP status, and its page may repeat.
 - `armed` is true only when the session is armed, not disarmed, and the engine has a budget. It leaves out the
-  pauses that end by themselves: `entries_off_codes` lists those (`ENTITLEMENT_LOST`, `PAGE_LOST`, `PAGER_UNAVAILABLE`, `BROKER_CLOCK_STALE`). Entries are
+  pauses that end by themselves: `entries_off_codes` lists those (`ENTITLEMENT_LOST`, `PAGE_LOST`, `PAGER_UNAVAILABLE`, `BROKER_CLOCK_STALE`, `RESULT_UNKNOWN`). Entries are
   refused while it is not empty, and it empties without the owner.
 - `protected_at_broker` is true only when a resting stop for at least the whole quantity was in the broker's
   open-orders list on the last poll (an OTO leg in `held` never counts).
@@ -419,7 +424,7 @@ the optional fields below, all from what the gateway already holds; nothing extr
 | Field | Where | Source |
 |---|---|---|
 | `mark_price`, `mark_at` | each position | the mid and timestamp of the **last quote the OMS used for that trade** (stop-limit watch, exits, flatten). Null when none was used since the process started (a stock under a plain stop reads no quote); never the broker's mark, never a guess. A mid may be 0. |
-| `entries_off_codes` | each engine | the gateway's entries-off pauses (`ENTITLEMENT_LOST`, `PAGE_LOST`, `PAGER_UNAVAILABLE`, `BROKER_CLOCK_STALE`), the same list as `GET /v1/state/{engine}` |
+| `entries_off_codes` | each engine | the gateway's entries-off pauses (`ENTITLEMENT_LOST`, `PAGE_LOST`, `PAGER_UNAVAILABLE`, `BROKER_CLOCK_STALE`, `RESULT_UNKNOWN`), the same list as `GET /v1/state/{engine}` |
 | `disarmed_codes` | each engine | the session's disarm codes (the same list as `GET /v1/state/{engine}`) |
 | `gross_usd` | account | every broker position from this poll's positions read, at cost (`|qty| × avg entry × 100 for options`), exactly as the entry guard counts gross |
 | `broker_position_count` | account | non-zero positions in the same read, whatever engine (or none) holds them |
