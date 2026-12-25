@@ -71,9 +71,9 @@ class Outage:
         """Make a broker call, its time noted."""
         return call()
 
-    def late(self, ahead: int = 0) -> bool:
-        """The store is lost, and after `ahead` more broker calls there is no time left to undo a sell: no stop is
-        cancelled and no sell is sent."""
+    def late(self, ahead: int = 0, wait_s: float = 0.0) -> bool:
+        """The store is lost, and after `ahead` more broker calls and `wait_s` there is no time left to undo a sell:
+        no stop is cancelled and no sell is sent."""
         return False
 
     def closing(self) -> bool:

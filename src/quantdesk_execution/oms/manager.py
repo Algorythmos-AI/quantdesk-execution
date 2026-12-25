@@ -61,6 +61,10 @@ MOVE_NOTE_EVERY_S = 300.0  # a remembered move that waits for the budget is note
 MOVE_PAGE_AFTER_S = 600.0  # and paged once (a warning) when it has waited longer than this, the trade open
 DATABASE_LOST = "DATABASE_LOST"  # DB-6: the reason of a close made because the lease store is lost
 HELD_DATABASE_LOST = "EXIT_DEFERRED_DATABASE_LOST"  # DB-3: no sell sent, there was no time left to undo it
+# DB-3: from a part's last check to its trade back under one stop for every lot, all before the cut-off: the rest's stop,
+# the sell, a poll's own reads (4) twice, the sell's cancel, that confirmed, the short stop read, its cancel, that
+# confirmed, the full stop. And the sell's own time (10 s) with two waits between polls (4 s each)
+PART_BACK = (16, 18.0)
 RESIZE_SHORT_MAX_S = 15.0  # a stop for fewer lots than held is resized again within this, whatever the tries
 
 
@@ -567,11 +571,13 @@ class OMS:
                 broker_order_id=t.stop_broker_id,
                 reason_code="PROTECT_MISSING",
             )
-        t.stop_broker_id, t.stop_cid, t.stop_is_leg = "", "", False
         keep = self.s.outage.keeps_trying(t.trade_id)
         if keep and t.trade_id in self.s.outage.refused:
             return  # the broker refused it earlier in this poll
-        if t.protect_given_up and not keep:
+        if keep:
+            t.protect_given_up = False  # given up earlier in this outage: no sell may go, so the stop is tried again
+        t.stop_broker_id, t.stop_cid, t.stop_is_leg = "", "", False
+        if t.protect_given_up:
             self._give_up(t, positions, open_orders)
             return
         if not keep and t.rerests > self.cfg.max_rerest:
@@ -937,7 +943,7 @@ class OMS:
             return t.state == "closed"
         if self._working_sell(t) is not None:
             return self._resume_exit(t, positions, open_orders)
-        if self._too_late(t) or (qty < t.held and self.s.outage.closing()):
+        if self._too_late(t, part=qty < t.held) or (qty < t.held and self.s.outage.closing()):
             self._note_late(t, requester)
             return False
         if t.sell_blocked:
@@ -1052,7 +1058,7 @@ class OMS:
             self.note(t, "EXIT_NOTHING_AVAILABLE")
             self.protect(t, positions, open_orders)
             return False
-        if self.s.outage.late() or (qty < t.held and self.s.outage.closing()):
+        if self.s.outage.late() or (qty < t.held and (self.s.outage.closing() or self.s.outage.late(*PART_BACK))):
             self._note_late(t, requester)  # DB-3: the stop's cancel took too long: no sell, the stop goes back
             self.protect(t, positions, open_orders)
             return False
@@ -1103,9 +1109,11 @@ class OMS:
             self.save(t)
         return self._resume_exit(t, positions, open_orders)
 
-    def _too_late(self, t: Trade) -> bool:
-        """DB-3: the lease store is lost and a close begun now could not be undone in time."""
-        return self.s.outage.late(SELL_CALLS if t.stop_broker_id else 0)
+    def _too_late(self, t: Trade, part: bool = False) -> bool:
+        """DB-3: the lease store is lost and an exit begun now could not be undone in time. A part's way back is
+        longer: its stop is for the rest only, and is made whole by one more cancel and one more stop."""
+        calls, wait_s = PART_BACK if part else (0, 0.0)
+        return self.s.outage.late(calls + (SELL_CALLS if t.stop_broker_id else 0), wait_s)
 
     def _note_late(self, t: Trade, requester: str | None) -> None:
         """Every time for an engine's exit (it is why that one is held, `Gateway._hold`), else once in a row."""

@@ -12613,7 +12613,7 @@ BREAKS += [
         f"{LD}::test_db3_kill_3_and_the_engines_exit_in_the_same_seconds_obey_the_cut_off",
         "risk/database_lost.py",
         "the last guard and the cut-off are gone: an exit goes at any time of the outage",
-        ("        return age is not None and age + ahead", "        return False and age + ahead"),
+        ("        return age is not None and age + wait_s", "        return False and age + wait_s"),
     ),
     b(
         "DB-3",
@@ -12641,7 +12641,10 @@ BREAKS += [
         f"{LD}::test_db3_a_stop_whose_cancel_lands_late_is_put_back_and_nothing_is_sold[1.6]",
         "oms/manager.py",
         "a sell goes out although the stop's cancel took it past the cut-off",
-        ("        if self.s.outage.late() or (qty < t.held and self.s.outage.closing()):", "        if False:"),
+        (
+            "        if self.s.outage.late() or (qty < t.held and (self.s.outage.closing() or self.s.outage.late(*PART_BACK))):",
+            "        if False:",
+        ),
     ),
     b(
         "DB-3",
@@ -12655,14 +12658,17 @@ BREAKS += [
         f"{LD}::test_db3_a_partial_exit_is_not_started_once_the_whole_trade_is_being_closed",
         "oms/manager.py",
         "a part is sold while the whole trade is being closed",
-        ("self._too_late(t) or (qty < t.held and self.s.outage.closing())", "self._too_late(t)"),
+        (
+            "self._too_late(t, part=qty < t.held) or (qty < t.held and self.s.outage.closing())",
+            "self._too_late(t, part=qty < t.held)",
+        ),
     ),
     b(
         "DB-3",
         f"{LD}::test_db3_a_healthy_database_changes_nothing_for_a_slow_broker",
         "risk/database_lost.py",
         "a slow broker alone holds the exits back",
-        ("        return age is not None and age + ahead", "        return (age or 0.0) + ahead"),
+        ("        return age is not None and age + wait_s", "        return (age or 0.0) + wait_s"),
     ),
     b(
         "DB-3",
@@ -12858,7 +12864,17 @@ BREAKS += [
         f"{LD}::test_db3_a_stop_given_up_during_the_outage_is_tried_again_from_the_cut_off_on",
         "oms/manager.py",
         "a trade given up during the outage stays without a stop",
-        ("        if t.protect_given_up and not keep:\n", "        if t.protect_given_up:\n"),
+        (
+            "        if keep:\n            t.protect_given_up = False",
+            "        if False:\n            t.protect_given_up = False",
+        ),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_a_partial_exit_with_no_time_for_its_resize_leaves_the_full_stop_untouched",
+        "oms/manager.py",
+        "a part goes out with no time left to make its stop whole again",
+        ("        calls, wait_s = PART_BACK if part else (0, 0.0)\n", "        calls, wait_s = 0, 0.0\n"),
     ),
 ]
 

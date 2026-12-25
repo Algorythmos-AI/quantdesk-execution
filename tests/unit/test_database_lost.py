@@ -873,6 +873,37 @@ def test_db3_a_stop_given_up_during_the_outage_is_tried_again_from_the_cut_off_o
     assert s.stop_rests() and 75 <= s.sent("place", "stop")[-1] <= 80
 
 
+@pytest.mark.parametrize("call_s", [0.2, 1.0, 1.5, 2.0, 3.0])
+def test_db3_a_partial_exit_goes_only_with_time_for_the_whole_stop_to_come_back(tmp_path: Path, call_s: float) -> None:
+    """An unfilled part leaves a stop for the rest only, and making that whole is a cancel and a new stop too."""
+    seen = set()
+    for at in range(2, 45, 3):
+        s = Sim(tmp_path / str(at), lots=2, call_s=call_s)
+        s.r.quotes.q.pop(OCC)  # the rule itself waits (DB-4): what is sent is the part's alone
+        s.lose()
+        s.run(at)
+        part = s.r.intent("exit", engine="options_clone", option=True, qty=1, limit=1.9, stop=None, reason="TARGET")
+        res = s.r.submit(part)
+        held = res.detail.get("held")
+        seen.add(held)
+        assert held in (None, "EXIT_DEFERRED_DATABASE_LOST")
+        s.run(WINDOW_S + 20)
+        assert s.stop_rests(2), (at, s.log)
+        assert not held or s.sent("place", "limit") == [], (at, s.log)
+    assert "EXIT_DEFERRED_DATABASE_LOST" in seen and (call_s > 1.5 or None in seen)
+
+
+def test_db3_a_partial_exit_with_no_time_for_its_resize_leaves_the_full_stop_untouched(tmp_path: Path) -> None:
+    s = Sim(tmp_path, lots=2, call_s=2.0)
+    s.lose()
+    s.run(18)
+    s.r.quotes.q.pop(OCC)
+    part = s.r.intent("exit", engine="options_clone", option=True, qty=1, limit=1.9, stop=None, reason="TARGET")
+    assert s.r.submit(part).detail["held"] == "EXIT_DEFERRED_DATABASE_LOST"
+    s.run(WINDOW_S + 20)
+    assert s.log == [] and s.stop_rests(2)
+
+
 def test_db3_a_broker_that_cannot_be_reached_after_the_sell_went_out_is_paged(tmp_path: Path) -> None:
     s = Sim(tmp_path)
     s.lose()

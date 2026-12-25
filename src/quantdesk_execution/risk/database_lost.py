@@ -82,9 +82,9 @@ class DatabaseLost(Outage):
         finally:
             self.took(self.gw.monotonic() - start)
 
-    def late(self, ahead: int = 0) -> bool:
+    def late(self, ahead: int = 0, wait_s: float = 0.0) -> bool:
         age = self.gw.lease.unrenewed_s()
-        return age is not None and age + ahead * self._call_s() >= self.cut_off_s()
+        return age is not None and age + wait_s + ahead * self._call_s() >= self.cut_off_s()
 
     def keeps_trying(self, trade_id: str) -> bool:
         return self.late() and trade_id not in self._given_up
