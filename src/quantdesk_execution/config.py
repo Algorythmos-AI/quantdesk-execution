@@ -34,6 +34,7 @@ class ExecutionSecrets(FileSecrets):
 class Paths:
     data: Path = Path("/data")
     control: Path = Path("/control")
+    auto_arm_decisions: Path | None = None  # root's decisions folder, mounted read-only (QD_AUTO_ARM_DECISIONS)
 
     @property
     def journal(self) -> Path:
@@ -109,7 +110,12 @@ class Settings:
 
 def paths_from(environ: Mapping[str, str]) -> Paths:
     """The paths alone, for `health`, which needs no account."""
-    return Paths(Path(environ.get("QD_DATA", "/data")), Path(environ.get("QD_CONTROL", "/control")))
+    decisions = environ.get("QD_AUTO_ARM_DECISIONS", "").strip()
+    return Paths(
+        Path(environ.get("QD_DATA", "/data")),
+        Path(environ.get("QD_CONTROL", "/control")),
+        Path(decisions) if decisions else None,  # no default: unset, no automatic arming is ever confirmed
+    )
 
 
 def environ() -> Mapping[str, str]:
