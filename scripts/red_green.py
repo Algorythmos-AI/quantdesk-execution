@@ -25358,6 +25358,26 @@ BREAKS += [
         "with the broker dark each trade's lookup takes a time-out of its own in one poll",
         ("        if self.spent or (poll and any(", "        if (poll and any("),
     ),
+    b(
+        "JOIN",
+        "unit/test_joined_four_trades.py::test_joined_four_trades_in_an_outage_are_each_flat_or_under_their_stops_and_none_is_bare_for_four_seconds[never-unfilled]",
+        "risk/database_lost.py",
+        "four trades hold nothing for their way back: the last ones wait for calls without a stop",
+        (
+            "            self._lost = True\n            return WAY_BACK_CALLS",
+            "            self._lost = True\n            return 0",
+        ),
+    ),
+    b(
+        "JOIN",
+        "unit/test_joined_full_windows.py::test_joined_a_trade_closed_in_an_outage_with_every_call_window_full_is_flat_or_under_its_stops_by_the_cut_off[the_cancel-refused-2]",
+        "oms/manager.py",
+        "the exit's reads leave a second stop's calls too, so its first stop's end is not read in the poll",
+        (
+            "spending(t.trade_id, self._calls_after(t) - self._second_held(t))",
+            "spending(t.trade_id, self._calls_after(t))",
+        ),
+    ),
 ]
 
 

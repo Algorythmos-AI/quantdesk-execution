@@ -125,5 +125,5 @@ def test_joined_a_trade_closed_in_an_outage_with_every_call_window_full_is_flat_
     after = [x for x, y in itertools.pairwise(seen) if y[0] > by]  # what stood at `by`, and every change since
     assert after and all(stop == held for _, held, stop, _ in after), seen
     bare = [y[0] - x[0] for x, y in itertools.pairwise(seen) if x[2] + x[3] < x[1]]
-    assert sum(bare) < 60, seen  # so nothing is bare for as long as NO_KNOWN_STOP waits
+    assert max(bare, default=0) < 4 and sum(bare) < 60, seen  # 1.9 s measured; NO_KNOWN_STOP waits for 60
     assert not [p for p in r.pages if p.startswith("NO_KNOWN_STOP")]

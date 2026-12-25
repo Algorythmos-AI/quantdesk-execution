@@ -2504,6 +2504,7 @@ unit/test_read_backoff.py, how long the adapter waits after a read that failed:
 
 unit/test_joined_four_trades.py, four trades while the lease store is lost and the broker, or our call budget, gives nothing:
 
+- `test_joined_four_trades_in_an_outage_are_each_flat_or_under_their_stops_and_none_is_bare_for_four_seconds`
 - `test_joined_a_dark_broker_takes_one_lookups_time_out_a_poll_and_four_trades_come_back_under_their_stops`
 - `test_joined_four_trades_in_an_outage_with_every_window_used_up_end_under_their_stops`
 
