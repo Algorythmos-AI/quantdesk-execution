@@ -13060,7 +13060,10 @@ BREAKS += [
         f"{CP}::test_f7_a_trade_given_up_at_a_poll_whose_view_is_not_fresh_latches_and_no_engine_gets_an_entry_before_the_disarm",
         "oms/manager.py",
         "a give-up trips no latch before its sell",
-        ("        self.unprotected(t)", "        pass"),
+        (
+            '        self._tpage(t, "PROTECT_FAILED_CLOSING")\n        self.unprotected(t)\n',
+            '        self._tpage(t, "PROTECT_FAILED_CLOSING")\n',
+        ),
     ),
     b(
         "F7",
@@ -13581,6 +13584,8 @@ BREAKS += [
         "a latch that could not be written is forgotten",
         ("        self._owed[kind] = None\n", ""),
         ("        del self._owed[kind]\n", ""),
+        ("for kind in [k for k, stood in t.latched.items() if not stood]:", "for kind in list[str]():"),
+        ("any(False in list(t.latched.values()) for t in", "any(False for t in"),
     ),
     b(
         "ST-6",
@@ -13588,6 +13593,7 @@ BREAKS += [
         ST,
         "a latch that could not be written is not tried again",
         ("for kind in list(self._owed):", "for kind in list[str]():"),
+        ("for kind in [k for k, stood in t.latched.items() if not stood]:", "for kind in list[str]():"),
     ),
     b(
         "ST-7",
@@ -13642,6 +13648,8 @@ BREAKS += [
         "a latch that could not be written is forgotten when its condition ends",
         ("        self._owed[kind] = None\n", ""),
         ("        del self._owed[kind]\n", ""),
+        ("for kind in [k for k, stood in t.latched.items() if not stood]:", "for kind in list[str]():"),
+        ("any(False in list(t.latched.values()) for t in", "any(False for t in"),
     ),
     b(
         "GS-6",
