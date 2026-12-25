@@ -257,6 +257,10 @@ def pager_check(
 def eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path) -> int:
     """16:45 NY: journal fills vs the broker's FILL activities. A mismatch pages and blocks the next arming.
 
+    EODF: fills that agree are not enough. A position the broker still holds, or a trade of ours still active, is
+    EOD_NOT_FLAT: paged, the next arming blocked and the exit code as for a mismatch (which keeps precedence). A
+    positions read that fails is a failed run (EOD_POSITIONS_UNREADABLE, paged), never OK.
+
     H4: every run writes `eod/<date>.json`, whatever its outcome, an exception included (written, then re-raised).
     A figure it could not read is null there, never 0. A result file that cannot be written pages; it fails a run
     that was otherwise OK."""
@@ -272,6 +276,8 @@ def eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path) -> int:
 
 def _eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path, day: dt.date, out: dict[str, Any]) -> int:
     out["orphans"] = _orphans(gw, broker)
+    out["active_trades"] = len(gw.oms.active())
+    out["positions"] = _positions(broker)
     try:
         got = broker.fills(day)
         acct = broker.account()
@@ -299,6 +305,15 @@ def _eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path, day: dt.date, ou
         eod.write_block(data_dir, res)
         gw.page("RECONCILE_MISMATCH")
         return REFUSED
+    if out["positions"] or out["active_trades"]:  # EODF: what is known decides, also when positions were not read
+        out["code"] = eod.NOT_FLAT
+        eod.write_not_flat_block(data_dir, day)
+        gw.page(eod.NOT_FLAT)
+        return REFUSED
+    if out["positions"] is None:  # not known to be flat: never OK
+        out["code"] = "EOD_POSITIONS_UNREADABLE"
+        gw.page("EOD_POSITIONS_UNREADABLE")
+        return FAILED
     out["code"] = "OK"
     return OK
 
@@ -308,6 +323,15 @@ def _orphans(gw: Gateway, broker: Broker) -> int | None:
     try:
         return eod.orphans(gw.oms.s.ob, list(gw.oms.trades.values()), broker.open_orders())
     except Exception:  # noqa: BLE001 — unknown, never 0, and never a reason the reconcile does not run
+        return None
+
+
+def _positions(broker: Broker) -> int | None:
+    """EODF: how many positions the broker holds at the end of the day (a count: never a symbol or a size); None
+    when they cannot be read."""
+    try:
+        return len(broker.positions())
+    except Exception:  # noqa: BLE001 — not known to be flat: null, never 0; the run fails for it below
         return None
 
 

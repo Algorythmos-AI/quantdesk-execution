@@ -1474,3 +1474,25 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | BVA | `test_bva_a_kept_answer_carries_the_time_of_the_read_it_was_built_on` | a kept answer's positions are given as just read (`gateway.py`) | yes | yes |
 | BVA | `test_bva_the_snapshot_does_not_carry_it_and_still_passes_its_schema` | the field is published in the snapshot, whose contract refuses it (`gateway.py`) | yes | yes |
 | BVA | `test_bva_it_is_the_only_key_added_to_the_answer` | a key of the answer is dropped (`gateway.py`) | yes | yes |
+| EODF | `test_eodflat_a_contract_still_held_is_not_ok_though_the_fills_agree` | a position still held is OK when the fills agree (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_contract_still_held_is_not_ok_though_the_fills_agree` | a night not flat writes no block: the next arming is allowed (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_contract_still_held_is_not_ok_though_the_fills_agree` | a night not flat exits 0 (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_trade_still_active_is_not_ok_though_the_broker_is_flat` | a trade still active is OK when the broker is flat (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_contract_held_and_its_trade_active_is_not_ok_and_paged_once` | a night not flat is not paged (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_holding_a_sell_the_broker_took_before_a_restart_and_never_filled` | fills that agree are a clean night (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_unbooked_a_sell_that_filled_and_was_never_booked_to_its_trade` | only the broker's positions are read: a fill never booked to its trade is OK (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_flat_view_held_in_memory_is_never_a_flat_night[positions]` | positions the run could not read itself are a flat night (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_flat_view_held_in_memory_is_never_a_flat_night[nothing]` | a broker that cannot be read at all exits 0 (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_the_run_reads_the_broker_itself_and_judges_that_read` | the night is judged by the positions the gateway holds in memory (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_the_page_is_urgent_like_a_mismatch_s` | the not-flat page is a notice: a lost one is let go (`runtime.py`) | yes | yes |
+| EODF | `test_eodflat_a_flat_night_stays_ok_and_blocks_nothing` | every night is not flat (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_positions_read_that_fails_is_a_failed_run_never_ok[err0]` | positions that cannot be read are OK (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_positions_read_that_fails_is_a_failed_run_never_ok[err0]` | positions that cannot be read count as none held (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_positions_read_that_fails_is_a_failed_run_never_ok[err2]` | a positions read that fails any other way raises out of the reconcile (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_trade_still_active_is_not_flat_whether_or_not_the_positions_read` | positions that cannot be read hide a trade known to be active (no block) (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_fill_mismatch_with_a_position_held_is_still_a_mismatch` | a night not flat takes a fill mismatch's place (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_fills_that_cannot_be_read_stay_their_own_failure[err0]` | a night not flat is decided before the fills are read (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_the_not_flat_block_names_the_date_and_its_own_code_and_no_mismatch` | the not-flat block calls itself a mismatch (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_a_block_already_there_is_left_as_the_owner_will_find_it` | a night not flat replaces an earlier mismatch's block (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_the_rest_of_the_run_is_still_done[unreadable]` | positions that cannot be read end the run before the day is recorded (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_the_rest_of_the_run_is_still_done[held]` | a night not flat ends the run before the day is recorded (`jobs.py`) | yes | yes |

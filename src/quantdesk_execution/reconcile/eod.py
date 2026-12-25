@@ -1,9 +1,13 @@
-"""End-of-day broker reconciliation: the journal's fills against the broker's FILL activities.
+"""End-of-day broker reconciliation: the journal's fills against the broker's FILL activities, and whether the
+session ended flat.
 
 For the session date, every fill quantity the gateway recorded (its own legs from the outbox, and the OTO stop legs
 recorded on trades) is summed per broker order id and compared with the sum of the broker's FILL activities per order
 id. Any difference, either way, is a mismatch: it pages and writes `reconcile_block.json`, which refuses the next
 arming until the owner has looked and removed it (plan section 3).
+
+Fills that agree do not make a clean night (EODF). A position the broker still holds, or a trade of the gateway's
+still active, is `EOD_NOT_FLAT`: paged, and the next arming refused by the same block file (`write_not_flat_block`).
 
 Every run, whatever its outcome, also writes `eod/<date>.json` (H4, design 19.0): when it ran, how many orders were
 compared, how many disagreed, how many open broker orders the journal does not know (orphans), and its code. A
@@ -29,6 +33,7 @@ from quantdesk_execution.types import BrokerOrder, Fill
 
 BLOCK_FILE = "reconcile_block.json"
 RESULT_DIR = "eod"
+NOT_FLAT = "EOD_NOT_FLAT"  # the broker still holds a position, or a trade of ours is still active
 
 
 @dataclass
@@ -82,6 +87,16 @@ def blocked(data_dir: Path) -> bool:
         return (data_dir / BLOCK_FILE).exists()
     except OSError:
         return True
+
+
+def write_not_flat_block(data_dir: Path, date: dt.date) -> None:
+    """EODF: a night that did not end flat refuses the next arming as a mismatch does, by the same file. Everything
+    that reads it reads only whether it is there (`blocked`), so it carries this case with its own code and no
+    mismatch. A block already there is left as the owner will find it: it refuses the arming already, and its
+    reason (an earlier mismatch) is never replaced by this one."""
+    if blocked(data_dir):
+        return
+    durable_write(data_dir / BLOCK_FILE, json.dumps({"date": date.isoformat(), "mismatches": 0, "code": NOT_FLAT}))
 
 
 def orphans(outbox: Outbox, trades: list[Trade], open_orders: list[BrokerOrder]) -> int:

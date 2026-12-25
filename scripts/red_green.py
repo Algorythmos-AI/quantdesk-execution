@@ -12541,6 +12541,188 @@ BREAKS += [
 ]
 
 
+# EODF: a session that does not end flat is not OK at the end-of-day reconcile
+EF = "unit/test_eod_not_flat.py"
+NOT_FLAT_IF = '    if out["positions"] or out["active_trades"]:'
+BREAKS += [
+    b(
+        "EODF",
+        f"{EF}::test_eodflat_a_contract_still_held_is_not_ok_though_the_fills_agree",
+        "jobs.py",
+        "a position still held is OK when the fills agree",
+        (NOT_FLAT_IF, '    if out["active_trades"]:'),
+    ),
+    b(
+        "EODF",
+        f"{EF}::test_eodflat_a_contract_still_held_is_not_ok_though_the_fills_agree",
+        "jobs.py",
+        "a night not flat writes no block: the next arming is allowed",
+        ("        eod.write_not_flat_block(data_dir, day)\n", ""),
+    ),
+    b(
+        "EODF",
+        f"{EF}::test_eodflat_a_contract_still_held_is_not_ok_though_the_fills_agree",
+        "jobs.py",
+        "a night not flat exits 0",
+        ("        gw.page(eod.NOT_FLAT)\n        return REFUSED", "        gw.page(eod.NOT_FLAT)\n        return OK"),
+    ),
+    b(
+        "EODF",
+        f"{EF}::test_eodflat_a_trade_still_active_is_not_ok_though_the_broker_is_flat",
+        "jobs.py",
+        "a trade still active is OK when the broker is flat",
+        (NOT_FLAT_IF, '    if out["positions"]:'),
+    ),
+    b(
+        "EODF",
+        f"{EF}::test_eodflat_a_contract_held_and_its_trade_active_is_not_ok_and_paged_once",
+        "jobs.py",
+        "a night not flat is not paged",
+        ("        gw.page(eod.NOT_FLAT)\n", ""),
+    ),
+    b(
+        "EODF",
+        f"{EF}::test_eodflat_holding_a_sell_the_broker_took_before_a_restart_and_never_filled",
+        "jobs.py",
+        "fills that agree are a clean night",
+        (NOT_FLAT_IF, "    if False:"),
+    ),
+    b(
+        "EODF",
+        f"{EF}::test_eodflat_unbooked_a_sell_that_filled_and_was_never_booked_to_its_trade",
+        "jobs.py",
+        "only the broker's positions are read: a fill never booked to its trade is OK",
+        (NOT_FLAT_IF, '    if out["positions"]:'),
+    ),
+    b(
+        "EODF",
+        f"{EF}::test_eodflat_a_flat_view_held_in_memory_is_never_a_flat_night[positions]",
+        "jobs.py",
+        "positions the run could not read itself are a flat night",
+        ('    if out["positions"] is None:', "    if False:"),
+    ),
+    b(
+        "EODF",
+        f"{EF}::test_eodflat_a_flat_view_held_in_memory_is_never_a_flat_night[nothing]",
+        "jobs.py",
+        "a broker that cannot be read at all exits 0",
+        (
+            '        out["code"] = "EOD_RECONCILE_BROKER_UNREADABLE"\n        return FAILED',
+            '        out["code"] = "EOD_RECONCILE_BROKER_UNREADABLE"\n        return OK',
+        ),
+    ),
+    b(
+        "EODF",
+        f"{EF}::test_eodflat_the_run_reads_the_broker_itself_and_judges_that_read",
+        "jobs.py",
+        "the night is judged by the positions the gateway holds in memory",
+        ('    out["positions"] = _positions(broker)\n', '    out["positions"] = len(gw.positions)\n'),
+    ),
+    b(
+        "EODF",
+        f"{EF}::test_eodflat_the_page_is_urgent_like_a_mismatch_s",
+        "runtime.py",
+        "the not-flat page is a notice: a lost one is let go",
+        (
+            'frozenset({"OVERNIGHT_HOLD", "EOD_RESULT_UNWRITTEN"})',
+            'frozenset({"OVERNIGHT_HOLD", "EOD_RESULT_UNWRITTEN", "EOD_NOT_FLAT"})',
+        ),
+    ),
+    b(
+        "EODF",
+        f"{EF}::test_eodflat_a_flat_night_stays_ok_and_blocks_nothing",
+        "jobs.py",
+        "every night is not flat",
+        (NOT_FLAT_IF, "    if True:"),
+    ),
+    b(
+        "EODF",
+        f"{EF}::test_eodflat_a_positions_read_that_fails_is_a_failed_run_never_ok[err0]",
+        "jobs.py",
+        "positions that cannot be read are OK",
+        ('    if out["positions"] is None:', "    if False:"),
+    ),
+    b(
+        "EODF",
+        f"{EF}::test_eodflat_a_positions_read_that_fails_is_a_failed_run_never_ok[err0]",
+        "jobs.py",
+        "positions that cannot be read count as none held",
+        (
+            "    except Exception:  # noqa: BLE001 — not known to be flat: null, never 0; the run fails for it below\n        return None",
+            "    except Exception:  # noqa: BLE001 — not known to be flat: null, never 0; the run fails for it below\n        return 0",
+        ),
+    ),
+    b(
+        "EODF",
+        f"{EF}::test_eodflat_a_positions_read_that_fails_is_a_failed_run_never_ok[err2]",
+        "jobs.py",
+        "a positions read that fails any other way raises out of the reconcile",
+        (
+            "    except Exception:  # noqa: BLE001 — not known to be flat: null, never 0; the run fails for it below",
+            "    except BrokerError:  # noqa: BLE001 — not known to be flat: null, never 0; the run fails for it below",
+        ),
+    ),
+    b(
+        "EODF",
+        f"{EF}::test_eodflat_a_trade_still_active_is_not_flat_whether_or_not_the_positions_read",
+        "jobs.py",
+        "positions that cannot be read hide a trade known to be active (no block)",
+        (NOT_FLAT_IF, '    if out["positions"] is not None and (out["positions"] or out["active_trades"]):'),
+    ),
+    b(
+        "EODF",
+        f"{EF}::test_eodflat_a_fill_mismatch_with_a_position_held_is_still_a_mismatch",
+        "jobs.py",
+        "a night not flat takes a fill mismatch's place",
+        ("    if not res.ok:", '    if not res.ok and not (out["positions"] or out["active_trades"]):'),
+    ),
+    b(
+        "EODF",
+        f"{EF}::test_eodflat_fills_that_cannot_be_read_stay_their_own_failure[err0]",
+        "jobs.py",
+        "a night not flat is decided before the fills are read",
+        (
+            '    out["positions"] = _positions(broker)\n',
+            '    out["positions"] = _positions(broker)\n    if out["active_trades"]:\n        out["code"] = eod.NOT_FLAT\n        return REFUSED\n',
+        ),
+    ),
+    b(
+        "EODF",
+        f"{EF}::test_eodflat_the_not_flat_block_names_the_date_and_its_own_code_and_no_mismatch",
+        "reconcile/eod.py",
+        "the not-flat block calls itself a mismatch",
+        ('"mismatches": 0, "code": NOT_FLAT}', '"mismatches": 0, "code": "RECONCILE_MISMATCH"}'),
+    ),
+    b(
+        "EODF",
+        f"{EF}::test_eodflat_a_block_already_there_is_left_as_the_owner_will_find_it",
+        "reconcile/eod.py",
+        "a night not flat replaces an earlier mismatch's block",
+        ("    if blocked(data_dir):\n        return\n", ""),
+    ),
+    b(
+        "EODF",
+        f"{EF}::test_eodflat_the_rest_of_the_run_is_still_done[unreadable]",
+        "jobs.py",
+        "positions that cannot be read end the run before the day is recorded",
+        (
+            '    out["positions"] = _positions(broker)\n',
+            '    out["positions"] = _positions(broker)\n    if out["positions"] is None:\n        return FAILED\n',
+        ),
+    ),
+    b(
+        "EODF",
+        f"{EF}::test_eodflat_the_rest_of_the_run_is_still_done[held]",
+        "jobs.py",
+        "a night not flat ends the run before the day is recorded",
+        (
+            '    out["positions"] = _positions(broker)\n',
+            '    out["positions"] = _positions(broker)\n    if out["positions"]:\n        return REFUSED\n',
+        ),
+    ),
+]
+
+
 def run(test: str) -> bool:
     r = subprocess.run(
         [PY, "-m", "pytest", "-q", "-x", "-o", "addopts=", f"tests/{test}"],

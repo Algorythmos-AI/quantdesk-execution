@@ -58,6 +58,21 @@ paged) summed per order id. Any difference either way writes `/data/reconcile_bl
 `RECONCILE_MISMATCH` and exits 3. The block refuses the next arming until the owner has looked and removed it (and the
 postmortem is written, plan section 9). The job also records the day's P&L (equity - last_equity) for the week latch.
 
+Fills that agree do not make a clean night (EODF). The same run reads the broker's positions and counts the gateway's
+own active trades (`entering`, `open`, `exiting`, `absent`). A position still held, or a trade still active, is
+`EOD_NOT_FLAT`: paged once, exit 3, and the next arming refused by the same `/data/reconcile_block.json`
+(`{"date", "mismatches": 0, "code": "EOD_NOT_FLAT"}`; a block already there is left as it is). A fill mismatch comes
+first and is unchanged. A positions read that fails is a failed run, never OK: `EOD_POSITIONS_UNREADABLE`, paged,
+exit 1, no block (as when the fills cannot be read), unless a trade is known to be active, which is `EOD_NOT_FLAT`.
+The day's P&L, the cash flows, the option events and the deliveries are done in every one of these cases. An option
+delivery held for the owner (section 4) is a position too: a night that ends holding one is `EOD_NOT_FLAT`.
+
+The positions the night is judged by are read from the broker by this run (`broker.positions()`), never taken from
+what a gateway holds in memory: when the broker cannot be read a gateway keeps its last good view and goes on
+answering from it, so an old "flat" would read as flat. The open orders are read by this run too
+(`broker.open_orders()`), for the orphan count only: when they alone cannot be read the count is null and the run's
+outcome is not changed by it.
+
 ## 3. Expiry day (H8)
 
 All measured back from the session's close, so a half day moves them too (a 16:00 close gives the times below; a

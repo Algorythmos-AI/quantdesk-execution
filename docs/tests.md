@@ -1391,6 +1391,31 @@ in the `lease-db` CI job against Postgres 16 set up by quantdesk-infra's `compos
 - `test_h4_an_unknown_disarm_reason_is_journaled_and_read_back_as_a_fault`
 - `test_h4_a_journaled_disarm_reason_core_does_not_know_replays_as_a_fault`
 
+## EODF: a session that does not end flat is not OK (unit/test_eod_not_flat.py; red/green item EODF)
+
+The 16:45 reconcile compared fills only: a night that ended holding a contract, or with a trade of the gateway's still
+active, was written `OK` whenever the fills agreed. Now it is `EOD_NOT_FLAT` (paged once, the next arming refused by
+the reconcile block, exit 3); a positions read that fails is `EOD_POSITIONS_UNREADABLE` (paged, exit 1); a fill
+mismatch keeps precedence. The run judges its own read of the broker (`jobs._positions`: `broker.positions()`), never
+the positions a gateway kept in memory from its last good view.
+
+- `test_eodflat_a_contract_still_held_is_not_ok_though_the_fills_agree`
+- `test_eodflat_a_trade_still_active_is_not_ok_though_the_broker_is_flat`
+- `test_eodflat_a_contract_held_and_its_trade_active_is_not_ok_and_paged_once`
+- `test_eodflat_holding_a_sell_the_broker_took_before_a_restart_and_never_filled` (the faulted night HOLDING)
+- `test_eodflat_unbooked_a_sell_that_filled_and_was_never_booked_to_its_trade` (the faulted night UNBOOKED)
+- `test_eodflat_a_flat_view_held_in_memory_is_never_a_flat_night` (nothing reads; positions and orders do not read)
+- `test_eodflat_the_run_reads_the_broker_itself_and_judges_that_read`
+- `test_eodflat_the_page_is_urgent_like_a_mismatch_s`
+- `test_eodflat_a_flat_night_stays_ok_and_blocks_nothing`
+- `test_eodflat_a_positions_read_that_fails_is_a_failed_run_never_ok` (unreachable, refused, a row that does not parse)
+- `test_eodflat_a_trade_still_active_is_not_flat_whether_or_not_the_positions_read`
+- `test_eodflat_a_fill_mismatch_with_a_position_held_is_still_a_mismatch`
+- `test_eodflat_fills_that_cannot_be_read_stay_their_own_failure` (unreachable, refused)
+- `test_eodflat_the_not_flat_block_names_the_date_and_its_own_code_and_no_mismatch`
+- `test_eodflat_a_block_already_there_is_left_as_the_owner_will_find_it`
+- `test_eodflat_the_rest_of_the_run_is_still_done` (held, active, unreadable)
+
 ## D032: the account is verified before any send (QD-DEC-0005, D-032; unit/test_d032_account_gate.py)
 
 - `test_b1_send_refused_until_verified`
