@@ -30,7 +30,9 @@ from quantdesk_core.clock import ET
 
 from doubles.night import NightRig, disarm_codes, option_trade, run_until, sells, wakes, working_sells
 from doubles.rig import OCC
+from quantdesk_execution import jobs
 from quantdesk_execution.oms.trades import Trade
+from quantdesk_execution.types import AssetClass
 
 SILENT = "options_clone"  # the engine that stops beating
 OTHER = "gap_hunter"  # the engine that keeps beating
@@ -180,6 +182,23 @@ def test_guard_f6_another_engines_trades_are_untouched(tmp_path: Path) -> None:
     assert other.state == "open" and other.held == 10 and not other.exit_cids
     assert other.stop_broker_id == stop and [x.id for x in r.b.resting_stops("XYZ")] == [stop]
     assert not sells(r, "XYZ") and r.b.held_qty("XYZ") == 10
+
+
+def test_guard_f6_a_delivery_which_is_no_engines_trade_is_never_sold_for_silence(tmp_path: Path) -> None:
+    r = NightRig(tmp_path, now=dt.datetime(2026, 12, 4, 16, 45, tzinfo=ET))
+    r.b.nta = [{"type": "OPEXC", "symbol": OCC, "qty": "-1"}, {"type": "OPTRD", "symbol": "ABC", "qty": "100"}]
+    r.b.pos["ABC"] = [100, Decimal(20), AssetClass.STOCK]
+    jobs.eod_reconcile(r.gw, r.b, r.data)  # shares delivered by an exercise: the gateway's own trade from here on
+    r.clock.t = dt.datetime(2026, 12, 7, 10, 0, tzinfo=ET)  # the next session
+    r.arm()
+    r.quotes.set("ABC", "19.00", "19.02")
+    r.fill_sells_when_sleeping("ABC")  # a sell would fill, and show
+    r.gw.poll()
+    (delivery,) = r.oms.active("execution")  # its engine is the gateway itself, which sends no heartbeat
+    run_until(r, r.clock() + dt.timedelta(minutes=15))  # both engines beat throughout
+    assert delivery.state == "open" and r.b.held_qty("ABC") == 100 and not sells(r, "ABC")
+    assert [(x.type, x.qty) for x in r.b.resting_stops("ABC")] == [("stop", 100)]
+    assert REASON not in disarm_codes(r)
 
 
 def test_guard_f6_outside_the_session_nothing_is_sent(tmp_path: Path) -> None:
