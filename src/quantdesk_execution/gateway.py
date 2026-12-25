@@ -134,10 +134,10 @@ DNE_RETRY_WINDOW_S: Final = sum(DNE_RETRY_S)
 # only after CLEAR_POLLS polls in a row without them, and one that comes back within REPAGE_QUIET_S of its resolve is
 # paged again only once it has lasted its REPAGE_AFTER_S (a lost lease sooner: what reduces a position runs on the
 # lease last granted for under two minutes).
-DAMPED: Final = frozenset({"LEASE_LOST", "BROKER_RATE_LIMITED"})
+DAMPED: Final = frozenset({"LEASE_LOST", "BROKER_RATE_LIMITED", "STANDING_CHECK_FAILED"})
 CLEAR_POLLS: Final = 3
 REPAGE_QUIET_S: Final = 1800.0
-REPAGE_AFTER_S: Final = {"LEASE_LOST": 30.0, "BROKER_RATE_LIMITED": 60.0}
+REPAGE_AFTER_S: Final = {"LEASE_LOST": 30.0, "BROKER_RATE_LIMITED": 60.0, "STANDING_CHECK_FAILED": 60.0}
 POSITION_FINDINGS = frozenset({"UNKNOWN_POSITION", "POSITION_SHORTFALL", "SHORT_POSITION"})
 # R1: the fifth reconciled view with a position finding, on any symbol, confirms the findings of that view. A finding
 # that moves between symbols, or comes and goes, is never "the same symbol at two views in a row", and is not left
@@ -1463,7 +1463,6 @@ class Gateway:
                 self._drop_kept_on_kill()
                 self.kill.apply(list(self.engines), self.positions, self.open_orders, self.market_halt)
                 self._execution_stops(fresh=account is not None)
-                self.standing.poll(fresh=account is not None)
                 self._session_rules()
                 self._expiry_rules()
             else:
@@ -1484,6 +1483,9 @@ class Gateway:
                 # still not renewed, with no arming and nothing open: it did not clear, it stopped mattering
                 self._end_episode("LEASE_LOST", lapsed=True)
             self._dne_rules()  # F3: its own read, so a stale view never skips the do-not-exercise sweep
+            if account is not None or self._snapshot_usable():
+                # after every rule above that closes a position by itself, and before `_latches` disarms on what trips
+                self.standing.poll(fresh=account is not None)
             if lease_ok:  # W1: after the protective work (a failed append disarms, as any journal failure does)
                 self._journal_lease()
             if late_fetch:
