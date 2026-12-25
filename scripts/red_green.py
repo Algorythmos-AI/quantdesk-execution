@@ -13790,7 +13790,10 @@ BREAKS += [
         f"{LV}::test_db3_an_owners_request_to_sell_a_delivery_waits_out_the_outage[80.0-100]",
         "gateway.py",
         "an owner's request is marked as done where no sell may go",
-        ("            if qty > 0 and self.oms.sell_waits(t, qty):", "            if False:"),
+        (
+            "            if qty > 0 and (self.lease.token is None or self.oms.sell_waits(t, qty)):",
+            "            if False:",
+        ),
     ),
     b(
         "DB-3",
@@ -13921,6 +13924,20 @@ BREAKS += [
         "oms/manager.py",
         "a trade's own stop is counted as a second one",
         ("{t.stop_broker_id, t.stop_cid}", "{t.stop_broker_id}"),
+    ),
+    b(
+        "DB-3",
+        f"{LV}::test_db3_two_requests_that_waited_out_the_outage_sell_once_each_also_over_a_restart[in the outage]",
+        "gateway.py",
+        "an owner's request is marked as done by a process that holds no lease",
+        ("(self.lease.token is None or self.oms.sell_waits(t, qty))", "self.oms.sell_waits(t, qty)"),
+    ),
+    b(
+        "DB-3",
+        f"{LV}::test_db3_two_requests_that_waited_out_the_outage_sell_once_each_also_over_a_restart[between the two]",
+        "gateway.py",
+        "a request already sold is sold again by the next process",
+        ("            if seq <= self._close_seq or", "            if"),
     ),
 ]
 

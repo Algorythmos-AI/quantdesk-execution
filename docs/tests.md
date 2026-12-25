@@ -1893,6 +1893,7 @@ unit/test_database_lost_delivery.py, a delivery beside the trades, and an error 
 - `test_db5_a_delivery_alone_is_not_closed_and_the_latch_is_tripped`
 - `test_db2_no_kill_file_is_read_for_a_delivery`
 - `test_db3_an_owners_request_to_sell_a_delivery_waits_out_the_outage`
+- `test_db3_two_requests_that_waited_out_the_outage_sell_once_each_also_over_a_restart`
 - `test_db2_an_error_in_one_trade_ends_neither_the_loop_nor_what_follows_it`
 - `test_db3_an_exit_held_in_the_outage_is_carried_out_beside_one_that_fails`
 - `test_db3_an_exit_that_joined_the_rules_sell_is_remembered_beside_a_trade_that_fails`
