@@ -456,6 +456,7 @@ def test_e14_a_later_delivery_of_the_stock_gets_a_stop_for_its_own_lots_only_whe
     _goes_on(r, 6)
     assert [s.qty for s in r.b.resting_stops("ABC")] == [50] and r.b.held_qty("ABC") == 50
     (later,) = [t for t in r.oms.trades.values() if t.active]
+    assert later.held == 50 and [o.qty for o in r.b.orders.values() if o.type == "stop"] == [100, 50]
     assert [n[2:] for n in later.notes if n[1] == "DELIVERY"] == [["dlv-20261204-0001"]]
     assert [d["closed"] for d in deliveries.load(r.data).values()] == [True, False, *([False] if short else [])]
 
