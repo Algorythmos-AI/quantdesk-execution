@@ -21,8 +21,11 @@ import pytest
 from quantdesk_core.clock import to_utc_iso
 
 from doubles.rig import OCC, Rig
+from quantdesk_execution.broker.base import TransportError
 from quantdesk_execution.oms.trades import Trade
-from quantdesk_execution.types import OrderRequest
+from quantdesk_execution.outbox.machine import S
+from quantdesk_execution.protect.orders import collared_sell_price
+from quantdesk_execution.types import AssetClass, OrderRequest
 
 ENGINE = "options_clone"
 POLL_S = 5.0
@@ -371,6 +374,37 @@ def test_t1_the_old_exit_sends_nothing_while_the_forced_closes_sell_is_unresolve
     assert len([x for x in r.sender.ob.legs.values() if x.kind in ("exit", "flatten")]) == 1 and t.held == 1
 
 
+def test_t1_a_flatten_posted_again_while_held_goes_out_at_the_first_collar(tmp_path: Path) -> None:
+    """The collar never widens while nothing has been sent."""
+    r, _ = opened(tmp_path)
+    over = _position_read_fails(r)
+    doc = exit_intent(r, "flatten")
+    r.submit(doc)
+    reposts(r, doc, 30)
+    assert sells_sent(r) == []
+    over()
+    r.submit(dict(doc))
+    q = r.quotes.quote(OCC, True)
+    assert q is not None
+    want = collared_sell_price(q, r.oms.cfg.flatten_collars_pct[0], AssetClass.OPTION)
+    assert [o.limit for o in sells_sent(r)] == [want]
+
+
+def test_guard_t1_executions_own_collars_widen_poll_by_poll_also_while_nothing_is_sent(tmp_path: Path) -> None:
+    """Kill 3 with its sells held for three polls: the fourth try goes out at the widest collar, as before T1."""
+    r, t = opened(tmp_path)
+    over = _position_read_fails(r)
+    r.kill(3)
+    polls(r, 300, until=lambda: t.flatten_attempts >= 3)
+    assert t.flatten_attempts == 3 and sells_sent(r) == []
+    over()
+    polls(r, 60, until=lambda: bool(sells_sent(r)))
+    q = r.quotes.quote(OCC, True)
+    assert q is not None and len(r.oms.cfg.flatten_collars_pct) == 3
+    want = collared_sell_price(q, r.oms.cfg.flatten_collars_pct[-1], AssetClass.OPTION)
+    assert sells_sent(r)[0].limit == want
+
+
 def test_t1_an_exit_whose_trade_has_closed_is_answered_no_trade_and_journals_nothing(tmp_path: Path) -> None:
     r, t = opened(tmp_path)
     _halt(r)
@@ -480,47 +514,64 @@ def test_t1_a_held_exit_leaves_a_record_and_no_refusal_row(tmp_path: Path, kind:
     r.fill_sells_when_sleeping(OCC)
     over = CAUSES[cause](r)
     doc = exit_intent(r, kind)
-    first = r.clock()
+    before = to_utc_iso(r.clock())
     r.submit(doc)
-    r.clock.sleep(POLL_S)
-    last = r.clock()
-    r.submit(dict(doc))
     held = _held_on_disk(r, t, doc)
     assert held is not None and held["codes"] and "NOT_NAMED" not in held["codes"]
-    assert to_utc_iso(first) <= held["first_at"] <= to_utc_iso(last) <= held["last_at"] <= to_utc_iso(r.clock())
-    assert (held["posts"], held["sent_at"], held["sold_at"], held["sold_qty"]) == (2, "", "", 0)
+    assert before <= held["first_at"] <= to_utc_iso(r.clock())
+    reposts(r, doc, 15)
+    assert _held_on_disk(r, t, doc) == held  # the same reason is not written again
     over()
     reposts(r, doc, 120, until=lambda: t.state == "closed")
-    held = _held_on_disk(r, t, doc)
-    assert held is not None and held["sent_at"] and held["sold_at"] >= held["sent_at"] and held["sold_qty"] == 1
-    assert _rejected(r, doc) == []
+    assert _held_on_disk(r, t, doc) == held and _rejected(r, doc) == []
 
 
-def test_t1_a_held_exit_posted_while_the_lease_is_away_leaves_no_refusal_row(tmp_path: Path) -> None:
-    """After a restart the dead process still holds the lease for a while. The exit was held, not refused, before it:
-    the lease goes on its record. It then sells once."""
+def test_t1_a_held_exits_record_gains_each_new_reason_and_keeps_its_first_time(tmp_path: Path) -> None:
     r, t = opened(tmp_path)
     over = _halt(r)
     doc = exit_intent(r)
     r.submit(doc)
+    first = _held_on_disk(r, t, doc)
+    over()
+    _position_read_fails(r)
+    reposts(r, doc, 10)
+    assert first == {"codes": ["EXIT_DEFERRED_HALT"], "first_at": first["first_at"] if first else ""}
+    assert _held_on_disk(r, t, doc) == {**first, "codes": ["EXIT_DEFERRED_HALT", "EXIT_DEFERRED_NO_FRESH_POSITION"]}
+
+
+def test_t1_a_held_record_that_cannot_be_saved_never_stops_the_exit(tmp_path: Path) -> None:
+    r, t = opened(tmp_path)
+    r.fill_sells_when_sleeping(OCC)
+    over = _halt(r)
+    real = r.oms.store.save
+
+    def save(x: Trade) -> None:
+        if x.held_exits:
+            raise OSError("no space")
+        real(x)
+
+    r.oms.store.save = save  # type: ignore[method-assign,assignment]
+    doc = exit_intent(r)
+    assert r.submit(doc).status == "accepted"
+    over()
+    r.submit(dict(doc))
+    assert t.state == "closed" and sold(r) == 1
+
+
+def test_t1_an_exit_posted_again_while_the_lease_is_away_leaves_one_refusal_row(tmp_path: Path) -> None:
+    """After a restart the dead process still holds the lease for a while. The scorer reads every such row."""
+    r, _ = opened(tmp_path)
+    over = _halt(r)
+    doc = exit_intent(r)
+    r.submit(doc)
+    assert _rejected(r, doc) == []  # held by a halt: accepted, so no row
     over()
     next_process(r)
     r.fill_sells_when_sleeping(OCC)
-    codes = {c for _ in range(3) for c in r.submit(dict(doc)).codes}
-    assert codes and all(c.startswith("LEASE_") for c in codes)
-    held = _held_on_disk(r, t, doc)
-    assert held is not None and held["posts"] == 4 and codes < set(held["codes"])
+    codes = {tuple(r.submit(dict(doc)).codes) for _ in range(5)}
+    assert len(codes) == 1 and _rejected(r, doc) == [list(next(iter(codes)))]
     reposts(r, doc, 300, until=lambda: r.b.held_qty(OCC) == 0)
-    assert sold(r) == 1 and len(sells_sent(r)) == 1 and _rejected(r, doc) == []
-
-
-def test_guard_t1_an_exit_refused_before_it_was_ever_held_writes_its_row(tmp_path: Path) -> None:
-    r, t = opened(tmp_path)
-    next_process(r)
-    doc = exit_intent(r)
-    r.submit(doc)
-    r.submit(dict(doc))
-    assert len(_rejected(r, doc)) == 2 and _held_on_disk(r, t, doc) is None
+    assert sold(r) == 1 and len(sells_sent(r)) == 1
 
 
 def test_t1_an_exit_that_went_out_at_once_has_no_held_record(tmp_path: Path) -> None:
@@ -777,6 +828,38 @@ def test_guard_t2_a_send_time_ahead_of_the_clock_does_not_shorten_the_wait(tmp_p
     r.restart()
     (sell,) = [x for x in r.oms.s.ob.for_intent(tid) if x.kind == "exit"]
     assert sell.unresolved and sell.pending_since is None
+
+
+def test_guard_t2_an_old_orphan_still_needs_three_answered_lookups(tmp_path: Path) -> None:
+    """Long after its send, so the window is over at once: only broker reads that were answered count."""
+    r, t = opened(tmp_path)
+
+    def dies(req: OrderRequest) -> None:
+        if is_sell(req):
+            r.b.on_place.clear()
+            raise ProcessDied
+
+    r.b.on_place.append(dies)
+    with pytest.raises(ProcessDied):
+        r.submit(exit_intent(r))
+    r.clock.sleep(600)
+    next_process(r)
+    (sell,) = [x for x in r.oms.s.ob.for_intent(t.trade_id) if x.kind == "exit"]
+    real = r.b.get_by_client_id
+
+    def down(*a: Any, **k: Any) -> Any:
+        raise TransportError("down")
+
+    r.b.get_by_client_id = down  # type: ignore[method-assign]
+    for _ in range(5):
+        r.sender.resolver.resolve(sell)
+    assert sell.unresolved and sell.lookups == 0
+    r.b.get_by_client_id = real  # type: ignore[method-assign]
+    seen = []
+    for _ in range(3):
+        r.sender.resolver.resolve(sell)
+        seen.append(str(sell.state))
+    assert sell.lookups == 3 and seen[-1] == str(S.ABSENT) and str(S.ABSENT) not in seen[:2]
 
 
 def bid_fills(r: Rig, bid: str) -> None:

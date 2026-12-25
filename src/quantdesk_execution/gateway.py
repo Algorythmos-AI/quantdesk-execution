@@ -1859,11 +1859,12 @@ class Gateway:
             res = self._entry(intent)
         else:
             res = self._manage(intent)
+        was = self.results.get(intent["intent_id"])
         self.results[intent["intent_id"]] = res
-        # T1: a held exit is not a refusal, so it has its own record and no `rejected` row, also when a later post of
-        # it meets one (the lease, just after a restart). An exit refused before it was ever held has its row
-        on_record = intent["kind"] in CLOSING_KINDS and self._hold(intent["intent_id"], res)
-        if res.status == "refused" and res.codes and not on_record:
+        if intent["kind"] in CLOSING_KINDS:
+            self._hold(intent["intent_id"], res)
+        # one row a change of codes: an exit refused for a passing reason is posted again at every poll of its engine
+        if res.status == "refused" and res.codes and (was is None or was.codes != res.codes):
             with contextlib.suppress(JournalError):  # so a restart still answers a re-post with the same refusal
                 self.j.append(
                     order_event(
@@ -2245,25 +2246,26 @@ class Gateway:
         t = self._exit_trade(intent_id)
         return None if t is None else t.held_exits.get(intent_id)
 
-    def _hold(self, intent_id: str, res: Result) -> bool:
-        """Write down that a post of an exit or flatten sent nothing. True when that is on disk. Evidence only: a
-        failure here never changes the answer."""
+    def _hold(self, intent_id: str, res: Result) -> None:
+        """Write down why an accepted exit or flatten sent nothing: what its run noted on the trade. Written when first
+        held and again only for a new code. Evidence only: it comes after the run, and a failed save changes nothing."""
         t = self._exit_trade(intent_id)
-        if t is None or not t.active or self._exit_sells(intent_id):
-            return False
-        if res.status == "refused" and (intent_id not in t.held_exits or not RETRY_ON_REPOST & set(res.codes)):
-            return False  # its first post, or refused for good: a refusal, with its row
-        now = to_utc_iso(self.now())
-        new = {"codes": [], "first_at": now, "last_at": now, "posts": 0, "sent_at": "", "sold_at": "", "sold_qty": 0}
-        held = t.held_exits.setdefault(intent_id, new)
-        codes = res.codes or list(dict.fromkeys(str(n[1]) for n in t.notes[self._notes_before :])) or ["NOT_NAMED"]
-        held["codes"] += [c for c in codes if c not in held["codes"]]
-        held["last_at"], held["posts"] = now, held["posts"] + 1
+        if res.status != "accepted" or t is None or not t.active or self._exit_sells(intent_id):
+            return
+        was = t.held_exits.get(intent_id)
+        codes = list(was["codes"]) if was else []
+        why = [str(n[1]) for n in t.notes[self._notes_before :]] or ["NOT_NAMED"]
+        new = [c for c in dict.fromkeys(why) if c not in codes]
+        if not new:
+            return
+        t.held_exits[intent_id] = {"codes": codes + new, "first_at": was["first_at"] if was else to_utc_iso(self.now())}
         try:
             self.oms.save(t)
-        except Exception:  # noqa: BLE001
-            return False
-        return True
+        except Exception:  # noqa: BLE001 — tried again at its next post
+            if was is None:
+                del t.held_exits[intent_id]
+            else:
+                t.held_exits[intent_id] = was
 
     def _exit_sells(self, intent_id: str) -> list[Leg]:
         """The sells an exit or flatten sent. A partial's remainder stop is not one of them."""

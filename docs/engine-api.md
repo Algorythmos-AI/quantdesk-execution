@@ -167,10 +167,8 @@ and **the gateway does not try it again by itself. The engine posts the same int
 leg shows. Once a sell went out, the intent is only read. Its sell settled `absent` counts as ended (`state: done`).
 
 **Held exits.** Such an exit is not a refusal and writes no `rejected` row. Its record is in its trade's file, under
-`held_exits` by intent id: `codes` (why, each once, in the order first seen), `first_at` and `last_at`, `posts` (how many
-posts of it were held), `sent_at` (its sell went out), `sold_at` and `sold_qty` (the last fill booked). A post of it that is
-refused for a passing reason meanwhile (the lease, just after a restart) is answered 422 as usual and is added there,
-with no row. An exit refused before it was ever held writes its row at each post, as before.
+`held_exits` by intent id: `codes` (why, each once, in the order first seen) and `first_at`. When it sold is in the outbox,
+under the same id. A post refused for a passing reason (the lease, just after a restart) writes one row a change of codes.
 
 ### Arming and the 09:20 arm-window check: one refusal list (W6)
 

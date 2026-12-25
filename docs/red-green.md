@@ -1273,8 +1273,10 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | T1 | `test_t1_an_exit_whose_sell_never_reached_the_broker_has_ended` | an exit whose only sell is absent reads as working (`gateway.py`) | yes | yes |
 | T1 | `test_t1_an_exit_refused_then_sent_is_not_refused_again_after_a_restart` | a refusal is read although the sell went out (`gateway.py`) | yes | yes |
 | T1 | `test_t1_a_held_back_exit_is_marked_for_its_costs_once` | every re-post marks the arrival price again (`gateway.py`) | yes | yes |
-| T1 | `test_t1_a_held_exit_leaves_a_record_and_no_refusal_row` | a held exit that sold keeps an empty end on its record (`oms/manager.py`) | yes | yes |
-| T1 | `test_t1_a_held_exit_posted_while_the_lease_is_away_leaves_no_refusal_row` | a held exit met by the lease after a restart writes a refusal row (`gateway.py`) | yes | yes |
-| T1 | `test_guard_t1_an_exit_refused_before_it_was_ever_held_writes_its_row` | an exit refused at its first post is put on record and loses its row (`gateway.py`) | yes | yes |
 | T1 | `test_t1_a_held_exit_goes_out_while_the_calendar_cannot_be_read` | an unreadable calendar reads as the session being over (`gateway.py`) | yes | yes |
 | T2 | `test_guard_t2_a_send_time_ahead_of_the_clock_does_not_shorten_the_wait` | a send time ahead of the clock starts the window (`oms/manager.py`) | yes | yes |
+| T1 | `test_t1_a_flatten_posted_again_while_held_goes_out_at_the_first_collar` | an engine's flatten held before its sell uses up a collar (`oms/manager.py`) | yes | yes |
+| T1 | `test_guard_t1_executions_own_collars_widen_poll_by_poll_also_while_nothing_is_sent` | execution's own collar no longer widens while nothing is sent (`oms/manager.py`) | yes | yes |
+| T1 | `test_t1_a_held_exit_leaves_a_record_and_no_refusal_row` | a held exit leaves no record (`gateway.py`) | yes | yes |
+| T1 | `test_t1_a_held_record_that_cannot_be_saved_never_stops_the_exit` | a record that could not be saved stays on the trade and stops its later saves (`gateway.py`) | yes | yes |
+| T1 | `test_t1_an_exit_posted_again_while_the_lease_is_away_leaves_one_refusal_row` | every re-post that is refused again writes its row again (`gateway.py`) | yes | yes |

@@ -53,8 +53,8 @@ class Trade:
     # T1: every exit or flatten intent of an engine that matched this trade, oldest first. An id posted again runs for
     # this trade or for none, never for a newer one in the same contract, and only while it is the last of the list
     exit_intents: list[str] = field(default_factory=list)
-    # T1: the evidence of each of them that was held back at least once (docs/engine-api.md, "Held exits"): why, first
-    # and last time, how many posts were held, and when its sell went out and filled. It decides nothing
+    # T1: the evidence of each of them that was held back at least once (docs/engine-api.md, "Held exits"): why, and
+    # when first. Its sell, if any, is in the outbox under its id. It decides nothing
     held_exits: dict[str, dict[str, Any]] = field(default_factory=dict)
     protect_cids: list[str] = field(default_factory=list)
     rerests: int = 0

@@ -143,13 +143,6 @@ class OMS:
 
     # ---- plumbing ----------------------------------------------------------------------------------------------
     def save(self, t: Trade) -> None:
-        for iid, held in t.held_exits.items():  # T1: whether and when a held exit sold, kept with its record
-            sells = [x for x in self.s.ob.legs.values() if x.requested_by == iid and x.kind in ("exit", "flatten")]
-            sold = sum(x.filled_qty for x in sells)
-            if sells and not held["sent_at"]:
-                held["sent_at"] = to_utc_iso(sells[0].sent_at)
-            if sold > held["sold_qty"]:
-                held["sold_qty"], held["sold_at"] = sold, to_utc_iso(self.now())
         self.store.save(t)
 
     def note(self, t: Trade, *what: object) -> None:
@@ -1103,7 +1096,8 @@ class OMS:
         requester: str | None = None,
     ) -> bool:
         """Close everything the trade holds, ONE collared sell per poll (review B f): the collar widens poll by poll;
-        a market order only after every collar, only on a stock, and only while the symbol is positively trading."""
+        a market order only after every collar, only on a stock, and only while the symbol is positively trading. A
+        flatten an engine asked for (`requester`) is posted again by it while held: its collar widens sell by sell."""
         self._flatten_at = self.now()
         if t.trade_id in self._closing:
             return False
@@ -1216,8 +1210,10 @@ class OMS:
             )
         collars = self.cfg.flatten_collars_pct
         n = t.flatten_attempts
-        t.flatten_attempts += 1
-        self.save(t)
+        sent = len(t.exit_cids)
+        if requester is None:
+            t.flatten_attempts += 1
+            self.save(t)
         if n >= len(collars) and halt_unknown_ok and not t.option:
             # F1: past the collars while the halt state is still unknown: no market order (that needs `trading`);
             # the widest collar again, re-priced off this poll's bid, and one page a trade
@@ -1225,7 +1221,7 @@ class OMS:
         # a trade whose sells are blocked stays on the collars: never a market order after repeated refusals
         if n < len(collars) or t.option or halt_unknown_ok or t.sell_blocked:
             px = collared_sell_price(q, collars[min(n, len(collars) - 1)], t.asset_class)
-            return self.exit(
+            done = self.exit(
                 t,
                 t.held,
                 px,
@@ -1236,9 +1232,14 @@ class OMS:
                 requester=requester,
                 halt_unknown_ok=halt_unknown_ok,
             )
-        return self.exit(
-            t, t.held, None, reason, positions, open_orders, kind="flatten", market=True, requester=requester
-        )
+        else:
+            done = self.exit(
+                t, t.held, None, reason, positions, open_orders, kind="flatten", market=True, requester=requester
+            )
+        if requester is not None and len(t.exit_cids) > sent:  # T1: an engine's held flatten uses up no collar
+            t.flatten_attempts += 1
+            self.save(t)
+        return done
 
     def move_stop(
         self,
