@@ -1370,9 +1370,9 @@ def test_db3_an_exit_held_for_another_reason_is_not_told_as_held_by_the_cut_off(
 
 def test_db3_an_entry_taken_for_absent_that_the_broker_has_is_cancelled_at_the_next_poll(tmp_path: Path) -> None:
     s = entering(tmp_path, call_s=0.2)
-    s.r.gw.database_lost._end_entries = lambda: None  # type: ignore[method-assign]
-    s.run(50)
-    del s.r.gw.database_lost._end_entries
+    s.run(40)
+    s.r.clock.t += dt.timedelta(seconds=80 - s.age)  # past the cut-off: the close itself cancels nothing any more
+    assert s.log == []
     s.t.state = "absent"  # and the stream has just shown the order: its leg is live, the trade not read again yet
     s.poll()
     assert s.sent("cancel", "limit") and s.t.state == "aborted"

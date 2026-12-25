@@ -1573,3 +1573,28 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | DB-3 | `test_db3_an_entry_that_still_works_is_cancelled_before_the_window_ends_however_slow_the_broker[10.0]` | the cancel of an entry waits for the third missed renewal (`risk/database_lost.py`) | yes | yes |
 | DB-3 | `test_db3_a_partial_exit_is_held_from_the_moment_the_whole_trade_is_being_closed[44.0-3-True]` | a part is held two seconds before the close starts (`risk/database_lost.py`) | yes | yes |
 | DB-3 | `test_db3_a_partial_exit_is_held_from_the_moment_the_whole_trade_is_being_closed[46.0-2-True]` | a part is held after two missed renewals (`risk/database_lost.py`) | yes | yes |
+| DB-0 | `test_db0_a_grant_that_came_late_is_still_there_after_the_row_was_read` | a row read throws a finished renewal away (`lease/bounded.py`) | yes | yes |
+| DB-0 | `test_db0_how_late_an_answer_is_is_told_anew_for_every_renewal[True]` | an answer that came late makes every later one late (`lease/bounded.py`) | yes | yes |
+| DB-0 | `test_db0_how_late_an_answer_is_is_told_anew_for_every_renewal[False]` | a refusal does not say how late it is (`lease/bounded.py`) | yes | yes |
+| DB-0 | `test_db0_a_call_left_early_is_waited_for_until_it_has_had_a_turn_s_limit_and_no_longer_than_it_takes` | a call left early is not waited for (`lease/bounded.py`) | yes | yes |
+| DB-0 | `test_db0_a_call_left_early_is_waited_for_until_it_has_had_a_turn_s_limit_and_no_longer_than_it_takes` | the end of a call wakes nobody (`lease/bounded.py`) | yes | yes |
+| DB-0 | `test_db0_a_call_that_has_had_its_turn_holds_the_next_one_up_for_a_moment_only` | every poll waits its whole limit for a call that hangs (`lease/bounded.py`) | yes | yes |
+| DB-1 | `test_db0_a_late_word_of_our_own_old_session_is_the_answer_of_the_next_renewal` | a late word of an old session is lost (`lease/bounded.py`) | yes | yes |
+| DB-0 | `test_db0_a_refusal_is_a_refusal_however_old` | an old refusal is taken for an outage (`lease/lease.py`) | yes | yes |
+| DB-2 | `test_db2_an_outage_counts_from_the_start_of_the_last_call_answered[False]` | an outage counts from when an answer was picked up (`lease/lease.py`) | yes | yes |
+| DB-3 | `test_db3_three_missed_renewals_put_a_slow_brokers_cut_off_in_force_before_45_s` | the cut-off counts from 45 s only (`risk/database_lost.py`) | yes | yes |
+| DB-5 | `test_db5_a_process_without_a_lease_tries_no_close_at_all` | a close is tried without a lease (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_an_exit_held_for_another_reason_is_not_told_as_held_by_the_cut_off` | every exit that sold nothing is told as held by the cut-off (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_an_exit_held_for_another_reason_is_not_told_as_held_by_the_cut_off` | an exit held before the outage is taken for one the cut-off holds (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_no_cancel_of_an_entry_reaches_the_broker_after_the_window` | an entry's cancel may arrive after the window (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_a_stop_the_broker_refuses_is_paged_at_once_and_not_at_the_windows_end` | a stop that is refused is paged at the window's end only (`risk/database_lost.py`) | yes | yes |
+| DB-5 | `test_db5_a_sale_that_ends_a_poll_after_the_database_is_back_is_paged_as_sold` | a sale still working when the store is back is never told (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_a_part_has_sixteen_calls_and_18_s_to_undo[21.0-True]` | a part's way back is one call short (`oms/manager.py`) | yes | yes |
+| DB-3 | `test_db3_a_part_has_sixteen_calls_and_18_s_to_undo[21.0-True]` | a part's way back is 2 s short (`oms/manager.py`) | yes | yes |
+| DB-3 | `test_db3_a_part_has_sixteen_calls_and_18_s_to_undo[21.0-True]` | a part counts from the third missed renewal (`oms/manager.py`) | yes | yes |
+| DB-3 | `test_db3_a_stop_that_goes_missing_after_the_cut_off_uses_up_no_try` | a stop that goes missing after the cut-off uses up a try (`oms/manager.py`) | yes | yes |
+| DB-3 | `test_db3_a_raised_stop_the_broker_refuses_after_the_cut_off_goes_back_to_its_old_price_in_the_same_poll` | a refused raise keeps the old stop out for that poll (`oms/manager.py`) | yes | yes |
+| DB-3 | `test_db3_a_part_whose_stops_cancel_took_too_long_is_not_sold` | a part is sold after a stop's cancel that took too long (`oms/manager.py`) | yes | yes |
+| DB-0 | `test_arm_window_check_reads_the_lease_a_second_time_when_the_first_read_fails` | the 09:20 check reads the lease once (`jobs.py`) | yes | yes |
+| DB-0 | `test_the_second_read_comes_after_a_slow_setup_and_before_the_store_ends_its_first_call` | the second read ends the first call instead of using its connection (`jobs.py`) | yes | yes |
+| DB-3 | `test_db3_an_entry_taken_for_absent_that_the_broker_has_is_cancelled_at_the_next_poll` | an entry taken for absent is left out (`risk/database_lost.py`) | yes | yes |
