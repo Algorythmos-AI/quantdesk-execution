@@ -12543,7 +12543,7 @@ BREAKS += [
 
 # EODF: a session that does not end flat is not OK at the end-of-day reconcile
 EF = "unit/test_eod_not_flat.py"
-NOT_FLAT_IS = "    not_flat = bool(held) or bool(gw.oms.active())"
+NOT_FLAT_IS = "    not_flat = not early and (bool(held) or bool(gw.oms.active()))"
 NOT_FLAT_WRITE = "        _write_block(out, lambda: eod.write_not_flat_block(data_dir, day))\n"
 EOD_HELD = "    held, read = _positions(broker)\n"
 EOD_ORPHANS = '    out["orphans"] = _orphans(gw, broker)\n'
@@ -12814,6 +12814,42 @@ BREAKS += [
             'for p in raw if isinstance(p, Mapping) and _dec(p.get("qty")) is not None)',
         ),
         file="broker/alpaca.py",
+    ),
+    # before the session's close
+    ef(
+        "nothing_is_judged_before_the_close_and_it_is_never_ok[start0-at0]",
+        "a healthy trade open during the session is paged and blocks the next arming",
+        (NOT_FLAT_IS, "    not_flat = bool(held) or bool(gw.oms.active())"),
+    ),
+    ef(
+        "nothing_is_judged_before_the_close_and_it_is_never_ok[start2-at2]",
+        "a half day's close is not looked at",
+        ("now < session.close", "now.time() < REGULAR_CLOSE and session.close.time() == REGULAR_CLOSE"),
+    ),
+    ef(
+        "a_flat_view_before_the_close_is_not_ok_either",
+        "a run before the close writes the night OK",
+        ("    elif early:", "    elif False:"),
+    ),
+    ef(
+        "from_the_close_on_a_night_not_flat_is_judged[start1-at1]",
+        "after a half day's close nothing is judged until 16:00",
+        ("now < session.close", "now.time() < REGULAR_CLOSE"),
+    ),
+    ef(
+        "from_the_close_on_a_night_not_flat_is_judged[start2-at2]",
+        "on a day with no session nothing is judged",
+        ("    return session is not None and now < session.close", "    return session is None or now < session.close"),
+    ),
+    ef(
+        "with_no_calendar_to_say_the_session_is_open_the_night_is_judged[raises]",
+        "with no calendar nothing is judged",
+        ("the session is still open\n        return False", "the session is still open\n        return True"),
+    ),
+    ef(
+        "the_1645_run_does_not_wait_on_a_calendar",
+        "the 16:45 run asks for a calendar before it writes the block",
+        ("    if now.time() >= REGULAR_CLOSE:\n        return False\n", ""),
     ),
 ]
 

@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, Final, NamedTuple, Protocol
 
 from quantdesk_core.alerts import PROBE_VERDICTS
-from quantdesk_core.clock import ET, to_utc_iso
+from quantdesk_core.clock import ET, REGULAR_CLOSE, to_utc_iso
 from quantdesk_core.errors import FailClosedError
 from quantdesk_core.hc import HealthChecks
 
@@ -277,7 +277,9 @@ def eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path) -> int:
 
 def _eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path, day: dt.date, out: dict[str, Any]) -> int:
     held, read = _positions(broker)
-    not_flat = bool(held) or bool(gw.oms.active())  # what is known decides, also when the positions were not read
+    early = _before_close(gw)  # a trade open during the session is no fault, and a night not over is not OK
+    # what is known decides, also when the positions were not read
+    not_flat = not early and (bool(held) or bool(gw.oms.active()))
     if not_flat:  # the block first: nothing read or written after this can take it away
         out["code"] = eod.NOT_FLAT
         _write_block(out, lambda: eod.write_not_flat_block(data_dir, day))
@@ -295,6 +297,10 @@ def _eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path, day: dt.date, ou
     elif unreadable:
         out["code"] = "EOD_RECONCILE_BROKER_UNREADABLE"
         exit_code = FAILED
+    elif early:  # neither flat nor not flat: the default code, no page and no block; the exit says it was refused
+        if errors:
+            raise errors[0]
+        exit_code = REFUSED
     elif not read:  # not known to be flat: never OK
         out["code"] = "EOD_POSITIONS_UNREADABLE"
         gw.page("EOD_POSITIONS_UNREADABLE")
@@ -312,6 +318,21 @@ def _eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path, day: dt.date, ou
         _log_eod_errors(errors)
         gw.page("EOD_RECONCILE_FAILED")
     return exit_code
+
+
+def _before_close(gw: Gateway) -> bool:
+    """True only while the calendar says that today's session has yet to close (13:00 on a half day). No session
+    closes after 16:00, so the 16:45 run asks nobody. With no session today, or no calendar that answers for it, the
+    night is judged: the stricter way."""
+    now = gw.ny_now()
+    if now.time() >= REGULAR_CLOSE:
+        return False
+    try:
+        cal = gw.market.calendar()
+        session = None if cal is None else cal.session_for(now.date())
+    except Exception:  # noqa: BLE001 — nothing says that the session is still open
+        return False
+    return session is not None and now < session.close
 
 
 def _write_block(out: dict[str, Any], write: Callable[[], None]) -> None:
