@@ -33,6 +33,7 @@ from quantdesk_core.ids import CLIENT_ORDER_ID_RE, client_order_id
 from quantdesk_execution.broker import statuses
 from quantdesk_execution.broker.base import TransportError
 from quantdesk_execution.broker.budget import EXIT_CALLS, PARTIAL_CALLS, RESIZE_CALLS, TAIL_CALLS
+from quantdesk_execution.broker.ticks import to_tick
 from quantdesk_execution.oms.sender import Sender
 from quantdesk_execution.oms.trades import Trade, TradeStore
 from quantdesk_execution.outbox.adopt import lost_orders, request_of
@@ -159,6 +160,26 @@ class OMS:
                 elif leg.kind in ("exit", "flatten"):
                     t.exit_cids.append(leg.cid)
                     t.exit_sent_at = to_utc_iso(leg.sent_at)
+            self._raised(t)
+
+    def _raised(self, t: Trade) -> None:
+        """FF-5: a stop is never lowered, by a restart either. The file can be older than the last raise, so the
+        trade's level is the highest of its stops as they were sent (the journal's, or the broker's own order,
+        `find_lost`) that was not refused, when that is over the file's. An order sits on the tick at or above the
+        level that was asked: the same tick is the same level, and the file's own figure stays. A remembered raise
+        (`stop_deferred`) that this shows was made has ended. Memory only, as `_relink`."""
+        sent = [
+            x.request.stop_price
+            for x in self.s.ob.for_intent(t.trade_id)
+            if x.kind == "protect" and x.request.stop_price is not None and x.state not in (S.REFUSED, S.REJECTED)
+        ]
+        level = max(sent, default=None)
+        if level is None or level <= to_tick(t.stop_price, t.asset_class, "up"):
+            return
+        t.stop_price = level
+        if t.stop_deferred is not None and to_tick(t.stop_deferred, t.asset_class, "up") <= level:
+            t.stop_deferred, t.stop_move_tries, t.stop_move_retry_at = None, 0, ""
+            self._moves_ended(t, "MOVED")
 
     def _replayed(self) -> None:
         """The journal's legs are back: the trades open now are the ones an earlier process may have sent for."""
