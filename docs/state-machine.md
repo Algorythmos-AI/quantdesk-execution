@@ -138,9 +138,18 @@ not show, and every send of this one is refused by the lease.
   not cancelled (kill 2, the excess-sell rule). `ORDER_LIST_UNREADABLE` is paged as a condition, and the list is
   asked for again at every poll. What the orders that are out fill is booked meanwhile. A trade opened since the start
   is not held. A raise asked meanwhile is remembered (`STOP_MOVE_DEFERRED`). Lots that had no stop when the process
-  started have none until the list is read: a sell of them may be working, and a stop beside it could sell them twice.
-- **Not covered.** An order the broker's list does not show yet when it is read, and a delivery whose trade file was
-  never written.
+  started have none until the lease is this process's and the list is read: a sell of them may be working, and a stop
+  beside it could sell them twice. The longest wait measured at a restart under a new lease holder was 118 s (59 polls
+  of 2 s: the lease of the process before runs two minutes); a list that cannot be read adds to it for as long as that
+  lasts, paged.
+- **A named limit: a sell the broker's list does not show yet when it is read.** The list is read once, so this
+  process does not learn of that sell. Its lots are committed to it at the broker, so every stop and every sell we send
+  for them is refused there (`403`, not enough free quantity), or not sent because none is free: nothing is sold twice.
+  After three refused stops protection is given up. The trade is not closed by this process while that sell works, and
+  its lots have no stop. The owner is paged (`PROTECT_MISSING`, `PROTECT_FAILED_CLOSING`, and `POSITION_SHORTFALL` once
+  the sell has filled, in part or whole, because the trade still shows those lots) and entries are disarmed. The next
+  start reads the list again: it takes the sell up, books what it filled, and closes what is left.
+- **Not covered.** A delivery whose trade file was never written.
 
 Tests: `unit/test_exits_under_faults.py`, `unit/test_exit_saves_unwritten.py`, `unit/test_orders_given_back.py`,
 `unit/test_stop_level_after_restart.py`.
