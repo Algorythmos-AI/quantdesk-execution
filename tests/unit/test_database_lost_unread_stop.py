@@ -168,6 +168,22 @@ def test_db3_an_exit_posted_after_the_cut_off_with_the_stops_cancel_still_out_sa
     assert answer["flat"] is False and answer["held"] == "EXIT_DEFERRED_DATABASE_LOST"
 
 
+def test_db3_a_stop_whose_cancel_never_reached_the_broker_is_asked_again_and_the_trade_is_sold(tmp_path: Path) -> None:
+    s = Unread(tmp_path)
+    real, lost = s.r.b.cancel, list[str]()
+
+    def cancel(oid: str, *, protective: bool = True) -> None:
+        if not lost:
+            lost.append(oid)
+            raise TransportError("probe")
+        real(oid, protective=protective)
+
+    s.r.b.cancel = cancel
+    s.lose()
+    s.run(65)
+    assert s.sells(0) and s.stop_of(0) == 0
+
+
 # ---- our own budget has nothing left -----------------------------------------------------------------------------
 @pytest.mark.parametrize("call_s", [0.05, 0.2, 0.5])
 @pytest.mark.parametrize("land_s", [3.0, 5.0, 10.0, 30.0])
@@ -194,6 +210,30 @@ def test_db3_a_sells_cancel_that_lands_late_with_every_window_used_up_is_seen_to
     s.run(WINDOW_S - 5)
     assert s.under_stops() and s.sent("cancel", "limit")
     assert s.longest() <= max(6.0, land_s)
+
+
+@pytest.mark.parametrize("land_s", [3.0, 5.0])
+def test_db3_with_every_window_used_up_a_stop_that_ends_late_is_still_followed_by_the_sell(
+    tmp_path: Path, land_s: float
+) -> None:
+    """No stop rests, so there is none to keep: the read of the position before the stop's cancel is not made."""
+    s = Unread(tmp_path, land_s=land_s)
+    s.lose()
+    s.poll_until(lambda: bool(s.sent("cancel", "stop")))
+    s.full_from = 0.0
+    s.run(WINDOW_S - 5)
+    assert s.sent("place", "limit") and s.under_stops()
+
+
+def test_db3_the_reads_of_a_stops_cancel_leave_the_call_of_the_new_stop(tmp_path: Path) -> None:
+    s = Unread(tmp_path, land_s=60.0)
+    s.ask("exit", 0, 1)  # its stop's cancel is out before the store is lost: the least a trade can hold
+    s.lose()
+    s.poll()
+    s.full_from, trade = 0.0, s.trades[0].trade_id
+    assert s.r.sender.holding(trade) == 4
+    s.run(65)
+    assert s.r.sender.holding(trade) == 1
 
 
 def test_db3_with_every_window_used_up_no_call_is_spent_before_the_stop_is_known_to_have_ended(tmp_path: Path) -> None:
