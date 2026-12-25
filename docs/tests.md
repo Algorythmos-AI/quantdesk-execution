@@ -1512,6 +1512,17 @@ does. One sighting still turns entries off at once.
 - `test_r1_a_shortfall_on_the_same_trade_at_two_polls_in_a_row_is_confirmed` (unit/test_r1_shortfall_confirmed.py)
 - `test_r1_a_shortfall_that_stays_on_one_trade_is_confirmed_while_another_trade_lags_once` (unit/test_r1_shortfall_confirmed.py)
 
+The bound on a finding that moves between symbols (unit/test_r1_views_in_a_row.py): five reconciled views in a row
+with a position finding confirm the findings of the fifth (`R1_VIEWS_IN_A_ROW`), so it is not left unconfirmed, with
+entries off and nobody paged, for a whole session.
+
+- `test_r1_the_bound_is_five_views`
+- `test_r1_a_finding_that_moves_between_symbols_is_confirmed_at_the_fifth_view_in_a_row` (A, B, A, B, A)
+- `test_r1_a_clean_view_in_between_starts_the_count_again` (A, B, clean, A, B is not confirmed)
+- `test_r1_a_poll_with_no_view_neither_counts_nor_starts_the_count_again`
+- `test_r1_the_same_symbol_at_two_views_is_still_confirmed_at_the_second`
+- `test_r1_the_same_symbol_twice_is_confirmed_before_the_bound_is_reached`
+
 ## CS: no arming on a calendar not fetched today (unit/test_calendar_stale.py)
 
 `CALENDAR_STALE` at arming and at 09:20 only; P-CAL 4 unchanged for an armed session (docs/kill-states.md).

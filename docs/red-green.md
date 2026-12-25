@@ -1197,6 +1197,14 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | R1 | `test_r1_a_symbol_seen_twice_is_confirmed_whatever_else_the_second_poll_finds` | a second symbol seen for the first time hides the first (`gateway.py`) | yes | yes |
 | R1 | `test_r1_a_shortfall_on_the_same_trade_at_two_polls_in_a_row_is_confirmed` | a shortfall is reported under no finding the gateway can confirm (`reconcile/poll.py`) | yes | yes |
 | R1 | `test_r1_a_shortfall_that_stays_on_one_trade_is_confirmed_while_another_trade_lags_once` | a second trade seen short for the first time hides the first (`gateway.py`) | yes | yes |
+| R1 | `test_r1_the_bound_is_five_views` | the bound is six views (`gateway.py`) | yes | yes |
+| R1 | `test_r1_a_finding_that_moves_between_symbols_is_confirmed_at_the_fifth_view_in_a_row` | a finding that moves between symbols is never confirmed (`gateway.py`) | yes | yes |
+| R1 | `test_r1_a_finding_that_moves_between_symbols_is_confirmed_at_the_fifth_view_in_a_row` | the bound is one view later (`gateway.py`) | yes | yes |
+| R1 | `test_r1_a_clean_view_in_between_starts_the_count_again` | a clean view does not start the count again (`gateway.py`) | yes | yes |
+| R1 | `test_r1_a_poll_with_no_view_neither_counts_nor_starts_the_count_again` | a poll with no view is counted (`gateway.py`) | yes | yes |
+| R1 | `test_r1_a_poll_with_no_view_neither_counts_nor_starts_the_count_again` | a poll with no view starts the count again (`gateway.py`) | yes | yes |
+| R1 | `test_r1_the_same_symbol_at_two_views_is_still_confirmed_at_the_second` | only the bound confirms: the same symbol at two views does not (`gateway.py`) | yes | yes |
+| R1 | `test_r1_the_same_symbol_twice_is_confirmed_before_the_bound_is_reached` | under the bound nothing is confirmed (`gateway.py`) | yes | yes |
 | D032 | `test_d032_account_ref_required_and_equal_to_policy[desk-other]` | a ref the policy does not name starts (`runtime.py`) | yes | yes |
 | D032 | `test_d032_paper_policy_builds_paper_host_and_reads_paper_keys[paper-PA0000000042]` | the live key pair is read whatever the policy says (`runtime.py`) | yes | yes |
 | D032 | `test_d032_paper_policy_builds_paper_host_and_reads_paper_keys[paper-PA0000000042]` | the adapter is built for live whatever the policy says (`runtime.py`) | yes | yes |

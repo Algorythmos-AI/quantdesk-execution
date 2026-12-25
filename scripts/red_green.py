@@ -10941,6 +10941,7 @@ BREAKS += [
 R1 = "unit/test_r1_confirm_by_symbol.py"
 R1S = "unit/test_r1_short_by_symbol.py"
 R1F = "unit/test_r1_shortfall_confirmed.py"
+R1V = "unit/test_r1_views_in_a_row.py"
 BREAKS += [
     b(
         "R1",
@@ -11029,6 +11030,77 @@ BREAKS += [
             "        confirmed = {c for c, _ in rep.position_findings & self._position_findings}",
             "        same = rep.position_findings == self._position_findings\n"
             "        confirmed = {c for c, _ in rep.position_findings} if same else set()",
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1V}::test_r1_the_bound_is_five_views",
+        "gateway.py",
+        "the bound is six views",
+        ("R1_VIEWS_IN_A_ROW: Final = 5", "R1_VIEWS_IN_A_ROW: Final = 6"),
+    ),
+    b(
+        "R1",
+        f"{R1V}::test_r1_a_finding_that_moves_between_symbols_is_confirmed_at_the_fifth_view_in_a_row",
+        "gateway.py",
+        "a finding that moves between symbols is never confirmed",
+        ("        if self._finding_views >= R1_VIEWS_IN_A_ROW:", "        if False:"),
+    ),
+    b(
+        "R1",
+        f"{R1V}::test_r1_a_finding_that_moves_between_symbols_is_confirmed_at_the_fifth_view_in_a_row",
+        "gateway.py",
+        "the bound is one view later",
+        ("        if self._finding_views >= R1_VIEWS_IN_A_ROW:", "        if self._finding_views > R1_VIEWS_IN_A_ROW:"),
+    ),
+    b(
+        "R1",
+        f"{R1V}::test_r1_a_clean_view_in_between_starts_the_count_again",
+        "gateway.py",
+        "a clean view does not start the count again",
+        (
+            "        self._finding_views = self._finding_views + 1 if found else 0",
+            "        self._finding_views = self._finding_views + 1 if found else self._finding_views",
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1V}::test_r1_a_poll_with_no_view_neither_counts_nor_starts_the_count_again",
+        "gateway.py",
+        "a poll with no view is counted",
+        (
+            "        except BrokerError:  # unreachable, or refused (a 401/403 key): no view, and the poll goes on (QD-DEC-0005)\n            return None",
+            "        except BrokerError:  # unreachable, or refused (a 401/403 key): no view, and the poll goes on (QD-DEC-0005)\n            self._finding_views += 1\n            return None",
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1V}::test_r1_a_poll_with_no_view_neither_counts_nor_starts_the_count_again",
+        "gateway.py",
+        "a poll with no view starts the count again",
+        (
+            "        except BrokerError:  # unreachable, or refused (a 401/403 key): no view, and the poll goes on (QD-DEC-0005)\n            return None",
+            "        except BrokerError:  # unreachable, or refused (a 401/403 key): no view, and the poll goes on (QD-DEC-0005)\n            self._finding_views = 0\n            return None",
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1V}::test_r1_the_same_symbol_at_two_views_is_still_confirmed_at_the_second",
+        "gateway.py",
+        "only the bound confirms: the same symbol at two views does not",
+        (
+            "        confirmed = {c for c, _ in rep.position_findings & self._position_findings}",
+            "        confirmed: set[str] = set()",
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1V}::test_r1_the_same_symbol_twice_is_confirmed_before_the_bound_is_reached",
+        "gateway.py",
+        "under the bound nothing is confirmed",
+        (
+            "            confirmed = found  # too many views",
+            "            confirmed = found\n        else:\n            confirmed = set()  # too many views",
         ),
     ),
 ]
