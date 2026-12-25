@@ -1528,6 +1528,34 @@ def test_guard_t2_no_second_stop_for_a_lot_a_hidden_order_holds(tmp_path: Path) 
     assert sent == [] and _stops(r) == [1, 1] and "NO_STOP_ORDER_UNKNOWN_T1" in r.pages
 
 
+def test_t2_a_later_partial_exit_that_does_not_fill_leaves_every_lot_under_a_stop(tmp_path: Path) -> None:
+    """In the same call, as for any trade: not a poll later."""
+    r, t = _lost_part_sell(tmp_path, arrives=False)
+    _never_over(r, 60, until=lambda: _stops(r) == [1, 1])
+    r.b.fail_gets = 0
+    r.arm()
+    r.submit(exit_intent(r, qty=1))
+    assert [x.type for x in r.b.working(OCC)] == ["stop"] and _stops(r) == [2] and t.held == 2
+
+
+@pytest.mark.parametrize("kind", ["exit", "flatten"])
+@pytest.mark.parametrize("qty", [1, 2])
+def test_t2_an_exit_right_after_the_second_stop_went_out_cancels_both(tmp_path: Path, kind: str, qty: int) -> None:
+    """No poll in between: the open-orders list the exit starts from was read before that stop was sent."""
+    r, t = _lost_part_sell(tmp_path, arrives=False)
+    r.b.fail_reads = 0
+    r.arm()
+    _never_over(r, 60, until=lambda: _stops(r) == [1, 1])
+    r.b.fail_gets = 0
+    r.fill_sells_when_sleeping(OCC)
+    r.submit(exit_intent(r, kind, qty=qty))
+    sells = sum(x.qty - x.filled for x in r.b.working(OCC) if x.side == "sell")
+    assert sells <= r.b.held_qty(OCC)
+    _never_over(r, 120)
+    left = 0 if kind == "flatten" else 2 - qty
+    assert t.held == left and sum(_stops(r)) == left and sold(r) == 2 - left
+
+
 def test_t2_a_stop_limit_beside_a_second_stop_is_still_watched(tmp_path: Path) -> None:
     r, t = _lost_part_sell(tmp_path, arrives=False)
     _never_over(r, 60, until=lambda: _stops(r) == [1, 1])

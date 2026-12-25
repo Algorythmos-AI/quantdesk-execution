@@ -11466,6 +11466,16 @@ BREAKS += [
     ),
     b(
         "T2",
+        f"{TX}::test_t2_a_later_partial_exit_that_does_not_fill_leaves_every_lot_under_a_stop",
+        "oms/manager.py",
+        "a trade that sold again since is still treated as one whose last sell was lost",
+        (
+            "        last = self.s.ob.legs.get(t.exit_cids[-1]) if t.exit_cids and t.exit_cids[-1] in t.relinked else None\n",
+            "        last = next((self.s.ob.legs.get(c) for c in t.exit_cids if c in t.relinked), None)\n",
+        ),
+    ),
+    b(
+        "T2",
         f"{TX}::test_guard_t2_a_lost_order_is_not_settled_while_any_sell_works_on_its_contract",
         "oms/manager.py",
         "a lost order is settled while a sell works on its contract",

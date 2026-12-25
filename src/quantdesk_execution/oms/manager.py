@@ -201,9 +201,10 @@ class OMS:
         return sorted((o for o in found if statuses.is_resting_protection(o)), key=lambda o: o.id != t.stop_broker_id)
 
     def _lost_part(self, t: Trade) -> bool:
-        """A crash lost a sell of this trade that was then settled as never arrived (also if it showed up later)."""
-        legs = (self.s.ob.legs.get(c) for c in t.exit_cids if c in t.relinked)
-        return any(x is not None and (x.state is S.ABSENT or x.reopened) for x in legs)
+        """The trade's last sell was lost in a crash, then settled as never arrived (also if it showed up later). Once
+        another sell has gone out the stops it cancelled are gone, and the trade is as any other."""
+        last = self.s.ob.legs.get(t.exit_cids[-1]) if t.exit_cids and t.exit_cids[-1] in t.relinked else None
+        return last is not None and (last.state is S.ABSENT or last.reopened)
 
     def _no_stop(self, t: Trade) -> None:
         """Lots of the trade have no stop and nothing can be sent for them: paged once a trade."""
