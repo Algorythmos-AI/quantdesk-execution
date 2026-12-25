@@ -385,34 +385,31 @@ def test_e14_a_delivery_that_is_sold_is_not_opened_again_from_positions_read_bef
     (t,) = r.oms.trades.values()
     (stop,) = r.b.resting_stops("ABC")
     (did,) = deliveries.load(r.data)
-    _lags(r, 0)
+    placed: list[int] = []  # how many orders were sent when the lots were sold: not one more after that
     if sold_by == "its_stop":
         _lags(r, lag + 1)
+        placed.append(len(r.b.placed))
         r.b.fill(stop.id, "17.99")
     else:
         if sold_by == "the_owner":
             r.close_requests = [
                 {"seq": 41, "hash": "h", "engine": "execution", "symbol_ref": did, "qty": 100, "ts": "x"}
             ]
-        seen: list[int] = []
 
         def sells() -> None:
             for o in r.b.working("ABC"):
-                if o.type == "limit" and not seen:
-                    seen.append(1)
+                if o.type == "limit" and not placed:
                     _lags(r, lag + 1)
+                    placed.append(len(r.b.placed))
                     r.b.fill(o.id, "19.00")
 
         r.clock.on_sleep.append(sells)
-    placed = 0
-    for _ in range(15):
-        _goes_on(r, 1)
-        placed = placed or (len(r.b.placed) if r.b.held_qty("ABC") == 0 else 0)
+    _goes_on(r, 15)
     r.holder = "execution.serve.2"
     r.clock.sleep(120)
     r.restart()
     _goes_on(r, 5)
-    assert r.b.held_qty("ABC") == 0 and len(r.b.placed) == placed and not r.b.working("ABC")
+    assert r.b.held_qty("ABC") == 0 and [len(r.b.placed)] == placed and not r.b.working("ABC")
     assert [(x.trade_id, x.state, x.sold_qty) for x in r.oms.trades.values()] == [(t.trade_id, "closed", 100)]
     assert deliveries.load(r.data)[did]["closed"] is True and "POSITION_SHORTFALL" not in r.pages
 
