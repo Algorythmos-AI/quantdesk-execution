@@ -300,7 +300,7 @@ def test_eodflat_a_trade_still_active_is_not_flat_whether_or_not_the_positions_r
     no_positions_read(r, TransportError("down"))
     assert run(r) == jobs.REFUSED  # what is known decides: a trade is active
     assert result(r)["code"] == NOT_FLAT
-    assert r.pages.count(NOT_FLAT) == 1 and UNREADABLE not in r.pages
+    assert r.pages.count(NOT_FLAT) == 1 and r.pages.count(UNREADABLE) == 1  # both are true, and both are told
     assert block(r) == {"date": DAY, "mismatches": 0, "code": NOT_FLAT}
 
 
@@ -547,7 +547,7 @@ def test_eodflat_a_fill_mismatch_with_a_position_held_is_still_a_mismatch(tmp_pa
     assert run(r) == jobs.REFUSED
     got = result(r)
     assert (got["code"], got["compared"], got["mismatches"]) == ("RECONCILE_MISMATCH", 2, 1)
-    assert r.pages.count("RECONCILE_MISMATCH") == 1 and NOT_FLAT not in r.pages
+    assert r.pages[-2:] == [NOT_FLAT, "RECONCILE_MISMATCH"] and got["not_flat"] is True  # both are true and told
     assert block(r) == {"date": DAY, "mismatches": 1, "code": "RECONCILE_MISMATCH"}
 
 
@@ -653,6 +653,71 @@ def test_eodflat_a_run_ended_in_the_middle_leaves_the_block_and_the_night_s_code
     assert block(r) == {"date": DAY, "mismatches": 0, "code": NOT_FLAT}
 
 
+@pytest.mark.parametrize("dies_in", ["open_orders", "fills", "account", "cash_flows", "option_events"])
+def test_eodflat_the_owner_is_told_before_anything_else_is_read(tmp_path: Path, dies_in: str) -> None:
+    r = armed(tmp_path)
+    hold_a_contract(r)
+    setattr(r.b, dies_in, boom(ProcessDied()))
+    with pytest.raises(ProcessDied):
+        run(r)
+    assert r.pages[-1] == NOT_FLAT and block(r) is not None
+
+
+def test_eodflat_the_page_follows_its_block(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The owner who reads the page finds the block it speaks of."""
+    r = armed(tmp_path)
+    hold_a_contract(r)
+    r.clock.t = r.clock.t.replace(hour=16, minute=45)
+    r.build(job=True)
+    page, there = r.gw.page, []
+
+    def paged(code: str, *a: Any, **kw: Any) -> None:
+        if code == NOT_FLAT:
+            there.append(block(r) is not None)
+        page(code, *a, **kw)
+
+    monkeypatch.setattr(r.gw, "page", paged)
+    assert jobs.eod_reconcile(r.gw, r.b, r.data) == jobs.REFUSED and there == [True]
+
+
+@pytest.mark.parametrize("fills", ["agree", "mismatch", "unreadable"])
+@pytest.mark.parametrize("positions", ["flat", "held", "unreadable"])
+def test_eodflat_each_thing_that_is_true_is_paged_once(tmp_path: Path, positions: str, fills: str) -> None:
+    """The file has one code, the first of the order; the owner is told of every one."""
+    r = armed(tmp_path)
+    round_trip(r)
+    before = len(r.pages)
+    want: set[str] = set()
+    code = "OK"
+    if positions == "unreadable":
+        no_positions_read(r, DOWN)
+        want, code = {UNREADABLE}, UNREADABLE
+    if fills == "unreadable":
+        r.b.fills = boom(DOWN)  # type: ignore[method-assign]
+        want, code = want | {BROKER_UNREADABLE}, BROKER_UNREADABLE
+    if positions == "held":
+        hold_a_contract(r)
+        want, code = want | {NOT_FLAT}, NOT_FLAT
+    if fills == "mismatch":
+        r.b.fill_log.append(Fill("b-99999", "ABC", "buy", 1, D(20), r.clock(), "x"))
+        want, code = want | {"RECONCILE_MISMATCH"}, "RECONCILE_MISMATCH"
+    run(r)
+    got = result(r)
+    assert sorted(r.pages[before:]) == sorted(want) and got["code"] == code
+    assert got.get("not_flat") == (True if positions == "held" and code != NOT_FLAT else None)
+
+
+def test_eodflat_positions_not_read_are_told_with_a_trade_open_before_the_close(tmp_path: Path) -> None:
+    r = armed(tmp_path)
+    option_entered(r)
+    no_positions_read(r, DOWN)
+    r.clock.t = r.clock.t.replace(hour=11)
+    r.build(job=True)
+    assert jobs.eod_reconcile(r.gw, r.b, r.data) == jobs.REFUSED
+    assert r.pages.count(UNREADABLE) == 1 and NOT_FLAT not in r.pages and block(r) is None
+    assert "not_flat" not in result(r)  # nothing is judged yet
+
+
 @pytest.mark.parametrize(
     ("what", "err", "also"),
     [
@@ -706,8 +771,8 @@ def test_eodflat_a_mismatch_outranks_all_and_is_never_lost_to_a_later_fault(
     fault(r, monkeypatch, what, err)
     assert run(r) == jobs.REFUSED
     got = result(r)
-    assert (got["code"], got["mismatches"]) == ("RECONCILE_MISMATCH", 1)
-    assert r.pages.count("RECONCILE_MISMATCH") == 1 and NOT_FLAT not in r.pages
+    assert (got["code"], got["mismatches"], got.get("not_flat", False)) == ("RECONCILE_MISMATCH", 1, held)
+    assert r.pages.count("RECONCILE_MISMATCH") == 1 and r.pages.count(NOT_FLAT) == int(held)
     assert block(r) == {"date": DAY, "mismatches": 1, "code": "RECONCILE_MISMATCH"}
 
 
@@ -794,6 +859,29 @@ def test_eodflat_a_block_not_written_and_a_later_fault_are_all_told(
     fault(r, monkeypatch, "record_day", DISK)
     assert run(r) == jobs.REFUSED
     assert r.pages[-3:] == [NOT_FLAT, UNWRITTEN, "EOD_RECONCILE_FAILED"]
+
+
+def test_eodflat_a_run_ended_after_a_block_it_could_not_write_has_said_so(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    r = armed(tmp_path)
+    hold_a_contract(r)
+    block_cannot_be_written(monkeypatch)
+    r.b.fills = boom(ProcessDied())  # type: ignore[method-assign]
+    with pytest.raises(ProcessDied):
+        run(r)
+    assert r.pages[-2:] == [NOT_FLAT, UNWRITTEN]
+
+
+def test_eodflat_two_blocks_not_written_are_told_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    r = armed(tmp_path)
+    round_trip(r)
+    hold_a_contract(r)
+    r.b.fill_log.append(Fill("b-99999", "ABC", "buy", 1, D(20), r.clock(), "x"))
+    block_cannot_be_written(monkeypatch)
+    assert run(r) == jobs.REFUSED
+    assert r.pages[-3:] == [NOT_FLAT, UNWRITTEN, "RECONCILE_MISMATCH"] and r.pages.count(UNWRITTEN) == 1
+    assert result(r)["block_unwritten"] is True and result(r)["not_flat"] is True
 
 
 def test_eodflat_the_result_file_says_nothing_of_a_block_that_was_written_or_not_owed(tmp_path: Path) -> None:
