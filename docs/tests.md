@@ -2989,3 +2989,4 @@ unit/test_told_lots.py: its lots are sold at once, for every stop and every sell
 - `test_fp1_with_a_lot_left_both_pages_of_an_exit_stay_as_they_are`
 - `test_fp1_delivered_shares_are_sold_once`
 - `test_fp1_a_result_that_never_comes_blocks_its_own_day_only_and_the_week_still_has_the_loss`
+- `test_fp1_a_first_automatic_night_whose_result_is_unknown_is_held_and_no_fault`

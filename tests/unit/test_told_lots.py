@@ -17,11 +17,17 @@ from quantdesk_core.clock import ET
 from doubles.fake_broker import Rec
 from doubles.night import PatientRig, option_trade, run, slow_broker
 from doubles.rig import OCC, Rig
+from quantdesk_execution import jobs
+from quantdesk_execution.auto_arm import first_night, marker
 from quantdesk_execution.broker.stream import TradeUpdate
 from quantdesk_execution.oms.trades import Trade
 from quantdesk_execution.protect.orders import stop_request
 from quantdesk_execution.reconcile import deliveries
 from quantdesk_execution.reconcile.eod import journal_fills
+from quantdesk_execution.types import Fill
+from unit.test_auto_arm_eod import automatic_night, journal_a_trade
+from unit.test_auto_arm_eod import rig as eod_rig
+from unit.test_mutants_pure import trade as closed_trade
 from unit.test_review_fixes import _delivered, _goes_on, _lags
 
 EARLY = dt.datetime(2026, 12, 22, 10, 30, tzinfo=ET)
@@ -492,6 +498,22 @@ def test_fp1_a_result_unknown_for_a_minute_is_paged_once_and_known_again_when_it
     run(r, 60, every=2)
     assert "RESULT_UNKNOWN" not in r.gw.engine_state(ENGINE)["entries_off_codes"] and r.gw.armed()
     assert r.oms.trades[s.id].sells == {stop.id: ["1", "1.45"]}
+
+
+@pytest.mark.parametrize("known", [False, True], ids=["unknown", "known"])
+def test_fp1_a_first_automatic_night_whose_result_is_unknown_is_held_and_no_fault(tmp_path: Path, known: bool) -> None:
+    r = eod_rig(tmp_path)
+    automatic_night(r)
+    journal_a_trade(r)
+    t = closed_trade(filled_qty=1, avg_entry=Decimal(20), state="closed")
+    t.book_sell("b-9", 1, Decimal(19) if known else None)
+    r.oms.trades[t.trade_id] = t
+    r.b.fill_log.append(Fill("b-9", "ABC", "sell", 1, Decimal(19), r.clock(), "x"))
+    assert jobs.eod_reconcile(r.gw, r.b, r.data) == jobs.OK
+    got = next(f for e, f in r.logs if e == "auto_night")
+    assert got["clean"] is True and got.get("held", []) == ([] if known else ["RESULT_UNKNOWN"])
+    assert (first_night.state(r.data) == "passed") is known
+    assert not marker.read(r.data).present and "AUTO_NIGHT_NOT_CLEAN" not in r.pages
 
 
 def test_fp1_the_end_of_day_counts_a_sale_without_its_price(tmp_path: Path) -> None:

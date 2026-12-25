@@ -18574,6 +18574,13 @@ BREAKS += [
         "a stop without its price is judged as one that did not slip",
         ('            if t.unpriced or t.state != "closed" or', '            if t.state != "closed" or'),
     ),
+    b(
+        "FP-1",
+        "unit/test_told_lots.py::test_fp1_a_first_automatic_night_whose_result_is_unknown_is_held_and_no_fault[unknown]",
+        "auto_arm/clean.py",
+        "a first automatic night passes though the result of its trade is unknown",
+        ("    if result_unknown is not False:", "    if result_unknown is None:"),
+    ),
     # edits a reader might make in good faith, each of which the rest of the suite let through
     ef(
         "an_absent_entry_is_open_until_its_late_watch_is_over[1-EOD_NOT_FLAT]",
