@@ -276,9 +276,8 @@ class OMS:
             part = entry is not None and not entry.terminal  # a sell is on offer for seconds at a time then
             if sell is not None and not asleep and not part:
                 continue
-            first = self._open_end(t)
             asked = bool(t.stop_broker_id) and self._cancel_asked(t.stop_broker_id)
-            asked = asked or (first is not None and first.cid in self._holds_lots)  # no view shows it (LO-16)
+            asked = asked or (not t.stop_broker_id and self._may_rest(t))  # no view shows it (LO-21)
             if not asked and ((not asleep and not part) or self.stops_resting(t, open_orders)):
                 continue
             seen.add(t.trade_id)
@@ -373,7 +372,11 @@ class OMS:
             free = free or (fresh and p is None and not lots)
         listed, now = {o.client_order_id for o in open_orders}, self.s.resolver.steady()
         others = (p.qty if p is not None else 0) - lots
-        for x in self._stop_legs(t) if t.active else self._left_legs(t):
+        legs = self._stop_legs(t) if t.active else self._left_legs(t)
+        settled = self._open_end(t) if t.active else None
+        if settled is not None and settled.state is S.ABSENT:
+            legs = [*legs, settled]  # it may have arrived all the same (LO-21)
+        for x in legs:
             seen = self._ownerless.get(x.cid, [])
             if fresh and x.cid in listed:
                 self._holds_lots.pop(x.cid, None)
@@ -421,6 +424,12 @@ class OMS:
         self.note(t, "LOTS_HELD_BY_A_STOP", first.cid)
         return True
 
+    def _may_rest(self, t: Trade) -> bool:
+        """LO-21: the trade's last stop was settled as never arrived, by 404s that may be wrong, and the views do not
+        show its lots free yet (`_lots_free`, as for one whose lookups got no answer). Nothing is sent beside it."""
+        last = self._open_end(t)
+        return last is not None and last.state is S.ABSENT and not self._lots_free(last)
+
     def _just_refused(self, leg: Leg) -> bool:
         at = self._holds_lots.get(leg.cid)
         return at is not None and (self.s.resolver.steady() - at).total_seconds() < GONE_VIEWS_S
@@ -437,7 +446,8 @@ class OMS:
             agreed = (self.s.resolver.steady() - self._gone_views[leg.cid][1]).total_seconds()
             taken = leg.broker_id in self.s.cancel_answered
             return taken or leg.cid in self._said_gone or agreed >= GONE_VIEWS_S
-        return self.now() - leg.sent_at >= PROTECT_WINDOW
+        # one settled as never arrived has had its window, on a clock that was not set back
+        return leg.state is S.ABSENT or self.now() - leg.sent_at >= PROTECT_WINDOW
 
     def _unseen(self, t: Trade, open_orders: list[BrokerOrder]) -> int:
         """Lots that stops of the trade may still hold though `open_orders` does not show them."""
@@ -959,8 +969,8 @@ class OMS:
             if late is not None and late.broker_id:
                 t.stop_cid, t.stop_broker_id = late.cid, late.broker_id
                 self.note(t, "STOP_FOUND_LATE")
-            elif (first := self._open_end(t)) is not None and self._just_refused(first):
-                return  # settled as never arrived, and the broker says its lots are held (LO-16)
+            elif self._may_rest(t):
+                return  # settled as never arrived, and the views or the broker say its lots are held (LO-21, LO-16)
         if t.stop_cid and not t.stop_broker_id:
             sleg = self.s.ob.legs.get(t.stop_cid)
             if sleg is not None and sleg.broker_id:
@@ -972,6 +982,8 @@ class OMS:
                     self.s.resolver.never_arrived(sleg)
                 if sleg.state is not S.ABSENT:
                     return  # its outcome is not known yet: never a second stop on top
+            if self._may_rest(t):
+                return  # the position is asked before the next one (LO-21)
         cur: BrokerOrder | None = None
         if t.stop_broker_id:
             own, answered = self.s.ob.legs.get(self.s.ob.by_broker_id.get(t.stop_broker_id, "")), True

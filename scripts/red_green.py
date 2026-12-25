@@ -842,7 +842,7 @@ BREAKS: list[Break] = [
         "unit/test_gone_by_the_views.py::test_lo12_a_stop_whose_send_got_no_answer_may_still_arrive_for_20_s",
         "oms/manager.py",
         "a stop whose send got no answer is gone after two views",
-        ("return self.now() - leg.sent_at >= PROTECT_WINDOW\n\n    def _unseen", "return True\n\n    def _unseen"),
+        ("or self.now() - leg.sent_at >= PROTECT_WINDOW\n\n    def _unseen", "or True\n\n    def _unseen"),
     ),
     b(
         "LO-12",
@@ -1002,6 +1002,37 @@ BREAKS: list[Break] = [
         ("            budget.CLOSE_CALLS * len(self.oms.active()) + budget.CLOSING_CALLS,\n", ""),
     ),
     b(
+        "LO-21",
+        "unit/test_second_stop_prices.py::test_lo21_no_second_stop_while_the_position_says_the_lot_is_taken[lax]",
+        "oms/manager.py",
+        "a stop settled as never arrived is replaced without asking the position",
+        (
+            "            if self._may_rest(t):\n                return  # the position",
+            "            if False:\n                return  # the position",
+        ),
+    ),
+    b(
+        "LO-21",
+        "unit/test_second_stop_prices.py::test_lo21_no_second_stop_while_the_position_says_the_lot_is_taken[strict]",
+        "oms/manager.py",
+        "nothing is paged while a stop settled as never arrived may rest",
+        ("            asked = asked or (not t.stop_broker_id and self._may_rest(t))  # no view shows it (LO-21)\n", ""),
+    ),
+    b(
+        "LO-21",
+        "unit/test_second_stop_prices.py::test_lo21_a_stop_that_never_arrived_is_back_as_soon_as_the_position_shows_its_lot_free[60.0-68.0]",
+        "oms/manager.py",
+        "the views do not count for a stop settled as never arrived",
+        ("            legs = [*legs, settled]", "            legs = [*legs]"),
+    ),
+    b(
+        "LO-21",
+        "unit/test_t1_t2_exit_and_restart.py::test_v3_4_a_clock_set_back_holds_a_lost_order_no_longer_than_its_window[stop-20-60-after the start-300]",
+        "oms/manager.py",
+        "a clock set back holds the stop after one that never arrived",
+        ("        return leg.state is S.ABSENT or self.now()", "        return self.now()"),
+    ),
+    b(
         "LO-13",
         "unit/test_closes_under_load.py::test_lo13_while_the_positions_pause_the_open_orders_are_not_read_either",
         "broker/alpaca.py",
@@ -1059,13 +1090,6 @@ BREAKS: list[Break] = [
         "oms/manager.py",
         "the first stop stays counted as missing",
         ("            t.rerests -= 1  # it was not missing\n", "            pass\n"),
-    ),
-    b(
-        "LO-16",
-        "unit/test_refused_second_stop.py::test_lo16_a_stop_settled_as_never_arrived_may_be_what_holds_the_lot",
-        "oms/manager.py",
-        "nothing is paged while no view shows the stop",
-        (" or (first is not None and first.cid in self._holds_lots)", ""),
     ),
     b(
         "LO-16",
@@ -1128,13 +1152,6 @@ BREAKS: list[Break] = [
         "oms/manager.py",
         "a stop settled as never arrived is not what holds the lot",
         (" or (legs[0] if legs and legs[0].state is S.ABSENT else None)", ""),
-    ),
-    b(
-        "LO-16",
-        "unit/test_refused_second_stop.py::test_lo16_a_stop_settled_as_never_arrived_may_be_what_holds_the_lot",
-        "oms/manager.py",
-        "the next one is sent at once beside a stop settled as never arrived",
-        ("elif (first := self._open_end(t)) is not None and self._just_refused(first):", "elif False:"),
     ),
 ]
 

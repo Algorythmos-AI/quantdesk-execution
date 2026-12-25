@@ -106,7 +106,7 @@ What has been read before a second stop goes out for a lot (`oms/manager.py`, `o
 | `_protect`: the first stop's own order | it ended: `canceled`, `expired`, `rejected`. The only path that reads the end itself |
 | `_lots_free`: the broker had taken the first stop, no lookup answers | two whole views in a row (`_watch_stops`) without it, with the lots held and free, and one of: our cancel answered, a 404 to its own lookup, 30 s of such views |
 | `never_arrived`: its send got no answer, its lookups neither | the same two views, 20 s since the send, and the order history read without it |
-| the resolver's sweep: its send got no answer, its lookups say 404 | 404s for 20 s and the order history asked; a history that could not be read does not hold it back |
+| the resolver's sweep: its send got no answer, its lookups say 404 | 404s for 20 s and the order history asked (a history that could not be read does not hold it back), then two whole views in a row that show the lots held and free (LO-21) |
 | `_part_stops`, and the remainder of a partial exit | only for lots without a stop: a fresh view, or the confirmed cancel and a fresh position, that shows them free |
 
 But for the first, the first stop may in truth still rest, have filled unseen, or still arrive. A broker that refuses a sell
@@ -124,6 +124,12 @@ out. If the first arrives after the second has filled (tried at 124, 130, 160 an
 not held sells one contract too many; one that refuses it never does. Which of the two the paper broker is once the
 position is gone has not been seen. And while the stop's own lookups and the order list are both dead, exits and kill 3
 wait for as long as that lasts: the stop rests on, and `EXIT_STOP_UNCONFIRMED` is paged.
+
+A stop settled as never arrived by 404s may rest all the same (LO-21). While the position says its lots are taken, no second
+one goes out and nothing counts as a failed protection; it is asked again with every view, and `NO_STOP_ORDER_UNKNOWN` is
+paged after 20 s of that. The price: a position that goes on calling the lots of a stop that really never arrived taken
+keeps them without one that much longer. Measured from the send, a poll every 2 s: 32 s with a lag of up to 20 s (as
+before), 44, 64 and 124 s with one of 40, 60 and 120 s (before: 32 s each).
 
 A fill the broker tells without its price (LO-19) is a fill: an option's stop rests at once, for its level comes from the
 intent. The price is asked for in two polls, then every 30 s, by the order's id and in the order list, until it is known, also

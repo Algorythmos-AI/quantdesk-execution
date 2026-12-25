@@ -153,3 +153,63 @@ def test_lo18_the_extra_stop_is_cancelled_in_the_first_poll_that_reads_the_truth
 def test_lo18_a_stop_whose_send_got_no_answer_has_no_second_one_while_the_order_history_is_dead(tmp_path: Path) -> None:
     r, t, w = _run(tmp_path, "late beside", lax=True, old=False, after=0.0, history=False)
     assert w.tries == [] and r.b.working(OCC) == [] and t.held == 1 and "ORDER_OUTCOME_UNKNOWN" in r.pages
+
+
+def _said_404(tmp_path: Path, lax: bool, arrives: bool, lag: float) -> tuple[Rig, Trade, Watched, list[bool], str]:
+    """A stop's send gets no answer. Its lookups say 404 and no list shows it, for as long as the last-but-one value is
+    set. `arrives`: it rests all the same. The positions say the lot is taken: truly, or for `lag` seconds too long."""
+    r, t = _bought(tmp_path)
+    w, first, on, plain = _broker(r, lax), list[Any](), [True], r.b.positions
+    place, late = r.b.place, [r.clock()]
+
+    def positions() -> Any:
+        lagging = first and (r.clock() - late[0]).total_seconds() < lag
+        return [replace(p, qty_available=0) if lagging else p for p in plain()]
+
+    r.b.positions = positions  # type: ignore[method-assign]
+    net = RealReads(r)
+
+    def change(kind: str, key: str, body: Any) -> Any:
+        if not on[0] or not arrives or not first:
+            return body
+        if kind in ("id", "cid"):
+            return None if body is not None and body["id"] == first[0] else body
+        return [x for x in body if x["id"] != first[0]]
+
+    net.change = change
+
+    def send(req: OrderRequest) -> Any:
+        if is_stop(req) and not first:
+            first.append(place(req).id if arrives else "")
+            late[0] = r.clock()
+            raise TransportError("ReadTimeout")
+        return place(req)
+
+    r.b.place = send  # type: ignore[method-assign]
+    r.b.fill(t.entry_cid, "2.00")
+    polls(r, 4, every=2.0)
+    assert first
+    return r, t, w, on, first[0]
+
+
+@pytest.mark.parametrize("lax", [False, True], ids=["strict", "lax"])
+def test_lo21_no_second_stop_while_the_position_says_the_lot_is_taken(tmp_path: Path, lax: bool) -> None:
+    """Three 404s settle the first stop as never arrived, and it rests. The position is asked before the next one."""
+    r, t, w, on, own = _said_404(tmp_path, lax, arrives=True, lag=0.0)
+    polls(r, 120, every=2.0)
+    assert w.tries == [] and len(r.b.working(OCC)) == 1 and t.rerests == 0 and not t.protect_given_up
+    assert "NO_STOP_ORDER_UNKNOWN" in r.pages and "PROTECT_FAILED_CLOSING" not in r.pages
+    on[0] = False
+    polls(r, 40, every=2.0)
+    assert t.stop_broker_id == own and len(r.b.working(OCC)) == 1
+    _price_goes_through(r)
+    assert _sold(r) == 1 and r.b.held_qty(OCC) == 0
+
+
+@pytest.mark.parametrize(("lag", "most"), [(0.0, 34.0), (60.0, 68.0)])
+def test_lo21_a_stop_that_never_arrived_is_back_as_soon_as_the_position_shows_its_lot_free(
+    tmp_path: Path, lag: float, most: float
+) -> None:
+    r, t, w, _, _ = _said_404(tmp_path, lax=False, arrives=False, lag=lag)
+    took = 4 + polls(r, 200, every=2.0, until=lambda: bool(r.b.working(OCC)))
+    assert took <= most and w.tries == [] and not t.protect_given_up
