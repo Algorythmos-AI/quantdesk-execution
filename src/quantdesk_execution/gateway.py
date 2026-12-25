@@ -77,6 +77,7 @@ from quantdesk_execution.reconcile.poll import BLOCKING, reconcile
 from quantdesk_execution.risk import guard
 from quantdesk_execution.risk.latches import Latches, durable_write
 from quantdesk_execution.risk.limits import Limits
+from quantdesk_execution.risk.standing import StandingStops
 from quantdesk_execution.types import Account, AssetClass, BrokerClock, BrokerOrder, OrderRequest, Position, StopLoss
 
 STALE_VIEW_S = 10.0
@@ -133,10 +134,10 @@ DNE_RETRY_WINDOW_S: Final = sum(DNE_RETRY_S)
 # only after CLEAR_POLLS polls in a row without them, and one that comes back within REPAGE_QUIET_S of its resolve is
 # paged again only once it has lasted its REPAGE_AFTER_S (a lost lease sooner: what reduces a position runs on the
 # lease last granted for under two minutes).
-DAMPED: Final = frozenset({"LEASE_LOST", "BROKER_RATE_LIMITED"})
+DAMPED: Final = frozenset({"LEASE_LOST", "BROKER_RATE_LIMITED", "STANDING_CHECK_FAILED"})
 CLEAR_POLLS: Final = 3
 REPAGE_QUIET_S: Final = 1800.0
-REPAGE_AFTER_S: Final = {"LEASE_LOST": 30.0, "BROKER_RATE_LIMITED": 60.0}
+REPAGE_AFTER_S: Final = {"LEASE_LOST": 30.0, "BROKER_RATE_LIMITED": 60.0, "STANDING_CHECK_FAILED": 60.0}
 POSITION_FINDINGS = frozenset({"UNKNOWN_POSITION", "POSITION_SHORTFALL", "SHORT_POSITION"})
 # R1: the fifth reconciled view with a position finding, on any symbol, confirms the findings of that view. A finding
 # that moves between symbols, or comes and goes, is never "the same symbol at two views in a row", and is not left
@@ -384,6 +385,7 @@ class Gateway:
         self.lim: Limits = limits or Limits()
         self.hb = heartbeats or Heartbeats(self.lim.heartbeat_max_s)
         self.kill = KillController(kill_root, oms, page, self.hb, engines)
+        self.standing = StandingStops(self)  # risk/standing.py: the standing stops, checked each poll
         self.skew = skew or SkewMonitor()
         self.contracts_ok = contracts_ok or _contracts_ok
         self.lock = threading.RLock()
@@ -1003,10 +1005,11 @@ class Gateway:
             own.append("ACCOUNT_UNVERIFIED")
         if not self._calendar_fresh():
             own.append("CALENDAR_STALE")
+        latched = ["LATCHED"] if self.standing.holds() else []  # its file was removed: this poll puts it back
         common = self.common_arm_codes(account, calendar_covered=self._calendar_ok())
         late = [c for c in common if c in ARM_CODES_LAST]  # the order the refusals were always listed in
         codes = arming_violations(rec, self.now(), account.account_number, self.env, self.policy)
-        return list(dict.fromkeys([*codes, *(c for c in common if c not in late), *own, *late]))
+        return list(dict.fromkeys([*codes, *(c for c in common if c not in late), *own, *late, *latched]))
 
     def _size_floor(self, rec: ArmingRecord) -> None:
         """P-BUD: the protective calls routine lookups never take are sized from the positions this arming allows
@@ -1052,6 +1055,8 @@ class Gateway:
                 # a poll reads the arming before it reconciles: until the first reconcile since the start has
                 # run, a restore with nothing else against it waits unpaged. Still refused after it, it is paged.
                 waits = codes == ["RECONCILE_UNCLEAN"] and not self._reconciled
+                # and so does one that waits for the first heartbeat of an engine with a trade open
+                waits |= self.standing.starting([c for c in codes if c != "RECONCILE_UNCLEAN" or self._reconciled])
                 if (codes != self.arm_refused or self._arm_unpaged) and not waits:
                     self.page("ARM_REFUSED")
                 self.arm_refused, self._arm_unpaged = codes, waits
@@ -1068,9 +1073,10 @@ class Gateway:
             return
         codes = self.pre_arm_codes(rec, account)
         if codes:
-            if codes != self.arm_refused:
+            quiet = self.standing.starting(codes)  # unpaged for now, and paged if it is still refused after
+            if (codes != self.arm_refused or self._arm_unpaged) and not quiet:
                 self.page("ARM_REFUSED")
-            self.arm_refused = codes
+            self.arm_refused, self._arm_unpaged = codes, quiet
             return
         try:
             self.j.append(dict(doc))
@@ -1537,6 +1543,8 @@ class Gateway:
             self._watch_conditions()
             # the protective paths run on this poll's view, or on the last one when it is under 30 s old (a 429 or a
             # timeout never skips a stop, a kill or the session-end flatten, E3); reconcile and latches need a fresh one
+            if self._snapshot_usable() or account is not None:
+                self.standing.ahead()  # a stop being cancelled, or left for want of time, before the poll's time goes
             if account is not None or self._snapshot_usable():
                 for t in list(self.oms.active()):
                     try:
@@ -1566,6 +1574,11 @@ class Gateway:
                 # still not renewed, with no arming and nothing open: it did not clear, it stopped mattering
                 self._end_episode("LEASE_LOST", lapsed=True)
             self._dne_rules()  # F3: its own read, so a stale view never skips the do-not-exercise sweep
+            if account is not None or self._snapshot_usable():
+                # after every rule above that closes a position by itself, and before `_latches` disarms on what trips
+                self.standing.poll(fresh=account is not None)
+            else:
+                self.standing.unjudged()
             if lease_ok:  # W1: after the protective work (a failed append disarms, as any journal failure does)
                 self._journal_lease()
             if late_fetch:
@@ -1907,9 +1920,8 @@ class Gateway:
                 continue
             n = self._unprotected.get(t.trade_id, 0) + 1
             self._unprotected[t.trade_id] = n
-            if n >= self.lim.unprotected_polls_latch and "unprotected" not in self.latches.active(self.ny_date()):
-                self.latches.trip("unprotected", self.ny_date().isoformat(), "UNPROTECTED", self.now())
-                self._page_once("LATCH_UNPROTECTED")
+            if n >= self.lim.unprotected_polls_latch:
+                self.standing.given_up(t)
         for k in set(self._unprotected) - seen:
             del self._unprotected[k]
 
@@ -2455,6 +2467,7 @@ class Gateway:
         off = sorted(self.entries_off)
         if not self._clock_fresh():
             off.append("BROKER_CLOCK_STALE")  # P-CAL 12: no entry on a broker clock that is not being read
+        off += self.standing.entry_codes()
         if off:  # pauses that end by themselves: their own codes, never DISARMED_* (re-review C E8)
             return Result("refused", list(dict.fromkeys([*off, *d.codes])))
         if not d.ok or d.size is None:
@@ -2639,6 +2652,7 @@ class Gateway:
         t = self._exit_trade(intent["intent_id"]) or self.oms.find(intent["engine"], symbol)
         if t is None:
             return Result("refused", ["NO_TRADE"])
+        self.standing.asked(intent, t)  # before the tie: what it marks on the trade is saved with the tie
         if intent["kind"] in CLOSING_KINDS and intent["intent_id"] not in t.exit_intents:
             t.exit_intents.append(intent["intent_id"])
             try:

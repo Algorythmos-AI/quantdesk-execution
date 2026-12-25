@@ -70,6 +70,9 @@ class Trade:
     stop_move_paged: bool = False  # that wait was paged (STOP_MOVE_WAITING): once a wait
     # protect intents answered STOP_MOVE_DEFERRED -> how it ended: "" (still waiting), MOVED or STOP_MOVE_REFUSED
     stop_moves: dict[str, str] = field(default_factory=dict)
+    # when an engine first asked to close the whole trade (an exit for every lot held, or a flatten), on the
+    # gateway's clock; never moved by a later ask (risk/standing.py, the exit_not_flat stop)
+    exit_asked_at: str = ""
     exit_reason: str = ""
     flatten_deferred_since: str = ""  # E6: a flatten first deferred at this time (no quote, or a halt)
     # F1: the start of the current unknown halt state (no quote, no bid, or `unknown`); cleared by a confirmed halt or
@@ -80,6 +83,12 @@ class Trade:
     flatten_attempts: int = 0  # one collared sell per poll; the collar widens with each (review B f)
     exit_sent_at: str = ""  # the working sell's send time: it is cancelled after sell_timeout_s
     sell_refusals: int = 0
+    # those of them the broker itself made, not this gateway's call budget (risk/standing.py, the sell_refused stop)
+    broker_sell_refusals: int = 0
+    sell_judged: str = ""  # the last sell of `exit_cids` whose end was counted there (once each, `OMS._judge_sells`)
+    # each standing latch this trade is a reason for (risk/standing.py): False once the fault is found, True once the
+    # latch stood for it. Kept here, so a restart neither loses one nor counts again one the owner has cleared
+    latched: dict[str, bool] = field(default_factory=dict)
     # refused 3 times: paged once, no more exits; a flatten still tries a collared sell every BLOCKED_SELL_EVERY, and a
     # sell the broker takes ends the block (review B b)
     sell_blocked: bool = False

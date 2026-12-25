@@ -8763,8 +8763,8 @@ BREAKS += [
         "gateway.py",
         "a lost lease is not one of the damped conditions",
         (
-            'DAMPED: Final = frozenset({"LEASE_LOST", "BROKER_RATE_LIMITED"})',
-            'DAMPED: Final = frozenset({"BROKER_RATE_LIMITED"})',
+            'DAMPED: Final = frozenset({"LEASE_LOST", "BROKER_RATE_LIMITED", "STANDING',
+            'DAMPED: Final = frozenset({"BROKER_RATE_LIMITED", "STANDING',
         ),
     ),
     b(
@@ -8773,8 +8773,8 @@ BREAKS += [
         "gateway.py",
         "rate-limited stops are not one of the damped conditions",
         (
-            'DAMPED: Final = frozenset({"LEASE_LOST", "BROKER_RATE_LIMITED"})',
-            'DAMPED: Final = frozenset({"LEASE_LOST"})',
+            'DAMPED: Final = frozenset({"LEASE_LOST", "BROKER_RATE_LIMITED", "STANDING',
+            'DAMPED: Final = frozenset({"LEASE_LOST", "STANDING',
         ),
     ),
     b(
@@ -8933,8 +8933,8 @@ BREAKS += [
         "gateway.py",
         "rate-limited stops that are back are held for thirty seconds only",
         (
-            '"BROKER_RATE_LIMITED": 60.0}',
-            '"BROKER_RATE_LIMITED": 30.0}',
+            '"BROKER_RATE_LIMITED": 60.0,',
+            '"BROKER_RATE_LIMITED": 30.0,',
         ),
     ),
     b(
@@ -14573,6 +14573,1457 @@ BREAKS += [
             "        if raw is None or not any(t.held > 0 for t in self.oms.active()):\n",
             "        if raw is None or not any(p.qty != 0 for p in self.positions.values()):\n",
         ),
+    ),
+]
+
+
+# The standing stops (risk/standing.py; F6 engine_silent, exit_not_flat, sell_refused, held_past_close, blind_exits)
+# and the first-fill closers (F7; protect/first_stop.py). An edit to gateway.py's or the manager's own lines is used
+# only where the guard is theirs. Two guards of unit/test_blind_exits.py have no entry, because no one edit turns them
+# red: an intent posted twice is stopped twice over (the gateway answers `duplicate`, and the tie to its trade is
+# already there), and an exit with no trade never reaches the count (`NO_TRADE` is answered before it).
+SE = "unit/test_silent_engine.py"
+ENF = "unit/test_exit_not_flat.py"
+SRD = "unit/test_sell_refusals_disarm.py"
+HPC = "unit/test_held_past_close.py"
+BLX = "unit/test_blind_exits.py"
+CP = "unit/test_closers_proven.py"
+STK = "unit/test_standing_stops_kept.py"
+ST = "risk/standing.py"
+_NOT_PAGED = ('        gw._page_once(f"LATCH_{kind.upper()}")\n', "")
+_NOT_CLOSED = (
+    '            gw.oms.flatten_isolated(t, "ENGINE_SILENT", gw.positions, gw.open_orders)\n',
+    "            pass\n",
+)
+_FROM_THE_START = ("mono - self._started if age is None else age", "mono - self._started")
+_ANY_ENGINE = ("for t in gw.oms.active(e) if t.held > 0]", "for t in gw.oms.active() if t.held > 0]")
+_WALL_CLOCK = (
+    ("        self._started = gw.hb.monotonic()", "        self._started = gw.now().timestamp()"),
+    ("self._session_since = gw.hb.monotonic()\n", "self._session_since = gw.now().timestamp()\n"),
+    ("mono, age = gw.hb.monotonic(), gw.hb.age_s(engine)\n", "mono, age = gw.now().timestamp(), None\n"),
+)
+_NINE_MINUTES = ("engine_silent_s: float = 600.0", "engine_silent_s: float = 540.0")
+_RULE_SELLS = (
+    "            self._all_found([t for t in self.gw.oms.active() if t.held > 0 and self._not_flat(t)], EXIT_NOT_FLAT)\n",
+    "            self._all_found([t for t in self.gw.oms.active() if t.held > 0 and self._not_flat(t)], EXIT_NOT_FLAT)\n"
+    "            for t in self.gw.oms.active():\n"
+    "                if t.held > 0 and self._not_flat(t):\n"
+    '                    self.gw.oms.flatten_isolated(t, "EXIT_NOT_FLAT", self.gw.positions, self.gw.open_orders)\n',
+)
+_ATTEMPTS = ("if x is not t and x.engine == t.engine\n", "if x.engine == t.engine\n")
+_NO_BLIND_TRIP = ("            self._found(t, BLIND_EXITS)\n", "            pass\n")
+
+BREAKS += [
+    # ---- F6: engine_silent -----------------------------------------------------------------------------------
+    b(
+        "F6",
+        f"{SE}::test_f6_an_engine_silent_for_ten_minutes_with_its_trade_open_has_that_trade_flattened",
+        ST,
+        "a silent engine's trades are not closed",
+        _NOT_CLOSED,
+    ),
+    b(
+        "F6",
+        f"{SE}::test_f6_the_silent_close_is_one_collared_limit_sell_at_a_time_never_a_market_order",
+        ST,
+        "a silent engine's trades are not closed",
+        _NOT_CLOSED,
+    ),
+    b(
+        "F6",
+        f"{SE}::test_f6_a_silent_engine_with_a_trade_open_trips_the_standing_latch_and_is_disarmed_for_it",
+        ST,
+        "silence closes the trades and trips no latch",
+        ("            self._all_found(held, ENGINE_SILENT)\n", "            pass\n"),
+    ),
+    b(
+        "F6",
+        f"{SE}::test_f6_a_silent_engine_with_a_trade_open_is_paged_once_at_the_priority_that_wakes",
+        ST,
+        "a standing stop that trips is not paged",
+        _NOT_PAGED,
+    ),
+    b(
+        "F6",
+        f"{SE}::test_f6_after_a_restart_the_ten_minutes_run_from_the_gateways_own_start",
+        ST,
+        "an engine that has not beaten since the start is never silent",
+        ("mono - self._started if age is None else age", "0.0 if age is None else age"),
+    ),
+    b(
+        "F6",
+        f"{SE}::test_f6_after_a_restart_the_ten_minutes_run_from_the_gateways_own_start",
+        ST,
+        "the arming is restored though the engine with a trade has not been heard",
+        ("        return any(gw.hb.age_s(e) is None and any(", "        return any(False and any("),
+    ),
+    b(
+        "F6",
+        f"{SE}::test_f6_a_heartbeat_after_a_restart_is_what_the_ten_minutes_run_from",
+        ST,
+        "silence is timed from the gateway's start, whatever the engine sent since",
+        _FROM_THE_START,
+    ),
+    b(
+        "F6",
+        f"{SE}::test_guard_f6_nine_minutes_of_silence_does_nothing_more_than_today",
+        "risk/limits.py",
+        "nine minutes of silence are enough",
+        _NINE_MINUTES,
+    ),
+    b(
+        "F6",
+        f"{SE}::test_guard_f6_a_silent_engine_with_no_trade_open_is_not_flattened_or_disarmed",
+        ST,
+        "a silent engine with nothing held trips the latch",
+        (
+            "        fault: Exception | None = None\n        held = [",
+            "        fault: Exception | None = None\n        if any(self._silent(e) for e in gw.engines):\n"
+            "            self._trip(ENGINE_SILENT)\n        held = [",
+        ),
+    ),
+    b(
+        "F6",
+        f"{SE}::test_guard_f6_another_engines_trades_are_untouched",
+        ST,
+        "one engine's silence closes every engine's trades",
+        _ANY_ENGINE,
+    ),
+    b(
+        "F6",
+        f"{SE}::test_guard_f6_a_delivery_which_is_no_engines_trade_is_never_sold_for_silence",
+        ST,
+        "the gateway's own trades are judged like an engine's, and it sends no heartbeat",
+        (
+            "        held = [t for e in gw.engines if",
+            '        held = [t for e in [*gw.engines, "execution"] if',
+        ),
+    ),
+    b(
+        "F6",
+        f"{SE}::test_guard_f6_outside_the_session_nothing_is_sent",
+        ST,
+        "silence counts outside the session",
+        (
+            "        if not gw._in_session():\n            self._session_since = None\n            return\n        if self._session_since is None:",
+            "        if self._session_since is None:",
+        ),
+        (
+            "        if self._session_since is None or not gw._in_session():\n",
+            "        if self._session_since is None:\n",
+        ),
+    ),
+    b(
+        "F6",
+        f"{SE}::test_guard_f6_a_heartbeat_that_returns_before_ten_minutes_cancels_the_count",
+        ST,
+        "silence is timed from the gateway's start, whatever the engine sent since",
+        _FROM_THE_START,
+    ),
+    b(
+        "F6",
+        f"{SE}::test_guard_f6_a_wall_clock_that_jumps_an_hour_is_not_an_hour_of_silence",
+        ST,
+        "silence is timed on the gateway's wall clock",
+        *_WALL_CLOCK,
+    ),
+    b(
+        "F6",
+        f"{SE}::test_guard_f6_a_wall_clock_jump_right_after_a_restart_is_not_silence_since_the_start",
+        ST,
+        "silence since the start is timed on the gateway's wall clock",
+        ("        self._started = gw.hb.monotonic()", "        self._started = gw.now().timestamp()"),
+        (
+            "silent = min(mono - self._started if age is None else age, mono - self._session_since)",
+            "silent = gw.now().timestamp() - self._started if age is None else age",
+        ),
+    ),
+    b(
+        "F6",
+        f"{SE}::test_guard_f6_after_a_restart_nine_minutes_from_the_start_do_nothing",
+        "risk/limits.py",
+        "eight minutes of silence are enough",
+        ("engine_silent_s: float = 600.0", "engine_silent_s: float = 480.0"),
+    ),
+    # ---- exit_not_flat ---------------------------------------------------------------------------------------
+    b(
+        "ENF",
+        f"{ENF}::test_an_exit_first_asked_five_minutes_ago_with_its_trade_not_flat_trips_the_standing_latch",
+        ST,
+        "an exit not flat after five minutes trips nothing",
+        (
+            "            self._all_found([t for t in self.gw.oms.active() if t.held > 0 and self._not_flat(t)], EXIT_NOT_FLAT)\n",
+            "            pass\n",
+        ),
+    ),
+    b(
+        "ENF",
+        f"{ENF}::test_an_exit_not_flat_after_five_minutes_is_paged_once_at_the_priority_that_wakes",
+        ST,
+        "a standing stop that trips is not paged",
+        _NOT_PAGED,
+    ),
+    b(
+        "ENF",
+        f"{ENF}::test_the_five_minutes_run_from_the_first_ask_not_from_the_latest",
+        ST,
+        "a later ask starts the five minutes again",
+        ('        if not t.exit_asked_at and (kind == "flatten"', '        if (kind == "flatten"'),
+    ),
+    b(
+        "ENF",
+        f"{ENF}::test_a_flatten_first_asked_five_minutes_ago_with_its_trade_not_flat_trips_the_standing_latch_too",
+        ST,
+        "a flatten starts no five minutes",
+        ('(kind == "flatten" or int(', '(kind != "flatten" and int('),
+    ),
+    b(
+        "ENF",
+        f"{ENF}::test_the_rule_sends_nothing_new_and_leaves_the_trade_under_its_stop",
+        ST,
+        "the rule closes the trade itself",
+        _RULE_SELLS,
+    ),
+    b(
+        "ENF",
+        f"{ENF}::test_guard_a_trade_flat_at_four_minutes_fifty_nine_disarms_nothing",
+        "risk/limits.py",
+        "four minutes are enough",
+        ("exit_not_flat_s: float = 300.0", "exit_not_flat_s: float = 240.0"),
+    ),
+    b(
+        "ENF",
+        f"{ENF}::test_guard_a_trade_closed_by_its_stop_inside_five_minutes_disarms_nothing",
+        ST,
+        "a trade already flat is judged",
+        (
+            "for t in self.gw.oms.active() if t.held > 0 and self._not_flat(t)]",
+            "for t in self.gw.oms.trades.values() if self._not_flat(t)]",
+        ),
+    ),
+    b(
+        "ENF",
+        f"{ENF}::test_guard_a_trade_with_no_exit_asked_is_never_disarmed_for_staying_open",
+        ST,
+        "a trade with no exit asked is judged from its opening",
+        (
+            "        return bool(t.exit_asked_at) and ",
+            "        return not t.exit_asked_at or ",
+        ),
+    ),
+    b(
+        "ENF",
+        f"{ENF}::test_guard_five_minutes_after_an_unfilled_exit_the_gateway_has_sent_nothing_and_the_stop_rests",
+        ST,
+        "the rule closes the trade itself",
+        _RULE_SELLS,
+    ),
+    # ---- sell_refused ----------------------------------------------------------------------------------------
+    b(
+        "SRD",
+        f"{SRD}::test_three_broker_refusals_of_a_sell_trip_the_standing_latch_and_disarm",
+        ST,
+        "a blocked trade trips nothing",
+        (
+            "        gw = self.gw\n        day = gw.ny_date()\n        if kind in",
+            "        gw = self.gw\n        if kind == SELL_REFUSED:\n            return\n        day = gw.ny_date()\n        if kind in",
+        ),
+    ),
+    b(
+        "SRD",
+        f"{SRD}::test_three_refusals_of_the_gateways_own_flatten_sells_trip_it_too",
+        ST,
+        "the sell refusals are not checked at a poll",
+        ("        self._checked(SELL_REFUSED, self._sells_refused)\n", ""),
+        ("for kind in [k for k, stood in t.latched.items() if not stood]:", "for kind in list[str]():"),
+    ),
+    b(
+        "SRD",
+        f"{SRD}::test_guard_the_third_refusal_blocks_the_trade_and_pages_once_at_the_priority_that_wakes",
+        "oms/manager.py",
+        "the block comes at the fourth refusal",
+        ("MAX_SELL_REFUSALS = 3", "MAX_SELL_REFUSALS = 4"),
+    ),
+    b(
+        "SRD",
+        f"{SRD}::test_guard_after_every_refusal_the_stop_is_put_back",
+        "oms/manager.py",
+        "a refused sell leaves the trade with no stop",
+        (
+            '                self._tpage(t, "SELL_REFUSED_REPEATEDLY")\n            t.state = "open"\n'
+            "            self.protect(t, positions, open_orders)\n",
+            '                self._tpage(t, "SELL_REFUSED_REPEATEDLY")\n            t.state = "open"\n',
+        ),
+    ),
+    b(
+        "SRD",
+        f"{SRD}::test_guard_a_blocked_trade_sends_no_ordinary_exit",
+        "oms/manager.py",
+        "a blocked trade's exit is sent as a flatten's is",
+        (
+            '                kind != "flatten"\n                or not self.in_session()',
+            "                not self.in_session()",
+        ),
+    ),
+    b(
+        "SRD",
+        f"{SRD}::test_guard_a_blocked_trades_flatten_tries_one_collared_limit_each_30_s_in_session_never_a_market_order",
+        "oms/manager.py",
+        "a blocked trade's flatten tries every 10 s",
+        ("BLOCKED_SELL_EVERY = dt.timedelta(seconds=30)", "BLOCKED_SELL_EVERY = dt.timedelta(seconds=10)"),
+    ),
+    b(
+        "SRD",
+        f"{SRD}::test_guard_a_blocked_trades_flatten_sends_nothing_after_the_close",
+        "oms/manager.py",
+        "a blocked trade's flatten sells outside the session",
+        (
+            '                kind != "flatten"\n                or not self.in_session()',
+            '                kind != "flatten"',
+        ),
+    ),
+    # ---- held_past_close -------------------------------------------------------------------------------------
+    b(
+        "HPC",
+        f"{HPC}::test_a_position_held_past_the_session_close_trips_the_standing_latch_and_disarms",
+        ST,
+        "a position held past the close trips nothing",
+        ("        self._all_found(held, HELD_PAST_CLOSE)\n", "        pass\n"),
+    ),
+    b(
+        "HPC",
+        f"{HPC}::test_a_position_held_past_the_close_trips_the_latch_also_when_nothing_was_armed",
+        ST,
+        "only an armed gateway is judged",
+        (
+            "        self._all_found(held, HELD_PAST_CLOSE)\n",
+            "        if self.gw.arming is not None:\n            self._all_found(held, HELD_PAST_CLOSE)\n",
+        ),
+    ),
+    b(
+        "HPC",
+        f"{HPC}::test_a_position_found_held_the_morning_after_a_close_nobody_watched_trips_the_latch_too",
+        ST,
+        "a trade of an earlier day is judged only by today's close",
+        (
+            "return t.date < self.gw.ny_date().isoformat() or (close is not None and self.gw.now() >= close)",
+            "return close is not None and self.gw.now() >= close",
+        ),
+    ),
+    b(
+        "HPC",
+        f"{HPC}::test_guard_flat_at_the_close_disarms_nothing",
+        ST,
+        "a trade flat by the close is judged",
+        (
+            "held = [t for t in self.gw.oms.active() if t.held > 0 and self._past_close(t) and at_the_broker(t)]",
+            "held = [t for t in self.gw.oms.trades.values() if self._past_close(t) and at_the_broker(t)]",
+        ),
+        (
+            "            return pos is not None and pos.qty > 0\n",
+            "            return True\n",
+        ),
+    ),
+    b(
+        "HPC",
+        f"{HPC}::test_guard_a_trade_closed_in_the_last_seconds_before_the_close_disarms_nothing",
+        ST,
+        "the last minute before the close counts as past it",
+        (
+            "self.gw.now() >= close)\n",
+            "self.gw.now() >= close - dt.timedelta(minutes=1))\n",
+        ),
+    ),
+    b(
+        "HPC",
+        f"{HPC}::test_guard_no_trade_at_the_close_disarms_nothing",
+        ST,
+        "the close itself trips the latch, with nothing held",
+        (
+            "        self._all_found(held, HELD_PAST_CLOSE)\n",
+            "        self._all_found(held, HELD_PAST_CLOSE)\n"
+            "        if (close := self.gw._close_at()) is not None and self.gw.now() >= close:\n"
+            "            self._trip(HELD_PAST_CLOSE)\n",
+        ),
+    ),
+    # ---- blind_exits -----------------------------------------------------------------------------------------
+    b(
+        "BLX",
+        f"{BLX}::test_the_first_blind_exit_of_a_second_trade_that_day_trips_the_standing_latch_and_disarms",
+        ST,
+        "a second trade's blind exit trips nothing",
+        _NO_BLIND_TRIP,
+    ),
+    b(
+        "BLX",
+        f"{BLX}::test_the_latch_is_paged_once_at_the_priority_that_wakes",
+        ST,
+        "a standing stop that trips is not paged",
+        _NOT_PAGED,
+    ),
+    b(
+        "BLX",
+        f"{BLX}::test_a_restart_between_the_first_trades_blind_exit_and_the_seconds_does_not_lose_the_count",
+        "gateway.py",
+        "a restart does not read the day's intents back from the journal",
+        ('                self.intents[r["intent_id"]] = body\n', "                pass\n"),
+    ),
+    b(
+        "BLX",
+        f"{BLX}::test_three_blind_attempts_on_one_trade_and_then_the_first_on_a_second_trade_trip_it",
+        ST,
+        "a second trade's blind exit trips nothing",
+        _NO_BLIND_TRIP,
+    ),
+    b(
+        "BLX",
+        f"{BLX}::test_a_later_attempt_is_a_blind_exit_of_its_trade_like_the_first",
+        ST,
+        "only the code EXIT_BLIND itself is a blind exit",
+        ('BLIND: Final = re.compile(r"EXIT_BLIND(_R\\d+)?")', 'BLIND: Final = re.compile(r"EXIT_BLIND")'),
+    ),
+    b(
+        "BLX",
+        f"{BLX}::test_guard_the_second_trades_blind_exit_itself_goes_out_as_any_other",
+        ST,
+        "a fault in the stop's own hook stops the engine's exit",
+        (
+            "            self._found(t, BLIND_EXITS)\n",
+            '            self._found(t, BLIND_EXITS)\n            raise KeyError("blind")\n',
+        ),
+        (
+            "        except Exception as e:  # noqa: BLE001 — no exit waits on a stop; told as a latch that could not be kept\n",
+            "        except OSError:\n",
+        ),
+    ),
+    b(
+        "BLX",
+        f"{BLX}::test_guard_one_blind_exit_does_nothing_more_than_today",
+        ST,
+        "one blind exit trips the latch",
+        (
+            " and any(\n"
+            "            self._blind(x, day) for x in self.gw.oms.trades.values() if x is not t and x.engine == t.engine\n"
+            "        ):\n",
+            ":\n",
+        ),
+    ),
+    b(
+        "BLX",
+        f"{BLX}::test_guard_three_blind_attempts_on_one_trade_do_nothing_more_than_one",
+        ST,
+        "attempts are counted, not trades",
+        _ATTEMPTS,
+    ),
+    b(
+        "BLX",
+        f"{BLX}::test_guard_blind_exits_of_two_trades_on_different_days_do_not_add_up",
+        ST,
+        "blind exits of earlier days are counted",
+        ("                if parse_intent_id(iid)[1] == day:", "                if parse_intent_id(iid)[1] <= day:"),
+    ),
+    b(
+        "BLX",
+        f"{BLX}::test_guard_another_engines_blind_exit_does_not_count",
+        ST,
+        "another engine's blind exit is counted",
+        ("if x is not t and x.engine == t.engine\n", "if x is not t\n"),
+    ),
+    b(
+        "BLX",
+        f"{BLX}::test_guard_exits_whose_reason_is_not_blind_are_not_counted",
+        ST,
+        "every exit counts as a blind one",
+        (
+            '        if BLIND.fullmatch(str(intent["reason_code"])) and any(',
+            "        if any(",
+        ),
+        (
+            '            if doc is None or not BLIND.fullmatch(str(doc.get("reason_code"))):',
+            "            if doc is None:",
+        ),
+    ),
+    # ---- F7: the first-fill closers ---------------------------------------------------------------------------
+    b(
+        "F7",
+        f"{CP}::test_guard_f7_after_more_than_three_failed_tries_to_rest_the_stop_the_gateway_closes_the_trade_itself",
+        "oms/manager.py",
+        "a stop lost again and again is rested again for ever",
+        (
+            '        if t.rerests > self.cfg.max_rerest:\n            t.protect_given_up = True\n            self.note(t, "PROTECT_GIVEN_UP")',
+            '        if False:\n            t.protect_given_up = True\n            self.note(t, "PROTECT_GIVEN_UP")',
+        ),
+    ),
+    b(
+        "F7",
+        f"{CP}::test_f7_a_trade_closed_because_its_stop_could_not_be_kept_resting_disarms",
+        ST,
+        "a trade given up trips no latch",
+        (
+            "        gw = self.gw\n        day = gw.ny_date()\n        if kind in",
+            "        gw = self.gw\n        if kind == UNPROTECTED:\n            return\n        day = gw.ny_date()\n        if kind in",
+        ),
+    ),
+    b(
+        "F7",
+        f"{CP}::test_guard_f7_a_stop_the_broker_refuses_again_and_again_is_closed_and_disarmed",
+        "oms/manager.py",
+        "a stop the broker keeps refusing is sent thirty times before the trade is closed",
+        ("    max_rerest: int = 3\n", "    max_rerest: int = 30\n"),
+    ),
+    b(
+        "F7",
+        f"{CP}::test_guard_f7_the_unprotected_latch_trips_at_the_second_fresh_poll_and_disarms",
+        "gateway.py",
+        "polls with no stop working never trip the latch",
+        (
+            "            if n >= self.lim.unprotected_polls_latch:\n",
+            "            if False:\n",
+        ),
+    ),
+    b(
+        "F7",
+        f"{CP}::test_guard_f7_a_poll_whose_view_of_the_broker_is_not_fresh_does_not_count_toward_the_latch",
+        "gateway.py",
+        "a poll whose view was not read counts as one more with no stop",
+        (
+            "            if fresh:\n                self._count_unprotected()\n",
+            "            self._count_unprotected()\n",
+        ),
+    ),
+    b(
+        "F7",
+        f"{CP}::test_f7_a_trade_given_up_at_a_poll_whose_view_is_not_fresh_latches_and_no_engine_gets_an_entry_before_the_disarm",
+        "oms/manager.py",
+        "a give-up trips no latch before its sell",
+        (
+            '        self._tpage(t, "PROTECT_FAILED_CLOSING")\n        self.unprotected(t)\n',
+            '        self._tpage(t, "PROTECT_FAILED_CLOSING")\n',
+        ),
+        (
+            "            self.unprotected(t)  # a flatten of it is under way: the latch all the same, before any entry\n",
+            "",
+        ),
+    ),
+    b(
+        "F7",
+        f"{CP}::test_f7_a_trade_given_up_at_a_poll_whose_view_is_not_fresh_latches_and_no_engine_gets_an_entry_before_the_disarm",
+        "gateway.py",
+        "between the latch and the disarm the latch refuses no entry",
+        ('                *self.latches.active(self.ny_date(), intent["engine"]),\n', ""),
+    ),
+    b(
+        "F7",
+        f"{CP}::test_guard_f7_a_stop_put_back_at_the_next_poll_never_trips_the_latch",
+        ST,
+        "a stop lost once and put back counts as given up",
+        (
+            "            if not (t.protect_given_up or _late(t)):\n",
+            "            if not (t.protect_given_up or t.rerests or _late(t)):\n",
+        ),
+    ),
+    b(
+        "F7",
+        f"{CP}::test_guard_f7_today_a_stop_sent_and_never_acknowledged_counts_as_working_inside_sixty_seconds",
+        "risk/limits.py",
+        "thirty seconds are enough",
+        ("first_stop_s: float = 60.0", "first_stop_s: float = 30.0"),
+    ),
+    b(
+        "F7",
+        f"{CP}::test_f7_a_stop_never_acknowledged_within_sixty_seconds_of_the_fill_is_closed_and_disarmed",
+        ST,
+        "a fill with no stop shown in time is left as it is",
+        ("            elif verdict is False:\n", "            elif False:\n"),
+    ),
+    b(
+        "F7",
+        f"{CP}::test_f7_a_stop_whose_outcome_stays_unknown_for_sixty_seconds_after_the_fill_is_closed_and_disarmed",
+        "protect/first_stop.py",
+        "a stop that was sent counts as shown, whatever became of it",
+        (
+            "        legs = (oms.s.ob.legs.get(c) for c in t.protect_cids)\n",
+            "        if t.protect_cids:\n            return True\n        legs = (oms.s.ob.legs.get(c) for c in t.protect_cids)\n",
+        ),
+    ),
+    b(
+        "F7",
+        f"{CP}::test_f7_the_sixty_seconds_run_from_the_brokers_fill_time_not_from_the_poll_that_saw_the_fill",
+        "protect/first_stop.py",
+        "any stop the broker shows is in time, however long after the fill it took it",
+        ("            if (o.submitted_at - filled).total_seconds() <= limit_s:", "            if True:"),
+    ),
+    b(
+        "F7",
+        f"{CP}::test_guard_f7_a_stop_the_broker_took_inside_sixty_seconds_is_in_time_however_late_a_poll_sees_it_resting",
+        "protect/first_stop.py",
+        "a stop is timed by the poll that first saw it",
+        (
+            "            if (o.submitted_at - filled).total_seconds() <= limit_s:",
+            "            if (now - filled).total_seconds() <= limit_s:",
+        ),
+    ),
+    b(
+        "F7",
+        f"{CP}::test_guard_f7_a_stock_whose_stop_leg_went_live_with_the_fill_is_in_time_however_late_the_first_poll",
+        "protect/first_stop.py",
+        "a stock's own stop leg is timed by the poll that first saw it",
+        ("    if not t.option and not t.h1_started_at:\n        return True\n", ""),
+        (
+            "            if (o.submitted_at - filled).total_seconds() <= limit_s:",
+            "            if (now - filled).total_seconds() <= limit_s:",
+        ),
+    ),
+    # ---- what the standing stops keep (unit/test_standing_stops_kept.py) ------------------------------------------
+    b(
+        "STK",
+        f"{STK}::test_the_five_minutes_of_an_exit_not_flat_run_on_across_a_restart",
+        "oms/trades.py",
+        "the first ask is not read back from the trade's file",
+        (
+            "    d = {k: v for k, v in d.items() if k in known}\n",
+            '    d = {k: v for k, v in d.items() if k in known and k != "exit_asked_at"}\n',
+        ),
+    ),
+    b(
+        "STK",
+        f"{STK}::test_an_exit_meant_to_leave_lots_starts_no_five_minutes_and_the_first_exit_of_the_whole_trade_does",
+        ST,
+        "an exit of some of the lots starts the five minutes",
+        ('int(intent["qty"]) >= (t.held or t.qty)', 'int(intent["qty"]) > 0'),
+    ),
+    b(
+        "STK",
+        f"{STK}::test_a_standing_stop_whose_latch_file_cannot_be_written_pages_and_disarms_as_an_unreadable_latch",
+        ST,
+        "a latch that cannot be written is paged and the gateway stays armed",
+        (
+            '            self.gw._disarm_for_latch(["latch:unreadable"])\n',
+            "            pass\n",
+        ),
+    ),
+    b(
+        "STK",
+        f"{STK}::test_a_fault_in_the_stops_own_hook_never_keeps_an_engines_exit_from_running",
+        ST,
+        "only a latch's own fault is kept from the exit",
+        (
+            "        except Exception as e:  # noqa: BLE001 — no exit waits on a stop; told as a latch that could not be kept\n",
+            "        except OSError:\n",
+        ),
+    ),
+    b(
+        "STK",
+        f"{STK}::test_a_trade_given_up_trips_the_unprotected_latch_once_not_again_after_the_owner_removed_it",
+        ST,
+        "a trade given up trips the latch again at every poll",
+        (
+            "if still or (t.date == today and not t.latched.get(UNPROTECTED)):\n",
+            "if True:\n",
+        ),
+    ),
+    b(
+        "STK",
+        f"{STK}::test_a_trade_given_up_and_closed_before_a_restart_does_not_trip_the_unprotected_latch_again",
+        ST,
+        "a start counts every trade given up before it again",
+        ("(t.date == today and not t.latched.get(UNPROTECTED))", "t.trade_id not in self._tried"),
+    ),
+]
+
+# S-1 to S-4 (the safety review of the standing stops): their faults, a file removed while its condition holds, and what
+# they judge
+SF = "unit/test_standing_stops_faults.py"
+SR = "unit/test_standing_stops_removed.py"
+SJ = "unit/test_standing_stops_judged.py"
+CT = "unit/test_standing_stops_closer_time.py"
+LF = "unit/test_standing_stops_latch_first.py"
+ED = "unit/test_standing_stops_edges.py"
+RS = "unit/test_standing_stops_restart.py"
+_LATCH_FAULTS_ONLY = (
+    "        except Exception as e:  # noqa: BLE001 — see the module's text: told, and never in the way of the poll\n",
+    "        except (OSError, ValueError, TypeError) as e:\n",
+)
+_BEFORE_THE_RULES = (
+    (
+        "                self.standing.poll(fresh=account is not None)\n",
+        "                pass\n",
+    ),
+    (
+        "                self._session_rules()\n",
+        "                self.standing.poll(fresh=account is not None)\n                self._session_rules()\n",
+    ),
+)
+_REMOVED = (
+    f"{SR}::test_s2_a_file_removed_while_its_condition_holds_is_back_at_the_next_poll_and_no_arming_is_taken_first"
+)
+_BLIND_AGAIN = f"{SR}::test_s2_after_a_removal_the_next_blind_exit_of_the_day_trips_the_latch_at_once"
+_BETWEEN = f"{SJ}::test_s4_a_sell_the_budget_turned_away_between_the_brokers_refusals_neither_counts_nor_ends_the_count"
+
+BREAKS += [
+    # ---- S-1 -------------------------------------------------------------------------------------------------
+    b(
+        "S-1",
+        f"{SF}::test_s1_a_fault_in_one_check_never_keeps_the_days_flatten_from_going_out",
+        ST,
+        "only a latch's own fault is kept from the poll",
+        _LATCH_FAULTS_ONLY,
+    ),
+    b(
+        "S-1",
+        f"{SF}::test_guard_s1_a_fault_in_the_closer_never_keeps_the_days_flatten_from_going_out",
+        ST,
+        "a fault of the closer is let through, and only a latch's own fault is kept from the poll",
+        _LATCH_FAULTS_ONLY,
+        ('            code = getattr(e, "code", None)\n', "            raise\n"),
+    ),
+    b(
+        "S-1",
+        f"{SF}::test_s1_after_a_restart_a_refused_read_of_the_entry_order_never_keeps_the_flatten_from_going_out",
+        ST,
+        "only a latch's own fault is kept from the poll",
+        _LATCH_FAULTS_ONLY,
+    ),
+    b(
+        "S-1",
+        f"{SF}::test_s1_a_fault_in_a_check_never_keeps_the_do_not_exercise_sweep_from_going_out",
+        ST,
+        "only a latch's own fault is kept from the poll",
+        _LATCH_FAULTS_ONLY,
+    ),
+    b(
+        "S-1",
+        f"{SF}::test_s1_the_standing_stops_are_checked_after_the_polls_own_rules_and_before_its_disarm",
+        "gateway.py",
+        "the standing stops are checked before the session-end flatten",
+        *_BEFORE_THE_RULES,
+    ),
+    b(
+        "S-1",
+        f"{SF}::test_s1_the_other_checks_run_at_the_poll_one_of_them_fails_at",
+        ST,
+        "only a latch's own fault is kept from the other checks",
+        _LATCH_FAULTS_ONLY,
+    ),
+    b(
+        "S-1",
+        f"{SF}::test_s1_one_trades_refused_read_never_keeps_another_late_trade_from_its_closer",
+        ST,
+        "one trade's fault ends the first-fill check for every trade",
+        (
+            "                if fault is None or isinstance(fault, BrokerError):  # one not the broker's says more: it is told\n"
+            "                    fault = e\n",
+            "                raise\n",
+        ),
+    ),
+    b(
+        "S-1",
+        f"{SF}::test_s1_a_check_that_keeps_failing_is_paged_and_logged_once_and_resolved_when_it_ends",
+        ST,
+        "a failing check is paged at every poll",
+        ("            self.gw._condition(FAILED)", "            self.gw.page(FAILED)"),
+    ),
+    b(
+        "S-1",
+        f"{SF}::test_s1_a_closer_that_keeps_failing_is_paged_and_logged_once_and_resolved_when_it_ends",
+        ST,
+        "a closer that fails is not told",
+        ('            self._still_failing(f"{CLOSER}:{t.trade_id}", e, paged=code is None)\n', ""),
+    ),
+    b(
+        "S-1",
+        f"{SF}::test_s1_a_refused_read_is_told_and_leaves_the_gateway_armed_and_a_fault_of_the_checks_own_disarms",
+        ST,
+        "a read the broker refused disarms",
+        ("        elif not isinstance(e, BrokerError) and gw.arming", "        elif gw.arming"),
+    ),
+    b(
+        "S-1",
+        f"{SF}::test_s1_a_refused_read_is_told_and_leaves_the_gateway_armed_and_a_fault_of_the_checks_own_disarms",
+        ST,
+        "a stop whose check is broken leaves the gateway armed",
+        ("        elif not isinstance(e, BrokerError) and gw.arming is not None:", "        elif False:"),
+    ),
+    # ---- S-2 -------------------------------------------------------------------------------------------------
+    b(
+        "S-2",
+        _REMOVED,
+        "gateway.py",
+        "an arming is refused for a latch's file only",
+        ('        latched = ["LATCHED"] if self.standing.holds() else []', "        latched: list[str] = []"),
+    ),
+    b(
+        "S-2",
+        f"{_REMOVED}[unprotected_late]",
+        ST,
+        "a trade still open trips unprotected once",
+        ("            still = t.active and t.held > 0", "            still = False"),
+    ),
+    b(
+        "S-2",
+        f"{_REMOVED}[unprotected_bare]",
+        ST,
+        "the count of polls with no stop working does not refuse an arming",
+        ("self._not_stood() or self._bare()\n", "self._not_stood()\n"),
+    ),
+    b(
+        "S-2",
+        _BLIND_AGAIN,
+        ST,
+        "only a trade's first blind exit trips the latch",
+        (
+            '        if BLIND.fullmatch(str(intent["reason_code"])) and any(',
+            '        if BLIND.fullmatch(str(intent["reason_code"])) and not self._blind(t, day) and any(',
+        ),
+    ),
+    b(
+        "S-2",
+        f"{SR}::test_s2_a_check_that_could_not_judge_does_not_say_the_condition_is_over",
+        ST,
+        "a check that failed ends the condition it had found",
+        ("            if held:\n                self._holding.add(name)\n", ""),
+    ),
+    b(
+        "S-2",
+        f"{SR}::test_guard_s2_after_a_removal_the_old_blind_exits_alone_do_not_trip_the_latch_again",
+        ST,
+        "blind exits count as a condition that holds",
+        ("            self._found(t, BLIND_EXITS)\n", "            self._all_found([t], BLIND_EXITS)\n"),
+    ),
+    b(
+        "S-2",
+        f"{SR}::test_guard_s2_once_the_condition_is_over_and_the_file_removed_the_next_arming_is_taken",
+        ST,
+        "a condition once found holds for good",
+        ("        self._holding.discard(name)\n", ""),
+    ),
+    b(
+        "S-2",
+        f"{SR}::test_guard_s2_a_file_removed_while_the_service_is_down_is_back_at_the_first_poll_and_no_arming_is_taken_first",
+        "gateway.py",
+        "the standing stops are not checked",
+        ("                self.standing.poll(fresh=account is not None)\n", "                pass\n"),
+    ),
+    # ---- S-3, S-4 --------------------------------------------------------------------------------------------
+    b(
+        "S-3",
+        f"{SJ}::test_s3_the_closer_goes_on_with_a_late_trade_left_exiting",
+        ST,
+        "the closer passes over a trade left exiting",
+        ('        left = t.state == "exiting" and gw.oms._working_sell(t) is None\n', "        left = False\n"),
+    ),
+    b(
+        "S-3",
+        f"{SJ}::test_guard_s3_while_a_late_trades_sell_works_the_closer_sends_no_other",
+        ST,
+        "the closer steps in while a sell of the trade works",
+        ('t.state == "exiting" and gw.oms._working_sell(t) is None\n', 't.state == "exiting"\n'),
+        ("if t.trade_id in self._gone_on or gw.oms._working_sell(t) is not None:", "if t.trade_id in self._gone_on:"),
+    ),
+    b(
+        "S-4",
+        f"{SJ}::test_s4_a_trade_the_poll_itself_closes_at_an_early_close_is_not_held_past_it",
+        "gateway.py",
+        "the standing stops are checked before the session-end flatten",
+        *_BEFORE_THE_RULES,
+    ),
+    b(
+        "S-4",
+        f"{SJ}::test_guard_s4_a_trade_the_poll_could_not_close_at_an_early_close_is_held_past_it",
+        ST,
+        "a position held past the close trips nothing",
+        ("        self._all_found(held, HELD_PAST_CLOSE)\n", "        pass\n"),
+    ),
+    b(
+        "S-4",
+        f"{SJ}::test_s4_sells_the_gateways_own_budget_turned_away_do_not_trip_sell_refused",
+        "oms/manager.py",
+        "a sell the local budget turned away counts as the broker's refusal",
+        (
+            '            if leg.reason != "BROKER_RATE_LIMITED":  # the local budget\'s',
+            "            if True:  # the local budget's",
+        ),
+    ),
+    b(
+        "S-4",
+        f"{_BETWEEN}[False]",
+        "oms/manager.py",
+        "a sell the local budget turned away ends the count",
+        (
+            "                t.broker_sell_refusals += 1\n",
+            "                t.broker_sell_refusals += 1\n            else:\n                t.broker_sell_refusals = 0\n",
+        ),
+    ),
+    b(
+        "S-4",
+        f"{_BETWEEN}[True]",
+        "oms/trades.py",
+        "the broker's refusals are not read back from the trade's file",
+        (
+            "    d = {k: v for k, v in d.items() if k in known}\n",
+            '    d = {k: v for k, v in d.items() if k in known and k != "broker_sell_refusals"}\n',
+        ),
+    ),
+    b(
+        "S-4",
+        f"{SJ}::test_guard_s4_a_sell_the_broker_takes_ends_the_count",
+        "oms/manager.py",
+        "a sell the broker takes leaves its refusals counted",
+        ("            t.broker_sell_refusals = 0\n", ""),
+    ),
+    # ---- ST-1 to ST-8 (the second safety review) ---------------------------------------------------------------
+    b(
+        "ST-1",
+        f"{CT}::test_st1_every_trade_gets_its_sell_and_no_lot_is_left_bare[late-1.8-2.5-2]",
+        ST,
+        "a trade left for want of time is not the first at the next poll",
+        ("t.trade_id in waiting and t not in going][:1]", "t.trade_id in waiting and t not in going][:0]"),
+    ),
+    b(
+        "ST-1",
+        f"{CT}::test_st1_every_trade_gets_its_sell_and_no_lot_is_left_bare[silent-1.8-2.5-2]",
+        ST,
+        "a silent engine's trade left for want of time is not the first at the next poll",
+        ("t.trade_id in waiting and t not in going][:1]", "t.trade_id in waiting and t not in going][:0]"),
+    ),
+    b(
+        "ST-1",
+        f"{CT}::test_st1_a_stop_is_not_cancelled_with_too_little_of_the_poll_left_and_goes_first_at_the_next",
+        ST,
+        "a stop is cancelled however little of the poll is left",
+        (">= CLOSE_CALLS * read + cancel\n", ">= -1e9\n"),
+    ),
+    b(
+        "ST-1",
+        f"{CT}::test_st1_once_its_cancel_is_out_a_trade_is_closed_on_at_every_poll",
+        ST,
+        "a trade whose stop is being cancelled waits its minute out",
+        (" >= GIVE_UP_EVERY or self._unfinished(t)\n", " >= GIVE_UP_EVERY\n"),
+    ),
+    b(
+        "ST-1",
+        f"{CT}::test_st1_the_minute_between_two_finished_tries_of_a_late_trade_stands",
+        ST,
+        "a late trade is tried at every poll",
+        ("return last is None or self.gw.now() - last >= GIVE_UP_EVERY or self._unfinished(t)\n", "return True\n"),
+    ),
+    b(
+        "ST-2",
+        f"{LF}::test_st2_the_latch_stands_before_the_sell_goes_out[given_up]",
+        "oms/manager.py",
+        "a trade given up is sold before its latch is tripped",
+        ("        self.unprotected(t)\n", ""),
+    ),
+    b(
+        "ST-2",
+        f"{LF}::test_st2_the_latch_stands_before_the_sell_goes_out[silent]",
+        ST,
+        "a silent engine's trades are sold before the latch is tripped",
+        ("            self._all_found(held, ENGINE_SILENT)\n", "            pass\n"),
+    ),
+    b(
+        "ST-2",
+        f"{LF}::test_st2_wherever_the_process_dies_no_trade_is_closed_for_a_fault_with_the_gateway_armed[late-write]",
+        ST,
+        "a closed trade whose fault never latched is not counted after a start, and its sell went first",
+        ("            self.given_up(t)  # before", "            pass  # before"),
+        ("        gw.oms.unprotected = self.given_up\n", ""),
+        ("for kind in [k for k, stood in t.latched.items() if not stood]:", "for kind in list[str]():"),
+        ("if still or (t.date == today and not t.latched.get(UNPROTECTED)):\n", "if still:\n"),
+    ),
+    b(
+        "ST-2",
+        f"{LF}::test_st2_a_latch_that_cannot_be_written_never_holds_the_sell_back_and_is_owed_over_a_restart[silent]",
+        ST,
+        "what a trade's file says never latched is not read after a start",
+        ("for kind in [k for k, stood in t.latched.items() if not stood]:", "for kind in list[str]():"),
+    ),
+    b(
+        "ST-2",
+        f"{LF}::test_st2_a_latch_that_cannot_be_written_never_holds_the_sell_back_and_is_owed_over_a_restart[late]",
+        ST,
+        "a latch that cannot be written holds the sell back",
+        (
+            "            try:\n                self._found(t, UNPROTECTED)\n            except (OSError, ValueError, TypeError):\n                self._unwritable()\n        except Exception:  # noqa: BLE001 — as in `asked`\n",
+            "            self._found(t, UNPROTECTED)\n        except RuntimeError:\n",
+        ),
+    ),
+    b(
+        "ST-2",
+        f"{LF}::test_st2_a_latch_the_owner_cleared_is_not_counted_again_for_a_trade_closed_before_the_restart",
+        ST,
+        "that the latch stood for the trade is not kept",
+        ("        self._mark(t, kind, stood=True)\n", "        self._mark(t, kind, stood=False)\n"),
+    ),
+    b(
+        "ST-3",
+        f"{LF}::test_st3_while_an_engine_that_holds_a_trade_is_not_heard_since_the_start_nothing_is_armed[restored]",
+        ST,
+        "an engine not heard since the start is taken as heard",
+        ("return any(gw.hb.age_s(e) is None and", "return any(False and"),
+    ),
+    b(
+        "ST-3",
+        f"{LF}::test_st3_while_an_engine_that_holds_a_trade_is_not_heard_since_the_start_nothing_is_armed[restored]",
+        ST,
+        "the wait for the first heartbeat is paged at once",
+        ("UNHEARD_QUIET_S: Final = 120.0", "UNHEARD_QUIET_S: Final = 0.0"),
+    ),
+    b(
+        "ST-3",
+        f"{LF}::test_st3_while_an_engine_that_holds_a_trade_is_not_heard_since_the_start_nothing_is_armed[new]",
+        ST,
+        "the wait for the first heartbeat is never paged",
+        ("UNHEARD_QUIET_S: Final = 120.0", "UNHEARD_QUIET_S: Final = 1e9"),
+    ),
+    b(
+        "ST-3",
+        f"{LF}::test_st3_a_cleared_latch_and_a_restart_arm_nothing_while_the_engine_is_still_silent",
+        ST,
+        "a new arming is taken though the engine has not been heard",
+        ("return any(gw.hb.age_s(e) is None and", "return any(False and"),
+    ),
+    b(
+        "ST-3",
+        f"{LF}::test_guard_st3_meanwhile_exits_stops_and_closers_run",
+        "gateway.py",
+        "an exit waits for the engine's first heartbeat too",
+        (
+            "        self.standing.asked(intent, t)  # before the tie",
+            '        if self.standing.entry_codes():\n            return Result("refused", ["LATCHED"])\n        self.standing.asked(intent, t)  # before the tie',
+        ),
+    ),
+    b(
+        "ST-3",
+        f"{LF}::test_guard_st3_an_engine_that_holds_nothing_need_not_be_heard",
+        ST,
+        "every engine must be heard, whatever it holds",
+        (
+            "return any(gw.hb.age_s(e) is None and any(t.held > 0 for t in gw.oms.active(e)) for e in gw.engines)",
+            'return any(gw.hb.age_s(e) is None for e in ["options_clone"])',
+        ),
+    ),
+    b(
+        "ST-4",
+        f"{LF}::test_st4_no_entry_is_accepted_between_the_third_refusal_and_the_poll",
+        "gateway.py",
+        "an entry is refused for a latch's file only",
+        ("        off += self.standing.entry_codes()\n", ""),
+    ),
+    b(
+        "ST-4",
+        f"{LF}::test_st4_three_refusals_latch_although_the_stop_fills_before_the_poll[True]",
+        "oms/manager.py",
+        "the third refusal is not kept on the trade",
+        ('            t.latched["sell_refused"] = False\n', "            pass\n"),
+    ),
+    b(
+        "ST-6",
+        f"{LF}::test_st6_a_latch_that_could_not_be_written_is_owed_and_nothing_is_armed_or_entered_until_it_stands",
+        ST,
+        "a latch that could not be written is forgotten",
+        ("        self._owed[kind] = None\n", ""),
+        ("        del self._owed[kind]\n", ""),
+        ("for kind in [k for k, stood in t.latched.items() if not stood]:", "for kind in list[str]():"),
+        ("any(False in list(t.latched.values()) for t in", "any(False for t in"),
+    ),
+    b(
+        "ST-6",
+        f"{LF}::test_st6_the_count_of_polls_with_no_stop_is_owed_too",
+        ST,
+        "a latch that could not be written is not tried again",
+        ("for kind in list(self._owed):", "for kind in list[str]():"),
+        ("for kind in [k for k, stood in t.latched.items() if not stood]:", "for kind in list[str]():"),
+    ),
+    b(
+        "ST-7",
+        f"{LF}::test_st7_a_404_on_a_replaced_first_stop_after_a_restart_never_sells_a_trade_whose_own_stop_rests[1]",
+        "protect/first_stop.py",
+        "a stop the broker no longer knows is taken as proof that it was late",
+        ("lost = lost or (due and o is None)", "lost = False"),
+    ),
+    b(
+        "ST-7",
+        f"{LF}::test_guard_st7_a_first_stop_the_broker_shows_as_late_is_still_closed_for",
+        "protect/first_stop.py",
+        "a trade with a stop resting now is never judged late",
+        ("lost = lost or (due and o is None)", "lost = due"),
+    ),
+    b(
+        "ST-8",
+        f"{LF}::test_st8_a_sell_the_broker_takes_and_then_rejects_counts_for_the_latch_and_not_for_the_block",
+        "oms/manager.py",
+        "a sell rejected after it was taken counts as one that was taken",
+        ("if leg.state is S.REJECTED and not leg.filled_qty:", "if False:"),
+    ),
+    b(
+        "ST-8",
+        f"{LF}::test_guard_st8_a_sell_that_worked_and_ended_unfilled_ends_the_count",
+        "oms/manager.py",
+        "a sell the broker took does not end the count",
+        ("            t.broker_sell_refusals = 0\n", ""),
+    ),
+    # ---- GS-1 to GS-6 (the general review), and each threshold at its exact second ------------------------------
+    b(
+        "GS-1",
+        f"{ED}::test_gs1_every_trade_of_every_silent_engine_is_closed_on_though_no_buyer_takes_the_first[False]",
+        ST,
+        "a latch that cannot be written ends the silent engines' closes",
+        (
+            "            fault = e\n        for t in self._in_turn(held):",
+            "            raise\n        for t in self._in_turn(held):",
+        ),
+    ),
+    b(
+        "GS-1",
+        f"{ED}::test_gs1_every_trade_of_every_silent_engine_is_closed_on_though_no_buyer_takes_the_first[True]",
+        ST,
+        "only the first of the silent engines' trades is closed",
+        ("for t in self._in_turn(held):", "for t in held[:1]:"),
+    ),
+    b(
+        "GS-4",
+        f"{ED}::test_gs4_a_latch_not_written_is_owed_though_its_condition_is_over",
+        ST,
+        "a latch that could not be written is forgotten when its condition ends",
+        ("        self._owed[kind] = None\n", ""),
+        ("        del self._owed[kind]\n", ""),
+        ("for kind in [k for k, stood in t.latched.items() if not stood]:", "for kind in list[str]():"),
+        ("any(False in list(t.latched.values()) for t in", "any(False for t in"),
+    ),
+    b(
+        "GS-6",
+        f"{ED}::test_gs6_a_second_episode_of_the_day_is_paged_again",
+        ST,
+        "a latch is paged once a day",
+        ("                gw._paged.discard(code)\n", ""),
+    ),
+    b(
+        "GS-6",
+        f"{ED}::test_guard_gs6_a_file_removed_while_its_condition_holds_is_back_and_not_paged_again",
+        ST,
+        "a latch still in force is taken as cleared",
+        (
+            'if code in gw._paged and not {kind, f"{kind}:unreadable"} & lasting:',
+            "if code in gw._paged and standing != []:",
+        ),
+    ),
+    b(
+        "GS-6",
+        f"{ED}::test_gs6_an_unexpected_error_in_the_exit_hook_is_logged_with_its_class_and_the_exit_goes_out",
+        ST,
+        "a fault of the exit hook is not logged",
+        (
+            '                self.gw.log("standing_check_failed", check="asked", error=type(e).__name__)\n',
+            "                pass\n",
+        ),
+    ),
+    b(
+        "GS-6",
+        f"{ED}::test_gs6_a_check_that_still_fails_is_not_paged_as_over_while_the_view_is_gone",
+        "gateway.py",
+        "a poll with no view says that a failing check is well",
+        ("                self.standing.unjudged()\n", "                pass\n"),
+    ),
+    b(
+        "GS",
+        f"{ED}::test_a_latch_the_hook_cannot_write_disarms_at_once_as_an_unreadable_latch",
+        ST,
+        "a latch the exit hook cannot write is paged and disarms only at the next poll",
+        (
+            "                self._asked(intent, t)\n            except (OSError, ValueError, TypeError):\n",
+            "                self._asked(intent, t)\n            except (ValueError, TypeError):\n",
+        ),
+    ),
+    b(
+        "GS",
+        f"{ED}::test_a_stop_move_starts_no_five_minutes_and_is_no_blind_exit",
+        ST,
+        "a stop move is taken as an exit",
+        (
+            'if kind not in CLOSING or intent["intent_id"] in t.exit_intents:',
+            'if intent["intent_id"] in t.exit_intents:',
+        ),
+    ),
+    b(
+        "GS",
+        f"{ED}::test_a_blind_exit_posted_again_after_the_owner_cleared_the_latch_trips_nothing",
+        ST,
+        "an exit posted again is a new one",
+        ('if kind not in CLOSING or intent["intent_id"] in t.exit_intents:', "if kind not in CLOSING:"),
+    ),
+    b(
+        "GS",
+        f"{ED}::test_a_first_stop_is_late_at_sixty_seconds_and_not_at_fifty_nine",
+        "risk/limits.py",
+        "a first stop is late after fifty-nine seconds",
+        ("first_stop_s: float = 60.0", "first_stop_s: float = 59.0"),
+    ),
+    b(
+        "GS",
+        f"{ED}::test_a_first_stop_is_late_at_sixty_seconds_and_not_at_fifty_nine",
+        "protect/first_stop.py",
+        "a first stop is late only after its sixtieth second",
+        (".total_seconds() >= limit_s", ".total_seconds() > limit_s"),
+    ),
+    b(
+        "GS",
+        f"{ED}::test_a_first_stop_is_not_judged_on_a_view_that_was_not_read",
+        ST,
+        "a first stop is judged on a view that was not read",
+        ("if fresh and not late and", "if not late and"),
+    ),
+    b(
+        "GS",
+        f"{ED}::test_a_trade_the_manager_gave_up_is_not_judged_late_too",
+        ST,
+        "a trade given up is judged late too",
+        (
+            "and not t.protect_given_up and t.trade_id not in self._stop_in_time",
+            "and t.trade_id not in self._stop_in_time",
+        ),
+    ),
+    b(
+        "GS",
+        f"{ED}::test_a_stop_the_broker_took_sixty_seconds_after_the_fill_is_in_time[60-True]",
+        "protect/first_stop.py",
+        "a stop taken at the sixtieth second is late",
+        (".total_seconds() <= limit_s", ".total_seconds() < limit_s"),
+    ),
+    b(
+        "GS",
+        f"{ED}::test_a_late_trades_next_try_is_due_a_minute_after_the_last[60-True]",
+        ST,
+        "a late trade's next try waits past the minute",
+        (" >= GIVE_UP_EVERY or", " > GIVE_UP_EVERY or"),
+    ),
+    b(
+        "GS",
+        f"{ED}::test_an_engine_is_silent_at_six_hundred_seconds_and_not_at_five_ninety_nine",
+        "risk/limits.py",
+        "an engine is silent after 601 seconds",
+        ("engine_silent_s: float = 600.0", "engine_silent_s: float = 601.0"),
+    ),
+    b(
+        "GS",
+        f"{ED}::test_an_engine_is_silent_at_six_hundred_seconds_and_not_at_five_ninety_nine",
+        ST,
+        "an engine is silent only after its six hundredth second",
+        ("return silent >= gw.lim", "return silent > gw.lim"),
+    ),
+    b(
+        "GS",
+        f"{ED}::test_an_exit_is_not_flat_at_three_hundred_seconds_and_not_at_two_ninety_nine",
+        "risk/limits.py",
+        "an exit has 301 seconds",
+        ("exit_not_flat_s: float = 300.0", "exit_not_flat_s: float = 301.0"),
+    ),
+    b(
+        "GS",
+        f"{ED}::test_an_exit_is_not_flat_at_three_hundred_seconds_and_not_at_two_ninety_nine",
+        ST,
+        "an exit is late only after its three hundredth second",
+        ("fromisoformat(t.exit_asked_at) >= limit", "fromisoformat(t.exit_asked_at) > limit"),
+    ),
+    b(
+        "GS",
+        f"{ED}::test_a_position_is_held_past_the_close_from_the_very_second_of_the_close[0-True]",
+        ST,
+        "the close itself is not past the close",
+        ("self.gw.now() >= close)\n", "self.gw.now() > close)\n"),
+    ),
+    b(
+        "GS",
+        f"{ED}::test_the_wait_for_a_first_heartbeat_is_paged_at_a_hundred_and_twenty_seconds_and_not_before",
+        ST,
+        "the wait for a first heartbeat is paged only after its hundred and twentieth second",
+        ("- self._started >= UNHEARD_QUIET_S", "- self._started > UNHEARD_QUIET_S"),
+    ),
+    b(
+        "GS-6",
+        f"{SR}::test_gs6_a_bare_trade_is_not_taken_as_over_at_a_poll_that_was_not_read",
+        ST,
+        "a trade bare at a poll that was not read is taken as protected again",
+        (", *([UNPROTECTED] if self._bare() else [])}", "}"),
+    ),
+    b(
+        "GS-4",
+        f"{ED}::test_gs4_a_blind_exits_latch_the_hook_could_not_write_refuses_every_arming_until_it_stands",
+        ST,
+        "a latch that could not be written is not tried again",
+        ("        self._checked(OWED, self._still_owed)\n", ""),
+    ),
+    # ---- SX-1 to SX-4 (what a restart, a flatten and an unread view must not lose) ------------------------------
+    b(
+        "SX-1",
+        f"{RS}::test_sx1_a_latch_that_could_not_be_written_is_written_by_a_later_start_and_no_arming_is_taken[blind_exits-same_day]",
+        ST,
+        "a blind exits' latch is kept in memory only",
+        ("            self._found(t, BLIND_EXITS)\n", "            self._trip(BLIND_EXITS)\n"),
+    ),
+    b(
+        "SX-1",
+        f"{RS}::test_sx1_a_latch_that_could_not_be_written_is_written_by_a_later_start_and_no_arming_is_taken[exit_not_flat-same_day]",
+        ST,
+        "that an exit was not flat in time is kept in memory only",
+        (
+            "            self._all_found([t for t in self.gw.oms.active() if t.held > 0 and self._not_flat(t)], EXIT_NOT_FLAT)\n",
+            "            if any(t.held > 0 and self._not_flat(t) for t in self.gw.oms.active()):\n                self._trip(EXIT_NOT_FLAT)\n",
+        ),
+    ),
+    b(
+        "SX-1",
+        f"{RS}::test_sx1_a_latch_that_could_not_be_written_is_written_by_a_later_start_and_no_arming_is_taken[held_past_close-same_day]",
+        ST,
+        "that a position was held past the close is kept in memory only",
+        (
+            "        self._all_found(held, HELD_PAST_CLOSE)\n",
+            "        if held:\n            self._trip(HELD_PAST_CLOSE)\n",
+        ),
+    ),
+    b(
+        "SX-1",
+        f"{RS}::test_sx1_a_latch_that_could_not_be_written_is_written_by_a_later_start_and_no_arming_is_taken[blind_exits-next_day]",
+        ST,
+        "a blind exits' latch is kept in memory only",
+        ("            self._found(t, BLIND_EXITS)\n", "            self._trip(BLIND_EXITS)\n"),
+    ),
+    b(
+        "SX-1",
+        f"{RS}::test_sx1_a_latch_that_could_not_be_written_is_written_by_a_later_start_and_no_arming_is_taken[exit_not_flat-next_day]",
+        ST,
+        "that an exit was not flat in time is kept in memory only",
+        (
+            "            self._all_found([t for t in self.gw.oms.active() if t.held > 0 and self._not_flat(t)], EXIT_NOT_FLAT)\n",
+            "            if any(t.held > 0 and self._not_flat(t) for t in self.gw.oms.active()):\n                self._trip(EXIT_NOT_FLAT)\n",
+        ),
+    ),
+    b(
+        "SX-1",
+        f"{RS}::test_sx1_a_latch_that_could_not_be_written_is_written_by_a_later_start_and_no_arming_is_taken[held_past_close-next_day]",
+        ST,
+        "that a position was held past the close is kept in memory only",
+        (
+            "        self._all_found(held, HELD_PAST_CLOSE)\n",
+            "        if held:\n            self._trip(HELD_PAST_CLOSE)\n",
+        ),
+    ),
+    b(
+        "SX-1",
+        f"{RS}::test_guard_sx1_a_latch_that_stood_and_that_the_owner_cleared_does_not_come_back_at_a_start[blind_exits]",
+        ST,
+        "that the latch stood is not on the trade's file",
+        ("        self._mark(t, kind, stood=True)\n", ""),
+    ),
+    b(
+        "SX-1",
+        f"{RS}::test_guard_sx1_a_latch_that_stood_and_that_the_owner_cleared_does_not_come_back_at_a_start[exit_not_flat]",
+        ST,
+        "that the latch stood is not on the trade's file",
+        ("        self._mark(t, kind, stood=True)\n", ""),
+    ),
+    b(
+        "SX-1",
+        f"{RS}::test_guard_sx1_a_latch_that_stood_and_that_the_owner_cleared_does_not_come_back_at_a_start[held_past_close]",
+        ST,
+        "that the latch stood is not on the trade's file",
+        ("        self._mark(t, kind, stood=True)\n", ""),
+    ),
+    b(
+        "SX-1",
+        f"{RS}::test_sx1_every_trade_that_meets_the_condition_is_marked[exit_not_flat]",
+        ST,
+        "only the first trade is marked when the latch cannot be written",
+        (
+            "            except Exception as e:  # noqa: BLE001 — told once every trade is marked\n                fault = e\n",
+            "            except Exception:\n                raise\n",
+        ),
+    ),
+    b(
+        "SX-1",
+        f"{RS}::test_sx1_every_trade_that_meets_the_condition_is_marked[held_past_close]",
+        ST,
+        "only the first trade is marked when the latch cannot be written",
+        (
+            "            except Exception as e:  # noqa: BLE001 — told once every trade is marked\n                fault = e\n",
+            "            except Exception:\n                raise\n",
+        ),
+    ),
+    b(
+        "SX-1",
+        f"{RS}::test_sx1_a_latch_cleared_while_its_condition_held_and_not_written_again_is_remembered_too",
+        ST,
+        "a latch that stood once is not marked when it cannot be written again",
+        (
+            "            self._mark(t, kind, stood=False)  # it stood once, was cleared, and could not be written again\n",
+            "",
+        ),
+    ),
+    b(
+        "SX-1",
+        f"{RS}::test_sx1_the_count_of_polls_with_no_stop_is_remembered_too",
+        "gateway.py",
+        "the count of polls with no stop marks no trade",
+        ("                self.standing.given_up(t)\n", '                self.standing._trip("unprotected")\n'),
+    ),
+    b(
+        "SX-2",
+        f"{RS}::test_sx2_a_give_up_inside_an_engines_flatten_latches_at_once_and_no_entry_goes_between",
+        "oms/manager.py",
+        "a give-up inside a flatten latches at the next poll",
+        (
+            "            self.unprotected(t)  # a flatten of it is under way: the latch all the same, before any entry\n",
+            "",
+        ),
+    ),
+    b(
+        "SX-3",
+        f"{RS}::test_sx3_an_exit_not_flat_in_time_refuses_entries_though_no_poll_reads_the_account",
+        ST,
+        "an exit out of its time waits for a view that was read",
+        ("(self._not_flat(t) or self._past_close(t))", "self._past_close(t)"),
+    ),
+    b(
+        "SX-3",
+        f"{RS}::test_sx3_a_trade_held_past_its_close_refuses_entries_though_no_poll_reads_the_account",
+        ST,
+        "a trade past its close waits for a view that was read",
+        ("(self._not_flat(t) or self._past_close(t))", "self._not_flat(t)"),
+    ),
+    b(
+        "SX-3",
+        f"{RS}::test_sx3_a_time_that_cannot_be_read_refuses_entries_and_raises_nothing",
+        ST,
+        "a time that cannot be read refuses nothing",
+        ("            return True\n\n    def _not_flat", "            return False\n\n    def _not_flat"),
+    ),
+    b(
+        "SX-4",
+        f"{RS}::test_sx4_an_exit_before_the_fill_is_booked_is_measured_against_what_the_entry_was_sent_for[exit-2-False]",
+        ST,
+        "before the fill is booked any exit is one of the whole trade",
+        (">= (t.held or t.qty)", ">= t.held"),
+    ),
+    b(
+        "SX-4",
+        f"{RS}::test_sx4_an_exit_before_the_fill_is_booked_is_measured_against_what_the_entry_was_sent_for[exit-10-True]",
+        ST,
+        "before the fill is booked no exit is one of the whole trade",
+        ('int(intent["qty"]) >= (t.held or t.qty)', '0 < t.held <= int(intent["qty"])'),
+    ),
+    b(
+        "SX-4",
+        f"{RS}::test_sx4_an_exit_before_the_fill_is_booked_is_measured_against_what_the_entry_was_sent_for[flatten-2-True]",
+        ST,
+        "a flatten is measured as an exit is",
+        ('(kind == "flatten" or int(intent["qty"]) >= (t.held or t.qty))', 'int(intent["qty"]) >= (t.held or t.qty)'),
+    ),
+    b(
+        "SX-5",
+        "unit/test_fit_ping.py::test_after_the_close_an_armed_gateway_needs_only_the_journal_lease_and_view",
+        "gateway.py",
+        "off hours needs the full rule",
+        ("        if off:\n            return None", "        if False:\n            return None"),
     ),
 ]
 

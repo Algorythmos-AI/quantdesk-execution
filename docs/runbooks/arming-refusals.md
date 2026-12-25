@@ -37,10 +37,20 @@ until a fetch succeeds.
 cannot be read is a day the session's close, early closes and the expiry flatten cannot be timed from today's
 calendar. Leave the desk disarmed and look into the cause after the close.
 
+## `LATCHED` with no file under `latches/`
+
+- **Just after a start, with a trade open.** An engine that holds the trade has not sent this process a heartbeat. It
+  clears at that engine's first heartbeat, and is paged `ARM_REFUSED` only when it has lasted 120 s. If it lasts, the
+  engine is down: start it. Its trade keeps its stop, and is closed after 10 minutes of silence in session.
+- **After a `LATCH_UNREADABLE` page.** A latch tripped and its file could not be written. It is tried at every poll. Find
+  the disk or permission fault (below); the file appears once it can be written, and is then yours to clear.
+- **A condition that still holds** after its file was removed: `docs/kill-states.md`, the standing stops.
+
 ## `LATCH_UNREADABLE` (pages, and entry refusals beside `DISARMED_LATCH`)
 
 A latch file under the data folder's `latches/` (`day`, `week`, `correlated`, `unprotected`, `stop_slippage`,
-`engine_<name>`), or the folder itself, could not be read. That is an I/O fault, not a loss. It is still treated
+`engine_silent`, `exit_not_flat`, `sell_refused`, `held_past_close`, `blind_exits`, `engine_<name>`), or the folder
+itself, could not be read. That is an I/O fault, not a loss. It is still treated
 as a latch so the desk fails closed: entries are refused with `LATCH_UNREADABLE` (never `LATCH_DAY` and the
 rest), and an armed desk is disarmed. The disarm's journal and api record says `LATCH`, because the contract has
 no reason of its own for it yet. Two things tell it apart from a loss latch:
@@ -51,6 +61,10 @@ no reason of its own for it yet. Two things tell it apart from a loss latch:
   latch and an unreadable file are in force together the disarm is a loss; the bad file is still paged
   `LATCH_UNREADABLE`. When a restart cannot read back which it was (`disarms.json` damaged or missing: logged
   `latch_fault_unknown`), it is taken as a fault.
+
+A standing stop whose own check failed (the page `STANDING_CHECK_FAILED`) disarms with the same mark on the entry
+refusals, though every latch file reads well: the log line `standing_check_failed` names the check and the error. Do
+not arm again until that check runs.
 
 Steps:
 

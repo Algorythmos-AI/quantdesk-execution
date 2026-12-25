@@ -138,7 +138,10 @@ class OMS:
         self._no_own_stop: set[str] = set()
         self._shown_late: set[str] = set()  # FX-3: orders given back after the start, not settled yet (`adopt_shown`)
         self._own_asked: set[str] = set()  # asked for since the last `find_lost`: not again before the next one
+        # a trade whose protection was given up: risk/standing.py wires its latch, before the sell; never raises
+        self.unprotected: Callable[[Trade], None] = lambda t: None
         sender.past_deadline = self.past_deadline
+        sender.clock = lambda: self.now().timestamp()
         sender.stop_owner = self.stop_owner
         sender.ob.on_replayed = self._replayed
 
@@ -598,6 +601,7 @@ class OMS:
         if t.state in ("open", "exiting"):
             self._late_entry_fills(t)
             self._book_sell_legs(t)
+            self._judge_sells(t)
             if self._list_unread(t):
                 return  # what is out stays out, and only what it fills is booked (`find_lost`)
             if self._working_sell(t) is not None:
@@ -1194,8 +1198,10 @@ class OMS:
     def _give_up(self, t: Trade, positions: Mapping[str, Position], open_orders: list[BrokerOrder]) -> None:
         """Protection cannot be rested: page and close (C2), and keep managing the trade until it is flat (#635)."""
         if t.trade_id in self._closing:
+            self.unprotected(t)  # a flatten of it is under way: the latch all the same, before any entry
             return
         self._tpage(t, "PROTECT_FAILED_CLOSING")
+        self.unprotected(t)
         last = dt.datetime.fromisoformat(t.give_up_at) if t.give_up_at else None
         if last is not None and self.now() - last < GIVE_UP_EVERY:
             return  # one collared close a minute, never a loop of sends (E10)
@@ -1297,6 +1303,7 @@ class OMS:
             return t.state == "closed"
         if self._working_sell(t) is not None:
             return self._resume_exit(t, positions, open_orders)
+        self._judge_sells(t)
         if t.sell_blocked:
             at = t.blocked_try_at or t.exit_sent_at  # the last try, or the last refused sell before any
             last = dt.datetime.fromisoformat(at) if at else None
@@ -1441,6 +1448,9 @@ class OMS:
         self.save(t)
         if leg.state is S.REFUSED:
             t.sell_refusals += 1
+            if leg.reason != "BROKER_RATE_LIMITED":  # the local budget's: the broker was never asked
+                t.broker_sell_refusals += 1
+                self._sell_refused(t)
             self.note(t, "EXIT_REFUSED_BY_BROKER", leg.reason)
             if t.sell_refusals >= MAX_SELL_REFUSALS and not t.sell_blocked:
                 t.sell_blocked = True  # page once and stop looping: the owner decides (review B b)
@@ -1454,7 +1464,34 @@ class OMS:
                 self.note(t, "SELL_UNBLOCKED")
             t.sell_refusals, t.sell_blocked, t.blocked_try_at = 0, False, ""
             self.save(t)
+        self._judge_sells(t)
         return self._resume_exit(t, positions, open_orders)
+
+    def _sell_refused(self, t: Trade) -> None:
+        """The third refusal in a row is a fault of the trade from here on (risk/standing.py), however the trade ends
+        before the next poll: no entry is taken until that poll has tripped the latch. Saved with the note."""
+        if t.broker_sell_refusals == MAX_SELL_REFUSALS:
+            t.latched["sell_refused"] = False
+
+    def _judge_sells(self, t: Trade) -> None:
+        """Count how each sell of the trade the broker took has ended, once each, for the sell_refused stop: one it
+        then ended as `rejected`, nothing sold, is a refusal like any other; any other end is a sell that was taken,
+        and ends the count. The block after repeated refusals (`sell_refusals`) knows nothing of this."""
+        new = t.exit_cids[t.exit_cids.index(t.sell_judged) + 1 :] if t.sell_judged in t.exit_cids else t.exit_cids
+        for cid in list(new):
+            leg = self.s.ob.legs.get(cid)
+            if leg is None or leg.state is S.ABSENT or leg.state is S.REFUSED:
+                continue  # refused at the send: counted there
+            if not leg.terminal:
+                return
+            t.sell_judged = cid
+            if leg.state is S.REJECTED and not leg.filled_qty:
+                t.broker_sell_refusals += 1
+                self._sell_refused(t)
+                self.note(t, "SELL_REJECTED_BY_BROKER")
+                continue
+            t.broker_sell_refusals = 0
+            self.save(t)
 
     def _working_sell(self, t: Trade) -> Any:
         for cid in reversed(t.exit_cids):
@@ -1496,6 +1533,7 @@ class OMS:
             self.sleep(self.cfg.poll_s)
         if leg.broker_id:
             self._book_leg(t, leg.broker_id)
+        self._judge_sells(t)
         if t.held <= 0:
             self._closed(t, t.exit_reason or "exit")
             return True
