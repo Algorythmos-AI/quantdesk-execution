@@ -287,12 +287,12 @@ def test_chain_no_automatic_arming_is_taken_while_a_marker_is_owed(tmp_path: Pat
     def full_disk(*_a: Any, **_k: Any) -> None:
         raise OSError(28, "No space left on device")
 
-    marker.write = full_disk  # type: ignore[assignment]
+    marker.write = full_disk
     try:
         raw, rec = w.record()
         assert w.judge(raw, rec) == ["AUTO_SUSPENDED"]
     finally:
-        marker.write = marker_write  # type: ignore[assignment]
+        marker.write = marker_write
 
 
 def test_chain_suspend_never_raises_whatever_fails(tmp_path: Path) -> None:
@@ -347,7 +347,12 @@ def test_chain_a_marker_with_no_readable_time_is_never_cleared_and_the_api_is_no
     (w.data / marker.FILE).write_text(content)
     w.auto = {**w.auto, "granted_at": (w.t + dt.timedelta(days=1)).isoformat()}
     asked: list[int] = []
-    w.chain._auto_state = lambda: asked.append(1) or w.auto
+
+    def counting() -> object:
+        asked.append(1)
+        return w.auto
+
+    w.chain._auto_state = counting
     w.later(120)
     w.chain.step(None)
     assert asked == [] and (w.data / marker.FILE).read_text() == content
