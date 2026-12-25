@@ -1626,6 +1626,10 @@ BREAKS += [
             "            if sl is not None and statuses.can_fill(sl.status) and self._own_stop(t, sl):",
             "            if sl is not None and self._own_stop(t, sl):",
         ),
+        (
+            "        if self._stop_tied(t) or (not statuses.can_fill(sl.status) and (t.protect_cids or t.exit_cids)):\n",
+            "        if self._stop_tied(t):\n",
+        ),
     ),
     b(
         "G-E18",
