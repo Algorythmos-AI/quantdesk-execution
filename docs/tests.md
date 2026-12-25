@@ -1787,3 +1787,39 @@ in a stop's own hook keeps an engine's exit from running, and a trade given up t
 - `test_a_fault_in_the_stops_own_hook_never_keeps_an_engines_exit_from_running`
 - `test_a_trade_given_up_trips_the_unprotected_latch_once_not_again_after_the_owner_removed_it`
 - `test_a_trade_given_up_and_closed_before_a_restart_does_not_trip_the_unprotected_latch_again`
+
+## S-1: a fault inside the standing stops (unit/test_standing_stops_faults.py)
+
+A check that raises stops neither the poll's own rules, which run first, nor the other checks. Paged and logged once
+while it lasts. Each parametrized test runs for every check and for the session's end and the expiry day.
+
+- `test_s1_a_fault_in_one_check_never_keeps_the_days_flatten_from_going_out`
+- `test_guard_s1_a_fault_in_the_closer_never_keeps_the_days_flatten_from_going_out`
+- `test_s1_after_a_restart_a_refused_read_of_the_entry_order_never_keeps_the_flatten_from_going_out`
+- `test_s1_a_fault_in_a_check_never_keeps_the_do_not_exercise_sweep_from_going_out`
+- `test_s1_the_standing_stops_are_checked_after_the_polls_own_rules_and_before_its_disarm`
+- `test_s1_the_other_checks_run_at_the_poll_one_of_them_fails_at`
+- `test_s1_one_trades_refused_read_never_keeps_another_late_trade_from_its_closer`
+- `test_s1_a_check_that_keeps_failing_is_paged_and_logged_once_and_resolved_when_it_ends`
+- `test_s1_a_refused_read_is_told_and_leaves_the_gateway_armed_and_a_fault_of_the_checks_own_disarms`
+
+## S-2: a latch file removed while its condition holds (unit/test_standing_stops_removed.py)
+
+In force again at the next poll, and an arming waiting for that poll is refused `LATCHED`, never taken first.
+
+- `test_s2_a_file_removed_while_its_condition_holds_is_back_at_the_next_poll_and_no_arming_is_taken_first` (the four conditions, and `unprotected` for a late, a given-up and a bare trade)
+- `test_s2_after_a_removal_the_next_blind_exit_of_the_day_trips_the_latch_at_once`
+- `test_s2_a_check_that_could_not_judge_does_not_say_the_condition_is_over`
+- `test_guard_s2_after_a_removal_the_old_blind_exits_alone_do_not_trip_the_latch_again`
+- `test_guard_s2_once_the_condition_is_over_and_the_file_removed_the_next_arming_is_taken`
+- `test_guard_s2_a_file_removed_while_the_service_is_down_is_back_at_the_first_poll_and_no_arming_is_taken_first`
+
+## S-3, S-4: what the standing stops judge (unit/test_standing_stops_judged.py)
+
+- `test_s3_the_closer_goes_on_with_a_late_trade_left_exiting`
+- `test_guard_s3_while_a_late_trades_sell_works_the_closer_sends_no_other`
+- `test_s4_a_trade_the_poll_itself_closes_at_an_early_close_is_not_held_past_it`
+- `test_guard_s4_a_trade_the_poll_could_not_close_at_an_early_close_is_held_past_it`
+- `test_s4_sells_the_gateways_own_budget_turned_away_do_not_trip_sell_refused`
+- `test_s4_a_sell_the_budget_turned_away_between_the_brokers_refusals_neither_counts_nor_ends_the_count`
+- `test_guard_s4_a_sell_the_broker_takes_ends_the_count`

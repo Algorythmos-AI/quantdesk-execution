@@ -53,6 +53,10 @@ no reason of its own for it yet. Two things tell it apart from a loss latch:
   `LATCH_UNREADABLE`. When a restart cannot read back which it was (`disarms.json` damaged or missing: logged
   `latch_fault_unknown`), it is taken as a fault.
 
+A standing stop whose own check failed (the page `STANDING_CHECK_FAILED`) disarms with the same mark on the entry
+refusals, though every latch file reads well: the log line `standing_check_failed` names the check and the error. Do
+not arm again until that check runs.
+
 Steps:
 
 1. **Find the file.** The `latch_unreadable` log line names every file that could not be read:

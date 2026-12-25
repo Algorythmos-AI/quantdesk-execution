@@ -81,9 +81,10 @@ def test_guard_s3_while_a_late_trades_sell_works_the_closer_sends_no_other(tmp_p
     r.submit(r.intent("exit", engine=ENGINE, option=True, qty=1, limit=1.9, stop=None, reason="TARGET"))
     assert len(working_sells(r, OCC)) == 1  # the engine's own sell, still working
     r.b.slow_cancel = True  # and its cancel will not be seen to land
-    for _ in range(40):
+    for _ in range(20):
         run(r, 5)
-        assert len(working_sells(r, OCC)) <= 1
+        assert t.state == "exiting" and len(working_sells(r, OCC)) == 1 and len(sells(r, OCC)) == 1
+        assert not t.give_up_at and "PROTECT_FAILED_CLOSING" not in r.pages  # the closer did not step in
         assert sum(x.qty - x.filled for x in r.b.working(OCC)) <= r.b.held_qty(OCC)
 
 
@@ -127,16 +128,18 @@ def test_guard_s4_a_trade_the_poll_could_not_close_at_an_early_close_is_held_pas
 LOCAL, BROKER = RateLimited("local budget"), BrokerRejected(403, "no")
 
 
-def _refusals(tmp_path: Path) -> tuple[NightRig, Trade, list[Exception]]:
-    """One contract under its stop. Every limit or market sell is refused with the last error of the returned list."""
+def _refusals(tmp_path: Path) -> tuple[NightRig, Trade, list[Exception | None]]:
+    """One contract under its stop. Every limit or market sell is refused with the last error of the returned list,
+    or taken when that is None (and nobody fills it)."""
     r = NightRig(tmp_path)
     r.arm()
     t = option_trade(r, engine=ENGINE)
-    real, errors = r.b.place, list[Exception]()
+    real, errors = r.b.place, list[Exception | None]()
 
     def place(req: OrderRequest) -> Any:
         if req.side == "sell" and req.type in ("limit", "market"):
-            raise errors[-1]
+            if errors[-1] is not None:
+                raise errors[-1]
         return real(req)
 
     r.b.place = place  # type: ignore[method-assign]
@@ -174,5 +177,15 @@ def test_s4_a_sell_the_budget_turned_away_between_the_brokers_refusals_neither_c
         run(r, 5)
         assert not latched(r, KIND)
     r.kill(3)  # a blocked trade's flatten still tries, one collared sell each 30 s
+    before = r.oms.trades[t.trade_id].sell_refusals
     run(r, 40)
+    assert r.oms.trades[t.trade_id].sell_refusals == before + 1  # one more try: the broker's third refusal
     assert latched(r, KIND) and r.pages.count("LATCH_SELL_REFUSED") == 1
+
+
+def test_guard_s4_a_sell_the_broker_takes_ends_the_count(tmp_path: Path) -> None:
+    r, t, errors = _refusals(tmp_path)
+    for n, e in enumerate((BROKER, BROKER, None, BROKER, BROKER)):
+        errors.append(e)
+        _ask(r, n)
+    assert t.held == 1 and len(sells(r, OCC)) == 1 and nothing_latched(r) and r.gw.armed()

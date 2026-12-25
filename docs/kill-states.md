@@ -241,9 +241,9 @@ existing reason `LATCH`; while the file stands every arming is refused (`LATCHED
 |---|---|---|
 | `engine_silent` | an engine that holds a trade has sent no heartbeat for 10 minutes, in session. Timed on the heartbeats' own clock, from its last heartbeat, or from the gateway's start when it has sent none since, never on the wall clock | flattens that engine's trades: collared limit sells, one a poll, never a market order on an option. Another engine's trades and the gateway's own deliveries are not touched |
 | `exit_not_flat` | an engine's exit or flatten of a whole trade was first asked 5 minutes ago and, in session, the trade still holds. A later ask does not start the time again; an exit meant to leave lots starts nothing | nothing new is sent: the stop stays, a flatten's own tries go on |
-| `sell_refused` | the broker refused a trade's sell 3 times in a row (the trade is blocked, `SELL_REFUSED_REPEATEDLY`), an engine's exits or the gateway's own flatten | as before: the stop is put back after every refusal, a flatten tries one collared sell each 30 s in session |
-| `held_past_close` | a trade still holds a position after its session's close, or is of an earlier day (found at a later start). Also when nothing is armed: then no disarm is written, and the file refuses the next arming | nothing new is sent; the session-end flatten and `OVERNIGHT_HOLD` are unchanged |
-| `blind_exits` | an engine posts the first blind exit (`EXIT_BLIND`, or `EXIT_BLIND_R<n>` for a later attempt: all of one trade's are one) of a second trade on one New York day. Counted from what is on disk, so a restart loses nothing; an exit the gateway cannot match to a trade is not counted | the exit itself goes out as any other |
+| `sell_refused` | the broker refused a trade's sell 3 times with none taken in between, an engine's exits or the gateway's own flatten. A sell the gateway's own call budget turned away was never asked of the broker: it neither counts nor ends the count (it still counts toward the block, `SELL_REFUSED_REPEATEDLY`) | as before: the stop is put back after every refusal, a flatten tries one collared sell each 30 s in session |
+| `held_past_close` | a trade still holds a position after its session's close, once the poll's own closes have run, or is of an earlier day (found at a later start). Also when nothing is armed: then no disarm is written, and the file refuses the next arming | nothing new is sent; the session-end flatten and `OVERNIGHT_HOLD` are unchanged |
+| `blind_exits` | an engine posts the first blind exit (`EXIT_BLIND`, or `EXIT_BLIND_R<n>` for a later attempt: all of one trade's are one) of a second trade on one New York day. Counted from what is on disk, so a restart loses nothing; an exit the gateway cannot match to a trade is not counted. The day's count is kept when the file is removed: the old count alone trips nothing, that engine's next blind exit of the day trips it at once | the exit itself goes out as any other |
 
 The first-fill closers (F7) add no latch. A trade the gateway closes because it could not keep it protected (more than
 3 tries to rest its stop again, the H1 timer) trips `unprotected`: the gateway does not stay armed after such a close.
@@ -251,8 +251,21 @@ A fill with no stop the broker has shown within 60 seconds, on the broker's own 
 stop's `submitted_at`, never the times of the polls that saw them), is treated the same way: noted
 `STOP_NOT_CONFIRMED_IN_TIME`, closed by the same closer (`PROTECT_FAILED_CLOSING`, collared limit sells, one try a
 minute until flat) and `unprotected` trips. A stock's stop that is the broker's own leg of the entry is live with the
-fill and is in time.
+fill and is in time. The closer goes on with a trade left `exiting` after its sell ended, and adds nothing while a sell
+of the trade still works.
 
-A latch file that cannot be written when a stop trips is paged `LATCH_UNREADABLE` and, while armed, disarms as an
-unreadable latch does. To clear a standing stop the owner removes its file by hand, once the cause is understood, and
-says so in the record.
+The standing stops are checked once a poll, after everything the poll does by itself to protect or close a position (the
+kill states, the session-end and expiry flattens, the do-not-exercise sweep) and before the poll disarms on the latches
+in force. A check that fails stops neither the poll nor the other checks, is logged (`standing_check_failed`) and is
+asked again at the next poll:
+
+- a latch file that cannot be written when a stop trips is paged `LATCH_UNREADABLE` and, while armed, disarms as an
+  unreadable latch does;
+- any other failure is paged `STANDING_CHECK_FAILED` at priority 5, once while it lasts, and resolved after it has
+  ended. A read the broker refused disarms nothing (that stop could not be judged at that poll). Any other failure means
+  a stop that is not being checked, and disarms with the reason `LATCH`, marked a fault.
+
+To clear a standing stop the owner removes its file by hand, once the cause is understood, and says so in the record. While
+the condition still holds the file is back at the next poll, and no arming is taken before that (`LATCHED`): the trade
+must be flat, or the engine beating again, first. `unprotected` holds for as long as a trade the gateway could not protect
+is open.

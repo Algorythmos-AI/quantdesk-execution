@@ -196,6 +196,21 @@ def test_s2_after_a_removal_the_next_blind_exit_of_the_day_trips_the_latch_at_on
     assert any(x.limit is not None and float(x.limit) == 2.4 for x in sells(r, occ))  # and the exit went out
 
 
+def test_s2_a_check_that_could_not_judge_does_not_say_the_condition_is_over(tmp_path: Path) -> None:
+    r = _exit_not_flat(tmp_path)
+
+    def refused() -> None:
+        raise BrokerRejected(403, "read refused")
+
+    r.gw.standing._exits_not_flat = refused  # type: ignore[method-assign]
+    run(r, 5)
+    _remove(r, "exit_not_flat")
+    before = _arm_rows(r)
+    _new_arming_waits(r)
+    run(r, 5)
+    assert r.gw.arm_refused == ["LATCHED"] and not r.gw.armed() and _arm_rows(r) == before
+
+
 # ---- guards: green today -----------------------------------------------------------------------------------------
 def test_guard_s2_after_a_removal_the_old_blind_exits_alone_do_not_trip_the_latch_again(tmp_path: Path) -> None:
     r = _two_blind(tmp_path)
