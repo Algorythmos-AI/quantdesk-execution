@@ -2533,6 +2533,7 @@ the fourth `FLATTEN_NOT_FLAT` (a close of the gateway's own that has not worked 
 - `test_stuck_kill_3_closes_the_other_two_trades_while_one_sell_s_cancel_never_lands`
 - `test_stuck_the_stop_another_trade_lost_comes_back_while_one_sell_s_cancel_never_lands`
 - `test_stuck_with_no_buyer_the_others_get_their_sells_beside_a_close_that_never_ends`
+- `test_stuck_kill_3_does_not_ask_a_cancel_again_that_the_broker_has`
 - `test_stuck_a_later_poll_reads_the_sell_once_at_the_most_and_asks_its_cancel_again_when_overdue`
 - `test_guard_stuck_the_trade_has_its_stop_back_as_soon_as_if_it_were_alone`
 - `test_guard_stuck_a_trade_alone_keeps_its_wait_and_its_cancel_is_asked_at_every_poll`

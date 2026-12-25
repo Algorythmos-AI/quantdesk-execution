@@ -20988,7 +20988,7 @@ BREAKS += [
     ),
     b(
         "STUCK",
-        f"{SK}::test_stuck_with_no_buyer_the_others_get_their_sells_beside_a_close_that_never_ends[kill_3]",
+        f"{SK}::test_stuck_kill_3_does_not_ask_a_cancel_again_that_the_broker_has",
         "kill/controller.py",
         "kill 3 asks a cancel that is on its way again at every poll, and the wait begins again with it",
         ("self.oms.sell_cancel_waits(t, o.id):", "False:"),

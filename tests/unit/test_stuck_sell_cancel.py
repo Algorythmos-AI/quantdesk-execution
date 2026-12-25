@@ -139,6 +139,16 @@ def test_stuck_a_later_poll_reads_the_sell_once_at_the_most_and_asks_its_cancel_
     assert len(sells(r, trades[0].symbol)) == 1
 
 
+def test_stuck_kill_3_does_not_ask_a_cancel_again_that_the_broker_has(tmp_path: Path) -> None:
+    """Kill 3 cancels the exits that work, at every poll: each ask is a call, and begins the wait for the next one."""
+    r, _, _, stuck = _stuck_exit(tmp_path, 3)
+    _minutes(r, 0.3)
+    r.kill(3)
+    asked = len(stuck.asks)
+    _minutes(r, 1.5)
+    assert len(stuck.asks) == asked
+
+
 def _stop_back(tmp_path: Path, n: int, lag: float) -> float:
     """Seconds from the first ask of the cancel to the trade's own stop, back at the broker."""
     r, trades, _, stuck = _stuck_exit(tmp_path / str(n), n, lag)
@@ -168,19 +178,19 @@ def test_guard_stuck_a_cancel_whose_request_was_lost_is_asked_again_by_the_next_
 def test_guard_stuck_a_poll_without_a_list_of_its_own_looks_the_sell_up(tmp_path: Path, n: int) -> None:
     """The list of open orders gets no answer: for half a minute the polls go on with the last one, which shows the
     sell working after its cancel has landed."""
-    r, trades, net, stuck = _stuck_exit(tmp_path, n, 14.0)
+    r, trades, net, stuck = _stuck_exit(tmp_path, n, 20.0)
 
     def age() -> float:
         return (r.clock() - stuck.asks[0]).total_seconds()
 
-    while age() < 6:
+    while age() < 10:
         _minutes(r, POLL)
     net.dead = lambda kind, key: kind == "open"
     leg = r.oms._working_sell(trades[0])
     assert leg is not None
     while not leg.terminal and age() < 35:
         _minutes(r, POLL)
-    assert leg.terminal and age() <= 20
+    assert leg.terminal and age() <= 26
 
 
 def test_guard_stuck_with_the_lease_store_lost_and_no_time_left_the_cancel_is_asked_at_every_poll(

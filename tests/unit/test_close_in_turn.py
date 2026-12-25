@@ -146,17 +146,23 @@ def test_turn_a_trade_whose_stop_s_cancel_is_out_keeps_its_turn_until_that_is_pa
     """Its cancel lands later than one poll waits. The next poll goes on with it first: its lots would wait without a
     stop. One whose cancel is paged as too long out has had its turn, or it would stand before the others for good."""
     r, trades = _held(tmp_path, 3, "kill_3")
-    asked = slow_broker(r, read=0.0, cancel=600.0)
-    _on_the_budget(r)
+    asked = slow_broker(r, read=0.0, cancel=600.0)  # and no call budget: every try gets as far as the cancel
     _due(r, "kill_3")
     while not asked:
         _minutes(r, 0.01)
     first = trades[0]
     assert first.stop_broker_id == asked[0][1] and not sells(r, first.symbol)
-    assert r.oms.in_turn(trades) == trades
+
+    def tried() -> list[Trade]:
+        """The turns after one more try of the first trade alone."""
+        r.oms.flatten_isolated(first, "KILL_3", {p.symbol: p for p in r.b.positions()}, r.b.open_orders())
+        assert first.notes[-1][1] == "EXIT_DEFERRED_STOP_UNCONFIRMED"
+        return r.oms.in_turn(trades)
+
+    assert not first.exit_wait_paged and tried() == trades
     while not first.exit_wait_paged:
         _minutes(r, 0.05)
-    assert r.oms.in_turn(trades)[-1] is first
+    assert tried()[-1] is first
 
 
 @pytest.mark.parametrize("how", CLOSERS)
