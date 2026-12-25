@@ -2452,6 +2452,19 @@ unit/test_database_lost.py, on a clock of its own, with production's waits and a
 - `test_db3_a_page_goes_out_without_its_trades_number_when_that_cannot_be_saved`
 - `test_db5_a_fault_in_the_rule_itself_is_paged_and_the_poll_goes_on`
 
+unit/test_database_lost_reopened.py, the trade once the database is back and its stop rests again:
+
+- `test_db6_a_trade_put_back_under_its_stop_is_open_again_and_its_stop_can_be_raised`
+- `test_db6_a_trade_open_again_that_loses_its_stop_trips_unprotected`
+- `test_db6_a_stop_that_fills_after_the_trade_is_open_again_is_no_sale_of_this_rule`
+- `test_db6_a_trade_is_not_open_again_while_its_sell_may_still_work`
+- `test_db6_a_trade_that_a_kill_closes_is_left_to_the_kill`
+- `test_db6_a_sell_whose_end_only_the_list_told_is_read_by_its_id_first`
+- `test_db6_a_trade_whose_sell_sold_one_of_two_without_a_price_is_open_under_a_stop_for_the_other`
+- `test_db6_a_trade_all_sold_without_a_price_is_closed_and_paged_and_its_price_is_booked_when_it_comes`
+- `test_db6_a_stop_that_sold_one_of_two_without_a_price_leaves_its_trade_open_under_the_rest_of_it`
+- `test_db6_any_doubt_leaves_the_trade_as_it_is`
+
 unit/test_ordinary_nights.py, seeded nights on which the store answers, compared with what they did before the rule:
 
 - `test_db3_a_cancel_our_own_budget_refuses_on_an_ordinary_day_goes_on_as_before_the_rule`
@@ -2603,6 +2616,18 @@ outage/test_database_lost_outage.py, in real time against a real Postgres, about
 - `test_db3_a_real_outage_ends_with_the_stop_back_in_time_and_the_next_gateway_alone`
 - `test_db1_a_gateway_that_hangs_after_a_freeze_keeps_the_next_one_out_for_as_long_as_it_lives`
 - `test_db2_a_real_outage_closes_the_trade_when_the_sell_fills_and_the_lease_is_renewed_after`
+
+outage/test_database_lost_edges.py, in real time against a real Postgres that is back at the edges, paused or stopped and
+started again (as above):
+
+- `test_db2_a_real_server_stopped_and_started_again_leaves_the_trade_alone`
+- `test_db2_a_real_server_back_just_before_the_start_closes_nothing`
+- `test_db2_a_real_server_back_just_after_the_start_with_the_stop_not_touched_closes_nothing`
+- `test_db3_a_real_server_back_between_the_stops_cancel_and_the_sell_puts_the_stop_back`
+- `test_db3_a_real_server_back_while_the_sell_works_ends_the_close_and_the_stop_goes_back`
+- `test_db3_a_real_server_back_just_before_the_cut_off_ends_the_close`
+- `test_db3_a_real_server_back_just_after_the_cut_off_leaves_the_stop_resting`
+- `test_db3_a_real_server_back_once_the_stop_was_put_back_changes_nothing`
 
 ## QP: the owner's quiet hours (unit/test_quiet_pages.py, unit/test_quiet_pages_core.py, unit/test_quiet_pages_codes.py, unit/test_quiet_pages_flatten.py, unit/test_quiet_pages_trade_watch.py, unit/test_quiet_pages_faults.py, unit/test_quiet_pages_no_sale.py)
 

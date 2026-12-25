@@ -257,6 +257,14 @@ How each trade ended, in the morning:
 - `DATABASE_LOST_NO_STOP` and `DATABASE_LOST_CHECK_FAILED` ring, also in the quiet hours. Only these two ask for a look
   at the broker at once.
 
+A trade that this rule began to close and did not sell, paged `DATABASE_LOST_STOP_KEPT` or not at all, is `open` again and
+this rule's reason is taken off it once the lease is renewed, the broker has shown the end of every sell of it (its own
+answer for that order, not only the order list; after a restart the order list is enough), what its sells and its stops
+sold no longer counts as held, and a stop with no cancel out rests for all the trade holds. A price that is still missing
+does not hold it back: the lots are sold, and the price is booked when it comes. Not while a kill, a silent engine, the
+session's end or the expiry closes it. When this happens after the sell's end was read, the trade's file notes
+`REOPENED_AFTER_DATABASE_LOST`.
+
 Once each in an outage. From the second outage of a process on, the codes carry its number (`LATCH_DATABASE_LOST_2`,
 `DATABASE_LOST_SOLD_2_T1`), since core sends one page a key in half an hour.
 
@@ -293,6 +301,19 @@ A trade that is held back pages these and not `FLATTEN_FAILED`: the cut-off is a
   one poll or one exit lasts most of the outage, the store can be back before the third miss, after 60 to 90 s in the
   cases seen (calls of 2 to 3 s): then nothing is latched and the gateway stays armed. The cut-off holds from 45 s all
   the same.
+- **The engine's own exit, its sell taken back as the store returns,** can leave the trade `exiting` under its resting stop:
+  only a trade with this rule's reason is set `open` again. Seen in 5 of 48 simulated scenes, all with a frozen store that
+  was back 68 to 72 s after the last good renewal. The stop cannot be raised (`NOT_OPEN`) until a new exit has sent its
+  sell and that was taken back, and `unprotected` does not count the trade: a stop that is lost is still put back, and
+  `NO_KNOWN_STOP` is still paged. A new exit, kill 3, the session's end and the expiry sell it as any other trade; a fill
+  of its stop closes it under the reason of the exit that did not happen.
+- **This rule's own sell whose send was lost and that is settled as never arrived** (`absent`: the broker does not know it,
+  which is not an end it has shown) can leave the trade `exiting` for good, when it is settled anywhere but where the poll
+  follows that sell. Its stop rests, but it cannot be raised (`NOT_OPEN`) and `unprotected` does not count the trade. The
+  same for a sell whose end only the order list has told, for as long as the broker does not answer for it. A new exit, a
+  kill, the session's end and the expiry still close it. Not seen in 20 simulated scenes with a lost send: each ended `open`.
+- **Two contracts, one sold by this rule and the trade then open again:** no page says that one was sold. The trade's file
+  has the fill (`SELL_FILL_BOOKED`).
 - `DATABASE_LOST_NO_STOP` can be paged now and then for a stop that does rest, when it could not be read back.
 - A do-not-exercise instruction is still sent after the window has ended, as before this rule.
 - A latch folder that cannot be written, and then a restart: the latch is lost with the memory that held it.

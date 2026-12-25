@@ -49,6 +49,7 @@ LN = "unit/test_database_lost_lines.py"
 LA = "unit/test_database_lost_age.py"
 LG = "unit/test_database_lost_given_up.py"
 LV = "unit/test_database_lost_delivery.py"
+LO = "unit/test_database_lost_reopened.py"
 BREAKS: list[Break] = [
     b(
         "C1",
@@ -13799,7 +13800,7 @@ BREAKS += [
         "risk/database_lost.py",
         "an exit held by the cut-off is forgotten",
         (
-            "steps = (self._poll, self._rest_all, self._say_sold, self._remember, self._carry_out)",
+            "steps = (self._poll, self._rest_all, self._reopen_all, self._say_sold, self._remember, self._carry_out)",
             "steps = (self._poll,)",
         ),
     ),
@@ -13889,6 +13890,113 @@ BREAKS += [
         ("lambda t: self._say(t, STOP_KEPT)", "lambda t: None"),
     ),
     b(
+        "DB-6",
+        f"{LO}::test_db6_a_trade_put_back_under_its_stop_is_open_again_and_its_stop_can_be_raised[47.0-0.05]",
+        "risk/database_lost.py",
+        "a trade under its stop again stays `exiting` once the store is back",
+        ("self._rest_all, self._reopen_all,", "self._rest_all,"),
+    ),
+    b(
+        "DB-6",
+        f"{LO}::test_db6_any_doubt_leaves_the_trade_as_it_is[the sell may still work]",
+        "risk/database_lost.py",
+        "a trade is open again while its sell may still work",
+        (
+            "if leg is None or not leg.terminal:\n                return  # it may",
+            "if leg is None:\n                return  # it may",
+        ),
+    ),
+    b(
+        "DB-6",
+        f"{LO}::test_db6_any_doubt_leaves_the_trade_as_it_is[a fill has no price yet]",
+        "risk/database_lost.py",
+        "a trade is open again while lots its sell sold still count as held",
+        ('x.filled_qty > t.told(x.broker_id or "") for x in orders', "False for x in orders"),
+    ),
+    b(
+        "DB-6",
+        f"{LO}::test_db6_any_doubt_leaves_the_trade_as_it_is[a fill of the stop still counts as held]",
+        "risk/database_lost.py",
+        "a trade is open again while lots its stop sold still count as held",
+        ("for c in (*t.exit_cids, *t.protect_cids))\n        if any(", "for c in t.exit_cids)\n        if any("),
+    ),
+    b(
+        "DB-6",
+        f"{LO}::test_db6_a_trade_whose_sell_sold_one_of_two_without_a_price_is_open_under_a_stop_for_the_other[read by its id-47.0-0.05]",
+        "risk/database_lost.py",
+        "a trade put back under its stop waits for a price to be open again",
+        (
+            'x.filled_qty > t.told(x.broker_id or "") for x in orders',
+            "x.filled_qty and x.avg_price is None for x in orders",
+        ),
+    ),
+    b(
+        "DB-6",
+        f"{LO}::test_db6_any_doubt_leaves_the_trade_as_it_is[no stop rests]",
+        "risk/database_lost.py",
+        "a trade is open again with no stop resting",
+        (" or sum(o.remaining for o in stops) < t.held:", ":"),
+    ),
+    b(
+        "DB-6",
+        f"{LO}::test_db6_any_doubt_leaves_the_trade_as_it_is[the stop's cancel is out]",
+        "risk/database_lost.py",
+        "a trade is open again while the cancel of its stop is out",
+        ("if any(oms._cancel_asked(o.id) for o in stops) or ", "if "),
+    ),
+    b(
+        "DB-6",
+        f"{LO}::test_db6_any_doubt_leaves_the_trade_as_it_is[a stop for one lot of two]",
+        "risk/database_lost.py",
+        "a trade is open again with a stop for a part of its lots",
+        ("sum(o.remaining for o in stops) < t.held:", "not stops:"),
+    ),
+    b(
+        "DB-6",
+        f"{LO}::test_db6_any_doubt_leaves_the_trade_as_it_is[nothing is held]",
+        "risk/database_lost.py",
+        "a trade that holds nothing is set open",
+        ("t.held <= 0 or gw._own_close_due(t)", "gw._own_close_due(t)"),
+    ),
+    b(
+        "DB-6",
+        f"{LO}::test_db6_any_doubt_leaves_the_trade_as_it_is[its entry was closed]",
+        "risk/database_lost.py",
+        "a trade still `entering` is set open",
+        ('if t.state != "exiting" or t.exit_reason != DATABASE_LOST', "if t.exit_reason != DATABASE_LOST"),
+    ),
+    b(
+        "DB-6",
+        f"{LO}::test_db6_any_doubt_leaves_the_trade_as_it_is[a sell is not in the journal]",
+        "risk/database_lost.py",
+        "a sell that is not in the journal fails the step",
+        (
+            "if leg is None or not leg.terminal:\n                return  # it may",
+            "if not leg.terminal:\n                return  # it may",
+        ),
+    ),
+    b(
+        "DB-6",
+        f"{LO}::test_db6_any_doubt_leaves_the_trade_as_it_is[none]",
+        "risk/database_lost.py",
+        "a trade open again is not on its file",
+        ('        oms.note(t, "REOPENED_AFTER_DATABASE_LOST")', "        pass"),
+    ),
+    b(
+        "DB-6",
+        f"{LO}::test_db6_a_sell_whose_end_only_the_list_told_is_read_by_its_id_first[True-47.0-0.05]",
+        "risk/database_lost.py",
+        "a trade is open again before a sell whose end only the list told is read by its id",
+        ("if leg.cid in oms._read_again:", "if False:"),
+    ),
+    b(
+        "DB-6",
+        f"{LO}::test_db6_a_trade_that_a_kill_closes_is_left_to_the_kill",
+        "risk/database_lost.py",
+        "a trade that a kill closes is set open",
+        ("t.held <= 0 or gw._own_close_due(t):", "t.held <= 0:"),
+    ),
+    b(
         "DB-3",
         f"{LD}::test_db3_an_engine_that_raises_its_stop_too_late_to_undo_it_leaves_the_old_one_resting[72.0]",
         "oms/sender.py",
@@ -13918,7 +14026,7 @@ BREAKS += [
         "risk/database_lost.py",
         "an exit held by the cut-off is forgotten when a later post was refused",
         (
-            "steps = (self._poll, self._rest_all, self._say_sold, self._remember, self._carry_out)",
+            "steps = (self._poll, self._rest_all, self._reopen_all, self._say_sold, self._remember, self._carry_out)",
             "steps = (self._poll,)",
         ),
     ),
