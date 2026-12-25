@@ -133,8 +133,9 @@ class Resolver:
     def _booked(self, leg: Leg) -> None:
         now = self.ob.now()
         self._recent.append(now)
+        # the exponent is capped too: after 1024 failures the power itself would raise, and end the whole poll
         tries = leg.lookups + self._failed.get(leg.cid, 0)
-        step = 60.0 if leg.state is S.ABSENT else min(2.0 ** max(tries, 1), 60.0)
+        step = 60.0 if leg.state is S.ABSENT else min(2.0 ** min(max(tries, 1), 6), 60.0)
         self._next[leg.cid] = now + dt.timedelta(seconds=step)
 
     def sweep(self) -> list[Leg]:

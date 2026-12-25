@@ -2130,6 +2130,13 @@ def test_v3_1_one_failed_look_in_the_history_is_asked_again_and_not_paged(tmp_pa
     assert not [x for x in r.pages if x.startswith("NO_STOP")]
 
 
+def test_v3_2_lookups_that_fail_for_hours_never_stop_the_poll(tmp_path: Path) -> None:
+    r, t = _lost_sell(tmp_path)
+    r.oms.s.resolver._failed[t.exit_cids[-1]] = 5000  # what hours of polls reach
+    polls(r, 120)
+    assert len(r.b.resting_stops(OCC)) == 1
+
+
 def test_v3_1_a_lookup_the_broker_refuses_is_a_lookup_without_an_answer(tmp_path: Path) -> None:
     r, _ = _lost_sell(tmp_path)
 
