@@ -206,6 +206,13 @@ def test_disarm_report_one_call_a_poll_after_the_protective_work_never_with_a_ta
     assert each[0] == ["protect", "disarm"]
     assert all(len(c) <= 2 and c[0] == "protect" for c in each)
     assert sum("take" in c for c in each) >= 1 and sum("disarm" in c for c in each) >= 4
+    r.clock.t += dt.timedelta(seconds=120)  # both are due again in the same poll: the disarm first, alone
+    both = []
+    for _ in range(2):
+        calls.clear()
+        _polls(r, 1)
+        both.append(list(calls))
+    assert both == [["protect", "disarm"], ["protect", "take"]]
 
 
 def test_disarm_report_of_a_kill_under_the_automatic_arming_leaves_in_that_poll(tmp_path: Path) -> None:
