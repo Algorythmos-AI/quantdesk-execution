@@ -201,7 +201,8 @@ process writing the health holds the lease. A second serve that started inside t
 but with its own holder and no token, so the check refuses. (health@1 is a closed contract, so the lease is kept in
 its own file rather than in the health document.) The lease record is journalled after the poll's protective work;
 an append that fails disarms (`JOURNAL_FAILURE`), as every journal failure does. Any read that fails (the lease
-store, the journal, either document) is `GATEWAY_NOT_RUNNING`. Run by hand while serve is up
+store, the journal, either document) is `GATEWAY_NOT_RUNNING`. The lease store's is tried once more, 7 s later: the job
+starts cold, and a first answer that is only slow must not page. Run by hand while serve is up
 (`sudo systemctl start qd-execution-arm-window-check.service`), the check now lists the real reasons.
 
 ## `POST /v1/heartbeat`
