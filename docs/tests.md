@@ -1832,13 +1832,15 @@ the fourth `FLATTEN_NOT_FLAT` (a close of the gateway's own that has not worked 
 - `test_qp_a_close_nobody_knows_rings_after_five_minutes_and_once`
 - `test_qp_the_five_minutes_are_this_process_s_own_on_the_monotonic_clock`
 - `test_qp_a_close_that_becomes_known_ends_the_page_and_the_count`
+- `test_qp_the_five_minutes_without_a_close_are_in_a_row`
 - `test_qp_a_day_without_a_session_is_known`
 - `test_qp_a_close_nobody_knows_is_silent_with_nothing_held`
 - `test_qp_a_ringing_latch_that_stands_at_a_start_is_paged_once_by_each_process`
-- `test_qp_a_latch_of_another_branch_is_covered_by_the_list_alone`
+- `test_qp_a_latch_of_another_branch_is_covered_by_the_lists_alone`
 - `test_qp_a_ringing_latch_that_cannot_be_read_stands`
 - `test_qp_a_latch_at_a_start_waits_for_a_trade_that_is_held_and_ends_with_the_file`
 - `test_qp_a_latch_this_process_tripped_itself_is_paged_once`
+- `test_qp_a_latch_tripped_and_paged_in_the_first_poll_is_not_paged_again`
 - `test_qp_the_orders_are_the_same_with_the_watch_and_without_it`
 - `test_qp_a_fault_in_the_watch_never_stops_a_poll`
 - `test_qp_the_orders_are_the_same_with_the_other_two_pages_and_without_them`

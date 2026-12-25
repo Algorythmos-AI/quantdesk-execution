@@ -12676,7 +12676,7 @@ BREAKS += [
     ),
     b(
         "QP",
-        f"{QP}::test_qp_a_code_off_the_list_keeps_its_key_and_the_trades_are_not_even_asked",
+        f"{QP}::test_qp_a_code_of_the_silent_list_keeps_its_key_and_the_trades_are_not_even_asked",
         "quiet.py",
         "every silent page is marked, and the host's evening command passes over them all",
         ("        if not self.on or not listed(code):\n", "        if not self.on:\n"),
@@ -12932,8 +12932,8 @@ BREAKS += [
         "QP",
         f"{QP}::test_qp_a_poll_that_finds_a_trade_with_no_stop_rings",
         "quiet.py",
-        "a trade with no stop is off the list",
-        ('        "LATCH_UNPROTECTED",\n', ""),
+        "a trade with no stop is on the silent list",
+        ("SILENT: Final = {\n", 'SILENT: Final = {\n    "LATCH_UNPROTECTED": "latch",\n'),
     ),
     b(
         "QP",
@@ -13335,12 +13335,9 @@ BREAKS += [
     b(
         "QP",
         f"{QPC}::test_qp_core_a_job_never_knows_that_nothing_is_held_so_its_listed_pages_ring",
-        "quiet.py",
-        "not attached means nothing is held",
-        (
-            "return self.may_hold is None or self.may_hold() is not False",
-            "return self.may_hold is not None and self.may_hold() is not False",
-        ),
+        "gateway.py",
+        "a gateway that has not read the broker says that nothing is held",
+        ("return not self._snapshot_usable() or ", "return "),
     ),
     b(
         "QP",
@@ -13583,7 +13580,7 @@ BREAKS += [
     ),
     b(
         "QP",
-        f"{QPW}::test_qp_a_close_that_becomes_known_ends_the_page_and_the_count",
+        f"{QPW}::test_qp_the_five_minutes_without_a_close_are_in_a_row",
         "risk/trade_watch.py",
         "the count goes on from before",
         ("            self._no_close = None\n            return\n", "            return\n"),
@@ -13611,7 +13608,7 @@ BREAKS += [
     ),
     b(
         "QP",
-        f"{QPW}::test_qp_a_latch_of_another_branch_is_covered_by_the_list_alone",
+        f"{QPW}::test_qp_a_latch_of_another_branch_is_covered_by_the_lists_alone",
         "risk/trade_watch.py",
         "only the latch known today is covered",
         ('if listed(f"LATCH_{k.upper()}")', 'if k == "unprotected"'),
@@ -13632,7 +13629,7 @@ BREAKS += [
     ),
     b(
         "QP",
-        f"{QPW}::test_qp_a_latch_this_process_tripped_itself_is_paged_once",
+        f"{QPW}::test_qp_a_latch_tripped_and_paged_in_the_first_poll_is_not_paged_again",
         "risk/trade_watch.py",
         "a latch this process tripped is paged again",
         ('            self.gw._page_once(f"LATCH_', '            self.gw.page(f"LATCH_'),

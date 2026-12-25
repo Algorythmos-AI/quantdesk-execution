@@ -20,7 +20,7 @@ from quantdesk_execution.broker.stream import TradeUpdate
 from quantdesk_execution.oms.manager import OmsConfig
 from quantdesk_execution.oms.trades import Trade
 from quantdesk_execution.outbox.journal import JournalError
-from quantdesk_execution.quiet import QuietHours, QuietPages, listed
+from quantdesk_execution.quiet import SILENT, QuietHours, QuietPages, listed
 from quantdesk_execution.risk import latches as latch_files
 from quantdesk_execution.risk.trade_watch import TradeWatch
 from quantdesk_execution.types import OrderRequest
@@ -351,13 +351,19 @@ def test_qp_each_bare_trade_has_its_own_page_and_a_fault_in_one_does_not_stop_th
     a, b = stock(r), stock(r, "XYZ")
     r.beat()
     r.gw.poll()
+    real = r.gw.trade_watch.lots
+
+    def lots(t: Trade) -> int:
+        if t is a:
+            raise ValueError("nothing about it can be worked out")  # that is not known, and counts
+        return real(t)
+
+    vars(r.gw.trade_watch).update(lots=lots)
     r.b.local_budget_refusals = 10**9
     for o in [*r.b.resting_stops("ABC"), *r.b.resting_stops("XYZ")]:
         o.status = "canceled"
-    serve(r, 10)
-    a.sells = None  # type: ignore[assignment]  # nothing about it can be worked out: that is not known, and counts
-    r.clock.sleep(61)
-    r.gw.trade_watch.check()
+    serve(r, 80)
+    assert next(iter(r.oms.active())) is a  # the fault comes first
     assert [r.pages.count(f"{CODE}_T{t.page_no}") for t in (a, b)] == [1, 1]
 
 
@@ -500,6 +506,9 @@ def test_qp_a_stop_that_is_too_small_is_left_to_its_own_page(tmp_path: Path) -> 
 def test_qp_nothing_held_is_silent(tmp_path: Path) -> None:
     r = armed(tmp_path)
     _, t = r.entered(fill=False)
+    r.b.slow_cancel = True  # so the entry stays on its way for longer than a minute
+    assert serve(r, 100) == [] and t.held == 0 and t in r.oms.active()
+    r.b.slow_cancel = False
     assert serve(r, 600) == [] and t.held == 0
 
 
@@ -561,6 +570,17 @@ def test_qp_a_close_that_becomes_known_ends_the_page_and_the_count(tmp_path: Pat
         assert r.pages.count(CLOSE) == paged
 
 
+def test_qp_the_five_minutes_without_a_close_are_in_a_row(tmp_path: Path) -> None:
+    r = _held_with_no_close(tmp_path, dt.datetime(2026, 12, 1, 12, 0, tzinfo=ET))
+    for _ in range(3):
+        serve(r, 200)
+        assert r.gw._close_at() is None
+        vars(r.gw).update(_close_at=lambda: dt.datetime(2026, 12, 1, 16, 0, tzinfo=ET))
+        serve(r, 20)
+        del vars(r.gw)["_close_at"]
+    assert CLOSE not in r.pages
+
+
 def test_qp_a_day_without_a_session_is_known(tmp_path: Path) -> None:
     """A stock held over the weekend, under its stop: the calendar says that there is no close today."""
     r = armed(tmp_path)
@@ -604,11 +624,12 @@ def test_qp_a_ringing_latch_that_stands_at_a_start_is_paged_once_by_each_process
     assert not {"LATCH_STOP_SLIPPAGE", "LATCH_DAY"} & set(r.pages)  # not on the ringing list
 
 
-def test_qp_a_latch_of_another_branch_is_covered_by_the_list_alone(
+def test_qp_a_latch_of_another_branch_is_covered_by_the_lists_alone(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     kinds = ("unprotected", "exit_not_flat", "held_past_close", "engine_silent", "blind_exits")
     monkeypatch.setattr(latch_files, "STANDING", kinds)
+    monkeypatch.setitem(SILENT, "LATCH_ENGINE_SILENT", "latch")  # and LATCH_BLIND_EXITS is on neither
     r = armed(tmp_path)
     stock(r)
     _trip(r, *kinds)
@@ -616,7 +637,7 @@ def test_qp_a_latch_of_another_branch_is_covered_by_the_list_alone(
     r.beat()
     r.gw.poll()
     told = {p for p in r.pages if p.startswith("LATCH_")}
-    assert told == {"LATCH_UNPROTECTED", "LATCH_EXIT_NOT_FLAT", "LATCH_HELD_PAST_CLOSE"}
+    assert told == {"LATCH_UNPROTECTED", "LATCH_EXIT_NOT_FLAT", "LATCH_HELD_PAST_CLOSE", "LATCH_BLIND_EXITS"}
     assert all(listed(c) for c in told)
 
 
@@ -655,6 +676,23 @@ def test_qp_a_latch_this_process_tripped_itself_is_paged_once(tmp_path: Path) ->
     r.b.positions = lambda: []  # type: ignore[method-assign]  # the read lags the fill: no stop goes back
     serve(r, 120)
     assert "unprotected" in r.gw.latches.active(r.gw.ny_date()) and r.pages.count("LATCH_UNPROTECTED") == 1
+
+
+def test_qp_a_latch_tripped_and_paged_in_the_first_poll_is_not_paged_again(tmp_path: Path) -> None:
+    r = armed(tmp_path)
+    stock(r)
+    r.restart()
+    real = r.gw._poll
+
+    def first() -> None:
+        real()
+        _trip(r, "unprotected")
+        r.gw._page_once("LATCH_UNPROTECTED")
+        vars(r.gw).update(_poll=real)
+
+    vars(r.gw).update(_poll=first)
+    serve(r, 100)
+    assert r.pages.count("LATCH_UNPROTECTED") == 1
 
 
 # ---- a page only -----------------------------------------------------------------------------------------------------

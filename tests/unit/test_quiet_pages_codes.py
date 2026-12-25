@@ -251,7 +251,7 @@ COMING = {  # raised by branches not merged yet
 
 @pytest.mark.parametrize("code", sorted(RINGS - COMING))
 def test_qp_every_ringing_code_is_one_this_tree_raises(code: str) -> None:
-    """A code renamed where it is raised, and not on the list, would go quiet."""
+    """A code renamed where it is raised, and not on the list, would ring as one nobody decided."""
     assert code in Pages(SRC).codes
 
 
