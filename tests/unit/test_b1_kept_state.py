@@ -6,6 +6,8 @@ what that answer is, and the cases in which there is none to give:
 - it is the last answer built under the lock, whole, with only `as_of` new;
 - no answer kept from before a disarm is given after it, and with nothing kept none is made up: the read waits for
   the lock, as it always did;
+- a kept answer is given only while it is at most KEPT_MAX_AGE_S old: past that the read waits for the lock, so a
+  gateway that is stuck holding its lock does not look alive to the engine for ever;
 - a poll that raised has kept the state it ended with;
 - the lock-hold line names a slow read that failed, too (the slowest read is most often one that timed out).
 
@@ -26,7 +28,7 @@ from quantdesk_core.clock import to_utc_iso
 from quantdesk_core.safety import DisarmReason
 
 from doubles.rig import OCC, Rig
-from quantdesk_execution import jobs
+from quantdesk_execution import gateway, jobs
 from quantdesk_execution.broker.base import TransportError
 from quantdesk_execution.gateway import LOCK_HOLD_LOG_S, STATE_LOCK_S
 
@@ -70,6 +72,59 @@ class Asked:
     @property
     def answer(self) -> Any:
         assert self.answered_within(CAP_S) and self.answers, "the read was never answered"
+        return self.answers[0]
+
+
+class WatchedLock:
+    """The gateway lock, with one thing added: it says when a thread goes to wait for it with no limit of time, which
+    is what a read does that is not answered from the kept state (`Gateway.engine_state`). A wait with a limit and a
+    `with` block are passed on untouched."""
+
+    def __init__(self, real: Any, on_wait: Callable[[], None]) -> None:
+        self.real, self.on_wait = real, on_wait
+        self.waiting = threading.Event()
+
+    def acquire(self, blocking: bool = True, timeout: float = -1) -> bool:
+        if blocking and timeout == -1:
+            self.waiting.set()
+            self.on_wait()
+        return bool(self.real.acquire(blocking, timeout))
+
+    def release(self) -> None:
+        self.real.release()
+
+    def __enter__(self) -> bool:
+        return bool(self.real.acquire())
+
+    def __exit__(self, *_exc: object) -> None:
+        self.real.release()
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.real, name)
+
+
+class Read:
+    """An engine's read on a thread of its own, and an event that is set as soon as it is known what became of it:
+    it was answered, or it went to wait for the lock. No test sleeps to find out which."""
+
+    def __init__(self, r: Rig) -> None:
+        self.known = threading.Event()
+        self.lock = WatchedLock(r.gw.lock, self.known.set)
+        self.answers: list[dict[str, Any]] = []
+        r.gw.lock = self.lock  # type: ignore[assignment]
+
+        def ask() -> None:
+            self.answers.append(r.gw.engine_state(ENGINE))
+            self.known.set()
+
+        self.thread = threading.Thread(target=ask, name="engine-read", daemon=True)
+        self.thread.start()
+        assert self.known.wait(CAP_S), "the read was neither answered nor waiting for the lock"
+
+    @property
+    def answer(self) -> dict[str, Any]:
+        self.thread.join(CAP_S)
+        assert self.answers, "the read was never answered"
         return self.answers[0]
 
 
@@ -145,6 +200,36 @@ def test_b1_the_engines_own_read_under_the_lock_is_kept_too(tmp_path: Path) -> N
         asked = Asked(lambda: r.gw.engine_state(ENGINE))
         assert asked.answered_within(ANSWER_WITHIN_S)
     assert asked.answer["used_usd"] == 200.0 and asked.answer["left_usd"] == told["left_usd"]
+
+
+def test_b1_a_kept_answer_is_given_while_it_is_at_most_fifteen_seconds_old_and_then_the_read_waits(
+    tmp_path: Path,
+) -> None:
+    """A lock held for 14 s is answered from the kept state. Held past 15 s (`KEPT_MAX_AGE_S`: the patience of the
+    engine's client, three tries of 5 s) the read waits for the lock, exactly as it did before there was a kept
+    state: the engine's reads then time out and its own alarm for a gateway it cannot reach fires. A gateway stuck
+    holding its lock must not look alive for ever."""
+    r = _protected(tmp_path)
+    built = r.gw.engine_state(ENGINE)  # built under the lock: the kept answer, and its age counts from here
+    assert built["entries_off_codes"] == []
+    real = r.gw.lock
+    with lock_held(r):
+        r.gw.entries_off.add("AFTER_THE_KEPT_ANSWER")  # what the gateway's state says now; no kept answer has it
+        r.clock.t += dt.timedelta(seconds=14)
+        early = Read(r)
+        assert early.answers and not early.lock.waiting.is_set()  # answered, and never went to wait
+        (kept,) = early.answers
+        assert kept["entries_off_codes"] == [] and kept["positions"] == built["positions"]
+        r.clock.t += dt.timedelta(seconds=1)  # 15 s old: the last moment it is given
+        assert Read(r).answers
+        r.clock.t += dt.timedelta(seconds=0.001)
+        late = Read(r)
+        assert late.lock.waiting.is_set(), "a kept answer more than 15 s old was given"
+        assert late.answers == []  # the lock is held: there is nothing to answer with
+    st = late.answer  # the lock is free: the answer is built now, from the gateway's state
+    assert st["entries_off_codes"] == ["AFTER_THE_KEPT_ANSWER"] and st["as_of"] == to_utc_iso(r.clock())
+    r.gw.lock = real
+    assert getattr(gateway, "KEPT_MAX_AGE_S", None) == 15.0  # the limit is the code's own, by this name
 
 
 def test_b1_an_answer_kept_from_before_a_disarm_is_never_given_after_it(tmp_path: Path) -> None:
