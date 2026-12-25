@@ -1,0 +1,2 @@
+c6ae8a1|-m pytest -q -p no:cacheprovider -s tests/probe_s4f.py|-
+f61dea6|-m pytest -q -p no:cacheprovider -s tests/probe_s4f.py|-
