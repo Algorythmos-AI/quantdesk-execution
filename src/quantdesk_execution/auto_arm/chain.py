@@ -71,7 +71,7 @@ ONE_ENTRY: Final = "AUTO_FIRST_NIGHT_ONE_ENTRY"
 SUSPENDED: Final = "AUTO_SUSPENDED"
 RESTART: Final = "AUTO_RESTART"
 PAST_DEADLINE: Final = "AUTO_PAST_DEADLINE"  # no take at or after 09:59 New York
-LATCH: Final = "LATCH"  # the disarm's reason; the marker's code for a latch seen here is its kind
+LATCH: Final = "LATCH"  # the disarm's reason; the marker's code is the latch's own (`_latch_code`)
 NOT_NOTED: Final = "ARM_TAKE_REPORT_REFUSED"  # the api refused the report of the take: let go
 REPORT_RETRY_S: Final = 5.0
 CLEAR_EVERY_S: Final = 30.0
@@ -235,6 +235,9 @@ class Chain:
         again = self._said_before(code, now) if lasts is None else lasts
         if again and self.suspended():
             return
+        if code == LATCH:  # the gateway's one reason for every latch: the marker says which, the new one if any
+            kinds = self._latched(now)
+            code = _latch_code(next((k for k in kinds if k not in self._latches_were), kinds[0])) if kinds else code
         first, at = self._owed or (code, now)
         self._owed = (first, _later(at, now))
         self._repair()

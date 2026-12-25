@@ -17,6 +17,7 @@ from quantdesk_core.safety import DisarmReason
 from quantdesk_execution import auto_arm, jobs
 from quantdesk_execution.auto_arm import marker, night
 from quantdesk_execution.reconcile import eod
+from quantdesk_execution.risk import latches
 from quantdesk_execution.risk.latches import durable_write
 from unit import auto_arm_rig as proto
 from unit.auto_arm_world import World
@@ -472,3 +473,25 @@ def test_stops_the_nights_end_is_written_as_soon_as_the_marker_is(tmp_path: Path
     w.later(2)
     w.chain.step(None)
     assert w.marker().code == "CLOCK_SKEW" and w.night().status == night.ENDED
+
+
+# ---- a latch under a held arming ------------------------------------------------------------------------------------
+@pytest.mark.parametrize("trade", [False, True])
+@pytest.mark.parametrize("kind", ["database_lost", "unprotected"])
+def test_stops_a_latch_tripped_under_an_automatic_arming_names_itself_in_the_marker_and_lets_the_arming_go(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str, trade: bool
+) -> None:
+    """The gateway disarms with its one reason for every latch; the marker says which latch it was."""
+    if kind not in latches.STANDING:  # the lease database's latch comes with its own change
+        monkeypatch.setattr(latches, "STANDING", (*latches.STANDING, kind))
+    r: Any = proto.rig(tmp_path)
+    taken_and_confirmed(r)
+    if trade:
+        r.entered(qty=1)
+    r.gw.latches.trip(kind, "standing", kind.upper(), r.clock())
+    proto.later(r, 2)
+    r.beat()
+    r.gw.poll()
+    assert not r.gw.armed() and r.disarm_reports[-1]["reason_code"] == "LATCH"
+    assert marker.read(r.data).code == f"LATCH_{kind.upper()}"
+    _next_night_is_refused(r)
