@@ -184,7 +184,20 @@ class PostgresLeaseStore:
         row = c.execute(
             ACQUIRE_SQL, {"ref": account_ref, "holder": holder, "ttl": f"{int(ttl.total_seconds())} seconds"}
         ).fetchone()
-        return None if row is None else Held(int(row[0]), row[1])
+        if row is None:
+            self._unlock()
+            return None
+        return Held(int(row[0]), row[1])
+
+    def _unlock(self) -> None:
+        """The lock without the row: another gateway's lease still runs, and it must be able to renew it (a deploy: the
+        old one's session dropped, the new one asked first). All of this session's locks at once, since Postgres counts
+        each grant; a session that did not confirm it is ended, which frees them too."""
+        self._locked = False
+        try:
+            self._conn.execute("SELECT pg_advisory_unlock_all()")
+        except Exception:  # noqa: BLE001 — the refusal stands either way
+            self.discard()
 
     def current(self, account_ref: str) -> tuple[str, int, bool] | None:
         row = self._c().execute(CHECK_SQL, {"ref": account_ref}).fetchone()

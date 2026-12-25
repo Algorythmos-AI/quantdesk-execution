@@ -13007,6 +13007,30 @@ BREAKS += [
         "a dead link is waited on for a minute",
         ("LINK_S: Final = 10.0", "LINK_S: Final = 60.0"),
     ),
+    b(
+        "DB-0",
+        f"{DL}::test_db0_a_thread_that_could_not_be_started_is_a_failed_call_and_is_tried_again",
+        "lease/bounded.py",
+        "a thread that never started is taken for one that runs",
+        (
+            "                        thread.start()  #",
+            "                        self._thread = thread\n                        thread.start()  #",
+        ),
+    ),
+    b(
+        "DB-1",
+        f"{DL}::test_db1_a_gateway_that_got_the_lock_and_not_the_row_lets_the_lock_go_at_once[False]",
+        "lease/lease.py",
+        "the lock is kept without the row",
+        ("            self._unlock()\n", ""),
+    ),
+    b(
+        "DB-1",
+        f"{DL}::test_db1_a_gateway_that_got_the_lock_and_not_the_row_lets_the_lock_go_at_once[True]",
+        "lease/lease.py",
+        "a session that did not confirm the unlock is kept",
+        ("            self.discard()\n", "            pass\n"),
+    ),
 ]
 
 
