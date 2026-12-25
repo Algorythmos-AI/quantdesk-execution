@@ -387,7 +387,7 @@ class OMS:
         followed = t.stop_is_leg and t.stop_broker_id and not t.stop_cid
         try:
             sl = self.s.view(t.stop_broker_id, priority=True) if followed else self._entry_s_stop(t)
-        except TransportError:
+        except Exception:  # noqa: BLE001 — no answer, or a refused one (`_read_list`): it never ends the poll of the others
             return
         if self._book_entry(t):  # FX-10: that read ended the buy's leg, so `_late_entry_fills` never asks for it again
             self.note(t, "ENTRY_FILL_AFTER_OPEN", t.filled_qty)
