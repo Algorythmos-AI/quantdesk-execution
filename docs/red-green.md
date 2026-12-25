@@ -1518,3 +1518,6 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | AUTOARM | `test_take_the_api_refusing_the_report_of_a_take_drops_the_arming_at_once` | an arming the api refused to note is kept (`auto_arm/chain.py`) | yes | yes |
 | AUTOARM | `test_take_no_entry_until_the_api_has_noted_the_take_even_with_a_valid_confirmation` | entries pass before the api has noted the take (`auto_arm/chain.py`) | yes | yes |
 | AUTOARM | `test_take_never_noted_by_the_deadline_is_dropped_though_root_confirmed` | a confirmed arming the api never noted is kept past the deadline (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_take_answer_only_a_200_is_noted_a_4xx_is_the_apis_refusal_and_all_else_is_not_known` | a 200 that carries a code is the api taking note (`auto_arm/take.py`) | yes | yes |
+| AUTOARM | `test_take_a_200_that_comes_back_at_or_after_the_deadline_is_not_the_api_taking_note` | a 200 that comes back after the deadline is the api taking note (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_take_report_pages_are_paged_again_on_a_later_night` | a later night's refused or failed report is not paged (`auto_arm/chain.py`) | yes | yes |
