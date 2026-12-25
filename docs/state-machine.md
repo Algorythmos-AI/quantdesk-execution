@@ -112,7 +112,8 @@ Measured with the broker double and the real adapter's reads, every other answer
 | a sell's send was lost and never arrived | about 120 s, up to 129 s after a crash (the window above) | `ORDER_OUTCOME_UNKNOWN` |
 | an entry filled in part, its lookups dead, 404 or 429 | up to 8 s (the order list shows the rest ended) | none |
 | the same, and the order list unread, or without its end | while it lasts: the rest may still fill, so no stop is rested on a guess; past 15 s a sell is offered for seconds at a time | `NO_STOP_ORDER_UNKNOWN` after 12 to 26 s, `PROTECT_FAILED_CLOSING` |
-| one lot, its entry filled, and the account, the positions or the open orders alone unread since before the fill | while it lasts, and one poll more | `BROKER_VIEW_STALE` after about 32 s, `BROKER_UNREACHABLE` after about 64 s |
+| an option's entry filled within 30 s of the last whole view, and the account or the positions alone unread since | up to 4 s (the entry's own answer tells, LO-11) | `BROKER_VIEW_STALE` after about 32 s |
+| the same, filled later than that; or a stop that ends while the account, the positions or the open orders are unread, the stream down | while it lasts, and one poll more | `BROKER_VIEW_STALE` after about 32 s, `BROKER_UNREACHABLE` after about 64 s |
 | more than one lot, every lot known to have filled sold again while the entry is not known to have ended | not cured: a lot that fills after that has no stop until the entry's end is known | not measured |
 | no call left in any window when a stop's cancel lands late | up to 12 s | `BROKER_VIEW_STALE` |
 | the order lookups and the open orders both unread | while it lasts | `BROKER_VIEW_STALE` |
