@@ -388,6 +388,8 @@ class Gateway:
         self._close_seq = 0
         self.dne_left: list[str] = []  # the expiring contracts the last sweep did not instruct (refused, or no time)
         self.cash_flows = Decimal(0)
+        self._flows_day: dt.date | None = None  # FF-2: the New York day this process read `cash_flows` for
+        self._flows_unread = False  # asked for at this poll and not read: the journalled arming is not judged
         self.controls = controls
         self.pager_check = pager_check  # None is no pager: entries off (PAGER_UNAVAILABLE, W3), never "no check"
         # a predecessor's unsent priority-5 pages on this pager's root (runtime.Pages.unclaimed_foreign): entries held
@@ -1036,6 +1038,9 @@ class Gateway:
                     self.page("ARM_REFUSED")
                 self.arm_refused, self._arm_unpaged = codes, waits
                 return
+            if not self._flows_known():  # FF-2: its loss limits could not be judged: restored once they can be
+                self.arm_refused, self._arm_unpaged = ["CASH_FLOWS_UNREADABLE"], False
+                return
             self._drop_kept()  # G-2: an answer kept before the arming was restored is not this arming's
             self.arm_seen, self.arming, self.arm_refused = raw, rec, []
             self._size_floor(rec)
@@ -1491,6 +1496,7 @@ class Gateway:
             outage = getattr(self.b, "outage_s", None)
             if outage is not None and outage() > BROKER_OUTAGE_PAGE_S:
                 self._condition("BROKER_UNREACHABLE")  # one page when an outage passes 60 s (stack-run D5)
+            self._flows_unread = False
             self._read_arm(account)
             self._mirror_marker()  # E5
             if not self.contracts_ok():
@@ -1733,12 +1739,30 @@ class Gateway:
     def _read_flows(self) -> None:
         """E24: today's deposits less withdrawals, read once at arming, so a deposit before arming never masks a loss
         in the day latch (one made during the session still does until the evening job: do not move cash while
-        armed)."""
+        armed). Kept in memory only: after a restart `_flows_known` reads them again."""
+        day = self.ny_date()
         try:
-            self.cash_flows = self.b.cash_flows(self.ny_date())
+            self.cash_flows, self._flows_day = self.b.cash_flows(day), day
         except Exception:  # noqa: BLE001 — unreadable: no adjustment, and paged
-            self.cash_flows = Decimal(0)
+            self.cash_flows, self._flows_day = Decimal(0), None
             self._page_once("CASH_FLOWS_UNREADABLE")
+
+    def _flows_known(self) -> bool:
+        """FF-2: whether this process has read today's flows, asking for them when it has not (once a poll). The
+        limits of the journalled arming are judged, and that arming is restored, only with them: a restart that took
+        them for nothing read a withdrawal as a loss and let a deposit hide one. A read that fails gives no figure:
+        CASH_FLOWS_UNREADABLE is paged as a condition and shown with the reasons entries are off."""
+        day = self.ny_date()
+        if self._flows_day == day:
+            return True
+        if not self._flows_unread:
+            try:
+                self.cash_flows, self._flows_day = self.b.cash_flows(day), day
+                return True
+            except Exception:  # noqa: BLE001 — not read, whatever the cause: never a figure of our own
+                self._flows_unread = True
+        self._condition("CASH_FLOWS_UNREADABLE")
+        return False
 
     def _day_arming(self) -> ArmingRecord | None:
         """F8: the arming whose limits the loss latches are judged by while no arming is held, or None.
@@ -1773,10 +1797,13 @@ class Gateway:
     def _latches(self, account: Account) -> None:
         """The loss latches, judged on a fresh account read: with the limits of the arming held, or, with none held
         and a position open, with those of the day's journalled arming (`_day_arming`, F8). A latch in force disarms
-        (page, journal row, report) whether or not an arming is held: `disarm` needs none."""
-        arm = self.arming if self.arming is not None else self._day_arming()
+        (page, journal row, report) whether or not an arming is held: `disarm` needs none. The journalled arming is
+        judged only with today's deposits and withdrawals read by this process (`_flows_known`, FF-2)."""
+        arm = self.arming
         if arm is None:
-            return
+            arm = self._day_arming()
+            if arm is None or not self._flows_known():
+                return
         realised: dict[str, Decimal] = {}
         today = self.ny_date().isoformat()
         for t in self.oms.trades.values():
@@ -2864,7 +2891,11 @@ class Gateway:
                 "disarmed_codes": sorted(self.disarmed),
                 # P-CAL 12: with the pauses, so an engine sees why its entries are refused
                 "entries_off_codes": sorted(
-                    {*self.entries_off, *(() if self._clock_fresh() else ("BROKER_CLOCK_STALE",))}
+                    {
+                        *self.entries_off,
+                        *(() if self._clock_fresh() else ("BROKER_CLOCK_STALE",)),
+                        *(("CASH_FLOWS_UNREADABLE",) if self._flows_unread else ()),  # FF-2: no limit is judged
+                    }
                 ),
                 "broker_rejected_entries": dict(sorted(self.entry_rejects.items())),  # F4: this session, by class
                 "kill_state": int(kill.state) if kill.state is not None else 0,
