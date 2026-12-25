@@ -397,7 +397,7 @@ class DatabaseLost(Outage):
 
     def _report(self) -> None:
         self._each(self._active(self._bare), self._report_bare)
-        self._each(self._active(set(self._kept) - self._bare), partial(self._say, code=STOP_KEPT))
+        self._each(self._active(set(self._kept) - self._bare), lambda t: self._say(t, STOP_KEPT))
 
     def _report_bare(self, t: Trade) -> None:
         over = (self.gw.lease.unrenewed_s() or 0.0) >= self.gw.lease.window_s

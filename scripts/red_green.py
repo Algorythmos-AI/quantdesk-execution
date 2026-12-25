@@ -12772,7 +12772,7 @@ BREAKS += [
         f"{LD}::test_db6_an_unsold_trade_is_paged_once_and_never_as_a_failed_flatten",
         "risk/database_lost.py",
         "the stop that was kept is not paged",
-        ("partial(self._say, code=STOP_KEPT)", "lambda t: None"),
+        ("lambda t: self._say(t, STOP_KEPT)", "lambda t: None"),
     ),
     b(
         "DB-3",
@@ -14041,6 +14041,36 @@ BREAKS += [
         (
             "            elif self._failed or self._lost:",
             "            else:",
+        ),
+    ),
+    b(
+        "DB-3",
+        f"{LC}::test_db3_with_every_window_used_up_from_one_call_on_the_trade_ends_flat_or_under_its_stop[sell-rests-store back]",
+        "risk/database_lost.py",
+        "no call left from the sell on, the store back: the sell is never taken back",
+        (
+            "            elif self._failed or self._lost:",
+            "            elif False:",
+        ),
+    ),
+    b(
+        "DB-3",
+        f"{LC}::test_db3_with_every_window_used_up_from_one_call_on_the_trade_ends_flat_or_under_its_stop[sell-rests-store away]",
+        "oms/manager.py",
+        "no call left from the sell on: nothing is held to take the sell back",
+        (
+            "(PARTIAL_CALLS if part else 0) + lost +",
+            "(PARTIAL_CALLS if part else 0) +",
+        ),
+    ),
+    b(
+        "DB-3",
+        f"{LC}::test_db3_with_every_window_used_up_from_one_call_on_the_trade_ends_flat_or_under_its_stop[cancel-fills-store away]",
+        "oms/manager.py",
+        "no call left from the stop's cancel on: its confirmation is not held",
+        (
+            "reads = 2 if stop_id and self.s.outage.way_back() else 0",
+            "reads = 0",
         ),
     ),
 ]
