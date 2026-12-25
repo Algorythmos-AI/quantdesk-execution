@@ -230,9 +230,11 @@ def test_a2_a_stop_whose_lookups_answer_429_is_looked_up_no_faster_than_the_cap(
     assert r.oms.s.ob.legs[t.protect_cids[0]].unresolved and "ORDER_OUTCOME_UNKNOWN" in r.pages
     throttled["on"] = False
     start = r.clock()
-    while not r.b.resting_stops(OCC) and (r.clock() - start).total_seconds() < 180:
+    lost = r.oms.s.ob.legs[t.protect_cids[0]]
+    # another stop can rest already: after a minute without a first one the gateway tried to close the trade
+    while not (r.b.resting_stops(OCC) and lost.state is S.ABSENT) and (r.clock() - start).total_seconds() < 180:
         _polls(r, 2)
-    assert r.b.resting_stops(OCC) and r.oms.s.ob.legs[t.protect_cids[0]].state is S.ABSENT
+    assert r.b.resting_stops(OCC) and lost.state is S.ABSENT
 
 
 def test_a2_an_entry_leg_keeps_the_120_s_window(tmp_path: Path) -> None:
