@@ -59,6 +59,7 @@ MOVE_BACKOFF_MAX_S = 60.0
 FLATTEN_QUIET_S = 60.0  # no remembered stop move is tried for this long after any flatten was asked
 MOVE_NOTE_EVERY_S = 300.0  # a remembered move that waits for the budget is noted again this often
 MOVE_PAGE_AFTER_S = 600.0  # and paged once (a warning) when it has waited longer than this, the trade open
+PART_STOPS_TRY_S = 10.0  # two stops of one trade become one at a try this often, once lookups are answered again
 RESIZE_SHORT_MAX_S = 15.0  # a stop for fewer lots than held is resized again within this, whatever the tries
 
 
@@ -113,6 +114,8 @@ class OMS:
         self._flatten_asked: set[str] = set()  # the engines' flatten intents this process has run at least once
         self._views_agree: dict[str, int] = {}  # trade -> fresh views in a row that show its lost order never arrived
         self._no_stop_paged: set[str] = set()  # trades paged NO_STOP_ORDER_UNKNOWN by this process
+        self._fresh = False  # this poll read the account, the open orders and the positions whole
+        self._part_tried: dict[str, dt.datetime] = {}  # trade -> the last try of `_part_stops`
         sender.past_deadline = self.past_deadline
         sender.stop_owner = self.stop_owner
         sender.ob.on_replayed = self._relink
@@ -155,6 +158,7 @@ class OMS:
         working on it, settle it as never arrived (after a look in the order history) and the stop rests again. One that
         shows up later is reopened and booked, as any other. With no such view nothing is sent, and the owner is paged
         once a trade. Called every poll, after the lookups and before the trades are worked."""
+        self._fresh = fresh
         legs = [
             x
             for c in (*t.exit_cids, *t.protect_cids)
@@ -168,19 +172,16 @@ class OMS:
             self._views_agree.pop(t.trade_id, None)
             return  # nothing is held at the broker: the order may have sold, and there is nothing to protect
         lots = sum(x.held for x in self.active() if x.symbol == t.symbol)
-        others = {x.stop_broker_id for x in self.active() if x is not t}
+        stops = {o.id for x in self.active() for o in self.stops_resting(x, open_orders)}
+        own = sum(o.remaining for o in self.stops_resting(t, open_orders))  # the rest's stop, of a lost partial
         if (
             p is None
             or p.qty < lots
-            or p.qty_available < t.held  # a sell the open-orders list does not show would hold them
-            # its own stop for fewer lots counts too: raising it starts with a cancel, and while lookups get no
-            # answer that cancel may never be confirmed, which would leave every lot without a stop, not some
-            or self._resting_sells(t.symbol, [o for o in open_orders if o.id not in others])
+            or p.qty_available < t.held - own  # a sell the open-orders list does not show would hold them
+            or self._resting_sells(t.symbol, [o for o in open_orders if o.id not in stops])
         ):
             self._views_agree.pop(t.trade_id, None)
-            if t.trade_id not in self._no_stop_paged:
-                self._no_stop_paged.add(t.trade_id)
-                self._tpage(t, "NO_STOP_ORDER_UNKNOWN")
+            self._no_stop(t)
             return
         self._views_agree[t.trade_id] = self._views_agree.get(t.trade_id, 0) + 1
         if self._views_agree[t.trade_id] >= 2:
@@ -188,6 +189,103 @@ class OMS:
                 self.s.resolver.never_arrived(leg)
             if any(x.state is S.ABSENT for x in legs):  # not one the history has just shown
                 self.note(t, "LOST_ORDER_SETTLED")
+
+    # ---- a lost sell of a part: two stops until lookups are answered --------------------------------------------
+    def stops_resting(self, t: Trade, open_orders: list[BrokerOrder]) -> list[BrokerOrder]:
+        """Every stop of the trade that rests in `open_orders`: its own first, then any other its protect legs name.
+        There is another only after a sell of a part was lost in a crash (`_part_stops`)."""
+        ids = {t.stop_broker_id} | {
+            x.broker_id for c in t.protect_cids if (x := self.s.ob.legs.get(c)) is not None and not x.terminal
+        }
+        found = [o for o in open_orders if o.id and o.id in ids and o.id not in self.s.gone]
+        return sorted((o for o in found if statuses.is_resting_protection(o)), key=lambda o: o.id != t.stop_broker_id)
+
+    def _lost_part(self, t: Trade) -> bool:
+        """A crash lost a sell of this trade that was then settled as never arrived (also if it showed up later)."""
+        legs = (self.s.ob.legs.get(c) for c in t.exit_cids if c in t.relinked)
+        return any(x is not None and (x.state is S.ABSENT or x.reopened) for x in legs)
+
+    def _no_stop(self, t: Trade) -> None:
+        """Lots of the trade have no stop and nothing can be sent for them: paged once a trade."""
+        if t.trade_id not in self._no_stop_paged:
+            self._no_stop_paged.add(t.trade_id)
+            self._tpage(t, "NO_STOP_ORDER_UNKNOWN")
+
+    def _lookup_answers(self, broker_id: str) -> bool:
+        try:
+            return self.s.read_id(broker_id, priority=True) is not None
+        except TransportError:
+            return False
+
+    def _part_stops(
+        self,
+        t: Trade,
+        cur: BrokerOrder | None,
+        target: int,
+        positions: Mapping[str, Position],
+        open_orders: list[BrokerOrder],
+    ) -> bool:
+        """The stop of a trade whose sell of a part was lost covers the other lots only. Raising it starts with its
+        cancel, and while lookups get no answer nothing confirms that: every lot would be without a stop, not some.
+        So it is touched only after a lookup was answered. Until then a second stop rests for the lots without one,
+        on a fresh view that shows them held and free. The two become one once lookups are answered. True: nothing
+        more to do for this trade's stop in this poll."""
+        if cur is None or not statuses.is_resting_protection(cur) or self._cancel_asked(cur.id):
+            return False
+        extra = [o for o in self.stops_resting(t, open_orders) if o.id != cur.id]
+        if not extra and (cur.remaining >= target or not self._lost_part(t)):
+            return False
+        last, now = self._part_tried.get(t.trade_id), self.now()
+        due = last is None or (now - last).total_seconds() >= PART_STOPS_TRY_S
+        if extra:
+            if due:
+                self._part_tried[t.trade_id] = now
+                if self._lookup_answers(extra[0].id) and self._drop_extra(t, extra):
+                    return False  # one stop again: it is raised below, as any that is too small
+            if cur.remaining + sum(o.remaining for o in extra) >= target:
+                self._resized(t)
+                self._protection_seen(t, cur)
+            return True
+        if self._lookup_answers(cur.id):
+            return False
+        p, need = positions.get(t.symbol), target - cur.remaining
+        lots = sum(x.held for x in self.active() if x.symbol == t.symbol)
+        free = 0 if p is None else min(p.qty_available, p.qty - self._resting_sells(t.symbol, open_orders))
+        legs = [x for c in t.protect_cids if (x := self.s.ob.legs.get(c)) is not None and x.broker_id != cur.id]
+        out = [x for x in legs if not x.terminal and x.state is not S.ABSENT]  # sent, and its end not known
+        if out and not due:
+            return True  # just sent: the next list shows it
+        if due and self._fresh and p is not None and p.qty >= lots and free >= need and not out:
+            self._part_tried[t.trade_id] = now
+            req = stop_request(self._cid(t, "protect"), t.symbol, need, t.asset_class, t.stop_price, t.stop_limit)
+            leg = self.s.send("protect", t.trade_id, t.engine, req, entry=False)
+            t.protect_cids.append(leg.cid)
+            if leg.state is not S.REFUSED:
+                self.note(t, "PART_STOP_RESTED", need)
+                return True
+            self.note(t, "STOP_REFUSED_BY_BROKER", leg.reason)
+        self._no_stop(t)
+        return True
+
+    def _drop_extra(self, t: Trade, extra: list[BrokerOrder]) -> bool:
+        """Cancel and confirm the trade's stops beside its own. False: one may still rest. Each is asked only after a
+        lookup of it was answered, and with the calls held that rest its lots again."""
+        for o in extra:
+            try:
+                seen = self.s.read_id(o.id, priority=True)
+            except TransportError:
+                return False
+            if seen is not None and not statuses.is_terminal(seen.status):
+                if not self.s.reserve(t.trade_id, RESIZE_CALLS):
+                    return False
+                if not self.s.cancel(o.id) and not self._cancel_asked(o.id):
+                    return False
+                ok, seen = self.s.confirm_terminal(o.id, priority=True)
+                if not ok:
+                    return False
+            if seen is not None:
+                self._book_sell(t, seen)
+        return True
 
     # ---- plumbing ----------------------------------------------------------------------------------------------
     def save(self, t: Trade) -> None:
@@ -467,6 +565,13 @@ class OMS:
         if t.held <= 0:
             self._closed(t, "stop")
             return
+        if (cur is None or statuses.is_terminal(cur.status)) and self._lost_part(t):
+            left = [o for o in self.stops_resting(t, open_orders) if o.id != t.stop_broker_id]
+            if left and (cid := self.s.ob.by_broker_id.get(left[0].id)) is not None:
+                # its own stop ended (or never arrived) and another of its stops rests: that one is its stop now
+                t.stop_cid, t.stop_broker_id, t.stop_is_leg = cid, left[0].id, False
+                self.note(t, "PART_STOP_IS_THE_STOP")
+                cur = left[0]
         if (
             cur is not None
             and t.stop_move_cancel == cur.id
@@ -501,6 +606,8 @@ class OMS:
                     return
         pos_now = positions.get(t.symbol)
         target = min(t.held, pos_now.qty) if pos_now is not None and pos_now.qty > 0 else t.held
+        if self._part_stops(t, cur, target, positions, open_orders):
+            return
         if cur is not None and statuses.is_resting_protection(cur) and cur.remaining == target:
             self._resized(t)
             if not self._cancel_asked(cur.id):
@@ -853,6 +960,9 @@ class OMS:
     # ---- exits ---------------------------------------------------------------------------------------------------
     def _cancel_stop(self, t: Trade) -> bool:
         """Cancel the trade's resting stop and confirm. True when no stop of the trade rests any more."""
+        others = [o for o in self.stops_resting(t, list(self.s._open.values())) if o.id != t.stop_broker_id]
+        if not self._drop_extra(t, others):
+            return False
         if not t.stop_broker_id:
             return True
         try:
