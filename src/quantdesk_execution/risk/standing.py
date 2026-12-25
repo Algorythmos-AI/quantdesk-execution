@@ -18,6 +18,10 @@ is paged once, `LATCH_<KIND>`, at the priority that wakes the owner. Exits and p
                   first ask, kept on the trade (`exit_asked_at`); a later ask does not move it. An exit meant to
                   leave lots (a partial) starts nothing. Nothing is sent for it: what the gateway already does for
                   the trade (the stop rested again, a flatten's own tries) carries on. Judged on a fresh view only.
+  sell_refused    the broker refused a trade's sell `MAX_SELL_REFUSALS` times in a row: the trade is blocked
+                  (`Trade.sell_blocked`, oms/manager.py), whoever asked for the sells (an engine's exits, the
+                  gateway's own flatten). The block itself is as before: SELL_REFUSED_REPEATEDLY paged once, the stop
+                  put back after every refusal, a flatten still trying a collared sell each BLOCKED_SELL_EVERY.
 
 The gateway calls `poll` once a poll, after the trades are synced and the kill states applied, on this poll's view of
 the broker or the last usable one, and `asked` for each engine intent it has matched to a trade, before that intent
@@ -40,6 +44,7 @@ if TYPE_CHECKING:
 
 ENGINE_SILENT: Final = "engine_silent"
 EXIT_NOT_FLAT: Final = "exit_not_flat"
+SELL_REFUSED: Final = "sell_refused"
 CLOSING: Final = ("exit", "flatten")
 
 
@@ -86,6 +91,7 @@ class StandingStops:
     def poll(self, *, fresh: bool) -> None:
         """`fresh`: the account was read at this poll (otherwise the last usable view stands)."""
         self._checked(self._silent_engines)
+        self._checked(self._sells_refused)
         if fresh:
             self._checked(self._exits_not_flat)
 
@@ -118,3 +124,7 @@ class StandingStops:
             if t.exit_asked_at and t.held > 0 and now - dt.datetime.fromisoformat(t.exit_asked_at) >= limit:
                 self._trip(EXIT_NOT_FLAT)
                 return
+
+    def _sells_refused(self) -> None:
+        if any(t.sell_blocked for t in self.gw.oms.active()):
+            self._trip(SELL_REFUSED)
