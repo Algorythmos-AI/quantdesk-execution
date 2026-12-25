@@ -1,0 +1,16 @@
+c6ae8a1|-m pytest -q -p no:cacheprovider -s tests/probe_s4c.py::test_q1[exit-False]|-
+c6ae8a1|-m pytest -q -p no:cacheprovider -s tests/probe_s4c.py::test_q1[exit-True]|-
+c6ae8a1|-m pytest -q -p no:cacheprovider -s tests/probe_s4c.py::test_q1[kill3-False]|-
+c6ae8a1|-m pytest -q -p no:cacheprovider -s tests/probe_s4c.py::test_q1[kill3-True]|-
+c6ae8a1|-m pytest -q -p no:cacheprovider -s tests/probe_s4c.py::test_q1[none-False]|-
+c6ae8a1|-m pytest -q -p no:cacheprovider -s tests/probe_s4c.py::test_q1[none-True]|-
+c6ae8a1|-m pytest -q -p no:cacheprovider -s tests/probe_s4c.py -k test_q2|-
+c6ae8a1|-m pytest -q -p no:cacheprovider -s tests/probe_s4c.py -k test_q3|-
+2283b80|-m pytest -q -p no:cacheprovider -s tests/probe_s4c.py::test_q1[exit-False]|-
+2283b80|-m pytest -q -p no:cacheprovider -s tests/probe_s4c.py::test_q1[exit-True]|-
+2283b80|-m pytest -q -p no:cacheprovider -s tests/probe_s4c.py::test_q1[kill3-False]|-
+2283b80|-m pytest -q -p no:cacheprovider -s tests/probe_s4c.py::test_q1[kill3-True]|-
+2283b80|-m pytest -q -p no:cacheprovider -s tests/probe_s4c.py::test_q1[none-False]|-
+2283b80|-m pytest -q -p no:cacheprovider -s tests/probe_s4c.py::test_q1[none-True]|-
+2283b80|-m pytest -q -p no:cacheprovider -s tests/probe_s4c.py -k test_q2|-
+2283b80|-m pytest -q -p no:cacheprovider -s tests/probe_s4c.py -k test_q3|-
