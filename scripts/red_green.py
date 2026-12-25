@@ -10442,7 +10442,7 @@ BREAKS += [
         "jobs.py",
         "an OK run writes no result",
         (
-            "    return exit_code if _eod_result(gw, data_dir, day, out) or exit_code != OK else FAILED",
+            "    return exit_code if _eod_result(gw, data_dir, started, out) or exit_code != OK else FAILED",
             "    return exit_code",
         ),
     ),
@@ -10452,7 +10452,7 @@ BREAKS += [
         "jobs.py",
         "a run that raises writes no result",
         (
-            "    except BaseException:\n        _eod_result(gw, data_dir, day, out)\n        raise",
+            "    except BaseException:\n        _eod_result(gw, data_dir, started, out)\n        raise",
             "    except BaseException:\n        raise",
         ),
     ),
@@ -12544,12 +12544,15 @@ BREAKS += [
 # EODF: a session that does not end flat is not OK at the end-of-day reconcile
 EF = "unit/test_eod_not_flat.py"
 NOT_FLAT_IS = "    something_open = bool(held) or bool(still_open)"
-NOT_FLAT_WRITE = "        _write_block(out, lambda: eod.write_not_flat_block(data_dir, day))\n"
-EOD_HELD = "    held, read = _positions(broker)\n"
-EOD_ORPHANS = '    out["orphans"] = _orphans(gw, broker)\n'
-EOD_RECORDS = "    unreadable, errors = _eod_records(gw, broker, data_dir, day, out)\n"
+NOT_FLAT_WRITE = "        _block_and_page(gw, out, eod.NOT_FLAT, lambda: eod.write_not_flat_block(data_dir, day))\n"
+NOT_FLAT_CODE = '        out["code"], out["not_flat"] = eod.NOT_FLAT, True\n'
+EOD_HELD = "    held, read = ([], False) if refused else _positions(broker)\n"
+EOD_ORPHANS = '    out["orphans"] = None if refused else _orphans(gw, broker)\n'
+EOD_RECORDS = "    unreadable, errors = (True, []) if refused else _eod_records(gw, broker, data_dir, day, out)\n"
 EOD_ERRORS_RAISED = (EOD_RECORDS, EOD_RECORDS + "    if errors:\n        raise errors[0]\n")
+EOD_PAGE = '    gw.page(code)\n    if out["block_unwritten"]'
 EOD_DOWN = '"EOD_RECONCILE_BROKER_UNREADABLE"'
+EOD_JUDGED = "    not_flat = something_open and not _before_close(gw, started)"
 EOD_TRADES = "list(gw.oms.trades.values()), gw.oms.s.ob, symbols"
 EOD_FILLS_READ = "    with contextlib.suppress(Exception):\n        broker.fills(day)\n"
 POSITIONS_EXCEPT = (
@@ -12576,8 +12579,8 @@ BREAKS += [
         "a_contract_still_held_is_not_ok_though_the_fills_agree",
         "a night not flat exits 0",
         (
-            "        gw.page(eod.NOT_FLAT)\n        exit_code = REFUSED",
-            "        gw.page(eod.NOT_FLAT)\n        exit_code = OK",
+            "    elif not_flat:\n        exit_code = REFUSED",
+            "    elif not_flat:\n        exit_code = OK",
         ),
     ),
     ef(
@@ -12588,7 +12591,7 @@ BREAKS += [
     ef(
         "a_contract_held_and_its_trade_active_is_not_ok_and_paged_once",
         "a night not flat is not paged",
-        ("        gw.page(eod.NOT_FLAT)\n", ""),
+        (EOD_PAGE, EOD_PAGE.replace("gw.page(code)", "pass")),
     ),
     ef(
         "holding_a_sell_the_broker_took_before_a_restart_and_never_filled",
@@ -12745,7 +12748,7 @@ BREAKS += [
     ef(
         "the_page_goes_out_when_the_block_cannot_be_written_and_says_so[held]",
         "a not-flat block that cannot be written is raised before the page",
-        (NOT_FLAT_WRITE, "        eod.write_not_flat_block(data_dir, day)\n"),
+        (NOT_FLAT_WRITE, "        eod.write_not_flat_block(data_dir, day)\n        gw.page(eod.NOT_FLAT)\n"),
     ),
     ef(
         "the_page_goes_out_when_the_block_cannot_be_written_and_says_so[active]",
@@ -12762,8 +12765,8 @@ BREAKS += [
         "a_mismatch_s_page_goes_out_too_when_its_block_cannot_be_written",
         "a mismatch's block that cannot be written is raised before the page",
         (
-            "        _write_block(out, lambda: eod.write_block(data_dir, res))\n",
-            "        eod.write_block(data_dir, res)\n",
+            '        _block_and_page(gw, out, "RECONCILE_MISMATCH", lambda: eod.write_block(data_dir, res))\n',
+            '        eod.write_block(data_dir, res)\n        gw.page("RECONCILE_MISMATCH")\n',
         ),
     ),
     ef(
@@ -12831,7 +12834,7 @@ BREAKS += [
     ef(
         "a_trade_open_before_the_close_is_not_judged_and_never_ok[start0-at0]",
         "a healthy trade open during the session is paged and blocks the next arming",
-        ("    not_flat = something_open and not _before_close(gw)", "    not_flat = something_open"),
+        (EOD_JUDGED, "    not_flat = something_open"),
     ),
     ef(
         "a_trade_open_before_the_close_is_not_judged_and_never_ok[start2-at2]",
@@ -12846,7 +12849,7 @@ BREAKS += [
     ef(
         "a_flat_account_before_the_close_ends_clean_and_the_night_is_judged_after_it",
         "every run before the close is refused, a flat account's too",
-        ("    elif something_open:", "    elif something_open or _before_close(gw):"),
+        ("    elif something_open:", "    elif something_open or _before_close(gw, started):"),
     ),
     ef(
         "from_the_close_on_a_night_not_flat_is_judged[start1-at1]",
@@ -12878,7 +12881,7 @@ BREAKS += [
     ef(
         "an_absent_entry_is_open_until_its_late_watch_is_over[1-EOD_NOT_FLAT]",
         "an absent entry is let go while its order is still looked for",
-        (" and now - leg.sent_at >= LATE_WATCH", ""),
+        ("    return leg.broker_refused or now - leg.sent_at >= LATE_WATCH", "    return True"),
         file="reconcile/eod.py",
     ),
     *(
@@ -12887,7 +12890,7 @@ BREAKS += [
             (
                 "_positions_not_read",
                 "an absent entry is let go though the positions were not read",
-                ("held is not None and t.symbol not in held", "t.symbol not in (held or ())"),
+                ("held is None or t.symbol in held", "t.symbol in (held or ())"),
             ),
             (
                 "_something_filled",
@@ -12905,7 +12908,7 @@ BREAKS += [
     ef(
         "everything_else_about_an_open_trade_stays_strict[_positions_not_read_whole]",
         "an absent entry is let go though a row of the positions was malformed",
-        ("    symbols = {p.symbol for p in held} if read else None", "    symbols = {p.symbol for p in held}"),
+        ("in held} if read and broker.account_verified else", "in held} if broker.account_verified else"),
     ),
     Break(
         "EODF",
@@ -12947,15 +12950,15 @@ BREAKS += [
         (EOD_HELD, EOD_FILLS_READ + "    broker.option_events(day)\n" + EOD_HELD),
     ),
     ef(
-        "a_fill_mismatch_with_a_position_held_is_still_a_mismatch",
-        "the not-flat page goes out before its block, and before the fills are compared",
+        "the_page_follows_its_block",
+        "the not-flat page goes out before its block",
         (NOT_FLAT_WRITE, "        gw.page(eod.NOT_FLAT)\n" + NOT_FLAT_WRITE),
     ),
     ef(
         "a_run_ended_in_the_middle_leaves_the_block_and_the_night_s_code",
         "the night's code is set at the end of the run",
-        ('        out["code"] = eod.NOT_FLAT\n' + NOT_FLAT_WRITE, NOT_FLAT_WRITE),
-        ("        gw.page(eod.NOT_FLAT)\n", '        out["code"] = eod.NOT_FLAT\n        gw.page(eod.NOT_FLAT)\n'),
+        (NOT_FLAT_CODE, '        out["not_flat"] = True\n'),
+        ("    elif not_flat:\n", '    elif not_flat:\n        out["code"] = eod.NOT_FLAT\n'),
     ),
     ef(
         "whatever_the_broker_holds_is_not_flat[100-stock]",
@@ -12985,6 +12988,187 @@ BREAKS += [
         "the_page_goes_out_when_the_block_cannot_be_written_and_says_so[held]",
         "a block that cannot be written is swallowed in silence",
         ('        out["block_unwritten"] = True\n', "        pass\n"),
+    ),
+    # a fills row that says no whole quantity
+    ef(
+        "a_fills_row_without_a_whole_quantity_is_unreadable_never_dropped[text]",
+        "the run does not look at whether a fills row was malformed",
+        ('    if getattr(fills, "malformed", 0):', "    if False:"),
+    ),
+    ef(
+        "a_fills_row_without_a_whole_quantity_is_unreadable_never_dropped[missing]",
+        "a fills row without a quantity is a fill of zero",
+        ("if n is None or n <= 0 or", "if n is not None and n <= 0 or n is not None and"),
+        file="broker/alpaca.py",
+    ),
+    ef(
+        "a_fills_row_without_a_whole_quantity_is_unreadable_never_dropped[negative]",
+        "a fill of less than nothing is read as one",
+        ("if n is None or n <= 0 or", "if n is None or n == 0 or"),
+        file="broker/alpaca.py",
+    ),
+    ef(
+        "our_own_fills_are_never_cut_to_a_whole_number",
+        "a fill that is not whole is cut to one that is",
+        (" or n != n.to_integral_value()", ""),
+        file="broker/alpaca.py",
+    ),
+    ef(
+        "a_fills_row_without_a_whole_quantity_is_unreadable_never_dropped[no-object]",
+        "a fills row that is no object is passed over",
+        (
+            '                if not isinstance(a, Mapping):\n                    raise TransportError("BAD_ACTIVITY")',
+            "                if not isinstance(a, Mapping):\n                    continue",
+        ),
+        file="broker/alpaca.py",
+    ),
+    ef(
+        "a_bad_fills_row_is_counted_and_the_rows_themselves_read_as_before",
+        "a fills row without a whole quantity is taken from every reader",
+        (
+            "                    out.malformed += 1\n",
+            "                    out.malformed += 1\n                    continue\n",
+        ),
+        file="broker/alpaca.py",
+    ),
+    # an entry the broker refused
+    ef(
+        "an_entry_the_broker_refused_does_not_cost_the_next_night[403]",
+        "a refused entry is open for the 8 hours, as one whose answer was lost",
+        ("return leg.broker_refused or now", "return now"),
+        file="reconcile/eod.py",
+    ),
+    ef(
+        "an_entry_the_broker_refused_does_not_cost_the_next_night[422]",
+        "the refusal is not journalled: the job, another process, never learns of it",
+        ('json.dumps({"refused": leg.reason}) if leg.broker_refused else None', "None"),
+        file="outbox/store.py",
+    ),
+    ef(
+        "any_answer_that_is_no_refusal_stays_open_for_the_late_watch[408]",
+        "a 408 is a refusal",
+        ("4(?!08|29)", "4(?!29)"),
+        file="outbox/store.py",
+    ),
+    ef(
+        "any_answer_that_is_no_refusal_stays_open_for_the_late_watch[429]",
+        "a 429 is a refusal",
+        ("4(?!08|29)", "4(?!08)"),
+        file="outbox/store.py",
+    ),
+    ef(
+        "any_answer_that_is_no_refusal_stays_open_for_the_late_watch[500]",
+        "a 5xx is a refusal",
+        ("BROKER_REJECTED_4(?!08|29)", "BROKER_REJECTED_[45](?!08|29)"),
+        file="outbox/store.py",
+    ),
+    ef(
+        "a_refused_entry_is_let_go_on_nothing_less_than_all_the_conditions[_positions_not_read]",
+        "a refused entry is let go though the positions were not read",
+        ("held is None or t.symbol in held", "t.symbol in (held or ())"),
+        file="reconcile/eod.py",
+    ),
+    ef(
+        "a_refused_entry_is_let_go_on_nothing_less_than_all_the_conditions[_still_entering]",
+        "a refused entry is let go before its trade is given up as absent",
+        (' or t.state != "absent"', ""),
+        file="reconcile/eod.py",
+    ),
+    ef(
+        "a_fill_of_a_refused_entry_that_shows_up_is_a_mismatch",
+        "a fill of an order the journal does not know is passed over",
+        ("sorted(set(journal) | set(got))", "sorted(journal)"),
+        file="reconcile/eod.py",
+    ),
+    ef(
+        "the_refusal_is_all_a_restart_learns_from_its_new_journal_field",
+        "a restart brings the refusal back as the leg's reason, and answers a re-post anew",
+        (
+            '                leg.broker_refused = _refusal(r.get("raw"))\n',
+            '                leg.broker_refused = _refusal(r.get("raw"))\n                leg.reason = str(r.get("raw"))\n',
+        ),
+        file="outbox/store.py",
+    ),
+    # told at once, and of everything
+    ef(
+        "the_owner_is_told_before_anything_else_is_read[open_orders]",
+        "the not-flat page waits for the rest of the run",
+        (NOT_FLAT_WRITE, '        _block_and_page(gw, out, "", lambda: eod.write_not_flat_block(data_dir, day))\n'),
+        ("    elif not_flat:\n", "    elif not_flat:\n        gw.page(eod.NOT_FLAT)\n"),
+    ),
+    ef(
+        "each_thing_that_is_true_is_paged_once[unreadable-mismatch]",
+        "positions not read are told only when nothing else is wrong",
+        ('    if not read and not refused:\n        gw.page("EOD_POSITIONS_UNREADABLE")\n', ""),
+        (
+            '        out["code"] = "EOD_POSITIONS_UNREADABLE"\n',
+            '        out["code"] = "EOD_POSITIONS_UNREADABLE"\n        gw.page("EOD_POSITIONS_UNREADABLE")\n',
+        ),
+    ),
+    ef(
+        "each_thing_that_is_true_is_paged_once[held-mismatch]",
+        "the file of a mismatch does not say that the night was not flat",
+        ('        doc["not_flat"] = True\n', "        pass\n"),
+        file="reconcile/eod.py",
+    ),
+    ef(
+        "each_thing_that_is_true_is_paged_once[held-agree]",
+        "the file says not flat twice",
+        ("    if not_flat and code != NOT_FLAT:", "    if not_flat:"),
+        file="reconcile/eod.py",
+    ),
+    ef(
+        "two_blocks_not_written_are_told_once",
+        "each block not written is paged",
+        (" and not told:", ":"),
+    ),
+    # the account the key opened
+    ef(
+        "the_key_opens_another_account_is_never_ok[flat]",
+        "the run does not ask whose account it reads",
+        ("    refused = _another_account(broker)\n", "    refused = False\n"),
+        ("    if not broker.account_verified:  # read at last", "    if False:  # read at last"),
+    ),
+    ef(
+        "the_key_opens_another_account_is_never_ok[holding]",
+        "the positions of another account are judged",
+        (EOD_HELD, "    held, read = _positions(broker)\n"),
+    ),
+    ef(
+        "the_key_opens_another_account_is_never_ok[flat]",
+        "the owner is not told which rule refused the account",
+        ('getattr(broker, "account_refused", ()):  # the policy', "():  # the policy"),
+    ),
+    ef(
+        "the_other_account_is_found_out_by_a_later_read_of_the_run",
+        "what was read before another account was found out is judged",
+        ("    if not broker.account_verified:  # read at last", "    if False:  # read at last"),
+    ),
+    ef(
+        "an_account_that_cannot_be_read_does_not_hide_what_its_key_holds",
+        "an account that cannot be read is another one (no block)",
+        ('return bool(getattr(broker, "account_refused", ()))', "return True"),
+    ),
+    ef(
+        "an_empty_account_that_is_not_known_to_be_ours_closes_no_trade[codes1-accounts1]",
+        "positions of an account not verified show that a contract is gone",
+        ("in held} if read and broker.account_verified else", "in held} if read else"),
+    ),
+    # the run's start
+    ef(
+        "midnight_during_a_read_changes_nothing[positions]",
+        "the hour is taken after the positions are read: past midnight nothing is judged",
+        (EOD_JUDGED, EOD_JUDGED.replace("started", "gw.ny_now()")),
+    ),
+    ef(
+        "midnight_during_a_read_changes_nothing[fills]",
+        "the file is the day's in which the run ended",
+        ("            started.date(),\n", "            gw.ny_date(),\n"),
+    ),
+    ef(
+        "a_run_begun_before_the_close_is_one_whenever_it_ends",
+        "the file is stamped with the run's end",
+        ("            started,\n            out[", "            gw.now(),\n            out["),
     ),
 ]
 

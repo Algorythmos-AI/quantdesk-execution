@@ -1174,7 +1174,7 @@ def test_eodflat_an_entry_the_broker_refused_does_not_cost_the_next_night(tmp_pa
         BrokerRejected(429, "too many requests"),
         BrokerRejected(500, "not a refusal"),
     ],
-    ids=str,
+    ids=["timeout", "http-429", "http-503", "no-status", "408", "429", "500"],
 )
 def test_eodflat_any_answer_that_is_no_refusal_stays_open_for_the_late_watch(tmp_path: Path, err: Exception) -> None:
     r, _ = answered(tmp_path, err)
