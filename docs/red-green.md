@@ -1536,6 +1536,7 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | EODF | `test_eodflat_everything_else_about_an_open_trade_stays_strict[_something_sold]` | an absent entry with a sell is let go (`reconcile/eod.py`) | yes | yes |
 | EODF | `test_eodflat_everything_else_about_an_open_trade_stays_strict[_still_entering]` | a trade still entering is let go by its leg alone (`reconcile/eod.py`) | yes | yes |
 | EODF | `test_eodflat_everything_else_about_an_open_trade_stays_strict[_positions_not_read_whole]` | an absent entry is let go though a row of the positions was malformed (`jobs.py`) | yes | yes |
+| EODF | `test_e14_a_delivery_is_protected_and_closed_only_on_the_owners_request` | a night that ends holding a delivery blocks nothing: the next arming is allowed (`jobs.py`) | yes | yes |
 | EODF | `test_eodflat_an_absent_entry_is_open_until_its_late_watch_is_over[1-EOD_NOT_FLAT]` | an absent trade is never an open one (`reconcile/eod.py`) | yes | yes |
 | EODF | `test_eodflat_a_trade_of_an_earlier_day_still_active_is_not_flat[open]` | only the trades of the day are looked at (`jobs.py`) | yes | yes |
 | EODF | `test_eodflat_a_trade_still_active_counts_whichever_engine_it_is_of[execution]` | the gateway's own trades (a delivery's close) are not looked at (`jobs.py`) | yes | yes |
