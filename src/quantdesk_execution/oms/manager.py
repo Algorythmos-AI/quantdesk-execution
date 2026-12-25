@@ -836,6 +836,7 @@ class OMS:
     def _give_up(self, t: Trade, positions: Mapping[str, Position], open_orders: list[BrokerOrder]) -> None:
         """Protection cannot be rested: page and close (C2), and keep managing the trade until it is flat (#635)."""
         if t.trade_id in self._closing:
+            self.unprotected(t)  # a flatten of it is under way: the latch all the same, before any entry
             return
         self._tpage(t, "PROTECT_FAILED_CLOSING")
         self.unprotected(t)

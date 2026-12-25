@@ -16,7 +16,8 @@ is paged once, `LATCH_<KIND>`, at the priority that wakes the owner. Exits and p
   exit_not_flat   an engine's exit or flatten of a whole trade (every lot the trade held when it was asked) was
                   first asked `exit_not_flat_s` ago and, in session, the trade still holds. The time runs from the
                   first ask, kept on the trade (`exit_asked_at`); a later ask does not move it. An exit meant to
-                  leave lots (a partial) starts nothing. Nothing is sent for it: what the gateway already does for
+                  leave lots (a partial) starts nothing; before the entry's fill is booked it is
+                  measured against what the entry was sent for. Nothing is sent for it: what the gateway already does for
                   the trade (the stop rested again, a flatten's own tries) carries on. Judged on a fresh view only.
   sell_refused    the broker refused a trade's sell `MAX_SELL_REFUSALS` times with none taken in between, whoever
                   asked for the sells (an engine's exits, the gateway's own flatten). A sell this gateway's own call
@@ -43,8 +44,8 @@ The first-fill closers (F7) are here too. They add no latch of their own: a trad
 not keep it protected trips `unprotected`, the latch that already means that.
 
   * The latch comes first, then the sell; a latch that cannot be written never holds the sell back. Each trade's file
-    says which latch it was a reason for and whether that latch stood (`Trade.latched`), so a start counts a fault
-    that never latched, the trade closed or not, and never one the owner has cleared.
+    says which latch it was a reason for and whether that latch stood (`Trade.latched`), for all six, so a start
+    counts a fault that never latched, the trade closed or not, and never one the owner has cleared.
   * A stop is cancelled for a close only when what is left of the poll holds the cancel, its landing and the sell
     (`_fits`); else the trade waits under its stop and is worked first at the next poll (`ahead`), the oldest try
     first. Once a cancel is out the closer goes on with the trade at every poll. A silent engine's trades are closed
@@ -141,8 +142,8 @@ class StandingStops:
         # the latches whose condition held when it was last judged (`_trip` was asked for it), file or no file
         self._holding: set[str] = set()
         self._stop_in_time: set[str] = set()  # trades whose first stop was judged in time (F7), in this process
-        # latches that could not be written, tried again at every poll (`waits`); in this process only: what was found
-        # on a trade is on the trade's file too (`Trade.latched`)
+        # latches that could not be written, tried again at every poll; in this process only: every one was found on a
+        # trade, and is on that trade's file for a later start (`Trade.latched`)
         self._owed: dict[str, None] = {}
         # the closers' trades: when each was last gone on with, those left under their stop for want of time (and why
         # they are closed), those gone on with at this poll (`_close`)
@@ -171,22 +172,40 @@ class StandingStops:
         """A fault of the trade `t` that `kind` latches for: on the trade's file first, then the latch, then that it
         stood. Raises what the latch raised: it is then owed, and the trade's file says so to a later start."""
         if kind not in t.latched:
-            t.latched[kind] = False
-            with contextlib.suppress(Exception):  # the latch is what counts, and it is tried whatever this does
-                self.gw.oms.save(t)
-        self._trip(kind, holds=False)
-        if not t.latched[kind]:
-            t.latched[kind] = True
-            with contextlib.suppress(Exception):  # not written: a later start counts the trade once more
-                self.gw.oms.save(t)
+            self._mark(t, kind, stood=False)
+        try:
+            self._trip(kind, holds=False)
+        except Exception:
+            self._mark(t, kind, stood=False)  # it stood once, was cleared, and could not be written again
+            raise
+        self._mark(t, kind, stood=True)
 
-    def unprotected(self) -> None:
-        """The gateway's own count of polls with no stop has come to its end (`Gateway._count_unprotected`)."""
-        self._trip(UNPROTECTED, holds=False)
+    def _mark(self, t: Trade, kind: str, *, stood: bool) -> None:
+        """On the trade's file: the latch it was a reason for, and whether that latch stood."""
+        if t.latched.get(kind) is stood:
+            return
+        t.latched[kind] = stood
+        # the latch is what counts, and it is tried whatever becomes of this. With `stood` not written a later start
+        # counts the trade once more
+        with contextlib.suppress(Exception):
+            self.gw.oms.save(t)
+
+    def _all_found(self, trades: list[Trade], kind: str) -> None:
+        """The condition of `kind` holds for `trades`: each one is marked, whatever becomes of the latch."""
+        fault: Exception | None = None
+        for t in trades:
+            self._holding.add(kind)
+            try:
+                self._found(t, kind)
+            except Exception as e:  # noqa: BLE001 — told once every trade is marked
+                fault = e
+        if fault is not None:
+            raise fault
 
     def given_up(self, t: Trade) -> None:
-        """A trade the gateway could not protect, before it is sold for it (`OMS.unprotected`, and a late first stop
-        here). Never raises: the sell goes out whatever becomes of the latch."""
+        """A trade the gateway could not protect: before it is sold for it (`OMS.unprotected`, and a late first stop
+        here), or at the end of the gateway's own count of polls with no stop (`Gateway._count_unprotected`). Never
+        raises: the sell goes out, and the other trades are counted, whatever becomes of the latch."""
         try:
             try:
                 self._found(t, UNPROTECTED)
@@ -257,9 +276,27 @@ class StandingStops:
         return any(gw.hb.age_s(e) is None and any(t.held > 0 for t in gw.oms.active(e)) for e in gw.engines)
 
     def entry_codes(self) -> list[str]:
-        """What refuses every entry beside the latches in force: a latch that is owed, or an engine that holds a trade
-        and has not been heard since this process started. Reads only; never raises."""
-        return ["LATCHED"] if self._not_stood() or self._unheard() else []
+        """What refuses every entry beside the latches in force: a latch that is owed, an engine that holds a trade and
+        has not been heard since this process started, or a trade out of its time (`_overtime`). Reads only; never
+        raises."""
+        return ["LATCHED"] if self._not_stood() or self._unheard() or self._overtime() else []
+
+    def _overtime(self) -> bool:
+        """A trade still held by its own books, `exit_not_flat_s` after its exit was asked or after its session's close.
+        The latch and its disarm wait for a view that was read; an entry does not, however long the reads fail. What
+        cannot be told refuses it too."""
+        try:
+            return any(t.held > 0 and (self._not_flat(t) or self._past_close(t)) for t in self.gw.oms.active())
+        except Exception:  # noqa: BLE001 — the entry gate is never broken by a stop
+            return True
+
+    def _not_flat(self, t: Trade) -> bool:
+        limit = dt.timedelta(seconds=self.gw.lim.exit_not_flat_s)
+        return bool(t.exit_asked_at) and self.gw.now() - dt.datetime.fromisoformat(t.exit_asked_at) >= limit
+
+    def _past_close(self, t: Trade) -> bool:
+        close = self.gw._close_at()
+        return t.date < self.gw.ny_date().isoformat() or (close is not None and self.gw.now() >= close)
 
     def starting(self, codes: list[str]) -> bool:
         """An arming refused with `codes` waits unpaged: all that refuses it is an engine not heard yet, and this
@@ -294,14 +331,15 @@ class StandingStops:
         kind = intent["kind"]
         if kind not in CLOSING or intent["intent_id"] in t.exit_intents:
             return
-        if not t.exit_asked_at and (kind == "flatten" or int(intent["qty"]) >= t.held):
+        # before the entry's fill is booked the whole trade is what the entry was sent for
+        if not t.exit_asked_at and (kind == "flatten" or int(intent["qty"]) >= (t.held or t.qty)):
             t.exit_asked_at = to_utc_iso(self.gw.now())  # saved with the tie, before anything is sent
         day = self.gw.ny_date()
         if BLIND.fullmatch(str(intent["reason_code"])) and any(
             self._blind(x, day) for x in self.gw.oms.trades.values() if x is not t and x.engine == t.engine
         ):
             # this trade's first trips it. A later one finds it in force, or trips it again after a removal
-            self._trip(BLIND_EXITS, holds=False)
+            self._found(t, BLIND_EXITS)
 
     def _blind(self, t: Trade, day: dt.date) -> bool:
         """An exit or flatten tied to the trade `t` was blind and is of the New York day `day` (the day in its id,
@@ -517,26 +555,18 @@ class StandingStops:
             self._session_since = gw.hb.monotonic()
         fault: Exception | None = None
         held = [t for e in gw.engines if self._silent(e) for t in gw.oms.active(e) if t.held > 0]
-        for t in held:  # the latch first, for every trade; one that cannot be written never holds a close back
-            self._holding.add(ENGINE_SILENT)
-            try:
-                self._found(t, ENGINE_SILENT)
-            except Exception as e:  # noqa: BLE001 — told once the trades are closed
-                fault = e
+        try:  # the latch first, for every trade; one that cannot be written never holds a close back
+            self._all_found(held, ENGINE_SILENT)
+        except Exception as e:  # noqa: BLE001 — told once the trades are closed
+            fault = e
         for t in self._in_turn(held):
             self._close(t, ENGINE_SILENT)
         if fault is not None:
             raise fault
 
     def _exits_not_flat(self) -> None:
-        gw = self.gw
-        if not gw._in_session():
-            return
-        now, limit = gw.now(), dt.timedelta(seconds=gw.lim.exit_not_flat_s)
-        for t in gw.oms.active():
-            if t.exit_asked_at and t.held > 0 and now - dt.datetime.fromisoformat(t.exit_asked_at) >= limit:
-                self._trip(EXIT_NOT_FLAT)
-                return
+        if self.gw._in_session():
+            self._all_found([t for t in self.gw.oms.active() if t.held > 0 and self._not_flat(t)], EXIT_NOT_FLAT)
 
     def _sells_refused(self) -> None:
         # the third refusal itself is on the trade's file (`OMS._sell_refused`) and tripped by `_still_owed`; this is
@@ -547,13 +577,9 @@ class StandingStops:
                 self._found(t, SELL_REFUSED)
 
     def _held_past_close(self) -> None:
-        gw = self.gw
-        today, close = gw.ny_date().isoformat(), gw._close_at()
-        closed = close is not None and gw.now() >= close
-        for t in gw.oms.active():
-            if t.held <= 0 or not (closed or t.date < today):
-                continue
-            pos = gw.positions.get(t.symbol)
-            if pos is not None and pos.qty > 0:
-                self._trip(HELD_PAST_CLOSE)
-                return
+        def at_the_broker(t: Trade) -> bool:
+            pos = self.gw.positions.get(t.symbol)
+            return pos is not None and pos.qty > 0
+
+        held = [t for t in self.gw.oms.active() if t.held > 0 and self._past_close(t) and at_the_broker(t)]
+        self._all_found(held, HELD_PAST_CLOSE)

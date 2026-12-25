@@ -1763,7 +1763,7 @@ class Gateway:
             n = self._unprotected.get(t.trade_id, 0) + 1
             self._unprotected[t.trade_id] = n
             if n >= self.lim.unprotected_polls_latch:
-                self.standing.unprotected()
+                self.standing.given_up(t)
         for k in set(self._unprotected) - seen:
             del self._unprotected[k]
 
