@@ -325,6 +325,21 @@ def test_qp_every_page_code_is_on_the_ringing_list_or_is_written_down_as_silent(
     assert undecided(Pages(SRC)) == [], "decide each: quiet.RINGS, or SILENT here with one word why"
 
 
+COMING = {  # raised by branches not merged yet
+    "DATABASE_LOST_NO_STOP",
+    "EOD_NOT_FLAT",
+    "EOD_POSITIONS_UNREADABLE",
+    "LATCH_EXIT_NOT_FLAT",
+    "LATCH_HELD_PAST_CLOSE",
+}
+
+
+@pytest.mark.parametrize("code", sorted(RINGS - COMING))
+def test_qp_every_ringing_code_is_one_this_tree_raises(code: str) -> None:
+    """A code renamed where it is raised, and not on the list, would go quiet."""
+    assert code in Pages(SRC).codes
+
+
 def test_qp_no_code_is_on_both_lists_and_every_silent_one_says_why_in_a_word() -> None:
     assert not RINGS & SILENT.keys() and not [c for c in RINGS if c.startswith(tuple(FAMILIES))]
     assert all(w.isalpha() for w in [*SILENT.values(), *FAMILIES.values()])

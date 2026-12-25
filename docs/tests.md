@@ -1693,11 +1693,11 @@ published snapshot does not carry it.
 - `test_bva_the_snapshot_does_not_carry_it_and_still_passes_its_schema` (guard)
 - `test_bva_it_is_the_only_key_added_to_the_answer` (guard: no key dropped)
 
-## QP: the owner's quiet hours (unit/test_quiet_pages.py, unit/test_quiet_pages_core.py)
+## QP: the owner's quiet hours (unit/test_quiet_pages.py, unit/test_quiet_pages_core.py, unit/test_quiet_pages_codes.py)
 
 In the quiet hours a page makes a sound only when a trade may be open and the system cannot protect or close it;
 every other page is sent without sound (docs/quiet-hours.md). The first file is the rule, the second the two channels
-on core's real `Alerts` and `Pager`, down to the request on the wire.
+on core's real `Alerts` and `Pager`, down to the request on the wire, the third the list of every page code in `src`.
 
 - `test_qp_a_setting_that_is_missing_malformed_or_names_no_time_zone_gives_no_quiet_hours`
 - `test_qp_the_setting_is_read_from_its_variable_and_has_no_default`
@@ -1706,7 +1706,6 @@ on core's real `Alerts` and `Pager`, down to the request on the wire.
 - `test_qp_the_hours_follow_the_wall_clock_through_both_daylight_saving_changes`
 - `test_qp_a_time_with_no_zone_is_never_taken_for_a_quiet_one`
 - `test_qp_the_ringing_codes_are_the_owner_s_list_and_the_two_of_a_job_that_cannot_tell`
-- `test_qp_every_ringing_code_is_one_this_tree_raises`
 - `test_qp_a_listed_code_is_marked_silent_only_when_nothing_is_held`
 - `test_qp_a_trade_state_that_cannot_be_read_rings`
 - `test_qp_a_code_off_the_list_keeps_its_key_and_the_trades_are_not_even_asked`
@@ -1727,6 +1726,9 @@ on core's real `Alerts` and `Pager`, down to the request on the wire.
 - `test_qp_a_poll_that_finds_a_trade_with_no_stop_rings`
 - `test_qp_a_do_not_exercise_sweep_that_never_read_the_positions_rings`
 - `test_qp_the_expiry_job_that_cannot_read_the_positions_rings`
+- `test_qp_a_close_that_is_put_off_makes_no_sound`
+- `test_qp_joined_an_option_an_engine_cannot_flatten_rings_five_minutes_on_though_its_price_steps_ran_out`
+- `test_qp_a_listed_page_rings_whatever_numbers_follow_its_code`
 - `test_qp_core_a_listed_page_rings_on_both_channels_with_a_trade_held`
 - `test_qp_core_a_listed_page_makes_no_sound_on_either_channel_with_nothing_held`
 - `test_qp_core_any_other_page_makes_no_sound_whatever_is_held`
@@ -1759,3 +1761,8 @@ on core's real `Alerts` and `Pager`, down to the request on the wire.
 - `test_qp_core_the_start_goes_on_as_usual_without_a_usable_setting`
 - `test_qp_core_a_core_the_rule_does_not_fit_starts_as_usual_and_rings`
 - `test_qp_core_what_core_calls_quiet_is_pinned`
+- `test_qp_every_page_code_is_on_the_ringing_list_or_is_written_down_as_silent`
+- `test_qp_every_ringing_code_is_one_this_tree_raises`
+- `test_qp_no_code_is_on_both_lists_and_every_silent_one_says_why_in_a_word`
+- `test_qp_the_silent_list_and_the_places_hold_nothing_that_is_gone`
+- `test_qp_a_new_code_is_found_however_it_is_raised`

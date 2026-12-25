@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import datetime as dt
 import json
-import re
 import threading
 from collections.abc import Callable
 from decimal import Decimal
@@ -52,13 +51,6 @@ LISTED = (
     "LATCH_HELD_PAST_CLOSE",
 )
 CANNOT_TELL = ("EOD_POSITIONS_UNREADABLE", "DNE_SWEEP_FAILED")  # a job that does not know whether a trade is open
-COMING = {  # raised by branches not merged yet
-    "DATABASE_LOST_NO_STOP",
-    "EOD_NOT_FLAT",
-    "EOD_POSITIONS_UNREADABLE",
-    "LATCH_EXIT_NOT_FLAT",
-    "LATCH_HELD_PAST_CLOSE",
-}
 
 
 def utc(text: str) -> dt.datetime:
@@ -198,15 +190,6 @@ def test_qp_a_time_with_no_zone_is_never_taken_for_a_quiet_one() -> None:
 # ---- which pages ring ----------------------------------------------------------------------------------------------
 def test_qp_the_ringing_codes_are_the_owner_s_list_and_the_two_of_a_job_that_cannot_tell() -> None:
     assert frozenset(LISTED + CANNOT_TELL) == RINGS
-
-
-@pytest.mark.parametrize("code", sorted(RINGS - COMING))
-def test_qp_every_ringing_code_is_one_this_tree_raises(code: str) -> None:
-    """A code renamed where it is raised, and not here, would go quiet."""
-    texts = "\n".join(p.read_text(encoding="utf-8") for p in SRC.rglob("*.py") if p.name != "quiet.py")
-    assert re.search(
-        rf'(page|_page_once|_condition|_tpage|note_once)\((t, )?"{code}"|rep\.codes\.append\("{code}"\)', texts
-    )
 
 
 @pytest.mark.parametrize("numbered", [False, True])
@@ -431,6 +414,8 @@ def _real(r: Rig) -> Fired:
 
 
 def _keys(f: Fired, code: str) -> set[str]:
+    """The keys `code` went out under. The plain one rings only because the code is listed."""
+    assert listed(code)
     return {k for k in f.keys if k.startswith(code.lower() + ":")}
 
 

@@ -39,8 +39,9 @@ from zoneinfo import ZoneInfo
 from quantdesk_core import pushover, telegram
 from quantdesk_core.alerts import Alerts
 
-# The pages that ring in the quiet hours while a trade may be open. Numbers may follow the code (`listed`). A code that is not here is sent without sound; tests/unit/test_quiet_pages_codes.py has the list of
-# those, and fails for a code of `src` that is on neither.
+# The pages that ring in the quiet hours while a trade may be open. Numbers may follow the code (`listed`). A code that
+# is not here is sent without sound; tests/unit/test_quiet_pages_codes.py has the list of those, and fails for a code
+# of `src` that is on neither.
 UNPROTECTED: Final = frozenset(
     {
         "NO_STOP_ORDER_UNKNOWN",

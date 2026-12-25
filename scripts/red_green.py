@@ -12543,6 +12543,7 @@ BREAKS += [
 # ---- QP: the owner's quiet hours (quiet.py) ------------------------------------------------------------------------
 QP = "unit/test_quiet_pages.py"
 QPC = "unit/test_quiet_pages_core.py"
+QPL = "unit/test_quiet_pages_codes.py"
 BREAKS += [
     b(
         "QP",
@@ -12625,7 +12626,7 @@ BREAKS += [
     ),
     b(
         "QP",
-        f"{QP}::test_qp_every_ringing_code_is_one_this_tree_raises",
+        f"{QPL}::test_qp_every_ringing_code_is_one_this_tree_raises",
         "oms/manager.py",
         "a listed code is renamed where it is raised",
         ('self._tpage(t, "UNPROTECTED_NO_ROOM")', 'self._tpage(t, "STOP_HAS_NO_ROOM")'),
@@ -12635,7 +12636,7 @@ BREAKS += [
         f"{QP}::test_qp_a_listed_code_is_marked_silent_only_when_nothing_is_held",
         "quiet.py",
         "a page about one trade is not found on the list",
-        ('    return re.sub(r"_T\\d+$", "", code) in RINGS', "    return code in RINGS"),
+        ('    return re.sub(r"(_\\d+)?(_T\\d+)?$", "", code, count=1) in RINGS', "    return code in RINGS"),
     ),
     b(
         "QP",
@@ -12916,6 +12917,47 @@ BREAKS += [
         (
             "        return not self._snapshot_usable() or bool(self.oms.active())",
             "        return bool(self.oms.active())",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QP}::test_qp_a_listed_page_rings_whatever_numbers_follow_its_code",
+        "quiet.py",
+        "the pages of a second outage make no sound",
+        ('r"(_\\d+)?(_T\\d+)?$"', 'r"(_T\\d+)?$"'),
+    ),
+    b(
+        "QP",
+        f"{QP}::test_qp_a_poll_that_finds_a_trade_with_no_stop_rings",
+        "quiet.py",
+        "a trade with no stop is off the list",
+        ('        "LATCH_UNPROTECTED",\n', ""),
+    ),
+    b(
+        "QP",
+        f"{QP}::test_qp_a_close_that_is_put_off_makes_no_sound",
+        "quiet.py",
+        "a close that waits for a quote rings",
+        ('        "SHORT_DELIVERY",\n', '        "SHORT_DELIVERY",\n        "FLATTEN_DEFERRED",\n'),
+    ),
+    b(
+        "QP",
+        f"{QPL}::test_qp_every_page_code_is_on_the_ringing_list_or_is_written_down_as_silent",
+        "gateway.py",
+        "a page nobody decided about comes in",
+        (
+            'self._page_once("LATCH_STOP_SLIPPAGE")',
+            'self._page_once("LATCH_STOP_SLIPPAGE")\n                    self._page_once("STOPS_SLIP")',
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPL}::test_qp_every_page_code_is_on_the_ringing_list_or_is_written_down_as_silent",
+        "oms/manager.py",
+        "a page whose code cannot be told from the text comes in",
+        (
+            '        self._tpage(t, "PROTECT_FAILED_CLOSING")\n',
+            '        self._tpage(t, "PROTECT_FAILED_CLOSING")\n        self._tpage(t, str(t.notes[-1][1]))\n',
         ),
     ),
 ]

@@ -1521,3 +1521,8 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | QP | `test_qp_core_the_service_and_the_jobs_are_built_with_the_rule_and_the_gateway_s_own_answer` | the gateway is not given the question that lets a page ring again (`runtime.py`) | yes | yes |
 | QP | `test_qp_core_the_silent_request_to_pushover_is_core_s_own_but_for_its_priority` | a silent page to Pushover loses its word (`quiet.py`) | yes | yes |
 | QP | `test_qp_a_do_not_exercise_sweep_that_never_read_the_positions_rings` | a flat view from before the reads failed says that nothing is held (`gateway.py`) | yes | yes |
+| QP | `test_qp_a_listed_page_rings_whatever_numbers_follow_its_code` | the pages of a second outage make no sound (`quiet.py`) | yes | yes |
+| QP | `test_qp_a_poll_that_finds_a_trade_with_no_stop_rings` | a trade with no stop is off the list (`quiet.py`) | yes | yes |
+| QP | `test_qp_a_close_that_is_put_off_makes_no_sound` | a close that waits for a quote rings (`quiet.py`) | yes | yes |
+| QP | `test_qp_every_page_code_is_on_the_ringing_list_or_is_written_down_as_silent` | a page nobody decided about comes in (`gateway.py`) | yes | yes |
+| QP | `test_qp_every_page_code_is_on_the_ringing_list_or_is_written_down_as_silent` | a page whose code cannot be told from the text comes in (`oms/manager.py`) | yes | yes |
