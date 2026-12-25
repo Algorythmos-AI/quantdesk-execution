@@ -29,6 +29,7 @@ import dataclasses
 import datetime as dt
 import itertools
 import json
+import math
 import re
 import threading
 import time
@@ -2469,11 +2470,14 @@ class Gateway:
         the price is never stamped with the time of a later, failed read or of this answer. The time is taken when
         the positions read returns, not at the end of the view (`last_view`): the broker clock is read in between
         and may take as long as a read is allowed. Both are null when that read did not show the position, when the
-        broker gave no price, or when the price is not one (negative or not finite): never a clamp, never a zero
-        standing in. A real zero is passed on. Read-only: no order decision reads this."""
+        broker gave no price, or when the price is not one (negative, not finite, or too large for the float the
+        answer carries, which would leave as `Infinity` and is not JSON): never a clamp, never a zero standing in. A
+        real zero is passed on. Read-only: no order decision reads this."""
         p, at = self.positions.get(symbol), self._positions_at
         px = p.current_price if p is not None else None
         if px is None or at is None or not px.is_finite() or px < 0:
+            return {"broker_mark": None, "broker_mark_at": None}
+        if not math.isfinite(float(px)):  # G-3: finite as a decimal, not as the float the answer carries (1E+400)
             return {"broker_mark": None, "broker_mark_at": None}
         return {"broker_mark": float(px), "broker_mark_at": to_utc_iso(at)}
 
