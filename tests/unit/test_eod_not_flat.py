@@ -33,6 +33,7 @@ from quantdesk_core.config import Environment
 from doubles.adapter import verified_adapter
 from doubles.rig import Rig
 from quantdesk_execution import jobs, runtime
+from quantdesk_execution.broker.alpaca import parse_position
 from quantdesk_execution.broker.base import BrokerError, TransportError
 from quantdesk_execution.oms.trades import Trade
 from quantdesk_execution.reconcile import deliveries, eod
@@ -300,6 +301,49 @@ def test_eodflat_any_other_quantity_is_a_holding(tmp_path: Path, row: dict[str, 
     positions_answer(r, [row])
     assert run(r) == jobs.REFUSED
     assert result(r)["code"] == NOT_FLAT and r.pages.count(NOT_FLAT) == 1 and block(r) is not None
+
+
+MALFORMED: list[tuple[str, Any]] = [
+    ("null", None),
+    ("text", "XYZ"),
+    ("list", [ROW]),
+    ("empty", {}),
+    ("no-quantity", {k: v for k, v in ROW.items() if k != "qty"}),
+    ("quantity-null", {**ROW, "qty": None}),
+    ("quantity-text", {**ROW, "qty": "abc"}),
+    ("quantity-nan", {**ROW, "qty": "NaN"}),
+]
+
+
+@pytest.mark.parametrize("row", [x for _, x in MALFORMED], ids=[n for n, _ in MALFORMED])
+def test_eodflat_a_malformed_positions_row_is_unreadable_never_flat(tmp_path: Path, row: Any) -> None:
+    r = armed(tmp_path)
+    round_trip(r)
+    positions_answer(r, [row])
+    assert run(r) == jobs.FAILED
+    assert result(r)["code"] == UNREADABLE and r.pages.count(UNREADABLE) == 1
+    assert NOT_FLAT not in r.pages and block(r) is None
+
+
+@pytest.mark.parametrize("body", [[ROW, None], [None, ROW], [{**ROW, "qty": "abc"}, ROW]])
+def test_eodflat_a_row_that_reads_beside_one_that_does_not_is_still_held(tmp_path: Path, body: Any) -> None:
+    r = armed(tmp_path)
+    round_trip(r)
+    positions_answer(r, body)
+    assert run(r) == jobs.REFUSED  # what is known decides: this contract is held
+    assert result(r)["code"] == NOT_FLAT and r.pages.count(NOT_FLAT) == 1
+    assert block(r) == {"date": DAY, "mismatches": 0, "code": NOT_FLAT}
+
+
+def test_eodflat_a_malformed_row_is_said_and_the_rows_themselves_read_as_before(tmp_path: Path) -> None:
+    """The serving gateway makes the same read: what it is given for these rows does not change."""
+    r = armed(tmp_path)
+    positions_answer(r, [None, ROW, {**ROW, "qty": "abc"}])
+    rows = r.b.positions()
+    assert rows == [parse_position(ROW), parse_position({**ROW, "qty": "abc"})]
+    assert getattr(rows, "malformed", None) == 2
+    positions_answer(r, [ROW])
+    assert getattr(r.b.positions(), "malformed", None) == 0
 
 
 # ---- never judged by what memory held ----------------------------------------------------------------------------
