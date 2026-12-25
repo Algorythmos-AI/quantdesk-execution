@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import collections
 import contextlib
+import copy
 import dataclasses
 import datetime as dt
 import itertools
@@ -97,6 +98,17 @@ RETRY_ON_REPOST: Final = frozenset(
 )
 
 LOCK_BUDGET_S = 5.0  # a poll or an intent never holds the gateway lock across broker calls for longer (re-review B f)
+# B1: how long an engine's state read waits for the gateway lock before it is answered from the kept state. One
+# second: behind a healthy poll (three quick broker reads) the read has the lock inside its wait and is built fresh,
+# and the wait with the answer fits well inside the shortest read timeout of any engine's client (3 s; the others
+# allow 5 s), so an engine never times out, and so never retries, because the broker was slow. It is shorter than
+# LOCK_HOLD_LOG_S: a hold of one to two seconds can be answered from the kept state without a log line
+STATE_LOCK_S = 1.0
+LOCK_HOLD_LOG_S = 2.0  # B1: a poll that held the gateway lock for longer is logged, with its slowest broker read
+# B1: a kept engine-state answer is given only while it was built at most this long ago (monotonic clock). It is the
+# patience of the engine's client (three tries of 5 s): past it the read waits for the lock as it did before there
+# was a kept state, so a gateway stuck holding its lock stops answering and the engine's own alarm for it fires
+KEPT_MAX_AGE_S = 15.0
 ENTITLEMENT_FAILS = 3
 ENTITLEMENT_WINDOW_S = 90.0
 # W6: listed after the serving process's own refusals in `pre_arm_codes`, as they always were (a refused arming is
@@ -330,6 +342,11 @@ class Gateway:
         self.skew = skew or SkewMonitor()
         self.contracts_ok = contracts_ok or _contracts_ok
         self.lock = threading.RLock()
+        # B1: per engine, the last engine-state answer built under the lock and when it was built, on the monotonic
+        # clock (`_keep_states`, `engine_state`). Written only by a thread that holds the lock; read without it, one
+        # whole (time, answer) pair at a time (a dict lookup), so an answer is never judged by another one's age
+        self._kept: dict[str, tuple[float, dict[str, Any], dt.datetime | None]] = {}
+        self._view_reads: list[tuple[str, float]] = []  # B1: this poll's broker reads and how long each took
         self.arming: ArmingRecord | None = None
         self.arm_seen: str | None = None
         self.disarmed: dict[str, str] = {}
@@ -702,6 +719,7 @@ class Gateway:
             code = fault_code(reason)
             if code in self.disarmed:
                 return
+            self._drop_kept()  # B1: before the disarm takes its time, so no kept answer is stamped later than it
             self.disarmed[code] = to_utc_iso(self.now())
             self._marker(False)
             self.page(f"DISARMED_{code}")
@@ -941,6 +959,7 @@ class Gateway:
         if doc is None:
             self._journal_arm_gone = True
             if self.arming is not None:  # the owner disarmed through the api (or the window ended there)
+                self._drop_kept()  # G-2: no kept answer says armed once the withdrawal is read
                 self.arming = None
                 self._marker(False)
             return
@@ -968,6 +987,7 @@ class Gateway:
                     self.page("ARM_REFUSED")
                 self.arm_refused, self._arm_unpaged = codes, waits
                 return
+            self._drop_kept()  # G-2: an answer kept before the arming was restored is not this arming's
             self.arm_seen, self.arming, self.arm_refused = raw, rec, []
             self._size_floor(rec)
             self.disarmed = {**self._journal_disarms, **self._saved_disarms(raw)}
@@ -985,6 +1005,7 @@ class Gateway:
         except JournalError:
             self.arm_refused = ["JOURNAL_FAILURE"]
             return
+        self._drop_kept()  # G-2: an answer kept before this arming was taken is not this arming's
         self.arm_seen, self.arming, self.arm_refused, self.disarmed = raw, rec, [], {}
         self.latch_fault = False
         self._size_floor(rec)
@@ -1241,9 +1262,9 @@ class Gateway:
         """One account, one open-orders and one positions read (orders first, so a fill landing in between shows as
         a position the next read confirms, never as an excess sell, E4), and the broker clock every 30 s (E3)."""
         try:
-            account = self.b.account()
-            open_orders = self.b.open_orders()
-            positions = {p.symbol: p for p in self.b.positions()}
+            account = self._timed("account", self.b.account)
+            open_orders = self._timed("open_orders", self.b.open_orders)
+            positions = {p.symbol: p for p in self._timed("positions", self.b.positions)}
         except BrokerError:  # unreachable, or refused (a 401/403 key): no view, and the poll goes on (QD-DEC-0005)
             return None
         positions_at = self.now()  # T3x: the positions read has just come back; the clock read below may take long
@@ -1271,6 +1292,15 @@ class Gateway:
         self.last_view, self._view_at = self.now(), self.monotonic()
         self.last_account = account
         return account
+
+    def _timed[T](self, read: str, call: Callable[[], T]) -> T:
+        """B1: one of the view's three broker reads, made exactly as before, with the time it took noted for
+        `_log_hold`. The time is noted when the read raises too: the slowest read is most often one that timed out."""
+        start = self.monotonic()
+        try:
+            return call()
+        finally:
+            self._view_reads.append((read, self.monotonic() - start))
 
     def _account_gate(self) -> None:
         """QD-DEC-0005: until this process has read the broker's account and the owner's policy found it to be its
@@ -1314,6 +1344,82 @@ class Gateway:
 
     # ---- the poll ------------------------------------------------------------------------------------------------
     def poll(self) -> None:
+        """One poll (`_poll`), and before the lock is let go the state each engine may read is kept (B1). Only a
+        poll that came to its end keeps it. One that raised stopped half-way: it keeps nothing, and it DROPS what
+        was kept (G-2), because what the earlier whole poll kept may no longer be so (a stop that filled and was
+        booked before the raise would still be shown resting). The reads then wait for the lock. That is all this
+        promises: an engine's own read that has the lock after a poll that raised is built from the state as that
+        poll left it, as it always was, and `engine_state` keeps that answer like any other."""
+        with self.lock:
+            start, self._view_reads = self.monotonic(), []
+            try:
+                self._poll()
+                self._keep_states()  # not after a raise: a kept answer never shows a poll half-way
+            except BaseException:
+                self._drop_kept()  # G-2: nor is an earlier answer given after a poll that raised
+                raise
+            finally:
+                self._log_hold(self.monotonic() - start)
+
+    def _log_hold(self, held_s: float) -> None:
+        """B1 (observability only): one line when a poll held the gateway lock for longer than LOCK_HOLD_LOG_S, the
+        time for which an engine's read was answered from the kept state. It carries how long the lock was held and
+        the slowest of the view's three broker reads with its own time (`read`: account, open_orders or positions;
+        null when the poll did not get to them), both on this host's monotonic clock: a read that took most of the
+        hold is its cause, one that took little is not. Numbers and the read's name only: no symbol, price or
+        account."""
+        if held_s <= LOCK_HOLD_LOG_S:
+            return
+        read, read_s = max(self._view_reads, key=lambda x: x[1], default=(None, None))
+        self.log(
+            "gateway_lock_held",
+            held_s=round(held_s, 3),
+            read=read,
+            read_s=None if read_s is None else round(read_s, 3),
+        )
+
+    def _keep_states(self) -> None:
+        """B1: build every engine's state answer and keep it for the reads that cannot have the lock in time
+        (`engine_state`). Called with the lock held, by a poll that came to its end and never by one that raised,
+        so no poll keeps an answer half-way through its own work (a stop taken off a trade before it rests again, a
+        view read and not yet reconciled). An answer that cannot be built is not kept: that engine's read then waits
+        for the lock, as it always did."""
+        for e in self.engines:
+            try:
+                self._keep(e, self._engine_state(e))
+            except Exception:  # noqa: BLE001 — never a reason for a poll to fail; the read itself will raise it
+                self._kept.pop(e, None)
+
+    def _keep(self, engine: str, doc: dict[str, Any]) -> None:
+        """Keep this answer for the engine, with when it was built (monotonic) and the end of the arming it was
+        built under (None with no arming). Lock held."""
+        arm = self.arming
+        self._kept[engine] = (self.monotonic(), doc, arm.expires_at if arm is not None else None)
+
+    def _drop_kept(self) -> None:
+        """G-2: every kept answer is dropped, so the next read that cannot have the lock in time waits for it, as
+        before there was a kept state. Called, lock held, whenever the arming ends or changes (a disarm, which is
+        also how a latch disarms; the owner's withdrawal; an arming taken or restored) BEFORE the change is made,
+        and when a poll raised. A read that had taken a kept answer before the drop does not give it
+        (`_kept_answer` looks again last)."""
+        self._kept.clear()
+
+    def _drop_kept_on_kill(self) -> None:
+        """G-2: a kill does not change `armed`; the answer carries it as `kill_state`. Before a poll applies the kill
+        states (the cancels and sells of that step are broker calls and can be slow), each engine's kept answer that
+        says another kill state than the one read now is dropped. Only a change drops: every poll reads the kill
+        files. A kill written between two polls is not known here until the next poll reads it."""
+        for e in list(self._kept):
+            k = self.kill.reading(e, self.market_halt)
+            doc = self._kept[e][1]
+            if (doc["kill_state"], doc["kill_unreadable"]) != (
+                int(k.state) if k.state is not None else 0,
+                k.unreadable,
+            ):
+                del self._kept[e]
+
+    def _poll(self) -> None:
+        """The poll itself, as it was. Its own `with self.lock` is re-entrant: `poll` holds the lock already."""
         with self.lock:
             self.oms.deadline = self.now() + dt.timedelta(seconds=LOCK_BUDGET_S)
             while self._stream_q:
@@ -1352,6 +1458,7 @@ class Gateway:
                         self.oms.sync(t, self.positions, self.open_orders)
                     except Exception as e:  # noqa: BLE001 — one trade's failure (a lost lease) never stops the poll
                         self._page_once(getattr(e, "code", "TRADE_SYNC_FAILED"))
+                self._drop_kept_on_kill()
                 self.kill.apply(list(self.engines), self.positions, self.open_orders, self.market_halt)
                 self._execution_stops(fresh=account is not None)
                 self._session_rules()
@@ -2539,8 +2646,57 @@ class Gateway:
 
     def engine_state(self, engine: str) -> dict[str, Any]:
         """Everything an engine needs to trade without quantdesk-api: arming, kill, budget, its own positions with
-        broker protection, working orders, last fills, journal and reconcile status. Numbers and codes only."""
-        with self.lock:
+        broker protection, working orders, last fills, journal and reconcile status. Numbers and codes only.
+
+        B1: a poll holds the gateway lock for as long as its broker reads take, and an engine's client gives up on a
+        read long before that. The read waits STATE_LOCK_S for the lock (one second: behind a healthy poll it has the
+        lock, and the wait fits well inside every engine's read timeout). With it, the answer is built as before.
+        Without it, the answer is the kept one: this engine's state as it was last built under the lock (the end of
+        the last poll, or this engine's last read, whichever is later), whole, with nothing read from the state the
+        lock holder is changing. Only `as_of` is new (the time of this answer); `reconcile.as_of` is still the time
+        of the broker view the kept answer was built on, so the difference of the two is at least the age of what
+        the engine is told. Every field of a kept answer is that old, for as long as the lock is held: `armed`,
+        `kill_state`, `entries_off_codes`, the budget, `protected_at_broker`, the working orders and the fills (an
+        intent taken or a fill streamed since is not in it). That is safe only because nothing is decided on it here.
+        Every intent is checked again under the lock, on the gateway's own state, when it is submitted.
+
+        G-2, when there is no kept answer to give, and the read waits for the lock as it always did:
+        none was built yet; the kept answers were dropped (the arming ended or changed: a disarm, a latch, the
+        owner's withdrawal read by a poll, an arming taken or restored; a poll read a kill state other than the one
+        in the kept answer; a poll raised); the arming the answer was built under is over by the clock (a poll ends
+        an arming only at its own end, so a poll slow before that would leave `armed: true` past `arm_expires_at`);
+        or the answer was built more than KEPT_MAX_AGE_S ago (a gateway that is stuck holding its lock stops
+        answering after that long, and the engine's own alarm for a gateway it cannot reach fires). So no kept
+        answer says `armed: true` after the gateway knows the arming ended."""
+        if not self.lock.acquire(timeout=STATE_LOCK_S):
+            answer = self._kept_answer(engine)
+            if answer is not None:
+                return answer
+            self.lock.acquire()  # nothing kept that may be given: wait, as before there was a kept state
+        try:
+            doc = self._engine_state(engine)
+            self._keep(engine, copy.deepcopy(doc))  # the caller owns `doc`; the kept one is never handed out
+            return doc
+        finally:
+            self.lock.release()
+
+    def _kept_answer(self, engine: str) -> dict[str, Any] | None:
+        """The kept answer for a read that does not have the lock, or None when there is none that may be given
+        (`engine_state`). Nothing of the gateway's state is read here but the kept answer itself, which is never
+        changed once kept, only replaced or dropped."""
+        kept = self._kept.get(engine)
+        if kept is None or not 0 <= self.monotonic() - kept[0] <= KEPT_MAX_AGE_S:
+            return None
+        now = self.now()
+        if kept[2] is not None and now >= kept[2]:
+            return None  # the arming it was built under is over: `_poll` ends an arming by the same comparison
+        answer = {**copy.deepcopy(kept[1]), "as_of": to_utc_iso(now)}
+        # last, after the clocks were read and the answer was made: the lock holder may have dropped the kept
+        # answers meanwhile (a disarm drops them before it takes its own time), and then this one is not given
+        return answer if self._kept.get(engine) is kept else None
+
+    def _engine_state(self, engine: str) -> dict[str, Any]:
+        with self.lock:  # re-entrant: every caller holds it already
             arm = self.arming
             kill = self.kill.reading(engine, self.market_halt)
             trades = self.oms.active(engine)
@@ -2662,7 +2818,7 @@ class Gateway:
         """snapshot@2 for the console: numbers and codes only. A delivery goes out by id, never by symbol."""
         engines = []
         for e in self.engines:
-            st = self.engine_state(e)
+            st = self._engine_state(e)  # G-2: built from the state itself, and not kept: only an engine's own read is
             engines.append(
                 {
                     "engine": e,

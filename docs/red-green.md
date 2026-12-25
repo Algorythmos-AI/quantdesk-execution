@@ -1224,6 +1224,58 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | H4R | `test_h4_an_unknown_disarm_reason_is_journaled_and_read_back_as_a_fault` | a disarm reason core does not know is LATCH (an explained loss to the scorer) (`gateway.py`) | yes | yes |
 | H4R | `test_h4_an_unknown_disarm_reason_is_journaled_and_read_back_as_a_fault` | disarm journals a reason it was given as it is (`gateway.py`) | yes | yes |
 | H4R | `test_h4_a_journaled_disarm_reason_core_does_not_know_replays_as_a_fault` | a journaled disarm reason core does not know is restored as it is (`gateway.py`) | yes | yes |
+| B1R | `test_b1_an_engine_state_read_is_answered_while_a_poll_waits_on_a_slow_broker_read[positions]` | the read waits for the lock however long the poll holds it (`gateway.py`) | yes | yes |
+| B1R | `test_b1_with_a_position_open_the_answer_comes_in_time_and_shows_the_stop_kept` | the read waits for the lock however long the poll holds it (a position open) (`gateway.py`) | yes | yes |
+| B1R | `test_b1_the_wait_for_the_lock_is_the_hold_that_is_logged_as_slow` | the wait for the lock is a fifth of a second (`gateway.py`) | yes | yes |
+| B1R | `test_b1_a_lock_let_go_within_the_wait_is_answered_fresh_not_from_the_kept_state` | the read does not wait for the lock at all: any hold is answered from the kept state (`gateway.py`) | yes | yes |
+| B1R | `test_b1_an_engine_state_read_is_answered_while_a_poll_waits_on_a_slow_broker_read[account]` | a poll keeps no state for the reads (`gateway.py`) | yes | yes |
+| B1R | `test_b1_an_engine_state_read_is_answered_while_a_poll_waits_on_a_slow_broker_read[open_orders]` | the kept answer is given under the time it was built at, so its age does not show (`gateway.py`) | yes | yes |
+| B1R | `test_b1_the_engines_own_read_under_the_lock_is_kept_too` | an engine's own read under the lock is not kept (`gateway.py`) | yes | yes |
+| B1R | `test_b1_the_kept_answer_is_the_last_one_built_under_the_lock_with_only_as_of_new` | the kept answer is given under the time it was built at, so its age does not show (`gateway.py`) | yes | yes |
+| B1R | `test_b1_the_kept_answer_after_a_poll_is_the_state_that_poll_ended_with` | a poll keeps no state for the reads (`gateway.py`) | yes | yes |
+| B1R | `test_b1_a_kept_answer_is_given_while_it_is_at_most_fifteen_seconds_old_and_then_the_read_waits` | a kept answer is given however old it is (`gateway.py`) | yes | yes |
+| B1R | `test_b1_a_kept_answer_is_given_while_it_is_at_most_fifteen_seconds_old_and_then_the_read_waits` | the limit of age is 16 s (`gateway.py`) | yes | yes |
+| B1R | `test_b1_a_kept_answer_is_given_while_it_is_at_most_fifteen_seconds_old_and_then_the_read_waits` | an answer exactly 15 s old is not given (`gateway.py`) | yes | yes |
+| B1R | `test_b1_with_nothing_kept_the_read_waits_for_the_lock_and_no_answer_is_made_up` | with nothing kept an answer is made up (`gateway.py`) | yes | yes |
+| B1R | `test_b1_a_caller_that_changes_its_answer_changes_no_later_one` | the answer handed to a caller is the kept one itself (`gateway.py`) | yes | yes |
+| B1R | `test_b1_a_caller_that_changes_its_answer_changes_no_later_one` | a kept answer is handed out with its own lists (`gateway.py`) | yes | yes |
+| B1R | `test_b1_an_answer_kept_from_before_a_disarm_is_never_given_after_it` | an answer kept from before a disarm is given after it (`gateway.py`) | yes | yes |
+| B1R | `test_b1_no_answer_says_armed_after_a_latch_disarmed` | an answer kept from before a latch disarmed is given after it (`gateway.py`) | yes | yes |
+| B1R | `test_b1_a_disarm_drops_the_kept_answers_before_it_takes_its_time` | a disarm takes its time first and drops the kept answers after (G-2) (`gateway.py`) | yes | yes |
+| B1R | `test_b1_no_answer_says_armed_after_a_poll_has_read_the_owners_withdrawal` | the kept answer says armed after a poll has read the withdrawal (G-2) (`gateway.py`) | yes | yes |
+| B1R | `test_b1_no_answer_from_before_an_arming_was_taken_is_given_after_it` | an answer kept before an arming was taken is given after it (G-2) (`gateway.py`) | yes | yes |
+| B1R | `test_b1_no_answer_from_before_an_arming_was_restored_is_given_after_it` | an answer kept before an arming was restored is given after it (G-2) (`gateway.py`) | yes | yes |
+| B1R | `test_b1_a_read_overtaken_by_a_disarm_does_not_give_the_kept_answer_it_had_taken[monotonic]` | a read gives the kept answer it took although it was dropped meanwhile (G-2) (`gateway.py`) | yes | yes |
+| B1R | `test_b1_a_read_overtaken_by_a_disarm_does_not_give_the_kept_answer_it_had_taken[now]` | the read looks again before it reads the clock for the answer's time, not last (G-2) (`gateway.py`) | yes | yes |
+| B1R | `test_b1_no_answer_from_before_a_kill_is_given_once_a_poll_has_read_it` | a kill read by a poll drops no kept answer (G-2) (`gateway.py`) | yes | yes |
+| B1R | `test_b1_no_answer_from_before_a_kill_is_given_once_a_poll_has_read_it` | the kept answers are dropped after the kill is applied, not before (G-2) (`gateway.py`) | yes | yes |
+| B1R | `test_b1_a_poll_that_reads_the_kill_it_knew_keeps_the_kept_answers[0]` | every poll drops the kept answers at its kill step (`gateway.py`) | yes | yes |
+| B1R | `test_b1_a_poll_that_reads_the_kill_it_knew_keeps_the_kept_answers[1]` | a kill in force drops the kept answers at every poll (`gateway.py`) | yes | yes |
+| B1R | `test_b1_a_kill_file_that_became_unreadable_at_the_same_state_drops_the_kept_answer` | only the kill state is compared, not whether the file could be read (`gateway.py`) | yes | yes |
+| B1R | `test_b1_a_kill_for_one_engine_drops_that_engines_kept_answer_only` | a kill for one engine drops every engine's kept answer (`gateway.py`) | yes | yes |
+| B1R | `test_b1_no_answer_says_armed_after_the_armings_time_is_over` | a kept answer says armed after the arming's time is over (G-2) (`gateway.py`) | yes | yes |
+| B1R | `test_b1_no_answer_says_armed_after_the_armings_time_is_over` | the end of the arming is not kept with the answer (`gateway.py`) | yes | yes |
+| B1R | `test_b1_a_kept_answer_is_given_up_to_the_armings_end_and_not_at_it` | a kept answer is still given at the arming's end (`gateway.py`) | yes | yes |
+| B1R | `test_b1_a_kept_answer_with_no_arming_has_no_end_and_is_given` | a kept answer with no arming is never given (`gateway.py`) | yes | yes |
+| B1R | `test_b1_after_a_poll_that_raised_no_earlier_kept_answer_is_given` | a poll that raised leaves the earlier kept answers (G-2) (`gateway.py`) | yes | yes |
+| B1R | `test_b1_after_a_poll_that_raised_no_earlier_kept_answer_is_given` | a poll that raised keeps the state it stopped in (`gateway.py`) | yes | yes |
+| B1R | `test_b1_a_stop_that_filled_in_a_poll_that_raised_is_not_shown_held_and_protected[account]` | a poll that raised leaves the earlier kept answers (G-2) (`gateway.py`) | yes | yes |
+| B1R | `test_b1_a_stop_that_filled_in_a_poll_that_raised_is_not_shown_held_and_protected[contracts_ok]` | a poll that raised leaves the earlier kept answers (G-2) (`gateway.py`) | yes | yes |
+| B1R | `test_b1_a_stop_that_filled_in_a_poll_that_raised_is_not_shown_held_and_protected[kill]` | a poll that raised leaves the earlier kept answers (G-2) (`gateway.py`) | yes | yes |
+| B1R | `test_b1_the_publish_beat_keeps_no_answer` | the publish beat keeps each engine's answer (G-2) (`gateway.py`) | yes | yes |
+| B1R | `test_b1_the_snapshot_is_built_from_the_gateways_state_never_from_a_kept_answer` | the snapshot is built from a kept answer (`gateway.py`) | yes | yes |
+| B1R | `test_b1_the_age_of_a_kept_answer_is_counted_on_the_monotonic_clock_not_the_wall_clock` | the age of a kept answer is taken on the wall clock (G-4) (`gateway.py`) | yes | yes |
+| B1R | `test_b1_a_hold_of_exactly_two_seconds_is_not_logged_and_a_longer_one_is[2.0-False]` | a hold of exactly 2 s is logged (G-4) (`gateway.py`) | yes | yes |
+| B1R | `test_b1_a_hold_of_exactly_two_seconds_is_not_logged_and_a_longer_one_is[2.0009765625-True]` | a hold just over 2 s is not logged (`gateway.py`) | yes | yes |
+| B1R | `test_b1_an_answer_that_cannot_be_built_at_the_end_of_a_poll_does_not_leave_the_older_one` | an answer that cannot be built leaves the older kept one (G-4) (`gateway.py`) | yes | yes |
+| B1R | `test_b1_the_reads_named_in_a_hold_line_are_those_of_its_own_poll` | the view's reads are not counted anew at every poll (G-4) (`gateway.py`) | yes | yes |
+| B1R | `test_b1_a_poll_that_raised_still_logs_how_long_it_held_the_lock` | a poll that raised logs no hold (G-4) (`gateway.py`) | yes | yes |
+| B1R | `test_b1_new_requirement_a_lock_hold_over_two_seconds_is_logged_with_the_read_that_caused_it[account]` | a long lock hold is not logged (`gateway.py`) | yes | yes |
+| B1R | `test_b1_new_requirement_a_lock_hold_over_two_seconds_is_logged_with_the_read_that_caused_it[positions]` | the line names the first read, not the slowest (`gateway.py`) | yes | yes |
+| B1R | `test_b1_new_requirement_a_lock_hold_over_two_seconds_is_logged_with_the_read_that_caused_it[open_orders]` | the open-orders read is not timed (`gateway.py`) | yes | yes |
+| B1R | `test_b1_new_requirement_a_poll_whose_reads_are_quick_logs_no_lock_hold` | every poll logs a lock hold (`gateway.py`) | yes | yes |
+| B1R | `test_b1_a_slow_read_that_fails_is_named_in_the_lock_hold_line[account]` | a read that raises is not timed (`gateway.py`) | yes | yes |
+| B1R | `test_b1b_measured_an_owed_stop_rests_in_the_same_poll_after_three_reads_at_the_read_limit` | the protective work of a poll is not done (`gateway.py`) | yes | yes |
 | D032 | `test_b1_send_refused_until_verified` | the adapter sends before its account is verified (`broker/alpaca.py`) | yes | yes |
 | D032 | `test_d032_startup_mismatch_refuses_every_send_and_is_never_undone` | a refused account is not kept (`broker/alpaca.py`) | yes | yes |
 | D032 | `test_d032_startup_mismatch_refuses_every_send_and_is_never_undone` | a later read undoes a refusal (`broker/alpaca.py`) | yes | yes |
