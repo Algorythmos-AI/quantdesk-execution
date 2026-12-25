@@ -1854,6 +1854,7 @@ unit/test_ordinary_nights.py, seeded nights on which the store answers, compared
 
 - `test_db3_a_cancel_our_own_budget_refuses_on_an_ordinary_day_goes_on_as_before_the_rule`
 - `test_db3_a_night_on_which_the_store_answers_is_the_night_before_the_rule`
+- `test_db3_a_night_with_a_view_too_old_is_the_same_until_an_order_asked_away_is_read`
 
 unit/test_database_lost_calls.py, two to four trades behind the real call budget (`broker/budget.py`):
 
@@ -1928,6 +1929,19 @@ unit/test_database_lost_lines.py, single conditions of the rule for a lost store
 - `test_db3_an_outage_between_two_polls_leaves_a_sell_its_way_back`
 - `test_db3_a_refused_lease_ends_the_follow_up`
 - `test_db3_the_follow_up_ends_after_one_window`
+
+unit/test_view_lost_stop.py, an order asked away while the view of the account stays away:
+
+- `test_db3_the_stop_of_a_close_goes_back_when_the_view_stays_away`
+- `test_db3_a_stop_that_filled_unseen_is_booked_and_nothing_is_sent`
+- `test_db3_a_sell_asked_away_is_followed_to_its_end_and_the_stop_is_for_what_is_left`
+- `test_db3_a_sell_that_nobody_asked_away_is_left_to_work_without_a_view`
+- `test_db3_a_stop_the_broker_refuses_starts_no_sell_without_a_view`
+- `test_db3_the_stop_goes_back_with_the_trades_own_calls`
+- `test_db3_a_view_that_comes_and_goes_costs_one_stop_a_turn`
+- `test_db3_an_exit_asked_again_while_the_view_stays_away_leaves_no_lot_alone`
+- `test_db3_after_a_restart_the_stop_goes_back_with_the_first_view`
+- `test_db3_the_read_of_an_order_asked_away_never_takes_the_last_call_that_the_view_needs`
 
 unit/test_read_backoff.py, how long the adapter waits after a read that failed:
 

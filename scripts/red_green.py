@@ -46,6 +46,7 @@ LC = "unit/test_database_lost_calls.py"
 L_UNREAD = "unit/test_database_lost_unread_stop.py"
 RB = "unit/test_read_backoff.py"
 LN = "unit/test_database_lost_lines.py"
+VL = "unit/test_view_lost_stop.py"
 LA = "unit/test_database_lost_age.py"
 LG = "unit/test_database_lost_given_up.py"
 LV = "unit/test_database_lost_delivery.py"
@@ -13868,6 +13869,54 @@ BREAKS += [
         "a row read that came late is the answer of the next renewal",
         ("                        and call.renewal is not None\n", ""),
         ("if call is None or call.renewal != renewal:", "if call is None:"),
+    ),
+    b(
+        "DB-3",
+        f"{VL}::test_db3_the_stop_of_a_close_goes_back_when_the_view_stays_away[account-kill 3-100.0]",
+        "risk/database_lost.py",
+        "the view stays away, nobody follows a stop asked away",
+        ("            self._each(self._unseen(), self._rest_unseen)\n", ""),
+    ),
+    b(
+        "DB-3",
+        f"{VL}::test_db3_a_stop_that_filled_unseen_is_booked_and_nothing_is_sent[account]",
+        "risk/database_lost.py",
+        "the view stays away, a stop asked away is not read",
+        ("            self._each(unseen, partial(self._spare_the_view, self._ask_stop))\n", ""),
+    ),
+    b(
+        "DB-3",
+        f"{VL}::test_db3_a_sell_asked_away_is_followed_to_its_end_and_the_stop_is_for_what_is_left[account-kill 3-1]",
+        "risk/database_lost.py",
+        "the view stays away, a sell asked away is not read",
+        ("            self._each(self._unseen(), partial(self._spare_the_view, self._ask_sell))\n", ""),
+    ),
+    b(
+        "DB-3",
+        f"{VL}::test_db3_a_sell_asked_away_is_followed_to_its_end_and_the_stop_is_for_what_is_left[account-kill 3-2]",
+        "risk/database_lost.py",
+        "the view stays away, a sell's fills are not booked",
+        ("            if sell.terminal:\n                oms._book_sell_legs(t)\n", ""),
+    ),
+    b(
+        "DB-3",
+        f"{VL}::test_db3_a_stop_the_broker_refuses_starts_no_sell_without_a_view",
+        "risk/database_lost.py",
+        "the view stays away, a stop refused too often starts a close",
+        (
+            "        self.gw.oms._closing.add(t.trade_id)\n        try:\n            self._rest_bare(t)",
+            "        try:\n            self._rest_bare(t)",
+        ),
+    ),
+    b(
+        "DB-3",
+        f"{VL}::test_db3_the_read_of_an_order_asked_away_never_takes_the_last_call_that_the_view_needs[3-account-stop]",
+        "risk/database_lost.py",
+        "the view too old, a read by id takes the last call that the view needs",
+        (
+            "        if budget is None or budget.room(VIEW_CALLS, False) == budget.room(VIEW_CALLS + 1, False):\n            ask(t)",
+            "        if budget is not self:\n            ask(t)",
+        ),
     ),
     b(
         "DB-3",

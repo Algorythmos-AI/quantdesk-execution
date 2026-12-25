@@ -71,6 +71,7 @@ TAKE_BACK_CALLS: Final = 5  # the call under way at the cut-off, the sell's canc
 RECENT_S: Final = 120.0
 # between two reads of a cancelled order that take a call its trade holds
 ASK_AGAIN_S: Final = (2.0, 4.0, 8.0, 16.0)
+VIEW_CALLS: Final = 3  # the account, the open orders, the positions: routine calls
 ALONE_S: Final = 60.0  # the store back, a trade with neither a stop nor a sell for this long is paged
 STOP_KEPT: Final = "DATABASE_LOST_STOP_KEPT"
 NO_STOP: Final = "DATABASE_LOST_NO_STOP"
@@ -224,9 +225,12 @@ class DatabaseLost(Outage):
             self._bare.clear()
             self._said.clear()
             followed = self._followed()
-            if not followed:
+            unseen = [t for t in self._unseen() if t not in followed]
+            if not followed and not unseen:
                 self._asks.clear()
             self._each(followed, self._ask_stop)
+            self._each(unseen, partial(self._spare_the_view, self._ask_stop))
+            self._each(self._unseen(), partial(self._spare_the_view, self._ask_sell))
             return
         self._failed += 1
         if self._failed == 1:
@@ -270,6 +274,47 @@ class DatabaseLost(Outage):
         self._after = {i: until for i, until in self._after.items() if now < until}
         self._alone = {i: since for i, since in self._alone.items() if i in self._after}
         return self._active(set(self._after))
+
+    def _unseen(self) -> list[Trade]:
+        """The last view too old, the store lost or not: the poll then leaves every trade alone. These are the trades
+        whose last order, the sell that works or else the last stop the broker took, this process asked away: nobody
+        would see its end."""
+        oms = self.gw.oms
+
+        def last(t: Trade) -> str:
+            if (sell := oms._working_sell(t)) is not None:
+                return sell.broker_id or ""
+            stops = (leg.broker_id for c in reversed(t.protect_cids) if (leg := oms.s.ob.legs.get(c)) is not None)
+            return t.stop_broker_id or next((i for i in stops if i), "")
+
+        usable = self.gw._snapshot_usable()
+        return [] if usable else [t for t in oms.active() if t.held > 0 and oms._cancel_asked(last(t))]
+
+    def _spare_the_view(self, ask: Callable[[Trade], None], t: Trade) -> None:
+        """The view comes right after this and shows the order too. A read that would leave it one call short of a
+        whole view waits for the next poll; with too few calls for a view in any case it goes out."""
+        budget = getattr(self.gw.oms.s.b, "budget", None)
+        if budget is None or budget.room(VIEW_CALLS, False) == budget.room(VIEW_CALLS + 1, False):
+            ask(t)
+
+    def _ask_sell(self, t: Trade) -> None:
+        """Its end is read by its id as a stop's is (`_ask_stop`), once a poll: more would take the call that the view
+        itself waits for."""
+        oms, sell = self.gw.oms, self.gw.oms._working_sell(t)
+        if sell is not None:
+            with self.asking(t.trade_id, sell.broker_id, 1), contextlib.suppress(TransportError):
+                oms.s.read_id(sell.broker_id, priority=True)
+            if sell.terminal:
+                oms._book_sell_legs(t)
+
+    def _rest_unseen(self, t: Trade) -> None:
+        """Never a sell: the close of a trade whose stops the broker keeps refusing waits for the view (`_give_up`
+        starts none inside another)."""
+        self.gw.oms._closing.add(t.trade_id)
+        try:
+            self._rest_bare(t)
+        finally:
+            self.gw.oms._closing.discard(t.trade_id)
 
     def _hold_calls(self) -> None:
         """At the start of every poll that could not renew, before anything else takes a call: a trade whose stop is off
@@ -394,6 +439,7 @@ class DatabaseLost(Outage):
         elif age is None and self.gw.lease.token is not None:
             for step in (self._rest_bare, self._go_on, self._say_alone):
                 self._each(self._followed(), step)
+            self._each(self._unseen(), self._rest_unseen)
 
     def _go_on(self, t: Trade) -> None:
         """With no view the poll leaves a working sell alone, and its cancel would land unseen too."""

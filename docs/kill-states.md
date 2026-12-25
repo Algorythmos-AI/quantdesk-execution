@@ -166,6 +166,19 @@ A trade still open by then has only its stop at the broker. So:
 - **The page of that time**: a trade with neither a stop nor a sell for 60 s is paged `DATABASE_LOST_NO_STOP`. An order that
   this gateway asked away and cannot read counts as gone, so the page can come for a stop that rests, when the broker lost
   the cancel. The 60 s run on through a second outage, unless a stop rested or a sell worked in it.
+- **A view that stays away, the store lost or not**: once the last view of the account is older than 30 s a poll leaves every
+  trade alone. An order whose cancel this gateway asked is followed all the same: the sell that is out, or else the stop, is
+  read by its id once a poll at most, with a free call or one the trade holds, its fills are booked, and once it has ended a
+  stop rests for what is left. It never sends a sell and asks no cancel. A stop that the broker refuses more than three times
+  starts its close only with the next view. The ordinary close goes on by itself when the view is back, and takes the stop
+  away again: one stop a turn. In 144 simulated nights (run before too) with one read of the view failing for 40 to 300 s the longest time
+  with neither was 27 s (318 s without this). What stays: with the positions failing the old view counts for its 30 s, in
+  which a close keeps the stop away; after a restart nobody knows which cancels were asked, so the first view decides; the
+  last call that a trade holds is kept for its new stop, so with every window full its order is read with the next free
+  call only. Its read goes out before the view's three calls, but never where it would leave the view one short. In 300
+  simulated ordinary nights, run before that last condition was added, 34 trades were without both for a shorter time and
+  one for a longer (65 s, not 61). It has no page of its own: a trade without a stop is paged by `NO_KNOWN_STOP` of the
+  night alarms, a change of its own that is not on this branch.
 - **What the follow-up does not cover**: it ends after 110 s, so a trade that becomes bare in its last 60 s is not paged by
   it. A store that first refuses the lease and grants it later leaves nothing to follow, like a restart. It follows the
   trade and not one stop, so it also ends the 15 s for which a new exit keeps the stop away: with a broker whose cancels
