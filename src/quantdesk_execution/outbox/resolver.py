@@ -46,10 +46,33 @@ class Resolver:
         self._next: dict[str, dt.datetime] = {}
         self._failed: dict[str, int] = {}  # lookups in a row that got no answer (a 429, a timeout), per leg
         self._recent: list[dt.datetime] = []
+        self._back = dt.timedelta(0)  # how far the clock has been set back since this process started
+        self._last: dt.datetime | None = None
+        self._asked: dict[str, dt.datetime] = {}  # steady: its first lookup by this process
+        self._pended: dict[str, dt.datetime] = {}  # steady: its first 404
+        self._ahead: set[str] = set()  # sent, by its own record, later than the clock said when it was looked up
         self._unread: dict[str, tuple[int, dt.datetime]] = {}  # history looks that failed in a row, and the next one
+
+    def steady(self) -> dt.datetime:
+        """The clock, except that it never goes back: set back, it goes on from where it was. What is waited out here is
+        measured with it, so a clock set back an hour does not hold a lost stop for an hour."""
+        now = self.ob.now()
+        if self._last is not None and now + self._back < self._last:
+            self._back = self._last - now
+        self._last = now + self._back
+        return self._last
+
+    def _waited(self, since: dt.datetime, seen: dt.datetime | None) -> dt.timedelta:
+        """How long ago `since` was: by the record, or by what this process saw pass, whichever is longer. Both count
+        time that really went by, unless the clock was set forward."""
+        by_record = self.ob.now() - since
+        return by_record if seen is None else max(by_record, self.steady() - seen)
 
     def resolve(self, leg: Leg) -> S:
         """One pass on one leg. Raises nothing for a transport failure: the leg stays as it is for the next pass."""
+        self._asked.setdefault(leg.cid, self.steady())
+        if leg.sent_at > self.ob.now():
+            self._ahead.add(leg.cid)
         try:
             o = self.b.get_by_client_id(leg.cid, priority=leg.kind != "entry")
         except (TransportError, BrokerRejected):  # a read the broker refuses says nothing about the order either
@@ -66,11 +89,16 @@ class Resolver:
             if leg.state is S.SENT:
                 self.ob.unknown(leg)
             self.ob.pending(leg)
+        self._pended.setdefault(leg.cid, self.steady())
         if self._search_history(leg):
             return leg.state
         since = leg.pending_since or leg.sent_at
         window = PROTECT_WINDOW if leg.kind == "protect" else WINDOW
-        if leg.state is S.PENDING_UNRESOLVED and self.ob.now() - since >= window and leg.lookups >= MIN_LOOKUPS:
+        if (
+            leg.state is S.PENDING_UNRESOLVED
+            and self._waited(since, self._pended[leg.cid]) >= window
+            and leg.lookups >= MIN_LOOKUPS
+        ):
             self.ob.absent(leg)
         return leg.state
 
@@ -79,18 +107,23 @@ class Resolver:
         window = PROTECT_WINDOW if leg.kind == "protect" else WINDOW
         failed = self._failed.get(leg.cid, 0)
         tried = failed > 0 and leg.lookups + failed >= MIN_LOOKUPS
-        return leg.unresolved and not leg.broker_id and tried and self.ob.now() - leg.sent_at >= window
+        return (
+            leg.unresolved
+            and not leg.broker_id
+            and tried
+            and self._waited(leg.sent_at, self._asked.get(leg.cid)) >= window
+        )
 
     def never_arrived(self, leg: Leg) -> None:
         """The caller's own views show that the broker never had it: ABSENT, unless the order history has it. A history
         that could not be read is not one without the order: the leg stays as it is and the history is asked for again
         (`unread`). No lookup by its id was answered, so nothing else speaks for it."""
-        tries, again = self._unread.get(leg.cid, (0, self.ob.now()))
-        if self.ob.now() < again:
+        tries, again = self._unread.get(leg.cid, (0, self.steady()))
+        if self.steady() < again:
             return
         found = self._search_history(leg)
         if found is None:
-            self._unread[leg.cid] = (tries + 1, self.ob.now() + HISTORY_RETRY)
+            self._unread[leg.cid] = (tries + 1, self.steady() + HISTORY_RETRY)
             return
         self._unread.pop(leg.cid, None)
         if found:
@@ -107,7 +140,9 @@ class Resolver:
     def _search_history(self, leg: Leg) -> bool | None:
         """True: it is there, and applied. False: it is not. None: the history could not be read."""
         try:
-            found = self.b.orders_since(leg.sent_at - HISTORY_MARGIN)
+            # a send recorded ahead of the clock was really made earlier, nobody knows when: the whole session's orders
+            since = self.ob.now() - LATE_WATCH if leg.cid in self._ahead else leg.sent_at - HISTORY_MARGIN
+            found = self.b.orders_since(since)
         except (TransportError, BrokerRejected):
             return None
         for o in found:
@@ -123,7 +158,7 @@ class Resolver:
         PROTECT_WINDOW past the 60-s rule; its lookups still count toward the cap for the others. Only while its
         last lookup got an answer: one that got none (a 429 and its cool-down, a timeout) waits under the cap like
         any other, with a back-off that grows with each such failure."""
-        now = self.ob.now()
+        now = self.steady()
         nxt = self._next.get(leg.cid)
         if nxt is not None and now < nxt:
             return False
@@ -144,7 +179,7 @@ class Resolver:
         return 2, self._next.get(leg.cid, _EPOCH)
 
     def _booked(self, leg: Leg) -> None:
-        now = self.ob.now()
+        now = self.steady()
         self._recent.append(now)
         # the exponent is capped too: after 1024 failures the power itself would raise, and end the whole poll
         tries = leg.lookups + self._failed.get(leg.cid, 0)

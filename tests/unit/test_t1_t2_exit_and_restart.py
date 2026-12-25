@@ -2198,6 +2198,80 @@ def test_guard_v3_3_absent_legs_take_turns_while_a_lost_stop_is_looked_up(tmp_pa
         assert len([1 for x, _ in seen if 0 <= (at - x).total_seconds() < 60]) <= 5  # the cap of all legs stands
 
 
+@pytest.mark.parametrize("when", ["before the start", "after the start"])
+def test_v3_4_a_clock_set_back_an_hour_holds_a_lost_order_no_longer_than_its_window(tmp_path: Path, when: str) -> None:
+    r, t = _lost_sell(tmp_path)
+    if when == "after the start":
+        polls(r, 4)
+        assert r.outbox.legs[t.exit_cids[-1]].unresolved
+    r.clock.t -= dt.timedelta(hours=1)
+    if when == "before the start":
+        next_process(r)
+        r.b.get_by_client_id = lambda *_a, **_kw: (_ for _ in ()).throw(TransportError("lookup timeout"))  # type: ignore
+        r.lease_store.rows.clear()  # the rig's lease reads the clock that was set back, the real one the database's
+    waited = [0]
+
+    def look() -> bool:
+        waited[0] += 1
+        return len(r.b.resting_stops(OCC)) == 1
+
+    polls(r, 1200, until=look)
+    assert waited[0] * POLL_S <= 400
+
+
+def test_guard_v3_4_an_order_sent_after_the_clock_was_set_back_still_has_its_whole_window(tmp_path: Path) -> None:
+    r, t = opened(tmp_path)
+    r.oms.s.resolver.sweep()
+    r.clock.t -= dt.timedelta(hours=1)
+    r.oms.s.resolver.sweep()
+    leg = r.outbox.sent("exit", t.trade_id, t.engine, _a_sell(r, t), must_journal=False)
+    start = r.clock()
+    while leg.state is not S.ABSENT and (r.clock() - start).total_seconds() < 600:
+        r.clock.sleep(5)
+        r.oms.s.resolver.sweep()
+    assert (r.clock() - start).total_seconds() >= 120
+
+
+def _a_sell(r: Rig, t: Trade) -> OrderRequest:
+    return dataclasses.replace(
+        r.outbox.legs[t.entry_cid].request, client_order_id=t.entry_cid.replace("-e0", "-x0"), side="sell"
+    )
+
+
+@pytest.mark.parametrize("sells", [1, 2])
+def test_v3_4_a_second_stop_waits_no_longer_for_a_clock_set_back(tmp_path: Path, sells: int) -> None:
+    r, _ = _lost_sell(tmp_path, qty=2, sells=sells)
+    polls(r, 4)
+    r.clock.t -= dt.timedelta(hours=1)
+    waited = [0]
+
+    def look() -> bool:
+        waited[0] += 1
+        return sum(x.qty for x in r.b.resting_stops(OCC)) == 2
+
+    polls(r, 1200, until=look)
+    assert waited[0] * POLL_S <= 400
+
+
+def test_v3_4_an_order_recorded_ahead_of_the_clock_is_looked_for_in_the_whole_session(tmp_path: Path) -> None:
+    """The clock ran an hour ahead when the sell went out and was set right after: its record is in the future."""
+    r, _ = opened(tmp_path)
+    die_after_accept(r, is_sell, "unanswered")
+    with pytest.raises(ProcessDied):
+        r.submit(exit_intent(r))
+    (rec,) = [x for x in r.b.working(OCC) if x.type == "limit"]
+    r.lease_store.rows.clear()
+    next_process(r)
+    leg = r.outbox.legs[rec.cid]
+    leg.sent_at += dt.timedelta(hours=1)
+    asked: list[dt.datetime] = []
+    real = r.b.orders_since
+    r.b.orders_since = lambda after: asked.append(after) or real(after)  # type: ignore
+    r.b.get_by_client_id = lambda *_a, **_kw: None  # type: ignore
+    r.oms.s.resolver.resolve(leg)
+    assert asked[0] < rec.submitted_at and leg.broker_id == rec.id
+
+
 def test_v3_1_a_lookup_the_broker_refuses_is_a_lookup_without_an_answer(tmp_path: Path) -> None:
     r, _ = _lost_sell(tmp_path)
 

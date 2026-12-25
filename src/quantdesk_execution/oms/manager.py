@@ -233,7 +233,7 @@ class OMS:
         if not extra and (cur.remaining >= target or not self._lost_part(t)):
             return False
         covered = cur.remaining + sum(o.remaining for o in extra)
-        last, now = self._part_tried.get(t.trade_id), self.now()
+        last, now = self._part_tried.get(t.trade_id), self.s.resolver.steady()
         due = last is None or (now - last).total_seconds() >= PART_STOPS_TRY_S
         if covered == target:
             self._resized(t)
