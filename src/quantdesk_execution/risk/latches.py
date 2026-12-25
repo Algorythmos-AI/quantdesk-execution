@@ -25,6 +25,7 @@ the cause. They are execution faults, not losses:
                   still holds
   sell_refused    the broker refused a trade's sell `MAX_SELL_REFUSALS` times in a row (the trade is blocked)
   held_past_close a trade still held a position after its session's close (tripped also when nothing is armed)
+  blind_exits     an engine posted its first blind exit (EXIT_BLIND, EXIT_BLIND_R<n>) of a second trade on one day
 """
 
 from __future__ import annotations
@@ -46,6 +47,7 @@ STANDING: Final = (
     "exit_not_flat",
     "sell_refused",
     "held_past_close",
+    "blind_exits",
 )
 
 
