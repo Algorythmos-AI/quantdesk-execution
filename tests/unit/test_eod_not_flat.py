@@ -1330,6 +1330,29 @@ def test_eodflat_a_block_already_there_is_left_as_the_owner_will_find_it(tmp_pat
     assert block(r) == {"date": "2026-12-21", "mismatches": 2, "code": "RECONCILE_MISMATCH"}
 
 
+def test_eodflat_a_delivery_is_protected_and_closed_for_the_owner_while_the_block_stands(tmp_path: Path) -> None:
+    """The block refuses an arming, never the stop of what is held nor the close the owner asks for."""
+    r = armed(tmp_path)
+    r.b.nta = [{"type": "OPEXC", "symbol": CONTRACT, "qty": "-1"}, {"type": "OPTRD", "symbol": "ABC", "qty": "100"}]
+    r.b.pos["ABC"] = [100, D(20), AssetClass.STOCK]
+    assert run(r) == jobs.REFUSED and block(r) is not None
+    (did,) = deliveries.load(r.data)
+    r.build()
+    r.clock.t = NEXT_SESSION
+    r.arm()
+    assert not r.gw.armed() and "RECONCILE_BLOCK" in r.gw.arm_refused
+    r.quotes.set("ABC", "19.00", "19.02")
+    r.fill_sells_when_sleeping("ABC")
+    r.gw.poll()
+    assert not r.gw.armed() and [(s.type, s.qty) for s in r.b.resting_stops("ABC")] == [("stop", 100)]
+    r.close_requests = [{"seq": 41, "hash": "h", "engine": "execution", "symbol_ref": did, "qty": 40, "ts": "x"}]
+    for _ in range(4):
+        r.gw.poll()
+        r.clock.sleep(11)
+        r.beat()
+    assert not r.gw.armed() and r.b.held_qty("ABC") == 60
+
+
 # ---- everything else the run does --------------------------------------------------------------------------------
 def _unreadable(r: Rig) -> None:
     no_positions_read(r, TransportError("down"))
