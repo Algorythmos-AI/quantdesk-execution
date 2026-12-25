@@ -261,6 +261,7 @@ class Rig:
             predecessor=self.predecessor,
             pager_channels=self.pager_channels,
             log=self._log,
+            polls=not job,
         )
 
         self.gw.disarm_told.spawn = lambda run: run()  # inside the poll that sends it; the service uses a thread

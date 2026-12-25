@@ -23,6 +23,7 @@ from quantdesk_core.clock import ET, ClockError, parse_ts, to_utc_iso
 from quantdesk_core.kill import ROOT_FILE, KillFiles
 from quantdesk_core.safety import ArmingRecord
 
+BY_API: Final = "api"  # the actor of the journal's `disarm` row when the api ended a taken automatic arming early
 ACTOR: Final = "auto.standing"
 ALLOWED_ENV: Final = {"paper": True}  # the one line of shipped source that names it: scripts/check_no_paper_host.py
 REPORT_SCHEMA: Final = "quantdesk/arm_taken@1"  # the api's own schema for the take report

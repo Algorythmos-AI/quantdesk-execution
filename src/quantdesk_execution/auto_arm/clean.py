@@ -10,7 +10,7 @@ Each clause has ONE durable source, and a source that cannot be read gives "not 
                        never before the broker accepted it: so the row is later than the broker's own
                        acknowledgement, and "row before the send" is the stricter test
     no disarm          the journal's control rows: no `disarm` dated today (New York); a time that cannot be read
-                       counts as today
+                       counts as today. The owner's own at the console is another matter (below)
     no stop missing    the journal's order rows: no `protect_missing` dated today (the broker ended a stop that this
                        service still needed)
     no kill, no stop   the suspended marker, and `suspended` in the night's record: a stop from the take to this
@@ -20,6 +20,17 @@ Each clause has ONE durable source, and a source that cannot be read gives "not 
     no lost page       no page of THIS service known lost today: its page ledger, the gateway's held loss and
                        the priority-5 markers in its two spools (`own_pages_lost`, which says what it cannot
                        see). True is a loss, None ("not known": a file or folder could not be read) is not clean
+
+HELD. A clean first night has no disarm of the owner's either. That is his act and no fault: the night does not pass, the
+one-contract test goes on, and no marker is written and nothing is paged. Two sources:
+
+    he disarmed        the journal's `disarm` row of today whose actor is `api` (`take.BY_API`): the gateway writes it when
+                       the api ends a taken automatic arming before its time
+    not known          the night's record does not say that the api served the arming up to its end (`seen_out`): the api
+                       could not be read then, so he may have disarmed
+
+A switch-off of the standing yes after the noted take is no disarm: the api goes on serving the arming. A fault outranks
+all of it.
 
 A trade, for "clean with a trade": an engine's entry dated today with a fill of at least one, sent under the automatic
 arming this night's record names. A trade under the owner's own arming, before it or after it was withdrawn, passes
@@ -31,7 +42,7 @@ still in force after the close was not seen to its end by the gateway: not clean
 
 `settle_night` is what the job calls. It judges only when tonight's record shows an automatic arming that was in
 force today (or cannot be read) and the first night is still pending. Clean with a trade: `passed`. Clean with no
-trade: nothing changes. Not clean: the suspended marker. A write that fails is told to the caller.
+trade, or held: nothing changes. Not clean: the suspended marker. A write that fails is told to the caller.
 """
 
 from __future__ import annotations
@@ -47,12 +58,14 @@ from quantdesk_core.clock import ET, REGULAR_CLOSE, ClockError, parse_ts
 from quantdesk_core.ids import CLIENT_ORDER_ID_RE, IdError, parse_intent_id
 
 from quantdesk_execution.auto_arm import first_night, marker, night
-from quantdesk_execution.auto_arm.take import ACTOR
+from quantdesk_execution.auto_arm.take import ACTOR, BY_API
 
 NOT_CLEAN: Final = "AUTO_NIGHT_NOT_CLEAN"
 ORDER: Final = "quantdesk/order_event@1"
 CONTROL: Final = "quantdesk/control@1"
 OWN_ENGINE: Final = "execution"  # the gateway's own trades (a delivery it protects): never an engine's entry
+HIS: Final = "OWNER_DISARMED"
+NOT_SEEN: Final = "NOT_SEEN_TO_ITS_END"
 MISSING: Final = "protect_missing"
 RESTING: Final = ("protected", "rerested")
 FILLS: Final = ("fill", "partial_fill")
@@ -61,9 +74,10 @@ EXITS: Final = ("x", "f")  # the client order id's leg letter: exit, flatten
 
 @dataclass(frozen=True)
 class Verdict:
-    clean: bool
+    clean: bool  # no fault
     traded: bool
     reasons: tuple[str, ...]
+    held: tuple[str, ...] = ()  # why it does not pass all the same: the owner's own disarm, or it is not known
 
 
 @dataclass(frozen=True)
@@ -131,15 +145,21 @@ def _orders(records: Sequence[object], day: dt.date, issued_at: object) -> tuple
     return ok, kept, traded
 
 
-def _disarmed(records: Sequence[object], day: dt.date) -> bool:
+def _disarmed(records: Sequence[object], day: dt.date) -> tuple[bool, bool]:
+    """(a disarm of today that is a fault or this service's own, the owner's at the console)."""
+    ours, his = False, False
     for r in records:
         if isinstance(r, Mapping) and r.get("schema") == CONTROL and r.get("type") == "disarm":
             try:
-                if _ny_day(r.get("ts")) == day:
-                    return True
+                if _ny_day(r.get("ts")) != day:
+                    continue
             except _Unreadable:
-                return True
-    return False
+                pass
+            if r.get("actor") == BY_API and r.get("reason_code") == "OWNER":
+                his = True
+            else:
+                ours = True
+    return ours, his
 
 
 def judge(
@@ -152,11 +172,13 @@ def judge(
     suspended: object,
     lost_page: object,
     issued_at: object,
+    seen_out: object,
 ) -> Verdict:
     """The verdict for `day`. `positions` None: the broker could not be read. `records`: the journal's rows, None
     when they could not be read. `suspended`: the marker is there or cannot be read, or a stop came in the night. `lost_page`: True, False, or
     None for "not known". Only exactly True and exactly False are answers.
-    `issued_at`: the arming this chain took tonight, as its record names it; None when it took none."""
+    `issued_at`: the arming this chain took tonight, as its record names it; None when it took none. `seen_out`: the api was seen to serve it up to its end."""
+    his = False
     why: list[str] = []
     if positions is None:
         why.append("POSITIONS_UNREADABLE")
@@ -177,7 +199,8 @@ def judge(
                 why.append("STOP_NOT_BEFORE_EXIT")
             if not kept:
                 why.append("PROTECT_MISSING")
-        if _disarmed(records, day):
+        ours, his = _disarmed(records, day)
+        if ours:
             why.append("DISARMED")
     if suspended is not False:
         why.append("SUSPENDED")
@@ -185,7 +208,8 @@ def judge(
         why.append("PAGE_LOST")
     elif lost_page is not False:
         why.append("PAGE_LOSS_NOT_KNOWN")
-    return Verdict(not why, traded, tuple(why))
+    held = (HIS,) if his else (NOT_SEEN,) if seen_out is not True else ()
+    return Verdict(not why, traded, tuple(why), held)
 
 
 def own_pages_lost(data_dir: Path, day: dt.date) -> bool | None:
@@ -300,16 +324,17 @@ def settle_night(
         suspended=marker.read(data_dir).present or n.suspended,
         lost_page=lost_page,
         issued_at=n.issued_at if n.status in (night.TAKEN, night.ENDED) else None,
+        seen_out=n.seen_out,
     )
     if unreadable:
-        v = Verdict(False, v.traded, (*v.reasons, "NIGHT_UNREADABLE"))
+        v = Verdict(False, v.traded, (*v.reasons, "NIGHT_UNREADABLE"), v.held)
     elif n.in_force:
-        v = Verdict(False, v.traded, (*v.reasons, "NIGHT_NOT_ENDED"))
+        v = Verdict(False, v.traded, (*v.reasons, "NIGHT_NOT_ENDED"), v.held)
     try:
         if not v.clean:
             marker.write(data_dir, NOT_CLEAN, now)
             return Outcome(True, v, marker.read(data_dir).present)
-        if v.traded:
+        if v.traded and not v.held:
             first_night.write(data_dir, first_night.PASSED, now, day)
     except (OSError, ValueError):
         return Outcome(True, v, False)

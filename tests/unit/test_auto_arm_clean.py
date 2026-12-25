@@ -64,13 +64,13 @@ def a_trade(tid: str = TID, at: dt.datetime = T) -> list[dict[str, Any]]:
     ]
 
 
-TAKEN = night.Night(night.ENDED, DAY.isoformat(), T.isoformat(), "ab" * 32, True)
+TAKEN = night.Night(night.ENDED, DAY.isoformat(), T.isoformat(), "ab" * 32, True, seen_out=True)
 
 
 def judge(**over: Any) -> clean.Verdict:
     kw: dict[str, Any] = {
         "positions": [], "reconcile_ok": True, "journal_ok": True, "records": a_trade(),
-        "suspended": False, "lost_page": False, "issued_at": T.isoformat(),
+        "suspended": False, "lost_page": False, "issued_at": T.isoformat(), "seen_out": True,
     }  # fmt: skip
     kw.update(over)
     return clean.judge(DAY, **{**kw, "records": under_the_automatic(kw["records"])})
@@ -464,7 +464,7 @@ def test_clean_own_pages_an_empty_ledger_line_is_not_a_page(tmp_path: Path) -> N
 def _verdict(records: list[Any], issued_at: object = T.isoformat()) -> clean.Verdict:
     return clean.judge(
         DAY, positions=[], reconcile_ok=True, journal_ok=True, records=records, suspended=False, lost_page=False,
-        issued_at=issued_at,
+        issued_at=issued_at, seen_out=True,
     )  # fmt: skip
 
 
@@ -616,3 +616,53 @@ def test_clean_a_stop_missing_at_the_broker_that_day_is_not_clean() -> None:
 def test_clean_a_stop_missing_on_another_day_says_nothing_about_tonight() -> None:
     old = row("protect_missing", TID, "protect", T - dt.timedelta(days=1))
     assert judge(records=[old, *a_trade()]).clean
+
+
+# ---- the owner's own disarm, and an end nobody saw -------------------------------------------------------------------
+def his(at: dt.datetime = T) -> dict[str, Any]:
+    """The journal's row when the api ended the taken arming before its time."""
+    return {**disarm(at, "OWNER"), "actor": "api"}
+
+
+def test_clean_his_disarm_holds_the_night_and_is_no_fault() -> None:
+    v = judge(records=[*a_trade(), his()])
+    assert v.clean and v.traded and v.held == ("OWNER_DISARMED",) and v.reasons == ()
+
+
+def test_clean_his_disarm_of_another_day_is_not_todays() -> None:
+    assert judge(records=[his(T - dt.timedelta(days=1)), *a_trade()]).held == ()
+
+
+def test_clean_his_disarm_whose_time_cannot_be_read_counts() -> None:
+    assert judge(records=[*a_trade(), {**his(), "ts": "x"}]).held == ("OWNER_DISARMED",)
+
+
+@pytest.mark.parametrize("over", [{"actor": "execution"}, {"actor": None}, {"reason_code": "LATCH"}])
+def test_clean_a_disarm_row_that_is_not_plainly_his_is_a_fault(over: dict[str, Any]) -> None:
+    v = judge(records=[*a_trade(), {**his(), **over}])
+    assert not v.clean and "DISARMED" in v.reasons and v.held == ()
+
+
+@pytest.mark.parametrize("seen_out", [False, None, 1])
+def test_clean_an_end_that_was_not_seen_holds_the_night_and_is_no_fault(seen_out: object) -> None:
+    v = judge(seen_out=seen_out)
+    assert v.clean and v.held == ("NOT_SEEN_TO_ITS_END",)
+
+
+def test_clean_settle_a_held_night_changes_nothing(tmp_path: Path) -> None:
+    out = settle(tmp_path, records=[*a_trade(), his()])
+    assert out.judged and out.written and out.verdict is not None and out.verdict.held
+    assert not marker.read(tmp_path).present and not (tmp_path / first_night.FILE).exists()
+
+
+def test_clean_settle_a_night_record_that_does_not_say_it_was_seen_out_does_not_pass(tmp_path: Path) -> None:
+    out = settle(tmp_path, TAKEN.to(night.ENDED, seen_out=False))
+    assert out.verdict is not None and out.verdict.held == ("NOT_SEEN_TO_ITS_END",)
+    assert not marker.read(tmp_path).present and first_night.pending(tmp_path)
+    p = tmp_path / night.FILE
+    doc = json.loads(p.read_text())
+    for value in (1, "true", None):
+        p.write_text(json.dumps({**doc, "seen_out": value}))
+        assert not night.read(tmp_path).seen_out
+    p.write_text(json.dumps({k: v for k, v in doc.items() if k != "seen_out"}))
+    assert night.read(tmp_path).status == night.ENDED and not night.read(tmp_path).seen_out

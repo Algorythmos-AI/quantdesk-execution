@@ -368,3 +368,71 @@ def test_edge_a_restore_that_waited_unpaged_never_hides_the_refusal_of_the_next_
         r.gw.poll()
         assert r.gw.arm_refused == ["RECONCILE_UNCLEAN"] and r.pages.count("ARM_REFUSED") == 1
         r.clock.t += dt.timedelta(seconds=2)
+
+
+# ---- a kill while the service was down ------------------------------------------------------------------------------
+def _yes_read(tmp_path: Path) -> World:
+    w = World(tmp_path)
+    w.chain.step(None)
+    assert marker.known(w.data).granted_at is not None and not w.marker().present
+    return w
+
+
+@pytest.mark.parametrize("down_s", [1, 60, 86400])
+def test_edge_a_kill_set_and_cleared_while_the_service_was_down_suspends_at_the_start(
+    tmp_path: Path, down_s: float
+) -> None:
+    w = _yes_read(tmp_path)
+    w.later(5)
+    w.touch()  # set and cleared: only the folder's time shows it
+    w.later(down_s)
+    w.start()
+    assert w.marker().code == "KILL" and w.marker().ts == w.t
+    w.chain.step(None)
+    assert w.marker().present  # the old yes does not end it
+
+
+def test_edge_a_kill_folder_that_changed_before_the_yes_or_with_it_says_nothing_at_a_start(tmp_path: Path) -> None:
+    w = _yes_read(tmp_path)
+    given = marker.known(w.data).granted_at
+    assert given is not None
+    for before in (0, 1, 3600):
+        w.touch(given - dt.timedelta(seconds=before))
+        w.start()
+        assert not w.marker().present
+    w.touch(given + dt.timedelta(milliseconds=1))
+    w.start()
+    assert w.marker().code == "KILL"
+
+
+def test_edge_a_start_with_no_yes_on_file_knows_no_kill_since_it(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    w.touch()
+    w.later(60)
+    w.start()
+    assert marker.known(w.data).granted_at is None and not w.marker().present
+
+
+def test_edge_a_kill_already_in_the_marker_is_not_a_new_stop_at_every_start(tmp_path: Path) -> None:
+    w = _yes_read(tmp_path)
+    w.later(5)
+    w.touch()
+    w.later(1)
+    w.chain.step(None)
+    at = w.marker().ts
+    assert at is not None
+    w.later(600)
+    w.start()
+    assert w.marker().ts == at
+    (w.data / marker.FILE).unlink()  # by hand, with the old yes: the api refuses that night too
+    w.start()
+    assert w.marker().ts == w.t
+
+
+def test_edge_a_kill_while_the_service_was_down_refuses_the_nights_arming(tmp_path: Path) -> None:
+    w = _yes_read(tmp_path)
+    w.touch()
+    w.start()
+    w.later(5)
+    raw, rec = w.record()
+    assert "AUTO_SUSPENDED" in w.judge(raw, rec)

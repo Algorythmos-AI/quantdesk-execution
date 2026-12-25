@@ -31,7 +31,7 @@ def _client(method: Any) -> ApiClient:
 def test_wiring_build_gives_the_serving_gateway_its_chain(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     gw, _b, _ = _build(tmp_path, monkeypatch, "paper", PAPER_NUMBER, {"QD_AUTO_ARM_DECISIONS": str(tmp_path / "dec")})
     c = gw.auto
-    assert c.wired and c.serving
+    assert c.wired and c.serving and gw.disarm_told.polls
     assert c.data_dir == gw.data_dir and c.decisions_dir == tmp_path / "dec" and c.account_ref == "desk-main"
     assert c.trades_dir == gw.oms.store.root and c.engines == tuple(gw.engines)
     assert c.latches is gw.latches  # the same latches the gateway trips
@@ -124,7 +124,7 @@ def test_wiring_a_job_beside_the_gateway_suspends_nothing_and_tells_nothing(
     _night_in_force(tmp_path)
     env = {"QD_DATA": str(tmp_path), "QD_CONTROL": str(tmp_path), "QD_ACCOUNT_REF": "desk-main"}
     gw = runtime.build(Settings.from_environ(env), {"QD_LIVE": "false"}, job=True)[0]
-    assert not gw.auto.serving and gw.auto.step(None) is None
+    assert not gw.auto.serving and gw.auto.step(None) is None and not gw.disarm_told.polls
     assert not marker.read(tmp_path).present and night.read(tmp_path).in_force
 
 

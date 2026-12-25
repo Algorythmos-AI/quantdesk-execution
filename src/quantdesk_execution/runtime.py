@@ -476,6 +476,7 @@ def build(
         page=pages.page,
         now=utcnow,
         auto=chain,
+        polls=not job,
     )
     log("built", version=__version__, env=policy.env.value)
     logging.getLogger("httpx").setLevel(logging.WARNING)

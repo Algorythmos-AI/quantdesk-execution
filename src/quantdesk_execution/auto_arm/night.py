@@ -1,7 +1,7 @@
 """The night's record: one file in the data folder that says what became of tonight's automatic arming.
 
-`auto-arm-night` holds `{ny_date, status, issued_at, figures_sha256, confirmed, codes, until, untold, suspended, ts}`. It
-is written as `judging` BEFORE anything about the arming is judged, so the night's one try is on the disk whatever happens next: a
+`auto-arm-night` holds `{ny_date, status, issued_at, figures_sha256, confirmed, codes, until, untold, suspended, seen_out,
+ts}`. It is written as `judging` BEFORE anything about the arming is judged, so the night's one try is on the disk whatever happens next: a
 refusal, a crash or a restart cannot get a second one. Then:
 
     taken     the arming was accepted and is in force
@@ -18,7 +18,10 @@ next process, until it answers or `until` (the session's close) has come.
 
 `suspended` true: a stop was written while this was the night's record (`marker.write` keeps it here, from any process). It
 is never taken back: a new yes, the owner's `rm` of the marker and every later write of the same night leave it. A record
-that could not be read when it was written over counts as suspended. Every write is under the lock of `lock`.
+that could not be read when it was written over counts as suspended.
+
+`seen_out` true: the api was seen to serve the arming up to its own end (`chain.heard`). False, or not there: nobody knows
+whether the owner disarmed before it. Every write is under the lock of `lock`.
 """
 
 from __future__ import annotations
@@ -61,6 +64,7 @@ class Night:
     until: str | None = None  # the session's close, as an ISO-8601 time
     untold: bool = False
     suspended: bool = False  # a stop came while this was the night's record, whatever ended it later
+    seen_out: bool = False  # the api served the arming up to its own end
 
     @property
     def in_force(self) -> bool:
@@ -116,7 +120,10 @@ def read(data_dir: Path) -> Night:
         return BAD
     untold = doc.get("untold") is True
     suspended = doc.get("suspended", False) is not False
-    return Night(str(status), day, issued, sha, doc.get("confirmed") is True, tuple(codes), until, untold, suspended)
+    return Night(
+        str(status), day, issued, sha, doc.get("confirmed") is True, tuple(codes), until, untold, suspended,
+        doc.get("seen_out") is True,
+    )  # fmt: skip
 
 
 def write(data_dir: Path, night: Night, now: dt.datetime) -> None:
@@ -151,6 +158,7 @@ def _put(data_dir: Path, night: Night, now: dt.datetime) -> None:
         "until": night.until,
         "untold": night.untold,
         "suspended": night.suspended,
+        "seen_out": night.seen_out,
         "ts": to_utc_iso(now),
     }
     durable_write(data_dir / FILE, json.dumps(doc, sort_keys=True))
