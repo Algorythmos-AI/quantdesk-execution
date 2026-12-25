@@ -1,4 +1,5 @@
-"""Since when each trade is bare, kept over a restart for one page (`risk/trade_watch.py`, `risk/loose_stock.py`).
+"""Since when each trade is bare, kept over a restart for one page (`risk/trade_watch.py`, `risk/loose_stock.py`), and
+since when no sale could be sent (CANNOT_CLOSE, the same way).
 
 A gateway that starts again and again, faster than a minute, would begin the minute each time and never ring. So the
 time is written to a small file when a trade turns bare or covered, not at each poll, and after every page of the poll.
@@ -44,6 +45,10 @@ class BareTimes:
         except (KeyError, TypeError, ValueError):
             return now
         return now - age if age > 0 else now
+
+    def kept(self, key: str) -> bool:
+        """Did a process before this one leave a time for `key`? Asked in the first poll."""
+        return key in self._kept
 
     def keep(self, since: dict[str, float]) -> None:
         """At the end of a poll: what is bare now, and since when (monotonic)."""

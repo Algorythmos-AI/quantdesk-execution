@@ -48,6 +48,12 @@ CLOSE_NOT_KNOWN: for `NO_CLOSE_AFTER_S` of this process a trade was held while n
 clock said when today's session ends, so the gateway cannot close it then. A day the calendar has no session for is
 known. CALENDAR_MISSING_TRADE_OPEN tells at once, without sound, that the calendar is missing: the clock may do.
 
+CANNOT_CLOSE: for `NO_SALE_AFTER_S` in a row a trade was held while no sale could have been sent, whoever asks for one: a
+poll found that the lease is not ours, or no view of the broker it may act on (after which it raises BROKER_VIEW_STALE),
+or ended before it knew. One reason may follow the other. One poll that could sell, or nothing held, ends it. LEASE_LOST
+and BROKER_VIEW_STALE tell the same at once, without sound: most losses are short. It says nothing of the stop, which
+may rest. Since when is kept beside the time of a bare trade, for a gateway that starts again and again.
+
 A latch whose page rings (`quiet.listed`) and that stood when this process started is paged once more by it while a trade
 is held: the page of the process that tripped it may have died in its memory, and the file says nothing of that. A file
 that cannot be read is a latch in force. LATCH_UNPROTECTED is about a trade without a stop: a start that knows a stop
@@ -77,6 +83,8 @@ if TYPE_CHECKING:
 SELL_OVER_S: Final = 60.0
 NO_CLOSE_AFTER_S: Final = 300.0
 CLOSE_NOT_KNOWN: Final = "CLOSE_NOT_KNOWN"
+NO_SALE_AFTER_S: Final = 300.0
+CANNOT_CLOSE: Final = "CANNOT_CLOSE"
 
 
 class TradeWatch:
@@ -98,6 +106,9 @@ class TradeWatch:
         self._stopped: dict[str, int] = {}  # how many lots of a symbol have a known stop
         self._now_bare: dict[str, float] = {}  # what it found bare, and since when
         self._no_close: float | None = None  # since when today's close is not known with a trade held (monotonic)
+        self._can_sell = False  # this poll found the lease ours and a view it may act on
+        self._no_sale: float | None = None  # since when no poll did, with a trade held (monotonic)
+        self._sale_over = False  # a process before this one could not sell, this one can, and that is not told yet
         self._stood: set[str] | None = None  # the ringing latches in force at the start, until they are paged
         self.times = BareTimes(gw)
         self.loose = LooseStock(gw, self.times, self.lots)
@@ -111,21 +122,28 @@ class TradeWatch:
         disk or a pager that hangs must not hold back what this poll sends."""
         self._try(lambda: self._look(read=read))
 
+    def may_sell(self, yes: bool) -> None:
+        """Could this poll send a sale? Asked where it decides that; one that ends before it could not."""
+        self._can_sell = yes
+
     def check(self) -> None:
         """At the end of every poll, one that raised too: the pages. First those that ask no file."""
         self._try(lambda: self._look(read=False))
         self._try(self._stops)
         self._try(self._close)
+        self._try(self._sale)
         self._try(self._latches)
         self._try(self.loose.check)
 
     def finish(self) -> None:
         """Last in the poll: what is told as over, and what is written."""
         self._try(self._ends)
+        self._try(self._sale_ends)
         self._try(self._stops)  # a trade whose last page had to end first
         self._try(self.loose.finish)
         self._try(self._saves)
-        self._try(lambda: self.times.keep({**self._now_bare, **self.loose.since}))
+        no_sale = {} if self._no_sale is None else {CANNOT_CLOSE: self._no_sale}
+        self._try(lambda: self.times.keep({**self._now_bare, **self.loose.since, **no_sale}))
 
     def _try(self, step: Callable[[], None]) -> None:
         try:
@@ -300,6 +318,26 @@ class TradeWatch:
             self._no_close = now
         if not 0 <= now - self._no_close < NO_CLOSE_AFTER_S:
             gw._condition(CLOSE_NOT_KNOWN)  # paged once a day while it lasts, and resolved when it ends
+
+    # ---- CANNOT_CLOSE ------------------------------------------------------------------------------------------------
+    def _sale(self) -> None:
+        can, self._can_sell = self._can_sell, False
+        if can or not self._held:
+            self._no_sale = None
+            self._sale_over = self._sale_over or self.times.kept(CANNOT_CLOSE)
+            return
+        now = self.gw.monotonic()
+        if self._no_sale is None:
+            self._no_sale = self.times.start(CANNOT_CLOSE, now)
+        if not 0 <= now - self._no_sale < NO_SALE_AFTER_S:
+            self.gw._condition(CANNOT_CLOSE)  # as CLOSE_NOT_KNOWN
+
+    def _sale_ends(self) -> None:
+        """What this process paged ends as any condition does. A page of the one before it would hold back the next
+        one for the rest of its half hour."""
+        if self._sale_over and self.gw.resolve is not None:
+            self.gw.resolve(CANNOT_CLOSE)
+        self._sale_over = False
 
     # ---- the latches at the start ------------------------------------------------------------------------------------
     def _latches(self) -> None:

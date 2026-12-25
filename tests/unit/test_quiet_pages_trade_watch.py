@@ -880,14 +880,15 @@ def test_qp_the_list_of_orders_goes_on_showing_what_the_positions_read_hides(tmp
 
 
 def test_qp_a_stop_the_broker_ended_in_the_dark_counts_until_the_first_good_read(tmp_path: Path) -> None:
-    """A named limit: nothing can tell while the broker is away. The read that comes back does, within a minute."""
+    """A named limit: nothing can tell of the stop while the broker is away. The read that comes back does, within a
+    minute. What rings meanwhile says only that nothing can be sold."""
     r = armed(tmp_path)
     t = stock(r)
     r.beat()
     r.gw.poll()
     away(r)
     _ends(r, t)
-    assert serve(r, 3600) == [] and not [c for c in r.pages if listed(c)]
+    assert serve(r, 3600) == [] and [c for c in r.pages if listed(c)] == ["CANNOT_CLOSE"]
     for name in READS:
         vars(r.b).pop(name, None)
     r.b.fail_next_place = None
@@ -897,8 +898,9 @@ def test_qp_a_stop_the_broker_ended_in_the_dark_counts_until_the_first_good_read
 
 
 def test_qp_a_dark_broker_rings_at_the_day_s_two_times_that_need_it(tmp_path: Path) -> None:
-    """How long a broker that is away from the morning on stays silent with a stop last seen resting: until the
-    do-not-exercise sweep has failed for its two minutes, and then again at the close the gateway cannot make."""
+    """How long a broker that is away from the morning on stays silent with a stop last seen resting: until no sale
+    could be sent for five minutes. It rings again when the do-not-exercise sweep has failed for its two minutes, and
+    at the close the gateway cannot make."""
     r = armed(tmp_path, dt.datetime(2026, 12, 1, 10, 0, tzinfo=ET))
     stock(r)
     r.beat()
@@ -910,7 +912,8 @@ def test_qp_a_dark_broker_rings_at_the_day_s_two_times_that_need_it(tmp_path: Pa
         for c in r.pages:
             if listed(c) and "_T" not in c:
                 rang.setdefault(c, r.clock().astimezone(ET).time())
-    assert list(rang) == ["DNE_SWEEP_FAILED", "FLATTEN_NOT_FLAT"]
+    assert list(rang) == ["CANNOT_CLOSE", "DNE_SWEEP_FAILED", "FLATTEN_NOT_FLAT"]
+    assert dt.time(10, 5) <= rang["CANNOT_CLOSE"] < dt.time(10, 7)
     assert dt.time(14, 57) <= rang["DNE_SWEEP_FAILED"] < dt.time(14, 59)
     assert dt.time(15, 55) <= rang["FLATTEN_NOT_FLAT"] < dt.time(15, 57)
 

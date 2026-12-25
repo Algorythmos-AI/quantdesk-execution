@@ -62,6 +62,7 @@ NOT_CLOSED: Final = frozenset(
         "FLATTEN_LADDER_EXHAUSTED",
         "FLATTEN_NOT_FLAT",  # the gateway's own close, five minutes on
         "CLOSE_NOT_KNOWN",  # so it cannot be closed at the session's end
+        "CANNOT_CLOSE",  # five minutes without the lease or a view of the broker: no sale could be sent
         "EOD_NOT_FLAT",
         "SHORT_POSITION",
         "UNKNOWN_POSITION",
