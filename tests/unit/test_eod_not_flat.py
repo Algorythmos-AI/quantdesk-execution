@@ -35,7 +35,7 @@ from doubles.adapter import verified_adapter
 from doubles.rig import Rig
 from quantdesk_execution import jobs, runtime
 from quantdesk_execution.broker.alpaca import AlpacaBroker, parse_position
-from quantdesk_execution.broker.base import BrokerError, BrokerRejected, TransportError
+from quantdesk_execution.broker.base import BrokerError, BrokerRejected, DuplicateOrder, PositionRows, TransportError
 from quantdesk_execution.oms.trades import Trade
 from quantdesk_execution.outbox import store
 from quantdesk_execution.outbox.machine import S
@@ -1320,6 +1320,157 @@ def test_eodflat_a_refused_entry_working_before_the_close_is_not_judged_and_not_
     r, _ = placed_after_all(tmp_path, NO_FUNDS)
     assert run_at(r, 11, 0) == (jobs.REFUSED, "EOD_RECONCILE_FAILED")
     assert NOT_FLAT not in r.pages and block(r) is None
+
+
+# ---- an open order of ours, whatever we hold of it ---------------------------------------------------------------
+def taken_as_a_duplicate(tmp_path: Path) -> tuple[Rig, Trade]:
+    """The entry was placed, the broker answered that its client id is taken, and the lookup did not show it yet: the
+    leg is refused and the trade aborted. By the end of the day its order is among the open ones."""
+    r = armed(tmp_path)
+    r.quotes.set("ABC", "19.99", "20.01")
+    r.b.lookup_lag, r.b.hide_new = 10**6, True
+    place = r.b.place
+
+    def both(req: OrderRequest) -> BrokerOrder:
+        place(req)
+        raise DuplicateOrder(422, "client_order_id must be unique")
+
+    r.b.place = both  # type: ignore[method-assign]
+    doc = r.intent()
+    r.submit(doc)
+    r.b.place = place  # type: ignore[method-assign]
+    t = r.trade(doc)
+    leg = r.outbox.legs[t.entry_cid]
+    assert (t.state, leg.state, leg.reason) == ("aborted", S.REFUSED, "DUPLICATE_TERMS_DIFFER")
+    r.b.rec(t.entry_cid).hidden = False
+    return r, t
+
+
+def test_eodflat_an_entry_refused_as_a_duplicate_and_working_is_not_flat(tmp_path: Path) -> None:
+    r, _ = taken_as_a_duplicate(tmp_path)
+    assert run(r) == jobs.REFUSED
+    assert result(r)["code"] == NOT_FLAT and r.pages.count(NOT_FLAT) == 1
+    assert block(r) == {"date": DAY, "mismatches": 0, "code": NOT_FLAT}
+
+
+@pytest.mark.parametrize("refused_as", [NO_FUNDS, None], ids=["refused", "duplicate"])
+def test_eodflat_a_working_order_of_the_journal_s_is_not_flat_with_its_trade_file_gone(
+    tmp_path: Path, refused_as: Exception | None
+) -> None:
+    r, t = taken_as_a_duplicate(tmp_path) if refused_as is None else placed_after_all(tmp_path, refused_as)
+    r.oms.store.path(t.trade_id).unlink()
+    assert run(r) == jobs.REFUSED and t.trade_id not in r.oms.trades
+    assert result(r)["code"] == NOT_FLAT and r.pages.count(NOT_FLAT) == 1 and block(r) is not None
+
+
+@pytest.mark.parametrize("row", ["ours", "ours-and-a-bad-row", "done_for_day", "a_new_word"])
+def test_eodflat_any_open_order_the_journal_knows_is_not_flat(tmp_path: Path, row: str) -> None:
+    """Its trade closed, its leg filled: whatever we hold of it, the broker says that it is open."""
+    r = armed(tmp_path)
+    t = round_trip(r)
+    status = "new" if row.startswith("ours") else row
+    rows: list[Any] = [{"id": "b-9", "client_order_id": t.entry_cid, "symbol": "ABC", "side": "buy", "status": status}]
+    orders_answer(r, [*rows, None] if row == "ours-and-a-bad-row" else rows)
+    assert run(r) == jobs.REFUSED and result(r)["code"] == NOT_FLAT and block(r) is not None
+
+
+def test_eodflat_an_open_order_that_is_over_or_not_of_the_journal_s_changes_nothing(tmp_path: Path) -> None:
+    """An order that is not ours is counted as an orphan and blocks nothing: a named limit."""
+    r = armed(tmp_path)
+    t = round_trip(r)
+    ours = {"id": "b-9", "client_order_id": t.entry_cid, "symbol": "ABC", "side": "buy", "status": "canceled"}
+    orders_answer(r, [ours, {**ours, "id": "b-8", "client_order_id": "other-1", "status": "new"}])
+    assert run(r) == jobs.OK and (result(r)["code"], result(r)["orphans"]) == ("OK", 1) and block(r) is None
+
+
+def test_eodflat_an_open_order_of_ours_before_the_close_is_not_judged_and_not_ok(tmp_path: Path) -> None:
+    r, _ = taken_as_a_duplicate(tmp_path)
+    assert run_at(r, 11, 0) == (jobs.REFUSED, "EOD_RECONCILE_FAILED")
+    assert NOT_FLAT not in r.pages and block(r) is None
+
+
+@pytest.mark.parametrize("dies_in", ["fills", "account", "cash_flows", "option_events"])
+def test_eodflat_an_open_order_of_ours_is_told_before_the_rest_is_read(tmp_path: Path, dies_in: str) -> None:
+    r, _ = taken_as_a_duplicate(tmp_path)
+    setattr(r.b, dies_in, boom(ProcessDied()))
+    with pytest.raises(ProcessDied):
+        run(r)
+    assert r.pages[-1] == NOT_FLAT and block(r) is not None
+
+
+# ---- filled between the two reads --------------------------------------------------------------------------------
+def fills_between(r: Rig, t: Trade) -> None:
+    """The order works while the positions are read, and is filled when the open orders are; its FILL activity is
+    late."""
+    real = r.b.open_orders
+
+    def open_orders() -> list[BrokerOrder]:
+        if r.b.rec(t.entry_cid).status == "new":
+            r.b.fill(t.entry_cid, "20.00")
+        return [o for o in real() if o.client_order_id != t.entry_cid]
+
+    r.b.open_orders = open_orders  # type: ignore[method-assign]
+    r.b.fills = lambda _d: []  # type: ignore[method-assign,assignment]
+
+
+@pytest.mark.parametrize("late", [False, True], ids=["refused", "late-watch"])
+def test_eodflat_an_absent_entry_filled_between_the_two_reads_is_not_flat(tmp_path: Path, late: bool) -> None:
+    r, t = placed_after_all(tmp_path, TransportError("ReadTimeout") if late else NO_FUNDS)
+    fills_between(r, t)
+    assert night(r, NEXT_NIGHT if late else r.clock.t.replace(hour=16, minute=45)) == (jobs.REFUSED, NOT_FLAT)
+    assert r.pages.count(NOT_FLAT) == 1 and block(r) is not None
+
+
+def second_positions(r: Rig, then: Any) -> list[int]:
+    """The first read of the positions is the double's; `then` answers from the second on. Returns the reads made."""
+    real, reads = r.b.positions, [0]
+
+    def positions() -> list[Position]:
+        reads[0] += 1
+        got: list[Position] = real() if reads[0] == 1 else then()
+        return got
+
+    r.b.positions = positions  # type: ignore[method-assign]
+    return reads
+
+
+def _bad_row() -> list[Position]:
+    rows = PositionRows()
+    rows.malformed = 1
+    return rows
+
+
+@pytest.mark.parametrize("then", [boom(TransportError("down")), boom(ValueError("a row")), _bad_row])
+def test_eodflat_an_absent_entry_is_open_when_the_second_look_at_the_positions_cannot_be_read(
+    tmp_path: Path, then: Any
+) -> None:
+    r, _ = answered(tmp_path, NO_FUNDS)
+    before = len(r.pages)
+    second_positions(r, then)
+    assert run(r) == jobs.REFUSED and result(r)["code"] == NOT_FLAT and block(r) is not None
+    assert r.pages[before:] == [NOT_FLAT, UNREADABLE]
+
+
+def test_eodflat_whatever_the_second_look_shows_held_is_not_flat(tmp_path: Path) -> None:
+    r, _ = answered(tmp_path, NO_FUNDS)
+    second_positions(r, lambda: [parse_position({**ROW, "symbol": "XYZ"})])
+    assert run(r) == jobs.REFUSED and result(r)["code"] == NOT_FLAT and block(r) is not None
+
+
+@pytest.mark.parametrize(("state", "reads"), [("absent", 2), ("flat", 1), ("held", 1)])
+def test_eodflat_the_positions_are_read_twice_only_to_let_an_absent_entry_go(
+    tmp_path: Path, state: str, reads: int
+) -> None:
+    if state == "absent":
+        r, _ = answered(tmp_path, NO_FUNDS)
+    else:
+        r = armed(tmp_path)
+        round_trip(r)
+    if state == "held":
+        hold_a_contract(r)
+    before = r.b.calls["positions"]
+    assert run(r) == (jobs.REFUSED if state == "held" else jobs.OK)
+    assert r.b.calls["positions"] == before + reads
 
 
 def _something_sold_under_another_date(r: Rig, t: Trade) -> None:
