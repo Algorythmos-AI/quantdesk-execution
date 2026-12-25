@@ -18,7 +18,7 @@ from doubles.adapter import verified_adapter
 from doubles.real_reads import RealReads
 from doubles.rig import OCC, Rig
 from quantdesk_execution.broker.base import TransportError
-from quantdesk_execution.broker.budget import CLOSE_CALLS, SEND_RESERVE, RateBudget
+from quantdesk_execution.broker.budget import CLOSE_CALLS, CLOSING_CALLS, SEND_RESERVE, RateBudget
 from unit.test_t1_t2_exit_and_restart import ENGINE, exit_intent, option_entry, polls
 from unit.test_two_stops import Watched, covered
 
@@ -201,6 +201,35 @@ def test_lo13_a_closing_read_that_failed_is_tried_again_after_5_s_and_a_close_ke
     polls(r, 100, every=2.0)
     gaps = [(b - a).total_seconds() for a, b in itertools.pairwise(asked)]
     assert len(asked) >= 3 and min(gaps) >= 30
+
+
+def _positions_429(r: Rig) -> None:
+    def positions() -> Any:
+        raise TransportError("HTTP 429")
+
+    r.b.positions = positions  # type: ignore[method-assign]
+
+
+def test_lo20_a_quick_try_leaves_the_calls_of_a_close_for_every_open_trade(tmp_path: Path) -> None:
+    """Two trades are open. A try 5 s after the last goes out only while two closes fit beside it; the others wait 30 s."""
+    r = _rig(tmp_path)
+    option_entry(r, 1)
+    _another(r)
+    _positions_429(r)
+    net = RealReads(r)
+    _full(r, net)
+    asked, _ = _closing(r, net)
+    before, reads = list[int](), r.b.closing_reads
+
+    def closing_reads() -> Any:
+        before.append(20 - net.budget.used("protect"))
+        return reads()
+
+    r.b.closing_reads = closing_reads  # type: ignore[method-assign]
+    polls(r, 170, every=2.0)
+    gaps = [(b - a).total_seconds() for a, b in itertools.pairwise(asked)]
+    quick = [n for n, gap in zip(before[1:], gaps, strict=True) if gap < 30]
+    assert quick and min(quick) >= 2 * CLOSE_CALLS + CLOSING_CALLS and max(gaps) <= 32
 
 
 def test_lo13_a_closing_read_that_was_not_sent_is_no_try(tmp_path: Path) -> None:

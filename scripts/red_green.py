@@ -967,6 +967,13 @@ BREAKS: list[Break] = [
         ("if tries >= 2 and (now - last)", "if False and (now - last)"),
     ),
     b(
+        "LO-20",
+        "unit/test_closes_under_load.py::test_lo20_a_quick_try_leaves_the_calls_of_a_close_for_every_open_trade",
+        "gateway.py",
+        "a quick try leaves the calls of one close only, whatever the number of trades",
+        ("            budget.CLOSE_CALLS * len(self.oms.active()) + budget.CLOSING_CALLS,\n", ""),
+    ),
+    b(
         "LO-13",
         "unit/test_closes_under_load.py::test_lo13_while_the_positions_pause_the_open_orders_are_not_read_either",
         "broker/alpaca.py",
@@ -985,7 +992,7 @@ BREAKS: list[Break] = [
         "unit/test_closes_under_load.py::test_lo13_a_closing_read_that_failed_is_tried_again_after_5_s_and_a_close_keeps_its_calls",
         "gateway.py",
         "closing reads that fail use up the calls of a close",
-        (" and calls.room(budget.CLOSE_CALLS + 2 * budget.CLOSING_CALLS)", ""),
+        (" and calls.room(need)", ""),
     ),
     b(
         "LO-13",

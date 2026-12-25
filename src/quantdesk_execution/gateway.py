@@ -1303,11 +1303,15 @@ class Gateway:
         stop, an exit or a kill must not wait for the minute to pass: the open orders and the positions, and nothing
         else, are read as priority calls. At most once in SNAPSHOT_MAX_AGE_S, so four of the protective calls a minute.
         One that failed is tried again after CLOSING_RETRY_S while the budget has room for a close, this try and the
-        next; one that was not sent is no try (LO-13).
+        next, or, with more trades open, a close of each and this try (LO-20); one that was not sent is no try (LO-13).
         It is no view: the account is not read, no entry is taken on it, reconcile and the latches do not run on it,
         and `view_fresh`, the fitness and BROKER_VIEW_STALE say what they say without it."""
         calls = getattr(self.b, "budget", None)
-        soon = self._closing_failed and calls is not None and calls.room(budget.CLOSE_CALLS + 2 * budget.CLOSING_CALLS)
+        need = max(
+            budget.CLOSE_CALLS + 2 * budget.CLOSING_CALLS,
+            budget.CLOSE_CALLS * len(self.oms.active()) + budget.CLOSING_CALLS,
+        )
+        soon = self._closing_failed and calls is not None and calls.room(need)
         asked = self._within(self._closing_asked, CLOSING_RETRY_S if soon else SNAPSHOT_MAX_AGE_S)
         if asked or self._may_close() or not self.oms.active():
             return
