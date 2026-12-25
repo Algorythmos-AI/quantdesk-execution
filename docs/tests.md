@@ -1808,6 +1808,15 @@ the fourth `FLATTEN_NOT_FLAT` (a close of the gateway's own that has not worked 
 - `test_qp_every_close_the_gateway_begins_itself_is_one_that_is_counted`
 - `test_qp_a_trade_file_from_before_has_no_start`
 - `test_qp_a_trade_with_no_known_stop_rings_after_a_minute_and_once`
+- `test_qp_lots_with_neither_a_stop_nor_a_sell_ring_though_the_others_have_one`
+- `test_qp_two_stops_that_hold_every_lot_between_them_are_silent`
+- `test_qp_a_sell_covers_its_lots_until_a_minute_after_its_time_limit`
+- `test_qp_a_sell_from_before_a_restart_has_the_age_it_has`
+- `test_qp_a_sell_grows_old_though_the_wall_clock_goes_back`
+- `test_qp_a_stop_seen_gone_before_the_broker_went_dark_is_not_known`
+- `test_qp_the_list_of_orders_goes_on_showing_what_the_positions_read_hides`
+- `test_qp_a_stop_the_broker_ended_in_the_dark_counts_until_the_first_good_read`
+- `test_qp_a_dark_broker_rings_at_the_day_s_two_times_that_need_it`
 - `test_qp_sixty_seconds_on_the_monotonic_clock_and_not_before`
 - `test_qp_a_clock_that_cannot_be_is_not_too_soon`
 - `test_qp_it_must_be_a_minute_in_a_row`
@@ -1827,7 +1836,9 @@ the fourth `FLATTEN_NOT_FLAT` (a close of the gateway's own that has not worked 
 - `test_qp_a_normal_exit_is_silent`
 - `test_qp_a_stop_raise_is_silent`
 - `test_qp_a_flatten_between_its_price_steps_is_silent`
-- `test_qp_a_stop_that_is_too_small_is_left_to_its_own_page`
+- `test_qp_an_entry_that_fills_in_parts_is_silent`
+- `test_qp_a_part_exit_is_silent`
+- `test_qp_a_stop_that_stays_too_small_for_a_minute_rings`
 - `test_qp_nothing_held_is_silent`
 - `test_qp_a_close_nobody_knows_rings_after_five_minutes_and_once`
 - `test_qp_the_five_minutes_are_this_process_s_own_on_the_monotonic_clock`

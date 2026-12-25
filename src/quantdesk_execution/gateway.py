@@ -1276,6 +1276,7 @@ class Gateway:
         try:
             account = self._timed("account", self.b.account)
             open_orders = self._timed("open_orders", self.b.open_orders)
+            self.trade_watch.orders(open_orders)  # QP: known though the next read fails. A page only; it never raises
             positions = {p.symbol: p for p in self._timed("positions", self.b.positions)}
         except BrokerError:  # unreachable, or refused (a 401/403 key): no view, and the poll goes on (QD-DEC-0005)
             return None

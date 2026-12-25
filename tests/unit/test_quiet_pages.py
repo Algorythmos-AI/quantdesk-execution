@@ -288,6 +288,7 @@ def test_qp_a_trade_state_that_cannot_be_read_rings(code: str, holds: Callable[[
         "FLATTEN_FAILED_T2",
         "OVERNIGHT_HOLD",
         "BROKER_REJECTED_ENTRY_403",
+        "EXIT_STOP_UNCONFIRMED_T3",
     ],
 )
 def test_qp_a_code_of_the_silent_list_keeps_its_key_and_the_trades_are_not_even_asked(code: str) -> None:

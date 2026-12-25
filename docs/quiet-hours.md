@@ -40,17 +40,21 @@ example, nor one passed through `getattr`, `*args` or a lambda. A page it misses
 `FLATTEN_FAILED` too. When such a close goes on for five minutes, `FLATTEN_NOT_FLAT` rings. Core's own notices
 ("Pushover did not accept a page") are silent.
 
-**`NO_KNOWN_STOP`** (`risk/trade_watch.py`). For 60 s in a row a trade held lots, no stop was **known** to rest for
-them and no sell of it was **known** to work. Known is what a good read of the broker, or its stream, last said of an
-order of the trade, with no cancel of ours asked for it since. So it is silent when the broker is lost while the stop
-was seen resting, and while reads go on showing a stop whose cancel does not land. It rings for a stop or a sell whose
-send was not answered, a rate limit (the broker's or the gateway's own), a stop whose cancel was asked while the sell
-after it is in doubt, a save that fails, and a process that has not read the broker since it started. A stop of any
-size counts as one (`STOP_UNDERSIZED` tells one that is too small). An answer to a send is no read: a broker lost in
-the two seconds between a stop's answer and the next read rings. The minute runs on the monotonic clock and is kept in
-memory; no save, latch or note is asked, and it goes on when a poll raises. A trade rings once, and again only when a
-stop was known in between; the end is told (a silent `cleared`). A normal exit, a stop raise and a flatten between its
-price steps put a stop or a sell there within the minute, and are silent.
+**`NO_KNOWN_STOP`** (`risk/trade_watch.py`). For 60 s in a row a trade held more **lots** than the stops **known** to
+rest and the sells **known** to work have between them. Known is what a good read of the broker, or its stream, last
+said of an order of the trade, with no cancel of ours asked for it since. So it is silent when the broker is lost while
+the stop was seen resting, and while reads go on showing a stop whose cancel does not land. It rings for a stop or a
+sell whose send was not answered, a rate limit (the broker's or the gateway's own), a stop whose cancel was asked while
+the sell after it is in doubt, a save that fails, a process that has not read the broker since it started, and a stop
+that is not on the last list of open orders, though the positions read after that list failed. A sell covers its lots
+until 60 s after its own time limit (`sell_timeout_s`, 10 s): one that is still there then is stuck, whatever its
+price; its age is counted over a restart too. An answer to a send is no read: a broker lost in the two seconds between
+a stop's answer and the next read rings.
+
+The minute runs on the monotonic clock and is kept in memory; no save, latch or note is asked, and it goes on when a
+poll raises. A trade rings once, and again only when stops for every lot were known in between; the end is told (a
+silent `cleared`). A normal exit that works to its time limit and is asked again, a part exit, an entry that fills in
+parts, a stop raise and a flatten between its price steps put a stop or a sell there within the minute, and are silent.
 
 **`FLATTEN_NOT_FLAT`** (`risk/own_flatten.py`). A close of the gateway's own (kill state 3, the session's end, the
 expiry flatten) that began 300 s ago with the trade still held is paged, whatever kept it from filling: no quote, no
@@ -118,8 +122,16 @@ core sends it, and one spooled before them and sent in them makes no sound.
 - **A trade can ring twice for one close.** `LATCH_EXIT_NOT_FLAT` counts from an engine's ask and `FLATTEN_NOT_FLAT`
   from the gateway's own close. A trade that an engine asked to close, and that the session's end then closes, can get
   both. Leaving the second one out is for after the standing latches are merged.
-- **A bare trade can ring twice.** `NO_KNOWN_STOP` rings beside `LATCH_UNPROTECTED` or `PROTECT_MISSING`, and beside
-  `NO_STOP_ORDER_UNKNOWN` once that branch is merged. Two rings are accepted.
+- **A bare trade can ring twice.** `NO_KNOWN_STOP` rings beside `LATCH_UNPROTECTED` or `PROTECT_MISSING`, beside
+  `STOP_UNDERSIZED` when the resize takes a minute, and beside `NO_STOP_ORDER_UNKNOWN` once that branch is merged. Two
+  rings are accepted.
+- **A stop the broker ends while it cannot be read still counts.** The last good read showed it resting, and nothing can
+  tell: `NO_KNOWN_STOP` and `BROKER_UNREACHABLE` (after 60 s) make no sound. The first good read decides, and the minute
+  starts at that read at the latest. With a normal session and a broker that stays dark, the first page that rings is
+  `DNE_SWEEP_FAILED` at 14:57 New York time (63 minutes before the close), and then `FLATTEN_NOT_FLAT` at
+  15:55 (an option that expires that day: at 14:50). So a broker dark from the open on is silent for up to 5 hours and
+  27 minutes, and one dark from after the close on until 14:57 of the next session. A stop that a read, the stream or
+  the list of open orders showed gone before that is not known to rest, and rings after a minute.
 - **An entry on its way when the broker is lost is not a held trade.** It may fill, and an option entry then has no stop;
   nothing here knows of the fill until a read or the stream tells it. `BROKER_UNREACHABLE` is silent.
 - **A danger spooled while both channels were down waits behind the silent pages spooled before it:** core sends one page

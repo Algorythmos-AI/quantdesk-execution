@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import datetime as dt
 from collections.abc import Callable
+from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -194,6 +195,159 @@ def test_qp_it_rings_in_the_quiet_hours(tmp_path: Path) -> None:
     serve(r, 90)
     code = next(c for c in r.pages if c.startswith(CODE))
     assert listed(code) and q.danger(code) and q.suffix(code) == "" and runtime.page_priority(code) == 5
+
+
+# ---- lots, not trades ------------------------------------------------------------------------------------------------
+def _split(r: Rig, stops: tuple[int, ...], sell: int = 0) -> Trade:
+    """Ten held. The last read of the broker shows stops for these lots, and a sell of this many that never fills.
+    From then on the broker answers nothing and the gateway sends nothing."""
+    t = stock(r)
+    r.beat()
+    r.gw.poll()
+    (o,) = r.b.resting_stops("ABC")
+    o.qty = stops[0]
+    base = OrderRequest("", "ABC", "sell", 1, "stop", "day", t.asset_class, stop_price=o.stop)
+    todo = [("protect", replace(base, qty=n)) for n in stops[1:]]
+    if sell:
+        todo.append(("exit", replace(base, qty=sell, type="limit", stop_price=None, limit_price=Decimal(30))))
+    for kind, req in todo:
+        cid = r.oms._cid(t, kind)
+        r.oms.s.send(kind, t.trade_id, t.engine, replace(req, client_order_id=cid), entry=False)
+        (t.exit_cids if kind == "exit" else t.protect_cids).append(cid)
+    _last_read(r)
+    return t
+
+
+def _last_read(r: Rig) -> None:
+    r.oms.s.snapshot(r.b.open_orders())
+    away(r)
+    vars(r.gw).update(_snapshot_usable=lambda: False)
+
+
+def test_qp_lots_with_neither_a_stop_nor_a_sell_ring_though_the_others_have_one(tmp_path: Path) -> None:
+    r = armed(tmp_path)
+    t = _split(r, (5,))
+    at = serve(r, HALF_AN_HOUR)
+    assert len(at) == 1 and 60 <= at[0] < 70 and t.held == 10  # and a stop for some of them is not "known again"
+
+
+def test_qp_two_stops_that_hold_every_lot_between_them_are_silent(tmp_path: Path) -> None:
+    r = armed(tmp_path)
+    t = _split(r, (6, 4))
+    assert serve(r, HALF_AN_HOUR) == [] and t.held == 10
+
+
+def test_qp_a_sell_covers_its_lots_until_a_minute_after_its_time_limit(tmp_path: Path) -> None:
+    for stops, sell in (((6,), 4), ((6,), 3)):
+        (tmp_path / str(sell)).mkdir()
+        r = armed(tmp_path / str(sell))
+        _split(r, stops, sell)
+        at = serve(r, HALF_AN_HOUR, step=1)
+        first = 120 + r.oms.cfg.sell_timeout_s if sell == 4 else 60  # a lot in neither counts at once
+        assert len(at) == 1 and first <= at[0] < first + 5, (sell, at)
+
+
+def test_qp_a_sell_from_before_a_restart_has_the_age_it_has(tmp_path: Path) -> None:
+    """One lot in an old sell and the others under their stop: the new process does not begin the sell's time again."""
+    r = armed(tmp_path)
+    t = _split(r, (6,), 4)
+    r.clock.sleep(300)
+    r.restart()
+    for name in READS:
+        vars(r.b).pop(name, None)
+    _last_read(r)
+    at = serve(r, 600)
+    assert len(at) == 1 and 60 <= at[0] < 70 and r.oms.trades[t.trade_id].held == 10
+
+
+def test_qp_a_sell_grows_old_though_the_wall_clock_goes_back(tmp_path: Path) -> None:
+    r = armed(tmp_path)
+    mono = [1000.0]
+    r.gw.monotonic = lambda: mono[0]
+    _split(r, (6,), 4)
+    r.gw.trade_watch.check()
+    r.clock.t -= dt.timedelta(hours=1)
+    limit = 60 + r.oms.cfg.sell_timeout_s
+    for mono[0], want in ((1000 + limit - 0.1, 0), (1000 + limit, 0), (1059.9 + limit, 0), (1060 + limit, 1)):
+        r.gw.trade_watch.check()
+        assert r.pages.count(CODE) == want, mono
+
+
+# ---- the broker ends a stop, and goes dark ---------------------------------------------------------------------------
+def _ends(r: Rig, t: Trade) -> None:
+    r.b.rec(t.stop_broker_id).status = "canceled"
+
+
+@pytest.mark.parametrize("how", ["a whole read", "the list of orders alone", "the stream"])
+def test_qp_a_stop_seen_gone_before_the_broker_went_dark_is_not_known(tmp_path: Path, how: str) -> None:
+    r = armed(tmp_path)
+    t = stock(r)
+    r.beat()
+    r.gw.poll()
+    r.b.local_budget_refusals = 10**9  # no stop goes back
+    _ends(r, t)
+    if how == "a whole read":
+        r.oms.s.snapshot(r.b.open_orders())
+    elif how == "the stream":
+        r.oms.s.stream(r.b.view(r.b.rec(t.stop_broker_id)))
+    else:  # and the positions after it are not read, so there is no view of the broker to use
+        vars(r.b).update(positions=no_route)
+        r.beat()
+        r.gw.poll()
+        assert t.stop_broker_id in r.oms.s._open
+    away(r)
+    at = serve(r, HALF_AN_HOUR)
+    assert len(at) == 1 and 50 <= at[0] < 80 and t.held == 10
+
+
+def test_qp_the_list_of_orders_goes_on_showing_what_the_positions_read_hides(tmp_path: Path) -> None:
+    """Only the positions cannot be read, for a long time: a stop that is on the list rests, one that is not does not."""
+    r = armed(tmp_path)
+    t = stock(r)
+    r.beat()
+    r.gw.poll()
+    vars(r.b).update(positions=no_route)
+    assert serve(r, 600) == []
+    r.b.local_budget_refusals = 10**9
+    _ends(r, t)
+    at = serve(r, 600)
+    assert len(at) == 1 and 60 <= at[0] < 80
+
+
+def test_qp_a_stop_the_broker_ended_in_the_dark_counts_until_the_first_good_read(tmp_path: Path) -> None:
+    """A named limit: nothing can tell while the broker is away. The read that comes back does, within a minute."""
+    r = armed(tmp_path)
+    t = stock(r)
+    r.beat()
+    r.gw.poll()
+    away(r)
+    _ends(r, t)
+    assert serve(r, 3600) == [] and not [c for c in r.pages if listed(c)]
+    for name in READS:
+        vars(r.b).pop(name, None)
+    r.b.fail_next_place = None
+    r.b.local_budget_refusals = 10**9
+    at = serve(r, 300)
+    assert len(at) == 1 and 60 <= at[0] < 80
+
+
+def test_qp_a_dark_broker_rings_at_the_day_s_two_times_that_need_it(tmp_path: Path) -> None:
+    """How long a broker that is away from the morning on stays silent with a stop last seen resting: until the
+    do-not-exercise sweep has failed for its two minutes, and then again at the close the gateway cannot make."""
+    r = armed(tmp_path, dt.datetime(2026, 12, 1, 10, 0, tzinfo=ET))
+    stock(r)
+    r.beat()
+    r.gw.poll()
+    away(r)
+    rang: dict[str, dt.time] = {}
+    while r.clock() < dt.datetime(2026, 12, 1, 16, 30, tzinfo=ET):
+        serve(r, 20, step=20)
+        for c in r.pages:
+            if listed(c) and "_T" not in c:
+                rang.setdefault(c, r.clock().astimezone(ET).time())
+    assert list(rang) == ["DNE_SWEEP_FAILED", "FLATTEN_NOT_FLAT"]
+    assert dt.time(14, 57) <= rang["DNE_SWEEP_FAILED"] < dt.time(14, 59)
+    assert dt.time(15, 55) <= rang["FLATTEN_NOT_FLAT"] < dt.time(15, 57)
 
 
 # ---- how it counts ---------------------------------------------------------------------------------------------------
@@ -492,14 +646,55 @@ def test_qp_a_flatten_between_its_price_steps_is_silent(
     assert t.held > 0 and t.flatten_attempts > len(cfg.flatten_collars_pct)
 
 
-def test_qp_a_stop_that_is_too_small_is_left_to_its_own_page(tmp_path: Path) -> None:
+def test_qp_an_entry_that_fills_in_parts_is_silent(tmp_path: Path) -> None:
+    """Four of ten, and the rest while it is being taken back; and four of ten, the rest taken back."""
+    for more in (True, False):
+        (tmp_path / str(more)).mkdir()
+        r = Rig(tmp_path / str(more), cfg=OmsConfig())
+        r.arm()
+        _, t = r.entered(fill=False)
+        r.b.fill(t.entry_cid, "20.00", 4)
+        r.b.slow_cancel = more
+        at = serve(r, 6)
+        r.b.slow_cancel = False
+        if more:
+            r.b.fill(t.entry_cid, "20.00")
+        assert at + serve(r, 600) == [] and t.held == (10 if more else 4)
+        assert sum(o.qty for o in r.b.resting_stops("ABC")) == t.held
+
+
+def test_qp_a_part_exit_is_silent(tmp_path: Path) -> None:
+    """Four of ten asked again and again: each sell works to its time limit and is taken back; then one fills."""
+    r = Rig(tmp_path, cfg=OmsConfig())
+    r.arm()
+    t = stock(r)
+
+    def ask() -> None:
+        r.quotes.set("ABC", "19.99", "20.01")
+        r.submit(r.intent("exit", engine=t.engine, qty=4, limit=21, stop=None, reason="STOP"))
+
+    assert serve(r, 600, ask) == [] and t.held == 10 and len(t.exit_cids) > 20
+    sell = next((o.id for o in r.b.working("ABC") if o.type == "limit"), None) or _part(r, t)
+    r.b.fill(sell, "21.00")
+    assert serve(r, 300) == [] and t.held == 6
+    assert sum(o.qty for o in r.b.resting_stops("ABC")) == 6
+
+
+def _part(r: Rig, t: Trade) -> str:
+    """A sell of four that works."""
+    r.submit(r.intent("exit", engine=t.engine, qty=4, limit=21, stop=None, reason="STOP"))
+    return next(o.id for o in r.b.working("ABC") if o.type == "limit")
+
+
+def test_qp_a_stop_that_stays_too_small_for_a_minute_rings(tmp_path: Path) -> None:
     r = armed(tmp_path)
     t = stock(r)
     r.b.slow_cancel = True
     for o in r.b.resting_stops("ABC"):
         o.qty = 5
     vars(r.oms.s).update(cancel=lambda *_a, **_k: False)  # the resize is not taken
-    assert serve(r, 600) == []
+    at = serve(r, 600)
+    assert len(at) == 1 and 60 <= at[0] < 80
     assert t.held == 10 and "STOP_UNDERSIZED" in r.pages
 
 
@@ -704,6 +899,7 @@ def _same_with_and_without(tmp_path: Path, mp: pytest.MonkeyPatch, code: str, pl
         if name == "without":  # for the process after a restart too
             mp.setattr(TradeWatch, "look", lambda _self, *, read: None)
             mp.setattr(TradeWatch, "check", lambda _self: None)
+            mp.setattr(TradeWatch, "orders", lambda _self, _open_orders: None)
         t = play(r)
         assert (code in r.pages) is (name == "with"), name
         orders = [(o.side, o.type, o.qty, o.limit, o.stop, o.status) for o in r.b.orders.values()]

@@ -107,6 +107,7 @@ SILENT: Final = {
     "BROKER_REJECTED": "retried",
     "BROKER_TRANSPORT": "retried",
     "EXIT_NO_BID": "retried",
+    "EXIT_STOP_UNCONFIRMED": "retried",  # the exit waits; NO_KNOWN_STOP rings when no stop is known to rest
     "EXIT_POSITION_SHORTFALL": "retried",
     "FLATTEN_DEFERRED": "retried",
     "FLATTEN_FAILED": "retried",

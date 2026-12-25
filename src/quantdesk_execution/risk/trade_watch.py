@@ -1,27 +1,34 @@
 """What a held trade has at the broker, as far as this process KNOWS: pages only.
 
-NO_KNOWN_STOP: for `BARE_AFTER_S` in a row a trade held lots while no stop was known to rest for them and no sell of it
-was known to work. The gateway's other pages for a trade without a stop each name a cause, and leave out the causes it
-is working on (an order whose fate is not known, a rate limit, an exit under way); this one asks only whether the trade
-is covered.
+NO_KNOWN_STOP: for `BARE_AFTER_S` in a row a trade held more lots than the stops known to rest and the sells known to
+work have between them. The gateway's other pages for a trade without a stop each name a cause, and leave out the causes
+it is working on (an order whose fate is not known, a rate limit, an exit under way); this one asks only whether every
+lot is covered.
 
 Known is what a good read of the broker, or its stream, last said of an order of the trade (`Sender._open`), with no
 cancel of ours asked for it since. So:
 
-  * the broker lost while the stop was seen resting: known, and silent;
+  * the broker lost while the stop was seen resting: known, and silent, also when the broker ends the stop in the dark.
+    The first read that comes back decides;
+  * a stop that is not on the last list of open orders does not rest, though the positions read after that list failed
+    and the gateway has no view to use (`orders`);
   * a cancel that does not land: known at every read, later than the ask, that shows the stop resting. When the reads
     end it is not known, because the cancel may have landed;
   * a stop or a sell whose send was not answered, was refused, or was taken and not seen yet; a stop whose cancel was
     asked and that was not read since; a process that has not read the broker since it started: not known.
 
+A sell covers its lots until `SELL_OVER_S` after its own time limit (`OmsConfig.sell_timeout_s`): the gateway takes a
+sell back then, so one that is still there is stuck, whatever its price. Its age is counted from its send, over a restart
+too, and on the monotonic clock from when this process first saw it: the greater of the two.
+
 What the outbox, the trade's file, its notes and the latches say proves nothing here: they are what the gateway meant to
-do. A stop of any size is a stop (STOP_UNDERSIZED tells one that is too small). Lots are what the trade's own book has,
-or more when the outbox or the stream has a fill the book does not have yet, less every sale any of them has.
+do. Lots held are what the trade's own book has, or more when the outbox or the stream has a fill the book does not have
+yet, less every sale any of them has.
 
 It looks twice in a poll: when the broker has just been read, which shows what the last poll left there, and at the end.
 So a stop that is put back between two sells of a close is seen. The minute runs on the monotonic clock and is kept in
 memory; no save, latch or note is asked, and a poll that raises does not skip it (`Gateway.poll`). A trade rings once,
-and again only when a stop was known in between; the end of a page is told, so that core takes the next one at once.
+and again only when stops for every lot were known in between; the end of a page is told, so that core takes the next one at once.
 
 CLOSE_NOT_KNOWN: for `NO_CLOSE_AFTER_S` of this process a trade was held while neither the calendar nor the broker's
 clock said when today's session ends, so the gateway cannot close it then. A day the calendar has no session for is
@@ -43,11 +50,13 @@ from quantdesk_execution.broker.statuses import RESTING, is_resting_protection
 from quantdesk_execution.oms.trades import Trade
 from quantdesk_execution.quiet import listed
 from quantdesk_execution.risk.own_flatten import end_trade_page, page_trade
+from quantdesk_execution.types import BrokerOrder
 
 if TYPE_CHECKING:
     from quantdesk_execution.gateway import Gateway
 
 BARE_AFTER_S: Final = 60.0
+SELL_OVER_S: Final = 60.0
 NO_KNOWN_STOP: Final = "NO_KNOWN_STOP"
 NO_CLOSE_AFTER_S: Final = 300.0
 CLOSE_NOT_KNOWN: Final = "CLOSE_NOT_KNOWN"
@@ -56,11 +65,17 @@ CLOSE_NOT_KNOWN: Final = "CLOSE_NOT_KNOWN"
 class TradeWatch:
     def __init__(self, gw: Gateway) -> None:
         self.gw = gw
-        self._bare: dict[str, float] = {}  # trade id -> since when nothing is known to cover it (monotonic)
-        self._told: dict[str, Trade] = {}  # paged, and no stop known since
+        self._bare: dict[str, float] = {}  # trade id -> since when not every lot is known to be covered (monotonic)
+        self._told: dict[str, Trade] = {}  # paged, and no stop known for every lot since
+        self._sells: dict[str, float] = {}  # a working sell -> when this process first saw it (monotonic)
+        self._off: set[str] = set()  # orders kept from the last view that the last list of open orders does not have
         self._held = False  # the last look found lots
         self._no_close: float | None = None  # since when today's close is not known with a trade held (monotonic)
         self._stood: set[str] | None = None  # the ringing latches in force at the start, until they are paged
+
+    def orders(self, open_orders: list[BrokerOrder]) -> None:
+        """The list of open orders has just been read; the reads after it may still fail, and with them the view."""
+        self._try(lambda: self._listed(open_orders))
 
     def look(self, *, read: bool) -> None:
         """At the start of a poll, when the broker has just been read (`read`), or could not be."""
@@ -80,24 +95,28 @@ class TradeWatch:
             self.gw.log("trade_watch_failed", error=e.__class__.__name__)
 
     # ---- NO_KNOWN_STOP -----------------------------------------------------------------------------------------------
+    def _listed(self, open_orders: list[BrokerOrder]) -> None:
+        self._off = self.gw.oms.s._open.keys() - {o.id for o in open_orders}
+
     def _look(self, *, read: bool) -> None:
         now, held = self.gw.monotonic(), set()
         for t in self.gw.oms.active():
             try:
-                lots, stop, sell = self.lots(t) > 0, self._known(t, read, stop=True), self._known(t, read, stop=False)
+                lots, stop, sell = self.lots(t), self._known(t, read, stop=True), self._known(t, read, stop=False)
             except Exception as e:  # noqa: BLE001 — not known, which counts; the other trades are looked at
                 self.gw.log("trade_watch_failed", error=e.__class__.__name__)
-                lots, stop, sell = True, False, False
-            if not lots:
+                lots, stop, sell = 1, 0, 0
+            if lots <= 0:
                 continue
             held.add(t.trade_id)
-            if stop:
+            if stop >= lots:
                 self._over(t.trade_id)
-            if stop or sell:
+            if stop + sell >= lots:
                 self._bare.pop(t.trade_id, None)
             else:
                 self._bare.setdefault(t.trade_id, now)
         self._held = bool(held)
+        self._sells = {i: at for i, at in self._sells.items() if i in self.gw.oms.s._open}
         for k in (self._bare.keys() | self._told.keys()) - held:
             self._bare.pop(k, None)
             self._over(k)
@@ -116,17 +135,26 @@ class TradeWatch:
             self._told[k] = t
             page_trade(self.gw, t, NO_KNOWN_STOP)
 
-    def _known(self, t: Trade, read: bool, *, stop: bool) -> bool:
-        """Is a stop of the trade known to rest (`stop`), or a sell of it known to work? `read`: what is kept of the
-        orders was read after every cancel asked so far."""
-        s = self.gw.oms.s
+    def _known(self, t: Trade, read: bool, *, stop: bool) -> int:
+        """For how many lots is a stop of the trade known to rest (`stop`), or a sell of it known to work? `read`: what
+        is kept of the orders was read after every cancel asked so far."""
+        s, lots = self.gw.oms.s, 0
         for i in self._ids(t, stop=stop):
             o = s._open.get(i)
-            if o is None or i in s.gone or (i in s.cancel_asked and not read):
+            if o is None or i in s.gone or i in self._off or (i in s.cancel_asked and not read):
                 continue
-            if is_resting_protection(o) if stop else (o.side == "sell" and o.status in RESTING and o.remaining > 0):
-                return True
-        return False
+            if is_resting_protection(o) if stop else (o.side == "sell" and o.status in RESTING and not self._stuck(i)):
+                lots += o.remaining
+        return lots
+
+    def _stuck(self, broker_id: str) -> bool:
+        """A sell that should have been taken back `SELL_OVER_S` ago and is still there."""
+        gw, now = self.gw, self.gw.monotonic()
+        limit = gw.oms.cfg.sell_timeout_s + SELL_OVER_S
+        if not 0 <= now - self._sells.setdefault(broker_id, now) < limit:
+            return True
+        cid = gw.oms.s.ob.by_broker_id.get(broker_id)
+        return cid is not None and (gw.now() - gw.oms.s.ob.legs[cid].sent_at).total_seconds() >= limit
 
     def _ids(self, t: Trade, *, stop: bool) -> set[str]:
         """The broker's ids of the trade's stops, or of its other sells."""

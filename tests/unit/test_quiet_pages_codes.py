@@ -244,6 +244,7 @@ COMING = {  # raised by branches not merged yet
     "DATABASE_LOST_NO_STOP",
     "EOD_NOT_FLAT",
     "EOD_POSITIONS_UNREADABLE",
+    "EXIT_STOP_UNCONFIRMED",  # silent
     "LATCH_EXIT_NOT_FLAT",
     "LATCH_HELD_PAST_CLOSE",
 }
@@ -269,7 +270,7 @@ def test_qp_the_silent_list_and_the_places_hold_nothing_that_is_gone() -> None:
     p = Pages(SRC)
     latches = {f"LATCH_{k.upper()}" for k in p.kinds}  # decided for each, paged or not
     assert (
-        SILENT.keys() - p.codes.keys() - latches == set()
+        SILENT.keys() - p.codes.keys() - latches - COMING == set()
         and SILENT_FAMILIES.keys() == p.families
         and PLACES.keys() == p.unknown
     )
