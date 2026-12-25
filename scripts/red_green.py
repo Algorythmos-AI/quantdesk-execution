@@ -12827,7 +12827,7 @@ BREAKS += [
         f"{AJ}::test_clean_own_pages_a_priority_five_page_still_spooled",
         "auto_arm/clean.py",
         "a page still spooled is not a lost page",
-        ("            if root in names and _spooled(data_dir / root):\n                return True\n", ""),
+        ("            if root in names and _spooled(data_dir / root):", "            if False:"),
     ),
     b(
         "AUTOARM",

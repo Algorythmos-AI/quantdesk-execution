@@ -514,19 +514,24 @@ def test_take_the_api_refusing_the_report_of_a_take_drops_the_arming_at_once(tmp
 
 
 @pytest.mark.parametrize("code", ["ARMING_WITHDRAWN", "NOT_TAKEN_BY_DEADLINE"])
-@pytest.mark.parametrize("shape", ["codes", "error"])
+@pytest.mark.parametrize("shape", ["the_apis_own", "nested", "not_json"])
 def test_take_the_apis_422_for_a_withdrawn_or_a_late_take_drops_the_arming(
     tmp_path: Path, code: str, shape: str
 ) -> None:
     """The api's own answer to a take it withdrew, or heard of after the deadline, through the real client: a 422
-    with the code. Nothing stays armed here: dropped in the next step, no disarm, no marker, paged once with the
-    api's code in the log line, the report never sent again and the arming never taken again that day."""
+    whose body is the api's error body (`error` and `codes`). Nothing stays armed here: dropped in the next step,
+    no disarm, no marker, paged once with the api's code in the log line, the report never sent again and the
+    arming never taken again that day. The status alone drops it: a body that cannot be read changes only the log."""
     w = World(tmp_path)
     posts: list[str] = []
 
     def api(req: httpx.Request) -> httpx.Response:
         posts.append(req.url.path)
-        return httpx.Response(422, json={"codes": [code]} if shape == "codes" else {"error": {"codes": [code]}})
+        if shape == "not_json":
+            return httpx.Response(422, content=b"<html>")
+        return httpx.Response(
+            422, json={"error": code, "codes": [code]} if shape == "the_apis_own" else {"error": {"codes": [code]}}
+        )
 
     w.chain._report_take = ApiClient(
         "http://api:8000", "gateway-1", SecretStr("k" * 32), transport=httpx.MockTransport(api)
@@ -537,7 +542,8 @@ def test_take_the_apis_422_for_a_withdrawn_or_a_late_take_drops_the_arming(
     assert w.chain.step(rec) == auto_arm.DROP
     assert w.night().status == night.DROPPED and not w.marker().present
     assert w.pages.count("ARM_TAKE_REPORT_REFUSED") == 1
-    assert ("auto_arm_take_report_refused", {"status": 422, "codes": [code]}) in w.logs
+    seen = [] if shape == "not_json" else [code]
+    assert ("auto_arm_take_report_refused", {"status": 422, "codes": seen}) in w.logs
     for _ in range(3):
         w.later(10)
         assert w.chain.step(None) is None

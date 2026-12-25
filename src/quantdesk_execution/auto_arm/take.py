@@ -99,8 +99,9 @@ def report_doc(
 def answer(result: object) -> str:
     """How the api answered a take report, from `(http status or None, codes)`.
 
-    NOTED: a 200 that carries no code, and nothing else. REFUSED_BY_API: a 4xx, whatever its codes (`NO_SUCH_ARMING`, `TAKE_REFUSED`,
-    `NOT_TAKEN_BY_DEADLINE`, a document it calls invalid, a key it does not accept): the api does not hold this
+    NOTED: a 200 that carries no code, and nothing else. REFUSED_BY_API: a 4xx, whatever its codes
+    (`NO_SUCH_ARMING`, `ARMING_WITHDRAWN`, `NOT_TAKEN_BY_DEADLINE`, `TAKE_REFUSED`, a document it calls invalid, a
+    key it does not accept) and whether or not its body can be read: the api does not hold this
     arming as taken, and sending again cannot change it. NOT_KNOWN: everything else, a 5xx, no answer, a status
     that is not a number, a 408 or a 429 (try again), any other 2xx or 3xx: sent again, and until a 200 comes
     nothing counts as noted."""

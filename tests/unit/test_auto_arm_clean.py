@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import os
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -383,6 +384,7 @@ def test_clean_settle_a_passed_state_that_cannot_be_written_is_told_and_stays_pe
 @pytest.mark.parametrize("what", ["data", "alerts/spool/.p5", "alerts-jobs/spool/.p5", "alerts", "alerts-jobs/spool"])
 def test_clean_own_pages_a_folder_that_cannot_be_searched_is_not_known(tmp_path: Path, what: str) -> None:
     """No file found in a folder that cannot be looked into proves nothing."""
+    assert os.geteuid() != 0  # a folder with no permissions stops nobody who is root
     data = tmp_path / "data"
     target = data if what == "data" else data / what
     target.mkdir(parents=True)

@@ -71,7 +71,11 @@ def test_api_take_report_gives_the_status_as_it_came(status: int) -> None:
 
 @pytest.mark.parametrize(
     "body",
-    [{"status": "refused", "codes": ["NO_SUCH_ARMING"]}, {"error": {"codes": ["NO_SUCH_ARMING"]}}],
+    [
+        {"error": "NO_SUCH_ARMING", "codes": ["NO_SUCH_ARMING"]},  # the api's own error body
+        {"status": "refused", "codes": ["NO_SUCH_ARMING"]},
+        {"error": {"codes": ["NO_SUCH_ARMING"]}},
+    ],
 )
 def test_api_take_report_gives_the_apis_codes(body: Any) -> None:
     assert client(lambda _r: httpx.Response(409, json=body)).report_take({"taken": True}) == (409, ("NO_SUCH_ARMING",))
