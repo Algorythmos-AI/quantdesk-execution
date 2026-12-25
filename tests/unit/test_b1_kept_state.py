@@ -8,7 +8,7 @@ what that answer is, and the cases in which there is none to give:
   the lock, as it always did;
 - a kept answer is given only while it is at most KEPT_MAX_AGE_S old: past that the read waits for the lock, so a
   gateway that is stuck holding its lock does not look alive to the engine for ever;
-- a poll that raised has kept the state it ended with;
+- a poll that raised keeps nothing new: the kept answer never shows a poll half-way, so the earlier one stays;
 - the lock-hold line names a slow read that failed, too (the slowest read is most often one that timed out).
 
 The lock is held here by a thread of the test, not by a poll: whoever holds it, the read is answered the same way.
@@ -272,23 +272,50 @@ def test_b1_a_caller_that_changes_its_answer_changes_no_later_one(tmp_path: Path
         assert second.answer["positions"] == want
 
 
-def test_b1_a_poll_that_raised_has_kept_the_state_it_ended_with(tmp_path: Path) -> None:
+def test_b1_a_poll_that_raised_keeps_nothing_new_and_the_earlier_answer_stays(tmp_path: Path) -> None:
+    """The stop is gone at the broker. The poll that reads this raises before its protective work, which would have
+    put the stop back: the gateway's state is a poll half-way (a position, and no stop in the view). An engine told
+    that might sell, and the next poll puts the stop back as well. The kept answer is still the earlier one, built
+    when the last whole poll ended."""
     r = _protected(tmp_path)
-    r.gw.disarm(DisarmReason.CLOCK_SKEW)  # nothing is kept now
+    (t,) = r.oms.active(ENGINE)
+    stop_id = t.stop_broker_id
+    r.b.cancel(stop_id)
 
     def broken() -> bool:
-        raise RuntimeError("the halt read broke")
+        raise RuntimeError("the contracts check broke")
 
-    r.market.market_halt = broken  # type: ignore[method-assign]
+    r.gw.contracts_ok = broken
     with pytest.raises(RuntimeError):
         r.gw.poll()
+    assert stop_id not in [o.id for o in r.gw.open_orders] and r.b.resting_stops(OCC) == []  # half-way, and no stop
     with lock_held(r):
         asked = Asked(lambda: r.gw.engine_state(ENGINE))
         assert asked.answered_within(ANSWER_WITHIN_S)
-    st = asked.answer
-    assert st["armed"] is False and st["disarmed_codes"] == ["CLOCK_SKEW"]
-    (pos,) = st["positions"]
-    assert (pos["occ"], pos["protected_at_broker"]) == (OCC, True)
+    (pos,) = asked.answer["positions"]
+    assert pos["protected_at_broker"] is True and pos["stop_order_ids"] == [stop_id]
+    assert [w["broker_order_id"] for w in asked.answer["working_orders"]] == [stop_id]
+
+
+def test_b1_a_poll_that_raised_does_not_make_the_earlier_answer_younger(tmp_path: Path) -> None:
+    """The earlier answer stays under the limit of age counted from when IT was built: a poll that raises every time
+    does not keep one answer alive."""
+    r = _protected(tmp_path)
+
+    def broken() -> bool:
+        raise RuntimeError("the contracts check broke")
+
+    r.gw.contracts_ok = broken
+    r.clock.t += dt.timedelta(seconds=10)
+    with pytest.raises(RuntimeError):
+        r.gw.poll()
+    r.clock.t += dt.timedelta(seconds=6)  # 16 s since the last whole poll, 6 s since the one that raised
+    real = r.gw.lock
+    with lock_held(r):
+        late = Read(r)
+        assert late.lock.waiting.is_set() and late.answers == []
+    assert late.answer["engine"] == ENGINE
+    r.gw.lock = real
 
 
 @pytest.mark.parametrize("read", ["account", "open_orders", "positions"])
