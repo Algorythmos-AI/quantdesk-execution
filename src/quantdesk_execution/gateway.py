@@ -336,7 +336,7 @@ class Gateway:
         # B1: per engine, the last engine-state answer built under the lock and when it was built, on the monotonic
         # clock (`_keep_states`, `engine_state`). Written only by a thread that holds the lock; read without it, one
         # whole (time, answer) pair at a time (a dict lookup), so an answer is never judged by another one's age
-        self._kept: dict[str, tuple[float, dict[str, Any]]] = {}
+        self._kept: dict[str, tuple[float, dict[str, Any], dt.datetime | None]] = {}
         self._view_reads: list[tuple[str, float]] = []  # B1: this poll's broker reads and how long each took
         self.arming: ArmingRecord | None = None
         self.arm_seen: str | None = None
@@ -704,8 +704,8 @@ class Gateway:
             code = fault_code(reason)
             if code in self.disarmed:
                 return
+            self._drop_kept()  # B1: before the disarm takes its time, so no kept answer is stamped later than it
             self.disarmed[code] = to_utc_iso(self.now())
-            self._kept.clear()  # B1: no answer kept from before a disarm is ever given after it (the read then waits)
             self._marker(False)
             self.page(f"DISARMED_{code}")
             rec = {
@@ -944,6 +944,7 @@ class Gateway:
         if doc is None:
             self._journal_arm_gone = True
             if self.arming is not None:  # the owner disarmed through the api (or the window ended there)
+                self._drop_kept()  # G-2: no kept answer says armed once the withdrawal is read
                 self.arming = None
                 self._marker(False)
             return
@@ -971,6 +972,7 @@ class Gateway:
                     self.page("ARM_REFUSED")
                 self.arm_refused, self._arm_unpaged = codes, waits
                 return
+            self._drop_kept()  # G-2: an answer kept before the arming was restored is not this arming's
             self.arm_seen, self.arming, self.arm_refused = raw, rec, []
             self._size_floor(rec)
             self.disarmed = {**self._journal_disarms, **self._saved_disarms(raw)}
@@ -988,6 +990,7 @@ class Gateway:
         except JournalError:
             self.arm_refused = ["JOURNAL_FAILURE"]
             return
+        self._drop_kept()  # G-2: an answer kept before this arming was taken is not this arming's
         self.arm_seen, self.arming, self.arm_refused, self.disarmed = raw, rec, [], {}
         self.latch_fault = False
         self._size_floor(rec)
@@ -1324,9 +1327,10 @@ class Gateway:
 
     # ---- the poll ------------------------------------------------------------------------------------------------
     def poll(self) -> None:
-        """One poll (`_poll`, unchanged), and before the lock is let go the state each engine may read is kept
-        (B1). Only a poll that came to its end keeps it: one that raised stopped half-way, and keeps nothing. The
-        earlier kept answers stay, each under the limit of age counted from when it was built. That is all this
+        """One poll (`_poll`), and before the lock is let go the state each engine may read is kept (B1). Only a
+        poll that came to its end keeps it. One that raised stopped half-way: it keeps nothing, and it DROPS what
+        was kept (G-2), because what the earlier whole poll kept may no longer be so (a stop that filled and was
+        booked before the raise would still be shown resting). The reads then wait for the lock. That is all this
         promises: an engine's own read that has the lock after a poll that raised is built from the state as that
         poll left it, as it always was, and `engine_state` keeps that answer like any other."""
         with self.lock:
@@ -1334,6 +1338,9 @@ class Gateway:
             try:
                 self._poll()
                 self._keep_states()  # not after a raise: a kept answer never shows a poll half-way
+            except BaseException:
+                self._drop_kept()  # G-2: nor is an earlier answer given after a poll that raised
+                raise
             finally:
                 self._log_hold(self.monotonic() - start)
 
@@ -1362,9 +1369,37 @@ class Gateway:
         for the lock, as it always did."""
         for e in self.engines:
             try:
-                self._kept[e] = (self.monotonic(), self._engine_state(e))
+                self._keep(e, self._engine_state(e))
             except Exception:  # noqa: BLE001 — never a reason for a poll to fail; the read itself will raise it
                 self._kept.pop(e, None)
+
+    def _keep(self, engine: str, doc: dict[str, Any]) -> None:
+        """Keep this answer for the engine, with when it was built (monotonic) and the end of the arming it was
+        built under (None with no arming). Lock held."""
+        arm = self.arming
+        self._kept[engine] = (self.monotonic(), doc, arm.expires_at if arm is not None else None)
+
+    def _drop_kept(self) -> None:
+        """G-2: every kept answer is dropped, so the next read that cannot have the lock in time waits for it, as
+        before there was a kept state. Called, lock held, whenever the arming ends or changes (a disarm, which is
+        also how a latch disarms; the owner's withdrawal; an arming taken or restored) BEFORE the change is made,
+        and when a poll raised. A read that had taken a kept answer before the drop does not give it
+        (`_kept_answer` looks again last)."""
+        self._kept.clear()
+
+    def _drop_kept_on_kill(self) -> None:
+        """G-2: a kill does not change `armed`; the answer carries it as `kill_state`. Before a poll applies the kill
+        states (the cancels and sells of that step are broker calls and can be slow), each engine's kept answer that
+        says another kill state than the one read now is dropped. Only a change drops: every poll reads the kill
+        files. A kill written between two polls is not known here until the next poll reads it."""
+        for e in list(self._kept):
+            k = self.kill.reading(e, self.market_halt)
+            doc = self._kept[e][1]
+            if (doc["kill_state"], doc["kill_unreadable"]) != (
+                int(k.state) if k.state is not None else 0,
+                k.unreadable,
+            ):
+                del self._kept[e]
 
     def _poll(self) -> None:
         """The poll itself, as it was. Its own `with self.lock` is re-entrant: `poll` holds the lock already."""
@@ -1401,6 +1436,7 @@ class Gateway:
                         self.oms.sync(t, self.positions, self.open_orders)
                     except Exception as e:  # noqa: BLE001 — one trade's failure (a lost lease) never stops the poll
                         self._page_once(getattr(e, "code", "TRADE_SYNC_FAILED"))
+                self._drop_kept_on_kill()
                 self.kill.apply(list(self.engines), self.positions, self.open_orders, self.market_halt)
                 self._execution_stops(fresh=account is not None)
                 self._session_rules()
@@ -2458,22 +2494,42 @@ class Gateway:
         the engine is told. Every field of a kept answer is that old, for as long as the lock is held: `armed`,
         `kill_state`, `entries_off_codes`, the budget, `protected_at_broker`, the working orders and the fills (an
         intent taken or a fill streamed since is not in it). That is safe only because nothing is decided on it here.
-        Every intent is checked again under the lock, on the gateway's own state, when it is submitted. With no kept
-        answer (none built yet, or a disarm since), or with one built more than KEPT_MAX_AGE_S ago, the read waits
-        for the lock, as it always did: a gateway that is stuck holding its lock stops answering after that long,
-        and the engine's own alarm for a gateway it cannot reach fires."""
+        Every intent is checked again under the lock, on the gateway's own state, when it is submitted.
+
+        G-2, when there is no kept answer to give, and the read waits for the lock as it always did:
+        none was built yet; the kept answers were dropped (the arming ended or changed: a disarm, a latch, the
+        owner's withdrawal read by a poll, an arming taken or restored; a poll read a kill state other than the one
+        in the kept answer; a poll raised); the arming the answer was built under is over by the clock (a poll ends
+        an arming only at its own end, so a poll slow before that would leave `armed: true` past `arm_expires_at`);
+        or the answer was built more than KEPT_MAX_AGE_S ago (a gateway that is stuck holding its lock stops
+        answering after that long, and the engine's own alarm for a gateway it cannot reach fires). So no kept
+        answer says `armed: true` after the gateway knows the arming ended."""
         if not self.lock.acquire(timeout=STATE_LOCK_S):
-            kept = self._kept.get(engine)
-            if kept is not None and 0 <= self.monotonic() - kept[0] <= KEPT_MAX_AGE_S:
-                return {**copy.deepcopy(kept[1]), "as_of": to_utc_iso(self.now())}
-            self.lock.acquire()  # nothing kept, or too old to give: wait, as before there was a kept state
+            answer = self._kept_answer(engine)
+            if answer is not None:
+                return answer
+            self.lock.acquire()  # nothing kept that may be given: wait, as before there was a kept state
         try:
             doc = self._engine_state(engine)
-            # the caller owns `doc`; the kept one is never handed out
-            self._kept[engine] = (self.monotonic(), copy.deepcopy(doc))
+            self._keep(engine, copy.deepcopy(doc))  # the caller owns `doc`; the kept one is never handed out
             return doc
         finally:
             self.lock.release()
+
+    def _kept_answer(self, engine: str) -> dict[str, Any] | None:
+        """The kept answer for a read that does not have the lock, or None when there is none that may be given
+        (`engine_state`). Nothing of the gateway's state is read here but the kept answer itself, which is never
+        changed once kept, only replaced or dropped."""
+        kept = self._kept.get(engine)
+        if kept is None or not 0 <= self.monotonic() - kept[0] <= KEPT_MAX_AGE_S:
+            return None
+        now = self.now()
+        if kept[2] is not None and now >= kept[2]:
+            return None  # the arming it was built under is over: `_poll` ends an arming by the same comparison
+        answer = {**copy.deepcopy(kept[1]), "as_of": to_utc_iso(now)}
+        # last, after the clocks were read and the answer was made: the lock holder may have dropped the kept
+        # answers meanwhile (a disarm drops them before it takes its own time), and then this one is not given
+        return answer if self._kept.get(engine) is kept else None
 
     def _engine_state(self, engine: str) -> dict[str, Any]:
         with self.lock:  # re-entrant: every caller holds it already
@@ -2577,7 +2633,7 @@ class Gateway:
         """snapshot@2 for the console: numbers and codes only. A delivery goes out by id, never by symbol."""
         engines = []
         for e in self.engines:
-            st = self.engine_state(e)
+            st = self._engine_state(e)  # G-2: built from the state itself, and not kept: only an engine's own read is
             engines.append(
                 {
                     "engine": e,
