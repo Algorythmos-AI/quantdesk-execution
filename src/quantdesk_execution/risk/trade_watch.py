@@ -25,9 +25,10 @@ What the outbox, the trade's file, its notes and the latches say proves nothing 
 do. Lots held are what the trade's own book has, or more when the outbox or the stream has a fill the book does not have
 yet, less every sale any of them has.
 
+The minute runs from the last look that knew every lot covered (monotonic), or from the first look at the trade.
+
 It looks twice in a poll: when the broker has just been read, which shows what the last poll left there, and at the end.
-So a stop that is put back between two sells of a close is seen. The minute runs on the monotonic clock and is kept in
-memory; no save, latch or note is asked, and a poll that raises does not skip it (`Gateway.poll`). A trade rings once,
+So a stop that is put back between two sells of a close is seen. The minute is kept in memory; no save, latch or note is asked, and a poll that raises does not skip it (`Gateway.poll`). A trade rings once,
 and again only when stops for every lot were known in between; the end of a page is told, so that core takes the next one at once.
 
 CLOSE_NOT_KNOWN: for `NO_CLOSE_AFTER_S` of this process a trade was held while neither the calendar nor the broker's
@@ -65,7 +66,7 @@ CLOSE_NOT_KNOWN: Final = "CLOSE_NOT_KNOWN"
 class TradeWatch:
     def __init__(self, gw: Gateway) -> None:
         self.gw = gw
-        self._bare: dict[str, float] = {}  # trade id -> since when not every lot is known to be covered (monotonic)
+        self._bare: dict[str, float] = {}  # trade id -> the last look that knew every lot covered, else the first look
         self._told: dict[str, Trade] = {}  # paged, and no stop known for every lot since
         self._sells: dict[str, float] = {}  # a working sell -> when this process first saw it (monotonic)
         self._off: dict[str, BrokerOrder] = {}  # what was known of an order the last list of open orders does not have
@@ -80,6 +81,7 @@ class TradeWatch:
     def look(self, *, read: bool) -> None:
         """At the start of a poll, when the broker has just been read (`read`), or could not be."""
         self._try(lambda: self._look(read=read))
+        self._try(self._stops)
 
     def check(self) -> None:
         """At the end of every poll, one that raised too."""
@@ -113,7 +115,7 @@ class TradeWatch:
             if stop >= lots:
                 self._over(t.trade_id)
             if stop + sell >= lots:
-                self._bare.pop(t.trade_id, None)
+                self._bare[t.trade_id] = now
             else:
                 self._bare.setdefault(t.trade_id, now)
         self._held = bool(held)

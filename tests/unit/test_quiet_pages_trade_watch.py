@@ -180,7 +180,8 @@ def test_qp_a_trade_with_no_known_stop_rings_after_a_minute_and_once(
 ) -> None:
     r = armed(tmp_path)
     t = bare(r, monkeypatch)
-    at = serve(r, HALF_AN_HOUR)
+    before = r.oms.cfg.sell_timeout_s if bare is _exit_in_doubt else 0  # it waited for the sell, the stop gone
+    at = [x + before for x in serve(r, HALF_AN_HOUR)]
     assert len(at) == 1 and 60 <= at[0] < 80, at  # a poll of a broker in trouble takes seconds itself
     assert t.held > 0 and r.pages.count(f"{CODE}_T{t.page_no}") == 1
 
@@ -243,7 +244,8 @@ def test_qp_a_sell_covers_its_lots_until_a_minute_after_its_time_limit(tmp_path:
         r = armed(tmp_path / str(sell))
         _split(r, stops, sell)
         at = serve(r, HALF_AN_HOUR, step=1)
-        first = 120 + r.oms.cfg.sell_timeout_s if sell == 4 else 60  # a lot in neither counts at once
+        # a minute from the last look (one a second) that counted the sell; a lot in neither counts at once
+        first = 119 + r.oms.cfg.sell_timeout_s if sell == 4 else 60
         assert len(at) == 1 and first <= at[0] < first + 5, (sell, at)
 
 
@@ -258,6 +260,46 @@ def test_qp_a_sell_from_before_a_restart_has_the_age_it_has(tmp_path: Path) -> N
     _last_read(r)
     at = serve(r, 600)
     assert len(at) == 1 and 60 <= at[0] < 70 and r.oms.trades[t.trade_id].held == 10
+
+
+def _bare_between_two_polls(r: Rig) -> None:
+    """A stop seen resting by the poll that has just run; now it is cancelled, and no stop is taken again."""
+    t = entry(r)
+    r.beat()
+    r.gw.poll()
+    r.beat()
+    r.gw.poll()
+    r.b.rate_limit_places = 10**9
+    assert t.stop_broker_id and r.oms.s.cancel(t.stop_broker_id) and not r.b.resting_stops(OCC)
+
+
+def test_qp_the_minute_runs_from_the_last_look_that_knew_every_lot_covered(tmp_path: Path) -> None:
+    """Not from the first look after it: an exit posted between two polls would ring a poll and its own wait late."""
+    r = armed(tmp_path)
+    _bare_between_two_polls(r)
+    at = serve(r, 300, step=7)
+    assert len(at) == 1 and 60 <= at[0] < 67, at
+
+
+def test_qp_it_rings_as_soon_as_the_poll_has_read_the_broker(tmp_path: Path) -> None:
+    """Not at the end of the poll, which may wait for the broker many times first."""
+    r = armed(tmp_path)
+    _bare_between_two_polls(r)
+    real, there = r.gw._watch_conditions, []
+
+    def later() -> None:
+        there.append(CODE in r.pages)
+        real()
+
+    vars(r.gw).update(_watch_conditions=later)
+    polls_before = [0]
+
+    def each() -> None:
+        polls_before[0] = len(there)
+
+    while CODE not in r.pages and len(there) < 100:
+        serve(r, 2, each)
+    assert there[polls_before[0]] is True
 
 
 def test_qp_after_a_restart_with_the_order_list_unread_each_lot_is_judged_by_its_own_order(tmp_path: Path) -> None:
@@ -310,7 +352,7 @@ def test_qp_a_sell_grows_old_though_the_wall_clock_goes_back(tmp_path: Path) -> 
     r.gw.trade_watch.check()
     r.clock.t -= dt.timedelta(hours=1)
     limit = 60 + r.oms.cfg.sell_timeout_s
-    for mono[0], want in ((1000 + limit - 0.1, 0), (1000 + limit, 0), (1059.9 + limit, 0), (1060 + limit, 1)):
+    for mono[0], want in ((1000 + limit - 0.1, 0), (1000 + limit, 0), (1059.8 + limit, 0), (1059.9 + limit, 1)):
         r.gw.trade_watch.check()
         assert r.pages.count(CODE) == want, mono
 

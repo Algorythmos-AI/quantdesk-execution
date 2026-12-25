@@ -1812,6 +1812,8 @@ the fourth `FLATTEN_NOT_FLAT` (a close of the gateway's own that has not worked 
 - `test_qp_two_stops_that_hold_every_lot_between_them_are_silent`
 - `test_qp_a_sell_covers_its_lots_until_a_minute_after_its_time_limit`
 - `test_qp_a_sell_from_before_a_restart_has_the_age_it_has`
+- `test_qp_the_minute_runs_from_the_last_look_that_knew_every_lot_covered`
+- `test_qp_it_rings_as_soon_as_the_poll_has_read_the_broker`
 - `test_qp_after_a_restart_with_the_order_list_unread_each_lot_is_judged_by_its_own_order`
 - `test_qp_a_lookup_later_than_the_list_of_orders_is_believed`
 - `test_qp_a_sell_grows_old_though_the_wall_clock_goes_back`

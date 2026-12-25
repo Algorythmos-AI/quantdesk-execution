@@ -51,10 +51,12 @@ until 60 s after its own time limit (`sell_timeout_s`, 10 s): one that is still 
 price; its age is counted over a restart too. An answer to a send is no read: a broker lost in the two seconds between
 a stop's answer and the next read rings.
 
-The minute runs on the monotonic clock and is kept in memory; no save, latch or note is asked, and it goes on when a
-poll raises. A trade rings once, and again only when stops for every lot were known in between; the end is told (a
-silent `cleared`). A normal exit that works to its time limit and is asked again, a part exit, an entry that fills in
-parts, a stop raise and a flatten between its price steps put a stop or a sell there within the minute, and are silent.
+The minute runs on the monotonic clock from the last look (two in each poll) that knew every lot covered, and is kept
+in memory; it rings at the first look a minute after that, so at most one poll later. No save, latch or note is asked,
+and it goes on when a poll raises. A trade rings once, and again only when stops for every lot were known in between;
+the end is told (a silent `cleared`). A normal exit that works to its time limit and is asked again, a part exit, an
+entry that fills in parts, a stop raise and a flatten between its price steps put a stop or a sell there within the
+minute, and are silent.
 
 **`FLATTEN_NOT_FLAT`** (`risk/own_flatten.py`). A close of the gateway's own (kill state 3, the session's end, the
 expiry flatten) that began 300 s ago with the trade still held is paged, whatever kept it from filling: no quote, no

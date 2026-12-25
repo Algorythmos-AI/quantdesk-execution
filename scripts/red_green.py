@@ -13451,7 +13451,7 @@ BREAKS += [
         f"{QPW}::test_qp_it_must_be_a_minute_in_a_row",
         "risk/trade_watch.py",
         "the bare times are added up",
-        ("                self._bare.pop(t.trade_id, None)\n", "                pass\n"),
+        ("                self._bare[t.trade_id] = now\n", "                pass\n"),
     ),
     b(
         "QP",
@@ -13767,6 +13767,26 @@ BREAKS += [
         "risk/trade_watch.py",
         "one covered lot covers the trade",
         ("            if stop + sell >= lots:\n", "            if stop + sell > 0:\n"),
+    ),
+    b(
+        "QP",
+        f"{QPW}::test_qp_the_minute_runs_from_the_last_look_that_knew_every_lot_covered",
+        "risk/trade_watch.py",
+        "the minute begins at the first look that knows of no cover",
+        (
+            "                self._bare[t.trade_id] = now\n",
+            "                self._bare.pop(t.trade_id, None)\n",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPW}::test_qp_it_rings_as_soon_as_the_poll_has_read_the_broker",
+        "risk/trade_watch.py",
+        "it waits for the end of the poll",
+        (
+            "        self._try(lambda: self._look(read=read))\n        self._try(self._stops)\n",
+            "        self._try(lambda: self._look(read=read))\n",
+        ),
     ),
 ]
 
