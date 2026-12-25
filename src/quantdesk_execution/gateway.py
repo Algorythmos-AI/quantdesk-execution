@@ -1322,13 +1322,14 @@ class Gateway:
     # ---- the poll ------------------------------------------------------------------------------------------------
     def poll(self) -> None:
         """One poll (`_poll`, unchanged), and before the lock is let go the state each engine may read is kept
-        (B1), also when the poll raised: the kept state is the gateway's state at the end of its last poll."""
+        (B1). Only a poll that came to its end keeps it: one that raised stopped half-way, and what it left is not
+        kept. The earlier kept answers stay, each under the limit of age counted from when it was built."""
         with self.lock:
             start, self._view_reads = self.monotonic(), []
             try:
                 self._poll()
+                self._keep_states()  # not after a raise: a kept answer never shows a poll half-way
             finally:
-                self._keep_states()
                 self._log_hold(self.monotonic() - start)
 
     def _log_hold(self, held_s: float) -> None:
@@ -1350,9 +1351,10 @@ class Gateway:
 
     def _keep_states(self) -> None:
         """B1: build every engine's state answer and keep it for the reads that cannot have the lock in time
-        (`engine_state`). Called with the lock held, when the caller's work is done, so a kept answer never shows a
-        poll half-way (a stop taken off a trade before it rests again, a view read and not yet reconciled). An
-        answer that cannot be built is not kept: that engine's read then waits for the lock, as it always did."""
+        (`engine_state`). Called with the lock held, by a poll that came to its end and never by one that raised,
+        so a kept answer never shows a poll half-way (a stop taken off a trade before it rests again, a view read
+        and not yet reconciled). An answer that cannot be built is not kept: that engine's read then waits for the
+        lock, as it always did."""
         for e in self.engines:
             try:
                 self._kept[e] = (self.monotonic(), self._engine_state(e))
