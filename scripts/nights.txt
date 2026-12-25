@@ -1,0 +1,9 @@
+154a745|-m pytest -q -p no:cacheprovider -s tests/probe_fg_scenes.py|-
+154a745|tests/probe_fg_mutants.py base|-
+154a745|tests/probe_fg_mutants.py 0:5|-
+154a745|tests/probe_fg_mutants.py 5:10|-
+154a745|tests/probe_fg_mutants.py 10:15|-
+154a745|tests/probe_fg_mutants.py 15:20|-
+154a745|tests/probe_fg_mutants.py 20:22|-
+154a745|tests/probe_fg_mutants.py 22:24|-
+154a745|tests/probe_fg_mutants.py 24:30|-
