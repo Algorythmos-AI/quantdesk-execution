@@ -2289,6 +2289,7 @@ def test_v3_5_a_page_goes_out_once_when_the_trades_file_cannot_be_saved(
         real(x)
 
     monkeypatch.setattr(r.oms, "save", save)
+    monkeypatch.setattr(r.gw.trade_watch, "_stops", lambda: None)  # NO_KNOWN_STOP would number the trade first (QP)
     polls(r, 120)
     assert failed[0] == 1 and r.pages.count("NO_STOP_ORDER_UNKNOWN_T1") == 1
 

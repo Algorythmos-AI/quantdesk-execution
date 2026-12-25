@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -21,6 +22,8 @@ def test_db3_a_followed_stop_that_the_broker_does_not_find_gets_no_second_one_be
     would read it there), and it can still sell (`beside`).
     For as long as an exit keeps its stop away (`exit_hold_s`): what the ordinary poll does after that is not looked at."""
     s = _back_unseen(tmp_path, "account", land_s=10_000.0)
+    held = s.r.b.positions  # they call the lot free: else no room (`_protect`) would keep a second stop away as well
+    s.r.b.positions = lambda: [replace(p, qty_available=p.qty) for p in held()]  # type: ignore[method-assign]
     s.fail = (("account",), s.age + 2, 60.0)
     stop, get, listed = s.trades[0].stop_broker_id, s.r.b.get, s.r.b.open_orders
     s.r.b.get = lambda oid, **k: None if oid == stop else get(oid, **k)  # type: ignore[method-assign]

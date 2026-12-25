@@ -12749,10 +12749,10 @@ BREAKS += [
         "V3-5",
         f"{TX}::test_v3_5_a_page_goes_out_once_when_the_trades_file_cannot_be_saved",
         "oms/manager.py",
-        "a page whose number cannot be saved is lost",
+        "a page whose number cannot be saved is lost, for it waits for the save",
         (
-            "            with contextlib.suppress(Exception):  # the page goes out though its number could not be saved\n                self.save(t)",
-            "            self.save(t)",
+            '        self.page(f"{code}_T{t.page_no}")\n        if new:\n            with contextlib.suppress(Exception):  # the page goes out though its number could not be saved\n                self.save(t)\n',
+            '        if new:\n            self.save(t)\n        self.page(f"{code}_T{t.page_no}")\n',
         ),
     ),
     b(
@@ -14463,8 +14463,9 @@ BREAKS += [
         "DB-3",
         f"{L_UNREAD}::test_db3_a_stop_that_ended_with_every_window_used_up_is_seen_with_the_trades_own_calls[30.0-0.05]",
         "oms/manager.py",
-        "an exit spends calls before its stop is known to have ended",
+        "an exit spends calls before its stop is known to have ended, by the rule and by the calls held (LO-4)",
         ("        if self._stop_going(t):\n", "        if False:\n"),
+        ("            if not topped and t.stop_broker_id and not self.s.budget_room(1):\n", "            if False:\n"),
     ),
     b(
         "DB-3",
@@ -14594,10 +14595,10 @@ BREAKS += [
         "DB-3",
         f"{LN}::test_db3_a_followed_stop_that_the_broker_does_not_find_gets_no_second_one_beside_it",
         "risk/database_lost.py",
-        "a followed stop that the broker does not find counts as ended",
+        "a followed stop that the broker does not find counts as ended and is no more the trade's (else LO-1 holds the second one back)",
         (
-            "if t.stop_broker_id and (cur is None or not statuses.is_terminal(cur.status)):",
-            "if t.stop_broker_id and cur is not None and not statuses.is_terminal(cur.status):",
+            "        if t.stop_broker_id and (cur is None or not statuses.is_terminal(cur.status)):\n            return  # it rests, or its end is not known\n",
+            '        if t.stop_broker_id and cur is None:\n            t.stop_broker_id = t.stop_cid = ""\n        elif t.stop_broker_id and cur is not None and not statuses.is_terminal(cur.status):\n            return  # it rests, or its end is not known\n',
         ),
     ),
     b(
@@ -14710,17 +14711,17 @@ BREAKS += [
         f"{RB}::test_d5_an_order_list_that_fails_is_an_outage_although_orders_are_read_by_id",
         "broker/alpaca.py",
         "an order read by its id ends the order list's outage",
-        (
-            "        if path.startswith(ONE_ORDER):\n            return path  #",
-            "        if False:\n            return path  #",
-        ),
+        ("        self._down_since.pop(ep, None)", "        self._down_since.clear()"),
     ),
     b(
         "D5",
         f"{RB}::test_d5_a_read_by_id_that_failed_once_is_no_outage_of_a_broker_that_answers",
         "broker/alpaca.py",
         "the reads by id have an outage clock of their own",
-        ("        self._down_since.setdefault(ep, now)", "        self._down_since.setdefault(wait, now)"),
+        (
+            "        if not ep.startswith((ONE_ORDER, BY_OUR_ID)):\n            self._down_since",
+            "        if True:\n            self._down_since",
+        ),
     ),
     b(
         "D5",
@@ -15075,8 +15076,12 @@ BREAKS += [
         "DB-3",
         f"{LV}::test_db3_two_requests_that_waited_out_the_outage_sell_once_each_also_over_a_restart[in the outage]",
         "gateway.py",
-        "an owner's request is marked as done by a process that holds no lease",
+        "an owner's request is marked as done by a process that holds no lease and has not read the order list",
         ("(self.lease.token is None or self.oms.sell_waits(t, qty))", "self.oms.sell_waits(t, qty)"),
+        (
+            "            if t.trade_id in self.oms.unread:\n                return  # waits",
+            "            if False:\n                return  # waits",
+        ),
     ),
     b(
         "DB-3",
@@ -17196,9 +17201,9 @@ BREAKS += [
     ),
     b(
         "QP",
-        f"{QPL}::test_qp_a_code_is_no_longer_coming_once_its_source_is_here",
+        "unit/test_quiet_pages_codes.py::test_qp_every_ringing_code_is_one_this_tree_raises[CLOSE_NOT_KNOWN]",
         "risk/trade_watch.py",
-        "a branch that raises a coming code is merged",
+        "a ringing code is raised under another name",
         ("gw._condition(CLOSE_NOT_KNOWN)", 'gw._condition("EOD_NOT_FLAT")'),
     ),
     b(
@@ -19971,10 +19976,11 @@ BREAKS += [
         "FX-3",
         f"{SH}::test_fx3_a_sell_that_fills_while_its_cancel_is_out_takes_the_stop_with_it",
         "oms/manager.py",
-        "the stop beside a sell that closed the trade stays",
+        "the stop beside a sell that closed the trade stays, and nothing ends the stops a closed trade left (LO-7)",
+        ("        if stops and not t.active:\n", "        if False:\n"),
         (
-            "        if stops and not t.active:\n",
-            "        if False:\n",
+            "            legs = self._left_legs(t)\n",
+            '            legs = [x for x in self._left_legs(t) if x.kind != "protect"]\n',
         ),
     ),
     b(
@@ -20185,10 +20191,14 @@ BREAKS += [
         "FX-3",
         "unit/test_joined_lost.py::test_joined_a_stop_shown_late_is_asked_to_end_again_when_the_trade_has_closed_meanwhile",
         "oms/manager.py",
-        "the cancel of an order shown late is asked once",
+        "the cancel of an order shown late is asked once, and nothing ends the stops a closed trade left (LO-7)",
         (
             "        due = not self._cancel_asked(broker_id) or self._cancel_overdue(broker_id)",
             "        due = not self._cancel_asked(broker_id)",
+        ),
+        (
+            "            legs = self._left_legs(t)\n",
+            '            legs = [x for x in self._left_legs(t) if x.kind != "protect"]\n',
         ),
     ),
     b(
@@ -20279,10 +20289,14 @@ BREAKS += [
         "FX-3",
         f"{SH}::test_fx3_a_sell_the_next_start_finds_beside_a_stop_never_sells_its_lots_too",
         "oms/manager.py",
-        "the stop beside a sell found at a start is not looked at",
+        "the stop beside a sell found at a start is not looked at, and the sell is not followed as the trade's own",
         (
             '                if kind != "entry":  # a stop of the trade',
             '                if kind == "protect":  # a stop of the trade',
+        ),
+        (
+            "        if leg is None:\n            return t.held <= 0\n        sent =",
+            "        if True:\n            return t.held <= 0\n        sent =",
         ),
     ),
     b(
@@ -20379,10 +20393,14 @@ BREAKS += [
         "FX-1",
         f"{OS}::test_fx1_a_read_without_an_answer_is_asked_once_at_every_poll",
         "oms/manager.py",
-        "the entry is read again at every way to a sell",
+        "the entry is read again at every way to a sell, also after an unanswered lookup (C3-P5)",
         (
             "elif t.trade_id in self._no_own_stop and t.trade_id not in self._own_asked and self._may_send():",
             "elif t.trade_id in self._no_own_stop and self._may_send():",
+        ),
+        (
+            "        now, refused = self.now(), self._reads_refused.get(order)\n",
+            "        self.s.turns.spent = False\n        now, refused = self.now(), self._reads_refused.get(order)\n",
         ),
     ),
     b(
@@ -20473,10 +20491,11 @@ BREAKS += [
         "FX-1",
         f"{OS}::test_fx1_a_refused_read_of_the_trade_s_stop_rests_no_second_one_and_leaves_the_calls_to_the_others",
         "oms/manager.py",
-        "a refused read is asked twice in one poll",
+        "a refused read is asked twice in one poll, also after an unanswered lookup (C3-P5)",
+        (" or (poll and poll == self.deadline)", ""),
         (
-            " or (poll and poll == self.deadline)",
-            "",
+            "        now, refused = self.now(), self._reads_refused.get(order)\n",
+            "        self.s.turns.spent = False\n        now, refused = self.now(), self._reads_refused.get(order)\n",
         ),
     ),
     b(
@@ -25619,10 +25638,14 @@ BREAKS += [
         "JOIN",
         "unit/test_joined_lost.py::test_joined_a_sell_shown_late_that_closes_the_trade_leaves_neither_of_two_stops",
         "oms/manager.py",
-        "a sell shown late that closed the trade ends the trade's own stop only",
+        "a sell shown late that closed the trade ends the trade's own stop only, and nothing ends the stops a closed trade left (LO-7)",
         (
             "        if stops and not t.active:\n",
             "        if (stops := [o for o in stops if o.id == beside]) and not t.active:\n",
+        ),
+        (
+            "            legs = self._left_legs(t)\n",
+            '            legs = [x for x in self._left_legs(t) if x.kind != "protect"]\n',
         ),
     ),
     b(
@@ -25726,8 +25749,8 @@ BREAKS += [
         "risk/trade_watch.py",
         "without the lease a trade with neither a stop nor a sell is not told",
         (
-            "since = [self._bare[t.trade_id]] if stop + sell < lots else []",
-            "since = [self._bare[t.trade_id]] if stop + sell < lots and self.gw.lease.token is not None else []",
+            "            if k in ending:\n                continue\n            since = [",
+            "            if k in ending or self.gw.lease.token is None:\n                continue\n            since = [",
         ),
     ),
 ]
