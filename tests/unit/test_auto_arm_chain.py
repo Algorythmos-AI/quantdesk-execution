@@ -507,3 +507,69 @@ def test_chain_with_no_automatic_night_today_a_trade_file_adds_no_code(tmp_path:
     w.later(86400)  # yesterday's automatic night is not today's
     w.trade_file()
     assert w.chain.entry_codes(None) == []
+
+
+# ---- nothing the gateway calls may raise ----------------------------------------------------------------------------
+def _boom(*_a: Any, **_k: Any) -> Any:
+    raise RuntimeError("everything around the chain is down")
+
+
+class _NoLatches:
+    def active(self, day: dt.date, engine: str | None = None) -> list[str]:
+        raise RuntimeError("latches cannot be read")
+
+
+def _break_the_world(w: World, *, disk: bool) -> None:
+    c = w.chain
+    c._auto_state, c._report_take, c._page, c._log = _boom, _boom, _boom, _boom
+    c.latches = _NoLatches()
+    c.kill_root = w.tmp / "no-such-kill-folder"
+    c.decisions_dir = w.tmp / "no-such-decisions"
+    if disk:
+        w.data.chmod(0o000)
+
+
+@pytest.mark.parametrize("disk", [False, True], ids=["api_pager_log_latches_kill_down", "and_the_disk"])
+@pytest.mark.parametrize("held", ["nothing", "automatic", "owner"])
+def test_chain_no_call_from_the_gateway_raises_whatever_is_down_and_every_answer_is_the_closed_one(
+    tmp_path: Path, disk: bool, held: str
+) -> None:
+    """The gateway calls the chain inside a disarm and inside a poll, ahead of its stops: an exception there would
+    cost a disarm or a poll's protective work. With the api, the pager, the log, the latches, the kill folder, the
+    decisions folder (and the disk) all failing, every call returns, and returns the closed answer."""
+    w = World(tmp_path)
+    arming = w.taken_and_confirmed() if held == "automatic" else w.owner_record() if held == "owner" else None
+    _break_the_world(w, disk=disk)
+    try:
+        w.chain.suspend("JOURNAL_FAILURE")
+        assert w.chain.suspended()
+        for _ in range(3):
+            w.later(31)
+            act = w.chain.step(arming)
+            assert act == (auto_arm.KILL if held == "automatic" else None)  # an unreadable kill folder is a kill
+        # the confirmation cannot be read any more: no entry under the automatic arming; the owner's is untouched
+        assert w.chain.entry_codes(arming) == (["AUTO_UNCONFIRMED"] if held == "automatic" else [])
+        assert w.chain.cap_qty(arming, 10) == (1 if held == "automatic" else 10)
+        w.later(1)
+        raw, rec = w.record()
+        codes = w.judge(raw, rec, armed=arming is not None)
+        assert codes and w.judge(raw, rec) is None  # refused, and final
+        w.chain.settle(codes)
+        w.chain.settle([])
+        assert w.chain.step(None) is None
+        w.chain.started()
+    finally:
+        w.data.chmod(0o755)
+    assert w.chain.suspended()
+
+
+def test_chain_a_log_that_raises_never_stops_a_poll_and_the_marker_is_still_cleared(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    w.at(11, 0)
+    w.chain.suspend("RECONCILE_MISMATCH")
+    w.chain._log = _boom
+    w.later(40)
+    w.auto = {**w.auto, "granted_at": w.now().isoformat()}  # the owner switches it on again
+    w.later(1)
+    assert w.chain.step(None) is None
+    assert not w.chain.suspended()
