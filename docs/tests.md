@@ -1883,7 +1883,7 @@ the fourth `FLATTEN_NOT_FLAT` (a close of the gateway's own that has not worked 
 - `test_qp_core_a_page_that_died_with_its_process_rings_from_the_next_one`
 - `test_qp_core_a_page_and_its_end_leave_before_the_ledger_is_written`
 - `test_qp_core_a_disk_that_hangs_holds_back_neither_the_order_nor_the_page_of_its_poll`
-- `test_qp_a_trade_s_number_is_saved_after_its_page_and_a_save_that_fails_is_still_heard_of`
+- `test_qp_a_trade_s_number_is_saved_after_its_page_and_a_save_that_fails_stops_nothing`
 - `test_qp_the_pages_of_every_trade_go_out_before_the_watch_writes_anything`
 - `test_qp_a_log_line_that_fails_keeps_neither_a_page_nor_its_ledger_line_nor_a_loss`
 - `test_qp_a_page_that_did_not_go_out_is_tried_again_at_the_next_poll`

@@ -114,7 +114,7 @@ def test_qp_core_a_disk_that_hangs_holds_back_neither_the_order_nor_the_page_of_
         d.close()
 
 
-def test_qp_a_trade_s_number_is_saved_after_its_page_and_a_save_that_fails_is_still_heard_of(tmp_path: Path) -> None:
+def test_qp_a_trade_s_number_is_saved_after_its_page_and_a_save_that_fails_stops_nothing(tmp_path: Path) -> None:
     r = armed(tmp_path)
     t = stock(r)
     seen: list[str] = []
@@ -125,8 +125,7 @@ def test_qp_a_trade_s_number_is_saved_after_its_page_and_a_save_that_fails_is_st
 
     vars(r.oms).update(page=seen.append, save=save)
     t.page_no = 0
-    with pytest.raises(OSError, match="space"):  # what called it stops where it always did
-        r.oms._tpage(t, "CODE")
+    r.oms._tpage(t, "CODE")
     assert seen == ["CODE_T1", "save"] and t.page_no == 1
 
 

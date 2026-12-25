@@ -13922,12 +13922,22 @@ BREAKS += [
     ),
     b(
         "QP",
-        f"{QPX}::test_qp_a_trade_s_number_is_saved_after_its_page_and_a_save_that_fails_is_still_heard_of",
+        f"{QPX}::test_qp_a_trade_s_number_is_saved_after_its_page_and_a_save_that_fails_stops_nothing",
         "oms/manager.py",
         "the number is saved before the page",
         (
-            '        self.page(f"{code}_T{t.page_no}")\n        if new:\n            self.save(t)\n',
-            '        if new:\n            self.save(t)\n        self.page(f"{code}_T{t.page_no}")\n',
+            '        self.page(f"{code}_T{t.page_no}")\n        if new:\n',
+            '        if new:\n            self.save(t)\n        self.page(f"{code}_T{t.page_no}")\n        if new:\n',
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPX}::test_qp_a_trade_s_number_is_saved_after_its_page_and_a_save_that_fails_stops_nothing",
+        "oms/manager.py",
+        "a number that cannot be saved stops what paged",
+        (
+            "            with contextlib.suppress(Exception):  # the page goes out though its number could not be saved\n",
+            "            with contextlib.suppress(KeyError):  # the page goes out though its number could not be saved\n",
         ),
     ),
     b(

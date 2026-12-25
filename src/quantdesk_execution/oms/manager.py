@@ -789,11 +789,12 @@ class OMS:
     def _tpage(self, t: Trade, code: str) -> None:
         """A page about one trade: the code plus the trade's number that day, so one trade's page never silences
         another's under the pager's day key (E2). QP: the page does not wait for the disk: a new number is saved after
-        it, and a save that fails raises as it always did."""
+        it, and what called this goes on when that fails."""
         new = t.number(self.trades.values())
         self.page(f"{code}_T{t.page_no}")
         if new:
-            self.save(t)
+            with contextlib.suppress(Exception):  # the page goes out though its number could not be saved
+                self.save(t)
 
     def note_once(self, t: Trade, code: str, *, note_every: bool = False) -> None:
         """Journal `code` on the trade and page it the first time only (a page a trade, not a poll). With
