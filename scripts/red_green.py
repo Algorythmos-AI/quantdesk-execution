@@ -13710,7 +13710,7 @@ BREAKS += [
         f"{L_UNREAD}::test_db3_a_stop_that_ends_after_the_return_is_followed_although_no_view_comes[positions-45.0]",
         "risk/database_lost.py",
         "the store back, a stop is seen to have ended and none is rested",
-        ("for step in (self._go_on, self._rest_bare, self._say_alone):", "for step in (self._say_alone,):"),
+        ("for step in (self._rest_bare, self._go_on, self._say_alone):", "for step in (self._say_alone,):"),
     ),
     b(
         "DB-3",
@@ -13718,7 +13718,7 @@ BREAKS += [
         "risk/database_lost.py",
         "the store back, a sell's cancel that lands with no view is not followed",
         (
-            "for step in (self._go_on, self._rest_bare, self._say_alone):",
+            "for step in (self._rest_bare, self._go_on, self._say_alone):",
             "for step in (self._rest_bare, self._say_alone):",
         ),
     ),
@@ -13727,7 +13727,7 @@ BREAKS += [
         f"{L_UNREAD}::test_db3_a_trade_left_bare_for_60_s_after_the_return_is_paged_once",
         "risk/database_lost.py",
         "the store back, a trade with neither a stop nor a sell is not paged",
-        ("for step in (self._go_on, self._rest_bare, self._say_alone):", "for step in (self._go_on, self._rest_bare):"),
+        ("for step in (self._rest_bare, self._go_on, self._say_alone):", "for step in (self._rest_bare, self._go_on):"),
     ),
     b(
         "DB-3",
@@ -13741,6 +13741,33 @@ BREAKS += [
         (
             " and self.gw.oms._working_sell(t) is not None:\n            self.gw.oms.sync",
             ":\n            self.gw.oms.sync",
+        ),
+    ),
+    b(
+        "DB-3",
+        f"{L_UNREAD}::test_db3_a_sell_whose_cancel_is_out_and_cannot_be_read_does_not_silence_the_page",
+        "risk/database_lost.py",
+        "the store back, any sell that is not known to have ended counts as one that works",
+        (
+            "        if order and not oms._cancel_asked(order):",
+            "        if sell is not None or (order and not oms._cancel_asked(order)):",
+        ),
+    ),
+    b(
+        "DB-3",
+        f"{L_UNREAD}::test_db3_the_page_counts_from_the_last_time_the_trade_became_bare",
+        "risk/database_lost.py",
+        "the time with neither a stop nor a sell runs on through a second outage",
+        ("            self._each(self._followed(), self._say_alone)\n", ""),
+    ),
+    b(
+        "DB-3",
+        f"{L_UNREAD}::test_db3_a_store_that_comes_and_goes_does_not_start_the_count_again",
+        "risk/database_lost.py",
+        "each return of the store starts the time with neither a stop nor a sell again",
+        (
+            "                self._after.update({t.trade_id: until for t in self._active(self._closing)})\n",
+            "                self._after.update({t.trade_id: until for t in self._active(self._closing)})\n                self._alone.clear()\n",
         ),
     ),
     b(

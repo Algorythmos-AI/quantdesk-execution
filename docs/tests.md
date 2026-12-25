@@ -1909,6 +1909,9 @@ unit/test_database_lost_unread_stop.py, a cancelled stop whose end the gateway d
 - `test_db3_a_restart_right_after_the_return_puts_the_stop_back_with_the_first_view`
 - `test_db3_the_follow_up_moves_no_stop_on_an_old_view`
 - `test_db3_a_trade_left_bare_for_60_s_after_the_return_is_paged_once`
+- `test_db3_a_sell_whose_cancel_is_out_and_cannot_be_read_does_not_silence_the_page`
+- `test_db3_the_page_counts_from_the_last_time_the_trade_became_bare`
+- `test_db3_a_store_that_comes_and_goes_does_not_start_the_count_again`
 - `test_db3_a_restart_between_the_cancel_and_its_landing_puts_the_stop_back_once_the_lease_is_there`
 
 unit/test_read_backoff.py, how long the adapter waits after a read that failed:

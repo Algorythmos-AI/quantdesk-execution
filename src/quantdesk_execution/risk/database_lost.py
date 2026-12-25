@@ -227,7 +227,6 @@ class DatabaseLost(Outage):
             followed = self._followed()
             if not followed:
                 self._asks.clear()
-                self._alone.clear()
             self._each(followed, self._ask_stop)
             return
         self._failed += 1
@@ -270,6 +269,7 @@ class DatabaseLost(Outage):
         after the return, with no complete view to show it, and nobody else reads it by its id."""
         now = self.gw.monotonic()
         self._after = {i: until for i, until in self._after.items() if now < until}
+        self._alone = {i: since for i, since in self._alone.items() if i in self._after}
         return self._active(set(self._after))
 
     def _hold_calls(self) -> None:
@@ -397,8 +397,9 @@ class DatabaseLost(Outage):
         age = self.gw.lease.unrenewed_s()
         if age is not None and age < self.gw.lease.window_s:
             self._each(self._barest_first(), self._rest_bare)
+            self._each(self._followed(), self._say_alone)
         elif age is None and self.gw.lease.token is not None:
-            for step in (self._go_on, self._rest_bare, self._say_alone):
+            for step in (self._rest_bare, self._go_on, self._say_alone):
                 self._each(self._followed(), step)
 
     def _go_on(self, t: Trade) -> None:
@@ -407,10 +408,13 @@ class DatabaseLost(Outage):
             self.gw.oms._resume_exit(t, self.gw.positions, self.gw.open_orders)
 
     def _say_alone(self, t: Trade) -> None:
-        oms, now = self.gw.oms, self.gw.monotonic()
-        if oms._working_sell(t) is not None or (t.stop_broker_id and not oms._cancel_asked(t.stop_broker_id)):
+        """An order that this process asked away may be gone, so it does not count. The time also runs on, or ends, in a
+        second outage, which has a page of its own."""
+        oms, now, sell = self.gw.oms, self.gw.monotonic(), self.gw.oms._working_sell(t)
+        order = t.stop_broker_id if sell is None else sell.broker_id or sell.cid
+        if order and not oms._cancel_asked(order):
             self._alone.pop(t.trade_id, None)
-        elif now - self._alone.setdefault(t.trade_id, now) >= ALONE_S:
+        elif now - self._alone.setdefault(t.trade_id, now) >= ALONE_S and self.gw.lease.outage_s() is None:
             self._alone[t.trade_id] = float("inf")
             self._say(t, NO_STOP)
 
