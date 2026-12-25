@@ -249,7 +249,7 @@ A trade that is held back pages these and not `FLATTEN_FAILED`: the cut-off is a
 - **The latch file removed in the last seconds before the store is back** stays removed, and so does one removed while the
   store answers and refuses to renew, for as long as it does: it is put back only by a poll that could not reach the store. The gateway is disarmed all the same, and takes a new arming then.
 - **A store that can be read but does not renew, past 110 s** (an old session still holds the lock). While its row names this
-  gateway, also a row that has run out, a stop can still be put back and a purchase cancelled: when the row was read nobody
+  gateway, also a row that has run out, a stop can still be put back, and a purchase or a sell of ours cancelled: when the row was read nobody
   else had taken it. A gateway that takes it between that read and the send is not seen. No trade's stop is cancelled and no
   sell goes out then: the cut-off holds.
 - **A trade the broker refuses every stop for**, given up before the outage or not, has none: nothing can be sold after the

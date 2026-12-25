@@ -43,7 +43,7 @@ LU = "unit/test_latch_unreadable.py"
 DL = "unit/test_db_lease_limit.py"
 LD = "unit/test_database_lost.py"
 LC = "unit/test_database_lost_calls.py"
-LU = "unit/test_database_lost_unread_stop.py"
+L_UNREAD = "unit/test_database_lost_unread_stop.py"
 RB = "unit/test_read_backoff.py"
 LA = "unit/test_database_lost_age.py"
 LG = "unit/test_database_lost_given_up.py"
@@ -13606,42 +13606,42 @@ BREAKS += [
     ),
     b(
         "DB-3",
-        f"{LU}::test_db3_a_stop_that_ended_while_the_view_fails_is_seen_and_put_back[account-56.0-5.0]",
+        f"{L_UNREAD}::test_db3_a_stop_that_ended_while_the_view_fails_is_seen_and_put_back[account-56.0-5.0]",
         "risk/database_lost.py",
         "a stop whose cancel is out is judged from the last complete view",
         ("        self._each(self._barest_first(), self._ask_stop)\n", ""),
     ),
     b(
         "DB-3",
-        f"{LU}::test_db3_a_stop_that_filled_while_the_view_fails_is_booked_and_nothing_is_sold_twice[account]",
+        f"{L_UNREAD}::test_db3_a_stop_that_filled_while_the_view_fails_is_booked_and_nothing_is_sold_twice[account]",
         "risk/database_lost.py",
         "what the cancelled stop had filled is not booked",
         ("        oms._book_sell(t, o)  # it may have filled: before anything is sized\n", ""),
     ),
     b(
         "DB-3",
-        f"{LU}::test_db3_a_stop_that_filled_while_the_view_fails_is_booked_and_nothing_is_sold_twice[open_orders]",
+        f"{L_UNREAD}::test_db3_a_stop_that_filled_while_the_view_fails_is_booked_and_nothing_is_sold_twice[open_orders]",
         "risk/database_lost.py",
         "a trade whose stop filled meanwhile is not closed",
         ('            oms._closed(t, "stop")\n', "            pass\n"),
     ),
     b(
         "DB-3",
-        f"{LU}::test_db3_a_stop_that_ended_while_the_view_fails_is_seen_and_put_back[account-30.0-10.0]",
+        f"{L_UNREAD}::test_db3_a_stop_that_ended_while_the_view_fails_is_seen_and_put_back[account-30.0-10.0]",
         "risk/database_lost.py",
         "a trade left with neither waits for its exit's hold to end",
         ("steps = (self._poll, self._rest_all, ", "steps = (self._poll, "),
     ),
     b(
         "DB-3",
-        f"{LU}::test_db3_a_stop_that_ended_with_every_window_used_up_is_seen_with_the_trades_own_calls[30.0-0.05]",
+        f"{L_UNREAD}::test_db3_a_stop_that_ended_with_every_window_used_up_is_seen_with_the_trades_own_calls[30.0-0.05]",
         "oms/manager.py",
         "an exit spends calls before its stop is known to have ended",
         ("        if self._stop_going(t):\n", "        if False:\n"),
     ),
     b(
         "DB-3",
-        f"{LU}::test_db3_a_stop_whose_cancel_never_reached_the_broker_is_asked_again_and_the_trade_is_sold",
+        f"{L_UNREAD}::test_db3_a_stop_whose_cancel_never_reached_the_broker_is_asked_again_and_the_trade_is_sold",
         "oms/manager.py",
         "a stop's cancel that was lost is not asked again",
         (
@@ -13651,49 +13651,49 @@ BREAKS += [
     ),
     b(
         "DB-3",
-        f"{LU}::test_db3_with_every_window_used_up_a_stop_that_ends_late_is_still_followed_by_the_sell[3.0]",
+        f"{L_UNREAD}::test_db3_with_every_window_used_up_a_stop_that_ends_late_is_still_followed_by_the_sell[3.0]",
         "oms/manager.py",
         "with no stop left the position is read twice before the sell",
         ("bare = not t.stop_broker_id and self.s.outage.way_back() > 0", "bare = False"),
     ),
     b(
         "DB-3",
-        f"{LU}::test_db3_a_stop_that_ended_with_every_window_used_up_is_seen_with_the_trades_own_calls[3.0-0.2]",
+        f"{L_UNREAD}::test_db3_a_stop_that_ended_with_every_window_used_up_is_seen_with_the_trades_own_calls[3.0-0.2]",
         "risk/database_lost.py",
         "the held reads of a cancelled order follow each other at every poll",
         ("keep if now >= after else had", "keep"),
     ),
     b(
         "DB-3",
-        f"{LU}::test_db3_a_stop_that_ended_with_every_window_used_up_is_seen_with_the_trades_own_calls[3.0-0.05]",
+        f"{L_UNREAD}::test_db3_a_stop_that_ended_with_every_window_used_up_is_seen_with_the_trades_own_calls[3.0-0.05]",
         "risk/database_lost.py",
         "the reads of a cancelled order use no held call",
         ("keep if now >= after else had", "had"),
     ),
     b(
         "DB-3",
-        f"{LU}::test_db3_a_stop_that_ended_with_every_window_used_up_is_seen_with_the_trades_own_calls[10.0-0.05]",
+        f"{L_UNREAD}::test_db3_a_stop_that_ended_with_every_window_used_up_is_seen_with_the_trades_own_calls[10.0-0.05]",
         "risk/database_lost.py",
         "a sell goes without the further reads that its cancel may take",
         ("return self._late_by.get(trade_id, 0)", "return 0"),
     ),
     b(
         "DB-3",
-        f"{LU}::test_db3_the_reads_of_a_stops_cancel_leave_the_call_of_the_new_stop",
+        f"{L_UNREAD}::test_db3_the_reads_of_a_stops_cancel_leave_the_call_of_the_new_stop",
         "risk/database_lost.py",
         "the reads of a stop's cancel use up the call of the new stop",
         ("self.asking(t.trade_id, stop, 1)", "self.asking(t.trade_id, stop, 0)"),
     ),
     b(
         "DB-3",
-        f"{LU}::test_db3_a_stop_that_ended_with_every_window_used_up_is_seen_with_the_trades_own_calls[3.0-0.05]",
+        f"{L_UNREAD}::test_db3_a_stop_that_ended_with_every_window_used_up_is_seen_with_the_trades_own_calls[3.0-0.05]",
         "oms/manager.py",
         "the held reads of a sell's cancel do not wait for each other",
         ("self.s.outage.asking(t.trade_id, sell_id, after - asked)", "self.s.spending(t.trade_id, after)"),
     ),
     b(
         "DB-3",
-        f"{LU}::test_db3_the_store_back_between_a_stops_cancel_and_its_landing_leaves_the_lots_bare_for_two_polls_at_most[0.0-3.0]",
+        f"{L_UNREAD}::test_db3_the_store_back_between_a_stops_cancel_and_its_landing_leaves_the_lots_bare_for_two_polls_at_most[0.0-3.0]",
         "risk/database_lost.py",
         "the store back, a stop is still kept away for a sell that no longer comes",
         ("                self._each(self._active(self._closing), self._no_hold)\n", ""),
