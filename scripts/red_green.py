@@ -18836,14 +18836,14 @@ BREAKS += [
     # ---- SZ-1 (a mark whose save failed) ------------------------------------------------------------------------
     b(
         "SZ-1",
-        f"{RS}::test_sz1_a_mark_whose_one_save_failed_is_saved_later_and_the_latch_is_not_forgotten",
+        "unit/test_joined_guards.py::test_joined_a_mark_whose_save_failed_for_another_reason_than_the_disk_is_saved_later[one_failed]",
         ST,
         "a mark whose save failed is never tried again",
         ("        self._save_marks()\n", ""),
     ),
     b(
         "SZ-1",
-        f"{RS}::test_sz1_it_is_tried_at_every_poll_until_it_is_written_and_not_after",
+        "unit/test_joined_guards.py::test_joined_a_mark_whose_save_failed_for_another_reason_than_the_disk_is_saved_later[every_poll]",
         ST,
         "a mark not saved waits for a poll with a usable view",
         ("        self._save_marks()\n", ""),
@@ -18858,7 +18858,7 @@ BREAKS += [
     ),
     b(
         "SZ-1",
-        f"{RS}::test_sz1_that_a_latch_stood_is_saved_later_too",
+        "unit/test_joined_guards.py::test_joined_a_mark_whose_save_failed_for_another_reason_than_the_disk_is_saved_later[stood]",
         ST,
         "that a latch stood is not saved again",
         ("        self._save_marks()\n", ""),

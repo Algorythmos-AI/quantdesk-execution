@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +13,7 @@ from doubles.rig import OCC, Rig
 from quantdesk_execution.broker.base import TransportError
 from quantdesk_execution.oms.manager import OMS
 from quantdesk_execution.oms.trades import Trade
+from unit import test_standing_stops_restart as marks
 from unit.test_database_lost import Sim
 from unit.test_quiet_pages_flatten import CODE, after, armed, stock
 from unit.test_quiet_pages_flatten import polls as quiet_polls
@@ -89,3 +91,25 @@ def test_joined_the_page_of_a_close_that_does_not_work_is_sent_again_when_it_fai
     r.beat()
     r.gw.poll()
     assert r.pages.count(f"{CODE}_T{t.page_no}") == 1
+
+
+@pytest.mark.parametrize(
+    "scene",
+    [
+        marks.test_sz1_a_mark_whose_one_save_failed_is_saved_later_and_the_latch_is_not_forgotten,
+        marks.test_sz1_it_is_tried_at_every_poll_until_it_is_written_and_not_after,
+        marks.test_sz1_that_a_latch_stood_is_saved_later_too,
+    ],
+    ids=["one_failed", "every_poll", "stood"],
+)
+def test_joined_a_mark_whose_save_failed_for_another_reason_than_the_disk_is_saved_later(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scene: Callable[[Path], None]
+) -> None:
+    """What a full disk refused the order manager writes again (F4, `OMS.save_again`). A save that fails in any other
+    way it does not: there the marks have only the standing stops to try them again (SZ-1)."""
+
+    def fails(*_: object, **__: object) -> None:
+        raise RuntimeError("a save that fails in a way nobody foresaw")
+
+    monkeypatch.setattr(marks, "_full_disk", fails)
+    scene(tmp_path)
