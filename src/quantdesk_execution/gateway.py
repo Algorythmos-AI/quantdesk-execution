@@ -281,6 +281,33 @@ class EventFeed:
     unreadable: bool = False
 
 
+def _host_time_at(stamp: dt.datetime, asked: dt.datetime, answered: dt.datetime) -> dt.datetime:
+    """The host time one read of the broker clock is compared with: the moment between `asked` (this host's wall
+    clock before the request left) and `answered` (the same clock once the answer was in) that lies nearest the
+    broker's `stamp`.
+
+    The broker stamped its answer at some moment of this host's clock between those two; which one, the sample does
+    not say. So the sample proves only that the clocks differ by AT LEAST the distance from the stamp to that span:
+    nothing when the stamp falls inside it, `asked - stamp` when the stamp is older than the request (this host is
+    ahead), `answered - stamp` (negative) when it is later than the answer (this host is behind). That least
+    difference is what core's SkewMonitor is given, against its own bound (MAX_SKEW_S, 2 s, which nothing here
+    widens or sets): a sample over it disarms as before. Comparing with `answered` alone, as was done, counted the
+    time the answer took as skew, and one slow answer between two agreeing clocks ended the session.
+
+    What this gives up, and why it must: a true skew is seen in full only by an answer that takes no time. One that
+    takes `d` seconds can show up to `d` less of it, because a skew that large is then not told apart from a slow
+    answer. `d` is at most the broker read's own timeout, and the clock is read again every CLOCK_EVERY_S, so a skew
+    that lasts is met by the next prompt answer.
+
+    Never looser than the comparison it replaces in the two cases that leave no span. A wall clock set back during
+    the read (`answered` before `asked`): the answer is `answered`, as before. A time with no zone cannot be placed
+    in the span: `answered` again, and it is core's monitor that refuses it (CLOCK_NAIVE), as before."""
+    try:
+        return min(max(stamp, asked), answered)  # `answered` whenever it is before `asked`
+    except TypeError:
+        return answered
+
+
 def _covers(cal: Calendar, day: dt.date) -> bool:
     try:
         cal.session_for(day)
@@ -1273,12 +1300,14 @@ class Gateway:
             # the clock has a try of its own: a clock that cannot be read never throws away a good view of the
             # account, the orders and the positions, and is tried again after the same 30 s, not at every poll.
             # The 30 s run on this host's monotonic clock: a wall clock that is set back does not put the read off
+            asked = self.now()  # this host's wall clock before the request leaves, and again once the answer is in
             self._clock_at = self.monotonic()
             try:
                 clock = self.b.clock()
                 self._clock_failed, self._clock_good_at = False, self.monotonic()
             except TransportError:
                 self._clock_failed = True
+            answered = self.now()
         self.open_orders, self.positions = open_orders, positions
         self._positions_at = positions_at  # with the positions it dates, and only for a view that came back whole
         self.oms.s.snapshot(open_orders)
@@ -1286,7 +1315,8 @@ class Gateway:
             self._clock = clock
             self._note_clock(clock)
             try:
-                self.skew.observe(clock.timestamp, self.now())  # the wall clock here: it is what is being checked
+                # the wall clock here: it is what is being checked
+                self.skew.observe(clock.timestamp, _host_time_at(clock.timestamp, asked, answered))
             except ClockError:
                 self.disarm(DisarmReason.CLOCK_SKEW)
         self.last_view, self._view_at = self.now(), self.monotonic()
