@@ -411,7 +411,7 @@ def build(
     except Exception:  # noqa: BLE001 — no pager: logged, and the gateway takes no entry (PAGER_UNAVAILABLE, W3)
         pager = None
         log("pager_unavailable")
-    log("quiet_hours", state=quiet.state)  # never the hours or the zone
+    log("quiet_hours", state=quiet.state, quiet_now=quiet.quiet_now())  # never the hours or the zone
 
     pages = Pages(
         pager,

@@ -51,6 +51,7 @@ UNPROTECTED: Final = frozenset(
         "H1_PROTECTION_TIMEOUT",
         "LATCH_UNPROTECTED",
         "PROTECTED_SHORTFALL",  # some of its lots have no stop
+        "STOP_UNDERSIZED",  # the same, while the stop's resize waits; a warning, so on Telegram only
         "STOP_LIMIT_UNFILLED",  # the stop was reached and has not filled
     }
 )
@@ -58,6 +59,7 @@ NOT_CLOSED: Final = frozenset(
     {
         "SELL_REFUSED_REPEATEDLY",
         "FLATTEN_LADDER_EXHAUSTED",
+        "FLATTEN_NOT_FLAT",  # the gateway's own close, five minutes on
         "EOD_NOT_FLAT",
         "SHORT_POSITION",
         "UNKNOWN_POSITION",
@@ -79,8 +81,10 @@ _KEY: Final = re.compile(rf"([a-z0-9_]+):([0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}})({MAR
 _NOTICE: Final = "qd:channel:"  # core's own word that a channel did not take a page: never a danger itself
 
 _SETTING: Final = re.compile(
-    r"((?:[01][0-9]|2[0-3]):[0-5][0-9])-((?:[01][0-9]|2[0-3]):[0-5][0-9]) ([A-Za-z][A-Za-z0-9_+/-]*)", re.ASCII
+    r"((?:[01][0-9]|2[0-3]):[0-5][0-9])-((?:[01][0-9]|2[0-3]):[0-5][0-9]) ([A-Za-z_]+(?:/[A-Za-z0-9_+-]+)+)",
+    re.ASCII,
 )
+LONGEST: Final = dt.timedelta(hours=12)  # more is a start and an end the wrong way round
 
 
 def listed(code: str) -> bool:
@@ -98,7 +102,8 @@ class QuietHours:
 
     @classmethod
     def parse(cls, text: str | None) -> QuietHours | None:
-        """`HH:MM-HH:MM Area/City`, exactly. Anything else is None: no quiet hours. Never raises."""
+        """`HH:MM-HH:MM Area/City`, exactly, and at most `LONGEST` on the clock. Anything else is None: no quiet
+        hours. Never raises."""
         m = _SETTING.fullmatch(text) if text else None
         if m is None:
             return None
@@ -106,7 +111,9 @@ class QuietHours:
             start, end, zone = dt.time.fromisoformat(m[1]), dt.time.fromisoformat(m[2]), ZoneInfo(m[3])
         except Exception:  # noqa: BLE001 — no such zone, or a name that is a folder or a path: no quiet hours
             return None
-        return cls(start, end, zone) if start != end else None  # an empty night, or a whole day: neither is meant
+        span = dt.timedelta(hours=end.hour - start.hour, minutes=end.minute - start.minute) % dt.timedelta(days=1)
+        # a start equal to the end is an empty night or a whole day: neither is meant
+        return cls(start, end, zone) if dt.timedelta(0) < span <= LONGEST else None
 
     def at(self, now: dt.datetime) -> bool:
         if now.tzinfo is None:
@@ -135,6 +142,13 @@ class QuietPages:
 
     def _in_hours(self) -> bool:
         return self.hours is not None and self.hours.at(self._now())
+
+    def quiet_now(self) -> bool:
+        """For the log at the start: do pages off the list go without sound now? Never raises."""
+        try:
+            return self.on and self._in_hours()
+        except Exception:  # noqa: BLE001 — not known: a page rings then
+            return False
 
     def danger(self, code: str) -> bool:
         """The code first: the gateway's trades are read only for a listed one. Memory only, no lock; an answer that
@@ -245,8 +259,8 @@ class QuietPages:
                 return core(msg)
             try:
                 r = ch.client.post(url, content=form, headers={"content-type": "application/x-www-form-urlencoded"})
+                return pushover.classify(r)
             except Exception:  # noqa: BLE001 — it may have gone out: spooled as core does, never sent again to ring
                 return "retry"
-            return pushover.classify(r)
 
         return post
