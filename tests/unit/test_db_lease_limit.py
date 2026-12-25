@@ -460,6 +460,14 @@ def test_db0_a_grant_that_came_late_is_still_there_after_the_row_was_read() -> N
     assert store.acquire(REF, "gw", TTL) is not None and inner.asked == ["acquire", "current"]
 
 
+def test_db0_a_row_read_that_came_late_is_never_a_renewal() -> None:
+    inner = Timed(0.4)
+    store = bounded(inner)
+    assert isinstance(in_time(lambda: store.current(REF))[0], ConnectionError)
+    time.sleep(0.6)
+    assert isinstance(store.acquire(REF, "gw", TTL), Held) and inner.asked == ["current", "acquire"]
+
+
 @pytest.mark.parametrize("granted", [True, False])
 def test_db0_how_late_an_answer_is_is_told_anew_for_every_renewal(granted: bool) -> None:
     """Also for a refusal, after a grant that came late, and a prompt answer after either."""
