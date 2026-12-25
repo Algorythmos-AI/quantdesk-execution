@@ -39,7 +39,7 @@ def automatic_night(r: Rig, status: str = night.ENDED) -> None:
     night.write(r.data, night.Night(status, DAY.isoformat(), "2026-12-01T09:48:00-05:00", "ab" * 32, True), r.clock())
 
 
-def journal_a_trade(r: Rig, *, stop: bool = True) -> None:
+def journal_a_trade(r: Rig, *, stop: bool = True, armed_by: str | None = "auto.standing") -> None:
     def put(event: str, leg: str, at: dt.datetime, qty: int | None = None) -> None:
         cid = client_order_id(TID, leg, 0)
         r.journal.append(
@@ -48,6 +48,8 @@ def journal_a_trade(r: Rig, *, stop: bool = True) -> None:
         )  # fmt: skip
 
     t = EOD_AT.replace(hour=10, minute=5)
+    if armed_by is not None:
+        r.journal.append(r.arm_doc(env="paper", actor=armed_by, issued_at="2026-12-01T09:48:00-05:00"))
     put("sent", "entry", t)
     put("fill", "entry", t + dt.timedelta(seconds=1), 1)
     if stop:
@@ -91,6 +93,14 @@ def test_eod_a_marker_that_cannot_be_written_on_a_mismatch_is_paged(
 
 
 # ---- the first automatic night -------------------------------------------------------------------------------------
+def test_eod_a_trade_under_the_owners_own_arming_does_not_pass_the_first_night(tmp_path: Path) -> None:
+    r = rig(tmp_path)
+    automatic_night(r)
+    journal_a_trade(r, armed_by="owner")
+    assert jobs.eod_reconcile(r.gw, r.b, r.data) == jobs.OK
+    assert first_night.pending(r.data) and not marker.read(r.data).present
+
+
 def test_eod_a_clean_first_night_with_no_page_known_lost_is_clean(tmp_path: Path) -> None:
     r = rig(tmp_path)
     automatic_night(r)

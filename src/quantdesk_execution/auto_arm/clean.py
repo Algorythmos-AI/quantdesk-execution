@@ -17,7 +17,9 @@ Each clause has ONE durable source, and a source that cannot be read gives "not 
                        the priority-5 markers in its two spools (`own_pages_lost`, which says what it cannot
                        see). True is a loss, None ("not known": a file or folder could not be read) is not clean
 
-A trade, for "clean with a trade": an engine's entry dated today with a fill of at least one.
+A trade, for "clean with a trade": an engine's entry dated today with a fill of at least one, sent under the automatic
+arming this night's record names. A trade under the owner's own arming, before it or after it was withdrawn, passes
+nothing.
 
 `settle_night` is what the job calls. It judges only when tonight's record shows an automatic arming that was in
 force today (or cannot be read) and the first night is still pending. Clean with a trade: `passed`. Clean with no
@@ -37,6 +39,7 @@ from quantdesk_core.clock import ET, ClockError, parse_ts
 from quantdesk_core.ids import CLIENT_ORDER_ID_RE, IdError, parse_intent_id
 
 from quantdesk_execution.auto_arm import first_night, marker, night
+from quantdesk_execution.auto_arm.take import ACTOR
 
 NOT_CLEAN: Final = "AUTO_NIGHT_NOT_CLEAN"
 ORDER: Final = "quantdesk/order_event@1"
@@ -75,13 +78,18 @@ def _ny_day(value: object) -> dt.date:
         raise _Unreadable from e
 
 
-def _orders(records: Sequence[object], day: dt.date) -> tuple[bool, bool]:
-    """(a stop was seen resting before every exit sent today, an engine's entry of today filled)."""
+def _orders(records: Sequence[object], day: dt.date, issued_at: object) -> tuple[bool, bool]:
+    """(a stop was seen resting before every exit sent today, an engine's entry of today filled that was sent under the
+    automatic arming issued at `issued_at`). The arming in force at a row is the journal's last `arm` row before it."""
+    automatic = False
+    under: dict[str, bool] = {}  # trade -> its entry's first row came under that arming
     resting: dict[str, dt.datetime] = {}  # trade -> the time of its first `protected` row so far
     ok, traded = True, False
     for r in records:
         if not isinstance(r, Mapping):
             raise _Unreadable
+        if r.get("schema") == CONTROL and r.get("type") == "arm":
+            automatic = r.get("actor") == ACTOR and isinstance(issued_at, str) and r.get("issued_at") == issued_at
         if r.get("schema") != ORDER:
             continue
         tid, event, cid = r.get("intent_id"), r.get("event"), r.get("client_order_id")
@@ -98,6 +106,8 @@ def _orders(records: Sequence[object], day: dt.date) -> tuple[bool, bool]:
             if m is None:
                 raise _Unreadable
             leg = m.group(2)
+        if leg == "e":
+            under.setdefault(tid, automatic)
         if event in RESTING:
             resting.setdefault(tid, at)
         elif event == "sent" and leg in EXITS and at.astimezone(ET).date() == day:
@@ -105,7 +115,7 @@ def _orders(records: Sequence[object], day: dt.date) -> tuple[bool, bool]:
             ok = ok and seen is not None and seen <= at
         elif event in FILLS and leg == "e" and dated == day and engine != OWN_ENGINE:
             qty = r.get("qty_filled")
-            traded = traded or (isinstance(qty, int) and not isinstance(qty, bool) and qty >= 1)
+            traded = traded or (under[tid] and isinstance(qty, int) and not isinstance(qty, bool) and qty >= 1)
     return ok, traded
 
 
@@ -129,10 +139,12 @@ def judge(
     records: Sequence[object] | None,
     suspended: object,
     lost_page: object,
+    issued_at: object,
 ) -> Verdict:
     """The verdict for `day`. `positions` None: the broker could not be read. `records`: the journal's rows, None
     when they could not be read. `suspended`: the marker is there or cannot be read. `lost_page`: True, False, or
-    None for "not known". Only exactly True and exactly False are answers."""
+    None for "not known". Only exactly True and exactly False are answers.
+    `issued_at`: the arming this chain took tonight, as its record names it; None when it took none."""
     why: list[str] = []
     if positions is None:
         why.append("POSITIONS_UNREADABLE")
@@ -145,7 +157,7 @@ def judge(
         why.append("JOURNAL_UNREADABLE")
     else:
         try:
-            stops_ok, traded = _orders(records, day)
+            stops_ok, traded = _orders(records, day, issued_at)
         except _Unreadable:
             why.append("JOURNAL_UNREADABLE")
         else:
@@ -229,7 +241,8 @@ def settle_night(
     """Judge tonight and write what the verdict calls for. Never raises."""
     if not due(data_dir, day):
         return Outcome(False, None, True)
-    unreadable = night.read(data_dir).status == night.UNREADABLE
+    n = night.read(data_dir)
+    unreadable = n.status == night.UNREADABLE
     v = judge(
         day,
         positions=positions,
@@ -238,6 +251,7 @@ def settle_night(
         records=records,
         suspended=marker.read(data_dir).present,
         lost_page=lost_page,
+        issued_at=n.issued_at if n.status in (night.TAKEN, night.ENDED) else None,
     )
     if unreadable:
         v = Verdict(False, v.traded, (*v.reasons, "NIGHT_UNREADABLE"))

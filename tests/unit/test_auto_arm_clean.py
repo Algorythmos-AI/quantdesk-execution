@@ -42,6 +42,15 @@ def disarm(at: dt.datetime = T, code: str = "LATCH") -> dict[str, Any]:
     return {"schema": "quantdesk/control@1", "type": "disarm", "reason_code": code, "ts": at.isoformat()}
 
 
+def arm(at: dt.datetime = T, actor: str = "auto.standing") -> dict[str, Any]:
+    """The journal's row of an accepted arming: the record as it was served."""
+    return {"schema": "quantdesk/control@1", "type": "arm", "actor": actor, "issued_at": at.isoformat()}
+
+
+def under_the_automatic(records: Any) -> Any:
+    return None if records is None else [arm(), *records]
+
+
 def a_trade(tid: str = TID, at: dt.datetime = T) -> list[dict[str, Any]]:
     """Entry sent and filled, the stop seen resting, then the exit sent and filled."""
     s = dt.timedelta(seconds=1)
@@ -60,9 +69,10 @@ TAKEN = night.Night(night.ENDED, DAY.isoformat(), T.isoformat(), "ab" * 32, True
 def judge(**over: Any) -> clean.Verdict:
     kw: dict[str, Any] = {
         "positions": [], "reconcile_ok": True, "journal_ok": True, "records": a_trade(),
-        "suspended": False, "lost_page": False,
+        "suspended": False, "lost_page": False, "issued_at": T.isoformat(),
     }  # fmt: skip
-    return clean.judge(DAY, **{**kw, **over})
+    kw.update(over)
+    return clean.judge(DAY, **{**kw, "records": under_the_automatic(kw["records"])})
 
 
 def pos(qty: int) -> Position:
@@ -296,7 +306,9 @@ def settle(tmp_path: Path, n: night.Night | None = TAKEN, **over: Any) -> clean.
         "records": a_trade(),
         "lost_page": False,
     }
-    return clean.settle_night(tmp_path, DAY, T.replace(hour=16, minute=45), **{**kw, **over})
+    kw.update(over)
+    kw["records"] = under_the_automatic(kw["records"])
+    return clean.settle_night(tmp_path, DAY, T.replace(hour=16, minute=45), **kw)
 
 
 def test_clean_settle_a_clean_night_with_a_trade_passes_the_first_night(tmp_path: Path) -> None:
@@ -402,3 +414,43 @@ def test_clean_own_pages_no_data_folder_at_all_is_not_known(tmp_path: Path) -> N
 def test_clean_own_pages_an_empty_ledger_line_is_not_a_page(tmp_path: Path) -> None:
     (tmp_path / "pages.jsonl").write_text(json.dumps(page()) + "\n\n" + json.dumps(page("lost")) + "\n")
     assert clean.own_pages_lost(tmp_path, DAY) is None  # a blank line is not one the writer makes: not read around
+
+
+# ---- the first night is passed by the automatic arming's own trade ---------------------------------------------------
+def _verdict(records: list[Any], issued_at: object = T.isoformat()) -> clean.Verdict:
+    return clean.judge(
+        DAY, positions=[], reconcile_ok=True, journal_ok=True, records=records, suspended=False, lost_page=False,
+        issued_at=issued_at,
+    )  # fmt: skip
+
+
+HOUR = dt.timedelta(hours=1)
+
+
+@pytest.mark.parametrize(
+    ("records", "traded"),
+    [
+        ([arm(), *a_trade()], True),
+        ([arm(), arm(T + HOUR, "owner"), *a_trade(at=T + 2 * HOUR)], False),  # withdrawn, then the owner's by hand
+        ([arm(), *a_trade(), arm(T + HOUR, "owner")], True),  # the owner's came after it
+        ([arm(), a_trade()[0], arm(T + HOUR, "owner"), *a_trade()[1:]], True),  # sent under it, filled later
+        ([arm(), arm(T + HOUR, "owner"), a_trade()[0], arm(), *a_trade()[1:]], False),
+        ([arm(T, "owner"), *a_trade()], False),
+        ([arm(T, "auto.other"), *a_trade()], False),
+        ([arm(T - 24 * HOUR), *a_trade()], False),  # another arming than the one this night's record names
+        (a_trade(), False),  # no arming in the journal at all
+    ],
+)
+def test_clean_only_a_trade_sent_under_the_nights_own_automatic_arming_counts(records: list[Any], traded: bool) -> None:
+    v = _verdict(records)
+    assert v.clean and v.traded is traded
+
+
+@pytest.mark.parametrize("issued_at", [None, "", 5])
+def test_clean_a_night_whose_arming_is_not_named_counts_no_trade(issued_at: object) -> None:
+    assert not _verdict([arm(), *a_trade()], issued_at).traded
+
+
+def test_clean_settle_a_night_the_chain_never_took_does_not_pass_the_first_night(tmp_path: Path) -> None:
+    out = settle(tmp_path, TAKEN.to(night.JUDGING))
+    assert out.judged and out.verdict is not None and not out.verdict.traded and first_night.pending(tmp_path)
