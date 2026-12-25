@@ -364,14 +364,9 @@ def test_fx7_a_buy_that_completes_after_the_restart_still_has_its_own_stop(
 
 
 # ---- FX-10: a buy that ends while the service is down, after its H1 timer ----------------------------------------------
-@OTHER_LOTS
-@pytest.mark.parametrize("ends", ["complete", "its_stop_sold_some", "its_stop_sold_all", "part_filled_and_cancelled"])
-def test_fx10_what_a_buy_filled_while_the_service_was_down_is_booked_and_covered(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, others: int, ends: str
-) -> None:
-    """The trade is open with the four lots the timer found. The read of the entry for its own stop is the one that
-    sees the buy ended: nobody reads it again, so its late lots are booked there, and before what the stop sold."""
-    w = World(tmp_path, monkeypatch, others=others)
+def _open_after_the_timer(w: World) -> str:
+    """Four of ten filled, the cancel of the rest hangs, and the H1 timer opened the trade with the four, its sells
+    refused. From here on both are taken. The buy's own id."""
     r = w.r
     r.arm()
     r.quotes.set(SYM, "19.99", "20.01")
@@ -383,6 +378,18 @@ def test_fx10_what_a_buy_filled_while_the_service_was_down_is_booked_and_covered
     w.polls(12)
     assert r.trade(doc).state == "open" and r.trade(doc).held == 4 and r.trade(doc).protect_given_up
     r.b.refuse_all_sells = r.b.slow_cancel = False
+    return cid
+
+
+@OTHER_LOTS
+@pytest.mark.parametrize("ends", ["complete", "its_stop_sold_some", "its_stop_sold_all", "part_filled_and_cancelled"])
+def test_fx10_what_a_buy_filled_while_the_service_was_down_is_booked_and_covered(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, others: int, ends: str
+) -> None:
+    """The trade is open with the four lots the timer found. The read of the entry for its own stop is the one that
+    sees the buy ended: nobody reads it again, so its late lots are booked there, and before what the stop sold."""
+    w = World(tmp_path, monkeypatch, others=others)
+    r, cid = w.r, _open_after_the_timer(w)
     if ends == "part_filled_and_cancelled":
         r.b.fill(cid, "20.00", qty=3)
         r.b.settle()
@@ -401,6 +408,26 @@ def test_fx10_what_a_buy_filled_while_the_service_was_down_is_booked_and_covered
         w.r.kill(3)
     w.polls(40)
     assert t.state == "closed" and t.sold_qty == w.sold() == w.bought() and w.resting() == [] and w.wrong == []
+
+
+@OTHER_LOTS
+def test_fx10_the_stop_of_a_filled_buy_is_the_trade_s_though_still_shown_held(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, others: int
+) -> None:
+    """`held` says it waits for the rest of the buy. The buy is filled, so it waits for nothing: the broker's list is
+    late, and nobody else asks for this stop again."""
+    w = World(tmp_path, monkeypatch, others=others)
+    w.r.b.fill(_open_after_the_timer(w), "20.00")
+    own = _own(w)
+    own.status = "held"
+    t = w.restart()
+    w.polls(1)
+    own.status = "new"
+    w.polls(3)
+    assert t.held == LOTS and t.stop_broker_id == own.id and t.stop_is_leg and [x.id for x in w.resting()] == [own.id]
+    w.r.b.fill(own.id, "18.99")
+    w.polls(3)
+    assert t.state == "closed" and t.sold_qty == w.sold() == LOTS and w.wrong == []
 
 
 # ---- FX-1: what the entry's own stop filled is booked before anything is sized ---------------------------------------
