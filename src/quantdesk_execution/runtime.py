@@ -364,9 +364,13 @@ def alerts_role(*, job: bool) -> str:
     return JOBS_ROLE if job else GATEWAY_ROLE
 
 
-def pager_alerts(data: Path, proxy: str | None, *, job: bool) -> Alerts:
-    """The Alerts under a process's own Pager: its own root (`alerts_root`) and its own role (`alerts_role`)."""
-    return Alerts.from_secrets(alerts_root(data, job=job), proxy=proxy, owner=alerts_role(job=job))
+def pager_alerts(data: Path, proxy: str | None, *, job: bool, quiet: QuietPages | None = None) -> Alerts:
+    """The Alerts under a process's own Pager: its own root (`alerts_root`) and its own role (`alerts_role`), its
+    channels under the owner's quiet hours (`QuietPages.install`)."""
+    alerts = Alerts.from_secrets(alerts_root(data, job=job), proxy=proxy, owner=alerts_role(job=job))
+    if quiet is not None:
+        quiet.install(alerts)
+    return alerts
 
 
 def probe_alerts(data: Path, proxy: str | None) -> Alerts:
@@ -405,11 +409,13 @@ def build(
     journal = Journal(p.journal, read_only=job)
     if codes := journal_account_codes(journal, settings.account_ref):
         raise FailClosedError(codes, "the journal is another account's")
+    quiet = QuietPages.of(settings.quiet_hours, utcnow)
     try:
-        pager: Pager | None = Pager(pager_alerts(p.data, settings.proxy_url, job=job))
+        pager: Pager | None = Pager(pager_alerts(p.data, settings.proxy_url, job=job, quiet=quiet))
     except Exception:  # noqa: BLE001 — no pager: logged, and the gateway takes no entry (PAGER_UNAVAILABLE, W3)
         pager = None
         log("pager_unavailable")
+    log("quiet_hours", state=quiet.state)  # never the hours or the zone
 
     pages = Pages(
         pager,
@@ -418,6 +424,7 @@ def build(
         policy.env,
         ledger=p.data / PAGE_LEDGER,
         proc="job" if job else "serve",
+        quiet=quiet,
     )
 
     broker = AlpacaBroker(
@@ -459,6 +466,7 @@ def build(
         resolve=pages.resolve,
         lapsed=pages.lapsed,
         held=pages.held,
+        rings_now=pages.rings_now,
         controls=api.close_deliveries,
         pager_check=pages.check,
         predecessor=pages,
@@ -469,6 +477,7 @@ def build(
         page=pages.page,
         now=utcnow,
     )
+    quiet.may_hold = gw.may_hold  # until here it was not known whether a trade is open: a danger rang
     log("built", version=__version__, env=policy.env.value)
     logging.getLogger("httpx").setLevel(logging.WARNING)
     return gw, broker, secrets, pages
