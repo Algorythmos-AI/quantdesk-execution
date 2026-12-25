@@ -944,6 +944,12 @@ class Gateway:
         codes = arming_violations(rec, self.now(), account.account_number, self.env, self.policy)
         return list(dict.fromkeys([*codes, *(c for c in common if c not in late), *own, *late]))
 
+    def _starting_codes(self) -> list[str]:
+        """The pre-arm codes that this process's own start explains, as they stand now. How long the lease may be
+        waited for is the chain's rule."""
+        out = [] if self.reconcile_clean or self._reconciled else ["RECONCILE_UNCLEAN"]
+        return out if self.lease.acquire() else [*out, "LEASE_NOT_HELD"]
+
     def _size_floor(self, rec: ArmingRecord) -> None:
         """P-BUD: the protective calls routine lookups never take are sized from the positions this arming allows
         (broker/budget.py). It is never made smaller while trades are open: they may come from a larger arming."""
@@ -984,8 +990,9 @@ class Gateway:
         judged = None
         if auto:
             judged = self.auto.judge(
-                raw, rec, self.env, lambda: self.pre_arm_codes(rec, account), armed=self.arming is not None
-            )
+                raw, rec, self.env, lambda: self.pre_arm_codes(rec, account), armed=self.arming is not None,
+                starting=self._starting_codes,
+            )  # fmt: skip
             if judged is None:
                 return
         if raw == self._journal_arm and not auto:

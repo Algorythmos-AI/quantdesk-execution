@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any, Final, NamedTuple
 
 from quantdesk_core import contracts
-from quantdesk_core.clock import ET, to_utc_iso
+from quantdesk_core.clock import ET, ClockError, parse_ts, to_utc_iso
 from quantdesk_core.kill import ROOT_FILE, KillFiles
 from quantdesk_core.safety import ArmingRecord
 
@@ -104,6 +104,21 @@ def kill_codes(rec: ArmingRecord, view: KillView) -> list[str]:
     if view.in_force or view.unreadable or view.changed is None:
         return ["KILL_IN_FORCE"]
     return ["KILL_SINCE_ISSUE"] if view.changed >= rec.issued_at.timestamp() else []
+
+
+def close_of(rec: ArmingRecord, now: dt.datetime) -> dt.datetime:
+    """The session's close, as far as telling the api goes: the arming's own end (the api issues it to the close, a
+    half day's too), never later than 16:00 New York; 16:00 when that end is no use (already past)."""
+    last = now.astimezone(ET).replace(hour=16, minute=0, second=0, microsecond=0)
+    return min(rec.expires_at, last) if rec.expires_at > now else last
+
+
+def closed(until: str | None, now: dt.datetime) -> bool:
+    """`until` has come. A time that cannot be read has."""
+    try:
+        return now >= parse_ts(until)  # type: ignore[arg-type]
+    except (ClockError, TypeError, ValueError):
+        return True
 
 
 def report_doc(

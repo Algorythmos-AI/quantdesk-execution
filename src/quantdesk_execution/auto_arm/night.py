@@ -1,16 +1,20 @@
 """The night's record: one file in the data folder that says what became of tonight's automatic arming.
 
-`auto-arm-night` holds `{ny_date, status, issued_at, figures_sha256, confirmed, codes, ts}`. It is written as
-`judging` BEFORE anything about the arming is judged, so the night's one try is on the disk whatever happens next: a
+`auto-arm-night` holds `{ny_date, status, issued_at, figures_sha256, confirmed, codes, until, untold, ts}`. It is
+written as `judging` BEFORE anything about the arming is judged, so the night's one try is on the disk whatever happens next: a
 refusal, a crash or a restart cannot get a second one. Then:
 
     taken     the arming was accepted and is in force
     refused   the take was refused (`codes` says why)
-    dropped   no valid confirmation by the deadline: dropped for the night, with no stop
+    dropped   let go for the night, with no stop: no valid confirmation by the deadline, or the api never took note
+              of the take (`codes` says which)
     ended     it was in force and is not any more (its window ended, a disarm, or a restart found it in force)
 
 `judging` and `taken` are "in force" to whoever starts next: a process that finds either did not see the arming end.
 A record that cannot be read is `unreadable`, and counts as in force too.
+
+`untold` true: the arming was refused or let go and the api has not answered that yet. It is told again, also by the
+next process, until it answers or `until` (the session's close) has come.
 """
 
 from __future__ import annotations
@@ -49,6 +53,8 @@ class Night:
     figures_sha256: str | None = None
     confirmed: bool = False
     codes: tuple[str, ...] = ()
+    until: str | None = None  # the session's close, as an ISO-8601 time
+    untold: bool = False
 
     @property
     def in_force(self) -> bool:
@@ -84,7 +90,7 @@ def read(data_dir: Path) -> Night:
     if not isinstance(doc, dict):
         return BAD
     day, status, codes = doc.get("ny_date"), doc.get("status"), doc.get("codes", [])
-    issued, sha = doc.get("issued_at"), doc.get("figures_sha256")
+    issued, sha, until = doc.get("issued_at"), doc.get("figures_sha256"), doc.get("until")
     ok = (
         isinstance(day, str)
         and _DATE.fullmatch(day) is not None
@@ -93,10 +99,12 @@ def read(data_dir: Path) -> Night:
         and all(isinstance(c, str) for c in codes)
         and isinstance(issued, str | None)
         and isinstance(sha, str | None)
+        and isinstance(until, str | None)
     )
     if not ok:
         return BAD
-    return Night(str(status), day, issued, sha, doc.get("confirmed") is True, tuple(codes))
+    untold = doc.get("untold") is True
+    return Night(str(status), day, issued, sha, doc.get("confirmed") is True, tuple(codes), until, untold)
 
 
 def write(data_dir: Path, night: Night, now: dt.datetime) -> None:
@@ -108,6 +116,8 @@ def write(data_dir: Path, night: Night, now: dt.datetime) -> None:
         "figures_sha256": night.figures_sha256,
         "confirmed": night.confirmed,
         "codes": list(night.codes),
+        "until": night.until,
+        "untold": night.untold,
         "ts": to_utc_iso(now),
     }
     durable_write(data_dir / FILE, json.dumps(doc, sort_keys=True))

@@ -17,8 +17,9 @@ guards is its own promise, ONE request a night:
 - an answer that is lost, late or a server fault is `unclear`, and is never sent again. The night's outcome is then
   read from `state`.
 
-`state` prints `quantdesk/auto-arm-state@1`: {`ny_date`, `ts`, `granted`, `grant_figures_sha256`, `night`} from the
-api's `auto` object. `granted` is true only when the api says exactly true. With no `auto` object, or an api that
+`state` prints `quantdesk/auto-arm-state@1`: {`ny_date`, `ts`, `granted`, `granted_at`, `grant_figures_sha256`,
+`night`} from the api's `auto` object. `granted` is true only when the api says exactly true; `granted_at` is as the api
+gives it, null when it gives none (a suspended marker ends only by a yes later than itself). With no `auto` object, or an api that
 cannot be read, it prints nothing and fails: a reader never gets a document that could be mistaken for a yes.
 """
 
@@ -138,6 +139,7 @@ def state(api: ApiClient, now: dt.datetime) -> dict[str, Any] | None:
         "ny_date": now.astimezone(ET).date().isoformat(),
         "ts": to_utc_iso(now),
         "granted": auto.get("granted") is True,
+        "granted_at": auto.get("granted_at"),
         "grant_figures_sha256": sha if confirm.is_hash(sha) else None,
         "night": dict(night) if isinstance(night, Mapping) else None,
     }

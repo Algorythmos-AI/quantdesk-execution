@@ -93,11 +93,15 @@ def _later_grant(auto: object, than: dt.datetime) -> bool:
         return False
 
 
+def answered(m: Marker, auto: object) -> bool:
+    """The owner has switched it on again since `m`: the api shows a standing yes later than the marker's own time."""
+    return m.present and m.ts is not None and _later_grant(auto, m.ts)
+
+
 def clear_if_granted(data_dir: Path, auto: object) -> bool:
     """Remove the marker when `auto` (the api's `auto` object) shows a standing yes granted after the marker's own
     time. True only when it was removed. Never raises: a removal that fails leaves it suspended."""
-    m = read(data_dir)
-    if not m.present or m.ts is None or not _later_grant(auto, m.ts):
+    if not answered(read(data_dir), auto):
         return False
     try:
         durable_remove(data_dir / FILE)
