@@ -1072,6 +1072,8 @@ class OMS:
         self.save(t)
         if leg.state is S.REFUSED:
             t.sell_refusals += 1
+            if leg.reason != "BROKER_RATE_LIMITED":  # the local budget's: the broker was never asked
+                t.broker_sell_refusals += 1
             self.note(t, "EXIT_REFUSED_BY_BROKER", leg.reason)
             if t.sell_refusals >= MAX_SELL_REFUSALS and not t.sell_blocked:
                 t.sell_blocked = True  # page once and stop looping: the owner decides (review B b)
@@ -1084,6 +1086,7 @@ class OMS:
             if t.sell_blocked:
                 self.note(t, "SELL_UNBLOCKED")
             t.sell_refusals, t.sell_blocked, t.blocked_try_at = 0, False, ""
+            t.broker_sell_refusals = 0
             self.save(t)
         return self._resume_exit(t, positions, open_orders)
 

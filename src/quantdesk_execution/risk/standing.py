@@ -18,9 +18,11 @@ is paged once, `LATCH_<KIND>`, at the priority that wakes the owner. Exits and p
                   first ask, kept on the trade (`exit_asked_at`); a later ask does not move it. An exit meant to
                   leave lots (a partial) starts nothing. Nothing is sent for it: what the gateway already does for
                   the trade (the stop rested again, a flatten's own tries) carries on. Judged on a fresh view only.
-  sell_refused    the broker refused a trade's sell `MAX_SELL_REFUSALS` times in a row: the trade is blocked
-                  (`Trade.sell_blocked`, oms/manager.py), whoever asked for the sells (an engine's exits, the
-                  gateway's own flatten). The block itself is as before: SELL_REFUSED_REPEATEDLY paged once, the stop
+  sell_refused    the broker refused a trade's sell `MAX_SELL_REFUSALS` times with none taken in between, whoever
+                  asked for the sells (an engine's exits, the gateway's own flatten). A sell this gateway's own call
+                  budget turned away was never asked of the broker: it neither counts nor ends the count
+                  (`Trade.broker_sell_refusals`). The block (`Trade.sell_blocked`, oms/manager.py) counts every
+                  refusal, the budget's too, and is as before: SELL_REFUSED_REPEATEDLY paged once, the stop
                   put back after every refusal, a flatten still trying a collared sell each BLOCKED_SELL_EVERY.
   held_past_close a trade still holds a position after its session's close: today's protective close
                   (`Gateway._close_at`) has come, or the trade is of an earlier New York day (a close nobody
@@ -84,7 +86,7 @@ from quantdesk_core.ids import IdError, parse_intent_id
 from quantdesk_core.safety import DisarmReason
 
 from quantdesk_execution.broker.base import BrokerError
-from quantdesk_execution.oms.manager import GIVE_UP_EVERY
+from quantdesk_execution.oms.manager import GIVE_UP_EVERY, MAX_SELL_REFUSALS
 from quantdesk_execution.oms.trades import Trade
 from quantdesk_execution.protect.first_stop import stop_in_time
 
@@ -310,7 +312,7 @@ class StandingStops:
                 return
 
     def _sells_refused(self) -> None:
-        if any(t.sell_blocked for t in self.gw.oms.active()):
+        if any(t.broker_sell_refusals >= MAX_SELL_REFUSALS for t in self.gw.oms.active()):
             self._trip(SELL_REFUSED)
 
     def _held_past_close(self) -> None:

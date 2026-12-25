@@ -83,6 +83,8 @@ class Trade:
     flatten_attempts: int = 0  # one collared sell per poll; the collar widens with each (review B f)
     exit_sent_at: str = ""  # the working sell's send time: it is cancelled after sell_timeout_s
     sell_refusals: int = 0
+    # those of them the broker itself made, not this gateway's call budget (risk/standing.py, the sell_refused stop)
+    broker_sell_refusals: int = 0
     # refused 3 times: paged once, no more exits; a flatten still tries a collared sell every BLOCKED_SELL_EVERY, and a
     # sell the broker takes ends the block (review B b)
     sell_blocked: bool = False
