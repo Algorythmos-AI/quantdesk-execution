@@ -28,6 +28,7 @@ from quantdesk_execution.gateway import (
 )
 from quantdesk_execution.reconcile import deliveries, eod
 from quantdesk_execution.risk.latches import durable_remove, durable_write
+from quantdesk_execution.types import Position
 
 OK, FAILED, REFUSED = 0, 1, 3
 HC_SLUG = "qd-execution"
@@ -275,47 +276,84 @@ def eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path) -> int:
 
 
 def _eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path, day: dt.date, out: dict[str, Any]) -> int:
+    held = _positions(broker)
+    not_flat = bool(held) or bool(gw.oms.active())  # what is known decides, also when the positions were not read
+    if not_flat:  # the block first: nothing read or written after this can take it away
+        out["code"] = eod.NOT_FLAT
+        eod.write_not_flat_block(data_dir, day)
     out["orphans"] = _orphans(gw, broker)
-    out["active_trades"] = len(gw.oms.active())
-    out["positions"] = _positions(broker)
-    try:
-        got = broker.fills(day)
-        acct = broker.account()
-    except BrokerError:  # unreachable, or refused (401/403)
-        gw.page("EOD_RECONCILE_BROKER_UNREADABLE")
-        out["code"] = "EOD_RECONCILE_BROKER_UNREADABLE"
-        return FAILED
-    res = eod.compare(eod.journal_fills(gw.oms.s.ob, list(gw.oms.trades.values()), day), got, day)
-    out["res"] = res
-    try:
-        flows = broker.cash_flows(day)  # E24: deposits and withdrawals are not P&L
-    except TransportError:
-        flows = Decimal(0)
-        gw.page("EOD_CASH_FLOWS_UNREADABLE")
-    gw.latches.record_day(day, acct.equity - acct.last_equity - flows)
-    try:
-        events = broker.option_events(day)
-    except TransportError:
-        gw.page("EOD_OPTION_EVENTS_UNREADABLE")
-        events = []
-    if deliveries.record(data_dir, day, deliveries.from_events(events), deliveries.kinds(events)):
-        gw.page("OPTION_DELIVERY")  # E14: protected by a plain stop next session; closed only by the owner
-    if not res.ok:
+    unreadable, errors = _eod_records(gw, broker, data_dir, day, out)
+    res: eod.EodResult | None = out["res"]
+    if res is not None and not res.ok:
         out["code"] = "RECONCILE_MISMATCH"
         eod.write_block(data_dir, res)
         gw.page("RECONCILE_MISMATCH")
-        return REFUSED
-    if out["positions"] or out["active_trades"]:  # EODF: what is known decides, also when positions were not read
-        out["code"] = eod.NOT_FLAT
-        eod.write_not_flat_block(data_dir, day)
+        exit_code = REFUSED
+    elif not_flat:
         gw.page(eod.NOT_FLAT)
-        return REFUSED
-    if out["positions"] is None:  # not known to be flat: never OK
+        exit_code = REFUSED
+    elif unreadable:
+        out["code"] = "EOD_RECONCILE_BROKER_UNREADABLE"
+        exit_code = FAILED
+    elif held is None:  # not known to be flat: never OK
         out["code"] = "EOD_POSITIONS_UNREADABLE"
         gw.page("EOD_POSITIONS_UNREADABLE")
-        return FAILED
-    out["code"] = "OK"
-    return OK
+        exit_code = FAILED
+    elif errors:  # a flat night whose record could not be made: raised, as any fault of a job is
+        raise errors[0]
+    else:
+        out["code"] = "OK"
+        exit_code = OK
+    if unreadable:
+        gw.page("EOD_RECONCILE_BROKER_UNREADABLE")
+    if errors:  # the outcome above stands; a part of the day's record is missing, and the owner is told that too
+        _log_eod_errors(errors)
+        gw.page("EOD_RECONCILE_FAILED")
+    return exit_code
+
+
+def _eod_records(
+    gw: Gateway, broker: Broker, data_dir: Path, day: dt.date, out: dict[str, Any]
+) -> tuple[bool, list[Exception]]:
+    """The fills compared (`out["res"]`), the day's result for the week latch, and the deliveries. Returns whether
+    the fills or the account could not be read (then nothing after them is done), and every other error. It raises
+    nothing: what the run already knows must reach the owner whatever fails here."""
+    try:
+        out["res"] = eod.compare(
+            eod.journal_fills(gw.oms.s.ob, list(gw.oms.trades.values()), day), broker.fills(day), day
+        )
+        acct = broker.account()
+    except BrokerError:  # unreachable, or refused (401/403)
+        return True, []
+    except Exception as e:  # noqa: BLE001 — kept for the caller, which decides what the run ends as
+        return False, [e]
+    errors: list[Exception] = []
+    try:
+        try:
+            flows = broker.cash_flows(day)  # E24: deposits and withdrawals are not P&L
+        except TransportError:
+            flows = Decimal(0)
+            gw.page("EOD_CASH_FLOWS_UNREADABLE")
+        gw.latches.record_day(day, acct.equity - acct.last_equity - flows)
+    except Exception as e:  # noqa: BLE001 — as above
+        errors.append(e)
+    try:
+        try:
+            events = broker.option_events(day)
+        except TransportError:
+            gw.page("EOD_OPTION_EVENTS_UNREADABLE")
+            events = []
+        if deliveries.record(data_dir, day, deliveries.from_events(events), deliveries.kinds(events)):
+            gw.page("OPTION_DELIVERY")  # E14: protected by a plain stop next session; closed only by the owner
+    except Exception as e:  # noqa: BLE001 — as above
+        errors.append(e)
+    return False, errors
+
+
+def _log_eod_errors(errors: list[Exception]) -> None:
+    from quantdesk_execution.runtime import log
+
+    log("eod_reconcile_incomplete", errors=[e.__class__.__name__ for e in errors])
 
 
 def _orphans(gw: Gateway, broker: Broker) -> int | None:
@@ -326,12 +364,12 @@ def _orphans(gw: Gateway, broker: Broker) -> int | None:
         return None
 
 
-def _positions(broker: Broker) -> int | None:
-    """EODF: how many positions the broker holds at the end of the day (a count: never a symbol or a size); None
-    when they cannot be read."""
+def _positions(broker: Broker) -> list[Position] | None:
+    """EODF: the positions the broker holds at the end of the day, by this run's own read; None when they cannot be
+    read."""
     try:
-        return len(broker.positions())
-    except Exception:  # noqa: BLE001 — not known to be flat: null, never 0; the run fails for it below
+        return list(broker.positions())
+    except Exception:  # noqa: BLE001 — not known to be flat: never "none held"; the run fails for it
         return None
 
 
