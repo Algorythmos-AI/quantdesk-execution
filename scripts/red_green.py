@@ -14150,11 +14150,11 @@ BREAKS += [
     b(
         "QP",
         f"{QPX}::test_qp_a_page_goes_out_before_the_file_is_written",
-        "gateway.py",
+        "risk/trade_watch.py",
         "the file first",
         (
-            "                    self.own_flatten.check()  # it asks no file\n                    self.trade_watch.check()\n                    self.trade_watch.finish()\n",
-            "                    self.trade_watch.finish()\n                    self.own_flatten.check()\n                    self.trade_watch.check()\n",
+            "        self._try(self._stops)\n        self._try(self._close)\n",
+            "        self._try(lambda: self.times.keep({**self._now_bare, **self.loose.since}))\n        self._try(self._stops)\n        self._try(self._close)\n",
         ),
     ),
     b(

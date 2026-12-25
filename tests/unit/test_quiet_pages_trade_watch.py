@@ -1470,6 +1470,7 @@ def test_qp_a_latch_this_process_tripped_itself_is_paged_once(tmp_path: Path) ->
 def test_qp_a_latch_tripped_and_paged_in_the_first_poll_is_not_paged_again(tmp_path: Path) -> None:
     r = armed(tmp_path)
     stock(r)
+    away(r)  # nobody can say that its stop rests
     r.restart()
     real = r.gw._poll
 

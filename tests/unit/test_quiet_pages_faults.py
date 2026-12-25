@@ -320,17 +320,22 @@ def _bare_again(r: Rig) -> None:
 
 
 @pytest.mark.parametrize("gap", [60, 1000])
+@pytest.mark.parametrize("back", ["put back by the new process", "seen again before it looks"])
 def test_qp_core_bare_again_after_a_restart_in_the_same_half_hour_rings_again(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, gap: int
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, back: str, gap: int
 ) -> None:
     r = armed(tmp_path / "rig")
     d = Desk(tmp_path, monkeypatch)
     try:
         _wired(r, d)
         option(r)
+        stops = r.b.resting_stops(OCC)
         _bare_again(r)
         serve(r, 90)
         assert _until(lambda: loud(d) == 1)
+        if back == "seen again before it looks":
+            for rec in stops:
+                rec.status = "new"
         r.restart()  # the process that told of it is gone, and with it what it had told
         _wired(r, d)
         r.b.local_budget_refusals = 0
@@ -621,6 +626,7 @@ def test_qp_a_kept_time_that_cannot_be_used_counts_as_none(tmp_path: Path, bad: 
     r.restart()
     at = serve(r, 120)
     assert len(at) == 1 and 60 <= at[0] < 66
+    assert not [x for x in r.logs if x[0] == "trade_watch_failed"]  # the look at the other trades goes on
 
 
 def test_qp_a_kept_time_a_minute_old_rings_at_the_end_of_the_first_poll(tmp_path: Path) -> None:
