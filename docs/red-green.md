@@ -171,6 +171,11 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | E13 | `test_e13_a_stop_limit_traded_through_and_unfilled_for_10_s_is_replaced_by_a_plain_stop` | a gapped stop-limit kept (`oms/manager.py`) | yes | yes |
 | E13 | `test_e13_stocks_protect_with_a_plain_stop_by_default` | stock stop-limits by default (`gateway.py`) | yes | yes |
 | E14 | `test_e14_a_delivery_is_protected_and_closed_only_on_the_owners_request` | requests acted on twice (`gateway.py`) | yes | yes |
+| E14 | `test_e14_a_delivery_that_is_sold_is_not_opened_again_from_positions_read_before_the_sale` | a delivery its own trade has sold is opened again (`gateway.py`) | yes | yes |
+| E14 | `test_e14_lots_that_remain_when_the_delivery_is_sold_are_paged_and_not_taken_for_it` | lots that remain are taken for the sold delivery (`gateway.py`) | yes | yes |
+| E14 | `test_e14_one_trade_holds_every_delivery_of_the_stock_and_its_sale_closes_them_all` | the trade names only one of the deliveries it holds (`gateway.py`) | yes | yes |
+| E14 | `test_e14_a_later_delivery_of_the_stock_gets_a_stop_for_its_own_lots_only_when_the_first_is_sold` | the lots of a sold delivery are counted in the next one (`gateway.py`) | yes | yes |
+| E14 | `test_e14_a_later_delivery_of_the_stock_gets_a_stop_for_its_own_lots_only_when_the_first_is_sold` | a short delivery is counted among the long ones (`gateway.py`) | yes | yes |
 | E14 | `test_e14_the_0700_read_after_a_friday_holiday_reads_every_date_since_the_previous_session` | the morning read takes only the previous session and today (`jobs.py`) | yes | yes |
 | E14 | `test_e14_the_0700_read_refuses_a_previous_session_too_far_back` | the morning read's span is unbounded (`jobs.py`) | yes | yes |
 | E14 | `test_e14_the_0700_read_finds_the_previous_sessions_deliveries` | the morning read uses today (`jobs.py`) | yes | yes |
