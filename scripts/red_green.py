@@ -14048,6 +14048,26 @@ BREAKS += [
             "        if t.active and leg.broker_id:\n",
         ),
     ),
+    b(
+        "FX-3",
+        f"{SH}::test_fx3_an_older_stop_the_next_start_finds_never_rests_on_beside_the_trade_s_own",
+        "oms/manager.py",
+        "an older stop found at a start is left beside the trade's own",
+        (
+            '                if kind == "protect" or (kind != "entry" and trade_id not in self._no_list):\n',
+            '                if kind != "entry" and trade_id not in self._no_list:\n',
+        ),
+    ),
+    b(
+        "FX-3",
+        f"{SH}::test_fx3_a_sell_whose_id_the_next_exit_was_refused_for_is_found_all_the_same",
+        "oms/manager.py",
+        "an order given back under an id the trade lists as refused is not tied",
+        (
+            "                cids.remove(o.client_order_id)\n",
+            "                pass\n",
+        ),
+    ),
 ]
 
 

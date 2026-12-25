@@ -1619,3 +1619,5 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | FX-4 | `test_fx4_the_window_alone_is_not_enough_the_list_must_have_been_asked_for_three_times` | the window alone ends the hold (`oms/manager.py`) | yes | yes |
 | FX-3 | `test_fx3_stops_refused_for_another_reason_leave_protection_given_up` | every refused stop is forgiven, whatever the reason (`oms/manager.py`) | yes | yes |
 | FX-3 | `test_fx3_an_older_stop_shown_later_never_takes_the_place_of_the_one_that_rests` | the cancel of an order shown late is not confirmed (`oms/manager.py`) | yes | yes |
+| FX-3 | `test_fx3_an_older_stop_the_next_start_finds_never_rests_on_beside_the_trade_s_own` | an older stop found at a start is left beside the trade's own (`oms/manager.py`) | yes | yes |
+| FX-3 | `test_fx3_a_sell_whose_id_the_next_exit_was_refused_for_is_found_all_the_same` | an order given back under an id the trade lists as refused is not tied (`oms/manager.py`) | yes | yes |

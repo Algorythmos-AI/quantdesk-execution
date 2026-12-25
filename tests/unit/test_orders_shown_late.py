@@ -249,6 +249,22 @@ def test_fx3_an_older_stop_the_next_start_finds_never_rests_on_beside_the_trade_
     assert t.stop_broker_id == stop.id and stop.qty == t.held == LOTS and _on_sale(r) == [stop]
 
 
+@BROKERS
+@pytest.mark.parametrize("then", ["unfilled", "fills"])
+def test_fx3_a_sell_the_next_start_finds_beside_a_stop_never_sells_its_lots_too(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, lax: bool, others: int, then: str
+) -> None:
+    r, _, sell = _hidden_sell(tmp_path, monkeypatch, lax=lax, others=others)
+    assert "stop" in [x.type for x in _on_sale(r)]
+    _shown(sell)
+    t = _restarted_again(r)
+    if then == "fills":
+        r.b.fill(sell.id, "19.98")
+    polls(r, 3)
+    assert _trade_sold(r) == (LOTS if then == "fills" else 0)
+    assert sum(x.qty - x.filled for x in _on_sale(r)) == t.held == LOTS - _trade_sold(r)
+
+
 def _loses_a_cancel(r: Rig, o: Rec) -> None:
     """The broker answers the first cancel of `o` and never carries it out."""
     cancel, lost = r.b.cancel, [o.id]
