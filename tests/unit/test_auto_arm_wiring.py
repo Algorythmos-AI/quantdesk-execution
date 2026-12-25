@@ -14,6 +14,7 @@ from quantdesk_execution import runtime
 from quantdesk_execution.api_client import ApiClient
 from quantdesk_execution.auto_arm import flat_view, marker, night
 from quantdesk_execution.config import Settings
+from quantdesk_execution.lease.locks import process_lock
 from unit.test_d032_account_gate import _serve
 from unit.test_d032_env import PAPER_NUMBER, _build
 
@@ -51,9 +52,54 @@ def _night_in_force(tmp_path: Path) -> None:
 def test_wiring_a_serve_that_starts_under_an_automatic_arming_suspends(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """The real chain of a real `build`, in the real `serve`: suspended under the lock, before anything else runs."""
     _night_in_force(tmp_path)
-    _build(tmp_path, monkeypatch, "paper", PAPER_NUMBER)
-    assert marker.read(tmp_path).code == "AUTO_RESTART"
+    gw, _b, _ = _build(tmp_path, monkeypatch, "paper", PAPER_NUMBER)
+    assert not marker.read(tmp_path).present and night.read(tmp_path).in_force  # building alone judges nothing
+    ran: list[str] = []
+    real = gw.auto.started
+
+    def started() -> None:
+        with process_lock(tmp_path / "gateway.lock") as free:
+            ran.append(f"started, lock {'free' if free else 'held'}")
+        real()
+
+    monkeypatch.setattr(gw.auto, "started", started)
+    broker = SimpleNamespace(verify_account=lambda: ran.append("account") or True, account_refused=())
+    _serve(monkeypatch, tmp_path, broker, lambda: ran.append(f"poll {marker.read(tmp_path).code}"), ran, gw.auto)
+    assert cli.main(["serve"]) == cli.OK
+    assert ran[:3] == ["started, lock held", "account", "stream"]
+    assert [x for x in ran if x.startswith("poll")] == ["poll AUTO_RESTART"] * 3
+    assert not night.read(tmp_path).in_force
+
+
+@pytest.mark.parametrize("suspended", [False, True])
+def test_wiring_a_second_start_beside_a_running_one_touches_neither_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, suspended: bool
+) -> None:
+    """The running gateway holds the night in force. A second `serve` is refused by the lock, and leaves the
+    suspended marker and the night's file byte for byte as they were."""
+    _build(tmp_path, monkeypatch, "paper", PAPER_NUMBER)  # the patches, and the running one's files
+    _night_in_force(tmp_path)
+    if suspended:
+        marker.write(tmp_path, "LATCH_DAY", runtime.utcnow())
+
+    def files() -> list[tuple[str, bytes, int]]:
+        return [(p.name, p.read_bytes(), p.stat().st_mtime_ns) for p in sorted(tmp_path.glob("auto-arm*"))]
+
+    before = files()
+    assert len(before) == 1 + suspended
+    for k, v in {"QD_DATA": str(tmp_path), "QD_CONTROL": str(tmp_path), "QD_ACCOUNT_REF": "desk-main"}.items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.setenv("QD_LIVE", "false")
+    logs: list[Any] = []
+    monkeypatch.setattr(runtime, "log", lambda event, **kw: logs.append((event, kw)))
+    lock = Settings.from_environ({"QD_DATA": str(tmp_path), "QD_ACCOUNT_REF": "desk-main"}).paths.lock
+    with process_lock(lock) as running:
+        assert running
+        assert cli.main(["serve"]) == cli.REFUSED
+    assert ("refused_to_start", {"codes": ["GATEWAY_ALREADY_RUNNING"]}) in logs
+    assert files() == before
 
 
 def test_wiring_a_job_beside_the_gateway_suspends_nothing_and_tells_nothing(

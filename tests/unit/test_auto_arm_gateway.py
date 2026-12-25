@@ -144,6 +144,50 @@ def test_hook_a_kill_under_the_owners_arming_writes_the_marker_and_changes_nothi
     assert r.gw.arming is not None and disarm_rows(r) == [] and r.disarm_reports == []  # as before the chain
 
 
+def _reported(r: Rig) -> list[str]:
+    return [x["reason_code"] for x in r.disarm_reports]
+
+
+@pytest.mark.parametrize("cleared", [False, True], ids=["in_force", "set_and_cleared_between_two_polls"])
+def test_hook_a_real_kill_under_the_automatic_arming_is_the_owners_disarm(tmp_path: Path, cleared: bool) -> None:
+    r = proto.rig(tmp_path)
+    taken_and_confirmed(r)
+    r.kill(1)
+    if cleared:
+        (r.control / "ROOT").unlink()
+    proto.touch(r)
+    r.gw.poll()
+    assert not r.gw.armed() and disarm_rows(r) == _reported(r) == ["OWNER"]
+    assert marker.read(r.data).code == "KILL"
+
+
+def test_hook_a_kill_folder_that_cannot_be_read_under_the_automatic_arming_is_a_fault_never_the_owners_act(
+    tmp_path: Path,
+) -> None:
+    r = proto.rig(tmp_path)
+    taken_and_confirmed(r)
+    r.control.rename(tmp_path / "gone")
+    for _ in range(2):
+        proto.later(r, 2)
+        r.gw.poll()
+    assert not r.gw.armed() and disarm_rows(r) == _reported(r) == ["CONTRACT_MISMATCH"]
+    assert marker.read(r.data).code == "KILL_UNREADABLE"
+
+
+def test_hook_an_unreadable_kill_folder_and_then_a_real_kill_are_journalled_as_what_each_was(tmp_path: Path) -> None:
+    r = proto.rig(tmp_path)
+    taken_and_confirmed(r)
+    (r.control / "stop").write_text("x")
+    proto.touch(r)
+    r.gw.poll()
+    first = marker.read(r.data)
+    proto.later(r, 2)
+    r.kill(1)
+    r.gw.poll()
+    assert not r.gw.armed() and disarm_rows(r) == _reported(r) == ["CONTRACT_MISMATCH", "OWNER"]
+    assert marker.read(r.data) == first and first.code == "KILL_UNREADABLE"  # the first stop stands
+
+
 def test_hook_every_disarm_names_its_reason_in_the_marker(tmp_path: Path) -> None:
     from quantdesk_core.safety import DisarmReason
 

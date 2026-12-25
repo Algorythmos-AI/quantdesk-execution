@@ -7,6 +7,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import os
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -207,11 +208,96 @@ def test_chain_a_kill_under_the_owners_arming_writes_the_marker_and_leaves_the_a
     assert w.marker().present
 
 
-def test_chain_a_kill_folder_that_cannot_be_read_is_a_kill(tmp_path: Path) -> None:
+def _folder_gone(w: World) -> None:
+    w.control.rename(w.tmp / "gone")
+
+
+def _stray_file(w: World) -> None:
+    (w.control / "stop").write_text("x")
+
+
+def _garbled_kill(w: World) -> None:
+    (w.control / "ROOT").write_text("{")
+
+
+UNREADABLE_KILLS = [_folder_gone, _stray_file, _garbled_kill]
+
+
+@pytest.mark.parametrize("make", UNREADABLE_KILLS)
+def test_chain_a_kill_folder_that_cannot_be_read_stops_as_a_fault_not_as_the_owners_kill(
+    tmp_path: Path, make: Callable[[World], None]
+) -> None:
+    w = World(tmp_path)
+    arming = w.taken_and_confirmed()
+    make(w)
+    for _ in range(2):
+        assert w.chain.step(arming) == auto_arm.KILL_UNREADABLE
+    assert w.marker().code == "KILL_UNREADABLE"
+
+
+@pytest.mark.parametrize("engine", [None, "options_clone"])
+@pytest.mark.parametrize("make", [_stray_file, _garbled_kill])
+def test_chain_a_real_kill_beside_something_unreadable_is_the_owners_kill(
+    tmp_path: Path, make: Callable[[World], None], engine: str | None
+) -> None:
+    """State 1 is also what the kill reader answers for a file it cannot read: the kill's own file decides."""
+    w = World(tmp_path)
+    arming = w.taken_and_confirmed()
+    if make is _garbled_kill and engine is None:
+        engine = ENGINES[0]  # the garbled file is the root's own
+    w.kill(1, engine)
+    make(w)
+    assert w.chain.step(arming) == auto_arm.KILL
+    assert w.marker().code == "KILL"
+
+
+@pytest.mark.parametrize("make", UNREADABLE_KILLS)
+def test_chain_a_real_kill_after_an_unreadable_folder_asks_for_the_owners_disarm_and_the_first_stop_stands(
+    tmp_path: Path, make: Callable[[World], None]
+) -> None:
+    w = World(tmp_path)
+    arming = w.taken_and_confirmed()
+    make(w)
+    assert w.chain.step(arming) == auto_arm.KILL_UNREADABLE
+    if make is _folder_gone:
+        (w.tmp / "gone").rename(w.control)
+    first = w.marker()
+    w.later(2)
+    w.kill(1, ENGINES[0])
+    assert w.chain.step(arming) == auto_arm.KILL
+    assert w.marker() == first and first.code == "KILL_UNREADABLE"
+
+
+@pytest.mark.parametrize("make", UNREADABLE_KILLS)
+def test_chain_the_repair_of_an_unreadable_kill_folder_is_never_taken_for_a_kill_of_the_owner(
+    tmp_path: Path, make: Callable[[World], None]
+) -> None:
+    """Taking the bad file away changes the folder's time, as a kill set and cleared does. With no kill seen, and
+    none that could have been seen, that is still the same fault. The next change is a kill again."""
+    w = World(tmp_path)
+    arming = w.taken_and_confirmed()
+    make(w)
+    assert w.chain.step(arming) == auto_arm.KILL_UNREADABLE
+    if make is _folder_gone:
+        (w.tmp / "gone").rename(w.control)
+    else:
+        for name in ("stop", "ROOT"):
+            (w.control / name).unlink(missing_ok=True)
+        w.touch()
+    assert w.chain.step(arming) != auto_arm.KILL
+    assert w.chain.step(arming) is None and w.marker().code == "KILL_UNREADABLE"
+    w.touch(w.t + dt.timedelta(seconds=5))
+    assert w.chain.step(arming) == auto_arm.KILL
+
+
+def test_chain_a_start_that_cannot_read_the_kill_folder_suspends_even_when_the_first_poll_can(tmp_path: Path) -> None:
+    """What happened in the folder before this start can never be known."""
     w = World(tmp_path)
     w.control.rename(tmp_path / "gone")
-    w.chain.step(None)
-    assert w.marker().code == "KILL"
+    w.start()
+    (tmp_path / "gone").rename(w.control)
+    assert w.chain.step(None) is None
+    assert w.marker().code == "KILL_UNREADABLE"
 
 
 @pytest.mark.parametrize("kind", ["day", "week", "correlated", "unprotected", "stop_slippage"])
@@ -546,7 +632,8 @@ def test_chain_no_call_from_the_gateway_raises_whatever_is_down_and_every_answer
         for _ in range(3):
             w.later(31)
             act = w.chain.step(arming)
-            assert act == (auto_arm.KILL if held == "automatic" else None)  # an unreadable kill folder is a kill
+            # an unreadable kill folder stops it as a kill does
+            assert act == (auto_arm.KILL_UNREADABLE if held == "automatic" else None)
         # the confirmation cannot be read any more: no entry under the automatic arming; the owner's is untouched
         assert w.chain.entry_codes(arming) == (["AUTO_UNCONFIRMED"] if held == "automatic" else [])
         assert w.chain.cap_qty(arming, 10) == (1 if held == "automatic" else 10)
