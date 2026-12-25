@@ -4,11 +4,12 @@ Today the gateway does nothing about it: an engine's exit whose sell does not fi
 stop is rested again, and the trade stays open until the engine asks again. Only the engine pages.
 
 Required of the gateway: when an engine's exit or flatten was first asked five minutes ago, in session, and its trade
-is still not flat, it disarms with a reason code that names the cause and pages once at the priority that wakes the
-owner. It sends nothing new because of this rule: what it already does for the trade (the stop rested again, a
-flatten's own tries) carries on.
-
-The reason code asserted here, EXIT_NOT_FLAT, is a proposal: it is in no contract yet.
+is still not flat, it trips a standing latch of its own, `exit_not_flat`, exactly as the `unprotected` latch is
+tripped (risk/latches.py): a file, in force until the owner removes it, read through `Latches.active`; it pages
+LATCH_EXIT_NOT_FLAT once at the priority that wakes the owner; and it is disarmed for it as for any latch, by a
+journalled disarm whose reason is LATCH. No new disarm reason, and nothing new in the control contract. It sends
+nothing new because of this rule: what it already does for the trade (the stop rested again, a flatten's own tries)
+carries on.
 
 Every exit here is for the whole trade. An exit that is meant to leave lots (a partial) is not covered: the rule as
 written does not say what "not flat" means for it.
@@ -22,13 +23,24 @@ import datetime as dt
 from pathlib import Path
 from typing import Any
 
-from doubles.night import NightRig, disarm_codes, option_trade, run_until, sells, wakes
+from doubles.night import (
+    NightRig,
+    disarm_codes,
+    holds_into_the_next_day,
+    latch_page,
+    latched,
+    nothing_latched,
+    option_trade,
+    run_until,
+    sells,
+    wakes,
+)
 from doubles.rig import OCC
 from quantdesk_execution.oms.trades import Trade
 
 ENGINE = "options_clone"
-REASON = "EXIT_NOT_FLAT"  # proposed
-PAGE = f"DISARMED_{REASON}"
+KIND = "exit_not_flat"  # the standing latch
+PAGE = latch_page(KIND)  # LATCH_EXIT_NOT_FLAT
 FIVE_MIN = dt.timedelta(minutes=5)
 JUST_UNDER = dt.timedelta(minutes=4, seconds=59)
 A_FEW_POLLS = dt.timedelta(seconds=15)
@@ -58,19 +70,21 @@ def _asked(tmp_path: Path, *, flatten: bool = False) -> tuple[NightRig, Trade, d
 
 
 # ---- required: red today ---------------------------------------------------------------------------------------
-def test_an_exit_first_asked_five_minutes_ago_with_its_trade_not_flat_disarms_naming_the_cause(tmp_path: Path) -> None:
+def test_an_exit_first_asked_five_minutes_ago_with_its_trade_not_flat_trips_the_standing_latch(tmp_path: Path) -> None:
     r, t, asked = _asked(tmp_path)
     before = disarm_codes(r)
     run_until(r, asked + JUST_UNDER)
-    assert disarm_codes(r) == before and r.gw.armed()
+    assert nothing_latched(r) and disarm_codes(r) == before and r.gw.armed()
     run_until(r, asked + FIVE_MIN + A_FEW_POLLS)
     assert t.held == 1  # still not flat
-    assert disarm_codes(r) == [*before, REASON]  # the journal's disarm row names the cause
-    assert [d["reason_code"] for d in r.disarm_reports] == [REASON]  # and the api is told
+    assert latched(r, KIND), "an exit asked five minutes ago, its trade not flat: no exit_not_flat latch"
+    assert disarm_codes(r) == [*before, "LATCH"]  # the journal's disarm row: a latch
+    assert [d["reason_code"] for d in r.disarm_reports] == ["LATCH"]  # and the api is told
     assert not r.gw.armed()
     r.quotes.set("QRS", "19.99", "20.01")
     refused = r.submit(r.intent(engine="gap_hunter", symbol="QRS"))
     assert refused.status == "refused" and PAGE in refused.codes
+    assert holds_into_the_next_day(r, KIND)  # standing: tomorrow's arming is refused for it
 
 
 def test_an_exit_not_flat_after_five_minutes_is_paged_once_at_the_priority_that_wakes(tmp_path: Path) -> None:
@@ -89,21 +103,21 @@ def test_the_five_minutes_run_from_the_first_ask_not_from_the_latest(tmp_path: P
     run_until(r, asked + dt.timedelta(minutes=3))
     assert _exit(r, 1.89, "AGAIN").status == "accepted"  # asked again, three minutes on: another intent, unfilled too
     run_until(r, asked + JUST_UNDER)
-    assert disarm_codes(r) == before and t.held == 1
+    assert nothing_latched(r) and disarm_codes(r) == before and t.held == 1
     run_until(r, asked + FIVE_MIN + A_FEW_POLLS)  # five minutes from the first ask, two from the second
-    assert disarm_codes(r) == [*before, REASON]
+    assert latched(r, KIND) and disarm_codes(r) == [*before, "LATCH"]
 
 
-def test_a_flatten_first_asked_five_minutes_ago_with_its_trade_not_flat_disarms_naming_the_cause(
+def test_a_flatten_first_asked_five_minutes_ago_with_its_trade_not_flat_trips_the_standing_latch_too(
     tmp_path: Path,
 ) -> None:
     r, t, asked = _asked(tmp_path, flatten=True)
     before = disarm_codes(r)
     run_until(r, asked + JUST_UNDER)
-    assert disarm_codes(r) == before and r.gw.armed()
+    assert nothing_latched(r) and disarm_codes(r) == before and r.gw.armed()
     run_until(r, asked + FIVE_MIN + A_FEW_POLLS)
     assert t.held == 1
-    assert disarm_codes(r) == [*before, REASON]
+    assert latched(r, KIND) and disarm_codes(r) == [*before, "LATCH"]
     assert r.pages.count(PAGE) == 1 and wakes(PAGE)
 
 
@@ -112,7 +126,7 @@ def test_the_rule_sends_nothing_new_and_leaves_the_trade_under_its_stop(tmp_path
     run_until(r, asked + JUST_UNDER)
     stop, placed = t.stop_broker_id, list(r.b.placed)
     run_until(r, asked + FIVE_MIN + dt.timedelta(minutes=2))
-    assert REASON in disarm_codes(r), "an exit asked five minutes ago, its trade not flat: no disarm"
+    assert latched(r, KIND), "an exit asked five minutes ago, its trade not flat: no exit_not_flat latch"
     assert r.b.placed == placed  # no sell, no stop: nothing was sent because of the rule
     assert t.state == "open" and t.held == 1 and len(sells(r, OCC)) == 1
     assert t.stop_broker_id == stop and [x.id for x in r.b.resting_stops(OCC)] == [stop]
@@ -127,7 +141,7 @@ def test_guard_a_trade_flat_at_four_minutes_fifty_nine_disarms_nothing(tmp_path:
     assert _exit(r, 1.88, "LATE").detail["flat"] is True
     assert t.state == "closed" and t.held == 0 and r.clock() - asked <= JUST_UNDER  # flat inside 4:59
     run_until(r, asked + FIVE_MIN + dt.timedelta(minutes=10))
-    assert disarm_codes(r) == before and r.gw.armed() and not r.disarm_reports
+    assert nothing_latched(r) and disarm_codes(r) == before and r.gw.armed() and not r.disarm_reports
     assert not any(p.startswith("DISARMED_") for p in r.pages)
 
 
@@ -138,7 +152,7 @@ def test_guard_a_trade_closed_by_its_stop_inside_five_minutes_disarms_nothing(tm
     r.b.fill(t.stop_broker_id, "1.50")  # the stop fills: flat, whatever became of the exit
     run_until(r, asked + FIVE_MIN + dt.timedelta(minutes=10))
     assert t.state == "closed" and t.held == 0
-    assert disarm_codes(r) == before and r.gw.armed() and not r.disarm_reports
+    assert nothing_latched(r) and disarm_codes(r) == before and r.gw.armed() and not r.disarm_reports
     assert not any(p.startswith("DISARMED_") for p in r.pages)
 
 
@@ -149,7 +163,7 @@ def test_guard_a_trade_with_no_exit_asked_is_never_disarmed_for_staying_open(tmp
     before, placed = disarm_codes(r), list(r.b.placed)
     run_until(r, r.clock() + dt.timedelta(minutes=30))
     assert t.state == "open" and not t.exit_cids and r.b.placed == placed
-    assert disarm_codes(r) == before and r.gw.armed()
+    assert nothing_latched(r) and disarm_codes(r) == before and r.gw.armed()
     assert not any(p.startswith("DISARMED_") for p in r.pages)
 
 
