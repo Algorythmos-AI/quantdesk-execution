@@ -1552,9 +1552,39 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | AUTOARM | `test_hole_b_a_kill_between_the_take_and_the_confirmation_suspends` | a kill under an automatic arming does not disarm it (`gateway.py`) | yes | yes |
 | AUTOARM | `test_wiring_build_gives_the_serving_gateway_its_chain` | the gateway is built without the chain (`runtime.py`) | yes | yes |
 | AUTOARM | `test_wiring_the_markers_report_has_a_client_of_its_own_with_the_gateways_key` | the marker's report shares the polls' client (`runtime.py`) | yes | yes |
-| AUTOARM | `test_wiring_a_serve_that_starts_under_an_automatic_arming_suspends` | a start under an automatic arming is not looked for (`runtime.py`) | yes | yes |
+| AUTOARM | `test_wiring_a_serve_that_starts_under_an_automatic_arming_suspends` | a start under an automatic arming is not looked for (`__main__.py`) | yes | yes |
 | AUTOARM | `test_wiring_a_job_beside_the_gateway_suspends_nothing_and_tells_nothing` | a scheduled job counts as the serving gateway (`runtime.py`) | yes | yes |
 | AUTOARM | `test_wiring_serve_writes_the_flat_view_after_each_poll` | serve writes no flat view (`__main__.py`) | yes | yes |
+| AUTOARM | `test_chain_a_kill_folder_that_cannot_be_read_stops_as_a_fault_not_as_the_owners_kill` | an unreadable kill folder counts as the owner's kill (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_chain_a_kill_folder_that_cannot_be_read_stops_as_a_fault_not_as_the_owners_kill` | an unreadable kill folder stops nothing (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_chain_a_real_kill_beside_something_unreadable_is_the_owners_kill` | a real kill beside an unreadable file is not told from the fault (`auto_arm/take.py`) | yes | yes |
+| AUTOARM | `test_chain_the_repair_of_an_unreadable_kill_folder_is_never_taken_for_a_kill_of_the_owner` | the repair of an unreadable kill folder counts as the owner's kill (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_chain_a_start_that_cannot_read_the_kill_folder_suspends_even_when_the_first_poll_can` | a start that cannot read the kill folder is forgotten (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_hook_a_kill_folder_that_cannot_be_read_under_the_automatic_arming_is_a_fault_never_the_owners_act` | an unreadable kill folder is journalled as the owner's act (`gateway.py`) | yes | yes |
+| AUTOARM | `test_hook_a_real_kill_under_the_automatic_arming_is_the_owners_disarm` | the owner's kill is journalled as a fault (`gateway.py`) | yes | yes |
+| AUTOARM | `test_wiring_a_second_start_beside_a_running_one_touches_neither_file` | a start judges the night before it holds the process lock (`runtime.py`) | yes | yes |
+| AUTOARM | `test_told_no_confirmation_by_0959_is_told_in_the_poll_that_lets_the_arming_go` | an arming let go is not told to the api (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_told_a_refused_take_with_no_answer_goes_on_past_0959` | a refusal is given up at 09:59 like a take (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_take_report_of_a_take_is_given_up_at_the_deadline_also_when_the_arming_is_gone` | a take is told after 09:59 (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_told_it_is_sent_up_to_the_sessions_close_and_not_after` | a refusal is told for ever (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_told_a_drop_with_no_answer_yet_is_told_again_after_a_restart_and_only_until_it_is_answered` | that an arming let go is not told yet is not on the disk (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_told_a_drop_with_no_answer_yet_is_told_again_after_a_restart_and_only_until_it_is_answered` | the api's answer to a refusal is not on the disk (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_told_a_restart_under_the_arming_is_told_at_any_hour_until_it_is_answered` | a restart under the arming is told only when the arming is read again (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_told_an_unanswered_drop_keeps_its_reason_when_the_api_still_serves_the_arming` | the restart's code takes the place of the reason it was let go for (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_told_a_crash_inside_the_judgement_is_told_by_the_next_process` | the night's close is not on the disk before the judgement (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_wait_hook_a_first_poll_waits_and_the_second_takes` | a start is a refusal for the night (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_wait_for_the_old_lease_lasts_150_s_from_the_start_and_then_it_is_judged` | the old lease is waited for without end (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_wait_hook_a_view_that_is_unclean_after_the_first_reconcile_is_a_refusal` | an unclean view after the first reconcile is waited out (`gateway.py`) | yes | yes |
+| AUTOARM | `test_wait_any_other_code_beside_them_is_judged_at_once` | another code beside the start's waits too (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_wait_what_only_the_chain_sees_against_it_is_judged_at_once_too` | a suspended marker waits too (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_wait_a_check_that_raises_uses_the_try_once_and_never_again` | a check that raises is met again at every poll (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_wait_never_ends_in_an_arming_that_a_fresh_judgement_would_refuse` | a kill set and cleared during the wait is not seen by the judgement (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_wait_not_for_an_arming_more_than_5_s_ahead` | an arming far ahead of the clock waits (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_wait_an_arming_issued_up_to_5_s_ahead_is_taken_when_its_second_has_come` | an arming whose second has not come is judged (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_wait_no_take_at_or_after_0959` | an arming is taken at 09:59 (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_wait_a_judgement_that_begins_before_0959_and_ends_after_it_takes_nothing` | the deadline is asked before the checks that take time (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_wait_ends_at_0959` | the wait goes on past 09:59 (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_requester_state_is_the_document_from_the_apis_auto_object` | the state has no time of the standing yes (`auto_arm/requester.py`) | yes | yes |
 | BVA | `test_bva_the_answer_carries_the_time_of_the_last_positions_read_not_its_own[options_clone]` | the positions are stamped with the time of the answer (`gateway.py`) | yes | yes |
 | BVA | `test_bva_the_answer_carries_the_time_of_the_last_positions_read_not_its_own[gap_hunter]` | an engine that holds nothing is not told when the positions were read (`gateway.py`) | yes | yes |
 | BVA | `test_bva_while_the_broker_cannot_be_read_the_time_stays_that_of_the_last_good_read[account]` | a read that failed is taken for a read (`gateway.py`) | yes | yes |
