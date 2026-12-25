@@ -2208,6 +2208,34 @@ A closer never takes a stop away that it cannot follow with a sell. One, two and
 - `test_st1_once_its_cancel_is_out_a_trade_is_closed_on_at_every_poll`
 - `test_st1_the_minute_between_two_finished_tries_of_a_late_trade_stands`
 
+## KR-1: the sell before a new stop (unit/test_close_before_new_stop.py)
+
+Kill 3, the session's end, the expiry rule, a silent engine and a late trade, on a broker that keeps count of the lots
+sold and on one that does not. A read takes 1 to 5 s and a cancel lands after 8 to 40 s, in the poll, between two or after
+the hold of the exit.
+
+- `test_kr1_the_sell_goes_before_a_new_stop_whenever_the_cancel_lands`
+- `test_kr1_a_late_trade_is_not_left_to_its_next_minute`
+- `test_kr1_an_entry_that_never_filled_does_not_bring_the_round_back`
+- `test_kr1_a_stop_missing_from_the_list_is_not_sold_beside`
+- `test_kr1_nothing_goes_beside_an_early_sell_whose_answer_was_lost`
+- `test_kr1_a_try_that_sends_nothing_ends_in_a_stop_that_stays_for_the_poll`
+- `test_kr1_a_kill_taken_back_brings_the_stop_back`
+- `test_kr1_with_the_lease_store_lost_its_own_rule_decides`
+- `test_kr1_a_stop_that_filled_before_its_cancel_landed_is_not_sold_again`
+- `test_kr1_a_kill_set_inside_a_poll_is_acted_on_in_that_poll`
+- `test_kr1_the_lease_lost_after_the_early_try_sends_nothing_more_in_that_poll`
+- `test_kr1_a_kill_controller_without_a_gateway_closes_at_kill_3`
+- `test_kr1_asking_whether_the_stop_has_ended_uses_no_call_the_trade_holds`
+- `test_kr1_an_early_step_that_fails_leaves_the_close_to_the_same_poll`
+- `test_kr1_a_restart_between_the_cancel_and_the_sell_sells_once`
+- `test_kr1_the_lease_store_lost_and_back_within_one_close`
+- `test_kr1_another_trades_first_stop_does_not_wait_for_the_early_sell`
+- `test_kr1_a_stop_whose_read_the_broker_refuses_is_not_known_to_have_ended`
+- `test_kr1_an_engines_exit_costs_no_more_lookups`
+- `test_kr1_a_stock_under_its_entrys_own_stop_is_sold_before_a_new_one`
+- `test_kr1_what_can_never_be_sold_stays_under_a_stop_with_a_page`
+
 ## ST-2 to ST-8: the latch first, and what a restart remembers (unit/test_standing_stops_latch_first.py)
 
 - `test_st2_wherever_the_process_dies_no_trade_is_closed_for_a_fault_with_the_gateway_armed`

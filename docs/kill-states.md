@@ -529,6 +529,37 @@ every poll, until a sell is out or the stop rests again. With a read of 1.8 s an
 holds the whole of it: the lots of one, two and four such trades were without a working order for up to 13, 18 and 27 s
 at a time in the tests; at ordinary speeds under 6 s.
 
+**The sell before a new stop** (kill 3, the session's end, the expiry rule, a late trade, a silent engine). A stop that a
+close has asked away is held back for 15 s, once per stop and never longer. A change, for the owner to accept: a
+close that is still due tries its sell once a poll before a new stop is rested, within the 15 s and after them. Until now the new stop came
+first and the close cancelled it again: with a broker that lands a cancel between two polls this went on for ever, and
+nothing was sold. The try is made only when the stop is known to have ended, by its own order's answer or by the views
+that an ordinary close accepts; a 404 or a row missing from the list says nothing. What the try cannot sell is under a
+stop again in the same poll, and that stop stays for the poll; a sell whose answer was lost counts as working, and no
+stop goes beside it. An exit that nobody asks for again gets its stop back after the 15 s, as before. While the lease
+store is lost only its own rule decides. A second change, for the owner to accept too: a trade just filled that never had
+a stop gets it before another trade's early sell, so that its first stop comes no later than it did. `EXIT_STOP_UNCONFIRMED` and `FLATTEN_NOT_FLAT` page as before.
+
+From the cancel's landing to the sell it takes one trade at most the 2 s between two polls and 8 broker calls, 12 with an
+entry beside it that has not filled. A read that is refused at that moment costs one more round, under a stop. Measured
+with kill 3 and one trade, at 1, 2, 3, 5 and 9 s a call and cancels that land after 0.3 to 40 s: 21 of 30 cases closed
+before and are unchanged, 9 never closed and now do.
+
+*Known limit:* in those 9 the longest single stretch without a working order is longer than it was, for a sell needs two
+position reads that a new stop does not. All of them together are shorter:
+
+| A call | The cancel lands after | Longest stretch before | now | Together before (560 s, never sold) | now (sold) |
+|---|---|---|---|---|---|
+| 1 s | 12 s | 6 s | 7 s | 153 s | 7 s |
+| 1 s | 20 s | 7 s | 9 s | 128 s | 9 s |
+| 1 s | 40 s | 6 s | 7 s | 60 s | 7 s |
+| 2 s | 40 s | 10 s | 14 s | 90 s | 14 s |
+| 3 s | 8 s | 15 s | 21 s | 255 s | 21 s |
+| 5 s | 8 s | 29 s | 39 s | 292 s | 39 s |
+| 5 s | 12 s | 25 s | 35 s | 250 s | 35 s |
+| 9 s | 12 s | 53 s | 71 s | 268 s | 71 s |
+| 9 s | 20 s | 45 s | 63 s | 225 s | 63 s |
+
 **The latch comes first.** For a trade given up, a late first stop and a silent engine the latch is tripped before the
 sell, and never holds it back; a give-up inside an engine's own flatten latches at once too. Which latch a trade was a
 reason for, and whether it stood, is on the trade's own file (`latched`), for every standing stop and every trade that
