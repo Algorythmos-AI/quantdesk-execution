@@ -136,6 +136,24 @@ def test_qp_the_session_end_and_the_expiry_flatten_count_from_when_they_are_due(
         assert t.held > 0 and r.pages.count(CODE) == 1, name
 
 
+def test_qp_a_poll_that_takes_long_is_judged_by_the_time_its_rules_were_asked(tmp_path: Path) -> None:
+    """The page goes out at the end of a poll. One that began 299 s after the start and takes four is not five minutes
+    of a close that does not work: the next one pages."""
+    r = armed(tmp_path)
+    t = stock(r)
+    r.quotes.q.clear()
+    r.kill(3)
+    r.beat()
+    r.gw.poll()
+    since = dt.datetime.fromisoformat(t.own_flatten_at)
+    vars(r.oms).update(_flatten=lambda *_a, **_k: r.clock.sleep(4))
+    for s, want in ((299, 0), (304, 1)):
+        r.clock.t = since + dt.timedelta(seconds=s)
+        r.beat()
+        r.gw.poll()
+        assert r.clock() >= since + dt.timedelta(seconds=s + 4) and r.pages.count(CODE) == want
+
+
 def test_qp_the_page_goes_out_at_300_seconds_and_not_before(tmp_path: Path) -> None:
     r = armed(tmp_path)
     t = stock(r)

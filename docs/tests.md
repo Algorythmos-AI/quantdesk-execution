@@ -1781,6 +1781,7 @@ the fourth `FLATTEN_NOT_FLAT` (a close of the gateway's own that has not worked 
 - `test_qp_a_kill_3_that_cannot_close_a_trade_is_paged_once_after_five_minutes`
 - `test_qp_an_option_whose_price_steps_ran_out_is_paged_though_it_has_no_page_of_its_own`
 - `test_qp_the_session_end_and_the_expiry_flatten_count_from_when_they_are_due`
+- `test_qp_a_poll_that_takes_long_is_judged_by_the_time_its_rules_were_asked`
 - `test_qp_the_page_goes_out_at_300_seconds_and_not_before`
 - `test_qp_a_close_is_due_at_its_very_second`
 - `test_qp_an_option_that_does_not_expire_today_counts_from_the_session_end_only`
@@ -1884,6 +1885,7 @@ the fourth `FLATTEN_NOT_FLAT` (a close of the gateway's own that has not worked 
 - `test_qp_core_a_page_and_its_end_leave_before_the_ledger_is_written`
 - `test_qp_core_a_disk_that_hangs_holds_back_neither_the_order_nor_the_page_of_its_poll`
 - `test_qp_a_trade_s_number_is_saved_after_its_page_and_a_save_that_fails_stops_nothing`
+- `test_qp_no_page_of_a_close_stands_behind_the_record_of_the_deliveries`
 - `test_qp_the_pages_of_every_trade_go_out_before_the_watch_writes_anything`
 - `test_qp_a_log_line_that_fails_keeps_neither_a_page_nor_its_ledger_line_nor_a_loss`
 - `test_qp_a_page_that_did_not_go_out_is_tried_again_at_the_next_poll`

@@ -13039,7 +13039,7 @@ BREAKS += [
         "gateway.py",
         "nobody looks whether the close worked",
         (
-            "                    self.own_flatten.check()\n",
+            "                    self.own_flatten.check()  # it asks no file\n",
             "",
         ),
     ),
@@ -13149,7 +13149,7 @@ BREAKS += [
         "gateway.py",
         "only a poll with a usable view counts",
         (
-            "                    self.own_flatten.check()\n",
+            "                    self.own_flatten.check()  # it asks no file\n",
             "                    if self._snapshot_usable():\n                        self.own_flatten.check()\n",
         ),
     ),
@@ -14153,8 +14153,8 @@ BREAKS += [
         "gateway.py",
         "the file first",
         (
-            "                    self.trade_watch.check()\n                    self.own_flatten.check()\n                    self.trade_watch.finish()\n",
-            "                    self.trade_watch.finish()\n                    self.trade_watch.check()\n                    self.own_flatten.check()\n",
+            "                    self.own_flatten.check()  # it asks no file\n                    self.trade_watch.check()\n                    self.trade_watch.finish()\n",
+            "                    self.trade_watch.finish()\n                    self.own_flatten.check()\n                    self.trade_watch.check()\n",
         ),
     ),
     b(
@@ -14387,6 +14387,30 @@ BREAKS += [
             "                    page_trade(self.gw, t, FLATTEN_NOT_FLAT)\n",
             "                    self.gw.oms.note(t, FLATTEN_NOT_FLAT)\n                    page_trade(self.gw, t, FLATTEN_NOT_FLAT)\n",
         ),
+    ),
+    b(
+        "QP",
+        f"{QPF}::test_qp_a_poll_that_takes_long_is_judged_by_the_time_its_rules_were_asked",
+        "risk/own_flatten.py",
+        "it is judged by when the poll ends",
+        ("self._asked or self.gw.now(), None", "self.gw.now(), None"),
+    ),
+    b(
+        "QP",
+        f"{QPX}::test_qp_no_page_of_a_close_stands_behind_the_record_of_the_deliveries",
+        "gateway.py",
+        "the pages that ask a file come first",
+        (
+            "                    self.own_flatten.check()  # it asks no file\n                    self.trade_watch.check()\n",
+            "                    self.trade_watch.check()\n                    self.own_flatten.check()\n",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPL}::test_qp_a_code_is_no_longer_coming_once_its_source_is_here",
+        "risk/trade_watch.py",
+        "a branch that raises a coming code is merged",
+        ("gw._condition(CLOSE_NOT_KNOWN)", 'gw._condition("EOD_NOT_FLAT")'),
     ),
 ]
 

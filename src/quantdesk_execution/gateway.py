@@ -1371,8 +1371,8 @@ class Gateway:
                 finally:
                     # QP: pages only, after a poll that raised too; none of these raises. First what may ring, then
                     # all that is written: a disk that hangs holds back no page of this poll, and nothing it sends
+                    self.own_flatten.check()  # it asks no file
                     self.trade_watch.check()
-                    self.own_flatten.check()
                     self.trade_watch.finish()
                     self.own_flatten.finish()
                 self._keep_states()  # not after a raise: a kept answer never shows a poll half-way

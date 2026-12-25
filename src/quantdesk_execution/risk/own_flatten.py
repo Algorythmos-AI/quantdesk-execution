@@ -47,6 +47,7 @@ class OwnFlatten:
         self._paged: dict[str, str] = {}  # trade id -> the start this process has paged
         self._settled: set[str] = set()  # trades this process has seen with no close due: an older page is over
         # what is written when the poll has done its work: ends to tell, pages to note, trades to save
+        self._asked: dt.datetime | None = None  # when this poll asked which closes are due
         self._ended: list[Trade] = []
         self._noted: list[Trade] = []
         self._unsaved: list[Trade] = []
@@ -54,6 +55,7 @@ class OwnFlatten:
     def begin(self) -> None:
         """Before the rules of this poll: which trades they apply to, and since when. Memory only: neither the disk nor
         a pager stands in front of the close."""
+        self._asked = self.gw.now()
         for t in self.gw.oms.active():
             try:
                 due = self._due(t)
@@ -70,11 +72,13 @@ class OwnFlatten:
                 fault(self.gw, "own_flatten_failed", e)
 
     def check(self) -> None:
-        """At the end of every poll: what is still held `NOT_FLAT_AFTER` later is paged, once for each start."""
+        """At the end of every poll: what is still held `NOT_FLAT_AFTER` later is paged, once for each start. It is judged by when
+        `begin` ran, and by now after a poll that did not come so far."""
+        now, self._asked = self._asked or self.gw.now(), None
         for t in self.gw.oms.active():
             try:
                 since = self._since(t)
-                if since is None or t.held <= 0 or self.gw.now() - since < NOT_FLAT_AFTER:
+                if since is None or t.held <= 0 or now - since < NOT_FLAT_AFTER:
                     continue
                 if self._paged.get(t.trade_id) != t.own_flatten_at:
                     page_trade(self.gw, t, FLATTEN_NOT_FLAT)

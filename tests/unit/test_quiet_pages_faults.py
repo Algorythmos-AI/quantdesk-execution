@@ -23,6 +23,7 @@ from doubles.rig import OCC, Rig
 from quantdesk_execution import runtime
 from quantdesk_execution.oms.trades import Trade
 from quantdesk_execution.quiet import listed
+from quantdesk_execution.reconcile import deliveries
 from quantdesk_execution.risk import latches as latch_files
 from quantdesk_execution.types import AssetClass
 from unit.test_quiet_pages_core import Desk, _until
@@ -137,6 +138,33 @@ def test_qp_a_trade_s_number_is_saved_after_its_page_and_a_save_that_fails_stops
     t.page_no = 0
     r.oms._tpage(t, "CODE")
     assert seen == ["CODE_T1", "save"] and t.page_no == 1
+
+
+def test_qp_no_page_of_a_close_stands_behind_the_record_of_the_deliveries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The watch reads that file at the end of the poll. What needs no file is paged before it does."""
+    r = armed(tmp_path)
+    stock(r)
+    r.quotes.q.clear()
+    r.kill(3)
+    polls(r, after(r, 290))
+    seen, load, page = [], deliveries.load, r.oms.page
+
+    def read(at: Path) -> Any:
+        seen.append("file")
+        return load(at)
+
+    def told(code: str) -> None:
+        seen.append(code)
+        page(code)
+
+    monkeypatch.setattr(deliveries, "load", read)
+    vars(r.oms).update(page=told)
+    r.clock.sleep(20)
+    r.beat()
+    r.gw.poll()
+    assert "FLATTEN_NOT_FLAT_T1" in seen and seen[-1] == "file"
 
 
 def test_qp_the_pages_of_every_trade_go_out_before_the_watch_writes_anything(tmp_path: Path) -> None:
