@@ -10,15 +10,18 @@ import dataclasses
 import datetime as dt
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from doubles.night import NightRig, latched, option_trade, run, sells
 from doubles.rig import OCC
+from quantdesk_execution.broker.base import BrokerRejected, TransportError
 from quantdesk_execution.oms.trades import Trade
 from quantdesk_execution.outbox.machine import S
 from quantdesk_execution.protect.first_stop import found_in_time
 from quantdesk_execution.risk.standing import FOUND, LATE
+from quantdesk_execution.types import OrderRequest
 
 ENGINE = "options_clone"
 LIMIT_S = 60.0
@@ -160,3 +163,52 @@ def test_f7_a_sell_that_was_lost_and_can_still_turn_up_takes_no_mark_back(tmp_pa
     assert not found_in_time(r.oms, t, 600.0)  # the stop put back after it, judged on a limit it would meet
     leg.state = S.CANCELED  # proven ended, the same stop does
     assert found_in_time(r.oms, t, 600.0)
+
+
+def test_f7_a_found_stop_that_ends_right_after_leaves_no_minute_without_a_close(tmp_path: Path) -> None:
+    """The closer's try at 60 s sold nothing. Its minute is not the kept trade's: with no stop taken it is closed."""
+    r, t = _marked(tmp_path)
+    first = _show(r, t)
+    run(r, 4, every=2)
+    assert _codes(t).count(FOUND) == 1 and t.stop_broker_id == first
+
+    def refuse(req: OrderRequest) -> Any:
+        if req.type == "stop":
+            raise BrokerRejected(422, "no")
+        return plain(req)
+
+    plain = r.b.place
+    r.b.place = refuse  # type: ignore[method-assign]
+    r.b._cancel_now(r.b.orders[first])
+    r.fill_sells_when_sleeping(OCC)
+    run(r, 12, every=2)
+    assert t.state == "closed" and r.b.held_qty(OCC) == 0
+
+
+def test_f7_the_mark_stays_while_the_order_list_is_unread_after_a_restart(tmp_path: Path) -> None:
+    """The stop was found before the restart, the buy's own times came only after it. A sell may be out unrecorded."""
+    r, t = _marked(tmp_path)
+    r.oms.s._done.pop(r.b.rec(t.entry_cid).id)
+    read, listed, out = r.b.get, r.b.orders_since, [True]
+
+    def get(oid: str, **kw: Any) -> Any:
+        if out and oid == r.b.rec(t.entry_cid).id:
+            raise TransportError("http 503")
+        return read(oid, **kw)
+
+    def rows(*a: Any, **kw: Any) -> Any:
+        raise TransportError("http 503")
+
+    r.b.get = get  # type: ignore[method-assign,assignment]
+    _show(r, t)
+    run(r, 4, every=2)
+    assert "STOP_FOUND_LATE" in _codes(t) and FOUND not in _codes(t)
+    out.clear()
+    r.b.orders_since = rows  # type: ignore[method-assign]
+    r.restart()
+    t = r.oms.trades[t.trade_id]
+    run(r, 8, every=2)
+    assert t.trade_id in r.oms.unread and FOUND not in _codes(t)
+    r.b.orders_since = listed  # type: ignore[method-assign]
+    run(r, 20, every=2)
+    assert t.trade_id not in r.oms.unread and _codes(t).count(FOUND) == 1 and t.state == "open"

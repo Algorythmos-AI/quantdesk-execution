@@ -14611,17 +14611,14 @@ BREAKS += [
         "unit/test_audit_a_items.py::test_a2_a_stop_the_broker_reports_after_absent_is_the_trades_stop_and_kill_3_sells_through_it",
         "risk/standing.py",
         "a trade marked late is closed though its first stop is found and was in time",
-        (
-            "        elif late and fresh and _found_since(t) and",
-            "        elif False and late and fresh and _found_since(t) and",
-        ),
+        ("            and found_in_time(gw.oms, t, gw.lim.first_stop_s)\n", "            and False\n"),
     ),
     b(
         "F7",
         "unit/test_standing_stops_faults.py::test_s1_a_closer_that_keeps_failing_is_paged_and_logged_once_and_resolved_when_it_ends",
         "risk/standing.py",
         "the late mark is taken back though no stop of the trade was lost and found",
-        ("fresh and _found_since(t) and", "fresh and"),
+        ("            and _found_since(t)\n", ""),
     ),
     b(
         "F7",
@@ -14686,6 +14683,20 @@ BREAKS += [
         "protect/first_stop.py",
         "the late mark is taken back beside a sell with no proven end",
         (" or any(x is None or not x.terminal for x in sells):", ":"),
+    ),
+    b(
+        "F7",
+        "unit/test_late_mark_taken_back.py::test_f7_a_found_stop_that_ends_right_after_leaves_no_minute_without_a_close",
+        "risk/standing.py",
+        "a kept trade whose found stop ends waits for the closer's old minute",
+        ('            t.give_up_at = ""  # the closer\'s minute', "            # the closer's minute"),
+    ),
+    b(
+        "F7",
+        "unit/test_late_mark_taken_back.py::test_f7_the_mark_stays_while_the_order_list_is_unread_after_a_restart",
+        "risk/standing.py",
+        "the late mark is taken back while the order list is unread",
+        ("            and t.trade_id not in gw.oms.unread  # while it is, a sell may be out unseen\n", ""),
     ),
     b(
         "LO-19",

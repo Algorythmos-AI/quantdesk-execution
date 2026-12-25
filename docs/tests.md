@@ -2160,6 +2160,8 @@ A lost first stop that is found after the mark, and what takes the mark back or 
 - `test_f7_a_stop_for_only_part_of_the_lots_takes_no_mark_back`
 - `test_f7_a_stop_whose_cancel_is_asked_for_a_sell_takes_no_mark_back`
 - `test_f7_a_sell_that_was_lost_and_can_still_turn_up_takes_no_mark_back`
+- `test_f7_a_found_stop_that_ends_right_after_leaves_no_minute_without_a_close`
+- `test_f7_the_mark_stays_while_the_order_list_is_unread_after_a_restart`
 
 ## STK: what the standing stops keep (unit/test_standing_stops_kept.py)
 

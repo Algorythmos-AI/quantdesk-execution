@@ -512,8 +512,15 @@ class StandingStops:
                 t.latched.setdefault(UNPROTECTED, False)  # saved with the note: neither is ever there alone
                 gw.oms.note(t, LATE)  # on the trade's file: a restart goes on closing it
                 late = True
-        elif late and fresh and _found_since(t) and found_in_time(gw.oms, t, gw.lim.first_stop_s):
+        elif (
+            late
+            and fresh
+            and t.trade_id not in gw.oms.unread  # while it is, a sell may be out unseen
+            and _found_since(t)
+            and found_in_time(gw.oms, t, gw.lim.first_stop_s)
+        ):
             self._stop_in_time.add(t.trade_id)
+            t.give_up_at = ""  # the closer's minute ends with the mark: a trade given up later is closed at once
             gw.oms.note(t, FOUND)  # nothing more is sold for it; the latch and the disarm stand
             late = False
         if late:
