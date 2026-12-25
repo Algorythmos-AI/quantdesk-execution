@@ -1,0 +1,91 @@
+"""Joined: guards of one part that another part's rule now stands beside, each in the scene where it still decides."""
+
+from __future__ import annotations
+
+import datetime as dt
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from doubles.rig import OCC, Rig
+from quantdesk_execution.broker.base import TransportError
+from quantdesk_execution.oms.manager import OMS
+from quantdesk_execution.oms.trades import Trade
+from unit.test_database_lost import Sim
+from unit.test_quiet_pages_flatten import CODE, after, armed, stock
+from unit.test_quiet_pages_flatten import polls as quiet_polls
+from unit.test_t1_t2_exit_and_restart import _lost_sell, polls
+
+
+def test_joined_one_failed_look_in_the_history_is_not_paged_when_the_order_list_was_read(tmp_path: Path) -> None:
+    """A start reads the order list from midnight first (`OMS.find_lost`): that is not the look for one order."""
+    r, t = _lost_sell(tmp_path)
+    real, failed = r.b.orders_since, list[dt.datetime]()
+
+    def once(since: dt.datetime, **kw: Any) -> Any:
+        if since.time() != dt.time() and not failed:
+            failed.append(since)
+            raise TransportError("history")
+        return real(since, **kw)
+
+    r.b.orders_since = once  # type: ignore[method-assign,assignment]
+    polls(r, 60, until=lambda: bool(failed))
+    assert failed and r.outbox.legs[t.exit_cids[-1]].unresolved
+    assert polls(r, 60, until=lambda: len(r.b.resting_stops(OCC)) == 1) <= 20
+    assert not [x for x in r.pages if x.startswith("NO_STOP")]
+
+
+def _no_number(mp: pytest.MonkeyPatch, times: int) -> None:
+    """The page about one trade fails before it goes out, `times` times: with a full disk alone it no longer does."""
+    real, left = OMS._tpage, [times]
+
+    def fails(self: OMS, t: Trade, code: str) -> None:
+        if left[0] > 0:
+            left[0] -= 1
+            raise OSError(28, "No space left on device")
+        real(self, t, code)
+
+    mp.setattr(OMS, "_tpage", fails)
+
+
+def test_joined_a_page_of_the_lost_store_goes_out_bare_when_the_trades_own_page_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    s = Sim(tmp_path)
+    _no_number(monkeypatch, 1)
+    s.r.gw.database_lost._say(s.t, "DATABASE_LOST_NO_STOP")
+    assert s.r.pages.count("DATABASE_LOST_NO_STOP") == 1
+
+
+def _not_flat(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, times: int) -> tuple[Rig, Trade]:
+    """A close of the gateway's own that has not worked for five minutes, and the page about it fails `times` times."""
+    r: Rig = armed(tmp_path)
+    t = stock(r)
+    r.quotes.q.clear()
+    r.kill(3)
+    quiet_polls(r, after(r, 290))
+    vars(r.oms).update(_flatten=lambda *_a, **_k: False)
+    _no_number(monkeypatch, times)
+    r.clock.sleep(20)
+    r.beat()
+    r.gw.poll()
+    return r, t
+
+
+def test_joined_the_page_of_a_close_that_does_not_work_goes_out_at_the_poll_that_finds_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    r, t = _not_flat(tmp_path, monkeypatch, 1)
+    assert r.pages.count(f"{CODE}_T{t.page_no}") == 1
+
+
+def test_joined_the_page_of_a_close_that_does_not_work_is_sent_again_when_it_failed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    r, t = _not_flat(tmp_path, monkeypatch, 2)
+    assert not [p for p in r.pages if p.startswith(CODE)]
+    r.clock.sleep(2)
+    r.beat()
+    r.gw.poll()
+    assert r.pages.count(f"{CODE}_T{t.page_no}") == 1

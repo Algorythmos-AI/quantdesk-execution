@@ -12086,6 +12086,7 @@ BREAKS += [
             "                    if not leg.terminal and leg.state is not S.ABSENT and not self._stays(t, leg):\n",
             "                    if False:\n",
         ),
+        ("            if left and (cid :=", "            if False and (cid :="),
     ),
     b(
         "T2",
@@ -12233,7 +12234,7 @@ BREAKS += [
     ),
     b(
         "T2",
-        f"{TX}::test_t2_lookups_that_answer_a_few_times_and_fail_again_cost_no_stop[True-4]",
+        f"{TX}::test_t2_lookups_that_answer_a_few_times_and_fail_again_cost_no_stop[False-4]",
         "oms/manager.py",
         "a short stop is raised by its cancel once a lookup was answered",
         ("        if self._part_stops(t, cur, target, positions, open_orders):\n            return\n", ""),
@@ -12275,7 +12276,7 @@ BREAKS += [
     ),
     b(
         "T2",
-        f"{TX}::test_guard_t2_a_stop_that_filled_before_the_second_one_rested_is_not_guessed_at",
+        f"{TX}::test_t2_a_second_stop_lost_after_an_earlier_page_is_paged_again",
         "oms/manager.py",
         "a second stop sent and gone is waited for in silence",
         ("        if out and not due:\n", "        if out:\n"),
@@ -12429,7 +12430,7 @@ BREAKS += [
     ),
     b(
         "V3-1",
-        f"{TX}::test_v3_1_one_failed_look_in_the_history_is_asked_again_and_not_paged",
+        "unit/test_joined_guards.py::test_joined_one_failed_look_in_the_history_is_not_paged_when_the_order_list_was_read",
         "oms/manager.py",
         "one failed look in the history is paged",
         ("self.s.resolver.unread(x) >= 2", "self.s.resolver.unread(x) >= 1"),
@@ -13849,7 +13850,7 @@ BREAKS += [
     ),
     b(
         "DB-3",
-        f"{LD}::test_db3_a_page_goes_out_without_its_trades_number_when_that_cannot_be_saved",
+        "unit/test_joined_guards.py::test_joined_a_page_of_the_lost_store_goes_out_bare_when_the_trades_own_page_fails",
         "risk/database_lost.py",
         "a page that cannot be numbered is not sent",
         ("            self.gw.page(self._numbered(code))\n        with", "            pass\n        with"),
@@ -14625,17 +14626,17 @@ BREAKS += [
     ),
     b(
         "QP",
-        f"{QPF}::test_qp_a_start_that_cannot_be_saved_counts_from_the_restart_and_the_page_still_goes_out",
+        "unit/test_joined_guards.py::test_joined_the_page_of_a_close_that_does_not_work_is_sent_again_when_it_failed",
         "risk/own_flatten.py",
-        "a page that cannot be noted is not sent",
+        "a page is noted before it is sent: one that failed is never sent",
         (
             "        try:\n            oms._tpage(t, FLATTEN_NOT_FLAT)",
-            "        oms.save(t)\n        try:\n            oms._tpage(t, FLATTEN_NOT_FLAT)",
+            "        oms.note(t, FLATTEN_NOT_FLAT)\n        try:\n            oms._tpage(t, FLATTEN_NOT_FLAT)",
         ),
     ),
     b(
         "QP",
-        f"{QPF}::test_qp_a_trade_number_that_cannot_be_saved_does_not_hold_the_page_back",
+        "unit/test_joined_guards.py::test_joined_the_page_of_a_close_that_does_not_work_goes_out_at_the_poll_that_finds_it",
         "risk/own_flatten.py",
         "the page waits for the disk",
         (
