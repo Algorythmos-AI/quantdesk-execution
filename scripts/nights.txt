@@ -1,0 +1,10 @@
+724862b|ONE=1 CLEAN=1 tests/probe_db4_nights.py 0 300 calm out.txt|out.txt
+724862b|ONE=1 tests/probe_db4_nights.py 0 300 calm out.txt|out.txt
+724862b|tests/probe_db4_nights.py 0 300 calm out.txt|out.txt
+724862b|tests/probe_db4_nights.py 0 300 tight out.txt|out.txt
+724862b|tests/probe_db4_nights.py 0 300 slow out.txt|out.txt
+f7fafb6|ONE=1 CLEAN=1 tests/probe_db4_nights.py 0 300 calm out.txt|out.txt
+f7fafb6|ONE=1 tests/probe_db4_nights.py 0 300 calm out.txt|out.txt
+f7fafb6|tests/probe_db4_nights.py 0 300 calm out.txt|out.txt
+f7fafb6|tests/probe_db4_nights.py 0 300 tight out.txt|out.txt
+f7fafb6|tests/probe_db4_nights.py 0 300 slow out.txt|out.txt

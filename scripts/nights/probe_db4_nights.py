@@ -1,0 +1,119 @@
+"""Random ordinary nights (the store always answers) behind the real call budget: prints one hash a seed of every
+broker call that writes (place, cancel), with its time, and of every call; run on base and tip and compare.
+probe_db4_nights.py <from> <to> <mode: calm|tight|slow> <out>"""
+import os, sys, tempfile, datetime as dt, random, json, hashlib
+from decimal import Decimal
+from pathlib import Path
+from doubles.rig import Rig
+from quantdesk_execution.broker.alpaca import place_pool
+from quantdesk_execution.broker.base import RateLimited, TransportError, BrokerRejected
+from quantdesk_execution.broker.budget import BudgetExhausted, RateBudget
+from quantdesk_execution.types import AssetClass
+import quantdesk_execution
+print(quantdesk_execution.__file__, file=sys.stderr)
+NAMES=("ABC","DEF","GHI","JKL"); OCCS=tuple(f"{n}261204C000{i}000" for i,n in enumerate(NAMES,20)); SH="XYZ"
+CALLS=("account","open_orders","positions","position","clock","get","get_by_client_id","orders_since","place","cancel")
+def night(seed, mode):
+    g=random.Random(f"{seed}{mode}"); r=Rig(Path(tempfile.mkdtemp())); t0=r.clock(); log=[]; ages=[0.0]
+    r.arm(per_trade_max_loss_usd=1000,per_day_max_loss_usd=9000,per_week_max_loss_usd=9000)
+    age=lambda: round((r.clock()-t0).total_seconds(),3)
+    call=[0.0]; bud=RateBudget(monotonic=lambda: r.clock().timestamp()); on=[False]
+    last=[r.clock()]; ra=r.lease_store.acquire
+    def acq(*a,**k):
+        if r.lease_store.down: r.clock.t+=dt.timedelta(seconds=acq.fs)
+        else: last[0]=r.clock()
+        return ra(*a,**k)
+    acq.fs=0
+    r.lease_store.acquire=acq
+    fills=g.choice([0.0,0.3,0.9]); refuse=g.choice([0.0,0.0,0.15]); refuse=0 if os.environ.get('CLEAN') else refuse
+    def meter(name):
+        real=getattr(r.b,name)
+        def f(*a,**k):
+            what,sym=name,""
+            if name=="place": pool,what,sym=place_pool(a[0]),f"place {a[0].type} {a[0].side} {a[0].qty} {a[0].limit_price} {a[0].stop_price}",a[0].symbol
+            elif name in("cancel","get"):
+                rec=r.b.orders.get(a[0]); sym=rec.symbol if rec is not None else ""; what=f"{name} {rec.type if rec is not None else ''}"
+                pool=("priority" if k.get("priority") else "lookup") if name=="get" else ("cancel" if k.get("protective",True) else "entry_cancel")
+            elif name=="get_by_client_id": pool="priority" if k.get("priority") else "lookup"
+            else: pool="protect" if name=="position" else "routine"
+            if on[0]:
+                ages[0]=max(ages[0],(r.clock()-last[0]).total_seconds())
+                try: bud.take(pool)
+                except BudgetExhausted as e:
+                    log.append((age(),"REFUSED "+what,sym))
+                    if name in("place","cancel"): raise RateLimited("local budget") from e
+                    raise TransportError("RATE_BUDGET") from e
+            r.clock.t+=dt.timedelta(seconds=call[0]*(1 if g.random()<.9 else 2) if on[0] else 0); log.append((age(),what,sym))
+            if on[0] and name=="place" and refuse and g.random()<refuse: raise BrokerRejected(422,"refused")
+            out=real(*a,**k)
+            if on[0] and name=="place" and a[0].type=="limit" and a[0].side=="sell" and g.random()<fills:
+                try: r.b.fill(a[0].client_order_id,str(a[0].limit_price))
+                except Exception as e: log.append((age(),"nofill",type(e).__name__))
+            return out
+        setattr(r.b,name,f)
+    r.b.position=lambda sym: next((p for p in type(r.b).positions(r.b) if p.symbol==sym),None)
+    for n in CALLS: meter(n)
+    r.b.budget=bud
+    met={"gu":0.0,"bare":0.0,"maxbare":0.0,"sellonly":0.0,"both":0}; prev=[None]; run={}
+    def look():
+        n=r.clock().timestamp(); d=0 if prev[0] is None else n-prev[0]; prev[0]=n
+        if not on[0]: return
+        for o in OCCS:
+            h=r.b.held_qty(o); w=r.b.working(o); st=sum(x.qty-x.filled for x in w if x.type=="stop"); se=sum(x.qty-x.filled for x in w if x.type!="stop" and getattr(x,"side","sell")=="sell")
+            if h>0 and st==0 and se==0:
+                if not run.get(o): log.append((age(),'BARE','from here',o))
+                if any(t.symbol==o and t.protect_given_up for t in r.gw.oms.active()): met["gu"]+=d
+                met["bare"]+=d; run[o]=run.get(o,0)+d; met["maxbare"]=max(met["maxbare"],run[o])
+            else:
+                if run.get(o): log.append((age(),'COVERED','after',round(run[o],1)))
+                run[o]=0
+            if h>0 and st==0 and se>0: met["sellonly"]+=d
+            if st+se>h: met["both"]+=1
+    r.clock.on_sleep.append(look); night.met=met; night.look=look
+    for o in (*OCCS,): r.quotes.set(o,"1.95","2.05")
+    r.quotes.set(SH,"19.99","20.01"); trades=[]
+    n=g.choice([1,2,3,4]); one=os.environ.get('ONE'); n=1 if one else n
+    for i in range(n):
+        d=r.intent(engine="options_clone",symbol=NAMES[i],occ=OCCS[i],option=True,qty=1 if one else g.choice([1,2,3]),limit=2.0,stop=1.5,max_loss=1000)
+        if r.submit(d).status!="accepted": continue
+        t=r.trade(d); r.b.fill(t.entry_cid,"2.00"); r.gw.poll(); trades.append((i,t))
+    if g.random()<.4 and not one:
+        (r.data/"deliveries.json").write_text(json.dumps({"dlv-20261203-0001":{"symbol":SH,"qty":100,"date":"2026-12-03"}}))
+        r.b.pos[SH]=[100,Decimal(20),AssetClass.STOCK]; r.gw.poll(); r.gw.poll()
+        if g.random()<.7: r.close_requests=[{"seq":41,"hash":"h","engine":"execution","symbol_ref":"dlv-20261203-0001","qty":g.choice([40,100]),"ts":"x"}]
+    on[0]=True; call[0]={"calm":g.choice([.05,.2,.5]),"tight":g.choice([.05,.2]),"slow":g.choice([1.5,3.0,5.0]),"out":g.choice([.05,.2,.2,1.0,2.0])}[mode]
+    down=g.uniform(3,40) if mode=="out" else 1e9; back=down+g.choice([g.uniform(5,130),g.uniform(44,75),1e9]); fs=g.choice([0,2.0])
+    log.clear(); start=r.clock(); killed=False
+    while (r.clock()-start).total_seconds()<g.choice([200]):
+        r.beat(); [r.quotes.set(o,"1.95","2.05") for o in OCCS]; r.quotes.set(SH,"19.99","20.01")
+        el=(r.clock()-start).total_seconds(); acq.fs=fs; r.lease_store.down=down<=el<back
+        x=g.random()
+        if x<float(os.environ.get('RATE','.12')) and trades:
+            i,t=g.choice(trades)
+            if t.held:
+                d=r.intent(g.choice(["exit","flatten","exit"]),engine="options_clone",symbol=NAMES[i],occ=OCCS[i],option=True,qty=g.randint(1,t.held),limit=1.9,stop=None,reason="TARGET")
+                a=r.submit(d); log.append((age(),"ans",a.status,tuple(a.codes),json.dumps(a.detail,default=str,sort_keys=True)))
+        elif x<.16 and trades:
+            i,t=g.choice(trades)
+            if t.held:
+                d=r.intent("protect",engine="options_clone",symbol=NAMES[i],occ=OCCS[i],option=True,qty=t.held,limit=None,stop=1.6); a=r.submit(d); log.append((age(),"ans",a.status,tuple(a.codes)))
+        elif x<.18 and not one: d=r.intent("entry",engine="options_clone",symbol="JKL",occ=OCCS[3],option=True,qty=1,limit=2.0,stop=1.5,max_loss=900); a=r.submit(d); log.append((age(),"ans",a.status,tuple(a.codes)))
+        elif x<.19 and not killed: r.kill(3,"options_clone"); killed=True
+        elif x<.21 and trades and not os.environ.get('CLEAN'):
+            i,t=g.choice(trades); [r.b._cancel_now(w) for w in r.b.working(OCCS[i]) if w.type=="stop"]
+        if mode in("tight","out") and g.random()<.12:
+            now=bud._t(); leave=g.randint(0,16)
+            for w in (bud._w["routine"],bud._w["protect"]):
+                keep=min(leave,max(w.limit-w.held,0)); w.calls,leave=[now-g.choice([0,30,50])]*max(w.limit-w.held-keep,0),leave-keep
+        r.gw.poll(); r.clock.t+=dt.timedelta(seconds=2); look()
+    for _,t in trades: log.append(("notes",t.state,t.held,tuple(tuple(z) for z in t.notes)))
+    log.append(("pages",tuple(r.pages)))
+    w=[(x[1],x[2]) for x in log if isinstance(x[0],float) and str(x[1]).startswith(("place","cancel"))]
+    return w,log,ages[0]
+a,b,mode,out=int(sys.argv[1]),int(sys.argv[2]),sys.argv[3],sys.argv[4]
+h=lambda x: hashlib.sha1(repr(x).encode()).hexdigest()[:10]
+with open(out,"w") as f:
+    for s in range(a,b):
+        try: w,log,m=night(s,mode); f.write(f"{s} orders {h(w)} n {len(w)} all {h(log)} n {len(log)} refused {sum(1 for x in log if str(x[1]).startswith('REFUSED'))} maxage {m:.1f} bare {night.met['bare']:.1f} maxbare {night.met['maxbare']:.1f} sellonly {night.met['sellonly']:.1f} over {night.met['both']} givenup {night.met['gu']:.1f}\n"); f.flush()
+        except Exception as e: f.write(f"{s} ERR {type(e).__name__} {str(e)[:100]}\n"); f.flush(); 
+        if len(sys.argv)>5: Path(out+f".{s}").write_text("\n".join(map(repr,log)))
