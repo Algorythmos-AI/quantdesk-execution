@@ -208,6 +208,19 @@ def test_db2_a_good_renewal_before_the_stops_cancel_closes_nothing(tmp_path: Pat
     assert s.log == [] and s.stop_rests() and not s.latched and s.r.gw.armed()
 
 
+def test_db2_a_good_renewal_after_the_start_with_the_stop_not_touched_yet_closes_nothing(tmp_path: Path) -> None:
+    s = Sim(tmp_path)
+    s.lose()
+    s.r.quotes.q.pop(OCC)  # no price, so no close yet (DB-4)
+    s.run(52)
+    assert s.latched and s.log == []
+    s.store.down = False
+    s.poll()
+    s.r.quotes.set(OCC, "1.95", "2.05")
+    s.run_for(20)
+    assert s.log == [] and s.stop_rests()
+
+
 def test_db2_two_failed_renewals_are_not_enough_however_long_ago_the_last_good_one(tmp_path: Path) -> None:
     s = Sim(tmp_path)
     s.lose()
@@ -226,7 +239,7 @@ def test_db2_a_renewal_that_another_holder_took_starts_no_close(tmp_path: Path) 
     s.store.down = False
     s.store.rows["live-main"] = ["execution.other", 9, s.r.clock() + dt.timedelta(hours=1)]
     s.run_for(150)
-    assert s.log == [] and s.stop_rests()
+    assert s.log == [] and s.stop_rests() and not s.latched
 
 
 @pytest.mark.parametrize("back", [44.0, 46.0])
@@ -284,8 +297,10 @@ def test_db3_a_broker_that_turns_slow_during_the_close_ends_with_the_stop_or_wit
     assert all(a <= WINDOW_S + slow_s for a, _, _ in s.log)  # started inside the window; it lands when it lands
     assert not (s.working("stop") and s.working("limit"))
     assert s.stop_rests() or s.paged("DATABASE_LOST_NO_STOP") == 1
-    if slow_s <= 5:
+    if slow_s <= 5 or slow_from <= 64:  # the cut-off comes earlier for a slower broker, also with the sell out
         assert s.stop_rests()
+    if slow_from <= 56:
+        assert max(s.sent("place", "stop"), default=0.0) <= 100.5
 
 
 def test_db3_a_sell_that_fills_while_it_is_taken_back_closes_the_trade_and_no_stop_is_sent(tmp_path: Path) -> None:
@@ -334,14 +349,19 @@ def test_db3_a_sell_whose_cancel_is_never_confirmed_has_no_stop_beside_it_and_is
     assert max(a for a, _, _ in s.log) < WINDOW_S
 
 
-def test_db3_a_stop_whose_cancel_lands_late_is_put_back_and_nothing_is_sold(tmp_path: Path) -> None:
+@pytest.mark.parametrize("land_s", [1.6, 8.0])  # in the same poll, and after it
+def test_db3_a_stop_whose_cancel_lands_late_is_put_back_and_nothing_is_sold(tmp_path: Path, land_s: float) -> None:
     s = Sim(tmp_path)
     s.lose()
-    s.land_s = 12.0  # longer than one poll waits for it
-    s.at = [(62.0, lambda: setattr(s, "land_s", 0.3))]
+    s.r.quotes.q.pop(OCC)
+    s.land_s = land_s  # asked before the cut-off, landed after it
+    s.at = [(64.0, lambda: s.r.quotes.set(OCC, "1.95", "2.05"))]
     s.run(WINDOW_S + 20)
-    assert s.latched and s.stop_rests()
-    assert max(s.sent("place", "limit"), default=0.0) < 70
+    assert 64 <= s.sent("cancel", "stop")[0] < 70 and s.sent("place", "limit") == []
+    assert s.latched and s.stop_rests() and s.sent("place", "stop")[-1] <= WINDOW_S - 20
+    assert s.sent("place", "stop")[-1] - s.sent("cancel", "stop")[0] < land_s + 6  # as soon as the cancel is seen
+    assert [n[1] for n in s.t.notes].count("EXIT_DEFERRED_DATABASE_LOST") == (land_s < 2)  # why nothing was sold
+    assert not any("FLATTEN_FAILED" in x for x in s.r.pages)
 
 
 @pytest.mark.parametrize("what", ["kill 3", "the engine's exit", "the engine's flatten"])
@@ -470,9 +490,13 @@ def test_db3_kill_3_set_between_the_cut_off_and_the_windows_end_sells_once_the_d
 
 
 def test_db3_two_trades_leave_room_to_put_back_both(tmp_path: Path) -> None:
-    s = Sim(tmp_path, call_s=1.0)
+    s = Sim(tmp_path, call_s=2.0)
+    s.lose()
+    assert s.r.gw.database_lost.cut_off_s() == pytest.approx(70)  # five calls of 2 s for one: the latest time holds
+    s.store.down = False
     s.r.entered(symbol="ABC")
     s.lose()
+    assert s.r.gw.database_lost.cut_off_s() == pytest.approx(65)  # and five more for the other
     s.run(WINDOW_S + 20)
     assert s.latched and s.stop_rests() and s.sent("place", "limit")
     assert len(s.r.b.resting_stops("ABC")) == 1 and not [x for x in s.r.b.working("ABC") if x.type == "limit"]
@@ -506,10 +530,11 @@ def test_db3_a_second_gateway_gets_the_lease_only_after_our_last_send_and_we_sen
 def test_db3_a_partial_exit_is_not_started_once_the_whole_trade_is_being_closed(tmp_path: Path) -> None:
     s = Sim(tmp_path, lots=2)
     s.lose()
+    s.r.quotes.q.pop(OCC)  # so that the close itself waits (DB-4); the part has a price of its own
     part = s.r.intent("exit", engine="options_clone", option=True, qty=1, limit=1.9, stop=None, reason="TARGET")
-    s.at = [(62.0, lambda: s.r.submit(part))]
+    s.at = [(52.0, lambda: s.r.submit(part))]
     s.run(WINDOW_S + 20)
-    assert s.sent("place", "limit 1") == [] and s.stop_rests(2)
+    assert s.log == [] and s.stop_rests(2)
 
 
 # ---- DB-4: no price, no cancel ---------------------------------------------------------------------------------
@@ -739,7 +764,7 @@ def test_db3_a_broker_that_cannot_be_reached_after_the_sell_went_out_is_paged(tm
 
 def test_db3_a_healthy_database_changes_nothing_for_a_slow_broker(tmp_path: Path) -> None:
     """The cut-off is for an outage: with the lease renewed, kill 3 sells however slow the broker is."""
-    s = Sim(tmp_path, call_s=8.0)
+    s = Sim(tmp_path, call_s=10.0)
     s.sells_fill = True
     s.r.kill(3, "options_clone")
     for _ in range(4):

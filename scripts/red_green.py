@@ -41,6 +41,7 @@ CR = "unit/test_core_roles.py"
 JT = "unit/test_job_timeouts.py"
 LU = "unit/test_latch_unreadable.py"
 DL = "unit/test_db_lease_limit.py"
+LD = "unit/test_database_lost.py"
 BREAKS: list[Break] = [
     b(
         "C1",
@@ -12554,6 +12555,200 @@ BREAKS += [
         "lease/lease.py",
         "a session whose link died keeps the lock for the server's default two hours",
         ("                c.execute(DEAD_LINK_SQL)\n", ""),
+    ),
+    # ---- DB-2 to DB-6: a lost lease store (risk/database_lost.py) ----------------------------------------------
+    b(
+        "DB-2",
+        f"{LD}::test_db2_a_trade_is_closed_from_45_s_after_the_last_good_renewal_began",
+        "risk/database_lost.py",
+        "an outage closes no trade",
+        (
+            "                    gw.oms.flatten_isolated(t, DATABASE_LOST, gw.positions, gw.open_orders)\n",
+            "                    pass\n",
+        ),
+    ),
+    b(
+        "DB-2",
+        f"{LD}::test_db2_the_database_back_a_second_either_side_of_the_start[44.0]",
+        "risk/database_lost.py",
+        "a trade is closed a second before 45 s",
+        ("age >= START_S and", "age >= START_S - 2 and"),
+    ),
+    b(
+        "DB-2",
+        f"{LD}::test_db2_two_failed_renewals_are_not_enough_however_long_ago_the_last_good_one",
+        "risk/database_lost.py",
+        "two failed renewals are enough",
+        (" and self._failed >= FAILED_RENEWALS", ""),
+    ),
+    b(
+        "DB-2",
+        f"{LD}::test_db2_a_renewal_that_another_holder_took_starts_no_close",
+        "lease/lease.py",
+        "a refusal counts as a store that cannot be reached",
+        (
+            "self._good_at, self._lost = started if h is not None else None, False",
+            "self._good_at, self._lost = started if h is not None else self._good_at, h is None",
+        ),
+    ),
+    b(
+        "DB-2",
+        f"{LD}::test_db2_a_database_up_and_down_every_few_seconds_closes_nothing_and_latches_nothing",
+        "lease/lease.py",
+        "a good renewal does not end the outage",
+        (
+            "self._good_at, self._lost = started if h is not None else None, False",
+            "self._good_at = self._good_at or started",
+        ),
+    ),
+    b(
+        "DB-2",
+        f"{LD}::test_db2_a_good_renewal_after_the_start_with_the_stop_not_touched_yet_closes_nothing",
+        "risk/database_lost.py",
+        "an outage that is over still closes the trade",
+        ("            self._failed, self._started = 0, False\n", "            self._failed = 0\n"),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_kill_3_and_the_engines_exit_in_the_same_seconds_obey_the_cut_off",
+        "risk/database_lost.py",
+        "the last guard and the cut-off are gone: an exit goes at any time of the outage",
+        ("        return age is not None and age + ahead", "        return False and age + ahead"),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_an_unsold_trade_is_back_under_its_stop_with_20_s_to_spare",
+        "oms/manager.py",
+        "a working sell is not taken back at the cut-off",
+        ("            late = self.s.outage.late()\n", "            late = False\n"),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_a_broker_that_turns_slow_during_the_close_ends_with_the_stop_or_with_a_page",
+        "risk/database_lost.py",
+        "the cut-off is 70 s however slow the broker is",
+        ("        return min(CUT_OFF_S, room)", "        return CUT_OFF_S"),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_two_trades_leave_room_to_put_back_both",
+        "risk/database_lost.py",
+        "the time to put back is counted for one trade only",
+        ("        held = max(1, sum(1 for t in self.gw.oms.active() if t.held > 0))\n", "        held = 0\n"),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_a_stop_whose_cancel_lands_late_is_put_back_and_nothing_is_sold[1.6]",
+        "oms/manager.py",
+        "a sell goes out although the stop's cancel took it past the cut-off",
+        ("        if self.s.outage.late() or (qty < t.held and self.s.outage.closing()):", "        if False:"),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_a_sell_whose_cancel_is_never_confirmed_has_no_stop_beside_it_and_is_paged",
+        "risk/database_lost.py",
+        "a trade left without a stop is not paged",
+        ("                self._say(t, NO_STOP)\n        for t", "                pass\n        for t"),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_a_partial_exit_is_not_started_once_the_whole_trade_is_being_closed",
+        "oms/manager.py",
+        "a part is sold while the whole trade is being closed",
+        ("self._too_late(t) or (qty < t.held and self.s.outage.closing())", "self._too_late(t)"),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_a_healthy_database_changes_nothing_for_a_slow_broker",
+        "risk/database_lost.py",
+        "a slow broker alone holds the exits back",
+        ("        return age is not None and age + ahead", "        return (age or 0.0) + ahead"),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_an_exit_held_by_the_cut_off_is_carried_out_once_when_the_database_is_back[False-False-exit]",
+        "risk/database_lost.py",
+        "an exit held by the cut-off is forgotten",
+        ("for step in (self._poll, self._carry_out)", "for step in (self._poll,)"),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_an_exit_held_by_the_cut_off_is_carried_out_once_when_the_database_is_back[True-True-flatten]",
+        "gateway.py",
+        "the answer to an exit held by the cut-off does not say why",
+        (", **self.database_lost.held(t, iid)}", "}"),
+    ),
+    b(
+        "DB-4",
+        f"{LD}::test_db4_without_a_fresh_quote_the_stop_is_left_alone",
+        "oms/manager.py",
+        "the stop is cancelled with no price for the sell in hand",
+        ("        if reason == DATABASE_LOST and not self.s.outage.fresh(q, t.option):", "        if False:"),
+    ),
+    b(
+        "DB-4",
+        f"{LD}::test_db4_an_old_unknown_halt_never_sells_on_the_brokers_mark_without_a_quote",
+        "risk/database_lost.py",
+        "any quote prices the sell",
+        (
+            "        if q is None or q.halt_state",
+            "        if q is None:\n            return True\n        if q.halt_state",
+        ),
+    ),
+    b(
+        "DB-5",
+        f"{LD}::test_db5_an_outage_of_45_s_latches_until_the_owner_clears_it_and_no_entry_is_taken",
+        "risk/database_lost.py",
+        "the outage is not latched",
+        (
+            "                gw.latches.trip(KIND, gw.ny_date().isoformat(), DATABASE_LOST, gw.now())\n",
+            "                pass\n",
+        ),
+    ),
+    b(
+        "DB-5",
+        f"{LD}::test_db5_with_no_trade_open_an_armed_gateway_latches_too_and_a_shorter_outage_does_not",
+        "risk/database_lost.py",
+        "with no trade open nothing is latched",
+        ("(gw.arming is not None or trades)", "trades"),
+    ),
+    b(
+        "DB-5",
+        f"{LD}::test_db5_neither_armed_nor_holding_nothing_is_latched",
+        "risk/database_lost.py",
+        "a gateway that is off is latched by an outage",
+        (" and (gw.arming is not None or trades)", ""),
+    ),
+    b(
+        "DB-5",
+        f"{LD}::test_db5_a_latch_removed_during_the_outage_is_back_at_the_next_poll",
+        "risk/database_lost.py",
+        "the latch is written once an outage",
+        (
+            "        if self._started or self.owed:\n            self._trip()",
+            '        if self.owed or not self._said:\n            self._said.add(("", ""))\n            self._trip()',
+        ),
+    ),
+    b(
+        "DB-5",
+        f"{LD}::test_db5_a_full_disk_at_the_same_time_leaves_a_stop_and_no_arming",
+        "gateway.py",
+        "an arming is taken while the latch is owed to a full disk",
+        ("        if self.database_lost.owed:", "        if False:"),
+    ),
+    b(
+        "DB-6",
+        f"{LD}::test_db6_the_close_carries_its_own_reason_and_no_other_page_speaks_for_it",
+        "risk/database_lost.py",
+        "the close goes under another reason",
+        ("flatten_isolated(t, DATABASE_LOST,", 'flatten_isolated(t, "SESSION_FLATTEN",'),
+    ),
+    b(
+        "DB-6",
+        f"{LD}::test_db6_an_unsold_trade_is_paged_once_and_never_as_a_failed_flatten",
+        "risk/database_lost.py",
+        "the stop that was kept is not paged",
+        ("            self._say(t, STOP_KEPT)\n", "            pass\n"),
     ),
 ]
 
