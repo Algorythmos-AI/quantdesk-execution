@@ -1660,3 +1660,6 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | DB-3 | `test_db3_of_two_sells_the_last_one_ends_the_way_back` | the first of two sells to end closes the way back of the other (`risk/database_lost.py`) | yes | yes |
 | DB-3 | `test_db3_an_engines_sell_from_before_the_outage_is_undone_the_same_way` | only this rule's own sells keep their calls (`risk/database_lost.py`) | yes | yes |
 | DB-3 | `test_db3_with_no_outage_no_exit_ever_opens_a_way_back` | every exit of an ordinary day opens a way back (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_with_every_window_used_up_from_one_call_on_the_trade_ends_flat_or_under_its_stop[sell-rests-store back]` | no call left from the sell on, the store back: the sell is never taken back (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_with_every_window_used_up_from_one_call_on_the_trade_ends_flat_or_under_its_stop[sell-rests-store away]` | no call left from the sell on: nothing is held to take the sell back (`oms/manager.py`) | yes | yes |
+| DB-3 | `test_db3_with_every_window_used_up_from_one_call_on_the_trade_ends_flat_or_under_its_stop[cancel-fills-store away]` | no call left from the stop's cancel on: its confirmation is not held (`oms/manager.py`) | yes | yes |
