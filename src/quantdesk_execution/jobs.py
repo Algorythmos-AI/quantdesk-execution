@@ -280,13 +280,13 @@ def _eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path, day: dt.date, ou
     not_flat = bool(held) or bool(gw.oms.active())  # what is known decides, also when the positions were not read
     if not_flat:  # the block first: nothing read or written after this can take it away
         out["code"] = eod.NOT_FLAT
-        eod.write_not_flat_block(data_dir, day)
+        _write_block(out, lambda: eod.write_not_flat_block(data_dir, day))
     out["orphans"] = _orphans(gw, broker)
     unreadable, errors = _eod_records(gw, broker, data_dir, day, out)
     res: eod.EodResult | None = out["res"]
     if res is not None and not res.ok:
         out["code"] = "RECONCILE_MISMATCH"
-        eod.write_block(data_dir, res)
+        _write_block(out, lambda: eod.write_block(data_dir, res))
         gw.page("RECONCILE_MISMATCH")
         exit_code = REFUSED
     elif not_flat:
@@ -304,12 +304,24 @@ def _eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path, day: dt.date, ou
     else:
         out["code"] = "OK"
         exit_code = OK
+    if out.get("block_unwritten"):  # nothing refuses the next arming but the owner, who must know it
+        gw.page("EOD_BLOCK_UNWRITTEN")
     if unreadable:
         gw.page("EOD_RECONCILE_BROKER_UNREADABLE")
     if errors:  # the outcome above stands; a part of the day's record is missing, and the owner is told that too
         _log_eod_errors(errors)
         gw.page("EOD_RECONCILE_FAILED")
     return exit_code
+
+
+def _write_block(out: dict[str, Any], write: Callable[[], None]) -> None:
+    """A block that cannot be written never takes the page with it: it is noted for the page and the result file."""
+    try:
+        write()
+        out["block_unwritten"] = False
+    except Exception as e:  # noqa: BLE001 — told by EOD_BLOCK_UNWRITTEN, never raised over the outcome
+        _log_eod_errors([e])
+        out["block_unwritten"] = True
 
 
 def _eod_records(
@@ -376,7 +388,15 @@ def _positions(broker: Broker) -> list[Position] | None:
 def _eod_result(gw: Gateway, data_dir: Path, day: dt.date, out: dict[str, Any]) -> bool:
     """Write `eod/<date>.json`; on failure page EOD_RESULT_UNWRITTEN (a notice) and return False. Never raises."""
     try:
-        eod.write_result(data_dir, day, gw.now(), out["code"], res=out["res"], orphan_count=out.get("orphans"))
+        eod.write_result(
+            data_dir,
+            day,
+            gw.now(),
+            out["code"],
+            res=out["res"],
+            orphan_count=out.get("orphans"),
+            block_unwritten=out.get("block_unwritten", False),
+        )
     except Exception:  # noqa: BLE001 — evidence: its loss is paged, never raised over the reconcile's own outcome
         with contextlib.suppress(Exception):
             gw.page("EOD_RESULT_UNWRITTEN")

@@ -12544,7 +12544,7 @@ BREAKS += [
 # EODF: a session that does not end flat is not OK at the end-of-day reconcile
 EF = "unit/test_eod_not_flat.py"
 NOT_FLAT_IS = "    not_flat = bool(held) or bool(gw.oms.active())"
-NOT_FLAT_WRITE = "        eod.write_not_flat_block(data_dir, day)\n"
+NOT_FLAT_WRITE = "        _write_block(out, lambda: eod.write_not_flat_block(data_dir, day))\n"
 EOD_HELD = "    held = _positions(broker)\n"
 EOD_ORPHANS = '    out["orphans"] = _orphans(gw, broker)\n'
 EOD_RECORDS = "    unreadable, errors = _eod_records(gw, broker, data_dir, day, out)\n"
@@ -12734,6 +12734,37 @@ BREAKS += [
         "positions_not_read_are_still_paged_when_a_later_part_fails[record_day-err1]",
         "a day that cannot be recorded is raised over positions not read (no page)",
         ("    elif held is None:", "    elif held is None and not errors:"),
+    ),
+    # a block that cannot be written
+    ef(
+        "the_page_goes_out_when_the_block_cannot_be_written_and_says_so[held]",
+        "a not-flat block that cannot be written is raised before the page",
+        (NOT_FLAT_WRITE, "        eod.write_not_flat_block(data_dir, day)\n"),
+    ),
+    ef(
+        "the_page_goes_out_when_the_block_cannot_be_written_and_says_so[active]",
+        "a block that could not be written is not said by a page",
+        ('        gw.page("EOD_BLOCK_UNWRITTEN")\n', "        pass\n"),
+    ),
+    ef(
+        "the_page_goes_out_when_the_block_cannot_be_written_and_says_so[held]",
+        "a block that could not be written is not said in the result file",
+        ('        doc["block_unwritten"] = True\n', "        pass\n"),
+        file="reconcile/eod.py",
+    ),
+    ef(
+        "a_mismatch_s_page_goes_out_too_when_its_block_cannot_be_written",
+        "a mismatch's block that cannot be written is raised before the page",
+        (
+            "        _write_block(out, lambda: eod.write_block(data_dir, res))\n",
+            "        eod.write_block(data_dir, res)\n",
+        ),
+    ),
+    ef(
+        "the_result_file_says_nothing_of_a_block_that_was_written_or_not_owed",
+        "every result file says that a block could not be written",
+        ("    if block_unwritten:\n", "    if True:\n"),
+        file="reconcile/eod.py",
     ),
 ]
 

@@ -122,20 +122,19 @@ def write_result(
     *,
     res: EodResult | None = None,
     orphan_count: int | None = None,
+    block_unwritten: bool = False,
 ) -> None:
     """`eod/<date>.json`, written by every run. `res` None: the fills could not be compared (compared and mismatches
-    null). `orphan_count` None: the open orders could not be read."""
-    durable_write(
-        data_dir / RESULT_DIR / f"{date.isoformat()}.json",
-        json.dumps(
-            {
-                "date": date.isoformat(),
-                "ran_at": to_utc_iso(ran_at),
-                "compared": None if res is None else res.compared,
-                "mismatches": None if res is None else len(res.mismatches),
-                "orphans": orphan_count,
-                "code": code,
-            },
-            sort_keys=True,
-        ),
-    )
+    null). `orphan_count` None: the open orders could not be read. `block_unwritten`: this run owed a block and could
+    not write it; the key is there only then."""
+    doc: dict[str, object] = {
+        "date": date.isoformat(),
+        "ran_at": to_utc_iso(ran_at),
+        "compared": None if res is None else res.compared,
+        "mismatches": None if res is None else len(res.mismatches),
+        "orphans": orphan_count,
+        "code": code,
+    }
+    if block_unwritten:
+        doc["block_unwritten"] = True
+    durable_write(data_dir / RESULT_DIR / f"{date.isoformat()}.json", json.dumps(doc, sort_keys=True))
