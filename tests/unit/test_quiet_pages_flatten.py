@@ -1,5 +1,6 @@
 """QP: FLATTEN_NOT_FLAT. A close of the gateway's own (kill 3, the session's end, the expiry flatten) that has gone on
-for five minutes with the trade still held gets one page a trade, whatever kept it from filling. It is a page only."""
+for five minutes with the trade still held gets one page, whatever kept it from filling: once for each such close, and
+once for each process that finds it so. It is a page only."""
 
 from __future__ import annotations
 
@@ -149,7 +150,7 @@ def test_qp_the_page_goes_out_at_300_seconds_and_not_before(tmp_path: Path) -> N
         assert r.pages.count(CODE) == want
 
 
-# ---- once a trade, and only while it is held ------------------------------------------------------------------------
+# ---- a page a trade, and only while it is held ------------------------------------------------------------------------
 def test_qp_each_trade_has_its_own_page(tmp_path: Path) -> None:
     r = armed(tmp_path)
     a, b = stock(r), stock(r, "XYZ")
@@ -259,7 +260,9 @@ def test_qp_a_broker_that_does_not_answer_does_not_stop_the_count(tmp_path: Path
     assert not r.gw._snapshot_usable() and t.held == 10 and r.pages.count(CODE) == 1
 
 
-def test_qp_the_start_and_the_page_are_kept_over_a_restart(tmp_path: Path) -> None:
+def test_qp_the_start_is_kept_over_a_restart_and_each_process_pages_it(tmp_path: Path) -> None:
+    """QB-2: a page can die in the memory of the process that raised it, so what the trade's file says of it proves
+    nothing. A restart with the trade still held and the start five minutes old pages it again, once."""
     r = armed(tmp_path)
     t = stock(r)
     r.quotes.q.clear()
@@ -270,9 +273,69 @@ def test_qp_the_start_and_the_page_are_kept_over_a_restart(tmp_path: Path) -> No
     polls(r, after(r, 110))
     t = r.oms.trades[t.trade_id]
     assert t.own_flatten_at == since and r.pages.count(CODE) == 1
+    for n in (2, 3):
+        r.restart()
+        r.beat()
+        r.gw.poll()  # its first poll: the start is old enough
+        assert r.pages.count(CODE) == n
+        polls(r, after(r, 400))
+        assert r.pages.count(CODE) == n and r.oms.trades[t.trade_id].own_flatten_at == since
+
+
+def test_qp_a_restart_after_the_close_worked_pages_nothing(tmp_path: Path) -> None:
+    r = armed(tmp_path)
+    t = stock(r)
+    r.quotes.q.clear()
+    r.kill(3)
+    polls(r, after(r, 320))
+    r.fill_sells_when_sleeping("ABC")
+    polls(r, after(r, 60), lambda: r.quotes.set("ABC", "19.99", "20.01"))
+    assert t.state == "closed" and r.pages.count(CODE) == 1
     r.restart()
     polls(r, after(r, 400))
     assert r.pages.count(CODE) == 1
+
+
+def test_qp_a_second_close_of_the_same_trade_that_does_not_work_is_paged_too(tmp_path: Path) -> None:
+    """QB-4: once for each start of a close, not once a trade. The end of the first is told, so that core takes the
+    second page at once and not only half an hour after the first."""
+    r = armed(tmp_path, dt.datetime(2026, 12, 1, 11, 0, tzinfo=ET))
+    t = stock(r)
+    ended: list[str] = []
+    r.gw.resolve = ended.append
+    r.quotes.q.clear()
+    r.kill(3)
+    polls(r, after(r, 330))
+    assert r.pages.count(CODE) == 1 and f"{CODE}_T{t.page_no}" not in ended
+    KillFiles(r.control, r.engines[0], engines=r.engines).lower(KillState(1), "root", "owner", "TEST", r.clock())
+    polls(r, after(r, 60))
+    assert ended.count(f"{CODE}_T{t.page_no}") == 1
+    r.clock.t = dt.datetime(2026, 12, 1, 15, 48, tzinfo=ET)
+    polls(r, dt.datetime(2026, 12, 1, 15, 54, 50, tzinfo=ET))
+    assert r.pages.count(CODE) == 1
+    polls(r, dt.datetime(2026, 12, 1, 15, 59, tzinfo=ET))
+    assert t.held == 10 and r.pages.count(CODE) == 2
+
+
+@pytest.mark.parametrize("engine", ["gap_hunter", "execution"])
+def test_qp_a_close_that_is_not_known_does_not_end_the_count(tmp_path: Path, engine: str) -> None:
+    """QB-4: with neither a calendar nor the broker's clock nobody knows that the session's end is over."""
+    r = armed(tmp_path, dt.datetime(2026, 12, 1, 15, 45, tzinfo=ET))
+    t = stock(r)
+    t.engine = engine
+    r.quotes.q.clear()
+    polls(r, dt.datetime(2026, 12, 1, 15, 53, tzinfo=ET))
+    since = t.own_flatten_at
+    assert since and CODE not in r.pages
+
+    def down(*_a: object, **_k: object) -> Any:
+        raise TransportError("no route")
+
+    r.market.cal, r.b.clock = None, down  # type: ignore[method-assign]
+    r.restart()
+    polls(r, dt.datetime(2026, 12, 1, 15, 56, tzinfo=ET))
+    t = r.oms.trades[t.trade_id]
+    assert r.gw._close_at() is None and t.own_flatten_at == since and r.pages.count(CODE) == 1
 
 
 def test_qp_the_start_is_on_disk_at_the_poll_that_began_it_whatever_the_close_writes(tmp_path: Path) -> None:
