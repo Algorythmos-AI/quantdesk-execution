@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 from quantdesk_core.clock import ET
-from quantdesk_core.ids import intent_id
+from quantdesk_core.ids import canonical_json, intent_id
 
 from quantdesk_execution.auto_arm import first_night
 
@@ -21,7 +21,7 @@ ENGINES = ("gap_hunter", "options_clone")
 
 def trade_file(folder: Path, engine: str, day: dt.date, salt: str = "a") -> Path:
     folder.mkdir(parents=True, exist_ok=True)
-    p = folder / f"{intent_id(engine, day, salt)}.json"
+    p = folder / f"{intent_id(engine, day, canonical_json({'n': salt}))}.json"
     p.write_text("{}")  # the count never opens a trade file: its name says whose it is and of which day
     return p
 
