@@ -489,6 +489,81 @@ def test_fx8_a_stuck_cancel_of_a_late_stop_leaves_the_calls_another_trade_needs(
         assert (r.clock() - asked).total_seconds() <= {"stop": 4, "kill3": 15}[need]
 
 
+@pytest.mark.parametrize("need", ["stop", "kill3"])
+@pytest.mark.parametrize("case", ["being_cancelled", "refused_the_second_time", "refused_every_time"])
+def test_fx8_a_cancel_of_a_late_stop_that_is_refused_for_minutes_leaves_the_calls_another_trade_needs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str, need: str
+) -> None:
+    """The broker does not take a cancel of an order whose cancel it has taken already (422), and may refuse one for
+    another reason for as long. Asked at every poll it takes the calls the other trade's stop and close need."""
+    r = Rig(tmp_path)
+    r.arm(max_positions=4)
+    r.entered()
+    r.entered(symbol="DEF", qty=LOTS)
+    disk = Disk(monkeypatch, r)
+    _full_disk_exit(r, disk, dies_at="")
+    (old,) = r.b.resting_stops(SYM)
+    old.hidden, old.lag = True, 10**6
+    _more_lots(r)
+    disk.full = None
+    _restart_production(r)
+    polls(r, 5)
+    cancel, asked = r.b.cancel, list[dt.datetime]()
+
+    def cancels(broker_order_id: str, *, protective: bool = True) -> None:
+        if broker_order_id != old.id:
+            cancel(broker_order_id, protective=protective)
+            return
+        asked.append(r.clock())
+        if case == "refused_every_time" or len(asked) > 1:
+            raise BrokerRejected(422, "order is not cancelable")
+        if case == "being_cancelled":
+            old.status = "pending_cancel"
+
+    r.b.cancel = cancels  # type: ignore[method-assign]
+    bud, _ = _metered(r)
+    bud.set_floor(protective_floor(4))
+    _shown(old)
+    polls(r, 200)
+    (other,) = [x for x in r.oms.trades.values() if x.symbol == "DEF"]
+    r.fill_sells_when_sleeping("DEF")
+    start = r.clock()
+    if need == "stop":
+        r.b._cancel_now(r.b.resting_stops("DEF")[0])
+    else:
+        r.kill(3)
+    while not (r.b.resting_stops("DEF") if need == "stop" else other.state == "closed"):
+        polls(r, 1)
+        assert (r.clock() - start).total_seconds() <= {"stop": 4, "kill3": 15}[need]
+    assert len([x for x in asked if (start - x).total_seconds() < 60]) <= 2
+    assert len(asked) > 1 or case == "being_cancelled"
+
+
+def test_fx8_a_late_stop_is_asked_to_end_again_when_the_broker_shows_it_resting_after_all(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """While the open orders show it as being cancelled its cancel is on its way, and no other is asked. Seen resting
+    again it was dropped, and is asked again after the time of any lost cancel."""
+    r, _, old, new = _hidden_stop(tmp_path, monkeypatch)
+    cancel, asked = r.b.cancel, list[str]()
+
+    def cancels(broker_order_id: str, *, protective: bool = True) -> None:
+        if broker_order_id == old.id:
+            asked.append(old.status)
+            if len(asked) == 1:
+                old.status = "pending_cancel"
+                return
+        cancel(broker_order_id, protective=protective)
+
+    r.b.cancel = cancels  # type: ignore[method-assign]
+    _shown(old)
+    polls(r, 150)
+    assert asked == ["new"] and old.status == "pending_cancel"
+    old.status = "new"
+    assert _until(r, lambda: old.status == "canceled") <= 190
+    assert asked == ["new", "new"] and _on_sale(r) == [new]
+
+
 def test_fx3_a_stop_shown_late_takes_over_when_the_one_beside_it_ends(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
