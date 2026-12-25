@@ -404,29 +404,47 @@ class StandingStops:
             t.give_up_at = ""  # its minute is over, or its last try is not: the manager's own closer goes now
             gw.oms._give_up(t, gw.positions, gw.open_orders)
 
+    def own_close(self, t: Trade, why: str) -> None:
+        """The close of `t` by kill 3, the session's end or the expiry rule (`why`), at every poll until it is flat: once
+        a poll while its stop is taken away for it. A stop rested after a try that sent nothing stays for that poll."""
+        oms = self.gw.oms
+        if t.trade_id in self._gone_on and t.stop_broker_id and oms._working_sell(t) is None:
+            return
+        oms.flatten_isolated(t, why, self.gw.positions, self.gw.open_orders)
+
     def _in_turn(self, trades: list[Trade]) -> list[Trade]:
         """The oldest try first, so no trade without a buyer keeps another from its sell."""
         return sorted(trades, key=lambda t: self._tried.get(t.trade_id, float("-inf")))
 
     def ahead(self) -> None:
-        """Before the poll works any trade: the closers' trades whose stop is being cancelled, and the first of those
+        """Before the poll works any trade: the closers' trades whose stop is being cancelled, or has ended after its
+        hold ran out (`protect` would rest a new one, only for the closer to cancel it again), and the first of those
         that waited for time at the last poll. Never raises."""
         self._gone_on = set()
         self._checked(CLOSERS_AHEAD, self._ahead)
 
     def _ahead(self) -> None:
         waiting, self._waiting = self._waiting, {}
-        trades = self._in_turn([t for t in self.gw.oms.active() if self._to_close(t)])
-        going = [t for t in trades if self._unfinished(t)]
+        oms = self.gw.oms
+        ended = {t.trade_id for t in oms.active() if oms.awaited_stop_ended(t)}
+        own = {} if oms.s.outage.lost() else {t.trade_id: self.gw.own_close(t) for t in oms.active()}
+        trades = self._in_turn(
+            [t for t in oms.active() if self._to_close(t, own=bool(own.get(t.trade_id)), ended=t.trade_id in ended)]
+        )
+        going = [t for t in trades if self._unfinished(t) or t.trade_id in ended]
         going += [t for t in trades if t.trade_id in waiting and t not in going][:1]
         for t in going:
-            self._close_late(t, ahead=True) if _late(t) else self._close(t, ENGINE_SILENT, ahead=True)
+            if why := own.get(t.trade_id):
+                self.own_close(t, why)
+                self._gone_on.add(t.trade_id)
+            else:
+                self._close_late(t, ahead=True) if _late(t) else self._close(t, ENGINE_SILENT, ahead=True)
 
-    def _to_close(self, t: Trade) -> bool:
+    def _to_close(self, t: Trade, *, own: bool, ended: bool) -> bool:
         """The trade is still one a closer here goes on with."""
         if t.held <= 0 or t.state not in ("open", "exiting") or self.gw.oms._working_sell(t) is not None:
             return False
-        return self._due(t) if _late(t) else self.closes(t)
+        return own or (ended or self._due(t) if _late(t) else self.closes(t))
 
     # ---- each poll -------------------------------------------------------------------------------------------
     def poll(self, *, fresh: bool) -> None:

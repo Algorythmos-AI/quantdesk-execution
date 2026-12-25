@@ -816,6 +816,22 @@ class OMS:
             return taken or leg.cid in self._said_gone or agreed >= GONE_VIEWS_S
         return self.now() - leg.sent_at >= PROTECT_WINDOW
 
+    def awaited_stop_ended(self, t: Trade) -> bool:
+        """The stop that an exit asked away, and that was held back for it until the hold ran out, is known to have
+        ended, by what `_end_stops` asks before a sell: its own order's answer, or views that show its lots free. A 404
+        or a missing row says nothing. Never while the lease store is lost: its own rule decides then."""
+        stop = t.stop_broker_id
+        if not stop or t.exit_hold_stop != stop or self._hold_active(t) or self.s.outage.lost():
+            return False
+        leg = self.s.ob.legs.get(self.s.ob.by_broker_id.get(stop, ""))
+        if leg is not None and (leg.terminal or self._lots_free(leg)):
+            return True
+        try:
+            cur = self.s.view(stop, priority=True)
+        except TransportError:
+            return False
+        return cur is not None and statuses.is_terminal(cur.status)
+
     def _unseen(self, t: Trade, open_orders: list[BrokerOrder]) -> int:
         """Lots that stops of the trade may still hold though `open_orders` does not show them."""
         listed = {o.client_order_id for o in open_orders}
