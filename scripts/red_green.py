@@ -1095,6 +1095,13 @@ BREAKS: list[Break] = [
         ("taken = leg.broker_id in self.s.cancel_answered", "taken = self._cancel_asked(leg.broker_id)"),
     ),
     b(
+        "LO-15",
+        "unit/test_second_stop_prices.py::test_lo15_a_lost_cancel_with_dead_lookups_puts_no_second_sell_out[lax-old positions-exit]",
+        "oms/manager.py",
+        "a cancel whose answer was lost counts as one the broker took",
+        ("taken = leg.broker_id in self.s.cancel_answered", "taken = self._cancel_asked(leg.broker_id)"),
+    ),
+    b(
         "LO-16",
         "unit/test_refused_second_stop.py::test_lo16_a_second_stop_refused_beside_the_first_is_no_failed_protection[both]",
         "oms/manager.py",
