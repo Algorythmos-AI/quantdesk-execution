@@ -388,6 +388,44 @@ def test_fx1_a_healthy_restart_asks_for_it_only_when_a_later_stop_took_its_place
     assert reads_of_a_restart() == 1 and len(w.r.b.orders) == orders and UNREAD not in w.r.pages
 
 
+@pytest.mark.parametrize("restart", ["before_the_fill", "after_the_fill"])
+def test_fx1_a_healthy_restart_around_a_partial_fill_pages_no_missing_stop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, restart: str
+) -> None:
+    """H1: the rest of the entry is cancelled, and the stop made with it ends unfilled. It was never the trade's stop:
+    the lots get one of their own, and nothing is missing."""
+    w = World(tmp_path, monkeypatch)
+    r = w.r
+    r.arm()
+    r.quotes.set(SYM, "19.99", "20.01")
+    doc = r.intent()
+    assert r.submit(doc).status == "accepted"
+    if restart == "before_the_fill":
+        w.restart()
+    r.b.fill(r.trade(doc).entry_cid, "20.00", qty=4)
+    if restart == "after_the_fill":
+        w.restart()
+    w.polls(5)
+    t = w.trade()
+    assert t.state == "open" and t.held == 4 and not r.oms.unread and w.wrong == []
+    assert [(x.qty, x.cid) for x in w.resting()] == [(4, t.stop_cid)] and not t.stop_is_leg
+    assert "PROTECT_MISSING" not in r.pages and "PROTECT_MISSING" not in [n[1] for n in t.notes]
+
+
+def test_fx1_a_healthy_restart_books_the_fills_of_the_stop_it_follows_as_before(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    w = World(tmp_path, monkeypatch)
+    w.r.arm()
+    w.r.entered()
+    (own,) = w.resting()
+    w.r.b.fill(own.id, "18.99", qty=FILLED)
+    t = w.restart()
+    w.polls(3)
+    assert t.held == LOTS - FILLED and t.stop_broker_id == own.id
+    assert [n[1] for n in t.notes] == ["ENTRY_FILLED"]
+
+
 def test_fx1_an_option_trade_has_no_such_stop_and_nothing_is_asked(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
