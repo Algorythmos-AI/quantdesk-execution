@@ -13292,7 +13292,7 @@ BREAKS += [
         f"{_REMOVED}[unprotected_bare]",
         ST,
         "the count of polls with no stop working does not refuse an arming",
-        ("self._not_stood() or bare\n", "self._not_stood()\n"),
+        ("self._not_stood() or self._bare()\n", "self._not_stood()\n"),
     ),
     b(
         "S-2",
