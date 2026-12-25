@@ -77,6 +77,7 @@ from quantdesk_execution.reconcile.poll import BLOCKING, reconcile
 from quantdesk_execution.risk import guard
 from quantdesk_execution.risk.latches import Latches, durable_write
 from quantdesk_execution.risk.limits import Limits
+from quantdesk_execution.risk.own_flatten import OwnFlatten
 from quantdesk_execution.types import Account, AssetClass, BrokerClock, BrokerOrder, OrderRequest, Position, StopLoss
 
 STALE_VIEW_S = 10.0
@@ -340,6 +341,7 @@ class Gateway:
         self.lim: Limits = limits or Limits()
         self.hb = heartbeats or Heartbeats(self.lim.heartbeat_max_s)
         self.kill = KillController(kill_root, oms, page, self.hb, engines)
+        self.own_flatten = OwnFlatten(self)  # FLATTEN_NOT_FLAT
         self.skew = skew or SkewMonitor()
         self.contracts_ok = contracts_ok or _contracts_ok
         self.lock = threading.RLock()
@@ -1458,6 +1460,7 @@ class Gateway:
                 except Exception as e:  # noqa: BLE001 — one trade's failure (a full disk) never stops the poll
                     self._page_once(getattr(e, "code", "TRADE_SYNC_FAILED"))
             self._watch_conditions()
+            self.own_flatten.begin()  # with a stale view too: a close that is due and cannot be sent counts
             # the protective paths run on this poll's view, or on the last one when it is under 30 s old (a 429 or a
             # timeout never skips a stop, a kill or the session-end flatten, E3); reconcile and latches need a fresh one
             if account is not None or self._snapshot_usable():
@@ -1488,6 +1491,7 @@ class Gateway:
             elif not lease_ok and "LEASE_LOST" in self._episode:
                 # still not renewed, with no arming and nothing open: it did not clear, it stopped mattering
                 self._end_episode("LEASE_LOST", lapsed=True)
+            self.own_flatten.check()
             self._dne_rules()  # F3: its own read, so a stale view never skips the do-not-exercise sweep
             if lease_ok:  # W1: after the protective work (a failed append disarms, as any journal failure does)
                 self._journal_lease()
