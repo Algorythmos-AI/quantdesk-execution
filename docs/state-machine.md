@@ -69,3 +69,47 @@ Rules the table enforces:
 
 `entering` → `open` (filled; for a partial, after the H1 sequence) → `exiting` → `closed`; `entering` → `aborted`
 (nothing filled); `entering` → `absent` (the entry's outcome could not be found) → `entering` again on late evidence.
+
+### A trade file that could not be written (F4)
+
+A trade's file is written at every change (`OMS.save`). A write the disk refuses (no space, a read-only volume, an
+I/O error) used to raise into whatever asked for it: between a stop's cancel and the sell, before the stop that goes
+back, or as a refusal to the engine. Now it stops nothing that protects or closes the lots:
+
+- the trade goes on **from memory**. Every decision of the process is made on the trade in memory; the files are
+  read once, when a process starts;
+- the owner is paged `TRADE_FILE_UNWRITABLE`, once for the episode (the first failed save while no trade is
+  unsaved), urgent like every page that is not a named warning;
+- the whole file is written again by the trade's next save and by every poll (`OMS.save_again`), so it catches up
+  at the first poll with room, also for a trade that closed meanwhile.
+
+Two saves still raise, after the page: the one before an entry is sent (no file, no entry: the intent is refused and
+nothing reaches the broker) and the slippage count of a trade that closed (a count that cannot be kept is a latch
+fault: `LATCH_UNREADABLE` and a disarm, as before).
+
+**What a restart loses** while a file is behind is everything the trade became since its last good save. The next
+process starts from the file and from the journal:
+
+| in the file, stale | what the next process does |
+|---|---|
+| the sells and stops sent (`exit_cids`, `protect_cids`, `exit_sent_at`) | each is in the journal before it is sent; `_relink` gives them back to the trade. A stop sent later than the one the file names is the trade's stop |
+| the fills booked (`sells`), and `closed` | booked again from the legs by the first poll (`_book_sell_legs`, by value: a fill is never booked twice), and the trade closes again |
+| `state` (`open` for `exiting`, or the reverse) | a working sell is followed whatever the state says; with none the trade is open and its stop is checked |
+| the stop's id, when the file names a stop this gateway cancelled and no later one is in the journal | read as ended and taken for a missing stop: one `PROTECT_MISSING` page too many, and a stop rests again (never a lot without one) |
+| the exit tied to the trade (`exit_intents`), its held record (`held_exits`) | an exit posted again is answered `duplicate` when its sell is in the journal; otherwise it is matched by engine and symbol, never to a trade opened after it was created |
+| the flatten's tries, the starts of a deferral or of an unknown halt | the collars start from the narrowest again (a market order comes later, never sooner) and the 5-minute bound starts again; the last call before the close does not depend on it |
+| the refusal count and the block, the give-up and its minute, the re-rest count, an exit's hold | each starts again from the file's value: more tries before a block or a give-up, each of them still one sell at a time |
+| a raised stop price | the stop that rests keeps its price at the broker; a stop rested anew would be at the file's price |
+| the trade's page number, when it was first paged while unsaved | counted again at its next page. With other trades paged that day it can come out as another trade's number, and the pager's day key can then silence one page of the same code |
+| notes | evidence only; a once-a-trade page that was noted only in memory can be paged once more |
+
+A scheduled job builds its own manager from the files, so it reads the stale file until it is written.
+
+**Why a second sell cannot follow.** Four rules, all older than this one: a sell is in the journal before it is
+sent (oms/sender.py); a trade with a working sell sends no other (`_exit`, `_working_sell`); its fills reduce what
+the trade holds; and a sell is never for more than the account's fresh position shows available (`qty_available`:
+lots under a working order are not available). When the same full disk took the journal's rows too, only the last
+one is left, and it is enough: the next process sends nothing while the unknown sell works (paged
+`UNPROTECTED_NO_ROOM`: it cannot rest a stop either) and nothing once the lots are gone (`EXIT_POSITION_SHORTFALL`);
+its books then say lots the account does not hold, which reconciliation pages and the owner settles.
+Tests: `unit/test_exits_under_faults.py`, `unit/test_exit_saves_unwritten.py`.

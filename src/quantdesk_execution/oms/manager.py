@@ -3,6 +3,8 @@
 
 Rules kept from production, whatever is asked:
   * The trade file is saved before an order is sent and after every change; every send has its own client id.
+    An entry is never sent without its file. Past that, a file the disk will not take never stops the work that
+    protects or closes the lots (F4, `OMS.save`): the trade goes on from memory, paged, and is written again later.
   * At most one resting protective sell per trade. Every exit runs: cancel the stop -> CONFIRM the cancel (an error
     or a 404 is not a confirmation) -> sell only the trade's own lots -> if the sell does not fill in time, cancel,
     confirm, and re-protect. An exit whose stop cancel cannot be confirmed holds the stop back for `exit_hold_s`
@@ -60,6 +62,13 @@ FLATTEN_QUIET_S = 60.0  # no remembered stop move is tried for this long after a
 MOVE_NOTE_EVERY_S = 300.0  # a remembered move that waits for the budget is noted again this often
 MOVE_PAGE_AFTER_S = 600.0  # and paged once (a warning) when it has waited longer than this, the trade open
 RESIZE_SHORT_MAX_S = 15.0  # a stop for fewer lots than held is resized again within this, whatever the tries
+# F4: the page for a trade file the disk would not take (no space, a read-only volume, an I/O error). A code of its
+# own because no other says it: a failed save used to surface, if at all, as the work it stopped (TRADE_SYNC_FAILED,
+# FLATTEN_FAILED, a refused exit), and that work no longer stops. A bare code, with no trade number: it is about the
+# disk, never about one trade (and it carries no symbol, price or account, AGENTS rule 10). Not in runtime's
+# WARN_PAGES or NOTICE_PAGES, so it is urgent like every other page: until the disk has room, what the trades have
+# become is held in this process only.
+TRADE_FILE_UNWRITABLE = "TRADE_FILE_UNWRITABLE"
 
 
 class QuoteSource(Protocol):
@@ -113,6 +122,7 @@ class OMS:
         self._flatten_asked: set[str] = set()  # the engines' flatten intents this process has run at least once
         self._views_agree: dict[str, int] = {}  # trade -> fresh views in a row that show its lost order never arrived
         self._no_stop_paged: set[str] = set()  # trades paged NO_STOP_ORDER_UNKNOWN by this process
+        self._unsaved: set[str] = set()  # F4: trades whose file is behind this process's memory (`save`)
         sender.past_deadline = self.past_deadline
         sender.stop_owner = self.stop_owner
         sender.ob.on_replayed = self._relink
@@ -190,8 +200,55 @@ class OMS:
                 self.note(t, "LOST_ORDER_SETTLED")
 
     # ---- plumbing ----------------------------------------------------------------------------------------------
-    def save(self, t: Trade) -> None:
-        self.store.save(t)
+    def save(self, t: Trade, *, strict: bool = False) -> None:
+        """Write the trade's file. F4: a write the disk refuses (an OSError: no space left, a read-only volume, an
+        I/O error) is not raised into the work that asked for it.
+
+        Why. Every step of an exit, a flatten and a stop that goes back saves the trade, and a save that raised
+        stopped the step where it stood: after the stop's cancel and before the sell (lots with neither), before
+        the stop that goes back under a refused or unfilled sell, or as a refusal to the engine for an exit whose
+        sell was out. Skipping one such save helps nothing: on a full disk the next one fails too. So the rule is
+        here, at the one place every save of a trade passes (`note`, `_tpage`, and the gateway's own saves too).
+
+        What happens instead. The trade stays as it is in memory, which is what every decision in this process is
+        made on (the files are read once, when the process starts: `OMS.__init__`). Its id is kept in `_unsaved`,
+        the owner is paged TRADE_FILE_UNWRITABLE once for the episode (the first failed save while none is
+        unsaved), and the whole file is written again by the trade's next save and by every poll (`save_again`).
+
+        What a restart loses while a trade is unsaved, and why no second sell can follow, is in
+        docs/state-machine.md ("A trade file that could not be written"). In short: a sell or a stop is in the journal before it is sent
+        (oms/sender.py), a new process gives those legs back to their trade (`_relink`), a trade with a working
+        sell sends no other (`_exit`, `_working_sell`), fills are booked from the legs again (`_book_sell_legs`),
+        and a sell is never larger than what the trade and the account's fresh position still hold.
+
+        `strict`: the error is raised after it is noted and paged. For the two saves where going on would be the
+        unsafe choice: the save before an entry is sent (`open_trade`: no file, no entry) and the gateway's
+        slippage count (`_count_slips`: a count that cannot be kept is a latch fault, as before).
+
+        Anything but an OSError (a trade that cannot be written as JSON is a defect) is raised as before."""
+        try:
+            self.store.save(t)
+        except OSError:
+            first = not self._unsaved
+            self._unsaved.add(t.trade_id)
+            if first:
+                self.page(TRADE_FILE_UNWRITABLE)
+            if strict:
+                raise
+            return
+        self._unsaved.discard(t.trade_id)
+
+    def save_again(self) -> None:
+        """F4: write again the file of every trade whose last save failed. Called every poll (the gateway's
+        `_watch_conditions`), so a file catches up as soon as the disk has room, and the file of a trade that has
+        closed since (which nothing else would save again) does too. A write that fails again is kept for the
+        next poll and is not paged again."""
+        for tid in sorted(self._unsaved):
+            t = self.trades.get(tid)
+            if t is None:
+                self._unsaved.discard(tid)
+            else:
+                self.save(t)
 
     def note(self, t: Trade, *what: object) -> None:
         t.notes.append([to_utc_iso(self.now()), *[str(w) for w in what]])
@@ -239,9 +296,10 @@ class OMS:
 
     # ---- entry -------------------------------------------------------------------------------------------------
     def open_trade(self, t: Trade, req: OrderRequest) -> Trade:
-        """Save the trade with its entry id, then send the entry (already checked by the guard)."""
+        """Save the trade with its entry id, then send the entry (already checked by the guard). That save is
+        strict (F4): with no file for the trade the error is raised and nothing is sent, as before."""
         self.trades[t.trade_id] = t
-        self.save(t)
+        self.save(t, strict=True)
         leg = self.s.send("entry", t.trade_id, t.engine, req, entry=True)
         if leg.state is S.REFUSED:
             t.state = "aborted"

@@ -1558,7 +1558,11 @@ class Gateway:
         up for STREAM_DOWN_PAGE_S on the monotonic clock, counted from the first poll that found it so; the gateway
         polls faster meanwhile. Both are conditions: paged once while they last, resolved when they end.
         RESTARTED_WITH_OPEN_TRADES: this process started with trades open or an entry in flight; paged once, at
-        its first poll."""
+        its first poll.
+
+        F4: a trade file the disk would not take is written again here, every poll (`OMS.save_again`). The manager
+        pages it itself (TRADE_FILE_UNWRITABLE), at the save that failed."""
+        self.oms.save_again()
         if self.oms.s.ob.unresolved():
             self._condition("ORDER_OUTCOME_UNKNOWN")
         if self.stream_healthy:
@@ -1870,7 +1874,9 @@ class Gateway:
                 ):
                     self._page_once("LATCH_STOP_SLIPPAGE")
             t.slip_checked = True  # only once it is counted: a failed write judges it again next poll
-            self.oms.save(t)
+            # strict (F4): a save that fails here still raises, so `_execution_stops` pages LATCH_UNREADABLE and
+            # disarms as it always has. An exit never passes through this save.
+            self.oms.save(t, strict=True)
 
     def _session_rules(self) -> None:
         """Intraday only: every trade is flat by the close minus `flat_before_close` (earlier on a half day, and by
