@@ -1,0 +1,9 @@
+b31cbc400c9df02bfacc2c742b7c66e2f3ca5f47|ONE=1 CLEAN=1 tests/probe_db4_nights.py 0 1200 calm out.txt|out.txt
+b31cbc400c9df02bfacc2c742b7c66e2f3ca5f47|ONE=1 CLEAN=1 tests/probe_db4_nights.py 0 1200 tight out.txt|out.txt
+b31cbc400c9df02bfacc2c742b7c66e2f3ca5f47|ONE=1 tests/probe_db4_nights.py 0 1200 calm out.txt|out.txt
+b31cbc400c9df02bfacc2c742b7c66e2f3ca5f47|RATE=.02 tests/probe_db4_nights.py 0 1200 calm out.txt|out.txt
+b31cbc400c9df02bfacc2c742b7c66e2f3ca5f47|tests/probe_db4_nights.py 0 1200 calm out.txt|out.txt
+b31cbc400c9df02bfacc2c742b7c66e2f3ca5f47|tests/probe_db4_nights.py 0 1200 tight out.txt|out.txt
+b31cbc400c9df02bfacc2c742b7c66e2f3ca5f47|tests/probe_db4_nights.py 0 1200 slow out.txt|out.txt
+b31cbc400c9df02bfacc2c742b7c66e2f3ca5f47|ONE=1 tests/probe_db4_nights.py 0 600 out out.txt|out.txt
+b31cbc400c9df02bfacc2c742b7c66e2f3ca5f47|tests/probe_db4_nights.py 0 600 out out.txt|out.txt
