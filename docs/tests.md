@@ -2523,6 +2523,13 @@ unit/test_joined_four_trades.py, four trades while the lease store is lost and t
 - `test_joined_a_dark_broker_takes_one_lookups_time_out_a_poll_and_four_trades_come_back_under_their_stops`
 - `test_joined_four_trades_in_an_outage_with_every_window_used_up_end_under_their_stops`
 
+unit/test_joined_hidden_stop.py, a live stop that neither the lists nor its own lookup show:
+
+- `test_joined_a_live_stop_that_no_read_shows_gets_no_second_one_while_the_position_says_its_lot_is_held_back`
+- `test_joined_a_strict_broker_never_sells_the_lot_of_a_hidden_stop_twice`
+- `test_joined_a_second_stop_refused_for_lots_held_back_neither_closes_nor_disarms`
+- `test_joined_limit_a_lax_broker_that_hides_a_stop_and_calls_its_lot_free_sells_it_twice`
+
 unit/test_database_lost_age.py, when nobody has asked the store for a while:
 
 - `test_db2_an_entry_is_refused_from_45_s_after_the_last_good_renewal_whatever_the_row_says`

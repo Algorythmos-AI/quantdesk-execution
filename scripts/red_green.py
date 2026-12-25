@@ -25491,6 +25491,16 @@ BREAKS += [
             "spending(t.trade_id, self._calls_after(t))",
         ),
     ),
+    b(
+        "JOIN",
+        "unit/test_joined_hidden_stop.py::test_joined_a_live_stop_that_no_read_shows_gets_no_second_one_while_the_position_says_its_lot_is_held_back[no answer-lax]",
+        "oms/manager.py",
+        "a stop no view shows is replaced although the position says its lot is held back",
+        (
+            "free = p is not None and p.qty >= lots and p.qty_available >= p.qty - self._resting_sells(t.symbol, open_orders)",
+            "free = p is not None and p.qty >= lots",
+        ),
+    ),
 ]
 
 

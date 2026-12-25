@@ -256,6 +256,10 @@ then match the books and a stop is rested for a lot that is sold already. The co
 lot that one view shows by mistake while the stop is listed is remembered, and if the stop then ends and neither its
 lookup nor the list answers, its lots are without a stop as long as that lasts (`NO_STOP_ORDER_UNKNOWN`).
 
+A broker that shows a live stop in no list and answers no lookup of it, and says at the same time that its lot is free
+(`qty_available`), cannot be told from one that never got the stop: a second stop goes out after about 22 s. A broker
+that refuses a sell for lots held back refuses it; one that takes it can sell the lot twice.
+
 A trade that closes leaves no order behind. A sell settled as lost can still arrive and fill; the stop that rests by
 then, or a later sell, would sell lots nobody holds. Each is cancelled and confirmed ended as above, after 4, 4, 10 and
 then every 15 s, until it is, and looked up twice a try at most. `ORDER_LEFT_BY_CLOSED_TRADE`
