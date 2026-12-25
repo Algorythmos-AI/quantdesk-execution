@@ -152,10 +152,20 @@ def test_eod_a_first_night_with_a_page_lost_today_is_not_clean(tmp_path: Path, h
     if how == "the_gateways_held_loss":
         r.gw._page_lost()
     elif how == "a_ledger_line":
+
+        class Pager:
+            def fire(self, *_a: object) -> None:
+                raise RuntimeError("the pager lost an earlier priority-5 page")
+
         pages = runtime.Pages(
-            None, str, lambda *_a, **_k: None, r.gw.env, ledger=r.data / runtime.PAGE_LEDGER, now=r.clock
+            Pager(),  # type: ignore[arg-type]
+            str.lower,
+            lambda *_a, **_k: None,
+            r.gw.env,
+            ledger=r.data / runtime.PAGE_LEDGER,
+            now=r.clock,
         )
-        pages._keep(RuntimeError("the pager lost a priority-5 page"), "ANY")
+        pages.page("ANY")
     else:
         spool = runtime.alerts_root(r.data, job=True) / "spool" / ".p5"
         spool.mkdir(parents=True)

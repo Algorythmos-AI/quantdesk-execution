@@ -56,9 +56,9 @@ def told_over(d: Desk, code: str = CODE) -> int:
 
 
 @contextmanager
-def no_reader(d: Desk) -> Iterator[None]:
+def no_reader(pages: runtime.Pages) -> Iterator[None]:
     """The ledger of the pages is a pipe nobody reads: opening it blocks, as a file on a volume that hangs does."""
-    ledger = d.pages.ledger
+    ledger = pages.ledger
     assert ledger is not None
     ledger.unlink(missing_ok=True)
     os.mkfifo(ledger)
@@ -88,7 +88,7 @@ def test_qp_core_a_page_and_its_end_leave_before_the_ledger_is_written(
             d.pages.page(f"{CODE}_T1")
             assert _until(lambda: loud(d) == 1)
         words = {"page": f"{CODE.lower()}_t1", "resolve": "cleared", "lapsed": "no longer applies"}[what]
-        with no_reader(d):
+        with no_reader(d.pages):
             with aside(lambda: getattr(d.pages, what)(f"{CODE}_T1")) as t:
                 assert _until(lambda: any(words in s.text for s in d.sent)) and t.is_alive()
                 os.close(os.open(d.root / runtime.PAGE_LEDGER, os.O_RDONLY | os.O_NONBLOCK))  # the volume is back
@@ -116,7 +116,7 @@ def test_qp_core_a_disk_that_hangs_holds_back_neither_the_order_nor_the_page_of_
         r.clock.t = after(r, 8)
         r.beat()
         was = len(r.b.orders)
-        with no_reader(d), aside(r.gw.poll) as poll:
+        with no_reader(d.pages), aside(r.gw.poll) as poll:
             assert _until(lambda: loud(d) == 1) and poll.is_alive()
             assert {o.type for o in list(r.b.orders.values())[was:]} >= ({"limit"} if due == "a sell" else {"stop"})
             os.close(os.open(d.root / runtime.PAGE_LEDGER, os.O_RDONLY | os.O_NONBLOCK))
@@ -226,6 +226,43 @@ def test_qp_a_log_line_that_fails_keeps_neither_a_page_nor_its_ledger_line_nor_a
     assert [json.loads(x)["event"] for x in ledger.read_text().splitlines()] == [what, "lost"]
     with pytest.raises(ValueError, match="earlier"):
         pages.check()
+
+
+@pytest.mark.parametrize("what", ["page", "resolve", "lapsed"])
+def test_qp_an_earlier_loss_is_told_while_the_ledger_hangs_and_only_once(tmp_path: Path, what: str) -> None:
+    """The entry gate asks on a thread of its own, and must not wait for the lines of the page that heard of it."""
+
+    class P:
+        def fire(self, *_a: Any) -> None:
+            raise ValueError("an earlier page was lost")
+
+        def resolve(self, *_a: Any) -> None:
+            self.fire()
+
+        def check(self) -> None:
+            pass
+
+    ledger = tmp_path / "pages.jsonl"
+    pages = runtime.Pages(P(), str.lower, lambda *_a, **_k: None, Environment.LIVE, ledger=ledger)  # type: ignore[arg-type]
+    told: list[str] = []
+
+    def heard() -> bool:
+        try:
+            pages.check()
+        except ValueError as e:
+            told.append(str(e))
+        return bool(told)
+
+    with no_reader(pages), aside(lambda: getattr(pages, what)(CODE)) as t:
+        assert _until(heard) and t.is_alive()
+        fd = os.open(ledger, os.O_RDONLY | os.O_NONBLOCK)  # the volume is back
+        try:
+            t.join(5)
+        finally:
+            os.close(fd)
+        assert not t.is_alive()
+    heard()
+    assert len(told) == 1
 
 
 def test_qp_a_page_that_did_not_go_out_is_tried_again_at_the_next_poll(tmp_path: Path) -> None:
@@ -359,7 +396,7 @@ def test_qp_a_process_ends_the_page_of_one_before_it_once(tmp_path: Path) -> Non
     ended: list[str] = []
     r.gw.resolve = ended.append
     serve(r, 600)
-    assert sorted(ended) == [f"{FLAT}_T1", f"{CODE}_T1"]
+    assert sorted(ended) == ["CANNOT_CLOSE", f"{FLAT}_T1", f"{CODE}_T1"]  # the first has no number to go by
 
 
 def test_qp_core_a_healthy_restart_puts_nothing_on_the_wire(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -579,6 +616,19 @@ def test_qp_the_time_is_written_when_it_turns_bare_or_covered_and_after_the_page
     r.b.local_budget_refusals = 0
     serve(r, 60)
     assert len(writes) == 2 and json.loads(path.read_text())["since"] == {}
+
+
+def test_qp_an_entry_that_works_writes_nothing_and_one_nothing_speaks_of_is_written_once(tmp_path: Path) -> None:
+    r = armed(tmp_path)
+    stock(r, "XYZ")
+    t = posted(r)
+    writes: list[str] = []
+    vars(r.gw.trade_watch.times).update(_put=writes.append)
+    serve(r, 200)
+    assert t.state == "entering" and writes == []
+    away(r)
+    serve(r, 25)
+    assert len(writes) == 1 and set(json.loads(writes[0])["since"]) == {t.trade_id}
 
 
 def test_qp_a_page_goes_out_before_the_file_is_written(tmp_path: Path) -> None:

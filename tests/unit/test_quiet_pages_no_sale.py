@@ -242,6 +242,59 @@ def test_qp_core_no_sale_again_after_a_restart_in_the_same_half_hour_rings_again
         d.close()
 
 
+def test_qp_core_no_sale_again_after_a_process_that_died_before_it_told_the_end_rings_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its first poll that could sell took the time out of the file, and the end is told a poll later. The next process
+    finds nothing kept, and tells it all the same."""
+    r = armed(tmp_path / "rig")
+    d = Desk(tmp_path, monkeypatch)
+    try:
+        _wired(r, d)
+        stock(r)
+        store_lost(r)
+        serve(r, 310)
+        assert _until(lambda: loud(d, SALE) == 1)
+        r.lease_store.down = False
+        serve(r, 1, step=1)
+        assert SALE not in json.loads((r.data / "bare_since.json").read_text())["since"] and told_over(d, SALE) == 0
+        r.clock.t = after(r, TTL.total_seconds())
+        r.restart()
+        _wired(r, d)
+        serve(r, 20)
+        assert _until(lambda: told_over(d, SALE) == 1)
+        store_lost(r)
+        serve(r, 310)
+        assert _until(lambda: loud(d, SALE) == 2) and told_over(d, SALE) == 1
+    finally:
+        d.close()
+
+
+@pytest.mark.parametrize(
+    "kept", ['{"day": "2026-12-01", "since": {}}', '{"day": "2026-11-30", "since": {}}', "{", None]
+)
+def test_qp_a_process_tells_the_end_of_no_sale_once_at_its_first_poll_that_can_sell(
+    tmp_path: Path, kept: str | None
+) -> None:
+    """Whatever the file of the process before it says. With no file there was none, and nothing is told."""
+    r = armed(tmp_path)
+    stock(r)
+    assert not (r.data / "bare_since.json").exists()
+    if kept is not None:
+        (r.data / "bare_since.json").write_text(kept)
+    r.restart()
+    ended: list[str] = []
+    r.gw.resolve = ended.append
+    store_lost(r)
+    serve(r, 60)
+    assert SALE not in ended
+    back(r)
+    serve(r, 2)
+    assert ended.count(SALE) == (kept is not None)
+    serve(r, 600)
+    assert ended.count(SALE) == (kept is not None)
+
+
 @pytest.mark.parametrize(("what", "silent"), [("the store", "LEASE_LOST"), ("the broker", "BROKER_VIEW_STALE")])
 def test_qp_core_no_sale_rings_in_the_quiet_hours_and_the_page_before_it_does_not(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, what: str, silent: str
