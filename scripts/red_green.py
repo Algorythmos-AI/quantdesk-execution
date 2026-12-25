@@ -1224,7 +1224,7 @@ BREAKS += [
         f"{R}::test_g13_an_exit_never_sells_more_than_the_account_holds",
         "oms/manager.py",
         "no shortfall check",
-        ("        if pre is None or pre.qty < t.held:", "        if pre is None:"),
+        ("        if not bare and (pre is None or pre.qty < t.held):", "        if not bare and pre is None:"),
         ("        if fresh is None or fresh.qty < t.held:", "        if fresh is None:"),
     ),
     b(
@@ -1416,8 +1416,8 @@ BREAKS += [
         "oms/manager.py",
         "sells sized on the stale view",
         (
-            "            pre = self.s.b.position(t.symbol)  # review B d: the account still holds the lots before the stop goes",
-            "            pre = positions.get(t.symbol)  # review B d: the account still holds the lots before the stop goes",
+            "            pre = None if bare else self.s.b.position(t.symbol)",
+            "            pre = None if bare else positions.get(t.symbol)",
         ),
     ),
     b(
@@ -5579,7 +5579,10 @@ BREAKS += [
         f"{MT_OMS_EXIT}::test_a_stop_filled_behind_a_lagging_position_row_closes_the_trade_as_stopped",
         "oms/manager.py",
         "`if pre is None or pre.qty < t.held:` -> `if pre is None or pre.qty <= t.held:`",
-        ("        if pre is None or pre.qty < t.held:\n", "        if pre is None or pre.qty <= t.held:\n"),
+        (
+            "        if not bare and (pre is None or pre.qty < t.held):\n",
+            "        if not bare and (pre is None or pre.qty <= t.held):\n",
+        ),
     ),
     b(
         "Mutation",
@@ -12687,7 +12690,10 @@ BREAKS += [
         f"{LD}::test_db3_an_exit_held_by_the_cut_off_is_carried_out_once_when_the_database_is_back[False-False-exit]",
         "risk/database_lost.py",
         "an exit held by the cut-off is forgotten",
-        ("steps = (self._poll, self._say_sold, self._remember, self._carry_out)", "steps = (self._poll,)"),
+        (
+            "steps = (self._poll, self._rest_all, self._say_sold, self._remember, self._carry_out)",
+            "steps = (self._poll,)",
+        ),
     ),
     b(
         "DB-3",
@@ -12803,7 +12809,10 @@ BREAKS += [
         f"{LD}::test_db3_an_exit_held_by_the_cut_off_outlives_the_lease_s_window_and_is_carried_out_once[True-True-flatten]",
         "risk/database_lost.py",
         "an exit held by the cut-off is forgotten when a later post was refused",
-        ("steps = (self._poll, self._say_sold, self._remember, self._carry_out)", "steps = (self._poll,)"),
+        (
+            "steps = (self._poll, self._rest_all, self._say_sold, self._remember, self._carry_out)",
+            "steps = (self._poll,)",
+        ),
     ),
     b(
         "DB-3",
@@ -13530,7 +13539,7 @@ BREAKS += [
         "oms/manager.py",
         "an exit asks for the calls of its way back and then goes without them",
         (
-            "+ (PARTIAL_CALLS if part else 0) + lost + (self.second_stop_calls(t) if lost else 0)",
+            "+ (PARTIAL_CALLS if part else 0) + lost",
             "+ (PARTIAL_CALLS if part else 0)",
         ),
     ),
@@ -13895,7 +13904,7 @@ BREAKS += [
         f"{LC}::test_db3_a_second_stop_of_a_trade_counts_three_calls_more_wherever_its_way_back_is_counted",
         "oms/manager.py",
         "a second stop's calls are not held",
-        (" + lost + (self.second_stop_calls(t) if lost else 0)", " + lost"),
+        ("lost += self.second_stop_calls(t) + self.s.outage.more_reads", "lost += self.s.outage.more_reads"),
     ),
     b(
         "DB-3",
@@ -14073,8 +14082,8 @@ BREAKS += [
         "oms/manager.py",
         "no call left from the sell on: nothing is held to take the sell back",
         (
-            "(PARTIAL_CALLS if part else 0) + lost +",
-            "(PARTIAL_CALLS if part else 0) +",
+            "lost += self.second_stop_calls(t) + self.s.outage.more_reads",
+            "lost = self.second_stop_calls(t) + self.s.outage.more_reads",
         ),
     ),
     b(
