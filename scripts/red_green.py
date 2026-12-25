@@ -892,6 +892,26 @@ BREAKS: list[Break] = [
         ),
     ),
     b(
+        "LO-18",
+        "unit/test_second_stop_prices.py::test_lo18_the_limit_a_broker_that_takes_a_second_stop_sells_one_lot_too_many[hidden-False]",
+        "oms/manager.py",
+        "a view that counts the lot as held for an order still ends the stop",
+        (
+            "free = p is not None and p.qty >= lots and p.qty_available >= p.qty - self._resting_sells(t.symbol, open_orders)",
+            "free = p is not None and p.qty >= lots",
+        ),
+    ),
+    b(
+        "LO-18",
+        "unit/test_second_stop_prices.py::test_lo18_a_stop_whose_send_got_no_answer_has_no_second_one_while_the_order_history_is_dead",
+        "outbox/resolver.py",
+        "an order history that could not be read is one without the order",
+        (
+            "            self._unread[leg.cid] = (tries + 1, self.steady() + HISTORY_RETRY)\n            return\n",
+            "            pass\n",
+        ),
+    ),
+    b(
         "LO-13",
         "unit/test_closes_under_load.py::test_lo13_a_closing_read_that_failed_is_tried_again_after_5_s_and_a_close_keeps_its_calls",
         "gateway.py",

@@ -637,6 +637,7 @@ unit/test_closed_trade_leaves_nothing.py (LO-7) and unit/test_told_by_the_list.p
 beside a lot no trade owns; wrong views, failed reads and leftovers that cost calls) is in unit/test_two_stops.py
 and unit/test_closed_trade_leaves_nothing.py. unit/test_gone_by_the_views.py: when the views alone end a stop (LO-12, LO-15, LO-17).
 unit/test_refused_second_stop.py: a stop or a sell refused beside a stop nothing shows (LO-16).
+unit/test_second_stop_prices.py: the price goes through both stops, with a broker that refuses a second one and one that takes it (LO-18).
 
 ## Re-review (A, B, C, D5)
 

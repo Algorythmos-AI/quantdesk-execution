@@ -98,6 +98,26 @@ cancel's answer from before counts no more, and nothing is sent beside it for 30
 `NO_STOP_ORDER_UNKNOWN` is paged. With no such stop, or for any other refusal, it counts, and the fourth gives the
 protection up. A cancel that lands just after such a refusal costs up to about 30 s without a stop when no lookup answers.
 
+What has been read before a second stop goes out for a lot (`oms/manager.py`, `outbox/resolver.py`):
+
+| Path | Read before it |
+|---|---|
+| `_protect`: the first stop's own order | it ended: `canceled`, `expired`, `rejected`. The only path that reads the end itself |
+| `_lots_free`: the broker had taken the first stop, no lookup answers | two whole views in a row (`_watch_stops`) without it, with the lots held and free, and one of: our cancel answered, a 404 to its own lookup, 30 s of such views |
+| `never_arrived`: its send got no answer, its lookups neither | the same two views, 20 s since the send, and the order history read without it |
+| the resolver's sweep: its send got no answer, its lookups say 404 | 404s for 20 s and the order history asked; a history that could not be read does not hold it back |
+| `_part_stops`, and the remainder of a partial exit | only for lots without a stop: a fresh view, or the confirmed cancel and a fresh position, that shows them free |
+
+But for the first, the first stop may in truth still rest, have filled unseen, or still arrive. A broker that refuses a sell
+of lots that are not free never sells more than was held then, in any order of events (LO-18). A named limit: one that
+takes it can sell one lot too many, when the price goes through both stops before a poll reads the truth. That needs, for a
+stop that rests or filled unseen, no answer to its lookups and the order history, open orders without it and positions that
+call its lot held and free, all at once and for 30 s (two views after an answered cancel or a 404). For a late arrival it
+needs a lost answer AND a landing after the second stop AND the broker not refusing it; the positions may all be true. The
+first poll that reads the truth cancels the extra stop. The paper broker refused such a stop on 22 December 2026
+(alpaca-facts.md, with what was not seen). It rests on one trade a contract too: the second stop of one trade could be
+taken for the lots of another in the same contract that has no stop.
+
 A trade that closes leaves no order behind. A sell settled as lost can still arrive and fill; the stop that rests by
 then, or a later sell, would sell lots nobody holds. Each is cancelled and confirmed ended as above, after 4, 4, 10 and
 then every 15 s, until it is, and looked up twice a try at most. `ORDER_LEFT_BY_CLOSED_TRADE`
