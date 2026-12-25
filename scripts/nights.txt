@@ -1,0 +1,14 @@
+c6ae8a1|-m pytest -q -p no:cacheprovider -s tests/probe_lg_scenes.py|-
+c6ae8a1|tests/probe_lg_mutants.py base|-
+c6ae8a1|tests/probe_lg_mutants.py 0:5|-
+c6ae8a1|tests/probe_lg_mutants.py 5:10|-
+c6ae8a1|tests/probe_lg_mutants.py 10:15|-
+c6ae8a1|tests/probe_lg_mutants.py 15:20|-
+c6ae8a1|tests/probe_lg_mutants.py 20:25|-
+c6ae8a1|tests/probe_lg_mutants.py 25:30|-
+c6ae8a1|tests/probe_lg_mutants.py 30:35|-
+c6ae8a1|tests/probe_lg_mutants.py 35:40|-
+c6ae8a1|tests/probe_lg_mutants.py 40:45|-
+c6ae8a1|tests/probe_lg_mutants.py 45:50|-
+c6ae8a1|tests/probe_lg_mutants.py 50:55|-
+c6ae8a1|tests/probe_lg_mutants.py 55:60|-
