@@ -1450,6 +1450,187 @@ def test_eodflat_an_empty_account_that_is_not_known_to_be_ours_closes_no_trade(
     assert BROKER_UNREADABLE in r.pages
 
 
+# ---- one second try of each read ---------------------------------------------------------------------------------
+ACCOUNT, POSITIONS, ORDERS, FILLS = "/v2/account", "/v2/positions", "/v2/orders", "/v2/account/activities/FILL"
+FOUR = [ACCOUNT, POSITIONS, ORDERS, FILLS]
+HANGS = "hangs"
+
+
+class Wire:
+    """The broker's side of a job: every request with its time, and for each path the answers still to come (an HTTP
+    status, a response, HANGS: no answer until the call's own limits are over, or an error); then the healthy one."""
+
+    def __init__(self, r: Rig, faults: dict[str, list[Any]], body: dict[str, Any] | None = None) -> None:
+        self.r, self.faults, self.body = r, faults, body or {}
+        self.asked: list[tuple[str, dt.datetime]] = []
+        self.on_ask: Any = lambda _path: None
+        key = SecretStr("k" * 20)
+        self.b = AlpacaBroker(
+            key,
+            key,
+            Environment.LIVE,
+            transport=httpx.MockTransport(self.answer),
+            account_check=lambda _n: [],
+            monotonic=lambda: r.clock().timestamp(),
+        )
+        r.b = self.b  # type: ignore[assignment]
+
+    def answer(self, req: httpx.Request) -> httpx.Response:
+        path = req.url.path
+        self.asked.append((path, self.r.clock()))
+        self.on_ask(path)
+        left = self.faults.get(path, [])
+        if left:
+            f = left.pop(0)
+            if f == HANGS:  # the slowest way to fail: a connection only just made, then no answer
+                limits = req.extensions["timeout"]
+                self.r.clock.t += dt.timedelta(seconds=limits["connect"] + limits["read"])
+                raise httpx.ReadTimeout("hangs")
+            if isinstance(f, Exception):
+                raise f
+            return f if isinstance(f, httpx.Response) else httpx.Response(f)
+        return httpx.Response(200, json=ACCT if path == ACCOUNT else self.body.get(path, []))
+
+    def times(self, path: str) -> list[dt.datetime]:
+        return [at for p, at in self.asked if p == path]
+
+
+NO_ANSWER = [
+    503,
+    500,
+    429,
+    httpx.Response(429, headers={"retry-after": "60"}),
+    httpx.ReadTimeout("x"),
+    httpx.ConnectTimeout("x"),
+    httpx.ConnectError("x"),
+]
+NO_ANSWER_IDS = ["503", "500", "429", "429-for-a-minute", "read-timeout", "connect-timeout", "no-connection"]
+
+
+@pytest.mark.parametrize("fault", NO_ANSWER, ids=NO_ANSWER_IDS)
+@pytest.mark.parametrize("path", FOUR)
+def test_eodflat_a_read_with_no_answer_is_asked_once_more_after_two_seconds(
+    tmp_path: Path, path: str, fault: Any
+) -> None:
+    r = armed(tmp_path)
+    w = Wire(r, {path: [fault]})
+    before = len(r.pages)
+    assert run(r) == jobs.OK
+    got = result(r)
+    assert (got["code"], got["orphans"]) == ("OK", 0) and r.pages[before:] == [] and block(r) is None
+    first, second, *rest = w.times(path)
+    assert 2 <= (second - first).total_seconds() < 3
+    assert len(rest) == int(path == ACCOUNT)  # the account is read again for the day's figures, as ever
+
+
+@pytest.mark.parametrize("fault", NO_ANSWER[:6], ids=NO_ANSWER_IDS[:6])
+def test_eodflat_no_read_is_asked_a_third_time_and_none_is_refused_for_another_s_fault(
+    tmp_path: Path, fault: Any
+) -> None:
+    """Neither a back-off nor a 429's cool-down of an earlier read keeps a later one from being asked."""
+    r = armed(tmp_path)
+    w = Wire(r, {p: [fault] * 99 for p in FOUR})
+    assert run(r) == jobs.FAILED
+    assert [p for p, _ in w.asked] == [ACCOUNT, ACCOUNT, POSITIONS, POSITIONS, ORDERS, ORDERS, FILLS, FILLS]
+    assert result(r)["code"] == BROKER_UNREADABLE and block(r) is None
+    assert r.pages.count(BROKER_UNREADABLE) == 1 and r.pages.count(UNREADABLE) == 1
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        401,
+        403,
+        404,
+        422,
+        httpx.Response(302, headers={"location": "https://elsewhere.test/"}),
+        httpx.Response(200, text="{"),
+        httpx.Response(200, json="no list, no object"),
+        httpx.Response(200, json=["no object"]),
+    ],
+    ids=["401", "403", "404", "422", "redirect", "no-json", "wrong-shape", "wrong-row"],
+)
+@pytest.mark.parametrize("path", FOUR)
+def test_eodflat_an_answer_that_refuses_or_is_malformed_is_never_asked_again(
+    tmp_path: Path, path: str, fault: Any
+) -> None:
+    r = armed(tmp_path)
+    w = Wire(r, {path: [fault]})
+    start = r.clock.t.replace(hour=16, minute=45)
+    run(r)
+    assert len(w.times(path)) == 1 + int(path == ACCOUNT)  # the account's second read is the one of every run
+    assert r.clock.t == start  # nothing was waited for
+
+
+def test_eodflat_the_run_is_under_a_minute_with_every_read_hanging_twice(tmp_path: Path) -> None:
+    """Its slowest night: each call ends only at its own limits."""
+    r = armed(tmp_path)
+    w = Wire(r, {p: [HANGS] * 99 for p in FOUR})
+    start = r.clock.t.replace(hour=16, minute=45)
+    assert run(r) == jobs.FAILED
+    assert (r.clock.t - start).total_seconds() < 60
+    assert {p for p, _ in w.asked} == set(FOUR) and result(r)["code"] == BROKER_UNREADABLE
+
+
+def test_eodflat_every_read_that_times_out_twice_is_asked_twice_and_in_time(tmp_path: Path) -> None:
+    """The host answers the connection at once and then says nothing: every second try is made, within the minute."""
+    r = armed(tmp_path)
+    w = Wire(r, {p: [httpx.ReadTimeout("x")] * 99 for p in FOUR})
+    limits: list[float] = []
+
+    def hang(_path: str) -> None:
+        r.clock.t += dt.timedelta(seconds=limits[0])
+
+    plain = w.answer
+
+    def answer(req: httpx.Request) -> httpx.Response:
+        limits[:] = [req.extensions["timeout"]["read"]]
+        return plain(req)
+
+    w.on_ask = hang
+    w.b._c = httpx.Client(base_url=w.b.base, transport=httpx.MockTransport(answer), timeout=w.b._c.timeout)
+    start = r.clock.t.replace(hour=16, minute=45)
+    assert run(r) == jobs.FAILED
+    assert [len(w.times(p)) for p in FOUR] == [2, 2, 2, 2]
+    assert (r.clock.t - start).total_seconds() < 60
+
+
+def test_eodflat_what_the_second_try_shows_is_blocked_and_told_before_the_fills_are_asked(tmp_path: Path) -> None:
+    r = armed(tmp_path)
+    w = Wire(r, {ACCOUNT: [503], POSITIONS: [503], FILLS: [503, 503]}, {POSITIONS: [ROW]})
+    seen: list[bool] = []
+    w.on_ask = lambda path: seen.append(block(r) is not None and NOT_FLAT in r.pages) if path == FILLS else None
+    assert run(r) == jobs.REFUSED
+    assert seen == [True, True] and result(r)["code"] == NOT_FLAT
+    assert r.pages[-2:] == [NOT_FLAT, BROKER_UNREADABLE]
+    assert len(w.times(ACCOUNT)) == 2  # not a third time: the fills were not read
+
+
+def test_eodflat_open_orders_that_fail_twice_leave_a_refused_entry_open_before_the_fills(tmp_path: Path) -> None:
+    r, _ = answered(tmp_path, NO_FUNDS)
+    w = Wire(r, {ORDERS: [503, 503]})
+    seen: list[bool] = []
+    w.on_ask = lambda path: seen.append(block(r) is not None and NOT_FLAT in r.pages) if path == FILLS else None
+    assert run(r) == jobs.REFUSED and result(r)["code"] == NOT_FLAT
+    assert seen == [True] and len(w.times(ORDERS)) == 2
+
+
+def test_eodflat_the_serving_gateway_s_reads_keep_their_back_off_and_their_limits(tmp_path: Path) -> None:
+    """Only the end-of-day run asks this way, and only while it runs."""
+    r = armed(tmp_path)
+    w = Wire(r, {POSITIONS: [503]})
+    assert run(r) == jobs.OK
+    limits: list[Any] = []
+    w.faults = {POSITIONS: [503]}
+    w.b._c.event_hooks = {"request": [lambda q: limits.append(q.extensions["timeout"])]}
+    asked = len(w.asked)
+    for _ in range(2):
+        with pytest.raises(TransportError):
+            w.b.positions()
+    assert len(w.asked) == asked + 1  # the second was not sent: it backs off
+    assert (limits[0]["connect"], limits[0]["read"]) == (3.05, 10.0)
+
+
 # ---- the block ---------------------------------------------------------------------------------------------------
 def test_eodflat_the_not_flat_block_names_the_date_and_its_own_code_and_no_mismatch(tmp_path: Path) -> None:
     eod.write_not_flat_block(tmp_path, dt.date(2026, 12, 22))
