@@ -75,3 +75,24 @@ def stop_in_time(oms: OMS, t: Trade, now: dt.datetime, limit_s: float) -> bool |
             raise e.__cause__ from None  # a read the broker refuses (`Sender.read_id`): not judged, and told
         return None
     return False if due else None
+
+
+def found_in_time(oms: OMS, t: Trade, limit_s: float) -> bool:
+    """What takes the mark of a late first stop back: the trade's own stop is shown resting for every lot held, and the
+    broker's own two times, the buy's `filled_at` and the stop's `submitted_at`, say that it was there within `limit_s`.
+    A time that is missing or cannot be read, or a stop dated before its fill, says nothing: the mark stays. So it does
+    while the stop's cancel is asked or a sell of the trade has no proven end, one settled absent included."""
+    entry, cur = oms.s.ob.legs.get(t.entry_cid), oms.s._open.get(t.stop_broker_id)
+    if entry is None or not entry.broker_id or cur is None or cur.submitted_at is None:
+        return False
+    if not statuses.is_resting_protection(cur) or cur.remaining < t.held:
+        return False
+    sells = (oms.s.ob.legs.get(c) for c in t.exit_cids)
+    if cur.id in oms.s.cancel_asked or any(x is None or not x.terminal for x in sells):
+        return False
+    try:
+        buy = oms.s.view(entry.broker_id)
+        filled = parse_ts(str(buy.raw.get("filled_at"))) if buy is not None else None
+    except (ClockError, TransportError):
+        return False
+    return filled is not None and 0 <= (cur.submitted_at - filled).total_seconds() <= limit_s

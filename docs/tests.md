@@ -2152,6 +2152,15 @@ the broker has shown within 60 s, on the broker's own times, is closed by the ma
 - `test_guard_f7_a_stop_the_broker_took_inside_sixty_seconds_is_in_time_however_late_a_poll_sees_it_resting`
 - `test_guard_f7_a_stock_whose_stop_leg_went_live_with_the_fill_is_in_time_however_late_the_first_poll`
 
+A lost first stop that is found after the mark, and what takes the mark back or leaves it
+(unit/test_late_mark_taken_back.py):
+
+- `test_f7_a_first_stop_found_after_the_mark_and_in_time_by_the_brokers_times_keeps_its_trade`
+- `test_f7_the_mark_stays_when_the_brokers_times_do_not_prove_the_stop`
+- `test_f7_a_stop_for_only_part_of_the_lots_takes_no_mark_back`
+- `test_f7_a_stop_whose_cancel_is_asked_for_a_sell_takes_no_mark_back`
+- `test_f7_a_sell_that_was_lost_and_can_still_turn_up_takes_no_mark_back`
+
 ## STK: what the standing stops keep (unit/test_standing_stops_kept.py)
 
 What a stop keeps is on disk and survives a restart, a latch that cannot be written is a fault told as one, nothing

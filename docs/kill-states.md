@@ -522,6 +522,11 @@ a trade with a stop of its own resting now is not closed for it. A stock's stop 
 fill and is in time. The closer goes on with a trade left `exiting` after its sell ended, and adds nothing while a sell
 of the trade still works.
 
+The mark is taken back (noted `STOP_WAS_IN_TIME`) when a first stop whose send was lost is found after all and the broker
+proves it: the stop rests for every lot held, the broker's own two times say that it was there within the 60 seconds,
+its cancel is not asked and no sell of the trade is without a proven end. With a time that is missing, unreadable or
+before the fill the mark stays, and the trade is closed. The latch and the disarm stand in either case.
+
 **The closers' time.** Closing a late trade, or a silent engine's, starts by cancelling its stop. That is asked only
 when what is left of the poll's 5 s holds the cancel, its landing and the sell, at the times the broker has just taken;
 otherwise the stop rests on and the trade is worked before any other at the next poll, the oldest try first. A trade

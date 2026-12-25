@@ -14610,6 +14610,87 @@ BREAKS += [
         ),
     ),
     b(
+        "F7",
+        "unit/test_audit_a_items.py::test_a2_a_stop_the_broker_reports_after_absent_is_the_trades_stop_and_kill_3_sells_through_it",
+        "risk/standing.py",
+        "a trade marked late is closed though its first stop is found and was in time",
+        (
+            "        elif late and fresh and _found_since(t) and",
+            "        elif False and late and fresh and _found_since(t) and",
+        ),
+    ),
+    b(
+        "F7",
+        "unit/test_standing_stops_faults.py::test_s1_a_closer_that_keeps_failing_is_paged_and_logged_once_and_resolved_when_it_ends",
+        "risk/standing.py",
+        "the late mark is taken back though no stop of the trade was lost and found",
+        ("fresh and _found_since(t) and", "fresh and"),
+    ),
+    b(
+        "F7",
+        "unit/test_late_mark_taken_back.py::test_f7_the_mark_stays_when_the_brokers_times_do_not_prove_the_stop[the buy's time cannot be read]",
+        "protect/first_stop.py",
+        "a buy's time that cannot be read takes the late mark back",
+        (
+            "    except (ClockError, TransportError):\n        return False\n    return filled",
+            "    except (ClockError, TransportError):\n        return True\n    return filled",
+        ),
+    ),
+    b(
+        "F7",
+        "unit/test_late_mark_taken_back.py::test_f7_the_mark_stays_when_the_brokers_times_do_not_prove_the_stop[the stop's time is missing]",
+        "protect/first_stop.py",
+        "a stop with no time of the broker's takes the late mark back",
+        (
+            "cur is None or cur.submitted_at is None:\n        return False",
+            "cur is None or cur.submitted_at is None:\n        return cur is not None",
+        ),
+    ),
+    b(
+        "F7",
+        "unit/test_late_mark_taken_back.py::test_f7_the_mark_stays_when_the_brokers_times_do_not_prove_the_stop[the stop is dated before the buy]",
+        "protect/first_stop.py",
+        "a stop dated before its buy takes the late mark back",
+        (
+            "and 0 <= (cur.submitted_at - filled).total_seconds() <= limit_s",
+            "and (cur.submitted_at - filled).total_seconds() <= limit_s",
+        ),
+    ),
+    b(
+        "F7",
+        "unit/test_late_mark_taken_back.py::test_f7_the_mark_stays_when_the_brokers_times_do_not_prove_the_stop[the stop came too late]",
+        "protect/first_stop.py",
+        "a stop that came after the limit takes the late mark back",
+        (
+            "and 0 <= (cur.submitted_at - filled).total_seconds() <= limit_s",
+            "and 0 <= (cur.submitted_at - filled).total_seconds()",
+        ),
+    ),
+    b(
+        "F7",
+        "unit/test_late_mark_taken_back.py::test_f7_a_stop_for_only_part_of_the_lots_takes_no_mark_back",
+        "protect/first_stop.py",
+        "a stop for part of the lots takes the late mark back",
+        (
+            "    if not statuses.is_resting_protection(cur) or cur.remaining < t.held:",
+            "    if not statuses.is_resting_protection(cur):",
+        ),
+    ),
+    b(
+        "F7",
+        "unit/test_late_mark_taken_back.py::test_f7_a_stop_whose_cancel_is_asked_for_a_sell_takes_no_mark_back",
+        "protect/first_stop.py",
+        "the late mark is taken back though the stop's cancel is asked",
+        ("    if cur.id in oms.s.cancel_asked or any(", "    if any("),
+    ),
+    b(
+        "F7",
+        "unit/test_late_mark_taken_back.py::test_f7_a_sell_that_was_lost_and_can_still_turn_up_takes_no_mark_back",
+        "protect/first_stop.py",
+        "the late mark is taken back beside a sell with no proven end",
+        (" or any(x is None or not x.terminal for x in sells):", ":"),
+    ),
+    b(
         "LO-19",
         "unit/test_fill_without_price.py::test_lo19_a_close_asked_while_the_order_list_is_unread_after_a_restart_sends_nothing[kill3]",
         "oms/manager.py",

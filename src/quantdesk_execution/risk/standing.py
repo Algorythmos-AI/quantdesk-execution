@@ -56,6 +56,9 @@ not keep it protected trips `unprotected`, the latch that already means that.
     the closer the manager already has for a stop that cannot be kept resting (`OMS._give_up`:
     PROTECT_FAILED_CLOSING, the collared flatten), one try each GIVE_UP_EVERY until it is flat, across restarts.
     The trade is not marked given up: between the tries the manager keeps a stop under it as for any other trade.
+    The mark is taken back (STOP_WAS_IN_TIME) only when that stop is found after all, on the broker's proof: it rests
+    for every lot held, the broker's own times say it was there in time, and no sell of the trade is on its way. The
+    latch and the disarm stand.
     Judged on a fresh view only, once a trade in this process; a trade judged in time is not asked again, and one
     the manager has itself given up is the manager's to close.
   * A trade the manager gave up (more than `max_rerest` tries to rest its stop again, the H1 timer) or that the
@@ -104,7 +107,7 @@ from quantdesk_core.safety import DisarmReason
 from quantdesk_execution.broker.base import BrokerError
 from quantdesk_execution.oms.manager import GIVE_UP_EVERY, MAX_SELL_REFUSALS
 from quantdesk_execution.oms.trades import Trade
-from quantdesk_execution.protect.first_stop import stop_in_time
+from quantdesk_execution.protect.first_stop import found_in_time, stop_in_time
 from quantdesk_execution.risk.latches import STANDING
 
 if TYPE_CHECKING:
@@ -128,10 +131,18 @@ UNHEARD_QUIET_S: Final = 120.0  # so long after the start an arming waits unpage
 CLOSE_CALLS: Final = 5  # two position reads, the stop's read, the cancel and the sell, each taken to last as a read
 CANCEL_GUESS_S: Final = 1.0  # a cancel's landing, until this process has waited for one
 LATE: Final = "STOP_NOT_CONFIRMED_IN_TIME"  # the note on a trade whose first stop the broker did not show in time
+FOUND: Final = "STOP_WAS_IN_TIME"  # the note that takes it back: the broker shows that stop after all, by its own times
 
 
 def _late(t: Trade) -> bool:
-    return any(n[1:2] == [LATE] for n in t.notes)
+    said = [n[1] for n in t.notes if n[1:2] in ([LATE], [FOUND])]
+    return said[-1:] == [LATE]
+
+
+def _found_since(t: Trade) -> bool:
+    """The manager found a stop of the trade that was lost (STOP_FOUND_LATE) after the trade was marked late."""
+    said = [n[1] for n in t.notes if n[1:2] in ([LATE], ["STOP_FOUND_LATE"])]
+    return LATE in said and said[-1] != LATE
 
 
 class StandingStops:
@@ -501,6 +512,10 @@ class StandingStops:
                 t.latched.setdefault(UNPROTECTED, False)  # saved with the note: neither is ever there alone
                 gw.oms.note(t, LATE)  # on the trade's file: a restart goes on closing it
                 late = True
+        elif late and fresh and _found_since(t) and found_in_time(gw.oms, t, gw.lim.first_stop_s):
+            self._stop_in_time.add(t.trade_id)
+            gw.oms.note(t, FOUND)  # nothing more is sold for it; the latch and the disarm stand
+            late = False
         if late:
             self.given_up(t)  # before the sell, and never in its way
             if self._due(t):
