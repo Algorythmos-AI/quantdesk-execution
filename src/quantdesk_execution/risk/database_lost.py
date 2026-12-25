@@ -71,6 +71,7 @@ TAKE_BACK_CALLS: Final = 5  # the call under way at the cut-off, the sell's canc
 RECENT_S: Final = 120.0
 # between two reads of a cancelled order that take a call its trade holds
 ASK_AGAIN_S: Final = (2.0, 4.0, 8.0, 16.0)
+VIEW_CALLS: Final = 3  # the account, the open orders, the positions: routine calls
 ALONE_S: Final = 60.0  # the store back, a trade with neither a stop nor a sell for this long is paged
 STOP_KEPT: Final = "DATABASE_LOST_STOP_KEPT"
 NO_STOP: Final = "DATABASE_LOST_NO_STOP"
@@ -224,11 +225,12 @@ class DatabaseLost(Outage):
             self._bare.clear()
             self._said.clear()
             followed = self._followed()
-            followed += [t for t in self._unseen() if t not in followed]
-            if not followed:
+            unseen = [t for t in self._unseen() if t not in followed]
+            if not followed and not unseen:
                 self._asks.clear()
             self._each(followed, self._ask_stop)
-            self._each(self._unseen(), self._ask_sell)
+            self._each(unseen, partial(self._spare_the_view, self._ask_stop))
+            self._each(self._unseen(), partial(self._spare_the_view, self._ask_sell))
             return
         self._failed += 1
         if self._failed == 1:
@@ -287,6 +289,13 @@ class DatabaseLost(Outage):
 
         usable = self.gw._snapshot_usable()
         return [] if usable else [t for t in oms.active() if t.held > 0 and oms._cancel_asked(last(t))]
+
+    def _spare_the_view(self, ask: Callable[[Trade], None], t: Trade) -> None:
+        """The view comes right after this and shows the order too. A read that would leave it one call short of a
+        whole view waits for the next poll; with too few calls for a view in any case it goes out."""
+        budget = getattr(self.gw.oms.s.b, "budget", None)
+        if budget is None or budget.room(VIEW_CALLS, False) == budget.room(VIEW_CALLS + 1, False):
+            ask(t)
 
     def _ask_sell(self, t: Trade) -> None:
         """Its end is read by its id as a stop's is (`_ask_stop`), once a poll: more would take the call that the view

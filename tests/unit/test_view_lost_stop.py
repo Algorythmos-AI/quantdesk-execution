@@ -166,3 +166,21 @@ def test_db3_after_a_restart_the_stop_goes_back_with_the_first_view(tmp_path: Pa
     s.r.sender.confirm_polls = 20
     s.run_for(200)
     assert s.under_stops() or s.r.b.held_qty(OCCS[0]) == 0
+
+
+@pytest.mark.parametrize("order", ["stop", "limit"])
+@pytest.mark.parametrize(("free", "first"), [(0, ""), (2, "get"), (3, "account"), (4, "get")])
+def test_db3_the_read_of_an_order_asked_away_never_takes_the_last_call_that_the_view_needs(
+    tmp_path: Path, order: str, free: int, first: str
+) -> None:
+    """The view takes three free calls. With fewer it cannot come, so the read costs it nothing."""
+    s = begin(tmp_path, "kill 3", land_s=10_000.0) if order == "stop" else selling(tmp_path, "kill 3", 1, "cancel")
+    s.land_s, s._landing = 10_000.0, []
+    s.r.gw._view_at -= SNAPSHOT_MAX_AGE_S  # type: ignore[operator]
+    s.r.sender.release(s.trades[0].trade_id, keep=1)  # the call of its new stop
+    s.use_up(leave=free)
+    s.calls.clear()
+    s.poll()
+    asked = [what for _, what, _ in s.calls]
+    assert (asked[0] if asked else "") == (f"get {order}" if first == "get" else first)
+    assert s.r.gw._snapshot_usable() == (free >= 3)

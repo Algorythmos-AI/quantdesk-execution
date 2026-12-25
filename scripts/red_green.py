@@ -13776,14 +13776,14 @@ BREAKS += [
         f"{VL}::test_db3_a_stop_that_filled_unseen_is_booked_and_nothing_is_sent[account]",
         "risk/database_lost.py",
         "the view stays away, a stop asked away is not read",
-        ("            followed += [t for t in self._unseen() if t not in followed]\n", ""),
+        ("            self._each(unseen, partial(self._spare_the_view, self._ask_stop))\n", ""),
     ),
     b(
         "DB-3",
         f"{VL}::test_db3_a_sell_asked_away_is_followed_to_its_end_and_the_stop_is_for_what_is_left[account-kill 3-1]",
         "risk/database_lost.py",
         "the view stays away, a sell asked away is not read",
-        ("            self._each(self._unseen(), self._ask_sell)\n", ""),
+        ("            self._each(self._unseen(), partial(self._spare_the_view, self._ask_sell))\n", ""),
     ),
     b(
         "DB-3",
@@ -13800,6 +13800,16 @@ BREAKS += [
         (
             "        self.gw.oms._closing.add(t.trade_id)\n        try:\n            self._rest_bare(t)",
             "        try:\n            self._rest_bare(t)",
+        ),
+    ),
+    b(
+        "DB-3",
+        f"{VL}::test_db3_the_read_of_an_order_asked_away_never_takes_the_last_call_that_the_view_needs[3-account-stop]",
+        "risk/database_lost.py",
+        "the view too old, a read by id takes the last call that the view needs",
+        (
+            "        if budget is None or budget.room(VIEW_CALLS, False) == budget.room(VIEW_CALLS + 1, False):\n            ask(t)",
+            "        if budget is not self:\n            ask(t)",
         ),
     ),
     b(

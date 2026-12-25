@@ -57,6 +57,7 @@ class Night:
             -1
         )  # the state right before this call is kept: `before`, and `ask`, whether that call is one of DB-3
         self.before, self.ask_unseen = "", False
+        self.beside: list[tuple[float, str]] = []  # a sell order for lots that another still offers
         self.away: dict[str, set[str]] = {"limit": set(), "stop": set()}  # the orders whose cancel was asked
         self.calls: list[tuple[float, str, str, bool]] = []  # when, what, of which symbol, sent (or refused by us)
         self.bud = RateBudget(monotonic=lambda: r.clock().timestamp())
@@ -83,7 +84,7 @@ class Night:
                 self.away[rec.type].add(a[0])
             if name == "place" and a[0].side == "sell":  # never more on sale than held
                 out_now = sum(x.qty - x.filled for x in self.r.b.working(a[0].symbol))
-                assert out_now + a[0].qty <= self.r.b.held_qty(a[0].symbol)
+                self.beside += [(self.t, a[0].symbol)] if out_now + a[0].qty > self.r.b.held_qty(a[0].symbol) else []
             pool: Any = "routine"
             what, sym = name, rec.symbol if rec is not None else ""
             if name == "place":
@@ -220,7 +221,7 @@ NIGHTS: dict[str, tuple[int, int, int, int, str]] = {
     "6": (160, 0, 3, 0, "11ec91a2413bf57a"),
     "9": (191, 256, 63, 2, "703d3843fc9c6724"),
     "15": (151, 122, 9, 1, "cf5458aabe929234"),
-    "20": (123, 145, 9, 1, "e8b15f20a9260760"),
+    "20": (124, 172, 9, 2, "6910fa6f1f96cca2"),
     "24": (204, 148, 29, 1, "947662c374740d0b"),
     "29": (103, 104, 9, 1, "f88d20ca01006f40"),
     "34": (343, 65, 48, 0, "59ff6c9688e9fef0"),
@@ -241,8 +242,8 @@ UNSEEN: dict[str, tuple[int, str, tuple[int, int, int]]] = {
     "9": (383, "6c11299b204a61f8", (11, 7, 4)),
     # ABC's sell had ended: its stop is back at 57 s, not 117 s
     "15": (150, "5c9470437431775c", (1, 1, 0)),
-    # no gain and a cost: ABC's stop goes back when it did (77 s), but the read of its sell took the call that the view
-    # needed, so the next whole view comes at 137 s, not 77 s, and the page of the old view is one long one, not two
+    # no gain: our own budget refuses each read of ABC's sell, and none is asked where it would take a call that the view
+    # needs (77 s). Every call that goes out is the old one
     "20": (145, "c2cb0173aab56498", (1, 1, 0)),
     # no gain: as seed 9, with DEF's sell
     "24": (287, "23257e22521935f5", (6, 6, 0)),
@@ -266,7 +267,7 @@ def test_db3_a_night_with_a_view_too_old_is_the_same_until_an_order_asked_away_i
 ) -> None:
     calls, before, sold = UNSEEN[seed]
     s = night(int(seed), tmp_path, calls)
-    assert s.before == before and s.ask_unseen
+    assert s.before == before and s.ask_unseen and s.beside == []
     got = s.sold()
     assert got[:2] == sold[:2]  # no sell more, and no sell asked away more
     assert got[2] <= sold[2]  # a stop more is asked away only where one more was put back

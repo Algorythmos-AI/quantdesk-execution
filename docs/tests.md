@@ -1926,6 +1926,7 @@ unit/test_view_lost_stop.py, an order asked away while the view of the account s
 - `test_db3_a_view_that_comes_and_goes_costs_one_stop_a_turn`
 - `test_db3_an_exit_asked_again_while_the_view_stays_away_leaves_no_lot_alone`
 - `test_db3_after_a_restart_the_stop_goes_back_with_the_first_view`
+- `test_db3_the_read_of_an_order_asked_away_never_takes_the_last_call_that_the_view_needs`
 
 unit/test_read_backoff.py, how long the adapter waits after a read that failed:
 
