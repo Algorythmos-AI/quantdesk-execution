@@ -26,9 +26,10 @@ from quantdesk_core import ledger
 from doubles.fake_broker import Rec
 from doubles.rig import Rig
 from quantdesk_execution.oms.trades import Trade
+from quantdesk_execution.outbox.machine import S
 from quantdesk_execution.types import OrderRequest
 from unit.test_exit_saves_unwritten import LOTS, SYM, exit_doc, opened, polls, sells
-from unit.test_orders_given_back import _full_disk_exit, _more_lots, _no_space, _restarted
+from unit.test_orders_given_back import LEASE_RUNS_OUT_S, _full_disk_exit, _more_lots, _no_space, _restarted
 
 FOUND = "ORDER_FOUND_AT_BROKER"
 
@@ -66,6 +67,14 @@ def _shown(o: Rec) -> None:
     o.hidden, o.lag = False, 0
 
 
+def _restarted_again(r: Rig) -> Trade:
+    r.clock.sleep(LEASE_RUNS_OUT_S)
+    r.holder = "execution.serve.3"
+    r.restart()
+    (t,) = r.oms.trades.values()
+    return t
+
+
 BROKERS = pytest.mark.parametrize(
     ("lax", "others"), [(True, 0), (False, LOTS), (True, LOTS)], ids=["lax", "other_lots", "lax-other_lots"]
 )
@@ -100,6 +109,8 @@ def test_fx3_with_no_other_lots_the_sell_shown_later_is_followed_and_the_stop_go
     r, t, sell = _hidden_sell(tmp_path, monkeypatch, lax=False, others=0)
     assert r.b.resting_stops(SYM) == []
     _shown(sell)
+    polls(r, 1)
+    assert t.exit_cids == [sell.cid] and r.b.orders[sell.id].status == "canceled"
     r.fill_sells_when_sleeping(SYM)
     r.kill(3)
     polls(r, 40)
@@ -118,6 +129,27 @@ def test_fx3_a_sell_that_fills_while_its_cancel_is_out_takes_the_stop_with_it(
     r.b.slow_cancel = False
     polls(r, 3)
     assert t.state == "closed" and t.held == 0 and _trade_sold(r) == LOTS and _on_sale(r) == []
+
+
+@pytest.mark.parametrize("found_by", ["open_orders", "next_start"])
+def test_fx3_a_sell_whose_id_the_next_exit_was_refused_for_is_found_all_the_same(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, found_by: str
+) -> None:
+    """An exit asked before the hidden sell is shown takes its number: the broker refuses the id. The refused leg is in
+    the outbox under that id, and is not the order the broker has."""
+    r, t, sell = _hidden_sell(tmp_path, monkeypatch, lax=False, others=LOTS)
+    r.submit(exit_doc(r, 19.97))
+    assert r.outbox.legs[sell.cid].state is S.REFUSED and "DUPLICATE_TERMS_DIFFER" in r.pages
+    _shown(sell)
+    if found_by == "next_start":
+        t = _restarted_again(r)
+    polls(r, 2)
+    assert len(_notes(t, FOUND)) == 1 and t.exit_cids == [sell.cid]
+    assert r.b.orders[sell.id].status == "canceled" and [x.type for x in _on_sale(r)] == ["stop"]
+    r.fill_sells_when_sleeping(SYM)
+    r.kill(3)
+    polls(r, 10)
+    assert t.state == "closed" and _trade_sold(r) == LOTS and _on_sale(r) == []
 
 
 def _hidden_stop(tmp: Path, mp: pytest.MonkeyPatch) -> tuple[Rig, Trade, Rec, Rec]:
