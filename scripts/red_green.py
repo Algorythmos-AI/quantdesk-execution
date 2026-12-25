@@ -14745,11 +14745,31 @@ JX = "unit/test_joined_second_exit.py"
 BREAKS += [
     b(
         "JOIN",
+        "unit/test_joined_lost.py::test_joined_a_stop_from_before_a_raise_that_is_shown_late_is_not_kept_under_the_trade_s_level",
+        "oms/manager.py",
+        "a stop shown late is kept under the trade's level when it covers lots of its own",
+        (
+            "        if beside and t.active and not leg.terminal and not under:",
+            "        if beside and t.active and not leg.terminal:",
+        ),
+    ),
+    b(
+        "JOIN",
+        "unit/test_joined_lost.py::test_joined_a_stop_given_back_at_an_earlier_start_is_kept_when_the_next_finds_a_newer_one_for_other_lots",
+        "oms/manager.py",
+        "a stop shown late at the trade's own level is ended as one under it",
+        (
+            "(leg.request.stop_price or Decimal(0)) < t.stop_price",
+            "(leg.request.stop_price or Decimal(0)) <= t.stop_price",
+        ),
+    ),
+    b(
+        "JOIN",
         "unit/test_joined_lost.py::test_joined_a_stop_given_back_at_an_earlier_start_is_kept_when_the_next_finds_a_newer_one_for_other_lots",
         "oms/manager.py",
         "a stop given back that covers lots of its own is ended as one too many",
         (
-            "        if beside and t.active and not leg.terminal:",
+            "        if beside and t.active and not leg.terminal and not under:",
             '        if beside and t.active and leg.kind != "protect" and not leg.terminal:',
         ),
     ),

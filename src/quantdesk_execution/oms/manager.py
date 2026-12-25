@@ -354,7 +354,10 @@ class OMS:
         beside = t.stop_broker_id if t.stop_broker_id != leg.broker_id and self._rests(t.stop_broker_id) else ""
         # every stop of the trade: a second one can rest since a sell of a part was lost (`_part_stops`)
         stops = [o for o in self.stops_resting(t, list(self.s._open.values())) if o.id != leg.broker_id]
-        if beside and t.active and not leg.terminal:
+        # FF-5: one sent before a raise is not kept, whatever it covers: its lots would stay at the old level, for a move
+        # to the level the trade has is refused. An order sits on the tick at or above its level: no rounding here
+        under = leg.kind == "protect" and (leg.request.stop_price or Decimal(0)) < t.stop_price
+        if beside and t.active and not leg.terminal and not under:
             # by the whole orders, not by what is left of them: a fill of this poll is not booked yet
             out = {o.id: o.qty for o in stops} | {leg.broker_id or "": leg.request.qty}
             if leg.kind == "protect":  # and every sell of the trade that may be working

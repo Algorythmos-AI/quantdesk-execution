@@ -36,7 +36,7 @@ from unit.test_orders_shown_late import (
     _restarted_again,
     _shown,
 )
-from unit.test_t1_t2_exit_and_restart import next_process
+from unit.test_t1_t2_exit_and_restart import next_process, option_entry
 from unit.test_two_stops import resting, two_stops
 
 
@@ -336,24 +336,81 @@ def test_joined_a_stop_shown_late_beside_a_working_sell_of_a_part_is_one_too_man
     assert after == ["canceled"] and t.held == LOTS
 
 
-def test_joined_a_stop_given_back_at_an_earlier_start_is_kept_when_the_next_finds_a_newer_one_for_other_lots(
-    tmp_path: Path,
-) -> None:
+def _two_given_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, raised: str = "0"
+) -> tuple[Rig, Trade, Rec, Rec, Decimal]:
     """An earlier start gave the trade's stop for 2 lots back (its note). The process ended when the journal had the
-    second stop, for the third lot, and the trade's file had not. The next start makes that one the trade's stop: the
-    one for 2 lots covers lots of its own, and is not one too many."""
+    second stop, for the third lot and at a level `raised` by so much, and the trade's file had not. The next start
+    has made that one the trade's stop; nothing was polled yet."""
+    starts = next_process
+
+    def raises_first(r: Rig) -> None:
+        starts(r)
+        (t,) = r.oms.active()
+        t.stop_price += Decimal(raised)
+
+    monkeypatch.setattr("unit.test_two_stops.next_process", raises_first)
     r, t, _, _, extra = two_stops(tmp_path)
     r.b.pos[OCC][0] += 5
-    mine = {t.stop_broker_id, extra}
-    second = t.protect_cids.pop()
+    old, second = r.b.orders[t.stop_broker_id], t.protect_cids.pop()
     assert r.outbox.legs[second].broker_id == extra
+    level, t.stop_price = t.stop_price, old.stop or Decimal(0)
     t.notes = [n for n in t.notes if n[1] != "PART_STOP_RESTED"]
     r.oms.note(t, "ORDER_FOUND_AT_BROKER", "protect", t.stop_cid)
     r.clock.sleep(121)
     r.holder = "execution.serve.3"
     r.restart()
+    (t,) = r.oms.trades.values()
+    assert t.stop_broker_id == extra and t.stop_price == level
+    return r, t, old, r.b.orders[extra], level
+
+
+def test_joined_a_stop_given_back_at_an_earlier_start_is_kept_when_the_next_finds_a_newer_one_for_other_lots(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The stop for 2 lots covers lots of its own, at the trade's level, and is not one too many."""
+    r, _, old, second, _ = _two_given_back(tmp_path, monkeypatch)
     assert _lots_bare(r, 60) == 0
-    assert mine == {x.id for x in r.b.resting_stops(OCC)}
+    assert {old.id, second.id} == {x.id for x in r.b.resting_stops(OCC)}
+    assert not [x for x in r.pages if x.startswith(("NO_STOP", "PROTECT_MISSING"))]
+
+
+def _bare_in_a_raise(tmp_path: Path) -> float:
+    """How long the lots of a trade have no stop while an engine raises it."""
+    r = Rig(tmp_path)
+    r.arm(per_trade_max_loss_usd=1000, per_day_max_loss_usd=5000, per_week_max_loss_usd=9000)
+    t = option_entry(r, 3)
+    r.b.pos[OCC][0] += 5
+    polls(r, 1)
+    bare, last = 0.0, r.clock()
+
+    def look() -> None:
+        nonlocal bare, last
+        bare += 0.0 if sum(resting(r)) >= 3 else (r.clock() - last).total_seconds()
+        last = r.clock()
+
+    r.b.slow_cancel = True
+    r.clock.on_sleep += [r.b.settle, look]
+    level = t.stop_price + Decimal("0.10")
+    assert r.oms.move_stop(t, level, {p.symbol: p for p in r.b.positions()}, r.b.open_orders()) == ""
+    run_plain(r, 10)
+    return bare
+
+
+def test_joined_a_stop_from_before_a_raise_that_is_shown_late_is_not_kept_under_the_trade_s_level(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The same with the trade raised after the stop for 2 lots was sent (FF-5: a stop is never lowered). Kept, it would
+    leave those lots at the old level until a higher raise: the same one again is refused. It ends, and they get their
+    stop at the trade's level, without one for no longer than in an ordinary raise."""
+    r, t, old, second, level = _two_given_back(tmp_path, monkeypatch, "0.10")
+    r.b.slow_cancel = True
+    r.clock.on_sleep.append(r.b.settle)
+    assert old.stop is not None and old.stop < level
+    bare = _lots_bare(r, 60)
+    assert old.status == "canceled" and second.status == "new" and resting(r) == [1, 2]
+    assert {x.stop for x in r.b.resting_stops(OCC)} == {level} and t.stop_price == level
+    assert 0 < bare <= _bare_in_a_raise(tmp_path / "raise") <= 2
     assert not [x for x in r.pages if x.startswith(("NO_STOP", "PROTECT_MISSING"))]
 
 
