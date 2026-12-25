@@ -1398,7 +1398,7 @@ open, was written `OK` whenever the fills agreed. Now, from the session's close 
 the next arming refused by the reconcile block, exit 3) unless the fills were read and disagree, which is still
 `RECONCILE_MISMATCH` (both are paged). Only the account and the positions are read before the block and its page, and
 nothing that fails later takes them away. An entry the broker refused is not an open trade once it was looked for and
-not found. With nothing known to be held or open, fills or an account that cannot be read, or another account, are
+not found, and the open orders of the run do not hold it. Each read is asked once more when no answer came. With nothing known to be held or open, fills or an account that cannot be read, or another account, are
 `EOD_RECONCILE_BROKER_UNREADABLE`, and positions that cannot be read, or not whole, are `EOD_POSITIONS_UNREADABLE`
 (both paged, exit 1, no block). A block that cannot be written is paged too (`EOD_BLOCK_UNWRITTEN`). The run judges its
 own read of the broker (`jobs._positions`: `broker.positions()`), never the positions a gateway kept in memory from its
@@ -1461,8 +1461,19 @@ last good view. docs/reconcile.md section 2 has the table.
 - `test_eodflat_an_entry_that_never_reached_the_broker_does_not_block_every_night`
 - `test_eodflat_an_absent_entry_is_open_until_its_late_watch_is_over`
 - `test_eodflat_everything_else_about_an_open_trade_stays_strict` (nine cases)
-- `test_eodflat_an_entry_the_broker_refused_does_not_cost_the_next_night` (400, 403, 404, 422)
-- `test_eodflat_any_answer_that_is_no_refusal_stays_open_for_the_late_watch` (a timeout, 408, 429, 5xx, no status)
+- `test_eodflat_an_entry_the_broker_refused_does_not_cost_the_next_night` (400, 401, 403, 422)
+- `test_eodflat_any_answer_that_is_no_refusal_stays_open_for_the_late_watch` (a timeout, 5xx, no status, and every 4xx but those four)
+- `test_eodflat_a_row_kept_under_a_wider_rule_reads_as_not_refused`
+- `test_eodflat_a_refused_entry_that_is_working_after_all_is_not_flat`
+- `test_eodflat_an_entry_working_after_its_late_watch_is_not_flat`
+- `test_eodflat_only_an_order_that_is_over_lets_its_entry_go`
+- `test_eodflat_an_absent_entry_is_open_when_the_open_orders_cannot_be_read` (refused, and past its late watch)
+- `test_eodflat_a_flat_night_is_judged_as_ever_when_the_open_orders_cannot_be_read`
+- `test_eodflat_an_open_order_that_names_no_client_id_is_not_a_read_to_let_an_entry_go_by`
+- `test_eodflat_a_bad_open_orders_row_is_counted_and_the_rows_themselves_read_as_before`
+- `test_eodflat_the_open_orders_are_read_once_for_the_decision_and_the_orphans`
+- `test_eodflat_a_night_not_flat_by_its_open_orders_is_told_before_the_rest_is_read`
+- `test_eodflat_a_refused_entry_working_before_the_close_is_not_judged_and_not_ok`
 - `test_eodflat_a_refused_entry_is_let_go_on_nothing_less_than_all_the_conditions`
 - `test_eodflat_a_fill_of_a_refused_entry_that_shows_up_is_a_mismatch`
 - `test_eodflat_the_refusal_is_all_a_restart_learns_from_its_new_journal_field`
@@ -1473,6 +1484,14 @@ last good view. docs/reconcile.md section 2 has the table.
 - `test_eodflat_an_account_that_cannot_be_read_does_not_hide_what_its_key_holds`
 - `test_eodflat_an_account_read_at_the_second_try_is_verified_for_the_whole_run`
 - `test_eodflat_an_empty_account_that_is_not_known_to_be_ours_closes_no_trade`
+- `test_eodflat_a_read_with_no_answer_is_asked_once_more_after_two_seconds` (the account, the positions, the open orders, the fills; 5xx, 429, timeouts, no connection)
+- `test_eodflat_no_read_is_asked_a_third_time_and_none_is_refused_for_another_s_fault`
+- `test_eodflat_an_answer_that_refuses_or_is_malformed_is_never_asked_again` (401, 403, 404, 422, a redirect, no JSON, the wrong shape)
+- `test_eodflat_the_run_is_under_a_minute_with_every_read_hanging_twice`
+- `test_eodflat_every_read_that_times_out_twice_is_asked_twice_and_in_time`
+- `test_eodflat_what_the_second_try_shows_is_blocked_and_told_before_the_fills_are_asked`
+- `test_eodflat_open_orders_that_fail_twice_leave_a_refused_entry_open_before_the_fills`
+- `test_eodflat_the_serving_gateway_s_reads_keep_their_back_off_and_their_limits`
 - `test_eodflat_the_not_flat_block_names_the_date_and_its_own_code_and_no_mismatch`
 - `test_eodflat_a_block_already_there_is_left_as_the_owner_will_find_it`
 - `test_eodflat_a_delivery_is_protected_and_closed_for_the_owner_while_the_block_stands`

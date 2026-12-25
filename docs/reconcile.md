@@ -63,7 +63,8 @@ own open trades. From the session's close on (13:00 on a half day), a position s
 `EOD_NOT_FLAT`: paged once, exit 3, and the next arming refused by the same `/data/reconcile_block.json` (`{"date",
 "mismatches": 0, "code": "EOD_NOT_FLAT"}`; a block already there is left as it is). That is decided, the block
 written and the page sent, before the open orders, the fills, the cash flows, the option events and the day's figures
-are read, and nothing that fails after it takes them away. The day, and whether the session has closed, are those of
+are read, and nothing that fails after it takes them away; only when all that may be open is an entry given up as
+absent (below) are the open orders read first. The day, and whether the session has closed, are those of
 the run's start, and so is the file's `ran_at`: midnight during a read changes nothing. When several things are true,
 the first row that applies is the outcome:
 
@@ -104,14 +105,26 @@ other rows show is still held.
 never reached the broker stays `absent` for good, and stops counting once the positions were read whole and show none
 of its contract, nothing of it filled or was sold, and one of these holds:
 
-- the broker answered the send with a refusal (a 4xx but 408 and 429, `insufficient buying power` for one). The
-  journal keeps it (the raw of the leg's `broker_response`), since this job is another process. Such an entry costs no
-  night;
-- the 8 hours its order is still looked for (`LATE_WATCH`, `outbox/resolver.py`) are over. After a timeout, a 408, a
-  429 or a 5xx the night of that entry is therefore still `EOD_NOT_FLAT`; the next ones are not.
+- the broker answered the send with a refusal: 400, 401, 403 (`insufficient buying power` for one) or 422. The
+  journal keeps it (the raw of the leg's `broker_response`), since this job is another process, and the list is asked
+  again when the journal is read. Such an entry costs no night;
+- the 8 hours its order is still looked for (`LATE_WATCH`, `outbox/resolver.py`) are over. After a timeout, a 5xx or
+  any other 4xx (a 409 can speak of an order that is there) the night of that entry is therefore still
+  `EOD_NOT_FLAT`; the next ones are not.
+
+Either way the broker's open orders must have been read, every row naming its client order id, and hold no order of
+the entry's that may still fill (one that is `done_for_day` may). A refused order can have been placed after all: found
+working, or the open orders not read, the trade is open and the night `EOD_NOT_FLAT`.
 
 A fill of such an entry that shows up is a mismatch like any other. One limit: an entry still working whose trade file
-and journal are both gone leaves nothing to know it by, and on a flat account that night ends `OK`.
+is gone leaves no trade to count, and on a flat account that night ends `OK`. Another: a run by hand from 16:00 on that
+ends `OK` stands as the night's result when the 16:45 run is then missed.
+
+**A second try.** The account, the positions, the open orders and the fills are each asked once more, 2 s later, when
+no answer came: a timeout, no connection, a 5xx or a 429 (whatever its `Retry-After`). A refusal (401, 403 and the
+like) and an answer that cannot be used are never asked again. Each of the run's calls has 5 s to answer, not the
+gateway's 10, and no second try begins 43.5 s after the run's start, so the run is under a minute with every one of
+them failing twice. An earlier read's back-off or cool-down does not keep a later one from being asked.
 
 The cash flows, the option events, the day's P&L and the deliveries are done whatever the outcome, unless the fills or
 the account could not be read. An option delivery held for the owner (section 4) is a position too: a night that ends
@@ -121,8 +134,8 @@ the owner's close need no arming.
 The positions the night is judged by are read from the broker by this run (`broker.positions()`), never taken from
 what a gateway holds in memory: when the broker cannot be read a gateway keeps its last good view and goes on
 answering from it, so an old "flat" would read as flat. The open orders are read by this run too
-(`broker.open_orders()`), for the orphan count only: when they alone cannot be read the count is null and the run's
-outcome is not changed by it.
+(`broker.open_orders()`), once, for the orphan count and for an entry given up as absent: when they alone cannot be
+read the count is null, and the outcome of a night with no such entry is not changed by it.
 
 ## 3. Expiry day (H8)
 
