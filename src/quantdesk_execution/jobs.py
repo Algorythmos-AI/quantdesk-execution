@@ -255,6 +255,30 @@ def pager_check(
     return OK if passed else REFUSED
 
 
+# E-11: a read of the end-of-day run that got no answer is asked once more, this much later
+EOD_AGAIN_S: Final = 2.0
+# and not when the run is older than this: a second try begun by then, and one more read, are over within the minute
+EOD_AGAIN_BY_S: Final = 43.5
+
+
+class _Asks:
+    """How the end-of-day run reads the broker: once, and once more when no answer came (`TransportError.no_answer`:
+    a timeout, no connection, a 5xx, a 429). Never after a refusal, nor for an answer that cannot be used."""
+
+    def __init__(self, gw: Gateway) -> None:
+        self.sleep, self.monotonic = gw.oms.sleep, gw.monotonic
+        self.began = self.monotonic()
+
+    def __call__[T](self, read: Callable[[], T]) -> T:
+        try:
+            return read()
+        except TransportError as e:
+            if not e.no_answer or self.monotonic() - self.began + EOD_AGAIN_S > EOD_AGAIN_BY_S:
+                raise
+        self.sleep(EOD_AGAIN_S)
+        return read()
+
+
 def eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path) -> int:
     """16:45 NY: journal fills vs the broker's FILL activities. A mismatch pages and blocks the next arming.
 
@@ -278,17 +302,20 @@ def eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path) -> int:
     )  # the day and the hour are taken here, once: midnight or the close during a read changes neither
     out: dict[str, Any] = {"code": "EOD_RECONCILE_FAILED", "res": None}
     try:
-        exit_code = _eod_reconcile(gw, broker, data_dir, started, out)
+        with getattr(broker, "one_run", contextlib.nullcontext)():
+            exit_code = _eod_reconcile(gw, broker, _Asks(gw), data_dir, started, out)
     except BaseException:
         _eod_result(gw, data_dir, started, out)
         raise
     return exit_code if _eod_result(gw, data_dir, started, out) or exit_code != OK else FAILED
 
 
-def _eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path, started: dt.datetime, out: dict[str, Any]) -> int:
+def _eod_reconcile(
+    gw: Gateway, broker: Broker, ask: _Asks, data_dir: Path, started: dt.datetime, out: dict[str, Any]
+) -> int:
     day = started.date()
-    refused = _another_account(broker)
-    held, read = ([], False) if refused else _positions(broker)
+    refused = _another_account(broker, ask)
+    held, read = ([], False) if refused else _positions(broker, ask)
     # what is known decides, also when the positions were not read. Only our own account's say that a contract is gone
     symbols = {p.symbol for p in held} if read and broker.account_verified else None
     trades, outbox = list(gw.oms.trades.values()), gw.oms.s.ob
@@ -297,12 +324,14 @@ def _eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path, started: dt.date
     not_flat = something_open and _not_flat(gw, data_dir, started, out)
     if not read and not refused:
         gw.page("EOD_POSITIONS_UNREADABLE")
-    orders, working = (None, None) if refused else _open_orders(broker)  # one read, for the decision and the orphans
+    orders, working = (
+        (None, None) if refused else _open_orders(broker, ask)
+    )  # one read, for the decision and the orphans
     out["orphans"] = _orphans(gw, orders)
     if not something_open:  # then an entry given up as absent: over only when its order is not among them
         something_open = bool(eod.open_trades(trades, outbox, symbols, working, started))
         not_flat = something_open and _not_flat(gw, data_dir, started, out)
-    unreadable, errors = (True, []) if refused else _eod_records(gw, broker, data_dir, day, out)
+    unreadable, errors = (True, []) if refused else _eod_records(gw, broker, ask, data_dir, day, out)
     for code in getattr(broker, "account_refused", ()):  # the policy's codes, as the service pages them at its start
         gw.page(code)
     res: eod.EodResult | None = out["res"]
@@ -335,7 +364,7 @@ def _eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path, started: dt.date
     return exit_code
 
 
-def _another_account(broker: Broker) -> bool:
+def _another_account(broker: Broker, ask: _Asks) -> bool:
     """QD-DEC-0005: a job starts unverified, so this run's own read of the account is put to the owner's policy, as
     the service's is at its start. True: the key opened another account, and nothing of it is read or judged. An
     account that cannot be read is not refused: what its key shows as held still counts, `_eod_records` reads it once
@@ -343,7 +372,7 @@ def _another_account(broker: Broker) -> bool:
     if broker.account_verified:
         return False
     try:
-        broker.account()
+        ask(broker.account)
     except Exception:  # noqa: BLE001 — not read, so nothing is known of it
         return bool(getattr(broker, "account_refused", ()))
     return not broker.account_verified
@@ -390,17 +419,17 @@ def _block_and_page(gw: Gateway, out: dict[str, Any], code: str, write: Callable
 
 
 def _eod_records(
-    gw: Gateway, broker: Broker, data_dir: Path, day: dt.date, out: dict[str, Any]
+    gw: Gateway, broker: Broker, ask: _Asks, data_dir: Path, day: dt.date, out: dict[str, Any]
 ) -> tuple[bool, list[Exception]]:
     """The fills compared (`out["res"]`), the day's result for the week latch, and the deliveries. Returns whether
     the fills or the account could not be read (then nothing after them is done), and every other error. It raises
     nothing: what the run already knows must reach the owner whatever fails here."""
     try:
-        fills = broker.fills(day)
+        fills = ask(lambda: broker.fills(day))
         if getattr(fills, "malformed", 0):  # a row that says no whole quantity: not a comparison to believe
             return True, []
         out["res"] = eod.compare(eod.journal_fills(gw.oms.s.ob, list(gw.oms.trades.values()), day), fills, day)
-        acct = broker.account()
+        acct = ask(broker.account)
     except BrokerError:  # unreachable, or refused (401/403)
         return True, []
     except Exception as e:  # noqa: BLE001 — kept for the caller, which decides what the run ends as
@@ -437,11 +466,11 @@ def _log_eod_errors(errors: list[Exception]) -> None:
     log("eod_reconcile_incomplete", errors=[e.__class__.__name__ for e in errors])
 
 
-def _open_orders(broker: Broker) -> tuple[list[BrokerOrder] | None, set[str] | None]:
+def _open_orders(broker: Broker, ask: _Asks) -> tuple[list[BrokerOrder] | None, set[str] | None]:
     """The broker's open orders, None when unreadable; and the client ids an entry given up as absent is looked for
     in, None also when a row of the answer names none: the entry's own order could be that row."""
     try:
-        orders = broker.open_orders()
+        orders = ask(broker.open_orders)
         return orders, None if getattr(orders, "malformed", 0) else eod.working_ids(orders)
     except Exception:  # noqa: BLE001 — unknown, never "none", and never a reason the reconcile does not run
         return None, None
@@ -457,12 +486,12 @@ def _orphans(gw: Gateway, orders: list[BrokerOrder] | None) -> int | None:
         return None
 
 
-def _positions(broker: Broker) -> tuple[list[Position], bool]:
+def _positions(broker: Broker, ask: _Asks) -> tuple[list[Position], bool]:
     """EODF: the positions the broker holds at the end of the day, by this run's own read (a row of quantity zero is
     not one), and whether they were read whole: False when the read failed or a row of it was malformed. What did
     read is still held."""
     try:
-        rows = broker.positions()
+        rows = ask(broker.positions)
         return [p for p in rows if p.is_held], not getattr(rows, "malformed", 0)
     except Exception:  # noqa: BLE001 — not known to be flat: never "none held"; the run fails for it
         return [], False

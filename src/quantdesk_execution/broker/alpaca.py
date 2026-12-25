@@ -21,7 +21,8 @@ from __future__ import annotations
 
 import datetime as dt
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from decimal import Decimal, InvalidOperation
 from typing import Any, Final
 from urllib.parse import quote
@@ -35,6 +36,7 @@ from quantdesk_core.errors import FailClosedError
 from quantdesk_execution.broker.base import (
     CALL_CONNECT_S,
     CALL_READ_S,
+    ONE_RUN_READ_S,
     RELAY_PATHS,
     AccountUnverified,
     BrokerError,
@@ -60,6 +62,7 @@ from quantdesk_execution.types import (
 )
 
 TIMEOUT: Final = httpx.Timeout(CALL_READ_S, connect=CALL_CONNECT_S)
+ONE_RUN_TIMEOUT: Final = httpx.Timeout(ONE_RUN_READ_S, connect=CALL_CONNECT_S)
 # P-CAL: the calendar is fetched from the poll, under the gateway lock. Its answer is small and is only ever a
 # refresh or a retry, so it gets 3 s in all (1 to connect, 2 to answer) and never holds a submit or a flatten longer.
 CALENDAR_TIMEOUT: Final = httpx.Timeout(2.0, connect=1.0)
@@ -234,6 +237,7 @@ class AlpacaBroker:
         self._backoff: dict[str, float] = {}
         self._next_try: dict[str, float] = {}
         self._down_since: dict[str, float] = {}
+        self._one_run = False
         self._c = httpx.Client(
             base_url=self.base,
             timeout=TIMEOUT,
@@ -256,6 +260,17 @@ class AlpacaBroker:
         parts = path.split("/")
         return "/".join(parts[:3]) if len(parts) > 2 else path  # /v2/orders/<id> and /v2/orders share a back-off
 
+    @contextmanager
+    def one_run(self) -> Iterator[None]:
+        """Inside, the reads are those of the end-of-day run, which asks each thing at most twice and does its own
+        waiting: neither the back-off nor a 429's cool-down of an earlier read refuses one unsent, and each has
+        ONE_RUN_TIMEOUT. They are counted by the budget as ever. The serving gateway never asks this way."""
+        self._one_run = True
+        try:
+            yield
+        finally:
+            self._one_run = False
+
     def outage_s(self) -> float:
         """How long the broker has been unreachable (or answering 5xx) on any endpoint; 0 when it is not."""
         now = self._mono()
@@ -275,7 +290,9 @@ class AlpacaBroker:
         failed or not, is counted by the budget."""
         ep = self._endpoint(path)
         now = self._mono()
-        if now < self._next_try.get(ep, 0.0):
+        if self._one_run:
+            pool, timeout = "priority", ONE_RUN_TIMEOUT  # a pool no cool-down holds
+        elif now < self._next_try.get(ep, 0.0):
             raise TransportError("BACKING_OFF")
         try:
             self.budget.take(pool)
@@ -285,18 +302,19 @@ class AlpacaBroker:
             r = self._c.get(path, params=dict(params or {}), timeout=timeout)
         except httpx.HTTPError as e:
             self._failed(ep)
-            raise TransportError(e.__class__.__name__) from e
+            none_came = isinstance(e, httpx.TimeoutException | httpx.NetworkError)
+            raise TransportError(e.__class__.__name__, no_answer=none_came) from e
         if r.is_redirect:
             raise TransportError("REDIRECT_REFUSED")
         if r.status_code >= 500:
             self._failed(ep)
-            raise TransportError(f"HTTP {r.status_code}")
+            raise TransportError(f"HTTP {r.status_code}", no_answer=True)
         self._ok(ep)
         if r.status_code == 404 and none_on_404:
             return None
         if r.status_code == 429:  # never retried at once: the budget cools down, the next poll asks again
             self.budget.cool_down(_retry_after(r))
-            raise TransportError("HTTP 429")
+            raise TransportError("HTTP 429", no_answer=True)
         if r.status_code >= 300:
             raise BrokerRejected(r.status_code, "read refused")
         try:
