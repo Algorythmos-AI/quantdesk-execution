@@ -1,0 +1,3 @@
+5c11e18|-m pytest -q -p no:cacheprovider -s tests/probe_s4h.py|-
+5c11e18|-m pytest -q -p no:cacheprovider -s tests/probe_s4e.py|-
+8b9385f|-m pytest -q -p no:cacheprovider -s tests/probe_s4e.py|-
