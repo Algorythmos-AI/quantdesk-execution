@@ -2442,10 +2442,11 @@ class Gateway:
         the last poll, or this engine's last read, whichever is later), whole, with nothing read from the state the
         lock holder is changing. Only `as_of` is new (the time of this answer); `reconcile.as_of` is still the time
         of the broker view the kept answer was built on, so the difference of the two is at least the age of what
-        the engine is told. A kept answer may say armed, or protected, for as long as the lock is held: that is safe
-        only because nothing is decided on it here. Every intent is checked again under the lock, on the gateway's
-        own state, when it is submitted. With no kept answer (none built yet, or a disarm since) the read waits for
-        the lock, as it always did."""
+        the engine is told. Every field of a kept answer is that old, for as long as the lock is held: `armed`,
+        `kill_state`, `entries_off_codes`, the budget, `protected_at_broker`, the working orders and the fills (an
+        intent taken or a fill streamed since is not in it). That is safe only because nothing is decided on it here.
+        Every intent is checked again under the lock, on the gateway's own state, when it is submitted. With no kept
+        answer (none built yet, or a disarm since) the read waits for the lock, as it always did."""
         if not self.lock.acquire(timeout=STATE_LOCK_S):
             kept = self._kept.get(engine)
             if kept is not None:

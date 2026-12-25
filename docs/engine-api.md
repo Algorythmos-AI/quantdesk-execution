@@ -248,8 +248,9 @@ engine's own last read, whichever is later), whole, never a poll half-way. Only 
 of the answer. `reconcile.as_of` stays the time of the broker view the answer was built on, so **`as_of` less
 `reconcile.as_of` is at least the age of what the answer says**; an engine that must not act on an old view checks
 that difference. A kept answer can lack what happened since it was built (an intent taken, a fill the stream
-brought), and may still say `armed` or `protected_at_broker` for as long as the lock is held; the gateway decides
-nothing on it, and checks every intent again, under the lock, when it is submitted. No answer kept from before a
+brought), and every field of it is that old for as long as the lock is held: it may still say `armed`, an earlier
+`kill_state` or `entries_off_codes`, or `protected_at_broker`; the gateway decides nothing on it, and checks every
+intent again, under the lock, when it is submitted. The hold line below covers polls only. No answer kept from before a
 disarm is given after it, and before the first poll there is none: those reads wait for the lock. `GET /v1/intents/{id}`
 and `/health` always wait for it. A poll that held the lock for more than 2 s logs one line, `gateway_lock_held`,
 with `held_s` and the slowest of its three view reads (`read`: `account`, `open_orders` or `positions`; `read_s`).
