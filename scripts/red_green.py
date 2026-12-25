@@ -20965,6 +20965,89 @@ BREAKS += [
 ]
 
 
+# STUCK: a sell whose cancel stays unconfirmed takes neither the time nor the calls of the other trades
+SK = "unit/test_stuck_sell_cancel.py"
+ALONE_OR_LOST = "        if not any(x is not t and x.held > 0 for x in self.active()) or self.s.outage.late():\n"
+WAITS_NO_MORE = "        if leg.broker_id and self.sell_cancel_waits(t, leg.broker_id):\n"
+STILL_WORKS = "        return self.s.cancel_stuck(broker_id) and not self._cancel_overdue(broker_id)\n"
+
+BREAKS += [
+    b(
+        "STUCK",
+        f"{SK}::test_stuck_kill_3_closes_the_other_two_trades_while_one_sell_s_cancel_never_lands",
+        "oms/manager.py",
+        "every poll waits again for a sell's cancel that does not land",
+        (WAITS_NO_MORE, "        if False:\n"),
+    ),
+    b(
+        "STUCK",
+        f"{SK}::test_stuck_the_stop_another_trade_lost_comes_back_while_one_sell_s_cancel_never_lands",
+        "oms/manager.py",
+        "every poll waits again for a sell's cancel that does not land",
+        (WAITS_NO_MORE, "        if False:\n"),
+    ),
+    b(
+        "STUCK",
+        f"{SK}::test_stuck_with_no_buyer_the_others_get_their_sells_beside_a_close_that_never_ends[kill_3]",
+        "kill/controller.py",
+        "kill 3 asks a cancel that is on its way again at every poll, and the wait begins again with it",
+        ("self.oms.sell_cancel_waits(t, o.id):", "False:"),
+    ),
+    b(
+        "STUCK",
+        f"{SK}::test_stuck_a_later_poll_reads_the_sell_once_at_the_most_and_asks_its_cancel_again_when_overdue",
+        "oms/manager.py",
+        "a sell's cancel that is overdue is not asked again",
+        (STILL_WORKS, "        return self.s.cancel_stuck(broker_id)\n"),
+    ),
+    b(
+        "STUCK",
+        f"{SK}::test_guard_stuck_a_trade_alone_keeps_its_wait_and_its_cancel_is_asked_at_every_poll",
+        "oms/manager.py",
+        "a trade that is alone does not wait for its sell's cancel either",
+        (ALONE_OR_LOST, "        if self.s.outage.late():\n"),
+    ),
+    b(
+        "STUCK",
+        f"{SK}::test_guard_stuck_a_poll_without_a_list_of_its_own_looks_the_sell_up[2]",
+        "oms/manager.py",
+        "a poll that has no list of its own does not look the sell up",
+        ("            self.s.look_once(leg.broker_id)\n", ""),
+    ),
+    b(
+        "STUCK",
+        f"{SK}::test_guard_stuck_with_the_lease_store_lost_and_no_time_left_the_cancel_is_asked_at_every_poll",
+        "oms/manager.py",
+        "with the lease store lost and no time left a sell's cancel is not asked again",
+        (ALONE_OR_LOST, "        if not any(x is not t and x.held > 0 for x in self.active()):\n"),
+    ),
+    b(
+        "STUCK",
+        "unit/test_standing_stops_closer_time.py::test_st1_every_trade_gets_its_sell_and_no_lot_is_left_bare[late-0.1-2.5-4]",
+        "oms/sender.py",
+        "a cancel that takes its ordinary time counts as stuck at the next poll: the lots wait longer for a stop",
+        ("self._listed[1] - taken < self.confirm_polls * self.poll_s:", "self._listed[1] <= taken:"),
+    ),
+    b(
+        "STUCK",
+        f"{NO_BUYER}[silent-3]",
+        "oms/sender.py",
+        "a sell that has left the list counts as stuck: the read that shows its end is not made in time",
+        (" and broker_id in self._open\n", " and broker_id not in self._done\n"),
+    ),
+    b(
+        "STUCK",
+        f"{SK}::test_guard_stuck_a_cancel_whose_request_was_lost_is_asked_again_by_the_next_poll",
+        "oms/sender.py",
+        "a cancel whose request got no answer counts as taken by the broker",
+        (
+            "            self._asked(broker_id)  # the answer was lost: the cancel may still land\n",
+            "            self._asked(broker_id)\n            self.cancel_taken.setdefault(broker_id, self.clock())\n",
+        ),
+    ),
+]
+
+
 def main(argv: list[str]) -> int:
     out_path = None
     if argv[:1] == ["--write"]:

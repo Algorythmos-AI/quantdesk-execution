@@ -1424,6 +1424,15 @@ class OMS:
         its stop again until the cancel is taken as lost (`_cancel_overdue`)."""
         return broker_id in self.s.cancel_asked
 
+    def sell_cancel_waits(self, t: Trade, broker_id: str) -> bool:
+        """The cancel of this sell of `t` has been waited for in full and the broker still shows the sell working.
+        While another trade is open it is not waited for again, nor asked again until it is overdue: that takes the
+        calls and the time the other needs. Each poll's own list, or one lookup, shows whether it still works. Not with the lease
+        store lost and no time left, whose rule reads for itself."""
+        if not any(x is not t and x.held > 0 for x in self.active()) or self.s.outage.late():
+            return False
+        return self.s.cancel_stuck(broker_id) and not self._cancel_overdue(broker_id)
+
     def _still_asks(self, t: Trade) -> None:
         """An exit asked again was held from its stop's cancel only by the rate budget (its position read found
         no call): the wait of a cancel already out starts again (`_cancel_overdue`). An exit that reaches the
@@ -1854,6 +1863,11 @@ class OMS:
         leg = self._working_sell(t)
         if leg is None:
             return t.held <= 0
+        if leg.broker_id and self.sell_cancel_waits(t, leg.broker_id):
+            self.s.look_once(leg.broker_id)
+            if not leg.terminal:
+                self.note(t, "EXIT_CANCEL_UNCONFIRMED")
+                return False
         sent = dt.datetime.fromisoformat(t.exit_sent_at) if t.exit_sent_at else self.now()
         while True:
             late = self.s.outage.late()

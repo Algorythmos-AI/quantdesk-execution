@@ -2527,3 +2527,15 @@ the fourth `FLATTEN_NOT_FLAT` (a close of the gateway's own that has not worked 
 - `test_turn_a_trade_whose_stop_s_cancel_is_out_keeps_its_turn_until_that_is_paged`
 - `test_guard_turn_trades_whose_sells_fill_are_closed_in_their_order_with_one_sell_each`
 - `test_turn_a_restart_begins_the_turns_again_and_no_trade_is_left_out`
+
+## STUCK: a sell whose cancel never lands, beside other trades (unit/test_stuck_sell_cancel.py; red/green item STUCK)
+
+- `test_stuck_kill_3_closes_the_other_two_trades_while_one_sell_s_cancel_never_lands`
+- `test_stuck_the_stop_another_trade_lost_comes_back_while_one_sell_s_cancel_never_lands`
+- `test_stuck_with_no_buyer_the_others_get_their_sells_beside_a_close_that_never_ends`
+- `test_stuck_a_later_poll_reads_the_sell_once_at_the_most_and_asks_its_cancel_again_when_overdue`
+- `test_guard_stuck_the_trade_has_its_stop_back_as_soon_as_if_it_were_alone`
+- `test_guard_stuck_a_trade_alone_keeps_its_wait_and_its_cancel_is_asked_at_every_poll`
+- `test_guard_stuck_a_cancel_whose_request_was_lost_is_asked_again_by_the_next_poll`
+- `test_guard_stuck_a_poll_without_a_list_of_its_own_looks_the_sell_up`
+- `test_guard_stuck_with_the_lease_store_lost_and_no_time_left_the_cancel_is_asked_at_every_poll`

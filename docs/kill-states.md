@@ -56,6 +56,13 @@ for want of calls is no try, and neither is one whose stop's cancel is still out
 (`EXIT_STOP_UNCONFIRMED`). The turns are in memory only: after a restart they begin again with the first trade. Kill 3
 goes engine by engine: the turns are among one engine's trades.
 
+**A sell whose cancel does not land.** A sell that ran out of time is cancelled, and the poll waits up to five seconds for
+the broker to show its end (over two polls when the first one's time runs out). When the list of open orders still shows
+the sell working after that and another trade is open, a later poll does not wait again: it reads the sell once at the
+most and asks the cancel again when it is overdue (three minutes). The other trades have the poll's time and calls. The
+trade itself has no stop and no second sell until the end is shown, as before. A trade that is alone, a sell that has left
+the list, and any trade once the lease store is lost with no time left (DB-3) are waited for at every poll.
+
 **Other sources of state 1:**
 - an unreadable kill file or folder (core: state 1 with `unreadable`, paged; never escalated to 2 or 3);
 - an engine heartbeat older than 30 s (`POST /v1/heartbeat`): that engine's working entries are cancelled;

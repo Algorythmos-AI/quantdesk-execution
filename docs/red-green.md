@@ -1938,3 +1938,13 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | TURN | `test_turn_a_try_held_back_for_want_of_calls_is_no_try` | a try held back for want of calls counts as one (`oms/manager.py`) | yes | yes |
 | TURN | `test_turn_a_trade_whose_stop_s_cancel_is_out_keeps_its_turn_until_that_is_paged` | a trade whose stop's cancel is out goes behind the others (`oms/manager.py`) | yes | yes |
 | TURN | `test_turn_a_trade_whose_stop_s_cancel_is_out_keeps_its_turn_until_that_is_paged` | a trade whose stop's cancel never lands stands before the others for good (`oms/manager.py`) | yes | yes |
+| STUCK | `test_stuck_kill_3_closes_the_other_two_trades_while_one_sell_s_cancel_never_lands` | every poll waits again for a sell's cancel that does not land (`oms/manager.py`) | yes | yes |
+| STUCK | `test_stuck_the_stop_another_trade_lost_comes_back_while_one_sell_s_cancel_never_lands` | every poll waits again for a sell's cancel that does not land (`oms/manager.py`) | yes | yes |
+| STUCK | `test_stuck_with_no_buyer_the_others_get_their_sells_beside_a_close_that_never_ends[kill_3]` | kill 3 asks a cancel that is on its way again at every poll, and the wait begins again with it (`kill/controller.py`) | yes | yes |
+| STUCK | `test_stuck_a_later_poll_reads_the_sell_once_at_the_most_and_asks_its_cancel_again_when_overdue` | a sell's cancel that is overdue is not asked again (`oms/manager.py`) | yes | yes |
+| STUCK | `test_guard_stuck_a_trade_alone_keeps_its_wait_and_its_cancel_is_asked_at_every_poll` | a trade that is alone does not wait for its sell's cancel either (`oms/manager.py`) | yes | yes |
+| STUCK | `test_guard_stuck_a_poll_without_a_list_of_its_own_looks_the_sell_up[2]` | a poll that has no list of its own does not look the sell up (`oms/manager.py`) | yes | yes |
+| STUCK | `test_guard_stuck_with_the_lease_store_lost_and_no_time_left_the_cancel_is_asked_at_every_poll` | with the lease store lost and no time left a sell's cancel is not asked again (`oms/manager.py`) | yes | yes |
+| STUCK | `test_st1_every_trade_gets_its_sell_and_no_lot_is_left_bare[late-0.1-2.5-4]` | a cancel that takes its ordinary time counts as stuck at the next poll: the lots wait longer for a stop (`oms/sender.py`) | yes | yes |
+| STUCK | `test_turn_with_no_buyer_every_trade_gets_its_sells[silent-3]` | a sell that has left the list counts as stuck: the read that shows its end is not made in time (`oms/sender.py`) | yes | yes |
+| STUCK | `test_guard_stuck_a_cancel_whose_request_was_lost_is_asked_again_by_the_next_poll` | a cancel whose request got no answer counts as taken by the broker (`oms/sender.py`) | yes | yes |

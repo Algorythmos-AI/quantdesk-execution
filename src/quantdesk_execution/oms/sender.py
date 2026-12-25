@@ -17,7 +17,7 @@ from __future__ import annotations
 import time
 from collections import deque
 from collections.abc import Callable
-from contextlib import AbstractContextManager, nullcontext
+from contextlib import AbstractContextManager, nullcontext, suppress
 from typing import Protocol, cast
 
 from quantdesk_execution.broker import statuses
@@ -115,6 +115,9 @@ class Sender:
         self.sent_times: list[float] = []
         self.gone: set[str] = set()  # broker ids read back terminal: never counted as resting again
         self.cancel_asked: set[str] = set()  # broker ids whose cancel this process asked and was not refused
+        self.cancel_taken: dict[str, float] = {}  # and when the broker first took it (`clock`)
+        self._listed = (0, 0.0)  # the round (oms/turns.py) and the time of the last list of open orders
+        self._looked: dict[str, int] = {}  # and the round of the last lookup of one whose cancel is stuck
         self.stop_owner: Callable[[str], str | None] = lambda _id: None  # the trade a resting stop protects (OMS)
         self.cancel_asks: dict[str, int] = {}  # how many times each was asked: a new ask starts its wait again
         self._open: dict[str, BrokerOrder] = {}
@@ -240,7 +243,7 @@ class Sender:
     def snapshot(self, open_orders: list[BrokerOrder]) -> None:
         """This poll's open-orders list: per-order lookups are answered from it (E3). An order that has left the
         list has changed (filled, cancelled, expired): that is when it is looked up, once; a terminal answer is kept."""
-        self._open = {o.id: o for o in open_orders}
+        self._open, self._listed = {o.id: o for o in open_orders}, (self.turns.round, self.clock())
         for o in open_orders:
             self._apply(o)
 
@@ -338,8 +341,24 @@ class Sender:
         except TransportError:
             self._asked(broker_id)  # the answer was lost: the cancel may still land
             return False
+        self.cancel_taken.setdefault(broker_id, self.clock())
         self._asked(broker_id)
         return True
+
+    def cancel_stuck(self, broker_id: str) -> bool:
+        """The last list of open orders, read a whole wait for a confirmation or more after the broker first took the
+        order's cancel, still shows it working. One that is not in it has ended: only the read that says so is missing."""
+        taken = self.cancel_taken.get(broker_id)
+        if taken is None or self._listed[1] - taken < self.confirm_polls * self.poll_s:
+            return False
+        return broker_id in self.cancel_asked and broker_id in self._open
+
+    def look_once(self, broker_id: str) -> None:
+        """What this poll's own list says of the order is known. In a poll that has none: one routine lookup."""
+        if max(self._listed[0], self._looked.get(broker_id, 0)) < self.turns.round:
+            self._looked[broker_id] = self.turns.round
+            with suppress(TransportError):
+                self.read_id(broker_id)
 
     def _may_cancel(self, broker_id: str) -> bool:
         """P-BUD, the last guard: the stop of an active trade, whose cancel was not asked before, is cancelled only
