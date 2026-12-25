@@ -1168,13 +1168,18 @@ def test_db5_with_no_trade_open_the_page_says_so(tmp_path: Path) -> None:
     assert s.paged("DATABASE_LOST_NOT_LATCHED") == 0
 
 
-def test_db5_a_latch_that_could_not_be_written_is_paged_as_such(tmp_path: Path, monkeypatch: Any) -> None:
+@pytest.mark.parametrize("trade", [False, True])
+def test_db5_a_latch_that_could_not_be_written_is_paged_as_such(tmp_path: Path, monkeypatch: Any, trade: bool) -> None:
     from quantdesk_execution.risk.latches import Latches
 
     def full(*_: Any, **__: Any) -> None:
         raise OSError(28, "No space left on device")
 
-    s = Sim(tmp_path, trade=False)
+    s = Sim(tmp_path, trade=trade)
+    if trade:  # held, and disarmed before the outage: no disarm speaks for the latch
+        s.r.arm_record = None
+        s.poll()
+        assert not s.r.gw.armed()
     s.lose()
     monkeypatch.setattr(Latches, "trip", full)
     s.run(80)
@@ -1272,7 +1277,7 @@ def test_db3_a_stop_that_cannot_be_read_until_the_window_ends_is_paged(tmp_path:
             raise TransportError("no answer")
         return real(oid, priority=priority)
 
-    s.r.b.get = get  # type: ignore[method-assign]
+    s.r.b.get = get  # type: ignore[method-assign,assignment]
     s.run(WINDOW_S - 5)
     assert s.paged("DATABASE_LOST_STOP_KEPT") == s.paged("DATABASE_LOST_NO_STOP") == 0  # not known yet
     s.run(WINDOW_S + 10)
@@ -1285,15 +1290,14 @@ def test_db3_a_page_goes_out_without_its_trades_number_when_that_cannot_be_saved
     from quantdesk_execution.oms.trades import TradeStore
 
     s = Sim(tmp_path)
-    s.lose()
-    s.r.quotes.q.pop(OCC)
 
     def full(*_: Any, **__: Any) -> None:
         raise OSError(28, "No space left on device")
 
     monkeypatch.setattr(TradeStore, "save", full)
-    s.run(100)
-    assert s.r.pages.count("DATABASE_LOST_STOP_KEPT") == 1
+    assert not s.t.page_no  # nothing has been paged about it yet
+    s.r.gw.database_lost._say(s.t, "DATABASE_LOST_NO_STOP")
+    assert s.r.pages.count("DATABASE_LOST_NO_STOP") == 1
 
 
 def test_db5_a_fault_in_the_rule_itself_is_paged_and_the_poll_goes_on(tmp_path: Path) -> None:

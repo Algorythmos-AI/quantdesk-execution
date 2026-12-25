@@ -13114,7 +13114,7 @@ BREAKS += [
     ),
     b(
         "DB-5",
-        f"{LD}::test_db5_a_latch_that_could_not_be_written_is_paged_as_such",
+        f"{LD}::test_db5_a_latch_that_could_not_be_written_is_paged_as_such[False]",
         "risk/database_lost.py",
         "the page hides that the latch is not on disk",
         ("                self._tell(NOT_LATCHED)\n", "                pass\n"),
@@ -13241,7 +13241,7 @@ BREAKS += [
     ),
     b(
         "DB-5",
-        f"{LD}::test_db5_a_latch_that_could_not_be_written_is_paged_as_such",
+        f"{LD}::test_db5_a_latch_that_could_not_be_written_is_paged_as_such[True]",
         "risk/database_lost.py",
         "a latch that could not be written is not a page",
         ('            gw._page_once("LATCH_UNREADABLE")\n', "            pass\n"),
