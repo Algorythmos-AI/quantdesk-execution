@@ -35,6 +35,8 @@ The rules, in one place:
   ever read, on the disk too, and the yes shown by the first read of the api after a stop is taken as older than it.
 - The marker is removed only when the api's state shows a standing yes granted after the marker's own time and after that
   first read, and never while a kill or a latch is in force.
+- An arming issued before the newest yes, or before the last stop, is refused, also when the marker is gone by then: it
+  was made for a state of things that is over.
 - Until root's confirmation for tonight is valid, every entry is refused. With none seen by 09:59 New York, by this
   clock and not by the time in the file, the arming is dropped for the night: no marker, no disarm.
 - No api call of this chain stands in front of a poll's protective work, or is made by a judgement: `step` makes one at
@@ -70,6 +72,8 @@ from quantdesk_execution.reconcile import eod
 KILL: Final = "kill"  # the owner's kill while an automatic arming is in force: the gateway disarms
 KILL_UNREADABLE: Final = "kill_unreadable"  # the kill folder cannot be read then: the gateway disarms, as for a fault
 DROP: Final = "drop"  # no valid confirmation by the deadline: the gateway lets the arming go, with no disarm
+BEFORE_YES: Final = "AUTO_ISSUED_BEFORE_YES"
+BEFORE_STOP: Final = "AUTO_ISSUED_BEFORE_STOP"
 UNCONFIRMED: Final = "AUTO_UNCONFIRMED"
 UNREPORTED: Final = "AUTO_TAKE_UNREPORTED"
 ONE_ENTRY: Final = "AUTO_FIRST_NIGHT_ONE_ENTRY"
@@ -401,8 +405,7 @@ class Chain:
         auto = self._state()
         self._repair()
         self._clear(auto)
-        if self.suspended():
-            codes.append(SUSPENDED)
+        codes += [SUSPENDED] if self.suspended() else self._issue_codes(rec)
         sha = auto.get("grant_figures_sha256") if isinstance(auto, Mapping) else None
         if confirm.is_hash(sha):
             self._pending.figures_sha256 = str(sha)
@@ -416,6 +419,13 @@ class Chain:
         if confirm.past_deadline(self.now(), self._today(now)):  # asked last: the checks above take time
             codes.append(PAST_DEADLINE)
         return codes
+
+    def _issue_codes(self, rec: ArmingRecord) -> list[str]:
+        """The arming against the newest yes and the last stop, both as the disk remembers them (`marker`)."""
+        k = marker.known(self.data_dir)
+        yes = max((t for t in (self._yes, k.granted_at) if t is not None), default=None)
+        codes = [BEFORE_YES] if yes is not None and rec.issued_at < yes else []
+        return [*codes, BEFORE_STOP] if k.stop is not None and rec.issued_at < k.stop else codes
 
     def _kill_codes(self, raw: str, rec: ArmingRecord) -> list[str]:
         """The kill folder against this arming. For one that waited, also a change since the last poll's look: a kill
@@ -431,7 +441,7 @@ class Chain:
         starting: Callable[[], Iterable[str]],
     ) -> bool:  # fmt: skip
         """Nothing is against this arming but this process's own start, or that its second has not come yet. Reads
-        only: every check of the judgement is asked, nothing is written, and the judgement that follows the wait asks
+        only: every check of the judgement is asked, nothing of the night is written, and the judgement that follows the wait asks
         them all again. Whatever else is found, or fails, is judged at once."""
         now, today = self.now(), self._today(self.now())
         ahead = 0 < (rec.issued_at - now).total_seconds() <= AHEAD_S
@@ -454,7 +464,7 @@ class Chain:
         auto = self._state()
         if not isinstance(auto, Mapping) or not confirm.is_hash(auto.get("grant_figures_sha256")):
             return False
-        if take.yes_codes(rec, auto):
+        if take.yes_codes(rec, auto) or self._issue_codes(rec):
             return False
         m = marker.read(self.data_dir)
         return self._owed is None and (not m.present or marker.clearable(self.data_dir, auto))

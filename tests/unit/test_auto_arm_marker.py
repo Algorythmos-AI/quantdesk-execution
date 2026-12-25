@@ -4,8 +4,11 @@ cannot be read, and removed only by a standing yes the api shows as given after 
 from __future__ import annotations
 
 import datetime as dt
+import fcntl
 import json
 import os
+import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -13,7 +16,7 @@ import pytest
 from quantdesk_core.clock import ET
 
 from quantdesk_execution.auto_arm import marker
-from quantdesk_execution.risk.latches import durable_write
+from quantdesk_execution.risk.latches import durable_remove, durable_write
 
 T = dt.datetime(2026, 12, 1, 11, 0, tzinfo=ET)
 
@@ -320,3 +323,84 @@ def test_marker_a_time_that_cannot_be_read_is_not_given_one_by_a_look_at_the_api
     (tmp_path / marker.FILE).write_text("{")
     marker.note(tmp_path, grant(T), after=True)
     assert (tmp_path / marker.FILE).read_text() == "{"
+
+
+# ---- the job writes while the gateway clears --------------------------------------------------------------------------
+YES = grant(T + dt.timedelta(minutes=30))
+
+
+def _answered(tmp_path: Path) -> None:
+    marker.write(tmp_path, "LATCH", T)
+    marker.note(tmp_path, grant(T - DAY), after=True)
+
+
+def test_marker_a_stop_written_while_the_old_one_is_removed_is_kept(tmp_path: Path) -> None:
+    """The end-of-day job is another process: its stop falls between the gateway's look at the old marker and the
+    removal of it."""
+    _answered(tmp_path)
+    inside, go = threading.Event(), threading.Event()
+
+    def slow(p: Path) -> None:
+        inside.set()
+        go.wait(5)
+        durable_remove(p)
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr("quantdesk_execution.auto_arm.marker.durable_remove", slow)
+        t = threading.Thread(target=marker.clear_if_granted, args=(tmp_path, YES))
+        t.start()
+        assert inside.wait(5)
+        job = threading.Thread(target=marker.write, args=(tmp_path, "AUTO_NIGHT_NOT_CLEAN", T + dt.timedelta(hours=5)))
+        job.start()
+        time.sleep(0.05)
+        go.set()
+        job.join(5)
+        t.join(5)
+    m = marker.read(tmp_path)
+    assert m.present and m.code == "AUTO_NIGHT_NOT_CLEAN" and m.ts == T + dt.timedelta(hours=5)
+
+
+def _held(tmp_path: Path) -> int:
+    fd = os.open(tmp_path / marker.LOCK_FILE, os.O_RDWR | os.O_CREAT, 0o600)
+    fcntl.flock(fd, fcntl.LOCK_EX)
+    return fd
+
+
+def test_marker_not_locked_is_not_cleared_and_not_looked_at(tmp_path: Path) -> None:
+    _answered(tmp_path)
+    fd = _held(tmp_path)
+    try:
+        began = time.monotonic()
+        assert marker.clear_if_granted(tmp_path, YES) is False
+        with pytest.raises(OSError):
+            marker.note(tmp_path, grant(T + 9 * DAY), after=True)
+        assert time.monotonic() - began < 4 * marker.LOCK_WAIT_S
+    finally:
+        os.close(fd)
+    assert marker.read(tmp_path).ts == T
+    assert marker.clear_if_granted(tmp_path, YES) is True
+
+
+def test_marker_a_stop_that_gets_no_lock_is_written_all_the_same_and_told_as_not_kept(tmp_path: Path) -> None:
+    """Whoever holds the lock may be about to remove the file: the caller must say the stop again."""
+    fd = _held(tmp_path)
+    try:
+        with pytest.raises(OSError):
+            marker.write(tmp_path, "KILL", T)
+    finally:
+        os.close(fd)
+    assert marker.read(tmp_path).code == "KILL"
+    marker.write(tmp_path, "KILL", T)
+
+
+def test_marker_the_lock_is_let_go_and_its_file_says_nothing(tmp_path: Path) -> None:
+    for i in range(3):
+        marker.write(tmp_path, "KILL", T + i * DAY)
+    assert (tmp_path / marker.LOCK_FILE).read_bytes() == b""
+    os.close(_held(tmp_path))  # free: this would wait for ever
+
+
+def test_marker_the_last_stops_time_outlives_the_marker(tmp_path: Path) -> None:
+    _answered(tmp_path)
+    assert marker.clear_if_granted(tmp_path, YES)
+    assert marker.known(tmp_path).stop == T

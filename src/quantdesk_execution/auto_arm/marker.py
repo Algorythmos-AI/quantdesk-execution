@@ -27,14 +27,23 @@ The yes shown by that first read was there already: the marker is moved up to it
 doubt (the yes was given while the service was down, or could not reach the api) the owner gives it again. A memory that
 is missing or cannot be read is a stop nobody has read the api since, so the same happens, however many restarts lie
 between: the marker is moved first and the memory written after it.
+
+Two processes write here: the gateway, and the end-of-day job beside it. Every write, look and removal is one step under
+one short lock on `auto-arm.lock` (a file of its own, never renamed or removed), so a stop never falls between the look at
+an old marker and its removal. Not locked is not cleared and not looked at. A stop is written all the same, and then said
+to have failed, so its caller writes it again.
 """
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
+import errno
+import fcntl
 import json
 import os
-from collections.abc import Mapping
+import time
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
@@ -45,6 +54,8 @@ from quantdesk_execution.risk.latches import durable_remove, durable_write
 
 FILE: Final = "auto-arm-suspended"
 YES_FILE: Final = "auto-arm-yes"
+LOCK_FILE: Final = "auto-arm.lock"
+LOCK_WAIT_S: Final = 0.5  # what it guards takes milliseconds; a poll never waits longer for it
 MAX_BYTES: Final = 4096  # a marker is two short fields: more than this is not one
 
 
@@ -69,6 +80,36 @@ class Known:
 ABSENT: Final = Marker(False)
 UNREADABLE: Final = Marker(True)
 NOTHING: Final = Known()
+
+
+@contextlib.contextmanager
+def _locked(data_dir: Path) -> Iterator[bool]:
+    """The one lock of the marker and its memory. False when it was not to be had in `LOCK_WAIT_S`."""
+    try:
+        fd = os.open(data_dir / LOCK_FILE, os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o600)
+    except OSError:
+        yield False
+        return
+    try:
+        yield _flock(fd)
+    finally:
+        os.close(fd)  # and that lets it go
+
+
+def _flock(fd: int) -> bool:
+    end = time.monotonic() + LOCK_WAIT_S
+    while True:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+        except OSError:
+            if time.monotonic() >= end:
+                return False
+        time.sleep(0.01)
+
+
+def _not_locked() -> OSError:
+    return OSError(errno.EWOULDBLOCK, f"{LOCK_FILE} is held")
 
 
 def read(data_dir: Path) -> Marker:
@@ -118,18 +159,26 @@ def _put(data_dir: Path, code: str, ts: dt.datetime) -> None:
 
 def write(data_dir: Path, code: str, now: dt.datetime) -> None:
     """Suspend, durably, from `now`, and not earlier than the newest yes ever read. Raises OSError when that could not be
-    written, the memory of it included. A marker already there keeps its code and takes the later time; with no readable
-    time it stays as it is."""
+    written, the memory of it included, or was written without the lock. A marker already there keeps its code and takes
+    the later time; with no readable time it stays as it is."""
     to_utc_iso(now)  # a time with no zone is refused before anything is written
+    with _locked(data_dir) as held:
+        if _write(data_dir, code, now) and not held:
+            raise _not_locked()  # the holder may be about to remove what was just written
+
+
+def _write(data_dir: Path, code: str, now: dt.datetime) -> bool:
+    """False: the marker there has no readable time, so nothing ever removes it and nothing was written."""
     m, k = read(data_dir), known(data_dir)
     at = now if k.granted_at is None else max(now, k.granted_at)
     if m.present and _exists(data_dir / FILE):
         if m.code is None or m.ts is None:
-            return
+            return False
         code, at = m.code, max(at, m.ts)
     if at != m.ts:
         _put(data_dir, code, at)
     _remember(data_dir, Known(k.granted_at, at, None))
+    return True
 
 
 def note(data_dir: Path, auto: object, *, after: bool) -> None:
@@ -142,6 +191,13 @@ def note(data_dir: Path, auto: object, *, after: bool) -> None:
     at = granted_at(auto)
     if at is None and (auto["granted"] or auto.get("granted_at") is not None):
         return
+    with _locked(data_dir) as held:
+        if not held:
+            raise _not_locked()
+        _note(data_dir, at, after=after)
+
+
+def _note(data_dir: Path, at: dt.datetime | None, *, after: bool) -> None:
     m, k = read(data_dir), known(data_dir)
     yes = max((t for t in (at, k.granted_at) if t is not None), default=None)
     new = Known(yes, k.stop, k.seen)
@@ -193,9 +249,12 @@ def clear_if_granted(data_dir: Path, auto: object) -> bool:
     """Remove the marker when `auto` (the api's `auto` object) shows a standing yes granted after it (`clearable`). True
     only when it was removed. Never raises: a removal that fails leaves it suspended."""
     if not clearable(data_dir, auto):
-        return False
-    try:
-        durable_remove(data_dir / FILE)
-    except OSError:
-        return False
-    return not read(data_dir).present
+        return False  # the usual poll takes no lock
+    with _locked(data_dir) as held:
+        if not held or not clearable(data_dir, auto):
+            return False
+        try:
+            durable_remove(data_dir / FILE)
+        except OSError:
+            return False
+        return not read(data_dir).present

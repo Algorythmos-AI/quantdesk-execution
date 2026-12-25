@@ -172,6 +172,42 @@ def test_take_a_record_of_a_later_day_is_a_used_try_too(tmp_path: Path, ahead: i
     assert (w.data / night.FILE).read_bytes() == before
 
 
+@pytest.mark.parametrize("starting", [False, True])
+def test_take_an_arming_issued_before_the_newest_yes_is_refused(tmp_path: Path, starting: bool) -> None:
+    w = World(tmp_path)
+    raw, rec = w.record()
+    w.later(20)
+    w.auto = {**w.auto, "granted_at": (w.t - dt.timedelta(seconds=5)).isoformat()}
+    w.pre_arm = ["RECONCILE_UNCLEAN"] if starting else []  # it does not wait either
+    assert w.judge(raw, rec, reconciled=not starting) == ["AUTO_ISSUED_BEFORE_YES", *w.pre_arm]
+
+
+def test_take_an_arming_issued_before_a_yes_the_api_shows_no_more_is_refused(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    raw, rec = w.record()
+    marker.note(w.data, {**w.auto, "granted_at": (w.t + dt.timedelta(seconds=5)).isoformat()}, after=True)
+    w.start()
+    w.later(20)
+    assert w.judge(raw, rec) == ["AUTO_ISSUED_BEFORE_YES"]
+
+
+def test_take_an_arming_issued_before_the_last_stop_is_refused_also_once_the_marker_is_gone(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    raw, rec = w.record()
+    w.later(20)
+    marker.write(w.data, "CLOCK_SKEW", w.t)
+    (w.data / marker.FILE).unlink()  # the owner removed it on the host
+    w.later(20)
+    assert w.judge(raw, rec) == ["AUTO_ISSUED_BEFORE_STOP"]
+
+
+def test_take_an_arming_issued_in_the_second_of_the_yes_is_not_before_it(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    w.auto = {**w.auto, "granted_at": w.t.isoformat()}
+    raw, rec = w.record()
+    assert w.judge(raw, rec) == []
+
+
 def test_take_refused_when_the_night_cannot_be_recorded(tmp_path: Path) -> None:
     """The folder cannot be written: nothing on the disk would say that this night was used, or keep a stop."""
     assert os.geteuid() != 0
