@@ -2482,6 +2482,7 @@ class Gateway:
         t = self._exit_trade(intent["intent_id"]) or self.oms.find(intent["engine"], symbol)
         if t is None:
             return Result("refused", ["NO_TRADE"])
+        self.standing.asked(intent, t)  # before the tie: what it marks on the trade is saved with the tie
         if intent["kind"] in CLOSING_KINDS and intent["intent_id"] not in t.exit_intents:
             t.exit_intents.append(intent["intent_id"])
             try:

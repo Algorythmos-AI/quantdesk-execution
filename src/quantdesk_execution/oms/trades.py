@@ -70,6 +70,9 @@ class Trade:
     stop_move_paged: bool = False  # that wait was paged (STOP_MOVE_WAITING): once a wait
     # protect intents answered STOP_MOVE_DEFERRED -> how it ended: "" (still waiting), MOVED or STOP_MOVE_REFUSED
     stop_moves: dict[str, str] = field(default_factory=dict)
+    # when an engine first asked to close the whole trade (an exit for every lot held, or a flatten), on the
+    # gateway's clock; never moved by a later ask (risk/standing.py, the exit_not_flat stop)
+    exit_asked_at: str = ""
     exit_reason: str = ""
     flatten_deferred_since: str = ""  # E6: a flatten first deferred at this time (no quote, or a halt)
     # F1: the start of the current unknown halt state (no quote, no bid, or `unknown`); cleared by a confirmed halt or

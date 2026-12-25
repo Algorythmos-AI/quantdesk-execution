@@ -21,6 +21,8 @@ the cause. They are execution faults, not losses:
                   planned loss, so sizing on the stop distance is not safe
   engine_silent   an engine sent no heartbeat for `engine_silent_s` of the session while a trade of its own held
                   (risk/standing.py, which also closes that engine's trades)
+  exit_not_flat   an engine's exit or flatten of a whole trade was first asked `exit_not_flat_s` ago and the trade
+                  still holds
 """
 
 from __future__ import annotations
@@ -35,7 +37,7 @@ from typing import Final
 
 KINDS: Final = ("week", "day", "correlated")
 # no date: in force until the owner removes the file
-STANDING: Final = ("unprotected", "stop_slippage", "engine_silent")
+STANDING: Final = ("unprotected", "stop_slippage", "engine_silent", "exit_not_flat")
 
 
 def week_key(d: dt.date) -> str:
