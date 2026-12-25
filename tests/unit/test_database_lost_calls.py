@@ -470,3 +470,143 @@ def test_db3_the_number_a_close_holds_changes_only_while_the_lease_store_is_lost
     s.bud.reserve = lambda key, n: asked.append(n) or real(key, n)  # type: ignore[func-returns-value, method-assign]
     s.ask("flatten", 0, 1)
     assert s.sells(0) and max(asked) == (9 if lost else 4)
+
+
+# ---- the store is back while a sell of the outage still works -----------------------------------------------------------
+def _sold_then_back(tmp: Path, back: float, *, call_s: float = 0.3, n: int = 1, land_s: float = 0.0) -> Many:
+    """Every window is used up, this rule's sells are out and do not fill, and at `back` the store answers again."""
+    s = Many(tmp, (1,) * n, call_s=call_s)
+    s.store.fail_s = 0.0
+    s.lose()
+    s.at = [(START_S - 2, lambda: _full(s))] if n == 1 else []
+    s.run(back)
+    assert all(s.sells(i) for i in range(n)) and s.r.oms.s.outage.way_back() == 3
+    s.store.down, s.land_s = False, land_s
+    return s
+
+
+def _open(s: Many) -> bool:
+    return s.r.oms.s.outage.way_back() > 0
+
+
+@pytest.mark.parametrize("call_s", [0.05, 0.3, 1.0])
+@pytest.mark.parametrize("back", [47.0, 52.0])
+def test_db3_a_sell_still_out_when_the_store_is_back_is_taken_back_with_the_calls_it_holds(
+    tmp_path: Path, back: float, call_s: float
+) -> None:
+    s = _sold_then_back(tmp_path, back, call_s=call_s)
+    sent = s.seen("place limit")
+    assert len(sent) == 1
+    at = s.r.clock().timestamp()
+    since, worst = None, 0.0
+    while s.r.clock().timestamp() - at < 45:
+        s.poll()
+        now = s.r.clock().timestamp()
+        since = None if s.stop_of(0) or s.sells(0) else (since or now)
+        worst = max(worst, now - since if since else 0.0)
+    assert s.under_stops() and worst < 10 and not _open(s)
+    assert len(s.seen("place limit")) == 1  # no second sell of the rule once the store is back
+
+
+def test_db3_the_store_back_a_sell_keeps_its_ordinary_time(tmp_path: Path) -> None:
+    s = _sold_then_back(tmp_path, 47.0)
+    sent = s.r.clock().timestamp() - (s.age - s.seen("place limit")[0])
+    s.poll()
+    assert not s.r.oms.s.outage.late() and s.sells(0)
+    s.poll_until(lambda: not s.sells(0))
+    assert s.r.clock().timestamp() - sent >= s.r.oms.cfg.sell_timeout_s
+
+
+def test_db3_the_way_back_of_a_sell_ends_with_its_fill(tmp_path: Path) -> None:
+    s = _sold_then_back(tmp_path, 47.0)
+    s.r.gw.lease.acquire()
+    s.r.gw.database_lost.renewed()
+    assert _open(s)
+    s.r.b.fill(s.sells(0)[0].cid, "1.90")
+    s.run_for(80)
+    assert s.r.b.held_qty(OCCS[0]) == 0 and not _open(s)
+
+
+def test_db3_a_sell_whose_end_is_never_known_keeps_the_way_back_open_for_one_window_only(tmp_path: Path) -> None:
+    s = _sold_then_back(tmp_path, 47.0, land_s=10_000.0)
+    s.run_for(WINDOW_S - 15)
+    assert s.sells(0) and _open(s) and not s.stop_of(0)  # never a stop beside a sell not known to have ended
+    s.run_for(30)
+    assert s.sells(0) and not _open(s) and not s.stop_of(0)
+
+
+def test_db3_a_refused_lease_ends_the_way_back_and_nothing_is_sent(tmp_path: Path) -> None:
+    s = _sold_then_back(tmp_path, 47.0)
+    s.store.rows["live-main"] = ["execution.other", 9, s.r.clock() + dt.timedelta(hours=1)]
+    s.log.clear()
+    s.poll()
+    assert s.r.gw.lease.token is None and not _open(s)
+    s.run_for(60)
+    assert s.log == [] and not _open(s)
+
+
+def test_db3_a_refused_lease_ends_a_way_back_that_was_open(tmp_path: Path) -> None:
+    s = _sold_then_back(tmp_path, 47.0, land_s=10_000.0)
+    s.poll()
+    assert _open(s)
+    s.store.rows["live-main"] = ["execution.other", 9, s.r.clock() + dt.timedelta(hours=1)]
+    s.poll()
+    s.log.clear()
+    s.run_for(30)
+    assert s.log == [] and not _open(s)
+
+
+def test_db3_a_new_outage_on_top_is_undone_by_its_own_cut_off(tmp_path: Path) -> None:
+    s = _sold_then_back(tmp_path, 47.0)
+    s.poll()
+    s.store.down = True
+    s.run(WINDOW_S - 5)
+    assert s.under_stops()
+    s.store.down = False
+    s.poll()
+    assert not _open(s) and len(s.seen("place limit")) <= 2
+
+
+def test_db3_of_two_sells_the_last_one_ends_the_way_back(tmp_path: Path) -> None:
+    s = _sold_then_back(tmp_path, 47.0, n=2)
+    s.poll()
+    assert _open(s)
+    s.r.b.fill(s.sells(0)[0].cid, "1.90")
+    s.poll_until(lambda: not s.trades[0].active)
+    assert _open(s) == bool(s.sells(1))
+    s.run_for(45)
+    assert s.stop_of(1) == 1 and not s.sells(1) and not _open(s)
+
+
+def test_db3_an_engines_sell_from_before_the_outage_is_undone_the_same_way(tmp_path: Path) -> None:
+    """Its calls are held from the first poll that could not renew: the store back, they belong to it as well."""
+    s = Many(tmp_path, (1,))
+    s.store.fail_s = 0.0
+    s.lose()
+    s.store.down = False
+    s.ask("exit", 0, 1)
+    assert s.sells(0)
+    s.store.down = True
+    s.poll()
+    assert _held(s, 0) >= 4
+    s.store.down = False
+    s.poll()
+    assert _open(s)
+    s.run_for(20)
+    assert s.under_stops() and not _open(s)
+
+
+def test_db3_with_no_outage_no_exit_ever_opens_a_way_back(tmp_path: Path) -> None:
+    s = Many(tmp_path, (1,))
+    s.r.gw.poll()
+    s.ask("exit", 0, 1)
+    assert s.sells(0) and _held(s, 0) > 0
+    for _ in range(12):
+        s.r.beat()
+        s.r.gw.poll()
+        s.r.clock.t += dt.timedelta(seconds=2)
+        assert not _open(s)
+
+
+def _held(s: Many, i: int) -> int:
+    return s.bud.held(s.trades[i].trade_id)
