@@ -7768,7 +7768,7 @@ BREAKS += [
     ),
     b(
         "P-FRZ",
-        "unit/test_pre_freeze.py::test_frz_with_the_lease_store_down_an_exit_goes_while_the_gateway_s_own_lease_runs_and_is_refused_after[108.0-flatten]",
+        "unit/test_pre_freeze.py::test_frz_with_the_lease_store_down_an_exit_goes_while_the_gateway_s_own_lease_runs_and_is_refused_after[40.0-flatten]",
         "lease/lease.py",
         "a renewal the store could not be reached for ends the lease this gateway holds",
         ("            if started >= self._held_until:\n", "            if True:\n"),
