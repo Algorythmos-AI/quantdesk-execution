@@ -176,6 +176,9 @@ def test_api_calls_that_never_end_do_not_pile_up() -> None:
     try:
         for _ in range(12):
             assert c.report_take({"x": 1}) == (None, ())
+        end = time.monotonic() + 5
+        while len(seen) < LEFT_MAX and time.monotonic() < end:  # the last thread may still be on its way
+            time.sleep(0.01)
         assert len(seen) == LEFT_MAX
     finally:
         free.set()

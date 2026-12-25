@@ -23,7 +23,8 @@ from quantdesk_core.kill import KillFiles
 from quantdesk_core.safety import DisarmReason
 
 from doubles.rig import Rig
-from quantdesk_execution import gateway
+from quantdesk_execution import gateway, jobs
+from quantdesk_execution.auto_arm import first_night
 from quantdesk_execution.auto_arm import marker as marker_file
 from quantdesk_execution.auto_arm import night as night_file
 from quantdesk_execution.reconcile import eod
@@ -464,3 +465,40 @@ def test_hole_b_the_owners_own_arming_is_not_held_by_that_look(tmp_path: Path) -
     r.arm(env="paper", issued_at=r.clock().isoformat())
     proto.touch(r)
     assert enter(r, "ABC")[1].status == "accepted"
+
+
+# ---- the first automatic night, from the take to the end of the day ---------------------------------------------------
+@pytest.mark.parametrize("by_hand", [False, True])
+def test_hole_f_the_nights_own_trade_passes_the_first_night_and_the_owners_does_not(
+    tmp_path: Path, by_hand: bool
+) -> None:
+    """Every row is the real gateway's own: the arming in the journal and the night's record name the same arming."""
+    r = proto.rig(tmp_path, now=T - dt.timedelta(days=1))  # a new journal starts with a disarm row of its own day
+    r.clock.t = T
+    r.verify_pager()
+    for _ in range(2):
+        r.beat()
+        r.gw.poll()
+    taken_and_confirmed(r)
+    if by_hand:  # withdrawn at the api, then the owner's own arming
+        r.arm_record = None
+        r.gw.poll()
+        r.arm(env="paper", issued_at=r.clock().isoformat())
+        assert r.gw.arming is not None and r.gw.arming.actor != "auto.standing"
+    doc, answer = enter(r, "ABC")
+    assert answer.status == "accepted", answer.codes
+    trade = r.trade(doc)
+    r.b.fill(trade.entry_cid, "20.00")
+    r.gw.poll()
+    r.fill_sells_when_sleeping("ABC")
+    answer = r.submit(r.intent("exit", symbol="ABC", qty=trade.qty, limit=19.99))
+    assert answer.status == "accepted", answer.codes
+    for _ in range(3):
+        proto.later(r, 5)
+        r.beat()
+        r.gw.poll()
+    assert r.b.held_qty("ABC") == 0
+    r.clock.t = T.replace(hour=16, minute=45)
+    assert jobs.eod_reconcile(r.gw, r.b, r.data) == jobs.OK, r.pages
+    assert not marker_file.read(r.data).present, marker_file.read(r.data).code
+    assert first_night.state(r.data) == ("pending" if by_hand else "passed")
