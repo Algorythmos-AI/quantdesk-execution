@@ -1678,6 +1678,7 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | AUTOARM | `test_eod_a_position_the_run_has_read_is_not_a_clean_night` | the judgement is made without the positions of the run (`jobs.py`) | yes | yes |
 | AUTOARM | `test_hole_h_the_same_refusal_on_a_second_night_is_paged_again` | the same refusal on a second night is silent (`gateway.py`) | yes | yes |
 | AUTOARM | `test_edge_an_arming_refused_like_the_restored_one_of_the_same_day_is_not_paged_again` | a second arming of the day refused like the restored one is paged again (`gateway.py`) | yes | yes |
+| AUTOARM | `test_edge_a_restore_that_waited_unpaged_never_hides_the_refusal_of_the_next_arming` | a restore that waited unpaged hides the refusal of the next arming (`gateway.py`) | yes | yes |
 | AUTOARM | `test_hole_h_the_owners_arming_refused_at_every_poll_is_paged_once` | a refusal is paged at every poll (`gateway.py`) | yes | yes |
 | AUTOARM | `test_take_not_noted_is_paged_only_60_s_after_the_take_and_once` | a take not noted is never paged (`auto_arm/chain.py`) | yes | yes |
 | AUTOARM | `test_take_noted_within_60_s_is_never_paged` | a take that was noted is paged 60 s after it (`auto_arm/chain.py`) | yes | yes |
