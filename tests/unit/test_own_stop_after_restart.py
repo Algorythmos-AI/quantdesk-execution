@@ -297,6 +297,74 @@ def test_fx2_a_part_filled_entry_keeps_the_stop_that_rests_for_it(
     assert w.wrong == []
 
 
+# ---- FX-7: a stop that waits for the rest of the buy is no stop yet ----------------------------------------------------
+RESTARTS = pytest.mark.parametrize("restart", ["before_the_timer", "after_the_timer"])
+WASH = pytest.mark.parametrize("wash", [False, True], ids=["sells_taken", "wash_trade_rule"])
+
+
+def _part_filled_and_restarted(tmp: Path, mp: pytest.MonkeyPatch, *, restart: str, wash: bool) -> tuple[World, Trade]:
+    """H1: four of ten filled, and the cancel of the rest stays pending: the entry's own stop is `held`. The process
+    ends before its H1 timer runs out (the file says `entering`) or after it, its sells refused."""
+    w = World(tmp, mp)
+    r = w.r
+    r.arm()
+    r.quotes.set(SYM, "19.99", "20.01")
+    doc = r.intent(qty=LOTS)
+    assert r.submit(doc).status == "accepted"
+    r.b.slow_cancel, r.b.refuse_all_sells = True, True
+    r.b.fill(r.trade(doc).entry_cid, "20.00", qty=4)
+    if restart == "after_the_timer":
+        w.polls(12)
+        assert r.trade(doc).state == "open" and r.trade(doc).protect_given_up
+    r.b.refuse_all_sells, r.b.wash_trade = False, wash
+    t = w.restart()
+    assert (t.state == "entering") is (restart == "before_the_timer") and t.active
+    return w, t
+
+
+@RESTARTS
+@WASH
+@pytest.mark.parametrize("then", ["nothing", "exit", "kill3"])
+def test_fx7_lots_whose_buy_waits_for_its_cancel_are_sold_after_a_restart_as_without_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, restart: str, wash: bool, then: str
+) -> None:
+    """Not under a stop, so it is said and they are sold, by an exit and kill 3 too. Where the broker refuses a sell
+    beside the buy (its wash-trade rule), the sells are sent all the same, and one is taken once the cancel has landed."""
+    w, t = _part_filled_and_restarted(tmp_path, monkeypatch, restart=restart, wash=wash)
+    pages = len(w.r.pages)
+    w.market_takes_every_sell()
+    w.polls(1)
+    if then == "kill3":
+        w.r.kill(3)
+    if then == "exit":
+        w.exits(4)
+    w.polls(40)
+    if wash:
+        assert t.held == 4 and len(t.exit_cids) >= 2  # refused, and tried again a minute later, as without a restart
+        w.r.b.slow_cancel = False
+        w.r.b.settle()
+        w.polls(40)
+    assert t.state == "closed" and w.sold() == w.bought() == 4 and w.resting() == [] and w.wrong == []
+    if then == "nothing":
+        assert "PROTECT_FAILED_CLOSING" in w.r.pages[pages:]
+
+
+@RESTARTS
+def test_fx7_a_buy_that_completes_after_the_restart_still_has_its_own_stop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, restart: str
+) -> None:
+    w, t = _part_filled_and_restarted(tmp_path, monkeypatch, restart=restart, wash=True)
+    w.polls(3)
+    own = _own(w)
+    assert own.status == "held" and t.held == 4
+    w.r.b.fill(t.entry_cid, "20.00", qty=LOTS - 4)
+    w.polls(3)
+    assert t.held == LOTS and t.stop_broker_id == own.id and t.stop_is_leg and [x.id for x in w.resting()] == [own.id]
+    w.r.b.fill(own.id, "18.99")
+    w.polls(3)
+    assert t.state == "closed" and t.sold_qty == w.sold() == LOTS and w.wrong == []
+
+
 # ---- FX-1: what the entry's own stop filled is booked before anything is sized ---------------------------------------
 def _own(w: World) -> Rec:
     return next(o for o in w.orders() if o.parent)
