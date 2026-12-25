@@ -495,3 +495,48 @@ def test_stops_a_latch_tripped_under_an_automatic_arming_names_itself_in_the_mar
     assert not r.gw.armed() and r.disarm_reports[-1]["reason_code"] == "LATCH"
     assert marker.read(r.data).code == f"LATCH_{kind.upper()}"
     _next_night_is_refused(r)
+
+
+# ---- a yes this process has seen is older than every stop that comes after it ----------------------------------------
+@pytest.mark.parametrize("back_min", [0, 5, 15])
+def test_stops_the_old_yes_never_clears_a_newer_stop_when_the_clock_was_set_back_between_them(
+    tmp_path: Path, back_min: int
+) -> None:
+    r: Any = proto.rig(tmp_path)
+    r.auto["granted_at"] = given = (r.clock() - dt.timedelta(minutes=10)).isoformat()
+    taken_and_confirmed(r)
+    proto.later(r, -60 * back_min)
+    r.gw.disarm(DisarmReason.CLOCK_SKEW)
+    assert marker.read(r.data).ts == max(r.clock(), parse_ts(given))
+    for _ in range(40):
+        proto.later(r, 2)
+        r.beat()
+        r.gw.poll()
+    assert marker.read(r.data).present
+    _next_night_is_refused(r)
+
+
+def test_stops_a_yes_from_an_api_clock_that_is_ahead_does_not_clear_a_later_stop(tmp_path: Path) -> None:
+    """Seen with the poll's own read of the arming, long before any judgement or clearing asks for it."""
+    w = World(tmp_path)
+    w.chain._at_hand = lambda: w.auto
+    w.at(11, 0)
+    w.auto = {**w.auto, "granted_at": clock(11, 0, 4).isoformat()}
+    w.chain.step(None)
+    w.later(2)
+    w.chain.suspend("CLOCK_SKEW")
+    assert w.marker().ts == clock(11, 0, 4)
+    polls(w)
+    assert w.marker().present
+    yes(w)
+    polls(w)
+    assert not w.marker().present
+
+
+@pytest.mark.parametrize("auto", [None, "x", {}, {"granted_at": "soon"}, {"granted_at": 5}])
+def test_stops_a_state_with_no_readable_yes_leaves_the_stops_own_time(tmp_path: Path, auto: Any) -> None:
+    w = World(tmp_path)
+    w.chain._at_hand = lambda: auto
+    w.at(11, 0)
+    w.chain.suspend("CLOCK_SKEW")
+    assert w.marker().ts == clock(11, 0)

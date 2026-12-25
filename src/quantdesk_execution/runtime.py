@@ -440,6 +440,7 @@ def build(
         latches=latches,
         now=utcnow,
         auto_state=api.last_auto,  # it came with this poll's `arm_source`: the chain makes no read of its own
+        at_hand=api.last_auto,
         report_take=api.report_take,
         # a client of its own: this report leaves on its own thread and shares nothing with the polls' calls
         report_suspended=ApiClient(settings.api_url, settings.api_key_id, secrets.qd_publish_key).report_suspended,

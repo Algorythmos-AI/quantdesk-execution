@@ -92,13 +92,19 @@ def _exists(p: Path) -> bool:
     return True
 
 
+def granted_at(auto: object) -> dt.datetime | None:
+    """The time of the yes in the api's `auto` object; None when there is none that can be read."""
+    try:
+        return parse_ts(auto.get("granted_at")) if isinstance(auto, Mapping) else None  # type: ignore[arg-type]
+    except (ClockError, TypeError, ValueError):
+        return None
+
+
 def _later_grant(auto: object, than: dt.datetime) -> bool:
     if not isinstance(auto, Mapping) or auto.get("granted") is not True:
         return False
-    try:
-        return parse_ts(auto.get("granted_at")) > than  # type: ignore[arg-type]
-    except (ClockError, TypeError, ValueError):
-        return False
+    at = granted_at(auto)
+    return at is not None and at > than
 
 
 def answered(m: Marker, auto: object) -> bool:

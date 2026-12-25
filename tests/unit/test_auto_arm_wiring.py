@@ -32,6 +32,9 @@ def test_wiring_build_gives_the_serving_gateway_its_chain(tmp_path: Path, monkey
     assert c.data_dir == gw.data_dir and c.decisions_dir == tmp_path / "dec" and c.account_ref == "desk-main"
     assert c.trades_dir == gw.oms.store.root and c.engines == tuple(gw.engines)
     assert c.latches is gw.latches  # the same latches the gateway trips
+    # the state comes with the poll's own read of the arming: no read of the chain's own
+    assert c._auto_state.__name__ == "last_auto" and c._at_hand == c._auto_state
+    assert _client(c._auto_state) is _client(c._report_take)
 
 
 def test_wiring_the_markers_report_has_a_client_of_its_own_with_the_gateways_key(

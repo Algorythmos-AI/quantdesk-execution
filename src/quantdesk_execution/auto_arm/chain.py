@@ -30,6 +30,8 @@ The rules, in one place:
   in force at its first poll is a stop of that time.
 - It is held against the standing yes itself: `granted` is exactly true, and no figure of the arming is larger than the
   figure the yes was given for (`grant_figures`; missing or unreadable is larger).
+- A stop's time is never earlier than the newest yes this process has seen, so a clock set back, or an api whose clock is
+  ahead, never makes an old yes the later one.
 - The marker is removed only when the api's state shows a standing yes granted after the marker's own time, and
   never while a kill or a latch is in force.
 - Until root's confirmation for tonight is valid, every entry is refused. With none by 09:59 New York the arming is
@@ -145,12 +147,15 @@ class Chain:
         serving: bool = True,
         wired: bool = True,
         report_suspended: Callable[[Mapping[str, Any]], object] | None = None,
+        at_hand: Callable[[], object] | None = None,
     ) -> None:
         self.data_dir, self.trades_dir, self.decisions_dir = data_dir, trades_dir, decisions_dir
         self.kill_root, self.engines, self.account_ref = kill_root, tuple(engines), account_ref
         self.latches, self.now = latches, now
         self._auto_state, self._report_take, self._page, self._log = auto_state, report_take, page, log
         self.serving, self.wired = serving, wired
+        self._at_hand = at_hand  # the `auto` object of the poll's own read of the arming, with no call: `_note_yes`
+        self._yes: dt.datetime | None = None  # the newest standing yes this process has seen
         # what the marker says, told to the api: a report only (`suspended`), None when none is wired
         self.switch = (
             suspended.Reporter(account_ref, report_suspended, now, log)
@@ -218,9 +223,21 @@ class Chain:
 
     def _state(self) -> object:
         try:
-            return self._auto_state()
+            auto = self._auto_state()
         except Exception:  # noqa: BLE001 — an api that cannot be read grants nothing
             return None
+        self._note_yes(auto)
+        return auto
+
+    def _note_yes(self, auto: object) -> None:
+        at = marker.granted_at(auto)
+        if at is not None and (self._yes is None or at > self._yes):
+            self._yes = at
+
+    def _look_at_hand(self) -> None:
+        if self._at_hand is not None:
+            with contextlib.suppress(Exception):
+                self._note_yes(self._at_hand())
 
     # ---- the suspended marker ----------------------------------------------------------------------------------
     def suspend(self, code: str, *, lasts: bool | None = None) -> None:
@@ -240,6 +257,9 @@ class Chain:
         if code == LATCH:  # the gateway's one reason for every latch: the marker says which, the new one if any
             kinds = self._latched(now)
             code = _latch_code(next((k for k in kinds if k not in self._latches_were), kinds[0])) if kinds else code
+        self._look_at_hand()
+        if self._yes is not None:
+            now = _later(self._yes, now)  # a yes seen before this stop is older than it, whatever the clocks say
         first, at = self._owed or (code, now)
         self._owed = (first, _later(at, now))
         self._repair()
@@ -521,6 +541,7 @@ class Chain:
             return None
         try:
             self._polls += 1
+            self._look_at_hand()
             act = self._step(arming)
             # the poll's one api call, the last thing in it: a report that is due, else the state (`_maybe_clear`)
             if not self._send_report():
