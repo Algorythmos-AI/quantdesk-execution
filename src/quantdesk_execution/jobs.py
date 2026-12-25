@@ -377,10 +377,10 @@ def _orphans(gw: Gateway, broker: Broker) -> int | None:
 
 
 def _positions(broker: Broker) -> list[Position] | None:
-    """EODF: the positions the broker holds at the end of the day, by this run's own read; None when they cannot be
-    read."""
+    """EODF: the positions the broker holds at the end of the day, by this run's own read (a row of
+    quantity zero is not one); None when they cannot be read."""
     try:
-        return list(broker.positions())
+        return [p for p in broker.positions() if p.is_held]
     except Exception:  # noqa: BLE001 — not known to be flat: never "none held"; the run fails for it
         return None
 

@@ -154,6 +154,7 @@ def parse_position(p: Mapping[str, Any]) -> Position:
         avg_entry_price=_dec(p.get("avg_entry_price")) or Decimal(0),
         current_price=_dec(p.get("current_price")),
         asset_class=_asset(p.get("asset_class")),
+        broker_qty=_dec(p.get("qty")),
     )
 
 

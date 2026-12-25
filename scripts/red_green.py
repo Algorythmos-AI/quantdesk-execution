@@ -12766,6 +12766,24 @@ BREAKS += [
         ("    if block_unwritten:\n", "    if True:\n"),
         file="reconcile/eod.py",
     ),
+    # the broker's own rows
+    ef(
+        "a_row_of_quantity_zero_is_not_a_holding",
+        "every row of the positions is a holding, one of quantity zero too",
+        ("[p for p in broker.positions() if p.is_held]", "list(broker.positions())"),
+    ),
+    ef(
+        "any_other_quantity_is_a_holding[a-fraction]",
+        "a fraction of a share is not a holding",
+        ("        return self.qty != 0 or bool(self.broker_qty)", "        return self.qty != 0"),
+        file="types.py",
+    ),
+    ef(
+        "any_other_quantity_is_a_holding[a-short]",
+        "a short is not a holding",
+        ("        return self.qty != 0 or bool(self.broker_qty)", "        return self.qty > 0"),
+        file="types.py",
+    ),
 ]
 
 
