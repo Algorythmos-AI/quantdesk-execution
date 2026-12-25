@@ -59,6 +59,7 @@ STOP_LIMIT_GRACE = dt.timedelta(seconds=10)
 # resting. Past it the cancel is taken as lost (one fresh read first): held calls are room no other traffic can use,
 # and a cancel that never lands must not keep them until the trade closes.
 CANCEL_OVERDUE_S = 180.0
+LATE_REFUSED_S = dt.timedelta(seconds=30)  # how long a refused cancel of an order shown late is asked at every poll
 # A remembered stop move whose cancel was not taken (refused, a 429, the read before it failing) waits before the
 # next try: 5 s, doubled each time, 60 s at most. It is upkeep; it never crowds a flatten out of the budget.
 MOVE_BACKOFF_S = 5.0
@@ -136,6 +137,9 @@ class OMS:
         self._list_asked = False  # it has been asked for since the start, whatever came of it
         # FX-1: the stock trades it started with, until what the entry's own stop filled is booked (`_read_own_stop`)
         self._no_own_stop: set[str] = set()
+        self._late_refused: dict[
+            str, tuple[dt.datetime, dt.datetime]
+        ] = {}  # broker id -> refused first, last (`_late_due`)
         self._shown_late: set[str] = set()  # FX-3: orders given back and not settled yet (`_settle_shown`)
         self._stops_refused: dict[str, int] = {}  # by trade: stops refused to this process for lots not free
         self._own_asked: set[str] = set()  # asked for since the last `find_lost`: not again before the next one
@@ -323,10 +327,12 @@ class OMS:
             if both <= t.held + sum(int(t.sells.get(x, ["0"])[0]) for x in (beside, leg.broker_id or "")):
                 return  # a partial exit's sell, and the stop of the lots that stay: each lot is under one order
         if not leg.terminal and leg.broker_id and (beside or not t.active):
-            asks = not self._cancel_asked(leg.broker_id) or self._cancel_overdue(leg.broker_id)
+            asks = self._late_due(leg.broker_id)
             if asks and self.s.cancel(leg.broker_id):
                 self.s.confirm_terminal(leg.broker_id, priority=True)
             else:  # FX-8: a cancel that is stuck costs no read while the open orders show the order, and then one a poll
+                if asks:
+                    self._late_not_taken(leg.broker_id)
                 with contextlib.suppress(TransportError):
                     self.s.view(leg.broker_id, priority=True)
         if t.active and leg.broker_id:
@@ -334,11 +340,26 @@ class OMS:
             if t.held <= 0:
                 self._closed(t, t.exit_reason or "exit")
         if beside and not t.active:
-            if not self._cancel_asked(beside) or self._cancel_overdue(beside):
-                self.s.cancel(beside)
+            if self._late_due(beside) and not self.s.cancel(beside):
+                self._late_not_taken(beside)
             return  # looked at again by the next poll
         if leg.terminal:
             self._shown_late.discard(leg.cid)
+
+    def _late_due(self, broker_id: str) -> bool:
+        """Is the cancel of an order too many to be asked in this poll? The first time, and again once it counts as lost
+        (`_cancel_overdue`). Not while the open orders show it as being cancelled: that cancel is on its way, and the
+        broker takes no other. One it refuses is asked at every poll for LATE_REFUSED_S, then that far apart: at
+        every poll for minutes it would take the calls another trade's stop or close needs (FX-8)."""
+        due = not self._cancel_asked(broker_id) or self._cancel_overdue(broker_id)  # counted from the first look
+        o, refused, now = self.s._open.get(broker_id), self._late_refused.get(broker_id), self.now()
+        if not due or (o is not None and o.status == "pending_cancel"):
+            return False
+        return refused is None or now - refused[0] < LATE_REFUSED_S or now - refused[1] >= LATE_REFUSED_S
+
+    def _late_not_taken(self, broker_id: str) -> None:
+        now = self.now()
+        self._late_refused[broker_id] = (self._late_refused.get(broker_id, (now, now))[0], now)
 
     def _known(self) -> set[str]:
         """The client order ids the outbox has an order for. Not those of a sell or a stop the broker refused: what its

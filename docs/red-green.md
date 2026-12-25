@@ -1632,3 +1632,6 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | FX-8 | `test_fx8_a_stuck_cancel_of_a_late_stop_leaves_the_calls_another_trade_needs` | a late order's stuck cancel uses up the reads another trade needs (`oms/manager.py`) | yes | yes |
 | FX-8 | `test_fx8_a_late_order_whose_cancel_the_broker_refuses_is_not_read_over_and_over` | a refused cancel is waited for (`oms/manager.py`) | yes | yes |
 | FX-8 | `test_fx8_a_cancel_asked_again_and_refused_then_is_not_read_over_and_over_either` | a refused second cancel is waited for (`oms/manager.py`) | yes | yes |
+| FX-8 | `test_fx8_a_cancel_of_a_late_stop_that_is_refused_for_minutes_leaves_the_calls_another_trade_needs` | a refused cancel of a late stop is asked at every poll for as long as it is refused (`oms/manager.py`) | yes | yes |
+| FX-8 | `test_fx8_a_late_stop_is_asked_to_end_again_when_the_broker_shows_it_resting_after_all` | a cancel that is on its way is asked again (`oms/manager.py`) | yes | yes |
+| FX-8 | `test_fx8_a_late_stop_is_asked_to_end_again_when_the_broker_shows_it_resting_after_all` | a cancel seen to be dropped is never asked again (`oms/manager.py`) | yes | yes |

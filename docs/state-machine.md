@@ -168,7 +168,9 @@ not show, and every send of this one is refused by the lease.
   use up none of the trade's tries: given-up protection is taken back and a stop rests again. A cancel that never landed
   is asked again after three minutes. Its end is waited for only in the poll whose cancel was taken; after that the open
   orders say it, and the order is read once a poll only when it has left them, so that a cancel that is stuck leaves
-  the calls the other trades need (FX-8).
+  the calls the other trades need (FX-8). For the same reason no second cancel is asked while the
+  open orders show the order as being cancelled, and one the broker refuses is asked at every poll for 30 s, then once
+  in 30 s.
 - **A named limit: a sell the broker never shows, or not before the next one is sent.** Where the broker holds the lots of
   a working order back and the account holds no other lots of the contract, every stop and every sell we send for those
   lots is refused (`403`) or not sent because none is free: nothing is sold twice, protection is given up after three
@@ -184,6 +186,14 @@ not show, and every send of this one is refused by the lease.
   accepted on that condition: once FX-4 has ended a hold (after about 124 s), a trade can be sold a second time when a
   sell nobody recorded had filled and the order list still cannot be read; and a trade can close while another late
   order of its own still works.
+- **A named limit: no stop while the open orders cannot be read (FX-9).** An exit cancels the stop, its sell never
+  reaches the broker, and from then on the list of open orders stays unread. After 120 s the sell can be known not to
+  exist, and still nothing is sent for the trade: every sell and every stop needs a view under 30 s old, and that list is
+  part of it. The stop rests again two polls after the list is read. The free lots of the position (`qty_available`)
+  are not enough by themselves: with other free lots of the contract they hide a sell that arrived after all, and a stop
+  beside it would be a second order for the same lots. Paged: `ORDER_OUTCOME_UNKNOWN` and `BROKER_VIEW_STALE`, neither
+  of which names the missing stop; the page that does, after a minute and for whatever reason, is `NO_KNOWN_STOP`, which
+  comes with the rules of the owner's quiet hours.
 - **Not covered.** A delivery whose trade file was never written.
 
 Tests: `unit/test_exits_under_faults.py`, `unit/test_exit_saves_unwritten.py`, `unit/test_orders_given_back.py`,

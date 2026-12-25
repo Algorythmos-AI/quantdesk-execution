@@ -14187,6 +14187,36 @@ BREAKS += [
             "            if asks and (self.s.cancel(leg.broker_id) or True):\n",
         ),
     ),
+    b(
+        "FX-8",
+        f"{SH}::test_fx8_a_cancel_of_a_late_stop_that_is_refused_for_minutes_leaves_the_calls_another_trade_needs",
+        "oms/manager.py",
+        "a refused cancel of a late stop is asked at every poll for as long as it is refused",
+        (
+            "        return refused is None or now - refused[0] < LATE_REFUSED_S or now - refused[1] >= LATE_REFUSED_S\n",
+            "        return True\n",
+        ),
+    ),
+    b(
+        "FX-8",
+        f"{SH}::test_fx8_a_late_stop_is_asked_to_end_again_when_the_broker_shows_it_resting_after_all",
+        "oms/manager.py",
+        "a cancel that is on its way is asked again",
+        (
+            '        if not due or (o is not None and o.status == "pending_cancel"):\n',
+            "        if not due:\n",
+        ),
+    ),
+    b(
+        "FX-8",
+        f"{SH}::test_fx8_a_late_stop_is_asked_to_end_again_when_the_broker_shows_it_resting_after_all",
+        "oms/manager.py",
+        "a cancel seen to be dropped is never asked again",
+        (
+            "        due = not self._cancel_asked(broker_id) or self._cancel_overdue(broker_id)",
+            "        due = not self._cancel_asked(broker_id)",
+        ),
+    ),
 ]
 
 
