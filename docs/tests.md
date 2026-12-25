@@ -1810,6 +1810,46 @@ price; a real zero is passed on.
 - `test_t3x_a_current_price_that_is_not_a_number_is_read_as_no_price` (the adapter: NaN, Infinity, -Infinity)
 - `test_t3x_a_current_price_the_broker_gave_is_read_exactly` (the adapter: 2.35, 0, 0.00)
 
+## Automatic arming, the order service's side (unit/test_auto_arm_*.py)
+
+The chain is `quantdesk_execution.auto_arm`; each module has its own tests and each guard a red/green entry
+(`AUTOARM`).
+
+- `test_auto_arm_marker.py`: the suspended marker (unreadable is suspended; the first stop's code and the last stop's
+  time, never back; cleared only by a later standing yes, never when it has no readable time)
+- `test_auto_arm_stops.py`: every stop counts from its own time (a yes between two stops, a write that fails, a restart,
+  an api outage, a clock set back), and one stop that lasts is written once
+  Also: a night is never ended on the disk while a stop is owed; a latch names itself; a yes seen before a stop never
+  clears it
+- `test_auto_arm_order.py`: no api call in front of a poll's protective work, one a poll, the last thing in it
+- `test_auto_arm_send.py`: the take report on its thread (no poll or sell waits, one at a time, the back-off, late answers)
+- `test_disarm_report.py`: a disarm of the service's own is told until the api answers (the same bytes, the back-off, over
+  a restart, one call a poll and never beside a take report, not past its day, not over a later arming; every 60 s when
+  the api refuses the sender)
+- `test_auto_arm_edges.py`: single lines of the chain and of the requester, each with the one input that shows it
+- `test_auto_arm_figures.py`: the take against the standing yes itself (`granted`, `grant_figures`)
+- `test_auto_arm_confirm.py`: the dated confirmation (schema, date, before 09:59 New York, the figures hash)
+- `test_auto_arm_first_night.py`: the first-night state and the count of the day's entries from the trade files
+- `test_auto_arm_take.py`: the take (once a day, the one environment, no kill since the issue, final on any refusal,
+  never after a restart) and its report
+- `test_auto_arm_chain.py`: between the take and the close (confirm lock, the 09:59 drop, kill, latch and reconcile
+  block watches, the owed marker, one entry of one contract)
+- `test_auto_arm_clean.py`, `test_auto_arm_eod.py`: the end-of-day judgement, clause by clause, and the 16:45 job
+- `test_auto_arm_suspended.py`: the marker told to the api (first poll, every change, every 60 s, one send at a time on
+  a thread of its own; a failed one changes nothing)
+- `test_auto_arm_flat_view.py`: the flat view for the host's nightly decision (counts under the time of the broker read,
+  never fresher; a broker that cannot be read, a restart, an account not verified write nothing)
+- `test_auto_arm_requester.py`: the requester job (`request`, `state`)
+- `test_auto_arm_api.py`, `test_auto_arm_config.py`, `test_auto_arm_word.py`: the api calls, the decisions folder
+  setting, the word check's one allowed line
+- `test_auto_arm_told.py`: an arming refused or let go is told to the api until it answers, up to the close, over a
+  restart too
+- `test_auto_arm_wait.py`: a start, or an arming up to 5 s ahead, waits and uses no try; nothing else waits, no wait
+  ends in an arming a fresh judgement would refuse, and none is taken at 09:59
+- `test_auto_arm_gateway.py`, `test_auto_arm_holes.py`: the chain through the real gateway (every hook);
+  `test_auto_arm_wiring.py`: `build` gives the gateway its chain, `serve` judges its start only under the process
+  lock and writes the flat view after each poll
+
 ## BVA: the age of the broker view (unit/test_engine_state_positions_read_at.py)
 
 `GET /v1/state/{engine}` carries `positions_read_at`, the time the broker's positions were last really read (the last

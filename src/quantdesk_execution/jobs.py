@@ -18,6 +18,7 @@ from quantdesk_core.clock import ET, REGULAR_CLOSE, to_utc_iso
 from quantdesk_core.errors import FailClosedError
 from quantdesk_core.hc import HealthChecks
 
+from quantdesk_execution.auto_arm import clean, marker
 from quantdesk_execution.broker.base import Broker, BrokerError, TransportError
 from quantdesk_execution.gateway import (
     DNE_RETRY_S,
@@ -282,6 +283,14 @@ class _Asks:
 
 
 def eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path) -> int:
+    """16:45 NY: the reconcile and its result file (`_eod_run`), then the first automatic night is judged."""
+    started = gw.ny_now()  # the day and the hour, here and once: midnight or the close during a read changes neither
+    out: dict[str, Any] = {"started": started}
+    code = _eod_run(gw, broker, data_dir, out)
+    return _auto_night(gw, data_dir, started.date(), code, out.get("held"))
+
+
+def _eod_run(gw: Gateway, broker: Broker, data_dir: Path, out: dict[str, Any]) -> int:
     """16:45 NY: journal fills vs the broker's FILL activities. A mismatch pages and blocks the next arming.
 
     EODF: fills that agree are not enough. From the session's close on, a position the broker still holds, or a trade
@@ -303,11 +312,10 @@ def eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path) -> int:
 
     H4: every run writes `eod/<date>.json`, whatever its outcome, an exception included (written, then re-raised).
     A figure it could not read is null there, never 0. A result file that cannot be written pages; it fails a run
-    that was otherwise OK."""
-    started = (
-        gw.ny_now()
-    )  # the day and the hour are taken here, once: midnight or the close during a read changes neither
-    out: dict[str, Any] = {"code": "EOD_RECONCILE_FAILED", "res": None}
+    that was otherwise OK. `out["held"]` is for the judgement of the night: the positions this run read, None when it
+    could not."""
+    started: dt.datetime = out["started"]
+    out.update(code="EOD_RECONCILE_FAILED", res=None, held=None)
     try:
         with getattr(broker, "one_run", contextlib.nullcontext)():
             exit_code = _eod_reconcile(gw, broker, _Asks(gw), data_dir, started, out)
@@ -315,6 +323,60 @@ def eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path) -> int:
         _eod_result(gw, data_dir, started, out)
         raise
     return exit_code if _eod_result(gw, data_dir, started, out) or exit_code != OK else FAILED
+
+
+def _lost_page(data_dir: Path, day: dt.date) -> bool | None:
+    """Was a page of this service lost on `day`: True, False ("none known lost") or None ("not known", which is
+    not clean). The source, with what it can and cannot see, is `auto_arm.clean.own_pages_lost`."""
+    return clean.own_pages_lost(data_dir, day)
+
+
+def _suspend(gw: Gateway, data_dir: Path, code: str) -> None:
+    """Write the suspended marker for a stop this job found. A marker that cannot be written is paged."""
+    try:
+        marker.write(data_dir, code, gw.now())
+    except Exception:  # noqa: BLE001 — told by its page, never raised over the run's outcome
+        gw.log("auto_suspend_unwritten", code=code)
+        gw.page("AUTO_SUSPEND_UNWRITTEN")
+
+
+def _auto_night(gw: Gateway, data_dir: Path, day: dt.date, code: int, held: list[Position] | None) -> int:
+    """The first automatic night's judgement (`auto_arm.clean`), after the reconcile and its result file. Nothing
+    is read or written on a night with no automatic arming, once the first night has passed, or before that day's
+    close (the job run by hand in the session). `held`: the positions the run has read, None when it could not; nothing
+    is asked of the broker here. A night that is not clean is paged (a notice; its reasons are logged). A verdict that
+    could not be written pages and fails a run that was otherwise OK."""
+    if not clean.due(data_dir, day):
+        return code
+    gw.calendar = gw.market.calendar() or gw.calendar
+    close = gw.close_at()
+    if not clean.over(day, gw.now(), close):
+        gw.log("auto_night", judged=False, reasons=["SESSION_NOT_OVER"])
+        return code
+    try:
+        records, journal_ok = gw.j.records(), not gw.j.problems
+    except Exception:  # noqa: BLE001 — a journal that cannot be read is not a clean night
+        records, journal_ok = None, False
+    out = clean.settle_night(
+        data_dir,
+        day,
+        gw.now(),
+        positions=held,
+        reconcile_ok=code == OK,
+        journal_ok=journal_ok,
+        records=records,
+        lost_page=_lost_page(data_dir, day),
+        close=close,
+    )
+    if out.verdict is not None:
+        v = out.verdict
+        gw.log("auto_night", judged=True, clean=v.clean, traded=v.traded, reasons=list(v.reasons))
+        if not v.clean:
+            gw.page(clean.NOT_CLEAN)
+    if not out.written:
+        gw.page("AUTO_NIGHT_UNWRITTEN")
+        return FAILED if code == OK else code
+    return code
 
 
 def _eod_reconcile(
@@ -346,6 +408,7 @@ def _eod_reconcile(
         not_flat = something_open and _not_flat(gw, data_dir, started, out)
         if not read_again:
             gw.page("EOD_POSITIONS_UNREADABLE")
+    out["held"] = held if read and read_again else None  # what the night is judged by: these reads, no other
     unreadable, errors = (True, []) if refused else _eod_records(gw, broker, ask, data_dir, day, out)
     for code in getattr(broker, "account_refused", ()):  # the policy's codes, as the service pages them at its start
         gw.page(code)
@@ -353,6 +416,7 @@ def _eod_reconcile(
     if res is not None and not res.ok:
         out["code"] = "RECONCILE_MISMATCH"
         _block_and_page(gw, out, "RECONCILE_MISMATCH", lambda: eod.write_block(data_dir, res))
+        _suspend(gw, data_dir, "RECONCILE_MISMATCH")  # also with no arming: the next automatic night stays off
         exit_code = REFUSED
     elif not_flat:
         exit_code = REFUSED

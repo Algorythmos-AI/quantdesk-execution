@@ -56,11 +56,13 @@ from quantdesk_core.ids import (
 from quantdesk_core.kill import KillState
 from quantdesk_core.safety import AccountPolicy, ArmingError, ArmingRecord, DisarmReason, arming_violations
 
+from quantdesk_execution import auto_arm
 from quantdesk_execution.broker import budget, statuses
 from quantdesk_execution.broker.base import Broker, BrokerError, TransportError
 from quantdesk_execution.broker.budget import protective_floor
 from quantdesk_execution.broker.stream import TradeUpdate
 from quantdesk_execution.broker.ticks import to_tick
+from quantdesk_execution.disarm_report import DisarmReports
 from quantdesk_execution.kill.controller import Heartbeats, KillController
 from quantdesk_execution.lease.lease import Lease, LeaseError
 from quantdesk_execution.oms.manager import OMS, QuoteSource
@@ -359,7 +361,7 @@ class Gateway:
         heartbeats: Heartbeats | None = None,
         skew: SkewMonitor | None = None,
         contracts_ok: Callable[[], bool] | None = None,
-        report_disarm: Callable[[Mapping[str, Any]], bool] | None = None,
+        report_disarm: Callable[[Mapping[str, Any]], object] | None = None,
         arrival: Callable[[str, str | None, str | None], bool] | None = None,
         resolve: Callable[[str], None] | None = None,
         lapsed: Callable[[str], None] | None = None,
@@ -370,7 +372,10 @@ class Gateway:
         pager_channels: tuple[str, ...] = (),
         monotonic: Callable[[], float] = time.monotonic,
         log: Callable[..., None] | None = None,
+        auto: auto_arm.Chain | None = None,
     ) -> None:
+        # automatic arming: with no chain wired, every automatic record is refused and no file is touched
+        self.auto = auto if auto is not None else auto_arm.Chain.unwired(data_dir, now)
         self.b, self.oms, self.j, self.lease, self.quotes, self.market = broker, oms, journal, lease, quotes, market
         self.policy, self.account_ref, self.engines = policy, account_ref, engines
         # D-032: the environment is the owner's policy's. It is only handed to core (arming, the guard's F checks) and
@@ -379,6 +384,11 @@ class Gateway:
         self.data_dir, self.arm_source, self.latches, self.page, self.now = data_dir, arm_source, latches, page, now
         self._unprotected: dict[str, int] = {}  # trade id -> fresh polls in a row with no resting stop
         self.report_disarm, self.arrival = report_disarm, arrival
+        self._polling, self._untold = False, False  # in a poll; and that poll has not come to its api call yet
+        self.disarm_told = DisarmReports(
+            data_dir, lambda rec: self.report_disarm(rec) if self.report_disarm is not None else True, now,
+            self._page_once,
+        )  # fmt: skip
         self.arm_source_ok = False
         self._relay_lock = threading.Lock()
         self._relay: dict[str, tuple[dt.datetime, Any]] = {}
@@ -404,6 +414,7 @@ class Gateway:
         # LATCH: the contract has no reason of its own for it yet)
         self.latch_fault = False
         self.arm_refused: list[str] = []
+        self._refused_of: dt.date | None = None  # the New York day the refused arming was issued on
         self.intents: dict[str, dict[str, Any]] = {}
         self.results: dict[str, Result] = {}  # every answered intent: re-posts get the same answer (review A)
         self._notes_before = 0
@@ -768,6 +779,7 @@ class Gateway:
     def disarm(self, reason: DisarmReason) -> None:
         with self.lock:
             code = fault_code(reason)
+            self.auto.suspend(code)  # every disarm keeps automatic arming off, a repeated one too
             if code in self.disarmed:
                 return
             self._drop_kept()  # B1: before the disarm takes its time, so no kept answer is stamped later than it
@@ -787,8 +799,16 @@ class Gateway:
             except JournalError:
                 pass
             self._persist_disarms()
-            if self.report_disarm is not None and not self.report_disarm(rec):
-                self._page_once("DISARM_REPORT_FAILED")  # the api shows armed until it hears; the gateway is not
+            if self.report_disarm is not None:  # the api shows armed until it hears; the gateway is not
+                self.disarm_told.owe(rec)
+                if not self._polling:  # in a poll: after its protective work (`_tell_disarm`)
+                    self.disarm_told.send_now()
+
+    def _tell_disarm(self) -> bool:
+        """The poll's one api call, when a disarm is still to be told. Never raises."""
+        with contextlib.suppress(Exception):
+            return self.disarm_told.step()
+        return False
 
     def _journal_lease(self) -> None:
         """W1: the lease this process holds goes into the journal (control@1 `lease`) once per holder and fencing
@@ -927,8 +947,8 @@ class Gateway:
         a calendar or a journal that could not be read just then. An invalid record is never the journal's arming.
         A deploy must not slip through such a poll, so the marker stays."""
         raw = self._journal_arm
-        if self.arming is not None or raw is None or self._journal_arm_gone:
-            return False
+        if self.arming is not None or raw is None or self._journal_arm_gone or auto_arm.raw_is_auto(raw):
+            return False  # (an automatic arming is never restored, so its restore is never "late")
         if self._journal_disarms or self._saved_disarms(raw):
             return False
         try:
@@ -1015,6 +1035,14 @@ class Gateway:
         codes = arming_violations(rec, self.now(), account.account_number, self.env, self.policy)
         return list(dict.fromkeys([*codes, *(c for c in common if c not in late), *own, *late, *latched]))
 
+    def _starting_codes(self, account: Account | None) -> list[str]:
+        """The pre-arm codes that this process's own start explains, as they stand now, and that of an account this
+        poll could not read. How long the lease and the account may be waited for is the chain's rule."""
+        out = [] if self.reconcile_clean or self._reconciled else ["RECONCILE_UNCLEAN"]
+        if account is None:
+            out.append("ACCOUNT_UNREADABLE")
+        return out if self.lease.acquire() else [*out, "LEASE_NOT_HELD"]
+
     def _size_floor(self, rec: ArmingRecord) -> None:
         """P-BUD: the protective calls routine lookups never take are sized from the positions this arming allows
         (broker/budget.py). It is never made smaller while trades are open: they may come from a larger arming."""
@@ -1024,6 +1052,14 @@ class Gateway:
         want = protective_floor(rec.max_positions)
         budget.set_floor(max(want, budget.floor) if self.oms.active() else want)
 
+    def _served(self, doc: Mapping[str, Any] | None) -> None:
+        """A disarm not told yet is not told over another arming than the one it ended (`disarm_report`)."""
+        try:
+            issued_at = None if doc is None else ArmingRecord.from_dict(doc).issued_at
+        except ArmingError:
+            issued_at = None
+        self.disarm_told.served(None if doc is None else canonical_json(dict(doc)), issued_at)
+
     def _read_arm(self, account: Account | None) -> None:
         try:
             doc = self.arm_source()
@@ -1032,6 +1068,7 @@ class Gateway:
             self._page_once("ARM_SOURCE_UNREACHABLE")
             return
         self.arm_source_ok = True
+        self._served(doc)
         if doc is None:
             self._journal_arm_gone = True
             if self.arming is not None:  # the owner disarmed through the api (or the window ended there)
@@ -1051,7 +1088,17 @@ class Gateway:
             return
         if self.arming is not None and rec.issued_at <= self.arming.issued_at:
             return
-        if raw == self._journal_arm:
+        issued = rec.issued_at.astimezone(et(dt.date(2000, 1, 1), "00:00").tzinfo).date()
+        auto = auto_arm.is_auto(rec)  # judged once by the chain, never restored: it comes before the restore
+        judged = None
+        if auto:
+            judged = self.auto.judge(
+                raw, rec, self.env, lambda: self.pre_arm_codes(rec, account), armed=self.arming is not None,
+                starting=lambda: self._starting_codes(account),
+            )  # fmt: skip
+            if judged is None:
+                return
+        if raw == self._journal_arm and not auto:
             # accepted before a restart: restored with its disarms (journal and file, E18), and only when the
             # pre-arm checks still pass (E18/G12): a restart never re-arms a session
             codes = self.pre_arm_codes(rec, account)
@@ -1063,10 +1110,10 @@ class Gateway:
                 waits |= self.standing.starting([c for c in codes if c != "RECONCILE_UNCLEAN" or self._reconciled])
                 if (codes != self.arm_refused or self._arm_unpaged) and not waits:
                     self.page("ARM_REFUSED")
-                self.arm_refused, self._arm_unpaged = codes, waits
+                self.arm_refused, self._refused_of, self._arm_unpaged = codes, issued, waits
                 return
             if not self._flows_known():  # FF-2: its loss limits could not be judged: restored once they can be
-                self.arm_refused, self._arm_unpaged = ["CASH_FLOWS_UNREADABLE"], False
+                self.arm_refused, self._refused_of, self._arm_unpaged = ["CASH_FLOWS_UNREADABLE"], issued, False
                 return
             self._drop_kept()  # G-2: an answer kept before the arming was restored is not this arming's
             self.arm_seen, self.arming, self.arm_refused = raw, rec, []
@@ -1075,17 +1122,21 @@ class Gateway:
             self.latch_fault = str(DisarmReason.LATCH) in self.disarmed and self._saved_latch_fault(raw)
             self._marker(self.armed())
             return
-        codes = self.pre_arm_codes(rec, account)
+        codes = judged if judged is not None else self.pre_arm_codes(rec, account)
         if codes:
-            quiet = self.standing.starting(codes)  # unpaged for now, and paged if it is still refused after
-            if (codes != self.arm_refused or self._arm_unpaged) and not quiet:
-                self.page("ARM_REFUSED")
-            self.arm_refused, self._arm_unpaged = codes, quiet
+            # unpaged for now, and paged if it is still refused after; an automatic arming is judged once, so its refusal
+            # would never come to its page later: it is paged now
+            quiet = not auto and self.standing.starting(codes)
+            if ((codes, issued) != (self.arm_refused, self._refused_of) or self._arm_unpaged) and not quiet:
+                self.page("ARM_REFUSED")  # asked again at every poll: once, and again for another night's arming
+            self.arm_refused, self._refused_of, self._arm_unpaged = codes, issued, quiet
+            self.auto.settle(codes)
             return
         try:
             self.j.append(dict(doc))
         except JournalError:
             self.arm_refused = ["JOURNAL_FAILURE"]
+            self.auto.settle(self.arm_refused)
             return
         self._drop_kept()  # G-2: an answer kept before this arming was taken is not this arming's
         self.arm_seen, self.arming, self.arm_refused, self.disarmed = raw, rec, [], {}
@@ -1094,6 +1145,7 @@ class Gateway:
         self._read_flows()
         self._journal_arm, self._journal_disarms, self._journal_arm_gone = raw, {}, False
         self._marker(True)
+        self.auto.settle([])
 
     # ---- time and calendar ---------------------------------------------------------------------------------------
     def ny_now(self) -> dt.datetime:
@@ -1442,13 +1494,18 @@ class Gateway:
         poll left it, as it always was, and `engine_state` keeps that answer like any other."""
         with self.lock, self.lease.turn():  # DB-0: one limit for all this poll's waiting on the lease store
             start, self._view_reads = self.monotonic(), []
+            self._polling = self._untold = True
             try:
+                self.disarm_told.restore()
                 self._poll()
                 self._keep_states()  # not after a raise: a kept answer never shows a poll half-way
             except BaseException:
                 self._drop_kept()  # G-2: nor is an earlier answer given after a poll that raised
                 raise
             finally:
+                self._polling = False
+                if self._untold:  # the poll raised on its way: a disarm it made is told all the same
+                    self._tell_disarm()
                 self._log_hold(self.monotonic() - start)
 
     def _log_hold(self, held_s: float) -> None:
@@ -1489,7 +1546,8 @@ class Gateway:
     def _drop_kept(self) -> None:
         """G-2: every kept answer is dropped, so the next read that cannot have the lock in time waits for it, as
         before there was a kept state. Called, lock held, whenever the arming ends or changes (a disarm, which is
-        also how a latch disarms; the owner's withdrawal; an arming taken or restored) BEFORE the change is made,
+        also how a latch disarms; the owner's withdrawal; an arming taken or restored; an automatic arming let go
+        unconfirmed) BEFORE the change is made,
         and when a poll raised. A read that had taken a kept answer before the drop does not give it
         (`_kept_answer` looks again last)."""
         self._kept.clear()
@@ -1601,6 +1659,21 @@ class Gateway:
             if self.arming is not None and self.now() >= self.arming.expires_at:
                 self.arming = None
                 self._marker(False)
+            # automatic arming, after the protective work of this poll (its api calls never stand in front of a
+            # stop, a kill or a flatten): stops seen from outside the gateway, and the confirmation's deadline
+            self._untold = False
+            told = self._tell_disarm()  # a disarm is told first; with it, or one that this step asks for, no other call
+            act = self.auto.step(self.arming, quiet=told)
+            if act == auto_arm.DROP:  # no confirmation in time: let go, with no disarm, no row and no report
+                self._drop_kept()  # G-2: before the arming ends, as at every other end of one
+                self.arming = None
+                self._marker(False)
+            elif act == auto_arm.KILL:  # the owner's kill under the automatic arming
+                self.disarm(DisarmReason.OWNER)
+            elif act == auto_arm.KILL_UNREADABLE:  # nobody's act: a fault without a name of its own
+                self.disarm(DisarmReason.CONTRACT_MISMATCH)
+            if act in auto_arm.KILLS and not told:
+                self._tell_disarm()
             if not self.j.healthy:
                 self.j.try_recover()
 
@@ -2472,7 +2545,7 @@ class Gateway:
             stop_limit_price=stop_limit,
         )
         d = guard.entry(ask, ctx, self.lim)
-        off = sorted(self.entries_off)
+        off = [*self.auto.entry_codes(self.arming), *sorted(self.entries_off)]  # the confirm lock, the one entry
         if not self._clock_fresh():
             off.append("BROKER_CLOCK_STALE")  # P-CAL 12: no entry on a broker clock that is not being read
         off += self.standing.entry_codes()
@@ -2480,7 +2553,7 @@ class Gateway:
             return Result("refused", list(dict.fromkeys([*off, *d.codes])))
         if not d.ok or d.size is None:
             return Result("refused", list(d.codes) or ["SIZE_ZERO"])
-        qty = d.size.qty
+        qty = self.auto.cap_qty(self.arming, d.size.qty)  # the first automatic night: one contract
         cid = client_order_id(intent["intent_id"], "entry", 0)
         req: OrderRequest
         if option:

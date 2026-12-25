@@ -96,7 +96,7 @@ def test_the_api_client_signs_the_get_request_line_and_reads_the_arm(tmp_path: P
     assert c.arm_record("live-main") == rec
     g = seen[0]
     assert g.headers["x-qd-signature"] == sign(b"GET /control/state", key, 1764421800)
-    assert c.report_disarm({"type": "disarm"}) is True
+    assert c.report_disarm({"type": "disarm"}) == (200, ())
     p = seen[1]
     assert p.url.path == "/ingest/disarm" and p.headers["x-qd-signature"] == sign(
         p.content, key, int(p.headers["x-qd-timestamp"])

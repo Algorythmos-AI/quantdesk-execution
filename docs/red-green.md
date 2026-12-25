@@ -1464,6 +1464,298 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | T3x | `test_t3x_after_a_read_that_failed_the_mark_is_still_the_last_read_one_with_that_reads_time` | the time of a read that failed is kept for the mark (`gateway.py`) | yes | yes |
 | T3x | `test_t3x_a_positions_row_with_no_usable_current_price_is_read_as_no_price[row0]` | a positions row without a current price is read as zero (`broker/alpaca.py`) | yes | yes |
 | T3x | `test_t3x_a_current_price_that_is_not_a_number_is_read_as_no_price[NaN]` | a price that is not finite is read as a price (`broker/alpaca.py`) | yes | yes |
+| AUTOARM | `test_marker_unreadable_is_suspended_and_has_no_time` | a marker that cannot be read is not there (`auto_arm/marker.py`) | yes | yes |
+| AUTOARM | `test_marker_not_cleared_without_a_later_standing_yes` | a standing yes of the marker's own instant clears it (`auto_arm/marker.py`) | yes | yes |
+| AUTOARM | `test_marker_empty_or_unreadable_is_never_cleared_by_a_grant` | a marker with no readable time is cleared by any standing yes (`auto_arm/marker.py`) | yes | yes |
+| AUTOARM | `test_marker_a_later_stop_moves_the_time_and_keeps_the_first_code` | a later stop does not move the marker's time (`auto_arm/marker.py`) | yes | yes |
+| AUTOARM | `test_marker_the_time_never_goes_back` | a stop on a clock set back takes the marker's time back (`auto_arm/marker.py`) | yes | yes |
+| AUTOARM | `test_marker_with_no_readable_time_stays_exactly_as_it_is_at_a_later_stop` | a marker with no readable time is written over by a later stop, and a yes then clears it (`auto_arm/marker.py`) | yes | yes |
+| AUTOARM | `test_stops_the_end_of_day_verdict_moves_the_time_of_an_earlier_stop` | a later stop writes over the first one's code (`auto_arm/marker.py`) | yes | yes |
+| AUTOARM | `test_confirm_a_time_at_or_after_the_deadline_is_too_late_whenever_it_is_read` | a confirmation written at or after 09:59 is valid (`auto_arm/confirm.py`) | yes | yes |
+| AUTOARM | `test_confirm_anything_else_is_no_confirmation` | a confirmation for other figures is valid (`auto_arm/confirm.py`) | yes | yes |
+| AUTOARM | `test_confirm_deadline_is_0959_new_york` | the deadline passes only after 09:59:00 (`auto_arm/confirm.py`) | yes | yes |
+| AUTOARM | `test_first_night_an_unreadable_or_odd_file_is_pending` | a first-night file that cannot be read is passed (`auto_arm/first_night.py`) | yes | yes |
+| AUTOARM | `test_first_night_a_trades_folder_that_cannot_be_listed_is_the_limit_reached` | trades that cannot be listed are no entry (`auto_arm/first_night.py`) | yes | yes |
+| AUTOARM | `test_chain_first_night_one_contract` | the first night's quantity is not capped (`auto_arm/first_night.py`) | yes | yes |
+| AUTOARM | `test_take_only_in_the_one_environment_it_exists_in` | an automatic arming is taken in any environment (`auto_arm/take.py`) | yes | yes |
+| AUTOARM | `test_take_a_record_for_the_other_environment_is_refused` | only the gateway's own environment is asked, not the record's (`auto_arm/take.py`) | yes | yes |
+| AUTOARM | `test_edge_a_kill_folder_changed_in_the_second_of_the_issue_is_a_kill_since` | a kill set and cleared since the issue is not seen (`auto_arm/take.py`) | yes | yes |
+| AUTOARM | `test_take_a_kill_in_force_refuses` | a kill in force does not refuse the take (`auto_arm/take.py`) | yes | yes |
+| AUTOARM | `test_take_a_second_automatic_record_the_same_day_is_refused` | a night's record of today does not stop a second judgement (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_take_a_crash_between_the_mark_and_the_journal_does_not_arm_and_suspends` | a start that finds the night in force does not suspend (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_take_refused_while_the_marker_is_there_or_cannot_be_read` | a suspended marker does not refuse the take (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_take_refused_when_the_apis_state_gives_no_figures_hash` | an arming is taken with no figures hash to confirm against (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_take_is_judged_once_in_a_process` | a record is judged again at every poll (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_take_a_gateway_with_no_chain_wired_refuses_every_automatic_arming` | a gateway with no chain wired judges an automatic arming (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_take_a_scheduled_job_beside_the_gateway_never_suspends_at_its_start` | a scheduled job's start counts as a restart of the gateway (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_chain_every_entry_is_refused_until_the_confirmation_is_valid` | entries pass before the confirmation (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_chain_no_confirmation_by_0959_drops_the_arming_with_no_marker` | an unconfirmed arming is kept past the deadline (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_chain_first_night_one_entry_then_the_code_and_never_a_stop` | the first night takes a second entry (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_chain_first_night_the_one_entry_is_remembered_with_no_arming_held_after_a_restart` | with no arming held the used entry is forgotten (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_chain_a_kill_writes_the_marker_with_no_arming_at_all` | a kill writes no marker (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_chain_a_kill_set_and_cleared_between_two_polls_still_writes_the_marker` | a kill set and cleared between two polls is not seen (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_chain_a_kill_under_the_automatic_arming_asks_the_gateway_to_disarm` | a kill under the automatic arming does not disarm it (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_chain_every_latch_writes_the_marker_armed_or_not` | a latch writes no marker (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_chain_a_reconcile_block_on_the_disk_writes_the_marker` | a reconcile block seen at a poll writes no marker (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_chain_a_marker_that_cannot_be_written_is_owed_paged_and_written_at_a_later_poll` | a stop whose marker could not be written is forgotten (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_stops_a_yes_between_an_unreadable_kill_folder_and_a_real_kill_ends_nothing` | a kill after an unreadable folder is taken for the same stop (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_stops_a_yes_given_during_a_kill_does_not_outlive_the_kills_clearing` | a change of the kill folder during a kill is no stop of its own (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_stops_one_that_lasts_over_many_polls_is_written_once_at_its_beginning` | a kill that lasts is written at every poll (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_stops_a_yes_given_while_a_latch_or_a_block_lasts_ends_it_once_it_is_gone` | a latch that lasts is written at every poll (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_stops_a_second_latch_while_the_first_one_lasts_is_a_stop_of_its_own` | a second latch beside a first one is no stop of its own (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_stops_a_yes_given_while_a_latch_or_a_block_lasts_ends_it_once_it_is_gone` | a reconcile block that lasts is written at every poll (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_stops_what_is_owed_keeps_the_first_code_and_the_latest_time` | what is owed keeps the first stop's time (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_stops_a_later_stop_still_owed_is_not_lost_to_one_on_a_clock_set_back` | an owed stop is lost to one on a clock set back (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_stops_a_disarm_repeated_at_every_poll_is_written_once` | a disarm said again at every poll is written at every poll (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_stops_the_same_disarm_after_a_quiet_poll_is_a_stop_of_its_own` | the same disarm after quiet polls is taken for the old one (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_stops_the_same_disarm_a_while_later_with_no_poll_between_is_a_stop_of_its_own` | the same disarm minutes later is taken for the old one when no poll came between (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_stops_the_same_disarm_in_a_process_that_never_polls_is_a_stop_of_its_own` | a job's second disarm is taken for its first (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_stops_the_latch_disarm_after_a_broker_outage_is_still_the_same_latch` | a latch's disarm after a broker outage is a new stop (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_stops_a_marker_removed_by_hand_while_the_stop_lasts_is_written_again` | a marker removed while its stop lasts stays away (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_order_after_a_restart_a_sell_leaves_as_early_as_under_the_owners_arming` | a settled arming is told to the api before the poll's protective work (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_order_one_report_a_poll_and_the_state_is_not_asked_in_the_same_poll` | a report and the state are asked in one poll (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_order_one_report_a_poll_and_the_state_is_not_asked_in_the_same_poll` | every report owed is sent in one poll (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_order_a_report_the_api_refuses_lets_the_arming_go_in_the_poll_that_picks_it_up` | an arming the api refused to note stays armed (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_order_the_state_of_the_judgement_is_the_one_the_arming_was_read_with` | the state of an older read stands after one that failed (`api_client.py`) | yes | yes |
+| AUTOARM | `test_wiring_build_gives_the_serving_gateway_its_chain` | the chain reads the api's state itself, before the protective work (`runtime.py`) | yes | yes |
+| AUTOARM | `test_stops_a_night_is_not_ended_on_the_disk_while_its_marker_is_owed` | the night is ended on the disk while its marker is owed (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_stops_the_nights_end_is_written_as_soon_as_the_marker_is` | the night's end is not written after the marker's repair (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_stops_a_latch_tripped_under_an_automatic_arming_names_itself_in_the_marker_and_lets_the_arming_go` | a latch's disarm hides which latch it was (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_stops_a_yes_first_read_in_the_poll_of_the_stop_is_older_than_it` | a yes that came with the poll of the stop is later than it (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_stops_a_yes_from_an_api_clock_that_is_ahead_does_not_clear_a_later_stop` | a yes at hand is not seen until it is asked for (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_figures_no_take_unless_granted_is_exactly_true` | anything but false counts as granted (`auto_arm/take.py`) | yes | yes |
+| AUTOARM | `test_figures_an_amount_larger_than_the_yes_or_not_readable_is_refused` | the arming's amounts are not held against the yes (`auto_arm/take.py`) | yes | yes |
+| AUTOARM | `test_figures_a_budget_larger_than_the_yes_or_not_in_it_is_refused` | the arming's budgets are not held against the yes (`auto_arm/take.py`) | yes | yes |
+| AUTOARM | `test_figures_that_would_refuse_end_a_wait_at_once` | an arming the yes does not cover waits (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_confirm_one_written_before_the_arming_was_issued_does_not_count` | a confirmation from before the arming counts (`auto_arm/confirm.py`) | yes | yes |
+| AUTOARM | `test_hole_b_an_entry_looks_at_the_kill_folder_itself_and_not_only_the_last_poll` | an entry goes by the last poll's look at the kill folder (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_clean_only_a_trade_sent_under_the_nights_own_automatic_arming_counts` | a trade under the owner's arming passes the first night (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_clean_settle_a_night_the_chain_never_took_does_not_pass_the_first_night` | a night never taken passes the first night (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_api_a_call_ends_at_its_total_limit_and_counts_as_no_answer` | an answer that drips holds the call open (`api_client.py`) | yes | yes |
+| AUTOARM | `test_api_calls_that_never_end_do_not_pile_up` | calls left behind pile up without end (`api_client.py`) | yes | yes |
+| AUTOARM | `test_chain_the_marker_is_not_cleared_while_a_kill_or_a_latch_is_in_force` | the marker is cleared while a kill is in force (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_chain_the_end_of_the_window_ends_the_night_with_no_marker` | the end of the window leaves the night in force (the next start would suspend) (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_clean_each_clause_alone_makes_the_night_not_clean` | a lost-page answer that is not known counts as none lost (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_clean_an_exit_sent_with_no_stop_seen_before_it_is_not_clean` | an exit with no stop seen before it is clean (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_clean_an_order_row_that_cannot_be_read_is_not_clean` | journal rows that cannot be read are passed over (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_clean_settle_a_night_record_that_cannot_be_read_is_not_clean` | a night record that cannot be read is not judged (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_clean_settle_a_clean_night_with_no_trade_stays_pending` | a clean night with no trade passes the first night (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_eod_a_mismatch_writes_the_suspended_marker_with_no_arming_at_all` | a reconcile mismatch at 16:45 writes no marker (`jobs.py`) | yes | yes |
+| AUTOARM | `test_eod_a_first_night_with_a_page_lost_today_is_not_clean` | the end-of-day job asks nobody whether a page was lost (`jobs.py`) | yes | yes |
+| AUTOARM | `test_eod_a_first_night_whose_page_files_cannot_be_read_is_not_clean` | page files that cannot be read count as none lost (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_clean_own_pages_that_cannot_be_read_are_not_known` | a held loss whose date cannot be read is another day's (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_clean_own_pages_a_folder_that_cannot_be_searched_is_not_known` | a spool that cannot be searched holds no page (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_clean_own_pages_no_data_folder_at_all_is_not_known` | no data folder is no lost page (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_clean_own_pages_a_priority_five_page_still_spooled` | a page still spooled is not a lost page (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_clean_own_pages_a_lost_line_of_today` | the ledger's lost line is not read (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_eod_a_verdict_that_cannot_be_written_fails_the_run_and_pages` | a verdict that could not be written leaves the run OK (`jobs.py`) | yes | yes |
+| AUTOARM | `test_requester_never_sends_twice_in_a_night` | the requester sends again in the same night (`auto_arm/requester.py`) | yes | yes |
+| AUTOARM | `test_requester_mark_is_on_the_disk_before_the_request_leaves` | the request leaves before its mark is written (`auto_arm/requester.py`) | yes | yes |
+| AUTOARM | `test_requester_state_granted_is_true_only_for_exactly_true` | anything truthy is a standing yes in the state document (`auto_arm/requester.py`) | yes | yes |
+| AUTOARM | `test_take_report_document_is_the_apis_arm_taken_schema_and_nothing_else` | the take report carries no schema (the api refuses it, and every night is withdrawn) (`auto_arm/take.py`) | yes | yes |
+| AUTOARM | `test_take_answer_only_a_200_is_noted_a_4xx_is_the_apis_refusal_and_all_else_is_not_known` | any 2xx is the api taking note (`auto_arm/take.py`) | yes | yes |
+| AUTOARM | `test_take_the_api_refusing_the_report_of_a_take_drops_the_arming_at_once` | the api's refusal is sent again like an outage (`auto_arm/take.py`) | yes | yes |
+| AUTOARM | `test_take_the_api_refusing_the_report_of_a_take_drops_the_arming_at_once` | an arming the api refused to note is kept (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_take_no_entry_until_the_api_has_noted_the_take_even_with_a_valid_confirmation` | entries pass before the api has noted the take (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_take_never_noted_by_the_deadline_is_dropped_though_root_confirmed` | a confirmed arming the api never noted is kept past the deadline (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_take_answer_only_a_200_is_noted_a_4xx_is_the_apis_refusal_and_all_else_is_not_known` | a 200 that carries a code is the api taking note (`auto_arm/take.py`) | yes | yes |
+| AUTOARM | `test_take_a_200_that_comes_back_at_or_after_the_deadline_is_not_the_api_taking_note` | a 200 that comes back after the deadline is the api taking note (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_take_report_pages_are_paged_again_on_a_later_night` | a later night's refused or failed report is not paged (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_word_the_same_line_twice_fails` | the allowed line passes any number of times (`../../scripts/check_no_paper_host.py`) | yes | yes |
+| AUTOARM | `test_word_the_same_text_in_any_other_file_fails` | the allowed line passes in any file (`../../scripts/check_no_paper_host.py`) | yes | yes |
+| AUTOARM | `test_word_a_second_line_in_the_same_file_still_fails` | every line of the allowed file passes (`../../scripts/check_no_paper_host.py`) | yes | yes |
+| AUTOARM | `test_word_the_line_changed_in_any_way_fails` | a line that only contains the allowed text passes (`../../scripts/check_no_paper_host.py`) | yes | yes |
+| AUTOARM | `test_view_a_marker_that_cannot_be_read_is_suspended_and_says_unreadable` | a marker that cannot be read is told to the api as not suspended (`auto_arm/suspended.py`) | yes | yes |
+| AUTOARM | `test_delivered_is_a_200_and_nothing_else` | any answer of the api counts as the report delivered (`auto_arm/suspended.py`) | yes | yes |
+| AUTOARM | `test_sent_at_once_when_the_marker_is_written_and_when_it_is_cleared` | a marker written or cleared waits for the 60 s report (`auto_arm/suspended.py`) | yes | yes |
+| AUTOARM | `test_the_send_is_never_on_the_thread_that_asks_for_it` | the report is sent inside the poll (`auto_arm/suspended.py`) | yes | yes |
+| AUTOARM | `test_the_step_returns_while_the_api_hangs_and_one_send_at_most_is_in_flight` | a second report leaves while the first is unanswered (`auto_arm/suspended.py`) | yes | yes |
+| AUTOARM | `test_chain_a_stop_still_owed_to_the_disk_is_told_as_suspended` | a stop still owed to the disk is told to the api as not suspended (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_chain_a_report_that_cannot_even_be_asked_for_never_stops_a_poll` | a report that raises stops the poll (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_flat_view_a_broker_that_cannot_be_read_leaves_the_time_of_the_last_good_read` | the flat view of kept positions carries the time of now (`auto_arm/flat_view.py`) | yes | yes |
+| AUTOARM | `test_flat_view_the_time_is_the_positions_reads_not_the_end_of_a_slow_view` | the flat view carries the time the whole view ended (`auto_arm/flat_view.py`) | yes | yes |
+| AUTOARM | `test_flat_view_nothing_is_there_before_the_first_good_read` | a process that has read nothing calls the account flat (`auto_arm/flat_view.py`) | yes | yes |
+| AUTOARM | `test_flat_view_nothing_is_written_until_the_account_is_verified` | a view of an account not verified is written (`auto_arm/flat_view.py`) | yes | yes |
+| AUTOARM | `test_flat_view_an_order_is_working_unless_the_broker_says_it_is_over` | an order done for the day that may wake again is not counted (`auto_arm/flat_view.py`) | yes | yes |
+| AUTOARM | `test_flat_view_a_sent_order_nobody_has_seen_is_counted_until_it_is_settled` | a sent order of unknown fate is not counted (`auto_arm/flat_view.py`) | yes | yes |
+| AUTOARM | `test_hook_every_disarm_names_its_reason_in_the_marker` | a disarm writes no suspended marker (`gateway.py`) | yes | yes |
+| AUTOARM | `test_hook_an_automatic_arming_first_read_long_after_a_restart_is_not_restored` | an automatic arming is restored after a restart like the owner's (`gateway.py`) | yes | yes |
+| AUTOARM | `test_hook_a_restart_under_an_automatic_arming_suspends_and_never_restores_it` | an automatic arming after a restart counts as one waiting to be restored (`gateway.py`) | yes | yes |
+| AUTOARM | `test_hook_the_other_environment_refuses_the_automatic_arming` | the chain's judgement of an automatic arming is not used (`gateway.py`) | yes | yes |
+| AUTOARM | `test_hook_the_take_and_a_refused_take_are_reported_to_the_api` | the chain is not told of the take (`gateway.py`) | yes | yes |
+| AUTOARM | `test_hook_an_entry_under_the_automatic_arming_is_refused_before_the_confirmation_and_makes_no_trade` | an entry is not held back until the confirmation (`gateway.py`) | yes | yes |
+| AUTOARM | `test_hook_first_night_an_entry_for_ten_is_one_contract` | the first night's quantity is the engine's (`gateway.py`) | yes | yes |
+| AUTOARM | `test_hook_a_dropped_arming_writes_no_disarm_row_and_removes_the_armed_marker` | an unconfirmed arming is kept by the gateway (`gateway.py`) | yes | yes |
+| AUTOARM | `test_hook_a_dropped_arming_leaves_no_kept_answer_that_says_armed` | a kept answer still says armed when the arming is let go (`gateway.py`) | yes | yes |
+| AUTOARM | `test_hole_b_a_kill_between_the_take_and_the_confirmation_suspends` | a kill under an automatic arming does not disarm it (`gateway.py`) | yes | yes |
+| AUTOARM | `test_wiring_build_gives_the_serving_gateway_its_chain` | the gateway is built without the chain (`runtime.py`) | yes | yes |
+| AUTOARM | `test_wiring_each_report_has_a_client_of_its_own_with_the_gateways_key` | the marker's report shares the polls' client (`runtime.py`) | yes | yes |
+| AUTOARM | `test_wiring_a_serve_that_starts_under_an_automatic_arming_suspends` | a start under an automatic arming is not looked for (`__main__.py`) | yes | yes |
+| AUTOARM | `test_wiring_a_job_beside_the_gateway_suspends_nothing_and_tells_nothing` | a scheduled job counts as the serving gateway (`runtime.py`) | yes | yes |
+| AUTOARM | `test_wiring_serve_writes_the_flat_view_after_each_poll` | serve writes no flat view (`__main__.py`) | yes | yes |
+| AUTOARM | `test_chain_a_kill_folder_that_cannot_be_read_stops_as_a_fault_not_as_the_owners_kill` | an unreadable kill folder counts as the owner's kill (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_chain_a_kill_folder_that_cannot_be_read_stops_as_a_fault_not_as_the_owners_kill` | an unreadable kill folder stops nothing (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_chain_a_real_kill_beside_something_unreadable_is_the_owners_kill` | a real kill beside an unreadable file is not told from the fault (`auto_arm/take.py`) | yes | yes |
+| AUTOARM | `test_chain_the_repair_of_an_unreadable_kill_folder_is_never_taken_for_a_kill_of_the_owner` | the repair of an unreadable kill folder counts as the owner's kill (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_chain_a_start_that_cannot_read_the_kill_folder_suspends_even_when_the_first_poll_can` | a start that cannot read the kill folder is forgotten (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_hook_a_kill_folder_that_cannot_be_read_under_the_automatic_arming_is_a_fault_never_the_owners_act` | an unreadable kill folder is journalled as the owner's act (`gateway.py`) | yes | yes |
+| AUTOARM | `test_hook_a_real_kill_under_the_automatic_arming_is_the_owners_disarm` | the owner's kill is journalled as a fault (`gateway.py`) | yes | yes |
+| AUTOARM | `test_wiring_a_second_start_beside_a_running_one_touches_neither_file` | a start judges the night before it holds the process lock (`runtime.py`) | yes | yes |
+| AUTOARM | `test_told_no_confirmation_by_0959_is_told_in_the_poll_that_lets_the_arming_go` | an arming let go is not told to the api (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_told_a_refused_take_with_no_answer_goes_on_past_0959` | a refusal is given up at 09:59 like a take (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_edge_a_take_still_owed_at_the_deadline_is_not_told` | a take is told after 09:59 (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_told_it_is_sent_up_to_the_sessions_close_and_not_after` | a refusal is told for ever (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_told_a_drop_with_no_answer_yet_is_told_again_after_a_restart_and_only_until_it_is_answered` | that an arming let go is not told yet is not on the disk (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_told_a_drop_with_no_answer_yet_is_told_again_after_a_restart_and_only_until_it_is_answered` | the api's answer to a refusal is not on the disk (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_told_a_restart_under_the_arming_is_told_at_any_hour_until_it_is_answered` | a restart under the arming is told only when the arming is read again (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_told_an_unanswered_drop_keeps_its_reason_when_the_api_still_serves_the_arming` | the restart's code takes the place of the reason it was let go for (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_told_a_crash_inside_the_judgement_is_told_by_the_next_process` | the night's close is not on the disk before the judgement (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_wait_hook_a_first_poll_waits_and_the_second_takes` | a start is a refusal for the night (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_wait_for_the_old_lease_lasts_150_s_from_the_start_and_then_it_is_judged` | the old lease is waited for without end (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_wait_hook_a_view_that_is_unclean_after_the_first_reconcile_is_a_refusal` | an unclean view after the first reconcile is waited out (`gateway.py`) | yes | yes |
+| AUTOARM | `test_wait_any_other_code_beside_them_is_judged_at_once` | another code beside the start's waits too (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_wait_what_only_the_chain_sees_against_it_is_judged_at_once_too` | a suspended marker waits too (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_wait_a_check_that_raises_uses_the_try_once_and_never_again` | a check that raises is met again at every poll (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_wait_never_ends_in_an_arming_that_a_fresh_judgement_would_refuse` | a kill set and cleared during the wait is not seen by the judgement (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_wait_not_for_an_arming_more_than_5_s_ahead` | an arming far ahead of the clock waits (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_wait_an_arming_issued_up_to_5_s_ahead_is_taken_when_its_second_has_come` | an arming whose second has not come is judged (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_wait_no_take_at_or_after_0959` | an arming is taken at 09:59 (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_wait_a_judgement_that_begins_before_0959_and_ends_after_it_takes_nothing` | the deadline is asked before the checks that take time (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_wait_ends_at_0959` | the wait goes on past 09:59 (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_requester_state_is_the_document_from_the_apis_auto_object` | the state has no time of the standing yes (`auto_arm/requester.py`) | yes | yes |
+| AUTOARM | `test_requester_state_passes_on_the_apis_own_word_for_the_night` | the host is not given the api's word for the night (`auto_arm/requester.py`) | yes | yes |
+| AUTOARM | `test_requester_state_leaves_out_a_word_the_api_did_not_give_or_that_is_not_known` | a missing or unknown word for the night reaches the host (`auto_arm/requester.py`) | yes | yes |
+| AUTOARM | `test_first_night_the_limits_hold_until_the_day_after_the_night_that_passed` | the limits end the moment the night is judged (`auto_arm/first_night.py`) | yes | yes |
+| AUTOARM | `test_first_night_the_limits_hold_until_the_day_after_the_night_that_passed` | a passed night with no readable date lifts the limits (`auto_arm/first_night.py`) | yes | yes |
+| AUTOARM | `test_chain_a_first_night_passed_today_still_holds_its_limits_for_the_whole_day` | the one contract ends with the verdict, on the same day (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_clean_settle_judges_and_writes_nothing_before_the_days_close` | a night is judged while its session runs (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_clean_settle_a_night_nobody_saw_end_is_not_clean` | a record still in force after the close is a night that ended (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_eod_the_job_run_by_hand_judges_no_night_before_that_days_close` | the job knows no early close (`jobs.py`) | yes | yes |
+| AUTOARM | `test_marker_every_stop_is_dated_after_the_newest_yes_ever_seen` | a stop on a slow clock is dated before the yes it ends (`auto_arm/marker.py`) | yes | yes |
+| AUTOARM | `test_marker_every_stop_is_dated_after_the_newest_yes_ever_seen` | an older yes takes the newest one back (`auto_arm/marker.py`) | yes | yes |
+| AUTOARM | `test_marker_the_first_yes_read_after_a_stop_may_be_from_before_it` | a yes found after a stop is taken as given after it (`auto_arm/marker.py`) | yes | yes |
+| AUTOARM | `test_marker_a_state_read_before_the_stop_settles_nothing` | a state read before the stop counts as read after it (`auto_arm/marker.py`) | yes | yes |
+| AUTOARM | `test_marker_with_no_readable_memory_of_a_yes_the_next_one_read_is_taken_as_older` | a marker nobody read the api since is cleared (`auto_arm/marker.py`) | yes | yes |
+| AUTOARM | `test_marker_a_stop_on_a_clock_set_back_after_a_read_asks_for_a_new_read` | a second stop keeps the first one's read (`auto_arm/marker.py`) | yes | yes |
+| AUTOARM | `test_marker_a_state_that_does_not_say_is_no_read` | a yes with no readable time counts as a read (`auto_arm/marker.py`) | yes | yes |
+| AUTOARM | `test_hole_b_a_yes_read_before_a_disarm_of_the_same_poll_is_not_after_it` | the state read in the stop's own poll counts as read after it (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_hole_b_a_restart_on_a_slow_clock_is_not_ended_by_the_yes_from_before_it` | a restart on a slow clock is ended by the yes from before it (`auto_arm/marker.py`) | yes | yes |
+| AUTOARM | `test_take_a_record_of_a_later_day_is_a_used_try_too` | a record dated ahead frees today's try (`auto_arm/night.py`) | yes | yes |
+| AUTOARM | `test_chain_first_night_a_record_of_a_later_day_does_not_free_the_entry` | a record dated ahead frees the first night's one entry (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_marker_a_stop_written_while_the_old_one_is_removed_is_kept` | the marker is removed under no lock, and a stop written meanwhile is lost (`auto_arm/lock.py`) | yes | yes |
+| AUTOARM | `test_marker_not_locked_is_not_cleared_and_not_looked_at` | a marker is removed without the lock (`auto_arm/marker.py`) | yes | yes |
+| AUTOARM | `test_marker_not_locked_is_not_cleared_and_not_looked_at` | a state is noted without the lock (`auto_arm/marker.py`) | yes | yes |
+| AUTOARM | `test_marker_a_stop_that_gets_no_lock_is_written_all_the_same_and_told_as_not_kept` | a stop written without the lock is said to be kept (`auto_arm/marker.py`) | yes | yes |
+| AUTOARM | `test_take_an_arming_issued_before_the_newest_yes_is_refused` | an arming older than the newest yes is taken (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_take_an_arming_issued_before_the_newest_yes_is_refused` | an arming older than the newest yes waits for the start (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_take_an_arming_issued_before_a_yes_the_api_shows_no_more_is_refused` | a yes only the disk remembers is forgotten (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_take_an_arming_issued_before_the_last_stop_is_refused_also_once_the_marker_is_gone` | an arming older than the last stop is taken once the marker is gone (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_hole_c1_a_confirmation_that_lands_after_0959_is_not_taken_by_a_late_poll` | a confirmation first seen after 09:59 is taken by the time it carries (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_hole_c1_a_confirmation_read_over_the_deadline_is_not_taken` | the deadline is asked before the file is read, not after (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_send_no_poll_exit_or_sell_waits_for_an_api_that_does_not_answer` | a poll waits for the api's answer to the take report (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_send_one_at_a_time_and_one_that_never_comes_back_is_left_behind` | a report is sent beside one that is still on its way (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_send_one_at_a_time_and_one_that_never_comes_back_is_left_behind` | one send that never comes back ends all reports (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_send_a_refusal_of_a_take_let_go_meanwhile_is_nobodys` | the answer to a take let go meanwhile is read (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_send_repeats_back_off_5_10_30_and_then_every_60_s` | an unanswered report is sent every 5 s for ever (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_send_with_no_thread_to_be_had_is_a_failed_send` | a send that got no thread is waited for (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_wiring_each_report_has_a_client_of_its_own_with_the_gateways_key` | the take report's thread shares the polls' client (`runtime.py`) | yes | yes |
+| AUTOARM | `test_clean_settle_a_suspension_of_the_night_stays_whatever_ends_it` | a suspension ended by a new yes leaves the night clean (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_hole_f_a_stop_of_the_night_is_not_hidden_from_the_verdict_by_a_new_yes` | a stop is not kept with the record of its night (`auto_arm/marker.py`) | yes | yes |
+| AUTOARM | `test_clean_a_suspension_that_cannot_be_kept_with_the_night_is_a_marker_not_written` | a stop that could not be kept with its night is not told (`auto_arm/marker.py`) | yes | yes |
+| AUTOARM | `test_clean_a_night_record_that_was_unreadable_when_it_was_written_over_counts_as_suspended` | an unreadable record of the night written over forgets a stop (`auto_arm/night.py`) | yes | yes |
+| AUTOARM | `test_hole_f_a_stop_of_the_night_is_not_hidden_from_the_verdict_by_a_new_yes` | the next write of the night forgets its stop (`auto_arm/night.py`) | yes | yes |
+| AUTOARM | `test_clean_settle_a_suspension_ended_before_the_take_is_not_the_nights` | a suspension of an earlier night makes this one not clean (`auto_arm/night.py`) | yes | yes |
+| AUTOARM | `test_wiring_the_built_chain_watches_the_kill_folder_and_no_other` | the built chain watches the data folder for a kill (`runtime.py`) | yes | yes |
+| AUTOARM | `test_hole_c2_an_arming_the_api_withdraws_with_no_answer_to_its_take_ends_as_dropped` | an arming never noted by the api ends as an ordinary night (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_clean_a_stop_missing_at_the_broker_that_day_is_not_clean` | a stop found missing leaves the night clean (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_clean_a_stop_missing_on_another_day_says_nothing_about_tonight` | a stop missing on another day makes tonight not clean (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_take_last_nights_refusal_by_the_api_does_not_drop_tonights_arming` | last night's refusal drops tonight's arming (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_take_last_nights_note_and_confirmation_open_nothing_tonight` | last night's note and confirmation open tonight (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_eod_a_journal_that_is_not_whole_is_not_a_clean_night` | a journal with problems is a whole one (`jobs.py`) | yes | yes |
+| AUTOARM | `test_api_a_call_that_gets_no_thread_leaves_its_place_free` | a call that got no thread keeps its place for ever (`api_client.py`) | yes | yes |
+| AUTOARM | `test_eod_a_night_that_is_not_clean_is_paged_as_a_notice_with_its_reasons_in_the_log` | a night that is not clean is not paged (`jobs.py`) | yes | yes |
+| AUTOARM | `test_eod_a_night_that_is_not_clean_is_paged_as_a_notice_with_its_reasons_in_the_log` | a night that is not clean wakes the owner (`runtime.py`) | yes | yes |
+| AUTOARM | `test_eod_a_position_the_run_has_read_is_not_a_clean_night` | the judgement is made without the positions of the run (`jobs.py`) | yes | yes |
+| AUTOARM | `test_hole_h_the_same_refusal_on_a_second_night_is_paged_again` | the same refusal on a second night is silent (`gateway.py`) | yes | yes |
+| AUTOARM | `test_edge_an_arming_refused_like_the_restored_one_of_the_same_day_is_not_paged_again` | a second arming of the day refused like the restored one is paged again (`gateway.py`) | yes | yes |
+| AUTOARM | `test_edge_a_restore_that_waited_unpaged_never_hides_the_refusal_of_the_next_arming` | a restore that waited unpaged hides the refusal of the next arming (`gateway.py`) | yes | yes |
+| AUTOARM | `test_hole_h_the_owners_arming_refused_at_every_poll_is_paged_once` | a refusal is paged at every poll (`gateway.py`) | yes | yes |
+| AUTOARM | `test_take_not_noted_is_paged_only_60_s_after_the_take_and_once` | a take not noted is never paged (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_take_noted_within_60_s_is_never_paged` | a take that was noted is paged 60 s after it (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_take_a_refusal_the_api_does_not_answer_is_not_a_take_that_was_not_noted` | a refusal not answered is paged as a take not noted (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_wait_hook_an_account_that_cannot_be_read_once_is_asked_again` | one failed read of the account ends the night (`gateway.py`) | yes | yes |
+| AUTOARM | `test_wait_hook_an_account_still_not_read_at_0957_is_a_refusal` | an account is waited for past 09:57 (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_clean_own_pages_a_torn_line_of_an_earlier_day_says_nothing_about_tonight` | a torn ledger line of an earlier day makes every night not clean (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_clean_own_pages_a_spooled_page_with_no_readable_time_is_not_known` | a spooled page with no time is of another day (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_requester_two_starts_at_the_same_moment_send_once` | two starts at one moment both send (`auto_arm/requester.py`) | yes | yes |
+| AUTOARM | `test_requester_a_mark_another_start_holds_sends_nothing` | a start that did not get the lock sends (`auto_arm/requester.py`) | yes | yes |
+| AUTOARM | `test_requester_a_200_that_is_not_the_apis_document_is_unclear` | a 200 that is no document is a request that was taken (`api_client.py`) | yes | yes |
+| AUTOARM | `test_requester_state_carries_the_time_of_the_answer` | the state carries the time before the call (`auto_arm/requester.py`) | yes | yes |
+| AUTOARM | `test_take_a_report_names_16_codes_at_most` | a report with too many codes is refused by the api (`auto_arm/take.py`) | yes | yes |
+| AUTOARM | `test_take_a_kill_set_and_cleared_before_the_issue_and_after_the_last_look_refuses` | a kill set and cleared after the last look and before the issue is not seen (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_is_sent_again_until_the_api_answers_and_never_changes` | a disarm is told once (`disarm_report.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_is_sent_again_until_the_api_answers_and_never_changes` | a lost disarm report is sent at every poll (`disarm_report.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_the_api_refuses_is_paged_once_and_not_sent_again` | the api's refusal of a disarm report is silent (`disarm_report.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_whose_sender_is_refused_is_kept_paged_once_and_sent_every_60_s` | a 401 or a 403 ends the disarm report (`disarm_report.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_whose_sender_is_refused_is_kept_paged_once_and_sent_every_60_s` | a 403 ends the disarm report (`disarm_report.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_whose_sender_is_refused_is_kept_paged_once_and_sent_every_60_s` | a refused sender tries again after 5 s (`disarm_report.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_the_api_refuses_is_paged_once_and_not_sent_again` | any 4xx is sent again as if the sender were refused (`disarm_report.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_rule_for_the_sender_is_not_the_take_reports` | a take refused with a 401 or a 403 stays armed (`auto_arm/take.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_from_a_clock_ahead_of_the_apis_is_sent_again` | a disarm for a clock ahead is told once and refused (`disarm_report.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_is_kept_over_a_restart` | a restart forgets a disarm the api has not heard of (`disarm_report.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_is_on_the_disk_before_it_leaves` | a disarm is sent before it is kept (`disarm_report.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_of_a_day_that_is_over_is_not_sent` | a disarm of a day that is over is still told (`disarm_report.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_is_dropped_when_the_api_serves_a_later_arming` | a late report ends the owner's new arming (`disarm_report.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_goes_on_while_the_api_serves_the_same_arming_or_none` | a disarm is not told once the api serves no arming (`disarm_report.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_after_a_start_that_had_not_read_the_arming_yet` | a disarm before the first read of the arming is dropped at that read (`disarm_report.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_one_call_a_poll_after_the_protective_work_never_with_a_take_report` | a take report leaves in the poll of a disarm report (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_one_call_a_poll_after_the_protective_work_never_with_a_take_report` | a disarm is told in front of the poll's protective work (`gateway.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_of_a_kill_under_the_automatic_arming_leaves_in_that_poll` | the disarm of a kill waits for the next poll (`gateway.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_leaves_also_when_the_poll_raises` | a poll that raised tells no disarm (`gateway.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_a_poll_never_waits_for_the_api` | a poll waits for the api to take a disarm (`disarm_report.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_file_that_cannot_be_read_is_paged` | a file of disarms that cannot be read is silent (`disarm_report.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_that_cannot_be_kept_is_still_sent_and_is_paged` | a disarm that could not be kept is silent (`disarm_report.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_a_job_beside_the_gateway_leaves_the_file_alone` | a scheduled job writes over the gateway's file (`disarm_report.py`) | yes | yes |
+| AUTOARM | `test_wiring_each_report_has_a_client_of_its_own_with_the_gateways_key` | the disarm report's thread shares the polls' client (`runtime.py`) | yes | yes |
+| AUTOARM | `test_requester_state_a_missing_ended_by_is_not_read_as_withdrawn_by_the_owner` | a missing ended_by reads as withdrawn by the owner (`auto_arm/requester.py`) | yes | yes |
+| AUTOARM | `test_requester_state_a_switch_with_no_known_word_is_null_as_a_whole` | a word the host does not know is passed on (`auto_arm/requester.py`) | yes | yes |
+| AUTOARM | `test_requester_state_a_damaged_ended_by_makes_the_whole_switch_null` | a damaged ended_by is passed on (`auto_arm/requester.py`) | yes | yes |
+| AUTOARM | `test_requester_state_a_damaged_ended_by_makes_the_whole_switch_null` | a stop with no real time is passed on (`auto_arm/requester.py`) | yes | yes |
+| AUTOARM | `test_requester_state_a_damaged_ended_by_makes_the_whole_switch_null` | a reason that is no word is passed on (`auto_arm/requester.py`) | yes | yes |
+| AUTOARM | `test_hole_h_an_arming_the_journal_does_not_take_is_no_arming_and_the_api_is_told` | an arming the journal did not take is in force (`gateway.py`) | yes | yes |
+| AUTOARM | `test_edge_a_second_stop_that_cannot_be_written_is_paged_again` | a second stop that cannot be written is silent (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_edge_a_start_under_a_kill_beside_a_stray_file_is_a_kill` | a start under a kill calls it an unreadable folder (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_edge_a_used_night_still_names_what_else_is_wrong_with_the_record` | a used night hides what else is wrong with the record (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_edge_a_stop_still_owed_is_written_by_the_judgement` | the judgement leaves an owed stop unwritten (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_edge_nothing_waits_while_a_stop_is_owed` | an arming waits while a stop is owed (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_edge_the_record_of_a_refusal_holds_the_close_and_that_it_is_untold` | the record of a refusal forgets until when to tell it (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_edge_the_record_of_a_refusal_holds_the_close_and_that_it_is_untold` | the record of a refusal says it was told (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_edge_two_reports_owed_take_turns` | one report owed keeps the other from being sent (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_edge_the_answer_about_one_arming_does_not_settle_another` | the answer about one arming settles another (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_edge_the_api_refusing_to_hear_of_a_refusal_drops_nothing_later` | the api's 4xx to an older refusal drops tonight's arming (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_edge_a_long_list_of_codes_is_logged_short` | a list of codes of any length is logged (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_edge_a_disarm_said_again_at_every_poll_is_one_stop` | a disarm said again at every poll is a new stop each time (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_edge_a_latch_that_lasts_is_one_stop` | a latch that lasts is a new stop at every poll (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_edge_the_one_entry_that_was_used_is_named_for_the_night_of_today_only` | an earlier night's entry is told as today's (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_edge_the_one_entry_that_was_used_is_named_for_the_night_of_today_only` | the entry used is not named while the night is judged (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_edge_a_night_not_clean_whose_file_is_gone_again_was_not_written` | a verdict whose file is not there counts as written (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_edge_a_4xx_that_says_later_is_not_the_apis_refusal` | a 425 is a refusal (`auto_arm/take.py`) | yes | yes |
+| AUTOARM | `test_edge_an_arming_more_than_60_s_ahead_is_not_tonights` | an arming far ahead of the clock is taken (`auto_arm/take.py`) | yes | yes |
+| AUTOARM | `test_edge_a_kill_folder_changed_in_the_second_of_the_issue_is_a_kill_since` | a kill in the second of the issue is not seen (`auto_arm/take.py`) | yes | yes |
+| AUTOARM | `test_edge_the_api_is_told_up_to_the_armings_own_end` | an end already past is the last moment to tell the api (`auto_arm/take.py`) | yes | yes |
+| AUTOARM | `test_edge_the_api_is_told_up_to_the_armings_own_end` | the api is told past the close of a half day (`auto_arm/take.py`) | yes | yes |
+| AUTOARM | `test_edge_requester_exit_codes` | a request outside the window ends as a failure (`auto_arm/requester.py`) | yes | yes |
+| AUTOARM | `test_edge_requester_defaults_are_the_containers` | the requester asks another port (`auto_arm/requester.py`) | yes | yes |
+| AUTOARM | `test_edge_requester_defaults_are_the_containers` | the requester signs with the gateway's key id (`auto_arm/requester.py`) | yes | yes |
+| AUTOARM | `test_edge_requester_defaults_are_the_containers` | the requester looks for the decision in another folder (`auto_arm/requester.py`) | yes | yes |
+| AUTOARM | `test_edge_requester_defaults_are_the_containers` | the requester keeps its mark in another folder (`auto_arm/requester.py`) | yes | yes |
+| AUTOARM | `test_edge_a_night_record_with_a_damaged_field_is_unreadable` | a night record with a damaged date is read (`auto_arm/night.py`) | yes | yes |
+| AUTOARM | `test_edge_a_night_record_with_a_damaged_field_is_unreadable` | a night record with a damaged close is read (`auto_arm/night.py`) | yes | yes |
+| AUTOARM | `test_edge_a_marker_that_is_there_again_was_not_removed` | a marker that is there again counts as removed (`auto_arm/marker.py`) | yes | yes |
+| AUTOARM | `test_edge_a_confirmation_that_is_valid_up_to_the_limit_and_goes_on_is_none` | a confirmation of any size is read (`auto_arm/confirm.py`) | yes | yes |
+| AUTOARM | `test_edge_a_file_that_is_no_trade_file_is_no_entry` | a file that is no trade file counts as an entry (`auto_arm/first_night.py`) | yes | yes |
+| AUTOARM | `test_edge_flat_view_a_second_failure_is_logged_again` | a second failure of the flat view is silent (`auto_arm/flat_view.py`) | yes | yes |
+| AUTOARM | `test_edge_requester_the_modules_exit_code_is_the_commands` | the module drops the command's exit code (`auto_arm/__main__.py`) | yes | yes |
 | BVA | `test_bva_the_answer_carries_the_time_of_the_last_positions_read_not_its_own[options_clone]` | the positions are stamped with the time of the answer (`gateway.py`) | yes | yes |
 | BVA | `test_bva_the_answer_carries_the_time_of_the_last_positions_read_not_its_own[gap_hunter]` | an engine that holds nothing is not told when the positions were read (`gateway.py`) | yes | yes |
 | BVA | `test_bva_while_the_broker_cannot_be_read_the_time_stays_that_of_the_last_good_read[account]` | a read that failed is taken for a read (`gateway.py`) | yes | yes |
