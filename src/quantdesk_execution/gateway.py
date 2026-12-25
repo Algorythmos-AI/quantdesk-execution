@@ -78,6 +78,7 @@ from quantdesk_execution.risk import guard
 from quantdesk_execution.risk.latches import Latches, durable_write
 from quantdesk_execution.risk.limits import Limits
 from quantdesk_execution.risk.own_flatten import OwnFlatten
+from quantdesk_execution.risk.trade_watch import TradeWatch
 from quantdesk_execution.types import Account, AssetClass, BrokerClock, BrokerOrder, OrderRequest, Position, StopLoss
 
 STALE_VIEW_S = 10.0
@@ -460,6 +461,7 @@ class Gateway:
         self.lapsed, self.held = lapsed, held  # a page that no longer applies; a page held back (DAMPED)
         self.rings_now = rings_now  # QP: a page sent without sound that is a danger now
         self.own_flatten = OwnFlatten(self)  # QP: FLATTEN_NOT_FLAT
+        self.trade_watch = TradeWatch(self)  # QP: NO_KNOWN_STOP
         oms.opening_minute = self.in_opening_minute  # E7: wired here, so every gateway (and every test) has it
         oms.session_close = self._close_at
         oms.in_session = self._in_session
@@ -1369,6 +1371,7 @@ class Gateway:
                 self._drop_kept()  # G-2: nor is an earlier answer given after a poll that raised
                 raise
             finally:
+                self.trade_watch.check()  # QP: pages only; after a poll that raised too. It never raises
                 self._log_hold(self.monotonic() - start)
 
     def _log_hold(self, held_s: float) -> None:
@@ -1460,6 +1463,7 @@ class Gateway:
                 except Exception as e:  # noqa: BLE001 — one trade's failure (a full disk) never stops the poll
                     self._page_once(getattr(e, "code", "TRADE_SYNC_FAILED"))
             self._watch_conditions()
+            self.trade_watch.look()  # what the read above shows, before this poll changes it
             self.own_flatten.begin()  # with a stale view too: a close that is due and cannot be sent counts
             # the protective paths run on this poll's view, or on the last one when it is under 30 s old (a 429 or a
             # timeout never skips a stop, a kill or the session-end flatten, E3); reconcile and latches need a fresh one

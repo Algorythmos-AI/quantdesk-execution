@@ -32,6 +32,7 @@ IN = dt.datetime(2026, 12, 1, 23, 0, tzinfo=dt.UTC)  # 00:00 in Berlin
 OUT = dt.datetime(2026, 12, 1, 12, 0, tzinfo=dt.UTC)  # 13:00 in Berlin
 
 LISTED = (
+    "NO_KNOWN_STOP",
     "NO_STOP_ORDER_UNKNOWN",
     "DATABASE_LOST_NO_STOP",
     "PROTECT_MISSING",

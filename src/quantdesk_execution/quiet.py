@@ -44,6 +44,7 @@ from quantdesk_core.alerts import Alerts
 # of `src` that is on neither.
 UNPROTECTED: Final = frozenset(
     {
+        "NO_KNOWN_STOP",  # for a minute: whatever the reason
         "NO_STOP_ORDER_UNKNOWN",
         "DATABASE_LOST_NO_STOP",
         "PROTECT_MISSING",
