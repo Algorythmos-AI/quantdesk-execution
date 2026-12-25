@@ -19121,7 +19121,7 @@ BREAKS += [
     ),
     b(
         "SZ-1",
-        f"{RS}::test_sz1_a_third_refusal_whose_save_failed_is_saved_later_too",
+        "unit/test_joined_guards.py::test_joined_a_mark_the_order_manager_made_is_saved_later_when_its_save_failed_for_another_reason_than_the_disk",
         ST,
         "a mark the order manager made is taken as saved",
         ("self._on_file.get(t.trade_id, {})", "self._on_file.get(t.trade_id, t.latched)"),

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 from collections.abc import Callable
 from pathlib import Path
@@ -9,10 +10,12 @@ from typing import Any
 
 import pytest
 
+from doubles.night import PatientRig, run
 from doubles.rig import OCC, Rig
-from quantdesk_execution.broker.base import TransportError
-from quantdesk_execution.oms.manager import OMS
+from quantdesk_execution.broker.base import BrokerRejected, TransportError
+from quantdesk_execution.oms.manager import MAX_SELL_REFUSALS, OMS
 from quantdesk_execution.oms.trades import Trade
+from quantdesk_execution.types import OrderRequest
 from unit import test_standing_stops_restart as marks
 from unit.test_database_lost import Sim
 from unit.test_quiet_pages_flatten import CODE, after, armed, stock
@@ -113,3 +116,39 @@ def test_joined_a_mark_whose_save_failed_for_another_reason_than_the_disk_is_sav
 
     monkeypatch.setattr(marks, "_full_disk", fails)
     scene(tmp_path)
+
+
+def test_joined_a_mark_the_order_manager_made_is_saved_later_when_its_save_failed_for_another_reason_than_the_disk(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The same for the third refusal's mark, which the order manager makes itself. Its save fails in such a way, and so
+    does the one that counts the stop's fill (that poll ends there, as it did before). The trade is closed then, and
+    nothing but the standing stops writes its file again."""
+
+    def fails(*_: object, **__: object) -> None:
+        raise RuntimeError("a save that fails in a way nobody foresaw")
+
+    def refuse(req: OrderRequest) -> None:
+        if req.side == "sell" and req.type in ("limit", "market"):
+            raise BrokerRejected(403, "refused")
+
+    r = PatientRig(tmp_path)
+    r.arm()
+    t = marks._bought(r)
+    run(r, 10)
+    monkeypatch.setattr(r.gw.latches, "trip", marks._full_disk)
+    real = r.oms.store.save
+    monkeypatch.setattr(marks, "_full_disk", fails)
+    tried = marks._saves_fail(r, "sell_refused", 10_000)
+    r.b.on_place.append(refuse)
+    for _ in range(MAX_SELL_REFUSALS):
+        marks._out(r)
+    assert t.broker_sell_refusals == MAX_SELL_REFUSALS and tried
+    run(r, 10)  # its stop is back
+    r.b.fill(r.b.resting_stops(OCC)[0].id, "1.50")
+    with contextlib.suppress(RuntimeError):
+        run(r, 10)
+    assert not t.active and not r.oms._unsaved and marks._on_file(r, t) == {}
+    monkeypatch.setattr(r.oms.store, "save", real)
+    run(r, 10)
+    assert marks._on_file(r, t) == {"sell_refused": False}
