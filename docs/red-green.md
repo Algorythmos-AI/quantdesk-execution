@@ -1541,6 +1541,7 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | FF-5 | `test_ff5_a_move_under_the_raised_stop_is_refused_after_a_restart_from_an_older_file` | the stop's level is the older file's (`oms/manager.py`) | yes | yes |
 | FF-5 | `test_ff5_an_exit_that_does_not_fill_puts_the_stop_back_at_the_raised_level` | the stop's level is the older file's (`oms/manager.py`) | yes | yes |
 | FF-5 | `test_ff5_a_refused_raise_is_not_the_level_when_the_old_stop_could_not_go_back_either` | a refused stop counts for the level (`oms/manager.py`) | yes | yes |
+| FF-5 | `test_ff5_the_newest_stop_says_the_level_and_not_the_highest_one` | the level is the highest stop ever sent (`oms/manager.py`) | yes | yes |
 | FF-5 | `test_ff5_a_level_between_two_ticks_stays_as_it_was_asked` | the order's tick replaces the level that was asked (`oms/manager.py`) | yes | yes |
 | FF-5 | `test_ff5_a_remembered_raise_that_was_made_is_not_still_waiting_after_the_restart` | a remembered raise that was made waits on (`oms/manager.py`) | yes | yes |
 | FF-2 | `test_ff2_a_withdrawal_is_not_a_loss_after_a_restart` | the day's flows are not read again after a restart (`gateway.py`) | yes | yes |

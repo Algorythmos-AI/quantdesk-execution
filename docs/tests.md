@@ -1796,6 +1796,7 @@ Some run the real adapter over a mock transport.
 - `test_ff5_an_exit_that_does_not_fill_puts_the_stop_back_at_the_raised_level`
 - `test_ff5_a_raise_the_broker_refused_is_not_the_level`
 - `test_ff5_a_refused_raise_is_not_the_level_when_the_old_stop_could_not_go_back_either`
+- `test_ff5_the_newest_stop_says_the_level_and_not_the_highest_one`
 - `test_ff5_a_level_between_two_ticks_stays_as_it_was_asked`
 - `test_ff5_a_remembered_raise_that_was_made_is_not_still_waiting_after_the_restart`
 

@@ -211,8 +211,8 @@ class OMS:
         nothing of it. The trades stay held."""
         if not self.unread:
             return True
-        self.s.lease.assert_may_reduce()
         self._list_asked = True
+        self.s.lease.assert_may_reduce()
         mine = {t.trade_id: t for t in self.active() if t.trade_id in self.unread}
         if mine:
             day = min(dt.date.fromisoformat(t.date) for t in mine.values())

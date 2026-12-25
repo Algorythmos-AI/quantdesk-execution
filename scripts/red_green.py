@@ -13118,8 +13118,8 @@ BREAKS += [
         "oms/manager.py",
         "the list is read before this process may send",
         (
-            "            return True\n        self.s.lease.assert_may_reduce()\n        self._list_asked",
-            "            return True\n        self._list_asked",
+            "        self._list_asked = True\n        self.s.lease.assert_may_reduce()\n",
+            "        self._list_asked = True\n",
         ),
     ),
     b(
@@ -13168,8 +13168,8 @@ BREAKS += [
         "oms/manager.py",
         "the list is read with no trade open",
         (
-            "        if not self.unread:\n            return True\n        self.s.lease.assert_may_reduce()",
-            "        if not self.unread:\n            self.s.b.orders_since(self.now())\n            return True\n        self.s.lease.assert_may_reduce()",
+            "        if not self.unread:\n            return True\n        self._list_asked",
+            "        if not self.unread:\n            self.s.b.orders_since(self.now())\n            return True\n        self._list_asked",
         ),
     ),
     b(
@@ -13231,6 +13231,16 @@ BREAKS += [
         (
             'x.kind == "protect" and x.state not in (S.REFUSED, S.REJECTED)',
             'x.kind == "protect"',
+        ),
+    ),
+    b(
+        "FF-5",
+        f"{SL}::test_ff5_the_newest_stop_says_the_level_and_not_the_highest_one",
+        "oms/manager.py",
+        "the level is the highest stop ever sent",
+        (
+            "newest = max(sent, key=lambda x: leg_seq(x.cid), default=None)",
+            "newest = max(sent, key=lambda x: x.request.stop_price or 0, default=None)",
         ),
     ),
     b(

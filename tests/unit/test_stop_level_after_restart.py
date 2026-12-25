@@ -16,6 +16,7 @@ from quantdesk_core import ledger
 
 from doubles.rig import Rig
 from quantdesk_execution.oms.trades import Trade
+from quantdesk_execution.types import AssetClass, OrderRequest
 from unit.test_exit_saves_unwritten import LOTS, SYM, exit_doc, next_process, on_disk, opened, polls, sold
 from unit.test_exits_under_faults import Disk, always
 
@@ -105,6 +106,19 @@ def test_ff5_a_refused_raise_is_not_the_level_when_the_old_stop_could_not_go_bac
     (t,) = r.oms.trades.values()
     polls(r, 2)
     assert t.stop_price == 19 and _levels(r) == [(Decimal("19.00"), LOTS)]
+
+
+def test_ff5_the_newest_stop_says_the_level_and_not_the_highest_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two stops in the journal, the higher one ended and the lower one sent after it: the later one is the level."""
+    r, t, _ = opened(tmp_path, monkeypatch)
+    for n, level in enumerate((RAISED, Decimal("19.00"))):
+        req = OrderRequest(f"{t.trade_id}-p{n}", SYM, "sell", LOTS, "stop", "gtc", AssetClass.STOCK, stop_price=level)
+        r.outbox.sent("protect", t.trade_id, t.engine, req, must_journal=True)
+    r.restart()
+    (t,) = r.oms.trades.values()
+    assert len([x for x in r.outbox.for_intent(t.trade_id) if x.kind == "protect"]) == 2 and t.stop_price == 19
 
 
 def test_ff5_a_level_between_two_ticks_stays_as_it_was_asked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
