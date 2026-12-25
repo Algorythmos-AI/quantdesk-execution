@@ -195,6 +195,7 @@ def test_fx3_a_sell_whose_id_the_next_exit_was_refused_for_is_found_all_the_same
         t = _restarted_again(r)
     polls(r, 2)
     assert len(_notes(t, FOUND)) == 1 and t.exit_cids == [sell.cid]
+    assert sell.cid in t.relinked  # followed as the order there is, not as the one that was refused
     assert r.b.orders[sell.id].status == "canceled" and [x.type for x in _on_sale(r)] == ["stop"]
     r.fill_sells_when_sleeping(SYM)
     r.kill(3)
@@ -231,6 +232,21 @@ def test_fx3_an_older_stop_shown_later_never_takes_the_place_of_the_one_that_res
     assert r.submit(exit_doc(r)).status == "accepted"
     polls(r, 2)
     assert t.state == "closed" and _trade_sold(r) == LOTS and _on_sale(r) == []
+
+
+@pytest.mark.parametrize("newer", ["rests", "ended"])
+def test_fx3_an_older_stop_the_next_start_finds_never_rests_on_beside_the_trade_s_own(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, newer: str
+) -> None:
+    """With other lots in the account nothing else sees a stop too many."""
+    r, t, old, new = _hidden_stop(tmp_path, monkeypatch)
+    if newer == "ended":
+        new.status = "canceled"  # not by us, while no process ran
+    _shown(old)
+    t = _restarted_again(r)
+    polls(r, 3)
+    (stop,) = r.b.resting_stops(SYM)
+    assert t.stop_broker_id == stop.id and stop.qty == t.held == LOTS and _on_sale(r) == [stop]
 
 
 def _loses_a_cancel(r: Rig, o: Rec) -> None:
