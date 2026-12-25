@@ -1,0 +1,364 @@
+"""The end-of-day judgement of a clean automatic night (`auto_arm/clean.py`). Each clause has one durable source,
+and a source that cannot be read gives "not clean":
+
+    flat               the job's own read of the broker's positions
+    reconcile clean    the job's own result
+    stop before exit   the day's journal rows: a `protected` row before the first exit or flatten `sent`, per trade
+    no disarm          the day's journal rows (control `disarm`)
+    no kill, no stop   the suspended marker (a kill is not a journal row; every stop writes the marker)
+    no lost page       NOT SETTLED: the caller says; "not known" is not clean
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+import pytest
+from quantdesk_core.clock import ET
+from quantdesk_core.ids import canonical_json, client_order_id, intent_id
+
+from quantdesk_execution.auto_arm import clean, first_night, marker, night
+from quantdesk_execution.types import AssetClass, Position
+
+DAY = dt.date(2026, 12, 1)
+T = dt.datetime(2026, 12, 1, 10, 5, tzinfo=ET)
+TID = intent_id("gap_hunter", DAY, canonical_json({"n": 1}))
+TID2 = intent_id("options_clone", DAY, canonical_json({"n": 2}))
+
+
+def row(event: str, tid: str = TID, kind: str | None = "entry", at: dt.datetime = T, **over: Any) -> dict[str, Any]:
+    cid = client_order_id(tid, kind, 0) if kind else None
+    doc = {"schema": "quantdesk/order_event@1", "event": event, "intent_id": tid, "engine": tid.split("-")[1],
+           "client_order_id": cid, "qty_filled": None, "ts": at.astimezone(dt.UTC).isoformat()}  # fmt: skip
+    return {**doc, **over}
+
+
+def disarm(at: dt.datetime = T, code: str = "LATCH") -> dict[str, Any]:
+    return {"schema": "quantdesk/control@1", "type": "disarm", "reason_code": code, "ts": at.isoformat()}
+
+
+def a_trade(tid: str = TID, at: dt.datetime = T) -> list[dict[str, Any]]:
+    """Entry sent and filled, the stop seen resting, then the exit sent and filled."""
+    s = dt.timedelta(seconds=1)
+    return [
+        row("sent", tid, "entry", at),
+        row("fill", tid, "entry", at + s, qty_filled=1),
+        row("protected", tid, "protect", at + 2 * s),
+        row("sent", tid, "exit", at + 600 * s),
+        row("fill", tid, "exit", at + 601 * s, qty_filled=1),
+    ]
+
+
+TAKEN = night.Night(night.ENDED, DAY.isoformat(), T.isoformat(), "ab" * 32, True)
+
+
+def judge(**over: Any) -> clean.Verdict:
+    kw: dict[str, Any] = {
+        "positions": [], "reconcile_ok": True, "journal_ok": True, "records": a_trade(),
+        "suspended": False, "lost_page": False,
+    }  # fmt: skip
+    return clean.judge(DAY, **{**kw, **over})
+
+
+def pos(qty: int) -> Position:
+    return Position("SPY261201C00600000", qty, qty, Decimal("1.00"), AssetClass.OPTION)
+
+
+# ---- the verdict -----------------------------------------------------------------------------------------------------
+def test_clean_a_night_with_everything_in_order_is_clean_and_traded() -> None:
+    v = judge()
+    assert v.clean and v.traded and v.reasons == ()
+
+
+def test_clean_a_night_with_no_trade_is_clean_and_not_traded() -> None:
+    v = judge(records=[])
+    assert v.clean and not v.traded
+
+
+@pytest.mark.parametrize(
+    ("over", "reason"),
+    [
+        ({"positions": [pos(1)]}, "NOT_FLAT"),
+        ({"positions": [pos(-1)]}, "NOT_FLAT"),
+        ({"positions": None}, "POSITIONS_UNREADABLE"),
+        ({"reconcile_ok": False}, "RECONCILE_NOT_CLEAN"),
+        ({"reconcile_ok": None}, "RECONCILE_NOT_CLEAN"),
+        ({"journal_ok": False}, "JOURNAL_UNREADABLE"),
+        ({"records": None}, "JOURNAL_UNREADABLE"),
+        ({"records": [*a_trade(), disarm()]}, "DISARMED"),
+        ({"suspended": True}, "SUSPENDED"),
+        ({"lost_page": True}, "PAGE_LOST"),
+        ({"lost_page": None}, "PAGE_LOSS_NOT_KNOWN"),
+    ],
+)
+def test_clean_each_clause_alone_makes_the_night_not_clean(over: dict[str, Any], reason: str) -> None:
+    v = judge(**over)
+    assert not v.clean and reason in v.reasons
+
+
+def test_clean_a_flat_position_row_is_flat() -> None:
+    assert judge(positions=[pos(0)]).clean
+
+
+def test_clean_only_exactly_true_or_false_is_an_answer() -> None:
+    assert not judge(reconcile_ok=1).clean and not judge(lost_page=0).clean and not judge(suspended=0).clean
+
+
+def test_clean_every_failed_clause_is_named() -> None:
+    v = judge(positions=None, reconcile_ok=False, suspended=True, lost_page=None)
+    assert set(v.reasons) == {"POSITIONS_UNREADABLE", "RECONCILE_NOT_CLEAN", "SUSPENDED", "PAGE_LOSS_NOT_KNOWN"}
+
+
+# ---- a stop was resting before any exit ------------------------------------------------------------------------------
+def test_clean_an_exit_sent_with_no_stop_seen_before_it_is_not_clean() -> None:
+    rows = [r for r in a_trade() if r["event"] != "protected"]
+    assert "STOP_NOT_BEFORE_EXIT" in judge(records=rows).reasons
+
+
+def test_clean_a_stop_seen_only_after_the_exit_was_sent_is_not_clean() -> None:
+    rows = a_trade()
+    rows.append(rows.pop(2))  # the `protected` row now comes after the exit's rows in the journal
+    assert "STOP_NOT_BEFORE_EXIT" in judge(records=rows).reasons
+
+
+def test_clean_a_stop_row_whose_time_is_after_the_exits_send_is_not_clean() -> None:
+    rows = a_trade()
+    rows[2] = row("protected", TID, "protect", T + dt.timedelta(hours=2))  # earlier in the file, later on the clock
+    assert "STOP_NOT_BEFORE_EXIT" in judge(records=rows).reasons
+
+
+def test_clean_a_flatten_is_an_exit_too() -> None:
+    rows = [row("sent"), row("fill", qty_filled=1), row("sent", TID, "flatten", T + dt.timedelta(minutes=5))]
+    assert "STOP_NOT_BEFORE_EXIT" in judge(records=rows).reasons
+
+
+def test_clean_every_trade_is_judged_not_only_the_first() -> None:
+    second = [r for r in a_trade(TID2, T + dt.timedelta(hours=1)) if r["event"] != "protected"]
+    assert "STOP_NOT_BEFORE_EXIT" in judge(records=[*a_trade(), *second]).reasons
+    assert judge(records=[*a_trade(), *a_trade(TID2, T + dt.timedelta(hours=1))]).clean
+
+
+def test_clean_one_trades_stop_does_not_cover_another_trades_exit() -> None:
+    other = [r for r in a_trade(TID2) if r["event"] != "protected"]
+    assert "STOP_NOT_BEFORE_EXIT" in judge(records=[row("protected", TID, "protect", T), *other]).reasons
+
+
+def test_clean_a_stop_rested_again_before_the_exit_counts() -> None:
+    rows = a_trade()
+    rows[2] = row("rerested", TID, "protect", T + dt.timedelta(seconds=2))
+    assert judge(records=rows).clean
+
+
+def test_clean_a_stop_row_without_a_client_order_id_is_still_the_trades_stop() -> None:
+    """A stop the broker made as the entry's child carries the broker's own order id, not ours."""
+    rows = a_trade()
+    rows[2] = row("protected", TID, None, T + dt.timedelta(seconds=2))
+    assert judge(records=rows).clean
+
+
+def test_clean_an_exit_today_of_a_trade_opened_another_day_needs_its_stop_too() -> None:
+    old = intent_id("gap_hunter", DAY - dt.timedelta(days=1), canonical_json({"n": 9}))
+    assert "STOP_NOT_BEFORE_EXIT" in judge(records=[row("sent", old, "exit", T)]).reasons
+    before = row("protected", old, "protect", T - dt.timedelta(days=1))
+    assert judge(records=[before, row("sent", old, "exit", T)]).clean
+
+
+def test_clean_an_exit_sent_another_day_is_not_todays_business() -> None:
+    old = intent_id("gap_hunter", DAY - dt.timedelta(days=1), canonical_json({"n": 9}))
+    assert judge(records=[row("sent", old, "exit", T - dt.timedelta(days=1))]).clean
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"ts": "nonsense"},
+        {"ts": None},
+        {"ts": "2026-12-01T10:05:00"},
+        {"intent_id": None},
+        {"client_order_id": "not-ours"},
+        {"event": None},
+    ],
+)
+def test_clean_an_order_row_that_cannot_be_read_is_not_clean(bad: dict[str, Any]) -> None:
+    rows = a_trade()
+    rows[3] = {**rows[3], **bad}
+    v = judge(records=rows)
+    assert not v.clean and "JOURNAL_UNREADABLE" in v.reasons
+
+
+def test_clean_a_record_that_is_not_an_object_is_not_clean() -> None:
+    assert "JOURNAL_UNREADABLE" in judge(records=[*a_trade(), "x"]).reasons
+
+
+# ---- a trade ---------------------------------------------------------------------------------------------------------
+def test_clean_a_trade_is_an_engines_entry_that_filled_today() -> None:
+    assert not judge(records=[row("sent")]).traded  # sent, never filled
+    assert not judge(records=[row("sent"), row("rejected")]).traded
+    assert judge(records=[row("sent"), row("partial_fill", qty_filled=1), row("protected", kind="protect")]).traded
+    assert not judge(records=[row("fill", qty_filled=0)]).traded
+    yesterday = intent_id("gap_hunter", DAY - dt.timedelta(days=1), canonical_json({"n": 9}))
+    assert not judge(records=[row("fill", yesterday, "entry", T - dt.timedelta(days=1), qty_filled=1)]).traded
+    own = intent_id("execution", DAY, canonical_json({"n": 3}))
+    assert not judge(records=[row("fill", own, "protect", qty_filled=1)]).traded  # the gateway's own delivery trade
+
+
+# ---- no disarm -------------------------------------------------------------------------------------------------------
+def test_clean_a_disarm_of_another_day_is_not_todays() -> None:
+    assert judge(records=[disarm(T - dt.timedelta(days=1)), *a_trade()]).clean
+
+
+def test_clean_a_disarm_row_whose_time_cannot_be_read_counts() -> None:
+    assert "DISARMED" in judge(records=[{**disarm(), "ts": "?"}]).reasons
+
+
+def test_clean_a_disarm_late_in_the_new_york_day_is_todays() -> None:
+    late = dt.datetime(2026, 12, 2, 2, 30, tzinfo=dt.UTC)  # 21:30 New York on 1 December
+    assert "DISARMED" in judge(records=[disarm(late)]).reasons
+
+
+# ---- the proposal for "no lost page": what the order service itself can see -----------------------------------------
+def ledger(data: Path, *lines: dict[str, Any]) -> None:
+    (data / "pages.jsonl").write_text("".join(json.dumps(x) + "\n" for x in lines))
+
+
+def page(event: str = "page", at: dt.datetime = T) -> dict[str, Any]:
+    return {"ts": at.isoformat(), "proc": "serve", "event": event, "code": "X", "priority": 5, "outcome": "queued"}
+
+
+def test_clean_own_pages_none_lost(tmp_path: Path) -> None:
+    assert clean.own_pages_lost(tmp_path, DAY) is False  # no page at all
+    ledger(tmp_path, page(), page("resolve"), page("lost", T - dt.timedelta(days=1)))
+    assert clean.own_pages_lost(tmp_path, DAY) is False
+
+
+def test_clean_own_pages_a_lost_line_of_today(tmp_path: Path) -> None:
+    ledger(tmp_path, page(), page("lost"))
+    assert clean.own_pages_lost(tmp_path, DAY) is True
+
+
+def test_clean_own_pages_the_held_loss_file(tmp_path: Path) -> None:
+    (tmp_path / "page-lost.json").write_text(json.dumps({"code": "PAGE_LOST", "ny_date": "2026-12-01"}))
+    assert clean.own_pages_lost(tmp_path, DAY) is True
+    (tmp_path / "page-lost.json").write_text(json.dumps({"code": "PAGE_LOST", "ny_date": "2026-11-30"}))
+    assert clean.own_pages_lost(tmp_path, DAY) is False
+
+
+@pytest.mark.parametrize("root", ["alerts", "alerts-jobs"])
+def test_clean_own_pages_a_priority_five_page_still_spooled(tmp_path: Path, root: str) -> None:
+    d = tmp_path / root / "spool" / ".p5"
+    d.mkdir(parents=True)
+    (d / "abc.json").write_text("{}")
+    assert clean.own_pages_lost(tmp_path, DAY) is True
+
+
+@pytest.mark.parametrize("how", ["ledger_line", "ledger_folder", "loss_file", "ts"])
+def test_clean_own_pages_that_cannot_be_read_are_not_known(tmp_path: Path, how: str) -> None:
+    if how == "ledger_line":
+        (tmp_path / "pages.jsonl").write_text(json.dumps(page()) + "\n{torn")
+    elif how == "ledger_folder":
+        (tmp_path / "pages.jsonl").mkdir()
+    elif how == "loss_file":
+        (tmp_path / "page-lost.json").write_text("{")
+    else:
+        ledger(tmp_path, {**page("lost"), "ts": "?"})
+    assert clean.own_pages_lost(tmp_path, DAY) is None
+
+
+# ---- what the job does with the verdict ------------------------------------------------------------------------------
+def settle(tmp_path: Path, n: night.Night | None = TAKEN, **over: Any) -> clean.Outcome:
+    if n is not None:
+        night.write(tmp_path, n, T)
+    kw: dict[str, Any] = {
+        "positions": [],
+        "reconcile_ok": True,
+        "journal_ok": True,
+        "records": a_trade(),
+        "lost_page": False,
+    }
+    return clean.settle_night(tmp_path, DAY, T.replace(hour=16, minute=45), **{**kw, **over})
+
+
+def test_clean_settle_a_clean_night_with_a_trade_passes_the_first_night(tmp_path: Path) -> None:
+    out = settle(tmp_path)
+    assert out.judged and out.verdict is not None and out.verdict.clean and out.written
+    assert first_night.state(tmp_path) == "passed" and not marker.read(tmp_path).present
+
+
+def test_clean_settle_a_clean_night_with_no_trade_stays_pending(tmp_path: Path) -> None:
+    out = settle(tmp_path, records=[])
+    assert out.judged and out.written and first_night.pending(tmp_path) and not marker.read(tmp_path).present
+    assert not (tmp_path / first_night.FILE).exists()
+
+
+def test_clean_settle_a_night_that_is_not_clean_writes_the_marker_and_stays_pending(tmp_path: Path) -> None:
+    out = settle(tmp_path, positions=[pos(1)])
+    m = marker.read(tmp_path)
+    assert out.judged and out.written and m.present and m.code == "AUTO_NIGHT_NOT_CLEAN"
+    assert first_night.pending(tmp_path)
+
+
+def test_clean_settle_the_unsettled_lost_page_source_is_not_clean(tmp_path: Path) -> None:
+    out = settle(tmp_path, lost_page=None)
+    assert out.verdict is not None and out.verdict.reasons == ("PAGE_LOSS_NOT_KNOWN",)
+    assert marker.read(tmp_path).present and first_night.pending(tmp_path)
+
+
+def test_clean_settle_a_marker_already_there_is_not_clean_and_keeps_its_first_code(tmp_path: Path) -> None:
+    marker.write(tmp_path, "KILL", T)
+    out = settle(tmp_path)
+    assert out.verdict is not None and "SUSPENDED" in out.verdict.reasons
+    assert marker.read(tmp_path).code == "KILL" and first_night.pending(tmp_path)
+
+
+@pytest.mark.parametrize(
+    "n",
+    [None, TAKEN.to(night.REFUSED), TAKEN.to(night.DROPPED), TAKEN.to(night.ENDED, ny_date="2026-11-30")],
+)
+def test_clean_settle_judges_nothing_when_no_automatic_arming_was_in_force_today(
+    tmp_path: Path, n: night.Night | None
+) -> None:
+    out = settle(tmp_path, n, positions=[pos(1)])
+    assert not out.judged and out.verdict is None and out.written
+    assert not marker.read(tmp_path).present and not (tmp_path / first_night.FILE).exists()
+
+
+@pytest.mark.parametrize("status", [night.TAKEN, night.JUDGING, night.ENDED])
+def test_clean_settle_judges_a_night_that_was_in_force(tmp_path: Path, status: str) -> None:
+    assert settle(tmp_path, TAKEN.to(status)).judged
+
+
+def test_clean_settle_a_night_record_that_cannot_be_read_is_not_clean(tmp_path: Path) -> None:
+    (tmp_path / night.FILE).write_text("{")
+    out = settle(tmp_path, None)
+    assert out.judged and out.verdict is not None and "NIGHT_UNREADABLE" in out.verdict.reasons
+    assert marker.read(tmp_path).present
+
+
+def test_clean_settle_judges_nothing_once_the_first_night_has_passed(tmp_path: Path) -> None:
+    first_night.write(tmp_path, "passed", T)
+    out = settle(tmp_path, positions=[pos(1)])
+    assert not out.judged and not marker.read(tmp_path).present
+
+
+def test_clean_settle_a_marker_that_cannot_be_written_is_told_to_the_caller(tmp_path: Path) -> None:
+    night.write(tmp_path, TAKEN, T)
+    tmp_path.chmod(0o555)
+    try:
+        out = settle(tmp_path, None, positions=[pos(1)])
+    finally:
+        tmp_path.chmod(0o755)
+    assert out.judged and not out.written and not marker.read(tmp_path).present
+
+
+def test_clean_settle_a_passed_state_that_cannot_be_written_is_told_and_stays_pending(tmp_path: Path) -> None:
+    night.write(tmp_path, TAKEN, T)
+    tmp_path.chmod(0o555)
+    try:
+        out = settle(tmp_path, None)
+    finally:
+        tmp_path.chmod(0o755)
+    assert out.judged and not out.written and first_night.pending(tmp_path)
