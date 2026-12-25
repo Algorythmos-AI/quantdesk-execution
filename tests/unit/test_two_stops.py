@@ -455,3 +455,35 @@ def test_lo1_views_that_are_wrong_for_a_while_rest_no_second_stop_over_one_that_
     polls(r, 90, every=2.0)
     assert w.tries == [] and w.over <= 0
     assert [x.id for x in r.b.resting_stops(OCC)] == [own] and t.stop_broker_id == own
+
+
+@pytest.mark.parametrize("lax", [False, True])
+@pytest.mark.parametrize("how", ["exit", "flatten", "kill3"])
+@pytest.mark.parametrize("fault", ["none", "extra 404", "own 404", "extra not listed", "extra 404 and in no list"])
+def test_lo1_two_stops_that_came_without_a_crash_are_closed_as_safely(
+    tmp_path: Path, fault: str, how: str, lax: bool
+) -> None:
+    """Held three, a sell of two is cancelled and only the order list tells its end: stops of one and two rest. Then a
+    whole close while the second stop's lookup says 404, or a list leaves it out."""
+    r = Rig(tmp_path)
+    r.arm(per_trade_max_loss_usd=1000, per_day_max_loss_usd=5000, per_week_max_loss_usd=9000)
+    t = option_entry(r, 3)
+    net = RealReads(r)
+
+    def dead_from_here(req: OrderRequest) -> None:
+        if is_sell(req):
+            net.dead = lambda kind, key: kind in ("id", "cid")
+
+    r.b.on_place.append(dead_from_here)
+    r.submit(exit_intent(r, qty=2))
+    r.b.on_place.clear()
+    polls(r, 60, every=2.0)
+    net.dead = lambda kind, key: False
+    polls(r, 60, every=2.0)
+    assert resting(r) == [1, 2]
+    (extra,) = [x.id for x in r.b.resting_stops(OCC) if x.id != t.stop_broker_id]
+    w = Watched(r, lax)
+    _fault(net, fault, extra, t.stop_broker_id)
+    took, bare = go(r, how, 90)
+    assert w.tries == [] and w.over == 0
+    assert r.b.held_qty(OCC) == 0 and took <= 75 and bare <= 20
