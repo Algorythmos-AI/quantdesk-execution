@@ -34,7 +34,7 @@ from quantdesk_core import ledger
 from doubles.fake_broker import FakeBroker, Rec
 from doubles.rig import OCC, Rig
 from quantdesk_execution.broker import statuses
-from quantdesk_execution.broker.base import TransportError
+from quantdesk_execution.broker.base import BrokerRejected, TransportError
 from quantdesk_execution.oms.trades import Trade, TradeStore
 from quantdesk_execution.types import OrderRequest
 from unit.test_exit_saves_unwritten import LOTS, SYM, ProcessDied, polls
@@ -521,6 +521,48 @@ def test_fx1_while_the_broker_does_not_answer_for_it_the_trade_is_held_and_its_s
     w.market_takes_every_sell()
     w.polls(10)
     assert t.state == "closed" and w.sold() == LOTS and w.wrong == [] and not w.r.oms.unread
+
+
+@pytest.mark.parametrize("need", ["stop", "kill3"])
+def test_fx1_a_refused_read_of_the_entry_holds_its_own_trade_and_ends_no_poll(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, need: str
+) -> None:
+    """A read the broker refuses (a 403: `BrokerRejected`, not a lost answer) is no answer either. Every poll goes on
+    to its end: another trade gets its stop and is closed by kill 3, and the owner is paged."""
+    monkeypatch.setattr(os, "fsync", lambda fd: None)
+    r = Rig(tmp_path)
+    r.arm(max_positions=4)
+    r.entered()
+    r.entered(symbol="DEF", qty=LOTS)
+    assert r.submit(r.intent("protect", stop=19.5, reason="TRAIL")).status == "accepted"
+    (raised,) = r.b.resting_stops(SYM)
+    entry = next(o.parent for o in r.b.orders.values() if o.symbol == SYM and o.parent)
+    r.clock.sleep(LEASE_RUNS_OUT_S)
+    r.holder = "execution.serve.2"
+    r.restart()
+    real = r.b.get
+
+    def get(broker_id: str, *, priority: bool = False) -> Any:
+        if broker_id == entry:
+            raise BrokerRejected(403, "read refused")
+        return real(broker_id, priority=priority)
+
+    r.b.get = get  # type: ignore[method-assign,assignment]
+    (held,) = [t for t in r.oms.trades.values() if t.symbol == SYM]
+    (other,) = [t for t in r.oms.trades.values() if t.symbol == "DEF"]
+    if need == "stop":
+        r.b._cancel_now(r.b.resting_stops("DEF")[0])
+    else:
+        r.fill_sells_when_sleeping(SYM)
+        r.fill_sells_when_sleeping("DEF")
+        r.kill(3)
+    polls(r, 10)
+    assert r.gw.last_view == r.clock()
+    assert len(r.b.resting_stops("DEF")) == 1 if need == "stop" else other.state == "closed"
+    assert held.trade_id in r.oms.unread and r.b.resting_stops(SYM) == [raised] and r.pages.count(UNREAD) == 1
+    r.b.get = real  # type: ignore[method-assign]
+    polls(r, 10)
+    assert not r.oms.unread and (held.state == "closed") is (need == "kill3")
 
 
 @pytest.mark.parametrize("says", ["still_working", "no_price"])
