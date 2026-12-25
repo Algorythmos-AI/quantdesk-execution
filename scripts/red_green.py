@@ -5845,8 +5845,8 @@ BREAKS += [
         (
             # the cancel that has not landed: the budget wait (#19) has the same line first, deeper, and this
             # test does not reach it, so the edit names the line by the one before it
-            "            self._wait_starts(t)\n            t.stop_deferred = max(new_stop, t.stop_deferred or Decimal(0))\n",
-            "            self._wait_starts(t)\n            t.stop_deferred = max(new_stop, t.stop_deferred or Decimal(1))\n",
+            "        if not cancelled:\n            self._wait_starts(t)\n            t.stop_deferred = max(new_stop, t.stop_deferred or Decimal(0))\n",
+            "        if not cancelled:\n            self._wait_starts(t)\n            t.stop_deferred = max(new_stop, t.stop_deferred or Decimal(1))\n",
         ),
     ),
     b(
@@ -6318,8 +6318,9 @@ BREAKS += [
         "oms/manager.py",
         '`self.note(t, "SELL_FILL_BOOKED", leg.kind, leg.filled_qty)` -> `self.note(t, "XXSELL_FILL_BOOKEDXX", leg.k...`',
         (
-            '                self.note(t, "SELL_FILL_BOOKED", leg.kind, leg.filled_qty)\n',
-            '                self.note(t, "XXSELL_FILL_BOOKEDXX", leg.kind, leg.filled_qty)\n',
+            # `_book_known` has the same line first: this one is named by the line before it
+            '            ):\n                self.note(t, "SELL_FILL_BOOKED", leg.kind, leg.filled_qty)\n',
+            '            ):\n                self.note(t, "XXSELL_FILL_BOOKEDXX", leg.kind, leg.filled_qty)\n',
         ),
     ),
     b(
@@ -13742,6 +13743,10 @@ BREAKS += [
         (
             '        if not self._stop_tied(t):  # FX-2: after a restart one can rest already, for these lots\n            t.stop_broker_id, t.stop_is_leg = "", False\n',
             '        t.stop_cid, t.stop_broker_id, t.stop_is_leg = "", "", False\n',
+        ),
+        (
+            "x.live and (x.reopened or x.cid in self._shown_late)",  # it would take the forgotten stop back
+            "x.live and x.reopened",
         ),
     ),
     b(
