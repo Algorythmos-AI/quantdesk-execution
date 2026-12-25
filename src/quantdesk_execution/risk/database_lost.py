@@ -91,6 +91,9 @@ class DatabaseLost(Outage):
         self._said: set[tuple[str, str]] = set()
         self._told: set[str] = set()  # the pages about this outage itself
         self._nth = 0  # outages of this process that reached the start
+        self._lost = False  # an exit has been told of a lost store since the last good renewal
+        self._undo: set[str] = set()  # the sells still out when the store came back, with the calls they hold
+        self._back_at = 0.0  # when it came back
         self._closing: set[str] = set()  # trades this rule has begun to close, until it is known who closed them
         gw.oms.s.outage = self
 
@@ -125,7 +128,20 @@ class DatabaseLost(Outage):
         return trade_id in self._given_up
 
     def way_back(self) -> int:
-        return WAY_BACK_CALLS if self.gw.lease.outage_s() is not None else 0
+        """Also once the store is back, until the sells still out then have ended: what they hold is for undoing them,
+        whoever sent them. For one window at the most: a sell's end may never be known."""
+        if self.gw.lease.outage_s() is not None:
+            self._lost = True
+            return WAY_BACK_CALLS
+        if not self._undo or not 0 <= self.gw.monotonic() - self._back_at < self.gw.lease.window_s:
+            return 0
+        return WAY_BACK_CALLS if self._undo & self._sells_out() else 0
+
+    def _sells_out(self) -> set[str]:
+        """The sells that work and whose trades hold calls."""
+        oms = self.gw.oms
+        out = [(t, oms._working_sell(t)) for t in oms.active()]
+        return {leg.cid for t, leg in out if leg is not None and oms.s.holding(t.trade_id)}
 
     def second_stop_calls(self, trade_id: str, broker_id: str) -> int:
         t = self.gw.oms.trades.get(trade_id)
@@ -167,7 +183,11 @@ class DatabaseLost(Outage):
             if self.gw.lease.token is None:
                 for t in self._active(self._bare):  # refused: nothing may be sent for it any more
                     self._say(t, NO_STOP)
+                self._undo.clear()  # and nobody here may undo a sell
+            elif self._failed or self._lost:
+                self._undo, self._back_at = self._sells_out(), self.gw.monotonic()
             self._failed, self._started = 0, False
+            self._lost = False
             self._kept.clear()
             self._bare.clear()
             self._said.clear()

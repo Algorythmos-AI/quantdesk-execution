@@ -135,6 +135,11 @@ A trade still open by then has only its stop at the broker. So:
   first, parts next, trades given up last. Held at most, measured: 9 calls for one trade and 12 for a part; 27 for four
   trades and 36 for four parts, of the 120 of a minute. Two closes and the polls' own reads can use up a minute: a third
   trade may then wait under its stop until the lease renews.
+- **The store back while a sell still works**: those calls stay the sell's own (`DatabaseLost.way_back`), whoever sent it,
+  until it has filled, was taken back or is known absent; for one window (110 s) at the most, since a sell's end may never
+  be known, and not at all once the lease is refused. The sell has its ordinary time again, then the ordinary way back.
+  Without this, a store back 45 to 60 s after the last good renewal left the sell's cancel unconfirmed for as long as
+  other traffic used every window up. Which sells these are is known in memory only: a restart right then forgets it.
 - **A stop goes only on a renewal younger than 45 s.** Renewals are asked at the start of a poll, and a slow broker can make
   one last a minute. With the last good one 45 s old or older, one more is asked before a stop is cancelled or a sell
   sent: granted, the exit goes on; failed, the outage's clock decides; refused, nothing goes.

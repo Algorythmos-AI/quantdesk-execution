@@ -13522,7 +13522,7 @@ BREAKS += [
         f"{LC}::test_db3_every_trade_is_back_under_its_stop_with_the_calls_of_one_minute[4-0.1-2.0]",
         "risk/database_lost.py",
         "a stop is taken away without the calls of its way back held",
-        ("        return WAY_BACK_CALLS if self.gw.lease.outage_s() is not None else 0", "        return 0"),
+        ("            self._lost = True\n            return WAY_BACK_CALLS", "            return 0"),
     ),
     b(
         "DB-3",
@@ -13539,7 +13539,7 @@ BREAKS += [
         f"{LC}::test_db3_parts_asked_for_in_an_outage_end_whole_under_their_stops",
         "risk/database_lost.py",
         "a part's stop is taken away without the calls of its way back held",
-        ("        return WAY_BACK_CALLS if self.gw.lease.outage_s() is not None else 0", "        return 0"),
+        ("            self._lost = True\n            return WAY_BACK_CALLS", "            return 0"),
     ),
     b(
         "DB-3",
@@ -13561,8 +13561,8 @@ BREAKS += [
         "risk/database_lost.py",
         "an ordinary day holds the calls of the way back too",
         (
-            "        return WAY_BACK_CALLS if self.gw.lease.outage_s() is not None else 0",
-            "        return WAY_BACK_CALLS",
+            "< self.gw.lease.window_s:\n            return 0",
+            "< self.gw.lease.window_s:\n            return WAY_BACK_CALLS",
         ),
     ),
     b(
@@ -13972,6 +13972,76 @@ BREAKS += [
         "oms/manager.py",
         "an ordinary day holds the two reads round the stop's cancel too",
         ("reads = 2 if stop_id and self.s.outage.way_back() else 0", "reads = 2 if stop_id else 0"),
+    ),
+    b(
+        "DB-3",
+        f"{LC}::test_db3_a_sell_still_out_when_the_store_is_back_is_taken_back_with_the_calls_it_holds[47.0-0.3]",
+        "risk/database_lost.py",
+        "the store back, the calls held for a sell's way back belong to nobody",
+        (
+            "            elif self._failed or self._lost:",
+            "            elif False:",
+        ),
+    ),
+    b(
+        "DB-3",
+        f"{LC}::test_db3_a_sell_whose_end_is_never_known_keeps_the_way_back_open_for_one_window_only",
+        "risk/database_lost.py",
+        "a sell whose end is never known keeps the way back open for good",
+        (
+            "if not self._undo or not 0 <= self.gw.monotonic() - self._back_at < self.gw.lease.window_s:",
+            "if not self._undo:",
+        ),
+    ),
+    b(
+        "DB-3",
+        f"{LC}::test_db3_a_refused_lease_ends_a_way_back_that_was_open",
+        "risk/database_lost.py",
+        "a refused lease leaves the way back open",
+        (
+            "                self._undo.clear()  # and nobody here may undo a sell",
+            "                pass",
+        ),
+    ),
+    b(
+        "DB-3",
+        f"{LC}::test_db3_the_way_back_of_a_sell_ends_with_its_fill",
+        "risk/database_lost.py",
+        "the way back stays open after the sell has filled",
+        (
+            "return WAY_BACK_CALLS if self._undo & self._sells_out() else 0",
+            "return WAY_BACK_CALLS",
+        ),
+    ),
+    b(
+        "DB-3",
+        f"{LC}::test_db3_of_two_sells_the_last_one_ends_the_way_back",
+        "risk/database_lost.py",
+        "the first of two sells to end closes the way back of the other",
+        (
+            "if self._undo & self._sells_out() else 0",
+            "if self._undo <= self._sells_out() else 0",
+        ),
+    ),
+    b(
+        "DB-3",
+        f"{LC}::test_db3_an_engines_sell_from_before_the_outage_is_undone_the_same_way",
+        "risk/database_lost.py",
+        "only this rule's own sells keep their calls",
+        (
+            "if leg is not None and oms.s.holding(t.trade_id)}",
+            "if leg is not None and t.trade_id in self._closing}",
+        ),
+    ),
+    b(
+        "DB-3",
+        f"{LC}::test_db3_with_no_outage_no_exit_ever_opens_a_way_back",
+        "risk/database_lost.py",
+        "every exit of an ordinary day opens a way back",
+        (
+            "            elif self._failed or self._lost:",
+            "            else:",
+        ),
     ),
 ]
 

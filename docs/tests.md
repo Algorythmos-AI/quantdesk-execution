@@ -1868,6 +1868,16 @@ unit/test_database_lost_calls.py, two to four trades behind the real call budget
 - `test_db3_one_trade_with_every_window_used_up_is_not_left_without_a_stop_or_a_sell`
 - `test_db3_room_taken_between_the_first_check_and_the_hold_leaves_the_stop_untouched`
 - `test_db3_the_number_a_close_holds_changes_only_while_the_lease_store_is_lost`
+- `test_db3_a_sell_still_out_when_the_store_is_back_is_taken_back_with_the_calls_it_holds`
+- `test_db3_the_store_back_a_sell_keeps_its_ordinary_time`
+- `test_db3_the_way_back_of_a_sell_ends_with_its_fill`
+- `test_db3_a_sell_whose_end_is_never_known_keeps_the_way_back_open_for_one_window_only`
+- `test_db3_a_refused_lease_ends_the_way_back_and_nothing_is_sent`
+- `test_db3_a_refused_lease_ends_a_way_back_that_was_open`
+- `test_db3_a_new_outage_on_top_is_undone_by_its_own_cut_off`
+- `test_db3_of_two_sells_the_last_one_ends_the_way_back`
+- `test_db3_an_engines_sell_from_before_the_outage_is_undone_the_same_way`
+- `test_db3_with_no_outage_no_exit_ever_opens_a_way_back`
 
 unit/test_database_lost_age.py, when nobody has asked the store for a while:
 
