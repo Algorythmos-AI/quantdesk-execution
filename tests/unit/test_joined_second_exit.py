@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 from quantdesk_core import ledger
 
-from doubles.night import Lots, NightRig, run, sells
+from doubles.night import Lots, NightRig, Uncovered, run, sells
 from doubles.rig import OCC
 from quantdesk_execution.broker.base import TransportError
 from quantdesk_execution.oms.manager import OmsConfig
@@ -20,7 +20,6 @@ from unit.test_database_lost import Store
 from unit.test_exits_under_faults import Disk, always
 
 ENGINE = "options_clone"
-UNKNOWN_FOR_S = 120  # after the first lookup that answers, an order it does not show is taken as never arrived
 DARK_S = 20  # how long what held or hid the first exit lasts after the second one is posted
 POLL_S = 5
 
@@ -173,7 +172,7 @@ def test_joined_a_second_exit_under_a_new_id_sells_each_lot_once(
     if full:
         Disk(monkeypatch, r).full = always
         monkeypatch.setattr(ledger, "append", _no_space)
-    seen = Lots(r)
+    seen, exact = Lots(r), Uncovered(r, OCC)
     begun = First(r, t, state, _doc(r, *first))
     doc = _doc(r, *second)
     answers = [r.submit(doc)]
@@ -201,7 +200,7 @@ def test_joined_a_second_exit_under_a_new_id_sells_each_lot_once(
         "sells",
         len(sells(r, OCC)),
         "bare",
-        seen.bare.get(OCC, 0.0),
+        exact.longest,
         "over",
         seen.oversold,
         "stops",
@@ -210,6 +209,4 @@ def test_joined_a_second_exit_under_a_new_id_sells_each_lot_once(
     )
     assert not seen.oversold and t.held == r.b.held_qty(OCC)
     assert sold == goal if buys == "bought" else sold <= goal
-    assert seen.bare.get(OCC, 0.0) <= (
-        DARK_S + UNKNOWN_FOR_S + 2 * POLL_S if state == "in_doubt_never_arrived" else POLL_S
-    )
+    assert exact.longest <= POLL_S  # a stop rests whenever no sell works

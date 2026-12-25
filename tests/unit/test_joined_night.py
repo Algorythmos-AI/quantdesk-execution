@@ -14,7 +14,7 @@ import pytest
 from quantdesk_core.clock import ET
 from quantdesk_core.safety import DisarmReason
 
-from doubles.night import Lots, NightRig, option_trade, run, sells
+from doubles.night import Lots, NightRig, Uncovered, option_trade, run, sells
 from doubles.rig import OCC
 from quantdesk_execution import gateway, jobs
 from quantdesk_execution.auto_arm import first_night, marker, night
@@ -94,7 +94,7 @@ def test_joined_a_closer_s_sell_that_is_not_answered(tmp_path: Path, closer: str
     it was placed), or is lost. The lot has no stop until the sell is known not to be there: never longer than that,
     never two sells, and the owner is told."""
     r = _held(tmp_path)
-    lots = Lots(r)
+    lots, exact = Lots(r), Uncovered(r, OCC)
     hit: list[dt.datetime] = []
 
     def once(req: Any) -> None:
@@ -110,9 +110,21 @@ def test_joined_a_closer_s_sell_that_is_not_answered(tmp_path: Path, closer: str
     run(r, 1500, beat=_beats(closer))
     (t,) = r.oms.trades.values()
     print(
-        "\nB", closer, fault, "bare", lots.bare, "over", lots.oversold, t.state, t.held, len(sells(r, OCC)), _codes(r)
+        "\nB",
+        closer,
+        fault,
+        "bare",
+        exact.longest,
+        "in all",
+        exact.total,
+        "over",
+        lots.oversold,
+        t.state,
+        t.held,
+        len(sells(r, OCC)),
+        _codes(r),
     )
-    assert hit and not lots.oversold and lots.bare[OCC] <= UNKNOWN_FOR_S + 5
+    assert hit and not lots.oversold and exact.longest <= UNKNOWN_FOR_S + 5
     if fault != "lost_response":  # a sell nobody can find: said while it lasts
         assert "ORDER_OUTCOME_UNKNOWN" in r.pages
 
@@ -123,7 +135,7 @@ def test_joined_reads_by_id_that_fail_after_a_closer_s_cancel(tmp_path: Path, cl
     """The stop's cancel lands, and for a minute no read by id can say so: nothing is sold on a guess, no stop is known
     to rest, and that is paged."""
     r = _held(tmp_path)
-    lots = Lots(r)
+    lots, exact = Lots(r), Uncovered(r, OCC)
     (stop,) = r.b.resting_stops(OCC)
     real_cancel, real_get, real_cid = r.b.cancel, r.b.get, r.b.get_by_client_id
     until: list[dt.datetime] = []
@@ -153,9 +165,21 @@ def test_joined_reads_by_id_that_fail_after_a_closer_s_cancel(tmp_path: Path, cl
     run(r, 1500, beat=_beats(closer))
     (t,) = r.oms.trades.values()
     print(
-        "\nC", closer, reads, "bare", lots.bare, "over", lots.oversold, t.state, t.held, len(sells(r, OCC)), _codes(r)
+        "\nC",
+        closer,
+        reads,
+        "bare",
+        exact.longest,
+        "in all",
+        exact.total,
+        "over",
+        lots.oversold,
+        t.state,
+        t.held,
+        len(sells(r, OCC)),
+        _codes(r),
     )
-    assert until and not lots.oversold and lots.bare[OCC] <= DARK_S + 5
+    assert until and not lots.oversold and exact.longest <= DARK_S + 5
     assert any(p.startswith("NO_STOP_ORDER_UNKNOWN") for p in r.pages), _codes(r)
 
 

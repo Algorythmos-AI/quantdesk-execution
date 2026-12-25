@@ -217,3 +217,47 @@ class Lots:
             self._run[symbol] = self._run.get(symbol, 0.0) + (now - self.last).total_seconds() if still else 0.0
             self.bare[symbol] = max(self.bare.get(symbol, 0.0), self._run[symbol])
         self.last = now
+
+
+class Uncovered:
+    """The longest stretch and the sum, in seconds, in which fewer lots of one symbol were under a working stop or sell
+    than held. Exact: looked at after every call and fill at the broker, and counted over every step of the clock.
+    `Lots.bare` counts only the steps that are bare at both their ends, so it can be short by up to two polls."""
+
+    CALLS = ("place", "cancel", "fill", "get", "get_by_client_id", "open_orders", "positions", "position", "account")
+
+    def __init__(self, r: Rig, symbol: str) -> None:
+        self.r, self.symbol, self.last = r, symbol, r.clock()
+        self._run = self.longest = self.total = 0.0
+        self._bare = self._is()
+        for name in self.CALLS:
+            self._watch(name)
+        r.clock.on_sleep.insert(0, self._count)
+
+    def _is(self) -> bool:
+        working = sum(
+            x.qty - x.filled for x in self.r.b.working(self.symbol) if x.side == "sell" and x.status != "held"
+        )
+        return working < self.r.b.held_qty(self.symbol)
+
+    def _watch(self, name: str) -> None:
+        real = getattr(self.r.b, name)
+
+        def call(*a: Any, **k: Any) -> Any:
+            try:
+                return real(*a, **k)
+            finally:
+                self._count()
+                self._bare = self._is()
+                if not self._bare:
+                    self._run = 0.0
+
+        setattr(self.r.b, name, call)
+
+    def _count(self) -> None:
+        now = self.r.clock()
+        if self._bare:
+            step = (now - self.last).total_seconds()
+            self._run, self.total = self._run + step, self.total + step
+            self.longest = max(self.longest, self._run)
+        self.last = now

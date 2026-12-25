@@ -5725,7 +5725,10 @@ BREAKS += [
         f"{MT_OMS_EXIT}::test_an_unresolved_sell_is_resolved_until_its_timeout",
         "oms/manager.py",
         "`self.s.resolver.resolve(leg)` -> `self.s.resolver.resolve(None)`",
-        ("                self.s.resolver.resolve(leg)\n", "                self.s.resolver.resolve(None)\n"),
+        (
+            "            if leg.unresolved:\n                self.s.resolver.resolve(leg)\n            elif leg.broker_id and not late:\n",
+            "            if leg.unresolved:\n                self.s.resolver.resolve(None)\n            elif leg.broker_id and not late:\n",
+        ),
     ),
     b(
         "Mutation",
@@ -5831,8 +5834,8 @@ BREAKS += [
         (
             # the cancel that has not landed: the budget wait (#19) has the same line first, deeper, and this
             # test does not reach it, so the edit names the line by the one before it
-            "            self._wait_starts(t)\n            t.stop_deferred = max(new_stop, t.stop_deferred or Decimal(0))\n",
-            "            self._wait_starts(t)\n            t.stop_deferred = max(new_stop, t.stop_deferred or Decimal(1))\n",
+            "            self._wait_starts(t)\n            t.stop_deferred = max(new_stop, t.stop_deferred or Decimal(0))\n            if self._cancel_asked(stop_id):\n",
+            "            self._wait_starts(t)\n            t.stop_deferred = max(new_stop, t.stop_deferred or Decimal(1))\n            if self._cancel_asked(stop_id):\n",
         ),
     ),
     b(
@@ -5930,14 +5933,20 @@ BREAKS += [
         f"{MT_OMS_PROTECT}::test_a_fill_on_the_stop_during_its_cancel_is_booked_before_the_new_stop",
         "oms/manager.py",
         "`if o is not None:` -> `if o is None:`",
-        ("            if o is not None:\n", "            if o is None:\n"),
+        (
+            "            ok, o = self.s.confirm_terminal(cur.id, priority=True)\n            if o is not None:\n",
+            "            ok, o = self.s.confirm_terminal(cur.id, priority=True)\n            if o is None:\n",
+        ),
     ),
     b(
         "Mutation",
         f"{MT_OMS_PROTECT}::test_a_resize_whose_cancel_meets_the_stops_fills_closes_or_rests_the_rest",
         "oms/manager.py",
         "`self._book_sell(t, o)` -> `self._book_sell(t, None)`",
-        ("                self._book_sell(t, o)\n", "                self._book_sell(t, None)\n"),
+        (
+            "            ok, o = self.s.confirm_terminal(cur.id, priority=True)\n            if o is not None:\n                self._book_sell(t, o)\n",
+            "            ok, o = self.s.confirm_terminal(cur.id, priority=True)\n            if o is not None:\n                self._book_sell(t, None)\n",
+        ),
     ),
     b(
         "Mutation",
@@ -6307,8 +6316,8 @@ BREAKS += [
         "oms/manager.py",
         '`self.note(t, "SELL_FILL_BOOKED", leg.kind, leg.filled_qty)` -> `self.note(t, "XXSELL_FILL_BOOKEDXX", leg.k...`',
         (
-            '                self.note(t, "SELL_FILL_BOOKED", leg.kind, leg.filled_qty)\n',
-            '                self.note(t, "XXSELL_FILL_BOOKEDXX", leg.kind, leg.filled_qty)\n',
+            '                and t.book_sell(leg.broker_id, leg.filled_qty, leg.avg_price)\n            ):\n                self.note(t, "SELL_FILL_BOOKED", leg.kind, leg.filled_qty)\n',
+            '                and t.book_sell(leg.broker_id, leg.filled_qty, leg.avg_price)\n            ):\n                self.note(t, "XXSELL_FILL_BOOKEDXX", leg.kind, leg.filled_qty)\n',
         ),
     ),
     b(
