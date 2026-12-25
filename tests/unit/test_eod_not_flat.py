@@ -558,7 +558,7 @@ def test_eodflat_the_block_is_there_before_anything_else_is_read(tmp_path: Path)
 
     def spied(name: str, read: Any) -> Any:
         def spy(*a: Any) -> Any:
-            seen[name] = block(r) is not None
+            seen[name] = seen.get(name, True) and block(r) is not None  # every read of it, not the last
             return read(*a)
 
         return spy
