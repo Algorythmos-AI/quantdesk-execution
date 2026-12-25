@@ -189,6 +189,15 @@ A trade still open by then has only its stop at the broker. So:
   like any exit, also after a restart. Between those sells it has no stop, as before the outage.
 - **A partial exit** leaves a stop for the rest only until it is over, so it is held back unless all of its way back fits
   before the cut-off: 16 calls and 18 s, counted from the first missed renewal. Then the full stop is not touched.
+- **Limit, a part with every window used up.** It must be closed or accepted before any trade of more than one contract.
+  Two contracts, one of them sold in an outage by an engine's exit, and from that sell on other traffic takes every free
+  call for over a minute. If the sell does not fill and its cancel takes 1 s or more to land, the contract that comes back
+  gets no stop before the window ends: one of two is without for 40 to 69 s, to the end. So it was in 15 of 24 simulated
+  scenes (the part asked for 20, 30, 40 or 50 s after the last good renewal, the cancel landing after 0 to 12 s); whole
+  were those with a cancel that landed at once or a part asked for at 50 s. In the one scene followed that far
+  `DATABASE_LOST_NO_STOP` was paged at about 113 s. The other contract keeps its stop, nothing is sent beside an order that
+  can still sell, and nothing is sold twice. The cause: the stop of the rest was sent after the last whole view, so a
+  stop for both needs four calls (that stop's read, its cancel, the read of that, the new stop), and the trade holds three.
 - **An entry that still works is cancelled** from 45 s on, even after one missed renewal, at every poll while one more call
   ends inside the window, the cut-off or not: a fill after the window would have no stop. It can only end a purchase. What
   it had filled gets its stop at once.
