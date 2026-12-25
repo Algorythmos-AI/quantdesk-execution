@@ -11045,6 +11045,177 @@ BREAKS += [
 ]
 
 
+# The guards of the overnight-run tests (F4, F8, the clock sample, F9). Their red tests wait for the fixes and are
+# not here: an entry must go green.
+XF = "unit/test_exits_under_faults.py"
+LA = "unit/test_loss_latch_unarmed.py"
+CK = "unit/test_clock_sample.py"
+FS = "unit/test_flatten_stop_between_tries.py"
+_ASKED = (
+    "                clock = self.b.clock()\n",
+    "                self._asked = self.now()\n                clock = self.b.clock()\n",
+)
+_UNARMED = (
+    "        arm = self.arming\n        if arm is None:\n            return\n        realised: dict[str, Decimal]"
+)
+
+
+def _journal_arming(when: str) -> str:
+    return (
+        f"        arm = self.arming\n        if arm is None and self._journal_arm{when}:\n"
+        "            arm = ArmingRecord.from_dict(json.loads(self._journal_arm))\n"
+        "        if arm is None:\n            return\n        realised: dict[str, Decimal]"
+    )
+
+
+BREAKS += [
+    b(
+        "F4",
+        f"{XF}::test_guard_f4_on_a_healthy_disk_each_scenario_does_what_it_says_and_meets_the_oracle",
+        "oms/manager.py",
+        "the stop does not go back after an exit's sell timed out",
+        (
+            '        t.state = "open"\n        self.save(t)\n        self.protect(t, positions, open_orders)\n',
+            '        t.state = "open"\n        self.save(t)\n',
+        ),
+    ),
+    b(
+        "F4",
+        f"{XF}::test_guard_f4_the_fault_is_a_full_disk_s_error_out_of_the_real_save",
+        "oms/trades.py",
+        "the trade file is not synced, so a full disk is not met",
+        ("            fh.flush()\n            os.fsync(fh.fileno())\n", "            fh.flush()\n"),
+        (
+            "        try:\n            os.fsync(fd)\n        finally:",
+            "        try:\n            pass\n        finally:",
+        ),
+    ),
+    b(
+        "F8",
+        f"{LA}::test_guard_f8_a_day_loss_just_inside_the_limit_trips_nothing",
+        "gateway.py",
+        "the day limit judged is tighter than the arming's",
+        ("per_day=arm.per_day_max_loss_usd,", "per_day=arm.per_day_max_loss_usd - 1,"),
+    ),
+    b(
+        "F8",
+        f"{LA}::test_guard_f8_with_no_position_open_a_loss_trips_nothing_once_the_arming_is_lost",
+        "gateway.py",
+        "unarmed, the journal's arming is judged with no position open",
+        (_UNARMED, _journal_arming("")),
+    ),
+    b(
+        "F8",
+        f"{LA}::test_guard_f8_with_no_arm_record_for_the_day_nothing_is_judged",
+        "gateway.py",
+        "unarmed, an arming of another day is judged",
+        (_UNARMED, _journal_arming(" and self.oms.active()")),
+    ),
+    b(
+        "F8",
+        f"{LA}::test_guard_f8_armed_the_day_loss_latches_at_the_journalled_limit_and_not_a_cent_inside",
+        "gateway.py",
+        "a latch in force does not disarm",
+        ("        if active:\n            self._disarm_for_latch(active)", "        if False:\n            pass"),
+    ),
+    b(
+        "CLOCK",
+        f"{CK}::test_guard_a_late_clock_answer_that_does_not_disarm_today_does_not_disarm",
+        "gateway.py",
+        "the host time is taken before the request",
+        _ASKED,
+        ("self.skew.observe(clock.timestamp, self.now())", "self.skew.observe(clock.timestamp, self._asked)"),
+    ),
+    b(
+        "CLOCK",
+        f"{CK}::test_guard_a_true_skew_over_two_seconds_disarms_at_a_prompt_read",
+        "gateway.py",
+        "the first sample over the bound is let go",
+        (
+            "            except ClockError:\n                self.disarm(DisarmReason.CLOCK_SKEW)",
+            "            except ClockError:\n                if getattr(self, '_skew_seen', False):\n"
+            "                    self.disarm(DisarmReason.CLOCK_SKEW)\n                self._skew_seen = True",
+        ),
+    ),
+    b(
+        "CLOCK",
+        f"{CK}::test_guard_a_true_skew_of_two_seconds_or_less_does_not_disarm",
+        "gateway.py",
+        "the sample is 1.5 s more than the skew",
+        (
+            "self.skew.observe(clock.timestamp, self.now())",
+            "self.skew.observe(clock.timestamp, self.now() + dt.timedelta(seconds=1.5))",
+        ),
+    ),
+    b(
+        "CLOCK",
+        f"{CK}::test_guard_a_late_answer_does_not_hide_a_true_skew_past_the_next_prompt_read",
+        "gateway.py",
+        "a skew over the bound does not disarm",
+        (
+            "            except ClockError:\n                self.disarm(DisarmReason.CLOCK_SKEW)",
+            "            except ClockError:\n                pass",
+        ),
+    ),
+    b(
+        "CLOCK",
+        f"{CK}::test_guard_the_skew_bound_is_two_seconds_and_cannot_be_set_wider",
+        "gateway.py",
+        "the bound is widened after the monitor is made",
+        (
+            "        self.skew = skew or SkewMonitor()\n",
+            "        self.skew = skew or SkewMonitor()\n        self.skew.max_s = 12.0\n",
+        ),
+    ),
+    b(
+        "F9",
+        f"{FS}::test_guard_f9_a_flatten_sell_that_does_not_fill_is_cancelled_and_the_stop_rests_again_before_the_next_try",
+        "oms/manager.py",
+        "the stop does not go back between flatten tries",
+        (
+            '        t.state = "open"\n        self.save(t)\n        self.protect(t, positions, open_orders)\n',
+            '        t.state = "open"\n        self.save(t)\n',
+        ),
+        (
+            '            if t.state in ("open", "exiting"):\n                self.protect(t, positions, open_orders)\n'
+            "            self._move_remembered",
+            '            if t.state in ("open", "exiting") and not t.flatten_attempts:\n'
+            "                self.protect(t, positions, open_orders)\n            self._move_remembered",
+        ),
+    ),
+    b(
+        "F9",
+        f"{FS}::test_guard_f9_the_longest_time_without_a_stop_is_the_sell_s_ten_seconds_plus_the_wait_for_a_poll",
+        "oms/manager.py",
+        "a sell has 30 s before it is cancelled",
+        ("sell_timeout_s: float = 10.0", "sell_timeout_s: float = 30.0"),
+    ),
+    b(
+        "F9",
+        f"{FS}::test_guard_f9_while_the_sell_s_cancel_is_unconfirmed_no_stop_is_sent",
+        "oms/manager.py",
+        "a stop is sent while the sell's cancel is unconfirmed",
+        (
+            '                        self.note(t, "EXIT_CANCEL_UNCONFIRMED")\n',
+            '                        self.note(t, "EXIT_CANCEL_UNCONFIRMED")\n'
+            '                        req = stop_request(self._cid(t, "protect"), t.symbol, t.held, t.asset_class,'
+            " t.stop_price, t.stop_limit)\n"
+            '                        self.s.send("protect", t.trade_id, t.engine, req, entry=False)\n',
+        ),
+    ),
+    b(
+        "F9",
+        f"{FS}::test_guard_f9_while_the_sell_s_outcome_is_unknown_no_stop_is_sent",
+        "oms/manager.py",
+        "a stop is sent under a sell that is working or unknown",
+        (
+            "        if self._working_sell(t) is not None:\n            return\n        if not t.stop_cid and not",
+            "        if not t.stop_cid and not",
+        ),
+    ),
+]
+
+
 def run(test: str) -> bool:
     r = subprocess.run(
         [PY, "-m", "pytest", "-q", "-x", "-o", "addopts=", f"tests/{test}"],
