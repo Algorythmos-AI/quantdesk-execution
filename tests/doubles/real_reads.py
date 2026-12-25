@@ -56,6 +56,16 @@ class RealReads:
             return next((p for p in held() if p.symbol == symbol), None)
 
         b.position = position
+
+        def closing_reads() -> Any:  # the orders over the real adapter, the positions counted as it counts them
+            rows = self.real._paged_orders({"status": "open"}, "priority")
+            try:
+                self.budget.take("priority")
+            except BudgetExhausted:
+                raise TransportError("RATE_BUDGET") from None
+            return rows, held()
+
+        b.closing_reads = closing_reads
         for name, pool in (("account", "routine"), ("positions", "routine"), ("clock", "routine")):
             self._charge(name, lambda *a, _p=pool, **kw: _p, TransportError("RATE_BUDGET"))
         self._charge("position", lambda *a, **kw: "protect", TransportError("RATE_BUDGET"))

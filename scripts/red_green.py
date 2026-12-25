@@ -222,7 +222,7 @@ BREAKS: list[Break] = [
         "oms/manager.py",
         "a stop goes out before the cancel is confirmed",
         (
-            "            if not ok:\n                self._h1_timer(t)\n                return\n            if parent",
+            "            if not ok and not self._rest_ended(t, leg):\n                self._h1_timer(t)\n                return\n            if parent",
             "            if parent",
         ),
         (
@@ -656,8 +656,8 @@ BREAKS: list[Break] = [
         "gateway.py",
         "nothing managed after the close",
         (
-            "            if account is not None or self._snapshot_usable():\n                for t in",
-            "            s0 = self._session()\n            if (account is not None or self._snapshot_usable()) and s0 is not None and self.now() < s0.close:\n                for t in",
+            "            if account is not None or self._may_close():\n                for t in",
+            "            s0 = self._session()\n            if (account is not None or self._may_close()) and s0 is not None and self.now() < s0.close:\n                for t in",
         ),
     ),
     b(
@@ -725,6 +725,40 @@ BREAKS: list[Break] = [
             '        for c in codes:\n            self._condition(c + " " + ",".join(self.positions))',
         ),
     ),
+    b(
+        "LO-9",
+        "unit/test_h_items.py::test_h1_lots_the_stream_shows_filled_after_the_timer_are_the_trades_and_are_sold_with_the_rest",
+        "oms/manager.py",
+        "the last fills of a buy whose end is known are not booked to its open trade",
+        ("        if leg.terminal and leg.filled_qty <= t.filled_qty:\n", "        if leg.terminal:\n"),
+    ),
+    b(
+        "LO-9",
+        "unit/test_mutants_oms_entry_flatten.py::test_an_open_trade_books_the_fills_of_an_entry_whose_end_is_known_already[True]",
+        "oms/manager.py",
+        "a buy that has ended is looked up all the same",
+        (
+            "        if not leg.terminal:\n            try:\n                self.s.read_id(leg.broker_id)\n",
+            "        if True:\n            try:\n                self.s.read_id(leg.broker_id)\n",
+        ),
+    ),
+    b(
+        "LO-9",
+        "unit/test_mutants_oms_entry_flatten.py::test_an_open_trade_books_the_fills_of_an_entry_whose_end_is_known_already[False]",
+        "oms/manager.py",
+        "a stock's buy that has ended is read at every poll while the trade has no stop",
+        ("        if leg.terminal and leg.filled_qty <= t.filled_qty:\n", "        if False:\n"),
+    ),
+    b(
+        "LO-9",
+        "unit/test_h_items.py::test_h1_a_stock_whose_last_shares_the_stream_shows_filled_after_the_timer_has_its_entrys_own_stop_alone[3]",
+        "oms/manager.py",
+        "the fills of a stock's buy are booked though the read that finds its own stop failed",
+        (
+            "        parent = self.s.read_id(leg.broker_id) if done else None\n",
+            "        self._book_entry(t)\n        parent = self.s.read_id(leg.broker_id) if done else None\n",
+        ),
+    ),
 ]
 
 
@@ -765,7 +799,7 @@ BREAKS += [
         f"{R}::test_e3_a_poll_whose_view_fails_still_runs_the_kill_and_protective_paths",
         "gateway.py",
         "a failed view skips the kill",
-        ("            if account is not None or self._snapshot_usable():", "            if account is not None:"),
+        ("            if account is not None or self._may_close():", "            if account is not None:"),
     ),
     b(
         "E4",
@@ -1115,10 +1149,7 @@ BREAKS += [
         f"{R}::test_e16_a_parent_that_fills_after_the_h1_timer_has_its_oto_leg_adopted",
         "oms/manager.py",
         "a late OTO leg orphaned",
-        (
-            "        if leg.state is S.FILLED and not t.option and not t.stop_broker_id:",
-            "        if False:",
-        ),
+        ("        done = leg.state is S.FILLED and not t.option and not t.stop_broker_id\n", "        done = False\n"),
     ),
     b(
         "E17",
@@ -1152,7 +1183,7 @@ BREAKS += [
     ),
     b(
         "G3",
-        f"{R}::test_g3_no_second_stop_while_the_last_one_is_unresolved",
+        f"{R}::test_g3_no_second_stop_while_the_last_one_is_unresolved[True]",
         "oms/manager.py",
         "a second stop on an unresolved one",
         ("            elif sleg is not None and sleg.unresolved:", "            elif False:"),
@@ -1417,8 +1448,8 @@ BREAKS += [
         "oms/manager.py",
         "sells sized on the stale view",
         (
-            "            pre = self.s.b.position(t.symbol)  # review B d: the account still holds the lots before the stop goes",
-            "            pre = positions.get(t.symbol)  # review B d: the account still holds the lots before the stop goes",
+            "            pre = positions.get(t.symbol) if landed else self.s.b.position(t.symbol)",
+            "            pre = positions.get(t.symbol)",
         ),
     ),
     b(
@@ -3092,7 +3123,7 @@ BREAKS += [
     ),
     b(
         "P-BUD",
-        "unit/test_budget_floor.py::test_pbud_a_partial_exit_under_a_slow_cancel_and_full_windows_never_leaves_lots_without_a_stop_or_its_calls[True-60]",
+        "unit/test_budget_floor.py::test_pbud_an_exit_with_one_call_free_reads_nothing_out_of_the_calls_held_for_a_stop_that_rests",
         "oms/manager.py",
         "an exit asked again reads out of the calls held for putting every lot back under one stop",
         (
@@ -3264,8 +3295,8 @@ BREAKS += [
         "oms/manager.py",
         "a partial holds no more than a whole close",
         (
-            "        need = n + (1 if t.stop_broker_id else 0) + TAIL_CALLS + (PARTIAL_CALLS if partial else 0)",
-            "        need = n + (1 if t.stop_broker_id else 0) + TAIL_CALLS",
+            "        tail = TAIL_CALLS + (PARTIAL_CALLS if partial else 0)",
+            "        tail = TAIL_CALLS",
         ),
     ),
     b(
@@ -6291,8 +6322,8 @@ BREAKS += [
         "oms/manager.py",
         '`self.note(t, "ENTRY_FILL_AFTER_OPEN", t.filled_qty)` -> `self.note(t, "XXENTRY_FILL_AFTER_OPENXX", t.fille...`',
         (
-            '_book_entry(t):\n            self.note(t, "ENTRY_FILL_AFTER_OPEN", t.filled_qty)\n',
-            '_book_entry(t):\n            self.note(t, "XXENTRY_FILL_AFTER_OPENXX", t.filled_qty)\n',
+            '        parent = self.s.read_id(leg.broker_id) if done else None\n        if self._book_entry(t):\n            self.note(t, "ENTRY_FILL_AFTER_OPEN", t.filled_qty)\n',
+            '        parent = self.s.read_id(leg.broker_id) if done else None\n        if self._book_entry(t):\n            self.note(t, "XXENTRY_FILL_AFTER_OPENXX", t.filled_qty)\n',
         ),
     ),
     b(
@@ -6306,10 +6337,10 @@ BREAKS += [
         "Mutation",
         f"{MT_OMS_ENTRY_FLATTEN}::test_a_completed_parent_that_cannot_be_read_again_adopts_nothing",
         "oms/manager.py",
-        "`sl = stop_leg(parent) if parent is not None else None` -> `sl = stop_leg(parent) if (parent is not None) o...`",
+        "`if parent is not None:` -> `if True:`",
         (
-            "            sl = stop_leg(parent) if parent is not None else None\n",
-            "            sl = stop_leg(parent) if (parent is not None) or True else None\n",
+            "        if parent is not None:\n            sl = stop_leg(parent)\n",
+            "        if True:\n            sl = stop_leg(parent)\n",
         ),
     ),
     b(
@@ -7568,7 +7599,7 @@ BREAKS += [
     ),
     b(
         "P-BUD",
-        "unit/test_budget_floor.py::test_pbud_a_cancel_is_not_taken_as_lost_while_the_exit_still_asks_and_its_repeats_are_refused[90]",
+        "unit/test_budget_floor.py::test_pbud_a_cancel_is_not_taken_as_lost_while_the_exit_still_asks_and_its_repeats_are_refused[200]",
         "oms/manager.py",
         "a cancel is taken as lost while the exit still asks and its repeats are refused",
         ("            self._asked_at.pop(t.stop_broker_id, None)\n", "            pass\n"),
@@ -7693,7 +7724,7 @@ BREAKS += [
     ),
     b(
         "P-BUD",
-        "unit/test_budget_floor.py::test_pbud_a_cancel_is_not_taken_as_lost_while_the_exit_still_asks_and_its_repeats_are_refused[90]",
+        "unit/test_budget_floor.py::test_pbud_an_exit_whose_position_read_finds_no_call_left_starts_its_cancel_s_wait_again",
         "oms/manager.py",
         "an exit held from its cancel by the rate budget does not start the cancel's wait again",
         ('            if e.args[:1] == ("RATE_BUDGET",):\n', "            if False:\n"),
@@ -8692,8 +8723,8 @@ BREAKS += [
         "gateway.py",
         "a poll with no view of the broker ends the rate-limit page",
         (
-            '                self._condition("BROKER_VIEW_STALE")\n            self.oms.stop_rate_limited &=',
-            '                self._condition("BROKER_VIEW_STALE")\n                self.oms.stop_rate_limited.clear()\n            self.oms.stop_rate_limited &=',
+            '                self._condition("BROKER_VIEW_STALE")\n            if self._may_close() or account',
+            '                self._condition("BROKER_VIEW_STALE")\n                self.oms.stop_rate_limited.clear()\n            if self._may_close() or account',
         ),
     ),
     b(
@@ -11323,7 +11354,7 @@ BREAKS += [
         "gateway.py",
         "the protective work of a poll is not done",
         (
-            "            if account is not None or self._snapshot_usable():",
+            "            if account is not None or self._may_close():",
             "            if False:",
         ),
     ),
@@ -11422,8 +11453,8 @@ BREAKS += [
         "gateway.py",
         "a 401 on the account read fails the poll",
         (
-            "        except BrokerError:  # unreachable, or refused",
-            "        except TransportError:  # unreachable, or refused",
+            "        except BrokerError as e:  # unreachable, or refused",
+            "        except TransportError as e:  # unreachable, or refused",
         ),
     ),
     b(
@@ -11773,8 +11804,8 @@ BREAKS += [
         "gateway.py",
         "a poll with no view is counted",
         (
-            "        except BrokerError:  # unreachable, or refused (a 401/403 key): no view, and the poll goes on (QD-DEC-0005)\n            return None",
-            "        except BrokerError:  # unreachable, or refused (a 401/403 key): no view, and the poll goes on (QD-DEC-0005)\n            self._finding_views += 1\n            return None",
+            "                self._closing_view()\n            return None",
+            "                self._closing_view()\n            self._finding_views += 1\n            return None",
         ),
     ),
     b(
@@ -11783,8 +11814,8 @@ BREAKS += [
         "gateway.py",
         "a poll with no view starts the count again",
         (
-            "        except BrokerError:  # unreachable, or refused (a 401/403 key): no view, and the poll goes on (QD-DEC-0005)\n            return None",
-            "        except BrokerError:  # unreachable, or refused (a 401/403 key): no view, and the poll goes on (QD-DEC-0005)\n            self._finding_views = 0\n            return None",
+            "                self._closing_view()\n            return None",
+            "                self._closing_view()\n            self._finding_views = 0\n            return None",
         ),
     ),
     b(
@@ -12234,7 +12265,7 @@ BREAKS += [
     ),
     b(
         "T2",
-        f"{TX}::test_t2_lookups_that_answer_a_few_times_and_fail_again_cost_no_stop[False-4]",
+        f"{TX}::test_t2_lookups_that_answer_a_few_times_and_fail_again_cost_no_stop[False-2]",
         "oms/manager.py",
         "a short stop is raised by its cancel once a lookup was answered",
         ("        if self._part_stops(t, cur, target, positions, open_orders):\n            return\n", ""),
@@ -12276,7 +12307,7 @@ BREAKS += [
     ),
     b(
         "T2",
-        f"{TX}::test_t2_a_second_stop_lost_after_an_earlier_page_is_paged_again",
+        "unit/test_two_stops.py::test_lo1_a_second_stop_the_open_orders_never_show_is_paged",
         "oms/manager.py",
         "a second stop sent and gone is waited for in silence",
         ("        if out and not due:\n", "        if out:\n"),
@@ -12543,14 +12574,14 @@ BREAKS += [
         f"{OL}::test_c3p2_a_stop_s_lookup_waits_two_seconds_at_most_and_an_entry_s_doubles_to_sixty[True-2]",
         "broker/alpaca.py",
         "a stop's own lookup waits as long as any other read",
-        ('        if pool == "priority" and ep.startswith(ONE_ORDER):', "        if False:"),
+        ('        if pool == "priority" and ep.startswith((ONE_ORDER, BY_OUR_ID)):', "        if False:"),
     ),
     b(
         "C3-P2",
         f"{OL}::test_c3p2_a_landed_cancel_is_read_back_in_the_first_poll_after_the_lookups_return[200]",
         "broker/alpaca.py",
         "a stop's landed cancel is read back up to 60 s late",
-        ('        if pool == "priority" and ep.startswith(ONE_ORDER):', "        if False:"),
+        ('        if pool == "priority" and ep.startswith((ONE_ORDER, BY_OUR_ID)):', "        if False:"),
     ),
     b(
         "C3-P3",
@@ -12558,7 +12589,7 @@ BREAKS += [
         "broker/alpaca.py",
         "one order that cannot be read is an outage",
         (
-            "        if not ep.startswith(ONE_ORDER):\n            self._down_since.setdefault(ep, now)",
+            "        if not ep.startswith((ONE_ORDER, BY_OUR_ID)):\n            self._down_since.setdefault(ep, now)",
             "        self._down_since.setdefault(ep, now)\n        if not ep.startswith(ONE_ORDER):\n            pass",
         ),
     ),
@@ -12795,7 +12826,7 @@ BREAKS += [
     ),
     b(
         "V3-6",
-        "unit/test_sell_unread.py::test_v3_6_a_sell_the_list_shows_without_an_end_is_paged_while_its_lots_have_no_stop",
+        "unit/test_sell_unread.py::test_v3_6_a_sell_of_this_process_the_list_calls_working_is_paged_once_the_open_orders_miss_it",
         "oms/manager.py",
         "a sell the list shows is taken for known though it does not say that it ended",
         (" or self._no_end.get(leg.cid, 0) >= 2", ""),
@@ -15889,8 +15920,8 @@ BREAKS += [
         "gateway.py",
         "a lease that is not ours is not asked about",
         (
-            "self.trade_watch.may_sell(lease_ok and (account is not None or self._snapshot_usable()))",
-            "self.trade_watch.may_sell(account is not None or self._snapshot_usable())",
+            "self.trade_watch.may_sell(lease_ok and (account is not None or self._may_close()))",
+            "self.trade_watch.may_sell(account is not None or self._may_close())",
         ),
     ),
     b(
@@ -15899,7 +15930,7 @@ BREAKS += [
         "gateway.py",
         "a view too old to act on is not asked about",
         (
-            "self.trade_watch.may_sell(lease_ok and (account is not None or self._snapshot_usable()))",
+            "self.trade_watch.may_sell(lease_ok and (account is not None or self._may_close()))",
             "self.trade_watch.may_sell(lease_ok)",
         ),
     ),
@@ -15926,8 +15957,8 @@ BREAKS += [
         "gateway.py",
         "one of the two is enough for a sale",
         (
-            "self.trade_watch.may_sell(lease_ok and (account is not None or self._snapshot_usable()))",
-            "self.trade_watch.may_sell(lease_ok or account is not None or self._snapshot_usable())",
+            "self.trade_watch.may_sell(lease_ok and (account is not None or self._may_close()))",
+            "self.trade_watch.may_sell(lease_ok or account is not None or self._may_close())",
         ),
     ),
     b(
@@ -15964,8 +15995,8 @@ BREAKS += [
         "gateway.py",
         "a lease that is not ours is not asked about",
         (
-            "self.trade_watch.may_sell(lease_ok and (account is not None or self._snapshot_usable()))",
-            "self.trade_watch.may_sell(account is not None or self._snapshot_usable())",
+            "self.trade_watch.may_sell(lease_ok and (account is not None or self._may_close()))",
+            "self.trade_watch.may_sell(account is not None or self._may_close())",
         ),
     ),
     b(
@@ -16033,6 +16064,16 @@ BREAKS += [
         "risk/trade_watch.py",
         "the five minutes are shorter",
         ("NO_SALE_AFTER_S: Final = 300.0", "NO_SALE_AFTER_S: Final = 200.0"),
+    ),
+    b(
+        "QP",
+        "unit/test_joined_dead_read.py::test_joined_a_purchase_filled_while_one_read_of_the_poll_is_dead_rings_as_bare",
+        "risk/trade_watch.py",
+        "a bare trade is paged only by a poll that may act on its view",
+        (
+            "        ending = {t.trade_id for t in self._ended}",
+            "        if not self.gw._may_close():\n            return\n        ending = {t.trade_id for t in self._ended}",
+        ),
     ),
     b(
         "QP",
@@ -23492,14 +23533,14 @@ BREAKS += [
         "unit/test_two_stops.py::test_lo1_a_hidden_stop_that_still_holds_its_lot_is_never_taken_for_ended",
         "oms/manager.py",
         "a stop in no list is taken for ended though its lots are held",
-        ("+ 1 if free and x.cid not in listed else 0", "+ 1 if x.cid not in listed else 0"),
+        ("            if free and x.cid not in listed:", "            if x.cid not in listed:"),
     ),
     b(
         "LO-1",
         "unit/test_two_stops.py::test_lo1_a_stop_whose_cancel_no_lookup_confirms_is_ended_by_its_row_in_the_order_list_or_by_two_fresh_views[dead1-exit]",
         "oms/manager.py",
         "two fresh views that show the lots free do not end a stop",
-        ("        if self._gone_views.get(leg.cid, 0) < 2:", "        if True:"),
+        ("        if leg.cid not in self._gone_views or self._gone_views[leg.cid][0] < 2:", "        if True:"),
     ),
     b(
         "LO-1",
@@ -23520,7 +23561,7 @@ BREAKS += [
         "unit/test_two_stops.py::test_lo1_an_extra_stop_is_not_cancelled_without_the_calls_held_that_rest_its_lots_again",
         "oms/manager.py",
         "an extra stop alone is asked for no held calls",
-        ("        if any(i != t.stop_broker_id for i in going):", "        if len(going) > 1:"),
+        ("        if t.active and any(i != t.stop_broker_id for i in going):", "        if len(going) > 1:"),
     ),
     b(
         "LO-1",
@@ -23538,6 +23579,290 @@ BREAKS += [
         "oms/manager.py",
         "the stop beside a part is for every other lot of the trade",
         ("        rem = min(t.held, free) - qty\n", "        rem = t.held - qty\n"),
+    ),
+]
+
+BREAKS += [
+    b(
+        "LO-3",
+        "unit/test_own_id_pauses.py::test_lo3_an_order_unread_by_our_id_holds_back_no_other_and_is_no_outage",
+        "broker/alpaca.py",
+        "every lookup by our own id shares one pause",
+        ("        if path == BY_OUR_ID:", "        if False:"),
+    ),
+    b(
+        "LO-3",
+        "unit/test_own_id_pauses.py::test_lo3_an_order_unread_by_our_id_holds_back_no_other_and_is_no_outage",
+        "broker/alpaca.py",
+        "one order unread by our id counts as an outage",
+        ("        if not ep.startswith((ONE_ORDER, BY_OUR_ID)):", "        if not ep.startswith(ONE_ORDER):"),
+    ),
+    b(
+        "LO-3",
+        "unit/test_own_id_pauses.py::test_lo3_a_stop_s_lookup_by_our_id_waits_two_seconds_at_most[True-2]",
+        "broker/alpaca.py",
+        "a stop's own lookup by our id backs off as an entry's",
+        (
+            "ep.startswith((ONE_ORDER, BY_OUR_ID)):\n            wait",
+            "ep.startswith(ONE_ORDER):\n            wait",
+        ),
+    ),
+    b(
+        "LO-3",
+        "unit/test_own_id_pauses.py::test_lo3_an_own_id_nobody_asks_about_any_more_leaves_nothing_behind",
+        "broker/alpaca.py",
+        "the pauses of finished orders are kept for ever",
+        ("if now - at > ORDER_PAUSE_KEPT_S]:", "if False]:"),
+    ),
+    b(
+        "LO-3",
+        "unit/test_own_id_pauses.py::test_lo3_a_stop_that_never_arrived_rests_again_though_no_lookup_by_our_id_answers[False]",
+        "oms/manager.py",
+        "a stop that never arrived waits for a lookup for ever",
+        ("                if self.s.resolver.overdue(sleg) and self._lots_free(sleg):", "                if False:"),
+    ),
+    b(
+        "LO-3",
+        "unit/test_own_id_pauses.py::test_lo3_in_one_sweep_the_orders_that_failed_before_wait_after_the_first_that_gets_no_answer",
+        "outbox/resolver.py",
+        "every order that cannot be read is asked about in one sweep",
+        ("                if spent and failed:", "                if False:"),
+    ),
+]
+
+BREAKS += [
+    b(
+        "LO-4",
+        "unit/test_closes_under_load.py::test_lo4_an_exit_and_a_kill_go_out_with_every_routine_call_used[False-exit]",
+        "gateway.py",
+        "with no routine call left an exit waits for the minute",
+        ("                self._closing_view()", "                pass"),
+    ),
+    b(
+        "LO-4",
+        "unit/test_closes_under_load.py::test_lo4_an_exit_and_a_kill_go_out_with_every_routine_call_used[False-kill3]",
+        "gateway.py",
+        "what is read for the closes is not used for the kills",
+        (
+            "            if account is not None or self._may_close():",
+            "            if account is not None or self._snapshot_usable():",
+        ),
+    ),
+    b(
+        "LO-4",
+        "unit/test_closes_under_load.py::test_lo4_an_exit_and_a_kill_go_out_with_every_routine_call_used[False-exit]",
+        "gateway.py",
+        "what is read for the closes hides the stale view",
+        (
+            "            if account is None and not self._snapshot_usable():",
+            "            if account is None and not self._may_close():",
+        ),
+    ),
+    b(
+        "LO-4",
+        "unit/test_closes_under_load.py::test_lo4_what_is_read_for_the_closes_takes_no_entry_and_leaves_the_calls_of_a_close",
+        "gateway.py",
+        "the reads for the closes are made at every poll",
+        ("        if self._may_close() or not self.oms.active():", "        if not self.oms.active():"),
+    ),
+    b(
+        "LO-4",
+        "unit/test_closes_under_load.py::test_lo4_an_exit_and_a_kill_go_out_with_every_routine_call_used[True-exit]",
+        "broker/alpaca.py",
+        "one stuck order uses up the calls of a close",
+        ("PRESSED_RETRY_S if self.budget.pressed() else PROTECTIVE_RETRY_S", "PROTECTIVE_RETRY_S"),
+    ),
+    b(
+        "LO-4",
+        "unit/test_closes_under_load.py::test_lo4_a_stop_is_cancelled_only_with_the_call_that_reads_its_cancel_back[7-exit]",
+        "broker/budget.py",
+        "the reads around a stop's cancel are not held",
+        ("STOP_CALLS: Final = 3", "STOP_CALLS: Final = 1"),
+    ),
+    b(
+        "LO-4",
+        "unit/test_budget_floor.py::test_pbud_a_close_holds_its_tail_before_the_cancel_and_gives_back_what_it_did_not_use",
+        "oms/sender.py",
+        "a cancel's confirmation never uses the call held for it",
+        ("                    with budget.held_read():", "                    with nullcontext():"),
+    ),
+    b(
+        "LO-4",
+        "unit/test_closes_under_load.py::test_lo4_a_cancel_that_lands_late_with_every_call_used_is_followed_with_the_calls_the_trade_holds[1.0-exit]",
+        "gateway.py",
+        "a cancel that lands while there is no view is not followed",
+        ("                    self.oms.follow_cancel(t)", "                    pass"),
+    ),
+    b(
+        "LO-4",
+        "unit/test_closes_under_load.py::test_lo4_a_cancel_that_lands_late_with_every_call_used_is_followed_with_the_calls_the_trade_holds[1.0-exit]",
+        "oms/manager.py",
+        "a landed cancel waits for a position read that no call is left for",
+        ("                if not landed:\n", "                if True:\n"),
+    ),
+    b(
+        "LO-4",
+        "unit/test_budget_floor.py::test_pbud_with_the_routine_window_full_the_sells_of_one_two_and_four_positions_go_out[2-exit]",
+        "oms/manager.py",
+        "what a landed cancel no longer needs stays held",
+        ("        self.s.release(t.trade_id, keep=tail if gone else tail + 1)", "        pass"),
+    ),
+    b(
+        "LO-4",
+        "unit/test_budget_floor.py::test_pbud_an_exit_that_cannot_go_on_does_not_keep_a_lost_cancel_waiting_or_its_calls_held[shortfall]",
+        "oms/manager.py",
+        "an exit its lots would stop keeps a lost cancel waiting",
+        ("                    if seen is not None and seen.qty >= t.held:", "                    if True:"),
+    ),
+    b(
+        "LO-1",
+        "unit/test_two_stops.py::test_lo1_views_that_are_wrong_for_a_while_rest_no_second_stop_over_one_that_works[20-id cid list-False]",
+        "oms/manager.py",
+        "two views end a stop nothing else speaks for",
+        (
+            "or agreed >= GONE_VIEWS_S",
+            "or agreed >= 0",
+        ),
+    ),
+    b(
+        "LO-1",
+        "unit/test_two_stops.py::test_lo1_a_404_for_a_stop_that_did_end_is_followed_by_its_row_in_the_list_or_by_two_fresh_views[id and list]",
+        "oms/manager.py",
+        "a 404 for a stop in no list is as good as no answer",
+        (
+            "            self._said_gone.add(cid)\n",
+            "            pass\n",
+        ),
+    ),
+    b(
+        "LO-1",
+        "unit/test_two_stops.py::test_lo1_a_stop_whose_cancel_no_lookup_confirms_is_ended_by_its_row_in_the_order_list_or_by_two_fresh_views[dead1-exit]",
+        "oms/manager.py",
+        "a cancelled stop waits as one nobody cancelled",
+        (
+            "return self._cancel_asked(leg.broker_id) or leg.cid in self._said_gone",
+            "return leg.cid in self._said_gone",
+        ),
+    ),
+    b(
+        "LO-1",
+        "unit/test_two_stops.py::test_lo1_a_lost_sell_of_a_part_is_settled_beside_its_own_smaller_stop_on_no_false_view[nothing-ended-unlisted, not in the history-False]",
+        "oms/manager.py",
+        "a lost sell of a part is settled though one lot more is missing",
+        (
+            "p.qty_available < t.held - own ",
+            "p.qty_available < t.held - own - 1 ",
+        ),
+    ),
+    b(
+        "LO-1",
+        "unit/test_two_stops.py::test_lo1_views_that_are_wrong_for_a_while_rest_no_second_stop_over_one_that_works[70-id cid-False]",
+        "oms/manager.py",
+        "an order list that shows the stop working does not count against the views",
+        ("            self._gone_views.pop(leg.cid, None)  # it says", "            pass  # it says"),
+    ),
+    b(
+        "LO-7",
+        "unit/test_closed_trade_leaves_nothing.py::test_lo7_a_late_fill_that_closes_the_trade_leaves_no_stop_at_the_broker[1-False]",
+        "gateway.py",
+        "what a closed trade left is never ended",
+        (
+            "                self.oms.end_left(account is not None, self.positions, self.open_orders)\n",
+            "                pass\n",
+        ),
+    ),
+    b(
+        "LO-7",
+        "unit/test_closed_trade_leaves_nothing.py::test_lo7_a_late_fill_that_closes_the_trade_leaves_no_second_sell_at_the_broker",
+        "oms/manager.py",
+        "only the stops of a closed trade are ended",
+        (
+            "for c in (*t.protect_cids, *t.exit_cids) if c not in self._ended",
+            "for c in t.protect_cids if c not in self._ended",
+        ),
+    ),
+    b(
+        "LO-7",
+        "unit/test_closed_trade_leaves_nothing.py::test_lo7_its_cancel_is_tried_again_until_it_is_confirmed_and_paged_meanwhile[cancel refused]",
+        "oms/manager.py",
+        "an order that cannot be ended is not paged",
+        ('                self._tpage(t, "ORDER_LEFT_BY_CLOSED_TRADE")\n', "                pass\n"),
+    ),
+    b(
+        "LO-7",
+        "unit/test_closed_trade_leaves_nothing.py::test_lo7_its_cancel_is_tried_again_until_it_is_confirmed_and_paged_meanwhile[cancel unanswered]",
+        "oms/manager.py",
+        "the cancel of what a closed trade left goes out at every poll",
+        ("if tries and (now - last).total_seconds() < LEFT_S[min(tries, len(LEFT_S)) - 1]:", "if False:"),
+    ),
+    b(
+        "LO-7",
+        "unit/test_closed_trade_leaves_nothing.py::test_lo7_its_cancel_is_tried_again_until_it_is_confirmed_and_paged_meanwhile[lookups dead]",
+        "oms/manager.py",
+        "a closed trade's order is never ended by the views",
+        ("            free = free or (fresh and p is None and not lots)\n", "            free = False\n"),
+    ),
+    b(
+        "LO-6",
+        "unit/test_silent_gap.py::test_lo6_a_stop_whose_cancel_nobody_confirms_is_paged_within_the_window[flatten]",
+        "gateway.py",
+        "a silent gap is never looked for",
+        ("                self.oms.watch_gaps(self.open_orders)\n", ""),
+    ),
+    b(
+        "LO-6",
+        "unit/test_silent_gap.py::test_lo6_a_cancel_the_broker_leaves_pending_is_paged_within_the_window[exit]",
+        "oms/manager.py",
+        "a cancel that is out counts as a stop that rests",
+        (
+            "            asked = bool(t.stop_broker_id) and self._cancel_asked(t.stop_broker_id)\n",
+            "            asked = False\n",
+        ),
+    ),
+    b(
+        "LO-6",
+        "unit/test_silent_gap.py::test_lo6_a_part_filled_purchase_nobody_shows_ended_gets_no_guess_but_a_page[404-without it]",
+        "oms/manager.py",
+        "a part-filled purchase nobody shows ended is not paged",
+        ("            part = entry is not None and not entry.terminal  #", "            part = False  #"),
+    ),
+    b(
+        "LO-6",
+        "unit/test_silent_gap.py::test_lo6_a_part_filled_purchase_the_order_list_shows_ended_has_its_stop_soon[404]",
+        "oms/manager.py",
+        "the order list is not asked for the end of a part-filled purchase",
+        ("if not ok and not self._rest_ended(t, leg):", "if not ok:"),
+    ),
+    b(
+        "LO-6",
+        "unit/test_silent_gap.py::test_lo6_a_part_filled_purchase_nobody_shows_ended_gets_no_guess_but_a_page[404-still working]",
+        "oms/manager.py",
+        "a row without an end counts as the end of the purchase",
+        (
+            "return rows is not None and self.s.from_list(leg, rows) and leg.terminal",
+            "return rows is not None and self.s.from_list(leg, rows)",
+        ),
+    ),
+    b(
+        "V3-9",
+        "unit/test_silent_gap.py::test_v3_9_a_sell_that_cannot_fill_today_is_paged_when_no_stop_rests[done_for_day-False-False]",
+        "oms/manager.py",
+        "a sell that cannot fill today counts as one that works",
+        ("sell is not None and sell.status in statuses.DORMANT", "False"),
+    ),
+    b(
+        "LO-8",
+        "unit/test_told_by_the_list.py::test_lo8_a_fill_the_list_did_not_show_is_booked_when_the_sell_can_be_read_again",
+        "oms/manager.py",
+        "a sell the list said ended is never read by its id again",
+        ("                self._read_once_more(leg)\n", "                pass\n"),
+    ),
+    b(
+        "LO-8",
+        "unit/test_told_by_the_list.py::test_lo8_a_sell_that_ended_as_the_list_said_is_read_once_more_and_no_more[True]",
+        "oms/manager.py",
+        "it is asked for again after its answer",
+        ("                del self._read_again[leg.cid]\n", "                pass\n"),
     ),
 ]
 

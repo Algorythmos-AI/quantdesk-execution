@@ -44,7 +44,7 @@ class Budget:
     def held(self, key: str) -> int:
         return int(getattr(self, "holds", 0))  # what `reserve` answered yes to is held, as the real budget's is
 
-    def release(self, key: str) -> None:
+    def release(self, key: str, keep: int = 0) -> None:
         self.holds = 0
 
     def spending(self, key: str, reads_keep: int) -> AbstractContextManager[None]:

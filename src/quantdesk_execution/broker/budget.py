@@ -27,8 +27,8 @@ An entry's own traffic is routine: its lookups, the confirmation of its cancel, 
 (`entry_cancel`: the routine window first, then the protective one only above its floor).
 
 Held calls (`reserve`). A stop is never cancelled unless the calls to sell or to rest it again are already held.
-Before a stop's cancel is asked the trade holds what follows it, all or none: the cancel, the fresh position read,
-the sell and the stop rested again (a partial three more, a stop cancelled only to be rested at another size three
+Before a stop's cancel is asked the trade holds what follows it, all or none: the cancel, the one read that shows
+it landed (`held_read`: used only when the windows have none left), the fresh position read, the sell and the stop rested again (a partial three more, a stop cancelled only to be rested at another size three
 in all). A held call is room taken out of its window for as long as it is held (the budget itself sets no time limit; oms `CANCEL_OVERDUE_S` bounds a cancel that never lands): no other
 traffic can use it, however long the broker takes to confirm the cancel. Only that trade's own calls use them
 (`spending`), in the order they are needed: a read or a cancel never takes the call the sell or the stop needs
@@ -68,6 +68,7 @@ SEND_RESERVE: Final = 2  # protective calls no read-back ever takes: a sell and 
 # stop's cancel and read-back when the sell is refused and the whole trade goes back under one stop.
 TAIL_CALLS: Final = 3
 PARTIAL_CALLS: Final = 3
+STOP_CALLS: Final = 3  # before that tail, for each stop: its read, its cancel, the read that shows the cancel landed
 # a stop cancelled to be rested at another size, or as another type: its cancel, the one read that shows the cancel
 # has landed (in whichever poll that is), and the stop
 RESIZE_CALLS: Final = 3
@@ -229,11 +230,21 @@ class RateBudget:
         """Inside, this thread's read-backs use the windows only, never a held call: a cancel's confirmation is
         read up to twenty times, and what a trade holds is for what comes after it."""
         before = getattr(self._spender, "reads_keep", TAIL_CALLS)
-        self._spender.reads_keep = NO_HELD_READS
+        self._spender.reads_keep, self._spender.outside = NO_HELD_READS, before
         try:
             yield
         finally:
             self._spender.reads_keep = before
+
+    @contextmanager
+    def held_read(self) -> Iterator[None]:
+        """Inside `polling`: one read-back that may use a held call after all, down to what the trade keeps (LO-4). For
+        a cancel that was sent while the windows are used up: until it is read back its lots have nothing."""
+        self._spender.reads_keep = getattr(self._spender, "outside", TAIL_CALLS)
+        try:
+            yield
+        finally:
+            self._spender.reads_keep = NO_HELD_READS
 
     def set_floor(self, n: int) -> None:
         """How many protective calls routine lookups never take (at most the window)."""
@@ -251,6 +262,13 @@ class RateBudget:
             now = self._t()
             names = self._order("protect" if protective else "routine")
             return sum(max(self._w[x].free(now), 0) for x in names) >= n
+
+    def pressed(self) -> bool:
+        """No routine call is left, and whoever asks here holds no call of its own: a trade that does is between its
+        stop and its sell, and its read-backs come first (LO-4)."""
+        with self._lock:
+            mine = self._holds.get(getattr(self._spender, "key", None) or "")
+            return not mine and self._w["routine"].free(self._t()) <= 0
 
     def cool_down(self, seconds: float) -> None:
         with self._lock:

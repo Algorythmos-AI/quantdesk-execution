@@ -129,6 +129,7 @@ SILENT: Final = {
     "FLATTEN_NO_BID": "retried",
     "JOURNAL_FAILURE": "retried",
     "LEASE_NOT_HELD": "retried",
+    "ORDER_LEFT_BY_CLOSED_TRADE": "retried",  # its cancel, until it has ended; the trade holds no lots
     "ORDER_LIST_UNREADABLE": "retried",  # NO_KNOWN_STOP rings for a bare trade
     "ORDER_OUTCOME_UNKNOWN": "retried",
     "RATE_BUDGET": "retried",

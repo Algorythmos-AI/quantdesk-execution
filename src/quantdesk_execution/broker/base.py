@@ -129,6 +129,11 @@ class Broker(Protocol):
         """Every working order, OTO legs included (flattened, each with its group id). Paged to the end."""
         ...
 
+    def closing_reads(self) -> tuple[list[BrokerOrder], list[Position]]:
+        """The open orders and the positions, as priority calls: for the stops and the closes alone, when no routine
+        call is left for a view (LO-4)."""
+        ...
+
     def orders_since(self, after: dt.datetime, *, priority: bool = False) -> list[BrokerOrder]:
         """Every order submitted after `after`, any status, oldest first, paged to the end (C1 history search)."""
         ...

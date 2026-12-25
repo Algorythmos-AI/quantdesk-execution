@@ -25,7 +25,10 @@ def _overdue(tmp_path: Path, what: str = "sell") -> tuple[Rig, Trade, Leg]:
     """A lost order past its window, its lookups failing, and no view of it judged yet."""
     r, t = _lost_order(tmp_path, what)
     (leg,) = [x for x in r.outbox.legs.values() if x.kind == ("exit" if what == "sell" else "protect")]
+    judged = r.oms._lots_free
+    r.oms._lots_free = lambda leg: False  # type: ignore[method-assign]
     polls(r, 60, until=lambda: r.oms.s.resolver.overdue(leg))
+    r.oms._lots_free = judged  # type: ignore[method-assign]
     assert leg.unresolved
     r.oms._views_agree.clear()
     return r, t, leg

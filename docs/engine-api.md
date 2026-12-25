@@ -95,8 +95,9 @@ the entry is refused (`BROKER_REJECTED_<http status>` or `NOT_PLACED`); not know
 **Before any sell** the gateway reads the position fresh from the broker, sells at most its `qty_available`, and never
 more than the trade's own lots. When the account holds fewer shares than the trade (a lot closed by hand), the stop is
 left in place, nothing is sold, and `EXIT_POSITION_SHORTFALL` is paged. A resting stop is cancelled only once the
-cancel, the fresh read, the sell and a re-rest are held in the protective budget (`broker/budget.py`), and the sell goes
-out only once the cancel is confirmed.
+cancel, the read that confirms it, the fresh read, the sell and a re-rest are held in the protective budget
+(`broker/budget.py`), and the sell goes out only once the cancel is confirmed. With no routine call left, a close reads
+the open orders and the positions with protective calls, at most every 30 s.
 
 **After a restart**, no exit, flatten or stop is sent for a trade that was open until the broker's own order list has been
 read once (`ORDER_LIST_UNREADABLE` is paged while it cannot be; the hold ends without it only on the evidence named

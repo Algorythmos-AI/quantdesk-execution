@@ -208,3 +208,43 @@ not show, and every send of this one is refused by the lease.
 
 Tests: `unit/test_exits_under_faults.py`, `unit/test_exit_saves_unwritten.py`, `unit/test_orders_given_back.py`,
 `unit/test_stop_level_after_restart.py`, `unit/test_own_stop_after_restart.py`, `unit/test_orders_shown_late.py`.
+
+### A trade may have more than one stop
+
+After a lost sell of a part two stops rest. Every stop is known from the trade's own protect legs and from the broker's
+lists, and before any sell (an exit, a flatten, a kill, a stop move) each one is confirmed ended by its own order's
+answer or by its row in the order history. A 404 or a missing row confirms nothing. When no answer tells a stop's end,
+it is taken as ended by the views alone: two fresh ones in a row that show every lot held and free, if this gateway
+asked for its cancel or its own lookup answered 404; else views that agree for 30 s. Until then nothing is sold.
+
+A trade that closes leaves no order behind. A sell settled as lost can still arrive and fill; the stop that rests by
+then, or a later sell, would sell lots nobody holds. Each is cancelled and confirmed ended as above, after 4, 4, 10 and
+then every 15 s, until it is. `ORDER_LEFT_BY_CLOSED_TRADE` is paged once a trade when that takes longer than 20 s.
+
+`NO_STOP_ORDER_UNKNOWN` is paged once a trade when, for 20 s, lots are held and no sell works on them while the cancel of
+their stop is out and unconfirmed, while nothing tells whether the rest of a part-filled purchase has ended, or while
+the only sell cannot fill any more in this session (`done_for_day`, `calculated`). It is only a page: no order follows
+from it.
+
+A sell or stop whose end only the order list told is read by its own id every 30 s until one answer comes, and a fill the
+list left out is booked then.
+
+### How long lots can be without a stop or a sell
+
+Measured with the broker double and the real adapter's reads, every other answer good. A longer fault lasts longer.
+
+| What fails | Without a stop or a sell | Page |
+|---|---|---|
+| a stop ended or an entry filled, its lookups dead or refused | 2 to 4 s (the order history tells) | none, or `PROTECT_MISSING` |
+| an entry filled, its lookup by the broker's id answers 404 (V3-1) | up to 46 s | `UNKNOWN_POSITION`, `DISARMED_RECONCILE_MISMATCH` |
+| a stop's cancel for an exit is out, then its lookups die | up to 16 s | none, or `EXIT_STOP_UNCONFIRMED` |
+| the same, and the open orders unread too, or the broker leaves the cancel pending | while it lasts | `NO_STOP_ORDER_UNKNOWN` after 22 to 30 s |
+| a stop's send was lost and never arrived, lookups dead | 20 s; 30 s when they answer 404 | `ORDER_OUTCOME_UNKNOWN`, `PROTECT_MISSING` |
+| a sell's send was lost and never arrived | about 120 s, up to 129 s after a crash (the window above) | `ORDER_OUTCOME_UNKNOWN` |
+| an entry filled in part, its lookups dead, 404 or 429 | up to 8 s (the order list shows the rest ended) | none |
+| the same, and the order list unread, or without its end | while it lasts: the rest may still fill, so no stop is rested on a guess; past 15 s a sell is offered for seconds at a time | `NO_STOP_ORDER_UNKNOWN` after 12 to 26 s, `PROTECT_FAILED_CLOSING` |
+| no call left in any window when a stop's cancel lands late | up to 12 s | `BROKER_VIEW_STALE` |
+| the order lookups and the open orders both unread | while it lasts | `BROKER_VIEW_STALE` |
+| the only sell reads `done_for_day` or `calculated` | while it lasts | `NO_STOP_ORDER_UNKNOWN` after 20 to 30 s |
+| a stop ended, and its lookups and the order history both unread | 32 s, if the views agree | `NO_STOP_ORDER_UNKNOWN` |
+| the broker refuses every stop, then every sell | while it lasts | `PROTECT_FAILED_CLOSING`, `LATCH_UNPROTECTED` |

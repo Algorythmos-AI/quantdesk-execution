@@ -272,6 +272,9 @@ class FakeBroker:
             if (statuses.can_fill(r.status) or r.status in statuses.DORMANT) and not r.hidden
         ]
 
+    def closing_reads(self) -> tuple[list[BrokerOrder], list[Position]]:
+        return self.open_orders(), self.positions()
+
     def orders_since(self, after: dt.datetime, *, priority: bool = False) -> list[BrokerOrder]:
         self._reads()
         return [

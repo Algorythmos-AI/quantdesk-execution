@@ -119,7 +119,9 @@ def _retry_after(r: httpx.Response) -> float:
 
 
 ONE_ORDER: Final = "/v2/orders/"  # one order by its broker id
+BY_OUR_ID: Final = "/v2/orders:by_client_order_id"  # one order by our own id
 PROTECTIVE_RETRY_S: Final = 2.0
+PRESSED_RETRY_S: Final = 8.0  # the same with no routine call left: one stuck order never uses up the calls of a close
 ORDER_PAUSE_KEPT_S: Final = 600.0  # an order's own pause is forgotten this long after its last failure
 
 
@@ -241,7 +243,7 @@ class AlpacaBroker:
         self._next_try: dict[str, float] = {}
         self._down_since: dict[str, float] = {}
         self._one_run = False
-        self._order_failed: dict[str, float] = {}  # /v2/orders/<id> -> when its last lookup failed
+        self._order_failed: dict[str, float] = {}  # an order's lookup -> when its last lookup failed
         self._c = httpx.Client(
             base_url=self.base,
             timeout=TIMEOUT,
@@ -260,18 +262,22 @@ class AlpacaBroker:
         self._c.close()
 
     # ---- plumbing ------------------------------------------------------------------------------------------------
-    def _endpoint(self, path: str) -> str:
+    def _endpoint(self, path: str, params: Mapping[str, Any] | None = None) -> str:
         if path.startswith(ONE_ORDER):
             return path  # each order its own (C3-P1): one that cannot be read holds back neither the lists nor another
+        if path == BY_OUR_ID:  # and by our own id the same (LO-3)
+            return f"{path}?{(params or {}).get('client_order_id', '')}"
         parts = path.split("/")
         return "/".join(parts[:3]) if len(parts) > 2 else path
 
     def _paused_until(self, ep: str, pool: Pool) -> float:
         """A stop's or a sell's own lookup never waits longer than PROTECTIVE_RETRY_S after it failed (C3-P2): it is
-        what confirms a cancel, and until then its lots have neither a stop nor a sell."""
+        what confirms a cancel, and until then its lots have neither a stop nor a sell. With no routine call left and
+        no cancel of its own to confirm, PRESSED_RETRY_S (LO-4)."""
         until = self._next_try.get(ep, 0.0)
-        if pool == "priority" and ep.startswith(ONE_ORDER):
-            return min(until, self._order_failed.get(ep, 0.0) + PROTECTIVE_RETRY_S)
+        if pool == "priority" and ep.startswith((ONE_ORDER, BY_OUR_ID)):
+            wait = PRESSED_RETRY_S if self.budget.pressed() else PROTECTIVE_RETRY_S
+            return min(until, self._order_failed.get(ep, 0.0) + wait)
         return until
 
     @contextmanager
@@ -302,7 +308,7 @@ class AlpacaBroker:
         """One attempt. A transport error or a 5xx starts a per-endpoint exponential back-off (2 s doubling to 60 s,
         stack-run D5): until it ends, reads of that endpoint fail at once without opening a connection. Every attempt,
         failed or not, is counted by the budget."""
-        ep = self._endpoint(path)
+        ep = self._endpoint(path, params)
         now = self._mono()
         if self._one_run:
             pool = "priority"  # no cool-down holds it
@@ -341,7 +347,7 @@ class AlpacaBroker:
         step = min(self._backoff.get(ep, 1.0) * 2, BACKOFF_MAX_S)
         self._backoff[ep] = step
         self._next_try[ep] = now + step
-        if not ep.startswith(ONE_ORDER):
+        if not ep.startswith((ONE_ORDER, BY_OUR_ID)):
             self._down_since.setdefault(ep, now)  # an outage is a list or the account unread, not one order (C3-P3)
             return
         self._order_failed[ep] = now
@@ -420,8 +426,8 @@ class AlpacaBroker:
             raise TransportError("BAD_CLOCK")
         return BrokerClock(timestamp=ts, is_open=bool(c.get("is_open")), next_open=no, next_close=nc)
 
-    def positions(self) -> list[Position]:
-        raw = self._read("/v2/positions")
+    def positions(self, pool: Pool = "routine") -> list[Position]:
+        raw = self._read("/v2/positions", pool=pool)
         if not isinstance(raw, list):
             raise TransportError("BAD_POSITIONS")
         rows = PositionRows(parse_position(p) for p in raw if isinstance(p, Mapping))
@@ -448,13 +454,16 @@ class AlpacaBroker:
     def open_orders(self) -> list[BrokerOrder]:
         return self._paged_orders({"status": "open"})
 
+    def closing_reads(self) -> tuple[list[BrokerOrder], list[Position]]:
+        return self._paged_orders({"status": "open"}, "priority"), self.positions("priority")
+
     def orders_since(self, after: dt.datetime, *, priority: bool = False) -> list[BrokerOrder]:
         q = {"status": "all", "after": after.astimezone(dt.UTC).isoformat()}
         return self._paged_orders(q, "priority" if priority else "routine")
 
     def get_by_client_id(self, client_order_id: str, *, priority: bool = False) -> BrokerOrder | None:
         o = self._read(
-            "/v2/orders:by_client_order_id",
+            BY_OUR_ID,
             {"client_order_id": client_order_id},
             none_on_404=True,
             pool="priority" if priority else "lookup",

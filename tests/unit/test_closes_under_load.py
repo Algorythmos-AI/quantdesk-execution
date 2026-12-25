@@ -1,0 +1,154 @@
+"""With the routine calls of the minute used up, an exit and a kill still go out, stops still rest, and no stop is
+cancelled without the call that reads its cancel back (LO-4). Through the real adapter's reads and call budget."""
+
+from __future__ import annotations
+
+import datetime as dt
+from pathlib import Path
+
+import pytest
+from quantdesk_core.kill import KillState
+
+from doubles.real_reads import RealReads
+from doubles.rig import OCC, Rig
+from unit.test_t1_t2_exit_and_restart import ENGINE, exit_intent, option_entry, polls
+from unit.test_two_stops import Watched, covered
+
+
+def _full(r: Rig, net: RealReads, level: int = 100) -> None:
+    """The routine window is full again whenever the gateway looks."""
+
+    def fill() -> None:
+        while net.budget.used() < level and net.budget.room(1, protective=False):
+            net.budget.take()
+
+    fill()
+    r.clock.on_sleep.append(fill)
+
+
+def _rig(tmp_path: Path) -> Rig:
+    r = Rig(tmp_path)
+    r.arm(per_trade_max_loss_usd=1000, per_day_max_loss_usd=5000, per_week_max_loss_usd=9000)
+    return r
+
+
+def _close(r: Rig, how: str, seconds: float) -> tuple[float, float]:
+    """Seconds until flat, and the longest stretch with a lot under neither a stop nor a sell. Looked at every step."""
+    r.fill_sells_when_sleeping(OCC)
+    start, worst = r.clock(), 0.0
+    seen = start
+
+    def look() -> None:
+        nonlocal seen, worst
+        if covered(r):
+            seen = r.clock()
+        worst = max(worst, (r.clock() - seen).total_seconds())
+
+    r.clock.on_sleep.append(look)
+    if how == "kill3":
+        r.kill(int(KillState.FLATTEN), ENGINE)
+    doc = exit_intent(r, qty=2)
+    while (r.clock() - start).total_seconds() < seconds and r.b.held_qty(OCC):
+        if how != "kill3":
+            r.submit(doc)
+        polls(r, 2, every=2.0)
+    return (r.clock() - start).total_seconds(), worst
+
+
+@pytest.mark.parametrize("how", ["exit", "kill3"])
+@pytest.mark.parametrize("stuck", [False, True])
+def test_lo4_an_exit_and_a_kill_go_out_with_every_routine_call_used(tmp_path: Path, how: str, stuck: bool) -> None:
+    r = _rig(tmp_path)
+    t = option_entry(r, 2)
+    net, w = RealReads(r), Watched(r, lax=False)
+    if stuck:
+        other = r.oms.trades[_another(r)]
+        bad = other.stop_broker_id
+        net.dead = lambda kind, key: kind == "id" and key == bad
+        r.b._cancel_now(r.b.orders[bad])
+    _full(r, net)
+    polls(r, 70, every=2.0)  # the last whole view is too old to act on
+    assert "BROKER_VIEW_STALE" in r.pages  # what is read for the closes is no whole view
+    took, bare = _close(r, how, 90)
+    assert r.b.held_qty(OCC) == 0 and took <= 40 and bare <= 5 and w.tries == []
+    polls(r, 70, every=2.0)
+    assert t.held == 0
+
+
+def _another(r: Rig) -> str:
+    """A second trade, of a stock, whose stop will end unread."""
+    doc, _ = r.entered(qty=1)
+    return str(doc["intent_id"])
+
+
+def test_lo4_a_purchase_that_fills_with_every_routine_call_used_has_its_stop(tmp_path: Path) -> None:
+    r = _rig(tmp_path)
+    r.quotes.set(OCC, "1.98", "2.00")
+    doc = r.intent(engine=ENGINE, option=True, qty=1, limit=2.0, stop=1.5, max_loss=300)
+    r.submit(doc)
+    net = RealReads(r)
+    _full(r, net)
+    polls(r, 70, every=2.0)
+    r.b.fill(r.trade(doc).entry_cid, "2.00")
+    took = polls(r, 90, until=lambda: bool(r.b.resting_stops(OCC)), every=2.0)
+    assert took <= 40
+
+
+def test_lo4_what_is_read_for_the_closes_takes_no_entry_and_leaves_the_calls_of_a_close(tmp_path: Path) -> None:
+    r = _rig(tmp_path)
+    option_entry(r, 2)
+    net = RealReads(r)
+    _full(r, net)
+    r.clock.sleep(61)
+    polls(r, 120, every=2.0)
+    assert net.budget.room(16, protective=True)  # four calls a minute, whatever the number of polls
+    assert not r.gw.view_fresh() and not r.gw._snapshot_usable()
+    assert r.submit(r.intent(qty=1)).status == "refused"
+
+
+@pytest.mark.parametrize("how", ["exit", "kill3"])
+@pytest.mark.parametrize("free", range(14))
+def test_lo4_a_stop_is_cancelled_only_with_the_call_that_reads_its_cancel_back(
+    tmp_path: Path, how: str, free: int
+) -> None:
+    """Whatever is left of the protective window: the close goes out at once, or the stop rests until it can."""
+    r = _rig(tmp_path)
+    option_entry(r, 2)
+    net, w = RealReads(r), Watched(r, lax=False)
+    r.clock.sleep(61)
+    r.gw.poll()
+    _full(r, net)
+    while net.budget.used("protect") < 20 - free:
+        net.budget.take("protect")
+    _, bare = _close(r, how, 150)
+    assert r.b.held_qty(OCC) == 0 and bare <= 5 and w.tries == []
+
+
+@pytest.mark.parametrize("how", ["exit", "kill3"])
+@pytest.mark.parametrize("lands", [1.0, 3.0, 7.0, 15.0])
+def test_lo4_a_cancel_that_lands_late_with_every_call_used_is_followed_with_the_calls_the_trade_holds(
+    tmp_path: Path, how: str, lands: float
+) -> None:
+    """Every window is full again at every step: only the calls the trade holds are left to it."""
+    r = _rig(tmp_path)
+    option_entry(r, 2)
+    net, w = RealReads(r), Watched(r, lax=False)
+    r.clock.sleep(61)
+    r.gw.poll()
+    r.b.slow_cancel, asked = True, list[dt.datetime]()
+
+    def step() -> None:
+        if r.b.pending_cancel and not asked:
+            asked.append(r.clock())
+        if asked and (r.clock() - asked[0]).total_seconds() >= lands:
+            r.b.slow_cancel = False
+            r.b.settle()
+        with net.budget.spending("another trade"):  # never the calls this one holds
+            while net.budget.room(1, protective=False):
+                net.budget.take()
+            while asked and net.budget.room(1):
+                net.budget.take("protect")
+
+    r.clock.on_sleep.append(step)
+    _, bare = _close(r, how, 150)
+    assert bare <= 12 and w.tries == []

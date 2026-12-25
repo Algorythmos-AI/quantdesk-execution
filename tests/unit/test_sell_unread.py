@@ -127,6 +127,27 @@ def _list_dark(r: Rig, *, read_at_the_start: bool, sell_in_it: bool = True) -> C
     return over
 
 
+def test_v3_6_a_sell_of_this_process_the_list_calls_working_is_paged_once_the_open_orders_miss_it(
+    tmp_path: Path,
+) -> None:
+    """No crash, and a status that says it can still fill: no other rule pages for these lots."""
+    r, _ = opened(tmp_path)
+
+    def slow(req: Any) -> None:
+        if is_sell(req):  # from its sell on: the stop's cancel before it lands at once
+            r.b.slow_cancel = True
+
+    r.b.on_place.append(slow)
+    r.submit(exit_intent(r))
+    (sell,) = sells_sent(r)
+    r.pages.clear()
+    r.b.fail_gets = 10**6
+    shown = r.b.open_orders
+    r.b.open_orders = lambda: [x for x in shown() if x.id != sell.id]  # type: ignore[method-assign]
+    assert _never_over(r, 200, until=lambda: "NO_STOP_ORDER_UNKNOWN_T1" in r.pages) <= 40
+    assert r.b.resting_stops(OCC) == [] and len(sells_sent(r)) == 1
+
+
 def test_v3_6_with_the_list_unread_too_the_lots_are_paged_and_the_stop_is_back_when_it_reads(tmp_path: Path) -> None:
     r, t = _taken(tmp_path)
     r.b.fail_gets = 10**6

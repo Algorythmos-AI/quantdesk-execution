@@ -496,6 +496,7 @@ class Gateway:
         self._clock_at: float | None = None  # the last try at the broker clock, on this host's monotonic clock
         self._clock_failed = False
         self._clock_good_at: float | None = None  # the last good read of the broker clock (monotonic)
+        self._closing_at: float | None = None  # `_closing_view`: its last orders and positions (monotonic)
         self._view_at: float | None = None  # the last good view of the account (monotonic); `last_view` is its date
         # P-CAL 13: the first reading stamped today that found the market shut since the last one that found it
         # open: (day, its stamp, this host's time when it was read, confirmed by a later reading). An open reading
@@ -1472,7 +1473,9 @@ class Gateway:
             open_orders = self._timed("open_orders", self.b.open_orders)
             self.trade_watch.orders(open_orders)  # QP: known though the next read fails. A page only; it never raises
             positions = {p.symbol: p for p in self._timed("positions", self.b.positions)}
-        except BrokerError:  # unreachable, or refused (a 401/403 key): no view, and the poll goes on (QD-DEC-0005)
+        except BrokerError as e:  # unreachable, or refused (a 401/403 key): no view, the poll goes on (QD-DEC-0005)
+            if e.args[:1] == ("RATE_BUDGET",):
+                self._closing_view()
             return None
         positions_at = self.now()  # T3x: the positions read has just come back; the clock read below may take long
         clock = None
@@ -1503,6 +1506,28 @@ class Gateway:
         self.last_view, self._view_at = self.now(), self.monotonic()
         self.last_account = account
         return account
+
+    def _closing_view(self) -> None:
+        """LO-4: no routine call is left for a view, and the last one is too old to act on. With a trade open its
+        stop, an exit or a kill must not wait for the minute to pass: the open orders and the positions, and nothing
+        else, are read as priority calls. At most once in SNAPSHOT_MAX_AGE_S, so four of the protective calls a minute.
+        It is no view: the account is not read, no entry is taken on it, reconcile and the latches do not run on it,
+        and `view_fresh`, the fitness and BROKER_VIEW_STALE say what they say without it."""
+        if self._may_close() or not self.oms.active():
+            return
+        try:
+            open_orders, held = self._timed("closing_reads", self.b.closing_reads)
+        except BrokerError:
+            return
+        self.open_orders, self.positions = open_orders, {p.symbol: p for p in held}
+        self._positions_at = self.now()
+        self.trade_watch.orders(open_orders)  # QP: as in `_view`
+        self.oms.s.snapshot(open_orders)
+        self._closing_at = self.monotonic()
+
+    def _may_close(self) -> bool:
+        """Whether the orders and positions held are recent enough for the stops, the exits and the kills."""
+        return self._snapshot_usable() or self._within(self._closing_at, SNAPSHOT_MAX_AGE_S)
 
     def _timed[T](self, read: str, call: Callable[[], T]) -> T:
         """B1: one of the view's three broker reads, made exactly as before, with the time it took noted for
@@ -1687,14 +1712,18 @@ class Gateway:
                     self.oms.settle_lost(t, account is not None, self.positions, self.open_orders)
                 except Exception as e:  # noqa: BLE001 — one trade's failure (a full disk) never stops the poll
                     self._page_once(getattr(e, "code", "TRADE_SYNC_FAILED"))
+                if account is None:
+                    self.oms.follow_cancel(t)
             self._watch_conditions()
             self.own_flatten.begin()  # with a stale view too: a close that is due and cannot be sent counts
-            self.trade_watch.may_sell(lease_ok and (account is not None or self._snapshot_usable()))  # QP: CANNOT_CLOSE
+            self.trade_watch.may_sell(lease_ok and (account is not None or self._may_close()))  # QP: CANNOT_CLOSE
             # the protective paths run on this poll's view, or on the last one when it is under 30 s old (a 429 or a
             # timeout never skips a stop, a kill or the session-end flatten, E3); reconcile and latches need a fresh one
-            if self._snapshot_usable() or account is not None:
+            if account is None and not self._snapshot_usable():
+                self._condition("BROKER_VIEW_STALE")
+            if self._may_close() or account is not None:
                 self.standing.ahead()  # a stop being cancelled, or left for want of time, before the poll's time goes
-            if account is not None or self._snapshot_usable():
+            if account is not None or self._may_close():
                 for t in list(self.oms.active()):
                     try:
                         self.oms.sync(t, self.positions, self.open_orders)
@@ -1705,8 +1734,11 @@ class Gateway:
                 self._execution_stops(fresh=account is not None)
                 self._session_rules()
                 self._expiry_rules()
-            else:
-                self._condition("BROKER_VIEW_STALE")
+            try:
+                self.oms.watch_gaps(self.open_orders)
+                self.oms.end_left(account is not None, self.positions, self.open_orders)
+            except Exception as e:  # noqa: BLE001 — what a closed trade left never stops the poll
+                self._page_once(getattr(e, "code", "TRADE_SYNC_FAILED"))
             self.oms.stop_rate_limited &= {t.trade_id for t in self.oms.active()}
             if self.oms.stop_rate_limited:
                 # one page while the last send of any open trade's stop was refused for the rate limit, whatever
@@ -1724,7 +1756,7 @@ class Gateway:
                 # still not renewed, with no arming and nothing open: it did not clear, it stopped mattering
                 self._end_episode("LEASE_LOST", lapsed=True)
             self._dne_rules()  # F3: its own read, so a stale view never skips the do-not-exercise sweep
-            if account is not None or self._snapshot_usable():
+            if account is not None or self._may_close():
                 # after every rule above that closes a position by itself, and before `_latches` disarms on what trips
                 self.standing.poll(fresh=account is not None)
             else:
@@ -2827,7 +2859,7 @@ class Gateway:
                 t.exit_intents.remove(intent["intent_id"])
                 return Result("refused", ["EXIT_FAILED"])
         self._notes_before = len(t.notes)  # what this run notes on the trade is why it was held (`_hold`)
-        if self._view() is None and not self._snapshot_usable():
+        if self._view() is None and not self._may_close():
             return Result("refused", ["BROKER_UNREADABLE"])
         self._find_lost()  # an intent can come before the first poll
         try:
@@ -3132,7 +3164,8 @@ class Gateway:
         read gave it, with the time that read came back. It is not the snapshot's `mark_price` (`_mark`: the middle
         of a market-data quote, missing exactly when quotes are) and takes nothing from it.
 
-        `_view` alone writes `positions` and `_positions_at`, together and only for a view that came back whole, so
+        `_view` writes `positions` and `_positions_at`, together and only for a view that came back whole (and so does
+        `_closing_view`, for its two reads), so
         the price is never stamped with the time of a later, failed read or of this answer. The time is taken when
         the positions read returns, not at the end of the view (`last_view`): the broker clock is read in between
         and may take as long as a read is allowed. Both are null when that read did not show the position, when the

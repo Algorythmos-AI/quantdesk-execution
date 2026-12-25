@@ -223,7 +223,15 @@ def test_a2_a_stop_whose_lookups_answer_429_is_looked_up_no_faster_than_the_cap(
                 raise TransportError("HTTP 429")
         return real(cid, **kw)
 
+    history = r.b.orders_since
+
+    def orders_since(*a: Any, **kw: Any) -> Any:  # the same 429: with the history read the stop is settled by it (LO-3)
+        if throttled["on"]:
+            raise TransportError("HTTP 429")
+        return history(*a, **kw)
+
     r.b.get_by_client_id = lookup  # type: ignore[method-assign,assignment]
+    r.b.orders_since = orders_since  # type: ignore[method-assign]
     t = _option_with_lost_stop(r)
     _polls(r, 120)
     assert 2 <= len(looked) <= 10, len(looked)  # two minutes: no more than the cap's five a minute
