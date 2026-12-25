@@ -2514,4 +2514,6 @@ the fourth `FLATTEN_NOT_FLAT` (a close of the gateway's own that has not worked 
 - `test_joined_a_trade_under_two_stops_is_kept_under_them_in_an_outage_and_not_paged_as_bare`
 - `test_joined_the_time_an_exit_needs_in_an_outage_counts_every_stop_it_cancels`
 - `test_joined_a_trade_s_own_stop_does_not_end_the_hold_for_an_order_nobody_knows`
-- `test_joined_a_second_exit_under_a_new_id_sells_each_lot_once`
+- `test_joined_a_second_exit_under_a_new_id_sells_no_lot_twice`
+- `test_joined_a_first_sell_nobody_can_find_rings_after_a_minute`
+- `test_joined_a_closer_s_sell_nobody_can_find_rings_after_a_minute`

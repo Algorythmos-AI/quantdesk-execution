@@ -222,7 +222,8 @@ class Lots:
 class Uncovered:
     """The longest stretch and the sum, in seconds, in which fewer lots of one symbol were under a working stop or sell
     than held. Exact: looked at after every call and fill at the broker, and counted over every step of the clock.
-    `Lots.bare` counts only the steps that are bare at both their ends, so it can be short by up to two polls."""
+    `Lots.bare` counts only the steps that are bare at both their ends, so it can be short by up to two polls.
+    `told(code)`: how many seconds after the first such moment a page of that code was first there; None: never."""
 
     CALLS = ("place", "cancel", "fill", "get", "get_by_client_id", "open_orders", "positions", "position", "account")
 
@@ -230,6 +231,8 @@ class Uncovered:
         self.r, self.symbol, self.last = r, symbol, r.clock()
         self._run = self.longest = self.total = 0.0
         self._bare = self._is()
+        self._since: dt.datetime | None = None
+        self._paged: dict[str, dt.datetime] = {}
         for name in self.CALLS:
             self._watch(name)
         r.clock.on_sleep.insert(0, self._count)
@@ -251,6 +254,8 @@ class Uncovered:
                 self._bare = self._is()
                 if not self._bare:
                     self._run = 0.0
+                elif self._since is None:
+                    self._since = self.last
 
         setattr(self.r.b, name, call)
 
@@ -261,3 +266,9 @@ class Uncovered:
             self._run, self.total = self._run + step, self.total + step
             self.longest = max(self.longest, self._run)
         self.last = now
+        for page in self.r.pages:
+            self._paged.setdefault(page, now)
+
+    def told(self, code: str) -> float | None:
+        at = [x for page, x in self._paged.items() if page.startswith(code)]
+        return (min(at) - self._since).total_seconds() if at and self._since is not None else None

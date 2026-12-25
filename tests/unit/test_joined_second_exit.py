@@ -1,6 +1,6 @@
 """Joined (f): the bot restarts, has forgotten the exit it had posted, and posts a second one under a new id for the same
-lots. Whatever became of the first, each lot is sold once, never more is on sale than held, and a stop rests whenever no
-sell works. The order service runs on; its own disk may be full as well."""
+lots. Whatever became of the first, no lot is sold twice, never more is on sale than held, and a stop rests whenever no
+sell works or may still work. The order service runs on; its own disk may be full as well."""
 
 from __future__ import annotations
 
@@ -18,10 +18,12 @@ from quantdesk_execution.oms.manager import OmsConfig
 from quantdesk_execution.oms.trades import Trade
 from unit.test_database_lost import Store
 from unit.test_exits_under_faults import Disk, always
+from unit.test_joined_night import NEEDS_THE_WATCH, RINGS_BY_S
 
 ENGINE = "options_clone"
 DARK_S = 20  # how long what held or hid the first exit lasts after the second one is posted
 POLL_S = 5
+UNKNOWN_FOR_S = 120  # counted from the first lookup that answers; until then the sell may still rest, so no stop does
 
 
 def _no_space(*_a: Any, **_k: Any) -> None:
@@ -148,23 +150,25 @@ STATES = (
 @pytest.mark.parametrize(
     ("lots", "first", "second", "goal"),
     [
-        (1, ("exit", 1), ("flatten", 1), 1),
-        (1, ("flatten", 1), ("flatten", 1), 1),
-        (1, ("exit", 1), ("exit", 1), 1),
-        (2, ("exit", 1), ("flatten", 2), 2),
-        (2, ("exit", 1), ("exit", 1), 1),
+        (1, ("exit", 1), ("flatten", 1), {1}),
+        (1, ("flatten", 1), ("flatten", 1), {1}),
+        (1, ("exit", 1), ("exit", 1), {1}),
+        (2, ("exit", 1), ("flatten", 2), {2}),
+        # one or both: the order service cannot tell a forgotten exit from a second part, and refuses neither. A bot that
+        # sells only part of its lots has to know what it asked for (a named limit; the options bot sells all of them)
+        (2, ("exit", 1), ("exit", 1), {1, 2}),
     ],
     ids=["exit-flatten", "flatten-flatten", "exit-exit", "one_of_two-flatten", "one_of_two-one_of_two"],
 )
 @pytest.mark.parametrize("state", STATES)
-def test_joined_a_second_exit_under_a_new_id_sells_each_lot_once(
+def test_joined_a_second_exit_under_a_new_id_sells_no_lot_twice(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     state: str,
     lots: int,
     first: tuple[str, int],
     second: tuple[str, int],
-    goal: int,
+    goal: set[int],
     buys: str,
     full: bool,
 ) -> None:
@@ -173,6 +177,7 @@ def test_joined_a_second_exit_under_a_new_id_sells_each_lot_once(
         Disk(monkeypatch, r).full = always
         monkeypatch.setattr(ledger, "append", _no_space)
     seen, exact = Lots(r), Uncovered(r, OCC)
+    began = r.clock()
     begun = First(r, t, state, _doc(r, *first))
     doc = _doc(r, *second)
     answers = [r.submit(doc)]
@@ -207,6 +212,34 @@ def test_joined_a_second_exit_under_a_new_id_sells_each_lot_once(
         sum(x.qty - x.filled for x in r.b.resting_stops(OCC)),
         [(a.status, a.codes) for a in (answers[0], answers[-1])],
     )
-    assert not seen.oversold and t.held == r.b.held_qty(OCC)
-    assert sold == goal if buys == "bought" else sold <= goal
-    assert exact.longest <= POLL_S  # a stop rests whenever no sell works
+    assert not seen.oversold and t.held == r.b.held_qty(OCC) == lots - sum(x.filled for x in sells(r, OCC))
+    assert sold in goal if buys == "bought" else sold <= max(goal)
+    if state != "in_doubt_never_arrived":
+        assert exact.longest <= POLL_S  # a stop rests whenever no sell works
+        return
+    assert exact.longest <= DARK_S + UNKNOWN_FOR_S + 3 * POLL_S  # and no sell, no stop beside one that may still rest
+    assert all((x.submitted_at - began).total_seconds() >= UNKNOWN_FOR_S for x in sells(r, OCC) if x.submitted_at)
+
+
+@NEEDS_THE_WATCH
+@pytest.mark.parametrize("full", [False, True], ids=["disk_ok", "disk_full"])
+@pytest.mark.parametrize("second", ["exit", "flatten"])
+@pytest.mark.parametrize("lots", [1, 2])
+def test_joined_a_first_sell_nobody_can_find_rings_after_a_minute(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, lots: int, second: str, full: bool
+) -> None:
+    r, t = _trade(tmp_path, lots)
+    if full:
+        Disk(monkeypatch, r).full = always
+        monkeypatch.setattr(ledger, "append", _no_space)
+    exact = Uncovered(r, OCC)
+    begun = First(r, t, "in_doubt_never_arrived", _doc(r, "exit", 1))
+    doc = _doc(r, second, lots)
+    r.submit(doc)
+    run(r, DARK_S, every=POLL_S)
+    begun.over()
+    run(r, 100, every=POLL_S)
+    told = exact.told("NO_KNOWN_STOP")
+    if exact.longest <= RINGS_BY_S:
+        pytest.fail("the scene has to leave the lot bare for longer than a minute")  # not what the mark is for
+    assert told is not None and told <= RINGS_BY_S

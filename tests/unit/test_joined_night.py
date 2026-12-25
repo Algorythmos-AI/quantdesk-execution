@@ -16,7 +16,7 @@ from quantdesk_core.safety import DisarmReason
 
 from doubles.night import Lots, NightRig, Uncovered, option_trade, run, sells
 from doubles.rig import OCC
-from quantdesk_execution import gateway, jobs
+from quantdesk_execution import gateway, jobs, quiet
 from quantdesk_execution.auto_arm import first_night, marker, night
 from quantdesk_execution.broker.base import BrokerRejected, TransportError
 from quantdesk_execution.reconcile import eod
@@ -53,6 +53,14 @@ def test_joined_a_latch_tripped_while_nothing_is_armed_leaves_the_suspended_mark
 # ---- (b) and (c): a closer whose sell or whose cancel is not answered ------------------------------------------------------
 UNKNOWN_FOR_S = 120  # an order the broker does not show is looked for this long, and no stop is sent
 DARK_S = 60
+STOP_BACK_S = 30  # after a cancel no read by id can confirm
+POLL_S = 5
+RINGS_BY_S = 65  # a lot with no known stop for a minute, and the poll that sees it
+NEEDS_THE_WATCH = pytest.mark.xfail(
+    strict=True,
+    raises=AssertionError,
+    reason="red until the quiet part's NO_KNOWN_STOP (risk/trade_watch.py) is merged",
+)
 
 
 def _kill_3(r: NightRig) -> None:
@@ -87,25 +95,33 @@ def _codes(r: NightRig) -> list[str]:
     return list(dict.fromkeys(r.pages))
 
 
-@pytest.mark.parametrize("fault", ["429", "never_arrived", "lost_response"])
-@pytest.mark.parametrize("closer", CLOSERS)
-def test_joined_a_closer_s_sell_that_is_not_answered(tmp_path: Path, closer: str, fault: str) -> None:
-    """The stop is cancelled for the sell, and the one sell is refused by the rate limit (which says nothing of whether
-    it was placed), or is lost. The lot has no stop until the sell is known not to be there: never longer than that,
-    never two sells, and the owner is told."""
-    r = _held(tmp_path)
-    lots, exact = Lots(r), Uncovered(r, OCC)
-    hit: list[dt.datetime] = []
+def _one_sell_not_answered(r: NightRig, fault: str) -> list[dt.datetime]:
+    """The first sell from here on meets `fault`. The times at which a sell was sent, that one first."""
+    sent: list[dt.datetime] = []
 
     def once(req: Any) -> None:
-        if req.side == "sell" and req.type == "limit" and not hit:
-            hit.append(r.clock())
+        if req.side == "sell" and req.type == "limit":
+            sent.append(r.clock())
+            if len(sent) > 1:
+                return
             if fault == "429":
                 r.b.rate_limit_places = 1
             else:
                 r.b.fail_next_place = fault
 
     r.b.on_place.append(once)
+    return sent
+
+
+@pytest.mark.parametrize("fault", ["429", "never_arrived", "lost_response"])
+@pytest.mark.parametrize("closer", CLOSERS)
+def test_joined_a_closer_s_sell_that_is_not_answered(tmp_path: Path, closer: str, fault: str) -> None:
+    """The stop is cancelled for the sell, and the one sell is refused by the rate limit (which says nothing of whether
+    it was placed), or is lost. The lot has no stop until the sell is known not to be there: a stop beside a sell that
+    may still rest could sell twice. So never longer than that, no second sell before it, and the owner is told."""
+    r = _held(tmp_path)
+    lots, exact = Lots(r), Uncovered(r, OCC)
+    sent = _one_sell_not_answered(r, fault)
     CLOSERS[closer](r)
     run(r, 1500, beat=_beats(closer))
     (t,) = r.oms.trades.values()
@@ -124,16 +140,33 @@ def test_joined_a_closer_s_sell_that_is_not_answered(tmp_path: Path, closer: str
         len(sells(r, OCC)),
         _codes(r),
     )
-    assert hit and not lots.oversold and exact.longest <= UNKNOWN_FOR_S + 5
+    assert sent and not lots.oversold and exact.longest <= UNKNOWN_FOR_S + POLL_S
     if fault != "lost_response":  # a sell nobody can find: said while it lasts
         assert "ORDER_OUTCOME_UNKNOWN" in r.pages
+        assert len(sent) > 1 and (sent[1] - sent[0]).total_seconds() >= UNKNOWN_FOR_S
+
+
+@NEEDS_THE_WATCH
+@pytest.mark.parametrize("fault", ["429", "never_arrived"])
+@pytest.mark.parametrize("closer", CLOSERS)
+def test_joined_a_closer_s_sell_nobody_can_find_rings_after_a_minute(tmp_path: Path, closer: str, fault: str) -> None:
+    r = _held(tmp_path)
+    exact = Uncovered(r, OCC)
+    _one_sell_not_answered(r, fault)
+    CLOSERS[closer](r)
+    run(r, 200, beat=_beats(closer))
+    told = exact.told("NO_KNOWN_STOP")
+    if exact.longest <= RINGS_BY_S:
+        pytest.fail("the scene has to leave the lot bare for longer than a minute")  # not what the mark is for
+    assert told is not None and told <= RINGS_BY_S
 
 
 @pytest.mark.parametrize("reads", ["by_id", "both"])
 @pytest.mark.parametrize("closer", CLOSERS)
 def test_joined_reads_by_id_that_fail_after_a_closer_s_cancel(tmp_path: Path, closer: str, reads: str) -> None:
-    """The stop's cancel lands, and for a minute no read by id can say so: nothing is sold on a guess, no stop is known
-    to rest, and that is paged."""
+    """The stop's cancel lands, and for a minute no read by id can say so. Its end is taken from the open orders and the
+    free lots: a stop rests again soon, nothing is sold twice, and nothing rings for a stop that was not missing for a
+    minute."""
     r = _held(tmp_path)
     lots, exact = Lots(r), Uncovered(r, OCC)
     (stop,) = r.b.resting_stops(OCC)
@@ -161,6 +194,13 @@ def test_joined_reads_by_id_that_fail_after_a_closer_s_cancel(tmp_path: Path, cl
     r.b.cancel = cancel  # type: ignore[method-assign]
     r.b.get = get  # type: ignore[method-assign]
     r.b.get_by_client_id = by_cid  # type: ignore[method-assign]
+    back: list[dt.datetime] = []
+
+    def rests() -> None:
+        if until and not back and r.b.resting_stops(OCC):
+            back.append(r.clock())
+
+    r.clock.on_sleep.append(rests)
     CLOSERS[closer](r)
     run(r, 1500, beat=_beats(closer))
     (t,) = r.oms.trades.values()
@@ -179,8 +219,11 @@ def test_joined_reads_by_id_that_fail_after_a_closer_s_cancel(tmp_path: Path, cl
         len(sells(r, OCC)),
         _codes(r),
     )
-    assert until and not lots.oversold and exact.longest <= DARK_S + 5
-    assert any(p.startswith("NO_STOP_ORDER_UNKNOWN") for p in r.pages), _codes(r)
+    assert until and back and not lots.oversold
+    cancelled = until[0] - dt.timedelta(seconds=DARK_S)
+    assert (back[0] - cancelled).total_seconds() <= STOP_BACK_S and exact.longest <= STOP_BACK_S
+    missing = [p for p in r.pages if p.startswith(("NO_KNOWN_STOP", *quiet.UNPROTECTED))]
+    assert missing == []  # what rings here is only that the close is not done (FLATTEN_NOT_FLAT, LATCH_HELD_PAST_CLOSE)
 
 
 # ---- (d) nothing can be written ------------------------------------------------------------------------------------------
