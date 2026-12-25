@@ -12,6 +12,7 @@ The T1 tests look at what reaches the broker, not at how the gateway words its a
 
 from __future__ import annotations
 
+import copy
 import dataclasses
 import datetime as dt
 from collections.abc import Callable
@@ -24,7 +25,7 @@ from quantdesk_core import ledger
 from quantdesk_core.clock import ET, to_utc_iso
 
 from doubles.rig import OCC, Rig
-from quantdesk_execution.broker.base import BrokerError, TransportError
+from quantdesk_execution.broker.base import BrokerError, BrokerRejected, TransportError
 from quantdesk_execution.oms.trades import Trade
 from quantdesk_execution.outbox.machine import S
 from quantdesk_execution.protect.orders import collared_sell_price
@@ -2061,3 +2062,79 @@ def test_guard_t1_executions_own_held_flatten_is_paged_at_every_poll(tmp_path: P
     r.kill(3)
     polls(r, 15)
     assert r.pages.count("FLATTEN_DEFERRED_T1") == 3
+
+
+# ---- the safety review of a lost order's settlement (V3) ----------------------------------------------------------
+def _lost_sell(
+    tmp_path: Path, ids_only: bool = True, qty: int = 1, sells: int = 1, after_s: float = 121
+) -> tuple[Rig, Trade]:
+    """A sell the broker never got, its process dead, the next one holding the lease. `ids_only`: only lookups by our
+    own order id get no answer; else no lookup of one order does."""
+    r, t = opened(tmp_path, qty)
+
+    def dies(req: OrderRequest) -> None:
+        if is_sell(req):
+            r.b.on_place.clear()
+            raise ProcessDied
+
+    r.b.on_place.append(dies)
+    with pytest.raises(ProcessDied):
+        r.submit(exit_intent(r, qty=sells))
+    r.clock.sleep(after_s)
+    if after_s < 121:
+        r.lease_store.rows.clear()  # the lease is not what is measured
+    next_process(r)
+    r.pages.clear()
+    if ids_only:
+
+        def lost(*_a: Any, **_kw: Any) -> Any:
+            raise TransportError("lookup timeout")
+
+        r.b.get_by_client_id = lost  # type: ignore[method-assign]
+    else:
+        r.b.fail_gets = 10**6
+    return r, r.oms.trades[t.trade_id]
+
+
+@pytest.mark.parametrize("error", [TransportError("history"), BrokerRejected(403, "read refused")])
+def test_v3_1_a_history_that_cannot_be_read_never_settles_a_lost_order(tmp_path: Path, error: BrokerError) -> None:
+    r, t = _lost_sell(tmp_path)
+    real = r.b.orders_since
+
+    def unread(_after: dt.datetime) -> Any:
+        raise error
+
+    r.b.orders_since = unread  # type: ignore[method-assign]
+    assert polls(r, 120, until=lambda: "NO_STOP_ORDER_UNKNOWN_T1" in r.pages) <= 60
+    polls(r, 120)
+    leg = r.outbox.legs[t.exit_cids[-1]]
+    assert leg.unresolved and r.b.working(OCC) == [] and r.pages.count("NO_STOP_ORDER_UNKNOWN_T1") == 1
+    r.b.orders_since = real  # type: ignore[method-assign]
+    assert polls(r, 60, until=lambda: len(r.b.resting_stops(OCC)) == 1) <= 20  # asked again
+
+
+def test_v3_1_one_failed_look_in_the_history_is_asked_again_and_not_paged(tmp_path: Path) -> None:
+    r, t = _lost_sell(tmp_path)
+    real, looks = r.b.orders_since, [0]
+
+    def once(after: dt.datetime) -> Any:
+        looks[0] += 1
+        if looks[0] == 1:
+            raise TransportError("history")
+        return real(after)
+
+    r.b.orders_since = once  # type: ignore[method-assign]
+    polls(r, 60, until=lambda: looks[0] == 1)
+    assert r.outbox.legs[t.exit_cids[-1]].unresolved and r.b.working(OCC) == []
+    assert polls(r, 60, until=lambda: len(r.b.resting_stops(OCC)) == 1) <= 20
+    assert not [x for x in r.pages if x.startswith("NO_STOP")]
+
+
+def test_v3_1_a_lookup_the_broker_refuses_is_a_lookup_without_an_answer(tmp_path: Path) -> None:
+    r, _ = _lost_sell(tmp_path)
+
+    def refused(*_a: Any, **_kw: Any) -> Any:
+        raise BrokerRejected(403, "read refused")
+
+    r.b.get_by_client_id = refused  # type: ignore[method-assign]
+    assert polls(r, 120, until=lambda: len(r.b.resting_stops(OCC)) == 1) <= 60

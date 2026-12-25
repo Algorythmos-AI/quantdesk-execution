@@ -187,6 +187,8 @@ class OMS:
         if self._views_agree[t.trade_id] >= 2:
             for leg in legs:
                 self.s.resolver.never_arrived(leg)
+            if any(self.s.resolver.unread(x) >= 2 for x in legs):  # it lasts: one failed look is asked again first
+                self._no_stop(t)
             if any(x.state is S.ABSENT for x in legs):  # not one the history has just shown
                 self.note(t, "LOST_ORDER_SETTLED")
 

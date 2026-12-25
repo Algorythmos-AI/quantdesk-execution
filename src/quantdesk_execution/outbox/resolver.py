@@ -25,7 +25,7 @@ from __future__ import annotations
 import datetime as dt
 from typing import Final
 
-from quantdesk_execution.broker.base import Broker, TransportError
+from quantdesk_execution.broker.base import Broker, BrokerRejected, TransportError
 from quantdesk_execution.outbox.machine import S
 from quantdesk_execution.outbox.store import Leg, Outbox
 
@@ -34,6 +34,7 @@ PROTECT_WINDOW: Final = dt.timedelta(seconds=20)  # passes at about 0, 2, 6, 14 
 MIN_LOOKUPS: Final = 3
 HISTORY_MARGIN: Final = dt.timedelta(seconds=60)
 LATE_WATCH: Final = dt.timedelta(hours=8)  # ABSENT legs are still searched for this long (a session)
+HISTORY_RETRY: Final = dt.timedelta(seconds=10)  # a history that could not be read is asked for again this often
 MAX_PER_MIN: Final = 5  # lookups of unresolved or ABSENT legs, across all of them (E3)
 
 
@@ -43,12 +44,13 @@ class Resolver:
         self._next: dict[str, dt.datetime] = {}
         self._failed: dict[str, int] = {}  # lookups in a row that got no answer (a 429, a timeout), per leg
         self._recent: list[dt.datetime] = []
+        self._unread: dict[str, tuple[int, dt.datetime]] = {}  # history looks that failed in a row, and the next one
 
     def resolve(self, leg: Leg) -> S:
         """One pass on one leg. Raises nothing for a transport failure: the leg stays as it is for the next pass."""
         try:
             o = self.b.get_by_client_id(leg.cid, priority=leg.kind != "entry")
-        except TransportError:
+        except (TransportError, BrokerRejected):  # a read the broker refuses says nothing about the order either
             self._failed[leg.cid] = self._failed.get(leg.cid, 0) + 1  # counted in the back-off (`_booked`)
             return leg.state
         self._failed.pop(leg.cid, None)
@@ -78,19 +80,34 @@ class Resolver:
         return leg.unresolved and not leg.broker_id and tried and self.ob.now() - leg.sent_at >= window
 
     def never_arrived(self, leg: Leg) -> None:
-        """The caller's own views show that the broker never had it: ABSENT, unless the order history has it."""
-        if self._search_history(leg):
+        """The caller's own views show that the broker never had it: ABSENT, unless the order history has it. A history
+        that could not be read is not one without the order: the leg stays as it is and the history is asked for again
+        (`unread`). No lookup by its id was answered, so nothing else speaks for it."""
+        tries, again = self._unread.get(leg.cid, (0, self.ob.now()))
+        if self.ob.now() < again:
+            return
+        found = self._search_history(leg)
+        if found is None:
+            self._unread[leg.cid] = (tries + 1, self.ob.now() + HISTORY_RETRY)
+            return
+        self._unread.pop(leg.cid, None)
+        if found:
             return
         if leg.state is S.SENT:
             self.ob.unknown(leg)
         self.ob.pending(leg)
         self.ob.absent(leg)
 
-    def _search_history(self, leg: Leg) -> bool:
+    def unread(self, leg: Leg) -> int:
+        """How many looks in the order history failed in a row since it was asked about this leg (`never_arrived`)."""
+        return self._unread.get(leg.cid, (0, None))[0]
+
+    def _search_history(self, leg: Leg) -> bool | None:
+        """True: it is there, and applied. False: it is not. None: the history could not be read."""
         try:
             found = self.b.orders_since(leg.sent_at - HISTORY_MARGIN)
-        except TransportError:
-            return False
+        except (TransportError, BrokerRejected):
+            return None
         for o in found:
             if o.client_order_id == leg.cid and leg.request.same_terms(o):
                 self.ob.evidence(leg.cid, o, "HISTORY")
