@@ -606,6 +606,26 @@ def test_eodflat_the_page_goes_out_when_the_block_cannot_be_written_and_says_so(
     assert r.gw.latches.closed_days() == {DAY: "0"}  # and the rest of the run is still done
 
 
+def test_eodflat_a_data_folder_that_cannot_be_read_is_not_taken_for_a_block_already_there(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Arming reads such a folder as blocked (fail closed), but once it reads again there is no block in it."""
+    r = armed(tmp_path)
+    hold_a_contract(r)
+    real = Path.exists
+
+    def exists(self: Path, **kw: Any) -> bool:
+        if self.name == eod.BLOCK_FILE:
+            raise PermissionError(13, "Permission denied")
+        return real(self, **kw)
+
+    with monkeypatch.context() as mp:
+        mp.setattr(Path, "exists", exists)
+        assert eod.blocked(r.data)
+        assert run(r) == jobs.REFUSED
+    assert r.pages[-2:] == [NOT_FLAT, UNWRITTEN] and result(r)["block_unwritten"] is True
+
+
 def test_eodflat_a_mismatch_s_page_goes_out_too_when_its_block_cannot_be_written(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
