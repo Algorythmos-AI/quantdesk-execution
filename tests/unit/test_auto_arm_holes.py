@@ -10,8 +10,10 @@ Hole F   the first automatic night allows one entry, whatever became of it.
 
 THESE TESTS NEED THE GATEWAY'S HOOKS. The chain they test is in this branch (`quantdesk_execution.auto_arm`, with
 its own unit tests); the few lines in the gateway that call it are not, because the gateway has one writer at a
-time. Until the hooks land, every test here whose name starts `test_hole_` fails on its assertion: that is a missing
-hook, not a broken build. The tests named `test_b_`, `test_c1_` and `test_c2_` pin behaviour that must stay."""
+time. Until the hooks land, every test here whose name starts `test_hole_` fails on its assertion, and so does
+`test_b_a_data_folder_that_cannot_be_written_refuses_the_take`: that is a missing hook, not a broken build. The
+other three (`test_b_an_arming_the_api_stops_serving_...`, `test_c1_the_owners_own_arming_...`,
+`test_c2_the_api_unreachable_...`) pin behaviour that must stay, and pass with or without the hooks."""
 
 from __future__ import annotations
 

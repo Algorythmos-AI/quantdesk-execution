@@ -9,13 +9,16 @@ from __future__ import annotations
 import datetime as dt
 import json
 from pathlib import Path
+from typing import Any
 
+import pytest
 from quantdesk_core.clock import ET
 from quantdesk_core.config import Environment
-from quantdesk_core.safety import AccountPolicy
+from quantdesk_core.safety import AccountPolicy, ArmingRecord
 
-from doubles.rig import Rig
+from doubles.rig import Rig, calendar
 from quantdesk_execution.auto_arm import marker, night
+from quantdesk_execution.broker.base import TransportError
 from unit import auto_arm_rig as proto
 from unit.test_auto_arm_holes import _to, confirm, enter, take, taken_and_confirmed
 from unit.test_d032_env import LAB, PAPER_NUMBER
@@ -145,3 +148,45 @@ def test_hook_an_entry_under_the_automatic_arming_is_refused_before_the_confirma
     _doc, res = enter(r, "XYZ")
     assert res.status == "accepted", res.codes
     assert r.clock().astimezone(ET).hour == 9
+
+
+@pytest.mark.parametrize("read", ["account_unreadable", "calendar_stale"])
+def test_decision_to_revisit_one_failed_read_at_take_is_final_for_the_night(tmp_path: Path, read: str) -> None:
+    """Carried from the prototype's hole tests. One read that failed at the single poll that judged the arming,
+    healed two seconds later while the record is still served: the night stays off, in this process and in the
+    next. Whether a transient read should cost the whole night is the owner's decision; until he takes it, this is
+    the behaviour."""
+    r = proto.rig(tmp_path)
+    real_account, real_calendar = r.b.account, r.gw.calendar
+
+    def down() -> Any:
+        raise TransportError("HTTP 503")
+
+    if read == "account_unreadable":
+        r.b.account = down  # type: ignore[method-assign]
+    else:
+        r.market.cal = None
+        r.gw.calendar = None
+    proto.issue(r)
+    r.gw.poll()
+    assert not r.gw.armed() and read.upper() in r.gw.arm_refused, r.gw.arm_refused
+    r.b.account = real_account  # type: ignore[method-assign]
+    r.gw.calendar = real_calendar
+    r.market.cal = calendar()
+    proto.later(r, 2)
+    r.beat()
+    r.gw.poll()
+    assert r.arm_record is not None
+    rec = ArmingRecord.from_dict(r.arm_record)
+    assert r.gw.pre_arm_codes(rec, r.gw._view()) == []  # nothing of the gateway's own refuses it now
+    for _ in range(5):
+        proto.later(r, 5)
+        r.beat()
+        r.gw.poll()
+        assert not r.gw.armed()
+    r.restart()
+    r.beat()
+    r.gw.poll()
+    r.gw.poll()
+    assert not r.gw.armed() and proto.arms(r) == 0
+    assert r.take_reports and not any(x["taken"] for x in r.take_reports)  # the api is told, each time, that none was
