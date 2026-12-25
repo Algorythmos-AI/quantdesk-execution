@@ -1530,6 +1530,7 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | FF-1 | `test_ff1_an_order_that_is_not_the_trade_s_own_by_id_contract_and_side_is_never_booked[side]` | a buy is taken for the trade's sell (`outbox/adopt.py`) | yes | yes |
 | FF-1 | `test_ff1_while_the_list_cannot_be_read_nothing_is_sold_or_cancelled_and_it_is_asked_again` | a list that cannot be read is taken for an empty one (`oms/manager.py`) | yes | yes |
 | FF-1 | `test_ff1_what_the_process_before_sent_while_it_still_held_the_lease_is_found_too` | the list is read before this process may send (`oms/manager.py`) | yes | yes |
+| FF-1 | `test_ff1_kill_3_set_while_the_lease_is_awaited_goes_on_as_in_any_restart` | the ladder stands still until the list is read (`oms/manager.py`) | yes | yes |
 | FF-1 | `test_ff1_while_the_list_cannot_be_read_a_resting_stop_stays_as_it_is` | nothing is held while the list has not been read (`oms/manager.py`) | yes | yes |
 | FF-1 | `test_ff1_while_the_list_cannot_be_read_a_known_sell_is_neither_cancelled_nor_doubled` | kill 2 cancels an exit while no stop may go back for it (`kill/controller.py`) | yes | yes |
 | FF-1 | `test_ff1_a_trade_opened_by_this_process_is_not_held_for_the_list` | every open trade is held, not only the ones of the process before (`oms/manager.py`) | yes | yes |

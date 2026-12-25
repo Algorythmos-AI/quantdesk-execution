@@ -246,6 +246,14 @@ class OMS:
         if t.held <= 0:
             self._closed(t, t.exit_reason or "exit")
 
+    def _may_send(self) -> bool:
+        """Does this process hold the lease, by the store, now?"""
+        try:
+            self.s.lease.assert_may_reduce()
+        except LeaseError:
+            return False
+        return True
+
     def _list_unread(self, t: Trade) -> bool:
         """Is this trade held for the broker's order list? Asked at every way to a sell, a stop or a stop's cancel.
         The gateway reads the list before any of them; should one be reached first all the same, it is read here."""
@@ -1057,7 +1065,9 @@ class OMS:
         """`_exit`, with the trade's protective calls using the calls it holds (broker/budget.py). Held while the
         broker's order list has not been read since the start (`find_lost`)."""
         if self._list_unread(t):
-            self.s.lease.assert_may_reduce()  # without the lease it is refused, as it always was, not deferred
+            if not t.stop_broker_id:
+                self.s.lease.assert_may_reduce()  # refused without the lease, as its send would be. With a stop that
+                # rests nothing is said: the stop's cancel would be refused, and it rests on
             self.note(t, "EXIT_DEFERRED_ORDER_LIST_UNREAD")
             return False
         with self.s.spending(t.trade_id, TAIL_CALLS):
@@ -1377,10 +1387,10 @@ class OMS:
                 self._partial(t, leg.broker_id if leg is not None and leg.broker_id else "")
             if t.state != "open":
                 return t.state in ("aborted", "closed")
-        if self._list_unread(t):
-            self.s.lease.assert_may_reduce()
+        if self._list_unread(t) and (self._may_send() or self._working_sell(t) is not None):
             self.note(t, "FLATTEN_DEFERRED", "ORDER_LIST_UNREAD")  # `find_lost`; no try of the collars is used up
             return False
+        # Unread for want of the lease: the ladder goes on, as in any restart. Nothing is sent: `exit` holds the trade
         if self._working_sell(t) is not None:
             return self._resume_exit(t, positions, open_orders)
         q = self._quote(t)

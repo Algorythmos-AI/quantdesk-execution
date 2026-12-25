@@ -13124,6 +13124,16 @@ BREAKS += [
     ),
     b(
         "FF-1",
+        f"{GB}::test_ff1_kill_3_set_while_the_lease_is_awaited_goes_on_as_in_any_restart",
+        "oms/manager.py",
+        "the ladder stands still until the list is read",
+        (
+            "if self._list_unread(t) and (self._may_send() or self._working_sell(t) is not None):",
+            "if self._list_unread(t):",
+        ),
+    ),
+    b(
+        "FF-1",
         f"{GB}::test_ff1_while_the_list_cannot_be_read_a_resting_stop_stays_as_it_is",
         "oms/manager.py",
         "nothing is held while the list has not been read",
