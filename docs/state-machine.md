@@ -137,7 +137,9 @@ not show, and every send of this one is refused by the lease.
   ours: it is in neither the journal nor the list above. After the list, `find_lost` books what that stop filled, by
   value and once, for every stock trade the process started with, whatever stop the trade has now. While it is still the
   trade's stop this costs no read (the open orders show it); otherwise the entry is read once, with its legs. While the
-  broker does not answer for it, that trade is held as for an unread list. An option entry has no such stop.
+  broker does not answer for it, or refuses the read, that trade is held as for an unread list, and only that trade. An
+  entry the broker shows without its stop is no answer either: exits and kill 3 wait for that trade for as long as it
+  lasts, and `ORDER_LIST_UNREADABLE` is paged. An option entry has no such stop.
 - **Which stop is the trade's (FX-2).** A stop of ours that is tied to the trade and has not ended stays the trade's
   stop. The entry's own one is taken only when none is, and only while it can still fill, with one exception: a trade
   that never sent any other order keeps its own stop when that has ended, so that its fill closes the trade, and a stop
@@ -168,13 +170,16 @@ not show, and every send of this one is refused by the lease.
   the next start finds the order), that stop stays, and the order found is cancelled, confirmed and booked; when its
   fills closed the trade, the stop goes. A partial exit's sell and the stop of the other lots both stay. Nothing of this
   is done before the trade's entry is booked. An order of this process whose answer is still out is never taken: its
-  leg is in the outbox before it is sent. The stops the broker refused this process for lots that are not free (`403`)
-  use up none of the trade's tries: given-up protection is taken back and a stop rests again. A cancel that never landed
+  leg is in the outbox before it is sent. When a sell is what is found, the stops the broker refused this
+  process for lots that are not free (`403`) use up none of the trade's tries: given-up protection is taken back and a
+  stop rests again. A stop that is found late gives no try back: it rests and covers the lots, but protection that was
+  given up stays given up, and the next raise of that stop sells the lots instead. A cancel that never landed
   is asked again after three minutes. Its end is waited for only in the poll whose cancel was taken; after that the open
   orders say it, and the order is read once a poll only when it has left them, so that a cancel that is stuck leaves
   the calls the other trades need (FX-8). For the same reason no second cancel is asked while the
   open orders show the order as being cancelled, and one the broker refuses is asked at every poll for 30 s, then once
-  in 30 s.
+  in 30 s. Refused means the broker's `429`, or our own rate budget: nothing is on its way. A `422` (no longer
+  cancelable) is taken as a cancel that is on its way or has landed, and is asked again after the three minutes.
 - **A named limit: a sell the broker never shows, or not before the next one is sent.** Where the broker holds the lots of
   a working order back and the account holds no other lots of the contract, every stop and every sell we send for those
   lots is refused (`403`) or not sent because none is free: nothing is sold twice, protection is given up after three
@@ -191,7 +196,12 @@ not show, and every send of this one is refused by the lease.
   sell nobody recorded had filled and the order list still cannot be read; and a trade can close while another late
   order of its own still works. A third: a late stop or sell whose cancel stays `pending_cancel` for ever is followed and
   its fills are booked, but it can still fill beside the trade's own stop, and only other lots of the contract let both
-  rest.
+  rest. What is seen is a stop of ours beside the trade's own one, also beside the one made with the entry, and no page
+  names it.
+- **A named limit: a restart forgets a late stop whose cancel has not landed.** Only the running process knows that the
+  stop is one too many, so after a restart nobody asks for its cancel again: it rests on beside the trade's own stop,
+  also once the trade has closed, and among other lots of the contract it can sell those. What is seen is two stops for
+  the same lots in the broker's open orders, or one of a trade that is closed, and no page names it.
 - **A named limit: a late stock buy whose own stop fills at once.** When a stock buy completes after its H1 timer and the
   stop made with it fills completely before the next poll, that sale is never booked: the trade stays open with lots the
   account no longer holds, and among other lots of the symbol they can be sold a second time. An option entry has no such

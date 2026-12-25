@@ -26,7 +26,7 @@ from quantdesk_core import ledger
 
 from doubles.fake_broker import Rec
 from doubles.rig import OCC, Rig
-from quantdesk_execution.broker.base import BrokerRejected, TransportError
+from quantdesk_execution.broker.base import BrokerRejected, RateLimited, TransportError
 from quantdesk_execution.broker.budget import protective_floor
 from quantdesk_execution.oms.manager import OMS, OmsConfig
 from quantdesk_execution.oms.trades import Trade
@@ -556,8 +556,9 @@ def test_fx8_a_stuck_cancel_of_a_late_stop_leaves_the_calls_another_trade_needs(
 def test_fx8_a_cancel_of_a_late_stop_that_is_refused_for_minutes_leaves_the_calls_another_trade_needs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str, need: str
 ) -> None:
-    """The broker does not take a cancel of an order whose cancel it has taken already (422), and may refuse one for
-    another reason for as long. Asked at every poll it takes the calls the other trade's stop and close need."""
+    """As the adapter answers: a cancel of an order whose cancel is on its way already (422) returns like one that was
+    taken, and one the broker refuses (429) raises, and may do so for as long. Asked at every poll it takes the calls
+    the other trade's stop and close need."""
     r = Rig(tmp_path)
     r.arm(max_positions=4)
     r.entered()
@@ -577,10 +578,10 @@ def test_fx8_a_cancel_of_a_late_stop_that_is_refused_for_minutes_leaves_the_call
             cancel(broker_order_id, protective=protective)
             return
         asked.append(r.clock())
-        if case == "refused_every_time" or len(asked) > 1:
-            raise BrokerRejected(422, "order is not cancelable")
         if case == "being_cancelled":
             old.status = "pending_cancel"
+        elif case == "refused_every_time" or len(asked) > 1:
+            raise RateLimited("cancel")
 
     r.b.cancel = cancels  # type: ignore[method-assign]
     bud, _ = _metered(r)

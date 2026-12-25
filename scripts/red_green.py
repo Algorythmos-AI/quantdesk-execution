@@ -18036,6 +18036,16 @@ BREAKS += [
     ),
     b(
         "FF-1",
+        f"{GB}::test_ff1_a_sell_of_an_earlier_day_that_filled_is_booked_and_its_lots_are_not_sold_again",
+        "oms/manager.py",
+        "only today's orders are read",
+        (
+            "            day = min(dt.date.fromisoformat(t.date) for t in mine.values())\n",
+            "            day = self.now().astimezone(ET).date()\n",
+        ),
+    ),
+    b(
+        "FF-1",
         f"{GB}::test_ff1_the_next_sell_never_takes_an_id_the_broker_has",
         "outbox/store.py",
         "the next leg's number is a count of the legs known",
@@ -19070,6 +19080,16 @@ BREAKS += [
         (
             "if not waits and statuses.can_fill(sl.status) and not self._own_stop(t, sl):",
             "if statuses.can_fill(sl.status) and not self._own_stop(t, sl):",
+        ),
+    ),
+    b(
+        "FX-1",
+        f"{OS}::test_fx1_a_refused_read_of_the_entry_holds_its_own_trade_and_ends_no_poll[stop-unusable]",
+        "oms/manager.py",
+        "a refused read of the entry leaves the poll",
+        (
+            "        except Exception:  # noqa: BLE001 — no answer, or a refused one",
+            "        except TransportError:  #",
         ),
     ),
     b(

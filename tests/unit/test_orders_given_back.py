@@ -316,6 +316,24 @@ def test_ff1_a_stop_sent_on_an_earlier_day_is_found_too(tmp_path: Path, monkeypa
     assert t.stop_broker_id == stop.id and [x.id for x in r.b.resting_stops(SYM)] == [stop.id]
 
 
+def test_ff1_a_sell_of_an_earlier_day_that_filled_is_booked_and_its_lots_are_not_sold_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The open orders do not show it: only the list does, read from the start of the day the trade is from."""
+    r, _, disk = opened(tmp_path, monkeypatch)
+    _full_disk_exit(r, disk)
+    (first,) = r.b.working(SYM)
+    r.b.fill(first.id, "19.98")
+    _more_lots(r)
+    orders = set(r.b.orders)
+    r.clock.sleep(24 * 3600)
+    t = _next(r, disk)
+    r.kill(3)
+    polls(r, 10)
+    assert t.state == "closed" and t.sold_qty == LOTS and sold(r) == LOTS
+    assert set(r.b.orders) == orders and r.b.held_qty(SYM) == LOTS  # nothing more is sent: the others are untouched
+
+
 # ---- the ids of what is sent next ------------------------------------------------------------------------------------------
 def test_ff1_the_next_sell_never_takes_an_id_the_broker_has(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """The first sell of the full disk was refused by the broker, so only the second is on its list: the one after
