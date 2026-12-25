@@ -2585,6 +2585,18 @@ outage/test_database_lost_outage.py, in real time against a real Postgres, about
 - `test_db1_a_gateway_that_hangs_after_a_freeze_keeps_the_next_one_out_for_as_long_as_it_lives`
 - `test_db2_a_real_outage_closes_the_trade_when_the_sell_fills_and_the_lease_is_renewed_after`
 
+outage/test_database_lost_edges.py, in real time against a real Postgres that is back at the edges, paused or stopped and
+started again (as above):
+
+- `test_db2_a_real_server_stopped_and_started_again_leaves_the_trade_alone`
+- `test_db2_a_real_server_back_just_before_the_start_closes_nothing`
+- `test_db2_a_real_server_back_just_after_the_start_with_the_stop_not_touched_closes_nothing`
+- `test_db3_a_real_server_back_between_the_stops_cancel_and_the_sell_puts_the_stop_back`
+- `test_db3_a_real_server_back_while_the_sell_works_ends_the_close_and_the_stop_goes_back`
+- `test_db3_a_real_server_back_just_before_the_cut_off_ends_the_close`
+- `test_db3_a_real_server_back_just_after_the_cut_off_leaves_the_stop_resting`
+- `test_db3_a_real_server_back_once_the_stop_was_put_back_changes_nothing`
+
 ## QP: the owner's quiet hours (unit/test_quiet_pages.py, unit/test_quiet_pages_core.py, unit/test_quiet_pages_codes.py, unit/test_quiet_pages_flatten.py, unit/test_quiet_pages_trade_watch.py, unit/test_quiet_pages_faults.py, unit/test_quiet_pages_no_sale.py)
 
 In the quiet hours a page makes a sound only when a trade may be open and the system cannot protect or close it;
