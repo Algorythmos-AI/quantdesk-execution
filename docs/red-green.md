@@ -1696,3 +1696,5 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | DB-3 | `test_db3_a_sell_asked_away_is_followed_to_its_end_and_the_stop_is_for_what_is_left[account-kill 3-2]` | the view stays away, a sell's fills are not booked (`risk/database_lost.py`) | yes | yes |
 | DB-3 | `test_db3_a_stop_the_broker_refuses_starts_no_sell_without_a_view` | the view stays away, a stop refused too often starts a close (`risk/database_lost.py`) | yes | yes |
 | DB-3 | `test_db3_the_read_of_an_order_asked_away_never_takes_the_last_call_that_the_view_needs[3-account-stop]` | the view too old, a read by id takes the last call that the view needs (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_the_read_waits_for_the_view_once_and_no_longer[stop]` | a read by id waits for the view at every poll (`risk/database_lost.py`) | yes | yes |
+| DB-6 | `test_db6_a_stop_that_fills_after_this_rules_sell_ended_unseen_is_not_reported_as_its_sale[0]` | a sell of this rule that ended unseen leaves its reason on the trade (`risk/database_lost.py`) | yes | yes |

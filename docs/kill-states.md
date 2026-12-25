@@ -171,14 +171,18 @@ A trade still open by then has only its stop at the broker. So:
   read by its id once a poll at most, with a free call or one the trade holds, its fills are booked, and once it has ended a
   stop rests for what is left. It never sends a sell and asks no cancel. A stop that the broker refuses more than three times
   starts its close only with the next view. The ordinary close goes on by itself when the view is back, and takes the stop
-  away again: one stop a turn. In 144 simulated nights (run before too) with one read of the view failing for 40 to 300 s the longest time
-  with neither was 27 s (318 s without this). What stays: with the positions failing the old view counts for its 30 s, in
-  which a close keeps the stop away; after a restart nobody knows which cancels were asked, so the first view decides; the
-  last call that a trade holds is kept for its new stop, so with every window full its order is read with the next free
-  call only. Its read goes out before the view's three calls, but never where it would leave the view one short. In 300
-  simulated ordinary nights, run before that last condition was added, 34 trades were without both for a shorter time and
-  one for a longer (65 s, not 61). It has no page of its own: a trade without a stop is paged by `NO_KNOWN_STOP` of the
-  night alarms, a change of its own that is not on this branch.
+  away again: one stop a turn. In 216 simulated nights with one read of the view failing for 40 to 300 s the longest time
+  with neither was 27 s (up to 318 s without this). What stays: with the positions failing the old view counts for its
+  30 s, in which a close keeps the stop away; after a restart nobody knows which cancels were asked, so the first view
+  decides; the last call that a trade holds is kept for its new stop, so with every window full its order is read with the
+  next free call only.
+  Its read goes out before the view's three calls. Where it would leave the view one short it waits for the next poll,
+  once an order: the view may fail for another reason. A read that takes a call the trade holds never waits, since then
+  no call is free for a view either. With four trades and 2 s a call these reads cost more than they save: four of them
+  go out before the view, and the stops came back 2 to 6 s later (43 s, not 37 s, in three nights looked at).
+  In 300 simulated ordinary nights 34 trades were without both for a shorter time and one for a longer (65 s, not 61).
+  Both counts were made before the waiting for the view was built as it is now. It has no page of its own: a trade
+  without a stop is paged by `NO_KNOWN_STOP` of the night alarms, a change of its own that is not on this branch.
 - **What the follow-up does not cover**: it ends after 110 s, so a trade that becomes bare in its last 60 s is not paged by
   it. A store that first refuses the lease and grants it later leaves nothing to follow, like a restart. It follows the
   trade and not one stop, so it also ends the 15 s for which a new exit keeps the stop away: with a broker whose cancels

@@ -13882,14 +13882,14 @@ BREAKS += [
         f"{VL}::test_db3_a_stop_that_filled_unseen_is_booked_and_nothing_is_sent[account]",
         "risk/database_lost.py",
         "the view stays away, a stop asked away is not read",
-        ("            self._each(unseen, partial(self._spare_the_view, self._ask_stop))\n", ""),
+        ("            self._ask_stop(t)\n        self._ask_sell(t)\n", "            pass\n        self._ask_sell(t)\n"),
     ),
     b(
         "DB-3",
         f"{VL}::test_db3_a_sell_asked_away_is_followed_to_its_end_and_the_stop_is_for_what_is_left[account-kill 3-1]",
         "risk/database_lost.py",
         "the view stays away, a sell asked away is not read",
-        ("            self._each(self._unseen(), partial(self._spare_the_view, self._ask_sell))\n", ""),
+        ("            self._ask_stop(t)\n        self._ask_sell(t)\n", "            self._ask_stop(t)\n"),
     ),
     b(
         "DB-3",
@@ -13913,10 +13913,21 @@ BREAKS += [
         f"{VL}::test_db3_the_read_of_an_order_asked_away_never_takes_the_last_call_that_the_view_needs[3-account-stop]",
         "risk/database_lost.py",
         "the view too old, a read by id takes the last call that the view needs",
-        (
-            "        if budget is None or budget.room(VIEW_CALLS, False) == budget.room(VIEW_CALLS + 1, False):\n            ask(t)",
-            "        if budget is not self:\n            ask(t)",
-        ),
+        ("if order and tight and order not in self._spared:", "if False:"),
+    ),
+    b(
+        "DB-3",
+        f"{VL}::test_db3_the_read_waits_for_the_view_once_and_no_longer[stop]",
+        "risk/database_lost.py",
+        "a read by id waits for the view at every poll",
+        ("            self._spared.add(order)\n            return\n", "            return\n"),
+    ),
+    b(
+        "DB-6",
+        f"{VL}::test_db6_a_stop_that_fills_after_this_rules_sell_ended_unseen_is_not_reported_as_its_sale[0]",
+        "risk/database_lost.py",
+        "a sell of this rule that ended unseen leaves its reason on the trade",
+        ("if sell.terminal and t.held > 0:", "if False:"),
     ),
     b(
         "DB-3",

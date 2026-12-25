@@ -101,6 +101,7 @@ class DatabaseLost(Outage):
         self._after: dict[str, float] = {}  # a trade this rule was closing then -> until when its stop is followed
         self._alone: dict[str, float] = {}  # of those, with neither a stop nor a sell: since when; paged: for ever
         self._asks: dict[str, tuple[int, float]] = {}  # an order -> its reads with a held call, and the next not before
+        self._spared: set[str] = set()  # the orders whose read has waited for the view once (`_ask_unseen`)
         self._late_by: dict[str, int] = {}  # trade -> the held reads it took to see its last stop's cancel land
         self._tries: dict[str, int] = {}  # trade -> the stops sent for it when this poll began
         self._closing: set[str] = set()  # trades this rule has begun to close, until it is known who closed them
@@ -225,12 +226,11 @@ class DatabaseLost(Outage):
             self._bare.clear()
             self._said.clear()
             followed = self._followed()
-            unseen = [t for t in self._unseen() if t not in followed]
-            if not followed and not unseen:
+            if not followed and not self._unseen():
                 self._asks.clear()
+                self._spared.clear()
             self._each(followed, self._ask_stop)
-            self._each(unseen, partial(self._spare_the_view, self._ask_stop))
-            self._each(self._unseen(), partial(self._spare_the_view, self._ask_sell))
+            self._each(self._unseen(), self._ask_unseen)
             return
         self._failed += 1
         if self._failed == 1:
@@ -290,12 +290,20 @@ class DatabaseLost(Outage):
         usable = self.gw._snapshot_usable()
         return [] if usable else [t for t in oms.active() if t.held > 0 and oms._cancel_asked(last(t))]
 
-    def _spare_the_view(self, ask: Callable[[Trade], None], t: Trade) -> None:
+    def _ask_unseen(self, t: Trade) -> None:
         """The view comes right after this and shows the order too. A read that would leave it one call short of a
-        whole view waits for the next poll; with too few calls for a view in any case it goes out."""
-        budget = getattr(self.gw.oms.s.b, "budget", None)
-        if budget is None or budget.room(VIEW_CALLS, False) == budget.room(VIEW_CALLS + 1, False):
-            ask(t)
+        whole view waits for the next poll, once: the view may fail for another reason. With too few calls for a view in
+        any case it goes out."""
+        oms = self.gw.oms
+        sell, budget = oms._working_sell(t), getattr(oms.s.b, "budget", None)
+        order = t.stop_broker_id if sell is None else sell.broker_id or ""
+        tight = budget is not None and budget.room(VIEW_CALLS, False) and not budget.room(VIEW_CALLS + 1, False)
+        if order and tight and order not in self._spared:
+            self._spared.add(order)
+            return
+        if t.trade_id not in self._after:  # else asked as one that is followed
+            self._ask_stop(t)
+        self._ask_sell(t)
 
     def _ask_sell(self, t: Trade) -> None:
         """Its end is read by its id as a stop's is (`_ask_stop`), once a poll: more would take the call that the view
@@ -306,6 +314,10 @@ class DatabaseLost(Outage):
                 oms.s.read_id(sell.broker_id, priority=True)
             if sell.terminal:
                 oms._book_sell_legs(t)
+            # an exit that is over, as in `_resume_exit`: no later close is this rule's
+            if sell.terminal and t.held > 0:
+                t.state, t.exit_reason = "open", "" if t.exit_reason == DATABASE_LOST else t.exit_reason
+                oms.save(t)
 
     def _rest_unseen(self, t: Trade) -> None:
         """Never a sell: the close of a trade whose stops the broker keeps refusing waits for the view (`_give_up`

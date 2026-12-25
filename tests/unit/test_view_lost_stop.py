@@ -13,6 +13,7 @@ import pytest
 
 from quantdesk_execution.broker.base import BrokerRejected
 from quantdesk_execution.gateway import SNAPSHOT_MAX_AGE_S
+from quantdesk_execution.oms.manager import DATABASE_LOST
 from unit.test_database_lost_calls import OCCS
 from unit.test_database_lost_unread_stop import VIEW, Unread
 
@@ -184,3 +185,59 @@ def test_db3_the_read_of_an_order_asked_away_never_takes_the_last_call_that_the_
     asked = [what for _, what, _ in s.calls]
     assert (asked[0] if asked else "") == (f"get {order}" if first == "get" else first)
     assert s.r.gw._snapshot_usable() == (free >= 3)
+
+
+@pytest.mark.parametrize("order", ["stop", "limit"])
+def test_db3_the_read_waits_for_the_view_once_and_no_longer(tmp_path: Path, order: str) -> None:
+    """Three free calls at every poll, and the view fails all the time for a reason of its own."""
+    s = begin(tmp_path, "kill 3", land_s=40.0) if order == "stop" else selling(tmp_path, "kill 3", 1, "cancel")
+    s.fail = (("account",), s.age, 300.0)
+    s.r.gw._view_at -= SNAPSHOT_MAX_AGE_S  # type: ignore[operator]
+    sent, asked = len(s.sent("place", "limit")), len(s.sent("cancel"))
+    s.calls.clear()
+    for n in range(60):
+        s.r.sender.release(s.trades[0].trade_id, keep=1)
+        s.use_up(leave=3)
+        s.poll()
+        assert n != 1 or s.seen(f"get {order}")
+    assert s.under_stops() and s.longest() <= 6
+    assert len(s.sent("place", "limit")) == sent and len(s.sent("cancel")) == asked  # no sell and no cancel from here
+
+
+@pytest.mark.parametrize("free", [0, 1, 2])
+def test_db3_a_read_paid_with_the_trades_own_call_does_not_wait_for_the_view(tmp_path: Path, free: int) -> None:
+    """A read by id uses the windows first: it takes a held call only when none is free, and then no view can come."""
+    s = begin(tmp_path, "kill 3", land_s=10_000.0)
+    s.r.gw._view_at -= SNAPSHOT_MAX_AGE_S  # type: ignore[operator]
+    s.r.sender.release(trade := s.trades[0].trade_id, keep=2)
+    s.use_up(leave=free)
+    s.calls.clear()
+    s.poll()
+    assert len(s.seen("get stop")) == 1 and s.r.sender.holding(trade) == (1 if free == 0 else 2)
+
+
+@pytest.mark.parametrize("filled", [0, 1])
+def test_db6_a_stop_that_fills_after_this_rules_sell_ended_unseen_is_not_reported_as_its_sale(
+    tmp_path: Path, filled: int
+) -> None:
+    s = Unread(tmp_path, (2,))
+    s.lose()
+    s.poll_until(lambda: bool(s.sent("place", "limit")))
+    s.land_s = 10_000.0
+    s.poll_until(lambda: bool(s.sent("cancel", "limit")))
+    s.store.down, s.fail = False, (("account",), s.age, 300.0)
+    s.r.gw._view_at -= SNAPSHOT_MAX_AGE_S  # type: ignore[operator]
+    if filled:
+        s.r.b.fill(s.sells(0)[0].id, "1.90", qty=filled)
+    s.poll()
+    t = s.trades[0]
+    assert s.sells(0) and t.exit_reason == DATABASE_LOST
+    s.r.b._cancel_now(s.sells(0)[0])  # it lands between two polls: the next one's first read sees it
+    s.run_for(10)
+    assert s.under_stops() and t.held == 2 - filled and t.state == "open"
+    s.r.b.fill(t.stop_cid, "1.50")
+    s.fail = ((), 0.0, 0.0)
+    s.wait.clear()
+    s.run_for(10)
+    assert t.state == "closed" and t.exit_reason != DATABASE_LOST
+    assert not [p for p in s.r.pages if p.startswith("DATABASE_LOST_SOLD")]
