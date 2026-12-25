@@ -32,6 +32,7 @@ from quantdesk_execution import jobs, runtime
 from quantdesk_execution.broker.base import BrokerError, TransportError
 from quantdesk_execution.oms.trades import Trade
 from quantdesk_execution.reconcile import deliveries, eod
+from quantdesk_execution.risk.latches import durable_write
 from quantdesk_execution.types import AssetClass, BrokerOrder, OrderRequest, Position
 
 SESSION = dt.datetime(2026, 12, 22, 10, 30, tzinfo=ET)  # a Tuesday, a full session
@@ -486,6 +487,67 @@ def test_eodflat_positions_not_read_are_still_paged_when_a_later_part_fails(
     fault(r, monkeypatch, what, err)
     assert run(r) == jobs.FAILED
     assert result(r)["code"] == UNREADABLE and r.pages.count(UNREADABLE) == 1 and block(r) is None
+
+
+# ---- a block that cannot be written --------------------------------------------------------------------------------
+UNWRITTEN = "EOD_BLOCK_UNWRITTEN"
+
+
+def block_cannot_be_written(mp: pytest.MonkeyPatch) -> None:
+    def write(path: Path, text: str) -> None:
+        if path.name == eod.BLOCK_FILE:
+            raise DISK
+        durable_write(path, text)
+
+    mp.setattr(eod, "durable_write", write)
+
+
+@pytest.mark.parametrize("state", [_held, _active_only], ids=["held", "active"])
+def test_eodflat_the_page_goes_out_when_the_block_cannot_be_written_and_says_so(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, state: Any
+) -> None:
+    r = armed(tmp_path)
+    state(r)
+    block_cannot_be_written(monkeypatch)
+    assert run(r) == jobs.REFUSED
+    assert r.pages[-2:] == [NOT_FLAT, UNWRITTEN]  # not flat, and the next arming is not refused: the owner must act
+    assert runtime.page_priority(UNWRITTEN) == 5
+    got = result(r)
+    assert got["code"] == NOT_FLAT and got["block_unwritten"] is True and block(r) is None
+    assert r.gw.latches.closed_days() == {DAY: "0"}  # and the rest of the run is still done
+
+
+def test_eodflat_a_mismatch_s_page_goes_out_too_when_its_block_cannot_be_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    r = armed(tmp_path)
+    round_trip(r)
+    r.b.fill_log.append(r.b.fill_log[-1].__class__("b-99999", "ABC", "buy", 1, D(20), r.clock(), "x"))
+    block_cannot_be_written(monkeypatch)
+    assert run(r) == jobs.REFUSED
+    assert r.pages[-2:] == ["RECONCILE_MISMATCH", UNWRITTEN]
+    got = result(r)
+    assert got["code"] == "RECONCILE_MISMATCH" and got["block_unwritten"] is True and block(r) is None
+
+
+def test_eodflat_a_block_not_written_and_a_later_fault_are_all_told(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A full disk: neither the block nor the day's figures can be written."""
+    r = armed(tmp_path)
+    hold_a_contract(r)
+    block_cannot_be_written(monkeypatch)
+    fault(r, monkeypatch, "record_day", DISK)
+    assert run(r) == jobs.REFUSED
+    assert r.pages[-3:] == [NOT_FLAT, UNWRITTEN, "EOD_RECONCILE_FAILED"]
+
+
+def test_eodflat_the_result_file_says_nothing_of_a_block_that_was_written_or_not_owed(tmp_path: Path) -> None:
+    r = armed(tmp_path)
+    round_trip(r)
+    assert run(r) == jobs.OK and "block_unwritten" not in result(r)
+    hold_a_contract(r)
+    assert run(r) == jobs.REFUSED and "block_unwritten" not in result(r) and UNWRITTEN not in r.pages
 
 
 # ---- the block ---------------------------------------------------------------------------------------------------
