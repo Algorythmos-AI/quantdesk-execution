@@ -583,3 +583,22 @@ def test_hole_b_a_yes_read_in_the_poll_of_the_stop_itself_is_not_after_it(tmp_pa
     _polls(r, 1)
     late = marker_file.read(r.data)
     assert marker_file.known(r.data).seen == late.ts and late.ts is not None and m.ts is not None and late.ts > m.ts
+
+
+def test_hole_c1_a_refusal_is_final_for_the_night_also_when_the_clock_was_a_day_ahead_in_between(
+    tmp_path: Path,
+) -> None:
+    r = proto.rig(tmp_path)
+    assert isinstance(r, proto.AutoRig)
+    r.auto["granted"] = False
+    take(r)
+    assert not r.gw.armed()
+    good = r.clock.t
+    r.auto["granted"] = True
+    r.clock.t = good + dt.timedelta(days=1)
+    r.restart()
+    _polls(r, 2)
+    r.clock.t = good + dt.timedelta(seconds=30)
+    r.restart()
+    _polls(r, 3)
+    assert not r.gw.armed() and proto.arms(r) == 0

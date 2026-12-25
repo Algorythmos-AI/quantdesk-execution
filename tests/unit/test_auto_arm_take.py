@@ -157,6 +157,21 @@ def test_take_a_marker_nobody_read_the_api_since_is_not_cleared_by_the_yes_found
     assert w.judge(raw, rec) == ["AUTO_SUSPENDED"] and w.marker().present
 
 
+@pytest.mark.parametrize("status", night.STATUSES)
+@pytest.mark.parametrize("ahead", [1, 3, 400])
+def test_take_a_record_of_a_later_day_is_a_used_try_too(tmp_path: Path, ahead: int, status: str) -> None:
+    """The clock was ahead when that record was written. It took the place of today's, so today's may have been used."""
+    w = World(tmp_path)
+    day = (w.t.date() + dt.timedelta(days=ahead)).isoformat()
+    night.write(w.data, night.Night(status, day, w.t.isoformat()), w.t)
+    before = (w.data / night.FILE).read_bytes()
+    raw, rec = w.record()
+    w.pre_arm = ["RECONCILE_UNCLEAN"]  # nor does it wait for this process's start
+    assert w.judge(raw, rec, reconciled=False) == ["AUTO_SECOND_TODAY"]
+    w.settle(["AUTO_SECOND_TODAY"])
+    assert (w.data / night.FILE).read_bytes() == before
+
+
 def test_take_refused_when_the_night_cannot_be_recorded(tmp_path: Path) -> None:
     """The folder cannot be written: nothing on the disk would say that this night was used, or keep a stop."""
     assert os.geteuid() != 0

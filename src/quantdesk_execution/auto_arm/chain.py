@@ -353,8 +353,8 @@ class Chain:
         n = night.read(self.data_dir)
         if n.status == night.UNREADABLE:
             return ["AUTO_MARK_UNREADABLE"], False
-        if n.ny_date == today:
-            return ["AUTO_SECOND_TODAY" if self._mine == today else RESTART], False
+        if n.used(today):
+            return [RESTART if n.ny_date == today and self._mine != today else "AUTO_SECOND_TODAY"], False
         try:
             night.write(self.data_dir, night.Night(night.JUDGING, today, issued_at, until=until), now)
         except (OSError, ValueError):
@@ -436,7 +436,7 @@ class Chain:
         now, today = self.now(), self._today(self.now())
         ahead = 0 < (rec.issued_at - now).total_seconds() <= AHEAD_S
         n = night.read(self.data_dir)
-        if armed or confirm.past_deadline(now, today) or n.status == night.UNREADABLE or n.ny_date == today.isoformat():
+        if armed or confirm.past_deadline(now, today) or n.status == night.UNREADABLE or n.used(today.isoformat()):
             return False
         try:
             may = set(starting())
@@ -680,7 +680,7 @@ class Chain:
             return []
         today = self._today(self.now())
         n = night.read(self.data_dir)
-        if n.ny_date != today.isoformat() or n.status not in (night.JUDGING, night.TAKEN, night.ENDED):
+        if not n.used(today.isoformat()) or n.status not in (night.JUDGING, night.TAKEN, night.ENDED):
             return []
         if first_night.capped(self.data_dir, today) and first_night.one_entry_used(
             self.trades_dir, today, self.engines

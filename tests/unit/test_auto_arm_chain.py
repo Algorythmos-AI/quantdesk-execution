@@ -541,6 +541,14 @@ def test_chain_first_night_trades_that_cannot_be_listed_are_the_limit_reached(tm
         w.trades.chmod(0o755)
 
 
+def test_chain_first_night_a_record_of_a_later_day_does_not_free_the_entry(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    w.taken_and_confirmed()
+    w.trade_file()
+    night.write(w.data, w.night().to(night.ENDED, ny_date="2026-12-02"), w.t)
+    assert w.chain.entry_codes(None) == ["AUTO_FIRST_NIGHT_ONE_ENTRY"]
+
+
 def test_chain_after_a_passed_first_night_there_is_no_one_entry_limit(tmp_path: Path) -> None:
     w = World(tmp_path)
     first_night.write(w.data, "passed", w.t - dt.timedelta(days=1))

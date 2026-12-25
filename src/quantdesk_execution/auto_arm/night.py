@@ -60,6 +60,11 @@ class Night:
     def in_force(self) -> bool:
         return self.status in (JUDGING, TAKEN, UNREADABLE)
 
+    def used(self, today: str) -> bool:
+        """The try of `today` (ISO date) is gone: the record is of that day, or of a later one. A later one was written
+        on a clock that was ahead, over whatever today's said."""
+        return self.ny_date is not None and self.ny_date >= today
+
     def to(self, status: str, **changes: object) -> Night:
         return replace(self, status=status, **changes)  # type: ignore[arg-type]
 
