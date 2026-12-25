@@ -197,6 +197,7 @@ def main(argv: list[str]) -> int:
         if not got:
             log("refused_to_start", codes=["GATEWAY_ALREADY_RUNNING"])
             return REFUSED
+        gw.auto.started()  # only under the lock: a start that finds an automatic arming still in force suspends
         from quantdesk_core.config import read_broker_keys
 
         from quantdesk_execution.auto_arm import flat_view

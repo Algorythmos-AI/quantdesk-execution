@@ -446,8 +446,7 @@ def build(
         page=pages.page,
         log=log,
         serving=not job,  # a scheduled job beside the gateway takes no arming and judges no restart
-    )
-    chain.started()  # a start that finds an automatic arming still in force suspends, before the first poll
+    )  # `serve` calls its `started()` once it holds the process lock: building a gateway judges and writes nothing
     gw = Gateway(
         broker=broker,
         oms=oms,

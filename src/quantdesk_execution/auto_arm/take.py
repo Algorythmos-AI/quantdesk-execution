@@ -14,10 +14,11 @@ import datetime as dt
 import json
 from collections.abc import Iterable
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, NamedTuple
 
+from quantdesk_core import contracts
 from quantdesk_core.clock import ET, to_utc_iso
-from quantdesk_core.kill import KillFiles
+from quantdesk_core.kill import ROOT_FILE, KillFiles
 from quantdesk_core.safety import ArmingRecord
 
 ACTOR: Final = "auto.standing"
@@ -47,19 +48,44 @@ def env_allowed(*envs: object) -> bool:
     return all(ALLOWED_ENV.get(str(getattr(e, "value", e)), False) for e in envs)
 
 
-def kill_view(root: Path, engines: Iterable[str]) -> tuple[bool, float]:
-    """(a kill in force or the folder unreadable, the folder's time of last change). The time is read first, so a
-    change during the read is seen at the next one."""
+class KillView(NamedTuple):
+    """The kill folder at one look. Both flags stop; they differ in whose act it was."""
+
+    in_force: bool  # a kill is really set: only the owner does that
+    unreadable: bool  # something there could not be read, or does not belong there: a fault
+    changed: float | None  # the folder's time of last change; None when even that could not be read
+
+
+def _kill_set(root: Path, engines: tuple[str, ...]) -> bool:
+    """A valid kill record in its own file. Core's reader answers state 1 for a kill of state 1 and for anything it
+    cannot read, so beside an unreadable file only the kill's own file tells whether the owner set one."""
+    for name in (ROOT_FILE, *engines):
+        try:
+            doc = json.loads((root / name).read_text(encoding="utf-8"))
+            if contracts.errors("control", doc) or doc["type"] != "kill":
+                continue
+            its_own = doc["scope"] == "root" if name == ROOT_FILE else doc["engine"] == name
+            if its_own:
+                return True
+        except Exception:  # noqa: BLE001, S112 — absent or unreadable: core's reader has said which
+            continue
+    return False
+
+
+def kill_view(root: Path, engines: Iterable[str]) -> KillView:
+    """The time is read first, so a change during the read is seen at the next one. Never raises."""
     names = tuple(engines)
     try:
         changed = root.stat().st_mtime
     except OSError:
-        return True, 0.0
+        return KillView(False, True, None)
     try:
         reads = [KillFiles(root, e, engines=names).read() for e in names]
-    except Exception:  # noqa: BLE001 — a kill folder that cannot be read is a kill
-        return True, changed
-    return (not reads) or any(r.state is not None or r.unreadable for r in reads), changed
+    except Exception:  # noqa: BLE001 — a kill folder that cannot be read stops
+        return KillView(_kill_set(root, names), True, changed)
+    unreadable = not reads or any(r.unreadable for r in reads)
+    in_force = any(r.state is not None and not r.unreadable for r in reads) or (unreadable and _kill_set(root, names))
+    return KillView(in_force, unreadable, changed)
 
 
 def record_codes(rec: ArmingRecord, env: object, now: dt.datetime) -> list[str]:
@@ -74,10 +100,10 @@ def record_codes(rec: ArmingRecord, env: object, now: dt.datetime) -> list[str]:
     return out
 
 
-def kill_codes(rec: ArmingRecord, view: tuple[bool, float]) -> list[str]:
-    if view[0]:
+def kill_codes(rec: ArmingRecord, view: KillView) -> list[str]:
+    if view.in_force or view.unreadable or view.changed is None:
         return ["KILL_IN_FORCE"]
-    return ["KILL_SINCE_ISSUE"] if view[1] >= rec.issued_at.timestamp() else []
+    return ["KILL_SINCE_ISSUE"] if view.changed >= rec.issued_at.timestamp() else []
 
 
 def report_doc(

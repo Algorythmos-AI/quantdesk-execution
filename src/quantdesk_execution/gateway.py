@@ -1519,8 +1519,10 @@ class Gateway:
                 self._drop_kept()  # G-2: before the arming ends, as at every other end of one
                 self.arming = None
                 self._marker(False)
-            elif act == auto_arm.KILL:  # a kill under the automatic arming (an existing reason: none is added)
+            elif act == auto_arm.KILL:  # the owner's kill under the automatic arming
                 self.disarm(DisarmReason.OWNER)
+            elif act == auto_arm.KILL_UNREADABLE:  # nobody's act: a fault without a name of its own
+                self.disarm(DisarmReason.CONTRACT_MISMATCH)
             if not self.j.healthy:
                 self.j.try_recover()
 

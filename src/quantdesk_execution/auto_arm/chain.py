@@ -1,12 +1,12 @@
 """What the gateway holds for automatic arming: one object, and every hook in the gateway is one call on it.
 
-    started()                      once, when the serving process starts
+    started()                      once, when the serving process holds its lock, before the first poll
     judge(raw, rec, env, pre_arm)  an automatic record was read: the codes that refuse it ([] takes it), or None
                                    when this record was judged before and nothing is left to do
     settle(codes)                  what became of the take ([]: in force); tells the api
     step(arming)                   every poll: stops seen from outside the gateway (a kill, a latch), the marker's
-                                   repair and its clearing, the confirmation and its deadline. Returns KILL or DROP
-                                   when the gateway must act on the arming it holds. Last, the api is told what
+                                   repair and its clearing, the confirmation and its deadline. Returns KILL,
+                                   KILL_UNREADABLE or DROP when the gateway must act on the arming it holds. Last, the api is told what
                                    the marker says (`suspended`), on a thread of its own
     suspend(code)                  every disarm: the suspended marker
     entry_codes(arming)            before an entry is accepted: the confirm lock and the first night's one entry
@@ -25,7 +25,9 @@ The rules, in one place:
   dropped for the night: no marker, no disarm.
 - The owner's own arming is exempt from all of it. A stop under the owner's arming still writes the marker.
 - No stop here needs a disarm reason of its own. The marker's `code` is this service's free text: the journalled
-  disarm's reason, the latch's kind, or `KILL`. Dropping an unconfirmed arming is not a disarm at all.
+  disarm's reason, the latch's kind, `KILL` or `KILL_UNREADABLE`. Dropping an unconfirmed arming is not a disarm.
+- A kill that is set, or was set and cleared between two polls, is the owner's act (`OWNER`). A kill folder that cannot
+  be read stops just the same, but as a fault (`CONTRACT_MISMATCH`), and so does a change found while it was unread.
 
 Nothing here raises into the gateway: a file that cannot be read or written always lands on the refusing side.
 """
@@ -47,7 +49,8 @@ from quantdesk_core.safety import ArmingRecord
 from quantdesk_execution.auto_arm import confirm, first_night, marker, night, suspended, take
 from quantdesk_execution.reconcile import eod
 
-KILL: Final = "kill"  # a kill while an automatic arming is in force: the gateway disarms
+KILL: Final = "kill"  # the owner's kill while an automatic arming is in force: the gateway disarms
+KILL_UNREADABLE: Final = "kill_unreadable"  # the kill folder cannot be read then: the gateway disarms, as for a fault
 DROP: Final = "drop"  # no valid confirmation by the deadline: the gateway lets the arming go, with no disarm
 UNCONFIRMED: Final = "AUTO_UNCONFIRMED"
 UNREPORTED: Final = "AUTO_TAKE_UNREPORTED"
@@ -114,7 +117,8 @@ class Chain:
         self._noted = False  # the api answered 200 to the report of this night's take
         self._api_refused = False  # the api answered the report of this night's take with a refusal
         self._owed: tuple[str, dt.datetime] | None = None  # a stop whose marker could not be written
-        self._kill_seen: float | None = None
+        self._kill_seen: float | None = None  # the kill folder's time of last change, when it was last known
+        self._kill_blind = False  # the last look at the kill folder could not read it
         self._report: dict[str, Any] | None = None  # a take report the api has not taken yet
         self._report_at: dt.datetime | None = None
         self._clear_at: dt.datetime | None = None
@@ -192,17 +196,22 @@ class Chain:
 
     # ---- the start ---------------------------------------------------------------------------------------------
     def started(self) -> None:
-        """Once, in the serving process, before its first poll. A record still in force was never seen to end:
-        the process restarted under an automatic arming, and that suspends."""
+        """Once, in the serving process, after it has the process lock (a second start that is refused judges and
+        writes nothing) and before its first poll. A record still in force was never seen to end: the process
+        restarted under an automatic arming, and that suspends. So does a kill folder that cannot be read now: what
+        changed in it before is never known."""
         if not (self.wired and self.serving):
             return
-        self._kill_seen = take.kill_view(self.kill_root, self.engines)[1]
+        kill = take.kill_view(self.kill_root, self.engines)
+        self._kill_seen, self._kill_blind = kill.changed, kill.unreadable
         n = night.read(self.data_dir)
         if n.status == night.UNREADABLE:
             self.suspend("AUTO_NIGHT_UNREADABLE")
         elif n.in_force:
             self.suspend("AUTO_RESTART")
             self._write_night(n.to(night.ENDED), self.now())
+        if kill.unreadable:
+            self.suspend("KILL" if kill.in_force else "KILL_UNREADABLE")
 
     # ---- the take ----------------------------------------------------------------------------------------------
     def _mark(self, today: str, issued_at: str, now: dt.datetime) -> tuple[list[str], bool]:
@@ -339,11 +348,9 @@ class Chain:
                 self._report = None  # too late to matter: nothing is confirmed after the deadline
             elif (now - self._report_at).total_seconds() >= REPORT_RETRY_S:
                 self._send_report(now)
-        in_force, changed = take.kill_view(self.kill_root, self.engines)
-        killed = in_force or (self._kill_seen is not None and changed != self._kill_seen)
-        self._kill_seen = changed
+        killed = self._killed()
         if killed:
-            self.suspend("KILL")
+            self.suspend("KILL" if killed == KILL else "KILL_UNREADABLE")
         latched = self._latched(now)
         if latched:
             self.suspend(latched)
@@ -361,7 +368,7 @@ class Chain:
         if self._night.status != night.TAKEN:
             return DROP if self._night.status == night.DROPPED else None
         if killed:
-            return KILL
+            return killed
         if self._api_refused:
             self._end(night.DROPPED, now)
             return DROP
@@ -372,6 +379,18 @@ class Chain:
             self._end(night.DROPPED, now)
             return DROP
         return None
+
+    def _killed(self) -> str | None:
+        """KILL: the owner's kill, in force or set and cleared since the last look (only the folder's time shows it).
+        KILL_UNREADABLE: the folder cannot be read, or changed while it could not be: a fault, nobody's act."""
+        kill = take.kill_view(self.kill_root, self.engines)
+        moved = self._kill_seen is not None and kill.changed is not None and kill.changed != self._kill_seen
+        blind, self._kill_blind = self._kill_blind or kill.unreadable, kill.unreadable
+        if kill.changed is not None:
+            self._kill_seen = kill.changed
+        if kill.in_force or (moved and not blind):
+            return KILL
+        return KILL_UNREADABLE if kill.unreadable or moved else None
 
     def _latched(self, now: dt.datetime) -> str | None:
         """The marker's code for a latch in force (its kind: `LATCH_DAY`, `LATCH_UNPROTECTED`, ...), or None. The
