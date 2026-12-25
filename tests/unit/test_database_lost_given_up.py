@@ -86,6 +86,9 @@ def test_db3_once_the_store_is_back_the_close_of_a_trade_given_up_goes_on(
     assert s.stop_rests()
     beside: list[tuple[int, int]] = []
     s.r.b.on_place.append(lambda _q: beside.append((len(s.working("stop")), len(s.working("limit")))))
+    sells: list[float] = []  # by the clock: the age starts again with every good renewal
+    s.r.b.on_place.append(lambda q: sells.append(s.r.clock().timestamp()) if q.type == "limit" else None)
+    stops_there = len(s.sent("cancel", "stop"))
     s.back()
     if restarts:
         s.r.clock.t += dt.timedelta(seconds=130)  # the old process's row has run out
@@ -95,8 +98,8 @@ def test_db3_once_the_store_is_back_the_close_of_a_trade_given_up_goes_on(
     s.takes_from = None  # the broker refuses its stops again, as before the outage
     s.sells_fill = sells_fill
     s.run_for(150)
-    sells = s.sent("place", "limit")
-    assert s.sent("cancel", "stop") and sells and s.sent("cancel", "stop")[0] < sells[0]
+    whats = [(w, h) for _, w, h in s.log]
+    assert stops_there == 0 and whats.index(("cancel", "stop")) < whats.index(("place", "limit 1"))
     assert all(x == (0, 0) for x in beside)  # nothing of the trade works when an order goes out
     if sells_fill:
         assert s.t.state == "closed" and len(sells) == 1 and s.working("stop") == []
@@ -179,6 +182,7 @@ def test_db3_a_trade_given_up_tries_its_stop_only_with_the_calls_for_it_held(tmp
     s.lose()
     s.run(5)
     s.r.clock.t += dt.timedelta(seconds=71 - s.age)
+    s.r.sender.release(s.trades[0].trade_id)  # what its last close still held
     s.use_up(leave=1)  # one call: the stop, and none to read it back
     s.calls.clear()
     s.poll()

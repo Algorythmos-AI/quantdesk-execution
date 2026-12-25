@@ -111,7 +111,10 @@ class DatabaseLost(Outage):
         return age + wait_s + ahead * self._call_s() >= self.cut_off_s()
 
     def keeps_trying(self, trade_id: str) -> bool:
-        return self.late() and trade_id not in self._given_up
+        return self.late()
+
+    def was_given_up(self, trade_id: str) -> bool:
+        return trade_id in self._given_up
 
     def way_back(self) -> int:
         return WAY_BACK_CALLS if self.gw.lease.outage_s() is not None else 0
@@ -180,10 +183,14 @@ class DatabaseLost(Outage):
                 self.gw.log("database_lost_put_back_failed", error=e.__class__.__name__)
 
     def _barest_first(self) -> list[Trade]:
-        """The trades of the way back in its order: those with no stop at all, then the parts, whose rest has one."""
+        """The trades of the way back in its order: those with no stop at all, then the parts, whose rest has one, and
+        last those given up, whose stops the broker may refuse again."""
         oms = self.gw.oms
         held = [t for t in oms.active() if t.state in ("open", "exiting") and t.held > 0]
-        return sorted(held, key=lambda t: bool(t.stop_broker_id) and not oms._cancel_asked(t.stop_broker_id))
+        return sorted(
+            held,
+            key=lambda t: (t.protect_given_up, bool(t.stop_broker_id) and not oms._cancel_asked(t.stop_broker_id)),
+        )
 
     def _hold_calls(self) -> None:
         """At the start of every poll that could not renew, before anything else takes a call: a trade whose stop is off
@@ -193,6 +200,8 @@ class DatabaseLost(Outage):
             sell, rests = oms._working_sell(t), bool(t.stop_broker_id)
             if sell is None and rests:
                 continue  # under its stop, or its cancel is out and the exit holds what follows
+            if sell is None and t.protect_given_up and not self.late():
+                continue  # no stop is tried for it yet
             n = self.stop_calls() + (2 if rests else 0)
             if sell is not None:
                 n += 1 if oms._cancel_asked(sell.broker_id or "") else 2

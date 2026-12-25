@@ -518,6 +518,8 @@ class OMS:
                 self._stop_is_back(t)
             self._protection_seen(t, cur)
             self._stop_limit_watch(t, cur, positions, open_orders)
+            if t.protect_given_up and t.given_up_stop == t.stop_cid != "" and not self.s.outage.way_back():
+                self._give_up(t, positions, open_orders)  # the lease store is back: the close goes on
             return  # protected at the broker
         if cur is not None and cur.status == "held":
             return  # an OTO leg before the parent completes: H1 handles it, never counted as protection
@@ -577,10 +579,12 @@ class OMS:
         keep = self.s.outage.keeps_trying(t.trade_id)
         if keep and t.trade_id in self.s.outage.refused:
             return  # the broker refused it earlier in this poll
-        if keep:
+        if keep and not self.s.outage.was_given_up(t.trade_id):
             t.protect_given_up = False  # given up earlier in this outage: no sell may go, so the stop is tried again
+        if keep and t.protect_given_up and not self.s.reserve(t.trade_id, self.s.outage.stop_calls()):
+            return  # given up before it: its tries never take the last calls, the other trades may need them
         t.stop_broker_id, t.stop_cid, t.stop_is_leg = "", "", False
-        if t.protect_given_up:
+        if t.protect_given_up and not keep:
             self._give_up(t, positions, open_orders)
             return
         if not keep and t.rerests > self.cfg.max_rerest:
@@ -641,6 +645,7 @@ class OMS:
         t.stop_move_cancel = ""
         t.stop_move_tries, t.stop_move_retry_at = 0, ""
         t.stop_cid, t.stop_broker_id = leg.cid, leg.broker_id or ""
+        t.given_up_stop = leg.cid if t.protect_given_up else ""
         self._stop_is_back(t)  # the stop rests again: what the trade still held goes back to the window
         self.note(t, "PROTECTED", t.held)
 

@@ -64,7 +64,11 @@ class Outage:
 
     def keeps_trying(self, trade_id: str) -> bool:
         """Past the cut-off a refused stop uses up none of the trade's tries, one try a poll: a give-up closes by a
-        sell, and none may go. Not for a trade given up before the store was lost."""
+        sell, and none may go."""
+        return False
+
+    def was_given_up(self, trade_id: str) -> bool:
+        """The trade was given up before the store was lost: its close goes on once the store is back."""
         return False
 
     def timed[T](self, call: Callable[[], T]) -> T:

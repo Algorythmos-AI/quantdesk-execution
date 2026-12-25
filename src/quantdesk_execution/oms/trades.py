@@ -59,6 +59,7 @@ class Trade:
     protect_cids: list[str] = field(default_factory=list)
     rerests: int = 0
     protect_given_up: bool = False
+    given_up_stop: str = ""  # DB-3: the stop a given-up trade got while no sell could go; its close takes it away
     h1_started_at: str = ""  # a partial entry fill started the H1 sequence at this time
     exit_hold_stop: str = ""
     exit_hold_until: str = ""  # DEC-0071: a stop an exit asked to cancel is not replaced before this
