@@ -2960,3 +2960,22 @@ read holds a trade no longer than the evidence of `settle_lost` needs.
 - `test_fx4_a_trade_whose_stop_rests_is_neither_released_nor_paged_as_bare`
 - `test_fx4_the_list_is_still_asked_for_and_what_it_shows_later_is_booked`
 - `test_fx4_the_views_never_stand_in_for_what_the_entry_s_own_stop_filled`
+
+## FP-1: a fill the broker tells without its price
+
+unit/test_told_lots.py: its lots are sold at once, for every stop and every sell; no entry while the result is unknown.
+
+- `test_fp1_a_lot_told_as_filled_without_its_price_is_sold_and_stopped_once`
+- `test_fp1_a_stop_that_fills_while_its_cancel_is_out_is_not_sold_beside`
+- `test_fp1_with_the_market_below_the_stop_no_second_stop_sells_the_lot_again`
+- `test_fp1_a_restart_meets_the_market_below_the_stop`
+- `test_fp1_the_gateways_own_sell_fills_with_the_market_below_the_stop`
+- `test_fp1_of_two_lots_only_the_one_still_held_is_sold`
+- `test_fp1_a_restart_in_the_middle_sells_nothing`
+- `test_fp1_a_sell_that_fills_without_its_price_is_followed_by_no_sell_and_no_stop`
+- `test_fp1_a_fill_the_broker_corrects_later`
+- `test_fp1_a_fill_the_stream_told_before_a_crash_is_known_to_the_next_process`
+- `test_fp1_a_stop_shown_late_beside_one_that_filled_in_part_stays_for_its_own_lot`
+- `test_fp1_no_entry_while_a_result_is_unknown_and_a_close_still_goes`
+- `test_fp1_the_brokers_own_stop_of_a_stock_entry_that_fills_without_a_price`
+- `test_fp1_the_lots_of_an_order_are_counted_once_priced_or_not`

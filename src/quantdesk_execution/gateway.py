@@ -2723,6 +2723,8 @@ class Gateway:
         if not self._clock_fresh():
             off.append("BROKER_CLOCK_STALE")  # P-CAL 12: no entry on a broker clock that is not being read
         off += self.standing.entry_codes()
+        if any(t.result_unknown and t.date == self.ny_date().isoformat() for t in self.oms.trades.values()):
+            off.append("RESULT_UNKNOWN")  # FP-1: its result counts as nothing in an engine's limits, and may be a loss
         if off:  # pauses that end by themselves: their own codes, never DISARMED_* (re-review C E8)
             return Result("refused", list(dict.fromkeys([*off, *d.codes])))
         if not d.ok or d.size is None:

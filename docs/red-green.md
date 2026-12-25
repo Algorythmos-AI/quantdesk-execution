@@ -651,7 +651,7 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | Mutation | `test_a_sell_cancel_unconfirmed_at_the_timeout_books_its_fills_and_waits` | `self.note(t, "EXIT_CANCEL_UNCONFIRMED")` -> `self.note(t, "XXEXIT_CANCEL_UNCONFIRMEDXX")` (`oms/manager.py`) | yes | yes |
 | Mutation | `test_a_sell_that_leaves_one_share_reopens_the_trade_with_a_stop_for_it` | `self.sleep(self.cfg.poll_s)` -> `self.sleep(None)` (`oms/manager.py`) | yes | yes |
 | Mutation | `test_resume_with_no_working_sell_reports_whether_the_trade_is_flat` | `return t.held <= 0` -> `return t.held <= 1` (`oms/manager.py`) | yes | yes |
-| Mutation | `test_booking_a_sell_unknown_to_the_outbox_books_nothing` | `if leg is not None and leg.filled_qty and leg.avg_price is not None:` -> `if leg is not None or leg.filled...` (`oms/manager.py`) | yes | yes |
+| Mutation | `test_booking_a_sell_unknown_to_the_outbox_books_nothing` | `if leg is not None and leg.filled_qty:` -> `if leg is not None or leg.filled_qty:` (`oms/manager.py`) | yes | yes |
 | Mutation | `test_cancel_stop_with_no_stop_is_done_at_once` | `if not t.stop_broker_id:` -> `if t.stop_broker_id:` (`oms/manager.py`) | yes | yes |
 | Mutation | `test_cancel_stop_on_a_live_stop_cancels_confirms_and_forgets_it` | `t.stop_broker_id, t.stop_cid, t.stop_is_leg = "", "", False` -> `t.stop_broker_id, t.stop_cid, t.stop_is_l...` (`oms/manager.py`) | yes | yes |
 | Mutation | `test_cancel_stop_on_a_stop_already_ended_sends_no_cancel` | `if cur is not None:` -> `if cur is None:` (`oms/manager.py`) | yes | yes |
@@ -1972,3 +1972,9 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | EODF | `test_eodflat_the_positions_are_read_twice_only_to_let_an_absent_entry_go[flat-1]` | the positions are read twice on every flat night (`jobs.py`) | yes | yes |
 | EODF | `test_eodflat_the_serving_gateway_s_reads_keep_their_back_off_and_their_limits` | the adapter goes on asking as the end-of-day run does (`broker/alpaca.py`) | yes | yes |
 | EODF | `test_eodflat_open_orders_that_fail_twice_leave_a_refused_entry_open_before_the_fills` | the fills are read before the open orders decide (`jobs.py`) | yes | yes |
+| FP-1 | `test_fp1_with_the_market_below_the_stop_no_second_stop_sells_the_lot_again[1-10.0-lax]` | a lot told as filled without its price is still held (`oms/trades.py`) | yes | yes |
+| FP-1 | `test_fp1_the_lots_of_an_order_are_counted_once_priced_or_not` | a price that comes leaves its lots open (`oms/trades.py`) | yes | yes |
+| FP-1 | `test_fp1_a_sell_that_fills_without_its_price_is_followed_by_no_sell_and_no_stop[10.0-lax]` | a sell's fill without a price is passed over at the poll (`oms/manager.py`) | yes | yes |
+| FP-1 | `test_fp1_a_fill_the_stream_told_before_a_crash_is_known_to_the_next_process[sell]` | a new process passes over a fill the journal has without its price (`oms/manager.py`) | yes | yes |
+| FP-1 | `test_fp1_a_stop_shown_late_beside_one_that_filled_in_part_stays_for_its_own_lot` | the lot sold without a price is missing in the count of the stops beside (`oms/manager.py`) | yes | yes |
+| FP-1 | `test_fp1_no_entry_while_a_result_is_unknown_and_a_close_still_goes` | an unknown result counts as no loss for the next entry (`gateway.py`) | yes | yes |

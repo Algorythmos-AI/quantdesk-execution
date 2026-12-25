@@ -408,7 +408,7 @@ class OMS:
                     for x in sells
                     if x is not None and not x.terminal and x.state is not S.ABSENT
                 }
-            if sum(out.values()) <= t.held + sum(int(t.sells.get(x, ["0"])[0]) for x in out):
+            if sum(out.values()) <= t.held + sum(t.told(x) for x in out):
                 # a partial exit's sell, and the stop of the lots that stay: each lot is under one order. So with a
                 # stop that an earlier start gave back (`_shown_before`) and a newer one for other lots (`_part_stops`)
                 if leg.kind == "protect":
@@ -616,7 +616,7 @@ class OMS:
             return
         for cid in (*t.exit_cids, *t.protect_cids):
             leg = self.s.ob.legs.get(cid)
-            if leg is None or not leg.broker_id or not leg.filled_qty or leg.avg_price is None:
+            if leg is None or not leg.broker_id or not leg.filled_qty:
                 continue
             if t.book_sell(leg.broker_id, leg.filled_qty, leg.avg_price):
                 self.note(t, "SELL_FILL_BOOKED", leg.kind, leg.filled_qty)
@@ -1324,11 +1324,7 @@ class OMS:
                     continue
             elif cid in self._read_again:
                 self._read_once_more(leg)
-            if (
-                leg.filled_qty
-                and leg.avg_price is not None
-                and t.book_sell(leg.broker_id, leg.filled_qty, leg.avg_price)
-            ):
+            if t.book_sell(leg.broker_id, leg.filled_qty, leg.avg_price):
                 self.note(t, "SELL_FILL_BOOKED", leg.kind, leg.filled_qty)
         if t.held <= 0:
             self._closed(t, t.exit_reason or "exit")
@@ -1346,8 +1342,9 @@ class OMS:
 
     def price_fills(self, today: str) -> None:
         """LO-19: a fill the broker told without its price is asked for until it has one, in two polls and then every
-        GONE_VIEWS_S: by the order's id, and when that got no answer twice in the order list. A sale without a price is not booked, and a trade without its
-        entry's counts nothing in the loss limits; so the trades of the day that closed are asked about too."""
+        GONE_VIEWS_S: by the order's id, and when that got no answer twice in the order list. The lots of a sale without a
+        price are sold (`Trade.held`), but the sale is not booked, and a trade without its entry's price counts nothing in
+        the loss limits either; so the trades of the day that closed are asked about too."""
         for t in self.trades.values():
             if not t.active and t.date != today:
                 continue
@@ -1366,6 +1363,8 @@ class OMS:
                 except TransportError:
                     if self._polls_unanswered(key) >= 2 and (rows := self._entry_list(leg)) is not None:
                         self.s.from_list(leg, rows)
+                if cid != t.entry_cid:
+                    self._book_leg(t, leg.broker_id)  # a closed trade is worked no more: its price is booked here
             entry = self.s.ob.legs.get(t.entry_cid)
             if t.avg_entry is None and t.filled_qty and entry is not None and entry.avg_price is not None:
                 t.avg_entry = entry.avg_price
@@ -1470,7 +1469,10 @@ class OMS:
         return bool(t.exit_hold_until) and self.now() < dt.datetime.fromisoformat(t.exit_hold_until)
 
     def _book_sell(self, t: Trade, o: BrokerOrder) -> int:
+        told = t.told(o.id)
         n = t.book_sell(o.id, o.filled_qty, o.filled_avg_price)
+        if t.told(o.id) != told and not n:
+            self.save(t)  # sold, its price is still to come: no other record has it for a stop the broker made
         if n:
             self.save(t)
             if not CLIENT_ORDER_ID_RE.fullmatch(o.client_order_id or "") and (
@@ -2430,7 +2432,7 @@ class OMS:
     def _book_leg(self, t: Trade, broker_id: str) -> None:
         cid = self.s.ob.by_broker_id.get(broker_id)
         leg = self.s.ob.legs.get(cid) if cid else None
-        if leg is not None and leg.filled_qty and leg.avg_price is not None:
+        if leg is not None and leg.filled_qty:
             t.book_sell(broker_id, leg.filled_qty, leg.avg_price)
             self.save(t)
 
