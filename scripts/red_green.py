@@ -14762,6 +14762,13 @@ BREAKS += [
     ),
     b(
         "JOIN",
+        "unit/test_joined_lost.py::test_joined_a_restart_whose_first_open_orders_fail_ends_the_stop_shown_late_and_neither_of_the_trade_s_own",
+        "oms/manager.py",
+        "a newer second stop counts only once the open orders show it",
+        ("            second = any(x.broker_id and", '            second = any(self._rests(x.broker_id or "") and'),
+    ),
+    b(
+        "JOIN",
         "unit/test_joined_lost.py::test_joined_the_second_ask_for_a_stop_shown_late_waits_for_calls_that_no_trade_holds",
         "oms/manager.py",
         "the one second ask is used up while no call is free",

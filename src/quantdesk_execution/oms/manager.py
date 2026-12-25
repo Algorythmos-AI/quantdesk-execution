@@ -208,10 +208,10 @@ class OMS:
         """FX-3: does the trade keep the stop it has, though `found`, another stop of it, has just been given back? Yes
         when that one is newer than `found` and has not ended, and when it is the entry's own and rests in this poll's
         open orders. Put over it, an older one would leave the stop that rests to nobody. With two stops
-        (`_part_stops`) the newer one can be the second: while that rests, both stay."""
+        (`_part_stops`) the newer one can be the second: the broker has it and it has not ended, so both stay. Told by
+        its leg, as the trade's own is: a start reads the order list before any open orders."""
         if t.stop_cid:
-            legs = self._stop_legs(t)
-            second = any(leg_seq(x.cid) > leg_seq(found.cid) and self._rests(x.broker_id or "") for x in legs)
+            second = any(x.broker_id and leg_seq(x.cid) > leg_seq(found.cid) for x in self._stop_legs(t))
             return self._stop_tied(t) and (second or leg_seq(t.stop_cid) > leg_seq(found.cid))
         return self._rests(t.stop_broker_id)
 
