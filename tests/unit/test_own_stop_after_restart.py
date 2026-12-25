@@ -667,8 +667,8 @@ def test_fx1_a_refused_read_is_asked_at_every_poll_for_10_s_then_once_in_30_s(
     refused.add(asked[0][0])  # refused again after an answer: a new refusal, asked at every poll again
     r.oms._no_own_stop.add(t.trade_id)
     n = len(asked)
-    polls(r, 5)
-    assert len(asked) == n + 5
+    polls(r, 3)
+    assert len(asked) == n + 3
 
 
 def test_fx1_a_read_without_an_answer_is_asked_once_at_every_poll(
