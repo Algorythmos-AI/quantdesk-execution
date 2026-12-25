@@ -14145,7 +14145,7 @@ BREAKS += [
         "the count takes a step of the close",
         (
             "        t.own_flatten_at = at  #",
-            "        t.flatten_attempts = 99\n        t.own_flatten_at = at  #",
+            "        self.gw.oms._closing.add(t.trade_id)\n        t.own_flatten_at = at  #",
         ),
     ),
 ]
@@ -14154,6 +14154,7 @@ BREAKS += [
 # what only the joined branches have: two of them answer for the same trade
 JSO = "unit/test_joined_silent_outage.py"
 JP = "unit/test_joined_parts.py"
+JN = "unit/test_joined_night.py"
 BREAKS += [
     b(
         "JOIN",
@@ -14203,6 +14204,34 @@ BREAKS += [
         "gateway.py",
         "the reconcile's time is the last view's",
         ("        at = self._reconciled_view\n", "        at = self.last_view\n"),
+    ),
+    b(
+        "JOIN",
+        f"{JN}::test_joined_a_latch_tripped_while_nothing_is_armed_leaves_the_suspended_marker",
+        "auto_arm/chain.py",
+        "a latch suspends nothing while nothing is armed",
+        ("        if latched:\n", "        if latched and arming is not None:\n"),
+    ),
+    b(
+        "JOIN",
+        f"{JN}::test_joined_a_closer_s_sell_that_is_not_answered",
+        "outbox/resolver.py",
+        "a sell nobody can find keeps the lot without a stop for ten minutes",
+        ("WINDOW: Final = dt.timedelta(seconds=120)", "WINDOW: Final = dt.timedelta(seconds=600)"),
+    ),
+    b(
+        "JOIN",
+        f"{JN}::test_joined_a_disarm_no_file_took_then_a_restart_has_ended_the_automatic_night",
+        "auto_arm/chain.py",
+        "a restart leaves the night in force",
+        ("        elif n.in_force:\n", "        elif False:\n"),
+    ),
+    b(
+        "JOIN",
+        f"{JN}::test_joined_a_night_not_flat_by_the_end_of_day_books_is_not_clean_for_the_arming",
+        "jobs.py",
+        "the arming judges other positions than the run read",
+        ("        positions=held,\n", "        positions=[],\n"),
     ),
 ]
 

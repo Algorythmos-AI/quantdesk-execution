@@ -48,7 +48,7 @@ def lost_stop(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Night
     with monkeypatch.context() as m:
 
         def sends(kind: str, *a: Any, **k: Any) -> Any:
-            r.oms.store.save = _full  # type: ignore[method-assign,assignment]  # the fill was still saved
+            r.oms.store.save = _full  # type: ignore[method-assign]  # the fill was still saved
             m.setattr(ledger, "append", full)
             real(kind, *a, **k)
             raise ProcessDied
