@@ -12547,10 +12547,10 @@ XF = "unit/test_exits_under_faults.py"
 LA = "unit/test_loss_latch_unarmed.py"
 CK = "unit/test_clock_sample.py"
 FS = "unit/test_flatten_stop_between_tries.py"
-_ASKED = (
-    "                clock = self.b.clock()\n",
-    "                self._asked = self.now()\n                clock = self.b.clock()\n",
-)
+CKS = "unit/test_clock_sample_span.py"
+# the clock fix: the stamp is compared with the moment nearest to it between the host's two times (`_host_time_at`)
+_SAMPLE = "self.skew.observe(clock.timestamp, _host_time_at(clock.timestamp, asked, answered))"
+_NEAREST = "        return min(max(stamp, asked), answered)  # `answered` whenever it is before `asked`\n"
 _UNARMED = (
     "        arm = self.arming\n        if arm is None:\n            return\n        realised: dict[str, Decimal]"
 )
@@ -12618,9 +12618,8 @@ BREAKS += [
         "CLOCK",
         f"{CK}::test_guard_a_late_clock_answer_that_does_not_disarm_today_does_not_disarm",
         "gateway.py",
-        "the host time is taken before the request",
-        _ASKED,
-        ("self.skew.observe(clock.timestamp, self.now())", "self.skew.observe(clock.timestamp, self._asked)"),
+        "the stamp is compared with the host's time before the request alone",
+        (_SAMPLE, "self.skew.observe(clock.timestamp, asked)"),
     ),
     b(
         "CLOCK",
@@ -12638,10 +12637,7 @@ BREAKS += [
         f"{CK}::test_guard_a_true_skew_of_two_seconds_or_less_does_not_disarm",
         "gateway.py",
         "the sample is 1.5 s more than the skew",
-        (
-            "self.skew.observe(clock.timestamp, self.now())",
-            "self.skew.observe(clock.timestamp, self.now() + dt.timedelta(seconds=1.5))",
-        ),
+        (_SAMPLE, _SAMPLE[:-1] + " + dt.timedelta(seconds=1.5))"),
     ),
     b(
         "CLOCK",
@@ -12662,6 +12658,34 @@ BREAKS += [
             "        self.skew = skew or SkewMonitor()\n",
             "        self.skew = skew or SkewMonitor()\n        self.skew.max_s = 12.0\n",
         ),
+    ),
+    b(
+        "CLOCK",
+        f"{CK}::test_a_clock_answer_seconds_late_with_no_true_skew_does_not_disarm_or_write_a_disarm_row",
+        "gateway.py",
+        "the stamp is compared with the host's time after the answer alone, so the answer's delay counts as skew",
+        (_SAMPLE, "self.skew.observe(clock.timestamp, answered)"),
+    ),
+    b(
+        "CLOCK",
+        f"{CKS}::test_clock_sample_counts_for_the_least_difference_it_proves",
+        "gateway.py",
+        "the stamp is compared with the middle of the read, not with the moment nearest to it",
+        (_NEAREST, "        return asked + (answered - asked) / 2\n"),
+    ),
+    b(
+        "CLOCK",
+        f"{CKS}::test_clock_sample_with_no_span_is_judged_against_the_time_after_the_answer_as_before",
+        "gateway.py",
+        "a wall clock set back during the read is judged against the time before the request",
+        (_NEAREST, "        return max(min(stamp, answered), asked)\n"),
+    ),
+    b(
+        "CLOCK",
+        f"{CKS}::test_clock_answer_that_is_late_hides_no_more_of_a_true_skew_than_the_time_it_took",
+        "gateway.py",
+        "a late answer hides twice the time it took",
+        (_NEAREST, "        return min(max(stamp, asked - (answered - asked)), answered)\n"),
     ),
     b(
         "F9",

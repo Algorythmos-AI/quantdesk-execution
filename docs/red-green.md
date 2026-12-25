@@ -1474,3 +1474,13 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | BVA | `test_bva_a_kept_answer_carries_the_time_of_the_read_it_was_built_on` | a kept answer's positions are given as just read (`gateway.py`) | yes | yes |
 | BVA | `test_bva_the_snapshot_does_not_carry_it_and_still_passes_its_schema` | the field is published in the snapshot, whose contract refuses it (`gateway.py`) | yes | yes |
 | BVA | `test_bva_it_is_the_only_key_added_to_the_answer` | a key of the answer is dropped (`gateway.py`) | yes | yes |
+| T1 | `test_guard_t1_a_held_back_exit_that_is_no_longer_wanted_sends_nothing` | a held exit runs again after the close (`gateway.py`) | yes | yes |
+| CLOCK | `test_guard_a_late_clock_answer_that_does_not_disarm_today_does_not_disarm` | the stamp is compared with the host's time before the request alone (`gateway.py`) | yes | yes |
+| CLOCK | `test_guard_a_true_skew_over_two_seconds_disarms_at_a_prompt_read` | the first sample over the bound is let go (`gateway.py`) | yes | yes |
+| CLOCK | `test_guard_a_true_skew_of_two_seconds_or_less_does_not_disarm` | the sample is 1.5 s more than the skew (`gateway.py`) | yes | yes |
+| CLOCK | `test_guard_a_late_answer_does_not_hide_a_true_skew_past_the_next_prompt_read` | a skew over the bound does not disarm (`gateway.py`) | yes | yes |
+| CLOCK | `test_guard_the_skew_bound_is_two_seconds_and_cannot_be_set_wider` | the bound is widened after the monitor is made (`gateway.py`) | yes | yes |
+| CLOCK | `test_a_clock_answer_seconds_late_with_no_true_skew_does_not_disarm_or_write_a_disarm_row` | the stamp is compared with the host's time after the answer alone, so the answer's delay counts as skew (`gateway.py`) | yes | yes |
+| CLOCK | `test_clock_sample_counts_for_the_least_difference_it_proves` | the stamp is compared with the middle of the read, not with the moment nearest to it (`gateway.py`) | yes | yes |
+| CLOCK | `test_clock_sample_with_no_span_is_judged_against_the_time_after_the_answer_as_before` | a wall clock set back during the read is judged against the time before the request (`gateway.py`) | yes | yes |
+| CLOCK | `test_clock_answer_that_is_late_hides_no_more_of_a_true_skew_than_the_time_it_took` | a late answer hides twice the time it took (`gateway.py`) | yes | yes |

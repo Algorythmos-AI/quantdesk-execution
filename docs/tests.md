@@ -1692,3 +1692,22 @@ published snapshot does not carry it.
 - `test_bva_a_kept_answer_carries_the_time_of_the_read_it_was_built_on`
 - `test_bva_the_snapshot_does_not_carry_it_and_still_passes_its_schema` (guard)
 - `test_bva_it_is_the_only_key_added_to_the_answer` (guard: no key dropped)
+
+## CLOCK: one slow clock read never disarms (unit/test_clock_sample.py, unit/test_clock_sample_span.py)
+
+The poll compared the broker clock's stamp with this host's time taken after the answer arrived, so the time an
+answer took counted as skew and one answer over 2 s late disarmed. The stamp is now compared with the moment nearest
+to it between the host's time before the request and its time after the answer (`gateway._host_time_at`): a sample
+counts for the least difference it proves. The 2 s bound is core's and is not touched.
+
+- `test_a_clock_answer_seconds_late_with_no_true_skew_does_not_disarm_or_write_a_disarm_row` (armed or not; no
+  disarm, page, journal row or report)
+- `test_guard_a_late_clock_answer_that_does_not_disarm_today_does_not_disarm` (guard: the delay before the stamp)
+- `test_guard_a_true_skew_over_two_seconds_disarms_at_a_prompt_read` (guard)
+- `test_guard_a_true_skew_of_two_seconds_or_less_does_not_disarm` (guard)
+- `test_guard_a_late_answer_does_not_hide_a_true_skew_past_the_next_prompt_read` (guard)
+- `test_guard_the_skew_bound_is_two_seconds_and_cannot_be_set_wider` (guard)
+- `test_clock_sample_counts_for_the_least_difference_it_proves`
+- `test_clock_sample_with_no_span_is_judged_against_the_time_after_the_answer_as_before` (a wall clock set back
+  during the read; a stamp with no zone)
+- `test_clock_answer_that_is_late_hides_no_more_of_a_true_skew_than_the_time_it_took` (what the rule gives up, pinned)
