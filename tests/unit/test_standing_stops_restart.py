@@ -1,9 +1,10 @@
 """What a restart, a flatten and a view that cannot be read must not lose of a standing stop.
 
 A latch that could not be written is on the file of every trade it was tripped for, so a later start writes it and
-takes no arming before that; one that stood and that the owner cleared does not come back. A give-up inside an engine's
-flatten latches at once. An exit that is not flat in time, and a position held past its close, refuse entries though no
-poll could read the account. An exit is measured against the whole trade before the entry's fill is booked.
+takes no arming before that; one that stood and that the owner cleared does not come back. A mark whose save failed is
+saved by a later poll. A give-up inside an engine's flatten latches at once. An exit that is not flat in time, and a
+position held past its close, refuse entries though no poll could read the account. An exit is measured against the
+whole trade before the entry's fill is booked.
 """
 
 from __future__ import annotations
@@ -17,9 +18,10 @@ from typing import Any
 import pytest
 from quantdesk_core.clock import ET
 
-from doubles.night import PatientRig, latched, run, run_until
+from doubles.night import PatientRig, latched, run, run_until, sells
 from doubles.rig import OCC
 from quantdesk_execution.broker.base import BrokerRejected
+from quantdesk_execution.oms.manager import MAX_SELL_REFUSALS
 from quantdesk_execution.oms.trades import Trade
 from quantdesk_execution.types import OrderRequest
 
@@ -189,6 +191,149 @@ def test_sx1_the_count_of_polls_with_no_stop_is_remembered_too(tmp_path: Path) -
     _restart(r)
     _a_new_arming(r, "same_day")
     assert latched(r, "unprotected") and not r.gw.armed()
+
+
+# ---- SZ-1 -------------------------------------------------------------------------------------------------------
+def _saves_fail(r: PatientRig, kind: str, times: int, *, stood: bool = False) -> list[bool]:
+    """The first `times` writes of a trade's file that carry the mark of `kind` fail. What each one tried came to."""
+    real = r.oms.store.save
+    tried: list[bool] = []
+
+    def save(t: Trade) -> None:
+        if t.latched.get(kind) is not stood:
+            real(t)
+            return
+        tried.append(len(tried) >= times)
+        if not tried[-1]:
+            _full_disk()
+        real(t)
+
+    r.oms.store.save = save  # type: ignore[method-assign]
+    return tried
+
+
+def _exit_overdue(r: PatientRig, *, until: float = 280) -> Trade:
+    """A trade whose exit was asked `until` seconds ago (300 trip the latch), still under its stop."""
+    t = _bought(r)
+    run(r, 10)
+    assert _out(r).status == "accepted"
+    run(r, until)
+    return t
+
+
+def _on_file(r: PatientRig, t: Trade) -> dict[str, bool]:
+    return next(x.latched for x in r.oms.store.load_all() if x.trade_id == t.trade_id)
+
+
+def test_sz1_a_mark_whose_one_save_failed_is_saved_later_and_the_latch_is_not_forgotten(tmp_path: Path) -> None:
+    r = PatientRig(tmp_path)
+    r.arm()
+    t = _exit_overdue(r)
+    r.gw.latches.trip = _full_disk  # type: ignore[method-assign]
+    tried = _saves_fail(r, "exit_not_flat", 1)
+    run(r, 60)
+    assert tried[0] is False and _on_file(r, t) == {"exit_not_flat": False}
+    r.b.fill(r.b.resting_stops(OCC)[0].id, "1.50")  # while the gateway is down
+    _restart(r)
+    _a_new_arming(r, "same_day")
+    assert latched(r, "exit_not_flat") and not r.gw.armed() and "LATCHED" in r.gw.arm_refused
+
+
+def test_sz1_it_is_tried_at_every_poll_until_it_is_written_and_not_after(tmp_path: Path) -> None:
+    r = PatientRig(tmp_path)
+    r.arm()
+    t = _exit_overdue(r)
+    r.gw.latches.trip = _full_disk  # type: ignore[method-assign]
+    tried = _saves_fail(r, "exit_not_flat", 6)
+    run(r, 25)
+    assert t.latched == {"exit_not_flat": False} and _on_file(r, t) == {}
+    before = len(tried)
+    _polls_unread(r, 1)  # the last usable view stands
+    assert len(tried) == before + 1
+    r.clock.sleep(60)
+    before = len(tried)
+    _polls_unread(r, 1)  # and at a poll with no usable view
+    assert len(tried) == before + 1
+    while not tried[-1]:
+        _polls_unread(r, 1)
+    assert tried == [False] * 6 + [True] and _on_file(r, t) == {"exit_not_flat": False}
+    _polls_unread(r, 3)
+    assert len(tried) == 7
+
+
+def test_sz1_that_a_latch_stood_is_saved_later_too(tmp_path: Path) -> None:
+    r = PatientRig(tmp_path)
+    r.arm()
+    t = _exit_overdue(r)
+    tried = _saves_fail(r, "exit_not_flat", 1, stood=True)
+    run(r, 60)
+    assert latched(r, "exit_not_flat") and tried[0] is False
+    assert _on_file(r, t) == {"exit_not_flat": True}
+    _stopped_out(r, OCC)
+    (r.gw.latches.root / "exit_not_flat").unlink()  # the owner clears it
+    _restart(r)
+    _a_new_arming(r, "same_day")
+    assert not latched(r, "exit_not_flat") and r.gw.armed()
+
+
+def test_sz1_a_third_refusal_whose_save_failed_is_saved_later_too(tmp_path: Path) -> None:
+    r = PatientRig(tmp_path)
+    r.arm()
+    t = _bought(r)
+    run(r, 10)
+    r.gw.latches.trip = _full_disk  # type: ignore[method-assign]
+    real = r.oms.store.save
+    tried = _saves_fail(r, "sell_refused", 10_000)
+
+    def refuse(req: OrderRequest) -> None:
+        if req.side == "sell" and req.type in ("limit", "market"):
+            raise BrokerRejected(403, "refused")
+
+    r.b.on_place.append(refuse)
+    for _ in range(MAX_SELL_REFUSALS):
+        _out(r)
+    assert t.broker_sell_refusals == MAX_SELL_REFUSALS and tried
+    run(r, 10)  # its stop is back
+    r.b.fill(r.b.resting_stops(OCC)[0].id, "1.50")
+    run(r, 10)
+    assert not t.active and _on_file(r, t) == {}  # closed: nothing else of the gateway saves it again
+    r.oms.store.save = real  # type: ignore[method-assign]
+    run(r, 10)
+    assert _on_file(r, t) == {"sell_refused": False}
+
+
+def test_sz1_a_mark_that_cannot_be_saved_holds_back_neither_a_sell_nor_a_close(tmp_path: Path) -> None:
+    """One trade's file takes no write any more. Another trade's engine falls silent: the gateway closes it, and tries
+    the first one's mark only after that poll's sells."""
+    r = PatientRig(tmp_path)
+    r.arm()
+    other = _bought(r, OCC_2)
+    t = _exit_overdue(r)
+    r.gw.latches.trip = _full_disk  # type: ignore[method-assign]
+    did: list[str] = []
+    real = r.oms.store.save
+
+    def save(x: Trade) -> None:
+        if x is t:
+            did.append("mark")
+            _full_disk()
+        real(x)
+
+    r.oms.store.save = save  # type: ignore[method-assign,assignment]
+    run(r, 30)
+    r.b.fill(r.b.resting_stops(OCC)[0].id, "1.50")
+    run(r, 10)
+    assert not t.active and t.latched == {"exit_not_flat": False} and other.active and not sells(r, OCC_2)
+    r.b.on_place.append(lambda req: did.append(f"{req.side} {req.type}"))
+    while not sells(r, OCC_2):
+        r.clock.sleep(5)
+        r.gw.heartbeat("gap_hunter")
+        did.clear()
+        r.gw.poll()
+    assert did == ["sell limit", "mark"]
+    r.b.fill(sells(r, OCC_2)[0].id, "1.90")
+    run(r, 10, beat=("gap_hunter",))
+    assert not other.active and _on_file(r, other)["engine_silent"] is False
 
 
 # ---- SX-2 -------------------------------------------------------------------------------------------------------
