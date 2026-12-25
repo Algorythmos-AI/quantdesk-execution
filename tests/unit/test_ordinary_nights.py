@@ -199,8 +199,7 @@ NIGHTS: dict[str, tuple[int, int, int, int, str]] = {
     "2": (164, 88, 9, 2, "59964ce37913cfd1"),
     # a cancel is followed with held calls (LO-6): the exit goes on, longest bare time 55.1 -> 27.7 s, in all 92 -> 39 s
     "3": (109, 237, 26, 3, "b368038a44604228"),
-    # one more read of the stop whose cancel is out (LO-6), 0.1 s
-    "4": (275, 6, 6, 0, "9871f55af597cbd6"),
+    "4": (274, 6, 6, 0, "3b99246783c530de"),
     # as 3, and no exit begins without its calls (LO-4): longest bare time 88.2 -> 5.4 s and 21.2 -> 7.1 s
     "5": (180, 145, 45, 1, "0668799a5d11cd7b"),
     "6": (160, 0, 3, 0, "11ec91a2413bf57a"),

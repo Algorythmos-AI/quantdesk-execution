@@ -1786,6 +1786,9 @@ class OMS:
             return
         if self._working_sell(t) is not None or self.s.outage.follows(t.trade_id):
             return  # with the lease store lost the rule reads it, once a poll (DB-3): what is held is for its way back
+        known = self.s.known(sid)
+        if known is not None and statuses.is_terminal(known.status):
+            return  # its end is known, its fills with it: what follows is `sync`'s, on a view one more read would age
         at, reads = self._followed.setdefault(sid, (self.now(), 0))
         if (self.now() - at).total_seconds() < (FOLLOW_AFTER_S if not reads else reads * self.cfg.exit_hold_s):
             return

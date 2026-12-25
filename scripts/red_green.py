@@ -25359,6 +25359,16 @@ BREAKS += [
     ),
     b(
         "LO-4",
+        "unit/test_closes_under_load.py::test_lo4_a_stop_whose_end_is_known_is_not_read_again_and_the_stop_goes_back_in_the_last_poll_of_a_view[0]",
+        "oms/manager.py",
+        "a stop whose end is known is read again, and the view grows too old meanwhile",
+        (
+            "        if known is not None and statuses.is_terminal(known.status):\n            return  # its end is known, its fills",
+            "        if False:\n            return  # its end is known, its fills",
+        ),
+    ),
+    b(
+        "LO-4",
         "unit/test_closes_under_load.py::test_lo4_a_cancel_that_lands_late_with_every_call_used_is_followed_with_the_calls_the_trade_holds[1.0-exit]",
         "oms/manager.py",
         "a landed cancel waits for a position read that no call is left for",

@@ -158,6 +158,46 @@ def test_lo4_a_cancel_that_lands_late_with_every_call_used_is_followed_with_the_
     assert bare <= 12 and w.tries == []
 
 
+@pytest.mark.parametrize("sold", [0, 1])
+def test_lo4_a_stop_whose_end_is_known_is_not_read_again_and_the_stop_goes_back_in_the_last_poll_of_a_view(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sold: int
+) -> None:
+    """The exit's cancel landed and was read. Without a view the stop is not asked for once more: at 2 s a call the last
+    view, 29 s old when the exit's hold ends, would be too old for `sync` afterwards, and the lots bare until the next."""
+    r = _rig(tmp_path)
+    t = option_entry(r, 2)
+    (stop,) = r.b.resting_stops(OCC)
+    r.b.slow_cancel = True
+    r.submit(exit_intent(r, qty=2))
+    hold_from = r.clock()
+    if sold:
+        r.b.fill(stop.cid, "1.50", qty=sold)  # the stop sold a lot before its cancel landed
+    r.b.slow_cancel = False
+    r.b.settle()
+    r.gw.poll()  # reads the end, and the hold keeps a new stop back
+    view_at = r.clock()
+    known = r.oms.s.known(stop.id)
+    assert known is not None and known.status == "canceled" and not r.b.resting_stops(OCC)
+    asked, get = list[str](), r.b.get
+
+    def slow(broker_id: str, *a: Any, **k: Any) -> Any:
+        asked.append(broker_id)
+        r.clock.t += dt.timedelta(seconds=2)
+        return get(broker_id, *a, **k)
+
+    def no_answer() -> Any:
+        raise TransportError("BACKING_OFF")
+
+    monkeypatch.setattr(r.b, "get", slow)
+    monkeypatch.setattr(r.b, "account", no_answer)
+    r.clock.t += dt.timedelta(seconds=1)
+    r.gw.poll()  # the first poll without a view
+    r.clock.t = max(view_at + dt.timedelta(seconds=29), hold_from + dt.timedelta(seconds=r.oms.cfg.exit_hold_s))
+    assert (r.clock() - view_at).total_seconds() < 30
+    r.gw.poll()
+    assert stop.id not in asked and [x.qty for x in r.b.resting_stops(OCC)] == [2 - sold] and t.held == 2 - sold
+
+
 def _closing(r: Rig, net: RealReads) -> tuple[list[dt.datetime], list[int]]:
     """When the open orders were asked for, and what the protective window had left after each step."""
     asked, left = list[dt.datetime](), list[int]()
