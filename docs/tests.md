@@ -1731,7 +1731,7 @@ judged, as before.
 - `test_f8_the_limit_judged_is_the_journalled_arming_s_not_a_wider_one_the_source_serves_now`
 - `test_f8_the_limit_judged_is_the_journalled_arming_s_not_a_tighter_one_the_source_serves_now`
 - `test_f8_a_journalled_arming_that_no_longer_reads_gives_no_limit_and_none_is_made_up`
-- `test_f8_a_position_that_is_no_trade_of_ours_is_a_position_open`
+- `test_f8_a_position_that_is_no_trade_of_ours_is_not_judged_once_the_arming_is_lost`
 - `test_f8_a_latch_disarm_that_is_journalled_is_not_written_paged_or_reported_again_by_a_restart` (one event, one
   page, one journal row, one report, however many restarts follow)
 - `test_f8_a_latch_disarm_made_with_no_arming_held_is_not_made_again_by_a_restart`

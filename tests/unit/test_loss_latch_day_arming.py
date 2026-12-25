@@ -1,7 +1,7 @@
 """F8: which arming's limits the loss latches are judged by while none is held, and when.
 
 `tests/unit/test_loss_latch_unarmed.py` states the requirement for a restart that lost its arming. These pin the
-rest of the rule the fix follows (`Gateway._day_arming`): with no arming held and a position open, the limits are
+rest of the rule the fix follows (`Gateway._day_arming`): with no arming held and a trade of ours held, the limits are
 those of the arm record this gateway last accepted and journalled, if that was today (New York), however the arming
 came not to be held (withdrawn by the owner, run out, lost by a restart) and whatever the arm source serves now. A
 record that no longer reads gives no limit, and none is made up.
@@ -131,23 +131,22 @@ def test_f8_a_journalled_arming_that_no_longer_reads_gives_no_limit_and_none_is_
         assert _lose(r, PER_DAY * 100) == NOTHING
 
 
-def test_f8_a_position_that_is_no_trade_of_ours_is_a_position_open(tmp_path: Path) -> None:
-    """Armed with no trade, then the arming is lost and the account shows lots no trade of ours holds: the account
-    can lose on them, so the day's limit is judged. With the account flat nothing is (the requirement's guard)."""
+def test_f8_a_position_that_is_no_trade_of_ours_is_not_judged_once_the_arming_is_lost(tmp_path: Path) -> None:
+    """Armed with no trade, then the arming is lost and the account shows lots no trade of ours holds: they are not
+    judged by an arming nobody holds (FF-3). A latch they tripped would refuse the owner's next arming."""
     r = Rig(tmp_path)
     r.arm(per_day_max_loss_usd=float(PER_DAY))
     r.arm_record = None
     r.restart()
     _polls(r, 2)
     assert r.gw.arming is None and not r.oms.active()
-    assert r.gw._day_arming() is None  # flat: nothing to judge
     r.b.pos["XYZ"] = [5, Decimal("10.00"), AssetClass.STOCK]
     _polls(r, 1)
-    assert r.gw._day_arming() is not None
+    assert r.gw._day_arming() is None
     r.b.equity = r.b.last_equity - PER_DAY
     _polls(r, 3)
-    assert "day" in r.gw.latches.active(r.gw.ny_date()) and "DISARMED_LATCH" in r.pages
-    assert all(x.side != "sell" for x in r.b.orders.values())  # a latch sells nothing, least of all lots not ours
+    assert r.gw.latches.active(r.gw.ny_date()) == [] and "DISARMED_LATCH" not in r.pages
+    assert all(x.side != "sell" for x in r.b.orders.values())
 
 
 def _latch_disarms(r: Rig) -> tuple[int, int, int]:

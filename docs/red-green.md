@@ -1495,7 +1495,7 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | F8 | `test_f8_the_limit_judged_is_the_journalled_arming_s_not_a_wider_one_the_source_serves_now` | the limits are those of the record the arm source serves now, accepted or not (`gateway.py`) | yes | yes |
 | F8 | `test_f8_the_limit_judged_is_the_journalled_arming_s_not_a_tighter_one_the_source_serves_now` | the limits are those of the record the arm source serves now, accepted or not (`gateway.py`) | yes | yes |
 | F8 | `test_f8_a_journalled_arming_that_no_longer_reads_gives_no_limit_and_none_is_made_up` | a journalled arming that does not read stops the poll instead of giving no limit (`gateway.py`) | yes | yes |
-| F8 | `test_f8_a_position_that_is_no_trade_of_ours_is_a_position_open` | only a trade of ours counts as a position open (`gateway.py`) | yes | yes |
+| F8 | `test_f8_a_position_that_is_no_trade_of_ours_is_not_judged_once_the_arming_is_lost` | lots that are no trade of ours are judged by an arming nobody holds (`gateway.py`) | yes | yes |
 | F8 | `test_f8_a_latch_disarm_that_is_journalled_is_not_written_paged_or_reported_again_by_a_restart` | with no arming held, the LATCH disarm already recorded for the arming is made again (`gateway.py`) | yes | yes |
 | F8 | `test_f8_a_latch_disarm_made_with_no_arming_held_is_not_made_again_by_a_restart` | with no arming held, the LATCH disarm already recorded for the arming is made again (`gateway.py`) | yes | yes |
 | F8 | `test_f8_a_latch_fault_marked_before_a_restart_is_still_a_fault_after_it` | the recorded LATCH disarm is taken back without its fault mark (`gateway.py`) | yes | yes |
@@ -1513,7 +1513,7 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | F4 | `test_f4_a_restart_with_the_unsaved_sell_filled_meanwhile_sends_no_second_sell` | a restart does not give a sell the trade's file does not name back to its trade (`oms/manager.py`) | yes | yes |
 | F4 | `test_f4_a_restart_with_the_unsaved_sell_still_working_keeps_it_the_trade_s_one_sell` | a restart does not give a sell the trade's file does not name back to its trade (`oms/manager.py`) | yes | yes |
 | F4 | `test_f4_a_stop_that_went_back_unsaved_is_the_trade_s_one_stop_after_a_restart` | a restart does not take the stop the trade's file does not name for the trade's stop (`oms/manager.py`) | yes | yes |
-| F4 | `test_f4_a_restart_after_a_disk_that_took_neither_the_file_nor_the_journal_sends_no_second_sell` | a sell is sized by the trade's own count, not by what the account shows available (`oms/manager.py`) | yes | yes |
+| F4 | `test_f4_a_restart_after_a_disk_that_took_neither_the_file_nor_the_journal_sends_no_second_sell` | the broker's order list is never read at a start (`oms/manager.py`) | yes | yes |
 | FF-1 | `test_ff1_a_sell_the_disk_never_took_that_filled_is_not_sold_again_from_other_lots` | the broker's order list is never read at a start (`oms/manager.py`) | yes | yes |
 | FF-1 | `test_ff1_an_unfilled_sell_the_disk_never_took_is_followed_to_its_end_and_the_stop_rests_again` | the broker's order list is never read at a start (`oms/manager.py`) | yes | yes |
 | FF-1 | `test_ff1_a_stop_that_went_back_while_the_disk_was_full_is_the_trade_s_one_stop` | the broker's order list is never read at a start (`oms/manager.py`) | yes | yes |

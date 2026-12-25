@@ -12749,8 +12749,8 @@ BREAKS += [
         "F4",
         f"{XU}::test_f4_a_restart_after_a_disk_that_took_neither_the_file_nor_the_journal_sends_no_second_sell",
         "oms/manager.py",
-        "a sell is sized by the trade's own count, not by what the account shows available",
-        ("        qty = min(qty, t.held, fresh.qty_available)", "        qty = min(qty, t.held)"),
+        "the broker's order list is never read at a start",
+        ("        if not self.unread:\n            return True\n", "        return True\n"),
     ),
     b(
         "F8",
@@ -12799,12 +12799,12 @@ BREAKS += [
     ),
     b(
         "F8",
-        f"{LD}::test_f8_a_position_that_is_no_trade_of_ours_is_a_position_open",
+        f"{LD}::test_f8_a_position_that_is_no_trade_of_ours_is_not_judged_once_the_arming_is_lost",
         "gateway.py",
-        "only a trade of ours counts as a position open",
+        "lots that are no trade of ours are judged by an arming nobody holds",
         (
+            "        if raw is None or not any(t.held > 0 for t in self.oms.active()):\n",
             "        if raw is None or not self._holding():\n",
-            "        if raw is None or not self.oms.active():\n",
         ),
     ),
     b(

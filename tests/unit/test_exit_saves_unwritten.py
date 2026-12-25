@@ -358,29 +358,29 @@ def test_f4_a_stop_that_went_back_unsaved_is_the_trade_s_one_stop_after_a_restar
 def test_f4_a_restart_after_a_disk_that_took_neither_the_file_nor_the_journal_sends_no_second_sell(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fate: str
 ) -> None:
-    """The whole disk was full: the sell went out and neither the trade's file nor the journal has it, so the next
-    process cannot know of it. What is left is the account itself: a sell is never larger than what its fresh
-    position shows available, and a sell that still works holds every lot. So nothing is sent, for the exit posted
-    again, a new exit or kill 3, and the owner is paged that the lots cannot be given a stop."""
+    """The whole disk was full: the sell went out and neither the trade's file nor the journal has it. The next
+    process finds it in the broker's own order list (FF-1) before it sends anything: it is the trade's one sell again.
+    Filled, the trade is closed and nothing is sent, for the exit posted again, a new exit or kill 3. Still working, it
+    is followed to its end like any sell, and the lots are sold once."""
     r, t, disk, doc = _died_with_the_sell_working(tmp_path, monkeypatch, journal_too=True)
     disk.full = None
     (first,) = r.b.working(SYM)
     if fate == "filled":
         r.b.fill(first.id, "19.98")
-    assert r.journal.healthy and r.oms._working_sell(t) is None and t.exit_cids == []  # the next process knows nothing
+    assert r.journal.healthy and r.oms._working_sell(t) is None and t.exit_cids == []  # no record knows of it
     orders, check, pages = set(r.b.orders), never_oversold(r), len(r.pages)
+    r.clock.sleep(120)  # the lease of the process before runs out: this one may send, and reads the list
     r.kill(3)
     for _ in range(40):
         r.submit(dict(doc))
         r.submit(exit_doc(r, 19.97))
         polls(r, 1, check)
-    assert set(r.b.orders) == orders and sold(r) == (LOTS if fate == "filled" else 0)
+    assert t.exit_cids[0] == first.cid and "ORDER_FOUND_AT_BROKER" in [n[1] for n in t.notes]
     if fate == "still_working":
-        assert [x.id for x in r.b.working(SYM)] == [first.id] and covered(r)
-        assert "UNPROTECTED_NO_ROOM" in r.pages[pages:]
-        # every flatten stopped at what the account shows available, ahead of the sender's own refusal of an oversell
-        assert "EXIT_NOTHING_AVAILABLE" in [n[1] for n in t.notes] and "FLATTEN_FAILED" not in r.pages[pages:]
-        r.b.fill(first.id, "19.98")
+        assert sold(r) == 0 and covered(r) and r.b.orders[first.id].status == "canceled"  # kill 3 asked for less
+        r.fill_sells_when_sleeping(SYM, kind="market", price="19.90")  # the collars are used up by now
         polls(r, 10, check)
-    assert set(r.b.orders) == orders and sold(r) == LOTS and r.b.held_qty(SYM) == 0
-    assert {"EXIT_POSITION_SHORTFALL", "POSITION_SHORTFALL"} & set(r.pages[pages:])  # the books and the account differ
+    else:
+        assert set(r.b.orders) == orders
+    assert sold(r) == LOTS and r.b.held_qty(SYM) == 0 and t.state == "closed"
+    assert not {"EXIT_POSITION_SHORTFALL", "POSITION_SHORTFALL", "UNPROTECTED_NO_ROOM"} & set(r.pages[pages:])
