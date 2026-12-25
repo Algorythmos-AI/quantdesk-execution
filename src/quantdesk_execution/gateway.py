@@ -1741,7 +1741,7 @@ class Gateway:
             )
             t.notes.append([to_utc_iso(self.now()), "DELIVERY", *ours])
             self.oms.trades[t.trade_id] = t
-            self.oms.save(t)  # protect() rests its plain stop; the owner or the session's end sells it
+            self.oms.save(t)  # protect() rests its plain stop; sold by the owner, SESSION_END or PROTECT_FAILED
             self._page_once("DELIVERY_PROTECTED")
         if changed:
             deliveries.save(self.data_dir, known)

@@ -65,7 +65,7 @@ All measured back from the session's close, so a half day moves them too (a 16:0
 **14:55** the gateway itself sends do-not-exercise for anything still held, and the `expiry-sweep` job (14:55, and
 11:55 for half days) is the backstop. Alpaca asks for DNE before 15:00 ET.
 
-## 4. Option deliveries (E14): protected, sold at the session's end or by the owner
+## 4. Option deliveries (E14): protected, sold by the owner, at the session's end, or when no stop can be rested
 
 Exercises and assignments are non-trade activities (OPEXC, OPASN, OPEXP and the paired stock OPTRD), never stream
 events, and Alpaca may post them the next morning. Two jobs read them: **16:45** (`eod-reconcile`, the session's own)
@@ -74,9 +74,11 @@ in `/data/deliveries.json` under its own id, `dlv-YYYYMMDD-nnnn` (`{id: {symbol,
 `OPTION_DELIVERY`. From then on a recorded delivery is a known position (not `UNKNOWN_POSITION`) held by an internal
 trade (engine `execution`).
 
-The gateway rests a plain protective stop on it. No engine and no kill sells it, but **the session's end does**: a
-delivery whose trade is open is flattened before the close like every trade (`_session_rules`, `SESSION_END`). Whether it
-should stay overnight instead is a question for the owner. Before that it waits for the owner:
+The gateway rests a plain protective stop on it. No engine and no kill sells it, but **the gateway itself does in two
+cases**, as with every trade: before the close (`_session_rules`, `SESSION_END`), and when its stop cannot be rested
+(`_give_up`, `PROTECT_FAILED`, paged `PROTECT_FAILED_CLOSING`). Whether it should stay overnight instead is a question for
+the owner. A trade opened when the account held more shares than were recorded holds and sells those too. Otherwise it
+waits for the owner:
 
 - the owner's `close_delivery` control appears in `GET /control/state` as `close_deliveries`:
   `[{"seq", "hash", "engine": "execution", "symbol_ref": "<delivery id>", "qty", "ts"}]`;
@@ -87,15 +89,16 @@ should stay overnight instead is a question for the owner. Before that it waits 
 - a request naming no recorded delivery is journalled `NO_SUCH_DELIVERY` and skipped.
 
 One trade holds every open delivery of its stock. Once that trade has sold them (its stop, the owner's request, the
-session's end) they are closed at once, whatever the positions still show: that read can be older than the sale, or lag
+gateway's own close) they are closed at once, whatever the positions still show: that read can be older than the sale, or lag
 it, and a trade opened from it would rest a stop for shares that are gone, which a broker that lends stock takes as a
 short sale. A read that lags past a second view, or shares that remain, are `UNKNOWN_POSITION`: paged, disarmed, nothing
 sent, and **shares that do remain have no stop** until the owner acts.
 
 A delivery the trade holds is counted once, by the trade, so shares beyond the deliveries are `UNKNOWN_POSITION` too.
-One gap stays: after the owner had a part of a delivery sold, up to as many other shares as that part are not reported
-(40 of 100 sold: 40 more shares are silent, the 41st pages). When a delivery was sold today (the New York day), the stop of the next one of that stock is for the
-recorded shares only; after an earlier sale, as with none, it is for all the account holds of it.
+One gap stays: after a part of a delivery was sold, by the owner's request or by its stop filled in part, up to as many
+other shares as that part are not reported (40 of 100 sold: 40 more shares are silent, the 41st pages). When a delivery was sold today (the New York day), the stop of the next one of that stock is for the
+recorded shares only; after an earlier sale, as with none, it is for all the account holds of it. A sale whose time
+cannot be read counts as today's.
 
 A short delivery is paged for the owner and not touched.
 

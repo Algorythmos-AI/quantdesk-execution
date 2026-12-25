@@ -939,8 +939,8 @@ def test_fx1_a_delivery_has_no_entry_of_ours_and_is_not_held_after_a_restart(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The stock of an exercised option was bought by no order of ours, so there is no stop made with one to ask for: a
-    hold for it would never end, with no stop and no owner's close. (Kill 3 does not sell a delivery, restart or not:
-    only the owner does.)"""
+    hold for it would never end, with no stop and no owner's close. (Kill 3 does not sell a delivery, restart or not;
+    the owner, the session's end and a stop that cannot be rested do.)"""
     monkeypatch.setattr(os, "fsync", lambda fd: None)
     r = Rig(tmp_path, now=dt.datetime(2026, 12, 4, 16, 45, tzinfo=ET))
     r.b.nta = [{"type": "OPEXC", "symbol": OCC, "qty": "-1"}, {"type": "OPTRD", "symbol": SYM, "qty": "100"}]
