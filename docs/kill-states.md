@@ -97,7 +97,7 @@ to 12 s after the link died and the first poll after the link's return renewed.
 
 **After a freeze the next gateway can wait one more TTL.** A renewal that lay in the frozen server's socket is carried out
 when the server runs again, and the row is then this holder's for 120 s from that moment. A gateway that still polls simply
-goes on. If it is gone, the next one gets the lease only when the row runs out: 121 s after a freeze of 33 s, in one run.
+goes on. If it is gone, the next one gets the lease only when the row runs out: 120 to 121 s after its return, in three runs.
 There is never a second writer: an answer to a call given up is not used, and the next gateway is refused until then. A
 gateway that is refused lets the advisory lock go at once, so an old and a new one can overlap at a deploy.
 
@@ -165,6 +165,10 @@ A trade that is held back pages these and not `FLATTEN_FAILED`: the cut-off is a
 
 *What this does not cover.*
 - The gateway restarts while the store is away: it holds no lease and sends nothing. The stops at the broker stay.
+- **A broker so slow that fewer than three polls fit in the outage.** The start needs 45 s and three missed renewals. When
+  one poll or one exit lasts most of the outage, the store can be back before the third miss, after 60 to 90 s in the
+  cases seen (calls of 2 to 3 s): then nothing is latched and the gateway stays armed. The cut-off holds from 45 s all
+  the same.
 - `DATABASE_LOST_NO_STOP` can be paged now and then for a stop that does rest, when it could not be read back.
 - A do-not-exercise instruction is still sent after the window has ended, as before this rule.
 - A latch folder that cannot be written, and then a restart: the latch is lost with the memory that held it.

@@ -1776,6 +1776,7 @@ unit/test_database_lost.py, on a clock of its own, with production's waits and a
 - `test_db3_two_trades_leave_room_to_put_back_both`
 - `test_db3_a_second_gateway_gets_the_lease_only_after_our_last_send_and_we_send_nothing_after`
 - `test_db3_a_partial_exit_is_not_started_once_the_whole_trade_is_being_closed`
+- `test_db3_a_partial_exit_is_held_from_the_moment_the_whole_trade_is_being_closed` (44 and 46 s, two and three misses)
 - `test_db4_without_a_fresh_quote_the_stop_is_left_alone`
 - `test_db4_a_quote_that_comes_back_before_the_cut_off_is_used`
 - `test_db4_an_old_unknown_halt_never_sells_on_the_brokers_mark_without_a_quote`

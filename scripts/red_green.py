@@ -13281,6 +13281,20 @@ BREAKS += [
         "the cancel of an entry waits for the third missed renewal",
         ("        if (self.gw.lease.unrenewed_s() or 0.0) >= START_S:", "        if self.closing():"),
     ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_a_partial_exit_is_held_from_the_moment_the_whole_trade_is_being_closed[44.0-3-True]",
+        "risk/database_lost.py",
+        "a part is held two seconds before the close starts",
+        ("age >= START_S and self._failed", "age >= START_S - 2 and self._failed"),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_a_partial_exit_is_held_from_the_moment_the_whole_trade_is_being_closed[46.0-2-True]",
+        "risk/database_lost.py",
+        "a part is held after two missed renewals",
+        ("age >= START_S and self._failed >= FAILED_RENEWALS", "age >= START_S"),
+    ),
 ]
 
 

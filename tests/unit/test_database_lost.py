@@ -620,6 +620,21 @@ def test_db3_a_partial_exit_is_not_started_once_the_whole_trade_is_being_closed(
     assert s.log == [] and s.stop_rests(2)
 
 
+@pytest.mark.parametrize(("age_s", "misses", "sold"), [(44.0, 3, True), (46.0, 2, True), (46.0, 3, False)])
+def test_db3_a_partial_exit_is_held_from_the_moment_the_whole_trade_is_being_closed(
+    tmp_path: Path, age_s: float, misses: int, sold: bool
+) -> None:
+    s = Sim(tmp_path, lots=2, call_s=0.05)  # so fast that all of its way back still fits
+    s.store.fail_s = 0.0
+    s.lose()
+    s.r.quotes.q.pop(OCC)
+    for _ in range(misses):
+        s.poll()
+    s.r.clock.t += dt.timedelta(seconds=age_s - s.age)
+    s.r.submit(s.r.intent("exit", engine="options_clone", option=True, qty=1, limit=1.9, stop=None, reason="TARGET"))
+    assert bool(s.sent("place", "limit")) is sold
+
+
 # ---- DB-4: no price, no cancel ---------------------------------------------------------------------------------
 @pytest.mark.parametrize("quote", ["none", "old", "no bid", "halted", "halt unknown"])
 def test_db4_without_a_fresh_quote_the_stop_is_left_alone(tmp_path: Path, quote: str) -> None:

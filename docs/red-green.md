@@ -1571,3 +1571,5 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | DB-3 | `test_db3_an_exit_starts_only_with_time_for_the_five_calls_up_to_its_sell` | an exit starts with time for four calls (`oms/sender.py`) | yes | yes |
 | DB-3 | `test_db3_the_time_a_broker_takes_for_an_order_is_measured_too` | the time of an order's own call is not measured (`oms/sender.py`) | yes | yes |
 | DB-3 | `test_db3_an_entry_that_still_works_is_cancelled_before_the_window_ends_however_slow_the_broker[10.0]` | the cancel of an entry waits for the third missed renewal (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_a_partial_exit_is_held_from_the_moment_the_whole_trade_is_being_closed[44.0-3-True]` | a part is held two seconds before the close starts (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_a_partial_exit_is_held_from_the_moment_the_whole_trade_is_being_closed[46.0-2-True]` | a part is held after two missed renewals (`risk/database_lost.py`) | yes | yes |
