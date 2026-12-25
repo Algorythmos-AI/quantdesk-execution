@@ -35,6 +35,21 @@ is paged once, `LATCH_<KIND>`, at the priority that wakes the owner. Exits and p
                   disk (each trade's `exit_intents`, and the intents themselves, which a start reads back from the
                   journal), so a restart between the two loses nothing. The exit itself goes out as any other.
 
+The first-fill closers (F7) are here too. They add no latch of their own: a trade the gateway closes because it could
+not keep it protected trips `unprotected`, the latch that already means that.
+
+  * A fill with no stop the broker has shown within `first_stop_s` of it, on the broker's own times
+    (protect/first_stop.py), is treated as unprotected: the trade is noted STOP_NOT_CONFIRMED_IN_TIME and closed by
+    the closer the manager already has for a stop that cannot be kept resting (`OMS._give_up`:
+    PROTECT_FAILED_CLOSING, the collared flatten), one try each GIVE_UP_EVERY until it is flat, across restarts.
+    The trade is not marked given up: between the tries the manager keeps a stop under it as for any other trade.
+    Judged on a fresh view only, once a trade in this process; a trade judged in time is not asked again, and one
+    the manager has itself given up is the manager's to close.
+  * A trade the manager gave up (more than `max_rerest` tries to rest its stop again, the H1 timer) or that the
+    rule above closes trips `unprotected`, once a trade, at the next poll with a fresh view: the gateway does not
+    stay armed after closing a trade it could not protect. One already closed before this process started is not
+    counted again.
+
 The gateway calls `poll` once a poll, after the trades are synced and the kill states applied, on this poll's view of
 the broker or the last usable one, and `asked` for each engine intent it has matched to a trade, before that intent
 runs. A latch file that cannot be written is paged LATCH_UNREADABLE and, while armed, disarms as an unreadable latch
@@ -51,7 +66,9 @@ from typing import TYPE_CHECKING, Any, Final
 from quantdesk_core.clock import to_utc_iso
 from quantdesk_core.ids import IdError, parse_intent_id
 
+from quantdesk_execution.oms.manager import GIVE_UP_EVERY
 from quantdesk_execution.oms.trades import Trade
+from quantdesk_execution.protect.first_stop import stop_in_time
 
 if TYPE_CHECKING:
     from quantdesk_execution.gateway import Gateway
@@ -61,8 +78,14 @@ EXIT_NOT_FLAT: Final = "exit_not_flat"
 SELL_REFUSED: Final = "sell_refused"
 HELD_PAST_CLOSE: Final = "held_past_close"
 BLIND_EXITS: Final = "blind_exits"
+UNPROTECTED: Final = "unprotected"  # the existing latch (risk/latches.py): what the first-fill closers trip
 CLOSING: Final = ("exit", "flatten")
 BLIND: Final = re.compile(r"EXIT_BLIND(_R\d+)?")  # the engine's code for a blind exit, and for its later attempts
+LATE: Final = "STOP_NOT_CONFIRMED_IN_TIME"  # the note on a trade whose first stop the broker did not show in time
+
+
+def _late(t: Trade) -> bool:
+    return any(n[1:2] == [LATE] for n in t.notes)
 
 
 class StandingStops:
@@ -70,6 +93,11 @@ class StandingStops:
         self.gw = gw
         self._started = gw.hb.monotonic()  # this process's start, on the heartbeats' clock
         self._session_since: float | None = None  # the first poll that found the session open, on the same clock
+        self._stop_in_time: set[str] = set()  # trades whose first stop was judged in time (F7), in this process
+        # trades given up that `unprotected` was tripped for; one closed before this start is not counted again
+        self._given_up = {
+            t.trade_id for t in gw.oms.trades.values() if (t.protect_given_up or _late(t)) and not t.active
+        }
 
     # ---- plumbing --------------------------------------------------------------------------------------------
     def _trip(self, kind: str) -> None:
@@ -128,11 +156,41 @@ class StandingStops:
     # ---- each poll -------------------------------------------------------------------------------------------
     def poll(self, *, fresh: bool) -> None:
         """`fresh`: the account was read at this poll (otherwise the last usable view stands)."""
+        self._checked(lambda: self._first_stops(fresh=fresh))
         self._checked(self._silent_engines)
         self._checked(self._sells_refused)
         if fresh:
             self._checked(self._exits_not_flat)
             self._checked(self._held_past_close)
+
+    def _first_stops(self, *, fresh: bool) -> None:
+        gw = self.gw
+        now = gw.now()
+        for t in list(gw.oms.active()):
+            if t.state != "open" or t.held <= 0:
+                continue
+            late = _late(t)
+            if fresh and not late and not t.protect_given_up and t.trade_id not in self._stop_in_time:
+                verdict = stop_in_time(gw.oms, t, now, gw.lim.first_stop_s)
+                if verdict:
+                    self._stop_in_time.add(t.trade_id)
+                elif verdict is False:
+                    gw.oms.note(t, LATE)  # on the trade's file: a restart goes on closing it
+                    late = True
+            last = dt.datetime.fromisoformat(t.give_up_at) if t.give_up_at else None
+            if late and (last is None or now - last >= GIVE_UP_EVERY):
+                # the manager's own closer, one try each GIVE_UP_EVERY until the trade is flat. Between the tries
+                # the manager keeps a stop under the trade as for any other (the trade is not marked given up)
+                try:
+                    gw.oms._give_up(t, gw.positions, gw.open_orders)
+                except Exception as e:  # noqa: BLE001 — one trade's failure (a lost lease) never stops the poll
+                    gw._page_once(getattr(e, "code", "TRADE_SYNC_FAILED"))
+        if not fresh:
+            return  # like the latch's own count (`Gateway._count_unprotected`): never on a view that was not read
+        for t in list(gw.oms.trades.values()):
+            if (t.protect_given_up or _late(t)) and t.trade_id not in self._given_up:
+                self._trip(UNPROTECTED)
+                self._given_up.add(t.trade_id)  # only once the latch stands: a failed write is tried again
 
     def _silent_engines(self) -> None:
         gw = self.gw
