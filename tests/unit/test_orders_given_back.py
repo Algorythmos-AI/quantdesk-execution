@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import datetime as dt
 from collections.abc import Callable
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -33,7 +34,7 @@ from quantdesk_execution.broker.alpaca import AlpacaBroker
 from quantdesk_execution.broker.base import BrokerRejected, TransportError
 from quantdesk_execution.oms.manager import OmsConfig
 from quantdesk_execution.oms.trades import Trade
-from quantdesk_execution.types import BrokerOrder, OrderRequest
+from quantdesk_execution.types import AssetClass, BrokerOrder, OrderRequest
 from unit.test_exit_saves_unwritten import (
     LOTS,
     SYM,
@@ -395,6 +396,30 @@ def test_ff1_while_the_list_cannot_be_read_nothing_is_sold_or_cancelled_and_it_i
     answers()
     polls(r, 5)
     assert t.state == "closed" and t.held == 0 and set(r.b.orders) == set(orders) and sold(r) == LOTS
+
+
+def test_ff1_what_the_process_before_sent_while_it_still_held_the_lease_is_found_too(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The new process is up and polls while the lease is still the other one's, which can send until it has run out.
+    A list read then would say nothing of that order, and it is read once: it waits for the lease."""
+    r, _, _ = opened(tmp_path, monkeypatch)
+    t, asked = next_process(r), _list_reads(r)
+    polls(r, 2)
+    assert not r.lease.ok() and asked == []
+    assert UNREAD not in r.pages  # nothing is wrong with the list: it was not asked for
+    assert "LEASE_FENCED" in r.submit(exit_doc(r)).codes  # as any sell of a process without the lease, before too
+    (stop,) = r.b.resting_stops(SYM)
+    r.b.cancel(stop.id)
+    lost = OrderRequest(f"{t.trade_id}-x0", SYM, "sell", LOTS, "limit", "day", AssetClass.STOCK, Decimal("19.98"))
+    r.b.fill(r.b.place(lost).id, "19.98")
+    _more_lots(r)
+    r.clock.sleep(LEASE_RUNS_OUT_S)
+    r.fill_sells_when_sleeping(SYM)
+    r.kill(3)
+    polls(r, 10)
+    assert r.lease.ok() and len(asked) == 1
+    assert t.state == "closed" and sold(r) == LOTS and r.b.held_qty(SYM) == LOTS
 
 
 def test_ff1_while_the_list_cannot_be_read_a_resting_stop_stays_as_it_is(
