@@ -18,8 +18,8 @@ from quantdesk_execution.oms.trades import Trade
 from quantdesk_execution.types import BrokerOrder, OrderRequest
 from unit.test_two_stops import Watched
 
-NOT_FOUND_ONLY = "a stop judged absent by 404s is replaced without asking the position: the lost orders' next head"
-REFUSED_403 = "a second stop refused for lots held back counts as a failed protection: the lost orders' next head"
+NOT_FOUND_ONLY = "named limit (LO-21 is out): a stop judged absent by 404s is replaced without asking the position"
+THREE_POLLS = "named limit: a stop settled as never arrived is not the trade's stop, and polls without one disarm"
 ANSWERS = ("no answer", "not found")
 
 
@@ -111,15 +111,24 @@ def test_joined_a_strict_broker_never_sells_the_lot_of_a_hidden_stop_twice(
     assert s.r.b.held_qty(OCC) == 0 and s.w.over == 0
 
 
-@pytest.mark.xfail(strict=True, reason=REFUSED_403)
-@pytest.mark.parametrize("lookup", ANSWERS)
-def test_joined_a_second_stop_refused_for_lots_held_back_neither_closes_nor_disarms(
-    tmp_path: Path, lookup: str
-) -> None:
+def _refused(tmp_path: Path, lookup: str) -> Hidden:
     s = Hidden(tmp_path, lookup=lookup, free="wrong", lax=False)
     s.run(50)  # before the 60 s after which a trade with no known stop disarms by itself
     assert s.refused and all(x.type == "stop" for x in s.refused)
-    assert s.r.gw.armed() and not [p for p in s.r.pages if p.startswith("PROTECT_FAILED_CLOSING")]
+    return s
+
+
+@pytest.mark.parametrize("lookup", ANSWERS)
+def test_joined_a_second_stop_refused_for_lots_held_back_does_not_close(tmp_path: Path, lookup: str) -> None:
+    s = _refused(tmp_path, lookup)
+    assert not [p for p in s.r.pages if p.startswith("PROTECT_FAILED_CLOSING")]
+    assert s.t.rerests == 0 and not s.t.protect_given_up and s.t.exit_cids == [] and s.stops == 1
+
+
+@pytest.mark.xfail(strict=True, reason=THREE_POLLS)
+@pytest.mark.parametrize("lookup", ANSWERS)
+def test_joined_a_second_stop_refused_for_lots_held_back_does_not_disarm(tmp_path: Path, lookup: str) -> None:
+    assert _refused(tmp_path, lookup).r.gw.armed()
 
 
 @pytest.mark.xfail(

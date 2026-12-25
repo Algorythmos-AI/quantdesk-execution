@@ -4,6 +4,8 @@ protection: the trade is not given up, and the first stop is its stop again. Thr
 
 from __future__ import annotations
 
+import datetime as dt
+import itertools
 from collections.abc import Callable
 from dataclasses import replace
 from decimal import Decimal
@@ -126,11 +128,17 @@ def test_lo16_a_close_refused_beside_the_first_stop_blocks_nothing_and_goes_out_
 
     if how == "kill3":
         r.kill(int(KillState.FLATTEN), ENGINE)
-    for _ in range(60):
+    for _ in range(50):
+        step()
+    assert len(refused) >= 4 and r.gw.armed()  # 250 s: the refusals alone disarm nothing
+    for _ in range(10):
         step()
     assert len(refused) >= 4 and refused[0].type == "limit"
     assert t.sell_refusals == 0 and t.rerests == 0
-    assert not t.sell_blocked and not t.protect_given_up and t.held == 1 and resting(r) == [1] and r.gw.armed()
+    assert not t.sell_blocked and not t.protect_given_up and t.held == 1 and resting(r) == [1]
+    # an engine's exit of a whole trade that is not flat after 300 s disarms, whatever held it (risk/standing.py)
+    late = ["exit_not_flat"] if how == "exit" else []
+    assert r.gw.latches.active(r.gw.ny_date()) == late and r.gw.armed() == (not late)
     assert "SELL_REFUSED_REPEATEDLY" not in r.pages and "PROTECT_FAILED_CLOSING" not in r.pages
     ends[0]()
     r.b.cancel = plain  # type: ignore[method-assign]
@@ -197,8 +205,11 @@ def test_lo16_a_stop_settled_as_never_arrived_may_be_what_holds_the_lot(tmp_path
     """Its send got no answer and its lookups say 404 for 20 s, but it rests. The second one is refused."""
     r, t = _bought(tmp_path)
     refused, plain, sent = _refuses(r, UNCOVERED), r.b.place, list[str]()
+    closes = list[dt.datetime]()
 
     def place(req: OrderRequest) -> Any:
+        if req.type == "limit" and req.side == "sell":
+            closes.append(r.clock())
         if is_stop(req) and not sent:
             sent.append(plain(req).id)
             _hidden(r, sent[0], says_404=True)
@@ -208,7 +219,11 @@ def test_lo16_a_stop_settled_as_never_arrived_may_be_what_holds_the_lot(tmp_path
     r.b.place = place  # type: ignore[method-assign]
     r.b.fill(t.entry_cid, "2.00")
     polls(r, 200, every=5.0)
-    assert 3 <= len(refused) <= 7 and t.rerests <= 1 and not t.protect_given_up and t.held == 1
+    stops = [x for x in refused if is_stop(x)]
+    assert 3 <= len(stops) <= 6 and t.rerests <= 1 and not t.protect_given_up and t.held == 1
+    # beside them the closer of a trade whose first stop was not seen within 60 s (F7), once a minute
+    assert len(refused) == len(stops) + len(closes) and closes
+    assert all((b - a).total_seconds() >= 60 for a, b in itertools.pairwise(closes))
     assert "NO_STOP_ORDER_UNKNOWN" in r.pages and resting(r) == [1]
 
 

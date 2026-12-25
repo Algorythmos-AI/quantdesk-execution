@@ -947,7 +947,7 @@ BREAKS: list[Break] = [
     ),
     b(
         "LO-19",
-        "unit/test_fill_without_price.py::test_lo19_the_stop_does_not_wait_for_the_price_of_the_fill",
+        "unit/test_fill_without_price.py::test_lo19_the_stop_does_not_wait_for_the_price_of_the_fill[a restart, the list read once]",
         "oms/manager.py",
         "the stop waits for the price of the fill",
         (
@@ -14598,6 +14598,27 @@ BREAKS += [
         "oms/manager.py",
         "a stop that goes missing after the cut-off uses up a try",
         ("if not self.s.outage.keeps_trying(t.trade_id):  # not counted", "if True:  # not counted"),
+    ),
+    b(
+        "LO-16",
+        "unit/test_joined_held_lots.py::test_joined_a_missing_stop_that_an_outage_did_not_count_is_not_taken_back_from_the_tries",
+        "oms/manager.py",
+        "a missing stop that an outage did not count is taken back from the tries",
+        (
+            "            if not self.s.outage.keeps_trying(t.trade_id):  # not counted then, so nothing to take back (LO-16)\n                self._missed[t.trade_id] = self.s.ob.by_broker_id.get(t.stop_broker_id, t.stop_cid)\n",
+            "            self._missed[t.trade_id] = self.s.ob.by_broker_id.get(t.stop_broker_id, t.stop_cid)\n            if not self.s.outage.keeps_trying(t.trade_id):\n",
+        ),
+    ),
+    b(
+        "LO-19",
+        "unit/test_fill_without_price.py::test_lo19_a_close_asked_while_the_order_list_is_unread_after_a_restart_sends_nothing[kill3]",
+        "oms/manager.py",
+        "a close goes out while the order list has not been read since the start",
+        ("        if self._list_unread(t) and (self._may_send()", "        if False and (self._may_send()"),
+        (
+            "        if self._list_unread(t):\n            if not t.stop_broker_id:\n",
+            "        if False:\n            if not t.stop_broker_id:\n",
+        ),
     ),
     b(
         "DB-3",

@@ -11,9 +11,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from quantdesk_core.kill import KillState
 
 from doubles.real_reads import RealReads
-from doubles.rig import Rig
+from doubles.rig import OCC, Rig
 from quantdesk_execution.broker.stream import TradeUpdate
 from quantdesk_execution.oms.trades import Trade
 from unit.test_gone_by_the_views import _bought
@@ -50,14 +51,48 @@ def _counted(r: Rig) -> list[Decimal]:
     return seen
 
 
-def test_lo19_the_stop_does_not_wait_for_the_price_of_the_fill(tmp_path: Path) -> None:
-    """The process ends right after the stream told it, so the next one has the fill on record without its price."""
+@pytest.mark.parametrize("after", ["the same process", "a restart, the list read once", "a restart, no list"])
+def test_lo19_the_stop_does_not_wait_for_the_price_of_the_fill(tmp_path: Path, after: str) -> None:
+    """The process ends right after the stream told it, so the next one has the fill on record without its price.
+    When that one cannot read the order list either, an order of the trade may be out unknown to it, and for the 120 s of
+    a lost order's window nothing is sent for the trade (FF-1, FX-4). A named limit, docs/state-machine.md."""
     r, t, _ = _bought_blind(tmp_path)
-    r.restart()
-    RealReads(r).dead = lambda kind, key: kind in ("id", "cid", "list")
-    assert polls(r, 60, every=2.0, until=lambda: bool(resting(r))) <= 4
+    if after != "the same process":
+        r.restart()
+        net, lists = RealReads(r), 1 if after == "a restart, the list read once" else 0
+        net.dead = lambda kind, key: (
+            kind in ("id", "cid") or (kind == "list" and [c[1] for c in net.calls].count("list") > lists)
+        )
+        net.change = lambda kind, key, body: [x | {"filled_avg_price": None} for x in body] if kind == "list" else body
+    most = 124 if after == "a restart, no list" else 4
+    assert polls(r, 180, every=2.0, until=lambda: bool(resting(r))) <= most
     t = r.oms.trades[t.trade_id]
     assert resting(r) == [1] and t.held == 1 and t.avg_entry is None
+    assert ("NO_KNOWN_STOP" in r.pages) == (most == 124)  # told after 62 s
+
+
+@pytest.mark.parametrize("how", ["kill3", "session end"])
+def test_lo19_a_close_asked_while_the_order_list_is_unread_after_a_restart_sends_nothing(
+    tmp_path: Path, how: str
+) -> None:
+    """The limit above, its other half: a stop or a sell of the process before may be out, so nothing is sold either."""
+    r, t, _ = _bought_blind(tmp_path)
+    r.restart()
+    net = RealReads(r)
+    net.dead = lambda kind, key: kind in ("id", "cid", "list")
+    if how == "kill3":
+        r.kill(int(KillState.FLATTEN), ENGINE)
+    else:
+        close = r.clock() + r.gw.lim.flat_before_close
+        r.gw._close_at = lambda: close  # type: ignore[method-assign]
+    r.fill_sells_when_sleeping(OCC)
+    polls(r, 100, every=2.0)
+    t = r.oms.trades[t.trade_id]
+    assert t.held == 1 and t.exit_cids == [] and t.protect_cids == []
+    assert {"ORDER_LIST_UNREADABLE", "LATCH_UNPROTECTED", "NO_KNOWN_STOP"} <= set(r.pages)
+    net.dead = lambda kind, key: False
+    assert polls(r, 60, every=2.0, until=lambda: not t.active) <= 10  # the list is read: closed at once
+    assert r.b.held_qty(OCC) == 0
 
 
 @pytest.mark.parametrize("closed", [False, True], ids=["open", "closed meanwhile"])
