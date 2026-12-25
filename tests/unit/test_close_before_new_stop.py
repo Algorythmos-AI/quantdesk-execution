@@ -581,7 +581,7 @@ def _fills_without_a_price(
 
 
 @pytest.mark.parametrize("lax", [False, True])
-@pytest.mark.parametrize("after", [6.0, 10.0, 13.0, 15.0])
+@pytest.mark.parametrize("after", [6.0, 8.3, 9.0, 10.0, 13.0, 15.0])
 def test_kr1_a_stop_that_filled_without_a_price_is_not_sold_beside(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, after: float, lax: bool
 ) -> None:
@@ -593,6 +593,36 @@ def test_kr1_a_stop_that_filled_without_a_price_is_not_sold_beside(
     run(r, 90, every=2)
     assert r.b.orders[stop].filled == 1 and not sells(r, OCC)
     assert r.b.held_qty(OCC) == 0 and t.held == 0 and not r.b.resting_stops(OCC)
+
+
+@pytest.mark.parametrize("lax", [False, True])
+def test_kr1_a_sell_that_filled_without_a_price_is_not_sold_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, lax: bool
+) -> None:
+    r, t = _held(tmp_path, lax=lax)
+    _start(r, "kill", monkeypatch)
+    slow_broker(r, read=1.0, cancel=0.3)
+    real = r.b.positions
+    shown = [dataclasses.replace(x, qty_available=x.qty) for x in real()]
+    filled: list[tuple[Any, Any, dt.datetime]] = []
+
+    def step() -> None:
+        for x in sells(r, OCC):
+            if x.status == "new":
+                r.b.fill(x.id, str(x.limit))
+                filled.append((x, x.avg, r.clock()))
+                x.avg = None
+        for x, price, at in filled:
+            if r.clock() >= at + dt.timedelta(seconds=30):
+                x.avg = price
+
+    def positions() -> Any:
+        return shown if filled and r.clock() < filled[0][2] + dt.timedelta(seconds=20) else real()
+
+    monkeypatch.setattr(r.b, "positions", positions)
+    r.clock.on_sleep.append(step)
+    run(r, 90, every=2)
+    assert len(sells(r, OCC)) == 1 and r.b.held_qty(OCC) == 0 and t.held == 0
 
 
 def test_kr1_a_price_that_never_comes_is_paged_and_nothing_is_sold(

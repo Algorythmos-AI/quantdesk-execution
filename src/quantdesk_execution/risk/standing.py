@@ -416,7 +416,7 @@ class StandingStops:
             oms.flatten_isolated(t, "KILL_3", positions, open_orders)
         elif why == "SESSION_END":
             oms.flatten_isolated(t, "SESSION_END", positions, open_orders)
-        elif why == "EXPIRY_FLAT":
+        else:  # the expiry rule; a reason this list does not know closes the trade too, and never leaves it open
             oms.flatten_isolated(t, "EXPIRY_FLAT", positions, open_orders)
 
     def _in_turn(self, trades: list[Trade]) -> list[Trade]:

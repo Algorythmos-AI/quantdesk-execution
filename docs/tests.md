@@ -2227,6 +2227,7 @@ the hold of the exit.
 - `test_kr1_what_can_never_be_sold_stays_under_a_stop_with_a_page`
 - `test_kr1_with_one_trade_the_rule_for_first_stops_changes_nothing`
 - `test_kr1_a_stop_that_filled_without_a_price_is_not_sold_beside`
+- `test_kr1_a_sell_that_filled_without_a_price_is_not_sold_again`
 - `test_kr1_a_price_that_never_comes_is_paged_and_nothing_is_sold`
 - `test_kr1_a_stop_whose_lookup_says_404_once_it_has_ended_is_sold_before_a_new_one`
 - `test_kr1_a_trade_left_without_a_stop_after_its_try_is_closed_in_the_same_poll`

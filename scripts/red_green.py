@@ -21452,6 +21452,23 @@ BREAKS += [
     ),
     b(
         "KR-1",
+        f"{KR}::test_kr1_a_stop_that_filled_without_a_price_is_not_sold_beside[8.3-True]",
+        "oms/manager.py",
+        "a stop seen to end filled without a price, and the sell goes",
+        ("if not ok or (o is not None and self._unbooked(t, i, o.filled_qty)):", "if not ok:"),
+    ),
+    b(
+        "KR-1",
+        f"{KR}::test_kr1_a_sell_that_filled_without_a_price_is_not_sold_again[True]",
+        "oms/manager.py",
+        "only the stops are looked at for a fill without a price",
+        (
+            "        for cid in (*t.exit_cids, *t.protect_cids):\n            leg = self.s.ob.legs.get(cid)\n            if leg is None or not leg.broker_id or not self._unbooked(",
+            "        for cid in t.protect_cids:\n            leg = self.s.ob.legs.get(cid)\n            if leg is None or not leg.broker_id or not self._unbooked(",
+        ),
+    ),
+    b(
+        "KR-1",
         f"{KR}::test_kr1_a_price_that_never_comes_is_paged_and_nothing_is_sold",
         "oms/manager.py",
         "a price that does not come is not paged",

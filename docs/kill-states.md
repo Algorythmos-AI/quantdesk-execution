@@ -519,7 +519,7 @@ a stop gets it before another trade's early sell, so that its first stop comes n
 
 From the cancel's landing to the sell it takes one trade at most the 2 s between two polls and 8 broker calls, when the
 broker answers for the stop, and 12 with an entry beside it that has not filled. When the stop's own lookup says 404 or
-fails it takes 24 s and 19 s at 1 s a read (19 s and 15 s before). An entry beside it that has just filled costs the
+fails it took 24 s and 19 s in one test at 1 s a read (19 s and 15 s before). An entry beside it that has just filled costs the
 closing trade 1, 3 and 5 s more at 1, 3 and 5 s a read. A read that is refused at that moment costs one more round, under a stop. Measured
 with kill 3 and one trade, at 1, 2, 3, 5 and 9 s a call and cancels that land after 0.3 to 40 s: 21 of 30 cases closed
 before and are unchanged, 9 never closed and now do.
@@ -539,7 +539,7 @@ position reads that a new stop does not. All of them together are shorter:
 | 9 s | 12 s | 53 s | 71 s | 268 s | 71 s |
 | 9 s | 20 s | 45 s | 63 s | 225 s | 63 s |
 
-*Known limits, accepted, all at 9 s a call:* the longest stretch without a working order is 71 s for one trade, 81 s for a
+*Known limits, for the owner to accept, all at 9 s a call:* the longest stretch without a working order is 71 s for one trade, 81 s for a
 silent engine and 107 s at the session's end or the expiry rule, the last two with an unfilled entry beside the trade.
 
 *Known limit of the rule for first stops, with two trades that both close:* a trade just filled and never stopped gets
@@ -580,15 +580,19 @@ at 50 s, a cancel that lands after 20 s, the store back at 62 s: sold at 185 s, 
 **A fill without its price.** When a stop or a sell of the trade has filled and the broker gives no price yet, the fill is
 not booked, so what the trade holds is not known and no sell goes out. The order is read by its id at each try until the
 price comes. Without it nothing is sold, however long it takes, and the owner is called: `EXIT_STOP_UNCONFIRMED` once the
-15 s are over, and `FLATTEN_NOT_FLAT` 5 minutes after a close of the gateway's own began. With two lots of which one filled in this way the other waits
+15 s are over (at the first try when the stop filled before anybody asked it away), and `FLATTEN_NOT_FLAT` 5 minutes after a close of the gateway's own began. With two lots of which one filled in this way the other waits
 for the price too, under a stop that is rested once the 15 s are over (at 1 s a call at most 18 s without one). Until the price or the position says that the lot is gone, a new stop can still be rested for it, as before.
+
+*Known limit, until the general rule for such a fill is joined:* this does not hold for a stock under its entry's own stop.
+There a second sell can go out, about 47 s later at 1 s a read, and leave the account short by the trade's shares.
 
 **What closes a trade, and what does not**
 
 | Path | Closes the trade? | Its sell before a new stop |
 |---|---|---|
 | kill 3, the session's end, the expiry rule | yes, tried at every poll | yes, as above |
-| a first stop that comes too late, a silent engine | yes, tried at every poll | yes, as above |
+| a first stop that comes too late | yes, tried once a minute, and at every poll while the cancel of its stop is out | yes, as above |
+| a silent engine | yes, tried at every poll | yes, as above |
 | an engine's exit or flatten | yes, when the engine posts it again | no: with no new ask the stop is rested after the 15 s |
 | the database rule (`DATABASE_LOST`) | yes, up to its cut-off | no: its own rule, unchanged |
 | a trade that cannot be protected (`PROTECT_FAILED`) | yes, once a minute | not needed: it gets no new stop between its tries |

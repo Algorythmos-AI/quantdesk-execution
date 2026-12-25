@@ -2002,6 +2002,8 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | KR-1 | `test_kr1_a_stop_that_filled_without_a_price_is_not_sold_beside[6.0-True]` | a fill without a price counts as booked (`oms/manager.py`) | yes | yes |
 | KR-1 | `test_kr1_a_stop_that_filled_without_a_price_is_not_sold_beside[15.0-True]` | a fill without a price is forgotten with the stop's id (`oms/manager.py`) | yes | yes |
 | KR-1 | `test_kr1_a_stop_that_filled_without_a_price_is_not_sold_beside[13.0-False]` | the price is looked for in the answer already known (`oms/manager.py`) | yes | yes |
+| KR-1 | `test_kr1_a_stop_that_filled_without_a_price_is_not_sold_beside[8.3-True]` | a stop seen to end filled without a price, and the sell goes (`oms/manager.py`) | yes | yes |
+| KR-1 | `test_kr1_a_sell_that_filled_without_a_price_is_not_sold_again[True]` | only the stops are looked at for a fill without a price (`oms/manager.py`) | yes | yes |
 | KR-1 | `test_kr1_a_price_that_never_comes_is_paged_and_nothing_is_sold` | a price that does not come is not paged (`oms/manager.py`) | yes | yes |
 | KR-1 | `test_kr1_a_try_that_sends_nothing_ends_in_a_stop_that_stays_for_the_poll[silent kill]` | kill 3 takes away the stop rested after a silent engine's try (`risk/standing.py`) | yes | yes |
 | KR-1 | `test_kr1_a_try_that_sends_nothing_ends_in_a_stop_that_stays_for_the_poll[session]` | the session's end takes away the stop rested after its own try (`gateway.py`) | yes | yes |
