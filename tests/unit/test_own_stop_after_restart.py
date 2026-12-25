@@ -24,6 +24,7 @@ import json
 import os
 from collections.abc import Callable
 from dataclasses import replace
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -384,6 +385,28 @@ def test_fx1_an_answer_that_does_not_say_what_it_sold_ends_no_hold_and_takes_no_
     w.market_takes_every_sell()
     w.polls(10)
     assert t.state == "closed" and w.sold() == LOTS and w.wrong == []
+
+
+def test_fx1_no_order_shown_late_is_cancelled_while_the_trade_is_held(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    w = World(tmp_path, monkeypatch, others=LOTS)
+    part_sold(w)
+    _rest_goes(w, "raise")
+    (raised,) = w.resting()
+    t = w.restart()
+    answers = _own_stop_unanswered(w)
+    w.polls(2)
+    req = w.r.outbox.legs[t.protect_cids[-1]].request
+    cid = f"{t.trade_id}-x7"
+    req = replace(req, client_order_id=cid, type="limit", stop_price=None, limit_price=Decimal("25.00"))
+    shown = w.r.b.place(req)  # sent by the process before, and in no list until now
+    w.wrong.clear()
+    w.polls(5)
+    assert {x.id for x in w.resting()} == {raised.id, shown.id} and t.trade_id in w.r.oms.unread
+    answers()
+    w.polls(3)
+    assert [x.id for x in w.resting()] == [raised.id] and t.held == LOTS - FILLED and t.state == "open"
 
 
 def test_fx1_it_is_booked_by_value_and_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

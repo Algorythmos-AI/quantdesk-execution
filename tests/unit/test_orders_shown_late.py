@@ -192,6 +192,48 @@ def test_fx3_an_older_stop_shown_later_never_takes_the_place_of_the_one_that_res
     assert t.state == "closed" and _trade_sold(r) == LOTS and _on_sale(r) == []
 
 
+def _loses_a_cancel(r: Rig, o: Rec) -> None:
+    """The broker answers the first cancel of `o` and never carries it out."""
+    cancel, lost = r.b.cancel, [o.id]
+
+    def cancels(broker_order_id: str, *, protective: bool = True) -> None:
+        if broker_order_id in lost:
+            lost.remove(broker_order_id)
+            return
+        cancel(broker_order_id, protective=protective)
+
+    r.b.cancel = cancels  # type: ignore[method-assign]
+
+
+def test_fx3_a_cancel_of_a_stop_shown_late_that_never_landed_is_asked_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With other lots in the account no other rule sees a stop too many."""
+    r, t, old, new = _hidden_stop(tmp_path, monkeypatch)
+    _loses_a_cancel(r, old)
+    _shown(old)
+    polls(r, 5)
+    assert old.status == "new"
+    polls(r, 100)  # past the time after which a cancel of a stop counts as lost
+    assert old.status == "canceled" and t.stop_broker_id == new.id
+    assert [x.id for x in r.b.resting_stops(SYM)] == [new.id]
+
+
+def test_fx3_a_stop_shown_late_takes_over_when_the_one_beside_it_ends(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    r, t, old, new = _hidden_stop(tmp_path, monkeypatch)
+    _loses_a_cancel(r, old)
+    _shown(old)
+    polls(r, 2)
+    assert old.status == "new" and t.stop_broker_id == new.id
+    new.status = "canceled"  # not by us
+    r.b.pos[SYM][0] -= LOTS  # and the other lots are gone: the broker takes no stop beside the one that rests
+    polls(r, 10)
+    assert t.stop_broker_id == old.id and not t.protect_given_up
+    assert [x.id for x in r.b.resting_stops(SYM)] == [old.id]
+
+
 @pytest.mark.parametrize("journal", ["written", "full"])
 def test_fx3_an_order_of_this_process_whose_answer_is_still_out_is_never_adopted(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, journal: str
