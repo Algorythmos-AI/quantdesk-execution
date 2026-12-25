@@ -1464,3 +1464,69 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | T3x | `test_t3x_after_a_read_that_failed_the_mark_is_still_the_last_read_one_with_that_reads_time` | the time of a read that failed is kept for the mark (`gateway.py`) | yes | yes |
 | T3x | `test_t3x_a_positions_row_with_no_usable_current_price_is_read_as_no_price[row0]` | a positions row without a current price is read as zero (`broker/alpaca.py`) | yes | yes |
 | T3x | `test_t3x_a_current_price_that_is_not_a_number_is_read_as_no_price[NaN]` | a price that is not finite is read as a price (`broker/alpaca.py`) | yes | yes |
+| F6 | `test_f6_an_engine_silent_for_ten_minutes_with_its_trade_open_has_that_trade_flattened` | a silent engine's trades are not closed (`risk/standing.py`) | yes | yes |
+| F6 | `test_f6_the_silent_close_is_one_collared_limit_sell_at_a_time_never_a_market_order` | a silent engine's trades are not closed (`risk/standing.py`) | yes | yes |
+| F6 | `test_f6_a_silent_engine_with_a_trade_open_trips_the_standing_latch_and_is_disarmed_for_it` | silence closes the trades and trips no latch (`risk/standing.py`) | yes | yes |
+| F6 | `test_f6_a_silent_engine_with_a_trade_open_is_paged_once_at_the_priority_that_wakes` | a standing stop that trips is not paged (`risk/standing.py`) | yes | yes |
+| F6 | `test_f6_after_a_restart_the_ten_minutes_run_from_the_gateways_own_start` | an engine that has not beaten since the start is never silent (`risk/standing.py`) | yes | yes |
+| F6 | `test_f6_a_heartbeat_after_a_restart_is_what_the_ten_minutes_run_from` | silence is timed from the gateway's start, whatever the engine sent since (`risk/standing.py`) | yes | yes |
+| F6 | `test_guard_f6_nine_minutes_of_silence_does_nothing_more_than_today` | nine minutes of silence are enough (`risk/limits.py`) | yes | yes |
+| F6 | `test_guard_f6_a_silent_engine_with_no_trade_open_is_not_flattened_or_disarmed` | a silent engine with nothing held trips the latch (`risk/standing.py`) | yes | yes |
+| F6 | `test_guard_f6_another_engines_trades_are_untouched` | one engine's silence closes every engine's trades (`risk/standing.py`) | yes | yes |
+| F6 | `test_guard_f6_a_delivery_which_is_no_engines_trade_is_never_sold_for_silence` | the gateway's own trades are judged like an engine's, and it sends no heartbeat (`risk/standing.py`) | yes | yes |
+| F6 | `test_guard_f6_outside_the_session_nothing_is_sent` | silence counts outside the session (`risk/standing.py`) | yes | yes |
+| F6 | `test_guard_f6_a_heartbeat_that_returns_before_ten_minutes_cancels_the_count` | silence is timed from the gateway's start, whatever the engine sent since (`risk/standing.py`) | yes | yes |
+| F6 | `test_guard_f6_a_wall_clock_that_jumps_an_hour_is_not_an_hour_of_silence` | silence is timed on the gateway's wall clock (`risk/standing.py`) | yes | yes |
+| F6 | `test_guard_f6_a_wall_clock_jump_right_after_a_restart_is_not_silence_since_the_start` | silence since the start is timed on the gateway's wall clock (`risk/standing.py`) | yes | yes |
+| F6 | `test_guard_f6_after_a_restart_nine_minutes_from_the_start_do_nothing` | eight minutes of silence are enough (`risk/limits.py`) | yes | yes |
+| ENF | `test_an_exit_first_asked_five_minutes_ago_with_its_trade_not_flat_trips_the_standing_latch` | an exit not flat after five minutes trips nothing (`risk/standing.py`) | yes | yes |
+| ENF | `test_an_exit_not_flat_after_five_minutes_is_paged_once_at_the_priority_that_wakes` | a standing stop that trips is not paged (`risk/standing.py`) | yes | yes |
+| ENF | `test_the_five_minutes_run_from_the_first_ask_not_from_the_latest` | a later ask starts the five minutes again (`risk/standing.py`) | yes | yes |
+| ENF | `test_a_flatten_first_asked_five_minutes_ago_with_its_trade_not_flat_trips_the_standing_latch_too` | a flatten starts no five minutes (`risk/standing.py`) | yes | yes |
+| ENF | `test_the_rule_sends_nothing_new_and_leaves_the_trade_under_its_stop` | the rule closes the trade itself (`risk/standing.py`) | yes | yes |
+| ENF | `test_guard_a_trade_flat_at_four_minutes_fifty_nine_disarms_nothing` | four minutes are enough (`risk/limits.py`) | yes | yes |
+| ENF | `test_guard_a_trade_closed_by_its_stop_inside_five_minutes_disarms_nothing` | a trade already flat is judged (`risk/standing.py`) | yes | yes |
+| ENF | `test_guard_a_trade_with_no_exit_asked_is_never_disarmed_for_staying_open` | a trade with no exit asked is judged from its opening (`risk/standing.py`) | yes | yes |
+| ENF | `test_guard_five_minutes_after_an_unfilled_exit_the_gateway_has_sent_nothing_and_the_stop_rests` | the rule closes the trade itself (`risk/standing.py`) | yes | yes |
+| SRD | `test_three_broker_refusals_of_a_sell_trip_the_standing_latch_and_disarm` | a blocked trade trips nothing (`risk/standing.py`) | yes | yes |
+| SRD | `test_three_refusals_of_the_gateways_own_flatten_sells_trip_it_too` | the sell refusals are not checked at a poll (`risk/standing.py`) | yes | yes |
+| SRD | `test_guard_the_third_refusal_blocks_the_trade_and_pages_once_at_the_priority_that_wakes` | the block comes at the fourth refusal (`oms/manager.py`) | yes | yes |
+| SRD | `test_guard_after_every_refusal_the_stop_is_put_back` | a refused sell leaves the trade with no stop (`oms/manager.py`) | yes | yes |
+| SRD | `test_guard_a_blocked_trade_sends_no_ordinary_exit` | a blocked trade's exit is sent as a flatten's is (`oms/manager.py`) | yes | yes |
+| SRD | `test_guard_a_blocked_trades_flatten_tries_one_collared_limit_each_30_s_in_session_never_a_market_order` | a blocked trade's flatten tries every 10 s (`oms/manager.py`) | yes | yes |
+| SRD | `test_guard_a_blocked_trades_flatten_sends_nothing_after_the_close` | a blocked trade's flatten sells outside the session (`oms/manager.py`) | yes | yes |
+| HPC | `test_a_position_held_past_the_session_close_trips_the_standing_latch_and_disarms` | a position held past the close trips nothing (`risk/standing.py`) | yes | yes |
+| HPC | `test_a_position_held_past_the_close_trips_the_latch_also_when_nothing_was_armed` | only an armed gateway is judged (`risk/standing.py`) | yes | yes |
+| HPC | `test_a_position_found_held_the_morning_after_a_close_nobody_watched_trips_the_latch_too` | a trade of an earlier day is judged only by today's close (`risk/standing.py`) | yes | yes |
+| HPC | `test_guard_flat_at_the_close_disarms_nothing` | a trade flat by the close is judged (`risk/standing.py`) | yes | yes |
+| HPC | `test_guard_a_trade_closed_in_the_last_seconds_before_the_close_disarms_nothing` | the last minute before the close counts as past it (`risk/standing.py`) | yes | yes |
+| HPC | `test_guard_no_trade_at_the_close_disarms_nothing` | the close itself trips the latch, with nothing held (`risk/standing.py`) | yes | yes |
+| BLX | `test_the_first_blind_exit_of_a_second_trade_that_day_trips_the_standing_latch_and_disarms` | a second trade's blind exit trips nothing (`risk/standing.py`) | yes | yes |
+| BLX | `test_the_latch_is_paged_once_at_the_priority_that_wakes` | a standing stop that trips is not paged (`risk/standing.py`) | yes | yes |
+| BLX | `test_a_restart_between_the_first_trades_blind_exit_and_the_seconds_does_not_lose_the_count` | a restart does not read the day's intents back from the journal (`gateway.py`) | yes | yes |
+| BLX | `test_three_blind_attempts_on_one_trade_and_then_the_first_on_a_second_trade_trip_it` | a second trade's blind exit trips nothing (`risk/standing.py`) | yes | yes |
+| BLX | `test_a_later_attempt_is_a_blind_exit_of_its_trade_like_the_first` | only the code EXIT_BLIND itself is a blind exit (`risk/standing.py`) | yes | yes |
+| BLX | `test_guard_the_second_trades_blind_exit_itself_goes_out_as_any_other` | a fault in the stop's own hook stops the engine's exit (`risk/standing.py`) | yes | yes |
+| BLX | `test_guard_one_blind_exit_does_nothing_more_than_today` | one blind exit trips the latch (`risk/standing.py`) | yes | yes |
+| BLX | `test_guard_three_blind_attempts_on_one_trade_do_nothing_more_than_one` | attempts are counted, not trades (`risk/standing.py`) | yes | yes |
+| BLX | `test_guard_blind_exits_of_two_trades_on_different_days_do_not_add_up` | blind exits of earlier days are counted (`risk/standing.py`) | yes | yes |
+| BLX | `test_guard_another_engines_blind_exit_does_not_count` | another engine's blind exit is counted (`risk/standing.py`) | yes | yes |
+| BLX | `test_guard_exits_whose_reason_is_not_blind_are_not_counted` | every exit counts as a blind one (`risk/standing.py`) | yes | yes |
+| F7 | `test_guard_f7_after_more_than_three_failed_tries_to_rest_the_stop_the_gateway_closes_the_trade_itself` | a stop lost again and again is rested again for ever (`oms/manager.py`) | yes | yes |
+| F7 | `test_f7_a_trade_closed_because_its_stop_could_not_be_kept_resting_disarms` | a trade given up trips no latch (`risk/standing.py`) | yes | yes |
+| F7 | `test_guard_f7_a_stop_the_broker_refuses_again_and_again_is_closed_and_disarmed` | a stop the broker keeps refusing is sent thirty times before the trade is closed (`oms/manager.py`) | yes | yes |
+| F7 | `test_guard_f7_the_unprotected_latch_trips_at_the_second_fresh_poll_and_disarms` | polls with no stop working never trip the latch (`gateway.py`) | yes | yes |
+| F7 | `test_guard_f7_a_poll_whose_view_of_the_broker_is_not_fresh_does_not_count_toward_the_latch` | a trade given up trips the latch on a view that was not read (`risk/standing.py`) | yes | yes |
+| F7 | `test_guard_f7_a_stop_put_back_at_the_next_poll_never_trips_the_latch` | a stop lost once and put back counts as given up (`risk/standing.py`) | yes | yes |
+| F7 | `test_guard_f7_today_a_stop_sent_and_never_acknowledged_counts_as_working_inside_sixty_seconds` | thirty seconds are enough (`risk/limits.py`) | yes | yes |
+| F7 | `test_f7_a_stop_never_acknowledged_within_sixty_seconds_of_the_fill_is_closed_and_disarmed` | a fill with no stop shown in time is left as it is (`risk/standing.py`) | yes | yes |
+| F7 | `test_f7_a_stop_whose_outcome_stays_unknown_for_sixty_seconds_after_the_fill_is_closed_and_disarmed` | a stop that was sent counts as shown, whatever became of it (`protect/first_stop.py`) | yes | yes |
+| F7 | `test_f7_the_sixty_seconds_run_from_the_brokers_fill_time_not_from_the_poll_that_saw_the_fill` | any stop the broker shows is in time, however long after the fill it took it (`protect/first_stop.py`) | yes | yes |
+| F7 | `test_guard_f7_a_stop_the_broker_took_inside_sixty_seconds_is_in_time_however_late_a_poll_sees_it_resting` | a stop is timed by the poll that first saw it (`protect/first_stop.py`) | yes | yes |
+| F7 | `test_guard_f7_a_stock_whose_stop_leg_went_live_with_the_fill_is_in_time_however_late_the_first_poll` | a stock's own stop leg is timed by the poll that first saw it (`protect/first_stop.py`) | yes | yes |
+| STK | `test_the_five_minutes_of_an_exit_not_flat_run_on_across_a_restart` | the first ask is not read back from the trade's file (`oms/trades.py`) | yes | yes |
+| STK | `test_an_exit_meant_to_leave_lots_starts_no_five_minutes_and_the_first_exit_of_the_whole_trade_does` | an exit of some of the lots starts the five minutes (`risk/standing.py`) | yes | yes |
+| STK | `test_a_standing_stop_whose_latch_file_cannot_be_written_pages_and_disarms_as_an_unreadable_latch` | a latch that cannot be written is paged and the gateway stays armed (`risk/standing.py`) | yes | yes |
+| STK | `test_a_fault_in_the_stops_own_hook_never_keeps_an_engines_exit_from_running` | only a latch's own fault is kept from the exit (`risk/standing.py`) | yes | yes |
+| STK | `test_a_trade_given_up_trips_the_unprotected_latch_once_not_again_after_the_owner_removed_it` | a trade given up trips the latch again at every poll (`risk/standing.py`) | yes | yes |
+| STK | `test_a_trade_given_up_and_closed_before_a_restart_does_not_trip_the_unprotected_latch_again` | a start counts every trade given up before it again (`risk/standing.py`) | yes | yes |
