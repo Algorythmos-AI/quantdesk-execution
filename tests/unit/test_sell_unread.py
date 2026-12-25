@@ -4,6 +4,7 @@ and three answered lookups that do not show an order settle it only as far as th
 from __future__ import annotations
 
 import datetime as dt
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -108,18 +109,32 @@ def test_v3_6_a_sell_the_list_shows_without_an_end_is_paged_while_its_lots_have_
     assert _never_over(r, 200, until=lambda: _covered(r)) <= 40
 
 
+def _list_dark(r: Rig, *, read_at_the_start: bool, sell_in_it: bool = True) -> Callable[[], None]:
+    """The broker's order list cannot be read; `read_at_the_start`: but for the first poll of this process, which ends
+    the hold on the trades it started with (`OMS.find_lost`). The returned call ends it."""
+    real, first = r.b.orders_since, []
+
+    def orders_since(after: dt.datetime, *, priority: bool = False) -> Any:
+        first.append(r.clock())
+        if not read_at_the_start or first[0] != r.clock():
+            raise TransportError("list")
+        return [x for x in real(after) if sell_in_it or not (x.side == "sell" and x.type == "limit")]
+
+    def over() -> None:
+        r.b.orders_since = real  # type: ignore[method-assign]
+
+    r.b.orders_since = orders_since  # type: ignore[method-assign]
+    return over
+
+
 def test_v3_6_with_the_list_unread_too_the_lots_are_paged_and_the_stop_is_back_when_it_reads(tmp_path: Path) -> None:
     r, t = _taken(tmp_path)
-    real = r.b.orders_since
-
-    def unread(after: dt.datetime, *, priority: bool = False) -> Any:
-        raise TransportError("list")
-
-    r.b.fail_gets, r.b.orders_since = 10**6, unread  # type: ignore[method-assign]
+    r.b.fail_gets = 10**6
+    over = _list_dark(r, read_at_the_start=True)
     assert polls(r, 120, until=lambda: "NO_STOP_ORDER_UNKNOWN_T1" in r.pages) <= 20
     polls(r, 300)
     assert r.b.working(OCC) == [] and r.pages.count("NO_STOP_ORDER_UNKNOWN_T1") == 1 and t.held == 1
-    r.b.orders_since = real  # type: ignore[method-assign]
+    over()
     assert _never_over(r, 120, until=lambda: _covered(r)) <= 35
 
 
@@ -139,13 +154,41 @@ def test_v3_6_a_sell_that_timed_out_without_a_crash_is_settled_like_one_lost_in_
     assert sells_sent(r) == []
 
 
-def _nobody_knows_it(r: Rig) -> list[tuple[int, int]]:
-    """Every lookup by our own order id answers 404 and the history cannot be read. Returns the stops tried from here
-    on, as (lots, lots free at the broker at that moment)."""
-    tried: list[tuple[int, int]] = []
+@pytest.mark.parametrize("sell", [1, 2])
+@pytest.mark.parametrize("ids", ["dark", "not_there"])
+def test_joined_with_the_list_never_read_since_the_start_a_working_sell_is_left_alone_until_it_is(
+    tmp_path: Path, ids: str, sell: int
+) -> None:
+    """What an earlier process sent may rest unknown to us, so for a trade it left nothing is sent, moved or cancelled
+    before the list has been read, a sell we know of included: it goes on working at its limit. A named limit; with
+    every lot in that sell no stop rests, and that is paged after the time a lost order is looked for."""
+    r, t = _taken(tmp_path, qty=2, sell=sell)
+    before = {x.id: x.status for x in r.b.orders.values()}
+    over, tried = _list_dark(r, read_at_the_start=False), []
+    if ids == "dark":
+        r.b.fail_gets = 10**6
+    else:
+        tried = _ids_not_there(r)
+    took = _never_over(r, 300, until=lambda: "NO_STOP_ORDER_UNKNOWN_T1" in r.pages)
+    assert took <= 130 if sell == 2 else took >= 300
+    _never_over(r, 300)
+    assert {x.id: x.status for x in r.b.orders.values()} == before and t.held == 2
+    assert "ORDER_LIST_UNREADABLE" in r.pages and tried == []
+    r.b.fail_gets = 0
+    over()
+    assert _never_over(r, 120, until=lambda: _covered(r)) <= 35 and len(sells_sent(r)) == 1
 
-    def unread(after: dt.datetime, *, priority: bool = False) -> Any:
-        raise TransportError("history")
+
+def _nobody_knows_it(r: Rig) -> list[tuple[int, int]]:
+    """Every lookup by our own order id answers 404, and the order list was read once, by the first poll, and did not
+    show the sell yet."""
+    _list_dark(r, read_at_the_start=True, sell_in_it=False)
+    return _ids_not_there(r)
+
+
+def _ids_not_there(r: Rig) -> list[tuple[int, int]]:
+    """Returns the stops tried from here on, as (lots, lots free at the broker at that moment)."""
+    tried: list[tuple[int, int]] = []
 
     def not_there(cid: str, *, priority: bool = False) -> Any:
         return None
@@ -154,7 +197,7 @@ def _nobody_knows_it(r: Rig) -> list[tuple[int, int]]:
         p = r.b.position(OCC)
         tried.append((req.qty, 0 if p is None else p.qty_available))
 
-    r.b.orders_since, r.b.get_by_client_id = unread, not_there  # type: ignore[method-assign,assignment]
+    r.b.get_by_client_id = not_there  # type: ignore[method-assign,assignment]
     r.b.on_place.append(note)
     return tried
 

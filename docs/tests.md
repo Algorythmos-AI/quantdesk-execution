@@ -2494,7 +2494,7 @@ the fourth `FLATTEN_NOT_FLAT` (a close of the gateway's own that has not worked 
 - `test_qp_joined_an_engine_that_comes_back_ends_the_count`
 - `test_qp_joined_the_orders_for_a_silent_engine_are_the_same_with_the_page_and_without_it`
 
-## JOIN: what one part's rule meets in another's (unit/test_joined_silent_outage.py, unit/test_joined_parts.py, unit/test_joined_night.py, unit/test_joined_lost.py, unit/test_joined_second_exit.py)
+## JOIN: what one part's rule meets in another's (unit/test_joined_silent_outage.py, unit/test_joined_parts.py, unit/test_joined_night.py, unit/test_joined_lost.py, unit/test_joined_second_exit.py, unit/test_sell_unread.py)
 
 - `test_joined_an_exit_held_over_an_outage_does_not_go_out_in_front_of_a_silent_engine_s_close`
 - `test_joined_a_silent_engine_s_trade_in_an_outage_ends_closed_or_under_its_stop`
@@ -2516,4 +2516,5 @@ the fourth `FLATTEN_NOT_FLAT` (a close of the gateway's own that has not worked 
 - `test_joined_a_trade_s_own_stop_does_not_end_the_hold_for_an_order_nobody_knows`
 - `test_joined_a_second_exit_under_a_new_id_sells_no_lot_twice`
 - `test_joined_a_first_sell_nobody_can_find_rings_after_a_minute`
+- `test_joined_with_the_list_never_read_since_the_start_a_working_sell_is_left_alone_until_it_is`
 - `test_joined_a_closer_s_sell_nobody_can_find_rings_after_a_minute`

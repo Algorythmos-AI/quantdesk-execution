@@ -20864,6 +20864,16 @@ BREAKS += [
             "            if False:\n                return leg\n",
         ),
     ),
+    b(
+        "JOIN",
+        "unit/test_sell_unread.py::test_joined_with_the_list_never_read_since_the_start_a_working_sell_is_left_alone_until_it_is[dark-2]",
+        "oms/manager.py",
+        "a trade held for the unread order list is worked on: its sell is cancelled",
+        (
+            "            if self._list_unread(t):\n                if failed is not None:\n",
+            "            if False:\n                if failed is not None:\n",
+        ),
+    ),
 ]
 
 

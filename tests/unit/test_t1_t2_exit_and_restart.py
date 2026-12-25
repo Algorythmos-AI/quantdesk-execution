@@ -2115,18 +2115,22 @@ def test_v3_1_a_history_that_cannot_be_read_never_settles_a_lost_order(tmp_path:
     r, t = _lost_sell(tmp_path)
     real = r.b.orders_since
 
-    looks: list[dt.datetime] = []
+    day = r.clock().astimezone(ET).replace(hour=0, minute=0, second=0, microsecond=0)
+    starts: list[dt.datetime] = []  # the list of the day, for what the process before may have sent (`find_lost`)
+    looks: list[dt.datetime] = []  # the history from just before the send, for this one sell (the resolver's)
 
-    def unread(after: dt.datetime) -> Any:
-        looks.append(r.clock())
+    def unread(after: dt.datetime, **_kw: Any) -> Any:
+        (starts if after == day else looks).append(r.clock())
         raise error
 
-    r.b.orders_since = unread  # type: ignore[method-assign,assignment]
+    r.b.orders_since = unread  # type: ignore[method-assign]
     assert polls(r, 120, until=lambda: "NO_STOP_ORDER_UNKNOWN_T1" in r.pages) <= 60
     polls(r, 120)
     leg = r.outbox.legs[t.exit_cids[-1]]
     assert leg.unresolved and r.b.working(OCC) == [] and r.pages.count("NO_STOP_ORDER_UNKNOWN_T1") == 1
+    assert len(looks) > 1
     assert all((b - a).total_seconds() >= 10 for a, b in itertools.pairwise(looks))  # a page of calls, not each poll
+    assert len(starts) == len(set(starts))  # once a poll at most; behind the adapter's pauses it is less
     r.b.orders_since = real  # type: ignore[method-assign]
     assert polls(r, 60, until=lambda: len(r.b.resting_stops(OCC)) == 1) <= 20  # asked again
 
