@@ -1478,7 +1478,7 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | F6 | `test_f6_the_silent_close_is_one_collared_limit_sell_at_a_time_never_a_market_order` | a silent engine's trades are not closed (`risk/standing.py`) | yes | yes |
 | F6 | `test_f6_a_silent_engine_with_a_trade_open_trips_the_standing_latch_and_is_disarmed_for_it` | silence closes the trades and trips no latch (`risk/standing.py`) | yes | yes |
 | F6 | `test_f6_a_silent_engine_with_a_trade_open_is_paged_once_at_the_priority_that_wakes` | a standing stop that trips is not paged (`risk/standing.py`) | yes | yes |
-| F6 | `test_f6_after_a_restart_the_ten_minutes_run_from_the_gateways_own_start` | an engine that has not beaten since the start is never silent (`risk/standing.py`) | yes | yes |
+| F6 | `test_f6_after_a_restart_the_ten_minutes_run_from_the_gateways_own_start` | an engine that has not beaten since the start is never silent (`risk/standing.py`) | yes | NO |
 | F6 | `test_f6_a_heartbeat_after_a_restart_is_what_the_ten_minutes_run_from` | silence is timed from the gateway's start, whatever the engine sent since (`risk/standing.py`) | yes | yes |
 | F6 | `test_guard_f6_nine_minutes_of_silence_does_nothing_more_than_today` | nine minutes of silence are enough (`risk/limits.py`) | yes | yes |
 | F6 | `test_guard_f6_a_silent_engine_with_no_trade_open_is_not_flattened_or_disarmed` | a silent engine with nothing held trips the latch (`risk/standing.py`) | yes | yes |
@@ -1526,7 +1526,7 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | F7 | `test_f7_a_trade_closed_because_its_stop_could_not_be_kept_resting_disarms` | a trade given up trips no latch (`risk/standing.py`) | yes | yes |
 | F7 | `test_guard_f7_a_stop_the_broker_refuses_again_and_again_is_closed_and_disarmed` | a stop the broker keeps refusing is sent thirty times before the trade is closed (`oms/manager.py`) | yes | yes |
 | F7 | `test_guard_f7_the_unprotected_latch_trips_at_the_second_fresh_poll_and_disarms` | polls with no stop working never trip the latch (`gateway.py`) | yes | yes |
-| F7 | `test_guard_f7_a_poll_whose_view_of_the_broker_is_not_fresh_does_not_count_toward_the_latch` | a trade given up trips the latch on a view that was not read (`risk/standing.py`) | yes | yes |
+| F7 | `test_guard_f7_a_poll_whose_view_of_the_broker_is_not_fresh_does_not_count_toward_the_latch` | a trade given up trips the latch on a view that was not read (`risk/standing.py`) | yes | NO |
 | F7 | `test_guard_f7_a_stop_put_back_at_the_next_poll_never_trips_the_latch` | a stop lost once and put back counts as given up (`risk/standing.py`) | yes | yes |
 | F7 | `test_guard_f7_today_a_stop_sent_and_never_acknowledged_counts_as_working_inside_sixty_seconds` | thirty seconds are enough (`risk/limits.py`) | yes | yes |
 | F7 | `test_f7_a_stop_never_acknowledged_within_sixty_seconds_of_the_fill_is_closed_and_disarmed` | a fill with no stop shown in time is left as it is (`risk/standing.py`) | yes | yes |
@@ -1614,3 +1614,5 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | GS | `test_an_exit_is_not_flat_at_three_hundred_seconds_and_not_at_two_ninety_nine` | an exit is late only after its three hundredth second (`risk/standing.py`) | yes | yes |
 | GS | `test_a_position_is_held_past_the_close_from_the_very_second_of_the_close[0-True]` | the close itself is not past the close (`risk/standing.py`) | yes | yes |
 | GS | `test_the_wait_for_a_first_heartbeat_is_paged_at_a_hundred_and_twenty_seconds_and_not_before` | the wait for a first heartbeat is paged only after its hundred and twentieth second (`risk/standing.py`) | yes | yes |
+| GS-6 | `test_gs6_a_bare_trade_is_not_taken_as_over_at_a_poll_that_was_not_read` | a trade bare at a poll that was not read is taken as protected again (`risk/standing.py`) | yes | yes |
+| GS-4 | `test_gs4_a_blind_exits_latch_the_hook_could_not_write_refuses_every_arming_until_it_stands` | a latch that could not be written is not tried again (`risk/standing.py`) | yes | yes |

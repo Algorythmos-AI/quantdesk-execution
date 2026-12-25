@@ -1890,3 +1890,9 @@ A closer never takes a stop away that it cannot follow with a sell. One, two and
 - `test_an_exit_is_not_flat_at_three_hundred_seconds_and_not_at_two_ninety_nine`
 - `test_a_position_is_held_past_the_close_from_the_very_second_of_the_close`
 - `test_the_wait_for_a_first_heartbeat_is_paged_at_a_hundred_and_twenty_seconds_and_not_before`
+- `test_gs4_a_blind_exits_latch_the_hook_could_not_write_refuses_every_arming_until_it_stands`
+
+In unit/test_standing_stops_removed.py:
+
+- `test_gs6_a_file_removed_while_its_condition_holds_is_not_paged_as_over_at_polls_that_cannot_judge_it`
+- `test_gs6_a_bare_trade_is_not_taken_as_over_at_a_poll_that_was_not_read`

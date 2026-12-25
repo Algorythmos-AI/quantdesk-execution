@@ -13627,7 +13627,7 @@ BREAKS += [
         ST,
         "a latch still in force is taken as cleared",
         (
-            'if code in gw._paged and not {kind, f"{kind}:unreadable"} & {*standing, *self._holding, *self._owed}:',
+            'if code in gw._paged and not {kind, f"{kind}:unreadable"} & lasting:',
             "if code in gw._paged and standing != []:",
         ),
     ),
@@ -13761,6 +13761,20 @@ BREAKS += [
         ST,
         "the wait for a first heartbeat is paged only after its hundred and twentieth second",
         ("- self._started >= UNHEARD_QUIET_S", "- self._started > UNHEARD_QUIET_S"),
+    ),
+    b(
+        "GS-6",
+        f"{SR}::test_gs6_a_bare_trade_is_not_taken_as_over_at_a_poll_that_was_not_read",
+        ST,
+        "a trade bare at a poll that was not read is taken as protected again",
+        (", *([UNPROTECTED] if self._bare() else [])}", "}"),
+    ),
+    b(
+        "GS-4",
+        f"{ED}::test_gs4_a_blind_exits_latch_the_hook_could_not_write_refuses_every_arming_until_it_stands",
+        ST,
+        "a latch that could not be written is not tried again",
+        ("        self._checked(OWED, self._still_owed)\n", ""),
     ),
 ]
 

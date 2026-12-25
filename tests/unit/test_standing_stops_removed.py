@@ -246,3 +246,31 @@ def test_guard_s2_a_file_removed_while_the_service_is_down_is_back_at_the_first_
     _new_arming_waits(r)
     run(r, 2, every=2, beat=beat)
     assert latched(r, kind) and not r.gw.armed() and _arm_rows(r) == before
+
+
+@pytest.mark.parametrize("case", HOLDING)
+def test_gs6_a_file_removed_while_its_condition_holds_is_not_paged_as_over_at_polls_that_cannot_judge_it(
+    tmp_path: Path, case: str
+) -> None:
+    kind, scene, beat = HOLDING[case]
+    r = scene(tmp_path)
+    page, resolved = f"LATCH_{kind.upper()}", list[str]()
+    r.gw.resolve = resolved.append
+    assert r.pages.count(page) == 1
+    _remove(r, kind)
+    for _ in range(4):  # the account is not read; the last view stands
+        r.b.fail_reads = 1
+        run(r, 2, every=2, beat=beat)
+    run(r, 6, every=2, beat=beat)
+    assert latched(r, kind) and page not in resolved
+    # the past close scene is a day on, and a new day pages a lasting fault again (`Gateway._new_day`)
+    assert r.pages.count(page) == (2 if kind == "held_past_close" else 1)
+
+
+def test_gs6_a_bare_trade_is_not_taken_as_over_at_a_poll_that_was_not_read(tmp_path: Path) -> None:
+    r = _bare(tmp_path)
+    resolved: list[str] = []
+    r.gw.resolve = resolved.append
+    _remove(r, "unprotected")
+    r.gw.standing.poll(fresh=False)  # before the manager gives the trade up, which trips the latch by itself
+    assert "LATCH_UNPROTECTED" not in resolved

@@ -98,6 +98,25 @@ def test_gs4_a_latch_not_written_is_owed_though_its_condition_is_over(tmp_path: 
     assert latched(r, "exit_not_flat") and not r.gw.armed()
 
 
+def test_gs4_a_blind_exits_latch_the_hook_could_not_write_refuses_every_arming_until_it_stands(
+    tmp_path: Path,
+) -> None:
+    r = NightRig(tmp_path)
+    r.arm()
+    option_trade(r, engine=ENGINE)
+    option_trade(r, engine=ENGINE, occ=OCC_2)
+    _exit(r, reason="EXIT_BLIND")
+    trip = r.gw.latches.trip
+    r.gw.latches.trip = _full_disk  # type: ignore[method-assign]
+    _exit(r, OCC_2, "EXIT_BLIND")
+    _new_arming(r)
+    run(r, 10)
+    assert not r.gw.armed() and r.gw.arm_refused == ["LATCHED"] and not latched(r, "blind_exits")
+    r.gw.latches.trip = trip  # type: ignore[method-assign]
+    run(r, 5)
+    assert latched(r, "blind_exits") and not r.gw.armed()
+
+
 # ---- GS-6 --------------------------------------------------------------------------------------------------------
 def test_gs6_a_second_episode_of_the_day_is_paged_again(tmp_path: Path) -> None:
     r = NightRig(tmp_path)

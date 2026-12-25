@@ -241,8 +241,11 @@ class StandingStops:
         return self._faulty() or self._unheard()
 
     def _faulty(self) -> bool:
-        bare = any(n >= self.gw.lim.unprotected_polls_latch for n in self.gw._unprotected.values())
-        return bool(self._holding) or self._not_stood() or bare
+        return bool(self._holding) or self._not_stood() or self._bare()
+
+    def _bare(self) -> bool:
+        """A trade has had no stop for as many polls as trip `unprotected` (`Gateway._count_unprotected`)."""
+        return any(n >= self.gw.lim.unprotected_polls_latch for n in self.gw._unprotected.values())
 
     def _not_stood(self) -> bool:
         """A latch is owed: it could not be written, or a fault found on a trade waits for the poll that trips it."""
@@ -404,9 +407,10 @@ class StandingStops:
             standing = gw.latches.active(gw.ny_date())
         except (OSError, ValueError):
             return
+        lasting = {*standing, *self._holding, *self._owed, *([UNPROTECTED] if self._bare() else [])}
         for kind in STANDING:
             code = f"LATCH_{kind.upper()}"
-            if code in gw._paged and not {kind, f"{kind}:unreadable"} & {*standing, *self._holding, *self._owed}:
+            if code in gw._paged and not {kind, f"{kind}:unreadable"} & lasting:
                 gw._paged.discard(code)
                 if gw.resolve is not None:
                     gw.resolve(code)
