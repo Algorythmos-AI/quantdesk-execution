@@ -17,7 +17,7 @@ import pytest
 
 from doubles.rig import OCC, Clock, MemoryLeaseStore, Rig
 from quantdesk_execution.broker import statuses
-from quantdesk_execution.broker.base import TransportError
+from quantdesk_execution.broker.base import BrokerRejected, TransportError
 from quantdesk_execution.lease.lease import Held, Lease, LeaseError
 from quantdesk_execution.oms.manager import OmsConfig
 
@@ -826,6 +826,51 @@ def test_db3_a_rate_limited_broker_in_the_same_minute_never_leaves_the_trade_bar
     assert left == [0] and s.latched
     assert s.stop_rests() if what == "stop" else s.paged("DATABASE_LOST_NO_STOP") == 1
     assert max(a for a, _, _ in s.log) < WINDOW_S
+
+
+@pytest.mark.parametrize("refused_s", [6.0, 10.0, 25.0])
+@pytest.mark.parametrize("before", [0, 3])  # tries the trade had used up before the outage
+def test_db3_a_stop_the_broker_refuses_after_the_cut_off_is_tried_every_poll_and_never_given_up(
+    tmp_path: Path, refused_s: float, before: int
+) -> None:
+    s = Sim(tmp_path)
+    s.t.rerests = before
+    s.lose()
+    real, first, polls = s.r.b.place, [], []
+
+    def place(req: Any) -> Any:
+        if req.type == "stop" and s.age >= 70:
+            first.append(s.age)
+            polls.append(s.r.gw.database_lost._failed)
+            if s.age < first[0] + refused_s:
+                raise BrokerRejected(422, "refused")
+        return real(req)
+
+    s.r.b.place = place  # type: ignore[method-assign]
+    s.run(WINDOW_S + 20)
+    assert s.stop_rests() and first[-1] <= first[0] + refused_s + 5.5  # a poll later
+    assert len(set(polls)) == len(polls) > 1  # once a poll
+    assert not s.t.protect_given_up and s.t.rerests == before
+    assert not [p for p in s.r.pages if "PROTECT_FAILED_CLOSING" in p]
+
+
+def test_db3_a_stop_given_up_during_the_outage_is_tried_again_from_the_cut_off_on(tmp_path: Path) -> None:
+    s = Sim(tmp_path)
+    s.r.quotes.q.pop(OCC)  # so that the rule itself sells nothing
+    s.lose()
+    real = s.r.b.place
+
+    def place(req: Any) -> Any:
+        if req.type == "stop" and s.age < 75:
+            raise BrokerRejected(422, "refused")
+        return real(req)
+
+    s.r.b.place = place  # type: ignore[method-assign]
+    s.at = [(30.0, lambda: s.r.b._cancel_now(s.r.b.orders[s.t.stop_broker_id]))]  # the broker ends the stop
+    s.run(66)
+    assert s.t.protect_given_up
+    s.run(WINDOW_S)
+    assert s.stop_rests() and 75 <= s.sent("place", "stop")[-1] <= 80
 
 
 def test_db3_a_broker_that_cannot_be_reached_after_the_sell_went_out_is_paged(tmp_path: Path) -> None:

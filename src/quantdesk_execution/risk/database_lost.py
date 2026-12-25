@@ -61,7 +61,9 @@ NO_STOP: Final = "DATABASE_LOST_NO_STOP"
 
 class DatabaseLost(Outage):
     def __init__(self, gw: Gateway) -> None:
+        super().__init__()
         self.gw = gw
+        self._given_up: set[str] = set()  # trades already given up when this outage began
         self.owed = False  # the latch could not be written: every arming is refused until it is
         self._failed = 0  # polls in a row whose renewal could not reach the store
         self._started = False  # this outage has reached START_S and FAILED_RENEWALS
@@ -83,6 +85,9 @@ class DatabaseLost(Outage):
     def late(self, ahead: int = 0) -> bool:
         age = self.gw.lease.unrenewed_s()
         return age is not None and age + ahead * self._call_s() >= self.cut_off_s()
+
+    def keeps_trying(self, trade_id: str) -> bool:
+        return self.late() and trade_id not in self._given_up
 
     def closing(self) -> bool:
         age = self.gw.lease.unrenewed_s()
@@ -113,6 +118,7 @@ class DatabaseLost(Outage):
     def renewed(self) -> None:
         """Right after the poll's renewal, before the poll reads the broker."""
         self._tried.clear()
+        self.refused.clear()
         if self.gw.lease.unrenewed_s() is None:  # granted, or refused: this outage is over
             if self.gw.lease.token is None:
                 for t in self._active(self._bare):  # refused: nothing may be sent for it any more
@@ -123,6 +129,8 @@ class DatabaseLost(Outage):
             self._said.clear()
             return
         self._failed += 1
+        if self._failed == 1:
+            self._given_up = {t.trade_id for t in self.gw.oms.active() if t.protect_given_up}
         self.put_back()
 
     def put_back(self) -> None:
@@ -216,7 +224,7 @@ class DatabaseLost(Outage):
     def _report(self) -> None:
         age = self.gw.lease.unrenewed_s() or 0.0
         for t in self._active(self._bare):
-            if self.gw.oms._working_sell(t) is not None or age >= self.gw.lease.window_s:
+            if t.trade_id in self.refused or self.gw.oms._working_sell(t) is not None or age >= self.gw.lease.window_s:
                 self._say(t, NO_STOP)
         for t in self._active(set(self._kept) - self._bare):
             self._say(t, STOP_KEPT)

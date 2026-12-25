@@ -555,7 +555,7 @@ class OMS:
             and not self._cancel_asked(t.stop_broker_id)  # a stop this gateway cancelled is gone, not missing
             and not self._never_arrived(t)
         ):
-            t.rerests += 1
+            t.rerests += 0 if self.s.outage.keeps_trying(t.trade_id) else 1
             t.rerest_due = True
             self.note(t, "PROTECT_MISSING", t.rerests)
             self._tpage(t, "PROTECT_MISSING")
@@ -568,10 +568,13 @@ class OMS:
                 reason_code="PROTECT_MISSING",
             )
         t.stop_broker_id, t.stop_cid, t.stop_is_leg = "", "", False
-        if t.protect_given_up:
+        keep = self.s.outage.keeps_trying(t.trade_id)
+        if keep and t.trade_id in self.s.outage.refused:
+            return  # the broker refused it earlier in this poll
+        if t.protect_given_up and not keep:
             self._give_up(t, positions, open_orders)
             return
-        if t.rerests > self.cfg.max_rerest:
+        if not keep and t.rerests > self.cfg.max_rerest:
             t.protect_given_up = True
             self.note(t, "PROTECT_GIVEN_UP")
             self._give_up(t, positions, open_orders)
@@ -605,6 +608,8 @@ class OMS:
         t.protect_cids.append(leg.cid)
         self.stop_rate_limited.discard(t.trade_id)
         if leg.state is S.REFUSED:
+            if keep and t.stop_deferred is None:
+                self.s.outage.refused.add(t.trade_id)
             if leg.reason == "BROKER_RATE_LIMITED":  # transient: tried again next poll, never a reason to give up
                 self.note(t, "STOP_RATE_LIMITED")
                 self.stop_rate_limited.add(t.trade_id)  # the gateway pages it, as one condition for every trade
@@ -615,9 +620,9 @@ class OMS:
                 self._drop_level(t)
                 self._protect(t, positions, open_orders)
                 return
-            t.rerests += 1
+            t.rerests += 0 if keep else 1
             self.note(t, "STOP_REFUSED_BY_BROKER", leg.reason)
-            if t.rerests > self.cfg.max_rerest:
+            if not keep and t.rerests > self.cfg.max_rerest:
                 t.protect_given_up = True
                 self._give_up(t, positions, open_orders)
             return

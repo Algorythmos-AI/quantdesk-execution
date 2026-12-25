@@ -12839,6 +12839,27 @@ BREAKS += [
             "                pass\n",
         ),
     ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_a_stop_the_broker_refuses_after_the_cut_off_is_tried_every_poll_and_never_given_up[0-6.0]",
+        "oms/manager.py",
+        "a stop refused after the cut-off ends in a give-up that may not sell",
+        ("        keep = self.s.outage.keeps_trying(t.trade_id)\n", "        keep = False\n"),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_a_stop_the_broker_refuses_after_the_cut_off_is_tried_every_poll_and_never_given_up[0-6.0]",
+        "oms/manager.py",
+        "a refused stop is sent twice in one poll",
+        ("        if keep and t.trade_id in self.s.outage.refused:\n", "        if False:\n"),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_a_stop_given_up_during_the_outage_is_tried_again_from_the_cut_off_on",
+        "oms/manager.py",
+        "a trade given up during the outage stays without a stop",
+        ("        if t.protect_given_up and not keep:\n", "        if t.protect_given_up:\n"),
+    ),
 ]
 
 

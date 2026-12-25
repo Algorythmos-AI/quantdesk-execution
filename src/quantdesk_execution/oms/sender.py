@@ -59,6 +59,14 @@ class Outage:
     """What the exit path asks about a lost lease store (risk/database_lost.py, which the gateway puts here). As it
     stands: nothing is lost."""
 
+    def __init__(self) -> None:
+        self.refused: set[str] = set()  # trades whose stop the broker refused in this poll, past the cut-off
+
+    def keeps_trying(self, trade_id: str) -> bool:
+        """Past the cut-off a refused stop uses up none of the trade's tries, one try a poll: a give-up closes by a
+        sell, and none may go. Not for a trade given up before the store was lost."""
+        return False
+
     def timed[T](self, call: Callable[[], T]) -> T:
         """Make a broker call, its time noted."""
         return call()
