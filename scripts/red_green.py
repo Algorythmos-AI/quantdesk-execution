@@ -10752,6 +10752,23 @@ BREAKS += [
     ),
     b(
         "B1R",
+        f"{B1R}::test_b1_with_a_position_open_the_answer_comes_in_time_and_shows_the_stop_kept",
+        "gateway.py",
+        "the read waits for the lock however long the poll holds it (a position open)",
+        (
+            "            if kept is not None:\n                return {**copy.deepcopy(kept)",
+            "            if False:\n                return {**copy.deepcopy(kept)",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_the_bound_leaves_room_for_the_wait",
+        "gateway.py",
+        "the wait for the lock is as long as the bound for the answer",
+        ("STATE_LOCK_S = 0.2\n", "STATE_LOCK_S = 2.0\n"),
+    ),
+    b(
+        "B1R",
         f"{B1R}::test_b1_an_engine_state_read_is_answered_while_a_poll_waits_on_a_slow_broker_read[account]",
         "gateway.py",
         "a poll keeps no state for the reads",

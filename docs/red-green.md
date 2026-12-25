@@ -1164,6 +1164,8 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | JT | `test_expiry_sweep_pages_before_its_timeout_however_many_contracts_expire[retries-overrun]` | a retry starts with no time left for it (`jobs.py`) | yes | yes |
 | JT | `test_expiry_sweep_budgets_against_the_timeout_jobs_yaml_gives_it` | the budget is not the timeout jobs.yaml gives the job (`jobs.py`) | yes | yes |
 | B1R | `test_b1_an_engine_state_read_is_answered_while_a_poll_waits_on_a_slow_broker_read[positions]` | the read waits for the lock however long the poll holds it (`gateway.py`) | yes | yes |
+| B1R | `test_b1_with_a_position_open_the_answer_comes_in_time_and_shows_the_stop_kept` | the read waits for the lock however long the poll holds it (a position open) (`gateway.py`) | yes | yes |
+| B1R | `test_b1_the_bound_leaves_room_for_the_wait` | the wait for the lock is as long as the bound for the answer (`gateway.py`) | yes | yes |
 | B1R | `test_b1_an_engine_state_read_is_answered_while_a_poll_waits_on_a_slow_broker_read[account]` | a poll keeps no state for the reads (`gateway.py`) | yes | yes |
 | B1R | `test_b1_an_engine_state_read_is_answered_while_a_poll_waits_on_a_slow_broker_read[open_orders]` | the kept answer is given under the time it was built at, so its age does not show (`gateway.py`) | yes | yes |
 | B1R | `test_b1_the_engines_own_read_under_the_lock_is_kept_too` | an engine's own read under the lock is not kept (`gateway.py`) | yes | yes |
