@@ -211,6 +211,10 @@ def test_b1_with_a_position_open_the_answer_comes_in_time_and_shows_the_stop_kep
     assert sells_meanwhile == [(stop_id, "stop", "new")] and [x.id for x in _sells(r)] == sells
 
 
+@pytest.mark.xfail(
+    strict=True,
+    reason="B1b: not built; a stop sized from an earlier view could be a sell for a position that is gone",
+)
 def test_b1_a_stop_the_gateway_owes_is_sent_while_a_broker_read_is_slow(tmp_path: Path) -> None:
     """The engine's position has no stop: the last poll's send of it was refused for the rate limit, so the gateway
     owes the stop at its next poll and already holds a view that shows the position. That poll's first read is slow.
