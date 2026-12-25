@@ -3,7 +3,8 @@
 Order of records for one leg (each fsynced before the next step happens):
 
     sent              written BEFORE the HTTP request: a crash after it leaves a leg the restart must resolve
-    broker_response   the broker's answer (or `TRANSPORT_UNKNOWN` when there was none, or a refusal of an entry, kept in raw)
+    broker_response   the broker's answer (or `TRANSPORT_UNKNOWN` when there was none, or it refused an entry: then
+                      raw keeps the refusal)
     fill / partial_fill / cancel_requested / cancel_confirmed / rejected
     pending_unresolved   a lookup after an unknown outcome answered 404 (never "absent" on one 404, C1)
     resolved          settled: by broker evidence, or `ABSENT_AFTER_WINDOW` when the bounded window ran out

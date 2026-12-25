@@ -272,24 +272,27 @@ def eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path) -> int:
     H4: every run writes `eod/<date>.json`, whatever its outcome, an exception included (written, then re-raised).
     A figure it could not read is null there, never 0. A result file that cannot be written pages; it fails a run
     that was otherwise OK."""
-    day = gw.ny_date()
+    started = (
+        gw.ny_now()
+    )  # the day and the hour are taken here, once: midnight or the close during a read changes neither
     out: dict[str, Any] = {"code": "EOD_RECONCILE_FAILED", "res": None}
     try:
-        exit_code = _eod_reconcile(gw, broker, data_dir, day, out)
+        exit_code = _eod_reconcile(gw, broker, data_dir, started, out)
     except BaseException:
-        _eod_result(gw, data_dir, day, out)
+        _eod_result(gw, data_dir, started, out)
         raise
-    return exit_code if _eod_result(gw, data_dir, day, out) or exit_code != OK else FAILED
+    return exit_code if _eod_result(gw, data_dir, started, out) or exit_code != OK else FAILED
 
 
-def _eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path, day: dt.date, out: dict[str, Any]) -> int:
+def _eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path, started: dt.datetime, out: dict[str, Any]) -> int:
+    day = started.date()
     refused = _another_account(broker)
     held, read = ([], False) if refused else _positions(broker)
     # what is known decides, also when the positions were not read. Only our own account's say that a contract is gone
     symbols = {p.symbol for p in held} if read and broker.account_verified else None
-    still_open = eod.open_trades(list(gw.oms.trades.values()), gw.oms.s.ob, symbols, gw.now())
+    still_open = eod.open_trades(list(gw.oms.trades.values()), gw.oms.s.ob, symbols, started)
     something_open = bool(held) or bool(still_open)
-    not_flat = something_open and not _before_close(gw)
+    not_flat = something_open and not _before_close(gw, started)
     if not_flat:  # the block first: nothing read or written after this can take it away
         out["code"], out["not_flat"] = eod.NOT_FLAT, True
         _block_and_page(gw, out, eod.NOT_FLAT, lambda: eod.write_not_flat_block(data_dir, day))
@@ -343,11 +346,10 @@ def _another_account(broker: Broker) -> bool:
     return not broker.account_verified
 
 
-def _before_close(gw: Gateway) -> bool:
-    """True only while the calendar says that today's session has yet to close (13:00 on a half day). No session
-    closes after 16:00, so the 16:45 run asks nobody. With no session today, or no calendar that answers for it, the
-    night is judged: the stricter way."""
-    now = gw.ny_now()
+def _before_close(gw: Gateway, now: dt.datetime) -> bool:
+    """True only when the calendar says that at `now`, the run's start, the day's session had yet to close (13:00 on
+    a half day). No session closes after 16:00, so the 16:45 run asks nobody. With no session that day, or no calendar
+    that answers for it, the night is judged: the stricter way."""
     if now.time() >= REGULAR_CLOSE:
         return False
     try:
@@ -441,13 +443,14 @@ def _positions(broker: Broker) -> tuple[list[Position], bool]:
         return [], False
 
 
-def _eod_result(gw: Gateway, data_dir: Path, day: dt.date, out: dict[str, Any]) -> bool:
-    """Write `eod/<date>.json`; on failure page EOD_RESULT_UNWRITTEN (a notice) and return False. Never raises."""
+def _eod_result(gw: Gateway, data_dir: Path, started: dt.datetime, out: dict[str, Any]) -> bool:
+    """Write `eod/<date>.json`, for the day of the run's start and stamped with it; on failure page
+    EOD_RESULT_UNWRITTEN (a notice) and return False. Never raises."""
     try:
         eod.write_result(
             data_dir,
-            day,
-            gw.now(),
+            started.date(),
+            started,
             out["code"],
             res=out["res"],
             orphan_count=out.get("orphans"),
