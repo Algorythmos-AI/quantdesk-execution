@@ -725,7 +725,7 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | Mutation | `test_flatten_follows_a_working_sell_and_re_protects_after_its_timeout` | `self.note(t, "EXIT_WORKING")` -> `self.note("EXIT_WORKING")` (`oms/manager.py`) | yes | yes |
 | Mutation | `test_an_option_bid_under_a_dollar_is_still_a_bid` | `if q is not None and q.halt_state != "halted" and (not q.bid.is_finite() or q.bid <= 0):` -> `if q is not ...` (`oms/manager.py`) | yes | yes |
 | Mutation | `test_a_trading_quote_ends_the_unknown_episode_and_sells_at_the_first_collar` | `t.halt_unknown_since = ""  # a confirmed halt or a `trading` reading ends the unknown episode (F1)` -> `t....` (`oms/manager.py`) | yes | yes |
-| Mutation | `test_a_flatten_without_a_trading_quote_is_deferred_and_paged` | `if not t.flatten_deferred_since:` -> `if t.flatten_deferred_since:` (`oms/manager.py`) | yes | yes |
+| Mutation | `test_a_flatten_without_a_trading_quote_is_deferred_and_paged` | `first = not t.flatten_deferred_since` -> `first = bool(t.flatten_deferred_since)` (`oms/manager.py`) | yes | yes |
 | Mutation | `test_an_unknown_halt_state_is_bounded_at_exactly_five_minutes` | `self.now() - since >= FLATTEN_WAIT or (close is not None and self.now() >= close - LAST_CALL)` -> `self.no...` (`oms/manager.py`) | yes | yes |
 | Mutation | `test_an_unknown_halt_state_is_bounded_at_five_minutes_before_the_close` | `self.now() - since >= FLATTEN_WAIT or (close is not None and self.now() >= close - LAST_CALL)` -> `self.no...` (`oms/manager.py`) | yes | yes |
 | Mutation | `test_no_quote_and_no_broker_price_sells_nothing` | `if mark is None or mark <= 0:` -> `if mark is None or mark < 0:` (`oms/manager.py`) | yes | yes |
@@ -1163,6 +1163,119 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | JT | `test_expiry_sweep_pages_before_its_timeout_however_many_contracts_expire[one-try-overruns]` | a sweep sends every instruction whatever the time left (`gateway.py`) | yes | yes |
 | JT | `test_expiry_sweep_pages_before_its_timeout_however_many_contracts_expire[retries-overrun]` | a retry starts with no time left for it (`jobs.py`) | yes | yes |
 | JT | `test_expiry_sweep_budgets_against_the_timeout_jobs_yaml_gives_it` | the budget is not the timeout jobs.yaml gives the job (`jobs.py`) | yes | yes |
+| LU | `test_an_unreadable_latch_file_refuses_entries_as_a_fault_never_as_a_loss[day]` | an unreadable day latch is refused as a day loss latch (`risk/guard.py`) | yes | yes |
+| LU | `test_an_unreadable_latch_file_refuses_entries_as_a_fault_never_as_a_loss[week]` | an unreadable week latch is refused as a week loss latch (`risk/guard.py`) | yes | yes |
+| LU | `test_an_unreadable_latch_file_refuses_entries_as_a_fault_never_as_a_loss[correlated]` | an unreadable correlated latch is refused as a correlated loss latch (`risk/guard.py`) | yes | yes |
+| LU | `test_an_unreadable_latch_file_refuses_entries_as_a_fault_never_as_a_loss[stop_slippage]` | an unreadable stop_slippage latch is refused as a stop_slippage loss latch (`risk/guard.py`) | yes | yes |
+| LU | `test_an_unreadable_latch_file_refuses_entries_as_a_fault_never_as_a_loss[engine_gap_hunter]` | an unreadable engine_gap_hunter latch is refused as a engine_gap_hunter loss latch (`risk/guard.py`) | yes | yes |
+| LU | `test_an_unreadable_latch_folder_refuses_entries_as_a_fault` | an unreadable latch folder is refused as LATCH_FOLDER (`risk/guard.py`) | yes | yes |
+| LU | `test_after_an_unreadable_latch_disarm_every_refusal_says_so_until_the_owner_arms_again` | a refusal after the disarm no longer says it was a fault (`gateway.py`) | yes | yes |
+| LU | `test_after_an_unreadable_latch_disarm_every_refusal_says_so_until_the_owner_arms_again` | an unreadable-latch disarm is not marked a fault (`gateway.py`) | yes | yes |
+| LU | `test_after_an_unreadable_latch_disarm_every_refusal_says_so_until_the_owner_arms_again` | the mark is lost at a restart (`gateway.py`) | yes | yes |
+| LU | `test_after_an_unreadable_latch_disarm_every_refusal_says_so_until_the_owner_arms_again` | the mark is not written with the disarm (`gateway.py`) | yes | yes |
+| LU | `test_after_an_unreadable_latch_disarm_every_refusal_says_so_until_the_owner_arms_again` | a new arming keeps the old mark (`gateway.py`) | yes | yes |
+| LU | `test_after_an_unreadable_latch_disarm_every_refusal_says_so_until_the_owner_arms_again` | an unreadable latch disarm is not logged with its files (`gateway.py`) | yes | yes |
+| LU | `test_a_loss_latch_disarm_carries_disarmed_latch_alone` | a fault after a loss disarm marks the loss disarm a fault (`gateway.py`) | yes | yes |
+| LU | `test_a_loss_latch_and_an_unreadable_one_at_once_disarm_as_a_loss_and_page_the_fault` | a loss latch beside an unreadable one marks the disarm a fault (`gateway.py`) | yes | yes |
+| LU | `test_a_disarm_whose_fault_mark_cannot_be_read_back_counts_as_a_fault[corrupt]` | a fault mark that cannot be read back counts as a loss (`gateway.py`) | yes | yes |
+| LU | `test_a_disarm_whose_fault_mark_cannot_be_read_back_counts_as_a_fault[missing]` | a fault mark that cannot be read back counts as a loss (`gateway.py`) | yes | yes |
+| LU | `test_a_disarm_whose_fault_mark_cannot_be_read_back_counts_as_a_fault[another_arming]` | a fault mark that cannot be read back counts as a loss (`gateway.py`) | yes | yes |
+| H4R | `test_h4_protected_events_written` | a resting stop is not journalled (`oms/manager.py`) | yes | yes |
+| H4R | `test_h4_protected_events_written` | protected is journalled at every poll (`oms/manager.py`) | yes | yes |
+| H4R | `test_h4_protected_events_written` | a stop found missing is not journalled (`oms/manager.py`) | yes | yes |
+| H4R | `test_h4_protected_events_written` | a missing stop that rests again is not rerested (`oms/manager.py`) | yes | yes |
+| H4R | `test_h4_a_trade_remembers_it_was_protected_across_a_restart` | the trade forgets it was protected (`oms/trades.py`) | yes | yes |
+| H4R | `test_h4_evidence_that_cannot_be_written_never_stops_protection[fault0]` | a journal failure in the evidence stops protection (`outbox/store.py`) | yes | yes |
+| H4R | `test_h4_protection_events_are_contract_documents_and_not_legs` | evidence is replayed as a step of a leg (`outbox/store.py`) | yes | yes |
+| H4R | `test_h4_protection_events_are_contract_documents_and_not_legs` | the broker's client order id of an OTO leg is journalled as ours (`outbox/store.py`) | yes | yes |
+| H4R | `test_h4_eod_result_written_every_run` | an OK run writes no result (`jobs.py`) | yes | yes |
+| H4R | `test_h4_eod_result_written_when_the_run_raises` | a run that raises writes no result (`jobs.py`) | yes | yes |
+| H4R | `test_h4_eod_result_when_the_broker_cannot_be_read[err1]` | a refused read (401/403) raises out of the reconcile (`jobs.py`) | yes | yes |
+| H4R | `test_h4_eod_orphans_unreadable_is_null_never_zero` | unreadable orphans are 0 (`jobs.py`) | yes | yes |
+| H4R | `test_h4_eod_counts_open_orders_the_journal_does_not_hold` | an order of ours by prefix that the journal does not hold is not an orphan (`reconcile/eod.py`) | yes | yes |
+| H4R | `test_h4_eod_result_unwritten_is_paged_and_fails_an_ok_run` | a result that could not be written is not paged (`jobs.py`) | yes | yes |
+| H4R | `test_h4_eod_result_unwritten_is_paged_and_fails_an_ok_run` | a lost result page disarms (`runtime.py`) | yes | yes |
+| H4R | `test_h4_page_ledger_line_per_page` | a page leaves no line (`runtime.py`) | yes | yes |
+| H4R | `test_h4_page_ledger_line_per_page` | the ledger claims a channel took the page (`runtime.py`) | yes | yes |
+| H4R | `test_h4_page_ledger_records_a_loss_and_no_pager` | a lost page leaves no line (`runtime.py`) | yes | yes |
+| H4R | `test_h4_page_ledger_that_cannot_be_written_never_stops_a_page` | a ledger that cannot be written stops the page (`runtime.py`) | yes | yes |
+| H4R | `test_h4_eod_an_oto_leg_is_known_by_its_group_or_as_a_trades_stop` | a trade's stop is an orphan (`reconcile/eod.py`) | yes | yes |
+| H4R | `test_h4_eod_an_oto_leg_is_known_by_its_group_or_as_a_trades_stop` | an OTO leg known only by its group is an orphan (`reconcile/eod.py`) | yes | yes |
+| H4R | `test_h4_a_refusal_journals_and_replays_every_code` | the gateway journals only the first code of a refusal (`gateway.py`) | yes | yes |
+| H4R | `test_h4_a_refusal_journals_and_replays_every_code` | replay restores only the first code of a refusal (`gateway.py`) | yes | yes |
+| H4R | `test_h4_a_legacy_refusal_row_replays_as_its_one_code` | a row without reason_codes replays as no code (`gateway.py`) | yes | yes |
+| H4R | `test_h4_order_event_keeps_reason_code_the_first_of_reason_codes` | reason_code is not the first of reason_codes (`outbox/journal.py`) | yes | yes |
+| H4R | `test_h4_order_event_keeps_reason_code_the_first_of_reason_codes` | reason_codes are not cut to 16 unique codes (`outbox/journal.py`) | yes | yes |
+| H4R | `test_h4_order_event_keeps_reason_code_the_first_of_reason_codes` | a one-code rejected row carries no reason_codes (`outbox/journal.py`) | yes | yes |
+| H4R | `test_h4_a_fill_row_carries_the_brokers_filled_at` | a fill row carries no broker order (`outbox/store.py`) | yes | yes |
+| H4R | `test_h4_an_end_row_carries_the_brokers_order[canceled-cancel_confirmed-canceled_at]` | a cancel_confirmed row carries no broker order (`outbox/store.py`) | yes | yes |
+| H4R | `test_h4_an_end_row_carries_the_brokers_order[expired-rejected-expired_at]` | a broker rejected or expired row carries no broker order (`outbox/store.py`) | yes | yes |
+| H4R | `test_h4_an_end_row_carries_the_brokers_order[canceled-cancel_confirmed-canceled_at]` | raw keeps fields outside the closed list (`outbox/journal.py`) | yes | yes |
+| H4R | `test_h4_an_end_row_carries_the_brokers_order[canceled-cancel_confirmed-canceled_at]` | raw keeps a nested value under a kept field (`outbox/journal.py`) | yes | yes |
+| H4R | `test_h4_every_leg_kind_is_told_apart_by_its_client_order_id` | a leg's client order id is not its kind's (`oms/manager.py`) | yes | yes |
+| H4R | `test_h4_a_broker_made_stop_leg_fill_is_journaled_under_its_trade` | a broker-made stop leg's fill is booked with no journal row (`oms/manager.py`) | yes | yes |
+| H4R | `test_h4_a_broker_made_stop_leg_fill_is_journaled_under_its_trade` | a broker-made stop leg's partial fill is journaled as a fill (`oms/manager.py`) | yes | yes |
+| H4R | `test_h4_only_this_trades_broker_made_stop_is_journaled_as_its_child` | our own leg's fill is journaled a second time, as a child (`oms/manager.py`) | yes | yes |
+| H4R | `test_h4_only_this_trades_broker_made_stop_is_journaled_as_its_child` | a broker-made order of another group is journaled as this trade's (`oms/manager.py`) | yes | yes |
+| H4R | `test_h4_a_broker_made_stop_leg_fill_is_journaled_under_its_trade` | a child fill row carries no broker order (`outbox/store.py`) | yes | yes |
+| H4R | `test_h4_a_stop_that_fills_before_a_poll_sees_it_resting_is_protected_first` | a stop that filled before a poll saw it resting gets no protected row (`oms/manager.py`) | yes | yes |
+| H4R | `test_h4_a_stop_that_fills_before_a_poll_sees_it_resting_is_protected_first` | the protected row written at a fill carries no broker order (no submitted_at) (`outbox/store.py`) | yes | yes |
+| H4R | `test_h4_a_stop_that_fills_before_a_poll_sees_it_resting_is_protected_first` | the trade does not remember it was protected (`oms/manager.py`) | yes | yes |
+| H4R | `test_h4_an_unknown_disarm_reason_is_journaled_and_read_back_as_a_fault` | a disarm reason core does not know is LATCH (an explained loss to the scorer) (`gateway.py`) | yes | yes |
+| H4R | `test_h4_an_unknown_disarm_reason_is_journaled_and_read_back_as_a_fault` | disarm journals a reason it was given as it is (`gateway.py`) | yes | yes |
+| H4R | `test_h4_a_journaled_disarm_reason_core_does_not_know_replays_as_a_fault` | a journaled disarm reason core does not know is restored as it is (`gateway.py`) | yes | yes |
+| B1R | `test_b1_an_engine_state_read_is_answered_while_a_poll_waits_on_a_slow_broker_read[positions]` | the read waits for the lock however long the poll holds it (`gateway.py`) | yes | yes |
+| B1R | `test_b1_with_a_position_open_the_answer_comes_in_time_and_shows_the_stop_kept` | the read waits for the lock however long the poll holds it (a position open) (`gateway.py`) | yes | yes |
+| B1R | `test_b1_the_wait_for_the_lock_is_the_hold_that_is_logged_as_slow` | the wait for the lock is a fifth of a second (`gateway.py`) | yes | yes |
+| B1R | `test_b1_a_lock_let_go_within_the_wait_is_answered_fresh_not_from_the_kept_state` | the read does not wait for the lock at all: any hold is answered from the kept state (`gateway.py`) | yes | yes |
+| B1R | `test_b1_an_engine_state_read_is_answered_while_a_poll_waits_on_a_slow_broker_read[account]` | a poll keeps no state for the reads (`gateway.py`) | yes | yes |
+| B1R | `test_b1_an_engine_state_read_is_answered_while_a_poll_waits_on_a_slow_broker_read[open_orders]` | the kept answer is given under the time it was built at, so its age does not show (`gateway.py`) | yes | yes |
+| B1R | `test_b1_the_engines_own_read_under_the_lock_is_kept_too` | an engine's own read under the lock is not kept (`gateway.py`) | yes | yes |
+| B1R | `test_b1_the_kept_answer_is_the_last_one_built_under_the_lock_with_only_as_of_new` | the kept answer is given under the time it was built at, so its age does not show (`gateway.py`) | yes | yes |
+| B1R | `test_b1_the_kept_answer_after_a_poll_is_the_state_that_poll_ended_with` | a poll keeps no state for the reads (`gateway.py`) | yes | yes |
+| B1R | `test_b1_a_kept_answer_is_given_while_it_is_at_most_fifteen_seconds_old_and_then_the_read_waits` | a kept answer is given however old it is (`gateway.py`) | yes | yes |
+| B1R | `test_b1_a_kept_answer_is_given_while_it_is_at_most_fifteen_seconds_old_and_then_the_read_waits` | the limit of age is 16 s (`gateway.py`) | yes | yes |
+| B1R | `test_b1_a_kept_answer_is_given_while_it_is_at_most_fifteen_seconds_old_and_then_the_read_waits` | an answer exactly 15 s old is not given (`gateway.py`) | yes | yes |
+| B1R | `test_b1_with_nothing_kept_the_read_waits_for_the_lock_and_no_answer_is_made_up` | with nothing kept an answer is made up (`gateway.py`) | yes | yes |
+| B1R | `test_b1_a_caller_that_changes_its_answer_changes_no_later_one` | the answer handed to a caller is the kept one itself (`gateway.py`) | yes | yes |
+| B1R | `test_b1_a_caller_that_changes_its_answer_changes_no_later_one` | a kept answer is handed out with its own lists (`gateway.py`) | yes | yes |
+| B1R | `test_b1_an_answer_kept_from_before_a_disarm_is_never_given_after_it` | an answer kept from before a disarm is given after it (`gateway.py`) | yes | yes |
+| B1R | `test_b1_no_answer_says_armed_after_a_latch_disarmed` | an answer kept from before a latch disarmed is given after it (`gateway.py`) | yes | yes |
+| B1R | `test_b1_a_disarm_drops_the_kept_answers_before_it_takes_its_time` | a disarm takes its time first and drops the kept answers after (G-2) (`gateway.py`) | yes | yes |
+| B1R | `test_b1_no_answer_says_armed_after_a_poll_has_read_the_owners_withdrawal` | the kept answer says armed after a poll has read the withdrawal (G-2) (`gateway.py`) | yes | yes |
+| B1R | `test_b1_no_answer_from_before_an_arming_was_taken_is_given_after_it` | an answer kept before an arming was taken is given after it (G-2) (`gateway.py`) | yes | yes |
+| B1R | `test_b1_no_answer_from_before_an_arming_was_restored_is_given_after_it` | an answer kept before an arming was restored is given after it (G-2) (`gateway.py`) | yes | yes |
+| B1R | `test_b1_a_read_overtaken_by_a_disarm_does_not_give_the_kept_answer_it_had_taken[monotonic]` | a read gives the kept answer it took although it was dropped meanwhile (G-2) (`gateway.py`) | yes | yes |
+| B1R | `test_b1_a_read_overtaken_by_a_disarm_does_not_give_the_kept_answer_it_had_taken[now]` | the read looks again before it reads the clock for the answer's time, not last (G-2) (`gateway.py`) | yes | yes |
+| B1R | `test_b1_no_answer_from_before_a_kill_is_given_once_a_poll_has_read_it` | a kill read by a poll drops no kept answer (G-2) (`gateway.py`) | yes | yes |
+| B1R | `test_b1_no_answer_from_before_a_kill_is_given_once_a_poll_has_read_it` | the kept answers are dropped after the kill is applied, not before (G-2) (`gateway.py`) | yes | yes |
+| B1R | `test_b1_a_poll_that_reads_the_kill_it_knew_keeps_the_kept_answers[0]` | every poll drops the kept answers at its kill step (`gateway.py`) | yes | yes |
+| B1R | `test_b1_a_poll_that_reads_the_kill_it_knew_keeps_the_kept_answers[1]` | a kill in force drops the kept answers at every poll (`gateway.py`) | yes | yes |
+| B1R | `test_b1_a_kill_file_that_became_unreadable_at_the_same_state_drops_the_kept_answer` | only the kill state is compared, not whether the file could be read (`gateway.py`) | yes | yes |
+| B1R | `test_b1_a_kill_for_one_engine_drops_that_engines_kept_answer_only` | a kill for one engine drops every engine's kept answer (`gateway.py`) | yes | yes |
+| B1R | `test_b1_no_answer_says_armed_after_the_armings_time_is_over` | a kept answer says armed after the arming's time is over (G-2) (`gateway.py`) | yes | yes |
+| B1R | `test_b1_no_answer_says_armed_after_the_armings_time_is_over` | the end of the arming is not kept with the answer (`gateway.py`) | yes | yes |
+| B1R | `test_b1_a_kept_answer_is_given_up_to_the_armings_end_and_not_at_it` | a kept answer is still given at the arming's end (`gateway.py`) | yes | yes |
+| B1R | `test_b1_a_kept_answer_with_no_arming_has_no_end_and_is_given` | a kept answer with no arming is never given (`gateway.py`) | yes | yes |
+| B1R | `test_b1_after_a_poll_that_raised_no_earlier_kept_answer_is_given` | a poll that raised leaves the earlier kept answers (G-2) (`gateway.py`) | yes | yes |
+| B1R | `test_b1_after_a_poll_that_raised_no_earlier_kept_answer_is_given` | a poll that raised keeps the state it stopped in (`gateway.py`) | yes | yes |
+| B1R | `test_b1_a_stop_that_filled_in_a_poll_that_raised_is_not_shown_held_and_protected[account]` | a poll that raised leaves the earlier kept answers (G-2) (`gateway.py`) | yes | yes |
+| B1R | `test_b1_a_stop_that_filled_in_a_poll_that_raised_is_not_shown_held_and_protected[contracts_ok]` | a poll that raised leaves the earlier kept answers (G-2) (`gateway.py`) | yes | yes |
+| B1R | `test_b1_a_stop_that_filled_in_a_poll_that_raised_is_not_shown_held_and_protected[kill]` | a poll that raised leaves the earlier kept answers (G-2) (`gateway.py`) | yes | yes |
+| B1R | `test_b1_the_publish_beat_keeps_no_answer` | the publish beat keeps each engine's answer (G-2) (`gateway.py`) | yes | yes |
+| B1R | `test_b1_the_snapshot_is_built_from_the_gateways_state_never_from_a_kept_answer` | the snapshot is built from a kept answer (`gateway.py`) | yes | yes |
+| B1R | `test_b1_the_age_of_a_kept_answer_is_counted_on_the_monotonic_clock_not_the_wall_clock` | the age of a kept answer is taken on the wall clock (G-4) (`gateway.py`) | yes | yes |
+| B1R | `test_b1_a_hold_of_exactly_two_seconds_is_not_logged_and_a_longer_one_is[2.0-False]` | a hold of exactly 2 s is logged (G-4) (`gateway.py`) | yes | yes |
+| B1R | `test_b1_a_hold_of_exactly_two_seconds_is_not_logged_and_a_longer_one_is[2.0009765625-True]` | a hold just over 2 s is not logged (`gateway.py`) | yes | yes |
+| B1R | `test_b1_an_answer_that_cannot_be_built_at_the_end_of_a_poll_does_not_leave_the_older_one` | an answer that cannot be built leaves the older kept one (G-4) (`gateway.py`) | yes | yes |
+| B1R | `test_b1_the_reads_named_in_a_hold_line_are_those_of_its_own_poll` | the view's reads are not counted anew at every poll (G-4) (`gateway.py`) | yes | yes |
+| B1R | `test_b1_a_poll_that_raised_still_logs_how_long_it_held_the_lock` | a poll that raised logs no hold (G-4) (`gateway.py`) | yes | yes |
+| B1R | `test_b1_new_requirement_a_lock_hold_over_two_seconds_is_logged_with_the_read_that_caused_it[account]` | a long lock hold is not logged (`gateway.py`) | yes | yes |
+| B1R | `test_b1_new_requirement_a_lock_hold_over_two_seconds_is_logged_with_the_read_that_caused_it[positions]` | the line names the first read, not the slowest (`gateway.py`) | yes | yes |
+| B1R | `test_b1_new_requirement_a_lock_hold_over_two_seconds_is_logged_with_the_read_that_caused_it[open_orders]` | the open-orders read is not timed (`gateway.py`) | yes | yes |
+| B1R | `test_b1_new_requirement_a_poll_whose_reads_are_quick_logs_no_lock_hold` | every poll logs a lock hold (`gateway.py`) | yes | yes |
+| B1R | `test_b1_a_slow_read_that_fails_is_named_in_the_lock_hold_line[account]` | a read that raises is not timed (`gateway.py`) | yes | yes |
+| B1R | `test_b1b_measured_an_owed_stop_rests_in_the_same_poll_after_three_reads_at_the_read_limit` | the protective work of a poll is not done (`gateway.py`) | yes | yes |
 | D032 | `test_b1_send_refused_until_verified` | the adapter sends before its account is verified (`broker/alpaca.py`) | yes | yes |
 | D032 | `test_d032_startup_mismatch_refuses_every_send_and_is_never_undone` | a refused account is not kept (`broker/alpaca.py`) | yes | yes |
 | D032 | `test_d032_startup_mismatch_refuses_every_send_and_is_never_undone` | a later read undoes a refusal (`broker/alpaca.py`) | yes | yes |
@@ -1187,6 +1300,34 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | D032 | `test_b3_an_account_trading_above_level_2_cannot_arm` | the arming's F5 ignores the trading level (`risk/guard.py`) | yes | yes |
 | D032 | `test_b3_an_account_approved_at_3_and_trading_at_2_arms` | the approved level must equal the limit (an account approved at 3 cannot arm) (`risk/guard.py`) | yes | yes |
 | D032 | `test_d032_no_paper_word_in_src_but_provenance` | the word rule unchecked (`../../scripts/check_no_paper_host.py`) | yes | yes |
+| R1 | `test_r1_an_unknown_position_on_one_symbol_then_on_another_is_not_confirmed` | a position finding is confirmed by its code alone (`gateway.py`) | yes | yes |
+| R1 | `test_r1_an_unknown_position_on_one_symbol_then_on_another_is_not_confirmed` | an unknown position is reported without its symbol (`reconcile/poll.py`) | yes | yes |
+| R1 | `test_r1_a_shortfall_on_one_trade_then_on_another_is_not_confirmed` | a shortfall is reported without its symbol (`reconcile/poll.py`) | yes | yes |
+| R1 | `test_r1_a_short_position_on_one_symbol_then_on_another_is_not_confirmed` | a short position is reported without its symbol (`reconcile/poll.py`) | yes | yes |
+| R1 | `test_r1_a_finding_that_skips_a_poll_is_not_confirmed_by_its_return` | what earlier views held is added to, not replaced (`gateway.py`) | yes | yes |
+| R1 | `test_r1_the_same_finding_on_the_same_symbol_at_two_polls_in_a_row_is_confirmed` | a position finding is never confirmed (`gateway.py`) | yes | yes |
+| R1 | `test_r1_a_short_position_on_the_same_symbol_at_two_polls_in_a_row_is_confirmed` | a short position is reported under no finding the gateway can confirm (`reconcile/poll.py`) | yes | yes |
+| R1 | `test_r1_a_symbol_seen_twice_is_confirmed_whatever_else_the_second_poll_finds` | a second symbol seen for the first time hides the first (`gateway.py`) | yes | yes |
+| R1 | `test_r1_a_shortfall_on_the_same_trade_at_two_polls_in_a_row_is_confirmed` | a shortfall is reported under no finding the gateway can confirm (`reconcile/poll.py`) | yes | yes |
+| R1 | `test_r1_a_shortfall_that_stays_on_one_trade_is_confirmed_while_another_trade_lags_once` | a second trade seen short for the first time hides the first (`gateway.py`) | yes | yes |
+| R1 | `test_r1_the_bound_is_five_views` | the bound is six views (`gateway.py`) | yes | yes |
+| R1 | `test_r1_a_finding_that_moves_between_symbols_is_confirmed_at_the_fifth_view_in_a_row` | a finding that moves between symbols is never confirmed (`gateway.py`) | yes | yes |
+| R1 | `test_r1_a_finding_that_moves_between_symbols_is_confirmed_at_the_fifth_view_in_a_row` | the bound is one view later (`gateway.py`) | yes | yes |
+| R1 | `test_r1_a_finding_that_comes_and_goes_is_confirmed_at_its_fifth_finding_view[A_B_clean_repeated]` | a view with no finding starts the count again (G-1) (`gateway.py`) | yes | yes |
+| R1 | `test_r1_a_finding_that_comes_and_goes_is_confirmed_at_its_fifth_finding_view[A_B_A_B_clean_twenty_times]` | a view with no finding starts the count again (G-1) (`gateway.py`) | yes | yes |
+| R1 | `test_r1_a_finding_that_comes_and_goes_is_confirmed_at_its_fifth_finding_view[A_clean_repeated]` | a view with no finding starts the count again (G-1) (`gateway.py`) | yes | yes |
+| R1 | `test_r1_four_finding_views_around_a_clean_one_are_not_confirmed_yet` | the fourth finding view confirms (`gateway.py`) | yes | yes |
+| R1 | `test_r1_four_clean_views_in_a_row_do_not_start_the_count_again` | four clean views in a row start the count again (`gateway.py`) | yes | yes |
+| R1 | `test_r1_five_clean_views_in_a_row_start_the_count_again` | the count never starts again (`gateway.py`) | yes | yes |
+| R1 | `test_r1_five_clean_views_in_a_row_start_the_count_again` | six clean views in a row are needed (`gateway.py`) | yes | yes |
+| R1 | `test_r1_clean_views_count_towards_the_restart_only_in_a_row` | clean views are counted whether in a row or not (`gateway.py`) | yes | yes |
+| R1 | `test_r1_the_count_does_not_start_again_once_it_has_confirmed` | the count starts again after it confirmed (G-4) (`gateway.py`) | yes | yes |
+| R1 | `test_r1_the_fifth_view_confirms_its_own_findings_whatever_their_code` | the bound confirms unknown positions only (`gateway.py`) | yes | yes |
+| R1 | `test_r1_the_same_symbol_under_another_code_is_a_first_sighting` | a finding is confirmed by symbol whatever the code (G-4) (`gateway.py`) | yes | yes |
+| R1 | `test_r1_a_poll_with_no_view_neither_counts_nor_starts_the_count_again` | a poll with no view is counted (`gateway.py`) | yes | yes |
+| R1 | `test_r1_a_poll_with_no_view_neither_counts_nor_starts_the_count_again` | a poll with no view starts the count again (`gateway.py`) | yes | yes |
+| R1 | `test_r1_the_same_symbol_at_two_views_is_still_confirmed_at_the_second` | only the bound confirms: the same symbol at two views does not (`gateway.py`) | yes | yes |
+| R1 | `test_r1_the_same_symbol_twice_is_confirmed_before_the_bound_is_reached` | under the bound nothing is confirmed (`gateway.py`) | yes | yes |
 | D032 | `test_d032_account_ref_required_and_equal_to_policy[desk-other]` | a ref the policy does not name starts (`runtime.py`) | yes | yes |
 | D032 | `test_d032_paper_policy_builds_paper_host_and_reads_paper_keys[paper-PA0000000042]` | the live key pair is read whatever the policy says (`runtime.py`) | yes | yes |
 | D032 | `test_d032_paper_policy_builds_paper_host_and_reads_paper_keys[paper-PA0000000042]` | the adapter is built for live whatever the policy says (`runtime.py`) | yes | yes |
@@ -1199,6 +1340,50 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | D032 | `test_d032_f5_not_relaxed_on_paper[multiplier-4]` | F5 skips the multiplier (`risk/guard.py`) | yes | yes |
 | D032 | `test_d032_serve_with_a_verified_account_runs` | the trade stream is not built for the adapter's env (`__main__.py`) | yes | yes |
 | D032 | `test_d032_a_malformed_policy_refuses_to_start[nested_too_deep]` | a policy fault core does not name crashes the start (`runtime.py`) | yes | yes |
+| T1 | `test_t1_a_held_back_exit_posted_again_after_a_restart_goes_out` | an accepted exit that sent nothing is only a duplicate when posted again (`gateway.py`) | yes | yes |
+| T1 | `test_guard_t1_an_old_exit_never_sells_a_newer_trade_in_the_same_contract` | an exit posted again takes the open trade of its contract, not its own (`gateway.py`) | yes | yes |
+| T1 | `test_guard_t1_an_exit_left_untied_by_a_crash_never_sells_a_newer_trade` | an exit never tied to a trade takes one that was opened after it (`gateway.py`) | yes | yes |
+| T1 | `test_t1_a_replaced_exit_never_runs_again` | an exit that a later one replaced runs again (`gateway.py`) | yes | yes |
+| T1 | `test_t1_an_error_after_the_sell_went_out_is_not_a_refusal` | an exit whose sell went out is run again (`gateway.py`) | yes | yes |
+| T1 | `test_t1_a_held_exit_sends_nothing_from_the_close_on` | a held exit runs again after the close (`gateway.py`) | yes | yes |
+| T1 | `test_t1_an_exit_whose_sell_never_reached_the_broker_has_ended` | an exit whose only sell is absent reads as working (`gateway.py`) | yes | yes |
+| T1 | `test_t1_an_exit_refused_then_sent_is_not_refused_again_after_a_restart` | a refusal is read although the sell went out (`gateway.py`) | yes | yes |
+| T1 | `test_t1_a_held_back_exit_is_marked_for_its_costs_once` | every re-post marks the arrival price again (`gateway.py`) | yes | yes |
+| T1 | `test_t1_a_held_exit_goes_out_while_the_calendar_cannot_be_read` | an unreadable calendar reads as the session being over (`gateway.py`) | yes | yes |
+| T1 | `test_t1_a_flatten_posted_again_while_held_goes_out_at_the_first_collar` | an engine's flatten held before its sell uses up a collar (`oms/manager.py`) | yes | yes |
+| T1 | `test_guard_t1_executions_own_collars_widen_poll_by_poll_also_while_nothing_is_sent` | execution's own collar no longer widens while nothing is sent (`oms/manager.py`) | yes | yes |
+| T1 | `test_t1_a_held_exit_leaves_a_record_and_no_refusal_row` | a held exit leaves no record (`gateway.py`) | yes | yes |
+| T1 | `test_t1_a_held_record_that_cannot_be_saved_never_stops_the_exit` | a record that could not be saved stays on the trade and stops its later saves (`gateway.py`) | yes | yes |
+| T1 | `test_t1_an_exit_posted_again_while_the_lease_is_away_leaves_one_refusal_row` | every re-post that is refused again writes its row again (`gateway.py`) | yes | yes |
+| T2 | `test_guard_t2_a_send_time_ahead_of_the_clock_does_not_shorten_the_wait` | a send time ahead of the clock starts the window (`oms/manager.py`) | yes | yes |
+| T2 | `test_t2_the_fill_of_a_sell_sent_just_before_a_crash_closes_its_trade` | a restart does not give an orphan sell back to its trade (`oms/manager.py`) | yes | yes |
+| T2 | `test_t2_kill_3_closes_a_trade_whose_sell_was_sent_just_before_a_crash` | the outbox does not tell the OMS that its legs are back (`outbox/store.py`) | yes | yes |
+| T2 | `test_t2_a_raised_stop_sent_just_before_a_crash_replaces_the_one_in_the_trades_file` | an orphan stop is linked for its fills, but is not the trade's stop (`oms/manager.py`) | yes | yes |
+| T2 | `test_guard_t2_a_sell_the_broker_never_got_leaves_no_trade_without_a_stop` | the window of an orphan leg runs from the new process's first lookup, not from the send (`oms/manager.py`) | yes | yes |
+| T1 | `test_t1_the_engines_clock_never_ties_an_old_exit_to_a_newer_trade` | which came first is judged by the engine's clock (`gateway.py`) | yes | yes |
+| T1 | `test_t1_an_engine_clock_that_is_behind_never_loses_its_own_trades_exit` | which came first is judged by the engine's clock (`gateway.py`) | yes | yes |
+| T1 | `test_t1_a_held_flatten_posted_again_never_holds_up_another_trades_stop_move` | every post of a held flatten holds up the stop moves of other trades (`oms/manager.py`) | yes | yes |
+| T1 | `test_t1_a_refusal_row_is_written_once_a_change_of_codes_and_not_again_after_held_answers` | the last row written is forgotten at a restart (`gateway.py`) | yes | yes |
+| T1 | `test_t1_a_held_exit_sends_do_not_exercise_once_a_trade_and_never_without_the_lease` | every post of a held exit sends do-not-exercise (`gateway.py`) | yes | yes |
+| T1 | `test_t1_a_held_record_that_cannot_be_built_changes_no_answer` | a fault in the record of a held exit reaches the engine (`gateway.py`) | yes | yes |
+| T1 | `test_t1_a_held_exit_sends_nothing_once_executions_own_close_is_due` | a held exit goes in front of execution's own close (`gateway.py`) | yes | yes |
+| T1 | `test_t1_a_held_exit_sends_nothing_from_the_close_on` | with no close known a held exit is sent after 16:00 (`gateway.py`) | yes | yes |
+| T1 | `test_t1_a_flatten_held_through_many_posts_pages_each_cause_once` | every post of a held flatten pages (`oms/manager.py`) | yes | yes |
+| T2 | `test_t2_restarts_that_each_lose_a_stop_never_use_up_the_trades_tries` | a stop a crash kept from the broker counts as a lost one (`oms/manager.py`) | yes | yes |
+| T2 | `test_t2_a_lost_order_whose_lookups_get_no_answer_leaves_no_trade_without_a_stop` | a lost order whose lookups get no answer keeps the stop away for as long as they fail (`gateway.py`) | yes | yes |
+| T2 | `test_guard_t2_a_failure_while_a_lost_order_is_settled_never_stops_the_poll` | a fault while a lost order is settled ends the poll before any stop is worked (`gateway.py`) | yes | yes |
+| T2 | `test_guard_t2_a_stop_the_broker_gave_an_id_was_never_one_that_did_not_arrive` | a stop the broker gave an id counts as one that never arrived (`oms/manager.py`) | yes | yes |
+| T2 | `test_t2_a_lost_order_is_settled_only_by_two_views_in_a_row` | one view settles a lost order (`oms/manager.py`) | yes | yes |
+| T2 | `test_guard_t2_an_order_the_broker_has_but_does_not_list_is_never_doubled` | lots a hidden order holds are taken as free (`oms/manager.py`) | yes | yes |
+| T2 | `test_guard_t2_a_lost_order_of_one_trade_is_judged_with_the_lots_of_every_trade` | the position is held against one trade's lots only (`oms/manager.py`) | yes | yes |
+| T2 | `test_t2_a_lost_sell_of_a_part_keeps_the_stop_of_the_rest_and_is_paged` | a lost sell is settled beside the trade's own smaller stop, which is then cancelled (`oms/manager.py`) | yes | yes |
+| T2 | `test_guard_t2_a_lost_order_is_not_settled_while_any_sell_works_on_its_contract` | a lost order is settled while a sell works on its contract (`oms/manager.py`) | yes | yes |
+| T2 | `test_t2_a_lost_order_with_no_view_of_the_account_sends_nothing_and_says_there_is_no_stop` | the owner is not told that a position has no stop (`oms/manager.py`) | yes | yes |
+| T2 | `test_guard_t2_a_lost_sell_is_not_settled_before_its_window_has_passed_since_the_send` | a lost sell is settled before its window has passed (`outbox/resolver.py`) | yes | yes |
+| T2 | `test_t2_a_lost_order_the_history_shows_is_booked_and_not_settled_as_lost` | an order the history shows is settled as never arrived (`outbox/resolver.py`) | yes | yes |
+| T1 | `test_t1_a_flatten_held_before_a_restart_never_holds_up_another_trades_stop_move_after_it` | the first re-post after a restart holds up the stop moves of other trades (`oms/manager.py`) | yes | yes |
+| T1 | `test_guard_t1_an_exit_with_only_a_remainders_stop_that_ended_reads_as_done` | an exit whose legs have ended reads as accepted (`gateway.py`) | yes | yes |
+| T1 | `test_guard_t1_a_held_exit_does_not_wait_for_the_close_of_a_trade_given_up` | a held exit waits for the close of a trade given up (`gateway.py`) | yes | yes |
 | H4R | `test_h4_protected_events_written` | a resting stop is not journalled (`oms/manager.py`) | yes | yes |
 | H4R | `test_h4_protected_events_written` | protected is journalled at every poll (`oms/manager.py`) | yes | yes |
 | H4R | `test_h4_protected_events_written` | a stop found missing is not journalled (`oms/manager.py`) | yes | yes |
@@ -1260,3 +1445,516 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | H4R | `test_h4_an_unknown_disarm_reason_is_journaled_and_read_back_as_a_fault` | a disarm reason core does not know is LATCH (an explained loss to the scorer) (`gateway.py`) | yes | yes |
 | H4R | `test_h4_an_unknown_disarm_reason_is_journaled_and_read_back_as_a_fault` | disarm journals a reason it was given as it is (`gateway.py`) | yes | yes |
 | H4R | `test_h4_a_journaled_disarm_reason_core_does_not_know_replays_as_a_fault` | a journaled disarm reason core does not know is restored as it is (`gateway.py`) | yes | yes |
+| T3x | `test_t3x_each_position_of_the_engine_state_carries_the_brokers_mark_and_the_time_of_its_read` | the mark is stamped with the time of the answer (`gateway.py`) | yes | yes |
+| T3x | `test_t3x_after_a_read_that_failed_the_mark_is_still_the_last_read_one_with_that_reads_time` | the mark is stamped with the time of the answer (after a failed read) (`gateway.py`) | yes | yes |
+| T3x | `test_t3x_a_mark_is_never_negative_and_its_time_is_null_only_with_a_null_price` | a negative price is handed on (`gateway.py`) | yes | yes |
+| T3x | `test_t3x_a_position_the_broker_gave_no_mark_for_carries_both_keys_as_null` | a missing price is given with a time (`gateway.py`) | yes | yes |
+| T3x | `test_t3x_a_position_the_latest_broker_read_did_not_show_carries_both_keys_as_null` | a position the read did not show is given a price (`gateway.py`) | yes | yes |
+| T3x | `test_t3x_the_published_snapshot_keeps_its_own_mark_the_quotes` | the snapshot's mark is the broker's (`gateway.py`) | yes | yes |
+| T3x | `test_t3x_the_quotes_mark_never_appears_in_the_engine_state_answer` | the engine state is given the quote's mark under the broker's names (`gateway.py`) | yes | yes |
+| T3x | `test_t3x_the_brokers_mark_is_given_when_the_gateway_holds_no_quote_mark_at_all` | the engine state is given the quote's mark under the broker's names (no quote used) (`gateway.py`) | yes | yes |
+| T3x | `test_t3x_a_price_the_broker_did_not_give_is_null_with_a_null_time_never_a_stand_in[absent]` | a missing price is given as zero (`gateway.py`) | yes | yes |
+| T3x | `test_t3x_a_price_the_broker_did_not_give_is_null_with_a_null_time_never_a_stand_in[negative]` | a negative price is clamped to zero, as the quote's mark is (`gateway.py`) | yes | yes |
+| T3x | `test_t3x_a_price_the_broker_did_not_give_is_null_with_a_null_time_never_a_stand_in[not_a_number]` | a price that is not a number is not turned away as a decimal (the read then raises) (`gateway.py`) | yes | yes |
+| T3x | `test_t3x_a_price_too_large_for_a_number_of_the_answer_is_no_mark_never_infinity[1E+400]` | a price too large for a float is handed on as Infinity (`gateway.py`) | yes | yes |
+| T3x | `test_t3x_the_largest_price_a_number_can_carry_is_still_given` | a large price a float can carry is taken for no price (`gateway.py`) | yes | yes |
+| T3x | `test_t3x_a_real_zero_from_the_broker_is_passed_on_as_zero` | a real zero is taken for no price (`gateway.py`) | yes | yes |
+| T3x | `test_t3x_a_real_price_is_given_as_the_broker_gave_it_with_the_time_of_that_read[2.35]` | the mark is stamped with the time of the answer (`gateway.py`) | yes | yes |
+| T3x | `test_t3x_the_time_is_when_the_positions_read_came_back_not_the_end_of_a_view_with_a_slow_clock_read` | the mark is dated at the end of the view, after the clock read (`gateway.py`) | yes | yes |
+| T3x | `test_t3x_after_a_read_that_failed_the_mark_is_still_the_last_read_one_with_that_reads_time` | the time of a read that failed is kept for the mark (`gateway.py`) | yes | yes |
+| T3x | `test_t3x_a_positions_row_with_no_usable_current_price_is_read_as_no_price[row0]` | a positions row without a current price is read as zero (`broker/alpaca.py`) | yes | yes |
+| T3x | `test_t3x_a_current_price_that_is_not_a_number_is_read_as_no_price[NaN]` | a price that is not finite is read as a price (`broker/alpaca.py`) | yes | yes |
+| AUTOARM | `test_marker_unreadable_is_suspended_and_has_no_time` | a marker that cannot be read is not there (`auto_arm/marker.py`) | yes | yes |
+| AUTOARM | `test_marker_not_cleared_without_a_later_standing_yes` | a standing yes of the marker's own instant clears it (`auto_arm/marker.py`) | yes | yes |
+| AUTOARM | `test_marker_empty_or_unreadable_is_never_cleared_by_a_grant` | a marker with no readable time is cleared by any standing yes (`auto_arm/marker.py`) | yes | yes |
+| AUTOARM | `test_marker_a_later_stop_moves_the_time_and_keeps_the_first_code` | a later stop does not move the marker's time (`auto_arm/marker.py`) | yes | yes |
+| AUTOARM | `test_marker_the_time_never_goes_back` | a stop on a clock set back takes the marker's time back (`auto_arm/marker.py`) | yes | yes |
+| AUTOARM | `test_marker_with_no_readable_time_stays_exactly_as_it_is_at_a_later_stop` | a marker with no readable time is written over by a later stop, and a yes then clears it (`auto_arm/marker.py`) | yes | yes |
+| AUTOARM | `test_stops_the_end_of_day_verdict_moves_the_time_of_an_earlier_stop` | a later stop writes over the first one's code (`auto_arm/marker.py`) | yes | yes |
+| AUTOARM | `test_confirm_a_time_at_or_after_the_deadline_is_too_late_whenever_it_is_read` | a confirmation written at or after 09:59 is valid (`auto_arm/confirm.py`) | yes | yes |
+| AUTOARM | `test_confirm_anything_else_is_no_confirmation` | a confirmation for other figures is valid (`auto_arm/confirm.py`) | yes | yes |
+| AUTOARM | `test_confirm_deadline_is_0959_new_york` | the deadline passes only after 09:59:00 (`auto_arm/confirm.py`) | yes | yes |
+| AUTOARM | `test_first_night_an_unreadable_or_odd_file_is_pending` | a first-night file that cannot be read is passed (`auto_arm/first_night.py`) | yes | yes |
+| AUTOARM | `test_first_night_a_trades_folder_that_cannot_be_listed_is_the_limit_reached` | trades that cannot be listed are no entry (`auto_arm/first_night.py`) | yes | yes |
+| AUTOARM | `test_chain_first_night_one_contract` | the first night's quantity is not capped (`auto_arm/first_night.py`) | yes | yes |
+| AUTOARM | `test_take_only_in_the_one_environment_it_exists_in` | an automatic arming is taken in any environment (`auto_arm/take.py`) | yes | yes |
+| AUTOARM | `test_take_a_record_for_the_other_environment_is_refused` | only the gateway's own environment is asked, not the record's (`auto_arm/take.py`) | yes | yes |
+| AUTOARM | `test_edge_a_kill_folder_changed_in_the_second_of_the_issue_is_a_kill_since` | a kill set and cleared since the issue is not seen (`auto_arm/take.py`) | yes | yes |
+| AUTOARM | `test_take_a_kill_in_force_refuses` | a kill in force does not refuse the take (`auto_arm/take.py`) | yes | yes |
+| AUTOARM | `test_take_a_second_automatic_record_the_same_day_is_refused` | a night's record of today does not stop a second judgement (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_take_a_crash_between_the_mark_and_the_journal_does_not_arm_and_suspends` | a start that finds the night in force does not suspend (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_take_refused_while_the_marker_is_there_or_cannot_be_read` | a suspended marker does not refuse the take (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_take_refused_when_the_apis_state_gives_no_figures_hash` | an arming is taken with no figures hash to confirm against (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_take_is_judged_once_in_a_process` | a record is judged again at every poll (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_take_a_gateway_with_no_chain_wired_refuses_every_automatic_arming` | a gateway with no chain wired judges an automatic arming (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_take_a_scheduled_job_beside_the_gateway_never_suspends_at_its_start` | a scheduled job's start counts as a restart of the gateway (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_chain_every_entry_is_refused_until_the_confirmation_is_valid` | entries pass before the confirmation (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_chain_no_confirmation_by_0959_drops_the_arming_with_no_marker` | an unconfirmed arming is kept past the deadline (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_chain_first_night_one_entry_then_the_code_and_never_a_stop` | the first night takes a second entry (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_chain_first_night_the_one_entry_is_remembered_with_no_arming_held_after_a_restart` | with no arming held the used entry is forgotten (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_chain_a_kill_writes_the_marker_with_no_arming_at_all` | a kill writes no marker (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_chain_a_kill_set_and_cleared_between_two_polls_still_writes_the_marker` | a kill set and cleared between two polls is not seen (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_chain_a_kill_under_the_automatic_arming_asks_the_gateway_to_disarm` | a kill under the automatic arming does not disarm it (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_chain_every_latch_writes_the_marker_armed_or_not` | a latch writes no marker (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_chain_a_reconcile_block_on_the_disk_writes_the_marker` | a reconcile block seen at a poll writes no marker (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_chain_a_marker_that_cannot_be_written_is_owed_paged_and_written_at_a_later_poll` | a stop whose marker could not be written is forgotten (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_stops_a_yes_between_an_unreadable_kill_folder_and_a_real_kill_ends_nothing` | a kill after an unreadable folder is taken for the same stop (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_stops_a_yes_given_during_a_kill_does_not_outlive_the_kills_clearing` | a change of the kill folder during a kill is no stop of its own (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_stops_one_that_lasts_over_many_polls_is_written_once_at_its_beginning` | a kill that lasts is written at every poll (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_stops_a_yes_given_while_a_latch_or_a_block_lasts_ends_it_once_it_is_gone` | a latch that lasts is written at every poll (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_stops_a_second_latch_while_the_first_one_lasts_is_a_stop_of_its_own` | a second latch beside a first one is no stop of its own (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_stops_a_yes_given_while_a_latch_or_a_block_lasts_ends_it_once_it_is_gone` | a reconcile block that lasts is written at every poll (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_stops_what_is_owed_keeps_the_first_code_and_the_latest_time` | what is owed keeps the first stop's time (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_stops_a_later_stop_still_owed_is_not_lost_to_one_on_a_clock_set_back` | an owed stop is lost to one on a clock set back (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_stops_a_disarm_repeated_at_every_poll_is_written_once` | a disarm said again at every poll is written at every poll (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_stops_the_same_disarm_after_a_quiet_poll_is_a_stop_of_its_own` | the same disarm after quiet polls is taken for the old one (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_stops_the_same_disarm_a_while_later_with_no_poll_between_is_a_stop_of_its_own` | the same disarm minutes later is taken for the old one when no poll came between (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_stops_the_same_disarm_in_a_process_that_never_polls_is_a_stop_of_its_own` | a job's second disarm is taken for its first (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_stops_the_latch_disarm_after_a_broker_outage_is_still_the_same_latch` | a latch's disarm after a broker outage is a new stop (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_stops_a_marker_removed_by_hand_while_the_stop_lasts_is_written_again` | a marker removed while its stop lasts stays away (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_order_after_a_restart_a_sell_leaves_as_early_as_under_the_owners_arming` | a settled arming is told to the api before the poll's protective work (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_order_one_report_a_poll_and_the_state_is_not_asked_in_the_same_poll` | a report and the state are asked in one poll (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_order_one_report_a_poll_and_the_state_is_not_asked_in_the_same_poll` | every report owed is sent in one poll (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_order_a_report_the_api_refuses_lets_the_arming_go_in_the_poll_that_picks_it_up` | an arming the api refused to note stays armed (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_order_the_state_of_the_judgement_is_the_one_the_arming_was_read_with` | the state of an older read stands after one that failed (`api_client.py`) | yes | yes |
+| AUTOARM | `test_wiring_build_gives_the_serving_gateway_its_chain` | the chain reads the api's state itself, before the protective work (`runtime.py`) | yes | yes |
+| AUTOARM | `test_stops_a_night_is_not_ended_on_the_disk_while_its_marker_is_owed` | the night is ended on the disk while its marker is owed (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_stops_the_nights_end_is_written_as_soon_as_the_marker_is` | the night's end is not written after the marker's repair (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_stops_a_latch_tripped_under_an_automatic_arming_names_itself_in_the_marker_and_lets_the_arming_go` | a latch's disarm hides which latch it was (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_stops_a_yes_first_read_in_the_poll_of_the_stop_is_older_than_it` | a yes that came with the poll of the stop is later than it (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_stops_a_yes_from_an_api_clock_that_is_ahead_does_not_clear_a_later_stop` | a yes at hand is not seen until it is asked for (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_figures_no_take_unless_granted_is_exactly_true` | anything but false counts as granted (`auto_arm/take.py`) | yes | yes |
+| AUTOARM | `test_figures_an_amount_larger_than_the_yes_or_not_readable_is_refused` | the arming's amounts are not held against the yes (`auto_arm/take.py`) | yes | yes |
+| AUTOARM | `test_figures_a_budget_larger_than_the_yes_or_not_in_it_is_refused` | the arming's budgets are not held against the yes (`auto_arm/take.py`) | yes | yes |
+| AUTOARM | `test_figures_that_would_refuse_end_a_wait_at_once` | an arming the yes does not cover waits (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_confirm_one_written_before_the_arming_was_issued_does_not_count` | a confirmation from before the arming counts (`auto_arm/confirm.py`) | yes | yes |
+| AUTOARM | `test_hole_b_an_entry_looks_at_the_kill_folder_itself_and_not_only_the_last_poll` | an entry goes by the last poll's look at the kill folder (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_clean_only_a_trade_sent_under_the_nights_own_automatic_arming_counts` | a trade under the owner's arming passes the first night (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_clean_settle_a_night_the_chain_never_took_does_not_pass_the_first_night` | a night never taken passes the first night (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_api_a_call_ends_at_its_total_limit_and_counts_as_no_answer` | an answer that drips holds the call open (`api_client.py`) | yes | yes |
+| AUTOARM | `test_api_calls_that_never_end_do_not_pile_up` | calls left behind pile up without end (`api_client.py`) | yes | yes |
+| AUTOARM | `test_chain_the_marker_is_not_cleared_while_a_kill_or_a_latch_is_in_force` | the marker is cleared while a kill is in force (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_chain_the_end_of_the_window_ends_the_night_with_no_marker` | the end of the window leaves the night in force (the next start would suspend) (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_clean_each_clause_alone_makes_the_night_not_clean` | a lost-page answer that is not known counts as none lost (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_clean_an_exit_sent_with_no_stop_seen_before_it_is_not_clean` | an exit with no stop seen before it is clean (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_clean_an_order_row_that_cannot_be_read_is_not_clean` | journal rows that cannot be read are passed over (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_clean_settle_a_night_record_that_cannot_be_read_is_not_clean` | a night record that cannot be read is not judged (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_clean_settle_a_clean_night_with_no_trade_stays_pending` | a clean night with no trade passes the first night (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_eod_a_mismatch_writes_the_suspended_marker_with_no_arming_at_all` | a reconcile mismatch at 16:45 writes no marker (`jobs.py`) | yes | yes |
+| AUTOARM | `test_eod_a_first_night_with_a_page_lost_today_is_not_clean` | the end-of-day job asks nobody whether a page was lost (`jobs.py`) | yes | yes |
+| AUTOARM | `test_eod_a_first_night_whose_page_files_cannot_be_read_is_not_clean` | page files that cannot be read count as none lost (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_clean_own_pages_that_cannot_be_read_are_not_known` | a held loss whose date cannot be read is another day's (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_clean_own_pages_a_folder_that_cannot_be_searched_is_not_known` | a spool that cannot be searched holds no page (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_clean_own_pages_no_data_folder_at_all_is_not_known` | no data folder is no lost page (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_clean_own_pages_a_priority_five_page_still_spooled` | a page still spooled is not a lost page (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_clean_own_pages_a_lost_line_of_today` | the ledger's lost line is not read (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_eod_a_verdict_that_cannot_be_written_fails_the_run_and_pages` | a verdict that could not be written leaves the run OK (`jobs.py`) | yes | yes |
+| AUTOARM | `test_requester_never_sends_twice_in_a_night` | the requester sends again in the same night (`auto_arm/requester.py`) | yes | yes |
+| AUTOARM | `test_requester_mark_is_on_the_disk_before_the_request_leaves` | the request leaves before its mark is written (`auto_arm/requester.py`) | yes | yes |
+| AUTOARM | `test_requester_state_granted_is_true_only_for_exactly_true` | anything truthy is a standing yes in the state document (`auto_arm/requester.py`) | yes | yes |
+| AUTOARM | `test_take_report_document_is_the_apis_arm_taken_schema_and_nothing_else` | the take report carries no schema (the api refuses it, and every night is withdrawn) (`auto_arm/take.py`) | yes | yes |
+| AUTOARM | `test_take_answer_only_a_200_is_noted_a_4xx_is_the_apis_refusal_and_all_else_is_not_known` | any 2xx is the api taking note (`auto_arm/take.py`) | yes | yes |
+| AUTOARM | `test_take_the_api_refusing_the_report_of_a_take_drops_the_arming_at_once` | the api's refusal is sent again like an outage (`auto_arm/take.py`) | yes | yes |
+| AUTOARM | `test_take_the_api_refusing_the_report_of_a_take_drops_the_arming_at_once` | an arming the api refused to note is kept (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_take_no_entry_until_the_api_has_noted_the_take_even_with_a_valid_confirmation` | entries pass before the api has noted the take (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_take_never_noted_by_the_deadline_is_dropped_though_root_confirmed` | a confirmed arming the api never noted is kept past the deadline (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_take_answer_only_a_200_is_noted_a_4xx_is_the_apis_refusal_and_all_else_is_not_known` | a 200 that carries a code is the api taking note (`auto_arm/take.py`) | yes | yes |
+| AUTOARM | `test_take_a_200_that_comes_back_at_or_after_the_deadline_is_not_the_api_taking_note` | a 200 that comes back after the deadline is the api taking note (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_take_report_pages_are_paged_again_on_a_later_night` | a later night's refused or failed report is not paged (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_word_the_same_line_twice_fails` | the allowed line passes any number of times (`../../scripts/check_no_paper_host.py`) | yes | yes |
+| AUTOARM | `test_word_the_same_text_in_any_other_file_fails` | the allowed line passes in any file (`../../scripts/check_no_paper_host.py`) | yes | yes |
+| AUTOARM | `test_word_a_second_line_in_the_same_file_still_fails` | every line of the allowed file passes (`../../scripts/check_no_paper_host.py`) | yes | yes |
+| AUTOARM | `test_word_the_line_changed_in_any_way_fails` | a line that only contains the allowed text passes (`../../scripts/check_no_paper_host.py`) | yes | yes |
+| AUTOARM | `test_view_a_marker_that_cannot_be_read_is_suspended_and_says_unreadable` | a marker that cannot be read is told to the api as not suspended (`auto_arm/suspended.py`) | yes | yes |
+| AUTOARM | `test_delivered_is_a_200_and_nothing_else` | any answer of the api counts as the report delivered (`auto_arm/suspended.py`) | yes | yes |
+| AUTOARM | `test_sent_at_once_when_the_marker_is_written_and_when_it_is_cleared` | a marker written or cleared waits for the 60 s report (`auto_arm/suspended.py`) | yes | yes |
+| AUTOARM | `test_the_send_is_never_on_the_thread_that_asks_for_it` | the report is sent inside the poll (`auto_arm/suspended.py`) | yes | yes |
+| AUTOARM | `test_the_step_returns_while_the_api_hangs_and_one_send_at_most_is_in_flight` | a second report leaves while the first is unanswered (`auto_arm/suspended.py`) | yes | yes |
+| AUTOARM | `test_chain_a_stop_still_owed_to_the_disk_is_told_as_suspended` | a stop still owed to the disk is told to the api as not suspended (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_chain_a_report_that_cannot_even_be_asked_for_never_stops_a_poll` | a report that raises stops the poll (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_flat_view_a_broker_that_cannot_be_read_leaves_the_time_of_the_last_good_read` | the flat view of kept positions carries the time of now (`auto_arm/flat_view.py`) | yes | yes |
+| AUTOARM | `test_flat_view_the_time_is_the_positions_reads_not_the_end_of_a_slow_view` | the flat view carries the time the whole view ended (`auto_arm/flat_view.py`) | yes | yes |
+| AUTOARM | `test_flat_view_nothing_is_there_before_the_first_good_read` | a process that has read nothing calls the account flat (`auto_arm/flat_view.py`) | yes | yes |
+| AUTOARM | `test_flat_view_nothing_is_written_until_the_account_is_verified` | a view of an account not verified is written (`auto_arm/flat_view.py`) | yes | yes |
+| AUTOARM | `test_flat_view_an_order_is_working_unless_the_broker_says_it_is_over` | an order done for the day that may wake again is not counted (`auto_arm/flat_view.py`) | yes | yes |
+| AUTOARM | `test_flat_view_a_sent_order_nobody_has_seen_is_counted_until_it_is_settled` | a sent order of unknown fate is not counted (`auto_arm/flat_view.py`) | yes | yes |
+| AUTOARM | `test_hook_every_disarm_names_its_reason_in_the_marker` | a disarm writes no suspended marker (`gateway.py`) | yes | yes |
+| AUTOARM | `test_hook_an_automatic_arming_first_read_long_after_a_restart_is_not_restored` | an automatic arming is restored after a restart like the owner's (`gateway.py`) | yes | yes |
+| AUTOARM | `test_hook_a_restart_under_an_automatic_arming_suspends_and_never_restores_it` | an automatic arming after a restart counts as one waiting to be restored (`gateway.py`) | yes | yes |
+| AUTOARM | `test_hook_the_other_environment_refuses_the_automatic_arming` | the chain's judgement of an automatic arming is not used (`gateway.py`) | yes | yes |
+| AUTOARM | `test_hook_the_take_and_a_refused_take_are_reported_to_the_api` | the chain is not told of the take (`gateway.py`) | yes | yes |
+| AUTOARM | `test_hook_an_entry_under_the_automatic_arming_is_refused_before_the_confirmation_and_makes_no_trade` | an entry is not held back until the confirmation (`gateway.py`) | yes | yes |
+| AUTOARM | `test_hook_first_night_an_entry_for_ten_is_one_contract` | the first night's quantity is the engine's (`gateway.py`) | yes | yes |
+| AUTOARM | `test_hook_a_dropped_arming_writes_no_disarm_row_and_removes_the_armed_marker` | an unconfirmed arming is kept by the gateway (`gateway.py`) | yes | yes |
+| AUTOARM | `test_hook_a_dropped_arming_leaves_no_kept_answer_that_says_armed` | a kept answer still says armed when the arming is let go (`gateway.py`) | yes | yes |
+| AUTOARM | `test_hole_b_a_kill_between_the_take_and_the_confirmation_suspends` | a kill under an automatic arming does not disarm it (`gateway.py`) | yes | yes |
+| AUTOARM | `test_wiring_build_gives_the_serving_gateway_its_chain` | the gateway is built without the chain (`runtime.py`) | yes | yes |
+| AUTOARM | `test_wiring_each_report_has_a_client_of_its_own_with_the_gateways_key` | the marker's report shares the polls' client (`runtime.py`) | yes | yes |
+| AUTOARM | `test_wiring_a_serve_that_starts_under_an_automatic_arming_suspends` | a start under an automatic arming is not looked for (`__main__.py`) | yes | yes |
+| AUTOARM | `test_wiring_a_job_beside_the_gateway_suspends_nothing_and_tells_nothing` | a scheduled job counts as the serving gateway (`runtime.py`) | yes | yes |
+| AUTOARM | `test_wiring_serve_writes_the_flat_view_after_each_poll` | serve writes no flat view (`__main__.py`) | yes | yes |
+| AUTOARM | `test_chain_a_kill_folder_that_cannot_be_read_stops_as_a_fault_not_as_the_owners_kill` | an unreadable kill folder counts as the owner's kill (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_chain_a_kill_folder_that_cannot_be_read_stops_as_a_fault_not_as_the_owners_kill` | an unreadable kill folder stops nothing (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_chain_a_real_kill_beside_something_unreadable_is_the_owners_kill` | a real kill beside an unreadable file is not told from the fault (`auto_arm/take.py`) | yes | yes |
+| AUTOARM | `test_chain_the_repair_of_an_unreadable_kill_folder_is_never_taken_for_a_kill_of_the_owner` | the repair of an unreadable kill folder counts as the owner's kill (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_chain_a_start_that_cannot_read_the_kill_folder_suspends_even_when_the_first_poll_can` | a start that cannot read the kill folder is forgotten (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_hook_a_kill_folder_that_cannot_be_read_under_the_automatic_arming_is_a_fault_never_the_owners_act` | an unreadable kill folder is journalled as the owner's act (`gateway.py`) | yes | yes |
+| AUTOARM | `test_hook_a_real_kill_under_the_automatic_arming_is_the_owners_disarm` | the owner's kill is journalled as a fault (`gateway.py`) | yes | yes |
+| AUTOARM | `test_wiring_a_second_start_beside_a_running_one_touches_neither_file` | a start judges the night before it holds the process lock (`runtime.py`) | yes | yes |
+| AUTOARM | `test_told_no_confirmation_by_0959_is_told_in_the_poll_that_lets_the_arming_go` | an arming let go is not told to the api (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_told_a_refused_take_with_no_answer_goes_on_past_0959` | a refusal is given up at 09:59 like a take (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_edge_a_take_still_owed_at_the_deadline_is_not_told` | a take is told after 09:59 (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_told_it_is_sent_up_to_the_sessions_close_and_not_after` | a refusal is told for ever (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_told_a_drop_with_no_answer_yet_is_told_again_after_a_restart_and_only_until_it_is_answered` | that an arming let go is not told yet is not on the disk (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_told_a_drop_with_no_answer_yet_is_told_again_after_a_restart_and_only_until_it_is_answered` | the api's answer to a refusal is not on the disk (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_told_a_restart_under_the_arming_is_told_at_any_hour_until_it_is_answered` | a restart under the arming is told only when the arming is read again (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_told_an_unanswered_drop_keeps_its_reason_when_the_api_still_serves_the_arming` | the restart's code takes the place of the reason it was let go for (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_told_a_crash_inside_the_judgement_is_told_by_the_next_process` | the night's close is not on the disk before the judgement (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_wait_hook_a_first_poll_waits_and_the_second_takes` | a start is a refusal for the night (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_wait_for_the_old_lease_lasts_150_s_from_the_start_and_then_it_is_judged` | the old lease is waited for without end (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_wait_hook_a_view_that_is_unclean_after_the_first_reconcile_is_a_refusal` | an unclean view after the first reconcile is waited out (`gateway.py`) | yes | yes |
+| AUTOARM | `test_wait_any_other_code_beside_them_is_judged_at_once` | another code beside the start's waits too (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_wait_what_only_the_chain_sees_against_it_is_judged_at_once_too` | a suspended marker waits too (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_wait_a_check_that_raises_uses_the_try_once_and_never_again` | a check that raises is met again at every poll (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_wait_never_ends_in_an_arming_that_a_fresh_judgement_would_refuse` | a kill set and cleared during the wait is not seen by the judgement (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_wait_not_for_an_arming_more_than_5_s_ahead` | an arming far ahead of the clock waits (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_wait_an_arming_issued_up_to_5_s_ahead_is_taken_when_its_second_has_come` | an arming whose second has not come is judged (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_wait_no_take_at_or_after_0959` | an arming is taken at 09:59 (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_wait_a_judgement_that_begins_before_0959_and_ends_after_it_takes_nothing` | the deadline is asked before the checks that take time (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_wait_ends_at_0959` | the wait goes on past 09:59 (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_requester_state_is_the_document_from_the_apis_auto_object` | the state has no time of the standing yes (`auto_arm/requester.py`) | yes | yes |
+| AUTOARM | `test_requester_state_passes_on_the_apis_own_word_for_the_night` | the host is not given the api's word for the night (`auto_arm/requester.py`) | yes | yes |
+| AUTOARM | `test_requester_state_leaves_out_a_word_the_api_did_not_give_or_that_is_not_known` | a missing or unknown word for the night reaches the host (`auto_arm/requester.py`) | yes | yes |
+| AUTOARM | `test_first_night_the_limits_hold_until_the_day_after_the_night_that_passed` | the limits end the moment the night is judged (`auto_arm/first_night.py`) | yes | yes |
+| AUTOARM | `test_first_night_the_limits_hold_until_the_day_after_the_night_that_passed` | a passed night with no readable date lifts the limits (`auto_arm/first_night.py`) | yes | yes |
+| AUTOARM | `test_chain_a_first_night_passed_today_still_holds_its_limits_for_the_whole_day` | the one contract ends with the verdict, on the same day (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_clean_settle_judges_and_writes_nothing_before_the_days_close` | a night is judged while its session runs (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_clean_settle_a_night_nobody_saw_end_is_not_clean` | a record still in force after the close is a night that ended (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_eod_the_job_run_by_hand_judges_no_night_before_that_days_close` | the job knows no early close (`jobs.py`) | yes | yes |
+| AUTOARM | `test_marker_every_stop_is_dated_after_the_newest_yes_ever_seen` | a stop on a slow clock is dated before the yes it ends (`auto_arm/marker.py`) | yes | yes |
+| AUTOARM | `test_marker_every_stop_is_dated_after_the_newest_yes_ever_seen` | an older yes takes the newest one back (`auto_arm/marker.py`) | yes | yes |
+| AUTOARM | `test_marker_the_first_yes_read_after_a_stop_may_be_from_before_it` | a yes found after a stop is taken as given after it (`auto_arm/marker.py`) | yes | yes |
+| AUTOARM | `test_marker_a_state_read_before_the_stop_settles_nothing` | a state read before the stop counts as read after it (`auto_arm/marker.py`) | yes | yes |
+| AUTOARM | `test_marker_with_no_readable_memory_of_a_yes_the_next_one_read_is_taken_as_older` | a marker nobody read the api since is cleared (`auto_arm/marker.py`) | yes | yes |
+| AUTOARM | `test_marker_a_stop_on_a_clock_set_back_after_a_read_asks_for_a_new_read` | a second stop keeps the first one's read (`auto_arm/marker.py`) | yes | yes |
+| AUTOARM | `test_marker_a_state_that_does_not_say_is_no_read` | a yes with no readable time counts as a read (`auto_arm/marker.py`) | yes | yes |
+| AUTOARM | `test_hole_b_a_yes_read_before_a_disarm_of_the_same_poll_is_not_after_it` | the state read in the stop's own poll counts as read after it (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_hole_b_a_restart_on_a_slow_clock_is_not_ended_by_the_yes_from_before_it` | a restart on a slow clock is ended by the yes from before it (`auto_arm/marker.py`) | yes | yes |
+| AUTOARM | `test_take_a_record_of_a_later_day_is_a_used_try_too` | a record dated ahead frees today's try (`auto_arm/night.py`) | yes | yes |
+| AUTOARM | `test_chain_first_night_a_record_of_a_later_day_does_not_free_the_entry` | a record dated ahead frees the first night's one entry (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_marker_a_stop_written_while_the_old_one_is_removed_is_kept` | the marker is removed under no lock, and a stop written meanwhile is lost (`auto_arm/lock.py`) | yes | yes |
+| AUTOARM | `test_marker_not_locked_is_not_cleared_and_not_looked_at` | a marker is removed without the lock (`auto_arm/marker.py`) | yes | yes |
+| AUTOARM | `test_marker_not_locked_is_not_cleared_and_not_looked_at` | a state is noted without the lock (`auto_arm/marker.py`) | yes | yes |
+| AUTOARM | `test_marker_a_stop_that_gets_no_lock_is_written_all_the_same_and_told_as_not_kept` | a stop written without the lock is said to be kept (`auto_arm/marker.py`) | yes | yes |
+| AUTOARM | `test_take_an_arming_issued_before_the_newest_yes_is_refused` | an arming older than the newest yes is taken (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_take_an_arming_issued_before_the_newest_yes_is_refused` | an arming older than the newest yes waits for the start (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_take_an_arming_issued_before_a_yes_the_api_shows_no_more_is_refused` | a yes only the disk remembers is forgotten (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_take_an_arming_issued_before_the_last_stop_is_refused_also_once_the_marker_is_gone` | an arming older than the last stop is taken once the marker is gone (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_hole_c1_a_confirmation_that_lands_after_0959_is_not_taken_by_a_late_poll` | a confirmation first seen after 09:59 is taken by the time it carries (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_hole_c1_a_confirmation_read_over_the_deadline_is_not_taken` | the deadline is asked before the file is read, not after (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_send_no_poll_exit_or_sell_waits_for_an_api_that_does_not_answer` | a poll waits for the api's answer to the take report (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_send_one_at_a_time_and_one_that_never_comes_back_is_left_behind` | a report is sent beside one that is still on its way (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_send_one_at_a_time_and_one_that_never_comes_back_is_left_behind` | one send that never comes back ends all reports (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_send_a_refusal_of_a_take_let_go_meanwhile_is_nobodys` | the answer to a take let go meanwhile is read (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_send_repeats_back_off_5_10_30_and_then_every_60_s` | an unanswered report is sent every 5 s for ever (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_send_with_no_thread_to_be_had_is_a_failed_send` | a send that got no thread is waited for (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_wiring_each_report_has_a_client_of_its_own_with_the_gateways_key` | the take report's thread shares the polls' client (`runtime.py`) | yes | yes |
+| AUTOARM | `test_clean_settle_a_suspension_of_the_night_stays_whatever_ends_it` | a suspension ended by a new yes leaves the night clean (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_hole_f_a_stop_of_the_night_is_not_hidden_from_the_verdict_by_a_new_yes` | a stop is not kept with the record of its night (`auto_arm/marker.py`) | yes | yes |
+| AUTOARM | `test_clean_a_suspension_that_cannot_be_kept_with_the_night_is_a_marker_not_written` | a stop that could not be kept with its night is not told (`auto_arm/marker.py`) | yes | yes |
+| AUTOARM | `test_clean_a_night_record_that_was_unreadable_when_it_was_written_over_counts_as_suspended` | an unreadable record of the night written over forgets a stop (`auto_arm/night.py`) | yes | yes |
+| AUTOARM | `test_hole_f_a_stop_of_the_night_is_not_hidden_from_the_verdict_by_a_new_yes` | the next write of the night forgets its stop (`auto_arm/night.py`) | yes | yes |
+| AUTOARM | `test_clean_settle_a_suspension_ended_before_the_take_is_not_the_nights` | a suspension of an earlier night makes this one not clean (`auto_arm/night.py`) | yes | yes |
+| AUTOARM | `test_wiring_the_built_chain_watches_the_kill_folder_and_no_other` | the built chain watches the data folder for a kill (`runtime.py`) | yes | yes |
+| AUTOARM | `test_hole_c2_an_arming_the_api_withdraws_with_no_answer_to_its_take_ends_as_dropped` | an arming never noted by the api ends as an ordinary night (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_clean_a_stop_missing_at_the_broker_that_day_is_not_clean` | a stop found missing leaves the night clean (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_clean_a_stop_missing_on_another_day_says_nothing_about_tonight` | a stop missing on another day makes tonight not clean (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_take_last_nights_refusal_by_the_api_does_not_drop_tonights_arming` | last night's refusal drops tonight's arming (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_take_last_nights_note_and_confirmation_open_nothing_tonight` | last night's note and confirmation open tonight (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_eod_a_journal_that_is_not_whole_is_not_a_clean_night` | a journal with problems is a whole one (`jobs.py`) | yes | yes |
+| AUTOARM | `test_api_a_call_that_gets_no_thread_leaves_its_place_free` | a call that got no thread keeps its place for ever (`api_client.py`) | yes | yes |
+| AUTOARM | `test_eod_a_night_that_is_not_clean_is_paged_as_a_notice_with_its_reasons_in_the_log` | a night that is not clean is not paged (`jobs.py`) | yes | yes |
+| AUTOARM | `test_eod_a_night_that_is_not_clean_is_paged_as_a_notice_with_its_reasons_in_the_log` | a night that is not clean wakes the owner (`runtime.py`) | yes | yes |
+| AUTOARM | `test_eod_a_position_the_run_has_read_is_not_a_clean_night` | the judgement is made without the positions of the run (`jobs.py`) | yes | yes |
+| AUTOARM | `test_hole_h_the_same_refusal_on_a_second_night_is_paged_again` | the same refusal on a second night is silent (`gateway.py`) | yes | yes |
+| AUTOARM | `test_edge_an_arming_refused_like_the_restored_one_of_the_same_day_is_not_paged_again` | a second arming of the day refused like the restored one is paged again (`gateway.py`) | yes | yes |
+| AUTOARM | `test_edge_a_restore_that_waited_unpaged_never_hides_the_refusal_of_the_next_arming` | a restore that waited unpaged hides the refusal of the next arming (`gateway.py`) | yes | yes |
+| AUTOARM | `test_hole_h_the_owners_arming_refused_at_every_poll_is_paged_once` | a refusal is paged at every poll (`gateway.py`) | yes | yes |
+| AUTOARM | `test_take_not_noted_is_paged_only_60_s_after_the_take_and_once` | a take not noted is never paged (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_take_noted_within_60_s_is_never_paged` | a take that was noted is paged 60 s after it (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_take_a_refusal_the_api_does_not_answer_is_not_a_take_that_was_not_noted` | a refusal not answered is paged as a take not noted (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_wait_hook_an_account_that_cannot_be_read_once_is_asked_again` | one failed read of the account ends the night (`gateway.py`) | yes | yes |
+| AUTOARM | `test_wait_hook_an_account_still_not_read_at_0957_is_a_refusal` | an account is waited for past 09:57 (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_clean_own_pages_a_torn_line_of_an_earlier_day_says_nothing_about_tonight` | a torn ledger line of an earlier day makes every night not clean (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_clean_own_pages_a_spooled_page_with_no_readable_time_is_not_known` | a spooled page with no time is of another day (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_requester_two_starts_at_the_same_moment_send_once` | two starts at one moment both send (`auto_arm/requester.py`) | yes | yes |
+| AUTOARM | `test_requester_a_mark_another_start_holds_sends_nothing` | a start that did not get the lock sends (`auto_arm/requester.py`) | yes | yes |
+| AUTOARM | `test_requester_a_200_that_is_not_the_apis_document_is_unclear` | a 200 that is no document is a request that was taken (`api_client.py`) | yes | yes |
+| AUTOARM | `test_requester_state_carries_the_time_of_the_answer` | the state carries the time before the call (`auto_arm/requester.py`) | yes | yes |
+| AUTOARM | `test_take_a_report_names_16_codes_at_most` | a report with too many codes is refused by the api (`auto_arm/take.py`) | yes | yes |
+| AUTOARM | `test_take_a_kill_set_and_cleared_before_the_issue_and_after_the_last_look_refuses` | a kill set and cleared after the last look and before the issue is not seen (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_is_sent_again_until_the_api_answers_and_never_changes` | a disarm is told once (`disarm_report.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_is_sent_again_until_the_api_answers_and_never_changes` | a lost disarm report is sent at every poll (`disarm_report.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_the_api_refuses_is_paged_once_and_not_sent_again` | the api's refusal of a disarm report is silent (`disarm_report.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_whose_sender_is_refused_is_kept_paged_once_and_sent_every_60_s` | a 401 or a 403 ends the disarm report (`disarm_report.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_whose_sender_is_refused_is_kept_paged_once_and_sent_every_60_s` | a 403 ends the disarm report (`disarm_report.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_whose_sender_is_refused_is_kept_paged_once_and_sent_every_60_s` | a refused sender tries again after 5 s (`disarm_report.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_the_api_refuses_is_paged_once_and_not_sent_again` | any 4xx is sent again as if the sender were refused (`disarm_report.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_rule_for_the_sender_is_not_the_take_reports` | a take refused with a 401 or a 403 stays armed (`auto_arm/take.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_from_a_clock_ahead_of_the_apis_is_sent_again` | a disarm for a clock ahead is told once and refused (`disarm_report.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_is_kept_over_a_restart` | a restart forgets a disarm the api has not heard of (`disarm_report.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_is_on_the_disk_before_it_leaves` | a disarm is sent before it is kept (`disarm_report.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_of_a_day_that_is_over_is_not_sent` | a disarm of a day that is over is still told (`disarm_report.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_is_dropped_when_the_api_serves_a_later_arming` | a late report ends the owner's new arming (`disarm_report.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_goes_on_while_the_api_serves_the_same_arming_or_none` | a disarm is not told once the api serves no arming (`disarm_report.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_after_a_start_that_had_not_read_the_arming_yet` | a disarm before the first read of the arming is dropped at that read (`disarm_report.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_one_call_a_poll_after_the_protective_work_never_with_a_take_report` | a take report leaves in the poll of a disarm report (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_one_call_a_poll_after_the_protective_work_never_with_a_take_report` | a disarm is told in front of the poll's protective work (`gateway.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_of_a_kill_under_the_automatic_arming_leaves_in_that_poll` | the disarm of a kill waits for the next poll (`gateway.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_leaves_also_when_the_poll_raises` | a poll that raised tells no disarm (`gateway.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_a_poll_never_waits_for_the_api` | a poll waits for the api to take a disarm (`disarm_report.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_file_that_cannot_be_read_is_paged` | a file of disarms that cannot be read is silent (`disarm_report.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_that_cannot_be_kept_is_still_sent_and_is_paged` | a disarm that could not be kept is silent (`disarm_report.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_a_job_beside_the_gateway_leaves_the_file_alone` | a scheduled job writes over the gateway's file (`disarm_report.py`) | yes | yes |
+| AUTOARM | `test_wiring_each_report_has_a_client_of_its_own_with_the_gateways_key` | the disarm report's thread shares the polls' client (`runtime.py`) | yes | yes |
+| AUTOARM | `test_requester_state_a_missing_ended_by_is_not_read_as_withdrawn_by_the_owner` | a missing ended_by reads as withdrawn by the owner (`auto_arm/requester.py`) | yes | yes |
+| AUTOARM | `test_requester_state_a_switch_with_no_known_word_is_null_as_a_whole` | a word the host does not know is passed on (`auto_arm/requester.py`) | yes | yes |
+| AUTOARM | `test_requester_state_a_damaged_ended_by_makes_the_whole_switch_null` | a damaged ended_by is passed on (`auto_arm/requester.py`) | yes | yes |
+| AUTOARM | `test_requester_state_a_damaged_ended_by_makes_the_whole_switch_null` | a stop with no real time is passed on (`auto_arm/requester.py`) | yes | yes |
+| AUTOARM | `test_requester_state_a_damaged_ended_by_makes_the_whole_switch_null` | a reason that is no word is passed on (`auto_arm/requester.py`) | yes | yes |
+| AUTOARM | `test_hole_h_an_arming_the_journal_does_not_take_is_no_arming_and_the_api_is_told` | an arming the journal did not take is in force (`gateway.py`) | yes | yes |
+| AUTOARM | `test_edge_a_second_stop_that_cannot_be_written_is_paged_again` | a second stop that cannot be written is silent (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_edge_a_start_under_a_kill_beside_a_stray_file_is_a_kill` | a start under a kill calls it an unreadable folder (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_edge_a_used_night_still_names_what_else_is_wrong_with_the_record` | a used night hides what else is wrong with the record (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_edge_a_stop_still_owed_is_written_by_the_judgement` | the judgement leaves an owed stop unwritten (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_edge_nothing_waits_while_a_stop_is_owed` | an arming waits while a stop is owed (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_edge_the_record_of_a_refusal_holds_the_close_and_that_it_is_untold` | the record of a refusal forgets until when to tell it (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_edge_the_record_of_a_refusal_holds_the_close_and_that_it_is_untold` | the record of a refusal says it was told (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_edge_two_reports_owed_take_turns` | one report owed keeps the other from being sent (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_edge_the_answer_about_one_arming_does_not_settle_another` | the answer about one arming settles another (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_edge_the_api_refusing_to_hear_of_a_refusal_drops_nothing_later` | the api's 4xx to an older refusal drops tonight's arming (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_edge_a_long_list_of_codes_is_logged_short` | a list of codes of any length is logged (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_edge_a_disarm_said_again_at_every_poll_is_one_stop` | a disarm said again at every poll is a new stop each time (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_edge_a_latch_that_lasts_is_one_stop` | a latch that lasts is a new stop at every poll (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_edge_the_one_entry_that_was_used_is_named_for_the_night_of_today_only` | an earlier night's entry is told as today's (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_edge_the_one_entry_that_was_used_is_named_for_the_night_of_today_only` | the entry used is not named while the night is judged (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_edge_a_night_not_clean_whose_file_is_gone_again_was_not_written` | a verdict whose file is not there counts as written (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_edge_a_4xx_that_says_later_is_not_the_apis_refusal` | a 425 is a refusal (`auto_arm/take.py`) | yes | yes |
+| AUTOARM | `test_edge_an_arming_more_than_60_s_ahead_is_not_tonights` | an arming far ahead of the clock is taken (`auto_arm/take.py`) | yes | yes |
+| AUTOARM | `test_edge_a_kill_folder_changed_in_the_second_of_the_issue_is_a_kill_since` | a kill in the second of the issue is not seen (`auto_arm/take.py`) | yes | yes |
+| AUTOARM | `test_edge_the_api_is_told_up_to_the_armings_own_end` | an end already past is the last moment to tell the api (`auto_arm/take.py`) | yes | yes |
+| AUTOARM | `test_edge_the_api_is_told_up_to_the_armings_own_end` | the api is told past the close of a half day (`auto_arm/take.py`) | yes | yes |
+| AUTOARM | `test_edge_requester_exit_codes` | a request outside the window ends as a failure (`auto_arm/requester.py`) | yes | yes |
+| AUTOARM | `test_edge_requester_defaults_are_the_containers` | the requester asks another port (`auto_arm/requester.py`) | yes | yes |
+| AUTOARM | `test_edge_requester_defaults_are_the_containers` | the requester signs with the gateway's key id (`auto_arm/requester.py`) | yes | yes |
+| AUTOARM | `test_edge_requester_defaults_are_the_containers` | the requester looks for the decision in another folder (`auto_arm/requester.py`) | yes | yes |
+| AUTOARM | `test_edge_requester_defaults_are_the_containers` | the requester keeps its mark in another folder (`auto_arm/requester.py`) | yes | yes |
+| AUTOARM | `test_edge_a_night_record_with_a_damaged_field_is_unreadable` | a night record with a damaged date is read (`auto_arm/night.py`) | yes | yes |
+| AUTOARM | `test_edge_a_night_record_with_a_damaged_field_is_unreadable` | a night record with a damaged close is read (`auto_arm/night.py`) | yes | yes |
+| AUTOARM | `test_edge_a_marker_that_is_there_again_was_not_removed` | a marker that is there again counts as removed (`auto_arm/marker.py`) | yes | yes |
+| AUTOARM | `test_edge_a_confirmation_that_is_valid_up_to_the_limit_and_goes_on_is_none` | a confirmation of any size is read (`auto_arm/confirm.py`) | yes | yes |
+| AUTOARM | `test_edge_a_file_that_is_no_trade_file_is_no_entry` | a file that is no trade file counts as an entry (`auto_arm/first_night.py`) | yes | yes |
+| AUTOARM | `test_edge_flat_view_a_second_failure_is_logged_again` | a second failure of the flat view is silent (`auto_arm/flat_view.py`) | yes | yes |
+| AUTOARM | `test_edge_requester_the_modules_exit_code_is_the_commands` | the module drops the command's exit code (`auto_arm/__main__.py`) | yes | yes |
+| BVA | `test_bva_the_answer_carries_the_time_of_the_last_positions_read_not_its_own[options_clone]` | the positions are stamped with the time of the answer (`gateway.py`) | yes | yes |
+| BVA | `test_bva_the_answer_carries_the_time_of_the_last_positions_read_not_its_own[gap_hunter]` | an engine that holds nothing is not told when the positions were read (`gateway.py`) | yes | yes |
+| BVA | `test_bva_while_the_broker_cannot_be_read_the_time_stays_that_of_the_last_good_read[account]` | a read that failed is taken for a read (`gateway.py`) | yes | yes |
+| BVA | `test_bva_while_the_broker_cannot_be_read_the_time_stays_that_of_the_last_good_read[positions]` | the time is taken before the positions read, also when that read then fails (`gateway.py`) | yes | yes |
+| BVA | `test_bva_it_is_null_until_the_first_good_read` | with no good read yet the time of the answer stands in (`gateway.py`) | yes | yes |
+| BVA | `test_bva_after_a_restart_with_no_broker_the_position_is_listed_and_the_time_is_null` | after a restart a position from the disk is given as just read (`gateway.py`) | yes | yes |
+| BVA | `test_bva_a_slow_clock_read_does_not_make_the_positions_look_younger` | the end of the whole view is given for the positions read (`gateway.py`) | yes | yes |
+| BVA | `test_bva_a_kept_answer_carries_the_time_of_the_read_it_was_built_on` | a kept answer's positions are given as just read (`gateway.py`) | yes | yes |
+| BVA | `test_bva_the_snapshot_does_not_carry_it_and_still_passes_its_schema` | the field is published in the snapshot, whose contract refuses it (`gateway.py`) | yes | yes |
+| BVA | `test_bva_it_is_the_only_key_added_to_the_answer` | a key of the answer is dropped (`gateway.py`) | yes | yes |
+| EODF | `test_eodflat_a_contract_still_held_is_not_ok_though_the_fills_agree` | a position still held is OK when the fills agree (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_contract_still_held_is_not_ok_though_the_fills_agree` | a night not flat writes no block: the next arming is allowed (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_contract_still_held_is_not_ok_though_the_fills_agree` | a night not flat exits 0 (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_trade_still_active_is_not_ok_though_the_broker_is_flat` | a trade still active is OK when the broker is flat (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_contract_held_and_its_trade_active_is_not_ok_and_paged_once` | a night not flat is not paged (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_holding_a_sell_the_broker_took_before_a_restart_and_never_filled` | fills that agree are a clean night (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_unbooked_a_sell_that_filled_and_was_never_booked_to_its_trade` | only the broker's positions are read: a fill never booked to its trade is OK (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_flat_view_held_in_memory_is_never_a_flat_night[positions]` | positions the run could not read itself are a flat night (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_flat_view_held_in_memory_is_never_a_flat_night[nothing]` | a broker that cannot be read at all exits 0 (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_the_run_reads_the_broker_itself_and_judges_that_read` | the night is judged by the positions the gateway holds in memory (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_the_page_is_urgent_like_a_mismatch_s` | the not-flat page is a notice: a lost one is let go (`runtime.py`) | yes | yes |
+| EODF | `test_eodflat_a_flat_night_stays_ok_and_blocks_nothing` | every night is not flat (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_positions_read_that_fails_is_a_failed_run_never_ok[err0]` | positions that cannot be read are OK (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_positions_read_that_fails_is_a_failed_run_never_ok[err0]` | positions that cannot be read count as none held (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_positions_read_that_fails_is_a_failed_run_never_ok[err2]` | a positions read that fails any other way raises out of the reconcile (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_trade_still_active_is_not_flat_whether_or_not_the_positions_read` | positions that cannot be read hide a trade known to be active (no block) (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_fill_mismatch_with_a_position_held_is_still_a_mismatch` | a night not flat takes a fill mismatch's place (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_fills_that_cannot_be_read_stay_their_own_failure[err0]` | fills that cannot be read on a flat night are OK (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_the_not_flat_block_names_the_date_and_its_own_code_and_no_mismatch` | the not-flat block calls itself a mismatch (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_a_block_already_there_is_left_as_the_owner_will_find_it` | a night not flat replaces an earlier mismatch's block (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_the_rest_of_the_run_is_still_done[unreadable]` | positions that cannot be read end the run before the day is recorded (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_the_rest_of_the_run_is_still_done[held]` | a night not flat ends the run before the day is recorded (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_known_not_flat_is_never_lost_to_a_later_fault[fills-TransportError-held]` | fills that cannot be read take a night not flat's place (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_known_not_flat_is_never_lost_to_a_later_fault[fills-ValueError-held]` | fills that do not parse are raised over a night not flat (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_known_not_flat_is_never_lost_to_a_later_fault[cash_flows-BrokerError-held]` | a refused cash-flows read is raised over a night not flat (no page) (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_known_not_flat_is_never_lost_to_a_later_fault[record_day-OSError-active]` | a day that cannot be recorded is raised over a night not flat (no page) (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_the_block_is_there_before_anything_else_is_read` | the block is written after the fills, the account and the day's figures are read (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_the_owner_is_also_told_what_a_not_flat_run_could_not_do[fills-err0-EOD_RECONCILE_BROKER_UNREADABLE]` | fills not compared on a night not flat are not said (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_the_owner_is_also_told_what_a_not_flat_run_could_not_do[record_day-err3-EOD_RECONCILE_FAILED]` | a day not recorded on a night not flat is not said (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_part_that_fails_does_not_stop_the_next_one` | a day that cannot be recorded ends the run before the deliveries are (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_mismatch_outranks_all_and_is_never_lost_to_a_later_fault[flat-account-err0]` | an account that cannot be read takes a known mismatch's place (no block) (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_mismatch_outranks_all_and_is_never_lost_to_a_later_fault[flat-deliveries-err4]` | deliveries that cannot be written are raised over a known mismatch (no block) (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_positions_not_read_are_still_paged_when_a_later_part_fails[record_day-err1]` | a day that cannot be recorded is raised over positions not read (no page) (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_the_page_goes_out_when_the_block_cannot_be_written_and_says_so[held]` | a not-flat block that cannot be written is raised before the page (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_the_page_goes_out_when_the_block_cannot_be_written_and_says_so[active]` | a block that could not be written is not said by a page (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_the_page_goes_out_when_the_block_cannot_be_written_and_says_so[held]` | a block that could not be written is not said in the result file (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_a_mismatch_s_page_goes_out_too_when_its_block_cannot_be_written` | a mismatch's block that cannot be written is raised before the page (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_the_result_file_says_nothing_of_a_block_that_was_written_or_not_owed` | every result file says that a block could not be written (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_a_data_folder_that_cannot_be_read_is_not_taken_for_a_block_already_there` | a data folder that cannot be read holds a block already (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_a_row_of_quantity_zero_is_not_a_holding` | every row of the positions is a holding, one of quantity zero too (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_any_other_quantity_is_a_holding[a-fraction]` | a fraction of a share is not a holding (`types.py`) | yes | yes |
+| EODF | `test_eodflat_any_other_quantity_is_a_holding[a-short]` | a short is not a holding (`types.py`) | yes | yes |
+| EODF | `test_eodflat_a_malformed_positions_row_is_unreadable_never_flat[null]` | a row that is not an object is dropped in silence (`broker/alpaca.py`) | yes | yes |
+| EODF | `test_eodflat_a_malformed_positions_row_is_unreadable_never_flat[quantity-text]` | a quantity that does not read is a quantity of zero (`broker/alpaca.py`) | yes | yes |
+| EODF | `test_eodflat_a_malformed_positions_row_is_unreadable_never_flat[empty]` | the run does not look at whether a row was malformed (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_row_that_reads_beside_one_that_does_not_is_still_held[body0]` | a malformed row hides a position that did read (no block) (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_malformed_row_is_said_and_the_rows_themselves_read_as_before` | a row whose quantity does not read is taken from the gateway's view (`broker/alpaca.py`) | yes | yes |
+| EODF | `test_eodflat_a_trade_open_before_the_close_is_not_judged_and_never_ok[start0-at0]` | a healthy trade open during the session is paged and blocks the next arming (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_trade_open_before_the_close_is_not_judged_and_never_ok[start2-at2]` | a half day's close is not looked at (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_trade_open_before_the_close_is_not_judged_and_never_ok[start1-at1]` | a run before the close writes the night OK with a trade open (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_flat_account_before_the_close_ends_clean_and_the_night_is_judged_after_it` | every run before the close is refused, a flat account's too (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_from_the_close_on_a_night_not_flat_is_judged[start1-at1]` | after a half day's close nothing is judged until 16:00 (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_from_the_close_on_a_night_not_flat_is_judged[start2-at2]` | on a day with no session nothing is judged (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_with_no_calendar_to_say_the_session_is_open_the_night_is_judged[raises]` | with no calendar nothing is judged (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_the_1645_run_does_not_wait_on_a_calendar` | the 16:45 run asks for a calendar before it writes the block (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_an_entry_that_never_reached_the_broker_does_not_block_every_night` | an entry that never reached the broker is an open trade for ever (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_an_absent_entry_is_open_until_its_late_watch_is_over[1-EOD_NOT_FLAT]` | an absent entry is let go while its order is still looked for (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_everything_else_about_an_open_trade_stays_strict[_positions_not_read]` | an absent entry is let go though the positions were not read (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_everything_else_about_an_open_trade_stays_strict[_something_filled]` | an absent entry with a fill is let go (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_everything_else_about_an_open_trade_stays_strict[_something_sold]` | an absent entry with a sell is let go (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_everything_else_about_an_open_trade_stays_strict[_still_entering]` | a trade still entering is let go by its leg alone (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_everything_else_about_an_open_trade_stays_strict[_positions_not_read_whole]` | an absent entry is let go though a row of the positions was malformed (`jobs.py`) | yes | yes |
+| EODF | `test_e14_a_delivery_is_protected_and_closed_only_on_the_owners_request` | a night that ends holding a delivery blocks nothing: the next arming is allowed (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_an_absent_entry_is_open_until_its_late_watch_is_over[1-EOD_NOT_FLAT]` | an absent trade is never an open one (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_a_trade_of_an_earlier_day_still_active_is_not_flat[open]` | only the trades of the day are looked at (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_trade_still_active_counts_whichever_engine_it_is_of[execution]` | the gateway's own trades (a delivery's close) are not looked at (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_contract_held_in_memory_never_stands_in_for_a_read_that_failed` | positions that cannot be read are the ones the gateway holds in memory (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_the_block_is_there_before_anything_else_is_read` | the positions are read after the fills (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_the_block_is_there_before_anything_else_is_read` | the positions are read last (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_the_page_follows_its_block` | the not-flat page goes out before its block (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_run_ended_in_the_middle_leaves_the_block_and_the_night_s_code` | the night's code is set at the end of the run (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_whatever_the_broker_holds_is_not_flat[100-stock]` | only options are holdings (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_whatever_the_broker_holds_is_not_flat[-1-option]` | only a long position is a holding (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_positions_read_that_fails_is_a_failed_run_never_ok[err3]` | only the broker's errors and a bad value are a positions read that failed (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_the_page_goes_out_when_the_block_cannot_be_written_and_says_so[held]` | the block is written plainly: not atomic, not fsynced (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_the_page_goes_out_when_the_block_cannot_be_written_and_says_so[held]` | a block that cannot be written is swallowed in silence (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_fills_row_without_a_whole_quantity_is_unreadable_never_dropped[text]` | the run does not look at whether a fills row was malformed (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_fills_row_without_a_whole_quantity_is_unreadable_never_dropped[missing]` | a fills row without a quantity is a fill of zero (`broker/alpaca.py`) | yes | yes |
+| EODF | `test_eodflat_a_fills_row_without_a_whole_quantity_is_unreadable_never_dropped[negative]` | a fill of less than nothing is read as one (`broker/alpaca.py`) | yes | yes |
+| EODF | `test_eodflat_our_own_fills_are_never_cut_to_a_whole_number` | a fill that is not whole is cut to one that is (`broker/alpaca.py`) | yes | yes |
+| EODF | `test_eodflat_a_fills_row_without_a_whole_quantity_is_unreadable_never_dropped[no-object]` | a fills row that is no object is passed over (`broker/alpaca.py`) | yes | yes |
+| EODF | `test_eodflat_a_bad_fills_row_is_counted_and_the_rows_themselves_read_as_before` | a fills row without a whole quantity is taken from every reader (`broker/alpaca.py`) | yes | yes |
+| EODF | `test_eodflat_an_entry_the_broker_refused_does_not_cost_the_next_night[403]` | a refused entry is open for the 8 hours, as one whose answer was lost (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_an_entry_the_broker_refused_does_not_cost_the_next_night[422]` | the refusal is not journalled: the job, another process, never learns of it (`outbox/store.py`) | yes | yes |
+| EODF | `test_eodflat_any_answer_that_is_no_refusal_stays_open_for_the_late_watch[408]` | a 408 is a refusal (`outbox/store.py`) | yes | yes |
+| EODF | `test_eodflat_any_answer_that_is_no_refusal_stays_open_for_the_late_watch[429]` | a 429 is a refusal (`outbox/store.py`) | yes | yes |
+| EODF | `test_eodflat_any_answer_that_is_no_refusal_stays_open_for_the_late_watch[500]` | a 5xx is a refusal (`outbox/store.py`) | yes | yes |
+| EODF | `test_eodflat_a_refused_entry_is_let_go_on_nothing_less_than_all_the_conditions[_positions_not_read]` | a refused entry is let go though the positions were not read (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_a_refused_entry_is_let_go_on_nothing_less_than_all_the_conditions[_still_entering]` | a refused entry is let go before its trade is given up as absent (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_a_fill_of_a_refused_entry_that_shows_up_is_a_mismatch` | a fill of an order the journal does not know is passed over (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_the_refusal_is_all_a_restart_learns_from_its_new_journal_field` | a restart brings the refusal back as the leg's reason, and answers a re-post anew (`outbox/store.py`) | yes | yes |
+| EODF | `test_eodflat_the_owner_is_told_before_anything_else_is_read[open_orders]` | the not-flat page waits for the rest of the run (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_each_thing_that_is_true_is_paged_once[unreadable-mismatch]` | positions not read are told only when nothing else is wrong (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_each_thing_that_is_true_is_paged_once[held-mismatch]` | the file of a mismatch does not say that the night was not flat (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_each_thing_that_is_true_is_paged_once[held-agree]` | the file says not flat twice (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_two_blocks_not_written_are_told_once` | each block not written is paged (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_the_key_opens_another_account_is_never_ok[flat]` | the run does not ask whose account it reads (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_the_key_opens_another_account_is_never_ok[holding]` | the positions of another account are judged (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_the_key_opens_another_account_is_never_ok[flat]` | the owner is not told which rule refused the account (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_the_other_account_is_found_out_by_a_later_read_of_the_run` | what was read before another account was found out is judged (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_an_account_that_cannot_be_read_does_not_hide_what_its_key_holds` | an account that cannot be read is another one (no block) (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_an_empty_account_that_is_not_known_to_be_ours_closes_no_trade[codes1-accounts1]` | positions of an account not verified show that a contract is gone (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_midnight_during_a_read_changes_nothing[positions]` | the hour is taken after the positions are read: past midnight nothing is judged (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_midnight_during_a_read_changes_nothing[fills]` | the file is the day's in which the run ended (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_run_begun_before_the_close_is_one_whenever_it_ends` | the file is stamped with the run's end (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_refused_entry_that_is_working_after_all_is_not_flat[403]` | the open orders are not asked whether the entry is among them (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_an_entry_working_after_its_late_watch_is_not_flat` | only a refused entry is looked for among the open orders (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_a_refused_entry_that_is_working_after_all_is_not_flat[422]` | the trades given up as absent are not judged by the open orders (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_an_absent_entry_is_open_when_the_open_orders_cannot_be_read[err0-refused]` | open orders that cannot be read are none (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_a_flat_night_is_judged_as_ever_when_the_open_orders_cannot_be_read[err0]` | open orders that cannot be read fail a flat night (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_only_an_order_that_is_over_lets_its_entry_go[done_for_day-EOD_NOT_FLAT]` | an order that is done for today only is over (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_only_an_order_that_is_over_lets_its_entry_go[canceled-OK]` | an order that is over holds its entry open (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_an_open_order_that_names_no_client_id_is_not_a_read_to_let_an_entry_go_by[None]` | the run does not look at whether a row of the open orders was malformed (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_an_open_order_that_names_no_client_id_is_not_a_read_to_let_an_entry_go_by[row3]` | an open order without a client id is a row like the others (`broker/alpaca.py`) | yes | yes |
+| EODF | `test_eodflat_a_bad_open_orders_row_is_counted_and_the_rows_themselves_read_as_before` | an open order without a client id is taken from every reader (`broker/alpaca.py`) | yes | yes |
+| EODF | `test_eodflat_the_open_orders_are_read_once_for_the_decision_and_the_orphans` | the orphans are counted on another read (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_refused_entry_working_before_the_close_is_not_judged_and_not_ok` | an absent entry found working is judged before the close (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_any_answer_that_is_no_refusal_stays_open_for_the_late_watch[409]` | a 409 is a refusal (`outbox/store.py`) | yes | yes |
+| EODF | `test_eodflat_any_answer_that_is_no_refusal_stays_open_for_the_late_watch[404]` | every 4xx but a 408 and a 429 is a refusal (`outbox/store.py`) | yes | yes |
+| EODF | `test_eodflat_an_entry_the_broker_refused_does_not_cost_the_next_night[401]` | a 401 is no refusal (`outbox/store.py`) | yes | yes |
+| EODF | `test_eodflat_a_row_kept_under_a_wider_rule_reads_as_not_refused` | a row of the journal is a refusal whatever answer it names (`outbox/store.py`) | yes | yes |
+| EODF | `test_eodflat_a_read_with_no_answer_is_asked_once_more_after_two_seconds[/v2/positions-503]` | no read is asked a second time (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_read_with_no_answer_is_asked_once_more_after_two_seconds[/v2/orders-read-timeout]` | the second try is made at once (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_read_with_no_answer_is_asked_once_more_after_two_seconds[/v2/account-503]` | the account is asked once (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_read_with_no_answer_is_asked_once_more_after_two_seconds[/v2/positions-503]` | the positions are asked once (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_read_with_no_answer_is_asked_once_more_after_two_seconds[/v2/orders-503]` | the open orders are asked once (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_read_with_no_answer_is_asked_once_more_after_two_seconds[/v2/account/activities/FILL-503]` | the fills are asked once (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_read_with_no_answer_is_asked_once_more_after_two_seconds[/v2/positions-500]` | a 5xx is not asked again (`broker/alpaca.py`) | yes | yes |
+| EODF | `test_eodflat_a_read_with_no_answer_is_asked_once_more_after_two_seconds[/v2/positions-429]` | a 429 is not asked again (`broker/alpaca.py`) | yes | yes |
+| EODF | `test_eodflat_a_read_with_no_answer_is_asked_once_more_after_two_seconds[/v2/positions-no-connection]` | no connection is not asked again (`broker/alpaca.py`) | yes | yes |
+| EODF | `test_eodflat_a_read_with_no_answer_is_asked_once_more_after_two_seconds[/v2/positions-read-timeout]` | a timeout is not asked again (`broker/alpaca.py`) | yes | yes |
+| EODF | `test_eodflat_a_read_with_no_answer_is_asked_once_more_after_two_seconds[/v2/positions-proxy]` | a proxy's refusal is not asked again (`broker/alpaca.py`) | yes | yes |
+| EODF | `test_eodflat_a_read_with_no_answer_is_asked_once_more_after_two_seconds[/v2/positions-disconnected]` | a dropped connection is not asked again (`broker/alpaca.py`) | yes | yes |
+| EODF | `test_eodflat_an_answer_that_refuses_or_is_malformed_is_never_asked_again[/v2/positions-no-json]` | an answer that cannot be used is asked for again (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_an_answer_that_refuses_or_is_malformed_is_never_asked_again[/v2/orders-403]` | a refused read is asked again (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_no_read_is_asked_a_third_time_and_none_is_refused_for_another_s_fault[503]` | a read is asked until it answers (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_no_read_is_asked_a_third_time_and_none_is_refused_for_another_s_fault[500]` | an earlier read's back-off refuses a later one unsent (`broker/alpaca.py`) | yes | yes |
+| EODF | `test_eodflat_no_read_is_asked_a_third_time_and_none_is_refused_for_another_s_fault[429-for-a-minute]` | a 429's cool-down refuses every later read unsent (`broker/alpaca.py`) | yes | yes |
+| EODF | `test_eodflat_no_second_try_begins_so_late_that_the_run_could_pass_three_minutes` | a second try is made however old the run is (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_flat_night_whose_answers_are_slow_is_ok[all-6.0]` | a read of the run has less time to answer than the gateway's do (`broker/alpaca.py`) | yes | yes |
+| EODF | `test_eodflat_the_slowest_run_is_under_three_minutes` | no second try once the run is a minute old (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_an_entry_refused_as_a_duplicate_and_working_is_not_flat` | an open order of ours counts only through its trade (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_working_order_of_the_journal_s_is_not_flat_with_its_trade_file_gone[refused]` | an open order of ours counts only while its trade is there (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_any_open_order_the_journal_knows_is_not_flat[ours-and-a-bad-row]` | a bad row beside it hides an open order of ours (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_an_open_order_that_is_over_or_not_of_the_journal_s_changes_nothing` | any open order at all is not flat (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_an_order_of_ours_filled_completely_and_still_listed_changes_nothing[calculated]` | an order of ours filled completely and still listed is not flat (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_an_order_of_ours_not_known_to_be_filled_completely_is_not_flat[new-q=10,f=9]` | an order of ours filled in part has nothing left to fill (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_an_order_of_ours_not_known_to_be_filled_completely_is_not_flat[new-q=0,f=10]` | an order of ours of quantity zero is filled completely (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_an_order_of_ours_not_known_to_be_filled_completely_is_not_flat[new-q=10.5,f=10]` | a quantity is cut to a whole number before it is compared (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_an_entry_filled_completely_does_not_hide_what_is_open[absent]` | an absent entry is let go when the list says it is filled (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_the_journal_knows_every_fill_of_an_ordinary_night[sold_by_our_own_sell]` | an ordinary night whose orders are still listed is not flat (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_a_full_fill_our_own_leg_does_not_know_is_not_flat[duplicate-new]` | the broker's word alone says that a full fill is known (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_a_full_fill_our_own_leg_does_not_know_is_not_flat[unknown-calculated]` | the broker's word alone says that a full fill is known, with a leg never answered (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_with_the_trade_file_gone_the_leg_says_whether_the_fill_is_known[False]` | the broker's word alone says that a full fill is known, with the trade file gone (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_an_aborted_entry_filled_between_the_two_reads_and_still_listed_is_not_flat[there]` | the broker's word alone says that a full fill is known, between the two reads (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_a_full_fill_our_own_leg_does_not_know_is_not_flat[in-part-new]` | a leg that knows a part of a full fill knows it (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_an_absent_entry_filled_between_the_two_reads_is_not_flat[refused]` | an absent entry is let go without a second look at the positions (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_an_absent_entry_is_open_when_the_second_look_at_the_positions_cannot_be_read[_bad_row]` | a second look that was not whole lets the entry go (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_whatever_the_second_look_shows_held_is_not_flat` | the second look counts only the entry's own contract (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_the_positions_are_read_twice_only_to_let_an_absent_entry_go[flat-1]` | the positions are read twice on every flat night (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_the_serving_gateway_s_reads_keep_their_back_off_and_their_limits` | the adapter goes on asking as the end-of-day run does (`broker/alpaca.py`) | yes | yes |
+| EODF | `test_eodflat_open_orders_that_fail_twice_leave_a_refused_entry_open_before_the_fills` | the fills are read before the open orders decide (`jobs.py`) | yes | yes |
+| TURN | `test_turn_with_no_buyer_every_trade_gets_its_sells[expiry-4]` | the expiry flatten takes the trades in one order at every poll (`gateway.py`) | yes | yes |
+| TURN | `test_turn_with_no_buyer_every_trade_gets_its_sells[session_end-4]` | the session's end takes the trades in one order at every poll (`gateway.py`) | yes | yes |
+| TURN | `test_turn_with_no_buyer_every_trade_gets_its_sells[kill_3-4]` | kill 3 takes the trades in one order at every poll (`kill/controller.py`) | yes | yes |
+| TURN | `test_turn_with_no_buyer_every_trade_gets_its_sells[silent-4]` | a silent engine's trades are taken in one order at every poll (`risk/standing.py`) | yes | yes |
+| TURN | `test_turn_in_a_second_outage_of_the_database_the_trade_not_tried_in_the_first_goes_first` | a lost database takes the trades in one order at every poll (`risk/database_lost.py`) | yes | yes |
+| TURN | `test_turn_a_restart_begins_the_turns_again_and_no_trade_is_left_out` | every trade counts as never tried (`oms/manager.py`) | yes | yes |
+| TURN | `test_guard_turn_trades_whose_sells_fill_are_closed_in_their_order_with_one_sell_each[expiry]` | trades never tried are not taken in the order they were bought (`oms/manager.py`) | yes | yes |
+| TURN | `test_turn_a_try_held_back_for_want_of_calls_is_no_try` | a try held back for want of calls counts as one (`oms/manager.py`) | yes | yes |
+| TURN | `test_turn_a_trade_whose_stop_s_cancel_is_out_keeps_its_turn_until_that_is_paged` | a trade whose stop's cancel is out goes behind the others (`oms/manager.py`) | yes | yes |
+| TURN | `test_turn_a_trade_whose_stop_s_cancel_is_out_keeps_its_turn_until_that_is_paged` | a trade whose stop's cancel never lands stands before the others for good (`oms/manager.py`) | yes | yes |
+| STUCK | `test_stuck_kill_3_closes_the_other_two_trades_while_one_sell_s_cancel_never_lands` | every poll waits again for a sell's cancel that does not land (`oms/manager.py`) | yes | yes |
+| STUCK | `test_stuck_the_stop_another_trade_lost_comes_back_while_one_sell_s_cancel_never_lands` | every poll waits again for a sell's cancel that does not land (`oms/manager.py`) | yes | yes |
+| STUCK | `test_stuck_kill_3_does_not_ask_a_cancel_again_that_the_broker_has` | kill 3 asks a cancel that is on its way again at every poll, and the wait begins again with it (`kill/controller.py`) | yes | yes |
+| STUCK | `test_stuck_a_later_poll_reads_the_sell_once_at_the_most_and_asks_its_cancel_again_when_overdue` | a sell's cancel that is overdue is not asked again (`oms/manager.py`) | yes | yes |
+| STUCK | `test_guard_stuck_a_trade_alone_keeps_its_wait_and_its_cancel_is_asked_at_every_poll` | a trade that is alone does not wait for its sell's cancel either (`oms/manager.py`) | yes | yes |
+| STUCK | `test_guard_stuck_a_poll_without_a_list_of_its_own_looks_the_sell_up[2]` | a poll that has no list of its own does not look the sell up (`oms/manager.py`) | yes | yes |
+| STUCK | `test_guard_stuck_with_the_lease_store_lost_and_no_time_left_the_cancel_is_asked_at_every_poll` | with the lease store lost and no time left a sell's cancel is not asked again (`oms/manager.py`) | yes | yes |
+| STUCK | `test_st1_every_trade_gets_its_sell_and_no_lot_is_left_bare[late-0.1-2.5-4]` | a cancel that takes its ordinary time counts as stuck at the next poll: the lots wait longer for a stop (`oms/sender.py`) | yes | yes |
+| STUCK | `test_turn_with_no_buyer_every_trade_gets_its_sells[silent-3]` | a sell that has left the list counts as stuck: the read that shows its end is not made in time (`oms/sender.py`) | yes | yes |
+| STUCK | `test_guard_stuck_a_cancel_whose_request_was_lost_is_asked_again_by_the_next_poll` | a cancel whose request got no answer counts as taken by the broker (`oms/sender.py`) | yes | yes |
+| STUCKSTOP | `test_stuckstop_the_other_trade_is_closed_beside_a_stop_that_never_ends[kill_3]` | a close reads the position twice at every poll before it finds that its stop still waits (`oms/manager.py`) | yes | yes |
+| STUCKSTOP | `test_stuckstop_the_cancel_is_not_asked_again_before_it_is_overdue_nor_the_position_read[expiry-False]` | a close reads the position twice at every poll before it finds that its stop still waits (`oms/manager.py`) | yes | yes |
+| STUCKSTOP | `test_stuckstop_whoever_ends_the_stops_waits_for_a_stuck_one_only_when_the_trade_is_alone[2]` | who ends a stop other than for a close waits for a stuck one at every poll (`oms/manager.py`) | yes | yes |
+| STUCKSTOP | `test_stuckstop_whoever_ends_the_stops_waits_for_a_stuck_one_only_when_the_trade_is_alone[1]` | a trade that is alone does not wait for its stop either (`oms/manager.py`) | yes | yes |
+| STUCKSTOP | `test_stuckstop_a_close_waits_for_a_stop_that_is_no_longer_the_trade_s_own` | the wait for a stop that is not the trade's own any more is known by no name (`oms/manager.py`) | yes | yes |
+| STUCKSTOP | `test_stuckstop_a_poll_without_a_list_of_its_own_looks_the_stop_up` | a poll that has no list of its own does not look the stop up (`oms/manager.py`) | yes | yes |
+| STUCKSTOP | `test_guard_stuckstop_a_stop_that_rests_after_all_is_the_trade_s_stop_again[2]` | the next cancel of a stop that rested after all counts as waited for already (`oms/manager.py`) | yes | yes |
+| STUCKSTOP | `test_stuckstop_after_a_restart_a_cancel_that_is_on_its_way_is_not_asked_at_every_poll` | a cancel the broker refuses because one is on its way is asked again at every poll (`oms/sender.py`) | yes | yes |
+| STUCKSTOP | `test_stuckstop_after_a_restart_a_cancel_that_is_on_its_way_is_not_asked_at_every_poll` | a cancel that is on its way when a new process starts is never counted as taken (`oms/sender.py`) | yes | yes |
+| STUCKSTOP | `test_stuck_after_a_restart_a_sell_whose_cancel_is_on_its_way_is_not_waited_for_at_every_poll` | a sell's cancel that is on its way when a new process starts is never counted as taken (`oms/sender.py`) | yes | yes |

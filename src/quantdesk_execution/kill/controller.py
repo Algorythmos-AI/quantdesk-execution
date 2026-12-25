@@ -73,6 +73,11 @@ class KillController:
             leg = ob.legs.get(cid) if cid else None
             if leg is None or leg.engine != engine or leg.kind not in kinds:
                 continue
+            if leg.kind == "exit" and leg.intent_id in self.oms.unread:
+                continue  # no stop may go back for it yet (`OMS.find_lost`): the lots would have no order at all
+            t = self.oms.trades.get(leg.intent_id)
+            if t is not None and leg.kind == "exit" and self.oms.cancel_waits(t, o.id):
+                continue  # the broker has it
             if self.oms.s.cancel(o.id):
                 n += 1
         return n
@@ -98,6 +103,6 @@ class KillController:
             if r.state >= KillState.CANCEL_ALL:
                 self._cancel(e, open_orders, {"exit"})
             if r.state >= KillState.FLATTEN:
-                for t in self.oms.active(e):
+                for t in self.oms.in_turn(self.oms.active(e)):
                     self.oms.flatten_isolated(t, "KILL_3", positions, open_orders)
         return out

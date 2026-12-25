@@ -40,6 +40,8 @@ PI = "unit/test_position_intent.py"
 CR = "unit/test_core_roles.py"
 JT = "unit/test_job_timeouts.py"
 LU = "unit/test_latch_unreadable.py"
+DL = "unit/test_db_lease_limit.py"
+LD = "unit/test_database_lost.py"
 BREAKS: list[Break] = [
     b(
         "C1",
@@ -600,8 +602,8 @@ BREAKS: list[Break] = [
         "gateway.py",
         "a disarm blocks exits",
         (
-            '        t = self.oms.find(intent["engine"], symbol)\n        if t is None:',
-            '        if self.disarmed:\n            return Result("refused", ["DISARMED"])\n        t = self.oms.find(intent["engine"], symbol)\n        if t is None:',
+            '        t = self._exit_trade(intent["intent_id"]) or self.oms.find(intent["engine"], symbol)\n        if t is None:',
+            '        if self.disarmed:\n            return Result("refused", ["DISARMED"])\n        t = self._exit_trade(intent["intent_id"]) or self.oms.find(intent["engine"], symbol)\n        if t is None:',
         ),
     ),
     b(
@@ -610,7 +612,7 @@ BREAKS: list[Break] = [
         "gateway.py",
         "the guard's answer ignored",
         (
-            '        if not d.ok or d.size is None:\n            return Result("refused", list(d.codes) or ["SIZE_ZERO"])\n        qty = d.size.qty',
+            '        if not d.ok or d.size is None:\n            return Result("refused", list(d.codes) or ["SIZE_ZERO"])\n        qty = self.auto.cap_qty(self.arming, d.size.qty)',
             '        qty = d.size.qty if d.size is not None else int(intent["qty"])',
         ),
     ),
@@ -868,8 +870,8 @@ BREAKS += [
         "gateway.py",
         "an arming the source withdrew keeps the marker on the refusal of an earlier poll",
         (
-            "raw is None or self._journal_arm_gone:",
-            "raw is None:",
+            "raw is None or self._journal_arm_gone or auto_arm.raw_is_auto(raw):",
+            "raw is None or auto_arm.raw_is_auto(raw):",
         ),
     ),
     b(
@@ -1113,7 +1115,10 @@ BREAKS += [
         f"{R}::test_e16_a_parent_that_fills_after_the_h1_timer_has_its_oto_leg_adopted",
         "oms/manager.py",
         "a late OTO leg orphaned",
-        ("        if leg.state is S.FILLED and not t.option and not t.stop_broker_id:", "        if False:"),
+        (
+            "        if leg.state is S.FILLED and not t.option and not t.stop_broker_id and not self._stop_tied(t):",
+            "        if False:",
+        ),
     ),
     b(
         "E17",
@@ -1347,7 +1352,10 @@ BREAKS += [
         "unit/test_rereview.py::test_a4_an_exit_with_reason_dne_expiry_sends_do_not_exercise",
         "gateway.py",
         "DNE_EXPIRY ignored",
-        ('            if intent["reason_code"] == "DNE_EXPIRY" and t.option:', "            if False:"),
+        (
+            '            if intent["reason_code"] == "DNE_EXPIRY" and t.option and not t.dne_asked:',
+            "            if False:",
+        ),
     ),
     b(
         "A5",
@@ -1390,7 +1398,7 @@ BREAKS += [
         "lease/lease.py",
         "no margin",
         (
-            "self._held_until = started + self.ttl.total_seconds() - SAFETY_MARGIN_S",
+            "self._held_until = began + self.window_s",
             "self._held_until = started + self.ttl.total_seconds()",
         ),
     ),
@@ -1529,8 +1537,8 @@ BREAKS += [
         "broker/alpaca.py",
         "no back-off",
         (
-            '        if now < self._next_try.get(ep, 0.0):\n            raise TransportError("BACKING_OFF")',
-            '        if False:\n            raise TransportError("BACKING_OFF")',
+            '        elif now < self._paused_until(ep, pool):\n            raise TransportError("BACKING_OFF")',
+            '        elif False:\n            raise TransportError("BACKING_OFF")',
         ),
     ),
     b(
@@ -1562,7 +1570,7 @@ BREAKS += [
         "unit/test_rereview.py::test_g_e3_the_resolver_looks_up_at_most_5_legs_a_minute",
         "outbox/resolver.py",
         "resolver cap removed",
-        ("        return len(self._recent) < MAX_PER_MIN", "        return True"),
+        ("        return len(self._recent) < cap", "        return True"),
     ),
     b(
         "G-E8",
@@ -1647,6 +1655,7 @@ BREAKS += [
         "unit/test_rereview.py::test_a_an_exit_refused_for_a_passing_reason_goes_out_when_re_posted",
         "gateway.py",
         "a passing refusal blocks the exit all day",
+        ("            retry = closing or (\n", "            retry = (\n"),  # T1: every closing intent is run again
         ("                and bool(RETRY_ON_REPOST & set(done.codes))", "                and False"),
     ),
     b(
@@ -1815,7 +1824,7 @@ BREAKS += [
         "unit/test_rereview.py::test_g_e20_qty_available_bounds_a_sell",
         "oms/manager.py",
         "qty_available ignored",
-        ("        qty = min(qty, t.held, fresh.qty_available)", "        qty = min(qty, t.held)"),
+        ("        qty = min(qty, t.held, free)", "        qty = min(qty, t.held)"),
     ),
     b(
         "G-E21",
@@ -1853,7 +1862,6 @@ BREAKS += [
         "unit/test_rereview.py::test_g_e26_lease_queries_carry_a_statement_timeout",
         "lease/lease.py",
         "no statement timeout",
-        ('        c.execute("SET statement_timeout = 2000")  # E26', "        pass  # E26"),
         ('                c.execute("SET statement_timeout = 2000")\n', ""),
     ),
     b(
@@ -2715,8 +2723,9 @@ BREAKS += [
         "jobs.py",
         "the watcher's first read is made outside any try: a raise there ends the watching thread",
         (
-            "        try:\n            seen = self._seq()  # where",
-            "        if True:\n            seen = self._seq()  # where",
+            "        try:\n            seen = self._seq()  # where the watching starts from: an event that lands before the first wait counts\n"
+            "        except Exception as e:",
+            "        seen = self._seq()\n        try:\n            pass\n        except Exception as e:",
         ),
     ),
     b(
@@ -3048,7 +3057,7 @@ BREAKS += [
         "oms/sender.py",
         "an order just read is looked up again in the same poll",
         (
-            "        elif o is not None:\n            self._open[o.id] = o",
+            "        else:\n            self._open[o.id] = o",
             "        elif False:\n            self._open[o.id] = o",
         ),
     ),
@@ -3246,8 +3255,8 @@ BREAKS += [
         "oms/manager.py",
         "a partial holds no more than a whole close",
         (
-            "        need = (1 if stop_id else 0) + TAIL_CALLS + (PARTIAL_CALLS if partial else 0)",
-            "        need = (1 if stop_id else 0) + TAIL_CALLS",
+            "        need = n + (1 if t.stop_broker_id else 0) + TAIL_CALLS + (PARTIAL_CALLS if partial else 0)",
+            "        need = n + (1 if t.stop_broker_id else 0) + TAIL_CALLS",
         ),
     ),
     b(
@@ -3306,8 +3315,8 @@ BREAKS += [
         "oms/manager.py",
         "a sell leg that left the list is read as a routine lookup",
         (
-            "                    self.s.view(leg.broker_id, priority=True)",
-            "                    self.s.view(leg.broker_id)",
+            "                    answered = self.s.view(leg.broker_id, priority=True)",
+            "                    answered = self.s.view(leg.broker_id)",
         ),
     ),
     b(
@@ -3545,7 +3554,7 @@ BREAKS += [
         "an exit is priced off a zero bid",
         (
             '                self.note_once(t, "EXIT_NO_BID", note_every=True)  # no bid: nothing to collar off, nothing is sent\n                return False\n',
-            "",
+            "                pass\n",
         ),
     ),
     b(
@@ -4184,10 +4193,10 @@ BREAKS += [
         "Mutation",
         f"{MT_RECONCILE_KILL}::test_each_404_counts_one_lookup_and_absent_needs_the_window_and_exactly_three",
         "outbox/resolver.py",
-        "`if leg.state is S.PENDING_UNRESOLVED and self.ob.now() - since >= window and leg.lookups >= MIN_LOOKUPS:` ...`",
+        "`if leg.state is S.PENDING_UNRESOLVED and waited and leg.lookups >= MIN_LOOKUPS:` -> `... > ...`",
         (
-            "        if leg.state is S.PENDING_UNRESOLVED and self.ob.now() - since >= window and leg.lookups >= MIN_LOOKUPS:\n",
-            "        if leg.state is S.PENDING_UNRESOLVED and self.ob.now() - since >= window and leg.lookups > MIN_LOOKUPS:\n",
+            "            and leg.lookups >= MIN_LOOKUPS\n",
+            "            and leg.lookups > MIN_LOOKUPS\n",
         ),
     ),
     b(
@@ -4201,11 +4210,8 @@ BREAKS += [
         "Mutation",
         f"{MT_RECONCILE_KILL}::test_a_history_search_that_fails_does_not_stop_the_absent_decision",
         "outbox/resolver.py",
-        "`return False` -> `return True`",
-        (
-            "        except TransportError:\n            return False\n",
-            "        except TransportError:\n            return True\n",
-        ),
+        "a history that could not be read counts as one that shows the order",
+        ("            return None\n", "            return True\n"),
     ),
     b(
         "Mutation",
@@ -4228,10 +4234,10 @@ BREAKS += [
         "Mutation",
         f"{MT_RECONCILE_KILL}::test_the_back_off_doubles_per_lookup_capped_at_a_minute_and_absent_legs_wait_a_minute",
         "outbox/resolver.py",
-        "`step = 60.0 if leg.state is S.ABSENT else min(2.0 ** max(tries, 1), 60.0)` -> `step = 61.0 if leg.st...`",
+        "an ABSENT leg waits 61 s",
         (
-            "        step = 60.0 if leg.state is S.ABSENT else min(2.0 ** max(tries, 1), 60.0)\n",
-            "        step = 61.0 if leg.state is S.ABSENT else min(2.0 ** max(tries, 1), 60.0)\n",
+            "        step = 60.0 if leg.state is S.ABSENT else min(2.0 ** min(max(tries, 1), 6), 60.0)\n",
+            "        step = 61.0 if leg.state is S.ABSENT else min(2.0 ** min(max(tries, 1), 6), 60.0)\n",
         ),
     ),
     b(
@@ -4679,10 +4685,10 @@ BREAKS += [
         "Mutation",
         f"{MT_OUTBOX_STORE}::test_for_intent_and_next_seq_count_only_the_intents_own_legs",
         "outbox/store.py",
-        "`return sum(1 for x in self.legs.values() if x.intent_id == intent_id and x.kind == kind)` -> `return sum(2...`",
+        "`default=-1) + 1` -> `default=-1) + 2`",
         (
-            "        return sum(1 for x in self.legs.values() if x.intent_id == intent_id and x.kind == kind)\n",
-            "        return sum(2 for x in self.legs.values() if x.intent_id == intent_id and x.kind == kind)\n",
+            "        return max((leg_seq(c) for c in used), default=-1) + 1\n",
+            "        return max((leg_seq(c) for c in used), default=-1) + 2\n",
         ),
     ),
     b(
@@ -5053,17 +5059,17 @@ BREAKS += [
         "Mutation",
         f"{MT_OMS_SENDER}::test_read_id_keeps_a_terminal_order_and_marks_it_and_its_terminal_legs_gone",
         "oms/sender.py",
-        "`if statuses.is_terminal(leg.status):` -> `if statuses.is_terminal(None):`",
-        ("                if statuses.is_terminal(leg.status):\n", "                if statuses.is_terminal(None):\n"),
+        "`if statuses.is_terminal(x.status):` -> `if statuses.is_terminal(None):`",
+        ("            if statuses.is_terminal(x.status):\n", "            if statuses.is_terminal(None):\n"),
     ),
     b(
         "Mutation",
         f"{MT_OMS_SENDER}::test_read_id_applies_poll_evidence_to_the_leg_mapped_to_the_broker_id",
         "oms/sender.py",
-        '`self.ob.evidence(cid, o, "POLL")` -> `self.ob.evidence(cid, o, "XXPOLLXX")`',
+        '`self._seen(o, ..., "POLL")` -> `self._seen(o, ..., "XXPOLLXX")`',
         (
-            '                self.ob.evidence(cid, o, "POLL")\n',
-            '                self.ob.evidence(cid, o, "XXPOLLXX")\n',
+            'self._seen(o, self.ob.by_broker_id.get(o.id), "POLL")',
+            'self._seen(o, self.ob.by_broker_id.get(o.id), "XXPOLLXX")',
         ),
     ),
     b(
@@ -5369,8 +5375,8 @@ BREAKS += [
         "oms/manager.py",
         "the confirmation of a stop's cancel is a routine lookup",
         (
-            "        ok, o = self.s.confirm_terminal(t.stop_broker_id, priority=True)\n",
-            "        ok, o = self.s.confirm_terminal(t.stop_broker_id)\n",
+            "            ok, o = self.s.confirm_terminal(i, priority=True)\n",
+            "            ok, o = self.s.confirm_terminal(i)\n",
         ),
     ),
     b(
@@ -5379,8 +5385,8 @@ BREAKS += [
         "oms/manager.py",
         "the confirmation of a stop's cancel is a routine lookup",
         (
-            "        ok, o = self.s.confirm_terminal(t.stop_broker_id, priority=True)\n",
-            "        ok, o = self.s.confirm_terminal(t.stop_broker_id)\n",
+            "            ok, o = self.s.confirm_terminal(i, priority=True)\n",
+            "            ok, o = self.s.confirm_terminal(i)\n",
         ),
     ),
     b(
@@ -5389,8 +5395,8 @@ BREAKS += [
         "oms/manager.py",
         "the confirmation of a stop's cancel is a routine lookup",
         (
-            "        ok, o = self.s.confirm_terminal(t.stop_broker_id, priority=True)\n",
-            "        ok, o = self.s.confirm_terminal(t.stop_broker_id)\n",
+            "            ok, o = self.s.confirm_terminal(i, priority=True)\n",
+            "            ok, o = self.s.confirm_terminal(i)\n",
         ),
     ),
     b(
@@ -5546,8 +5552,8 @@ BREAKS += [
         "Mutation",
         f"{MT_OMS_EXIT}::test_an_exit_never_sells_more_than_the_trades_own_lots",
         "oms/manager.py",
-        "`qty = min(qty, t.held, fresh.qty_available)` -> `qty = min(qty, fresh.qty_available)`",
-        ("        qty = min(qty, t.held, fresh.qty_available)\n", "        qty = min(qty, fresh.qty_available)\n"),
+        "`qty = min(qty, t.held, free)` -> `qty = min(qty, free)`",
+        ("        qty = min(qty, t.held, free)\n", "        qty = min(qty, free)\n"),
     ),
     b(
         "Mutation",
@@ -5585,7 +5591,7 @@ BREAKS += [
         f"{MT_OMS_EXIT}::test_an_unconfirmed_stop_cancel_defers_the_exit_and_holds_the_stop_back_once",
         "oms/manager.py",
         "`t.exit_hold_stop = stop_id` -> `t.exit_hold_stop = None`",
-        ("                t.exit_hold_stop = stop_id\n", "                t.exit_hold_stop = None\n"),
+        ("            t.exit_hold_stop = stop_id\n", "            t.exit_hold_stop = None\n"),
     ),
     b(
         "Mutation",
@@ -5719,7 +5725,10 @@ BREAKS += [
         f"{MT_OMS_EXIT}::test_an_unresolved_sell_is_resolved_until_its_timeout",
         "oms/manager.py",
         "`self.s.resolver.resolve(leg)` -> `self.s.resolver.resolve(None)`",
-        ("                self.s.resolver.resolve(leg)\n", "                self.s.resolver.resolve(None)\n"),
+        (
+            "            if leg.unresolved:\n                self.s.resolver.resolve(leg)\n            elif leg.broker_id and not late:\n",
+            "            if leg.unresolved:\n                self.s.resolver.resolve(None)\n            elif leg.broker_id and not late:\n",
+        ),
     ),
     b(
         "Mutation",
@@ -5759,35 +5768,29 @@ BREAKS += [
         "Mutation",
         f"{MT_OMS_EXIT}::test_cancel_stop_with_no_stop_is_done_at_once",
         "oms/manager.py",
-        "`if not t.stop_broker_id:` -> `if t.stop_broker_id:`",
-        ("        if not t.stop_broker_id:\n", "        if t.stop_broker_id:\n"),
+        "a trade without a stop is asked for one with no id",
+        ("[t.stop_broker_id] if t.stop_broker_id else []", "[t.stop_broker_id]"),
     ),
     b(
         "Mutation",
         f"{MT_OMS_EXIT}::test_cancel_stop_on_a_live_stop_cancels_confirms_and_forgets_it",
         "oms/manager.py",
-        '`t.stop_broker_id, t.stop_cid, t.stop_is_leg = "", "", False` -> `t.stop_broker_id, t.stop_cid, t.stop_is_l...`',
-        (
-            '        if ok:\n            t.stop_broker_id, t.stop_cid, t.stop_is_leg = "", "", False\n',
-            '        if ok:\n            t.stop_broker_id, t.stop_cid, t.stop_is_leg = "", "", True\n',
-        ),
+        "a stop cancelled and confirmed stays a leg of its entry",
+        ("                t.stop_is_leg = False\n", "                t.stop_is_leg = True\n"),
     ),
     b(
         "Mutation",
         f"{MT_OMS_EXIT}::test_cancel_stop_on_a_stop_already_ended_sends_no_cancel",
         "oms/manager.py",
-        "`if cur is not None:` -> `if cur is None:`",
-        (
-            "            return False\n        if cur is not None:\n",
-            "            return False\n        if cur is None:\n",
-        ),
+        "a stop its own lookup shows ended is cancelled all the same",
+        ("(o is not None and statuses.is_terminal(o.status)):", "False:"),
     ),
     b(
         "Mutation",
         f"{MT_OMS_EXIT}::test_cancel_stop_unconfirmed_keeps_the_stop",
         "oms/manager.py",
         "`ok, o = self.s.confirm_terminal(t.stop_broker_id)` -> `ok, o = None`",
-        ("        ok, o = self.s.confirm_terminal(t.stop_broker_id, priority=True)\n", "        ok, o = None\n"),
+        ("            ok, o = self.s.confirm_terminal(i, priority=True)\n", "            ok, o = None\n"),
     ),
     b(
         "Mutation",
@@ -5795,8 +5798,8 @@ BREAKS += [
         "oms/manager.py",
         "`if o is not None:` -> `if o is None:`",
         (
-            "        ok, o = self.s.confirm_terminal(t.stop_broker_id, priority=True)\n        if o is not None:\n",
-            "        ok, o = self.s.confirm_terminal(t.stop_broker_id, priority=True)\n        if o is None:\n",
+            "            ok, o = self.s.confirm_terminal(i, priority=True)\n            if o is not None:\n",
+            "            ok, o = self.s.confirm_terminal(i, priority=True)\n            if o is None:\n",
         ),
     ),
     b(
@@ -5831,8 +5834,8 @@ BREAKS += [
         (
             # the cancel that has not landed: the budget wait (#19) has the same line first, deeper, and this
             # test does not reach it, so the edit names the line by the one before it
-            "            self._wait_starts(t)\n            t.stop_deferred = max(new_stop, t.stop_deferred or Decimal(0))\n",
-            "            self._wait_starts(t)\n            t.stop_deferred = max(new_stop, t.stop_deferred or Decimal(1))\n",
+            "            self._wait_starts(t)\n            t.stop_deferred = max(new_stop, t.stop_deferred or Decimal(0))\n            if self._cancel_asked(stop_id):\n",
+            "            self._wait_starts(t)\n            t.stop_deferred = max(new_stop, t.stop_deferred or Decimal(1))\n            if self._cancel_asked(stop_id):\n",
         ),
     ),
     b(
@@ -5887,10 +5890,13 @@ BREAKS += [
     ),
     b(
         "Mutation",
-        f"{MT_OMS_PROTECT}::test_a_stale_broker_id_is_not_replaced_by_the_client_ids_leg",
+        f"{MT_OMS_PROTECT}::test_beside_a_stale_broker_id_the_stop_that_rests_is_the_trades_stop_again",
         "oms/manager.py",
-        "`if t.stop_cid and not t.stop_broker_id:` -> `if t.stop_cid or not t.stop_broker_id:`",
-        ("        if t.stop_cid and not t.stop_broker_id:\n", "        if t.stop_cid or not t.stop_broker_id:\n"),
+        "a stop that rests is taken for the trade's own only after a lost sell of a part",
+        (
+            "        if cur is None or statuses.is_terminal(cur.status):\n            left",
+            "        if (cur is None or statuses.is_terminal(cur.status)) and self._lost_part(t):\n            left",
+        ),
     ),
     b(
         "Mutation",
@@ -5927,14 +5933,20 @@ BREAKS += [
         f"{MT_OMS_PROTECT}::test_a_fill_on_the_stop_during_its_cancel_is_booked_before_the_new_stop",
         "oms/manager.py",
         "`if o is not None:` -> `if o is None:`",
-        ("            if o is not None:\n", "            if o is None:\n"),
+        (
+            "            ok, o = self.s.confirm_terminal(cur.id, priority=True)\n            if o is not None:\n",
+            "            ok, o = self.s.confirm_terminal(cur.id, priority=True)\n            if o is None:\n",
+        ),
     ),
     b(
         "Mutation",
         f"{MT_OMS_PROTECT}::test_a_resize_whose_cancel_meets_the_stops_fills_closes_or_rests_the_rest",
         "oms/manager.py",
         "`self._book_sell(t, o)` -> `self._book_sell(t, None)`",
-        ("                self._book_sell(t, o)\n", "                self._book_sell(t, None)\n"),
+        (
+            "            ok, o = self.s.confirm_terminal(cur.id, priority=True)\n            if o is not None:\n                self._book_sell(t, o)\n",
+            "            ok, o = self.s.confirm_terminal(cur.id, priority=True)\n            if o is not None:\n                self._book_sell(t, None)\n",
+        ),
     ),
     b(
         "Mutation",
@@ -5959,8 +5971,8 @@ BREAKS += [
         "oms/manager.py",
         '`self.note(t, "STOP_REFUSED_BY_BROKER", leg.reason)` -> `self.note(t, "XXSTOP_REFUSED_BY_BROKERXX", leg.rea...`',
         (
-            '            self.note(t, "STOP_REFUSED_BY_BROKER", leg.reason)\n',
-            '            self.note(t, "XXSTOP_REFUSED_BY_BROKERXX", leg.reason)\n',
+            '            t.rerests += 0 if keep else 1\n            self.note(t, "STOP_REFUSED_BY_BROKER", leg.reason)\n',
+            '            t.rerests += 0 if keep else 1\n            self.note(t, "XXSTOP_REFUSED_BY_BROKERXX", leg.reason)\n',
         ),
     ),
     b(
@@ -6155,8 +6167,8 @@ BREAKS += [
         "oms/manager.py",
         '`t.stop_broker_id, t.stop_is_leg, t.group_id = sl.id, True, sl.group_id or ""` -> `t.stop_broker_id, t.stop...`',
         (
-            '                    t.stop_broker_id, t.stop_is_leg, t.group_id = sl.id, True, sl.group_id or ""\n',
-            '                    t.stop_broker_id, t.stop_is_leg, t.group_id = sl.id, True, sl.group_id or "XXXX"\n',
+            '                    t.group_id = sl.group_id or ""\n',
+            '                    t.group_id = sl.group_id or "XXXX"\n',
         ),
     ),
     b(
@@ -6304,8 +6316,8 @@ BREAKS += [
         "oms/manager.py",
         '`self.note(t, "SELL_FILL_BOOKED", leg.kind, leg.filled_qty)` -> `self.note(t, "XXSELL_FILL_BOOKEDXX", leg.k...`',
         (
-            '                self.note(t, "SELL_FILL_BOOKED", leg.kind, leg.filled_qty)\n',
-            '                self.note(t, "XXSELL_FILL_BOOKEDXX", leg.kind, leg.filled_qty)\n',
+            '                and t.book_sell(leg.broker_id, leg.filled_qty, leg.avg_price)\n            ):\n                self.note(t, "SELL_FILL_BOOKED", leg.kind, leg.filled_qty)\n',
+            '                and t.book_sell(leg.broker_id, leg.filled_qty, leg.avg_price)\n            ):\n                self.note(t, "XXSELL_FILL_BOOKEDXX", leg.kind, leg.filled_qty)\n',
         ),
     ),
     b(
@@ -6413,8 +6425,8 @@ BREAKS += [
         "Mutation",
         f"{MT_OMS_ENTRY_FLATTEN}::test_a_flatten_without_a_trading_quote_is_deferred_and_paged",
         "oms/manager.py",
-        "`if not t.flatten_deferred_since:` -> `if t.flatten_deferred_since:`",
-        ("            if not t.flatten_deferred_since:\n", "            if t.flatten_deferred_since:\n"),
+        "`first = not t.flatten_deferred_since` -> `first = bool(t.flatten_deferred_since)`",
+        ("            first = not t.flatten_deferred_since\n", "            first = bool(t.flatten_deferred_since)\n"),
     ),
     b(
         "Mutation",
@@ -6818,7 +6830,7 @@ BREAKS += [
         "gateway.py",
         "a good read of the broker clock is not kept as one",
         (
-            "                self._clock_failed, self._clock_good_at = False, self.monotonic()",
+            "                self._clock_failed, self._clock_good_at = False, self._clock_at + took",
             "                self._clock_failed, self._clock_good_at = False, self._clock_good_at",
         ),
     ),
@@ -6864,7 +6876,7 @@ BREAKS += [
             "self._clock_good_at is not None and self.now().timestamp() - self._clock_good_at <= CLOCK_STALE_S",
         ),
         (
-            "                self._clock_failed, self._clock_good_at = False, self.monotonic()",
+            "                self._clock_failed, self._clock_good_at = False, self._clock_at + took",
             "                self._clock_failed, self._clock_good_at = False, self.now().timestamp()",
         ),
     ),
@@ -7614,7 +7626,7 @@ BREAKS += [
         "unit/test_budget_floor.py::test_pbud_no_stop_of_a_trade_is_cancelled_unless_the_trade_holds_the_calls_that_rest_it_again[0-False]",
         "oms/manager.py",
         "a closed trade still counts as the owner of its old stop",
-        ("if t.active and t.stop_broker_id == broker_id), None)", "if t.stop_broker_id == broker_id), None)"),
+        ("                if t.active and (t.stop_broker_id ==", "                if (t.stop_broker_id =="),
     ),
     b(
         "P-BUD",
@@ -7666,8 +7678,8 @@ BREAKS += [
         "oms/manager.py",
         "an exit for lots the account does not show starts the wait of a lost cancel again",
         (
-            '            self._tpage(t, "EXIT_POSITION_SHORTFALL")\n            self.note(t, "EXIT_POSITION_SHORTFALL")\n            return False\n        stop_id = t.stop_broker_id\n',
-            '            self._still_asks(t)\n            self._tpage(t, "EXIT_POSITION_SHORTFALL")\n            self.note(t, "EXIT_POSITION_SHORTFALL")\n            return False\n        stop_id = t.stop_broker_id\n',
+            '            self._tpage(t, "EXIT_POSITION_SHORTFALL")\n            self.note(t, "EXIT_POSITION_SHORTFALL")\n            return False\n        n = sum(',
+            '            self._still_asks(t)\n            self._tpage(t, "EXIT_POSITION_SHORTFALL")\n            self.note(t, "EXIT_POSITION_SHORTFALL")\n            return False\n        n = sum(',
         ),
     ),
     b(
@@ -7750,8 +7762,8 @@ BREAKS += [
         "gateway.py",
         "an exit with no lease held is answered accepted with the lots still held",
         (
-            '            self.lease.assert_may_reduce()\n            if intent["kind"] == "flatten":\n',
-            '            if intent["kind"] == "flatten":\n',
+            '            self.lease.assert_may_reduce()\n            if intent["reason_code"] == "DNE_EXPIRY"',
+            '            if intent["reason_code"] == "DNE_EXPIRY"',
         ),
     ),
     b(
@@ -7763,7 +7775,7 @@ BREAKS += [
     ),
     b(
         "P-FRZ",
-        "unit/test_pre_freeze.py::test_frz_with_the_lease_store_down_an_exit_goes_while_the_gateway_s_own_lease_runs_and_is_refused_after[108.0-flatten]",
+        "unit/test_pre_freeze.py::test_frz_with_the_lease_store_down_an_exit_goes_while_the_gateway_s_own_lease_runs_and_is_refused_after[40.0-flatten]",
         "lease/lease.py",
         "a renewal the store could not be reached for ends the lease this gateway holds",
         ("            if started >= self._held_until:\n", "            if True:\n"),
@@ -8011,8 +8023,8 @@ BREAKS += [
         "oms/manager.py",
         "a cancel the broker did not take is followed by its confirmation reads",
         (
-            "        if not self.s.cancel(t.stop_broker_id) and not self._cancel_asked(t.stop_broker_id):\n            return False",
-            "        self.s.cancel(t.stop_broker_id)\n        if False:\n            return False",
+            "            if not self.s.cancel(i) and not self._cancel_asked(i):\n                return False",
+            "            self.s.cancel(i)\n            if False:\n                return False",
         ),
     ),
     b(
@@ -8048,8 +8060,8 @@ BREAKS += [
         "oms/manager.py",
         "refused stop cancels and their reads leave a kill flatten no room",
         (
-            "        if not self.s.cancel(t.stop_broker_id) and not self._cancel_asked(t.stop_broker_id):\n            return False",
-            "        self.s.cancel(t.stop_broker_id)\n        if False:\n            return False",
+            "            if not self.s.cancel(i) and not self._cancel_asked(i):\n                return False",
+            "            self.s.cancel(i)\n            if False:\n                return False",
         ),
         (
             "        if t.stop_move_retry_at and now < dt.datetime.fromisoformat(t.stop_move_retry_at):\n",
@@ -8759,8 +8771,8 @@ BREAKS += [
         "gateway.py",
         "a lost lease is not one of the damped conditions",
         (
-            'DAMPED: Final = frozenset({"LEASE_LOST", "BROKER_RATE_LIMITED"})',
-            'DAMPED: Final = frozenset({"BROKER_RATE_LIMITED"})',
+            'DAMPED: Final = frozenset({"LEASE_LOST", "BROKER_RATE_LIMITED", "STANDING',
+            'DAMPED: Final = frozenset({"BROKER_RATE_LIMITED", "STANDING',
         ),
     ),
     b(
@@ -8769,8 +8781,8 @@ BREAKS += [
         "gateway.py",
         "rate-limited stops are not one of the damped conditions",
         (
-            'DAMPED: Final = frozenset({"LEASE_LOST", "BROKER_RATE_LIMITED"})',
-            'DAMPED: Final = frozenset({"LEASE_LOST"})',
+            'DAMPED: Final = frozenset({"LEASE_LOST", "BROKER_RATE_LIMITED", "STANDING',
+            'DAMPED: Final = frozenset({"LEASE_LOST", "STANDING',
         ),
     ),
     b(
@@ -8929,8 +8941,8 @@ BREAKS += [
         "gateway.py",
         "rate-limited stops that are back are held for thirty seconds only",
         (
-            '"BROKER_RATE_LIMITED": 60.0}',
-            '"BROKER_RATE_LIMITED": 30.0}',
+            '"BROKER_RATE_LIMITED": 60.0,',
+            '"BROKER_RATE_LIMITED": 30.0,',
         ),
     ),
     b(
@@ -9000,6 +9012,8 @@ BREAKS += [
             '        if leg.kind == "protect" and leg.unresolved and not self._failed.get(leg.cid):\n            return True\n',
             "",
         ),
+        ("cap = MAX_PER_MIN - LOST_FIRST if", "cap = MAX_PER_MIN if"),
+        ("sorted(self.ob.legs.values(), key=self._rank)", "list(self.ob.legs.values())"),
     ),
     b(
         "A2",
@@ -9158,8 +9172,8 @@ BREAKS += [
         "gateway.py",
         "an undersized resting stop counts as protection",
         (
-            "            if stop is not None and statuses.is_resting_protection(stop) and stop.remaining >= t.held:\n",
-            "            if stop is not None and statuses.is_resting_protection(stop) and stop.remaining > 0:\n",
+            "            if sum(o.remaining for o in self.oms.stops_resting(t, self.open_orders)) >= t.held:\n",
+            "            if sum(o.remaining for o in self.oms.stops_resting(t, self.open_orders)) > 0:\n",
         ),
     ),
     b(
@@ -9449,7 +9463,7 @@ BREAKS += [
         "failing never clears",
         (
             "            st.reset()\n            if hc is not None:\n                hc.ping_async(HC_SLUG)  # resolves the check\n            return\n",
-            "",
+            "            pass\n",
         ),
     ),
     b(
@@ -9712,7 +9726,7 @@ BREAKS += [
         f"{PC}::test_durable_remove_removes_a_file_and_passes_when_it_is_already_gone",
         "risk/latches.py",
         "a verdict whose folder is gone fails the removal",
-        ("        if not path.parent.is_dir():\n            return\n", ""),
+        ("        if not path.parent.is_dir():\n            return\n", "        pass\n"),
     ),
     b(
         "A9",
@@ -10369,7 +10383,10 @@ BREAKS += [
         f"{H4}::test_h4_protected_events_written",
         "oms/manager.py",
         "a resting stop is not journalled",
-        ("            self._protection_seen(t, cur)\n", ""),
+        (
+            "            self._protection_seen(t, cur)\n            self._stop_limit_watch(t, cur, positions, open_orders)\n            return  #",
+            "            self._stop_limit_watch(t, cur, positions, open_orders)\n            return  #",
+        ),
     ),
     b(
         "H4R",
@@ -10438,7 +10455,7 @@ BREAKS += [
         "jobs.py",
         "an OK run writes no result",
         (
-            "    return exit_code if _eod_result(gw, data_dir, day, out) or exit_code != OK else FAILED",
+            "    return exit_code if _eod_result(gw, data_dir, started, out) or exit_code != OK else FAILED",
             "    return exit_code",
         ),
     ),
@@ -10448,7 +10465,7 @@ BREAKS += [
         "jobs.py",
         "a run that raises writes no result",
         (
-            "    except BaseException:\n        _eod_result(gw, data_dir, day, out)\n        raise",
+            "    except BaseException:\n        _eod_result(gw, data_dir, started, out)\n        raise",
             "    except BaseException:\n        raise",
         ),
     ),
@@ -10468,8 +10485,8 @@ BREAKS += [
         "jobs.py",
         "unreadable orphans are 0",
         (
-            "    except Exception:  # noqa: BLE001 — unknown, never 0, and never a reason the reconcile does not run\n        return None",
-            "    except Exception:  # noqa: BLE001 — unknown, never 0, and never a reason the reconcile does not run\n        return 0",
+            "    if orders is None:\n        return None\n",
+            "    if orders is None:\n        return 0\n",
         ),
     ),
     b(
@@ -10494,7 +10511,10 @@ BREAKS += [
         f"{H4}::test_h4_eod_result_unwritten_is_paged_and_fails_an_ok_run",
         "runtime.py",
         "a lost result page disarms",
-        ('frozenset({"OVERNIGHT_HOLD", "EOD_RESULT_UNWRITTEN"})', 'frozenset({"OVERNIGHT_HOLD"})'),
+        (
+            'frozenset({"OVERNIGHT_HOLD", "EOD_RESULT_UNWRITTEN", "AUTO_NIGHT_NOT_CLEAN"})',
+            'frozenset({"OVERNIGHT_HOLD", "AUTO_NIGHT_NOT_CLEAN"})',
+        ),
     ),
     b(
         "H4R",
@@ -10735,6 +10755,555 @@ BREAKS += [
 ]
 
 
+# B1R: an engine's state read is answered from the kept state while a poll holds the lock in a slow broker read (for
+# a hold past the 1 s wait, from an answer at most 15 s old), and a long hold is logged with its slowest read. G-2: the
+# kept answers are dropped when the arming ends or changes and when a poll raised, an answer is not given past its
+# arming's end, and the publish beat keeps none. B1b (an owed stop sent before the poll's reads) is not built: its
+# wait is measured
+B1R = "unit/test_b1_slow_broker_read.py"
+B1K = "unit/test_b1_kept_state.py"
+B1W = "unit/test_b1_owed_stop_wait.py"
+BREAKS += [
+    b(
+        "B1R",
+        f"{B1R}::test_b1_an_engine_state_read_is_answered_while_a_poll_waits_on_a_slow_broker_read[positions]",
+        "gateway.py",
+        "the read waits for the lock however long the poll holds it",
+        (
+            "            answer = self._kept_answer(engine)",
+            "            answer = None",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1R}::test_b1_with_a_position_open_the_answer_comes_in_time_and_shows_the_stop_kept",
+        "gateway.py",
+        "the read waits for the lock however long the poll holds it (a position open)",
+        (
+            "            answer = self._kept_answer(engine)",
+            "            answer = None",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_the_wait_for_the_lock_is_the_hold_that_is_logged_as_slow",
+        "gateway.py",
+        "the wait for the lock is a fifth of a second",
+        (
+            "STATE_LOCK_S = 1.0\n",
+            "STATE_LOCK_S = 0.2\n",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_a_lock_let_go_within_the_wait_is_answered_fresh_not_from_the_kept_state",
+        "gateway.py",
+        "the read does not wait for the lock at all: any hold is answered from the kept state",
+        (
+            "        if not self.lock.acquire(timeout=STATE_LOCK_S):",
+            "        if not self.lock.acquire(blocking=False):",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1R}::test_b1_an_engine_state_read_is_answered_while_a_poll_waits_on_a_slow_broker_read[account]",
+        "gateway.py",
+        "a poll keeps no state for the reads",
+        (
+            "                self._keep_states()  # not after a raise",
+            "                pass  # not after a raise",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1R}::test_b1_an_engine_state_read_is_answered_while_a_poll_waits_on_a_slow_broker_read[open_orders]",
+        "gateway.py",
+        "the kept answer is given under the time it was built at, so its age does not show",
+        (
+            '        answer = {**copy.deepcopy(kept[1]), "as_of": to_utc_iso(now)}',
+            "        answer = copy.deepcopy(kept[1])",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_the_engines_own_read_under_the_lock_is_kept_too",
+        "gateway.py",
+        "an engine's own read under the lock is not kept",
+        (
+            "            self._keep(engine, copy.deepcopy(doc))  # the caller owns",
+            "            pass  # the caller owns",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_the_kept_answer_is_the_last_one_built_under_the_lock_with_only_as_of_new",
+        "gateway.py",
+        "the kept answer is given under the time it was built at, so its age does not show",
+        (
+            '        answer = {**copy.deepcopy(kept[1]), "as_of": to_utc_iso(now)}',
+            "        answer = copy.deepcopy(kept[1])",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_the_kept_answer_after_a_poll_is_the_state_that_poll_ended_with",
+        "gateway.py",
+        "a poll keeps no state for the reads",
+        (
+            "                self._keep_states()  # not after a raise",
+            "                pass  # not after a raise",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_a_kept_answer_is_given_while_it_is_at_most_fifteen_seconds_old_and_then_the_read_waits",
+        "gateway.py",
+        "a kept answer is given however old it is",
+        (
+            "        if kept is None or not 0 <= self.monotonic() - kept[0] <= KEPT_MAX_AGE_S:",
+            "        if kept is None:",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_a_kept_answer_is_given_while_it_is_at_most_fifteen_seconds_old_and_then_the_read_waits",
+        "gateway.py",
+        "the limit of age is 16 s",
+        (
+            "KEPT_MAX_AGE_S = 15.0\n",
+            "KEPT_MAX_AGE_S = 16.0\n",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_a_kept_answer_is_given_while_it_is_at_most_fifteen_seconds_old_and_then_the_read_waits",
+        "gateway.py",
+        "an answer exactly 15 s old is not given",
+        (
+            "        if kept is None or not 0 <= self.monotonic() - kept[0] <= KEPT_MAX_AGE_S:",
+            "        if kept is None or not 0 <= self.monotonic() - kept[0] < KEPT_MAX_AGE_S:",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_with_nothing_kept_the_read_waits_for_the_lock_and_no_answer_is_made_up",
+        "gateway.py",
+        "with nothing kept an answer is made up",
+        (
+            "            answer = self._kept_answer(engine)",
+            '            answer = self._kept_answer(engine) or {"engine": engine, "armed": False, "positions": []}',
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_a_caller_that_changes_its_answer_changes_no_later_one",
+        "gateway.py",
+        "the answer handed to a caller is the kept one itself",
+        (
+            "            self._keep(engine, copy.deepcopy(doc))  # the caller owns",
+            "            self._keep(engine, doc)  # the caller owns",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_a_caller_that_changes_its_answer_changes_no_later_one",
+        "gateway.py",
+        "a kept answer is handed out with its own lists",
+        (
+            '        answer = {**copy.deepcopy(kept[1]), "as_of": to_utc_iso(now)}',
+            '        answer = {**kept[1], "as_of": to_utc_iso(now)}',
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_an_answer_kept_from_before_a_disarm_is_never_given_after_it",
+        "gateway.py",
+        "an answer kept from before a disarm is given after it",
+        (
+            "            self._drop_kept()  # B1: before the disarm takes its time, so no kept answer is stamped later than it\n",
+            "            pass\n",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_no_answer_says_armed_after_a_latch_disarmed",
+        "gateway.py",
+        "an answer kept from before a latch disarmed is given after it",
+        (
+            "            self._drop_kept()  # B1: before the disarm takes its time, so no kept answer is stamped later than it\n",
+            "            pass\n",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_a_disarm_drops_the_kept_answers_before_it_takes_its_time",
+        "gateway.py",
+        "a disarm takes its time first and drops the kept answers after (G-2)",
+        (
+            "            self._drop_kept()  # B1: before the disarm takes its time, so no kept answer is stamped later than it\n            self.disarmed[code] = to_utc_iso(self.now())\n",
+            "            self.disarmed[code] = to_utc_iso(self.now())\n            self._drop_kept()  # B1: before the disarm takes its time, so no kept answer is stamped later than it\n",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_no_answer_says_armed_after_a_poll_has_read_the_owners_withdrawal",
+        "gateway.py",
+        "the kept answer says armed after a poll has read the withdrawal (G-2)",
+        (
+            "                self._drop_kept()  # G-2: no kept answer says armed once the withdrawal is read",
+            "                pass  # G-2: no kept answer says armed once the withdrawal is read",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_no_answer_from_before_an_arming_was_taken_is_given_after_it",
+        "gateway.py",
+        "an answer kept before an arming was taken is given after it (G-2)",
+        (
+            "        self._drop_kept()  # G-2: an answer kept before this arming was taken",
+            "        pass  # G-2: an answer kept before this arming was taken",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_no_answer_from_before_an_arming_was_restored_is_given_after_it",
+        "gateway.py",
+        "an answer kept before an arming was restored is given after it (G-2)",
+        (
+            "            self._drop_kept()  # G-2: an answer kept before the arming was restored",
+            "            pass  # G-2: an answer kept before the arming was restored",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_a_read_overtaken_by_a_disarm_does_not_give_the_kept_answer_it_had_taken[monotonic]",
+        "gateway.py",
+        "a read gives the kept answer it took although it was dropped meanwhile (G-2)",
+        (
+            "        return answer if self._kept.get(engine) is kept else None",
+            "        return answer",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_a_read_overtaken_by_a_disarm_does_not_give_the_kept_answer_it_had_taken[now]",
+        "gateway.py",
+        "the read looks again before it reads the clock for the answer's time, not last (G-2)",
+        (
+            "        now = self.now()\n        if kept[2] is not None and now >= kept[2]:",
+            "        if self._kept.get(engine) is not kept:\n            return None\n        now = self.now()\n        if kept[2] is not None and now >= kept[2]:",
+        ),
+        (
+            "        return answer if self._kept.get(engine) is kept else None",
+            "        return answer",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_no_answer_from_before_a_kill_is_given_once_a_poll_has_read_it",
+        "gateway.py",
+        "a kill read by a poll drops no kept answer (G-2)",
+        (
+            "                self._drop_kept_on_kill()\n",
+            "",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_no_answer_from_before_a_kill_is_given_once_a_poll_has_read_it",
+        "gateway.py",
+        "the kept answers are dropped after the kill is applied, not before (G-2)",
+        (
+            "                self._drop_kept_on_kill()\n                self.kill.apply(list(self.engines), self.positions, self.open_orders, self.market_halt)\n",
+            "                self.kill.apply(list(self.engines), self.positions, self.open_orders, self.market_halt)\n                self._drop_kept_on_kill()\n",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_a_poll_that_reads_the_kill_it_knew_keeps_the_kept_answers[0]",
+        "gateway.py",
+        "every poll drops the kept answers at its kill step",
+        (
+            '            if (doc["kill_state"], doc["kill_unreadable"]) != (\n                int(k.state) if k.state is not None else 0,\n                k.unreadable,\n            ):\n                del self._kept[e]',
+            "            if doc is not None:\n                del self._kept[e]",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_a_poll_that_reads_the_kill_it_knew_keeps_the_kept_answers[1]",
+        "gateway.py",
+        "a kill in force drops the kept answers at every poll",
+        (
+            '            if (doc["kill_state"], doc["kill_unreadable"]) != (\n                int(k.state) if k.state is not None else 0,\n                k.unreadable,\n            ):\n                del self._kept[e]',
+            "            if k.state is not None:\n                del self._kept[e]",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_a_kill_file_that_became_unreadable_at_the_same_state_drops_the_kept_answer",
+        "gateway.py",
+        "only the kill state is compared, not whether the file could be read",
+        (
+            '            if (doc["kill_state"], doc["kill_unreadable"]) != (\n                int(k.state) if k.state is not None else 0,\n                k.unreadable,\n            ):\n                del self._kept[e]',
+            '            if doc["kill_state"] != (int(k.state) if k.state is not None else 0):\n                del self._kept[e]',
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_a_kill_for_one_engine_drops_that_engines_kept_answer_only",
+        "gateway.py",
+        "a kill for one engine drops every engine's kept answer",
+        (
+            '            if (doc["kill_state"], doc["kill_unreadable"]) != (\n                int(k.state) if k.state is not None else 0,\n                k.unreadable,\n            ):\n                del self._kept[e]',
+            '            if (doc["kill_state"], doc["kill_unreadable"]) != (\n                int(k.state) if k.state is not None else 0,\n                k.unreadable,\n            ):\n                self._kept.clear()\n                return',
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_no_answer_says_armed_after_the_armings_time_is_over",
+        "gateway.py",
+        "a kept answer says armed after the arming's time is over (G-2)",
+        (
+            "        if kept[2] is not None and now >= kept[2]:",
+            "        if False:",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_no_answer_says_armed_after_the_armings_time_is_over",
+        "gateway.py",
+        "the end of the arming is not kept with the answer",
+        (
+            "        self._kept[engine] = (self.monotonic(), doc, arm.expires_at if arm is not None else None)",
+            "        self._kept[engine] = (self.monotonic(), doc, None)",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_a_kept_answer_is_given_up_to_the_armings_end_and_not_at_it",
+        "gateway.py",
+        "a kept answer is still given at the arming's end",
+        (
+            "        if kept[2] is not None and now >= kept[2]:",
+            "        if kept[2] is not None and now > kept[2]:",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_a_kept_answer_with_no_arming_has_no_end_and_is_given",
+        "gateway.py",
+        "a kept answer with no arming is never given",
+        (
+            "        if kept[2] is not None and now >= kept[2]:",
+            "        if kept[2] is None or now >= kept[2]:",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_after_a_poll_that_raised_no_earlier_kept_answer_is_given",
+        "gateway.py",
+        "a poll that raised leaves the earlier kept answers (G-2)",
+        (
+            "                self._drop_kept()  # G-2: nor is an earlier answer given after a poll that raised",
+            "                pass  # G-2: nor is an earlier answer given after a poll that raised",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_after_a_poll_that_raised_no_earlier_kept_answer_is_given",
+        "gateway.py",
+        "a poll that raised keeps the state it stopped in",
+        (
+            "                self._drop_kept()  # G-2: nor is an earlier answer given after a poll that raised",
+            "                self._keep_states()  # G-2: nor is an earlier answer given after a poll that raised",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_a_stop_that_filled_in_a_poll_that_raised_is_not_shown_held_and_protected[account]",
+        "gateway.py",
+        "a poll that raised leaves the earlier kept answers (G-2)",
+        (
+            "                self._drop_kept()  # G-2: nor is an earlier answer given after a poll that raised",
+            "                pass  # G-2: nor is an earlier answer given after a poll that raised",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_a_stop_that_filled_in_a_poll_that_raised_is_not_shown_held_and_protected[contracts_ok]",
+        "gateway.py",
+        "a poll that raised leaves the earlier kept answers (G-2)",
+        (
+            "                self._drop_kept()  # G-2: nor is an earlier answer given after a poll that raised",
+            "                pass  # G-2: nor is an earlier answer given after a poll that raised",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_a_stop_that_filled_in_a_poll_that_raised_is_not_shown_held_and_protected[kill]",
+        "gateway.py",
+        "a poll that raised leaves the earlier kept answers (G-2)",
+        (
+            "                self._drop_kept()  # G-2: nor is an earlier answer given after a poll that raised",
+            "                pass  # G-2: nor is an earlier answer given after a poll that raised",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_the_publish_beat_keeps_no_answer",
+        "gateway.py",
+        "the publish beat keeps each engine's answer (G-2)",
+        (
+            "            st = self._engine_state(e)  # G-2",
+            "            st = self.engine_state(e)  # G-2",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_the_snapshot_is_built_from_the_gateways_state_never_from_a_kept_answer",
+        "gateway.py",
+        "the snapshot is built from a kept answer",
+        (
+            "            st = self._engine_state(e)  # G-2",
+            "            st = self._kept_answer(e) or self._engine_state(e)  # G-2",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_the_age_of_a_kept_answer_is_counted_on_the_monotonic_clock_not_the_wall_clock",
+        "gateway.py",
+        "the age of a kept answer is taken on the wall clock (G-4)",
+        (
+            "        if kept is None or not 0 <= self.monotonic() - kept[0] <= KEPT_MAX_AGE_S:",
+            "        if kept is None or not 0 <= self.now().timestamp() - kept[0] <= KEPT_MAX_AGE_S:",
+        ),
+        (
+            "        self._kept[engine] = (self.monotonic(), doc, arm.expires_at if arm is not None else None)",
+            "        self._kept[engine] = (self.now().timestamp(), doc, arm.expires_at if arm is not None else None)",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_a_hold_of_exactly_two_seconds_is_not_logged_and_a_longer_one_is[2.0-False]",
+        "gateway.py",
+        "a hold of exactly 2 s is logged (G-4)",
+        (
+            "        if held_s <= LOCK_HOLD_LOG_S:",
+            "        if held_s < LOCK_HOLD_LOG_S:",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_a_hold_of_exactly_two_seconds_is_not_logged_and_a_longer_one_is[2.0009765625-True]",
+        "gateway.py",
+        "a hold just over 2 s is not logged",
+        (
+            "LOCK_HOLD_LOG_S = 2.0  # B1",
+            "LOCK_HOLD_LOG_S = 2.001  # B1",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_an_answer_that_cannot_be_built_at_the_end_of_a_poll_does_not_leave_the_older_one",
+        "gateway.py",
+        "an answer that cannot be built leaves the older kept one (G-4)",
+        (
+            "                self._kept.pop(e, None)",
+            "                pass",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_the_reads_named_in_a_hold_line_are_those_of_its_own_poll",
+        "gateway.py",
+        "the view's reads are not counted anew at every poll (G-4)",
+        (
+            "            start, self._view_reads = self.monotonic(), []",
+            "            start = self.monotonic()",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_a_poll_that_raised_still_logs_how_long_it_held_the_lock",
+        "gateway.py",
+        "a poll that raised logs no hold (G-4)",
+        (
+            "            finally:\n                self._polling = False",
+            "            else:\n                self._log_hold(self.monotonic() - start)\n"
+            "            finally:\n                self._polling = False",
+        ),
+        (
+            "                    self._tell_disarm()\n                self._log_hold(self.monotonic() - start)",
+            "                    self._tell_disarm()",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1R}::test_b1_new_requirement_a_lock_hold_over_two_seconds_is_logged_with_the_read_that_caused_it[account]",
+        "gateway.py",
+        "a long lock hold is not logged",
+        (
+            "        if held_s <= LOCK_HOLD_LOG_S:",
+            "        if True:",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1R}::test_b1_new_requirement_a_lock_hold_over_two_seconds_is_logged_with_the_read_that_caused_it[positions]",
+        "gateway.py",
+        "the line names the first read, not the slowest",
+        (
+            "        read, read_s = max(self._view_reads, key=lambda x: x[1], default=(None, None))",
+            "        read, read_s = self._view_reads[0] if self._view_reads else (None, None)",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1R}::test_b1_new_requirement_a_lock_hold_over_two_seconds_is_logged_with_the_read_that_caused_it[open_orders]",
+        "gateway.py",
+        "the open-orders read is not timed",
+        (
+            '            open_orders = self._timed("open_orders", self.b.open_orders)',
+            "            open_orders = self.b.open_orders()",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1R}::test_b1_new_requirement_a_poll_whose_reads_are_quick_logs_no_lock_hold",
+        "gateway.py",
+        "every poll logs a lock hold",
+        (
+            "        if held_s <= LOCK_HOLD_LOG_S:",
+            "        if held_s <= 0:",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_a_slow_read_that_fails_is_named_in_the_lock_hold_line[account]",
+        "gateway.py",
+        "a read that raises is not timed",
+        (
+            "        try:\n            return call()\n        finally:\n            self._view_reads",
+            "        if True:\n            got = call()\n            self._view_reads",
+        ),
+        (
+            "            self.database_lost.put_back()  # DB-3: a slow view never stands in front of a sell to be taken back\n",
+            "            self.database_lost.put_back()\n            return got\n",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1W}::test_b1b_measured_an_owed_stop_rests_in_the_same_poll_after_three_reads_at_the_read_limit",
+        "gateway.py",
+        "the protective work of a poll is not done",
+        (
+            "            if account is not None or self._snapshot_usable():",
+            "            if False:",
+        ),
+    ),
+]
+
+
 # QD-DEC-0005 (D-032): the account is verified before any send, in every process that sends; F5's trading level is
 # exact and its approved level at least that (owner, 21 Dec 2026)
 G = "unit/test_d032_account_gate.py"
@@ -10937,6 +11506,284 @@ BREAKS += [
 ]
 
 
+# R1: a position finding is confirmed for the symbol it was made on, at two views in a row
+R1 = "unit/test_r1_confirm_by_symbol.py"
+R1S = "unit/test_r1_short_by_symbol.py"
+R1F = "unit/test_r1_shortfall_confirmed.py"
+R1V = "unit/test_r1_views_in_a_row.py"
+BREAKS += [
+    b(
+        "R1",
+        f"{R1}::test_r1_an_unknown_position_on_one_symbol_then_on_another_is_not_confirmed",
+        "gateway.py",
+        "a position finding is confirmed by its code alone",
+        (
+            "        confirmed = {c for c, _ in rep.position_findings & self._position_findings}",
+            "        confirmed = found & {c for c, _ in self._position_findings}",
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1}::test_r1_an_unknown_position_on_one_symbol_then_on_another_is_not_confirmed",
+        "reconcile/poll.py",
+        "an unknown position is reported without its symbol",
+        ('rep.position_findings.add(("UNKNOWN_POSITION", sym))', 'rep.position_findings.add(("UNKNOWN_POSITION", ""))'),
+    ),
+    b(
+        "R1",
+        f"{R1}::test_r1_a_shortfall_on_one_trade_then_on_another_is_not_confirmed",
+        "reconcile/poll.py",
+        "a shortfall is reported without its symbol",
+        (
+            'rep.position_findings.add(("POSITION_SHORTFALL", sym))',
+            'rep.position_findings.add(("POSITION_SHORTFALL", ""))',
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1S}::test_r1_a_short_position_on_one_symbol_then_on_another_is_not_confirmed",
+        "reconcile/poll.py",
+        "a short position is reported without its symbol",
+        ('rep.position_findings.add(("SHORT_POSITION", sym))', 'rep.position_findings.add(("SHORT_POSITION", ""))'),
+    ),
+    b(
+        "R1",
+        f"{R1}::test_r1_a_finding_that_skips_a_poll_is_not_confirmed_by_its_return",
+        "gateway.py",
+        "what earlier views held is added to, not replaced",
+        (
+            "        self._position_findings = set(rep.position_findings)",
+            "        self._position_findings |= rep.position_findings",
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1}::test_r1_the_same_finding_on_the_same_symbol_at_two_polls_in_a_row_is_confirmed",
+        "gateway.py",
+        "a position finding is never confirmed",
+        (
+            "        confirmed = {c for c, _ in rep.position_findings & self._position_findings}",
+            "        confirmed: set[str] = set()",
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1S}::test_r1_a_short_position_on_the_same_symbol_at_two_polls_in_a_row_is_confirmed",
+        "reconcile/poll.py",
+        "a short position is reported under no finding the gateway can confirm",
+        ('rep.position_findings.add(("SHORT_POSITION", sym))', "pass"),
+    ),
+    b(
+        "R1",
+        f"{R1}::test_r1_a_symbol_seen_twice_is_confirmed_whatever_else_the_second_poll_finds",
+        "gateway.py",
+        "a second symbol seen for the first time hides the first",
+        (
+            "        confirmed = {c for c, _ in rep.position_findings & self._position_findings}",
+            "        confirmed = {c for c, _ in rep.position_findings & self._position_findings} if rep.position_findings <= self._position_findings else set()",
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1F}::test_r1_a_shortfall_on_the_same_trade_at_two_polls_in_a_row_is_confirmed",
+        "reconcile/poll.py",
+        "a shortfall is reported under no finding the gateway can confirm",
+        ('            rep.position_findings.add(("POSITION_SHORTFALL", sym))', "            pass"),
+    ),
+    b(
+        "R1",
+        f"{R1F}::test_r1_a_shortfall_that_stays_on_one_trade_is_confirmed_while_another_trade_lags_once",
+        "gateway.py",
+        "a second trade seen short for the first time hides the first",
+        (
+            "        confirmed = {c for c, _ in rep.position_findings & self._position_findings}",
+            "        same = rep.position_findings == self._position_findings\n"
+            "        confirmed = {c for c, _ in rep.position_findings} if same else set()",
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1V}::test_r1_the_bound_is_five_views",
+        "gateway.py",
+        "the bound is six views",
+        (
+            "R1_VIEWS_IN_A_ROW: Final = 5",
+            "R1_VIEWS_IN_A_ROW: Final = 6",
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1V}::test_r1_a_finding_that_moves_between_symbols_is_confirmed_at_the_fifth_view_in_a_row",
+        "gateway.py",
+        "a finding that moves between symbols is never confirmed",
+        (
+            "        if self._finding_views >= R1_VIEWS_IN_A_ROW:",
+            "        if False:",
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1V}::test_r1_a_finding_that_moves_between_symbols_is_confirmed_at_the_fifth_view_in_a_row",
+        "gateway.py",
+        "the bound is one view later",
+        (
+            "        if self._finding_views >= R1_VIEWS_IN_A_ROW:",
+            "        if self._finding_views > R1_VIEWS_IN_A_ROW:",
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1V}::test_r1_a_finding_that_comes_and_goes_is_confirmed_at_its_fifth_finding_view[A_B_clean_repeated]",
+        "gateway.py",
+        "a view with no finding starts the count again (G-1)",
+        (
+            "            self._clean_views += 1\n            if self._clean_views >= R1_VIEWS_IN_A_ROW:",
+            "            self._clean_views += 1\n            if True:",
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1V}::test_r1_a_finding_that_comes_and_goes_is_confirmed_at_its_fifth_finding_view[A_B_A_B_clean_twenty_times]",
+        "gateway.py",
+        "a view with no finding starts the count again (G-1)",
+        (
+            "            self._clean_views += 1\n            if self._clean_views >= R1_VIEWS_IN_A_ROW:",
+            "            self._clean_views += 1\n            if True:",
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1V}::test_r1_a_finding_that_comes_and_goes_is_confirmed_at_its_fifth_finding_view[A_clean_repeated]",
+        "gateway.py",
+        "a view with no finding starts the count again (G-1)",
+        (
+            "            self._clean_views += 1\n            if self._clean_views >= R1_VIEWS_IN_A_ROW:",
+            "            self._clean_views += 1\n            if True:",
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1V}::test_r1_four_finding_views_around_a_clean_one_are_not_confirmed_yet",
+        "gateway.py",
+        "the fourth finding view confirms",
+        (
+            "        if self._finding_views >= R1_VIEWS_IN_A_ROW:",
+            "        if self._finding_views >= R1_VIEWS_IN_A_ROW - 1:",
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1V}::test_r1_four_clean_views_in_a_row_do_not_start_the_count_again",
+        "gateway.py",
+        "four clean views in a row start the count again",
+        (
+            "            if self._clean_views >= R1_VIEWS_IN_A_ROW:",
+            "            if self._clean_views >= R1_VIEWS_IN_A_ROW - 1:",
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1V}::test_r1_five_clean_views_in_a_row_start_the_count_again",
+        "gateway.py",
+        "the count never starts again",
+        (
+            "                self._finding_views = 0  # G-1",
+            "                pass  # G-1",
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1V}::test_r1_five_clean_views_in_a_row_start_the_count_again",
+        "gateway.py",
+        "six clean views in a row are needed",
+        (
+            "            if self._clean_views >= R1_VIEWS_IN_A_ROW:",
+            "            if self._clean_views > R1_VIEWS_IN_A_ROW:",
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1V}::test_r1_clean_views_count_towards_the_restart_only_in_a_row",
+        "gateway.py",
+        "clean views are counted whether in a row or not",
+        (
+            "            self._finding_views, self._clean_views = self._finding_views + 1, 0",
+            "            self._finding_views += 1",
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1V}::test_r1_the_count_does_not_start_again_once_it_has_confirmed",
+        "gateway.py",
+        "the count starts again after it confirmed (G-4)",
+        (
+            "            confirmed = found  # too many finding views",
+            "            confirmed, self._finding_views = found, 0  # too many finding views",
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1V}::test_r1_the_fifth_view_confirms_its_own_findings_whatever_their_code",
+        "gateway.py",
+        "the bound confirms unknown positions only",
+        (
+            "            confirmed = found  # too many finding views",
+            '            confirmed = found & {"UNKNOWN_POSITION"}  # too many finding views',
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1V}::test_r1_the_same_symbol_under_another_code_is_a_first_sighting",
+        "gateway.py",
+        "a finding is confirmed by symbol whatever the code (G-4)",
+        (
+            "        confirmed = {c for c, _ in rep.position_findings & self._position_findings}",
+            "        confirmed = found if {x for _, x in rep.position_findings} & {x for _, x in self._position_findings} else set()",
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1V}::test_r1_a_poll_with_no_view_neither_counts_nor_starts_the_count_again",
+        "gateway.py",
+        "a poll with no view is counted",
+        (
+            "        except BrokerError:  # unreachable, or refused (a 401/403 key): no view, and the poll goes on (QD-DEC-0005)\n            return None",
+            "        except BrokerError:  # unreachable, or refused (a 401/403 key): no view, and the poll goes on (QD-DEC-0005)\n            self._finding_views += 1\n            return None",
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1V}::test_r1_a_poll_with_no_view_neither_counts_nor_starts_the_count_again",
+        "gateway.py",
+        "a poll with no view starts the count again",
+        (
+            "        except BrokerError:  # unreachable, or refused (a 401/403 key): no view, and the poll goes on (QD-DEC-0005)\n            return None",
+            "        except BrokerError:  # unreachable, or refused (a 401/403 key): no view, and the poll goes on (QD-DEC-0005)\n            self._finding_views = 0\n            return None",
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1V}::test_r1_the_same_symbol_at_two_views_is_still_confirmed_at_the_second",
+        "gateway.py",
+        "only the bound confirms: the same symbol at two views does not",
+        (
+            "        confirmed = {c for c, _ in rep.position_findings & self._position_findings}",
+            "        confirmed: set[str] = set()",
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1V}::test_r1_the_same_symbol_twice_is_confirmed_before_the_bound_is_reached",
+        "gateway.py",
+        "under the bound nothing is confirmed",
+        (
+            "            confirmed = found  # too many finding views",
+            "            confirmed = found\n        else:\n            confirmed = set()  # too many finding views",
+        ),
+    ),
+]
+
+
 # D-032 (QD-DEC-0005): the environment is the owner's policy's, and only the policy's
 GE = "unit/test_d032_env.py"
 BREAKS += [
@@ -11045,6 +11892,8909 @@ BREAKS += [
 ]
 
 
+TX = "unit/test_t1_t2_exit_and_restart.py"
+BREAKS += [
+    b(
+        "T1",
+        f"{TX}::test_t1_a_held_back_exit_posted_again_after_a_restart_goes_out",
+        "gateway.py",
+        "an accepted exit that sent nothing is only a duplicate when posted again",
+        ("            retry = closing or (\n", "            retry = (\n"),
+    ),
+    b(
+        "T1",
+        f"{TX}::test_guard_t1_an_old_exit_never_sells_a_newer_trade_in_the_same_contract",
+        "gateway.py",
+        "an exit posted again takes the open trade of its contract, not its own",
+        (
+            "        return next((t for t in self.oms.trades.values() if intent_id in t.exit_intents), None)\n",
+            "        return None\n",
+        ),
+        (
+            "            if t is not None and not self._received_after(iid, t.trade_id):\n",
+            "            if False:\n",
+        ),
+    ),
+    b(
+        "T1",
+        f"{TX}::test_guard_t1_an_exit_left_untied_by_a_crash_never_sells_a_newer_trade",
+        "gateway.py",
+        "an exit never tied to a trade takes one that was opened after it",
+        (
+            "            if t is not None and not self._received_after(iid, t.trade_id):\n",
+            "            if False:\n",
+        ),
+    ),
+    b(
+        "T1",
+        f"{TX}::test_t1_a_replaced_exit_never_runs_again",
+        "gateway.py",
+        "an exit that a later one replaced runs again",
+        ("        elif t.exit_intents[-1] != iid:\n", "        elif False:\n"),
+    ),
+    b(
+        "T1",
+        f"{TX}::test_t1_an_error_after_the_sell_went_out_is_not_a_refusal",
+        "gateway.py",
+        "an exit whose sell went out is run again",
+        ("        if self._exit_sells(iid):\n            return duplicate\n", ""),
+    ),
+    b(
+        "T1",
+        f"{TX}::test_t1_a_held_exit_sends_nothing_from_the_close_on",
+        "gateway.py",
+        "a held exit runs again after the close",
+        ("        if self.now() >= close:\n            return duplicate\n", ""),
+    ),
+    b(
+        "T1",
+        f"{TX}::test_t1_an_exit_whose_sell_never_reached_the_broker_has_ended",
+        "gateway.py",
+        "an exit whose only sell is absent reads as working",
+        (
+            '                        and not (doc["kind"] in CLOSING_KINDS and x["state"] == "absent")  # it never got there: ended\n',
+            "",
+        ),
+    ),
+    b(
+        "T1",
+        f"{TX}::test_t1_an_exit_refused_then_sent_is_not_refused_again_after_a_restart",
+        "gateway.py",
+        "a refusal is read although the sell went out",
+        ('                if asked and res is not None and res.status == "refused":\n', "                if False:\n"),
+    ),
+    b(
+        "T1",
+        f"{TX}::test_t1_a_held_back_exit_is_marked_for_its_costs_once",
+        "gateway.py",
+        "every re-post marks the arrival price again",
+        (
+            "        held_back = prior is not None and (\n",
+            "        held_back = False and (\n",
+        ),
+    ),
+    b(
+        "T1",
+        f"{TX}::test_t1_a_held_exit_goes_out_while_the_calendar_cannot_be_read",
+        "gateway.py",
+        "an unreadable calendar reads as the session being over",
+        (
+            "        if self.now() >= close:\n            return duplicate\n",
+            "        if self._close_at() is None or self.now() >= close:\n            return duplicate\n",
+        ),
+    ),
+    b(
+        "T1",
+        f"{TX}::test_t1_a_flatten_posted_again_while_held_goes_out_at_the_first_collar",
+        "oms/manager.py",
+        "an engine's flatten held before its sell uses up a collar",
+        ("if requester is not None and len(t.exit_cids) > sent:", "if requester is not None:"),
+    ),
+    b(
+        "T1",
+        f"{TX}::test_guard_t1_executions_own_collars_widen_poll_by_poll_also_while_nothing_is_sent",
+        "oms/manager.py",
+        "execution's own collar no longer widens while nothing is sent",
+        (
+            "        if requester is None:\n            t.flatten_attempts += 1\n",
+            "        if requester is None and False:\n            t.flatten_attempts += 1\n",
+        ),
+    ),
+    b(
+        "T1",
+        f"{TX}::test_t1_a_held_exit_leaves_a_record_and_no_refusal_row",
+        "gateway.py",
+        "a held exit leaves no record",
+        ('            self._hold(intent["intent_id"], res)\n', "            pass\n"),
+    ),
+    b(
+        "T1",
+        f"{TX}::test_t1_a_held_record_that_cannot_be_saved_never_stops_the_exit",
+        "oms/manager.py",
+        "only a trade's first failed save is passed over: the record that could not be saved stops its later saves",
+        (
+            "            if strict:\n                raise\n",
+            "            if strict or not first:\n                raise\n",
+        ),
+    ),
+    b(
+        "T1",
+        f"{TX}::test_t1_an_exit_posted_again_while_the_lease_is_away_leaves_one_refusal_row",
+        "gateway.py",
+        "every re-post that is refused again writes its row again",
+        (' or self._refusal_row.get(intent["intent_id"]) != row["reason_codes"]:\n', " or True:\n"),
+    ),
+    b(
+        "T2",
+        f"{TX}::test_guard_t2_a_send_time_ahead_of_the_clock_does_not_shorten_the_wait",
+        "oms/manager.py",
+        "a send time ahead of the clock starts the window",
+        (
+            "                    and leg.sent_at <= self.now()  # a send time ahead of the clock proves nothing: first lookup\n",
+            "",
+        ),
+    ),
+    b(
+        "T2",
+        f"{TX}::test_t2_the_fill_of_a_sell_sent_just_before_a_crash_closes_its_trade",
+        "oms/manager.py",
+        "a restart does not give an orphan sell back to its trade",
+        (
+            "                    t.exit_cids.append(leg.cid)\n                    t.exit_sent_at",
+            "                    t.exit_sent_at",
+        ),
+    ),
+    b(
+        "T2",
+        f"{TX}::test_t2_kill_3_closes_a_trade_whose_sell_was_sent_just_before_a_crash",
+        "outbox/store.py",
+        "the outbox does not tell the OMS that its legs are back",
+        ("        self.on_replayed()\n", ""),
+    ),
+    b(
+        "T2",
+        f"{TX}::test_t2_a_raised_stop_sent_just_before_a_crash_replaces_the_one_in_the_trades_file",
+        "oms/manager.py",
+        "an orphan stop is linked for its fills, but is not the trade's stop",
+        (
+            "                    if not leg.terminal and leg.state is not S.ABSENT and not self._stays(t, leg):\n",
+            "                    if False:\n",
+        ),
+    ),
+    b(
+        "T2",
+        f"{TX}::test_guard_t2_a_sell_the_broker_never_got_leaves_no_trade_without_a_stop",
+        "oms/manager.py",
+        "the window of an orphan leg runs from the new process's first lookup, not from the send",
+        ("                    leg.pending_since = leg.sent_at\n", "                    pass\n"),
+    ),
+    b(
+        "T1",
+        f"{TX}::test_t1_the_engines_clock_never_ties_an_old_exit_to_a_newer_trade",
+        "gateway.py",
+        "which came first is judged by the engine's clock",
+        (
+            "            if t is not None and not self._received_after(iid, t.trade_id):\n",
+            '            if t is not None and t.entry_sent_at > to_utc_iso(dt.datetime.fromisoformat(prior["created_at"])):\n',
+        ),
+    ),
+    b(
+        "T1",
+        f"{TX}::test_t1_an_engine_clock_that_is_behind_never_loses_its_own_trades_exit",
+        "gateway.py",
+        "which came first is judged by the engine's clock",
+        (
+            "            if t is not None and not self._received_after(iid, t.trade_id):\n",
+            '            if t is not None and t.entry_sent_at > to_utc_iso(dt.datetime.fromisoformat(prior["created_at"])):\n',
+        ),
+    ),
+    b(
+        "T1",
+        f"{TX}::test_t1_a_held_flatten_posted_again_never_holds_up_another_trades_stop_move",
+        "oms/manager.py",
+        "every post of a held flatten holds up the stop moves of other trades",
+        ("                    self._flatten_at = asked_at\n", "                    pass\n"),
+    ),
+    b(
+        "T1",
+        f"{TX}::test_t1_a_refusal_row_is_written_once_a_change_of_codes_and_not_again_after_held_answers",
+        "gateway.py",
+        "the last row written is forgotten at a restart",
+        ('                self._refusal_row[r["intent_id"]] = [str(c) for c in codes]\n', ""),
+    ),
+    b(
+        "T1",
+        f"{TX}::test_t1_a_held_exit_sends_do_not_exercise_once_a_trade_and_never_without_the_lease",
+        "gateway.py",
+        "every post of a held exit sends do-not-exercise",
+        (" and t.option and not t.dne_asked:", " and t.option:"),
+    ),
+    b(
+        "T1",
+        f"{TX}::test_t1_a_held_record_that_cannot_be_built_changes_no_answer",
+        "gateway.py",
+        "a fault in the record of a held exit reaches the engine",
+        (
+            "            except Exception:  # noqa: BLE001 — evidence only: the run",
+            "            except KeyError:  # noqa: BLE001 — evidence only: the run",
+        ),
+    ),
+    b(
+        "T1",
+        f"{TX}::test_t1_a_held_exit_sends_nothing_once_executions_own_close_is_due",
+        "gateway.py",
+        "a held exit goes in front of execution's own close",
+        ("        if self._own_close_due(t):", "        if False:"),
+    ),
+    b(
+        "T1",
+        f"{TX}::test_t1_a_held_exit_sends_nothing_from_the_close_on",
+        "gateway.py",
+        "with no close known a held exit is sent after 16:00",
+        ("self._close_at() or self.ny_now().replace(hour=16", "self._close_at() or self.ny_now().replace(hour=23"),
+    ),
+    b(
+        "T1",
+        f"{TX}::test_t1_a_flatten_held_through_many_posts_pages_each_cause_once",
+        "oms/manager.py",
+        "every post of a held flatten pages",
+        ("            if first or requester is None:", "            if True:"),
+    ),
+    b(
+        "T2",
+        f"{TX}::test_t2_restarts_that_each_lose_a_stop_never_use_up_the_trades_tries",
+        "oms/manager.py",
+        "a stop a crash kept from the broker counts as a lost one",
+        ("            and not self._never_arrived(t)\n", ""),
+    ),
+    b(
+        "T2",
+        f"{TX}::test_t2_a_lost_order_whose_lookups_get_no_answer_leaves_no_trade_without_a_stop",
+        "gateway.py",
+        "a lost order whose lookups get no answer keeps the stop away for as long as they fail",
+        (
+            "                    self.oms.settle_lost(t, account is not None, self.positions, self.open_orders)\n",
+            "                    pass\n",
+        ),
+    ),
+    b(
+        "T2",
+        f"{TX}::test_guard_t2_a_failure_while_a_lost_order_is_settled_never_stops_the_poll",
+        "gateway.py",
+        "a fault while a lost order is settled ends the poll before any stop is worked",
+        (
+            "                except Exception as e:  # noqa: BLE001 — one trade's failure (a full disk) never stops the poll\n",
+            "                except KeyError as e:\n",
+        ),
+    ),
+    b(
+        "T2",
+        f"{TX}::test_guard_t2_a_stop_the_broker_gave_an_id_was_never_one_that_did_not_arrive",
+        "oms/manager.py",
+        "a stop the broker gave an id counts as one that never arrived",
+        ("leg.state is S.ABSENT and not leg.broker_id\n", "leg.state is S.ABSENT\n"),
+    ),
+    b(
+        "T2",
+        f"{TX}::test_t2_a_lost_order_is_settled_only_by_two_views_in_a_row",
+        "oms/manager.py",
+        "one view settles a lost order",
+        ("        if self._views_agree[t.trade_id] >= 2:", "        if self._views_agree[t.trade_id] >= 1:"),
+    ),
+    b(
+        "T2",
+        f"{TX}::test_guard_t2_an_order_the_broker_has_but_does_not_list_is_never_doubled",
+        "oms/manager.py",
+        "lots a hidden order holds are taken as free",
+        ("            or p.qty_available < t.held - own  #", "            or False  #"),
+    ),
+    b(
+        "T2",
+        f"{TX}::test_guard_t2_a_lost_order_of_one_trade_is_judged_with_the_lots_of_every_trade",
+        "oms/manager.py",
+        "the position is held against one trade's lots only",
+        (
+            "        lots = sum(x.held for x in self.active() if x.symbol == t.symbol)\n",
+            "        lots = t.held\n",
+        ),
+    ),
+    b(
+        "T2",
+        f"{TX}::test_t2_a_lost_sell_of_a_part_leaves_no_lot_without_a_stop",
+        "oms/manager.py",
+        "a short stop is raised by its cancel while nobody can look",
+        ("        if self._part_stops(t, cur, target, positions, open_orders):\n            return\n", ""),
+    ),
+    b(
+        "T2",
+        f"{TX}::test_t2_lookups_that_answer_a_few_times_and_fail_again_cost_no_stop[True-4]",
+        "oms/manager.py",
+        "a short stop is raised by its cancel once a lookup was answered",
+        ("        if self._part_stops(t, cur, target, positions, open_orders):\n            return\n", ""),
+    ),
+    b(
+        "T2",
+        f"{TX}::test_t2_a_lost_sell_of_a_part_leaves_no_lot_without_a_stop",
+        "oms/manager.py",
+        "the trade's own stop keeps a lost sell from being settled",
+        ("t.held - own  #", "t.held  #"),
+    ),
+    b(
+        "T2",
+        f"{TX}::test_t2_one_of_two_stops_filling_leaves_the_other_for_the_rest[0]",
+        "oms/manager.py",
+        "another resting stop is not taken as the trade's own",
+        ("            if left and (cid :=", "            if False and (cid :="),
+    ),
+    b(
+        "T2",
+        f"{TX}::test_t2_an_exit_with_two_stops_resting_waits_for_lookups_and_then_sells_every_lot_once[exit]",
+        "oms/manager.py",
+        "an exit cancels the trade's own stop alone",
+        ("self._end_stops(t, [*others, *(", "self._end_stops(t, [*("),
+    ),
+    b(
+        "T2",
+        f"{TX}::test_t2_a_second_stop_the_broker_refuses_leaves_the_first_and_is_paged",
+        "oms/manager.py",
+        "a refused second stop is tried at every poll",
+        ("        if due and self._fresh and", "        if self._fresh and"),
+    ),
+    b(
+        "T2",
+        f"{TX}::test_t2_a_second_stop_the_broker_refuses_leaves_the_first_and_is_paged",
+        "oms/manager.py",
+        "a second stop that cannot rest is not paged",
+        ("        self._no_stop(t)\n        return True\n", "        return True\n"),
+    ),
+    b(
+        "T2",
+        f"{TX}::test_guard_t2_a_stop_that_filled_before_the_second_one_rested_is_not_guessed_at",
+        "oms/manager.py",
+        "a second stop sent and gone is waited for in silence",
+        ("        if out and not due:\n", "        if out:\n"),
+    ),
+    b(
+        "T2",
+        f"{TX}::test_guard_t2_a_sell_of_a_part_the_broker_has_but_does_not_list_is_never_doubled",
+        "oms/manager.py",
+        "lots a hidden sell holds are taken as free",
+        ("t.held - own  #", "0  #"),
+        ("min(p.qty_available, p.qty - self._resting_sells(t.symbol, open_orders))", "p.qty"),
+    ),
+    b(
+        "T2",
+        f"{TX}::test_t2_a_lost_sell_of_a_part_leaves_no_lot_without_a_stop",
+        "gateway.py",
+        "only one of a trade's two stops is reported",
+        ("ids += [o.id for o in stops if o.id != t.stop_broker_id][:7]  #", "ids += []  #"),
+    ),
+    b(
+        "T2",
+        f"{TX}::test_t2_a_lost_sell_of_a_part_leaves_no_lot_without_a_stop",
+        "gateway.py",
+        "a position under two stops counts as unprotected",
+        (
+            "            if sum(o.remaining for o in self.oms.stops_resting(t, self.open_orders)) >= t.held:\n",
+            "            if any(o.id == t.stop_broker_id and o.remaining >= t.held for o in self.open_orders):\n",
+        ),
+    ),
+    b(
+        "T2",
+        f"{TX}::test_t2_a_second_stop_lost_after_an_earlier_page_is_paged_again",
+        "oms/manager.py",
+        "a stop lost after an earlier page is not paged",
+        ("                self._no_stop_paged.discard(t.trade_id)\n", "                pass\n"),
+    ),
+    b(
+        "T2",
+        f"{TX}::test_guard_t2_no_second_stop_for_a_lot_a_hidden_order_holds",
+        "oms/manager.py",
+        "a second stop is sent for a lot a hidden order holds",
+        ("p.qty >= lots and free >= need and not out", "p.qty >= lots and not out"),
+    ),
+    b(
+        "T2",
+        f"{TX}::test_t2_a_stop_limit_beside_a_second_stop_is_still_watched",
+        "oms/manager.py",
+        "a stop-limit is not watched beside a second stop",
+        (
+            "            self._stop_limit_watch(t, cur, positions, open_orders)\n            return True\n",
+            "            return True\n",
+        ),
+    ),
+    b(
+        "T2",
+        f"{TX}::test_t2_an_exit_with_two_stops_resting_waits_for_lookups_and_then_sells_every_lot_once[flatten]",
+        "oms/manager.py",
+        "a flatten cancels the trade's own stop alone",
+        ("self._end_stops(t, [*others, *(", "self._end_stops(t, [*("),
+    ),
+    b(
+        "T2",
+        f"{TX}::test_t2_a_later_partial_exit_that_does_not_fill_leaves_every_lot_under_a_stop",
+        "oms/manager.py",
+        "a trade that sold again since is still treated as one whose last sell was lost",
+        (
+            "        last = self.s.ob.legs.get(t.exit_cids[-1]) if t.exit_cids and t.exit_cids[-1] in t.relinked else None\n",
+            "        last = next((self.s.ob.legs.get(c) for c in t.exit_cids if c in t.relinked), None)\n",
+        ),
+    ),
+    b(
+        "T2",
+        f"{TX}::test_guard_t2_a_lost_order_is_not_settled_while_any_sell_works_on_its_contract",
+        "oms/manager.py",
+        "a lost order is settled while a sell works on its contract",
+        ("[o for o in open_orders if o.id not in stops]", "[o for o in open_orders if False]"),
+    ),
+    b(
+        "T2",
+        f"{TX}::test_t2_a_lost_order_with_no_view_of_the_account_sends_nothing_and_says_there_is_no_stop",
+        "oms/manager.py",
+        "the owner is not told that a position has no stop",
+        ('            self._tpage(t, "NO_STOP_ORDER_UNKNOWN")\n', "            pass\n"),
+    ),
+    b(
+        "T2",
+        f"{TX}::test_guard_t2_a_lost_sell_is_not_settled_before_its_window_has_passed_since_the_send",
+        "outbox/resolver.py",
+        "a lost sell is settled before its window has passed",
+        ("            and self._waited(leg.sent_at, self._asked.get(leg.cid)) >= window\n", ""),
+    ),
+    b(
+        "T2",
+        f"{TX}::test_t2_a_lost_order_the_history_shows_is_booked_and_not_settled_as_lost",
+        "outbox/resolver.py",
+        "an order the history shows is settled as never arrived",
+        ("        found = self._search_history(leg)\n", "        found = False\n"),
+    ),
+    b(
+        "T1",
+        f"{TX}::test_t1_a_flatten_held_before_a_restart_never_holds_up_another_trades_stop_move_after_it",
+        "oms/manager.py",
+        "the first re-post after a restart holds up the stop moves of other trades",
+        (" or requester in t.held_exits  #", "  #"),
+    ),
+    b(
+        "T1",
+        f"{TX}::test_guard_t1_an_exit_with_only_a_remainders_stop_that_ended_reads_as_done",
+        "gateway.py",
+        "an exit whose legs have ended reads as accepted",
+        ('else ("done" if legs else', 'else ("done" if asked else'),
+    ),
+    b(
+        "T1",
+        f"{TX}::test_guard_t1_a_held_exit_does_not_wait_for_the_close_of_a_trade_given_up",
+        "gateway.py",
+        "a held exit waits for the close of a trade given up",
+        (
+            "        if (state is not None and state >= KillState.FLATTEN) or self.standing.closes(t):\n            return True\n"
+            "        close = self._close_at()\n",
+            "        if t.protect_given_up or (state is not None and state >= KillState.FLATTEN) or self.standing.closes(t):\n            return True\n"
+            "        close = self._close_at()\n",
+        ),
+    ),
+]
+
+BREAKS += [
+    b(
+        "V3-1",
+        f"{TX}::test_v3_1_a_history_that_cannot_be_read_never_settles_a_lost_order",
+        "outbox/resolver.py",
+        "a history that could not be read counts as one without the order",
+        ("            return None\n", "            return False\n"),
+    ),
+    b(
+        "V3-1",
+        f"{TX}::test_v3_1_a_history_that_cannot_be_read_never_settles_a_lost_order[error1]",
+        "outbox/resolver.py",
+        "a history read the broker refuses raises",
+        (
+            "        except (TransportError, BrokerRejected):\n            return None",
+            "        except TransportError:\n            return None",
+        ),
+    ),
+    b(
+        "V3-1",
+        f"{TX}::test_v3_1_a_history_that_cannot_be_read_never_settles_a_lost_order[error0]",
+        "oms/manager.py",
+        "a history that stays unread is not paged",
+        ("            if any(self.s.resolver.unread(x) >= 2 for x in legs):", "            if False:"),
+    ),
+    b(
+        "V3-1",
+        f"{TX}::test_v3_1_one_failed_look_in_the_history_is_asked_again_and_not_paged",
+        "oms/manager.py",
+        "one failed look in the history is paged",
+        ("self.s.resolver.unread(x) >= 2", "self.s.resolver.unread(x) >= 1"),
+    ),
+    b(
+        "V3-1",
+        f"{TX}::test_v3_1_a_history_that_cannot_be_read_never_settles_a_lost_order[error0]",
+        "outbox/resolver.py",
+        "an unread history is asked for again at every poll",
+        ("self.steady() + HISTORY_RETRY", "self.steady()"),
+    ),
+    b(
+        "V3-1",
+        f"{TX}::test_v3_1_a_lookup_the_broker_refuses_is_a_lookup_without_an_answer",
+        "outbox/resolver.py",
+        "a lookup the broker refuses raises",
+        ("        except (TransportError, BrokerRejected):  #", "        except TransportError:  #"),
+    ),
+    b(
+        "V3-2",
+        f"{TX}::test_v3_2_lookups_that_fail_for_hours_never_stop_the_poll",
+        "outbox/resolver.py",
+        "the power overflows after 1024 failures",
+        ("min(max(tries, 1), 6)", "max(tries, 1)"),
+    ),
+    b(
+        "V3-3",
+        f"{TX}::test_v3_3_absent_legs_that_are_only_watched_never_starve_a_lost_stop",
+        "outbox/resolver.py",
+        "ABSENT legs may fill the cap",
+        ("        cap = MAX_PER_MIN - LOST_FIRST if", "        cap = MAX_PER_MIN if"),
+    ),
+    b(
+        "V3-3",
+        f"{TX}::test_guard_v3_3_absent_legs_take_turns_while_a_lost_stop_is_looked_up",
+        "outbox/resolver.py",
+        "the same ABSENT legs are always looked up first",
+        ("        return 2, self._next.get(leg.cid, _EPOCH)", "        return 2, _EPOCH"),
+    ),
+    b(
+        "V3-4",
+        f"{TX}::test_v3_4_a_clock_set_back_holds_a_lost_order_no_longer_than_its_window",
+        "outbox/resolver.py",
+        "the resolver's own time goes back with the clock",
+        ("            self._back = self._last - now\n", "            pass\n"),
+    ),
+    b(
+        "V3-4",
+        f"{TX}::test_v3_4_a_clock_set_back_holds_a_lost_order_no_longer_than_its_window",
+        "outbox/resolver.py",
+        "a window is measured by the record alone",
+        ("max(by_record, self.steady() - seen)", "by_record"),
+    ),
+    b(
+        "V3-4",
+        f"{TX}::test_v3_4_an_order_recorded_ahead_of_the_clock_is_looked_for_in_the_whole_session",
+        "outbox/resolver.py",
+        "an order recorded ahead of the clock is searched from its record",
+        ("if leg.cid in self._ahead else", "if False else"),
+    ),
+    b(
+        "V3-4",
+        f"{TX}::test_v3_4_a_second_stop_waits_no_longer_for_a_clock_set_back",
+        "oms/manager.py",
+        "the second stop's next try is by the clock that went back",
+        ("self._part_tried.get(t.trade_id), self.s.resolver.steady()", "self._part_tried.get(t.trade_id), self.now()"),
+    ),
+    b(
+        "V3-5",
+        f"{TX}::test_v3_5_a_page_goes_out_once_when_the_trades_file_cannot_be_saved",
+        "oms/manager.py",
+        "a page whose number cannot be saved is lost",
+        (
+            "            with contextlib.suppress(Exception):  # the page goes out though its number could not be saved\n                self.save(t)",
+            "            self.save(t)",
+        ),
+    ),
+    b(
+        "T2",
+        f"{TX}::test_a_lost_sell_never_keeps_a_closer_from_selling_every_lot",
+        "oms/manager.py",
+        "a lost sell of a part is never settled beside the rest's stop",
+        ("            or p.qty_available < t.held - own  #", "            or p.qty_available < t.held  #"),
+    ),
+]
+
+
+# C3-P: one order that cannot be looked up; night B, case 3: an entry whose lookups get no answer
+OL, EL = "unit/test_order_lookups.py", "unit/test_entry_from_list.py"
+BREAKS += [
+    b(
+        "C3-P1",
+        f"{OL}::test_c3p1_an_order_that_cannot_be_read_holds_back_neither_the_lists_nor_another_order",
+        "broker/alpaca.py",
+        "one order's failed lookup pauses the order lists",
+        (
+            "        if path.startswith(ONE_ORDER):\n            return path",
+            "        if False:\n            return path",
+        ),
+    ),
+    b(
+        "C3-P1",
+        f"{OL}::test_c3p1_an_order_nobody_asks_about_any_more_leaves_nothing_behind",
+        "broker/alpaca.py",
+        "the pauses of finished orders are kept for good",
+        ("now - at > ORDER_PAUSE_KEPT_S", "False"),
+    ),
+    b(
+        "C3-P2",
+        f"{OL}::test_c3p2_a_stop_s_lookup_waits_two_seconds_at_most_and_an_entry_s_doubles_to_sixty[True-2]",
+        "broker/alpaca.py",
+        "a stop's own lookup waits as long as any other read",
+        ('        if pool == "priority" and ep.startswith(ONE_ORDER):', "        if False:"),
+    ),
+    b(
+        "C3-P2",
+        f"{OL}::test_c3p2_a_landed_cancel_is_read_back_in_the_first_poll_after_the_lookups_return[200]",
+        "broker/alpaca.py",
+        "a stop's landed cancel is read back up to 60 s late",
+        ('        if pool == "priority" and ep.startswith(ONE_ORDER):', "        if False:"),
+    ),
+    b(
+        "C3-P3",
+        f"{OL}::test_c3p3_only_a_list_or_the_account_unread_is_an_outage",
+        "broker/alpaca.py",
+        "one order that cannot be read is an outage",
+        (
+            "        if not ep.startswith(ONE_ORDER):\n            self._down_since.setdefault(ep, now)",
+            "        self._down_since.setdefault(ep, now)\n        if not ep.startswith(ONE_ORDER):\n            pass",
+        ),
+    ),
+    b(
+        "C3-P5",
+        f"{OL}::test_c3p5_an_intent_has_a_lookup_of_its_own_and_a_job_is_never_held_back",
+        "oms/turns.py",
+        "a lookup without an answer does not end the round",
+        ("            self.spent = bool(self._in)", "            self.spent = False"),
+    ),
+    b(
+        "C3-P5",
+        f"{OL}::test_c3p5_a_cancel_whose_lookup_has_to_wait_its_turn_does_not_hold_up_the_poll",
+        "oms/sender.py",
+        "a cancel's confirmation waits in the poll for a turn that does not come",
+        ("if self.turns.spent or e.args[:1] == (WAITS,):", "if self.turns.spent:"),
+    ),
+    b(
+        "C3-P6",
+        f"{OL}::test_c3p6_a_stop_that_can_be_read_is_not_kept_waiting_by_those_that_cannot[1-0.0]",
+        "oms/turns.py",
+        "orders are looked up in the same order in every poll",
+        ("self._due, self._next = self._next, {}", "self._due, self._next = {}, {}"),
+    ),
+    b(
+        "C3-P6",
+        f"{OL}::test_c3p6_an_order_kept_waiting_goes_before_one_that_failed_and_a_stop_before_an_entry",
+        "oms/turns.py",
+        "an entry goes before a stop",
+        ("self._failed.get(broker_id, 0), not protective", "self._failed.get(broker_id, 0), protective"),
+    ),
+    b(
+        "NB-3",
+        f"{EL}::test_case3_an_entry_no_lookup_answers_for_is_found_in_the_order_list_and_has_its_stop[None-0.0]",
+        "oms/manager.py",
+        "an entry no lookup answers for is never found",
+        (
+            "        if not t.option:\n            return False\n        if failed is None:",
+            "        return False\n        if failed is None:",
+        ),
+    ),
+    b(
+        "NB-3",
+        f"{EL}::test_case3_one_lookup_without_an_answer_reads_no_list",
+        "oms/manager.py",
+        "one failed lookup reads the list",
+        ("        if failed < 2:\n", "        if failed < 1:\n"),
+    ),
+    b(
+        "NB-3",
+        f"{EL}::test_case3_an_order_that_is_not_ours_and_a_position_are_never_taken_for_the_entry[terms]",
+        "oms/sender.py",
+        "an order with our id and other terms is taken for the entry",
+        ("if o.id and leg.request.same_terms(o):  #", "if o.id and o.client_order_id == leg.cid:  #"),
+    ),
+    b(
+        "NB-3",
+        f"{EL}::test_case3_an_order_that_is_not_ours_and_a_position_are_never_taken_for_the_entry[id]",
+        "oms/sender.py",
+        "someone else's order in the same contract is taken for the entry",
+        ("if o.id and leg.request.same_terms(o):  #", "if o.id and o.symbol == leg.request.symbol:  #"),
+    ),
+    b(
+        "NB-3",
+        f"{EL}::test_case3_a_list_that_cannot_be_read_says_nothing_and_pages_and_is_asked_again[error1]",
+        "oms/manager.py",
+        "a list the broker refuses raises",
+        (
+            "        except Exception as e:  # noqa: BLE001 — a list not read",
+            "        except TransportError as e:  # a list not read",
+        ),
+    ),
+    b(
+        "NB-3",
+        f"{EL}::test_case3_a_list_that_cannot_be_read_says_nothing_and_pages_and_is_asked_again[error0]",
+        "oms/manager.py",
+        "a list that stays unread is not paged",
+        ("        if self._list_misses >= 2 and", "        if False and"),
+    ),
+    b(
+        "NB-3",
+        f"{EL}::test_case3_the_list_is_read_four_times_in_any_minute_at_most",
+        "oms/manager.py",
+        "the list is read at every poll",
+        ("ENTRY_LIST_S = (5.0, 10.0, 20.0, 30.0)", "ENTRY_LIST_S = (0.0, 0.0, 0.0, 0.0)"),
+    ),
+    b(
+        "NB-3",
+        f"{EL}::test_case3_one_read_of_the_list_answers_for_every_entry_in_the_poll",
+        "oms/manager.py",
+        "each entry reads the list for itself",
+        ("            return self._list[1]\n", "            pass\n"),
+    ),
+    b(
+        "NB-3",
+        f"{EL}::test_case3_the_list_is_read_though_the_polls_leave_no_routine_call",
+        "broker/alpaca.py",
+        "the list is read only with a routine call to spare",
+        ('"priority" if priority else "routine")', '"routine")'),
+    ),
+    b(
+        "NB-3",
+        f"{EL}::test_case3_a_list_read_that_was_never_sent_is_tried_again_at_the_next_poll",
+        "oms/manager.py",
+        "a list read that was never sent counts as one",
+        ("        if sent:  #", "        if True:  #"),
+    ),
+    b(
+        "NB-3",
+        f"{EL}::test_case3_an_entry_whose_send_was_never_answered_is_found_in_the_list_too",
+        "oms/manager.py",
+        "an entry whose send was not answered is not looked for in the list",
+        (
+            "        if leg.unresolved and not self._entry_from_list(t, leg, self.s.resolver.unanswered(leg)):",
+            "        if leg.unresolved:",
+        ),
+    ),
+    b(
+        "V3-7",
+        "unit/test_lost_order_edges.py::test_guard_v3_7_the_window_ends_at_its_last_second_and_a_stop_s_is_the_short_one",
+        "outbox/resolver.py",
+        "a stop is overdue after 120 s, not 20",
+        (
+            '        window = PROTECT_WINDOW if leg.kind == "protect" else WINDOW\n        failed =',
+            "        window = WINDOW\n        failed =",
+        ),
+    ),
+    b(
+        "V3-7",
+        "unit/test_lost_order_edges.py::test_guard_v3_7_a_flatten_lost_in_a_crash_is_settled_as_an_exit_is",
+        "oms/manager.py",
+        "a flatten lost in a crash is not given back to its trade at the start",
+        (
+            'if leg.kind in ("protect", "exit", "flatten"):\n                    t.relinked',
+            'if leg.kind in ("protect", "exit"):\n                    t.relinked',
+        ),
+    ),
+    b(
+        "V3-7",
+        "unit/test_t1_t2_exit_and_restart.py::test_v3_1_a_history_that_cannot_be_read_never_settles_a_lost_order",
+        "outbox/resolver.py",
+        "a history that could not be read is taken as one without the order",
+        (
+            "        if found is None:\n            self._unread",
+            "        if False:\n            self._unread",
+        ),
+    ),
+    b(
+        "V3-7",
+        "unit/test_lost_order_edges.py::test_guard_v3_7_every_lost_order_of_the_trade_is_settled_by_the_same_views",
+        "oms/manager.py",
+        "only the first lost order of a trade is settled",
+        (
+            "for leg in legs:\n                self.s.resolver.never_arrived(leg)",
+            "for leg in legs[:1]:\n                self.s.resolver.never_arrived(leg)",
+        ),
+    ),
+    b(
+        "V3-7",
+        "unit/test_lost_order_edges.py::test_guard_v3_7_lots_held_by_an_order_nobody_shows_keep_a_lost_sell_unsettled",
+        "oms/manager.py",
+        "one free lot is enough, however many are held",
+        (
+            "or p.qty_available < t.held - own ",
+            "or p.qty_available <= 0 ",
+        ),
+    ),
+    b(
+        "V3-7",
+        "unit/test_lost_order_edges.py::test_guard_v3_7_an_order_is_overdue_after_three_tries_and_not_after_two",
+        "outbox/resolver.py",
+        "two tries are enough",
+        (
+            "tried = failed > 0 and leg.lookups + failed >= MIN_LOOKUPS",
+            "tried = failed > 0 and leg.lookups + failed >= MIN_LOOKUPS - 1",
+        ),
+    ),
+    b(
+        "V3-7",
+        "unit/test_lost_order_edges.py::test_guard_v3_7_a_lookup_that_was_answered_counts_as_a_try_beside_one_that_was_not",
+        "outbox/resolver.py",
+        "only failed lookups count as tries",
+        (
+            "leg.lookups + failed >= MIN_LOOKUPS",
+            "failed >= MIN_LOOKUPS",
+        ),
+    ),
+    b(
+        "V3-7",
+        "unit/test_lost_order_edges.py::test_guard_v3_7_the_window_ends_at_its_last_second_and_a_stop_s_is_the_short_one",
+        "outbox/resolver.py",
+        "overdue only after the window's last second",
+        (
+            "self._waited(leg.sent_at, self._asked.get(leg.cid)) >= window",
+            "self._waited(leg.sent_at, self._asked.get(leg.cid)) > window",
+        ),
+    ),
+    b(
+        "V3-7",
+        "unit/test_lost_order_edges.py::test_guard_v3_7_more_lots_at_the_broker_than_the_trades_hold_do_not_keep_it_unsettled",
+        "oms/manager.py",
+        "a position larger than the trades' lots is no view",
+        (
+            "or p.qty < lots\n            or p.qty_available",
+            "or p.qty != lots\n            or p.qty_available",
+        ),
+    ),
+    b(
+        "V3-7",
+        "unit/test_lost_order_edges.py::test_guard_v3_7_another_trade_s_stop_is_no_sell_that_may_be_the_lost_one",
+        "oms/manager.py",
+        "another trade's stop counts as a sell at work",
+        (
+            "stops = {o.id for x in known for o in self.stops_resting(x, open_orders)}",
+            "stops = {o.id for o in self.stops_resting(t, open_orders)}",
+        ),
+    ),
+    b(
+        "V3-6",
+        "unit/test_sell_unread.py::test_v3_6_a_sell_whose_cancel_no_lookup_confirms_gives_its_lots_their_stop_back",
+        "oms/manager.py",
+        "a sell is not looked for in the order list",
+        (
+            "elif not self._sell_from_list(t, leg):",
+            "elif True:",
+        ),
+    ),
+    b(
+        "V3-6",
+        "unit/test_sell_unread.py::test_v3_6_the_other_lot_s_stop_is_never_cancelled_while_no_lookup_could_confirm_it",
+        "oms/manager.py",
+        "the other lot's stop is resized once the list told the end of a sell of a part",
+        ("            self._told.add(leg.cid)\n", ""),
+    ),
+    b(
+        "V3-6",
+        "unit/test_sell_unread.py::test_v3_6_a_sell_the_list_shows_without_an_end_is_paged_while_its_lots_have_no_stop",
+        "oms/manager.py",
+        "a sell the list shows is taken for known though it does not say that it ended",
+        (" or self._no_end.get(leg.cid, 0) >= 2", ""),
+    ),
+    b(
+        "V3-6",
+        "unit/test_entry_from_list.py::test_case3_a_stop_goes_out_in_the_same_minute_as_four_reads_of_the_list",
+        "broker/budget.py",
+        "reads of the order list may take the last two calls, a stop's own",
+        ('"priority": SEND_RESERVE}', '"priority": 0}'),
+    ),
+    b(
+        "V3-6",
+        "unit/test_sell_unread.py::test_v3_6_with_the_list_unread_too_the_lots_are_paged_and_the_stop_is_back_when_it_reads",
+        "oms/manager.py",
+        "lots left without a stop while neither read tells the sell's end are not paged",
+        (
+            "(rows is not None and not shown) or self._list_misses >= 2 or",
+            "",
+        ),
+    ),
+    b(
+        "V3-6",
+        "unit/test_sell_unread.py::test_v3_6_a_sell_that_timed_out_without_a_crash_is_settled_like_one_lost_in_a_crash",
+        "oms/manager.py",
+        "only an order lost in a crash is settled",
+        (
+            "                t.relinked.append(c)\n        legs = [",
+            "                pass\n        legs = [",
+        ),
+    ),
+]
+
+
+# T3x: each position of the engine-state answer carries the broker's mark and the time of the read it came from
+T3X = "unit/test_engine_state_carries_mark.py"
+BREAKS += [
+    b(
+        "T3x",
+        f"{T3X}::test_t3x_each_position_of_the_engine_state_carries_the_brokers_mark_and_the_time_of_its_read",
+        "gateway.py",
+        "the mark is stamped with the time of the answer",
+        (
+            '        return {"broker_mark": float(px), "broker_mark_at": to_utc_iso(at)}',
+            '        return {"broker_mark": float(px), "broker_mark_at": to_utc_iso(self.now())}',
+        ),
+    ),
+    b(
+        "T3x",
+        f"{T3X}::test_t3x_after_a_read_that_failed_the_mark_is_still_the_last_read_one_with_that_reads_time",
+        "gateway.py",
+        "the mark is stamped with the time of the answer (after a failed read)",
+        (
+            '        return {"broker_mark": float(px), "broker_mark_at": to_utc_iso(at)}',
+            '        return {"broker_mark": float(px), "broker_mark_at": to_utc_iso(self.now())}',
+        ),
+    ),
+    b(
+        "T3x",
+        f"{T3X}::test_t3x_a_mark_is_never_negative_and_its_time_is_null_only_with_a_null_price",
+        "gateway.py",
+        "a negative price is handed on",
+        (
+            "        if px is None or at is None or not px.is_finite() or px < 0:",
+            "        if px is None or at is None:",
+        ),
+    ),
+    b(
+        "T3x",
+        f"{T3X}::test_t3x_a_position_the_broker_gave_no_mark_for_carries_both_keys_as_null",
+        "gateway.py",
+        "a missing price is given with a time",
+        (
+            "        if px is None or at is None or not px.is_finite() or px < 0:\n"
+            '            return {"broker_mark": None, "broker_mark_at": None}',
+            "        if px is None:\n"
+            '            return {"broker_mark": None, "broker_mark_at": to_utc_iso(self.now())}',
+        ),
+    ),
+    b(
+        "T3x",
+        f"{T3X}::test_t3x_a_position_the_latest_broker_read_did_not_show_carries_both_keys_as_null",
+        "gateway.py",
+        "a position the read did not show is given a price",
+        (
+            "        px = p.current_price if p is not None else None",
+            "        px = p.current_price if p is not None else Decimal(1)",
+        ),
+    ),
+    b(
+        "T3x",
+        f"{T3X}::test_t3x_the_published_snapshot_keeps_its_own_mark_the_quotes",
+        "gateway.py",
+        "the snapshot's mark is the broker's",
+        (
+            '                            **self._mark(p["intent_id"]),',
+            '                            "mark_price": p["broker_mark"],\n'
+            '                            "mark_at": p["broker_mark_at"],',
+        ),
+    ),
+]
+
+# T3x, where the mark comes from: the broker's own price as its positions read gave it; never the quote's middle
+# (`_mark`), never a clamp, never a zero standing in for no price
+T3S = "unit/test_engine_state_broker_mark_source.py"
+BREAKS += [
+    b(
+        "T3x",
+        f"{T3S}::test_t3x_the_quotes_mark_never_appears_in_the_engine_state_answer",
+        "gateway.py",
+        "the engine state is given the quote's mark under the broker's names",
+        (
+            "                        **self._broker_mark(t.symbol),",
+            '                        "broker_mark": self._mark(t.trade_id)["mark_price"],\n'
+            '                        "broker_mark_at": self._mark(t.trade_id)["mark_at"],',
+        ),
+    ),
+    b(
+        "T3x",
+        f"{T3S}::test_t3x_the_brokers_mark_is_given_when_the_gateway_holds_no_quote_mark_at_all",
+        "gateway.py",
+        "the engine state is given the quote's mark under the broker's names (no quote used)",
+        (
+            "                        **self._broker_mark(t.symbol),",
+            '                        "broker_mark": self._mark(t.trade_id)["mark_price"],\n'
+            '                        "broker_mark_at": self._mark(t.trade_id)["mark_at"],',
+        ),
+    ),
+    b(
+        "T3x",
+        f"{T3S}::test_t3x_a_price_the_broker_did_not_give_is_null_with_a_null_time_never_a_stand_in[absent]",
+        "gateway.py",
+        "a missing price is given as zero",
+        (
+            "        px = p.current_price if p is not None else None",
+            "        px = (p.current_price or Decimal(0)) if p is not None else None",
+        ),
+    ),
+    b(
+        "T3x",
+        f"{T3S}::test_t3x_a_price_the_broker_did_not_give_is_null_with_a_null_time_never_a_stand_in[negative]",
+        "gateway.py",
+        "a negative price is clamped to zero, as the quote's mark is",
+        (
+            "        if px is None or at is None or not px.is_finite() or px < 0:",
+            "        px = None if px is None or not px.is_finite() else max(px, Decimal(0))\n"
+            "        if px is None or at is None:",
+        ),
+    ),
+    b(
+        "T3x",
+        f"{T3S}::test_t3x_a_price_the_broker_did_not_give_is_null_with_a_null_time_never_a_stand_in[not_a_number]",
+        "gateway.py",
+        "a price that is not a number is not turned away as a decimal (the read then raises)",
+        (
+            "        if px is None or at is None or not px.is_finite() or px < 0:",
+            "        if px is None or at is None or px < 0:",
+        ),
+    ),
+    b(
+        "T3x",
+        f"{T3S}::test_t3x_a_price_too_large_for_a_number_of_the_answer_is_no_mark_never_infinity[1E+400]",
+        "gateway.py",
+        "a price too large for a float is handed on as Infinity",
+        ("        if not math.isfinite(float(px)):  # G-3", "        if False:  # G-3"),
+    ),
+    b(
+        "T3x",
+        f"{T3S}::test_t3x_the_largest_price_a_number_can_carry_is_still_given",
+        "gateway.py",
+        "a large price a float can carry is taken for no price",
+        ("        if not math.isfinite(float(px)):  # G-3", "        if float(px) > 1e300:  # G-3"),
+    ),
+    b(
+        "T3x",
+        f"{T3S}::test_t3x_a_real_zero_from_the_broker_is_passed_on_as_zero",
+        "gateway.py",
+        "a real zero is taken for no price",
+        (
+            "        if px is None or at is None or not px.is_finite() or px < 0:",
+            "        if not px or at is None or not px.is_finite() or px < 0:",
+        ),
+    ),
+    b(
+        "T3x",
+        f"{T3S}::test_t3x_a_real_price_is_given_as_the_broker_gave_it_with_the_time_of_that_read[2.35]",
+        "gateway.py",
+        "the mark is stamped with the time of the answer",
+        (
+            '        return {"broker_mark": float(px), "broker_mark_at": to_utc_iso(at)}',
+            '        return {"broker_mark": float(px), "broker_mark_at": to_utc_iso(self.now())}',
+        ),
+    ),
+    b(
+        "T3x",
+        f"{T3S}::test_t3x_the_time_is_when_the_positions_read_came_back_not_the_end_of_a_view_with_a_slow_clock_read",
+        "gateway.py",
+        "the mark is dated at the end of the view, after the clock read",
+        ("        self._positions_at = positions_at  # with", "        self._positions_at = self.now()  # with"),
+    ),
+    b(
+        "T3x",
+        f"{T3X}::test_t3x_after_a_read_that_failed_the_mark_is_still_the_last_read_one_with_that_reads_time",
+        "gateway.py",
+        "the time of a read that failed is kept for the mark",
+        (
+            "            return None\n        positions_at = self.now()",
+            "            self._positions_at = self.now()\n            return None\n        positions_at = self.now()",
+        ),
+    ),
+    b(
+        "T3x",
+        f"{T3S}::test_t3x_a_positions_row_with_no_usable_current_price_is_read_as_no_price[row0]",
+        "broker/alpaca.py",
+        "a positions row without a current price is read as zero",
+        (
+            '        current_price=_dec(p.get("current_price")),',
+            '        current_price=_dec(p.get("current_price")) or Decimal(0),',
+        ),
+    ),
+    b(
+        "T3x",
+        f"{T3S}::test_t3x_a_current_price_that_is_not_a_number_is_read_as_no_price[NaN]",
+        "broker/alpaca.py",
+        "a price that is not finite is read as a price",
+        ("    return d if d.is_finite() else None", "    return d"),
+    ),
+    b(
+        "DB-0",
+        f"{DL}::test_db0_a_call_on_an_open_connection_to_a_frozen_server_comes_back_inside_the_limit",
+        "lease/bounded.py",
+        "the caller waits for the answer without a limit",
+        ("            call.done.wait(max(until - time.monotonic(), 0))", "            call.done.wait()"),
+    ),
+    b(
+        "DB-0",
+        f"{DL}::test_db0_with_the_store_frozen_kill_3_sells",
+        "runtime.py",
+        "the gateway's lease store has no limit",
+        ("    return BoundedStore(store, limit_s=limit_s)", "    return store  # type: ignore[return-value]"),
+    ),
+    b(
+        "DB-0",
+        f"{DL}::test_db0_the_gateway_is_built_on_a_store_with_the_limit",
+        "runtime.py",
+        "build uses the bare Postgres store",
+        (
+            "    lease = Lease(lease_store(PostgresLeaseStore(connect)),",
+            "    lease = Lease(PostgresLeaseStore(connect),",
+        ),
+    ),
+    b(
+        "DB-0",
+        f"{DL}::test_db0_a_poll_asks_a_store_that_fails_at_once_only_once",
+        "gateway.py",
+        "each call of a poll asks a store that has failed again",
+        (
+            "        with self.lock, self.lease.turn():  # DB-0: one limit for all this poll's waiting on the lease store",
+            "        with self.lock:",
+        ),
+    ),
+    b(
+        "DB-0",
+        f"{DL}::test_db0_after_one_failure_in_a_turn_the_store_is_not_asked_again_until_the_next_turn",
+        "lease/bounded.py",
+        "a store that failed is asked again in the same turn",
+        ("                self._failed = True\n", ""),
+    ),
+    b(
+        "DB-0",
+        f"{DL}::test_db0_the_limit_is_for_the_whole_turn_not_for_each_call",
+        "lease/bounded.py",
+        "every call of a turn has the whole limit",
+        ("                self._left_s -= time.monotonic() - started", "                pass"),
+    ),
+    b(
+        "DB-0",
+        f"{DL}::test_db0_a_turn_inside_a_turn_does_not_start_the_limit_again",
+        "lease/bounded.py",
+        "a turn inside a turn starts over",
+        ("        if self._depth == 0:\n", "        if True:\n"),
+    ),
+    b(
+        "DB-0",
+        f"{DL}::test_db0_a_call_given_up_closes_its_connection_and_the_next_one_makes_a_new_one",
+        "lease/bounded.py",
+        "a call given up is left to run on its connection",
+        ("            self._cut()  # under", "            pass  # under"),
+    ),
+    b(
+        "DB-0",
+        f"{DL}::test_db0_an_answer_that_comes_after_the_call_was_given_up_is_not_used_and_its_connection_is_closed",
+        "lease/bounded.py",
+        "the connection of a call given up is kept",
+        ("                    discard()", "                    pass"),
+    ),
+    b(
+        "DB-0",
+        f"{DL}::test_db0_an_hour_of_polls_against_a_frozen_server_leaves_one_thread_and_no_connection[connect]",
+        "lease/bounded.py",
+        "a new thread for a call while the old one is stuck",
+        ('            raise StoreUnreachable("the last call has not ended yet")', "            self._thread = None"),
+    ),
+    b(
+        "DB-0",
+        f"{DL}::test_db0_a_connect_that_timed_out_leaves_no_socket_for_the_garbage_collector",
+        "lease/lease.py",
+        "a failed connect keeps its socket until a garbage collection",
+        ("            traceback.clear_frames(e.__traceback__)\n            raise", "            raise e"),
+    ),
+    b(
+        "DB-1",
+        f"{DL}::test_db1_a_lock_our_own_old_session_still_holds_is_a_store_that_cannot_be_reached_not_a_refusal",
+        "lease/lease.py",
+        "a lock our own old session holds ends the lease",
+        ("                raise LeaseLockHeld(int(cur[1]))", "                return None"),
+    ),
+    b(
+        "DB-1",
+        f"{DL}::test_db1_any_other_row_is_a_refusal_at_once[our name, higher token]",
+        "lease/lease.py",
+        "a row in our name under another token is taken for ours",
+        ("            if self.token is None or e.token != self.token:", "            if self.token is None:"),
+    ),
+    b(
+        "DB-1",
+        f"{DL}::test_db1_any_other_row_is_a_refusal_at_once[another holder]",
+        "lease/lease.py",
+        "a lock another gateway holds is taken for our own old session's",
+        (
+            "            if cur is not None and str(cur[0]) == holder and cur[2] is True:",
+            "            if cur is not None and cur[2] is True:",
+        ),
+    ),
+    b(
+        "DB-1",
+        f"{DL}::test_db1_any_other_row_is_a_refusal_at_once[ours but expired]",
+        "lease/lease.py",
+        "an expired row is taken for a lease still running",
+        (
+            "            if cur is not None and str(cur[0]) == holder and cur[2] is True:",
+            "            if cur is not None and str(cur[0]) == holder:",
+        ),
+    ),
+    b(
+        "DB-1",
+        f"{DL}::test_db1_every_connection_asks_the_server_to_end_it_soon_after_its_link_dies",
+        "lease/lease.py",
+        "a session whose link died keeps the lock for the server's default two hours",
+        ("                c.execute(DEAD_LINK_SQL)\n", ""),
+    ),
+    # ---- DB-2 to DB-6: a lost lease store (risk/database_lost.py) ----------------------------------------------
+    b(
+        "DB-2",
+        f"{LD}::test_db2_a_trade_is_closed_from_45_s_after_the_last_good_renewal_began",
+        "risk/database_lost.py",
+        "an outage closes no trade",
+        (
+            "                    gw.oms.flatten_isolated(t, DATABASE_LOST, gw.positions, gw.open_orders)\n",
+            "                    pass\n",
+        ),
+    ),
+    b(
+        "DB-2",
+        f"{LD}::test_db2_the_database_back_a_second_either_side_of_the_start[44.0]",
+        "risk/database_lost.py",
+        "a trade is closed a second before 45 s",
+        ("lost_s >= START_S and", "lost_s >= START_S - 2 and"),
+    ),
+    b(
+        "DB-2",
+        f"{LD}::test_db2_two_failed_renewals_are_not_enough_however_long_ago_the_last_good_one",
+        "risk/database_lost.py",
+        "two failed renewals are enough",
+        ("lost_s >= START_S and self._failed >= FAILED_RENEWALS", "lost_s >= START_S"),
+    ),
+    b(
+        "DB-2",
+        f"{LD}::test_db2_a_renewal_that_another_holder_took_starts_no_close",
+        "lease/lease.py",
+        "a refusal counts as a store that cannot be reached",
+        (
+            "        self._good_at, self._lost = began if h is not None else None, False\n        self._answered_at = began\n",
+            "        if h is not None:\n            self._good_at, self._answered_at = began, began\n        self._lost = h is None\n",
+        ),
+    ),
+    b(
+        "DB-2",
+        f"{LD}::test_db2_a_database_up_and_down_every_few_seconds_closes_nothing_and_latches_nothing",
+        "lease/lease.py",
+        "a good renewal does not end the outage",
+        (
+            "        self._good_at, self._lost = began if h is not None else None, False\n        self._answered_at = began\n",
+            "        self._good_at = self._good_at or began\n",
+        ),
+    ),
+    b(
+        "DB-2",
+        f"{LD}::test_db2_a_good_renewal_after_the_start_with_the_stop_not_touched_yet_closes_nothing",
+        "risk/database_lost.py",
+        "an outage that is over still closes the trade",
+        ("            self._failed, self._started = 0, False\n", "            self._failed = 0\n"),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_kill_3_and_the_engines_exit_in_the_same_seconds_obey_the_cut_off",
+        "risk/database_lost.py",
+        "the last guard and the cut-off are gone: an exit goes at any time of the outage",
+        ("        return age + wait_s + ahead", "        return False and age + wait_s + ahead"),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_an_unsold_trade_is_back_under_its_stop_with_20_s_to_spare",
+        "oms/manager.py",
+        "a working sell is not taken back at the cut-off",
+        ("            late = self.s.outage.late()\n", "            late = False\n"),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_a_broker_that_turns_slow_during_the_close_ends_with_the_stop_or_with_a_page",
+        "risk/database_lost.py",
+        "the cut-off is 70 s however slow the broker is",
+        ("        return min(CUT_OFF_S, room)", "        return CUT_OFF_S"),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_two_trades_leave_room_to_put_back_both",
+        "risk/database_lost.py",
+        "the time to put back is counted for one trade only",
+        ("        held = max(1, sum(1 for t in self.gw.oms.active() if t.held > 0))\n", "        held = 0\n"),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_a_stop_whose_cancel_lands_late_is_put_back_and_nothing_is_sold[1.6]",
+        "oms/manager.py",
+        "a sell goes out although the stop's cancel took it past the cut-off",
+        (
+            "        if self.s.outage.late() or (qty < t.held and (self.s.outage.closing() or self.s.outage.late(*PART_BACK))):",
+            "        if False:",
+        ),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_a_sell_whose_cancel_is_never_confirmed_has_no_stop_beside_it_and_is_paged",
+        "risk/database_lost.py",
+        "a trade left without a stop is not paged",
+        ("                self._say(t, NO_STOP)\n        for t", "                pass\n        for t"),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_a_partial_exit_is_not_started_once_the_whole_trade_is_being_closed",
+        "oms/manager.py",
+        "a part is sold while the whole trade is being closed",
+        (
+            "self._too_late(t, part=qty < t.held) or (qty < t.held and self.s.outage.closing())",
+            "self._too_late(t, part=qty < t.held)",
+        ),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_a_healthy_database_changes_nothing_for_a_slow_broker",
+        "risk/database_lost.py",
+        "a slow broker alone holds the exits back",
+        (
+            "        if age is None or (not at_once",
+            "        age = age or 0.0\n        if age < 0 or (False and not at_once",
+        ),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_an_exit_held_by_the_cut_off_is_carried_out_once_when_the_database_is_back[False-False-exit]",
+        "risk/database_lost.py",
+        "an exit held by the cut-off is forgotten",
+        ("steps = (self._poll, self._say_sold, self._remember, self._carry_out)", "steps = (self._poll,)"),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_an_exit_held_by_the_cut_off_is_carried_out_once_when_the_database_is_back[True-True-flatten]",
+        "gateway.py",
+        "the answer to an exit held by the cut-off does not say why",
+        (", **self.database_lost.held(t, iid)}", "}"),
+    ),
+    b(
+        "DB-4",
+        f"{LD}::test_db4_without_a_fresh_quote_the_stop_is_left_alone",
+        "oms/manager.py",
+        "the stop is cancelled with no price for the sell in hand",
+        ("        if reason == DATABASE_LOST and not self.s.outage.fresh(q, t.option):", "        if False:"),
+    ),
+    b(
+        "DB-4",
+        f"{LD}::test_db4_an_old_unknown_halt_never_sells_on_the_brokers_mark_without_a_quote",
+        "risk/database_lost.py",
+        "any quote prices the sell",
+        (
+            "        if q is None or q.halt_state",
+            "        if q is None:\n            return True\n        if q.halt_state",
+        ),
+    ),
+    b(
+        "DB-5",
+        f"{LD}::test_db5_an_outage_of_45_s_latches_until_the_owner_clears_it_and_no_entry_is_taken",
+        "risk/database_lost.py",
+        "the outage is not latched",
+        (
+            "                gw.latches.trip(KIND, gw.ny_date().isoformat(), DATABASE_LOST, gw.now())\n",
+            "                pass\n",
+        ),
+    ),
+    b(
+        "DB-5",
+        f"{LD}::test_db5_with_no_trade_open_an_armed_gateway_latches_too_and_a_shorter_outage_does_not",
+        "risk/database_lost.py",
+        "with no trade open nothing is latched",
+        (
+            "started = self._started or gw.arming is not None or bool(trades) or gw._restore_waits()",
+            "started = self._started or bool(trades)",
+        ),
+    ),
+    b(
+        "DB-5",
+        f"{LD}::test_db5_neither_armed_nor_holding_nothing_is_latched",
+        "risk/database_lost.py",
+        "a gateway that is off is latched by an outage",
+        (
+            "started = self._started or gw.arming is not None or bool(trades) or gw._restore_waits()",
+            "started = True",
+        ),
+    ),
+    b(
+        "DB-5",
+        f"{LD}::test_db5_a_latch_removed_during_the_outage_is_back_at_the_next_poll",
+        "risk/database_lost.py",
+        "the latch is written once an outage",
+        (
+            "        if self._started or self.owed:\n            self._trip()",
+            '        if self.owed or not self._said:\n            self._said.add(("", ""))\n            self._trip()',
+        ),
+    ),
+    b(
+        "DB-5",
+        f"{LD}::test_db5_a_full_disk_at_the_same_time_leaves_a_stop_and_no_arming",
+        "gateway.py",
+        "an arming is taken while the latch is owed to a full disk",
+        ("        if self.database_lost.owed:", "        if False:"),
+    ),
+    b(
+        "DB-6",
+        f"{LD}::test_db6_the_close_carries_its_own_reason_and_no_other_page_speaks_for_it",
+        "risk/database_lost.py",
+        "the close goes under another reason",
+        ("flatten_isolated(t, DATABASE_LOST,", 'flatten_isolated(t, "SESSION_FLATTEN",'),
+    ),
+    b(
+        "DB-6",
+        f"{LD}::test_db6_an_unsold_trade_is_paged_once_and_never_as_a_failed_flatten",
+        "risk/database_lost.py",
+        "the stop that was kept is not paged",
+        ("            self._say(t, STOP_KEPT)\n", "            pass\n"),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_an_engine_that_raises_its_stop_too_late_to_undo_it_leaves_the_old_one_resting[72.0]",
+        "oms/sender.py",
+        "a stop is cancelled for a raise after the cut-off",
+        ("        if owner is not None and self.outage.late(CANCEL_CALLS):", "        if False:"),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_an_engine_that_raises_its_stop_too_late_to_undo_it_leaves_the_old_one_resting[55.0]",
+        "oms/sender.py",
+        "a stop is cancelled when its cut-off comes before the new one can rest",
+        ("self.outage.late(CANCEL_CALLS)", "self.outage.late()"),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_the_last_guard_no_sell_is_sent_past_the_cut_off_by_any_path[exit]",
+        "oms/sender.py",
+        "the sender itself sends a sell past the cut-off",
+        ('            if kind in ("exit", "flatten") and self.outage.late():', "            if False:"),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_an_exit_held_by_the_cut_off_outlives_the_lease_s_window_and_is_carried_out_once[True-True-flatten]",
+        "risk/database_lost.py",
+        "an exit held by the cut-off is forgotten when a later post was refused",
+        ("steps = (self._poll, self._say_sold, self._remember, self._carry_out)", "steps = (self._poll,)"),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_a_sell_that_fills_while_it_is_taken_back_closes_the_trade_and_no_stop_is_sent",
+        "oms/manager.py",
+        "a sell taken back is not asked what it had filled",
+        (
+            "        if leg.broker_id:\n            self._book_leg(t, leg.broker_id)\n        self._judge_sells(t)\n        if t.held <= 0:\n",
+            "        self._judge_sells(t)\n        if t.held <= 0:\n",
+        ),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_a_part_fill_leaves_the_rest_under_a_stop_of_its_size[69]",
+        "oms/manager.py",
+        "a sell taken back is not asked for the part it had filled",
+        (
+            "        if leg.broker_id:\n            self._book_leg(t, leg.broker_id)\n        self._judge_sells(t)\n        if t.held <= 0:\n",
+            "        self._judge_sells(t)\n        if t.held <= 0:\n",
+        ),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_the_database_back_a_second_either_side_of_the_cut_off[69.0]",
+        "oms/manager.py",
+        "a close that did not happen keeps its reason",
+        ("        if t.exit_reason == DATABASE_LOST:\n", "        if False:\n"),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_a_rate_limited_broker_in_the_same_minute_never_leaves_the_trade_bare_in_silence[sell]",
+        "risk/database_lost.py",
+        "a trade left without a stop is not paged",
+        ("                self._say(t, NO_STOP)\n        for t", "                pass\n        for t"),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_a_broker_that_cannot_be_reached_after_the_sell_went_out_is_paged",
+        "risk/database_lost.py",
+        "a trade left bare with the broker away is not paged",
+        ("                self._say(t, NO_STOP)\n        for t", "                pass\n        for t"),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_a_second_gateway_gets_the_lease_only_after_our_last_send_and_we_send_nothing_after[60.0]",
+        "lease/lease.py",
+        "with the store lost this gateway sends past its own window",
+        (
+            '            if self.token is not None and self._mono() < self._held_until:\n                return\n            raise LeaseError("LEASE_STORE_UNREACHABLE")',
+            '            return\n            raise LeaseError("LEASE_STORE_UNREACHABLE")',
+        ),
+    ),
+    b(
+        "DB-5",
+        f"{LD}::test_db5_a_restart_in_the_middle_keeps_the_latch_and_sends_nothing",
+        "risk/database_lost.py",
+        "the latch is not on disk",
+        (
+            "                gw.latches.trip(KIND, gw.ny_date().isoformat(), DATABASE_LOST, gw.now())\n",
+            "                pass\n",
+        ),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_a_stop_the_broker_refuses_after_the_cut_off_is_tried_every_poll_and_never_given_up[0-6.0]",
+        "oms/manager.py",
+        "a stop refused after the cut-off ends in a give-up that may not sell",
+        ("        keep = self.s.outage.keeps_trying(t.trade_id)\n", "        keep = False\n"),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_a_stop_the_broker_refuses_after_the_cut_off_is_tried_every_poll_and_never_given_up[0-6.0]",
+        "oms/manager.py",
+        "a refused stop is sent twice in one poll",
+        ("        if keep and t.trade_id in self.s.outage.refused:\n", "        if False:\n"),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_a_stop_given_up_during_the_outage_is_tried_again_from_the_cut_off_on",
+        "oms/manager.py",
+        "a trade given up during the outage stays without a stop",
+        (
+            "        if keep:\n            t.protect_given_up = False",
+            "        if False:\n            t.protect_given_up = False",
+        ),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_a_partial_exit_with_no_time_for_its_resize_leaves_the_full_stop_untouched",
+        "oms/manager.py",
+        "a part goes out with no time left to make its stop whole again",
+        (
+            "        calls, wait_s, at_once = PART_BACK if part else (0, 0.0, False)\n",
+            "        calls, wait_s, at_once = 0, 0.0, False\n",
+        ),
+    ),
+    b(
+        "DB-5",
+        f"{LD}::test_db5_a_process_started_in_the_outage_counts_it_from_its_own_start[20.0-True]",
+        "lease/lease.py",
+        "a process that never had the lease counts no outage",
+        (
+            "        return self._mono() - self._answered_at if self._lost else None\n",
+            "        return self.unrenewed_s()\n",
+        ),
+    ),
+    b(
+        "DB-5",
+        f"{LD}::test_db5_a_process_started_in_the_outage_counts_it_from_its_own_start[20.0-False]",
+        "risk/database_lost.py",
+        "an arming that waits to be restored is not counted as armed",
+        (" or gw._restore_waits()", ""),
+    ),
+    b(
+        "DB-5",
+        f"{LD}::test_db5_a_process_refused_by_another_holder_counts_from_its_last_answer",
+        "lease/lease.py",
+        "an outage after a refusal is counted from the process's start",
+        ("        self._answered_at = began\n", ""),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_an_entry_that_still_works_is_cancelled_before_the_window_ends_however_slow_the_broker[5.0]",
+        "risk/database_lost.py",
+        "an entry that still works is left to fill after the window",
+        ("        if (self.gw.lease.unrenewed_s() or 0.0) >= START_S:", "        if False:"),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_an_entry_that_still_works_is_cancelled_before_the_window_ends_however_slow_the_broker[7.0]",
+        "risk/database_lost.py",
+        "the cut-off holds back the cancel of an entry",
+        ("            if age is None or age + self._call_s() >= gw.lease.window_s:\n", "            if self.late():\n"),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_an_entry_that_fills_while_it_is_cancelled_past_the_cut_off_gets_its_stop_at_once[2]",
+        "risk/database_lost.py",
+        "a fill found while an entry is cancelled waits for the poll's old view",
+        ("                now = self.timed(partial(gw.b.position, t.symbol))\n", "                now = None\n"),
+    ),
+    b(
+        "DB-0",
+        f"{DL}::test_db0_a_connect_and_its_setup_that_take_longer_than_the_limit_still_end_in_a_renewal",
+        "lease/bounded.py",
+        "a call is ended with its caller's turn",
+        ("        if now - last.started >= self._link_s and not last.given_up:", "        if not last.given_up:"),
+    ),
+    b(
+        "DB-0",
+        f"{DL}::test_db0_the_window_of_a_renewal_picked_up_later_runs_from_the_start_of_its_call",
+        "lease/bounded.py",
+        "the answer of a call that went on is dropped",
+        ("                        self._kept = call\n", "                        pass\n"),
+    ),
+    b(
+        "DB-0",
+        f"{DL}::test_db0_the_window_of_a_renewal_picked_up_later_runs_from_the_start_of_its_call",
+        "lease/bounded.py",
+        "the window is counted from when the answer was picked up",
+        ("                self.late_s = max(asked - call.started, 0.0)", "                self.late_s = 0.0"),
+    ),
+    b(
+        "DB-0",
+        f"{DL}::test_db0_a_renewal_picked_up_after_its_own_window_grants_nothing",
+        "lease/lease.py",
+        "an answer older than its own window is a renewal",
+        ("            if h is not None and started >= began + self.window_s:", "            if False:"),
+    ),
+    b(
+        "DB-0",
+        f"{DL}::test_db0_a_renewal_that_began_before_another_writer_was_seen_is_not_used",
+        "lease/lease.py",
+        "an old grant gives back a lease that was seen taken",
+        ("        if began < self._fenced_at:", "        if False:"),
+    ),
+    b(
+        "DB-0",
+        f"{DL}::test_db0_a_row_read_that_comes_late_is_never_the_answer_to_a_later_check",
+        "lease/bounded.py",
+        "a late row read answers the next check",
+        (
+            "                if renewal is not None:\n                    call, self._kept",
+            "                if True:\n                    call, self._kept",
+        ),
+        ("                        and call.renewal is not None\n", ""),
+    ),
+    b(
+        "DB-0",
+        f"{DL}::test_db0_a_refusal_that_comes_late_is_a_refusal_and_not_an_outage",
+        "lease/bounded.py",
+        "a refusal that comes late is dropped",
+        (
+            "                        and (call.error is None or",
+            "                        and call.answer is not None\n                        and (call.error is None or",
+        ),
+    ),
+    b(
+        "DB-0",
+        f"{DL}::test_db0_a_late_error_is_not_the_answer_of_the_next_call",
+        "lease/bounded.py",
+        "a late error fails the next renewal",
+        ("                        and (call.error is None or isinstance(call.error, LeaseLockHeld))\n", ""),
+    ),
+    b(
+        "DB-0",
+        f"{DL}::test_db0_a_renewal_on_a_good_connection_is_one_statement",
+        "lease/lease.py",
+        "the lock is asked for at every renewal",
+        ("            self._locked = True\n", ""),
+    ),
+    b(
+        "DB-0",
+        f"{DL}::test_db0_with_a_slow_healthy_store_the_lease_is_held_nothing_latches_and_nothing_is_sent",
+        "lease/lease.py",
+        "a renewal is two round trips",
+        ("            self._locked = True\n", ""),
+    ),
+    b(
+        "DB-0",
+        f"{DL}::test_db0_the_shipped_limit_of_a_call_is_ten_seconds",
+        "lease/bounded.py",
+        "a dead link is waited on for a minute",
+        ("LINK_S: Final = 10.0", "LINK_S: Final = 60.0"),
+    ),
+    b(
+        "DB-0",
+        f"{DL}::test_db0_a_thread_that_could_not_be_started_is_a_failed_call_and_is_tried_again",
+        "lease/bounded.py",
+        "a thread that never started is taken for one that runs",
+        (
+            "                        thread.start()  #",
+            "                        self._thread = thread\n                        thread.start()  #",
+        ),
+    ),
+    b(
+        "DB-1",
+        f"{DL}::test_db1_a_gateway_that_got_the_lock_and_not_the_row_lets_the_lock_go_at_once[False]",
+        "lease/lease.py",
+        "the lock is kept without the row",
+        ("            self._unlock()\n", ""),
+    ),
+    b(
+        "DB-1",
+        f"{DL}::test_db1_a_gateway_that_got_the_lock_and_not_the_row_lets_the_lock_go_at_once[True]",
+        "lease/lease.py",
+        "a session that did not confirm the unlock is kept",
+        ("            self.discard()\n", "            pass\n"),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_one_missed_renewal_beside_one_slow_broker_call_holds_no_exit",
+        "risk/database_lost.py",
+        "the cut-off counts from the first missed renewal",
+        (
+            "        if age is None or (not at_once and self._failed < FAILED_RENEWALS and age < START_S):",
+            "        if age is None:",
+        ),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_one_missed_renewal_beside_one_slow_broker_call_takes_no_sell_back",
+        "risk/database_lost.py",
+        "a sell is taken back at the first missed renewal",
+        (
+            "        if age is None or (not at_once and self._failed < FAILED_RENEWALS and age < START_S):",
+            "        if age is None:",
+        ),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_polls_that_a_slow_broker_makes_long_do_not_put_the_cut_off_off[5.0-kill]",
+        "risk/database_lost.py",
+        "the cut-off waits for the third missed renewal however late",
+        (
+            "        if age is None or (not at_once and self._failed < FAILED_RENEWALS and age < START_S):",
+            "        if age is None or self._failed < FAILED_RENEWALS:",
+        ),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_a_partial_exit_with_no_time_for_its_resize_leaves_the_full_stop_untouched",
+        "oms/manager.py",
+        "a part's way back counts only from the third missed renewal",
+        ("PART_BACK = (16, 18.0, True)", "PART_BACK = (16, 18.0, False)"),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_an_exit_that_joined_the_rules_sell_and_was_taken_back_with_it_is_held_like_any_other[55.0-False-exit]",
+        "risk/database_lost.py",
+        "an exit that joined the rule's sell is forgotten with it",
+        ('                was["codes"].append(HELD_DATABASE_LOST)\n', "                pass\n"),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_an_exit_whose_run_ends_with_the_rules_sell_taken_back_says_so",
+        "risk/database_lost.py",
+        "the answer hides that the sell it followed was taken back",
+        ("            if intent_id not in t.exit_intents or not self._unsold(t):", "            if True:"),
+    ),
+    b(
+        "DB-5",
+        f"{LD}::test_db5_a_trade_the_rule_sold_is_paged_as_sold_and_only_that_one",
+        "risk/database_lost.py",
+        "a sale by the rule is not told",
+        ("                self._say(t, SOLD)\n", "                pass\n"),
+    ),
+    b(
+        "DB-5",
+        f"{LD}::test_db5_a_trade_put_back_and_sold_by_another_later_is_not_paged_as_sold_by_the_rule",
+        "risk/database_lost.py",
+        "every close after an outage is told as the rule's sale",
+        (
+            "            elif t.exit_reason == DATABASE_LOST:\n                self._say",
+            "            else:\n                self._say",
+        ),
+    ),
+    b(
+        "DB-5",
+        f"{LD}::test_db5_with_no_trade_open_the_page_says_so",
+        "risk/database_lost.py",
+        "the page does not say that nothing was open",
+        ("                    self._tell(NO_TRADE)\n", "                    pass\n"),
+    ),
+    b(
+        "DB-5",
+        f"{LD}::test_db5_a_latch_that_could_not_be_written_is_paged_as_such[False]",
+        "risk/database_lost.py",
+        "the page hides that the latch is not on disk",
+        ("                self._tell(NOT_LATCHED)\n", "                pass\n"),
+    ),
+    b(
+        "DB-5",
+        f"{LD}::test_db5_a_second_outage_on_the_same_day_is_paged_again",
+        "risk/database_lost.py",
+        "the second outage's pages have the first one's key",
+        ("        return code if self._nth < 2 else", "        return code if True else"),
+    ),
+    b(
+        "DB-0",
+        f"{DL}::test_db0_a_lock_held_by_an_old_session_is_an_answer_and_the_row_is_still_read_in_that_turn",
+        "lease/bounded.py",
+        "an answer about an old session ends the turn's asking",
+        (
+            "            except LeaseLockHeld:\n                raise  # the store answered: the row may still be read in this turn\n",
+            "",
+        ),
+    ),
+    b(
+        "DB-0",
+        f"{DL}::test_db0_an_error_of_any_kind_ends_the_asking_for_that_turn",
+        "lease/bounded.py",
+        "only a lost connection ends the turn's asking",
+        (
+            "            except BaseException:\n                self._failed = True",
+            "            except ConnectionError:\n                self._failed = True",
+        ),
+    ),
+    b(
+        "DB-0",
+        f"{DL}::test_db0_a_call_waits_only_for_what_the_turn_has_left",
+        "lease/bounded.py",
+        "each call of a turn waits the whole limit",
+        (
+            "                call.done.wait(max(until - time.monotonic(), 0))",
+            "                call.done.wait(self._limit_s)",
+        ),
+    ),
+    b(
+        "DB-0",
+        f"{DL}::test_db0_a_connect_that_ends_after_it_was_given_up_is_closed_and_asked_nothing",
+        "lease/lease.py",
+        "a connect given up is set up and used",
+        ('        if cut:\n            raise ConnectionError("given up while connecting")\n', ""),
+    ),
+    b(
+        "DB-2",
+        f"{DL}::test_db2_a_row_that_cannot_be_read_between_two_renewals_begins_the_outage_and_another_writer_ends_it",
+        "lease/lease.py",
+        "a check before an entry that failed begins no outage",
+        (
+            '            self._lost = True\n            raise LeaseError("LEASE_STORE_UNREACHABLE") from e',
+            '            raise LeaseError("LEASE_STORE_UNREACHABLE") from e',
+        ),
+    ),
+    b(
+        "DB-2",
+        f"{DL}::test_db2_a_row_that_cannot_be_read_between_two_renewals_begins_the_outage_and_another_writer_ends_it",
+        "lease/lease.py",
+        "a check before an exit that failed begins no outage",
+        (
+            "            self._lost = True\n            if self.token is not None and",
+            "            if self.token is not None and",
+        ),
+    ),
+    b(
+        "DB-2",
+        f"{DL}::test_db2_a_row_that_cannot_be_read_between_two_renewals_begins_the_outage_and_another_writer_ends_it",
+        "lease/lease.py",
+        "another writer seen in the row leaves the outage running",
+        ("        self.token, self._good_at, self._lost = None, None, False", "        self.token = None"),
+    ),
+    b(
+        "DB-2",
+        f"{LD}::test_db2_the_shipped_start_is_45_s_and_three_missed_renewals",
+        "risk/database_lost.py",
+        "the close starts two seconds late",
+        ("START_S: Final = 45.0", "START_S: Final = 47.0"),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_the_slowest_call_counts_for_two_minutes_and_with_none_the_longest_one_can_take",
+        "risk/database_lost.py",
+        "a slow call is forgotten after half a minute",
+        ("RECENT_S: Final = 120.0", "RECENT_S: Final = 30.0"),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_the_slowest_call_counts_for_two_minutes_and_with_none_the_longest_one_can_take",
+        "risk/database_lost.py",
+        "with no call measured the broker is taken for instant",
+        ("default=CALL_READ_S", "default=0.0"),
+    ),
+    b(
+        "DB-2",
+        f"{LD}::test_db2_missed_renewals_before_a_good_one_are_not_counted_after_it",
+        "risk/database_lost.py",
+        "missed renewals are counted across a good one",
+        ("            self._failed, self._started = 0, False", "            self._started = False"),
+    ),
+    b(
+        "DB-5",
+        f"{LD}::test_db5_a_second_outage_on_the_same_day_is_paged_again",
+        "risk/database_lost.py",
+        "a trade is told of only in the first outage",
+        ("            self._said.clear()\n            return", "            return"),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_a_stop_for_fewer_lots_than_held_is_not_told_as_kept",
+        "risk/database_lost.py",
+        "any resting stop counts as the trade's",
+        ("if rests >= t.held:", "if rests > 0:"),
+    ),
+    b(
+        "DB-5",
+        f"{LD}::test_db5_a_fault_in_the_rule_itself_is_paged_and_the_poll_goes_on",
+        "risk/database_lost.py",
+        "a fault in the rule is only logged",
+        ('                self.gw._page_once("DATABASE_LOST_CHECK_FAILED")\n', "                pass\n"),
+    ),
+    b(
+        "DB-5",
+        f"{LD}::test_db5_a_latch_that_could_not_be_written_is_paged_as_such[True]",
+        "risk/database_lost.py",
+        "a latch that could not be written is not a page",
+        ('            gw._page_once("LATCH_UNREADABLE")\n', "            pass\n"),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_a_stop_that_cannot_be_read_until_the_window_ends_is_paged",
+        "risk/database_lost.py",
+        "a stop never read back is not told at the window's end",
+        (" or age >= self.gw.lease.window_s:", ":"),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_a_page_goes_out_without_its_trades_number_when_that_cannot_be_saved",
+        "risk/database_lost.py",
+        "a page that cannot be numbered is not sent",
+        ("            self.gw.page(self._numbered(code))\n        with", "            pass\n        with"),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_an_exit_starts_only_with_time_for_the_five_calls_up_to_its_sell",
+        "oms/sender.py",
+        "an exit starts with time for four calls",
+        ("SELL_CALLS = 5", "SELL_CALLS = 4"),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_the_time_a_broker_takes_for_an_order_is_measured_too",
+        "oms/sender.py",
+        "the time of an order's own call is not measured",
+        ("o = self.outage.timed(lambda: self.b.place(req))", "o = self.b.place(req)"),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_an_entry_that_still_works_is_cancelled_before_the_window_ends_however_slow_the_broker[10.0]",
+        "risk/database_lost.py",
+        "the cancel of an entry waits for the third missed renewal",
+        ("        if (self.gw.lease.unrenewed_s() or 0.0) >= START_S:", "        if self.closing():"),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_a_partial_exit_is_held_from_the_moment_the_whole_trade_is_being_closed[44.0-3-True]",
+        "risk/database_lost.py",
+        "a part is held two seconds before the close starts",
+        ("age >= START_S and self._failed", "age >= START_S - 2 and self._failed"),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_a_partial_exit_is_held_from_the_moment_the_whole_trade_is_being_closed[46.0-2-True]",
+        "risk/database_lost.py",
+        "a part is held after two missed renewals",
+        ("age >= START_S and self._failed >= FAILED_RENEWALS", "age >= START_S"),
+    ),
+]
+
+# BVA, the age of the broker view: the engine-state answer says when the positions were last really read
+BVA = "unit/test_engine_state_positions_read_at.py"
+BREAKS += [
+    b(
+        "BVA",
+        f"{BVA}::test_bva_the_answer_carries_the_time_of_the_last_positions_read_not_its_own[options_clone]",
+        "gateway.py",
+        "the positions are stamped with the time of the answer",
+        (
+            '                "positions_read_at": to_utc_iso(self._positions_at) if self._positions_at is not None else None,',
+            '                "positions_read_at": to_utc_iso(self.now()),',
+        ),
+    ),
+    b(
+        "BVA",
+        f"{BVA}::test_bva_the_answer_carries_the_time_of_the_last_positions_read_not_its_own[gap_hunter]",
+        "gateway.py",
+        "an engine that holds nothing is not told when the positions were read",
+        (
+            '                "positions_read_at": to_utc_iso(self._positions_at) if self._positions_at is not None else None,',
+            '                "positions_read_at": to_utc_iso(self._positions_at) if self._positions_at is not None and positions else None,',
+        ),
+    ),
+    b(
+        "BVA",
+        f"{BVA}::test_bva_while_the_broker_cannot_be_read_the_time_stays_that_of_the_last_good_read[account]",
+        "gateway.py",
+        "a read that failed is taken for a read",
+        (
+            ("            return None\n        positions_at = self.now()"),
+            ("            self._positions_at = self.now()\n            return None\n        positions_at = self.now()"),
+        ),
+    ),
+    b(
+        "BVA",
+        f"{BVA}::test_bva_while_the_broker_cannot_be_read_the_time_stays_that_of_the_last_good_read[positions]",
+        "gateway.py",
+        "the time is taken before the positions read, also when that read then fails",
+        (
+            '            positions = {p.symbol: p for p in self._timed("positions", self.b.positions)}',
+            (
+                "            self._positions_at = self.now()\n"
+                '            positions = {p.symbol: p for p in self._timed("positions", self.b.positions)}'
+            ),
+        ),
+    ),
+    b(
+        "BVA",
+        f"{BVA}::test_bva_it_is_null_until_the_first_good_read",
+        "gateway.py",
+        "with no good read yet the time of the answer stands in",
+        (
+            '                "positions_read_at": to_utc_iso(self._positions_at) if self._positions_at is not None else None,',
+            '                "positions_read_at": to_utc_iso(self._positions_at or self.now()),',
+        ),
+    ),
+    b(
+        "BVA",
+        f"{BVA}::test_bva_after_a_restart_with_no_broker_the_position_is_listed_and_the_time_is_null",
+        "gateway.py",
+        "after a restart a position from the disk is given as just read",
+        (
+            '                "positions_read_at": to_utc_iso(self._positions_at) if self._positions_at is not None else None,',
+            '                "positions_read_at": to_utc_iso(self._positions_at or self.now()),',
+        ),
+    ),
+    b(
+        "BVA",
+        f"{BVA}::test_bva_a_slow_clock_read_does_not_make_the_positions_look_younger",
+        "gateway.py",
+        "the end of the whole view is given for the positions read",
+        (
+            '                "positions_read_at": to_utc_iso(self._positions_at) if self._positions_at is not None else None,',
+            '                "positions_read_at": to_utc_iso(self.last_view) if self.last_view is not None else None,',
+        ),
+    ),
+    b(
+        "BVA",
+        f"{BVA}::test_bva_a_kept_answer_carries_the_time_of_the_read_it_was_built_on",
+        "gateway.py",
+        "a kept answer's positions are given as just read",
+        (
+            '        answer = {**copy.deepcopy(kept[1]), "as_of": to_utc_iso(now)}',
+            '        answer = {**copy.deepcopy(kept[1]), "as_of": to_utc_iso(now), "positions_read_at": to_utc_iso(now)}',
+        ),
+    ),
+    b(
+        "BVA",
+        f"{BVA}::test_bva_the_snapshot_does_not_carry_it_and_still_passes_its_schema",
+        "gateway.py",
+        "the field is published in the snapshot, whose contract refuses it",
+        (
+            '                    "used_usd": st["used_usd"],',
+            (
+                '                    "used_usd": st["used_usd"],\n'
+                '                    "positions_read_at": st["positions_read_at"],'
+            ),
+        ),
+    ),
+    b(
+        "BVA",
+        f"{BVA}::test_bva_it_is_the_only_key_added_to_the_answer",
+        "gateway.py",
+        "a key of the answer is dropped",
+        (
+            ('                "ledger_ok": self.j.healthy,\n                "reconcile": self.reconcile_state(),'),
+            '                "reconcile": self.reconcile_state(),',
+        ),
+    ),
+]
+
+# ---- QP: the owner's quiet hours (quiet.py) ------------------------------------------------------------------------
+QP = "unit/test_quiet_pages.py"
+QPC = "unit/test_quiet_pages_core.py"
+QPL = "unit/test_quiet_pages_codes.py"
+QPF = "unit/test_quiet_pages_flatten.py"
+BREAKS += [
+    b(
+        "QP",
+        f"{QP}::test_qp_the_hours_begin_at_their_start_and_are_over_at_their_end_across_midnight",
+        "quiet.py",
+        "the first minute of the hours still rings",
+        ("        return t >= self.start or t < self.end", "        return t > self.start or t < self.end"),
+    ),
+    b(
+        "QP",
+        f"{QP}::test_qp_the_hours_begin_at_their_start_and_are_over_at_their_end_across_midnight",
+        "quiet.py",
+        "the minute the hours end is still silent",
+        ("        return t >= self.start or t < self.end", "        return t >= self.start or t <= self.end"),
+    ),
+    b(
+        "QP",
+        f"{QP}::test_qp_hours_inside_one_day_have_the_same_edges",
+        "quiet.py",
+        "hours inside one day are read as the rest of the day",
+        ("        if self.start < self.end:", "        if False:"),
+    ),
+    b(
+        "QP",
+        f"{QP}::test_qp_the_hours_follow_the_wall_clock_through_both_daylight_saving_changes",
+        "quiet.py",
+        "the winter offset is used all year",
+        (
+            "        t = now.astimezone(self.zone).time()",
+            "        t = (now + (self.zone.utcoffset(dt.datetime(2026, 12, 1)) or dt.timedelta())).time()",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QP}::test_qp_a_time_with_no_zone_is_never_taken_for_a_quiet_one",
+        "quiet.py",
+        "a time without a zone is taken for the host's",
+        ("        if now.tzinfo is None:", "        if False:"),
+    ),
+    b(
+        "QP",
+        f"{QP}::test_qp_a_setting_that_is_missing_malformed_or_names_no_time_zone_gives_no_quiet_hours",
+        "quiet.py",
+        "a setting that cannot be read falls back to hours of the code's own",
+        (
+            "        if m is None:\n            return None\n        try:",
+            '        if m is None:\n            return cls(dt.time(22), dt.time(7), ZoneInfo("UTC"))\n        try:',
+        ),
+    ),
+    b(
+        "QP",
+        f"{QP}::test_qp_a_setting_that_is_missing_malformed_or_names_no_time_zone_gives_no_quiet_hours",
+        "quiet.py",
+        "a time zone that does not exist is taken for UTC",
+        (
+            "        except Exception:  # noqa: BLE001 — no such zone, or a name that is a folder or a path: no quiet hours\n            return None",
+            '        except Exception:  # noqa: BLE001\n            return cls(start, end, ZoneInfo("UTC"))',
+        ),
+    ),
+    b(
+        "QP",
+        f"{QP}::test_qp_a_setting_that_is_missing_malformed_or_names_no_time_zone_gives_no_quiet_hours",
+        "quiet.py",
+        "a start equal to the end is a silent whole day",
+        ("if dt.timedelta(0) < span <= LONGEST", "if span <= LONGEST"),
+    ),
+    b(
+        "QP",
+        f"{QP}::test_qp_the_setting_is_read_from_its_variable_and_has_no_default",
+        "config.py",
+        "the hours have a default",
+        ('environ.get("QD_QUIET_HOURS")', 'environ.get("QD_QUIET_HOURS", "22:00-07:00 Europe/Berlin")'),
+    ),
+    b(
+        "QP",
+        f"{QP}::test_qp_the_ringing_codes_are_the_owner_s_list_and_the_two_of_a_job_that_cannot_tell",
+        "quiet.py",
+        "a code is gone from the list",
+        ('        "H1_PROTECTION_TIMEOUT",\n', ""),
+    ),
+    b(
+        "QP",
+        f"{QPL}::test_qp_every_ringing_code_is_one_this_tree_raises",
+        "oms/manager.py",
+        "a listed code is renamed where it is raised",
+        ('self._tpage(t, "UNPROTECTED_NO_ROOM")', 'self._tpage(t, "STOP_HAS_NO_ROOM")'),
+    ),
+    b(
+        "QP",
+        f"{QP}::test_qp_a_listed_code_is_marked_silent_only_when_nothing_is_held",
+        "quiet.py",
+        "a page about one trade is not found on the list",
+        ('    return re.sub(r"(_\\d+)?(_T\\d+)?$", "", code, count=1) in RINGS', "    return code in RINGS"),
+    ),
+    b(
+        "QP",
+        f"{QP}::test_qp_a_listed_code_is_marked_silent_only_when_nothing_is_held",
+        "quiet.py",
+        "a listed code rings with nothing held too",
+        ("            return self.may_hold is None or self.may_hold() is not False", "            return True"),
+    ),
+    b(
+        "QP",
+        f"{QP}::test_qp_a_trade_state_that_cannot_be_read_rings",
+        "quiet.py",
+        "a gateway not attached yet holds nothing",
+        (
+            "self.may_hold is None or self.may_hold() is not False",
+            "self.may_hold is not None and self.may_hold() is not False",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QP}::test_qp_a_trade_state_that_cannot_be_read_rings",
+        "quiet.py",
+        "an answer that is no answer means nothing is held",
+        ("self.may_hold() is not False", "self.may_hold() is True"),
+    ),
+    b(
+        "QP",
+        f"{QP}::test_qp_a_trade_state_that_cannot_be_read_rings",
+        "quiet.py",
+        "trades that cannot be read are no trades",
+        (
+            "        except Exception:  # noqa: BLE001 — not known whether a trade is open\n            return True",
+            "        except Exception:  # noqa: BLE001\n            return False",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QP}::test_qp_a_code_off_the_list_keeps_its_key_and_the_trades_are_not_even_asked",
+        "quiet.py",
+        "every silent page is marked, and the host's evening command passes over them all",
+        ("        if not self.on or not listed(code):\n", "        if not self.on:\n"),
+    ),
+    b(
+        "QP",
+        f"{QP}::test_qp_until_the_channels_carry_the_rule_no_key_is_marked",
+        "quiet.py",
+        "a key is marked though no channel knows the mark",
+        ("        if not self.on or not listed(code):\n", "        if not listed(code):\n"),
+    ),
+    b(
+        "QP",
+        f"{QP}::test_qp_a_gateway_that_has_not_read_the_broker_yet_may_hold",
+        "gateway.py",
+        "a broker never read holds nothing",
+        (
+            "        return not self._snapshot_usable() or bool(self.oms.active())",
+            "        return bool(self.oms.active())",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QP}::test_qp_an_old_view_of_the_broker_says_nothing_about_now",
+        "gateway.py",
+        "a view of any age says that nothing is held",
+        (
+            "        return not self._snapshot_usable() or bool(self.oms.active())",
+            "        return self._view_at is None or bool(self.oms.active())",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QP}::test_qp_a_trade_that_holds_and_an_entry_that_may_have_filled_both_count",
+        "gateway.py",
+        "an entry that may have filled is not counted",
+        ("or bool(self.oms.active()) or self._holding()", "or self._holding()"),
+    ),
+    b(
+        "QP",
+        f"{QP}::test_qp_a_position_of_nobody_s_counts",
+        "gateway.py",
+        "only our own trades are counted",
+        ("or bool(self.oms.active()) or self._holding()", "or bool(self.oms.active())"),
+    ),
+    b(
+        "QP",
+        f"{QP}::test_qp_the_question_waits_for_no_lock_and_asks_no_broker",
+        "gateway.py",
+        "a page waits for the poll's lock",
+        (
+            "        return not self._snapshot_usable() or bool(self.oms.active()) or self._holding()",
+            "        with self.lock:\n            return not self._snapshot_usable() or bool(self.oms.active()) or self._holding()",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QP}::test_qp_a_page_sent_silently_that_becomes_danger_the_same_night_is_sent_again_to_ring_once",
+        "gateway.py",
+        "the once-a-day key swallows the page that must ring",
+        (
+            "        if code not in self._paged or (self.rings_now is not None and self.rings_now(code)):",
+            "        if code not in self._paged:",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QP}::test_qp_a_page_sent_silently_that_becomes_danger_the_same_night_is_sent_again_to_ring_once",
+        "quiet.py",
+        "the page that rings is sent again at every poll",
+        ("            self._marked.pop(code, None)\n", ""),
+    ),
+    b(
+        "QP",
+        f"{QP}::test_qp_a_page_that_rang_by_day_is_not_repeated_by_day_and_rings_at_night",
+        "quiet.py",
+        "outside the hours a page is sent twice",
+        ("            return silent or self._in_hours()", "            return True"),
+    ),
+    b(
+        "QP",
+        f"{QP}::test_qp_a_page_sent_silently_at_night_that_becomes_danger_in_the_morning_rings",
+        "quiet.py",
+        "a danger found after the hours is not told",
+        ("            return silent or self._in_hours()", "            return self._in_hours()"),
+    ),
+    b(
+        "QP",
+        f"{QPC}::test_qp_core_any_other_page_makes_no_sound_whatever_is_held",
+        "quiet.py",
+        "a silent page is an emergency on Pushover",
+        ("            return pushover.classify(r)", "            return core(msg)"),
+    ),
+    b(
+        "QP",
+        f"{QPC}::test_qp_core_any_other_page_makes_no_sound_whatever_is_held",
+        "quiet.py",
+        "a silent page rings on Telegram",
+        ('"priority": 1, "title"', '"priority": 3, "title"'),
+    ),
+    b(
+        "QP",
+        f"{QPC}::test_qp_core_a_listed_page_rings_on_both_channels_with_a_trade_held",
+        "quiet.py",
+        "a danger makes no sound",
+        ("                if m[3] is None and listed(m[1].upper()):", "                if False:"),
+    ),
+    b(
+        "QP",
+        f"{QPC}::test_qp_core_the_words_of_a_silent_page_still_say_urgent_on_both",
+        "quiet.py",
+        "a silent page on Telegram no longer says that it is urgent",
+        ('"title": f"{word}, sent without sound: {msg[\'title\']}"', '"title": msg["title"]'),
+    ),
+    b(
+        "QP",
+        f"{QPC}::test_qp_core_the_spooled_copy_of_a_silent_page_is_the_page_core_made",
+        "quiet.py",
+        "core's own message is changed, and spooled at priority 1",
+        ("            return core(copy)", "            msg.update(copy)\n            return core(msg)"),
+    ),
+    b(
+        "QP",
+        f"{QPC}::test_qp_core_outside_the_hours_and_with_no_usable_setting_each_request_is_core_s_own_byte_for_byte",
+        "quiet.py",
+        "a page makes no sound at any hour",
+        (
+            "                    return False\n            return self._in_hours()",
+            "                    return False\n            return True",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPC}::test_qp_core_a_silent_page_that_becomes_danger_rings_in_the_same_half_hour_and_one_resolve_ends_both",
+        "quiet.py",
+        "a resolve does not end the marked page",
+        ('MARK: Final = "@quiet"', 'MARK: Final = ":quiet"'),
+    ),
+    b(
+        "QP",
+        f"{QPC}::test_qp_core_a_silent_page_that_gets_no_answer_is_tried_later_and_never_sent_a_second_time_with_sound",
+        "quiet.py",
+        "a silent page with no answer is sent again at once, ringing",
+        ('                return "retry"', "                return core(msg)"),
+    ),
+    b(
+        "QP",
+        f"{QPC}::test_qp_core_a_silent_page_both_channels_refuse_is_lost_once_and_stops_entries",
+        "quiet.py",
+        "a silent page Pushover refuses counts as sent",
+        ("            return pushover.classify(r)", '            return "sent"'),
+    ),
+    b(
+        "QP",
+        f"{QPC}::test_qp_core_a_channel_that_refuses_our_key_is_held_after_a_silent_page_too",
+        "quiet.py",
+        "a wrong key is an ordinary refusal",
+        (
+            "            return pushover.classify(r)",
+            '            return pushover.classify(r).replace("blocked", "refused")',
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPC}::test_qp_core_the_notice_that_a_channel_did_not_take_a_page_makes_no_sound",
+        "quiet.py",
+        "core's own notice rings",
+        ("            if not latch.startswith(_NOTICE):", "            if True:"),
+    ),
+    b(
+        "QP",
+        f"{QPC}::test_qp_core_a_key_that_is_not_one_of_ours_rings",
+        "quiet.py",
+        "a key nobody knows makes no sound",
+        (
+            "                if m is None:\n                    return False",
+            "                if m is None:\n                    return self._in_hours()",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPC}::test_qp_core_a_clock_that_fails_rings_and_the_page_goes_out_once",
+        "quiet.py",
+        "a clock that fails takes the sound away",
+        (
+            "        except Exception:  # noqa: BLE001 — not known: it rings\n            return False",
+            "        except Exception:  # noqa: BLE001\n            return True",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPC}::test_qp_core_a_core_the_rule_does_not_fit_starts_as_usual_and_rings",
+        "quiet.py",
+        "another quiet form of core's is used as it comes",
+        ('            if dict(pushover.QUIET) != {"priority": -1}:', "            if False:"),
+    ),
+    b(
+        "QP",
+        f"{QPC}::test_qp_core_a_core_the_rule_does_not_fit_starts_as_usual_and_rings",
+        "quiet.py",
+        "one channel keeps the rule when the other could not take it",
+        ('                vars(ch).pop("post", None)', "                pass"),
+    ),
+    b(
+        "QP",
+        f"{QPC}::test_qp_core_the_service_and_the_jobs_are_built_with_the_rule_and_the_gateway_s_own_answer",
+        "runtime.py",
+        "the pager is built without the rule",
+        (
+            "Pager(quiet.install(pager_alerts(p.data, settings.proxy_url, job=job)))",
+            "Pager(pager_alerts(p.data, settings.proxy_url, job=job))",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPC}::test_qp_core_the_service_and_the_jobs_are_built_with_the_rule_and_the_gateway_s_own_answer",
+        "runtime.py",
+        "the gateway is never asked what it holds",
+        ("    quiet.may_hold = gw.may_hold", "    quiet.may_hold = None"),
+    ),
+    b(
+        "QP",
+        f"{QPC}::test_qp_core_the_service_and_the_jobs_are_built_with_the_rule_and_the_gateway_s_own_answer",
+        "runtime.py",
+        "the gateway is not given the question that lets a page ring again",
+        ("        rings_now=pages.rings_now,\n", ""),
+    ),
+    b(
+        "QP",
+        f"{QPC}::test_qp_core_the_silent_request_to_pushover_is_core_s_own_but_for_its_priority",
+        "quiet.py",
+        "a silent page to Pushover loses its word",
+        ('int(msg["priority"]), pushover.QUIET)', "1, pushover.QUIET)"),
+    ),
+    b(
+        "QP",
+        f"{QP}::test_qp_a_do_not_exercise_sweep_that_never_read_the_positions_rings",
+        "gateway.py",
+        "a flat view from before the reads failed says that nothing is held",
+        (
+            "        return not self._snapshot_usable() or bool(self.oms.active())",
+            "        return bool(self.oms.active())",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QP}::test_qp_a_listed_page_rings_whatever_numbers_follow_its_code",
+        "quiet.py",
+        "the pages of a second outage make no sound",
+        ('r"(_\\d+)?(_T\\d+)?$"', 'r"(_T\\d+)?$"'),
+    ),
+    b(
+        "QP",
+        f"{QP}::test_qp_a_poll_that_finds_a_trade_with_no_stop_rings",
+        "quiet.py",
+        "a trade with no stop is off the list",
+        ('        "LATCH_UNPROTECTED",\n', ""),
+    ),
+    b(
+        "QP",
+        f"{QP}::test_qp_a_close_that_is_put_off_makes_no_sound",
+        "quiet.py",
+        "a close that waits for a quote rings",
+        ('        "SHORT_DELIVERY",\n', '        "SHORT_DELIVERY",\n        "FLATTEN_DEFERRED",\n'),
+    ),
+    b(
+        "QP",
+        f"{QPL}::test_qp_every_page_code_is_on_the_ringing_list_or_is_written_down_as_silent",
+        "gateway.py",
+        "a page nobody decided about comes in",
+        (
+            'self._page_once("LATCH_STOP_SLIPPAGE")',
+            'self._page_once("LATCH_STOP_SLIPPAGE")\n                    self._page_once("STOPS_SLIP")',
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPL}::test_qp_every_page_code_is_on_the_ringing_list_or_is_written_down_as_silent",
+        "oms/manager.py",
+        "a page whose code cannot be told from the text comes in",
+        (
+            '        self._tpage(t, "PROTECT_FAILED_CLOSING")\n',
+            '        self._tpage(t, "PROTECT_FAILED_CLOSING")\n        self._tpage(t, str(t.notes[-1][1]))\n',
+        ),
+    ),
+    b(
+        "QP",
+        f"{QP}::test_qp_a_setting_that_is_missing_malformed_or_names_no_time_zone_gives_no_quiet_hours",
+        "quiet.py",
+        "a zone that is no area and city is taken",
+        (
+            '(?:/[A-Za-z0-9_+-]+)+)"',
+            '(?:/[A-Za-z0-9_+-]+)*)"',
+        ),
+    ),
+    b(
+        "QP",
+        f"{QP}::test_qp_a_setting_that_is_missing_malformed_or_names_no_time_zone_gives_no_quiet_hours",
+        "quiet.py",
+        "hours with start and end the wrong way round are taken",
+        (
+            " < span <= LONGEST",
+            " < span",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QP}::test_qp_up_to_twelve_hours_in_an_area_and_city_are_quiet_hours",
+        "quiet.py",
+        "exactly twelve hours are refused",
+        (
+            "span <= LONGEST",
+            "span < LONGEST",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QP}::test_qp_quiet_now_says_whether_pages_go_without_sound_now_and_never_raises",
+        "quiet.py",
+        "the log says quiet though every page rings",
+        (
+            "return self.on and self._in_hours()",
+            "return self._in_hours()",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPC}::test_qp_core_the_service_and_the_jobs_are_built_with_the_rule_and_the_gateway_s_own_answer",
+        "runtime.py",
+        "the start does not say whether it is quiet now",
+        (
+            ", quiet_now=quiet.quiet_now())",
+            ")",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPC}::test_qp_core_an_error_once_the_request_is_with_the_client_never_leads_to_a_second_page_with_sound",
+        "quiet.py",
+        "an answer that cannot be read is core's to send again, with sound",
+        (
+            "                return pushover.classify(r)\n            except Exception:",
+            "                try:\n                    return pushover.classify(r)\n                except Exception:  # noqa: BLE001\n                    return core(msg)\n            except Exception:",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPC}::test_qp_core_a_stop_for_too_few_lots_makes_a_sound_on_the_one_channel_a_warning_goes_to",
+        "quiet.py",
+        "a stop for too few lots is off the list",
+        (
+            '        "STOP_UNDERSIZED",',
+            "        # gone:",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPF}::test_qp_a_kill_3_that_cannot_close_a_trade_is_paged_once_after_five_minutes",
+        "gateway.py",
+        "nobody looks whether the close worked",
+        (
+            "            self.own_flatten.check()\n",
+            "",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPF}::test_qp_a_kill_3_that_cannot_close_a_trade_is_paged_once_after_five_minutes",
+        "gateway.py",
+        "no close ever begins",
+        (
+            "            self.own_flatten.begin()  #",
+            "            #",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPF}::test_qp_a_kill_3_that_cannot_close_a_trade_is_paged_once_after_five_minutes",
+        "risk/own_flatten.py",
+        "the page goes out at every poll",
+        (
+            "if not any(n[1:2] == [FLATTEN_NOT_FLAT] for n in t.notes):",
+            "if True:",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPF}::test_qp_an_option_whose_price_steps_ran_out_is_paged_though_it_has_no_page_of_its_own",
+        "risk/own_flatten.py",
+        "an option is left out",
+        (
+            "if since is None or t.held <= 0",
+            "if t.option or since is None or t.held <= 0",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPF}::test_qp_the_session_end_and_the_expiry_flatten_count_from_when_they_are_due",
+        "risk/own_flatten.py",
+        "the session's end does not count",
+        (
+            "            if left <= gw.lim.flat_before_close:\n                return True\n",
+            "",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPF}::test_qp_the_session_end_and_the_expiry_flatten_count_from_when_they_are_due",
+        "risk/own_flatten.py",
+        "the expiry flatten does not count",
+        (
+            "if t.option and left",
+            "if False and left",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPF}::test_qp_the_page_goes_out_at_300_seconds_and_not_before",
+        "risk/own_flatten.py",
+        "a poll too late",
+        (
+            " - since < NOT_FLAT_AFTER",
+            " - since <= NOT_FLAT_AFTER",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPF}::test_qp_an_entry_with_nothing_filled_is_not_a_trade_that_cannot_be_closed",
+        "risk/own_flatten.py",
+        "an entry with nothing filled is paged",
+        (
+            " or t.held <= 0",
+            "",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPF}::test_qp_a_close_an_engine_asked_for_is_not_the_gateway_s_own",
+        "risk/own_flatten.py",
+        "every open trade counts",
+        (
+            "return None if kill.unreadable else False",
+            "return True",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPF}::test_qp_a_kill_that_is_lowered_ends_the_count_and_a_new_one_starts_again",
+        "risk/own_flatten.py",
+        "a kill that was lowered goes on counting",
+        (
+            "elif due is False and t.own_flatten_at:",
+            "elif False:",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPF}::test_qp_a_kill_file_that_cannot_be_read_does_not_end_the_count",
+        "risk/own_flatten.py",
+        "a kill file that cannot be read ends the count",
+        (
+            "return None if kill.unreadable else False",
+            "return False",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPF}::test_qp_a_broker_that_does_not_answer_does_not_stop_the_count",
+        "gateway.py",
+        "only a poll with a usable view counts",
+        (
+            "            self.own_flatten.check()\n",
+            "            if self._snapshot_usable():\n                self.own_flatten.check()\n",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPF}::test_qp_the_start_is_on_disk_at_the_poll_that_began_it_whatever_the_close_writes",
+        "risk/own_flatten.py",
+        "the start is not saved",
+        (
+            "            self.gw.oms.save(t)\n",
+            "            pass\n",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPF}::test_qp_a_start_that_cannot_be_saved_counts_from_the_restart_and_the_page_still_goes_out",
+        "risk/own_flatten.py",
+        "a page that cannot be noted is not sent",
+        (
+            "        try:\n            oms._tpage(t, FLATTEN_NOT_FLAT)",
+            "        oms.save(t)\n        try:\n            oms._tpage(t, FLATTEN_NOT_FLAT)",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPF}::test_qp_a_trade_number_that_cannot_be_saved_does_not_hold_the_page_back",
+        "risk/own_flatten.py",
+        "the page waits for the disk",
+        (
+            "            oms._tpage(t, FLATTEN_NOT_FLAT)\n        with",
+            "            return\n        with",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPF}::test_qp_a_kept_start_that_cannot_be_used_counts_from_now",
+        "risk/own_flatten.py",
+        "a start still to come is taken",
+        (
+            "return at if at <= self.gw.now() else None",
+            "return at",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPF}::test_qp_a_fault_in_the_count_never_stops_the_close",
+        "risk/own_flatten.py",
+        "a fault in the count stops the poll",
+        (
+            "            except Exception as e:  # noqa: BLE001 — a page's clock never stands in front of the close itself",
+            "            except OSError as e:",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPF}::test_qp_it_rings_in_the_quiet_hours",
+        "quiet.py",
+        "the page is off the list",
+        (
+            '        "FLATTEN_NOT_FLAT",',
+            "        # gone:",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPF}::test_qp_the_orders_are_the_same_with_the_page_and_without_it",
+        "risk/own_flatten.py",
+        "the page takes a step of the close",
+        (
+            "            oms.note(t, FLATTEN_NOT_FLAT)\n",
+            "            t.flatten_attempts += 1\n            oms.note(t, FLATTEN_NOT_FLAT)\n",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPF}::test_qp_every_close_the_gateway_begins_itself_is_one_that_is_counted",
+        "gateway.py",
+        "a close for another reason comes in",
+        (
+            "            if t.option and self._is_expiry(t.symbol):\n",
+            '            if t.held < 0:\n                self.oms.flatten_isolated(t, "ANOTHER_REASON", self.positions, self.open_orders)\n            if t.option and self._is_expiry(t.symbol):\n',
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPF}::test_qp_the_start_and_the_page_are_kept_over_a_restart",
+        "risk/own_flatten.py",
+        "the count begins again at every poll",
+        ("                if due and self._since(t) is None:", "                if due:"),
+    ),
+    b(
+        "QP",
+        f"{QPF}::test_qp_a_kill_3_does_not_count_for_a_trade_it_does_not_close",
+        "risk/own_flatten.py",
+        "a kill counts for a trade it does not close",
+        ("        if t.engine not in gw.engines:", "        if False:"),
+    ),
+    b(
+        "QP",
+        f"{QPF}::test_qp_joined_the_close_for_a_silent_engine_is_paged_once_after_five_minutes",
+        "risk/own_flatten.py",
+        "the close for a silent engine does not count",
+        ("        if gw.standing.closes(t):", "        if False:"),
+    ),
+    b(
+        "QP",
+        f"{QPF}::test_qp_joined_an_engine_that_comes_back_ends_the_count",
+        "risk/own_flatten.py",
+        "an engine heard again goes on counting",
+        ("elif due is False and t.own_flatten_at:", "elif False:"),
+    ),
+    b(
+        "QP",
+        f"{QPF}::test_qp_joined_the_orders_for_a_silent_engine_are_the_same_with_the_page_and_without_it",
+        "risk/own_flatten.py",
+        "the count takes a step of the close",
+        (
+            "        t.own_flatten_at = at  #",
+            "        self.gw.oms._closing.add(t.trade_id)\n        t.own_flatten_at = at  #",
+        ),
+    ),
+]
+
+
+# what only the joined branches have: two of them answer for the same trade
+JSO = "unit/test_joined_silent_outage.py"
+JP = "unit/test_joined_parts.py"
+JN = "unit/test_joined_night.py"
+JL = "unit/test_joined_lost.py"
+JX = "unit/test_joined_second_exit.py"
+BREAKS += [
+    b(
+        "JOIN",
+        f"{JSO}::test_joined_an_exit_held_over_an_outage_does_not_go_out_in_front_of_a_silent_engine_s_close",
+        "gateway.py",
+        "a held exit does not know the close for a silent engine",
+        (" or self.standing.closes(t):", ":"),
+    ),
+    b(
+        "JOIN",
+        f"{JSO}::test_joined_a_silent_engine_s_trade_in_an_outage_ends_closed_or_under_its_stop",
+        "risk/standing.py",
+        "the trade the database rule leaves to the silent engine's closer is left by that one too",
+        ("            self._close(t, ENGINE_SILENT)\n", "            pass\n"),
+    ),
+    b(
+        "JOIN",
+        f"{JSO}::test_joined_a_delivery_is_no_silent_engine_s_trade",
+        "risk/standing.py",
+        "a delivery is said to be closed by its engine's silence",
+        ("return t.engine in self.gw.engines and self._silent(t.engine)", "return self._silent(t.engine)"),
+    ),
+    b(
+        "JOIN",
+        f"{JP}::test_joined_a_first_stop_is_not_judged_late_while_the_order_list_is_not_read",
+        "risk/standing.py",
+        "a first stop is judged late by a process that has not read the broker's list",
+        (" and t.trade_id not in gw.oms.unread", ""),
+    ),
+    b(
+        "JOIN",
+        f"{JP}::test_joined_an_arming_refused_for_an_outage_not_on_disk_is_paged_at_once_after_a_start",
+        "risk/standing.py",
+        "a refusal for the lost database waits unpaged as one for a silent engine",
+        (" or gw.database_lost.owed:", ":"),
+    ),
+    b(
+        "JOIN",
+        f"{JP}::test_joined_a_refused_automatic_arming_is_paged_though_an_engine_was_not_heard_yet",
+        "gateway.py",
+        "a refused automatic arming waits for a page that never comes",
+        ("quiet = not auto and self.standing", "quiet = self.standing"),
+    ),
+    b(
+        "JOIN",
+        f"{JP}::test_joined_the_reconcile_s_time_is_the_reconcile_s_own_not_that_of_a_later_view",
+        "gateway.py",
+        "the reconcile's time is the last view's",
+        ("        at = self._reconciled_view\n", "        at = self.last_view\n"),
+    ),
+    b(
+        "JOIN",
+        f"{JN}::test_joined_a_latch_tripped_while_nothing_is_armed_leaves_the_suspended_marker",
+        "auto_arm/chain.py",
+        "a latch suspends nothing while nothing is armed",
+        ("        if latched:\n", "        if latched and arming is not None:\n"),
+    ),
+    b(
+        "JOIN",
+        f"{JN}::test_joined_a_closer_s_sell_that_is_not_answered",
+        "outbox/resolver.py",
+        "a sell nobody can find keeps the lot without a stop for ten minutes",
+        ("WINDOW: Final = dt.timedelta(seconds=120)", "WINDOW: Final = dt.timedelta(seconds=600)"),
+    ),
+    b(
+        "JOIN",
+        f"{JN}::test_joined_a_disarm_no_file_took_then_a_restart_has_ended_the_automatic_night",
+        "auto_arm/chain.py",
+        "a restart leaves the night in force",
+        ("        elif n.in_force:\n", "        elif False:\n"),
+    ),
+    b(
+        "JOIN",
+        f"{JN}::test_joined_a_night_not_flat_by_the_end_of_day_books_is_not_clean_for_the_arming",
+        "jobs.py",
+        "the arming judges other positions than the run read",
+        ("        positions=held,\n", "        positions=[],\n"),
+    ),
+]
+
+
+# EODF: a session that does not end flat is not OK at the end-of-day reconcile
+EF = "unit/test_eod_not_flat.py"
+STILL_OPEN = "bool(eod.open_trades(trades, outbox, symbols, set(), started))"
+NOT_FLAT_IS = f"    something_open = bool(held) or {STILL_OPEN}"
+NO_ANSWER_CAME = "isinstance(e, httpx.TransportError)"
+NOT_FLAT_LAST = ("    if not something_open:  # then", "    if False:  # then")  # the second look at the same trades
+NOT_FLAT_WRITE = (
+    "    _block_and_page(gw, out, eod.NOT_FLAT, lambda: eod.write_not_flat_block(data_dir, started.date()))\n"
+)
+NOT_FLAT_FOUND = "    not_flat = something_open and _not_flat(gw, data_dir, started, out)\n"
+NOT_FLAT_CODE = '    out["code"], out["not_flat"] = eod.NOT_FLAT, True\n'
+EOD_HELD = "    held, read = ([], False) if refused else _positions(broker, ask)\n"
+EOD_RECORDS = "    unreadable, errors = (True, []) if refused else _eod_records(gw, broker, ask, data_dir, day, out)\n"
+EOD_ERRORS_RAISED = (EOD_RECORDS, EOD_RECORDS + "    if errors:\n        raise errors[0]\n")
+EOD_PAGE = '    gw.page(code)\n    if out["block_unwritten"]'
+EOD_DOWN = '"EOD_RECONCILE_BROKER_UNREADABLE"'
+EOD_JUDGED = "    if _before_close(gw, started):\n        return False\n"
+EOD_TRADES = "    trades, outbox = list(gw.oms.trades.values()), gw.oms.s.ob\n"
+REFUSALS = "(400, 401, 403, 422)"
+WORKING = "    if working is None or t.entry_cid in working:\n        return False\n"
+OURS = "    return working_ids(left) & legs.keys()\n"
+BOTH_KNOW = "min(o.filled_qty, leg.filled_qty)"  # the broker and our own leg
+# an open order of ours is not flat on its own: taken out where a row is about its trade
+NO_OURS = (OURS, "    return set()\n")
+# nor the second look at the positions
+NO_SECOND_LOOK = ("        if not something_open and any(t.active for t in trades):", "        if False:")
+EOD_FILLS_READ = "    with contextlib.suppress(Exception):\n        broker.fills(day)\n"
+POSITIONS_EXCEPT = (
+    '    except Exception:  # noqa: BLE001 — not known to be flat: never "none held"; the run fails for it'
+)
+
+
+def ef(test: str, what: str, *edits: tuple[str, str], file: str = "jobs.py") -> Break:
+    return b("EODF", f"{EF}::test_eodflat_{test}", file, what, *edits)
+
+
+BREAKS += [
+    ef(
+        "a_contract_still_held_is_not_ok_though_the_fills_agree",
+        "a position still held is OK when the fills agree",
+        (NOT_FLAT_IS, f"    something_open = {STILL_OPEN}"),
+    ),
+    ef(
+        "a_contract_still_held_is_not_ok_though_the_fills_agree",
+        "a night not flat writes no block: the next arming is allowed",
+        (NOT_FLAT_WRITE, ""),
+    ),
+    ef(
+        "a_contract_still_held_is_not_ok_though_the_fills_agree",
+        "a night not flat exits 0",
+        (
+            "    elif not_flat:\n        exit_code = REFUSED",
+            "    elif not_flat:\n        exit_code = OK",
+        ),
+    ),
+    ef(
+        "a_trade_still_active_is_not_ok_though_the_broker_is_flat",
+        "a trade still active is OK when the broker is flat",
+        (NOT_FLAT_IS, "    something_open = bool(held)"),
+        NOT_FLAT_LAST,
+    ),
+    ef(
+        "a_contract_held_and_its_trade_active_is_not_ok_and_paged_once",
+        "a night not flat is not paged",
+        (EOD_PAGE, EOD_PAGE.replace("gw.page(code)", "pass")),
+    ),
+    ef(
+        "holding_a_sell_the_broker_took_before_a_restart_and_never_filled",
+        "fills that agree are a clean night",
+        (NOT_FLAT_IS, "    something_open = False"),
+        NOT_FLAT_LAST,
+    ),
+    ef(
+        "unbooked_a_sell_that_filled_and_was_never_booked_to_its_trade",
+        "only the broker's positions are read: a fill never booked to its trade is OK",
+        (NOT_FLAT_IS, "    something_open = bool(held)"),
+        NOT_FLAT_LAST,
+    ),
+    ef(
+        "a_flat_view_held_in_memory_is_never_a_flat_night[positions]",
+        "positions the run could not read itself are a flat night",
+        ("    elif not read:", "    elif False:"),
+    ),
+    ef(
+        "a_flat_view_held_in_memory_is_never_a_flat_night[nothing]",
+        "a broker that cannot be read at all exits 0",
+        (
+            f'        out["code"] = {EOD_DOWN}\n        exit_code = FAILED',
+            f'        out["code"] = {EOD_DOWN}\n        exit_code = OK',
+        ),
+    ),
+    ef(
+        "the_run_reads_the_broker_itself_and_judges_that_read",
+        "the night is judged by the positions the gateway holds in memory",
+        (EOD_HELD, "    held, read = list(gw.positions.values()), True\n"),
+    ),
+    ef(
+        "the_page_is_urgent_like_a_mismatch_s",
+        "the not-flat page is a notice: a lost one is let go",
+        (
+            'frozenset({"OVERNIGHT_HOLD", "EOD_RESULT_UNWRITTEN", "AUTO_NIGHT_NOT_CLEAN"})',
+            'frozenset({"OVERNIGHT_HOLD", "EOD_RESULT_UNWRITTEN", "AUTO_NIGHT_NOT_CLEAN", "EOD_NOT_FLAT"})',
+        ),
+        file="runtime.py",
+    ),
+    ef(
+        "a_flat_night_stays_ok_and_blocks_nothing",
+        "every night is not flat",
+        (NOT_FLAT_IS, "    something_open = True"),
+    ),
+    ef(
+        "a_positions_read_that_fails_is_a_failed_run_never_ok[err0]",
+        "positions that cannot be read are OK",
+        ("    elif not read:", "    elif False:"),
+    ),
+    ef(
+        "a_positions_read_that_fails_is_a_failed_run_never_ok[err0]",
+        "positions that cannot be read count as none held",
+        (POSITIONS_EXCEPT + "\n        return [], False", POSITIONS_EXCEPT + "\n        return [], True"),
+    ),
+    ef(
+        "a_positions_read_that_fails_is_a_failed_run_never_ok[err2]",
+        "a positions read that fails any other way raises out of the reconcile",
+        (POSITIONS_EXCEPT, POSITIONS_EXCEPT.replace("except Exception", "except BrokerError")),
+    ),
+    ef(
+        "a_trade_still_active_is_not_flat_whether_or_not_the_positions_read",
+        "positions that cannot be read hide a trade known to be active (no block)",
+        (NOT_FLAT_IS, f"    something_open = read and (bool(held) or {STILL_OPEN})"),
+        NOT_FLAT_LAST,
+    ),
+    ef(
+        "a_fill_mismatch_with_a_position_held_is_still_a_mismatch",
+        "a night not flat takes a fill mismatch's place",
+        ("    if res is not None and not res.ok:", "    if res is not None and not res.ok and not not_flat:"),
+    ),
+    ef(
+        "fills_that_cannot_be_read_stay_their_own_failure[err0]",
+        "fills that cannot be read on a flat night are OK",
+        ("    elif unreadable:", "    elif False:"),
+    ),
+    ef(
+        "the_not_flat_block_names_the_date_and_its_own_code_and_no_mismatch",
+        "the not-flat block calls itself a mismatch",
+        ('"mismatches": 0, "code": NOT_FLAT}', '"mismatches": 0, "code": "RECONCILE_MISMATCH"}'),
+        file="reconcile/eod.py",
+    ),
+    ef(
+        "a_block_already_there_is_left_as_the_owner_will_find_it",
+        "a night not flat replaces an earlier mismatch's block",
+        ("    if (data_dir / BLOCK_FILE).exists():\n        return\n", ""),
+        file="reconcile/eod.py",
+    ),
+    ef(
+        "the_rest_of_the_run_is_still_done[unreadable]",
+        "positions that cannot be read end the run before the day is recorded",
+        (EOD_HELD, EOD_HELD + "    if not read:\n        return FAILED\n"),
+    ),
+    ef(
+        "the_rest_of_the_run_is_still_done[held]",
+        "a night not flat ends the run before the day is recorded",
+        (NOT_FLAT_FOUND, NOT_FLAT_FOUND + "    if not_flat:\n        return REFUSED\n"),
+    ),
+    # known not flat: nothing read or written later loses it
+    ef(
+        "known_not_flat_is_never_lost_to_a_later_fault[fills-TransportError-held]",
+        "fills that cannot be read take a night not flat's place",
+        ("    elif not_flat:", "    elif not_flat and not unreadable:"),
+    ),
+    ef(
+        "known_not_flat_is_never_lost_to_a_later_fault[fills-ValueError-held]",
+        "fills that do not parse are raised over a night not flat",
+        ("        return False, [e]", "        raise"),
+    ),
+    ef(
+        "known_not_flat_is_never_lost_to_a_later_fault[cash_flows-BrokerError-held]",
+        "a refused cash-flows read is raised over a night not flat (no page)",
+        EOD_ERRORS_RAISED,
+    ),
+    ef(
+        "known_not_flat_is_never_lost_to_a_later_fault[record_day-OSError-active]",
+        "a day that cannot be recorded is raised over a night not flat (no page)",
+        EOD_ERRORS_RAISED,
+    ),
+    ef(
+        "the_block_is_there_before_anything_else_is_read",
+        "the block is written after the fills, the account and the day's figures are read",
+        (NOT_FLAT_WRITE, ""),
+        (EOD_RECORDS, EOD_RECORDS + "    if not_flat:\n    " + NOT_FLAT_WRITE),
+    ),
+    ef(
+        "the_owner_is_also_told_what_a_not_flat_run_could_not_do[fills-err0-EOD_RECONCILE_BROKER_UNREADABLE]",
+        "fills not compared on a night not flat are not said",
+        ("    if unreadable:\n", "    if unreadable and not not_flat:\n"),
+    ),
+    ef(
+        "the_owner_is_also_told_what_a_not_flat_run_could_not_do[record_day-err3-EOD_RECONCILE_FAILED]",
+        "a day not recorded on a night not flat is not said",
+        ('        gw.page("EOD_RECONCILE_FAILED")\n', ""),
+    ),
+    ef(
+        "a_part_that_fails_does_not_stop_the_next_one",
+        "a day that cannot be recorded ends the run before the deliveries are",
+        ("        errors.append(e)\n    try:", "        return False, [e]\n    try:"),
+    ),
+    ef(
+        "a_mismatch_outranks_all_and_is_never_lost_to_a_later_fault[flat-account-err0]",
+        "an account that cannot be read takes a known mismatch's place (no block)",
+        ("    if res is not None and not res.ok:", "    if res is not None and not res.ok and not unreadable:"),
+    ),
+    ef(
+        "a_mismatch_outranks_all_and_is_never_lost_to_a_later_fault[flat-deliveries-err4]",
+        "deliveries that cannot be written are raised over a known mismatch (no block)",
+        EOD_ERRORS_RAISED,
+    ),
+    ef(
+        "positions_not_read_are_still_paged_when_a_later_part_fails[record_day-err1]",
+        "a day that cannot be recorded is raised over positions not read (no page)",
+        ("    elif not read:", "    elif not read and not errors:"),
+    ),
+    # a block that cannot be written
+    ef(
+        "the_page_goes_out_when_the_block_cannot_be_written_and_says_so[held]",
+        "a not-flat block that cannot be written is raised before the page",
+        (NOT_FLAT_WRITE, "    eod.write_not_flat_block(data_dir, started.date())\n    gw.page(eod.NOT_FLAT)\n"),
+    ),
+    ef(
+        "the_page_goes_out_when_the_block_cannot_be_written_and_says_so[active]",
+        "a block that could not be written is not said by a page",
+        ('        gw.page("EOD_BLOCK_UNWRITTEN")\n', "        pass\n"),
+    ),
+    ef(
+        "the_page_goes_out_when_the_block_cannot_be_written_and_says_so[held]",
+        "a block that could not be written is not said in the result file",
+        ('        doc["block_unwritten"] = True\n', "        pass\n"),
+        file="reconcile/eod.py",
+    ),
+    ef(
+        "a_mismatch_s_page_goes_out_too_when_its_block_cannot_be_written",
+        "a mismatch's block that cannot be written is raised before the page",
+        (
+            '        _block_and_page(gw, out, "RECONCILE_MISMATCH", lambda: eod.write_block(data_dir, res))\n',
+            '        eod.write_block(data_dir, res)\n        gw.page("RECONCILE_MISMATCH")\n',
+        ),
+    ),
+    ef(
+        "the_result_file_says_nothing_of_a_block_that_was_written_or_not_owed",
+        "every result file says that a block could not be written",
+        ("    if block_unwritten:\n", "    if True:\n"),
+        file="reconcile/eod.py",
+    ),
+    ef(
+        "a_data_folder_that_cannot_be_read_is_not_taken_for_a_block_already_there",
+        "a data folder that cannot be read holds a block already",
+        ("    if (data_dir / BLOCK_FILE).exists():\n", "    if blocked(data_dir):\n"),
+        file="reconcile/eod.py",
+    ),
+    # the broker's own rows
+    ef(
+        "a_row_of_quantity_zero_is_not_a_holding",
+        "every row of the positions is a holding, one of quantity zero too",
+        ("[p for p in rows if p.is_held]", "list(rows)"),
+    ),
+    ef(
+        "any_other_quantity_is_a_holding[a-fraction]",
+        "a fraction of a share is not a holding",
+        ("        return self.qty != 0 or bool(self.broker_qty)", "        return self.qty != 0"),
+        file="types.py",
+    ),
+    ef(
+        "any_other_quantity_is_a_holding[a-short]",
+        "a short is not a holding",
+        ("        return self.qty != 0 or bool(self.broker_qty)", "        return self.qty > 0"),
+        file="types.py",
+    ),
+    ef(
+        "a_malformed_positions_row_is_unreadable_never_flat[null]",
+        "a row that is not an object is dropped in silence",
+        ("        rows.malformed = len(raw) - sum(", "        rows.malformed = len(rows) - sum("),
+        file="broker/alpaca.py",
+    ),
+    ef(
+        "a_malformed_positions_row_is_unreadable_never_flat[quantity-text]",
+        "a quantity that does not read is a quantity of zero",
+        ("sum(1 for p in rows if p.broker_qty is not None)", "len(rows)"),
+        file="broker/alpaca.py",
+    ),
+    ef(
+        "a_malformed_positions_row_is_unreadable_never_flat[empty]",
+        "the run does not look at whether a row was malformed",
+        (', not getattr(rows, "malformed", 0)', ", True"),
+    ),
+    ef(
+        "a_row_that_reads_beside_one_that_does_not_is_still_held[body0]",
+        "a malformed row hides a position that did read (no block)",
+        (NOT_FLAT_IS, f"    something_open = read and (bool(held) or {STILL_OPEN})"),
+        NOT_FLAT_LAST,
+    ),
+    ef(
+        "a_malformed_row_is_said_and_the_rows_themselves_read_as_before",
+        "a row whose quantity does not read is taken from the gateway's view",
+        (
+            "for p in raw if isinstance(p, Mapping))",
+            'for p in raw if isinstance(p, Mapping) and _dec(p.get("qty")) is not None)',
+        ),
+        file="broker/alpaca.py",
+    ),
+    # before the session's close
+    ef(
+        "a_trade_open_before_the_close_is_not_judged_and_never_ok[start0-at0]",
+        "a healthy trade open during the session is paged and blocks the next arming",
+        (EOD_JUDGED, ""),
+    ),
+    ef(
+        "a_trade_open_before_the_close_is_not_judged_and_never_ok[start2-at2]",
+        "a half day's close is not looked at",
+        ("now < session.close", "now.time() < REGULAR_CLOSE and session.close.time() == REGULAR_CLOSE"),
+    ),
+    ef(
+        "a_trade_open_before_the_close_is_not_judged_and_never_ok[start1-at1]",
+        "a run before the close writes the night OK with a trade open",
+        ("    elif something_open:", "    elif False:"),
+    ),
+    ef(
+        "a_flat_account_before_the_close_ends_clean_and_the_night_is_judged_after_it",
+        "every run before the close is refused, a flat account's too",
+        ("    elif something_open:", "    elif something_open or _before_close(gw, started):"),
+    ),
+    ef(
+        "from_the_close_on_a_night_not_flat_is_judged[start1-at1]",
+        "after a half day's close nothing is judged until 16:00",
+        ("now < session.close", "now.time() < REGULAR_CLOSE"),
+    ),
+    ef(
+        "from_the_close_on_a_night_not_flat_is_judged[start2-at2]",
+        "on a day with no session nothing is judged",
+        ("    return session is not None and now < session.close", "    return session is None or now < session.close"),
+    ),
+    ef(
+        "with_no_calendar_to_say_the_session_is_open_the_night_is_judged[raises]",
+        "with no calendar nothing is judged",
+        ("the session is still open\n        return False", "the session is still open\n        return True"),
+    ),
+    ef(
+        "the_1645_run_does_not_wait_on_a_calendar",
+        "the 16:45 run asks for a calendar before it writes the block",
+        ("    if now.time() >= REGULAR_CLOSE:\n        return False\n", ""),
+    ),
+    # an entry that never reached the broker
+    ef(
+        "an_entry_that_never_reached_the_broker_does_not_block_every_night",
+        "an entry that never reached the broker is an open trade for ever",
+        ("if t.active and not _never_arrived(t, outbox, held, working, now)]", "if t.active]"),
+        file="reconcile/eod.py",
+    ),
+    ef(
+        "an_absent_entry_is_open_until_its_late_watch_is_over[1-EOD_NOT_FLAT]",
+        "an absent entry is let go while its order is still looked for",
+        ("    return leg.broker_refused or now - leg.sent_at >= LATE_WATCH", "    return True"),
+        file="reconcile/eod.py",
+    ),
+    *(
+        ef(f"everything_else_about_an_open_trade_stays_strict[{case}]", what, edit, file="reconcile/eod.py")
+        for case, what, edit in (
+            (
+                "_positions_not_read",
+                "an absent entry is let go though the positions were not read",
+                ("held is None or t.symbol in held", "t.symbol in (held or ())"),
+            ),
+            (
+                "_something_filled",
+                "an absent entry with a fill is let go",
+                ("t.filled_qty or t.sells or", "t.sells or"),
+            ),
+            (
+                "_something_sold",
+                "an absent entry with a sell is let go",
+                ("t.filled_qty or t.sells or", "t.filled_qty or"),
+            ),
+            ("_still_entering", "a trade still entering is let go by its leg alone", (' or t.state != "absent"', "")),
+        )
+    ),
+    ef(
+        "everything_else_about_an_open_trade_stays_strict[_positions_not_read_whole]",
+        "an absent entry is let go though a row of the positions was malformed",
+        ("in held} if read and broker.account_verified else", "in held} if broker.account_verified else"),
+        NO_SECOND_LOOK,
+    ),
+    Break(
+        "EODF",
+        "unit/test_review_fixes.py::test_e14_a_delivery_is_protected_and_closed_only_on_the_owners_request",
+        "jobs.py",
+        ((NOT_FLAT_WRITE, ""),),
+        "a night that ends holding a delivery blocks nothing: the next arming is allowed",
+    ),
+    # edits a reader might make in good faith, each of which the rest of the suite let through
+    ef(
+        "an_absent_entry_is_open_until_its_late_watch_is_over[1-EOD_NOT_FLAT]",
+        "an absent trade is never an open one",
+        ("if t.active and not _never_arrived(t, outbox, held, working, now)]", 'if t.active and t.state != "absent"]'),
+        file="reconcile/eod.py",
+    ),
+    ef(
+        "a_trade_of_an_earlier_day_still_active_is_not_flat[open]",
+        "only the trades of the day are looked at",
+        (
+            EOD_TRADES,
+            EOD_TRADES.replace(
+                "list(gw.oms.trades.values())", "[t for t in gw.oms.trades.values() if t.date == day.isoformat()]"
+            ),
+        ),
+        ("something_open = bool(ours) or ", "something_open = "),
+    ),
+    ef(
+        "a_trade_still_active_counts_whichever_engine_it_is_of[execution]",
+        "the gateway's own trades (a delivery's close) are not looked at",
+        (
+            EOD_TRADES,
+            EOD_TRADES.replace(
+                "list(gw.oms.trades.values())", '[t for t in gw.oms.trades.values() if t.engine != "execution"]'
+            ),
+        ),
+    ),
+    ef(
+        "a_contract_held_in_memory_never_stands_in_for_a_read_that_failed",
+        "positions that cannot be read are the ones the gateway holds in memory",
+        (EOD_HELD, EOD_HELD + "    held = held if read else list(gw.positions.values())\n"),
+    ),
+    ef(
+        "the_block_is_there_before_anything_else_is_read",
+        "the positions are read after the fills",
+        (EOD_HELD, EOD_FILLS_READ + EOD_HELD),
+    ),
+    ef(
+        "the_block_is_there_before_anything_else_is_read",
+        "the positions are read last",
+        (EOD_HELD, EOD_FILLS_READ + "    broker.option_events(day)\n" + EOD_HELD),
+    ),
+    ef(
+        "the_page_follows_its_block",
+        "the not-flat page goes out before its block",
+        (NOT_FLAT_WRITE, "    gw.page(eod.NOT_FLAT)\n" + NOT_FLAT_WRITE),
+    ),
+    ef(
+        "a_run_ended_in_the_middle_leaves_the_block_and_the_night_s_code",
+        "the night's code is set at the end of the run",
+        (NOT_FLAT_CODE, '    out["not_flat"] = True\n'),
+        ("    elif not_flat:\n", '    elif not_flat:\n        out["code"] = eod.NOT_FLAT\n'),
+    ),
+    ef(
+        "whatever_the_broker_holds_is_not_flat[100-stock]",
+        "only options are holdings",
+        ("[p for p in rows if p.is_held]", '[p for p in rows if p.is_held and p.asset_class == "option"]'),
+    ),
+    ef(
+        "whatever_the_broker_holds_is_not_flat[-1-option]",
+        "only a long position is a holding",
+        ("[p for p in rows if p.is_held]", "[p for p in rows if p.qty > 0]"),
+    ),
+    ef(
+        "a_positions_read_that_fails_is_a_failed_run_never_ok[err3]",
+        "only the broker's errors and a bad value are a positions read that failed",
+        (POSITIONS_EXCEPT, POSITIONS_EXCEPT.replace("except Exception", "except (BrokerError, ValueError)")),
+    ),
+    ef(
+        "the_page_goes_out_when_the_block_cannot_be_written_and_says_so[held]",
+        "the block is written plainly: not atomic, not fsynced",
+        (
+            '    durable_write(data_dir / BLOCK_FILE, json.dumps({"date": date.isoformat(), "mismatches": 0, "code": NOT_FLAT}))',
+            '    (data_dir / BLOCK_FILE).write_text(json.dumps({"date": date.isoformat(), "mismatches": 0, "code": NOT_FLAT}))',
+        ),
+        file="reconcile/eod.py",
+    ),
+    ef(
+        "the_page_goes_out_when_the_block_cannot_be_written_and_says_so[held]",
+        "a block that cannot be written is swallowed in silence",
+        ('        out["block_unwritten"] = True\n', "        pass\n"),
+    ),
+    # a fills row that says no whole quantity
+    ef(
+        "a_fills_row_without_a_whole_quantity_is_unreadable_never_dropped[text]",
+        "the run does not look at whether a fills row was malformed",
+        ('    if getattr(fills, "malformed", 0):', "    if False:"),
+    ),
+    ef(
+        "a_fills_row_without_a_whole_quantity_is_unreadable_never_dropped[missing]",
+        "a fills row without a quantity is a fill of zero",
+        ("if n is None or n <= 0 or", "if n is not None and n <= 0 or n is not None and"),
+        file="broker/alpaca.py",
+    ),
+    ef(
+        "a_fills_row_without_a_whole_quantity_is_unreadable_never_dropped[negative]",
+        "a fill of less than nothing is read as one",
+        ("if n is None or n <= 0 or", "if n is None or n == 0 or"),
+        file="broker/alpaca.py",
+    ),
+    ef(
+        "our_own_fills_are_never_cut_to_a_whole_number",
+        "a fill that is not whole is cut to one that is",
+        (" or n != n.to_integral_value()", ""),
+        file="broker/alpaca.py",
+    ),
+    ef(
+        "a_fills_row_without_a_whole_quantity_is_unreadable_never_dropped[no-object]",
+        "a fills row that is no object is passed over",
+        (
+            '                if not isinstance(a, Mapping):\n                    raise TransportError("BAD_ACTIVITY")',
+            "                if not isinstance(a, Mapping):\n                    continue",
+        ),
+        file="broker/alpaca.py",
+    ),
+    ef(
+        "a_bad_fills_row_is_counted_and_the_rows_themselves_read_as_before",
+        "a fills row without a whole quantity is taken from every reader",
+        (
+            "                    out.malformed += 1\n",
+            "                    out.malformed += 1\n                    continue\n",
+        ),
+        file="broker/alpaca.py",
+    ),
+    # an entry the broker refused
+    ef(
+        "an_entry_the_broker_refused_does_not_cost_the_next_night[403]",
+        "a refused entry is open for the 8 hours, as one whose answer was lost",
+        ("return leg.broker_refused or now", "return now"),
+        file="reconcile/eod.py",
+    ),
+    ef(
+        "an_entry_the_broker_refused_does_not_cost_the_next_night[422]",
+        "the refusal is not journalled: the job, another process, never learns of it",
+        ('json.dumps({"refused": leg.reason}) if leg.broker_refused else None', "None"),
+        file="outbox/store.py",
+    ),
+    ef(
+        "any_answer_that_is_no_refusal_stays_open_for_the_late_watch[408]",
+        "a 408 is a refusal",
+        (REFUSALS, "(400, 401, 403, 408, 422)"),
+        file="outbox/store.py",
+    ),
+    ef(
+        "any_answer_that_is_no_refusal_stays_open_for_the_late_watch[429]",
+        "a 429 is a refusal",
+        (REFUSALS, "(400, 401, 403, 422, 429)"),
+        file="outbox/store.py",
+    ),
+    ef(
+        "any_answer_that_is_no_refusal_stays_open_for_the_late_watch[500]",
+        "a 5xx is a refusal",
+        (REFUSALS, "(400, 401, 403, 422, 500)"),
+        file="outbox/store.py",
+    ),
+    ef(
+        "a_refused_entry_is_let_go_on_nothing_less_than_all_the_conditions[_positions_not_read]",
+        "a refused entry is let go though the positions were not read",
+        ("held is None or t.symbol in held", "t.symbol in (held or ())"),
+        file="reconcile/eod.py",
+    ),
+    ef(
+        "a_refused_entry_is_let_go_on_nothing_less_than_all_the_conditions[_still_entering]",
+        "a refused entry is let go before its trade is given up as absent",
+        (' or t.state != "absent"', ""),
+        file="reconcile/eod.py",
+    ),
+    ef(
+        "a_fill_of_a_refused_entry_that_shows_up_is_a_mismatch",
+        "a fill of an order the journal does not know is passed over",
+        ("sorted(set(journal) | set(got))", "sorted(journal)"),
+        file="reconcile/eod.py",
+    ),
+    ef(
+        "the_refusal_is_all_a_restart_learns_from_its_new_journal_field",
+        "a restart brings the refusal back as the leg's reason, and answers a re-post anew",
+        (
+            '                leg.broker_refused = _refusal(r.get("raw"))\n',
+            '                leg.broker_refused = _refusal(r.get("raw"))\n                leg.reason = str(r.get("raw"))\n',
+        ),
+        file="outbox/store.py",
+    ),
+    # told at once, and of everything
+    ef(
+        "the_owner_is_told_before_anything_else_is_read[open_orders]",
+        "the not-flat page waits for the rest of the run",
+        (NOT_FLAT_WRITE, NOT_FLAT_WRITE.replace("eod.NOT_FLAT", '""')),
+        ("    elif not_flat:\n", "    elif not_flat:\n        gw.page(eod.NOT_FLAT)\n"),
+    ),
+    ef(
+        "each_thing_that_is_true_is_paged_once[unreadable-mismatch]",
+        "positions not read are told only when nothing else is wrong",
+        ('    if not read and not refused:\n        gw.page("EOD_POSITIONS_UNREADABLE")\n', ""),
+        (
+            '        out["code"] = "EOD_POSITIONS_UNREADABLE"\n',
+            '        out["code"] = "EOD_POSITIONS_UNREADABLE"\n        gw.page("EOD_POSITIONS_UNREADABLE")\n',
+        ),
+    ),
+    ef(
+        "each_thing_that_is_true_is_paged_once[held-mismatch]",
+        "the file of a mismatch does not say that the night was not flat",
+        ('        doc["not_flat"] = True\n', "        pass\n"),
+        file="reconcile/eod.py",
+    ),
+    ef(
+        "each_thing_that_is_true_is_paged_once[held-agree]",
+        "the file says not flat twice",
+        ("    if not_flat and code != NOT_FLAT:", "    if not_flat:"),
+        file="reconcile/eod.py",
+    ),
+    ef(
+        "two_blocks_not_written_are_told_once",
+        "each block not written is paged",
+        (" and not told:", ":"),
+    ),
+    # the account the key opened
+    ef(
+        "the_key_opens_another_account_is_never_ok[flat]",
+        "the run does not ask whose account it reads",
+        ("    refused = _another_account(broker, ask)\n", "    refused = False\n"),
+        ("    if not broker.account_verified:  # read at last", "    if False:  # read at last"),
+    ),
+    ef(
+        "the_key_opens_another_account_is_never_ok[holding]",
+        "the positions of another account are judged",
+        (EOD_HELD, "    held, read = _positions(broker, ask)\n"),
+    ),
+    ef(
+        "the_key_opens_another_account_is_never_ok[flat]",
+        "the owner is not told which rule refused the account",
+        ('getattr(broker, "account_refused", ()):  # the policy', "():  # the policy"),
+    ),
+    ef(
+        "the_other_account_is_found_out_by_a_later_read_of_the_run",
+        "what was read before another account was found out is judged",
+        ("    if not broker.account_verified:  # read at last", "    if False:  # read at last"),
+    ),
+    ef(
+        "an_account_that_cannot_be_read_does_not_hide_what_its_key_holds",
+        "an account that cannot be read is another one (no block)",
+        ('return bool(getattr(broker, "account_refused", ()))', "return True"),
+    ),
+    ef(
+        "an_empty_account_that_is_not_known_to_be_ours_closes_no_trade[codes1-accounts1]",
+        "positions of an account not verified show that a contract is gone",
+        ("in held} if read and broker.account_verified else", "in held} if read else"),
+    ),
+    # the run's start
+    ef(
+        "midnight_during_a_read_changes_nothing[positions]",
+        "the hour is taken after the positions are read: past midnight nothing is judged",
+        (EOD_JUDGED, EOD_JUDGED.replace("started", "gw.ny_now()")),
+    ),
+    ef(
+        "midnight_during_a_read_changes_nothing[fills]",
+        "the file is the day's in which the run ended",
+        ("            started.date(),\n", "            gw.ny_date(),\n"),
+    ),
+    ef(
+        "a_run_begun_before_the_close_is_one_whenever_it_ends",
+        "the file is stamped with the run's end",
+        ("            started,\n            out[", "            gw.now(),\n            out["),
+    ),
+    # an entry given up as absent, and there after all
+    ef(
+        "a_refused_entry_that_is_working_after_all_is_not_flat[403]",
+        "the open orders are not asked whether the entry is among them",
+        (WORKING, ""),
+        NO_OURS,
+        file="reconcile/eod.py",
+    ),
+    ef(
+        "an_entry_working_after_its_late_watch_is_not_flat",
+        "only a refused entry is looked for among the open orders",
+        (
+            WORKING,
+            WORKING.replace(
+                "if working is None or t.entry_cid in working",
+                "if leg.broker_refused and (working is None or t.entry_cid in working)",
+            ),
+        ),
+        NO_OURS,
+        file="reconcile/eod.py",
+    ),
+    ef(
+        "a_refused_entry_that_is_working_after_all_is_not_flat[422]",
+        "the trades given up as absent are not judged by the open orders",
+        NOT_FLAT_LAST,
+    ),
+    ef(
+        "an_absent_entry_is_open_when_the_open_orders_cannot_be_read[err0-refused]",
+        "open orders that cannot be read are none",
+        ("working is None or t.entry_cid in working", "t.entry_cid in (working or ())"),
+        file="reconcile/eod.py",
+    ),
+    ef(
+        "a_flat_night_is_judged_as_ever_when_the_open_orders_cannot_be_read[err0]",
+        "open orders that cannot be read fail a flat night",
+        ("    elif not read:", "    elif not read or orders is None:"),
+    ),
+    ef(
+        "only_an_order_that_is_over_lets_its_entry_go[done_for_day-EOD_NOT_FLAT]",
+        "an order that is done for today only is over",
+        ("if not statuses.is_terminal(o.status)}", "if statuses.can_fill(o.status)}"),
+        file="reconcile/eod.py",
+    ),
+    ef(
+        "only_an_order_that_is_over_lets_its_entry_go[canceled-OK]",
+        "an order that is over holds its entry open",
+        ("if not statuses.is_terminal(o.status)}", "if o.status}"),
+        file="reconcile/eod.py",
+    ),
+    ef(
+        "an_open_order_that_names_no_client_id_is_not_a_read_to_let_an_entry_go_by[None]",
+        "the run does not look at whether a row of the open orders was malformed",
+        ('None if getattr(orders, "malformed", 0) else eod.working_ids(orders)', "eod.working_ids(orders)"),
+    ),
+    ef(
+        "an_open_order_that_names_no_client_id_is_not_a_read_to_let_an_entry_go_by[row3]",
+        "an open order without a client id is a row like the others",
+        ("sum(1 for cid in named if cid and isinstance(cid, str))", "len(named)"),
+        file="broker/alpaca.py",
+    ),
+    ef(
+        "a_bad_open_orders_row_is_counted_and_the_rows_themselves_read_as_before",
+        "an open order without a client id is taken from every reader",
+        (
+            "page = [parse_order(o) for o in raw if isinstance(o, Mapping)]",
+            'page = [parse_order(o) for o in raw if isinstance(o, Mapping) and o.get("client_order_id")]',
+        ),
+        file="broker/alpaca.py",
+    ),
+    ef(
+        "the_open_orders_are_read_once_for_the_decision_and_the_orphans",
+        "the orphans are counted on another read",
+        ("_orphans(gw, orders)\n", "_orphans(gw, broker.open_orders())\n"),
+    ),
+    ef(
+        "a_refused_entry_working_before_the_close_is_not_judged_and_not_ok",
+        "an absent entry found working is judged before the close",
+        (EOD_JUDGED, ""),
+    ),
+    ef(
+        "any_answer_that_is_no_refusal_stays_open_for_the_late_watch[409]",
+        "a 409 is a refusal",
+        (REFUSALS, "(400, 401, 403, 409, 422)"),
+        file="outbox/store.py",
+    ),
+    ef(
+        "any_answer_that_is_no_refusal_stays_open_for_the_late_watch[404]",
+        "every 4xx but a 408 and a 429 is a refusal",
+        (REFUSALS, "(s for s in range(400, 500) if s not in (408, 429))"),
+        file="outbox/store.py",
+    ),
+    ef(
+        "an_entry_the_broker_refused_does_not_cost_the_next_night[401]",
+        "a 401 is no refusal",
+        (REFUSALS, "(400, 403, 422)"),
+        file="outbox/store.py",
+    ),
+    ef(
+        "a_row_kept_under_a_wider_rule_reads_as_not_refused",
+        "a row of the journal is a refusal whatever answer it names",
+        ('str(doc.get("refused")) in REFUSED_BY_BROKER', 'bool(doc.get("refused"))'),
+        file="outbox/store.py",
+    ),
+    # one second try of each read
+    ef(
+        "a_read_with_no_answer_is_asked_once_more_after_two_seconds[/v2/positions-503]",
+        "no read is asked a second time",
+        ("            if not e.no_answer or", "            if True or"),
+    ),
+    ef(
+        "a_read_with_no_answer_is_asked_once_more_after_two_seconds[/v2/orders-read-timeout]",
+        "the second try is made at once",
+        ("        self.sleep(EOD_AGAIN_S)\n", ""),
+    ),
+    *(
+        ef(f"a_read_with_no_answer_is_asked_once_more_after_two_seconds[{path}-503]", f"{what} asked once", edit)
+        for path, what, edit in (
+            ("/v2/account", "the account is", ("        ask(broker.account)\n", "        broker.account()\n")),
+            ("/v2/positions", "the positions are", ("ask(broker.positions)", "broker.positions()")),
+            ("/v2/orders", "the open orders are", ("ask(broker.open_orders)", "broker.open_orders()")),
+            ("/v2/account/activities/FILL", "the fills are", ("ask(lambda: broker.fills(day))", "broker.fills(day)")),
+        )
+    ),
+    *(
+        ef(
+            f"a_read_with_no_answer_is_asked_once_more_after_two_seconds[/v2/positions-{case}]",
+            what,
+            edit,
+            file="broker/alpaca.py",
+        )
+        for case, what, edit in (
+            ("500", "a 5xx is not asked again", ('{r.status_code}", no_answer=True)', '{r.status_code}")')),
+            ("429", "a 429 is not asked again", ('"HTTP 429", no_answer=True)', '"HTTP 429")')),
+            (
+                "no-connection",
+                "no connection is not asked again",
+                (NO_ANSWER_CAME, "isinstance(e, httpx.TimeoutException)"),
+            ),
+            (
+                "read-timeout",
+                "a timeout is not asked again",
+                (NO_ANSWER_CAME, "isinstance(e, httpx.NetworkError)"),
+            ),
+            (
+                "proxy",
+                "a proxy's refusal is not asked again",
+                (NO_ANSWER_CAME, "not isinstance(e, httpx.ProxyError)"),
+            ),
+            (
+                "disconnected",
+                "a dropped connection is not asked again",
+                (NO_ANSWER_CAME, "not isinstance(e, httpx.RemoteProtocolError)"),
+            ),
+        )
+    ),
+    ef(
+        "an_answer_that_refuses_or_is_malformed_is_never_asked_again[/v2/positions-no-json]",
+        "an answer that cannot be used is asked for again",
+        ("            if not e.no_answer or", "            if"),
+    ),
+    ef(
+        "an_answer_that_refuses_or_is_malformed_is_never_asked_again[/v2/orders-403]",
+        "a refused read is asked again",
+        (
+            "        except TransportError as e:\n            if not e.no_answer or",
+            '        except BrokerError as e:\n            if not getattr(e, "no_answer", True) or',
+        ),
+    ),
+    ef(
+        "no_read_is_asked_a_third_time_and_none_is_refused_for_another_s_fault[503]",
+        "a read is asked until it answers",
+        (
+            "        self.sleep(EOD_AGAIN_S)\n        return read()",
+            "        self.sleep(EOD_AGAIN_S)\n        return self(read)",
+        ),
+    ),
+    ef(
+        "no_read_is_asked_a_third_time_and_none_is_refused_for_another_s_fault[500]",
+        "an earlier read's back-off refuses a later one unsent",
+        ("        elif now < self._paused_until(", "        if now < self._paused_until("),
+        file="broker/alpaca.py",
+    ),
+    ef(
+        "no_read_is_asked_a_third_time_and_none_is_refused_for_another_s_fault[429-for-a-minute]",
+        "a 429's cool-down refuses every later read unsent",
+        ('            pool = "priority"  # no cool-down holds it\n', "            pass\n"),
+        file="broker/alpaca.py",
+    ),
+    ef(
+        "no_second_try_begins_so_late_that_the_run_could_pass_three_minutes",
+        "a second try is made however old the run is",
+        (" or self.monotonic() - self.began + EOD_AGAIN_S > EOD_AGAIN_BY_S", ""),
+    ),
+    ef(
+        "a_flat_night_whose_answers_are_slow_is_ok[all-6.0]",
+        "a read of the run has less time to answer than the gateway's do",
+        (
+            '            pool = "priority"  # no cool-down holds it\n',
+            '            pool, timeout = "priority", httpx.Timeout(5.0)\n',
+        ),
+        file="broker/alpaca.py",
+    ),
+    ef(
+        "the_slowest_run_is_under_three_minutes",
+        "no second try once the run is a minute old",
+        ("EOD_AGAIN_BY_S: Final = 110.0", "EOD_AGAIN_BY_S: Final = 43.5"),
+    ),
+    # an open order of ours, whatever we hold of it
+    ef(
+        "an_entry_refused_as_a_duplicate_and_working_is_not_flat",
+        "an open order of ours counts only through its trade",
+        ("something_open = bool(ours) or ", "something_open = "),
+    ),
+    ef(
+        "a_working_order_of_the_journal_s_is_not_flat_with_its_trade_file_gone[refused]",
+        "an open order of ours counts only while its trade is there",
+        (
+            "        ours = eod.open_of_ours(outbox, orders or [])\n",
+            "        ours = eod.open_of_ours(outbox, orders or []) & {t.entry_cid for t in trades}\n",
+        ),
+    ),
+    ef(
+        "any_open_order_the_journal_knows_is_not_flat[ours-and-a-bad-row]",
+        "a bad row beside it hides an open order of ours",
+        ("eod.open_of_ours(outbox, orders or [])", "eod.open_of_ours(outbox, orders or []) if working else set()"),
+    ),
+    ef(
+        "an_open_order_that_is_over_or_not_of_the_journal_s_changes_nothing",
+        "any open order at all is not flat",
+        (OURS, OURS.replace(" & legs.keys()", "")),
+        file="reconcile/eod.py",
+    ),
+    ef(
+        "an_order_of_ours_filled_completely_and_still_listed_changes_nothing[calculated]",
+        "an order of ours filled completely and still listed is not flat",
+        (OURS, OURS.replace("left", "open_orders")),
+        file="reconcile/eod.py",
+    ),
+    ef(
+        "an_order_of_ours_not_known_to_be_filled_completely_is_not_flat[new-q=10,f=9]",
+        "an order of ours filled in part has nothing left to fill",
+        (BOTH_KNOW, "leg.filled_qty"),
+        file="reconcile/eod.py",
+    ),
+    ef(
+        "an_order_of_ours_not_known_to_be_filled_completely_is_not_flat[new-q=0,f=10]",
+        "an order of ours of quantity zero is filled completely",
+        ("not 0 < o.qty <=", "not o.qty <="),
+        file="reconcile/eod.py",
+    ),
+    ef(
+        "an_order_of_ours_not_known_to_be_filled_completely_is_not_flat[new-q=10.5,f=10]",
+        "a quantity is cut to a whole number before it is compared",
+        ('return Decimal(str(o.raw.get("qty", o.qty))) == o.qty', "return True"),
+        file="reconcile/eod.py",
+    ),
+    ef(
+        "an_entry_filled_completely_does_not_hide_what_is_open[absent]",
+        "an absent entry is let go when the list says it is filled",
+        (
+            "for o in open_orders if not statuses.is_terminal(o.status)",
+            "for o in open_orders if not statuses.is_terminal(o.status) and not 0 < o.qty <= o.filled_qty",
+        ),
+        file="reconcile/eod.py",
+    ),
+    ef(
+        "the_journal_knows_every_fill_of_an_ordinary_night[sold_by_our_own_sell]",
+        "an ordinary night whose orders are still listed is not flat",
+        (OURS, OURS.replace("left", "open_orders")),
+        file="reconcile/eod.py",
+    ),
+    *(
+        ef(
+            test,
+            f"the broker's word alone says that a full fill is known{of}",
+            (BOTH_KNOW, "o.filled_qty"),
+            file="reconcile/eod.py",
+        )
+        for test, of in (
+            ("a_full_fill_our_own_leg_does_not_know_is_not_flat[duplicate-new]", ""),
+            ("a_full_fill_our_own_leg_does_not_know_is_not_flat[unknown-calculated]", ", with a leg never answered"),
+            (
+                "with_the_trade_file_gone_the_leg_says_whether_the_fill_is_known[False]",
+                ", with the trade file gone",
+            ),
+            (
+                "an_aborted_entry_filled_between_the_two_reads_and_still_listed_is_not_flat[there]",
+                ", between the two reads",
+            ),
+        )
+    ),
+    ef(
+        "a_full_fill_our_own_leg_does_not_know_is_not_flat[in-part-new]",
+        "a leg that knows a part of a full fill knows it",
+        (
+            f"if leg is None or not 0 < o.qty <= {BOTH_KNOW}:",
+            "if not (leg and leg.filled_qty and o.qty <= o.filled_qty):",
+        ),
+        file="reconcile/eod.py",
+    ),
+    # filled between the two reads
+    ef(
+        "an_absent_entry_filled_between_the_two_reads_is_not_flat[refused]",
+        "an absent entry is let go without a second look at the positions",
+        NO_SECOND_LOOK,
+    ),
+    ef(
+        "an_absent_entry_is_open_when_the_second_look_at_the_positions_cannot_be_read[_bad_row]",
+        "a second look that was not whole lets the entry go",
+        ("symbols = {p.symbol for p in held} if read_again else None", "symbols = {p.symbol for p in held}"),
+    ),
+    ef(
+        "whatever_the_second_look_shows_held_is_not_flat",
+        "the second look counts only the entry's own contract",
+        (
+            "            something_open = bool(held) or bool(eod.open_trades(trades, outbox, symbols, working, started))\n",
+            "            something_open = bool(eod.open_trades(trades, outbox, symbols, working, started))\n",
+        ),
+    ),
+    ef(
+        "the_positions_are_read_twice_only_to_let_an_absent_entry_go[flat-1]",
+        "the positions are read twice on every flat night",
+        ("if not something_open and any(t.active for t in trades):", "if not something_open:"),
+    ),
+    ef(
+        "the_serving_gateway_s_reads_keep_their_back_off_and_their_limits",
+        "the adapter goes on asking as the end-of-day run does",
+        ("            self._one_run = False\n\n    def outage_s", "            pass\n\n    def outage_s"),
+        file="broker/alpaca.py",
+    ),
+    ef(
+        "open_orders_that_fail_twice_leave_a_refused_entry_open_before_the_fills",
+        "the fills are read before the open orders decide",
+        ("    orders, working = ", EOD_FILLS_READ + "    orders, working = "),
+    ),
+]
+
+
+# The guards of the overnight-run tests (F4, F8, the clock sample, F9). Their red tests wait for the fixes and are
+# not here: an entry must go green.
+XF = "unit/test_exits_under_faults.py"
+LA = "unit/test_loss_latch_unarmed.py"
+CK = "unit/test_clock_sample.py"
+FS = "unit/test_flatten_stop_between_tries.py"
+CKS = "unit/test_clock_sample_span.py"
+# the clock fix: the stamp is compared with the moment nearest to it between the host's two times (`_host_time_at`)
+_SAMPLE = "self.skew.observe(clock.timestamp, _host_time_at(clock.timestamp, asked, answered))"
+_NEAREST = "        return min(max(stamp, asked), answered)  # `answered` whenever it is before `asked`\n"
+LD = "unit/test_loss_latch_day_arming.py"
+XU = "unit/test_exit_saves_unwritten.py"
+# the F4 fix (`OMS.save`): a trade file the disk refuses is kept in memory, paged, and written again later
+_RAISES = "            if strict:\n                raise\n"
+_ALWAYS_RAISES = (_RAISES, "            raise\n")
+_FIRST_ONLY = (_RAISES, "            if strict or not first:\n                raise\n")
+_NOT_PAGED = (
+    "            if first:\n                self.page(TRADE_FILE_UNWRITABLE)\n",
+    "            if False:\n                self.page(TRADE_FILE_UNWRITABLE)\n",
+)
+_SELL_NOT_GIVEN_BACK = (
+    "                    t.exit_cids.append(leg.cid)\n                    t.exit_sent_at",
+    "                    t.exit_sent_at",
+)
+# the F8 fix: with no arming held, the loss latches are judged by the day's journalled arming (`_day_arming`)
+_DAY_ARMING = "            arm = self._day_arming()\n"
+_HELD_ONLY = (
+    "        if raw is None or not any(t.held > 0 for t in self.oms.active()):\n",
+    "        if raw is None:\n",
+)
+_TODAY_ONLY = (
+    "        return rec if rec.issued_at.astimezone(ET).date() == self.ny_date() else None\n",
+    "        return rec\n",
+)
+_FROM_THE_SOURCE = (
+    "        raw = self._journal_arm\n        if raw is None or not any(t.held > 0 for t in self.oms.active()):\n",
+    "        raw = self._journal_arm and canonical_json(dict(self.arm_source() or {}))\n"
+    "        if raw is None or not any(t.held > 0 for t in self.oms.active()):\n",
+)
+
+
+BREAKS += [
+    b(
+        "F4",
+        f"{XF}::test_guard_f4_on_a_healthy_disk_each_scenario_does_what_it_says_and_meets_the_oracle",
+        "oms/manager.py",
+        "the stop does not go back after an exit's sell timed out",
+        (
+            "gives its own reason\n        self.save(t)\n        self.protect(t, positions, open_orders)\n",
+            "gives its own reason\n        self.save(t)\n",
+        ),
+    ),
+    b(
+        "F4",
+        f"{XF}::test_guard_f4_the_fault_is_a_full_disk_s_error_out_of_the_real_save",
+        "oms/trades.py",
+        "the trade file is not synced, so a full disk is not met",
+        ("            fh.flush()\n            os.fsync(fh.fileno())\n", "            fh.flush()\n"),
+        (
+            "        try:\n            os.fsync(fd)\n        finally:",
+            "        try:\n            pass\n        finally:",
+        ),
+    ),
+    b(
+        "F8",
+        f"{LA}::test_guard_f8_a_day_loss_just_inside_the_limit_trips_nothing",
+        "gateway.py",
+        "the day limit judged is tighter than the arming's",
+        ("per_day=arm.per_day_max_loss_usd,", "per_day=arm.per_day_max_loss_usd - 1,"),
+    ),
+    b(
+        "F8",
+        f"{LA}::test_guard_f8_with_no_position_open_a_loss_trips_nothing_once_the_arming_is_lost",
+        "gateway.py",
+        "unarmed, the journal's arming is judged with no position open",
+        _HELD_ONLY,
+    ),
+    b(
+        "F8",
+        f"{LA}::test_guard_f8_with_no_arm_record_for_the_day_nothing_is_judged",
+        "gateway.py",
+        "unarmed, an arming of another day is judged",
+        _TODAY_ONLY,
+    ),
+    b(
+        "F8",
+        f"{LA}::test_guard_f8_armed_the_day_loss_latches_at_the_journalled_limit_and_not_a_cent_inside",
+        "gateway.py",
+        "a latch in force does not disarm",
+        ("        if active:\n            self._disarm_for_latch(active)", "        if False:\n            pass"),
+    ),
+    b(
+        "F4",
+        f"{XF}::test_f4_one_failed_save_never_stops_the_exit_or_leaves_the_lots_bare",
+        "oms/manager.py",
+        "a trade save the disk refuses is raised into the exit, as before the fix",
+        _ALWAYS_RAISES,
+    ),
+    b(
+        "F4",
+        f"{XF}::test_f4_one_failed_save_never_stops_the_exit_or_leaves_the_lots_bare",
+        "oms/manager.py",
+        "the failed save is not paged",
+        _NOT_PAGED,
+    ),
+    b(
+        "F4",
+        f"{XF}::test_f4_a_disk_full_for_the_whole_exit_never_stops_it_or_leaves_the_lots_bare",
+        "oms/manager.py",
+        "only the first failed save is passed over; the next one raises",
+        _FIRST_ONLY,
+    ),
+    b(
+        "F4",
+        f"{XU}::test_f4_a_trade_file_that_cannot_be_written_is_paged_once_and_written_at_the_first_poll_with_room",
+        "gateway.py",
+        "no poll writes an unsaved trade's file again",
+        ("        self.oms.save_again()\n", "        pass\n"),
+    ),
+    b(
+        "F4",
+        f"{XU}::test_f4_a_later_episode_is_paged_again",
+        "oms/manager.py",
+        "a trade whose file was written again is still counted unsaved",
+        ("        self._unsaved.discard(t.trade_id)\n", "        pass\n"),
+    ),
+    b(
+        "F4",
+        f"{XU}::test_f4_an_error_that_is_not_the_disk_s_is_raised_as_before",
+        "oms/manager.py",
+        "every error of a save is passed over, not only the disk's",
+        (
+            "        except OSError:\n            first = not self._unsaved\n",
+            "        except Exception:\n            first = not self._unsaved\n",
+        ),
+    ),
+    b(
+        "F4",
+        f"{XU}::test_f4_no_entry_is_sent_while_its_trade_file_cannot_be_written",
+        "oms/manager.py",
+        "an entry is sent although its trade file could not be written",
+        (
+            "        self.trades[t.trade_id] = t\n        self.save(t, strict=True)\n",
+            "        self.trades[t.trade_id] = t\n        self.save(t)\n",
+        ),
+    ),
+    b(
+        "F4",
+        f"{XU}::test_f4_a_slippage_count_that_cannot_be_saved_is_still_a_latch_fault",
+        "gateway.py",
+        "a slippage count that could not be saved is passed over: no latch fault, no disarm",
+        ("            self.oms.save(t, strict=True)\n", "            self.oms.save(t)\n"),
+    ),
+    b(
+        "F4",
+        f"{XU}::test_f4_a_trade_kept_only_in_memory_is_managed_from_memory_until_it_is_flat",
+        "oms/manager.py",
+        "every failed save is paged, not the first of the episode",
+        (
+            "            if first:\n                self.page(TRADE_FILE_UNWRITABLE)\n",
+            "            if True:\n                self.page(TRADE_FILE_UNWRITABLE)\n",
+        ),
+    ),
+    b(
+        "F4",
+        f"{XU}::test_f4_a_trade_kept_only_in_memory_is_managed_from_memory_until_it_is_flat",
+        "oms/manager.py",
+        "only the first failed save is passed over; the next one raises",
+        _FIRST_ONLY,
+    ),
+    b(
+        "F4",
+        f"{XU}::test_f4_a_restart_after_a_sell_that_filled_unsaved_sends_no_second_sell",
+        "oms/manager.py",
+        "a restart does not give a sell the trade's file does not name back to its trade",
+        _SELL_NOT_GIVEN_BACK,
+    ),
+    b(
+        "F4",
+        f"{XU}::test_f4_a_restart_with_the_unsaved_sell_filled_meanwhile_sends_no_second_sell",
+        "oms/manager.py",
+        "a restart does not give a sell the trade's file does not name back to its trade",
+        _SELL_NOT_GIVEN_BACK,
+    ),
+    b(
+        "F4",
+        f"{XU}::test_f4_a_restart_with_the_unsaved_sell_still_working_keeps_it_the_trade_s_one_sell",
+        "oms/manager.py",
+        "a restart does not give a sell the trade's file does not name back to its trade",
+        _SELL_NOT_GIVEN_BACK,
+    ),
+    b(
+        "F4",
+        f"{XU}::test_f4_a_stop_that_went_back_unsaved_is_the_trade_s_one_stop_after_a_restart",
+        "oms/manager.py",
+        "a restart does not take the stop the trade's file does not name for the trade's stop",
+        (
+            '                        t.stop_cid, t.stop_broker_id, t.stop_is_leg = leg.cid, leg.broker_id or "", False\n',
+            "                        pass\n",
+        ),
+    ),
+    b(
+        "F4",
+        f"{XU}::test_f4_a_restart_after_a_disk_that_took_neither_the_file_nor_the_journal_sends_no_second_sell",
+        "oms/manager.py",
+        "the broker's order list is never read at a start",
+        ("        if not self._list_due and not opened:\n            return True\n", "        return True\n"),
+    ),
+    b(
+        "F8",
+        f"{LA}::test_f8_a_day_loss_at_the_journalled_limit_latches_after_a_restart_that_lost_the_arming",
+        "gateway.py",
+        "with no arming held the loss latches are not judged",
+        (_DAY_ARMING, "            arm = None\n"),
+    ),
+    b(
+        "F8",
+        f"{LD}::test_f8_an_arming_the_owner_withdrew_with_a_position_open_leaves_its_day_limit_judged",
+        "gateway.py",
+        "with no arming held the loss latches are not judged",
+        (_DAY_ARMING, "            arm = None\n"),
+    ),
+    b(
+        "F8",
+        f"{LD}::test_f8_an_arming_that_ran_out_with_a_position_open_leaves_its_day_limit_judged",
+        "gateway.py",
+        "with no arming held the loss latches are not judged",
+        (_DAY_ARMING, "            arm = None\n"),
+    ),
+    b(
+        "F8",
+        f"{LD}::test_f8_the_limit_judged_is_the_journalled_arming_s_not_a_wider_one_the_source_serves_now",
+        "gateway.py",
+        "the limits are those of the record the arm source serves now, accepted or not",
+        _FROM_THE_SOURCE,
+    ),
+    b(
+        "F8",
+        f"{LD}::test_f8_the_limit_judged_is_the_journalled_arming_s_not_a_tighter_one_the_source_serves_now",
+        "gateway.py",
+        "the limits are those of the record the arm source serves now, accepted or not",
+        _FROM_THE_SOURCE,
+    ),
+    b(
+        "F8",
+        f"{LD}::test_f8_a_journalled_arming_that_no_longer_reads_gives_no_limit_and_none_is_made_up",
+        "gateway.py",
+        "a journalled arming that does not read stops the poll instead of giving no limit",
+        (
+            "        except (ArmingError, ValueError):\n            return None\n        return rec if",
+            "        except ArithmeticError:\n            return None\n        return rec if",
+        ),
+    ),
+    b(
+        "F8",
+        f"{LD}::test_f8_a_position_that_is_no_trade_of_ours_is_not_judged_once_the_arming_is_lost",
+        "gateway.py",
+        "lots that are no trade of ours are judged by an arming nobody holds",
+        (
+            "        if raw is None or not any(t.held > 0 for t in self.oms.active()):\n",
+            "        if raw is None or not self._holding():\n",
+        ),
+    ),
+    b(
+        "F8",
+        f"{LD}::test_f8_a_latch_disarm_that_is_journalled_is_not_written_paged_or_reported_again_by_a_restart",
+        "gateway.py",
+        "with no arming held, the LATCH disarm already recorded for the arming is made again",
+        (
+            "        if self.arming is None:\n            self._recall_latch_disarm()\n",
+            "        if False:\n            self._recall_latch_disarm()\n",
+        ),
+    ),
+    b(
+        "F8",
+        f"{LD}::test_f8_a_latch_disarm_made_with_no_arming_held_is_not_made_again_by_a_restart",
+        "gateway.py",
+        "with no arming held, the LATCH disarm already recorded for the arming is made again",
+        (
+            "        if self.arming is None:\n            self._recall_latch_disarm()\n",
+            "        if False:\n            self._recall_latch_disarm()\n",
+        ),
+    ),
+    b(
+        "F8",
+        f"{LD}::test_f8_a_latch_fault_marked_before_a_restart_is_still_a_fault_after_it",
+        "gateway.py",
+        "the recorded LATCH disarm is taken back without its fault mark",
+        (
+            "        self.disarmed[code] = at\n        self.latch_fault = self._saved_latch_fault(raw)\n",
+            "        self.disarmed[code] = at\n",
+        ),
+    ),
+    b(
+        "CLOCK",
+        f"{CK}::test_guard_a_late_clock_answer_that_does_not_disarm_today_does_not_disarm",
+        "gateway.py",
+        "the stamp is compared with the host's time before the request alone",
+        (_SAMPLE, "self.skew.observe(clock.timestamp, asked)"),
+    ),
+    b(
+        "CLOCK",
+        f"{CK}::test_guard_a_true_skew_over_two_seconds_disarms_at_a_prompt_read",
+        "gateway.py",
+        "the first sample over the bound is let go",
+        (
+            "            except ClockError:\n                self.disarm(DisarmReason.CLOCK_SKEW)",
+            "            except ClockError:\n                if getattr(self, '_skew_seen', False):\n"
+            "                    self.disarm(DisarmReason.CLOCK_SKEW)\n                self._skew_seen = True",
+        ),
+    ),
+    b(
+        "CLOCK",
+        f"{CK}::test_guard_a_true_skew_of_two_seconds_or_less_does_not_disarm",
+        "gateway.py",
+        "the sample is 1.5 s more than the skew",
+        (_SAMPLE, _SAMPLE[:-1] + " + dt.timedelta(seconds=1.5))"),
+    ),
+    b(
+        "CLOCK",
+        f"{CK}::test_guard_a_late_answer_does_not_hide_a_true_skew_past_the_next_prompt_read",
+        "gateway.py",
+        "a skew over the bound does not disarm",
+        (
+            "            except ClockError:\n                self.disarm(DisarmReason.CLOCK_SKEW)",
+            "            except ClockError:\n                pass",
+        ),
+    ),
+    b(
+        "CLOCK",
+        f"{CK}::test_guard_the_skew_bound_is_two_seconds_and_cannot_be_set_wider",
+        "gateway.py",
+        "the bound is widened after the monitor is made",
+        (
+            "        self.skew = skew or SkewMonitor()\n",
+            "        self.skew = skew or SkewMonitor()\n        self.skew.max_s = 12.0\n",
+        ),
+    ),
+    b(
+        "CLOCK",
+        f"{CK}::test_a_clock_answer_seconds_late_with_no_true_skew_does_not_disarm_or_write_a_disarm_row",
+        "gateway.py",
+        "the stamp is compared with the host's time after the answer alone, so the answer's delay counts as skew",
+        (_SAMPLE, "self.skew.observe(clock.timestamp, answered)"),
+    ),
+    b(
+        "CLOCK",
+        f"{CKS}::test_clock_sample_counts_for_the_least_difference_it_proves",
+        "gateway.py",
+        "the stamp is compared with the middle of the read, not with the moment nearest to it",
+        (_NEAREST, "        return asked + (answered - asked) / 2\n"),
+    ),
+    b(
+        "CLOCK",
+        f"{CKS}::test_clock_sample_with_no_span_is_judged_against_the_time_after_the_answer_as_before",
+        "gateway.py",
+        "a wall clock set back during the read is judged against the time before the request",
+        (_NEAREST, "        return max(min(stamp, answered), asked)\n"),
+    ),
+    b(
+        "CLOCK",
+        f"{CKS}::test_clock_answer_that_is_late_hides_no_more_of_a_true_skew_than_the_time_it_took",
+        "gateway.py",
+        "a late answer hides twice the time it took",
+        (_NEAREST, "        return min(max(stamp, asked - (answered - asked)), answered)\n"),
+    ),
+    b(
+        "F9",
+        f"{FS}::test_guard_f9_a_flatten_sell_that_does_not_fill_is_cancelled_and_the_stop_rests_again_before_the_next_try",
+        "oms/manager.py",
+        "the stop does not go back between flatten tries",
+        (
+            "gives its own reason\n        self.save(t)\n        self.protect(t, positions, open_orders)\n",
+            "gives its own reason\n        self.save(t)\n",
+        ),
+        (
+            '            if t.state in ("open", "exiting"):\n                self.protect(t, positions, open_orders)\n'
+            "            if failed is not None:",
+            '            if t.state in ("open", "exiting") and not t.flatten_attempts:\n'
+            "                self.protect(t, positions, open_orders)\n            if failed is not None:",
+        ),
+    ),
+    b(
+        "F9",
+        f"{FS}::test_guard_f9_the_longest_time_without_a_stop_is_the_sell_s_ten_seconds_plus_the_wait_for_a_poll",
+        "oms/manager.py",
+        "a sell has 30 s before it is cancelled",
+        ("sell_timeout_s: float = 10.0", "sell_timeout_s: float = 30.0"),
+    ),
+    b(
+        "F9",
+        f"{FS}::test_guard_f9_while_the_sell_s_cancel_is_unconfirmed_no_stop_is_sent",
+        "oms/manager.py",
+        "a stop is sent while the sell's cancel is unconfirmed",
+        (
+            '                        self.note(t, "EXIT_CANCEL_UNCONFIRMED")\n',
+            '                        self.note(t, "EXIT_CANCEL_UNCONFIRMED")\n'
+            '                        req = stop_request(self._cid(t, "protect"), t.symbol, t.held, t.asset_class,'
+            " t.stop_price, t.stop_limit)\n"
+            '                        self.s.send("protect", t.trade_id, t.engine, req, entry=False)\n',
+        ),
+    ),
+    b(
+        "F9",
+        f"{FS}::test_guard_f9_while_the_sell_s_outcome_is_unknown_no_stop_is_sent",
+        "oms/manager.py",
+        "a stop is sent under a sell that is working or unknown",
+        (
+            "        if self._working_sell(t) is not None:\n            return\n        if not t.stop_cid and not",
+            "        if not t.stop_cid and not",
+        ),
+    ),
+]
+
+
+# the second round on these fixes: orders found again at the broker (FF-1, FF-6), the stop's level after a restart (FF-5),
+# the day's flows and whose lots are judged (FF-2, FF-3), late clock answers (FF-4), and edits a review found unnoticed
+GB = "unit/test_orders_given_back.py"
+SL = "unit/test_stop_level_after_restart.py"
+FR = "unit/test_flows_after_restart.py"
+CKR = "unit/test_clock_round_trip.py"
+SP = "unit/test_saves_and_arming_pins.py"
+
+BREAKS += [
+    b(
+        "FF-1",
+        f"{GB}::test_ff1_a_sell_the_disk_never_took_that_filled_is_not_sold_again_from_other_lots",
+        "oms/manager.py",
+        "the broker's order list is never read at a start",
+        (
+            "        if not self._list_due and not opened:\n            return True\n",
+            "        return True\n",
+        ),
+    ),
+    b(
+        "FF-1",
+        f"{GB}::test_ff1_an_unfilled_sell_the_disk_never_took_is_followed_to_its_end_and_the_stop_rests_again",
+        "oms/manager.py",
+        "the broker's order list is never read at a start",
+        (
+            "        if not self._list_due and not opened:\n            return True\n",
+            "        return True\n",
+        ),
+    ),
+    b(
+        "FF-1",
+        f"{GB}::test_ff1_a_stop_that_went_back_while_the_disk_was_full_is_the_trade_s_one_stop",
+        "oms/manager.py",
+        "the broker's order list is never read at a start",
+        (
+            "        if not self._list_due and not opened:\n            return True\n",
+            "        return True\n",
+        ),
+    ),
+    b(
+        "FF-1",
+        f"{GB}::test_ff1_after_a_partial_exit_the_disk_never_took_kill_3_sells_the_rest_and_no_more",
+        "oms/manager.py",
+        "the broker's order list is never read at a start",
+        (
+            "        if not self._list_due and not opened:\n            return True\n",
+            "        return True\n",
+        ),
+    ),
+    b(
+        "FF-1",
+        f"{GB}::test_ff1_an_option_s_lost_sell_is_found_the_same_way",
+        "oms/manager.py",
+        "the broker's order list is never read at a start",
+        (
+            "        if not self._list_due and not opened:\n            return True\n",
+            "        return True\n",
+        ),
+    ),
+    b(
+        "FF-6",
+        f"{GB}::test_ff6_lots_whose_stop_went_back_while_the_disk_was_full_can_still_be_sold_once",
+        "oms/manager.py",
+        "the broker's order list is never read at a start",
+        (
+            "        if not self._list_due and not opened:\n            return True\n",
+            "        return True\n",
+        ),
+    ),
+    b(
+        "FF-1",
+        f"{GB}::test_ff1_an_exit_asked_before_the_first_poll_finds_the_sell_first",
+        "oms/manager.py",
+        "the broker's order list is never read at a start",
+        ("        if not self._list_due and not opened:\n            return True\n", "        return True\n"),
+    ),
+    b(
+        "FF-1",
+        f"{GB}::test_ff1_the_time_an_adopted_sell_has_worked_runs_from_when_the_broker_took_it",
+        "outbox/store.py",
+        "a sell found at the broker counts as sent now",
+        (
+            "leg.sent_at, leg.ack_unmeasured = o.submitted_at or leg.sent_at, True",
+            "leg.sent_at, leg.ack_unmeasured = leg.sent_at, True",
+        ),
+    ),
+    b(
+        "FF-1",
+        f"{GB}::test_ff1_an_exit_asked_before_the_first_poll_finds_the_sell_first",
+        "oms/manager.py",
+        "what a found sell filled is not booked before the next sell is sized",
+        (
+            "            for t in mine.values():\n                self._book_known(t)\n",
+            "",
+        ),
+    ),
+    b(
+        "FF-1",
+        f"{GB}::test_ff1_what_an_adopted_sell_filled_in_part_is_booked_and_only_the_rest_is_sold",
+        "oms/manager.py",
+        "the broker's order list is never read at a start",
+        ("        if not self._list_due and not opened:\n            return True\n", "        return True\n"),
+    ),
+    b(
+        "FF-1",
+        f"{GB}::test_ff1_a_stop_sent_on_an_earlier_day_is_found_too",
+        "oms/manager.py",
+        "only today's orders are read",
+        (
+            "            day = min(dt.date.fromisoformat(t.date) for t in mine.values())\n",
+            "            day = self.now().astimezone(ET).date()\n",
+        ),
+    ),
+    b(
+        "FF-1",
+        f"{GB}::test_ff1_the_next_sell_never_takes_an_id_the_broker_has",
+        "outbox/store.py",
+        "the next leg's number is a count of the legs known",
+        (
+            "        return max((leg_seq(c) for c in used), default=-1) + 1\n",
+            "        return len(used)\n",
+        ),
+    ),
+    b(
+        "FF-1",
+        f"{GB}::test_ff1_an_order_that_is_not_the_trade_s_own_by_id_contract_and_side_is_never_booked[contract]",
+        "outbox/adopt.py",
+        "an order for another contract is taken for the trade's",
+        (
+            "contracts.get(trade_id) == o.symbol and",
+            "trade_id in contracts and",
+        ),
+    ),
+    b(
+        "FF-1",
+        f"{GB}::test_ff1_an_order_that_is_not_the_trade_s_own_by_id_contract_and_side_is_never_booked[side]",
+        "outbox/adopt.py",
+        "a buy is taken for the trade's sell",
+        (
+            ' and o.side == ("buy" if kind == "entry" else "sell"):',
+            ":",
+        ),
+    ),
+    b(
+        "FF-1",
+        f"{GB}::test_ff1_while_the_list_cannot_be_read_nothing_is_sold_or_cancelled_and_it_is_asked_again",
+        "oms/manager.py",
+        "a list that cannot be read is taken for an empty one",
+        (
+            "            except Exception:  # noqa: BLE001 — not read, or not understood: nothing is known, and it is asked again\n                return False\n",
+            "            except Exception:  # noqa: BLE001\n                lost = []\n",
+        ),
+    ),
+    b(
+        "FF-1",
+        f"{GB}::test_ff1_what_the_process_before_sent_while_it_still_held_the_lease_is_found_too",
+        "oms/manager.py",
+        "the list is read before this process may send",
+        (
+            "        self._list_asked = True\n        self.s.lease.assert_may_reduce()\n",
+            "        self._list_asked = True\n",
+        ),
+    ),
+    b(
+        "FF-1",
+        f"{GB}::test_ff1_kill_3_set_while_the_lease_is_awaited_goes_on_as_in_any_restart",
+        "oms/manager.py",
+        "the ladder stands still until the list is read",
+        (
+            "if self._list_unread(t) and (self._may_send() or self._working_sell(t) is not None):",
+            "if self._list_unread(t):",
+        ),
+    ),
+    b(
+        "FF-1",
+        f"{GB}::test_ff1_while_the_list_cannot_be_read_a_resting_stop_stays_as_it_is",
+        "oms/manager.py",
+        "nothing is held while the list has not been read",
+        (
+            "        return t.trade_id in self.unread\n",
+            "        return False\n",
+        ),
+    ),
+    b(
+        "FF-1",
+        f"{GB}::test_ff1_while_the_list_cannot_be_read_a_known_sell_is_neither_cancelled_nor_doubled",
+        "kill/controller.py",
+        "kill 2 cancels an exit while no stop may go back for it",
+        (
+            '            if leg.kind == "exit" and leg.intent_id in self.oms.unread:\n                continue',
+            "            if False:\n                continue",
+        ),
+    ),
+    b(
+        "FF-1",
+        f"{GB}::test_ff1_a_trade_opened_by_this_process_is_not_held_for_the_list",
+        "oms/manager.py",
+        "every open trade is held, not only the ones of the process before",
+        (
+            "        return t.trade_id in self.unread\n",
+            "        return bool(self.unread)\n",
+        ),
+    ),
+    b(
+        "FF-1",
+        f"{GB}::test_ff1_a_healthy_restart_reads_the_list_once_and_sends_nothing",
+        "oms/manager.py",
+        "the list is read again at every poll",
+        (
+            "        self._no_list, self._list_due = set(), set()\n        return True\n",
+            "        return True\n",
+        ),
+    ),
+    b(
+        "FF-1",
+        f"{GB}::test_ff1_a_start_with_no_trade_open_reads_no_list",
+        "oms/manager.py",
+        "the list is read with no trade open",
+        (
+            "        if not self._list_due and not opened:\n            return True\n        self._list_asked",
+            "        if not self._list_due and not opened:\n            self.s.b.orders_since(self.now())\n            return True\n        self._list_asked",
+        ),
+    ),
+    b(
+        "FF-1",
+        f"{GB}::test_ff1_what_was_found_is_in_the_journal_for_the_process_after",
+        "outbox/store.py",
+        "an order found at the broker is not journalled",
+        (
+            "        leg = self.sent(kind, intent_id, engine, req, must_journal=False)\n",
+            "        leg = self.legs[o.client_order_id] = Leg(o.client_order_id, intent_id, engine, kind, req, self.now())\n"
+            "        leg.state = step(leg.state, S.SENT)\n",
+        ),
+    ),
+    b(
+        "FF-1",
+        f"{GB}::test_ff1_an_order_found_while_the_journal_still_takes_nothing_is_the_trade_s_all_the_same",
+        "outbox/store.py",
+        "an order found is dropped when the journal cannot take it",
+        (
+            "leg = self.sent(kind, intent_id, engine, req, must_journal=False)\n        leg.sent_at",
+            "leg = self.sent(kind, intent_id, engine, req)\n        leg.sent_at",
+        ),
+    ),
+    b(
+        "FF-1",
+        f"{GB}::test_ff1_a_failed_read_that_pauses_the_order_list_holds_the_exits_until_the_list_answers",
+        "oms/manager.py",
+        "a list that cannot be read is taken for an empty one",
+        (
+            "            except Exception:  # noqa: BLE001 — not read, or not understood: nothing is known, and it is asked again\n                return False\n",
+            "            except Exception:  # noqa: BLE001\n                lost = []\n",
+        ),
+    ),
+    b(
+        "FF-5",
+        f"{SL}::test_ff5_a_move_under_the_raised_stop_is_refused_after_a_restart_from_an_older_file",
+        "oms/manager.py",
+        "the stop's level is the older file's",
+        (
+            "            self._raised(t)\n",
+            "",
+        ),
+    ),
+    b(
+        "FF-5",
+        f"{SL}::test_ff5_an_exit_that_does_not_fill_puts_the_stop_back_at_the_raised_level",
+        "oms/manager.py",
+        "the stop's level is the older file's",
+        (
+            "            self._raised(t)\n",
+            "",
+        ),
+    ),
+    b(
+        "FF-5",
+        f"{SL}::test_ff5_a_refused_raise_is_not_the_level_when_the_old_stop_could_not_go_back_either",
+        "oms/manager.py",
+        "a refused stop counts for the level",
+        (
+            'x.kind == "protect" and x.state not in (S.REFUSED, S.REJECTED)',
+            'x.kind == "protect"',
+        ),
+    ),
+    b(
+        "FF-5",
+        f"{SL}::test_ff5_the_newest_stop_says_the_level_and_not_the_highest_one",
+        "oms/manager.py",
+        "the level is the highest stop ever sent",
+        (
+            "newest = max(sent, key=lambda x: leg_seq(x.cid), default=None)",
+            "newest = max(sent, key=lambda x: x.request.stop_price or 0, default=None)",
+        ),
+    ),
+    b(
+        "FF-5",
+        f"{SL}::test_ff5_a_level_between_two_ticks_stays_as_it_was_asked",
+        "oms/manager.py",
+        "the order's tick replaces the level that was asked",
+        (
+            'if level is None or level <= to_tick(t.stop_price, t.asset_class, "up"):',
+            "if level is None or level <= t.stop_price:",
+        ),
+    ),
+    b(
+        "FF-5",
+        f"{SL}::test_ff5_a_remembered_raise_that_was_made_is_not_still_waiting_after_the_restart",
+        "oms/manager.py",
+        "a remembered raise that was made waits on",
+        (
+            "        if t.stop_deferred is not None and to_tick(",
+            "        if False and to_tick(",
+        ),
+    ),
+    b(
+        "FF-2",
+        f"{FR}::test_ff2_a_withdrawal_is_not_a_loss_after_a_restart",
+        "gateway.py",
+        "the day's flows are not read again after a restart",
+        (
+            "        if self._flows_day == day:\n            return True\n",
+            "        return True\n",
+        ),
+    ),
+    b(
+        "FF-2",
+        f"{FR}::test_ff2_a_deposit_hides_no_loss_after_a_restart",
+        "gateway.py",
+        "the day's flows are not read again after a restart",
+        (
+            "        if self._flows_day == day:\n            return True\n",
+            "        return True\n",
+        ),
+    ),
+    b(
+        "FF-2",
+        f"{FR}::test_ff2_a_restart_reads_the_flows_once",
+        "gateway.py",
+        "the day's flows are not read again after a restart",
+        (
+            "        if self._flows_day == day:\n            return True\n",
+            "        return True\n",
+        ),
+    ),
+    b(
+        "FF-2",
+        f"{FR}::test_ff2_an_arming_restored_with_nothing_held_has_the_flows_too",
+        "gateway.py",
+        "a restored arming is judged without the day's flows",
+        (
+            "            if not self._flows_known():  # FF-2",
+            "            if False:  # FF-2",
+        ),
+    ),
+    b(
+        "FF-2",
+        f"{FR}::test_ff2_a_deposit_hides_no_loss_after_a_restart[gone]",
+        "gateway.py",
+        "the journalled arming is judged without the day's flows",
+        (
+            "            if arm is None or not self._flows_known():",
+            "            if arm is None:",
+        ),
+    ),
+    b(
+        "FF-2",
+        f"{FR}::test_ff2_while_the_flows_cannot_be_read_nothing_is_judged_the_state_says_so_and_they_are_asked_again",
+        "gateway.py",
+        "flows that cannot be read count as none",
+        (
+            '        self._condition("CASH_FLOWS_UNREADABLE")\n        return False\n',
+            '        self._condition("CASH_FLOWS_UNREADABLE")\n        return True\n',
+        ),
+    ),
+    b(
+        "FF-2",
+        f"{FR}::test_ff2_while_the_flows_cannot_be_read_nothing_is_judged_the_state_says_so_and_they_are_asked_again",
+        "gateway.py",
+        "the state does not say that no limit is judged",
+        (
+            '*(("CASH_FLOWS_UNREADABLE",) if self._flows_unread else ()),',
+            "*(),",
+        ),
+    ),
+    b(
+        "FF-2",
+        f"{FR}::test_ff2_an_arming_waits_for_the_flows_and_is_then_restored",
+        "gateway.py",
+        "flows that could not be read are never asked for again",
+        (
+            "            self._flows_unread = False\n            self._read_arm(account)\n",
+            "            self._read_arm(account)\n",
+        ),
+    ),
+    b(
+        "FF-2",
+        f"{FR}::test_ff2_flows_read_on_one_day_are_not_the_next_day_s",
+        "gateway.py",
+        "flows read on an earlier day count for this one",
+        (
+            "        if self._flows_day == day:\n",
+            "        if self._flows_day is not None:\n",
+        ),
+        (
+            "            self.cash_flows, self._flows_day = self.b.cash_flows(day), day\n        except Exception:  # noqa: BLE001 — unreadable: no adjustment",
+            "            if self._flows_day is None:\n                self.cash_flows, self._flows_day = self.b.cash_flows(day), day\n        except Exception:  # noqa: BLE001 — unreadable: no adjustment",
+        ),
+    ),
+    b(
+        "FF-3",
+        f"{FR}::test_ff3_lots_that_are_no_trade_of_ours_are_not_judged_by_an_arming_that_is_not_held",
+        "gateway.py",
+        "lots that are no trade of ours are judged by an arming nobody holds",
+        (
+            "        if raw is None or not any(t.held > 0 for t in self.oms.active()):\n",
+            "        if raw is None or not self._holding():\n",
+        ),
+    ),
+    b(
+        "FF-3",
+        f"{FR}::test_ff3_a_trade_of_ours_held_past_the_arming_s_end_is_judged_on",
+        "gateway.py",
+        "the journalled arming is judged only until its own end",
+        (
+            "        return rec if rec.issued_at.astimezone(ET).date() == self.ny_date() else None\n",
+            "        return rec if self.now() < rec.expires_at else None\n",
+        ),
+    ),
+    b(
+        "FF-4",
+        f"{CKR}::test_ff4_a_true_skew_behind_late_answers_takes_no_entry_once_the_last_proof_is_old",
+        "gateway.py",
+        "every answer of the broker clock is a good reading, however late",
+        (
+            "            if clock is not None and _skew_within(clock.timestamp, asked, answered, took, self.skew.max_s):\n",
+            "            if clock is not None:\n",
+        ),
+    ),
+    b(
+        "FF-4",
+        f"{CKR}::test_ff4_a_new_process_that_only_ever_had_late_answers_takes_no_entry_at_all",
+        "gateway.py",
+        "every answer of the broker clock is a good reading, however late",
+        (
+            "            if clock is not None and _skew_within(clock.timestamp, asked, answered, took, self.skew.max_s):\n",
+            "            if clock is not None:\n",
+        ),
+    ),
+    b(
+        "FF-4",
+        f"{CKR}::test_ff4_a_late_answer_does_not_count_a_failed_read_as_mended",
+        "gateway.py",
+        "every answer of the broker clock is a good reading, however late",
+        (
+            "            if clock is not None and _skew_within(clock.timestamp, asked, answered, took, self.skew.max_s):\n",
+            "            if clock is not None:\n",
+        ),
+    ),
+    b(
+        "FF-4",
+        f"{CKR}::test_ff4_one_late_answer_between_agreeing_clocks_neither_disarms_nor_holds_an_entry",
+        "gateway.py",
+        "one late answer counts as a failed read",
+        (
+            "            if clock is not None and _skew_within(clock.timestamp, asked, answered, took, self.skew.max_s):\n",
+            "            self._clock_failed = True\n            if clock is not None and _skew_within(clock.timestamp, asked, answered, took, self.skew.max_s):\n",
+        ),
+    ),
+    b(
+        "FF-4",
+        f"{CKR}::test_ff4_a_prompt_answer_at_the_bound_is_a_fresh_reading",
+        "gateway.py",
+        "a reading at the bound is not a good one",
+        (
+            "abs((host - stamp).total_seconds()) <= max_s for host",
+            "abs((host - stamp).total_seconds()) < max_s for host",
+        ),
+    ),
+    b(
+        "FF-4",
+        f"{CKR}::test_ff4_a_host_clock_stepped_during_a_read_is_not_taken_for_a_good_reading",
+        "gateway.py",
+        "only the end of the read nearer the stamp counts",
+        (
+            "        return all(\n            abs((host - stamp)",
+            "        return any(\n            abs((host - stamp)",
+        ),
+    ),
+    b(
+        "FF-4",
+        f"{CKR}::test_ff4_a_late_answer_whose_time_a_clock_set_back_hides_is_not_a_good_reading",
+        "gateway.py",
+        "the time an answer took is told by the wall clock alone",
+        (
+            "for host in (asked, answered, asked + took, answered - took)",
+            "for host in (asked, answered)",
+        ),
+    ),
+    b(
+        "FF-7",
+        f"{SP}::test_ff7_both_files_are_written_again_by_one_poll_with_room",
+        "oms/manager.py",
+        "only the first unsaved trade is written again",
+        (
+            "        for tid in sorted(self._unsaved):\n",
+            "        for tid in sorted(self._unsaved)[:1]:\n",
+        ),
+    ),
+    b(
+        "FF-7",
+        f"{SP}::test_ff7_one_trade_saved_does_not_forget_the_other",
+        "oms/manager.py",
+        "one trade saved forgets every other unsaved one",
+        (
+            "            return\n        self._unsaved.discard(t.trade_id)\n",
+            "            return\n        self._unsaved.clear()\n",
+        ),
+    ),
+    b(
+        "FF-9",
+        f"{SP}::test_ff9_two_trades_unsaved_in_one_episode_are_one_page_under_its_own_name",
+        "oms/manager.py",
+        "the page's name is another",
+        (
+            'TRADE_FILE_UNWRITABLE = "TRADE_FILE_UNWRITABLE"',
+            'TRADE_FILE_UNWRITABLE = "TRADE_FILE_UNSAVED"',
+        ),
+    ),
+    b(
+        "FF-9",
+        f"{SP}::test_ff9_two_trades_unsaved_in_one_episode_are_one_page_under_its_own_name",
+        "oms/manager.py",
+        "each trade of the episode is paged",
+        (
+            "            first = not self._unsaved\n",
+            "            first = t.trade_id not in self._unsaved\n",
+        ),
+    ),
+    b(
+        "FF-9",
+        f"{SP}::test_ff9_a_value_error_of_a_save_is_raised_and_not_taken_for_a_full_disk",
+        "oms/manager.py",
+        "a trade that cannot be written as JSON is taken for a full disk",
+        (
+            "            self.store.save(t)\n        except OSError:\n",
+            "            self.store.save(t)\n        except (OSError, ValueError):\n",
+        ),
+    ),
+    b(
+        "FF-9",
+        f"{SP}::test_ff9_a_latch_disarm_only_one_of_its_two_records_has_is_not_made_again_by_a_restart",
+        "gateway.py",
+        "the recorded LATCH disarm is read from the file only",
+        (
+            "        at = {**self._journal_disarms, **self._saved_disarms(raw)}.get(code)\n",
+            "        at = self._saved_disarms(raw).get(code)\n",
+        ),
+    ),
+    b(
+        "FF-9",
+        f"{SP}::test_ff9_a_latch_disarm_only_one_of_its_two_records_has_is_not_made_again_by_a_restart",
+        "gateway.py",
+        "the recorded LATCH disarm is read from the journal only",
+        (
+            "        at = {**self._journal_disarms, **self._saved_disarms(raw)}.get(code)\n",
+            "        at = self._journal_disarms.get(code)\n",
+        ),
+    ),
+    b(
+        "FF-9",
+        f"{SP}::test_ff9_the_time_of_a_latch_disarm_is_the_file_s_when_both_have_one_as_a_restore_reads_it",
+        "gateway.py",
+        "the journal's time of the LATCH disarm goes before the file's",
+        (
+            "        at = {**self._journal_disarms, **self._saved_disarms(raw)}.get(code)\n",
+            "        at = {**self._saved_disarms(raw), **self._journal_disarms}.get(code)\n",
+        ),
+    ),
+    b(
+        "FF-9",
+        f"{SP}::test_ff9_an_arming_stamped_in_another_zone_is_of_its_new_york_day",
+        "gateway.py",
+        "the arming's day is read in the zone it was stamped in",
+        (
+            "        return rec if rec.issued_at.astimezone(ET).date() == self.ny_date() else None\n",
+            "        return rec if rec.issued_at.date() == self.ny_date() else None\n",
+        ),
+    ),
+    b(
+        "FF-9",
+        f"{SP}::test_ff9_the_evening_is_still_the_arming_s_day_when_the_utc_day_is_over",
+        "gateway.py",
+        "today is the UTC day",
+        (
+            "        return rec if rec.issued_at.astimezone(ET).date() == self.ny_date() else None\n",
+            "        return rec if rec.issued_at.astimezone(ET).date() == self.now().astimezone(dt.UTC).date() else None\n",
+        ),
+    ),
+    b(
+        "FF-9",
+        f"{SP}::test_ff9_an_arming_held_but_disarmed_is_still_the_one_judged",
+        "gateway.py",
+        "a disarmed arming counts as none held",
+        (
+            "        arm = self.arming\n        if arm is None:\n            arm = self._day_arming()",
+            "        arm = self.arming if self.armed() else None\n        if arm is None:\n            arm = self._day_arming()",
+        ),
+    ),
+    b(
+        "FF-9",
+        f"{SP}::test_ff9_a_trade_of_ours_is_judged_when_the_view_does_not_show_its_lots",
+        "gateway.py",
+        "only the broker's positions say that something is held",
+        (
+            "        if raw is None or not any(t.held > 0 for t in self.oms.active()):\n",
+            "        if raw is None or not any(p.qty != 0 for p in self.positions.values()):\n",
+        ),
+    ),
+]
+
+
+# The standing stops (risk/standing.py; F6 engine_silent, exit_not_flat, sell_refused, held_past_close, blind_exits)
+# and the first-fill closers (F7; protect/first_stop.py). An edit to gateway.py's or the manager's own lines is used
+# only where the guard is theirs. Two guards of unit/test_blind_exits.py have no entry, because no one edit turns them
+# red: an intent posted twice is stopped twice over (the gateway answers `duplicate`, and the tie to its trade is
+# already there), and an exit with no trade never reaches the count (`NO_TRADE` is answered before it).
+SE = "unit/test_silent_engine.py"
+ENF = "unit/test_exit_not_flat.py"
+SRD = "unit/test_sell_refusals_disarm.py"
+HPC = "unit/test_held_past_close.py"
+BLX = "unit/test_blind_exits.py"
+CP = "unit/test_closers_proven.py"
+STK = "unit/test_standing_stops_kept.py"
+ST = "risk/standing.py"
+_NOT_PAGED = ('        gw._page_once(f"LATCH_{kind.upper()}")\n', "")
+_NOT_CLOSED = (
+    '            gw.oms.flatten_isolated(t, "ENGINE_SILENT", gw.positions, gw.open_orders)\n',
+    "            pass\n",
+)
+_FROM_THE_START = ("mono - self._started if age is None else age", "mono - self._started")
+_ANY_ENGINE = ("for t in gw.oms.active(e) if t.held > 0]", "for t in gw.oms.active() if t.held > 0]")
+_WALL_CLOCK = (
+    ("        self._started = gw.hb.monotonic()", "        self._started = gw.now().timestamp()"),
+    ("self._session_since = gw.hb.monotonic()\n", "self._session_since = gw.now().timestamp()\n"),
+    ("mono, age = gw.hb.monotonic(), gw.hb.age_s(engine)\n", "mono, age = gw.now().timestamp(), None\n"),
+)
+_NINE_MINUTES = ("engine_silent_s: float = 600.0", "engine_silent_s: float = 540.0")
+_RULE_SELLS = (
+    "            self._all_found([t for t in self.gw.oms.active() if t.held > 0 and self._not_flat(t)], EXIT_NOT_FLAT)\n",
+    "            self._all_found([t for t in self.gw.oms.active() if t.held > 0 and self._not_flat(t)], EXIT_NOT_FLAT)\n"
+    "            for t in self.gw.oms.active():\n"
+    "                if t.held > 0 and self._not_flat(t):\n"
+    '                    self.gw.oms.flatten_isolated(t, "EXIT_NOT_FLAT", self.gw.positions, self.gw.open_orders)\n',
+)
+_ATTEMPTS = ("if x is not t and x.engine == t.engine\n", "if x.engine == t.engine\n")
+_NO_BLIND_TRIP = ("            self._found(t, BLIND_EXITS)\n", "            pass\n")
+
+BREAKS += [
+    # ---- F6: engine_silent -----------------------------------------------------------------------------------
+    b(
+        "F6",
+        f"{SE}::test_f6_an_engine_silent_for_ten_minutes_with_its_trade_open_has_that_trade_flattened",
+        ST,
+        "a silent engine's trades are not closed",
+        _NOT_CLOSED,
+    ),
+    b(
+        "F6",
+        f"{SE}::test_f6_the_silent_close_is_one_collared_limit_sell_at_a_time_never_a_market_order",
+        ST,
+        "a silent engine's trades are not closed",
+        _NOT_CLOSED,
+    ),
+    b(
+        "F6",
+        f"{SE}::test_f6_a_silent_engine_with_a_trade_open_trips_the_standing_latch_and_is_disarmed_for_it",
+        ST,
+        "silence closes the trades and trips no latch",
+        ("            self._all_found(held, ENGINE_SILENT)\n", "            pass\n"),
+    ),
+    b(
+        "F6",
+        f"{SE}::test_f6_a_silent_engine_with_a_trade_open_is_paged_once_at_the_priority_that_wakes",
+        ST,
+        "a standing stop that trips is not paged",
+        _NOT_PAGED,
+    ),
+    b(
+        "F6",
+        f"{SE}::test_f6_after_a_restart_the_ten_minutes_run_from_the_gateways_own_start",
+        ST,
+        "an engine that has not beaten since the start is never silent",
+        ("mono - self._started if age is None else age", "0.0 if age is None else age"),
+    ),
+    b(
+        "F6",
+        f"{SE}::test_f6_after_a_restart_the_ten_minutes_run_from_the_gateways_own_start",
+        ST,
+        "the arming is restored though the engine with a trade has not been heard",
+        ("        return any(gw.hb.age_s(e) is None and any(", "        return any(False and any("),
+    ),
+    b(
+        "F6",
+        f"{SE}::test_f6_a_heartbeat_after_a_restart_is_what_the_ten_minutes_run_from",
+        ST,
+        "silence is timed from the gateway's start, whatever the engine sent since",
+        _FROM_THE_START,
+    ),
+    b(
+        "F6",
+        f"{SE}::test_guard_f6_nine_minutes_of_silence_does_nothing_more_than_today",
+        "risk/limits.py",
+        "nine minutes of silence are enough",
+        _NINE_MINUTES,
+    ),
+    b(
+        "F6",
+        f"{SE}::test_guard_f6_a_silent_engine_with_no_trade_open_is_not_flattened_or_disarmed",
+        ST,
+        "a silent engine with nothing held trips the latch",
+        (
+            "        fault: Exception | None = None\n        held = [",
+            "        fault: Exception | None = None\n        if any(self._silent(e) for e in gw.engines):\n"
+            "            self._trip(ENGINE_SILENT)\n        held = [",
+        ),
+    ),
+    b(
+        "F6",
+        f"{SE}::test_guard_f6_another_engines_trades_are_untouched",
+        ST,
+        "one engine's silence closes every engine's trades",
+        _ANY_ENGINE,
+    ),
+    b(
+        "F6",
+        f"{SE}::test_guard_f6_a_delivery_which_is_no_engines_trade_is_never_sold_for_silence",
+        ST,
+        "the gateway's own trades are judged like an engine's, and it sends no heartbeat",
+        (
+            "        held = [t for e in gw.engines if",
+            '        held = [t for e in [*gw.engines, "execution"] if',
+        ),
+    ),
+    b(
+        "F6",
+        f"{SE}::test_guard_f6_outside_the_session_nothing_is_sent",
+        ST,
+        "silence counts outside the session",
+        (
+            "        if not gw._in_session():\n            self._session_since = None\n            return\n        if self._session_since is None:",
+            "        if self._session_since is None:",
+        ),
+        (
+            "        if self._session_since is None or not gw._in_session():\n",
+            "        if self._session_since is None:\n",
+        ),
+    ),
+    b(
+        "F6",
+        f"{SE}::test_guard_f6_a_heartbeat_that_returns_before_ten_minutes_cancels_the_count",
+        ST,
+        "silence is timed from the gateway's start, whatever the engine sent since",
+        _FROM_THE_START,
+    ),
+    b(
+        "F6",
+        f"{SE}::test_guard_f6_a_wall_clock_that_jumps_an_hour_is_not_an_hour_of_silence",
+        ST,
+        "silence is timed on the gateway's wall clock",
+        *_WALL_CLOCK,
+    ),
+    b(
+        "F6",
+        f"{SE}::test_guard_f6_a_wall_clock_jump_right_after_a_restart_is_not_silence_since_the_start",
+        ST,
+        "silence since the start is timed on the gateway's wall clock",
+        ("        self._started = gw.hb.monotonic()", "        self._started = gw.now().timestamp()"),
+        (
+            "silent = min(mono - self._started if age is None else age, mono - self._session_since)",
+            "silent = gw.now().timestamp() - self._started if age is None else age",
+        ),
+    ),
+    b(
+        "F6",
+        f"{SE}::test_guard_f6_after_a_restart_nine_minutes_from_the_start_do_nothing",
+        "risk/limits.py",
+        "eight minutes of silence are enough",
+        ("engine_silent_s: float = 600.0", "engine_silent_s: float = 480.0"),
+    ),
+    # ---- exit_not_flat ---------------------------------------------------------------------------------------
+    b(
+        "ENF",
+        f"{ENF}::test_an_exit_first_asked_five_minutes_ago_with_its_trade_not_flat_trips_the_standing_latch",
+        ST,
+        "an exit not flat after five minutes trips nothing",
+        (
+            "            self._all_found([t for t in self.gw.oms.active() if t.held > 0 and self._not_flat(t)], EXIT_NOT_FLAT)\n",
+            "            pass\n",
+        ),
+    ),
+    b(
+        "ENF",
+        f"{ENF}::test_an_exit_not_flat_after_five_minutes_is_paged_once_at_the_priority_that_wakes",
+        ST,
+        "a standing stop that trips is not paged",
+        _NOT_PAGED,
+    ),
+    b(
+        "ENF",
+        f"{ENF}::test_the_five_minutes_run_from_the_first_ask_not_from_the_latest",
+        ST,
+        "a later ask starts the five minutes again",
+        ('        if not t.exit_asked_at and (kind == "flatten"', '        if (kind == "flatten"'),
+    ),
+    b(
+        "ENF",
+        f"{ENF}::test_a_flatten_first_asked_five_minutes_ago_with_its_trade_not_flat_trips_the_standing_latch_too",
+        ST,
+        "a flatten starts no five minutes",
+        ('(kind == "flatten" or int(', '(kind != "flatten" and int('),
+    ),
+    b(
+        "ENF",
+        f"{ENF}::test_the_rule_sends_nothing_new_and_leaves_the_trade_under_its_stop",
+        ST,
+        "the rule closes the trade itself",
+        _RULE_SELLS,
+    ),
+    b(
+        "ENF",
+        f"{ENF}::test_guard_a_trade_flat_at_four_minutes_fifty_nine_disarms_nothing",
+        "risk/limits.py",
+        "four minutes are enough",
+        ("exit_not_flat_s: float = 300.0", "exit_not_flat_s: float = 240.0"),
+    ),
+    b(
+        "ENF",
+        f"{ENF}::test_guard_a_trade_closed_by_its_stop_inside_five_minutes_disarms_nothing",
+        ST,
+        "a trade already flat is judged",
+        (
+            "for t in self.gw.oms.active() if t.held > 0 and self._not_flat(t)]",
+            "for t in self.gw.oms.trades.values() if self._not_flat(t)]",
+        ),
+    ),
+    b(
+        "ENF",
+        f"{ENF}::test_guard_a_trade_with_no_exit_asked_is_never_disarmed_for_staying_open",
+        ST,
+        "a trade with no exit asked is judged from its opening",
+        (
+            "        return bool(t.exit_asked_at) and ",
+            "        return not t.exit_asked_at or ",
+        ),
+    ),
+    b(
+        "ENF",
+        f"{ENF}::test_guard_five_minutes_after_an_unfilled_exit_the_gateway_has_sent_nothing_and_the_stop_rests",
+        ST,
+        "the rule closes the trade itself",
+        _RULE_SELLS,
+    ),
+    # ---- sell_refused ----------------------------------------------------------------------------------------
+    b(
+        "SRD",
+        f"{SRD}::test_three_broker_refusals_of_a_sell_trip_the_standing_latch_and_disarm",
+        ST,
+        "a blocked trade trips nothing",
+        (
+            "        gw = self.gw\n        day = gw.ny_date()\n        if kind in",
+            "        gw = self.gw\n        if kind == SELL_REFUSED:\n            return\n        day = gw.ny_date()\n        if kind in",
+        ),
+    ),
+    b(
+        "SRD",
+        f"{SRD}::test_three_refusals_of_the_gateways_own_flatten_sells_trip_it_too",
+        ST,
+        "the sell refusals are not checked at a poll",
+        ("        self._checked(SELL_REFUSED, self._sells_refused)\n", ""),
+        ("for kind in [k for k, stood in t.latched.items() if not stood]:", "for kind in list[str]():"),
+    ),
+    b(
+        "SRD",
+        f"{SRD}::test_guard_the_third_refusal_blocks_the_trade_and_pages_once_at_the_priority_that_wakes",
+        "oms/manager.py",
+        "the block comes at the fourth refusal",
+        ("MAX_SELL_REFUSALS = 3", "MAX_SELL_REFUSALS = 4"),
+    ),
+    b(
+        "SRD",
+        f"{SRD}::test_guard_after_every_refusal_the_stop_is_put_back",
+        "oms/manager.py",
+        "a refused sell leaves the trade with no stop",
+        (
+            '                self._tpage(t, "SELL_REFUSED_REPEATEDLY")\n            t.state = "open"\n'
+            "            self.protect(t, positions, open_orders)\n",
+            '                self._tpage(t, "SELL_REFUSED_REPEATEDLY")\n            t.state = "open"\n',
+        ),
+    ),
+    b(
+        "SRD",
+        f"{SRD}::test_guard_a_blocked_trade_sends_no_ordinary_exit",
+        "oms/manager.py",
+        "a blocked trade's exit is sent as a flatten's is",
+        (
+            '                kind != "flatten"\n                or not self.in_session()',
+            "                not self.in_session()",
+        ),
+    ),
+    b(
+        "SRD",
+        f"{SRD}::test_guard_a_blocked_trades_flatten_tries_one_collared_limit_each_30_s_in_session_never_a_market_order",
+        "oms/manager.py",
+        "a blocked trade's flatten tries every 10 s",
+        ("BLOCKED_SELL_EVERY = dt.timedelta(seconds=30)", "BLOCKED_SELL_EVERY = dt.timedelta(seconds=10)"),
+    ),
+    b(
+        "SRD",
+        f"{SRD}::test_guard_a_blocked_trades_flatten_sends_nothing_after_the_close",
+        "oms/manager.py",
+        "a blocked trade's flatten sells outside the session",
+        (
+            '                kind != "flatten"\n                or not self.in_session()',
+            '                kind != "flatten"',
+        ),
+    ),
+    # ---- held_past_close -------------------------------------------------------------------------------------
+    b(
+        "HPC",
+        f"{HPC}::test_a_position_held_past_the_session_close_trips_the_standing_latch_and_disarms",
+        ST,
+        "a position held past the close trips nothing",
+        ("        self._all_found(held, HELD_PAST_CLOSE)\n", "        pass\n"),
+    ),
+    b(
+        "HPC",
+        f"{HPC}::test_a_position_held_past_the_close_trips_the_latch_also_when_nothing_was_armed",
+        ST,
+        "only an armed gateway is judged",
+        (
+            "        self._all_found(held, HELD_PAST_CLOSE)\n",
+            "        if self.gw.arming is not None:\n            self._all_found(held, HELD_PAST_CLOSE)\n",
+        ),
+    ),
+    b(
+        "HPC",
+        f"{HPC}::test_a_position_found_held_the_morning_after_a_close_nobody_watched_trips_the_latch_too",
+        ST,
+        "a trade of an earlier day is judged only by today's close",
+        (
+            "return t.date < self.gw.ny_date().isoformat() or (close is not None and self.gw.now() >= close)",
+            "return close is not None and self.gw.now() >= close",
+        ),
+    ),
+    b(
+        "HPC",
+        f"{HPC}::test_guard_flat_at_the_close_disarms_nothing",
+        ST,
+        "a trade flat by the close is judged",
+        (
+            "held = [t for t in self.gw.oms.active() if t.held > 0 and self._past_close(t) and at_the_broker(t)]",
+            "held = [t for t in self.gw.oms.trades.values() if self._past_close(t) and at_the_broker(t)]",
+        ),
+        (
+            "            return pos is not None and pos.qty > 0\n",
+            "            return True\n",
+        ),
+    ),
+    b(
+        "HPC",
+        f"{HPC}::test_guard_a_trade_closed_in_the_last_seconds_before_the_close_disarms_nothing",
+        ST,
+        "the last minute before the close counts as past it",
+        (
+            "self.gw.now() >= close)\n",
+            "self.gw.now() >= close - dt.timedelta(minutes=1))\n",
+        ),
+    ),
+    b(
+        "HPC",
+        f"{HPC}::test_guard_no_trade_at_the_close_disarms_nothing",
+        ST,
+        "the close itself trips the latch, with nothing held",
+        (
+            "        self._all_found(held, HELD_PAST_CLOSE)\n",
+            "        self._all_found(held, HELD_PAST_CLOSE)\n"
+            "        if (close := self.gw._close_at()) is not None and self.gw.now() >= close:\n"
+            "            self._trip(HELD_PAST_CLOSE)\n",
+        ),
+    ),
+    # ---- blind_exits -----------------------------------------------------------------------------------------
+    b(
+        "BLX",
+        f"{BLX}::test_the_first_blind_exit_of_a_second_trade_that_day_trips_the_standing_latch_and_disarms",
+        ST,
+        "a second trade's blind exit trips nothing",
+        _NO_BLIND_TRIP,
+    ),
+    b(
+        "BLX",
+        f"{BLX}::test_the_latch_is_paged_once_at_the_priority_that_wakes",
+        ST,
+        "a standing stop that trips is not paged",
+        _NOT_PAGED,
+    ),
+    b(
+        "BLX",
+        f"{BLX}::test_a_restart_between_the_first_trades_blind_exit_and_the_seconds_does_not_lose_the_count",
+        "gateway.py",
+        "a restart does not read the day's intents back from the journal",
+        ('                self.intents[r["intent_id"]] = body\n', "                pass\n"),
+    ),
+    b(
+        "BLX",
+        f"{BLX}::test_three_blind_attempts_on_one_trade_and_then_the_first_on_a_second_trade_trip_it",
+        ST,
+        "a second trade's blind exit trips nothing",
+        _NO_BLIND_TRIP,
+    ),
+    b(
+        "BLX",
+        f"{BLX}::test_a_later_attempt_is_a_blind_exit_of_its_trade_like_the_first",
+        ST,
+        "only the code EXIT_BLIND itself is a blind exit",
+        ('BLIND: Final = re.compile(r"EXIT_BLIND(_R\\d+)?")', 'BLIND: Final = re.compile(r"EXIT_BLIND")'),
+    ),
+    b(
+        "BLX",
+        f"{BLX}::test_guard_the_second_trades_blind_exit_itself_goes_out_as_any_other",
+        ST,
+        "a fault in the stop's own hook stops the engine's exit",
+        (
+            "            self._found(t, BLIND_EXITS)\n",
+            '            self._found(t, BLIND_EXITS)\n            raise KeyError("blind")\n',
+        ),
+        (
+            "        except Exception as e:  # noqa: BLE001 — no exit waits on a stop; told as a latch that could not be kept\n",
+            "        except OSError:\n",
+        ),
+    ),
+    b(
+        "BLX",
+        f"{BLX}::test_guard_one_blind_exit_does_nothing_more_than_today",
+        ST,
+        "one blind exit trips the latch",
+        (
+            " and any(\n"
+            "            self._blind(x, day) for x in self.gw.oms.trades.values() if x is not t and x.engine == t.engine\n"
+            "        ):\n",
+            ":\n",
+        ),
+    ),
+    b(
+        "BLX",
+        f"{BLX}::test_guard_three_blind_attempts_on_one_trade_do_nothing_more_than_one",
+        ST,
+        "attempts are counted, not trades",
+        _ATTEMPTS,
+    ),
+    b(
+        "BLX",
+        f"{BLX}::test_guard_blind_exits_of_two_trades_on_different_days_do_not_add_up",
+        ST,
+        "blind exits of earlier days are counted",
+        ("                if parse_intent_id(iid)[1] == day:", "                if parse_intent_id(iid)[1] <= day:"),
+    ),
+    b(
+        "BLX",
+        f"{BLX}::test_guard_another_engines_blind_exit_does_not_count",
+        ST,
+        "another engine's blind exit is counted",
+        ("if x is not t and x.engine == t.engine\n", "if x is not t\n"),
+    ),
+    b(
+        "BLX",
+        f"{BLX}::test_guard_exits_whose_reason_is_not_blind_are_not_counted",
+        ST,
+        "every exit counts as a blind one",
+        (
+            '        if BLIND.fullmatch(str(intent["reason_code"])) and any(',
+            "        if any(",
+        ),
+        (
+            '            if doc is None or not BLIND.fullmatch(str(doc.get("reason_code"))):',
+            "            if doc is None:",
+        ),
+    ),
+    # ---- F7: the first-fill closers ---------------------------------------------------------------------------
+    b(
+        "F7",
+        f"{CP}::test_guard_f7_after_more_than_three_failed_tries_to_rest_the_stop_the_gateway_closes_the_trade_itself",
+        "oms/manager.py",
+        "a stop lost again and again is rested again for ever",
+        (
+            '        if not keep and t.rerests > self.cfg.max_rerest:\n            t.protect_given_up = True\n            self.note(t, "PROTECT_GIVEN_UP")',
+            '        if False:\n            t.protect_given_up = True\n            self.note(t, "PROTECT_GIVEN_UP")',
+        ),
+    ),
+    b(
+        "F7",
+        f"{CP}::test_f7_a_trade_closed_because_its_stop_could_not_be_kept_resting_disarms",
+        ST,
+        "a trade given up trips no latch",
+        (
+            "        gw = self.gw\n        day = gw.ny_date()\n        if kind in",
+            "        gw = self.gw\n        if kind == UNPROTECTED:\n            return\n        day = gw.ny_date()\n        if kind in",
+        ),
+    ),
+    b(
+        "F7",
+        f"{CP}::test_guard_f7_a_stop_the_broker_refuses_again_and_again_is_closed_and_disarmed",
+        "oms/manager.py",
+        "a stop the broker keeps refusing is sent thirty times before the trade is closed",
+        ("    max_rerest: int = 3\n", "    max_rerest: int = 30\n"),
+    ),
+    b(
+        "F7",
+        f"{CP}::test_guard_f7_the_unprotected_latch_trips_at_the_second_fresh_poll_and_disarms",
+        "gateway.py",
+        "polls with no stop working never trip the latch",
+        (
+            "            if n >= self.lim.unprotected_polls_latch:\n",
+            "            if False:\n",
+        ),
+    ),
+    b(
+        "F7",
+        f"{CP}::test_guard_f7_a_poll_whose_view_of_the_broker_is_not_fresh_does_not_count_toward_the_latch",
+        "gateway.py",
+        "a poll whose view was not read counts as one more with no stop",
+        (
+            "            if fresh:\n                self._count_unprotected()\n",
+            "            self._count_unprotected()\n",
+        ),
+    ),
+    b(
+        "F7",
+        f"{CP}::test_f7_a_trade_given_up_at_a_poll_whose_view_is_not_fresh_latches_and_no_engine_gets_an_entry_before_the_disarm",
+        "oms/manager.py",
+        "a give-up trips no latch before its sell",
+        (
+            '        self._tpage(t, "PROTECT_FAILED_CLOSING")\n        self.unprotected(t)\n',
+            '        self._tpage(t, "PROTECT_FAILED_CLOSING")\n',
+        ),
+        (
+            "            self.unprotected(t)  # a flatten of it is under way: the latch all the same, before any entry\n",
+            "",
+        ),
+    ),
+    b(
+        "F7",
+        f"{CP}::test_f7_a_trade_given_up_at_a_poll_whose_view_is_not_fresh_latches_and_no_engine_gets_an_entry_before_the_disarm",
+        "gateway.py",
+        "between the latch and the disarm the latch refuses no entry",
+        ('                *self.latches.active(self.ny_date(), intent["engine"]),\n', ""),
+    ),
+    b(
+        "F7",
+        f"{CP}::test_guard_f7_a_stop_put_back_at_the_next_poll_never_trips_the_latch",
+        ST,
+        "a stop lost once and put back counts as given up",
+        (
+            "            if not (t.protect_given_up or _late(t)):\n",
+            "            if not (t.protect_given_up or t.rerests or _late(t)):\n",
+        ),
+    ),
+    b(
+        "F7",
+        f"{CP}::test_guard_f7_today_a_stop_sent_and_never_acknowledged_counts_as_working_inside_sixty_seconds",
+        "risk/limits.py",
+        "thirty seconds are enough",
+        ("first_stop_s: float = 60.0", "first_stop_s: float = 30.0"),
+    ),
+    b(
+        "F7",
+        f"{CP}::test_f7_a_stop_never_acknowledged_within_sixty_seconds_of_the_fill_is_closed_and_disarmed",
+        ST,
+        "a fill with no stop shown in time is left as it is",
+        ("            elif verdict is False:\n", "            elif False:\n"),
+    ),
+    b(
+        "F7",
+        f"{CP}::test_f7_a_stop_whose_outcome_stays_unknown_for_sixty_seconds_after_the_fill_is_closed_and_disarmed",
+        "protect/first_stop.py",
+        "a stop that was sent counts as shown, whatever became of it",
+        (
+            "        legs = (oms.s.ob.legs.get(c) for c in t.protect_cids)\n",
+            "        if t.protect_cids:\n            return True\n        legs = (oms.s.ob.legs.get(c) for c in t.protect_cids)\n",
+        ),
+    ),
+    b(
+        "F7",
+        f"{CP}::test_f7_the_sixty_seconds_run_from_the_brokers_fill_time_not_from_the_poll_that_saw_the_fill",
+        "protect/first_stop.py",
+        "any stop the broker shows is in time, however long after the fill it took it",
+        ("            if (o.submitted_at - filled).total_seconds() <= limit_s:", "            if True:"),
+    ),
+    b(
+        "F7",
+        f"{CP}::test_guard_f7_a_stop_the_broker_took_inside_sixty_seconds_is_in_time_however_late_a_poll_sees_it_resting",
+        "protect/first_stop.py",
+        "a stop is timed by the poll that first saw it",
+        (
+            "            if (o.submitted_at - filled).total_seconds() <= limit_s:",
+            "            if (now - filled).total_seconds() <= limit_s:",
+        ),
+    ),
+    b(
+        "F7",
+        f"{CP}::test_guard_f7_a_stock_whose_stop_leg_went_live_with_the_fill_is_in_time_however_late_the_first_poll",
+        "protect/first_stop.py",
+        "a stock's own stop leg is timed by the poll that first saw it",
+        ("    if not t.option and not t.h1_started_at:\n        return True\n", ""),
+        (
+            "            if (o.submitted_at - filled).total_seconds() <= limit_s:",
+            "            if (now - filled).total_seconds() <= limit_s:",
+        ),
+    ),
+    # ---- what the standing stops keep (unit/test_standing_stops_kept.py) ------------------------------------------
+    b(
+        "STK",
+        f"{STK}::test_the_five_minutes_of_an_exit_not_flat_run_on_across_a_restart",
+        "oms/trades.py",
+        "the first ask is not read back from the trade's file",
+        (
+            "    d = {k: v for k, v in d.items() if k in known}\n",
+            '    d = {k: v for k, v in d.items() if k in known and k != "exit_asked_at"}\n',
+        ),
+    ),
+    b(
+        "STK",
+        f"{STK}::test_an_exit_meant_to_leave_lots_starts_no_five_minutes_and_the_first_exit_of_the_whole_trade_does",
+        ST,
+        "an exit of some of the lots starts the five minutes",
+        ('int(intent["qty"]) >= (t.held or t.qty)', 'int(intent["qty"]) > 0'),
+    ),
+    b(
+        "STK",
+        f"{STK}::test_a_standing_stop_whose_latch_file_cannot_be_written_pages_and_disarms_as_an_unreadable_latch",
+        ST,
+        "a latch that cannot be written is paged and the gateway stays armed",
+        (
+            '            self.gw._disarm_for_latch(["latch:unreadable"])\n',
+            "            pass\n",
+        ),
+    ),
+    b(
+        "STK",
+        f"{STK}::test_a_fault_in_the_stops_own_hook_never_keeps_an_engines_exit_from_running",
+        ST,
+        "only a latch's own fault is kept from the exit",
+        (
+            "        except Exception as e:  # noqa: BLE001 — no exit waits on a stop; told as a latch that could not be kept\n",
+            "        except OSError:\n",
+        ),
+    ),
+    b(
+        "STK",
+        f"{STK}::test_a_trade_given_up_trips_the_unprotected_latch_once_not_again_after_the_owner_removed_it",
+        ST,
+        "a trade given up trips the latch again at every poll",
+        (
+            "if still or (t.date == today and not t.latched.get(UNPROTECTED)):\n",
+            "if True:\n",
+        ),
+    ),
+    b(
+        "STK",
+        f"{STK}::test_a_trade_given_up_and_closed_before_a_restart_does_not_trip_the_unprotected_latch_again",
+        ST,
+        "a start counts every trade given up before it again",
+        ("(t.date == today and not t.latched.get(UNPROTECTED))", "t.trade_id not in self._tried"),
+    ),
+]
+
+# S-1 to S-4 (the safety review of the standing stops): their faults, a file removed while its condition holds, and what
+# they judge
+SF = "unit/test_standing_stops_faults.py"
+SR = "unit/test_standing_stops_removed.py"
+SJ = "unit/test_standing_stops_judged.py"
+CT = "unit/test_standing_stops_closer_time.py"
+LF = "unit/test_standing_stops_latch_first.py"
+ED = "unit/test_standing_stops_edges.py"
+RS = "unit/test_standing_stops_restart.py"
+_LATCH_FAULTS_ONLY = (
+    "        except Exception as e:  # noqa: BLE001 — see the module's text: told, and never in the way of the poll\n",
+    "        except (OSError, ValueError, TypeError) as e:\n",
+)
+_BEFORE_THE_RULES = (
+    (
+        "                self.standing.poll(fresh=account is not None)\n",
+        "                pass\n",
+    ),
+    (
+        "                self._session_rules()\n",
+        "                self.standing.poll(fresh=account is not None)\n                self._session_rules()\n",
+    ),
+)
+_REMOVED = (
+    f"{SR}::test_s2_a_file_removed_while_its_condition_holds_is_back_at_the_next_poll_and_no_arming_is_taken_first"
+)
+_BLIND_AGAIN = f"{SR}::test_s2_after_a_removal_the_next_blind_exit_of_the_day_trips_the_latch_at_once"
+_BETWEEN = f"{SJ}::test_s4_a_sell_the_budget_turned_away_between_the_brokers_refusals_neither_counts_nor_ends_the_count"
+
+BREAKS += [
+    # ---- S-1 -------------------------------------------------------------------------------------------------
+    b(
+        "S-1",
+        f"{SF}::test_s1_a_fault_in_one_check_never_keeps_the_days_flatten_from_going_out",
+        ST,
+        "only a latch's own fault is kept from the poll",
+        _LATCH_FAULTS_ONLY,
+    ),
+    b(
+        "S-1",
+        f"{SF}::test_guard_s1_a_fault_in_the_closer_never_keeps_the_days_flatten_from_going_out",
+        ST,
+        "a fault of the closer is let through, and only a latch's own fault is kept from the poll",
+        _LATCH_FAULTS_ONLY,
+        ('            code = getattr(e, "code", None)\n', "            raise\n"),
+    ),
+    b(
+        "S-1",
+        f"{SF}::test_s1_after_a_restart_a_refused_read_of_the_entry_order_never_keeps_the_flatten_from_going_out",
+        ST,
+        "only a latch's own fault is kept from the poll",
+        _LATCH_FAULTS_ONLY,
+    ),
+    b(
+        "S-1",
+        f"{SF}::test_s1_a_fault_in_a_check_never_keeps_the_do_not_exercise_sweep_from_going_out",
+        ST,
+        "only a latch's own fault is kept from the poll",
+        _LATCH_FAULTS_ONLY,
+    ),
+    b(
+        "S-1",
+        f"{SF}::test_s1_the_standing_stops_are_checked_after_the_polls_own_rules_and_before_its_disarm",
+        "gateway.py",
+        "the standing stops are checked before the session-end flatten",
+        *_BEFORE_THE_RULES,
+    ),
+    b(
+        "S-1",
+        f"{SF}::test_s1_the_other_checks_run_at_the_poll_one_of_them_fails_at",
+        ST,
+        "only a latch's own fault is kept from the other checks",
+        _LATCH_FAULTS_ONLY,
+    ),
+    b(
+        "S-1",
+        f"{SF}::test_s1_one_trades_refused_read_never_keeps_another_late_trade_from_its_closer",
+        ST,
+        "one trade's fault ends the first-fill check for every trade",
+        (
+            "                if fault is None or isinstance(fault, BrokerError):  # one not the broker's says more: it is told\n"
+            "                    fault = e\n",
+            "                raise\n",
+        ),
+    ),
+    b(
+        "S-1",
+        f"{SF}::test_s1_a_check_that_keeps_failing_is_paged_and_logged_once_and_resolved_when_it_ends",
+        ST,
+        "a failing check is paged at every poll",
+        ("            self.gw._condition(FAILED)", "            self.gw.page(FAILED)"),
+    ),
+    b(
+        "S-1",
+        f"{SF}::test_s1_a_closer_that_keeps_failing_is_paged_and_logged_once_and_resolved_when_it_ends",
+        ST,
+        "a closer that fails is not told",
+        ('            self._still_failing(f"{CLOSER}:{t.trade_id}", e, paged=code is None)\n', ""),
+    ),
+    b(
+        "S-1",
+        f"{SF}::test_s1_a_refused_read_is_told_and_leaves_the_gateway_armed_and_a_fault_of_the_checks_own_disarms",
+        ST,
+        "a read the broker refused disarms",
+        ("        elif not isinstance(e, BrokerError) and gw.arming", "        elif gw.arming"),
+    ),
+    b(
+        "S-1",
+        f"{SF}::test_s1_a_refused_read_is_told_and_leaves_the_gateway_armed_and_a_fault_of_the_checks_own_disarms",
+        ST,
+        "a stop whose check is broken leaves the gateway armed",
+        ("        elif not isinstance(e, BrokerError) and gw.arming is not None:", "        elif False:"),
+    ),
+    # ---- S-2 -------------------------------------------------------------------------------------------------
+    b(
+        "S-2",
+        _REMOVED,
+        "gateway.py",
+        "an arming is refused for a latch's file only",
+        ('        latched = ["LATCHED"] if self.standing.holds() else []', "        latched: list[str] = []"),
+    ),
+    b(
+        "S-2",
+        f"{_REMOVED}[unprotected_late]",
+        ST,
+        "a trade still open trips unprotected once",
+        ("            still = t.active and t.held > 0", "            still = False"),
+    ),
+    b(
+        "S-2",
+        f"{_REMOVED}[unprotected_bare]",
+        ST,
+        "the count of polls with no stop working does not refuse an arming",
+        ("self._not_stood() or self._bare()\n", "self._not_stood()\n"),
+    ),
+    b(
+        "S-2",
+        _BLIND_AGAIN,
+        ST,
+        "only a trade's first blind exit trips the latch",
+        (
+            '        if BLIND.fullmatch(str(intent["reason_code"])) and any(',
+            '        if BLIND.fullmatch(str(intent["reason_code"])) and not self._blind(t, day) and any(',
+        ),
+    ),
+    b(
+        "S-2",
+        f"{SR}::test_s2_a_check_that_could_not_judge_does_not_say_the_condition_is_over",
+        ST,
+        "a check that failed ends the condition it had found",
+        ("            if held:\n                self._holding.add(name)\n", ""),
+    ),
+    b(
+        "S-2",
+        f"{SR}::test_guard_s2_after_a_removal_the_old_blind_exits_alone_do_not_trip_the_latch_again",
+        ST,
+        "blind exits count as a condition that holds",
+        ("            self._found(t, BLIND_EXITS)\n", "            self._all_found([t], BLIND_EXITS)\n"),
+    ),
+    b(
+        "S-2",
+        f"{SR}::test_guard_s2_once_the_condition_is_over_and_the_file_removed_the_next_arming_is_taken",
+        ST,
+        "a condition once found holds for good",
+        ("        self._holding.discard(name)\n", ""),
+    ),
+    b(
+        "S-2",
+        f"{SR}::test_guard_s2_a_file_removed_while_the_service_is_down_is_back_at_the_first_poll_and_no_arming_is_taken_first",
+        "gateway.py",
+        "the standing stops are not checked",
+        ("                self.standing.poll(fresh=account is not None)\n", "                pass\n"),
+    ),
+    # ---- S-3, S-4 --------------------------------------------------------------------------------------------
+    b(
+        "S-3",
+        f"{SJ}::test_s3_the_closer_goes_on_with_a_late_trade_left_exiting",
+        ST,
+        "the closer passes over a trade left exiting",
+        ('        left = t.state == "exiting" and gw.oms._working_sell(t) is None\n', "        left = False\n"),
+    ),
+    b(
+        "S-3",
+        f"{SJ}::test_guard_s3_while_a_late_trades_sell_works_the_closer_sends_no_other",
+        ST,
+        "the closer steps in while a sell of the trade works",
+        ('t.state == "exiting" and gw.oms._working_sell(t) is None\n', 't.state == "exiting"\n'),
+        ("if t.trade_id in self._gone_on or gw.oms._working_sell(t) is not None:", "if t.trade_id in self._gone_on:"),
+    ),
+    b(
+        "S-4",
+        f"{SJ}::test_s4_a_trade_the_poll_itself_closes_at_an_early_close_is_not_held_past_it",
+        "gateway.py",
+        "the standing stops are checked before the session-end flatten",
+        *_BEFORE_THE_RULES,
+    ),
+    b(
+        "S-4",
+        f"{SJ}::test_guard_s4_a_trade_the_poll_could_not_close_at_an_early_close_is_held_past_it",
+        ST,
+        "a position held past the close trips nothing",
+        ("        self._all_found(held, HELD_PAST_CLOSE)\n", "        pass\n"),
+    ),
+    b(
+        "S-4",
+        f"{SJ}::test_s4_sells_the_gateways_own_budget_turned_away_do_not_trip_sell_refused",
+        "oms/manager.py",
+        "a sell the local budget turned away counts as the broker's refusal",
+        (
+            '            if leg.reason != "BROKER_RATE_LIMITED":  # the local budget\'s',
+            "            if True:  # the local budget's",
+        ),
+    ),
+    b(
+        "S-4",
+        f"{_BETWEEN}[False]",
+        "oms/manager.py",
+        "a sell the local budget turned away ends the count",
+        (
+            "                t.broker_sell_refusals += 1\n",
+            "                t.broker_sell_refusals += 1\n            else:\n                t.broker_sell_refusals = 0\n",
+        ),
+    ),
+    b(
+        "S-4",
+        f"{_BETWEEN}[True]",
+        "oms/trades.py",
+        "the broker's refusals are not read back from the trade's file",
+        (
+            "    d = {k: v for k, v in d.items() if k in known}\n",
+            '    d = {k: v for k, v in d.items() if k in known and k != "broker_sell_refusals"}\n',
+        ),
+    ),
+    b(
+        "S-4",
+        f"{SJ}::test_guard_s4_a_sell_the_broker_takes_ends_the_count",
+        "oms/manager.py",
+        "a sell the broker takes leaves its refusals counted",
+        ("            t.broker_sell_refusals = 0\n", ""),
+    ),
+    # ---- ST-1 to ST-8 (the second safety review) ---------------------------------------------------------------
+    b(
+        "ST-1",
+        f"{CT}::test_st1_every_trade_gets_its_sell_and_no_lot_is_left_bare[late-1.8-2.5-2]",
+        ST,
+        "a trade left for want of time is not the first at the next poll",
+        ("t.trade_id in waiting and t not in going][:1]", "t.trade_id in waiting and t not in going][:0]"),
+    ),
+    b(
+        "ST-1",
+        f"{CT}::test_st1_every_trade_gets_its_sell_and_no_lot_is_left_bare[silent-1.8-2.5-2]",
+        ST,
+        "a silent engine's trade left for want of time is not the first at the next poll",
+        ("t.trade_id in waiting and t not in going][:1]", "t.trade_id in waiting and t not in going][:0]"),
+    ),
+    b(
+        "ST-1",
+        f"{CT}::test_st1_a_stop_is_not_cancelled_with_too_little_of_the_poll_left_and_goes_first_at_the_next",
+        ST,
+        "a stop is cancelled however little of the poll is left",
+        (">= CLOSE_CALLS * read + cancel\n", ">= -1e9\n"),
+    ),
+    b(
+        "ST-1",
+        f"{CT}::test_st1_once_its_cancel_is_out_a_trade_is_closed_on_at_every_poll",
+        ST,
+        "a trade whose stop is being cancelled waits its minute out",
+        (" >= GIVE_UP_EVERY or self._unfinished(t)\n", " >= GIVE_UP_EVERY\n"),
+    ),
+    b(
+        "ST-1",
+        f"{CT}::test_st1_the_minute_between_two_finished_tries_of_a_late_trade_stands",
+        ST,
+        "a late trade is tried at every poll",
+        ("return last is None or self.gw.now() - last >= GIVE_UP_EVERY or self._unfinished(t)\n", "return True\n"),
+    ),
+    b(
+        "ST-2",
+        f"{LF}::test_st2_the_latch_stands_before_the_sell_goes_out[given_up]",
+        "oms/manager.py",
+        "a trade given up is sold before its latch is tripped",
+        ("        self.unprotected(t)\n", ""),
+    ),
+    b(
+        "ST-2",
+        f"{LF}::test_st2_the_latch_stands_before_the_sell_goes_out[silent]",
+        ST,
+        "a silent engine's trades are sold before the latch is tripped",
+        ("            self._all_found(held, ENGINE_SILENT)\n", "            pass\n"),
+    ),
+    b(
+        "ST-2",
+        f"{LF}::test_st2_wherever_the_process_dies_no_trade_is_closed_for_a_fault_with_the_gateway_armed[late-write]",
+        ST,
+        "a closed trade whose fault never latched is not counted after a start, and its sell went first",
+        ("            self.given_up(t)  # before", "            pass  # before"),
+        ("        gw.oms.unprotected = self.given_up\n", ""),
+        ("for kind in [k for k, stood in t.latched.items() if not stood]:", "for kind in list[str]():"),
+        ("if still or (t.date == today and not t.latched.get(UNPROTECTED)):\n", "if still:\n"),
+    ),
+    b(
+        "ST-2",
+        f"{LF}::test_st2_a_latch_that_cannot_be_written_never_holds_the_sell_back_and_is_owed_over_a_restart[silent]",
+        ST,
+        "what a trade's file says never latched is not read after a start",
+        ("for kind in [k for k, stood in t.latched.items() if not stood]:", "for kind in list[str]():"),
+    ),
+    b(
+        "ST-2",
+        f"{LF}::test_st2_a_latch_that_cannot_be_written_never_holds_the_sell_back_and_is_owed_over_a_restart[late]",
+        ST,
+        "a latch that cannot be written holds the sell back",
+        (
+            "            try:\n                self._found(t, UNPROTECTED)\n            except (OSError, ValueError, TypeError):\n                self._unwritable()\n        except Exception:  # noqa: BLE001 — as in `asked`\n",
+            "            self._found(t, UNPROTECTED)\n        except RuntimeError:\n",
+        ),
+    ),
+    b(
+        "ST-2",
+        f"{LF}::test_st2_a_latch_the_owner_cleared_is_not_counted_again_for_a_trade_closed_before_the_restart",
+        ST,
+        "that the latch stood for the trade is not kept",
+        ("        self._mark(t, kind, stood=True)\n", "        self._mark(t, kind, stood=False)\n"),
+    ),
+    b(
+        "ST-3",
+        f"{LF}::test_st3_while_an_engine_that_holds_a_trade_is_not_heard_since_the_start_nothing_is_armed[restored]",
+        ST,
+        "an engine not heard since the start is taken as heard",
+        ("return any(gw.hb.age_s(e) is None and", "return any(False and"),
+    ),
+    b(
+        "ST-3",
+        f"{LF}::test_st3_while_an_engine_that_holds_a_trade_is_not_heard_since_the_start_nothing_is_armed[restored]",
+        ST,
+        "the wait for the first heartbeat is paged at once",
+        ("UNHEARD_QUIET_S: Final = 120.0", "UNHEARD_QUIET_S: Final = 0.0"),
+    ),
+    b(
+        "ST-3",
+        f"{LF}::test_st3_while_an_engine_that_holds_a_trade_is_not_heard_since_the_start_nothing_is_armed[new]",
+        ST,
+        "the wait for the first heartbeat is never paged",
+        ("UNHEARD_QUIET_S: Final = 120.0", "UNHEARD_QUIET_S: Final = 1e9"),
+    ),
+    b(
+        "ST-3",
+        f"{LF}::test_st3_a_cleared_latch_and_a_restart_arm_nothing_while_the_engine_is_still_silent",
+        ST,
+        "a new arming is taken though the engine has not been heard",
+        ("return any(gw.hb.age_s(e) is None and", "return any(False and"),
+    ),
+    b(
+        "ST-3",
+        f"{LF}::test_guard_st3_meanwhile_exits_stops_and_closers_run",
+        "gateway.py",
+        "an exit waits for the engine's first heartbeat too",
+        (
+            "        self.standing.asked(intent, t)  # before the tie",
+            '        if self.standing.entry_codes():\n            return Result("refused", ["LATCHED"])\n        self.standing.asked(intent, t)  # before the tie',
+        ),
+    ),
+    b(
+        "ST-3",
+        f"{LF}::test_guard_st3_an_engine_that_holds_nothing_need_not_be_heard",
+        ST,
+        "every engine must be heard, whatever it holds",
+        (
+            "return any(gw.hb.age_s(e) is None and any(t.held > 0 for t in gw.oms.active(e)) for e in gw.engines)",
+            'return any(gw.hb.age_s(e) is None for e in ["options_clone"])',
+        ),
+    ),
+    b(
+        "ST-4",
+        f"{LF}::test_st4_no_entry_is_accepted_between_the_third_refusal_and_the_poll",
+        "gateway.py",
+        "an entry is refused for a latch's file only",
+        ("        off += self.standing.entry_codes()\n", ""),
+    ),
+    b(
+        "ST-4",
+        f"{LF}::test_st4_three_refusals_latch_although_the_stop_fills_before_the_poll[True]",
+        "oms/manager.py",
+        "the third refusal is not kept on the trade",
+        ('            t.latched["sell_refused"] = False\n', "            pass\n"),
+    ),
+    b(
+        "ST-6",
+        f"{LF}::test_st6_a_latch_that_could_not_be_written_is_owed_and_nothing_is_armed_or_entered_until_it_stands",
+        ST,
+        "a latch that could not be written is forgotten",
+        ("        self._owed[kind] = None\n", ""),
+        ("        del self._owed[kind]\n", ""),
+        ("for kind in [k for k, stood in t.latched.items() if not stood]:", "for kind in list[str]():"),
+        ("any(False in list(t.latched.values()) for t in", "any(False for t in"),
+    ),
+    b(
+        "ST-6",
+        f"{LF}::test_st6_the_count_of_polls_with_no_stop_is_owed_too",
+        ST,
+        "a latch that could not be written is not tried again",
+        ("for kind in list(self._owed):", "for kind in list[str]():"),
+        ("for kind in [k for k, stood in t.latched.items() if not stood]:", "for kind in list[str]():"),
+    ),
+    b(
+        "ST-7",
+        f"{LF}::test_st7_a_404_on_a_replaced_first_stop_after_a_restart_never_sells_a_trade_whose_own_stop_rests[1]",
+        "protect/first_stop.py",
+        "a stop the broker no longer knows is taken as proof that it was late",
+        ("lost = lost or (due and o is None)", "lost = False"),
+    ),
+    b(
+        "ST-7",
+        f"{LF}::test_guard_st7_a_first_stop_the_broker_shows_as_late_is_still_closed_for",
+        "protect/first_stop.py",
+        "a trade with a stop resting now is never judged late",
+        ("lost = lost or (due and o is None)", "lost = due"),
+    ),
+    b(
+        "ST-8",
+        f"{LF}::test_st8_a_sell_the_broker_takes_and_then_rejects_counts_for_the_latch_and_not_for_the_block",
+        "oms/manager.py",
+        "a sell rejected after it was taken counts as one that was taken",
+        ("if leg.state is S.REJECTED and not leg.filled_qty:", "if False:"),
+    ),
+    b(
+        "ST-8",
+        f"{LF}::test_guard_st8_a_sell_that_worked_and_ended_unfilled_ends_the_count",
+        "oms/manager.py",
+        "a sell the broker took does not end the count",
+        ("            t.broker_sell_refusals = 0\n", ""),
+    ),
+    # ---- GS-1 to GS-6 (the general review), and each threshold at its exact second ------------------------------
+    b(
+        "GS-1",
+        f"{ED}::test_gs1_every_trade_of_every_silent_engine_is_closed_on_though_no_buyer_takes_the_first[False]",
+        ST,
+        "a latch that cannot be written ends the silent engines' closes",
+        (
+            "            fault = e\n        for t in self._in_turn(held):",
+            "            raise\n        for t in self._in_turn(held):",
+        ),
+    ),
+    b(
+        "GS-1",
+        f"{ED}::test_gs1_every_trade_of_every_silent_engine_is_closed_on_though_no_buyer_takes_the_first[True]",
+        ST,
+        "only the first of the silent engines' trades is closed",
+        ("for t in self._in_turn(held):", "for t in held[:1]:"),
+    ),
+    b(
+        "GS-4",
+        f"{ED}::test_gs4_a_latch_not_written_is_owed_though_its_condition_is_over",
+        ST,
+        "a latch that could not be written is forgotten when its condition ends",
+        ("        self._owed[kind] = None\n", ""),
+        ("        del self._owed[kind]\n", ""),
+        ("for kind in [k for k, stood in t.latched.items() if not stood]:", "for kind in list[str]():"),
+        ("any(False in list(t.latched.values()) for t in", "any(False for t in"),
+    ),
+    b(
+        "GS-6",
+        f"{ED}::test_gs6_a_second_episode_of_the_day_is_paged_again",
+        ST,
+        "a latch is paged once a day",
+        ("                gw._paged.discard(code)\n", ""),
+    ),
+    b(
+        "GS-6",
+        f"{ED}::test_guard_gs6_a_file_removed_while_its_condition_holds_is_back_and_not_paged_again",
+        ST,
+        "a latch still in force is taken as cleared",
+        (
+            'if code in gw._paged and not {kind, f"{kind}:unreadable"} & lasting:',
+            "if code in gw._paged and standing != []:",
+        ),
+    ),
+    b(
+        "GS-6",
+        f"{ED}::test_gs6_an_unexpected_error_in_the_exit_hook_is_logged_with_its_class_and_the_exit_goes_out",
+        ST,
+        "a fault of the exit hook is not logged",
+        (
+            '                self.gw.log("standing_check_failed", check="asked", error=type(e).__name__)\n',
+            "                pass\n",
+        ),
+    ),
+    b(
+        "GS-6",
+        f"{ED}::test_gs6_a_check_that_still_fails_is_not_paged_as_over_while_the_view_is_gone",
+        "gateway.py",
+        "a poll with no view says that a failing check is well",
+        ("                self.standing.unjudged()\n", "                pass\n"),
+    ),
+    b(
+        "GS",
+        f"{ED}::test_a_latch_the_hook_cannot_write_disarms_at_once_as_an_unreadable_latch",
+        ST,
+        "a latch the exit hook cannot write is paged and disarms only at the next poll",
+        (
+            "                self._asked(intent, t)\n            except (OSError, ValueError, TypeError):\n",
+            "                self._asked(intent, t)\n            except (ValueError, TypeError):\n",
+        ),
+    ),
+    b(
+        "GS",
+        f"{ED}::test_a_stop_move_starts_no_five_minutes_and_is_no_blind_exit",
+        ST,
+        "a stop move is taken as an exit",
+        (
+            'if kind not in CLOSING or intent["intent_id"] in t.exit_intents:',
+            'if intent["intent_id"] in t.exit_intents:',
+        ),
+    ),
+    b(
+        "GS",
+        f"{ED}::test_a_blind_exit_posted_again_after_the_owner_cleared_the_latch_trips_nothing",
+        ST,
+        "an exit posted again is a new one",
+        ('if kind not in CLOSING or intent["intent_id"] in t.exit_intents:', "if kind not in CLOSING:"),
+    ),
+    b(
+        "GS",
+        f"{ED}::test_a_first_stop_is_late_at_sixty_seconds_and_not_at_fifty_nine",
+        "risk/limits.py",
+        "a first stop is late after fifty-nine seconds",
+        ("first_stop_s: float = 60.0", "first_stop_s: float = 59.0"),
+    ),
+    b(
+        "GS",
+        f"{ED}::test_a_first_stop_is_late_at_sixty_seconds_and_not_at_fifty_nine",
+        "protect/first_stop.py",
+        "a first stop is late only after its sixtieth second",
+        (".total_seconds() >= limit_s", ".total_seconds() > limit_s"),
+    ),
+    b(
+        "GS",
+        f"{ED}::test_a_first_stop_is_not_judged_on_a_view_that_was_not_read",
+        ST,
+        "a first stop is judged on a view that was not read",
+        ("if fresh and not late and", "if not late and"),
+    ),
+    b(
+        "GS",
+        f"{ED}::test_a_trade_the_manager_gave_up_is_not_judged_late_too",
+        ST,
+        "a trade given up is judged late too",
+        (
+            "and not late and not t.protect_given_up and known:",
+            "and not late and known:",
+        ),
+    ),
+    b(
+        "GS",
+        f"{ED}::test_a_stop_the_broker_took_sixty_seconds_after_the_fill_is_in_time[60-True]",
+        "protect/first_stop.py",
+        "a stop taken at the sixtieth second is late",
+        (".total_seconds() <= limit_s", ".total_seconds() < limit_s"),
+    ),
+    b(
+        "GS",
+        f"{ED}::test_a_late_trades_next_try_is_due_a_minute_after_the_last[60-True]",
+        ST,
+        "a late trade's next try waits past the minute",
+        (" >= GIVE_UP_EVERY or", " > GIVE_UP_EVERY or"),
+    ),
+    b(
+        "GS",
+        f"{ED}::test_an_engine_is_silent_at_six_hundred_seconds_and_not_at_five_ninety_nine",
+        "risk/limits.py",
+        "an engine is silent after 601 seconds",
+        ("engine_silent_s: float = 600.0", "engine_silent_s: float = 601.0"),
+    ),
+    b(
+        "GS",
+        f"{ED}::test_an_engine_is_silent_at_six_hundred_seconds_and_not_at_five_ninety_nine",
+        ST,
+        "an engine is silent only after its six hundredth second",
+        ("return silent >= gw.lim", "return silent > gw.lim"),
+    ),
+    b(
+        "GS",
+        f"{ED}::test_an_exit_is_not_flat_at_three_hundred_seconds_and_not_at_two_ninety_nine",
+        "risk/limits.py",
+        "an exit has 301 seconds",
+        ("exit_not_flat_s: float = 300.0", "exit_not_flat_s: float = 301.0"),
+    ),
+    b(
+        "GS",
+        f"{ED}::test_an_exit_is_not_flat_at_three_hundred_seconds_and_not_at_two_ninety_nine",
+        ST,
+        "an exit is late only after its three hundredth second",
+        ("fromisoformat(t.exit_asked_at) >= limit", "fromisoformat(t.exit_asked_at) > limit"),
+    ),
+    b(
+        "GS",
+        f"{ED}::test_a_position_is_held_past_the_close_from_the_very_second_of_the_close[0-True]",
+        ST,
+        "the close itself is not past the close",
+        ("self.gw.now() >= close)\n", "self.gw.now() > close)\n"),
+    ),
+    b(
+        "GS",
+        f"{ED}::test_the_wait_for_a_first_heartbeat_is_paged_at_a_hundred_and_twenty_seconds_and_not_before",
+        ST,
+        "the wait for a first heartbeat is paged only after its hundred and twentieth second",
+        ("- self._started >= UNHEARD_QUIET_S", "- self._started > UNHEARD_QUIET_S"),
+    ),
+    b(
+        "GS-6",
+        f"{SR}::test_gs6_a_bare_trade_is_not_taken_as_over_at_a_poll_that_was_not_read",
+        ST,
+        "a trade bare at a poll that was not read is taken as protected again",
+        (", *([UNPROTECTED] if self._bare() else [])}", "}"),
+    ),
+    b(
+        "GS-4",
+        f"{ED}::test_gs4_a_blind_exits_latch_the_hook_could_not_write_refuses_every_arming_until_it_stands",
+        ST,
+        "a latch that could not be written is not tried again",
+        ("        self._checked(OWED, self._still_owed)\n", ""),
+    ),
+    # ---- SX-1 to SX-4 (what a restart, a flatten and an unread view must not lose) ------------------------------
+    b(
+        "SX-1",
+        f"{RS}::test_sx1_a_latch_that_could_not_be_written_is_written_by_a_later_start_and_no_arming_is_taken[blind_exits-same_day]",
+        ST,
+        "a blind exits' latch is kept in memory only",
+        ("            self._found(t, BLIND_EXITS)\n", "            self._trip(BLIND_EXITS)\n"),
+    ),
+    b(
+        "SX-1",
+        f"{RS}::test_sx1_a_latch_that_could_not_be_written_is_written_by_a_later_start_and_no_arming_is_taken[exit_not_flat-same_day]",
+        ST,
+        "that an exit was not flat in time is kept in memory only",
+        (
+            "            self._all_found([t for t in self.gw.oms.active() if t.held > 0 and self._not_flat(t)], EXIT_NOT_FLAT)\n",
+            "            if any(t.held > 0 and self._not_flat(t) for t in self.gw.oms.active()):\n                self._trip(EXIT_NOT_FLAT)\n",
+        ),
+    ),
+    b(
+        "SX-1",
+        f"{RS}::test_sx1_a_latch_that_could_not_be_written_is_written_by_a_later_start_and_no_arming_is_taken[held_past_close-same_day]",
+        ST,
+        "that a position was held past the close is kept in memory only",
+        (
+            "        self._all_found(held, HELD_PAST_CLOSE)\n",
+            "        if held:\n            self._trip(HELD_PAST_CLOSE)\n",
+        ),
+    ),
+    b(
+        "SX-1",
+        f"{RS}::test_sx1_a_latch_that_could_not_be_written_is_written_by_a_later_start_and_no_arming_is_taken[blind_exits-next_day]",
+        ST,
+        "a blind exits' latch is kept in memory only",
+        ("            self._found(t, BLIND_EXITS)\n", "            self._trip(BLIND_EXITS)\n"),
+    ),
+    b(
+        "SX-1",
+        f"{RS}::test_sx1_a_latch_that_could_not_be_written_is_written_by_a_later_start_and_no_arming_is_taken[exit_not_flat-next_day]",
+        ST,
+        "that an exit was not flat in time is kept in memory only",
+        (
+            "            self._all_found([t for t in self.gw.oms.active() if t.held > 0 and self._not_flat(t)], EXIT_NOT_FLAT)\n",
+            "            if any(t.held > 0 and self._not_flat(t) for t in self.gw.oms.active()):\n                self._trip(EXIT_NOT_FLAT)\n",
+        ),
+    ),
+    b(
+        "SX-1",
+        f"{RS}::test_sx1_a_latch_that_could_not_be_written_is_written_by_a_later_start_and_no_arming_is_taken[held_past_close-next_day]",
+        ST,
+        "that a position was held past the close is kept in memory only",
+        (
+            "        self._all_found(held, HELD_PAST_CLOSE)\n",
+            "        if held:\n            self._trip(HELD_PAST_CLOSE)\n",
+        ),
+    ),
+    b(
+        "SX-1",
+        f"{RS}::test_guard_sx1_a_latch_that_stood_and_that_the_owner_cleared_does_not_come_back_at_a_start[blind_exits]",
+        ST,
+        "that the latch stood is not on the trade's file",
+        ("        self._mark(t, kind, stood=True)\n", ""),
+    ),
+    b(
+        "SX-1",
+        f"{RS}::test_guard_sx1_a_latch_that_stood_and_that_the_owner_cleared_does_not_come_back_at_a_start[exit_not_flat]",
+        ST,
+        "that the latch stood is not on the trade's file",
+        ("        self._mark(t, kind, stood=True)\n", ""),
+    ),
+    b(
+        "SX-1",
+        f"{RS}::test_guard_sx1_a_latch_that_stood_and_that_the_owner_cleared_does_not_come_back_at_a_start[held_past_close]",
+        ST,
+        "that the latch stood is not on the trade's file",
+        ("        self._mark(t, kind, stood=True)\n", ""),
+    ),
+    b(
+        "SX-1",
+        f"{RS}::test_sx1_every_trade_that_meets_the_condition_is_marked[exit_not_flat]",
+        ST,
+        "only the first trade is marked when the latch cannot be written",
+        (
+            "            except Exception as e:  # noqa: BLE001 — told once every trade is marked\n                fault = e\n",
+            "            except Exception:\n                raise\n",
+        ),
+    ),
+    b(
+        "SX-1",
+        f"{RS}::test_sx1_every_trade_that_meets_the_condition_is_marked[held_past_close]",
+        ST,
+        "only the first trade is marked when the latch cannot be written",
+        (
+            "            except Exception as e:  # noqa: BLE001 — told once every trade is marked\n                fault = e\n",
+            "            except Exception:\n                raise\n",
+        ),
+    ),
+    b(
+        "SX-1",
+        f"{RS}::test_sx1_a_latch_cleared_while_its_condition_held_and_not_written_again_is_remembered_too",
+        ST,
+        "a latch that stood once is not marked when it cannot be written again",
+        (
+            "            self._mark(t, kind, stood=False)  # it stood once, was cleared, and could not be written again\n",
+            "",
+        ),
+    ),
+    b(
+        "SX-1",
+        f"{RS}::test_sx1_the_count_of_polls_with_no_stop_is_remembered_too",
+        "gateway.py",
+        "the count of polls with no stop marks no trade",
+        ("                self.standing.given_up(t)\n", '                self.standing._trip("unprotected")\n'),
+    ),
+    b(
+        "SX-2",
+        f"{RS}::test_sx2_a_give_up_inside_an_engines_flatten_latches_at_once_and_no_entry_goes_between",
+        "oms/manager.py",
+        "a give-up inside a flatten latches at the next poll",
+        (
+            "            self.unprotected(t)  # a flatten of it is under way: the latch all the same, before any entry\n",
+            "",
+        ),
+    ),
+    b(
+        "SX-3",
+        f"{RS}::test_sx3_an_exit_not_flat_in_time_refuses_entries_though_no_poll_reads_the_account",
+        ST,
+        "an exit out of its time waits for a view that was read",
+        ("(self._not_flat(t) or self._past_close(t))", "self._past_close(t)"),
+    ),
+    b(
+        "SX-3",
+        f"{RS}::test_sx3_a_trade_held_past_its_close_refuses_entries_though_no_poll_reads_the_account",
+        ST,
+        "a trade past its close waits for a view that was read",
+        ("(self._not_flat(t) or self._past_close(t))", "self._not_flat(t)"),
+    ),
+    b(
+        "SX-3",
+        f"{RS}::test_sx3_a_time_that_cannot_be_read_refuses_entries_and_raises_nothing",
+        ST,
+        "a time that cannot be read refuses nothing",
+        ("            return True\n\n    def _not_flat", "            return False\n\n    def _not_flat"),
+    ),
+    b(
+        "SX-4",
+        f"{RS}::test_sx4_an_exit_before_the_fill_is_booked_is_measured_against_what_the_entry_was_sent_for[exit-2-False]",
+        ST,
+        "before the fill is booked any exit is one of the whole trade",
+        (">= (t.held or t.qty)", ">= t.held"),
+    ),
+    b(
+        "SX-4",
+        f"{RS}::test_sx4_an_exit_before_the_fill_is_booked_is_measured_against_what_the_entry_was_sent_for[exit-10-True]",
+        ST,
+        "before the fill is booked no exit is one of the whole trade",
+        ('int(intent["qty"]) >= (t.held or t.qty)', '0 < t.held <= int(intent["qty"])'),
+    ),
+    b(
+        "SX-4",
+        f"{RS}::test_sx4_an_exit_before_the_fill_is_booked_is_measured_against_what_the_entry_was_sent_for[flatten-2-True]",
+        ST,
+        "a flatten is measured as an exit is",
+        ('(kind == "flatten" or int(intent["qty"]) >= (t.held or t.qty))', 'int(intent["qty"]) >= (t.held or t.qty)'),
+    ),
+    b(
+        "SX-5",
+        "unit/test_fit_ping.py::test_after_the_close_an_armed_gateway_needs_only_the_journal_lease_and_view",
+        "gateway.py",
+        "off hours needs the full rule",
+        ("        if off:\n            return None", "        if False:\n            return None"),
+    ),
+    # ---- SZ-1 (a mark whose save failed) ------------------------------------------------------------------------
+    b(
+        "SZ-1",
+        f"{RS}::test_sz1_a_mark_whose_one_save_failed_is_saved_later_and_the_latch_is_not_forgotten",
+        ST,
+        "a mark whose save failed is never tried again",
+        ("        self._save_marks()\n", ""),
+    ),
+    b(
+        "SZ-1",
+        f"{RS}::test_sz1_it_is_tried_at_every_poll_until_it_is_written_and_not_after",
+        ST,
+        "a mark not saved waits for a poll with a usable view",
+        ("        self._save_marks()\n", ""),
+        ("        self._cleared()\n", "        self._cleared()\n        self._save_marks()\n"),
+    ),
+    b(
+        "SZ-1",
+        f"{RS}::test_sz1_it_is_tried_at_every_poll_until_it_is_written_and_not_after",
+        ST,
+        "a mark once saved is saved again at every poll",
+        ("            self._on_file[t.trade_id] = dict(t.latched)\n", ""),
+    ),
+    b(
+        "SZ-1",
+        f"{RS}::test_sz1_that_a_latch_stood_is_saved_later_too",
+        ST,
+        "that a latch stood is not saved again",
+        ("        self._save_marks()\n", ""),
+    ),
+    b(
+        "SZ-1",
+        f"{RS}::test_sz1_a_third_refusal_whose_save_failed_is_saved_later_too",
+        ST,
+        "a mark the order manager made is taken as saved",
+        ("self._on_file.get(t.trade_id, {})", "self._on_file.get(t.trade_id, t.latched)"),
+    ),
+    b(
+        "SZ-1",
+        f"{RS}::test_sz1_a_mark_that_cannot_be_saved_holds_back_neither_a_sell_nor_a_close",
+        ST,
+        "the marks not yet saved are tried before the closers",
+        (
+            "        self._checked(OWED, self._still_owed)\n",
+            "        self._save_marks()\n        self._checked(OWED, self._still_owed)\n",
+        ),
+    ),
+    b(
+        "SZ-1",
+        f"{RS}::test_sz1_a_mark_that_cannot_be_saved_holds_back_neither_a_sell_nor_a_close",
+        ST,
+        "a mark that cannot be saved raises",
+        (
+            "        with contextlib.suppress(Exception):\n            self.gw.oms.save(t)  # one the disk",
+            "        if True:\n            self.gw.oms.save(t)  # one the disk",
+        ),
+    ),
+]
+
+
+# Automatic arming, the order service's side (`quantdesk_execution.auto_arm`): each guard of the chain, broken in its
+# own module and shown red by a module test (none of these needs the gateway's hooks)
+AM, AC, AF = "unit/test_auto_arm_marker.py", "unit/test_auto_arm_confirm.py", "unit/test_auto_arm_first_night.py"
+AT, AH, AW = "unit/test_auto_arm_take.py", "unit/test_auto_arm_chain.py", "unit/test_auto_arm_word.py"
+AUS, AFV = "unit/test_auto_arm_suspended.py", "unit/test_auto_arm_flat_view.py"
+AG, AO, AN = "unit/test_auto_arm_gateway.py", "unit/test_auto_arm_holes.py", "unit/test_auto_arm_wiring.py"
+ATO, AWA = "unit/test_auto_arm_told.py", "unit/test_auto_arm_wait.py"
+AST, AOR = "unit/test_auto_arm_stops.py", "unit/test_auto_arm_order.py"
+ASE = "unit/test_auto_arm_send.py"
+ADR = "unit/test_disarm_report.py"
+AED = "unit/test_auto_arm_edges.py"
+AFI, AP = "unit/test_auto_arm_figures.py", "unit/test_auto_arm_api.py"
+AJ, AE, AR = "unit/test_auto_arm_clean.py", "unit/test_auto_arm_eod.py", "unit/test_auto_arm_requester.py"
+BREAKS += [
+    b(
+        "AUTOARM",
+        f"{AM}::test_marker_unreadable_is_suspended_and_has_no_time",
+        "auto_arm/marker.py",
+        "a marker that cannot be read is not there",
+        (
+            "    except (OSError, ValueError, KeyError, TypeError, ClockError, RecursionError):\n        return UNREADABLE",
+            "    except (OSError, ValueError, KeyError, TypeError, ClockError, RecursionError):\n        return ABSENT",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AM}::test_marker_not_cleared_without_a_later_standing_yes",
+        "auto_arm/marker.py",
+        "a standing yes of the marker's own instant clears it",
+        ("at is not None and at > than", "at is not None and at >= than"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AM}::test_marker_empty_or_unreadable_is_never_cleared_by_a_grant",
+        "auto_arm/marker.py",
+        "a marker with no readable time is cleared by any standing yes",
+        (
+            "    return m.present and m.ts is not None and _later_grant(auto, m.ts)",
+            "    return m.present and (m.ts is None or _later_grant(auto, m.ts))",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AM}::test_marker_a_later_stop_moves_the_time_and_keeps_the_first_code",
+        "auto_arm/marker.py",
+        "a later stop does not move the marker's time",
+        ("        code, at = m.code, max(at, m.ts)", "        code, at = m.code, m.ts"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AM}::test_marker_the_time_never_goes_back",
+        "auto_arm/marker.py",
+        "a stop on a clock set back takes the marker's time back",
+        ("        code, at = m.code, max(at, m.ts)", "        code = m.code"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AM}::test_marker_with_no_readable_time_stays_exactly_as_it_is_at_a_later_stop",
+        "auto_arm/marker.py",
+        "a marker with no readable time is written over by a later stop, and a yes then clears it",
+        (
+            "        if m.code is None or m.ts is None:\n            return False\n        code, at = m.code, max(at, m.ts)",
+            "        code, at = m.code or code, max(at, m.ts or at)",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AST}::test_stops_the_end_of_day_verdict_moves_the_time_of_an_earlier_stop",
+        "auto_arm/marker.py",
+        "a later stop writes over the first one's code",
+        ("        code, at = m.code, max(at, m.ts)", "        at = max(at, m.ts)"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AC}::test_confirm_a_time_at_or_after_the_deadline_is_too_late_whenever_it_is_read",
+        "auto_arm/confirm.py",
+        "a confirmation written at or after 09:59 is valid",
+        ("    if ny.date() != today or ny.time() >= DEADLINE or ts > now:", "    if ny.date() != today or ts > now:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AC}::test_confirm_anything_else_is_no_confirmation",
+        "auto_arm/confirm.py",
+        "a confirmation for other figures is valid",
+        (
+            "    return is_hash(given) and hmac.compare_digest(str(given), str(figures_sha256))",
+            "    return is_hash(given)",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AC}::test_confirm_deadline_is_0959_new_york",
+        "auto_arm/confirm.py",
+        "the deadline passes only after 09:59:00",
+        ("(ny.date() == day and ny.time() >= DEADLINE)", "(ny.date() == day and ny.time() > DEADLINE)"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AF}::test_first_night_an_unreadable_or_odd_file_is_pending",
+        "auto_arm/first_night.py",
+        "a first-night file that cannot be read is passed",
+        ("RecursionError):\n        return {}", 'RecursionError):\n        return {"state": PASSED}'),
+    ),
+    b(
+        "AUTOARM",
+        f"{AF}::test_first_night_a_trades_folder_that_cannot_be_listed_is_the_limit_reached",
+        "auto_arm/first_night.py",
+        "trades that cannot be listed are no entry",
+        ("    return n is None or n >= 1", "    return n is not None and n >= 1"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AH}::test_chain_first_night_one_contract",
+        "auto_arm/first_night.py",
+        "the first night's quantity is not capped",
+        ("    return min(qty, MAX_QTY)", "    return qty"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AT}::test_take_only_in_the_one_environment_it_exists_in",
+        "auto_arm/take.py",
+        "an automatic arming is taken in any environment",
+        ("    if not env_allowed(env, rec.env):", "    if False:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AT}::test_take_a_record_for_the_other_environment_is_refused",
+        "auto_arm/take.py",
+        "only the gateway's own environment is asked, not the record's",
+        ("    if not env_allowed(env, rec.env):", "    if not env_allowed(env):"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AED}::test_edge_a_kill_folder_changed_in_the_second_of_the_issue_is_a_kill_since",
+        "auto_arm/take.py",
+        "a kill set and cleared since the issue is not seen",
+        ('    return ["KILL_SINCE_ISSUE"] if view.changed >= rec.issued_at.timestamp() else []', "    return []"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AT}::test_take_a_kill_in_force_refuses",
+        "auto_arm/take.py",
+        "a kill in force does not refuse the take",
+        (
+            '    if view.in_force or view.unreadable or view.changed is None:\n        return ["KILL_IN_FORCE"]',
+            "    if view.changed is None:\n        return []",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AT}::test_take_a_second_automatic_record_the_same_day_is_refused",
+        "auto_arm/chain.py",
+        "a night's record of today does not stop a second judgement",
+        ("        if n.used(today):\n            return [", "        if False:\n            return ["),
+    ),
+    b(
+        "AUTOARM",
+        f"{AT}::test_take_a_crash_between_the_mark_and_the_journal_does_not_arm_and_suspends",
+        "auto_arm/chain.py",
+        "a start that finds the night in force does not suspend",
+        ("        elif n.in_force:", "        elif False:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AT}::test_take_refused_while_the_marker_is_there_or_cannot_be_read",
+        "auto_arm/chain.py",
+        "a suspended marker does not refuse the take",
+        (
+            "        codes += [SUSPENDED] if self.suspended() else self._issue_codes(rec)",
+            "        codes += self._issue_codes(rec)",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AT}::test_take_refused_when_the_apis_state_gives_no_figures_hash",
+        "auto_arm/chain.py",
+        "an arming is taken with no figures hash to confirm against",
+        ('            codes.append("AUTO_STATE_UNREADABLE")', "            pass"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AT}::test_take_is_judged_once_in_a_process",
+        "auto_arm/chain.py",
+        "a record is judged again at every poll",
+        ("        if raw == self._seen:\n            return None", "        if False:\n            return None"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AT}::test_take_a_gateway_with_no_chain_wired_refuses_every_automatic_arming",
+        "auto_arm/chain.py",
+        "a gateway with no chain wired judges an automatic arming",
+        (
+            '        if not self.wired:\n            return ["AUTO_NOT_WIRED"]',
+            '        if False:\n            return ["AUTO_NOT_WIRED"]',
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AT}::test_take_a_scheduled_job_beside_the_gateway_never_suspends_at_its_start",
+        "auto_arm/chain.py",
+        "a scheduled job's start counts as a restart of the gateway",
+        (
+            "        if not (self.wired and self.serving):\n            return\n        self._started_at = ",
+            "        self._started_at = ",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AH}::test_chain_every_entry_is_refused_until_the_confirmation_is_valid",
+        "auto_arm/chain.py",
+        "entries pass before the confirmation",
+        (
+            "        if not self._confirm_now(now):\n            return [UNCONFIRMED]",
+            "        if False:\n            return [UNCONFIRMED]",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AH}::test_chain_no_confirmation_by_0959_drops_the_arming_with_no_marker",
+        "auto_arm/chain.py",
+        "an unconfirmed arming is kept past the deadline",
+        (
+            "        if confirm.past_deadline(now, dt.date.fromisoformat(str(self._night.ny_date))):",
+            "        if False:",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AH}::test_chain_first_night_one_entry_then_the_code_and_never_a_stop",
+        "auto_arm/chain.py",
+        "the first night takes a second entry",
+        (
+            "            return [ONE_ENTRY]\n        return []\n\n    def _spent_codes",
+            "            return []\n        return []\n\n    def _spent_codes",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AH}::test_chain_first_night_the_one_entry_is_remembered_with_no_arming_held_after_a_restart",
+        "auto_arm/chain.py",
+        "with no arming held the used entry is forgotten",
+        (
+            "        if arming is None:\n            return self._spent_codes()",
+            "        if arming is None:\n            return []",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AH}::test_chain_a_kill_writes_the_marker_with_no_arming_at_all",
+        "auto_arm/chain.py",
+        "a kill writes no marker",
+        (
+            '            self.suspend("KILL" if killed == KILL else "KILL_UNREADABLE", lasts=same)',
+            "            pass",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AH}::test_chain_a_kill_set_and_cleared_between_two_polls_still_writes_the_marker",
+        "auto_arm/chain.py",
+        "a kill set and cleared between two polls is not seen",
+        (
+            "        if kill.in_force or (moved and not blind):",
+            "        moved = False\n        if kill.in_force:",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AH}::test_chain_a_kill_under_the_automatic_arming_asks_the_gateway_to_disarm",
+        "auto_arm/chain.py",
+        "a kill under the automatic arming does not disarm it",
+        ("        if killed:\n            return killed", "        if False:\n            return killed"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AH}::test_chain_every_latch_writes_the_marker_armed_or_not",
+        "auto_arm/chain.py",
+        "a latch writes no marker",
+        (
+            "        if latched:\n            self.suspend(_latch",
+            "        if False:\n            self.suspend(_latch",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AH}::test_chain_a_reconcile_block_on_the_disk_writes_the_marker",
+        "auto_arm/chain.py",
+        "a reconcile block seen at a poll writes no marker",
+        (
+            '        if blocked:\n            self.suspend("RECONCILE_MISMATCH", ',
+            '        if False:\n            self.suspend("RECONCILE_MISMATCH", ',
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AH}::test_chain_a_marker_that_cannot_be_written_is_owed_paged_and_written_at_a_later_poll",
+        "auto_arm/chain.py",
+        "a stop whose marker could not be written is forgotten",
+        (
+            "        self._repair()\n        if self._owed is not None:\n",
+            "        self._repair()\n        self._owed = None\n        if self._owed is not None:\n",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AST}::test_stops_a_yes_between_an_unreadable_kill_folder_and_a_real_kill_ends_nothing",
+        "auto_arm/chain.py",
+        "a kill after an unreadable folder is taken for the same stop",
+        (
+            "            same = killed == self._kill_was and not self._kill_moved",
+            "            same = self._kill_was is not None",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AST}::test_stops_a_yes_given_during_a_kill_does_not_outlive_the_kills_clearing",
+        "auto_arm/chain.py",
+        "a change of the kill folder during a kill is no stop of its own",
+        (" and not self._kill_moved", ""),
+    ),
+    b(
+        "AUTOARM",
+        f"{AST}::test_stops_one_that_lasts_over_many_polls_is_written_once_at_its_beginning",
+        "auto_arm/chain.py",
+        "a kill that lasts is written at every poll",
+        (
+            '            self.suspend("KILL" if killed == KILL else "KILL_UNREADABLE", lasts=same)',
+            '            self.suspend("KILL" if killed == KILL else "KILL_UNREADABLE", lasts=False)',
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AST}::test_stops_a_yes_given_while_a_latch_or_a_block_lasts_ends_it_once_it_is_gone",
+        "auto_arm/chain.py",
+        "a latch that lasts is written at every poll",
+        ("lasts=self._latches_were >= set(latched))", "lasts=False)"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AST}::test_stops_a_second_latch_while_the_first_one_lasts_is_a_stop_of_its_own",
+        "auto_arm/chain.py",
+        "a second latch beside a first one is no stop of its own",
+        ("lasts=self._latches_were >= set(latched))", "lasts=bool(self._latches_were))"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AST}::test_stops_a_yes_given_while_a_latch_or_a_block_lasts_ends_it_once_it_is_gone",
+        "auto_arm/chain.py",
+        "a reconcile block that lasts is written at every poll",
+        ('"RECONCILE_MISMATCH", lasts=self._block_was)', '"RECONCILE_MISMATCH", lasts=False)'),
+    ),
+    b(
+        "AUTOARM",
+        f"{AST}::test_stops_what_is_owed_keeps_the_first_code_and_the_latest_time",
+        "auto_arm/chain.py",
+        "what is owed keeps the first stop's time",
+        ("        self._owed = (first, _later(at, now))", "        self._owed = (first, at)"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AST}::test_stops_a_later_stop_still_owed_is_not_lost_to_one_on_a_clock_set_back",
+        "auto_arm/chain.py",
+        "an owed stop is lost to one on a clock set back",
+        ("        self._owed = (first, _later(at, now))", "        self._owed = (first, now)"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AST}::test_stops_a_disarm_repeated_at_every_poll_is_written_once",
+        "auto_arm/chain.py",
+        "a disarm said again at every poll is written at every poll",
+        ("        if again and self.suspended():", "        if lasts and self.suspended():"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AST}::test_stops_the_same_disarm_after_a_quiet_poll_is_a_stop_of_its_own",
+        "auto_arm/chain.py",
+        "the same disarm after quiet polls is taken for the old one",
+        ("self._polls - before[0] <= 1 and ", ""),
+    ),
+    b(
+        "AUTOARM",
+        f"{AST}::test_stops_the_same_disarm_a_while_later_with_no_poll_between_is_a_stop_of_its_own",
+        "auto_arm/chain.py",
+        "the same disarm minutes later is taken for the old one when no poll came between",
+        (" and (now - before[1]).total_seconds() <= SAME_STOP_S", ""),
+    ),
+    b(
+        "AUTOARM",
+        f"{AST}::test_stops_the_same_disarm_in_a_process_that_never_polls_is_a_stop_of_its_own",
+        "auto_arm/chain.py",
+        "a job's second disarm is taken for its first",
+        ("        if before is None or self._polls == 0:", "        if before is None:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AST}::test_stops_the_latch_disarm_after_a_broker_outage_is_still_the_same_latch",
+        "auto_arm/chain.py",
+        "a latch's disarm after a broker outage is a new stop",
+        ("        if code == LATCH and self._latches_were:", "        if False:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AST}::test_stops_a_marker_removed_by_hand_while_the_stop_lasts_is_written_again",
+        "auto_arm/chain.py",
+        "a marker removed while its stop lasts stays away",
+        ("        if again and self.suspended():", "        if again:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AOR}::test_order_after_a_restart_a_sell_leaves_as_early_as_under_the_owners_arming",
+        "auto_arm/chain.py",
+        "a settled arming is told to the api before the poll's protective work",
+        (
+            "        self._owe(p.ny_date, p.issued_at, why, p.until, now)\n",
+            "        self._owe(p.ny_date, p.issued_at, why, p.until, now)\n        self._send_report()\n",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AOR}::test_order_one_report_a_poll_and_the_state_is_not_asked_in_the_same_poll",
+        "auto_arm/chain.py",
+        "a report and the state are asked in one poll",
+        (
+            "            if not quiet and act not in KILLS and not self._send_report():\n                self._maybe_clear(self.now())",
+            "            self._maybe_clear(self.now())\n            if not self._send_report():\n                pass",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AOR}::test_order_one_report_a_poll_and_the_state_is_not_asked_in_the_same_poll",
+        "auto_arm/chain.py",
+        "every report owed is sent in one poll",
+        (
+            "            if not quiet and act not in KILLS and not self._send_report():\n                self._maybe_clear(self.now())",
+            "            while self._send_report():\n                self._collect()\n            self._maybe_clear(self.now())",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AOR}::test_order_a_report_the_api_refuses_lets_the_arming_go_in_the_poll_that_picks_it_up",
+        "auto_arm/chain.py",
+        "an arming the api refused to note stays armed",
+        ("        if self._api_refused:\n            return self._let_go(NOT_NOTED, now)\n", ""),
+    ),
+    b(
+        "AUTOARM",
+        f"{AOR}::test_order_the_state_of_the_judgement_is_the_one_the_arming_was_read_with",
+        "api_client.py",
+        "the state of an older read stands after one that failed",
+        ("        self._auto = None  # a read that fails", "        # a read that fails"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AN}::test_wiring_build_gives_the_serving_gateway_its_chain",
+        "runtime.py",
+        "the chain reads the api's state itself, before the protective work",
+        ("        auto_state=api.last_auto,", "        auto_state=api.auto_state,"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AST}::test_stops_a_night_is_not_ended_on_the_disk_while_its_marker_is_owed",
+        "auto_arm/chain.py",
+        "the night is ended on the disk while its marker is owed",
+        ("        if self._owed is not None and not n.in_force:", "        if False:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AST}::test_stops_the_nights_end_is_written_as_soon_as_the_marker_is",
+        "auto_arm/chain.py",
+        "the night's end is not written after the marker's repair",
+        ("        if self._late_night is not None:", "        if False:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AST}::test_stops_a_latch_tripped_under_an_automatic_arming_names_itself_in_the_marker_and_lets_the_arming_go",
+        "auto_arm/chain.py",
+        "a latch's disarm hides which latch it was",
+        ("        if code == LATCH:  # the gateway", "        if False:  # the gateway"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AST}::test_stops_a_yes_first_read_in_the_poll_of_the_stop_is_older_than_it",
+        "auto_arm/chain.py",
+        "a yes that came with the poll of the stop is later than it",
+        ("        if self._yes is not None:", "        if False:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AST}::test_stops_a_yes_from_an_api_clock_that_is_ahead_does_not_clear_a_later_stop",
+        "auto_arm/chain.py",
+        "a yes at hand is not seen until it is asked for",
+        ("        if self._at_hand is not None:", "        if False:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AFI}::test_figures_no_take_unless_granted_is_exactly_true",
+        "auto_arm/take.py",
+        "anything but false counts as granted",
+        ('    if auto.get("granted") is not True:', '    if auto.get("granted") is False:'),
+    ),
+    b(
+        "AUTOARM",
+        f"{AFI}::test_figures_an_amount_larger_than_the_yes_or_not_readable_is_refused",
+        "auto_arm/take.py",
+        "the arming's amounts are not held against the yes",
+        ("    pairs += [", "    _ = ["),
+    ),
+    b(
+        "AUTOARM",
+        f"{AFI}::test_figures_a_budget_larger_than_the_yes_or_not_in_it_is_refused",
+        "auto_arm/take.py",
+        "the arming's budgets are not held against the yes",
+        (
+            "    pairs = [(usd, budgets.get(engine)) for engine, usd in rec.budgets_usd.items()]",
+            "    pairs: list[tuple[Decimal, Decimal | None]] = []",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AFI}::test_figures_that_would_refuse_end_a_wait_at_once",
+        "auto_arm/chain.py",
+        "an arming the yes does not cover waits",
+        ("        if take.yes_codes(rec, auto) or self._issue_codes(rec):", "        if self._issue_codes(rec):"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AC}::test_confirm_one_written_before_the_arming_was_issued_does_not_count",
+        "auto_arm/confirm.py",
+        "a confirmation from before the arming counts",
+        ("        if ts < parse_ts(issued_at):", "        if ts < parse_ts(issued_at) and False:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AO}::test_hole_b_an_entry_looks_at_the_kill_folder_itself_and_not_only_the_last_poll",
+        "auto_arm/chain.py",
+        "an entry goes by the last poll's look at the kill folder",
+        (
+            "        if kill.in_force or kill.unreadable or kill.changed is None or kill.changed != self._kill_seen:",
+            "        if False:",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AJ}::test_clean_only_a_trade_sent_under_the_nights_own_automatic_arming_counts",
+        "auto_arm/clean.py",
+        "a trade under the owner's arming passes the first night",
+        ("(under[tid] and isinstance", "(isinstance"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AJ}::test_clean_settle_a_night_the_chain_never_took_does_not_pass_the_first_night",
+        "auto_arm/clean.py",
+        "a night never taken passes the first night",
+        ("issued_at=n.issued_at if n.status in (night.TAKEN, night.ENDED) else None", "issued_at=n.issued_at"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AP}::test_api_a_call_ends_at_its_total_limit_and_counts_as_no_answer",
+        "api_client.py",
+        "an answer that drips holds the call open",
+        ("got.get(timeout=self.total_s)", "got.get()"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AP}::test_api_calls_that_never_end_do_not_pile_up",
+        "api_client.py",
+        "calls left behind pile up without end",
+        (
+            "        if not self._open.acquire(blocking=False):",
+            "        if not self._open.acquire(blocking=False) and False:",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AH}::test_chain_the_marker_is_not_cleared_while_a_kill_or_a_latch_is_in_force",
+        "auto_arm/chain.py",
+        "the marker is cleared while a kill is in force",
+        (
+            "        self._may_clear = not (killed or latched or blocked)",
+            "        self._may_clear = True",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AH}::test_chain_the_end_of_the_window_ends_the_night_with_no_marker",
+        "auto_arm/chain.py",
+        "the end of the window leaves the night in force (the next start would suspend)",
+        (
+            "                if self._noted:\n                    self._end(night.ENDED, now)",
+            "                if self._noted:\n                    pass",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AJ}::test_clean_each_clause_alone_makes_the_night_not_clean",
+        "auto_arm/clean.py",
+        "a lost-page answer that is not known counts as none lost",
+        (
+            '    elif lost_page is not False:\n        why.append("PAGE_LOSS_NOT_KNOWN")',
+            '    elif False:\n        why.append("PAGE_LOSS_NOT_KNOWN")',
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AJ}::test_clean_an_exit_sent_with_no_stop_seen_before_it_is_not_clean",
+        "auto_arm/clean.py",
+        "an exit with no stop seen before it is clean",
+        (
+            "            ok = ok and seen is not None and seen <= at",
+            "            ok = ok and (seen is None or seen <= at)",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AJ}::test_clean_an_order_row_that_cannot_be_read_is_not_clean",
+        "auto_arm/clean.py",
+        "journal rows that cannot be read are passed over",
+        (
+            '        except _Unreadable:\n            why.append("JOURNAL_UNREADABLE")',
+            "        except _Unreadable:\n            pass",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AJ}::test_clean_settle_a_night_record_that_cannot_be_read_is_not_clean",
+        "auto_arm/clean.py",
+        "a night record that cannot be read is not judged",
+        (
+            "    return (n.status == night.UNREADABLE or in_force) and first_night.pending(data_dir)",
+            "    return in_force and first_night.pending(data_dir)",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AJ}::test_clean_settle_a_clean_night_with_no_trade_stays_pending",
+        "auto_arm/clean.py",
+        "a clean night with no trade passes the first night",
+        ("        if v.traded:\n            first_night.write", "        if True:\n            first_night.write"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AE}::test_eod_a_mismatch_writes_the_suspended_marker_with_no_arming_at_all",
+        "jobs.py",
+        "a reconcile mismatch at 16:45 writes no marker",
+        (
+            '        _suspend(gw, data_dir, "RECONCILE_MISMATCH")  # also with no arming: the next automatic night stays off\n',
+            "",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AE}::test_eod_a_first_night_with_a_page_lost_today_is_not_clean",
+        "jobs.py",
+        "the end-of-day job asks nobody whether a page was lost",
+        ("    return clean.own_pages_lost(data_dir, day)", "    return False"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AE}::test_eod_a_first_night_whose_page_files_cannot_be_read_is_not_clean",
+        "auto_arm/clean.py",
+        "page files that cannot be read count as none lost",
+        (
+            "    except (OSError, ValueError, KeyError, TypeError, OverflowError, RecursionError, _Unreadable):\n        return None",
+            "    except (OSError, ValueError, KeyError, TypeError, OverflowError, RecursionError, _Unreadable):\n        return False",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AJ}::test_clean_own_pages_that_cannot_be_read_are_not_known",
+        "auto_arm/clean.py",
+        "a held loss whose date cannot be read is another day's",
+        (
+            '            if dt.date.fromisoformat(doc["ny_date"]) == day:',
+            '            if doc["ny_date"] == day.isoformat():',
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AJ}::test_clean_own_pages_a_folder_that_cannot_be_searched_is_not_known",
+        "auto_arm/clean.py",
+        "a spool that cannot be searched holds no page",
+        (
+            '    for name in sorted(n for n in _names(folder) if n.endswith(".json")):',
+            '    for name in sorted(f.name for f in folder.glob("*.json")):',
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AJ}::test_clean_own_pages_no_data_folder_at_all_is_not_known",
+        "auto_arm/clean.py",
+        "no data folder is no lost page",
+        (
+            "        names = _names(data_dir)  # no folder, or one that cannot be listed, proves nothing",
+            "        names = _names(data_dir) if data_dir.exists() else set()",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AJ}::test_clean_own_pages_a_priority_five_page_still_spooled",
+        "auto_arm/clean.py",
+        "a page still spooled is not a lost page",
+        ("            if root in names and _spooled(data_dir / root, day):", "            if False:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AJ}::test_clean_own_pages_a_lost_line_of_today",
+        "auto_arm/clean.py",
+        "the ledger's lost line is not read",
+        ('            elif row["event"] == "lost" and at == day:\n                return True\n', ""),
+    ),
+    b(
+        "AUTOARM",
+        f"{AE}::test_eod_a_verdict_that_cannot_be_written_fails_the_run_and_pages",
+        "jobs.py",
+        "a verdict that could not be written leaves the run OK",
+        ("        return FAILED if code == OK else code\n    return code\n", "        return code\n    return code\n"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AR}::test_requester_never_sends_twice_in_a_night",
+        "auto_arm/requester.py",
+        "the requester sends again in the same night",
+        (
+            '        if marked:\n            return Result("already_sent", day)',
+            '        if False:\n            return Result("already_sent", day)',
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AR}::test_requester_mark_is_on_the_disk_before_the_request_leaves",
+        "auto_arm/requester.py",
+        "the request leaves before its mark is written",
+        (
+            '        durable_write(state_dir / MARK_FILE, json.dumps({"day": day, "ts": to_utc_iso(now)}))',
+            "        pass",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AR}::test_requester_state_granted_is_true_only_for_exactly_true",
+        "auto_arm/requester.py",
+        "anything truthy is a standing yes in the state document",
+        ('        "granted": auto.get("granted") is True,', '        "granted": bool(auto.get("granted")),'),
+    ),
+    b(
+        "AUTOARM",
+        f"{AT}::test_take_report_document_is_the_apis_arm_taken_schema_and_nothing_else",
+        "auto_arm/take.py",
+        "the take report carries no schema (the api refuses it, and every night is withdrawn)",
+        ('        "schema": REPORT_SCHEMA,\n', ""),
+    ),
+    b(
+        "AUTOARM",
+        f"{AT}::test_take_answer_only_a_200_is_noted_a_4xx_is_the_apis_refusal_and_all_else_is_not_known",
+        "auto_arm/take.py",
+        "any 2xx is the api taking note",
+        ("    if status == 200:\n        return NOTED", "    if 200 <= status < 300:\n        return NOTED"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AT}::test_take_the_api_refusing_the_report_of_a_take_drops_the_arming_at_once",
+        "auto_arm/take.py",
+        "the api's refusal is sent again like an outage",
+        ("    if 400 <= status < 500 and status not in AGAIN:", "    if False:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AT}::test_take_the_api_refusing_the_report_of_a_take_drops_the_arming_at_once",
+        "auto_arm/chain.py",
+        "an arming the api refused to note is kept",
+        (
+            "        if self._api_refused:\n            return self._let_go(",
+            "        if False:\n            return self._let_go(",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AT}::test_take_no_entry_until_the_api_has_noted_the_take_even_with_a_valid_confirmation",
+        "auto_arm/chain.py",
+        "entries pass before the api has noted the take",
+        (
+            "        if not self._noted:\n            return [UNREPORTED]",
+            "        if False:\n            return [UNREPORTED]",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AT}::test_take_never_noted_by_the_deadline_is_dropped_though_root_confirmed",
+        "auto_arm/chain.py",
+        "a confirmed arming the api never noted is kept past the deadline",
+        ("        if confirmed and self._noted:", "        if confirmed:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AT}::test_take_answer_only_a_200_is_noted_a_4xx_is_the_apis_refusal_and_all_else_is_not_known",
+        "auto_arm/take.py",
+        "a 200 that carries a code is the api taking note",
+        (
+            "        return NOTED if isinstance(codes, tuple | list) and not codes else NOT_KNOWN",
+            "        return NOTED",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AT}::test_take_a_200_that_comes_back_at_or_after_the_deadline_is_not_the_api_taking_note",
+        "auto_arm/chain.py",
+        "a 200 that comes back after the deadline is the api taking note",
+        (
+            '        if taken and how == take.NOTED and confirm.past_deadline(now, dt.date.fromisoformat(doc["ny_date"])):',
+            "        if False:",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AT}::test_take_report_pages_are_paged_again_on_a_later_night",
+        "auto_arm/chain.py",
+        "a later night's refused or failed report is not paged",
+        (
+            '            self._paged -= {"ARM_TAKE_REPORT_FAILED", "ARM_TAKE_REPORT_REFUSED"}  # a new night pages again\n',
+            "",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AW}::test_word_the_same_line_twice_fails",
+        "../../scripts/check_no_paper_host.py",
+        "the allowed line passes any number of times",
+        ("if len(exact) == 1 else lines", "if exact else lines"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AW}::test_word_the_same_text_in_any_other_file_fails",
+        "../../scripts/check_no_paper_host.py",
+        "the allowed line passes in any file",
+        ("    if f.parts[-len(ALLOWED_FILE) :] != ALLOWED_FILE:\n        return lines\n", ""),
+    ),
+    b(
+        "AUTOARM",
+        f"{AW}::test_word_a_second_line_in_the_same_file_still_fails",
+        "../../scripts/check_no_paper_host.py",
+        "every line of the allowed file passes",
+        (
+            "    return [n for n in lines if n not in exact] if len(exact) == 1 else lines",
+            "    return [] if len(exact) == 1 else lines",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AW}::test_word_the_line_changed_in_any_way_fails",
+        "../../scripts/check_no_paper_host.py",
+        "a line that only contains the allowed text passes",
+        (
+            "    exact = [n for n in lines if rows[n - 1] == ALLOWED_LINE]",
+            "    exact = [n for n in lines if ALLOWED_LINE.lower() in rows[n - 1].lower()]",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AUS}::test_view_a_marker_that_cannot_be_read_is_suspended_and_says_unreadable",
+        "auto_arm/suspended.py",
+        "a marker that cannot be read is told to the api as not suspended",
+        (
+            "    if m.present:\n        return View(True, _word",
+            "    if m.present and m.code:\n        return View(True, _word",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AUS}::test_delivered_is_a_200_and_nothing_else",
+        "auto_arm/suspended.py",
+        "any answer of the api counts as the report delivered",
+        ("    return _read(answer)[0] == 200", "    return _read(answer)[0] is not None"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AUS}::test_sent_at_once_when_the_marker_is_written_and_when_it_is_cleared",
+        "auto_arm/suspended.py",
+        "a marker written or cleared waits for the 60 s report",
+        ("        if not due and v == self._sent:", "        if not due:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AUS}::test_the_send_is_never_on_the_thread_that_asks_for_it",
+        "auto_arm/suspended.py",
+        "the report is sent inside the poll",
+        ("    threading.Thread(target=run, name=THREAD, daemon=True).start()", "    run()"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AUS}::test_the_step_returns_while_the_api_hangs_and_one_send_at_most_is_in_flight",
+        "auto_arm/suspended.py",
+        "a second report leaves while the first is unanswered",
+        (
+            "            if not due:\n                return  # one",
+            "            if False:\n                return  # one",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AH}::test_chain_a_stop_still_owed_to_the_disk_is_told_as_suspended",
+        "auto_arm/chain.py",
+        "a stop still owed to the disk is told to the api as not suspended",
+        ("suspended.view(marker.read(self.data_dir), self._owed)", "suspended.view(marker.read(self.data_dir))"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AH}::test_chain_a_report_that_cannot_even_be_asked_for_never_stops_a_poll",
+        "auto_arm/chain.py",
+        "a report that raises stops the poll",
+        ("            with contextlib.suppress(Exception):  # a report:", "            if True:  # a report:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AFV}::test_flat_view_a_broker_that_cannot_be_read_leaves_the_time_of_the_last_good_read",
+        "auto_arm/flat_view.py",
+        "the flat view of kept positions carries the time of now",
+        (
+            "            as_of, positions, working = got\n",
+            "            as_of, positions, working = self.gw.now(), *got[1:]\n",
+        ),
+        ("            if got is None or got == self._written:", "            if got is None:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AFV}::test_flat_view_the_time_is_the_positions_reads_not_the_end_of_a_slow_view",
+        "auto_arm/flat_view.py",
+        "the flat view carries the time the whole view ended",
+        ("        read_at = gw._positions_at\n", "        read_at = gw.last_view\n"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AFV}::test_flat_view_nothing_is_there_before_the_first_good_read",
+        "auto_arm/flat_view.py",
+        "a process that has read nothing calls the account flat",
+        ("        read_at = gw._positions_at\n", "        read_at = gw._positions_at or gw.now()\n"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AFV}::test_flat_view_nothing_is_written_until_the_account_is_verified",
+        "auto_arm/flat_view.py",
+        "a view of an account not verified is written",
+        (" or gw.b.account_verified is not True:", ":"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AFV}::test_flat_view_an_order_is_working_unless_the_broker_says_it_is_over",
+        "auto_arm/flat_view.py",
+        "an order done for the day that may wake again is not counted",
+        ("if o.status not in statuses.TERMINAL]", "if statuses.can_fill(o.status)]"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AFV}::test_flat_view_a_sent_order_nobody_has_seen_is_counted_until_it_is_settled",
+        "auto_arm/flat_view.py",
+        "a sent order of unknown fate is not counted",
+        ("len(listed) + len(unseen)", "len(listed)"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AG}::test_hook_every_disarm_names_its_reason_in_the_marker",
+        "gateway.py",
+        "a disarm writes no suspended marker",
+        ("            self.auto.suspend(code)  # every disarm keeps automatic arming off, a repeated one too\n", ""),
+    ),
+    b(
+        "AUTOARM",
+        f"{AG}::test_hook_an_automatic_arming_first_read_long_after_a_restart_is_not_restored",
+        "gateway.py",
+        "an automatic arming is restored after a restart like the owner's",
+        ("        if raw == self._journal_arm and not auto:", "        if raw == self._journal_arm:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AG}::test_hook_a_restart_under_an_automatic_arming_suspends_and_never_restores_it",
+        "gateway.py",
+        "an automatic arming after a restart counts as one waiting to be restored",
+        (" or self._journal_arm_gone or auto_arm.raw_is_auto(raw):", " or self._journal_arm_gone:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AG}::test_hook_the_other_environment_refuses_the_automatic_arming",
+        "gateway.py",
+        "the chain's judgement of an automatic arming is not used",
+        (
+            "        codes = judged if judged is not None else self.pre_arm_codes(rec, account)",
+            "        codes = self.pre_arm_codes(rec, account)",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AG}::test_hook_the_take_and_a_refused_take_are_reported_to_the_api",
+        "gateway.py",
+        "the chain is not told of the take",
+        ("        self.auto.settle([])\n", ""),
+    ),
+    b(
+        "AUTOARM",
+        f"{AG}::test_hook_an_entry_under_the_automatic_arming_is_refused_before_the_confirmation_and_makes_no_trade",
+        "gateway.py",
+        "an entry is not held back until the confirmation",
+        ("[*self.auto.entry_codes(self.arming), *sorted(self.entries_off)]", "[*sorted(self.entries_off)]"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AG}::test_hook_first_night_an_entry_for_ten_is_one_contract",
+        "gateway.py",
+        "the first night's quantity is the engine's",
+        ("self.auto.cap_qty(self.arming, d.size.qty)", "d.size.qty"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AG}::test_hook_a_dropped_arming_writes_no_disarm_row_and_removes_the_armed_marker",
+        "gateway.py",
+        "an unconfirmed arming is kept by the gateway",
+        ("            if act == auto_arm.DROP:", "            if False:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AG}::test_hook_a_dropped_arming_leaves_no_kept_answer_that_says_armed",
+        "gateway.py",
+        "a kept answer still says armed when the arming is let go",
+        ("                self._drop_kept()  # G-2: before the arming ends, as at every other end of one\n", ""),
+    ),
+    b(
+        "AUTOARM",
+        f"{AO}::test_hole_b_a_kill_between_the_take_and_the_confirmation_suspends",
+        "gateway.py",
+        "a kill under an automatic arming does not disarm it",
+        ("            elif act == auto_arm.KILL:", "            elif False:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AN}::test_wiring_build_gives_the_serving_gateway_its_chain",
+        "runtime.py",
+        "the gateway is built without the chain",
+        ("        auto=chain,\n", ""),
+    ),
+    b(
+        "AUTOARM",
+        f"{AN}::test_wiring_each_report_has_a_client_of_its_own_with_the_gateways_key",
+        "runtime.py",
+        "the marker's report shares the polls' client",
+        (
+            "ApiClient(settings.api_url, settings.api_key_id, secrets.qd_publish_key).report_suspended,",
+            "api.report_suspended,",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AN}::test_wiring_a_serve_that_starts_under_an_automatic_arming_suspends",
+        "__main__.py",
+        "a start under an automatic arming is not looked for",
+        ("        gw.auto.started()  #", "        pass  #"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AN}::test_wiring_a_job_beside_the_gateway_suspends_nothing_and_tells_nothing",
+        "runtime.py",
+        "a scheduled job counts as the serving gateway",
+        ("        serving=not job,", "        serving=True,"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AN}::test_wiring_serve_writes_the_flat_view_after_each_poll",
+        "__main__.py",
+        "serve writes no flat view",
+        ("            flat.write()", "            pass"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AH}::test_chain_a_kill_folder_that_cannot_be_read_stops_as_a_fault_not_as_the_owners_kill",
+        "auto_arm/chain.py",
+        "an unreadable kill folder counts as the owner's kill",
+        ("        if kill.in_force or (moved", "        if kill.in_force or kill.unreadable or (moved"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AH}::test_chain_a_kill_folder_that_cannot_be_read_stops_as_a_fault_not_as_the_owners_kill",
+        "auto_arm/chain.py",
+        "an unreadable kill folder stops nothing",
+        ("        return KILL_UNREADABLE if kill.unreadable or moved else None", "        return None"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AH}::test_chain_a_real_kill_beside_something_unreadable_is_the_owners_kill",
+        "auto_arm/take.py",
+        "a real kill beside an unreadable file is not told from the fault",
+        (" or (unreadable and _kill_set(root, names))", ""),
+    ),
+    b(
+        "AUTOARM",
+        f"{AH}::test_chain_the_repair_of_an_unreadable_kill_folder_is_never_taken_for_a_kill_of_the_owner",
+        "auto_arm/chain.py",
+        "the repair of an unreadable kill folder counts as the owner's kill",
+        ("(moved and not blind)", "moved"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AH}::test_chain_a_start_that_cannot_read_the_kill_folder_suspends_even_when_the_first_poll_can",
+        "auto_arm/chain.py",
+        "a start that cannot read the kill folder is forgotten",
+        ("        if kill.unreadable:\n            self.suspend(", "        if False:\n            self.suspend("),
+    ),
+    b(
+        "AUTOARM",
+        f"{AG}::test_hook_a_kill_folder_that_cannot_be_read_under_the_automatic_arming_is_a_fault_never_the_owners_act",
+        "gateway.py",
+        "an unreadable kill folder is journalled as the owner's act",
+        (
+            "a fault without a name of its own\n                self.disarm(DisarmReason.CONTRACT_MISMATCH)",
+            "a fault without a name of its own\n                self.disarm(DisarmReason.OWNER)",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AG}::test_hook_a_real_kill_under_the_automatic_arming_is_the_owners_disarm",
+        "gateway.py",
+        "the owner's kill is journalled as a fault",
+        (
+            "the owner's kill under the automatic arming\n                self.disarm(DisarmReason.OWNER)",
+            "the owner's kill under the automatic arming\n                self.disarm(DisarmReason.CONTRACT_MISMATCH)",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AN}::test_wiring_a_second_start_beside_a_running_one_touches_neither_file",
+        "runtime.py",
+        "a start judges the night before it holds the process lock",
+        ("    )  # `serve` calls its", "    )\n    chain.started()  # `serve` calls its"),
+    ),
+    b(
+        "AUTOARM",
+        f"{ATO}::test_told_no_confirmation_by_0959_is_told_in_the_poll_that_lets_the_arming_go",
+        "auto_arm/chain.py",
+        "an arming let go is not told to the api",
+        ('        self._owe(str(n.ny_date), str(n.issued_at), n.codes, n.until or "", now)\n', ""),
+    ),
+    b(
+        "AUTOARM",
+        f"{ATO}::test_told_a_refused_take_with_no_answer_goes_on_past_0959",
+        "auto_arm/chain.py",
+        "a refusal is given up at 09:59 like a take",
+        (
+            '        if r.doc["taken"] is True:\n            return confirm',
+            "        if True:\n            return confirm",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AED}::test_edge_a_take_still_owed_at_the_deadline_is_not_told",
+        "auto_arm/chain.py",
+        "a take is told after 09:59",
+        (
+            '        if r.doc["taken"] is True:\n            return confirm',
+            "        if False:\n            return confirm",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{ATO}::test_told_it_is_sent_up_to_the_sessions_close_and_not_after",
+        "auto_arm/chain.py",
+        "a refusal is told for ever",
+        ("        return take.closed(r.until, now)", "        return False"),
+    ),
+    b(
+        "AUTOARM",
+        f"{ATO}::test_told_a_drop_with_no_answer_yet_is_told_again_after_a_restart_and_only_until_it_is_answered",
+        "auto_arm/chain.py",
+        "that an arming let go is not told yet is not on the disk",
+        ("codes=(why,), untold=True)", "codes=(why,))"),
+    ),
+    b(
+        "AUTOARM",
+        f"{ATO}::test_told_a_drop_with_no_answer_yet_is_told_again_after_a_restart_and_only_until_it_is_answered",
+        "auto_arm/chain.py",
+        "the api's answer to a refusal is not on the disk",
+        ("str(self._night.status), untold=False)", "str(self._night.status))"),
+    ),
+    b(
+        "AUTOARM",
+        f"{ATO}::test_told_a_restart_under_the_arming_is_told_at_any_hour_until_it_is_answered",
+        "auto_arm/chain.py",
+        "a restart under the arming is told only when the arming is read again",
+        ("codes=(RESTART,), untold=True)", "codes=(RESTART,))"),
+    ),
+    b(
+        "AUTOARM",
+        f"{ATO}::test_told_an_unanswered_drop_keeps_its_reason_when_the_api_still_serves_the_arming",
+        "auto_arm/chain.py",
+        "the restart's code takes the place of the reason it was let go for",
+        (
+            '        if any(r.doc["issued_at"] == issued_at and r.doc["taken"] is False for r in self._reports):',
+            "        if False:",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{ATO}::test_told_a_crash_inside_the_judgement_is_told_by_the_next_process",
+        "auto_arm/chain.py",
+        "the night's close is not on the disk before the judgement",
+        ("issued_at, until=until), now)", "issued_at), now)"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AWA}::test_wait_hook_a_first_poll_waits_and_the_second_takes",
+        "auto_arm/chain.py",
+        "a start is a refusal for the night",
+        ("        if self.wired and self.serving and self._waits(", "        if False and self._waits("),
+    ),
+    b(
+        "AUTOARM",
+        f"{AWA}::test_wait_for_the_old_lease_lasts_150_s_from_the_start_and_then_it_is_judged",
+        "auto_arm/chain.py",
+        "the old lease is waited for without end",
+        ("total_seconds() < LEASE_WAIT_S:", "total_seconds() < 1e9:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AWA}::test_wait_hook_a_view_that_is_unclean_after_the_first_reconcile_is_a_refusal",
+        "gateway.py",
+        "an unclean view after the first reconcile is waited out",
+        (
+            "        out = [] if self.reconcile_clean or self._reconciled else",
+            "        out = [] if self.reconcile_clean else",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AWA}::test_wait_any_other_code_beside_them_is_judged_at_once",
+        "auto_arm/chain.py",
+        "another code beside the start's waits too",
+        ("        if not set(codes) <= may or not (codes or ahead):", "        if not (codes or ahead):"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AWA}::test_wait_what_only_the_chain_sees_against_it_is_judged_at_once_too",
+        "auto_arm/chain.py",
+        "a suspended marker waits too",
+        (
+            "        return self._owed is None and (not m.present or marker.clearable(self.data_dir, auto))",
+            "        return True",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AWA}::test_wait_a_check_that_raises_uses_the_try_once_and_never_again",
+        "auto_arm/chain.py",
+        "a check that raises is met again at every poll",
+        (
+            "        except Exception:  # noqa: BLE001 — the judgement meets it once",
+            "        except ZeroDivisionError:  # the judgement meets it once",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AWA}::test_wait_never_ends_in_an_arming_that_a_fresh_judgement_would_refuse",
+        "auto_arm/chain.py",
+        "a kill set and cleared during the wait is not seen by the judgement",
+        ("        if not codes and self._kill_seen is not None and", "        if False and"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AWA}::test_wait_not_for_an_arming_more_than_5_s_ahead",
+        "auto_arm/chain.py",
+        "an arming far ahead of the clock waits",
+        ("total_seconds() <= AHEAD_S", "total_seconds() <= 60"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AWA}::test_wait_an_arming_issued_up_to_5_s_ahead_is_taken_when_its_second_has_come",
+        "auto_arm/chain.py",
+        "an arming whose second has not come is judged",
+        ("        if not set(codes) <= may or not (codes or ahead):", "        if not set(codes) <= may or not codes:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AWA}::test_wait_no_take_at_or_after_0959",
+        "auto_arm/chain.py",
+        "an arming is taken at 09:59",
+        (
+            "        if confirm.past_deadline(self.now(), self._today(now)):  # asked last",
+            "        if False:  # asked last",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AWA}::test_wait_a_judgement_that_begins_before_0959_and_ends_after_it_takes_nothing",
+        "auto_arm/chain.py",
+        "the deadline is asked before the checks that take time",
+        (
+            "        if confirm.past_deadline(self.now(), self._today(now)):  # asked last",
+            "        if confirm.past_deadline(now, self._today(now)):  # asked last",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AWA}::test_wait_ends_at_0959",
+        "auto_arm/chain.py",
+        "the wait goes on past 09:59",
+        ("        if armed or confirm.past_deadline(now, today) or", "        if armed or"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AR}::test_requester_state_is_the_document_from_the_apis_auto_object",
+        "auto_arm/requester.py",
+        "the state has no time of the standing yes",
+        ('"granted_at": auto.get("granted_at"),', '"granted_at": None,'),
+    ),
+    b(
+        "AUTOARM",
+        f"{AR}::test_requester_state_passes_on_the_apis_own_word_for_the_night",
+        "auto_arm/requester.py",
+        "the host is not given the api's word for the night",
+        ('        doc["outcome"] = outcome', "        pass"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AR}::test_requester_state_leaves_out_a_word_the_api_did_not_give_or_that_is_not_known",
+        "auto_arm/requester.py",
+        "a missing or unknown word for the night reaches the host",
+        ("    if isinstance(outcome, str) and outcome in OUTCOMES:", "    if True:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AF}::test_first_night_the_limits_hold_until_the_day_after_the_night_that_passed",
+        "auto_arm/first_night.py",
+        "the limits end the moment the night is judged",
+        ('return dt.date.fromisoformat(str(doc.get("ny_date"))) >= today', "return False"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AF}::test_first_night_the_limits_hold_until_the_day_after_the_night_that_passed",
+        "auto_arm/first_night.py",
+        "a passed night with no readable date lifts the limits",
+        ("    except ValueError:\n        return True", "    except ValueError:\n        return False"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AH}::test_chain_a_first_night_passed_today_still_holds_its_limits_for_the_whole_day",
+        "auto_arm/chain.py",
+        "the one contract ends with the verdict, on the same day",
+        ("first_night.capped(self.data_dir, self._today(self.now()))", "first_night.pending(self.data_dir)"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AJ}::test_clean_settle_judges_and_writes_nothing_before_the_days_close",
+        "auto_arm/clean.py",
+        "a night is judged while its session runs",
+        (" or not over(day, now, close)", ""),
+    ),
+    b(
+        "AUTOARM",
+        f"{AJ}::test_clean_settle_a_night_nobody_saw_end_is_not_clean",
+        "auto_arm/clean.py",
+        "a record still in force after the close is a night that ended",
+        ("    elif n.in_force:", "    elif False:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AE}::test_eod_the_job_run_by_hand_judges_no_night_before_that_days_close",
+        "jobs.py",
+        "the job knows no early close",
+        ("    close = gw.close_at()\n    if not clean", "    close = None\n    if not clean"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AM}::test_marker_every_stop_is_dated_after_the_newest_yes_ever_seen",
+        "auto_arm/marker.py",
+        "a stop on a slow clock is dated before the yes it ends",
+        ("    at = now if k.granted_at is None else max(now, k.granted_at)", "    at = now"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AM}::test_marker_every_stop_is_dated_after_the_newest_yes_ever_seen",
+        "auto_arm/marker.py",
+        "an older yes takes the newest one back",
+        ("    yes = max((t for t in (at, k.granted_at) if t is not None), default=None)", "    yes = at"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AM}::test_marker_the_first_yes_read_after_a_stop_may_be_from_before_it",
+        "auto_arm/marker.py",
+        "a yes found after a stop is taken as given after it",
+        ("        ts = m.ts if yes is None else max(m.ts, yes)", "        ts = m.ts"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AM}::test_marker_a_state_read_before_the_stop_settles_nothing",
+        "auto_arm/marker.py",
+        "a state read before the stop counts as read after it",
+        ("    if after and m.code", "    if m.code"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AM}::test_marker_with_no_readable_memory_of_a_yes_the_next_one_read_is_taken_as_older",
+        "auto_arm/marker.py",
+        "a marker nobody read the api since is cleared",
+        (" and known(data_dir).seen == m.ts", ""),
+    ),
+    b(
+        "AUTOARM",
+        f"{AM}::test_marker_a_stop_on_a_clock_set_back_after_a_read_asks_for_a_new_read",
+        "auto_arm/marker.py",
+        "a second stop keeps the first one's read",
+        ("Known(k.granted_at, at, None)", "Known(k.granted_at, at, k.seen)"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AM}::test_marker_a_state_that_does_not_say_is_no_read",
+        "auto_arm/marker.py",
+        "a yes with no readable time counts as a read",
+        ('    if at is None and (auto["granted"] or auto.get("granted_at") is not None):\n        return\n', ""),
+    ),
+    b(
+        "AUTOARM",
+        f"{AO}::test_hole_b_a_yes_read_before_a_disarm_of_the_same_poll_is_not_after_it",
+        "auto_arm/chain.py",
+        "the state read in the stop's own poll counts as read after it",
+        ("after=self._saw is not None and self._saw == self._on_disk()", "after=True"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AO}::test_hole_b_a_restart_on_a_slow_clock_is_not_ended_by_the_yes_from_before_it",
+        "auto_arm/marker.py",
+        "a restart on a slow clock is ended by the yes from before it",
+        ("        ts = m.ts if yes is None else max(m.ts, yes)", "        ts = m.ts"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AT}::test_take_a_record_of_a_later_day_is_a_used_try_too",
+        "auto_arm/night.py",
+        "a record dated ahead frees today's try",
+        ("self.ny_date >= today", "self.ny_date == today"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AH}::test_chain_first_night_a_record_of_a_later_day_does_not_free_the_entry",
+        "auto_arm/chain.py",
+        "a record dated ahead frees the first night's one entry",
+        ("        if not n.used(today.isoformat()) or", "        if n.ny_date != today.isoformat() or"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AM}::test_marker_a_stop_written_while_the_old_one_is_removed_is_kept",
+        "auto_arm/lock.py",
+        "the marker is removed under no lock, and a stop written meanwhile is lost",
+        ("        yield _flock(fd)", "        yield True"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AM}::test_marker_not_locked_is_not_cleared_and_not_looked_at",
+        "auto_arm/marker.py",
+        "a marker is removed without the lock",
+        ("        if not held or not clearable(data_dir, auto):", "        if not clearable(data_dir, auto):"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AM}::test_marker_not_locked_is_not_cleared_and_not_looked_at",
+        "auto_arm/marker.py",
+        "a state is noted without the lock",
+        ("        if not held:\n            raise not_locked()\n        _note", "        _note"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AM}::test_marker_a_stop_that_gets_no_lock_is_written_all_the_same_and_told_as_not_kept",
+        "auto_arm/marker.py",
+        "a stop written without the lock is said to be kept",
+        ("        if written and not held:", "        if False:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AT}::test_take_an_arming_issued_before_the_newest_yes_is_refused",
+        "auto_arm/chain.py",
+        "an arming older than the newest yes is taken",
+        (
+            "        codes = [BEFORE_YES] if yes is not None and rec.issued_at < yes else []",
+            "        codes: list[str] = []",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AT}::test_take_an_arming_issued_before_the_newest_yes_is_refused",
+        "auto_arm/chain.py",
+        "an arming older than the newest yes waits for the start",
+        ("        if take.yes_codes(rec, auto) or self._issue_codes(rec):", "        if take.yes_codes(rec, auto):"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AT}::test_take_an_arming_issued_before_a_yes_the_api_shows_no_more_is_refused",
+        "auto_arm/chain.py",
+        "a yes only the disk remembers is forgotten",
+        ("(self._yes, k.granted_at)", "(self._yes,)"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AT}::test_take_an_arming_issued_before_the_last_stop_is_refused_also_once_the_marker_is_gone",
+        "auto_arm/chain.py",
+        "an arming older than the last stop is taken once the marker is gone",
+        ("[*codes, BEFORE_STOP] if k.stop", "codes if k.stop"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AO}::test_hole_c1_a_confirmation_that_lands_after_0959_is_not_taken_by_a_late_poll",
+        "auto_arm/chain.py",
+        "a confirmation first seen after 09:59 is taken by the time it carries",
+        (
+            "            if confirm.past_deadline(self.now(), dt",
+            "            if False and confirm.past_deadline(self.now(), dt",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AO}::test_hole_c1_a_confirmation_read_over_the_deadline_is_not_taken",
+        "auto_arm/chain.py",
+        "the deadline is asked before the file is read, not after",
+        ("            if confirm.past_deadline(self.now(), dt", "            if confirm.past_deadline(now, dt"),
+    ),
+    b(
+        "AUTOARM",
+        f"{ASE}::test_send_no_poll_exit_or_sell_waits_for_an_api_that_does_not_answer",
+        "auto_arm/chain.py",
+        "a poll waits for the api's answer to the take report",
+        ("            self.spawn(run)", "            run()"),
+    ),
+    b(
+        "AUTOARM",
+        f"{ASE}::test_send_one_at_a_time_and_one_that_never_comes_back_is_left_behind",
+        "auto_arm/chain.py",
+        "a report is sent beside one that is still on its way",
+        ("        if self._flying is not None:\n            return False\n", ""),
+    ),
+    b(
+        "AUTOARM",
+        f"{ASE}::test_send_one_at_a_time_and_one_that_never_comes_back_is_left_behind",
+        "auto_arm/chain.py",
+        "one send that never comes back ends all reports",
+        (
+            "        if not back and r.at is not None and 0 <= (now - r.at).total_seconds() < LEFT_S:",
+            "        if not back:",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{ASE}::test_send_a_refusal_of_a_take_let_go_meanwhile_is_nobodys",
+        "auto_arm/chain.py",
+        "the answer to a take let go meanwhile is read",
+        ("        if any(x is r for x in self._reports):", "        if True:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{ASE}::test_send_repeats_back_off_5_10_30_and_then_every_60_s",
+        "auto_arm/chain.py",
+        "an unanswered report is sent every 5 s for ever",
+        ("REPORT_WAITS_S[min(self.sent, len(REPORT_WAITS_S)) - 1]", "REPORT_WAITS_S[0]"),
+    ),
+    b(
+        "AUTOARM",
+        f"{ASE}::test_send_with_no_thread_to_be_had_is_a_failed_send",
+        "auto_arm/chain.py",
+        "a send that got no thread is waited for",
+        (
+            "no thread to be had: no answer\n            s.done.set()",
+            "no thread to be had: no answer\n            pass",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AN}::test_wiring_each_report_has_a_client_of_its_own_with_the_gateways_key",
+        "runtime.py",
+        "the take report's thread shares the polls' client",
+        (
+            "        report_take=ApiClient(settings.api_url, settings.api_key_id, secrets.qd_publish_key).report_take,",
+            "        report_take=api.report_take,",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AJ}::test_clean_settle_a_suspension_of_the_night_stays_whatever_ends_it",
+        "auto_arm/clean.py",
+        "a suspension ended by a new yes leaves the night clean",
+        ("marker.read(data_dir).present or n.suspended", "marker.read(data_dir).present"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AO}::test_hole_f_a_stop_of_the_night_is_not_hidden_from_the_verdict_by_a_new_yes",
+        "auto_arm/marker.py",
+        "a stop is not kept with the record of its night",
+        ("            night.keep_suspended(data_dir, now)", "            pass"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AJ}::test_clean_a_suspension_that_cannot_be_kept_with_the_night_is_a_marker_not_written",
+        "auto_arm/marker.py",
+        "a stop that could not be kept with its night is not told",
+        ("            raise unkept", "            pass"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AJ}::test_clean_a_night_record_that_was_unreadable_when_it_was_written_over_counts_as_suspended",
+        "auto_arm/night.py",
+        "an unreadable record of the night written over forgets a stop",
+        ("if old.status == UNREADABLE or (same and old.suspended):", "if same and old.suspended:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AO}::test_hole_f_a_stop_of_the_night_is_not_hidden_from_the_verdict_by_a_new_yes",
+        "auto_arm/night.py",
+        "the next write of the night forgets its stop",
+        ("if old.status == UNREADABLE or (same and old.suspended):", "if old.status == UNREADABLE:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AJ}::test_clean_settle_a_suspension_ended_before_the_take_is_not_the_nights",
+        "auto_arm/night.py",
+        "a suspension of an earlier night makes this one not clean",
+        ("        same = (old.ny_date, old.issued_at) == (night.ny_date, night.issued_at)", "        same = True"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AN}::test_wiring_the_built_chain_watches_the_kill_folder_and_no_other",
+        "runtime.py",
+        "the built chain watches the data folder for a kill",
+        (
+            "        kill_root=p.kill_root,\n        engines=settings.engines,\n        account_ref",
+            "        kill_root=p.data,\n        engines=settings.engines,\n        account_ref",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AO}::test_hole_c2_an_arming_the_api_withdraws_with_no_answer_to_its_take_ends_as_dropped",
+        "auto_arm/chain.py",
+        "an arming never noted by the api ends as an ordinary night",
+        (
+            "                if self._noted:\n                    self._end",
+            "                if True:\n                    self._end",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AJ}::test_clean_a_stop_missing_at_the_broker_that_day_is_not_clean",
+        "auto_arm/clean.py",
+        "a stop found missing leaves the night clean",
+        ("            if not kept:", "            if False:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AJ}::test_clean_a_stop_missing_on_another_day_says_nothing_about_tonight",
+        "auto_arm/clean.py",
+        "a stop missing on another day makes tonight not clean",
+        ("            kept = kept and at.astimezone(ET).date() != day", "            kept = False"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AT}::test_take_last_nights_refusal_by_the_api_does_not_drop_tonights_arming",
+        "auto_arm/chain.py",
+        "last night's refusal drops tonight's arming",
+        (
+            "            self._confirmed = self._noted = self._api_refused = False",
+            "            self._confirmed = self._noted = False",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AT}::test_take_last_nights_note_and_confirmation_open_nothing_tonight",
+        "auto_arm/chain.py",
+        "last night's note and confirmation open tonight",
+        (
+            "            self._confirmed = self._noted = self._api_refused = False",
+            "            self._api_refused = False",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AE}::test_eod_a_journal_that_is_not_whole_is_not_a_clean_night",
+        "jobs.py",
+        "a journal with problems is a whole one",
+        ("gw.j.records(), not gw.j.problems", "gw.j.records(), True"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AP}::test_api_a_call_that_gets_no_thread_leaves_its_place_free",
+        "api_client.py",
+        "a call that got no thread keeps its place for ever",
+        (
+            "        except RuntimeError as e:  # no thread to be had\n            self._open.release()\n",
+            "        except RuntimeError as e:  # no thread to be had\n",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AE}::test_eod_a_night_that_is_not_clean_is_paged_as_a_notice_with_its_reasons_in_the_log",
+        "jobs.py",
+        "a night that is not clean is not paged",
+        ("            gw.page(clean.NOT_CLEAN)", "            pass"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AE}::test_eod_a_night_that_is_not_clean_is_paged_as_a_notice_with_its_reasons_in_the_log",
+        "runtime.py",
+        "a night that is not clean wakes the owner",
+        ('"EOD_RESULT_UNWRITTEN", "AUTO_NIGHT_NOT_CLEAN"})', '"EOD_RESULT_UNWRITTEN"})'),
+    ),
+    b(
+        "AUTOARM",
+        f"{AE}::test_eod_a_position_the_run_has_read_is_not_a_clean_night",
+        "jobs.py",
+        "the judgement is made without the positions of the run",
+        ("        positions=held,", "        positions=[],"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AO}::test_hole_h_the_same_refusal_on_a_second_night_is_paged_again",
+        "gateway.py",
+        "the same refusal on a second night is silent",
+        ("(codes, issued) != (self.arm_refused, self._refused_of) or", "codes != self.arm_refused or"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AED}::test_edge_an_arming_refused_like_the_restored_one_of_the_same_day_is_not_paged_again",
+        "gateway.py",
+        "a second arming of the day refused like the restored one is paged again",
+        (
+            "self.arm_refused, self._refused_of, self._arm_unpaged = codes, issued, waits",
+            "self.arm_refused, self._arm_unpaged = codes, waits",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AED}::test_edge_a_restore_that_waited_unpaged_never_hides_the_refusal_of_the_next_arming",
+        "gateway.py",
+        "a restore that waited unpaged hides the refusal of the next arming",
+        (
+            " != (self.arm_refused, self._refused_of) or self._arm_unpaged) and",
+            " != (self.arm_refused, self._refused_of)) and",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AO}::test_hole_h_the_owners_arming_refused_at_every_poll_is_paged_once",
+        "gateway.py",
+        "a refusal is paged at every poll",
+        (
+            "if ((codes, issued) != (self.arm_refused, self._refused_of) or self._arm_unpaged) and not quiet:",
+            "if True:",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AT}::test_take_not_noted_is_paged_only_60_s_after_the_take_and_once",
+        "auto_arm/chain.py",
+        "a take not noted is never paged",
+        ('                self._page_once("ARM_TAKE_REPORT_FAILED")', "                pass"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AT}::test_take_noted_within_60_s_is_never_paged",
+        "auto_arm/chain.py",
+        "a take that was noted is paged 60 s after it",
+        ("        self._unnoted_since = None\n        self._reports", "        self._reports"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AT}::test_take_a_refusal_the_api_does_not_answer_is_not_a_take_that_was_not_noted",
+        "auto_arm/chain.py",
+        "a refusal not answered is paged as a take not noted",
+        ("self._unnoted_since = None if why else now", "self._unnoted_since = now"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AWA}::test_wait_hook_an_account_that_cannot_be_read_once_is_asked_again",
+        "gateway.py",
+        "one failed read of the account ends the night",
+        ('            out.append("ACCOUNT_UNREADABLE")', "            pass"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AWA}::test_wait_hook_an_account_still_not_read_at_0957_is_a_refusal",
+        "auto_arm/chain.py",
+        "an account is waited for past 09:57",
+        ("            if now.astimezone(ET).time() >= ACCOUNT_UNTIL:", "            if False:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AJ}::test_clean_own_pages_a_torn_line_of_an_earlier_day_says_nothing_about_tonight",
+        "auto_arm/clean.py",
+        "a torn ledger line of an earlier day makes every night not clean",
+        ("            if at < day:\n                unread = False\n            elif", "            if"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AJ}::test_clean_own_pages_a_spooled_page_with_no_readable_time_is_not_known",
+        "auto_arm/clean.py",
+        "a spooled page with no time is of another day",
+        ("            raise _Unreadable\n        days.add", "            continue\n        days.add"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AR}::test_requester_two_starts_at_the_same_moment_send_once",
+        "auto_arm/requester.py",
+        "two starts at one moment both send",
+        (
+            "    with locked(state_dir) as held:",
+            "    import contextlib\n\n    with contextlib.nullcontext(True) as held:",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AR}::test_requester_a_mark_another_start_holds_sends_nothing",
+        "auto_arm/requester.py",
+        "a start that did not get the lock sends",
+        ("        if not held:", "        if False:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AR}::test_requester_a_200_that_is_not_the_apis_document_is_unclear",
+        "api_client.py",
+        "a 200 that is no document is a request that was taken",
+        ("        if r.status_code == 200 and _object(r) is None:", "        if False:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AR}::test_requester_state_carries_the_time_of_the_answer",
+        "auto_arm/requester.py",
+        "the state carries the time before the call",
+        (
+            "    try:\n        auto = api.auto_state()",
+            "    before = clock()\n    try:\n        auto = api.auto_state()",
+        ),
+        ('auto.get("night"), clock()', 'auto.get("night"), before'),
+    ),
+    b(
+        "AUTOARM",
+        f"{AT}::test_take_a_report_names_16_codes_at_most",
+        "auto_arm/take.py",
+        "a report with too many codes is refused by the api",
+        ("list(codes)[:MAX_CODES]", "list(codes)"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AT}::test_take_a_kill_set_and_cleared_before_the_issue_and_after_the_last_look_refuses",
+        "auto_arm/chain.py",
+        "a kill set and cleared after the last look and before the issue is not seen",
+        ("view.changed != self._kill_seen:\n            codes", "False:\n            codes"),
+    ),
+    b(
+        "AUTOARM",
+        f"{ADR}::test_disarm_report_is_sent_again_until_the_api_answers_and_never_changes",
+        "disarm_report.py",
+        "a disarm is told once",
+        (
+            '            self.page_once("DISARM_REPORT_FAILED")  # the api shows armed until it hears; the gateway is not\n            return',
+            '            self.page_once("DISARM_REPORT_FAILED")  # the api shows armed until it hears; the gateway is not',
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{ADR}::test_disarm_report_is_sent_again_until_the_api_answers_and_never_changes",
+        "disarm_report.py",
+        "a lost disarm report is sent at every poll",
+        (
+            "        return not 0 <= (now - self.at).total_seconds() < WAITS_S[min(self.sent, len(WAITS_S)) - 1]",
+            "        return True",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{ADR}::test_disarm_report_the_api_refuses_is_paged_once_and_not_sent_again",
+        "disarm_report.py",
+        "the api's refusal of a disarm report is silent",
+        ('                self.page_once("DISARM_REPORT_REFUSED")', "                pass"),
+    ),
+    b(
+        "AUTOARM",
+        f"{ADR}::test_disarm_report_whose_sender_is_refused_is_kept_paged_once_and_sent_every_60_s",
+        "disarm_report.py",
+        "a 401 or a 403 ends the disarm report",
+        ("got[0] in SENDER:", "False:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{ADR}::test_disarm_report_whose_sender_is_refused_is_kept_paged_once_and_sent_every_60_s",
+        "disarm_report.py",
+        "a 403 ends the disarm report",
+        ("frozenset({401, 403})  # the api does not", "frozenset({401})  # the api does not"),
+    ),
+    b(
+        "AUTOARM",
+        f"{ADR}::test_disarm_report_whose_sender_is_refused_is_kept_paged_once_and_sent_every_60_s",
+        "disarm_report.py",
+        "a refused sender tries again after 5 s",
+        ("                o.sent = len(WAITS_S)  # kept, at the longest wait from now on\n", ""),
+    ),
+    b(
+        "AUTOARM",
+        f"{ADR}::test_disarm_report_the_api_refuses_is_paged_once_and_not_sent_again",
+        "disarm_report.py",
+        "any 4xx is sent again as if the sender were refused",
+        ("got[0] in SENDER:", "got[0]:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{ADR}::test_disarm_report_rule_for_the_sender_is_not_the_take_reports",
+        "auto_arm/take.py",
+        "a take refused with a 401 or a 403 stays armed",
+        ("AGAIN: Final = frozenset({408, 425, 429})", "AGAIN: Final = frozenset({401, 403, 408, 425, 429})"),
+    ),
+    b(
+        "AUTOARM",
+        f"{ADR}::test_disarm_report_from_a_clock_ahead_of_the_apis_is_sent_again",
+        "disarm_report.py",
+        "a disarm for a clock ahead is told once and refused",
+        ("    if how == take.REFUSED_BY_API and isinstance(got, tuple) and AHEAD in got[1]:", "    if False:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{ADR}::test_disarm_report_is_kept_over_a_restart",
+        "disarm_report.py",
+        "a restart forgets a disarm the api has not heard of",
+        ("            self._owed = rows + self._owed", "            pass"),
+    ),
+    b(
+        "AUTOARM",
+        f"{ADR}::test_disarm_report_is_on_the_disk_before_it_leaves",
+        "disarm_report.py",
+        "a disarm is sent before it is kept",
+        (
+            "        self._owed.append(_Owed(dict(rec), self._served))\n        self._save()",
+            "        self._owed.append(_Owed(dict(rec), self._served))",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{ADR}::test_disarm_report_of_a_day_that_is_over_is_not_sent",
+        "disarm_report.py",
+        "a disarm of a day that is over is still told",
+        ("[o for o in self._owed if o.today(now)]", "list(self._owed)"),
+    ),
+    b(
+        "AUTOARM",
+        f"{ADR}::test_disarm_report_is_dropped_when_the_api_serves_a_later_arming",
+        "disarm_report.py",
+        "a late report ends the owner's new arming",
+        ("            if o.arm == now_served:", "            if True:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{ADR}::test_disarm_report_goes_on_while_the_api_serves_the_same_arming_or_none",
+        "disarm_report.py",
+        "a disarm is not told once the api serves no arming",
+        ("        if now_served is None or not self._owed:", "        if not self._owed:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{ADR}::test_disarm_report_after_a_start_that_had_not_read_the_arming_yet",
+        "disarm_report.py",
+        "a disarm before the first read of the arming is dropped at that read",
+        ("            if o.arm == UNKNOWN and not (", "            if False and not ("),
+    ),
+    b(
+        "AUTOARM",
+        f"{ADR}::test_disarm_report_one_call_a_poll_after_the_protective_work_never_with_a_take_report",
+        "auto_arm/chain.py",
+        "a take report leaves in the poll of a disarm report",
+        (
+            "            if not quiet and act not in KILLS and not self._send_report():",
+            "            if not self._send_report():",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{ADR}::test_disarm_report_one_call_a_poll_after_the_protective_work_never_with_a_take_report",
+        "gateway.py",
+        "a disarm is told in front of the poll's protective work",
+        ("                if not self._polling:  # in a poll", "                if True:  # in a poll"),
+    ),
+    b(
+        "AUTOARM",
+        f"{ADR}::test_disarm_report_of_a_kill_under_the_automatic_arming_leaves_in_that_poll",
+        "gateway.py",
+        "the disarm of a kill waits for the next poll",
+        ("            if act in auto_arm.KILLS and not told:", "            if False:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{ADR}::test_disarm_report_leaves_also_when_the_poll_raises",
+        "gateway.py",
+        "a poll that raised tells no disarm",
+        ("                if self._untold:", "                if False:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{ADR}::test_disarm_report_a_poll_never_waits_for_the_api",
+        "disarm_report.py",
+        "a poll waits for the api to take a disarm",
+        ("            self.spawn(run)", "            run()"),
+    ),
+    b(
+        "AUTOARM",
+        f"{ADR}::test_disarm_report_file_that_cannot_be_read_is_paged",
+        "disarm_report.py",
+        "a file of disarms that cannot be read is silent",
+        (
+            '            self.page_once("DISARM_REPORT_FAILED")  # the api may show an arming that nobody holds',
+            "            pass",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{ADR}::test_disarm_report_that_cannot_be_kept_is_still_sent_and_is_paged",
+        "disarm_report.py",
+        "a disarm that could not be kept is silent",
+        ('            self.page_once("DISARM_FILE_UNWRITABLE")', "            pass"),
+    ),
+    b(
+        "AUTOARM",
+        f"{ADR}::test_disarm_report_a_job_beside_the_gateway_leaves_the_file_alone",
+        "disarm_report.py",
+        "a scheduled job writes over the gateway's file",
+        ("        if not self._keeps:\n            return\n        try:", "        try:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AN}::test_wiring_each_report_has_a_client_of_its_own_with_the_gateways_key",
+        "runtime.py",
+        "the disarm report's thread shares the polls' client",
+        (
+            "        report_disarm=ApiClient(settings.api_url, settings.api_key_id, secrets.qd_publish_key).report_disarm,",
+            "        report_disarm=api.report_disarm,",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AR}::test_requester_state_a_missing_ended_by_is_not_read_as_withdrawn_by_the_owner",
+        "auto_arm/requester.py",
+        "a missing ended_by reads as withdrawn by the owner",
+        ('or "ended_by" not in given:', "or False:"),
+        ('given["ended_by"]', 'given.get("ended_by")'),
+    ),
+    b(
+        "AUTOARM",
+        f"{AR}::test_requester_state_a_switch_with_no_known_word_is_null_as_a_whole",
+        "auto_arm/requester.py",
+        "a word the host does not know is passed on",
+        ("    if not isinstance(word, str) or word not in SWITCH:", "    if False:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AR}::test_requester_state_a_damaged_ended_by_makes_the_whole_switch_null",
+        "auto_arm/requester.py",
+        "a damaged ended_by is passed on",
+        ("set(stop) != ENDED_BY", "False"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AR}::test_requester_state_a_damaged_ended_by_makes_the_whole_switch_null",
+        "auto_arm/requester.py",
+        "a stop with no real time is passed on",
+        (
+            '    except ClockError:\n        return None\n    return {"state": word',
+            '    except ClockError:\n        pass\n    return {"state": word',
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AR}::test_requester_state_a_damaged_ended_by_makes_the_whole_switch_null",
+        "auto_arm/requester.py",
+        "a reason that is no word is passed on",
+        ('    if stop["reason"] is not None and not _word(stop["reason"]):', "    if False:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AO}::test_hole_h_an_arming_the_journal_does_not_take_is_no_arming_and_the_api_is_told",
+        "gateway.py",
+        "an arming the journal did not take is in force",
+        (
+            '            self.arm_refused = ["JOURNAL_FAILURE"]\n            self.auto.settle(self.arm_refused)\n            return',
+            '            self.arm_refused = ["JOURNAL_FAILURE"]',
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AED}::test_edge_a_second_stop_that_cannot_be_written_is_paged_again",
+        "auto_arm/chain.py",
+        "a second stop that cannot be written is silent",
+        ('        self._paged.discard("AUTO_SUSPEND_UNWRITTEN")', "        pass"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AED}::test_edge_a_start_under_a_kill_beside_a_stray_file_is_a_kill",
+        "auto_arm/chain.py",
+        "a start under a kill calls it an unreadable folder",
+        (
+            '            self.suspend("KILL" if kill.in_force else "KILL_UNREADABLE")',
+            '            self.suspend("KILL_UNREADABLE")',
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AED}::test_edge_a_used_night_still_names_what_else_is_wrong_with_the_record",
+        "auto_arm/chain.py",
+        "a used night hides what else is wrong with the record",
+        ("            return [*codes, *used]", "            return [*used]"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AED}::test_edge_a_stop_still_owed_is_written_by_the_judgement",
+        "auto_arm/chain.py",
+        "the judgement leaves an owed stop unwritten",
+        ("        auto = self._state()\n        self._repair()\n", "        auto = self._state()\n"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AED}::test_edge_nothing_waits_while_a_stop_is_owed",
+        "auto_arm/chain.py",
+        "an arming waits while a stop is owed",
+        ("return self._owed is None and (not m.present", "return True and (not m.present"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AED}::test_edge_the_record_of_a_refusal_holds_the_close_and_that_it_is_untold",
+        "auto_arm/chain.py",
+        "the record of a refusal forgets until when to tell it",
+        ("why, until=p.until, untold=bool(why)", "why, until=None, untold=bool(why)"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AED}::test_edge_the_record_of_a_refusal_holds_the_close_and_that_it_is_untold",
+        "auto_arm/chain.py",
+        "the record of a refusal says it was told",
+        ("why, until=p.until, untold=bool(why)", "why, until=p.until, untold=False"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AED}::test_edge_two_reports_owed_take_turns",
+        "auto_arm/chain.py",
+        "one report owed keeps the other from being sent",
+        ("        self._reports.sort(key=lambda x: x is r)", "        pass"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AED}::test_edge_the_answer_about_one_arming_does_not_settle_another",
+        "auto_arm/chain.py",
+        "the answer about one arming settles another",
+        (
+            'if not taken and self._night.untold and self._night.issued_at == doc["issued_at"]:',
+            "if not taken and self._night.untold:",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AED}::test_edge_the_api_refusing_to_hear_of_a_refusal_drops_nothing_later",
+        "auto_arm/chain.py",
+        "the api's 4xx to an older refusal drops tonight's arming",
+        ("self._api_refused = self._api_refused or taken", "self._api_refused = True"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AED}::test_edge_a_long_list_of_codes_is_logged_short",
+        "auto_arm/chain.py",
+        "a list of codes of any length is logged",
+        ("codes=[str(c) for c in codes][:16])", "codes=[str(c) for c in codes])"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AED}::test_edge_a_disarm_said_again_at_every_poll_is_one_stop",
+        "auto_arm/chain.py",
+        "a disarm said again at every poll is a new stop each time",
+        ("            self._polls += 1", "            pass"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AED}::test_edge_a_latch_that_lasts_is_one_stop",
+        "auto_arm/chain.py",
+        "a latch that lasts is a new stop at every poll",
+        ("        self._latches_were = frozenset(latched)", "        pass"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AED}::test_edge_the_one_entry_that_was_used_is_named_for_the_night_of_today_only",
+        "auto_arm/chain.py",
+        "an earlier night's entry is told as today's",
+        ("not n.used(today.isoformat()) or n.status not in", "n.status not in"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AED}::test_edge_the_one_entry_that_was_used_is_named_for_the_night_of_today_only",
+        "auto_arm/chain.py",
+        "the entry used is not named while the night is judged",
+        ("n.status not in (night.JUDGING, night.TAKEN, night.ENDED)", "n.status not in (night.TAKEN, night.ENDED)"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AED}::test_edge_a_night_not_clean_whose_file_is_gone_again_was_not_written",
+        "auto_arm/clean.py",
+        "a verdict whose file is not there counts as written",
+        ("return Outcome(True, v, marker.read(data_dir).present)", "return Outcome(True, v, True)"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AED}::test_edge_a_4xx_that_says_later_is_not_the_apis_refusal",
+        "auto_arm/take.py",
+        "a 425 is a refusal",
+        ("AGAIN: Final = frozenset({408, 425, 429})", "AGAIN: Final = frozenset({408, 429})"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AED}::test_edge_an_arming_more_than_60_s_ahead_is_not_tonights",
+        "auto_arm/take.py",
+        "an arming far ahead of the clock is taken",
+        ("dt.timedelta(seconds=60)", "dt.timedelta(seconds=600)"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AED}::test_edge_a_kill_folder_changed_in_the_second_of_the_issue_is_a_kill_since",
+        "auto_arm/take.py",
+        "a kill in the second of the issue is not seen",
+        ("if view.changed >= rec.issued_at.timestamp()", "if view.changed > rec.issued_at.timestamp()"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AED}::test_edge_the_api_is_told_up_to_the_armings_own_end",
+        "auto_arm/take.py",
+        "an end already past is the last moment to tell the api",
+        ("return min(rec.expires_at, last) if rec.expires_at > now else last", "return min(rec.expires_at, last)"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AED}::test_edge_the_api_is_told_up_to_the_armings_own_end",
+        "auto_arm/take.py",
+        "the api is told past the close of a half day",
+        ("return min(rec.expires_at, last) if rec.expires_at > now else last", "return last"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AED}::test_edge_requester_exit_codes",
+        "auto_arm/requester.py",
+        "a request outside the window ends as a failure",
+        ('"already_sent", "outside_window") else FAILED', '"already_sent") else FAILED'),
+    ),
+    b(
+        "AUTOARM",
+        f"{AED}::test_edge_requester_defaults_are_the_containers",
+        "auto_arm/requester.py",
+        "the requester asks another port",
+        ('"http://api:8000"', '"http://api:8001"'),
+    ),
+    b(
+        "AUTOARM",
+        f"{AED}::test_edge_requester_defaults_are_the_containers",
+        "auto_arm/requester.py",
+        "the requester signs with the gateway's key id",
+        ('"QD_AUTO_ARM_KEY_ID", "auto-arm"', '"QD_AUTO_ARM_KEY_ID", "gateway-1"'),
+    ),
+    b(
+        "AUTOARM",
+        f"{AED}::test_edge_requester_defaults_are_the_containers",
+        "auto_arm/requester.py",
+        "the requester looks for the decision in another folder",
+        ('"QD_AUTO_ARM_DECISIONS", "/decisions"', '"QD_AUTO_ARM_DECISIONS", "/state"'),
+    ),
+    b(
+        "AUTOARM",
+        f"{AED}::test_edge_requester_defaults_are_the_containers",
+        "auto_arm/requester.py",
+        "the requester keeps its mark in another folder",
+        ('"QD_AUTO_ARM_STATE", "/state"', '"QD_AUTO_ARM_STATE", "/decisions"'),
+    ),
+    b(
+        "AUTOARM",
+        f"{AED}::test_edge_a_night_record_with_a_damaged_field_is_unreadable",
+        "auto_arm/night.py",
+        "a night record with a damaged date is read",
+        ("        and _DATE.fullmatch(day) is not None\n", ""),
+    ),
+    b(
+        "AUTOARM",
+        f"{AED}::test_edge_a_night_record_with_a_damaged_field_is_unreadable",
+        "auto_arm/night.py",
+        "a night record with a damaged close is read",
+        ("        and isinstance(until, str | None)\n", ""),
+    ),
+    b(
+        "AUTOARM",
+        f"{AED}::test_edge_a_marker_that_is_there_again_was_not_removed",
+        "auto_arm/marker.py",
+        "a marker that is there again counts as removed",
+        ("        return not read(data_dir).present", "        return True"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AED}::test_edge_a_confirmation_that_is_valid_up_to_the_limit_and_goes_on_is_none",
+        "auto_arm/confirm.py",
+        "a confirmation of any size is read",
+        ("        if len(raw) > MAX_BYTES:", "        if False:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AED}::test_edge_a_file_that_is_no_trade_file_is_no_entry",
+        "auto_arm/first_night.py",
+        "a file that is no trade file counts as an entry",
+        ('p.name.startswith("qd-") and p.name.endswith(".json")', 'p.name.startswith("qd-")'),
+    ),
+    b(
+        "AUTOARM",
+        f"{AED}::test_edge_flat_view_a_second_failure_is_logged_again",
+        "auto_arm/flat_view.py",
+        "a second failure of the flat view is silent",
+        ("self._written, self._failing = got, False", "self._written = got"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AED}::test_edge_requester_the_modules_exit_code_is_the_commands",
+        "auto_arm/__main__.py",
+        "the module drops the command's exit code",
+        ("raise SystemExit(main(sys.argv[1:], os.environ))", "main(sys.argv[1:], os.environ)"),
+    ),
+]
+
+BREAKS += [
+    b(
+        "LO-5",
+        "unit/test_wrong_answers.py::test_lo5_a_stops_lookup_answered_with_the_filled_entry_closes_nothing",
+        "broker/alpaca.py",
+        "a lookup's answer is taken whichever order it is",
+        ('or str(o.get(key, "")) != asked:', "or False:"),
+    ),
+    b(
+        "LO-2",
+        "unit/test_wrong_answers.py::test_lo2_a_fill_the_stream_told_has_its_stop_though_no_lookup_answers",
+        "oms/manager.py",
+        "an entry whose end is known waits for a lookup or the list all the same",
+        ("known = t.option and leg.terminal and", "known = False and"),
+    ),
+    b(
+        "LO-2",
+        "unit/test_wrong_answers.py::test_lo2_a_step_of_the_poll_that_fails_leaves_no_open_trade_without_its_stop",
+        "oms/manager.py",
+        "a failure while fills are booked ends the trade's poll before its stop",
+        ("                    failed = failed or e", "                    raise"),
+    ),
+    b(
+        "LO-2",
+        "unit/test_entry_from_list.py::test_case3_a_list_that_cannot_be_read_says_nothing_and_pages_and_is_asked_again",
+        "oms/manager.py",
+        "an unexpected failure of the list read ends the trade's poll",
+        (
+            "        except Exception as e:  # noqa: BLE001 — a list not read",
+            "        except TransportError as e:  # a list not read",
+        ),
+    ),
+    b(
+        "LO-2",
+        "unit/test_wrong_answers.py::test_lo2_a_lookup_the_broker_refuses_is_one_without_an_answer",
+        "oms/sender.py",
+        "a lookup the broker refuses ends what asked for it",
+        (
+            "        except BrokerRejected as e:  # a read the broker refuses",
+            "        except ZeroDivisionError as e:  # a read the broker refuses",
+        ),
+    ),
+]
+
+BREAKS += [
+    b(
+        "LO-1",
+        "unit/test_two_stops.py::test_lo1_a_full_close_of_two_stops_sells_every_lot_once[extra not listed-exit-False]",
+        "oms/manager.py",
+        "an exit knows of the stops the open orders show and no others",
+        (
+            "others = [x.broker_id for x in self._stop_legs(t) if x.broker_id and",
+            "others = [x.broker_id for x in self._stop_legs(t) if x.broker_id in self.s._open and",
+        ),
+    ),
+    b(
+        "LO-1",
+        "unit/test_two_stops.py::test_lo1_a_full_close_of_two_stops_sells_every_lot_once[extra 404-exit-True]",
+        "oms/manager.py",
+        "a 404 is taken for a stop that ended",
+        ("if (o is None and free) or (", "if (o is None) or ("),
+    ),
+    b(
+        "LO-1",
+        "unit/test_two_stops.py::test_lo1_a_full_close_of_two_stops_sells_every_lot_once[extra 404-kill3-False]",
+        "oms/manager.py",
+        "a 404 is taken for a stop that ended, under kill 3",
+        ("if (o is None and free) or (", "if (o is None) or ("),
+    ),
+    b(
+        "LO-1",
+        "unit/test_two_stops.py::test_lo1_no_stop_is_cancelled_while_one_of_them_cannot_be_read[exit-own unread]",
+        "oms/manager.py",
+        "a stop that cannot be read is cancelled after the others",
+        (
+            "                if not free:\n                    return False\n                o = None\n",
+            "                o = None\n",
+        ),
+    ),
+    b(
+        "LO-1",
+        "unit/test_two_stops.py::test_lo1_no_stop_is_cancelled_while_one_of_them_cannot_be_read[exit-extra unread]",
+        "oms/manager.py",
+        "an exit that waits for a stop says nothing",
+        ('            self._tpage(t, "EXIT_STOP_UNCONFIRMED")\n', "                pass\n"),
+    ),
+    b(
+        "LO-1",
+        "unit/test_two_stops.py::test_lo1_a_hidden_stop_that_still_holds_its_lot_is_never_taken_for_ended",
+        "oms/manager.py",
+        "a stop in no list is taken for ended though its lots are held",
+        ("+ 1 if free and x.cid not in listed else 0", "+ 1 if x.cid not in listed else 0"),
+    ),
+    b(
+        "LO-1",
+        "unit/test_two_stops.py::test_lo1_a_stop_whose_cancel_no_lookup_confirms_is_ended_by_its_row_in_the_order_list_or_by_two_fresh_views[dead1-exit]",
+        "oms/manager.py",
+        "two fresh views that show the lots free do not end a stop",
+        ("        if self._gone_views.get(leg.cid, 0) < 2:", "        if True:"),
+    ),
+    b(
+        "LO-1",
+        "unit/test_two_stops.py::test_lo1_the_own_stop_ends_while_the_other_is_not_listed[True]",
+        "oms/manager.py",
+        "a stop rests again over the lots of one the open orders do not show",
+        (") + self._unseen(t, open_orders)", ")"),
+    ),
+    b(
+        "LO-1",
+        "unit/test_two_stops.py::test_lo1_a_404_for_the_trades_own_stop_does_not_rest_another_one_over_it[True]",
+        "oms/manager.py",
+        "a 404 for the trade's own stop is taken for a missing stop",
+        ("            elif not (own.terminal or self._lots_free(own)):", "            elif not answered:"),
+    ),
+    b(
+        "LO-1",
+        "unit/test_two_stops.py::test_lo1_an_extra_stop_is_not_cancelled_without_the_calls_held_that_rest_its_lots_again",
+        "oms/manager.py",
+        "an extra stop alone is asked for no held calls",
+        ("        if any(i != t.stop_broker_id for i in going):", "        if len(going) > 1:"),
+    ),
+    b(
+        "LO-1",
+        "unit/test_two_stops.py::test_lo1_a_second_stop_whose_send_nobody_answered_holds_the_sell_until_it_is_known[exit-True]",
+        "oms/manager.py",
+        "a stop with no broker id is passed over",
+        (
+            "                if leg.unresolved and not leg.broker_id and not self._lots_free(leg):\n                    return False\n",
+            "",
+        ),
+    ),
+    b(
+        "LO-1",
+        "unit/test_two_stops.py::test_lo1_a_part_is_sold_with_a_stop_for_no_more_than_the_broker_counts_as_free",
+        "oms/manager.py",
+        "the stop beside a part is for every other lot of the trade",
+        ("        rem = min(t.held, free) - qty\n", "        rem = t.held - qty\n"),
+    ),
+]
+
+
 def run(test: str) -> bool:
     r = subprocess.run(
         [PY, "-m", "pytest", "-q", "-x", "-o", "addopts=", f"tests/{test}"],
@@ -11054,6 +20804,330 @@ def run(test: str) -> bool:
         check=False,
     )
     return r.returncode == 0
+
+
+BREAKS += [
+    b(
+        "JOIN",
+        f"{JL}::test_joined_a_poll_goes_on_under_its_one_lookup_after_an_exit_it_carried_out_itself",
+        "oms/turns.py",
+        "an exit carried out in a poll ends the poll's round",
+        ("self.spent, self._in = bool(outer) and (spent or self.spent), outer", 'self.spent, self._in = False, ""'),
+    ),
+    b(
+        "JOIN",
+        f"{JL}::test_joined_a_wait_for_a_cancel_that_was_broken_off_says_nothing_of_how_long_one_takes",
+        "oms/sender.py",
+        "a wait that was broken off counts as the time a cancel takes",
+        ("if ok or not self._broke_off:", "if True:"),
+    ),
+    b(
+        "JOIN",
+        f"{JL}::test_joined_a_trade_under_two_stops_is_kept_under_them_in_an_outage_and_not_paged_as_bare",
+        "risk/database_lost.py",
+        "only the trade's own stop is asked for, so two smaller ones count as none",
+        ("for i in [stop, *others]:", "for i in [stop]:"),
+    ),
+    b(
+        "JOIN",
+        f"{JL}::test_joined_the_time_an_exit_needs_in_an_outage_counts_every_stop_it_cancels",
+        "oms/manager.py",
+        "the second stop's cancel is not counted before the cut-off",
+        ("+ 3 * others", "+ 0 * others"),
+    ),
+    b(
+        "JOIN",
+        f"{JL}::test_joined_a_trade_s_own_stop_does_not_end_the_hold_for_an_order_nobody_knows",
+        "oms/manager.py",
+        "the trade's own resting stop counts as free lots while an order nobody knows may be out",
+        ("own = 0 if unlisted else sum(", "own = sum("),
+        ("if not (unlisted and x is t)", "if True"),
+    ),
+]
+
+
+BREAKS += [
+    b(
+        "JOIN",
+        "unit/test_standing_stops_faults.py::test_s1_a_refused_read_is_told_and_leaves_the_gateway_armed_and_a_fault_of_the_checks_own_disarms",
+        "protect/first_stop.py",
+        "a read the broker refuses is taken for one it did not answer: the first stop is never judged and nothing says so",
+        ("if isinstance(e.__cause__, BrokerRejected):", "if False:"),
+    ),
+    b(
+        "JOIN",
+        f"{JX}::test_joined_a_second_exit_under_a_new_id_sells_no_lot_twice[in_doubt_arrived-exit-exit-bought-disk_ok]",
+        "oms/manager.py",
+        "a second exit does not see the first one's sell",
+        (
+            "            if leg is not None and not leg.terminal and leg.state is not S.ABSENT:\n                return leg\n",
+            "            if False:\n                return leg\n",
+        ),
+    ),
+    b(
+        "JOIN",
+        "unit/test_sell_unread.py::test_joined_with_the_list_never_read_since_the_start_a_working_sell_is_left_alone_until_it_is[dark-2]",
+        "oms/manager.py",
+        "a trade held for the unread order list is worked on: its sell is cancelled",
+        (
+            "            if self._list_unread(t):\n                if failed is not None:\n",
+            "            if False:\n                if failed is not None:\n",
+        ),
+    ),
+]
+
+
+# TURN: several trades to close and no buyer: the trade tried longest ago first
+TN = "unit/test_close_in_turn.py"
+NO_BUYER = f"{TN}::test_turn_with_no_buyer_every_trade_gets_its_sells"
+OLDEST_TRY = "        return sorted(trades, key=lambda t: self._tried.get(t.trade_id, 0))\n"
+
+BREAKS += [
+    b(
+        "TURN",
+        f"{NO_BUYER}[expiry-4]",
+        "gateway.py",
+        "the expiry flatten takes the trades in one order at every poll",
+        (
+            "        for t in self.oms.in_turn(self.oms.active()):\n            if t.option and",
+            "        for t in self.oms.active():\n            if t.option and",
+        ),
+    ),
+    b(
+        "TURN",
+        f"{NO_BUYER}[session_end-4]",
+        "gateway.py",
+        "the session's end takes the trades in one order at every poll",
+        (
+            '            for t in self.oms.in_turn(self.oms.active()):\n                self.oms.flatten_isolated(t, "SESSION_END"',
+            '            for t in self.oms.active():\n                self.oms.flatten_isolated(t, "SESSION_END"',
+        ),
+    ),
+    b(
+        "TURN",
+        f"{NO_BUYER}[kill_3-4]",
+        "kill/controller.py",
+        "kill 3 takes the trades in one order at every poll",
+        ("in self.oms.in_turn(self.oms.active(e)):", "in self.oms.active(e):"),
+    ),
+    b(
+        "TURN",
+        f"{NO_BUYER}[silent-4]",
+        ST,
+        "a silent engine's trades are taken in one order at every poll",
+        ("        return self.gw.oms.in_turn(trades)\n", "        return trades\n"),
+    ),
+    b(
+        "TURN",
+        f"{TN}::test_turn_in_a_second_outage_of_the_database_the_trade_not_tried_in_the_first_goes_first",
+        "risk/database_lost.py",
+        "a lost database takes the trades in one order at every poll",
+        ("            for t in gw.oms.in_turn(trades):\n", "            for t in trades:\n"),
+    ),
+    b(
+        "TURN",
+        f"{TN}::test_turn_a_restart_begins_the_turns_again_and_no_trade_is_left_out",
+        "oms/manager.py",
+        "every trade counts as never tried",
+        (OLDEST_TRY, "        return list(trades)\n"),
+    ),
+    b(
+        "TURN",
+        f"{TN}::test_guard_turn_trades_whose_sells_fill_are_closed_in_their_order_with_one_sell_each[expiry]",
+        "oms/manager.py",
+        "trades never tried are not taken in the order they were bought",
+        (OLDEST_TRY, "        return sorted(reversed(trades), key=lambda t: self._tried.get(t.trade_id, 0))\n"),
+    ),
+    b(
+        "TURN",
+        f"{TN}::test_turn_a_try_held_back_for_want_of_calls_is_no_try",
+        "oms/manager.py",
+        "a try held back for want of calls counts as one",
+        ('(last == "EXIT_DEFERRED_BUDGET" and t.stop_broker_id == stop)', "False"),
+    ),
+    b(
+        "TURN",
+        f"{TN}::test_turn_a_trade_whose_stop_s_cancel_is_out_keeps_its_turn_until_that_is_paged",
+        "oms/manager.py",
+        "a trade whose stop's cancel is out goes behind the others",
+        ('last == "EXIT_DEFERRED_STOP_UNCONFIRMED" and not t.exit_wait_paged', "False"),
+    ),
+    b(
+        "TURN",
+        f"{TN}::test_turn_a_trade_whose_stop_s_cancel_is_out_keeps_its_turn_until_that_is_paged",
+        "oms/manager.py",
+        "a trade whose stop's cancel never lands stands before the others for good",
+        (
+            'last == "EXIT_DEFERRED_STOP_UNCONFIRMED" and not t.exit_wait_paged',
+            'last == "EXIT_DEFERRED_STOP_UNCONFIRMED"',
+        ),
+    ),
+]
+
+
+# STUCK: a sell whose cancel stays unconfirmed takes neither the time nor the calls of the other trades
+SK = "unit/test_stuck_sell_cancel.py"
+ALONE_OR_LOST = "        if not any(x is not t and x.held > 0 for x in self.active()) or self.s.outage.late():\n"
+WAITS_NO_MORE = "        if leg.broker_id and self.cancel_waits(t, leg.broker_id):\n"
+STILL_WORKS = "        return self.s.cancel_stuck(broker_id) and not self._cancel_overdue(broker_id)\n"
+
+BREAKS += [
+    b(
+        "STUCK",
+        f"{SK}::test_stuck_kill_3_closes_the_other_two_trades_while_one_sell_s_cancel_never_lands",
+        "oms/manager.py",
+        "every poll waits again for a sell's cancel that does not land",
+        (WAITS_NO_MORE, "        if False:\n"),
+    ),
+    b(
+        "STUCK",
+        f"{SK}::test_stuck_the_stop_another_trade_lost_comes_back_while_one_sell_s_cancel_never_lands",
+        "oms/manager.py",
+        "every poll waits again for a sell's cancel that does not land",
+        (WAITS_NO_MORE, "        if False:\n"),
+    ),
+    b(
+        "STUCK",
+        f"{SK}::test_stuck_kill_3_does_not_ask_a_cancel_again_that_the_broker_has",
+        "kill/controller.py",
+        "kill 3 asks a cancel that is on its way again at every poll, and the wait begins again with it",
+        ("self.oms.cancel_waits(t, o.id):", "False:"),
+    ),
+    b(
+        "STUCK",
+        f"{SK}::test_stuck_a_later_poll_reads_the_sell_once_at_the_most_and_asks_its_cancel_again_when_overdue",
+        "oms/manager.py",
+        "a sell's cancel that is overdue is not asked again",
+        (STILL_WORKS, "        return self.s.cancel_stuck(broker_id)\n"),
+    ),
+    b(
+        "STUCK",
+        f"{SK}::test_guard_stuck_a_trade_alone_keeps_its_wait_and_its_cancel_is_asked_at_every_poll",
+        "oms/manager.py",
+        "a trade that is alone does not wait for its sell's cancel either",
+        (ALONE_OR_LOST, "        if self.s.outage.late():\n"),
+    ),
+    b(
+        "STUCK",
+        f"{SK}::test_guard_stuck_a_poll_without_a_list_of_its_own_looks_the_sell_up[2]",
+        "oms/manager.py",
+        "a poll that has no list of its own does not look the sell up",
+        ("            self.s.look_once(leg.broker_id)\n", ""),
+    ),
+    b(
+        "STUCK",
+        f"{SK}::test_guard_stuck_with_the_lease_store_lost_and_no_time_left_the_cancel_is_asked_at_every_poll",
+        "oms/manager.py",
+        "with the lease store lost and no time left a sell's cancel is not asked again",
+        (ALONE_OR_LOST, "        if not any(x is not t and x.held > 0 for x in self.active()):\n"),
+    ),
+    b(
+        "STUCK",
+        "unit/test_standing_stops_closer_time.py::test_st1_every_trade_gets_its_sell_and_no_lot_is_left_bare[late-0.1-2.5-4]",
+        "oms/sender.py",
+        "a cancel that takes its ordinary time counts as stuck at the next poll: the lots wait longer for a stop",
+        ("self._listed[1] - taken < self.confirm_polls * self.poll_s:", "self._listed[1] <= taken:"),
+    ),
+    b(
+        "STUCK",
+        f"{NO_BUYER}[silent-3]",
+        "oms/sender.py",
+        "a sell that has left the list counts as stuck: the read that shows its end is not made in time",
+        (" and broker_id in self._open\n", " and broker_id not in self._done\n"),
+    ),
+    b(
+        "STUCK",
+        f"{SK}::test_guard_stuck_a_cancel_whose_request_was_lost_is_asked_again_by_the_next_poll",
+        "oms/sender.py",
+        "a cancel whose request got no answer counts as taken by the broker",
+        (
+            "            self._asked(broker_id)  # the answer was lost: the cancel may still land\n",
+            "            self._asked(broker_id)\n            self.cancel_taken.setdefault(broker_id, self.clock())\n",
+        ),
+    ),
+]
+
+
+# STUCKSTOP: a stop whose cancel the broker never carries out takes neither the time nor the calls of the other trades
+SS = "unit/test_stuck_stop_cancel.py"
+CLOSE_WAITS = '        if self._stop_waits(t, [t.stop_broker_id, *(x.broker_id or "" for x in self._stop_legs(t))]):\n'
+NOT_AGAIN = f"{SS}::test_stuckstop_the_cancel_is_not_asked_again_before_it_is_overdue_nor_the_position_read"
+
+BREAKS += [
+    b(
+        "STUCKSTOP",
+        f"{SS}::test_stuckstop_the_other_trade_is_closed_beside_a_stop_that_never_ends[kill_3]",
+        "oms/manager.py",
+        "a close reads the position twice at every poll before it finds that its stop still waits",
+        (CLOSE_WAITS, "        if False:\n"),
+    ),
+    b(
+        "STUCKSTOP",
+        f"{NOT_AGAIN}[expiry-False]",
+        "oms/manager.py",
+        "a close reads the position twice at every poll before it finds that its stop still waits",
+        (CLOSE_WAITS, "        if False:\n"),
+    ),
+    b(
+        "STUCKSTOP",
+        f"{SS}::test_stuckstop_whoever_ends_the_stops_waits_for_a_stuck_one_only_when_the_trade_is_alone[2]",
+        "oms/manager.py",
+        "who ends a stop other than for a close waits for a stuck one at every poll",
+        ("        if self._stop_waits(t, ids):\n", "        if False:\n"),
+    ),
+    b(
+        "STUCKSTOP",
+        f"{SS}::test_stuckstop_whoever_ends_the_stops_waits_for_a_stuck_one_only_when_the_trade_is_alone[1]",
+        "oms/manager.py",
+        "a trade that is alone does not wait for its stop either",
+        (ALONE_OR_LOST, "        if self.s.outage.late():\n"),
+    ),
+    b(
+        "STUCKSTOP",
+        f"{SS}::test_stuckstop_a_close_waits_for_a_stop_that_is_no_longer_the_trade_s_own",
+        "oms/manager.py",
+        "the wait for a stop that is not the trade's own any more is known by no name",
+        (
+            "            return self._stop_unconfirmed(t, stop_id)  # before",
+            "            return self._stop_unconfirmed(t, t.stop_broker_id)  # before",
+        ),
+    ),
+    b(
+        "STUCKSTOP",
+        f"{SS}::test_stuckstop_a_poll_without_a_list_of_its_own_looks_the_stop_up",
+        "oms/manager.py",
+        "a poll that has no list of its own does not look the stop up",
+        ("                self.s.look_once(i)\n", "                pass\n"),
+    ),
+    b(
+        "STUCKSTOP",
+        f"{SS}::test_guard_stuckstop_a_stop_that_rests_after_all_is_the_trade_s_stop_again[2]",
+        "oms/manager.py",
+        "the next cancel of a stop that rested after all counts as waited for already",
+        ("                self.s.cancel_taken.pop(cur.id, None)\n", ""),
+    ),
+    b(
+        "STUCKSTOP",
+        f"{SS}::test_stuckstop_after_a_restart_a_cancel_that_is_on_its_way_is_not_asked_at_every_poll",
+        "oms/sender.py",
+        "a cancel the broker refuses because one is on its way is asked again at every poll",
+        ("(broker_id in self.cancel_asked or self._pending(broker_id))", "broker_id in self.cancel_asked"),
+    ),
+    b(
+        "STUCKSTOP",
+        f"{SS}::test_stuckstop_after_a_restart_a_cancel_that_is_on_its_way_is_not_asked_at_every_poll",
+        "oms/sender.py",
+        "a cancel that is on its way when a new process starts is never counted as taken",
+        ("        if self._pending(broker_id):\n", "        if False:\n"),
+    ),
+    b(
+        "STUCKSTOP",
+        f"{SK}::test_stuck_after_a_restart_a_sell_whose_cancel_is_on_its_way_is_not_waited_for_at_every_poll",
+        "oms/sender.py",
+        "a sell's cancel that is on its way when a new process starts is never counted as taken",
+        ("        if self._pending(broker_id):\n", "        if False:\n"),
+    ),
+]
 
 
 def main(argv: list[str]) -> int:

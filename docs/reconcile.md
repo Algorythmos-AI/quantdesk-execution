@@ -16,6 +16,22 @@ Inputs: the broker's positions and open orders (read fresh every poll), the outb
 | `STRAY_ORDER_CANCELLED` | one of our buys the outbox does not know | cancelled | no |
 | `EXCESS_SELLS_CANCELLED` | our resting sells exceed the position (they could open a short) | the newest are cancelled | no |
 
+A position finding (`UNKNOWN_POSITION`, `POSITION_SHORTFALL`, `SHORT_POSITION`) pages and disarms only when **two
+consecutive views showed it on the same symbol** (R1): one positions read lagging a fill is not a mismatch, and nor
+is the same kind of finding on another symbol at the next view (A, then B, then A confirms nothing; A at two views in
+a row does, whatever else the second one holds). Seen once, it is listed as `<CODE>_UNCONFIRMED` and the view is
+already not clean, so entries are refused from the first sighting. A poll whose broker read failed reconciles nothing
+and keeps what the last view held.
+
+A finding that moves from symbol to symbol, or comes and goes, is bounded (R1, `R1_VIEWS_IN_A_ROW` = 5): the fifth
+reconciled view that holds a position finding, on any symbol, confirmed or not, confirms the findings of that view;
+they are paged and disarm exactly as the same symbol at two views does, and so does every finding view after it. It
+is then not a read that lags, and it is not left unconfirmed with nobody paged. A view with no position finding does
+**not** start the count again (G-1): findings that go A, B, clean and repeat are confirmed at their fifth finding
+view, and so is one that shows on a single symbol at every other view. The count starts again only after five views
+in a row with no position finding. A poll whose read failed neither counts nor starts anything again. By design, two
+different symbols that show a finding for one view each are not confirmed at once.
+
 An order with one of our client ids seen in the open-orders list is applied to its leg: a fill after ABSENT is
 booked once and the trade is protected (C1). Missing protection is not a reconcile finding: every poll's `protect()`
 re-rests a missing stop (#716) and pages `PROTECT_MISSING`. A stop whose cancel a stop move asked is marked on the
@@ -30,6 +46,9 @@ does not take that cancel, nothing is read to confirm it and what was held for t
 waits 5 s, then twice as long each time, 60 s at most (`STOP_RESIZE_DEFERRED`, noted once); 15 s at most while the
 stop covers fewer lots than held, which is also paged once as a warning (`STOP_UNDERSIZED`) and resolved when the stop
 reads at the right size or the trade closes. The wait starts from 5 s again whenever the stop reads at the right size.
+One case adds a stop instead: a sell of a part lost in a crash (`docs/state-machine.md`, ABSENT). The other lots' stop is
+not cancelled, a second one rests for the lots without one, and `stop_order_ids` lists both until an exit, a flatten or
+a stop move cancels them.
 
 Arming requires a clean reconciliation (`RECONCILE_UNCLEAN` refuses it), a verified journal chain, no end-of-day
 block, the contracts lock, the lease and calendar coverage.
@@ -41,6 +60,108 @@ trades), summed per broker order id, against the broker's FILL activities (`/v2/
 paged) summed per order id. Any difference either way writes `/data/reconcile_block.json`, pages
 `RECONCILE_MISMATCH` and exits 3. The block refuses the next arming until the owner has looked and removed it (and the
 postmortem is written, plan section 9). The job also records the day's P&L (equity - last_equity) for the week latch.
+
+Fills that agree do not make a clean night (EODF). The same run reads the broker's positions and counts the gateway's
+own open trades. From the session's close on (13:00 on a half day), a position still held or a trade still open is
+`EOD_NOT_FLAT`: paged once, exit 3, and the next arming refused by the same `/data/reconcile_block.json` (`{"date",
+"mismatches": 0, "code": "EOD_NOT_FLAT"}`; a block already there is left as it is). So is an order of ours still open
+at the broker (below). That is decided, the block written and the page sent, before the fills, the cash flows, the
+option events and the day's figures are read, and nothing that fails after it takes them away. The open orders are
+read before it only when the positions and the trades show nothing open. The day, and whether the session has closed, are those of
+the run's start, and so is the file's `ran_at`: midnight during a read changes nothing. When several things are true,
+the first row that applies is the outcome:
+
+| What the run found | Code | Exit | Block |
+|---|---|---|---|
+| the fills were read and disagree | `RECONCILE_MISMATCH` | 3 | written (over a not-flat one) |
+| something held, or a trade or an order of ours open, after the close | `EOD_NOT_FLAT` | 3 | written, unless one is there |
+| the fills or the account could not be read, or the key opened another account | `EOD_RECONCILE_BROKER_UNREADABLE` | 1 | none |
+| something held, or a trade or an order of ours open, before the close | `EOD_RECONCILE_FAILED` | 3 | none, and no page for it |
+| the positions could not be read, or not whole | `EOD_POSITIONS_UNREADABLE` | 1 | none |
+| the day's record could not be made, on a flat night or before the close | `EOD_RECONCILE_FAILED` | 1, the error is raised | none, and no page |
+| none of these | `OK` | 0 | none |
+
+The outcome is one code, but the owner is told of everything that is true: a row that applies is paged by its code
+unless the table says no page, also when an earlier row is the outcome (a mismatch on a night not flat pages both, and
+the result file then carries `"not_flat": true` beside the mismatch's code). Two more pages leave the outcome
+unchanged: `EOD_BLOCK_UNWRITTEN` (a block was owed and could not be written: **nothing refuses the next arming**, so
+the owner must not arm; the result file then carries `"block_unwritten": true`) and `EOD_RECONCILE_FAILED` (a part of
+the day's record, its P&L or its deliveries, is missing).
+
+A run before the close can end `OK` on a flat account, and a later run that dies leaves that file as it was: a reader
+of the night's result counts it only when its `ran_at` is at or after 16:00 New York of that session.
+
+**The account.** The job is a new process and has verified nothing, so it first reads the account and puts it to the
+owner's policy, by the same check as the service's start (QD-DEC-0005). When the key opened another account nothing of
+it is read or judged, and the policy's codes are paged too; a trade of our own that is still open is `EOD_NOT_FLAT` all
+the same. An account that could not be read is asked once more after the fills; until a read of it passes the run is
+never `OK`, what the key shows as held is still held, and an empty positions list closes no trade.
+
+**A fill** whose quantity is missing, no number, not whole or not above zero makes the fills unreadable: it is neither
+dropped nor cut to a whole number.
+
+**Held** is any quantity but zero: a short and a fraction of a share included, a row of zero not. A row that is not an
+object, or whose quantity does not read as a number, is a positions read that failed, never "nothing held"; what the
+other rows show is still held.
+
+**Open** is every trade `entering`, `open`, `exiting` or `absent`, of any day and any engine, but one: an entry that
+never reached the broker stays `absent` for good, and stops counting once the positions were read whole and show none
+of its contract, nothing of it filled or was sold, and one of these holds:
+
+- the broker answered the send with a refusal: 400, 401, 403 (`insufficient buying power` for one) or 422. The
+  journal keeps it (the raw of the leg's `broker_response`), since this job is another process, and the list is asked
+  again when the journal is read. Such an entry costs no night;
+- the 8 hours its order is still looked for (`LATE_WATCH`, `outbox/resolver.py`) are over. After a timeout, a 5xx or
+  any other 4xx (a 409 can speak of an order that is there) the night of that entry is therefore still
+  `EOD_NOT_FLAT`; the next ones are not.
+
+Either way the broker's open orders must have been read, every row naming its client order id, and hold no order of
+the entry's that may still fill (one that is `done_for_day` may). A refused order can have been placed after all: found
+working, or the open orders not read, the trade is open and the night `EOD_NOT_FLAT`. It can also have been filled
+between the two reads, so before such an entry is let go the positions are read once more, after the open orders:
+something held, or that read failed or not whole (paged as `EOD_POSITIONS_UNREADABLE` too), and the night is
+`EOD_NOT_FLAT`.
+
+**An order of ours still open at the broker** is `EOD_NOT_FLAT` whatever we hold of it: every open order that may
+still fill and whose client order id is in the journal counts, its leg refused, its trade aborted or closed, or the
+trade's file gone. One the list still shows but that is filled completely does not, when our own leg in the journal
+knows that whole fill too: nothing of it is left to fill. A full fill the leg does not know (refused, never answered,
+filled in part) is news, and counts: what it bought may not be in the positions, or in the fills, yet. On an ordinary
+night the leg always knows: a trade counts its shares by its legs' fills, so the entry and the sells of a closed one
+are in the journal. Filled in part, or with a quantity that is missing, zero or not a whole number, it counts. An
+entry answered `client_order_id must be unique` and not found when it was looked for is one: its leg is refused and
+its trade aborted, and its order can be working all the same.
+
+A fill of such an entry that shows up is a mismatch like any other.
+
+The limits: an open order whose client order id is not in the journal is counted in `orphans` and blocks nothing.
+When the open orders cannot be read, or a row of them names no client order id, and no absent entry is there, an
+order of ours among them is not seen: the outcome is what the rest says. On a night with a refused entry, the second
+look at the positions failing twice makes the night `EOD_NOT_FLAT`, and its block costs the next night. A run by hand
+from 16:00 on that ends `OK` stands as the night's result when the 16:45 run is then missed.
+
+**A second try.** The account, the positions, the open orders and the fills are each asked once more, 2 s later, when
+no answer came: any fault of the transport (a timeout, no connection, a connection dropped, a proxy that refuses), a
+5xx or a 429 (whatever its `Retry-After`). A refusal (401, 403 and the like) and an answer that cannot be used are
+never asked again; the cash flows and the option events are asked once. An earlier read's back-off or cool-down does
+not keep a later one from being asked.
+
+Every call has the usual limits, 3.05 s to connect and 10 s to answer, and no second try begins later than 110 s after
+the run's start. The slowest run measured, every call at its limits, takes 164.6 s: the account, the positions, the
+open orders and the positions again each answered at the second try, then the fills, the account again, the cash flows
+and the option events. That is with each list on one page; every further page is one more call. The job may take 600 s.
+
+The cash flows, the option events, the day's P&L and the deliveries are done whatever the outcome, unless the fills or
+the account could not be read. An option delivery held for the owner (section 4) is a position too: a night that ends
+holding one is `EOD_NOT_FLAT`, and the next arming is refused while the owner has not removed the block. Its stop and
+the owner's close need no arming.
+
+The positions the night is judged by are read from the broker by this run (`broker.positions()`), never taken from
+what a gateway holds in memory: when the broker cannot be read a gateway keeps its last good view and goes on
+answering from it, so an old "flat" would read as flat. The open orders are read by this run too
+(`broker.open_orders()`), once, for the orphan count, for an order of ours still open and for an entry given up as
+absent: when they alone cannot be read the count is null, and the outcome of a night with no such entry is not changed
+by it. The positions are read a second time only to let such an entry go.
 
 ## 3. Expiry day (H8)
 
@@ -73,7 +194,10 @@ A short delivery is paged for the owner and not touched.
 ## 5. Deposits and withdrawals (E24)
 
 Cash movements are not P&L. The day latch subtracts today's deposits less withdrawals (`CSD`, `CSW` activities), read
-once at arming (unreadable: no adjustment, paged `CASH_FLOWS_UNREADABLE`); the 16:45 job reads them again before it
+once at arming (unreadable: no adjustment, paged `CASH_FLOWS_UNREADABLE`). A restart loses that figure, so it is read
+again before the journalled arming is restored or its limits are judged (FF-2). While it cannot be read then, that
+arming is not restored and nothing is judged by it, `CASH_FLOWS_UNREADABLE` is paged and stands in `entries_off_codes`,
+and it is asked for again at every poll; no figure is made up. The 16:45 job reads the movements again before it
 records the day's P&L for the week latch. A movement made during the session is seen only by the evening job: do not
 move cash while armed.
 
@@ -84,10 +208,28 @@ and one fresh open-orders read** still show the excess: a positions read lagging
 The OTO leg of an entry still working at the broker (same `group_id` as a live entry leg) is never cancelled as excess:
 its own trade's fills are the truth. Open orders are read before positions in every poll for the same reason.
 
+## An entry no lookup answers for
+
+With the trade stream down and no answer to lookups of single orders, the fill of an option's entry would never be
+known and its lots would have no stop. After two polls in a row without an answer the entry is looked for in the
+broker's order list, by our own order id with the same terms (`ENTRY_FROM_ORDER_LIST`): at most one read a poll for
+every entry, then 5, 10, 20 and 30 s apart (four in any minute at most), counted in the call budget. What the list says
+is booked as a lookup's answer would be, once. A position is never taken for a fill. A list that cannot be read says
+nothing: `NO_STOP_ORDER_UNKNOWN` is paged at its second failed read, there is no stop, and it is asked again.
+A sell that has left the open orders and that no lookup answers for is looked for in the same reads of the list, and its
+lots without a stop are paged while neither tells its end (V3-6), from the second read
+of the list that shows it without an end. When only the list told the end of a sell of a part,
+its lots get a second stop: the other lots' stop is not cancelled, since no lookup would confirm that. A sell whose
+send timed out is settled by the same rule as one lost in a crash.
+A stock's entry is not looked for: its stop is a leg of it and rests at the broker without this gateway.
+
 ## When the broker cannot be read (D5, E8)
 
 Every read to an unreachable or 5xx broker backs off per endpoint, 2 s doubling to 60 s, and each failed attempt
-counts against the budget. An outage longer than 60 s pages `BROKER_UNREACHABLE` once (resolved when reads come back).
+counts against the budget. One order looked up by its broker id has a pause of its own (C3-P): it holds back neither
+the lists nor another order, is no outage while the lists answer, and for a stop or a sell never lasts longer than 2 s.
+In one poll nothing more is looked up by id after the first that got no answer, and orders kept waiting go first in the
+next (`oms/turns.py`). An outage longer than 60 s pages `BROKER_UNREACHABLE` once (resolved when reads come back).
 Entries are refused meanwhile (`BROKER_VIEW_STALE`); exits are accepted while the last view is under 30 s old, and
 refused `BROKER_UNREADABLE` otherwise (a re-post of that exit is run again, docs/engine-api.md); stops already
 resting at the broker protect meanwhile.

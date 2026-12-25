@@ -56,7 +56,7 @@ again. It answers what the first post came to, also after a gateway restart (ans
 
 | The first post was | A re-post answers |
 |---|---|
-| accepted | 200 `{"status": "duplicate", "codes": [], "intent_id": "..."}` |
+| accepted | 200 `{"status": "duplicate", "codes": [], "intent_id": "..."}`; except an `exit` or `flatten` that has **sent no sell yet**, which is **run again** for the trade it first matched and answered as below. It is not run again once a later exit or flatten of that trade was posted, or after the session close (`duplicate`; 16:00 New York when the close is not known), or once its trade has closed (422 `NO_TRADE`). While the gateway's own close of the trade is due (kill 3, the session's end, the expiry flatten) it is answered as held and sends nothing: that close owns the trade |
 | refused (422) | **422 with the same codes**; except an `exit`, `flatten` or `protect` refused only for a passing reason (`BROKER_UNREADABLE`, `EXIT_FAILED`, `LEASE_STORE_UNREACHABLE`, `LEASE_EXPIRED`, `LEASE_NOT_HELD`, `LEASE_MISSING`), which is **run again**: an identical exit has the same id all day, and a recorded refusal must never block it |
 | an entry whose outcome was unknown (503) | its outcome now: 422 if the broker refused it or it was never placed, 503 again while it is still being resolved, 200 `duplicate` once it is working |
 | an entry since aborted, or found absent with nothing filled | 422 `NOT_PLACED` (or the broker's reason) |
@@ -85,7 +85,7 @@ the entry is refused (`BROKER_REJECTED_<http status>` or `NOT_PLACED`); not know
   the gateway's config turns it on); options as a limit, with a single-leg stop rested after the fill. When `ttl_s`
   runs out unfilled the gateway cancels the entry.
 - `protect`: raise the trade's stop to `protection.stop_price`. Never lowered (`STOP_NOT_RAISED`). At the level the
-  trade already has: 200 `already_protected`, nothing sent.
+  trade already has: 200 `already_protected`, nothing sent. A restart never lowers it either.
 - `exit`: sell up to `qty` of the trade's own lots at `order.limit_price`, or a collared marketable limit when it is
   null. A partial exit rests the remainder's stop first.
 - `flatten`: close everything the trade holds: one collared limit per poll (wider each time); a market order only as
@@ -97,6 +97,10 @@ more than the trade's own lots. When the account holds fewer shares than the tra
 left in place, nothing is sold, and `EXIT_POSITION_SHORTFALL` is paged. A resting stop is cancelled only once the
 cancel, the fresh read, the sell and a re-rest are held in the protective budget (`broker/budget.py`), and the sell goes
 out only once the cancel is confirmed.
+
+**After a restart**, no exit, flatten or stop is sent for a trade that was open until the broker's own order list has been
+read once (`ORDER_LIST_UNREADABLE` is paged while it cannot be). An `exit` or `flatten` asked meanwhile is answered 202
+with `"flat": false` and nothing is sent; a `protect` is `STOP_MOVE_DEFERRED` (docs/state-machine.md, FF-1).
 
 **Repeated sell refusals.** When the broker refuses a trade's sell three times, that trade's sells stop (`SELL_BLOCKED`
 in its notes), the stop is rested again, and `SELL_REFUSED_REPEATEDLY` is paged once. Later exits for the trade are
@@ -138,9 +142,10 @@ journalled as `cancel_refused`:
 | Family | Codes |
 |---|---|
 | arming | `NOT_ARMED`, `ARM_NOT_STARTED`, `ARM_EXPIRED`, `ENV_MISMATCH`, `ACCOUNT_*` (`ACCOUNT_FACTS_MISMATCH`: the account is not `multiplier` "1", `shorting_enabled` false, options trading level exactly 2 and options approved level 2 or more; refused at arming too, F5), `DISARMED_<reason>` (`LATCH`, `JOURNAL_FAILURE`, `RECONCILE_MISMATCH`, `CLOCK_SKEW`, `CONTRACT_MISMATCH`, `ARM_SOURCE_UNREACHABLE`) |
-| entries off (end by themselves, not a disarm) | `ENTITLEMENT_LOST` (three failed entitlement reads over at least 90 s; the next good read turns entries back on), `PAGE_LOST` (a priority-5 page could be neither sent nor spooled; held in `/data/page-lost.json` until the New York date changes, or until a passing pager check taken after the loss (A9), across restarts (the file stays after that; a clock put right holds it again); an unreadable file holds it until the owner removes it), `PAGER_UNAVAILABLE` (the gateway has no pager; for the life of the process) |
+| entries off (end by themselves, not a disarm) | `ENTITLEMENT_LOST` (three failed entitlement reads over at least 90 s; the next good read turns entries back on), `PAGE_LOST` (a priority-5 page could be neither sent nor spooled; held in `/data/page-lost.json` until the New York date changes, or until a passing pager check taken after the loss (A9), across restarts (the file stays after that; a clock put right holds it again); an unreadable file holds it until the owner removes it), `PAGER_UNAVAILABLE` (the gateway has no pager; for the life of the process), `BROKER_CLOCK_STALE` (no reading of the broker clock in the last 90 s proves, with the time the answer took counted, that the clocks differ by at most 2 s, or a read has failed since the last that did), `CASH_FLOWS_UNREADABLE` (after a restart, until the day's deposits and withdrawals have been read) |
 | kill | `KILL_1`, `KILL_2`, `KILL_3`, `KILL_UNREADABLE`, `MARKET_WIDE_HALT`, `ENGINE_HEARTBEAT_LOST` |
-| state | `LATCH_DAY`, `LATCH_WEEK`, `LATCH_CORRELATED`, `LATCH_ENGINE`, `LATCH_UNREADABLE` (a latch file or the latch folder could not be read: a fault, still refused; after the disarm it causes it stands beside `DISARMED_LATCH` until the next arming), `LEASE_NOT_HELD`, `RECONCILE_UNCLEAN`, `BROKER_VIEW_STALE`, `BROKER_CLOCK_STALE` (the broker clock is not being read: the last read failed or the last good reading is over 90 s old), `ACCOUNT_UNREADABLE`, `OUTCOME_UNKNOWN` (one of this engine's entries is still being resolved), `JOURNAL_FAILURE` |
+| automatic arming (an arming the api issued on the owner's standing yes; never a disarm) | `AUTO_UNCONFIRMED` (no valid confirmation of tonight's arming has been read yet: every entry is refused until one is, and with none by 09:59 New York the arming is dropped for the night), `AUTO_TAKE_UNREPORTED` (the api has not answered 200 to execution's report that it took the arming: every entry is refused until it does, and with no such answer by 09:59 New York the arming is dropped), `AUTO_FIRST_NIGHT_ONE_ENTRY` (the first automatic night takes one entry, of one contract; the code stands for the rest of that New York day, across a restart too) |
+| state | `LATCHED` (a standing latch is owed: its file could not be written yet, or a trade's third refused sell waits for the next poll; a trade is still held on the gateway's books 5 minutes after its exit was asked, or past its session's close; or an engine that holds an open trade has not been heard since the gateway started: ends with its first heartbeat, `docs/kill-states.md`), `LATCH_DAY`, `LATCH_WEEK`, `LATCH_CORRELATED`, `LATCH_ENGINE`, `LATCH_DATABASE_LOST` (standing: `docs/kill-states.md`), `LATCH_UNREADABLE` (a latch file or the latch folder could not be read: a fault, still refused; after the disarm it causes it stands beside `DISARMED_LATCH` until the next arming), `LEASE_NOT_HELD`, `RECONCILE_UNCLEAN`, `BROKER_VIEW_STALE`, `BROKER_CLOCK_STALE` (the broker clock is not being read: the last read failed or the last good reading is over 90 s old), `ACCOUNT_UNREADABLE`, `OUTCOME_UNKNOWN` (one of this engine's entries is still being resolved), `JOURNAL_FAILURE` |
 | time | `CALENDAR_NOT_COVERED`, `MARKET_CLOSED`, `OUTSIDE_ENTRY_WINDOW` (open to close minus 10 min), `EXPIRY_NO_OPENINGS` |
 | quote | `QUOTE_MISSING`, `QUOTE_STALE`, `QUOTE_FUTURE_DATED`, `QUOTE_BEFORE_OPEN`, `QUOTE_FEED_NOT_ALLOWED`, `QUOTE_NOT_USABLE`, `QUOTE_CROSSED_OR_LOCKED`, `SPREAD_TOO_WIDE`, `PRICE_COLLAR`, `HALTED` |
 | size | `SIZE_ZERO`, `MAX_POSITIONS`, `CONCENTRATION`, `ORDER_RATE`, `MARGIN_DEFICIT` (the entry, with the account's other working entries reserved, would take the maintenance excess below zero or cost more than buying power, or the excess already is below zero; options against `options_buying_power`, stocks against `buying_power`), `MARGIN_UNREADABLE` (a margin field the check needs was missing), `ALREADY_HELD`, `ENTRY_WITHOUT_PROTECTION`, `ENTRY_STOP_NOT_BELOW` (an option entry whose stop, rounded up to the grid as it is sent, is not below its limit rounded down), `ENTRY_STOP_AT_BID` (an option entry whose stop, rounded up to the grid as it is sent, is below its limit but at or above the bid of the quote the entry was judged on: it would trigger as soon as the entry fills; given only when `ENTRY_STOP_NOT_BELOW` is not), `ENTRY_STOP_LIMIT_ABOVE_STOP` (an option entry whose `stop_limit_price`, rounded down to the grid as it is sent, is above its stop rounded up, or is not a positive price: such a stop-limit sell could not fill when it triggers), `ENTRY_NOT_A_BUY` |
@@ -154,7 +159,7 @@ size families ever blocks one (#712):
 |---|---|---|
 | `NO_TRADE` | exit, flatten, protect | no open trade for `(engine, symbol)` / `(engine, occ)` |
 | `BROKER_UNREADABLE` | exit, flatten, protect | the broker cannot be read and the last view is older than its limit; re-post it (re-signed) |
-| `LEASE_NOT_HELD`, `LEASE_EXPIRED`, `LEASE_FENCED`, `LEASE_MISSING`, `LEASE_STORE_UNREACHABLE` | exit, flatten, protect | another writer holds the account (H2), or this gateway's own lease has run out; while its own lease is current, an unreadable lease store does not stop risk reduction |
+| `LEASE_NOT_HELD`, `LEASE_EXPIRED`, `LEASE_FENCED`, `LEASE_MISSING`, `LEASE_STORE_UNREACHABLE` | exit, flatten, protect | another writer holds the account (H2), or this gateway's own lease has run out; while its own lease is current, an unreadable lease store does not stop risk reduction until the cut-off of a lost store (DB-3, `docs/kill-states.md`): from then on an exit or flatten is accepted and held (below) |
 | `NOT_OPEN` | protect | the trade is not open (still entering, exiting, or closed) |
 | `STOP_NOT_RAISED` | protect | the new stop is below the current one |
 | `STOP_MOVE_DEFERRED` | protect | the move cannot be made now (the old stop's cancel is not confirmed yet, or the rate budget has no room for the whole move): the highest level asked is remembered and a later poll rests the stop at it; do not re-post (a re-post gets the same answer). How it ends is read on `GET /v1/intents/{id}`, also after a restart: `accepted` with no code once the stop rests at the level, or `refused` with `STOP_MOVE_REFUSED` when the level is given up (the bid, or with no bid the last price, is at or under it, or the broker refuses the stop there) and the stop rests on at its old price. While it waits the intent shows the level as `stop_pending`, the trade's notes say `STOP_MOVE_DEFERRED_BUDGET` again every five minutes that the budget has no room, and a wait of more than ten minutes with the trade open is paged once as a warning (`STOP_MOVE_WAITING`). Nothing is pushed to the engine: it reads the intent (the same protect posted again after that end is answered with it too, and nothing is done for it) |
@@ -162,8 +167,19 @@ size families ever blocks one (#712):
 | `EXIT_FAILED` | exit, flatten | an unexpected error; nothing was left bare; re-post it (re-signed) |
 
 An exit or flatten that cannot go out now (a halt, no quote, the budget, a stop cancel not confirmed yet, a shortfall,
-sells blocked) is **accepted** with `"flat": false`: the stop stays resting and the gateway carries on at the next
-poll. `GET /v1/intents/{id}` shows what it did.
+sells blocked) is **accepted** with `"flat": false` and lists no leg on `GET /v1/intents/{id}`: the stop stays resting,
+and **the gateway does not try it again by itself. The engine posts the same intent again** (same id, re-signed) until a
+leg shows. Once a sell went out, the intent is only read. Its sell settled `absent` counts as ended (`state: done`).
+
+**One exception (DB-3).** With the lease store lost and too little time left to undo a sell, an exit or flatten sends
+nothing and its answer says why: `"flat": false, "held": "EXIT_DEFERRED_DATABASE_LOST"`. The gateway remembers it and
+carries it out once when the store is back, also after a restart. An exit that followed the gateway's own sell is answered
+the same way once that sell was taken back. Posting it again is allowed and never sells twice.
+
+**Held exits.** Such an exit is not a refusal and writes no `rejected` row. Its record is in its trade's file, under
+`held_exits` by intent id: `codes` (why, each once, in the order first seen) and `first_at`. When it sold is in the outbox,
+under the same id. A post refused for a passing reason (the lease, just after a restart) writes a row only when its codes
+differ from the last row written for that id.
 
 ### Arming and the 09:20 arm-window check: one refusal list (W6)
 
@@ -241,6 +257,50 @@ entry's.
 
 Everything an engine needs to trade without quantdesk-api. `/v1/reconcile/{engine}` returns the `reconcile` object.
 
+The answer does not wait for the broker for ever (B1). A poll holds the gateway's lock while its broker reads are
+under way (up to the adapter's read limit each). A state read waits 1 s for that lock (`STATE_LOCK_S`: the wait
+and the answer together stay inside the shortest engine read timeout; a hold is logged as slow from 2 s): behind a
+healthy poll it has the lock and the answer is built fresh. When it cannot have it, it is given the **kept** answer:
+this engine's state as it was last built under the lock (at the end of the last poll
+that came to its end, or at this engine's own last read, whichever is later), whole. A poll keeps nothing half-way.
+Only `as_of` is new: it is always the time of the answer. `reconcile.as_of`
+stays the time of the broker view the last reconcile judged (a poll that ended before its reconcile does not move it), so **`as_of` less `reconcile.as_of` is at least the age of
+what the answer says**; an engine that must not act on an old view checks that difference. A kept answer can lack
+what happened since it was built (an intent taken, a fill the stream brought), and every field of it is that old: it
+may still carry earlier `entries_off_codes`, or `protected_at_broker`; the gateway decides
+nothing on it, and checks every intent again, under the lock, when it is submitted.
+
+**When there is no kept answer to give, the read waits for the lock**, as it did before there was a kept state. That
+is so:
+
+- before the first poll or read, and when the kept answer was built **more than 15 s ago** (the gateway's monotonic
+  clock; the patience of an engine's client, three tries of 5 s). A gateway that is stuck holding its lock therefore
+  stops answering, and the engine's own alarm for a gateway it cannot reach fires;
+- once the arming **ends or changes**: the kept answers are dropped at a disarm (a latch disarms the same way), when a
+  poll reads the owner's withdrawal, and when an arming is taken or restored (a withdrawal no poll has read yet is
+  not known to the gateway, and any answer may precede it by that long). An answer kept under an arming is not
+  given once that arming's time is over (`arm_expires_at`), whether or not a poll has ended it yet. So **no kept
+  answer says `armed: true` after the gateway knows the arming ended**, and a read that had already taken a kept
+  answer when a disarm overtook it does not give it;
+- once a poll has read a **kill** state other than the one in the kept answer (`kill_state`, `kill_unreadable`): that
+  engine's kept answer is dropped before the kill is applied. A kill does not change `armed`. A kill written between
+  two polls is not known to the gateway until the next poll reads it, and a kept answer may precede it by that long;
+- after **a poll that raised**: it keeps nothing and drops what was kept, because the earlier answer may no longer be
+  so (a stop that filled and was booked before the raise would still be shown resting). An engine's own read that
+  then has the lock is built from the gateway's state as that poll left it, as it always was, and is kept like any
+  other read.
+
+Only an engine's own read and the end of a whole poll keep an answer: the publish beat builds the same state for the
+console and keeps nothing. An answer built under the lock says what the gateway holds, as it always did: between
+`arm_expires_at` and the end of the next poll (which is what ends the arming) it still says `armed: true`, with
+`arm_expires_at` in the past.
+
+`GET /v1/intents/{id}`, `/health` and `POST /v1/intents` always wait for the lock: nothing but this one read is ever
+answered from what was kept, so an intent posted again (an exit, a flatten) is answered and acted on from the
+gateway's own record, under the lock. A poll that held the lock for more than 2 s logs one line,
+`gateway_lock_held`, with `held_s` and the slowest of its three view reads (`read`: `account`, `open_orders` or
+`positions`; `read_s`); the line covers polls only.
+
 ```json
 {
   "schema": "quantdesk-execution/engine_state@1",
@@ -256,8 +316,10 @@ Everything an engine needs to trade without quantdesk-api. `/v1/reconcile/{engin
   "budget_usd": 5000.0, "used_usd": 200.0, "left_usd": 4800.0,
   "positions": [
     {"intent_id": "qd-gap_hunter-20261201-0123456789abcdef", "asset_class": "stock", "symbol": "ABC", "occ": null,
-     "qty": 10, "avg_price": 20.0, "stop_price": 19.0, "protected_at_broker": true, "stop_order_ids": ["b-00002"]}
+     "qty": 10, "avg_price": 20.0, "stop_price": 19.0, "protected_at_broker": true, "stop_order_ids": ["b-00002"],
+     "broker_mark": 20.4, "broker_mark_at": "2026-12-01T15:30:58+00:00"}
   ],
+  "positions_read_at": "2026-12-01T15:30:58+00:00",
   "working_orders": [
     {"client_order_id": null, "broker_order_id": "b-00002", "kind": "protect", "side": "sell", "type": "stop",
      "qty": 10, "filled_qty": 0, "limit_price": null, "stop_price": 19.0, "broker_status": "new"}
@@ -277,7 +339,25 @@ Everything an engine needs to trade without quantdesk-api. `/v1/reconcile/{engin
   refused while it is not empty, and it empties without the owner.
 - `protected_at_broker` is true only when a resting stop for at least the whole quantity was in the broker's
   open-orders list on the last poll (an OTO leg in `held` never counts).
+- `positions_read_at`: when the broker's positions were last really read (UTC; the gateway's clock, as the last good
+  positions read returned); null until this process has had a good read. While the broker cannot be read the gateway
+  keeps the positions of that last read and still answers, and `as_of` is always the time of the answer: `as_of` less
+  `positions_read_at` is how old the gateway's view of the broker's positions is. It is given with no position held
+  too. It dates that read, not each entry of `positions`, which are the gateway's own trades: a fill the stream
+  brought since is in `qty` and does not move it. The snapshot does not carry it.
 - `client_order_id` is null for an OTO stop leg.
+- `broker_mark`, `broker_mark_at`: the broker's own mark for the position (its positions row's `current_price`),
+  exactly as the gateway's latest good positions read gave it, and the time that read came back (UTC; the gateway's
+  clock, taken as the positions read returns, so it can be a little earlier than `reconcile.as_of`, which is taken
+  when the whole view is in). A second price for an engine whose own quote read failed, never a quote: the snapshot's
+  `mark_price` and `mark_at` are another price (the middle of the last market-data quote the gateway used, clamped
+  at zero) and are not in this answer. `broker_mark_at` is never the time of the answer: `as_of` less
+  `broker_mark_at` is how long ago the gateway was given the price (the read itself took some of the time before
+  that), and a poll whose read failed leaves both as the last good read gave them. `broker_mark` is a number, zero
+  or more; a zero the broker gave is passed on as zero. Both are null, and only together, when that read did not
+  show the position (a positions read lagging a fill), when the broker's row carried no price, or when its price was
+  negative, not a number, or too large to be carried as a JSON number (never `Infinity`): never a clamp, a stand-in
+  zero or a quote. The gateway makes no order decision on either.
 
 ## Read-only relays for market-data (no caller credential)
 

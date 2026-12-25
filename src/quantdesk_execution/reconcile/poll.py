@@ -33,6 +33,9 @@ class Report:
     codes: list[str] = field(default_factory=list)
     cancelled: list[str] = field(default_factory=list)
     excess: set[str] = field(default_factory=set)
+    # R1: each position finding with the symbol it was made on, (code, symbol). `codes` says only that the view
+    # held one; the gateway's two-read rule needs to know whether the previous view showed it on the same symbol
+    position_findings: set[tuple[str, str]] = field(default_factory=set)
 
     @property
     def clean(self) -> bool:
@@ -95,12 +98,15 @@ def reconcile(
     for sym, p in positions.items():
         if p.qty < 0:
             rep.codes.append("SHORT_POSITION")
+            rep.position_findings.add(("SHORT_POSITION", sym))
         elif p.qty > held.get(sym, 0) + max((deliveries or {}).get(sym, 0), 0):
             rep.codes.append("UNKNOWN_POSITION")
+            rep.position_findings.add(("UNKNOWN_POSITION", sym))
     for sym, q in held.items():
         got = positions.get(sym)
         if got is None or got.qty < q:
             rep.codes.append("POSITION_SHORTFALL")
+            rep.position_findings.add(("POSITION_SHORTFALL", sym))
 
     # excess sells: ours resting beyond the position could open a short
     for sym in {o.symbol for o in open_orders}:
@@ -145,6 +151,8 @@ def reconcile(
             if o.group_id and o.group_id in live_groups:
                 continue  # never the OTO leg of a live entry: its own trade's fills are the truth
             owner = oms.stop_owner(o.id)
+            if owner in oms.unread:
+                continue  # its stop stays as it is until the broker's order list has been read (`OMS.find_lost`)
             had = oms.s.holding(owner) if owner is not None else 0
             if owner is not None and not oms.s.reserve(owner, RESIZE_CALLS):
                 continue  # P-BUD: a trade's stop is cancelled only with the calls that rest it again held

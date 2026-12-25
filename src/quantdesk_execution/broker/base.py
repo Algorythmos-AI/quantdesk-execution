@@ -42,9 +42,16 @@ class BrokerError(Exception):
 
 
 class TransportError(BrokerError):
-    """The broker could not be reached, or its answer was lost. The order state is unknown."""
+    """The broker could not be reached, or its answer was lost. The order state is unknown. `no_answer`: a read that
+    got none (any fault of the transport, such as a timeout, no connection or a dropped one, or a proxy's refusal; a
+    5xx; a 429), which the end-of-day run may ask once more; False for an answer that came and cannot be used, and
+    for a read that was never sent."""
 
     code = "BROKER_TRANSPORT"
+
+    def __init__(self, *args: object, no_answer: bool = False) -> None:
+        super().__init__(*args)
+        self.no_answer = no_answer
 
 
 class BrokerRejected(BrokerError):
@@ -80,6 +87,30 @@ class AccountUnverified(BrokerError):
     code = "ACCOUNT_UNVERIFIED"
 
 
+class PositionRows(list[Position]):
+    """The positions the broker answered. `malformed`: how many rows of the answer say nothing of what is held (not
+    an object, or no quantity that reads as a number). The rows are what they always were: this only lets a reader
+    that must not take such a row for "nothing held" (the end-of-day reconcile) see that there was one."""
+
+    malformed: int = 0
+
+
+class FillRows(list[Fill]):
+    """The fills the broker answered. `malformed`: how many rows have no quantity, or one that is not a whole number
+    above zero. The rows are what they always were (such a quantity reads as zero, or is cut): this only lets the
+    end-of-day reconcile, which must neither drop nor round a fill, see that there was one."""
+
+    malformed: int = 0
+
+
+class OrderRows(list[BrokerOrder]):
+    """The orders the broker answered. `malformed`: how many rows are not an object or name no client order id. The
+    rows are what they always were: this only lets the end-of-day reconcile, which looks for one order by its client
+    id, see that there was one it could not have found."""
+
+    malformed: int = 0
+
+
 class Broker(Protocol):
     """The live broker. One implementation ships (`broker.alpaca.AlpacaBroker`); tests use a double under tests/."""
 
@@ -98,7 +129,7 @@ class Broker(Protocol):
         """Every working order, OTO legs included (flattened, each with its group id). Paged to the end."""
         ...
 
-    def orders_since(self, after: dt.datetime) -> list[BrokerOrder]:
+    def orders_since(self, after: dt.datetime, *, priority: bool = False) -> list[BrokerOrder]:
         """Every order submitted after `after`, any status, oldest first, paged to the end (C1 history search)."""
         ...
 

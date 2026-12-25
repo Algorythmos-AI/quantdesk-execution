@@ -327,6 +327,11 @@ def test_e14_a_delivery_is_protected_and_closed_only_on_the_owners_request(tmp_p
     assert "OPTION_DELIVERY" in r.pages and did.startswith("dlv-20261204-")
     r.clock.t = dt.datetime(2026, 12, 7, 10, 0, tzinfo=ET)  # Monday
     r.arm()
+    # Friday ended holding the shares (EOD_NOT_FLAT): no arming until the owner has looked and removed the block
+    assert not r.gw.armed() and "RECONCILE_BLOCK" in r.gw.arm_refused
+    (r.data / "reconcile_block.json").unlink()
+    r.arm()
+    assert r.gw.armed()
     r.quotes.set("ABC", "19.00", "19.02")
     r.fill_sells_when_sleeping("ABC")
     r.gw.poll()
@@ -701,6 +706,7 @@ def test_l1_serve_starts_the_loop_with_its_own_wait_and_the_poll_writes_health(
         on_trade_update=None,
         on_stream_state=None,
         j=SimpleNamespace(healthy=True, seq=0, backlog=[]),
+        auto=SimpleNamespace(started=lambda: None),  # serve judges its start under the process lock
     )
     secrets = SimpleNamespace(
         qd_engine_keys=SecretStr("{}"),

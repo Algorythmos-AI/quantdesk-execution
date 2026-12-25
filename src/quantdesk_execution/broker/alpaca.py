@@ -21,7 +21,8 @@ from __future__ import annotations
 
 import datetime as dt
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from decimal import Decimal, InvalidOperation
 from typing import Any, Final
 from urllib.parse import quote
@@ -40,6 +41,9 @@ from quantdesk_execution.broker.base import (
     BrokerError,
     BrokerRejected,
     DuplicateOrder,
+    FillRows,
+    OrderRows,
+    PositionRows,
     RateLimited,
     TransportError,
 )
@@ -114,6 +118,11 @@ def _retry_after(r: httpx.Response) -> float:
     return 5.0
 
 
+ONE_ORDER: Final = "/v2/orders/"  # one order by its broker id
+PROTECTIVE_RETRY_S: Final = 2.0
+ORDER_PAUSE_KEPT_S: Final = 600.0  # an order's own pause is forgotten this long after its last failure
+
+
 def parse_order(o: Mapping[str, Any]) -> BrokerOrder:
     side: Side = "buy" if o.get("side") == "buy" else "sell"
     legs = tuple(parse_order(x) for x in (o.get("legs") or []) if isinstance(x, Mapping))
@@ -154,6 +163,7 @@ def parse_position(p: Mapping[str, Any]) -> Position:
         avg_entry_price=_dec(p.get("avg_entry_price")) or Decimal(0),
         current_price=_dec(p.get("current_price")),
         asset_class=_asset(p.get("asset_class")),
+        broker_qty=_dec(p.get("qty")),
     )
 
 
@@ -230,6 +240,8 @@ class AlpacaBroker:
         self._backoff: dict[str, float] = {}
         self._next_try: dict[str, float] = {}
         self._down_since: dict[str, float] = {}
+        self._one_run = False
+        self._order_failed: dict[str, float] = {}  # /v2/orders/<id> -> when its last lookup failed
         self._c = httpx.Client(
             base_url=self.base,
             timeout=TIMEOUT,
@@ -249,8 +261,29 @@ class AlpacaBroker:
 
     # ---- plumbing ------------------------------------------------------------------------------------------------
     def _endpoint(self, path: str) -> str:
+        if path.startswith(ONE_ORDER):
+            return path  # each order its own (C3-P1): one that cannot be read holds back neither the lists nor another
         parts = path.split("/")
-        return "/".join(parts[:3]) if len(parts) > 2 else path  # /v2/orders/<id> and /v2/orders share a back-off
+        return "/".join(parts[:3]) if len(parts) > 2 else path
+
+    def _paused_until(self, ep: str, pool: Pool) -> float:
+        """A stop's or a sell's own lookup never waits longer than PROTECTIVE_RETRY_S after it failed (C3-P2): it is
+        what confirms a cancel, and until then its lots have neither a stop nor a sell."""
+        until = self._next_try.get(ep, 0.0)
+        if pool == "priority" and ep.startswith(ONE_ORDER):
+            return min(until, self._order_failed.get(ep, 0.0) + PROTECTIVE_RETRY_S)
+        return until
+
+    @contextmanager
+    def one_run(self) -> Iterator[None]:
+        """Inside, the reads are those of the end-of-day run, which asks each thing at most twice and does its own
+        waiting: neither the back-off nor a 429's cool-down of an earlier read refuses one unsent. They have the
+        usual time to answer and are counted by the budget as ever. The serving gateway never asks this way."""
+        self._one_run = True
+        try:
+            yield
+        finally:
+            self._one_run = False
 
     def outage_s(self) -> float:
         """How long the broker has been unreachable (or answering 5xx) on any endpoint; 0 when it is not."""
@@ -271,7 +304,9 @@ class AlpacaBroker:
         failed or not, is counted by the budget."""
         ep = self._endpoint(path)
         now = self._mono()
-        if now < self._next_try.get(ep, 0.0):
+        if self._one_run:
+            pool = "priority"  # no cool-down holds it
+        elif now < self._paused_until(ep, pool):
             raise TransportError("BACKING_OFF")
         try:
             self.budget.take(pool)
@@ -281,18 +316,19 @@ class AlpacaBroker:
             r = self._c.get(path, params=dict(params or {}), timeout=timeout)
         except httpx.HTTPError as e:
             self._failed(ep)
-            raise TransportError(e.__class__.__name__) from e
+            none_came = isinstance(e, httpx.TransportError)
+            raise TransportError(e.__class__.__name__, no_answer=none_came) from e
         if r.is_redirect:
             raise TransportError("REDIRECT_REFUSED")
         if r.status_code >= 500:
             self._failed(ep)
-            raise TransportError(f"HTTP {r.status_code}")
+            raise TransportError(f"HTTP {r.status_code}", no_answer=True)
         self._ok(ep)
         if r.status_code == 404 and none_on_404:
             return None
         if r.status_code == 429:  # never retried at once: the budget cools down, the next poll asks again
             self.budget.cool_down(_retry_after(r))
-            raise TransportError("HTTP 429")
+            raise TransportError("HTTP 429", no_answer=True)
         if r.status_code >= 300:
             raise BrokerRejected(r.status_code, "read refused")
         try:
@@ -305,12 +341,18 @@ class AlpacaBroker:
         step = min(self._backoff.get(ep, 1.0) * 2, BACKOFF_MAX_S)
         self._backoff[ep] = step
         self._next_try[ep] = now + step
-        self._down_since.setdefault(ep, now)
+        if not ep.startswith(ONE_ORDER):
+            self._down_since.setdefault(ep, now)  # an outage is a list or the account unread, not one order (C3-P3)
+            return
+        self._order_failed[ep] = now
+        for old in [x for x, at in self._order_failed.items() if now - at > ORDER_PAUSE_KEPT_S]:
+            self._ok(old)  # finished, or read some other way: nobody asks about it any more
 
     def _ok(self, ep: str) -> None:
         self._backoff.pop(ep, None)
         self._next_try.pop(ep, None)
         self._down_since.pop(ep, None)
+        self._order_failed.pop(ep, None)
 
     # ---- the account check (QD-DEC-0005) ---------------------------------------------------------------------------
     @property
@@ -382,16 +424,20 @@ class AlpacaBroker:
         raw = self._read("/v2/positions")
         if not isinstance(raw, list):
             raise TransportError("BAD_POSITIONS")
-        return [parse_position(p) for p in raw if isinstance(p, Mapping)]
+        rows = PositionRows(parse_position(p) for p in raw if isinstance(p, Mapping))
+        rows.malformed = len(raw) - sum(1 for p in rows if p.broker_qty is not None)
+        return rows
 
-    def _paged_orders(self, params: dict[str, Any]) -> list[BrokerOrder]:
-        out: list[BrokerOrder] = []
+    def _paged_orders(self, params: dict[str, Any], pool: Pool = "routine") -> list[BrokerOrder]:
+        out = OrderRows()
         q = {**params, "limit": PAGE, "direction": "asc", "nested": "false"}
         for _ in range(MAX_PAGES):
-            raw = self._read("/v2/orders", q)
+            raw = self._read("/v2/orders", q, pool=pool)
             if not isinstance(raw, list):
                 raise TransportError("BAD_ORDERS")
             page = [parse_order(o) for o in raw if isinstance(o, Mapping)]
+            named = [o.get("client_order_id") for o in raw if isinstance(o, Mapping)]
+            out.malformed += len(raw) - sum(1 for cid in named if cid and isinstance(cid, str))
             out += page
             if len(raw) < PAGE:
                 return out
@@ -402,8 +448,9 @@ class AlpacaBroker:
     def open_orders(self) -> list[BrokerOrder]:
         return self._paged_orders({"status": "open"})
 
-    def orders_since(self, after: dt.datetime) -> list[BrokerOrder]:
-        return self._paged_orders({"status": "all", "after": after.astimezone(dt.UTC).isoformat()})
+    def orders_since(self, after: dt.datetime, *, priority: bool = False) -> list[BrokerOrder]:
+        q = {"status": "all", "after": after.astimezone(dt.UTC).isoformat()}
+        return self._paged_orders(q, "priority" if priority else "routine")
 
     def get_by_client_id(self, client_order_id: str, *, priority: bool = False) -> BrokerOrder | None:
         o = self._read(
@@ -412,7 +459,7 @@ class AlpacaBroker:
             none_on_404=True,
             pool="priority" if priority else "lookup",
         )
-        return None if o is None else parse_order(o)
+        return self._asked_for(o, "client_order_id", client_order_id)
 
     def get(self, broker_order_id: str, *, priority: bool = False) -> BrokerOrder | None:
         o = self._read(
@@ -421,19 +468,34 @@ class AlpacaBroker:
             none_on_404=True,
             pool="priority" if priority else "lookup",
         )
-        return None if o is None else parse_order(o)
+        return self._asked_for(o, "id", broker_order_id)
+
+    @staticmethod
+    def _asked_for(o: Any, key: str, asked: str) -> BrokerOrder | None:
+        """The order a lookup asked for. An answer that is another order, or none, says nothing about the one that was
+        asked for (LO-5): it is an unread answer, never a stop that ended or a fill."""
+        if o is None:
+            return None
+        if not isinstance(o, Mapping) or str(o.get(key, "")) != asked:
+            raise TransportError("ANOTHER_ORDER")
+        return parse_order(o)
 
     def fills(self, date: dt.date) -> list[Fill]:
-        out: list[Fill] = []
+        out = FillRows()
         q: dict[str, Any] = {"date": date.isoformat(), "direction": "asc", "page_size": ACTIVITY_PAGE}
         for _ in range(MAX_PAGES):
             raw = self._read("/v2/account/activities/FILL", q)
             if not isinstance(raw, list):
                 raise TransportError("BAD_ACTIVITIES")
             for a in raw:
+                if not isinstance(a, Mapping):
+                    raise TransportError("BAD_ACTIVITY")
                 at, px = _ts(a.get("transaction_time")), _dec(a.get("price"))
                 if at is None or px is None:
                     raise TransportError("BAD_ACTIVITY")
+                n = _dec(a.get("qty"))
+                if n is None or n <= 0 or n != n.to_integral_value():
+                    out.malformed += 1
                 out.append(
                     Fill(
                         order_id=str(a.get("order_id", "")),

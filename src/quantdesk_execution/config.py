@@ -34,6 +34,7 @@ class ExecutionSecrets(FileSecrets):
 class Paths:
     data: Path = Path("/data")
     control: Path = Path("/control")
+    auto_arm_decisions: Path | None = None  # root's decisions folder, mounted read-only (QD_AUTO_ARM_DECISIONS)
 
     @property
     def journal(self) -> Path:
@@ -84,6 +85,7 @@ class Settings:
     internal_port: int
     proxy_url: str | None  # the egress proxy, passed explicitly (core clients ignore the environment)
     paths: Paths
+    quiet_hours: str | None = None  # as given; read by `quiet.QuietHours.parse`, where anything unusable means none
 
     @classmethod
     def from_environ(cls, environ: Mapping[str, str]) -> Settings:
@@ -104,12 +106,18 @@ class Settings:
             internal_port=int(environ.get("QD_PORT", "8000")),
             proxy_url=environ.get("QD_PROXY_URL") or None,
             paths=paths_from(environ),
+            quiet_hours=environ.get("QD_QUIET_HOURS"),
         )
 
 
 def paths_from(environ: Mapping[str, str]) -> Paths:
     """The paths alone, for `health`, which needs no account."""
-    return Paths(Path(environ.get("QD_DATA", "/data")), Path(environ.get("QD_CONTROL", "/control")))
+    decisions = environ.get("QD_AUTO_ARM_DECISIONS", "").strip()
+    return Paths(
+        Path(environ.get("QD_DATA", "/data")),
+        Path(environ.get("QD_CONTROL", "/control")),
+        Path(decisions) if decisions else None,  # no default: unset, no automatic arming is ever confirmed
+    )
 
 
 def environ() -> Mapping[str, str]:

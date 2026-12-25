@@ -45,7 +45,31 @@ never holds the gateway's lock for more than 5 s across broker calls (the rest c
    quote: nothing is sold off it (`FLATTEN_NO_BID`, journalled and paged once a trade; an exit or a delivery close
    without a limit is refused `EXIT_NO_BID`). A failure in one trade's flatten is journalled `FLATTEN_FAILED` and
    paged with the exception's own code when it has one (`LEASE_NOT_HELD`, ...), else `FLATTEN_FAILED`; the poll goes
-   on (F2).
+   on (F2);
+10. whatever kept it from filling, a trade still held five minutes after this flatten, the session end, the expiry
+   flatten or the close for a silent engine began is paged once (`FLATTEN_NOT_FLAT`, [quiet-hours.md](quiet-hours.md)): a page only, the flatten goes on as before.
+
+**Several trades to close.** One close is about eight broker calls and a minute has calls for two or three when no sell
+finds a buyer. Every loop that closes many trades (this flatten, the session's end, the expiry flatten, a silent engine,
+a lost database) takes the trade tried longest ago first, one never tried before any (`OMS.in_turn`). A try held back
+for want of calls is no try, and neither is one whose stop's cancel is still out, until that is paged
+(`EXIT_STOP_UNCONFIRMED`). The turns are in memory only: after a restart they begin again with the first trade. Kill 3
+goes engine by engine: the turns are among one engine's trades.
+
+**A sell whose cancel does not land.** A sell that ran out of time is cancelled, and the poll waits up to five seconds for
+the broker to show its end (over two polls when the first one's time runs out). When the list of open orders still shows
+the sell working after that and another trade is open, a later poll does not wait again: it reads the sell once at the
+most and asks the cancel again when it is overdue (three minutes). The other trades have the poll's time and calls. The
+trade itself has no stop and no second sell until the end is shown, as before. A trade that is alone, a sell that has left
+the list, and any trade once the lease store is lost with no time left (DB-3) are waited for at every poll.
+
+**A stop whose cancel does not land.** A close waits for the end of the trade's stop before it sells, in full once. When
+the list of open orders still shows the stop working after that and another trade is open, a later poll looks at the stop
+once at the most, reads no position for that close, and asks the cancel again when it is overdue (three minutes). A cancel
+the broker shows on its way (`pending_cancel`) counts the same when this process did not ask it (a restart); it is asked
+again once the broker shows the stop working as before. Nothing is sold before the stop's end is known, and
+`EXIT_STOP_UNCONFIRMED` is paged as before. The one full wait takes most of its minute's calls: the trades behind it in the
+order are closed when those are free again. A trade that is alone waits at every poll.
 
 **Other sources of state 1:**
 - an unreadable kill file or folder (core: state 1 with `unreadable`, paged; never escalated to 2 or 3);
@@ -55,8 +79,143 @@ never holds the gateway's lock for more than 5 s across broker calls (the rest c
 **Close-only mode (E11).** When the lease store cannot be read, a gateway whose own lease has not run out keeps
 reducing risk: entries stop, but stops, exits, flattens and cancels still go out. Its own lease counts as run out
 10 s before its recorded expiry (a safety margin against clock drift and a slow renewal), so a standby can never act
-while this one still might. Only another writer (a different holder or a higher fencing token) stops everything. The
+while this one still might. From the cut-off of a lost store on (DB-3, below) no new sell goes out and no trade's stop is
+cancelled. Only another writer (a different holder or a higher fencing token) stops everything. The
 holder id is the host name, the process id and a random suffix, new for every process; there is no override.
+
+**The wait for the lease store has a limit kept on this side (DB-0, `lease/bounded.py`).** The statement timeout is
+the database server's own, so a server that is frozen (its process stopped, its kernel still answering) never enforces
+it, and a call on a connection already open waited for as long as the server did, with the gateway lock held: no kill,
+no session end, no stop, no page. TCP keepalive and user timeouts do not see such a server either. So the store's calls
+are made by one thread of its own, and a poll, or an intent, waits for it 2 s at most, all its calls together
+(`LIMIT_S`). After one failure the store is not asked again in that poll or intent, and the rest goes on as with a store
+that cannot be reached (close-only, above).
+
+A store that is only slow is not lost by this. A renewal that takes longer than the poll waits goes on by itself, and the
+next poll has its answer; the lease's window then runs from the START of that call, and an answer older than its own
+window renews nothing. A row read that comes late is dropped: no check passes on an old one. One call is ended 10 s after
+it began (`LINK_S`), at the first poll or intent after that: its socket is shut down and its connection dropped. There is
+one thread, one call at a time and at most one connection, however long the store is away. On a good connection a renewal
+is one statement: the advisory lock is asked for once a connection, and held for as long as it lives. Measured against a
+real Postgres 16, one run each:
+
+| Store | After one dropped session |
+|---|---|
+| round trip 0.2 s | renewed at the third poll |
+| round trip 0.5 s | renewed at the fourth poll |
+| name lookup 2.2 s | renewed at the third poll |
+| 1.5 s for every statement | first renewed at the fourth poll, then at every poll; nothing latched, no order sent |
+
+From nothing, a server 0.8 s and 1.0 s away was first renewed at the fourth and the fifth poll. At 1.5 s it never was,
+in nine polls: most likely the connect alone outlasts its own 5 s. That is a store that cannot be reached.
+
+**Our own old session is not another writer (DB-1).** A call given up, or a link that died, can leave this gateway's old
+session alive in the server, still holding the advisory lock. When the lock is not granted but the row still names this
+holder, under its own token and unexpired, the renewal has failed like one that could not be reached: the lease last
+granted runs on by this gateway's own clock, and not a second longer. Any other row is refused at once, as ever. Every
+connection asks the server to end it about 11 s after its link dies (server-side keepalive and TCP user timeout).
+Measured on a Postgres 16 in a container, single runs: after a pause of 8 s and of 40 s the old session was gone within
+half a second and the next poll renewed; after a dead link, without those settings, the old session kept the lock for
+another 5 s (link dead for 10 s), 22 s (60 s) and more than 75 s (150 s); with them, in six runs of six, it was gone 10
+to 12 s after the link died and the first poll after the link's return renewed.
+
+**After a freeze the next gateway can wait one more TTL.** A renewal that lay in the frozen server's socket is carried out
+when the server runs again, and the row is then this holder's for 120 s from that moment. A gateway that still polls simply
+goes on. If it is gone, the next one gets the lease only when the row runs out: 120 to 121 s after its return, in three runs.
+There is never a second writer: an answer to a call given up is not used, and the next gateway is refused until then. A
+gateway that is refused lets the advisory lock go at once, so an old and a new one can overlap at a deploy.
+
+**A lease store lost for 45 s closes the trades, or leaves them under their stops (DB-2 to DB-6,
+`risk/database_lost.py`).** This gateway may send for 110 s after the START of its last good renewal, and then nothing.
+A trade still open by then has only its stop at the broker. So:
+
+- **From 45 s**, with three polls in a row whose renewal could not reach the store, every open trade is closed by the
+  existing flatten, reason `DATABASE_LOST` (DB-2, DB-6). A renewal that is refused is another writer, not an outage:
+  nothing is sent. A good renewal ends it, and a trade whose stop was not touched yet stays open.
+- **Only with a price in hand** (DB-4): the quote is fresh, trading and has a bid above zero. Without one the stop is
+  left alone (`EXIT_NO_QUOTE`, journalled) and the next poll asks again.
+- **After the cut-off** (DB-3) no trade's stop is cancelled and no new sell goes out, whoever asks: this rule, kill 3, the
+  session's end, the expiry, an engine. A working sell is taken back, the stop is rested again and read back. A stop the
+  broker refuses then is tried again at every poll until the window ends, and uses up none of the trade's tries. The
+  cut-off counts from three missed renewals, or from 45 s after the last good one, whichever is first: one missed renewal
+  beside one slow broker call holds nothing back. Not from the third miss alone: with broker calls of 5 to 7 s it can come
+  too late, and in 7 to 10 of 19 simulated cases no stop rested when the window ended; counted this way, in none of 1188.
+- **A partial exit** leaves a stop for the rest only until it is over, so it is held back unless all of its way back fits
+  before the cut-off: 16 calls and 18 s, counted from the first missed renewal. Then the full stop is not touched.
+- **An entry that still works is cancelled** from 45 s on, even after one missed renewal, at every poll while one more call
+  ends inside the window, the cut-off or not: a fill after the window would have no stop. It can only end a purchase. What
+  it had filled gets its stop at once.
+- **An exit held back by the cut-off** is journalled `EXIT_DEFERRED_DATABASE_LOST` and remembered. Once the lease is
+  renewed it is carried out once, also after a restart, whether or not its engine posts it again. So is one that
+  followed this rule's own sell, once that sell was taken back.
+- **The gateway stays off** (DB-5): the standing latch `database_lost`, written on this host without the database, disarms
+  it and refuses every arming until the owner removes the file. It trips too when nothing is held but the gateway is
+  armed. A latch that a full disk kept from being written refuses arming from memory, and is written as soon as it can
+  be; a restart before that loses it. An outage shorter than the start does not latch. A process
+  started while the store is away counts from its own start: it sells nothing, since it holds no lease, and it latches.
+
+*The cut-off is a latest time, not a promise.* It is the earlier of 70 s and
+
+    110 s  -  20 s to spare  -  5 s between calls  -  5 broker calls x every held trade x the slowest call
+
+The five calls: ask for the sell's cancel, read it cancelled, read the position, rest the stop, read it back. The 5 s: a
+renewal that fails (2 s), the wait between two polls (2 s), a cancel's landing (1 s). The slowest call is the one measured
+over the last two minutes; with none measured, 10 s. And an exit starts only if the five calls up to its sell still fit
+before the cut-off, a stop's cancel only if the three calls up to its sell do. For one trade:
+
+| Slowest broker call | Cut-off | What happens (simulated clock, sell never fills) |
+|---|---|---|
+| 0.2 s | 70 s | stop cancelled at 50 s, back at 72 s: 38 s left |
+| 2 s | 70 s | stop cancelled at 54 s, back at 76 s: 34 s left |
+| 5 s | 60 s | five calls from 45 s end at 70 s: the stop is never touched |
+| 10 s | 35 s | before the start: the stop is never touched |
+
+A fixed 70 s would not hold: with 10 s calls the stop would be read back at 70 + 50 = 120 s, after the window. Against a
+real Postgres (broker calls of 0.15 s, cancels landing in 0.5 s) the stop was back at 70.9 to 75.3 s, 34.7 to 39.1 s before
+the end, in two runs each with the server paused, stopped and its network link cut.
+
+| Page | Meaning |
+|---|---|
+| `LATCH_DATABASE_LOST` | the outage reached the start: the trades are being closed, the gateway stays off |
+| `DATABASE_LOST_SOLD` | the trade was sold by this rule |
+| `DATABASE_LOST_NO_TRADE` | no trade was open when the outage reached the start |
+| `DATABASE_LOST_NOT_LATCHED` | the latch file could not be written: arming is refused from memory only. **Do not restart the gateway before it is written** |
+| `DATABASE_LOST_STOP_KEPT` | the trade was not sold; its stop was read back at the broker, and is its only protection until the lease is back |
+| `DATABASE_LOST_NO_STOP` | the trade was not sold and no stop was read back. **Look at the broker now** |
+| `DATABASE_LOST_CHECK_FAILED` | the rule itself failed in a poll; it is tried again at the next |
+
+Once each in an outage. From the second outage of a process on, the codes carry its number (`LATCH_DATABASE_LOST_2`,
+`DATABASE_LOST_SOLD_2_T1`), since core sends one page a key in half an hour.
+
+A trade that is held back pages these and not `FLATTEN_FAILED`: the cut-off is a deferral, nothing failed.
+
+*What this does not cover.*
+- The gateway restarts while the store is away: it holds no lease and sends nothing. The stops at the broker stay.
+- **After a freeze the next gateway can wait one more TTL** (above): about 120 s from the store's return, when the old
+  gateway is gone. There are never two holders, and the stops rest meanwhile.
+- **A store 1.5 s away for each round trip** was never renewed on a new connection (above): it is treated as a store
+  that cannot be reached.
+- **A broker so slow that fewer than three polls fit in the outage.** The start needs 45 s and three missed renewals. When
+  one poll or one exit lasts most of the outage, the store can be back before the third miss, after 60 to 90 s in the
+  cases seen (calls of 2 to 3 s): then nothing is latched and the gateway stays armed. The cut-off holds from 45 s all
+  the same.
+- `DATABASE_LOST_NO_STOP` can be paged now and then for a stop that does rest, when it could not be read back.
+- A do-not-exercise instruction is still sent after the window has ended, as before this rule.
+- A latch folder that cannot be written, and then a restart: the latch is lost with the memory that held it.
+- A trade whose protection was already given up BEFORE the outage has no stop for about 50 s in each minute, as its
+  give-up tries a sell once a minute.
+- The host or its network is down, or the broker cannot be reached.
+- **A sell whose cancel is not confirmed, or whose send had no clear answer, has no stop put beside it**: both could fill,
+  and that sells the lots twice. An unknown sell is settled only after 120 s, past the window. Paged
+  `DATABASE_LOST_NO_STOP`.
+- **A broker that turns slow after the stop's cancel or the sell.** The 20 s to spare hold for calls that stay as slow as
+  they were measured, not here. Simulated from 0.2 s a call, turning slow at any time from 44 to 75 s, one trade: at 5 s
+  a call the stop was accepted at 96 s at the latest, at 7 s at 106 s; at 10 s, turning slow from 66 to 71 s, it was not
+  back in time, and paged. Two trades: at 6 s a call a stop sent inside the window arrived at 112 s; at 10 s, turning
+  slow at 54 s, one trade had no stop, and paged. A call begun inside the window can arrive one call's time after it: the
+  lease's 10 s margin is for that.
+- A stop left smaller than the lots after a part fill is not resized after the cut-off.
+- The start needs three failed polls, so polls that a slow broker makes long start it later than 45 s.
 
 **Entries off, not a disarm.** Three failed market-data entitlement reads over at least 90 s (`ENTITLEMENT_LOST`), a
 lost priority-5 page (`PAGE_LOST`) or no pager at all (`PAGER_UNAVAILABLE`) stop entries only. They are not kill states
@@ -203,7 +362,7 @@ whether it is fit:
   view at most 30 s old, `SNAPSHOT_MAX_AGE_S`, not the 10 s entry limit), `RECONCILE_MISMATCH` (a confirmed position
   finding: placed right after the view because it is only known from a fresh view, and before everything else because
   a position nobody accounts for matters at every hour), `BROKER_CLOCK_STALE` (a good broker clock read at most 90 s
-  ago, `_clock_fresh` as entries use it, unchanged here), `CALENDAR_NOT_COVERED`, `TRADE_STREAM_DOWN` (up, or down
+  ago, `_clock_fresh` as entries use it: an answer too late to prove the skew is inside the bound is not one, FF-4), `CALENDAR_NOT_COVERED`, `TRADE_STREAM_DOWN` (up, or down
   for under 300 s, `STREAM_DOWN_PAGE_S`; a down time that reads as ahead of the clock is not fit),
   `UNPROTECTED_LATCH` (the latch, or its file unreadable), `POSITION_UNPROTECTED` (every held position
   `protected_at_broker`, or inside its 2-poll unprotected latch: counted fewer than 2 fresh polls with no stop working,
@@ -216,12 +375,108 @@ whether it is fit:
 - Outside the regular session (proven: today's close has passed, at the close itself included, or a calendar whose
   days can be trusted gives no session today or one not open yet; a day that cannot be told gets the full rule):
   armed or holding needs only the journal, the lease, the broker view and reconcile. Entries are refused outside the
-  session (`MARKET_CLOSED`), and a day stop lapses at the close, so a weekend arming never pages. A position still
-  held after today's close is paged once a New York day as `OVERNIGHT_HOLD` at priority 4 (kept in memory: a restart
-  the same day pages it again), and never fails the check.
+  session (`MARKET_CLOSED`), and a day stop lapses at the close, so a weekend arming never pages. A gateway does not
+  stay armed while a trade of its own holds a position after the close: at the first poll with a fresh broker view
+  that finds one (after today's close, or a trade of an earlier day), the standing latch `held_past_close` trips
+  (`risk/standing.py`): `LATCH_HELD_PAST_CLOSE` is paged once at priority 5, the session is disarmed with the reason
+  `LATCH`, and no arming is taken, the next day's included, until the owner removes the latch file. With nothing
+  armed the latch trips all the same and no disarm is written. The gateway goes on watching the position (holding),
+  under this off-hours rule. A position still held after today's close is also paged once a New York day as
+  `OVERNIGHT_HOLD` at priority 4 (kept in memory: a restart the same day pages it again), and never fails the check.
 - Fit and not failing: a success ping. Failing starts once 2 of the last 3 ticks were unfit (one unfit tick alone sends
   nothing; a gateway that flaps fails), and sends `/fail` every tick with the tick's word, or the last word on a fit
   tick, until 2 fit ticks in a row: then a success ping resolves the check. The body is the word only (core's client
   sends it as `host execution <WORD>`). A gateway lock busy for over 5 s sends nothing that tick. A fault in the ping is
   logged once per exception class (`fit_ping_failed`, the class name only) and never stops the publish.
 - The ping only reports. It never disarms, flattens, cancels, or changes a latch or `entries_off`.
+
+**The standing stops (`risk/standing.py`).** Five conditions each trip a standing latch of their own, exactly as
+`unprotected` does (`risk/latches.py`): a file under the data folder's `latches/`, with no date, in force across days
+until the owner removes it. Each pages `LATCH_<KIND>` once at priority 5, and an armed gateway is disarmed with the
+existing reason `LATCH`; while the file stands every arming is refused (`LATCHED`) and every entry is refused with
+`LATCH_<KIND>`. Exits, flattens and stops are never refused for a latch.
+
+| Latch | Trips when | What else the gateway does |
+|---|---|---|
+| `engine_silent` | an engine that holds a trade has sent no heartbeat for 10 minutes, in session. Timed on the heartbeats' own clock, from its last heartbeat, or from the gateway's start when it has sent none since, never on the wall clock | flattens that engine's trades: collared limit sells, one a poll, never a market order on an option. Another engine's trades and the gateway's own deliveries are not touched |
+| `exit_not_flat` | an engine's exit or flatten of a whole trade was first asked 5 minutes ago and, in session, the trade still holds. A later ask does not start the time again; an exit meant to leave lots starts nothing (before the entry's fill is booked it is measured against what the entry was sent for; a flatten always starts it) | nothing new is sent: the stop stays, a flatten's own tries go on |
+| `sell_refused` | the broker refused a trade's sell 3 times with none taken in between, an engine's exits or the gateway's own flatten. A sell the gateway's own call budget turned away was never asked of the broker: it neither counts nor ends the count (it still counts toward the block, `SELL_REFUSED_REPEATEDLY`) | as before: the stop is put back after every refusal, a flatten tries one collared sell each 30 s in session |
+| `held_past_close` | a trade still holds a position after its session's close, once the poll's own closes have run, or is of an earlier day (found at a later start). Also when nothing is armed: then no disarm is written, and the file refuses the next arming | nothing new is sent; the session-end flatten and `OVERNIGHT_HOLD` are unchanged |
+| `blind_exits` | an engine posts the first blind exit (`EXIT_BLIND`, or `EXIT_BLIND_R<n>` for a later attempt: all of one trade's are one) of a second trade on one New York day. Counted from what is on disk, so a restart loses nothing; an exit the gateway cannot match to a trade is not counted. The day's count is kept when the file is removed: the old count alone trips nothing, that engine's next blind exit of the day trips it at once | the exit itself goes out as any other |
+
+The first-fill closers (F7) add no latch. A trade the gateway closes because it could not keep it protected (more than
+3 tries to rest its stop again, the H1 timer) trips `unprotected`: the gateway does not stay armed after such a close.
+A fill with no stop the broker has shown within 60 seconds, on the broker's own times (the entry's `filled_at`, the
+stop's `submitted_at`, never the times of the polls that saw them), is treated the same way: noted
+`STOP_NOT_CONFIRMED_IN_TIME`, closed by the same closer (`PROTECT_FAILED_CLOSING`, collared limit sells, one try a
+minute until flat) and `unprotected` trips. A stop the broker once gave an id and no longer knows (a 404) proves nothing:
+a trade with a stop of its own resting now is not closed for it. A stock's stop that is the broker's own leg of the entry is live with the
+fill and is in time. The closer goes on with a trade left `exiting` after its sell ended, and adds nothing while a sell
+of the trade still works.
+
+**The closers' time.** Closing a late trade, or a silent engine's, starts by cancelling its stop. That is asked only
+when what is left of the poll's 5 s holds the cancel, its landing and the sell, at the times the broker has just taken;
+otherwise the stop rests on and the trade is worked before any other at the next poll, the oldest try first. A trade
+that has waited its turn is gone on with whatever is left. Once a cancel is out the closer goes on with the trade at
+every poll, until a sell is out or the stop rests again. With a read of 1.8 s and a cancel that lands after 2.5 s no poll
+holds the whole of it: the lots of one, two and four such trades were without a working order for up to 13, 18 and 27 s
+at a time in the tests; at ordinary speeds under 6 s.
+
+**The latch comes first.** For a trade given up, a late first stop and a silent engine the latch is tripped before the
+sell, and never holds it back; a give-up inside an engine's own flatten latches at once too. Which latch a trade was a
+reason for, and whether it stood, is on the trade's own file (`latched`), for every standing stop and every trade that
+met its condition: a start counts a fault that never latched, the trade closed or not, and never one the owner has
+cleared. A
+sell the broker takes and then ends as `rejected` counts toward `sell_refused` like a refusal; the block after three
+refusals is unchanged. A latch that could not be written is owed: it is tried at every poll, and until it stands no
+arming is taken and every entry is refused `LATCHED`. So is every entry between a third refusal and the next poll, and
+every entry while the gateway's own books still hold a trade 5 minutes after its exit was asked, or past its session's
+close, also when no poll can read the account: the latch itself and its disarm wait for a view that was read.
+
+**After a start,** while an engine that holds an open trade has not sent this process one heartbeat, no arming is
+restored or taken and every entry is refused, both `LATCHED`: a restart cannot buy a silent engine ten more minutes of
+entries. The refused arming is not paged for the first 120 s. Exits, stops and closers run as ever.
+Under the owner's arming the api goes on showing that arming after the restart, while the desk refuses it and says so by
+`ARM_REFUSED`; under an automatic arming the restart itself switches it off (`feat/auto-arm-hooks`).
+
+**Known limits, kept as built.**
+
+- A trading halt of 5 minutes or more during an engine's exit ends the night: `exit_not_flat` counts the time in a halt.
+- A first stop later than 60 s after the fill closes the trade and ends the night, also when two sends of the stop were
+  lost or the gateway was restarted right after the fill.
+- Delivered shares still held at a close trip `held_past_close`, at each close until they are gone. Nothing can be armed
+  until then: a file removed earlier is back within about 20 s.
+- A gateway that dies between writing a latch file and paging it does not page that latch by name at the next start: the
+  file refuses the arming, and `ARM_REFUSED` is what is paged.
+- When the wall clock is set back, the closer's next try can wait that much longer. The lots stay under
+  a stop or a working sell meanwhile, and `CLOCK_SKEW` has disarmed.
+- A latch that cannot be written is also on its trade's file, and both are tried at every poll. If neither the latch nor
+  the trade file can be written (a full disk), a restart forgets it. After `LATCH_UNREADABLE`, check the disk before
+  arming.
+- A latch file whose folder sync fails after the write is taken as written at the next poll. A power cut can then lose
+  the latch.
+- The 10 minutes of silence start again at a restart.
+- An exit posted before the fill is booked, for exactly the lots of an entry that then fills only in part, starts no 5
+  minutes: it was for fewer lots than the entry was sent for.
+
+**Change of release.** A trade file written by a release without `latched`, `exit_asked_at` and `broker_sell_refusals` reads as a
+trade with none of them: an exit asked or a sell refused before the change of release is not counted. A release with
+the standing stops goes in only with the account flat.
+
+The standing stops are checked once a poll, after everything the poll does by itself to protect or close a position (the
+kill states, the session-end and expiry flattens, the do-not-exercise sweep) and before the poll disarms on the latches
+in force. A check that fails stops neither the poll nor the other checks, is logged (`standing_check_failed`) and is
+asked again at the next poll:
+
+- a latch file that cannot be written when a stop trips is paged `LATCH_UNREADABLE` and, while armed, disarms as an
+  unreadable latch does;
+- a close by the closer that fails is logged and paged the same way and tried again (one with a page of its own, a lost
+  lease, is paged as that); the trade trips `unprotected`;
+- any other failure is paged `STANDING_CHECK_FAILED` at priority 5, once while it lasts, and resolved after it has
+  ended. A read the broker refused disarms nothing (that stop could not be judged at that poll). Any other failure means
+  a stop that is not being checked, and disarms with the reason `LATCH`, marked a fault.
+
+To clear a standing stop the owner removes its file by hand, once the cause is understood, and says so in the record. While
+the condition still holds the file is back at the next poll, and no arming is taken before that (`LATCHED`): the trade
+must be flat, or the engine beating again, first. `unprotected` holds for as long as a trade the gateway could not protect
+is open.

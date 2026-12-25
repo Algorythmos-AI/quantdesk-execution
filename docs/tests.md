@@ -621,6 +621,14 @@ trade is open (a disarm, an expiry or an arming withdrawn never removes it then)
 - `test_an_unauthorized_or_dropped_stream_reconnects_with_backoff_and_reports_down` (unit/test_stream.py)
 - `test_stream_updates_resolve_legs_and_a_reconnect_re_reads_every_unresolved_leg` (unit/test_stream.py)
 
+## C3-P and night B, case 3 (lookups of single orders without an answer)
+
+unit/test_order_lookups.py (the pause of one order, whose turn it is) and unit/test_entry_from_list.py (the entry found
+in the order list). `doubles/real_reads.py` puts the real adapter's reads, pauses and call budget in front of the double.
+
+unit/test_sell_unread.py (a sell no lookup answers for, V3-6; an order every lookup answers "not there" for, V3-1) and
+unit/test_lost_order_edges.py (each edge of the rule that settles a lost order, V3-7).
+
 ## Re-review (A, B, C, D5)
 
 The re-review's items, its reviewer-GREEN guards (`G-E*`) and the core re-pin's Pager.check. Tests in
@@ -1012,6 +1020,7 @@ and `Pager` on a tmp root, a failing mock wire and a clock the test moves; the s
 - `test_frz_failed_entitlement_reads_turn_entries_off_ninety_seconds_on_wherever_the_wall_clock_is_set` (unit/test_pre_freeze.py)
 - `test_frz_a_time_since_the_first_failed_entitlement_read_that_reads_as_negative_turns_entries_off` (unit/test_pre_freeze.py)
 - `test_frz_with_the_lease_store_down_an_exit_goes_while_the_gateway_s_own_lease_runs_and_is_refused_after` (unit/test_pre_freeze.py)
+- `test_frz_past_the_cut_off_of_a_lost_lease_store_an_exit_is_held_and_says_why` (unit/test_pre_freeze.py)
 - `test_frz_a_lease_the_store_refuses_ends_this_gateway_s_own_at_once` (unit/test_pre_freeze.py)
 - `test_frz_entries_stay_off_while_the_lease_store_cannot_be_reached` (unit/test_pre_freeze.py)
 - `test_frz_the_end_of_a_stop_move_answered_deferred_is_read_on_its_intent` (unit/test_pre_freeze.py)
@@ -1281,7 +1290,7 @@ each asserting the exact boundary, code, field or count the mutants changed. Eac
 - `test_a_lost_stop_is_paged_missing_and_re_rested_for_the_held_lots` (unit/test_mutants_oms_protect.py)
 - `test_the_re_rested_stop_carries_the_trades_price_and_kind` (unit/test_mutants_oms_protect.py)
 - `test_a_stop_known_by_client_id_only_is_found_and_left_resting` (unit/test_mutants_oms_protect.py)
-- `test_a_stale_broker_id_is_not_replaced_by_the_client_ids_leg` (unit/test_mutants_oms_protect.py)
+- `test_beside_a_stale_broker_id_the_stop_that_rests_is_the_trades_stop_again` (unit/test_mutants_oms_protect.py)
 - `test_a_stop_sized_to_the_smaller_of_held_and_the_row_counts_as_protection` (unit/test_mutants_oms_protect.py)
 - `test_a_stop_being_cancelled_is_waited_for` (unit/test_mutants_oms_protect.py)
 - `test_a_wrong_sized_stop_is_cancelled_confirmed_and_rested_for_every_lot` (unit/test_mutants_oms_protect.py)
@@ -1391,6 +1400,136 @@ in the `lease-db` CI job against Postgres 16 set up by quantdesk-infra's `compos
 - `test_h4_an_unknown_disarm_reason_is_journaled_and_read_back_as_a_fault`
 - `test_h4_a_journaled_disarm_reason_core_does_not_know_replays_as_a_fault`
 
+## EODF: a session that does not end flat is not OK (unit/test_eod_not_flat.py; red/green item EODF)
+
+The 16:45 reconcile compared fills only: a night that ended holding a contract, or with a trade of the gateway's still
+open, was written `OK` whenever the fills agreed. Now, from the session's close on, it is `EOD_NOT_FLAT` (paged once,
+the next arming refused by the reconcile block, exit 3) unless the fills were read and disagree, which is still
+`RECONCILE_MISMATCH` (both are paged). Only the account and the positions are read before the block and its page, and
+nothing that fails later takes them away. An open order whose client id the journal holds is not flat either, whatever
+its leg or its trade says. An entry the broker refused is not an open trade once it was looked for and not found, and
+the open orders of the run do not hold it, nor the positions read once more after them. Each read is asked once more
+when no answer came. With nothing known to be held or open, fills or an account that cannot be read, or another account, are
+`EOD_RECONCILE_BROKER_UNREADABLE`, and positions that cannot be read, or not whole, are `EOD_POSITIONS_UNREADABLE`
+(both paged, exit 1, no block). A block that cannot be written is paged too (`EOD_BLOCK_UNWRITTEN`). The run judges its
+own read of the broker (`jobs._positions`: `broker.positions()`), never the positions a gateway kept in memory from its
+last good view. docs/reconcile.md section 2 has the table.
+
+- `test_eodflat_a_contract_still_held_is_not_ok_though_the_fills_agree`
+- `test_eodflat_a_trade_still_active_is_not_ok_though_the_broker_is_flat`
+- `test_eodflat_a_contract_held_and_its_trade_active_is_not_ok_and_paged_once`
+- `test_eodflat_the_page_is_urgent_like_a_mismatch_s`
+- `test_eodflat_holding_a_sell_the_broker_took_before_a_restart_and_never_filled` (the faulted night HOLDING)
+- `test_eodflat_unbooked_a_sell_that_filled_and_was_never_booked_to_its_trade` (the faulted night UNBOOKED)
+- `test_eodflat_a_trade_of_an_earlier_day_still_active_is_not_flat` (entering, open, exiting)
+- `test_eodflat_a_trade_still_active_counts_whichever_engine_it_is_of`
+- `test_eodflat_whatever_the_broker_holds_is_not_flat`
+- `test_eodflat_a_flat_night_stays_ok_and_blocks_nothing`
+- `test_eodflat_a_positions_read_that_fails_is_a_failed_run_never_ok` (unreachable, refused, a row that does not parse, anything else)
+- `test_eodflat_a_trade_still_active_is_not_flat_whether_or_not_the_positions_read`
+- `test_eodflat_a_row_of_quantity_zero_is_not_a_holding`
+- `test_eodflat_any_other_quantity_is_a_holding`
+- `test_eodflat_a_malformed_positions_row_is_unreadable_never_flat`
+- `test_eodflat_a_row_that_reads_beside_one_that_does_not_is_still_held`
+- `test_eodflat_a_malformed_row_is_said_and_the_rows_themselves_read_as_before`
+- `test_eodflat_a_fills_row_without_a_whole_quantity_is_unreadable_never_dropped` (missing, no number, not whole, zero, negative, no object)
+- `test_eodflat_our_own_fills_are_never_cut_to_a_whole_number`
+- `test_eodflat_a_bad_fills_row_never_hides_a_night_not_flat`
+- `test_eodflat_a_bad_fills_row_is_counted_and_the_rows_themselves_read_as_before`
+- `test_eodflat_a_flat_view_held_in_memory_is_never_a_flat_night` (nothing reads; positions and orders do not read)
+- `test_eodflat_a_contract_held_in_memory_never_stands_in_for_a_read_that_failed`
+- `test_eodflat_a_contract_held_in_memory_and_gone_at_the_broker_is_a_flat_night`
+- `test_eodflat_the_run_reads_the_broker_itself_and_judges_that_read`
+- `test_eodflat_a_fill_mismatch_with_a_position_held_is_still_a_mismatch`
+- `test_eodflat_fills_that_cannot_be_read_stay_their_own_failure` (on a flat night: unreachable, refused)
+- `test_eodflat_known_not_flat_is_never_lost_to_a_later_fault` (the fills, the account, the cash flows, the option events, the day's record, the deliveries; held and active)
+- `test_eodflat_the_block_is_there_before_anything_else_is_read`
+- `test_eodflat_a_run_ended_in_the_middle_leaves_the_block_and_the_night_s_code`
+- `test_eodflat_the_owner_is_told_before_anything_else_is_read`
+- `test_eodflat_the_page_follows_its_block`
+- `test_eodflat_each_thing_that_is_true_is_paged_once` (the positions flat, held, unreadable; the fills agree, a mismatch, unreadable)
+- `test_eodflat_positions_not_read_are_told_with_a_trade_open_before_the_close`
+- `test_eodflat_the_owner_is_also_told_what_a_not_flat_run_could_not_do`
+- `test_eodflat_a_part_that_fails_does_not_stop_the_next_one`
+- `test_eodflat_a_mismatch_outranks_all_and_is_never_lost_to_a_later_fault`
+- `test_eodflat_positions_not_read_are_still_paged_when_a_later_part_fails`
+- `test_eodflat_the_page_goes_out_when_the_block_cannot_be_written_and_says_so`
+- `test_eodflat_a_data_folder_that_cannot_be_read_is_not_taken_for_a_block_already_there`
+- `test_eodflat_a_mismatch_s_page_goes_out_too_when_its_block_cannot_be_written`
+- `test_eodflat_a_block_not_written_and_a_later_fault_are_all_told`
+- `test_eodflat_a_run_ended_after_a_block_it_could_not_write_has_said_so`
+- `test_eodflat_two_blocks_not_written_are_told_once`
+- `test_eodflat_the_result_file_says_nothing_of_a_block_that_was_written_or_not_owed`
+- `test_eodflat_a_trade_open_before_the_close_is_not_judged_and_never_ok`
+- `test_eodflat_a_flat_account_before_the_close_ends_clean_and_the_night_is_judged_after_it`
+- `test_eodflat_positions_not_read_before_the_close_are_told_as_at_any_hour`
+- `test_eodflat_from_the_close_on_a_night_not_flat_is_judged`
+- `test_eodflat_with_no_calendar_to_say_the_session_is_open_the_night_is_judged`
+- `test_eodflat_the_1645_run_does_not_wait_on_a_calendar`
+- `test_eodflat_a_mismatch_and_a_broker_not_read_are_told_before_the_close_as_ever`
+- `test_eodflat_midnight_during_a_read_changes_nothing` (each read of the run)
+- `test_eodflat_a_run_begun_before_the_close_is_one_whenever_it_ends`
+- `test_eodflat_an_entry_that_never_reached_the_broker_does_not_block_every_night`
+- `test_eodflat_an_absent_entry_is_open_until_its_late_watch_is_over`
+- `test_eodflat_everything_else_about_an_open_trade_stays_strict` (nine cases)
+- `test_eodflat_an_entry_the_broker_refused_does_not_cost_the_next_night` (400, 401, 403, 422)
+- `test_eodflat_any_answer_that_is_no_refusal_stays_open_for_the_late_watch` (a timeout, 5xx, no status, and every 4xx but those four)
+- `test_eodflat_a_row_kept_under_a_wider_rule_reads_as_not_refused`
+- `test_eodflat_a_refused_entry_that_is_working_after_all_is_not_flat`
+- `test_eodflat_an_entry_working_after_its_late_watch_is_not_flat`
+- `test_eodflat_only_an_order_that_is_over_lets_its_entry_go`
+- `test_eodflat_an_absent_entry_is_open_when_the_open_orders_cannot_be_read` (refused, and past its late watch)
+- `test_eodflat_a_flat_night_is_judged_as_ever_when_the_open_orders_cannot_be_read`
+- `test_eodflat_an_open_order_that_names_no_client_id_is_not_a_read_to_let_an_entry_go_by`
+- `test_eodflat_a_bad_open_orders_row_is_counted_and_the_rows_themselves_read_as_before`
+- `test_eodflat_the_open_orders_are_read_once_for_the_decision_and_the_orphans`
+- `test_eodflat_a_night_not_flat_by_its_open_orders_is_told_before_the_rest_is_read`
+- `test_eodflat_a_refused_entry_working_before_the_close_is_not_judged_and_not_ok`
+- `test_eodflat_a_refused_entry_is_let_go_on_nothing_less_than_all_the_conditions`
+- `test_eodflat_an_entry_refused_as_a_duplicate_and_working_is_not_flat`
+- `test_eodflat_a_working_order_of_the_journal_s_is_not_flat_with_its_trade_file_gone` (refused, a duplicate)
+- `test_eodflat_any_open_order_the_journal_knows_is_not_flat`
+- `test_eodflat_an_order_of_ours_filled_completely_and_still_listed_changes_nothing` (every status that is not over)
+- `test_eodflat_an_order_of_ours_not_known_to_be_filled_completely_is_not_flat` (in part, not at all, a quantity missing, zero, not whole)
+- `test_eodflat_an_entry_filled_completely_does_not_hide_what_is_open` (its trade open, its shares held, given up as absent)
+- `test_eodflat_the_journal_knows_every_fill_of_an_ordinary_night` (a round trip, our own sell, a part filled, an option's exit and stop)
+- `test_eodflat_a_fill_after_the_gateway_s_last_poll_was_never_an_ok_night`
+- `test_eodflat_a_full_fill_our_own_leg_does_not_know_is_not_flat` (a duplicate, refused, unknown, filled in part)
+- `test_eodflat_with_the_trade_file_gone_the_leg_says_whether_the_fill_is_known`
+- `test_eodflat_an_aborted_entry_filled_between_the_two_reads_and_still_listed_is_not_flat` (its trade file there, gone)
+- `test_eodflat_an_open_order_that_is_over_or_not_of_the_journal_s_changes_nothing`
+- `test_eodflat_an_open_order_of_ours_before_the_close_is_not_judged_and_not_ok`
+- `test_eodflat_an_open_order_of_ours_is_told_before_the_rest_is_read`
+- `test_eodflat_an_absent_entry_filled_between_the_two_reads_is_not_flat` (refused, past its late watch)
+- `test_eodflat_an_absent_entry_is_open_when_the_second_look_at_the_positions_cannot_be_read`
+- `test_eodflat_whatever_the_second_look_shows_held_is_not_flat`
+- `test_eodflat_the_positions_are_read_twice_only_to_let_an_absent_entry_go`
+- `test_eodflat_a_fill_of_a_refused_entry_that_shows_up_is_a_mismatch`
+- `test_eodflat_the_refusal_is_all_a_restart_learns_from_its_new_journal_field`
+- `test_eodflat_a_job_that_reads_its_own_account_and_finds_it_flat_is_ok`
+- `test_eodflat_the_key_opens_another_account_is_never_ok`
+- `test_eodflat_the_other_account_is_found_out_by_a_later_read_of_the_run`
+- `test_eodflat_an_account_that_cannot_be_read_is_never_ok`
+- `test_eodflat_an_account_that_cannot_be_read_does_not_hide_what_its_key_holds`
+- `test_eodflat_an_account_read_at_the_second_try_is_verified_for_the_whole_run`
+- `test_eodflat_an_empty_account_that_is_not_known_to_be_ours_closes_no_trade`
+- `test_eodflat_a_read_with_no_answer_is_asked_once_more_after_two_seconds` (the account, the positions, the open orders, the fills; 5xx, 429, timeouts, no connection or a dropped one, a proxy)
+- `test_eodflat_no_read_is_asked_a_third_time_and_none_is_refused_for_another_s_fault`
+- `test_eodflat_an_answer_that_refuses_or_is_malformed_is_never_asked_again` (401, 403, 404, 422, a redirect, no JSON, the wrong shape)
+- `test_eodflat_the_slowest_run_is_under_three_minutes`
+- `test_eodflat_no_second_try_begins_so_late_that_the_run_could_pass_three_minutes`
+- `test_eodflat_every_read_hanging_twice_is_told_in_time` (flat, an absent entry)
+- `test_eodflat_a_flat_night_whose_answers_are_slow_is_ok` (4.9, 6 and 9 s; each read, all of them)
+- `test_eodflat_every_read_that_times_out_twice_is_asked_twice_and_in_time`
+- `test_eodflat_what_the_second_try_shows_is_blocked_and_told_before_the_fills_are_asked`
+- `test_eodflat_open_orders_that_fail_twice_leave_a_refused_entry_open_before_the_fills`
+- `test_eodflat_every_read_of_the_run_has_the_usual_time_to_answer`
+- `test_eodflat_the_serving_gateway_s_reads_keep_their_back_off_and_their_limits`
+- `test_eodflat_the_not_flat_block_names_the_date_and_its_own_code_and_no_mismatch`
+- `test_eodflat_a_block_already_there_is_left_as_the_owner_will_find_it`
+- `test_eodflat_a_delivery_is_protected_and_closed_for_the_owner_while_the_block_stands`
+- `test_eodflat_the_rest_of_the_run_is_still_done` (held, active, unreadable)
+
 ## D032: the account is verified before any send (QD-DEC-0005, D-032; unit/test_d032_account_gate.py)
 
 - `test_b1_send_refused_until_verified`
@@ -1476,6 +1615,7 @@ in the `lease-db` CI job against Postgres 16 set up by quantdesk-infra's `compos
 - `test_fit_again_sends_success`
 - `test_overnight_hold_does_not_fail`
 - `test_after_the_close_armed_or_holding_needs_only_the_journal_lease_and_view`
+- `test_after_the_close_an_armed_gateway_needs_only_the_journal_lease_and_view`
 - `test_a_disarmed_holder_whose_calendar_is_lost_in_session_gets_the_full_rule`
 - `test_a_disarmed_holder_before_the_open_needs_the_journal_lease_and_view_only`
 - `test_a_position_inside_its_two_poll_latch_is_fit`
@@ -1496,6 +1636,41 @@ in the `lease-db` CI job against Postgres 16 set up by quantdesk-infra's `compos
 - `test_a_latch_exemption_holds_only_while_its_condition_does` (one case per exemption)
 - `test_a_stop_held_back_for_an_exit_is_exempt_only_until_its_time`
 
+## R1: a position finding is confirmed per symbol (unit/test_r1_confirm_by_symbol.py, unit/test_r1_short_by_symbol.py, unit/test_r1_shortfall_confirmed.py)
+
+The two-read rule of `Gateway._reconcile` confirms a position finding only when the previous view showed the same
+finding on the same symbol (`Report.position_findings`, reconcile/poll.py), as the rule for excess sells already
+does. One sighting still turns entries off at once.
+
+- `test_r1_an_unknown_position_on_one_symbol_then_on_another_is_not_confirmed`
+- `test_r1_a_shortfall_on_one_trade_then_on_another_is_not_confirmed`
+- `test_r1_the_same_finding_on_the_same_symbol_at_two_polls_in_a_row_is_confirmed`
+- `test_r1_a_symbol_seen_twice_is_confirmed_whatever_else_the_second_poll_finds`
+- `test_r1_a_finding_that_skips_a_poll_is_not_confirmed_by_its_return`
+- `test_r1_a_short_position_on_one_symbol_then_on_another_is_not_confirmed` (unit/test_r1_short_by_symbol.py)
+- `test_r1_a_short_position_on_the_same_symbol_at_two_polls_in_a_row_is_confirmed` (unit/test_r1_short_by_symbol.py)
+- `test_r1_a_shortfall_on_the_same_trade_at_two_polls_in_a_row_is_confirmed` (unit/test_r1_shortfall_confirmed.py)
+- `test_r1_a_shortfall_that_stays_on_one_trade_is_confirmed_while_another_trade_lags_once` (unit/test_r1_shortfall_confirmed.py)
+
+The bound on a finding that moves between symbols or comes and goes (unit/test_r1_views_in_a_row.py): the fifth
+reconciled view with a position finding confirms the findings of that view (`R1_VIEWS_IN_A_ROW`), so it is not left
+unconfirmed, with nobody paged, for a whole session. A clean view does not start the count again; five clean views
+in a row do (G-1).
+
+- `test_r1_the_bound_is_five_views`
+- `test_r1_a_finding_that_moves_between_symbols_is_confirmed_at_the_fifth_view_in_a_row` (A, B, A, B, A)
+- `test_r1_a_finding_that_comes_and_goes_is_confirmed_at_its_fifth_finding_view` (G-1: A B clean repeated; A B A B clean twenty times; A clean repeated)
+- `test_r1_four_finding_views_around_a_clean_one_are_not_confirmed_yet` (A, B, clean, A, B)
+- `test_r1_four_clean_views_in_a_row_do_not_start_the_count_again`
+- `test_r1_five_clean_views_in_a_row_start_the_count_again`
+- `test_r1_clean_views_count_towards_the_restart_only_in_a_row`
+- `test_r1_the_count_does_not_start_again_once_it_has_confirmed` (G-4)
+- `test_r1_the_fifth_view_confirms_its_own_findings_whatever_their_code`
+- `test_r1_the_same_symbol_under_another_code_is_a_first_sighting` (G-4)
+- `test_r1_a_poll_with_no_view_neither_counts_nor_starts_the_count_again`
+- `test_r1_the_same_symbol_at_two_views_is_still_confirmed_at_the_second`
+- `test_r1_the_same_symbol_twice_is_confirmed_before_the_bound_is_reached`
+
 ## CS: no arming on a calendar not fetched today (unit/test_calendar_stale.py)
 
 `CALENDAR_STALE` at arming and at 09:20 only; P-CAL 4 unchanged for an armed session (docs/kill-states.md).
@@ -1508,6 +1683,73 @@ in the `lease-db` CI job against Postgres 16 set up by quantdesk-infra's `compos
 - `test_calstale_the_0920_check_refuses_when_serve_holds_a_calendar_not_fetched_today`
 - `test_calstale_the_0920_check_refuses_when_serves_health_lacks_the_check`
 - `test_calstale_the_0920_check_refuses_when_its_own_calendar_read_fails`
+
+## B1R: a slow broker read does not stand in front of an engine's read (unit/test_b1_slow_broker_read.py, unit/test_b1_kept_state.py, unit/test_b1_owed_stop_wait.py)
+
+`GET /v1/state/{engine}` waits 1 s for the gateway lock (`STATE_LOCK_S`; a hold is logged as slow from 2 s). Past that
+it is answered from the kept state: the last answer built under the lock, at most 15 s old (`KEPT_MAX_AGE_S`), with
+`as_of` the time of the answer and `reconcile.as_of` the time of the view behind it. Older, or with none kept, the
+read waits for the lock; and none is kept once the arming ends or changes, a poll reads another kill state, or a
+poll raised (G-2, below). A poll that held the lock for more than 2 s logs
+`gateway_lock_held` with its slowest view read. Red/green item B1R. The tests of test_b1_kept_state.py shorten the
+wait through a seam in the test process (the module's value is set for the test); the shipped 1 s is waited for
+real by test_b1_slow_broker_read.py.
+
+- `test_b1_the_bounds_of_these_tests_are_the_codes_own`
+- `test_b1_an_engine_state_read_is_answered_while_a_poll_waits_on_a_slow_broker_read` (`account`, `open_orders`, `positions`)
+- `test_b1_with_a_position_open_the_answer_comes_in_time_and_shows_the_stop_kept`
+- `test_b1_slow_reads_with_a_position_open_sell_nothing_and_keep_the_stop` (guard: 6 s and the adapter's read limit)
+- `test_b1_a_missing_stop_goes_back_in_the_poll_whose_reads_used_up_the_lock_budget` (guard)
+- `test_b1_new_requirement_a_lock_hold_over_two_seconds_is_logged_with_the_read_that_caused_it` (`account`, `open_orders`, `positions`)
+- `test_b1_new_requirement_a_poll_whose_reads_are_quick_logs_no_lock_hold`
+- `test_b1_the_wait_for_the_lock_is_the_hold_that_is_logged_as_slow` (unit/test_b1_kept_state.py)
+- `test_b1_a_lock_let_go_within_the_wait_is_answered_fresh_not_from_the_kept_state` (unit/test_b1_kept_state.py)
+- `test_b1_the_kept_answer_is_the_last_one_built_under_the_lock_with_only_as_of_new` (unit/test_b1_kept_state.py)
+- `test_b1_the_kept_answer_after_a_poll_is_the_state_that_poll_ended_with` (unit/test_b1_kept_state.py)
+- `test_b1_the_engines_own_read_under_the_lock_is_kept_too` (unit/test_b1_kept_state.py)
+- `test_b1_a_kept_answer_is_given_while_it_is_at_most_fifteen_seconds_old_and_then_the_read_waits` (unit/test_b1_kept_state.py)
+- `test_b1_with_nothing_kept_the_read_waits_for_the_lock_and_no_answer_is_made_up` (unit/test_b1_kept_state.py)
+- `test_b1_a_caller_that_changes_its_answer_changes_no_later_one` (unit/test_b1_kept_state.py)
+- `test_b1_a_slow_read_that_fails_is_named_in_the_lock_hold_line` (unit/test_b1_kept_state.py; `account`, `open_orders`, `positions`)
+
+G-2, all in unit/test_b1_kept_state.py: the kept answers are dropped when the arming ends or changes and when a poll
+raised, an answer is not given past its arming's end, and the publish beat keeps none. The read then waits for the
+lock.
+
+- `test_b1_an_answer_kept_from_before_a_disarm_is_never_given_after_it`
+- `test_b1_no_answer_says_armed_after_a_latch_disarmed`
+- `test_b1_a_disarm_drops_the_kept_answers_before_it_takes_its_time`
+- `test_b1_a_read_overtaken_by_a_disarm_does_not_give_the_kept_answer_it_had_taken` (overtaken at its look at the `monotonic` clock, and at `now`)
+- `test_b1_no_answer_says_armed_after_a_poll_has_read_the_owners_withdrawal`
+- `test_b1_no_answer_from_before_an_arming_was_taken_is_given_after_it`
+- `test_b1_no_answer_from_before_an_arming_was_restored_is_given_after_it`
+- `test_b1_no_answer_from_before_a_kill_is_given_once_a_poll_has_read_it`
+- `test_b1_a_poll_that_reads_the_kill_it_knew_keeps_the_kept_answers` (no kill, and a kill in force)
+- `test_b1_a_kill_file_that_became_unreadable_at_the_same_state_drops_the_kept_answer`
+- `test_b1_a_kill_for_one_engine_drops_that_engines_kept_answer_only`
+- `test_b1_no_answer_says_armed_after_the_armings_time_is_over`
+- `test_b1_a_kept_answer_is_given_up_to_the_armings_end_and_not_at_it`
+- `test_b1_a_kept_answer_with_no_arming_has_no_end_and_is_given`
+- `test_b1_after_a_poll_that_raised_no_earlier_kept_answer_is_given`
+- `test_b1_a_stop_that_filled_in_a_poll_that_raised_is_not_shown_held_and_protected` (the poll raised in `account`, `contracts_ok`, `kill`)
+- `test_b1_the_publish_beat_keeps_no_answer`
+- `test_b1_the_snapshot_is_built_from_the_gateways_state_never_from_a_kept_answer`
+
+G-4, wrong changes a review found alive, each with its killing test (unit/test_b1_kept_state.py):
+
+- `test_b1_the_age_of_a_kept_answer_is_counted_on_the_monotonic_clock_not_the_wall_clock`
+- `test_b1_a_hold_of_exactly_two_seconds_is_not_logged_and_a_longer_one_is` (1.5 s, 2.0 s, just over 2.0 s)
+- `test_b1_an_answer_that_cannot_be_built_at_the_end_of_a_poll_does_not_leave_the_older_one`
+- `test_b1_the_reads_named_in_a_hold_line_are_those_of_its_own_poll`
+- `test_b1_a_poll_that_raised_still_logs_how_long_it_held_the_lock`
+
+B1b, not built: `test_b1_a_stop_the_gateway_owes_is_sent_while_a_broker_read_is_slow` is a strict expected failure.
+The stop it wants would be sized on the view of the poll before (`OMS._protect` takes the position and the other
+resting sells from the view it is handed), where a healthy poll sizes it on that poll's own fresh read and sends none
+when that read shows no position (`FLAT_READ_LAGGING`): a stop sized from an earlier view could be a sell for a
+position that is gone. The limit that leaves is measured instead:
+
+- `test_b1b_measured_an_owed_stop_rests_in_the_same_poll_after_three_reads_at_the_read_limit` (unit/test_b1_owed_stop_wait.py; 30 s on the gateway's clock, printed)
 
 ## LU: an unreadable latch is a fault, not a loss (unit/test_latch_unreadable.py)
 
@@ -1543,3 +1785,775 @@ the page, the close and the start), so DNE_SWEEP_FAILED always goes out before i
 
 - `test_expiry_sweep_budgets_against_the_timeout_jobs_yaml_gives_it`
 - `test_expiry_sweep_pages_before_its_timeout_however_many_contracts_expire` (12 and 60 contracts, the broker hung)
+
+## T3x: the engine state carries the broker's mark (unit/test_engine_state_carries_mark.py)
+
+Each position of `GET /v1/state/{engine}` carries `broker_mark` (the broker's own `current_price` for the position,
+as the latest good broker read gave it) and `broker_mark_at` (the time of that read, never of the answer). Both are
+null, and only together, when that read did not show the position or gave no usable price. The snapshot's
+`mark_price` stays the quote's.
+
+- `test_t3x_each_position_of_the_engine_state_carries_the_brokers_mark_and_the_time_of_its_read`
+- `test_t3x_after_a_read_that_failed_the_mark_is_still_the_last_read_one_with_that_reads_time`
+- `test_t3x_a_position_the_broker_gave_no_mark_for_carries_both_keys_as_null`
+- `test_t3x_a_position_the_latest_broker_read_did_not_show_carries_both_keys_as_null`
+- `test_t3x_a_mark_is_never_negative_and_its_time_is_null_only_with_a_null_price`
+- `test_t3x_everything_the_engine_state_carries_today_is_still_there_with_the_same_value` (guard: no key dropped or changed)
+- `test_t3x_the_published_snapshot_keeps_its_own_mark_the_quotes` (guard: the snapshot still passes its schema)
+- `test_t3x_an_engine_is_given_only_its_own_positions` (guard: `gap_hunter`, `options_clone`)
+
+Where the mark comes from (unit/test_engine_state_broker_mark_source.py): the broker's own price, exactly as its
+positions read gave it. Never the quote's middle (`Gateway._mark`), never a clamp, never a zero standing in for no
+price; a real zero is passed on.
+
+- `test_t3x_a_price_the_broker_did_not_give_is_null_with_a_null_time_never_a_stand_in` (absent, not a number, infinite, negative)
+- `test_t3x_a_real_price_is_given_as_the_broker_gave_it_with_the_time_of_that_read` (2.35, 0.01, 1234.5)
+- `test_t3x_a_price_too_large_for_a_number_of_the_answer_is_no_mark_never_infinity` (G-3: 1E+400, 9.9E+308, 1E+309)
+- `test_t3x_the_largest_price_a_number_can_carry_is_still_given`
+- `test_t3x_a_real_zero_from_the_broker_is_passed_on_as_zero`
+- `test_t3x_the_time_is_when_the_positions_read_came_back_not_the_end_of_a_view_with_a_slow_clock_read`
+- `test_t3x_the_quotes_mark_never_appears_in_the_engine_state_answer`
+- `test_t3x_the_brokers_mark_is_given_when_the_gateway_holds_no_quote_mark_at_all`
+- `test_t3x_a_positions_row_with_no_usable_current_price_is_read_as_no_price` (the adapter: no key, null, empty, not a price)
+- `test_t3x_a_current_price_that_is_not_a_number_is_read_as_no_price` (the adapter: NaN, Infinity, -Infinity)
+- `test_t3x_a_current_price_the_broker_gave_is_read_exactly` (the adapter: 2.35, 0, 0.00)
+
+## Automatic arming, the order service's side (unit/test_auto_arm_*.py)
+
+The chain is `quantdesk_execution.auto_arm`; each module has its own tests and each guard a red/green entry
+(`AUTOARM`).
+
+- `test_auto_arm_marker.py`: the suspended marker (unreadable is suspended; the first stop's code and the last stop's
+  time, never back; cleared only by a later standing yes, never when it has no readable time)
+- `test_auto_arm_stops.py`: every stop counts from its own time (a yes between two stops, a write that fails, a restart,
+  an api outage, a clock set back), and one stop that lasts is written once
+  Also: a night is never ended on the disk while a stop is owed; a latch names itself; a yes seen before a stop never
+  clears it
+- `test_auto_arm_order.py`: no api call in front of a poll's protective work, one a poll, the last thing in it
+- `test_auto_arm_send.py`: the take report on its thread (no poll or sell waits, one at a time, the back-off, late answers)
+- `test_disarm_report.py`: a disarm of the service's own is told until the api answers (the same bytes, the back-off, over
+  a restart, one call a poll and never beside a take report, not past its day, not over a later arming; every 60 s when
+  the api refuses the sender)
+- `test_auto_arm_edges.py`: single lines of the chain and of the requester, each with the one input that shows it
+- `test_auto_arm_figures.py`: the take against the standing yes itself (`granted`, `grant_figures`)
+- `test_auto_arm_confirm.py`: the dated confirmation (schema, date, before 09:59 New York, the figures hash)
+- `test_auto_arm_first_night.py`: the first-night state and the count of the day's entries from the trade files
+- `test_auto_arm_take.py`: the take (once a day, the one environment, no kill since the issue, final on any refusal,
+  never after a restart) and its report
+- `test_auto_arm_chain.py`: between the take and the close (confirm lock, the 09:59 drop, kill, latch and reconcile
+  block watches, the owed marker, one entry of one contract)
+- `test_auto_arm_clean.py`, `test_auto_arm_eod.py`: the end-of-day judgement, clause by clause, and the 16:45 job
+- `test_auto_arm_suspended.py`: the marker told to the api (first poll, every change, every 60 s, one send at a time on
+  a thread of its own; a failed one changes nothing)
+- `test_auto_arm_flat_view.py`: the flat view for the host's nightly decision (counts under the time of the broker read,
+  never fresher; a broker that cannot be read, a restart, an account not verified write nothing)
+- `test_auto_arm_requester.py`: the requester job (`request`, `state`)
+- `test_auto_arm_api.py`, `test_auto_arm_config.py`, `test_auto_arm_word.py`: the api calls, the decisions folder
+  setting, the word check's one allowed line
+- `test_auto_arm_told.py`: an arming refused or let go is told to the api until it answers, up to the close, over a
+  restart too
+- `test_auto_arm_wait.py`: a start, or an arming up to 5 s ahead, waits and uses no try; nothing else waits, no wait
+  ends in an arming a fresh judgement would refuse, and none is taken at 09:59
+- `test_auto_arm_gateway.py`, `test_auto_arm_holes.py`: the chain through the real gateway (every hook);
+  `test_auto_arm_wiring.py`: `build` gives the gateway its chain, `serve` judges its start only under the process
+  lock and writes the flat view after each poll
+
+## BVA: the age of the broker view (unit/test_engine_state_positions_read_at.py)
+
+`GET /v1/state/{engine}` carries `positions_read_at`, the time the broker's positions were last really read (the last
+good read), never the time of the answer; null when this process has had none. No other field changes, and the
+published snapshot does not carry it.
+
+- `test_bva_the_answer_carries_the_time_of_the_last_positions_read_not_its_own` (an engine holding a position, one holding none)
+- `test_bva_while_the_broker_cannot_be_read_the_time_stays_that_of_the_last_good_read` (the account, orders or positions read fails)
+- `test_bva_it_is_null_until_the_first_good_read`
+- `test_bva_after_a_restart_with_no_broker_the_position_is_listed_and_the_time_is_null`
+- `test_bva_a_slow_clock_read_does_not_make_the_positions_look_younger`
+- `test_bva_a_kept_answer_carries_the_time_of_the_read_it_was_built_on`
+- `test_bva_the_snapshot_does_not_carry_it_and_still_passes_its_schema` (guard)
+- `test_bva_it_is_the_only_key_added_to_the_answer` (guard: no key dropped)
+
+## CLOCK: one slow clock read never disarms (unit/test_clock_sample.py, unit/test_clock_sample_span.py)
+
+The poll compared the broker clock's stamp with this host's time taken after the answer arrived, so the time an
+answer took counted as skew and one answer over 2 s late disarmed. The stamp is now compared with the moment nearest
+to it between the host's time before the request and its time after the answer (`gateway._host_time_at`): a sample
+counts for the least difference it proves. The 2 s bound is core's and is not touched.
+
+- `test_a_clock_answer_seconds_late_with_no_true_skew_does_not_disarm_or_write_a_disarm_row` (armed or not; no
+  disarm, page, journal row or report)
+- `test_guard_a_late_clock_answer_that_does_not_disarm_today_does_not_disarm` (guard: the delay before the stamp)
+- `test_guard_a_true_skew_over_two_seconds_disarms_at_a_prompt_read` (guard)
+- `test_guard_a_true_skew_of_two_seconds_or_less_does_not_disarm` (guard)
+- `test_guard_a_late_answer_does_not_hide_a_true_skew_past_the_next_prompt_read` (guard)
+- `test_guard_the_skew_bound_is_two_seconds_and_cannot_be_set_wider` (guard)
+- `test_clock_sample_counts_for_the_least_difference_it_proves`
+- `test_clock_sample_with_no_span_is_judged_against_the_time_after_the_answer_as_before` (a wall clock set back
+  during the read; a stamp with no zone)
+- `test_clock_answer_that_is_late_hides_no_more_of_a_true_skew_than_the_time_it_took` (what the rule gives up, pinned)
+
+## F8: the loss limits are judged after a restart with a position open (unit/test_loss_latch_unarmed.py, unit/test_loss_latch_day_arming.py)
+
+`Gateway._latches` returned at once with no arming in memory, so a position open after a restart that did not get its
+arming back had no day, week or engine loss latch. With no arming held and a trade of ours held (FF-3), the latches are now
+judged with the limits of the arm record this gateway last accepted and journalled, if that was today in New York
+(`Gateway._day_arming`). Nothing else is ever read for a limit and none is made up; with no such record nothing is
+judged, as before.
+
+- `test_f8_a_day_loss_at_the_journalled_limit_latches_after_a_restart_that_lost_the_arming` (the source answers
+  without it, cannot be reached, or the restore is refused; at the limit and past it)
+- `test_guard_f8_a_day_loss_just_inside_the_limit_trips_nothing` (guard)
+- `test_guard_f8_with_no_position_open_a_loss_trips_nothing_once_the_arming_is_lost` (guard)
+- `test_guard_f8_with_no_arm_record_for_the_day_nothing_is_judged` (guard: a position held into the next day)
+- `test_guard_f8_armed_the_day_loss_latches_at_the_journalled_limit_and_not_a_cent_inside` (guard)
+- `test_f8_an_arming_the_owner_withdrew_with_a_position_open_leaves_its_day_limit_judged` (no restart)
+- `test_f8_an_arming_that_ran_out_with_a_position_open_leaves_its_day_limit_judged`
+- `test_f8_the_limit_judged_is_the_journalled_arming_s_not_a_wider_one_the_source_serves_now`
+- `test_f8_the_limit_judged_is_the_journalled_arming_s_not_a_tighter_one_the_source_serves_now`
+- `test_f8_a_journalled_arming_that_no_longer_reads_gives_no_limit_and_none_is_made_up`
+- `test_f8_a_position_that_is_no_trade_of_ours_is_not_judged_once_the_arming_is_lost`
+- `test_f8_a_latch_disarm_that_is_journalled_is_not_written_paged_or_reported_again_by_a_restart` (one event, one
+  page, one journal row, one report, however many restarts follow)
+- `test_f8_a_latch_disarm_made_with_no_arming_held_is_not_made_again_by_a_restart`
+- `test_f8_a_latch_fault_marked_before_a_restart_is_still_a_fault_after_it`
+
+## F4: a full disk never stops an exit (unit/test_exits_under_faults.py, unit/test_exit_saves_unwritten.py)
+
+A trade-file save that fails no longer raises into an exit, a flatten or a stop that goes back (`OMS.save`): the
+trade goes on from memory, the owner is paged `TRADE_FILE_UNWRITABLE`, and the file is written again by the next save
+and by every poll. docs/state-machine.md says what a restart loses meanwhile and why no second sell can follow.
+
+- `test_f4_one_failed_save_never_stops_the_exit_or_leaves_the_lots_bare` (twelve cases: each of eleven saves alone)
+- `test_f4_a_disk_full_for_the_whole_exit_never_stops_it_or_leaves_the_lots_bare` (nine scenarios, every save)
+- `test_guard_f4_on_a_healthy_disk_each_scenario_does_what_it_says_and_meets_the_oracle` (guard)
+- `test_guard_f4_the_fault_is_a_full_disk_s_error_out_of_the_real_save` (guard)
+- `test_f4_a_trade_file_that_cannot_be_written_is_paged_once_and_written_at_the_first_poll_with_room`
+- `test_f4_a_later_episode_is_paged_again`
+- `test_f4_an_error_that_is_not_the_disk_s_is_raised_as_before`
+- `test_f4_no_entry_is_sent_while_its_trade_file_cannot_be_written` (the save that still raises)
+- `test_f4_a_slippage_count_that_cannot_be_saved_is_still_a_latch_fault` (the other one)
+- `test_f4_a_trade_kept_only_in_memory_is_managed_from_memory_until_it_is_flat`
+- `test_f4_a_restart_after_a_sell_that_filled_unsaved_sends_no_second_sell`
+- `test_f4_a_restart_with_the_unsaved_sell_filled_meanwhile_sends_no_second_sell`
+- `test_f4_a_restart_with_the_unsaved_sell_still_working_keeps_it_the_trade_s_one_sell`
+- `test_f4_a_stop_that_went_back_unsaved_is_the_trade_s_one_stop_after_a_restart`
+- `test_f4_a_restart_after_a_disk_that_took_neither_the_file_nor_the_journal_sends_no_second_sell`
+
+## FF-1 and FF-6: an order neither the file nor the journal has is found at the broker (unit/test_orders_given_back.py)
+
+A sell or a stop goes out even when the whole disk is full. The next process reads the broker's own order list once,
+before any exit, flatten or stop, and gives back every order that carries an open trade's own client order id
+(`OMS.find_lost`, `outbox/adopt.py`). Until the list has been read those trades are held, and the owner is paged.
+Some run the real adapter over a mock transport.
+
+- `test_ff1_a_sell_the_disk_never_took_that_filled_is_not_sold_again_from_other_lots`
+- `test_ff1_an_exit_asked_before_the_first_poll_finds_the_sell_first`
+- `test_ff1_an_unfilled_sell_the_disk_never_took_is_followed_to_its_end_and_the_stop_rests_again`
+- `test_ff1_the_time_an_adopted_sell_has_worked_runs_from_when_the_broker_took_it`
+- `test_ff1_what_an_adopted_sell_filled_in_part_is_booked_and_only_the_rest_is_sold`
+- `test_ff1_after_a_partial_exit_the_disk_never_took_kill_3_sells_the_rest_and_no_more`
+- `test_ff1_a_process_that_died_with_only_the_rest_s_stop_out_keeps_that_stop_and_covers_every_lot`
+- `test_ff1_a_stop_that_went_back_while_the_disk_was_full_is_the_trade_s_one_stop`
+- `test_ff6_lots_whose_stop_went_back_while_the_disk_was_full_can_still_be_sold_once`
+- `test_ff1_a_stop_sent_on_an_earlier_day_is_found_too`
+- `test_ff1_the_next_sell_never_takes_an_id_the_broker_has`
+- `test_ff1_an_order_that_is_not_the_trade_s_own_by_id_contract_and_side_is_never_booked`
+- `test_ff1_while_the_list_cannot_be_read_nothing_is_sold_or_cancelled_and_it_is_asked_again`
+- `test_ff1_what_the_process_before_sent_while_it_still_held_the_lease_is_found_too`
+- `test_ff1_kill_3_set_while_the_lease_is_awaited_goes_on_as_in_any_restart`
+- `test_ff1_while_the_list_cannot_be_read_a_resting_stop_stays_as_it_is`
+- `test_ff1_while_the_list_cannot_be_read_a_known_sell_is_neither_cancelled_nor_doubled`
+- `test_ff1_a_trade_opened_by_this_process_is_not_held_for_the_list`
+- `test_ff1_a_healthy_restart_reads_the_list_once_and_sends_nothing`
+- `test_ff1_a_start_with_no_trade_open_reads_no_list`
+- `test_ff1_what_was_found_is_in_the_journal_for_the_process_after`
+- `test_ff1_an_order_found_while_the_journal_still_takes_nothing_is_the_trade_s_all_the_same`
+- `test_ff1_an_option_s_lost_sell_is_found_the_same_way`
+- `test_ff1_a_failed_read_that_pauses_the_order_list_holds_the_exits_until_the_list_answers`
+
+## FF-5: a restart never lowers a stop (unit/test_stop_level_after_restart.py)
+
+- `test_ff5_a_move_under_the_raised_stop_is_refused_after_a_restart_from_an_older_file`
+- `test_ff5_an_exit_that_does_not_fill_puts_the_stop_back_at_the_raised_level`
+- `test_ff5_a_raise_the_broker_refused_is_not_the_level`
+- `test_ff5_a_refused_raise_is_not_the_level_when_the_old_stop_could_not_go_back_either`
+- `test_ff5_the_newest_stop_says_the_level_and_not_the_highest_one`
+- `test_ff5_a_level_between_two_ticks_stays_as_it_was_asked`
+- `test_ff5_a_remembered_raise_that_was_made_is_not_still_waiting_after_the_restart`
+
+## FF-2 and FF-3: the day's flows after a restart, and whose lots are judged (unit/test_flows_after_restart.py)
+
+- `test_ff2_a_withdrawal_is_not_a_loss_after_a_restart`
+- `test_ff2_a_deposit_hides_no_loss_after_a_restart`
+- `test_ff2_while_the_flows_cannot_be_read_nothing_is_judged_the_state_says_so_and_they_are_asked_again`
+- `test_ff2_an_arming_waits_for_the_flows_and_is_then_restored`
+- `test_ff2_an_arming_restored_with_nothing_held_has_the_flows_too`
+- `test_ff2_a_restart_reads_the_flows_once`
+- `test_ff2_flows_read_on_one_day_are_not_the_next_day_s`
+- `test_ff3_lots_that_are_no_trade_of_ours_are_not_judged_by_an_arming_that_is_not_held`
+- `test_ff3_a_trade_of_ours_held_past_the_arming_s_end_is_judged_on`
+
+## FF-4: a late clock answer is no proof (unit/test_clock_round_trip.py)
+
+- `test_ff4_a_true_skew_behind_late_answers_takes_no_entry_once_the_last_proof_is_old`
+- `test_ff4_a_new_process_that_only_ever_had_late_answers_takes_no_entry_at_all`
+- `test_ff4_one_late_answer_between_agreeing_clocks_neither_disarms_nor_holds_an_entry`
+- `test_ff4_a_late_answer_does_not_count_a_failed_read_as_mended`
+- `test_ff4_a_prompt_answer_at_the_bound_is_a_fresh_reading`
+- `test_ff4_a_host_clock_stepped_during_a_read_is_not_taken_for_a_good_reading`
+- `test_ff4_a_late_answer_whose_time_a_clock_set_back_hides_is_not_a_good_reading`
+
+## FF-7 and FF-9: edits a review found unnoticed (unit/test_saves_and_arming_pins.py)
+
+- `test_ff7_both_files_are_written_again_by_one_poll_with_room`
+- `test_ff7_one_trade_saved_does_not_forget_the_other`
+- `test_ff9_two_trades_unsaved_in_one_episode_are_one_page_under_its_own_name`
+- `test_ff9_a_value_error_of_a_save_is_raised_and_not_taken_for_a_full_disk`
+- `test_ff9_a_latch_disarm_only_one_of_its_two_records_has_is_not_made_again_by_a_restart`
+- `test_ff9_the_time_of_a_latch_disarm_is_the_file_s_when_both_have_one_as_a_restore_reads_it`
+- `test_ff9_an_arming_stamped_in_another_zone_is_of_its_new_york_day`
+- `test_ff9_the_evening_is_still_the_arming_s_day_when_the_utc_day_is_over`
+- `test_ff9_an_arming_held_but_disarmed_is_still_the_one_judged`
+- `test_ff9_a_trade_of_ours_is_judged_when_the_view_does_not_show_its_lots`
+
+## F6: an engine silent with a trade held (standing latch `engine_silent`; unit/test_silent_engine.py)
+
+Ten minutes with no heartbeat from an engine that holds a trade, in session, timed on the heartbeats' own clock
+(never the wall clock): its trades are flattened, the latch trips, `LATCH_ENGINE_SILENT` pages once. `risk/standing.py`.
+
+- `test_f6_an_engine_silent_for_ten_minutes_with_its_trade_open_has_that_trade_flattened`
+- `test_f6_the_silent_close_is_one_collared_limit_sell_at_a_time_never_a_market_order`
+- `test_f6_a_silent_engine_with_a_trade_open_trips_the_standing_latch_and_is_disarmed_for_it`
+- `test_f6_a_silent_engine_with_a_trade_open_is_paged_once_at_the_priority_that_wakes`
+- `test_f6_after_a_restart_the_ten_minutes_run_from_the_gateways_own_start`
+- `test_f6_a_heartbeat_after_a_restart_is_what_the_ten_minutes_run_from`
+- `test_guard_f6_nine_minutes_of_silence_does_nothing_more_than_today`
+- `test_guard_f6_a_silent_engine_with_no_trade_open_is_not_flattened_or_disarmed`
+- `test_guard_f6_another_engines_trades_are_untouched`
+- `test_guard_f6_a_delivery_which_is_no_engines_trade_is_never_sold_for_silence`
+- `test_guard_f6_outside_the_session_nothing_is_sent`
+- `test_guard_f6_a_heartbeat_that_returns_before_ten_minutes_cancels_the_count`
+- `test_guard_f6_a_wall_clock_that_jumps_an_hour_is_not_an_hour_of_silence`
+- `test_guard_f6_a_wall_clock_jump_right_after_a_restart_is_not_silence_since_the_start`
+- `test_guard_f6_after_a_restart_nine_minutes_from_the_start_do_nothing`
+
+## ENF: an exit that has not made its trade flat (standing latch `exit_not_flat`; unit/test_exit_not_flat.py)
+
+Five minutes from the first ask of an engine's exit or flatten of a whole trade, in session, the trade still held:
+the latch trips, `LATCH_EXIT_NOT_FLAT` pages once, nothing is sent for it.
+
+- `test_an_exit_first_asked_five_minutes_ago_with_its_trade_not_flat_trips_the_standing_latch`
+- `test_an_exit_not_flat_after_five_minutes_is_paged_once_at_the_priority_that_wakes`
+- `test_the_five_minutes_run_from_the_first_ask_not_from_the_latest`
+- `test_a_flatten_first_asked_five_minutes_ago_with_its_trade_not_flat_trips_the_standing_latch_too`
+- `test_the_rule_sends_nothing_new_and_leaves_the_trade_under_its_stop`
+- `test_guard_a_trade_flat_at_four_minutes_fifty_nine_disarms_nothing`
+- `test_guard_a_trade_closed_by_its_stop_inside_five_minutes_disarms_nothing`
+- `test_guard_a_trade_with_no_exit_asked_is_never_disarmed_for_staying_open`
+- `test_guard_five_minutes_after_an_unfilled_exit_the_gateway_has_sent_nothing_and_the_stop_rests`
+
+## SRD: a trade whose sells the broker refuses (standing latch `sell_refused`; unit/test_sell_refusals_disarm.py)
+
+The broker's third refusal with no sell taken in between trips the latch; `LATCH_SELL_REFUSED` pages once an episode.
+The block after three refusals of any kind, the gateway's own call budget's too, is as before.
+
+- `test_three_broker_refusals_of_a_sell_trip_the_standing_latch_and_disarm`
+- `test_three_refusals_of_the_gateways_own_flatten_sells_trip_it_too`
+- `test_guard_the_third_refusal_blocks_the_trade_and_pages_once_at_the_priority_that_wakes`
+- `test_guard_after_every_refusal_the_stop_is_put_back`
+- `test_guard_a_blocked_trade_sends_no_ordinary_exit`
+- `test_guard_a_blocked_trades_flatten_tries_one_collared_limit_each_30_s_in_session_never_a_market_order`
+- `test_guard_a_blocked_trades_flatten_sends_nothing_after_the_close`
+
+## HPC: a position held past the close (standing latch `held_past_close`; unit/test_held_past_close.py)
+
+Tripped also with nothing armed, and for a trade of an earlier day found at a later start; `LATCH_HELD_PAST_CLOSE`
+pages once. See docs/kill-states.md, "Fit to manage positions".
+
+- `test_a_position_held_past_the_session_close_trips_the_standing_latch_and_disarms`
+- `test_a_position_held_past_the_close_trips_the_latch_also_when_nothing_was_armed`
+- `test_a_position_found_held_the_morning_after_a_close_nobody_watched_trips_the_latch_too`
+- `test_guard_flat_at_the_close_disarms_nothing`
+- `test_guard_a_trade_closed_in_the_last_seconds_before_the_close_disarms_nothing`
+- `test_guard_no_trade_at_the_close_disarms_nothing`
+
+## BLX: blind exits on two trades in one day (standing latch `blind_exits`; unit/test_blind_exits.py)
+
+Counted by trade (`EXIT_BLIND` and every `EXIT_BLIND_R<n>` of one trade are one), for each engine and New York day,
+from what is on disk; `LATCH_BLIND_EXITS` pages once.
+
+- `test_the_first_blind_exit_of_a_second_trade_that_day_trips_the_standing_latch_and_disarms`
+- `test_the_latch_is_paged_once_at_the_priority_that_wakes`
+- `test_a_restart_between_the_first_trades_blind_exit_and_the_seconds_does_not_lose_the_count`
+- `test_three_blind_attempts_on_one_trade_and_then_the_first_on_a_second_trade_trip_it`
+- `test_a_later_attempt_is_a_blind_exit_of_its_trade_like_the_first`
+- `test_guard_the_second_trades_blind_exit_itself_goes_out_as_any_other`
+- `test_guard_one_blind_exit_does_nothing_more_than_today`
+- `test_guard_three_blind_attempts_on_one_trade_do_nothing_more_than_one`
+- `test_guard_one_blind_exit_posted_twice_is_one_blind_exit`
+- `test_guard_a_blind_exit_the_gateway_cannot_tie_to_a_trade_does_not_count`
+- `test_guard_blind_exits_of_two_trades_on_different_days_do_not_add_up`
+- `test_guard_another_engines_blind_exit_does_not_count`
+- `test_guard_exits_whose_reason_is_not_blind_are_not_counted`
+
+## F7: the first-fill closers (unit/test_closers_proven.py)
+
+A trade closed because it could not be kept protected trips the existing `unprotected` latch; a fill with no stop
+the broker has shown within 60 s, on the broker's own times, is closed by the manager's closer
+(`protect/first_stop.py`, `risk/standing.py`).
+
+- `test_guard_f7_after_more_than_three_failed_tries_to_rest_the_stop_the_gateway_closes_the_trade_itself`
+- `test_f7_a_trade_closed_because_its_stop_could_not_be_kept_resting_disarms`
+- `test_guard_f7_a_stop_the_broker_refuses_again_and_again_is_closed_and_disarmed`
+- `test_guard_f7_the_unprotected_latch_trips_at_the_second_fresh_poll_and_disarms`
+- `test_guard_f7_a_poll_whose_view_of_the_broker_is_not_fresh_does_not_count_toward_the_latch`
+- `test_f7_a_trade_given_up_at_a_poll_whose_view_is_not_fresh_latches_and_no_engine_gets_an_entry_before_the_disarm`
+- `test_guard_f7_a_stop_put_back_at_the_next_poll_never_trips_the_latch`
+- `test_guard_f7_today_a_stop_sent_and_never_acknowledged_counts_as_working_inside_sixty_seconds`
+- `test_f7_a_stop_never_acknowledged_within_sixty_seconds_of_the_fill_is_closed_and_disarmed`
+- `test_f7_a_stop_whose_outcome_stays_unknown_for_sixty_seconds_after_the_fill_is_closed_and_disarmed`
+- `test_f7_the_sixty_seconds_run_from_the_brokers_fill_time_not_from_the_poll_that_saw_the_fill`
+- `test_guard_f7_a_stop_the_broker_took_inside_sixty_seconds_is_in_time_however_late_a_poll_sees_it_resting`
+- `test_guard_f7_a_stock_whose_stop_leg_went_live_with_the_fill_is_in_time_however_late_the_first_poll`
+
+## STK: what the standing stops keep (unit/test_standing_stops_kept.py)
+
+What a stop keeps is on disk and survives a restart, a latch that cannot be written is a fault told as one, nothing
+in a stop's own hook keeps an engine's exit from running, and a trade given up trips `unprotected` once.
+
+- `test_the_five_minutes_of_an_exit_not_flat_run_on_across_a_restart`
+- `test_an_exit_meant_to_leave_lots_starts_no_five_minutes_and_the_first_exit_of_the_whole_trade_does`
+- `test_a_standing_stop_whose_latch_file_cannot_be_written_pages_and_disarms_as_an_unreadable_latch`
+- `test_a_fault_in_the_stops_own_hook_never_keeps_an_engines_exit_from_running`
+- `test_a_trade_given_up_trips_the_unprotected_latch_once_not_again_after_the_owner_removed_it`
+- `test_a_trade_given_up_and_closed_before_a_restart_does_not_trip_the_unprotected_latch_again`
+
+## S-1: a fault inside the standing stops (unit/test_standing_stops_faults.py)
+
+A check that raises stops neither the poll's own rules, which run first, nor the other checks. Paged and logged once
+while it lasts. Each parametrized test runs for every check and for the session's end and the expiry day.
+
+- `test_s1_a_fault_in_one_check_never_keeps_the_days_flatten_from_going_out`
+- `test_guard_s1_a_fault_in_the_closer_never_keeps_the_days_flatten_from_going_out`
+- `test_s1_after_a_restart_a_refused_read_of_the_entry_order_never_keeps_the_flatten_from_going_out`
+- `test_s1_a_fault_in_a_check_never_keeps_the_do_not_exercise_sweep_from_going_out`
+- `test_s1_the_standing_stops_are_checked_after_the_polls_own_rules_and_before_its_disarm`
+- `test_s1_the_other_checks_run_at_the_poll_one_of_them_fails_at`
+- `test_s1_one_trades_refused_read_never_keeps_another_late_trade_from_its_closer`
+- `test_s1_a_check_that_keeps_failing_is_paged_and_logged_once_and_resolved_when_it_ends`
+- `test_s1_a_closer_that_keeps_failing_is_paged_and_logged_once_and_resolved_when_it_ends`
+- `test_s1_a_refused_read_is_told_and_leaves_the_gateway_armed_and_a_fault_of_the_checks_own_disarms`
+
+## S-2: a latch file removed while its condition holds (unit/test_standing_stops_removed.py)
+
+In force again at the next poll, and an arming waiting for that poll is refused `LATCHED`, never taken first.
+
+- `test_s2_a_file_removed_while_its_condition_holds_is_back_at_the_next_poll_and_no_arming_is_taken_first` (the four conditions, and `unprotected` for a late, a given-up and a bare trade)
+- `test_s2_after_a_removal_the_next_blind_exit_of_the_day_trips_the_latch_at_once`
+- `test_s2_a_check_that_could_not_judge_does_not_say_the_condition_is_over`
+- `test_guard_s2_after_a_removal_the_old_blind_exits_alone_do_not_trip_the_latch_again`
+- `test_guard_s2_once_the_condition_is_over_and_the_file_removed_the_next_arming_is_taken`
+- `test_guard_s2_a_file_removed_while_the_service_is_down_is_back_at_the_first_poll_and_no_arming_is_taken_first`
+
+## S-3, S-4: what the standing stops judge (unit/test_standing_stops_judged.py)
+
+- `test_s3_the_closer_goes_on_with_a_late_trade_left_exiting`
+- `test_guard_s3_while_a_late_trades_sell_works_the_closer_sends_no_other`
+- `test_s4_a_trade_the_poll_itself_closes_at_an_early_close_is_not_held_past_it`
+- `test_guard_s4_a_trade_the_poll_could_not_close_at_an_early_close_is_held_past_it`
+- `test_s4_sells_the_gateways_own_budget_turned_away_do_not_trip_sell_refused`
+- `test_s4_a_sell_the_budget_turned_away_between_the_brokers_refusals_neither_counts_nor_ends_the_count`
+- `test_guard_s4_a_sell_the_broker_takes_ends_the_count`
+
+## ST-1: the closers' time (unit/test_standing_stops_closer_time.py)
+
+A closer never takes a stop away that it cannot follow with a sell. One, two and four contracts, a broker that takes
+0.1 or 1.8 s a read and lands a cancel after 0.3 or 2.5 s, and no buyer.
+
+- `test_st1_every_trade_gets_its_sell_and_no_lot_is_left_bare`
+- `test_st1_a_stop_is_not_cancelled_with_too_little_of_the_poll_left_and_goes_first_at_the_next`
+- `test_st1_once_its_cancel_is_out_a_trade_is_closed_on_at_every_poll`
+- `test_st1_the_minute_between_two_finished_tries_of_a_late_trade_stands`
+
+## ST-2 to ST-8: the latch first, and what a restart remembers (unit/test_standing_stops_latch_first.py)
+
+- `test_st2_wherever_the_process_dies_no_trade_is_closed_for_a_fault_with_the_gateway_armed`
+- `test_st2_the_latch_stands_before_the_sell_goes_out`
+- `test_st2_a_latch_that_cannot_be_written_never_holds_the_sell_back_and_is_owed_over_a_restart`
+- `test_st2_a_latch_the_owner_cleared_is_not_counted_again_for_a_trade_closed_before_the_restart`
+- `test_st3_while_an_engine_that_holds_a_trade_is_not_heard_since_the_start_nothing_is_armed`
+- `test_st3_a_cleared_latch_and_a_restart_arm_nothing_while_the_engine_is_still_silent`
+- `test_guard_st3_meanwhile_exits_stops_and_closers_run`
+- `test_guard_st3_an_engine_that_holds_nothing_need_not_be_heard`
+- `test_st4_no_entry_is_accepted_between_the_third_refusal_and_the_poll`
+- `test_st4_three_refusals_latch_although_the_stop_fills_before_the_poll`
+- `test_st6_a_latch_that_could_not_be_written_is_owed_and_nothing_is_armed_or_entered_until_it_stands`
+- `test_st6_the_count_of_polls_with_no_stop_is_owed_too`
+- `test_st8_a_sell_the_broker_takes_and_then_rejects_counts_for_the_latch_and_not_for_the_block`
+- `test_guard_st8_a_sell_that_worked_and_ended_unfilled_ends_the_count`
+- `test_st7_a_404_on_a_replaced_first_stop_after_a_restart_never_sells_a_trade_whose_own_stop_rests`
+- `test_guard_st7_a_first_stop_the_broker_shows_as_late_is_still_closed_for`
+
+## GS-1 to GS-6: the general review, and the thresholds (unit/test_standing_stops_edges.py)
+
+- `test_gs1_every_trade_of_every_silent_engine_is_closed_on_though_no_buyer_takes_the_first`
+- `test_gs4_a_latch_not_written_is_owed_though_its_condition_is_over`
+- `test_gs6_a_second_episode_of_the_day_is_paged_again`
+- `test_guard_gs6_a_file_removed_while_its_condition_holds_is_back_and_not_paged_again`
+- `test_gs6_an_unexpected_error_in_the_exit_hook_is_logged_with_its_class_and_the_exit_goes_out`
+- `test_gs6_a_check_that_still_fails_is_not_paged_as_over_while_the_view_is_gone`
+- `test_a_latch_the_hook_cannot_write_disarms_at_once_as_an_unreadable_latch`
+- `test_a_stop_move_starts_no_five_minutes_and_is_no_blind_exit`
+- `test_a_blind_exit_posted_again_after_the_owner_cleared_the_latch_trips_nothing`
+- `test_a_first_stop_is_late_at_sixty_seconds_and_not_at_fifty_nine`
+- `test_a_first_stop_is_not_judged_on_a_view_that_was_not_read`
+- `test_a_trade_the_manager_gave_up_is_not_judged_late_too`
+- `test_a_stop_the_broker_took_sixty_seconds_after_the_fill_is_in_time`
+- `test_a_late_trades_next_try_is_due_a_minute_after_the_last`
+- `test_an_engine_is_silent_at_six_hundred_seconds_and_not_at_five_ninety_nine`
+- `test_an_exit_is_not_flat_at_three_hundred_seconds_and_not_at_two_ninety_nine`
+- `test_a_position_is_held_past_the_close_from_the_very_second_of_the_close`
+- `test_the_wait_for_a_first_heartbeat_is_paged_at_a_hundred_and_twenty_seconds_and_not_before`
+- `test_gs4_a_blind_exits_latch_the_hook_could_not_write_refuses_every_arming_until_it_stands`
+
+In unit/test_standing_stops_removed.py:
+
+- `test_gs6_a_file_removed_while_its_condition_holds_is_not_paged_as_over_at_polls_that_cannot_judge_it`
+- `test_gs6_a_bare_trade_is_not_taken_as_over_at_a_poll_that_was_not_read`
+
+## SX-1 to SX-4, SZ-1: what a restart, a flatten and an unread view must not lose (unit/test_standing_stops_restart.py)
+
+- `test_sx1_a_latch_that_could_not_be_written_is_written_by_a_later_start_and_no_arming_is_taken`
+- `test_guard_sx1_a_latch_that_stood_and_that_the_owner_cleared_does_not_come_back_at_a_start`
+- `test_sx1_every_trade_that_meets_the_condition_is_marked`
+- `test_sx1_a_latch_cleared_while_its_condition_held_and_not_written_again_is_remembered_too`
+- `test_sx1_the_count_of_polls_with_no_stop_is_remembered_too`
+- `test_sz1_a_mark_whose_one_save_failed_is_saved_later_and_the_latch_is_not_forgotten`
+- `test_sz1_it_is_tried_at_every_poll_until_it_is_written_and_not_after`
+- `test_sz1_that_a_latch_stood_is_saved_later_too`
+- `test_sz1_a_third_refusal_whose_save_failed_is_saved_later_too`
+- `test_sz1_a_mark_that_cannot_be_saved_holds_back_neither_a_sell_nor_a_close`
+- `test_sx2_a_give_up_inside_an_engines_flatten_latches_at_once_and_no_entry_goes_between`
+- `test_sx3_an_exit_not_flat_in_time_refuses_entries_though_no_poll_reads_the_account`
+- `test_sx3_a_trade_held_past_its_close_refuses_entries_though_no_poll_reads_the_account`
+- `test_sx3_a_time_that_cannot_be_read_refuses_entries_and_raises_nothing`
+- `test_sx4_an_exit_before_the_fill_is_booked_is_measured_against_what_the_entry_was_sent_for`
+
+### DB-0, DB-1 (a lease store that does not answer never holds a poll; our own old session is not another writer)
+
+unit/test_db_lease_limit.py. No test there can hang: what may block runs in a helper thread with a time limit.
+
+- `test_db0_a_call_on_an_open_connection_to_a_frozen_server_comes_back_inside_the_limit`
+- `test_db0_the_limit_covers_a_connect_that_hangs_too`
+- `test_db0_a_call_given_up_closes_its_connection_and_the_next_one_makes_a_new_one`
+- `test_db0_an_answer_that_comes_after_the_call_was_given_up_is_not_used_and_its_connection_is_closed`
+- `test_db0_a_call_right_after_one_given_up_is_made_not_refused`
+- `test_db0_the_store_s_own_error_reaches_the_caller_as_it_is`
+- `test_db0_the_shipped_limit_is_two_seconds`
+- `test_db0_after_one_failure_in_a_turn_the_store_is_not_asked_again_until_the_next_turn`
+- `test_db0_the_limit_is_for_the_whole_turn_not_for_each_call`
+- `test_db0_a_turn_inside_a_turn_does_not_start_the_limit_again`
+- `test_db0_an_hour_of_polls_against_a_frozen_server_leaves_one_thread_and_no_connection` (1800 polls; an open connection, and a connect that hangs)
+- `test_db0_a_connect_that_timed_out_leaves_no_socket_for_the_garbage_collector`
+- `test_db0_every_poll_of_a_frozen_store_ends_inside_the_limit_and_asks_the_store_once`
+- `test_db0_with_the_store_frozen_a_missing_stop_is_put_back`
+- `test_db0_with_the_store_frozen_kill_3_sells`
+- `test_db0_with_the_store_frozen_the_day_s_own_ends_still_sell` (session end, expiry)
+- `test_db0_with_the_store_frozen_an_intent_is_answered_and_an_entry_is_refused`
+- `test_db0_the_gateway_is_built_on_a_store_with_the_limit`
+- `test_db1_a_lock_our_own_old_session_still_holds_is_a_store_that_cannot_be_reached_not_a_refusal`
+- `test_db1_it_adds_nothing_to_the_local_window`
+- `test_db1_any_other_row_is_a_refusal_at_once`
+- `test_db1_a_row_that_cannot_be_read_is_a_store_that_failed_and_adds_nothing_to_the_local_window`
+- `test_db1_a_process_that_never_held_the_lease_is_refused_by_a_row_in_its_own_name`
+- `test_db1_the_store_itself_still_answers_none_for_another_holder`
+- `test_db1_every_connection_asks_the_server_to_end_it_soon_after_its_link_dies`
+- `test_db0_a_lock_held_by_an_old_session_is_an_answer_and_the_row_is_still_read_in_that_turn`
+- `test_db0_an_error_of_any_kind_ends_the_asking_for_that_turn`
+- `test_db0_a_call_waits_only_for_what_the_turn_has_left`
+- `test_db0_a_connect_that_ends_after_it_was_given_up_is_closed_and_asked_nothing`
+- `test_db0_a_connect_and_its_setup_that_take_longer_than_the_limit_still_end_in_a_renewal`
+- `test_db0_a_name_lookup_longer_than_the_limit_still_ends_in_a_renewal`
+- `test_db0_a_renewal_on_a_good_connection_is_one_statement`
+- `test_db0_the_window_of_a_renewal_picked_up_later_runs_from_the_start_of_its_call`
+- `test_db2_a_row_that_cannot_be_read_between_two_renewals_begins_the_outage_and_another_writer_ends_it`
+- `test_db0_a_renewal_picked_up_after_its_own_window_grants_nothing`
+- `test_db0_a_renewal_that_began_before_another_writer_was_seen_is_not_used`
+- `test_db0_a_row_read_that_comes_late_is_never_the_answer_to_a_later_check`
+- `test_db0_a_refusal_that_comes_late_is_a_refusal_and_not_an_outage`
+- `test_db0_a_late_error_is_not_the_answer_of_the_next_call`
+- `test_db0_the_shipped_limit_of_a_call_is_ten_seconds`
+- `test_db0_with_a_slow_healthy_store_the_lease_is_held_nothing_latches_and_nothing_is_sent`
+- `test_db0_a_thread_that_could_not_be_started_is_a_failed_call_and_is_tried_again`
+- `test_db0_a_poll_asks_a_store_that_fails_at_once_only_once`
+- `test_db1_a_gateway_that_got_the_lock_and_not_the_row_lets_the_lock_go_at_once`
+
+outage/test_lease_outage.py, against a real Postgres that the tests pause, stop and start again (needs Docker;
+`QD_TEST_POSTGRES=1 pytest -m postgres`; skipped otherwise, in CI too):
+
+- `test_db0_a_paused_server_holds_a_renewal_no_longer_than_the_limit_and_the_lease_goes_on_after`
+- `test_db0_a_stopped_server_fails_at_once_and_a_started_one_renews`
+- `test_db0_half_a_minute_of_polls_against_a_paused_server_piles_nothing_up` (threads and open files here, sessions there)
+- `test_db0_with_a_real_server_gone_a_poll_ends_and_kill_3_sells` (paused, stopped)
+- `test_db1_a_lock_held_by_our_own_old_session_does_not_end_the_lease`
+- `test_db1_another_gateway_is_still_refused_at_once`
+- `test_db1_the_server_was_asked_to_end_a_session_whose_link_dies`
+- `test_db1_a_new_gateway_that_asks_first_after_the_old_ones_session_dropped_does_not_keep_the_lock`
+
+outage/test_slow_store_outage.py, against a real Postgres made slow in this process (as above):
+
+- `test_db0_a_far_server_that_drops_the_session_once_is_renewed_again`
+- `test_db0_a_name_lookup_of_more_than_the_limit_is_renewed`
+- `test_db0_a_server_that_takes_most_of_the_limit_for_a_statement_keeps_the_lease_and_nothing_is_sent`
+
+### DB-2 to DB-6 (a lease store lost for 45 s: the trades are closed in time to undo it, and the gateway stays off)
+
+unit/test_database_lost.py, on a clock of its own, with production's waits and a broker whose every call takes time.
+
+- `test_db2_a_trade_is_closed_from_45_s_after_the_last_good_renewal_began`
+- `test_db2_a_good_renewal_before_the_stops_cancel_closes_nothing`
+- `test_db2_a_good_renewal_after_the_start_with_the_stop_not_touched_yet_closes_nothing`
+- `test_db2_two_failed_renewals_are_not_enough_however_long_ago_the_last_good_one`
+- `test_db2_a_renewal_that_another_holder_took_starts_no_close`
+- `test_db2_the_database_back_a_second_either_side_of_the_start` (44 and 46 s)
+- `test_db2_a_database_up_and_down_every_few_seconds_closes_nothing_and_latches_nothing`
+- `test_db3_an_unsold_trade_is_back_under_its_stop_with_20_s_to_spare` (broker calls of 0.2, 2, 5 and 10 s; one and two lots)
+- `test_db3_a_broker_that_turns_slow_during_the_close_ends_with_the_stop_or_with_a_page` (2, 5 and 10 s a call, from 46 to 70 s)
+- `test_db3_a_sell_that_fills_while_it_is_taken_back_closes_the_trade_and_no_stop_is_sent`
+- `test_db3_a_part_fill_leaves_the_rest_under_a_stop_of_its_size`
+- `test_db3_a_sell_whose_cancel_is_never_confirmed_has_no_stop_beside_it_and_is_paged`
+- `test_db3_a_stop_whose_cancel_lands_late_is_put_back_and_nothing_is_sold`
+- `test_db3_kill_3_and_the_engines_exit_in_the_same_seconds_obey_the_cut_off` (asked from 44 to 115 s)
+- `test_db3_kill_3_sells_during_the_outage_before_the_cut_off`
+- `test_db3_the_database_back_a_second_either_side_of_the_cut_off` (69 and 71 s)
+- `test_db3_after_the_database_is_back_kill_3_sells_again`
+- `test_db3_an_exit_held_by_the_cut_off_is_carried_out_once_when_the_database_is_back`
+- `test_db3_an_exit_held_by_the_cut_off_outlives_the_lease_s_window_and_is_carried_out_once`
+- `test_db3_an_engine_that_raises_its_stop_too_late_to_undo_it_leaves_the_old_one_resting`
+- `test_db3_the_last_guard_no_sell_is_sent_past_the_cut_off_by_any_path`
+- `test_db3_an_exit_held_by_the_cut_off_waits_for_a_price_and_ends_with_its_trade`
+- `test_db3_kill_3_set_between_the_cut_off_and_the_windows_end_sells_once_the_database_is_back`
+- `test_db3_two_trades_leave_room_to_put_back_both`
+- `test_db3_a_second_gateway_gets_the_lease_only_after_our_last_send_and_we_send_nothing_after`
+- `test_db3_a_partial_exit_is_not_started_once_the_whole_trade_is_being_closed`
+- `test_db3_a_partial_exit_is_held_from_the_moment_the_whole_trade_is_being_closed` (44 and 46 s, two and three misses)
+- `test_db4_without_a_fresh_quote_the_stop_is_left_alone`
+- `test_db4_a_quote_that_comes_back_before_the_cut_off_is_used`
+- `test_db4_an_old_unknown_halt_never_sells_on_the_brokers_mark_without_a_quote`
+- `test_db5_an_outage_of_45_s_latches_until_the_owner_clears_it_and_no_entry_is_taken`
+- `test_db5_with_no_trade_open_an_armed_gateway_latches_too_and_a_shorter_outage_does_not`
+- `test_db5_neither_armed_nor_holding_nothing_is_latched`
+- `test_db5_a_trade_open_with_nothing_armed_is_closed_and_latched`
+- `test_db5_a_latch_removed_during_the_outage_is_back_at_the_next_poll`
+- `test_db5_a_restart_in_the_middle_keeps_the_latch_and_sends_nothing`
+- `test_db5_a_full_disk_at_the_same_time_leaves_a_stop_and_no_arming`
+- `test_db5_a_disk_that_fills_during_the_close_never_leaves_the_trade_without_its_stop`
+- `test_db6_the_close_carries_its_own_reason_and_no_other_page_speaks_for_it`
+- `test_db6_an_unsold_trade_is_paged_once_and_never_as_a_failed_flatten`
+- `test_db3_a_rate_limited_broker_in_the_same_minute_never_leaves_the_trade_bare_in_silence`
+- `test_db3_a_broker_that_cannot_be_reached_after_the_sell_went_out_is_paged`
+- `test_db3_a_healthy_database_changes_nothing_for_a_slow_broker`
+- `test_db5_a_process_started_in_the_outage_counts_it_from_its_own_start`
+- `test_db5_a_process_started_in_a_short_outage_or_with_nothing_to_arm_latches_nothing`
+- `test_db5_a_process_refused_by_another_holder_counts_from_its_last_answer`
+- `test_db3_a_stop_the_broker_refuses_after_the_cut_off_is_tried_every_poll_and_never_given_up`
+- `test_db3_a_stop_given_up_during_the_outage_is_tried_again_from_the_cut_off_on`
+- `test_db3_a_partial_exit_goes_only_with_time_for_the_whole_stop_to_come_back`
+- `test_db3_a_partial_exit_with_no_time_for_its_resize_leaves_the_full_stop_untouched`
+- `test_db3_an_entry_that_still_works_is_cancelled_before_the_window_ends_however_slow_the_broker`
+- `test_db3_an_entry_that_fills_while_it_is_cancelled_past_the_cut_off_gets_its_stop_at_once`
+- `test_db3_a_fault_while_an_entry_is_ended_never_stops_the_poll`
+- `test_db3_an_entrys_cancel_that_was_not_taken_is_asked_again_at_every_poll_of_the_window`
+- `test_db3_one_missed_renewal_beside_one_slow_broker_call_holds_no_exit`
+- `test_db3_one_missed_renewal_beside_one_slow_broker_call_takes_no_sell_back`
+- `test_db3_polls_that_a_slow_broker_makes_long_do_not_put_the_cut_off_off`
+- `test_db3_an_exit_that_joined_the_rules_sell_and_was_taken_back_with_it_is_held_like_any_other`
+- `test_db3_an_exit_whose_run_ends_with_the_rules_sell_taken_back_says_so`
+- `test_db5_a_trade_the_rule_sold_is_paged_as_sold_and_only_that_one`
+- `test_db5_a_sale_read_only_after_the_database_is_back_is_paged_as_sold`
+- `test_db5_a_trade_put_back_and_sold_by_another_later_is_not_paged_as_sold_by_the_rule`
+- `test_db5_with_no_trade_open_the_page_says_so`
+- `test_db5_a_latch_that_could_not_be_written_is_paged_as_such`
+- `test_db5_a_second_outage_on_the_same_day_is_paged_again`
+- `test_db2_the_shipped_start_is_45_s_and_three_missed_renewals`
+- `test_db3_the_slowest_call_counts_for_two_minutes_and_with_none_the_longest_one_can_take`
+- `test_db3_the_time_a_broker_takes_for_an_order_is_measured_too`
+- `test_db3_an_exit_starts_only_with_time_for_the_five_calls_up_to_its_sell`
+- `test_db2_missed_renewals_before_a_good_one_are_not_counted_after_it`
+- `test_db3_a_stop_for_fewer_lots_than_held_is_not_told_as_kept`
+- `test_db3_a_stop_that_cannot_be_read_until_the_window_ends_is_paged`
+- `test_db3_a_page_goes_out_without_its_trades_number_when_that_cannot_be_saved`
+- `test_db5_a_fault_in_the_rule_itself_is_paged_and_the_poll_goes_on`
+
+outage/test_database_lost_outage.py, in real time against a real Postgres, about two minutes each (as above):
+
+- `test_db3_a_real_outage_ends_with_the_stop_back_in_time_and_the_next_gateway_alone`
+- `test_db2_a_real_outage_closes_the_trade_when_the_sell_fills_and_the_lease_is_renewed_after`
+
+## QP: the owner's quiet hours (unit/test_quiet_pages.py, unit/test_quiet_pages_core.py, unit/test_quiet_pages_codes.py, unit/test_quiet_pages_flatten.py)
+
+In the quiet hours a page makes a sound only when a trade may be open and the system cannot protect or close it;
+every other page is sent without sound (docs/quiet-hours.md). The first file is the rule, the second the two channels
+on core's real `Alerts` and `Pager`, down to the request on the wire, the third the list of every page code in `src`,
+the fourth `FLATTEN_NOT_FLAT` (a close of the gateway's own that has not worked after five minutes).
+
+- `test_qp_a_setting_that_is_missing_malformed_or_names_no_time_zone_gives_no_quiet_hours`
+- `test_qp_up_to_twelve_hours_in_an_area_and_city_are_quiet_hours`
+- `test_qp_quiet_now_says_whether_pages_go_without_sound_now_and_never_raises`
+- `test_qp_the_setting_is_read_from_its_variable_and_has_no_default`
+- `test_qp_the_hours_begin_at_their_start_and_are_over_at_their_end_across_midnight`
+- `test_qp_hours_inside_one_day_have_the_same_edges`
+- `test_qp_the_hours_follow_the_wall_clock_through_both_daylight_saving_changes`
+- `test_qp_a_time_with_no_zone_is_never_taken_for_a_quiet_one`
+- `test_qp_the_ringing_codes_are_the_owner_s_list_and_the_two_of_a_job_that_cannot_tell`
+- `test_qp_a_listed_code_is_marked_silent_only_when_nothing_is_held`
+- `test_qp_a_trade_state_that_cannot_be_read_rings`
+- `test_qp_a_code_off_the_list_keeps_its_key_and_the_trades_are_not_even_asked`
+- `test_qp_with_no_usable_setting_no_key_is_marked`
+- `test_qp_until_the_channels_carry_the_rule_no_key_is_marked`
+- `test_qp_the_priority_and_the_ledger_line_of_a_silent_page_are_what_they_were`
+- `test_qp_a_gateway_that_has_not_read_the_broker_yet_may_hold`
+- `test_qp_a_trade_that_holds_and_an_entry_that_may_have_filled_both_count`
+- `test_qp_a_position_of_nobody_s_counts`
+- `test_qp_an_old_view_of_the_broker_says_nothing_about_now`
+- `test_qp_the_question_waits_for_no_lock_and_asks_no_broker`
+- `test_qp_a_page_sent_silently_that_becomes_danger_the_same_night_is_sent_again_to_ring_once`
+- `test_qp_a_page_that_rang_by_day_is_not_repeated_by_day_and_rings_at_night`
+- `test_qp_a_page_sent_silently_at_night_that_becomes_danger_in_the_morning_rings`
+- `test_qp_a_code_off_the_list_is_still_paged_once_a_day_whatever_is_held`
+- `test_qp_a_question_that_cannot_be_answered_never_breaks_the_page_path`
+- `test_qp_a_poll_that_finds_a_position_the_system_will_not_manage_rings`
+- `test_qp_a_poll_that_finds_a_trade_with_no_stop_rings`
+- `test_qp_a_do_not_exercise_sweep_that_never_read_the_positions_rings`
+- `test_qp_the_expiry_job_that_cannot_read_the_positions_rings`
+- `test_qp_a_close_that_is_put_off_makes_no_sound`
+- `test_qp_joined_an_option_an_engine_cannot_flatten_rings_five_minutes_on_though_its_price_steps_ran_out`
+- `test_qp_a_listed_page_rings_whatever_numbers_follow_its_code`
+- `test_qp_core_a_listed_page_rings_on_both_channels_with_a_trade_held`
+- `test_qp_core_a_listed_page_makes_no_sound_on_either_channel_with_nothing_held`
+- `test_qp_core_any_other_page_makes_no_sound_whatever_is_held`
+- `test_qp_core_a_trade_state_that_cannot_be_read_rings`
+- `test_qp_core_the_words_of_a_silent_page_still_say_urgent_on_both`
+- `test_qp_core_the_lower_priorities_make_no_sound_either_and_keep_their_word`
+- `test_qp_core_a_stop_for_too_few_lots_makes_a_sound_on_the_one_channel_a_warning_goes_to`
+- `test_qp_core_outside_the_hours_and_with_no_usable_setting_each_request_is_core_s_own_byte_for_byte`
+- `test_qp_core_with_no_usable_setting_core_s_channels_are_not_touched`
+- `test_qp_core_a_silent_page_that_becomes_danger_rings_in_the_same_half_hour_and_one_resolve_ends_both`
+- `test_qp_core_a_silent_page_waiting_in_the_spool_does_not_hold_back_the_one_that_rings`
+- `test_qp_core_the_spooled_copy_of_a_silent_page_is_the_page_core_made`
+- `test_qp_core_a_page_spooled_in_the_hours_and_sent_in_them_makes_no_sound`
+- `test_qp_core_a_page_spooled_in_the_hours_and_sent_after_them_goes_as_core_sends_it`
+- `test_qp_core_a_danger_spooled_in_the_hours_rings_when_it_gets_through_though_nothing_is_held_by_then`
+- `test_qp_core_a_silent_page_both_channels_refuse_is_lost_once_and_stops_entries`
+- `test_qp_core_a_silent_page_nobody_took_in_60_s_is_lost`
+- `test_qp_core_a_silent_page_and_the_same_page_ringing_are_two_pages_each_lost_once`
+- `test_qp_core_a_channel_that_refuses_our_key_is_held_after_a_silent_page_too`
+- `test_qp_core_a_silent_page_that_gets_no_answer_is_tried_later_and_never_sent_a_second_time_with_sound`
+- `test_qp_core_an_error_once_the_request_is_with_the_client_never_leads_to_a_second_page_with_sound`
+- `test_qp_core_a_lost_silent_page_leaves_the_ledger_lines_a_lost_ringing_one_leaves`
+- `test_qp_core_a_restarted_gateway_ends_both_pages_with_one_word`
+- `test_qp_core_the_silent_request_to_pushover_is_core_s_own_but_for_its_priority`
+- `test_qp_core_the_notice_that_a_channel_did_not_take_a_page_makes_no_sound`
+- `test_qp_core_a_key_that_is_not_one_of_ours_rings`
+- `test_qp_core_a_clock_that_fails_rings_and_the_page_goes_out_once`
+- `test_qp_core_a_page_is_queued_at_once_while_both_channels_hang`
+- `test_qp_core_the_host_finds_every_silent_page_off_the_list_and_every_one_that_rang`
+- `test_qp_core_a_job_never_knows_that_nothing_is_held_so_its_listed_pages_ring`
+- `test_qp_core_the_service_and_the_jobs_are_built_with_the_rule_and_the_gateway_s_own_answer`
+- `test_qp_core_the_start_goes_on_as_usual_without_a_usable_setting`
+- `test_qp_core_a_core_the_rule_does_not_fit_starts_as_usual_and_rings`
+- `test_qp_core_what_core_calls_quiet_is_pinned`
+- `test_qp_every_page_code_is_on_the_ringing_list_or_is_written_down_as_silent`
+- `test_qp_every_ringing_code_is_one_this_tree_raises`
+- `test_qp_no_code_is_on_both_lists_and_every_silent_one_says_why_in_a_word`
+- `test_qp_the_silent_list_and_the_places_hold_nothing_that_is_gone`
+- `test_qp_a_new_code_is_found_however_it_is_raised`
+- `test_qp_a_kill_3_that_cannot_close_a_trade_is_paged_once_after_five_minutes`
+- `test_qp_an_option_whose_price_steps_ran_out_is_paged_though_it_has_no_page_of_its_own`
+- `test_qp_the_session_end_and_the_expiry_flatten_count_from_when_they_are_due`
+- `test_qp_the_page_goes_out_at_300_seconds_and_not_before`
+- `test_qp_each_trade_has_its_own_page`
+- `test_qp_a_close_that_fills_in_time_is_not_paged`
+- `test_qp_an_entry_with_nothing_filled_is_not_a_trade_that_cannot_be_closed`
+- `test_qp_a_close_an_engine_asked_for_is_not_the_gateway_s_own`
+- `test_qp_a_kill_3_does_not_count_for_a_trade_it_does_not_close`
+- `test_qp_a_kill_that_is_lowered_ends_the_count_and_a_new_one_starts_again`
+- `test_qp_a_kill_file_that_cannot_be_read_does_not_end_the_count`
+- `test_qp_a_broker_that_does_not_answer_does_not_stop_the_count`
+- `test_qp_the_start_and_the_page_are_kept_over_a_restart`
+- `test_qp_the_start_is_on_disk_at_the_poll_that_began_it_whatever_the_close_writes`
+- `test_qp_a_start_that_cannot_be_saved_counts_from_the_restart_and_the_page_still_goes_out`
+- `test_qp_a_trade_number_that_cannot_be_saved_does_not_hold_the_page_back`
+- `test_qp_a_kept_start_that_cannot_be_used_counts_from_now`
+- `test_qp_a_fault_in_the_count_never_stops_the_close`
+- `test_qp_the_orders_are_the_same_with_the_page_and_without_it`
+- `test_qp_it_rings_in_the_quiet_hours`
+- `test_qp_every_close_the_gateway_begins_itself_is_one_that_is_counted`
+- `test_qp_a_trade_file_from_before_has_no_start`
+- `test_qp_joined_the_close_for_a_silent_engine_is_paged_once_after_five_minutes`
+- `test_qp_joined_an_engine_that_comes_back_ends_the_count`
+- `test_qp_joined_the_orders_for_a_silent_engine_are_the_same_with_the_page_and_without_it`
+
+## JOIN: what one part's rule meets in another's (unit/test_joined_silent_outage.py, unit/test_joined_parts.py, unit/test_joined_night.py, unit/test_joined_lost.py, unit/test_joined_second_exit.py, unit/test_sell_unread.py)
+
+- `test_joined_an_exit_held_over_an_outage_does_not_go_out_in_front_of_a_silent_engine_s_close`
+- `test_joined_a_silent_engine_s_trade_in_an_outage_ends_closed_or_under_its_stop`
+- `test_joined_a_delivery_is_no_silent_engine_s_trade`
+- `test_joined_a_first_stop_is_not_judged_late_while_the_order_list_is_not_read`
+- `test_joined_an_arming_refused_for_an_outage_not_on_disk_is_paged_at_once_after_a_start`
+- `test_joined_a_refused_automatic_arming_is_paged_though_an_engine_was_not_heard_yet`
+- `test_joined_the_reconcile_s_time_is_the_reconcile_s_own_not_that_of_a_later_view`
+- `test_joined_a_latch_tripped_while_nothing_is_armed_leaves_the_suspended_marker`
+- `test_joined_a_closer_s_sell_that_is_not_answered`
+- `test_joined_reads_by_id_that_fail_after_a_closer_s_cancel`
+- `test_joined_a_disarm_no_file_took_then_a_restart_has_ended_the_automatic_night`
+- `test_joined_a_night_flat_by_the_end_of_day_books_is_clean_for_the_arming`
+- `test_joined_a_night_not_flat_by_the_end_of_day_books_is_not_clean_for_the_arming`
+- `test_joined_a_poll_goes_on_under_its_one_lookup_after_an_exit_it_carried_out_itself`
+- `test_joined_a_wait_for_a_cancel_that_was_broken_off_says_nothing_of_how_long_one_takes`
+- `test_joined_a_trade_under_two_stops_is_kept_under_them_in_an_outage_and_not_paged_as_bare`
+- `test_joined_the_time_an_exit_needs_in_an_outage_counts_every_stop_it_cancels`
+- `test_joined_a_trade_s_own_stop_does_not_end_the_hold_for_an_order_nobody_knows`
+- `test_joined_a_second_exit_under_a_new_id_sells_no_lot_twice`
+- `test_joined_a_first_sell_nobody_can_find_rings_after_a_minute`
+- `test_joined_with_the_list_never_read_since_the_start_a_working_sell_is_left_alone_until_it_is`
+- `test_joined_a_closer_s_sell_nobody_can_find_rings_after_a_minute`
+
+## TURN: several trades to close and no buyer (unit/test_close_in_turn.py; red/green item TURN)
+
+- `test_turn_with_no_buyer_every_trade_gets_its_sells`
+- `test_turn_in_a_second_outage_of_the_database_the_trade_not_tried_in_the_first_goes_first`
+- `test_turn_a_try_held_back_for_want_of_calls_is_no_try`
+- `test_turn_a_trade_whose_stop_s_cancel_is_out_keeps_its_turn_until_that_is_paged`
+- `test_guard_turn_trades_whose_sells_fill_are_closed_in_their_order_with_one_sell_each`
+- `test_turn_a_restart_begins_the_turns_again_and_no_trade_is_left_out`
+
+## STUCK: a sell whose cancel never lands, beside other trades (unit/test_stuck_sell_cancel.py; red/green item STUCK)
+
+- `test_stuck_kill_3_closes_the_other_two_trades_while_one_sell_s_cancel_never_lands`
+- `test_stuck_the_stop_another_trade_lost_comes_back_while_one_sell_s_cancel_never_lands`
+- `test_stuck_with_no_buyer_the_others_get_their_sells_beside_a_close_that_never_ends`
+- `test_stuck_kill_3_does_not_ask_a_cancel_again_that_the_broker_has`
+- `test_stuck_a_later_poll_reads_the_sell_once_at_the_most_and_asks_its_cancel_again_when_overdue`
+- `test_stuck_after_a_restart_a_sell_whose_cancel_is_on_its_way_is_not_waited_for_at_every_poll`
+- `test_guard_stuck_the_trade_has_its_stop_back_as_soon_as_if_it_were_alone`
+- `test_guard_stuck_a_trade_alone_keeps_its_wait_and_its_cancel_is_asked_at_every_poll`
+- `test_guard_stuck_a_cancel_whose_request_was_lost_is_asked_again_by_the_next_poll`
+- `test_guard_stuck_a_poll_without_a_list_of_its_own_looks_the_sell_up`
+- `test_guard_stuck_with_the_lease_store_lost_and_no_time_left_the_cancel_is_asked_at_every_poll`
+
+## STUCKSTOP: a stop whose cancel never lands, beside other trades (unit/test_stuck_stop_cancel.py; red/green item STUCKSTOP)
+
+- `test_stuckstop_the_other_trade_is_closed_beside_a_stop_that_never_ends`
+- `test_guard_stuckstop_the_trade_before_it_in_the_order_is_closed_at_once`
+- `test_stuckstop_the_third_trade_is_closed_beside_two_stops_that_never_end`
+- `test_stuckstop_the_cancel_is_not_asked_again_before_it_is_overdue_nor_the_position_read`
+- `test_stuckstop_after_a_restart_a_cancel_that_is_on_its_way_is_not_asked_at_every_poll`
+- `test_guard_stuckstop_after_a_restart_the_wait_is_made_again_and_the_other_trade_is_closed`
+- `test_guard_stuckstop_a_stop_that_fills_during_the_wait_closes_its_trade_and_nothing_is_sold`
+- `test_guard_stuckstop_a_cancel_that_lands_late_is_followed_by_one_sell_and_none_before_it`
+- `test_guard_stuckstop_a_stop_that_rests_after_all_is_the_trade_s_stop_again`
+- `test_stuckstop_a_close_waits_for_a_stop_that_is_no_longer_the_trade_s_own`
+- `test_stuckstop_whoever_ends_the_stops_waits_for_a_stuck_one_only_when_the_trade_is_alone`
+- `test_stuckstop_a_poll_without_a_list_of_its_own_looks_the_stop_up`
+- `test_guard_stuckstop_a_trade_alone_waits_at_every_poll`
