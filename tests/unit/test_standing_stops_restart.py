@@ -302,20 +302,26 @@ def test_sz1_a_third_refusal_whose_save_failed_is_saved_later_too(tmp_path: Path
     assert _on_file(r, t) == {"sell_refused": False}
 
 
-def test_sz1_a_mark_that_cannot_be_saved_holds_back_neither_a_sell_nor_a_close(tmp_path: Path) -> None:
+@pytest.mark.parametrize("fault", ["raises", "disk_full"])
+def test_sz1_a_mark_that_cannot_be_saved_holds_back_neither_a_sell_nor_a_close(tmp_path: Path, fault: str) -> None:
     """One trade's file takes no write any more. Another trade's engine falls silent: the gateway closes it, and tries
-    the first one's mark only after that poll's sells."""
+    the first one's mark only after that poll's sells. A disk that refuses is not raised (`OMS.save`), and the start of
+    every poll tries it again (`OMS.save_again`): then the sell goes out in the same poll, and which is first is no
+    matter."""
     r = PatientRig(tmp_path)
     r.arm()
     other = _bought(r, OCC_2)
     t = _exit_overdue(r)
     r.gw.latches.trip = _full_disk  # type: ignore[method-assign]
     did: list[str] = []
+    raises: list[bool] = []
     real = r.oms.store.save
 
     def save(x: Trade) -> None:
         if x is t:
             did.append("mark")
+            if raises:
+                raise RuntimeError("a save that fails in a way nobody foresaw")
             _full_disk()
         real(x)
 
@@ -324,13 +330,19 @@ def test_sz1_a_mark_that_cannot_be_saved_holds_back_neither_a_sell_nor_a_close(t
     r.b.fill(r.b.resting_stops(OCC)[0].id, "1.50")
     run(r, 10)
     assert not t.active and t.latched == {"exit_not_flat": False} and other.active and not sells(r, OCC_2)
+    if (
+        fault == "raises"
+    ):  # the mark is not on the file, and not for the disk's sake: so it is not the manager's to save
+        raises.append(True)
+        r.oms._unsaved.discard(t.trade_id)
+        del r.gw.standing._on_file[t.trade_id]
     r.b.on_place.append(lambda req: did.append(f"{req.side} {req.type}"))
     while not sells(r, OCC_2):
         r.clock.sleep(5)
         r.gw.heartbeat("gap_hunter")
         did.clear()
         r.gw.poll()
-    assert did == ["sell limit", "mark"]
+    assert did == ["sell limit", "mark"] if fault == "raises" else sorted(did) == ["mark", "sell limit"]
     r.b.fill(sells(r, OCC_2)[0].id, "1.90")
     run(r, 10, beat=("gap_hunter",))
     assert not other.active and _on_file(r, other)["engine_silent"] is False
