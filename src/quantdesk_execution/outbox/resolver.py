@@ -68,14 +68,18 @@ class Resolver:
         by_record = self.ob.now() - since
         return by_record if seen is None else max(by_record, self.steady() - seen)
 
-    def resolve(self, leg: Leg) -> S:
-        """One pass on one leg. Raises nothing for a transport failure: the leg stays as it is for the next pass."""
+    def _looked(self, leg: Leg) -> None:
+        """The first lookup that did not show the order: what this process saw pass is counted from here."""
         self._asked.setdefault(leg.cid, self.steady())
         if leg.sent_at > self.ob.now():
             self._ahead.add(leg.cid)
+
+    def resolve(self, leg: Leg) -> S:
+        """One pass on one leg. Raises nothing for a transport failure: the leg stays as it is for the next pass."""
         try:
             o = self.b.get_by_client_id(leg.cid, priority=leg.kind != "entry")
         except (TransportError, BrokerRejected):  # a read the broker refuses says nothing about the order either
+            self._looked(leg)
             self._failed[leg.cid] = self._failed.get(leg.cid, 0) + 1  # counted in the back-off (`_booked`)
             return leg.state
         self._failed.pop(leg.cid, None)
@@ -84,6 +88,7 @@ class Resolver:
                 return leg.state  # a different order under our id is not evidence; reconcile pages it (H3)
             self.ob.evidence(leg.cid, o, "LOOKUP")
             return leg.state
+        self._looked(leg)
         leg.lookups += 1
         if leg.state in (S.SENT, S.UNKNOWN):
             if leg.state is S.SENT:

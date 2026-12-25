@@ -9001,6 +9001,8 @@ BREAKS += [
             '        if leg.kind == "protect" and leg.unresolved and not self._failed.get(leg.cid):\n            return True\n',
             "",
         ),
+        ("cap = MAX_PER_MIN - LOST_FIRST if", "cap = MAX_PER_MIN if"),
+        ("sorted(self.ob.legs.values(), key=self._rank)", "list(self.ob.legs.values())"),
     ),
     b(
         "A2",
@@ -12318,7 +12320,7 @@ BREAKS += [
         f"{TX}::test_t2_a_lost_order_the_history_shows_is_booked_and_not_settled_as_lost",
         "outbox/resolver.py",
         "an order the history shows is settled as never arrived",
-        ("        if found:\n            return\n", ""),
+        ("        found = self._search_history(leg)\n", "        found = False\n"),
     ),
     b(
         "T1",
@@ -12416,14 +12418,14 @@ BREAKS += [
     ),
     b(
         "V3-4",
-        f"{TX}::test_v3_4_a_clock_set_back_an_hour_holds_a_lost_order_no_longer_than_its_window",
+        f"{TX}::test_v3_4_a_clock_set_back_holds_a_lost_order_no_longer_than_its_window",
         "outbox/resolver.py",
         "the resolver's own time goes back with the clock",
         ("            self._back = self._last - now\n", "            pass\n"),
     ),
     b(
         "V3-4",
-        f"{TX}::test_v3_4_a_clock_set_back_an_hour_holds_a_lost_order_no_longer_than_its_window[after the start]",
+        f"{TX}::test_v3_4_a_clock_set_back_holds_a_lost_order_no_longer_than_its_window",
         "outbox/resolver.py",
         "a window is measured by the record alone",
         ("max(by_record, self.steady() - seen)", "by_record"),

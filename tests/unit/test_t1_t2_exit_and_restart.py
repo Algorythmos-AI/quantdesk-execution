@@ -2203,25 +2203,38 @@ def test_guard_v3_3_absent_legs_take_turns_while_a_lost_stop_is_looked_up(tmp_pa
         assert len([1 for x, _ in seen if 0 <= (at - x).total_seconds() < 60]) <= 5  # the cap of all legs stands
 
 
+def _slept(r: Rig) -> Callable[[], float]:
+    """The time that really goes by from now on: every sleep, the gateway's own included, whatever the clock says."""
+    total, last = [0.0], [r.clock()]
+
+    def slept() -> None:
+        total[0] += max((r.clock() - last[0]).total_seconds(), 0.0)  # a clock set back: that one sleep is not counted
+        last[0] = r.clock()
+
+    r.clock.on_sleep.append(slept)
+    return lambda: total[0]
+
+
+@pytest.mark.parametrize("back_s", [300, 3600])
 @pytest.mark.parametrize("when", ["before the start", "after the start"])
-def test_v3_4_a_clock_set_back_an_hour_holds_a_lost_order_no_longer_than_its_window(tmp_path: Path, when: str) -> None:
-    r, t = _lost_sell(tmp_path)
+@pytest.mark.parametrize(("what", "least", "most"), [("stop", 20, 60), ("sell", 120, 180)])
+def test_v3_4_a_clock_set_back_holds_a_lost_order_no_longer_than_its_window(
+    tmp_path: Path, what: str, least: int, most: int, when: str, back_s: int
+) -> None:
+    r, _ = _lost_stop(tmp_path) if what == "stop" else _lost_sell(tmp_path, after_s=0)
+    r.clock.t -= dt.timedelta(seconds=back_s if when == "before the start" else 0)
+    if when == "before the start":
+        lookup = r.b.get_by_client_id
+        r.lease_store.rows.clear()  # the rig's lease reads the clock that was set back, the real one the database's
+        next_process(r)
+        r.b.get_by_client_id = lookup  # type: ignore[method-assign]
+    slept = _slept(r)
     if when == "after the start":
         polls(r, 4)
-        assert r.outbox.legs[t.exit_cids[-1]].unresolved
-    r.clock.t -= dt.timedelta(hours=1)
-    if when == "before the start":
-        next_process(r)
-        r.b.get_by_client_id = lambda *_a, **_kw: (_ for _ in ()).throw(TransportError("lookup timeout"))  # type: ignore
-        r.lease_store.rows.clear()  # the rig's lease reads the clock that was set back, the real one the database's
-    waited = [0]
-
-    def look() -> bool:
-        waited[0] += 1
-        return len(r.b.resting_stops(OCC)) == 1
-
-    polls(r, 1200, until=look)
-    assert waited[0] * POLL_S <= 400
+        r.clock.t -= dt.timedelta(seconds=back_s)
+        r.lease_store.rows.clear()
+    polls(r, 9000, until=lambda: len(r.b.resting_stops(OCC)) == 1)
+    assert least <= slept() <= most
 
 
 def test_guard_v3_4_an_order_sent_after_the_clock_was_set_back_still_has_its_whole_window(tmp_path: Path) -> None:
@@ -2265,38 +2278,42 @@ def test_v3_5_a_page_goes_out_once_when_the_trades_file_cannot_be_saved(
 @pytest.mark.parametrize("asks", ["kill 3", "session end", "engine flatten"])
 @pytest.mark.parametrize("sells", [1, 2])
 def test_a_lost_sell_never_keeps_a_closer_from_selling_every_lot(tmp_path: Path, asks: str, sells: int) -> None:
-    """The lost sell was of one lot, or of both. Lookups by our own order id stay unanswered throughout."""
-    r, t = _lost_sell(tmp_path, qty=2, sells=sells)
+    """The lost sell was of one lot, or of both. Lookups by our own order id stay unanswered throughout. The closer
+    waits out the lost sell's 120 s, no longer; an engine posts its flatten again every 10 s until it is done."""
+    r, t = _lost_sell(tmp_path, qty=2, sells=sells, after_s=0)
     r.arm()
     r.fill_sells_when_sleeping(OCC)
     if asks == "kill 3":
         r.kill(3)
     elif asks == "session end":
-        r.clock.t = r.clock.t.replace(hour=15, minute=51, second=0)
+        r.clock.t = r.clock.t.replace(hour=20, minute=51, second=0)
+        r.lease_store.rows.clear()
+    slept, posted = _slept(r), [-10.0]
     doc = exit_intent(r, "flatten", qty=2) if asks == "engine flatten" else None
 
     def look() -> bool:
-        if doc is not None and t.held:
+        if doc is not None and t.held and slept() - posted[0] >= 10:
+            posted[0] = slept()
             r.submit(doc)
         return t.held == 0
 
-    assert _never_over(r, 300, until=look) <= 60
+    _never_over(r, 600, until=look)
+    assert slept() <= 150
     assert sold(r) == 2 and r.b.working(OCC) == [] and r.b.held_qty(OCC) == 0
 
 
-@pytest.mark.parametrize("sells", [1, 2])
-def test_v3_4_a_second_stop_waits_no_longer_for_a_clock_set_back(tmp_path: Path, sells: int) -> None:
-    r, _ = _lost_sell(tmp_path, qty=2, sells=sells)
-    polls(r, 4)
+def test_v3_4_a_second_stop_waits_no_longer_for_a_clock_set_back(tmp_path: Path) -> None:
+    """The second stop rests, the clock goes back an hour, and the broker ends that stop: the next one rests in its
+    place at once, not an hour later."""
+    r, t = _lost_sell(tmp_path, qty=2)
+    polls(r, 60, until=lambda: len(r.b.resting_stops(OCC)) == 2)
+    (extra,) = [x for x in r.b.resting_stops(OCC) if x.id != t.stop_broker_id]
+    slept = _slept(r)
     r.clock.t -= dt.timedelta(hours=1)
-    waited = [0]
-
-    def look() -> bool:
-        waited[0] += 1
-        return sum(x.qty for x in r.b.resting_stops(OCC)) == 2
-
-    polls(r, 1200, until=look)
-    assert waited[0] * POLL_S <= 400
+    r.lease_store.rows.clear()
+    r.b.cancel(extra.id)
+    polls(r, 9000, until=lambda: sum(x.qty for x in r.b.resting_stops(OCC)) == 2)
+    assert slept() <= 60
 
 
 def test_v3_4_an_order_recorded_ahead_of_the_clock_is_looked_for_in_the_whole_session(tmp_path: Path) -> None:
