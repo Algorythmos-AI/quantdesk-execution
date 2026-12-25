@@ -35,8 +35,8 @@ The rules, in one place:
   ever read, on the disk too, and the yes shown by the first read of the api after a stop is taken as older than it.
 - The marker is removed only when the api's state shows a standing yes granted after the marker's own time and after that
   first read, and never while a kill or a latch is in force.
-- Until root's confirmation for tonight is valid, every entry is refused. With none by 09:59 New York the arming is
-  dropped for the night: no marker, no disarm.
+- Until root's confirmation for tonight is valid, every entry is refused. With none seen by 09:59 New York, by this
+  clock and not by the time in the file, the arming is dropped for the night: no marker, no disarm.
 - No api call of this chain stands in front of a poll's protective work, or is made by a judgement: `step` makes one at
   most, the last thing in the poll, a report or else a look at the state, never both.
 - Every arming refused or let go is told to the api with the reason (`arm_taken`, `taken: false`), every 5 s until it
@@ -530,8 +530,12 @@ class Chain:
         return take.is_auto(arming) and self._night.status == night.TAKEN
 
     def _confirm_now(self, now: dt.datetime) -> bool:
+        """The confirmation is there and valid. One first seen at or after 09:59 is none, whatever time it carries; one
+        seen before that stands for the night."""
         ok = confirm.valid(self.decisions_dir, now, self._night.figures_sha256, self._night.issued_at)
         if ok and not self._confirmed:
+            if confirm.past_deadline(self.now(), dt.date.fromisoformat(str(self._night.ny_date))):
+                return False
             self._confirmed = True
             self._night = self._night.to(self._night.status or night.TAKEN, confirmed=True)
             self._write_night(self._night, now)

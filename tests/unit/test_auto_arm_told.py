@@ -90,6 +90,8 @@ def test_told_a_take_that_was_never_noted_is_not_said_again_after_the_deadline_o
     w.report_answers = [(None, ())] * 3
     rec = w.take()
     w.confirm()
+    w.later(2)
+    assert w.chain.step(rec) is None  # seen before the deadline
     w.at(9, 59)
     assert w.chain.step(rec) == auto_arm.DROP
     w.later(6)

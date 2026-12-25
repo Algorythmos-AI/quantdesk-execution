@@ -24,6 +24,7 @@ from quantdesk_core.safety import DisarmReason
 
 from doubles.rig import Rig
 from quantdesk_execution import gateway, jobs
+from quantdesk_execution.auto_arm import confirm as confirm_file
 from quantdesk_execution.auto_arm import first_night
 from quantdesk_execution.auto_arm import marker as marker_file
 from quantdesk_execution.auto_arm import night as night_file
@@ -602,3 +603,62 @@ def test_hole_c1_a_refusal_is_final_for_the_night_also_when_the_clock_was_a_day_
     r.restart()
     _polls(r, 3)
     assert not r.gw.armed() and proto.arms(r) == 0
+
+
+# ---- a confirmation first seen at or after 09:59 is none --------------------------------------------------------------
+def _lands(r: Rig, ts: dt.datetime) -> None:
+    assert isinstance(r, proto.AutoRig)
+    day = r.gw.ny_date().isoformat()
+    doc = {"schema": "quantdesk-infra/arm-confirm@1", "ny_date": day, "ts": ts.isoformat(), "figures_sha256": proto.SHA}
+    (r.decisions / f"{day}.confirm.json").write_text(json.dumps(doc), encoding="utf-8")
+
+
+@pytest.mark.parametrize("first", ["poll", "entry"])
+def test_hole_c1_a_confirmation_that_lands_after_0959_is_not_taken_by_a_late_poll(tmp_path: Path, first: str) -> None:
+    """The service stalls over the deadline. The file lands at 09:59:40, stamped 09:56:19."""
+    r = proto.rig(tmp_path)
+    assert isinstance(r, proto.AutoRig)
+    take(r)
+    assert r.gw.armed()
+    r.clock.t = T.replace(hour=9, minute=59, second=40)
+    _lands(r, T.replace(hour=9, minute=56, second=19))
+    r.clock.t = T.replace(hour=9, minute=59, second=42)
+    if first == "entry":
+        assert enter(r, "ABC")[1].status == "refused"
+        assert r.chain.entry_codes(r.gw.arming) == [UNCONFIRMED_CODE]
+    r.beat()
+    r.gw.poll()
+    assert not r.gw.armed() and r.gw.arming is None
+    n = night_file.read(r.data)
+    assert n.status == night_file.DROPPED and n.codes == (UNCONFIRMED_CODE,) and not n.confirmed
+    assert enter(r, "DEF")[1].status == "refused" and not marker_file.read(r.data).present
+
+
+def test_hole_c1_a_confirmation_read_over_the_deadline_is_not_taken(tmp_path: Path, monkeypatch: Any) -> None:
+    """The poll begins before 09:59 and has the file's answer after it."""
+    r = proto.rig(tmp_path)
+    assert isinstance(r, proto.AutoRig)
+    take(r)
+    r.clock.t = T.replace(hour=9, minute=58, second=59)
+    _lands(r, T.replace(hour=9, minute=56, second=19))
+    real = confirm_file.valid
+
+    def slow(*a: Any) -> bool:
+        r.clock.t = T.replace(hour=9, minute=59, second=1)
+        return real(*a)
+
+    monkeypatch.setattr(confirm_file, "valid", slow)
+    r.gw.poll()
+    r.gw.poll()
+    assert not r.gw.armed() and night_file.read(r.data).status == night_file.DROPPED
+
+
+def test_hole_c1_a_confirmation_seen_before_0959_stands_for_the_night(tmp_path: Path) -> None:
+    r = proto.rig(tmp_path)
+    take(r)
+    r.clock.t = T.replace(hour=9, minute=58, second=58)
+    confirm(r)
+    r.clock.t = T.replace(hour=10, minute=30)
+    r.beat()
+    r.gw.poll()
+    assert r.gw.armed() and enter(r, "ABC")[1].status == "accepted"
