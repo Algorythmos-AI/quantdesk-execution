@@ -181,6 +181,8 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | E14 | `test_e14_only_a_delivery_sold_today_in_new_york_keeps_the_next_one_s_stop_to_its_own_shares` | the day of the sale is the UTC day (`gateway.py`) | yes | yes |
 | E14 | `test_e14_the_sale_of_one_stock_s_delivery_leaves_another_stock_s_open` | a trade names the deliveries of every stock (`gateway.py`) | yes | yes |
 | E14 | `test_e14_a_delivery_sold_on_an_earlier_day_is_never_opened_again` | a delivery sold on an earlier day is opened again (`gateway.py`) | yes | yes |
+| E14 | `test_e14_a_sale_whose_time_cannot_be_read_counts_as_today_and_ends_no_poll` | a sale's time that cannot be read ends every poll (`gateway.py`) | yes | yes |
+| E14 | `test_e14_a_sale_whose_time_cannot_be_read_counts_as_today_and_ends_no_poll` | a sale whose time cannot be read counts as an old one (`gateway.py`) | yes | yes |
 | E14 | `test_e14_the_0700_read_after_a_friday_holiday_reads_every_date_since_the_previous_session` | the morning read takes only the previous session and today (`jobs.py`) | yes | yes |
 | E14 | `test_e14_the_0700_read_refuses_a_previous_session_too_far_back` | the morning read's span is unbounded (`jobs.py`) | yes | yes |
 | E14 | `test_e14_the_0700_read_finds_the_previous_sessions_deliveries` | the morning read uses today (`jobs.py`) | yes | yes |

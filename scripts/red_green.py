@@ -1553,8 +1553,8 @@ BREAKS += [
         "gateway.py",
         "the day of the sale is the UTC day",
         (
-            "        return dt.datetime.fromisoformat(ts).astimezone(ET).date()",
-            "        return dt.datetime.fromisoformat(ts).date()",
+            "        return at.astimezone(ET).date() if at.tzinfo is not None else None",
+            "        return at.date() if at.tzinfo is not None else None",
         ),
     ),
     b(
@@ -1573,6 +1573,23 @@ BREAKS += [
         "gateway.py",
         "a delivery sold on an earlier day is opened again",
         ("            if did in sold:\n", "            if did in sold and sym in today:\n"),
+    ),
+    b(
+        "E14",
+        "unit/test_review_fixes.py::test_e14_a_sale_whose_time_cannot_be_read_counts_as_today_and_ends_no_poll",
+        "gateway.py",
+        "a sale's time that cannot be read ends every poll",
+        (
+            "        except (TypeError, ValueError):\n            return None\n        return at",
+            "        except ZeroDivisionError:\n            return None\n        return at",
+        ),
+    ),
+    b(
+        "E14",
+        "unit/test_review_fixes.py::test_e14_a_sale_whose_time_cannot_be_read_counts_as_today_and_ends_no_poll",
+        "gateway.py",
+        "a sale whose time cannot be read counts as an old one",
+        ("        days = (None, self.ny_date())\n", "        days = (self.ny_date(),)\n"),
     ),
     b(
         "E14",
