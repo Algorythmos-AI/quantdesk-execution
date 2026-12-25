@@ -1,0 +1,12 @@
+6d49d7a94d87fddda1f9476d7b95d89738d85535|tests/look_price_turn.py --brief --scene a-refused --broker strict|-
+6d49d7a94d87fddda1f9476d7b95d89738d85535|tests/look_price_turn.py --brief --scene a-refused --broker lax|-
+6d49d7a94d87fddda1f9476d7b95d89738d85535|tests/look_price_turn.py --brief --scene a-busy --broker strict|-
+6d49d7a94d87fddda1f9476d7b95d89738d85535|tests/look_price_turn.py --brief --scene a-busy --broker lax|-
+6d49d7a94d87fddda1f9476d7b95d89738d85535|tests/look_price_turn.py --brief --scene a-lost --broker strict|-
+6d49d7a94d87fddda1f9476d7b95d89738d85535|tests/look_price_turn.py --brief --scene a-lost --broker lax|-
+6d49d7a94d87fddda1f9476d7b95d89738d85535|tests/look_price_turn.py --brief --scene b --broker strict|-
+6d49d7a94d87fddda1f9476d7b95d89738d85535|tests/look_price_turn.py --brief --scene b --broker lax|-
+6d49d7a94d87fddda1f9476d7b95d89738d85535|tests/look_price_turn.py --brief --scene c --broker strict|-
+6d49d7a94d87fddda1f9476d7b95d89738d85535|tests/look_price_turn.py --brief --scene c --broker lax|-
+6d49d7a94d87fddda1f9476d7b95d89738d85535|tests/look_price_turn.py --brief --scene d --broker strict|-
+6d49d7a94d87fddda1f9476d7b95d89738d85535|tests/look_price_turn.py --brief --scene d --broker lax|-
