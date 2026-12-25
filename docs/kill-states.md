@@ -80,7 +80,7 @@ real Postgres 16, one run each:
 | round trip 0.2 s | renewed at the third poll |
 | round trip 0.5 s | renewed at the fourth poll |
 | name lookup 2.2 s | renewed at the third poll |
-| 1.5 s for every statement | first renewed at the fourth poll, then at every poll; nothing latched, no order sent |
+| 1.5 s for every statement | first renewed at the fourth poll, then at every poll; nothing latched, no order sent. Entries are refused (`LEASE_NOT_HELD`), from about 1 s a statement on: an entry reads the row twice, in 2 s |
 
 From nothing, a server 0.8 s and 1.0 s away was first renewed at the fourth and the fifth poll. At 1.5 s it never was,
 in nine polls: most likely the connect alone outlasts its own 5 s. That is a store that cannot be reached.
@@ -178,8 +178,9 @@ A trade that is held back pages these and not `FLATTEN_FAILED`: the cut-off is a
 - `DATABASE_LOST_NO_STOP` can be paged now and then for a stop that does rest, when it could not be read back.
 - A do-not-exercise instruction is still sent after the window has ended, as before this rule.
 - A latch folder that cannot be written, and then a restart: the latch is lost with the memory that held it.
-- A trade whose protection was already given up BEFORE the outage has no stop for about 50 s in each minute, as its
-  give-up tries a sell once a minute.
+- **A trade whose protection was already given up BEFORE the outage** gets no new stop, as without an outage: it tries a
+  sell once a minute, and has no stop meanwhile. After the cut-off no sell goes out either, so it has neither until the
+  store is back, also when the broker would take a stop again. Paged `DATABASE_LOST_NO_STOP`.
 - The host or its network is down, or the broker cannot be reached.
 - **A sell whose cancel is not confirmed, or whose send had no clear answer, has no stop put beside it**: both could fill,
   and that sells the lots twice. An unknown sell is settled only after 120 s, past the window. Paged
