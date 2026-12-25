@@ -248,7 +248,10 @@ class StandingStops:
     def _first_stop(self, t: Trade, *, fresh: bool) -> None:
         gw = self.gw
         now = gw.now()
-        if t.state != "open" or t.held <= 0:
+        # a trade whose sell ended after the poll that followed it stays `exiting`, its stop put back: judged and
+        # closed as an open one. While a sell of it works the manager follows that sell, and nothing is added
+        left = t.state == "exiting" and gw.oms._working_sell(t) is None
+        if not (t.state == "open" or left) or t.held <= 0:
             return
         late = _late(t)
         if fresh and not late and not t.protect_given_up and t.trade_id not in self._stop_in_time:

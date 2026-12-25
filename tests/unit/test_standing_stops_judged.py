@@ -47,9 +47,7 @@ def _closers_sell_cancel_unconfirmed(tmp_path: Path) -> tuple[NightRig, Trade]:
         assert len(sells(r, OCC)) == 1 and not r.b.resting_stops(OCC)  # one sell, working: nothing beside it
     r.b.slow_cancel = False
     r.b.settle()
-    run(r, 5)
     assert t.state == "exiting" and t.held == 2 and not working_sells(r, OCC)
-    assert [x.qty for x in r.b.resting_stops(OCC)] == [2]  # its stop is back
     return r, t
 
 
@@ -59,7 +57,7 @@ def test_s3_the_closer_goes_on_with_a_late_trade_left_exiting(tmp_path: Path, re
     if restart:
         r.restart()
         t = r.oms.trades[t.trade_id]
-    most = [0]
+    most, noted = [0], len(t.notes)
 
     def watch() -> None:
         working = working_sells(r, OCC)
@@ -68,6 +66,8 @@ def test_s3_the_closer_goes_on_with_a_late_trade_left_exiting(tmp_path: Path, re
 
     r.clock.on_sleep.append(watch)
     r.fill_sells_when_sleeping(OCC)
+    run(r, 5)  # the poll that sees the sell ended puts the stop back first
+    assert any(n[1:2] == ["PROTECTED"] for n in t.notes[noted:])
     run(r, GIVE_UP_EVERY.total_seconds() + 15)
     assert t.state == "closed" and r.b.held_qty(OCC) == 0
     assert len(sells(r, OCC)) == 2 and most[0] == 1
