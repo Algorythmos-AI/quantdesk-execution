@@ -327,6 +327,8 @@ and nothing is paged or suspended, because it is no fault.
   the last good read was more than 30 s before the end, or the api stopped serving it in the last 5 s and your yes was
   over too. What stays unseen: your yes was already over and you disarm between the last good read (30 s before the end at
   most, two in a normal night) and the end. Such a night can pass.
+- `RESULT_UNKNOWN`: a trade of that day was sold and the broker has not told for how much (`FILL_PRICE_MISSING` was paged). Look
+  the price up at the broker. Nothing has to be cleared: the next night is judged for itself.
 
 If the service restarts after your disarm and before it has read it, it finds the arming in force on its own record: that
 is a restart under an automatic arming, a fault as ever (`AUTO_RESTART`), and the night is not clean.

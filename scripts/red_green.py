@@ -18503,8 +18503,68 @@ BREAKS += [
         "gateway.py",
         "an unknown result counts as no loss for the next entry",
         (
-            "        if any(t.result_unknown and t.date ==",
-            "        if any(t.result_unknown is None and t.date ==",
+            "        if self._result_unknown():\n            off",
+            "        if self._result_unknown() is None:\n            off",
+        ),
+    ),
+    b(
+        "FP-1",
+        "unit/test_told_lots.py::test_fp1_the_price_of_the_stop_the_broker_made_is_asked_for_too[10-]",
+        "oms/manager.py",
+        "nobody asks for the price of the stop the broker made with a stock's entry",
+        (
+            "            for made in [i for i in t.unpriced if i not in self.s.ob.by_broker_id]:",
+            "            for made in list[str]():",
+        ),
+    ),
+    b(
+        "FP-1",
+        "unit/test_told_lots.py::test_fp1_the_late_price_of_the_stop_the_broker_made_has_its_row_in_the_journal",
+        "oms/manager.py",
+        "its late fill has no row in the journal",
+        (
+            "(t.group_id and o.group_id == t.group_id) or told",
+            "(t.group_id and o.group_id == t.group_id)",
+        ),
+    ),
+    b(
+        "FP-1",
+        "unit/test_told_lots.py::test_fp1_a_price_that_comes_later_is_booked_once[stop-10.0-]",
+        "oms/manager.py",
+        "a price that comes when the trade is closed is not booked",
+        (
+            "                if cid != t.entry_cid:\n                    self._book_leg(",
+            "                if cid is None:\n                    self._book_leg(",
+        ),
+    ),
+    b(
+        "FP-1",
+        "unit/test_told_lots.py::test_fp1_a_price_that_comes_later_is_booked_once[stop-50.0-]",
+        "oms/manager.py",
+        "a price that is there is paged as missing",
+        (
+            "< GONE_VIEWS_S and not overdue:",
+            "< GONE_VIEWS_S:",
+        ),
+    ),
+    b(
+        "FP-1",
+        "unit/test_told_lots.py::test_fp1_a_result_unknown_for_a_minute_is_paged_once_and_known_again_when_its_price_comes",
+        "oms/manager.py",
+        "a price that never comes is never paged",
+        (
+            '                self.note_once(t, "FILL_PRICE_MISSING")',
+            "                pass",
+        ),
+    ),
+    b(
+        "FP-1",
+        "unit/test_told_lots.py::test_fp1_the_end_of_day_counts_a_sale_without_its_price",
+        "reconcile/eod.py",
+        "the end of day misses a sale without its price",
+        (
+            "        for bid in {*t.sells, *t.unpriced}:",
+            "        for bid in t.sells:",
         ),
     ),
     b(

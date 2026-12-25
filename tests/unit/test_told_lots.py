@@ -16,10 +16,13 @@ from quantdesk_core.clock import ET
 
 from doubles.fake_broker import Rec
 from doubles.night import PatientRig, option_trade, run, slow_broker
-from doubles.rig import OCC
+from doubles.rig import OCC, Rig
 from quantdesk_execution.broker.stream import TradeUpdate
 from quantdesk_execution.oms.trades import Trade
 from quantdesk_execution.protect.orders import stop_request
+from quantdesk_execution.reconcile import deliveries
+from quantdesk_execution.reconcile.eod import journal_fills
+from unit.test_review_fixes import _delivered, _goes_on, _lags
 
 EARLY = dt.datetime(2026, 12, 22, 10, 30, tzinfo=ET)
 ENGINE = "options_clone"
@@ -424,3 +427,130 @@ def test_fp1_the_lots_of_an_order_are_counted_once_priced_or_not(tmp_path: Path)
     assert (t.held, t.told("b"), t.sold_qty) == (0, 2, 1)
     assert t.book_sell("b", 2, Decimal("1.40")) == 1
     assert (t.held, t.sold_qty, t.unpriced) == (0, 2, {})
+
+
+# ---- the price: asked for, booked once, and what an unknown result does --------------------------------------------
+def _missing(r: Rig) -> list[str]:
+    return [p for p in r.pages if p.startswith("FILL_PRICE_MISSING_T")]
+
+
+@pytest.mark.parametrize("restart", [False, True], ids=["", "restart"])
+@pytest.mark.parametrize("price_s", [10.0, 50.0])
+@pytest.mark.parametrize("which", ["stop", "sell"])
+def test_fp1_a_price_that_comes_later_is_booked_once(tmp_path: Path, which: str, price_s: float, restart: bool) -> None:
+    s = Scene(tmp_path)
+    if which == "sell":
+        s.ask("exit")
+    (x,) = [x for x in s.r.b.working(OCC) if x.type == ("limit" if which == "sell" else "stop")]
+    s.unpriced(x, price_s, 30.0)
+    run(s.r, 6, every=2)
+    assert s.t.state == "closed" and s.t.result_unknown and s.t.realised() == 0
+    if restart:
+        s.r.restart()
+    run(s.r, 90, every=2)
+    for _ in range(2):
+        assert s.t.sells == {x.id: ["1", "1.45"]} and s.t.realised() == Decimal("-55") and not s.t.result_unknown
+        s.r.restart()
+        run(s.r, 40, every=2)
+    leg = s.r.oms.s.ob.legs[s.r.oms.s.ob.by_broker_id[x.id]]
+    assert leg.history.count("fill") == 1 and _missing(s.r) == [] and s.r.gw.latches.active(s.r.gw.ny_date()) == []
+
+
+@pytest.mark.parametrize("restart", [False, True], ids=["", "restart"])
+@pytest.mark.parametrize("n", [10, 4])
+def test_fp1_the_price_of_the_stop_the_broker_made_is_asked_for_too(tmp_path: Path, n: int, restart: bool) -> None:
+    """No leg of ours is that order."""
+    s = Stock(tmp_path, after=6.0, shown_s=45.0, price_s=30.0, n=n, lax=True)
+    run(s.r, 24, every=2)
+    if restart:
+        s.r.restart()
+    run(s.r, 90, every=2)
+    t = s.r.oms.trades[s.t.trade_id]
+    assert t.state == "closed" and t.sells[s.stop.id] == [str(n), "18.90"] and not t.result_unknown
+    assert t.sold_qty == 10 and s.r.b.held_qty("ABC") == 0 and _missing(s.r) == []
+
+
+def test_fp1_the_late_price_of_the_stop_the_broker_made_has_its_row_in_the_journal(tmp_path: Path) -> None:
+    s = Stock(tmp_path, after=6.0, shown_s=45.0, price_s=30.0, n=10, lax=True)
+    run(s.r, 90, every=2)
+    rows = [x for x in s.r.journal.records() if x.get("broker_order_id") == s.stop.id and x.get("event") == "fill"]
+    assert len(rows) == 1 and rows[0]["qty_filled"] == 10 and rows[0]["avg_price"] == 18.9
+
+
+def test_fp1_a_result_unknown_for_a_minute_is_paged_once_and_known_again_when_its_price_comes(tmp_path: Path) -> None:
+    s = Scene(tmp_path)
+    r = s.r
+    stop = s.stop()
+    s.unpriced(stop, 200.0, 0.0)
+    run(r, 50, every=2)
+    assert _missing(r) == [] and "RESULT_UNKNOWN" in r.gw.engine_state(ENGINE)["entries_off_codes"]
+    run(r, 40, every=2)
+    assert len(_missing(r)) == 1
+    r.restart()
+    run(r, 80, every=2)
+    assert len(_missing(r)) == 1 and "RESULT_UNKNOWN" in r.gw.engine_state(ENGINE)["entries_off_codes"]
+    run(r, 60, every=2)
+    assert "RESULT_UNKNOWN" not in r.gw.engine_state(ENGINE)["entries_off_codes"] and r.gw.armed()
+    assert r.oms.trades[s.id].sells == {stop.id: ["1", "1.45"]}
+
+
+def test_fp1_the_end_of_day_counts_a_sale_without_its_price(tmp_path: Path) -> None:
+    s = Stock(tmp_path, after=6.0, shown_s=0.0, price_s=None, n=10, lax=True)
+    run(s.r, 40, every=2)
+    assert journal_fills(s.r.outbox, list(s.r.oms.trades.values()), s.r.gw.ny_date())[s.stop.id] == 10
+
+
+def test_fp1_with_a_lot_left_both_pages_of_an_exit_stay_as_they_are(tmp_path: Path) -> None:
+    s = Scene(tmp_path, qty=2)
+    slow_broker(s.r, read=0.2, cancel=9999.0)
+    s.unpriced(s.stop(), None, 0.0, qty=1)
+    s.ask("kill")
+    run(s.r, 400, every=4)
+    said = [p for p in s.r.pages if p.startswith(("EXIT_STOP_UNCONFIRMED_T", "FLATTEN_NOT_FLAT_T"))]
+    assert sorted(said) == ["EXIT_STOP_UNCONFIRMED_T1", "FLATTEN_NOT_FLAT_T1"] and s.t.held == 1 and s.sent() == []
+
+
+@pytest.mark.parametrize("shown_s", [45.0, 60.0])
+@pytest.mark.parametrize("sold_by", ["its_stop", "the_owner"])
+def test_fp1_delivered_shares_are_sold_once(tmp_path: Path, sold_by: str, shown_s: float) -> None:
+    r = _delivered(tmp_path, dt.datetime(2026, 12, 7, 10, 0, 50, tzinfo=ET), 100)
+    (t,) = r.oms.trades.values()
+    (x,) = r.b.resting_stops("ABC")
+    if sold_by == "the_owner":
+        (did,) = deliveries.load(r.data)
+        r.close_requests = [{"seq": 41, "hash": "h", "engine": "execution", "symbol_ref": did, "qty": 100, "ts": "x"}]
+    sent = list[int]()
+
+    def sells() -> None:
+        for o in r.b.working("ABC"):
+            if not sent and (o.id == x.id if sold_by == "its_stop" else o.type == "limit"):
+                _lags(r, int(shown_s / 2))
+                r.b.fill(o.id, "17.99")
+                r.b.orders[o.id].avg = None
+                sent.append(len(r.b.placed))
+
+    r.clock.on_sleep.append(sells)
+    _goes_on(r, 60)
+    assert r.b.held_qty("ABC") == 0 and sent == [len(r.b.placed)] and list(r.oms.trades) == [t.trade_id]
+    assert t.state == "closed" and t.result_unknown and len(_missing(r)) == 1
+
+
+def test_fp1_a_result_that_never_comes_blocks_its_own_day_only_and_the_week_still_has_the_loss(tmp_path: Path) -> None:
+    """Nobody has to clear it. The limits of the day and the week go by the account's own equity, which has the loss; the
+    two limits of an engine go by its trades of the day and miss it, that day only."""
+    s = Scene(tmp_path)
+    r = s.r
+    s.unpriced(s.stop(), None, 0.0)
+    run(r, 90, every=2)
+    r.b.equity = r.b.last_equity - 55
+    run(r, 4, every=2)
+    r.gw.latches.record_day(r.gw.ny_date(), r.b.equity - r.b.last_equity)  # as the end-of-day job does
+    r.clock.sleep(24 * 3600 - 100)
+    r.b.last_equity = r.b.equity
+    r.restart()
+    r.arm()
+    run(r, 6, every=2)
+    assert s.r.oms.trades[s.id].result_unknown and r.gw.latches.active(r.gw.ny_date()) == [] and r.gw.armed()
+    assert r.gw.latches.week_pnl(r.gw.ny_date(), Decimal(0)) == -55
+    r.quotes.set("ABC", "19.99", "20.01")
+    assert r.submit(r.intent()).status == "accepted"
