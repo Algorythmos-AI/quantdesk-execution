@@ -17,7 +17,7 @@ import pytest
 
 from doubles.night import PatientRig, sells
 from doubles.real_reads import RealReads
-from quantdesk_execution.broker.base import TransportError
+from quantdesk_execution.broker.base import BrokerRejected, TransportError
 from quantdesk_execution.oms.manager import CANCEL_OVERDUE_S
 from quantdesk_execution.oms.trades import Trade
 from unit.test_close_in_turn import ENGINE, _due, _held, _minutes, _on_the_budget, _sent
@@ -28,7 +28,10 @@ POLL = 2 / 60  # the gateway polls every two seconds
 
 class Stuck:
     """The broker takes the cancel of a sell of `t` and shows the sell working for `lag` seconds more. `asks`: when each
-    cancel of such a sell was asked. `lost`: that many of the requests get no answer and never arrive."""
+    cancel of such a sell was asked. `lost`: that many of the requests get no answer and never arrive. `refuses`: from
+    then on a further cancel of a sell that has one on its way is refused with a 422."""
+
+    refuses = False
 
     def __init__(self, r: PatientRig, t: Trade, lag: float = NEVER, *, lost: int = 0) -> None:
         self.r, self.asks, self.took = r, [], {}  # type: PatientRig, list[dt.datetime], dict[str, dt.datetime]
@@ -42,6 +45,8 @@ class Stuck:
             if left[0]:
                 left[0] -= 1
                 raise TransportError("no answer")
+            if self.refuses and broker_order_id in self.took:
+                raise BrokerRejected(422, "order is already being cancelled")
             self.took.setdefault(broker_order_id, r.clock())
             r.b.slow_cancel = True
             try:
@@ -147,6 +152,22 @@ def test_stuck_kill_3_does_not_ask_a_cancel_again_that_the_broker_has(tmp_path: 
     asked = len(stuck.asks)
     _minutes(r, 1.5)
     assert len(stuck.asks) == asked
+
+
+def test_stuck_after_a_restart_a_sell_whose_cancel_is_on_its_way_is_not_waited_for_at_every_poll(
+    tmp_path: Path,
+) -> None:
+    """The new process never asked that cancel; the broker shows it on its way and refuses another one."""
+    r, trades, net, stuck = _stuck_exit(tmp_path, 2)
+    _minutes(r, 0.4)
+    (sell,) = stuck.took
+    r.b.orders[sell].status, stuck.refuses = "pending_cancel", True
+    r.restart()
+    trades = [r.oms.trades[t.trade_id] for t in trades]
+    _minutes(r, 1.5)
+    asked = len(stuck.asks)
+    assert max(_reads(r, net, 1)) <= 1 and len(stuck.asks) == asked
+    assert trades[0].held == 1 and len(sells(r, trades[0].symbol)) == 1
 
 
 def _stop_back(tmp_path: Path, n: int, lag: float) -> float:
