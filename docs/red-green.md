@@ -1526,3 +1526,31 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | QP | `test_qp_a_close_that_is_put_off_makes_no_sound` | a close that waits for a quote rings (`quiet.py`) | yes | yes |
 | QP | `test_qp_every_page_code_is_on_the_ringing_list_or_is_written_down_as_silent` | a page nobody decided about comes in (`gateway.py`) | yes | yes |
 | QP | `test_qp_every_page_code_is_on_the_ringing_list_or_is_written_down_as_silent` | a page whose code cannot be told from the text comes in (`oms/manager.py`) | yes | yes |
+| QP | `test_qp_a_setting_that_is_missing_malformed_or_names_no_time_zone_gives_no_quiet_hours` | a zone that is no area and city is taken (`quiet.py`) | yes | yes |
+| QP | `test_qp_a_setting_that_is_missing_malformed_or_names_no_time_zone_gives_no_quiet_hours` | hours with start and end the wrong way round are taken (`quiet.py`) | yes | yes |
+| QP | `test_qp_up_to_twelve_hours_in_an_area_and_city_are_quiet_hours` | exactly twelve hours are refused (`quiet.py`) | yes | yes |
+| QP | `test_qp_quiet_now_says_whether_pages_go_without_sound_now_and_never_raises` | the log says quiet though every page rings (`quiet.py`) | yes | yes |
+| QP | `test_qp_core_the_service_and_the_jobs_are_built_with_the_rule_and_the_gateway_s_own_answer` | the start does not say whether it is quiet now (`runtime.py`) | yes | yes |
+| QP | `test_qp_core_an_error_once_the_request_is_with_the_client_never_leads_to_a_second_page_with_sound` | an answer that cannot be read is core's to send again, with sound (`quiet.py`) | yes | yes |
+| QP | `test_qp_core_a_stop_for_too_few_lots_makes_a_sound_on_the_one_channel_a_warning_goes_to` | a stop for too few lots is off the list (`quiet.py`) | yes | yes |
+| QP | `test_qp_a_kill_3_that_cannot_close_a_trade_is_paged_once_after_five_minutes` | nobody looks whether the close worked (`gateway.py`) | yes | yes |
+| QP | `test_qp_a_kill_3_that_cannot_close_a_trade_is_paged_once_after_five_minutes` | no close ever begins (`gateway.py`) | yes | yes |
+| QP | `test_qp_a_kill_3_that_cannot_close_a_trade_is_paged_once_after_five_minutes` | the page goes out at every poll (`risk/own_flatten.py`) | yes | yes |
+| QP | `test_qp_an_option_whose_price_steps_ran_out_is_paged_though_it_has_no_page_of_its_own` | an option is left out (`risk/own_flatten.py`) | yes | yes |
+| QP | `test_qp_the_session_end_and_the_expiry_flatten_count_from_when_they_are_due` | the session's end does not count (`risk/own_flatten.py`) | yes | yes |
+| QP | `test_qp_the_session_end_and_the_expiry_flatten_count_from_when_they_are_due` | the expiry flatten does not count (`risk/own_flatten.py`) | yes | yes |
+| QP | `test_qp_the_page_goes_out_at_300_seconds_and_not_before` | a poll too late (`risk/own_flatten.py`) | yes | yes |
+| QP | `test_qp_an_entry_with_nothing_filled_is_not_a_trade_that_cannot_be_closed` | an entry with nothing filled is paged (`risk/own_flatten.py`) | yes | yes |
+| QP | `test_qp_a_close_an_engine_asked_for_is_not_the_gateway_s_own` | every open trade counts (`risk/own_flatten.py`) | yes | yes |
+| QP | `test_qp_a_kill_that_is_lowered_ends_the_count_and_a_new_one_starts_again` | a kill that was lowered goes on counting (`risk/own_flatten.py`) | yes | yes |
+| QP | `test_qp_a_kill_file_that_cannot_be_read_does_not_end_the_count` | a kill file that cannot be read ends the count (`risk/own_flatten.py`) | yes | yes |
+| QP | `test_qp_a_broker_that_does_not_answer_does_not_stop_the_count` | only a poll with a usable view counts (`gateway.py`) | yes | yes |
+| QP | `test_qp_the_start_is_on_disk_at_the_poll_that_began_it_whatever_the_close_writes` | the start is not saved (`risk/own_flatten.py`) | yes | yes |
+| QP | `test_qp_a_start_that_cannot_be_saved_counts_from_the_restart_and_the_page_still_goes_out` | a page that cannot be noted is not sent (`risk/own_flatten.py`) | yes | yes |
+| QP | `test_qp_a_trade_number_that_cannot_be_saved_does_not_hold_the_page_back` | the page waits for the disk (`risk/own_flatten.py`) | yes | yes |
+| QP | `test_qp_a_kept_start_that_cannot_be_used_counts_from_now` | a start still to come is taken (`risk/own_flatten.py`) | yes | yes |
+| QP | `test_qp_a_fault_in_the_count_never_stops_the_close` | a fault in the count stops the poll (`risk/own_flatten.py`) | yes | yes |
+| QP | `test_qp_it_rings_in_the_quiet_hours` | the page is off the list (`quiet.py`) | yes | yes |
+| QP | `test_qp_the_orders_are_the_same_with_the_page_and_without_it` | the page takes a step of the close (`risk/own_flatten.py`) | yes | yes |
+| QP | `test_qp_every_close_the_gateway_begins_itself_is_one_that_is_counted` | a close for another reason comes in (`gateway.py`) | yes | yes |
+| QP | `test_qp_the_start_and_the_page_are_kept_over_a_restart` | the count begins again at every poll (`risk/own_flatten.py`) | yes | yes |
