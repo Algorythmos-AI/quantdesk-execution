@@ -14745,6 +14745,65 @@ JX = "unit/test_joined_second_exit.py"
 BREAKS += [
     b(
         "JOIN",
+        "unit/test_joined_lost.py::test_joined_the_second_ask_for_a_stop_shown_late_waits_for_calls_that_no_trade_holds",
+        "oms/manager.py",
+        "the one second ask is used up while no call is free",
+        (" and self._room_beside(t):", ":"),
+    ),
+    b(
+        "JOIN",
+        "unit/test_joined_lost.py::test_joined_the_second_ask_for_a_stop_shown_late_never_delays_a_close_of_kill_3[40-None]",
+        "oms/manager.py",
+        "a lost cancel of a stop shown late is asked in every poll once ten seconds are over: kill 3 waits",
+        (
+            "            self._asked_again.add(broker_id)\n            self._cancel_beside(t, broker_id)\n",
+            "            self.s.cancel(broker_id)\n",
+        ),
+        ("if broker_id in self._asked_again or asks != self.s.cancel_asks.get(broker_id):", "if not asks:"),
+    ),
+    b(
+        "JOIN",
+        "unit/test_joined_lost.py::test_joined_a_lost_cancel_of_a_stop_shown_late_is_asked_again_once_in_seconds_and_then_after_minutes[is_lost]",
+        "oms/manager.py",
+        "a lost cancel of a stop given back late is asked again only after three minutes",
+        ("                    self._ask_once_more(t, o.id)\n", "                    pass\n"),
+    ),
+    b(
+        "JOIN",
+        "unit/test_joined_lost.py::test_joined_a_lost_cancel_of_a_stop_shown_late_is_asked_again_once_in_seconds_and_then_after_minutes[is_refused]",
+        "oms/manager.py",
+        "the second ask that is refused is made again in every poll",
+        (
+            "            self._asked_again.add(broker_id)\n            self._cancel_beside",
+            "            self._cancel_beside",
+        ),
+    ),
+    b(
+        "JOIN",
+        "unit/test_joined_lost.py::test_joined_a_lost_cancel_of_a_stop_shown_late_is_asked_again_once_in_seconds_and_then_after_minutes[ends_the_poll]",
+        "oms/manager.py",
+        "the mark of the second ask is set after it: one that ends the poll is made again",
+        (
+            "            self._asked_again.add(broker_id)\n            self._cancel_beside(t, broker_id)\n",
+            "            self._cancel_beside(t, broker_id)\n            self._asked_again.add(broker_id)\n",
+        ),
+    ),
+    b(
+        "JOIN",
+        "unit/test_joined_lost.py::test_joined_a_restart_asks_the_cancel_of_a_stop_shown_late_once_more_and_not_every_ten_seconds[1]",
+        "oms/manager.py",
+        "a stop shown late to the process before is a second stop like any other after a restart",
+        ("            self._shown_late.add(leg.cid)\n            if leg.broker_id", "            if leg.broker_id"),
+    ),
+    b(
+        "JOIN",
+        "unit/test_joined_lost.py::test_joined_a_restart_asks_the_cancel_of_a_stop_shown_late_once_more_and_not_every_ten_seconds[1]",
+        "oms/manager.py",
+        "a restart forgets that the cancel was asked, and asks twice more",
+        ("                self._asked_again.add(leg.broker_id)\n", "                pass\n"),
+    ),
+    b(
+        "JOIN",
         "unit/test_joined_lost.py::test_joined_a_stop_shown_late_beside_the_two_stops_of_a_trade_ends_alone[lands]",
         "oms/manager.py",
         "an older stop shown late takes the place of the trade's stop while its second, newer one rests",
@@ -14755,21 +14814,21 @@ BREAKS += [
         "unit/test_joined_lost.py::test_joined_a_stop_shown_late_beside_the_two_stops_of_a_trade_ends_alone[is_lost]",
         "oms/manager.py",
         "every stop but the first goes when a stop is given back late, the second stop of the lots too",
-        ("if self._settling(t, extra):", "if False:"),
+        ("if late := self._settling(t, extra):", "if late := []:"),
     ),
     b(
         "JOIN",
         "unit/test_orders_shown_late.py::test_fx8_a_stuck_cancel_of_a_stop_shown_late_is_confirmed_once_and_then_followed_by_the_open_orders",
         "oms/manager.py",
         "a stop given back late is ended a second time by the rule for a stop too many",
-        ("if self._settling(t, extra):", "if False:"),
+        ("if late := self._settling(t, extra):", "if late := []:"),
     ),
     b(
         "JOIN",
         "unit/test_orders_shown_late.py::test_fx8_a_stuck_cancel_of_a_late_stop_leaves_the_calls_another_trade_needs[kill3]",
         "oms/manager.py",
         "both rules read a late stop whose cancel is stuck: another trade's close finds no call",
-        ("if self._settling(t, extra):", "if False:"),
+        ("if late := self._settling(t, extra):", "if late := []:"),
     ),
     b(
         "JOIN",
@@ -16380,8 +16439,8 @@ BREAKS += [
         "oms/manager.py",
         "what a found sell filled is not booked before the next sell is sized",
         (
-            "            for t in mine.values():\n                self._book_known(t)\n",
-            "",
+            "                self._book_known(t)\n        ",
+            "        ",
         ),
     ),
     b(

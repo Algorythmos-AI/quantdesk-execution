@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -11,16 +12,28 @@ import pytest
 from doubles.fake_broker import Rec
 from doubles.night import NightRig, option_trade, run
 from doubles.rig import OCC, Rig
-from quantdesk_execution.broker.base import BrokerRejected, TransportError
+from quantdesk_execution.broker.base import BrokerRejected, RateLimited, TransportError
 from quantdesk_execution.broker.budget import protective_floor
+from quantdesk_execution.oms.manager import OMS
 from quantdesk_execution.oms.sender import SELL_CALLS
 from quantdesk_execution.oms.turns import LookupTurns
 from quantdesk_execution.protect.orders import stop_request
 from quantdesk_execution.types import AssetClass, BrokerOrder, OrderRequest
 from unit.test_budget_floor import _metered
 from unit.test_database_lost import Sim, Store
-from unit.test_exit_saves_unwritten import SYM, polls
-from unit.test_orders_shown_late import _hidden_stop, _loses_a_cancel, _loses_cancels, _shown
+from unit.test_exit_saves_unwritten import LOTS, SYM, polls
+from unit.test_exits_under_faults import Disk
+from unit.test_joined_full_windows import _other_traffic
+from unit.test_orders_given_back import _full_disk_exit, _more_lots
+from unit.test_orders_shown_late import (
+    _hidden_stop,
+    _loses_a_cancel,
+    _loses_cancels,
+    _reads_of,
+    _restart_production,
+    _restarted_again,
+    _shown,
+)
 from unit.test_t1_t2_exit_and_restart import next_process
 from unit.test_two_stops import resting, two_stops
 
@@ -246,5 +259,152 @@ def test_joined_a_stop_shown_late_beside_the_two_stops_of_a_trade_ends_alone(
     for _ in range(12):
         polls(r, 1)
         assert mine <= {x.id for x in r.b.resting_stops(OCC)}
-    if cancel == "lands":
-        assert late[0].status == "canceled" and resting(r) == [1, 2]
+    assert late[0].status == "canceled" and resting(r) == [1, 2]
+
+
+def _asks(r: Rig, o: Rec, answers: list[Exception | None] | None = None) -> list[float]:
+    """When the cancel of `o` is asked, in seconds from now. None of them is carried out; `answers`: what they raise."""
+    real, start, asked = r.b.cancel, r.clock(), list[float]()
+
+    def cancels(broker_order_id: str, *, protective: bool = True) -> None:
+        if broker_order_id != o.id:
+            real(broker_order_id, protective=protective)
+            return
+        asked.append((r.clock() - start).total_seconds())
+        if answers and (e := answers.pop(0)) is not None:
+            raise e
+
+    r.b.cancel = cancels  # type: ignore[method-assign]
+    return asked
+
+
+@pytest.mark.parametrize("second", ["is_lost", "is_refused", "gets_no_answer", "ends_the_poll"])
+def test_joined_a_lost_cancel_of_a_stop_shown_late_is_asked_again_once_in_seconds_and_then_after_minutes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, second: str
+) -> None:
+    """Two rules see the same stop too many: the one for orders given back late reads it once (FX-8) and takes its
+    cancel as lost after three minutes, the one for a second stop asks and reads every ten seconds. It is asked again
+    after ten seconds once, whatever comes of that, and without a read; then the first rule holds. More often it would
+    take the calls another trade's close needs. NAMED LIMIT: with the second cancel lost too, two stops rest over the
+    same lots for about 195 s."""
+    r, t, old, new = _hidden_stop(tmp_path, monkeypatch)
+    how = {
+        "is_lost": None,
+        "is_refused": RateLimited("cancel"),
+        "gets_no_answer": TransportError("no answer"),
+        "ends_the_poll": RuntimeError("no answer anybody expects"),
+    }[second]
+    asked = _asks(r, old, [None, how, None])
+    _shown(old)
+    polls(r, 1)
+    assert len(asked) == 1
+    reads = _reads_of(r, old)
+    for _ in range(80):
+        with contextlib.suppress(RuntimeError):
+            polls(r, 1)
+    assert reads == [] and len(asked) == 2 and 10 <= asked[1] - asked[0] <= 14
+    polls(r, 25)
+    assert len(asked) == 3 and 180 <= asked[2] - asked[0] <= 200
+    assert t.stop_broker_id == new.id and new in r.b.resting_stops(SYM) and t.held == 10
+
+
+@pytest.mark.parametrize("before", [1, 2])
+def test_joined_a_restart_asks_the_cancel_of_a_stop_shown_late_once_more_and_not_every_ten_seconds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, before: int
+) -> None:
+    """The process ends after the first ask, or after the second. The next one knows the stop for one shown late (its
+    note) and that its cancel was asked (the journal)."""
+    r, _, old, new = _hidden_stop(tmp_path, monkeypatch)
+    asked = _asks(r, old)
+    _shown(old)
+    polls(r, 1 if before == 1 else 10)
+    assert len(asked) == before
+    asked.clear()
+    t = _restarted_again(r)
+    reads = _reads_of(r, old)
+    polls(r, 80)
+    assert len(asked) == 1 and len(reads) <= r.oms.s.confirm_polls + 1
+    assert t.stop_broker_id == new.id and new in r.b.resting_stops(SYM)
+    polls(r, 15)
+    assert len(asked) == 2  # taken as lost, as any
+
+
+@pytest.mark.parametrize(("since", "free"), [(3, 0), (3, 1), (3, 2), (3, 3), (3, 6), (40, None)])
+def test_joined_the_second_ask_for_a_stop_shown_late_never_delays_a_close_of_kill_3(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, since: int, free: int | None
+) -> None:
+    """Kill 3 comes `since` polls after the first ask: as the second falls due, with `free` calls left in the windows,
+    and later, with what the polls themselves have used. The other trade is closed as soon as with no second ask."""
+
+    def closed_after(tmp: Path) -> float:
+        with monkeypatch.context() as mp:
+            r = Rig(tmp)
+            r.arm(max_positions=4)
+            r.entered()
+            r.entered(symbol="DEF", qty=LOTS)
+            disk = Disk(mp, r)
+            _full_disk_exit(r, disk, dies_at="")
+            (old,) = r.b.resting_stops(SYM)
+            old.hidden, old.lag = True, 10**6
+            _more_lots(r)
+            disk.full = None
+            _restart_production(r)
+            polls(r, 5)
+            asked = _asks(r, old)
+            bud, _ = _metered(r)
+            bud.set_floor(protective_floor(4))
+            _shown(old)
+            while not asked:
+                polls(r, 1)
+            polls(r, since)
+            if free is not None:
+                key = "what stays free"
+                while bud.reserve(key, bud.held(key) + 1):
+                    pass
+                bud.release(key, min(free, bud.held(key)))
+                _other_traffic(bud)
+                bud.release(key)
+            (other,) = [x for x in r.oms.trades.values() if x.symbol == "DEF"]
+            r.fill_sells_when_sleeping("DEF")
+            r.fill_sells_when_sleeping("DEF", "market", "19.98")
+            start = r.clock()
+            r.kill(3)
+            while other.state != "closed":
+                polls(r, 1)
+                assert (r.clock() - start).total_seconds() < 120
+            return (r.clock() - start).total_seconds()
+
+    with_it = closed_after(tmp_path / "with")
+    monkeypatch.setattr(OMS, "_ask_once_more", lambda *_: None)
+    assert with_it <= closed_after(tmp_path / "without")
+
+
+def test_joined_the_second_ask_for_a_stop_shown_late_waits_for_calls_that_no_trade_holds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every call that is left is held for the closes of other trades (`RateBudget.reserve`): none of them is taken, and
+    the one ask is not used up by the wait."""
+    r, _, old, _ = _hidden_stop(tmp_path, monkeypatch)
+    asked = _asks(r, old)
+    bud, _ = _metered(r)
+    bud.set_floor(protective_floor(4))
+    _shown(old)
+    polls(r, 1)
+    assert len(asked) == 1
+    settles, key = r.oms.adopt_shown, "another trade's close"
+
+    def held_first(open_orders: list[BrokerOrder]) -> None:
+        while bud.reserve(key, bud.held(key) + 1):  # the poll has read its lists: what is left now is held
+            pass
+        settles(open_orders)
+
+    monkeypatch.setattr(r.oms, "adopt_shown", held_first)
+    for _ in range(15):
+        polls(r, 1)
+        assert len(asked) == 1 and bud.held(key) > 0
+        bud.release(key)
+    monkeypatch.setattr(r.oms, "adopt_shown", settles)
+    polls(r, 1)
+    assert len(asked) == 2 and asked[1] - asked[0] > 25
+    polls(r, 40)
+    assert len(asked) == 2

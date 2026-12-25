@@ -152,6 +152,7 @@ class OMS:
             str, tuple[dt.datetime, dt.datetime]
         ] = {}  # broker id -> refused first, last (`_late_due`)
         self._shown_late: set[str] = set()  # FX-3: orders given back and not settled yet (`_settle_shown`)
+        self._asked_again: set[str] = set()  # broker ids whose lost cancel was asked again (`_ask_once_more`)
         self._stops_refused: dict[str, int] = {}  # by trade: stops refused to this process for lots not free
         self._own_asked: set[str] = set()  # asked for since the last `find_lost`: not again before the next one
         # a trade whose protection was given up: risk/standing.py wires its latch, before the sell; never raises
@@ -310,6 +311,7 @@ class OMS:
                 if kind != "entry":  # a stop of the trade may rest beside it, rested when nobody knew of it
                     self._shown_late.add(o.client_order_id)
             for t in mine.values():
+                self._shown_before(t)
                 self._book_known(t)
         self._no_list, self._list_due = set(), set()
         return True
@@ -402,6 +404,37 @@ class OMS:
         if t.trade_id in self.unread or t.state in ("entering", "absent") or not self._rests(t.stop_broker_id):
             return []
         return [o for o in stops if self.s.ob.by_broker_id.get(o.id) in self._shown_late]
+
+    def _ask_once_more(self, t: Trade, broker_id: str) -> None:
+        """The first cancel of a stop shown late was taken PART_STOPS_TRY_S ago and the stop still rests: it was lost,
+        and is asked again as a second stop's is. Once an order, whatever comes of it, and with no read: from then on
+        it is lost only after CANCEL_OVERDUE_S (`_settle_shown`). Asked every ten seconds it would take the calls
+        another trade needs to be closed (FX-8). With no call free above those held it waits."""
+        asks, since = self._asked_at.get(broker_id, (0, self.now()))
+        if broker_id in self._asked_again or asks != self.s.cancel_asks.get(broker_id):
+            return
+        if (self.now() - since).total_seconds() >= PART_STOPS_TRY_S and self._room_beside(t):
+            self._asked_again.add(broker_id)
+            self._cancel_beside(t, broker_id)
+
+    def _shown_before(self, t: Trade) -> None:
+        """A stop that a process before this one gave back late (its note) and that has not ended is still one to end
+        here. Was its cancel asked already (the journal), the first ask of this process is the one more there is."""
+        for note in t.notes:
+            leg = self.s.ob.legs.get(note[3]) if note[1:3] == ["ORDER_FOUND_AT_BROKER", "protect"] else None
+            if leg is None or leg.terminal or leg.state is S.ABSENT or leg.cid == t.stop_cid:
+                continue
+            self._shown_late.add(leg.cid)
+            if leg.broker_id and "cancel_requested" in leg.history:
+                self._asked_again.add(leg.broker_id)
+
+    def _room_beside(self, t: Trade) -> bool:
+        """Are the calls free that `_cancel_beside` holds? Those that any trade holds are not."""
+        had = self.s.holding(t.trade_id)
+        try:
+            return self.s.reserve(t.trade_id, max(RESIZE_CALLS, had + 1))
+        finally:
+            self.s.release(t.trade_id, had)
 
     def _cancel_beside(self, t: Trade, broker_id: str, *, own: bool = True) -> bool:
         """Ask for the cancel of a stop too many of `t`, one its own stop rests beside. P-BUD: a stop of an active trade
@@ -631,8 +664,11 @@ class OMS:
             self._stop_limit_watch(t, cur, positions, open_orders)
             return True
         if covered > target:  # lots were sold beside them (the lost sell showed up and filled): the second one goes
-            if self._settling(t, extra):
-                return True  # one of them was given back late: `_settle_shown` ends it, and asks and reads for it alone
+            if late := self._settling(t, extra):
+                # given back late: `_settle_shown` ends it, and asks and reads for it alone, but for this
+                for o in late:
+                    self._ask_once_more(t, o.id)
+                return True
             if due:
                 self._part_tried[t.trade_id] = now
                 self._end_stops(t, [o.id for o in extra])
