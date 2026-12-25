@@ -2993,3 +2993,5 @@ unit/test_told_lots.py: its lots are sold at once, for every stop and every sell
 - `test_fp1_a_price_the_stream_tells_after_the_trade_closed_is_booked`
 - `test_fp1_a_part_told_with_its_price_and_the_rest_without`
 - `test_fp1_a_price_told_on_the_next_day_is_booked_too`
+- `test_fp1_lots_once_told_as_sold_stay_sold_whatever_is_told_later`
+- `test_fp1_a_sale_with_its_price_and_an_entry_without_is_a_result_unknown_too`

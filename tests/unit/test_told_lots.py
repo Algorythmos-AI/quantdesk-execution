@@ -435,6 +435,36 @@ def test_fp1_the_lots_of_an_order_are_counted_once_priced_or_not(tmp_path: Path)
     assert (t.held, t.sold_qty, t.unpriced) == (0, 2, {})
 
 
+def test_fp1_lots_once_told_as_sold_stay_sold_whatever_is_told_later(tmp_path: Path) -> None:
+    """A lower quantity may be a late answer, and lots that come back are sold twice. If the broker did take the fill back,
+    its lots stay bare and are paged: the accepted gap."""
+    t = Scene(tmp_path, qty=2).t
+    t.book_sell("b", 2, None)
+    t.book_sell("b", 1, None)
+    assert (t.held, t.told("b"), t.unpriced) == (0, 2, {"b": 2})
+    t.book_sell(
+        "b", 1, Decimal("1.45")
+    )  # the price of one of the two: the other is sold all the same, its price unknown
+    assert (t.held, t.told("b"), t.sold_qty, t.result_unknown) == (0, 2, 1, True)
+    t.book_sell("b", 2, Decimal("1.40"))
+    assert (t.held, t.sold_qty, t.result_unknown) == (0, 2, False)
+
+
+def test_fp1_a_sale_with_its_price_and_an_entry_without_is_a_result_unknown_too(tmp_path: Path) -> None:
+    s = Scene(tmp_path)
+    r = s.r
+    assert not s.t.result_unknown
+    s.t.avg_entry = r.oms.s.ob.legs[s.t.entry_cid].avg_price = r.b.orders[
+        r.oms.s.ob.legs[s.t.entry_cid].broker_id
+    ].avg = None
+    assert not s.t.result_unknown  # nothing is sold yet
+    r.b.fill(s.stop().id, "1.45")
+    run(r, 6, every=2)
+    r.quotes.set("ABC", "19.99", "20.01")
+    assert s.t.state == "closed" and s.t.unpriced == {} and s.t.result_unknown
+    assert "RESULT_UNKNOWN" in r.submit(r.intent(qty=10)).codes
+
+
 # ---- the price: asked for, booked once, and what an unknown result does --------------------------------------------
 def _missing(r: Rig) -> list[str]:
     return [p for p in r.pages if p.startswith("FILL_PRICE_MISSING_T")]
