@@ -1,0 +1,6 @@
+9bc338f|ONE=1 CLEAN=1 tests/probe_db7_nights.py 0 1200 out out.txt|out.txt
+985c806|ONE=1 CLEAN=1 tests/probe_db7_nights.py 0 1200 out out.txt|out.txt
+9bc338f|ONE=1 CLEAN=1 VIEW=1 tests/probe_db7_nights.py 0 1200 out out.txt|out.txt
+985c806|ONE=1 CLEAN=1 VIEW=1 tests/probe_db7_nights.py 0 1200 out out.txt|out.txt
+9bc338f|VIEW=1 tests/probe_db7_nights.py 0 1200 out out.txt|out.txt
+985c806|VIEW=1 tests/probe_db7_nights.py 0 1200 out out.txt|out.txt
