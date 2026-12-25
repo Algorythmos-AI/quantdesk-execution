@@ -263,8 +263,49 @@ def test_clean_own_pages_the_held_loss_file(tmp_path: Path) -> None:
 def test_clean_own_pages_a_priority_five_page_still_spooled(tmp_path: Path, root: str) -> None:
     d = tmp_path / root / "spool" / ".p5"
     d.mkdir(parents=True)
-    (d / "abc.json").write_text("{}")
+    (d / "abc.json").write_text(json.dumps({"raised": T.timestamp(), "owner": "serve"}))
     assert clean.own_pages_lost(tmp_path, DAY) is True
+    (d / "abc.json").write_text(json.dumps({"raised": (T - dt.timedelta(days=1)).timestamp()}))
+    assert clean.own_pages_lost(tmp_path, DAY) is False  # another day's page says nothing about this one
+
+
+@pytest.mark.parametrize("text", ["{}", "{", "[]", '{"raised": "x"}', '{"raised": true}', '{"raised": NaN}',
+                                  '{"raised": 1e300}', '{"raised": -Infinity}'])  # fmt: skip
+def test_clean_own_pages_a_spooled_page_with_no_readable_time_is_not_known(tmp_path: Path, text: str) -> None:
+    d = tmp_path / "alerts" / "spool" / ".p5"
+    d.mkdir(parents=True)
+    (d / "abc.json").write_text(text)
+    assert clean.own_pages_lost(tmp_path, DAY) is None
+
+
+OLD = T - dt.timedelta(days=1)
+
+
+@pytest.mark.parametrize(
+    ("lines", "want"),
+    [
+        (["{torn", page(at=OLD), page()], False),  # written before a line of an earlier day: not tonight's
+        ([page(at=OLD), "{torn", page()], None),
+        (["{torn"], None),
+        ([page(at=OLD), "", page(at=OLD), page()], False),
+        ([{"ts": OLD.isoformat()}, page()], False),  # dated an earlier day: whatever it is, it is not tonight's
+        (["{torn", page("lost", OLD)], False),
+        (["{torn", page(at=OLD), page("lost")], True),
+        (["{torn", page(at=OLD), "\x00\x00"], None),
+        (["{torn", {**page(), "ts": "?"}, page()], None),
+    ],
+)
+def test_clean_own_pages_a_torn_line_of_an_earlier_day_says_nothing_about_tonight(
+    tmp_path: Path, lines: list[Any], want: bool | None
+) -> None:
+    (tmp_path / "pages.jsonl").write_text("".join((x if isinstance(x, str) else json.dumps(x)) + "\n" for x in lines))
+    assert clean.own_pages_lost(tmp_path, DAY) is want
+
+
+def test_clean_own_pages_a_torn_line_that_is_not_text_is_dated_the_same_way(tmp_path: Path) -> None:
+    ok = json.dumps(page(at=OLD)).encode()
+    (tmp_path / "pages.jsonl").write_bytes(b"\xff\xfe{\n" + ok + b"\n")
+    assert clean.own_pages_lost(tmp_path, DAY) is False
 
 
 @pytest.mark.parametrize(
@@ -415,7 +456,7 @@ def test_clean_own_pages_no_data_folder_at_all_is_not_known(tmp_path: Path) -> N
 
 
 def test_clean_own_pages_an_empty_ledger_line_is_not_a_page(tmp_path: Path) -> None:
-    (tmp_path / "pages.jsonl").write_text(json.dumps(page()) + "\n\n" + json.dumps(page("lost")) + "\n")
+    (tmp_path / "pages.jsonl").write_text(json.dumps(page()) + "\n\n" + json.dumps(page()) + "\n")
     assert clean.own_pages_lost(tmp_path, DAY) is None  # a blank line is not one the writer makes: not read around
 
 

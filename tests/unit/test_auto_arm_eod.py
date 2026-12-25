@@ -6,6 +6,7 @@ known lost is clean, one lost today is not, and files that cannot be read are no
 from __future__ import annotations
 
 import datetime as dt
+import json
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -156,7 +157,7 @@ def test_eod_a_first_night_with_a_page_lost_today_is_not_clean(tmp_path: Path, h
     else:
         spool = runtime.alerts_root(r.data, job=True) / "spool" / ".p5"
         spool.mkdir(parents=True)
-        (spool / "0001.json").write_text("{}")
+        (spool / "0001.json").write_text(json.dumps({"raised": r.clock().timestamp()}))
     assert jobs._lost_page(r.data, DAY) is True
     assert jobs.eod_reconcile(r.gw, r.b, r.data) == jobs.OK
     m = marker.read(r.data)
@@ -287,3 +288,77 @@ def test_eod_a_verdict_that_cannot_be_written_fails_the_run_and_pages(
     monkeypatch.setattr(first_night, "write", full)
     assert jobs.eod_reconcile(r.gw, r.b, r.data) == jobs.FAILED
     assert "AUTO_NIGHT_UNWRITTEN" in r.pages and first_night.pending(r.data)
+
+
+# ---- what is told, and whose read of the positions it is -----------------------------------------------------------------
+def test_eod_a_night_that_is_not_clean_is_paged_as_a_notice_with_its_reasons_in_the_log(tmp_path: Path) -> None:
+    r = rig(tmp_path)
+    automatic_night(r)
+    journal_a_trade(r, stop=False)
+    assert jobs.eod_reconcile(r.gw, r.b, r.data) == jobs.OK
+    assert r.pages.count(clean.NOT_CLEAN) == 1
+    got = next(f for e, f in r.logs if e == "auto_night")
+    assert got["clean"] is False and got["reasons"] == ["STOP_NOT_BEFORE_EXIT"]
+    assert runtime.page_priority(clean.NOT_CLEAN) == runtime.page_priority("OVERNIGHT_HOLD") == 4
+    # run again that day: the pager sends one page a code and New York day
+    assert runtime.page_key(clean.NOT_CLEAN, r.clock()) == "auto_night_not_clean:2026-12-01"
+
+
+@pytest.mark.parametrize("trade", [True, False])
+def test_eod_a_clean_night_is_not_paged(tmp_path: Path, trade: bool) -> None:
+    r = rig(tmp_path)
+    automatic_night(r)
+    if trade:
+        journal_a_trade(r)
+    assert jobs.eod_reconcile(r.gw, r.b, r.data) == jobs.OK
+    assert clean.NOT_CLEAN not in r.pages
+
+
+def test_eod_the_judgement_uses_the_positions_the_run_has_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    r = rig(tmp_path)
+    automatic_night(r)
+    journal_a_trade(r)
+    real, seen = jobs._eod_run, []
+
+    def run(gw: Any, broker: Any, data_dir: Path, out: dict[str, Any]) -> int:
+        code = real(gw, broker, data_dir, out)
+        seen.append(out["held"])
+
+        def never() -> list[Any]:
+            raise AssertionError("a read of its own")
+
+        r.b.positions = never  # type: ignore[method-assign]
+        return code
+
+    monkeypatch.setattr(jobs, "_eod_run", run)
+    assert jobs.eod_reconcile(r.gw, r.b, r.data) == jobs.OK
+    assert seen == [[]] and first_night.state(r.data) == "passed"
+
+
+def test_eod_a_run_that_says_nothing_of_the_positions_has_not_read_them(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    r = rig(tmp_path)
+    automatic_night(r)
+    journal_a_trade(r)
+    monkeypatch.setattr(jobs, "_eod_run", lambda *_a: jobs.OK)
+    jobs.eod_reconcile(r.gw, r.b, r.data)
+    assert next(f for e, f in r.logs if e == "auto_night")["reasons"] == ["POSITIONS_UNREADABLE"]
+
+
+@pytest.mark.parametrize("how", ["problems", "raises"])
+def test_eod_a_journal_that_is_not_whole_is_not_a_clean_night(tmp_path: Path, how: str) -> None:
+    r = rig(tmp_path)
+    automatic_night(r)
+    journal_a_trade(r)
+    if how == "problems":
+        r.gw.j.problems = ["line 3"]
+    else:
+
+        def records() -> list[Any]:
+            raise OSError(5, "io")
+
+        r.gw.j.records = records  # type: ignore[method-assign]
+    jobs.eod_reconcile(r.gw, r.b, r.data)
+    got = next(f for e, f in r.logs if e == "auto_night")
+    assert got["clean"] is False and got["reasons"] == ["JOURNAL_UNREADABLE"] and first_night.pending(r.data)

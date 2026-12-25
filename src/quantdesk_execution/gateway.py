@@ -359,6 +359,7 @@ class Gateway:
         # LATCH: the contract has no reason of its own for it yet)
         self.latch_fault = False
         self.arm_refused: list[str] = []
+        self._refused_of: dt.date | None = None  # the New York day the refused arming was issued on
         self.intents: dict[str, dict[str, Any]] = {}
         self.results: dict[str, Result] = {}  # every answered intent: re-posts get the same answer (review A)
         self._notes_before = 0
@@ -944,10 +945,12 @@ class Gateway:
         codes = arming_violations(rec, self.now(), account.account_number, self.env, self.policy)
         return list(dict.fromkeys([*codes, *(c for c in common if c not in late), *own, *late]))
 
-    def _starting_codes(self) -> list[str]:
-        """The pre-arm codes that this process's own start explains, as they stand now. How long the lease may be
-        waited for is the chain's rule."""
+    def _starting_codes(self, account: Account | None) -> list[str]:
+        """The pre-arm codes that this process's own start explains, as they stand now, and that of an account this
+        poll could not read. How long the lease and the account may be waited for is the chain's rule."""
         out = [] if self.reconcile_clean or self._reconciled else ["RECONCILE_UNCLEAN"]
+        if account is None:
+            out.append("ACCOUNT_UNREADABLE")
         return out if self.lease.acquire() else [*out, "LEASE_NOT_HELD"]
 
     def _size_floor(self, rec: ArmingRecord) -> None:
@@ -991,7 +994,7 @@ class Gateway:
         if auto:
             judged = self.auto.judge(
                 raw, rec, self.env, lambda: self.pre_arm_codes(rec, account), armed=self.arming is not None,
-                starting=self._starting_codes,
+                starting=lambda: self._starting_codes(account),
             )  # fmt: skip
             if judged is None:
                 return
@@ -1016,9 +1019,10 @@ class Gateway:
             return
         codes = judged if judged is not None else self.pre_arm_codes(rec, account)
         if codes:
-            if codes != self.arm_refused:
-                self.page("ARM_REFUSED")
-            self.arm_refused = codes
+            issued = rec.issued_at.astimezone(et(dt.date(2000, 1, 1), "00:00").tzinfo).date()
+            if (codes, issued) != (self.arm_refused, self._refused_of):
+                self.page("ARM_REFUSED")  # asked again at every poll: once, and again for another night's arming
+            self.arm_refused, self._refused_of = codes, issued
             self.auto.settle(codes)
             return
         try:

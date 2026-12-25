@@ -11,8 +11,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from quantdesk_core.safety import DisarmReason
 
 from quantdesk_execution.auto_arm import marker, night
+from quantdesk_execution.broker.base import TransportError
 from unit import auto_arm_rig as proto
 from unit.auto_arm_world import AUTO_ENV, T, World
 
@@ -336,3 +338,57 @@ def test_wait_hook_nothing_is_taken_at_0959(tmp_path: Path) -> None:
     proto.issue(r)
     _polls(r, 1)
     assert r.gw.arming is None and proto.arms(r) == 0 and r.gw.arm_refused == ["AUTO_PAST_DEADLINE"]
+
+
+# ---- a broker account that cannot be read ------------------------------------------------------------------------------
+def _account_fails(r: Any, n: int) -> None:
+    real, left = r.b.account, [n]
+
+    def account() -> Any:
+        if left[0] > 0:
+            left[0] -= 1
+            raise TransportError("t")
+        return real()
+
+    r.b.account = account
+
+
+def test_wait_hook_an_account_that_cannot_be_read_once_is_asked_again(tmp_path: Path) -> None:
+    r = proto.rig(tmp_path)
+    proto.issue(r)
+    _account_fails(r, 2)
+    _polls(r, 1)
+    assert not r.gw.armed() and night.read(r.data).status is None and r.take_reports == [] and r.pages == []
+    _polls(r, 4)
+    assert r.gw.armed() and night.read(r.data).status == night.TAKEN and "ARM_REFUSED" not in r.pages
+
+
+def test_wait_hook_an_account_still_not_read_at_0957_is_a_refusal(tmp_path: Path) -> None:
+    r = proto.rig(tmp_path)
+    proto.issue(r)
+    _account_fails(r, 10**6)
+    r.clock.t = T.replace(minute=56, second=56)
+    r.beat()
+    r.gw.poll()
+    assert night.read(r.data).status is None
+    r.clock.t = T.replace(minute=57)
+    r.beat()
+    r.gw.poll()
+    n = night.read(r.data)
+    assert not r.gw.armed() and n.status == night.REFUSED and n.codes == ("ACCOUNT_UNREADABLE",)
+    assert "ARM_REFUSED" in r.pages
+
+
+@pytest.mark.parametrize("what", ["kill", "disarm"])
+def test_wait_hook_a_stop_while_the_account_cannot_be_read_wins(tmp_path: Path, what: str) -> None:
+    r = proto.rig(tmp_path)
+    proto.issue(r)
+    _account_fails(r, 2)
+    _polls(r, 1)
+    if what == "kill":
+        r.kill(1)
+        proto.touch(r)
+    else:
+        r.gw.disarm(DisarmReason.OWNER)
+    _polls(r, 5)
+    assert not r.gw.armed() and night.read(r.data).status == night.REFUSED and marker.read(r.data).present

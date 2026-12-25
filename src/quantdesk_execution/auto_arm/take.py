@@ -26,6 +26,7 @@ from quantdesk_core.safety import ArmingRecord
 ACTOR: Final = "auto.standing"
 ALLOWED_ENV: Final = {"paper": True}  # the one line of shipped source that names it: scripts/check_no_paper_host.py
 REPORT_SCHEMA: Final = "quantdesk/arm_taken@1"  # the api's own schema for the take report
+MAX_CODES: Final = 16  # the api takes no more in one report; the first ones are the reasons found first
 AMOUNTS: Final = ("per_trade_max_loss_usd", "per_day_max_loss_usd", "per_week_max_loss_usd", "max_positions",
                   "max_gross_usd")  # fmt: skip
 NOTED: Final = "noted"  # the api's answers to a take report (`answer`)
@@ -168,7 +169,7 @@ def report_doc(
         "ny_date": ny_date,
         "issued_at": issued_at,
         "taken": taken,
-        "codes": list(codes),
+        "codes": list(codes)[:MAX_CODES],
         "ts": to_utc_iso(now),
     }
 

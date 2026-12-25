@@ -30,6 +30,7 @@ from quantdesk_core.publish import KEY_HEADER, SIG_HEADER, TS_HEADER, sign
 
 TOTAL_S: Final = 3.0
 LEFT_MAX: Final = 4
+UNREADABLE: Final = "ANSWER_UNREADABLE"
 
 
 class ApiError(RuntimeError):
@@ -109,8 +110,8 @@ class ApiClient:
             raise ApiError("API_UNREACHABLE") from e
         if r.status_code != 200:
             raise ApiError(f"API_HTTP_{r.status_code}")
-        doc = r.json()
-        if not isinstance(doc, dict):
+        doc = _object(r)
+        if doc is None:
             raise ApiError("API_SHAPE")
         return doc
 
@@ -174,7 +175,8 @@ class ApiClient:
 
     def request_auto_arm(self, body: Mapping[str, Any]) -> tuple[int | None, tuple[str, ...]]:
         """The requester's one call: ask for tonight's automatic arming. (http status, the api's codes); the status
-        is None when no answer came. Sent once: the caller never sends it again, whatever came back."""
+        is None when no answer came. A 200 that is not a JSON object carries the code `ANSWER_UNREADABLE`. Sent
+        once: the caller never sends it again, whatever came back."""
         raw = canonical_json(dict(body)).encode()
         try:
             r = self._c.post(
@@ -184,6 +186,8 @@ class ApiClient:
             )
         except httpx.HTTPError:
             return None, ()
+        if r.status_code == 200 and _object(r) is None:
+            return 200, (UNREADABLE,)
         return r.status_code, _codes(r)
 
     def report_take(self, record: Mapping[str, Any]) -> tuple[int | None, tuple[str, ...]]:
@@ -220,6 +224,15 @@ class ApiClient:
         except httpx.HTTPError:
             return False
         return r.status_code == 200
+
+
+def _object(r: httpx.Response) -> dict[str, Any] | None:
+    """The answer's JSON object; None when its body is anything else."""
+    try:
+        doc = r.json()
+    except (ValueError, RecursionError):
+        return None
+    return doc if isinstance(doc, dict) else None
 
 
 def _codes(r: httpx.Response) -> tuple[str, ...]:

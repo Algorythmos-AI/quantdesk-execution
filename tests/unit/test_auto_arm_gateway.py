@@ -15,7 +15,6 @@ from quantdesk_core.safety import AccountPolicy, ArmingRecord
 
 from doubles.rig import Rig, calendar
 from quantdesk_execution.auto_arm import marker, night, suspended
-from quantdesk_execution.broker.base import TransportError
 from unit import auto_arm_rig as proto
 from unit.test_auto_arm_holes import _to, confirm, enter, take, taken_and_confirmed
 from unit.test_d032_env import LAB, PAPER_NUMBER
@@ -214,27 +213,18 @@ def test_hook_an_entry_under_the_automatic_arming_is_refused_before_the_confirma
     assert r.clock().astimezone(ET).hour == 9
 
 
-@pytest.mark.parametrize("read", ["account_unreadable", "calendar_stale"])
-def test_decision_to_revisit_one_failed_read_at_take_is_final_for_the_night(tmp_path: Path, read: str) -> None:
+def test_decision_to_revisit_one_failed_read_at_take_is_final_for_the_night(tmp_path: Path) -> None:
     """Carried from the prototype's hole tests. One read that failed at the single poll that judged the arming,
     healed two seconds later while the record is still served: the night stays off, in this process and in the
-    next. Whether a transient read should cost the whole night is the owner's decision; until he takes it, this is
-    the behaviour."""
+    next. Whether a transient read should cost the whole night is the owner's decision; until it is taken, this is
+    the behaviour. The broker account is the exception: it is asked again until 09:57 (`test_auto_arm_wait.py`)."""
     r = proto.rig(tmp_path)
-    real_account, real_calendar = r.b.account, r.gw.calendar
-
-    def down() -> Any:
-        raise TransportError("HTTP 503")
-
-    if read == "account_unreadable":
-        r.b.account = down  # type: ignore[method-assign]
-    else:
-        r.market.cal = None
-        r.gw.calendar = None
+    real_calendar = r.gw.calendar
+    r.market.cal = None
+    r.gw.calendar = None
     proto.issue(r)
     r.gw.poll()
-    assert not r.gw.armed() and read.upper() in r.gw.arm_refused, r.gw.arm_refused
-    r.b.account = real_account  # type: ignore[method-assign]
+    assert not r.gw.armed() and "CALENDAR_STALE" in r.gw.arm_refused, r.gw.arm_refused
     r.gw.calendar = real_calendar
     r.market.cal = calendar()
     proto.later(r, 2)

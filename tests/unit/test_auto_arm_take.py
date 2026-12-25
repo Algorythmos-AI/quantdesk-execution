@@ -112,6 +112,23 @@ def test_take_a_kill_set_and_cleared_since_the_issue_refuses(tmp_path: Path) -> 
     assert w.judge(raw, rec) == ["KILL_SINCE_ISSUE"]
 
 
+def test_take_a_kill_set_and_cleared_before_the_issue_and_after_the_last_look_refuses(tmp_path: Path) -> None:
+    """The poll that takes it would find the folder changed a moment later, disarm and suspend: refused instead."""
+    w = World(tmp_path)
+    w.chain.started()
+    w.chain.step(None)
+    w.kill(1)
+    w.kill_clear()
+    w.later(2)
+    raw, rec = w.record()
+    assert take.kill_codes(rec, take.kill_view(w.chain.kill_root, w.chain.engines)) == []  # older than the arming
+    codes = w.judge(raw, rec)
+    assert codes == ["KILL_SINCE_ISSUE"]
+    w.settle(codes)
+    w.chain.step(None)
+    assert w.night().status == night.REFUSED and marker.read(w.data).code == "KILL"
+
+
 # ---- the suspended marker ------------------------------------------------------------------------------------------
 @pytest.mark.parametrize("how", ["written", "empty", "garbage", "a_folder", "no_permission"])
 def test_take_refused_while_the_marker_is_there_or_cannot_be_read(tmp_path: Path, how: str) -> None:
@@ -298,7 +315,6 @@ def test_take_the_next_day_is_a_new_night(tmp_path: Path) -> None:
     assert w.chain.step(None) is None  # the window ended
     w.later(17 * 3600 + 48 * 60)
     w.at(9, 48)
-    w.touch(w.t - dt.timedelta(hours=20))
     raw, rec = w.record()
     assert w.judge(raw, rec) == []
 
@@ -546,7 +562,7 @@ def test_take_no_entry_until_the_api_has_noted_the_take_even_with_a_valid_confir
     w.later(2)
     assert w.chain.step(rec) is None  # the answer of the fourth send: the api took note
     assert w.chain.entry_codes(rec) == []
-    assert len(w.reports) == 4 and "ARM_TAKE_REPORT_FAILED" in w.pages
+    assert len(w.reports) == 4 and w.pages == []  # noted 47 s after the take
 
 
 def test_take_never_noted_by_the_deadline_is_dropped_though_root_confirmed(tmp_path: Path) -> None:
@@ -678,6 +694,111 @@ def test_take_report_pages_are_paged_again_on_a_later_night(tmp_path: Path) -> N
     assert w.chain.step(rec) == auto_arm.DROP
     w.t = w.t + dt.timedelta(days=1)
     w.chain.step(None)
+    for _ in range(2):
+        w.report_answers = [(None, ())] * 99
+        rec = w.take()
+        w.later(60)
+        w.chain.step(rec)
+        w.t = w.t + dt.timedelta(days=1)
+        w.chain.step(None)
+        w.report_answers = []
+        w.chain.step(None)
+    assert w.pages.count("ARM_TAKE_REPORT_REFUSED") == 2 and w.pages.count("ARM_TAKE_REPORT_FAILED") == 2
+
+
+# ---- nothing of last night counts tonight ------------------------------------------------------------------------------
+def _next_night(w: World) -> None:
+    w.chain.step(None)
+    w.reports.clear()
+    w.t = w.t.replace(hour=9, minute=48, second=0) + dt.timedelta(days=1)
+    w.chain.step(None)
+    w.reports.clear()
+    w.pages.clear()
+
+
+def test_take_last_nights_refusal_by_the_api_does_not_drop_tonights_arming(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    w.report_answers = [(409, ("NO_SUCH_ARMING",))]
+    assert w.chain.step(w.take()) == auto_arm.DROP
+    _next_night(w)
+    rec = w.take()
+    w.confirm()
+    for _ in range(3):
+        assert w.chain.step(rec) is None
+        w.later(2)
+    assert w.chain.entry_codes(rec) == [] and w.night().status == night.TAKEN
+
+
+def test_take_last_nights_note_and_confirmation_open_nothing_tonight(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    rec = w.take()
+    w.confirm()
+    w.chain.step(rec)
+    assert w.chain.entry_codes(rec) == []
+    _next_night(w)
+    w.report_answers = [(None, ())] * 500
+    rec = w.take()
+    assert w.chain.step(rec) is None and w.chain.entry_codes(rec) == ["AUTO_UNCONFIRMED"]
+    w.confirm()
+    assert w.chain.step(rec) is None and w.chain.entry_codes(rec) == ["AUTO_TAKE_UNREPORTED"]
+    w.at(9, 59, 0)
+    assert w.chain.step(rec) == auto_arm.DROP
+
+
+# ---- the page about a take the api did not note ------------------------------------------------------------------------
+def test_take_not_noted_is_paged_only_60_s_after_the_take_and_once(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    w.report_answers = [(None, ())] * 500
+    rec = w.take()
+    for _ in range(59):
+        w.later(1)
+        w.chain.step(rec)
+    assert len(w.reports) >= 3 and w.pages == []
+    w.later(1)
+    w.chain.step(rec)
+    assert w.pages == ["ARM_TAKE_REPORT_FAILED"]
+    for _ in range(100):
+        w.later(1)
+        w.chain.step(rec)
+    assert w.pages == ["ARM_TAKE_REPORT_FAILED"]
+
+
+def test_take_noted_within_60_s_is_never_paged(tmp_path: Path) -> None:
+    w = World(tmp_path)
     w.report_answers = [(None, ())] * 3
-    w.take()
-    assert w.pages.count("ARM_TAKE_REPORT_REFUSED") == 2 and w.pages.count("ARM_TAKE_REPORT_FAILED") == 1
+    rec = w.take()
+    for _ in range(200):
+        w.later(1)
+        w.chain.step(rec)
+    assert len(w.reports) == 4 and w.pages == []
+
+
+def test_take_not_noted_is_paged_also_when_it_was_let_go_meanwhile(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    w.at(9, 58, 30)
+    w.report_answers = [(None, ())] * 500
+    rec = w.take()
+    w.confirm()
+    w.at(9, 59, 0)
+    assert w.chain.step(rec) == auto_arm.DROP and w.pages == []
+    w.at(9, 59, 30)
+    w.chain.step(None)
+    assert w.pages == ["ARM_TAKE_REPORT_FAILED"]
+
+
+def test_take_a_refusal_the_api_does_not_answer_is_not_a_take_that_was_not_noted(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    w.report_answers = [(None, ())] * 500
+    raw, rec = w.record()
+    codes = w.judge(raw, rec, env=OTHER_ENV)
+    assert codes
+    w.settle(codes)
+    for _ in range(120):
+        w.later(1)
+        w.chain.step(None)
+    assert len(w.reports) >= 4 and w.pages == []
+
+
+def test_take_a_report_names_16_codes_at_most() -> None:
+    doc = take.report_doc("live-main", "2026-12-01", T.isoformat(), False, [f"C{i}" for i in range(40)], T)
+    assert doc["codes"] == [f"C{i}" for i in range(16)]

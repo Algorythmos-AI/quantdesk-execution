@@ -93,7 +93,7 @@ def test_send_one_at_a_time_and_one_that_never_comes_back_is_left_behind(tmp_pat
     assert len(w.held) == 1 and w.pages == []
     w.later(1)
     w.chain.step(rec)
-    assert len(w.held) == 2 and w.pages == ["ARM_TAKE_REPORT_FAILED"]
+    assert len(w.held) == 2 and w.pages == []
     first, second = w.held
     w.report_answers = [(422, ("NO_SUCH_ARMING",))]
     first()  # the late answer of the one left behind is nobody's
@@ -172,7 +172,7 @@ def test_send_with_no_thread_to_be_had_is_a_failed_send(tmp_path: Path) -> None:
     for _ in range(2):
         assert w.chain.step(rec) is None
         w.later(1)
-    assert w.pages == ["ARM_TAKE_REPORT_FAILED"] and w.chain.entry_codes(rec) == ["AUTO_UNCONFIRMED"]
+    assert w.reports == [] and w.chain.entry_codes(rec) == ["AUTO_UNCONFIRMED"]
     w.chain.spawn = w._spawn
     w.later(5)
     w.chain.step(rec)

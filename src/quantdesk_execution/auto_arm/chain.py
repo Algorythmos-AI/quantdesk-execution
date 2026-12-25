@@ -94,6 +94,8 @@ THREAD: Final = "auto-take-report"
 CLEAR_EVERY_S: Final = 30.0
 SAME_STOP_S: Final = 60.0  # a disarm said again later than this is another stop, however many polls lie between
 LEASE_WAIT_S: Final = 150.0  # after a start the old process's lease (`lease.TTL`, 120 s) may still run
+ACCOUNT_UNTIL: Final = dt.time(9, 57)  # New York: until then an account that cannot be read is asked again
+UNNOTED_S: Final = 60.0  # a take the api has not answered for this long is paged
 AHEAD_S: Final = 5.0  # an arming issued up to this far ahead of our clock waits for its second
 
 
@@ -194,6 +196,7 @@ class Chain:
         self._confirmed = False
         self._noted = False  # the api answered 200 to the report of this night's take
         self._api_refused = False  # the api answered the report of this night's take with a refusal
+        self._unnoted_since: dt.datetime | None = None  # the take, while the api has answered nothing about it
         self._owed: tuple[str, dt.datetime] | None = None  # a stop whose marker could not be written
         self._polls = 0
         self._said: dict[str, tuple[int, dt.datetime]] = {}  # each disarm's last report: its poll and its time
@@ -205,7 +208,6 @@ class Chain:
         self._kill_seen: float | None = None  # the kill folder's time of last change, when it was last known
         self._kill_blind = False  # the last look at the kill folder could not read it
         self._started_at: dt.datetime | None = None
-        self._waited: str | None = None  # the record that was read and not judged yet
         # what the api has not answered yet, each with its last moment: at most one report an arming
         self._reports: list[_Report] = []
         self.spawn = spawn
@@ -397,11 +399,10 @@ class Chain:
         """The codes that refuse this automatic arming; [] takes it. None: this record was judged before by this
         process, and whatever was decided stands; or it waits (`_waits`) and the next poll asks again. `pre_arm` is
         the gateway's own pre-arm check, run last; `starting`: those of its codes that this process's own start
-        explains, as they stand now (no reconcile has run yet, the lease is not ours yet)."""
+        explains, as they stand now (no reconcile has run yet, the lease is not ours yet), and an account not read."""
         if raw == self._seen:
             return None
         if self.wired and self.serving and self._waits(raw, rec, env, pre_arm, armed=armed, starting=starting):
-            self._waited = raw
             return None
         self._seen, self._pending = raw, None
         if not self.wired:
@@ -430,7 +431,7 @@ class Chain:
         else:
             codes.append("AUTO_STATE_UNREADABLE")  # no confirmation could ever be checked against this arming
         codes += take.yes_codes(rec, auto)
-        codes += self._kill_codes(raw, rec)
+        codes += self._kill_codes(rec)
         if armed:
             codes.append("ALREADY_ARMED")
         codes += [c for c in pre_arm() if c not in codes]
@@ -445,12 +446,12 @@ class Chain:
         codes = [BEFORE_YES] if yes is not None and rec.issued_at < yes else []
         return [*codes, BEFORE_STOP] if k.stop is not None and rec.issued_at < k.stop else codes
 
-    def _kill_codes(self, raw: str, rec: ArmingRecord) -> list[str]:
-        """The kill folder against this arming. For one that waited, also a change since the last poll's look: a kill
-        set and cleared before the arming's own second came is not `since its issue`."""
+    def _kill_codes(self, rec: ArmingRecord) -> list[str]:
+        """The kill folder against this arming, and against the last poll's look: a kill set and cleared after that look
+        and before the arming's own second is not `since its issue`, and this poll suspends for it (`_killed`)."""
         view = take.kill_view(self.kill_root, self.engines)
         codes = take.kill_codes(rec, view)
-        if not codes and raw == self._waited and self._kill_seen is not None and view.changed != self._kill_seen:
+        if not codes and self._kill_seen is not None and view.changed != self._kill_seen:
             codes = ["KILL_SINCE_ISSUE"]
         return codes
 
@@ -458,7 +459,8 @@ class Chain:
         self, raw: str, rec: ArmingRecord, env: object, pre_arm: Callable[[], list[str]], *, armed: bool,
         starting: Callable[[], Iterable[str]],
     ) -> bool:  # fmt: skip
-        """Nothing is against this arming but this process's own start, or that its second has not come yet. Reads
+        """Nothing is against this arming but this process's own start, a broker account that this poll could not read
+        (until 09:57), or that its second has not come yet. Reads
         only: every check of the judgement is asked, nothing of the night is written, and the judgement that follows the wait asks
         them all again. Whatever else is found, or fails, is judged at once."""
         now, today = self.now(), self._today(self.now())
@@ -470,11 +472,13 @@ class Chain:
             may = set(starting())
             if self._started_at is None or not 0 <= (now - self._started_at).total_seconds() < LEASE_WAIT_S:
                 may.discard("LEASE_NOT_HELD")
+            if now.astimezone(ET).time() >= ACCOUNT_UNTIL:
+                may.discard("ACCOUNT_UNREADABLE")
             if ahead:
                 may.add("ARM_NOT_STARTED")
             if not may:
                 return False  # the usual night: judged at once, and every check is asked once
-            codes = [*take.record_codes(rec, env, now), *self._kill_codes(raw, rec), *pre_arm()]
+            codes = [*take.record_codes(rec, env, now), *self._kill_codes(rec), *pre_arm()]
         except Exception:  # noqa: BLE001 — the judgement meets it once; here it would come back at every poll
             return False
         if not set(codes) <= may or not (codes or ahead):
@@ -504,6 +508,7 @@ class Chain:
             self._confirmed = self._noted = self._api_refused = False
             self._paged -= {"ARM_TAKE_REPORT_FAILED", "ARM_TAKE_REPORT_REFUSED"}  # a new night pages again
             self._write_night(self._night, now)  # not written: `judging` stays, and a restart suspends
+            self._unnoted_since = None if why else now
         self._owe(p.ny_date, p.issued_at, why, p.until, now)
 
     def _owe(self, ny_date: str, issued_at: str, why: tuple[str, ...], until: str, now: dt.datetime) -> None:
@@ -561,8 +566,8 @@ class Chain:
         if taken and how == take.NOTED and confirm.past_deadline(now, dt.date.fromisoformat(doc["ny_date"])):
             how = take.NOT_KNOWN  # the api answers 200 to a take it hears of too late: that notes nothing
         if how == take.NOT_KNOWN:
-            self._page_once("ARM_TAKE_REPORT_FAILED")  # root confirms only what the api shows as taken
             return
+        self._unnoted_since = None
         self._reports = [x for x in self._reports if x is not r]  # answered: never sent again
         if not taken and self._night.untold and self._night.issued_at == doc["issued_at"]:
             self._night = self._night.to(str(self._night.status), untold=False)
@@ -613,6 +618,8 @@ class Chain:
             self._polls += 1
             self._look_at_hand(read=True)
             self._collect()
+            if self._unnoted_since is not None and (self.now() - self._unnoted_since).total_seconds() >= UNNOTED_S:
+                self._page_once("ARM_TAKE_REPORT_FAILED")  # root confirms only what the api shows as taken
             act = self._step(arming)
             # the poll's one api call, the last thing in it: a report that is due, else the state (`_maybe_clear`)
             if not self._send_report():

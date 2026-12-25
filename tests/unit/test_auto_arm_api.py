@@ -186,3 +186,20 @@ def test_api_calls_that_never_end_do_not_pile_up() -> None:
     while c.report_take({"x": 1})[0] != 200 and time.monotonic() < deadline:
         time.sleep(0.02)
     assert len(seen) > LEFT_MAX  # they ended: calls go out again
+
+
+def test_api_a_call_that_gets_no_thread_leaves_its_place_free(monkeypatch: pytest.MonkeyPatch) -> None:
+    c = ApiClient(
+        "http://api:8000", "k", SecretStr("r" * 32),
+        transport=httpx.MockTransport(lambda _r: httpx.Response(200, json={"auto": {"granted": True}})),
+    )  # fmt: skip
+
+    def none(_self: Any) -> None:
+        raise RuntimeError("can't start new thread")
+
+    with monkeypatch.context() as m:
+        m.setattr(threading.Thread, "start", none)
+        for _ in range(20):
+            with pytest.raises(ApiError):
+                c.auto_state()
+    assert c.auto_state() == {"granted": True}

@@ -28,6 +28,7 @@ from quantdesk_execution.auto_arm import confirm as confirm_file
 from quantdesk_execution.auto_arm import first_night
 from quantdesk_execution.auto_arm import marker as marker_file
 from quantdesk_execution.auto_arm import night as night_file
+from quantdesk_execution.outbox.journal import JournalError
 from quantdesk_execution.reconcile import eod
 from quantdesk_execution.risk import latches as latch_files
 from unit import auto_arm_rig as proto  # the rig helpers: `rig`, `issue`, `touch`, `later`, `arms`
@@ -740,3 +741,49 @@ def test_hole_c2_an_arming_the_api_withdraws_with_no_answer_to_its_take_ends_as_
     _polls(r, 30)
     assert [(x["taken"], x["codes"]) for x in r.take_reports][-1] == (False, ["AUTO_TAKE_UNREPORTED"])
     assert _end_of_day(r) == {} and first_night.pending(r.data) and not marker_file.read(r.data).present
+
+
+# ---- the page of a refused night ---------------------------------------------------------------------------------------
+def test_hole_h_the_same_refusal_on_a_second_night_is_paged_again(tmp_path: Path) -> None:
+    r = proto.rig(tmp_path)
+    r.auto["grant_figures_sha256"] = None
+    take(r)
+    _polls(r, 3)
+    assert r.gw.arm_refused == ["AUTO_STATE_UNREADABLE"] and r.pages.count("ARM_REFUSED") == 1
+    r.arm_record = None
+    _polls(r, 1)
+    r.clock.t = T + dt.timedelta(days=1) - dt.timedelta(minutes=8)
+    r.verify_pager()
+    _polls(r, 2)
+    r.clock.t = T + dt.timedelta(days=1)
+    _polls(r, 1)
+    r.pages.clear()
+    take(r)
+    _polls(r, 3)
+    assert r.gw.arm_refused == ["AUTO_STATE_UNREADABLE"] and r.pages.count("ARM_REFUSED") == 1
+
+
+def test_hole_h_the_owners_arming_refused_at_every_poll_is_paged_once(tmp_path: Path) -> None:
+    r = proto.rig(tmp_path)
+    r.arm_record = r.arm_doc(env="live", actor="owner", issued_at=r.clock().isoformat())
+    _polls(r, 5)
+    assert not r.gw.armed() and r.gw.arm_refused and r.pages.count("ARM_REFUSED") == 1
+
+
+def test_hole_h_an_arming_the_journal_does_not_take_is_no_arming_and_the_api_is_told(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    r = proto.rig(tmp_path)
+    real = r.gw.j.append
+
+    def append(doc: Any) -> Any:
+        if doc.get("type") == "arm":
+            raise JournalError("full")
+        return real(doc)
+
+    monkeypatch.setattr(r.gw.j, "append", append)
+    take(r)
+    _polls(r, 2)
+    n = night_file.read(r.data)
+    assert not r.gw.armed() and n.status == night_file.REFUSED and n.codes == ("JOURNAL_FAILURE",)
+    assert [(x["taken"], x["codes"]) for x in r.take_reports] == [(False, ["JOURNAL_FAILURE"])]

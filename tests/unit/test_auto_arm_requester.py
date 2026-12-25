@@ -9,6 +9,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import os
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +20,7 @@ from quantdesk_core.clock import ET
 from quantdesk_core.publish import verify
 
 from quantdesk_execution.api_client import ApiClient
-from quantdesk_execution.auto_arm import requester
+from quantdesk_execution.auto_arm import lock, requester
 
 KEY = SecretStr("r" * 32)
 SHA = "ab" * 32
@@ -217,7 +218,7 @@ AUTO = {
 
 def state_of(auto: Any, now: dt.datetime = T) -> dict[str, Any] | None:
     api = Api(httpx.Response(200, json={"arms": [], **({"auto": auto} if auto is not ... else {})}))
-    doc = requester.state(api.client(now), now)
+    doc = requester.state(api.client(now), lambda: now)
     assert api.seen[0].method == "GET" and api.seen[0].url.path == "/control/state"
     return doc
 
@@ -275,7 +276,7 @@ def test_requester_state_with_no_auto_object_is_no_document(auto: Any) -> None:
 
 @pytest.mark.parametrize("answer", [httpx.Response(503), httpx.Response(200, json=[]), httpx.ConnectError("down")])
 def test_requester_state_that_cannot_be_read_is_no_document(answer: Any) -> None:
-    assert requester.state(Api(answer).client(), T) is None
+    assert requester.state(Api(answer).client(), lambda: T) is None
 
 
 # ---- the command -----------------------------------------------------------------------------------------------------
@@ -327,3 +328,59 @@ def test_requester_has_one_key_of_its_own_and_reads_no_other_secret(tmp_path: Pa
     (tmp_path / "qd_publish_key").write_text("the gateway's own")
     s = requester.RequesterSecrets.load(secrets_dir=tmp_path)
     assert s.qd_auto_arm_key.get_secret_value() == "k" * 32 and not hasattr(s, "qd_publish_key")
+
+
+# ---- two starts, an answer that is no answer, the time of the state --------------------------------------------------------
+def test_requester_two_starts_at_the_same_moment_send_once(night: Path) -> None:
+    api, gate, got = Api(), threading.Barrier(8), []
+
+    def one() -> None:
+        gate.wait()
+        got.append(ask(night, api).result)
+
+    for _ in range(10):
+        (night / "state" / requester.MARK_FILE).unlink(missing_ok=True)
+        api.seen.clear()
+        got.clear()
+        ts = [threading.Thread(target=one) for _ in range(8)]
+        for t in ts:
+            t.start()
+        for t in ts:
+            t.join()
+        assert len(api.seen) == 1 and sorted(got) == ["already_sent"] * 7 + ["requested"]
+
+
+def test_requester_a_mark_another_start_holds_sends_nothing(night: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("quantdesk_execution.auto_arm.lock.WAIT_S", 0.02)
+    api = Api()
+    with lock.locked(night / "state") as held:
+        assert held and ask(night, api).result == "mark_unwritable"
+    assert api.seen == [] and ask(night, api).result == "requested"
+
+
+@pytest.mark.parametrize("body", [b"", b"<html>", b"[]", b"null", b"[" * 100_000, b"\xff\xfe"])
+def test_requester_a_200_that_is_not_the_apis_document_is_unclear(night: Path, body: bytes) -> None:
+    api = Api(httpx.Response(200, content=body))
+    got = ask(night, api)
+    assert got.result == "unclear" and got.status == 200 and got.exit_code == 1
+    assert ask(night, api).result == "already_sent" and len(api.seen) == 1
+
+
+@pytest.mark.parametrize("body", [b"", b"<html>", b"[" * 100_000, b"\xff\xfe"])
+def test_requester_command_state_with_an_answer_that_is_not_json_prints_nothing(night: Path, body: bytes) -> None:
+    code, out = run(night, ["state"], Api(httpx.Response(200, content=body)))
+    assert code == 1 and out == []
+
+
+def test_requester_state_carries_the_time_of_the_answer(night: Path) -> None:
+    at = [T]
+
+    def slow(_req: httpx.Request) -> httpx.Response:
+        at[0] = T + dt.timedelta(seconds=3)
+        return httpx.Response(200, json={"auto": {"granted": True}})
+
+    api = ApiClient("http://api:8000", "auto-arm", KEY, transport=httpx.MockTransport(slow), clock=T.timestamp)
+    out: list[str] = []
+    env = {"QD_ACCOUNT_REF": "live-main"}
+    assert requester.main(["state"], env, client=lambda _e: api, now=lambda: at[0], out=out.append) == 0
+    assert dt.datetime.fromisoformat(json.loads(out[0])["ts"]) == T + dt.timedelta(seconds=3)

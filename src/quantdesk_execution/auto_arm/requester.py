@@ -12,9 +12,10 @@ guards is its own promise, ONE request a night:
 - outside 09:48 to 09:55 New York nothing is sent and the night is not used (the api would refuse it anyway);
 - today's decision file must read and carry today's date and a well-formed figures hash, which the request names:
   without it there is nothing to ask for;
-- its mark (`auto-arm-requested`, in its own state folder) is written BEFORE the request leaves. A mark of today,
-  or one that cannot be read or written, sends nothing;
-- an answer that is lost, late or a server fault is `unclear`, and is never sent again. The night's outcome is then
+- its mark (`auto-arm-requested`, in its own state folder) is written BEFORE the request leaves, and looked for and
+  written under one lock (`lock`), so of two starts at the same moment one sends. A mark of today, or one that cannot
+  be read, written or locked, sends nothing;
+- an answer that is lost, late, a server fault, or a 200 that is not the api's document is `unclear`, and is never sent again. The night's outcome is then
   read from `state`.
 
 `state` prints `quantdesk/auto-arm-state@1`: {`ny_date`, `ts`, `granted`, `granted_at`, `grant_figures_sha256`,
@@ -41,6 +42,7 @@ from quantdesk_core.config import ConfigError, FileSecrets
 
 from quantdesk_execution.api_client import ApiClient, ApiError
 from quantdesk_execution.auto_arm import confirm
+from quantdesk_execution.auto_arm.lock import locked
 from quantdesk_execution.risk.latches import durable_write
 
 STATE_SCHEMA: Final = "quantdesk/auto-arm-state@1"
@@ -108,35 +110,39 @@ def request(api: ApiClient, account_ref: str, decisions_dir: Path, state_dir: Pa
     day = ny.date().isoformat()
     if not FROM_ET <= ny.time() < UNTIL_ET:
         return Result("outside_window", day)
-    marked = _marked(state_dir, day)
-    if marked is None:
-        return Result("mark_unreadable", day)
-    if marked:
-        return Result("already_sent", day)
-    sha = _figures(decisions_dir, day)
-    if sha is None:
-        return Result("no_decision", day)
-    try:
-        durable_write(state_dir / MARK_FILE, json.dumps({"day": day, "ts": to_utc_iso(now)}))
-    except OSError:
-        return Result("mark_unwritable", day)
+    with locked(state_dir) as held:
+        marked = _marked(state_dir, day)
+        if marked is None:
+            return Result("mark_unreadable", day)
+        if marked:
+            return Result("already_sent", day)
+        sha = _figures(decisions_dir, day)
+        if sha is None:
+            return Result("no_decision", day)
+        if not held:
+            return Result("mark_unwritable", day)
+        try:
+            durable_write(state_dir / MARK_FILE, json.dumps({"day": day, "ts": to_utc_iso(now)}))
+        except OSError:
+            return Result("mark_unwritable", day)
     status, codes = api.request_auto_arm({"account_ref": account_ref, "ny_date": day, "figures_sha256": sha})
-    if status == 200:
+    if status == 200 and not codes:
         return Result("requested", day, status, codes)
     if status is not None and 400 <= status < 500:
         return Result("refused", day, status, codes)
     return Result("unclear", day, status, codes)
 
 
-def state(api: ApiClient, now: dt.datetime) -> dict[str, Any] | None:
-    """The state document from the api's `auto` object; None when there is none or the api cannot be read."""
+def state(api: ApiClient, clock: Callable[[], dt.datetime]) -> dict[str, Any] | None:
+    """The state document from the api's `auto` object, as of its answer; None when there is none or the api cannot be
+    read."""
     try:
         auto = api.auto_state()
     except ApiError:
         return None
     if not isinstance(auto, Mapping):
         return None
-    sha, night = auto.get("grant_figures_sha256"), auto.get("night")
+    sha, night, now = auto.get("grant_figures_sha256"), auto.get("night"), clock()
     doc = {
         "schema": STATE_SCHEMA,
         "ny_date": now.astimezone(ET).date().isoformat(),
@@ -182,7 +188,7 @@ def main(
         sys.stderr.write("SECRETS_UNREADABLE\n")
         return FAILED
     if argv == ["state"]:
-        doc = state(api, now())
+        doc = state(api, now)
         if doc is None:
             sys.stderr.write("STATE_UNREADABLE\n")
             return FAILED

@@ -50,7 +50,8 @@ def page_key(code: str, now: dt.datetime) -> str:
 
 WARN_PAGES: frozenset[str] = frozenset({"STOP_MOVE_WAITING", "STOP_UNDERSIZED"})
 # B1: notices at 4, like the feed pages: a lost one never turns entries off (only a lost priority-5 page does)
-NOTICE_PAGES: frozenset[str] = frozenset({"OVERNIGHT_HOLD", "EOD_RESULT_UNWRITTEN"})  # H4: evidence only
+# H4: evidence only. AUTO_NIGHT_NOT_CLEAN: automatic arming is off until the owner looks; nothing is open or armed
+NOTICE_PAGES: frozenset[str] = frozenset({"OVERNIGHT_HOLD", "EOD_RESULT_UNWRITTEN", "AUTO_NIGHT_NOT_CLEAN"})
 
 
 PAGE_LEDGER = "pages.jsonl"  # H4: one line per page, under the data folder

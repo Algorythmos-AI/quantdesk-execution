@@ -259,17 +259,20 @@ def pager_check(
 def eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path) -> int:
     """16:45 NY: the reconcile and its result file (`_eod_run`), then the first automatic night is judged."""
     day = gw.ny_date()
-    return _auto_night(gw, broker, data_dir, day, _eod_run(gw, broker, data_dir))
+    out: dict[str, Any] = {}
+    code = _eod_run(gw, broker, data_dir, out)
+    return _auto_night(gw, data_dir, day, code, out.get("held"))
 
 
-def _eod_run(gw: Gateway, broker: Broker, data_dir: Path) -> int:
+def _eod_run(gw: Gateway, broker: Broker, data_dir: Path, out: dict[str, Any]) -> int:
     """16:45 NY: journal fills vs the broker's FILL activities. A mismatch pages and blocks the next arming.
 
     H4: every run writes `eod/<date>.json`, whatever its outcome, an exception included (written, then re-raised).
     A figure it could not read is null there, never 0. A result file that cannot be written pages; it fails a run
-    that was otherwise OK."""
+    that was otherwise OK. `out["held"]` is for the judgement of the night: the positions this run read, None when it
+    could not."""
     day = gw.ny_date()
-    out: dict[str, Any] = {"code": "EOD_RECONCILE_FAILED", "res": None}
+    out.update(code="EOD_RECONCILE_FAILED", res=None, held=None)
     try:
         exit_code = _eod_reconcile(gw, broker, data_dir, day, out)
     except BaseException:
@@ -293,10 +296,11 @@ def _suspend(gw: Gateway, data_dir: Path, code: str) -> None:
         gw.page("AUTO_SUSPEND_UNWRITTEN")
 
 
-def _auto_night(gw: Gateway, broker: Broker, data_dir: Path, day: dt.date, code: int) -> int:
+def _auto_night(gw: Gateway, data_dir: Path, day: dt.date, code: int, held: list[Position] | None) -> int:
     """The first automatic night's judgement (`auto_arm.clean`), after the reconcile and its result file. Nothing
     is read or written on a night with no automatic arming, once the first night has passed, or before that day's
-    close (the job run by hand in the session). A verdict that could not be written pages and fails a run that was
+    close (the job run by hand in the session). `held`: the positions the run has read, None when it could not; nothing
+    is asked of the broker here. A night that is not clean is paged (a notice; its reasons are logged). A verdict that could not be written pages and fails a run that was
     otherwise OK."""
     if not clean.due(data_dir, day):
         return code
@@ -305,11 +309,6 @@ def _auto_night(gw: Gateway, broker: Broker, data_dir: Path, day: dt.date, code:
     if not clean.over(day, gw.now(), close):
         gw.log("auto_night", judged=False, reasons=["SESSION_NOT_OVER"])
         return code
-    positions: list[Position] | None
-    try:
-        positions = broker.positions()
-    except BrokerError:
-        positions = None
     try:
         records, journal_ok = gw.j.records(), not gw.j.problems
     except Exception:  # noqa: BLE001 — a journal that cannot be read is not a clean night
@@ -318,7 +317,7 @@ def _auto_night(gw: Gateway, broker: Broker, data_dir: Path, day: dt.date, code:
         data_dir,
         day,
         gw.now(),
-        positions=positions,
+        positions=held,
         reconcile_ok=code == OK,
         journal_ok=journal_ok,
         records=records,
@@ -328,6 +327,8 @@ def _auto_night(gw: Gateway, broker: Broker, data_dir: Path, day: dt.date, code:
     if out.verdict is not None:
         v = out.verdict
         gw.log("auto_night", judged=True, clean=v.clean, traded=v.traded, reasons=list(v.reasons))
+        if not v.clean:
+            gw.page(clean.NOT_CLEAN)
     if not out.written:
         gw.page("AUTO_NIGHT_UNWRITTEN")
         return FAILED if code == OK else code
@@ -335,6 +336,7 @@ def _auto_night(gw: Gateway, broker: Broker, data_dir: Path, day: dt.date, code:
 
 
 def _eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path, day: dt.date, out: dict[str, Any]) -> int:
+    out["held"] = _held(broker)
     out["orphans"] = _orphans(gw, broker)
     try:
         got = broker.fills(day)
@@ -366,6 +368,14 @@ def _eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path, day: dt.date, ou
         return REFUSED
     out["code"] = "OK"
     return OK
+
+
+def _held(broker: Broker) -> list[Position] | None:
+    """The positions at the end of the day, for the judgement of the night; None when they cannot be read."""
+    try:
+        return broker.positions()
+    except BrokerError:
+        return None
 
 
 def _orphans(gw: Gateway, broker: Broker) -> int | None:

@@ -193,8 +193,9 @@ def own_pages_lost(data_dir: Path, day: dt.date) -> bool | None:
     not be read (which is not clean).
 
     It reads the page ledger (`pages.jsonl`: a `lost` line dated `day`), the held loss (`page-lost.json` for `day`)
-    and the priority-5 markers still in either spool (`alerts` and `alerts-jobs`). A file that is not there, in a
-    folder that could be listed, is no loss.
+    and the priority-5 markers raised on `day` and still in either spool (`alerts` and `alerts-jobs`). A file that is
+    not there, in a folder that could be listed, is no loss. What is dated another day says nothing about `day`; a line
+    or a marker that cannot be dated may be of `day`, unless a line of an earlier day comes after it.
 
     It CANNOT see: a page of the api or of the host (their own records, in their own services); whether a page the
     pager took was delivered to a phone (the ledger says queued, not read); a loss whose ledger line could not be
@@ -207,24 +208,51 @@ def own_pages_lost(data_dir: Path, day: dt.date) -> bool | None:
             if dt.date.fromisoformat(doc["ny_date"]) == day:
                 return True
         for root in ("alerts", "alerts-jobs"):
-            if root in names and _spooled(data_dir / root):
+            if root in names and _spooled(data_dir / root, day):
                 return True
         if "pages.jsonl" not in names:
             return False
-        for line in (data_dir / "pages.jsonl").read_text(encoding="utf-8").splitlines():
-            row = json.loads(line)
-            if row["event"] == "lost" and _ny_day(row["ts"]) == day:
-                return True
-    except (OSError, ValueError, KeyError, TypeError, RecursionError, _Unreadable):
+        return _ledger_lost((data_dir / "pages.jsonl").read_bytes(), day)
+    except (OSError, ValueError, KeyError, TypeError, OverflowError, RecursionError, _Unreadable):
         return None
-    return False
 
 
-def _spooled(root: Path) -> bool:
-    """A priority-5 page still waits in this alerts root's spool. Raises OSError when a folder cannot be listed."""
+def _ledger_lost(raw: bytes, day: dt.date) -> bool | None:
+    """The ledger's word for `day`: True, a line says lost; None, a line that may be `day`'s cannot be read. The file is
+    only ever added to: what stands before a line of an earlier day is of that day or older, readable or not."""
+    lines = raw.split(b"\n")
+    if not lines[-1]:
+        lines.pop()  # the end of the last whole line
+    unread = False
+    for line in lines:
+        try:
+            row = json.loads(line.decode("utf-8"))
+            at = _ny_day(row["ts"])
+            if at < day:
+                unread = False
+            elif row["event"] == "lost" and at == day:
+                return True
+        except (ValueError, KeyError, TypeError, RecursionError, _Unreadable):
+            unread = True
+    return None if unread else False
+
+
+def _spooled(root: Path, day: dt.date) -> bool:
+    """A priority-5 page raised on `day` still waits in this alerts root's spool. Raises when a folder cannot be listed or
+    a page's time cannot be read."""
     if "spool" not in _names(root) or ".p5" not in _names(root / "spool"):
         return False
-    return any(n.endswith(".json") for n in _names(root / "spool" / ".p5"))
+    folder = root / "spool" / ".p5"
+    days = set()
+    for name in sorted(n for n in _names(folder) if n.endswith(".json")):
+        try:
+            raised = json.loads((folder / name).read_text(encoding="utf-8"))["raised"]  # seconds, by the pager
+        except FileNotFoundError:
+            continue  # sent since the folder was listed
+        if isinstance(raised, bool) or not isinstance(raised, int | float):
+            raise _Unreadable
+        days.add(dt.datetime.fromtimestamp(raised, ET).date())
+    return day in days
 
 
 def _names(folder: Path) -> set[str]:
