@@ -221,6 +221,7 @@ class Lease:
         self._renewed = False  # the last renewal was granted (`held`)
         self._good_at: float | None = None  # when the last good renewal began
         self._lost = False  # the store could not be reached since then (`unrenewed_s`)
+        self._answered_at = monotonic()  # the start of the last renewal the store answered, or of this process
 
     def acquire(self) -> bool:
         started = self._mono()  # the local window starts BEFORE the round trip, less a margin (re-review B c)
@@ -239,6 +240,7 @@ class Lease:
         # The store answered and did not grant it: the token goes at once, with no time of grace. Whether another
         # writer has the account is then for the row to say (`assert_may_reduce`), where it can be read.
         self._good_at, self._lost = started if h is not None else None, False
+        self._answered_at = started
         if h is None:
             self.token = None
             return False
@@ -273,6 +275,11 @@ class Lease:
     def window_s(self) -> float:
         """How long after the start of a good renewal this gateway may still reduce risk with the store lost."""
         return self.ttl.total_seconds() - SAFETY_MARGIN_S
+
+    def outage_s(self) -> float | None:
+        """DB-5: as `unrenewed_s`, also for a process with no good renewal: from the store's last answer, a refusal
+        too, or with none from this process's own start."""
+        return self._mono() - self._answered_at if self._lost else None
 
     def unrenewed_s(self) -> float | None:
         """DB-2: the seconds since the last good renewal began, while the store cannot be reached (the last renewal,

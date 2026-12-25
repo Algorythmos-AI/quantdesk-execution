@@ -609,11 +609,11 @@ def test_db3_a_second_gateway_gets_the_lease_only_after_our_last_send_and_we_sen
 
 
 def test_db3_a_partial_exit_is_not_started_once_the_whole_trade_is_being_closed(tmp_path: Path) -> None:
-    s = Sim(tmp_path, lots=2)
+    s = Sim(tmp_path, lots=2, call_s=0.05)  # so fast that there would be time for the part
     s.lose()
     s.r.quotes.q.pop(OCC)  # so that the close itself waits (DB-4); the part has a price of its own
     part = s.r.intent("exit", engine="options_clone", option=True, qty=1, limit=1.9, stop=None, reason="TARGET")
-    s.at = [(52.0, lambda: s.r.submit(part))]
+    s.at = [(47.0, lambda: s.r.submit(part))]
     s.run(WINDOW_S + 20)
     assert s.log == [] and s.stop_rests(2)
 
@@ -727,6 +727,57 @@ def test_db5_a_restart_in_the_middle_keeps_the_latch_and_sends_nothing(tmp_path:
     s.run_for(130)  # the old row runs out, the new process takes the lease and puts the trade in order
     s.run_for(20)
     assert s.latched and s.stop_rests() and not s.r.gw.armed()
+
+
+@pytest.mark.parametrize("trade", [True, False])
+@pytest.mark.parametrize("before", [20.0, 40.0])
+def test_db5_a_process_started_in_the_outage_counts_it_from_its_own_start(
+    tmp_path: Path, trade: bool, before: float
+) -> None:
+    s = Sim(tmp_path, trade=trade)
+    s.lose()
+    s.run(before)
+    s.r.holder = "execution.serve2"
+    s.r.restart()
+    s.run_for(40)
+    assert not s.latched  # it knows of no outage before its own start
+    s.run_for(12)
+    assert s.latched and s.paged("LATCH_DATABASE_LOST") == 1
+    s.run_for(60)
+    s.store.down = False
+    s.run_for(180)
+    assert s.r.lease.held() and not s.r.gw.armed() and "LATCHED" in s.r.gw.arm_refused
+    assert s.log == [] and (not trade or s.stop_rests())  # it held no lease: it sold nothing
+
+
+def test_db5_a_process_started_in_a_short_outage_or_with_nothing_to_arm_latches_nothing(tmp_path: Path) -> None:
+    s = Sim(tmp_path / "short")
+    s.lose()
+    s.r.restart()
+    s.run_for(40)
+    s.store.down = False
+    s.run_for(150)
+    assert not s.latched and s.r.gw.armed()
+    s = Sim(tmp_path / "off", trade=False)
+    s.r.arm_record = None
+    s.r.gw.poll()
+    s.lose()
+    s.r.restart()
+    s.run_for(100)
+    assert not s.latched
+
+
+def test_db5_a_process_refused_by_another_holder_counts_from_its_last_answer(tmp_path: Path) -> None:
+    s = Sim(tmp_path)
+    s.store.rows["live-main"] = ["execution.other", 9, s.r.clock() + dt.timedelta(minutes=2)]
+    s.r.holder = "execution.serve2"
+    s.r.restart()
+    s.run_for(60)
+    s.store.down = True
+    s.run_for(40)
+    assert not s.latched
+    s.run_for(12)
+    assert s.latched
 
 
 def test_db5_a_full_disk_at_the_same_time_leaves_a_stop_and_no_arming(tmp_path: Path, monkeypatch: Any) -> None:

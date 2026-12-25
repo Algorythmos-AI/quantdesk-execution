@@ -12716,14 +12716,20 @@ BREAKS += [
         f"{LD}::test_db5_with_no_trade_open_an_armed_gateway_latches_too_and_a_shorter_outage_does_not",
         "risk/database_lost.py",
         "with no trade open nothing is latched",
-        ("(gw.arming is not None or trades)", "trades"),
+        (
+            "self._started = self._started or gw.arming is not None or bool(trades) or gw._restore_waits()",
+            "self._started = self._started or bool(trades)",
+        ),
     ),
     b(
         "DB-5",
         f"{LD}::test_db5_neither_armed_nor_holding_nothing_is_latched",
         "risk/database_lost.py",
         "a gateway that is off is latched by an outage",
-        (" and (gw.arming is not None or trades)", ""),
+        (
+            "self._started = self._started or gw.arming is not None or bool(trades) or gw._restore_waits()",
+            "self._started = True",
+        ),
     ),
     b(
         "DB-5",
@@ -12875,6 +12881,30 @@ BREAKS += [
         "oms/manager.py",
         "a part goes out with no time left to make its stop whole again",
         ("        calls, wait_s = PART_BACK if part else (0, 0.0)\n", "        calls, wait_s = 0, 0.0\n"),
+    ),
+    b(
+        "DB-5",
+        f"{LD}::test_db5_a_process_started_in_the_outage_counts_it_from_its_own_start[20.0-True]",
+        "lease/lease.py",
+        "a process that never had the lease counts no outage",
+        (
+            "        return self._mono() - self._answered_at if self._lost else None\n",
+            "        return self.unrenewed_s()\n",
+        ),
+    ),
+    b(
+        "DB-5",
+        f"{LD}::test_db5_a_process_started_in_the_outage_counts_it_from_its_own_start[20.0-False]",
+        "risk/database_lost.py",
+        "an arming that waits to be restored is not counted as armed",
+        (" or gw._restore_waits()", ""),
+    ),
+    b(
+        "DB-5",
+        f"{LD}::test_db5_a_process_refused_by_another_holder_counts_from_its_last_answer",
+        "lease/lease.py",
+        "an outage after a refusal is counted from the process's start",
+        ("        self._answered_at = started\n", ""),
     ),
 ]
 

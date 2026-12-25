@@ -119,7 +119,7 @@ class DatabaseLost(Outage):
         """Right after the poll's renewal, before the poll reads the broker."""
         self._tried.clear()
         self.refused.clear()
-        if self.gw.lease.unrenewed_s() is None:  # granted, or refused: this outage is over
+        if self.gw.lease.outage_s() is None:  # granted, or refused: this outage is over
             if self.gw.lease.token is None:
                 for t in self._active(self._bare):  # refused: nothing may be sent for it any more
                     self._say(t, NO_STOP)
@@ -178,11 +178,13 @@ class DatabaseLost(Outage):
     def _poll(self) -> None:
         gw = self.gw
         trades = gw.oms.active()
-        if self.closing() and (gw.arming is not None or trades):
-            self._started = True
+        lost_s = gw.lease.outage_s()
+        if lost_s is not None and lost_s >= START_S and self._failed >= FAILED_RENEWALS:
+            # `_restore_waits`: a process started in the outage cannot restore its arming before the store is back
+            self._started = self._started or gw.arming is not None or bool(trades) or gw._restore_waits()
         if self._started or self.owed:
             self._trip()  # on disk before anything is sent for it
-        if self._started and gw._snapshot_usable():
+        if self._started and gw.lease.token is not None and gw._snapshot_usable():  # no lease: nothing may be sold
             for t in trades:
                 # a kill, the session's end and the expiry close it themselves, under their own reason
                 if t.active and not gw._own_close_due(t) and not self.late(SELL_CALLS if t.stop_broker_id else 0):
