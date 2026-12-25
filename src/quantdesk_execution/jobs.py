@@ -384,6 +384,7 @@ def _auto_night(gw: Gateway, data_dir: Path, day: dt.date, code: int, held: list
         records=records,
         lost_page=_lost_page(data_dir, day),
         close=close,
+        result_unknown=any(t.result_unknown and t.date == day.isoformat() for t in gw.oms.trades.values()),
     )
     if out.verdict is not None:
         v = out.verdict

@@ -639,7 +639,7 @@ def test_kr1_a_sell_that_filled_without_a_price_is_not_sold_again(
     assert len(sells(r, OCC)) == 1 and r.b.held_qty(OCC) == 0 and t.held == 0
 
 
-def test_kr1_a_price_that_never_comes_stops_new_entries_and_nothing_is_sold(
+def test_kr1_a_price_that_never_comes_is_paged_and_nothing_is_sold(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     r, t = _held(tmp_path, lax=True)
@@ -653,6 +653,7 @@ def test_kr1_a_price_that_never_comes_stops_new_entries_and_nothing_is_sold(
     assert (r.clock() - asked).total_seconds() <= 40
     run(r, 330, every=2)
     assert not sells(r, OCC) and r.b.held_qty(OCC) == 0 and _stops_sent(r) == 1
+    assert r.pages.count("FILL_PRICE_MISSING") == 1
     assert t.result_unknown and "FLATTEN_NOT_FLAT" not in r.pages  # it is flat: only its result is not known
     entry = r.intent(engine=ENGINE, option=True, occ=OTHER, qty=1, limit=2.0, stop=1.5, max_loss=1000)
     assert "RESULT_UNKNOWN" in r.submit(entry).codes

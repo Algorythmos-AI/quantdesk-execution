@@ -90,6 +90,7 @@ SILENT: Final = {
     "CALENDAR_UNAVAILABLE": "entries",
     "DATABASE_LOST_NOT_LATCHED": "entries",
     "ENTITLEMENT_LOST": "entries",
+    "FILL_PRICE_MISSING": "entries",  # the lots are sold, the result is unknown: no entry until it is known
     "KILL_FILE_UNREADABLE": "entries",
     "PREDECESSOR_PAGE_UNCLAIMED": "entries",
     # the automatic arming: a night stays off, or its record is late

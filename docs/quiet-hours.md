@@ -36,6 +36,10 @@ that comes with another branch is decided before it is merged. It sees the usual
 constant, a local name, a function that hands its code on). It does not see all of them: not a code out of a dict, for
 example, nor one passed through `getattr`, `*args` or a lambda. A page it misses rings while a trade may be open.
 
+`FILL_PRICE_MISSING` is silent and means: sold, result unknown. The broker has told a sale for a minute without its price. The
+lots are gone, nothing is to be done for them; no entry is taken until the price is known, or the day is over, and the first
+automatic night does not pass on it.
+
 `EXIT_STOP_UNCONFIRMED` (an exit waits for the end of a stop that may still rest) is silent: a trade with no known stop
 rings by its own page. `FLATTEN_DEFERRED` (no quote, or a halt) is silent: the stop rests and the close is tried at every poll;
 `FLATTEN_FAILED` too. When such a close goes on for five minutes, `FLATTEN_NOT_FLAT` rings. Core's own notices

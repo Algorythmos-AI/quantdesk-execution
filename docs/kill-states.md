@@ -632,8 +632,9 @@ at 50 s, a cancel that lands after 20 s, the store back at 62 s: sold at 185 s, 
 **A fill without its price.** What the broker tells as filled counts as sold at once, also when it gives no price yet: no
 sell and no new stop goes out for that lot. Any other lot of the trade is closed or protected as usual. Only the price
 stays open. It is asked for in two polls, then every 30 s, by the order's id and in the order list, also for a trade that
-closed that day. Until it is known no entry is taken (`RESULT_UNKNOWN`), for the rest of that day if it never comes; no page
-says so.
+closed that day, and on later days for one that sold lots without a price. After a minute without it `FILL_PRICE_MISSING`
+is paged, once a trade and silent in the quiet hours. Until the price is known no entry is taken that day
+(`RESULT_UNKNOWN`). The wait never ends in a sell or a stop for those lots.
 
 **What closes a trade, and what does not**
 

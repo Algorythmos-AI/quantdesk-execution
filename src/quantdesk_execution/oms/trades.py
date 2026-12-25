@@ -160,6 +160,10 @@ class Trade:
         return bool(self.unpriced) or (self.avg_entry is None and self.sold_qty > 0)
 
     @property
+    def price_overdue(self) -> bool:
+        return self.result_unknown and any(n[1:2] == ["FILL_PRICE_MISSING"] for n in self.notes)
+
+    @property
     def option(self) -> bool:
         return self.asset_class is AssetClass.OPTION
 

@@ -969,7 +969,7 @@ BREAKS: list[Break] = [
         "oms/manager.py",
         "a trade that closed meanwhile is not asked about",
         (
-            "            if not t.active and t.date != today:\n                continue\n            for cid in (t.entry_cid",
+            "            if not t.active and t.date != today and not t.unpriced:\n                continue\n            for cid in (t.entry_cid",
             "            if not t.active:\n                continue\n            for cid in (t.entry_cid",
         ),
     ),
@@ -18701,8 +18701,58 @@ BREAKS += [
         "gateway.py",
         "an unknown result counts as no loss for the next entry",
         (
-            "        if any(t.result_unknown and t.date ==",
-            "        if any(t.result_unknown is None and t.date ==",
+            "        if self._result_unknown():\n            off",
+            "        if self._result_unknown() is None:\n            off",
+        ),
+    ),
+    b(
+        "FP-1",
+        "unit/test_told_lots.py::test_fp1_the_price_of_the_stop_the_broker_made_is_asked_for_too[10-]",
+        "oms/manager.py",
+        "nobody asks for the price of the stop the broker made with a stock's entry",
+        (
+            "            for made in [i for i in t.unpriced if i not in self.s.ob.by_broker_id]:",
+            "            for made in list[str]():",
+        ),
+    ),
+    b(
+        "FP-1",
+        "unit/test_told_lots.py::test_fp1_a_price_that_comes_later_is_booked_once[stop-10.0-]",
+        "oms/manager.py",
+        "a price that comes when the trade is closed is not booked",
+        (
+            "                if cid != t.entry_cid:\n                    self._book_leg(",
+            "                if cid is None:\n                    self._book_leg(",
+        ),
+    ),
+    b(
+        "FP-1",
+        "unit/test_told_lots.py::test_fp1_a_price_that_comes_later_is_booked_once[stop-50.0-]",
+        "oms/manager.py",
+        "a price that is there is paged as missing",
+        (
+            "< GONE_VIEWS_S and not overdue:",
+            "< GONE_VIEWS_S:",
+        ),
+    ),
+    b(
+        "FP-1",
+        "unit/test_told_lots.py::test_fp1_a_result_unknown_for_a_minute_is_paged_once_and_known_again_when_its_price_comes",
+        "oms/manager.py",
+        "a price that never comes is never paged",
+        (
+            '                self.note_once(t, "FILL_PRICE_MISSING")',
+            "                pass",
+        ),
+    ),
+    b(
+        "FP-1",
+        "unit/test_told_lots.py::test_fp1_the_end_of_day_counts_a_sale_without_its_price",
+        "reconcile/eod.py",
+        "the end of day misses a sale without its price",
+        (
+            "        for bid in {*t.sells, *t.unpriced}:",
+            "        for bid in t.sells:",
         ),
     ),
     b(
@@ -18711,6 +18761,33 @@ BREAKS += [
         "gateway.py",
         "a stop without its price is judged as one that did not slip",
         ('            if t.unpriced or t.state != "closed" or', '            if t.state != "closed" or'),
+    ),
+    b(
+        "FP-1",
+        "unit/test_told_lots.py::test_fp1_a_first_automatic_night_whose_result_is_unknown_is_held_and_no_fault[unknown]",
+        "auto_arm/clean.py",
+        "a first automatic night passes though the result of its trade is unknown",
+        ("    if result_unknown is not False:", "    if result_unknown is None:"),
+    ),
+    b(
+        "FP-1",
+        "unit/test_told_lots.py::test_fp1_a_price_the_stream_tells_after_the_trade_closed_is_booked[stop-never]",
+        "oms/manager.py",
+        "a price the stream tells when the trade is closed is never booked",
+        (
+            "                    if leg is not None and leg.broker_id in t.unpriced:\n                        self._book_leg(",
+            "                    if leg is not None and leg.broker_id in ():\n                        self._book_leg(",
+        ),
+    ),
+    b(
+        "FP-1",
+        "unit/test_told_lots.py::test_fp1_a_price_told_on_the_next_day_is_booked_too",
+        "oms/manager.py",
+        "a price told on the next day is never booked",
+        (
+            "            if not t.active and t.date != today and not t.unpriced:",
+            "            if not t.active and t.date != today:",
+        ),
     ),
     # edits a reader might make in good faith, each of which the rest of the suite let through
     ef(
@@ -22383,10 +22460,20 @@ BREAKS += [
     ),
     b(
         "KR-1",
-        f"{KR}::test_kr1_a_price_that_never_comes_stops_new_entries_and_nothing_is_sold",
+        f"{KR}::test_kr1_a_price_that_never_comes_is_paged_and_nothing_is_sold",
         "gateway.py",
         "an entry is taken though the result of a trade is not known",
-        ("        if any(t.result_unknown and t.date ==", "        if any(False and t.date =="),
+        (
+            "        if self._result_unknown():\n            off",
+            "        if self._result_unknown() is None:\n            off",
+        ),
+    ),
+    b(
+        "KR-1",
+        f"{KR}::test_kr1_a_price_that_never_comes_is_paged_and_nothing_is_sold",
+        "oms/manager.py",
+        "a price that does not come is not paged",
+        ('                self.note_once(t, "FILL_PRICE_MISSING")\n', "                pass\n"),
     ),
     b(
         "KR-1",
