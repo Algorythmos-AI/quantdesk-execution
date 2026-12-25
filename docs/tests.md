@@ -1491,6 +1491,7 @@ last good view. docs/reconcile.md section 2 has the table.
 - `test_eodflat_every_read_that_times_out_twice_is_asked_twice_and_in_time`
 - `test_eodflat_what_the_second_try_shows_is_blocked_and_told_before_the_fills_are_asked`
 - `test_eodflat_open_orders_that_fail_twice_leave_a_refused_entry_open_before_the_fills`
+- `test_eodflat_only_the_reads_that_are_asked_twice_have_less_time_to_answer`
 - `test_eodflat_the_serving_gateway_s_reads_keep_their_back_off_and_their_limits`
 - `test_eodflat_the_not_flat_block_names_the_date_and_its_own_code_and_no_mismatch`
 - `test_eodflat_a_block_already_there_is_left_as_the_owner_will_find_it`

@@ -122,8 +122,8 @@ ends `OK` stands as the night's result when the 16:45 run is then missed.
 
 **A second try.** The account, the positions, the open orders and the fills are each asked once more, 2 s later, when
 no answer came: a timeout, no connection, a 5xx or a 429 (whatever its `Retry-After`). A refusal (401, 403 and the
-like) and an answer that cannot be used are never asked again. Each of the run's calls has 5 s to answer, not the
-gateway's 10, and no second try begins 43.5 s after the run's start, so the run is under a minute with every one of
+like) and an answer that cannot be used are never asked again. Each of these calls has 5 s to answer, not the usual
+10 (the cash flows and the option events, asked once, keep it), and no second try begins 43.5 s after the run's start, so the run is under a minute with every one of
 them failing twice. An earlier read's back-off or cool-down does not keep a later one from being asked.
 
 The cash flows, the option events, the day's P&L and the deliveries are done whatever the outcome, unless the fills or

@@ -13364,7 +13364,7 @@ BREAKS += [
     ef(
         "no_read_is_asked_a_third_time_and_none_is_refused_for_another_s_fault[429-for-a-minute]",
         "a 429's cool-down refuses every later read unsent",
-        ('pool, timeout = "priority", ONE_RUN_TIMEOUT', "timeout = ONE_RUN_TIMEOUT"),
+        ('            pool = "priority"  # no cool-down holds it\n', ""),
         file="broker/alpaca.py",
     ),
     ef(
@@ -13375,7 +13375,13 @@ BREAKS += [
     ef(
         "every_read_that_times_out_twice_is_asked_twice_and_in_time",
         "a read of the run waits as long as the gateway's do",
-        ('"priority", ONE_RUN_TIMEOUT', '"priority", TIMEOUT'),
+        ("ONE_RUN_TIMEOUT if path in ONE_RUN_TWICE else timeout", "timeout"),
+        file="broker/alpaca.py",
+    ),
+    ef(
+        "only_the_reads_that_are_asked_twice_have_less_time_to_answer",
+        "every read of the run has the short limit, those with one try too",
+        ("ONE_RUN_TIMEOUT if path in ONE_RUN_TWICE else timeout", "ONE_RUN_TIMEOUT"),
         file="broker/alpaca.py",
     ),
     ef(

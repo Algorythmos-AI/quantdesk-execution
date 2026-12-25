@@ -1612,5 +1612,6 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | EODF | `test_eodflat_no_read_is_asked_a_third_time_and_none_is_refused_for_another_s_fault[429-for-a-minute]` | a 429's cool-down refuses every later read unsent (`broker/alpaca.py`) | yes | yes |
 | EODF | `test_eodflat_the_run_is_under_a_minute_with_every_read_hanging_twice` | a second try is made however old the run is (`jobs.py`) | yes | yes |
 | EODF | `test_eodflat_every_read_that_times_out_twice_is_asked_twice_and_in_time` | a read of the run waits as long as the gateway's do (`broker/alpaca.py`) | yes | yes |
+| EODF | `test_eodflat_only_the_reads_that_are_asked_twice_have_less_time_to_answer` | every read of the run has the short limit, those with one try too (`broker/alpaca.py`) | yes | yes |
 | EODF | `test_eodflat_the_serving_gateway_s_reads_keep_their_back_off_and_their_limits` | the adapter goes on asking as the end-of-day run does (`broker/alpaca.py`) | yes | yes |
 | EODF | `test_eodflat_open_orders_that_fail_twice_leave_a_refused_entry_open_before_the_fills` | the fills are read before the open orders decide (`jobs.py`) | yes | yes |
