@@ -375,6 +375,7 @@ class Gateway:
         monotonic: Callable[[], float] = time.monotonic,
         log: Callable[..., None] | None = None,
         auto: auto_arm.Chain | None = None,
+        polls: bool = True,  # False: a scheduled job beside the serving process
     ) -> None:
         # automatic arming: with no chain wired, every automatic record is refused and no file is touched
         self.auto = auto if auto is not None else auto_arm.Chain.unwired(data_dir, now)
@@ -386,10 +387,11 @@ class Gateway:
         self.data_dir, self.arm_source, self.latches, self.page, self.now = data_dir, arm_source, latches, page, now
         self._unprotected: dict[str, int] = {}  # trade id -> fresh polls in a row with no resting stop
         self.report_disarm, self.arrival = report_disarm, arrival
-        self._polling, self._untold = False, False  # in a poll; and that poll has not come to its api call yet
+        self._untold = False  # a poll is on its way and has not come to its api call yet
+        self._arm_read = False  # this very poll has read which arming the api serves
         self.disarm_told = DisarmReports(
             data_dir, lambda rec: self.report_disarm(rec) if self.report_disarm is not None else True, now,
-            self._page_once,
+            self._page_once, polls=polls,
         )  # fmt: skip
         self.arm_source_ok = False
         self._relay_lock = threading.Lock()
@@ -810,14 +812,14 @@ class Gateway:
                 pass
             self._persist_disarms()
             if self.report_disarm is not None:  # the api shows armed until it hears; the gateway is not
-                self.disarm_told.owe(rec)
-                if not self._polling:  # in a poll: after its protective work (`_tell_disarm`)
+                self.disarm_told.owe(rec)  # a poll tells it, after its protective work (`_tell_disarm`)
+                if not self.disarm_told.polls:
                     self.disarm_told.send_now()
 
     def _tell_disarm(self) -> bool:
         """The poll's one api call, when a disarm is still to be told. Never raises."""
         with contextlib.suppress(Exception):
-            return self.disarm_told.step()
+            return self.disarm_told.step(read=self._arm_read)
         return False
 
     def _journal_lease(self) -> None:
@@ -1064,21 +1066,26 @@ class Gateway:
 
     def _served(self, doc: Mapping[str, Any] | None) -> None:
         """A disarm not told yet is not told over another arming than the one it ended (`disarm_report`)."""
-        try:
-            issued_at = None if doc is None else ArmingRecord.from_dict(doc).issued_at
-        except ArmingError:
-            issued_at = None
-        self.disarm_told.served(None if doc is None else canonical_json(dict(doc)), issued_at)
+        self.disarm_told.served(None if doc is None else canonical_json(dict(doc)), self._journal_arm)
+        self._arm_read = True
+
+    def _heard(self, asked: dt.datetime, *, served: bool | None) -> None:
+        """What this poll read of the arming, against the automatic one in force, before that one is let go and before a
+        new one is taken. An arming this service disarmed itself is none: that end is no act of the owner's."""
+        self.auto.heard(self.arming if self.armed() else None, asked, served=served)
 
     def _read_arm(self, account: Account | None) -> None:
+        asked = self.now()
         try:
             doc = self.arm_source()
         except Exception:  # noqa: BLE001 — an arming source that cannot be read arms nothing: entries off
             self.arm_source_ok = False
+            self._heard(asked, served=None)
             self._page_once("ARM_SOURCE_UNREACHABLE")
             return
         self.arm_source_ok = True
         self._served(doc)
+        self._heard(asked, served=doc is not None and canonical_json(dict(doc)) == self.arm_seen)
         if doc is None:
             self._journal_arm_gone = True
             if self.arming is not None:  # the owner disarmed through the api (or the window ended there)
@@ -1504,7 +1511,7 @@ class Gateway:
         poll left it, as it always was, and `engine_state` keeps that answer like any other."""
         with self.lock, self.lease.turn():  # DB-0: one limit for all this poll's waiting on the lease store
             start, self._view_reads = self.monotonic(), []
-            self._polling = self._untold = True
+            self._untold, self._arm_read = True, False
             try:
                 self.disarm_told.restore()
                 with self.oms.s.turns.one("poll"):
@@ -1514,7 +1521,6 @@ class Gateway:
                 self._drop_kept()  # G-2: nor is an earlier answer given after a poll that raised
                 raise
             finally:
-                self._polling = False
                 if self._untold:  # the poll raised on its way: a disarm it made is told all the same
                     self._tell_disarm()
                 self._log_hold(self.monotonic() - start)

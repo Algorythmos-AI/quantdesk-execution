@@ -500,6 +500,7 @@ def build(
         page=pages.page,
         now=utcnow,
         auto=chain,
+        polls=not job,
     )
     quiet.may_hold = gw.may_hold  # until here it was not known whether a trade is open: a danger rang
     log("built", version=__version__, env=policy.env.value)

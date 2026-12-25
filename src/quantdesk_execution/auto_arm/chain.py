@@ -3,6 +3,8 @@
     started()                      once, when the serving process holds its lock, before the first poll
     judge(raw, rec, env, pre_arm)  an automatic record was read: the codes that refuse it ([] takes it), or None
                                    when this record was judged before, or is not judged yet: the next poll asks again
+    heard(arming, asked, served)   every read of the api, with the automatic arming held. The api ended it before its time:
+                                   the owner disarmed at the console, and the night's record keeps that
     settle(codes)                  what became of the take ([]: in force); the api is told at the poll's end
     step(arming)                   every poll: stops seen from outside the gateway (a kill, a latch), the marker's
                                    repair and its clearing, the confirmation and its deadline. Returns KILL,
@@ -33,6 +35,8 @@ The rules, in one place:
   figure the yes was given for (`grant_figures`; missing or unreadable is larger).
 - A yes given before a stop never ends it, whatever any clock says (`marker`): a stop is never dated before the newest yes
   ever read, on the disk too, and the yes shown by the first read of the api after a stop is taken as older than it.
+- A kill folder that changed after the newest yes on file is a kill nobody here saw, also at a start: the service was
+  down, or stopped between the change and its next poll. It suspends then, as the api's own rule does for that yes.
 - The marker is removed only when the api's state shows a standing yes granted after the marker's own time and after that
   first read, and never while a kill or a latch is in force.
 - An arming issued before the newest yes, or before the last stop, is refused, also when the marker is gone by then: it
@@ -97,7 +101,8 @@ SAME_STOP_S: Final = 60.0  # a disarm said again later than this is another stop
 LEASE_WAIT_S: Final = 150.0  # after a start the old process's lease (`lease.TTL`, 120 s) may still run
 ACCOUNT_UNTIL: Final = dt.time(9, 57)  # New York: until then an account that cannot be read is asked again
 UNNOTED_S: Final = 60.0  # a take the api has not answered for this long is paged
-AHEAD_S: Final = 5.0  # an arming issued up to this far ahead of our clock waits for its second
+AHEAD_S: Final = 5.0  # an arming issued up to this far ahead of our clock waits for its second; one ends so much early
+SEEN_S: Final = 30.0  # the arming was served this shortly before its end: nothing came between, as far as can be known
 
 
 class LatchView(Protocol):
@@ -209,6 +214,9 @@ class Chain:
         self._kill_seen: float | None = None  # the kill folder's time of last change, when it was last known
         self._kill_blind = False  # the last look at the kill folder could not read it
         self._started_at: dt.datetime | None = None
+        # the last read that served tonight's arming, the yes it showed (None: no standing one) and the arming's end; None
+        # when a read failed since
+        self._seen_on: tuple[dt.datetime, dt.datetime | None, dt.datetime] | None = None
         # what the api has not answered yet, each with its last moment: at most one report an arming
         self._reports: list[_Report] = []
         self.spawn = spawn
@@ -353,6 +361,7 @@ class Chain:
         self._started_at = self.now()
         kill = take.kill_view(self.kill_root, self.engines)
         self._kill_seen, self._kill_blind = kill.changed, kill.unreadable
+        missed = self._kill_missed(kill)
         n = night.read(self.data_dir)
         if n.status == night.UNREADABLE:
             self.suspend("AUTO_NIGHT_UNREADABLE")
@@ -362,8 +371,18 @@ class Chain:
             self._write_night(n, self.now())
         if kill.unreadable:
             self.suspend("KILL" if kill.in_force else "KILL_UNREADABLE")
+        elif missed:
+            self.suspend("KILL")
         self._saw = self._on_disk()  # whatever this process reads from the api comes after it
         self._still_untold(n)
+
+    def _kill_missed(self, kill: take.KillView) -> bool:
+        """The kill folder changed after the newest yes on file, and no marker of that time or later is there. No yes on
+        file: not known, and nothing is said."""
+        yes, m = marker.known(self.data_dir).granted_at, marker.read(self.data_dir)
+        if yes is None or kill.changed is None or kill.changed <= yes.timestamp():
+            return False
+        return not m.present or (m.ts is not None and m.ts.timestamp() < kill.changed)
 
     def _still_untold(self, n: night.Night) -> None:
         """What the last process could not tell the api about today's arming: the first poll tells it again."""
@@ -599,8 +618,53 @@ class Chain:
             self._write_night(self._night, now)
         return ok
 
+    def heard(self, arming: ArmingRecord | None, asked: dt.datetime, *, served: bool | None) -> None:
+        """What the api served to the gateway's read of this poll, which began at `asked`: this very arming (True), none
+        or another (False), or no answer (None). `arming`: the one in force; one that this service disarmed itself is none.
+        The api ended the automatic arming, whose take it had noted, before its time: that is the owner's disarm at the
+        console, and the night's record keeps it from this poll on. Nothing is journalled, disarmed, reported, paged or
+        suspended for it. Up to `AHEAD_S` before the end it may be the api's clock, and `_seen_out` says what is known."""
+        if arming is None or not self._held(arming):
+            return
+        if served is None:
+            self._seen_on = None
+            return
+        if served:
+            self._seen_on = asked, self._stands(self._hand()), arming.expires_at
+            return
+        early = (arming.expires_at - self.now()).total_seconds() > AHEAD_S
+        if not early or not self._noted or self._night.owner_disarmed:
+            return
+        self._night = self._night.to(night.TAKEN, owner_disarmed=True)
+        self._write_night(self._night, self.now())  # not written: the night's end writes it, and it was not seen out
+
+    def _hand(self) -> object:
+        try:
+            return None if self._at_hand is None else self._at_hand()
+        except Exception:  # noqa: BLE001 — what cannot be read says nothing
+            return None
+
+    @staticmethod
+    def _stands(auto: object) -> dt.datetime | None:
+        """Since when the standing yes in `auto` stands; None when none does."""
+        return marker.granted_at(auto) if isinstance(auto, Mapping) and auto.get("granted") is True else None
+
+    def _seen_out(self, now: dt.datetime) -> bool:
+        """The api served the arming up to its end. A disarm ends the owner's yes: the one that stood at the last read
+        that served the arming still stands, so there was none. With that yes revoked before, that read must lie shortly
+        before the end. A read that failed since, this poll's too: not known."""
+        if self._night.owner_disarmed or self._seen_on is None:
+            return False
+        at, yes, end = self._seen_on
+        auto = self._hand()
+        if not isinstance(auto, Mapping):
+            return False
+        if yes is not None:
+            return self._stands(auto) == yes
+        return now >= end and (end - at).total_seconds() <= SEEN_S
+
     def _end(self, status: str, now: dt.datetime) -> None:
-        self._night = self._night.to(status)
+        self._night = self._night.to(status, seen_out=self._seen_out(now))
         self._write_night(self._night, now)
 
     def _let_go(self, why: str, now: dt.datetime) -> str:

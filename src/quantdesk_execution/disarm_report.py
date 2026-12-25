@@ -11,12 +11,20 @@ takes a second identical one as the same report and writes nothing. It ends when
 - the api serves another arming than the one it served at the disarm. The api ends whatever arming it holds at any
   disarm it hears for the first time, so a late report would end that later one.
 
-What is owed is in `disarm-reports.json` before it leaves, so the next process goes on with it. Only a process that polls
-reads or writes that file: a scheduled job beside the gateway sends its own disarm once and leaves the file alone.
+So a report leaves only in a poll that has itself read which arming the api serves (`step`'s `read`). A poll whose read
+failed sends nothing: what it does not know may be the owner's newer arming. A disarm made before this process's first
+good read (`UNKNOWN`) is of the arming this service has journalled as its own, and of no other: no two clocks are ever
+compared. With nothing journalled there is nothing to end, and the report is dropped. What stays is a report that was on
+its way when the owner armed again: the api may hear it after his arming and end that one.
+
+What is owed is in `disarm-reports.json` before it leaves, so the next process goes on with it. Only the process that
+polls reads or writes that file: a scheduled job beside the gateway sends its own disarm once, at once (`send_now`), and
+leaves the file alone.
 
 `step` is the poll's one api call when it makes one (the gateway then makes no other), after the protective work. It
 leaves on a thread of its own and no poll waits for it; its answer counts from a later poll, and one that is not back
-after 10 s is left behind. A disarm made outside a poll is sent at once, as it always was."""
+after 10 s is left behind. In the process that polls a disarm made outside a poll is owed to the next one: it stands in
+front of nothing, least of all the sell that found the fault."""
 
 from __future__ import annotations
 
@@ -42,7 +50,7 @@ WAITS_S: Final = (5.0, 10.0, 30.0, 60.0)
 LEFT_S: Final = 10.0
 AHEAD: Final = "AHEAD_OF_CLOCK"
 SENDER: Final = frozenset({401, 403})  # the api does not accept who sends: nothing is said of the report
-UNKNOWN: Final = "?"  # the arming the api served at the disarm: this process had not read it yet
+UNKNOWN: Final = "?"  # this process had not read which arming the api served at the disarm
 
 
 @dataclass
@@ -87,20 +95,22 @@ class DisarmReports:
         now: Callable[[], dt.datetime],
         page_once: Callable[[str], object],
         spawn: Callable[[Callable[[], None]], None] = send_thread,
+        *,
+        polls: bool = True,
     ) -> None:
         self.path, self.send, self.now, self.page_once, self.spawn = data_dir / FILE, send, now, page_once, spawn
         self._owed: list[_Owed] = []
         self._served: str | None = UNKNOWN
-        self._keeps = False  # this process polls, so the file is its own
+        self.polls = polls  # this process polls, so the file is its own; False: a scheduled job
+        self._keeps = False  # and it has taken over what the last process owed
         self._flying: tuple[_Owed, Send] | None = None
 
     # ---- what is owed ------------------------------------------------------------------------------------------
     def restore(self) -> None:
-        """At the start of a poll: the first one takes over what the last process still owed."""
-        if self._keeps:
+        """Once, at this process's first poll or first disarm: take over what the last process still owed."""
+        if self._keeps or not self.polls:
             return
         self._keeps = True
-        mine = bool(self._owed)
         try:
             text = self.path.read_text(encoding="utf-8")
         except FileNotFoundError:
@@ -111,26 +121,21 @@ class DisarmReports:
             rows = [_Owed(dict(x["doc"]), x["arm"]) for x in json.loads(text)["reports"]]
             for o in rows:
                 parse_ts(o.doc["ts"])
-            self._owed = rows + self._owed
+            self._owed = rows
         except (ValueError, KeyError, TypeError, RecursionError, ClockError):
             self.page_once("DISARM_REPORT_FAILED")  # the api may show an arming that nobody holds
-        if mine:
-            self._save()
 
-    def served(self, raw: str | None, issued_at: dt.datetime | None = None) -> None:
-        """The arming the api serves now, as this poll read it."""
+    def served(self, raw: str | None, own: str | None) -> None:
+        """The arming the api serves now, as this poll read it. `own`: the last arming this service journalled, as it
+        stands before this poll takes one."""
         now_served = self._served = arm_id(raw)
-        if now_served is None or not self._owed:
-            return
-        keep = []
-        for o in self._owed:
-            if o.arm == UNKNOWN and not (issued_at is not None and issued_at > parse_ts(o.doc["ts"])):
-                o.arm = now_served
-            if o.arm == now_served:
-                keep.append(o)
-        self._replace(keep)
+        if own is not None:
+            for o in self._owed:
+                o.arm = arm_id(own) if o.arm == UNKNOWN else o.arm
+        self._replace([o for o in self._owed if o.arm != UNKNOWN and now_served in (None, o.arm)])
 
     def owe(self, rec: Mapping[str, Any]) -> None:
+        self.restore()
         self._owed.append(_Owed(dict(rec), self._served))
         self._save()
 
@@ -151,7 +156,7 @@ class DisarmReports:
 
     # ---- the sends ---------------------------------------------------------------------------------------------
     def send_now(self) -> None:
-        """Outside a poll: the newest one, at once, and its answer."""
+        """A scheduled job's: the newest one, at once, and its answer."""
         o = self._owed[-1]
         o.at, o.sent = self.now(), o.sent + 1
         try:
@@ -160,13 +165,18 @@ class DisarmReports:
             got = None
         self._answered(o, got)
 
-    def step(self) -> bool:
-        """Once a poll. True when a report left: the poll makes no other api call."""
+    def step(self, *, read: bool) -> bool:
+        """Once a poll. True when a report left: the poll makes no other api call. `read`: this very poll has read which
+        arming the api serves, and `served` was told; without it nothing leaves, and one that is due is paged as one with
+        no answer."""
         self._collect()
         now = self.now()
         self._replace([o for o in self._owed if o.today(now)])
         o = next((o for o in self._owed if o.due(now)), None) if self._flying is None else None
         if o is None:
+            return False
+        if not read:
+            self.page_once("DISARM_REPORT_FAILED")
             return False
         o.at, o.sent = now, o.sent + 1
         self._owed.sort(key=lambda x: x is o)  # the others first, next time

@@ -70,6 +70,7 @@ def test_a_gateway_disarm_is_reported_to_the_api_as_a_control_record(tmp_path: P
     r = Rig(tmp_path)
     r.arm()
     r.gw.disarm(DisarmReason.LATCH)
+    r.gw.poll()
     (rec,) = r.disarm_reports
     assert contracts.errors("control", rec) == [] and rec["type"] == "disarm" and rec["reason_code"] == "LATCH"
 

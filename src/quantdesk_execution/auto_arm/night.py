@@ -1,7 +1,7 @@
 """The night's record: one file in the data folder that says what became of tonight's automatic arming.
 
-`auto-arm-night` holds `{ny_date, status, issued_at, figures_sha256, confirmed, codes, until, untold, suspended, ts}`. It
-is written as `judging` BEFORE anything about the arming is judged, so the night's one try is on the disk whatever happens next: a
+`auto-arm-night` holds `{ny_date, status, issued_at, figures_sha256, confirmed, codes, until, untold, suspended, seen_out,
+owner_disarmed, ts}`. It is written as `judging` BEFORE anything about the arming is judged, so the night's one try is on the disk whatever happens next: a
 refusal, a crash or a restart cannot get a second one. Then:
 
     taken     the arming was accepted and is in force
@@ -18,7 +18,14 @@ next process, until it answers or `until` (the session's close) has come.
 
 `suspended` true: a stop was written while this was the night's record (`marker.write` keeps it here, from any process). It
 is never taken back: a new yes, the owner's `rm` of the marker and every later write of the same night leave it. A record
-that could not be read when it was written over counts as suspended. Every write is under the lock of `lock`.
+that could not be read when it was written over counts as suspended.
+
+`seen_out` true: the api was seen to serve the arming up to its own end (`chain.heard`). False, or not there: nobody knows
+whether the owner disarmed before it.
+
+`owner_disarmed` true: the api ended the arming before its time, which is the owner's disarm at the console. Written at the
+poll that saw it and never taken back: every later write of the same night leaves it, as with `suspended`. It is kept here
+and not in the journal, whose `disarm` rows are this service's own. Every write is under the lock of `lock`.
 """
 
 from __future__ import annotations
@@ -61,6 +68,8 @@ class Night:
     until: str | None = None  # the session's close, as an ISO-8601 time
     untold: bool = False
     suspended: bool = False  # a stop came while this was the night's record, whatever ended it later
+    seen_out: bool = False  # the api served the arming up to its own end
+    owner_disarmed: bool = False  # the api ended it before that: the owner's disarm at the console
 
     @property
     def in_force(self) -> bool:
@@ -116,12 +125,15 @@ def read(data_dir: Path) -> Night:
         return BAD
     untold = doc.get("untold") is True
     suspended = doc.get("suspended", False) is not False
-    return Night(str(status), day, issued, sha, doc.get("confirmed") is True, tuple(codes), until, untold, suspended)
+    return Night(
+        str(status), day, issued, sha, doc.get("confirmed") is True, tuple(codes), until, untold, suspended,
+        doc.get("seen_out") is True, doc.get("owner_disarmed", False) is not False,
+    )  # fmt: skip
 
 
 def write(data_dir: Path, night: Night, now: dt.datetime) -> None:
     """Durable. Raises OSError when it could not be written, or not under the lock. A stop kept with the same night's
-    record on the disk stays (`suspended`)."""
+    record on the disk stays (`suspended`), and so does the owner's disarm."""
     with locked(data_dir) as held:
         if not held:
             raise not_locked()
@@ -129,6 +141,8 @@ def write(data_dir: Path, night: Night, now: dt.datetime) -> None:
         same = (old.ny_date, old.issued_at) == (night.ny_date, night.issued_at)
         if old.status == UNREADABLE or (same and old.suspended):
             night = replace(night, suspended=True)
+        if same and old.owner_disarmed:
+            night = replace(night, owner_disarmed=True)
         _put(data_dir, night, now)
 
 
@@ -151,6 +165,8 @@ def _put(data_dir: Path, night: Night, now: dt.datetime) -> None:
         "until": night.until,
         "untold": night.untold,
         "suspended": night.suspended,
+        "seen_out": night.seen_out,
+        "owner_disarmed": night.owner_disarmed,
         "ts": to_utc_iso(now),
     }
     durable_write(data_dir / FILE, json.dumps(doc, sort_keys=True))

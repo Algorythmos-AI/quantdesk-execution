@@ -193,16 +193,34 @@ dealt with.
   later nights are off. To stop tonight as well, disarm or set a kill.
 - **You disarm while the service cannot read the api:** it takes effect at the next good read. Until then the service
   takes no entry (`DISARMED_ARM_SOURCE_UNREACHABLE`), and stops and exits go on.
+- **You disarm at the console on the first automatic night:** that night does not pass, also when its trade was perfect,
+  and it is no fault: no page, no `auto-arm-suspended`. The next automatic night is the one-contract test again. See
+  `held` at the 16:45 job below.
+- **You set a kill and clear it while the service is down:** at its start the service finds the kill folder changed after
+  your newest yes (`granted_at` in `auto-arm-yes`) and suspends as for any kill (`KILL`). Give the yes again once the
+  service runs, also when you gave one after the kill while it was down: the stop counts from the start. With no yes on
+  file it cannot know; the api refuses such a night by the same rule.
 
 ### A disarm of the service's own is told until the api answers
 
 When the service disarms by itself it tells the api (`POST /ingest/disarm`). The api shows the desk armed until it has
 heard, and refuses a new arming with `ALREADY_ARMED`. With no answer the same report goes again after 5, 10 and 30 s and
-then every 60 s, one api call a poll, after the protective work; no poll, exit or sell waits for it. What is still owed is
-in the data folder's `disarm-reports.json`, and the next process goes on with it.
+then every 60 s, one api call a poll, after the protective work and on a thread of its own. A disarm made between two
+polls (the journal fails while an exit is written) goes out with the next poll, some seconds later, so in the running
+service no poll, exit or sell waits for a report. Only a scheduled job sends its own at once and waits for that one
+answer. What is still owed is in the data folder's `disarm-reports.json`, and the next process goes on with it.
 
-- `DISARM_REPORT_FAILED`: a report had no answer yet, or that file cannot be read. The desk IS disarmed. While the console
-  still says armed, disarm there too; then you can arm again.
+A report leaves only in a poll that has just read which arming the api serves. While that read fails none leaves, and one
+that is due is paged as one with no answer. A disarm made before the service's first good read belongs to the arming in
+its own journal; when the api then serves another one, or the journal holds none, the report is dropped.
+
+**One limit, known and left: arm once more.** A report that was already on its way when you armed again, or whose poll
+had read the api a moment before, can reach the api after your new arming, and the api ends whatever it holds. The
+console then says disarmed a moment after you armed: arm once more. That report is not sent over an arming the service
+has read since.
+
+- `DISARM_REPORT_FAILED`: a report had no answer yet, or could not leave because the api was not read, or that file cannot
+  be read. The desk IS disarmed. While the console still says armed, disarm there too; then you can arm again.
 - `DISARM_REPORT_REFUSED`: the api refused the report (a 4xx). The desk IS disarmed; disarm at the console too. With a 401
   or a 403 the api refuses the sender, not the report: this host's clock is off by minutes, or the key or its scope is
   wrong. That report is kept and goes again every 60 s, so it arrives by itself once the cause is put right. After any
@@ -263,7 +281,26 @@ the service: not clean (`NIGHT_NOT_ENDED`). After a clean first night its limits
 the end of that New York day. A night that is not clean writes
 `auto-arm-suspended` with `AUTO_NIGHT_NOT_CLEAN` (a file already there keeps its own `code`) and pages
 `AUTO_NIGHT_NOT_CLEAN` once that day, as a notice: nothing is armed or open because of it. Its `reasons` are in that log
-line. Among them:
+line, listed below.
+
+A clean night with a trade can still be `held` (in the same log line): it does not pass, the first night's limits stay,
+and nothing is paged or suspended, because it is no fault.
+
+- `OWNER_DISARMED`: you disarmed at the console between the take and the session's end. The night's
+  record says `owner_disarmed`, from the poll at which the api stopped serving the arming before its time, and it stays for
+  that night, also when you arm by hand after it. The journal has no row of it: its `disarm` rows are the service's own
+  stops, and each of today's is a fault. Switching automatic arming off after the noted take is no disarm: that night can
+  pass.
+- `NOT_SEEN_TO_ITS_END`: the service did not see the api serve the arming up to its end, so you may have disarmed. The
+  api could not be read at the close (one lost read just before it or just after it is enough), or your yes was over and
+  the last good read was more than 30 s before the end, or the api stopped serving it in the last 5 s and your yes was
+  over too. What stays unseen: your yes was already over and you disarm between the last good read (30 s before the end at
+  most, two in a normal night) and the end. Such a night can pass.
+
+If the service restarts after your disarm and before it has read it, it finds the arming in force on its own record: that
+is a restart under an automatic arming, a fault as ever (`AUTO_RESTART`), and the night is not clean.
+
+The reasons of a night that is not clean:
 
 - `SUSPENDED`: something stopped automatic arming between the take and the judgement. A new yes switches it on again for
   the next night, but this night stays not clean, so the first night's limits stay too.

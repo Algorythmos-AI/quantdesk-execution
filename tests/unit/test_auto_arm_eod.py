@@ -38,7 +38,8 @@ def rig(tmp_path: Path, at: dt.datetime = EOD_AT) -> Rig:
 
 def automatic_night(r: Rig, status: str = night.ENDED) -> None:
     """Tonight's record, as the serving process leaves it when the automatic arming's window has ended."""
-    night.write(r.data, night.Night(status, DAY.isoformat(), "2026-12-01T09:48:00-05:00", "ab" * 32, True), r.clock())
+    issued = "2026-12-01T09:48:00-05:00"
+    night.write(r.data, night.Night(status, DAY.isoformat(), issued, "ab" * 32, True, seen_out=True), r.clock())
 
 
 def journal_a_trade(r: Rig, *, stop: bool = True, armed_by: str | None = "auto.standing") -> None:

@@ -15,6 +15,7 @@ from quantdesk_core.safety import DisarmReason
 
 from quantdesk_execution import disarm_report
 from quantdesk_execution.auto_arm import night
+from quantdesk_execution.outbox.journal import Journal, JournalError
 from unit import auto_arm_rig as proto
 from unit.auto_arm_rig import T
 from unit.test_auto_arm_api import client
@@ -68,7 +69,7 @@ def test_disarm_report_is_sent_again_until_the_api_answers_and_never_changes(tmp
     start = r.clock()
     r.gw.disarm(DisarmReason.CLOCK_SKEW)
     _polls(r, 400)
-    assert [(t - start).total_seconds() for t in api.at] == [0, 5, 15, 45, 105, 165]
+    assert [(t - start).total_seconds() for t in api.at] == [1, 6, 16, 46, 106, 166]  # from the next poll on
     assert all(x == api.got[0] for x in api.got) and api.got[0]["ts"].startswith("2026-12-01T14:49:00")
     assert r.pages.count("DISARM_REPORT_FAILED") == 1 and "DISARM_REPORT_REFUSED" not in r.pages
 
@@ -100,7 +101,7 @@ def test_disarm_report_whose_sender_is_refused_is_kept_paged_once_and_sent_every
     start = r.clock()
     r.gw.disarm(DisarmReason.CLOCK_SKEW)
     _polls(r, 400)
-    assert [(t - start).total_seconds() for t in api.at] == [0, 60, 120, 180, 240]  # the fifth is the 200
+    assert [(t - start).total_seconds() for t in api.at] == [1, 61, 121, 181, 241]  # the fifth is the 200
     assert all(x == api.got[0] for x in api.got)
     assert r.pages.count("DISARM_REPORT_REFUSED") == 1 and "DISARM_REPORT_FAILED" not in r.pages
 
@@ -122,6 +123,7 @@ def test_disarm_report_whose_sender_is_refused_ends_with_the_day(tmp_path: Path,
     r = _armed(tmp_path)
     api = Api(r, *[(status, ())] * 999)
     r.gw.disarm(DisarmReason.CLOCK_SKEW)
+    _polls(r, 1)
     r.clock.t = T.replace(hour=23, minute=59, second=58)
     r.beat()
     r.gw.poll()
@@ -186,6 +188,7 @@ def test_disarm_report_is_on_the_disk_before_it_leaves(tmp_path: Path) -> None:
 
     r.gw.report_disarm = look
     r.gw.disarm(DisarmReason.CLOCK_SKEW)
+    _polls(r, 1)
     assert "CLOCK_SKEW" in seen[0]
 
 
@@ -193,6 +196,7 @@ def test_disarm_report_of_a_day_that_is_over_is_not_sent(tmp_path: Path) -> None
     r = _armed(tmp_path)
     api = Api(r, *[LOST] * 999)
     r.gw.disarm(DisarmReason.CLOCK_SKEW)
+    _polls(r, 1)
     r.clock.t = T.replace(hour=23, minute=59, second=58)
     r.beat()
     r.gw.poll()
@@ -354,16 +358,213 @@ def test_disarm_report_that_cannot_be_kept_is_still_sent_and_is_paged(
     assert len(api.got) == 2 and "DISARM_FILE_UNWRITABLE" in r.pages
 
 
-def test_disarm_report_a_job_beside_the_gateway_leaves_the_file_alone(tmp_path: Path) -> None:
+@pytest.mark.parametrize("answers", [(), (LOST,)])
+def test_disarm_report_a_job_beside_the_gateway_leaves_the_file_alone(tmp_path: Path, answers: tuple[Any, ...]) -> None:
     r = _armed(tmp_path)
     Api(r, *[LOST] * 9)
     r.gw.disarm(DisarmReason.CLOCK_SKEW)
     before = (r.data / disarm_report.FILE).read_bytes()
     r.build(job=True)
-    api = Api(r)
+    api = Api(r, *answers)
     r.gw.disarm(DisarmReason.JOURNAL_FAILURE)
     assert [x["reason_code"] for x in api.got] == ["JOURNAL_FAILURE"]
     assert (r.data / disarm_report.FILE).read_bytes() == before
+
+
+def _down(r: Any, down: bool = True) -> None:
+    r.arm_down = down
+
+
+def _again(r: Any) -> None:
+    """The owner disarmed at the console and armed again by hand: the api serves the new arming."""
+    r.arm_record = r.arm_doc(env="paper", issued_at=r.clock().isoformat())
+
+
+@pytest.mark.parametrize("raises", [False, True])
+def test_disarm_report_leaves_only_in_a_poll_that_read_the_arming(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, raises: bool
+) -> None:
+    """The read fails and a report would get through: it may end an arming that this service has not seen."""
+    r = _armed(tmp_path)
+    api = Api(r, *[LOST] * 2)
+    r.gw.disarm(DisarmReason.CLOCK_SKEW)
+    _polls(r, 1)
+    assert len(api.got) == 1
+    _down(r)
+    _again(r)
+    if raises:
+        monkeypatch.setattr(r.gw, "_watch_conditions", lambda: 1 / 0)
+        for _ in range(100):
+            with pytest.raises(ZeroDivisionError):
+                _polls(r, 1)
+        monkeypatch.undo()
+    else:
+        _polls(r, 100)
+    assert len(api.got) == 1
+    _down(r, False)
+    _polls(r, 100)
+    assert r.gw.armed() and len(api.got) == 1
+
+
+def test_disarm_report_of_a_poll_whose_read_failed_is_not_let_out_by_an_earlier_good_read(tmp_path: Path) -> None:
+    r = _armed(tmp_path)
+    api = Api(r)
+    _down(r)
+    r.contracts_ok = False  # the poll finds the fault itself
+    _polls(r, 5)
+    assert not r.gw.armed() and api.got == []
+    _down(r, False)
+    _polls(r, 1)
+    assert [x["reason_code"] for x in api.got] == ["CONTRACT_MISMATCH"]
+
+
+def test_disarm_report_of_a_kill_leaves_only_after_a_good_read(tmp_path: Path) -> None:
+    r: Any = proto.rig(tmp_path)
+    taken_and_confirmed(r)
+    api = Api(r)
+    _down(r)
+    r.kill(1)
+    proto.touch(r)
+    _polls(r, 5)
+    assert "OWNER" in r.gw.disarmed and api.got == []
+    _down(r, False)
+    _polls(r, 1)
+    assert [x["reason_code"] for x in api.got] == ["OWNER"]
+
+
+def test_disarm_report_that_waits_for_a_good_read_is_paged_once(tmp_path: Path) -> None:
+    """The api shows armed until it hears, whichever of the two calls does not get through."""
+    r = _armed(tmp_path)
+    api = Api(r)
+    _down(r)
+    r.gw.disarm(DisarmReason.CLOCK_SKEW)
+    _polls(r, 100)
+    assert api.got == [] and r.pages.count("DISARM_REPORT_FAILED") == 1
+    _down(r, False)
+    _polls(r, 100)
+    assert len(api.got) == 1 and r.pages.count("DISARM_REPORT_FAILED") == 1
+
+
+def test_disarm_report_answer_is_heard_in_a_poll_whose_read_failed(tmp_path: Path) -> None:
+    r = _armed(tmp_path)
+    api = Api(r)
+    r.gw.disarm(DisarmReason.CLOCK_SKEW)
+    _polls(r, 1)
+    _down(r)
+    _polls(r, 1)
+    assert len(api.got) == 1 and json.loads((r.data / disarm_report.FILE).read_text()) == {"reports": []}
+
+
+@pytest.mark.parametrize("ahead_min", [-20, 0, 20])
+@pytest.mark.parametrize("restart", [False, True])
+def test_disarm_report_from_before_the_first_read_never_ends_an_arming_this_service_did_not_take(
+    tmp_path: Path, ahead_min: int, restart: bool
+) -> None:
+    """No clock is asked: the disarm's time is this host's and the arming's the api's."""
+    r = _armed(tmp_path)
+    _down(r)
+    r.restart()
+    api = Api(r)
+    proto.later(r, 60 * ahead_min)
+    r.gw.disarm(DisarmReason.CLOCK_SKEW)
+    _polls(r, 3)
+    proto.later(r, -60 * ahead_min)
+    if restart:
+        r.restart()
+        api = Api(r)
+    _again(r)
+    _down(r, False)
+    _polls(r, 100)
+    assert r.gw.armed() and api.got == []
+
+
+def test_disarm_report_from_before_the_first_read_is_of_the_arming_in_the_journal(tmp_path: Path) -> None:
+    r = _armed(tmp_path)
+    _down(r)
+    r.restart()
+    api = Api(r)
+    r.gw.disarm(DisarmReason.CLOCK_SKEW)
+    _polls(r, 3)
+    _down(r, False)
+    _polls(r, 1)
+    assert [x["reason_code"] for x in api.got] == ["CLOCK_SKEW"]
+
+
+def test_disarm_report_from_before_the_first_read_is_kept_while_the_api_serves_none(tmp_path: Path) -> None:
+    """None served now, then his new arming: still the journal's arming that it is about."""
+    r = _armed(tmp_path)
+    _down(r)
+    r.restart()
+    api = Api(r, *[LOST] * 99)
+    r.gw.disarm(DisarmReason.CLOCK_SKEW)
+    r.arm_record = None
+    _down(r, False)
+    _polls(r, 30)
+    n = len(api.got)
+    _again(r)
+    _polls(r, 100)
+    assert n >= 2 and r.gw.armed() and len(api.got) == n
+
+
+@pytest.mark.parametrize("serves", [False, True])
+def test_disarm_report_from_before_the_first_read_with_nothing_journalled_is_dropped(
+    tmp_path: Path, serves: bool
+) -> None:
+    r: Any = proto.rig(tmp_path)
+    r.restart()
+    api = Api(r)
+    r.gw.disarm(DisarmReason.CLOCK_SKEW)
+    if serves:
+        _again(r)
+    _polls(r, 100)
+    assert api.got == [] and json.loads((r.data / disarm_report.FILE).read_text()) == {"reports": []}
+
+
+@pytest.mark.parametrize("started", [False, True])
+def test_disarm_report_outside_a_poll_waits_for_the_next_one_on_the_disk(tmp_path: Path, started: bool) -> None:
+    """A journal that fails at the exit itself: the sell does not wait for the api."""
+    r = _armed(tmp_path)
+    if started:
+        r.restart()
+    api = Api(r)
+    r.gw.disarm(DisarmReason.JOURNAL_FAILURE)
+    assert api.got == [] and "JOURNAL_FAILURE" in (r.data / disarm_report.FILE).read_text()
+    _polls(r, 1)
+    assert [x["reason_code"] for x in api.got] == ["JOURNAL_FAILURE"]
+
+
+def test_disarm_report_before_the_first_poll_is_added_to_what_the_last_process_owed(tmp_path: Path) -> None:
+    r = _armed(tmp_path)
+    Api(r, *[LOST] * 99)
+    r.gw.disarm(DisarmReason.CLOCK_SKEW)
+    _polls(r, 1)
+    r.restart()
+    r.gw.disarm(DisarmReason.JOURNAL_FAILURE)
+    r.restart()  # before any poll
+    api = Api(r)
+    _polls(r, 5)
+    assert {x["reason_code"] for x in api.got} == {"CLOCK_SKEW", "JOURNAL_FAILURE"}
+
+
+def test_disarm_report_stands_in_front_of_no_sell(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The journal fails when the exit is written: the sell leaves first, then the poll's report."""
+    r = _armed(tmp_path)
+    r.entered(qty=1)
+    _polls(r, 2)
+    seen: list[str] = []
+    r.gw.report_disarm = _noted(seen, "report", lambda _rec: (200, ()))
+    r.b.on_place.append(lambda q: seen.append(q.side))
+
+    def full(self: Journal, _doc: Any) -> int:
+        self._fail("full")
+        raise JournalError("full")
+
+    monkeypatch.setattr(Journal, "append", full)
+    r.quotes.set("ABC", "20.40", "20.42")
+    r.beat()
+    r.submit(r.intent("exit", qty=1, limit=20.30, stop=None, ttl=None))
+    _polls(r, 1)
+    assert "sell" in seen and "report" in seen and seen.index("sell") < seen.index("report")
 
 
 def test_disarm_report_the_owner_can_arm_again_once_the_api_has_heard(tmp_path: Path) -> None:
