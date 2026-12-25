@@ -315,8 +315,8 @@ class StandingStops:
         """An arming refused with `codes` waits unpaged: all that refuses it is an engine not heard yet, and this
         process started less than UNHEARD_QUIET_S ago."""
         gw = self.gw
-        if codes != ["LATCHED"] or self._faulty() or not self._unheard():
-            return False
+        if codes != ["LATCHED"] or self._faulty() or not self._unheard() or gw.database_lost.owed:
+            return False  # the last: the lost database's latch is not on disk yet, and says LATCHED too
         if gw.hb.monotonic() - self._started >= UNHEARD_QUIET_S:
             return False
         try:
@@ -490,7 +490,10 @@ class StandingStops:
         if not (t.state == "open" or left) or t.held <= 0:
             return
         late = _late(t)
-        if fresh and not late and not t.protect_given_up and t.trade_id not in self._stop_in_time:
+        # while the broker's order list has not been read since the start (`OMS.unread`), a stop it did not show is not
+        # known to have come late: not judged yet
+        known = t.trade_id not in self._stop_in_time and t.trade_id not in gw.oms.unread
+        if fresh and not late and not t.protect_given_up and known:
             verdict = stop_in_time(gw.oms, t, now, gw.lim.first_stop_s)
             if verdict:
                 self._stop_in_time.add(t.trade_id)

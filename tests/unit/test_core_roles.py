@@ -335,6 +335,10 @@ def test_the_predecessor_hold_counts_only_other_instances_markers(host: Host, tm
     """The gateway's own unsent page is its own to claim at 60 s (PAGE_LOST), never a predecessor's; a marker that
     cannot be read is someone else's (fail closed)."""
     _, pages = _successor(host, tmp_path)
+    assert pages.pager is not None
+    pages.pager._sweep = lambda: None  # type: ignore[method-assign]  # its watchdog would claim the marker below first
+    begun = pages.sweep_seq()
+    assert _until(lambda: pages.swept_since(begun - 1))  # and the one that was under way is over
     pages.page(UP)
     root = host.data / "alerts"
     assert _until(lambda: len(_markers(root)) == 1)

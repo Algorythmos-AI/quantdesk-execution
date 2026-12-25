@@ -264,7 +264,7 @@ healthy poll it has the lock and the answer is built fresh. When it cannot have 
 this engine's state as it was last built under the lock (at the end of the last poll
 that came to its end, or at this engine's own last read, whichever is later), whole. A poll keeps nothing half-way.
 Only `as_of` is new: it is always the time of the answer. `reconcile.as_of`
-stays the time of the broker view the answer was built on, so **`as_of` less `reconcile.as_of` is at least the age of
+stays the time of the broker view the last reconcile judged (a poll that ended before its reconcile does not move it), so **`as_of` less `reconcile.as_of` is at least the age of
 what the answer says**; an engine that must not act on an old view checks that difference. A kept answer can lack
 what happened since it was built (an intent taken, a fill the stream brought), and every field of it is that old: it
 may still carry earlier `entries_off_codes`, or `protected_at_broker`; the gateway decides

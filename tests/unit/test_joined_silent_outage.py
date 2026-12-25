@@ -20,7 +20,10 @@ def silent_at(tmp_path: Path, age: float, *, lots: int = 1, call_s: float = 0.2)
     """The store is lost, and the trade's engine has been silent for `engine_silent_s` when the outage is `age` old
     (below 0: before it). The other engine beats. The heartbeats and the standing stops are on the rig's clock."""
     s = Sim(tmp_path, lots=lots, call_s=call_s)
-    clock = lambda: s.r.clock().timestamp()  # noqa: E731
+
+    def clock() -> float:
+        return s.r.clock().timestamp()
+
     s.r.gw.hb = s.r.gw.kill.hb = Heartbeats(s.r.gw.lim.heartbeat_max_s, monotonic=clock)
     s.r.gw.standing._started, s.r.gw.standing._session_since = clock() - 10_000, clock() - 10_000
     s.r.beat()

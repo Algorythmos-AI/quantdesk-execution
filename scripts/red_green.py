@@ -14145,7 +14145,7 @@ BREAKS += [
         "the count takes a step of the close",
         (
             "        t.own_flatten_at = at  #",
-            "        t.flatten_attempts += 1\n        t.own_flatten_at = at  #",
+            "        t.flatten_attempts = 99\n        t.own_flatten_at = at  #",
         ),
     ),
 ]
@@ -14153,6 +14153,7 @@ BREAKS += [
 
 # what only the joined branches have: two of them answer for the same trade
 JSO = "unit/test_joined_silent_outage.py"
+JP = "unit/test_joined_parts.py"
 BREAKS += [
     b(
         "JOIN",
@@ -14174,6 +14175,34 @@ BREAKS += [
         "risk/standing.py",
         "a delivery is said to be closed by its engine's silence",
         ("return t.engine in self.gw.engines and self._silent(t.engine)", "return self._silent(t.engine)"),
+    ),
+    b(
+        "JOIN",
+        f"{JP}::test_joined_a_first_stop_is_not_judged_late_while_the_order_list_is_not_read",
+        "risk/standing.py",
+        "a first stop is judged late by a process that has not read the broker's list",
+        (" and t.trade_id not in gw.oms.unread", ""),
+    ),
+    b(
+        "JOIN",
+        f"{JP}::test_joined_an_arming_refused_for_an_outage_not_on_disk_is_paged_at_once_after_a_start",
+        "risk/standing.py",
+        "a refusal for the lost database waits unpaged as one for a silent engine",
+        (" or gw.database_lost.owed:", ":"),
+    ),
+    b(
+        "JOIN",
+        f"{JP}::test_joined_a_refused_automatic_arming_is_paged_though_an_engine_was_not_heard_yet",
+        "gateway.py",
+        "a refused automatic arming waits for a page that never comes",
+        ("quiet = not auto and self.standing", "quiet = self.standing"),
+    ),
+    b(
+        "JOIN",
+        f"{JP}::test_joined_the_reconcile_s_time_is_the_reconcile_s_own_not_that_of_a_later_view",
+        "gateway.py",
+        "the reconcile's time is the last view's",
+        ("        at = self._reconciled_view\n", "        at = self.last_view\n"),
     ),
 ]
 

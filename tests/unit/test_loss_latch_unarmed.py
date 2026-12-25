@@ -138,7 +138,8 @@ def test_guard_f8_with_no_position_open_a_loss_trips_nothing_once_the_arming_is_
 @pytest.mark.parametrize("arming", LOST)
 def test_guard_f8_with_no_arm_record_for_the_day_nothing_is_judged(tmp_path: Path, arming: str) -> None:
     """A position held from Monday's session into Tuesday, and a restart on Tuesday with no arming: the journal's
-    arm record is Monday's, so there is no limit of the day to judge by. As today: nothing trips."""
+    arm record is Monday's, so there is no limit of the day to judge by. As today: no loss latch trips. The standing
+    stops judge no loss and need no arming, so theirs may be in force: these five, by name, and no other."""
     monday = dt.datetime(2026, 11, 30, 10, 30, tzinfo=ET)
     r = Rig(tmp_path, now=monday)
     r.arm(per_day_max_loss_usd=float(PER_DAY))
@@ -148,7 +149,8 @@ def test_guard_f8_with_no_arm_record_for_the_day_nothing_is_judged(tmp_path: Pat
     assert r.b.held_qty(SYM) == 10 and len(r.oms.active()) == 1
     assert _arm_records_of(r, r.gw.ny_date()) == [] and len(_arm_records_of(r, monday.date())) == 1
     seen = _lose(r, PER_DAY + CENT)
-    assert seen["latches in force"] == [] and seen["day latch"] is None
+    standing = {"engine_silent", "exit_not_flat", "sell_refused", "held_past_close", "blind_exits"}
+    assert set(seen["latches in force"]) <= standing and seen["day latch"] is None
     assert "DISARMED_LATCH" not in seen["pages"] and seen["orders sent"] == []
     assert seen["held"] == 10 and seen["working"] == [("stop", 10)]
 

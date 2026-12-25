@@ -127,6 +127,8 @@ A start is not a refusal. While the only thing against the arming is that this p
 arming was issued up to 5 s ahead of this clock, it is not judged: nothing is written, paged or told, and the next poll
 looks again. The same holds for a broker account that could not be read (`ACCOUNT_UNREADABLE`) until 09:57 New York; from
 then on it is a refusal. Anything else against it is judged at once. The wait ends at 09:59 New York.
+An engine that holds an open trade and has not been heard since this process started is such a thing (`LATCHED`): an open
+trade before the open is no state to arm in, so the automatic arming is off for the night. Arm by hand once it beats.
 
 `ARM_REFUSED` is paged once for a refusal that stays the same, and again when the same refusal meets another night's
 arming.

@@ -464,6 +464,7 @@ class Gateway:
         self._arm_unpaged = False  # a restore that waited for the first reconcile: paged if still refused after it
         self.reconcile_codes: list[str] = []
         self.last_view: dt.datetime | None = None
+        self._reconciled_view: dt.datetime | None = None  # `last_view` as the last reconcile judged it
         self.positions: dict[str, Position] = {}
         self._positions_at: dt.datetime | None = None  # T3x: when the read that gave `positions` came back
         self.open_orders: list[BrokerOrder] = []
@@ -1769,6 +1770,7 @@ class Gateway:
         pending = sorted(found - confirmed)
         self.reconcile_codes = codes + [f"{c}_UNCONFIRMED"[:32] for c in pending]
         self.reconcile_clean = not any(c in BLOCKING for c in codes) and not pending
+        self._reconciled_view = self.last_view  # after the two above (`reconcile_state`)
         for c in codes:
             self._condition(c)
         if any(c in BLOCKING for c in codes) and self.arming is not None:
@@ -3243,10 +3245,13 @@ class Gateway:
             self._page_once(code)
 
     def reconcile_state(self) -> dict[str, Any]:
+        """`as_of`: the time of the broker view the last reconcile judged, not that of a later view a poll read and did
+        not come to reconcile (BG-6). Read first: this may be asked in the middle of a poll."""
+        at = self._reconciled_view
         return {
             "clean": self.reconcile_clean,
             "codes": list(self.reconcile_codes),
-            "as_of": to_utc_iso(self.last_view) if self.last_view is not None else None,
+            "as_of": to_utc_iso(at) if at is not None else None,
         }
 
     # ---- health --------------------------------------------------------------------------------------------------
