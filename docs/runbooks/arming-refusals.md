@@ -102,5 +102,19 @@ Pages of this chain: `AUTO_SUSPEND_UNWRITTEN` (a stop happened and `auto-arm-sus
 service keeps trying at every poll, but a restart before it succeeds loses it, so check the disk now),
 `AUTO_NIGHT_UNWRITABLE` / `AUTO_NIGHT_UNWRITTEN` (the night's record or its end-of-day verdict could not be written).
 
+What the suspended file says is also told to the api (`POST /ingest/auto_suspended`, schema
+`quantdesk/auto_suspended@1`: `suspended`, `reason_code`, `since`) at the first poll, at every change and every 60 s. It
+is a report: the file is the control, and a report that fails changes nothing and is not paged. The log says
+`auto_suspended_report_failed` (with the api's status and codes) when the reports start to fail and
+`auto_suspended_report_recovered` when they get through again. A file that cannot be read is reported as suspended with
+`AUTO_MARK_UNREADABLE`.
+
+`flat-view.json` in the data folder is what the host's nightly decision reads for "flat, and no working order":
+`positions` and `working_orders` as the broker showed them, `as_of` the time the positions came back, `ts` the time of
+writing. It is written after a poll that got a new whole view of the broker, and at no other time. A file whose `as_of`
+is old means the broker has not been read since (`BROKER_VIEW_STALE`, `BROKER_UNREACHABLE`), the account is not verified,
+or the disk does not take it (log line `flat_view_unwritten`): never edit it. `working_orders` also counts an order this
+service sent whose fate is not known yet.
+
 The 16:45 job judges the first automatic night (`auto_night` in its log). A night that is not clean writes
 `auto-arm-suspended` with `AUTO_NIGHT_NOT_CLEAN`; its `reasons` are in that log line.

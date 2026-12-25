@@ -355,6 +355,21 @@ class Hung:
         return self.answer
 
 
+def test_the_send_is_never_on_the_thread_that_asks_for_it() -> None:
+    d, on = Desk(), []
+
+    def send(_doc: Any) -> Any:
+        on.append(threading.current_thread())
+        return 200, ()
+
+    d.r = suspended.Reporter("live-main", send, lambda: d.t, d.log)
+    d.r.step(OFF)
+    for t in threading.enumerate():
+        if t.name == suspended.THREAD:
+            t.join(5)
+    assert len(on) == 1 and on[0] is not threading.current_thread() and on[0].daemon
+
+
 def test_the_step_returns_while_the_api_hangs_and_one_send_at_most_is_in_flight() -> None:
     api = Hung()
     d = Desk()

@@ -1693,6 +1693,10 @@ gateway's calls into the chain.
 - `test_auto_arm_chain.py`: between the take and the close (confirm lock, the 09:59 drop, kill, latch and reconcile
   block watches, the owed marker, one entry of one contract)
 - `test_auto_arm_clean.py`, `test_auto_arm_eod.py`: the end-of-day judgement, clause by clause, and the 16:45 job
+- `test_auto_arm_suspended.py`: the marker told to the api (first poll, every change, every 60 s, one send at a time on
+  a thread of its own; a failed one changes nothing)
+- `test_auto_arm_flat_view.py`: the flat view for the host's nightly decision (counts under the time of the broker read,
+  never fresher; a broker that cannot be read, a restart, an account not verified write nothing)
 - `test_auto_arm_requester.py`: the requester job (`request`, `state`)
 - `test_auto_arm_api.py`, `test_auto_arm_config.py`, `test_auto_arm_word.py`: the api calls, the decisions folder
   setting, the word check's one allowed line

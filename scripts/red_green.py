@@ -12434,6 +12434,7 @@ BREAKS += [
 # own module and shown red by a module test (none of these needs the gateway's hooks)
 AM, AC, AF = "unit/test_auto_arm_marker.py", "unit/test_auto_arm_confirm.py", "unit/test_auto_arm_first_night.py"
 AT, AH, AW = "unit/test_auto_arm_take.py", "unit/test_auto_arm_chain.py", "unit/test_auto_arm_word.py"
+AUS, AFV = "unit/test_auto_arm_suspended.py", "unit/test_auto_arm_flat_view.py"
 AJ, AE, AR = "unit/test_auto_arm_clean.py", "unit/test_auto_arm_eod.py", "unit/test_auto_arm_requester.py"
 BREAKS += [
     b(
@@ -12978,6 +12979,107 @@ BREAKS += [
             "    exact = [n for n in lines if rows[n - 1] == ALLOWED_LINE]",
             "    exact = [n for n in lines if ALLOWED_LINE.lower() in rows[n - 1].lower()]",
         ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AUS}::test_view_a_marker_that_cannot_be_read_is_suspended_and_says_unreadable",
+        "auto_arm/suspended.py",
+        "a marker that cannot be read is told to the api as not suspended",
+        (
+            "    if m.present:\n        return View(True, _word",
+            "    if m.present and m.code:\n        return View(True, _word",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AUS}::test_delivered_is_a_200_and_nothing_else",
+        "auto_arm/suspended.py",
+        "any answer of the api counts as the report delivered",
+        ("    return _read(answer)[0] == 200", "    return _read(answer)[0] is not None"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AUS}::test_sent_at_once_when_the_marker_is_written_and_when_it_is_cleared",
+        "auto_arm/suspended.py",
+        "a marker written or cleared waits for the 60 s report",
+        ("        if not due and v == self._sent:", "        if not due:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AUS}::test_the_send_is_never_on_the_thread_that_asks_for_it",
+        "auto_arm/suspended.py",
+        "the report is sent inside the poll",
+        ("    threading.Thread(target=run, name=THREAD, daemon=True).start()", "    run()"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AUS}::test_the_step_returns_while_the_api_hangs_and_one_send_at_most_is_in_flight",
+        "auto_arm/suspended.py",
+        "a second report leaves while the first is unanswered",
+        (
+            "            if not due:\n                return  # one",
+            "            if False:\n                return  # one",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AH}::test_chain_a_stop_still_owed_to_the_disk_is_told_as_suspended",
+        "auto_arm/chain.py",
+        "a stop still owed to the disk is told to the api as not suspended",
+        ("suspended.view(marker.read(self.data_dir), self._owed)", "suspended.view(marker.read(self.data_dir))"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AH}::test_chain_a_report_that_cannot_even_be_asked_for_never_stops_a_poll",
+        "auto_arm/chain.py",
+        "a report that raises stops the poll",
+        ("            with contextlib.suppress(Exception):  # a report:", "            if True:  # a report:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AFV}::test_flat_view_a_broker_that_cannot_be_read_leaves_the_time_of_the_last_good_read",
+        "auto_arm/flat_view.py",
+        "the flat view of kept positions carries the time of now",
+        (
+            "            as_of, positions, working = got\n",
+            "            as_of, positions, working = self.gw.now(), *got[1:]\n",
+        ),
+        ("            if got is None or got == self._written:", "            if got is None:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AFV}::test_flat_view_the_time_is_the_positions_reads_not_the_end_of_a_slow_view",
+        "auto_arm/flat_view.py",
+        "the flat view carries the time the whole view ended",
+        ("        read_at = gw._positions_at\n", "        read_at = gw.last_view\n"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AFV}::test_flat_view_nothing_is_there_before_the_first_good_read",
+        "auto_arm/flat_view.py",
+        "a process that has read nothing calls the account flat",
+        ("        read_at = gw._positions_at\n", "        read_at = gw._positions_at or gw.now()\n"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AFV}::test_flat_view_nothing_is_written_until_the_account_is_verified",
+        "auto_arm/flat_view.py",
+        "a view of an account not verified is written",
+        (" or gw.b.account_verified is not True:", ":"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AFV}::test_flat_view_an_order_is_working_unless_the_broker_says_it_is_over",
+        "auto_arm/flat_view.py",
+        "an order done for the day that may wake again is not counted",
+        ("if o.status not in statuses.TERMINAL]", "if statuses.can_fill(o.status)]"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AFV}::test_flat_view_a_sent_order_nobody_has_seen_is_counted_until_it_is_settled",
+        "auto_arm/flat_view.py",
+        "a sent order of unknown fate is not counted",
+        ("len(listed) + len(unseen)", "len(listed)"),
     ),
 ]
 

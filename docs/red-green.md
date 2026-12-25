@@ -1503,15 +1503,17 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | AUTOARM | `test_clean_settle_a_night_record_that_cannot_be_read_is_not_clean` | a night record that cannot be read is not judged (`auto_arm/clean.py`) | yes | yes |
 | AUTOARM | `test_clean_settle_a_clean_night_with_no_trade_stays_pending` | a clean night with no trade passes the first night (`auto_arm/clean.py`) | yes | yes |
 | AUTOARM | `test_eod_a_mismatch_writes_the_suspended_marker_with_no_arming_at_all` | a reconcile mismatch at 16:45 writes no marker (`jobs.py`) | yes | yes |
-| AUTOARM | `test_eod_as_built_no_automatic_night_is_judged_clean_while_the_lost_page_source_is_not_settled` | the unsettled lost-page source answers that none was lost (`jobs.py`) | yes | yes |
+| AUTOARM | `test_eod_a_first_night_with_a_page_lost_today_is_not_clean` | the end-of-day job asks nobody whether a page was lost (`jobs.py`) | yes | yes |
+| AUTOARM | `test_eod_a_first_night_whose_page_files_cannot_be_read_is_not_clean` | page files that cannot be read count as none lost (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_clean_own_pages_that_cannot_be_read_are_not_known` | a held loss whose date cannot be read is another day's (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_clean_own_pages_a_folder_that_cannot_be_searched_is_not_known` | a spool that cannot be searched holds no page (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_clean_own_pages_no_data_folder_at_all_is_not_known` | no data folder is no lost page (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_clean_own_pages_a_priority_five_page_still_spooled` | a page still spooled is not a lost page (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_clean_own_pages_a_lost_line_of_today` | the ledger's lost line is not read (`auto_arm/clean.py`) | yes | yes |
 | AUTOARM | `test_eod_a_verdict_that_cannot_be_written_fails_the_run_and_pages` | a verdict that could not be written leaves the run OK (`jobs.py`) | yes | yes |
 | AUTOARM | `test_requester_never_sends_twice_in_a_night` | the requester sends again in the same night (`auto_arm/requester.py`) | yes | yes |
 | AUTOARM | `test_requester_mark_is_on_the_disk_before_the_request_leaves` | the request leaves before its mark is written (`auto_arm/requester.py`) | yes | yes |
 | AUTOARM | `test_requester_state_granted_is_true_only_for_exactly_true` | anything truthy is a standing yes in the state document (`auto_arm/requester.py`) | yes | yes |
-| AUTOARM | `test_word_the_same_line_twice_fails` | the allowed line passes any number of times (`../../scripts/check_no_paper_host.py`) | yes | yes |
-| AUTOARM | `test_word_the_same_text_in_any_other_file_fails` | the allowed line passes in any file (`../../scripts/check_no_paper_host.py`) | yes | yes |
-| AUTOARM | `test_word_a_second_line_in_the_same_file_still_fails` | every line of the allowed file passes (`../../scripts/check_no_paper_host.py`) | yes | yes |
-| AUTOARM | `test_word_the_line_changed_in_any_way_fails` | a line that only contains the allowed text passes (`../../scripts/check_no_paper_host.py`) | yes | yes |
 | AUTOARM | `test_take_report_document_is_the_apis_arm_taken_schema_and_nothing_else` | the take report carries no schema (the api refuses it, and every night is withdrawn) (`auto_arm/take.py`) | yes | yes |
 | AUTOARM | `test_take_answer_only_a_200_is_noted_a_4xx_is_the_apis_refusal_and_all_else_is_not_known` | any 2xx is the api taking note (`auto_arm/take.py`) | yes | yes |
 | AUTOARM | `test_take_the_api_refusing_the_report_of_a_take_drops_the_arming_at_once` | the api's refusal is sent again like an outage (`auto_arm/take.py`) | yes | yes |
@@ -1521,3 +1523,20 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | AUTOARM | `test_take_answer_only_a_200_is_noted_a_4xx_is_the_apis_refusal_and_all_else_is_not_known` | a 200 that carries a code is the api taking note (`auto_arm/take.py`) | yes | yes |
 | AUTOARM | `test_take_a_200_that_comes_back_at_or_after_the_deadline_is_not_the_api_taking_note` | a 200 that comes back after the deadline is the api taking note (`auto_arm/chain.py`) | yes | yes |
 | AUTOARM | `test_take_report_pages_are_paged_again_on_a_later_night` | a later night's refused or failed report is not paged (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_word_the_same_line_twice_fails` | the allowed line passes any number of times (`../../scripts/check_no_paper_host.py`) | yes | yes |
+| AUTOARM | `test_word_the_same_text_in_any_other_file_fails` | the allowed line passes in any file (`../../scripts/check_no_paper_host.py`) | yes | yes |
+| AUTOARM | `test_word_a_second_line_in_the_same_file_still_fails` | every line of the allowed file passes (`../../scripts/check_no_paper_host.py`) | yes | yes |
+| AUTOARM | `test_word_the_line_changed_in_any_way_fails` | a line that only contains the allowed text passes (`../../scripts/check_no_paper_host.py`) | yes | yes |
+| AUTOARM | `test_view_a_marker_that_cannot_be_read_is_suspended_and_says_unreadable` | a marker that cannot be read is told to the api as not suspended (`auto_arm/suspended.py`) | yes | yes |
+| AUTOARM | `test_delivered_is_a_200_and_nothing_else` | any answer of the api counts as the report delivered (`auto_arm/suspended.py`) | yes | yes |
+| AUTOARM | `test_sent_at_once_when_the_marker_is_written_and_when_it_is_cleared` | a marker written or cleared waits for the 60 s report (`auto_arm/suspended.py`) | yes | yes |
+| AUTOARM | `test_the_send_is_never_on_the_thread_that_asks_for_it` | the report is sent inside the poll (`auto_arm/suspended.py`) | yes | yes |
+| AUTOARM | `test_the_step_returns_while_the_api_hangs_and_one_send_at_most_is_in_flight` | a second report leaves while the first is unanswered (`auto_arm/suspended.py`) | yes | yes |
+| AUTOARM | `test_chain_a_stop_still_owed_to_the_disk_is_told_as_suspended` | a stop still owed to the disk is told to the api as not suspended (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_chain_a_report_that_cannot_even_be_asked_for_never_stops_a_poll` | a report that raises stops the poll (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_flat_view_a_broker_that_cannot_be_read_leaves_the_time_of_the_last_good_read` | the flat view of kept positions carries the time of now (`auto_arm/flat_view.py`) | yes | yes |
+| AUTOARM | `test_flat_view_the_time_is_the_positions_reads_not_the_end_of_a_slow_view` | the flat view carries the time the whole view ended (`auto_arm/flat_view.py`) | yes | yes |
+| AUTOARM | `test_flat_view_nothing_is_there_before_the_first_good_read` | a process that has read nothing calls the account flat (`auto_arm/flat_view.py`) | yes | yes |
+| AUTOARM | `test_flat_view_nothing_is_written_until_the_account_is_verified` | a view of an account not verified is written (`auto_arm/flat_view.py`) | yes | yes |
+| AUTOARM | `test_flat_view_an_order_is_working_unless_the_broker_says_it_is_over` | an order done for the day that may wake again is not counted (`auto_arm/flat_view.py`) | yes | yes |
+| AUTOARM | `test_flat_view_a_sent_order_nobody_has_seen_is_counted_until_it_is_settled` | a sent order of unknown fate is not counted (`auto_arm/flat_view.py`) | yes | yes |
