@@ -1350,7 +1350,7 @@ class Gateway:
         booked before the raise would still be shown resting). The reads then wait for the lock. That is all this
         promises: an engine's own read that has the lock after a poll that raised is built from the state as that
         poll left it, as it always was, and `engine_state` keeps that answer like any other."""
-        with self.lock:
+        with self.lock, self.lease.turn():  # DB-0: one limit for all this poll's waiting on the lease store
             start, self._view_reads = self.monotonic(), []
             try:
                 self._poll()
@@ -1929,7 +1929,7 @@ class Gateway:
         self.hb.beat(engine)
 
     def submit(self, intent: Mapping[str, Any], engine: str) -> Result:
-        with self.lock:
+        with self.lock, self.lease.turn():  # DB-0: and one for the intent's
             return self._submit(dict(intent), engine)
 
     def _submit(self, intent: dict[str, Any], engine: str) -> Result:

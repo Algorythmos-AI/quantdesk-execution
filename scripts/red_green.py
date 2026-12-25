@@ -40,6 +40,7 @@ PI = "unit/test_position_intent.py"
 CR = "unit/test_core_roles.py"
 JT = "unit/test_job_timeouts.py"
 LU = "unit/test_latch_unreadable.py"
+DL = "unit/test_db_lease_limit.py"
 BREAKS: list[Break] = [
     b(
         "C1",
@@ -12426,6 +12427,133 @@ BREAKS += [
         "broker/alpaca.py",
         "a price that is not finite is read as a price",
         ("    return d if d.is_finite() else None", "    return d"),
+    ),
+    b(
+        "DB-0",
+        f"{DL}::test_db0_a_call_on_an_open_connection_to_a_frozen_server_comes_back_inside_the_limit",
+        "lease/bounded.py",
+        "the caller waits for the answer without a limit",
+        ("            call.done.wait(max(until - time.monotonic(), 0))", "            call.done.wait()"),
+    ),
+    b(
+        "DB-0",
+        f"{DL}::test_db0_with_the_store_frozen_kill_3_sells",
+        "runtime.py",
+        "the gateway's lease store has no limit",
+        ("    return BoundedStore(store, limit_s=limit_s)", "    return store  # type: ignore[return-value]"),
+    ),
+    b(
+        "DB-0",
+        f"{DL}::test_db0_the_gateway_is_built_on_a_store_with_the_limit",
+        "runtime.py",
+        "build uses the bare Postgres store",
+        (
+            "    lease = Lease(lease_store(PostgresLeaseStore(connect)),",
+            "    lease = Lease(PostgresLeaseStore(connect),",
+        ),
+    ),
+    b(
+        "DB-0",
+        f"{DL}::test_db0_with_the_store_frozen_kill_3_sells",
+        "gateway.py",
+        "each call of a poll waits on its own",
+        (
+            "        with self.lock, self.lease.turn():  # DB-0: one limit for all this poll's waiting on the lease store",
+            "        with self.lock:",
+        ),
+    ),
+    b(
+        "DB-0",
+        f"{DL}::test_db0_after_one_failure_in_a_turn_the_store_is_not_asked_again_until_the_next_turn",
+        "lease/bounded.py",
+        "a store that failed is asked again in the same turn",
+        ("                self._failed = True\n", ""),
+    ),
+    b(
+        "DB-0",
+        f"{DL}::test_db0_the_limit_is_for_the_whole_turn_not_for_each_call",
+        "lease/bounded.py",
+        "every call of a turn has the whole limit",
+        ("                self._left_s -= time.monotonic() - started", "                pass"),
+    ),
+    b(
+        "DB-0",
+        f"{DL}::test_db0_a_turn_inside_a_turn_does_not_start_the_limit_again",
+        "lease/bounded.py",
+        "a turn inside a turn starts over",
+        ("        if self._depth == 0:\n", "        if True:\n"),
+    ),
+    b(
+        "DB-0",
+        f"{DL}::test_db0_a_call_given_up_closes_its_connection_and_the_next_one_makes_a_new_one",
+        "lease/bounded.py",
+        "a call given up is left to run on its connection",
+        ("                    self._cut()  # under", "                    pass  # under"),
+    ),
+    b(
+        "DB-0",
+        f"{DL}::test_db0_an_answer_that_comes_after_the_call_was_given_up_is_not_used_and_its_connection_is_closed",
+        "lease/bounded.py",
+        "the connection of a call given up is kept",
+        ("                    discard()", "                    pass"),
+    ),
+    b(
+        "DB-0",
+        f"{DL}::test_db0_an_hour_of_polls_against_a_frozen_server_leaves_one_thread_and_no_connection[connect]",
+        "lease/bounded.py",
+        "a new thread for a call while the old one is stuck",
+        (
+            '                    raise StoreUnreachable("a call given up has not ended yet")',
+            "                    self._thread = None",
+        ),
+    ),
+    b(
+        "DB-0",
+        f"{DL}::test_db0_a_connect_that_timed_out_leaves_no_socket_for_the_garbage_collector",
+        "lease/lease.py",
+        "a failed connect keeps its socket until a garbage collection",
+        ("            traceback.clear_frames(e.__traceback__)\n            raise", "            raise e"),
+    ),
+    b(
+        "DB-1",
+        f"{DL}::test_db1_a_lock_our_own_old_session_still_holds_is_a_store_that_cannot_be_reached_not_a_refusal",
+        "lease/lease.py",
+        "a lock our own old session holds ends the lease",
+        ("                raise LeaseLockHeld(int(cur[1]))", "                return None"),
+    ),
+    b(
+        "DB-1",
+        f"{DL}::test_db1_any_other_row_is_a_refusal_at_once[our name, higher token]",
+        "lease/lease.py",
+        "a row in our name under another token is taken for ours",
+        ("            if self.token is None or e.token != self.token:", "            if self.token is None:"),
+    ),
+    b(
+        "DB-1",
+        f"{DL}::test_db1_any_other_row_is_a_refusal_at_once[another holder]",
+        "lease/lease.py",
+        "a lock another gateway holds is taken for our own old session's",
+        (
+            "            if cur is not None and str(cur[0]) == holder and cur[2] is True:",
+            "            if cur is not None and cur[2] is True:",
+        ),
+    ),
+    b(
+        "DB-1",
+        f"{DL}::test_db1_any_other_row_is_a_refusal_at_once[ours but expired]",
+        "lease/lease.py",
+        "an expired row is taken for a lease still running",
+        (
+            "            if cur is not None and str(cur[0]) == holder and cur[2] is True:",
+            "            if cur is not None and str(cur[0]) == holder:",
+        ),
+    ),
+    b(
+        "DB-1",
+        f"{DL}::test_db1_every_connection_asks_the_server_to_end_it_soon_after_its_link_dies",
+        "lease/lease.py",
+        "a session whose link died keeps the lock for the server's default two hours",
+        ("                c.execute(DEAD_LINK_SQL)\n", ""),
     ),
 ]
 

@@ -23,7 +23,9 @@ import os
 import re
 import secrets
 import socket
+import threading
 import time
+import traceback
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Final, Protocol
@@ -48,11 +50,29 @@ ON CONFLICT (account_ref) DO UPDATE
        expires_at = EXCLUDED.expires_at
  WHERE l.holder = EXCLUDED.holder OR l.expires_at <= now()
 RETURNING token, expires_at"""
+# DB-1: how soon the server ends this session once its link has died. Until it does, the session keeps the advisory lock
+# and the lease cannot be renewed; by default that is two hours. Probed after 5 s of silence, every 2 s, ended after 3
+# without an answer; and, for an answer the server sent just as the link died (it sends no probe while one is not
+# acknowledged), 10 s. About 11 s either way. A client that is only slow or stopped still answers: its kernel does.
+DEAD_LINK_SQL: Final = """
+SELECT set_config('tcp_keepalives_idle', '5', false),
+       set_config('tcp_keepalives_interval', '2', false),
+       set_config('tcp_keepalives_count', '3', false),
+       set_config('tcp_user_timeout', '10000', false)"""
 CHECK_SQL: Final = "SELECT holder, token, expires_at > now() FROM qd_execution_lease WHERE account_ref = %(ref)s"
 
 
 class LeaseError(RuntimeError):
     code = "LEASE_NOT_HELD"
+
+
+class LeaseLockHeld(RuntimeError):
+    """The advisory lock was not granted, and yet the row names the holder that asks, unexpired, under `token` (DB-1):
+    the lock is held by an old session of that same holder, which the server has not ended yet."""
+
+    def __init__(self, token: int) -> None:
+        super().__init__("the lease lock is held by an old session")
+        self.token = token
 
 
 @dataclass(frozen=True)
@@ -63,7 +83,8 @@ class Held:
 
 class LeaseStore(Protocol):
     def acquire(self, account_ref: str, holder: str, ttl: dt.timedelta) -> Held | None:
-        """Take or renew the lease. None when another holder has it."""
+        """Take or renew the lease. None when another holder has it. Raises LeaseLockHeld when only an old session of
+        this same holder stands in the way."""
         ...
 
     def current(self, account_ref: str) -> tuple[str, int, bool] | None:
@@ -79,16 +100,23 @@ class PostgresLeaseStore:
     """The lease in Postgres. `connect` returns a psycopg connection (autocommit) using the execution role."""
 
     def __init__(self, connect: Callable[[], Any]) -> None:
-        self._connect = connect
+        self._new = connect
         self._conn: Any = None
+        # DB-0: a second handle on the connection's socket, for `cut`. The connection itself is only ever touched by
+        # the thread that makes the calls: libpq closes its own handle whenever it likes, and the number is used again
+        self._line: socket.socket | None = None
+        self._line_lock = threading.Lock()
+        self._cut_asked = False
 
     def _c(self) -> Any:
         if self._conn is None or getattr(self._conn, "closed", True):
             c = self._connect()
             try:
+                self._hold_line(c)
                 # E26 on every connection, before its first query: a read after a reconnect is bounded too
                 c.execute("SET statement_timeout = 2000")
                 c.execute(SCHEMA_SQL)
+                c.execute(DEAD_LINK_SQL)
             except Exception:
                 # a connection whose setup failed is not kept: the next read connects and sets it up again
                 with contextlib.suppress(Exception):
@@ -97,11 +125,59 @@ class PostgresLeaseStore:
             self._conn = c
         return self._conn
 
+    def _connect(self) -> Any:
+        """A new connection. psycopg's connect keeps a failed attempt, and with it the attempt's open socket, in a cycle
+        between its own frame and the error it raises: one more socket for every failed try until the garbage
+        collector runs. The frames it left are cleared here instead, so the socket closes with the error."""
+        try:
+            return self._new()
+        except Exception as e:
+            traceback.clear_frames(e.__traceback__)
+            raise
+
+    # ---- a call given up (lease/bounded.py) --------------------------------------------------------------------------
+    def _hold_line(self, c: Any) -> None:
+        """Keep a handle on the new connection's socket. A connect that was given up while it ran ends here."""
+        fileno = getattr(c, "fileno", None)
+        line = None if fileno is None else socket.socket(fileno=os.dup(fileno()))
+        with self._line_lock:
+            old, self._line = self._line, line
+            cut = self._cut_asked
+        if old is not None:
+            old.close()
+        if cut:
+            raise ConnectionError("given up while connecting")
+
+    def cut(self) -> None:
+        """From another thread than the one that makes the calls: end the call under way. The socket is shut down, so
+        the thread that waits on it reads its end at once, frozen server or not."""
+        with self._line_lock:
+            self._cut_asked = True
+            if self._line is not None:
+                with contextlib.suppress(OSError):  # already ended
+                    self._line.shutdown(socket.SHUT_RDWR)
+
+    def discard(self) -> None:
+        """On the thread that makes the calls, once the call that was cut is over: close and drop the connection."""
+        c, self._conn = self._conn, None
+        with self._line_lock:
+            line, self._line, self._cut_asked = self._line, None, False
+        if line is not None:
+            line.close()
+        if c is not None:
+            with contextlib.suppress(Exception):
+                c.close()
+
     def acquire(self, account_ref: str, holder: str, ttl: dt.timedelta) -> Held | None:
         c = self._c()
         c.execute("SET statement_timeout = 2000")  # E26: a blocked lease query never hangs the poll
         got = c.execute("SELECT pg_try_advisory_lock(%(k)s)", {"k": advisory_key(account_ref)}).fetchone()
         if not got or not got[0]:
+            # DB-1: another gateway's session holds the lock, or our own old one that the server has not ended yet (a
+            # call given up while the server was frozen, a link that died). Only the row tells them apart
+            cur = c.execute(CHECK_SQL, {"ref": account_ref}).fetchone()
+            if cur is not None and str(cur[0]) == holder and cur[2] is True:
+                raise LeaseLockHeld(int(cur[1]))
             return None
         row = c.execute(
             ACQUIRE_SQL, {"ref": account_ref, "holder": holder, "ttl": f"{int(ttl.total_seconds())} seconds"}
@@ -148,7 +224,7 @@ class Lease:
         started = self._mono()  # the local window starts BEFORE the round trip, less a margin (re-review B c)
         self._renewed = False
         try:
-            h = self.store.acquire(self.account_ref, self.holder, self.ttl)
+            h = self._ask_store()
         except Exception:  # noqa: BLE001 — a store that cannot be reached renews nothing, and takes nothing away
             # The lease last granted still runs by this gateway's own clock (`_held_until`: the store grants it
             # to no one else before then), so risk reduction goes on until it has run out (`assert_may_reduce`).
@@ -166,6 +242,24 @@ class Lease:
         self._held_until = started + self.ttl.total_seconds() - SAFETY_MARGIN_S
         self._renewed = True
         return True
+
+    def _ask_store(self) -> Held | None:
+        """The store's answer, None when it refuses. DB-1: a lock that is held, with the row still ours under our own
+        token and unexpired, is no refusal: nobody else has the account, the store only cannot renew it yet. It is
+        raised, as a store that cannot be reached. Any other row is a refusal. (A row that cannot be read is a store
+        that failed, like any other query of it: nobody can have taken it before our own window has ended.)"""
+        try:
+            return self.store.acquire(self.account_ref, self.holder, self.ttl)
+        except LeaseLockHeld as e:
+            if self.token is None or e.token != self.token:
+                return None
+            raise
+
+    def turn(self) -> contextlib.AbstractContextManager[None]:
+        """One poll or one intent (DB-0): a store with a limit of its own (lease/bounded.py) keeps it over all the
+        calls made inside, and asks nothing more of a store that failed once."""
+        turn = getattr(self.store, "turn", None)
+        return contextlib.nullcontext() if turn is None else turn()
 
     def assert_held(self) -> None:
         if self.token is None:

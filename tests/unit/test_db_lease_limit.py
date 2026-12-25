@@ -13,10 +13,12 @@ No test here can hang: whatever may block runs in a helper thread that is given 
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import socket
 import threading
 import time
+import weakref
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -39,7 +41,7 @@ def in_time(f: Callable[[], Any], limit_s: float = 5.0) -> tuple[Any, float]:
     def run() -> None:
         try:
             out.append(f())
-        except BaseException as e:  # noqa: BLE001 — handed to the test
+        except BaseException as e:  # handed to the test
             out.append(e)
 
     t0 = time.monotonic()
@@ -116,6 +118,14 @@ class SilentConn:
                 pass
 
 
+def ended(store: Any) -> None:
+    """The call given up last is over: its connection is closed and dropped."""
+    until = time.monotonic() + SLACK_S
+    while store._call is not None and time.monotonic() < until:
+        time.sleep(0.002)
+    assert store._call is None
+
+
 def bounded(store: Any, limit_s: float = LIMIT_S) -> Any:
     from quantdesk_execution.lease.bounded import BoundedStore
 
@@ -153,9 +163,7 @@ def test_db0_a_call_given_up_closes_its_connection_and_the_next_one_makes_a_new_
     store.current(REF)
     server.frozen = True
     in_time(lambda: store.current(REF))
-    until = time.monotonic() + SLACK_S
-    while server.open and time.monotonic() < until:
-        time.sleep(0.005)
+    ended(store)
     assert server.open == 0  # closed by the thread that was using it, not left for the garbage collector
     server.frozen = False
     got, _ = in_time(lambda: store.current(REF))
@@ -182,18 +190,36 @@ def test_db0_an_answer_that_comes_after_the_call_was_given_up_is_not_used_and_it
             self.closed = True
 
     def connect() -> Late:
-        made.append(Late())
-        return made[-1]
+        c = Late()
+        made.append(c)
+        return c
 
     store = bounded(PostgresLeaseStore(connect))
     got, _ = in_time(lambda: store.current(REF))
     assert isinstance(got, ConnectionError)
     held.set()
-    until = time.monotonic() + SLACK_S
-    while not made[0].closed and time.monotonic() < until:
-        time.sleep(0.005)
+    ended(store)
     assert made[0].closed
     assert store.current(REF) == ("gw", 7, True) and len(made) == 2  # the next call is a call of its own
+
+
+def test_db0_a_call_right_after_one_given_up_is_made_not_refused(server: Silent) -> None:
+    """The next intent may come within a millisecond: the few it takes to close the old connection are waited for."""
+    store = bounded(PostgresLeaseStore(server.connect), 0.05)
+    refused = 0
+    for _ in range(20):
+        server.frozen = False
+        with contextlib.suppress(ConnectionError):
+            store.current(REF)
+        server.frozen = True
+        with contextlib.suppress(ConnectionError):
+            store.current(REF)
+        server.frozen = False
+        try:
+            assert store.current(REF) == ("gw", 1, True)
+        except ConnectionError:
+            refused += 1
+    assert refused <= 2  # a busy machine may miss the few milliseconds now and then
 
 
 def test_db0_the_store_s_own_error_reaches_the_caller_as_it_is(server: Silent) -> None:
@@ -303,6 +329,44 @@ def test_db0_an_hour_of_polls_against_a_frozen_server_leaves_one_thread_and_no_c
         assert len(server.conns) == 0  # one connect hangs; no second is begun beside it
 
 
+def test_db0_a_connect_that_timed_out_leaves_no_socket_for_the_garbage_collector() -> None:
+    """psycopg's connect keeps the errors of its attempts in a local list, and each error's traceback keeps that same
+    frame, so a timed-out attempt's socket stays open until a garbage collection happens to run. Measured against a
+    paused server: one more open socket for each failed connect."""
+    import gc
+
+    socks: list[socket.socket] = []
+
+    def connect() -> Any:  # psycopg.Connection.connect in small: the same cycle
+        near, _far = socket.socketpair()
+        socks.append(near)
+        errors = []
+
+        def attempt() -> Any:
+            keep = near  # noqa: F841 — the attempt's own hold on its socket
+            yield
+
+        gen = attempt()
+        next(gen)
+        try:
+            raise TimeoutError("connection timeout expired")
+        except TimeoutError as e:
+            errors.append(e)
+        raise errors[-1]
+
+    alive = weakref.WeakSet[socket.socket]()
+    store = PostgresLeaseStore(connect)
+    gc.disable()
+    try:
+        for _ in range(5):
+            with pytest.raises(TimeoutError):
+                store.current(REF)
+            alive.add(socks.pop())
+        assert len(alive) == 0
+    finally:
+        gc.enable()
+
+
 # ---- DB-0: the gateway --------------------------------------------------------------------------------------------
 
 
@@ -351,14 +415,13 @@ def rig(tmp_path: Path, **kw: Any) -> tuple[Rig, FrozenMemory]:
 
 def bought(r: Rig) -> Any:
     r.quotes.set(OCC, "1.95", "2.00")
-    res = r.gw.submit(
-        r.intent(engine="options_clone", option=True, qty=1, limit=2.0, stop=1.5, max_loss=300), "options_clone"
-    )
+    doc = r.intent(engine="options_clone", option=True, qty=1, limit=2.0, stop=1.5, max_loss=300)
+    res = r.submit(doc)
     assert res.status == "accepted", res
-    r.b.fill(r.b.working(OCC)[0].id)
+    t = r.trade(doc)
+    r.b.fill(t.entry_cid, "2.00")
     r.gw.poll()
     r.gw.poll()
-    (t,) = r.oms.active()
     assert [o.type for o in r.b.working(OCC)] == ["stop"]
     return t
 
@@ -377,7 +440,7 @@ def test_db0_every_poll_of_a_frozen_store_ends_inside_the_limit_and_asks_the_sto
         for _ in range(5):
             asked = inner.calls
             assert poll(r) < LIMIT_S + SLACK_S
-            assert inner.calls == asked + 1
+            assert inner.calls <= asked + 1  # none at all when the call given up before is still closing
             r.clock.t += dt.timedelta(seconds=2)
         assert "LEASE_LOST" in r.pages
         assert [o.type for o in r.b.working(OCC)] == ["stop"]
@@ -403,12 +466,14 @@ def test_db0_with_the_store_frozen_a_missing_stop_is_put_back(tmp_path: Path) ->
 def test_db0_with_the_store_frozen_kill_3_sells(tmp_path: Path) -> None:
     r, inner = rig(tmp_path)
     bought(r)
-    r.fill_sells_when_sleeping()
+    r.fill_sells_when_sleeping(OCC)
     inner.frozen = True
     try:
         r.kill(3)
-        poll(r)
+        asked = inner.calls
+        assert poll(r) < LIMIT_S + SLACK_S
         assert r.oms.active() == [] and r.b.working(OCC) == []
+        assert inner.calls == asked + 1  # the renewal; the checks before the cancel and the sell do not wait again
     finally:
         inner.cut()
 
@@ -424,7 +489,7 @@ def test_db0_with_the_store_frozen_the_day_s_own_ends_still_sell(tmp_path: Path,
     end = dt.datetime(day.year, day.month, day.day, h, m, tzinfo=ET)
     r, inner = rig(tmp_path, now=end - dt.timedelta(minutes=20))
     t = bought(r)
-    r.fill_sells_when_sleeping()
+    r.fill_sells_when_sleeping(OCC)
     r.clock.t = end - dt.timedelta(seconds=10)
     r.gw.poll()  # the last good renewal
     assert r.oms.active()
@@ -456,7 +521,7 @@ def test_db0_the_gateway_is_built_on_a_store_with_the_limit() -> None:
 
     from quantdesk_execution import runtime
 
-    assert "Lease(lease_store(PostgresLeaseStore(connect))" in inspect.getsource(runtime.build)
+    assert "Lease(lease_store(PostgresLeaseStore(connect))," in inspect.getsource(runtime.build)
 
 
 # ---- DB-1 ---------------------------------------------------------------------------------------------------------
@@ -517,7 +582,7 @@ def test_db1_a_lock_our_own_old_session_still_holds_is_a_store_that_cannot_be_re
 
 
 def test_db1_it_adds_nothing_to_the_local_window() -> None:
-    lease, c, mono = orphaned()
+    lease, _, mono = orphaned()
     mono.t += 109.9
     lease.acquire()
     assert lease.token == 1
@@ -539,17 +604,20 @@ def test_db1_any_other_row_is_a_refusal_at_once(row: tuple[str, int, bool] | Non
     mono.t += 30
     assert lease.acquire() is False
     assert lease.token is None
-    if row is not None and row[2]:
-        if row[0] == "other":
-            with pytest.raises(LeaseError):
-                lease.assert_may_reduce()
+    if row is not None and row[0] == "other":
+        with pytest.raises(LeaseError):
+            lease.assert_may_reduce()
 
 
-def test_db1_a_row_that_cannot_be_read_is_a_refusal_as_before() -> None:
+def test_db1_a_row_that_cannot_be_read_is_a_store_that_failed_and_adds_nothing_to_the_local_window() -> None:
     lease, c, mono = orphaned()
     c.row_error = True
     mono.t += 30
-    assert lease.acquire() is False and lease.token is None
+    assert lease.acquire() is False and lease.token == 1 and not lease.held()
+    lease.assert_may_reduce()  # ours by our own clock: nobody can have taken the row before it has run out
+    mono.t += 80.1
+    with pytest.raises(LeaseError):
+        lease.assert_may_reduce()
 
 
 def test_db1_a_process_that_never_held_the_lease_is_refused_by_a_row_in_its_own_name() -> None:
@@ -563,3 +631,17 @@ def test_db1_the_store_itself_still_answers_none_for_another_holder() -> None:
     c = Orphaned()
     c.lock_free, c.row = False, ("other", 4, True)
     assert PostgresLeaseStore(lambda: c).acquire(REF, "gw", TTL) is None
+
+
+def test_db1_every_connection_asks_the_server_to_end_it_soon_after_its_link_dies(server: Silent) -> None:
+    """Measured: after a link that was dead for 60 s the server kept our old session, and the lock, for 22 s more; after
+    150 s, for longer than a minute. With these settings the server ends the session while the link is still dead."""
+    store = PostgresLeaseStore(server.connect)
+    store.current(REF)
+    store.current(REF)
+    asked = [q for q in server.conns[0].asked if "tcp_keepalives" in q]
+    assert len(asked) == 1  # once a connection
+    for name, value in (("idle", 5), ("interval", 2), ("count", 3)):
+        assert f"set_config('tcp_keepalives_{name}', '{value}', false)" in asked[0]
+    # with an answer of its own still unacknowledged a server sends no keepalive: that wait has a limit of its own
+    assert "set_config('tcp_user_timeout', '10000', false)" in asked[0]

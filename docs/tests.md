@@ -1677,3 +1677,44 @@ price; a real zero is passed on.
 - `test_t3x_a_positions_row_with_no_usable_current_price_is_read_as_no_price` (the adapter: no key, null, empty, not a price)
 - `test_t3x_a_current_price_that_is_not_a_number_is_read_as_no_price` (the adapter: NaN, Infinity, -Infinity)
 - `test_t3x_a_current_price_the_broker_gave_is_read_exactly` (the adapter: 2.35, 0, 0.00)
+
+### DB-0, DB-1 (a lease store that does not answer never holds a poll; our own old session is not another writer)
+
+unit/test_db_lease_limit.py. No test there can hang: what may block runs in a helper thread with a time limit.
+
+- `test_db0_a_call_on_an_open_connection_to_a_frozen_server_comes_back_inside_the_limit`
+- `test_db0_the_limit_covers_a_connect_that_hangs_too`
+- `test_db0_a_call_given_up_closes_its_connection_and_the_next_one_makes_a_new_one`
+- `test_db0_an_answer_that_comes_after_the_call_was_given_up_is_not_used_and_its_connection_is_closed`
+- `test_db0_a_call_right_after_one_given_up_is_made_not_refused`
+- `test_db0_the_store_s_own_error_reaches_the_caller_as_it_is`
+- `test_db0_the_shipped_limit_is_two_seconds`
+- `test_db0_after_one_failure_in_a_turn_the_store_is_not_asked_again_until_the_next_turn`
+- `test_db0_the_limit_is_for_the_whole_turn_not_for_each_call`
+- `test_db0_a_turn_inside_a_turn_does_not_start_the_limit_again`
+- `test_db0_an_hour_of_polls_against_a_frozen_server_leaves_one_thread_and_no_connection` (1800 polls; an open connection, and a connect that hangs)
+- `test_db0_a_connect_that_timed_out_leaves_no_socket_for_the_garbage_collector`
+- `test_db0_every_poll_of_a_frozen_store_ends_inside_the_limit_and_asks_the_store_once`
+- `test_db0_with_the_store_frozen_a_missing_stop_is_put_back`
+- `test_db0_with_the_store_frozen_kill_3_sells`
+- `test_db0_with_the_store_frozen_the_day_s_own_ends_still_sell` (session end, expiry)
+- `test_db0_with_the_store_frozen_an_intent_is_answered_and_an_entry_is_refused`
+- `test_db0_the_gateway_is_built_on_a_store_with_the_limit`
+- `test_db1_a_lock_our_own_old_session_still_holds_is_a_store_that_cannot_be_reached_not_a_refusal`
+- `test_db1_it_adds_nothing_to_the_local_window`
+- `test_db1_any_other_row_is_a_refusal_at_once`
+- `test_db1_a_row_that_cannot_be_read_is_a_store_that_failed_and_adds_nothing_to_the_local_window`
+- `test_db1_a_process_that_never_held_the_lease_is_refused_by_a_row_in_its_own_name`
+- `test_db1_the_store_itself_still_answers_none_for_another_holder`
+- `test_db1_every_connection_asks_the_server_to_end_it_soon_after_its_link_dies`
+
+outage/test_lease_outage.py, against a real Postgres that the tests pause, stop and start again (needs Docker;
+`QD_TEST_POSTGRES=1 pytest -m postgres`; skipped otherwise, in CI too):
+
+- `test_db0_a_paused_server_holds_a_renewal_no_longer_than_the_limit_and_the_lease_goes_on_after`
+- `test_db0_a_stopped_server_fails_at_once_and_a_started_one_renews`
+- `test_db0_half_a_minute_of_polls_against_a_paused_server_piles_nothing_up` (threads and open files here, sessions there)
+- `test_db0_with_a_real_server_gone_a_poll_ends_and_kill_3_sells` (paused, stopped)
+- `test_db1_a_lock_held_by_our_own_old_session_does_not_end_the_lease`
+- `test_db1_another_gateway_is_still_refused_at_once`
+- `test_db1_the_server_was_asked_to_end_a_session_whose_link_dies`

@@ -58,6 +58,26 @@ reducing risk: entries stop, but stops, exits, flattens and cancels still go out
 while this one still might. Only another writer (a different holder or a higher fencing token) stops everything. The
 holder id is the host name, the process id and a random suffix, new for every process; there is no override.
 
+**The wait for the lease store has a limit kept on this side (DB-0, `lease/bounded.py`).** The statement timeout is
+the database server's own, so a server that is frozen (its process stopped, its kernel still answering) never enforces
+it, and a call on a connection already open waited for as long as the server did, with the gateway lock held: no kill,
+no session end, no stop, no page. TCP keepalive and user timeouts do not see such a server either. So the store's calls
+are made by one thread of its own, and a poll, or an intent, waits for it 2 s at most, all its calls together
+(`LIMIT_S`). After one failure the store is not asked again in that poll or intent, and the rest goes on as with a store
+that cannot be reached (close-only, above). A call given up has its socket shut down and its connection dropped; there
+is never more than one such thread, nor more than one connection, however long the store is away. A store that answers a
+connect or a query only after more than 2 s is therefore a store that cannot be reached.
+
+**Our own old session is not another writer (DB-1).** A call given up, or a link that died, can leave this gateway's old
+session alive in the server, still holding the advisory lock. When the lock is not granted but the row still names this
+holder, under its own token and unexpired, the renewal has failed like one that could not be reached: the lease last
+granted runs on by this gateway's own clock, and not a second longer. Any other row is refused at once, as ever. Every
+connection asks the server to end it about 11 s after its link dies (server-side keepalive and TCP user timeout).
+Measured on a Postgres 16 in a container, single runs: after a pause of 8 s and of 40 s the old session was gone within
+half a second and the next poll renewed; after a dead link, without those settings, the old session kept the lock for
+another 5 s (link dead for 10 s), 22 s (60 s) and more than 75 s (150 s); with them, in six runs of six, it was gone 10
+to 12 s after the link died and the first poll after the link's return renewed.
+
 **Entries off, not a disarm.** Three failed market-data entitlement reads over at least 90 s (`ENTITLEMENT_LOST`), a
 lost priority-5 page (`PAGE_LOST`) or no pager at all (`PAGER_UNAVAILABLE`) stop entries only. They are not kill states
 and not disarms: exits, stops and flattens carry on, and entries resume by themselves once the cause clears.
