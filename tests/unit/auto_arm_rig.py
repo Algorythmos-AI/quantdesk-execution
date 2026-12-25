@@ -43,9 +43,11 @@ class AutoRig(Rig):
     auto_source: Callable[[], object] | None = None
     take_sink: Callable[[Mapping[str, Any]], object] | None = None
     chain: auto_arm.Chain
+    last_auto: object = None
 
     def build(self, job: bool = False) -> None:
         super().build(job)
+        self.last_auto = None  # a new process has read nothing yet
         if not hasattr(self, "auto"):
             self.decisions = self.tmp / "decisions"  # root's folder, read-only to the order service
             self.decisions.mkdir(exist_ok=True)
@@ -62,7 +64,8 @@ class AutoRig(Rig):
             account_ref="live-main",
             latches=self.gw.latches,
             now=self.clock,
-            auto_state=self._auto_state,
+            auto_state=self._at_hand,
+            at_hand=self._at_hand,
             report_take=self._take_report,
             page=self.page,
             log=self._log,
@@ -70,6 +73,16 @@ class AutoRig(Rig):
         )
         self.chain.started()
         self.gw.auto = self.chain
+
+    def _arm_source(self) -> dict[str, Any] | None:
+        """As `ApiClient.arm_record` does it: the `auto` object comes with the arming, and none with a read that fails."""
+        self.last_auto = None
+        doc = super()._arm_source()
+        self.last_auto = json.loads(json.dumps(self._auto_state()))
+        return doc
+
+    def _at_hand(self) -> object:
+        return self.last_auto
 
     def _auto_state(self) -> object:
         return self.auto if self.auto_source is None else self.auto_source()

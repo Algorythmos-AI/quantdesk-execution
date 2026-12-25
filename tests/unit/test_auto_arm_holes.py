@@ -509,3 +509,77 @@ def test_hole_f_the_nights_own_trade_passes_the_first_night_and_the_owners_does_
     assert jobs.eod_reconcile(r.gw, r.b, r.data) == jobs.OK, r.pages
     assert not marker_file.read(r.data).present, marker_file.read(r.data).code
     assert first_night.state(r.data) == ("pending" if by_hand else "passed")
+
+
+# ---- an old yes never clears a newer stop, whatever the clocks say ----------------------------------------------------
+def _polls(r: Rig, n: int, s: float = 2) -> None:
+    for _ in range(n):
+        proto.later(r, s)
+        r.beat()
+        r.gw.poll()
+
+
+def _next_night(r: Rig) -> None:
+    r.arm_record = None
+    r.gw.poll()
+    r.clock.t = (r.clock.t + dt.timedelta(days=1)).astimezone(ET).replace(hour=9, minute=48, second=0, microsecond=0)
+    r.verify_pager()
+    _polls(r, 2)
+    take(r)
+
+
+BEHIND = [dt.timedelta(minutes=5), dt.timedelta(hours=15), dt.timedelta(days=1), dt.timedelta(days=3)]
+
+
+@pytest.mark.parametrize("memory", ["kept", "gone", "unreadable"])
+@pytest.mark.parametrize("starts", [1, 2])
+@pytest.mark.parametrize("renewed", [None, "seen", "never_seen"])
+@pytest.mark.parametrize("behind", BEHIND, ids=str)
+def test_hole_b_a_restart_on_a_slow_clock_is_not_ended_by_the_yes_from_before_it(
+    tmp_path: Path, behind: dt.timedelta, renewed: str | None, starts: int, memory: str
+) -> None:
+    """The host restarts under the automatic arming with its clock behind, for some polls or for one more restart,
+    and then it is right again. The yes was given before all of that (also when it was renewed after the take)."""
+    r = proto.rig(tmp_path)
+    assert isinstance(r, proto.AutoRig)
+    taken_and_confirmed(r)
+    r.clock.t = r.clock.t.astimezone(ET).replace(hour=10, minute=0)
+    if renewed:
+        r.auto = {**r.auto, "granted_at": r.clock().isoformat()}
+    if renewed == "seen":
+        _polls(r, 1)
+    if memory == "gone":
+        (r.data / marker_file.YES_FILE).unlink()
+    elif memory == "unreadable":
+        (r.data / marker_file.YES_FILE).write_text("{")
+    good = r.clock.t
+    r.clock.t = good - behind
+    for _ in range(starts):
+        r.restart()
+        _polls(r, 3)
+    assert marker_file.read(r.data).present
+    r.clock.t = good + dt.timedelta(seconds=60)
+    _polls(r, 40)
+    assert marker_file.read(r.data).present and not r.gw.armed()
+    _next_night(r)
+    assert not r.gw.armed() and SUSPENDED_CODE in r.gw.arm_refused
+    r.auto = {**r.auto, "granted_at": r.clock().isoformat()}  # and a yes given now does end it
+    _polls(r, 20)
+    assert not marker_file.read(r.data).present
+
+
+def test_hole_b_a_yes_read_in_the_poll_of_the_stop_itself_is_not_after_it(tmp_path: Path) -> None:
+    """The api's state of a poll was read before a stop found later in that poll: the next poll's counts."""
+    r = proto.rig(tmp_path)
+    assert isinstance(r, proto.AutoRig)
+    taken_and_confirmed(r)
+    r.clock.t -= dt.timedelta(minutes=5)
+    r.gw.latches.trip("day", r.gw.ny_date().isoformat(), "DAY_LOSS", r.clock())
+    r.auto = {**r.auto, "granted_at": (r.clock() - dt.timedelta(minutes=1)).isoformat()}
+    r.gw.poll()
+    m = marker_file.read(r.data)
+    assert m.present and marker_file.known(r.data).seen is None
+    r.auto = {**r.auto, "granted_at": (r.clock() + dt.timedelta(minutes=3)).isoformat()}  # before the stop, truly
+    _polls(r, 1)
+    late = marker_file.read(r.data)
+    assert marker_file.known(r.data).seen == late.ts and late.ts is not None and m.ts is not None and late.ts > m.ts

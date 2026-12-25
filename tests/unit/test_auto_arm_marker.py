@@ -13,6 +13,7 @@ import pytest
 from quantdesk_core.clock import ET
 
 from quantdesk_execution.auto_arm import marker
+from quantdesk_execution.risk.latches import durable_write
 
 T = dt.datetime(2026, 12, 1, 11, 0, tzinfo=ET)
 
@@ -142,6 +143,7 @@ def test_marker_an_unreadable_one_is_never_written_over(tmp_path: Path) -> None:
 # ---- cleared only by a standing yes given after the marker's time ----------------------------------------------------
 def test_marker_cleared_by_a_standing_yes_granted_later(tmp_path: Path) -> None:
     marker.write(tmp_path, "LATCH", T)
+    marker.note(tmp_path, grant(T - dt.timedelta(days=1)), after=True)
     assert marker.clear_if_granted(tmp_path, grant(T + dt.timedelta(seconds=1))) is True
     assert not marker.read(tmp_path).present and not (tmp_path / marker.FILE).exists()
 
@@ -167,6 +169,7 @@ def test_marker_cleared_by_a_standing_yes_granted_later(tmp_path: Path) -> None:
 )
 def test_marker_not_cleared_without_a_later_standing_yes(tmp_path: Path, auto: Any) -> None:
     marker.write(tmp_path, "LATCH", T)
+    marker.note(tmp_path, grant(T - dt.timedelta(days=1)), after=True)
     assert marker.clear_if_granted(tmp_path, auto) is False
     assert marker.read(tmp_path).present
 
@@ -181,6 +184,7 @@ def test_marker_empty_or_unreadable_is_never_cleared_by_a_grant(tmp_path: Path, 
 def test_marker_a_removal_that_fails_leaves_it_suspended(tmp_path: Path) -> None:
     assert os.geteuid() != 0
     marker.write(tmp_path, "LATCH", T)
+    marker.note(tmp_path, grant(T - dt.timedelta(days=1)), after=True)
     tmp_path.chmod(0o555)
     try:
         assert marker.clear_if_granted(tmp_path, grant(T + dt.timedelta(hours=1))) is False
@@ -191,3 +195,128 @@ def test_marker_a_removal_that_fails_leaves_it_suspended(tmp_path: Path) -> None
 
 def test_marker_absent_clears_nothing(tmp_path: Path) -> None:
     assert marker.clear_if_granted(tmp_path, grant(T)) is False
+
+
+# ---- a yes given before a stop never clears it, whatever any clock says -----------------------------------------------
+DAY = dt.timedelta(days=1)
+NO_YES = {"granted": False, "granted_at": None}
+
+
+def test_marker_the_first_yes_read_after_a_stop_may_be_from_before_it(tmp_path: Path) -> None:
+    """The stop's clock was three days behind. The yes the api shows at the first read after it was there already."""
+    marker.write(tmp_path, "AUTO_RESTART", T - 3 * DAY)
+    assert marker.clear_if_granted(tmp_path, grant(T)) is False  # nothing was read since the stop
+    marker.note(tmp_path, grant(T), after=True)
+    m = marker.read(tmp_path)
+    assert m.code == "AUTO_RESTART" and m.ts == T
+    assert marker.clear_if_granted(tmp_path, grant(T)) is False
+    assert marker.clear_if_granted(tmp_path, grant(T + dt.timedelta(seconds=1))) is True
+
+
+def test_marker_a_state_read_before_the_stop_settles_nothing(tmp_path: Path) -> None:
+    marker.write(tmp_path, "KILL", T - DAY)
+    marker.note(tmp_path, grant(T - 2 * DAY), after=False)
+    assert marker.read(tmp_path).ts == T - DAY
+    assert marker.clear_if_granted(tmp_path, grant(T)) is False
+
+
+def test_marker_every_stop_is_dated_after_the_newest_yes_ever_seen(tmp_path: Path) -> None:
+    marker.note(tmp_path, grant(T), after=True)
+    marker.note(tmp_path, grant(T - DAY), after=True)  # an api that shows an older one takes nothing back
+    marker.write(tmp_path, "KILL", T - 3 * DAY)
+    assert marker.read(tmp_path).ts == T
+
+
+@pytest.mark.parametrize("content", [None, "", "{", "[]", '{"granted_at": 5}', "\x00"])
+def test_marker_with_no_readable_memory_of_a_yes_the_next_one_read_is_taken_as_older(
+    tmp_path: Path, content: str | None
+) -> None:
+    marker.write(tmp_path, "KILL", T - DAY)
+    marker.note(tmp_path, grant(T - 2 * DAY), after=True)
+    p = tmp_path / marker.YES_FILE
+    p.unlink() if content is None else p.write_text(content)
+    assert marker.clear_if_granted(tmp_path, grant(T)) is False
+    marker.note(tmp_path, grant(T), after=True)
+    assert marker.clear_if_granted(tmp_path, grant(T)) is False and marker.read(tmp_path).ts == T
+    assert marker.clear_if_granted(tmp_path, grant(T + DAY)) is True
+
+
+def test_marker_a_stop_on_a_clock_set_back_after_a_read_asks_for_a_new_read(tmp_path: Path) -> None:
+    """Stop, read, a new yes nobody read yet, then a second stop whose clock is behind the first one's: the marker's
+    time does not move, and the yes from between the two still clears nothing."""
+    marker.write(tmp_path, "KILL", T)
+    marker.note(tmp_path, grant(T - DAY), after=True)
+    between = grant(T + dt.timedelta(minutes=5))
+    marker.write(tmp_path, "LATCH", T - dt.timedelta(hours=2))
+    assert marker.clear_if_granted(tmp_path, between) is False
+    marker.note(tmp_path, between, after=True)
+    assert marker.clear_if_granted(tmp_path, between) is False
+
+
+def test_marker_a_stop_after_the_owner_removed_the_file_asks_for_a_new_read_too(tmp_path: Path) -> None:
+    marker.note(tmp_path, grant(T + DAY), after=True)  # an api clock that was ahead
+    marker.write(tmp_path, "KILL", T)
+    marker.note(tmp_path, grant(T + DAY), after=True)
+    (tmp_path / marker.FILE).unlink()
+    marker.write(tmp_path, "KILL", T)  # the same time as the one that was read
+    assert marker.clear_if_granted(tmp_path, grant(T + 2 * DAY)) is False
+
+
+def test_marker_with_no_yes_at_all_after_the_stop_the_next_one_clears_it(tmp_path: Path) -> None:
+    marker.write(tmp_path, "KILL", T)
+    marker.note(tmp_path, NO_YES, after=True)
+    assert marker.clear_if_granted(tmp_path, NO_YES) is False
+    assert marker.clear_if_granted(tmp_path, grant(T + dt.timedelta(minutes=1))) is True
+
+
+@pytest.mark.parametrize(
+    "auto", [None, "x", {}, {"granted": True}, grant(None), grant("soon"), {"granted": 1, "granted_at": None},
+             {"granted": False, "granted_at": "soon"}, {"granted_at": T.isoformat()}],
+)  # fmt: skip
+def test_marker_a_state_that_does_not_say_is_no_read(tmp_path: Path, auto: Any) -> None:
+    marker.write(tmp_path, "KILL", T - DAY)
+    marker.note(tmp_path, auto, after=True)
+    assert marker.clear_if_granted(tmp_path, grant(T)) is False
+
+
+@pytest.mark.parametrize("fails", ["auto-arm-suspended", "auto-arm-yes"])
+def test_marker_a_crash_between_the_marker_and_the_memory_is_done_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fails: str
+) -> None:
+    marker.write(tmp_path, "AUTO_RESTART", T - DAY)
+    real = durable_write
+
+    def crash(p: Path, text: str) -> None:
+        if p.name == fails:
+            raise OSError(5, "io")
+        real(p, text)
+
+    monkeypatch.setattr(marker, "durable_write", crash)
+    with pytest.raises(OSError):
+        marker.note(tmp_path, grant(T), after=True)
+    monkeypatch.setattr(marker, "durable_write", real)
+    assert marker.clear_if_granted(tmp_path, grant(T)) is False
+    marker.note(tmp_path, grant(T), after=True)
+    assert marker.clear_if_granted(tmp_path, grant(T)) is False and marker.read(tmp_path).ts == T
+
+
+def test_marker_a_stop_whose_memory_cannot_be_written_raises_too(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = durable_write
+
+    def full(p: Path, text: str) -> None:
+        if p.name == marker.YES_FILE:
+            raise OSError(28, "full")
+        real(p, text)
+
+    monkeypatch.setattr(marker, "durable_write", full)
+    with pytest.raises(OSError):
+        marker.write(tmp_path, "KILL", T)
+    assert marker.read(tmp_path).present  # the marker itself is there: the caller says it again
+
+
+def test_marker_a_time_that_cannot_be_read_is_not_given_one_by_a_look_at_the_api(tmp_path: Path) -> None:
+    (tmp_path / marker.FILE).write_text("{")
+    marker.note(tmp_path, grant(T), after=True)
+    assert (tmp_path / marker.FILE).read_text() == "{"

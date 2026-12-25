@@ -106,6 +106,7 @@ class World:
             latches=self.latches,
             now=self.now,
             auto_state=lambda: self.auto,
+            at_hand=lambda: self.auto,
             report_take=self._report,
             page=self.pages.append,
             log=self._log,

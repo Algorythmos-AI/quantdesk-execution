@@ -29,6 +29,7 @@ def test_wait_a_start_alone_is_not_judged_and_the_arming_is_taken_when_it_is_ove
     tmp_path: Path, codes: list[str]
 ) -> None:
     w = World(tmp_path)
+    w.chain.step(None)  # the first poll notes the standing yes
     raw, rec = w.record()
     before = _files(w)
     w.pre_arm = codes
@@ -101,6 +102,7 @@ def test_wait_a_marker_the_owner_already_answered_does_not_end_the_wait_and_is_n
 ) -> None:
     w = World(tmp_path)
     marker.write(w.data, "LATCH", w.t - dt.timedelta(days=2))  # older than the standing yes: a judgement clears it
+    marker.note(w.data, {**w.auto, "granted_at": (w.t - dt.timedelta(days=3)).isoformat()}, after=True)
     raw, rec = w.record()
     w.pre_arm = [UNCLEAN]
     assert w.judge(raw, rec, reconciled=False) is None and w.marker().present
@@ -126,6 +128,7 @@ def test_wait_a_check_that_raises_uses_the_try_once_and_never_again(tmp_path: Pa
 @pytest.mark.parametrize("ahead", [0.4, 5.0])
 def test_wait_an_arming_issued_up_to_5_s_ahead_is_taken_when_its_second_has_come(tmp_path: Path, ahead: float) -> None:
     w = World(tmp_path)
+    w.chain.step(None)  # the first poll notes the standing yes
     raw, rec = w.record(issued_at=(w.t + dt.timedelta(seconds=ahead)).isoformat())
     before = _files(w)
     w.pre_arm = ["ARM_NOT_STARTED"]

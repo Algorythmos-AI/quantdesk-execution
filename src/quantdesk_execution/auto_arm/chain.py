@@ -31,10 +31,10 @@ The rules, in one place:
   in force at its first poll is a stop of that time.
 - It is held against the standing yes itself: `granted` is exactly true, and no figure of the arming is larger than the
   figure the yes was given for (`grant_figures`; missing or unreadable is larger).
-- A stop's time is never earlier than the newest yes this process has seen, so a clock set back, or an api whose clock is
-  ahead, never makes an old yes the later one.
-- The marker is removed only when the api's state shows a standing yes granted after the marker's own time, and
-  never while a kill or a latch is in force.
+- A yes given before a stop never ends it, whatever any clock says (`marker`): a stop is never dated before the newest yes
+  ever read, on the disk too, and the yes shown by the first read of the api after a stop is taken as older than it.
+- The marker is removed only when the api's state shows a standing yes granted after the marker's own time and after that
+  first read, and never while a kill or a latch is in force.
 - Until root's confirmation for tonight is valid, every entry is refused. With none by 09:59 New York the arming is
   dropped for the night: no marker, no disarm.
 - No api call of this chain stands in front of a poll's protective work, or is made by a judgement: `step` makes one at
@@ -158,6 +158,8 @@ class Chain:
         self.serving, self.wired = serving, wired
         self._at_hand = at_hand  # the `auto` object of the poll's own read of the arming, with no call: `_note_yes`
         self._yes: dt.datetime | None = None  # the newest standing yes this process has seen
+        # the marker as the last poll left it: the api's state of this poll was read after that stop, not before it
+        self._saw: tuple[object, ...] | None = None
         # what the marker says, told to the api: a report only (`suspended`), None when none is wired
         self.switch = (
             suspended.Reporter(account_ref, report_suspended, now, log)
@@ -228,18 +230,26 @@ class Chain:
             auto = self._auto_state()
         except Exception:  # noqa: BLE001 — an api that cannot be read grants nothing
             return None
-        self._note_yes(auto)
+        self._note_yes(auto, read=True)
         return auto
 
-    def _note_yes(self, auto: object) -> None:
+    def _note_yes(self, auto: object, *, read: bool) -> None:
+        """`read`: this poll read it, and on the disk it counts as read after the marker when the last poll left that
+        marker there."""
         at = marker.granted_at(auto)
         if at is not None and (self._yes is None or at > self._yes):
             self._yes = at
+        if read:
+            with contextlib.suppress(Exception):  # not written: nothing is cleared, and the next poll does it again
+                marker.note(self.data_dir, auto, after=self._saw is not None and self._saw == self._on_disk())
 
-    def _look_at_hand(self) -> None:
+    def _on_disk(self) -> tuple[object, ...]:
+        return marker.read(self.data_dir), marker.known(self.data_dir)
+
+    def _look_at_hand(self, *, read: bool) -> None:
         if self._at_hand is not None:
             with contextlib.suppress(Exception):
-                self._note_yes(self._at_hand())
+                self._note_yes(self._at_hand(), read=read)
 
     # ---- the suspended marker ----------------------------------------------------------------------------------
     def suspend(self, code: str, *, lasts: bool | None = None) -> None:
@@ -259,7 +269,8 @@ class Chain:
         if code == LATCH:  # the gateway's one reason for every latch: the marker says which, the new one if any
             kinds = self._latched(now)
             code = _latch_code(next((k for k in kinds if k not in self._latches_were), kinds[0])) if kinds else code
-        self._look_at_hand()
+        self._saw = None
+        self._look_at_hand(read=False)
         if self._yes is not None:
             now = _later(self._yes, now)  # a yes seen before this stop is older than it, whatever the clocks say
         first, at = self._owed or (code, now)
@@ -326,6 +337,7 @@ class Chain:
             self._write_night(n, self.now())
         if kill.unreadable:
             self.suspend("KILL" if kill.in_force else "KILL_UNREADABLE")
+        self._saw = self._on_disk()  # whatever this process reads from the api comes after it
         self._still_untold(n)
 
     def _still_untold(self, n: night.Night) -> None:
@@ -445,7 +457,7 @@ class Chain:
         if take.yes_codes(rec, auto):
             return False
         m = marker.read(self.data_dir)
-        return self._owed is None and (not m.present or marker.answered(m, auto))
+        return self._owed is None and (not m.present or marker.clearable(self.data_dir, auto))
 
     def settle(self, codes: Iterable[str]) -> None:
         """What became of the judgement: [] when the arming is in the journal and in force, else why not. Writes
@@ -543,7 +555,7 @@ class Chain:
             return None
         try:
             self._polls += 1
-            self._look_at_hand()
+            self._look_at_hand(read=True)
             act = self._step(arming)
             # the poll's one api call, the last thing in it: a report that is due, else the state (`_maybe_clear`)
             if not self._send_report():
@@ -552,6 +564,7 @@ class Chain:
                 act = self._let_go(NOT_NOTED, self.now())
             return act
         finally:
+            self._saw = self._on_disk()
             self._tell()  # last, on every way out of the poll: what the marker says now
 
     def _tell(self) -> None:

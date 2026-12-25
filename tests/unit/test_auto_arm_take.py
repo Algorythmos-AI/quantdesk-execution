@@ -140,10 +140,21 @@ def test_take_a_marker_older_than_the_standing_yes_is_cleared_and_the_arming_tak
     """The owner switched it on again after the stop: the api shows a yes granted after the marker's own time."""
     w = World(tmp_path)
     marker.write(w.data, "LATCH", w.t - dt.timedelta(days=2))
+    older = {**w.auto, "granted_at": (w.t - dt.timedelta(days=3)).isoformat()}
+    marker.note(w.data, older, after=True)  # the api was read since the stop, and the yes came after that
     raw, rec = w.record()
     assert w.judge(raw, rec) == []
     assert not w.marker().present
     assert ("auto_arm_marker_cleared", {"code": "LATCH"}) in w.logs
+
+
+def test_take_a_marker_nobody_read_the_api_since_is_not_cleared_by_the_yes_found_there(tmp_path: Path) -> None:
+    """The stop's own time is older than the yes, but that is two clocks: the yes may be from before it."""
+    w = World(tmp_path)
+    marker.write(w.data, "LATCH", w.t - dt.timedelta(days=2))
+    w.start()
+    raw, rec = w.record()
+    assert w.judge(raw, rec) == ["AUTO_SUSPENDED"] and w.marker().present
 
 
 def test_take_refused_when_the_night_cannot_be_recorded(tmp_path: Path) -> None:

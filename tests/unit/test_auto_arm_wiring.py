@@ -96,7 +96,7 @@ def test_wiring_a_second_start_beside_a_running_one_touches_neither_file(
         return [(p.name, p.read_bytes(), p.stat().st_mtime_ns) for p in sorted(tmp_path.glob("auto-arm*"))]
 
     before = files()
-    assert len(before) == 1 + suspended
+    assert len(before) == 1 + 2 * suspended  # the night; the marker and its memory
     for k, v in {"QD_DATA": str(tmp_path), "QD_CONTROL": str(tmp_path), "QD_ACCOUNT_REF": "desk-main"}.items():
         monkeypatch.setenv(k, v)
     monkeypatch.setenv("QD_LIVE", "false")

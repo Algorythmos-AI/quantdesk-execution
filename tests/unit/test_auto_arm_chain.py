@@ -394,8 +394,9 @@ def test_chain_a_later_standing_yes_clears_the_marker_at_a_poll(tmp_path: Path) 
     w = World(tmp_path)
     w.at(11, 0)
     w.chain.suspend("RECONCILE_MISMATCH")
-    w.later(40)
-    w.chain.step(None)
+    for _ in range(2):  # the first poll that reads the api after the stop still finds the old yes
+        w.later(40)
+        w.chain.step(None)
     assert w.marker().present  # the yes of the evening before is older than the stop
     w.later(3600)
     w.auto = {**w.auto, "granted_at": w.t.isoformat()}
@@ -669,6 +670,9 @@ def test_chain_a_log_that_raises_never_stops_a_poll_and_the_marker_is_still_clea
     w.at(11, 0)
     w.chain.suspend("RECONCILE_MISMATCH")
     w.chain._log = _boom
+    for _ in range(2):
+        w.later(20)
+        w.chain.step(None)
     w.later(40)
     w.auto = {**w.auto, "granted_at": w.now().isoformat()}  # the owner switches it on again
     w.later(1)
@@ -742,6 +746,7 @@ def test_chain_a_marker_written_by_another_process_is_told_at_the_next_poll(tmp_
 def test_chain_a_marker_cleared_by_a_later_standing_yes_is_told_in_that_poll(tmp_path: Path) -> None:
     w = World(tmp_path, switch=True)
     w.chain.suspend("OWNER")
+    w.chain.step(None)
     w.chain.step(None)
     w.later(60)
     w.auto = {**w.auto, "granted_at": w.t.isoformat()}

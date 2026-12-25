@@ -13,8 +13,20 @@ and a write that fails leaves the old file. One stop that lasts is for the calle
 a stop. The gateway and the end-of-day job both write it, with no lock between them.
 
 Removed in one case only (`clear_if_granted`): the api's state shows a standing yes (`granted` exactly true) whose
-`granted_at` is later than the marker's own `ts`. A marker that is empty, unreadable or has no readable `ts` is
+`granted_at` is later than the marker's own `ts`, and the state was read once since the last stop. A marker that is empty, unreadable or has no readable `ts` is
 never removed here: it stays until the owner removes the file on the host.
+
+A YES GIVEN BEFORE A STOP NEVER CLEARS IT, WHATEVER ANY CLOCK SAYS. The stop has this host's time and the yes the api's,
+so the two are never enough. `auto-arm-yes` remembers, beside the marker, `{"granted_at", "stop", "seen"}`:
+
+    granted_at   the newest yes ever read. It only moves forward, and every stop is dated at or after it
+    stop         the last stop's time. It outlives the marker
+    seen         the marker's `ts` once the api's state has been read AFTER that stop (`note`); null until then
+
+The yes shown by that first read was there already: the marker is moved up to it, and only a yes later still clears it. In
+doubt (the yes was given while the service was down, or could not reach the api) the owner gives it again. A memory that
+is missing or cannot be read is a stop nobody has read the api since, so the same happens, however many restarts lie
+between: the marker is moved first and the memory written after it.
 """
 
 from __future__ import annotations
@@ -32,6 +44,7 @@ from quantdesk_core.clock import ClockError, parse_ts, to_utc_iso
 from quantdesk_execution.risk.latches import durable_remove, durable_write
 
 FILE: Final = "auto-arm-suspended"
+YES_FILE: Final = "auto-arm-yes"
 MAX_BYTES: Final = 4096  # a marker is two short fields: more than this is not one
 
 
@@ -44,8 +57,18 @@ class Marker:
     ts: dt.datetime | None = None
 
 
+@dataclass(frozen=True)
+class Known:
+    """What `auto-arm-yes` remembers; None for what it does not say."""
+
+    granted_at: dt.datetime | None = None
+    stop: dt.datetime | None = None
+    seen: dt.datetime | None = None
+
+
 ABSENT: Final = Marker(False)
 UNREADABLE: Final = Marker(True)
+NOTHING: Final = Known()
 
 
 def read(data_dir: Path) -> Marker:
@@ -72,16 +95,63 @@ def read(data_dir: Path) -> Marker:
         return UNREADABLE
 
 
+def known(data_dir: Path) -> Known:
+    """The memory as it is on the disk. Never raises: one that is missing or cannot be read says nothing."""
+    try:
+        with (data_dir / YES_FILE).open("rb") as fh:
+            raw = fh.read(MAX_BYTES + 1)
+        doc = json.loads(raw.decode("utf-8")) if len(raw) <= MAX_BYTES else {}
+        got = [None if doc[k] is None else parse_ts(doc[k]) for k in ("granted_at", "stop", "seen")]
+    except (OSError, ValueError, KeyError, TypeError, ClockError, RecursionError):
+        return NOTHING
+    return Known(*got)
+
+
+def _remember(data_dir: Path, k: Known) -> None:
+    doc = {n: None if t is None else to_utc_iso(t) for n, t in vars(k).items()}
+    durable_write(data_dir / YES_FILE, json.dumps(doc, sort_keys=True))
+
+
+def _put(data_dir: Path, code: str, ts: dt.datetime) -> None:
+    durable_write(data_dir / FILE, json.dumps({"code": code, "ts": to_utc_iso(ts)}, sort_keys=True))
+
+
 def write(data_dir: Path, code: str, now: dt.datetime) -> None:
-    """Suspend, durably, from `now`. Raises OSError when the marker could not be written. One already there keeps its
-    code and takes the later time; with no readable time it stays as it is."""
-    ts = to_utc_iso(now)
-    m = read(data_dir)
+    """Suspend, durably, from `now`, and not earlier than the newest yes ever read. Raises OSError when that could not be
+    written, the memory of it included. A marker already there keeps its code and takes the later time; with no readable
+    time it stays as it is."""
+    to_utc_iso(now)  # a time with no zone is refused before anything is written
+    m, k = read(data_dir), known(data_dir)
+    at = now if k.granted_at is None else max(now, k.granted_at)
     if m.present and _exists(data_dir / FILE):
-        if m.code is None or m.ts is None or m.ts >= now:
+        if m.code is None or m.ts is None:
             return
-        code = m.code
-    durable_write(data_dir / FILE, json.dumps({"code": code, "ts": ts}, sort_keys=True))
+        code, at = m.code, max(at, m.ts)
+    if at != m.ts:
+        _put(data_dir, code, at)
+    _remember(data_dir, Known(k.granted_at, at, None))
+
+
+def note(data_dir: Path, auto: object, *, after: bool) -> None:
+    """The api's state was read. `after`: it was read after the marker now on the disk was written, so what it shows is
+    what stood when the stop came, or a moment later: the marker is moved up to that yes. A state that does not say
+    clearly whether there is a yes, and since when, is no read. Raises OSError when it could not be written: nothing is
+    cleared then, and the next read does it again."""
+    if not isinstance(auto, Mapping) or not isinstance(auto.get("granted"), bool):
+        return
+    at = granted_at(auto)
+    if at is None and (auto["granted"] or auto.get("granted_at") is not None):
+        return
+    m, k = read(data_dir), known(data_dir)
+    yes = max((t for t in (at, k.granted_at) if t is not None), default=None)
+    new = Known(yes, k.stop, k.seen)
+    if after and m.code is not None and m.ts is not None and k.seen != m.ts:
+        ts = m.ts if yes is None else max(m.ts, yes)
+        if ts != m.ts:
+            _put(data_dir, m.code, ts)
+        new = Known(yes, ts, ts)
+    if new != k:
+        _remember(data_dir, new)
 
 
 def _exists(p: Path) -> bool:
@@ -112,10 +182,17 @@ def answered(m: Marker, auto: object) -> bool:
     return m.present and m.ts is not None and _later_grant(auto, m.ts)
 
 
+def clearable(data_dir: Path, auto: object) -> bool:
+    """`auto` ends the marker that is on the disk: the api's state was read since the last stop, and shows a standing yes
+    later than all of it."""
+    m = read(data_dir)
+    return answered(m, auto) and known(data_dir).seen == m.ts
+
+
 def clear_if_granted(data_dir: Path, auto: object) -> bool:
-    """Remove the marker when `auto` (the api's `auto` object) shows a standing yes granted after the marker's own
-    time. True only when it was removed. Never raises: a removal that fails leaves it suspended."""
-    if not answered(read(data_dir), auto):
+    """Remove the marker when `auto` (the api's `auto` object) shows a standing yes granted after it (`clearable`). True
+    only when it was removed. Never raises: a removal that fails leaves it suspended."""
+    if not clearable(data_dir, auto):
         return False
     try:
         durable_remove(data_dir / FILE)
