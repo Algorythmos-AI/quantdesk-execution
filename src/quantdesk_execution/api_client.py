@@ -3,6 +3,7 @@
     GET  /control/state   the owner's arming, as the api's audit chain holds it: `arms[]` of
                           `{account_ref, armed, record, seq}`. Execution arms only from a record with `armed: true`.
     POST /ingest/disarm   execution's own disarms (a latch, a journal failure, ...), a control@1 `disarm` record.
+    POST /ingest/auto_suspended   what the suspended marker of automatic arming says: a report, never a control.
 
 Machine auth is core's: `x-qd-timestamp`, `x-qd-key-id`, `x-qd-signature` = HMAC-SHA256 over `<ts>.<body>`. A GET
 has no body and signs its request line `GET <path>[?<query>]`. The key is the secret file `qd_publish_key`; its id
@@ -143,6 +144,20 @@ class ApiClient:
         try:
             r = self._c.post(
                 "/ingest/arm_taken",
+                content=body,
+                headers={**self._headers(body), "Content-Type": "application/json"},
+            )
+        except httpx.HTTPError:
+            return None, ()
+        return r.status_code, _codes(r)
+
+    def report_suspended(self, record: Mapping[str, Any]) -> tuple[int | None, tuple[str, ...]]:
+        """Tell the api what the suspended marker says (`auto_arm.suspended.doc`). (http status, the api's codes);
+        the status is None when no answer came. A report only: no answer changes anything here."""
+        body = canonical_json(dict(record)).encode()
+        try:
+            r = self._c.post(
+                "/ingest/auto_suspended",
                 content=body,
                 headers={**self._headers(body), "Content-Type": "application/json"},
             )

@@ -6,7 +6,8 @@
     settle(codes)                  what became of the take ([]: in force); tells the api
     step(arming)                   every poll: stops seen from outside the gateway (a kill, a latch), the marker's
                                    repair and its clearing, the confirmation and its deadline. Returns KILL or DROP
-                                   when the gateway must act on the arming it holds
+                                   when the gateway must act on the arming it holds. Last, the api is told what
+                                   the marker says (`suspended`), on a thread of its own
     suspend(code)                  every disarm: the suspended marker
     entry_codes(arming)            before an entry is accepted: the confirm lock and the first night's one entry
     cap_qty(arming, qty)           the first night's one contract
@@ -43,7 +44,7 @@ from typing import Any, Final, Protocol
 from quantdesk_core.clock import ET
 from quantdesk_core.safety import ArmingRecord
 
-from quantdesk_execution.auto_arm import confirm, first_night, marker, night, take
+from quantdesk_execution.auto_arm import confirm, first_night, marker, night, suspended, take
 from quantdesk_execution.reconcile import eod
 
 KILL: Final = "kill"  # a kill while an automatic arming is in force: the gateway disarms
@@ -92,12 +93,19 @@ class Chain:
         log: Callable[..., object] = _quiet,
         serving: bool = True,
         wired: bool = True,
+        report_suspended: Callable[[Mapping[str, Any]], object] | None = None,
     ) -> None:
         self.data_dir, self.trades_dir, self.decisions_dir = data_dir, trades_dir, decisions_dir
         self.kill_root, self.engines, self.account_ref = kill_root, tuple(engines), account_ref
         self.latches, self.now = latches, now
         self._auto_state, self._report_take, self._page, self._log = auto_state, report_take, page, log
         self.serving, self.wired = serving, wired
+        # what the marker says, told to the api: a report only (`suspended`), None when none is wired
+        self.switch = (
+            suspended.Reporter(account_ref, report_suspended, now, log)
+            if wired and report_suspended is not None
+            else None
+        )
         self._seen: str | None = None  # the record this process judged (once)
         self._mine: str | None = None  # the New York day whose record this process wrote
         self._pending: _Pending | None = None
@@ -313,6 +321,17 @@ class Chain:
         no disarm (no confirmation by the deadline). None: nothing for the gateway to do."""
         if not (self.wired and self.serving):
             return None
+        try:
+            return self._step(arming)
+        finally:
+            self._tell()  # last, on every way out of the poll: what the marker says now
+
+    def _tell(self) -> None:
+        if self.switch is not None:
+            with contextlib.suppress(Exception):  # a report: whatever fails in it changes nothing here
+                self.switch.step(suspended.view(marker.read(self.data_dir), self._owed))
+
+    def _step(self, arming: ArmingRecord | None) -> str | None:
         now = self.now()
         self._repair()
         if self._report is not None and self._report_at is not None:
