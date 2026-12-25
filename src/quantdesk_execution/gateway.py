@@ -827,6 +827,8 @@ class Gateway:
         """Disarm on the latches in force. Every file that could not be read is paged LATCH_UNREADABLE and logged.
         When those are all of them (and there is no LATCH disarm yet this arming), the disarm is a fault, marked so
         entries say so until the next arming; with a loss latch among them it is a loss."""
+        if self.arming is None:
+            self._recall_latch_disarm()
         unreadable = [a for a in active if a.endswith(":unreadable")]
         if unreadable:
             self.log("latch_unreadable", latches=unreadable)
@@ -834,6 +836,26 @@ class Gateway:
             if len(unreadable) == len(active) and str(DisarmReason.LATCH) not in self.disarmed:
                 self.latch_fault = True
         self.disarm(DisarmReason.LATCH)
+
+    def _recall_latch_disarm(self) -> None:
+        """F8: with no arming held, the LATCH disarm already recorded for the journal's arming is this one.
+
+        `disarmed` is filled from the journal and disarms.json only when an arming is restored, and a restore is
+        refused while a latch is in force (LATCHED). So after a restart with a latch tripped, a position open and no
+        arming held, `disarmed` is empty, and the latch found again by `_latches` would be a second DISARMED_LATCH
+        page, a second journal row and a second report for one event, at every restart. The recorded LATCH disarm
+        of that arming (its journal rows since the arm record, and the file, as a restore reads them) is taken back
+        first, with its fault mark, so `disarm` sees it and does nothing.
+
+        Only the LATCH code and only here: every other disarm made with no arming held pages as it did."""
+        code, raw = str(DisarmReason.LATCH), self._journal_arm
+        if raw is None or code in self.disarmed:
+            return
+        at = {**self._journal_disarms, **self._saved_disarms(raw)}.get(code)
+        if at is None:
+            return
+        self.disarmed[code] = at
+        self.latch_fault = self._saved_latch_fault(raw)
 
     def _marker(self, on: bool) -> None:
         """Write or remove the armed marker. Only the process that holds the account's lease and writes the journal

@@ -148,3 +148,59 @@ def test_f8_a_position_that_is_no_trade_of_ours_is_a_position_open(tmp_path: Pat
     _polls(r, 3)
     assert "day" in r.gw.latches.active(r.gw.ny_date()) and "DISARMED_LATCH" in r.pages
     assert all(x.side != "sell" for x in r.b.orders.values())  # a latch sells nothing, least of all lots not ours
+
+
+def _latch_disarms(r: Rig) -> tuple[int, int, int]:
+    """(LATCH disarm rows in the journal, LATCH disarms reported to the api, DISARMED_LATCH pages)."""
+    return (
+        _disarm_rows(r).count("LATCH"),
+        [x["reason_code"] for x in r.disarm_reports].count("LATCH"),
+        r.pages.count("DISARMED_LATCH"),
+    )
+
+
+def _restart_twice_still_down(r: Rig) -> None:
+    for _ in range(2):
+        r.restart()
+        _polls(r, 3)
+        assert r.gw.arming is None and r.b.held_qty(SYM) == 10
+        assert "day" in r.gw.latches.active(r.gw.ny_date())
+
+
+def test_f8_a_latch_disarm_that_is_journalled_is_not_written_paged_or_reported_again_by_a_restart(
+    tmp_path: Path,
+) -> None:
+    """Tripped while armed, the position still open and the account still down: after each restart the restore is
+    refused (LATCHED), so no arming is held and the day's limit is judged again. The disarm it finds is the one
+    already in the journal for this arming."""
+    r = _armed_with_a_position(tmp_path)
+    assert _lose(r, PER_DAY) == TRIPPED and _latch_disarms(r) == (1, 1, 1)
+    _restart_twice_still_down(r)
+    assert _latch_disarms(r) == (1, 1, 1)
+    assert "LATCH" in r.gw.disarmed and not r.gw.latch_fault
+
+
+def test_f8_a_latch_disarm_made_with_no_arming_held_is_not_made_again_by_a_restart(tmp_path: Path) -> None:
+    r = _armed_with_a_position(tmp_path)
+    r.arm_record = None
+    r.restart()
+    _polls(r, 2)
+    assert r.gw.arming is None
+    assert _lose(r, PER_DAY) == TRIPPED and _latch_disarms(r) == (1, 1, 1)
+    _restart_twice_still_down(r)
+    assert _latch_disarms(r) == (1, 1, 1)
+
+
+def test_f8_a_latch_fault_marked_before_a_restart_is_still_a_fault_after_it(tmp_path: Path) -> None:
+    """A LATCH disarm that came from a latch file that could not be read is marked a fault (disarms.json). With no
+    arming held after a restart the mark is read back with the disarm, never overwritten as a loss."""
+    r = _armed_with_a_position(tmp_path)
+    (r.gw.latches.root).mkdir(parents=True, exist_ok=True)
+    (r.gw.latches.root / "day").write_text("{", encoding="utf-8")
+    _polls(r, 1)
+    assert "LATCH" in r.gw.disarmed and r.gw.latch_fault and _latch_disarms(r) == (1, 1, 1)
+    r.restart()
+    _polls(r, 3)
+    assert r.gw.arming is None and _latch_disarms(r) == (1, 1, 1)
+    assert "LATCH" in r.gw.disarmed and r.gw.latch_fault
+    assert json.loads((r.data / "disarms.json").read_text(encoding="utf-8"))["latch_fault"] is True
