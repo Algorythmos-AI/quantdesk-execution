@@ -1480,6 +1480,9 @@ last good view. docs/reconcile.md section 2 has the table.
 - `test_eodflat_an_entry_refused_as_a_duplicate_and_working_is_not_flat`
 - `test_eodflat_a_working_order_of_the_journal_s_is_not_flat_with_its_trade_file_gone` (refused, a duplicate)
 - `test_eodflat_any_open_order_the_journal_knows_is_not_flat`
+- `test_eodflat_an_order_of_ours_filled_completely_and_still_listed_changes_nothing` (every status that is not over)
+- `test_eodflat_an_order_of_ours_not_known_to_be_filled_completely_is_not_flat` (in part, not at all, a quantity missing, zero, not whole)
+- `test_eodflat_an_entry_filled_completely_does_not_hide_what_is_open` (its trade open, its shares held, given up as absent)
 - `test_eodflat_an_open_order_that_is_over_or_not_of_the_journal_s_changes_nothing`
 - `test_eodflat_an_open_order_of_ours_before_the_close_is_not_judged_and_not_ok`
 - `test_eodflat_an_open_order_of_ours_is_told_before_the_rest_is_read`

@@ -23,6 +23,7 @@ import datetime as dt
 import json
 from collections import defaultdict
 from dataclasses import dataclass, field
+from decimal import Decimal
 from pathlib import Path
 
 from quantdesk_core.clock import to_utc_iso
@@ -125,8 +126,14 @@ def working_ids(open_orders: list[BrokerOrder]) -> set[str]:
 
 def open_of_ours(outbox: Outbox, open_orders: list[BrokerOrder]) -> set[str]:
     """The client ids among the broker's open orders that the journal holds, whatever it says of them: the leg can
-    have been refused, its trade aborted or closed, or the trade's file be gone. The broker says the order is there."""
-    return working_ids(open_orders) & outbox.legs.keys()
+    have been refused, its trade aborted or closed, or the trade's file be gone. The broker says the order is there.
+    But not one it says is filled completely: the list is behind, and nothing of it is left to fill."""
+    return working_ids([o for o in open_orders if not _filled_completely(o)]) & outbox.legs.keys()
+
+
+def _filled_completely(o: BrokerOrder) -> bool:
+    """False too for a quantity that is missing, zero or not whole (`qty` is cut to a whole number, `raw` is not)."""
+    return 0 < o.qty <= o.filled_qty and Decimal(str(o.raw.get("qty", o.qty))) == o.qty
 
 
 def _never_arrived(t: Trade, outbox: Outbox, held: set[str] | None, working: set[str] | None, now: dt.datetime) -> bool:

@@ -12561,8 +12561,9 @@ EOD_JUDGED = "    if _before_close(gw, started):\n        return False\n"
 EOD_TRADES = "    trades, outbox = list(gw.oms.trades.values()), gw.oms.s.ob\n"
 REFUSALS = "(400, 401, 403, 422)"
 WORKING = "    if working is None or t.entry_cid in working:\n        return False\n"
+OURS = "    return working_ids([o for o in open_orders if not _filled_completely(o)]) & outbox.legs.keys()\n"
 # an open order of ours is not flat on its own: taken out where a row is about its trade
-NO_OURS = ("    return working_ids(open_orders) & outbox.legs.keys()\n", "    return set()\n")
+NO_OURS = (OURS, "    return set()\n")
 # nor the second look at the positions
 NO_SECOND_LOOK = ("        if not something_open and any(t.active for t in trades):", "        if False:")
 EOD_FILLS_READ = "    with contextlib.suppress(Exception):\n        broker.fills(day)\n"
@@ -13427,7 +13428,40 @@ BREAKS += [
     ef(
         "an_open_order_that_is_over_or_not_of_the_journal_s_changes_nothing",
         "any open order at all is not flat",
-        ("    return working_ids(open_orders) & outbox.legs.keys()\n", "    return working_ids(open_orders)\n"),
+        (OURS, OURS.replace(" & outbox.legs.keys()", "")),
+        file="reconcile/eod.py",
+    ),
+    ef(
+        "an_order_of_ours_filled_completely_and_still_listed_changes_nothing[calculated]",
+        "an order of ours filled completely and still listed is not flat",
+        (OURS, "    return working_ids(open_orders) & outbox.legs.keys()\n"),
+        file="reconcile/eod.py",
+    ),
+    ef(
+        "an_order_of_ours_not_known_to_be_filled_completely_is_not_flat[new-q=10,f=9]",
+        "an order of ours filled in part has nothing left to fill",
+        ("0 < o.qty <= o.filled_qty", "0 < o.qty and o.filled_qty"),
+        file="reconcile/eod.py",
+    ),
+    ef(
+        "an_order_of_ours_not_known_to_be_filled_completely_is_not_flat[new-q=x,f=10]",
+        "an order of ours with no quantity to read is filled completely",
+        ("0 < o.qty <= o.filled_qty and Decimal(", "o.qty <= o.filled_qty or Decimal("),
+        file="reconcile/eod.py",
+    ),
+    ef(
+        "an_order_of_ours_not_known_to_be_filled_completely_is_not_flat[new-q=10.5,f=10]",
+        "a quantity is cut to a whole number before it is compared",
+        (' and Decimal(str(o.raw.get("qty", o.qty))) == o.qty', ""),
+        file="reconcile/eod.py",
+    ),
+    ef(
+        "an_entry_filled_completely_does_not_hide_what_is_open[absent]",
+        "an absent entry is let go when the list says it is filled",
+        (
+            "for o in open_orders if not statuses.is_terminal(o.status)",
+            "for o in open_orders if not statuses.is_terminal(o.status) and not _filled_completely(o)",
+        ),
         file="reconcile/eod.py",
     ),
     # filled between the two reads

@@ -121,15 +121,18 @@ something held, or that read failed or not whole (paged as `EOD_POSITIONS_UNREAD
 
 **An order of ours still open at the broker** is `EOD_NOT_FLAT` whatever we hold of it: every open order that may
 still fill and whose client order id is in the journal counts, its leg refused, its trade aborted or closed, or the
-trade's file gone. An entry answered `client_order_id must be unique` and not found when it was looked for is one: its
-leg is refused and its trade aborted, and its order can be working all the same.
+trade's file gone. One the list still shows but that is filled completely does not: nothing of it is left to fill.
+Filled in part, or with a quantity that is missing, zero or not a whole number, it counts. An entry answered
+`client_order_id must be unique` and not found when it was looked for is one: its leg is refused and its trade
+aborted, and its order can be working all the same.
 
 A fill of such an entry that shows up is a mismatch like any other.
 
-The limits: an open order whose client order id is not in the journal is counted in `orphans` and blocks nothing. When
-the open orders cannot be read, or a row of them names no client order id, and no absent entry is there, an order of
-ours among them is not seen: the outcome is what the rest says. A run by hand from 16:00 on that ends `OK` stands as the night's result
-when the 16:45 run is then missed.
+The limits: an open order whose client order id is not in the journal is counted in `orphans` and blocks nothing.
+When the open orders cannot be read, or a row of them names no client order id, and no absent entry is there, an
+order of ours among them is not seen: the outcome is what the rest says. On a night with a refused entry, the second
+look at the positions failing twice makes the night `EOD_NOT_FLAT`, and its block costs the next night. A run by hand
+from 16:00 on that ends `OK` stands as the night's result when the 16:45 run is then missed.
 
 **A second try.** The account, the positions, the open orders and the fills are each asked once more, 2 s later, when
 no answer came: any fault of the transport (a timeout, no connection, a connection dropped, a proxy that refuses), a
