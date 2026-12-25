@@ -1474,14 +1474,14 @@ def test_qp_a_latch_this_process_tripped_itself_is_paged_once(tmp_path: Path) ->
 def test_qp_an_entry_that_works_beside_a_covered_trade_leaves_a_latch_at_a_start_silent(
     tmp_path: Path, known: bool
 ) -> None:
-    """Every lot that is held has its stop, and the broker shows the entry working. When it shows nothing, that is not
-    known, and the latch is paged."""
+    """Every lot that is held has its stop, and the broker shows the entry working. When it shows the stop and nothing of
+    the entry, that is not known, and the latch is paged."""
     r = armed(tmp_path)
     stock(r, "XYZ")
     t = posted(r)
     _trip(r, "unprotected")
     if not known:
-        away(r)
+        del r.b.orders[r.outbox.legs[t.entry_cid].broker_id or ""]
     r.restart()
     serve(r, 60)
     assert r.oms.trades[t.trade_id].state == "entering" and r.pages.count("LATCH_UNPROTECTED") == (0 if known else 1)
