@@ -13256,7 +13256,7 @@ BREAKS += [
         f"{LD}::test_db5_a_second_outage_on_the_same_day_is_paged_again",
         "risk/database_lost.py",
         "a trade is told of only in the first outage",
-        ("            self._said.clear()\n            return", "            return"),
+        ("            self._said.clear()\n            followed = ", "            followed = "),
     ),
     b(
         "DB-3",
