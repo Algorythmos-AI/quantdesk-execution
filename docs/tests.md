@@ -2986,5 +2986,7 @@ unit/test_told_lots.py: its lots are sold at once, for every stop and every sell
 - `test_fp1_a_fill_the_stream_told_before_a_crash_is_known_to_the_next_process`
 - `test_fp1_a_stop_shown_late_beside_one_that_filled_in_part_stays_for_its_own_lot`
 - `test_fp1_no_entry_while_a_result_is_unknown_and_a_close_still_goes`
-- `test_fp1_the_brokers_own_stop_of_a_stock_entry_that_fills_without_a_price`
+- `test_fp1_the_stop_the_broker_made_with_a_stocks_entry`
+- `test_fp1_a_bad_fill_whose_price_comes_later_is_counted_once_as_a_slip`
+- `test_fp1_a_stop_whose_price_never_comes_is_not_judged`
 - `test_fp1_the_lots_of_an_order_are_counted_once_priced_or_not`
