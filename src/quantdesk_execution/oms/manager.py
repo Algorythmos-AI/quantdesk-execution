@@ -347,8 +347,8 @@ class OMS:
         otherwise the entry is read, with its stop in it, once. No answer, or one that does not say: the trade stays
         held and is asked for again by the next poll."""
         self._own_asked.add(t.trade_id)
+        followed = t.stop_is_leg and t.stop_broker_id and not t.stop_cid
         try:
-            followed = t.stop_is_leg and t.stop_broker_id and not t.stop_cid
             sl = self.s.view(t.stop_broker_id, priority=True) if followed else self._entry_s_stop(t)
         except TransportError:
             return
@@ -356,10 +356,11 @@ class OMS:
             return
         if sl.id != t.stop_broker_id and sl.status != "held":  # `held`: its entry is not complete, it sold nothing
             t.group_id = t.group_id or sl.group_id or ""
-            if not self._own_stop(t, sl) and statuses.can_fill(sl.status):
+            # one that has ended is booked and never made the trade's stop here: after a partial fill (H1) it was not
+            if statuses.can_fill(sl.status) and not self._own_stop(t, sl):
                 return  # a later stop is the trade's and this one can still sell the same lots: not the end of it
         self._no_own_stop.discard(t.trade_id)
-        if self._book_sell(t, sl):
+        if self._book_sell(t, sl) and not followed:
             self.note(t, "SELL_FILL_BOOKED", "protect", sl.filled_qty)
         if t.held <= 0:
             self._closed(t, t.exit_reason or "stop")
@@ -397,8 +398,9 @@ class OMS:
         return True
 
     def _list_unread(self, t: Trade) -> bool:
-        """Is this trade held for the broker's order list, or for what its entry's own stop filled? Asked at every way to a sell, a stop or a stop's cancel.
-        The gateway reads the list before any of them; should one be reached first all the same, it is read here."""
+        """Is this trade held for the broker's order list, or for what its entry's own stop filled? Asked at every way
+        to a sell, a stop or a stop's cancel. The gateway reads the list before any of them; should one be reached first
+        all the same, it is read here."""
         if t.trade_id in self.unread and not self._list_asked:
             with contextlib.suppress(LeaseError):  # nothing can be sent yet: the trade stays held
                 self.find_lost()
