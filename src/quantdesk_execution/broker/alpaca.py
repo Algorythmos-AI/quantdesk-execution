@@ -62,6 +62,8 @@ TIMEOUT: Final = httpx.Timeout(CALL_READ_S, connect=CALL_CONNECT_S)
 # refresh or a retry, so it gets 3 s in all (1 to connect, 2 to answer) and never holds a submit or a flatten longer.
 CALENDAR_TIMEOUT: Final = httpx.Timeout(2.0, connect=1.0)
 BACKOFF_MAX_S: Final = 60.0
+LIST: Final = "/v2/orders"
+ONE_ORDER: Final = "/v2/orders/{id}"  # the wait that every read of one order by its id shares
 PAGE: Final = 500
 ACTIVITY_PAGE: Final = 100
 MAX_PAGES: Final = 200  # a runaway pager is a broker fault, not a reason to loop for ever
@@ -251,7 +253,7 @@ class AlpacaBroker:
     # ---- plumbing ------------------------------------------------------------------------------------------------
     def _endpoint(self, path: str) -> str:
         parts = path.split("/")
-        return "/".join(parts[:3]) if len(parts) > 2 else path  # /v2/orders/<id> and /v2/orders share a back-off
+        return "/".join(parts[:3]) if len(parts) > 2 else path  # /v2/orders/<id> and /v2/orders are one outage
 
     def outage_s(self) -> float:
         """How long the broker has been unreachable (or answering 5xx) on any endpoint; 0 when it is not."""
@@ -268,11 +270,13 @@ class AlpacaBroker:
         timeout: httpx.Timeout = TIMEOUT,
     ) -> Any:
         """One attempt. A transport error or a 5xx starts a per-endpoint exponential back-off (2 s doubling to 60 s,
-        stack-run D5): until it ends, reads of that endpoint fail at once without opening a connection. Every attempt,
-        failed or not, is counted by the budget."""
+        stack-run D5): until it ends, reads of that endpoint fail at once without opening a connection. The reads of
+        an order by its id have one wait for all of them, apart from the order list's: a list that fails must not hide
+        that a stop's cancel landed (DB-3). Every attempt, failed or not, is counted by the budget."""
         ep = self._endpoint(path)
+        wait = ONE_ORDER if path.startswith("/v2/orders/") else ep
         now = self._mono()
-        if now < self._next_try.get(ep, 0.0):
+        if now < self._next_try.get(wait, 0.0):
             raise TransportError("BACKING_OFF")
         try:
             self.budget.take(pool)
@@ -281,14 +285,14 @@ class AlpacaBroker:
         try:
             r = self._c.get(path, params=dict(params or {}), timeout=timeout)
         except httpx.HTTPError as e:
-            self._failed(ep)
+            self._failed(ep, wait)
             raise TransportError(e.__class__.__name__) from e
         if r.is_redirect:
             raise TransportError("REDIRECT_REFUSED")
         if r.status_code >= 500:
-            self._failed(ep)
+            self._failed(ep, wait)
             raise TransportError(f"HTTP {r.status_code}")
-        self._ok(ep)
+        self._ok(ep, wait)
         if r.status_code == 404 and none_on_404:
             return None
         if r.status_code == 429:  # never retried at once: the budget cools down, the next poll asks again
@@ -301,17 +305,20 @@ class AlpacaBroker:
         except ValueError as e:
             raise TransportError("BAD_JSON") from e
 
-    def _failed(self, ep: str) -> None:
+    def _failed(self, ep: str, wait: str) -> None:
         now = self._mono()
-        step = min(self._backoff.get(ep, 1.0) * 2, BACKOFF_MAX_S)
-        self._backoff[ep] = step
-        self._next_try[ep] = now + step
+        step = min(self._backoff.get(wait, 1.0) * 2, BACKOFF_MAX_S)
+        self._backoff[wait] = step
+        self._next_try[wait] = now + step
         self._down_since.setdefault(ep, now)
 
-    def _ok(self, ep: str) -> None:
-        self._backoff.pop(ep, None)
-        self._next_try.pop(ep, None)
-        self._down_since.pop(ep, None)
+    def _ok(self, ep: str, wait: str) -> None:
+        self._backoff.pop(wait, None)
+        self._next_try.pop(wait, None)
+        if ep not in self._backoff:  # an order that answers by its id is no end of the order list's outage
+            self._down_since.pop(ep, None)
+        if wait == LIST and self._mono() >= self._next_try.get(ONE_ORDER, 0.0):
+            self._backoff.pop(ONE_ORDER, None)  # a failure of long ago: the next one waits 2 s again
 
     # ---- the account check (QD-DEC-0005) ---------------------------------------------------------------------------
     @property
