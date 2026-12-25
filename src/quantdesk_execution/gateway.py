@@ -1352,7 +1352,8 @@ class Gateway:
         with self.lock:
             start, self._view_reads = self.monotonic(), []
             try:
-                self._poll()
+                with self.oms.s.turns.one("poll"):
+                    self._poll()
                 self._keep_states()  # not after a raise: a kept answer never shows a poll half-way
             except BaseException:
                 self._drop_kept()  # G-2: nor is an earlier answer given after a poll that raised
@@ -1928,7 +1929,7 @@ class Gateway:
         self.hb.beat(engine)
 
     def submit(self, intent: Mapping[str, Any], engine: str) -> Result:
-        with self.lock:
+        with self.lock, self.oms.s.turns.one("intent"):
             return self._submit(dict(intent), engine)
 
     def _submit(self, intent: dict[str, Any], engine: str) -> Result:

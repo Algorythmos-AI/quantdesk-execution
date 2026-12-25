@@ -29,6 +29,7 @@ from quantdesk_execution.broker.base import (
     TransportError,
 )
 from quantdesk_execution.broker.budget import RESIZE_CALLS
+from quantdesk_execution.oms.turns import LookupTurns
 from quantdesk_execution.outbox.journal import JournalError
 from quantdesk_execution.outbox.resolver import Resolver
 from quantdesk_execution.outbox.store import Leg, Outbox
@@ -41,6 +42,10 @@ def reject_class(e: BrokerRejected) -> str:
     if e.status == 403 and "buying power" in str(e).lower():
         return "FUNDS"
     return str(e.status) if e.status in (403, 422) else "OTHER"
+
+
+WAITS = "LOOKUP_WAITS"  # not this order's turn to be looked up (oms/turns.py)
+NOT_SENT = (("BACKING_OFF",), ("RATE_BUDGET",))  # the adapter's refusals of a read it did not make
 
 
 class LeaseCheck(Protocol):
@@ -67,6 +72,7 @@ class Sender:
     ) -> None:
         self.b, self.ob, self.lease, self.page, self.sleep = broker, outbox, lease, page, sleep
         self.resolver = Resolver(broker, outbox)
+        self.turns = LookupTurns()
         self.confirm_polls, self.poll_s = confirm_polls, poll_s
         self.sent_times: list[float] = []
         self.gone: set[str] = set()  # broker ids read back terminal: never counted as resting again
@@ -223,22 +229,31 @@ class Sender:
         """A fresh lookup by broker id. A routine one unless the caller says `priority`: the protective, kill and
         exit paths do, for their stops and sells (it may then take any free protective call but the send reserve,
         broker/budget.py). An entry's lookups, its cancel's confirmation included, are routine."""
-        o = self.b.get(broker_id, priority=priority)
-        if o is not None and statuses.is_terminal(o.status):
+        if not self.turns.may(broker_id, priority):
+            raise TransportError(WAITS)  # nothing sent (oms/turns.py)
+        try:
+            o = self.b.get(broker_id, priority=priority)
+        except TransportError as e:
+            self.turns.had(broker_id, None if e.args[:1] in NOT_SENT else False)
+            raise
+        self.turns.had(broker_id, True)
+        if o is not None:
+            self._seen(o, self.ob.by_broker_id.get(o.id), "POLL")
+        return o
+
+    def _seen(self, o: BrokerOrder, cid: str | None, source: str) -> None:
+        if statuses.is_terminal(o.status):
             self._done[o.id] = o
             self._open.pop(o.id, None)
-        elif o is not None:
+        else:
             self._open[o.id] = o  # the freshest view until the next snapshot: `view` does not look it up again
-        if o is not None:
-            for leg in o.legs:
-                if statuses.is_terminal(leg.status):
-                    self.gone.add(leg.id)
-            cid = self.ob.by_broker_id.get(o.id)
-            if cid is not None:
-                self.ob.evidence(cid, o, "POLL")
-            if statuses.is_terminal(o.status):
-                self.gone.add(o.id)
-        return o
+        for x in o.legs:
+            if statuses.is_terminal(x.status):
+                self.gone.add(x.id)
+        if cid is not None:
+            self.ob.evidence(cid, o, source)
+        if statuses.is_terminal(o.status):
+            self.gone.add(o.id)
 
     def cancel(self, broker_id: str, *, protective: bool = True) -> bool:
         """Ask for a cancel. False when the request could not be sent (the caller tries again), and when this
@@ -296,7 +311,9 @@ class Sender:
         for i in range(self.confirm_polls):
             try:
                 o = self.read_id(broker_id, priority=priority)
-            except TransportError:
+            except TransportError as e:
+                if self.turns.spent or e.args[:1] == (WAITS,):
+                    break  # it is not looked up again in this round: the next one goes on, nobody waits here for it
                 o = None
             if o is not None:
                 last = o

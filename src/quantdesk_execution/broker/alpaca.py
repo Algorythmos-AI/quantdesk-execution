@@ -114,6 +114,11 @@ def _retry_after(r: httpx.Response) -> float:
     return 5.0
 
 
+ONE_ORDER: Final = "/v2/orders/"  # one order by its broker id
+PROTECTIVE_RETRY_S: Final = 2.0
+ORDER_PAUSE_KEPT_S: Final = 600.0  # an order's own pause is forgotten this long after its last failure
+
+
 def parse_order(o: Mapping[str, Any]) -> BrokerOrder:
     side: Side = "buy" if o.get("side") == "buy" else "sell"
     legs = tuple(parse_order(x) for x in (o.get("legs") or []) if isinstance(x, Mapping))
@@ -230,6 +235,7 @@ class AlpacaBroker:
         self._backoff: dict[str, float] = {}
         self._next_try: dict[str, float] = {}
         self._down_since: dict[str, float] = {}
+        self._order_failed: dict[str, float] = {}  # /v2/orders/<id> -> when its last lookup failed
         self._c = httpx.Client(
             base_url=self.base,
             timeout=TIMEOUT,
@@ -249,8 +255,18 @@ class AlpacaBroker:
 
     # ---- plumbing ------------------------------------------------------------------------------------------------
     def _endpoint(self, path: str) -> str:
+        if path.startswith(ONE_ORDER):
+            return path  # each order its own (C3-P1): one that cannot be read holds back neither the lists nor another
         parts = path.split("/")
-        return "/".join(parts[:3]) if len(parts) > 2 else path  # /v2/orders/<id> and /v2/orders share a back-off
+        return "/".join(parts[:3]) if len(parts) > 2 else path
+
+    def _paused_until(self, ep: str, pool: Pool) -> float:
+        """A stop's or a sell's own lookup never waits longer than PROTECTIVE_RETRY_S after it failed (C3-P2): it is
+        what confirms a cancel, and until then its lots have neither a stop nor a sell."""
+        until = self._next_try.get(ep, 0.0)
+        if pool == "priority" and ep.startswith(ONE_ORDER):
+            return min(until, self._order_failed.get(ep, 0.0) + PROTECTIVE_RETRY_S)
+        return until
 
     def outage_s(self) -> float:
         """How long the broker has been unreachable (or answering 5xx) on any endpoint; 0 when it is not."""
@@ -271,7 +287,7 @@ class AlpacaBroker:
         failed or not, is counted by the budget."""
         ep = self._endpoint(path)
         now = self._mono()
-        if now < self._next_try.get(ep, 0.0):
+        if now < self._paused_until(ep, pool):
             raise TransportError("BACKING_OFF")
         try:
             self.budget.take(pool)
@@ -305,12 +321,18 @@ class AlpacaBroker:
         step = min(self._backoff.get(ep, 1.0) * 2, BACKOFF_MAX_S)
         self._backoff[ep] = step
         self._next_try[ep] = now + step
-        self._down_since.setdefault(ep, now)
+        if not ep.startswith(ONE_ORDER):
+            self._down_since.setdefault(ep, now)  # an outage is a list or the account unread, not one order (C3-P3)
+            return
+        self._order_failed[ep] = now
+        for old in [x for x, at in self._order_failed.items() if now - at > ORDER_PAUSE_KEPT_S]:
+            self._ok(old)  # finished, or read some other way: nobody asks about it any more
 
     def _ok(self, ep: str) -> None:
         self._backoff.pop(ep, None)
         self._next_try.pop(ep, None)
         self._down_since.pop(ep, None)
+        self._order_failed.pop(ep, None)
 
     # ---- the account check (QD-DEC-0005) ---------------------------------------------------------------------------
     @property
