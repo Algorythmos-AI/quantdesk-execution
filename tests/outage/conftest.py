@@ -109,6 +109,14 @@ class Server:
         docker("start", self.id)
         self._ready()
 
+    def cut(self) -> None:
+        """Its network link gone: nothing is answered, not even by its kernel."""
+        docker("network", "disconnect", "-f", "bridge", self.id)
+
+    def mend(self) -> None:
+        docker("network", "connect", "bridge", self.id)
+        self._ready()
+
     def remove(self) -> None:
         docker("unpause", self.id, check=False)
         docker("rm", "-f", "-v", self.id)

@@ -72,7 +72,7 @@ def times(s: Sim, fault: str) -> None:
     )
 
 
-@pytest.mark.parametrize("fault", ["pause", "stop"])
+@pytest.mark.parametrize("fault", ["pause", "stop", "cut"])
 def test_db3_a_real_outage_ends_with_the_stop_back_in_time_and_the_next_gateway_alone(
     server: Server, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str
 ) -> None:
@@ -85,7 +85,7 @@ def test_db3_a_real_outage_ends_with_the_stop_back_in_time_and_the_next_gateway_
     assert s.stop_rests() and s.sent("place", "stop")[-1] <= WINDOW_S - 20
     assert max(a for a, _, _ in s.log) < WINDOW_S
     assert s.latched and s.paged("LATCH_DATABASE_LOST") == s.paged("DATABASE_LOST_STOP_KEPT") == 1
-    server.unpause() if fault == "pause" else server.start()
+    {"pause": server.unpause, "stop": server.start, "cut": server.mend}[fault]()
     other = Lease(runtime.lease_store(PostgresLeaseStore(server.execution)), "live-main", "gw-2")
     until = time.monotonic() + 20
     while not other.acquire():  # our old session may hold the lock for a moment

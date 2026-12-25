@@ -1012,6 +1012,7 @@ and `Pager` on a tmp root, a failing mock wire and a clock the test moves; the s
 - `test_frz_failed_entitlement_reads_turn_entries_off_ninety_seconds_on_wherever_the_wall_clock_is_set` (unit/test_pre_freeze.py)
 - `test_frz_a_time_since_the_first_failed_entitlement_read_that_reads_as_negative_turns_entries_off` (unit/test_pre_freeze.py)
 - `test_frz_with_the_lease_store_down_an_exit_goes_while_the_gateway_s_own_lease_runs_and_is_refused_after` (unit/test_pre_freeze.py)
+- `test_frz_past_the_cut_off_of_a_lost_lease_store_an_exit_is_held_and_says_why` (unit/test_pre_freeze.py)
 - `test_frz_a_lease_the_store_refuses_ends_this_gateway_s_own_at_once` (unit/test_pre_freeze.py)
 - `test_frz_entries_stay_off_while_the_lease_store_cannot_be_reached` (unit/test_pre_freeze.py)
 - `test_frz_the_end_of_a_stop_move_answered_deferred_is_read_on_its_intent` (unit/test_pre_freeze.py)
@@ -1718,3 +1719,52 @@ outage/test_lease_outage.py, against a real Postgres that the tests pause, stop 
 - `test_db1_a_lock_held_by_our_own_old_session_does_not_end_the_lease`
 - `test_db1_another_gateway_is_still_refused_at_once`
 - `test_db1_the_server_was_asked_to_end_a_session_whose_link_dies`
+
+### DB-2 to DB-6 (a lease store lost for 45 s: the trades are closed in time to undo it, and the gateway stays off)
+
+unit/test_database_lost.py, on a clock of its own, with production's waits and a broker whose every call takes time.
+
+- `test_db2_a_trade_is_closed_from_45_s_after_the_last_good_renewal_began`
+- `test_db2_a_good_renewal_before_the_stops_cancel_closes_nothing`
+- `test_db2_a_good_renewal_after_the_start_with_the_stop_not_touched_yet_closes_nothing`
+- `test_db2_two_failed_renewals_are_not_enough_however_long_ago_the_last_good_one`
+- `test_db2_a_renewal_that_another_holder_took_starts_no_close`
+- `test_db2_the_database_back_a_second_either_side_of_the_start` (44 and 46 s)
+- `test_db2_a_database_up_and_down_every_few_seconds_closes_nothing_and_latches_nothing`
+- `test_db3_an_unsold_trade_is_back_under_its_stop_with_20_s_to_spare` (broker calls of 0.2, 2, 5 and 10 s; one and two lots)
+- `test_db3_a_broker_that_turns_slow_during_the_close_ends_with_the_stop_or_with_a_page` (2, 5 and 10 s a call, from 46 to 70 s)
+- `test_db3_a_sell_that_fills_while_it_is_taken_back_closes_the_trade_and_no_stop_is_sent`
+- `test_db3_a_part_fill_leaves_the_rest_under_a_stop_of_its_size`
+- `test_db3_a_sell_whose_cancel_is_never_confirmed_has_no_stop_beside_it_and_is_paged`
+- `test_db3_a_stop_whose_cancel_lands_late_is_put_back_and_nothing_is_sold`
+- `test_db3_kill_3_and_the_engines_exit_in_the_same_seconds_obey_the_cut_off` (asked from 44 to 115 s)
+- `test_db3_kill_3_sells_during_the_outage_before_the_cut_off`
+- `test_db3_the_database_back_a_second_either_side_of_the_cut_off` (69 and 71 s)
+- `test_db3_after_the_database_is_back_kill_3_sells_again`
+- `test_db3_an_exit_held_by_the_cut_off_is_carried_out_once_when_the_database_is_back`
+- `test_db3_an_exit_held_by_the_cut_off_waits_for_a_price_and_ends_with_its_trade`
+- `test_db3_kill_3_set_between_the_cut_off_and_the_windows_end_sells_once_the_database_is_back`
+- `test_db3_two_trades_leave_room_to_put_back_both`
+- `test_db3_a_second_gateway_gets_the_lease_only_after_our_last_send_and_we_send_nothing_after`
+- `test_db3_a_partial_exit_is_not_started_once_the_whole_trade_is_being_closed`
+- `test_db4_without_a_fresh_quote_the_stop_is_left_alone`
+- `test_db4_a_quote_that_comes_back_before_the_cut_off_is_used`
+- `test_db4_an_old_unknown_halt_never_sells_on_the_brokers_mark_without_a_quote`
+- `test_db5_an_outage_of_45_s_latches_until_the_owner_clears_it_and_no_entry_is_taken`
+- `test_db5_with_no_trade_open_an_armed_gateway_latches_too_and_a_shorter_outage_does_not`
+- `test_db5_neither_armed_nor_holding_nothing_is_latched`
+- `test_db5_a_trade_open_with_nothing_armed_is_closed_and_latched`
+- `test_db5_a_latch_removed_during_the_outage_is_back_at_the_next_poll`
+- `test_db5_a_restart_in_the_middle_keeps_the_latch_and_sends_nothing`
+- `test_db5_a_full_disk_at_the_same_time_leaves_a_stop_and_no_arming`
+- `test_db5_a_disk_that_fills_during_the_close_never_leaves_the_trade_without_its_stop`
+- `test_db6_the_close_carries_its_own_reason_and_no_other_page_speaks_for_it`
+- `test_db6_an_unsold_trade_is_paged_once_and_never_as_a_failed_flatten`
+- `test_db3_a_rate_limited_broker_in_the_same_minute_never_leaves_the_trade_bare_in_silence`
+- `test_db3_a_broker_that_cannot_be_reached_after_the_sell_went_out_is_paged`
+- `test_db3_a_healthy_database_changes_nothing_for_a_slow_broker`
+
+outage/test_database_lost_outage.py, in real time against a real Postgres, about two minutes each (as above):
+
+- `test_db3_a_real_outage_ends_with_the_stop_back_in_time_and_the_next_gateway_alone`
+- `test_db2_a_real_outage_closes_the_trade_when_the_sell_fills_and_the_lease_is_renewed_after`
