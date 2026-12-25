@@ -8,9 +8,10 @@ standing yes, and every way it keeps the next night off after a stop.
     suspended    the marker told to the api: a report at the first poll, at every change and every 60 s
     confirm      root's dated confirmation file and the 09:59 New York deadline
     first_night  the first-night state and the one-entry count from the trade files
+    flat_view    the broker's last good read in counts, under its own time, for the host's nightly decision
 """
 
-from quantdesk_execution.auto_arm import confirm, first_night, marker, night, suspended, take
+from quantdesk_execution.auto_arm import confirm, first_night, flat_view, marker, night, suspended, take
 from quantdesk_execution.auto_arm.chain import DROP, KILL, Chain
 from quantdesk_execution.auto_arm.take import is_auto, raw_is_auto
 
@@ -20,6 +21,7 @@ __all__ = [
     "Chain",
     "confirm",
     "first_night",
+    "flat_view",
     "is_auto",
     "marker",
     "night",
