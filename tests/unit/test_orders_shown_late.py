@@ -310,7 +310,7 @@ def test_fx3_an_order_shown_while_another_process_has_the_lease_is_not_taken(
     assert len(_notes(t, FOUND)) == 1 and r.b.orders[sell.id].status == "canceled"
 
 
-@pytest.mark.parametrize("wrong", ["contract", "side", "id"])
+@pytest.mark.parametrize("wrong", ["contract", "side", "id", "entry"])
 def test_fx3_an_order_shown_that_is_not_the_trade_s_by_id_contract_and_side_is_not_adopted(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, wrong: str
 ) -> None:
@@ -320,10 +320,12 @@ def test_fx3_an_order_shown_that_is_not_the_trade_s_by_id_contract_and_side_is_n
         sell.symbol = "XYZ"
     elif wrong == "side":
         sell.side = "buy"
+    elif wrong == "entry":  # a buy is never given back: it is cancelled as an entry nobody knows
+        sell.side, sell.cid = "buy", f"{t.trade_id}-e1"
     else:
         sell.cid = "somebody-else-1"
     polls(r, 2)
-    assert _notes(t, FOUND) == [] and t.exit_cids == []
+    assert _notes(t, FOUND) == [] and t.exit_cids == [] and sell.cid not in r.outbox.legs
 
 
 def test_fx3_an_order_that_cannot_be_given_back_does_not_stop_the_poll(

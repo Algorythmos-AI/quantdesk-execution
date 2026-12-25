@@ -642,8 +642,7 @@ class OMS:
                 sl = stop_leg(parent)
                 if sl is not None:
                     t.group_id = sl.group_id or ""
-                    if not self._own_stop(t, sl):
-                        self._book_sell(t, sl)  # not followed as the trade's stop: what it filled is booked here
+                    self._own_stop(t, sl)  # what it filled when it is not taken: `_read_own_stop`, before any send
             t.state = "open"
             self.note(t, "ENTRY_FILLED", t.filled_qty)
             return

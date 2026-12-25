@@ -13941,6 +13941,86 @@ BREAKS += [
             "",
         ),
     ),
+    b(
+        "FX-1",
+        f"{OS}::test_fx1_an_answer_that_does_not_say_what_it_sold_ends_no_hold_and_takes_no_stop[still_working]",
+        "oms/manager.py",
+        "the entry's own stop is taken beside a later one that is tied",
+        (
+            "        if self._stop_tied(t) or (not statuses.can_fill(sl.status) and (t.protect_cids or t.exit_cids)):\n",
+            "        if not statuses.can_fill(sl.status) and (t.protect_cids or t.exit_cids):\n",
+        ),
+    ),
+    b(
+        "FX-1",
+        f"{OS}::test_fx1_an_answer_that_does_not_say_what_it_sold_ends_no_hold_and_takes_no_stop[no_price]",
+        "oms/manager.py",
+        "a fill without its price ends the hold",
+        (
+            "        if sl is None or (sl.filled_qty and sl.filled_avg_price is None):\n",
+            "        if sl is None:\n",
+        ),
+    ),
+    b(
+        "FX-1",
+        f"{OS}::test_fx1_no_order_shown_late_is_cancelled_while_the_trade_is_held",
+        "oms/manager.py",
+        "an order shown late is cancelled while its trade is held",
+        (
+            "        if t.trade_id in self.unread:\n            return  # nothing is cancelled for a trade that is held\n",
+            "",
+        ),
+    ),
+    b(
+        "FX-3",
+        f"{SH}::test_fx3_a_cancel_of_a_stop_shown_late_that_never_landed_is_asked_again",
+        "oms/manager.py",
+        "the cancel of an order shown late is asked once",
+        (
+            " or self._cancel_overdue(leg.broker_id):\n",
+            ":\n",
+        ),
+    ),
+    b(
+        "FX-3",
+        f"{SH}::test_fx3_a_stop_shown_late_takes_over_when_the_one_beside_it_ends",
+        "oms/manager.py",
+        "a stop shown late is never the one that takes over",
+        (
+            " or x.cid in self._shown_late)",
+            ")",
+        ),
+    ),
+    b(
+        "FX-3",
+        f"{SH}::test_fx3_stops_refused_for_the_lots_of_a_sell_shown_later_use_up_no_try",
+        "oms/manager.py",
+        "stops refused for the lots of a sell shown later use up the tries",
+        (
+            "(n := self._stops_refused.pop(t.trade_id, 0)):",
+            "(n := 0):",
+        ),
+    ),
+    b(
+        "FX-3",
+        f"{SH}::test_fx3_an_order_shown_that_is_not_the_trade_s_by_id_contract_and_side_is_not_adopted[entry]",
+        "oms/manager.py",
+        "a buy the open orders show is given back",
+        (
+            '        lost = [x for x in lost if x[1] != "entry"]\n',
+            "",
+        ),
+    ),
+    b(
+        "FX-4",
+        f"{SH}::test_fx4_the_window_alone_is_not_enough_the_list_must_have_been_asked_for_three_times",
+        "oms/manager.py",
+        "the window alone ends the hold",
+        (
+            "            and self._asks_failed >= MIN_LOOKUPS\n",
+            "",
+        ),
+    ),
 ]
 
 

@@ -1609,3 +1609,11 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | FX-4 | `test_fx4_a_trade_whose_stop_rests_is_neither_released_nor_paged_as_bare` | a trade whose stop rests is paged as bare (`oms/manager.py`) | yes | yes |
 | FX-4 | `test_fx4_the_list_is_still_asked_for_and_what_it_shows_later_is_booked` | the list is not asked for any more once the hold ended (`oms/manager.py`) | yes | yes |
 | FX-4 | `test_fx4_the_views_never_stand_in_for_what_the_entry_s_own_stop_filled` | a trade held for its entry's own stop is never paged as bare (`oms/manager.py`) | yes | yes |
+| FX-1 | `test_fx1_an_answer_that_does_not_say_what_it_sold_ends_no_hold_and_takes_no_stop[still_working]` | the entry's own stop is taken beside a later one that is tied (`oms/manager.py`) | yes | yes |
+| FX-1 | `test_fx1_an_answer_that_does_not_say_what_it_sold_ends_no_hold_and_takes_no_stop[no_price]` | a fill without its price ends the hold (`oms/manager.py`) | yes | yes |
+| FX-1 | `test_fx1_no_order_shown_late_is_cancelled_while_the_trade_is_held` | an order shown late is cancelled while its trade is held (`oms/manager.py`) | yes | yes |
+| FX-3 | `test_fx3_a_cancel_of_a_stop_shown_late_that_never_landed_is_asked_again` | the cancel of an order shown late is asked once (`oms/manager.py`) | yes | yes |
+| FX-3 | `test_fx3_a_stop_shown_late_takes_over_when_the_one_beside_it_ends` | a stop shown late is never the one that takes over (`oms/manager.py`) | yes | yes |
+| FX-3 | `test_fx3_stops_refused_for_the_lots_of_a_sell_shown_later_use_up_no_try` | stops refused for the lots of a sell shown later use up the tries (`oms/manager.py`) | yes | yes |
+| FX-3 | `test_fx3_an_order_shown_that_is_not_the_trade_s_by_id_contract_and_side_is_not_adopted[entry]` | a buy the open orders show is given back (`oms/manager.py`) | yes | yes |
+| FX-4 | `test_fx4_the_window_alone_is_not_enough_the_list_must_have_been_asked_for_three_times` | the window alone ends the hold (`oms/manager.py`) | yes | yes |

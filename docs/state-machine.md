@@ -160,7 +160,9 @@ not show, and every send of this one is refused by the lease.
   by the same three marks, and that the outbox lacks, is given back in the same way (`OMS.adopt_shown`; the lease is
   needed). When a stop has been rested for the same lots meanwhile, that stop stays, and the order found late is
   cancelled, confirmed and booked; when its fills closed the trade, the stop goes. An order of this process whose answer
-  is still out is never taken: its leg is in the outbox before it is sent.
+  is still out is never taken: its leg is in the outbox before it is sent. The stops the broker refused while that sell
+  held the lots use up none of the trade's tries: given-up protection is taken back and a stop rests again. A cancel
+  that never landed is asked again after three minutes.
 - **A named limit: a sell the broker never shows, or not before the next one is sent.** Where the broker holds the lots of
   a working order back and the account holds no other lots of the contract, every stop and every sell we send for those
   lots is refused (`403`) or not sent because none is free: nothing is sold twice, protection is given up after three
