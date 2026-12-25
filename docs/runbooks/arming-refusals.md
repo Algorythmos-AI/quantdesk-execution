@@ -172,8 +172,9 @@ in the data folder's `disarm-reports.json`, and the next process goes on with it
 
 - `DISARM_REPORT_FAILED`: a report had no answer yet, or that file cannot be read. The desk IS disarmed. While the console
   still says armed, disarm there too; then you can arm again.
-- `DISARM_REPORT_REFUSED`: the api refused the report (a 4xx) and it is not sent again. Disarm at the console. A refusal
-  only because the api's clock is behind (`AHEAD_OF_CLOCK`) is sent again and not paged as one.
+- `DISARM_REPORT_REFUSED`: the api refused the report (a 4xx) and it is not sent again. Disarm at the console. This host's
+  clock being off by minutes is one cause (the api answers 401 to a signature of another time). A refusal only because the
+  report is dated a little ahead of the api's clock (`AHEAD_OF_CLOCK`) is sent again and not paged as one.
 - It is not told any more once its New York day is over, or once the api serves another arming than the one that was
   ended: the api ends whatever it holds at a disarm it hears for the first time, and that would be your new arming.
 

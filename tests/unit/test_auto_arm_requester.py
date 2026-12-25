@@ -388,7 +388,7 @@ def test_requester_state_carries_the_time_of_the_answer(night: Path) -> None:
 
 
 # ---- `switch`: the api's `auto.switch`, for the host ---------------------------------------------------------------
-STOP: dict[str, Any] = {"action": "disarm", "reason": "CLOCK_SKEW", "ts": "2026-12-01T15:10:00+00:00"}
+STOP: dict[str, Any] = {"action": "disarm", "reason": "CLOCK_SKEW", "ts": "2026-12-01T15:10:00.004512+00:00"}
 SEEN = "2026-12-01T14:48:00+00:00"
 
 
