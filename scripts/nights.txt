@@ -1,0 +1,24 @@
+9bc338f|tests/probe_db3_ret.py 10 20 40 60|out.txt
+9bc338f|tests/probe_db3_ret.py acts 20 60|out.txt
+9bc338f|tests/probe_db3_run.py full 1000000 1500 1|out.txt
+9bc338f|tests/probe_db3_run.py full 2000000 1500 1|out.txt
+9bc338f|tests/probe_db3_run.py full 3000000 1500 1|out.txt
+9bc338f|tests/probe_db3_run.py full 4000000 1500 1|out.txt
+9bc338f|tests/probe_db3_run.py full 5000000 1500 1|out.txt
+9bc338f|tests/probe_db3_run.py full 6000000 800 1111|out.txt
+9bc338f|tests/probe_db3_run.py full 6000800 800 1111|out.txt
+9bc338f|tests/probe_db3_run.py full 8000000 1200 11|out.txt
+9bc338f|tests/probe_db3_run.py full 8001200 1200 11|out.txt
+9bc338f|tests/probe_db3_run.py hold 0.1|out.txt
+9bc338f|tests/probe_db3_run.py hold 0.3|out.txt
+9bc338f|tests/probe_db3_run.py hold 0.5|out.txt
+9bc338f|tests/probe_db3_run.py named|out.txt
+9bc338f|tests/probe_db3_run.py read 9200000 1500|out.txt
+9bc338f|tests/probe_db3_run.py read 9201500 1500|out.txt
+9bc338f|tests/probe_db3_run.py short 2 5 10 20 40 60|out.txt
+9bc338f|ONE=1 CLEAN=1 VIEW=1 tests/probe_db4_nights.py 0 1200 out out.txt|out.txt
+985c806|ONE=1 CLEAN=1 VIEW=1 tests/probe_db4_nights.py 0 1200 out out.txt|out.txt
+9bc338f|VIEW=1 tests/probe_db4_nights.py 0 1200 out out.txt|out.txt
+985c806|VIEW=1 tests/probe_db4_nights.py 0 1200 out out.txt|out.txt
+9bc338f|ONE=1 CLEAN=1 tests/probe_db4_nights.py 0 1200 out out.txt|out.txt
+985c806|ONE=1 CLEAN=1 tests/probe_db4_nights.py 0 1200 out out.txt|out.txt
