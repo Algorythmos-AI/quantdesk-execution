@@ -12550,6 +12550,8 @@ EOD_ORPHANS = '    out["orphans"] = _orphans(gw, broker)\n'
 EOD_RECORDS = "    unreadable, errors = _eod_records(gw, broker, data_dir, day, out)\n"
 EOD_ERRORS_RAISED = (EOD_RECORDS, EOD_RECORDS + "    if errors:\n        raise errors[0]\n")
 EOD_DOWN = '"EOD_RECONCILE_BROKER_UNREADABLE"'
+EOD_TRADES = "list(gw.oms.trades.values()), gw.oms.s.ob, symbols"
+EOD_FILLS_READ = "    with contextlib.suppress(Exception):\n        broker.fills(day)\n"
 POSITIONS_EXCEPT = (
     '    except Exception:  # noqa: BLE001 — not known to be flat: never "none held"; the run fails for it'
 )
@@ -12895,6 +12897,78 @@ BREAKS += [
         "everything_else_about_an_open_trade_stays_strict[_positions_not_read_whole]",
         "an absent entry is let go though a row of the positions was malformed",
         ("    symbols = {p.symbol for p in held} if read else None", "    symbols = {p.symbol for p in held}"),
+    ),
+    # edits a reader might make in good faith, each of which the rest of the suite let through
+    ef(
+        "an_absent_entry_is_open_until_its_late_watch_is_over[1-EOD_NOT_FLAT]",
+        "an absent trade is never an open one",
+        ("if t.active and not _never_arrived(t, outbox, held, now)]", 'if t.active and t.state != "absent"]'),
+        file="reconcile/eod.py",
+    ),
+    ef(
+        "a_trade_of_an_earlier_day_still_active_is_not_flat[open]",
+        "only the trades of the day are looked at",
+        (EOD_TRADES, "[t for t in gw.oms.trades.values() if t.date == day.isoformat()], gw.oms.s.ob, symbols"),
+    ),
+    ef(
+        "a_trade_still_active_counts_whichever_engine_it_is_of[execution]",
+        "the gateway's own trades (a delivery's close) are not looked at",
+        (EOD_TRADES, '[t for t in gw.oms.trades.values() if t.engine != "execution"], gw.oms.s.ob, symbols'),
+    ),
+    ef(
+        "a_contract_held_in_memory_never_stands_in_for_a_read_that_failed",
+        "positions that cannot be read are the ones the gateway holds in memory",
+        (EOD_HELD, EOD_HELD + "    held = held if read else list(gw.positions.values())\n"),
+    ),
+    ef(
+        "the_block_is_there_before_anything_else_is_read",
+        "the positions are read after the fills",
+        (EOD_HELD, EOD_FILLS_READ + EOD_HELD),
+    ),
+    ef(
+        "the_block_is_there_before_anything_else_is_read",
+        "the positions are read last",
+        (EOD_HELD, EOD_FILLS_READ + "    broker.option_events(day)\n" + EOD_HELD),
+    ),
+    ef(
+        "a_fill_mismatch_with_a_position_held_is_still_a_mismatch",
+        "the not-flat page goes out before its block, and before the fills are compared",
+        (NOT_FLAT_WRITE, "        gw.page(eod.NOT_FLAT)\n" + NOT_FLAT_WRITE),
+    ),
+    ef(
+        "a_run_ended_in_the_middle_leaves_the_block_and_the_night_s_code",
+        "the night's code is set at the end of the run",
+        ('        out["code"] = eod.NOT_FLAT\n' + NOT_FLAT_WRITE, NOT_FLAT_WRITE),
+        ("        gw.page(eod.NOT_FLAT)\n", '        out["code"] = eod.NOT_FLAT\n        gw.page(eod.NOT_FLAT)\n'),
+    ),
+    ef(
+        "whatever_the_broker_holds_is_not_flat[100-stock]",
+        "only options are holdings",
+        ("[p for p in rows if p.is_held]", '[p for p in rows if p.is_held and p.asset_class == "option"]'),
+    ),
+    ef(
+        "whatever_the_broker_holds_is_not_flat[-1-option]",
+        "only a long position is a holding",
+        ("[p for p in rows if p.is_held]", "[p for p in rows if p.qty > 0]"),
+    ),
+    ef(
+        "a_positions_read_that_fails_is_a_failed_run_never_ok[err3]",
+        "only the broker's errors and a bad value are a positions read that failed",
+        (POSITIONS_EXCEPT, POSITIONS_EXCEPT.replace("except Exception", "except (BrokerError, ValueError)")),
+    ),
+    ef(
+        "the_page_goes_out_when_the_block_cannot_be_written_and_says_so[held]",
+        "the block is written plainly: not atomic, not fsynced",
+        (
+            '    durable_write(data_dir / BLOCK_FILE, json.dumps({"date": date.isoformat(), "mismatches": 0, "code": NOT_FLAT}))',
+            '    (data_dir / BLOCK_FILE).write_text(json.dumps({"date": date.isoformat(), "mismatches": 0, "code": NOT_FLAT}))',
+        ),
+        file="reconcile/eod.py",
+    ),
+    ef(
+        "the_page_goes_out_when_the_block_cannot_be_written_and_says_so[held]",
+        "a block that cannot be written is swallowed in silence",
+        ('        out["block_unwritten"] = True\n', "        pass\n"),
     ),
 ]
 

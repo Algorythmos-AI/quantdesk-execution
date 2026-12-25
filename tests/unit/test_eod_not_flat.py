@@ -230,6 +230,36 @@ def test_eodflat_unbooked_a_sell_that_filled_and_was_never_booked_to_its_trade(t
     assert r.pages.count(NOT_FLAT) == 1 and block(r) == {"date": DAY, "mismatches": 0, "code": NOT_FLAT}
 
 
+# ---- whose trade, of which day, and what is held ----------------------------------------------------------------
+@pytest.mark.parametrize("state", ["entering", "open", "exiting"])
+def test_eodflat_a_trade_of_an_earlier_day_still_active_is_not_flat(tmp_path: Path, state: str) -> None:
+    r = armed(tmp_path)
+    round_trip(r)
+    _, t = r.entered(fill=False, reason="SECOND")
+    r.oms.store.save(dataclasses.replace(t, date="2026-12-21", state=state))
+    assert run(r) == jobs.REFUSED
+    assert result(r)["code"] == NOT_FLAT and r.pages.count(NOT_FLAT) == 1 and block(r) is not None
+
+
+@pytest.mark.parametrize("engine", ["execution", "gap_hunter", "options_clone"])
+def test_eodflat_a_trade_still_active_counts_whichever_engine_it_is_of(tmp_path: Path, engine: str) -> None:
+    """`execution` is the gateway itself: the close of a delivery that the owner asked for."""
+    r = armed(tmp_path)
+    t = round_trip(r)
+    r.oms.store.save(dataclasses.replace(t, engine=engine, state="exiting"))
+    assert run(r) == jobs.REFUSED
+    assert result(r)["code"] == NOT_FLAT and r.pages.count(NOT_FLAT) == 1 and block(r) is not None
+
+
+@pytest.mark.parametrize(("qty", "asset"), [(100, AssetClass.STOCK), (-100, AssetClass.STOCK), (-1, AssetClass.OPTION)])
+def test_eodflat_whatever_the_broker_holds_is_not_flat(tmp_path: Path, qty: int, asset: AssetClass) -> None:
+    r = armed(tmp_path)
+    round_trip(r)
+    r.b.pos["XYZ"] = [qty, D(5), asset]
+    assert run(r) == jobs.REFUSED
+    assert result(r)["code"] == NOT_FLAT and r.pages.count(NOT_FLAT) == 1 and block(r) is not None
+
+
 # ---- the flat night ----------------------------------------------------------------------------------------------
 def test_eodflat_a_flat_night_stays_ok_and_blocks_nothing(tmp_path: Path) -> None:
     r = armed(tmp_path)
@@ -245,7 +275,13 @@ def test_eodflat_a_flat_night_stays_ok_and_blocks_nothing(tmp_path: Path) -> Non
 
 # ---- a positions read that fails ---------------------------------------------------------------------------------
 @pytest.mark.parametrize(
-    "err", [TransportError("down"), BrokerError("refused"), ValueError("a row that does not parse")]
+    "err",
+    [
+        TransportError("down"),
+        BrokerError("refused"),
+        ValueError("a row that does not parse"),
+        RuntimeError("anything else"),
+    ],
 )
 def test_eodflat_a_positions_read_that_fails_is_a_failed_run_never_ok(tmp_path: Path, err: Exception) -> None:
     r = armed(tmp_path)
@@ -392,6 +428,32 @@ def test_eodflat_a_flat_view_held_in_memory_is_never_a_flat_night(tmp_path: Path
     assert NOT_FLAT not in r.pages and block(r) is None
 
 
+def held_in_memory(tmp_path: Path) -> tuple[Rig, Any]:
+    """The other way round: the serving gateway's last good view holds a contract that no trade of its own covers."""
+    r = armed(tmp_path)
+    round_trip(r)
+    hold_a_contract(r)
+    r.gw.poll()
+    assert list(r.gw.positions) == [CONTRACT] and r.oms.active() == []
+    r.clock.t = r.clock.t.replace(hour=16, minute=45)
+    return r, r.gw
+
+
+def test_eodflat_a_contract_held_in_memory_never_stands_in_for_a_read_that_failed(tmp_path: Path) -> None:
+    """The owner is told what is true: the positions were not read. Not that a contract is held, on an old view."""
+    r, serve = held_in_memory(tmp_path)
+    no_positions_read(r, DOWN)
+    assert jobs.eod_reconcile(serve, r.b, r.data) == jobs.FAILED
+    assert result(r)["code"] == UNREADABLE and r.pages.count(UNREADABLE) == 1
+    assert NOT_FLAT not in r.pages and block(r) is None
+
+
+def test_eodflat_a_contract_held_in_memory_and_gone_at_the_broker_is_a_flat_night(tmp_path: Path) -> None:
+    r, serve = held_in_memory(tmp_path)
+    r.b.pos.clear()
+    assert jobs.eod_reconcile(serve, r.b, r.data) == jobs.OK and block(r) is None
+
+
 def test_eodflat_the_run_reads_the_broker_itself_and_judges_that_read(tmp_path: Path) -> None:
     r, serve = flat_in_memory(tmp_path)  # no poll since the contract: memory says flat, the broker does not
     before = dict(r.b.calls)
@@ -440,7 +502,7 @@ def _active_only(r: Rig) -> None:
     r.gw.poll()  # the serving gateway has seen its order resting, as it does within seconds
 
 
-def boom(err: Exception) -> Any:
+def boom(err: BaseException) -> Any:
     def raises(*_a: Any, **_k: Any) -> Any:
         raise err
 
@@ -506,6 +568,16 @@ def test_eodflat_the_block_is_there_before_anything_else_is_read(tmp_path: Path)
     r.clock.t = r.clock.t.replace(hour=16, minute=45)
     assert jobs.eod_reconcile(r.gw, r.b, r.data) == jobs.REFUSED
     assert seen == dict.fromkeys(("open_orders", "fills", "account", "cash_flows", "option_events"), True)
+
+
+def test_eodflat_a_run_ended_in_the_middle_leaves_the_block_and_the_night_s_code(tmp_path: Path) -> None:
+    r = armed(tmp_path)
+    hold_a_contract(r)
+    r.b.fills = boom(ProcessDied())  # type: ignore[method-assign]
+    with pytest.raises(ProcessDied):
+        run(r)
+    assert result(r)["code"] == NOT_FLAT
+    assert block(r) == {"date": DAY, "mismatches": 0, "code": NOT_FLAT}
 
 
 @pytest.mark.parametrize(
