@@ -264,5 +264,6 @@ def test_a4_an_absent_stop_is_not_working_and_the_unprotected_latch_trips(tmp_pa
         if "unprotected" in r.gw.latches.active(r.gw.ny_date()):
             break
     assert r.oms.s.ob.legs[t.protect_cids[0]].state is S.ABSENT
+    assert not t.protect_given_up  # by the count of bare polls, not by the latch of a stop that was given up
     assert "unprotected" in r.gw.latches.active(r.gw.ny_date()) and "LATCH_UNPROTECTED" in r.pages
     assert not r.gw.armed()
