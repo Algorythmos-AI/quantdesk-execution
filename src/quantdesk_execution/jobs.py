@@ -257,6 +257,12 @@ def pager_check(
 
 
 def eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path) -> int:
+    """16:45 NY: the reconcile and its result file (`_eod_run`), then the first automatic night is judged."""
+    day = gw.ny_date()
+    return _auto_night(gw, broker, data_dir, day, _eod_run(gw, broker, data_dir))
+
+
+def _eod_run(gw: Gateway, broker: Broker, data_dir: Path) -> int:
     """16:45 NY: journal fills vs the broker's FILL activities. A mismatch pages and blocks the next arming.
 
     H4: every run writes `eod/<date>.json`, whatever its outcome, an exception included (written, then re-raised).
@@ -269,8 +275,7 @@ def eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path) -> int:
     except BaseException:
         _eod_result(gw, data_dir, day, out)
         raise
-    code = exit_code if _eod_result(gw, data_dir, day, out) or exit_code != OK else FAILED
-    return _auto_night(gw, broker, data_dir, day, code)
+    return exit_code if _eod_result(gw, data_dir, day, out) or exit_code != OK else FAILED
 
 
 def _lost_page(data_dir: Path, day: dt.date) -> bool | None:
