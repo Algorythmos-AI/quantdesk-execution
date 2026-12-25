@@ -1688,3 +1688,6 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | DB-3 | `test_db3_a_close_by_another_hand_right_after_the_return_leaves_no_lot_alone[account-kill 3-6.0]` | the store back, a sell's cancel that lands with no view is not followed (`risk/database_lost.py`) | yes | yes |
 | DB-3 | `test_db3_a_trade_left_bare_for_60_s_after_the_return_is_paged_once` | the store back, a trade with neither a stop nor a sell is not paged (`risk/database_lost.py`) | yes | yes |
 | DB-3 | `test_db3_the_follow_up_moves_no_stop_on_an_old_view` | the store back, the follow-up does all of a poll's work on an old view (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_a_sell_whose_cancel_is_out_and_cannot_be_read_does_not_silence_the_page` | the store back, any sell that is not known to have ended counts as one that works (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_the_page_counts_from_the_last_time_the_trade_became_bare` | the time with neither a stop nor a sell runs on through a second outage (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_a_store_that_comes_and_goes_does_not_start_the_count_again` | each return of the store starts the time with neither a stop nor a sell again (`risk/database_lost.py`) | yes | yes |
