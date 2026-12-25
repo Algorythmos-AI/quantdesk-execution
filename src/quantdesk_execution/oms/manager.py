@@ -128,8 +128,12 @@ class OMS:
         self._no_stop_paged: set[str] = set()  # trades paged NO_STOP_ORDER_UNKNOWN by this process
         self._unsaved: set[str] = set()  # F4: trades whose file is behind this process's memory (`save`)
         # FF-1: the trades this process started with, until the broker's own order list has been read (`find_lost`)
-        self.unread: set[str] = set()
+        self._no_list: set[str] = set()
+        self._list_due = False  # the list has not been read since the start
         self._list_asked = False  # it has been asked for since the start, whatever came of it
+        # FX-1: the stock trades it started with, until what the entry's own stop filled is booked (`_read_own_stop`)
+        self._no_own_stop: set[str] = set()
+        self._own_asked: set[str] = set()  # asked for since the last `find_lost`: not again before the next one
         sender.past_deadline = self.past_deadline
         sender.stop_owner = self.stop_owner
         sender.ob.on_replayed = self._replayed
@@ -187,8 +191,15 @@ class OMS:
 
     def _replayed(self) -> None:
         """The journal's legs are back: the trades open now are the ones an earlier process may have sent for."""
-        self.unread = {t.trade_id for t in self.active()}
+        self._no_list = {t.trade_id for t in self.active()}
+        self._no_own_stop = {t.trade_id for t in self.active() if not t.option and t.entry_cid}
+        self._list_due = bool(self._no_list)
         self._relink()
+
+    @property
+    def unread(self) -> set[str]:
+        """The trades of the process before that are held: nothing is sold, cancelled or rested for them (`find_lost`)."""
+        return self._no_list | self._no_own_stop
 
     def find_lost(self) -> bool:
         """FF-1: give back to its trade every order an earlier process sent and could write down nowhere (the whole
@@ -206,14 +217,30 @@ class OMS:
         exits): the stops and sells that are out stay out. False says so, the gateway pages it and asks again at its
         next poll. A read that failed is never "nothing there".
 
+        FX-1: then, for each stock trade, what the stop made with its entry filled (`_read_own_stop`): no leg of ours
+        is that order, so neither the journal nor the list above gives it back. A trade the broker does not answer for
+        stays held in the same way. An option entry has no such stop, and an entry not filled yet nothing it could
+        have sold: that trade is asked for when it opens (`_list_unread`).
+
         It raises LeaseError, before anything is read, while this process may send nothing (`assert_may_reduce`):
         until the lease of the process before has run out that one can still send, and a list read earlier would say
         nothing of it. The trades stay held."""
-        if not self.unread:
+        self._own_asked.clear()
+        self._no_own_stop &= {t.trade_id for t in self.active()}
+        opened = [t for t in self.active() if t.trade_id in self._no_own_stop and t.state in ("open", "exiting")]
+        if not self._list_due and not opened:
             return True
         self._list_asked = True
         self.s.lease.assert_may_reduce()
-        mine = {t.trade_id: t for t in self.active() if t.trade_id in self.unread}
+        read = not self._list_due or self._read_list()
+        for t in opened:
+            if t.active:
+                self._read_own_stop(t)
+        return read and not any(t.active and t.trade_id in self._no_own_stop for t in opened)
+
+    def _read_list(self) -> bool:
+        """The broker's order list, for `find_lost`. False: it could not be read, and nothing is known."""
+        mine = {t.trade_id: t for t in self.active() if t.trade_id in self._no_list}
         if mine:
             day = min(dt.date.fromisoformat(t.date) for t in mine.values())
             try:
@@ -229,8 +256,43 @@ class OMS:
                 self.note(mine[trade_id], "ORDER_FOUND_AT_BROKER", kind, o.client_order_id)
             for t in mine.values():
                 self._book_known(t)
-        self.unread = set()
+        self._no_list, self._list_due = set(), False
         return True
+
+    def _read_own_stop(self, t: Trade) -> None:
+        """FX-1: book what the stop the broker made with this stock trade's entry (its OTO leg) has filled, by value,
+        whatever stop the trade has now, and end the hold on the trade for it. The file can be older than those fills,
+        and once a later order took the stop's place nothing else would ever ask for them: the lots would be sold
+        again. While it is the trade's stop its own order says it (in the open orders of this poll, so no read more);
+        otherwise the entry is read, with its stop in it, once. No answer, or one that does not say: the trade stays
+        held and is asked for again by the next poll."""
+        self._own_asked.add(t.trade_id)
+        try:
+            followed = t.stop_is_leg and t.stop_broker_id and not t.stop_cid
+            sl = self.s.view(t.stop_broker_id, priority=True) if followed else self._entry_s_stop(t)
+        except TransportError:
+            return
+        if sl is None or (sl.filled_qty and sl.filled_avg_price is None):
+            return
+        if sl.id != t.stop_broker_id and sl.status != "held":  # `held`: its entry is not complete, it sold nothing
+            t.group_id = t.group_id or sl.group_id or ""
+            if not self._own_stop(t, sl) and statuses.can_fill(sl.status):
+                return  # a later stop is the trade's and this one can still sell the same lots: not the end of it
+        self._no_own_stop.discard(t.trade_id)
+        if self._book_sell(t, sl):
+            self.note(t, "SELL_FILL_BOOKED", "protect", sl.filled_qty)
+        if t.held <= 0:
+            self._closed(t, t.exit_reason or "stop")
+
+    def _entry_s_stop(self, t: Trade) -> BrokerOrder | None:
+        """The stop leg of the trade's entry, from a read of the entry with its legs (None: the broker shows none)."""
+        leg = self.s.ob.legs.get(t.entry_cid)
+        entry_id = leg.broker_id if leg is not None else None
+        if not entry_id:  # its answer was never written down either
+            entry = self.s.b.get_by_client_id(t.entry_cid, priority=True)
+            entry_id = entry.id if entry is not None else None
+        parent = self.s.read_id(entry_id, priority=True) if entry_id else None
+        return stop_leg(parent) if parent is not None else None
 
     def _book_known(self, t: Trade) -> None:
         """Book what the outbox already knows this open trade's stops and sells filled. Nothing is asked of the
@@ -255,11 +317,13 @@ class OMS:
         return True
 
     def _list_unread(self, t: Trade) -> bool:
-        """Is this trade held for the broker's order list? Asked at every way to a sell, a stop or a stop's cancel.
+        """Is this trade held for the broker's order list, or for what its entry's own stop filled? Asked at every way to a sell, a stop or a stop's cancel.
         The gateway reads the list before any of them; should one be reached first all the same, it is read here."""
         if t.trade_id in self.unread and not self._list_asked:
             with contextlib.suppress(LeaseError):  # nothing can be sent yet: the trade stays held
                 self.find_lost()
+        elif t.trade_id in self._no_own_stop and t.trade_id not in self._own_asked and self._may_send():
+            self._read_own_stop(t)  # it has opened since the last `find_lost`
         return t.trade_id in self.unread
 
     def settle_lost(
