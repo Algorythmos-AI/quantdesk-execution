@@ -12543,7 +12543,7 @@ BREAKS += [
 
 # EODF: a session that does not end flat is not OK at the end-of-day reconcile
 EF = "unit/test_eod_not_flat.py"
-NOT_FLAT_IS = "    not_flat = not early and (bool(held) or bool(still_open))"
+NOT_FLAT_IS = "    something_open = bool(held) or bool(still_open)"
 NOT_FLAT_WRITE = "        _write_block(out, lambda: eod.write_not_flat_block(data_dir, day))\n"
 EOD_HELD = "    held, read = _positions(broker)\n"
 EOD_ORPHANS = '    out["orphans"] = _orphans(gw, broker)\n'
@@ -12565,7 +12565,7 @@ BREAKS += [
     ef(
         "a_contract_still_held_is_not_ok_though_the_fills_agree",
         "a position still held is OK when the fills agree",
-        (NOT_FLAT_IS, "    not_flat = bool(still_open)"),
+        (NOT_FLAT_IS, "    something_open = bool(still_open)"),
     ),
     ef(
         "a_contract_still_held_is_not_ok_though_the_fills_agree",
@@ -12583,7 +12583,7 @@ BREAKS += [
     ef(
         "a_trade_still_active_is_not_ok_though_the_broker_is_flat",
         "a trade still active is OK when the broker is flat",
-        (NOT_FLAT_IS, "    not_flat = bool(held)"),
+        (NOT_FLAT_IS, "    something_open = bool(held)"),
     ),
     ef(
         "a_contract_held_and_its_trade_active_is_not_ok_and_paged_once",
@@ -12593,12 +12593,12 @@ BREAKS += [
     ef(
         "holding_a_sell_the_broker_took_before_a_restart_and_never_filled",
         "fills that agree are a clean night",
-        (NOT_FLAT_IS, "    not_flat = False"),
+        (NOT_FLAT_IS, "    something_open = False"),
     ),
     ef(
         "unbooked_a_sell_that_filled_and_was_never_booked_to_its_trade",
         "only the broker's positions are read: a fill never booked to its trade is OK",
-        (NOT_FLAT_IS, "    not_flat = bool(held)"),
+        (NOT_FLAT_IS, "    something_open = bool(held)"),
     ),
     ef(
         "a_flat_view_held_in_memory_is_never_a_flat_night[positions]",
@@ -12627,7 +12627,11 @@ BREAKS += [
         ),
         file="runtime.py",
     ),
-    ef("a_flat_night_stays_ok_and_blocks_nothing", "every night is not flat", (NOT_FLAT_IS, "    not_flat = True")),
+    ef(
+        "a_flat_night_stays_ok_and_blocks_nothing",
+        "every night is not flat",
+        (NOT_FLAT_IS, "    something_open = True"),
+    ),
     ef(
         "a_positions_read_that_fails_is_a_failed_run_never_ok[err0]",
         "positions that cannot be read are OK",
@@ -12646,7 +12650,7 @@ BREAKS += [
     ef(
         "a_trade_still_active_is_not_flat_whether_or_not_the_positions_read",
         "positions that cannot be read hide a trade known to be active (no block)",
-        (NOT_FLAT_IS, "    not_flat = read and (bool(held) or bool(still_open))"),
+        (NOT_FLAT_IS, "    something_open = read and (bool(held) or bool(still_open))"),
     ),
     ef(
         "a_fill_mismatch_with_a_position_held_is_still_a_mismatch",
@@ -12812,7 +12816,7 @@ BREAKS += [
     ef(
         "a_row_that_reads_beside_one_that_does_not_is_still_held[body0]",
         "a malformed row hides a position that did read (no block)",
-        (NOT_FLAT_IS, "    not_flat = read and (bool(held) or bool(still_open))"),
+        (NOT_FLAT_IS, "    something_open = read and (bool(held) or bool(still_open))"),
     ),
     ef(
         "a_malformed_row_is_said_and_the_rows_themselves_read_as_before",
@@ -12825,19 +12829,24 @@ BREAKS += [
     ),
     # before the session's close
     ef(
-        "nothing_is_judged_before_the_close_and_it_is_never_ok[start0-at0]",
+        "a_trade_open_before_the_close_is_not_judged_and_never_ok[start0-at0]",
         "a healthy trade open during the session is paged and blocks the next arming",
-        (NOT_FLAT_IS, "    not_flat = bool(held) or bool(still_open)"),
+        ("    not_flat = something_open and not _before_close(gw)", "    not_flat = something_open"),
     ),
     ef(
-        "nothing_is_judged_before_the_close_and_it_is_never_ok[start2-at2]",
+        "a_trade_open_before_the_close_is_not_judged_and_never_ok[start2-at2]",
         "a half day's close is not looked at",
         ("now < session.close", "now.time() < REGULAR_CLOSE and session.close.time() == REGULAR_CLOSE"),
     ),
     ef(
-        "a_flat_view_before_the_close_is_not_ok_either",
-        "a run before the close writes the night OK",
-        ("    elif early:", "    elif False:"),
+        "a_trade_open_before_the_close_is_not_judged_and_never_ok[start1-at1]",
+        "a run before the close writes the night OK with a trade open",
+        ("    elif something_open:", "    elif False:"),
+    ),
+    ef(
+        "a_flat_account_before_the_close_ends_clean_and_the_night_is_judged_after_it",
+        "every run before the close is refused, a flat account's too",
+        ("    elif something_open:", "    elif something_open or _before_close(gw):"),
     ),
     ef(
         "from_the_close_on_a_night_not_flat_is_judged[start1-at1]",

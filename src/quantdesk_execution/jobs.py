@@ -277,11 +277,11 @@ def eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path) -> int:
 
 def _eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path, day: dt.date, out: dict[str, Any]) -> int:
     held, read = _positions(broker)
-    early = _before_close(gw)  # a trade open during the session is no fault, and a night not over is not OK
     # what is known decides, also when the positions were not read
     symbols = {p.symbol for p in held} if read else None
     still_open = eod.open_trades(list(gw.oms.trades.values()), gw.oms.s.ob, symbols, gw.now())
-    not_flat = not early and (bool(held) or bool(still_open))
+    something_open = bool(held) or bool(still_open)
+    not_flat = something_open and not _before_close(gw)
     if not_flat:  # the block first: nothing read or written after this can take it away
         out["code"] = eod.NOT_FLAT
         _write_block(out, lambda: eod.write_not_flat_block(data_dir, day))
@@ -299,7 +299,7 @@ def _eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path, day: dt.date, ou
     elif unreadable:
         out["code"] = "EOD_RECONCILE_BROKER_UNREADABLE"
         exit_code = FAILED
-    elif early:  # neither flat nor not flat: the default code, no page and no block; the exit says it was refused
+    elif something_open:  # before the close: no fault, and not OK. No page, no block, the code of a run not done
         if errors:
             raise errors[0]
         exit_code = REFUSED
