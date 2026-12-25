@@ -519,6 +519,27 @@ def test_e14_only_a_delivery_sold_today_in_new_york_keeps_the_next_one_s_stop_to
     assert ("UNKNOWN_POSITION" in r.pages) is (booked == "today")
 
 
+@pytest.mark.parametrize("ts", ["yesterday", "2026-12-06T15:00:00", None], ids=["no_time", "no_offset", "null"])
+def test_e14_a_sale_whose_time_cannot_be_read_counts_as_today_and_ends_no_poll(tmp_path: Path, ts: str | None) -> None:
+    """In a trade's file, for whatever reason: every poll read it, and none got to reconcile or to the next one's stop."""
+    r = _delivered(tmp_path, dt.datetime(2026, 12, 7, 10, 0, tzinfo=ET), 100)
+    (stop,) = r.b.resting_stops("ABC")
+    r.b.fill(stop.id, "17.99")
+    _goes_on(r, 3)
+    (f,) = (r.data / "trades").glob("qd-*.json")
+    doc = json.loads(f.read_text())
+    doc["notes"] = [[ts, *n[1:]] if n[1] == "CLOSED" else n for n in doc["notes"]]
+    f.write_text(json.dumps(doc))
+    r.b.pos["ABC"] = [80, Decimal(20), AssetClass.STOCK]
+    deliveries.record(r.data, dt.date(2026, 12, 7), {"ABC": 50})
+    r.clock.sleep(130)
+    r.holder = "execution.serve.2"
+    r.restart()
+    _goes_on(r, 5)
+    assert [s.qty for s in r.b.resting_stops("ABC")] == [50]  # what is recorded; the rest is paged
+    assert "UNKNOWN_POSITION" in r.pages
+
+
 def test_e14_the_sale_of_one_stock_s_delivery_leaves_another_stock_s_open(tmp_path: Path) -> None:
     """Two stocks delivered the same day: each trade names its own, and the owner can still have the other closed."""
     r = Rig(tmp_path, now=dt.datetime(2026, 12, 7, 10, 0, tzinfo=ET))

@@ -6,8 +6,9 @@ id `dlv-<YYYYMMDD>-<nnnn>` with a page. From then on:
 
   * reconcile counts a recorded delivery as a known position (never an UNKNOWN_POSITION that disarms);
   * a LONG delivery gets a plain protective stop (at 90 % of its cost) in the session, under the gateway's own
-    internal trade (engine `execution`); like every trade it is flattened before the close (`SESSION_END`);
-  * no engine and no kill sells it: before that it is closed only on the owner's `close_delivery` control (quantdesk-api `GET /control/state`
+    internal trade (engine `execution`); like every trade it is flattened before the close (`SESSION_END`) and when
+    its stop cannot be rested (`PROTECT_FAILED`);
+  * no engine and no kill sells it: otherwise it is closed only on the owner's `close_delivery` control (quantdesk-api `GET /control/state`
     `close_deliveries`: `{seq, hash, engine, symbol_ref, qty, ts}`), each request once (highest `seq` acted on is
     journalled), up to its `qty`, with a collared limit, only while the symbol's halt state is `trading`;
   * a SHORT delivery is paged for the owner and not touched.

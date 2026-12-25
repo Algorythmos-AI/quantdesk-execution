@@ -176,7 +176,7 @@ class OMS:
         # an order's read that was refused: the first time, the last, and the deadline of the poll it was in (`_asked`)
         self._reads_refused: dict[str, tuple[dt.datetime, dt.datetime, dt.datetime | None]] = {}
         self._unread_why: set[tuple[str, str]] = set()  # trade and error, logged by `_read_own_stop`
-        self.page_once: Callable[[str], None] = page  # once a day, and
+        self.page_once = page  # once a day, and
         self.log: Callable[..., None] = lambda event, **fields: None  # the service's log (the gateway wires both)
         self._own_asked: set[str] = set()  # asked for since the last `find_lost`: not again before the next one
         # a trade whose protection was given up: risk/standing.py wires its latch, before the sell; never raises
@@ -499,7 +499,7 @@ class OMS:
         finally:
             self.s.release(t.trade_id, had)
 
-    def _asked(self, order: str, read: Callable[[], BrokerOrder | None], *, page: bool = True) -> BrokerOrder | None:
+    def _asked(self, order: str, read: Callable[[], BrokerOrder | None], *, tell: bool = True) -> BrokerOrder | None:
         """`read`, a lookup of `order`. One the broker REFUSED (`BrokerRejected`: a 401, 403, 422) is no answer, so it
         raises TransportError as a lost one does, and is paged by its code. It is asked once a poll for READ_REFUSED_S,
         then once in READ_REFUSED_EVERY: at every poll for ever, a few such orders would take the calls another trade's
@@ -516,8 +516,8 @@ class OMS:
             if not isinstance(no, BrokerRejected):
                 raise
             self._reads_refused[order] = (refused[0] if refused else now, now, self.deadline)
-            if page:
-                self.page_once(no.code)
+            if tell:
+                self.page_once(getattr(no, "code", "BROKER_REJECTED"))
             raise TransportError("READ_REFUSED") from no
         self._reads_refused.pop(order, None)
         return o
@@ -526,14 +526,14 @@ class OMS:
         """A read of a buy that the broker refused is paged by its code, once a day. It is a routine read: asked at
         every poll it takes no protective call."""
         if isinstance(e.__cause__, BrokerRejected):
-            self.page_once(e.__cause__.code)
+            self.page_once(getattr(e.__cause__, "code", "BROKER_REJECTED"))
 
-    def _viewed(self, broker_id: str, *, page: bool = True) -> BrokerOrder | None:
+    def _viewed(self, broker_id: str, *, tell: bool = True) -> BrokerOrder | None:
         """`Sender.view` of a trade's stop or sell; a lookup it needs goes by `_asked`. What this poll knows already
         costs no call."""
         if broker_id in self.s._done or broker_id in self.s._open:
             return self.s.view(broker_id, priority=True)
-        return self._asked(broker_id, lambda: self.s.read_id(broker_id, priority=True), page=page)
+        return self._asked(broker_id, lambda: self.s.read_id(broker_id, priority=True), tell=tell)
 
     def _known(self) -> set[str]:
         """The client order ids the outbox has an order for. Not those of a sell or a stop the broker refused: what its
@@ -561,9 +561,9 @@ class OMS:
         followed = t.stop_is_leg and t.stop_broker_id and not t.stop_cid
         try:
             sl = (  # no page of its own: a trade that is held is paged by who asks `find_lost`
-                self._viewed(t.stop_broker_id, page=False)
+                self._viewed(t.stop_broker_id, tell=False)
                 if followed
-                else self._asked(t.entry_cid, lambda: self._entry_s_stop(t), page=False)
+                else self._asked(t.entry_cid, lambda: self._entry_s_stop(t), tell=False)
             )
         except ReadWaits:
             return

@@ -225,7 +225,9 @@ not show, and every send of this one is refused by the lease.
   reads of a trade's stops and sells while the trade is being kept (`_book_sell_legs`, `protect`), not while it is being
   closed: the stop read before its cancel, the cancel confirmed and the working sell followed (`_cancel_stop`,
   `confirm_terminal`, `_resume_exit`) are asked each time. So is a refused read of a buy (`_sync_entry`), for it takes
-  none of the protective calls. A refusal is paged by its code (`BROKER_REJECTED`) and ends no trade's turn.
+  none of the protective calls. A refusal is paged by its code (`BROKER_REJECTED`). While the trade is
+  kept, a refusal ends no trade's turn; while it is closed, or its buy is read, it ends that trade's turn for this poll,
+  never the other trades'.
   **What the wait costs after the answers return:** kill 3 on a trade that is held closes it up to 28.5 s later (4.5 s
   before this rule), and a stop that ended meanwhile rests again after 10 to 26 s (2 s before) (measured).
 - **A named limit: a restart forgets a late stop whose cancel has not landed.** Only the running process knows that the
@@ -236,18 +238,21 @@ not show, and every send of this one is refused by the lease.
   stop made with it fills completely before the next poll, that sale is never booked: the trade stays open with lots the
   account no longer holds, and among other lots of the symbol they can be sold a second time. An option entry has no such
   stop. To be cured before any engine buys stock.
-- **A named limit: a stock buy that completes while the service is down.** The buy is filled in part, some of those lots
-  are sold, and the cancel of that sell still hangs. The rest of the buy fills while no process runs, and with it the
-  broker's own stop, for all the lots of the buy, begins to rest beside that sell. Both can fill: 14 sold of 10 in one
-  random night (seed 2012), and the same on every version tried. It is not possible with one option contract. To be cured
+- **A named limit: a stock buy that completes after a part of it was sold.** The buy is filled in part and some of those
+  lots are sold. When the rest of the buy fills, the broker's own stop begins to rest for all the lots of the buy, more
+  than are left. If it fills it sells the difference short: 14 sold of 10 in one random night (seed 2012), and the same on
+  every version tried. It stays so for up to two minutes after a restart, or for as long as the cancel of the sell hangs;
+  the service need not have been down. It is not possible with one option contract. To be cured
   before any engine buys stock, together with this one: a trade closes once everything bought so far is sold, although
   its buy still works (`_book_sell_legs`), and nothing follows what that buy still fills.
 - **A named limit: a delivery is marked closed on one positions read without it.** The read can be wrong or early. A stop
   that rests stays, but the owner's `close_delivery` for it is then dropped (`NO_SUCH_DELIVERY` in the journal, no page).
   One marked before its trade was opened gets no stop; its shares are `UNKNOWN_POSITION`, paged.
 - **A named limit: a trade file from before the `DELIVERY` note named every delivery.** Its trade can hold two deliveries
-  of one stock and name one. When it has sold both, a positions read that lags opens the other one again, with a stop for
-  shares that are gone: a short sale if a broker that lends stock takes it and it fills. Look at `deliveries.json` before
+  of one stock and name one. When it has sold both, the other one is opened again: by a positions read that lags, and at
+  the session's end without any lag. That trade holds nothing and stays open, and the `unprotected` latch trips. While the
+  read lags it also gets a stop for shares that are gone: a short sale if a broker that lends stock takes it and it
+  fills. Look at `deliveries.json` before
   the update: with two open deliveries of one stock, wait until they are closed.
 - **A named limit: a later delivery of a stock whose earlier one is still held.** It has no stop until the trade that
   holds the earlier one has ended. It counts as a known position meanwhile, and no page says so.

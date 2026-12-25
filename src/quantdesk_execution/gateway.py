@@ -1231,9 +1231,13 @@ class Gateway:
         return self.ny_now().date()
 
     @staticmethod
-    def _ny_day(ts: str) -> dt.date:
-        """The New York day of a trade note's time."""
-        return dt.datetime.fromisoformat(ts).astimezone(ET).date()
+    def _ny_day(ts: str) -> dt.date | None:
+        """The New York day of a trade note's time; None when it cannot be read or has no offset."""
+        try:
+            at = dt.datetime.fromisoformat(ts)
+        except (TypeError, ValueError):
+            return None
+        return at.astimezone(ET).date() if at.tzinfo is not None else None
 
     def _held_session(self) -> Any:
         """Today's session in the calendar held now, or None."""
@@ -1911,7 +1915,9 @@ class Gateway:
         changed = deliveries.prune(known, self.ny_date())
         ended = [t for t in self.oms.trades.values() if t.engine == "execution" and not t.active]
         sold = {did for t in ended for n in t.notes if n[1] == "DELIVERY" for did in n[2:]}  # an id is never used again
-        today = {t.symbol for t in ended for n in t.notes if n[1] == "CLOSED" and self._ny_day(n[0]) == self.ny_date()}
+        # closed today, in New York; an unreadable time counts as today: a stop for the recorded shares, the rest paged
+        days = (None, self.ny_date())
+        today = {t.symbol for t in ended for n in t.notes if n[1] == "CLOSED" and self._ny_day(n[0]) in days}
         for did, d in list(known.items()):
             if d.get("closed"):
                 continue
@@ -1959,7 +1965,7 @@ class Gateway:
             )
             t.notes.append([to_utc_iso(self.now()), "DELIVERY", *ours])
             self.oms.trades[t.trade_id] = t
-            self.oms.save(t)  # protect() rests its plain stop; the owner or the session's end sells it
+            self.oms.save(t)  # protect() rests its plain stop; sold by the owner, SESSION_END or PROTECT_FAILED
             self._page_once("DELIVERY_PROTECTED")
         if changed:
             deliveries.save(self.data_dir, known)

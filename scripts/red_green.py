@@ -1757,8 +1757,8 @@ BREAKS += [
         "gateway.py",
         "the day of the sale is the UTC day",
         (
-            "        return dt.datetime.fromisoformat(ts).astimezone(ET).date()",
-            "        return dt.datetime.fromisoformat(ts).date()",
+            "        return at.astimezone(ET).date() if at.tzinfo is not None else None",
+            "        return at.date() if at.tzinfo is not None else None",
         ),
     ),
     b(
@@ -1777,6 +1777,23 @@ BREAKS += [
         "gateway.py",
         "a delivery sold on an earlier day is opened again",
         ("            if did in sold:\n", "            if did in sold and sym in today:\n"),
+    ),
+    b(
+        "E14",
+        "unit/test_review_fixes.py::test_e14_a_sale_whose_time_cannot_be_read_counts_as_today_and_ends_no_poll",
+        "gateway.py",
+        "a sale's time that cannot be read ends every poll",
+        (
+            "        except (TypeError, ValueError):\n            return None\n        return at",
+            "        except ZeroDivisionError:\n            return None\n        return at",
+        ),
+    ),
+    b(
+        "E14",
+        "unit/test_review_fixes.py::test_e14_a_sale_whose_time_cannot_be_read_counts_as_today_and_ends_no_poll",
+        "gateway.py",
+        "a sale whose time cannot be read counts as an old one",
+        ("        days = (None, self.ny_date())\n", "        days = (self.ny_date(),)\n"),
     ),
     b(
         "E14",
@@ -5447,6 +5464,13 @@ BREAKS += [
         "reconcile/poll.py",
         "`if p.qty < 0:` -> `if p.qty <= 0:`",
         ("        if p.qty < 0:\n", "        if p.qty <= 0:\n"),
+    ),
+    b(
+        "E14",
+        f"{MT_RECONCILE_POLL}::test_position_findings_at_their_boundaries",
+        "reconcile/poll.py",
+        "an engine's lots are taken off a delivery no trade holds yet",
+        ('            if t.engine == "execution":', "            if True:"),
     ),
     b(
         "Mutation",
@@ -20386,7 +20410,7 @@ BREAKS += [
         "oms/manager.py",
         "a refused read of the entry leaves the poll",
         (
-            "else self._asked(t.entry_cid, lambda: self._entry_s_stop(t), page=False)\n            )\n        except ReadWaits:\n            return\n        except Exception as e:",
+            "else self._asked(t.entry_cid, lambda: self._entry_s_stop(t), tell=False)\n            )\n        except ReadWaits:\n            return\n        except Exception as e:",
             "else self._entry_s_stop(t)\n            )\n        except ReadWaits:\n            return\n        except TransportError as e:",
         ),
     ),
@@ -20450,7 +20474,7 @@ BREAKS += [
         "oms/manager.py",
         "the refused read of the entry's own stop by its id is asked at every poll for ever",
         (
-            "                self._viewed(t.stop_broker_id, page=False)\n",
+            "                self._viewed(t.stop_broker_id, tell=False)\n",
             "                self.s.view(t.stop_broker_id, priority=True)\n",
         ),
     ),
@@ -20479,7 +20503,7 @@ BREAKS += [
         f"{OS}::test_fx1_a_refused_read_of_a_filled_entry_is_paged_once_and_taken_up_by_the_next_poll_that_is_answered",
         "oms/manager.py",
         "a refused read of the buy that `Sender.read_id` hands on as no answer is not paged",
-        ("            self.page_once(e.__cause__.code)\n", "            pass\n"),
+        ('            self.page_once(getattr(e.__cause__, "code", "BROKER_REJECTED"))\n', "            pass\n"),
     ),
     b(
         "JOIN",
@@ -20514,8 +20538,8 @@ BREAKS += [
         "oms/manager.py",
         "a refused read is not paged",
         (
-            "            if page:\n                self.page_once(no.code)",
-            "            if False:\n                self.page_once(no.code)",
+            '            if tell:\n                self.page_once(getattr(no, "code", "BROKER_REJECTED"))',
+            '            if False:\n                self.page_once(getattr(no, "code", "BROKER_REJECTED"))',
         ),
     ),
     b(
