@@ -1,0 +1,185 @@
+"""DB-3: in an outage the stop's cancel is asked, and the gateway does not get to see that it landed.
+
+Nothing may be sent for the lots before the stop is known to have ended, and from the moment it has, they have nothing.
+So the question is how soon the gateway knows: the complete view (account, orders, positions) may fail for a minute, and
+our own call budget may have nothing left. The clock is simulated; the real budget stands in front of the double."""
+
+from __future__ import annotations
+
+import datetime as dt
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from quantdesk_execution.broker import statuses
+from quantdesk_execution.broker.base import TransportError
+from unit.test_database_lost import WINDOW_S
+from unit.test_database_lost_calls import OCCS, Many
+
+VIEW = ("account", "open_orders", "positions")
+
+
+class Unread(Many):
+    """`bare`: (from, to) of every time a trade's lots had neither a stop nor a sell; `fail`: the reads that fail, with
+    from when and for how long; `full_from`: from then on other traffic takes every free call of the minute."""
+
+    fills_stop = False  # the stop fills where its cancel would have landed
+
+    def __init__(self, tmp: Path, lots: tuple[int, ...] = (1,), *, call_s: float = 0.2, land_s: float = 0.0) -> None:
+        super().__init__(tmp, lots, call_s=call_s)
+        self.land_s = land_s
+        self.fail: tuple[tuple[str, ...], float, float] = ((), 0.0, 0.0)
+        self.full_from = float("inf")
+        self.bare: dict[int, list[list[float]]] = {i: [] for i in range(len(lots))}
+        self._open: set[int] = set()
+        for name in ("account", "open_orders", "positions", "position", "get", "place", "cancel"):
+            self._watch(name)
+
+    def _watch(self, name: str) -> None:
+        real = getattr(self.r.b, name)
+
+        def call(*a: Any, **k: Any) -> Any:
+            if self.age >= self.full_from:
+                self.use_up()
+            names, start, long = self.fail
+            if name in names and start <= self.age < start + long:
+                self.r.clock.t += dt.timedelta(seconds=1)
+                self.look()
+                raise TransportError("probe")
+            if name == "place" and a[0].side == "sell":
+                self.one_order_a_lot(a[0].symbol, a[0].qty)
+            try:
+                return real(*a, **k)
+            finally:
+                self.look()
+
+        setattr(self.r.b, name, call)
+
+    def one_order_a_lot(self, symbol: str, qty: int) -> None:
+        """Never a sell or a stop for lots that another order can still sell, whatever the broker would say to it."""
+        out = sum(x.qty - x.filled for x in self.r.b.orders.values() if x.symbol == symbol and x.side == "sell"
+                  and statuses.can_fill(x.status))  # fmt: skip
+        assert out + qty <= self.r.b.held_qty(symbol)
+
+    def land(self) -> None:
+        if self.fills_stop:
+            for _, oid in [x for x in self._landing if x[0] <= self.age]:
+                rec = self.r.b.orders[oid]
+                if rec.type == "stop" and statuses.can_fill(rec.status):
+                    self.r.b.fill(oid, "1.50")
+        super().land()
+
+    def look(self) -> None:
+        self.land()
+        for i in self.bare:
+            naked = self.r.b.held_qty(OCCS[i]) > self.stop_of(i) + sum(x.qty - x.filled for x in self.sells(i))
+            if naked and i not in self._open:
+                self.bare[i].append([self.age, self.age])
+                self._open.add(i)
+            elif self.bare[i] and i in self._open:
+                self.bare[i][-1][1] = self.age
+            if not naked:
+                self._open.discard(i)
+
+    def poll(self) -> None:
+        super().poll()
+        self.look()
+
+    def longest(self, i: int = 0) -> float:
+        return max((b - a for a, b in self.bare[i]), default=0.0)
+
+
+# ---- the complete view fails -------------------------------------------------------------------------------------
+@pytest.mark.parametrize("land_s", [3.0, 5.0, 10.0, 30.0])
+@pytest.mark.parametrize("start", [30.0, 47.0, 56.0])
+@pytest.mark.parametrize("read", VIEW)
+def test_db3_a_stop_that_ended_while_the_view_fails_is_seen_and_put_back(
+    tmp_path: Path, read: str, start: float, land_s: float
+) -> None:
+    s = Unread(tmp_path, land_s=land_s)
+    s.fail = ((read,), start, 90.0)
+    s.lose()
+    s.run(WINDOW_S - 5)
+    assert s.bare[0] and s.longest() <= 6  # one poll, with its failing read, and the calls to the stop
+    assert s.under_stops() and s.latched
+    assert "DATABASE_LOST_STOP_KEPT_T1" in s.r.pages
+
+
+def test_db3_a_slow_broker_and_a_view_that_fails_leave_the_lots_bare_for_two_polls_at_most(tmp_path: Path) -> None:
+    s = Unread(tmp_path, call_s=2.0, land_s=3.0)
+    s.fail = (("positions",), 60.0, 65.0)
+    s.lose()
+    s.run(WINDOW_S - 5)
+    assert s.bare[0] and s.longest() <= 14 and s.under_stops()
+
+
+@pytest.mark.parametrize("read", VIEW)
+def test_db3_a_stop_that_filled_while_the_view_fails_is_booked_and_nothing_is_sold_twice(
+    tmp_path: Path, read: str
+) -> None:
+    s = Unread(tmp_path, land_s=5.0)
+    s.fills_stop, s.fail = True, ((read,), 47.0, 90.0)
+    s.lose()
+    s.run(WINDOW_S - 5)
+    assert s.r.b.held_qty(OCCS[0]) == 0 and s.trades[0].state == "closed" and s.trades[0].exit_reason == "stop"
+    assert not s.sent("place")  # neither a sell nor a stop after it
+
+
+@pytest.mark.parametrize("land_s", [3.0, 10.0])
+def test_db3_the_rest_of_a_part_comes_back_whole_while_the_view_fails(tmp_path: Path, land_s: float) -> None:
+    s = Unread(tmp_path, (2,), land_s=0.0)
+    s.lose()
+    s.at = [(12.0, lambda: s.ask("exit", 0, 1)), (44.0, lambda: setattr(s, "land_s", land_s))]
+    s.fail = (("positions",), 47.0, 90.0)
+    s.run(WINDOW_S - 5)
+    assert s.under_stops() and s.longest() <= 6
+
+
+# ---- our own budget has nothing left -----------------------------------------------------------------------------
+@pytest.mark.parametrize("call_s", [0.05, 0.2, 0.5])
+@pytest.mark.parametrize("land_s", [3.0, 5.0, 10.0, 30.0])
+def test_db3_a_stop_that_ended_with_every_window_used_up_is_seen_with_the_trades_own_calls(
+    tmp_path: Path, land_s: float, call_s: float
+) -> None:
+    s = Unread(tmp_path, call_s=call_s, land_s=land_s)
+    s.lose()
+    s.run(44)
+    while not s.sent("cancel", "stop"):
+        s.poll()
+    s.full_from = 0.0  # from the poll after the cancel on
+    s.run(WINDOW_S - 5)
+    assert s.under_stops() and s.bare[0]
+    assert s.longest() <= max(6.0, land_s)  # its reads come at growing distances: never later than as long again
+
+
+def test_db3_with_every_window_used_up_no_call_is_spent_before_the_stop_is_known_to_have_ended(tmp_path: Path) -> None:
+    s = Unread(tmp_path, land_s=8.0)
+    s.lose()
+    s.run(44)
+    while not s.sent("cancel", "stop"):
+        s.poll()
+    s.full_from, asked = 0.0, s.sent("cancel", "stop")[0]
+    s.calls.clear()
+    s.run(asked + 8)
+    assert [w for _, w, _ in s.calls if w != "get stop"] == []
+    assert 1 <= len(s.seen("get stop")) <= 3
+
+
+# ---- a restart ---------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("read", VIEW)
+def test_db3_a_restart_between_the_cancel_and_its_landing_puts_the_stop_back_once_the_lease_is_there(
+    tmp_path: Path, read: str
+) -> None:
+    s = Unread(tmp_path, land_s=5.0)
+    s.fail = ((read,), 47.0, 20.0)
+    s.lose()
+    s.run(44)
+    while not s.sent("cancel", "stop"):
+        s.poll()
+    s.r.restart()
+    s.r.sender.confirm_polls = 20
+    s.run(75)
+    s.store.down = False
+    s.run_for(20)
+    assert s.under_stops()
