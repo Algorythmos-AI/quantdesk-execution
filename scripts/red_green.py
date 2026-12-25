@@ -13513,10 +13513,17 @@ BREAKS += [
     ),
     b(
         "DB-3",
-        f"{LC}::test_db3_parts_asked_for_in_an_outage_end_whole_under_their_stops",
+        f"{LC}::test_db3_the_way_back_goes_out_with_every_other_call_of_the_minute_used",
         "oms/manager.py",
-        "a part does not hold the calls that take its sell back",
+        "an exit asks for the calls of its way back and then goes without them",
         ("+ (PARTIAL_CALLS if part else 0) + self.s.outage.way_back()", "+ (PARTIAL_CALLS if part else 0)"),
+    ),
+    b(
+        "DB-3",
+        f"{LC}::test_db3_parts_asked_for_in_an_outage_end_whole_under_their_stops",
+        "risk/database_lost.py",
+        "a part's stop is taken away without the calls of its way back held",
+        ("        return WAY_BACK_CALLS if self.gw.lease.outage_s() is not None else 0", "        return 0"),
     ),
     b(
         "DB-3",
@@ -13664,6 +13671,10 @@ BREAKS += [
         (
             "                if leg.broker_id and not self._take_back(t, leg.broker_id):",
             "                if leg.broker_id and not self._take_back(t, leg.broker_id) and not self.s.outage.late():",
+        ),
+        (
+            "        room = max(pos.qty - others, min(pos.qty_available, pos.qty))",
+            "        room = pos.qty",
         ),
     ),
     b(

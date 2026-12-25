@@ -1518,7 +1518,6 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | DB-5 | `test_db5_a_restart_in_the_middle_keeps_the_latch_and_sends_nothing` | the latch is not on disk (`risk/database_lost.py`) | yes | yes |
 | DB-3 | `test_db3_a_stop_the_broker_refuses_after_the_cut_off_is_tried_every_poll_and_never_given_up[0-6.0]` | a stop refused after the cut-off ends in a give-up that may not sell (`oms/manager.py`) | yes | yes |
 | DB-3 | `test_db3_a_stop_the_broker_refuses_after_the_cut_off_is_tried_every_poll_and_never_given_up[0-6.0]` | a refused stop is sent twice in one poll (`oms/manager.py`) | yes | yes |
-| DB-3 | `test_db3_a_stop_given_up_during_the_outage_is_tried_again_from_the_cut_off_on` | a trade given up during the outage stays without a stop (`oms/manager.py`) | yes | yes |
 | DB-3 | `test_db3_a_partial_exit_with_no_time_for_its_resize_leaves_the_full_stop_untouched` | a part goes out with no time left to make its stop whole again (`oms/manager.py`) | yes | yes |
 | DB-5 | `test_db5_a_process_started_in_the_outage_counts_it_from_its_own_start[20.0-True]` | a process that never had the lease counts no outage (`lease/lease.py`) | yes | yes |
 | DB-5 | `test_db5_a_process_started_in_the_outage_counts_it_from_its_own_start[20.0-False]` | an arming that waits to be restored is not counted as armed (`risk/database_lost.py`) | yes | yes |
@@ -1599,3 +1598,29 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | DB-0 | `test_the_second_read_comes_after_a_slow_setup_and_before_the_store_ends_its_first_call` | the second read ends the first call instead of using its connection (`jobs.py`) | yes | yes |
 | DB-3 | `test_db3_an_entry_taken_for_absent_that_the_broker_has_is_cancelled_at_the_next_poll` | an entry taken for absent is left out (`risk/database_lost.py`) | yes | yes |
 | DB-0 | `test_db0_waiting_for_the_last_call_never_takes_more_than_the_turn_has_left` | the wait for the last call can pass the turn's limit (`lease/bounded.py`) | yes | yes |
+| DB-3 | `test_db3_a_trade_given_up_during_the_outage_keeps_the_stop_it_got` | a trade given up during the outage stays given up (`oms/manager.py`) | yes | yes |
+| DB-3 | `test_db3_every_trade_is_back_under_its_stop_with_the_calls_of_one_minute[4-0.1-2.0]` | a stop is taken away without the calls of its way back held (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_the_way_back_goes_out_with_every_other_call_of_the_minute_used` | an exit asks for the calls of its way back and then goes without them (`oms/manager.py`) | yes | yes |
+| DB-3 | `test_db3_parts_asked_for_in_an_outage_end_whole_under_their_stops` | a part's stop is taken away without the calls of its way back held (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_a_stop_stays_when_the_calls_of_its_way_back_cannot_be_held[rule]` | the calls of the way back are not asked for before the stop goes (`oms/manager.py`) | yes | yes |
+| DB-3 | `test_db3_with_the_store_there_a_close_needs_no_more_calls_than_before` | an ordinary day holds the calls of the way back too (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_the_way_back_goes_out_with_every_other_call_of_the_minute_used` | the read held for the sell's cancel is never used (`oms/sender.py`) | yes | yes |
+| DB-3 | `test_db3_the_way_back_goes_out_with_every_other_call_of_the_minute_used` | the read held for the stop goes back before it is made (`oms/manager.py`) | yes | yes |
+| DB-3 | `test_db3_a_cancel_our_own_budget_refused_is_read_once_and_the_next_trade_follows` | a cancel our own budget refused is waited for (`oms/manager.py`) | yes | yes |
+| DB-3 | `test_db3_a_cancel_the_broker_itself_refused_is_followed_as_before` | a broker's own refusal is taken for our budget's (`oms/sender.py`) | yes | yes |
+| DB-3 | `test_db3_a_fill_is_seen_although_our_own_budget_refused_the_cancel` | a sell whose cancel was refused is not read at all (`oms/manager.py`) | yes | yes |
+| DB-3 | `test_db3_past_the_cut_off_a_refused_cancel_is_asked_again_in_the_same_poll_once_calls_are_free` | a cancel with no call waits for the next poll (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_on_the_way_back_the_trades_without_any_stop_come_first` | the way back goes in the order the trades were opened (`risk/database_lost.py`) | yes | yes |
+| DB-2 | `test_db2_an_entry_is_refused_from_45_s_after_the_last_good_renewal_whatever_the_row_says[45.0-True]` | the row alone lets an entry through (`lease/lease.py`) | yes | yes |
+| DB-2 | `test_db2_no_entry_goes_out_late_beside_a_store_that_can_be_read` | the row alone lets an entry through (`lease/lease.py`) | yes | yes |
+| DB-3 | `test_db3_no_stop_goes_after_the_cut_off_when_the_renewal_was_not_asked_for_a_while[exit-7.0]` | nobody asks for a renewal before a stop goes (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_a_renewal_granted_right_then_lets_the_exit_go_on[exit]` | an old renewal holds the exit without asking for a new one (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_a_renewal_refused_right_then_takes_no_stop_away[cancel]` | a renewal refused right then lets the cancel go (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_an_ordinary_day_asks_for_no_renewal_more` | a renewal is asked before every stop (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_a_trade_given_up_before_the_outage_gets_a_stop_from_the_cut_off_on[0.2]` | a trade given up before the outage gets no stop (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_a_trade_given_up_gets_no_stop_beside_a_sell_whose_cancel_is_not_confirmed` | the stop goes back beside a sell whose cancel is not confirmed (`oms/manager.py`) | yes | yes |
+| DB-3 | `test_db3_once_the_store_is_back_the_close_of_a_trade_given_up_goes_on[False-False]` | the close does not go on once the store is back (`oms/manager.py`) | yes | yes |
+| DB-3 | `test_db3_once_the_store_is_back_the_close_of_a_trade_given_up_goes_on[False-True]` | the stop of a given-up trade is forgotten over a restart (`oms/trades.py`) | yes | yes |
+| DB-3 | `test_db3_a_trade_given_up_during_the_outage_keeps_the_stop_it_got` | a trade given up in the outage is closed after it too (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_a_trade_given_up_comes_last_on_the_way_back` | a trade given up comes in its turn (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_a_trade_given_up_tries_its_stop_only_with_the_calls_for_it_held` | a trade given up tries with the last call (`oms/manager.py`) | yes | yes |
