@@ -13843,6 +13843,20 @@ BREAKS += [
         "the state has no time of the standing yes",
         ('"granted_at": auto.get("granted_at"),', '"granted_at": None,'),
     ),
+    b(
+        "AUTOARM",
+        f"{AR}::test_requester_state_passes_on_the_apis_own_word_for_the_night",
+        "auto_arm/requester.py",
+        "the host is not given the api's word for the night",
+        ('        doc["outcome"] = outcome', "        pass"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AR}::test_requester_state_leaves_out_a_word_the_api_did_not_give_or_that_is_not_known",
+        "auto_arm/requester.py",
+        "a missing or unknown word for the night reaches the host",
+        ("    if isinstance(outcome, str) and outcome in OUTCOMES:", "    if True:"),
+    ),
 ]
 
 

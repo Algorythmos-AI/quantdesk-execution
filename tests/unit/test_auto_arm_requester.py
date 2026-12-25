@@ -231,6 +231,7 @@ def test_requester_state_is_the_document_from_the_apis_auto_object() -> None:
         "granted_at": "2026-11-30T19:00:00-05:00",
         "grant_figures_sha256": SHA,
         "night": AUTO["night"],
+        "outcome": "taken",
     }
 
 
@@ -249,6 +250,22 @@ def test_requester_state_granted_is_true_only_for_exactly_true(granted: Any) -> 
 def test_requester_state_passes_on_only_a_well_formed_hash_and_an_object_night() -> None:
     doc = state_of({**AUTO, "grant_figures_sha256": "zz", "night": "tonight"})
     assert doc is not None and doc["grant_figures_sha256"] is None and doc["night"] is None
+
+
+@pytest.mark.parametrize("word", ["pending", "taken", "did_not_arm"])
+def test_requester_state_passes_on_the_apis_own_word_for_the_night(word: str) -> None:
+    """With `taken` and an arming not in force any more, the host tells "taken, then let go" from "never taken"."""
+    doc = state_of({**AUTO, "outcome": word})
+    assert doc is not None and doc["outcome"] == word
+
+
+NOT_WORDS: list[Any] = [None, "", "armed", "Taken", "taken ", True, 1, ["taken"], {}]
+
+
+@pytest.mark.parametrize("over", [{}, *({"outcome": x} for x in NOT_WORDS)])
+def test_requester_state_leaves_out_a_word_the_api_did_not_give_or_that_is_not_known(over: dict[str, Any]) -> None:
+    doc = state_of({**{k: v for k, v in AUTO.items() if k != "outcome"}, **over})
+    assert doc is not None and "outcome" not in doc
 
 
 @pytest.mark.parametrize("auto", [..., None, "x", [], 5])

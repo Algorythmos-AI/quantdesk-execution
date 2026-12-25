@@ -19,8 +19,10 @@ guards is its own promise, ONE request a night:
 
 `state` prints `quantdesk/auto-arm-state@1`: {`ny_date`, `ts`, `granted`, `granted_at`, `grant_figures_sha256`,
 `night`} from the api's `auto` object. `granted` is true only when the api says exactly true; `granted_at` is as the api
-gives it, null when it gives none (a suspended marker ends only by a yes later than itself). With no `auto` object, or an api that
-cannot be read, it prints nothing and fails: a reader never gets a document that could be mistaken for a yes.
+gives it, null when it gives none (a suspended marker ends only by a yes later than itself). `outcome`, the api's own
+word for the night, is there only when the api gave one of `OUTCOMES`: with it the host tells an arming that was taken
+and let go from one that was never taken. With no `auto` object, or an api that cannot be read, it prints nothing and
+fails: a reader never gets a document that could be mistaken for a yes.
 """
 
 from __future__ import annotations
@@ -43,6 +45,7 @@ from quantdesk_execution.risk.latches import durable_write
 
 STATE_SCHEMA: Final = "quantdesk/auto-arm-state@1"
 DECISION_SCHEMA: Final = "quantdesk-infra/arm-decision@1"
+OUTCOMES: Final = ("pending", "taken", "did_not_arm")
 MARK_FILE: Final = "auto-arm-requested"
 FROM_ET: Final = dt.time(9, 48)
 UNTIL_ET: Final = dt.time(9, 55)  # not included
@@ -134,7 +137,7 @@ def state(api: ApiClient, now: dt.datetime) -> dict[str, Any] | None:
     if not isinstance(auto, Mapping):
         return None
     sha, night = auto.get("grant_figures_sha256"), auto.get("night")
-    return {
+    doc = {
         "schema": STATE_SCHEMA,
         "ny_date": now.astimezone(ET).date().isoformat(),
         "ts": to_utc_iso(now),
@@ -143,6 +146,10 @@ def state(api: ApiClient, now: dt.datetime) -> dict[str, Any] | None:
         "grant_figures_sha256": sha if confirm.is_hash(sha) else None,
         "night": dict(night) if isinstance(night, Mapping) else None,
     }
+    outcome = auto.get("outcome")
+    if isinstance(outcome, str) and outcome in OUTCOMES:
+        doc["outcome"] = outcome
+    return doc
 
 
 def _client(environ: Mapping[str, str]) -> ApiClient:

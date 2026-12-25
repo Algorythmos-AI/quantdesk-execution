@@ -1623,6 +1623,8 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | AUTOARM | `test_wait_a_judgement_that_begins_before_0959_and_ends_after_it_takes_nothing` | the deadline is asked before the checks that take time (`auto_arm/chain.py`) | yes | yes |
 | AUTOARM | `test_wait_ends_at_0959` | the wait goes on past 09:59 (`auto_arm/chain.py`) | yes | yes |
 | AUTOARM | `test_requester_state_is_the_document_from_the_apis_auto_object` | the state has no time of the standing yes (`auto_arm/requester.py`) | yes | yes |
+| AUTOARM | `test_requester_state_passes_on_the_apis_own_word_for_the_night` | the host is not given the api's word for the night (`auto_arm/requester.py`) | yes | yes |
+| AUTOARM | `test_requester_state_leaves_out_a_word_the_api_did_not_give_or_that_is_not_known` | a missing or unknown word for the night reaches the host (`auto_arm/requester.py`) | yes | yes |
 | BVA | `test_bva_the_answer_carries_the_time_of_the_last_positions_read_not_its_own[options_clone]` | the positions are stamped with the time of the answer (`gateway.py`) | yes | yes |
 | BVA | `test_bva_the_answer_carries_the_time_of_the_last_positions_read_not_its_own[gap_hunter]` | an engine that holds nothing is not told when the positions were read (`gateway.py`) | yes | yes |
 | BVA | `test_bva_while_the_broker_cannot_be_read_the_time_stays_that_of_the_last_good_read[account]` | a read that failed is taken for a read (`gateway.py`) | yes | yes |
