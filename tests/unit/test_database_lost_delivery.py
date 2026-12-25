@@ -90,6 +90,22 @@ def test_db2_no_kill_file_is_read_for_a_delivery(tmp_path: Path) -> None:
     assert gw._own_close_due(s.d) is False and gw._own_close_due(s.trades[0]) is True
 
 
+@pytest.mark.parametrize(("at", "qty"), [(50.0, 40), (80.0, 40), (80.0, 100)])
+def test_db3_an_owners_request_to_sell_a_delivery_waits_out_the_outage(tmp_path: Path, at: float, qty: int) -> None:
+    """Asked where no sell may go any more, it is not marked as done: it sells once the lease is renewed, one time."""
+    s = Delivered(tmp_path, 0, 0)
+    s.lose()
+    s.run(at)
+    did = "dlv-20261203-0001"
+    s.r.close_requests = [{"seq": 41, "hash": "h", "engine": "execution", "symbol_ref": did, "qty": qty, "ts": "x"}]
+    s.run(108)
+    assert s.touched() == [] and s.shares_stop() == 100 and s.r.gw._close_seq == 0
+    s.store.down = False
+    s.run_for(60)
+    assert s.r.b.held_qty(SHARES) == s.shares_stop() == 100 - qty and s.r.gw._close_seq == 41
+    assert len(s.seen("place limit", None)) == 1
+
+
 # ---- an error in one trade ---------------------------------------------------------------------------------------
 def _fails_for(s: Many, obj: Any, name: str, trade_id: Callable[..., bool]) -> list[int]:
     real, seen = getattr(obj, name), [0]
