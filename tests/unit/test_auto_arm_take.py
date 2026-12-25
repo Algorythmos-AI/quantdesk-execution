@@ -191,7 +191,9 @@ def test_take_an_arming_already_in_force_is_not_replaced(tmp_path: Path) -> None
     assert w.judge(raw, rec, armed=True) == ["ALREADY_ARMED"]
 
 
-@pytest.mark.parametrize("auto", [None, {}, {"granted": True}, {"grant_figures_sha256": "zz"}, "x", {"grant_figures_sha256": 5}])
+@pytest.mark.parametrize(
+    "auto", [None, {}, {"granted": True}, {"grant_figures_sha256": "zz"}, "x", {"grant_figures_sha256": 5}]
+)
 def test_take_refused_when_the_apis_state_gives_no_figures_hash(tmp_path: Path, auto: Any) -> None:
     """Without the grant's own hash no confirmation could ever be checked against this arming."""
     w = World(tmp_path)
@@ -206,7 +208,10 @@ def test_take_every_reason_is_listed_and_the_gateways_own_come_last(tmp_path: Pa
     w.pre_arm = ["RECONCILE_UNCLEAN", "LATCHED"]
     raw, rec = w.record(actor="auto.other")
     codes = w.judge(raw, rec, env=OTHER_ENV, armed=True)
-    assert codes[:2] == ["AUTO_ACTOR_UNKNOWN", "AUTO_ENV_NOT_ALLOWED"] and codes[-2:] == ["RECONCILE_UNCLEAN", "LATCHED"]
+    assert codes[:2] == ["AUTO_ACTOR_UNKNOWN", "AUTO_ENV_NOT_ALLOWED"] and codes[-2:] == [
+        "RECONCILE_UNCLEAN",
+        "LATCHED",
+    ]
     assert "KILL_IN_FORCE" in codes and "ALREADY_ARMED" in codes and len(codes) == len(set(codes))
 
 

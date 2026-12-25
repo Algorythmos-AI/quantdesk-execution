@@ -126,7 +126,12 @@ class World:
     def confirm(self, **over: Any) -> None:
         """Root's confirmation of tonight's arming, written now."""
         day = self.t.astimezone(ET).date().isoformat()
-        doc = {"schema": "quantdesk-infra/arm-confirm@1", "ny_date": day, "ts": self.t.isoformat(), "figures_sha256": SHA}
+        doc = {
+            "schema": "quantdesk-infra/arm-confirm@1",
+            "ny_date": day,
+            "ts": self.t.isoformat(),
+            "figures_sha256": SHA,
+        }
         (self.decisions / f"{day}.confirm.json").write_text(json.dumps({**doc, **over}))
 
     def taken_and_confirmed(self) -> ArmingRecord:
