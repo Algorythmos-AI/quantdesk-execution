@@ -5,6 +5,8 @@ a latch of the ringing list that stood when this process started, paged again by
 from __future__ import annotations
 
 import datetime as dt
+import threading
+import time
 from collections.abc import Callable
 from dataclasses import replace
 from decimal import Decimal
@@ -16,11 +18,12 @@ from quantdesk_core.clock import ET
 
 from doubles.rig import OCC, Rig, calendar
 from quantdesk_execution import runtime
-from quantdesk_execution.broker.base import TransportError
+from quantdesk_execution.broker.base import BrokerRejected, TransportError
 from quantdesk_execution.broker.stream import TradeUpdate
 from quantdesk_execution.oms.manager import OmsConfig
 from quantdesk_execution.oms.trades import Trade
 from quantdesk_execution.outbox.journal import JournalError
+from quantdesk_execution.outbox.machine import S
 from quantdesk_execution.quiet import SILENT, QuietHours, QuietPages, listed
 from quantdesk_execution.risk import latches as latch_files
 from quantdesk_execution.risk.trade_watch import TradeWatch
@@ -32,6 +35,7 @@ CODE = "NO_KNOWN_STOP"
 CLOSE = "CLOSE_NOT_KNOWN"
 READS = ("account", "positions", "open_orders", "get", "get_by_client_id", "orders_since", "clock", "cancel")
 HALF_AN_HOUR = 1800.0
+TTL = 600  # the longest time limit an entry may have
 
 
 def no_route(*_a: object, **_k: object) -> Any:
@@ -281,25 +285,366 @@ def test_qp_the_minute_runs_from_the_last_look_that_knew_every_lot_covered(tmp_p
     assert len(at) == 1 and 60 <= at[0] < 67, at
 
 
-def test_qp_it_rings_as_soon_as_the_poll_has_read_the_broker(tmp_path: Path) -> None:
-    """Not at the end of the poll, which may wait for the broker many times first."""
+@pytest.mark.parametrize("due", ["a stop", "a sell"])
+@pytest.mark.parametrize("hangs", ["the page", "the trade's number"])
+def test_qp_a_page_that_hangs_holds_back_no_stop_and_no_sell_of_its_poll(tmp_path: Path, hangs: str, due: str) -> None:
+    """The ledger of the pages and the trade's file are on the disk, and the poll waits for both. So nothing of the
+    watch goes out before the poll has done its work: what it owes the broker is there while the page still hangs."""
     r = armed(tmp_path)
     _bare_between_two_polls(r)
-    real, there = r.gw._watch_conditions, []
+    (t,) = r.oms.active()
+    stuck, go = threading.Event(), threading.Event()
 
-    def later() -> None:
-        there.append(CODE in r.pages)
+    def hang() -> None:
+        stuck.set()
+        go.wait(20)
+
+    r.b.rate_limit_places, r.b.local_budget_refusals = 0, 10**9  # refused, so it is sent again at the next poll
+    assert serve(r, 58) == []
+    r.b.local_budget_refusals = 0
+    if due == "a sell":
+        r.kill(3)
+        r.quotes.set(OCC, "1.95", "2.05")
+    if hangs == "the page":
+        vars(r.oms).update(page=lambda code: hang() if code.startswith(CODE) else None)
+    if hangs == "the trade's number":
+        t.page_no, real, save = 0, r.oms._tpage, r.oms.save
+
+        def number(x: Trade, code: str) -> None:
+            vars(r.oms).update(save=lambda _t: hang())
+            try:
+                real(x, code)
+            finally:
+                vars(r.oms).update(save=save)
+
+        vars(r.oms).update(_tpage=number)
+    before = len(r.b.orders)
+    r.clock.t += dt.timedelta(seconds=3)
+    r.beat()
+    poll = threading.Thread(target=r.gw.poll, daemon=True)
+    poll.start()
+    try:
+        assert stuck.wait(20) and poll.is_alive()
+        new = list(r.b.orders.values())[before:]
+        if due == "a sell":
+            assert [o for o in new if o.side == "sell" and o.type == "limit"]
+        else:
+            assert r.b.resting_stops(OCC)
+    finally:
+        go.set()
+        poll.join(20)
+    assert not poll.is_alive()
+
+
+def test_qp_the_end_of_a_page_that_hangs_holds_back_no_sell_of_its_poll(tmp_path: Path) -> None:
+    """The first read after the dark shows the entry working: its page is over. The other trade is to be closed."""
+    r = armed(tmp_path)
+    stock(r, "XYZ")
+    posted(r)
+    away(r)
+    assert len(serve(r, 100)) == 1
+    for k in READS:
+        vars(r.b).pop(k, None)
+    r.b.fail_next_place = None
+    r.kill(3)
+    r.quotes.set("XYZ", "19.99", "20.01")
+    stuck, go = threading.Event(), threading.Event()
+
+    def hang(_code: str) -> None:
+        stuck.set()
+        go.wait(20)
+
+    r.gw.resolve = hang
+    r.clock.t += dt.timedelta(seconds=2)
+    r.beat()
+    poll = threading.Thread(target=r.gw.poll, daemon=True)
+    poll.start()
+    try:
+        assert stuck.wait(20) and poll.is_alive()
+        assert [o for o in r.b.orders.values() if o.symbol == "XYZ" and o.side == "sell" and o.type == "limit"]
+    finally:
+        go.set()
+        poll.join(20)
+
+
+def test_qp_core_a_pager_whose_sends_hang_does_not_hold_the_poll(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    r = armed(tmp_path / "rig")
+    d = Desk(tmp_path, monkeypatch)
+    try:
+        _wired(r, d)
+        _bare_between_two_polls(r)
+        d.gate.clear()  # no channel answers
+        serve(r, 58)
+        r.b.rate_limit_places = 0
+        start = time.monotonic()
+        serve(r, 6)
+        assert time.monotonic() - start < 4 and not d.sent and r.b.resting_stops(OCC)
+        d.gate.set()
+        assert _reaches(lambda: sum(CODE.lower() in s.text for s in d.sent), 1)
+    finally:
+        d.gate.set()
+        d.close()
+
+
+# ---- an entry on its way ---------------------------------------------------------------------------------------------
+def posted(r: Rig, symbol: str = OCC) -> Trade:
+    """An entry the broker shows working, in the poll that has just run."""
+    if symbol == OCC:
+        r.quotes.set(OCC, "1.95", "2.05")
+        doc = r.intent(engine="options_clone", option=True, qty=1, limit=2.0, stop=1.5, max_loss=300, ttl=TTL)
+        assert r.submit(doc).status == "accepted"
+        t = r.trade(doc)
+    else:
+        t = r.entered(symbol=symbol, fill=False, ttl=TTL)[1]
+    r.beat()
+    r.gw.poll()
+    assert t.held == 0 and t.state == "entering"
+    return t
+
+
+def _filled_in_the_dark(r: Rig) -> Trade:
+    t = posted(r)
+    away(r)
+    r.b.fill(t.entry_cid, "2.00")
+    return t
+
+
+def _never_filled(r: Rig) -> Trade:
+    t = posted(r)
+    away(r)
+    return t
+
+
+def _a_stock_s_entry(r: Rig) -> Trade:
+    t = posted(r, "ABC")
+    away(r)
+    return t
+
+
+def _send(r: Rig, fault: str) -> Trade:
+    r.quotes.set(OCC, "1.95", "2.05")
+
+    def lost(_req: Any) -> None:
+        away(r)
+        r.b.fail_next_place = fault
+
+    r.b.on_place.append(lost)
+    r.submit(r.intent(engine="options_clone", option=True, qty=1, limit=2.0, stop=1.5, max_loss=300))
+    (t,) = r.oms.active()
+    return t
+
+
+def _sent_without_an_answer(r: Rig) -> Trade:
+    return _send(r, "lost_response")
+
+
+def _sent_and_lost(r: Rig) -> Trade:
+    return _send(r, "never_arrived")
+
+
+def _every_read_answers_429(r: Rig) -> Trade:
+    t = posted(r)
+
+    def too_many(*_a: object, **_k: object) -> Any:
+        raise TransportError("HTTP 429")
+
+    vars(r.b).update(dict.fromkeys(READS, too_many))
+    return t
+
+
+def _a_restart_in_the_dark(r: Rig) -> Trade:
+    t = _filled_in_the_dark(r)
+    r.restart()
+    return r.oms.trades[t.trade_id]
+
+
+def _its_time_limit_passes_in_the_dark(r: Rig) -> Trade:
+    t = r.entered(fill=False, ttl=20)[1]
+    r.beat()
+    r.gw.poll()
+    away(r)
+    return t
+
+
+def _the_list_is_read_and_no_lookup(r: Rig) -> Trade:
+    """It has left the list of open orders: filled, or ended. Only a lookup can say which."""
+    t = posted(r)
+    r.b.fill(t.entry_cid, "2.00")
+    vars(r.b).update(get=no_route, get_by_client_id=no_route, orders_since=no_route)
+    return t
+
+
+def _the_stream_is_up_and_says_nothing_of_it(r: Rig) -> Trade:
+    other = stock(r)
+    t = _filled_in_the_dark(r)
+    stop = r.b.view(r.b.rec(other.stop_broker_id))
+    real = r.gw._new_day
+
+    def and_an_event() -> None:
+        r.gw.oms.s.stream(replace(stop))
         real()
 
-    vars(r.gw).update(_watch_conditions=later)
-    polls_before = [0]
+    vars(r.gw).update(_new_day=and_an_event)
+    return t
 
-    def each() -> None:
-        polls_before[0] = len(there)
 
-    while CODE not in r.pages and len(there) < 100:
-        serve(r, 2, each)
-    assert there[polls_before[0]] is True
+ON_ITS_WAY = [
+    _filled_in_the_dark,
+    _never_filled,
+    _a_stock_s_entry,
+    _sent_without_an_answer,
+    _sent_and_lost,
+    _every_read_answers_429,
+    _a_restart_in_the_dark,
+    _its_time_limit_passes_in_the_dark,
+    _the_list_is_read_and_no_lookup,
+    _the_stream_is_up_and_says_nothing_of_it,
+]
+
+
+@pytest.mark.parametrize("way", ON_ITS_WAY, ids=[f.__name__[1:] for f in ON_ITS_WAY])
+def test_qp_an_entry_nobody_can_say_anything_of_for_a_minute_rings_once(
+    tmp_path: Path, way: Callable[[Rig], Trade]
+) -> None:
+    r = armed(tmp_path)
+    t = way(r)
+    at = serve(r, HALF_AN_HOUR)
+    assert t.held == 0 and len(at) == 1 and 60 <= at[0] < 70, at
+    assert r.pages.count(f"{CODE}_T{t.page_no}") == 1
+
+
+def test_qp_two_entries_of_one_engine_each_have_their_page(tmp_path: Path) -> None:
+    r = armed(tmp_path)
+    a, b = posted(r, "ABC"), posted(r, "XYZ")
+    assert a.engine == b.engine
+    away(r)
+    assert len(serve(r, 300)) == 2
+    assert a.page_no != b.page_no and [r.pages.count(f"{CODE}_T{x.page_no}") for x in (a, b)] == [1, 1]
+
+
+def test_qp_an_entry_that_works_or_rests_is_silent_while_anything_says_so(tmp_path: Path) -> None:
+    """For eight minutes: the whole view; the list of open orders alone, the positions after it unread; a lookup by id
+    alone; an event of the stream now and then."""
+    for how in ("view", "list", "lookup", "stream"):
+        (tmp_path / how).mkdir()
+        r = armed(tmp_path / how)
+        t = posted(r)
+        leg = r.oms.s.ob.legs[t.entry_cid]
+        assert leg.broker_id
+        real, n = r.gw._watch_conditions, [0]
+        if how != "view":
+            keep = {"list": ("open_orders", "account"), "lookup": ("get",)}.get(how, ())
+            vars(r.b).update({k: no_route for k in READS if k not in keep})
+
+        def say(how: str = how, r: Rig = r, t: Trade = t, n: list[int] = n, real: Any = real) -> None:
+            n[0] += 1
+            i = r.oms.s.ob.legs[t.entry_cid].broker_id or ""
+            if how == "lookup":
+                r.oms.s.read_id(i)
+            if how == "stream" and n[0] % 25 == 0:  # every 50 s
+                r.gw.on_trade_update(TradeUpdate("new", r.b.view(r.b.rec(i)), None, 0, 0, f"x{n[0]}", ""))
+            real()
+
+        vars(r.gw).update(_watch_conditions=say)
+        assert serve(r, 480) == [] and t.held == 0 and t.state == "entering", how
+        vars(r.gw).update(_watch_conditions=real)
+        away(r)
+        assert len(serve(r, 120)) == 1, how
+
+
+def test_qp_an_entry_found_by_our_own_id_in_the_dark_has_its_minute_from_then(tmp_path: Path) -> None:
+    """Its send was not answered. Forty seconds on, one lookup gets through and finds it resting."""
+    r = armed(tmp_path)
+    t = _send(r, "lost_response")
+    assert serve(r, 40) == []
+    vars(r.b).pop("get_by_client_id")
+    leg = r.oms.s.ob.legs[t.entry_cid]
+    r.oms.s.resolver.resolve(leg)
+    assert leg.live
+    vars(r.b).update(get_by_client_id=no_route)
+    at = serve(r, 300)
+    assert len(at) == 1 and 60 <= at[0] < 70, at
+
+
+def test_qp_an_entry_whose_send_was_lost_rings_until_it_is_known_absent(tmp_path: Path) -> None:
+    """The broker answers everything and has never heard of it."""
+    r = armed(tmp_path)
+    ended: list[str] = []
+    r.gw.resolve = ended.append
+    r.quotes.set(OCC, "1.95", "2.05")
+    r.b.fail_next_place = "never_arrived"
+    r.submit(r.intent(engine="options_clone", option=True, qty=1, limit=2.0, stop=1.5, max_loss=300))
+    (t,) = r.oms.active()
+    at = serve(r, 100)
+    assert len(at) == 1 and 60 <= at[0] < 70 and not ended
+    assert serve(r, 600) == [] and t.state == "absent" and ended.count(f"{CODE}_T{t.page_no}") == 1
+
+
+def test_qp_an_entry_that_is_known_to_be_nothing_is_silent(tmp_path: Path) -> None:
+    """Refused by the broker, taken back unfilled, or known not to be there; then the broker goes dark."""
+    for how in ("refused", "ended", "absent"):
+        (tmp_path / how).mkdir()
+        r = armed(tmp_path / how)
+        if how == "refused":
+
+            def refuse(_req: Any) -> None:
+                raise BrokerRejected(422, "no")
+
+            r.b.on_place.append(refuse)
+            r.quotes.set(OCC, "1.95", "2.05")
+            r.submit(r.intent(engine="options_clone", option=True, qty=1, limit=2.0, stop=1.5, max_loss=300))
+            leg = next(iter(r.oms.s.ob.legs.values()))
+            assert leg.reason.startswith("BROKER_REJECTED_") and leg.unresolved
+        else:
+            t = posted(r)
+            leg = r.oms.s.ob.legs[t.entry_cid]
+            if how == "ended":
+                assert leg.broker_id
+                r.b.cancel(leg.broker_id)
+                serve(r, 10)
+                assert leg.terminal
+            else:
+                leg.state = S.ABSENT
+        away(r)
+        assert serve(r, 600) == [], how
+
+
+def test_qp_a_part_of_an_entry_that_only_the_list_of_orders_shows_filled_counts_as_held(tmp_path: Path) -> None:
+    """The positions read after the list fails each time, so nothing is booked. The list says what the entry is, and
+    that four of ten are bought: no stop rests for those."""
+    r = armed(tmp_path)
+    t = posted(r, "ABC")
+    vars(r.b).update({k: no_route for k in READS if k not in ("open_orders", "account")})
+    r.b.fill(t.entry_cid, "20.00", 4)
+    at = serve(r, 300)
+    assert t.held == 0 and len(at) == 1 and 60 <= at[0] < 70, at
+
+
+def test_qp_an_entry_seen_again_ends_the_page_and_the_next_dark_minute_rings_again(tmp_path: Path) -> None:
+    r = armed(tmp_path)
+    t = posted(r)
+    ended: list[str] = []
+    r.gw.resolve = ended.append
+    reads = {k: vars(r.b).get(k) for k in READS}
+    for n in (1, 2):
+        away(r)
+        assert len(serve(r, 100)) == 1
+        for k in reads:
+            vars(r.b).pop(k, None)
+        assert serve(r, 100) == [] and t.state == "entering"
+        assert ended.count(f"{CODE}_T{t.page_no}") == n
+
+
+def test_qp_an_entry_found_filled_after_its_page_is_not_paged_again_before_a_stop_was_known(tmp_path: Path) -> None:
+    r = armed(tmp_path)
+    t = _filled_in_the_dark(r)
+    assert len(serve(r, 100)) == 1
+    for k in READS:
+        vars(r.b).pop(k, None)
+    r.b.fail_next_place, r.b.rate_limit_places = None, 10**9
+    assert serve(r, 300) == [] and t.held == 1 and not r.b.resting_stops(OCC)
 
 
 def test_qp_after_a_restart_with_the_order_list_unread_each_lot_is_judged_by_its_own_order(tmp_path: Path) -> None:

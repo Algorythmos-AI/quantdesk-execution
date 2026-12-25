@@ -51,12 +51,18 @@ until 60 s after its own time limit (`sell_timeout_s`, 10 s): one that is still 
 price; its age is counted over a restart too. An answer to a send is no read: a broker lost in the two seconds between
 a stop's answer and the next read rings.
 
+An **entry on its way** counts as held and uncovered for all it has not bought, because it may be filled, and a filled
+option entry has no stop at all. Its minute runs from the last look at which a list of open orders with it, a lookup or
+an event of the stream said what it is. So an entry that works or rests is silent for as long as the broker answers,
+and one whose send got no answer, or that was on its way when the broker went dark, rings after a minute. One known to
+have ended, known absent or refused is nothing.
+
 The minute runs on the monotonic clock from the last look (two in each poll) that knew every lot covered, and is kept
-in memory; it rings at the first look a minute after that, so at most one poll later. No save, latch or note is asked,
-and it goes on when a poll raises. A trade rings once, and again only when stops for every lot were known in between;
-the end is told (a silent `cleared`). A normal exit that works to its time limit and is asked again, a part exit, an
-entry that fills in parts, a stop raise and a flatten between its price steps put a stop or a sell there within the
-minute, and are silent.
+in memory; it rings at the end of the first poll a minute after that, when that poll has sent the stops and sells it
+owes: a page waits for the disk. No save, latch or note is asked, and it goes on when a poll raises. A trade rings
+once, and again only when stops for every lot were known in between; the end is told (a silent `cleared`). A normal
+exit that works to its time limit and is asked again, a part exit, an entry that fills in parts, a stop raise and a
+flatten between its price steps put a stop or a sell there within the minute, and are silent.
 
 **`FLATTEN_NOT_FLAT`** (`risk/own_flatten.py`). A close of the gateway's own (kill state 3, the session's end, the
 expiry flatten) that began 300 s ago with the trade still held is paged, whatever kept it from filling: no quote, no
@@ -107,6 +113,15 @@ core sends it, and one spooled before them and sent in them makes no sound.
 
 ## Named limits
 
+- **A broker that is dark while a stop was last seen resting makes no sound for up to 5 hours and 27 minutes.** The last
+  good read showed the stop, and when the broker itself ends it in the dark nothing can tell: `NO_KNOWN_STOP` and
+  `BROKER_UNREACHABLE` (after 60 s) make no sound. The first good read decides, and the minute starts at that read at the
+  latest. With a normal session and a broker dark from the open on, the first page that rings is `DNE_SWEEP_FAILED` at
+  14:57 New York time (63 minutes before the close), then `FLATTEN_NOT_FLAT` at 15:55
+  (`test_qp_a_dark_broker_rings_at_the_day_s_two_times_that_need_it`). From the same rules, not tested: an option that
+  expires that day rings at 14:50, and a broker dark from after the close on rings at 14:57 of the next session. What
+  rings in the dark after a minute: a restart; a stop that a read, the stream or the list of open orders showed gone
+  before it; an entry on its way; and a sell that was working, once it is stuck.
 - **`PROTECT_MISSING` can ring for a stop that is back seconds later.** It is paged when the stop is found missing, and
   the stop is put back in the same poll where that works. It rings all the same, because there are ways on from there
   with no other page at that time: the stop is refused by the guard (`STOP_REFUSED_BY_GUARD`), the position read lags
@@ -124,20 +139,13 @@ core sends it, and one spooled before them and sent in them makes no sound.
 - **A trade can ring twice for one close.** `LATCH_EXIT_NOT_FLAT` counts from an engine's ask and `FLATTEN_NOT_FLAT`
   from the gateway's own close. A trade that an engine asked to close, and that the session's end then closes, can get
   both. Leaving the second one out is for after the standing latches are merged.
+- **An entry whose send was lost rings though the broker answers.** `NO_KNOWN_STOP` counts it from the send, and a lookup
+  that finds nothing is no answer: it is known absent only after 120 s (`Resolver.WINDOW`). So it rings at 60 s, and
+  the end is told at 120 s when the order never arrived. One the broker **refused** (a 4xx) is taken as nothing at once,
+  though the gateway goes on looking for it over the same 120 s.
 - **A bare trade can ring twice.** `NO_KNOWN_STOP` rings beside `LATCH_UNPROTECTED` or `PROTECT_MISSING`, beside
   `STOP_UNDERSIZED` when the resize takes a minute, and beside `NO_STOP_ORDER_UNKNOWN` once that branch is merged. Two
   rings are accepted.
-- **A stop the broker ends while it cannot be read still counts.** The last good read showed it resting, and nothing can
-  tell: `NO_KNOWN_STOP` and `BROKER_UNREACHABLE` (after 60 s) make no sound. The first good read decides, and the minute
-  starts at that read at the latest. With a normal session and a broker
-  dark from the morning on, the first page that rings is `DNE_SWEEP_FAILED` at 14:57 New York time (63 minutes before
-  the close), then `FLATTEN_NOT_FLAT` at 15:55, so it is silent for up to 5 hours and 27 minutes after the open
-  (`test_qp_a_dark_broker_rings_at_the_day_s_two_times_that_need_it`). From the same rules, not tested: an option that
-  expires that day rings at 14:50, and a broker dark from after the close on rings at 14:57 of the next session. A
-  restart in the dark rings after a minute. So does a stop that a read, the stream or the list of open orders showed
-  gone before the dark, and a sell that was working then rings once it is stuck.
-- **An entry on its way when the broker is lost is not a held trade.** It may fill, and an option entry then has no stop;
-  nothing here knows of the fill until a read or the stream tells it. `BROKER_UNREACHABLE` is silent.
 - **A danger spooled while both channels were down waits behind the silent pages spooled before it:** core sends one page
   of a spool every five seconds, in order (105 s were seen behind 20 silent ones).
 - **A danger more than 10 minutes old when it gets through rings once,** not until it is acknowledged (core's rule).

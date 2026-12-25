@@ -25,11 +25,19 @@ What the outbox, the trade's file, its notes and the latches say proves nothing 
 do. Lots held are what the trade's own book has, or more when the outbox or the stream has a fill the book does not have
 yet, less every sale any of them has.
 
+An entry on its way may be filled, and a filled option entry has no stop at all. So one that was sent and has not ended
+counts as held, and uncovered, for all it has not bought, from the last look at which something said what it is: a list
+of open orders with it, a lookup, or an event of the stream (`_unsaid`). A lookup that says "not found" does not say
+that. One known to have ended, known absent (`Resolver.WINDOW`) or refused by the broker is nothing.
+
 The minute runs from the last look that knew every lot covered (monotonic), or from the first look at the trade.
 
 It looks twice in a poll: when the broker has just been read, which shows what the last poll left there, and at the end.
-So a stop that is put back between two sells of a close is seen. The minute is kept in memory; no save, latch or note is asked, and a poll that raises does not skip it (`Gateway.poll`). A trade rings once,
-and again only when stops for every lot were known in between; the end of a page is told, so that core takes the next one at once.
+So a stop that is put back between two sells of a close is seen. Pages go out at the end only: a page waits for the disk
+(its line in the ledger, the trade's number), and the poll owes the broker its stops and sells first. The minute is kept
+in memory; no save, latch or note is asked, and a poll that raises does not skip it (`Gateway.poll`). A trade rings
+once, and again only when its entry was known and stops for every lot were known in between; the end of a page is told,
+so that core takes the next one at once.
 
 CLOSE_NOT_KNOWN: for `NO_CLOSE_AFTER_S` of this process a trade was held while neither the calendar nor the broker's
 clock said when today's session ends, so the gateway cannot close it then. A day the calendar has no session for is
@@ -49,6 +57,7 @@ from typing import TYPE_CHECKING, Final
 
 from quantdesk_execution.broker.statuses import RESTING, is_resting_protection
 from quantdesk_execution.oms.trades import Trade
+from quantdesk_execution.outbox.store import Leg
 from quantdesk_execution.quiet import listed
 from quantdesk_execution.risk.own_flatten import end_trade_page, page_trade
 from quantdesk_execution.types import BrokerOrder
@@ -67,7 +76,11 @@ class TradeWatch:
     def __init__(self, gw: Gateway) -> None:
         self.gw = gw
         self._bare: dict[str, float] = {}  # trade id -> the last look that knew every lot covered, else the first look
+        self._entries: dict[str, float] = {}  # trade id -> the last look at which something said what its entry is
+        self._proof: dict[str, tuple[bool, BrokerOrder | None, BrokerOrder | None]] = {}  # and what said it
+        self._rows: dict[str, BrokerOrder] = {}  # the last list of open orders, by our own order id
         self._told: dict[str, Trade] = {}  # paged, and no stop known for every lot since
+        self._ended: list[Trade] = []  # their page is over, and that is not told yet
         self._sells: dict[str, float] = {}  # a working sell -> when this process first saw it (monotonic)
         self._off: dict[str, BrokerOrder] = {}  # what was known of an order the last list of open orders does not have
         self._held = False  # the last look found lots
@@ -79,13 +92,14 @@ class TradeWatch:
         self._try(lambda: self._listed(open_orders))
 
     def look(self, *, read: bool) -> None:
-        """At the start of a poll, when the broker has just been read (`read`), or could not be."""
+        """At the start of a poll, when the broker has just been read (`read`), or could not be. It writes nothing: a
+        disk or a pager that hangs must not hold back what this poll sends."""
         self._try(lambda: self._look(read=read))
-        self._try(self._stops)
 
     def check(self) -> None:
         """At the end of every poll, one that raised too."""
         self._try(lambda: self._look(read=False))
+        self._try(self._ends)
         self._try(self._stops)
         self._try(self._close)
         self._try(self._latches)
@@ -100,39 +114,72 @@ class TradeWatch:
     def _listed(self, open_orders: list[BrokerOrder]) -> None:
         on = {o.id for o in open_orders}
         self._off = {i: o for i, o in self.gw.oms.s._open.items() if i not in on}
+        self._rows = {o.client_order_id: o for o in open_orders}
 
     def _look(self, *, read: bool) -> None:
-        now, held = self.gw.monotonic(), set()
+        now, held, self._held = self.gw.monotonic(), set(), False
         for t in self.gw.oms.active():
             try:
+                on_its_way, unsaid = self._unsaid(t, now)
                 lots, stop, sell = self.lots(t), self._known(t, read, stop=True), self._known(t, read, stop=False)
             except Exception as e:  # noqa: BLE001 — not known, which counts; the other trades are looked at
                 self.gw.log("trade_watch_failed", error=e.__class__.__name__)
-                lots, stop, sell = 1, 0, 0
-            if lots <= 0:
+                on_its_way, unsaid, lots, stop, sell = False, True, 1, 0, 0
+            if lots <= 0 and not on_its_way:
                 continue
             held.add(t.trade_id)
-            if stop >= lots:
+            self._held = self._held or lots > 0
+            if stop >= lots and not unsaid:
                 self._over(t.trade_id)
             if stop + sell >= lots:
                 self._bare[t.trade_id] = now
             else:
                 self._bare.setdefault(t.trade_id, now)
-        self._held = bool(held)
         self._sells = {i: at for i, at in self._sells.items() if i in self.gw.oms.s._open}
-        for k in (self._bare.keys() | self._told.keys()) - held:
+        for k in (self._bare.keys() | self._entries.keys() | self._told.keys()) - held:
             self._bare.pop(k, None)
+            self._entry_over(k)
             self._over(k)
+
+    def _unsaid(self, t: Trade, now: float) -> tuple[bool, bool]:
+        """Is the trade's entry on its way with something still to buy, and did nothing since the last look say so?"""
+        s = self.gw.oms.s
+        leg = s.ob.legs.get(t.entry_cid)
+        # refused by the broker: looked up for a while like a lost one (E5), and nothing all the same
+        refused = leg is not None and leg.unresolved and leg.reason.startswith("BROKER_REJECTED_")
+        if leg is None or refused or not (leg.unresolved or leg.live) or self._bought(t) >= leg.request.qty:
+            self._entry_over(t.trade_id)
+            return False, False
+        was, proof = self._proof.get(t.trade_id), (leg.unresolved, self._row(leg), s._open.get(leg.broker_id or ""))
+        self._proof[t.trade_id] = proof
+        found = was is not None and was[0] and not proof[0]  # a lookup by our own id, or the stream, found it
+        said = found or any(o is not None and (was is None or o is not was[n]) for n, o in enumerate(proof[1:], 1))
+        if said or was is None:
+            self._entries[t.trade_id] = now
+        return True, not said
+
+    def _entry_over(self, trade_id: str) -> None:
+        self._entries.pop(trade_id, None)
+        self._proof.pop(trade_id, None)
+
+    def _row(self, leg: Leg) -> BrokerOrder | None:
+        o = self._rows.get(leg.cid)
+        return o if o is not None and leg.request.same_terms(o) else None
 
     def _over(self, trade_id: str) -> None:
         t = self._told.pop(trade_id, None)
         if t is not None:
-            end_trade_page(self.gw, t, NO_KNOWN_STOP)
+            self._ended.append(t)
+
+    def _ends(self) -> None:
+        while self._ended:
+            end_trade_page(self.gw, self._ended.pop(0), NO_KNOWN_STOP)
 
     def _stops(self) -> None:
-        for k, since in list(self._bare.items()):
+        for k in list(dict.fromkeys([*self._bare, *self._entries])):
+            since = [x[k] for x in (self._bare, self._entries) if k in x]
             # a time since then that reads as negative is not "too soon"
-            if k in self._told or 0 <= self.gw.monotonic() - since < BARE_AFTER_S:
+            if k in self._told or all(0 <= self.gw.monotonic() - x < BARE_AFTER_S for x in since):
                 continue
             t = self.gw.oms.trades[k]
             self._told[k] = t
@@ -170,14 +217,18 @@ class TradeWatch:
         """What the trade holds: its book, or what the outbox and the stream know that is not booked yet (nothing is
         booked while no view of the broker can be used)."""
         s = self.gw.oms.s
-        entry = s.ob.legs.get(t.entry_cid)
-        bought = max(t.filled_qty, entry.filled_qty if entry is not None else 0)
         sold = {i: int(q) for i, (q, _) in t.sells.items()}
         for i in self._ids(t, stop=True) | self._ids(t, stop=False):
             o = s._done.get(i) or s._open.get(i)
             cid = s.ob.by_broker_id.get(i)
             sold[i] = max(sold.get(i, 0), o.filled_qty if o is not None else 0, s.ob.legs[cid].filled_qty if cid else 0)
-        return max(bought - sum(sold.values()), 0)
+        return max(self._bought(t) - sum(sold.values()), 0)
+
+    def _bought(self, t: Trade) -> int:
+        entry = self.gw.oms.s.ob.legs.get(t.entry_cid)
+        row = self._row(entry) if entry is not None else None
+        bought = max(t.filled_qty, entry.filled_qty if entry is not None else 0)
+        return max(bought, row.filled_qty if row is not None else 0)
 
     # ---- CLOSE_NOT_KNOWN ---------------------------------------------------------------------------------------------
     def _close(self) -> None:
