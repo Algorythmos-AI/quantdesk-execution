@@ -2823,7 +2823,7 @@ BREAKS += [
         "unit/test_event_publish.py::test_o2_a_lost_page_still_turns_entries_off_when_another_page_was_fired_after_it",
         "runtime.py",
         "the loss of a page handed to a page or a resolve is only logged",
-        ("lost = self._lost = e\n", "lost = e\n"),
+        ("        self._lost = e\n", "        pass\n"),
     ),
     b(
         "O2",
@@ -13918,7 +13918,7 @@ BREAKS += [
         f"{QPX}::test_qp_a_log_line_that_fails_keeps_neither_a_page_nor_its_ledger_line_nor_a_loss",
         "runtime.py",
         "an earlier loss is not kept",
-        ("                lost = self._lost = e\n", "                lost = e\n"),
+        ("            self._keep(lost, code)\n", "            pass\n"),
     ),
     b(
         "QP",

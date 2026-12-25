@@ -227,12 +227,11 @@ class Pages:
             try:
                 call(self.pager)
             except Exception as e:  # noqa: BLE001 — PageLostError, of an earlier page
-                lost = self._lost = e
+                lost = e
         self._say(event, code=code)
         self._ledger(line, code, priority)
         if lost is not None:
-            self._say("page_lost", code=code)
-            self._ledger("lost", None, 5)  # core names no page: `code` is the page that heard of an earlier loss
+            self._keep(lost, code)
 
     def page(self, code: str) -> None:
         def call(pager: Pager) -> None:
@@ -259,6 +258,11 @@ class Pages:
     def held(self, code: str) -> None:
         """A DAMPED condition held back (`Gateway._repage`): logged only."""
         self.log("page_held", code=code)
+
+    def _keep(self, e: Exception, code: str) -> None:
+        self._lost = e
+        self._say("page_lost", code=code)
+        self._ledger("lost", None, 5)  # core names no page: `code` is the page that heard of an earlier loss
 
     def close(self, timeout_s: float) -> bool:
         """A scheduled job's last call: deliver what its pager still holds (core's `Pager.close`, at most `timeout_s`)
