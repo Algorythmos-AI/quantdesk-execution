@@ -123,6 +123,12 @@ def working_ids(open_orders: list[BrokerOrder]) -> set[str]:
     return {o.client_order_id for o in open_orders if not statuses.is_terminal(o.status)}
 
 
+def open_of_ours(outbox: Outbox, open_orders: list[BrokerOrder]) -> set[str]:
+    """The client ids among the broker's open orders that the journal holds, whatever it says of them: the leg can
+    have been refused, its trade aborted or closed, or the trade's file be gone. The broker says the order is there."""
+    return working_ids(open_orders) & outbox.legs.keys()
+
+
 def _never_arrived(t: Trade, outbox: Outbox, held: set[str] | None, working: set[str] | None, now: dt.datetime) -> bool:
     """Given up as absent with nothing filled or sold, by the trade and by its entry's leg; the broker's positions
     show none of its contract and its open orders not the entry; and either the broker answered the send with a

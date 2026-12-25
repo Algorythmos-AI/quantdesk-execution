@@ -331,9 +331,18 @@ def _eod_reconcile(
     # one read of the open orders, for the decision below and for the orphans
     orders, working = (None, None) if refused else _open_orders(broker, ask)
     out["orphans"] = _orphans(gw, orders)
-    if not something_open:  # then an entry given up as absent: over only when its order is not among them
-        something_open = bool(eod.open_trades(trades, outbox, symbols, working, started))
+    read_again = True
+    if not something_open:  # then an order of ours among them, or an entry given up as absent
+        ours = eod.open_of_ours(outbox, orders or [])
+        something_open = bool(ours) or bool(eod.open_trades(trades, outbox, symbols, working, started))
+        if not something_open and any(t.active for t in trades):
+            # an absent entry would be let go: it can have been filled between the two reads, so the positions again
+            held, read_again = _positions(broker, ask)
+            symbols = {p.symbol for p in held} if read_again else None
+            something_open = bool(held) or bool(eod.open_trades(trades, outbox, symbols, working, started))
         not_flat = something_open and _not_flat(gw, data_dir, started, out)
+        if not read_again:
+            gw.page("EOD_POSITIONS_UNREADABLE")
     unreadable, errors = (True, []) if refused else _eod_records(gw, broker, ask, data_dir, day, out)
     for code in getattr(broker, "account_refused", ()):  # the policy's codes, as the service pages them at its start
         gw.page(code)
