@@ -2104,7 +2104,7 @@ def test_v3_1_a_history_that_cannot_be_read_never_settles_a_lost_order(tmp_path:
 
     looks: list[dt.datetime] = []
 
-    def unread(_after: dt.datetime) -> Any:
+    def unread(after: dt.datetime) -> Any:
         looks.append(r.clock())
         raise error
 
@@ -2332,7 +2332,7 @@ def test_v3_4_an_order_recorded_ahead_of_the_clock_is_looked_for_in_the_whole_se
     r.b.orders_since = lambda after: asked.append(after) or real(after)  # type: ignore
     r.b.get_by_client_id = lambda *_a, **_kw: None  # type: ignore
     r.oms.s.resolver.resolve(leg)
-    assert asked[0] < rec.submitted_at and leg.broker_id == rec.id
+    assert rec.submitted_at is not None and asked[0] < rec.submitted_at and leg.broker_id == rec.id
 
 
 def test_v3_1_a_lookup_the_broker_refuses_is_a_lookup_without_an_answer(tmp_path: Path) -> None:
