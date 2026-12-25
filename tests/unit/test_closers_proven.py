@@ -160,7 +160,7 @@ def test_guard_f7_a_poll_whose_view_of_the_broker_is_not_fresh_does_not_count_to
     for _ in range(3):
         r.b.fail_reads = 1  # this poll's account read fails: it works on the last view
         _poll(r)
-        assert not _latched(r) and r.gw.armed()
+        assert not _latched(r) and LATCH_PAGE not in r.pages
     _poll(r)  # the second fresh one
     assert _latched(r) and not r.gw.armed()
 
