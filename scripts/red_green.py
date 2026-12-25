@@ -20410,7 +20410,7 @@ BREAKS += [
         "oms/manager.py",
         "a refused read of the entry leaves the poll",
         (
-            "else self._asked(t.entry_cid, lambda: self._entry_s_stop(t), tell=False)\n            )\n        except ReadWaits:\n            return\n        except Exception as e:",
+            "else self._asked(t.entry_cid, lambda: self._entry_s_stop(t), aloud=False)\n            )\n        except ReadWaits:\n            return\n        except Exception as e:",
             "else self._entry_s_stop(t)\n            )\n        except ReadWaits:\n            return\n        except TransportError as e:",
         ),
     ),
@@ -20474,7 +20474,7 @@ BREAKS += [
         "oms/manager.py",
         "the refused read of the entry's own stop by its id is asked at every poll for ever",
         (
-            "                self._viewed(t.stop_broker_id, tell=False)\n",
+            "                self._viewed(t.stop_broker_id, aloud=False)\n",
             "                self.s.view(t.stop_broker_id, priority=True)\n",
         ),
     ),
@@ -20538,7 +20538,7 @@ BREAKS += [
         "oms/manager.py",
         "a refused read is not paged",
         (
-            '            if tell:\n                self.page_once(getattr(no, "code", "BROKER_REJECTED"))',
+            '            if aloud:\n                self.page_once(getattr(no, "code", "BROKER_REJECTED"))',
             '            if False:\n                self.page_once(getattr(no, "code", "BROKER_REJECTED"))',
         ),
     ),

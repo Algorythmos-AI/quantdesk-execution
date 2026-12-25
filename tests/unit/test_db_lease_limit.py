@@ -736,18 +736,21 @@ def test_db0_a_refusal_that_comes_late_is_a_refusal_and_not_an_outage() -> None:
 def test_db0_a_late_error_is_not_the_answer_of_the_next_call() -> None:
     slow = Slow()
     inner = PostgresLeaseStore(slow.connect)
-    bad = [True]
+    bad, fails = [True], threading.Event()
 
     class Once:
         def acquire(self, *a: Any) -> Any:
             if bad.pop() if bad else False:
-                time.sleep(0.25)
+                fails.wait(20.0)
                 raise ConnectionError("connection timeout expired")
             return inner.acquire(*a)
 
-    lease = Lease(bounded(Once()), REF, "gw")
-    assert lease.acquire() is False
-    time.sleep(0.3)
+    store = bounded(Once())
+    lease = Lease(store, REF, "gw")
+    assert lease.acquire() is False and store._call is not None  # its caller has gone on, the call has not ended
+    fails.set()
+    ended(store)  # the late error is there: waited for, however busy the machine is
+    store._limit_s = SLACK_S  # and time for a good answer on a busy machine; an old failure is told at once
     assert lease.acquire()  # asked again at once, not told of the old failure
 
 

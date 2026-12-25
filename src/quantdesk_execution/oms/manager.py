@@ -499,7 +499,7 @@ class OMS:
         finally:
             self.s.release(t.trade_id, had)
 
-    def _asked(self, order: str, read: Callable[[], BrokerOrder | None], *, tell: bool = True) -> BrokerOrder | None:
+    def _asked(self, order: str, read: Callable[[], BrokerOrder | None], *, aloud: bool = True) -> BrokerOrder | None:
         """`read`, a lookup of `order`. One the broker REFUSED (`BrokerRejected`: a 401, 403, 422) is no answer, so it
         raises TransportError as a lost one does, and is paged by its code. It is asked once a poll for READ_REFUSED_S,
         then once in READ_REFUSED_EVERY: at every poll for ever, a few such orders would take the calls another trade's
@@ -516,7 +516,7 @@ class OMS:
             if not isinstance(no, BrokerRejected):
                 raise
             self._reads_refused[order] = (refused[0] if refused else now, now, self.deadline)
-            if tell:
+            if aloud:
                 self.page_once(getattr(no, "code", "BROKER_REJECTED"))
             raise TransportError("READ_REFUSED") from no
         self._reads_refused.pop(order, None)
@@ -528,12 +528,12 @@ class OMS:
         if isinstance(e.__cause__, BrokerRejected):
             self.page_once(getattr(e.__cause__, "code", "BROKER_REJECTED"))
 
-    def _viewed(self, broker_id: str, *, tell: bool = True) -> BrokerOrder | None:
+    def _viewed(self, broker_id: str, *, aloud: bool = True) -> BrokerOrder | None:
         """`Sender.view` of a trade's stop or sell; a lookup it needs goes by `_asked`. What this poll knows already
         costs no call."""
         if broker_id in self.s._done or broker_id in self.s._open:
             return self.s.view(broker_id, priority=True)
-        return self._asked(broker_id, lambda: self.s.read_id(broker_id, priority=True), tell=tell)
+        return self._asked(broker_id, lambda: self.s.read_id(broker_id, priority=True), aloud=aloud)
 
     def _known(self) -> set[str]:
         """The client order ids the outbox has an order for. Not those of a sell or a stop the broker refused: what its
@@ -561,9 +561,9 @@ class OMS:
         followed = t.stop_is_leg and t.stop_broker_id and not t.stop_cid
         try:
             sl = (  # no page of its own: a trade that is held is paged by who asks `find_lost`
-                self._viewed(t.stop_broker_id, tell=False)
+                self._viewed(t.stop_broker_id, aloud=False)
                 if followed
-                else self._asked(t.entry_cid, lambda: self._entry_s_stop(t), tell=False)
+                else self._asked(t.entry_cid, lambda: self._entry_s_stop(t), aloud=False)
             )
         except ReadWaits:
             return
