@@ -1627,3 +1627,23 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | DB-3 | `test_db3_a_renewal_that_grows_old_inside_an_exit_leaves_no_sell_without_its_way_back[16]` | a read after the sell takes a call held for the way back (`oms/manager.py`) | yes | yes |
 | DB-3 | `test_db3_an_exit_that_finds_the_outage_itself_holds_the_way_back_before_the_stop_goes` | an exit does not ask for the renewal before its stop goes (`risk/database_lost.py`) | yes | yes |
 | DB-3 | `test_db3_a_stop_given_up_during_the_outage_is_tried_again_from_the_cut_off_on` | a stop refused past the cut-off is given up as on an ordinary day (`risk/database_lost.py`) | yes | yes |
+| DB-2 | `test_db2_a_delivery_is_not_closed_and_keeps_no_other_trade_from_its_close[0]` | a delivery is sold in an outage (`risk/database_lost.py`) | yes | yes |
+| DB-5 | `test_db5_a_delivery_alone_is_not_closed_and_the_latch_is_tripped` | a delivery is sold in an outage (`risk/database_lost.py`) | yes | yes |
+| DB-2 | `test_db2_no_kill_file_is_read_for_a_delivery` | the kill file of an engine that is none is asked for a delivery (`gateway.py`) | yes | yes |
+| DB-3 | `test_db3_an_owners_request_to_sell_a_delivery_waits_out_the_outage[80.0-100]` | an owner's request is marked as done where no sell may go (`gateway.py`) | yes | yes |
+| DB-3 | `test_db3_an_owners_request_to_sell_a_delivery_waits_out_the_outage[50.0-40]` | a part asked for while the trades are being closed is marked as done (`oms/manager.py`) | yes | yes |
+| DB-2 | `test_db2_an_error_in_one_trade_ends_neither_the_loop_nor_what_follows_it[0]` | one trade's error ends the close of the later ones (`risk/database_lost.py`) | yes | yes |
+| DB-5 | `test_db2_an_error_in_one_trade_ends_neither_the_loop_nor_what_follows_it[2]` | one trade's error ends the latch's page and the disarm (`risk/database_lost.py`) | yes | yes |
+| DB-2 | `test_db2_an_error_in_one_trade_ends_neither_the_loop_nor_what_follows_it[1]` | one trade's error is not paged (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_an_exit_held_in_the_outage_is_carried_out_beside_one_that_fails[0]` | one held exit that fails keeps the others from being carried out (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_an_exit_that_joined_the_rules_sell_is_remembered_beside_a_trade_that_fails[0]` | one trade's error keeps the others' exits from being remembered (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_a_trade_whose_sells_cannot_be_told_keeps_no_other_from_its_stop_and_its_page[0]` | one trade's error while calls are held ends the poll (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_a_trade_whose_sells_cannot_be_told_keeps_no_other_from_its_stop_and_its_page[1]` | one trade's error keeps the others from their page (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_an_entry_that_cannot_be_ended_keeps_no_other_from_its_cancel[0]` | one entry's error keeps the others from their cancel (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_a_second_stop_of_a_trade_counts_three_calls_more_wherever_its_way_back_is_counted` | a second stop is not counted in an exit's own calls (`oms/manager.py`) | yes | yes |
+| DB-3 | `test_db3_a_second_stop_of_a_trade_counts_three_calls_more_wherever_its_way_back_is_counted` | a second stop's calls are not held (`oms/manager.py`) | yes | yes |
+| DB-3 | `test_db3_a_second_stop_of_a_trade_counts_three_calls_more_wherever_its_way_back_is_counted` | a second stop does not bring the cut-off forward (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_a_second_stop_of_a_trade_counts_three_calls_more_wherever_its_way_back_is_counted` | a second stop is not counted before the first one's cancel (`oms/sender.py`) | yes | yes |
+| DB-3 | `test_db3_a_second_stop_of_a_trade_counts_three_calls_more_wherever_its_way_back_is_counted` | a second stop that has ended is still counted (`oms/manager.py`) | yes | yes |
+| DB-3 | `test_db3_the_way_back_of_a_trade_with_a_second_stop_is_held_whole` | a second stop's calls are not held for the way back (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_a_part_has_sixteen_calls_and_18_s_to_undo[19.0-False]` | a trade's own stop is counted as a second one (`oms/manager.py`) | yes | yes |
