@@ -252,7 +252,7 @@ def test_overnight_hold_does_not_fail(tmp_path: Path) -> None:
 def test_after_the_close_armed_or_holding_needs_only_the_journal_lease_and_view(tmp_path: Path) -> None:
     r, hc = _holding(tmp_path), _Ping()
     _after_close_unprotected(r)
-    assert r.gw.armed()
+    assert not r.gw.armed() and "held_past_close" in r.gw.latches.active(r.gw.ny_date())  # held past the close
     r.gw.stream_healthy = False
     r.gw._stream_down_since = r.clock().timestamp() - 3600  # down an hour
     r.gw._clock_good_at = r.clock().timestamp() - 3600  # and the broker clock not read for an hour

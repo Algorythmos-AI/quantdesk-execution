@@ -216,9 +216,14 @@ whether it is fit:
 - Outside the regular session (proven: today's close has passed, at the close itself included, or a calendar whose
   days can be trusted gives no session today or one not open yet; a day that cannot be told gets the full rule):
   armed or holding needs only the journal, the lease, the broker view and reconcile. Entries are refused outside the
-  session (`MARKET_CLOSED`), and a day stop lapses at the close, so a weekend arming never pages. A position still
-  held after today's close is paged once a New York day as `OVERNIGHT_HOLD` at priority 4 (kept in memory: a restart
-  the same day pages it again), and never fails the check.
+  session (`MARKET_CLOSED`), and a day stop lapses at the close, so a weekend arming never pages. A gateway does not
+  stay armed while a trade of its own holds a position after the close: at the first poll with a fresh broker view
+  that finds one (after today's close, or a trade of an earlier day), the standing latch `held_past_close` trips
+  (`risk/standing.py`): `LATCH_HELD_PAST_CLOSE` is paged once at priority 5, the session is disarmed with the reason
+  `LATCH`, and no arming is taken, the next day's included, until the owner removes the latch file. With nothing
+  armed the latch trips all the same and no disarm is written. The gateway goes on watching the position (holding),
+  under this off-hours rule. A position still held after today's close is also paged once a New York day as
+  `OVERNIGHT_HOLD` at priority 4 (kept in memory: a restart the same day pages it again), and never fails the check.
 - Fit and not failing: a success ping. Failing starts once 2 of the last 3 ticks were unfit (one unfit tick alone sends
   nothing; a gateway that flaps fails), and sends `/fail` every tick with the tick's word, or the last word on a fit
   tick, until 2 fit ticks in a row: then a success ping resolves the check. The body is the word only (core's client
