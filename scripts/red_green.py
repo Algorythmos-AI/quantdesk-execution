@@ -14098,6 +14098,16 @@ BREAKS += [
             "            both = self.s._open[beside].remaining + leg.request.qty - leg.filled_qty",
         ),
     ),
+    b(
+        "FX-3",
+        f"{OS}::test_fx3_stops_found_for_a_trade_still_at_entering_never_close_it_before_its_entry_is_booked",
+        "oms/manager.py",
+        "orders given back are settled before the entry is booked",
+        (
+            '        if t.state in ("entering", "absent"):\n            return  # what it bought',
+            "        if False:\n            return  # what it bought",
+        ),
+    ),
 ]
 
 

@@ -1624,3 +1624,4 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | FX-3 | `test_fx3_a_sell_the_next_start_finds_beside_a_stop_never_sells_its_lots_too` | the stop beside a sell found at a start is not looked at (`oms/manager.py`) | yes | yes |
 | FX-3 | `test_fx3_a_partial_sell_and_the_stop_of_the_other_lots_are_both_left_alone` | a sell given back is cancelled for a stop of other lots of the trade (`oms/manager.py`) | yes | yes |
 | FX-3 | `test_fx3_a_partial_sell_shown_when_the_stop_has_just_filled_does_not_work_on_beside_it` | what is left of the two orders is held against lots not booked as sold yet (`oms/manager.py`) | yes | yes |
+| FX-3 | `test_fx3_stops_found_for_a_trade_still_at_entering_never_close_it_before_its_entry_is_booked` | orders given back are settled before the entry is booked (`oms/manager.py`) | yes | yes |

@@ -160,7 +160,8 @@ not show, and every send of this one is refused by the lease.
   by the same three marks, and that the outbox lacks, is given back in the same way (`OMS.adopt_shown`; the lease is
   needed). When a stop has been rested for the same lots meanwhile (by this process, or by the one before when
   the next start finds the order), that stop stays, and the order found is cancelled, confirmed and booked; when its
-  fills closed the trade, the stop goes. A partial exit's sell and the stop of the other lots both stay. An order of this process whose answer
+  fills closed the trade, the stop goes. A partial exit's sell and the stop of the other lots both stay. Nothing of this is done before the
+  trade's entry is booked. An order of this process whose answer
   is still out is never taken: its leg is in the outbox before it is sent. The stops the broker refused this process
   for lots that are not free (`403`) use up none of the trade's tries: given-up protection is taken back and a stop rests again. A cancel
   that never landed is asked again after three minutes.

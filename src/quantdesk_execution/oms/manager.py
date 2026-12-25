@@ -310,6 +310,8 @@ class OMS:
         t = self.trades[leg.intent_id]
         if t.trade_id in self.unread:
             return  # nothing is cancelled for a trade that is held
+        if t.state in ("entering", "absent"):
+            return  # what it bought is not booked yet (`_sync_entry`): holding nothing does not mean all is sold
         alone = not (t.stop_cid or t.stop_broker_id) and leg.kind != "protect"  # a stop alone: `_protect` takes it
         if t.active and (t.stop_cid == leg.cid or alone):
             self._shown_late.discard(leg.cid)

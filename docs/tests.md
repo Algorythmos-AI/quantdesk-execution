@@ -1843,6 +1843,7 @@ anything of its trade is sized or sent, and it never takes the place of a later 
 process at every write and every call to the broker.
 
 - `test_fx2_a_raised_stop_stays_the_trade_s_when_the_file_is_still_at_entering`
+- `test_fx3_stops_found_for_a_trade_still_at_entering_never_close_it_before_its_entry_is_booked`
 - `test_fx2_the_entry_s_own_stop_is_the_trade_s_when_nothing_took_its_place`
 - `test_fx2_the_entry_s_own_stop_that_ended_is_not_taken_after_a_sell_and_the_lots_get_a_new_one`
 - `test_fx2_a_part_filled_entry_keeps_the_stop_that_rests_for_it`
