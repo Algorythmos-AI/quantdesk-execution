@@ -126,6 +126,7 @@ class OMS:
         self._positions: Mapping[str, Position] = {}  # this poll's
         self._orders: list[BrokerOrder] = []  # and its open orders
         self._told: set[str] = set()  # sells whose end only the order list told
+        self._no_end: dict[str, int] = {}  # reads of the list in a row that showed a sell without its end
         self._part_tried: dict[str, dt.datetime] = {}  # trade -> the last try of `_part_stops`
         sender.past_deadline = self.past_deadline
         sender.stop_owner = self.stop_owner
@@ -486,14 +487,18 @@ class OMS:
         if self._polls_unanswered(leg.cid) < 2:
             return False
         rows = self._entry_list()
-        if rows is not None and self.s.from_list(leg, rows):
-            if leg.terminal:
-                self._told.add(leg.cid)
+        shown = rows is not None and self.s.from_list(leg, rows)
+        if leg.terminal:
+            self._told.add(leg.cid)
             return True
+        if shown:  # one such read may only be behind the open orders
+            self._no_end[leg.cid] = self._no_end.get(leg.cid, 0) + 1
         covered = sum(o.remaining for o in self.stops_resting(t, self._orders))
-        if covered < t.held and (rows is not None or self._list_unread >= 2):
+        if covered < t.held and (
+            (rows is not None and not shown) or self._list_unread >= 2 or self._no_end.get(leg.cid, 0) >= 2
+        ):
             self._no_stop(t)
-        return False
+        return shown
 
     def _entry_list(self) -> list[BrokerOrder] | None:
         """The order list for every such order: read at most once a round, and not again for 5, 10, 20, then 30 s, so

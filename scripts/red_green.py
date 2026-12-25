@@ -12737,7 +12737,14 @@ BREAKS += [
         "unit/test_sell_unread.py::test_v3_6_the_other_lot_s_stop_is_never_cancelled_while_no_lookup_could_confirm_it",
         "oms/manager.py",
         "the other lot's stop is resized once the list told the end of a sell of a part",
-        ("            if leg.terminal:\n                self._told.add(leg.cid)\n", ""),
+        ("            self._told.add(leg.cid)\n", ""),
+    ),
+    b(
+        "V3-6",
+        "unit/test_sell_unread.py::test_v3_6_a_sell_the_list_shows_without_an_end_is_paged_while_its_lots_have_no_stop",
+        "oms/manager.py",
+        "a sell the list shows is taken for known though it does not say that it ended",
+        (" or self._no_end.get(leg.cid, 0) >= 2", ""),
     ),
     b(
         "V3-6",
@@ -12745,8 +12752,8 @@ BREAKS += [
         "oms/manager.py",
         "lots left without a stop while neither read tells the sell's end are not paged",
         (
-            "if covered < t.held and (rows is not None or self._list_unread >= 2):",
-            "if False:",
+            "(rows is not None and not shown) or self._list_unread >= 2 or",
+            "",
         ),
     ),
     b(
