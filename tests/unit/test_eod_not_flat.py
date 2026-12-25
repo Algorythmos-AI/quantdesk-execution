@@ -329,7 +329,7 @@ def test_eodflat_a_fill_mismatch_with_a_position_held_is_still_a_mismatch(tmp_pa
 @pytest.mark.parametrize("err", [TransportError("down"), BrokerError("refused")])
 def test_eodflat_fills_that_cannot_be_read_stay_their_own_failure(tmp_path: Path, err: Exception) -> None:
     r = armed(tmp_path)
-    r.entered()
+    round_trip(r)  # nothing held, nothing active: with either, what is known decides (the next section)
 
     def fills(_d: dt.date) -> list[Any]:
         raise err
@@ -338,6 +338,154 @@ def test_eodflat_fills_that_cannot_be_read_stay_their_own_failure(tmp_path: Path
     assert run(r) == jobs.FAILED
     assert result(r)["code"] == "EOD_RECONCILE_BROKER_UNREADABLE"
     assert "EOD_RECONCILE_BROKER_UNREADABLE" in r.pages and NOT_FLAT not in r.pages and block(r) is None
+
+
+# ---- known not flat: nothing read or written later loses it ------------------------------------------------------
+def _held(r: Rig) -> None:
+    hold_a_contract(r)
+
+
+def _active_only(r: Rig) -> None:
+    r.entered(fill=False)
+    r.gw.poll()  # the serving gateway has seen its order resting, as it does within seconds
+
+
+def boom(err: Exception) -> Any:
+    def raises(*_a: Any, **_k: Any) -> Any:
+        raise err
+
+    return raises
+
+
+DOWN, REFUSED_READ, DISK = TransportError("down"), BrokerError("refused"), OSError(28, "No space left on device")
+LATER_FAULTS = [
+    ("fills", DOWN),
+    ("fills", REFUSED_READ),
+    ("fills", ValueError("a row that does not parse")),
+    ("account", DOWN),
+    ("account", REFUSED_READ),
+    ("cash_flows", DOWN),
+    ("cash_flows", REFUSED_READ),
+    ("cash_flows", DISK),
+    ("option_events", DOWN),
+    ("option_events", REFUSED_READ),
+    ("record_day", DISK),
+    ("deliveries", DISK),
+]
+
+
+def fault(r: Rig, mp: pytest.MonkeyPatch, what: str, err: Exception) -> None:
+    if what == "record_day":
+        mp.setattr("quantdesk_execution.risk.latches.Latches.record_day", boom(err))
+    elif what == "deliveries":
+        mp.setattr(deliveries, "record", boom(err))
+    else:
+        mp.setattr(r.b, what, boom(err))
+
+
+@pytest.mark.parametrize("state", [_held, _active_only], ids=["held", "active"])
+@pytest.mark.parametrize(("what", "err"), LATER_FAULTS, ids=[f"{w}-{type(e).__name__}" for w, e in LATER_FAULTS])
+def test_eodflat_known_not_flat_is_never_lost_to_a_later_fault(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, state: Any, what: str, err: Exception
+) -> None:
+    r = armed(tmp_path)
+    state(r)
+    with monkeypatch.context() as mp:
+        fault(r, mp, what, err)
+        assert run(r) == jobs.REFUSED  # the run ends by itself: nothing is raised out of it
+    assert result(r)["code"] == NOT_FLAT and r.pages.count(NOT_FLAT) == 1
+    assert block(r) == {"date": DAY, "mismatches": 0, "code": NOT_FLAT}
+    assert "RECONCILE_BLOCK" in arm_codes_next_session(r)
+
+
+def test_eodflat_the_block_is_there_before_anything_else_is_read(tmp_path: Path) -> None:
+    """A run killed at any later read (its time ran out, the host went down) has already refused the next arming."""
+    r = armed(tmp_path)
+    hold_a_contract(r)
+    seen: dict[str, bool] = {}
+
+    def spied(name: str, read: Any) -> Any:
+        def spy(*a: Any) -> Any:
+            seen[name] = block(r) is not None
+            return read(*a)
+
+        return spy
+
+    for name in ("open_orders", "fills", "account", "cash_flows", "option_events"):
+        setattr(r.b, name, spied(name, getattr(r.b, name)))
+    r.clock.t = r.clock.t.replace(hour=16, minute=45)
+    assert jobs.eod_reconcile(r.gw, r.b, r.data) == jobs.REFUSED
+    assert seen == dict.fromkeys(("open_orders", "fills", "account", "cash_flows", "option_events"), True)
+
+
+@pytest.mark.parametrize(
+    ("what", "err", "also"),
+    [
+        ("fills", DOWN, "EOD_RECONCILE_BROKER_UNREADABLE"),
+        ("account", REFUSED_READ, "EOD_RECONCILE_BROKER_UNREADABLE"),
+        ("cash_flows", REFUSED_READ, "EOD_RECONCILE_FAILED"),
+        ("record_day", DISK, "EOD_RECONCILE_FAILED"),
+        ("deliveries", DISK, "EOD_RECONCILE_FAILED"),
+    ],
+)
+def test_eodflat_the_owner_is_also_told_what_a_not_flat_run_could_not_do(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, what: str, err: Exception, also: str
+) -> None:
+    r = armed(tmp_path)
+    hold_a_contract(r)
+    fault(r, monkeypatch, what, err)
+    assert run(r) == jobs.REFUSED
+    assert r.pages[-2:] == [NOT_FLAT, also]  # the night first, then what is missing from its record
+    assert runtime.page_priority(also) == 5
+
+
+def test_eodflat_a_part_that_fails_does_not_stop_the_next_one(tmp_path: Path) -> None:
+    r = armed(tmp_path)
+    hold_a_contract(r)
+    r.b.cash_flows = boom(REFUSED_READ)  # type: ignore[method-assign]
+    r.b.nta = [{"type": "OPEXC", "symbol": CONTRACT, "qty": "-1"}, {"type": "OPTRD", "symbol": "ABC", "qty": "100"}]
+    assert run(r) == jobs.REFUSED
+    assert r.gw.latches.closed_days() == {}  # no figure for the day: never one without its cash flows
+    assert len(deliveries.load(r.data)) == 1 and "OPTION_DELIVERY" in r.pages
+
+
+@pytest.mark.parametrize(
+    ("what", "err"),
+    [
+        ("account", DOWN),
+        ("cash_flows", REFUSED_READ),
+        ("option_events", REFUSED_READ),
+        ("record_day", DISK),
+        ("deliveries", DISK),
+    ],
+)
+@pytest.mark.parametrize("held", [True, False], ids=["held", "flat"])
+def test_eodflat_a_mismatch_outranks_all_and_is_never_lost_to_a_later_fault(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, held: bool, what: str, err: Exception
+) -> None:
+    r = armed(tmp_path)
+    round_trip(r)
+    if held:
+        hold_a_contract(r)
+    r.b.fill_log.append(r.b.fill_log[-1].__class__("b-99999", "ABC", "buy", 1, D(20), r.clock(), "x"))
+    fault(r, monkeypatch, what, err)
+    assert run(r) == jobs.REFUSED
+    got = result(r)
+    assert (got["code"], got["mismatches"]) == ("RECONCILE_MISMATCH", 1)
+    assert r.pages.count("RECONCILE_MISMATCH") == 1 and NOT_FLAT not in r.pages
+    assert block(r) == {"date": DAY, "mismatches": 1, "code": "RECONCILE_MISMATCH"}
+
+
+@pytest.mark.parametrize(("what", "err"), [("cash_flows", REFUSED_READ), ("record_day", DISK), ("deliveries", DISK)])
+def test_eodflat_positions_not_read_are_still_paged_when_a_later_part_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, what: str, err: Exception
+) -> None:
+    r = armed(tmp_path)
+    round_trip(r)
+    no_positions_read(r, DOWN)
+    fault(r, monkeypatch, what, err)
+    assert run(r) == jobs.FAILED
+    assert result(r)["code"] == UNREADABLE and r.pages.count(UNREADABLE) == 1 and block(r) is None
 
 
 # ---- the block ---------------------------------------------------------------------------------------------------
@@ -362,22 +510,13 @@ def test_eodflat_a_block_already_there_is_left_as_the_owner_will_find_it(tmp_pat
 
 
 # ---- everything else the run does --------------------------------------------------------------------------------
-def _held(r: Rig) -> None:
-    hold_a_contract(r)
-
-
-def _active(r: Rig) -> None:
-    r.entered(fill=False)
-    r.gw.poll()  # the serving gateway has seen its order resting, as it does within seconds
-
-
 def _unreadable(r: Rig) -> None:
     no_positions_read(r, TransportError("down"))
 
 
 @pytest.mark.parametrize(
     ("case", "code", "exit_code"),
-    [(_held, NOT_FLAT, jobs.REFUSED), (_active, NOT_FLAT, jobs.REFUSED), (_unreadable, UNREADABLE, jobs.FAILED)],
+    [(_held, NOT_FLAT, jobs.REFUSED), (_active_only, NOT_FLAT, jobs.REFUSED), (_unreadable, UNREADABLE, jobs.FAILED)],
     ids=["held", "active", "unreadable"],
 )
 def test_eodflat_the_rest_of_the_run_is_still_done(tmp_path: Path, case: Any, code: str, exit_code: int) -> None:
