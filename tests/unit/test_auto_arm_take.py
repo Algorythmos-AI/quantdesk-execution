@@ -9,9 +9,12 @@ import os
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
+from pydantic import SecretStr
 
 from quantdesk_execution import auto_arm
+from quantdesk_execution.api_client import ApiClient
 from quantdesk_execution.auto_arm import marker, night, take
 from unit.auto_arm_world import AUTO_ENV, OTHER_ENV, SHA, T, World
 
@@ -419,6 +422,9 @@ def test_take_report_document_is_the_apis_arm_taken_schema_and_nothing_else() ->
         ((409, ("TAKE_REFUSED",)), "refused"),
         ((409, ("NOT_TAKEN_BY_DEADLINE",)), "refused"),
         ((422, ()), "refused"),
+        ((422, ("ARMING_WITHDRAWN",)), "refused"),  # the api withdrew the night before it heard of the take
+        ((422, ("NOT_TAKEN_BY_DEADLINE",)), "refused"),  # the api heard of the take too late
+        ((422, ("NO_SUCH_ARMING",)), "refused"),
         ((400, ()), "refused"),
         ((401, ()), "refused"),
         ((403, ()), "refused"),
@@ -505,6 +511,39 @@ def test_take_the_api_refusing_the_report_of_a_take_drops_the_arming_at_once(tmp
     w.start()
     raw, again = w.record()
     assert w.judge(raw, again) not in ([], None)  # and never taken again that day
+
+
+@pytest.mark.parametrize("code", ["ARMING_WITHDRAWN", "NOT_TAKEN_BY_DEADLINE"])
+@pytest.mark.parametrize("shape", ["codes", "error"])
+def test_take_the_apis_422_for_a_withdrawn_or_a_late_take_drops_the_arming(
+    tmp_path: Path, code: str, shape: str
+) -> None:
+    """The api's own answer to a take it withdrew, or heard of after the deadline, through the real client: a 422
+    with the code. Nothing stays armed here: dropped in the next step, no disarm, no marker, paged once with the
+    api's code in the log line, the report never sent again and the arming never taken again that day."""
+    w = World(tmp_path)
+    posts: list[str] = []
+
+    def api(req: httpx.Request) -> httpx.Response:
+        posts.append(req.url.path)
+        return httpx.Response(422, json={"codes": [code]} if shape == "codes" else {"error": {"codes": [code]}})
+
+    w.chain._report_take = ApiClient(
+        "http://api:8000", "gateway-1", SecretStr("k" * 32), transport=httpx.MockTransport(api)
+    ).report_take
+    rec = w.take()
+    w.confirm()  # root's confirmation is valid: it does not keep an arming the api does not hold
+    assert w.chain.entry_codes(rec) != []
+    assert w.chain.step(rec) == auto_arm.DROP
+    assert w.night().status == night.DROPPED and not w.marker().present
+    assert w.pages.count("ARM_TAKE_REPORT_REFUSED") == 1
+    assert ("auto_arm_take_report_refused", {"status": 422, "codes": [code]}) in w.logs
+    for _ in range(3):
+        w.later(10)
+        assert w.chain.step(None) is None
+    assert posts == ["/ingest/arm_taken"]
+    raw, again = w.record()
+    assert w.judge(raw, again) not in ([], None)
 
 
 def test_take_the_api_refusing_the_report_of_a_refused_take_ends_the_sending(tmp_path: Path) -> None:

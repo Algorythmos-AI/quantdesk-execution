@@ -209,6 +209,28 @@ def test_hook_the_api_refusing_the_take_report_drops_the_arming_in_the_same_poll
     assert len(r.take_reports) == 1
 
 
+@pytest.mark.parametrize("code", ["ARMING_WITHDRAWN", "NOT_TAKEN_BY_DEADLINE"])
+def test_hook_the_apis_422_for_a_withdrawn_or_a_late_take_leaves_the_gateway_disarmed(
+    tmp_path: Path, code: str
+) -> None:
+    """What the api answers when it withdrew the night, or heard of the take after the deadline: the gateway is
+    not armed after that poll, with a valid confirmation or without, and no order goes out."""
+    r = proto.rig(tmp_path)
+    r.take_answer = (422, (code,))
+    proto.issue(r)
+    confirm(r)
+    r.gw.poll()
+    assert r.gw.arming is None and not r.gw.armed()
+    assert disarm_rows(r) == [] and r.disarm_reports == [] and not marker.read(r.data).present
+    assert night.read(r.data).status == night.DROPPED and r.pages.count("ARM_TAKE_REPORT_REFUSED") == 1
+    _doc, res = enter(r, "ABC")
+    assert res.status == "refused" and r.b.orders == {}
+    for _ in range(3):
+        r.beat()
+        r.gw.poll()
+    assert r.gw.arming is None and len(r.take_reports) == 1 and proto.arms(r) == 1
+
+
 @pytest.mark.parametrize("answer", [(503, ()), (None, ()), True, None])
 def test_hook_a_take_report_with_no_readable_answer_gives_no_entry_and_no_arming_after_the_deadline(
     tmp_path: Path, answer: Any
