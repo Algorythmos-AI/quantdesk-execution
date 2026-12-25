@@ -23,6 +23,7 @@ from quantdesk_core.config import Environment
 
 from doubles.adapter import verified_adapter
 from doubles.rig import Rig
+from quantdesk_execution.__main__ import POLL_STREAM_UP_S
 from quantdesk_execution.broker.alpaca import AlpacaBroker, place_pool
 from quantdesk_execution.broker.base import BrokerRejected, RateLimited, TransportError
 from quantdesk_execution.broker.budget import (
@@ -2188,3 +2189,54 @@ def test_pbud_a_trade_closed_while_its_short_stop_waited_has_that_page_resolved(
     r.oms.s.snapshot(oo)
     assert r.oms.flatten_isolated(t, "KILL_3", pos, oo) is True and t.state == "closed"
     assert resolved == ["STOP_UNDERSIZED_T1"]
+
+
+@pytest.mark.parametrize("kind", ["exit", "flatten"])
+@pytest.mark.parametrize("held", ["cancel-not-confirmed", "halt"])
+@pytest.mark.parametrize("poll_s", [POLL_STREAM_UP_S, 5.0])
+def test_pbud_an_exit_posted_again_while_held_never_costs_the_next_one_more_than_a_post(
+    tmp_path: Path, poll_s: float, kind: str, held: str
+) -> None:
+    """T1: a held exit is posted again every 10 s for three minutes, between the polls. No sell, stop or cancel is
+    refused for the budget. Then its cause passes and another trade's exit comes: both are flat within two posts at the
+    service's own pace, and at the first post when the polls leave the routine window some room."""
+    r = Rig(tmp_path)
+    r.arm()
+    _, first = r.entered(symbol="AAA")
+    _, second = r.entered(symbol="BBB")
+    r.oms.deadline = None
+    bud, log = _metered(r)
+    bud.set_floor(protective_floor(4))
+    if held == "halt":
+        r.quotes.set("AAA", "19.99", "20.01", halt_state="halted")
+    r.b.slow_cancel = held != "halt"
+
+    def leaves(symbol: str) -> dict[str, Any]:
+        return r.intent(kind, symbol=symbol, limit=19.5, stop=None, reason="TIME")
+
+    def ten_seconds() -> None:
+        for _ in range(int(10 / poll_s)):
+            r.clock.sleep(poll_s)
+            for symbol in ("AAA", "BBB"):
+                r.quotes.q[symbol]["ts"] = None
+            r.beat()
+            r.gw.poll()
+
+    held_exit = leaves("AAA")
+    for _ in range(18):
+        r.submit(dict(held_exit))
+        ten_seconds()
+    assert first.held == 10
+    r.b.slow_cancel = False
+    r.b.settle()
+    r.quotes.set("AAA", "19.99", "20.01")
+    for symbol in ("AAA", "BBB"):
+        r.fill_sells_when_sleeping(symbol)
+    next_exit, posts = leaves("BBB"), 0
+    while first.held or second.held:
+        posts += 1
+        assert posts <= (2 if poll_s == POLL_STREAM_UP_S else 1)
+        r.submit(dict(next_exit))
+        r.submit(dict(held_exit))
+        ten_seconds()
+    assert {name for name, pool in log if pool == "refused"}.isdisjoint({"place", "cancel"})

@@ -12,19 +12,22 @@ The T1 tests look at what reaches the broker, not at how the gateway words its a
 
 from __future__ import annotations
 
+import dataclasses
 import datetime as dt
 from collections.abc import Callable
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
 import pytest
-from quantdesk_core.clock import to_utc_iso
+from quantdesk_core.clock import ET, to_utc_iso
 
 from doubles.rig import OCC, Rig
 from quantdesk_execution.broker.base import TransportError
 from quantdesk_execution.oms.trades import Trade
 from quantdesk_execution.outbox.machine import S
 from quantdesk_execution.protect.orders import collared_sell_price
+from quantdesk_execution.runtime import page_priority
 from quantdesk_execution.types import AssetClass, OrderRequest
 
 ENGINE = "options_clone"
@@ -62,11 +65,11 @@ def opened(tmp_path: Path, qty: int = 1) -> tuple[Rig, Trade]:
     return r, option_entry(r, qty)
 
 
-def polls(r: Rig, seconds: float, until: Callable[[], bool] = lambda: False) -> float:
-    """The gateway's own polls, one every POLL_S, for `seconds` or until `until` holds. Never sold more than bought."""
+def polls(r: Rig, seconds: float, until: Callable[[], bool] = lambda: False, every: float = POLL_S) -> float:
+    """The gateway's own polls, one `every` so many seconds, for `seconds` or until `until` holds. Never sold more than bought."""
     start = r.clock()
     while (r.clock() - start).total_seconds() < seconds and not until():
-        r.clock.sleep(POLL_S)
+        r.clock.sleep(every)
         q = r.quotes.q.get(OCC)
         if q is not None:
             q["ts"] = None  # the market goes on quoting
@@ -439,6 +442,64 @@ def _dies(intent: dict[str, Any]) -> Any:
     raise ProcessDied
 
 
+def _untied(root: Path, created_at: str | None = None) -> tuple[Rig, Trade, dict[str, Any]]:
+    """An exit of the first trade, left untied by a crash; that trade closes by its stop, and a second trade opens in
+    the same contract. `created_at`: what the engine's own clock wrote on the exit."""
+    r, t = opened(root)
+    doc = exit_intent(r)
+    doc["created_at"] = created_at or doc["created_at"]  # not one of the exit's terms: its id stands
+    r.gw._manage = _dies  # type: ignore[method-assign]
+    with pytest.raises(ProcessDied):
+        r.submit(doc)
+    r.b.fill(r.b.resting_stops(OCC)[0].id, "1.50")
+    next_process(r)
+    polls(r, 130)
+    assert r.oms.trades[t.trade_id].state == "closed"
+    return r, option_entry(r, reason="SETUP2"), doc
+
+
+@pytest.mark.parametrize("ahead_s", [0, 1, 300])
+def test_t1_the_engines_clock_never_ties_an_old_exit_to_a_newer_trade(tmp_path: Path, ahead_s: int) -> None:
+    """The exit says it was made `ahead_s` after the newer trade's entry was sent. It was received long before it."""
+    _, t2, _ = _untied(tmp_path / "a")
+    made = dt.datetime.fromisoformat(t2.entry_sent_at) + dt.timedelta(seconds=ahead_s)
+    r, t2, doc = _untied(tmp_path / "b", to_utc_iso(made))
+    assert (dt.datetime.fromisoformat(doc["created_at"]) - dt.datetime.fromisoformat(t2.entry_sent_at)) == (
+        dt.timedelta(seconds=ahead_s)
+    )
+    r.fill_sells_when_sleeping(OCC)
+    reposts(r, doc, 30)
+    assert r.submit(dict(doc)).codes == ["NO_TRADE"]
+    assert t2.held == 1 and sells_sent(r) == []
+
+
+def test_t1_an_engine_clock_that_is_behind_never_loses_its_own_trades_exit(tmp_path: Path) -> None:
+    r, t = opened(tmp_path)
+    doc = exit_intent(r)
+    doc["created_at"] = to_utc_iso(dt.datetime.fromisoformat(t.entry_sent_at) - dt.timedelta(seconds=1))
+    r.gw._manage = _dies  # type: ignore[method-assign]
+    with pytest.raises(ProcessDied):
+        r.submit(doc)
+    next_process(r)
+    r.fill_sells_when_sleeping(OCC)
+    reposts(r, doc, 200, until=lambda: r.b.held_qty(OCC) == 0)
+    assert r.oms.trades[t.trade_id].state == "closed" and len(sells_sent(r)) == 1
+
+
+def test_t1_an_untied_exit_whose_receipt_is_not_known_is_tied_to_nothing(tmp_path: Path) -> None:
+    """The entry's own record is gone from the journal: which came first cannot be told."""
+    r, t = opened(tmp_path)
+    doc = exit_intent(r)
+    r.gw._manage = _dies  # type: ignore[method-assign]
+    with pytest.raises(ProcessDied):
+        r.submit(doc)
+    next_process(r)
+    del r.gw.intents[t.trade_id]
+    reposts(r, doc, 200)
+    assert r.submit(dict(doc)).codes == ["NO_TRADE"]
+    assert sells_sent(r) == [] and len(r.b.resting_stops(OCC)) == 1
+
+
 def test_t1_an_exit_left_untied_by_a_crash_still_goes_out(tmp_path: Path) -> None:
     r, t = opened(tmp_path)
     doc = exit_intent(r)
@@ -574,6 +635,131 @@ def test_t1_an_exit_posted_again_while_the_lease_is_away_leaves_one_refusal_row(
     assert sold(r) == 1 and len(sells_sent(r)) == 1
 
 
+def _broker_unreadable(r: Rig) -> Callable[[], None]:
+    """No view of the account, and none recent enough to act on."""
+    view, usable = r.gw._view, r.gw._snapshot_usable
+    r.gw._view = lambda *_a, **_k: None  # type: ignore[method-assign]
+    r.gw._snapshot_usable = lambda *_a, **_k: False  # type: ignore[method-assign]
+
+    def over() -> None:
+        r.gw._view, r.gw._snapshot_usable = view, usable  # type: ignore[method-assign]
+
+    return over
+
+
+def test_t1_a_refusal_row_is_written_once_a_change_of_codes_and_not_again_after_held_answers(tmp_path: Path) -> None:
+    """Held, unreadable, held, unreadable: the last row written still says what the refusal says."""
+    r, _ = opened(tmp_path)
+    _halt(r)
+    doc = exit_intent(r)
+    r.submit(doc)
+    for n in range(8):
+        over = _broker_unreadable(r)
+        assert r.submit(dict(doc)).codes == ["BROKER_UNREADABLE"]
+        over()
+        polls(r, POLL_S)
+        assert r.submit(dict(doc)).status == "accepted"
+        if n == 4:
+            next_process(r)
+            polls(r, 130)
+    assert _rejected(r, doc) == [["BROKER_UNREADABLE"]]
+
+
+def test_t1_a_refusal_with_other_codes_has_its_own_row(tmp_path: Path) -> None:
+    r, _ = opened(tmp_path)
+    doc = exit_intent(r)
+    over = _broker_unreadable(r)
+    r.submit(doc)
+    over()
+    next_process(r)  # the dead process still holds the lease
+    lease = r.submit(dict(doc)).codes
+    r.submit(dict(doc))
+    _broker_unreadable(r)
+    r.submit(dict(doc))
+    assert lease[0].startswith("LEASE_")
+    assert _rejected(r, doc) == [["BROKER_UNREADABLE"], lease, ["BROKER_UNREADABLE"]]
+
+
+def test_guard_t1_every_refusal_of_a_stop_move_has_its_row(tmp_path: Path) -> None:
+    r, _ = opened(tmp_path)
+    doc = r.intent("protect", engine=ENGINE, option=True, qty=1, limit=2.0, stop=1.7, reason="KEEP")
+    _broker_unreadable(r)
+    for _ in range(6):
+        assert r.submit(dict(doc)).codes == ["BROKER_UNREADABLE"]
+    assert _rejected(r, doc) == [["BROKER_UNREADABLE"]] * 6
+
+
+@pytest.mark.parametrize("kind", ["exit", "flatten"])
+def test_t1_a_held_exit_sends_do_not_exercise_once_a_trade_and_never_without_the_lease(
+    tmp_path: Path, kind: str
+) -> None:
+    r, _ = opened(tmp_path)
+    over = _halt(r)
+    doc = r.intent(kind, engine=ENGINE, option=True, qty=1, limit=1.9, stop=None, reason="DNE_EXPIRY")
+    lease = r.gw.lease.assert_may_reduce
+
+    def away() -> None:
+        e = RuntimeError("away")
+        e.code = "LEASE_NOT_HELD"  # type: ignore[attr-defined]
+        raise e
+
+    r.gw.lease.assert_may_reduce = away  # type: ignore[method-assign]
+    assert r.submit(doc).codes == ["LEASE_NOT_HELD"] and r.b.dne == []
+    r.gw.lease.assert_may_reduce = lease  # type: ignore[method-assign]
+    reposts(r, doc, 30)
+    assert r.b.dne == [OCC]
+    next_process(r)
+    reposts(r, doc, 200)
+    assert r.b.dne == [OCC] and sells_sent(r) == []
+    over()
+    r.fill_sells_when_sleeping(OCC)
+    r.submit(dict(doc))
+    assert sold(r) == 1 and r.b.dne == [OCC]
+
+
+@pytest.mark.parametrize("broken", ["note", "time"])
+def test_t1_a_held_record_that_cannot_be_built_changes_no_answer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, broken: str
+) -> None:
+    r, t = opened(tmp_path)
+    over = _halt(r)
+    doc = exit_intent(r)
+    if broken == "note":
+        real = r.oms.exit
+
+        def leaves_a_torn_note(*a: Any, **k: Any) -> bool:
+            done = real(*a, **k)
+            t.notes.append([])
+            return done
+
+        monkeypatch.setattr(r.oms, "exit", leaves_a_torn_note)
+    else:
+        monkeypatch.setattr("quantdesk_execution.gateway.to_utc_iso", lambda *_: 1 / 0)
+    assert r.submit(doc).status == "accepted"
+    assert r.submit(dict(doc)).status == "accepted"
+    assert any(e == "held_exit_record_failed" for e, _ in r.logs) and _rejected(r, doc) == []
+    monkeypatch.undo()
+    over()
+    r.fill_sells_when_sleeping(OCC)
+    r.submit(dict(doc))
+    assert t.state == "closed" and sold(r) == 1
+
+
+def test_t1_a_held_flatten_posted_again_never_holds_up_another_trades_stop_move(tmp_path: Path) -> None:
+    r, _ = opened(tmp_path)
+    _, other = r.entered(symbol="ABC")
+    _position_read_fails(r)
+    doc = exit_intent(r, "flatten")
+    r.submit(doc)
+    other.stop_deferred = Decimal("19.50")
+    seconds = 0.0
+    while other.stop_price != Decimal("19.50") and seconds < 300:
+        r.quotes.set("ABC", "19.99", "20.01")
+        seconds += polls(r, POLL_S)
+        r.submit(dict(doc))
+    assert sells_sent(r) == [] and 55 <= seconds <= 70
+
+
 def test_t1_an_exit_that_went_out_at_once_has_no_held_record(tmp_path: Path) -> None:
     r, t = opened(tmp_path)
     r.fill_sells_when_sleeping(OCC)
@@ -611,10 +797,12 @@ def _killed(root: Path, reposted: bool, falls: bool) -> tuple[float, int, int]:
     r.clock.on_sleep.append(lambda: most.append(len([x for x in r.b.working(OCC) if x.type == "limit"])))
     r.kill(3)
     waited = 0.0
+    start = r.clock()
     while r.b.held_qty(OCC) and waited < 300:
         if reposted:
             r.submit(dict(doc))  # the worst order: the engine's post comes just before every poll
-        waited += polls(r, POLL_S)
+        polls(r, 1.0, every=1.0)
+        waited = (r.clock() - start).total_seconds()  # with what the posts themselves took
     return waited, len(sells_sent(r)), max(most, default=0)
 
 
@@ -623,6 +811,82 @@ def test_guard_t1_kill_3_is_no_slower_while_a_held_exit_is_posted_again(tmp_path
     alone, _, _ = _killed(tmp_path / "a", False, falls)
     both, _, most = _killed(tmp_path / "b", True, falls)
     assert most <= 1 and alone < 300 and both <= alone
+
+
+def _kill_3(r: Rig, _m: pytest.MonkeyPatch) -> None:
+    r.kill(3)
+
+
+def _session_end(r: Rig, _m: pytest.MonkeyPatch) -> None:
+    close = r.gw._close_at()
+    assert close is not None
+    r.clock.sleep((close - r.gw.lim.flat_before_close - r.clock()).total_seconds())
+
+
+def _expiry(r: Rig, m: pytest.MonkeyPatch) -> None:
+    close = r.gw._close_at()
+    assert close is not None
+    r.clock.sleep((close - r.gw.lim.option_flat_before_close - r.clock()).total_seconds())
+    m.setattr(r.gw, "_is_expiry", lambda _contract: True)
+
+
+@pytest.mark.parametrize("kind", ["exit", "flatten"])
+@pytest.mark.parametrize("closer", [_kill_3, _session_end, _expiry])
+def test_t1_a_held_exit_sends_nothing_once_executions_own_close_is_due(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    kind: str,
+    closer: Callable[[Rig, pytest.MonkeyPatch], None],
+) -> None:
+    r, t = opened(tmp_path)
+    over = _halt(r)
+    doc = exit_intent(r, kind)
+    r.submit(doc)
+    over()
+    closer(r, monkeypatch)
+    r.quotes.set(OCC, "1.98", "2.00")
+    res = r.submit(dict(doc))
+    assert (res.status, res.detail) == (
+        "accepted",
+        {"flat": False, "state": "open"},
+    )  # held on: no new exit from the bot
+    assert sells_sent(r) == [] and len(r.b.resting_stops(OCC)) == 1
+    r.fill_sells_when_sleeping(OCC)
+    polls(r, POLL_S)
+    assert t.state == "closed" and [x.requested_by for x in r.outbox.legs.values() if x.kind == "flatten"] == [None]
+    assert r.submit(dict(doc)).codes == ["NO_TRADE"] and sold(r) == 1
+
+
+@pytest.mark.parametrize("closer", [_kill_3, _session_end])
+def test_guard_t1_a_first_exit_still_goes_out_while_executions_own_close_is_due(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, closer: Callable[[Rig, pytest.MonkeyPatch], None]
+) -> None:
+    r, _ = opened(tmp_path)
+    closer(r, monkeypatch)
+    r.quotes.set(OCC, "1.98", "2.00")
+    r.fill_sells_when_sleeping(OCC)
+    r.submit(exit_intent(r))
+    assert sold(r) == 1
+
+
+@pytest.mark.parametrize(("known", "at", "sells"), [(False, -1, 1), (False, 0, 0), (True, -1, 0), (True, 0, 0)])
+def test_t1_a_held_exit_sends_nothing_from_the_close_on(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, known: bool, at: int, sells: int
+) -> None:
+    """`at`: seconds from 16:00 New York. A close that is not known is taken as the latest regular one."""
+    r, _ = opened(tmp_path)
+    over = _halt(r)
+    doc = exit_intent(r)
+    r.submit(doc)
+    close = r.gw._close_at()
+    assert close is not None and close.astimezone(ET).hour == 16
+    r.clock.sleep((close - r.clock()).total_seconds() + at)
+    over()
+    r.fill_sells_when_sleeping(OCC)
+    if not known:
+        monkeypatch.setattr(r.gw, "_close_at", lambda: None)
+    res = r.submit(dict(doc))
+    assert res.status == ("duplicate" if at == 0 else "accepted") and len(sells_sent(r)) == sells
 
 
 # ---- T2: the process dies just after the broker accepted an order ----------------------------------------------------
@@ -871,3 +1135,301 @@ def bid_fills(r: Rig, bid: str) -> None:
                 r.b.fill(x.id, bid)
 
     r.clock.on_sleep.append(take)
+
+
+@pytest.mark.parametrize("what", ["sell", "stop"])
+def test_guard_t2_a_trade_left_without_a_stop_by_a_crash_is_paged_at_the_first_poll(tmp_path: Path, what: str) -> None:
+    """The broker never got the order and its lookups fail: no stop is sent while the order may still hold the lots."""
+    if what == "sell":
+        r, _ = opened(tmp_path)
+    else:
+        r = Rig(tmp_path)
+        r.arm(per_trade_max_loss_usd=500)
+        r.quotes.set(OCC, "1.98", "2.00")
+        doc = r.intent(engine=ENGINE, option=True, qty=1, limit=2.0, stop=1.5, max_loss=300)
+        r.submit(doc)
+        r.b.fill(r.trade(doc).entry_cid, "2.00")
+
+    def dies(req: OrderRequest) -> None:
+        if req.side == "sell":
+            r.b.on_place.clear()
+            raise ProcessDied
+
+    r.b.on_place.append(dies)
+    with pytest.raises(ProcessDied):
+        if what == "sell":
+            r.submit(exit_intent(r))
+        r.gw.poll()
+    r.clock.sleep(121)
+    next_process(r)
+    r.pages.clear()
+    r.b.fail_gets = 10**6
+    r.beat()
+    r.gw.poll()
+    assert {"ORDER_OUTCOME_UNKNOWN", "RESTARTED_WITH_OPEN_TRADES"} <= set(r.pages)
+    assert page_priority("ORDER_OUTCOME_UNKNOWN") == page_priority("RESTARTED_WITH_OPEN_TRADES") == 5
+    polls(r, 60)
+    assert r.b.working(OCC) == []
+    r.b.fail_gets = 0
+    assert polls(r, 60, until=lambda: bool(r.b.resting_stops(OCC))) < 60
+
+
+def test_t2_restarts_that_each_lose_a_stop_never_use_up_the_trades_tries(tmp_path: Path) -> None:
+    """Every process dies as it sends the stop, and the broker gets none of them. The trade is not given up."""
+    r = Rig(tmp_path)
+    r.arm(per_trade_max_loss_usd=500)
+    r.quotes.set(OCC, "1.98", "2.00")
+    doc = r.intent(engine=ENGINE, option=True, qty=1, limit=2.0, stop=1.5, max_loss=300)
+    r.submit(doc)
+    r.b.fill(r.trade(doc).entry_cid, "2.00")
+    for n in range(6):
+
+        def dies(req: OrderRequest) -> None:
+            if is_stop(req):
+                r.b.on_place.clear()
+                raise ProcessDied
+
+        r.b.on_place.append(dies)
+        with pytest.raises(ProcessDied):
+            polls(r, 300)
+        r.holder = f"execution.serve.{n}"
+        r.restart()
+    polls(r, 300, until=lambda: bool(r.b.resting_stops(OCC)))
+    t = r.oms.trades[doc["intent_id"]]
+    assert len(r.b.resting_stops(OCC)) == 1 and sells_sent(r) == []
+    assert (t.rerests, t.protect_given_up) == (0, False)
+
+
+@pytest.mark.parametrize("cause", list(CAUSES))
+def test_t1_a_flatten_held_through_many_posts_pages_each_cause_once(tmp_path: Path, cause: str) -> None:
+    r, _ = opened(tmp_path)
+    CAUSES[cause](r)
+    doc = exit_intent(r, "flatten")
+    told: list[str] = []
+    r.oms.page = told.append
+    r.submit(doc)
+    reposts(r, doc, 100)
+    next_process(r)
+    r.oms.page = told.append
+    reposts(r, doc, 200)
+    of_the_trade = [c for c in told if c.endswith("_T1")]
+    assert of_the_trade == (["FLATTEN_DEFERRED_T1"] if cause.startswith("halt") else [])
+
+
+# ---- each rule of the fix on its own ---------------------------------------------------------------------------------
+def _on_disk(r: Rig, trade_id: str) -> Trade:
+    (t,) = [x for x in r.oms.store.load_all() if x.trade_id == trade_id]
+    return t
+
+
+def test_t1_an_exit_is_tied_to_its_trade_on_disk_before_anything_is_asked_of_the_broker(tmp_path: Path) -> None:
+    r, t = opened(tmp_path)
+    doc = exit_intent(r)
+    r.oms.exit = lambda *_a, **_k: _dies({})  # type: ignore[method-assign]
+    with pytest.raises(ProcessDied):
+        r.submit(doc)
+    assert _on_disk(r, t.trade_id).exit_intents == [doc["intent_id"]]
+
+
+def test_t1_a_held_exit_goes_to_its_own_trade_and_not_to_another_open_one(tmp_path: Path) -> None:
+    r, t = opened(tmp_path)
+    over = _halt(r)
+    doc = exit_intent(r)
+    r.submit(doc)
+    over()
+    other = dataclasses.replace(t, trade_id=t.trade_id[:-1] + "x", exit_intents=[], held_exits={}, notes=[])
+    r.oms.trades = {other.trade_id: other, t.trade_id: t}
+    assert r.oms.find(ENGINE, OCC) is other
+    r.fill_sells_when_sleeping(OCC)
+    r.submit(dict(doc))
+    assert (t.state, other.state, other.exit_intents) == ("closed", "open", [])
+
+
+def test_guard_t2_a_restart_changes_nothing_in_a_closed_trade(tmp_path: Path) -> None:
+    r, t = opened(tmp_path)
+    r.fill_sells_when_sleeping(OCC)
+    r.submit(exit_intent(r))
+    assert t.state == "closed" and t.exit_cids
+    t.exit_cids, t.exit_sent_at = [], ""
+    r.oms.save(t)
+    next_process(r)
+    assert (r.oms.trades[t.trade_id].exit_cids, r.oms.trades[t.trade_id].exit_sent_at) == ([], "")
+
+
+def test_t2_a_stop_known_never_to_have_arrived_is_not_the_trades_stop_after_a_restart(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm(per_trade_max_loss_usd=500)
+    r.quotes.set(OCC, "1.98", "2.00")
+    doc = r.intent(engine=ENGINE, option=True, qty=1, limit=2.0, stop=1.5, max_loss=300)
+    r.submit(doc)
+    r.b.fill(r.trade(doc).entry_cid, "2.00")
+
+    def dies(req: OrderRequest) -> None:
+        if is_stop(req):
+            r.b.on_place.clear()
+            raise ProcessDied
+
+    r.b.on_place.append(dies)
+    with pytest.raises(ProcessDied):
+        r.gw.poll()
+    next_process(r)
+    (stop,) = [x for x in r.outbox.legs.values() if x.kind == "protect"]
+    for _ in range(60):  # only its lookups: this process dies too before it can put a stop back
+        r.clock.sleep(5)
+        r.oms.s.resolver.sweep()
+    assert stop.state is S.ABSENT
+    r.holder = "execution.serve.3"
+    r.restart()
+    t = r.oms.trades[doc["intent_id"]]
+    assert (t.stop_cid, t.stop_broker_id, t.protect_cids) == ("", "", [stop.cid])
+    polls(r, 200, until=lambda: bool(r.b.resting_stops(OCC)))
+    assert len(r.b.resting_stops(OCC)) == 1 and t.rerests == 0
+
+
+@pytest.mark.parametrize("when", WHEN)
+def test_t2_an_orphan_goes_back_to_its_trade_with_its_send_time(tmp_path: Path, when: str) -> None:
+    r, trade_id = died_in_exit(tmp_path / "sell", when)
+    (sell,) = [x for x in r.outbox.legs.values() if x.kind == "exit"]
+    t = r.oms.trades[trade_id]
+    assert (t.exit_cids, t.exit_sent_at) == ([sell.cid], to_utc_iso(sell.sent_at))
+    r, trade_id = died_in_protect(tmp_path / "stop", when)
+    (stop,) = [x for x in r.outbox.legs.values() if x.kind == "protect"]
+    t = r.oms.trades[trade_id]
+    assert (t.protect_cids, t.stop_cid) == ([stop.cid], stop.cid)
+
+
+def test_guard_t2_an_entry_left_by_a_crash_still_waits_from_its_first_lookup(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm(per_trade_max_loss_usd=500)
+    r.quotes.set(OCC, "1.98", "2.00")
+
+    def dies(_req: OrderRequest) -> None:
+        r.b.on_place.clear()
+        raise ProcessDied
+
+    r.b.on_place.append(dies)
+    with pytest.raises(ProcessDied):
+        r.submit(r.intent(engine=ENGINE, option=True, qty=1, limit=2.0, stop=1.5, max_loss=300))
+    r.clock.sleep(300)
+    next_process(r)
+    (entry,) = r.outbox.legs.values()
+    assert entry.unresolved and entry.pending_since is None
+
+
+def test_t1_a_partial_exit_that_died_before_its_sell_is_not_taken_as_sold(tmp_path: Path) -> None:
+    """The remainder's stop went out under the exit's id; the sell itself did not."""
+    r, t = opened(tmp_path, qty=2)
+    send = r.sender.send
+
+    def dies(kind: str, *a: Any, **k: Any) -> Any:
+        if kind == "exit":
+            raise ProcessDied
+        return send(kind, *a, **k)
+
+    r.sender.send = dies  # type: ignore[method-assign]
+    doc = exit_intent(r)
+    with pytest.raises(ProcessDied):
+        r.submit(doc)
+    assert [x.kind for x in r.outbox.legs.values() if x.requested_by == doc["intent_id"]] == ["protect"]
+    next_process(r)
+    r.fill_sells_when_sleeping(OCC)
+    reposts(r, doc, 200, until=lambda: sold(r) == 1)
+    assert sold(r) == 1 and r.oms.trades[t.trade_id].held == 1
+
+
+def test_guard_t1_an_exit_that_found_its_trade_already_sold_has_no_held_record(tmp_path: Path) -> None:
+    r, t = opened(tmp_path)
+    r.b.fill(r.b.resting_stops(OCC)[0].id, "1.50")  # no poll has seen it yet
+    doc = exit_intent(r)
+    assert r.submit(doc).status == "accepted" and t.state == "closed"
+    assert _held_on_disk(r, t, doc) is None
+
+
+def test_guard_t1_an_exit_whose_sell_found_no_buyer_has_no_held_record(tmp_path: Path) -> None:
+    r, t = opened(tmp_path)
+    doc = exit_intent(r)
+    r.submit(doc)
+    assert len(sells_sent(r)) == 1 and t.active and _held_on_disk(r, t, doc) is None
+
+
+def test_t1_a_held_exit_refused_in_between_is_still_marked_for_its_costs_once(tmp_path: Path) -> None:
+    r, _ = opened(tmp_path)
+    _halt(r)
+    doc = exit_intent(r)
+    r.submit(doc)
+    over = _broker_unreadable(r)
+    assert r.submit(dict(doc)).status == "refused"
+    over()
+    assert r.submit(dict(doc)).status == "accepted"
+    assert [x[0] for x in r.arrivals].count(doc["intent_id"]) == 1
+
+
+def test_guard_t1_a_held_exit_still_goes_out_under_kill_2(tmp_path: Path) -> None:
+    r, _ = opened(tmp_path)
+    over = _halt(r)
+    doc = exit_intent(r)
+    r.submit(doc)
+    over()
+    r.kill(2)
+    r.fill_sells_when_sleeping(OCC)
+    r.submit(dict(doc))
+    assert sold(r) == 1
+
+
+def test_guard_t1_a_contract_that_does_not_expire_today_has_no_early_close(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    r, _ = opened(tmp_path)
+    over = _halt(r)
+    doc = exit_intent(r)
+    r.submit(doc)
+    _expiry(r, monkeypatch)
+    monkeypatch.setattr(r.gw, "_is_expiry", lambda _contract: False)
+    over()
+    r.fill_sells_when_sleeping(OCC)
+    r.submit(dict(doc))
+    assert sold(r) == 1
+
+
+def test_guard_t1_a_partial_exit_reads_as_working_while_its_remainders_stop_rests(tmp_path: Path) -> None:
+    r, t = opened(tmp_path, qty=2)
+    r.fill_sells_when_sleeping(OCC)
+    doc = exit_intent(r)
+    r.submit(doc)
+    assert t.held == 1 and len(r.b.resting_stops(OCC)) == 1
+    assert (_record(r, doc)["state"], _record(r, doc)["filled_qty"]) == ("working", 1)
+
+
+def test_t1_a_held_flatten_that_goes_out_holds_other_trades_stop_moves_again(tmp_path: Path) -> None:
+    r, _ = opened(tmp_path)
+    over = _halt(r)
+    doc = exit_intent(r, "flatten")
+    r.submit(doc)
+    first = r.oms._flatten_at
+    reposts(r, doc, 90)
+    assert r.oms._flatten_at == first
+    over()
+    asked = r.clock()
+    r.submit(dict(doc))
+    assert len(sells_sent(r)) == 1 and r.oms._flatten_at == asked
+
+
+def test_guard_t2_a_stop_lost_without_a_crash_still_counts_as_missing(tmp_path: Path) -> None:
+    r = Rig(tmp_path)
+    r.arm(per_trade_max_loss_usd=500)
+    r.quotes.set(OCC, "1.98", "2.00")
+    doc = r.intent(engine=ENGINE, option=True, qty=1, limit=2.0, stop=1.5, max_loss=300)
+    r.submit(doc)
+    t = r.trade(doc)
+    r.b.fill(t.entry_cid, "2.00")
+    r.b.fail_next_place = "never_arrived"
+    polls(r, 200, until=lambda: bool(r.b.resting_stops(OCC)))
+    assert t.rerests == 1 and "PROTECT_MISSING" in r.pages
+
+
+def test_guard_t1_executions_own_held_flatten_is_paged_at_every_poll(tmp_path: Path) -> None:
+    r, _ = opened(tmp_path)
+    _halt(r)
+    r.kill(3)
+    polls(r, 15)
+    assert r.pages.count("FLATTEN_DEFERRED_T1") == 3

@@ -56,7 +56,7 @@ again. It answers what the first post came to, also after a gateway restart (ans
 
 | The first post was | A re-post answers |
 |---|---|
-| accepted | 200 `{"status": "duplicate", "codes": [], "intent_id": "..."}`; except an `exit` or `flatten` that has **sent no sell yet**, which is **run again** for the trade it first matched and answered as below. It is not run again once a later exit or flatten of that trade was posted, or after the session close (`duplicate`), or once its trade has closed (422 `NO_TRADE`) |
+| accepted | 200 `{"status": "duplicate", "codes": [], "intent_id": "..."}`; except an `exit` or `flatten` that has **sent no sell yet**, which is **run again** for the trade it first matched and answered as below. It is not run again once a later exit or flatten of that trade was posted, or after the session close (`duplicate`; 16:00 New York when the close is not known), or once its trade has closed (422 `NO_TRADE`). While the gateway's own close of the trade is due (kill 3, the session's end, the expiry flatten) it is answered as held and sends nothing: that close owns the trade |
 | refused (422) | **422 with the same codes**; except an `exit`, `flatten` or `protect` refused only for a passing reason (`BROKER_UNREADABLE`, `EXIT_FAILED`, `LEASE_STORE_UNREACHABLE`, `LEASE_EXPIRED`, `LEASE_NOT_HELD`, `LEASE_MISSING`), which is **run again**: an identical exit has the same id all day, and a recorded refusal must never block it |
 | an entry whose outcome was unknown (503) | its outcome now: 422 if the broker refused it or it was never placed, 503 again while it is still being resolved, 200 `duplicate` once it is working |
 | an entry since aborted, or found absent with nothing filled | 422 `NOT_PLACED` (or the broker's reason) |
@@ -168,7 +168,8 @@ leg shows. Once a sell went out, the intent is only read. Its sell settled `abse
 
 **Held exits.** Such an exit is not a refusal and writes no `rejected` row. Its record is in its trade's file, under
 `held_exits` by intent id: `codes` (why, each once, in the order first seen) and `first_at`. When it sold is in the outbox,
-under the same id. A post refused for a passing reason (the lease, just after a restart) writes one row a change of codes.
+under the same id. A post refused for a passing reason (the lease, just after a restart) writes a row only when its codes
+differ from the last row written for that id.
 
 ### Arming and the 09:20 arm-window check: one refusal list (W6)
 

@@ -51,6 +51,7 @@ from quantdesk_core.ids import (
     parse_intent_id,
     verify_intent_id,
 )
+from quantdesk_core.kill import KillState
 from quantdesk_core.safety import AccountPolicy, ArmingError, ArmingRecord, DisarmReason, arming_violations
 
 from quantdesk_execution.broker import budget, statuses
@@ -436,6 +437,7 @@ class Gateway:
         j_on_fail = journal._on_failure
         if j_on_fail is None:
             journal._on_failure = lambda why: self.disarm(DisarmReason.JOURNAL_FAILURE)
+        self._refusal_row: dict[str, list[str]] = {}  # the codes of the last `rejected` row written for each intent
         self._replay()
         if self.pager_check is None:
             self.entries_off.add("PAGER_UNAVAILABLE")
@@ -459,6 +461,7 @@ class Gateway:
                 # every code the refusal had; a row written before reason_codes existed has its one code
                 codes = r.get("reason_codes") or [r["reason_code"]]
                 self.results[r["intent_id"]] = Result("refused", [str(c) for c in codes])
+                self._refusal_row[r["intent_id"]] = [str(c) for c in codes]
             elif r.get("schema") == "quantdesk/control@1" and r.get("type") == "arm":
                 self._journal_arm, self._journal_disarms = canonical_json(body), {}
             elif r.get("schema") == "quantdesk/control@1" and r.get("type") == "disarm" and self._journal_arm:
@@ -1859,26 +1862,30 @@ class Gateway:
             res = self._entry(intent)
         else:
             res = self._manage(intent)
-        was = self.results.get(intent["intent_id"])
         self.results[intent["intent_id"]] = res
         if intent["kind"] in CLOSING_KINDS:
-            self._hold(intent["intent_id"], res)
-        # one row a change of codes: an exit refused for a passing reason is posted again at every poll of its engine
-        if res.status == "refused" and res.codes and (was is None or was.codes != res.codes):
-            with contextlib.suppress(JournalError):  # so a restart still answers a re-post with the same refusal
-                self.j.append(
-                    order_event(
-                        "rejected",
-                        seq=self.j.seq,
-                        intent_id=intent["intent_id"],
-                        engine=engine,
-                        account_ref=self.account_ref,
-                        client_order_id=None,
-                        now=self.now(),
-                        reason_code=res.codes[0][:32],
-                        reason_codes=res.codes,  # every code of the refusal (the daily report reads them all)
-                    )
-                )
+            try:
+                self._hold(intent["intent_id"], res)
+            except Exception:  # noqa: BLE001 — evidence only: the run's answer stands
+                self.log("held_exit_record_failed", intent_id=intent["intent_id"])
+        if res.status == "refused" and res.codes:
+            row = order_event(
+                "rejected",
+                seq=self.j.seq,
+                intent_id=intent["intent_id"],
+                engine=engine,
+                account_ref=self.account_ref,
+                client_order_id=None,
+                now=self.now(),
+                reason_code=res.codes[0][:32],
+                reason_codes=res.codes,  # every code of the refusal (the daily report reads them all)
+            )
+            # an exit or flatten refused for a passing reason is posted again at every poll of its engine: a row only
+            # when its codes differ from the last row written for it, whatever was answered in between
+            if intent["kind"] not in CLOSING_KINDS or self._refusal_row.get(intent["intent_id"]) != row["reason_codes"]:
+                with contextlib.suppress(JournalError):  # so a restart still answers a re-post with the same refusal
+                    self.j.append(row)
+                    self._refusal_row[intent["intent_id"]] = row["reason_codes"]
         if res.status == "accepted" and self.arrival is not None and not held_back:  # marked once, not at every re-post
             occ = intent["occ"]
             try:
@@ -2264,12 +2271,17 @@ class Gateway:
         except Exception:  # noqa: BLE001 — tried again at its next post
             if was is None:
                 del t.held_exits[intent_id]
-            else:
-                t.held_exits[intent_id] = was
 
     def _exit_sells(self, intent_id: str) -> list[Leg]:
         """The sells an exit or flatten sent. A partial's remainder stop is not one of them."""
         return [x for x in self.oms.s.ob.legs.values() if x.requested_by == intent_id and x.kind in CLOSING_KINDS]
+
+    def _received_after(self, intent_id: str, entry_id: str) -> bool:
+        """This service received the intent after the entry `entry_id`, by the order of its own journal (`intents` keeps
+        it, also after a restart) and by no clock: the engine's can be ahead or behind, and the host's can be set back.
+        An entry is sent before the next intent is taken. False when either is not known."""
+        order = {iid: n for n, iid in enumerate(self.intents)}
+        return entry_id in order and intent_id in order and order[entry_id] < order[intent_id]
 
     def _closing_answer(self, prior: Mapping[str, Any], done: Result | None) -> Result | None:
         """The answer to an exit or flatten posted again, or None when it is to be run again (T1). Judged on what is
@@ -2284,17 +2296,35 @@ class Gateway:
         t = self._exit_trade(iid)
         if t is None:  # the process died before it was tied to a trade: never to one that was opened after it
             t = self.oms.find(prior["engine"], self._symbol(prior))
-            if t is not None and dt.datetime.fromisoformat(t.entry_sent_at) > dt.datetime.fromisoformat(
-                prior["created_at"]
-            ):
+            if t is not None and not self._received_after(iid, t.trade_id):
                 t = None
         elif t.exit_intents[-1] != iid:
             return duplicate
         if t is None or not t.active:
             self.results[iid] = Result("refused", ["NO_TRADE"])  # no journal row: nothing was asked of the broker
             return Result("refused", ["NO_TRADE"])
+        # with no close known, the latest regular one: 16:00 New York
+        close = self._close_at() or self.ny_now().replace(hour=16, minute=0, second=0, microsecond=0)
+        if self.now() >= close:
+            return duplicate
+        if self._own_close_due(t):  # answered as held: the engine makes no new exit, and the closer owns the trade
+            return Result("accepted", [], {"flat": False, "state": t.state})
+        return None
+
+    def _own_close_due(self, t: Trade) -> bool:
+        """Execution's own close of the trade has begun or is due: kill 3, the session's end or the expiry flatten, each
+        run at every poll until the trade is flat. An exit posted again then would take the stop away and wait at its
+        old limit in front of it. Not a trade given up: its close is tried once a minute, and a held exit may be
+        sooner."""
+        state = self.kill.reading(t.engine, self.market_halt).state
+        if state is not None and state >= KillState.FLATTEN:
+            return True
         close = self._close_at()
-        return duplicate if close is not None and self.now() >= close else None
+        if close is None:
+            return False
+        if self.now() >= close - self.lim.flat_before_close:
+            return True
+        return t.option and self.now() >= close - self.lim.option_flat_before_close and self._is_expiry(t.symbol)
 
     def _manage(self, intent: dict[str, Any]) -> Result:
         symbol = self._symbol(intent)
@@ -2319,10 +2349,11 @@ class Gateway:
                     return Result("already_protected", [], {"stop_price": float(t.stop_price), "state": t.state})
                 code = self.oms.move_stop(t, new, self.positions, self.open_orders, requester=iid)
                 return Result("accepted" if not code else "refused", [code] if code else [])
-            if intent["reason_code"] == "DNE_EXPIRY" and t.option:
-                self._dne_now(t.symbol)
             # no writer's right, no sell: refused with the lease's code, which the engine re-posts (RETRY_ON_REPOST)
             self.lease.assert_may_reduce()
+            if intent["reason_code"] == "DNE_EXPIRY" and t.option and not t.dne_asked:
+                t.dne_asked = True  # once a trade, not at every re-post; it is on disk with the run's next save
+                self._dne_now(t.symbol)
             if intent["kind"] == "flatten":
                 done = self.oms.flatten(t, intent["reason_code"], self.positions, self.open_orders, requester=iid)
             else:
@@ -2452,10 +2483,10 @@ class Gateway:
                     if any(
                         not ob.legs[x["client_order_id"]].terminal
                         and not (doc["kind"] in CLOSING_KINDS and x["state"] == "absent")  # it never got there: ended
-                        for x in asked
+                        for x in legs
                         if x["client_order_id"]
                     )
-                    else ("done" if asked else (res.status if res else "received"))
+                    else ("done" if legs else (res.status if res else "received"))
                 ),
                 "filled_qty": t.filled_qty if t is not None else sold,
                 "avg_entry": None if t is None or t.avg_entry is None else float(t.avg_entry),

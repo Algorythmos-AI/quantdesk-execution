@@ -110,6 +110,7 @@ class OMS:
         # known: no (the gateway wires it)
         self.in_session: Callable[[], bool] = lambda: False
         self._flatten_at: dt.datetime | None = None  # the last time a flatten was asked, of any trade
+        self._flatten_asked: set[str] = set()  # the engines' flatten intents this process has run at least once
         sender.past_deadline = self.past_deadline
         sender.stop_owner = self.stop_owner
         sender.ob.on_replayed = self._relink
@@ -134,6 +135,7 @@ class OMS:
                     leg.pending_since = leg.sent_at
                 if leg.kind == "protect":
                     t.protect_cids.append(leg.cid)
+                    t.relinked.append(leg.cid)
                     if not leg.terminal and leg.state is not S.ABSENT:
                         # the old stop had ended before this one was sent: this is the trade's stop now
                         t.stop_cid, t.stop_broker_id, t.stop_is_leg = leg.cid, leg.broker_id or "", False
@@ -501,6 +503,7 @@ class OMS:
             and not (t.stop_move_cancel and t.stop_move_cancel == t.stop_broker_id)
             and not self._rate_limited(t.stop_cid)
             and not self._cancel_asked(t.stop_broker_id)  # a stop this gateway cancelled is gone, not missing
+            and not self._never_arrived(t)
         ):
             t.rerests += 1
             t.rerest_due = True
@@ -576,6 +579,12 @@ class OMS:
         t.stop_cid, t.stop_broker_id = leg.cid, leg.broker_id or ""
         self.s.release(t.trade_id)  # the stop rests again: what the trade still held goes back to the window
         self.note(t, "PROTECTED", t.held)
+
+    def _never_arrived(self, t: Trade) -> bool:
+        """The trade's stop was given back to it after a crash (`_relink`) and the broker never had it: no stop was
+        lost, so it uses up none of the trade's tries. A crash at every start would otherwise end in a give-up."""
+        leg = self.s.ob.legs.get(t.stop_cid)
+        return leg is not None and leg.cid in t.relinked and leg.state is S.ABSENT and not leg.broker_id
 
     def _resize_waits(self, t: Trade, tries: int, *, short: bool) -> None:
         """The cancel of a wrong-size stop was not taken: the resize is tried again after 5 s, then twice as long
@@ -1098,6 +1107,7 @@ class OMS:
         """Close everything the trade holds, ONE collared sell per poll (review B f): the collar widens poll by poll;
         a market order only after every collar, only on a stock, and only while the symbol is positively trading. A
         flatten an engine asked for (`requester`) is posted again by it while held: its collar widens sell by sell."""
+        asked_at, sent = self._flatten_at, len(t.exit_cids)
         self._flatten_at = self.now()
         if t.trade_id in self._closing:
             return False
@@ -1106,6 +1116,11 @@ class OMS:
             return self._flatten(t, reason, positions, open_orders, requester)
         finally:
             self._closing.discard(t.trade_id)
+            if requester is not None:
+                if requester in self._flatten_asked and len(t.exit_cids) == sent:
+                    # posted again while held, and nothing sent: other trades' stop moves wait on its first ask only
+                    self._flatten_at = asked_at
+                self._flatten_asked.add(requester)
 
     def flatten_isolated(
         self, t: Trade, reason: str, positions: Mapping[str, Position], open_orders: list[BrokerOrder]
@@ -1165,10 +1180,12 @@ class OMS:
             # resumption. Only unknown (no quote, no bid, or a quote whose halt state is `unknown`, F1) is bounded,
             # from the start of the unknown episode: after 5 minutes, or at the close - 5, collared limits (no quote:
             # on the broker's mark), never a market order
-            if not t.flatten_deferred_since:
+            first = not t.flatten_deferred_since
+            if first:
                 t.flatten_deferred_since = to_utc_iso(self.now())
                 self.save(t)
-            self._tpage(t, "FLATTEN_DEFERRED")
+            if first or requester is None:  # an engine posts its held flatten again at every poll: paged once a trade
+                self._tpage(t, "FLATTEN_DEFERRED")
             close = self.session_close()
             since = dt.datetime.fromisoformat(t.halt_unknown_since) if unknown else None
             late = since is not None and (

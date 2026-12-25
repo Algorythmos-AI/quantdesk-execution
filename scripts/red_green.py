@@ -11064,8 +11064,8 @@ BREAKS += [
             "        return None\n",
         ),
         (
-            "            if t is not None and dt.datetime.fromisoformat(t.entry_sent_at)",
-            "            if False and dt.datetime.fromisoformat(t.entry_sent_at)",
+            "            if t is not None and not self._received_after(iid, t.trade_id):\n",
+            "            if False:\n",
         ),
     ),
     b(
@@ -11074,8 +11074,8 @@ BREAKS += [
         "gateway.py",
         "an exit never tied to a trade takes one that was opened after it",
         (
-            "            if t is not None and dt.datetime.fromisoformat(t.entry_sent_at)",
-            "            if False and dt.datetime.fromisoformat(t.entry_sent_at)",
+            "            if t is not None and not self._received_after(iid, t.trade_id):\n",
+            "            if False:\n",
         ),
     ),
     b(
@@ -11097,7 +11097,7 @@ BREAKS += [
         f"{TX}::test_guard_t1_a_held_back_exit_that_is_no_longer_wanted_sends_nothing",
         "gateway.py",
         "a held exit runs again after the close",
-        ("        return duplicate if close is not None and self.now() >= close else None\n", "        return None\n"),
+        ("        if self.now() >= close:\n            return duplicate\n", ""),
     ),
     b(
         "T1",
@@ -11132,8 +11132,8 @@ BREAKS += [
         "gateway.py",
         "an unreadable calendar reads as the session being over",
         (
-            "        return duplicate if close is not None and self.now() >= close else None\n",
-            "        return duplicate if close is None or self.now() >= close else None\n",
+            "        if self.now() >= close:\n            return duplicate\n",
+            "        if self._close_at() is None or self.now() >= close:\n            return duplicate\n",
         ),
     ),
     b(
@@ -11172,7 +11172,7 @@ BREAKS += [
         f"{TX}::test_t1_an_exit_posted_again_while_the_lease_is_away_leaves_one_refusal_row",
         "gateway.py",
         "every re-post that is refused again writes its row again",
-        (" and (was is None or was.codes != res.codes):\n", ":\n"),
+        (' or self._refusal_row.get(intent["intent_id"]) != row["reason_codes"]:\n', " or True:\n"),
     ),
     b(
         "T2",
@@ -11217,6 +11217,85 @@ BREAKS += [
         "oms/manager.py",
         "the window of an orphan leg runs from the new process's first lookup, not from the send",
         ("                    leg.pending_since = leg.sent_at\n", "                    pass\n"),
+    ),
+    b(
+        "T1",
+        f"{TX}::test_t1_the_engines_clock_never_ties_an_old_exit_to_a_newer_trade",
+        "gateway.py",
+        "which came first is judged by the engine's clock",
+        (
+            "            if t is not None and not self._received_after(iid, t.trade_id):\n",
+            '            if t is not None and t.entry_sent_at > to_utc_iso(dt.datetime.fromisoformat(prior["created_at"])):\n',
+        ),
+    ),
+    b(
+        "T1",
+        f"{TX}::test_t1_an_engine_clock_that_is_behind_never_loses_its_own_trades_exit",
+        "gateway.py",
+        "which came first is judged by the engine's clock",
+        (
+            "            if t is not None and not self._received_after(iid, t.trade_id):\n",
+            '            if t is not None and t.entry_sent_at > to_utc_iso(dt.datetime.fromisoformat(prior["created_at"])):\n',
+        ),
+    ),
+    b(
+        "T1",
+        f"{TX}::test_t1_a_held_flatten_posted_again_never_holds_up_another_trades_stop_move",
+        "oms/manager.py",
+        "every post of a held flatten holds up the stop moves of other trades",
+        ("                    self._flatten_at = asked_at\n", "                    pass\n"),
+    ),
+    b(
+        "T1",
+        f"{TX}::test_t1_a_refusal_row_is_written_once_a_change_of_codes_and_not_again_after_held_answers",
+        "gateway.py",
+        "the last row written is forgotten at a restart",
+        ('                self._refusal_row[r["intent_id"]] = [str(c) for c in codes]\n', ""),
+    ),
+    b(
+        "T1",
+        f"{TX}::test_t1_a_held_exit_sends_do_not_exercise_once_a_trade_and_never_without_the_lease",
+        "gateway.py",
+        "every post of a held exit sends do-not-exercise",
+        (" and t.option and not t.dne_asked:", " and t.option:"),
+    ),
+    b(
+        "T1",
+        f"{TX}::test_t1_a_held_record_that_cannot_be_built_changes_no_answer",
+        "gateway.py",
+        "a fault in the record of a held exit reaches the engine",
+        (
+            "            except Exception:  # noqa: BLE001 — evidence only: the run",
+            "            except KeyError:  # noqa: BLE001 — evidence only: the run",
+        ),
+    ),
+    b(
+        "T1",
+        f"{TX}::test_t1_a_held_exit_sends_nothing_once_executions_own_close_is_due",
+        "gateway.py",
+        "a held exit goes in front of execution's own close",
+        ("        if self._own_close_due(t):", "        if False:"),
+    ),
+    b(
+        "T1",
+        f"{TX}::test_t1_a_held_exit_sends_nothing_from_the_close_on",
+        "gateway.py",
+        "with no close known a held exit is sent after 16:00",
+        ("self._close_at() or self.ny_now().replace(hour=16", "self._close_at() or self.ny_now().replace(hour=23"),
+    ),
+    b(
+        "T1",
+        f"{TX}::test_t1_a_flatten_held_through_many_posts_pages_each_cause_once",
+        "oms/manager.py",
+        "every post of a held flatten pages",
+        ("            if first or requester is None:", "            if True:"),
+    ),
+    b(
+        "T2",
+        f"{TX}::test_t2_restarts_that_each_lose_a_stop_never_use_up_the_trades_tries",
+        "oms/manager.py",
+        "a stop a crash kept from the broker counts as a lost one",
+        ("            and not self._never_arrived(t)\n", ""),
     ),
 ]
 
