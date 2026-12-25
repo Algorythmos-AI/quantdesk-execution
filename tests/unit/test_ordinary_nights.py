@@ -3,8 +3,9 @@
 Seeded nights with one to four option trades behind the real call budget: engines' exits, parts, raised stops and a
 close-all, slow calls, slow cancels, sells that fill or rest, and windows used up by other traffic. The store answers all
 the time. What each night did (every call to the broker, sent or refused by our own budget, with its time; every note of
-every trade; every page) is compared with what the same night did at 724862b, the last commit before the rule. Switching
-the rule off and on would not show what is wrong in a line that both ways run through, so the nights are recorded.
+every trade; every page) is compared with what the same night did without the rule: in the join of every branch but the
+rule's (8a8ac78 with the lost orders 8b9385f and 5ab8d43 and the faults 60d824b). Switching the rule off and on would not
+show what is wrong in a line that both ways run through, so the nights are recorded.
 
 `NIGHTS` holds, for each seed, how many calls went out, how many were refused, the notes, the pages, and a digest of all
 of them in their order. A change that is meant to act on ordinary nights records them again and says so:
@@ -188,19 +189,31 @@ def one_refused_cancel(tmp: Path) -> Night:
     return s
 
 
+# Before each night that is not as at 724862b: why. The lots sold are the same in all, and never more is on sale than held.
 NIGHTS: dict[str, tuple[int, int, int, int, str]] = {
-    "one refused cancel": (64, 98, 8, 1, "6ccd3067ab735dca"),
-    "1": (151, 48, 14, 1, "fb349ec7eaa02ebe"),
-    "2": (164, 74, 9, 2, "5eba5eb09c18cac7"),
-    "3": (104, 198, 33, 3, "db92c1fd89bf6511"),
-    "4": (274, 6, 6, 0, "3b99246783c530de"),
-    "5": (169, 183, 34, 1, "51fc70945f194201"),
+    # the open orders asked for 17 times more, each refused by our own budget (LO-4)
+    "one refused cancel": (64, 115, 8, 1, "6d70cabe396fa120"),
+    # the open orders asked for 32 times more, each refused by our own budget (LO-4)
+    "1": (151, 80, 14, 1, "1cd867e9735b95ce"),
+    # the open orders asked for 14 times more, each refused by our own budget (LO-4)
+    "2": (164, 88, 9, 2, "59964ce37913cfd1"),
+    # a cancel is followed with held calls (LO-6): the exit goes on, longest bare time 55.1 -> 27.7 s, in all 92 -> 39 s
+    "3": (109, 237, 26, 3, "b368038a44604228"),
+    # one more read of the stop whose cancel is out (LO-6), 0.1 s
+    "4": (275, 6, 6, 0, "9871f55af597cbd6"),
+    # as 3, and no exit begins without its calls (LO-4): longest bare time 88.2 -> 5.4 s and 21.2 -> 7.1 s
+    "5": (180, 145, 45, 1, "0668799a5d11cd7b"),
     "6": (160, 0, 3, 0, "11ec91a2413bf57a"),
-    "9": (191, 243, 63, 2, "a18394e8fba78f63"),
-    "15": (152, 122, 9, 1, "0884a5354090f05f"),
-    "20": (124, 159, 9, 2, "fde9cf80bc0f75c6"),
-    "24": (204, 124, 29, 1, "6f5ce2d3ef783f66"),
-    "29": (103, 104, 9, 1, "f88d20ca01006f40"),
+    # the open orders asked for 33 times more, each refused by our own budget (LO-4)
+    "9": (191, 276, 63, 2, "9a6d59a6eb9a82c4"),
+    # the open orders 31 times more, all refused, and NO_KNOWN_STOP told: 80 s bare, as before
+    "15": (152, 153, 9, 3, "d3ed5072b660ed73"),
+    # the open orders 28 times more, all refused, and 25 refused reads of the stop fewer
+    "20": (124, 162, 9, 2, "2e9cbe519b2f3a9e"),
+    # the open orders 24 times more, all refused, and NO_KNOWN_STOP told: 69 s bare, as before
+    "24": (204, 148, 29, 3, "29b477871ae5bac6"),
+    # the open orders asked for 14 times more, each refused by our own budget (LO-4)
+    "29": (103, 118, 9, 1, "ddfb958da2615a58"),
     "34": (343, 65, 48, 0, "59ff6c9688e9fef0"),
 }
 
