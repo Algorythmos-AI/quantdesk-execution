@@ -114,7 +114,7 @@ def test_v3_1_lookups_that_answer_not_there_never_put_a_stop_over_a_sell_that_wo
     def not_there(cid: str, *, priority: bool = False) -> Any:
         return None
 
-    r.b.orders_since, r.b.get_by_client_id = unread, not_there  # type: ignore[method-assign]
+    r.b.orders_since, r.b.get_by_client_id = unread, not_there  # type: ignore[method-assign,assignment]
     shown = r.b.open_orders
     r.b.open_orders = lambda: [x for x in shown() if not (x.side == "sell" and x.type == "limit")]  # type: ignore[method-assign]
     _never_over(r, 300)

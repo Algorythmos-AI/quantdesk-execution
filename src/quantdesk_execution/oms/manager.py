@@ -118,7 +118,7 @@ class OMS:
         self._views_agree: dict[str, int] = {}  # trade -> fresh views in a row that show its lost order never arrived
         self._no_stop_paged: set[str] = set()  # trades paged NO_STOP_ORDER_UNKNOWN by this process
         self._fresh = False  # this poll read the account, the open orders and the positions whole
-        # trade -> polls in a row its entry could not be looked up; our order id -> the same for a sell or a stop
+        # trade -> polls in a row its entry could not be looked up; our order id -> the same for a sell
         self._unanswered: dict[str, tuple[int, int]] = {}
         self._list: tuple[int, list[BrokerOrder] | None] = (-1, None)  # the round of the last order-list read, its rows
         self._list_tries, self._list_unread = 0, 0
@@ -162,13 +162,16 @@ class OMS:
     def settle_lost(
         self, t: Trade, fresh: bool, positions: Mapping[str, Position], open_orders: list[BrokerOrder]
     ) -> None:
-        """An order a crash left untied keeps every other stop and sell of its trade back while its outcome is unknown,
-        and the position has no stop. When its lookups get no answer the wait is bounded all the same: once its own
+        """An order a crash left untied, or whose send timed out, keeps every other stop and sell of its trade back while
+        its outcome is unknown, and the position has no stop. When its lookups get no answer the wait is bounded all the same: once its own
         window has passed since the send, two fresh views in a row that show every lot still held and free, and no sell
         working on it, settle it as never arrived (after a look in the order history) and the stop rests again. One that
         shows up later is reopened and booked, as any other. With no such view nothing is sent, and the owner is paged
         once a trade. Called every poll, after the lookups and before the trades are worked."""
         self._fresh = fresh
+        for c in (*t.exit_cids, *t.protect_cids):  # one whose send timed out in this process is lost just the same
+            if c not in t.relinked and (x := self.s.ob.legs.get(c)) is not None and self.s.resolver.overdue(x):
+                t.relinked.append(c)
         legs = [
             x
             for c in (*t.exit_cids, *t.protect_cids)
@@ -473,17 +476,17 @@ class OMS:
         return self._unanswered[key][0]
 
     def _sell_from_list(self, t: Trade, leg: Any) -> bool:
-        """A sell or a stop of the trade that has left the open orders and could not be looked up, two polls in a row, is
-        looked for in the order list as an entry is (V3-6): until its end is known its lots have neither a sell nor a
+        """A sell of the trade that has left the open orders and could not be looked up, two polls in a row, is looked
+        for in the order list as an entry is (V3-6): until its end is known its lots have neither a sell nor a
         stop. True: the list shows it. While neither tells its end and lots are without a stop, that is paged."""
         if self._polls_unanswered(leg.cid) < 2:
             return False
         rows = self._entry_list()
         if rows is not None and self.s.from_list(leg, rows):
             return True
-        if rows is not None or self._list_unread >= 2:
-            if sum(o.remaining for o in self.stops_resting(t, self._orders)) < t.held:
-                self._no_stop(t)
+        covered = sum(o.remaining for o in self.stops_resting(t, self._orders))
+        if covered < t.held and (rows is not None or self._list_unread >= 2):
+            self._no_stop(t)
         return False
 
     def _entry_list(self) -> list[BrokerOrder] | None:
@@ -523,7 +526,7 @@ class OMS:
                     self.s.view(leg.broker_id, priority=True)
                     self._unanswered.pop(cid, None)
                 except TransportError:
-                    if not self._sell_from_list(t, leg):
+                    if leg.kind == "protect" or not self._sell_from_list(t, leg):
                         continue
             if (
                 leg.filled_qty
