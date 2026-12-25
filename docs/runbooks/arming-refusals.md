@@ -182,9 +182,10 @@ A report leaves only in a poll that has just read which arming the api serves. W
 that is due is paged as one with no answer. A disarm made before the service's first good read belongs to the arming in
 its own journal; when the api then serves another one, or the journal holds none, the report is dropped.
 
-**One limit, known and left: arm once more.** A report that was already on its way when you armed again, or whose
-poll had read the api a moment before, can reach the api after your new arming, and the api ends whatever it holds. The console then says disarmed a moment after you armed: arm
-once more. That report is not sent over an arming the service has read since.
+**One limit, known and left: arm once more.** A report that was already on its way when you armed again, or whose poll
+had read the api a moment before, can reach the api after your new arming, and the api ends whatever it holds. The
+console then says disarmed a moment after you armed: arm once more. That report is not sent over an arming the service
+has read since.
 
 - `DISARM_REPORT_FAILED`: a report had no answer yet, or could not leave because the api was not read, or that file cannot
   be read. The desk IS disarmed. While the console still says armed, disarm there too; then you can arm again.

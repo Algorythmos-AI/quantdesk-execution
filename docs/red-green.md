@@ -1756,6 +1756,45 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | AUTOARM | `test_edge_a_file_that_is_no_trade_file_is_no_entry` | a file that is no trade file counts as an entry (`auto_arm/first_night.py`) | yes | yes |
 | AUTOARM | `test_edge_flat_view_a_second_failure_is_logged_again` | a second failure of the flat view is silent (`auto_arm/flat_view.py`) | yes | yes |
 | AUTOARM | `test_edge_requester_the_modules_exit_code_is_the_commands` | the module drops the command's exit code (`auto_arm/__main__.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_leaves_only_in_a_poll_that_read_the_arming` | a disarm is told in a poll that did not read the arming (`disarm_report.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_of_a_poll_whose_read_failed_is_not_let_out_by_an_earlier_good_read` | an earlier poll's read lets a disarm out (`gateway.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_that_waits_for_a_good_read_is_paged_once` | a disarm that waits for a good read is silent (`disarm_report.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_from_before_the_first_read_never_ends_an_arming_this_service_did_not_take` | a disarm of before the first read is of whatever the api serves then (`disarm_report.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_from_before_the_first_read_with_nothing_journalled_is_dropped` | a disarm of no known arming is told (`disarm_report.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_before_the_first_poll_is_added_to_what_the_last_process_owed` | a disarm before the first poll is not kept (`disarm_report.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_stands_in_front_of_no_sell` | a disarm found by a sell is told in front of it (`gateway.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_a_job_beside_the_gateway_leaves_the_file_alone` | a scheduled job takes over the gateway's file (`disarm_report.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_a_job_beside_the_gateway_leaves_the_file_alone` | a scheduled job tells no disarm (`gateway.py`) | yes | yes |
+| AUTOARM | `test_wiring_a_job_beside_the_gateway_suspends_nothing_and_tells_nothing` | a scheduled job counts as the process that polls (`runtime.py`) | yes | yes |
+| AUTOARM | `test_edge_a_kill_set_and_cleared_while_the_service_was_down_suspends_at_the_start` | a kill set and cleared while the service was down is not seen (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_edge_a_kill_folder_that_changed_before_the_yes_or_with_it_says_nothing_at_a_start` | a kill folder older than the yes suspends at every start (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_edge_a_kill_folder_that_changed_before_the_yes_or_with_it_says_nothing_at_a_start` | a kill folder as old as the yes suspends (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_edge_a_start_with_no_yes_on_file_knows_no_kill_since_it` | a start with no yes on file suspends for any kill folder (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_edge_a_kill_already_in_the_marker_is_not_a_new_stop_at_every_start` | every start moves the marker of an old kill (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_edge_a_kill_already_in_the_marker_is_not_a_new_stop_at_every_start` | a marker removed by hand hides the kill from a start (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_owner_stop_a_first_night_he_disarmed_does_not_pass_and_is_no_fault` | the owner's disarm in the night is not journalled (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_owner_stop_a_first_night_he_disarmed_does_not_pass_and_is_no_fault` | a night he disarmed passes (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_owner_stop_a_first_night_he_disarmed_does_not_pass_and_is_no_fault` | his own disarm is a fault (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_owner_stop_an_api_back_after_the_close_tells_nothing_of_the_time_before` | a night whose last reads failed passes (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_owner_stop_a_state_that_cannot_be_looked_at_stops_no_poll` | a night passes with no state read after the close (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_owner_stop_the_apis_clock_may_be_five_seconds_ahead_at_the_close` | an api clock a second ahead is his disarm (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_owner_stop_the_apis_clock_may_be_five_seconds_ahead_at_the_close` | a disarm six seconds before the close is the api's clock (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_owner_stop_a_disarm_in_the_last_seconds_does_not_pass` | a disarm in the last seconds passes (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_owner_stop_an_end_a_second_early_with_the_yes_already_revoked_is_not_known` | an end a second early with the yes revoked passes (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_owner_stop_a_service_that_stood_still_over_the_close_knows_only_by_the_yes` | an old read says the arming was served to its end (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_owner_stop_a_service_that_stood_still_over_the_close_knows_only_by_the_yes` | the yes that still stands says nothing (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_owner_stop_a_revoke_after_the_noted_take_is_not_a_disarm` | a night with the yes revoked never passes (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_owner_stop_an_arming_of_his_that_is_refused_writes_the_row_once` | his disarm is journalled at every poll (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_owner_stop_his_own_arming_after_it_is_not_disarmed_by_the_row` | a night cut short reads as served to its end (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_owner_stop_a_take_the_api_never_noted_leaves_no_row` | an arming the api never held as taken counts as disarmed by him (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_owner_stop_a_stop_of_the_services_own_is_still_a_fault` | the service's own disarm is journalled as his (`gateway.py`) | yes | yes |
+| AUTOARM | `test_owner_stop_the_next_night_is_judged_on_its_own` | his disarm of one night holds the next (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_owner_stop_a_state_that_cannot_be_looked_at_stops_no_poll` | a state that cannot be looked at stops the poll (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_owner_stop_a_row_the_journal_does_not_take_is_a_night_that_does_not_pass` | a row the journal does not take stops the poll (`gateway.py`) | yes | yes |
+| AUTOARM | `test_clean_a_disarm_row_that_is_not_plainly_his_is_a_fault` | any disarm by the api's hand is his (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_clean_a_disarm_row_that_is_not_plainly_his_is_a_fault` | a disarm of the service's own with his reason is his (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_clean_an_end_that_was_not_seen_holds_the_night_and_is_no_fault` | an end that was not seen passes (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_clean_settle_a_night_record_that_does_not_say_it_was_seen_out_does_not_pass` | a damaged seen_out reads as seen (`auto_arm/night.py`) | yes | yes |
 | BVA | `test_bva_the_answer_carries_the_time_of_the_last_positions_read_not_its_own[options_clone]` | the positions are stamped with the time of the answer (`gateway.py`) | yes | yes |
 | BVA | `test_bva_the_answer_carries_the_time_of_the_last_positions_read_not_its_own[gap_hunter]` | an engine that holds nothing is not told when the positions were read (`gateway.py`) | yes | yes |
 | BVA | `test_bva_while_the_broker_cannot_be_read_the_time_stays_that_of_the_last_good_read[account]` | a read that failed is taken for a read (`gateway.py`) | yes | yes |

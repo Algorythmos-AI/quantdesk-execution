@@ -15008,9 +15008,9 @@ BREAKS += [
     ),
     b(
         "AUTOARM",
-        f"{AOS}::test_owner_stop_a_first_read_lost_after_the_close_is_not_known",
+        f"{AOS}::test_owner_stop_a_state_that_cannot_be_looked_at_stops_no_poll",
         "auto_arm/chain.py",
-        "a night passes with the api unreadable after the close",
+        "a night passes with no state read after the close",
         (
             "        if not isinstance(auto, Mapping):\n            return False\n        if yes is not None:",
             "        if yes is not None and isinstance(auto, Mapping):",
