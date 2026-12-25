@@ -45,7 +45,8 @@ not keep it protected trips `unprotected`, the latch that already means that.
 
   * The latch comes first, then the sell; a latch that cannot be written never holds the sell back. Each trade's file
     says which latch it was a reason for and whether that latch stood (`Trade.latched`), for all six, so a start
-    counts a fault that never latched, the trade closed or not, and never one the owner has cleared.
+    counts a fault that never latched, the trade closed or not, and never one the owner has cleared. A mark that
+    could not be saved is tried again at the end of every poll until it is.
   * A stop is cancelled for a close only when what is left of the poll holds the cancel, its landing and the sell
     (`_fits`); else the trade waits under its stop and is worked first at the next poll (`ahead`), the oldest try
     first. Once a cancel is out the closer goes on with the trade at every poll. A silent engine's trades are closed
@@ -146,6 +147,8 @@ class StandingStops:
         # latches that could not be written, tried again at every poll; in this process only: every one was found on a
         # trade, and is on that trade's file for a later start (`Trade.latched`)
         self._owed: dict[str, None] = {}
+        # the marks each trade's file is known to carry; the others are saved again at every poll (`_save_marks`)
+        self._on_file = {t.trade_id: dict(t.latched) for t in gw.oms.trades.values()}
         # the closers' trades: when each was last gone on with, those left under their stop for want of time (and why
         # they are closed), those gone on with at this poll (`_close`)
         self._tried: dict[str, float] = {}
@@ -185,10 +188,20 @@ class StandingStops:
         if t.latched.get(kind) is stood:
             return
         t.latched[kind] = stood
-        # the latch is what counts, and it is tried whatever becomes of this. With `stood` not written a later start
-        # counts the trade once more
+        self._save(t)
+
+    def _save(self, t: Trade) -> None:
+        """The latch is what counts, and it is tried whatever becomes of this: never raises."""
         with contextlib.suppress(Exception):
-            self.gw.oms.save(t)
+            self.gw.oms.save(t, strict=True)  # a disk that refuses it raises: not on the file then
+            self._on_file[t.trade_id] = dict(t.latched)
+
+    def _save_marks(self) -> None:
+        """Every mark not known to be on its trade's file, whoever made it (`OMS._sell_refused` too), until it is: a
+        start knows only what the files say. At the end of the poll's checks: it stands before no sell and no close."""
+        for t in list(self.gw.oms.trades.values()):
+            if t.latched != self._on_file.get(t.trade_id, {}):
+                self._save(t)
 
     def _all_found(self, trades: list[Trade], kind: str) -> None:
         """The condition of `kind` holds for `trades`: each one is marked, whatever becomes of the latch."""
@@ -432,8 +445,9 @@ class StandingStops:
         self.unjudged()
 
     def unjudged(self) -> None:
-        """The page of the checks that go on failing, asked at every poll: one that was not asked at this poll, or a
-        poll that could judge nothing (no usable view), does not say that a check is well again."""
+        """At every poll, one that could judge nothing (no usable view) too: the marks not yet saved, and the page of
+        the checks that go on failing. One that was not asked at this poll is not said to be well again."""
+        self._save_marks()
         if any(paged for _, paged in self._failing.values()):
             self.gw._condition(FAILED)
 

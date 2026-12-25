@@ -422,11 +422,17 @@ Under the owner's arming the api goes on showing that arming after the restart, 
 - A trading halt of 5 minutes or more during an engine's exit ends the night: `exit_not_flat` counts the time in a halt.
 - A first stop later than 60 s after the fill closes the trade and ends the night, also when two sends of the stop were
   lost or the gateway was restarted right after the fill.
-- Delivered shares still held at a close trip `held_past_close`, at each close until they are gone.
+- Delivered shares still held at a close trip `held_past_close`, at each close until they are gone. Nothing can be armed
+  until then: a file removed earlier is back within about 20 s.
 - A gateway that dies between writing a latch file and paging it does not page that latch by name at the next start: the
   file refuses the arming, and `ARM_REFUSED` is what is paged.
-- When the wall clock is set back, the closer's next try can wait that much longer. The lots stay under a stop meanwhile,
-  and `CLOCK_SKEW` has disarmed.
+- When the wall clock is set back, the closer's next try can wait that much longer. The lots stay under
+  a stop or a working sell meanwhile, and `CLOCK_SKEW` has disarmed.
+- A latch that cannot be written is also on its trade's file, and both are tried at every poll. If neither the latch nor
+  the trade file can be written (a full disk), a restart forgets it. After `LATCH_UNREADABLE`, check the disk before
+  arming.
+- A latch file whose folder sync fails after the write is taken as written at the next poll. A power cut can then lose
+  the latch.
 - The 10 minutes of silence start again at a restart.
 - An exit posted before the fill is booked, for exactly the lots of an entry that then fills only in part, starts no 5
   minutes: it was for fewer lots than the entry was sent for.
