@@ -1863,6 +1863,8 @@ unit/test_database_lost_calls.py, two to four trades behind the real call budget
 - `test_db3_on_the_way_back_the_trades_without_any_stop_come_first`
 - `test_db3_an_exit_that_finds_the_outage_itself_holds_the_way_back_before_the_stop_goes`
 - `test_db3_a_renewal_that_grows_old_inside_an_exit_leaves_no_sell_without_its_way_back`
+- `test_db3_a_second_stop_of_a_trade_counts_three_calls_more_wherever_its_way_back_is_counted`
+- `test_db3_the_way_back_of_a_trade_with_a_second_stop_is_held_whole`
 
 unit/test_database_lost_age.py, when nobody has asked the store for a while:
 
@@ -1884,6 +1886,18 @@ unit/test_database_lost_given_up.py, a trade given up before the outage:
 - `test_db3_a_trade_given_up_comes_last_on_the_way_back`
 - `test_db3_a_stop_that_stays_refused_takes_no_call_of_the_other_trades`
 - `test_db3_a_trade_given_up_tries_its_stop_only_with_the_calls_for_it_held`
+
+unit/test_database_lost_delivery.py, a delivery beside the trades, and an error in one trade:
+
+- `test_db2_a_delivery_is_not_closed_and_keeps_no_other_trade_from_its_close`
+- `test_db5_a_delivery_alone_is_not_closed_and_the_latch_is_tripped`
+- `test_db2_no_kill_file_is_read_for_a_delivery`
+- `test_db3_an_owners_request_to_sell_a_delivery_waits_out_the_outage`
+- `test_db2_an_error_in_one_trade_ends_neither_the_loop_nor_what_follows_it`
+- `test_db3_an_exit_held_in_the_outage_is_carried_out_beside_one_that_fails`
+- `test_db3_an_exit_that_joined_the_rules_sell_is_remembered_beside_a_trade_that_fails`
+- `test_db3_a_trade_whose_sells_cannot_be_told_keeps_no_other_from_its_stop_and_its_page`
+- `test_db3_an_entry_that_cannot_be_ended_keeps_no_other_from_its_cancel`
 
 outage/test_database_lost_outage.py, in real time against a real Postgres, about two minutes each (as above):
 

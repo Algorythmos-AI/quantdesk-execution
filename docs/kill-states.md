@@ -110,6 +110,12 @@ A trade still open by then has only its stop at the broker. So:
 - **From 45 s**, with three polls in a row whose renewal could not reach the store, every open trade is closed by the
   existing flatten, reason `DATABASE_LOST` (DB-2, DB-6). A renewal that is refused is another writer, not an outage:
   nothing is sent. A good renewal ends it, and a trade whose stop was not touched yet stays open.
+- **A delivery is not closed** (`docs/reconcile.md`, section 4): it is a trade of no engine, nothing sells it but the owner,
+  and it keeps its plain stop, which is read back and paged like any other. It counts as a held trade in the cut-off. The
+  owner's request to sell one waits, in order, while no sell may go, and is acted on once the lease is renewed.
+- **Each trade is closed, held for, paged and carried out by itself**: an error in one keeps no other from its turn, nor the
+  latch, the end of the arming and the pages behind it. It is paged `DATABASE_LOST_CHECK_FAILED`, and that trade is tried
+  again at the next poll; until then it keeps what rests for it.
 - **Only with a price in hand** (DB-4): the quote is fresh, trading and has a bid above zero. Without one the stop is
   left alone (`EXIT_NO_QUOTE`, journalled) and the next poll asks again.
 - **After the cut-off** (DB-3) no trade's stop is cancelled and no new sell goes out, whoever asks: this rule, kill 3, the
@@ -150,7 +156,8 @@ A trade still open by then has only its stop at the broker. So:
 
     110 s  -  20 s to spare  -  5 s between calls  -  5 broker calls x every held trade x the slowest call
 
-The five calls: ask for the sell's cancel, read it cancelled, read the position, rest the stop, read it back. The 5 s: a
+A second stop of a trade (left by the lost sell of a part) adds three calls, here and wherever else an exit's way back is
+counted (`OMS.second_stop_calls`). The five calls: ask for the sell's cancel, read it cancelled, read the position, rest the stop, read it back. The 5 s: a
 renewal that fails (2 s), the wait between two polls (2 s), a cancel's landing (1 s). The slowest call is the one measured
 over the last two minutes; with none measured, 10 s. And an exit starts only if the five calls up to its sell still fit
 before the cut-off, a stop's cancel only if the three calls up to its sell do. For one trade:
@@ -174,7 +181,7 @@ the end, in two runs each with the server paused, stopped and its network link c
 | `DATABASE_LOST_NOT_LATCHED` | the latch file could not be written: arming is refused from memory only. **Do not restart the gateway before it is written** |
 | `DATABASE_LOST_STOP_KEPT` | the trade was not sold; its stop was read back at the broker, and is its only protection until the lease is back |
 | `DATABASE_LOST_NO_STOP` | the trade was not sold and no stop was read back. **Look at the broker now** |
-| `DATABASE_LOST_CHECK_FAILED` | the rule itself failed in a poll; it is tried again at the next |
+| `DATABASE_LOST_CHECK_FAILED` | the rule itself, or its step for one trade, failed in a poll; it is tried again at the next, and the other trades went on |
 
 Once each in an outage. From the second outage of a process on, the codes carry its number (`LATCH_DATABASE_LOST_2`,
 `DATABASE_LOST_SOLD_2_T1`), since core sends one page a key in half an hour.

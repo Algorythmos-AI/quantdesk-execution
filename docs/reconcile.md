@@ -81,7 +81,8 @@ The gateway **never sells a delivery by itself**. It rests a plain protective st
 - requests are handled in `seq` order, each once: the highest `seq` acted on is journalled (`intent_received` with
   `raw {"close_delivery_seq": n}`), so a restart never acts on one twice;
 - only the referenced delivery is sold, at most `qty` and never more than it holds, with a collared limit (never at
-  market), and only while the symbol's halt state is `trading` (otherwise the request waits, in order);
+  market), and only while the symbol's halt state is `trading` (otherwise the request waits, in order), and with the lease
+  store lost only while a sell may still go (`docs/kill-states.md`, DB-3: it waits until the lease is renewed);
 - a request naming no recorded delivery is journalled `NO_SUCH_DELIVERY` and skipped.
 
 A short delivery is paged for the owner and not touched.
