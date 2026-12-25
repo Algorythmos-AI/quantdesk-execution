@@ -15,7 +15,9 @@ import pytest
 from doubles.real_reads import RealReads
 from doubles.rig import OCC, Rig
 from quantdesk_execution.broker.base import BrokerError, BrokerRejected, TransportError
+from quantdesk_execution.broker.budget import BudgetExhausted
 from quantdesk_execution.oms.trades import Trade
+from quantdesk_execution.protect.orders import stop_request
 from unit.test_order_lookups import _watch
 from unit.test_t1_t2_exit_and_restart import ENGINE, polls
 
@@ -220,3 +222,24 @@ def test_case3_a_list_read_that_was_never_sent_is_tried_again_at_the_next_poll(t
     assert [round((b - a).total_seconds()) for a, b in itertools.pairwise(at)] == [2, 2, 2, 2]
     back()
     assert _watch(r, 60, until=lambda: _covered(r))["after"] <= 4
+
+
+def test_case3_a_stop_goes_out_in_the_same_minute_as_four_reads_of_the_list(tmp_path: Path) -> None:
+    """With no routine call left, all four come out of the protective window."""
+    r = Rig(tmp_path)
+    t = _entry(r, 1)
+    net = RealReads(r)
+    r.b.fill(t.entry_cid, "2.00")
+    with pytest.raises(BudgetExhausted):
+        while True:
+            net.budget.take("routine")
+    for _ in range(4):
+        r.b.orders_since(r.clock() - dt.timedelta(hours=1), priority=True)
+    leg = r.sender.send(
+        "protect",
+        t.trade_id,
+        t.engine,
+        stop_request(r.oms._cid(t, "protect"), OCC, 1, t.asset_class, t.stop_price, None),
+        entry=False,
+    )
+    assert leg.broker_id and [x.id for x in r.b.resting_stops(OCC)] == [leg.broker_id]

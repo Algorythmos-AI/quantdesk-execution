@@ -125,6 +125,7 @@ class OMS:
         self._list_at: dt.datetime | None = None
         self._positions: Mapping[str, Position] = {}  # this poll's
         self._orders: list[BrokerOrder] = []  # and its open orders
+        self._told: set[str] = set()  # sells whose end only the order list told
         self._part_tried: dict[str, dt.datetime] = {}  # trade -> the last try of `_part_stops`
         sender.past_deadline = self.past_deadline
         sender.stop_owner = self.stop_owner
@@ -217,7 +218,10 @@ class OMS:
 
     def _lost_part(self, t: Trade) -> bool:
         """The trade's last sell was lost in a crash, then settled as never arrived (also if it showed up later). Once
-        another sell has gone out the stops it cancelled are gone, and the trade is as any other."""
+        another sell has gone out the stops it cancelled are gone, and the trade is as any other. The same for a sell
+        whose end only the order list told (V3-6): no lookup would confirm the cancel of the other lots' stop."""
+        if t.exit_cids and t.exit_cids[-1] in self._told:
+            return True
         last = self.s.ob.legs.get(t.exit_cids[-1]) if t.exit_cids and t.exit_cids[-1] in t.relinked else None
         return last is not None and (last.state is S.ABSENT or last.reopened)
 
@@ -483,6 +487,8 @@ class OMS:
             return False
         rows = self._entry_list()
         if rows is not None and self.s.from_list(leg, rows):
+            if leg.terminal:
+                self._told.add(leg.cid)
             return True
         covered = sum(o.remaining for o in self.stops_resting(t, self._orders))
         if covered < t.held and (rows is not None or self._list_unread >= 2):

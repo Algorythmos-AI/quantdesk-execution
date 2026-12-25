@@ -72,6 +72,25 @@ def test_v3_6_what_the_sell_sold_before_its_end_is_booked_once(tmp_path: Path) -
     assert t.held == 1 and _covered(r)
 
 
+@pytest.mark.parametrize("fails", [("id",), ("id", "cid")])
+def test_v3_6_the_other_lot_s_stop_is_never_cancelled_while_no_lookup_could_confirm_it(
+    tmp_path: Path, fails: tuple[str, ...]
+) -> None:
+    """One of two contracts being sold: the sell's lot gets a second stop, the other lot keeps its own."""
+    r, t = _taken(tmp_path, qty=2, sell=1)
+    (own,) = r.b.resting_stops(OCC)
+    net = RealReads(r)
+    net.dead = lambda kind, key: kind in fails
+    assert _never_over(r, 200, until=lambda: _covered(r)) <= 15
+    _never_over(r, 300)
+    assert _covered(r) and own.id in [x.id for x in r.b.resting_stops(OCC)] and t.held == 2
+    net.dead = lambda kind, key: False
+    r.fill_sells_when_sleeping(OCC)
+    r.submit(exit_intent(r, "flatten", qty=2))
+    polls(r, 60)
+    assert t.state == "closed" and r.b.held_qty(OCC) == 0 and r.b.working(OCC) == []
+
+
 def test_v3_6_with_the_list_unread_too_the_lots_are_paged_and_the_stop_is_back_when_it_reads(tmp_path: Path) -> None:
     r, t = _taken(tmp_path)
     real = r.b.orders_since
@@ -103,10 +122,10 @@ def test_v3_6_a_sell_that_timed_out_without_a_crash_is_settled_like_one_lost_in_
     assert sells_sent(r) == []
 
 
-@pytest.mark.parametrize("sell", [1, 2])
-def test_v3_1_lookups_that_answer_not_there_never_put_a_stop_over_a_sell_that_works(tmp_path: Path, sell: int) -> None:
-    """The broker works the sell, answers every lookup of it with a 404, and its history cannot be read."""
-    r, t = _taken(tmp_path, qty=2, sell=sell)
+def _nobody_knows_it(r: Rig) -> list[tuple[int, int]]:
+    """Every lookup by our own order id answers 404 and the history cannot be read. Returns the stops tried from here
+    on, as (lots, lots free at the broker at that moment)."""
+    tried: list[tuple[int, int]] = []
 
     def unread(after: dt.datetime, *, priority: bool = False) -> Any:
         raise TransportError("history")
@@ -114,10 +133,37 @@ def test_v3_1_lookups_that_answer_not_there_never_put_a_stop_over_a_sell_that_wo
     def not_there(cid: str, *, priority: bool = False) -> Any:
         return None
 
+    def note(req: Any) -> None:
+        p = r.b.position(OCC)
+        tried.append((req.qty, 0 if p is None else p.qty_available))
+
     r.b.orders_since, r.b.get_by_client_id = unread, not_there  # type: ignore[method-assign,assignment]
+    r.b.on_place.append(note)
+    return tried
+
+
+@pytest.mark.parametrize("sell", [1, 2])
+def test_v3_1_a_working_sell_every_lookup_answers_not_there_for_is_known_by_the_open_orders(
+    tmp_path: Path, sell: int
+) -> None:
+    r, _ = _taken(tmp_path, qty=2, sell=sell)
+    tried = _nobody_knows_it(r)
+    _never_over(r, 300)
+    assert len(sells_sent(r)) == 1 and all(qty <= free for qty, free in tried) and _covered(r)
+
+
+@pytest.mark.parametrize("sell", [1, 2])
+def test_v3_1_a_working_sell_no_read_shows_at_all_is_never_joined_by_a_second_one(tmp_path: Path, sell: int) -> None:
+    """The open orders do not show it either: only the lots that are not free tell. A named limit: with every lot in
+    that sell its stop is tried, refused by the broker each time, and given up with the page for it."""
+    r, t = _taken(tmp_path, qty=2, sell=sell)
+    tried = _nobody_knows_it(r)
     shown = r.b.open_orders
     r.b.open_orders = lambda: [x for x in shown() if not (x.side == "sell" and x.type == "limit")]  # type: ignore[method-assign]
     _never_over(r, 300)
-    leg = r.outbox.legs[t.exit_cids[-1]]
-    assert leg.state is S.ABSENT and len(sells_sent(r)) == 1
-    assert sum(x.qty - x.filled for x in r.b.resting_stops(OCC)) == 2 - sell  # as far as lots are free, no further
+    assert r.outbox.legs[t.exit_cids[-1]].state is S.ABSENT and len(sells_sent(r)) == 1
+    assert sum(x.qty - x.filled for x in r.b.resting_stops(OCC)) == 2 - sell
+    if sell == 1:
+        assert tried == [] and "NO_STOP_ORDER_UNKNOWN_T1" in r.pages
+    else:
+        assert "PROTECT_FAILED_CLOSING_T1" in r.pages

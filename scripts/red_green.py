@@ -12622,6 +12622,143 @@ BREAKS += [
             "        if leg.unresolved:",
         ),
     ),
+    b(
+        "V3-7",
+        "unit/test_lost_order_edges.py::test_guard_v3_7_the_window_ends_at_its_last_second_and_a_stop_s_is_the_short_one",
+        "outbox/resolver.py",
+        "a stop is overdue after 120 s, not 20",
+        (
+            '        window = PROTECT_WINDOW if leg.kind == "protect" else WINDOW\n        failed =',
+            "        window = WINDOW\n        failed =",
+        ),
+    ),
+    b(
+        "V3-7",
+        "unit/test_lost_order_edges.py::test_guard_v3_7_a_flatten_lost_in_a_crash_is_settled_as_an_exit_is",
+        "oms/manager.py",
+        "a flatten lost in a crash is not given back to its trade at the start",
+        (
+            'if leg.kind in ("protect", "exit", "flatten"):\n                    t.relinked',
+            'if leg.kind in ("protect", "exit"):\n                    t.relinked',
+        ),
+    ),
+    b(
+        "V3-7",
+        "unit/test_t1_t2_exit_and_restart.py::test_v3_1_a_history_that_cannot_be_read_never_settles_a_lost_order",
+        "outbox/resolver.py",
+        "a history that could not be read is taken as one without the order",
+        (
+            "        if found is None:\n            self._unread",
+            "        if False:\n            self._unread",
+        ),
+    ),
+    b(
+        "V3-7",
+        "unit/test_lost_order_edges.py::test_guard_v3_7_every_lost_order_of_the_trade_is_settled_by_the_same_views",
+        "oms/manager.py",
+        "only the first lost order of a trade is settled",
+        (
+            "for leg in legs:\n                self.s.resolver.never_arrived(leg)",
+            "for leg in legs[:1]:\n                self.s.resolver.never_arrived(leg)",
+        ),
+    ),
+    b(
+        "V3-7",
+        "unit/test_lost_order_edges.py::test_guard_v3_7_lots_held_by_an_order_nobody_shows_keep_a_lost_sell_unsettled",
+        "oms/manager.py",
+        "one free lot is enough, however many are held",
+        (
+            "or p.qty_available < t.held - own ",
+            "or p.qty_available <= 0 ",
+        ),
+    ),
+    b(
+        "V3-7",
+        "unit/test_lost_order_edges.py::test_guard_v3_7_an_order_is_overdue_after_three_tries_and_not_after_two",
+        "outbox/resolver.py",
+        "two tries are enough",
+        (
+            "tried = failed > 0 and leg.lookups + failed >= MIN_LOOKUPS",
+            "tried = failed > 0 and leg.lookups + failed >= MIN_LOOKUPS - 1",
+        ),
+    ),
+    b(
+        "V3-7",
+        "unit/test_lost_order_edges.py::test_guard_v3_7_a_lookup_that_was_answered_counts_as_a_try_beside_one_that_was_not",
+        "outbox/resolver.py",
+        "only failed lookups count as tries",
+        (
+            "leg.lookups + failed >= MIN_LOOKUPS",
+            "failed >= MIN_LOOKUPS",
+        ),
+    ),
+    b(
+        "V3-7",
+        "unit/test_lost_order_edges.py::test_guard_v3_7_the_window_ends_at_its_last_second_and_a_stop_s_is_the_short_one",
+        "outbox/resolver.py",
+        "overdue only after the window's last second",
+        (
+            "self._waited(leg.sent_at, self._asked.get(leg.cid)) >= window",
+            "self._waited(leg.sent_at, self._asked.get(leg.cid)) > window",
+        ),
+    ),
+    b(
+        "V3-7",
+        "unit/test_lost_order_edges.py::test_guard_v3_7_more_lots_at_the_broker_than_the_trades_hold_do_not_keep_it_unsettled",
+        "oms/manager.py",
+        "a position larger than the trades' lots is no view",
+        (
+            "or p.qty < lots\n            or p.qty_available",
+            "or p.qty != lots\n            or p.qty_available",
+        ),
+    ),
+    b(
+        "V3-7",
+        "unit/test_lost_order_edges.py::test_guard_v3_7_another_trade_s_stop_is_no_sell_that_may_be_the_lost_one",
+        "oms/manager.py",
+        "another trade's stop counts as a sell at work",
+        (
+            "stops = {o.id for x in self.active() for o in self.stops_resting(x, open_orders)}",
+            "stops = {o.id for o in self.stops_resting(t, open_orders)}",
+        ),
+    ),
+    b(
+        "V3-6",
+        "unit/test_sell_unread.py::test_v3_6_a_sell_whose_cancel_no_lookup_confirms_gives_its_lots_their_stop_back",
+        "oms/manager.py",
+        "a sell is not looked for in the order list",
+        (
+            'if leg.kind == "protect" or not self._sell_from_list(t, leg):',
+            "if True:",
+        ),
+    ),
+    b(
+        "V3-6",
+        "unit/test_sell_unread.py::test_v3_6_the_other_lot_s_stop_is_never_cancelled_while_no_lookup_could_confirm_it",
+        "oms/manager.py",
+        "the other lot's stop is resized once the list told the end of a sell of a part",
+        ("            if leg.terminal:\n                self._told.add(leg.cid)\n", ""),
+    ),
+    b(
+        "V3-6",
+        "unit/test_sell_unread.py::test_v3_6_with_the_list_unread_too_the_lots_are_paged_and_the_stop_is_back_when_it_reads",
+        "oms/manager.py",
+        "lots left without a stop while neither read tells the sell's end are not paged",
+        (
+            "if covered < t.held and (rows is not None or self._list_unread >= 2):",
+            "if False:",
+        ),
+    ),
+    b(
+        "V3-6",
+        "unit/test_sell_unread.py::test_v3_6_a_sell_that_timed_out_without_a_crash_is_settled_like_one_lost_in_a_crash",
+        "oms/manager.py",
+        "only an order lost in a crash is settled",
+        (
+            "                t.relinked.append(c)\n        legs = [",
+            "                pass\n        legs = [",
+        ),
+    ),
 ]
 
 

@@ -626,6 +626,9 @@ trade is open (a disarm, an expiry or an arming withdrawn never removes it then)
 unit/test_order_lookups.py (the pause of one order, whose turn it is) and unit/test_entry_from_list.py (the entry found
 in the order list). `doubles/real_reads.py` puts the real adapter's reads, pauses and call budget in front of the double.
 
+unit/test_sell_unread.py (a sell no lookup answers for, V3-6; an order every lookup answers "not there" for, V3-1) and
+unit/test_lost_order_edges.py (each edge of the rule that settles a lost order, V3-7).
+
 ## Re-review (A, B, C, D5)
 
 The re-review's items, its reviewer-GREEN guards (`G-E*`) and the core re-pin's Pager.check. Tests in
