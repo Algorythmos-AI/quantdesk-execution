@@ -1,0 +1,5 @@
+8ca87fb|tests/probe_k33.py exit 0|-
+8ca87fb|tests/probe_k33.py exit 10|-
+8ca87fb|tests/probe_k33.py flatten 0|-
+8ca87fb|tests/probe_k33.py kill 0|-
+8ca87fb|tests/probe_k33.py database 0|-
