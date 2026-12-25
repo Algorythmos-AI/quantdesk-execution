@@ -12,8 +12,9 @@ next arming refused by the same block file (`write_not_flat_block`), whether or 
 
 Every run, whatever its outcome, also writes `eod/<date>.json` (H4, design 19.0): when it ran, how many orders were
 compared, how many disagreed, how many open broker orders the journal does not know (orphans), and its code; and
-`block_unwritten` when it owed a block and could not write it. A figure that could not be read is null, never 0. It
-is evidence for the daily report and blocks nothing.
+`block_unwritten` when it owed a block and could not write it, `not_flat` when a mismatch's night was not flat either.
+`ran_at` is the run's start. A figure that could not be read is null, never 0. It is evidence for the daily report and
+blocks nothing.
 """
 
 from __future__ import annotations

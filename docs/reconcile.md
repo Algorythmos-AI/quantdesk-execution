@@ -61,25 +61,40 @@ postmortem is written, plan section 9). The job also records the day's P&L (equi
 Fills that agree do not make a clean night (EODF). The same run reads the broker's positions and counts the gateway's
 own open trades. From the session's close on (13:00 on a half day), a position still held or a trade still open is
 `EOD_NOT_FLAT`: paged once, exit 3, and the next arming refused by the same `/data/reconcile_block.json` (`{"date",
-"mismatches": 0, "code": "EOD_NOT_FLAT"}`; a block already there is left as it is). That is decided, and the block
-written, before the fills, the account, the cash flows, the option events and the day's figures are read, and nothing
-that fails after it takes it away. When several things are true, the first row that applies is the outcome:
+"mismatches": 0, "code": "EOD_NOT_FLAT"}`; a block already there is left as it is). That is decided, the block
+written and the page sent, before the open orders, the fills, the cash flows, the option events and the day's figures
+are read, and nothing that fails after it takes them away. The day, and whether the session has closed, are those of
+the run's start, and so is the file's `ran_at`: midnight during a read changes nothing. When several things are true,
+the first row that applies is the outcome:
 
 | What the run found | Code | Exit | Block |
 |---|---|---|---|
 | the fills were read and disagree | `RECONCILE_MISMATCH` | 3 | written (over a not-flat one) |
 | something held, or a trade open, after the close | `EOD_NOT_FLAT` | 3 | written, unless one is there |
-| the fills or the account could not be read | `EOD_RECONCILE_BROKER_UNREADABLE` | 1 | none |
-| something held, or a trade open, before the close | `EOD_RECONCILE_FAILED` | 3 | none, and no page |
+| the fills or the account could not be read, or the key opened another account | `EOD_RECONCILE_BROKER_UNREADABLE` | 1 | none |
+| something held, or a trade open, before the close | `EOD_RECONCILE_FAILED` | 3 | none, and no page for it |
 | the positions could not be read, or not whole | `EOD_POSITIONS_UNREADABLE` | 1 | none |
 | the day's record could not be made, on a flat night or before the close | `EOD_RECONCILE_FAILED` | 1, the error is raised | none, and no page |
 | none of these | `OK` | 0 | none |
 
-Every outcome but `OK` is paged by its code, unless the table says no page. Three more pages can follow it, each with the
-outcome unchanged: `EOD_BLOCK_UNWRITTEN` (a block was owed and could not be written: **nothing refuses the next
-arming**, so the owner must not arm; the result file then carries `"block_unwritten": true`),
-`EOD_RECONCILE_BROKER_UNREADABLE` (the fills or the account were not read on a night that has a worse outcome) and
-`EOD_RECONCILE_FAILED` (a part of the day's record, its P&L or its deliveries, is missing).
+The outcome is one code, but the owner is told of everything that is true: a row that applies is paged by its code
+unless the table says no page, also when an earlier row is the outcome (a mismatch on a night not flat pages both, and
+the result file then carries `"not_flat": true` beside the mismatch's code). Two more pages leave the outcome
+unchanged: `EOD_BLOCK_UNWRITTEN` (a block was owed and could not be written: **nothing refuses the next arming**, so
+the owner must not arm; the result file then carries `"block_unwritten": true`) and `EOD_RECONCILE_FAILED` (a part of
+the day's record, its P&L or its deliveries, is missing).
+
+A run before the close can end `OK` on a flat account, and a later run that dies leaves that file as it was: a reader
+of the night's result counts it only when its `ran_at` is at or after 16:00 New York of that session.
+
+**The account.** The job is a new process and has verified nothing, so it first reads the account and puts it to the
+owner's policy, by the same check as the service's start (QD-DEC-0005). When the key opened another account nothing of
+it is read or judged, and the policy's codes are paged too; a trade of our own that is still open is `EOD_NOT_FLAT` all
+the same. An account that could not be read is asked once more after the fills; until a read of it passes the run is
+never `OK`, what the key shows as held is still held, and an empty positions list closes no trade.
+
+**A fill** whose quantity is missing, no number, not whole or not above zero makes the fills unreadable: it is neither
+dropped nor cut to a whole number.
 
 **Held** is any quantity but zero: a short and a fraction of a share included, a row of zero not. A row that is not an
 object, or whose quantity does not read as a number, is a positions read that failed, never "nothing held"; what the
@@ -87,8 +102,16 @@ other rows show is still held.
 
 **Open** is every trade `entering`, `open`, `exiting` or `absent`, of any day and any engine, but one: an entry that
 never reached the broker stays `absent` for good, and stops counting once the positions were read whole and show none
-of its contract, nothing of it filled or was sold, and the 8 hours its order is still looked for (`LATE_WATCH`,
-`outbox/resolver.py`) are over. The night of that entry is therefore still `EOD_NOT_FLAT`; the next ones are not.
+of its contract, nothing of it filled or was sold, and one of these holds:
+
+- the broker answered the send with a refusal (a 4xx but 408 and 429, `insufficient buying power` for one). The
+  journal keeps it (the raw of the leg's `broker_response`), since this job is another process. Such an entry costs no
+  night;
+- the 8 hours its order is still looked for (`LATE_WATCH`, `outbox/resolver.py`) are over. After a timeout, a 408, a
+  429 or a 5xx the night of that entry is therefore still `EOD_NOT_FLAT`; the next ones are not.
+
+A fill of such an entry that shows up is a mismatch like any other. One limit: an entry still working whose trade file
+and journal are both gone leaves nothing to know it by, and on a flat account that night ends `OK`.
 
 The cash flows, the option events, the day's P&L and the deliveries are done whatever the outcome, unless the fills or
 the account could not be read. An option delivery held for the owner (section 4) is a position too: a night that ends

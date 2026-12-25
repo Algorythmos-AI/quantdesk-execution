@@ -1396,8 +1396,9 @@ in the `lease-db` CI job against Postgres 16 set up by quantdesk-infra's `compos
 The 16:45 reconcile compared fills only: a night that ended holding a contract, or with a trade of the gateway's still
 open, was written `OK` whenever the fills agreed. Now, from the session's close on, it is `EOD_NOT_FLAT` (paged once,
 the next arming refused by the reconcile block, exit 3) unless the fills were read and disagree, which is still
-`RECONCILE_MISMATCH`. The block is written before anything else is read, and nothing that fails later takes the block
-or the page away. With nothing known to be held or open, fills or an account that cannot be read are
+`RECONCILE_MISMATCH` (both are paged). Only the account and the positions are read before the block and its page, and
+nothing that fails later takes them away. An entry the broker refused is not an open trade once it was looked for and
+not found. With nothing known to be held or open, fills or an account that cannot be read, or another account, are
 `EOD_RECONCILE_BROKER_UNREADABLE`, and positions that cannot be read, or not whole, are `EOD_POSITIONS_UNREADABLE`
 (both paged, exit 1, no block). A block that cannot be written is paged too (`EOD_BLOCK_UNWRITTEN`). The run judges its
 own read of the broker (`jobs._positions`: `broker.positions()`), never the positions a gateway kept in memory from its
@@ -1420,6 +1421,10 @@ last good view. docs/reconcile.md section 2 has the table.
 - `test_eodflat_a_malformed_positions_row_is_unreadable_never_flat`
 - `test_eodflat_a_row_that_reads_beside_one_that_does_not_is_still_held`
 - `test_eodflat_a_malformed_row_is_said_and_the_rows_themselves_read_as_before`
+- `test_eodflat_a_fills_row_without_a_whole_quantity_is_unreadable_never_dropped` (missing, no number, not whole, zero, negative, no object)
+- `test_eodflat_our_own_fills_are_never_cut_to_a_whole_number`
+- `test_eodflat_a_bad_fills_row_never_hides_a_night_not_flat`
+- `test_eodflat_a_bad_fills_row_is_counted_and_the_rows_themselves_read_as_before`
 - `test_eodflat_a_flat_view_held_in_memory_is_never_a_flat_night` (nothing reads; positions and orders do not read)
 - `test_eodflat_a_contract_held_in_memory_never_stands_in_for_a_read_that_failed`
 - `test_eodflat_a_contract_held_in_memory_and_gone_at_the_broker_is_a_flat_night`
@@ -1429,6 +1434,10 @@ last good view. docs/reconcile.md section 2 has the table.
 - `test_eodflat_known_not_flat_is_never_lost_to_a_later_fault` (the fills, the account, the cash flows, the option events, the day's record, the deliveries; held and active)
 - `test_eodflat_the_block_is_there_before_anything_else_is_read`
 - `test_eodflat_a_run_ended_in_the_middle_leaves_the_block_and_the_night_s_code`
+- `test_eodflat_the_owner_is_told_before_anything_else_is_read`
+- `test_eodflat_the_page_follows_its_block`
+- `test_eodflat_each_thing_that_is_true_is_paged_once` (the positions flat, held, unreadable; the fills agree, a mismatch, unreadable)
+- `test_eodflat_positions_not_read_are_told_with_a_trade_open_before_the_close`
 - `test_eodflat_the_owner_is_also_told_what_a_not_flat_run_could_not_do`
 - `test_eodflat_a_part_that_fails_does_not_stop_the_next_one`
 - `test_eodflat_a_mismatch_outranks_all_and_is_never_lost_to_a_later_fault`
@@ -1437,6 +1446,8 @@ last good view. docs/reconcile.md section 2 has the table.
 - `test_eodflat_a_data_folder_that_cannot_be_read_is_not_taken_for_a_block_already_there`
 - `test_eodflat_a_mismatch_s_page_goes_out_too_when_its_block_cannot_be_written`
 - `test_eodflat_a_block_not_written_and_a_later_fault_are_all_told`
+- `test_eodflat_a_run_ended_after_a_block_it_could_not_write_has_said_so`
+- `test_eodflat_two_blocks_not_written_are_told_once`
 - `test_eodflat_the_result_file_says_nothing_of_a_block_that_was_written_or_not_owed`
 - `test_eodflat_a_trade_open_before_the_close_is_not_judged_and_never_ok`
 - `test_eodflat_a_flat_account_before_the_close_ends_clean_and_the_night_is_judged_after_it`
@@ -1445,11 +1456,26 @@ last good view. docs/reconcile.md section 2 has the table.
 - `test_eodflat_with_no_calendar_to_say_the_session_is_open_the_night_is_judged`
 - `test_eodflat_the_1645_run_does_not_wait_on_a_calendar`
 - `test_eodflat_a_mismatch_and_a_broker_not_read_are_told_before_the_close_as_ever`
+- `test_eodflat_midnight_during_a_read_changes_nothing` (each read of the run)
+- `test_eodflat_a_run_begun_before_the_close_is_one_whenever_it_ends`
 - `test_eodflat_an_entry_that_never_reached_the_broker_does_not_block_every_night`
 - `test_eodflat_an_absent_entry_is_open_until_its_late_watch_is_over`
 - `test_eodflat_everything_else_about_an_open_trade_stays_strict` (nine cases)
+- `test_eodflat_an_entry_the_broker_refused_does_not_cost_the_next_night` (400, 403, 404, 422)
+- `test_eodflat_any_answer_that_is_no_refusal_stays_open_for_the_late_watch` (a timeout, 408, 429, 5xx, no status)
+- `test_eodflat_a_refused_entry_is_let_go_on_nothing_less_than_all_the_conditions`
+- `test_eodflat_a_fill_of_a_refused_entry_that_shows_up_is_a_mismatch`
+- `test_eodflat_the_refusal_is_all_a_restart_learns_from_its_new_journal_field`
+- `test_eodflat_a_job_that_reads_its_own_account_and_finds_it_flat_is_ok`
+- `test_eodflat_the_key_opens_another_account_is_never_ok`
+- `test_eodflat_the_other_account_is_found_out_by_a_later_read_of_the_run`
+- `test_eodflat_an_account_that_cannot_be_read_is_never_ok`
+- `test_eodflat_an_account_that_cannot_be_read_does_not_hide_what_its_key_holds`
+- `test_eodflat_an_account_read_at_the_second_try_is_verified_for_the_whole_run`
+- `test_eodflat_an_empty_account_that_is_not_known_to_be_ours_closes_no_trade`
 - `test_eodflat_the_not_flat_block_names_the_date_and_its_own_code_and_no_mismatch`
 - `test_eodflat_a_block_already_there_is_left_as_the_owner_will_find_it`
+- `test_eodflat_a_delivery_is_protected_and_closed_for_the_owner_while_the_block_stands`
 - `test_eodflat_the_rest_of_the_run_is_still_done` (held, active, unreadable)
 
 ## D032: the account is verified before any send (QD-DEC-0005, D-032; unit/test_d032_account_gate.py)
