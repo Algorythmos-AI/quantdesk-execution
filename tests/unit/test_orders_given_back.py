@@ -31,6 +31,7 @@ from doubles.rig import OCC, Rig
 from quantdesk_execution.broker import statuses
 from quantdesk_execution.broker.alpaca import AlpacaBroker
 from quantdesk_execution.broker.base import BrokerRejected, TransportError
+from quantdesk_execution.oms.manager import OmsConfig
 from quantdesk_execution.oms.trades import Trade
 from quantdesk_execution.types import BrokerOrder, OrderRequest
 from unit.test_exit_saves_unwritten import (
@@ -47,6 +48,7 @@ from unit.test_exit_saves_unwritten import (
 from unit.test_exits_under_faults import Disk, always, covered
 
 UNREAD = "ORDER_LIST_UNREADABLE"
+LEASE_RUNS_OUT_S = 120.0
 
 
 def _no_space(*a: object, **k: object) -> None:
@@ -78,9 +80,15 @@ def _full_disk_exit(
     return doc
 
 
-def _restarted(r: Rig, disk: Disk) -> Trade:
+def _next(r: Rig, disk: Disk) -> Trade:
+    """A new process, the disk with room again, once the lease of the one before has run out."""
     disk.full = None
-    t = next_process(r)
+    r.clock.sleep(LEASE_RUNS_OUT_S)
+    return next_process(r)
+
+
+def _restarted(r: Rig, disk: Disk) -> Trade:
+    t = _next(r, disk)
     assert r.journal.healthy and t.state == "open" and t.exit_cids == []  # what is on the disk says nothing of it
     return t
 
@@ -164,10 +172,11 @@ def test_ff1_an_exit_asked_before_the_first_poll_finds_the_sell_first(
     _more_lots(r)
     t = _restarted(r, disk)
     r.fill_sells_when_sleeping(SYM)
-    r.clock.sleep(300)  # the lease of the process before has run out
     assert r.lease.acquire() and r.gw.last_view is None  # held, and no poll yet
     orders = set(r.b.orders)
-    r.submit(r.intent(kind, qty=LOTS, limit=19.97 if kind == "exit" else None, stop=None))
+    flatten = r.intent("flatten", qty=LOTS, limit=None, stop=None, otype="market", reason="KILL")
+    res = r.submit(flatten if kind == "flatten" else exit_doc(r, 19.97))
+    assert res.status == "accepted" and res.detail["flat"] is True
     assert sold(r) == LOTS and set(r.b.orders) == orders and t.state == "closed" and t.held == 0
 
 
@@ -193,8 +202,8 @@ def test_ff1_the_time_an_adopted_sell_has_worked_runs_from_when_the_broker_took_
     r, _, disk = opened(tmp_path, monkeypatch)
     _full_disk_exit(r, disk)
     (first,) = r.b.working(SYM)
-    _restarted(r, disk)
-    r.clock.sleep(60)  # the process was down for a minute: the sell's two seconds are long over
+    r.cfg = OmsConfig()  # production's times: a sell may work for longer than one poll waits
+    _restarted(r, disk)  # the process was down for longer than that
     r.beat()
     r.gw.poll()
     assert r.b.orders[first.id].status == "canceled"
@@ -264,8 +273,7 @@ def test_ff1_a_stop_that_went_back_while_the_disk_was_full_is_the_trade_s_one_st
     _full_disk_exit(r, disk, dies_at="")  # it did not fill: the sell was cancelled and a new stop rests
     (stop,) = r.b.resting_stops(SYM)
     pages = len(r.pages)
-    disk.full = None
-    t = next_process(r)
+    t = _next(r, disk)
     known = set(r.b.orders)
     polls(r, 10)
     assert t.stop_broker_id == stop.id and [x.id for x in r.b.resting_stops(SYM)] == [stop.id]
@@ -282,10 +290,8 @@ def test_ff6_lots_whose_stop_went_back_while_the_disk_was_full_can_still_be_sold
     r, _, disk = opened(tmp_path, monkeypatch)
     _full_disk_exit(r, disk, dies_at="")
     (stop,) = r.b.resting_stops(SYM)
-    disk.full = None
-    t, check = next_process(r), _one_at_a_time(r)
+    t, check = _next(r, disk), _one_at_a_time(r)
     known = set(r.b.orders)
-    r.clock.sleep(300)  # the lease of the process before has run out
     polls(r, 2, check)
     r.fill_sells_when_sleeping(SYM)
     if drive == "kill3":
@@ -303,9 +309,8 @@ def test_ff1_a_stop_sent_on_an_earlier_day_is_found_too(tmp_path: Path, monkeypa
     r, _, disk = opened(tmp_path, monkeypatch)
     _full_disk_exit(r, disk, dies_at="")
     (stop,) = r.b.resting_stops(SYM)
-    disk.full = None
     r.clock.sleep(24 * 3600)
-    t = next_process(r)
+    t = _next(r, disk)
     polls(r, 3)
     assert t.stop_broker_id == stop.id and [x.id for x in r.b.resting_stops(SYM)] == [stop.id]
 
@@ -331,11 +336,16 @@ def test_ff1_the_next_sell_never_takes_an_id_the_broker_has(tmp_path: Path, monk
     (second,) = [x for x in r.b.working(SYM) if x.type == "limit"]
     assert refused and second.cid.endswith("-x1")
     t, check = _restarted(r, disk), _one_at_a_time(r)
-    r.kill(3)
-    polls(r, 3, check)
+    polls(r, 3, check)  # it did not fill: it is cancelled and the stop rests again
     r.fill_sells_when_sleeping(SYM)
-    polls(r, 20, check)
-    assert t.state == "closed" and sold(r) == LOTS and len(set(r.b.placed)) == len(r.b.placed)
+    r.submit(exit_doc(r, 19.96))
+    polls(r, 1, check)
+    assert (
+        t.exit_cids[-1].endswith("-x2")
+        and t.state == "closed"
+        and sold(r) == LOTS
+        and len(set(r.b.placed)) == len(r.b.placed)
+    )
 
 
 # ---- what is not evidence ------------------------------------------------------------------------------------------------
@@ -377,9 +387,8 @@ def test_ff1_while_the_list_cannot_be_read_nothing_is_sold_or_cancelled_and_it_i
     r.fill_sells_when_sleeping(SYM)
     r.kill(3)
     for _ in range(20):
-        res = r.submit(exit_doc(r, 19.97))
-        assert res.detail.get("flat") is not True
         polls(r, 1)
+        assert r.submit(exit_doc(r, 19.97)).detail.get("flat") is not True
     assert set(r.b.orders) == set(orders) and sold(r) == LOTS
     assert r.pages[pages:].count(UNREAD) == 1  # paged once while it lasts
     assert t.state == "open" and any("ORDER_LIST" in str(n[1]) for n in t.notes)
@@ -432,8 +441,7 @@ def test_ff1_while_the_list_cannot_be_read_a_known_sell_is_neither_cancelled_nor
     with pytest.raises(ProcessDied):
         r.submit(exit_doc(r))
     (first,) = [x for x in r.b.working(SYM) if x.type == "limit"]
-    disk.full = None
-    t = next_process(r)
+    t = _next(r, disk)
     _list_fails(r)
     r.kill(3)
     polls(r, 10)
@@ -510,8 +518,7 @@ def test_ff1_an_order_found_while_the_journal_still_takes_nothing_is_the_trade_s
     (first,) = r.b.working(SYM)
     r.b.fill(first.id, "19.98")
     _more_lots(r)
-    disk.full = None
-    t = next_process(r)
+    t = _next(r, disk)
     disk.full = always
     r.fill_sells_when_sleeping(SYM)
     r.kill(3)
@@ -548,8 +555,7 @@ def test_ff1_an_option_s_lost_sell_is_found_the_same_way(tmp_path: Path, monkeyp
     (first,) = [x for x in r.b.working(OCC) if x.type == "limit"]
     r.b.fill(first.id, "1.98")
     r.b.pos[OCC][0] += held
-    disk.full = None
-    t = next_process(r)
+    t = _next(r, disk)
     r.kill(3)
     r.fill_sells_when_sleeping(OCC)
     polls(r, 10)
