@@ -118,11 +118,13 @@ class OMS:
         self._views_agree: dict[str, int] = {}  # trade -> fresh views in a row that show its lost order never arrived
         self._no_stop_paged: set[str] = set()  # trades paged NO_STOP_ORDER_UNKNOWN by this process
         self._fresh = False  # this poll read the account, the open orders and the positions whole
-        self._unanswered: dict[str, tuple[int, int]] = {}  # trade -> polls in a row its entry could not be looked up
+        # trade -> polls in a row its entry could not be looked up; our order id -> the same for a sell or a stop
+        self._unanswered: dict[str, tuple[int, int]] = {}
         self._list: tuple[int, list[BrokerOrder] | None] = (-1, None)  # the round of the last order-list read, its rows
         self._list_tries, self._list_unread = 0, 0
         self._list_at: dt.datetime | None = None
         self._positions: Mapping[str, Position] = {}  # this poll's
+        self._orders: list[BrokerOrder] = []  # and its open orders
         self._part_tried: dict[str, dt.datetime] = {}  # trade -> the last try of `_part_stops`
         sender.past_deadline = self.past_deadline
         sender.stop_owner = self.stop_owner
@@ -371,7 +373,7 @@ class OMS:
 
     # ---- per poll ----------------------------------------------------------------------------------------------
     def sync(self, t: Trade, positions: Mapping[str, Position], open_orders: list[BrokerOrder]) -> None:
-        self._positions = positions
+        self._positions, self._orders = positions, open_orders
         if t.state in ("entering", "absent"):
             self._sync_entry(t)
         if t.state in ("open", "exiting"):
@@ -448,10 +450,7 @@ class OMS:
         if not t.option:
             return False
         if failed is None:
-            n, rnd = self._unanswered.get(t.trade_id, (0, -1))
-            if rnd != self.s.turns.round:
-                self._unanswered[t.trade_id] = (n + 1, self.s.turns.round)
-            failed = self._unanswered[t.trade_id][0]
+            failed = self._polls_unanswered(t.trade_id)
         if failed < 2:
             return False
         rows = self._entry_list()
@@ -466,8 +465,29 @@ class OMS:
             self._no_stop(t)
         return False
 
+    def _polls_unanswered(self, key: str) -> int:
+        """Counts this poll, once, as one more in a row in which this order could not be looked up."""
+        n, rnd = self._unanswered.get(key, (0, -1))
+        if rnd != self.s.turns.round:
+            self._unanswered[key] = (n + 1, self.s.turns.round)
+        return self._unanswered[key][0]
+
+    def _sell_from_list(self, t: Trade, leg: Any) -> bool:
+        """A sell or a stop of the trade that has left the open orders and could not be looked up, two polls in a row, is
+        looked for in the order list as an entry is (V3-6): until its end is known its lots have neither a sell nor a
+        stop. True: the list shows it. While neither tells its end and lots are without a stop, that is paged."""
+        if self._polls_unanswered(leg.cid) < 2:
+            return False
+        rows = self._entry_list()
+        if rows is not None and self.s.from_list(leg, rows):
+            return True
+        if rows is not None or self._list_unread >= 2:
+            if sum(o.remaining for o in self.stops_resting(t, self._orders)) < t.held:
+                self._no_stop(t)
+        return False
+
     def _entry_list(self) -> list[BrokerOrder] | None:
-        """The order list for every such entry: read at most once a round, and not again for 5, 10, 20, then 30 s, so
+        """The order list for every such order: read at most once a round, and not again for 5, 10, 20, then 30 s, so
         at most four times in any minute whatever the number of trades. None: not read now."""
         rnd, now = self.s.turns.round, self.s.resolver.steady()
         if rnd and self._list[0] == rnd:
@@ -479,6 +499,7 @@ class OMS:
             elif since < ENTRY_LIST_S[min(self._list_tries, len(ENTRY_LIST_S)) - 1]:
                 return None
         legs = [x for t in self.active() if (x := self.s.ob.legs.get(t.entry_cid)) is not None and not x.terminal]
+        legs += [x for c in self._unanswered if (x := self.s.ob.legs.get(c)) is not None and not x.terminal]
         rows: list[BrokerOrder] | None = None
         try:
             rows = self.s.b.orders_since(min(self.s.resolver.history_from(x) for x in legs), priority=True)
@@ -500,8 +521,10 @@ class OMS:
             if not leg.terminal:
                 try:
                     self.s.view(leg.broker_id, priority=True)
+                    self._unanswered.pop(cid, None)
                 except TransportError:
-                    continue
+                    if not self._sell_from_list(t, leg):
+                        continue
             if (
                 leg.filled_qty
                 and leg.avg_price is not None
