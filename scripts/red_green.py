@@ -610,7 +610,7 @@ BREAKS: list[Break] = [
         "gateway.py",
         "the guard's answer ignored",
         (
-            '        if not d.ok or d.size is None:\n            return Result("refused", list(d.codes) or ["SIZE_ZERO"])\n        qty = d.size.qty',
+            '        if not d.ok or d.size is None:\n            return Result("refused", list(d.codes) or ["SIZE_ZERO"])\n        qty = self.auto.cap_qty(self.arming, d.size.qty)',
             '        qty = d.size.qty if d.size is not None else int(intent["qty"])',
         ),
     ),
@@ -868,8 +868,8 @@ BREAKS += [
         "gateway.py",
         "an arming the source withdrew keeps the marker on the refusal of an earlier poll",
         (
-            "raw is None or self._journal_arm_gone:",
-            "raw is None:",
+            "raw is None or self._journal_arm_gone or auto_arm.raw_is_auto(raw):",
+            "raw is None or auto_arm.raw_is_auto(raw):",
         ),
     ),
     b(
@@ -12435,6 +12435,7 @@ BREAKS += [
 AM, AC, AF = "unit/test_auto_arm_marker.py", "unit/test_auto_arm_confirm.py", "unit/test_auto_arm_first_night.py"
 AT, AH, AW = "unit/test_auto_arm_take.py", "unit/test_auto_arm_chain.py", "unit/test_auto_arm_word.py"
 AUS, AFV = "unit/test_auto_arm_suspended.py", "unit/test_auto_arm_flat_view.py"
+AG, AO, AN = "unit/test_auto_arm_gateway.py", "unit/test_auto_arm_holes.py", "unit/test_auto_arm_wiring.py"
 AJ, AE, AR = "unit/test_auto_arm_clean.py", "unit/test_auto_arm_eod.py", "unit/test_auto_arm_requester.py"
 BREAKS += [
     b(
@@ -13080,6 +13081,117 @@ BREAKS += [
         "auto_arm/flat_view.py",
         "a sent order of unknown fate is not counted",
         ("len(listed) + len(unseen)", "len(listed)"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AG}::test_hook_every_disarm_names_its_reason_in_the_marker",
+        "gateway.py",
+        "a disarm writes no suspended marker",
+        ("            self.auto.suspend(code)  # every disarm keeps automatic arming off, a repeated one too\n", ""),
+    ),
+    b(
+        "AUTOARM",
+        f"{AG}::test_hook_a_restart_under_an_automatic_arming_suspends_and_never_restores_it",
+        "gateway.py",
+        "an automatic arming is restored after a restart like the owner's",
+        ("        if raw == self._journal_arm and not auto:", "        if raw == self._journal_arm:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AG}::test_hook_a_restart_under_an_automatic_arming_suspends_and_never_restores_it",
+        "gateway.py",
+        "an automatic arming after a restart counts as one waiting to be restored",
+        (" or self._journal_arm_gone or auto_arm.raw_is_auto(raw):", " or self._journal_arm_gone:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AG}::test_hook_the_other_environment_refuses_the_automatic_arming",
+        "gateway.py",
+        "the chain's judgement of an automatic arming is not used",
+        (
+            "        codes = judged if judged is not None else self.pre_arm_codes(rec, account)",
+            "        codes = self.pre_arm_codes(rec, account)",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AG}::test_hook_the_take_and_a_refused_take_are_reported_to_the_api",
+        "gateway.py",
+        "the chain is not told of the take",
+        ("        self.auto.settle([])\n", ""),
+    ),
+    b(
+        "AUTOARM",
+        f"{AG}::test_hook_an_entry_under_the_automatic_arming_is_refused_before_the_confirmation_and_makes_no_trade",
+        "gateway.py",
+        "an entry is not held back until the confirmation",
+        ("[*self.auto.entry_codes(self.arming), *sorted(self.entries_off)]", "[*sorted(self.entries_off)]"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AG}::test_hook_first_night_an_entry_for_ten_is_one_contract",
+        "gateway.py",
+        "the first night's quantity is the engine's",
+        ("self.auto.cap_qty(self.arming, d.size.qty)", "d.size.qty"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AG}::test_hook_a_dropped_arming_writes_no_disarm_row_and_removes_the_armed_marker",
+        "gateway.py",
+        "an unconfirmed arming is kept by the gateway",
+        ("            if act == auto_arm.DROP:", "            if False:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AG}::test_hook_a_dropped_arming_leaves_no_kept_answer_that_says_armed",
+        "gateway.py",
+        "a kept answer still says armed when the arming is let go",
+        ("                self._drop_kept()  # G-2: before the arming ends, as at every other end of one\n", ""),
+    ),
+    b(
+        "AUTOARM",
+        f"{AO}::test_hole_b_a_kill_between_the_take_and_the_confirmation_suspends",
+        "gateway.py",
+        "a kill under an automatic arming does not disarm it",
+        ("            elif act == auto_arm.KILL:", "            elif False:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AN}::test_wiring_build_gives_the_serving_gateway_its_chain",
+        "runtime.py",
+        "the gateway is built without the chain",
+        ("        auto=chain,\n", ""),
+    ),
+    b(
+        "AUTOARM",
+        f"{AN}::test_wiring_the_markers_report_has_a_client_of_its_own_with_the_gateways_key",
+        "runtime.py",
+        "the marker's report shares the polls' client",
+        (
+            "ApiClient(settings.api_url, settings.api_key_id, secrets.qd_publish_key).report_suspended,",
+            "api.report_suspended,",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AN}::test_wiring_a_serve_that_starts_under_an_automatic_arming_suspends",
+        "runtime.py",
+        "a start under an automatic arming is not looked for",
+        ("    chain.started()  #", "    pass  #"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AN}::test_wiring_a_job_beside_the_gateway_suspends_nothing_and_tells_nothing",
+        "runtime.py",
+        "a scheduled job counts as the serving gateway",
+        ("        serving=not job,", "        serving=True,"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AN}::test_wiring_serve_writes_the_flat_view_after_each_poll",
+        "__main__.py",
+        "serve writes no flat view",
+        ("            flat.write()", "            pass"),
     ),
 ]
 

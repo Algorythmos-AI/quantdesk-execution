@@ -1681,8 +1681,7 @@ price; a real zero is passed on.
 ## Automatic arming, the order service's side (unit/test_auto_arm_*.py)
 
 The chain is `quantdesk_execution.auto_arm`; each module has its own tests and each guard a red/green entry
-(`AUTOARM`). Tests that drive the real gateway (`test_auto_arm_holes.py`, `test_auto_arm_gateway.py`) need the
-gateway's calls into the chain.
+(`AUTOARM`).
 
 - `test_auto_arm_marker.py`: the suspended marker (unreadable is suspended; the first stop stands; cleared only by
   a later standing yes, never when it has no readable time)
@@ -1700,3 +1699,5 @@ gateway's calls into the chain.
 - `test_auto_arm_requester.py`: the requester job (`request`, `state`)
 - `test_auto_arm_api.py`, `test_auto_arm_config.py`, `test_auto_arm_word.py`: the api calls, the decisions folder
   setting, the word check's one allowed line
+- `test_auto_arm_gateway.py`, `test_auto_arm_holes.py`: the chain through the real gateway (every hook);
+  `test_auto_arm_wiring.py`: `build` gives the gateway its chain, `serve` writes the flat view after each poll
