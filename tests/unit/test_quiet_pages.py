@@ -46,6 +46,8 @@ LISTED = (
     "PROTECT_FAILED_CLOSING",
     "STOP_LIMIT_UNFILLED",
     "PROTECTED_SHORTFALL",
+    "STOP_UNDERSIZED",
+    "FLATTEN_NOT_FLAT",
     "SHORT_DELIVERY",
     "LATCH_EXIT_NOT_FLAT",
     "LATCH_HELD_PAST_CLOSE",
@@ -108,10 +110,64 @@ def pages_of(q: QuietPages | None, ledger: Path | None = None) -> tuple[runtime.
         "22:00-07:00 Europe/Berlin x",
         "٢٢:00-07:00 Europe/Berlin",
         "07:00 22:00 Europe/Berlin",
+        # a zone that is not Area/City, though the zone files have it
+        "22:00-07:00 UTC",
+        "22:00-07:00 EST",
+        "22:00-07:00 Factory",
+        "22:00-07:00 Europe/",
+        "22:00-07:00 /Berlin",
+        "22:00-07:00 Europe//Berlin",
+        # more than twelve hours: start and end the wrong way round
+        "07:00-22:00 Europe/Berlin",
+        "19:00-07:01 Europe/Berlin",
+        "07:00-19:01 Europe/Berlin",
+        "00:00-23:59 Europe/Berlin",
+        "22:00-21:59 Europe/Berlin",
+        # the rest of the table the api's tests have: both read the setting the same way
+        "22-07 Europe/Berlin ",
+        "22:00-07:00 ",
+        " 22:00-07:00 Europe/Berlin",
+        "24:00-07:00 Europe/Berlin",
+        "22:00-07:00 ../Berlin",
+        "21:00-09:01 Europe/Berlin",
+        "08:00-20:01 Europe/Berlin",
     ],
 )
 def test_qp_a_setting_that_is_missing_malformed_or_names_no_time_zone_gives_no_quiet_hours(bad: str | None) -> None:
     assert QuietHours.parse(bad) is None
+
+
+@pytest.mark.parametrize(
+    "good",
+    [
+        "19:00-07:00 Europe/Berlin",  # twelve hours to the minute, across midnight
+        "07:00-19:00 Europe/Berlin",  # and inside one day
+        "12:00-00:00 Europe/Berlin",
+        "00:00-12:00 Europe/Berlin",
+        "23:59-00:00 Europe/Berlin",
+        NIGHT,
+        "21:00-09:00 Europe/Berlin",
+        "08:00-20:00 Europe/Berlin",
+        "22:00-07:00 America/New_York",
+        "22:00-07:00 America/Argentina/Buenos_Aires",
+        "22:00-07:00 America/Port-au-Prince",
+        "22:00-07:00 Etc/UTC",  # it has a slash: usable
+    ],
+)
+def test_qp_up_to_twelve_hours_in_an_area_and_city_are_quiet_hours(good: str) -> None:
+    hours = QuietHours.parse(good)
+    assert hours is not None and hours.zone.key == good.split(" ")[1]
+
+
+def test_qp_quiet_now_says_whether_pages_go_without_sound_now_and_never_raises() -> None:
+    assert quiet(None, IN).quiet_now() is True and quiet(None, OUT).quiet_now() is False
+    assert quiet(None, IN, None).quiet_now() is False
+    q = quiet(None, IN)
+    q.on = False  # the channels do not carry the rule: every page rings
+    assert q.quiet_now() is False
+    q = quiet(None, IN)
+    q._now = lambda: dt.datetime(2026, 12, 1, 23, 0)  # not known: as the pages themselves, it rings
+    assert q.quiet_now() is False
 
 
 def test_qp_the_setting_is_read_from_its_variable_and_has_no_default() -> None:
@@ -227,7 +283,8 @@ def test_qp_a_trade_state_that_cannot_be_read_rings(code: str, holds: Callable[[
         "LATCH_STOP_SLIPPAGE",
         "LATCH_DATABASE_LOST",
         "ARM_WINDOW_NOT_READY",
-        "STOP_UNDERSIZED_T2",
+        "STOP_MOVE_WAITING_T2",
+        "FLATTEN_FAILED_T2",
         "OVERNIGHT_HOLD",
         "PROTECT_MISSING_X",
     ],

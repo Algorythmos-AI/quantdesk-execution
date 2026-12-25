@@ -1,0 +1,397 @@
+"""QP: FLATTEN_NOT_FLAT. A close of the gateway's own (kill 3, the session's end, the expiry flatten) that has gone on
+for five minutes with the trade still held gets one page a trade, whatever kept it from filling. It is a page only."""
+
+from __future__ import annotations
+
+import ast
+import datetime as dt
+import json
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+from quantdesk_core.clock import ET
+from quantdesk_core.kill import KillFiles, KillState
+
+from doubles.rig import OCC, Rig
+from quantdesk_execution import runtime
+from quantdesk_execution.broker.base import TransportError
+from quantdesk_execution.oms.trades import Trade
+from quantdesk_execution.quiet import QuietHours, QuietPages, listed
+
+SRC = Path(__file__).resolve().parents[2] / "src" / "quantdesk_execution"
+CODE = "FLATTEN_NOT_FLAT"
+STEP = 5
+
+
+def stock(r: Rig, symbol: str = "ABC") -> Trade:
+    return r.entered(symbol=symbol)[1]
+
+
+def option(r: Rig) -> Trade:
+    r.quotes.set(OCC, "1.95", "2.05")
+    doc = r.intent(engine="options_clone", option=True, qty=1, limit=2.0, stop=1.5, max_loss=300)
+    assert r.submit(doc).status == "accepted"
+    t = r.trade(doc)
+    r.b.fill(t.entry_cid, "2.00")
+    r.beat()
+    r.gw.poll()
+    return t
+
+
+def armed(tmp_path: Path, now: dt.datetime | None = None) -> Rig:
+    r = Rig(tmp_path, now=now) if now else Rig(tmp_path)
+    r.arm()
+    return r
+
+
+def polls(r: Rig, until: dt.datetime, quote: Callable[[], None] = lambda: None) -> None:
+    """A poll every five seconds up to and at `until`. Nobody takes a sell unless the test says so."""
+    while r.clock() < until:
+        r.clock.t = min(r.clock.t + dt.timedelta(seconds=STEP), until)
+        r.beat()
+        quote()
+        r.gw.poll()
+
+
+def after(r: Rig, s: float) -> dt.datetime:
+    return r.clock() + dt.timedelta(seconds=s)
+
+
+# ---- what starts it, and what keeps the close from filling ----------------------------------------------------------
+def _no_quote(r: Rig) -> None:
+    r.quotes.q.clear()
+
+
+def _halted(r: Rig) -> None:
+    r.quotes.set("ABC", "19.99", "20.01", halted=True)
+
+
+def _no_bid(r: Rig) -> None:
+    r.quotes.set("ABC", "0", "20.01")
+
+
+def _no_lease(r: Rig) -> None:
+    class Lost(Exception):
+        code = "LEASE_NOT_HELD"
+
+    def lost(*_a: object, **_k: object) -> bool:
+        raise Lost
+
+    r.oms._flatten = lost  # type: ignore[method-assign]
+
+
+@pytest.mark.parametrize(
+    ("cause", "told"),
+    [
+        (_no_quote, "FLATTEN_DEFERRED"),
+        (_halted, "FLATTEN_DEFERRED"),
+        (_no_bid, "FLATTEN_NO_BID"),
+        (_no_lease, "LEASE_NOT_HELD"),
+    ],
+    ids=["no quote", "halt", "no bid", "an error"],
+)
+def test_qp_a_kill_3_that_cannot_close_a_trade_is_paged_once_after_five_minutes(
+    tmp_path: Path, cause: Callable[[Rig], None], told: str
+) -> None:
+    r = armed(tmp_path)
+    t = stock(r)
+    r.kill(3)
+    cause(r)
+    start = r.clock()
+    r.beat()
+    r.gw.poll()
+    polls(r, start + dt.timedelta(seconds=299), lambda: cause(r))
+    assert told in r.pages and CODE not in r.pages and t.held == 10
+    polls(r, start + dt.timedelta(seconds=900), lambda: cause(r))
+    assert t.held == 10 and r.pages.count(f"{CODE}_T{t.page_no}") == 1
+    assert [n[1] for n in t.notes].count(CODE) == 1
+
+
+def test_qp_an_option_whose_price_steps_ran_out_is_paged_though_it_has_no_page_of_its_own(tmp_path: Path) -> None:
+    r = armed(tmp_path)
+    t = option(r)
+    r.kill(3)
+    polls(r, after(r, 330), lambda: r.quotes.set(OCC, "1.95", "2.05"))
+    assert t.flatten_attempts > len(r.cfg.flatten_collars_pct) and "FLATTEN_LADDER_EXHAUSTED" not in r.pages
+    assert t.held == 1 and r.pages.count(CODE) == 1
+
+
+def test_qp_the_session_end_and_the_expiry_flatten_count_from_when_they_are_due(tmp_path: Path) -> None:
+    for name, make, due in (
+        ("stock", stock, dt.datetime(2026, 12, 1, 15, 50, tzinfo=ET)),
+        ("option", option, dt.datetime(2026, 12, 4, 14, 45, tzinfo=ET)),
+    ):
+        (tmp_path / name).mkdir()
+        r = armed(tmp_path / name, due.replace(hour=14, minute=0))
+        t = make(r)
+        r.quotes.q.clear()
+        polls(r, due - dt.timedelta(seconds=1))
+        assert t.own_flatten_at == ""
+        polls(r, due + dt.timedelta(seconds=299))
+        assert CODE not in r.pages, name
+        polls(r, due + dt.timedelta(seconds=310))
+        assert t.held > 0 and r.pages.count(CODE) == 1, name
+
+
+def test_qp_the_page_goes_out_at_300_seconds_and_not_before(tmp_path: Path) -> None:
+    r = armed(tmp_path)
+    stock(r)
+    r.quotes.q.clear()
+    r.kill(3)
+    start = r.clock()
+    r.beat()
+    r.gw.poll()
+    for s, want in ((299.9, 0), (300, 1)):
+        r.clock.t = start + dt.timedelta(seconds=s)
+        r.beat()
+        r.gw.poll()
+        assert r.pages.count(CODE) == want
+
+
+# ---- once a trade, and only while it is held ------------------------------------------------------------------------
+def test_qp_each_trade_has_its_own_page(tmp_path: Path) -> None:
+    r = armed(tmp_path)
+    a, b = stock(r), stock(r, "XYZ")
+    r.quotes.q.clear()
+    r.kill(3)
+    polls(r, after(r, 600))
+    assert a.page_no != b.page_no
+    assert [r.pages.count(f"{CODE}_T{t.page_no}") for t in (a, b)] == [1, 1]
+
+
+def test_qp_a_close_that_fills_in_time_is_not_paged(tmp_path: Path) -> None:
+    r = armed(tmp_path)
+    t = stock(r)
+    r.quotes.q.clear()
+    r.kill(3)
+    polls(r, after(r, 280))
+    r.fill_sells_when_sleeping("ABC")
+    polls(r, after(r, 400), lambda: r.quotes.set("ABC", "19.99", "20.01"))
+    assert t.state == "closed" and CODE not in r.pages
+
+
+def test_qp_an_entry_with_nothing_filled_is_not_a_trade_that_cannot_be_closed(tmp_path: Path) -> None:
+    r = armed(tmp_path)
+    _, t = r.entered(fill=False)
+    r.b.slow_cancel = True  # the broker does not end the entry
+    r.kill(3)
+    polls(r, after(r, 400))
+    assert t.held == 0 and CODE not in r.pages
+
+
+def test_qp_a_close_an_engine_asked_for_is_not_the_gateway_s_own(tmp_path: Path) -> None:
+    r = armed(tmp_path)
+    t = option(r)
+    ask = r.intent(
+        "flatten", engine="options_clone", option=True, qty=1, limit=None, stop=None, otype="market", reason="FLAT"
+    )
+    assert r.submit(ask).status == "accepted"
+    polls(r, after(r, 400), lambda: r.quotes.set(OCC, "1.95", "2.05"))
+    assert t.held == 1 and t.own_flatten_at == "" and CODE not in r.pages
+
+
+def test_qp_a_kill_that_is_lowered_ends_the_count_and_a_new_one_starts_again(tmp_path: Path) -> None:
+    """Below 3 nothing is being closed: the trade goes on under its stop, and that is no danger."""
+    r = armed(tmp_path)
+    t = stock(r)
+    r.quotes.q.clear()
+    r.kill(3)
+    polls(r, after(r, 200))
+    KillFiles(r.control, r.engines[0], engines=r.engines).lower(KillState(1), "root", "owner", "TEST", r.clock())
+    polls(r, after(r, 200))
+    assert t.own_flatten_at == "" and CODE not in r.pages
+    r.kill(3)
+    polls(r, after(r, 290))
+    assert CODE not in r.pages
+    polls(r, after(r, 30))
+    assert r.pages.count(CODE) == 1
+
+
+def test_qp_a_kill_file_that_cannot_be_read_does_not_end_the_count(tmp_path: Path) -> None:
+    r = armed(tmp_path)
+    t = stock(r)
+    r.quotes.q.clear()
+    r.kill(3)
+    polls(r, after(r, 200))
+    since = t.own_flatten_at
+    (r.control / "ROOT").write_text("{", encoding="utf-8")
+    assert r.gw.kill.reading("gap_hunter").unreadable
+    polls(r, after(r, 120))
+    assert t.own_flatten_at == since != "" and r.pages.count(CODE) == 1
+
+
+# ---- a broker that does not answer, a restart, a full disk -----------------------------------------------------------
+@pytest.mark.parametrize("down", ["before it is due", "after it began"])
+def test_qp_a_broker_that_does_not_answer_does_not_stop_the_count(tmp_path: Path, down: str) -> None:
+    r = armed(tmp_path)
+    t = stock(r)
+    r.quotes.q.clear()
+
+    def unreachable() -> Any:
+        raise TransportError("HTTP 503")
+
+    def fail() -> None:
+        r.b.account = r.b.positions = r.b.open_orders = unreachable  # type: ignore[method-assign]
+
+    if down == "before it is due":
+        fail()
+        polls(r, after(r, 60))  # the last view is too old for any rule to act on
+    r.kill(3)
+    polls(r, after(r, 10))
+    fail()
+    polls(r, after(r, 320))
+    assert not r.gw._snapshot_usable() and t.held == 10 and r.pages.count(CODE) == 1
+
+
+def test_qp_the_start_and_the_page_are_kept_over_a_restart(tmp_path: Path) -> None:
+    r = armed(tmp_path)
+    t = stock(r)
+    r.quotes.q.clear()
+    r.kill(3)
+    polls(r, after(r, 200))
+    since = t.own_flatten_at
+    r.restart()
+    polls(r, after(r, 110))
+    t = r.oms.trades[t.trade_id]
+    assert t.own_flatten_at == since and r.pages.count(CODE) == 1
+    r.restart()
+    polls(r, after(r, 400))
+    assert r.pages.count(CODE) == 1
+
+
+def test_qp_a_start_that_cannot_be_saved_counts_from_the_restart_and_the_page_still_goes_out(tmp_path: Path) -> None:
+    r = armed(tmp_path)
+    t = stock(r)
+    r.quotes.q.clear()
+
+    def full(_t: Trade) -> None:
+        raise OSError("no space left on device")
+
+    r.kill(3)
+    vars(r.oms.store).update(save=full)
+    polls(r, after(r, 200))
+    r.restart()
+    t = r.oms.trades[t.trade_id]
+    assert t.own_flatten_at == ""  # nothing of it reached the disk
+    vars(r.oms.store).update(save=full)
+    polls(r, after(r, 290))
+    assert CODE not in r.pages
+    polls(r, after(r, 600))
+    assert r.pages.count(CODE) == 1
+
+
+def test_qp_a_trade_number_that_cannot_be_saved_does_not_hold_the_page_back(tmp_path: Path) -> None:
+    r = armed(tmp_path)
+    t = stock(r)
+    r.quotes.q.clear()
+    r.kill(3)
+    polls(r, after(r, 290))
+    t.page_no = 0
+
+    def full(_t: Trade) -> None:
+        raise OSError("no space left on device")
+
+    vars(r.oms.store).update(save=full)
+    r.oms._flatten = lambda *_a, **_k: False  # type: ignore[method-assign]  # nothing else numbers the trade first
+    polls(r, after(r, 60))
+    assert t.page_no and r.pages.count(f"{CODE}_T{t.page_no}") == 1
+
+
+@pytest.mark.parametrize("bad", ["nonsense", "2026-12-01T10:00:00", "2026-12-02T10:00:00+00:00"])
+def test_qp_a_kept_start_that_cannot_be_used_counts_from_now(tmp_path: Path, bad: str) -> None:
+    """Not a time, a time without a zone, a time to come."""
+    r = armed(tmp_path)
+    t = stock(r)
+    r.quotes.q.clear()
+    r.kill(3)
+    t.own_flatten_at = bad
+    polls(r, after(r, 290))
+    assert CODE not in r.pages and t.own_flatten_at != bad
+    polls(r, after(r, 30))
+    assert r.pages.count(CODE) == 1
+
+
+def test_qp_a_fault_in_the_count_never_stops_the_close(tmp_path: Path) -> None:
+    r = armed(tmp_path)
+    t = stock(r)
+
+    def broken(*_a: object) -> Any:
+        raise RuntimeError("no")
+
+    vars(r.gw.own_flatten).update(_due=broken, _page=broken)
+    t.own_flatten_at = "2026-12-01T10:00:00+00:00"
+    r.kill(3)
+    r.fill_sells_when_sleeping("ABC")
+    r.beat()
+    r.gw.poll()
+    assert t.state == "closed"
+
+
+# ---- a page only -----------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("make", [stock, option])
+def test_qp_the_orders_are_the_same_with_the_page_and_without_it(tmp_path: Path, make: Callable[[Rig], Trade]) -> None:
+    sent = []
+    for name in ("with", "without"):
+        (tmp_path / name).mkdir()
+        r = armed(tmp_path / name)
+        if name == "without":
+            r.gw.own_flatten.begin = r.gw.own_flatten.check = lambda: None  # type: ignore[method-assign]
+        t = make(r)
+        r.kill(3)
+
+        def quote(r: Rig = r, resumes: dt.datetime = after(r, 320)) -> None:  # noqa: B008
+            # halted at first, so that the stock's price steps are still to come at five minutes
+            for s, bid, ask in (("ABC", "19.99", "20.01"), (OCC, "1.95", "2.05")):
+                r.quotes.set(s, bid, ask, halted=r.clock() < resumes)
+
+        polls(r, after(r, 420), quote)
+        assert (CODE in r.pages) is (name == "with")
+        orders = [(o.side, o.type, o.qty, o.limit, o.stop, o.status) for o in r.b.orders.values()]
+        assert len(orders) > 3
+        sent.append((orders, dict(r.b.calls), t.flatten_attempts, t.state, r.clock()))
+    assert sent[0] == sent[1]
+
+
+# ---- in the quiet hours ----------------------------------------------------------------------------------------------
+def test_qp_it_rings_in_the_quiet_hours(tmp_path: Path) -> None:
+    night = dt.datetime(2026, 12, 1, 23, 0, tzinfo=dt.UTC)
+    q = QuietPages(QuietHours.parse("22:00-07:00 Europe/Berlin"), lambda: night)
+    q.on = True
+    r = armed(tmp_path)
+    q.may_hold = r.gw.may_hold
+    stock(r)
+    r.quotes.q.clear()
+    r.kill(3)
+    polls(r, after(r, 310))
+    code = next(c for c in r.pages if c.startswith(CODE))
+    assert listed(code) and q.danger(code) and q.suffix(code) == ""
+    assert runtime.page_priority(code) == 5
+
+
+# ---- who begins such a close -----------------------------------------------------------------------------------------
+COUNTED = {"KILL_3", "SESSION_END", "EXPIRY_FLAT"}
+
+
+def test_qp_every_close_the_gateway_begins_itself_is_one_that_is_counted() -> None:
+    """`flatten_isolated` is how the gateway closes a trade by itself. A new reason is one `OwnFlatten` does not count:
+    decide there, or write here what rings instead."""
+    found = {
+        ast.unparse(c.args[1])
+        for p in SRC.rglob("*.py")
+        for c in ast.walk(ast.parse(p.read_text("utf-8")))
+        if isinstance(c, ast.Call) and isinstance(c.func, ast.Attribute) and c.func.attr == "flatten_isolated"
+    }
+    assert found == {repr(x) for x in COUNTED}
+
+
+def test_qp_a_trade_file_from_before_has_no_start(tmp_path: Path) -> None:
+    r = armed(tmp_path)
+    t = stock(r)
+    f = r.oms.store.path(t.trade_id)
+    d = json.loads(f.read_text())
+    d.pop("own_flatten_at", None)
+    f.write_text(json.dumps(d))
+    r.restart()
+    assert r.oms.trades[t.trade_id].own_flatten_at == ""

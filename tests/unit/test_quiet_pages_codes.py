@@ -62,7 +62,6 @@ SILENT = {
     "RATE_BUDGET": "retried",
     "SELL_NO_FRESH_POSITION": "retried",
     "STOP_MOVE_WAITING": "retried",
-    "STOP_UNDERSIZED": "retried",
     "TRADE_SYNC_FAILED": "retried",
     # exception classes that are never raised on a trade's path; their code is taken with the others'
     "API_UNREACHABLE": "unreached",

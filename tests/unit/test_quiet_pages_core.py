@@ -41,6 +41,7 @@ OUT = dt.datetime(2026, 12, 2, 12, 0, tzinfo=dt.UTC)
 
 SILENT = {"pushover": -1, "telegram": True}  # Pushover's priority; Telegram's disable_notification
 LOUD = {"pushover": 2, "telegram": False}
+WARNINGS = {"STOP_UNDERSIZED"}  # listed, and priority 3: Telegram only
 
 
 def _until(cond: Callable[[], bool], s: float = 3.0) -> bool:
@@ -164,7 +165,7 @@ def desk(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Desk]:
 
 
 # ---- in the hours ----------------------------------------------------------------------------------------------------
-@pytest.mark.parametrize("code", sorted(RINGS))
+@pytest.mark.parametrize("code", sorted(RINGS - WARNINGS))
 def test_qp_core_a_listed_page_rings_on_both_channels_with_a_trade_held(desk: Desk, code: str) -> None:
     desk.holds = True
     desk.pages.page(code)
@@ -172,7 +173,7 @@ def test_qp_core_a_listed_page_rings_on_both_channels_with_a_trade_held(desk: De
     assert next(s for s in desk.sent if s.ch == "pushover").extra == {"retry": "60", "expire": "3000"}
 
 
-@pytest.mark.parametrize("code", sorted(RINGS))
+@pytest.mark.parametrize("code", sorted(RINGS - WARNINGS))
 def test_qp_core_a_listed_page_makes_no_sound_on_either_channel_with_nothing_held(desk: Desk, code: str) -> None:
     desk.pages.page(code)
     assert desk.sounds() == SILENT
@@ -210,6 +211,16 @@ def test_qp_core_the_lower_priorities_make_no_sound_either_and_keep_their_word(
     desk.pages.page(code)
     sent = desk.settled(n)
     assert all(s.sound == SILENT[s.ch] for s in sent) and all(label in s.text.splitlines()[0] for s in sent)
+
+
+def test_qp_core_a_stop_for_too_few_lots_makes_a_sound_on_the_one_channel_a_warning_goes_to(desk: Desk) -> None:
+    """STOP_UNDERSIZED is a warning (priority 3): core sends those to Telegram only, in the hours and outside them."""
+    assert {c for c in RINGS if runtime.page_priority(c) < 5} == WARNINGS
+    desk.pages.page("STOP_UNDERSIZED_T2")
+    assert desk.sounds(1) == {"telegram": SILENT["telegram"]}  # nothing is held
+    desk.holds = True
+    desk.pages.page("STOP_UNDERSIZED_T2")
+    assert desk.sounds(2) == {"telegram": LOUD["telegram"]}
 
 
 # ---- outside them, or without them -----------------------------------------------------------------------------------
@@ -387,6 +398,34 @@ def test_qp_core_a_silent_page_that_gets_no_answer_is_tried_later_and_never_sent
     assert sum(s.ch == "pushover" for s in desk.sent) == 1
 
 
+@pytest.mark.parametrize("fault", ["in the client", "after it went out", "in reading the answer"])
+def test_qp_core_an_error_once_the_request_is_with_the_client_never_leads_to_a_second_page_with_sound(
+    desk: Desk, monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    """Whatever the error, the page may have gone out: it waits in the spool, and nothing rings after it."""
+    client: Any = desk.alerts.channels[0].client  # type: ignore[attr-defined]
+    real, tries = client.post, [0]
+
+    def failing(*a: Any, **k: Any) -> Any:
+        tries[0] += 1
+        if fault != "in the client":
+            real(*a, **k)
+        raise TypeError("no error of httpx")
+
+    def unread(_r: Any) -> str:
+        raise RuntimeError("no answer that can be read")
+
+    if fault == "in reading the answer":
+        monkeypatch.setattr(core_pushover, "classify", unread)
+    else:
+        monkeypatch.setattr(client, "post", failing)
+    desk.pages.page("LEASE_LOST")
+    assert _until(lambda: len(desk.spool()) == 1 and any(s.ch == "telegram" for s in desk.sent))
+    assert [s.sound for s in desk.sent if s.ch == "pushover"] == ([] if fault == "in the client" else [-1])
+    assert tries == [0 if fault == "in reading the answer" else 1]
+    assert all(s.sound == SILENT[s.ch] for s in desk.sent)
+
+
 @pytest.mark.parametrize("code", ["LEASE_LOST", "SHORT_POSITION"])
 def test_qp_core_a_lost_silent_page_leaves_the_ledger_lines_a_lost_ringing_one_leaves(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, code: str
@@ -541,16 +580,28 @@ def _build(tmp_path: Path, mp: pytest.MonkeyPatch, setting: str | None, *, job: 
     return gw, pages
 
 
+@pytest.mark.parametrize(("at", "now"), [(IN, True), (OUT, False)], ids=["in the hours", "outside"])
 @pytest.mark.parametrize("job", [False, True])
 def test_qp_core_the_service_and_the_jobs_are_built_with_the_rule_and_the_gateway_s_own_answer(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], job: bool
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    job: bool,
+    at: dt.datetime,
+    now: bool,
 ) -> None:
+    monkeypatch.setattr(runtime, "utcnow", lambda: at)
     gw, pages = _build(tmp_path, monkeypatch, NIGHT, job=job)
     assert pages.quiet is not None and pages.quiet.on and pages.quiet.may_hold == gw.may_hold
     assert gw.rings_now == pages.rings_now
     assert pages.quiet.danger("PROTECT_MISSING_T1") is True  # no view of the broker yet
     line = next(x for x in map(json.loads, capsys.readouterr().out.splitlines()) if x["event"] == "quiet_hours")
-    assert line["state"] == "on" and "Berlin" not in json.dumps(line) and "22:00" not in json.dumps(line)
+    assert (
+        line["state"] == "on"
+        and line["quiet_now"] is now
+        and "Berlin" not in json.dumps(line)
+        and "22:00" not in json.dumps(line)
+    )
     pages.close(1.0)
 
 
@@ -565,7 +616,7 @@ def test_qp_core_the_start_goes_on_as_usual_without_a_usable_setting(
     _gw, pages = _build(tmp_path, monkeypatch, setting, job=False)
     assert pages.pager is not None and pages.quiet is not None and not pages.quiet.on
     out = [json.loads(x) for x in capsys.readouterr().out.splitlines()]
-    assert [x["state"] for x in out if x["event"] == "quiet_hours"] == [state]
+    assert [(x["state"], x["quiet_now"]) for x in out if x["event"] == "quiet_hours"] == [(state, False)]
     pages.close(1.0)
 
 
@@ -594,7 +645,7 @@ def test_qp_core_a_core_the_rule_does_not_fit_starts_as_usual_and_rings(
     for c in getattr(pages.pager.alerts, "channels", ()):
         assert "post" not in vars(c)  # what was set on the first channel is taken back
     out = [json.loads(x) for x in capsys.readouterr().out.splitlines()]
-    assert [x["state"] for x in out if x["event"] == "quiet_hours"] == ["not_set"]
+    assert [(x["state"], x["quiet_now"]) for x in out if x["event"] == "quiet_hours"] == [("not_set", False)]
 
 
 def test_qp_core_what_core_calls_quiet_is_pinned() -> None:
