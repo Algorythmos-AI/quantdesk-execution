@@ -1690,6 +1690,7 @@ The chain is `quantdesk_execution.auto_arm`; each module has its own tests and e
   Also: a night is never ended on the disk while a stop is owed; a latch names itself; a yes seen before a stop never
   clears it
 - `test_auto_arm_order.py`: no api call in front of a poll's protective work, one a poll, the last thing in it
+- `test_auto_arm_send.py`: the take report on its thread (no poll or sell waits, one at a time, the back-off, late answers)
 - `test_auto_arm_figures.py`: the take against the standing yes itself (`granted`, `grant_figures`)
 - `test_auto_arm_confirm.py`: the dated confirmation (schema, date, before 09:59 New York, the figures hash)
 - `test_auto_arm_first_night.py`: the first-night state and the count of the day's entries from the trade files

@@ -242,7 +242,7 @@ journalctl -u qd-execution-eod-reconcile --since today
 
 **Read:** the job ends with exit 0 (it compares the journal's fills with the broker's FILL activities). Exit 3 is a
 mismatch: it pages and blocks the next arming. Treat it as an abort (rule 3) and keep everything as it is for the
-incident. Exit 1 means the broker could not be read (it pages too): run it again after a minute.
+incident. Run before the session's close it judges no automatic night; the scheduled run does. Exit 1 means the broker could not be read (it pages too): run it again after a minute.
 
 ## Step 7: disarm
 
