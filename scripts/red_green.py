@@ -1622,7 +1622,10 @@ BREAKS += [
         "unit/test_rereview.py::test_g_e16_a_late_leg_is_adopted_only_while_it_can_fill",
         "oms/manager.py",
         "dead legs adopted",
-        ("            if sl is not None and statuses.can_fill(sl.status):", "            if sl is not None:"),
+        (
+            "            if sl is not None and statuses.can_fill(sl.status) and self._own_stop(t, sl):",
+            "            if sl is not None and self._own_stop(t, sl):",
+        ),
     ),
     b(
         "G-E18",
