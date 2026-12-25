@@ -29,7 +29,7 @@ from doubles.rig import OCC, Rig
 from quantdesk_execution.broker.base import BrokerRejected, TransportError
 from quantdesk_execution.oms.trades import Trade
 from quantdesk_execution.outbox.machine import S
-from quantdesk_execution.types import OrderRequest
+from quantdesk_execution.types import BrokerOrder, OrderRequest
 from unit.test_exit_saves_unwritten import LOTS, SYM, exit_doc, opened, polls, sells
 from unit.test_orders_given_back import (
     LEASE_RUNS_OUT_S,
@@ -57,12 +57,14 @@ def _on_sale(r: Rig) -> list[Rec]:
     return [o for o in r.b.working(SYM) if o.status != "held"]
 
 
-def _hidden_sell(tmp: Path, mp: pytest.MonkeyPatch, *, lax: bool, others: int) -> tuple[Rig, Trade, Rec]:
-    """A sell of the ten lots that no record has works at the broker, and no list shows it. The next process has read
+def _hidden_sell(
+    tmp: Path, mp: pytest.MonkeyPatch, *, lax: bool, others: int, qty: int = LOTS
+) -> tuple[Rig, Trade, Rec]:
+    """A sell of `qty` of the ten lots that no record has works at the broker, and no list shows it. The next process has read
     the list and put a stop beside it, where the broker takes one."""
     r, _, disk = opened(tmp, mp)
     r.b.holds_lots_back = not lax
-    _full_disk_exit(r, disk)
+    _full_disk_exit(r, disk, qty)
     (sell,) = [x for x in r.b.working(SYM) if x.type == "limit"]
     sell.hidden, sell.lag = True, 10**6
     if others:
@@ -263,6 +265,50 @@ def test_fx3_a_sell_the_next_start_finds_beside_a_stop_never_sells_its_lots_too(
     polls(r, 3)
     assert _trade_sold(r) == (LOTS if then == "fills" else 0)
     assert sum(x.qty - x.filled for x in _on_sale(r)) == t.held == LOTS - _trade_sold(r)
+
+
+def test_fx3_a_partial_sell_and_the_stop_of_the_other_lots_are_both_left_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Four are on sale and the stop is for the six that stay: nothing to cancel for the stop's sake."""
+    r, _, disk = opened(tmp_path, monkeypatch)
+    _full_disk_exit(r, disk, 4)
+    _restarted(r, disk)
+    settle, cancel, cancelled, after = r.oms.adopt_shown, r.b.cancel, [], []
+
+    def cancels(broker_order_id: str, *, protective: bool = True) -> None:
+        cancelled.append(broker_order_id)
+        cancel(broker_order_id, protective=protective)
+
+    def settles(open_orders: list[BrokerOrder]) -> None:
+        settle(open_orders)
+        after.append((list(cancelled), sorted((x.type, x.qty) for x in _on_sale(r))))
+
+    r.b.cancel = cancels  # type: ignore[method-assign]
+    r.oms.adopt_shown = settles  # type: ignore[method-assign]
+    polls(r, 1)
+    (t,) = r.oms.trades.values()
+    assert after == [([], [("limit", 4), ("stop", LOTS - 4)])] and len(t.exit_cids) == 1
+
+
+def test_fx3_a_partial_sell_shown_when_the_stop_has_just_filled_does_not_work_on_beside_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The stop is for all ten and four of them are sold, which nobody has booked: six are left, under the stop."""
+    r, t, sell = _hidden_sell(tmp_path, monkeypatch, lax=True, others=LOTS, qty=4)
+    (stop,) = r.b.resting_stops(SYM)
+    assert stop.qty == t.held == LOTS
+    r.b.fill(stop.id, "19.50", qty=4)
+    _shown(sell)
+    settle, after = r.oms.adopt_shown, []
+
+    def settles(open_orders: list[BrokerOrder]) -> None:
+        settle(open_orders)
+        after.append(sum(x.qty - x.filled for x in _on_sale(r)))
+
+    r.oms.adopt_shown = settles  # type: ignore[method-assign]
+    polls(r, 1)
+    assert after == [LOTS - _trade_sold(r)] == [6]
 
 
 def _loses_a_cancel(r: Rig, o: Rec) -> None:

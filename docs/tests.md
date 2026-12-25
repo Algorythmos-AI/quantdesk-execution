@@ -1872,6 +1872,8 @@ read holds a trade no longer than the evidence of `settle_lost` needs.
 - `test_fx3_an_older_stop_shown_later_never_takes_the_place_of_the_one_that_rests`
 - `test_fx3_an_older_stop_the_next_start_finds_never_rests_on_beside_the_trade_s_own`
 - `test_fx3_a_sell_the_next_start_finds_beside_a_stop_never_sells_its_lots_too`
+- `test_fx3_a_partial_sell_and_the_stop_of_the_other_lots_are_both_left_alone`
+- `test_fx3_a_partial_sell_shown_when_the_stop_has_just_filled_does_not_work_on_beside_it`
 - `test_fx3_a_cancel_of_a_stop_shown_late_that_never_landed_is_asked_again`
 - `test_fx3_a_stop_shown_late_takes_over_when_the_one_beside_it_ends`
 - `test_fx3_an_order_of_this_process_whose_answer_is_still_out_is_never_adopted`

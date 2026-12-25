@@ -1621,3 +1621,6 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | FX-3 | `test_fx3_an_older_stop_shown_later_never_takes_the_place_of_the_one_that_rests` | the cancel of an order shown late is not confirmed (`oms/manager.py`) | yes | yes |
 | FX-3 | `test_fx3_an_older_stop_the_next_start_finds_never_rests_on_beside_the_trade_s_own` | an older stop found at a start is left beside the trade's own (`oms/manager.py`) | yes | yes |
 | FX-3 | `test_fx3_a_sell_whose_id_the_next_exit_was_refused_for_is_found_all_the_same` | an order given back under an id the trade lists as refused is not tied (`oms/manager.py`) | yes | yes |
+| FX-3 | `test_fx3_a_sell_the_next_start_finds_beside_a_stop_never_sells_its_lots_too` | the stop beside a sell found at a start is not looked at (`oms/manager.py`) | yes | yes |
+| FX-3 | `test_fx3_a_partial_sell_and_the_stop_of_the_other_lots_are_both_left_alone` | a sell given back is cancelled for a stop of other lots of the trade (`oms/manager.py`) | yes | yes |
+| FX-3 | `test_fx3_a_partial_sell_shown_when_the_stop_has_just_filled_does_not_work_on_beside_it` | what is left of the two orders is held against lots not booked as sold yet (`oms/manager.py`) | yes | yes |

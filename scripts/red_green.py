@@ -3024,7 +3024,7 @@ BREAKS += [
         "unit/test_budget_floor.py::test_pbud_what_a_trade_still_holds_goes_back_once_every_lot_is_under_a_stop_it_never_asked_to_cancel",
         "oms/manager.py",
         "what a trade holds is kept after every lot is under its stop",
-        ("            if not self._cancel_asked(cur.id):\n", "            if False:\n"),
+        ("            if not self._cancel_asked(cur.id):\n", "            if both < 0 and sum("),
     ),
     b(
         "P-BUD",
@@ -14054,8 +14054,8 @@ BREAKS += [
         "oms/manager.py",
         "an older stop found at a start is left beside the trade's own",
         (
-            '                if kind == "protect" or (kind != "entry" and trade_id not in self._no_list):\n',
-            '                if kind != "entry" and trade_id not in self._no_list:\n',
+            '                if kind != "entry":  # a stop of the trade',
+            '                if kind != "entry" and trade_id not in self._no_list:  # a stop of the trade',
         ),
     ),
     b(
@@ -14066,6 +14066,36 @@ BREAKS += [
         (
             "                cids.remove(o.client_order_id)\n",
             "                pass\n",
+        ),
+    ),
+    b(
+        "FX-3",
+        f"{SH}::test_fx3_a_sell_the_next_start_finds_beside_a_stop_never_sells_its_lots_too",
+        "oms/manager.py",
+        "the stop beside a sell found at a start is not looked at",
+        (
+            '                if kind != "entry":  # a stop of the trade',
+            '                if kind == "protect":  # a stop of the trade',
+        ),
+    ),
+    b(
+        "FX-3",
+        f"{SH}::test_fx3_a_partial_sell_and_the_stop_of_the_other_lots_are_both_left_alone",
+        "oms/manager.py",
+        "a sell given back is cancelled for a stop of other lots of the trade",
+        (
+            "            if both <= t.held + sum(",
+            "            if False:\n",
+        ),
+    ),
+    b(
+        "FX-3",
+        f"{SH}::test_fx3_a_partial_sell_shown_when_the_stop_has_just_filled_does_not_work_on_beside_it",
+        "oms/manager.py",
+        "what is left of the two orders is held against lots not booked as sold yet",
+        (
+            "            both = self.s._open[beside].qty + leg.request.qty",
+            "            both = self.s._open[beside].remaining + leg.request.qty - leg.filled_qty",
         ),
     ),
 ]

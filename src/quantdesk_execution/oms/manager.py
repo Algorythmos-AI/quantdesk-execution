@@ -136,7 +136,7 @@ class OMS:
         self._list_asked = False  # it has been asked for since the start, whatever came of it
         # FX-1: the stock trades it started with, until what the entry's own stop filled is booked (`_read_own_stop`)
         self._no_own_stop: set[str] = set()
-        self._shown_late: set[str] = set()  # FX-3: orders given back after the start, not settled yet (`adopt_shown`)
+        self._shown_late: set[str] = set()  # FX-3: orders given back and not settled yet (`_settle_shown`)
         self._stops_refused: dict[str, int] = {}  # by trade: stops refused to this process for lots not free
         self._own_asked: set[str] = set()  # asked for since the last `find_lost`: not again before the next one
         sender.past_deadline = self.past_deadline
@@ -274,9 +274,7 @@ class OMS:
             self._relink()
             for trade_id, kind, o in lost:
                 self.note(mine[trade_id], "ORDER_FOUND_AT_BROKER", kind, o.client_order_id)
-                # a stop may have a newer one beside it, which the trade keeps (`_stays`); a sell only one that this
-                # process has rested since, once the hold had ended (FX-4)
-                if kind == "protect" or (kind != "entry" and trade_id not in self._no_list):
+                if kind != "entry":  # a stop of the trade may rest beside it, rested when nobody knew of it
                     self._shown_late.add(o.client_order_id)
             for t in mine.values():
                 self._book_known(t)
@@ -304,7 +302,7 @@ class OMS:
             self._settle_shown(self.s.ob.legs[cid])
 
     def _settle_shown(self, leg: Leg) -> None:
-        """An order given back after the start can work beside a stop this process has rested for the same lots. The
+        """An order given back can work beside a stop that was rested for the same lots when nobody knew of it. The
         stop stays and the order found late is cancelled, confirmed and booked: a lot is never left under two orders,
         nor under none. A sell with no stop beside it is followed as any sell of the trade (`_working_sell`). When its
         fills closed the trade, the stop beside it goes. Looked at in every poll until it is so; a cancel
@@ -317,6 +315,11 @@ class OMS:
             self._shown_late.discard(leg.cid)
             return
         beside = t.stop_broker_id if t.stop_broker_id != leg.broker_id and self._rests(t.stop_broker_id) else ""
+        if beside and t.active and leg.kind != "protect" and not leg.terminal:
+            # by the whole orders, not by what is left of them: a fill of this poll is not booked yet
+            both = self.s._open[beside].qty + leg.request.qty
+            if both <= t.held + sum(int(t.sells.get(x, ["0"])[0]) for x in (beside, leg.broker_id or "")):
+                return  # a partial exit's sell, and the stop of the lots that stay: each lot is under one order
         if not leg.terminal and leg.broker_id and (beside or not t.active):
             if not self._cancel_asked(leg.broker_id) or self._cancel_overdue(leg.broker_id):
                 self.s.cancel(leg.broker_id)
