@@ -274,7 +274,9 @@ class OMS:
             self._relink()
             for trade_id, kind, o in lost:
                 self.note(mine[trade_id], "ORDER_FOUND_AT_BROKER", kind, o.client_order_id)
-                if trade_id not in self._no_list and kind != "entry":  # FX-4: a stop of this process may rest beside it
+                # a stop may have a newer one beside it, which the trade keeps (`_stays`); a sell only one that this
+                # process has rested since, once the hold had ended (FX-4)
+                if kind == "protect" or (kind != "entry" and trade_id not in self._no_list):
                     self._shown_late.add(o.client_order_id)
             for t in mine.values():
                 self._book_known(t)
