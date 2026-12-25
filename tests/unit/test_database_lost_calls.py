@@ -662,3 +662,30 @@ def test_db3_with_every_window_used_up_from_one_call_on_the_trade_ends_flat_or_u
     assert s.r.b.held_qty(OCCS[0]) == 0 if sell == "fills" else s.under_stops()
     s.run_for(WINDOW_S)
     assert s.r.b.held_qty(OCCS[0]) == 0 or s.under_stops()
+
+
+@pytest.mark.parametrize("free", [10, 12, 14, 40])
+def test_db3_the_store_back_another_trades_exit_is_that_of_an_ordinary_day(tmp_path: Path, free: int) -> None:
+    """The first trade's sell of the outage still works, and the second one gets its engine's exit with `free` calls
+    left in the windows. Sized for a way back that closes with the first sell, it would wait, or stand bare after."""
+    s = Many(tmp_path, (1, 1), call_s=0.2)
+    s.store.fail_s = 0.0
+    s.lose()
+    s.store.down = False
+    s.ask("exit", 0, 1)
+    s.store.down = True
+    _renew(s)
+    s.store.down = False
+    _renew(s)
+    assert s.sells(0) and _open(s)
+    s.use_up(free)
+    s.ask("exit", 1, 1)
+    assert (
+        s.sells(1) and _held(s, 1) == 1
+    )  # the stop rested again, as with no outage: nothing waits, nothing more is held
+    end, since, bare = s.r.clock().timestamp() + 130, None, 0.0
+    while (now := s.r.clock().timestamp()) < end:
+        s.poll()
+        since = None if s.stop_of(1) or s.sells(1) else (since or now)
+        bare = max(bare, now - since if since else 0.0)
+    assert bare < 10 and s.under_stops()
