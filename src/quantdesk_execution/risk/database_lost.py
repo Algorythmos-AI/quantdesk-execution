@@ -121,15 +121,15 @@ class DatabaseLost(Outage):
     def keeps_trying(self, trade_id: str) -> bool:
         return self.late()
 
-    def second_stop_calls(self, trade_id: str, broker_id: str) -> int:
-        t = self.gw.oms.trades.get(trade_id)
-        return 0 if t is None else self.gw.oms.second_stop_calls(t, broker_id)
-
     def was_given_up(self, trade_id: str) -> bool:
         return trade_id in self._given_up
 
     def way_back(self) -> int:
         return WAY_BACK_CALLS if self.gw.lease.outage_s() is not None else 0
+
+    def second_stop_calls(self, trade_id: str, broker_id: str) -> int:
+        t = self.gw.oms.trades.get(trade_id)
+        return 0 if t is None else self.gw.oms.second_stop_calls(t, broker_id)
 
     def closing(self) -> bool:
         age = self.gw.lease.unrenewed_s()

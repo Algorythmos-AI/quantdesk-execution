@@ -15,7 +15,7 @@ import pytest
 
 from quantdesk_execution.oms.manager import DATABASE_LOST, HELD_DATABASE_LOST
 from quantdesk_execution.types import AssetClass
-from unit.test_database_lost_calls import OCCS, Many
+from unit.test_database_lost_calls import NAMES, OCCS, Many
 
 SHARES = "XYZ"
 CHECK_FAILED = "DATABASE_LOST_CHECK_FAILED"
@@ -188,3 +188,21 @@ def test_db3_a_trade_whose_sells_cannot_be_told_keeps_no_other_from_its_stop_and
     assert all("DATABASE_LOST_STOP_KEPT" in [n[1] for n in s.trades[i].notes] for i in good)
     _told(s)
     assert s.paged(CHECK_FAILED) == 1
+
+
+@pytest.mark.parametrize("bad", [0, 1])
+def test_db3_an_entry_that_cannot_be_ended_keeps_no_other_from_its_cancel(tmp_path: Path, bad: int) -> None:
+    s = Many(tmp_path, (1,))
+    entries = []
+    for name, occ in list(zip(NAMES, OCCS, strict=True))[1:3]:
+        s.r.quotes.set(occ, "1.95", "2.05")
+        doc = s.r.intent(
+            engine="options_clone", symbol=name, occ=occ, option=True, qty=1, limit=2.0, stop=1.5, max_loss=1000
+        )
+        assert s.r.submit(doc).status == "accepted"
+        entries.append(s.r.trade(doc))
+    s.lose()
+    seen = _fails_for(s, s.r.gw.oms, "flatten_isolated", lambda t, *_a: t is entries[bad])
+    s.run(108)
+    assert seen[0] > 1 and s.paged(CHECK_FAILED) == 1
+    assert [x.type for x in s.r.b.working(OCCS[2 - bad])] == []
