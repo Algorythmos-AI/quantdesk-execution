@@ -10940,6 +10940,7 @@ BREAKS += [
 # R1: a position finding is confirmed for the symbol it was made on, at two views in a row
 R1 = "unit/test_r1_confirm_by_symbol.py"
 R1S = "unit/test_r1_short_by_symbol.py"
+R1F = "unit/test_r1_shortfall_confirmed.py"
 BREAKS += [
     b(
         "R1",
@@ -11010,6 +11011,24 @@ BREAKS += [
         (
             "        confirmed = {c for c, _ in rep.position_findings & self._position_findings}",
             "        confirmed = {c for c, _ in rep.position_findings & self._position_findings} if rep.position_findings <= self._position_findings else set()",
+        ),
+    ),
+    b(
+        "R1",
+        f"{R1F}::test_r1_a_shortfall_on_the_same_trade_at_two_polls_in_a_row_is_confirmed",
+        "reconcile/poll.py",
+        "a shortfall is reported under no finding the gateway can confirm",
+        ('            rep.position_findings.add(("POSITION_SHORTFALL", sym))', "            pass"),
+    ),
+    b(
+        "R1",
+        f"{R1F}::test_r1_a_shortfall_that_stays_on_one_trade_is_confirmed_while_another_trade_lags_once",
+        "gateway.py",
+        "a second trade seen short for the first time hides the first",
+        (
+            "        confirmed = {c for c, _ in rep.position_findings & self._position_findings}",
+            "        same = rep.position_findings == self._position_findings\n"
+            "        confirmed = {c for c, _ in rep.position_findings} if same else set()",
         ),
     ),
 ]

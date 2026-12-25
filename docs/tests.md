@@ -1496,7 +1496,7 @@ in the `lease-db` CI job against Postgres 16 set up by quantdesk-infra's `compos
 - `test_a_latch_exemption_holds_only_while_its_condition_does` (one case per exemption)
 - `test_a_stop_held_back_for_an_exit_is_exempt_only_until_its_time`
 
-## R1: a position finding is confirmed per symbol (unit/test_r1_confirm_by_symbol.py, unit/test_r1_short_by_symbol.py)
+## R1: a position finding is confirmed per symbol (unit/test_r1_confirm_by_symbol.py, unit/test_r1_short_by_symbol.py, unit/test_r1_shortfall_confirmed.py)
 
 The two-read rule of `Gateway._reconcile` confirms a position finding only when the previous view showed the same
 finding on the same symbol (`Report.position_findings`, reconcile/poll.py), as the rule for excess sells already
@@ -1509,6 +1509,8 @@ does. One sighting still turns entries off at once.
 - `test_r1_a_finding_that_skips_a_poll_is_not_confirmed_by_its_return`
 - `test_r1_a_short_position_on_one_symbol_then_on_another_is_not_confirmed` (unit/test_r1_short_by_symbol.py)
 - `test_r1_a_short_position_on_the_same_symbol_at_two_polls_in_a_row_is_confirmed` (unit/test_r1_short_by_symbol.py)
+- `test_r1_a_shortfall_on_the_same_trade_at_two_polls_in_a_row_is_confirmed` (unit/test_r1_shortfall_confirmed.py)
+- `test_r1_a_shortfall_that_stays_on_one_trade_is_confirmed_while_another_trade_lags_once` (unit/test_r1_shortfall_confirmed.py)
 
 ## CS: no arming on a calendar not fetched today (unit/test_calendar_stale.py)
 
