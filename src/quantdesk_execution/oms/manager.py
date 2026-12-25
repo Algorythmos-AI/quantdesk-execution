@@ -393,6 +393,13 @@ class OMS:
         now = self.now()
         self._late_refused[broker_id] = (self._late_refused.get(broker_id, (now, now))[0], now)
 
+    def _settling(self, t: Trade, stops: list[BrokerOrder]) -> list[BrokerOrder]:
+        """Those of these stops, beside the one that rests as the trade's, that `_settle_shown` is ending. None where
+        that waits itself: the trade is held, its entry still fills, or no stop of its own rests by the open orders."""
+        if t.trade_id in self.unread or t.state in ("entering", "absent") or not self._rests(t.stop_broker_id):
+            return []
+        return [o for o in stops if self.s.ob.by_broker_id.get(o.id) in self._shown_late]
+
     def _cancel_beside(self, t: Trade, broker_id: str, *, own: bool = True) -> bool:
         """Ask for the cancel of a stop too many of `t`, one its own stop rests beside. P-BUD: a stop of an active trade
         (`own`, `stop_owner`) is cancelled only with the calls held, as `reconcile` does it; with none free nothing is
@@ -621,6 +628,8 @@ class OMS:
             self._stop_limit_watch(t, cur, positions, open_orders)
             return True
         if covered > target:  # lots were sold beside them (the lost sell showed up and filled): the second one goes
+            if self._settling(t, extra):
+                return True  # one of them was given back late: `_settle_shown` ends it, and asks and reads for it alone
             if due:
                 self._part_tried[t.trade_id] = now
                 self._end_stops(t, [o.id for o in extra])

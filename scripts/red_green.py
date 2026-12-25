@@ -14745,6 +14745,20 @@ JX = "unit/test_joined_second_exit.py"
 BREAKS += [
     b(
         "JOIN",
+        "unit/test_orders_shown_late.py::test_fx8_a_stuck_cancel_of_a_stop_shown_late_is_confirmed_once_and_then_followed_by_the_open_orders",
+        "oms/manager.py",
+        "a stop given back late is ended a second time by the rule for a stop too many",
+        ("if self._settling(t, extra):", "if False:"),
+    ),
+    b(
+        "JOIN",
+        "unit/test_orders_shown_late.py::test_fx8_a_stuck_cancel_of_a_late_stop_leaves_the_calls_another_trade_needs[kill3]",
+        "oms/manager.py",
+        "both rules read a late stop whose cancel is stuck: another trade's close finds no call",
+        ("if self._settling(t, extra):", "if False:"),
+    ),
+    b(
+        "JOIN",
         "unit/test_joined_lost.py::test_joined_the_cancel_of_a_stop_shown_late_takes_none_of_the_calls_the_trade_holds_for_its_own_way_back[3]",
         "oms/manager.py",
         "the cancel of a stop given back late uses a call the trade holds for its own way back",
