@@ -283,17 +283,20 @@ def eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path) -> int:
 
 
 def _eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path, day: dt.date, out: dict[str, Any]) -> int:
-    held, read = _positions(broker)
-    # what is known decides, also when the positions were not read
-    symbols = {p.symbol for p in held} if read else None
+    refused = _another_account(broker)
+    held, read = ([], False) if refused else _positions(broker)
+    # what is known decides, also when the positions were not read. Only our own account's say that a contract is gone
+    symbols = {p.symbol for p in held} if read and broker.account_verified else None
     still_open = eod.open_trades(list(gw.oms.trades.values()), gw.oms.s.ob, symbols, gw.now())
     something_open = bool(held) or bool(still_open)
     not_flat = something_open and not _before_close(gw)
     if not_flat:  # the block first: nothing read or written after this can take it away
         out["code"] = eod.NOT_FLAT
         _write_block(out, lambda: eod.write_not_flat_block(data_dir, day))
-    out["orphans"] = _orphans(gw, broker)
-    unreadable, errors = _eod_records(gw, broker, data_dir, day, out)
+    out["orphans"] = None if refused else _orphans(gw, broker)
+    unreadable, errors = (True, []) if refused else _eod_records(gw, broker, data_dir, day, out)
+    for code in getattr(broker, "account_refused", ()):  # the policy's codes, as the service pages them at its start
+        gw.page(code)
     res: eod.EodResult | None = out["res"]
     if res is not None and not res.ok:
         out["code"] = "RECONCILE_MISMATCH"
@@ -327,6 +330,20 @@ def _eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path, day: dt.date, ou
         _log_eod_errors(errors)
         gw.page("EOD_RECONCILE_FAILED")
     return exit_code
+
+
+def _another_account(broker: Broker) -> bool:
+    """QD-DEC-0005: a job starts unverified, so this run's own read of the account is put to the owner's policy, as
+    the service's is at its start. True: the key opened another account, and nothing of it is read or judged. An
+    account that cannot be read is not refused: what its key shows as held still counts, `_eod_records` reads it once
+    more, and until a read passes the run is never OK."""
+    if broker.account_verified:
+        return False
+    try:
+        broker.account()
+    except Exception:  # noqa: BLE001 — not read, so nothing is known of it
+        return bool(getattr(broker, "account_refused", ()))
+    return not broker.account_verified
 
 
 def _before_close(gw: Gateway) -> bool:
@@ -370,6 +387,9 @@ def _eod_records(
         return True, []
     except Exception as e:  # noqa: BLE001 — kept for the caller, which decides what the run ends as
         return False, [e]
+    if not broker.account_verified:  # read at last, and another account's: neither its fills nor its day are ours
+        out["res"] = None
+        return True, []
     errors: list[Exception] = []
     try:
         try:
