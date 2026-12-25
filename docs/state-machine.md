@@ -79,7 +79,8 @@ back, or as a refusal to the engine. Now it stops nothing that protects or close
 - the trade goes on **from memory**. Every decision of the process is made on the trade in memory; the files are
   read once, when a process starts;
 - the owner is paged `TRADE_FILE_UNWRITABLE`, once for the episode (the first failed save while no trade is
-  unsaved), urgent like every page that is not a named warning;
+  unsaved), urgent like every page that is not a named warning. It is an event page: not fired again while the
+  same episode lasts, however long, and never resolved; a later episode is paged again;
 - the whole file is written again by the trade's next save and by every poll (`OMS.save_again`), so it catches up
   at the first poll with room, also for a trade that closed meanwhile.
 
@@ -103,7 +104,10 @@ process starts from the file and from the journal:
 | the trade's page number, when it was first paged while unsaved | counted again at its next page. With other trades paged that day it can come out as another trade's number, and the pager's day key can then silence one page of the same code |
 | notes | evidence only; a once-a-trade page that was noted only in memory can be paged once more |
 
-A scheduled job builds its own manager from the files, so it reads the stale file until it is written.
+A scheduled job builds its own manager from the files, so it reads the stale file until it is written. A trade
+that never had a file (a delivery first seen while the disk was full: its first save is not the save before an
+entry, so it does not raise) is unknown to the next process, as it was before this rule: its stop rests at the
+broker, and the delivery is taken up again from the account's position.
 
 **Why a second sell cannot follow.** Four rules, all older than this one: a sell is in the journal before it is
 sent (oms/sender.py); a trade with a working sell sends no other (`_exit`, `_working_sell`); its fills reduce what

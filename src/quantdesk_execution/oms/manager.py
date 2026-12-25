@@ -216,10 +216,14 @@ class OMS:
         unsaved), and the whole file is written again by the trade's next save and by every poll (`save_again`).
 
         What a restart loses while a trade is unsaved, and why no second sell can follow, is in
-        docs/state-machine.md ("A trade file that could not be written"). In short: a sell or a stop is in the journal before it is sent
-        (oms/sender.py), a new process gives those legs back to their trade (`_relink`), a trade with a working
-        sell sends no other (`_exit`, `_working_sell`), fills are booked from the legs again (`_book_sell_legs`),
-        and a sell is never larger than what the trade and the account's fresh position still hold.
+        docs/state-machine.md ("A trade file that could not be written"). In short: a sell or a stop is in the
+        journal before it is sent (oms/sender.py), a new process gives those legs back to their trade (`_relink`),
+        a trade with a working sell sends no other (`_exit`, `_working_sell`), fills are booked from the legs again
+        (`_book_sell_legs`), and a sell is never larger than what the trade and the account's fresh position still
+        hold.
+
+        The page is an event: fired at the first failed save of an episode, not again while that episode lasts
+        (however long, and across a midnight), and never resolved. A later episode is paged again.
 
         `strict`: the error is raised after it is noted and paged. For the two saves where going on would be the
         unsafe choice: the save before an entry is sent (`open_trade`: no file, no entry) and the gateway's
