@@ -1114,7 +1114,7 @@ BREAKS += [
         "oms/manager.py",
         "a late OTO leg orphaned",
         (
-            "        if leg.state is S.FILLED and not t.option and not t.stop_broker_id and not self._stop_tied(t):",
+            "        if leg.state is S.FILLED and not t.option and not t.stop_broker_id:",
             "        if False:",
         ),
     ),

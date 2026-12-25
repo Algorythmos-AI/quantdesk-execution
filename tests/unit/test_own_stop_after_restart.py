@@ -23,6 +23,7 @@ import itertools
 import json
 import os
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -352,6 +353,37 @@ def test_fx1_while_the_broker_does_not_answer_for_it_the_trade_is_held_and_its_s
     w.market_takes_every_sell()
     w.polls(10)
     assert t.state == "closed" and w.sold() == LOTS and w.wrong == [] and not w.r.oms.unread
+
+
+@pytest.mark.parametrize("says", ["still_working", "no_price"])
+def test_fx1_an_answer_that_does_not_say_what_it_sold_ends_no_hold_and_takes_no_stop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, says: str
+) -> None:
+    """A read of the entry that lags: its own stop still works, or it filled and the price is not there yet."""
+    w = World(tmp_path, monkeypatch, others=LOTS)
+    part_sold(w)
+    _rest_goes(w, "raise")
+    (raised,) = w.resting()
+    t = w.restart()
+    real, own = w.r.b.get, _own(w)
+    lags: dict[str, Any] = {"status": "pending_cancel", "filled_qty": 0} if says == "still_working" else {}
+
+    def get(broker_id: str, *, priority: bool = False) -> Any:
+        o = real(broker_id, priority=priority)
+        if o is None or broker_id != own.parent:
+            return o
+        return replace(o, legs=tuple(replace(x, **{**lags, "filled_avg_price": None}) for x in o.legs))
+
+    w.r.b.get = get  # type: ignore[method-assign,assignment]
+    placed = len(w.r.b.placed)
+    w.r.kill(3)
+    w.polls(10)
+    assert t.trade_id in w.r.oms.unread and t.stop_broker_id == raised.id and not t.stop_is_leg
+    assert len(w.r.b.placed) == placed and [x.id for x in w.resting()] == [raised.id]
+    w.r.b.get = real  # type: ignore[method-assign]
+    w.market_takes_every_sell()
+    w.polls(10)
+    assert t.state == "closed" and w.sold() == LOTS and w.wrong == []
 
 
 def test_fx1_it_is_booked_by_value_and_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

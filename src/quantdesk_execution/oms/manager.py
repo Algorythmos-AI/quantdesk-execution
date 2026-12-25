@@ -695,12 +695,11 @@ class OMS:
             self.s.cancel(leg.broker_id, protective=False)
         if self._book_entry(t):
             self.note(t, "ENTRY_FILL_AFTER_OPEN", t.filled_qty)
-        if leg.state is S.FILLED and not t.option and not t.stop_broker_id and not self._stop_tied(t):
+        if leg.state is S.FILLED and not t.option and not t.stop_broker_id:
             # E16: the parent completed after the H1 timer: its OTO leg is live and is this trade's stop
             parent = self.s.read_id(leg.broker_id)
             sl = stop_leg(parent) if parent is not None else None
-            if sl is not None and statuses.can_fill(sl.status):
-                self._own_stop(t, sl)
+            if sl is not None and statuses.can_fill(sl.status) and self._own_stop(t, sl):
                 t.group_id = sl.group_id or t.group_id
                 self.note(t, "OTO_LEG_ADOPTED")
 
