@@ -1323,8 +1323,10 @@ class Gateway:
     # ---- the poll ------------------------------------------------------------------------------------------------
     def poll(self) -> None:
         """One poll (`_poll`, unchanged), and before the lock is let go the state each engine may read is kept
-        (B1). Only a poll that came to its end keeps it: one that raised stopped half-way, and what it left is not
-        kept. The earlier kept answers stay, each under the limit of age counted from when it was built."""
+        (B1). Only a poll that came to its end keeps it: one that raised stopped half-way, and keeps nothing. The
+        earlier kept answers stay, each under the limit of age counted from when it was built. That is all this
+        promises: an engine's own read that has the lock after a poll that raised is built from the state as that
+        poll left it, as it always was, and `engine_state` keeps that answer like any other."""
         with self.lock:
             start, self._view_reads = self.monotonic(), []
             try:
@@ -1353,9 +1355,9 @@ class Gateway:
     def _keep_states(self) -> None:
         """B1: build every engine's state answer and keep it for the reads that cannot have the lock in time
         (`engine_state`). Called with the lock held, by a poll that came to its end and never by one that raised,
-        so a kept answer never shows a poll half-way (a stop taken off a trade before it rests again, a view read
-        and not yet reconciled). An answer that cannot be built is not kept: that engine's read then waits for the
-        lock, as it always did."""
+        so no poll keeps an answer half-way through its own work (a stop taken off a trade before it rests again, a
+        view read and not yet reconciled). An answer that cannot be built is not kept: that engine's read then waits
+        for the lock, as it always did."""
         for e in self.engines:
             try:
                 self._kept[e] = (self.monotonic(), self._engine_state(e))

@@ -245,8 +245,10 @@ The answer does not wait for the broker for ever (B1). A poll holds the gateway'
 under way (up to the adapter's read limit each). A state read waits 2 s for that lock, as long as a hold lasts before
 it is logged as slow: behind a healthy poll it has the lock and the answer is built fresh. When it cannot have it, it
 is given the **kept** answer: this engine's state as it was last built under the lock (at the end of the last poll
-that came to its end, or at this engine's own last read, whichever is later), whole, never a poll half-way and never
-what a poll that raised left behind. Only `as_of` is new: it is always the time of the answer. `reconcile.as_of`
+that came to its end, or at this engine's own last read, whichever is later), whole. A poll keeps nothing half-way,
+and a poll that raised keeps nothing at all: the earlier answer stays. (An engine's own read that has the lock after
+a poll that raised is built from the gateway's state as that poll left it, as it always was, and is kept like any
+other read.) Only `as_of` is new: it is always the time of the answer. `reconcile.as_of`
 stays the time of the broker view the answer was built on, so **`as_of` less `reconcile.as_of` is at least the age of
 what the answer says**; an engine that must not act on an old view checks that difference. A kept answer can lack
 what happened since it was built (an intent taken, a fill the stream brought), and every field of it is that old: it
