@@ -34,6 +34,7 @@ from quantdesk_execution.oms.sender import Sender
 from quantdesk_execution.oms.trades import TradeStore
 from quantdesk_execution.outbox.journal import Journal
 from quantdesk_execution.outbox.store import Outbox
+from quantdesk_execution.quiet import QuietPages
 from quantdesk_execution.quotes import MarketData
 from quantdesk_execution.risk.latches import Latches
 
@@ -131,7 +132,10 @@ class Pages:
     its own threads and tells no caller which channel took a page, so `channel` is null and `outcome` is `queued`
     (or `no_pager`); a loss this process hears of is its own line (`lost`, with a null code: core's pager does not
     say which page was lost). Never a symbol, price or account number, and a ledger that cannot be written never
-    stops a page."""
+    stops a page.
+
+    QP: with `quiet`, a page's key says whether it may be sent without sound in the owner's quiet hours
+    (`QuietPages.suffix`). The code, the priority and the ledger line do not change."""
 
     def __init__(
         self,
@@ -143,8 +147,10 @@ class Pages:
         ledger: Path | None = None,
         proc: str = "serve",
         now: Callable[[], dt.datetime] | None = None,
+        quiet: QuietPages | None = None,
     ) -> None:
         self.pager, self.key, self.log, self.env = pager, key, log, env
+        self.quiet = quiet
         self.ledger, self.proc, self._now = ledger, proc, now or utcnow
         self._lost: Exception | None = None
         # the pager's watchdog sweeps, counted: started, and the number of the last one that finished
@@ -212,11 +218,14 @@ class Pages:
         self._ledger("page", code, page_priority(code))
         if self.pager is not None:
             try:
-                fire(self.pager, self.key(code), code, self.env)
+                mark = self.quiet.suffix(code) if self.quiet is not None else ""
+                fire(self.pager, self.key(code) + mark, code, self.env)
             except Exception as e:  # noqa: BLE001 — PageLostError, of an earlier page
                 self._keep(e, code)
 
     def resolve(self, code: str) -> None:
+        """A paged condition ended. One call ends it under the plain key and under the one marked quiet: core clears
+        every latch of `<key>` and of `<key>@...`."""
         self.log("resolved", code=code)
         self._ledger("resolve", code, 2)
         if self.pager is not None:
@@ -234,6 +243,10 @@ class Pages:
                 self.pager.resolve(self.key(code), "QD execution", page_text(self.env, resolve_text(code, lapsed=True)))
             except Exception as e:  # noqa: BLE001 — PageLostError, of an earlier page
                 self._keep(e, code)
+
+    def rings_now(self, code: str) -> bool:
+        """QP: a page already sent today that must be sent again, to ring (`QuietPages.rings_now`). Never raises."""
+        return self.quiet is not None and self.quiet.rings_now(code)
 
     def held(self, code: str) -> None:
         """A DAMPED condition held back (`Gateway._repage`): logged only."""
@@ -400,11 +413,13 @@ def build(
     journal = Journal(p.journal, read_only=job)
     if codes := journal_account_codes(journal, settings.account_ref):
         raise FailClosedError(codes, "the journal is another account's")
+    quiet = QuietPages.of(settings.quiet_hours, utcnow)
     try:
-        pager: Pager | None = Pager(pager_alerts(p.data, settings.proxy_url, job=job))
+        pager: Pager | None = Pager(quiet.install(pager_alerts(p.data, settings.proxy_url, job=job)))
     except Exception:  # noqa: BLE001 — no pager: logged, and the gateway takes no entry (PAGER_UNAVAILABLE, W3)
         pager = None
         log("pager_unavailable")
+    log("quiet_hours", state=quiet.state, quiet_now=quiet.quiet_now())  # never the hours or the zone
 
     pages = Pages(
         pager,
@@ -413,6 +428,7 @@ def build(
         policy.env,
         ledger=p.data / PAGE_LEDGER,
         proc="job" if job else "serve",
+        quiet=quiet,
     )
 
     broker = AlpacaBroker(
@@ -473,6 +489,7 @@ def build(
         resolve=pages.resolve,
         lapsed=pages.lapsed,
         held=pages.held,
+        rings_now=pages.rings_now,
         controls=api.close_deliveries,
         pager_check=pages.check,
         predecessor=pages,
@@ -484,6 +501,7 @@ def build(
         now=utcnow,
         auto=chain,
     )
+    quiet.may_hold = gw.may_hold  # until here it was not known whether a trade is open: a danger rang
     log("built", version=__version__, env=policy.env.value)
     logging.getLogger("httpx").setLevel(logging.WARNING)
     return gw, broker, secrets, pages

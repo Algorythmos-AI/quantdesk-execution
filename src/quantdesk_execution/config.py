@@ -85,6 +85,7 @@ class Settings:
     internal_port: int
     proxy_url: str | None  # the egress proxy, passed explicitly (core clients ignore the environment)
     paths: Paths
+    quiet_hours: str | None = None  # as given; read by `quiet.QuietHours.parse`, where anything unusable means none
 
     @classmethod
     def from_environ(cls, environ: Mapping[str, str]) -> Settings:
@@ -105,6 +106,7 @@ class Settings:
             internal_port=int(environ.get("QD_PORT", "8000")),
             proxy_url=environ.get("QD_PROXY_URL") or None,
             paths=paths_from(environ),
+            quiet_hours=environ.get("QD_QUIET_HOURS"),
         )
 
 

@@ -45,7 +45,9 @@ never holds the gateway's lock for more than 5 s across broker calls (the rest c
    quote: nothing is sold off it (`FLATTEN_NO_BID`, journalled and paged once a trade; an exit or a delivery close
    without a limit is refused `EXIT_NO_BID`). A failure in one trade's flatten is journalled `FLATTEN_FAILED` and
    paged with the exception's own code when it has one (`LEASE_NOT_HELD`, ...), else `FLATTEN_FAILED`; the poll goes
-   on (F2).
+   on (F2);
+10. whatever kept it from filling, a trade still held five minutes after this flatten, the session end, the expiry
+   flatten or the close for a silent engine began is paged once (`FLATTEN_NOT_FLAT`, [quiet-hours.md](quiet-hours.md)): a page only, the flatten goes on as before.
 
 **Other sources of state 1:**
 - an unreadable kill file or folder (core: state 1 with `unreadable`, paged; never escalated to 2 or 3);

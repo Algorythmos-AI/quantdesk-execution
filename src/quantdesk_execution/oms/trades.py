@@ -97,6 +97,9 @@ class Trade:
     dne_asked: bool = False  # an exit with reason DNE_EXPIRY sent its do-not-exercise instruction (once a trade)
     page_no: int = 0  # the trade's number that day: pages about one trade never silence another's (E2)
     slip_checked: bool = False  # its stop fill was judged for the stop-slippage latch (once a trade)
+    # since when the gateway's own close of it (kill 3, the session's end, the expiry) is due; "" when none is. For one
+    # page only (risk/own_flatten.py)
+    own_flatten_at: str = ""
     # H4 (design 19.0), evidence for the daily report: when a stop first rested for everything held (`protected`
     # journalled once), and a stop found missing that has not rested again yet (`rerested` is journalled when it does)
     protected_at: str = ""

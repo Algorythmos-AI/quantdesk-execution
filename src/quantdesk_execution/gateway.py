@@ -80,6 +80,7 @@ from quantdesk_execution.risk import guard
 from quantdesk_execution.risk.database_lost import DatabaseLost
 from quantdesk_execution.risk.latches import Latches, durable_write
 from quantdesk_execution.risk.limits import Limits
+from quantdesk_execution.risk.own_flatten import OwnFlatten
 from quantdesk_execution.risk.standing import StandingStops
 from quantdesk_execution.types import Account, AssetClass, BrokerClock, BrokerOrder, OrderRequest, Position, StopLoss
 
@@ -366,6 +367,7 @@ class Gateway:
         resolve: Callable[[str], None] | None = None,
         lapsed: Callable[[str], None] | None = None,
         held: Callable[[str], None] | None = None,
+        rings_now: Callable[[str], bool] | None = None,
         controls: Callable[[], list[dict[str, Any]]] | None = None,
         pager_check: Callable[[], None] | None = None,
         predecessor: PredecessorPages | None = None,
@@ -518,6 +520,8 @@ class Gateway:
         self._quote_age: dict[str, tuple[float, dt.datetime]] = {}
         self.resolve = resolve
         self.lapsed, self.held = lapsed, held  # a page that no longer applies; a page held back (DAMPED)
+        self.rings_now = rings_now  # QP: a page sent without sound that is a danger now
+        self.own_flatten = OwnFlatten(self)  # QP: FLATTEN_NOT_FLAT
         oms.opening_minute = self.in_opening_minute  # E7: wired here, so every gateway (and every test) has it
         oms.session_close = self._close_at
         oms.in_session = self._in_session
@@ -562,8 +566,8 @@ class Gateway:
 
     def _page_once(self, code: str) -> None:
         """An event page: once per code per New York day (the pager's key carries the date, so the owner hears
-        about it again tomorrow, E2)."""
-        if code not in self._paged:
+        about it again tomorrow, E2). QP: and once more when it went out without sound and is a danger now."""
+        if code not in self._paged or (self.rings_now is not None and self.rings_now(code)):
             self._paged.add(code)
             self.page(code)
 
@@ -665,6 +669,12 @@ class Gateway:
             or any(p.qty != 0 for p in self.positions.values())
             or any(c in POSITION_FINDINGS for c in self.reconcile_codes)
         )
+
+    def may_hold(self) -> bool:
+        """QP: may a trade be open? True unless a view of the broker no older than SNAPSHOT_MAX_AGE_S shows no position
+        and no trade of ours is active (an entry sent and not settled may have filled). From memory, without the lock:
+        it is asked while a page is raised, and must neither wait for a poll nor hold one up."""
+        return not self._snapshot_usable() or bool(self.oms.active()) or self._holding()
 
     def fitness(self) -> tuple[bool, str | None, bool]:
         """B1: (watching, the first failing reason word or None, holding after today's close). Not watching (disarmed
@@ -1606,6 +1616,7 @@ class Gateway:
                 except Exception as e:  # noqa: BLE001 — one trade's failure (a full disk) never stops the poll
                     self._page_once(getattr(e, "code", "TRADE_SYNC_FAILED"))
             self._watch_conditions()
+            self.own_flatten.begin()  # with a stale view too: a close that is due and cannot be sent counts
             # the protective paths run on this poll's view, or on the last one when it is under 30 s old (a 429 or a
             # timeout never skips a stop, a kill or the session-end flatten, E3); reconcile and latches need a fresh one
             if self._snapshot_usable() or account is not None:
@@ -1639,6 +1650,7 @@ class Gateway:
             elif not lease_ok and "LEASE_LOST" in self._episode:
                 # still not renewed, with no arming and nothing open: it did not clear, it stopped mattering
                 self._end_episode("LEASE_LOST", lapsed=True)
+            self.own_flatten.check()
             self._dne_rules()  # F3: its own read, so a stale view never skips the do-not-exercise sweep
             if account is not None or self._snapshot_usable():
                 # after every rule above that closes a position by itself, and before `_latches` disarms on what trips
