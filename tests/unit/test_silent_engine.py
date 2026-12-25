@@ -9,13 +9,25 @@ the gateway
 
   (a) flattens that engine's own trades with the collared flatten it already has (`OMS.flatten`: one collared limit
       sell a poll, never a market order on an option),
-  (b) pages once, at the priority that wakes the owner,
-  (c) disarms with a reason code that names the cause.
+  (b) trips a standing latch of its own, `engine_silent`, exactly as the `unprotected` latch is tripped
+      (risk/latches.py): a file, in force until the owner removes it, read through `Latches.active`; a new arming is
+      refused while it stands, the next day's too,
+  (c) pages LATCH_ENGINE_SILENT once, at the priority that wakes the owner,
+  (d) is disarmed for it as for any latch: a journalled disarm whose reason is LATCH. No new disarm reason, and
+      nothing new in the control contract.
 
 The 10 minutes run from the engine's last heartbeat, or from the gateway's own start when it has seen none since it
-started.
+started. They are timed on the heartbeats' own monotonic clock (`Heartbeats.monotonic`), never on the gateway's wall
+clock: a wall clock that jumps is not silence. Four tests that were here before jump the wall clock for hours inside
+the session, a trade open and no heartbeat sent, and must stay green with the rule in place:
+`test_pn2_with_no_calendar_every_trade_is_flat_by_the_broker_clocks_close_minus_10_minutes` (both cases) and
+`test_pn2_a_clock_that_stops_answering_at_15_40_does_not_cancel_the_session_end_flatten` (test_broker_close.py), and
+`test_pcal13_a_start_after_a_close_the_calendar_does_not_have_refuses_entries_at_once_and_flattens_once_confirmed`
+(test_calendar_safety.py). In the rig of this file the two clocks move together, except where a test moves the wall
+clock alone.
 
-The reason code asserted here, ENGINE_SILENT, is a proposal: it is in no contract yet.
+A delivery is the gateway's own trade (engine `execution`, reconcile/deliveries.py), which no engine beats for: it is
+never sold for silence.
 
 The tests named `test_guard_...` pass today and must still pass with the rule in place.
 """
@@ -28,7 +40,19 @@ from pathlib import Path
 
 from quantdesk_core.clock import ET
 
-from doubles.night import NightRig, disarm_codes, option_trade, run_until, sells, wakes, working_sells
+from doubles.night import (
+    NightRig,
+    disarm_codes,
+    holds_into_the_next_day,
+    latch_page,
+    latched,
+    nothing_latched,
+    option_trade,
+    run_until,
+    sells,
+    wakes,
+    working_sells,
+)
 from doubles.rig import OCC
 from quantdesk_execution import jobs
 from quantdesk_execution.oms.trades import Trade
@@ -36,8 +60,8 @@ from quantdesk_execution.types import AssetClass
 
 SILENT = "options_clone"  # the engine that stops beating
 OTHER = "gap_hunter"  # the engine that keeps beating
-REASON = "ENGINE_SILENT"  # proposed
-PAGE = f"DISARMED_{REASON}"
+KIND = "engine_silent"  # the standing latch
+PAGE = latch_page(KIND)  # LATCH_ENGINE_SILENT
 NINE_MIN = dt.timedelta(minutes=9)
 TEN_MIN = dt.timedelta(minutes=10)
 A_FEW_POLLS = dt.timedelta(seconds=15)
@@ -88,18 +112,20 @@ def test_f6_the_silent_close_is_one_collared_limit_sell_at_a_time_never_a_market
     assert t.held == 1 and r.b.held_qty(OCC) == 1  # never oversold
 
 
-def test_f6_a_silent_engine_with_a_trade_open_disarms_with_a_reason_code_that_names_the_cause(tmp_path: Path) -> None:
+def test_f6_a_silent_engine_with_a_trade_open_trips_the_standing_latch_and_is_disarmed_for_it(tmp_path: Path) -> None:
     r, _, last = _armed_with_a_trade(tmp_path)
     before = disarm_codes(r)
     _silence(r, last + NINE_MIN)
-    assert disarm_codes(r) == before and r.gw.armed()
+    assert nothing_latched(r) and disarm_codes(r) == before and r.gw.armed()
     _silence(r, last + TEN_MIN + A_FEW_POLLS)
-    assert disarm_codes(r) == [*before, REASON]  # the journal's disarm row names the cause
-    assert [d["reason_code"] for d in r.disarm_reports] == [REASON]  # and the api is told
+    assert latched(r, KIND), "ten minutes of silence with a trade open: no engine_silent latch"
+    assert disarm_codes(r) == [*before, "LATCH"]  # the journal's disarm row: a latch
+    assert [d["reason_code"] for d in r.disarm_reports] == ["LATCH"]  # and the api is told
     assert not r.gw.armed()
     r.quotes.set("QRS", "19.99", "20.01")
     refused = r.submit(r.intent(engine=OTHER, symbol="QRS"))  # an engine that still beats gets no entry either
     assert refused.status == "refused" and PAGE in refused.codes
+    assert holds_into_the_next_day(r, KIND)  # standing: tomorrow's arming is refused for it
 
 
 def test_f6_a_silent_engine_with_a_trade_open_is_paged_once_at_the_priority_that_wakes(tmp_path: Path) -> None:
@@ -121,7 +147,8 @@ def test_f6_after_a_restart_the_ten_minutes_run_from_the_gateways_own_start(tmp_
     _silence(r, start + NINE_MIN)
     assert t.state == "open" and not sells(r, OCC) and disarm_codes(r) == before
     _silence(r, start + TEN_MIN + A_FEW_POLLS)
-    assert REASON in disarm_codes(r), "no heartbeat since the start, ten minutes on, a trade open: no disarm"
+    assert latched(r, KIND), "no heartbeat since the start, ten minutes on, a trade open: no engine_silent latch"
+    assert "LATCH" in disarm_codes(r)[len(before) :] and not r.gw.armed()
     assert t.state == "closed" and r.b.held_qty(OCC) == 0 and all(x.type == "limit" for x in sells(r, OCC))
 
 
@@ -137,7 +164,7 @@ def test_f6_a_heartbeat_after_a_restart_is_what_the_ten_minutes_run_from(tmp_pat
     _silence(r, beat + NINE_MIN)  # thirteen minutes after the start, nine after the heartbeat
     assert t.state == "open" and not sells(r, OCC) and disarm_codes(r) == before
     _silence(r, beat + TEN_MIN + A_FEW_POLLS)
-    assert REASON in disarm_codes(r), "ten minutes after the engine's last heartbeat, a trade open: no disarm"
+    assert latched(r, KIND), "ten minutes after the engine's last heartbeat, a trade open: no engine_silent latch"
     assert t.state == "closed" and r.b.held_qty(OCC) == 0
 
 
@@ -150,7 +177,7 @@ def test_guard_f6_nine_minutes_of_silence_does_nothing_more_than_today(tmp_path:
     assert t.state == "open" and t.held == 1 and not t.exit_cids
     assert t.stop_broker_id == stop and [x.id for x in r.b.resting_stops(OCC)] == [stop]  # the stop was not touched
     assert r.b.placed == placed  # nothing was sent
-    assert disarm_codes(r) == before and r.gw.armed() and not r.disarm_reports
+    assert nothing_latched(r) and disarm_codes(r) == before and r.gw.armed() and not r.disarm_reports
     assert not any(p.startswith("DISARMED_") for p in r.pages)
     # what 30 s of silence does today, and nothing else: that engine's entries are refused
     r.quotes.set(OCC, "1.95", "2.05")
@@ -166,7 +193,7 @@ def test_guard_f6_a_silent_engine_with_no_trade_open_is_not_flattened_or_disarme
     last, before, placed = r.clock(), disarm_codes(r), list(r.b.placed)
     _silence(r, last + dt.timedelta(minutes=15))
     assert not r.oms.active(SILENT)
-    assert disarm_codes(r) == before and r.gw.armed() and not r.disarm_reports
+    assert nothing_latched(r) and disarm_codes(r) == before and r.gw.armed() and not r.disarm_reports
     assert not any(p.startswith("DISARMED_") for p in r.pages)
     assert other.state == "open" and not other.exit_cids and r.b.placed == placed
 
@@ -198,7 +225,7 @@ def test_guard_f6_a_delivery_which_is_no_engines_trade_is_never_sold_for_silence
     run_until(r, r.clock() + dt.timedelta(minutes=15))  # both engines beat throughout
     assert delivery.state == "open" and r.b.held_qty("ABC") == 100 and not sells(r, "ABC")
     assert [(x.type, x.qty) for x in r.b.resting_stops("ABC")] == [("stop", 100)]
-    assert REASON not in disarm_codes(r)
+    assert not latched(r, KIND) and PAGE not in r.pages
 
 
 def test_guard_f6_outside_the_session_nothing_is_sent(tmp_path: Path) -> None:
@@ -211,7 +238,7 @@ def test_guard_f6_outside_the_session_nothing_is_sent(tmp_path: Path) -> None:
     assert not r.gw._in_session()
     assert r.b.placed == placed and not sells(r, OCC)  # no order of any kind
     assert t.state == "open" and t.stop_broker_id == stop and r.b.orders[stop].status == "new"  # and no cancel
-    assert REASON not in disarm_codes(r) and PAGE not in r.pages  # the ten minutes are counted in the session only
+    assert not latched(r, KIND) and PAGE not in r.pages  # the ten minutes are counted in the session only
 
 
 def test_guard_f6_a_heartbeat_that_returns_before_ten_minutes_cancels_the_count(tmp_path: Path) -> None:
@@ -222,8 +249,37 @@ def test_guard_f6_a_heartbeat_that_returns_before_ten_minutes_cancels_the_count(
         r.gw.heartbeat(SILENT)
         last = r.clock()
     assert t.state == "open" and not t.exit_cids and t.stop_broker_id == stop and r.b.placed == placed
-    assert disarm_codes(r) == before and r.gw.armed()
+    assert nothing_latched(r) and disarm_codes(r) == before and r.gw.armed()
     assert not any(p.startswith("DISARMED_") for p in r.pages)
+
+
+def test_guard_f6_a_wall_clock_that_jumps_an_hour_is_not_an_hour_of_silence(tmp_path: Path) -> None:
+    r, t, _ = _armed_with_a_trade(tmp_path)
+    stop, before, placed = t.stop_broker_id, disarm_codes(r), list(r.b.placed)
+    r.fill_sells_when_sleeping(OCC)  # a close would fill, and show
+    r.jump_wall_clock(3600, monotonic=10)  # the wall clock is an hour on; ten seconds have passed
+    r.gw.heartbeat(OTHER)
+    r.gw.poll()
+    assert r.gw._in_session() and r.gw.hb.age_s(SILENT) == 10
+    _silence(r, r.clock() + dt.timedelta(minutes=5))  # and five minutes of real silence after it: under ten in all
+    assert t.state == "open" and not t.exit_cids and not sells(r, OCC)
+    assert t.stop_broker_id == stop and [x.id for x in r.b.resting_stops(OCC)] == [stop] and r.b.placed == placed
+    assert nothing_latched(r) and disarm_codes(r) == before and r.gw.armed()
+
+
+def test_guard_f6_a_wall_clock_jump_right_after_a_restart_is_not_silence_since_the_start(tmp_path: Path) -> None:
+    r, t, _ = _armed_with_a_trade(tmp_path)
+    r.restart()  # a new process: it has seen no heartbeat
+    before = disarm_codes(r)
+    t = r.oms.trades[t.trade_id]
+    r.fill_sells_when_sleeping(OCC)
+    r.jump_wall_clock(3600, monotonic=10)  # the wall clock is an hour on; the process is ten seconds old
+    r.gw.heartbeat(OTHER)
+    r.gw.poll()
+    _silence(r, r.clock() + dt.timedelta(minutes=5))
+    assert r.gw._in_session() and r.gw.hb.age_s(SILENT) is None
+    assert t.state == "open" and not t.exit_cids and not sells(r, OCC)
+    assert not latched(r, KIND) and PAGE not in r.pages and disarm_codes(r) == before
 
 
 def test_guard_f6_after_a_restart_nine_minutes_from_the_start_do_nothing(tmp_path: Path) -> None:
