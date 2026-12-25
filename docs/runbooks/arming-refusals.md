@@ -225,7 +225,14 @@ belongs to the arming in its own journal; when the api then serves another one, 
 dropped. The same holds when that poll's own read of the api failed: an arming read by a later poll may be a newer one,
 so it is taken, and a clock that is still off disarms it at the next clock read, 30 s later at most.
 
-**One limit, known and left: arm once more.** A report that was already on its way when you armed again, or whose poll
+**A limit, known and left: a crash inside that one poll.** When the service dies in the poll that finds the clock off,
+before it has written that down, and the clock is right again at the restart, the next process knows of no fault and takes
+the arming you made by hand. It looks at the clock itself, in its first poll.
+
+A disarm file (`disarms.json`) that cannot be read, or that holds something else than it should, counts as no file: what
+the journal holds still counts, and no poll stops at it.
+
+**Another limit, known and left: arm once more.** A report that was already on its way when you armed again, or whose poll
 had read the api a moment before, can reach the api after your new arming, and the api ends whatever it holds. The
 console then says disarmed a moment after you armed: arm once more. That report is not sent over an arming the service
 has read since.

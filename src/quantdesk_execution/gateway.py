@@ -884,19 +884,23 @@ class Gateway:
             self._page_once("DISARM_FILE_UNWRITABLE")
 
     def _saved_disarms(self, raw: str) -> dict[str, str]:
+        """The disarms kept in the file for this arming, and what is over it (`_hold_over`). Never raises: it is asked
+        in front of the poll's protective work, so a file of another shape is one that cannot be read. A code nobody
+        knows is still a disarm (`fault_code`)."""
         over = dict(self._over[1]) if self._over[0] == raw else {}
         try:
             d = json.loads((self.data_dir / "disarms.json").read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+            codes = (d.get("codes") or {}) if d.get("arm") == raw else {}
+            return {**over, **{fault_code(k): str(v) for k, v in codes.items()}}
+        except (OSError, ValueError, TypeError, AttributeError, RecursionError):
             return over
-        return {**over, **(dict(d.get("codes") or {}) if d.get("arm") == raw else {})}
 
     def _saved_over(self) -> tuple[str | None, dict[str, str]]:
         """What the last process kept with an arming it may not have taken (`_hold_over`)."""
         try:
             d = json.loads((self.data_dir / "disarms.json").read_text(encoding="utf-8"))["over"]
-            return (str(d["arm"]), {str(k): str(v) for k, v in d["codes"].items()}) if d["arm"] else (None, {})
-        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return (str(d["arm"]), {fault_code(k): str(v) for k, v in d["codes"].items()}) if d["arm"] else (None, {})
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
             return None, {}
 
     def _saved_latch_fault(self, raw: str) -> bool:
@@ -907,7 +911,7 @@ class Gateway:
             d = json.loads((self.data_dir / "disarms.json").read_text(encoding="utf-8"))
             if d.get("arm") == raw and isinstance(d.get("latch_fault"), bool):
                 return bool(d["latch_fault"])
-        except (OSError, ValueError, AttributeError):
+        except (OSError, ValueError, AttributeError, RecursionError):
             pass
         self.log("latch_fault_unknown")
         return True
