@@ -1512,9 +1512,10 @@ in the `lease-db` CI job against Postgres 16 set up by quantdesk-infra's `compos
 ## B1R: a slow broker read does not stand in front of an engine's read (unit/test_b1_slow_broker_read.py, unit/test_b1_kept_state.py, unit/test_b1_owed_stop_wait.py)
 
 `GET /v1/state/{engine}` waits 1 s for the gateway lock (`STATE_LOCK_S`; a hold is logged as slow from 2 s). Past that
-it is answered from the kept state: the last answer built under the lock, at most 15 s old (`KEPT_MAX_AGE_S`), never
-one a poll that raised left, with `as_of` the time of the answer and `reconcile.as_of` the time of the view behind
-it. Older, or with none kept, the read waits for the lock. A poll that held the lock for more than 2 s logs
+it is answered from the kept state: the last answer built under the lock, at most 15 s old (`KEPT_MAX_AGE_S`), with
+`as_of` the time of the answer and `reconcile.as_of` the time of the view behind it. Older, or with none kept, the
+read waits for the lock; and none is kept once the arming ends or changes, a poll reads another kill state, or a
+poll raised (G-2, below). A poll that held the lock for more than 2 s logs
 `gateway_lock_held` with its slowest view read. Red/green item B1R. The tests of test_b1_kept_state.py shorten the
 wait through a seam in the test process (the module's value is set for the test); the shipped 1 s is waited for
 real by test_b1_slow_broker_read.py.
@@ -1532,12 +1533,40 @@ real by test_b1_slow_broker_read.py.
 - `test_b1_the_kept_answer_after_a_poll_is_the_state_that_poll_ended_with` (unit/test_b1_kept_state.py)
 - `test_b1_the_engines_own_read_under_the_lock_is_kept_too` (unit/test_b1_kept_state.py)
 - `test_b1_a_kept_answer_is_given_while_it_is_at_most_fifteen_seconds_old_and_then_the_read_waits` (unit/test_b1_kept_state.py)
-- `test_b1_an_answer_kept_from_before_a_disarm_is_never_given_after_it` (unit/test_b1_kept_state.py)
 - `test_b1_with_nothing_kept_the_read_waits_for_the_lock_and_no_answer_is_made_up` (unit/test_b1_kept_state.py)
 - `test_b1_a_caller_that_changes_its_answer_changes_no_later_one` (unit/test_b1_kept_state.py)
-- `test_b1_a_poll_that_raised_keeps_nothing_new_and_the_earlier_answer_stays` (unit/test_b1_kept_state.py)
-- `test_b1_a_poll_that_raised_does_not_make_the_earlier_answer_younger` (unit/test_b1_kept_state.py)
 - `test_b1_a_slow_read_that_fails_is_named_in_the_lock_hold_line` (unit/test_b1_kept_state.py; `account`, `open_orders`, `positions`)
+
+G-2, all in unit/test_b1_kept_state.py: the kept answers are dropped when the arming ends or changes and when a poll
+raised, an answer is not given past its arming's end, and the publish beat keeps none. The read then waits for the
+lock.
+
+- `test_b1_an_answer_kept_from_before_a_disarm_is_never_given_after_it`
+- `test_b1_no_answer_says_armed_after_a_latch_disarmed`
+- `test_b1_a_disarm_drops_the_kept_answers_before_it_takes_its_time`
+- `test_b1_a_read_overtaken_by_a_disarm_does_not_give_the_kept_answer_it_had_taken` (overtaken at its look at the `monotonic` clock, and at `now`)
+- `test_b1_no_answer_says_armed_after_a_poll_has_read_the_owners_withdrawal`
+- `test_b1_no_answer_from_before_an_arming_was_taken_is_given_after_it`
+- `test_b1_no_answer_from_before_an_arming_was_restored_is_given_after_it`
+- `test_b1_no_answer_from_before_a_kill_is_given_once_a_poll_has_read_it`
+- `test_b1_a_poll_that_reads_the_kill_it_knew_keeps_the_kept_answers` (no kill, and a kill in force)
+- `test_b1_a_kill_file_that_became_unreadable_at_the_same_state_drops_the_kept_answer`
+- `test_b1_a_kill_for_one_engine_drops_that_engines_kept_answer_only`
+- `test_b1_no_answer_says_armed_after_the_armings_time_is_over`
+- `test_b1_a_kept_answer_is_given_up_to_the_armings_end_and_not_at_it`
+- `test_b1_a_kept_answer_with_no_arming_has_no_end_and_is_given`
+- `test_b1_after_a_poll_that_raised_no_earlier_kept_answer_is_given`
+- `test_b1_a_stop_that_filled_in_a_poll_that_raised_is_not_shown_held_and_protected` (the poll raised in `account`, `contracts_ok`, `kill`)
+- `test_b1_the_publish_beat_keeps_no_answer`
+- `test_b1_the_snapshot_is_built_from_the_gateways_state_never_from_a_kept_answer`
+
+G-4, wrong changes a review found alive, each with its killing test (unit/test_b1_kept_state.py):
+
+- `test_b1_the_age_of_a_kept_answer_is_counted_on_the_monotonic_clock_not_the_wall_clock`
+- `test_b1_a_hold_of_exactly_two_seconds_is_not_logged_and_a_longer_one_is` (1.5 s, 2.0 s, just over 2.0 s)
+- `test_b1_an_answer_that_cannot_be_built_at_the_end_of_a_poll_does_not_leave_the_older_one`
+- `test_b1_the_reads_named_in_a_hold_line_are_those_of_its_own_poll`
+- `test_b1_a_poll_that_raised_still_logs_how_long_it_held_the_lock`
 
 B1b, not built: `test_b1_a_stop_the_gateway_owes_is_sent_while_a_broker_read_is_slow` is a strict expected failure.
 The stop it wants would be sized on the view of the poll before (`OMS._protect` takes the position and the other

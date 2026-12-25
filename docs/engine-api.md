@@ -246,20 +246,39 @@ under way (up to the adapter's read limit each). A state read waits 1 s for that
 and the answer together stay inside the shortest engine read timeout; a hold is logged as slow from 2 s): behind a
 healthy poll it has the lock and the answer is built fresh. When it cannot have it, it is given the **kept** answer:
 this engine's state as it was last built under the lock (at the end of the last poll
-that came to its end, or at this engine's own last read, whichever is later), whole. A poll keeps nothing half-way,
-and a poll that raised keeps nothing at all: the earlier answer stays. (An engine's own read that has the lock after
-a poll that raised is built from the gateway's state as that poll left it, as it always was, and is kept like any
-other read.) Only `as_of` is new: it is always the time of the answer. `reconcile.as_of`
+that came to its end, or at this engine's own last read, whichever is later), whole. A poll keeps nothing half-way.
+Only `as_of` is new: it is always the time of the answer. `reconcile.as_of`
 stays the time of the broker view the answer was built on, so **`as_of` less `reconcile.as_of` is at least the age of
 what the answer says**; an engine that must not act on an old view checks that difference. A kept answer can lack
 what happened since it was built (an intent taken, a fill the stream brought), and every field of it is that old: it
-may still say `armed`, an earlier `kill_state` or `entries_off_codes`, or `protected_at_broker`; the gateway decides
+may still carry earlier `entries_off_codes`, or `protected_at_broker`; the gateway decides
 nothing on it, and checks every intent again, under the lock, when it is submitted.
 
-A kept answer is given only while it was built **at most 15 s ago** (the gateway's monotonic clock; the patience of
-an engine's client, three tries of 5 s). Older than that, and also with none kept (before the first poll, or after a
-disarm: no answer kept from before a disarm is given after it), the read waits for the lock. A gateway that is stuck
-holding its lock therefore stops answering, and the engine's own alarm for a gateway it cannot reach fires.
+**When there is no kept answer to give, the read waits for the lock**, as it did before there was a kept state. That
+is so:
+
+- before the first poll or read, and when the kept answer was built **more than 15 s ago** (the gateway's monotonic
+  clock; the patience of an engine's client, three tries of 5 s). A gateway that is stuck holding its lock therefore
+  stops answering, and the engine's own alarm for a gateway it cannot reach fires;
+- once the arming **ends or changes**: the kept answers are dropped at a disarm (a latch disarms the same way), when a
+  poll reads the owner's withdrawal, and when an arming is taken or restored (a withdrawal no poll has read yet is
+  not known to the gateway, and any answer may precede it by that long). An answer kept under an arming is not
+  given once that arming's time is over (`arm_expires_at`), whether or not a poll has ended it yet. So **no kept
+  answer says `armed: true` after the gateway knows the arming ended**, and a read that had already taken a kept
+  answer when a disarm overtook it does not give it;
+- once a poll has read a **kill** state other than the one in the kept answer (`kill_state`, `kill_unreadable`): that
+  engine's kept answer is dropped before the kill is applied. A kill does not change `armed`. A kill written between
+  two polls is not known to the gateway until the next poll reads it, and a kept answer may precede it by that long;
+- after **a poll that raised**: it keeps nothing and drops what was kept, because the earlier answer may no longer be
+  so (a stop that filled and was booked before the raise would still be shown resting). An engine's own read that
+  then has the lock is built from the gateway's state as that poll left it, as it always was, and is kept like any
+  other read.
+
+Only an engine's own read and the end of a whole poll keep an answer: the publish beat builds the same state for the
+console and keeps nothing. An answer built under the lock says what the gateway holds, as it always did: between
+`arm_expires_at` and the end of the next poll (which is what ends the arming) it still says `armed: true`, with
+`arm_expires_at` in the past.
+
 `GET /v1/intents/{id}`, `/health` and `POST /v1/intents` always wait for the lock: nothing but this one read is ever
 answered from what was kept, so an intent posted again (an exit, a flatten) is answered and acted on from the
 gateway's own record, under the lock. A poll that held the lock for more than 2 s logs one line,
