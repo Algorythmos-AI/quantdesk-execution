@@ -1980,10 +1980,11 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | FP-1 | `test_fp1_no_entry_while_a_result_is_unknown_and_a_close_still_goes` | an unknown result counts as no loss for the next entry (`gateway.py`) | yes | yes |
 | FP-1 | `test_fp1_a_bad_fill_whose_price_comes_later_is_counted_once_as_a_slip[10.0-]` | a stop without its price is judged as one that did not slip (`gateway.py`) | yes | yes |
 | FP-1 | `test_fp1_the_price_of_the_stop_the_broker_made_is_asked_for_too[10-]` | nobody asks for the price of the stop the broker made with a stock's entry (`oms/manager.py`) | yes | yes |
-| FP-1 | `test_fp1_a_price_that_comes_later_is_booked_once[stop-10.0-]` | a price that comes when the trade is closed is not booked (`oms/manager.py`) | yes | yes |
+| FP-1 | `test_fp1_a_price_that_comes_later_is_booked_once[stop-50.0-]` | a price read right before the page is booked only at the next poll, and paged as missing (`oms/manager.py`) | yes | yes |
 | FP-1 | `test_fp1_a_price_that_comes_later_is_booked_once[stop-50.0-]` | a price that is there is paged as missing (`oms/manager.py`) | yes | yes |
 | FP-1 | `test_fp1_a_result_unknown_for_a_minute_is_paged_once_and_known_again_when_its_price_comes` | a price that never comes is never paged (`oms/manager.py`) | yes | yes |
 | FP-1 | `test_fp1_the_end_of_day_counts_a_sale_without_its_price` | the end of day misses a sale without its price (`reconcile/eod.py`) | yes | yes |
 | FP-1 | `test_fp1_a_first_automatic_night_whose_result_is_unknown_is_held_and_no_fault[unknown]` | a first automatic night passes though the result of its trade is unknown (`auto_arm/clean.py`) | yes | yes |
 | FP-1 | `test_fp1_a_price_the_stream_tells_after_the_trade_closed_is_booked[stop-never]` | a price the stream tells when the trade is closed is never booked (`oms/manager.py`) | yes | yes |
 | FP-1 | `test_fp1_a_price_told_on_the_next_day_is_booked_too` | a price told on the next day is never booked (`oms/manager.py`) | yes | yes |
+| FP-1 | `test_fp1_the_watch_of_the_trades_counts_the_same_lots` | the watch of the trades counts lots as held that are sold without a price (`risk/trade_watch.py`) | yes | yes |

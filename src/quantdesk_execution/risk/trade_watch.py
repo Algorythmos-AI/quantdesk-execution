@@ -297,7 +297,7 @@ class TradeWatch:
         """What the trade holds: its book, or what the outbox and the stream know that is not booked yet (nothing is
         booked while no view of the broker can be used)."""
         s = self.gw.oms.s
-        sold = {i: int(q) for i, (q, _) in t.sells.items()}
+        sold = {i: t.told(i) for i in {*t.sells, *t.unpriced}}
         for i in self._ids(t, stop=True) | self._ids(t, stop=False):
             cid = s.ob.by_broker_id.get(i)
             seen = (s._done.get(i) or s._open.get(i), self._older.get(i, (None, None))[1])

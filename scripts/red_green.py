@@ -18519,9 +18519,9 @@ BREAKS += [
     ),
     b(
         "FP-1",
-        "unit/test_told_lots.py::test_fp1_a_price_that_comes_later_is_booked_once[stop-10.0-]",
+        "unit/test_told_lots.py::test_fp1_a_price_that_comes_later_is_booked_once[stop-50.0-]",
         "oms/manager.py",
-        "a price that comes when the trade is closed is not booked",
+        "a price read right before the page is booked only at the next poll, and paged as missing",
         (
             "                if cid != t.entry_cid:\n                    self._book_leg(",
             "                if cid is None:\n                    self._book_leg(",
@@ -18590,6 +18590,13 @@ BREAKS += [
             "            if not t.active and t.date != today and not t.unpriced:",
             "            if not t.active and t.date != today:",
         ),
+    ),
+    b(
+        "FP-1",
+        "unit/test_told_lots.py::test_fp1_the_watch_of_the_trades_counts_the_same_lots",
+        "risk/trade_watch.py",
+        "the watch of the trades counts lots as held that are sold without a price",
+        ("t.told(i) for i in {*t.sells, *t.unpriced}", "t.told(i) for i in t.sells"),
     ),
     # edits a reader might make in good faith, each of which the rest of the suite let through
     ef(

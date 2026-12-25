@@ -3035,7 +3035,7 @@ class Gateway:
             ]
             if t is not None and t.stop_is_leg and t.stop_broker_id:
                 o = self.oms.s._open.get(t.stop_broker_id) or self.oms.s._done.get(t.stop_broker_id)
-                sold_q, sold_px = t.sells.get(t.stop_broker_id, ["0", ""])
+                sold_px = t.sells.get(t.stop_broker_id, ["0", ""])[1]
                 legs.append(
                     {
                         "client_order_id": None,
@@ -3044,7 +3044,7 @@ class Gateway:
                         "state": "oto_leg",
                         "broker_status": o.status if o is not None else None,
                         "qty": o.qty if o is not None else t.held,
-                        "filled_qty": int(sold_q),
+                        "filled_qty": t.told(t.stop_broker_id),
                         "avg_price": float(sold_px) if sold_px else None,
                     }
                 )

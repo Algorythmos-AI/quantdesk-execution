@@ -2995,3 +2995,5 @@ unit/test_told_lots.py: its lots are sold at once, for every stop and every sell
 - `test_fp1_a_price_told_on_the_next_day_is_booked_too`
 - `test_fp1_lots_once_told_as_sold_stay_sold_whatever_is_told_later`
 - `test_fp1_a_sale_with_its_price_and_an_entry_without_is_a_result_unknown_too`
+- `test_fp1_a_bad_fill_of_a_stocks_own_stop_counts_as_a_slip_when_its_price_comes`
+- `test_fp1_the_watch_of_the_trades_counts_the_same_lots`

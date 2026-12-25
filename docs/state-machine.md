@@ -351,7 +351,8 @@ ends the waiting for the price only: it never ends in a sell or a stop for those
 `FLATTEN_NOT_FLAT` are paged as ever.
 
 A price told on a later day is still booked on its trade; the slippage of that stop is not judged any more, for each day judges
-its own trades. A result that never comes: the next day takes entries again, nobody has to clear anything. The limits of the
+its own trades. A result that never comes: the next day takes entries again, nobody has to clear anything. Its price is asked
+for twice a minute for as long as the trade's file is there, two of the calls a minute has. The limits of the
 day and of the week do not miss it, for they go by the account's own equity. The two limits of an engine (`ENGINE_LOSS`,
 `CORRELATED_LOSS`) go by its trades of the day, and miss it on that day, on which no entry is taken.
 

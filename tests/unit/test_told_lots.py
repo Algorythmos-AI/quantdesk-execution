@@ -17,7 +17,7 @@ from quantdesk_core.clock import ET
 from doubles.fake_broker import Rec
 from doubles.night import PatientRig, option_trade, run, slow_broker
 from doubles.rig import OCC, Rig
-from quantdesk_execution import jobs
+from quantdesk_execution import jobs, quiet
 from quantdesk_execution.auto_arm import first_night, marker
 from quantdesk_execution.broker.stream import TradeUpdate
 from quantdesk_execution.oms.trades import Trade
@@ -571,7 +571,7 @@ def test_fp1_a_result_unknown_for_a_minute_is_paged_once_and_known_again_when_it
     run(r, 50, every=2)
     assert _missing(r) == [] and "RESULT_UNKNOWN" in r.gw.engine_state(ENGINE)["entries_off_codes"]
     run(r, 40, every=2)
-    assert len(_missing(r)) == 1
+    assert len(_missing(r)) == 1 and not quiet.listed(_missing(r)[0])
     r.restart()
     run(r, 80, every=2)
     assert len(_missing(r)) == 1 and "RESULT_UNKNOWN" in r.gw.engine_state(ENGINE)["entries_off_codes"]
@@ -669,3 +669,32 @@ def test_fp1_a_result_that_never_comes_blocks_its_own_day_only_and_the_week_stil
     assert r.gw.latches.week_pnl(r.gw.ny_date(), Decimal(0)) == -55
     r.quotes.set("ABC", "19.99", "20.01")
     assert r.submit(r.intent()).status == "accepted"
+
+
+@pytest.mark.parametrize("price_s", [0.0, 10.0])
+def test_fp1_a_bad_fill_of_a_stocks_own_stop_counts_as_a_slip_when_its_price_comes(
+    tmp_path: Path, price_s: float
+) -> None:
+    r = PatientRig(tmp_path, now=EARLY)
+    r.arm()
+    _, t = r.entered(qty=10)
+    stop = r.b.orders[t.stop_broker_id]
+    r.b.fill(stop.id, "17.00")
+    stop.avg, price = (stop.avg if price_s == 0 else None), stop.avg
+    run(r, 6, every=2)
+    assert t.state == "closed" and r.gw.latches.stop_slips() == ([] if price_s else [t.trade_id])
+    if price_s:
+        (leg,) = [x for x in r.gw.intent_view(t.trade_id, t.engine)["legs"] if x["state"] == "oto_leg"]  # type: ignore[index]
+        assert (leg["filled_qty"], leg["avg_price"]) == (10, None)
+    stop.avg = price
+    run(r, 60, every=2)
+    assert not t.result_unknown and t.slip_checked and r.gw.latches.stop_slips() == [t.trade_id]
+
+
+def test_fp1_the_watch_of_the_trades_counts_the_same_lots(tmp_path: Path) -> None:
+    """It only pages. An order it does not know, the stop the broker made, has sold four of the ten without a price."""
+    r = PatientRig(tmp_path, now=EARLY)
+    r.arm()
+    _, t = r.entered(qty=10)
+    t.book_sell("made", 4, None)
+    assert r.gw.trade_watch.lots(t) == t.held == 6
