@@ -27,6 +27,8 @@ the cause. They are execution faults, not losses:
                   gateway's own call budget turned away does not count: that blocks the trade, and trips nothing)
   held_past_close a trade still held a position after its session's close (tripped also when nothing is armed)
   blind_exits     an engine posted its first blind exit (EXIT_BLIND, EXIT_BLIND_R<n>) of a second trade on one day
+  database_lost   the lease store could not be reached for 45 s while the gateway was armed or held a trade
+                  (risk/database_lost.py, which also closes the trades)
 """
 
 from __future__ import annotations
@@ -49,6 +51,7 @@ STANDING: Final = (
     "sell_refused",
     "held_past_close",
     "blind_exits",
+    "database_lost",
 )
 
 

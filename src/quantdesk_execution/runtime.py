@@ -25,8 +25,10 @@ from quantdesk_execution.broker.alpaca import AlpacaBroker
 from quantdesk_execution.config import ExecutionSecrets, Settings
 from quantdesk_execution.gateway import FEED_PAGES, Gateway, PagerUnavailable
 from quantdesk_execution.gateway import page_priority as feed_priority
+from quantdesk_execution.lease.bounded import LIMIT_S as LEASE_LIMIT_S
+from quantdesk_execution.lease.bounded import BoundedStore
 from quantdesk_execution.lease.connect import connect as lease_connect
-from quantdesk_execution.lease.lease import Lease, PostgresLeaseStore
+from quantdesk_execution.lease.lease import Lease, LeaseStore, PostgresLeaseStore
 from quantdesk_execution.oms.manager import OMS
 from quantdesk_execution.oms.sender import Sender
 from quantdesk_execution.oms.trades import TradeStore
@@ -365,6 +367,11 @@ def probe_alerts(data: Path, proxy: str | None) -> Alerts:
     return Alerts.from_secrets(alerts_root(data, job=False), proxy=proxy, owner=JOBS_ROLE)
 
 
+def lease_store(store: LeaseStore, *, limit_s: float = LEASE_LIMIT_S) -> BoundedStore:
+    """DB-0: the lease store as the gateway and the jobs use it, never waited for longer than the limit."""
+    return BoundedStore(store, limit_s=limit_s)
+
+
 def build(
     settings: Settings, environ: dict[str, str], *, job: bool = False
 ) -> tuple[Gateway, AlpacaBroker, ExecutionSecrets, Pages]:
@@ -424,7 +431,7 @@ def build(
             password=secrets.qd_execution_db_password.get_secret_value(),
         )
 
-    lease = Lease(PostgresLeaseStore(connect), settings.account_ref, settings.holder)
+    lease = Lease(lease_store(PostgresLeaseStore(connect)), settings.account_ref, settings.holder)
     sender = Sender(broker, outbox, lease, page=pages.page)
     md = MarketData(settings.market_data_url)
     api = ApiClient(settings.api_url, settings.api_key_id, secrets.qd_publish_key)

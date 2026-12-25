@@ -35,7 +35,7 @@ from quantdesk_execution.broker.base import TransportError
 from quantdesk_execution.broker.budget import EXIT_CALLS, PARTIAL_CALLS, RESIZE_CALLS, TAIL_CALLS
 from quantdesk_execution.broker.ticks import to_tick
 from quantdesk_execution.lease.lease import LeaseError
-from quantdesk_execution.oms.sender import Sender
+from quantdesk_execution.oms.sender import SELL_CALLS, Sender
 from quantdesk_execution.oms.trades import Trade, TradeStore
 from quantdesk_execution.outbox.adopt import lost_orders, request_of
 from quantdesk_execution.outbox.machine import S
@@ -66,6 +66,13 @@ MOVE_BACKOFF_MAX_S = 60.0
 FLATTEN_QUIET_S = 60.0  # no remembered stop move is tried for this long after any flatten was asked
 MOVE_NOTE_EVERY_S = 300.0  # a remembered move that waits for the budget is noted again this often
 MOVE_PAGE_AFTER_S = 600.0  # and paged once (a warning) when it has waited longer than this, the trade open
+DATABASE_LOST = "DATABASE_LOST"  # DB-6: the reason of a close made because the lease store is lost
+HELD_DATABASE_LOST = "EXIT_DEFERRED_DATABASE_LOST"  # DB-3: no sell sent, there was no time left to undo it
+# DB-3: from a part's last check to its trade back under one stop for every lot, all before the cut-off: the rest's stop,
+# the sell, a poll's own reads (4) twice, the sell's cancel, that confirmed, the short stop read, its cancel, that
+# confirmed, the full stop. And the sell's own time (10 s) with two waits between polls (4 s each).
+# Counted from the first missed renewal
+PART_BACK = (16, 18.0, True)
 RESIZE_SHORT_MAX_S = 15.0  # a stop for fewer lots than held is resized again within this, whatever the tries
 # F4: the page for a trade file the disk would not take (no space, a read-only volume, an I/O error). A code of its
 # own because no other says it: a failed save used to surface, if at all, as the work it stopped (TRADE_SYNC_FAILED,
@@ -763,6 +770,8 @@ class OMS:
             self.save(t)
 
     def _hold_active(self, t: Trade) -> bool:
+        if self.s.outage.late():
+            return False  # DB-3: no sell follows any more, so no stop is held back for one
         return bool(t.exit_hold_until) and self.now() < dt.datetime.fromisoformat(t.exit_hold_until)
 
     def _book_sell(self, t: Trade, o: BrokerOrder) -> int:
@@ -917,7 +926,7 @@ class OMS:
             and not self._cancel_asked(t.stop_broker_id)  # a stop this gateway cancelled is gone, not missing
             and not self._never_arrived(t)
         ):
-            t.rerests += 1
+            t.rerests += 0 if self.s.outage.keeps_trying(t.trade_id) else 1
             t.rerest_due = True
             self.note(t, "PROTECT_MISSING", t.rerests)
             self._tpage(t, "PROTECT_MISSING")
@@ -929,11 +938,16 @@ class OMS:
                 broker_order_id=t.stop_broker_id,
                 reason_code="PROTECT_MISSING",
             )
+        keep = self.s.outage.keeps_trying(t.trade_id)
+        if keep and t.trade_id in self.s.outage.refused:
+            return  # the broker refused it earlier in this poll
+        if keep:
+            t.protect_given_up = False  # given up earlier in this outage: no sell may go, so the stop is tried again
         t.stop_broker_id, t.stop_cid, t.stop_is_leg = "", "", False
         if t.protect_given_up:
             self._give_up(t, positions, open_orders)
             return
-        if t.rerests > self.cfg.max_rerest:
+        if not keep and t.rerests > self.cfg.max_rerest:
             t.protect_given_up = True
             self.note(t, "PROTECT_GIVEN_UP")
             self._give_up(t, positions, open_orders)
@@ -967,6 +981,8 @@ class OMS:
         t.protect_cids.append(leg.cid)
         self.stop_rate_limited.discard(t.trade_id)
         if leg.state is S.REFUSED:
+            if keep and t.stop_deferred is None:
+                self.s.outage.refused.add(t.trade_id)
             if leg.reason == "BROKER_RATE_LIMITED":  # transient: tried again next poll, never a reason to give up
                 self.note(t, "STOP_RATE_LIMITED")
                 self.stop_rate_limited.add(t.trade_id)  # the gateway pages it, as one condition for every trade
@@ -977,9 +993,9 @@ class OMS:
                 self._drop_level(t)
                 self._protect(t, positions, open_orders)
                 return
-            t.rerests += 1
+            t.rerests += 0 if keep else 1
             self.note(t, "STOP_REFUSED_BY_BROKER", leg.reason)
-            if t.rerests > self.cfg.max_rerest:
+            if not keep and t.rerests > self.cfg.max_rerest:
                 t.protect_given_up = True
                 self._give_up(t, positions, open_orders)
             return
@@ -1304,6 +1320,9 @@ class OMS:
         if self._working_sell(t) is not None:
             return self._resume_exit(t, positions, open_orders)
         self._judge_sells(t)
+        if self._too_late(t, part=qty < t.held) or (qty < t.held and self.s.outage.closing()):
+            self._note_late(t, requester)
+            return False
         if t.sell_blocked:
             at = t.blocked_try_at or t.exit_sent_at  # the last try, or the last refused sell before any
             last = dt.datetime.fromisoformat(at) if at else None
@@ -1416,6 +1435,10 @@ class OMS:
             self.note(t, "EXIT_NOTHING_AVAILABLE")
             self.protect(t, positions, open_orders)
             return False
+        if self.s.outage.late() or (qty < t.held and (self.s.outage.closing() or self.s.outage.late(*PART_BACK))):
+            self._note_late(t, requester)  # DB-3: the stop's cancel took too long: no sell, the stop goes back
+            self.protect(t, positions, open_orders)
+            return False
         if qty < t.held and not self.s.reserve(t.trade_id, TAIL_CALLS - 1 + PARTIAL_CALLS):
             # a partial goes on only while the trade holds all that follows: the remainder's stop, the sell, and the
             # three calls that put every lot back under one stop when the sell is refused. Earlier polls' reads may
@@ -1493,6 +1516,17 @@ class OMS:
             t.broker_sell_refusals = 0
             self.save(t)
 
+    def _too_late(self, t: Trade, part: bool = False) -> bool:
+        """DB-3: the lease store is lost and an exit begun now could not be undone in time. A part's way back is
+        longer: its stop is for the rest only, and is made whole by one more cancel and one more stop."""
+        calls, wait_s, at_once = PART_BACK if part else (0, 0.0, False)
+        return self.s.outage.late(calls + (SELL_CALLS if t.stop_broker_id else 0), wait_s, at_once)
+
+    def _note_late(self, t: Trade, requester: str | None) -> None:
+        """Every time for an engine's exit (it is why that one is held, `Gateway._hold`), else once in a row."""
+        if requester is not None or t.notes[-1][1:2] != [HELD_DATABASE_LOST]:
+            self.note(t, HELD_DATABASE_LOST)
+
     def _working_sell(self, t: Trade) -> Any:
         for cid in reversed(t.exit_cids):
             leg = self.s.ob.legs.get(cid)
@@ -1502,15 +1536,19 @@ class OMS:
 
     def _resume_exit(self, t: Trade, positions: Mapping[str, Position], open_orders: list[BrokerOrder]) -> bool:
         """Follow the working sell until it fills, its time runs out (then cancel, confirm, re-protect), or the
-        poll's deadline comes (then the next poll goes on). The stop is never put back under a working sell."""
+        poll's deadline comes (then the next poll goes on). The stop is never put back under a working sell. DB-3: with
+        the lease store lost and the cut-off come, its time has run out at once."""
         leg = self._working_sell(t)
         if leg is None:
             return t.held <= 0
         sent = dt.datetime.fromisoformat(t.exit_sent_at) if t.exit_sent_at else self.now()
         while True:
+            late = self.s.outage.late()
+            if late:
+                sent = dt.datetime.fromtimestamp(0, dt.UTC)
             if leg.unresolved:
                 self.s.resolver.resolve(leg)
-            elif leg.broker_id:
+            elif leg.broker_id and not late:
                 try:
                     self.s.read_id(leg.broker_id, priority=True)
                 except TransportError:
@@ -1538,6 +1576,8 @@ class OMS:
             self._closed(t, t.exit_reason or "exit")
             return True
         t.state = "open"
+        if t.exit_reason == DATABASE_LOST:
+            t.exit_reason = ""  # DB-6: this close did not happen; what closes the trade later gives its own reason
         self.save(t)
         self.protect(t, positions, open_orders)
         return False
@@ -1619,7 +1659,15 @@ class OMS:
         # Unread for want of the lease: the ladder goes on, as in any restart. Nothing is sent: `exit` holds the trade
         if self._working_sell(t) is not None:
             return self._resume_exit(t, positions, open_orders)
+        if self._too_late(t):
+            self._note_late(t, requester)
+            return False
         q = self._quote(t)
+        if reason == DATABASE_LOST and not self.s.outage.fresh(q, t.option):
+            # DB-4: no price for the sell in hand: the stop is left alone, and the next poll asks again
+            if t.notes[-1][1:2] != ["EXIT_NO_QUOTE"]:
+                self.note(t, "EXIT_NO_QUOTE")
+            return False
         if q is not None and q.halt_state != "halted" and (not q.bid.is_finite() or q.bid <= 0):
             # F2 (review 2026-12-06): no bid is no quote. Nothing is sold off it; journalled and paged once a trade.
             # A confirmed halt (often shown with a zero bid) stays a halt: it never counts toward the unknown bound

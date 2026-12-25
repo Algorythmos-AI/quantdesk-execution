@@ -46,10 +46,24 @@ calendar. Leave the desk disarmed and look into the cause after the close.
   the disk or permission fault (below); the file appears once it can be written, and is then yours to clear.
 - **A condition that still holds** after its file was removed: `docs/kill-states.md`, the standing stops.
 
+## `LATCH_DATABASE_LOST` (pages; every arming is then refused `LATCHED`)
+
+The lease database could not be reached for 45 s while the gateway was armed or held a trade
+(`docs/kill-states.md`, DB-2 to DB-6). The gateway closed its trades, or left them under their stops, and disarmed.
+
+1. **Look at the broker first.** With `DATABASE_LOST_NO_STOP` a trade may have no stop: check its orders and position
+   there now. With `DATABASE_LOST_STOP_KEPT` the trade is still open, under its stop. `DATABASE_LOST_SOLD`: it was sold.
+   `DATABASE_LOST_NO_TRADE`: none was open. A number after a code (`_2`) is the second outage since the gateway started.
+   With `DATABASE_LOST_NOT_LATCHED` the latch is in memory only: free the disk, and do not restart the gateway first.
+2. **Find the cause.** Why did the database stop answering, and does it answer now? Do not go on without knowing.
+3. **Only then remove the latch**, with the gateway disarmed: `sudo rm /srv/quantdesk/execution/latches/database_lost`.
+   Only the owner does this. Removed during an outage, it is back at the next poll.
+4. Arm again as usual, never the same session.
+
 ## `LATCH_UNREADABLE` (pages, and entry refusals beside `DISARMED_LATCH`)
 
 A latch file under the data folder's `latches/` (`day`, `week`, `correlated`, `unprotected`, `stop_slippage`,
-`engine_silent`, `exit_not_flat`, `sell_refused`, `held_past_close`, `blind_exits`, `engine_<name>`), or the folder
+`engine_silent`, `exit_not_flat`, `sell_refused`, `held_past_close`, `blind_exits`, `database_lost`, `engine_<name>`), or the folder
 itself, could not be read. That is an I/O fault, not a loss. It is still treated
 as a latch so the desk fails closed: entries are refused with `LATCH_UNREADABLE` (never `LATCH_DAY` and the
 rest), and an armed desk is disarmed. The disarm's journal and api record says `LATCH`, because the contract has

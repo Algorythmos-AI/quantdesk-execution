@@ -75,6 +75,7 @@ from quantdesk_execution.reconcile import deliveries, eod
 from quantdesk_execution.reconcile.expiry import expiring_today
 from quantdesk_execution.reconcile.poll import BLOCKING, reconcile
 from quantdesk_execution.risk import guard
+from quantdesk_execution.risk.database_lost import DatabaseLost
 from quantdesk_execution.risk.latches import Latches, durable_write
 from quantdesk_execution.risk.limits import Limits
 from quantdesk_execution.risk.standing import StandingStops
@@ -386,6 +387,7 @@ class Gateway:
         self.hb = heartbeats or Heartbeats(self.lim.heartbeat_max_s)
         self.kill = KillController(kill_root, oms, page, self.hb, engines)
         self.standing = StandingStops(self)  # risk/standing.py: the standing stops, checked each poll
+        self.database_lost = DatabaseLost(self)  # risk/database_lost.py: DB-2 to DB-6, called three times a poll
         self.skew = skew or SkewMonitor()
         self.contracts_ok = contracts_ok or _contracts_ok
         self.lock = threading.RLock()
@@ -997,6 +999,8 @@ class Gateway:
             own.append("JOURNAL_FAILURE")
         if not self.lease.acquire():
             own.append("LEASE_NOT_HELD")
+        if self.database_lost.owed:  # DB-5: tripped, and not on disk yet
+            own.append("LATCHED")
         if not self.reconcile_clean:
             own.append("RECONCILE_UNCLEAN")
         if any(c not in self.pager_channels for c in PAGER_CHANNELS):  # R1: this process's own pager lacks one
@@ -1385,6 +1389,8 @@ class Gateway:
             return call()
         finally:
             self._view_reads.append((read, self.monotonic() - start))
+            self.database_lost.took(self.monotonic() - start)
+            self.database_lost.put_back()  # DB-3: a slow view never stands in front of a sell to be taken back
 
     def _account_gate(self) -> None:
         """QD-DEC-0005: until this process has read the broker's account and the owner's policy found it to be its
@@ -1434,7 +1440,7 @@ class Gateway:
         booked before the raise would still be shown resting). The reads then wait for the lock. That is all this
         promises: an engine's own read that has the lock after a poll that raised is built from the state as that
         poll left it, as it always was, and `engine_state` keeps that answer like any other."""
-        with self.lock:
+        with self.lock, self.lease.turn():  # DB-0: one limit for all this poll's waiting on the lease store
             start, self._view_reads = self.monotonic(), []
             try:
                 self._poll()
@@ -1510,6 +1516,7 @@ class Gateway:
                 self._apply_update(self._stream_q.popleft())
             self._new_day()
             lease_ok = self.lease.acquire()
+            self.database_lost.renewed()
             # P-CAL: with no calendar held the fetch comes first (nothing below can be timed without one, and the
             # arming needs it); a held calendar's daily fetch and its retries wait until the protective work of
             # this poll is done, so a slow calendar answer never stands in front of a stop, a kill or a flatten
@@ -1565,6 +1572,7 @@ class Gateway:
                 # rests); a later episode is paged again, at once or (soon after) when it has lasted (DAMPED). A
                 # poll that could send nothing (no view, a failed read) ends nothing.
                 self._condition("BROKER_RATE_LIMITED")
+            self.database_lost.poll()
             if not lease_ok and (self.arming is not None or self.oms.active()):
                 # a condition: paged once while the lease cannot be renewed, resolved after CLEAR_POLLS renewals
                 # in a row, and paged again by a later loss, at once or (soon after) when it has lasted (DAMPED).
@@ -2101,7 +2109,7 @@ class Gateway:
         self.hb.beat(engine)
 
     def submit(self, intent: Mapping[str, Any], engine: str) -> Result:
-        with self.lock:
+        with self.lock, self.lease.turn():  # DB-0: and one for the intent's
             return self._submit(dict(intent), engine)
 
     def _submit(self, intent: dict[str, Any], engine: str) -> Result:
@@ -2694,7 +2702,7 @@ class Gateway:
             if intent["kind"] in CLOSING_KINDS and self._exit_sells(iid):
                 return Result("accepted", [], {"flat": False, "state": t.state})  # its sell is out: read, not re-run
             return Result("refused", [getattr(e, "code", "EXIT_FAILED")])
-        return Result("accepted", [], {"flat": done, "state": t.state})
+        return Result("accepted", [], {"flat": done, "state": t.state, **self.database_lost.held(t, iid)})
 
     # ---- the internal relay for market-data (it may not reach the trading host) ------------------------------------
     RELAY_TTL_S: ClassVar[dict[str, float]] = {

@@ -153,7 +153,7 @@ def test_frz_a_time_since_the_first_failed_entitlement_read_that_reads_as_negati
 
 # ---- re-review: an exit with no writer's right is refused, not accepted -----------------------------------------------
 @pytest.mark.parametrize("kind", ["exit", "flatten"])
-@pytest.mark.parametrize("down_s", [2.0, 108.0, 110.0, 300.0])
+@pytest.mark.parametrize("down_s", [2.0, 40.0, 110.0, 300.0])
 def test_frz_with_the_lease_store_down_an_exit_goes_while_the_gateway_s_own_lease_runs_and_is_refused_after(
     tmp_path: Path, kind: str, down_s: float
 ) -> None:
@@ -167,12 +167,15 @@ def test_frz_with_the_lease_store_down_an_exit_goes_while_the_gateway_s_own_leas
     r.fill_sells_when_sleeping("ABC")
     r.gw.poll()  # the last renewal that was granted
     r.lease_store.down = True
+    quote = r.quotes.q.pop("ABC") if down_s >= 110 else None  # no price: the trade is left under its stop (DB-4)
     for _ in range(int(down_s / 2)):
         r.clock.sleep(2.0)
         r.beat()
         r.gw.poll()
     doc = r.intent(kind, qty=10, limit=19.98, stop=None)
     res = r.submit(doc)
+    if quote is not None:
+        r.quotes.q["ABC"] = quote
     if down_s < 110:
         assert r.lease.token is not None  # a store that cannot be reached is not a refusal
         assert res.status == "accepted" and res.detail["flat"] is True and t.state == "closed", (res.codes, t.notes)
@@ -187,6 +190,30 @@ def test_frz_with_the_lease_store_down_an_exit_goes_while_the_gateway_s_own_leas
     r.gw.poll()
     again = r.submit(doc)  # the same intent, posted again
     assert again.status == "accepted" and again.detail["flat"] is True and t.state == "closed"
+
+
+@pytest.mark.parametrize("kind", ["exit", "flatten"])
+def test_frz_past_the_cut_off_of_a_lost_lease_store_an_exit_is_held_and_says_why(tmp_path: Path, kind: str) -> None:
+    """DB-3: 108 s into the outage the lease still runs, but a sell could not be undone before it ends. The exit is
+    accepted, not flat, and names the reason; nothing is sent and the stop rests on."""
+    r = Rig(tmp_path)
+    r.arm()
+    _, t = r.entered()
+    r.fill_sells_when_sleeping("ABC")
+    r.gw.poll()
+    r.lease_store.down = True
+    quote = r.quotes.q.pop("ABC")  # no price: the trade is left under its stop until then (DB-4)
+    for _ in range(54):
+        r.clock.sleep(2.0)
+        r.beat()
+        r.gw.poll()
+    r.quotes.q["ABC"] = quote
+    placed = len(r.b.placed)
+    res = r.submit(r.intent(kind, qty=10, limit=19.98, stop=None))
+    assert r.lease.token is not None  # a store that cannot be reached is not a refusal
+    assert res.status == "accepted" and res.codes == []
+    assert res.detail == {"flat": False, "state": "open", "held": "EXIT_DEFERRED_DATABASE_LOST"}
+    assert len(r.b.placed) == placed and t.held == 10 and r.b.orders[t.stop_broker_id].status == "new"
 
 
 @pytest.mark.parametrize(("refusal", "store_then"), [("holder", "down"), ("holder", "up"), ("lock", "up")])
