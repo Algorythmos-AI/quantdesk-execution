@@ -108,6 +108,30 @@ def test_t3x_a_real_zero_from_the_broker_is_passed_on_as_zero(tmp_path: Path) ->
     assert pos["broker_mark_at"] == to_utc_iso(read_at)
 
 
+def test_t3x_the_time_is_when_the_positions_read_came_back_not_the_end_of_a_view_with_a_slow_clock_read(
+    tmp_path: Path,
+) -> None:
+    """The view reads the broker clock after the positions, every 30 s, and that read may take as long as any. The
+    mark's time is taken before it: a slow clock read never makes the price look younger than it is."""
+    r, _ = _held(tmp_path)
+    real, took = r.b.clock, dt.timedelta(seconds=8)
+
+    def slow_clock() -> Any:
+        r.clock.t += took  # the broker takes eight seconds to answer the clock read
+        return real()
+
+    r.b.marks[OCC] = Decimal("2.35")
+    r.clock.t += dt.timedelta(seconds=31)  # the clock read is due again
+    positions_back = r.clock()
+    r.b.clock = slow_clock  # type: ignore[method-assign]
+    r.gw.poll()
+    r.b.clock = real  # type: ignore[method-assign]
+    st = r.gw.engine_state(ENGINE)
+    (pos,) = st["positions"]
+    assert st["reconcile"]["as_of"] == to_utc_iso(positions_back + took)  # the view was whole eight seconds later
+    assert (pos["broker_mark"], pos["broker_mark_at"]) == (2.35, to_utc_iso(positions_back))
+
+
 # ---- the quote's mark never appears in the engine-state answer -----------------------------------------------------
 def test_t3x_the_quotes_mark_never_appears_in_the_engine_state_answer(tmp_path: Path) -> None:
     r, t = _held(tmp_path)

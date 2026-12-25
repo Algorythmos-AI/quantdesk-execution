@@ -1273,5 +1273,7 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | T3x | `test_t3x_a_price_the_broker_did_not_give_is_null_with_a_null_time_never_a_stand_in[infinite]` | a price that is not finite is handed on (`gateway.py`) | yes | yes |
 | T3x | `test_t3x_a_real_zero_from_the_broker_is_passed_on_as_zero` | a real zero is taken for no price (`gateway.py`) | yes | yes |
 | T3x | `test_t3x_a_real_price_is_given_as_the_broker_gave_it_with_the_time_of_that_read[2.35]` | the mark is stamped with the time of the answer (`gateway.py`) | yes | yes |
+| T3x | `test_t3x_the_time_is_when_the_positions_read_came_back_not_the_end_of_a_view_with_a_slow_clock_read` | the mark is dated at the end of the view, after the clock read (`gateway.py`) | yes | yes |
+| T3x | `test_t3x_after_a_read_that_failed_the_mark_is_still_the_last_read_one_with_that_reads_time` | the time of a read that failed is kept for the mark (`gateway.py`) | yes | yes |
 | T3x | `test_t3x_a_positions_row_with_no_usable_current_price_is_read_as_no_price[row0]` | a positions row without a current price is read as zero (`broker/alpaca.py`) | yes | yes |
 | T3x | `test_t3x_a_current_price_that_is_not_a_number_is_read_as_no_price[NaN]` | a price that is not finite is read as a price (`broker/alpaca.py`) | yes | yes |

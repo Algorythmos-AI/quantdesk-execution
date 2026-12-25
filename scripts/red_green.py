@@ -11192,6 +11192,23 @@ BREAKS += [
     ),
     b(
         "T3x",
+        f"{T3S}::test_t3x_the_time_is_when_the_positions_read_came_back_not_the_end_of_a_view_with_a_slow_clock_read",
+        "gateway.py",
+        "the mark is dated at the end of the view, after the clock read",
+        ("        self._positions_at = positions_at  # with", "        self._positions_at = self.now()  # with"),
+    ),
+    b(
+        "T3x",
+        f"{T3X}::test_t3x_after_a_read_that_failed_the_mark_is_still_the_last_read_one_with_that_reads_time",
+        "gateway.py",
+        "the time of a read that failed is kept for the mark",
+        (
+            "            return None\n        positions_at = self.now()",
+            "            self._positions_at = self.now()\n            return None\n        positions_at = self.now()",
+        ),
+    ),
+    b(
+        "T3x",
         f"{T3S}::test_t3x_a_positions_row_with_no_usable_current_price_is_read_as_no_price[row0]",
         "broker/alpaca.py",
         "a positions row without a current price is read as zero",

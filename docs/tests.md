@@ -1567,6 +1567,7 @@ price; a real zero is passed on.
 - `test_t3x_a_price_the_broker_did_not_give_is_null_with_a_null_time_never_a_stand_in` (absent, not a number, infinite, negative)
 - `test_t3x_a_real_price_is_given_as_the_broker_gave_it_with_the_time_of_that_read` (2.35, 0.01, 1234.5)
 - `test_t3x_a_real_zero_from_the_broker_is_passed_on_as_zero`
+- `test_t3x_the_time_is_when_the_positions_read_came_back_not_the_end_of_a_view_with_a_slow_clock_read`
 - `test_t3x_the_quotes_mark_never_appears_in_the_engine_state_answer`
 - `test_t3x_the_brokers_mark_is_given_when_the_gateway_holds_no_quote_mark_at_all`
 - `test_t3x_a_positions_row_with_no_usable_current_price_is_read_as_no_price` (the adapter: no key, null, empty, not a price)
