@@ -405,6 +405,80 @@ def test_db3_after_the_database_is_back_kill_3_sells_again(tmp_path: Path) -> No
     assert s.t.state == "closed" and s.t.exit_reason == "KILL_3"
 
 
+@pytest.mark.parametrize("kind", ["exit", "flatten"])
+@pytest.mark.parametrize("posts_again", [False, True])
+@pytest.mark.parametrize("restarts", [False, True])
+def test_db3_an_exit_held_by_the_cut_off_is_carried_out_once_when_the_database_is_back(
+    tmp_path: Path, kind: str, posts_again: bool, restarts: bool
+) -> None:
+    s = Sim(tmp_path)
+    s.lose()
+    s.run(104)
+    asked = s.r.intent(kind, engine="options_clone", option=True, qty=1, limit=1.9, stop=None, reason="TARGET")
+    res = s.r.submit(asked)
+    assert res.status == "accepted" and res.detail["held"] == "EXIT_DEFERRED_DATABASE_LOST"
+    assert s.r.submit(asked).detail["held"] == "EXIT_DEFERRED_DATABASE_LOST"  # and the same when asked again
+    s.sells_fill = True
+    before = len(s.sent("place", "limit"))
+    if restarts:
+        s.r.restart()
+        s.t = s.r.oms.trades[s.t.trade_id]
+    s.store.down = False
+    for _ in range(4):
+        if posts_again:
+            s.r.submit(asked)
+        s.poll()
+    assert s.t.state == "closed" and s.t.exit_reason == "TARGET"
+    assert len(s.sent("place", "limit")) == before + 1
+    assert s.r.submit(asked).status == "duplicate"
+
+
+def test_db3_an_exit_held_by_the_cut_off_waits_for_a_price_and_ends_with_its_trade(tmp_path: Path) -> None:
+    s = Sim(tmp_path)
+    s.lose()
+    s.run(80)
+    s.r.quotes.q.pop(OCC)
+    asked = s.r.intent("flatten", engine="options_clone", option=True, qty=1, limit=None, stop=None, reason="TARGET")
+    s.r.submit(asked)
+    s.store.down = False
+    s.run_for(10)
+    assert s.t.state == "open" and s.stop_rests()
+    sells = len(s.sent("place", "limit"))
+    s.r.b.fill(s.t.stop_broker_id, "1.50")
+    s.r.quotes.set(OCC, "1.40", "1.50")
+    s.run_for(20)
+    assert s.t.state == "closed" and len(s.sent("place", "limit")) == sells
+
+
+def test_db3_kill_3_set_between_the_cut_off_and_the_windows_end_sells_once_the_database_is_back(
+    tmp_path: Path,
+) -> None:
+    s = Sim(tmp_path)
+    s.lose()
+    s.run(104)
+    asked = s.r.intent("exit", engine="options_clone", option=True, qty=1, limit=1.9, stop=None, reason="TARGET")
+    s.r.submit(asked)
+    s.r.kill(3, "options_clone")
+    s.poll()
+    before = len(s.sent("place", "limit"))
+    assert s.stop_rests()
+    s.sells_fill = True
+    s.store.down = False
+    s.run_for(12)
+    assert s.t.state == "closed" and s.t.exit_reason == "KILL_3"
+    assert len(s.sent("place", "limit")) == before + 1
+
+
+def test_db3_two_trades_leave_room_to_put_back_both(tmp_path: Path) -> None:
+    s = Sim(tmp_path, call_s=1.0)
+    s.r.entered(symbol="ABC")
+    s.lose()
+    s.run(WINDOW_S + 20)
+    assert s.latched and s.stop_rests() and s.sent("place", "limit")
+    assert len(s.r.b.resting_stops("ABC")) == 1 and not [x for x in s.r.b.working("ABC") if x.type == "limit"]
+    assert max(s.sent("place", "stop")) <= WINDOW_S - 20
+
+
 def test_db3_a_second_gateway_gets_the_lease_only_after_our_last_send_and_we_send_nothing_after(
     tmp_path: Path,
 ) -> None:
