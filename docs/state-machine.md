@@ -118,6 +118,11 @@ first poll that reads the truth cancels the extra stop. The paper broker refused
 (alpaca-facts.md, with what was not seen). It rests on one trade a contract too: the second stop of one trade could be
 taken for the lots of another in the same contract that has no stop.
 
+A fill the broker tells without its price (LO-19) is a fill: an option's stop rests at once, for its level comes from the
+intent. The price is asked for in two polls, then every 30 s, by the order's id and in the order list, until it is known, also
+for a trade that closed that day. Until then the trade's loss counts as nothing in the loss limits, and a sale without a
+price is not booked.
+
 A trade that closes leaves no order behind. A sell settled as lost can still arrive and fill; the stop that rests by
 then, or a later sell, would sell lots nobody holds. Each is cancelled and confirmed ended as above, after 4, 4, 10 and
 then every 15 s, until it is, and looked up twice a try at most. `ORDER_LEFT_BY_CLOSED_TRADE`

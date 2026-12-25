@@ -258,14 +258,17 @@ class Outbox:
         leg.status = o.status
         leg.group_id = o.group_id or leg.group_id
         delta = max(o.filled_qty - leg.filled_qty, 0)
+        # the price of a fill on record without one: it has no row of its own in the journal yet (LO-19)
+        priced = bool(leg.filled_qty) and leg.avg_price is None and o.filled_avg_price is not None
         if delta:
             leg.filled_qty = o.filled_qty
+        if delta or priced:
             leg.avg_price = o.filled_avg_price or leg.avg_price
         if before_state is S.SENT:
             leg.acked_at = leg.acked_at or self.now()
             self._write(leg, "broker_response", order=o)
         wire = broker_raw(o)  # the broker's own order (its filled_at) on every row this answer produces
-        if delta and leg.avg_price is not None:
+        if (delta or priced) and leg.avg_price is not None:
             ev = "fill" if leg.state is S.FILLED or leg.filled_qty >= leg.request.qty else "partial_fill"
             self._write(leg, ev, order=o, avg_price=float(leg.avg_price), qty_filled=leg.filled_qty, raw=wire)
         if leg.state is S.CANCELED and before_state is not S.CANCELED:

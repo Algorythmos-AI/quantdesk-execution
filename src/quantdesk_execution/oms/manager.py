@@ -154,6 +154,9 @@ class OMS:
         self._ended: set[str] = set()  # orders of closed trades that ended as far as `_end_stops` can tell
         # LO-16: a stop whose end is not known -> when a sell beside it was last refused because the lots are held
         self._holds_lots: dict[str, dt.datetime] = {}
+        self._price_asked: dict[
+            str, tuple[int, dt.datetime]
+        ] = {}  # an order -> how often its price was asked, last when
         self._missed: dict[str, str] = {}  # trade -> the stop last counted in `rerests` as missing
         self._said_gone: set[str] = set()  # stops whose own lookup answered 404: an answer, if not one that decides
         self._part_tried: dict[str, dt.datetime] = {}  # trade -> the last try of `_part_stops`
@@ -650,8 +653,9 @@ class OMS:
             parent = self.s.view(leg.broker_id) if leg.broker_id else self.s.read(leg)
             self._unanswered.pop(t.trade_id, None)
         except TransportError:
-            # an option's entry whose end and fill are known already needs no lookup, nor the list (LO-2)
-            known = t.option and leg.terminal and (not leg.filled_qty or leg.avg_price is not None)
+            # an option's entry whose end and fill are known already needs no lookup, nor the list (LO-2): its stop's
+            # level comes from the intent, and a price that is missing is asked for by `price_fills` (LO-19)
+            known = t.option and leg.terminal
             if not known and not self._entry_from_list(t, leg):
                 return
             parent = None  # an option's entry has no stop of its own at the broker
@@ -805,6 +809,34 @@ class OMS:
         with contextlib.suppress(TransportError):
             if self.s.read_id(leg.broker_id) is not None:
                 del self._read_again[leg.cid]
+
+    def price_fills(self, today: str) -> None:
+        """LO-19: a fill the broker told without its price is asked for until it has one, in two polls and then every
+        GONE_VIEWS_S: by the order's id, and when that got no answer twice in the order list. A sale without a price is not booked, and a trade without its
+        entry's counts nothing in the loss limits; so the trades of the day that closed are asked about too."""
+        for t in self.trades.values():
+            if not t.active and t.date != today:
+                continue
+            for cid in (t.entry_cid, *t.exit_cids, *t.protect_cids):
+                leg = self.s.ob.legs.get(cid)
+                if leg is None or not leg.broker_id or not leg.filled_qty or leg.avg_price is not None:
+                    continue
+                key, now = f"price:{cid}", self.s.resolver.steady()
+                tries, last = self._price_asked.get(cid, (0, now))
+                if tries >= 2 and (now - last).total_seconds() < GONE_VIEWS_S:
+                    continue
+                self._price_asked[cid] = tries + 1, now
+                try:
+                    self.s.read_id(leg.broker_id)
+                    self._unanswered.pop(key, None)
+                except TransportError:
+                    if self._polls_unanswered(key) >= 2 and (rows := self._entry_list(leg)) is not None:
+                        self.s.from_list(leg, rows)
+            entry = self.s.ob.legs.get(t.entry_cid)
+            if t.avg_entry is None and t.filled_qty and entry is not None and entry.avg_price is not None:
+                t.avg_entry = entry.avg_price
+                self.save(t)
+                self.note(t, "ENTRY_PRICE_LATE", t.avg_entry)
 
     def _late_entry_fills(self, t: Trade) -> None:
         """An open trade whose entry is not known terminal (the H1 timer ran out before the cancel was confirmed):

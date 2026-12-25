@@ -847,12 +847,9 @@ BREAKS: list[Break] = [
     b(
         "LO-12",
         "unit/test_gone_by_the_views.py::test_lo12_a_buy_told_filled_without_its_price_has_its_stop_once_the_order_list_shows_it",
-        "oms/manager.py",
-        "a filled buy without its price is opened without asking the order list",
-        (
-            "known = t.option and leg.terminal and (not leg.filled_qty or leg.avg_price is not None)",
-            "known = t.option and leg.terminal",
-        ),
+        "gateway.py",
+        "a filled buy without its price never has the order list asked for it",
+        ("                self.oms.price_fills(self.ny_date().isoformat())\n", "                pass\n"),
     ),
     b(
         "LO-12",
@@ -910,6 +907,71 @@ BREAKS: list[Break] = [
             "            self._unread[leg.cid] = (tries + 1, self.steady() + HISTORY_RETRY)\n            return\n",
             "            pass\n",
         ),
+    ),
+    b(
+        "LO-19",
+        "unit/test_fill_without_price.py::test_lo19_the_stop_does_not_wait_for_the_price_of_the_fill",
+        "oms/manager.py",
+        "the stop waits for the price of the fill",
+        (
+            "            known = t.option and leg.terminal\n",
+            "            known = t.option and leg.terminal and (not leg.filled_qty or leg.avg_price is not None)\n",
+        ),
+    ),
+    b(
+        "LO-19",
+        "unit/test_fill_without_price.py::test_lo19_the_price_comes_later_and_the_loss_counts[open]",
+        "outbox/store.py",
+        "a price that comes after its fill is dropped",
+        ("        if delta or priced:\n            leg.avg_price", "        if delta:\n            leg.avg_price"),
+    ),
+    b(
+        "LO-19",
+        "unit/test_fill_without_price.py::test_lo19_the_price_comes_later_and_the_loss_counts[closed meanwhile]",
+        "oms/manager.py",
+        "a trade that closed meanwhile is not asked about",
+        (
+            "            if not t.active and t.date != today:\n                continue\n            for cid in (t.entry_cid",
+            "            if not t.active:\n                continue\n            for cid in (t.entry_cid",
+        ),
+    ),
+    b(
+        "LO-19",
+        "unit/test_fill_without_price.py::test_lo19_the_fill_has_its_row_in_the_journal_once_its_price_is_known",
+        "outbox/store.py",
+        "a price that comes later has no row in the journal",
+        ("        if (delta or priced) and leg", "        if delta and leg"),
+    ),
+    b(
+        "LO-19",
+        "unit/test_fill_without_price.py::test_lo19_the_order_list_tells_the_price_when_no_lookup_answers",
+        "oms/manager.py",
+        "the order list is not asked for a price",
+        ("if self._polls_unanswered(key) >= 2 and", "if False and"),
+    ),
+    b(
+        "LO-19",
+        "unit/test_fill_without_price.py::test_lo19_a_sale_told_without_its_price_is_booked_once_it_is_known",
+        "oms/manager.py",
+        "only the entry's price is asked for",
+        (
+            "            for cid in (t.entry_cid, *t.exit_cids, *t.protect_cids):\n                leg = self.s.ob.legs.get(cid)\n                if leg is None or not leg.broker_id or not leg.filled_qty",
+            "            for cid in (t.entry_cid,):\n                leg = self.s.ob.legs.get(cid)\n                if leg is None or not leg.broker_id or not leg.filled_qty",
+        ),
+    ),
+    b(
+        "LO-19",
+        "unit/test_fill_without_price.py::test_lo19_a_price_that_never_comes_costs_two_lookups_a_minute",
+        "oms/manager.py",
+        "a price that never comes is asked for at every poll",
+        ("if tries >= 2 and (now - last)", "if False and (now - last)"),
+    ),
+    b(
+        "LO-13",
+        "unit/test_closes_under_load.py::test_lo13_while_the_positions_pause_the_open_orders_are_not_read_either",
+        "broker/alpaca.py",
+        "the open orders are read while the positions pause",
+        (' for ep in ("/v2/orders", "/v2/positions")):', ' for ep in ("/v2/orders",)):'),
     ),
     b(
         "LO-13",
@@ -13331,7 +13393,7 @@ BREAKS += [
         "unit/test_wrong_answers.py::test_lo2_a_fill_the_stream_told_has_its_stop_though_no_lookup_answers",
         "oms/manager.py",
         "an entry whose end is known waits for a lookup or the list all the same",
-        ("known = t.option and leg.terminal and", "known = False and"),
+        ("            known = t.option and leg.terminal\n", "            known = False\n"),
     ),
     b(
         "LO-2",

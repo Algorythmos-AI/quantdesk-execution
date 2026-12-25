@@ -8,13 +8,17 @@ import itertools
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
+from pydantic import SecretStr
+from quantdesk_core.config import Environment
 from quantdesk_core.kill import KillState
 
+from doubles.adapter import verified_adapter
 from doubles.real_reads import RealReads
 from doubles.rig import OCC, Rig
 from quantdesk_execution.broker.base import TransportError
-from quantdesk_execution.broker.budget import CLOSE_CALLS, SEND_RESERVE
+from quantdesk_execution.broker.budget import CLOSE_CALLS, SEND_RESERVE, RateBudget
 from unit.test_t1_t2_exit_and_restart import ENGINE, exit_intent, option_entry, polls
 from unit.test_two_stops import Watched, covered
 
@@ -222,3 +226,35 @@ def test_lo13_a_closing_read_that_was_not_sent_is_no_try(tmp_path: Path) -> None
     net.budget.release("another trade")
     polls(r, 2, every=2.0)
     assert len(asked) == 1
+
+
+def test_lo13_while_the_positions_pause_the_open_orders_are_not_read_either() -> None:
+    """No routine call is left and the positions answer 504. During the pause that follows, neither read goes out; once
+    it is over both do."""
+    now, dead, sent = [0.0], [True], list[str]()
+
+    def answer(q: httpx.Request) -> httpx.Response:
+        sent.append(q.url.path)
+        return httpx.Response(504 if dead[0] and q.url.path == "/v2/positions" else 200, json=[])
+
+    budget = RateBudget(monotonic=lambda: now[0])
+    b = verified_adapter(
+        SecretStr("k"),
+        SecretStr("s"),
+        Environment.PAPER,
+        transport=httpx.MockTransport(answer),
+        monotonic=lambda: now[0],
+        sleep=lambda _s: None,
+        budget=budget,
+    )
+    while budget.room(1, protective=False):
+        budget.take()
+    with pytest.raises(TransportError):
+        b.closing_reads()
+    assert sent == ["/v2/orders", "/v2/positions"]
+    now[0] += 1.0
+    with pytest.raises(TransportError, match="BACKING_OFF"):
+        b.closing_reads()
+    assert len(sent) == 2
+    now[0], dead[0] = 5.0, False
+    assert b.closing_reads() == ([], []) and sent[2:] == ["/v2/orders", "/v2/positions"]

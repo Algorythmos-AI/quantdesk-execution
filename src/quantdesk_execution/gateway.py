@@ -1508,6 +1508,10 @@ class Gateway:
                 self._session_rules()
                 self._expiry_rules()
             try:
+                self.oms.price_fills(self.ny_date().isoformat())
+            except Exception as e:  # noqa: BLE001 — a price that cannot be booked never stops the poll
+                self._page_once(getattr(e, "code", "TRADE_SYNC_FAILED"))
+            try:
                 self.oms.watch_gaps(self.open_orders)
                 self.oms.end_left(account is not None, self.positions, self.open_orders)
             except Exception as e:  # noqa: BLE001 — what a closed trade left never stops the poll
