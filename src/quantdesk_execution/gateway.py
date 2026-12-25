@@ -1777,16 +1777,20 @@ class Gateway:
         back by `_replay` at a start). Never the arm source, never a file, never a figure made up here. It counts
         only when both hold:
 
-          * a position is open (`_holding`: a trade of ours holds lots, or this poll's broker view shows a position
-            of any size). With nothing held there is no loss left to stop, and nothing is judged, as before;
+          * a trade of OURS holds lots (FF-3). Lots in the account that are no trade of ours are not judged by an
+            arming nobody holds: a latch they tripped after hours would refuse the owner's next arming. With an
+            arming held the whole account is judged, as it always was;
           * the record is today's: it was issued on this New York day. An arming ends on the day it was issued
             (core refuses any other) and is accepted only between its issue and its end, so that is the day it was
             journalled. A position carried into a later day has no limit of that day to be judged by: as before.
 
+        Its own end (`expires_at`) does not stop it while a trade of ours is still held: those lots can lose as much
+        after the end as before it, and the owner's figure for the day is still the only one there is.
+
         A journalled record that no longer reads as an arming (a contract that changed under it) gives no limit
         either: an unreadable arming is no arming (AGENTS rule 14), and nothing is invented in its place."""
         raw = self._journal_arm
-        if raw is None or not self._holding():
+        if raw is None or not any(t.held > 0 for t in self.oms.active()):
             return None
         try:
             rec = ArmingRecord.from_dict(json.loads(raw))
@@ -1796,7 +1800,7 @@ class Gateway:
 
     def _latches(self, account: Account) -> None:
         """The loss latches, judged on a fresh account read: with the limits of the arming held, or, with none held
-        and a position open, with those of the day's journalled arming (`_day_arming`, F8). A latch in force disarms
+        and a trade of ours held, with those of the day's journalled arming (`_day_arming`, F8). A latch in force disarms
         (page, journal row, report) whether or not an arming is held: `disarm` needs none. The journalled arming is
         judged only with today's deposits and withdrawals read by this process (`_flows_known`, FF-2)."""
         arm = self.arming
