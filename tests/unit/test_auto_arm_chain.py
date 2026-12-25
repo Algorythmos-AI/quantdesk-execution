@@ -15,6 +15,7 @@ from quantdesk_core.kill import KillFiles
 
 from quantdesk_execution import auto_arm
 from quantdesk_execution.auto_arm import first_night, marker, night
+from quantdesk_execution.reconcile import eod
 from unit.auto_arm_world import ENGINES, SHA, T, World
 
 
@@ -454,3 +455,55 @@ def test_chain_a_first_night_file_that_cannot_be_read_keeps_the_limit(tmp_path: 
     rec = w.taken_and_confirmed()
     w.trade_file()
     assert w.chain.entry_codes(rec) == ["AUTO_FIRST_NIGHT_ONE_ENTRY"] and w.chain.cap_qty(rec, 5) == 1
+
+
+# ---- a reconcile block seen by the serving process -------------------------------------------------------------------
+def test_chain_a_reconcile_block_on_the_disk_writes_the_marker(tmp_path: Path) -> None:
+    """The end-of-day job writes the marker itself. Should it not have (an older job, a write that failed), the
+    serving process sees the block at its next poll and writes it."""
+    w = World(tmp_path)
+    w.at(16, 46)
+    assert w.chain.step(None) is None and not w.marker().present
+    eod.write_block(w.data, eod.EodResult(w.t.date(), mismatches=["X"]))
+    w.chain.step(None)
+    assert w.marker().present and w.marker().code == "RECONCILE_MISMATCH"
+
+
+def test_chain_the_marker_is_not_cleared_while_the_reconcile_block_is_there(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    eod.write_block(w.data, eod.EodResult(w.t.date(), mismatches=["X"]))
+    w.chain.step(None)
+    w.later(100)
+    w.auto = {**w.auto, "granted_at": w.t.isoformat()}
+    w.later(100)
+    w.chain.step(None)
+    assert w.marker().present
+
+
+# ---- the one entry, from the disk, whatever a restart left ----------------------------------------------------------
+def test_chain_first_night_the_one_entry_is_remembered_with_no_arming_held_after_a_restart(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    w.taken_and_confirmed()
+    w.trade_file()
+    w.later(60)
+    w.start()  # the automatic arming is never restored: the gateway holds none
+    assert w.chain.entry_codes(None) == ["AUTO_FIRST_NIGHT_ONE_ENTRY"]
+    assert w.chain.entry_codes(w.owner_record()) == []  # the owner's own arming is exempt
+
+
+def test_chain_with_no_arming_held_an_unused_first_night_adds_no_code(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    w.taken_and_confirmed()
+    w.later(60)
+    w.start()
+    assert w.chain.entry_codes(None) == []  # the gateway's own guard says why: it is not armed
+
+
+def test_chain_with_no_automatic_night_today_a_trade_file_adds_no_code(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    w.trade_file()
+    assert w.chain.entry_codes(None) == []
+    w.take()
+    w.later(86400)  # yesterday's automatic night is not today's
+    w.trade_file()
+    assert w.chain.entry_codes(None) == []
