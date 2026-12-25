@@ -1899,13 +1899,18 @@ In unit/test_standing_stops_removed.py:
 - `test_gs6_a_file_removed_while_its_condition_holds_is_not_paged_as_over_at_polls_that_cannot_judge_it`
 - `test_gs6_a_bare_trade_is_not_taken_as_over_at_a_poll_that_was_not_read`
 
-## SX-1 to SX-4: what a restart, a flatten and an unread view must not lose (unit/test_standing_stops_restart.py)
+## SX-1 to SX-4, SZ-1: what a restart, a flatten and an unread view must not lose (unit/test_standing_stops_restart.py)
 
 - `test_sx1_a_latch_that_could_not_be_written_is_written_by_a_later_start_and_no_arming_is_taken`
 - `test_guard_sx1_a_latch_that_stood_and_that_the_owner_cleared_does_not_come_back_at_a_start`
 - `test_sx1_every_trade_that_meets_the_condition_is_marked`
 - `test_sx1_a_latch_cleared_while_its_condition_held_and_not_written_again_is_remembered_too`
 - `test_sx1_the_count_of_polls_with_no_stop_is_remembered_too`
+- `test_sz1_a_mark_whose_one_save_failed_is_saved_later_and_the_latch_is_not_forgotten`
+- `test_sz1_it_is_tried_at_every_poll_until_it_is_written_and_not_after`
+- `test_sz1_that_a_latch_stood_is_saved_later_too`
+- `test_sz1_a_third_refusal_whose_save_failed_is_saved_later_too`
+- `test_sz1_a_mark_that_cannot_be_saved_holds_back_neither_a_sell_nor_a_close`
 - `test_sx2_a_give_up_inside_an_engines_flatten_latches_at_once_and_no_entry_goes_between`
 - `test_sx3_an_exit_not_flat_in_time_refuses_entries_though_no_poll_reads_the_account`
 - `test_sx3_a_trade_held_past_its_close_refuses_entries_though_no_poll_reads_the_account`

@@ -13989,6 +13989,63 @@ BREAKS += [
         "off hours needs the full rule",
         ("        if off:\n            return None", "        if False:\n            return None"),
     ),
+    # ---- SZ-1 (a mark whose save failed) ------------------------------------------------------------------------
+    b(
+        "SZ-1",
+        f"{RS}::test_sz1_a_mark_whose_one_save_failed_is_saved_later_and_the_latch_is_not_forgotten",
+        ST,
+        "a mark whose save failed is never tried again",
+        ("        self._save_marks()\n", ""),
+    ),
+    b(
+        "SZ-1",
+        f"{RS}::test_sz1_it_is_tried_at_every_poll_until_it_is_written_and_not_after",
+        ST,
+        "a mark not saved waits for a poll with a usable view",
+        ("        self._save_marks()\n", ""),
+        ("        self._cleared()\n", "        self._cleared()\n        self._save_marks()\n"),
+    ),
+    b(
+        "SZ-1",
+        f"{RS}::test_sz1_it_is_tried_at_every_poll_until_it_is_written_and_not_after",
+        ST,
+        "a mark once saved is saved again at every poll",
+        ("            self._on_file[t.trade_id] = dict(t.latched)\n", ""),
+    ),
+    b(
+        "SZ-1",
+        f"{RS}::test_sz1_that_a_latch_stood_is_saved_later_too",
+        ST,
+        "that a latch stood is not saved again",
+        ("        self._save_marks()\n", ""),
+    ),
+    b(
+        "SZ-1",
+        f"{RS}::test_sz1_a_third_refusal_whose_save_failed_is_saved_later_too",
+        ST,
+        "a mark the order manager made is taken as saved",
+        ("self._on_file.get(t.trade_id, {})", "self._on_file.get(t.trade_id, t.latched)"),
+    ),
+    b(
+        "SZ-1",
+        f"{RS}::test_sz1_a_mark_that_cannot_be_saved_holds_back_neither_a_sell_nor_a_close",
+        ST,
+        "the marks not yet saved are tried before the closers",
+        (
+            "        self._checked(OWED, self._still_owed)\n",
+            "        self._save_marks()\n        self._checked(OWED, self._still_owed)\n",
+        ),
+    ),
+    b(
+        "SZ-1",
+        f"{RS}::test_sz1_a_mark_that_cannot_be_saved_holds_back_neither_a_sell_nor_a_close",
+        ST,
+        "a mark that cannot be saved raises",
+        (
+            "        with contextlib.suppress(Exception):\n            self.gw.oms.save(t)\n",
+            "        if True:\n            self.gw.oms.save(t)\n",
+        ),
+    ),
 ]
 
 

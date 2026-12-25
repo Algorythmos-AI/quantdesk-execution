@@ -1640,3 +1640,10 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | SX-4 | `test_sx4_an_exit_before_the_fill_is_booked_is_measured_against_what_the_entry_was_sent_for[exit-10-True]` | before the fill is booked no exit is one of the whole trade (`risk/standing.py`) | yes | yes |
 | SX-4 | `test_sx4_an_exit_before_the_fill_is_booked_is_measured_against_what_the_entry_was_sent_for[flatten-2-True]` | a flatten is measured as an exit is (`risk/standing.py`) | yes | yes |
 | SX-5 | `test_after_the_close_an_armed_gateway_needs_only_the_journal_lease_and_view` | off hours needs the full rule (`gateway.py`) | yes | yes |
+| SZ-1 | `test_sz1_a_mark_whose_one_save_failed_is_saved_later_and_the_latch_is_not_forgotten` | a mark whose save failed is never tried again (`risk/standing.py`) | yes | yes |
+| SZ-1 | `test_sz1_it_is_tried_at_every_poll_until_it_is_written_and_not_after` | a mark not saved waits for a poll with a usable view (`risk/standing.py`) | yes | yes |
+| SZ-1 | `test_sz1_it_is_tried_at_every_poll_until_it_is_written_and_not_after` | a mark once saved is saved again at every poll (`risk/standing.py`) | yes | yes |
+| SZ-1 | `test_sz1_that_a_latch_stood_is_saved_later_too` | that a latch stood is not saved again (`risk/standing.py`) | yes | yes |
+| SZ-1 | `test_sz1_a_third_refusal_whose_save_failed_is_saved_later_too` | a mark the order manager made is taken as saved (`risk/standing.py`) | yes | yes |
+| SZ-1 | `test_sz1_a_mark_that_cannot_be_saved_holds_back_neither_a_sell_nor_a_close` | the marks not yet saved are tried before the closers (`risk/standing.py`) | yes | yes |
+| SZ-1 | `test_sz1_a_mark_that_cannot_be_saved_holds_back_neither_a_sell_nor_a_close` | a mark that cannot be saved raises (`risk/standing.py`) | yes | yes |
