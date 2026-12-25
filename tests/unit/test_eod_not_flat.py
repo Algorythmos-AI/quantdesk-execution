@@ -18,6 +18,7 @@ The run is made as the host makes it: a job process on the same disk as the serv
 
 from __future__ import annotations
 
+import dataclasses
 import datetime as dt
 import json
 from decimal import Decimal
@@ -36,6 +37,8 @@ from quantdesk_execution import jobs, runtime
 from quantdesk_execution.broker.alpaca import parse_position
 from quantdesk_execution.broker.base import BrokerError, TransportError
 from quantdesk_execution.oms.trades import Trade
+from quantdesk_execution.outbox.machine import S
+from quantdesk_execution.outbox.resolver import LATE_WATCH
 from quantdesk_execution.reconcile import deliveries, eod
 from quantdesk_execution.risk.latches import durable_write
 from quantdesk_execution.types import AssetClass, BrokerOrder, OrderRequest, Position
@@ -711,6 +714,113 @@ def test_eodflat_a_mismatch_and_a_broker_not_read_are_told_before_the_close_as_e
     r.b.fills = boom(DOWN)  # type: ignore[method-assign]
     assert run_at(r, 11, 1) == (jobs.FAILED, "EOD_RECONCILE_BROKER_UNREADABLE")
     assert r.pages.count("EOD_RECONCILE_BROKER_UNREADABLE") == 1
+
+
+# ---- an entry that never reached the broker ----------------------------------------------------------------------
+NEXT_NIGHT = dt.datetime(2026, 12, 23, 16, 45, tzinfo=ET)
+
+
+def never_reached(tmp_path: Path) -> tuple[Rig, Trade]:
+    """An entry whose send was lost before the broker had it: looked for, not found, and given up as absent."""
+    r = armed(tmp_path)
+    r.quotes.set("ABC", "19.99", "20.01")
+    r.b.fail_next_place = "never_arrived"
+    doc = r.intent()
+    r.submit(doc)
+    for _ in range(40):
+        r.clock.sleep(5)
+        r.beat()
+        r.gw.poll()
+    t = r.trade(doc)
+    assert t.state == "absent" and r.b.orders == {} and r.b.positions() == []
+    assert r.outbox.legs[t.entry_cid].state is S.ABSENT
+    return r, t
+
+
+def night(r: Rig, at: dt.datetime) -> tuple[int, str]:
+    r.clock.t = at
+    return run_at(r, at.hour, at.minute)
+
+
+def test_eodflat_an_entry_that_never_reached_the_broker_does_not_block_every_night(tmp_path: Path) -> None:
+    r, _ = never_reached(tmp_path)
+    assert night(r, SESSION) == (jobs.REFUSED, "EOD_RECONCILE_FAILED")
+    assert night(r, SESSION.replace(hour=16, minute=45)) == (jobs.REFUSED, NOT_FLAT)  # still looked for: 8 hours
+    (r.data / eod.BLOCK_FILE).unlink()  # the owner has looked, and removed it
+    assert night(r, NEXT_NIGHT) == (jobs.OK, "OK")
+    assert block(r) is None and "RECONCILE_BLOCK" not in arm_codes_next_session(r)
+
+
+@pytest.mark.parametrize(("early_s", "code"), [(1, NOT_FLAT), (0, "OK")])
+def test_eodflat_an_absent_entry_is_open_until_its_late_watch_is_over(tmp_path: Path, early_s: int, code: str) -> None:
+    r, t = never_reached(tmp_path)
+    over = r.outbox.legs[t.entry_cid].sent_at + LATE_WATCH
+    r.clock.t = over.astimezone(ET) - dt.timedelta(seconds=early_s)
+    r.build(job=True)
+    jobs.eod_reconcile(r.gw, r.b, r.data)
+    assert result(r)["code"] == code
+
+
+def _its_contract_is_held(r: Rig, t: Trade) -> None:
+    r.b.pos[t.symbol] = [1, D(20), AssetClass.STOCK]
+
+
+def _positions_not_read(r: Rig, t: Trade) -> None:
+    no_positions_read(r, DOWN)
+
+
+def _positions_not_read_whole(r: Rig, t: Trade) -> None:
+    positions_answer(r, [None])
+
+
+def _something_filled(r: Rig, t: Trade) -> None:
+    t.filled_qty = 1
+    r.oms.store.save(t)
+
+
+def _something_sold(r: Rig, t: Trade) -> None:
+    t.sells = {"b-1": ["1", "19.00"]}
+    r.oms.store.save(t)
+
+
+def _still_entering(r: Rig, t: Trade) -> None:
+    t.state = "entering"
+    r.oms.store.save(t)
+
+
+def _still_open(r: Rig, t: Trade) -> None:
+    t.state = "open"
+    r.oms.store.save(t)
+
+
+def _no_such_leg(r: Rig, t: Trade) -> None:
+    t.entry_cid = "unknown"
+    r.oms.store.save(t)
+
+
+def _another_trade_open(r: Rig, t: Trade) -> None:
+    r.oms.store.save(dataclasses.replace(t, trade_id=t.trade_id[:-1] + "x", state="open"))
+
+
+@pytest.mark.parametrize(
+    "but",
+    [
+        _its_contract_is_held,
+        _positions_not_read,
+        _positions_not_read_whole,
+        _something_filled,
+        _something_sold,
+        _still_entering,
+        _still_open,
+        _no_such_leg,
+        _another_trade_open,
+    ],
+)
+def test_eodflat_everything_else_about_an_open_trade_stays_strict(tmp_path: Path, but: Any) -> None:
+    r, t = never_reached(tmp_path)
+    but(r, t)
+    assert night(r, NEXT_NIGHT) == (jobs.REFUSED, NOT_FLAT)
+    assert r.pages.count(NOT_FLAT) == 1 and block(r) is not None
 
 
 # ---- the block ---------------------------------------------------------------------------------------------------
