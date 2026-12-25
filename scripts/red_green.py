@@ -17489,6 +17489,8 @@ BREAKS += [
             '                if kind != "entry":  # a stop of the trade',
             '                if kind != "entry" and trade_id not in self._no_list:  # a stop of the trade',
         ),
+        # a start marks it from its note as well (`_shown_before`), and hides the loss: taken out with it
+        ("                self._shown_before(t)\n", ""),
     ),
     b(
         "FX-3",
