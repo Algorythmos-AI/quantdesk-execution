@@ -1147,7 +1147,7 @@ BREAKS += [
     ),
     b(
         "G3",
-        f"{R}::test_g3_no_second_stop_while_the_last_one_is_unresolved",
+        f"{R}::test_g3_no_second_stop_while_the_last_one_is_unresolved[True]",
         "oms/manager.py",
         "a second stop on an unresolved one",
         ("            elif sleg is not None and sleg.unresolved:", "            elif False:"),
@@ -3078,7 +3078,7 @@ BREAKS += [
     ),
     b(
         "P-BUD",
-        "unit/test_budget_floor.py::test_pbud_a_partial_exit_under_a_slow_cancel_and_full_windows_never_leaves_lots_without_a_stop_or_its_calls[True-60]",
+        "unit/test_budget_floor.py::test_pbud_an_exit_with_one_call_free_reads_nothing_out_of_the_calls_held_for_a_stop_that_rests",
         "oms/manager.py",
         "an exit asked again reads out of the calls held for putting every lot back under one stop",
         (
@@ -5720,7 +5720,10 @@ BREAKS += [
         f"{MT_OMS_EXIT}::test_an_unresolved_sell_is_resolved_until_its_timeout",
         "oms/manager.py",
         "`self.s.resolver.resolve(leg)` -> `self.s.resolver.resolve(None)`",
-        ("                self.s.resolver.resolve(leg)\n", "                self.s.resolver.resolve(None)\n"),
+        (
+            "            if leg.unresolved:\n                self.s.resolver.resolve(leg)\n",
+            "            if leg.unresolved:\n                self.s.resolver.resolve(None)\n",
+        ),
     ),
     b(
         "Mutation",
@@ -5925,14 +5928,20 @@ BREAKS += [
         f"{MT_OMS_PROTECT}::test_a_fill_on_the_stop_during_its_cancel_is_booked_before_the_new_stop",
         "oms/manager.py",
         "`if o is not None:` -> `if o is None:`",
-        ("            if o is not None:\n", "            if o is None:\n"),
+        (
+            "            ok, o = self.s.confirm_terminal(cur.id, priority=True)\n            if o is not None:\n",
+            "            ok, o = self.s.confirm_terminal(cur.id, priority=True)\n            if o is None:\n",
+        ),
     ),
     b(
         "Mutation",
         f"{MT_OMS_PROTECT}::test_a_resize_whose_cancel_meets_the_stops_fills_closes_or_rests_the_rest",
         "oms/manager.py",
         "`self._book_sell(t, o)` -> `self._book_sell(t, None)`",
-        ("                self._book_sell(t, o)\n", "                self._book_sell(t, None)\n"),
+        (
+            "            ok, o = self.s.confirm_terminal(cur.id, priority=True)\n            if o is not None:\n                self._book_sell(t, o)\n",
+            "            ok, o = self.s.confirm_terminal(cur.id, priority=True)\n            if o is not None:\n                self._book_sell(t, None)\n",
+        ),
     ),
     b(
         "Mutation",
@@ -7545,7 +7554,7 @@ BREAKS += [
     ),
     b(
         "P-BUD",
-        "unit/test_budget_floor.py::test_pbud_a_cancel_is_not_taken_as_lost_while_the_exit_still_asks_and_its_repeats_are_refused[90]",
+        "unit/test_budget_floor.py::test_pbud_a_cancel_is_not_taken_as_lost_while_the_exit_still_asks_and_its_repeats_are_refused[200]",
         "oms/manager.py",
         "a cancel is taken as lost while the exit still asks and its repeats are refused",
         ("            self._asked_at.pop(t.stop_broker_id, None)\n", "            pass\n"),
@@ -7670,7 +7679,7 @@ BREAKS += [
     ),
     b(
         "P-BUD",
-        "unit/test_budget_floor.py::test_pbud_a_cancel_is_not_taken_as_lost_while_the_exit_still_asks_and_its_repeats_are_refused[90]",
+        "unit/test_budget_floor.py::test_pbud_an_exit_whose_position_read_finds_no_call_left_starts_its_cancel_s_wait_again",
         "oms/manager.py",
         "an exit held from its cancel by the rate budget does not start the cancel's wait again",
         ('            if e.args[:1] == ("RATE_BUDGET",):\n', "            if False:\n"),
@@ -12031,6 +12040,7 @@ BREAKS += [
             "                    if not leg.terminal and leg.state is not S.ABSENT:\n",
             "                    if False:\n",
         ),
+        ("            if left and (cid :=", "            if False and (cid :="),
     ),
     b(
         "T2",
@@ -12178,7 +12188,7 @@ BREAKS += [
     ),
     b(
         "T2",
-        f"{TX}::test_t2_lookups_that_answer_a_few_times_and_fail_again_cost_no_stop[True-4]",
+        f"{TX}::test_t2_lookups_that_answer_a_few_times_and_fail_again_cost_no_stop[False-2]",
         "oms/manager.py",
         "a short stop is raised by its cancel once a lookup was answered",
         ("        if self._part_stops(t, cur, target, positions, open_orders):\n            return\n", ""),
@@ -12738,7 +12748,7 @@ BREAKS += [
     ),
     b(
         "V3-6",
-        "unit/test_sell_unread.py::test_v3_6_a_sell_the_list_shows_without_an_end_is_paged_while_its_lots_have_no_stop",
+        "unit/test_sell_unread.py::test_v3_6_a_sell_of_this_process_the_list_calls_working_is_paged_once_the_open_orders_miss_it",
         "oms/manager.py",
         "a sell the list shows is taken for known though it does not say that it ended",
         (" or self._no_end.get(leg.cid, 0) >= 2", ""),

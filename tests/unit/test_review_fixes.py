@@ -3,6 +3,7 @@ Each is in scripts/red_green.py: the guard broken, the test red, restored, green
 
 from __future__ import annotations
 
+import dataclasses
 import datetime as dt
 import json
 import threading
@@ -426,11 +427,16 @@ def test_g1_a_gateway_fenced_out_cannot_cancel(tmp_path: Path) -> None:
     assert r.sender.cancel(t.stop_broker_id) is False and r.b.orders[t.stop_broker_id].status == "new"
 
 
-def test_g3_no_second_stop_while_the_last_one_is_unresolved(tmp_path: Path) -> None:
+@pytest.mark.parametrize("behind", [False, True])
+def test_g3_no_second_stop_while_the_last_one_is_unresolved(tmp_path: Path, behind: bool) -> None:
+    """`behind`: the account does not count the unanswered stop's lots as held yet, so they look free."""
     r = Rig(tmp_path)
     r.arm()
     _, t = r.entered()
     r.b.cancel(t.stop_broker_id)
+    if behind:
+        real = r.b.positions
+        r.b.positions = lambda: [dataclasses.replace(p, qty_available=p.qty) for p in real()]  # type: ignore[method-assign]
     r.b.fail_next_place, r.b.lookup_lag, r.b.hide_new = "lost_response", 10_000, True
     r.gw.poll()
     r.gw.poll()

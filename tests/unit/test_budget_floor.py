@@ -941,6 +941,7 @@ def test_pbud_a_partial_exit_under_a_slow_cancel_and_full_windows_never_leaves_l
         assert covered == 10 or held >= (2 if going else 1 if covered == 0 else 3), (n, covered, held, going)
     notes = [x[1] for x in t.notes]
     assert "STOP_RESIZE_DEFERRED_BUDGET" not in notes and "STOP_RATE_LIMITED" not in notes, notes
+    assert "PROTECT_MISSING" not in notes, notes  # its stops ended because this gateway cancelled them
     assert ("place", "refused") not in log
     # the stop rests again for every lot, and everything the trade held went back to the windows
     assert _under_a_stop(r, t) == 10 and not r.b.pending_cancel and bud.held(t.trade_id) == 0, notes
@@ -1096,7 +1097,7 @@ def test_pbud_a_cancel_asked_again_starts_its_wait_again_and_a_failed_fresh_read
     assert _under_a_stop(r, t) == 10 and bud.held(t.trade_id) == 0 and "PROTECT_MISSING" not in [x[1] for x in t.notes]
 
 
-@pytest.mark.parametrize("apart", [40, 90])
+@pytest.mark.parametrize("apart", [40, 90, 200])  # 200: the first lands past CANCEL_OVERDUE_S with no ask in between
 def test_pbud_a_cancel_is_not_taken_as_lost_while_the_exit_still_asks_and_its_repeats_are_refused(
     tmp_path: Path, apart: int
 ) -> None:
@@ -1988,6 +1989,41 @@ def test_pbud_an_exit_that_cannot_go_on_does_not_keep_a_lost_cancel_waiting_or_i
     assert deferred in notes and notes.count("STOP_CANCEL_NOT_LANDED") == 1 and not r.oms._cancel_asked(sid)
     assert t.stop_broker_id == sid and _under_a_stop(r, t) == 10 and bud.held(t.trade_id) == 0
     assert log.count(("cancel", "cancel")) == 1  # never cancelled again on a guess
+
+
+def test_pbud_an_exit_whose_position_read_finds_no_call_left_starts_its_cancel_s_wait_again(tmp_path: Path) -> None:
+    """A call is free when the exit looks, and other traffic has taken it when the position is read: only the budget
+    holds the exit from asking its stop's cancel again, so that cancel is not taken as lost meanwhile."""
+    r, t, bud, log = _tight(tmp_path, 10**9, drained=False)
+    positions, open_orders = _RAW[id(r)]
+    assert r.oms.exit(t, 10, None, "TARGET", {p.symbol: p for p in positions()}, open_orders()) is False
+    sid, reads = t.stop_broker_id, []
+
+    def position(symbol: str) -> Any:
+        reads.append(symbol)
+        raise TransportError("RATE_BUDGET")
+
+    r.b.position = position  # type: ignore[method-assign]
+    polls = int(CANCEL_OVERDUE_S) + 70
+    for n in range(polls):
+        _poll(r, t, exit_qty=10)
+        assert t.notes[-1][1] == "EXIT_DEFERRED_NO_FRESH_POSITION", (n, t.notes[-1])
+        assert r.oms._cancel_asked(sid) and bud.held(t.trade_id) >= 2, n
+    assert len(reads) == polls and log.count(("cancel", "cancel")) == 1
+
+
+def test_pbud_an_exit_with_one_call_free_reads_nothing_out_of_the_calls_held_for_a_stop_that_rests(
+    tmp_path: Path,
+) -> None:
+    """The trade holds the three calls that put every lot back under one stop, its stop rests with no cancel asked,
+    and the windows have one call left: too few for the exit, which waits and leaves the three alone."""
+    r, t, bud, log = _few_left(tmp_path, RESIZE_CALLS + 1)
+    positions, open_orders = _RAW[id(r)]
+    assert bud.reserve(t.trade_id, RESIZE_CALLS) and bud.room(1) and not bud.room(2)
+    n = len(log)
+    assert r.oms.exit(t, 4, None, "TARGET", {p.symbol: p for p in positions()}, open_orders()) is False
+    assert t.notes[-1][1] == "EXIT_DEFERRED_BUDGET" and log[n:] == []
+    assert bud.held(t.trade_id) == RESIZE_CALLS and _under_a_stop(r, t) == 10
 
 
 def _short_stop(tmp_path: Path) -> tuple[Rig, Trade, RateBudget, list[tuple[str, str]]]:
