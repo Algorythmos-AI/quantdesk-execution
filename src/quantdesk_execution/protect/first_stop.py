@@ -18,7 +18,7 @@ import datetime as dt
 from quantdesk_core.clock import ClockError, parse_ts
 
 from quantdesk_execution.broker import statuses
-from quantdesk_execution.broker.base import TransportError
+from quantdesk_execution.broker.base import BrokerRejected, TransportError
 from quantdesk_execution.oms.manager import OMS
 from quantdesk_execution.oms.trades import Trade
 from quantdesk_execution.types import BrokerOrder
@@ -70,6 +70,8 @@ def stop_in_time(oms: OMS, t: Trade, now: dt.datetime, limit_s: float) -> bool |
         cur = oms.s._open.get(t.stop_broker_id) if lost else None
         if cur is not None and statuses.is_resting_protection(cur):
             return True
-    except TransportError:
+    except TransportError as e:
+        if isinstance(e.__cause__, BrokerRejected):
+            raise e.__cause__ from None  # a read the broker refuses (`Sender.read_id`): not judged, and told
         return None
     return False if due else None

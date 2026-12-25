@@ -14704,6 +14704,7 @@ JSO = "unit/test_joined_silent_outage.py"
 JP = "unit/test_joined_parts.py"
 JN = "unit/test_joined_night.py"
 JL = "unit/test_joined_lost.py"
+JX = "unit/test_joined_second_exit.py"
 BREAKS += [
     b(
         "JOIN",
@@ -20832,6 +20833,27 @@ BREAKS += [
         "the trade's own resting stop counts as free lots while an order nobody knows may be out",
         ("own = 0 if unlisted else sum(", "own = sum("),
         ("if not (unlisted and x is t)", "if True"),
+    ),
+]
+
+
+BREAKS += [
+    b(
+        "JOIN",
+        "unit/test_standing_stops_faults.py::test_s1_a_refused_read_is_told_and_leaves_the_gateway_armed_and_a_fault_of_the_checks_own_disarms",
+        "protect/first_stop.py",
+        "a read the broker refuses is taken for one it did not answer: the first stop is never judged and nothing says so",
+        ("if isinstance(e.__cause__, BrokerRejected):", "if False:"),
+    ),
+    b(
+        "JOIN",
+        f"{JX}::test_joined_a_second_exit_under_a_new_id_sells_each_lot_once[working-exit-exit-nobody_buys-disk_ok]",
+        "oms/manager.py",
+        "a second exit does not see the first one's sell",
+        (
+            "            if leg is not None and not leg.terminal and leg.state is not S.ABSENT:\n                return leg\n",
+            "            if False:\n                return leg\n",
+        ),
     ),
 ]
 
