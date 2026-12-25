@@ -1653,3 +1653,10 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | DB-3 | `test_db3_one_trade_with_every_window_used_up_is_not_left_without_a_stop_or_a_sell[0.3-sells rest]` | only one of the two reads round the stop's cancel is held (`oms/manager.py`) | yes | yes |
 | DB-3 | `test_db3_room_taken_between_the_first_check_and_the_hold_leaves_the_stop_untouched[1]` | room taken after the early check: the stop goes with what is left (`oms/manager.py`) | yes | yes |
 | DB-3 | `test_db3_the_number_a_close_holds_changes_only_while_the_lease_store_is_lost[lease renews]` | an ordinary day holds the two reads round the stop's cancel too (`oms/manager.py`) | yes | yes |
+| DB-3 | `test_db3_a_sell_still_out_when_the_store_is_back_is_taken_back_with_the_calls_it_holds[47.0-0.3]` | the store back, the calls held for a sell's way back belong to nobody (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_a_sell_whose_end_is_never_known_keeps_the_way_back_open_for_one_window_only` | a sell whose end is never known keeps the way back open for good (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_a_refused_lease_ends_a_way_back_that_was_open` | a refused lease leaves the way back open (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_the_way_back_of_a_sell_ends_with_its_fill` | the way back stays open after the sell has filled (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_of_two_sells_the_last_one_ends_the_way_back` | the first of two sells to end closes the way back of the other (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_an_engines_sell_from_before_the_outage_is_undone_the_same_way` | only this rule's own sells keep their calls (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_with_no_outage_no_exit_ever_opens_a_way_back` | every exit of an ordinary day opens a way back (`risk/database_lost.py`) | yes | yes |
