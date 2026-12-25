@@ -13731,6 +13731,20 @@ BREAKS += [
     ),
     b(
         "DB-3",
+        f"{L_UNREAD}::test_db3_the_follow_up_moves_no_stop_on_an_old_view",
+        "risk/database_lost.py",
+        "the store back, the follow-up does all of a poll's work on an old view",
+        (
+            "self.gw.oms._resume_exit(t, self.gw.positions, self.gw.open_orders)",
+            "self.gw.oms.sync(t, self.gw.positions, self.gw.open_orders)",
+        ),
+        (
+            " and self.gw.oms._working_sell(t) is not None:\n            self.gw.oms.sync",
+            ":\n            self.gw.oms.sync",
+        ),
+    ),
+    b(
+        "DB-3",
         f"{RB}::test_db3_an_order_is_read_by_its_id_while_the_order_list_fails",
         "broker/alpaca.py",
         "a failing order list holds up the reads by id",

@@ -1907,6 +1907,7 @@ unit/test_database_lost_unread_stop.py, a cancelled stop whose end the gateway d
 - `test_db3_a_close_by_another_hand_right_after_the_return_leaves_no_lot_alone`
 - `test_db3_a_stop_that_fills_after_the_return_is_booked_although_no_view_comes`
 - `test_db3_a_restart_right_after_the_return_puts_the_stop_back_with_the_first_view`
+- `test_db3_the_follow_up_moves_no_stop_on_an_old_view`
 - `test_db3_a_trade_left_bare_for_60_s_after_the_return_is_paged_once`
 - `test_db3_a_restart_between_the_cancel_and_its_landing_puts_the_stop_back_once_the_lease_is_there`
 

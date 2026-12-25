@@ -402,9 +402,9 @@ class DatabaseLost(Outage):
                 self._each(self._followed(), step)
 
     def _go_on(self, t: Trade) -> None:
-        """With no view the poll leaves a working sell alone, and its cancel lands unseen too: as on the way back."""
-        if not self.gw._snapshot_usable():
-            self.gw.oms.sync(t, self.gw.positions, self.gw.open_orders)
+        """With no view the poll leaves a working sell alone, and its cancel would land unseen too."""
+        if not self.gw._snapshot_usable() and self.gw.oms._working_sell(t) is not None:
+            self.gw.oms._resume_exit(t, self.gw.positions, self.gw.open_orders)
 
     def _say_alone(self, t: Trade) -> None:
         oms, now = self.gw.oms, self.gw.monotonic()

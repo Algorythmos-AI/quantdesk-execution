@@ -159,8 +159,9 @@ A trade still open by then has only its stop at the broker. So:
   poll that sees the cancel landed, not after the 15 s for which an ordinary exit keeps it away for its sell. From the
   first renewal that is granted, each trade this rule was closing is followed for one window more (110 s): its cancelled stop
   is read by its id at the start of every poll, and one rests at the end if that stop has ended and nothing was sent. So a
-  view that fails just then hides nothing. While a stop rests or a sell works the follow-up does nothing, and it decides
-  about no exit. A trade with neither for 60 s is paged `DATABASE_LOST_NO_STOP`.
+  view that fails just then hides nothing. While a stop rests the follow-up does nothing, and it starts no exit. A sell that
+  already works, whoever sent it, is followed through a view that stays away: it fills, or is taken back after its ordinary
+  time and the stop rests again. A trade with neither for 60 s is paged `DATABASE_LOST_NO_STOP`.
 - **The store back while a sell still works**: those calls stay the sell's own (`DatabaseLost.way_back`), whoever sent it,
   until it has filled, was taken back or is known absent; for one window (110 s) at the most, since a sell's end may never
   be known, and not at all once the lease is refused. The sell has its ordinary time again, then the ordinary way back.
