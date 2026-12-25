@@ -18,6 +18,7 @@ from quantdesk_core.clock import ET, to_utc_iso
 from quantdesk_core.errors import FailClosedError
 from quantdesk_core.hc import HealthChecks
 
+from quantdesk_execution.auto_arm import clean, marker
 from quantdesk_execution.broker.base import Broker, BrokerError, TransportError
 from quantdesk_execution.gateway import (
     DNE_RETRY_S,
@@ -28,6 +29,7 @@ from quantdesk_execution.gateway import (
 )
 from quantdesk_execution.reconcile import deliveries, eod
 from quantdesk_execution.risk.latches import durable_remove, durable_write
+from quantdesk_execution.types import Position
 
 OK, FAILED, REFUSED = 0, 1, 3
 HC_SLUG = "qd-execution"
@@ -267,7 +269,58 @@ def eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path) -> int:
     except BaseException:
         _eod_result(gw, data_dir, day, out)
         raise
-    return exit_code if _eod_result(gw, data_dir, day, out) or exit_code != OK else FAILED
+    code = exit_code if _eod_result(gw, data_dir, day, out) or exit_code != OK else FAILED
+    return _auto_night(gw, broker, data_dir, day, code)
+
+
+def _lost_page(data_dir: Path, day: dt.date) -> bool | None:
+    """Was a page lost on `day`: True, False, or None for "not known". NOT SETTLED (the owner's decision): this
+    answers None, and "not known" is not clean, so no automatic night is judged clean until a source is chosen.
+    The proposal, with what it can and cannot see, is `auto_arm.clean.own_pages_lost(data_dir, day)`."""
+    return None
+
+
+def _suspend(gw: Gateway, data_dir: Path, code: str) -> None:
+    """Write the suspended marker for a stop this job found. A marker that cannot be written is paged."""
+    try:
+        marker.write(data_dir, code, gw.now())
+    except OSError:
+        gw.log("auto_suspend_unwritten", code=code)
+        gw.page("AUTO_SUSPEND_UNWRITTEN")
+
+
+def _auto_night(gw: Gateway, broker: Broker, data_dir: Path, day: dt.date, code: int) -> int:
+    """The first automatic night's judgement (`auto_arm.clean`), after the reconcile and its result file. Nothing
+    is read or written on a night with no automatic arming, or once the first night has passed. A verdict that
+    could not be written pages and fails a run that was otherwise OK."""
+    if not clean.due(data_dir, day):
+        return code
+    positions: list[Position] | None
+    try:
+        positions = broker.positions()
+    except BrokerError:
+        positions = None
+    try:
+        records, journal_ok = gw.j.records(), not gw.j.problems
+    except Exception:  # noqa: BLE001 — a journal that cannot be read is not a clean night
+        records, journal_ok = None, False
+    out = clean.settle_night(
+        data_dir,
+        day,
+        gw.now(),
+        positions=positions,
+        reconcile_ok=code == OK,
+        journal_ok=journal_ok,
+        records=records,
+        lost_page=_lost_page(data_dir, day),
+    )
+    if out.verdict is not None:
+        v = out.verdict
+        gw.log("auto_night", judged=True, clean=v.clean, traded=v.traded, reasons=list(v.reasons))
+    if not out.written:
+        gw.page("AUTO_NIGHT_UNWRITTEN")
+        return FAILED if code == OK else code
+    return code
 
 
 def _eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path, day: dt.date, out: dict[str, Any]) -> int:
@@ -297,6 +350,7 @@ def _eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path, day: dt.date, ou
     if not res.ok:
         out["code"] = "RECONCILE_MISMATCH"
         eod.write_block(data_dir, res)
+        _suspend(gw, data_dir, "RECONCILE_MISMATCH")  # also with no arming: the next automatic night stays off
         gw.page("RECONCILE_MISMATCH")
         return REFUSED
     out["code"] = "OK"

@@ -194,6 +194,14 @@ def own_pages_lost(data_dir: Path, day: dt.date) -> bool | None:
     return False
 
 
+def due(data_dir: Path, day: dt.date) -> bool:
+    """Tonight is judged: the first night is pending, and tonight's record shows an automatic arming that was in
+    force on `day`, or cannot be read."""
+    n = night.read(data_dir)
+    in_force = n.ny_date == day.isoformat() and n.status in (night.JUDGING, night.TAKEN, night.ENDED)
+    return (n.status == night.UNREADABLE or in_force) and first_night.pending(data_dir)
+
+
 def settle_night(
     data_dir: Path,
     day: dt.date,
@@ -206,11 +214,9 @@ def settle_night(
     lost_page: object,
 ) -> Outcome:
     """Judge tonight and write what the verdict calls for. Never raises."""
-    n = night.read(data_dir)
-    unreadable = n.status == night.UNREADABLE
-    in_force = n.ny_date == day.isoformat() and n.status in (night.JUDGING, night.TAKEN, night.ENDED)
-    if not (unreadable or in_force) or not first_night.pending(data_dir):
+    if not due(data_dir, day):
         return Outcome(False, None, True)
+    unreadable = night.read(data_dir).status == night.UNREADABLE
     v = judge(
         day,
         positions=positions,
