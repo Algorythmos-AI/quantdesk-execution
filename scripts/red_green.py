@@ -1532,7 +1532,7 @@ BREAKS += [
         "broker/alpaca.py",
         "no back-off",
         (
-            '        if now < self._next_try.get(ep, 0.0):\n            raise TransportError("BACKING_OFF")',
+            '        if now < self._paused_until(ep, pool):\n            raise TransportError("BACKING_OFF")',
             '        if False:\n            raise TransportError("BACKING_OFF")',
         ),
     ),
@@ -3052,7 +3052,7 @@ BREAKS += [
         "oms/sender.py",
         "an order just read is looked up again in the same poll",
         (
-            "        elif o is not None:\n            self._open[o.id] = o",
+            "        else:\n            self._open[o.id] = o",
             "        elif False:\n            self._open[o.id] = o",
         ),
     ),
@@ -5054,17 +5054,17 @@ BREAKS += [
         "Mutation",
         f"{MT_OMS_SENDER}::test_read_id_keeps_a_terminal_order_and_marks_it_and_its_terminal_legs_gone",
         "oms/sender.py",
-        "`if statuses.is_terminal(leg.status):` -> `if statuses.is_terminal(None):`",
-        ("                if statuses.is_terminal(leg.status):\n", "                if statuses.is_terminal(None):\n"),
+        "`if statuses.is_terminal(x.status):` -> `if statuses.is_terminal(None):`",
+        ("            if statuses.is_terminal(x.status):\n", "            if statuses.is_terminal(None):\n"),
     ),
     b(
         "Mutation",
         f"{MT_OMS_SENDER}::test_read_id_applies_poll_evidence_to_the_leg_mapped_to_the_broker_id",
         "oms/sender.py",
-        '`self.ob.evidence(cid, o, "POLL")` -> `self.ob.evidence(cid, o, "XXPOLLXX")`',
+        '`self._seen(o, ..., "POLL")` -> `self._seen(o, ..., "XXPOLLXX")`',
         (
-            '                self.ob.evidence(cid, o, "POLL")\n',
-            '                self.ob.evidence(cid, o, "XXPOLLXX")\n',
+            'self._seen(o, self.ob.by_broker_id.get(o.id), "POLL")',
+            'self._seen(o, self.ob.by_broker_id.get(o.id), "XXPOLLXX")',
         ),
     ),
     b(
