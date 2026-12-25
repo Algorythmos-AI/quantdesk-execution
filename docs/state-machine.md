@@ -91,9 +91,10 @@ then match the books and a stop is rested for a lot that is sold already. The co
 lot that one view shows by mistake while the stop is listed is remembered, and if the stop then ends and neither its
 lookup nor the list answers, its lots are without a stop as long as that lasts (`NO_STOP_ORDER_UNKNOWN`).
 
-When the broker refuses a stop or a sell because its lots are not free (403 with code 40310000, or its texts "uncovered
-option" or "insufficient qty available"), and a stop of the trade has no known end, that stop holds the lots (LO-16). The
-refusal is no failed protection and blocks no sell: it is not counted, the first stop is the trade's stop again, a 404 or a
+When the broker refuses a stop or a sell because its lots are not free (403 with the text "uncovered
+option", seen on 22 December 2026, or "insufficient qty available", which has no source of ours; the code
+40310000 alone is not enough, other refusals carry it), and a stop of the trade has no known end, that stop holds the lots (LO-16). The
+refusal is no failed protection and blocks no sell (but for the sell of a part of the trade, which counts as any other): it is not counted, the first stop is the trade's stop again, a 404 or a
 cancel's answer from before counts no more, and nothing is sent beside it for 30 s. While no view shows it,
 `NO_STOP_ORDER_UNKNOWN` is paged. With no such stop, or for any other refusal, it counts, and the fourth gives the
 protection up. A cancel that lands just after such a refusal costs up to about 30 s without a stop when no lookup answers.
@@ -117,6 +118,12 @@ needs a lost answer AND a landing after the second stop AND the broker not refus
 first poll that reads the truth cancels the extra stop. The paper broker refused such a stop on 22 December 2026
 (alpaca-facts.md, with what was not seen). It rests on one trade a contract too: the second stop of one trade could be
 taken for the lots of another in the same contract that has no stop.
+
+Two more named limits. An exit's sell that gets no answer and is not shown for 120 s is taken as lost and a second one goes
+out. If the first arrives after the second has filled (tried at 124, 130, 160 and 300 s), a broker that takes a sell for a lot
+not held sells one contract too many; one that refuses it never does. Which of the two the paper broker is once the
+position is gone has not been seen. And while the stop's own lookups and the order list are both dead, exits and kill 3
+wait for as long as that lasts: the stop rests on, and `EXIT_STOP_UNCONFIRMED` is paged.
 
 A fill the broker tells without its price (LO-19) is a fill: an option's stop rests at once, for its level comes from the
 intent. The price is asked for in two polls, then every 30 s, by the order's id and in the order list, until it is known, also

@@ -30,7 +30,8 @@ never holds the gateway's lock for more than 5 s across broker calls (the rest c
    rested again, so the position is never bare;
 6. a market order only as the last resort, only while the symbol's halt state is positively `trading` (halted or
    unknown: never), and never in the opening minute;
-7. three broker refusals of a trade's sell stop its sells (`SELL_REFUSED_REPEATEDLY`, paged once): the stop is rested
+7. three broker refusals of a trade's sell (not counted: one because a stop of the trade whose end is not known still
+   holds the lots, state-machine.md, LO-16) stop its sells (`SELL_REFUSED_REPEATEDLY`, paged once): the stop is rested
    and the owner decides; a flatten (this one, the session end, the expiry flatten, a protection given up) still tries
    one collared limit sell every 30 s (`BLOCKED_SELL_EVERY`, from the last try, sent or not), only inside the session
    and before its close, never a market order, and a sell the broker takes ends the block (A1);

@@ -63,10 +63,11 @@ def _codes(t: Trade) -> list[str]:
     return [n[1] for n in t.notes]
 
 
-TEXTS = [UNCOVERED, TOO_MANY, '{"code":40310000}', "not eligible to trade uncovered option contracts"]
+TEXTS = [UNCOVERED, TOO_MANY, "not eligible to trade uncovered option contracts"]
+FUNDS = '{"code":40310000,"message":"insufficient buying power"}'  # the same code, about something else
 
 
-@pytest.mark.parametrize("text", TEXTS, ids=["both", "too many", "code", "uncovered"])
+@pytest.mark.parametrize("text", TEXTS, ids=["both", "too many", "uncovered"])
 def test_lo16_a_second_stop_refused_beside_the_first_is_no_failed_protection(tmp_path: Path, text: str) -> None:
     r, t = opened(tmp_path)
     polls(r, 4, every=2.0)
@@ -139,7 +140,9 @@ def test_lo16_a_close_refused_beside_the_first_stop_blocks_nothing_and_goes_out_
     assert t.state == "closed" and r.b.held_qty(OCC) == 0
 
 
-@pytest.mark.parametrize(("status", "text"), [(403, "forbidden"), (422, UNCOVERED)], ids=["no code", "422"])
+@pytest.mark.parametrize(
+    ("status", "text"), [(403, "forbidden"), (403, FUNDS), (422, UNCOVERED)], ids=["no code", "funds", "422"]
+)
 def test_lo16_another_refusal_beside_the_first_stop_counts_as_ever(tmp_path: Path, status: int, text: str) -> None:
     r, t = opened(tmp_path)
     polls(r, 4, every=2.0)
@@ -207,3 +210,23 @@ def test_lo16_a_stop_settled_as_never_arrived_may_be_what_holds_the_lot(tmp_path
     polls(r, 200, every=5.0)
     assert 3 <= len(refused) <= 7 and t.rerests <= 1 and not t.protect_given_up and t.held == 1
     assert "NO_STOP_ORDER_UNKNOWN" in r.pages and resting(r) == [1]
+
+
+def test_lo16_a_refused_part_of_a_trade_is_counted_and_the_third_blocks_its_sells(tmp_path: Path) -> None:
+    """Two lots, one is to be sold. The other's stop rests first, with every read good: it is not what holds the lot."""
+    r, t = opened(tmp_path, 2)
+    polls(r, 4, every=2.0)
+    plain, refused = r.b.place, list[OrderRequest]()
+
+    def place(req: OrderRequest) -> Any:
+        if req.side == "sell" and req.type == "limit":
+            refused.append(req)
+            raise BrokerRejected(403, UNCOVERED)
+        return plain(req)
+
+    r.b.place = place  # type: ignore[method-assign]
+    for _ in range(8):
+        r.submit(exit_intent(r))
+        polls(r, 4, every=2.0)
+    assert len(refused) == 3 and t.sell_blocked and r.pages.count("SELL_REFUSED_REPEATEDLY") == 1
+    assert sum(resting(r)) == 2 and t.held == 2

@@ -45,12 +45,11 @@ def reject_class(e: BrokerRejected) -> str:
 
 
 def lots_held(e: BrokerRejected) -> bool:
-    """LO-16: a refusal of a sell that says its lots are not free: a 403 with Alpaca's code 40310000 or with one of its
-    two texts for it. The paper broker answered the first text to a second option stop beside one that rested (22
-    December 2026). A 403 with neither code nor text says nothing about lots."""
+    """LO-16: a refusal of a sell that says its lots are not free: a 403 with one of two texts. "uncovered option" is
+    the broker's own answer to a second option stop beside one that rested (docs/alpaca-facts.md); "insufficient qty
+    available" has not been seen by us. Its code 40310000 alone does not say it: other refusals carry it too."""
     said = str(e).lower()
-    words = ("40310000", "uncovered option", "insufficient qty available")
-    return e.status == 403 and any(w in said for w in words)
+    return e.status == 403 and any(w in said for w in ("uncovered option", "insufficient qty available"))
 
 
 WAITS = "LOOKUP_WAITS"  # not this order's turn to be looked up (oms/turns.py)

@@ -1639,7 +1639,8 @@ class OMS:
         t.exit_cids.append(leg.cid)
         t.exit_sent_at = to_utc_iso(self.now())
         self.save(t)
-        if leg.state is S.REFUSED and self._held_by_a_stop(t, leg):
+        # not for a part of the trade: the stop that rests for the remainder holds the other lots, not these
+        if leg.state is S.REFUSED and rem <= 0 and self._held_by_a_stop(t, leg):
             t.state = "open"  # the exit is asked again; until then the lots are under the stop that holds them
             self.save(t)
             return False

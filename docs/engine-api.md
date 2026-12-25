@@ -103,7 +103,8 @@ When one of them fails, both are tried again after 5 s, as long as the calls of 
 neither is sent, and that is no try.
 
 **Repeated sell refusals.** When the broker refuses a trade's sell three times, that trade's sells stop (`SELL_BLOCKED`
-in its notes), the stop is rested again, and `SELL_REFUSED_REPEATEDLY` is paged once. Later exits for the trade are
+in its notes; a refusal because a stop of the trade whose end is not known still holds the lots is not counted,
+state-machine.md, LO-16), the stop is rested again, and `SELL_REFUSED_REPEATEDLY` is paged once. Later exits for the trade are
 accepted with `"flat": false` but send nothing until the owner acts. A flatten (an engine's, kill 3, the session end,
 the expiry flatten, a protection given up) still tries one collared limit sell every 30 s, only inside the session and
 before its close, never a market order; a sell the broker takes ends the block (`SELL_UNBLOCKED`) and its count of
