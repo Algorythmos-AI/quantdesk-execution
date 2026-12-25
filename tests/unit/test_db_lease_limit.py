@@ -427,6 +427,96 @@ def test_db0_a_connect_that_ends_after_it_was_given_up_is_closed_and_asked_nothi
     assert server.conns[0].closed and server.conns[0].asked == []
 
 
+class Timed:
+    """A store whose calls take the times given, one after another (then none), and end as they are told to."""
+
+    def __init__(self, *takes: float, error: BaseException | None = None, granted: bool = True) -> None:
+        self.takes, self.error, self.granted = list(takes), error, granted
+        self.asked: list[str] = []
+
+    def _take(self, what: str) -> None:
+        self.asked.append(what)
+        if self.takes:
+            time.sleep(self.takes.pop(0))
+
+    def acquire(self, *_: Any) -> Held | None:
+        self._take("acquire")
+        error, self.error = self.error, None
+        if error is not None:
+            raise error
+        return Held(1, dt.datetime(2026, 1, 1, tzinfo=dt.UTC)) if self.granted else None
+
+    def current(self, ref: str) -> tuple[str, int, bool]:
+        self._take("current")
+        return ("gw", 1, True)
+
+
+def test_db0_a_grant_that_came_late_is_still_there_after_the_row_was_read() -> None:
+    inner = Timed(0.4)
+    store = bounded(inner)
+    assert isinstance(in_time(lambda: store.acquire(REF, "gw", TTL))[0], ConnectionError)
+    time.sleep(0.6)
+    assert store.current(REF) == ("gw", 1, True)
+    assert store.acquire(REF, "gw", TTL) is not None and inner.asked == ["acquire", "current"]
+
+
+@pytest.mark.parametrize("granted", [True, False])
+def test_db0_how_late_an_answer_is_is_told_anew_for_every_renewal(granted: bool) -> None:
+    """Also for a refusal, after a grant that came late, and a prompt answer after either."""
+    inner = Timed(0.4, granted=granted)
+    store = bounded(inner)
+    in_time(lambda: store.acquire(REF, "gw", TTL))
+    time.sleep(0.6)
+    assert (store.acquire(REF, "gw", TTL) is not None) is granted and store.late_s >= 0.6
+    store.acquire(REF, "gw", TTL)
+    assert store.late_s < 0.3 and inner.asked == ["acquire", "acquire"]
+
+
+def test_db0_a_call_left_early_is_waited_for_until_it_has_had_a_turn_s_limit_and_no_longer_than_it_takes() -> None:
+    inner = Timed(1.5, 1.0)
+    store = bounded(inner, 2.0)
+    with store.turn():
+        store.current(REF)
+        with pytest.raises(ConnectionError):  # what the turn has left, 0.5 s, is not enough for it
+            store.acquire(REF, "gw", TTL)
+    got, took = in_time(lambda: store.acquire(REF, "gw", TTL))
+    assert isinstance(got, Held) and inner.asked == ["current", "acquire"]
+    assert took < 1.2  # it ends after 0.5 s more, and the wait ends with it, not 1.5 s on
+
+
+def test_db0_waiting_for_the_last_call_never_takes_more_than_the_turn_has_left() -> None:
+    store = bounded(Timed(0.4, 6.0), 3.0)
+    with store.turn():
+        store.current(REF)
+        store._left_s = 0.1  # the turn is nearly over: this call is left almost as soon as it began
+        with pytest.raises(ConnectionError):
+            store.current(REF)
+    t0 = time.monotonic()
+    with store._state, pytest.raises(ConnectionError):
+        store._end_the_last(t0 + 0.2)
+    assert time.monotonic() - t0 < 1.5  # and not the 2.9 s that call may still have
+
+
+def test_db0_a_call_that_has_had_its_turn_holds_the_next_one_up_for_a_moment_only() -> None:
+    inner = Timed(6.0)
+    store = bounded(inner, 1.0)
+    in_time(lambda: store.current(REF))
+    got, took = in_time(lambda: store.current(REF))
+    assert isinstance(got, ConnectionError) and took < 0.7 and inner.asked == ["current"]
+
+
+def test_db0_a_late_word_of_our_own_old_session_is_the_answer_of_the_next_renewal() -> None:
+    from quantdesk_execution.lease.lease import LeaseLockHeld
+
+    inner = Timed(0.4, error=LeaseLockHeld(1))
+    store = bounded(inner)
+    in_time(lambda: store.acquire(REF, "gw", TTL))
+    time.sleep(0.6)
+    with pytest.raises(LeaseLockHeld):
+        store.acquire(REF, "gw", TTL)
+    assert inner.asked == ["acquire"]
+
+
 # ---- DB-0: a store that is slow and not away ----------------------------------------------------------------------
 
 
@@ -533,11 +623,13 @@ class Kept:
 
     def __init__(self) -> None:
         self.late_s = 0.0
-        self.down = False
+        self.down = self.refuses = False
         self.row: tuple[str, int, bool] = ("gw", 1, True)
 
     def acquire(self, account_ref: str, holder: str, ttl: dt.timedelta) -> Held | None:
-        return Held(1, dt.datetime(2026, 1, 1, tzinfo=dt.UTC))
+        if self.down:
+            raise ConnectionError("away")
+        return None if self.refuses else Held(1, dt.datetime(2026, 1, 1, tzinfo=dt.UTC))
 
     def current(self, account_ref: str) -> tuple[str, int, bool] | None:
         if self.down:
@@ -571,6 +663,28 @@ def test_db0_a_renewal_picked_up_after_its_own_window_grants_nothing() -> None:
     assert not lease.held()
     store.late_s = 110.0
     assert lease.acquire() is False and lease.token is None and not lease.held()
+
+
+def test_db0_a_refusal_is_a_refusal_however_old() -> None:
+    mono, store = Mono(), Kept()
+    lease = Lease(store, REF, "gw", monotonic=mono)
+    assert lease.acquire()
+    mono.t += 300
+    store.refuses, store.late_s = True, 200.0
+    assert lease.acquire() is False and lease.token is None
+    assert lease.outage_s() is None  # another writer, and no outage
+
+
+@pytest.mark.parametrize("refuses", [False, True])
+def test_db2_an_outage_counts_from_the_start_of_the_last_call_answered(refuses: bool) -> None:
+    mono, store = Mono(), Kept()
+    lease = Lease(store, REF, "gw", monotonic=mono)
+    mono.t += 50
+    store.refuses, store.late_s = refuses, 6.0
+    assert lease.acquire() is not refuses
+    mono.t += 10
+    store.down = True
+    assert lease.acquire() is False and lease.outage_s() == 16
 
 
 def test_db0_a_renewal_that_began_before_another_writer_was_seen_is_not_used() -> None:

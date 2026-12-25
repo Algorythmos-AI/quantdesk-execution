@@ -96,7 +96,8 @@ the entry is refused (`BROKER_REJECTED_<http status>` or `NOT_PLACED`); not know
 more than the trade's own lots. When the account holds fewer shares than the trade (a lot closed by hand), the stop is
 left in place, nothing is sold, and `EXIT_POSITION_SHORTFALL` is paged. A resting stop is cancelled only once the
 cancel, the read that confirms it, the fresh read, the sell and a re-rest are held in the protective budget
-(`broker/budget.py`), and the sell goes out only once the cancel is confirmed. With no routine call left, a close reads
+(`broker/budget.py`), with the lease store lost also three more for taking the sell back (docs/kill-states.md,
+DB-3), and the sell goes out only once the cancel is confirmed. With no routine call left, a close reads
 the open orders and the positions with protective calls, at most every 30 s.
 
 **After a restart**, no exit, flatten or stop is sent for a trade that was open until the broker's own order list has been
@@ -209,7 +210,8 @@ process writing the health holds the lease. A second serve that started inside t
 but with its own holder and no token, so the check refuses. (health@1 is a closed contract, so the lease is kept in
 its own file rather than in the health document.) The lease record is journalled after the poll's protective work;
 an append that fails disarms (`JOURNAL_FAILURE`), as every journal failure does. Any read that fails (the lease
-store, the journal, either document) is `GATEWAY_NOT_RUNNING`. Run by hand while serve is up
+store, the journal, either document) is `GATEWAY_NOT_RUNNING`. The lease store's is tried once more, 7 s later: the job
+starts cold, and a first answer that is only slow must not page. Run by hand while serve is up
 (`sudo systemctl start qd-execution-arm-window-check.service`), the check now lists the real reasons.
 
 ## `POST /v1/heartbeat`

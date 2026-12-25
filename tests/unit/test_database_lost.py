@@ -11,6 +11,7 @@ import contextlib
 import datetime as dt
 import itertools
 from collections.abc import Callable, Iterator
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -1321,6 +1322,151 @@ def test_db5_a_fault_in_the_rule_itself_is_paged_and_the_poll_goes_on(tmp_path: 
     s.poll()
     s.poll()
     assert s.paged("DATABASE_LOST_CHECK_FAILED") == 1
+
+
+def test_db3_three_missed_renewals_put_a_slow_brokers_cut_off_in_force_before_45_s(tmp_path: Path) -> None:
+    s = Sim(tmp_path)
+    s.store.fail_s = 0.0
+    s.lose()
+    for _ in range(3):
+        s.poll()
+    s.r.gw.database_lost.took(10.0)  # a broker that can take 10 s: its cut-off is 35 s
+    s.r.clock.t += dt.timedelta(seconds=36 - s.age)
+    asked = s.r.intent("exit", engine="options_clone", option=True, qty=1, limit=1.9, stop=None, reason="TARGET")
+    assert s.r.submit(asked).detail["held"] == "EXIT_DEFERRED_DATABASE_LOST"
+    assert s.age < 45 and s.log == [] and s.stop_rests()
+
+
+def test_db5_a_process_without_a_lease_tries_no_close_at_all(tmp_path: Path) -> None:
+    s = Sim(tmp_path)
+    s.lose()
+    s.r.holder = "execution.serve2"
+    s.r.restart()
+    s.t = s.r.oms.trades[s.t.trade_id]
+    before = len(s.t.notes)
+    s.run_for(80)
+    assert s.latched and s.r.lease.token is None
+    assert s.log == [] and s.t.notes[before:] == []
+
+
+def test_db3_an_exit_held_for_another_reason_is_not_told_as_held_by_the_cut_off(tmp_path: Path) -> None:
+    """And is not carried out by itself afterwards: its engine posts it again, as ever."""
+    s = Sim(tmp_path)
+    s.r.quotes.q.pop(OCC)
+    asked = s.r.intent("flatten", engine="options_clone", option=True, qty=1, limit=1.9, stop=None, reason="TARGET")
+    res = s.r.submit(asked)
+    assert res.detail["flat"] is False and "held" not in res.detail
+    s.r.clock.t += dt.timedelta(seconds=30)
+    s.lose()
+    s.run(100)
+    assert "EXIT_DEFERRED_DATABASE_LOST" not in s.t.held_exits[asked["intent_id"]]["codes"]
+    s.r.quotes.set(OCC, "1.95", "2.05")
+    s.log.clear()
+    s.store.down = False
+    for _ in range(4):
+        s.poll()
+    assert s.r.lease.held() and s.sent("place", "limit") == [] and s.stop_rests()
+
+
+def test_db3_an_entry_taken_for_absent_that_the_broker_has_is_cancelled_at_the_next_poll(tmp_path: Path) -> None:
+    s = entering(tmp_path, call_s=0.2)
+    s.run(40)
+    s.r.clock.t += dt.timedelta(seconds=80 - s.age)  # past the cut-off: the close itself cancels nothing any more
+    assert s.log == []
+    s.t.state = "absent"  # and the stream has just shown the order: its leg is live, the trade not read again yet
+    s.poll()
+    assert s.sent("cancel", "limit") and s.t.state == "aborted"
+
+
+def test_db3_no_cancel_of_an_entry_reaches_the_broker_after_the_window(tmp_path: Path) -> None:
+    for tenth in range(20, 80, 5):
+        s = entering(tmp_path / f"{tenth}", call_s=tenth / 10)
+        s.r.b._cancel_now = lambda _rec: None  # type: ignore[method-assign,assignment]  # taken, and it never lands
+        s.run(WINDOW_S + 20)
+        assert s.sent("cancel", "limit") and max(s.sent("cancel", "limit")) < WINDOW_S, tenth
+
+
+def test_db3_a_stop_the_broker_refuses_is_paged_at_once_and_not_at_the_windows_end(tmp_path: Path) -> None:
+    s = Sim(tmp_path)
+    s.lose()
+    real = s.r.b.place
+
+    def place(req: Any) -> Any:
+        if req.type == "stop" and s.age >= 70:
+            raise BrokerRejected(422, "refused")
+        return real(req)
+
+    s.r.b.place = place  # type: ignore[method-assign]
+    s.run(82)
+    assert not s.working("stop") and s.paged("DATABASE_LOST_NO_STOP_T1") == 1
+
+
+def test_db5_a_sale_that_ends_a_poll_after_the_database_is_back_is_paged_as_sold(tmp_path: Path) -> None:
+    s = Sim(tmp_path)
+    s.lose()
+    s.poll_until(lambda: bool(s.working("limit")))
+    s.store.down = False
+    s.poll()
+    assert s.t.active and s.working("limit") and s.paged("DATABASE_LOST_SOLD_T1") == 0
+    s.r.b.fill(s.t.exit_cids[-1], "1.95")
+    s.poll()
+    assert s.t.state == "closed" and s.paged("DATABASE_LOST_SOLD_T1") == 1
+
+
+@pytest.mark.parametrize(("age_s", "held"), [(19.0, False), (21.0, True)])
+def test_db3_a_part_has_sixteen_calls_and_18_s_to_undo(tmp_path: Path, age_s: float, held: bool) -> None:
+    s = Sim(tmp_path, lots=2)
+    s.store.fail_s = 0.0
+    s.lose()
+    s.poll()
+    s.r.gw.database_lost.took(2.0)  # 70 s less 18 s less 16 calls of 2 s: 20 s
+    s.r.clock.t += dt.timedelta(seconds=age_s - s.age)
+    s.t.stop_broker_id, stop = "", s.t.stop_broker_id  # its stop is off already: no calls on the way there
+    assert s.r.oms._too_late(s.t, part=True) is held
+    s.t.stop_broker_id = stop
+
+
+def test_db3_a_stop_that_goes_missing_after_the_cut_off_uses_up_no_try(tmp_path: Path) -> None:
+    s = Sim(tmp_path)
+    s.r.quotes.q.pop(OCC)
+    s.lose()
+    s.at = [(at, lambda: s.r.b._cancel_now(s.r.b.orders[s.t.stop_broker_id])) for at in (75.0, 80.0, 85.0, 90.0, 95.0)]
+    s.run(WINDOW_S)
+    assert len(s.sent("place", "stop")) == 5 and s.stop_rests()
+    assert s.t.rerests == 0 and not s.t.protect_given_up
+
+
+def test_db3_a_raised_stop_the_broker_refuses_after_the_cut_off_goes_back_to_its_old_price_in_the_same_poll(
+    tmp_path: Path,
+) -> None:
+    s = Sim(tmp_path)
+    s.r.quotes.q.pop(OCC)
+    s.lose()
+    s.run(75)
+    real = s.r.b.place
+
+    def place(req: Any) -> Any:
+        if req.type == "stop" and req.stop_price != s.t.stop_price:
+            raise BrokerRejected(422, "refused")
+        return real(req)
+
+    s.r.b.place = place  # type: ignore[method-assign]
+    s.t.stop_deferred = Decimal("1.70")
+    s.r.b._cancel_now(s.r.b.orders[s.t.stop_broker_id])
+    s.poll()
+    assert s.stop_rests() and s.t.stop_deferred is None
+
+
+def test_db3_a_part_whose_stops_cancel_took_too_long_is_not_sold(tmp_path: Path) -> None:
+    s = Sim(tmp_path, lots=2)
+    s.lose()
+    s.poll()
+    s.call_s = lambda _age, name: 10.0 if name == "cancel" and not s.sent("cancel") else 0.2
+    part = s.r.intent("exit", engine="options_clone", option=True, qty=1, limit=1.9, stop=None, reason="TARGET")
+    res = s.r.submit(part)
+    assert s.sent("cancel", "stop") and s.age < 35  # not the cut-off itself, and the close has not started
+    assert res.detail["held"] == "EXIT_DEFERRED_DATABASE_LOST"
+    assert s.sent("place", "limit") == [] and s.stop_rests(2)
 
 
 def test_db3_a_broker_that_cannot_be_reached_after_the_sell_went_out_is_paged(tmp_path: Path) -> None:

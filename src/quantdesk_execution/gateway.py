@@ -1956,6 +1956,8 @@ class Gateway:
                 self.oms.note_once(t, "EXIT_NO_BID", note_every=True)  # no bid: waits, in order, like no quote (F2)
                 return
             qty = min(int(Decimal(str(r.get("qty", 0)))), t.held)
+            if qty > 0 and (self.lease.token is None or self.oms.sell_waits(t, qty)):
+                return  # DB-3: waits, in order, until the lease is renewed, or this process holds one
             if qty > 0:
                 px = collared_sell_price(q, self.oms.cfg.collar_stock_pct, AssetClass.STOCK)
                 self.oms.exit(t, qty, px, "CLOSE_DELIVERY", self.positions, self.open_orders)
@@ -2837,8 +2839,8 @@ class Gateway:
         """Execution's own close of the trade has begun or is due: kill 3, a silent engine, the session's end or the
         expiry flatten, each run at every poll until the trade is flat. An exit posted again then would take the stop away and wait at its
         old limit in front of it. Not a trade given up: its close is tried once a minute, and a held exit may be
-        sooner."""
-        state = self.kill.reading(t.engine, self.market_halt).state
+        sooner. A delivery is of no engine: a kill does not close it (`KillController.apply`)."""
+        state = self.kill.reading(t.engine, self.market_halt).state if t.engine in self.engines else None
         if (state is not None and state >= KillState.FLATTEN) or self.standing.closes(t):
             return True
         close = self._close_at()

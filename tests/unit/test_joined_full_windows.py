@@ -25,9 +25,6 @@ CALL_S, POLL_S = 0.2, 2.0
 TAKE_BACK_S = 10.0  # a sell that rests is taken back from the cut-off on, not before it
 UNTIL_S = 125.0
 NAMES = ("account", "open_orders", "positions", "position", "clock", "get", "get_by_client_id", "place", "cancel")
-RED = pytest.mark.xfail(
-    strict=True, reason="the calls an exit holds with the store lost: the database rule's next head"
-)
 
 
 def _other_traffic(bud: RateBudget) -> None:
@@ -112,10 +109,10 @@ def _night(tmp: Path, stops: int, sell: str, full_from: str) -> tuple[Rig, list[
     [
         ("the_start", "unfilled"),
         ("the_start", "fills"),
-        pytest.param("the_cancel", "unfilled", marks=RED),
+        ("the_cancel", "unfilled"),
         ("the_cancel", "refused"),
         ("the_cancel", "fills"),
-        pytest.param("the_sell", "unfilled", marks=RED),
+        ("the_sell", "unfilled"),
         ("the_sell", "refused"),
         ("the_sell", "fills"),
     ],

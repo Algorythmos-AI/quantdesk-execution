@@ -63,7 +63,13 @@ def write_health(gw: Gateway, path: Path, version: str) -> None:
     durable_write(path, json.dumps(doc))
 
 
-def readiness_codes(gw: Gateway) -> list[str]:
+# The 09:20 check's second read of the lease row comes this long after a first one that failed. The job starts cold: its
+# first read connects and sets the connection up, which can take longer than the store waits (LIMIT_S, 2 s) and goes on
+# meanwhile. The second read has to come before the store would end that call (LINK_S, 10 s after it began).
+LEASE_RETRY_S: Final = 7.0
+
+
+def readiness_codes(gw: Gateway, sleep: Callable[[float], None] = time.sleep) -> list[str]:
     """Why an arming would be refused now, computed from reads only: no poll, no sync, no send, no cancel.
 
     The refusals an arming applies too come from `Gateway.common_arm_codes` (W6), with today's coverage read from a
@@ -85,7 +91,7 @@ def readiness_codes(gw: Gateway) -> list[str]:
     codes = gw.common_arm_codes(acct, calendar_covered=covered)
     if cal is None or (covered and not session):
         codes.append("NO_SESSION_TODAY")
-    codes += serve_codes(gw)
+    codes += serve_codes(gw, sleep)
     return list(dict.fromkeys(codes))
 
 
@@ -106,7 +112,17 @@ def _last_lease(records: list[dict[str, Any]]) -> dict[str, Any] | None:
     return None
 
 
-def serve_codes(gw: Gateway) -> list[str]:
+def _lease_row(gw: Gateway, sleep: Callable[[float], None]) -> tuple[str, int, bool] | None:
+    """The row as the store has it. A read that fails is tried once more: a slow first answer is no reason to page. A
+    row that was read, whatever it says, is not asked for again."""
+    try:
+        return gw.lease.store.current(gw.account_ref)
+    except Exception:  # noqa: BLE001 — the second one speaks for the store
+        sleep(LEASE_RETRY_S)
+        return gw.lease.store.current(gw.account_ref)
+
+
+def serve_codes(gw: Gateway, sleep: Callable[[float], None] = time.sleep) -> list[str]:
     """W1: is the serving gateway running? A job's own holder id is its own (unique per process, E11), so it is never
     compared with the lease's. Running means both:
 
@@ -118,14 +134,14 @@ def serve_codes(gw: Gateway) -> list[str]:
       process writing the health holds the lease (a second serve that started inside the lease's life and could
       not take it writes its own holder and no token).
 
-    Any read that fails, or a document that makes no sense, is GATEWAY_NOT_RUNNING (fail closed). When serve is
-    running, its reconcile and calendar checks (SERVE_CHECKS) are reported as their arming codes."""
+    Any read that fails (the lease row's twice, `_lease_row`), or a document that makes no sense, is
+    GATEWAY_NOT_RUNNING (fail closed). When serve is running, its reconcile and calendar checks (SERVE_CHECKS) are reported as their arming codes."""
     from quantdesk_execution.__main__ import OK as HEALTH_OK
     from quantdesk_execution.__main__ import _health
 
     path = gw.data_dir / "health.json"
     try:
-        cur = gw.lease.store.current(gw.account_ref)
+        cur = _lease_row(gw, sleep)
         last = _last_lease(gw.j.records())
         if cur is None or last is None or not cur[2]:
             return ["GATEWAY_NOT_RUNNING"]
@@ -168,11 +184,11 @@ def account_fields(broker: Broker, out: Callable[[str], object]) -> int:
     return OK
 
 
-def arm_window_check(gw: Gateway) -> int:
+def arm_window_check(gw: Gateway, sleep: Callable[[float], None] = time.sleep) -> int:
     """09:20 NY: would an arming be accepted? Read-only. 0 ready, 3 not ready (each reason logged and paged)."""
     from quantdesk_execution.runtime import log
 
-    codes = readiness_codes(gw)
+    codes = readiness_codes(gw, sleep)
     log("arm_window_check", ready=not codes, codes=codes)
     if codes:
         gw.page("ARM_WINDOW_NOT_READY")

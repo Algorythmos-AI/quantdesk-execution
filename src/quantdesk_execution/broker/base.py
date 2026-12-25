@@ -70,13 +70,18 @@ class DuplicateOrder(BrokerRejected):
     code = "BROKER_DUPLICATE"
 
 
+LOCAL_BUDGET: Final = "local budget"  # the detail of a `RateLimited` raised by our own budget (broker/budget.py)
+
+
 class RateLimited(BrokerRejected):
-    """HTTP 429: the request was refused by the rate limiter and not processed."""
+    """HTTP 429: the request was refused by the rate limiter and not processed. `ours`: refused by our own budget, so
+    it never left."""
 
     code = "BROKER_RATE_LIMITED"
 
     def __init__(self, detail: str = "") -> None:
         super().__init__(429, detail)
+        self.ours = detail == LOCAL_BUDGET
 
 
 class AccountUnverified(BrokerError):

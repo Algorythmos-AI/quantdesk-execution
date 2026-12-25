@@ -41,6 +41,8 @@ from quantdesk_execution.types import BrokerOrder, OrderRequest, Quote
 SELL_CALLS = 5
 # DB-3: from a stop's cancel to the sell it makes room for: the cancel, its confirmation, a position
 CANCEL_CALLS = 3
+# DB-3: for each other stop the trade has (`OMS.second_stop_calls`): its read, its cancel, that confirmed
+SECOND_STOP_CALLS = 3
 
 
 def reject_class(e: BrokerRejected) -> str:
@@ -70,7 +72,11 @@ class Outage:
 
     def keeps_trying(self, trade_id: str) -> bool:
         """Past the cut-off a refused stop uses up none of the trade's tries, one try a poll: a give-up closes by a
-        sell, and none may go. Not for a trade given up before the store was lost."""
+        sell, and none may go."""
+        return False
+
+    def was_given_up(self, trade_id: str) -> bool:
+        """The trade was given up before the store was lost: its close goes on once the store is back."""
         return False
 
     def timed[T](self, call: Callable[[], T]) -> T:
@@ -82,6 +88,35 @@ class Outage:
         no stop is cancelled and no sell is sent."""
         return False
 
+    def lost(self) -> bool:
+        """The last renewal could not reach the store."""
+        return False
+
+    def way_back(self) -> int:
+        """The calls a trade holds, beside those of an ordinary close, before its stop is taken away: for taking the
+        sell back at the cut-off. None while the lease renews."""
+        return 0
+
+    def stop_calls(self) -> int:
+        """The calls it takes to rest a stop: the stop, and with the lease store lost the read that shows it rests."""
+        return 2 if self.way_back() else 1
+
+    def second_stop_calls(self, trade_id: str, broker_id: str) -> int:
+        """The calls the trade's stops other than `broker_id` add to an exit and to its way back."""
+        return 0
+
+    def asking(self, trade_id: str, order_id: str, keep: int) -> AbstractContextManager[None]:
+        """Around the reads of an order whose cancel is out: they may use the trade's held calls down to `keep`."""
+        return nullcontext()
+
+    def follows(self, trade_id: str) -> bool:
+        """The rule for a lost store reads the trade's cancelled stop by its id itself, once a poll."""
+        return False
+
+    def more_reads(self, trade_id: str) -> int:
+        """What the cancel of the trade's stop took to be seen: its sell's cancel may take as many."""
+        return 0
+
     def closing(self) -> bool:
         """The store has been lost for so long that every trade is being closed whole."""
         return False
@@ -91,13 +126,13 @@ class Outage:
         return q is not None
 
 
+# a cancel's confirmation refused this often for want of a call uses the one held for it: the cancel has had a moment
+# to land by then
+HELD_READ_AFTER = 2
+
+
 class EntryJournalRefused(RuntimeError):
     code = "JOURNAL_FAILURE"
-
-
-# a cancel's confirmation refused this often for want of a call uses the one held for it (LO-4): the cancel has had
-# a moment to land by then
-HELD_READ_AFTER = 2
 
 
 class Sender:
@@ -118,6 +153,7 @@ class Sender:
         self.turns = LookupTurns()
         self.confirm_polls, self.poll_s = confirm_polls, poll_s
         self.sent_times: list[float] = []
+        self.no_call = False  # the last cancel, or its confirmation, wanted a call that our own budget did not have
         self.gone: set[str] = set()  # broker ids read back terminal: never counted as resting again
         self.cancel_asked: set[str] = set()  # broker ids whose cancel this process asked and was not refused
         self.stop_owner: Callable[[str], str | None] = lambda _id: None  # the trade a resting stop protects (OMS)
@@ -276,6 +312,10 @@ class Sender:
             return self._open[broker_id]
         return self.read_id(broker_id, priority=priority)
 
+    def known(self, broker_id: str) -> BrokerOrder | None:
+        """The order as last seen, without a call."""
+        return self._done.get(broker_id) or self._open.get(broker_id)
+
     def read_id(self, broker_id: str, *, priority: bool = False) -> BrokerOrder | None:
         """A fresh lookup by broker id. A routine one unless the caller says `priority`: the protective, kill and
         exit paths do, for their stops and sells (it may then take any free protective call but the send reserve,
@@ -322,6 +362,7 @@ class Sender:
         """Ask for a cancel. False when the request could not be sent (the caller tries again), and when this
         gateway does not hold the lease: one writer per account, for cancels too (H2). `protective` False: an
         entry that ran out of time or that its engine withdrew; that cancel is routine traffic (broker/budget.py)."""
+        self.no_call = False
         try:
             self.lease.assert_may_reduce()
         except Exception:  # noqa: BLE001 — another writer holds the account: no write
@@ -338,7 +379,8 @@ class Sender:
                 self.outage.timed(lambda: self.b.cancel(broker_id))
             else:
                 self.outage.timed(lambda: self.b.cancel(broker_id, protective=False))
-        except BrokerRejected:
+        except BrokerRejected as e:
+            self.no_call = isinstance(e, RateLimited) and e.ours
             return False  # answered and not taken (a 429 included): no cancel of ours is on its way
         except TransportError:
             self._asked(broker_id)  # the answer was lost: the cancel may still land
@@ -353,7 +395,7 @@ class Sender:
         Any other order, and a broker without a budget: yes."""
         budget = getattr(self.b, "budget", None)
         owner = self.stop_owner(broker_id)
-        if owner is not None and self.outage.late(CANCEL_CALLS):
+        if owner is not None and self.outage.late(CANCEL_CALLS + self.outage.second_stop_calls(owner, broker_id)):
             return False  # DB-3: no time left to rest it again before the lease's window ends, whoever asks
         if budget is None or owner is None or broker_id in self.cancel_asked:
             return True
@@ -372,7 +414,7 @@ class Sender:
         budget = getattr(self.b, "budget", None)
         # the polls use the budget's windows only, never a call the trade holds for what comes after the cancel
         with nullcontext() if budget is None else cast("AbstractContextManager[None]", budget.polling()):
-            return self._confirm(broker_id, priority, looks or self.confirm_polls)
+            return self._confirm(broker_id, priority, self.confirm_polls if looks is None else looks)
 
     def _confirm(self, broker_id: str, priority: bool, looks: int) -> tuple[bool, BrokerOrder | None]:
         start = self.clock()
@@ -382,21 +424,25 @@ class Sender:
             self.cancel_took.append(self.clock() - start)
             raise
         if looks < self.confirm_polls:
-            return ok, last  # one look for an order a closed trade left: it waits for no cancel
+            return ok, last  # one look (an order a closed trade left, a cancel that never left): it waits for no cancel
         if ok or not self._broke_off:  # one not seen to land took at least that long; one not waited for says nothing
             self.cancel_took.append(self.clock() - start)
         return ok, last
 
     def _ended(self, broker_id: str, priority: bool, looks: int) -> tuple[bool, BrokerOrder | None]:
+        """With the lease store lost nobody waits for a call the windows do not have: the held one is used (at once
+        when the poll's time is up), and the next trade follows."""
         last: BrokerOrder | None = None
         self._broke_off = False
+        lost = self.outage.way_back() > 0
         budget, refused = getattr(self.b, "budget", None), 0
-        if self.cancel_asks.get(broker_id, 0) > 1:
+        if self.cancel_asks.get(broker_id, 0) > 1 and not lost:
             budget = None  # asked again: `OMS.follow_cancel` reads for it, not every post of the exit
         for i in range(looks):
             try:
                 if budget is not None and (
-                    refused == HELD_READ_AFTER or (0 < refused < HELD_READ_AFTER and i == looks - 1)
+                    refused == HELD_READ_AFTER
+                    or (0 < refused < HELD_READ_AFTER and (i == looks - 1 or (lost and self.past_deadline())))
                 ):
                     refused = HELD_READ_AFTER + 1  # no window has a call: the held one, once, at the last look latest
                     with budget.held_read():
@@ -413,8 +459,11 @@ class Sender:
                 last = o
                 if statuses.is_terminal(o.status):
                     return True, o
+            if lost and refused > HELD_READ_AFTER:
+                self.no_call = True
+                break
             if i < looks - 1:
-                if self.past_deadline():
+                if self.past_deadline() and not (lost and refused):
                     break  # not confirmed in this poll: the caller treats it as unconfirmed and the next poll goes on
                 self.sleep(self.poll_s)
         return False, last
