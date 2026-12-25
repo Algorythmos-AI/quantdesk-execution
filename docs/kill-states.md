@@ -80,7 +80,7 @@ real Postgres 16, one run each:
 | round trip 0.2 s | renewed at the third poll |
 | round trip 0.5 s | renewed at the fourth poll |
 | name lookup 2.2 s | renewed at the third poll |
-| 1.5 s for every statement | first renewed at the fourth poll, then at every poll; nothing latched, no order sent. Entries are refused (`LEASE_NOT_HELD`), from about 1 s a statement on: an entry reads the row twice, in 2 s |
+| 1.5 s for every statement | first renewed at the fourth poll, then at every poll; nothing latched, no order sent. Entries are refused (`LEASE_NOT_HELD`), from about 1 s a statement on (simulated, not on the real Postgres): an entry reads the row twice, in 2 s |
 
 From nothing, a server 0.8 s and 1.0 s away was first renewed at the fourth and the fifth poll. At 1.5 s it never was,
 in nine polls: most likely the connect alone outlasts its own 5 s. That is a store that cannot be reached.

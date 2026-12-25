@@ -13485,6 +13485,16 @@ BREAKS += [
         "the second read ends the first call instead of using its connection",
         ("LEASE_RETRY_S: Final = 7.0", "LEASE_RETRY_S: Final = 9.0"),
     ),
+    b(
+        "DB-0",
+        f"{DL}::test_db0_waiting_for_the_last_call_never_takes_more_than_the_turn_has_left",
+        "lease/bounded.py",
+        "the wait for the last call can pass the turn's limit",
+        (
+            "min(max(ENDING_S, last.started + self._limit_s - now), until - now)",
+            "max(ENDING_S, last.started + self._limit_s - now)",
+        ),
+    ),
 ]
 
 

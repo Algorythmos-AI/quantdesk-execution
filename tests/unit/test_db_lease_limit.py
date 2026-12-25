@@ -484,6 +484,19 @@ def test_db0_a_call_left_early_is_waited_for_until_it_has_had_a_turn_s_limit_and
     assert took < 1.2  # it ends after 0.5 s more, and the wait ends with it, not 1.5 s on
 
 
+def test_db0_waiting_for_the_last_call_never_takes_more_than_the_turn_has_left() -> None:
+    store = bounded(Timed(0.4, 6.0), 3.0)
+    with store.turn():
+        store.current(REF)
+        store._left_s = 0.1  # the turn is nearly over: this call is left almost as soon as it began
+        with pytest.raises(ConnectionError):
+            store.current(REF)
+    t0 = time.monotonic()
+    with store._state, pytest.raises(ConnectionError):
+        store._end_the_last(t0 + 0.2)
+    assert time.monotonic() - t0 < 1.5  # and not the 2.9 s that call may still have
+
+
 def test_db0_a_call_that_has_had_its_turn_holds_the_next_one_up_for_a_moment_only() -> None:
     inner = Timed(6.0)
     store = bounded(inner, 1.0)

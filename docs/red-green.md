@@ -1598,3 +1598,4 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | DB-0 | `test_arm_window_check_reads_the_lease_a_second_time_when_the_first_read_fails` | the 09:20 check reads the lease once (`jobs.py`) | yes | yes |
 | DB-0 | `test_the_second_read_comes_after_a_slow_setup_and_before_the_store_ends_its_first_call` | the second read ends the first call instead of using its connection (`jobs.py`) | yes | yes |
 | DB-3 | `test_db3_an_entry_taken_for_absent_that_the_broker_has_is_cancelled_at_the_next_poll` | an entry taken for absent is left out (`risk/database_lost.py`) | yes | yes |
+| DB-0 | `test_db0_waiting_for_the_last_call_never_takes_more_than_the_turn_has_left` | the wait for the last call can pass the turn's limit (`lease/bounded.py`) | yes | yes |

@@ -1716,6 +1716,7 @@ unit/test_db_lease_limit.py. No test there can hang: what may block runs in a he
 - `test_db0_a_grant_that_came_late_is_still_there_after_the_row_was_read`
 - `test_db0_how_late_an_answer_is_is_told_anew_for_every_renewal`
 - `test_db0_a_call_left_early_is_waited_for_until_it_has_had_a_turn_s_limit_and_no_longer_than_it_takes`
+- `test_db0_waiting_for_the_last_call_never_takes_more_than_the_turn_has_left`
 - `test_db0_a_call_that_has_had_its_turn_holds_the_next_one_up_for_a_moment_only`
 - `test_db0_a_late_word_of_our_own_old_session_is_the_answer_of_the_next_renewal`
 - `test_db0_a_refusal_is_a_refusal_however_old`
