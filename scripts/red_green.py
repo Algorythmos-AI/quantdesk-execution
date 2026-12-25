@@ -16213,6 +16213,13 @@ BREAKS += [
     ),
     b(
         "QP",
+        "unit/test_joined_stuck_cancel.py::test_joined_a_close_that_waits_for_a_stop_s_stuck_cancel_sells_nothing_and_rings_only_when_it_is_our_own[kill 3]",
+        "risk/own_flatten.py",
+        "a close that waits for its stop's cancel rings after a quarter of an hour",
+        ("NOT_FLAT_AFTER: Final = dt.timedelta(seconds=300)", "NOT_FLAT_AFTER: Final = dt.timedelta(seconds=900)"),
+    ),
+    b(
+        "QP",
         "unit/test_joined_dead_read.py::test_joined_a_purchase_filled_while_one_read_of_the_poll_is_dead_rings_as_bare",
         "risk/trade_watch.py",
         "a bare trade is paged only by a poll that may act on its view",
