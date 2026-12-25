@@ -597,6 +597,7 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | Mutation | `test_an_order_in_a_group_only_an_outbox_leg_knows_is_ours` | `groups = {t.group_id for t in oms.trades.values() if t.group_id} \| {` -> `groups = {t.group_id for t in o...` (`reconcile/poll.py`) | yes | yes |
 | Mutation | `test_a_foreign_buy_in_our_group_is_neither_unknown_nor_cancelled` | `if is_ours(o.client_order_id) and o.side == "buy":` -> `if is_ours(o.client_order_id) or o.side == "buy":` (`reconcile/poll.py`) | yes | yes |
 | Mutation | `test_position_findings_at_their_boundaries` | `if p.qty < 0:` -> `if p.qty <= 0:` (`reconcile/poll.py`) | yes | yes |
+| E14 | `test_position_findings_at_their_boundaries` | an engine's lots are taken off a delivery no trade holds yet (`reconcile/poll.py`) | yes | yes |
 | Mutation | `test_the_trades_of_one_symbol_hold_together` | `held[t.symbol] = held.get(t.symbol, 0) + t.held` -> `held[t.symbol] = held.get(None, 0) + t.held` (`reconcile/poll.py`) | yes | yes |
 | Mutation | `test_only_our_working_released_sells_count_towards_an_excess` | `and (is_ours(o.client_order_id) or o.id in leg_ids or (o.group_id or "") in groups)` -> `and (is_ours(o.cl...` (`reconcile/poll.py`) | yes | yes |
 | Mutation | `test_excess_sells_are_cancelled_newest_first_until_the_rest_fits_the_position` | `resting -= o.remaining` -> `resting = o.remaining` (`reconcile/poll.py`) | yes | yes |

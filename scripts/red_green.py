@@ -5268,6 +5268,13 @@ BREAKS += [
         ("        if p.qty < 0:\n", "        if p.qty <= 0:\n"),
     ),
     b(
+        "E14",
+        f"{MT_RECONCILE_POLL}::test_position_findings_at_their_boundaries",
+        "reconcile/poll.py",
+        "an engine's lots are taken off a delivery no trade holds yet",
+        ('            if t.engine == "execution":', "            if True:"),
+    ),
+    b(
         "Mutation",
         f"{MT_RECONCILE_POLL}::test_the_trades_of_one_symbol_hold_together",
         "reconcile/poll.py",
