@@ -382,7 +382,7 @@ def test_fx8_a_stuck_cancel_of_a_stop_shown_late_is_confirmed_once_and_then_foll
     assert t.stop_broker_id == new.id and _on_sale(r) == [new]
 
 
-def test_fx8_what_a_sell_shown_late_fills_while_its_cancel_is_stuck_is_booked_without_a_read(
+def test_fx8_a_sell_shown_late_whose_cancel_is_stuck_is_waited_for_once_a_poll_and_its_fills_are_booked(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     r, t, sell = _hidden_sell(tmp_path, monkeypatch, lax=True, others=LOTS)
@@ -392,8 +392,10 @@ def test_fx8_what_a_sell_shown_late_fills_while_its_cancel_is_stuck_is_booked_wi
     reads = _reads_of(r, sell)
     r.b.fill(sell.id, "19.98", qty=4)
     polls(r, 1)
-    assert t.held == 6 and reads == []
+    # the trade's working sell is followed as any other (`_resume_exit`), and nothing is read on top of that
+    assert t.held == 6 and len(reads) <= 1 + r.oms.s.confirm_polls
     r.b.fill(sell.id, "19.98")
+    r.b.slow_cancel = False
     polls(r, 3)
     assert t.state == "closed" and _on_sale(r) == [] and _trade_sold(r) == LOTS
 
@@ -419,6 +421,29 @@ def test_fx8_a_late_order_whose_cancel_the_broker_refuses_is_not_read_over_and_o
     assert len(refused) == 10 and reads == []
     polls(r, 2)
     assert _on_sale(r) == [new] and r.outbox.legs[old.cid].terminal
+
+
+def test_fx8_a_cancel_asked_again_and_refused_then_is_not_read_over_and_over_either(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first cancel was taken and never landed; from the time it counts as lost on the broker refuses another."""
+    r, _, old, _ = _hidden_stop(tmp_path, monkeypatch)
+    _loses_a_cancel(r, old)
+    _shown(old)
+    polls(r, 1)
+    cancel = r.b.cancel
+    refused: list[str] = []
+
+    def cancels(broker_order_id: str, *, protective: bool = True) -> None:
+        if broker_order_id == old.id:
+            refused.append(broker_order_id)
+            raise BrokerRejected(429, "too many requests")
+        cancel(broker_order_id, protective=protective)
+
+    r.b.cancel = cancels  # type: ignore[method-assign]
+    reads = _reads_of(r, old)
+    polls(r, 110)
+    assert refused and reads == []
 
 
 @pytest.mark.parametrize("need", ["stop", "kill3"])

@@ -306,7 +306,7 @@ class OMS:
         stop stays and the order found late is cancelled, confirmed and booked: a lot is never left under two orders,
         nor under none. A sell with no stop beside it is followed as any sell of the trade (`_working_sell`). When its
         fills closed the trade, the stop beside it goes. Looked at in every poll until it is so; a cancel
-        that never landed is asked again."""
+        that never landed is asked again. Its end is waited for only in the poll that asks (FX-8)."""
         t = self.trades[leg.intent_id]
         if t.trade_id in self.unread:
             return  # nothing is cancelled for a trade that is held
@@ -323,9 +323,12 @@ class OMS:
             if both <= t.held + sum(int(t.sells.get(x, ["0"])[0]) for x in (beside, leg.broker_id or "")):
                 return  # a partial exit's sell, and the stop of the lots that stay: each lot is under one order
         if not leg.terminal and leg.broker_id and (beside or not t.active):
-            if not self._cancel_asked(leg.broker_id) or self._cancel_overdue(leg.broker_id):
-                self.s.cancel(leg.broker_id)
-            self.s.confirm_terminal(leg.broker_id, priority=True)
+            asks = not self._cancel_asked(leg.broker_id) or self._cancel_overdue(leg.broker_id)
+            if asks and self.s.cancel(leg.broker_id):
+                self.s.confirm_terminal(leg.broker_id, priority=True)
+            else:  # FX-8: a cancel that is stuck costs no read while the open orders show the order, and then one a poll
+                with contextlib.suppress(TransportError):
+                    self.s.view(leg.broker_id, priority=True)
         if t.active and leg.broker_id:
             self._book_leg(t, leg.broker_id)
             if t.held <= 0:
@@ -369,8 +372,10 @@ class OMS:
             return
         if sl.id != t.stop_broker_id:
             t.group_id = t.group_id or sl.group_id or ""
-            # one that has ended is booked and never made the trade's stop here: after a partial fill (H1) it was not
-            if statuses.can_fill(sl.status) and not self._own_stop(t, sl):
+            # one that has ended is booked and never made the trade's stop here: after a partial fill (H1) it was not.
+            # Nor is one that is `held` (FX-7): it waits for the rest of the buy and protects nothing. Taken as the
+            # stop it would block every other stop and sell until the buy ends; if the buy completes, E16 takes it
+            if sl.status != "held" and statuses.can_fill(sl.status) and not self._own_stop(t, sl):
                 return  # a later stop is the trade's and this one can still sell the same lots: not the end of it
         self._no_own_stop.discard(t.trade_id)
         if self._book_sell(t, sl) and not followed:

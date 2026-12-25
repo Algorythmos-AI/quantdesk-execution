@@ -336,9 +336,9 @@ def test_fx7_lots_whose_buy_waits_for_its_cancel_are_sold_after_a_restart_as_wit
         w.r.kill(3)
     if then == "exit":
         w.exits(4)
-    w.polls(30)
+    w.polls(40)
     if wash:
-        assert t.held == 4 and len(t.exit_cids) >= 2  # refused, and tried again
+        assert t.held == 4 and len(t.exit_cids) >= 2  # refused, and tried again a minute later, as without a restart
         w.r.b.slow_cancel = False
         w.r.b.settle()
         w.polls(40)

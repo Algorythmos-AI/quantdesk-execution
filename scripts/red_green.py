@@ -3024,7 +3024,7 @@ BREAKS += [
         "unit/test_budget_floor.py::test_pbud_what_a_trade_still_holds_goes_back_once_every_lot_is_under_a_stop_it_never_asked_to_cancel",
         "oms/manager.py",
         "what a trade holds is kept after every lot is under its stop",
-        ("            if not self._cancel_asked(cur.id):\n", "            if both < 0 and sum("),
+        ("            if not self._cancel_asked(cur.id):\n", "            if False:\n"),
     ),
     b(
         "P-BUD",
@@ -13661,8 +13661,8 @@ BREAKS += [
         "oms/manager.py",
         "the entry's own stop is made the trade's stop after it ended",
         (
-            "            if statuses.can_fill(sl.status) and not self._own_stop(t, sl):\n",
-            "            if not self._own_stop(t, sl) and statuses.can_fill(sl.status):\n",
+            '            if sl.status != "held" and statuses.can_fill(sl.status) and not self._own_stop(t, sl):\n',
+            '            if sl.status != "held" and not self._own_stop(t, sl) and statuses.can_fill(sl.status):\n',
         ),
     ),
     b(
@@ -13989,8 +13989,8 @@ BREAKS += [
         "oms/manager.py",
         "the cancel of an order shown late is asked once",
         (
-            " or self._cancel_overdue(leg.broker_id):\n",
-            ":\n",
+            "            asks = not self._cancel_asked(leg.broker_id) or self._cancel_overdue(leg.broker_id)\n",
+            "            asks = not self._cancel_asked(leg.broker_id)\n",
         ),
     ),
     b(
@@ -14049,8 +14049,8 @@ BREAKS += [
         "oms/manager.py",
         "the cancel of an order shown late is not confirmed",
         (
-            "            self.s.confirm_terminal(leg.broker_id, priority=True)\n        if t.active and leg.broker_id:\n",
-            "        if t.active and leg.broker_id:\n",
+            "            if asks and self.s.cancel(leg.broker_id):\n                self.s.confirm_terminal(leg.broker_id, priority=True)\n",
+            "            if asks and self.s.cancel(leg.broker_id):\n                pass\n",
         ),
     ),
     b(
@@ -14090,7 +14090,7 @@ BREAKS += [
         "a sell given back is cancelled for a stop of other lots of the trade",
         (
             "            if both <= t.held + sum(",
-            "            if False:\n",
+            "            if both < 0 and both <= t.held + sum(",
         ),
     ),
     b(
@@ -14113,7 +14113,89 @@ BREAKS += [
             "        if False:\n            return  # what it bought",
         ),
     ),
+    b(
+        "FX-7",
+        f"{OS}::test_fx7_lots_whose_buy_waits_for_its_cancel_are_sold_after_a_restart_as_without_one",
+        "oms/manager.py",
+        "a stop held behind the rest of the buy is taken as the trade's",
+        (
+            'if sl.status != "held" and statuses.can_fill(sl.status) and not self._own_stop(t, sl):',
+            "if statuses.can_fill(sl.status) and not self._own_stop(t, sl):",
+        ),
+    ),
+    b(
+        "FX-7",
+        f"{OS}::test_fx7_a_buy_that_completes_after_the_restart_still_has_its_own_stop",
+        "oms/manager.py",
+        "the entry's own stop is never taken once the buy completes",
+        (
+            "            if sl is not None and statuses.can_fill(sl.status) and self._own_stop(t, sl):",
+            "            if False:",
+        ),
+        (
+            '                if sl is not None:\n                    t.group_id = sl.group_id or ""\n                    self._own_stop(t, sl)',
+            '                if sl is not None:\n                    t.group_id = sl.group_id or ""\n                    sl.id',
+        ),
+    ),
+    b(
+        "FX-8",
+        f"{SH}::test_fx8_a_stuck_cancel_of_a_stop_shown_late_is_confirmed_once_and_then_followed_by_the_open_orders",
+        "oms/manager.py",
+        "a late order's stuck cancel is waited for in every poll",
+        (
+            "            if asks and self.s.cancel(leg.broker_id):\n",
+            "            if (asks and self.s.cancel(leg.broker_id)) or True:\n",
+        ),
+    ),
+    b(
+        "FX-8",
+        f"{SH}::test_fx8_a_sell_shown_late_whose_cancel_is_stuck_is_waited_for_once_a_poll_and_its_fills_are_booked",
+        "oms/manager.py",
+        "a late sell's stuck cancel is waited for twice in every poll",
+        (
+            "            if asks and self.s.cancel(leg.broker_id):\n",
+            "            if (asks and self.s.cancel(leg.broker_id)) or True:\n",
+        ),
+    ),
+    b(
+        "FX-8",
+        f"{SH}::test_fx8_a_stuck_cancel_of_a_late_stop_leaves_the_calls_another_trade_needs",
+        "oms/manager.py",
+        "a late order's stuck cancel uses up the reads another trade needs",
+        (
+            "            if asks and self.s.cancel(leg.broker_id):\n",
+            "            if (asks and self.s.cancel(leg.broker_id)) or True:\n",
+        ),
+    ),
+    b(
+        "FX-8",
+        f"{SH}::test_fx8_a_late_order_whose_cancel_the_broker_refuses_is_not_read_over_and_over",
+        "oms/manager.py",
+        "a refused cancel is waited for",
+        (
+            "            if asks and self.s.cancel(leg.broker_id):\n",
+            "            if asks and (self.s.cancel(leg.broker_id) or True):\n",
+        ),
+    ),
+    b(
+        "FX-8",
+        f"{SH}::test_fx8_a_cancel_asked_again_and_refused_then_is_not_read_over_and_over_either",
+        "oms/manager.py",
+        "a refused second cancel is waited for",
+        (
+            "            if asks and self.s.cancel(leg.broker_id):\n",
+            "            if asks and (self.s.cancel(leg.broker_id) or True):\n",
+        ),
+    ),
 ]
+
+
+def parses(text: str, name: str) -> bool:
+    try:
+        compile(text, name, "exec")
+    except SyntaxError:
+        return False
+    return True
 
 
 def run(test: str) -> bool:
@@ -14145,6 +14227,10 @@ def main(argv: list[str]) -> int:
                 break
             new = new.replace(old, rep, 1)
         else:
+            if not parses(new, brk.file):  # red by a syntax error shows nothing about the guard
+                print(f"The edit for {brk.test} does not parse", file=sys.stderr)
+                bad += 1
+                continue
             try:
                 f.write_text(new, encoding="utf-8")
                 red = not run(brk.test)
