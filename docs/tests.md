@@ -636,6 +636,7 @@ unit/test_silent_gap.py (lots with no stop and no sell that can fill are paged, 
 unit/test_closed_trade_leaves_nothing.py (LO-7) and unit/test_told_by_the_list.py (LO-8). LO-10 (a stop that filled
 beside a lot no trade owns; wrong views, failed reads and leftovers that cost calls) is in unit/test_two_stops.py
 and unit/test_closed_trade_leaves_nothing.py. unit/test_gone_by_the_views.py: when the views alone end a stop (LO-12).
+unit/test_first_stop.py (the first stop of a buy that fills while one read of the account is dead, LO-11).
 
 ## Re-review (A, B, C, D5)
 

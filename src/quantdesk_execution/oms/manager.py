@@ -145,6 +145,7 @@ class OMS:
         self._no_end: dict[str, int] = {}  # reads of the list in a row that showed a sell without its end
         # a stop's order id -> the fresh views in a row that show it gone, and when the first of them was read
         self._gone_views: dict[str, tuple[int, dt.datetime]] = {}
+        self.no_view_since: dt.datetime | None = None  # this poll has no view of its own: when the last one was read
         # for each stop: the lots no trade owns in the fresh views of the last GONE_VIEWS_S that still showed it
         self._ownerless: dict[str, list[tuple[dt.datetime, int]]] = {}
         self._gap_since: dict[str, dt.datetime] = {}  # LO-6: a trade in one of the gaps of `watch_gaps` -> since when
@@ -609,7 +610,8 @@ class OMS:
             self.note(t, "ENTRY_LATE_EVIDENCE")
             self._tpage(t, "LATE_FILL_AFTER_ABSENT")
         try:
-            parent = self.s.view(leg.broker_id) if leg.broker_id else self.s.read(leg)
+            look = self.s.view if self.no_view_since is None else self.s.read_id  # the last view's row says no more
+            parent = look(leg.broker_id) if leg.broker_id else self.s.read(leg)
             self._unanswered.pop(t.trade_id, None)
         except TransportError:
             # an option's entry whose end and fill are known already needs no lookup, nor the list (LO-2)
@@ -1033,6 +1035,9 @@ class OMS:
             self._give_up(t, positions, open_orders)
             return
         pos = positions.get(t.symbol)
+        ahead = pos is None and self._bought_since_view(t, open_orders)
+        if ahead:
+            pos = Position(t.symbol, t.held, t.held, t.stop_price, t.asset_class)  # what its own buy filled
         if pos is None or pos.qty <= 0:
             self.note(t, "FLAT_READ_LAGGING")  # our fills say we hold: a lagging read, not a close (#713/#717)
             return
@@ -1065,6 +1070,9 @@ class OMS:
                 self.note(t, "STOP_RATE_LIMITED")
                 self.stop_rate_limited.add(t.trade_id)  # the gateway pages it, as one condition for every trade
                 return
+            if ahead:  # the broker may not show the lots yet: no try is used up, and it is asked again
+                self.note(t, "STOP_REFUSED_BEFORE_VIEW", leg.reason)
+                return
             if t.stop_deferred is not None:
                 # a remembered level the broker does not take is tried once: it is dropped, and the stop rests
                 # at its own price in this same poll. Never the way to a give-up.
@@ -1085,6 +1093,20 @@ class OMS:
         t.stop_cid, t.stop_broker_id = leg.cid, leg.broker_id or ""
         self.s.release(t.trade_id)  # the stop rests again: what the trade still held goes back to the window
         self.note(t, "PROTECTED", t.held)
+
+    def _bought_since_view(self, t: Trade, open_orders: list[BrokerOrder]) -> bool:
+        """LO-11: this poll has no view, and the last one shows no lot because the option's buy filled after it: it
+        was sent after that view, or that view still lists it with nothing filled. Its lots get their first stop
+        now. Only a trade that had no stop and sent no sell, alone on its symbol; a refused stop waits LEFT_S[0]."""
+        if self.no_view_since is None or not t.option or t.exit_cids or t.held != t.filled_qty:
+            return False
+        if any(x is not t and x.symbol == t.symbol and (x.active or self._left_legs(x)) for x in self.trades.values()):
+            return False
+        tries = [self.s.ob.legs[c] for c in t.protect_cids]
+        if any(x.state is not S.REFUSED or (self.now() - x.sent_at).total_seconds() < LEFT_S[0] for x in tries):
+            return False
+        row = next((o for o in open_orders if o.client_order_id == t.entry_cid), None)
+        return self.s.ob.legs[t.entry_cid].sent_at >= self.no_view_since if row is None else row.filled_qty == 0
 
     def _never_arrived(self, t: Trade) -> bool:
         """The trade's stop was given back to it after a crash (`_relink`) and the broker never had it: no stop was

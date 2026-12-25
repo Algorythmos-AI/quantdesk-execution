@@ -1491,6 +1491,7 @@ class Gateway:
             self._watch_conditions()
             # the protective paths run on this poll's view, or on the last one when it is under 30 s old (a 429 or a
             # timeout never skips a stop, a kill or the session-end flatten, E3); reconcile and latches need a fresh one
+            self.oms.no_view_since = None if account is not None else self._positions_at
             if account is None and not self._snapshot_usable():
                 self._condition("BROKER_VIEW_STALE")
             if account is not None or self._may_close():
