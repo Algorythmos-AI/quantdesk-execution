@@ -426,6 +426,7 @@ class Gateway:
         self._clock_failed = False
         self._clock_good_at: float | None = None  # the last good read of the broker clock (monotonic)
         self._closing_at: float | None = None  # `_closing_view`: its last orders and positions (monotonic)
+        self._closing_asked: float | None = None  # when it last asked for them, answered or not
         self._view_at: float | None = None  # the last good view of the account (monotonic); `last_view` is its date
         # P-CAL 13: the first reading stamped today that found the market shut since the last one that found it
         # open: (day, its stamp, this host's time when it was read, confirmed by a later reading). An open reading
@@ -1301,8 +1302,10 @@ class Gateway:
         else, are read as priority calls. At most once in SNAPSHOT_MAX_AGE_S, so four of the protective calls a minute.
         It is no view: the account is not read, no entry is taken on it, reconcile and the latches do not run on it,
         and `view_fresh`, the fitness and BROKER_VIEW_STALE say what they say without it."""
-        if self._may_close() or not self.oms.active():
+        asked = self._within(self._closing_asked, SNAPSHOT_MAX_AGE_S)  # one that failed is not asked again sooner
+        if asked or self._may_close() or not self.oms.active():
             return
+        self._closing_asked = self.monotonic()
         try:
             open_orders, held = self._timed("closing_reads", self.b.closing_reads)
         except BrokerError:

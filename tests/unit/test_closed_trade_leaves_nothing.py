@@ -148,3 +148,23 @@ def test_lo7_an_ordinary_close_asks_nothing_more(tmp_path: Path) -> None:
     n = len([c for c in net.calls if c[1] in ("id", "cid")])
     polls(r, 60, every=2.0)
     assert len([c for c in net.calls if c[1] in ("id", "cid")]) == n
+
+
+def test_lo10_a_leftover_whose_cancel_does_not_land_is_looked_up_twice_a_try(tmp_path: Path) -> None:
+    """The cancel gets no answer and never lands. Each try looks before it and once after it, not until the poll has no
+    time left: the calls and the poll belong to the open trades."""
+    r, t, net, req = _lost(tmp_path)
+    r.b.pos[OCC][0] += 1  # a lot no trade owns: the reconcile cancels nothing then
+
+    def cancel(oid: str, **kw: Any) -> None:
+        raise TransportError("timeout")
+
+    r.b.cancel = cancel  # type: ignore[method-assign,assignment]
+    _arrives_and_fills(r, req)
+    polls(r, 100, every=2.0, until=lambda: t.state == "closed")
+    net.calls.clear()
+    start = r.clock()
+    polls(r, 60, every=2.0)
+    minutes = (r.clock() - start).total_seconds() / 60
+    assert len(_left(r)) == 1
+    assert 2 <= len([c for c in net.calls if c[1] == "id"]) <= 12 * minutes

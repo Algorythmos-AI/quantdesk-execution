@@ -757,6 +757,37 @@ BREAKS: list[Break] = [
             "        self._book_entry(t)\n        parent = self.s.read_id(leg.broker_id) if done else None\n",
         ),
     ),
+    b(
+        "LO-10",
+        "unit/test_two_stops.py::test_lo10_a_stop_that_filled_beside_a_lot_no_trade_owns_is_not_taken_for_ended_unsold[at its cancel-504]",
+        "oms/manager.py",
+        "a lot no trade owns stands in for the one the stop sold",
+        (" and not may_have_filled:", ":"),
+    ),
+    b(
+        "LO-10",
+        "unit/test_two_stops.py::test_lo10_a_stop_its_own_lookup_shows_working_is_not_ended_by_the_views_before_it",
+        "oms/manager.py",
+        "the views that a lookup proved wrong still count",
+        (
+            "            self._gone_views.pop(cid, None)  # the views that showed it gone were wrong: they count anew\n",
+            "",
+        ),
+    ),
+    b(
+        "LO-10",
+        "unit/test_two_stops.py::test_lo10_closing_reads_that_fail_are_not_asked_again_at_every_poll",
+        "gateway.py",
+        "closing reads that fail are asked again at every poll",
+        ("        if asked or self._may_close()", "        if self._may_close()"),
+    ),
+    b(
+        "LO-10",
+        "unit/test_closed_trade_leaves_nothing.py::test_lo10_a_leftover_whose_cancel_does_not_land_is_looked_up_twice_a_try",
+        "oms/manager.py",
+        "what a closed trade left is looked up until the poll has no time left",
+        (", looks=None if t.active else 1)", ")"),
+    ),
 ]
 
 
@@ -3244,8 +3275,8 @@ BREAKS += [
         "oms/sender.py",
         "a cancel's confirmation is read out of the calls the trade holds",
         (
-            '        with nullcontext() if budget is None else cast("AbstractContextManager[None]", budget.polling()):\n            return self._confirm(broker_id, priority)',
-            "        return self._confirm(broker_id, priority)",
+            '        with nullcontext() if budget is None else cast("AbstractContextManager[None]", budget.polling()):\n            return self._confirm(broker_id, priority, looks or self.confirm_polls)',
+            "        return self._confirm(broker_id, priority, looks or self.confirm_polls)",
         ),
     ),
     b(
@@ -4876,8 +4907,8 @@ BREAKS += [
         "Mutation",
         f"{MT_OMS_SENDER}::test_confirm_terminal_reads_every_poll_and_sleeps_only_between_reads",
         "oms/sender.py",
-        "`if i < self.confirm_polls - 1:` -> `if i <= self.confirm_polls - 1:`",
-        ("            if i < self.confirm_polls - 1:\n", "            if i <= self.confirm_polls - 1:\n"),
+        "`if i < looks - 1:` -> `if i <= looks - 1:`",
+        ("            if i < looks - 1:\n", "            if i <= looks - 1:\n"),
     ),
     b(
         "Mutation",
@@ -5404,8 +5435,8 @@ BREAKS += [
         "oms/manager.py",
         "the confirmation of a stop's cancel is a routine lookup",
         (
-            "            ok, o = self.s.confirm_terminal(i, priority=True)\n",
-            "            ok, o = self.s.confirm_terminal(i)\n",
+            "            ok, o = self.s.confirm_terminal(i, priority=True, looks=None if t.active else 1)\n",
+            "            ok, o = self.s.confirm_terminal(i, looks=None if t.active else 1)\n",
         ),
     ),
     b(
@@ -5414,8 +5445,8 @@ BREAKS += [
         "oms/manager.py",
         "the confirmation of a stop's cancel is a routine lookup",
         (
-            "            ok, o = self.s.confirm_terminal(i, priority=True)\n",
-            "            ok, o = self.s.confirm_terminal(i)\n",
+            "            ok, o = self.s.confirm_terminal(i, priority=True, looks=None if t.active else 1)\n",
+            "            ok, o = self.s.confirm_terminal(i, looks=None if t.active else 1)\n",
         ),
     ),
     b(
@@ -5424,8 +5455,8 @@ BREAKS += [
         "oms/manager.py",
         "the confirmation of a stop's cancel is a routine lookup",
         (
-            "            ok, o = self.s.confirm_terminal(i, priority=True)\n",
-            "            ok, o = self.s.confirm_terminal(i)\n",
+            "            ok, o = self.s.confirm_terminal(i, priority=True, looks=None if t.active else 1)\n",
+            "            ok, o = self.s.confirm_terminal(i, looks=None if t.active else 1)\n",
         ),
     ),
     b(
@@ -5819,7 +5850,10 @@ BREAKS += [
         f"{MT_OMS_EXIT}::test_cancel_stop_unconfirmed_keeps_the_stop",
         "oms/manager.py",
         "`ok, o = self.s.confirm_terminal(t.stop_broker_id)` -> `ok, o = None`",
-        ("            ok, o = self.s.confirm_terminal(i, priority=True)\n", "            ok, o = None\n"),
+        (
+            "            ok, o = self.s.confirm_terminal(i, priority=True, looks=None if t.active else 1)\n",
+            "            ok, o = None\n",
+        ),
     ),
     b(
         "Mutation",
@@ -5827,8 +5861,8 @@ BREAKS += [
         "oms/manager.py",
         "`if o is not None:` -> `if o is None:`",
         (
-            "            ok, o = self.s.confirm_terminal(i, priority=True)\n            if o is not None:\n",
-            "            ok, o = self.s.confirm_terminal(i, priority=True)\n            if o is None:\n",
+            "            ok, o = self.s.confirm_terminal(i, priority=True, looks=None if t.active else 1)\n            if o is not None:\n",
+            "            ok, o = self.s.confirm_terminal(i, priority=True, looks=None if t.active else 1)\n            if o is None:\n",
         ),
     ),
     b(
@@ -13103,7 +13137,7 @@ BREAKS += [
         "unit/test_two_stops.py::test_lo1_a_hidden_stop_that_still_holds_its_lot_is_never_taken_for_ended",
         "oms/manager.py",
         "a stop in no list is taken for ended though its lots are held",
-        ("            if free and x.cid not in listed:", "            if x.cid not in listed:"),
+        ("            if free and x.cid not in listed and not may_have_filled:", "            if x.cid not in listed:"),
     ),
     b(
         "LO-1",
@@ -13233,7 +13267,7 @@ BREAKS += [
         "unit/test_closes_under_load.py::test_lo4_what_is_read_for_the_closes_takes_no_entry_and_leaves_the_calls_of_a_close",
         "gateway.py",
         "the reads for the closes are made at every poll",
-        ("        if self._may_close() or not self.oms.active():", "        if not self.oms.active():"),
+        ("        if asked or self._may_close() or not self.oms.active():", "        if not self.oms.active():"),
     ),
     b(
         "LO-4",
