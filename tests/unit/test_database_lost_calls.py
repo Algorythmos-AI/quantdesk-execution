@@ -1,0 +1,294 @@
+"""DB-3 with several trades: the way back needs broker calls, and the minute's calls are limited (broker/budget.py).
+
+A stop is taken away in an outage only while the calls that put it back are held. The real budget stands in front of
+the broker's double here; everything else is as in `test_database_lost`."""
+
+from __future__ import annotations
+
+import datetime as dt
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from quantdesk_execution.broker.alpaca import place_pool
+from quantdesk_execution.broker.base import RateLimited, TransportError
+from quantdesk_execution.broker.budget import BudgetExhausted, RateBudget
+from unit.test_database_lost import CALLS, WINDOW_S, Sim
+
+NAMES = ("ABC", "DEF", "GHI", "JKL")
+OCCS = tuple(f"{n}261204C000{i}000" for i, n in enumerate(NAMES, 20))
+
+
+class Many(Sim):
+    """`lots` contracts in each of up to four trades, behind the real call budget. `calls`: (age, what, symbol) of
+    every call that the budget let through; `refused`: the same of those it did not."""
+
+    def __init__(self, tmp: Path, lots: tuple[int, ...], *, call_s: float = 0.1) -> None:
+        super().__init__(tmp, trade=False, call_s=0.0)
+        r = self.r
+        r.arm(per_trade_max_loss_usd=1000, per_day_max_loss_usd=5000, per_week_max_loss_usd=5000)
+        self.lots, self.trades = lots, []
+        for name, occ, qty in zip(NAMES, OCCS, lots, strict=False):
+            r.quotes.set(occ, "1.95", "2.05")
+            doc = r.intent(
+                engine="options_clone", symbol=name, occ=occ, option=True, qty=qty, limit=2.0, stop=1.5, max_loss=1000
+            )
+            res = r.submit(doc)
+            assert res.status == "accepted", res.codes
+            t = r.trade(doc)
+            r.b.fill(t.entry_cid, "2.00")
+            r.gw.poll()
+            self.trades.append(t)
+        assert self.under_stops()
+        self.calls: list[tuple[float, str, str]] = []
+        self.refused: list[tuple[float, str, str]] = []
+        self.bud = RateBudget(monotonic=lambda: r.clock().timestamp())
+        r.b.budget = self.bud  # type: ignore[attr-defined]
+        r.b.position = self._position  # type: ignore[method-assign]
+        for name in CALLS:
+            self._meter(name)
+        self.call_s = lambda _age, _name: call_s
+
+    def _position(self, symbol: str) -> Any:
+        """One call, as at the broker (the double makes it out of a second one)."""
+        self.r.clock.t += dt.timedelta(seconds=self.call_s(self.age, "position"))
+        return next((p for p in type(self.r.b).positions(self.r.b) if p.symbol == symbol), None)
+
+    def _meter(self, name: str) -> None:
+        real = getattr(self.r.b, name)
+
+        def call(*a: Any, **k: Any) -> Any:
+            what, sym = name, ""
+            if name == "place":
+                pool, what, sym = place_pool(a[0]), f"place {a[0].type}", a[0].symbol
+            elif name in ("cancel", "get"):
+                rec = self.r.b.orders.get(a[0])
+                sym = rec.symbol if rec is not None else ""
+                what = f"{name} {rec.type}" if rec is not None else name
+                pool = (
+                    ("priority" if k.get("priority") else "lookup")
+                    if name == "get"
+                    else ("cancel" if k.get("protective", True) else "entry_cancel")
+                )
+            elif name == "get_by_client_id":
+                pool = "priority" if k.get("priority") else "lookup"
+            else:
+                pool = "protect" if name == "position" else "routine"
+            try:
+                self.bud.take(pool)
+            except BudgetExhausted as e:
+                self.refused.append((self.age, what, sym))
+                if name in ("place", "cancel"):
+                    raise RateLimited("local budget") from e
+                raise TransportError("RATE_BUDGET") from e
+            self.calls.append((self.age, what, sym))
+            return real(*a, **k)
+
+        setattr(self.r.b, name, call)
+
+    def use_up(self, leave: int = 0) -> None:
+        """Every call of the next minute is used up, but for `leave` of them (what a trade holds stays held)."""
+        now = self.bud._t()
+        for w in (self.bud._w["routine"], self.bud._w["protect"]):
+            keep = min(leave, w.limit - w.held)
+            w.calls, leave = [now] * (w.limit - w.held - keep), leave - keep
+
+    def stop_of(self, i: int) -> int:
+        return sum(x.qty - x.filled for x in self.r.b.working(OCCS[i]) if x.type == "stop")
+
+    def sells(self, i: int) -> list[Any]:
+        return [x for x in self.r.b.working(OCCS[i]) if x.type != "stop"]
+
+    def under_stops(self) -> bool:
+        """Every lot held is under a stop, and no sell works beside one."""
+        return all(self.stop_of(i) == self.r.b.held_qty(OCCS[i]) and not self.sells(i) for i in range(len(self.lots)))
+
+    def ask(self, kind: str, i: int, qty: int) -> Any:
+        """An engine's exit or flatten of trade `i`."""
+        doc = self.r.intent(
+            kind,
+            engine="options_clone",
+            symbol=NAMES[i],
+            occ=OCCS[i],
+            option=True,
+            qty=qty,
+            limit=1.9,
+            stop=None,
+            reason="TARGET",
+        )
+        return self.r.submit(doc)
+
+    def seen(self, what: str, i: int | None = None) -> list[float]:
+        return [a for a, w, s in self.calls if w == what and (i is None or s == OCCS[i])]
+
+
+# ---- the way back is held before a stop goes ---------------------------------------------------------------------
+@pytest.mark.parametrize("fail_s", [0.0, 2.0])
+@pytest.mark.parametrize("call_s", [0.1, 0.5, 2.0])
+@pytest.mark.parametrize("n", [3, 4])
+def test_db3_every_trade_is_back_under_its_stop_with_the_calls_of_one_minute(
+    tmp_path: Path, n: int, call_s: float, fail_s: float
+) -> None:
+    s = Many(tmp_path, (1,) * n, call_s=call_s)
+    s.store.fail_s = fail_s
+    s.lose()
+    s.at = [(49.0, lambda: s.ask("flatten", 1, 1)), (73.0, lambda: s.ask("flatten", 2, 1))]
+    s.run(WINDOW_S - 5)
+    assert s.under_stops() and s.latched
+    s.run(WINDOW_S + 30)
+    assert s.under_stops()
+    assert max(s.seen("place stop"), default=0.0) <= WINDOW_S - 10
+    assert not [p for p in s.r.pages if "NO_STOP" in p]
+
+
+def test_db3_parts_asked_for_in_an_outage_end_whole_under_their_stops(tmp_path: Path) -> None:
+    s = Many(tmp_path, (1, 2, 1), call_s=0.05)
+    s.store.fail_s = 0.0
+    s.lose()
+    s.at = [
+        (22.0, lambda: s.ask("exit", 0, 1)),
+        (23.0, lambda: s.ask("exit", 2, 1)),
+        (27.0, lambda: s.ask("exit", 0, 1)),
+        (42.0, lambda: s.ask("exit", 1, 1)),
+    ]
+    s.run(WINDOW_S - 5)
+    assert s.under_stops()
+
+
+@pytest.mark.parametrize("who", ["rule", "engine", "kill"])
+def test_db3_a_stop_stays_when_the_calls_of_its_way_back_cannot_be_held(tmp_path: Path, who: str) -> None:
+    s = Many(tmp_path, (1, 1))
+    s.lose()
+    s.run(40 if who != "rule" else 46)
+    s.r.gw.oms.deadline = None
+    # a close's own seven, and not the three of its way back (an engine's post reads the account first: three more)
+    s.use_up(leave=12 if who == "engine" else 9)
+    if who == "engine":
+        s.ask("flatten", 0, 1)
+    elif who == "kill":
+        t = s.trades[0]
+        s.r.oms.flatten_isolated(t, "KILL", s.r.gw.positions, s.r.gw.open_orders)
+    else:
+        s.r.gw.database_lost._failed, s.r.gw.database_lost._started = 3, True
+        s.r.gw.database_lost._poll()
+    assert s.seen("cancel stop") == [] and s.under_stops()
+    assert s.trades[0].notes[-1][1:2] == ["EXIT_DEFERRED_BUDGET"]
+
+
+def test_db3_with_the_store_there_a_close_needs_no_more_calls_than_before(tmp_path: Path) -> None:
+    s = Many(tmp_path, (1, 1))
+    s.r.gw.poll()
+    s.use_up(leave=10)  # the post's own view, and the close's seven
+    s.ask("flatten", 0, 1)
+    assert s.seen("cancel stop", 0) and s.seen("place limit", 0)
+
+
+def test_db3_the_way_back_goes_out_with_every_other_call_of_the_minute_used(tmp_path: Path) -> None:
+    s = Many(tmp_path, (1,))
+    s.lose()
+    s.run(40)
+    s.ask("flatten", 0, 1)
+    assert s.sells(0) and not s.stop_of(0)
+    s.use_up()
+    s.r.clock.t += dt.timedelta(seconds=max(70.5 - s.age, 0))
+    s.use_up()
+    s.calls.clear()
+    s.poll()
+    assert s.under_stops()
+    ours = [w for _, w, y in s.calls if y == OCCS[0]]
+    assert ours == ["cancel limit", "get limit", "place stop", "get stop"]
+    assert "DATABASE_LOST_STOP_KEPT_T1" in s.r.pages
+
+
+# ---- a cancel that our own budget refused ------------------------------------------------------------------------
+def _sell_out(s: Many, *which: int) -> None:
+    """The stops of these trades are gone and their sells work, with no call held and none free."""
+    for i in which:
+        s.ask("flatten", i, 1)
+        assert s.sells(i)
+    for t in s.trades:
+        s.r.sender.release(t.trade_id)
+
+
+def test_db3_a_cancel_our_own_budget_refused_is_read_once_and_the_next_trade_follows(tmp_path: Path) -> None:
+    s = Many(tmp_path, (1, 1))
+    _sell_out(s, 0, 1)
+    s.r.clock.t += dt.timedelta(seconds=11)  # their time is over
+    s.use_up()
+    s.refused.clear()
+    began = s.r.clock()
+    s.r.gw.oms.deadline = None
+    for t in s.trades:
+        s.r.oms.sync(t, s.r.gw.positions, s.r.gw.open_orders)
+    assert [w for _, w, _ in s.refused].count("cancel limit") == 2  # asked for each of them
+    assert (s.r.clock() - began).total_seconds() < 1  # and not waited for
+    assert all(s.sells(i) and not s.stop_of(i) for i in (0, 1))
+
+
+def test_db3_a_fill_is_seen_although_our_own_budget_refused_the_cancel(tmp_path: Path) -> None:
+    s = Many(tmp_path, (1,))
+    _sell_out(s, 0)
+    s.r.clock.t += dt.timedelta(seconds=11)
+    s.refused.clear()
+    s.r.b.fill(s.trades[0].exit_cids[-1], "1.95")
+    real = s.r.b.cancel
+
+    def cancel(oid: str, *, protective: bool = True) -> None:
+        raise RateLimited("local budget")
+
+    s.r.b.cancel = cancel  # type: ignore[method-assign,assignment]
+    s.r.oms._resume_exit(s.trades[0], s.r.gw.positions, s.r.gw.open_orders)
+    s.r.b.cancel = real  # type: ignore[method-assign]
+    assert s.trades[0].state == "closed"
+
+
+def test_db3_a_cancel_the_broker_itself_refused_is_followed_as_before(tmp_path: Path) -> None:
+    s = Many(tmp_path, (1,))
+    _sell_out(s, 0)
+    s.r.clock.t += dt.timedelta(seconds=11)
+
+    def cancel(oid: str, *, protective: bool = True) -> None:
+        raise RateLimited("cancel")
+
+    s.r.b.cancel = cancel  # type: ignore[method-assign,assignment]
+    s.calls.clear()
+    s.r.gw.oms.deadline = None
+    s.r.oms._resume_exit(s.trades[0], s.r.gw.positions, s.r.gw.open_orders)
+    assert len(s.seen("get limit", 0)) == 21  # one before it, and up to twenty after
+
+
+def test_db3_past_the_cut_off_a_refused_cancel_is_asked_again_in_the_same_poll_once_calls_are_free(
+    tmp_path: Path,
+) -> None:
+    s = Many(tmp_path, (1,))
+    s.lose()
+    s.run(40)
+    _sell_out(s, 0)
+    s.r.clock.t += dt.timedelta(seconds=71 - s.age)
+    s.use_up()
+    s.calls.clear()
+    real = s.r.b.account
+
+    def account() -> Any:
+        s.bud._w["protect"].calls.clear()  # a minute has passed for them
+        return real()
+
+    s.r.b.account = account  # type: ignore[method-assign]
+    s.poll()
+    assert s.under_stops() and len(s.seen("cancel limit", 0)) == 1
+
+
+# ---- the order ---------------------------------------------------------------------------------------------------
+def test_db3_on_the_way_back_the_trades_without_any_stop_come_first(tmp_path: Path) -> None:
+    s = Many(tmp_path, (2, 1))
+    s.lose()
+    s.run(5)
+    s.ask("exit", 0, 1)  # a part: the rest keeps a stop of its own
+    s.ask("flatten", 1, 1)
+    assert (s.stop_of(0), s.stop_of(1)) == (1, 0) and s.sells(0) and s.sells(1)
+    s.r.clock.t += dt.timedelta(seconds=71 - s.age)
+    s.calls.clear()
+    s.poll()
+    assert s.seen("place stop", 1)[0] < s.seen("cancel limit", 0)[0]
+    assert s.under_stops()
