@@ -43,6 +43,7 @@ from typing import TYPE_CHECKING, Final
 from quantdesk_execution.broker import statuses
 from quantdesk_execution.broker.base import CALL_READ_S
 from quantdesk_execution.broker.budget import WAY_BACK_CALLS
+from quantdesk_execution.lease.lease import LOST_S
 from quantdesk_execution.oms.manager import DATABASE_LOST, HELD_DATABASE_LOST
 from quantdesk_execution.oms.sender import SELL_CALLS, Outage
 from quantdesk_execution.oms.trades import Trade
@@ -52,7 +53,7 @@ if TYPE_CHECKING:
     from quantdesk_execution.gateway import Gateway
 
 KIND: Final = "database_lost"
-START_S: Final = 45.0
+START_S: Final = LOST_S  # 45 s
 FAILED_RENEWALS: Final = 3
 CUT_OFF_S: Final = 70.0
 SPARE_S: Final = 20.0
@@ -96,8 +97,15 @@ class DatabaseLost(Outage):
     def late(self, ahead: int = 0, wait_s: float = 0.0, at_once: bool = False) -> bool:
         """Counted from FAILED_RENEWALS missed renewals on, or from START_S: one missed renewal beside one slow broker
         call holds no exit. Not from the third alone, which polls of a slow broker can put off to 80 s and more. With
-        `at_once` (a part of a trade, whose way back is the longest) from the first one."""
-        age = self.gw.lease.unrenewed_s()
+        `at_once` (a part of a trade, whose way back is the longest) from the first one.
+
+        A last good renewal of START_S ago with no renewal asked since (a poll of a slow broker) says nothing about
+        now: one is asked here. Granted, all goes on; failed, the outage's clock decides; refused, nothing goes."""
+        lease = self.gw.lease
+        old = lease.unrenewed_s() is None and (lease.renewal_age_s() or 0.0) >= START_S
+        if old and not lease.acquire() and lease.unrenewed_s() is None:
+            return True
+        age = lease.unrenewed_s()
         if age is None or (not at_once and self._failed < FAILED_RENEWALS and age < START_S):
             return False
         return age + wait_s + ahead * self._call_s() >= self.cut_off_s()
@@ -157,7 +165,7 @@ class DatabaseLost(Outage):
 
     def put_back(self) -> None:
         """Past the cut-off: the working sells are taken back, and every held trade's stop rests and is read back."""
-        if not self.late():
+        if not self.late() or self.gw.lease.outage_s() is None:  # refused: nothing may be sent any more
             return
         for t in self._barest_first():
             if t.trade_id in self._tried:

@@ -9,8 +9,9 @@ from typing import Any
 
 import pytest
 
+from doubles.rig import OCC
 from quantdesk_execution.lease.lease import Held, Lease, LeaseError, LeaseLockHeld
-from unit.test_database_lost import OCC, WINDOW_S, Sim
+from unit.test_database_lost import WINDOW_S, Sim
 
 
 def _lock_held(s: Sim, on: bool = True) -> None:
@@ -22,7 +23,7 @@ def _lock_held(s: Sim, on: bool = True) -> None:
             raise LeaseLockHeld(int(s.store.rows[ref][1]))
         return real(s.store, ref, holder, ttl)
 
-    s.store.acquire = acquire  # type: ignore[method-assign]
+    s.store.acquire = acquire  # type: ignore[method-assign,assignment]
 
 
 def _renewals(s: Sim) -> list[float]:
@@ -34,7 +35,7 @@ def _renewals(s: Sim) -> list[float]:
         seen.append(s.r.clock().timestamp())
         return real(ref, holder, ttl)
 
-    s.store.acquire = acquire  # type: ignore[method-assign]
+    s.store.acquire = acquire  # type: ignore[method-assign,assignment]
     return seen
 
 
@@ -129,15 +130,25 @@ def test_db3_a_renewal_granted_right_then_lets_the_exit_go_on(tmp_path: Path, ki
     assert len(asked) == 1 and s.t.state == "closed"
 
 
-def test_db3_a_renewal_refused_right_then_takes_no_stop_away(tmp_path: Path) -> None:
+@pytest.mark.parametrize("who", ["exit", "cancel"])
+def test_db3_a_renewal_refused_right_then_takes_no_stop_away(tmp_path: Path, who: str) -> None:
+    """The row still read as ours a moment before; the renewal then finds another holder in it."""
     s = Sim(tmp_path)
     s.r.gw.poll()
     s.log.clear()
     s.r.clock.t += dt.timedelta(seconds=80 - s.age)
-    row = s.store.rows["live-main"]
-    s.store.acquire = lambda *_a: None  # type: ignore[method-assign]
-    _exit(s, "flatten")
-    assert row[0] == s.r.holder and s.log == [] and s.stop_rests()
+
+    def acquire(ref: str, _holder: str, ttl: dt.timedelta) -> Held | None:
+        s.store.rows[ref] = ["execution.other", 9, s.r.clock() + ttl]
+        return None
+
+    s.store.acquire = acquire  # type: ignore[method-assign,assignment]
+    if who == "exit":
+        _exit(s, "flatten")
+    else:
+        assert not s.r.sender.cancel(s.t.stop_broker_id)
+    s.poll()
+    assert s.log == [] and s.stop_rests()
 
 
 def test_db3_an_ordinary_day_asks_for_no_renewal_more(tmp_path: Path) -> None:

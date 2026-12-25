@@ -33,6 +33,7 @@ from typing import Any, Final, Protocol
 from quantdesk_core.clock import to_utc_iso
 
 TTL: Final = dt.timedelta(minutes=2)
+LOST_S: Final = 45.0  # DB-2: from this long after the last good renewal began no entry goes out, whatever the row says
 SAFETY_MARGIN_S: Final = 10.0  # the local close-only window ends this long before the row can be taken over
 SCHEMA_SQL: Final = """
 CREATE TABLE IF NOT EXISTS qd_execution_lease (
@@ -214,7 +215,8 @@ def holder_id(base: str = "execution") -> str:
 class Lease:
     """This gateway's hold on one account's lease.
 
-    `assert_held` before every entry: the store must name us, with our token, unexpired.
+    `assert_held` before every entry: the store must name us, with our token, unexpired, and the last good renewal
+    must have begun less than LOST_S ago.
     `assert_may_reduce` before every exit, stop and cancel: refused only when the store shows ANOTHER writer (a
     different holder or a higher token). When the store cannot be read, a gateway whose own lease has not yet run out
     by its own clock keeps reducing risk (close-only mode, E11): entries stop, stops and exits still go out. A
@@ -310,6 +312,10 @@ class Lease:
         or a check made since, failed). None with a store that answered: it renewed, or it refused."""
         return self._mono() - self._good_at if self._lost and self._good_at is not None else None
 
+    def renewal_age_s(self) -> float | None:
+        """The seconds since the last good renewal began, whether or not the store was asked since."""
+        return None if self._good_at is None else self._mono() - self._good_at
+
     def assert_held(self) -> None:
         if self.token is None:
             raise LeaseError("LEASE_NOT_HELD")
@@ -326,6 +332,8 @@ class Lease:
             raise LeaseError("LEASE_FENCED")
         if not live:
             raise LeaseError("LEASE_EXPIRED")
+        if (self.renewal_age_s() or 0.0) >= LOST_S:  # after the read, which can take its time
+            raise LeaseError("LEASE_RENEWAL_TOO_OLD")
 
     def assert_may_reduce(self) -> None:
         """Raises LeaseError only when another writer is known to hold the account (E11)."""
