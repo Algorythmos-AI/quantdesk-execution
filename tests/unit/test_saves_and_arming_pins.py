@@ -78,16 +78,20 @@ def test_ff9_two_trades_unsaved_in_one_episode_are_one_page_under_its_own_name(
     assert r.pages.count("TRADE_FILE_UNWRITABLE") == 1
 
 
-def test_ff9_a_value_error_of_a_save_is_raised_and_not_taken_for_a_full_disk(tmp_path: Path) -> None:
+def test_ff9_a_value_error_of_a_save_is_raised_and_not_taken_for_a_full_disk(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """json answers a value it cannot write with a ValueError as well as a TypeError: a defect of ours either way."""
     r = Rig(tmp_path)
     r.arm()
     _, t = r.entered()
-    ring: list[Any] = []
-    ring.append(ring)
-    t.notes.append(ring)  # json refuses a list that holds itself: a defect of ours, and a ValueError
-    with pytest.raises((ValueError, RecursionError)) as e:
+
+    def save(t: Trade) -> None:
+        raise ValueError("Circular reference detected")
+
+    monkeypatch.setattr(r.oms.store, "save", save)
+    with pytest.raises(ValueError, match="Circular"):
         r.oms.save(t)
-    assert not isinstance(e.value, OSError)
     assert "TRADE_FILE_UNWRITABLE" not in r.pages
 
 

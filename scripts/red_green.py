@@ -13031,12 +13031,9 @@ BREAKS += [
     b(
         "FF-1",
         f"{GB}::test_ff1_an_exit_asked_before_the_first_poll_finds_the_sell_first",
-        "gateway.py",
-        "an intent before the first poll does not have the list read, and nothing holds it",
-        (
-            "        self._find_lost()  # an intent can come before the first poll\n",
-            "",
-        ),
+        "oms/manager.py",
+        "the broker's order list is never read at a start",
+        ("        if not self.unread:\n            return True\n", "        return True\n"),
     ),
     b(
         "FF-1",
@@ -13050,13 +13047,20 @@ BREAKS += [
     ),
     b(
         "FF-1",
-        f"{GB}::test_ff1_what_an_adopted_sell_filled_in_part_is_booked_and_only_the_rest_is_sold",
+        f"{GB}::test_ff1_an_exit_asked_before_the_first_poll_finds_the_sell_first",
         "oms/manager.py",
         "what a found sell filled is not booked before the next sell is sized",
         (
             "            for t in mine.values():\n                self._book_known(t)\n",
             "",
         ),
+    ),
+    b(
+        "FF-1",
+        f"{GB}::test_ff1_what_an_adopted_sell_filled_in_part_is_booked_and_only_the_rest_is_sold",
+        "oms/manager.py",
+        "the broker's order list is never read at a start",
+        ("        if not self.unread:\n            return True\n", "        return True\n"),
     ),
     b(
         "FF-1",
@@ -13164,8 +13168,9 @@ BREAKS += [
         "outbox/store.py",
         "an order found at the broker is not journalled",
         (
-            '        self.evidence(leg.cid, o, "ORDER_LIST")\n        return leg\n',
-            "        leg.broker_id = o.id\n        return leg\n",
+            "        leg = self.sent(kind, intent_id, engine, req, must_journal=False)\n",
+            "        leg = self.legs[o.client_order_id] = Leg(o.client_order_id, intent_id, engine, kind, req, self.now())\n"
+            "        leg.state = step(leg.state, S.SENT)\n",
         ),
     ),
     b(
@@ -13210,7 +13215,7 @@ BREAKS += [
     ),
     b(
         "FF-5",
-        f"{SL}::test_ff5_a_raise_the_broker_refused_is_not_the_level",
+        f"{SL}::test_ff5_a_refused_raise_is_not_the_level_when_the_old_stop_could_not_go_back_either",
         "oms/manager.py",
         "a refused stop counts for the level",
         (
@@ -13270,7 +13275,7 @@ BREAKS += [
     ),
     b(
         "FF-2",
-        f"{FR}::test_ff2_a_withdrawal_is_not_a_loss_after_a_restart[restored]",
+        f"{FR}::test_ff2_an_arming_restored_with_nothing_held_has_the_flows_too",
         "gateway.py",
         "a restored arming is judged without the day's flows",
         (

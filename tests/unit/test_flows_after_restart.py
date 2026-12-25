@@ -142,6 +142,21 @@ def test_ff2_an_arming_waits_for_the_flows_and_is_then_restored(tmp_path: Path) 
     assert r.gw.armed() and r.gw.arm_refused == [] and r.gw.cash_flows == MOVED
 
 
+@pytest.mark.parametrize("flows", [MOVED, -MOVED], ids=["deposit", "withdrawal"])
+def test_ff2_an_arming_restored_with_nothing_held_has_the_flows_too(tmp_path: Path, flows: Decimal) -> None:
+    """No trade of ours is open, so nothing was judged before the arming came back: the restore itself reads them."""
+    r = Rig(tmp_path)
+    r.b.flows = flows
+    _pnl(r, Decimal(0))
+    r.arm(per_day_max_loss_usd=float(PER_DAY), per_week_max_loss_usd=float(PER_DAY * 100))
+    r.restart()
+    _polls(r, 3)
+    assert r.gw.armed() and r.gw.cash_flows == flows and not _day_latch(r)
+    _pnl(r, -PER_DAY)
+    _polls(r, 1)
+    assert _day_latch(r)
+
+
 def test_ff2_a_restart_reads_the_flows_once(tmp_path: Path) -> None:
     r = _restarted(tmp_path, MOVED, "restored")
     asked = _unreadable(r)

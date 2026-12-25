@@ -90,6 +90,23 @@ def test_ff5_a_raise_the_broker_refused_is_not_the_level(tmp_path: Path, monkeyp
     assert t.stop_price == 19 and _levels(r) == [(Decimal("19.00"), LOTS)]
 
 
+def test_ff5_a_refused_raise_is_not_the_level_when_the_old_stop_could_not_go_back_either(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The process ends right there: the refused raise is the newest stop there is, and it is still not the level."""
+    r, t, _ = opened(tmp_path, monkeypatch)
+    r.b.refuse_stop_types = {"stop"}
+    protect = r.oms.protect
+    monkeypatch.setattr(r.oms, "protect", lambda *a: protect(*a) if t.stop_price == RAISED else None)
+    assert _move(r, 19.5) == ["STOP_MOVE_REFUSED"] and _levels(r) == [] and t.stop_price == 19
+    r.oms.save(t)
+    r.b.refuse_stop_types = set()
+    r.restart()
+    (t,) = r.oms.trades.values()
+    polls(r, 2)
+    assert t.stop_price == 19 and _levels(r) == [(Decimal("19.00"), LOTS)]
+
+
 def test_ff5_a_level_between_two_ticks_stays_as_it_was_asked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """The order is on the tick above it: that is the same level, not a higher one. Its intent, posted again after a
     healthy restart, is answered as before."""
