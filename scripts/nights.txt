@@ -1,0 +1,14 @@
+60d824b|PF1_DISKS=both PF1_PROCS=4 tests/probe_f1_matrix.py 60d824b exit_fill|-
+60d824b|PF1_DISKS=both PF1_PROCS=4 tests/probe_f1_matrix.py 60d824b exit_unfilled|-
+60d824b|PF1_DISKS=both PF1_PROCS=4 tests/probe_f1_matrix.py 60d824b exit_refused|-
+60d824b|PF1_DISKS=both PF1_PROCS=4 tests/probe_f1_matrix.py 60d824b exit_unknown|-
+60d824b|PF1_DISKS=both PF1_PROCS=4 tests/probe_f1_matrix.py 60d824b partial_fill|-
+60d824b|PF1_DISKS=both PF1_PROCS=4 tests/probe_f1_matrix.py 60d824b partial_unfilled|-
+60d824b|PF1_DISKS=both PF1_PROCS=4 tests/probe_f1_matrix.py 60d824b flatten_fill|-
+60d824b|PF1_DISKS=both PF1_PROCS=4 tests/probe_f1_matrix.py 60d824b flatten_unfilled|-
+60d824b|PF1_DISKS=both PF1_PROCS=4 tests/probe_f1_matrix.py 60d824b kill3_fill|-
+60d824b|PF1_DISKS=both PF1_PROCS=4 tests/probe_f1_matrix.py 60d824b kill3_unfilled|-
+60d824b|PF1_DISKS=both PF1_PROCS=4 tests/probe_f1_matrix.py 60d824b move|-
+60d824b|PF1_DISKS=both PF1_PROCS=4 tests/probe_f1_matrix.py 60d824b move_slow|-
+60d824b|PF1_DISKS=both PF1_PROCS=4 tests/probe_f1_matrix.py 60d824b stop_missing|-
+60d824b|PF1_DISKS=both PF1_PROCS=4 tests/probe_f1_matrix.py 60d824b stop_partfill_exit|-
