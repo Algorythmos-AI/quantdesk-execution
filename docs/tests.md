@@ -1865,6 +1865,9 @@ unit/test_database_lost_calls.py, two to four trades behind the real call budget
 - `test_db3_a_renewal_that_grows_old_inside_an_exit_leaves_no_sell_without_its_way_back`
 - `test_db3_a_second_stop_of_a_trade_counts_three_calls_more_wherever_its_way_back_is_counted`
 - `test_db3_the_way_back_of_a_trade_with_a_second_stop_is_held_whole`
+- `test_db3_one_trade_with_every_window_used_up_is_not_left_without_a_stop_or_a_sell`
+- `test_db3_room_taken_between_the_first_check_and_the_hold_leaves_the_stop_untouched`
+- `test_db3_the_number_a_close_holds_changes_only_while_the_lease_store_is_lost`
 
 unit/test_database_lost_age.py, when nobody has asked the store for a while:
 

@@ -322,7 +322,8 @@ def test_db3_an_exit_that_finds_the_outage_itself_holds_the_way_back_before_the_
     s = Many(tmp_path / "b", (1, 1))
     _old_renewal(s, 46)
     s.ask("flatten", 0, 1)
-    assert s.sells(0) and s.bud.held(s.trades[0].trade_id) == 4  # the sell's cancel, its read, the stop, its read
+    # the sell's cancel, its read, the stop, its read; and the two reads round the stop's cancel, which the windows paid
+    assert s.sells(0) and s.bud.held(s.trades[0].trade_id) == 6
     s.run(WINDOW_S - 5)
     assert s.under_stops()
 
@@ -454,3 +455,18 @@ def test_db3_room_taken_between_the_first_check_and_the_hold_leaves_the_stop_unt
     s.run(CUT_OFF_S - 5)
     assert s.r.b.position is real  # the exit had passed its first check
     assert s.seen("cancel stop") == [] and s.under_stops() and s.bud.held(s.trades[0].trade_id) == 0
+
+
+@pytest.mark.parametrize("lost", [False, True], ids=["lease renews", "store lost"])
+def test_db3_the_number_a_close_holds_changes_only_while_the_lease_store_is_lost(tmp_path: Path, lost: bool) -> None:
+    s = Many(tmp_path, (1,))
+    s.store.fail_s = 0.0
+    s.r.gw.poll()
+    if lost:
+        s.lose()
+        s.run(20)
+    asked: list[int] = []
+    real = s.bud.reserve
+    s.bud.reserve = lambda key, n: asked.append(n) or real(key, n)  # type: ignore[func-returns-value, method-assign]
+    s.ask("flatten", 0, 1)
+    assert s.sells(0) and max(asked) == (9 if lost else 4)

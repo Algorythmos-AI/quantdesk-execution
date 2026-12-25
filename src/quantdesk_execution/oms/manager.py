@@ -1056,7 +1056,10 @@ class OMS:
         # held here, before the cancel is asked, all or none and counted as made: the cancel, the fresh position
         # read, the sell, the stop rested again, and a partial's two more. What is not used goes back.
         partial = qty < t.held
-        need = (1 if stop_id else 0) + self._calls_after(t, partial)
+        # with the lease store lost the stop's read before its cancel and the one that confirms it are held too: the
+        # windows may have none, and until the cancel is confirmed no sell may go and no stop may rest
+        reads = 2 if stop_id and self.s.outage.way_back() else 0
+        need = reads + (1 if stop_id else 0) + self._calls_after(t, partial)
         asked_before = bool(stop_id) and t.exit_hold_stop == stop_id
         if not self.s.reserve(t.trade_id, need) and not (asked_before and self.s.holding(t.trade_id) >= 2):
             self.note(t, "EXIT_DEFERRED_BUDGET")

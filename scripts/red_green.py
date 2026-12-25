@@ -3255,8 +3255,8 @@ BREAKS += [
         "oms/manager.py",
         "a partial holds no more than a whole close",
         (
-            "        need = (1 if stop_id else 0) + self._calls_after(t, partial)",
-            "        need = (1 if stop_id else 0) + TAIL_CALLS",
+            "        need = reads + (1 if stop_id else 0) + self._calls_after(t, partial)",
+            "        need = reads + (1 if stop_id else 0) + TAIL_CALLS",
         ),
     ),
     b(
@@ -13551,8 +13551,8 @@ BREAKS += [
             "        elif not self.s.budget_room(EXIT_CALLS):",
         ),
         (
-            "        need = (1 if stop_id else 0) + self._calls_after(t, partial)",
-            "        need = (1 if stop_id else 0) + TAIL_CALLS",
+            "        need = reads + (1 if stop_id else 0) + self._calls_after(t, partial)",
+            "        need = reads + (1 if stop_id else 0) + TAIL_CALLS",
         ),
     ),
     b(
@@ -13938,6 +13938,40 @@ BREAKS += [
         "gateway.py",
         "a request already sold is sold again by the next process",
         ("            if seq <= self._close_seq or", "            if"),
+    ),
+    b(
+        "DB-3",
+        f"{LC}::test_db3_one_trade_with_every_window_used_up_is_not_left_without_a_stop_or_a_sell[0.3-sells rest]",
+        "oms/manager.py",
+        "the reads round the stop's cancel are not held in an outage",
+        ("reads = 2 if stop_id and self.s.outage.way_back() else 0", "reads = 0"),
+    ),
+    b(
+        "DB-3",
+        f"{LC}::test_db3_one_trade_with_every_window_used_up_is_not_left_without_a_stop_or_a_sell[0.3-sells rest]",
+        "oms/manager.py",
+        "only one of the two reads round the stop's cancel is held",
+        (
+            "reads = 2 if stop_id and self.s.outage.way_back() else 0",
+            "reads = 1 if stop_id and self.s.outage.way_back() else 0",
+        ),
+    ),
+    b(
+        "DB-3",
+        f"{LC}::test_db3_room_taken_between_the_first_check_and_the_hold_leaves_the_stop_untouched[1]",
+        "oms/manager.py",
+        "room taken after the early check: the stop goes with what is left",
+        (
+            "reads = 2 if stop_id and self.s.outage.way_back() else 0",
+            "reads = 1 if stop_id and self.s.outage.way_back() else 0",
+        ),
+    ),
+    b(
+        "DB-3",
+        f"{LC}::test_db3_the_number_a_close_holds_changes_only_while_the_lease_store_is_lost[lease renews]",
+        "oms/manager.py",
+        "an ordinary day holds the two reads round the stop's cancel too",
+        ("reads = 2 if stop_id and self.s.outage.way_back() else 0", "reads = 2 if stop_id else 0"),
     ),
 ]
 

@@ -125,12 +125,16 @@ A trade still open by then has only its stop at the broker. So:
   beside one slow broker call holds nothing back. Not from the third miss alone: with broker calls of 5 to 7 s it can come
   too late, and in 7 to 10 of 19 simulated cases no stop rested when the window ended; counted this way, in none of 1188.
 - **The calls of the way back are held before a stop goes** (`WAY_BACK_CALLS`, `broker/budget.py`): while the lease does
-  not renew, whoever closes a trade holds three calls more than on an ordinary day, for the sell's cancel, the read that
-  shows it landed and the read of the stop put back. Without them the stop stays and the trade waits for the next poll
+  not renew, whoever closes a trade holds five calls more than on an ordinary day: for the sell's cancel, the read that
+  shows it landed and the read of the stop put back, and for the two reads round the stop's own cancel, for until that
+  cancel is confirmed no sell may go and no stop may rest. With every window of the minute used up by other traffic a
+  trade had neither for up to 56 s without those two, measured, and has neither for 8 s at most with them. Without room
+  for all of them the stop stays and the trade waits for the next poll
   (`EXIT_DEFERRED_BUDGET`). A trade whose sell began before the outage holds them from the first poll that has them free.
   A cancel this gateway's own budget refused is not waited for: one read, and the next trade. Trades without any stop go
-  first, parts next, trades given up last. Held at most, measured: 7 calls for one trade and 10 for a part; 19 for four
-  trades and 28 for four parts, of the 120 of a minute.
+  first, parts next, trades given up last. Held at most, measured: 9 calls for one trade and 12 for a part; 27 for four
+  trades and 36 for four parts, of the 120 of a minute. Two closes and the polls' own reads can use up a minute: a third
+  trade may then wait under its stop until the lease renews.
 - **A stop goes only on a renewal younger than 45 s.** Renewals are asked at the start of a poll, and a slow broker can make
   one last a minute. With the last good one 45 s old or older, one more is asked before a stop is cancelled or a sell
   sent: granted, the exit goes on; failed, the outage's clock decides; refused, nothing goes.
