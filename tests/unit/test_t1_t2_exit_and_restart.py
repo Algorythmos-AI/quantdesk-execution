@@ -2137,6 +2137,67 @@ def test_v3_2_lookups_that_fail_for_hours_never_stop_the_poll(tmp_path: Path) ->
     assert len(r.b.resting_stops(OCC)) == 1
 
 
+def _lost_stop(tmp_path: Path) -> tuple[Rig, Trade]:
+    """The broker ended the stop; the one sent in its place never arrived, and its process is dead."""
+    r, t = opened(tmp_path)
+    r.b.cancel(r.b.resting_stops(OCC)[0].id)
+
+    def dies(req: OrderRequest) -> None:
+        if is_stop(req):
+            r.b.on_place.clear()
+            raise ProcessDied
+
+    r.b.on_place.append(dies)
+    with pytest.raises(ProcessDied):
+        polls(r, 5)
+    r.lease_store.rows.clear()  # the lease is not what is measured
+    next_process(r)
+    r.pages.clear()
+
+    def lost(*_a: Any, **_kw: Any) -> Any:
+        raise TransportError("lookup timeout")
+
+    r.b.get_by_client_id = lost  # type: ignore[method-assign]
+    return r, r.oms.trades[t.trade_id]
+
+
+def _watched(r: Rig, t: Trade, n: int) -> list[str]:
+    """`n` orders of the day already settled ABSENT, older than any other in the outbox."""
+    old = {}
+    for i in range(n):
+        leg = copy.copy(r.outbox.legs[t.entry_cid])
+        leg.cid, leg.intent_id, leg.state, leg.broker_id = f"{t.entry_cid[:-1]}{i + 4}", f"other{i}", S.ABSENT, None
+        old[leg.cid] = leg
+    now = dict(r.outbox.legs)
+    r.outbox.legs.clear()
+    r.outbox.legs.update({**old, **now})
+    return list(old)
+
+
+@pytest.mark.parametrize("n", [5, 8])
+def test_v3_3_absent_legs_that_are_only_watched_never_starve_a_lost_stop(tmp_path: Path, n: int) -> None:
+    r, t = _lost_stop(tmp_path)
+    _watched(r, t, n)
+    assert polls(r, 600, until=lambda: len(r.b.resting_stops(OCC)) == 1) <= 60
+
+
+def test_guard_v3_3_absent_legs_take_turns_while_a_lost_stop_is_looked_up(tmp_path: Path) -> None:
+    r, t = _lost_stop(tmp_path)
+    watched = _watched(r, t, 5)
+    r.b.fail_reads = 10**6  # no view: the stop stays unresolved throughout
+    real, seen = r.oms.s.resolver.resolve, []
+
+    def resolve(leg: Any) -> Any:
+        seen.append((r.clock(), leg.cid))
+        return real(leg)
+
+    r.oms.s.resolver.resolve = resolve  # type: ignore[method-assign]
+    polls(r, 300)
+    assert set(watched) <= {c for _, c in seen}
+    for at, _ in seen:
+        assert len([1 for x, _ in seen if 0 <= (at - x).total_seconds() < 60]) <= 5  # the cap of all legs stands
+
+
 def test_v3_1_a_lookup_the_broker_refuses_is_a_lookup_without_an_answer(tmp_path: Path) -> None:
     r, _ = _lost_sell(tmp_path)
 

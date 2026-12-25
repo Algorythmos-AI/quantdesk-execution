@@ -33,9 +33,11 @@ WINDOW: Final = dt.timedelta(seconds=120)
 PROTECT_WINDOW: Final = dt.timedelta(seconds=20)  # passes at about 0, 2, 6, 14 and 30 s: ABSENT at about 30 s
 MIN_LOOKUPS: Final = 3
 HISTORY_MARGIN: Final = dt.timedelta(seconds=60)
+_EPOCH: Final = dt.datetime(1970, 1, 1, tzinfo=dt.UTC)
 LATE_WATCH: Final = dt.timedelta(hours=8)  # ABSENT legs are still searched for this long (a session)
 HISTORY_RETRY: Final = dt.timedelta(seconds=10)  # a history that could not be read is asked for again this often
 MAX_PER_MIN: Final = 5  # lookups of unresolved or ABSENT legs, across all of them (E3)
+LOST_FIRST: Final = 3  # of those, kept from ABSENT legs while a stop or a sell is unresolved (it needs MIN_LOOKUPS)
 
 
 class Resolver:
@@ -128,7 +130,18 @@ class Resolver:
         if leg.kind == "protect" and leg.unresolved and not self._failed.get(leg.cid):
             return True
         self._recent = [t for t in self._recent if now - t < dt.timedelta(minutes=1)]
-        return len(self._recent) < MAX_PER_MIN
+        cap = MAX_PER_MIN - LOST_FIRST if leg.state is S.ABSENT and self._reducing_unresolved() else MAX_PER_MIN
+        return len(self._recent) < cap
+
+    def _reducing_unresolved(self) -> bool:
+        return any(x.unresolved and x.kind != "entry" for x in self.ob.legs.values())
+
+    def _rank(self, leg: Leg) -> tuple[int, dt.datetime]:
+        """An unresolved stop or sell first, then an unresolved entry, then the ABSENT legs that are only watched, the one
+        due longest first (they take turns when there is not room for all)."""
+        if leg.unresolved:
+            return (0 if leg.kind != "entry" else 1), _EPOCH
+        return 2, self._next.get(leg.cid, _EPOCH)
 
     def _booked(self, leg: Leg) -> None:
         now = self.ob.now()
@@ -142,7 +155,7 @@ class Resolver:
         """Resolve the unresolved legs that are due, and look again for ABSENT legs still inside LATE_WATCH."""
         now = self.ob.now()
         out = []
-        for leg in list(self.ob.legs.values()):
+        for leg in sorted(self.ob.legs.values(), key=self._rank):
             if (leg.unresolved or (leg.state is S.ABSENT and now - leg.sent_at < LATE_WATCH)) and self.due(leg):
                 self.resolve(leg)
                 self._booked(leg)
