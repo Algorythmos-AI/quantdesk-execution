@@ -1476,6 +1476,7 @@ in the `lease-db` CI job against Postgres 16 set up by quantdesk-infra's `compos
 - `test_fit_again_sends_success`
 - `test_overnight_hold_does_not_fail`
 - `test_after_the_close_armed_or_holding_needs_only_the_journal_lease_and_view`
+- `test_after_the_close_an_armed_gateway_needs_only_the_journal_lease_and_view`
 - `test_a_disarmed_holder_whose_calendar_is_lost_in_session_gets_the_full_rule`
 - `test_a_disarmed_holder_before_the_open_needs_the_journal_lease_and_view_only`
 - `test_a_position_inside_its_two_poll_latch_is_fit`
@@ -1897,3 +1898,16 @@ In unit/test_standing_stops_removed.py:
 
 - `test_gs6_a_file_removed_while_its_condition_holds_is_not_paged_as_over_at_polls_that_cannot_judge_it`
 - `test_gs6_a_bare_trade_is_not_taken_as_over_at_a_poll_that_was_not_read`
+
+## SX-1 to SX-4: what a restart, a flatten and an unread view must not lose (unit/test_standing_stops_restart.py)
+
+- `test_sx1_a_latch_that_could_not_be_written_is_written_by_a_later_start_and_no_arming_is_taken`
+- `test_guard_sx1_a_latch_that_stood_and_that_the_owner_cleared_does_not_come_back_at_a_start`
+- `test_sx1_every_trade_that_meets_the_condition_is_marked`
+- `test_sx1_a_latch_cleared_while_its_condition_held_and_not_written_again_is_remembered_too`
+- `test_sx1_the_count_of_polls_with_no_stop_is_remembered_too`
+- `test_sx2_a_give_up_inside_an_engines_flatten_latches_at_once_and_no_entry_goes_between`
+- `test_sx3_an_exit_not_flat_in_time_refuses_entries_though_no_poll_reads_the_account`
+- `test_sx3_a_trade_held_past_its_close_refuses_entries_though_no_poll_reads_the_account`
+- `test_sx3_a_time_that_cannot_be_read_refuses_entries_and_raises_nothing`
+- `test_sx4_an_exit_before_the_fill_is_booked_is_measured_against_what_the_entry_was_sent_for`

@@ -82,6 +82,7 @@ and paged the same way and tried again. What a failure of a check does:
   * a latch file that cannot be written (OSError, ValueError, TypeError) is paged LATCH_UNREADABLE and, while armed,
     disarms as an unreadable latch does: a stop that cannot be recorded is never taken as not tripped. It is owed:
     tried at every poll, and until it stands no arming is taken and no entry goes out (LATCHED).
+    A trade held on its own books past its exit's time or its session's close refuses entries on any view (`_overtime`).
   * any other failure is paged STANDING_CHECK_FAILED, once while any check goes on failing (a condition, DAMPED).
     When it is the broker's own answer that kept the check from judging (a refused read), nothing else is done. Any
     other is a stop that is not being checked, and disarms as a fault does.
@@ -139,7 +140,7 @@ class StandingStops:
         self._session_since: float | None = None  # the first poll that found the session open, on the same clock
         # each check that failed when it was last asked: the class of its error, and whether FAILED is its page
         self._failing: dict[str, tuple[str, bool]] = {}
-        # the latches whose condition held when it was last judged (`_trip` was asked for it), file or no file
+        # the latches whose condition held when it was last judged (`_all_found`), file or no file
         self._holding: set[str] = set()
         self._stop_in_time: set[str] = set()  # trades whose first stop was judged in time (F7), in this process
         # latches that could not be written, tried again at every poll; in this process only: every one was found on a
@@ -153,12 +154,11 @@ class StandingStops:
         gw.oms.unprotected = self.given_up
 
     # ---- plumbing --------------------------------------------------------------------------------------------
-    def _trip(self, kind: str, *, holds: bool = True) -> None:
+    def _trip(self, kind: str) -> None:
         """Trip the standing latch `kind` and page it, once: a latch already in force is left as it stands. Asked at
-        every poll that finds the condition (`holds`), so a file removed meanwhile is back; an event trips it once."""
+        every poll that finds the condition (`_all_found`), so a file removed meanwhile is back; an event trips it
+        once."""
         gw = self.gw
-        if holds:
-            self._holding.add(kind)
         day = gw.ny_date()
         if kind in gw.latches.active(day):
             self._owed.pop(kind, None)
@@ -174,7 +174,7 @@ class StandingStops:
         if kind not in t.latched:
             self._mark(t, kind, stood=False)
         try:
-            self._trip(kind, holds=False)
+            self._trip(kind)
         except Exception:
             self._mark(t, kind, stood=False)  # it stood once, was cleared, and could not be written again
             raise
@@ -514,7 +514,7 @@ class StandingStops:
         fault: Exception | None = None
         for kind in list(self._owed):
             try:
-                self._trip(kind, holds=False)
+                self._trip(kind)
             except Exception as e:  # noqa: BLE001 — one latch's fault never keeps another from being tried
                 fault = e
         for t in list(self.gw.oms.trades.values()):

@@ -240,7 +240,7 @@ existing reason `LATCH`; while the file stands every arming is refused (`LATCHED
 | Latch | Trips when | What else the gateway does |
 |---|---|---|
 | `engine_silent` | an engine that holds a trade has sent no heartbeat for 10 minutes, in session. Timed on the heartbeats' own clock, from its last heartbeat, or from the gateway's start when it has sent none since, never on the wall clock | flattens that engine's trades: collared limit sells, one a poll, never a market order on an option. Another engine's trades and the gateway's own deliveries are not touched |
-| `exit_not_flat` | an engine's exit or flatten of a whole trade was first asked 5 minutes ago and, in session, the trade still holds. A later ask does not start the time again; an exit meant to leave lots starts nothing | nothing new is sent: the stop stays, a flatten's own tries go on |
+| `exit_not_flat` | an engine's exit or flatten of a whole trade was first asked 5 minutes ago and, in session, the trade still holds. A later ask does not start the time again; an exit meant to leave lots starts nothing (before the entry's fill is booked it is measured against what the entry was sent for; a flatten always starts it) | nothing new is sent: the stop stays, a flatten's own tries go on |
 | `sell_refused` | the broker refused a trade's sell 3 times with none taken in between, an engine's exits or the gateway's own flatten. A sell the gateway's own call budget turned away was never asked of the broker: it neither counts nor ends the count (it still counts toward the block, `SELL_REFUSED_REPEATEDLY`) | as before: the stop is put back after every refusal, a flatten tries one collared sell each 30 s in session |
 | `held_past_close` | a trade still holds a position after its session's close, once the poll's own closes have run, or is of an earlier day (found at a later start). Also when nothing is armed: then no disarm is written, and the file refuses the next arming | nothing new is sent; the session-end flatten and `OVERNIGHT_HOLD` are unchanged |
 | `blind_exits` | an engine posts the first blind exit (`EXIT_BLIND`, or `EXIT_BLIND_R<n>` for a later attempt: all of one trade's are one) of a second trade on one New York day. Counted from what is on disk, so a restart loses nothing; an exit the gateway cannot match to a trade is not counted. The day's count is kept when the file is removed: the old count alone trips nothing, that engine's next blind exit of the day trips it at once | the exit itself goes out as any other |
@@ -264,11 +264,15 @@ holds the whole of it: the lots of one, two and four such trades were without a 
 at a time in the tests; at ordinary speeds under 6 s.
 
 **The latch comes first.** For a trade given up, a late first stop and a silent engine the latch is tripped before the
-sell, and never holds it back. Which latch a trade was a reason for, and whether it stood, is on the trade's own file
-(`latched`): a start counts a fault that never latched, the trade closed or not, and never one the owner has cleared. A
+sell, and never holds it back; a give-up inside an engine's own flatten latches at once too. Which latch a trade was a
+reason for, and whether it stood, is on the trade's own file (`latched`), for every standing stop and every trade that
+met its condition: a start counts a fault that never latched, the trade closed or not, and never one the owner has
+cleared. A
 sell the broker takes and then ends as `rejected` counts toward `sell_refused` like a refusal; the block after three
 refusals is unchanged. A latch that could not be written is owed: it is tried at every poll, and until it stands no
-arming is taken and every entry is refused `LATCHED`. So is every entry between a third refusal and the next poll.
+arming is taken and every entry is refused `LATCHED`. So is every entry between a third refusal and the next poll, and
+every entry while the gateway's own books still hold a trade 5 minutes after its exit was asked, or past its session's
+close, also when no poll can read the account: the latch itself and its disarm wait for a view that was read.
 
 **After a start,** while an engine that holds an open trade has not sent this process one heartbeat, no arming is
 restored or taken and every entry is refused, both `LATCHED`: a restart cannot buy a silent engine ten more minutes of
@@ -276,7 +280,21 @@ entries. The refused arming is not paged for the first 120 s. Exits, stops and c
 Under the owner's arming the api goes on showing that arming after the restart, while the desk refuses it and says so by
 `ARM_REFUSED`; under an automatic arming the restart itself switches it off (`feat/auto-arm-hooks`).
 
-**Limit.** A trade file written by a release without `latched`, `exit_asked_at` and `broker_sell_refusals` reads as a
+**Known limits, kept as built.**
+
+- A trading halt of 5 minutes or more during an engine's exit ends the night: `exit_not_flat` counts the time in a halt.
+- A first stop later than 60 s after the fill closes the trade and ends the night, also when two sends of the stop were
+  lost or the gateway was restarted right after the fill.
+- Delivered shares still held at a close trip `held_past_close`, at each close until they are gone.
+- A gateway that dies between writing a latch file and paging it does not page that latch by name at the next start: the
+  file refuses the arming, and `ARM_REFUSED` is what is paged.
+- When the wall clock is set back, the closer's next try can wait that much longer. The lots stay under a stop meanwhile,
+  and `CLOCK_SKEW` has disarmed.
+- The 10 minutes of silence start again at a restart.
+- An exit posted before the fill is booked, for exactly the lots of an entry that then fills only in part, starts no 5
+  minutes: it was for fewer lots than the entry was sent for.
+
+**Change of release.** A trade file written by a release without `latched`, `exit_asked_at` and `broker_sell_refusals` reads as a
 trade with none of them: an exit asked or a sell refused before the change of release is not counted. A release with
 the standing stops goes in only with the account flat.
 

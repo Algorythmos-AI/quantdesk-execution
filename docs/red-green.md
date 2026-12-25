@@ -1619,3 +1619,24 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | GS | `test_the_wait_for_a_first_heartbeat_is_paged_at_a_hundred_and_twenty_seconds_and_not_before` | the wait for a first heartbeat is paged only after its hundred and twentieth second (`risk/standing.py`) | yes | yes |
 | GS-6 | `test_gs6_a_bare_trade_is_not_taken_as_over_at_a_poll_that_was_not_read` | a trade bare at a poll that was not read is taken as protected again (`risk/standing.py`) | yes | yes |
 | GS-4 | `test_gs4_a_blind_exits_latch_the_hook_could_not_write_refuses_every_arming_until_it_stands` | a latch that could not be written is not tried again (`risk/standing.py`) | yes | yes |
+| SX-1 | `test_sx1_a_latch_that_could_not_be_written_is_written_by_a_later_start_and_no_arming_is_taken[blind_exits-same_day]` | a blind exits' latch is kept in memory only (`risk/standing.py`) | yes | yes |
+| SX-1 | `test_sx1_a_latch_that_could_not_be_written_is_written_by_a_later_start_and_no_arming_is_taken[exit_not_flat-same_day]` | that an exit was not flat in time is kept in memory only (`risk/standing.py`) | yes | yes |
+| SX-1 | `test_sx1_a_latch_that_could_not_be_written_is_written_by_a_later_start_and_no_arming_is_taken[held_past_close-same_day]` | that a position was held past the close is kept in memory only (`risk/standing.py`) | yes | yes |
+| SX-1 | `test_sx1_a_latch_that_could_not_be_written_is_written_by_a_later_start_and_no_arming_is_taken[blind_exits-next_day]` | a blind exits' latch is kept in memory only (`risk/standing.py`) | yes | yes |
+| SX-1 | `test_sx1_a_latch_that_could_not_be_written_is_written_by_a_later_start_and_no_arming_is_taken[exit_not_flat-next_day]` | that an exit was not flat in time is kept in memory only (`risk/standing.py`) | yes | yes |
+| SX-1 | `test_sx1_a_latch_that_could_not_be_written_is_written_by_a_later_start_and_no_arming_is_taken[held_past_close-next_day]` | that a position was held past the close is kept in memory only (`risk/standing.py`) | yes | yes |
+| SX-1 | `test_guard_sx1_a_latch_that_stood_and_that_the_owner_cleared_does_not_come_back_at_a_start[blind_exits]` | that the latch stood is not on the trade's file (`risk/standing.py`) | yes | yes |
+| SX-1 | `test_guard_sx1_a_latch_that_stood_and_that_the_owner_cleared_does_not_come_back_at_a_start[exit_not_flat]` | that the latch stood is not on the trade's file (`risk/standing.py`) | yes | yes |
+| SX-1 | `test_guard_sx1_a_latch_that_stood_and_that_the_owner_cleared_does_not_come_back_at_a_start[held_past_close]` | that the latch stood is not on the trade's file (`risk/standing.py`) | yes | yes |
+| SX-1 | `test_sx1_every_trade_that_meets_the_condition_is_marked[exit_not_flat]` | only the first trade is marked when the latch cannot be written (`risk/standing.py`) | yes | yes |
+| SX-1 | `test_sx1_every_trade_that_meets_the_condition_is_marked[held_past_close]` | only the first trade is marked when the latch cannot be written (`risk/standing.py`) | yes | yes |
+| SX-1 | `test_sx1_a_latch_cleared_while_its_condition_held_and_not_written_again_is_remembered_too` | a latch that stood once is not marked when it cannot be written again (`risk/standing.py`) | yes | yes |
+| SX-1 | `test_sx1_the_count_of_polls_with_no_stop_is_remembered_too` | the count of polls with no stop marks no trade (`gateway.py`) | yes | yes |
+| SX-2 | `test_sx2_a_give_up_inside_an_engines_flatten_latches_at_once_and_no_entry_goes_between` | a give-up inside a flatten latches at the next poll (`oms/manager.py`) | yes | yes |
+| SX-3 | `test_sx3_an_exit_not_flat_in_time_refuses_entries_though_no_poll_reads_the_account` | an exit out of its time waits for a view that was read (`risk/standing.py`) | yes | yes |
+| SX-3 | `test_sx3_a_trade_held_past_its_close_refuses_entries_though_no_poll_reads_the_account` | a trade past its close waits for a view that was read (`risk/standing.py`) | yes | yes |
+| SX-3 | `test_sx3_a_time_that_cannot_be_read_refuses_entries_and_raises_nothing` | a time that cannot be read refuses nothing (`risk/standing.py`) | yes | yes |
+| SX-4 | `test_sx4_an_exit_before_the_fill_is_booked_is_measured_against_what_the_entry_was_sent_for[exit-2-False]` | before the fill is booked any exit is one of the whole trade (`risk/standing.py`) | yes | yes |
+| SX-4 | `test_sx4_an_exit_before_the_fill_is_booked_is_measured_against_what_the_entry_was_sent_for[exit-10-True]` | before the fill is booked no exit is one of the whole trade (`risk/standing.py`) | yes | yes |
+| SX-4 | `test_sx4_an_exit_before_the_fill_is_booked_is_measured_against_what_the_entry_was_sent_for[flatten-2-True]` | a flatten is measured as an exit is (`risk/standing.py`) | yes | yes |
+| SX-5 | `test_after_the_close_an_armed_gateway_needs_only_the_journal_lease_and_view` | off hours needs the full rule (`gateway.py`) | yes | yes |
