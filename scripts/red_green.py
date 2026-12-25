@@ -25501,6 +25501,16 @@ BREAKS += [
             "free = p is not None and p.qty >= lots",
         ),
     ),
+    b(
+        "JOIN",
+        "unit/test_joined_outage_restart.py::test_joined_a_trade_left_bare_by_a_restart_in_an_outage_is_told_after_60_s[the stop-store away-open]",
+        "risk/trade_watch.py",
+        "without the lease a trade with neither a stop nor a sell is not told",
+        (
+            "since = [self._bare[t.trade_id]] if stop + sell < lots else []",
+            "since = [self._bare[t.trade_id]] if stop + sell < lots and self.gw.lease.token is not None else []",
+        ),
+    ),
 ]
 
 

@@ -2530,6 +2530,10 @@ unit/test_joined_hidden_stop.py, a live stop that neither the lists nor its own 
 - `test_joined_a_second_stop_refused_for_lots_held_back_neither_closes_nor_disarms`
 - `test_joined_limit_a_lax_broker_that_hides_a_stop_and_calls_its_lot_free_sells_it_twice`
 
+unit/test_joined_outage_restart.py, the process ends in an outage just after a stop was taken away:
+
+- `test_joined_a_trade_left_bare_by_a_restart_in_an_outage_is_told_after_60_s`
+
 unit/test_database_lost_age.py, when nobody has asked the store for a while:
 
 - `test_db2_an_entry_is_refused_from_45_s_after_the_last_good_renewal_whatever_the_row_says`

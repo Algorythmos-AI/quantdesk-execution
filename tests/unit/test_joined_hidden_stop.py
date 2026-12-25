@@ -53,8 +53,8 @@ class Hidden:
         def shown(rows: list[BrokerOrder]) -> list[BrokerOrder]:
             return [o for o in rows if o.client_order_id not in self.first]
 
-        r.b.place = place  # type: ignore[method-assign, assignment]
-        r.b.get_by_client_id = get_by_client_id  # type: ignore[method-assign]
+        r.b.place = place  # type: ignore[method-assign]
+        r.b.get_by_client_id = get_by_client_id  # type: ignore[method-assign, assignment]
         r.b.open_orders = lambda: shown(listed())  # type: ignore[method-assign]
         r.b.orders_since = lambda *a, **kw: shown(past(*a, **kw))  # type: ignore[method-assign]
         if free == "wrong":
