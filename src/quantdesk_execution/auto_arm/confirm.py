@@ -4,9 +4,13 @@ Root writes `<ny_date>.confirm.json` into its decisions folder once the api serv
 at or after 09:59 New York. The folder is mounted read-only here; nothing in this package writes there.
 
 `valid` is true only when today's file reads and holds: the known schema; today's New York date; a `ts` with an
-offset that is today in New York, before 09:59 there, not ahead of this clock and not before the arming was issued; and the `figures_sha256` of the
-arming that was taken. A file that is missing, unreadable, too large, not an object, or wrong in any of these is no
-confirmation. With no folder configured, or no known hash for the arming, nothing confirms.
+offset that is today in New York, before 09:59 there, not ahead of this clock and not before the arming was issued;
+and the `figures_sha256` of the arming that was taken. A file that is missing, unreadable, too large, not an object,
+or wrong in any of these is no confirmation. With no folder configured, or no known hash or time for the arming,
+nothing confirms.
+
+A limit, by choice: once found valid, a file that is removed refuses entries while it is gone, and put back later in the
+day it opens them again (the arming is not let go for it). Only root writes there.
 """
 
 from __future__ import annotations

@@ -111,7 +111,7 @@ def test_confirm_a_time_given_in_another_zone_is_judged_in_new_york(tmp_path: Pa
     put(tmp_path, doc(ts=T.astimezone(dt.UTC).isoformat()))  # 14:50 UTC is 09:50 New York
     assert confirm.valid(tmp_path, T + dt.timedelta(seconds=5), SHA, ISSUED) is True
     put(tmp_path, doc(ts="2026-12-01T09:50:00+00:00"))  # 04:50 New York: today, before the deadline, in the past
-    assert confirm.valid(tmp_path, T, SHA, ISSUED) is True
+    assert confirm.valid(tmp_path, T, SHA, "2026-12-01T00:01:00-05:00") is True
     put(tmp_path, doc(ts="2026-12-01T03:00:00+00:00"))  # 22:00 on 30 November in New York: not today
     assert confirm.valid(tmp_path, T, SHA, ISSUED) is False
 

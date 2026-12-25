@@ -9,7 +9,8 @@
                                    KILL_UNREADABLE or DROP when the gateway must act on the arming it holds. Last, the api is told what
                                    the marker says (`suspended`), on a thread of its own
     suspend(code)                  every disarm: the suspended marker
-    entry_codes(arming)            before an entry is accepted: the confirm lock and the first night's one entry
+    entry_codes(arming)            before an entry is accepted: the confirm lock, the kill folder as it is now, and
+                                   the first night's one entry
     cap_qty(arming, qty)           the first night's one contract
 
 The rules, in one place:
@@ -74,6 +75,7 @@ UNREPORTED: Final = "AUTO_TAKE_UNREPORTED"
 ONE_ENTRY: Final = "AUTO_FIRST_NIGHT_ONE_ENTRY"
 SUSPENDED: Final = "AUTO_SUSPENDED"
 RESTART: Final = "AUTO_RESTART"
+KILL_SINCE_POLL: Final = "KILL_SINCE_LAST_POLL"  # an entry finds a kill, or a change of the folder, no poll saw yet
 PAST_DEADLINE: Final = "AUTO_PAST_DEADLINE"  # no take at or after 09:59 New York
 LATCH: Final = "LATCH"  # the disarm's reason; the marker's code is the latch's own (`_latch_code`)
 NOT_NOTED: Final = "ARM_TAKE_REPORT_REFUSED"  # the api refused the report of the take: let go
@@ -645,6 +647,9 @@ class Chain:
         now = self.now()
         if not self._confirm_now(now):
             return [UNCONFIRMED]
+        kill = take.kill_view(self.kill_root, self.engines)
+        if kill.in_force or kill.unreadable or kill.changed is None or kill.changed != self._kill_seen:
+            return [KILL_SINCE_POLL]  # nothing is noted here: the next poll sees it too, disarms and suspends
         if not self._noted:
             return [UNREPORTED]  # the api has not answered 200 to the take report: it may not hold it as taken
         if first_night.pending(self.data_dir) and first_night.one_entry_used(

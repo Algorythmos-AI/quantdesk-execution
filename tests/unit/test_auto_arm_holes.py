@@ -428,3 +428,39 @@ def test_c2_the_api_unreachable_at_the_deadline_gives_no_entry(tmp_path: Path) -
     _to(r, 10, 0)
     _doc, res = enter(r, "ABC")
     assert res.status == "refused" and "DISARMED_ARM_SOURCE_UNREACHABLE" in res.codes, res.codes
+
+
+def test_hole_c1_a_confirmation_from_before_the_arming_opens_no_entry(tmp_path: Path) -> None:
+    r = proto.rig(tmp_path)
+    confirm(r)  # there before the arming was issued
+    proto.later(r, 5)
+    take(r)
+    _doc, res = enter(r, "ABC")
+    assert r.gw.armed() and res.status == "refused" and UNCONFIRMED_CODE in res.codes
+    confirm(r)
+    assert enter(r, "DEF")[1].status == "accepted"
+
+
+# ---- a kill between two polls ----------------------------------------------------------------------------------------
+@pytest.mark.parametrize("how", ["set_and_cleared", "folder_unreadable"])
+def test_hole_b_an_entry_looks_at_the_kill_folder_itself_and_not_only_the_last_poll(tmp_path: Path, how: str) -> None:
+    r = proto.rig(tmp_path)
+    taken_and_confirmed(r)
+    proto.later(r, 1)
+    if how == "set_and_cleared":
+        r.kill(1)
+        KillFiles(r.control, r.engines[0], engines=r.engines).clear("root", "host", "HOST", r.clock())
+        proto.touch(r)
+    else:
+        (r.control / "stop").write_text("x")
+    _doc, res = enter(r, "ABC")
+    assert res.status == "refused" and "KILL_SINCE_LAST_POLL" in res.codes
+    r.gw.poll()
+    assert not r.gw.armed() and (r.data / SUSPENDED_FILE).exists()  # the look at the entry took nothing from the poll
+
+
+def test_hole_b_the_owners_own_arming_is_not_held_by_that_look(tmp_path: Path) -> None:
+    r = proto.rig(tmp_path)
+    r.arm(env="paper", issued_at=r.clock().isoformat())
+    proto.touch(r)
+    assert enter(r, "ABC")[1].status == "accepted"
