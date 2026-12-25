@@ -12548,6 +12548,7 @@ AT, AH, AW = "unit/test_auto_arm_take.py", "unit/test_auto_arm_chain.py", "unit/
 AUS, AFV = "unit/test_auto_arm_suspended.py", "unit/test_auto_arm_flat_view.py"
 AG, AO, AN = "unit/test_auto_arm_gateway.py", "unit/test_auto_arm_holes.py", "unit/test_auto_arm_wiring.py"
 ATO, AWA = "unit/test_auto_arm_told.py", "unit/test_auto_arm_wait.py"
+AST = "unit/test_auto_arm_stops.py"
 AJ, AE, AR = "unit/test_auto_arm_clean.py", "unit/test_auto_arm_eod.py", "unit/test_auto_arm_requester.py"
 BREAKS += [
     b(
@@ -12579,10 +12580,31 @@ BREAKS += [
     ),
     b(
         "AUTOARM",
-        f"{AM}::test_marker_the_first_stop_stands_a_later_one_does_not_move_its_time",
+        f"{AM}::test_marker_a_later_stop_moves_the_time_and_keeps_the_first_code",
         "auto_arm/marker.py",
-        "a later stop writes over the first one's time",
-        ("    if read(data_dir).present and _exists(data_dir / FILE):", "    if False:"),
+        "a later stop does not move the marker's time",
+        ("        if m.code is None or m.ts is None or m.ts >= now:", "        if True:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AM}::test_marker_the_time_never_goes_back",
+        "auto_arm/marker.py",
+        "a stop on a clock set back takes the marker's time back",
+        ("        if m.code is None or m.ts is None or m.ts >= now:", "        if m.code is None or m.ts is None:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AM}::test_marker_with_no_readable_time_stays_exactly_as_it_is_at_a_later_stop",
+        "auto_arm/marker.py",
+        "a marker with no readable time is written over by a later stop, and a yes then clears it",
+        ("        if m.code is None or m.ts is None or m.ts >= now:", "        if m.ts is not None and m.ts >= now:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AST}::test_stops_the_end_of_day_verdict_moves_the_time_of_an_earlier_stop",
+        "auto_arm/marker.py",
+        "a later stop writes over the first one's code",
+        ("        code = m.code\n", ""),
     ),
     b(
         "AUTOARM",
@@ -12767,8 +12789,8 @@ BREAKS += [
         "auto_arm/chain.py",
         "a kill writes no marker",
         (
-            '        if killed:\n            self.suspend("KILL" if',
-            '        if False:\n            self.suspend("KILL" if',
+            '            self.suspend("KILL" if killed == KILL else "KILL_UNREADABLE", lasts=same)',
+            "            pass",
         ),
     ),
     b(
@@ -12794,8 +12816,8 @@ BREAKS += [
         "auto_arm/chain.py",
         "a latch writes no marker",
         (
-            "        if latched:\n            self.suspend(latched)",
-            "        if False:\n            self.suspend(latched)",
+            "        if latched:\n            self.suspend(_latch",
+            "        if False:\n            self.suspend(_latch",
         ),
     ),
     b(
@@ -12804,8 +12826,8 @@ BREAKS += [
         "auto_arm/chain.py",
         "a reconcile block seen at a poll writes no marker",
         (
-            '        if blocked:\n            self.suspend("RECONCILE_MISMATCH")',
-            '        if False:\n            self.suspend("RECONCILE_MISMATCH")',
+            '        if blocked:\n            self.suspend("RECONCILE_MISMATCH", ',
+            '        if False:\n            self.suspend("RECONCILE_MISMATCH", ',
         ),
     ),
     b(
@@ -12814,9 +12836,113 @@ BREAKS += [
         "auto_arm/chain.py",
         "a stop whose marker could not be written is forgotten",
         (
-            "            if self._owed is None:\n                self._owed = (code, self.now())",
-            "            if False:\n                self._owed = (code, self.now())",
+            "        self._repair()\n        if self._owed is not None:\n",
+            "        self._repair()\n        self._owed = None\n        if self._owed is not None:\n",
         ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AST}::test_stops_a_yes_between_an_unreadable_kill_folder_and_a_real_kill_ends_nothing",
+        "auto_arm/chain.py",
+        "a kill after an unreadable folder is taken for the same stop",
+        (
+            "            same = killed == self._kill_was and not self._kill_moved",
+            "            same = self._kill_was is not None",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AST}::test_stops_a_yes_given_during_a_kill_does_not_outlive_the_kills_clearing",
+        "auto_arm/chain.py",
+        "a change of the kill folder during a kill is no stop of its own",
+        (" and not self._kill_moved", ""),
+    ),
+    b(
+        "AUTOARM",
+        f"{AST}::test_stops_one_that_lasts_over_many_polls_is_written_once_at_its_beginning",
+        "auto_arm/chain.py",
+        "a kill that lasts is written at every poll",
+        (
+            '            self.suspend("KILL" if killed == KILL else "KILL_UNREADABLE", lasts=same)',
+            '            self.suspend("KILL" if killed == KILL else "KILL_UNREADABLE", lasts=False)',
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AST}::test_stops_a_yes_given_while_a_latch_or_a_block_lasts_ends_it_once_it_is_gone",
+        "auto_arm/chain.py",
+        "a latch that lasts is written at every poll",
+        ("lasts=self._latches_were >= set(latched))", "lasts=False)"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AST}::test_stops_a_second_latch_while_the_first_one_lasts_is_a_stop_of_its_own",
+        "auto_arm/chain.py",
+        "a second latch beside a first one is no stop of its own",
+        ("lasts=self._latches_were >= set(latched))", "lasts=bool(self._latches_were))"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AST}::test_stops_a_yes_given_while_a_latch_or_a_block_lasts_ends_it_once_it_is_gone",
+        "auto_arm/chain.py",
+        "a reconcile block that lasts is written at every poll",
+        ('"RECONCILE_MISMATCH", lasts=self._block_was)', '"RECONCILE_MISMATCH", lasts=False)'),
+    ),
+    b(
+        "AUTOARM",
+        f"{AST}::test_stops_what_is_owed_keeps_the_first_code_and_the_latest_time",
+        "auto_arm/chain.py",
+        "what is owed keeps the first stop's time",
+        ("        self._owed = (first, _later(at, now))", "        self._owed = (first, at)"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AST}::test_stops_a_later_stop_still_owed_is_not_lost_to_one_on_a_clock_set_back",
+        "auto_arm/chain.py",
+        "an owed stop is lost to one on a clock set back",
+        ("        self._owed = (first, _later(at, now))", "        self._owed = (first, now)"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AST}::test_stops_a_disarm_repeated_at_every_poll_is_written_once",
+        "auto_arm/chain.py",
+        "a disarm said again at every poll is written at every poll",
+        ("        if again and self.suspended():", "        if lasts and self.suspended():"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AST}::test_stops_the_same_disarm_after_a_quiet_poll_is_a_stop_of_its_own",
+        "auto_arm/chain.py",
+        "the same disarm after quiet polls is taken for the old one",
+        ("self._polls - before[0] <= 1 and ", ""),
+    ),
+    b(
+        "AUTOARM",
+        f"{AST}::test_stops_the_same_disarm_a_while_later_with_no_poll_between_is_a_stop_of_its_own",
+        "auto_arm/chain.py",
+        "the same disarm minutes later is taken for the old one when no poll came between",
+        (" and (now - before[1]).total_seconds() <= SAME_STOP_S", ""),
+    ),
+    b(
+        "AUTOARM",
+        f"{AST}::test_stops_the_same_disarm_in_a_process_that_never_polls_is_a_stop_of_its_own",
+        "auto_arm/chain.py",
+        "a job's second disarm is taken for its first",
+        ("        if before is None or self._polls == 0:", "        if before is None:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AST}::test_stops_the_latch_disarm_after_a_broker_outage_is_still_the_same_latch",
+        "auto_arm/chain.py",
+        "a latch's disarm after a broker outage is a new stop",
+        ("        if code == LATCH and self._latches_were:", "        if False:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AST}::test_stops_a_marker_removed_by_hand_while_the_stop_lasts_is_written_again",
+        "auto_arm/chain.py",
+        "a marker removed while its stop lasts stays away",
+        ("        if again and self.suspended():", "        if again:"),
     ),
     b(
         "AUTOARM",

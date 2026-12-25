@@ -22,6 +22,11 @@ The rules, in one place:
   a process that starts and finds the night's record still in force writes the suspended marker.
 - It is never taken while suspended: the marker is there, cannot be read, or is owed (a stop whose marker could not
   be written is kept in memory, paged, and written again at every poll).
+- Every stop counts from its own time: the marker keeps the first stop's code and the last stop's time, on the disk and
+  while it is owed. One stop that lasts is one stop, written when it begins and not at every poll: a kill until its
+  folder changes, a latch while it is in force, a reconcile block while it is there, a disarm reported again at the
+  next poll. Clearing a kill changes its folder and is a stop of that moment. A new process knows none of this: what is
+  in force at its first poll is a stop of that time.
 - The marker is removed only when the api's state shows a standing yes granted after the marker's own time, and
   never while a kill or a latch is in force.
 - Until root's confirmation for tonight is valid, every entry is refused. With none by 09:59 New York the arming is
@@ -63,9 +68,11 @@ ONE_ENTRY: Final = "AUTO_FIRST_NIGHT_ONE_ENTRY"
 SUSPENDED: Final = "AUTO_SUSPENDED"
 RESTART: Final = "AUTO_RESTART"
 PAST_DEADLINE: Final = "AUTO_PAST_DEADLINE"  # no take at or after 09:59 New York
+LATCH: Final = "LATCH"  # the disarm's reason; the marker's code for a latch seen here is its kind
 NOT_NOTED: Final = "ARM_TAKE_REPORT_REFUSED"  # the api refused the report of the take: let go
 REPORT_RETRY_S: Final = 5.0
 CLEAR_EVERY_S: Final = 30.0
+SAME_STOP_S: Final = 60.0  # a disarm said again later than this is another stop, however many polls lie between
 LEASE_WAIT_S: Final = 150.0  # after a start the old process's lease (`lease.TTL`, 120 s) may still run
 AHEAD_S: Final = 5.0  # an arming issued up to this far ahead of our clock waits for its second
 
@@ -83,6 +90,19 @@ class _Pending:
     mine: bool  # this judgement wrote the night's record (else an earlier one stands and is not written over)
     until: str  # the session's close: a refusal is told up to then
     figures_sha256: str | None = None
+
+
+def _latch_code(kind: str) -> str:
+    """The marker's code for a latch in force (`LATCH_DAY`, `LATCH_UNPROTECTED`, ...). It is this service's own free
+    text; a latch's disarm reason is always the existing `LATCH`."""
+    return "LATCH_" + re.sub(r"[^A-Z0-9]+", "_", kind.upper()).strip("_")[:40]
+
+
+def _later(a: dt.datetime, b: dt.datetime) -> dt.datetime:
+    try:
+        return max(a, b)
+    except TypeError:  # one of them from a clock that lost its zone: the one read now
+        return b
 
 
 def _quiet(_event: str, **_fields: Any) -> None:
@@ -128,6 +148,13 @@ class Chain:
         self._noted = False  # the api answered 200 to the report of this night's take
         self._api_refused = False  # the api answered the report of this night's take with a refusal
         self._owed: tuple[str, dt.datetime] | None = None  # a stop whose marker could not be written
+        self._polls = 0
+        self._said: dict[str, tuple[int, dt.datetime]] = {}  # each disarm's last report: its poll and its time
+        # what the last poll found in force: the kill's code, the kinds of latch, the reconcile block
+        self._kill_was: str | None = None
+        self._latches_were: frozenset[str] = frozenset()
+        self._block_was = False
+        self._kill_moved = False  # the last look found the kill folder changed
         self._kill_seen: float | None = None  # the kill folder's time of last change, when it was last known
         self._kill_blind = False  # the last look at the kill folder could not read it
         self._started_at: dt.datetime | None = None
@@ -172,21 +199,40 @@ class Chain:
             return None
 
     # ---- the suspended marker ----------------------------------------------------------------------------------
-    def suspend(self, code: str) -> None:
+    def suspend(self, code: str, *, lasts: bool | None = None) -> None:
         """A stop: keep automatic arming off until the owner switches it on again. Never raises. When the marker
         cannot be written the stop is kept in memory, paged, and written again at every poll; until then no
-        automatic arming is taken."""
+        automatic arming is taken. `lasts`: it is the stop of the last poll, still in force, and has its marker (None:
+        not known, a disarm; see `_said_before`)."""
         if not self.wired:
             return
         try:
-            at = self.now()
-            marker.write(self.data_dir, code, at)
-        except Exception:  # noqa: BLE001 — whatever failed, the stop is owed
-            if self._owed is None:
-                self._owed = (code, self.now())
-            self._page_once("AUTO_SUSPEND_UNWRITTEN")
+            now = self.now()
+        except Exception:  # noqa: BLE001 — a stop is a stop: the host's own clock then
+            now = dt.datetime.now(dt.UTC)
+        again = self._said_before(code, now) if lasts is None else lasts
+        if again and self.suspended():
             return
-        self._owed = None
+        first, at = self._owed or (code, now)
+        self._owed = (first, _later(at, now))
+        self._repair()
+        if self._owed is not None:
+            self._page_once("AUTO_SUSPEND_UNWRITTEN")
+
+    def _said_before(self, code: str, now: dt.datetime) -> bool:
+        """The gateway says a disarm again at every poll while its cause lasts. The same stop only when it was said in
+        this poll or the last one, a moment ago; the latch's also while a latch the last poll saw is in force (after a
+        broker outage). A process that never polls repeats nothing."""
+        before = self._said.get(code)
+        self._said[code] = (self._polls, now)
+        if code == LATCH and self._latches_were:
+            return True
+        if before is None or self._polls == 0:
+            return False
+        try:
+            return self._polls - before[0] <= 1 and (now - before[1]).total_seconds() <= SAME_STOP_S
+        except TypeError:  # a clock that lost its zone, or found it again
+            return False
 
     def _repair(self) -> None:
         if self._owed is None:
@@ -435,6 +481,7 @@ class Chain:
         if not (self.wired and self.serving):
             return None
         try:
+            self._polls += 1
             return self._step(arming)
         finally:
             self._tell()  # last, on every way out of the poll: what the marker says now
@@ -453,15 +500,19 @@ class Chain:
             self._send_reports(now)
         killed = self._killed()
         if killed:
-            self.suspend("KILL" if killed == KILL else "KILL_UNREADABLE")
+            same = killed == self._kill_was and not self._kill_moved
+            self.suspend("KILL" if killed == KILL else "KILL_UNREADABLE", lasts=same)
+        self._kill_was = killed
         latched = self._latched(now)
         if latched:
-            self.suspend(latched)
+            self.suspend(_latch_code(latched[0]), lasts=self._latches_were >= set(latched))
+        self._latches_were = frozenset(latched)
         blocked = eod.blocked(
             self.data_dir
         )  # the end-of-day job writes the marker itself; this is the second pair of eyes
         if blocked:
-            self.suspend("RECONCILE_MISMATCH")
+            self.suspend("RECONCILE_MISMATCH", lasts=self._block_was)
+        self._block_was = blocked
         if not (killed or latched or blocked):
             self._maybe_clear(now)
         if not take.is_auto(arming):
@@ -492,6 +543,7 @@ class Chain:
         KILL_UNREADABLE: the folder cannot be read, or changed while it could not be: a fault, nobody's act."""
         kill = take.kill_view(self.kill_root, self.engines)
         moved = self._kill_seen is not None and kill.changed is not None and kill.changed != self._kill_seen
+        self._kill_moved = moved
         blind, self._kill_blind = self._kill_blind or kill.unreadable, kill.unreadable
         if kill.changed is not None:
             self._kill_seen = kill.changed
@@ -499,18 +551,14 @@ class Chain:
             return KILL
         return KILL_UNREADABLE if kill.unreadable or moved else None
 
-    def _latched(self, now: dt.datetime) -> str | None:
-        """The marker's code for a latch in force (its kind: `LATCH_DAY`, `LATCH_UNPROTECTED`, ...), or None. The
-        code is this service's own free text; a latch's disarm reason is always the existing `LATCH`."""
+    def _latched(self, now: dt.datetime) -> list[str]:
+        """The kinds of latch in force (`day`, `unprotected`, ...)."""
         if self.latches is None:
-            return None
+            return []
         try:
-            kinds = self.latches.active(self._today(now))
+            return [str(k) for k in self.latches.active(self._today(now))]
         except Exception:  # noqa: BLE001 — latches that cannot be read are in force
-            return "LATCH_UNREADABLE"
-        if not kinds:
-            return None
-        return "LATCH_" + re.sub(r"[^A-Z0-9]+", "_", str(kinds[0]).upper()).strip("_")[:40]
+            return ["unreadable"]
 
     def _maybe_clear(self, now: dt.datetime) -> None:
         """Ask the api for the grant only while a marker with a readable time is there, and not at every poll."""

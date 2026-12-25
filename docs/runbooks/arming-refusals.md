@@ -90,7 +90,7 @@ looks again. Anything else against it is judged at once. The wait ends at 09:59 
 
 | Code | Meaning | Owner step |
 |---|---|---|
-| `AUTO_SUSPENDED` | the data folder holds `auto-arm-suspended`: a disarm, a kill, a latch, a reconcile mismatch or a restart under an automatic arming happened since the owner last switched automatic arming on. The file names the first one (`code`, `ts`) | read the file, deal with the cause, then give the standing yes again: execution removes the file when the api shows a yes later than the file's `ts`. A kill cleared, a new day or a restart never removes it |
+| `AUTO_SUSPENDED` | the data folder holds `auto-arm-suspended`: a disarm, a kill, a latch, a reconcile mismatch or a restart under an automatic arming happened since the owner last switched automatic arming on. The file names the first one (`code`) and the time of the last one (`ts`): every stop counts from its own time, so a yes given between two stops ends nothing | read the file, deal with the cause, then give the standing yes again: execution removes the file when the api shows a yes later than the file's `ts`. A kill cleared, a new day or a restart never removes it |
 | `AUTO_MARK_UNREADABLE` | `auto-arm-suspended` or `auto-arm-night` could not be read (damaged, empty, no permission, not a file). Unreadable is suspended | a new standing yes does NOT clear a file with no readable time. Find the cause (disk, permissions, owner of the data folder); the file stays until the owner removes it on the host |
 | `AUTO_MARK_UNWRITABLE` | the data folder could not be written, so the night could not be recorded before it was judged | disk space and permissions of the data folder |
 | `AUTO_SECOND_TODAY` | an automatic arming was already judged today (taken, refused or dropped) | none: one a day. Arm by hand if wanted |
@@ -113,7 +113,13 @@ and cleared between two polls. A kill folder that cannot be read, or holds a fil
 too, but nobody did that: the disarm is `CONTRACT_MISMATCH` (a fault without a name of its own) and the file says
 `KILL_UNREADABLE`, also when no arming was held or the service started like that. Look at the kill folder on the host
 (what is in it, who owns it), put it right, then give the standing yes again. When a real kill follows, `OWNER` is
-journalled as well and the file keeps the first stop.
+journalled as well; the file keeps the first stop's `code` and takes the kill's time.
+
+One stop that lasts is one stop: its time is written once, when it begins, not at every poll. A yes given while a latch
+or a reconcile block is still in force therefore counts, once the cause is gone. A yes given while a kill is set does
+not: clearing the kill changes the kill folder, and that is a stop of its own time. Clear the kill first, then give the
+yes. A restart counts whatever is in force at its first poll from that poll, and a fault found again after polls
+without it (a clock that is off is checked every 30 s) counts again: the yes comes after the cause is gone.
 
 A start judges the night's record only once it holds the process lock: a second start beside a running gateway is
 refused (`GATEWAY_ALREADY_RUNNING`) and touches neither `auto-arm-suspended` nor `auto-arm-night`.

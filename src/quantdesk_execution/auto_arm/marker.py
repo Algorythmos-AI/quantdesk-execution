@@ -6,8 +6,11 @@ suspended; unreadable is suspended. So is it here: `read` never raises, and anyt
 folder that is there" counts as present.
 
 Written at every stop (`write`). A write that fails raises OSError: the caller must know, because a stop that left
-no marker has to be remembered some other way. The first stop stands: a marker that is already there is never
-written over, so its time stays the time of the first stop, and one with no readable time stays as it is.
+no marker has to be remembered some other way. Every stop counts from its own time: a stop later than the marker that
+is there moves its `ts` forward, never back, so a standing yes given between two stops ends nothing. "The first stop
+stands" is true of the `code` only (the journal holds the rest). A marker with no readable time stays exactly as it is,
+and a write that fails leaves the old file. One stop that lasts is for the caller to know (`chain`): here every call is
+a stop. The gateway and the end-of-day job both write it, with no lock between them.
 
 Removed in one case only (`clear_if_granted`): the api's state shows a standing yes (`granted` exactly true) whose
 `granted_at` is later than the marker's own `ts`. A marker that is empty, unreadable or has no readable `ts` is
@@ -70,10 +73,15 @@ def read(data_dir: Path) -> Marker:
 
 
 def write(data_dir: Path, code: str, now: dt.datetime) -> None:
-    """Suspend, durably. Raises OSError when the marker could not be written. A marker already there stands."""
-    if read(data_dir).present and _exists(data_dir / FILE):
-        return
-    durable_write(data_dir / FILE, json.dumps({"code": code, "ts": to_utc_iso(now)}, sort_keys=True))
+    """Suspend, durably, from `now`. Raises OSError when the marker could not be written. One already there keeps its
+    code and takes the later time; with no readable time it stays as it is."""
+    ts = to_utc_iso(now)
+    m = read(data_dir)
+    if m.present and _exists(data_dir / FILE):
+        if m.code is None or m.ts is None or m.ts >= now:
+            return
+        code = m.code
+    durable_write(data_dir / FILE, json.dumps({"code": code, "ts": ts}, sort_keys=True))
 
 
 def _exists(p: Path) -> bool:

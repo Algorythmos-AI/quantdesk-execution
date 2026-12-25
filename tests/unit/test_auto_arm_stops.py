@@ -16,6 +16,7 @@ from quantdesk_core.clock import ET, parse_ts
 from quantdesk_execution import auto_arm, jobs
 from quantdesk_execution.auto_arm import marker
 from quantdesk_execution.reconcile import eod
+from quantdesk_execution.risk.latches import durable_write
 from unit import auto_arm_rig as proto
 from unit.auto_arm_world import World
 from unit.test_auto_arm_holes import taken_and_confirmed
@@ -31,10 +32,9 @@ def clock(hh: int, mm: int, ss: int = 0) -> dt.datetime:
 def writes(monkeypatch: pytest.MonkeyPatch) -> Writes:
     """Every marker that reached the disk, in order."""
     out: Writes = []
-    real = marker.durable_write
 
     def counting(p: Path, text: str) -> None:
-        real(p, text)
+        durable_write(p, text)
         doc = json.loads(text)
         out.append((doc["code"], parse_ts(doc["ts"])))
 
@@ -322,14 +322,15 @@ def test_stops_the_same_disarm_after_a_quiet_poll_is_a_stop_of_its_own(tmp_path:
     w.at(11, 0)
     w.chain.suspend("JOURNAL_FAILURE")
     polls(w, 2)
-    w.at(11, 3)
+    w.at(11, 0, 6)
     w.chain.suspend("JOURNAL_FAILURE")
-    assert w.marker().ts == clock(11, 3)
+    assert w.marker().ts == clock(11, 0, 6)
 
 
 def test_stops_the_same_disarm_a_while_later_with_no_poll_between_is_a_stop_of_its_own(tmp_path: Path) -> None:
     """A poll that never ends its round counts nothing: only a stop reported a moment ago is the same one."""
     w = World(tmp_path)
+    w.at(10, 59)
     w.chain.step(None)
     w.at(11, 0)
     w.chain.suspend("JOURNAL_FAILURE")
@@ -374,3 +375,32 @@ def test_stops_a_kill_under_a_held_arming_is_not_written_at_every_poll_of_the_ga
         r.gw.poll()
     assert 1 <= begun <= 2 and len(writes) == begun  # the kill, and the disarm it caused
     assert not r.gw.armed() and auto_arm.marker.read(r.data).code == "KILL"
+
+
+def test_stops_a_clock_that_fails_or_loses_its_zone_owes_the_stop_until_a_good_one(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    good = w.chain.now
+
+    def broken() -> dt.datetime:
+        raise RuntimeError("no clock")
+
+    w.chain._polls = 1
+    w.chain.now = lambda: dt.datetime(2026, 12, 1, 11, 0)
+    w.chain.suspend("CLOCK_SKEW")
+    assert w.chain._owed is not None and not w.marker().present
+    w.chain.now = good
+    w.at(11, 3)
+    w.chain.suspend("CLOCK_SKEW")
+    assert w.chain._owed is None and (w.marker().code, w.marker().ts) == ("CLOCK_SKEW", clock(11, 3))
+    w.chain.now = broken
+    w.chain.suspend("LATCH")
+    assert w.chain.suspended()
+
+
+def test_stops_the_same_disarm_in_a_process_that_never_polls_is_a_stop_of_its_own(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    w.at(11, 0)
+    w.chain.suspend("JOURNAL_FAILURE")
+    w.at(11, 0, 10)
+    w.chain.suspend("JOURNAL_FAILURE")
+    assert w.marker().ts == clock(11, 0, 10)

@@ -1683,8 +1683,10 @@ price; a real zero is passed on.
 The chain is `quantdesk_execution.auto_arm`; each module has its own tests and each guard a red/green entry
 (`AUTOARM`).
 
-- `test_auto_arm_marker.py`: the suspended marker (unreadable is suspended; the first stop stands; cleared only by
-  a later standing yes, never when it has no readable time)
+- `test_auto_arm_marker.py`: the suspended marker (unreadable is suspended; the first stop's code and the last stop's
+  time, never back; cleared only by a later standing yes, never when it has no readable time)
+- `test_auto_arm_stops.py`: every stop counts from its own time (a yes between two stops, a write that fails, a restart,
+  an api outage, a clock set back), and one stop that lasts is written once
 - `test_auto_arm_confirm.py`: the dated confirmation (schema, date, before 09:59 New York, the figures hash)
 - `test_auto_arm_first_night.py`: the first-night state and the count of the day's entries from the trade files
 - `test_auto_arm_take.py`: the take (once a day, the one environment, no kill since the issue, final on any refusal,
