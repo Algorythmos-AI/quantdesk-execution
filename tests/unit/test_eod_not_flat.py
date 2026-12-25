@@ -978,6 +978,53 @@ def test_eodflat_a_mismatch_and_a_broker_not_read_are_told_before_the_close_as_e
     assert r.pages.count("EOD_RECONCILE_BROKER_UNREADABLE") == 1
 
 
+# ---- the run's day and hour are those of its start ---------------------------------------------------------------
+READS = ["positions", "open_orders", "fills", "account", "cash_flows", "option_events"]
+
+
+def slow(r: Rig, name: str, by: dt.timedelta) -> None:
+    """This read of the broker takes so long."""
+    read = getattr(r.b, name)
+
+    def takes(*a: Any) -> Any:
+        r.clock.t += by
+        return read(*a)
+
+    setattr(r.b, name, takes)
+
+
+@pytest.mark.parametrize("name", READS)
+def test_eodflat_midnight_during_a_read_changes_nothing(tmp_path: Path, name: str) -> None:
+    """The night judged is the one the run began in: its file, its block and its page, not the next morning's."""
+    r = armed(tmp_path)
+    round_trip(r)
+    hold_a_contract(r)
+    r.clock.t = SESSION.replace(hour=23, minute=59, second=58)
+    r.build(job=True)
+    slow(r, name, dt.timedelta(seconds=5))
+    assert jobs.eod_reconcile(r.gw, r.b, r.data) == jobs.REFUSED
+    assert r.clock.t.date() == dt.date(2026, 12, 23)
+    assert result(r)["code"] == NOT_FLAT and result(r)["compared"] == 2 and r.pages.count(NOT_FLAT) == 1
+    assert block(r) == {"date": DAY, "mismatches": 0, "code": NOT_FLAT}
+    assert list(r.gw.latches.closed_days()) == [DAY]
+    assert [p.name for p in (r.data / eod.RESULT_DIR).iterdir()] == [f"{DAY}.json"]
+
+
+def test_eodflat_a_run_begun_before_the_close_is_one_whenever_it_ends(tmp_path: Path) -> None:
+    """It does not judge what was still open when it began, and its file says when it began: a reader that takes only
+    a run from the close on does not take this one."""
+    r = armed(tmp_path)
+    option_entered(r)
+    r.clock.t = SESSION.replace(hour=15, minute=59, second=58)
+    r.build(job=True)
+    slow(r, "positions", dt.timedelta(seconds=5))
+    slow(r, "fills", dt.timedelta(seconds=5))
+    assert jobs.eod_reconcile(r.gw, r.b, r.data) == jobs.REFUSED
+    got = result(r)
+    assert got["code"] == "EOD_RECONCILE_FAILED" and block(r) is None and NOT_FLAT not in r.pages
+    assert got["ran_at"] == "2026-12-22T20:59:58+00:00"
+
+
 # ---- an entry that never reached the broker ----------------------------------------------------------------------
 NEXT_NIGHT = dt.datetime(2026, 12, 23, 16, 45, tzinfo=ET)
 
