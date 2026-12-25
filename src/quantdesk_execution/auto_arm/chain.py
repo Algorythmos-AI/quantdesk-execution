@@ -23,6 +23,8 @@ The rules, in one place:
 - Until root's confirmation for tonight is valid, every entry is refused. With none by 09:59 New York the arming is
   dropped for the night: no marker, no disarm.
 - The owner's own arming is exempt from all of it. A stop under the owner's arming still writes the marker.
+- No stop here needs a disarm reason of its own. The marker's `code` is this service's free text: the journalled
+  disarm's reason, the latch's kind, or `KILL`. Dropping an unconfirmed arming is not a disarm at all.
 
 Nothing here raises into the gateway: a file that cannot be read or written always lands on the refusing side.
 """
@@ -32,6 +34,7 @@ from __future__ import annotations
 import contextlib
 import datetime as dt
 import json
+import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -306,7 +309,7 @@ class Chain:
             self.suspend("KILL")
         latched = self._latched(now)
         if latched:
-            self.suspend("LATCH")
+            self.suspend(latched)
         if not (killed or latched):
             self._maybe_clear(now)
         if not take.is_auto(arming):
@@ -324,13 +327,18 @@ class Chain:
             return DROP
         return None
 
-    def _latched(self, now: dt.datetime) -> bool:
+    def _latched(self, now: dt.datetime) -> str | None:
+        """The marker's code for a latch in force (its kind: `LATCH_DAY`, `LATCH_UNPROTECTED`, ...), or None. The
+        code is this service's own free text; a latch's disarm reason is always the existing `LATCH`."""
         if self.latches is None:
-            return False
+            return None
         try:
-            return bool(self.latches.active(self._today(now)))
+            kinds = self.latches.active(self._today(now))
         except Exception:  # noqa: BLE001 — latches that cannot be read are in force
-            return True
+            return "LATCH_UNREADABLE"
+        if not kinds:
+            return None
+        return "LATCH_" + re.sub(r"[^A-Z0-9]+", "_", str(kinds[0]).upper()).strip("_")[:40]
 
     def _maybe_clear(self, now: dt.datetime) -> None:
         """Ask the api for the grant only while a marker with a readable time is there, and not at every poll."""

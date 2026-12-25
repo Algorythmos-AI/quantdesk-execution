@@ -38,12 +38,11 @@ class Api:
         a = self.answers.pop(0) if self.answers else httpx.Response(200, json={"status": "armed"})
         if isinstance(a, Exception):
             raise a
-        return a  # type: ignore[no-any-return]
+        assert isinstance(a, httpx.Response)
+        return a
 
     def client(self, now: dt.datetime = T) -> ApiClient:
-        return ApiClient(
-            "http://api:8000", "auto-arm", KEY, transport=httpx.MockTransport(self), clock=lambda: now.timestamp()
-        )
+        return ApiClient("http://api:8000", "auto-arm", KEY, transport=httpx.MockTransport(self), clock=now.timestamp)
 
 
 def decision(folder: Path, day: str = "2026-12-01", **over: Any) -> None:
@@ -91,7 +90,7 @@ def test_requester_mark_is_on_the_disk_before_the_request_leaves(night: Path) ->
         marks.append((night / "state" / requester.MARK_FILE).exists())
         return httpx.Response(200)
 
-    c = ApiClient("http://api:8000", "auto-arm", KEY, transport=httpx.MockTransport(h), clock=lambda: T.timestamp())
+    c = ApiClient("http://api:8000", "auto-arm", KEY, transport=httpx.MockTransport(h), clock=T.timestamp)
     requester.request(c, "live-main", night / "decisions", night / "state", T)
     assert marks == [True]
 

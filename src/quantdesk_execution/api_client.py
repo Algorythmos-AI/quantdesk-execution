@@ -121,6 +121,29 @@ class ApiClient:
         when the state has none. Raises ApiError when the state cannot be read."""
         return self.control_state().get("auto")
 
+    def request_auto_arm(self, body: Mapping[str, Any]) -> tuple[int | None, tuple[str, ...]]:
+        """The requester's one call: ask for tonight's automatic arming. (http status, the api's codes); the status
+        is None when no answer came. Sent once: the caller never sends it again, whatever came back."""
+        raw = canonical_json(dict(body)).encode()
+        try:
+            r = self._c.post(
+                "/control/auto_arm",
+                content=raw,
+                headers={**self._headers(raw), "Content-Type": "application/json"},
+            )
+        except httpx.HTTPError:
+            return None, ()
+        try:
+            doc = r.json()
+        except ValueError:
+            doc = None
+        found: object = None
+        if isinstance(doc, dict):
+            err = doc.get("error")
+            found = doc.get("codes") or (err.get("codes") if isinstance(err, dict) else None)
+        codes = tuple(c for c in found if isinstance(c, str))[:16] if isinstance(found, list) else ()
+        return r.status_code, codes
+
     def report_take(self, record: Mapping[str, Any]) -> bool:
         """Tell the api what became of tonight's automatic arming (`auto_arm.take.report_doc`): taken, or refused
         with its codes. True only on a 200; an api that cannot be reached is False, and the caller sends again."""

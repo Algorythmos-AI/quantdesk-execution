@@ -227,7 +227,7 @@ def test_chain_every_latch_writes_the_marker_armed_or_not(tmp_path: Path, kind: 
     w.latches.trip(kind, key.get(kind, "standing"), "TEST", w.t)
     assert w.latches.active(day), "the latch is not in force: the test's key is wrong"
     w.chain.step(None)
-    assert w.marker().present and w.marker().code == "LATCH"
+    assert w.marker().present and w.marker().code == f"LATCH_{kind.upper()}"  # the latch's kind, as free text
 
 
 def test_chain_a_latch_file_that_cannot_be_read_writes_the_marker(tmp_path: Path) -> None:
@@ -237,7 +237,7 @@ def test_chain_a_latch_file_that_cannot_be_read_writes_the_marker(tmp_path: Path
     if not w.latches.active(w.t.date()):
         pytest.fail("the unreadable latch file is not where the latches look")
     w.chain.step(None)
-    assert w.marker().code == "LATCH"
+    assert w.marker().code == "LATCH_DAY_UNREADABLE"
 
 
 def test_chain_the_marker_outlives_the_latch(tmp_path: Path) -> None:
