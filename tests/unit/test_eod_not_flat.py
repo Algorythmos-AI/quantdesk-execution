@@ -24,9 +24,13 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
+from pydantic import SecretStr
 from quantdesk_core.clock import ET
+from quantdesk_core.config import Environment
 
+from doubles.adapter import verified_adapter
 from doubles.rig import Rig
 from quantdesk_execution import jobs, runtime
 from quantdesk_execution.broker.base import BrokerError, TransportError
@@ -258,6 +262,44 @@ def test_eodflat_a_trade_still_active_is_not_flat_whether_or_not_the_positions_r
     assert result(r)["code"] == NOT_FLAT
     assert r.pages.count(NOT_FLAT) == 1 and UNREADABLE not in r.pages
     assert block(r) == {"date": DAY, "mismatches": 0, "code": NOT_FLAT}
+
+
+# ---- the broker's own rows, through the real adapter -------------------------------------------------------------
+ROW = {"symbol": CONTRACT, "qty": "1", "qty_available": "1", "avg_entry_price": "2", "asset_class": "us_option"}
+
+
+def positions_answer(r: Rig, body: Any) -> None:
+    """The positions as the real adapter reads them from this answer; everything else is the double's."""
+    key = SecretStr("k" * 20)
+    wire = httpx.MockTransport(lambda _req: httpx.Response(200, json=body))
+    r.b.positions = verified_adapter(key, key, Environment.LIVE, transport=wire).positions  # type: ignore[method-assign]
+
+
+def test_eodflat_a_row_of_quantity_zero_is_not_a_holding(tmp_path: Path) -> None:
+    r = armed(tmp_path)
+    round_trip(r)
+    positions_answer(r, [{**ROW, "qty": "0"}, {**ROW, "symbol": "ABC", "qty": "0.000"}])
+    assert run(r) == jobs.OK
+    assert result(r)["code"] == "OK" and NOT_FLAT not in r.pages and block(r) is None
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        {**ROW, "symbol": "ABC", "qty": "0.5", "asset_class": "us_equity"},
+        {**ROW, "symbol": "ABC", "qty": "0.5", "side": "short", "asset_class": "us_equity"},
+        {**ROW, "qty": "-1"},
+        {**ROW, "symbol": "", "qty": "1"},
+    ],
+    ids=["a-fraction", "a-short-fraction", "a-short", "no-symbol"],
+)
+def test_eodflat_any_other_quantity_is_a_holding(tmp_path: Path, row: dict[str, str]) -> None:
+    """A fraction of a share is held, though the whole number the gateway trades in is zero."""
+    r = armed(tmp_path)
+    round_trip(r)
+    positions_answer(r, [row])
+    assert run(r) == jobs.REFUSED
+    assert result(r)["code"] == NOT_FLAT and r.pages.count(NOT_FLAT) == 1 and block(r) is not None
 
 
 # ---- never judged by what memory held ----------------------------------------------------------------------------
