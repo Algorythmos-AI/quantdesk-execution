@@ -173,10 +173,13 @@ not show, and every send of this one is refused by the lease.
   leg is in the outbox before it is sent. When a sell is what is found, the stops the broker refused this
   process for lots that are not free (`403`) use up none of the trade's tries: given-up protection is taken back and a
   stop rests again. A stop that is found late gives no try back: it rests and covers the lots, but protection that was
-  given up stays given up, and the next raise of that stop sells the lots instead. A cancel that never landed
+  given up stays given up: the next raise, or an exit that does not fill, leaves the lots without a stop, and their sale
+  is tried once a minute (inside the session only, if sells were refused three times before). A cancel that never landed
   is asked again after three minutes. Its end is waited for only in the poll whose cancel was taken; after that the open
   orders say it, and the order is read once a poll only when it has left them, so that a cancel that is stuck leaves
-  the calls the other trades need (FX-8). For the same reason no second cancel is asked while the
+  the calls the other trades need (FX-8), as long as the trade of the late stop is not itself being closed: the named
+  limit on the `422` below. `test_fx8_a_cancel_of_a_late_stop_that_is_refused_for_minutes_leaves_the_calls_another_trade_needs`
+  does not cover that case. For the same reason no second cancel is asked while the
   open orders show the order as being cancelled, and one the broker refuses is asked at every poll for 30 s, then once
   in 30 s. Refused means the broker's `429`, or our own rate budget: nothing is on its way. A `422` (no longer
   cancelable) is taken as a cancel that is on its way or has landed, and is asked again after the three minutes.
@@ -198,6 +201,12 @@ not show, and every send of this one is refused by the lease.
   its fills are booked, but it can still fill beside the trade's own stop, and only other lots of the contract let both
   rest. What is seen is a stop of ours beside the trade's own one, also beside the one made with the entry, and no page
   names it.
+- **A named limit: a stop whose cancel is answered `422` while it still rests.** When a late stop's cancel is answered
+  422 while the broker still shows the stop resting, another trade can wait 204 to 223 s for its close (measured with
+  two trades, 3 of 7 start moments), until close-in-turn. The trade whose own stop it is, late or not, is not closed for
+  as long as this lasts, by an exit, by kill 3 or at the end of the session: no sell is sent beside a stop that rests.
+  The stop covers the lots meanwhile (an option's stop is a day order: until the close), no page names the close that
+  waits, and the trade is sold within seconds once the cancel lands.
 - **A named limit: a restart forgets a late stop whose cancel has not landed.** Only the running process knows that the
   stop is one too many, so after a restart nobody asks for its cancel again: it rests on beside the trade's own stop,
   also once the trade has closed, and among other lots of the contract it can sell those. What is seen is two stops for
