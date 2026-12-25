@@ -1,9 +1,9 @@
 """The rules of the take that need nothing but the record, the kill folder and the clock.
 
 An automatic arming is one whose actor starts `auto.`; the only one known is `auto.standing`, the api's name for an
-arming it issued under the owner's standing yes. It exists for one environment only (ALLOWED_ENV, the one line of
-this package that names it: decision record QD-DEC-0005 lists the line), and both the gateway's own environment and
-the record's must be that one. It is today's or it is nothing. The kill folder is read directly, never through the
+arming it issued under the owner's standing yes. It exists for one environment only (ALLOWED_ENV: the one line of
+shipped source that names an environment by its word, allowed by the word check as that exact line of this file and
+nothing else), and both the gateway's own environment and the record's must be that one. It is today's or it is nothing. The kill folder is read directly, never through the
 controller (which also floors on a lost heartbeat): any kill file in force, anything unreadable or stray there, or a
 folder changed since the arming was issued (a kill set and cleared leaves no file, only the folder's time) refuses.
 """
@@ -21,7 +21,7 @@ from quantdesk_core.kill import KillFiles
 from quantdesk_core.safety import ArmingRecord
 
 ACTOR: Final = "auto.standing"
-ALLOWED_ENV: Final = {"paper": True}  # the one environment an automatic arming exists in (QD-DEC-0005)
+ALLOWED_ENV: Final = {"paper": True}  # the one line of shipped source that names it: scripts/check_no_paper_host.py
 
 
 def is_auto(rec: ArmingRecord | None) -> bool:
