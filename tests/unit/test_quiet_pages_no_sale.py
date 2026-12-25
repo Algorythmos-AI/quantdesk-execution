@@ -300,7 +300,12 @@ def test_qp_the_orders_are_the_same_with_the_page_for_no_sale_and_without_it(
             monkeypatch.setattr(type(r.gw.trade_watch), "_sale", lambda _self: None)
         t = stock(r)
         serve(r, 10)
-        play: list[tuple[Callable[[Rig], None], float]] = [(store_lost, 400), (back, 20), (unreadable, 400), (back, 20)]
+        play: list[tuple[Callable[[Rig], None], float]] = [
+            (another_holder, 400),
+            (back, 20),
+            (unreadable, 400),
+            (back, 20),
+        ]
         for step, s in play:
             step(r)
             serve(r, s)
