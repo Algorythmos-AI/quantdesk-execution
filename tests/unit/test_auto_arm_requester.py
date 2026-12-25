@@ -1,0 +1,306 @@
+"""The requester (`python -m quantdesk_execution.auto_arm request|state`): its own key, one route.
+
+`request` sends ONE request a night and never a second one: its mark is on the disk before the request leaves, and a
+lost answer is never sent again. It does not judge whether the night is green: the api does. `state` prints the
+state document from the api's `auto` object, and nothing when that cannot be read."""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+import os
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+from pydantic import SecretStr
+from quantdesk_core.clock import ET
+from quantdesk_core.publish import verify
+
+from quantdesk_execution.api_client import ApiClient
+from quantdesk_execution.auto_arm import requester
+
+KEY = SecretStr("r" * 32)
+SHA = "ab" * 32
+T = dt.datetime(2026, 12, 1, 9, 48, 30, tzinfo=ET)
+
+
+class Api:
+    """The api's side of the wire: what it was sent, and what it answers."""
+
+    def __init__(self, *answers: Any) -> None:
+        self.seen: list[httpx.Request] = []
+        self.answers = list(answers)
+
+    def __call__(self, req: httpx.Request) -> httpx.Response:
+        self.seen.append(req)
+        a = self.answers.pop(0) if self.answers else httpx.Response(200, json={"status": "armed"})
+        if isinstance(a, Exception):
+            raise a
+        return a  # type: ignore[no-any-return]
+
+    def client(self, now: dt.datetime = T) -> ApiClient:
+        return ApiClient(
+            "http://api:8000", "auto-arm", KEY, transport=httpx.MockTransport(self), clock=lambda: now.timestamp()
+        )
+
+
+def decision(folder: Path, day: str = "2026-12-01", **over: Any) -> None:
+    folder.mkdir(exist_ok=True)
+    doc = {"schema": "quantdesk-infra/arm-decision@1", "ny_date": day, "figures_sha256": SHA, "green": True}
+    (folder / f"{day}.json").write_text(json.dumps({**doc, **over}))
+
+
+def ask(tmp: Path, api: Api, now: dt.datetime = T) -> requester.Result:
+    return requester.request(api.client(now), "live-main", tmp / "decisions", tmp / "state", now)
+
+
+@pytest.fixture
+def night(tmp_path: Path) -> Path:
+    decision(tmp_path / "decisions")
+    (tmp_path / "state").mkdir()
+    return tmp_path
+
+
+# ---- request ---------------------------------------------------------------------------------------------------------
+def test_requester_sends_one_signed_request_on_the_one_route(night: Path) -> None:
+    api = Api()
+    got = ask(night, api)
+    assert got.result == "requested" and got.status == 200 and got.exit_code == 0
+    assert len(api.seen) == 1
+    req = api.seen[0]
+    assert req.method == "POST" and req.url.path == "/control/auto_arm"
+    assert json.loads(req.content) == {"account_ref": "live-main", "ny_date": "2026-12-01", "figures_sha256": SHA}
+    assert verify(req.content, req.headers, {"auto-arm": KEY}, T.timestamp()) == "auto-arm"
+
+
+def test_requester_never_sends_twice_in_a_night(night: Path) -> None:
+    api = Api()
+    assert ask(night, api).result == "requested"
+    for s in (5, 60, 300):
+        again = ask(night, api, T + dt.timedelta(seconds=s))
+        assert again.result == "already_sent" and again.exit_code != 0
+    assert len(api.seen) == 1
+
+
+def test_requester_mark_is_on_the_disk_before_the_request_leaves(night: Path) -> None:
+    marks: list[bool] = []
+
+    def h(_req: httpx.Request) -> httpx.Response:
+        marks.append((night / "state" / requester.MARK_FILE).exists())
+        return httpx.Response(200)
+
+    c = ApiClient("http://api:8000", "auto-arm", KEY, transport=httpx.MockTransport(h), clock=lambda: T.timestamp())
+    requester.request(c, "live-main", night / "decisions", night / "state", T)
+    assert marks == [True]
+
+
+@pytest.mark.parametrize(
+    ("answer", "result"),
+    [
+        (httpx.Response(403, json={"status": "refused", "codes": ["DECISION_RED"]}), "refused"),
+        (httpx.Response(409, json={"error": {"codes": ["ALREADY_ATTEMPTED"]}}), "refused"),
+        (httpx.Response(401), "refused"),
+        (httpx.Response(500), "unclear"),
+        (httpx.Response(503), "unclear"),
+        (httpx.Response(302), "unclear"),
+        (httpx.ConnectError("down"), "unclear"),
+        (httpx.ReadTimeout("slow"), "unclear"),
+    ],
+)
+def test_requester_a_refusal_or_a_lost_answer_is_never_sent_again(night: Path, answer: Any, result: str) -> None:
+    api = Api(answer)
+    got = ask(night, api)
+    assert got.result == result and got.exit_code != 0
+    assert ask(night, api, T + dt.timedelta(seconds=30)).result == "already_sent"
+    assert len(api.seen) == 1
+
+
+def test_requester_reports_the_apis_codes_of_a_refusal(night: Path) -> None:
+    got = ask(night, Api(httpx.Response(403, json={"status": "refused", "codes": ["DECISION_STALE", "KILL_IN_FORCE"]})))
+    assert got.codes == ("DECISION_STALE", "KILL_IN_FORCE") and got.status == 403
+
+
+@pytest.mark.parametrize("hms", [(9, 47, 59), (9, 55, 0), (9, 30, 0), (10, 0, 0), (16, 0, 0), (0, 0, 0)])
+def test_requester_outside_the_window_sends_nothing_and_does_not_use_the_night(
+    night: Path, hms: tuple[int, int, int]
+) -> None:
+    api = Api()
+    got = ask(night, api, T.replace(hour=hms[0], minute=hms[1], second=hms[2]))
+    assert got.result == "outside_window" and api.seen == [] and got.exit_code != 0
+    assert not (night / "state" / requester.MARK_FILE).exists()
+    assert ask(night, api).result == "requested"  # the night's one request is still there
+
+
+@pytest.mark.parametrize("hms", [(9, 48, 0), (9, 54, 59)])
+def test_requester_the_window_is_0948_to_before_0955_new_york(night: Path, hms: tuple[int, int, int]) -> None:
+    assert ask(night, Api(), T.replace(hour=hms[0], minute=hms[1], second=hms[2])).result == "requested"
+
+
+def test_requester_does_not_judge_green(night: Path) -> None:
+    """A decision that says red is still sent: refusing it is the api's work, with the api's codes."""
+    decision(night / "decisions", green=False, red=["no_kill"], items={"no_kill": "kill"})
+    api = Api(httpx.Response(403, json={"codes": ["DECISION_RED"]}))
+    got = ask(night, api)
+    assert len(api.seen) == 1 and got.result == "refused" and got.codes == ("DECISION_RED",)
+
+
+@pytest.mark.parametrize(
+    "spoil",
+    [
+        lambda d: (d / "2026-12-01.json").unlink(),
+        lambda d: (d / "2026-12-01.json").write_text("{"),
+        lambda d: (d / "2026-12-01.json").write_text("[]"),
+        lambda d: decision(d, figures_sha256="short"),
+        lambda d: decision(d, figures_sha256=None),
+        lambda d: decision(d, ny_date="2026-11-30"),
+        lambda d: decision(d, schema="quantdesk-infra/arm-confirm@1"),
+    ],
+)
+def test_requester_with_no_readable_decision_for_today_nothing_is_sent(night: Path, spoil: Any) -> None:
+    spoil(night / "decisions")
+    api = Api()
+    got = ask(night, api)
+    assert got.result == "no_decision" and api.seen == [] and got.exit_code != 0
+    assert not (night / "state" / requester.MARK_FILE).exists()
+
+
+def test_requester_yesterdays_decision_is_not_todays(tmp_path: Path) -> None:
+    decision(tmp_path / "decisions", "2026-11-30")
+    (tmp_path / "state").mkdir()
+    api = Api()
+    assert ask(tmp_path, api).result == "no_decision" and api.seen == []
+
+
+def test_requester_a_mark_that_cannot_be_written_sends_nothing(night: Path) -> None:
+    assert os.geteuid() != 0
+    (night / "state").chmod(0o555)
+    api = Api()
+    try:
+        got = ask(night, api)
+    finally:
+        (night / "state").chmod(0o755)
+    assert got.result == "mark_unwritable" and api.seen == []
+
+
+@pytest.mark.parametrize("content", ["", "{", "[]", '{"day": 5}'])
+def test_requester_a_mark_that_cannot_be_read_sends_nothing(night: Path, content: str) -> None:
+    (night / "state" / requester.MARK_FILE).write_text(content)
+    api = Api()
+    assert ask(night, api).result == "mark_unreadable" and api.seen == []
+
+
+def test_requester_the_next_night_is_a_new_night(night: Path) -> None:
+    api = Api()
+    assert ask(night, api).result == "requested"
+    decision(night / "decisions", "2026-12-02")
+    assert ask(night, api, T + dt.timedelta(days=1)).result == "requested"
+    assert len(api.seen) == 2
+
+
+# ---- state -----------------------------------------------------------------------------------------------------------
+AUTO = {
+    "granted": True,
+    "granted_at": "2026-11-30T19:00:00-05:00",
+    "grant_figures_sha256": SHA,
+    "night": {
+        "ny_date": "2026-12-01",
+        "attempted": True,
+        "refused": False,
+        "armed": True,
+        "taken": True,
+        "judged": True,
+    },
+    "outcome": "taken",
+}
+
+
+def state_of(auto: Any, now: dt.datetime = T) -> dict[str, Any] | None:
+    api = Api(httpx.Response(200, json={"arms": [], **({"auto": auto} if auto is not ... else {})}))
+    doc = requester.state(api.client(now), now)
+    assert api.seen[0].method == "GET" and api.seen[0].url.path == "/control/state"
+    return doc
+
+
+def test_requester_state_is_the_document_from_the_apis_auto_object() -> None:
+    assert state_of(AUTO) == {
+        "schema": "quantdesk/auto-arm-state@1",
+        "ny_date": "2026-12-01",
+        "ts": "2026-12-01T14:48:30+00:00",
+        "granted": True,
+        "grant_figures_sha256": SHA,
+        "night": AUTO["night"],
+    }
+
+
+@pytest.mark.parametrize("granted", [False, None, "true", 1, "yes"])
+def test_requester_state_granted_is_true_only_for_exactly_true(granted: Any) -> None:
+    doc = state_of({**AUTO, "granted": granted})
+    assert doc is not None and doc["granted"] is False
+
+
+def test_requester_state_passes_on_only_a_well_formed_hash_and_an_object_night() -> None:
+    doc = state_of({**AUTO, "grant_figures_sha256": "zz", "night": "tonight"})
+    assert doc is not None and doc["grant_figures_sha256"] is None and doc["night"] is None
+
+
+@pytest.mark.parametrize("auto", [..., None, "x", [], 5])
+def test_requester_state_with_no_auto_object_is_no_document(auto: Any) -> None:
+    assert state_of(auto) is None
+
+
+@pytest.mark.parametrize("answer", [httpx.Response(503), httpx.Response(200, json=[]), httpx.ConnectError("down")])
+def test_requester_state_that_cannot_be_read_is_no_document(answer: Any) -> None:
+    assert requester.state(Api(answer).client(), T) is None
+
+
+# ---- the command -----------------------------------------------------------------------------------------------------
+def run(tmp: Path, argv: list[str], api: Api, now: dt.datetime = T) -> tuple[int, list[str]]:
+    out: list[str] = []
+    env = {
+        "QD_ACCOUNT_REF": "live-main",
+        "QD_AUTO_ARM_DECISIONS": str(tmp / "decisions"),
+        "QD_AUTO_ARM_STATE": str(tmp / "state"),
+    }
+    code = requester.main(argv, env, client=lambda _s: api.client(now), now=lambda: now, out=out.append)
+    return code, out
+
+
+def test_requester_command_request_prints_one_line_and_exits_zero_only_when_requested(night: Path) -> None:
+    code, out = run(night, ["request"], Api())
+    assert code == 0 and len(out) == 1
+    assert json.loads(out[0]) == {"result": "requested", "ny_date": "2026-12-01", "status": 200, "codes": []}
+    code, out = run(night, ["request"], Api())
+    assert code != 0 and json.loads(out[0])["result"] == "already_sent"
+
+
+def test_requester_command_state_prints_the_document(night: Path) -> None:
+    code, out = run(night, ["state"], Api(httpx.Response(200, json={"auto": AUTO})))
+    assert code == 0 and json.loads(out[0])["schema"] == "quantdesk/auto-arm-state@1"
+
+
+def test_requester_command_state_prints_nothing_when_it_cannot_be_read(night: Path) -> None:
+    code, out = run(night, ["state"], Api(httpx.Response(503)))
+    assert code != 0 and out == []
+
+
+@pytest.mark.parametrize("argv", [[], ["arm"], ["request", "now"], ["state", "--force"]])
+def test_requester_command_knows_two_words_only(night: Path, argv: list[str]) -> None:
+    api = Api()
+    code, out = run(night, argv, api)
+    assert code != 0 and out == [] and api.seen == []
+
+
+def test_requester_command_needs_an_account(night: Path) -> None:
+    api = Api()
+    code = requester.main(["request"], {}, client=lambda _s: api.client(), now=lambda: T, out=lambda _s: None)
+    assert code != 0 and api.seen == []
+
+
+def test_requester_has_one_key_of_its_own_and_reads_no_other_secret(tmp_path: Path) -> None:
+    assert set(requester.RequesterSecrets.model_fields) == {"qd_auto_arm_key"}
+    (tmp_path / "qd_auto_arm_key").write_text("k" * 32)
+    (tmp_path / "qd_publish_key").write_text("the gateway's own")
+    s = requester.RequesterSecrets.load(secrets_dir=tmp_path)
+    assert s.qd_auto_arm_key.get_secret_value() == "k" * 32 and not hasattr(s, "qd_publish_key")
