@@ -193,6 +193,10 @@ dealt with.
   later nights are off. To stop tonight as well, disarm or set a kill.
 - **You disarm while the service cannot read the api:** it takes effect at the next good read. Until then the service
   takes no entry (`DISARMED_ARM_SOURCE_UNREACHABLE`), and stops and exits go on.
+- **You disarm at the console and arm again by hand, and the service refuses the new arming (`ARM_REFUSED`):** nothing is
+  armed. The earlier arming, automatic or yours, ended when the api served the new one, also when the new one does not
+  pass. No entry goes in; what is open keeps its stop and is closed as ever. The new arming is asked again at every poll
+  and counts from the moment it passes, so put the cause right or arm once more.
 - **You disarm at the console on the first automatic night:** that night does not pass, also when its trade was perfect,
   and it is no fault: no page, no `auto-arm-suspended`. The next automatic night is the one-contract test again. See
   `held` at the 16:45 job below.
@@ -211,8 +215,15 @@ service no poll, exit or sell waits for a report. Only a scheduled job sends its
 answer. What is still owed is in the data folder's `disarm-reports.json`, and the next process goes on with it.
 
 A report leaves only in a poll that has just read which arming the api serves. While that read fails none leaves, and one
-that is due is paged as one with no answer. A disarm made before the service's first good read belongs to the arming in
-its own journal; when the api then serves another one, or the journal holds none, the report is dropped.
+that is due is paged as one with no answer.
+
+A fault can be found in the very poll that first reads your arming, because the poll looks at the clock before it asks
+the api. You armed while the service was down and this host's clock is off, for example. That disarm belongs to the
+arming the poll then reads: the api is told, and that arming never trades, also after a restart and whatever the api goes
+on serving. Put the cause right and arm once more. A disarm made at any other moment before the service's first good read
+belongs to the arming in its own journal; when the api then serves another one, or the journal holds none, the report is
+dropped. The same holds when that poll's own read of the api failed: an arming read by a later poll may be a newer one,
+so it is taken, and a clock that is still off disarms it at the next clock read, 30 s later at most.
 
 **One limit, known and left: arm once more.** A report that was already on its way when you armed again, or whose poll
 had read the api a moment before, can reach the api after your new arming, and the api ends whatever it holds. The
@@ -232,7 +243,7 @@ has read since.
 `auto-arm.lock` is the lock for these files and for the night's record: empty, and never to be removed while the service or a job runs. Whoever cannot
 get it in half a second clears nothing; a stop is written without it and then written again.
 
-### Two limits, known and left
+### Three limits, known and left
 
 - **The data folder is read-only when the arming is judged, then becomes writable and the service restarts the same
   morning.** The refusal (`AUTO_MARK_UNWRITABLE`) could not be recorded, so the next process judges the same arming
@@ -240,9 +251,13 @@ get it in half a second clears nothing; a stop is written without it and then wr
 - **The disk is full, or the file cannot be written, at the moment of a stop, and the service restarts before it could be
   written.** The stop was kept in memory only and is forgotten: with no automatic night on record as in force, nothing
   suspends the next one, and the old yes still stands. The page `AUTO_SUSPEND_UNWRITTEN` is the one sign.
+- **On the first automatic night, someone removes a trade file or the `trades` folder while the service runs.** The one
+  entry of that night is counted from those files, so a second one would pass. The service itself never removes either.
+  Without `auto-arm-first-night` nothing is let through: a missing file counts as `pending`, and the one entry holds.
 
-After either (`AUTO_NIGHT_UNWRITABLE`, `AUTO_MARK_UNWRITABLE` or `AUTO_SUSPEND_UNWRITTEN`): withdraw the standing yes at
-the console first, then free the disk, then restart if needed, and give the yes again when all is well.
+After either of the first two (`AUTO_NIGHT_UNWRITABLE`, `AUTO_MARK_UNWRITABLE` or `AUTO_SUSPEND_UNWRITTEN`): withdraw
+the standing yes at the console first, then free the disk, then restart if needed, and give the yes again when all is
+well.
 
 A start judges the night's record only once it holds the process lock: a second start beside a running gateway is
 refused (`GATEWAY_ALREADY_RUNNING`) and touches neither `auto-arm-suspended` nor `auto-arm-night`.
@@ -286,9 +301,10 @@ line, listed below.
 A clean night with a trade can still be `held` (in the same log line): it does not pass, the first night's limits stay,
 and nothing is paged or suspended, because it is no fault.
 
-- `OWNER_DISARMED`: you disarmed at the console between the take and the session's end. The night's
-  record says `owner_disarmed`, from the poll at which the api stopped serving the arming before its time, and it stays for
-  that night, also when you arm by hand after it. The journal has no row of it: its `disarm` rows are the service's own
+- `OWNER_DISARMED`: the api ended the arming before its time: your disarm or your kill, between the take and the
+  session's end. The night's record says `owner_disarmed`, from the poll at which the api stopped serving the arming, and
+  it stays for that night, also when you arm by hand after it. A night with a kill is not clean either: the marker says
+  `KILL`. The journal has no row of it: its `disarm` rows are the service's own
   stops, and each of today's is a fault. Switching automatic arming off after the noted take is no disarm: that night can
   pass.
 - `NOT_SEEN_TO_ITS_END`: the service did not see the api serve the arming up to its end, so you may have disarmed. The

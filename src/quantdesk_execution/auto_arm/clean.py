@@ -25,7 +25,8 @@ Each clause has ONE durable source, and a source that cannot be read gives "not 
 HELD. A clean first night has no disarm of the owner's either. That is his act and no fault: the night does not pass, the
 one-contract test goes on, and no marker is written and nothing is paged. Two sources:
 
-    he disarmed        `owner_disarmed` in the night's record: the api ended a taken automatic arming before its time
+    he disarmed        `owner_disarmed` in the night's record: the api ended the arming before its time: the owner's
+                       disarm or his kill (a night with a kill is not clean either: the marker says `KILL`)
     not known          the night's record does not say that the api served the arming up to its end (`seen_out`): the api
                        could not be read then, so he may have disarmed
 
@@ -173,7 +174,8 @@ def judge(
     when they could not be read. `suspended`: the marker is there or cannot be read, or a stop came in the night. `lost_page`: True, False, or
     None for "not known". Only exactly True and exactly False are answers.
     `issued_at`: the arming this chain took tonight, as its record names it; None when it took none.
-    `seen_out`: the api was seen to serve it up to its end. `owner_disarmed`: it was seen to end it before."""
+    `seen_out`: the api was seen to serve it up to its end. `owner_disarmed`: it was seen to end it before:
+    the owner's disarm or his kill."""
     why: list[str] = []
     if positions is None:
         why.append("POSITIONS_UNREADABLE")

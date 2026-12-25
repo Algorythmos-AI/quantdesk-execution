@@ -12,10 +12,17 @@ takes a second identical one as the same report and writes nothing. It ends when
   disarm it hears for the first time, so a late report would end that later one.
 
 So a report leaves only in a poll that has itself read which arming the api serves (`step`'s `read`). A poll whose read
-failed sends nothing: what it does not know may be the owner's newer arming. A disarm made before this process's first
-good read (`UNKNOWN`) is of the arming this service has journalled as its own, and of no other: no two clocks are ever
-compared. With nothing journalled there is nothing to end, and the report is dropped. What stays is a report that was on
-its way when the owner armed again: the api may hear it after his arming and end that one.
+failed sends nothing: what it does not know may be the owner's newer arming. No two clocks are ever compared. Of which
+arming a disarm is:
+
+- one made in a poll before that poll's own good read (`early`: the clock is read before the arming) is of the arming
+  that read shows, whatever this service has journalled. The gateway does not take that arming as armed (`_hold_over`);
+- any other is of the arming that the last good read showed. Before this process's first good read (`UNKNOWN`) it is of
+  the arming this service has journalled as its own, and of no other. With nothing journalled it is of none that this
+  service knows, and the report is dropped. So is that of a poll whose own read failed or never came, or showed none.
+
+What stays is a report that was on its way when the owner armed again: the api may hear it after his arming and end that
+one.
 
 What is owed is in `disarm-reports.json` before it leaves, so the next process goes on with it. Only the process that
 polls reads or writes that file: a scheduled job beside the gateway sends its own disarm once, at once (`send_now`), and
@@ -59,6 +66,7 @@ class _Owed:
     arm: str | None  # `arm_id` of the arming the api served at the disarm; None: it served none
     at: dt.datetime | None = None
     sent: int = 0
+    early: bool = False  # made in the poll now on its way, which has not read the arming yet; never on the disk
 
     def due(self, now: dt.datetime) -> bool:
         if self.at is None:
@@ -129,14 +137,20 @@ class DisarmReports:
         """The arming the api serves now, as this poll read it. `own`: the last arming this service journalled, as it
         stands before this poll takes one."""
         now_served = self._served = arm_id(raw)
-        if own is not None:
-            for o in self._owed:
-                o.arm = arm_id(own) if o.arm == UNKNOWN else o.arm
+        moved = False
+        for o in self._owed:
+            if o.early and raw is not None:
+                o.arm, moved = now_served, True
+            elif own is not None and o.arm == UNKNOWN:
+                o.arm = arm_id(own)
+            o.early = False
+        if moved:
+            self._save()  # the next process tells it over that arming and no other
         self._replace([o for o in self._owed if o.arm != UNKNOWN and now_served in (None, o.arm)])
 
-    def owe(self, rec: Mapping[str, Any]) -> None:
+    def owe(self, rec: Mapping[str, Any], *, early: bool = False) -> None:
         self.restore()
-        self._owed.append(_Owed(dict(rec), self._served))
+        self._owed.append(_Owed(dict(rec), self._served, early=early))
         self._save()
 
     def _replace(self, owed: list[_Owed]) -> None:
@@ -169,6 +183,8 @@ class DisarmReports:
         """Once a poll. True when a report left: the poll makes no other api call. `read`: this very poll has read which
         arming the api serves, and `served` was told; without it nothing leaves, and one that is due is paged as one with
         no answer."""
+        for x in self._owed:
+            x.early = False  # this poll's read did not come
         self._collect()
         now = self.now()
         self._replace([o for o in self._owed if o.today(now)])

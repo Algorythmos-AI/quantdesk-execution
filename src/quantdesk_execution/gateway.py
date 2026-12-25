@@ -389,6 +389,8 @@ class Gateway:
         self.report_disarm, self.arrival = report_disarm, arrival
         self._untold = False  # a poll is on its way and has not come to its api call yet
         self._arm_read = False  # this very poll has read which arming the api serves
+        self._unread = False  # a poll is on its way and has not asked which arming the api serves yet
+        self._early: dict[str, bool] = {}  # the disarms made in it so far: code -> not one that stood already
         self.disarm_told = DisarmReports(
             data_dir, lambda rec: self.report_disarm(rec) if self.report_disarm is not None else True, now,
             self._page_once, polls=polls,
@@ -477,6 +479,7 @@ class Gateway:
         self._journal_arm: str | None = None  # the last arm record accepted before a restart
         self._journal_arm_gone = False  # since this start the source answered without the journal's arming
         self._journal_disarms: dict[str, str] = {}  # and the disarms journalled after it: a restart keeps them
+        self._over = self._saved_over()  # an arming that was first read by the poll that found a fault, and its disarms
         self._lease_journalled: tuple[str, int] | None = None  # the (holder, token) this process last journalled
         self._position_findings: set[tuple[str, str]] = set()  # R1: (code, symbol) the last reconciled view held
         self._finding_views = 0  # R1: the reconciled views that held a position finding since the count last began
@@ -792,29 +795,49 @@ class Gateway:
         with self.lock:
             code = fault_code(reason)
             self.auto.suspend(code)  # every disarm keeps automatic arming off, a repeated one too
+            if self._unread:
+                self._early.setdefault(code, code not in self.disarmed)
             if code in self.disarmed:
                 return
             self._drop_kept()  # B1: before the disarm takes its time, so no kept answer is stamped later than it
             self.disarmed[code] = to_utc_iso(self.now())
             self._marker(False)
             self.page(f"DISARMED_{code}")
-            rec = {
-                "schema": "quantdesk/control@1",
-                "type": "disarm",
-                "account_ref": self.account_ref,
-                "reason_code": code,
-                "actor": "execution",
-                "ts": to_utc_iso(self.now()),
-            }
-            try:
-                self.j.append(rec)
-            except JournalError:
-                pass
+            rec = self._disarm_row(code)
             self._persist_disarms()
             if self.report_disarm is not None:  # the api shows armed until it hears; the gateway is not
-                self.disarm_told.owe(rec)  # a poll tells it, after its protective work (`_tell_disarm`)
+                # a poll tells it, after its protective work (`_tell_disarm`)
+                self.disarm_told.owe(rec, early=self._unread)
                 if not self.disarm_told.polls:
                     self.disarm_told.send_now()
+
+    def _disarm_row(self, code: str) -> dict[str, Any]:
+        rec = {
+            "schema": "quantdesk/control@1",
+            "type": "disarm",
+            "account_ref": self.account_ref,
+            "reason_code": code,
+            "actor": "execution",
+            "ts": to_utc_iso(self.now()),
+        }
+        with contextlib.suppress(JournalError):
+            self.j.append(rec)
+        return rec
+
+    def _hold_over(self, raw: str, early: Mapping[str, bool]) -> None:
+        """The faults this poll found before it read the arming are over the arming it then read, one that this service
+        has not taken yet (a clock that is off, with him arming while the service was down). They are kept with it: it
+        may be taken by this poll or a later one, by this process or the next, and is never armed over them. Only a
+        newer arming of his is. A fault that stood already, for an earlier arming, is a new disarm of this one, once."""
+        if not early:
+            return
+        known = self._saved_disarms(raw)
+        for code, new in early.items():
+            if not new and code not in known:
+                self.disarmed.pop(code, None)
+                self.disarm(DisarmReason(code))
+        self._over = raw, {**{code: self.disarmed[code] for code in early}, **known}
+        self._persist_disarms()
 
     def _tell_disarm(self) -> bool:
         """The poll's one api call, when a disarm is still to be told. Never raises."""
@@ -852,6 +875,7 @@ class Gateway:
                         "arm": self.arm_seen or self._journal_arm,
                         "codes": self.disarmed,
                         "latch_fault": self.latch_fault,
+                        "over": {"arm": self._over[0], "codes": self._over[1]},
                     },
                     sort_keys=True,
                 ),
@@ -860,11 +884,20 @@ class Gateway:
             self._page_once("DISARM_FILE_UNWRITABLE")
 
     def _saved_disarms(self, raw: str) -> dict[str, str]:
+        over = dict(self._over[1]) if self._over[0] == raw else {}
         try:
             d = json.loads((self.data_dir / "disarms.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            return {}
-        return dict(d.get("codes") or {}) if d.get("arm") == raw else {}
+            return over
+        return {**over, **(dict(d.get("codes") or {}) if d.get("arm") == raw else {})}
+
+    def _saved_over(self) -> tuple[str | None, dict[str, str]]:
+        """What the last process kept with an arming it may not have taken (`_hold_over`)."""
+        try:
+            d = json.loads((self.data_dir / "disarms.json").read_text(encoding="utf-8"))["over"]
+            return (str(d["arm"]), {str(k): str(v) for k, v in d["codes"].items()}) if d["arm"] else (None, {})
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return None, {}
 
     def _saved_latch_fault(self, raw: str) -> bool:
         """Whether this arming's LATCH disarm was marked a fault. Asked only when there is one. A disarms.json that
@@ -1076,6 +1109,7 @@ class Gateway:
 
     def _read_arm(self, account: Account | None) -> None:
         asked = self.now()
+        early, self._early, self._unread = self._early, {}, False
         try:
             doc = self.arm_source()
         except Exception:  # noqa: BLE001 — an arming source that cannot be read arms nothing: entries off
@@ -1103,14 +1137,22 @@ class Gateway:
             self.arm_refused = ["ARM_INVALID"]
             self._page_once("ARM_REFUSED")
             return
-        if self.arming is not None and rec.issued_at <= self.arming.issued_at:
-            return
+        held = self.arming is not None
+        if self.arming is not None:
+            if rec.issued_at <= self.arming.issued_at:
+                return
+            # the api serves a newer one: the older is over, whether or not the new one passes. He made it with the
+            # figures he wants now, and the api holds one arming. What is open stays managed, as at every end of one;
+            # `_mirror_marker` takes the armed marker off after this read
+            self._drop_kept()  # G-2: no kept answer says armed once the newer one is read
+            self.arming = None
+        self._hold_over(raw, early)
         issued = rec.issued_at.astimezone(et(dt.date(2000, 1, 1), "00:00").tzinfo).date()
         auto = auto_arm.is_auto(rec)  # judged once by the chain, never restored: it comes before the restore
         judged = None
         if auto:
             judged = self.auto.judge(
-                raw, rec, self.env, lambda: self.pre_arm_codes(rec, account), armed=self.arming is not None,
+                raw, rec, self.env, lambda: self.pre_arm_codes(rec, account), armed=held,
                 starting=lambda: self._starting_codes(account),
             )  # fmt: skip
             if judged is None:
@@ -1156,12 +1198,17 @@ class Gateway:
             self.auto.settle(self.arm_refused)
             return
         self._drop_kept()  # G-2: an answer kept before this arming was taken is not this arming's
-        self.arm_seen, self.arming, self.arm_refused, self.disarmed = raw, rec, [], {}
+        over = self._saved_disarms(raw)  # the faults of the poll that first read it (`_hold_over`), else none
+        self.arm_seen, self.arming, self.arm_refused, self.disarmed = raw, rec, [], over
         self.latch_fault = False
         self._size_floor(rec)
         self._read_flows()
         self._journal_arm, self._journal_disarms, self._journal_arm_gone = raw, {}, False
-        self._marker(True)
+        if over:  # after its own row in the journal, where a restart looks for them
+            for code in sorted(over):
+                self._disarm_row(code)
+            self._persist_disarms()
+        self._marker(self.armed())
         self.auto.settle([])
 
     # ---- time and calendar ---------------------------------------------------------------------------------------
@@ -1512,6 +1559,7 @@ class Gateway:
         with self.lock, self.lease.turn():  # DB-0: one limit for all this poll's waiting on the lease store
             start, self._view_reads = self.monotonic(), []
             self._untold, self._arm_read = True, False
+            self._unread, self._early = True, {}
             try:
                 self.disarm_told.restore()
                 with self.oms.s.turns.one("poll"):
@@ -1521,6 +1569,7 @@ class Gateway:
                 self._drop_kept()  # G-2: nor is an earlier answer given after a poll that raised
                 raise
             finally:
+                self._unread = False  # a poll that raised before its read: the next disarm is not of a poll
                 if self._untold:  # the poll raised on its way: a disarm it made is told all the same
                     self._tell_disarm()
                 self._log_hold(self.monotonic() - start)
