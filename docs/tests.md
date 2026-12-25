@@ -1878,6 +1878,7 @@ unit/test_database_lost_calls.py, two to four trades behind the real call budget
 - `test_db3_of_two_sells_the_last_one_ends_the_way_back`
 - `test_db3_an_engines_sell_from_before_the_outage_is_undone_the_same_way`
 - `test_db3_with_no_outage_no_exit_ever_opens_a_way_back`
+- `test_db3_the_store_back_another_trades_exit_waits_under_its_stop_or_holds_every_call`
 - `test_db3_with_every_window_used_up_from_one_call_on_the_trade_ends_flat_or_under_its_stop`
 
 unit/test_database_lost_age.py, when nobody has asked the store for a while:
@@ -1917,4 +1918,5 @@ unit/test_database_lost_delivery.py, a delivery beside the trades, and an error 
 outage/test_database_lost_outage.py, in real time against a real Postgres, about two minutes each (as above):
 
 - `test_db3_a_real_outage_ends_with_the_stop_back_in_time_and_the_next_gateway_alone`
+- `test_db1_a_gateway_that_hangs_after_a_freeze_keeps_the_next_one_out_for_as_long_as_it_lives`
 - `test_db2_a_real_outage_closes_the_trade_when_the_sell_fills_and_the_lease_is_renewed_after`

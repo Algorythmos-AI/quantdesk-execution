@@ -37,7 +37,8 @@ class Watched:
     """The store the gateway ships with, and when its last good renewal began."""
 
     def __init__(self, server: Server, clock: Any) -> None:
-        self.store = runtime.lease_store(PostgresLeaseStore(server.execution))
+        self.inner = PostgresLeaseStore(server.execution)
+        self.store = runtime.lease_store(self.inner)
         self.clock, self.good_at = clock, 0.0
         self.turn = self.store.turn
 
@@ -53,6 +54,22 @@ class Watched:
 
     def current(self, ref: str) -> tuple[str, int, bool] | None:
         return self.store.current(ref)
+
+    def attempt_s(self) -> float | None:
+        """How long the call to the store that nobody waits for any more has been under way (None: there is none)."""
+        call = self.store._call
+        return None if call is None else time.monotonic() - call.started
+
+    def end(self) -> None:
+        """What the end of the gateway's process does to its connection, also to one that is just being made."""
+        self.inner.cut()
+
+    def again(self) -> None:
+        """It may connect again."""
+        until = time.monotonic() + 15
+        while self.attempt_s() is not None and time.monotonic() < until:
+            time.sleep(0.1)
+        self.inner.discard()
 
 
 def begin(server: Server, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Sim:
@@ -80,6 +97,8 @@ def times(s: Sim, fault: str) -> None:
 def test_db3_a_real_outage_ends_with_the_stop_back_in_time_and_the_next_gateway_alone(
     server: Server, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str
 ) -> None:
+    """The old gateway's process ends before the server is back. This scene once left it alive and never polled again,
+    and the hand-over then hung on the moment of the return: the test after this one has that scene, on its own."""
     s = begin(server, tmp_path, monkeypatch)
     getattr(server, fault)()
     s.run(122)
@@ -89,6 +108,7 @@ def test_db3_a_real_outage_ends_with_the_stop_back_in_time_and_the_next_gateway_
     assert s.stop_rests() and s.sent("place", "stop")[-1] <= WINDOW_S - 20
     assert max(a for a, _, _ in s.log) < WINDOW_S
     assert s.latched and s.paged("LATCH_DATABASE_LOST") == s.paged("DATABASE_LOST_STOP_KEPT") == 1
+    s.store.end()  # type: ignore[attr-defined]
     {"pause": server.unpause, "stop": server.start, "cut": server.mend}[fault]()
     other = Lease(runtime.lease_store(PostgresLeaseStore(server.execution)), "live-main", "gw-2")
     # Our old session may hold the lock for a moment. A frozen server also carries out, once it runs again, the renewal
@@ -99,9 +119,49 @@ def test_db3_a_real_outage_ends_with_the_stop_back_in_time_and_the_next_gateway_
         time.sleep(0.2)
     print(f"HAND-OVER {fault}: {round(time.monotonic() - back, 1)} s after the server's return")
     before = len(s.log)
+    s.store.again()  # type: ignore[attr-defined]  # and if it did run on, it sends nothing
     for _ in range(4):
         s.poll()
     assert len(s.log) == before and s.r.lease.token is None and other.acquire()
+
+
+def test_db1_a_gateway_that_hangs_after_a_freeze_keeps_the_next_one_out_for_as_long_as_it_lives(
+    server: Server, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Split from the test above, which now and then met this scene by chance: the frozen server runs again while the
+    old gateway is just connecting. That attempt goes through and takes the lock and the row, and then the gateway
+    hangs. Its session keeps the lock, also once the row has run out: the next gateway is refused, so there is never a
+    second writer, and the stop rests, and nobody manages the trade until the old process has ended."""
+    s = begin(server, tmp_path, monkeypatch)
+    old: Any = s.store
+    server.pause()
+    s.run(122)
+    assert s.stop_rests() and s.r.lease.token is None
+    sent = len(s.log)
+    until = time.monotonic() + 60
+    while (under_way := old.attempt_s()) is None or under_way > 2.5:  # a connect is given up after 5 s
+        assert time.monotonic() < until
+        s.r.lease.acquire()
+    server.unpause()  # and from here the old gateway asks nothing more
+    locked = "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND granted"
+    row = "SELECT holder, expires_at > now() FROM lease.qd_execution_lease"
+    time.sleep(6)
+    assert old.attempt_s() is None and server.admin(locked)[0][0] == 1
+    assert server.admin(row) == [(s.r.lease.holder, True)]
+    server.admin("UPDATE lease.qd_execution_lease SET expires_at = now() - interval '1 s'")  # its two minutes are over
+    other = Lease(runtime.lease_store(PostgresLeaseStore(server.execution)), "live-main", "gw-2")
+    for _ in range(5):
+        assert not other.acquire() and other.token is None
+        time.sleep(1)
+    assert server.admin(row) == [(s.r.lease.holder, False)] and s.r.lease.token is None
+    assert len(s.log) == sent and s.stop_rests()
+    old.end()
+    ended = time.monotonic()
+    while not other.acquire():
+        assert time.monotonic() < ended + 20
+        time.sleep(0.2)
+    print(f"\nHUNG: the next gateway {round(time.monotonic() - ended, 1)} s after the old process ended")
+    assert server.admin(row) == [("gw-2", True)] and len(s.log) == sent and s.stop_rests()
 
 
 def test_db2_a_real_outage_closes_the_trade_when_the_sell_fills_and_the_lease_is_renewed_after(

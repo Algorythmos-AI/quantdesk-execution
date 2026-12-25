@@ -201,6 +201,10 @@ A trade that is held back pages these and not `FLATTEN_FAILED`: the cut-off is a
 - The gateway restarts while the store is away: it holds no lease and sends nothing. The stops at the broker stay.
 - **After a freeze the next gateway can wait one more TTL** (above): about 120 s from the store's return, when the old
   gateway is gone. There are never two holders, and the stops rest meanwhile.
+- **A gateway that hangs after a freeze, its connection alive, keeps the next one out for as long as it lives,** also when
+  the row has run out: its session holds the lock. Nobody manages a trade then, but there is no second writer, and the
+  stops rest. The next gateway pages `LEASE_LOST` when it holds a trade, and its `/health` names `LEASE_NOT_HELD`, for
+  longer than the two minutes above. End the old gateway's process; the next poll of the new one then gets the lease.
 - **A restart just as the store comes back, with a sell of this rule still working,** forgets the calls held for undoing it.
   The next gateway takes the sell back like any other. With every window used up by other traffic its cancel can be
   refused: in 7 to 11 of 120 simulated nights with sells that do not fill, the sell then went on working, with no stop,
