@@ -1,0 +1,435 @@
+"""The holes found in the automatic-arming prototype, each pinned through the real gateway. Carried from the
+prototype's hole tests with the interface's names (every change is listed in the pull request text):
+
+Hole B   a stop the api never heard of must still keep automatic arming off: a durable marker on this disk, set by
+         every real fault, kill or loss limit (armed or not), cleared by the owner alone. A missing confirmation, the
+         end of the window and the owner's own disarm at the api set none.
+Hole C1  no entry between an automatic arming and root's confirmation; no confirmation by 09:59, the arming is dropped.
+Hole C2  the api withdraws an arming it has no take report for; here, what execution does when it reads none.
+Hole F   the first automatic night allows one entry, whatever became of it.
+
+THESE TESTS NEED THE GATEWAY'S HOOKS. The chain they test is in this branch (`quantdesk_execution.auto_arm`, with
+its own unit tests); the few lines in the gateway that call it are not, because the gateway has one writer at a
+time. Until the hooks land, every test here whose name starts `test_hole_` fails on its assertion: that is a missing
+hook, not a broken build. The tests named `test_b_`, `test_c1_` and `test_c2_` pin behaviour that must stay."""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+import os
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+from quantdesk_core.clock import ET
+from quantdesk_core.kill import KillFiles
+from quantdesk_core.safety import DisarmReason
+
+from doubles.rig import Rig
+from quantdesk_execution import gateway
+from quantdesk_execution.auto_arm import marker as marker_file
+from quantdesk_execution.auto_arm import night as night_file
+from quantdesk_execution.reconcile import eod
+from quantdesk_execution.risk import latches as latch_files
+from unit import auto_arm_rig as proto  # the rig helpers: `rig`, `issue`, `touch`, `later`, `arms`
+
+T = proto.T  # Tue 1 Dec 2026, 09:48 New York: the first second of the request window
+
+SUSPENDED_FILE = marker_file.FILE  # `auto-arm-suspended`, in the data folder: written at every disarm, kill, latch
+SUSPENDED_CODE = "AUTO_SUSPENDED"  # why an automatic arming is refused while that file is there
+UNCONFIRMED_CODE = "AUTO_UNCONFIRMED"  # why an entry is refused before the confirmation
+CONFIRM_BY = dt.time(9, 59)  # the confirmation's deadline, New York
+ONE_ENTRY_CODE = "AUTO_FIRST_NIGHT_ONE_ENTRY"  # why a second entry is refused on the first night
+
+
+# ---- helpers ---------------------------------------------------------------------------------------------------------
+def take(r: Rig) -> None:
+    """Everything green: an automatic arming issued this second and read by the gateway."""
+    proto.issue(r)
+    r.gw.poll()
+
+
+def confirm(r: Rig) -> None:
+    """Root's confirmation of tonight's arming, written now into its dated file in the decisions folder (schema,
+    today's date, the time, the figures hash of the standing yes), then one poll."""
+    assert isinstance(r, proto.AutoRig)
+    day = r.gw.ny_date().isoformat()
+    doc = {
+        "schema": "quantdesk-infra/arm-confirm@1",
+        "ny_date": day,
+        "ts": r.clock().isoformat(),
+        "figures_sha256": proto.SHA,
+    }
+    (r.decisions / f"{day}.confirm.json").write_text(json.dumps(doc), encoding="utf-8")
+    r.gw.poll()
+
+
+def taken_and_confirmed(r: Rig) -> None:
+    take(r)
+    confirm(r)
+    assert r.gw.armed() and r.gw.arming is not None and r.gw.arming.actor == "auto.standing", r.gw.arm_refused
+
+
+def enter(r: Rig, symbol: str, **kw: Any) -> tuple[dict[str, Any], Any]:
+    r.beat()
+    r.quotes.set(symbol, "19.99", "20.01")
+    doc = r.intent(symbol=symbol, **kw)
+    return doc, r.submit(doc)
+
+
+def next_night(r: Rig, *, days: int = 1, restart: bool = False) -> None:
+    """The same disk at 09:48 on a later session day: the api's window ended at the close, the pager check passed
+    again, the kill folder was not touched since yesterday. Optionally a new process."""
+    r.arm_record = None
+    r.gw.poll()
+    r.clock.t = (r.clock() + dt.timedelta(days=days)).astimezone(ET).replace(hour=9, minute=48, second=0, microsecond=0)
+    if restart:
+        r.restart()
+    r.verify_pager()
+    r.beat()
+    r.gw.poll()
+    r.gw.poll()
+    r.pages.clear()
+
+
+# ---- hole B ----------------------------------------------------------------------------------------------------------
+def _fault(r: Rig) -> None:
+    r.gw.disarm(DisarmReason.CLOCK_SKEW)
+
+
+def _kill_then_clear(r: Rig) -> None:
+    """A kill on the host, seen by one poll, then `clear`: no file is left, only the disarm it caused."""
+    r.kill(1)
+    proto.touch(r)
+    r.gw.poll()
+    KillFiles(r.control, r.engines[0], engines=r.engines).clear("root", "host", "HOST", r.clock())
+    proto.touch(r)
+
+
+def _day_loss_limit(r: Rig) -> None:
+    """The day's loss latch: it ends with the day by itself, the suspension must not."""
+    r.gw.latches.trip("day", r.gw.ny_date().isoformat(), "DAY_LOSS", r.clock())
+
+
+STOPS: dict[str, Callable[[Rig], None]] = {"fault": _fault, "kill_cleared": _kill_then_clear, "loss": _day_loss_limit}
+
+
+def stopped(tmp: Path, name: str) -> Rig:
+    r = proto.rig(tmp)
+    taken_and_confirmed(r)
+    proto.later(r, 10)
+    STOPS[name](r)
+    r.beat()
+    r.gw.poll()
+    assert not r.gw.armed()
+    return r
+
+
+@pytest.mark.parametrize("name", STOPS)
+def test_hole_b_every_disarm_kill_or_loss_limit_leaves_a_durable_suspended_marker(tmp_path: Path, name: str) -> None:
+    r = stopped(tmp_path, name)
+    assert len(r.disarm_reports) == 1  # an execution-side stop is told to the api, as today
+    assert (r.data / SUSPENDED_FILE).exists()
+
+
+@pytest.mark.parametrize("name", STOPS)
+def test_hole_b_the_next_nights_automatic_arming_is_refused_though_the_api_never_heard(
+    tmp_path: Path, name: str
+) -> None:
+    """Execution's own report of the disarm may be lost (the rig's api is not asked here at all): the next night the
+    api serves a new, valid automatic arming, and execution alone must refuse it."""
+    r = stopped(tmp_path, name)
+    next_night(r)
+    take(r)
+    assert not r.gw.armed()
+    assert SUSPENDED_CODE in r.gw.arm_refused and proto.arms(r) == 1
+
+
+@pytest.mark.parametrize("name", STOPS)
+def test_hole_b_the_suspension_survives_a_restart(tmp_path: Path, name: str) -> None:
+    r = stopped(tmp_path, name)
+    next_night(r, restart=True)
+    take(r)
+    assert not r.gw.armed()
+    assert SUSPENDED_CODE in r.gw.arm_refused and proto.arms(r) == 1
+
+
+def test_hole_b_nothing_but_the_owner_clears_it_not_a_new_day_a_restart_or_a_kill_clear(tmp_path: Path) -> None:
+    """One class of suspension, `until the owner clears it`: a week of new days, restarts and `clear` change nothing."""
+    r = stopped(tmp_path, "fault")
+    armed_on: list[str] = []
+    for restart in (False, True, False, True, False):  # Wed 2 Dec to Tue 8 Dec, session days only
+        days = 3 if r.clock().astimezone(ET).weekday() == 4 else 1
+        next_night(r, days=days, restart=restart)
+        KillFiles(r.control, r.engines[0], engines=r.engines).clear("root", "host", "HOST", r.clock())
+        proto.touch(r, r.clock() - dt.timedelta(hours=1))
+        take(r)
+        if r.gw.armed():
+            armed_on.append(r.gw.ny_date().isoformat())
+    assert armed_on == []
+    assert (r.data / SUSPENDED_FILE).exists()
+
+
+def test_hole_b_a_kill_while_no_arming_is_held_suspends_too(tmp_path: Path) -> None:
+    """A kill set and cleared on the host during the evening, with nothing armed: execution saw it in a poll."""
+    r = proto.rig(tmp_path, now=T.replace(hour=20))
+    _kill_then_clear(r)
+    r.gw.poll()
+    next_night(r)
+    take(r)
+    assert not r.gw.armed()
+    assert SUSPENDED_CODE in r.gw.arm_refused
+
+
+def test_hole_b_a_disarm_of_the_owners_own_arming_suspends_too(tmp_path: Path) -> None:
+    """`After a fault, a kill, a disarm or a loss limit it stays off`: whose arming was disarmed does not matter."""
+    r = proto.rig(tmp_path)
+    r.arm(env="paper", issued_at=r.clock().isoformat())
+    assert r.gw.armed()
+    _fault(r)
+    next_night(r)
+    take(r)
+    assert not r.gw.armed()
+    assert SUSPENDED_CODE in r.gw.arm_refused
+
+
+def test_hole_b_a_kill_between_the_take_and_the_confirmation_suspends(tmp_path: Path) -> None:
+    r = proto.rig(tmp_path)
+    take(r)
+    proto.later(r, 5)
+    _kill_then_clear(r)
+    r.gw.poll()
+    assert not r.gw.armed()
+    next_night(r)
+    take(r)
+    assert not r.gw.armed()
+    assert SUSPENDED_CODE in r.gw.arm_refused and (r.data / SUSPENDED_FILE).exists()
+
+
+def test_hole_b_a_reconcile_mismatch_found_after_the_window_suspends_the_next_night(tmp_path: Path) -> None:
+    """16:45: the end-of-day job finds a mismatch and writes its block, as today (`eod.write_block` is all of the
+    job this test needs). The block already refuses the next arming by its own code, for as long as that file is
+    there; what is missing is the suspension, which only the owner's own clearing ends."""
+    r = proto.rig(tmp_path)
+    taken_and_confirmed(r)
+    r.arm_record = None  # 16:00: the api's window ended
+    _to(r, 16, 45, step=900)
+    eod.write_block(r.data, eod.EodResult(r.gw.ny_date(), mismatches=["X"]))
+    r.gw.poll()
+    assert (r.data / SUSPENDED_FILE).exists()
+    next_night(r)
+    take(r)
+    assert not r.gw.armed()
+    assert SUSPENDED_CODE in r.gw.arm_refused
+
+
+@pytest.mark.parametrize("how", ["the_window_ended", "the_owner_disarmed_at_the_api"])
+def test_b_an_arming_the_api_stops_serving_leaves_no_marker_and_the_next_night_arms(tmp_path: Path, how: str) -> None:
+    """PASSES today, and must keep passing. The api serves no arming any more (every evening at the close; or the
+    owner disarmed there, and the api's own audit row stops the grant): execution only drops the arming. That is not
+    a stop of execution's own, so it reports no disarm and writes no marker."""
+    r = proto.rig(tmp_path)
+    taken_and_confirmed(r)
+    if how == "the_window_ended":
+        _to(r, 16, 0, 1, step=900)
+    else:
+        _to(r, 11, 0, step=300)
+    r.arm_record = None
+    r.gw.poll()
+    assert not r.gw.armed() and r.gw.arming is None
+    assert r.disarm_reports == [] and not (r.data / SUSPENDED_FILE).exists()
+    next_night(r)
+    taken_and_confirmed(r)
+
+
+def _full(*_a: Any, **_k: Any) -> None:
+    raise OSError(28, "No space left on device")
+
+
+def test_hole_b_a_full_disk_and_a_lost_report_at_the_stop_still_refuse_the_next_night(tmp_path: Path) -> None:
+    """The worst case: at the moment of the fault nothing can be written (the journal, disarms.json and the marker all
+    fail, as `disarm()` and `_persist_disarms` allow today) and the report to the api is lost. The next night, with the
+    disk back, the same process must still refuse the take. (After a restart nothing on the disk tells this night from
+    one that ended well: whether every restart under an automatic arming suspends is not pinned here.)"""
+    r = proto.rig(tmp_path)
+    taken_and_confirmed(r)
+    proto.later(r, 10)
+    with pytest.MonkeyPatch.context() as m:
+        for mod in (latch_files, gateway, marker_file, night_file):
+            m.setattr(mod, "durable_write", _full)
+        r.gw.j.healthy = False
+        r.gw.report_disarm = lambda _rec: False
+        r.data.chmod(0o555)
+        try:
+            _fault(r)
+            r.beat()
+            r.gw.poll()
+        finally:
+            r.data.chmod(0o755)
+    assert not r.gw.armed()
+    r.gw.j.healthy = True  # the disk is back
+    next_night(r)
+    take(r)
+    assert not r.gw.armed()
+    assert SUSPENDED_CODE in r.gw.arm_refused
+
+
+@pytest.mark.parametrize("how", ["garbage", "no_permission", "a_folder"])
+def test_hole_b_a_marker_that_cannot_be_read_refuses_the_take(tmp_path: Path, how: str) -> None:
+    """An unreadable latch is a latch: a marker that is there and cannot be read is a suspension."""
+    r = proto.rig(tmp_path)
+    p = r.data / SUSPENDED_FILE
+    if how == "a_folder":
+        p.mkdir()
+    else:
+        p.write_text("{")
+        if how == "no_permission":
+            p.chmod(0)
+    try:
+        take(r)
+    finally:
+        if how == "no_permission":
+            p.chmod(0o644)
+    assert not r.gw.armed()
+    assert SUSPENDED_CODE in r.gw.arm_refused
+
+
+def test_b_a_data_folder_that_cannot_be_written_refuses_the_take(tmp_path: Path) -> None:
+    """PASSES today (the day's own mark cannot be written), and must keep passing once the marker exists: an arming
+    whose stop could not be recorded is not taken, and stays refused when the folder is writable again."""
+    r = proto.rig(tmp_path)
+    assert os.geteuid() != 0  # a read-only folder stops nobody who is root
+    r.data.chmod(0o555)
+    try:
+        take(r)
+    finally:
+        r.data.chmod(0o755)
+    assert not r.gw.armed() and r.gw.arm_refused != [] and proto.arms(r) == 0
+    proto.later(r, 5)
+    r.beat()
+    r.gw.poll()
+    assert not r.gw.armed() and proto.arms(r) == 0
+
+
+# ---- hole C1 (P6) ----------------------------------------------------------------------------------------------------
+def test_hole_c1_an_entry_before_the_confirmation_is_refused(tmp_path: Path) -> None:
+    r = proto.rig(tmp_path)
+    take(r)
+    assert r.gw.arm_refused == []  # the arming itself was not refused
+    _doc, res = enter(r, "ABC")
+    assert res.status == "refused", res.codes
+    assert UNCONFIRMED_CODE in res.codes
+
+
+def test_hole_c1_with_the_confirmation_in_time_an_entry_passes_the_normal_guards(tmp_path: Path) -> None:
+    r = proto.rig(tmp_path)
+    take(r)
+    _d1, before = enter(r, "ABC")
+    proto.later(r, 20)
+    confirm(r)
+    _d2, after = enter(r, "XYZ")  # another intent: a refused one is answered with its refusal again on a re-post
+    assert after.status == "accepted", after.codes
+    assert r.gw.armed()
+    assert before.status == "refused" and UNCONFIRMED_CODE in before.codes, (before.status, before.codes)
+
+
+def _to(r: Rig, hh: int, mm: int, ss: int = 0, step: float = 20.0) -> None:
+    """Walk the clock to hh:mm:ss New York, the engines beating and the gateway polling on the way."""
+    end = r.clock().astimezone(ET).replace(hour=hh, minute=mm, second=ss, microsecond=0)
+    while r.clock() < end:
+        proto.later(r, min(step, (end - r.clock()).total_seconds()))
+        r.beat()
+        r.gw.poll()
+
+
+def test_hole_c1_no_confirmation_by_the_deadline_drops_the_arming_and_does_not_suspend(tmp_path: Path) -> None:
+    """A missing or late confirmation, by itself: the night did not arm. It is not a fault: no disarm is reported
+    (the api would stop the grant on one), no suspended marker is written, and the next session day arms."""
+    r = proto.rig(tmp_path)
+    take(r)
+    assert r.gw.arm_refused == []
+    _doc, early = enter(r, "ABC")
+    _to(r, CONFIRM_BY.hour, CONFIRM_BY.minute, 1)
+    assert not r.gw.armed()
+    assert early.status == "refused" and UNCONFIRMED_CODE in early.codes  # nothing was accepted before the deadline
+    confirm(r)  # a confirmation that comes late changes nothing that night
+    _to(r, 10, 0)
+    assert not r.gw.armed()
+    _doc, res = enter(r, "XYZ")
+    assert res.status == "refused"
+    assert r.disarm_reports == [] and not (r.data / SUSPENDED_FILE).exists()
+    next_night(r)
+    taken_and_confirmed(r)
+
+
+def test_c1_the_owners_own_arming_is_not_held_for_a_confirmation(tmp_path: Path) -> None:
+    """PASSES today, and must keep passing: P6 belongs to the automatic arming only."""
+    r = proto.rig(tmp_path)
+    r.arm(env="paper", issued_at=r.clock().isoformat())
+    assert r.gw.armed() and r.gw.arming is not None and r.gw.arming.actor == "owner"
+    _doc, res = enter(r, "ABC")
+    assert res.status == "accepted", res.codes
+    _to(r, CONFIRM_BY.hour, CONFIRM_BY.minute, 30)
+    assert r.gw.armed() and r.disarm_reports == []
+    _doc, res = enter(r, "XYZ")
+    assert res.status == "accepted", res.codes
+
+
+# ---- hole F ----------------------------------------------------------------------------------------------------------
+# No field of the arming says `first night`. These tests take the only reading open to a test: on a disk that holds no
+# record of a clean automatic night, the automatic arming is the first night's.
+def test_hole_f_first_night_a_second_entry_is_refused_after_the_first_filled(tmp_path: Path) -> None:
+    r = proto.rig(tmp_path)
+    taken_and_confirmed(r)
+    first, t = r.entered()
+    assert t.held > 0 and any(x.side == "sell" for x in r.b.working("ABC"))  # the stop rests at the broker
+    _second, res = enter(r, "XYZ")
+    # the one trade keeps its stop through the refusal, and its exit still goes out
+    assert r.trade(first).held == t.held and any(x.side == "sell" for x in r.b.working("ABC"))
+    out = r.submit(r.intent("exit", qty=10, limit=19.9, stop=None, reason="OUT"))
+    assert out.status == "accepted", out.codes
+    assert res.status == "refused", res.codes
+    assert ONE_ENTRY_CODE in res.codes
+
+
+def test_hole_f_first_night_a_second_entry_is_refused_when_the_first_never_filled(tmp_path: Path) -> None:
+    r = proto.rig(tmp_path)
+    taken_and_confirmed(r)
+    first, _t = r.entered(fill=False)
+    _second, res = enter(r, "XYZ")
+    assert res.status == "refused", res.codes
+    assert ONE_ENTRY_CODE in res.codes
+    cancel = r.submit(r.intent("cancel", target=first["intent_id"]))  # the first is withdrawn: still the night's one
+    assert cancel.status == "accepted", cancel.codes
+    _third, res3 = enter(r, "XYZ", reason="THIRD")
+    assert res3.status == "refused" and ONE_ENTRY_CODE in res3.codes
+
+
+def test_hole_f_first_night_the_one_entry_is_remembered_across_a_restart(tmp_path: Path) -> None:
+    """Today a restart ends the automatic arming, so the entry is refused anyway (as disarmed). What is missing is
+    the memory: the refusal must say the night's one entry was used, from the disk, whatever a restart restores."""
+    r = proto.rig(tmp_path)
+    taken_and_confirmed(r)
+    first, t = r.entered()
+    r.restart()
+    r.beat()
+    r.gw.poll()
+    r.gw.poll()
+    assert r.trade(first).held == t.held > 0 and any(x.side == "sell" for x in r.b.working("ABC"))
+    _second, res = enter(r, "XYZ")
+    assert res.status == "refused"
+    assert ONE_ENTRY_CODE in res.codes, res.codes
+
+
+# ---- hole C2, execution's side: today's behaviour, pinned -------------------------------------------------------------
+def test_c2_the_api_unreachable_at_the_deadline_gives_no_entry(tmp_path: Path) -> None:
+    """PASSES today. An arming source that cannot be read arms nothing: entries are off while it lasts."""
+    r = proto.rig(tmp_path)
+    taken_and_confirmed(r)
+    _to(r, 9, 58, 30)
+    r.arm_down = True
+    _to(r, 10, 0)
+    _doc, res = enter(r, "ABC")
+    assert res.status == "refused" and "DISARMED_ARM_SOURCE_UNREACHABLE" in res.codes, res.codes

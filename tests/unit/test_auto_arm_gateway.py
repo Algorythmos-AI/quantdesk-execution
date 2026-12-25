@@ -1,0 +1,147 @@
+"""The gateway's hooks into the automatic-arming chain, through the real gateway on doubles.
+
+THESE TESTS NEED THE GATEWAY'S HOOKS, as `test_auto_arm_holes.py` does: the chain is in this branch, the few lines
+of the gateway that call it are not. Until they land every test here fails on its assertion (a missing hook, not a
+broken build)."""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+from pathlib import Path
+
+from quantdesk_core.clock import ET
+from quantdesk_core.config import Environment
+from quantdesk_core.safety import AccountPolicy
+
+from doubles.rig import Rig
+from quantdesk_execution.auto_arm import marker, night
+from unit import auto_arm_rig as proto
+from unit.test_auto_arm_holes import _to, confirm, enter, take, taken_and_confirmed
+from unit.test_d032_env import LAB, PAPER_NUMBER
+
+
+def disarm_rows(r: Rig) -> list[str]:
+    return [x["reason_code"] for x in r.journal.records()[1:] if x.get("type") == "disarm"]  # [0]: the journal's start
+
+
+def test_hook_a_gateway_with_no_chain_wired_refuses_an_automatic_arming(tmp_path: Path) -> None:
+    """Whoever builds a gateway without the chain gets one that never takes an automatic record as the owner's."""
+    r = Rig(tmp_path, now=proto.T)
+    r.b.account_number = PAPER_NUMBER
+    r.policy = AccountPolicy(
+        env=Environment("paper"), account_ref="live-main", account_number=PAPER_NUMBER, deny=frozenset({LAB})
+    )
+    r.build()
+    r.verify_pager()
+    r.beat()
+    r.gw.poll()
+    r.gw.poll()
+    proto.issue(r)
+    for _ in range(3):
+        proto.later(r, 2)
+        r.gw.poll()
+    assert not r.gw.armed() and r.gw.arming is None and proto.arms(r) == 0
+    assert r.gw.arm_refused == ["AUTO_NOT_WIRED"]
+    r.arm(env="paper", issued_at=r.clock().isoformat())  # the owner's own arming is taken as before
+    assert r.gw.armed()
+
+
+def test_hook_the_other_environment_refuses_the_automatic_arming(tmp_path: Path) -> None:
+    r = proto.AutoRig(tmp_path, now=proto.T)  # the rig's own policy: the other environment
+    r.verify_pager()
+    proto.touch(r, proto.T - dt.timedelta(days=1))
+    r.chain.started()
+    r.beat()
+    r.gw.poll()
+    r.gw.poll()
+    proto.issue(r, env=r.policy.env.value)
+    r.gw.poll()
+    assert not r.gw.armed() and "AUTO_ENV_NOT_ALLOWED" in r.gw.arm_refused and proto.arms(r) == 0
+    assert r.take_reports[-1]["taken"] is False
+
+
+def test_hook_the_take_and_a_refused_take_are_reported_to_the_api(tmp_path: Path) -> None:
+    r = proto.rig(tmp_path)
+    take(r)
+    assert r.gw.armed()
+    assert [(x["taken"], x["codes"], x["ny_date"]) for x in r.take_reports] == [(True, [], "2026-12-01")]
+    assert r.take_reports[0]["issued_at"] == r.arm_record["issued_at"]  # type: ignore[index]
+    r2 = proto.rig(tmp_path / "second")
+    r2.kill(1)
+    take(r2)
+    assert not r2.gw.armed()
+    assert [x["taken"] for x in r2.take_reports] == [False] and "KILL_IN_FORCE" in r2.take_reports[0]["codes"]
+
+
+def test_hook_a_restart_under_an_automatic_arming_suspends_and_never_restores_it(tmp_path: Path) -> None:
+    r = proto.rig(tmp_path)
+    taken_and_confirmed(r)
+    proto.later(r, 30)
+    r.restart()
+    r.beat()
+    for _ in range(3):
+        proto.later(r, 2)
+        r.gw.poll()
+    assert not r.gw.armed() and r.gw.arming is None and proto.arms(r) == 1
+    m = marker.read(r.data)
+    assert m.present and m.code == "AUTO_RESTART"
+    assert not (r.data / "armed").exists()  # nothing is "waiting to be restored": the deploy marker goes
+    assert night.read(r.data).status == night.ENDED
+
+
+def test_hook_a_dropped_arming_writes_no_disarm_row_and_removes_the_armed_marker(tmp_path: Path) -> None:
+    r = proto.rig(tmp_path)
+    take(r)
+    assert (r.data / "armed").exists()
+    _to(r, 9, 59, 1)
+    assert r.gw.arming is None and not r.gw.armed()
+    assert disarm_rows(r) == [] and r.disarm_reports == [] and not marker.read(r.data).present
+    assert not (r.data / "armed").exists()
+    assert night.read(r.data).status == night.DROPPED
+    confirm(r)
+    _to(r, 10, 5)
+    assert r.gw.arming is None  # the record the api still serves is never taken again
+
+
+def test_hook_first_night_an_entry_for_ten_is_one_contract(tmp_path: Path) -> None:
+    r = proto.rig(tmp_path)
+    taken_and_confirmed(r)
+    doc, t = r.entered(qty=10)
+    assert t.qty == 1 and r.trade(doc).held == 1
+
+
+def test_hook_a_kill_under_the_owners_arming_writes_the_marker_and_changes_nothing_else(tmp_path: Path) -> None:
+    r = proto.rig(tmp_path)
+    r.arm(env="paper", issued_at=r.clock().isoformat())
+    assert r.gw.armed()
+    proto.later(r, 5)
+    r.kill(1)
+    proto.touch(r)
+    r.gw.poll()
+    assert marker.read(r.data).code == "KILL"
+    assert r.gw.arming is not None and disarm_rows(r) == [] and r.disarm_reports == []  # as before the chain
+
+
+def test_hook_every_disarm_names_its_reason_in_the_marker(tmp_path: Path) -> None:
+    from quantdesk_core.safety import DisarmReason
+
+    r = proto.rig(tmp_path, now=proto.T.replace(hour=20))  # nothing armed, in the evening
+    r.gw.disarm(DisarmReason.CLOCK_SKEW)
+    doc = json.loads((r.data / marker.FILE).read_text())
+    assert doc["code"] == "CLOCK_SKEW" and dt.datetime.fromisoformat(doc["ts"]) == r.clock()
+
+
+def test_hook_an_entry_under_the_automatic_arming_is_refused_before_the_confirmation_and_makes_no_trade(
+    tmp_path: Path,
+) -> None:
+    r = proto.rig(tmp_path)
+    take(r)
+    _doc, res = enter(r, "ABC")
+    assert res.status == "refused" and res.codes[0] == "AUTO_UNCONFIRMED"
+    assert list((r.data / "trades").glob("qd-*.json")) == []  # so it does not use the first night's one entry
+    proto.later(r, 10)
+    confirm(r)
+    _doc, res = enter(r, "XYZ")
+    assert res.status == "accepted", res.codes
+    assert r.clock().astimezone(ET).hour == 9
