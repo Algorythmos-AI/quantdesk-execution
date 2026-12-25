@@ -147,7 +147,7 @@ class DatabaseLost(Outage):
         if self._failed == 1:
             self._given_up = {t.trade_id for t in self.gw.oms.active() if t.protect_given_up}
         self.put_back()
-        if self.closing():
+        if (self.gw.lease.unrenewed_s() or 0.0) >= START_S:  # with a slow broker the third miss can come too late
             self._end_entries()
 
     def put_back(self) -> None:

@@ -168,7 +168,8 @@ leg shows. Once a sell went out, the intent is only read. Its sell settled `abse
 
 **One exception (DB-3).** With the lease store lost and too little time left to undo a sell, an exit or flatten sends
 nothing and its answer says why: `"flat": false, "held": "EXIT_DEFERRED_DATABASE_LOST"`. The gateway remembers it and
-carries it out once when the store is back, also after a restart. Posting it again is allowed and never sells twice.
+carries it out once when the store is back, also after a restart. An exit that followed the gateway's own sell is answered
+the same way once that sell was taken back. Posting it again is allowed and never sells twice.
 
 **Held exits.** Such an exit is not a refusal and writes no `rejected` row. Its record is in its trade's file, under
 `held_exits` by intent id: `codes` (why, each once, in the order first seen) and `first_at`. When it sold is in the outbox,

@@ -1708,6 +1708,25 @@ unit/test_db_lease_limit.py. No test there can hang: what may block runs in a he
 - `test_db1_a_process_that_never_held_the_lease_is_refused_by_a_row_in_its_own_name`
 - `test_db1_the_store_itself_still_answers_none_for_another_holder`
 - `test_db1_every_connection_asks_the_server_to_end_it_soon_after_its_link_dies`
+- `test_db0_a_lock_held_by_an_old_session_is_an_answer_and_the_row_is_still_read_in_that_turn`
+- `test_db0_an_error_of_any_kind_ends_the_asking_for_that_turn`
+- `test_db0_a_call_waits_only_for_what_the_turn_has_left`
+- `test_db0_a_connect_that_ends_after_it_was_given_up_is_closed_and_asked_nothing`
+- `test_db0_a_connect_and_its_setup_that_take_longer_than_the_limit_still_end_in_a_renewal`
+- `test_db0_a_name_lookup_longer_than_the_limit_still_ends_in_a_renewal`
+- `test_db0_a_renewal_on_a_good_connection_is_one_statement`
+- `test_db0_the_window_of_a_renewal_picked_up_later_runs_from_the_start_of_its_call`
+- `test_db2_a_row_that_cannot_be_read_between_two_renewals_begins_the_outage_and_another_writer_ends_it`
+- `test_db0_a_renewal_picked_up_after_its_own_window_grants_nothing`
+- `test_db0_a_renewal_that_began_before_another_writer_was_seen_is_not_used`
+- `test_db0_a_row_read_that_comes_late_is_never_the_answer_to_a_later_check`
+- `test_db0_a_refusal_that_comes_late_is_a_refusal_and_not_an_outage`
+- `test_db0_a_late_error_is_not_the_answer_of_the_next_call`
+- `test_db0_the_shipped_limit_of_a_call_is_ten_seconds`
+- `test_db0_with_a_slow_healthy_store_the_lease_is_held_nothing_latches_and_nothing_is_sent`
+- `test_db0_a_thread_that_could_not_be_started_is_a_failed_call_and_is_tried_again`
+- `test_db0_a_poll_asks_a_store_that_fails_at_once_only_once`
+- `test_db1_a_gateway_that_got_the_lock_and_not_the_row_lets_the_lock_go_at_once`
 
 outage/test_lease_outage.py, against a real Postgres that the tests pause, stop and start again (needs Docker;
 `QD_TEST_POSTGRES=1 pytest -m postgres`; skipped otherwise, in CI too):
@@ -1719,6 +1738,13 @@ outage/test_lease_outage.py, against a real Postgres that the tests pause, stop 
 - `test_db1_a_lock_held_by_our_own_old_session_does_not_end_the_lease`
 - `test_db1_another_gateway_is_still_refused_at_once`
 - `test_db1_the_server_was_asked_to_end_a_session_whose_link_dies`
+- `test_db1_a_new_gateway_that_asks_first_after_the_old_ones_session_dropped_does_not_keep_the_lock`
+
+outage/test_slow_store_outage.py, against a real Postgres made slow in this process (as above):
+
+- `test_db0_a_far_server_that_drops_the_session_once_is_renewed_again`
+- `test_db0_a_name_lookup_of_more_than_the_limit_is_renewed`
+- `test_db0_a_server_that_takes_most_of_the_limit_for_a_statement_keeps_the_lease_and_nothing_is_sent`
 
 ### DB-2 to DB-6 (a lease store lost for 45 s: the trades are closed in time to undo it, and the gateway stays off)
 
@@ -1766,6 +1792,37 @@ unit/test_database_lost.py, on a clock of its own, with production's waits and a
 - `test_db3_a_rate_limited_broker_in_the_same_minute_never_leaves_the_trade_bare_in_silence`
 - `test_db3_a_broker_that_cannot_be_reached_after_the_sell_went_out_is_paged`
 - `test_db3_a_healthy_database_changes_nothing_for_a_slow_broker`
+- `test_db5_a_process_started_in_the_outage_counts_it_from_its_own_start`
+- `test_db5_a_process_started_in_a_short_outage_or_with_nothing_to_arm_latches_nothing`
+- `test_db5_a_process_refused_by_another_holder_counts_from_its_last_answer`
+- `test_db3_a_stop_the_broker_refuses_after_the_cut_off_is_tried_every_poll_and_never_given_up`
+- `test_db3_a_stop_given_up_during_the_outage_is_tried_again_from_the_cut_off_on`
+- `test_db3_a_partial_exit_goes_only_with_time_for_the_whole_stop_to_come_back`
+- `test_db3_a_partial_exit_with_no_time_for_its_resize_leaves_the_full_stop_untouched`
+- `test_db3_an_entry_that_still_works_is_cancelled_before_the_window_ends_however_slow_the_broker`
+- `test_db3_an_entry_that_fills_while_it_is_cancelled_past_the_cut_off_gets_its_stop_at_once`
+- `test_db3_a_fault_while_an_entry_is_ended_never_stops_the_poll`
+- `test_db3_an_entrys_cancel_that_was_not_taken_is_asked_again_at_every_poll_of_the_window`
+- `test_db3_one_missed_renewal_beside_one_slow_broker_call_holds_no_exit`
+- `test_db3_one_missed_renewal_beside_one_slow_broker_call_takes_no_sell_back`
+- `test_db3_polls_that_a_slow_broker_makes_long_do_not_put_the_cut_off_off`
+- `test_db3_an_exit_that_joined_the_rules_sell_and_was_taken_back_with_it_is_held_like_any_other`
+- `test_db3_an_exit_whose_run_ends_with_the_rules_sell_taken_back_says_so`
+- `test_db5_a_trade_the_rule_sold_is_paged_as_sold_and_only_that_one`
+- `test_db5_a_sale_read_only_after_the_database_is_back_is_paged_as_sold`
+- `test_db5_a_trade_put_back_and_sold_by_another_later_is_not_paged_as_sold_by_the_rule`
+- `test_db5_with_no_trade_open_the_page_says_so`
+- `test_db5_a_latch_that_could_not_be_written_is_paged_as_such`
+- `test_db5_a_second_outage_on_the_same_day_is_paged_again`
+- `test_db2_the_shipped_start_is_45_s_and_three_missed_renewals`
+- `test_db3_the_slowest_call_counts_for_two_minutes_and_with_none_the_longest_one_can_take`
+- `test_db3_the_time_a_broker_takes_for_an_order_is_measured_too`
+- `test_db3_an_exit_starts_only_with_time_for_the_five_calls_up_to_its_sell`
+- `test_db2_missed_renewals_before_a_good_one_are_not_counted_after_it`
+- `test_db3_a_stop_for_fewer_lots_than_held_is_not_told_as_kept`
+- `test_db3_a_stop_that_cannot_be_read_until_the_window_ends_is_paged`
+- `test_db3_a_page_goes_out_without_its_trades_number_when_that_cannot_be_saved`
+- `test_db5_a_fault_in_the_rule_itself_is_paged_and_the_poll_goes_on`
 
 outage/test_database_lost_outage.py, in real time against a real Postgres, about two minutes each (as above):
 

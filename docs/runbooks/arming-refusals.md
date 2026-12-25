@@ -43,7 +43,9 @@ The lease database could not be reached for 45 s while the gateway was armed or 
 (`docs/kill-states.md`, DB-2 to DB-6). The gateway closed its trades, or left them under their stops, and disarmed.
 
 1. **Look at the broker first.** With `DATABASE_LOST_NO_STOP` a trade may have no stop: check its orders and position
-   there now. With `DATABASE_LOST_STOP_KEPT` the trade is still open, under its stop.
+   there now. With `DATABASE_LOST_STOP_KEPT` the trade is still open, under its stop. `DATABASE_LOST_SOLD`: it was sold.
+   `DATABASE_LOST_NO_TRADE`: none was open. A number after a code (`_2`) is the second outage since the gateway started.
+   With `DATABASE_LOST_NOT_LATCHED` the latch is in memory only: free the disk, and do not restart the gateway first.
 2. **Find the cause.** Why did the database stop answering, and does it answer now? Do not go on without knowing.
 3. **Only then remove the latch**, with the gateway disarmed: `sudo rm /srv/quantdesk/execution/latches/database_lost`.
    Only the owner does this. Removed during an outage, it is back at the next poll.

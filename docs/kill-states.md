@@ -105,13 +105,22 @@ A trade still open by then has only its stop at the broker. So:
 - **Only with a price in hand** (DB-4): the quote is fresh, trading and has a bid above zero. Without one the stop is
   left alone (`EXIT_NO_QUOTE`, journalled) and the next poll asks again.
 - **After the cut-off** (DB-3) no trade's stop is cancelled and no new sell goes out, whoever asks: this rule, kill 3, the
-  session's end, the expiry, an engine. A working sell is taken back, the stop is rested again and read back.
+  session's end, the expiry, an engine. A working sell is taken back, the stop is rested again and read back. A stop the
+  broker refuses then is tried again at every poll until the window ends, and uses up none of the trade's tries. The
+  cut-off counts from three missed renewals, or from 45 s after the last good one, whichever is first: one missed renewal
+  beside one slow broker call holds nothing back.
+- **A partial exit** leaves a stop for the rest only until it is over, so it is held back unless all of its way back fits
+  before the cut-off: 16 calls and 18 s, counted from the first missed renewal. Then the full stop is not touched.
+- **An entry that still works is cancelled** from 45 s on, at every poll while one more call ends inside the window,
+  the cut-off or not: a fill after the window would have no stop. What it had filled gets its stop at once.
 - **An exit held back by the cut-off** is journalled `EXIT_DEFERRED_DATABASE_LOST` and remembered. Once the lease is
-  renewed it is carried out once, also after a restart, whether or not its engine posts it again.
+  renewed it is carried out once, also after a restart, whether or not its engine posts it again. So is one that
+  followed this rule's own sell, once that sell was taken back.
 - **The gateway stays off** (DB-5): the standing latch `database_lost`, written on this host without the database, disarms
   it and refuses every arming until the owner removes the file. It trips too when nothing is held but the gateway is
   armed. A latch that a full disk kept from being written refuses arming from memory, and is written as soon as it can
-  be; a restart before that loses it. An outage shorter than the start does not latch.
+  be; a restart before that loses it. An outage shorter than the start does not latch. A process
+  started while the store is away counts from its own start: it sells nothing, since it holds no lease, and it latches.
 
 *The cut-off is a latest time, not a promise.* It is the earlier of 70 s and
 
@@ -136,14 +145,25 @@ the end, in five runs with the server paused, five with it stopped and one with 
 | Page | Meaning |
 |---|---|
 | `LATCH_DATABASE_LOST` | the outage reached the start: the trades are being closed, the gateway stays off |
+| `DATABASE_LOST_SOLD` | the trade was sold by this rule |
+| `DATABASE_LOST_NO_TRADE` | no trade was open when the outage reached the start |
+| `DATABASE_LOST_NOT_LATCHED` | the latch file could not be written: arming is refused from memory only. **Do not restart the gateway before it is written** |
 | `DATABASE_LOST_STOP_KEPT` | the trade was not sold; its stop was read back at the broker, and is its only protection until the lease is back |
 | `DATABASE_LOST_NO_STOP` | the trade was not sold and no stop was read back. **Look at the broker now** |
 | `DATABASE_LOST_CHECK_FAILED` | the rule itself failed in a poll; it is tried again at the next |
+
+Once each in an outage. From the second outage of a process on, the codes carry its number (`LATCH_DATABASE_LOST_2`,
+`DATABASE_LOST_SOLD_2_T1`), since core sends one page a key in half an hour.
 
 A trade that is held back pages these and not `FLATTEN_FAILED`: the cut-off is a deferral, nothing failed.
 
 *What this does not cover.*
 - The gateway restarts while the store is away: it holds no lease and sends nothing. The stops at the broker stay.
+- `DATABASE_LOST_NO_STOP` can be paged now and then for a stop that does rest, when it could not be read back.
+- A do-not-exercise instruction is still sent after the window has ended, as before this rule.
+- A latch folder that cannot be written, and then a restart: the latch is lost with the memory that held it.
+- A trade whose protection was already given up BEFORE the outage has no stop for about 50 s in each minute, as its
+  give-up tries a sell once a minute.
 - The host or its network is down, or the broker cannot be reached.
 - **A sell whose cancel is not confirmed, or whose send had no clear answer, has no stop put beside it**: both could fill,
   and that sells the lots twice. An unknown sell is settled only after 120 s, past the window. Paged

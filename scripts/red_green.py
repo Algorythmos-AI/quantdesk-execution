@@ -12913,7 +12913,7 @@ BREAKS += [
         f"{LD}::test_db3_an_entry_that_still_works_is_cancelled_before_the_window_ends_however_slow_the_broker[5.0]",
         "risk/database_lost.py",
         "an entry that still works is left to fill after the window",
-        ("        if self.closing():\n            self._end_entries()\n", ""),
+        ("        if (self.gw.lease.unrenewed_s() or 0.0) >= START_S:", "        if False:"),
     ),
     b(
         "DB-3",
@@ -13273,6 +13273,13 @@ BREAKS += [
         "oms/sender.py",
         "the time of an order's own call is not measured",
         ("o = self.outage.timed(lambda: self.b.place(req))", "o = self.b.place(req)"),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_an_entry_that_still_works_is_cancelled_before_the_window_ends_however_slow_the_broker[10.0]",
+        "risk/database_lost.py",
+        "the cancel of an entry waits for the third missed renewal",
+        ("        if (self.gw.lease.unrenewed_s() or 0.0) >= START_S:", "        if self.closing():"),
     ),
 ]
 

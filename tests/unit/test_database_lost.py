@@ -973,7 +973,7 @@ def entering(tmp_path: Path, *, call_s: float, lots: int = 2, ttl: int = 120) ->
     return s
 
 
-@pytest.mark.parametrize("call_s", [0.2, 2.0, 4.0, 5.0, 6.0, 7.0])
+@pytest.mark.parametrize("call_s", [0.2, 2.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0])
 def test_db3_an_entry_that_still_works_is_cancelled_before_the_window_ends_however_slow_the_broker(
     tmp_path: Path, call_s: float
 ) -> None:
