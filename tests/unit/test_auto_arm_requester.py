@@ -233,6 +233,7 @@ def test_requester_state_is_the_document_from_the_apis_auto_object() -> None:
         "grant_figures_sha256": SHA,
         "night": AUTO["night"],
         "outcome": "taken",
+        "switch": None,  # this api gave none
     }
 
 
@@ -384,3 +385,86 @@ def test_requester_state_carries_the_time_of_the_answer(night: Path) -> None:
     env = {"QD_ACCOUNT_REF": "live-main"}
     assert requester.main(["state"], env, client=lambda _e: api, now=lambda: at[0], out=out.append) == 0
     assert dt.datetime.fromisoformat(json.loads(out[0])["ts"]) == T + dt.timedelta(seconds=3)
+
+
+# ---- `switch`: the api's `auto.switch`, for the host ---------------------------------------------------------------
+STOP: dict[str, Any] = {"action": "disarm", "reason": "CLOCK_SKEW", "ts": "2026-12-01T15:10:00+00:00"}
+SEEN = "2026-12-01T14:48:00+00:00"
+
+
+def shown(state: Any, **over: Any) -> dict[str, Any]:
+    """`auto.switch` as the api writes it (`suspended.switch` and `standing.ended_by`)."""
+    return {"state": state, "reason_code": None, "since": None, "reported_at": SEEN, "ended_by": None, **over}
+
+
+def switch_of(given: Any) -> Any:
+    doc = state_of({**AUTO, "switch": given})
+    assert doc is not None and set(doc) >= {"granted", "night", "switch"}
+    assert {k: v for k, v in doc.items() if k != "switch"} == {k: v for k, v in PLAIN.items() if k != "switch"}
+    return doc["switch"]
+
+
+PLAIN = state_of(AUTO) or {}
+
+
+@pytest.mark.parametrize(
+    ("given", "want"),
+    [
+        (shown("on"), {"state": "on", "ended_by": None}),
+        (shown("not_known"), {"state": "not_known", "ended_by": None}),
+        (shown("suspended", reason_code="KILL", since=SEEN), {"state": "suspended", "ended_by": None}),
+        (shown("off"), {"state": "off", "ended_by": None}),  # the owner withdrew it, or never gave one
+        (shown("off", reported_at=None, ended_by=STOP), {"state": "off", "ended_by": STOP}),
+        (shown("off", ended_by={**STOP, "action": "kill"}), {"state": "off", "ended_by": {**STOP, "action": "kill"}}),
+        (shown("off", ended_by={**STOP, "reason": None}), {"state": "off", "ended_by": {**STOP, "reason": None}}),
+    ],
+    ids=["on", "not_known", "suspended", "withdrawn", "disarm", "kill", "a_row_with_no_reason"],
+)
+def test_requester_state_carries_the_switch_and_what_ended_it(given: Any, want: Any) -> None:
+    assert switch_of(given) == want
+
+
+def test_requester_state_a_missing_ended_by_is_not_read_as_withdrawn_by_the_owner() -> None:
+    """For the host a null there means that the owner switched it off by hand."""
+    given = shown("off")
+    del given["ended_by"]
+    assert switch_of(given) is None
+
+
+@pytest.mark.parametrize("state", [None, "", "On", "on ", "paused", True, 1, ["on"], {"state": "on"}, ...])
+def test_requester_state_a_switch_with_no_known_word_is_null_as_a_whole(state: Any) -> None:
+    given = shown(state)
+    if state is ...:
+        del given["state"]
+    assert switch_of(given) is None
+
+
+@pytest.mark.parametrize("given", [None, "on", True, 1, [], ["on"], {}])
+def test_requester_state_a_switch_that_is_no_such_object_is_null(given: Any) -> None:
+    assert switch_of(given) is None
+
+
+BAD: dict[str, list[Any]] = {
+    "action": [None, "", 5, ["disarm"], "x" * 65],
+    "reason": ["", 5, False, ["KILL"], {}, "x" * 65],
+    "ts": [None, "", 5, "yesterday", "2026-12-01", "2026-12-01T15:10:00", "x" * 65],
+}
+DAMAGED: list[Any] = [
+    *("", "kill", False, 0, 1, [], [STOP], {}),
+    *({k: v for k, v in STOP.items() if k != gone} for gone in STOP),
+    {**STOP, "more": 1},
+    *({**STOP, k: v} for k, values in BAD.items() for v in values),
+]
+
+
+@pytest.mark.parametrize("ended_by", DAMAGED, ids=range(len(DAMAGED)))
+def test_requester_state_a_damaged_ended_by_makes_the_whole_switch_null(ended_by: Any) -> None:
+    assert switch_of(shown("off", ended_by=ended_by)) is None
+
+
+def test_requester_state_the_longest_switch_leaves_the_line_under_the_hosts_limit(night: Path) -> None:
+    """The host takes no line of more than 2,000 characters: a long word there must not cost it the whole document."""
+    stop = {"action": "a" * 64, "reason": "\u20ac" * 64, "ts": "2026-12-01T15:10:00.123456+00:00"}
+    api = Api(httpx.Response(200, json={"arms": [], "auto": {**AUTO, "switch": shown("off", ended_by=stop)}}))
+    code, out = run(night, ["state"], api)
+    assert code == 0 and json.loads(out[0])["switch"]["ended_by"] == stop and len(out[0]) <= 2000

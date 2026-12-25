@@ -15,14 +15,17 @@ guards is its own promise, ONE request a night:
 - its mark (`auto-arm-requested`, in its own state folder) is written BEFORE the request leaves, and looked for and
   written under one lock (`lock`), so of two starts at the same moment one sends. A mark of today, or one that cannot
   be read, written or locked, sends nothing;
-- an answer that is lost, late, a server fault, or a 200 that is not the api's document is `unclear`, and is never sent again. The night's outcome is then
-  read from `state`.
+- an answer that is lost, late, a server fault, or a 200 that is not the api's document is `unclear`, and is never sent
+  again. The night's outcome is then read from `state`.
 
 `state` prints `quantdesk/auto-arm-state@1`: {`ny_date`, `ts`, `granted`, `granted_at`, `grant_figures_sha256`,
-`night`} from the api's `auto` object. `granted` is true only when the api says exactly true; `granted_at` is as the api
+`night`, `switch`} from the api's `auto` object. `granted` is true only when the api says exactly true; `granted_at` is as the api
 gives it, null when it gives none (a suspended marker ends only by a yes later than itself). `outcome`, the api's own
 word for the night, is there only when the api gave one of `OUTCOMES`: with it the host tells an arming that was taken
-and let go from one that was never taken. With no `auto` object, or an api that cannot be read, it prints nothing and
+and let go from one that was never taken. `switch` is the api's `auto.switch` cut to {`state`, `ended_by`}: one of
+`SWITCH`, and the stop that ended the standing yes ({`action`, `reason`, `ts`}, where the api may know no reason) or null
+when none did, which for the host means that the owner withdrew it. So anything missing or misshapen in it makes `switch`
+null as a whole, never `ended_by` alone. With no `auto` object, or an api that cannot be read, it prints nothing and
 fails: a reader never gets a document that could be mistaken for a yes.
 """
 
@@ -37,7 +40,7 @@ from pathlib import Path
 from typing import Any, Final
 
 from pydantic import SecretStr
-from quantdesk_core.clock import ET, to_utc_iso
+from quantdesk_core.clock import ET, ClockError, parse_ts, to_utc_iso
 from quantdesk_core.config import ConfigError, FileSecrets
 
 from quantdesk_execution.api_client import ApiClient, ApiError
@@ -48,6 +51,9 @@ from quantdesk_execution.risk.latches import durable_write
 STATE_SCHEMA: Final = "quantdesk/auto-arm-state@1"
 DECISION_SCHEMA: Final = "quantdesk-infra/arm-decision@1"
 OUTCOMES: Final = ("pending", "taken", "did_not_arm")
+SWITCH: Final = ("on", "off", "suspended", "not_known")
+ENDED_BY: Final = {"action", "reason", "ts"}
+MAX_WORD: Final = 64  # the host takes no document of more than 2,000 characters
 MARK_FILE: Final = "auto-arm-requested"
 FROM_ET: Final = dt.time(9, 48)
 UNTIL_ET: Final = dt.time(9, 55)  # not included
@@ -133,6 +139,30 @@ def request(api: ApiClient, account_ref: str, decisions_dir: Path, state_dir: Pa
     return Result("unclear", day, status, codes)
 
 
+def _word(x: object) -> bool:
+    return isinstance(x, str) and 0 < len(x) <= MAX_WORD
+
+
+def _switch(given: object) -> dict[str, Any] | None:
+    """The api's `auto.switch` for the host, or None when any part of it is not as the api writes it."""
+    if not isinstance(given, Mapping) or "ended_by" not in given:
+        return None
+    word, stop = given.get("state"), given["ended_by"]
+    if not isinstance(word, str) or word not in SWITCH:
+        return None
+    if stop is None:
+        return {"state": word, "ended_by": None}
+    if not isinstance(stop, Mapping) or set(stop) != ENDED_BY or not _word(stop["action"]) or not _word(stop["ts"]):
+        return None
+    if stop["reason"] is not None and not _word(stop["reason"]):
+        return None
+    try:
+        parse_ts(stop["ts"])
+    except ClockError:
+        return None
+    return {"state": word, "ended_by": dict(stop)}
+
+
 def state(api: ApiClient, clock: Callable[[], dt.datetime]) -> dict[str, Any] | None:
     """The state document from the api's `auto` object, as of its answer; None when there is none or the api cannot be
     read."""
@@ -151,6 +181,7 @@ def state(api: ApiClient, clock: Callable[[], dt.datetime]) -> dict[str, Any] | 
         "granted_at": auto.get("granted_at"),
         "grant_figures_sha256": sha if confirm.is_hash(sha) else None,
         "night": dict(night) if isinstance(night, Mapping) else None,
+        "switch": _switch(auto.get("switch")),
     }
     outcome = auto.get("outcome")
     if isinstance(outcome, str) and outcome in OUTCOMES:
