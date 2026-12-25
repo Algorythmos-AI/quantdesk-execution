@@ -34,7 +34,7 @@ from quantdesk_core.config import Environment
 from doubles.adapter import verified_adapter
 from doubles.rig import Rig
 from quantdesk_execution import jobs, runtime
-from quantdesk_execution.broker.alpaca import parse_position
+from quantdesk_execution.broker.alpaca import AlpacaBroker, parse_position
 from quantdesk_execution.broker.base import BrokerError, BrokerRejected, TransportError
 from quantdesk_execution.oms.trades import Trade
 from quantdesk_execution.outbox.machine import S
@@ -1086,6 +1086,92 @@ def test_eodflat_the_refusal_is_all_a_restart_learns_from_its_new_journal_field(
     r.restart()
     leg = r.outbox.legs[t.entry_cid]
     assert (leg.state, leg.reason, leg.broker_refused) == (S.ABSENT, "", True)
+
+
+# ---- the account the key opened ----------------------------------------------------------------------------------
+def job_adapter(r: Rig, *, codes: list[str], accounts: list[Any], body: Any) -> AlpacaBroker:
+    """The adapter as a job has it: unverified until its own read of the account. `accounts`: the answers to that
+    read, one after the other (an int: that HTTP status); the last one stays. `body`: every other answer."""
+    left = list(accounts)
+
+    def wire(req: httpx.Request) -> httpx.Response:
+        if req.url.path != "/v2/account":
+            got = body.get(req.url.path, []) if isinstance(body, dict) else body
+            return httpx.Response(200, json=got)
+        a = left.pop(0) if len(left) > 1 else left[0]
+        return httpx.Response(a) if isinstance(a, int) else httpx.Response(200, json=a)
+
+    key = SecretStr("k" * 20)
+    b = AlpacaBroker(
+        key, key, Environment.LIVE, transport=httpx.MockTransport(wire), account_check=lambda _n: list(codes)
+    )
+    assert not b.account_verified
+    r.b = b  # type: ignore[assignment]
+    return b
+
+
+ACCT = {"account_number": "A-1", "equity": "1000", "last_equity": "990"}
+HELD_ROWS = {"/v2/positions": [ROW]}
+
+
+def test_eodflat_a_job_that_reads_its_own_account_and_finds_it_flat_is_ok(tmp_path: Path) -> None:
+    r = armed(tmp_path)
+    b = job_adapter(r, codes=[], accounts=[ACCT], body={})
+    assert run(r) == jobs.OK and result(r)["code"] == "OK" and b.account_verified
+    assert r.gw.latches.closed_days() == {DAY: "10"}
+
+
+@pytest.mark.parametrize("body", [{}, HELD_ROWS], ids=["flat", "holding"])
+def test_eodflat_the_key_opens_another_account_is_never_ok(tmp_path: Path, body: Any) -> None:
+    """Nothing of another account is judged: not its positions, not its fills, not its day's result."""
+    r = armed(tmp_path)
+    before = len(r.pages)
+    job_adapter(r, codes=["ACCOUNT_MISMATCH"], accounts=[ACCT], body=body)
+    assert run(r) == jobs.FAILED
+    got = result(r)
+    assert (got["code"], got["compared"], got["mismatches"], got["orphans"]) == (BROKER_UNREADABLE, None, None, None)
+    assert r.pages[before:] == ["ACCOUNT_MISMATCH", BROKER_UNREADABLE] and block(r) is None
+    assert r.gw.latches.closed_days() == {}
+
+
+def test_eodflat_the_other_account_is_found_out_by_a_later_read_of_the_run(tmp_path: Path) -> None:
+    r = armed(tmp_path)
+    fills = {"/v2/account/activities/FILL": [FILL]}  # of an order the journal does not know: not ours to judge
+    job_adapter(r, codes=["ACCOUNT_MISMATCH"], accounts=[404, ACCT], body=fills)
+    assert run(r) == jobs.FAILED
+    assert (result(r)["code"], result(r)["compared"]) == (BROKER_UNREADABLE, None) and block(r) is None
+    assert "ACCOUNT_MISMATCH" in r.pages and r.gw.latches.closed_days() == {}
+
+
+def test_eodflat_an_account_that_cannot_be_read_is_never_ok(tmp_path: Path) -> None:
+    r = armed(tmp_path)
+    job_adapter(r, codes=[], accounts=[503], body={})
+    assert run(r) == jobs.FAILED and result(r)["code"] == BROKER_UNREADABLE
+    assert r.pages.count(BROKER_UNREADABLE) == 1 and block(r) is None
+
+
+def test_eodflat_an_account_that_cannot_be_read_does_not_hide_what_its_key_holds(tmp_path: Path) -> None:
+    r = armed(tmp_path)
+    job_adapter(r, codes=[], accounts=[503], body=HELD_ROWS)
+    assert run(r) == jobs.REFUSED and result(r)["code"] == NOT_FLAT and block(r) is not None
+    assert r.pages[-2:] == [NOT_FLAT, BROKER_UNREADABLE]
+
+
+def test_eodflat_an_account_read_at_the_second_try_is_verified_for_the_whole_run(tmp_path: Path) -> None:
+    r = armed(tmp_path)
+    job_adapter(r, codes=[], accounts=[404, ACCT], body={})
+    assert run(r) == jobs.OK and result(r)["code"] == "OK"
+
+
+@pytest.mark.parametrize(("codes", "accounts"), [(["ACCOUNT_MISMATCH"], [ACCT]), ([], [503])])
+def test_eodflat_an_empty_account_that_is_not_known_to_be_ours_closes_no_trade(
+    tmp_path: Path, codes: list[str], accounts: list[Any]
+) -> None:
+    """An entry given up as absent is let go only when our own positions show none of it."""
+    r, _ = answered(tmp_path, NO_FUNDS)
+    job_adapter(r, codes=codes, accounts=accounts, body={})
+    assert run(r) == jobs.REFUSED and result(r)["code"] == NOT_FLAT and block(r) is not None
+    assert BROKER_UNREADABLE in r.pages
 
 
 # ---- the block ---------------------------------------------------------------------------------------------------
