@@ -304,7 +304,8 @@ class OMS:
         """An order given back after the start can work beside a stop this process has rested for the same lots. The
         stop stays and the order found late is cancelled, confirmed and booked: a lot is never left under two orders,
         nor under none. A sell with no stop beside it is followed as any sell of the trade (`_working_sell`). When its
-        fills closed the trade, the stop beside it goes. Tried again at every poll until it is so."""
+        fills closed the trade, the stop beside it goes. Looked at in every poll until it is so; a cancel
+        that never landed is asked again."""
         t = self.trades[leg.intent_id]
         if t.trade_id in self.unread:
             return  # nothing is cancelled for a trade that is held
@@ -314,7 +315,7 @@ class OMS:
             return
         beside = t.stop_broker_id if t.stop_broker_id != leg.broker_id and self._rests(t.stop_broker_id) else ""
         if not leg.terminal and leg.broker_id and (beside or not t.active):
-            if not self._cancel_asked(leg.broker_id):
+            if not self._cancel_asked(leg.broker_id) or self._cancel_overdue(leg.broker_id):
                 self.s.cancel(leg.broker_id)
             self.s.confirm_terminal(leg.broker_id, priority=True)
         if t.active and leg.broker_id:
@@ -322,7 +323,7 @@ class OMS:
             if t.held <= 0:
                 self._closed(t, t.exit_reason or "exit")
         if beside and not t.active:
-            if not self._cancel_asked(beside):
+            if not self._cancel_asked(beside) or self._cancel_overdue(beside):
                 self.s.cancel(beside)
             return  # looked at again by the next poll
         if leg.terminal:
@@ -354,7 +355,7 @@ class OMS:
             return
         if sl is None or (sl.filled_qty and sl.filled_avg_price is None):
             return
-        if sl.id != t.stop_broker_id and sl.status != "held":  # `held`: its entry is not complete, it sold nothing
+        if sl.id != t.stop_broker_id:
             t.group_id = t.group_id or sl.group_id or ""
             # one that has ended is booked and never made the trade's stop here: after a partial fill (H1) it was not
             if statuses.can_fill(sl.status) and not self._own_stop(t, sl):

@@ -368,6 +368,19 @@ def test_fx4_the_stop_rests_again_once_the_window_has_passed_and_two_views_show_
     answers()
 
 
+def test_fx4_the_window_alone_is_not_enough_the_list_must_have_been_asked_for_three_times(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    r, t, _, _ = _bare(tmp_path, monkeypatch)
+    polls(r, 1)
+    r.clock.sleep(WINDOW_S)  # a process that stood still
+    r.beat()
+    polls(r, 2)
+    assert t.trade_id in r.oms.unread and r.b.resting_stops(SYM) == []
+    polls(r, 3)
+    assert not r.oms.unread and len(r.b.resting_stops(SYM)) == 1
+
+
 def test_fx4_an_option_s_lots_are_not_left_without_a_stop_either(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
