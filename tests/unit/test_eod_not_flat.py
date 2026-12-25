@@ -1615,6 +1615,20 @@ def test_eodflat_open_orders_that_fail_twice_leave_a_refused_entry_open_before_t
     assert seen == [True] and len(w.times(ORDERS)) == 2
 
 
+def test_eodflat_only_the_reads_that_are_asked_twice_have_less_time_to_answer(tmp_path: Path) -> None:
+    """The cash flows and the option events have one try, and the day's figure is made without the flows when it
+    fails: they keep the time every other read of the adapter has. Nor does a 429 before them keep them unsent."""
+    r = armed(tmp_path)
+    w = Wire(r, {POSITIONS: [httpx.Response(429, headers={"retry-after": "60"})]})
+    limits: dict[str, set[float]] = {}
+    w.b._c.event_hooks = {
+        "request": [lambda q: limits.setdefault(q.url.path, set()).add(q.extensions["timeout"]["read"])]
+    }
+    assert run(r) == jobs.OK
+    assert limits == {**{p: {5.0} for p in FOUR}, "/v2/account/activities": {10.0}}
+    assert len(w.times("/v2/account/activities")) == 2 and "EOD_CASH_FLOWS_UNREADABLE" not in r.pages
+
+
 def test_eodflat_the_serving_gateway_s_reads_keep_their_back_off_and_their_limits(tmp_path: Path) -> None:
     """Only the end-of-day run asks this way, and only while it runs."""
     r = armed(tmp_path)
