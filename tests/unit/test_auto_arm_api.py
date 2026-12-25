@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import threading
+import time
 from typing import Any
 
 import httpx
@@ -15,7 +17,7 @@ from quantdesk_core.clock import ET
 from quantdesk_core.ids import canonical_json
 from quantdesk_core.publish import verify
 
-from quantdesk_execution.api_client import ApiClient, ApiError
+from quantdesk_execution.api_client import LEFT_MAX, TOTAL_S, ApiClient, ApiError
 from quantdesk_execution.auto_arm import take
 
 KEY = SecretStr("k" * 32)
@@ -115,3 +117,69 @@ def test_api_auto_state_with_no_auto_object_is_none() -> None:
 def test_api_auto_state_that_cannot_be_read_raises(answer: httpx.Response) -> None:
     with pytest.raises(ApiError):
         client(lambda _r: answer).auto_state()
+
+
+# ---- a call has one limit, whatever the answer does ------------------------------------------------------------------
+class _Drip(httpx.SyncByteStream):
+    """An answer that sends a byte at a time: each read is quick, the whole never ends in time."""
+
+    def __iter__(self) -> Any:
+        for _ in range(40):
+            time.sleep(0.05)
+            yield b" "
+
+
+CALLS: list[tuple[str, Any]] = [
+    ("report_take", (None, ())),
+    ("report_suspended", (None, ())),
+    ("auto_state", ApiError),
+    ("arm_record", ApiError),
+]
+
+
+@pytest.mark.parametrize("how", ["drips", "hangs"])
+@pytest.mark.parametrize(("call", "answer"), CALLS, ids=[c for c, _ in CALLS])
+def test_api_a_call_ends_at_its_total_limit_and_counts_as_no_answer(call: str, answer: Any, how: str) -> None:
+    def h(_r: httpx.Request) -> httpx.Response:
+        if how == "hangs":
+            time.sleep(2)
+            return httpx.Response(200, json={})
+        return httpx.Response(200, stream=_Drip())
+
+    c = ApiClient("http://api:8000", "gateway-1", KEY, transport=httpx.MockTransport(h), total_s=0.2)
+    args: tuple[Any, ...] = {"auto_state": (), "arm_record": ("live-main",)}.get(call, ({"x": 1},))
+    began = time.monotonic()
+    if answer is ApiError:
+        with pytest.raises(ApiError, match="API_UNREACHABLE"):
+            getattr(c, call)(*args)
+    else:
+        assert getattr(c, call)(*args) == answer
+    assert time.monotonic() - began < 1.0
+    assert c.last_auto() is None
+
+
+def test_api_the_limit_is_3_s_in_all() -> None:
+    assert client(lambda _r: httpx.Response(200)).total_s == TOTAL_S == 3.0
+
+
+def test_api_calls_that_never_end_do_not_pile_up() -> None:
+    """Each one left behind keeps its thread until its answer ends: with so many still open, no new one is started."""
+    free = threading.Event()
+    seen: list[int] = []
+
+    def h(_r: httpx.Request) -> httpx.Response:
+        seen.append(1)
+        free.wait(10)
+        return httpx.Response(200)
+
+    c = ApiClient("http://api:8000", "gateway-1", KEY, transport=httpx.MockTransport(h), total_s=0.02)
+    try:
+        for _ in range(12):
+            assert c.report_take({"x": 1}) == (None, ())
+        assert len(seen) == LEFT_MAX
+    finally:
+        free.set()
+    deadline = time.monotonic() + 5
+    while c.report_take({"x": 1})[0] != 200 and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert len(seen) > LEFT_MAX  # they ended: calls go out again
