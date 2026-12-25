@@ -635,6 +635,25 @@ def test_b1_a_poll_that_reads_the_kill_it_knew_keeps_the_kept_answers(tmp_path: 
     r.gw.lock = real
 
 
+def test_b1_a_kill_file_that_became_unreadable_at_the_same_state_drops_the_kept_answer(tmp_path: Path) -> None:
+    """State 1 from the file, then state 1 because the file cannot be read: the state is the same and the reading is
+    not. The kept answer says `kill_unreadable: false`."""
+    r = _protected(tmp_path)
+    r.kill(1)
+    r.beat()
+    r.gw.poll()
+    kept = r.gw.engine_state(ENGINE)
+    assert (kept["kill_state"], kept["kill_unreadable"]) == (1, False)
+    (r.control / "ROOT").write_text("not json")
+    r.clock.sleep(5)
+    r.beat()
+    real = r.gw.lock
+    with poll_stopped_in(r, r.gw.kill, "apply"):
+        read = _waits(r)
+    assert (read.answer["kill_state"], read.answer["kill_unreadable"]) == (1, True)
+    r.gw.lock = real
+
+
 def test_b1_a_kill_for_one_engine_drops_that_engines_kept_answer_only(tmp_path: Path) -> None:
     r = _protected(tmp_path)
     other = next(e for e in r.engines if e != ENGINE)

@@ -10736,8 +10736,10 @@ BREAKS += [
 
 
 # B1R: an engine's state read is answered from the kept state while a poll holds the lock in a slow broker read (for
-# a hold past the 1 s wait, from an answer at most 15 s old, never from a poll that raised), and a long hold is logged
-# with its slowest read. B1b (an owed stop sent before the poll's reads) is not built: its wait is measured
+# a hold past the 1 s wait, from an answer at most 15 s old), and a long hold is logged with its slowest read. G-2: the
+# kept answers are dropped when the arming ends or changes and when a poll raised, an answer is not given past its
+# arming's end, and the publish beat keeps none. B1b (an owed stop sent before the poll's reads) is not built: its
+# wait is measured
 B1R = "unit/test_b1_slow_broker_read.py"
 B1K = "unit/test_b1_kept_state.py"
 B1W = "unit/test_b1_owed_stop_wait.py"
@@ -10748,8 +10750,8 @@ BREAKS += [
         "gateway.py",
         "the read waits for the lock however long the poll holds it",
         (
-            "            if kept is not None and 0 <= self.monotonic() - kept[0] <= KEPT_MAX_AGE_S:",
-            "            if False:",
+            "            answer = self._kept_answer(engine)",
+            "            answer = None",
         ),
     ),
     b(
@@ -10758,8 +10760,8 @@ BREAKS += [
         "gateway.py",
         "the read waits for the lock however long the poll holds it (a position open)",
         (
-            "            if kept is not None and 0 <= self.monotonic() - kept[0] <= KEPT_MAX_AGE_S:",
-            "            if False:",
+            "            answer = self._kept_answer(engine)",
+            "            answer = None",
         ),
     ),
     b(
@@ -10798,8 +10800,8 @@ BREAKS += [
         "gateway.py",
         "the kept answer is given under the time it was built at, so its age does not show",
         (
-            '                return {**copy.deepcopy(kept[1]), "as_of": to_utc_iso(self.now())}',
-            "                return copy.deepcopy(kept[1])",
+            '        answer = {**copy.deepcopy(kept[1]), "as_of": to_utc_iso(now)}',
+            "        answer = copy.deepcopy(kept[1])",
         ),
     ),
     b(
@@ -10808,8 +10810,8 @@ BREAKS += [
         "gateway.py",
         "an engine's own read under the lock is not kept",
         (
-            "            self._kept[engine] = (self.monotonic(), copy.deepcopy(doc))",
-            "            pass",
+            "            self._keep(engine, copy.deepcopy(doc))  # the caller owns",
+            "            pass  # the caller owns",
         ),
     ),
     b(
@@ -10818,8 +10820,8 @@ BREAKS += [
         "gateway.py",
         "the kept answer is given under the time it was built at, so its age does not show",
         (
-            '                return {**copy.deepcopy(kept[1]), "as_of": to_utc_iso(self.now())}',
-            "                return copy.deepcopy(kept[1])",
+            '        answer = {**copy.deepcopy(kept[1]), "as_of": to_utc_iso(now)}',
+            "        answer = copy.deepcopy(kept[1])",
         ),
     ),
     b(
@@ -10838,8 +10840,8 @@ BREAKS += [
         "gateway.py",
         "a kept answer is given however old it is",
         (
-            "            if kept is not None and 0 <= self.monotonic() - kept[0] <= KEPT_MAX_AGE_S:",
-            "            if kept is not None:",
+            "        if kept is None or not 0 <= self.monotonic() - kept[0] <= KEPT_MAX_AGE_S:",
+            "        if kept is None:",
         ),
     ),
     b(
@@ -10858,18 +10860,8 @@ BREAKS += [
         "gateway.py",
         "an answer exactly 15 s old is not given",
         (
-            "            if kept is not None and 0 <= self.monotonic() - kept[0] <= KEPT_MAX_AGE_S:",
-            "            if kept is not None and 0 <= self.monotonic() - kept[0] < KEPT_MAX_AGE_S:",
-        ),
-    ),
-    b(
-        "B1R",
-        f"{B1K}::test_b1_an_answer_kept_from_before_a_disarm_is_never_given_after_it",
-        "gateway.py",
-        "an answer kept from before a disarm is given after it",
-        (
-            "            self._kept.clear()  # B1:",
-            "            pass  # B1:",
+            "        if kept is None or not 0 <= self.monotonic() - kept[0] <= KEPT_MAX_AGE_S:",
+            "        if kept is None or not 0 <= self.monotonic() - kept[0] < KEPT_MAX_AGE_S:",
         ),
     ),
     b(
@@ -10878,8 +10870,8 @@ BREAKS += [
         "gateway.py",
         "with nothing kept an answer is made up",
         (
-            "            kept = self._kept.get(engine)",
-            '            kept = self._kept.get(engine, (self.monotonic(), {"engine": engine, "armed": False, "positions": []}))',
+            "            answer = self._kept_answer(engine)",
+            '            answer = self._kept_answer(engine) or {"engine": engine, "armed": False, "positions": []}',
         ),
     ),
     b(
@@ -10888,8 +10880,8 @@ BREAKS += [
         "gateway.py",
         "the answer handed to a caller is the kept one itself",
         (
-            "            self._kept[engine] = (self.monotonic(), copy.deepcopy(doc))",
-            "            self._kept[engine] = (self.monotonic(), doc)",
+            "            self._keep(engine, copy.deepcopy(doc))  # the caller owns",
+            "            self._keep(engine, doc)  # the caller owns",
         ),
     ),
     b(
@@ -10898,28 +10890,326 @@ BREAKS += [
         "gateway.py",
         "a kept answer is handed out with its own lists",
         (
-            '                return {**copy.deepcopy(kept[1]), "as_of": to_utc_iso(self.now())}',
-            '                return {**kept[1], "as_of": to_utc_iso(self.now())}',
+            '        answer = {**copy.deepcopy(kept[1]), "as_of": to_utc_iso(now)}',
+            '        answer = {**kept[1], "as_of": to_utc_iso(now)}',
         ),
     ),
     b(
         "B1R",
-        f"{B1K}::test_b1_a_poll_that_raised_keeps_nothing_new_and_the_earlier_answer_stays",
+        f"{B1K}::test_b1_an_answer_kept_from_before_a_disarm_is_never_given_after_it",
+        "gateway.py",
+        "an answer kept from before a disarm is given after it",
+        (
+            "            self._drop_kept()  # B1: before the disarm takes its time, so no kept answer is stamped later than it\n",
+            "            pass\n",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_no_answer_says_armed_after_a_latch_disarmed",
+        "gateway.py",
+        "an answer kept from before a latch disarmed is given after it",
+        (
+            "            self._drop_kept()  # B1: before the disarm takes its time, so no kept answer is stamped later than it\n",
+            "            pass\n",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_a_disarm_drops_the_kept_answers_before_it_takes_its_time",
+        "gateway.py",
+        "a disarm takes its time first and drops the kept answers after (G-2)",
+        (
+            "            self._drop_kept()  # B1: before the disarm takes its time, so no kept answer is stamped later than it\n            self.disarmed[code] = to_utc_iso(self.now())\n",
+            "            self.disarmed[code] = to_utc_iso(self.now())\n            self._drop_kept()  # B1: before the disarm takes its time, so no kept answer is stamped later than it\n",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_no_answer_says_armed_after_a_poll_has_read_the_owners_withdrawal",
+        "gateway.py",
+        "the kept answer says armed after a poll has read the withdrawal (G-2)",
+        (
+            "                self._drop_kept()  # G-2: no kept answer says armed once the withdrawal is read",
+            "                pass  # G-2: no kept answer says armed once the withdrawal is read",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_no_answer_from_before_an_arming_was_taken_is_given_after_it",
+        "gateway.py",
+        "an answer kept before an arming was taken is given after it (G-2)",
+        (
+            "        self._drop_kept()  # G-2: an answer kept before this arming was taken",
+            "        pass  # G-2: an answer kept before this arming was taken",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_no_answer_from_before_an_arming_was_restored_is_given_after_it",
+        "gateway.py",
+        "an answer kept before an arming was restored is given after it (G-2)",
+        (
+            "            self._drop_kept()  # G-2: an answer kept before the arming was restored",
+            "            pass  # G-2: an answer kept before the arming was restored",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_a_read_overtaken_by_a_disarm_does_not_give_the_kept_answer_it_had_taken[monotonic]",
+        "gateway.py",
+        "a read gives the kept answer it took although it was dropped meanwhile (G-2)",
+        (
+            "        return answer if self._kept.get(engine) is kept else None",
+            "        return answer",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_a_read_overtaken_by_a_disarm_does_not_give_the_kept_answer_it_had_taken[now]",
+        "gateway.py",
+        "the read looks again before it reads the clock for the answer's time, not last (G-2)",
+        (
+            "        now = self.now()\n        if kept[2] is not None and now >= kept[2]:",
+            "        if self._kept.get(engine) is not kept:\n            return None\n        now = self.now()\n        if kept[2] is not None and now >= kept[2]:",
+        ),
+        (
+            "        return answer if self._kept.get(engine) is kept else None",
+            "        return answer",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_no_answer_from_before_a_kill_is_given_once_a_poll_has_read_it",
+        "gateway.py",
+        "a kill read by a poll drops no kept answer (G-2)",
+        (
+            "                self._drop_kept_on_kill()\n",
+            "",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_no_answer_from_before_a_kill_is_given_once_a_poll_has_read_it",
+        "gateway.py",
+        "the kept answers are dropped after the kill is applied, not before (G-2)",
+        (
+            "                self._drop_kept_on_kill()\n                self.kill.apply(list(self.engines), self.positions, self.open_orders, self.market_halt)\n",
+            "                self.kill.apply(list(self.engines), self.positions, self.open_orders, self.market_halt)\n                self._drop_kept_on_kill()\n",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_a_poll_that_reads_the_kill_it_knew_keeps_the_kept_answers[0]",
+        "gateway.py",
+        "every poll drops the kept answers at its kill step",
+        (
+            '            if (doc["kill_state"], doc["kill_unreadable"]) != (\n                int(k.state) if k.state is not None else 0,\n                k.unreadable,\n            ):\n                del self._kept[e]',
+            "            if doc is not None:\n                del self._kept[e]",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_a_poll_that_reads_the_kill_it_knew_keeps_the_kept_answers[1]",
+        "gateway.py",
+        "a kill in force drops the kept answers at every poll",
+        (
+            '            if (doc["kill_state"], doc["kill_unreadable"]) != (\n                int(k.state) if k.state is not None else 0,\n                k.unreadable,\n            ):\n                del self._kept[e]',
+            "            if k.state is not None:\n                del self._kept[e]",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_a_kill_file_that_became_unreadable_at_the_same_state_drops_the_kept_answer",
+        "gateway.py",
+        "only the kill state is compared, not whether the file could be read",
+        (
+            '            if (doc["kill_state"], doc["kill_unreadable"]) != (\n                int(k.state) if k.state is not None else 0,\n                k.unreadable,\n            ):\n                del self._kept[e]',
+            '            if doc["kill_state"] != (int(k.state) if k.state is not None else 0):\n                del self._kept[e]',
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_a_kill_for_one_engine_drops_that_engines_kept_answer_only",
+        "gateway.py",
+        "a kill for one engine drops every engine's kept answer",
+        (
+            '            if (doc["kill_state"], doc["kill_unreadable"]) != (\n                int(k.state) if k.state is not None else 0,\n                k.unreadable,\n            ):\n                del self._kept[e]',
+            '            if (doc["kill_state"], doc["kill_unreadable"]) != (\n                int(k.state) if k.state is not None else 0,\n                k.unreadable,\n            ):\n                self._kept.clear()\n                return',
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_no_answer_says_armed_after_the_armings_time_is_over",
+        "gateway.py",
+        "a kept answer says armed after the arming's time is over (G-2)",
+        (
+            "        if kept[2] is not None and now >= kept[2]:",
+            "        if False:",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_no_answer_says_armed_after_the_armings_time_is_over",
+        "gateway.py",
+        "the end of the arming is not kept with the answer",
+        (
+            "        self._kept[engine] = (self.monotonic(), doc, arm.expires_at if arm is not None else None)",
+            "        self._kept[engine] = (self.monotonic(), doc, None)",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_a_kept_answer_is_given_up_to_the_armings_end_and_not_at_it",
+        "gateway.py",
+        "a kept answer is still given at the arming's end",
+        (
+            "        if kept[2] is not None and now >= kept[2]:",
+            "        if kept[2] is not None and now > kept[2]:",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_a_kept_answer_with_no_arming_has_no_end_and_is_given",
+        "gateway.py",
+        "a kept answer with no arming is never given",
+        (
+            "        if kept[2] is not None and now >= kept[2]:",
+            "        if kept[2] is None or now >= kept[2]:",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_after_a_poll_that_raised_no_earlier_kept_answer_is_given",
+        "gateway.py",
+        "a poll that raised leaves the earlier kept answers (G-2)",
+        (
+            "                self._drop_kept()  # G-2: nor is an earlier answer given after a poll that raised",
+            "                pass  # G-2: nor is an earlier answer given after a poll that raised",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_after_a_poll_that_raised_no_earlier_kept_answer_is_given",
         "gateway.py",
         "a poll that raised keeps the state it stopped in",
         (
-            "                self._poll()\n                self._keep_states()  # not after a raise: a kept answer never shows a poll half-way\n            finally:",
-            "                self._poll()\n            finally:\n                self._keep_states()",
+            "                self._drop_kept()  # G-2: nor is an earlier answer given after a poll that raised",
+            "                self._keep_states()  # G-2: nor is an earlier answer given after a poll that raised",
         ),
     ),
     b(
         "B1R",
-        f"{B1K}::test_b1_a_poll_that_raised_does_not_make_the_earlier_answer_younger",
+        f"{B1K}::test_b1_a_stop_that_filled_in_a_poll_that_raised_is_not_shown_held_and_protected[account]",
         "gateway.py",
-        "a poll that raised makes the earlier kept answers young again",
+        "a poll that raised leaves the earlier kept answers (G-2)",
+        (
+            "                self._drop_kept()  # G-2: nor is an earlier answer given after a poll that raised",
+            "                pass  # G-2: nor is an earlier answer given after a poll that raised",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_a_stop_that_filled_in_a_poll_that_raised_is_not_shown_held_and_protected[contracts_ok]",
+        "gateway.py",
+        "a poll that raised leaves the earlier kept answers (G-2)",
+        (
+            "                self._drop_kept()  # G-2: nor is an earlier answer given after a poll that raised",
+            "                pass  # G-2: nor is an earlier answer given after a poll that raised",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_a_stop_that_filled_in_a_poll_that_raised_is_not_shown_held_and_protected[kill]",
+        "gateway.py",
+        "a poll that raised leaves the earlier kept answers (G-2)",
+        (
+            "                self._drop_kept()  # G-2: nor is an earlier answer given after a poll that raised",
+            "                pass  # G-2: nor is an earlier answer given after a poll that raised",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_the_publish_beat_keeps_no_answer",
+        "gateway.py",
+        "the publish beat keeps each engine's answer (G-2)",
+        (
+            "            st = self._engine_state(e)  # G-2",
+            "            st = self.engine_state(e)  # G-2",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_the_snapshot_is_built_from_the_gateways_state_never_from_a_kept_answer",
+        "gateway.py",
+        "the snapshot is built from a kept answer",
+        (
+            "            st = self._engine_state(e)  # G-2",
+            "            st = self._kept_answer(e) or self._engine_state(e)  # G-2",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_the_age_of_a_kept_answer_is_counted_on_the_monotonic_clock_not_the_wall_clock",
+        "gateway.py",
+        "the age of a kept answer is taken on the wall clock (G-4)",
+        (
+            "        if kept is None or not 0 <= self.monotonic() - kept[0] <= KEPT_MAX_AGE_S:",
+            "        if kept is None or not 0 <= self.now().timestamp() - kept[0] <= KEPT_MAX_AGE_S:",
+        ),
+        (
+            "        self._kept[engine] = (self.monotonic(), doc, arm.expires_at if arm is not None else None)",
+            "        self._kept[engine] = (self.now().timestamp(), doc, arm.expires_at if arm is not None else None)",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_a_hold_of_exactly_two_seconds_is_not_logged_and_a_longer_one_is[2.0-False]",
+        "gateway.py",
+        "a hold of exactly 2 s is logged (G-4)",
+        (
+            "        if held_s <= LOCK_HOLD_LOG_S:",
+            "        if held_s < LOCK_HOLD_LOG_S:",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_a_hold_of_exactly_two_seconds_is_not_logged_and_a_longer_one_is[2.0009765625-True]",
+        "gateway.py",
+        "a hold just over 2 s is not logged",
+        (
+            "LOCK_HOLD_LOG_S = 2.0  # B1",
+            "LOCK_HOLD_LOG_S = 2.001  # B1",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_an_answer_that_cannot_be_built_at_the_end_of_a_poll_does_not_leave_the_older_one",
+        "gateway.py",
+        "an answer that cannot be built leaves the older kept one (G-4)",
+        (
+            "                self._kept.pop(e, None)",
+            "                pass",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_the_reads_named_in_a_hold_line_are_those_of_its_own_poll",
+        "gateway.py",
+        "the view's reads are not counted anew at every poll (G-4)",
+        (
+            "            start, self._view_reads = self.monotonic(), []",
+            "            start = self.monotonic()",
+        ),
+    ),
+    b(
+        "B1R",
+        f"{B1K}::test_b1_a_poll_that_raised_still_logs_how_long_it_held_the_lock",
+        "gateway.py",
+        "a poll that raised logs no hold (G-4)",
         (
             "            finally:\n                self._log_hold(self.monotonic() - start)",
-            "            finally:\n                self._kept = {e: (self.monotonic(), k[1]) for e, k in self._kept.items()}\n                self._log_hold(self.monotonic() - start)",
+            "            else:\n                self._log_hold(self.monotonic() - start)",
         ),
     ),
     b(
