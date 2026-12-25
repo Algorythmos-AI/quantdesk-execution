@@ -12,7 +12,7 @@ import pytest
 from quantdesk_core.clock import ET
 from quantdesk_core.safety import DisarmReason
 
-from doubles.night import NightRig, PatientRig, latched, option_trade, run, sells
+from doubles.night import NightRig, PatientRig, option_trade, run, sells
 from doubles.rig import OCC
 from quantdesk_execution import disarm_report, jobs
 from quantdesk_execution.auto_arm import marker, night
@@ -156,7 +156,8 @@ def _owed(r: Any) -> str:
 
 
 def test_joined_a_stop_given_up_in_an_engine_s_flatten_is_told_by_the_next_poll(tmp_path: Path) -> None:
-    """The standing stops' own latch, tripped inside the engine's request: nothing there waits for the api."""
+    """The standing stops' own latch, found inside the engine's request and not taken by the disk, disarms there: nothing
+    waits for the api."""
     r = PatientRig(tmp_path)
     r.arm()
     t = option_trade(r)
@@ -170,9 +171,13 @@ def test_joined_a_stop_given_up_in_an_engine_s_flatten_is_told_by_the_next_poll(
         if req.side == "sell":
             raise BrokerRejected(403, "refused")
 
+    def full(*_: Any, **__: Any) -> None:
+        raise OSError(28, "No space left on device")
+
     r.b.on_place.append(refuse)
+    r.gw.latches.trip = full  # type: ignore[method-assign]
     _option(r, "flatten")
-    assert t.protect_given_up and latched(r, "unprotected")
+    assert t.protect_given_up and not r.gw.armed() and "LATCH" in _owed(r)
     assert "sell limit" in seen and "report" not in seen
     r.b.on_place.remove(refuse)
     run(r, 5)
@@ -227,7 +232,8 @@ def test_joined_only_a_job_tells_the_api_at_once(tmp_path: Path, reason: DisarmR
 
 
 def test_joined_the_end_of_day_job_leaves_the_gateway_s_reports_alone(tmp_path: Path) -> None:
-    """What the serving process still owes is its own: the job beside it neither sends nor loses it."""
+    """What the serving process still owes is its own: the job beside it neither sends nor loses it, and what the job tells
+    itself never stands in that file."""
     r = NightRig(tmp_path)
     r.arm()
     r.gw.disarm(DisarmReason.CLOCK_SKEW)
@@ -236,3 +242,12 @@ def test_joined_the_end_of_day_job_leaves_the_gateway_s_reports_alone(tmp_path: 
     r.build(job=True)
     jobs.eod_reconcile(r.gw, r.b, r.data)
     assert r.disarm_reports == [] and _owed(r) == owed
+    at_the_send: list[str] = []
+
+    def report(_rec: Any) -> bool:
+        at_the_send.append(_owed(r))
+        return True
+
+    r.gw.report_disarm = report
+    r.gw.disarm(DisarmReason.JOURNAL_FAILURE)
+    assert at_the_send == [owed] and _owed(r) == owed
