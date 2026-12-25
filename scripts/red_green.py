@@ -12543,7 +12543,7 @@ BREAKS += [
 
 # EODF: a session that does not end flat is not OK at the end-of-day reconcile
 EF = "unit/test_eod_not_flat.py"
-NOT_FLAT_IS = "    not_flat = not early and (bool(held) or bool(gw.oms.active()))"
+NOT_FLAT_IS = "    not_flat = not early and (bool(held) or bool(still_open))"
 NOT_FLAT_WRITE = "        _write_block(out, lambda: eod.write_not_flat_block(data_dir, day))\n"
 EOD_HELD = "    held, read = _positions(broker)\n"
 EOD_ORPHANS = '    out["orphans"] = _orphans(gw, broker)\n'
@@ -12563,7 +12563,7 @@ BREAKS += [
     ef(
         "a_contract_still_held_is_not_ok_though_the_fills_agree",
         "a position still held is OK when the fills agree",
-        (NOT_FLAT_IS, "    not_flat = bool(gw.oms.active())"),
+        (NOT_FLAT_IS, "    not_flat = bool(still_open)"),
     ),
     ef(
         "a_contract_still_held_is_not_ok_though_the_fills_agree",
@@ -12644,7 +12644,7 @@ BREAKS += [
     ef(
         "a_trade_still_active_is_not_flat_whether_or_not_the_positions_read",
         "positions that cannot be read hide a trade known to be active (no block)",
-        (NOT_FLAT_IS, "    not_flat = read and (bool(held) or bool(gw.oms.active()))"),
+        (NOT_FLAT_IS, "    not_flat = read and (bool(held) or bool(still_open))"),
     ),
     ef(
         "a_fill_mismatch_with_a_position_held_is_still_a_mismatch",
@@ -12804,7 +12804,7 @@ BREAKS += [
     ef(
         "a_row_that_reads_beside_one_that_does_not_is_still_held[body0]",
         "a malformed row hides a position that did read (no block)",
-        (NOT_FLAT_IS, "    not_flat = read and (bool(held) or bool(gw.oms.active()))"),
+        (NOT_FLAT_IS, "    not_flat = read and (bool(held) or bool(still_open))"),
     ),
     ef(
         "a_malformed_row_is_said_and_the_rows_themselves_read_as_before",
@@ -12819,7 +12819,7 @@ BREAKS += [
     ef(
         "nothing_is_judged_before_the_close_and_it_is_never_ok[start0-at0]",
         "a healthy trade open during the session is paged and blocks the next arming",
-        (NOT_FLAT_IS, "    not_flat = bool(held) or bool(gw.oms.active())"),
+        (NOT_FLAT_IS, "    not_flat = bool(held) or bool(still_open)"),
     ),
     ef(
         "nothing_is_judged_before_the_close_and_it_is_never_ok[start2-at2]",
@@ -12850,6 +12850,45 @@ BREAKS += [
         "the_1645_run_does_not_wait_on_a_calendar",
         "the 16:45 run asks for a calendar before it writes the block",
         ("    if now.time() >= REGULAR_CLOSE:\n        return False\n", ""),
+    ),
+    # an entry that never reached the broker
+    ef(
+        "an_entry_that_never_reached_the_broker_does_not_block_every_night",
+        "an entry that never reached the broker is an open trade for ever",
+        ("if t.active and not _never_arrived(t, outbox, held, now)]", "if t.active]"),
+        file="reconcile/eod.py",
+    ),
+    ef(
+        "an_absent_entry_is_open_until_its_late_watch_is_over[1-EOD_NOT_FLAT]",
+        "an absent entry is let go while its order is still looked for",
+        (" and now - leg.sent_at >= LATE_WATCH", ""),
+        file="reconcile/eod.py",
+    ),
+    *(
+        ef(f"everything_else_about_an_open_trade_stays_strict[{case}]", what, edit, file="reconcile/eod.py")
+        for case, what, edit in (
+            (
+                "_positions_not_read",
+                "an absent entry is let go though the positions were not read",
+                ("held is not None and t.symbol not in held", "t.symbol not in (held or ())"),
+            ),
+            (
+                "_something_filled",
+                "an absent entry with a fill is let go",
+                ("t.filled_qty or t.sells or", "t.sells or"),
+            ),
+            (
+                "_something_sold",
+                "an absent entry with a sell is let go",
+                ("t.filled_qty or t.sells or", "t.filled_qty or"),
+            ),
+            ("_still_entering", "a trade still entering is let go by its leg alone", (' or t.state != "absent"', "")),
+        )
+    ),
+    ef(
+        "everything_else_about_an_open_trade_stays_strict[_positions_not_read_whole]",
+        "an absent entry is let go though a row of the positions was malformed",
+        ("    symbols = {p.symbol for p in held} if read else None", "    symbols = {p.symbol for p in held}"),
     ),
 ]
 

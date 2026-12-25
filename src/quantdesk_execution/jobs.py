@@ -279,7 +279,9 @@ def _eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path, day: dt.date, ou
     held, read = _positions(broker)
     early = _before_close(gw)  # a trade open during the session is no fault, and a night not over is not OK
     # what is known decides, also when the positions were not read
-    not_flat = not early and (bool(held) or bool(gw.oms.active()))
+    symbols = {p.symbol for p in held} if read else None
+    still_open = eod.open_trades(list(gw.oms.trades.values()), gw.oms.s.ob, symbols, gw.now())
+    not_flat = not early and (bool(held) or bool(still_open))
     if not_flat:  # the block first: nothing read or written after this can take it away
         out["code"] = eod.NOT_FLAT
         _write_block(out, lambda: eod.write_not_flat_block(data_dir, day))

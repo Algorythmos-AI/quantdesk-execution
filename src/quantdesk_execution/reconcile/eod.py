@@ -27,6 +27,8 @@ from quantdesk_core.ids import is_ours
 
 from quantdesk_execution.broker import statuses
 from quantdesk_execution.oms.trades import Trade
+from quantdesk_execution.outbox.machine import S
+from quantdesk_execution.outbox.resolver import LATE_WATCH
 from quantdesk_execution.outbox.store import Outbox
 from quantdesk_execution.risk.latches import durable_write
 from quantdesk_execution.types import BrokerOrder, Fill
@@ -97,6 +99,25 @@ def write_not_flat_block(data_dir: Path, date: dt.date) -> None:
     if blocked(data_dir):
         return
     durable_write(data_dir / BLOCK_FILE, json.dumps({"date": date.isoformat(), "mismatches": 0, "code": NOT_FLAT}))
+
+
+def open_trades(trades: list[Trade], outbox: Outbox, held: set[str] | None, now: dt.datetime) -> list[Trade]:
+    """The gateway's trades that are not over at the end of the day: every active one but an entry that never reached
+    the broker (`_never_arrived`), which stays `absent` for good. `held`: the contracts the broker holds, None when
+    its positions were not read whole."""
+    return [t for t in trades if t.active and not _never_arrived(t, outbox, held, now)]
+
+
+def _never_arrived(t: Trade, outbox: Outbox, held: set[str] | None, now: dt.datetime) -> bool:
+    """Given up as absent with nothing filled or sold, by the trade and by its entry's leg; the broker's positions
+    show none of its contract; and the resolver no longer looks for the order (LATE_WATCH after the send). Until all
+    of it holds, a fill may still turn up: the trade is open."""
+    leg = outbox.legs.get(t.entry_cid)
+    if leg is None or t.state != "absent" or leg.state is not S.ABSENT:
+        return False
+    if t.filled_qty or t.sells or leg.filled_qty:
+        return False
+    return held is not None and t.symbol not in held and now - leg.sent_at >= LATE_WATCH
 
 
 def orphans(outbox: Outbox, trades: list[Trade], open_orders: list[BrokerOrder]) -> int:
