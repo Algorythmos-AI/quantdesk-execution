@@ -185,7 +185,9 @@ def test_hook_an_unreadable_kill_folder_and_then_a_real_kill_are_journalled_as_w
     r.kill(1)
     r.gw.poll()
     assert not r.gw.armed() and disarm_rows(r) == _reported(r) == ["CONTRACT_MISMATCH", "OWNER"]
-    assert marker.read(r.data) == first and first.code == "KILL_UNREADABLE"  # the first stop stands
+    m = marker.read(r.data)
+    assert m.code == first.code == "KILL_UNREADABLE"  # the first stop's code
+    assert m.ts is not None and first.ts is not None and m.ts > first.ts  # the last one's time
 
 
 def test_hook_every_disarm_names_its_reason_in_the_marker(tmp_path: Path) -> None:

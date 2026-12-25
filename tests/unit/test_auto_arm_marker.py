@@ -94,11 +94,41 @@ def test_marker_a_write_that_fails_raises_to_the_caller(tmp_path: Path) -> None:
     assert not marker.read(tmp_path).present
 
 
-def test_marker_the_first_stop_stands_a_later_one_does_not_move_its_time(tmp_path: Path) -> None:
+def test_marker_a_later_stop_moves_the_time_and_keeps_the_first_code(tmp_path: Path) -> None:
     marker.write(tmp_path, "LATCH", T)
     marker.write(tmp_path, "KILL", T + dt.timedelta(hours=3))
     m = marker.read(tmp_path)
+    assert m.code == "LATCH" and m.ts == T + dt.timedelta(hours=3)
+
+
+@pytest.mark.parametrize("back_s", [0, 1, 3600])
+def test_marker_the_time_never_goes_back(tmp_path: Path, back_s: int) -> None:
+    marker.write(tmp_path, "LATCH", T)
+    was = (tmp_path / marker.FILE).stat()
+    marker.write(tmp_path, "KILL", T - dt.timedelta(seconds=back_s))
+    m = marker.read(tmp_path)
     assert m.code == "LATCH" and m.ts == T
+    assert (tmp_path / marker.FILE).stat().st_ino == was.st_ino  # nothing was written
+
+
+def test_marker_a_later_stop_that_cannot_be_written_raises_and_leaves_the_old_file(tmp_path: Path) -> None:
+    assert os.geteuid() != 0
+    marker.write(tmp_path, "LATCH", T)
+    was = (tmp_path / marker.FILE).read_bytes()
+    tmp_path.chmod(0o555)
+    try:
+        with pytest.raises(OSError):
+            marker.write(tmp_path, "KILL", T + dt.timedelta(hours=3))
+    finally:
+        tmp_path.chmod(0o755)
+    assert (tmp_path / marker.FILE).read_bytes() == was
+
+
+@pytest.mark.parametrize("content", ["{", '{"code": "X"}', '{"code": "X", "ts": "2026-12-01T11:00:00"}', "[]"])
+def test_marker_with_no_readable_time_stays_exactly_as_it_is_at_a_later_stop(tmp_path: Path, content: str) -> None:
+    (tmp_path / marker.FILE).write_text(content)
+    marker.write(tmp_path, "KILL", T)
+    assert (tmp_path / marker.FILE).read_text() == content
 
 
 def test_marker_an_unreadable_one_is_never_written_over(tmp_path: Path) -> None:

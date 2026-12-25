@@ -252,7 +252,7 @@ def test_chain_a_real_kill_beside_something_unreadable_is_the_owners_kill(
 
 
 @pytest.mark.parametrize("make", UNREADABLE_KILLS)
-def test_chain_a_real_kill_after_an_unreadable_folder_asks_for_the_owners_disarm_and_the_first_stop_stands(
+def test_chain_a_real_kill_after_an_unreadable_folder_asks_for_the_owners_disarm_and_the_first_code_stands(
     tmp_path: Path, make: Callable[[World], None]
 ) -> None:
     w = World(tmp_path)
@@ -265,7 +265,7 @@ def test_chain_a_real_kill_after_an_unreadable_folder_asks_for_the_owners_disarm
     w.later(2)
     w.kill(1, ENGINES[0])
     assert w.chain.step(arming) == auto_arm.KILL
-    assert w.marker() == first and first.code == "KILL_UNREADABLE"
+    assert w.marker().code == first.code == "KILL_UNREADABLE" and w.marker().ts == w.t  # its own time
 
 
 @pytest.mark.parametrize("make", UNREADABLE_KILLS)
@@ -460,7 +460,11 @@ def test_chain_the_marker_is_not_cleared_while_a_kill_or_a_latch_is_in_force(tmp
     assert w.marker().present
     w.later(100)
     w.chain.step(None)
-    assert not w.marker().present  # the kill is gone and the yes is later than the stop
+    assert w.marker().present  # and a stop of its own time: the yes given during the kill is older
+    w.auto = {**w.auto, "granted_at": w.t.isoformat()}
+    w.later(100)
+    w.chain.step(None)
+    assert not w.marker().present  # the kill is gone and the yes is later than the last stop
 
 
 def test_chain_an_api_that_cannot_be_read_clears_nothing(tmp_path: Path) -> None:
