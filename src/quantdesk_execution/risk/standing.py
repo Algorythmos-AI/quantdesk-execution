@@ -101,9 +101,8 @@ BLIND_EXITS: Final = "blind_exits"
 UNPROTECTED: Final = "unprotected"  # the existing latch (risk/latches.py): what the first-fill closers trip
 CLOSING: Final = ("exit", "flatten")
 BLIND: Final = re.compile(r"EXIT_BLIND(_R\d+)?")  # the engine's code for a blind exit, and for its later attempts
-FIRST_STOPS: Final = (
-    "first_stops"  # the check of the first-fill rule and its closer; the others bear their latch's name
-)
+# the name of the first-fill rule's check, its closer included; the other checks bear their latch's name
+FIRST_STOPS: Final = "first_stops"
 FAILED: Final = "STANDING_CHECK_FAILED"  # the page while a check goes on failing
 LATE: Final = "STOP_NOT_CONFIRMED_IN_TIME"  # the note on a trade whose first stop the broker did not show in time
 

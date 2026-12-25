@@ -137,9 +137,8 @@ def _refusals(tmp_path: Path) -> tuple[NightRig, Trade, list[Exception | None]]:
     real, errors = r.b.place, list[Exception | None]()
 
     def place(req: OrderRequest) -> Any:
-        if req.side == "sell" and req.type in ("limit", "market"):
-            if errors[-1] is not None:
-                raise errors[-1]
+        if req.side == "sell" and req.type in ("limit", "market") and errors[-1] is not None:
+            raise errors[-1]
         return real(req)
 
     r.b.place = place  # type: ignore[method-assign]

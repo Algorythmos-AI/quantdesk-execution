@@ -1530,3 +1530,29 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | STK | `test_a_fault_in_the_stops_own_hook_never_keeps_an_engines_exit_from_running` | only a latch's own fault is kept from the exit (`risk/standing.py`) | yes | yes |
 | STK | `test_a_trade_given_up_trips_the_unprotected_latch_once_not_again_after_the_owner_removed_it` | a trade given up trips the latch again at every poll (`risk/standing.py`) | yes | yes |
 | STK | `test_a_trade_given_up_and_closed_before_a_restart_does_not_trip_the_unprotected_latch_again` | a start counts every trade given up before it again (`risk/standing.py`) | yes | yes |
+| S-1 | `test_s1_a_fault_in_one_check_never_keeps_the_days_flatten_from_going_out` | only a latch's own fault is kept from the poll (`risk/standing.py`) | yes | yes |
+| S-1 | `test_guard_s1_a_fault_in_the_closer_never_keeps_the_days_flatten_from_going_out` | a fault of the closer is let through, and only a latch's own fault is kept from the poll (`risk/standing.py`) | yes | yes |
+| S-1 | `test_s1_after_a_restart_a_refused_read_of_the_entry_order_never_keeps_the_flatten_from_going_out` | only a latch's own fault is kept from the poll (`risk/standing.py`) | yes | yes |
+| S-1 | `test_s1_a_fault_in_a_check_never_keeps_the_do_not_exercise_sweep_from_going_out` | only a latch's own fault is kept from the poll (`risk/standing.py`) | yes | yes |
+| S-1 | `test_s1_the_standing_stops_are_checked_after_the_polls_own_rules_and_before_its_disarm` | the standing stops are checked before the session-end flatten (`gateway.py`) | yes | yes |
+| S-1 | `test_s1_the_other_checks_run_at_the_poll_one_of_them_fails_at` | only a latch's own fault is kept from the other checks (`risk/standing.py`) | yes | yes |
+| S-1 | `test_s1_one_trades_refused_read_never_keeps_another_late_trade_from_its_closer` | one trade's fault ends the first-fill check for every trade (`risk/standing.py`) | yes | yes |
+| S-1 | `test_s1_a_check_that_keeps_failing_is_paged_and_logged_once_and_resolved_when_it_ends` | a failing check is paged at every poll (`risk/standing.py`) | yes | yes |
+| S-1 | `test_s1_a_refused_read_is_told_and_leaves_the_gateway_armed_and_a_fault_of_the_checks_own_disarms` | a read the broker refused disarms (`risk/standing.py`) | yes | yes |
+| S-1 | `test_s1_a_refused_read_is_told_and_leaves_the_gateway_armed_and_a_fault_of_the_checks_own_disarms` | a stop whose check is broken leaves the gateway armed (`risk/standing.py`) | yes | yes |
+| S-2 | `test_s2_a_file_removed_while_its_condition_holds_is_back_at_the_next_poll_and_no_arming_is_taken_first` | an arming is refused for a latch's file only (`gateway.py`) | yes | yes |
+| S-2 | `test_s2_a_file_removed_while_its_condition_holds_is_back_at_the_next_poll_and_no_arming_is_taken_first[unprotected_late]` | a trade still open trips unprotected once (`risk/standing.py`) | yes | yes |
+| S-2 | `test_s2_a_file_removed_while_its_condition_holds_is_back_at_the_next_poll_and_no_arming_is_taken_first[unprotected_bare]` | the count of polls with no stop working does not refuse an arming (`risk/standing.py`) | yes | yes |
+| S-2 | `test_s2_after_a_removal_the_next_blind_exit_of_the_day_trips_the_latch_at_once` | only a trade's first blind exit trips the latch (`risk/standing.py`) | yes | yes |
+| S-2 | `test_s2_a_check_that_could_not_judge_does_not_say_the_condition_is_over` | a check that failed ends the condition it had found (`risk/standing.py`) | yes | yes |
+| S-2 | `test_guard_s2_after_a_removal_the_old_blind_exits_alone_do_not_trip_the_latch_again` | blind exits count as a condition that holds (`risk/standing.py`) | yes | yes |
+| S-2 | `test_guard_s2_once_the_condition_is_over_and_the_file_removed_the_next_arming_is_taken` | a condition once found holds for good (`risk/standing.py`) | yes | yes |
+| S-2 | `test_guard_s2_a_file_removed_while_the_service_is_down_is_back_at_the_first_poll_and_no_arming_is_taken_first` | the standing stops are not checked (`gateway.py`) | yes | yes |
+| S-3 | `test_s3_the_closer_goes_on_with_a_late_trade_left_exiting` | the closer passes over a trade left exiting (`risk/standing.py`) | yes | yes |
+| S-3 | `test_guard_s3_while_a_late_trades_sell_works_the_closer_sends_no_other` | the closer steps in while a sell of the trade works (`risk/standing.py`) | yes | yes |
+| S-4 | `test_s4_a_trade_the_poll_itself_closes_at_an_early_close_is_not_held_past_it` | the standing stops are checked before the session-end flatten (`gateway.py`) | yes | yes |
+| S-4 | `test_guard_s4_a_trade_the_poll_could_not_close_at_an_early_close_is_held_past_it` | a position held past the close trips nothing (`risk/standing.py`) | yes | yes |
+| S-4 | `test_s4_sells_the_gateways_own_budget_turned_away_do_not_trip_sell_refused` | a sell the local budget turned away counts as the broker's refusal (`oms/manager.py`) | yes | yes |
+| S-4 | `test_s4_a_sell_the_budget_turned_away_between_the_brokers_refusals_neither_counts_nor_ends_the_count[False]` | a sell the local budget turned away ends the count (`oms/manager.py`) | yes | yes |
+| S-4 | `test_s4_a_sell_the_budget_turned_away_between_the_brokers_refusals_neither_counts_nor_ends_the_count[True]` | the broker's refusals are not read back from the trade's file (`oms/trades.py`) | yes | yes |
+| S-4 | `test_guard_s4_a_sell_the_broker_takes_ends_the_count` | a sell the broker takes leaves its refusals counted (`oms/manager.py`) | yes | yes |
