@@ -485,7 +485,8 @@ def test_fx8_a_stuck_cancel_of_a_late_stop_leaves_the_calls_another_trade_needs(
         r.kill(3)
     while not (r.b.resting_stops("DEF") if need == "stop" else other.state == "closed"):
         polls(r, 1)
-        assert (r.clock() - asked).total_seconds() <= 15
+        # 2 s and 12 s when no cancel is stuck: a stop of the next poll, and two trades closed one after the other
+        assert (r.clock() - asked).total_seconds() <= {"stop": 4, "kill3": 15}[need]
 
 
 def test_fx3_a_stop_shown_late_takes_over_when_the_one_beside_it_ends(
