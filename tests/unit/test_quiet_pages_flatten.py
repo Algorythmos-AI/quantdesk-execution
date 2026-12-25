@@ -150,6 +150,63 @@ def test_qp_the_page_goes_out_at_300_seconds_and_not_before(tmp_path: Path) -> N
         assert r.pages.count(CODE) == want
 
 
+@pytest.mark.parametrize("make", [stock, option])
+def test_qp_a_close_is_due_at_its_very_second(tmp_path: Path, make: Callable[[Rig], Trade]) -> None:
+    """QB-7: the count begins at the poll the rule begins at (`<=`), for the session's end and for the expiry."""
+    due = dt.datetime(2026, 12, 1, 15, 50, tzinfo=ET) if make is stock else dt.datetime(2026, 12, 4, 14, 45, tzinfo=ET)
+    r = armed(tmp_path, due.replace(hour=14, minute=0))
+    t = make(r)
+    r.quotes.q.clear()
+    r.clock.t = due - dt.timedelta(microseconds=1)
+    r.gw.own_flatten.begin()
+    assert t.own_flatten_at == ""
+    r.clock.t = due
+    r.gw.own_flatten.begin()
+    assert dt.datetime.fromisoformat(t.own_flatten_at) == due
+
+
+def test_qp_an_option_that_does_not_expire_today_counts_from_the_session_end_only(tmp_path: Path) -> None:
+    r = armed(tmp_path, dt.datetime(2026, 12, 1, 14, 0, tzinfo=ET))  # it expires on the 4th
+    t = option(r)
+    r.quotes.q.clear()
+    polls(r, dt.datetime(2026, 12, 1, 15, 49, 55, tzinfo=ET))
+    assert t.own_flatten_at == "" and CODE not in r.pages
+    polls(r, dt.datetime(2026, 12, 1, 15, 55, 30, tzinfo=ET))
+    assert t.held == 1 and r.pages.count(CODE) == 1
+
+
+@pytest.mark.parametrize("state", [1, 2])
+def test_qp_a_kill_below_3_closes_nothing_and_does_not_count(tmp_path: Path, state: int) -> None:
+    r = armed(tmp_path)
+    t = stock(r)
+    r.kill(state)
+    polls(r, after(r, 400))
+    assert t.held == 10 and t.own_flatten_at == "" and CODE not in r.pages
+
+
+def test_qp_each_engine_s_own_kill_file_counts_for_its_own_trades(tmp_path: Path) -> None:
+    r = armed(tmp_path)
+    a, b = stock(r), option(r)
+    r.quotes.q.clear()
+    r.kill(3, engine=b.engine)
+    polls(r, after(r, 330))
+    assert a.engine == r.engines[0] != b.engine
+    assert a.own_flatten_at == "" and b.own_flatten_at != ""
+    assert (r.pages.count(f"{CODE}_T{a.page_no}"), r.pages.count(f"{CODE}_T{b.page_no}")) == (0, 1)
+
+
+def test_qp_a_fault_where_the_count_begins_is_logged(tmp_path: Path) -> None:
+    r = armed(tmp_path)
+    stock(r)
+
+    def broken(*_a: object) -> Any:
+        raise RuntimeError("no")
+
+    vars(r.gw.own_flatten).update(_due=broken)
+    r.gw.own_flatten.begin()
+    assert [k for e, k in r.logs if e == "own_flatten_failed"] == [{"error": "RuntimeError"}]
+
+
 # ---- a page a trade, and only while it is held ------------------------------------------------------------------------
 def test_qp_each_trade_has_its_own_page(tmp_path: Path) -> None:
     r = armed(tmp_path)

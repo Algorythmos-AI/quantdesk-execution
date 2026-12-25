@@ -134,10 +134,19 @@ class Desk:
         d = self.root / "alerts" / "spool"
         out = []
         for f in [f for c in ("pushover", "telegram") for f in sorted((d / c).glob("*.json"))]:
-            try:
-                out.append(json.loads(f.read_text()))
-            except FileNotFoundError:
-                pass  # sent and removed since it was listed
+            got: list[dict[str, Any]] = []
+
+            def whole(f: Path = f, got: list[dict[str, Any]] = got) -> bool:
+                try:
+                    got.append(json.loads(f.read_text()))
+                except FileNotFoundError:
+                    pass  # sent and removed since it was listed
+                except ValueError:
+                    return False  # core writes it in place, and is at it: read it again
+                return True
+
+            assert _until(whole), f
+            out += got
         return out
 
     def markers(self) -> int:
@@ -506,6 +515,13 @@ def test_qp_core_the_notice_that_a_channel_did_not_take_a_page_makes_no_sound(de
 def test_qp_core_a_key_that_is_not_one_of_ours_rings(desk: Desk, key: str) -> None:
     desk.pager.fire(key, "QD execution", "execution: something", 5)
     assert desk.sounds() == LOUD
+
+
+@pytest.mark.parametrize("held", [True, False])
+def test_qp_core_a_code_on_neither_list_rings_with_a_trade_held(desk: Desk, held: bool) -> None:
+    desk.holds = held
+    desk.pages.page("BRAND_NEW_T4")
+    assert desk.sounds() == (LOUD if held else SILENT)
 
 
 def test_qp_core_a_clock_that_fails_rings_and_the_page_goes_out_once(desk: Desk) -> None:

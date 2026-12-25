@@ -283,15 +283,14 @@ def test_qp_a_trade_state_that_cannot_be_read_rings(code: str, holds: Callable[[
         "TRADE_STREAM_DOWN",
         "DISARMED_LATCH",
         "LATCH_STOP_SLIPPAGE",
-        "LATCH_DATABASE_LOST",
         "ARM_WINDOW_NOT_READY",
         "STOP_MOVE_WAITING_T2",
         "FLATTEN_FAILED_T2",
         "OVERNIGHT_HOLD",
-        "PROTECT_MISSING_X",
+        "BROKER_REJECTED_ENTRY_403",
     ],
 )
-def test_qp_a_code_off_the_list_keeps_its_key_and_the_trades_are_not_even_asked(code: str) -> None:
+def test_qp_a_code_of_the_silent_list_keeps_its_key_and_the_trades_are_not_even_asked(code: str) -> None:
     """The host's evening command reads the delivery latches by their key: every ordinary page keeps the one it had."""
     asked: list[int] = []
 
@@ -302,6 +301,49 @@ def test_qp_a_code_off_the_list_keeps_its_key_and_the_trades_are_not_even_asked(
     pages, f = pages_of(quiet(holds))
     pages.page(code)
     assert f.keys == [runtime.page_key(code, IN)] and asked == []
+
+
+@pytest.mark.parametrize(
+    "code", ["BRAND_NEW", "BRAND_NEW_2_T7", "PROTECT_MISSING_X", "LATCH_BRAND_NEW", "DISARMED", "X_LEASE_LOST", ""]
+)
+def test_qp_a_code_on_neither_list_is_taken_for_a_danger(code: str) -> None:
+    """QB-6: nobody decided it, so it is not known to be harmless: as a listed one, it rings while a trade may be open."""
+    q = quiet(lambda: True)
+    pages, f = pages_of(q)
+    pages.page(code)
+    key = runtime.page_key(code, IN)
+    assert f.keys == [key] and listed(code) and q.danger(code)
+    q.may_hold = lambda: False
+    pages, f = pages_of(q)
+    pages.page(code)
+    assert f.keys == [key + MARK]
+
+
+def test_qp_a_clock_that_fails_never_keeps_a_page_that_became_a_danger_from_ringing() -> None:
+    """QB-7: not known whether it made a sound, or whether it would now: it is sent again."""
+    for fails in ("when it was marked", "when it is asked again"):
+        holds, clock = [False], [False]
+
+        def now(clock: list[bool] = clock) -> dt.datetime:
+            if clock[0]:
+                raise OSError("no clock")
+            return IN.replace(hour=12)  # by day, so that a clock that works says: it rang then, and needs no more
+
+        q = QuietPages(QuietHours.parse(NIGHT), now)
+        q.on, q.may_hold = True, lambda holds=holds: holds[0]
+        clock[0] = fails == "when it was marked"
+        assert q.suffix("PROTECT_MISSING_T1") == MARK
+        holds[0] = True
+        clock[0] = not clock[0]
+        assert q.rings_now("PROTECT_MISSING_T1"), fails
+        assert q.suffix("PROTECT_MISSING_T1") == "" and not q.rings_now("PROTECT_MISSING_T1")
+
+
+@pytest.mark.parametrize("text", [f" {NIGHT}", f"{NIGHT} ", f"{NIGHT}\n", f"\t{NIGHT}"])
+def test_qp_the_setting_is_read_as_it_was_written_and_never_tidied(text: str) -> None:
+    """QB-7: what is not exactly a setting gives no quiet hours, from the variable to the rule."""
+    got = Settings.from_environ({"QD_ACCOUNT_REF": "live-main", "QD_QUIET_HOURS": text}).quiet_hours
+    assert got == text and QuietHours.parse(got) is None
 
 
 @pytest.mark.parametrize("setting", [None, "nonsense", "22:00-07:00 Europe/Nowhere"])
@@ -581,4 +623,4 @@ def test_qp_a_listed_page_rings_whatever_numbers_follow_its_code(tail: str) -> N
     """A trade's number, and the number of an outage (the second loss of the database pages as `<CODE>_2`)."""
     q = quiet(lambda: False)
     assert listed("DATABASE_LOST_NO_STOP" + tail) and q.suffix("DATABASE_LOST_NO_STOP" + tail) == MARK
-    assert not listed("LEASE_LOST" + tail) and not listed("DATABASE_LOST_NO_STOP_KEPT" + tail)
+    assert not listed("LEASE_LOST" + tail)

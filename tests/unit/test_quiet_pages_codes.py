@@ -1,12 +1,14 @@
-"""QP: every page code `src` can raise is on a list: it rings in the quiet hours (`quiet.RINGS`), or it is written
-below as silent, with one word why. A code on neither is sent without sound, so one that comes in with another branch
-would be silent without anyone having decided it: these tests fail then, and name it.
+"""QP: every page code `src` can raise is on exactly one list of `quiet`: it rings in the quiet hours (`RINGS`), or it is
+silent, with one word why (`SILENT`, `SILENT_FAMILIES`). A code on neither rings as a listed one does, so one that comes
+in with another branch, undecided, costs a noise. These tests fail then, and name it.
 
 The codes are read from the source, not from what the tests happen to raise. A page is a call of a function named
 `page`, or of any function that hands one of its own parameters on to such a call (`_page_once`, `_condition`,
 `_tpage`, `note_once`, `feed_page`, and one added tomorrow). Its code is worked out from the text: a literal, a
 constant, both sides of an `if`, a local name, the `code` of an exception (then: of every exception class here), a
-latch's `LATCH_<KIND>` (then: every kind). A code that cannot be worked out fails too, until its place is in PLACES."""
+latch's `LATCH_<KIND>` (then: every kind). A code that cannot be worked out fails too, until its place is in PLACES.
+There are ways to raise a page that this does not see (a code out of a dict, `getattr`, `*args`, a lambda): that is why
+a code on neither list rings."""
 
 from __future__ import annotations
 
@@ -16,96 +18,10 @@ from pathlib import Path
 
 import pytest
 
-from quantdesk_execution.quiet import RINGS
+from quantdesk_execution.quiet import RINGS, SILENT, SILENT_FAMILIES, listed
 
 SRC = Path(__file__).resolve().parents[2] / "src" / "quantdesk_execution"
 
-SILENT = {
-    # entries: off or refused; nothing that is open is touched
-    "ACCOUNT_UNVERIFIED": "entries",
-    "ARM_REFUSED": "entries",
-    "ARM_SOURCE_UNREACHABLE": "entries",
-    "ARM_WINDOW_NOT_READY": "entries",
-    "CALENDAR_CONTRADICTS_CLOCK": "entries",
-    "CALENDAR_REFETCH_FAILED": "entries",
-    "CALENDAR_UNAVAILABLE": "entries",
-    "ENTITLEMENT_LOST": "entries",
-    "KILL_FILE_UNREADABLE": "entries",
-    "PREDECESSOR_PAGE_UNCLAIMED": "entries",
-    # a connection lost while the stop rests at the broker
-    "BROKER_CLOCK_UNREADABLE": "connection",
-    "BROKER_RATE_LIMITED": "connection",
-    "BROKER_UNREACHABLE": "connection",
-    "BROKER_VIEW_STALE": "connection",
-    "LEASE_LOST": "connection",
-    "TRADE_STREAM_DOWN": "connection",
-    # a latch alone
-    "LATCH_CORRELATED": "latch",
-    "LATCH_DAY": "latch",
-    "LATCH_STOP_SLIPPAGE": "latch",
-    "LATCH_UNREADABLE": "latch",
-    "LATCH_WEEK": "latch",
-    # tried again at the next poll; one of the ringing pages follows when it goes on
-    "BROKER_DUPLICATE": "retried",
-    "CALENDAR_MISSING_TRADE_OPEN": "retried",  # fetched again each minute; CLOSE_NOT_KNOWN when no clock says it either
-    "BROKER_ERROR": "retried",
-    "BROKER_REJECTED": "retried",
-    "BROKER_TRANSPORT": "retried",
-    "EXIT_NO_BID": "retried",
-    "EXIT_POSITION_SHORTFALL": "retried",
-    "FLATTEN_DEFERRED": "retried",
-    "FLATTEN_FAILED": "retried",
-    "FLATTEN_NO_BID": "retried",
-    "JOURNAL_FAILURE": "retried",
-    "LEASE_NOT_HELD": "retried",
-    "ORDER_OUTCOME_UNKNOWN": "retried",
-    "RATE_BUDGET": "retried",
-    "SELL_NO_FRESH_POSITION": "retried",
-    "STOP_MOVE_WAITING": "retried",
-    "TRADE_SYNC_FAILED": "retried",
-    # exception classes that are never raised on a trade's path; their code is taken with the others'
-    "API_UNREACHABLE": "unreached",
-    "RELAY_BUDGET": "unreached",
-    # an order or a position that was set right, or that is only told
-    "BROKER_ACK_TERMS_DIFFER": "told",
-    "DELIVERY_PROTECTED": "told",
-    "DNE_SENT": "told",
-    "DUPLICATE_TERMS_DIFFER": "told",
-    "EXCESS_SELLS_CANCELLED": "told",
-    "LATE_FILL_AFTER_ABSENT": "told",
-    "OPTION_DELIVERY": "told",
-    "OVERNIGHT_HOLD": "told",
-    "POSITION_SHORTFALL": "told",
-    "RECONCILE_MISMATCH": "told",
-    "RESTARTED_WITH_OPEN_TRADES": "told",
-    "STRAY_ORDER_CANCELLED": "told",
-    "UNKNOWN_LEG_EVIDENCE": "told",
-    "UNKNOWN_ORDER": "told",
-    # the do-not-exercise sweep goes on trying; DNE_SWEEP_FAILED rings when it ends without success
-    "DNE_REFUSED": "retried",
-    "DNE_SWEEP_BROKER_UNREADABLE": "retried",
-    "DNE_SWEEP_NO_CALENDAR": "retried",
-    # evidence, reports and the feed to the api
-    "ARMED_MARKER_UNWRITABLE": "record",
-    "ARRIVAL_MARK_FAILED": "record",
-    "CASH_FLOWS_UNREADABLE": "record",
-    "DELIVERIES_NO_CALENDAR": "record",
-    "DELIVERIES_UNREADABLE": "record",
-    "DISARM_FILE_UNWRITABLE": "record",
-    "DISARM_REPORT_FAILED": "record",
-    "EOD_CASH_FLOWS_UNREADABLE": "record",
-    "EOD_OPTION_EVENTS_UNREADABLE": "record",
-    "EOD_RECONCILE_BROKER_UNREADABLE": "record",
-    "EOD_RESULT_UNWRITTEN": "record",
-    "ORDER_EVENTS_CONFLICT": "record",
-    "ORDER_EVENTS_JOURNAL_UNREADABLE": "record",
-    "ORDER_EVENTS_REFUSED": "record",
-    "ORDER_EVENTS_UNDELIVERED": "record",
-    "ORDER_EVENT_AHEAD_OF_CLOCK": "record",
-    "ORDER_EVENT_SKIPPED": "record",
-}
-# codes made of a fixed word and a reason or a class: silent whatever follows
-FAMILIES = {"DISARMED_": "disarm", "BROKER_REJECTED_ENTRY_": "entries"}
 # where a code cannot be worked out from the text, and why that is right
 PLACES = {
     ("__main__.py", "account_refused", "code"): "the policy's reasons: the process refuses to start, and sends nothing",
@@ -315,13 +231,13 @@ def _assigned(n: ast.AST) -> tuple[str, ast.expr | None]:
 def undecided(p: Pages) -> list[str]:
     """What is on neither list, and every page whose code cannot be told: one line each, with its place."""
     out = [f"{c} ({', '.join(sorted(at))})" for c, at in p.codes.items() if c not in RINGS and c not in SILENT]
-    out += [f"{f}*" for f in p.families if f not in FAMILIES]
+    out += [f"{f}*" for f in p.families if f not in SILENT_FAMILIES]
     out += [f"a code that cannot be worked out: {' '.join(x)}" for x in p.unknown if x not in PLACES]
     return sorted(out + [f"pages from a place that is not followed: {x}" for x in p.handed_on])
 
 
 def test_qp_every_page_code_is_on_the_ringing_list_or_is_written_down_as_silent() -> None:
-    assert undecided(Pages(SRC)) == [], "decide each: quiet.RINGS, or SILENT here with one word why"
+    assert undecided(Pages(SRC)) == [], "decide each: quiet.RINGS, or quiet.SILENT with one word why"
 
 
 COMING = {  # raised by branches not merged yet
@@ -340,8 +256,13 @@ def test_qp_every_ringing_code_is_one_this_tree_raises(code: str) -> None:
 
 
 def test_qp_no_code_is_on_both_lists_and_every_silent_one_says_why_in_a_word() -> None:
-    assert not RINGS & SILENT.keys() and not [c for c in RINGS if c.startswith(tuple(FAMILIES))]
-    assert all(w.isalpha() for w in [*SILENT.values(), *FAMILIES.values()])
+    assert not RINGS & SILENT.keys() and not [c for c in RINGS if c.startswith(tuple(SILENT_FAMILIES))]
+    assert all(w.isalpha() for w in [*SILENT.values(), *SILENT_FAMILIES.values()])
+
+
+def test_qp_only_what_is_on_the_silent_list_is_silent() -> None:
+    assert not [c for c in SILENT if listed(c)] and not [f for f in SILENT_FAMILIES if listed(f"{f}X")]
+    assert all(listed(c) for c in RINGS)
 
 
 def test_qp_the_silent_list_and_the_places_hold_nothing_that_is_gone() -> None:
@@ -349,7 +270,7 @@ def test_qp_the_silent_list_and_the_places_hold_nothing_that_is_gone() -> None:
     latches = {f"LATCH_{k.upper()}" for k in p.kinds}  # decided for each, paged or not
     assert (
         SILENT.keys() - p.codes.keys() - latches == set()
-        and FAMILIES.keys() == p.families
+        and SILENT_FAMILIES.keys() == p.families
         and PLACES.keys() == p.unknown
     )
 
