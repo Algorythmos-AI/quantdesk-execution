@@ -205,6 +205,14 @@ A trade that is held back pages these and not `FLATTEN_FAILED`: the cut-off is a
   The next gateway takes the sell back like any other. With every window used up by other traffic its cancel can be
   refused: in 7 to 11 of 120 simulated nights with sells that do not fill, the sell then went on working, with no stop,
   for as long as that traffic lasted. It was never without both for more than 4.2 s.
+- **Two stops on one trade, every window used up from the cancel on, and the store back 48 to 52 s after the last good
+  renewal:** in the simulation part of the lots had neither a stop nor a sell for up to 21.8 s, and every lot was under a
+  stop again by 73 s. With the store away throughout it was up to 10 s, and 76 s.
+- **Another trade's exit while a sell of the outage still works** (the store back, for one window at the most) holds the
+  way back as well. With 10 to 12 free calls left in the minute it waits under its stop, up to 73 s in the simulation,
+  where on an ordinary day it would go. It never cancels its stop without the calls that follow.
+- **A renewal that takes longer than 2 s loses its poll.** With 1.5 s a statement one renewal 0.6 s slower than the rest
+  was missed, and the next poll held the lease again. It takes three in a row and 45 s to start the close.
 - **A store 1.5 s away for each round trip** was never renewed on a new connection (above): it is treated as a store
   that cannot be reached.
 - **A broker so slow that fewer than three polls fit in the outage.** The start needs 45 s and three missed renewals. When
