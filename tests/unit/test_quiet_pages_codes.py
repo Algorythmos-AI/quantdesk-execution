@@ -64,6 +64,7 @@ SILENT = {
     "BROKER_TRANSPORT": "retried",
     "EXIT_NO_BID": "retried",
     "EXIT_POSITION_SHORTFALL": "retried",
+    "EXIT_STOP_UNCONFIRMED": "retried",  # the exit waits for its stop's end, and that stop may rest
     "FLATTEN_DEFERRED": "retried",
     "FLATTEN_FAILED": "retried",
     "FLATTEN_NO_BID": "retried",

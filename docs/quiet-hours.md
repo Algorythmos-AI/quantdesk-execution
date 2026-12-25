@@ -30,7 +30,9 @@ Numbers may follow a code: a trade's (`_T3`), a second outage's (`_2`). Every ot
 written down with one word why in `tests/unit/test_quiet_pages_codes.py`
 (`test_qp_every_page_code_is_on_the_ringing_list_or_is_written_down_as_silent`). That test reads the codes from `src`
 and fails for one that is on neither list, or whose code it cannot work out, so a page that comes with another branch
-is decided before it is merged. `FLATTEN_DEFERRED` (no quote, or a halt) is on the silent one: the stop rests and the
+is decided before it is merged. `EXIT_STOP_UNCONFIRMED` (an exit waits for the end of a stop that may still rest) is
+on the silent one: a trade with no stop rings by its own page. `FLATTEN_DEFERRED` (no quote, or a halt) too: the stop
+rests and the
 close is tried at every poll; `FLATTEN_FAILED` too. When such a close goes on for five minutes, `FLATTEN_NOT_FLAT`
 rings. Core's own notices ("Pushover did not accept a page") are silent.
 
