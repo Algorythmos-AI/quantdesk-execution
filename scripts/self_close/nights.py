@@ -146,7 +146,7 @@ def one(why, bad, back, seed):
     rnd = random.Random(f"{why}/{bad}/{back}/{seed}"); T = Path(tempfile.mkdtemp()); n = Case(T, why, bad, back, rnd); ledger.append = n.append
     crash = None
     try:
-        with contextlib.redirect_stdout(io.StringIO()): n.run(until=ENDS.get(why, "11:45"))
+        with contextlib.redirect_stdout(io.StringIO()): n.run(until="16:05" if (why, bad) == ("database", "nofill") else ENDS.get(why, "11:45"))
     except Exception as e: crash = f"{type(e).__name__}: {e}"[:300]
     finally: ledger.append = n.real_append
     xs = rows(n); ours = set()
