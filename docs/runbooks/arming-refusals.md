@@ -50,10 +50,14 @@ calendar. Leave the desk disarmed and look into the cause after the close.
 ## `LATCH_DATABASE_LOST` (pages; every arming is then refused `LATCHED`)
 
 The lease database could not be reached for 45 s while the gateway was armed or held a trade
-(`docs/kill-states.md`, DB-2 to DB-6). The gateway closed its trades, or left them under their stops, and disarmed.
+(`docs/kill-states.md`, DB-2 to DB-6). The gateway disarmed and began to close its trades. This page has no sound and asks
+nothing of you at night: a trade it did not sell is open under its stop, and ends by the stop, the engine's exit or the
+session's end. Only `DATABASE_LOST_NO_STOP` and `DATABASE_LOST_CHECK_FAILED` ring, and need a look at the broker at once.
 
-1. **Look at the broker first.** With `DATABASE_LOST_NO_STOP` a trade may have no stop: check its orders and position
-   there now. With `DATABASE_LOST_STOP_KEPT` the trade is still open, under its stop. `DATABASE_LOST_SOLD`: it was sold.
+1. **See what became of each trade.** `DATABASE_LOST_SOLD`: this rule sold it. `DATABASE_LOST_STOP_KEPT`: it is open, under
+   its stop. Neither of them, and nothing rang: the database came back before a sell filled and the trade is open under
+   its stop, or it ended another way (its stop, the engine's exit, the session's end), or it is a delivery, which this
+   rule does not sell. `DATABASE_LOST_NO_STOP`: it may have no stop, so check its orders and position at the broker.
    `DATABASE_LOST_NO_TRADE`: none was open. A number after a code (`_2`) is the second outage since the gateway started.
    With `DATABASE_LOST_NOT_LATCHED` the latch is in memory only: free the disk, and do not restart the gateway first.
 2. **Find the cause.** Why did the database stop answering, and does it answer now? Do not go on without knowing.

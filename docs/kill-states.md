@@ -238,13 +238,23 @@ the end, in two runs each with the server paused, stopped and its network link c
 
 | Page | Meaning |
 |---|---|
-| `LATCH_DATABASE_LOST` | the outage reached the start: the trades are being closed, the gateway stays off |
+| `LATCH_DATABASE_LOST` | the outage reached the start: the gateway began to close its trades, and stays off. What became of each trade is below the table |
 | `DATABASE_LOST_SOLD` | the trade was sold by this rule |
 | `DATABASE_LOST_NO_TRADE` | no trade was open when the outage reached the start |
 | `DATABASE_LOST_NOT_LATCHED` | the latch file could not be written: arming is refused from memory only. **Do not restart the gateway before it is written** |
 | `DATABASE_LOST_STOP_KEPT` | the trade was not sold; its stop was read back at the broker, and is its only protection until the lease is back |
 | `DATABASE_LOST_NO_STOP` | the trade was not sold and no stop was read back. **Look at the broker now** |
 | `DATABASE_LOST_CHECK_FAILED` | the rule itself, or its step for one trade, failed in a poll; it is tried again at the next, and the other trades went on |
+
+How each trade ended, in the morning:
+
+- `DATABASE_LOST_SOLD`: this rule sold it.
+- `DATABASE_LOST_STOP_KEPT`: the sell had to end first (the cut-off). The trade is open under its stop.
+- Neither, and no page of the two below: the database came back before a sell filled, and the trade is open under its
+  stop; or it ended another way (its stop, the engine's own exit, the session's end); or it is a delivery, which this
+  rule does not sell. An open trade ends as on any day: by its stop, the engine's exit or the session's end.
+- `DATABASE_LOST_NO_STOP` and `DATABASE_LOST_CHECK_FAILED` ring, also in the quiet hours. Only these two ask for a look
+  at the broker at once.
 
 Once each in an outage. From the second outage of a process on, the codes carry its number (`LATCH_DATABASE_LOST_2`,
 `DATABASE_LOST_SOLD_2_T1`), since core sends one page a key in half an hour.
