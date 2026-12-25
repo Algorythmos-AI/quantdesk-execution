@@ -204,10 +204,15 @@ A trade still open by then has only its stop at the broker. So:
   call for over a minute. If the sell does not fill and its cancel takes 1 s or more to land, the contract that comes back
   gets no stop before the window ends: one of two is without for 40 to 69 s, to the end. So it was in 15 of 24 simulated
   scenes (the part asked for 20, 30, 40 or 50 s after the last good renewal, the cancel landing after 0 to 12 s); whole
-  were those with a cancel that landed at once or a part asked for at 50 s. In the one scene followed that far
-  `DATABASE_LOST_NO_STOP` was paged at about 113 s. The other contract keeps its stop, nothing is sent beside an order that
-  can still sell, and nothing is sold twice. The cause: the stop of the rest was sent after the last whole view, so a
+  were those with a cancel that landed at once or a part asked for at 50 s. The page `DATABASE_LOST_NO_STOP`: with the
+  store lost all the time it came in every such scene, at 74 to 78 s where the sell's cancel had not landed by then, else at
+  about 115 s. **With the store back at 90 s and the windows still full it did not come** in the nine scenes whose cancel
+  took 1 to 5 s: the contract stayed without a stop to the end of the scene, over 160 s, and the stop of the other one
+  counted as the trade's. The other contract keeps its stop, nothing is sent beside an order that can still sell,
+  and nothing is sold twice. The cause: the stop of the rest was sent after the last whole view, so a
   stop for both needs four calls (that stop's read, its cancel, the read of that, the new stop), and the trade holds three.
+- **Limit, one contract with every window used up after the return of the store**: 67 s with neither a stop nor a sell were
+  seen in one simulated night.
 - **An entry that still works is cancelled** from 45 s on, even after one missed renewal, at every poll while one more call
   ends inside the window, the cut-off or not: a fill after the window would have no stop. It can only end a purchase. What
   it had filled gets its stop at once.
