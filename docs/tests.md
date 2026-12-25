@@ -1693,13 +1693,14 @@ published snapshot does not carry it.
 - `test_bva_the_snapshot_does_not_carry_it_and_still_passes_its_schema` (guard)
 - `test_bva_it_is_the_only_key_added_to_the_answer` (guard: no key dropped)
 
-## QP: the owner's quiet hours (unit/test_quiet_pages.py, unit/test_quiet_pages_core.py, unit/test_quiet_pages_codes.py, unit/test_quiet_pages_flatten.py, unit/test_quiet_pages_trade_watch.py, unit/test_quiet_pages_faults.py)
+## QP: the owner's quiet hours (unit/test_quiet_pages.py, unit/test_quiet_pages_core.py, unit/test_quiet_pages_codes.py, unit/test_quiet_pages_flatten.py, unit/test_quiet_pages_trade_watch.py, unit/test_quiet_pages_faults.py, unit/test_quiet_pages_no_sale.py)
 
 In the quiet hours a page makes a sound only when a trade may be open and the system cannot protect or close it;
 every other page is sent without sound (docs/quiet-hours.md). The first file is the rule, the second the two channels
 on core's real `Alerts` and `Pager`, down to the request on the wire, the third the list of every page code in `src`,
 the fourth `FLATTEN_NOT_FLAT` (a close of the gateway's own that has not worked after five minutes), the fifth
-`NO_KNOWN_STOP` (a held trade with no known stop for a minute), `CLOSE_NOT_KNOWN` and the ringing latches at a start.
+`NO_KNOWN_STOP` (a held trade with no known stop for a minute), `CLOSE_NOT_KNOWN` and the ringing latches at a start, the
+last `CANNOT_CLOSE` (no sale could have been sent for five minutes).
 
 - `test_qp_a_setting_that_is_missing_malformed_or_names_no_time_zone_gives_no_quiet_hours`
 - `test_qp_up_to_twelve_hours_in_an_area_and_city_are_quiet_hours`
@@ -1915,3 +1916,19 @@ the fourth `FLATTEN_NOT_FLAT` (a close of the gateway's own that has not worked 
 - `test_qp_a_standing_unprotected_latch_rings_when_one_lot_has_no_known_stop`
 - `test_qp_the_latches_that_say_it_cannot_be_closed_ring_though_every_lot_has_its_stop`
 - `test_qp_an_option_delivery_rings`
+- `test_qp_no_sale_for_five_minutes_rings_once_and_not_before`
+- `test_qp_a_loss_of_299_seconds_is_silent_and_the_next_one_counts_from_zero`
+- `test_qp_the_five_minutes_without_a_sale_are_on_the_monotonic_clock`
+- `test_qp_a_lease_loss_that_turns_into_a_broker_loss_is_one_loss`
+- `test_qp_one_poll_that_could_sell_ends_the_count_and_the_page`
+- `test_qp_a_poll_that_ends_before_it_knows_whether_it_could_sell_counts_as_one_that_could_not`
+- `test_qp_no_sale_is_silent_with_nothing_held`
+- `test_qp_a_trade_that_is_closed_meanwhile_ends_it`
+- `test_qp_a_second_gateway_that_never_gets_the_lease_rings`
+- `test_qp_a_gateway_that_starts_again_and_again_without_a_sale_rings`
+- `test_qp_core_no_sale_again_after_a_restart_in_the_same_half_hour_rings_again`
+- `test_qp_core_no_sale_rings_in_the_quiet_hours_and_the_page_before_it_does_not`
+- `test_qp_no_sale_rings_with_no_lease_no_broker_and_a_full_disk`
+- `test_qp_a_new_day_tells_again_that_nothing_can_be_sold`
+- `test_qp_the_orders_are_the_same_with_the_page_for_no_sale_and_without_it`
+- `test_qp_a_short_loss_with_the_stop_last_seen_resting_is_silent`

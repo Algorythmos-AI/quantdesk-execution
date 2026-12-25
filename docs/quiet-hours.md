@@ -23,7 +23,7 @@ with its 60 s marker, its spool and its ledger line, and when it is lost entries
 | The trade | Codes |
 |---|---|
 | has no stop, or it is not known | `NO_KNOWN_STOP` (for a minute, whatever the reason), `NO_STOP_ORDER_UNKNOWN`, `DATABASE_LOST_NO_STOP`, `PROTECT_MISSING`, `UNPROTECTED_NO_ROOM`, `H1_PROTECTION_TIMEOUT`, `LATCH_UNPROTECTED`, `PROTECTED_SHORTFALL` and `STOP_UNDERSIZED` (some lots without a stop), `STOP_LIMIT_UNFILLED` (reached, not filled) |
-| cannot be closed, or is not one the system manages | `SELL_REFUSED_REPEATEDLY`, `FLATTEN_LADDER_EXHAUSTED`, `FLATTEN_NOT_FLAT`, `CLOSE_NOT_KNOWN`, `EOD_NOT_FLAT`, `SHORT_POSITION`, `UNKNOWN_POSITION`, `SHORT_DELIVERY`, `OPTION_DELIVERY` (stock is held, and nothing can protect it before the open), `PROTECT_FAILED_CLOSING` (bare while it is closed), `LATCH_EXIT_NOT_FLAT`, `LATCH_HELD_PAST_CLOSE` |
+| cannot be closed, or is not one the system manages | `SELL_REFUSED_REPEATEDLY`, `FLATTEN_LADDER_EXHAUSTED`, `FLATTEN_NOT_FLAT`, `CLOSE_NOT_KNOWN`, `CANNOT_CLOSE` (no sale could be sent for five minutes), `EOD_NOT_FLAT`, `SHORT_POSITION`, `UNKNOWN_POSITION`, `SHORT_DELIVERY`, `OPTION_DELIVERY` (stock is held, and nothing can protect it before the open), `PROTECT_FAILED_CLOSING` (bare while it is closed), `LATCH_EXIT_NOT_FLAT`, `LATCH_HELD_PAST_CLOSE` |
 | is not known to a job | `EOD_POSITIONS_UNREADABLE`, `DNE_SWEEP_FAILED` |
 
 Numbers may follow a code: a trade's (`_T3`), a second outage's (`_2`).
@@ -97,6 +97,15 @@ calendar nor the broker's clock gave today's close, so the gateway cannot close 
 which the calendar has no session is known. `CALENDAR_MISSING_TRADE_OPEN` tells the missing calendar at once and is
 silent: the broker's clock may still give the close, and this page follows when it does not.
 
+**`CANNOT_CLOSE`** (`risk/trade_watch.py`). For 300 s in a row a trade was held and no sale could have been sent,
+whoever asks for one: the poll found that the lease is not ours, or no view of the broker it may act on (the test after
+which it raises `BROKER_VIEW_STALE`), or it ended before it knew. One reason may follow the other. One poll that could
+sell, or nothing held, ends the count and the page. The stop may rest all the while. `LEASE_LOST` and
+`BROKER_VIEW_STALE` tell the same at once and stay silent, because most losses are short. It is paged once a day while
+it lasts. Since when is kept in `/data/bare_since.json` too, so a gateway that starts again and again without the lease
+rings; a start that can sell tells the end of a page of the process before it. It asks no lease, database or file to go
+out.
+
 **A latch at a start** (`risk/trade_watch.py`). A latch whose page rings and that stood when the process started is
 paged once by that process while a trade is held, for the same reason: its file says nothing about whether its page got
 out. A latch file that cannot be read stands. `LATCH_UNPROTECTED` is about a trade without a stop: a start that knows a
@@ -104,7 +113,7 @@ stop for every lot does not page it, and the minute of `NO_KNOWN_STOP` tells wha
 the latches of other branches are covered when they join, and one on neither list too.
 
 Core holds back a page with the same key that a channel took in the same half hour, so a restart does not ring twice for
-a page that did get out. These four are pages only: no order, price, step or time of a poll depends on them
+a page that did get out. These are pages only: no order, price, step or time of a poll depends on them
 (`test_qp_the_orders_are_the_same_with_...`).
 
 **May a trade be open?** (`Gateway.may_hold`) Yes, unless a view of the broker at most 30 s old shows no position and
@@ -131,19 +140,24 @@ core sends it, and one spooled before them and sent in them makes no sound.
 
 ## Named limits
 
-- **A broker that is dark while a stop was last seen resting makes no sound for up to 5 hours and 27 minutes.** The last
-  good read showed the stop, and when the broker itself ends it in the dark nothing can tell: `NO_KNOWN_STOP` and
-  `BROKER_UNREACHABLE` (after 60 s) make no sound. The first good read decides, and the minute starts at that read at the
-  latest. With a normal session and a broker dark from the open on, the first page that rings is `DNE_SWEEP_FAILED` at
-  14:57 New York time (63 minutes before the close), then `FLATTEN_NOT_FLAT` at 15:55
-  (`test_qp_a_dark_broker_rings_at_the_day_s_two_times_that_need_it`). From the same rules, not tested: an option that
-  expires that day rings at 14:50, and a broker dark from after the close on rings at 14:57 of the next session. What
-  rings in the dark after a minute: a restart; a stop that a read, the stream or the list of open orders showed gone
-  before it; an entry on its way; and a sell that was working, once it is stuck.
+- **A broker that is dark while a stop was last seen resting makes no sound for about five and a half minutes.** The
+  last good read showed the stop, and when the broker itself ends it in the dark nothing can tell: `NO_KNOWN_STOP` and
+  `BROKER_UNREACHABLE` (after 60 s) make no sound. The view may be acted on for 30 s, and `CANNOT_CLOSE` rings 300 s
+  after that, once. With a normal session and a broker dark from the open on, `DNE_SWEEP_FAILED` rings at 14:57 New
+  York time (63 minutes before the close) and `FLATTEN_NOT_FLAT` at 15:55 as well
+  (`test_qp_a_dark_broker_rings_at_the_day_s_two_times_that_need_it`). What rings in the dark after a minute: a
+  restart; a stop that a read, the stream or the list of open orders showed gone before it; an entry on its way; and a
+  sell that was working, once it is stuck.
 - **A poll that is already stuck cannot ring.** When the disk hangs in a save that the poll itself needs (the journal,
   a trade's file, the read of a file), or a call never returns, nothing after it runs, no page either. Only a check
   from outside can tell. The same holds for what comes after a page whose ledger line hangs (a second page, or a sell
   of the same poll that follows the page): that page has rung.
+- **`CANNOT_CLOSE` asks whether a sale could be sent, not whether one would arrive.** With the lease and good reads,
+  sends that the broker refuses or never answers do not count: `SELL_REFUSED_REPEATEDLY` and `FLATTEN_NOT_FLAT` tell of
+  those, once something is being sold. One good poll in five minutes keeps it silent. It asks for no session either: a
+  trade held over the night rings five minutes after the lease or the broker is lost, though the market is closed. A
+  lease that cannot be renewed because its store is away still allows sales for up to 110 s, and the count begins at
+  the first renewal that failed.
 - **Delivered stock without a stop is told, not protected.** With no calendar, or for a second delivery of the same
   stock, the gateway sends no stop. That is older than these pages; the owner closes or protects the stock.
 - **A stop-limit order that the price jumped over rests and is counted as a stop.** `NO_KNOWN_STOP` is silent for it;

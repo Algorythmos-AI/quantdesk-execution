@@ -12547,6 +12547,7 @@ QPL = "unit/test_quiet_pages_codes.py"
 QPF = "unit/test_quiet_pages_flatten.py"
 QPW = "unit/test_quiet_pages_trade_watch.py"
 QPX = "unit/test_quiet_pages_faults.py"
+QPN = "unit/test_quiet_pages_no_sale.py"
 BREAKS += [
     b(
         "QP",
@@ -14411,6 +14412,164 @@ BREAKS += [
         "risk/trade_watch.py",
         "a branch that raises a coming code is merged",
         ("gw._condition(CLOSE_NOT_KNOWN)", 'gw._condition("EOD_NOT_FLAT")'),
+    ),
+    b(
+        "QP",
+        f"{QPN}::test_qp_no_sale_for_five_minutes_rings_once_and_not_before",
+        "risk/trade_watch.py",
+        "it is not paged",
+        ("            self.gw._condition(CANNOT_CLOSE)  # as CLOSE_NOT_KNOWN\n", "            pass\n"),
+    ),
+    b(
+        "QP",
+        f"{QPN}::test_qp_no_sale_for_five_minutes_rings_once_and_not_before",
+        "gateway.py",
+        "a lease that is not ours is not asked about",
+        (
+            "self.trade_watch.may_sell(lease_ok and (account is not None or self._snapshot_usable()))",
+            "self.trade_watch.may_sell(account is not None or self._snapshot_usable())",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPN}::test_qp_no_sale_for_five_minutes_rings_once_and_not_before",
+        "gateway.py",
+        "a view too old to act on is not asked about",
+        (
+            "self.trade_watch.may_sell(lease_ok and (account is not None or self._snapshot_usable()))",
+            "self.trade_watch.may_sell(lease_ok)",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPN}::test_qp_a_loss_of_299_seconds_is_silent_and_the_next_one_counts_from_zero",
+        "risk/trade_watch.py",
+        "the five minutes are shorter",
+        ("NO_SALE_AFTER_S: Final = 300.0", "NO_SALE_AFTER_S: Final = 290.0"),
+    ),
+    b(
+        "QP",
+        f"{QPN}::test_qp_the_five_minutes_without_a_sale_are_on_the_monotonic_clock",
+        "risk/trade_watch.py",
+        "the wall clock counts",
+        (
+            "        now = self.gw.monotonic()\n        if self._no_sale is None:",
+            "        now = self.gw.now().timestamp()\n        if self._no_sale is None:",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPN}::test_qp_a_lease_loss_that_turns_into_a_broker_loss_is_one_loss",
+        "gateway.py",
+        "one of the two is enough for a sale",
+        (
+            "self.trade_watch.may_sell(lease_ok and (account is not None or self._snapshot_usable()))",
+            "self.trade_watch.may_sell(lease_ok or account is not None or self._snapshot_usable())",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPN}::test_qp_one_poll_that_could_sell_ends_the_count_and_the_page",
+        "risk/trade_watch.py",
+        "a poll that could sell does not end the count",
+        ("            self._no_sale = None\n            self._sale_over", "            self._sale_over"),
+    ),
+    b(
+        "QP",
+        f"{QPN}::test_qp_a_poll_that_ends_before_it_knows_whether_it_could_sell_counts_as_one_that_could_not",
+        "risk/trade_watch.py",
+        "what an earlier poll found counts for it",
+        ("        can, self._can_sell = self._can_sell, False\n", "        can = self._can_sell\n"),
+    ),
+    b(
+        "QP",
+        f"{QPN}::test_qp_no_sale_is_silent_with_nothing_held",
+        "risk/trade_watch.py",
+        "nothing held counts too",
+        ("        if can or not self._held:\n", "        if can:\n"),
+    ),
+    b(
+        "QP",
+        f"{QPN}::test_qp_a_trade_that_is_closed_meanwhile_ends_it",
+        "risk/trade_watch.py",
+        "nothing held counts too",
+        ("        if can or not self._held:\n", "        if can:\n"),
+    ),
+    b(
+        "QP",
+        f"{QPN}::test_qp_a_second_gateway_that_never_gets_the_lease_rings",
+        "gateway.py",
+        "a lease that is not ours is not asked about",
+        (
+            "self.trade_watch.may_sell(lease_ok and (account is not None or self._snapshot_usable()))",
+            "self.trade_watch.may_sell(account is not None or self._snapshot_usable())",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPN}::test_qp_a_gateway_that_starts_again_and_again_without_a_sale_rings",
+        "risk/trade_watch.py",
+        "a start begins the five minutes again",
+        ("self._no_sale = self.times.start(CANNOT_CLOSE, now)", "self._no_sale = now"),
+    ),
+    b(
+        "QP",
+        f"{QPN}::test_qp_a_gateway_that_starts_again_and_again_without_a_sale_rings",
+        "risk/trade_watch.py",
+        "the time is not kept",
+        ("no_sale = {} if self._no_sale is None else {CANNOT_CLOSE: self._no_sale}", "no_sale: dict[str, float] = {}"),
+    ),
+    b(
+        "QP",
+        f"{QPN}::test_qp_core_no_sale_again_after_a_restart_in_the_same_half_hour_rings_again",
+        "risk/trade_watch.py",
+        "only its own page is told as over",
+        ("self._sale_over or self.times.kept(CANNOT_CLOSE)", "False"),
+    ),
+    b(
+        "QP",
+        f"{QPN}::test_qp_core_no_sale_rings_in_the_quiet_hours_and_the_page_before_it_does_not",
+        "quiet.py",
+        "it is on the silent list",
+        (
+            '        "CANNOT_CLOSE",  # five minutes without the lease or a view of the broker: no sale could be sent\n',
+            "",
+        ),
+        ("SILENT: Final = {\n", 'SILENT: Final = {\n    "CANNOT_CLOSE": "retried",\n'),
+    ),
+    b(
+        "QP",
+        f"{QPN}::test_qp_no_sale_rings_with_no_lease_no_broker_and_a_full_disk",
+        "risk/trade_watch.py",
+        "a file stands in front of the page",
+        (
+            "            self.gw._condition(CANNOT_CLOSE)  # as CLOSE_NOT_KNOWN\n",
+            "            self.times.keep({CANNOT_CLOSE: now})\n            self.gw._condition(CANNOT_CLOSE)  # as CLOSE_NOT_KNOWN\n",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPN}::test_qp_a_new_day_tells_again_that_nothing_can_be_sold",
+        "gateway.py",
+        "a page of yesterday counts for today",
+        ("            self._paged.clear()  # the pager's keys", "            pass  # the pager's keys"),
+    ),
+    b(
+        "QP",
+        f"{QPN}::test_qp_the_orders_are_the_same_with_the_page_for_no_sale_and_without_it",
+        "risk/trade_watch.py",
+        "the page closes the trade",
+        (
+            "            self.gw._condition(CANNOT_CLOSE)  # as CLOSE_NOT_KNOWN\n",
+            "            self.gw._condition(CANNOT_CLOSE)  # as CLOSE_NOT_KNOWN\n            for t in self.gw.oms.active():\n                self.gw.oms.b.cancel(t.stop_broker_id)\n",
+        ),
+    ),
+    b(
+        "QP",
+        f"{QPN}::test_qp_a_short_loss_with_the_stop_last_seen_resting_is_silent",
+        "risk/trade_watch.py",
+        "the five minutes are shorter",
+        ("NO_SALE_AFTER_S: Final = 300.0", "NO_SALE_AFTER_S: Final = 200.0"),
     ),
 ]
 
