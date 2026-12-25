@@ -1,0 +1,7 @@
+724862b|PYTHONHASHSEED=0 SF_LAX=0 SF_LISTS=1 SF_SEEDS=0-1500 tests/probe_sf_run.py tests/probe_sf_random2.py::test_random|-
+724862b|PYTHONHASHSEED=0 SF_LAX=0 SF_LISTS=1 SF_SEEDS=1500-3000 tests/probe_sf_run.py tests/probe_sf_random2.py::test_random|-
+724862b|PYTHONHASHSEED=0 SF_LAX=1 SF_LISTS=1 SF_SEEDS=0-1500 tests/probe_sf_run.py tests/probe_sf_random2.py::test_random|-
+154a745|PYTHONHASHSEED=0 SF_LAX=0 SF_LISTS=1 SF_SEEDS=0-1500 tests/probe_sf_run.py tests/probe_sf_random2.py::test_random|-
+154a745|PYTHONHASHSEED=0 SF_LAX=0 SF_LISTS=1 SF_SEEDS=1500-3000 tests/probe_sf_run.py tests/probe_sf_random2.py::test_random|-
+154a745|PYTHONHASHSEED=0 SF_LAX=1 SF_LISTS=1 SF_SEEDS=0-1500 tests/probe_sf_run.py tests/probe_sf_random2.py::test_random|-
+60d824b|PYTHONHASHSEED=0 SF_LAX=1 SF_LISTS=1 SF_SEEDS=0-1500 tests/probe_sf_run.py tests/probe_sf_random2.py::test_random|-
