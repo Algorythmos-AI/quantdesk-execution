@@ -202,11 +202,15 @@ class RateBudget:
         with self._lock:
             return len(self._holds.get(key, ()))
 
-    def release(self, key: str) -> None:
-        """Give back what `key` still holds: those calls were never made, so their room is free again at once."""
+    def release(self, key: str, keep: int = 0) -> None:
+        """Give back what `key` still holds, all but `keep`: those calls were never made, so their room is free again
+        at once."""
         with self._lock:
-            for name in self._holds.pop(key, ()):
+            held = self._holds.pop(key, [])
+            for name in held[keep:]:
                 self._w[name].held -= 1
+            if held[:keep]:
+                self._holds[key] = held[:keep]
 
     @contextmanager
     def spending(self, key: str, reads_keep: int = TAIL_CALLS) -> Iterator[None]:

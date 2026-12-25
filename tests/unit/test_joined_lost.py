@@ -11,9 +11,11 @@ import pytest
 from doubles.night import NightRig, option_trade, run
 from doubles.rig import OCC, Rig
 from quantdesk_execution.broker.base import BrokerRejected, TransportError
+from quantdesk_execution.broker.budget import protective_floor
 from quantdesk_execution.oms.sender import SELL_CALLS
 from quantdesk_execution.oms.turns import LookupTurns
 from quantdesk_execution.types import AssetClass, BrokerOrder, OrderRequest
+from unit.test_budget_floor import _metered
 from unit.test_database_lost import Sim, Store
 from unit.test_exit_saves_unwritten import SYM, polls
 from unit.test_orders_shown_late import _hidden_stop, _loses_cancels, _shown
@@ -192,3 +194,21 @@ def test_joined_stops_refused_in_an_outage_give_no_try_back_when_a_sell_is_shown
     real(OrderRequest(cid, OCC, "sell", 1, "limit", "day", AssetClass.OPTION, limit_price=Decimal("9.00")))
     s.run_for(4)
     assert cid in s.t.exit_cids and s.t.rerests == 2
+
+
+@pytest.mark.parametrize("held", [0, 2, 3])
+def test_joined_the_cancel_of_a_stop_shown_late_takes_none_of_the_calls_the_trade_holds_for_its_own_way_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, held: int
+) -> None:
+    """The budget (P-BUD) and an order given back (FX-3): every stop of a trade is cancelled with a held call, and what
+    the trade held before, for a stop of its own that is on its way out, it still holds afterwards."""
+    r, t, old, _ = _hidden_stop(tmp_path, monkeypatch)
+    bud, _ = _metered(r)
+    bud.set_floor(protective_floor(4))
+    assert r.oms.s.reserve(t.trade_id, held)
+    _shown(old)
+    r.beat()
+    r.oms.adopt_shown(r.b.open_orders())
+    assert old.status == "canceled"
+    assert [x.id for x in r.b.resting_stops(SYM)] == [t.stop_broker_id]
+    assert bud.held(t.trade_id) == held

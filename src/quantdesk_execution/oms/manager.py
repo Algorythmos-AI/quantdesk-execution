@@ -358,7 +358,8 @@ class OMS:
                 return  # a partial exit's sell, and the stop of the lots that stay: each lot is under one order
         if not leg.terminal and leg.broker_id and (beside or not t.active):
             asks = self._late_due(leg.broker_id)
-            if asks and self.s.cancel(leg.broker_id):
+            sent = asks and self._cancel_beside(t, leg.broker_id, own=t.active and leg.kind == "protect")
+            if sent:
                 self.s.confirm_terminal(leg.broker_id, priority=True)
             else:  # FX-8: a cancel that is stuck costs no read while the open orders show the order, and then one a poll
                 if asks:
@@ -391,6 +392,22 @@ class OMS:
     def _late_not_taken(self, broker_id: str) -> None:
         now = self.now()
         self._late_refused[broker_id] = (self._late_refused.get(broker_id, (now, now))[0], now)
+
+    def _cancel_beside(self, t: Trade, broker_id: str, *, own: bool = True) -> bool:
+        """Ask for the cancel of a stop too many of `t`, one its own stop rests beside. P-BUD: a stop of an active trade
+        (`own`, `stop_owner`) is cancelled only with the calls held, as `reconcile` does it; with none free nothing is
+        asked. What the trade held before, for its own way back, it holds afterwards: none of it is used, and
+        nothing more is held, for the stop beside it rests on."""
+        if not own:
+            return self.s.cancel(broker_id)
+        had = self.s.holding(t.trade_id)
+        if not self.s.reserve(t.trade_id, max(RESIZE_CALLS, had + 1)):
+            return False
+        try:
+            with self.s.spending(t.trade_id, RESIZE_CALLS):
+                return self.s.cancel(broker_id)
+        finally:
+            self.s.release(t.trade_id, had)
 
     def _known(self) -> set[str]:
         """The client order ids the outbox has an order for. Not those of a sell or a stop the broker refused: what its

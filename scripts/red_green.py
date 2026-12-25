@@ -2995,8 +2995,8 @@ BREAKS += [
         "broker/budget.py",
         "what is given back still takes room",
         (
-            "            for name in self._holds.pop(key, ()):\n                self._w[name].held -= 1",
-            "            for name in self._holds.pop(key, ()):\n                self._w[name].held -= 0",
+            "            for name in held[keep:]:\n                self._w[name].held -= 1",
+            "            for name in held[keep:]:\n                self._w[name].held -= 0",
         ),
     ),
     b(
@@ -14745,6 +14745,27 @@ JX = "unit/test_joined_second_exit.py"
 BREAKS += [
     b(
         "JOIN",
+        "unit/test_joined_lost.py::test_joined_the_cancel_of_a_stop_shown_late_takes_none_of_the_calls_the_trade_holds_for_its_own_way_back[3]",
+        "oms/manager.py",
+        "the cancel of a stop given back late uses a call the trade holds for its own way back",
+        ("max(RESIZE_CALLS, had + 1)", "RESIZE_CALLS"),
+    ),
+    b(
+        "JOIN",
+        "unit/test_joined_lost.py::test_joined_the_cancel_of_a_stop_shown_late_takes_none_of_the_calls_the_trade_holds_for_its_own_way_back[0]",
+        "oms/manager.py",
+        "the calls held for the cancel of a stop given back late are never given back",
+        ("self.s.release(t.trade_id, had)", "pass"),
+    ),
+    b(
+        "JOIN",
+        "unit/test_joined_lost.py::test_joined_the_cancel_of_a_stop_shown_late_takes_none_of_the_calls_the_trade_holds_for_its_own_way_back[0]",
+        "oms/manager.py",
+        "the calls for the cancel of a stop given back late are not held: it never leaves",
+        ("if not self.s.reserve(t.trade_id, max(RESIZE_CALLS, had + 1)):", "if False:"),
+    ),
+    b(
+        "JOIN",
         f"{JSO}::test_joined_an_exit_held_over_an_outage_does_not_go_out_in_front_of_a_silent_engine_s_close",
         "gateway.py",
         "a held exit does not know the close for a silent engine",
@@ -17318,8 +17339,8 @@ BREAKS += [
         "oms/manager.py",
         "the cancel of an order shown late is not confirmed",
         (
-            "            if asks and self.s.cancel(leg.broker_id):\n                self.s.confirm_terminal(leg.broker_id, priority=True)\n",
-            "            if asks and self.s.cancel(leg.broker_id):\n                pass\n",
+            "            if sent:\n                self.s.confirm_terminal(leg.broker_id, priority=True)\n",
+            "            if sent:\n                pass\n",
         ),
     ),
     b(
@@ -17412,8 +17433,8 @@ BREAKS += [
         "oms/manager.py",
         "a late order's stuck cancel is waited for in every poll",
         (
-            "            if asks and self.s.cancel(leg.broker_id):\n",
-            "            if (asks and self.s.cancel(leg.broker_id)) or True:\n",
+            "            if sent:\n                self.s.confirm_terminal(leg.broker_id",
+            "            if True:\n                self.s.confirm_terminal(leg.broker_id",
         ),
     ),
     b(
@@ -17422,8 +17443,8 @@ BREAKS += [
         "oms/manager.py",
         "a late sell's stuck cancel is waited for twice in every poll",
         (
-            "            if asks and self.s.cancel(leg.broker_id):\n",
-            "            if (asks and self.s.cancel(leg.broker_id)) or True:\n",
+            "            if sent:\n                self.s.confirm_terminal(leg.broker_id",
+            "            if True:\n                self.s.confirm_terminal(leg.broker_id",
         ),
     ),
     b(
@@ -17432,8 +17453,8 @@ BREAKS += [
         "oms/manager.py",
         "a late order's stuck cancel uses up the reads another trade needs",
         (
-            "            if asks and self.s.cancel(leg.broker_id):\n",
-            "            if (asks and self.s.cancel(leg.broker_id)) or True:\n",
+            "            if sent:\n                self.s.confirm_terminal(leg.broker_id",
+            "            if True:\n                self.s.confirm_terminal(leg.broker_id",
         ),
     ),
     b(
@@ -17442,8 +17463,8 @@ BREAKS += [
         "oms/manager.py",
         "a refused cancel is waited for",
         (
-            "            if asks and self.s.cancel(leg.broker_id):\n",
-            "            if asks and (self.s.cancel(leg.broker_id) or True):\n",
+            "sent = asks and self._cancel_beside(",
+            "sent = asks and True | self._cancel_beside(",
         ),
     ),
     b(
@@ -17452,8 +17473,8 @@ BREAKS += [
         "oms/manager.py",
         "a refused second cancel is waited for",
         (
-            "            if asks and self.s.cancel(leg.broker_id):\n",
-            "            if asks and (self.s.cancel(leg.broker_id) or True):\n",
+            "sent = asks and self._cancel_beside(",
+            "sent = asks and True | self._cancel_beside(",
         ),
     ),
     b(
