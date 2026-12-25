@@ -1624,3 +1624,6 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | DB-3 | `test_db3_a_trade_given_up_during_the_outage_keeps_the_stop_it_got` | a trade given up in the outage is closed after it too (`risk/database_lost.py`) | yes | yes |
 | DB-3 | `test_db3_a_trade_given_up_comes_last_on_the_way_back` | a trade given up comes in its turn (`risk/database_lost.py`) | yes | yes |
 | DB-3 | `test_db3_a_trade_given_up_tries_its_stop_only_with_the_calls_for_it_held` | a trade given up tries with the last call (`oms/manager.py`) | yes | yes |
+| DB-3 | `test_db3_a_renewal_that_grows_old_inside_an_exit_leaves_no_sell_without_its_way_back[16]` | a read after the sell takes a call held for the way back (`oms/manager.py`) | yes | yes |
+| DB-3 | `test_db3_an_exit_that_finds_the_outage_itself_holds_the_way_back_before_the_stop_goes` | an exit does not ask for the renewal before its stop goes (`risk/database_lost.py`) | yes | yes |
+| DB-3 | `test_db3_a_stop_given_up_during_the_outage_is_tried_again_from_the_cut_off_on` | a stop refused past the cut-off is given up as on an ordinary day (`risk/database_lost.py`) | yes | yes |

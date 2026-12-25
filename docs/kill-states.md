@@ -123,7 +123,8 @@ A trade still open by then has only its stop at the broker. So:
   shows it landed and the read of the stop put back. Without them the stop stays and the trade waits for the next poll
   (`EXIT_DEFERRED_BUDGET`). A trade whose sell began before the outage holds them from the first poll that has them free.
   A cancel this gateway's own budget refused is not waited for: one read, and the next trade. Trades without any stop go
-  first, parts next, trades given up last.
+  first, parts next, trades given up last. Held at most, measured: 7 calls for one trade and 10 for a part; 19 for four
+  trades and 28 for four parts, of the 120 of a minute.
 - **A stop goes only on a renewal younger than 45 s.** Renewals are asked at the start of a poll, and a slow broker can make
   one last a minute. With the last good one 45 s old or older, one more is asked before a stop is cancelled or a sell
   sent: granted, the exit goes on; failed, the outage's clock decides; refused, nothing goes.
