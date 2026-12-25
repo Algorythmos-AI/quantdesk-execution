@@ -255,9 +255,11 @@ line, listed below.
 A clean night with a trade can still be `held` (in the same log line): it does not pass, the first night's limits stay,
 and nothing is paged or suspended, because it is no fault.
 
-- `OWNER_DISARMED`: you disarmed at the console between the take and the session's end. The journal has a `disarm` row
-  with `OWNER` and the actor `api`, written when the api stopped serving the arming before its time. Switching automatic
-  arming off after the noted take is no disarm: that night can pass.
+- `OWNER_DISARMED`: you disarmed at the console between the take and the session's end. The night's
+  record says `owner_disarmed`, from the poll at which the api stopped serving the arming before its time, and it stays for
+  that night, also when you arm by hand after it. The journal has no row of it: its `disarm` rows are the service's own
+  stops, and each of today's is a fault. Switching automatic arming off after the noted take is no disarm: that night can
+  pass.
 - `NOT_SEEN_TO_ITS_END`: the service did not see the api serve the arming up to its end, so you may have disarmed. The
   api could not be read at the close (one lost read just before it or just after it is enough), or your yes was over and
   the last good read was more than 30 s before the end, or the api stopped serving it in the last 5 s and your yes was

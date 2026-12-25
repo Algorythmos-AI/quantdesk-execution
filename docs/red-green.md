@@ -1772,9 +1772,11 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | AUTOARM | `test_edge_a_start_with_no_yes_on_file_knows_no_kill_since_it` | a start with no yes on file suspends for any kill folder (`auto_arm/chain.py`) | yes | yes |
 | AUTOARM | `test_edge_a_kill_already_in_the_marker_is_not_a_new_stop_at_every_start` | every start moves the marker of an old kill (`auto_arm/chain.py`) | yes | yes |
 | AUTOARM | `test_edge_a_kill_already_in_the_marker_is_not_a_new_stop_at_every_start` | a marker removed by hand hides the kill from a start (`auto_arm/chain.py`) | yes | yes |
-| AUTOARM | `test_owner_stop_a_first_night_he_disarmed_does_not_pass_and_is_no_fault` | the owner's disarm in the night is not journalled (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_owner_stop_a_first_night_he_disarmed_does_not_pass_and_is_no_fault` | the owner's disarm in the night is not kept (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_owner_stop_his_disarm_leaves_no_disarm_row_in_the_journal` | the owner's disarm is journalled as one of the service's own (`gateway.py`) | yes | yes |
 | AUTOARM | `test_owner_stop_a_first_night_he_disarmed_does_not_pass_and_is_no_fault` | a night he disarmed passes (`auto_arm/clean.py`) | yes | yes |
-| AUTOARM | `test_owner_stop_a_first_night_he_disarmed_does_not_pass_and_is_no_fault` | his own disarm is a fault (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_clean_settle_a_held_night_changes_nothing` | the end-of-day job does not read his disarm (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_clean_only_exactly_false_says_that_he_did_not_disarm` | a word on his disarm that is no answer passes (`auto_arm/clean.py`) | yes | yes |
 | AUTOARM | `test_owner_stop_an_api_back_after_the_close_tells_nothing_of_the_time_before` | a night whose last reads failed passes (`auto_arm/chain.py`) | yes | yes |
 | AUTOARM | `test_owner_stop_a_state_that_cannot_be_looked_at_stops_no_poll` | a night passes with no state read after the close (`auto_arm/chain.py`) | yes | yes |
 | AUTOARM | `test_owner_stop_the_apis_clock_may_be_five_seconds_ahead_at_the_close` | an api clock a second ahead is his disarm (`auto_arm/chain.py`) | yes | yes |
@@ -1784,15 +1786,18 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | AUTOARM | `test_owner_stop_a_service_that_stood_still_over_the_close_knows_only_by_the_yes` | an old read says the arming was served to its end (`auto_arm/chain.py`) | yes | yes |
 | AUTOARM | `test_owner_stop_a_service_that_stood_still_over_the_close_knows_only_by_the_yes` | the yes that still stands says nothing (`auto_arm/chain.py`) | yes | yes |
 | AUTOARM | `test_owner_stop_a_revoke_after_the_noted_take_is_not_a_disarm` | a night with the yes revoked never passes (`auto_arm/chain.py`) | yes | yes |
-| AUTOARM | `test_owner_stop_an_arming_of_his_that_is_refused_writes_the_row_once` | his disarm is journalled at every poll (`auto_arm/chain.py`) | yes | yes |
-| AUTOARM | `test_owner_stop_his_own_arming_after_it_is_not_disarmed_by_the_row` | a night cut short reads as served to its end (`auto_arm/chain.py`) | yes | yes |
-| AUTOARM | `test_owner_stop_a_take_the_api_never_noted_leaves_no_row` | an arming the api never held as taken counts as disarmed by him (`auto_arm/chain.py`) | yes | yes |
-| AUTOARM | `test_owner_stop_a_stop_of_the_services_own_is_still_a_fault` | the service's own disarm is journalled as his (`gateway.py`) | yes | yes |
-| AUTOARM | `test_owner_stop_the_next_night_is_judged_on_its_own` | his disarm of one night holds the next (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_owner_stop_an_arming_of_his_that_is_refused_is_on_the_disk_at_once_and_written_once` | his disarm is written at every poll (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_owner_stop_an_arming_of_his_that_is_refused_is_on_the_disk_at_once_and_written_once` | his disarm waits for the night's end to reach the disk (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_owner_stop_his_own_arming_after_it_is_not_touched_by_it` | a night cut short reads as served to its end (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_owner_stop_a_take_the_api_never_noted_is_not_disarmed_by_him` | an arming the api never held as taken counts as disarmed by him (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_owner_stop_a_stop_of_the_services_own_is_still_a_fault` | the service's own disarm is kept as his (`gateway.py`) | yes | yes |
+| AUTOARM | `test_clean_a_night_record_never_takes_his_disarm_back` | his disarm of one night holds the next (`auto_arm/night.py`) | yes | yes |
+| AUTOARM | `test_clean_a_night_record_never_takes_his_disarm_back` | a later write of the night takes his disarm back (`auto_arm/night.py`) | yes | yes |
+| AUTOARM | `test_clean_a_damaged_word_on_his_disarm_counts_as_one` | a damaged word on his disarm says that there was none (`auto_arm/night.py`) | yes | yes |
 | AUTOARM | `test_owner_stop_a_state_that_cannot_be_looked_at_stops_no_poll` | a state that cannot be looked at stops the poll (`auto_arm/chain.py`) | yes | yes |
-| AUTOARM | `test_owner_stop_a_row_the_journal_does_not_take_is_a_night_that_does_not_pass` | a row the journal does not take stops the poll (`gateway.py`) | yes | yes |
-| AUTOARM | `test_clean_a_disarm_row_that_is_not_plainly_his_is_a_fault` | any disarm by the api's hand is his (`auto_arm/clean.py`) | yes | yes |
-| AUTOARM | `test_clean_a_disarm_row_that_is_not_plainly_his_is_a_fault` | a disarm of the service's own with his reason is his (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_owner_stop_a_record_that_cannot_be_written_is_a_night_that_does_not_pass` | his disarm is lost with one write that fails (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_clean_every_disarm_row_of_the_day_is_a_fault` | a disarm row that names the api is no fault (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_clean_every_disarm_row_of_the_day_is_a_fault` | a disarm row with the owner's reason is no fault (`auto_arm/clean.py`) | yes | yes |
 | AUTOARM | `test_clean_an_end_that_was_not_seen_holds_the_night_and_is_no_fault` | an end that was not seen passes (`auto_arm/clean.py`) | yes | yes |
 | AUTOARM | `test_clean_settle_a_night_record_that_does_not_say_it_was_seen_out_does_not_pass` | a damaged seen_out reads as seen (`auto_arm/night.py`) | yes | yes |
 | BVA | `test_bva_the_answer_carries_the_time_of_the_last_positions_read_not_its_own[options_clone]` | the positions are stamped with the time of the answer (`gateway.py`) | yes | yes |

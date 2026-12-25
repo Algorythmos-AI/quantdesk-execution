@@ -984,23 +984,9 @@ class Gateway:
         self._arm_read = True
 
     def _heard(self, asked: dt.datetime, *, served: bool | None) -> None:
-        """What this poll read of the arming, against the automatic one in force. The api ended it before its time: the
-        owner disarmed at the console, and that goes into the journal (`disarm`, by the api) before the arming is let go
-        and before a new one's own row. Nothing is disarmed, reported, paged or suspended for it. An append that fails is
-        a journal failure like any other."""
-        if not self.auto.heard(self.arming if self.armed() else None, asked, served=served):
-            return
-        with contextlib.suppress(JournalError):
-            self.j.append(
-                {
-                    "schema": "quantdesk/control@1",
-                    "type": "disarm",
-                    "account_ref": self.account_ref,
-                    "reason_code": DisarmReason.OWNER.value,
-                    "actor": auto_arm.take.BY_API,
-                    "ts": to_utc_iso(self.now()),
-                }
-            )
+        """What this poll read of the arming, against the automatic one in force, before that one is let go and before a
+        new one is taken. An arming this service disarmed itself is none: that end is no act of the owner's."""
+        self.auto.heard(self.arming if self.armed() else None, asked, served=served)
 
     def _read_arm(self, account: Account | None) -> None:
         asked = self.now()

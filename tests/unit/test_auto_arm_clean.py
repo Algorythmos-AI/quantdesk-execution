@@ -71,6 +71,7 @@ def judge(**over: Any) -> clean.Verdict:
     kw: dict[str, Any] = {
         "positions": [], "reconcile_ok": True, "journal_ok": True, "records": a_trade(),
         "suspended": False, "lost_page": False, "issued_at": T.isoformat(), "seen_out": True,
+        "owner_disarmed": False,
     }  # fmt: skip
     kw.update(over)
     return clean.judge(DAY, **{**kw, "records": under_the_automatic(kw["records"])})
@@ -464,7 +465,7 @@ def test_clean_own_pages_an_empty_ledger_line_is_not_a_page(tmp_path: Path) -> N
 def _verdict(records: list[Any], issued_at: object = T.isoformat()) -> clean.Verdict:
     return clean.judge(
         DAY, positions=[], reconcile_ok=True, journal_ok=True, records=records, suspended=False, lost_page=False,
-        issued_at=issued_at, seen_out=True,
+        issued_at=issued_at, seen_out=True, owner_disarmed=False,
     )  # fmt: skip
 
 
@@ -619,28 +620,21 @@ def test_clean_a_stop_missing_on_another_day_says_nothing_about_tonight() -> Non
 
 
 # ---- the owner's own disarm, and an end nobody saw -------------------------------------------------------------------
-def his(at: dt.datetime = T) -> dict[str, Any]:
-    """The journal's row when the api ended the taken arming before its time."""
-    return {**disarm(at, "OWNER"), "actor": "api"}
-
-
 def test_clean_his_disarm_holds_the_night_and_is_no_fault() -> None:
-    v = judge(records=[*a_trade(), his()])
+    v = judge(owner_disarmed=True)
     assert v.clean and v.traded and v.held == ("OWNER_DISARMED",) and v.reasons == ()
 
 
-def test_clean_his_disarm_of_another_day_is_not_todays() -> None:
-    assert judge(records=[his(T - dt.timedelta(days=1)), *a_trade()]).held == ()
+@pytest.mark.parametrize("value", [None, 0, 1, "no"])
+def test_clean_only_exactly_false_says_that_he_did_not_disarm(value: object) -> None:
+    assert judge(owner_disarmed=value).held == ("OWNER_DISARMED",)
 
 
-def test_clean_his_disarm_whose_time_cannot_be_read_counts() -> None:
-    assert judge(records=[*a_trade(), {**his(), "ts": "x"}]).held == ("OWNER_DISARMED",)
-
-
-@pytest.mark.parametrize("over", [{"actor": "execution"}, {"actor": None}, {"reason_code": "LATCH"}])
-def test_clean_a_disarm_row_that_is_not_plainly_his_is_a_fault(over: dict[str, Any]) -> None:
-    v = judge(records=[*a_trade(), {**his(), **over}])
-    assert not v.clean and "DISARMED" in v.reasons and v.held == ()
+@pytest.mark.parametrize("over", [{"actor": "api"}, {"actor": "owner"}, {"actor": None}, {}])
+def test_clean_every_disarm_row_of_the_day_is_a_fault(over: dict[str, Any]) -> None:
+    """The journal's `disarm` rows are this service's own disarms, whoever a row names."""
+    v = judge(records=[*a_trade(), {**disarm(T, "OWNER"), **over}])
+    assert not v.clean and v.reasons == ("DISARMED",) and v.held == ()
 
 
 @pytest.mark.parametrize("seen_out", [False, None, 1])
@@ -650,7 +644,7 @@ def test_clean_an_end_that_was_not_seen_holds_the_night_and_is_no_fault(seen_out
 
 
 def test_clean_settle_a_held_night_changes_nothing(tmp_path: Path) -> None:
-    out = settle(tmp_path, records=[*a_trade(), his()])
+    out = settle(tmp_path, TAKEN.to(night.ENDED, owner_disarmed=True))
     assert out.judged and out.written and out.verdict is not None and out.verdict.held
     assert not marker.read(tmp_path).present and not (tmp_path / first_night.FILE).exists()
 
@@ -666,3 +660,26 @@ def test_clean_settle_a_night_record_that_does_not_say_it_was_seen_out_does_not_
         assert not night.read(tmp_path).seen_out
     p.write_text(json.dumps({k: v for k, v in doc.items() if k != "seen_out"}))
     assert night.read(tmp_path).status == night.ENDED and not night.read(tmp_path).seen_out
+
+
+def test_clean_a_night_record_never_takes_his_disarm_back(tmp_path: Path) -> None:
+    night.write(tmp_path, TAKEN.to(night.TAKEN, owner_disarmed=True), T)
+    night.write(tmp_path, TAKEN, T)
+    assert night.read(tmp_path).owner_disarmed and night.read(tmp_path).status == night.ENDED
+    marker.write(tmp_path, "KILL", T)
+    n = night.read(tmp_path)
+    assert n.owner_disarmed and n.suspended
+    tomorrow = (T + dt.timedelta(days=1)).isoformat()
+    night.write(tmp_path, night.Night(night.JUDGING, tomorrow[:10], tomorrow), T)
+    assert not night.read(tmp_path).owner_disarmed
+
+
+def test_clean_a_damaged_word_on_his_disarm_counts_as_one(tmp_path: Path) -> None:
+    night.write(tmp_path, TAKEN, T)
+    p = tmp_path / night.FILE
+    doc = json.loads(p.read_text())
+    for value in (None, 0, "no", True):
+        p.write_text(json.dumps({**doc, "owner_disarmed": value}))
+        assert night.read(tmp_path).owner_disarmed
+    p.write_text(json.dumps({k: v for k, v in doc.items() if k != "owner_disarmed"}))  # written before there was one
+    assert not night.read(tmp_path).owner_disarmed

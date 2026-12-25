@@ -3,8 +3,8 @@
     started()                      once, when the serving process holds its lock, before the first poll
     judge(raw, rec, env, pre_arm)  an automatic record was read: the codes that refuse it ([] takes it), or None
                                    when this record was judged before, or is not judged yet: the next poll asks again
-    heard(arming, asked, served)   every read of the api, with the automatic arming held: True, once, when the api ended it
-                                   before its time (the owner disarmed at the console): the gateway journals that
+    heard(arming, asked, served)   every read of the api, with the automatic arming held. The api ended it before its time:
+                                   the owner disarmed at the console, and the night's record keeps that
     settle(codes)                  what became of the take ([]: in force); the api is told at the poll's end
     step(arming)                   every poll: stops seen from outside the gateway (a kill, a latch), the marker's
                                    repair and its clearing, the confirmation and its deadline. Returns KILL,
@@ -217,7 +217,6 @@ class Chain:
         # the last read that served tonight's arming, the yes it showed (None: no standing one) and the arming's end; None
         # when a read failed since
         self._seen_on: tuple[dt.datetime, dt.datetime | None, dt.datetime] | None = None
-        self._cut_short = False  # the api ended tonight's arming before its time
         # what the api has not answered yet, each with its last moment: at most one report an arming
         self._reports: list[_Report] = []
         self.spawn = spawn
@@ -527,7 +526,6 @@ class Chain:
                 status, p.ny_date, p.issued_at, p.figures_sha256, False, why, until=p.until, untold=bool(why)
             )
             self._confirmed = self._noted = self._api_refused = False
-            self._cut_short = False
             self._paged -= {"ARM_TAKE_REPORT_FAILED", "ARM_TAKE_REPORT_REFUSED"}  # a new night pages again
             self._write_night(self._night, now)  # not written: `judging` stays, and a restart suspends
             self._unnoted_since = None if why else now
@@ -620,24 +618,25 @@ class Chain:
             self._write_night(self._night, now)
         return ok
 
-    def heard(self, arming: ArmingRecord | None, asked: dt.datetime, *, served: bool | None) -> bool:
+    def heard(self, arming: ArmingRecord | None, asked: dt.datetime, *, served: bool | None) -> None:
         """What the api served to the gateway's read of this poll, which began at `asked`: this very arming (True), none
         or another (False), or no answer (None). `arming`: the one in force; one that this service disarmed itself is none.
-        True, once: the api ended the automatic arming, whose take it had noted, before its time. That is the owner's
-        disarm at the console. Up to `AHEAD_S` before the end it may be the api's clock, and `_seen_out` says what is known."""
+        The api ended the automatic arming, whose take it had noted, before its time: that is the owner's disarm at the
+        console, and the night's record keeps it from this poll on. Nothing is journalled, disarmed, reported, paged or
+        suspended for it. Up to `AHEAD_S` before the end it may be the api's clock, and `_seen_out` says what is known."""
         if arming is None or not self._held(arming):
-            return False
+            return
         if served is None:
             self._seen_on = None
-            return False
+            return
         if served:
             self._seen_on = asked, self._stands(self._hand()), arming.expires_at
-            return False
+            return
         early = (arming.expires_at - self.now()).total_seconds() > AHEAD_S
-        if not early or not self._noted or self._cut_short:
-            return False
-        self._cut_short = True
-        return True
+        if not early or not self._noted or self._night.owner_disarmed:
+            return
+        self._night = self._night.to(night.TAKEN, owner_disarmed=True)
+        self._write_night(self._night, self.now())  # not written: the night's end writes it, and it was not seen out
 
     def _hand(self) -> object:
         try:
@@ -654,7 +653,7 @@ class Chain:
         """The api served the arming up to its end. A disarm ends the owner's yes: the one that stood at the last read
         that served the arming still stands, so there was none. With that yes revoked before, that read must lie shortly
         before the end. A read that failed since, this poll's too: not known."""
-        if self._cut_short or self._seen_on is None:
+        if self._night.owner_disarmed or self._seen_on is None:
             return False
         at, yes, end = self._seen_on
         auto = self._hand()

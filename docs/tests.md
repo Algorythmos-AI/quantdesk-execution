@@ -1706,7 +1706,7 @@ The chain is `quantdesk_execution.auto_arm`; each module has its own tests and e
   block watches, the owed marker, one entry of one contract)
 - `test_auto_arm_clean.py`, `test_auto_arm_eod.py`: the end-of-day judgement, clause by clause, and the 16:45 job
 - `test_auto_arm_owner_stop.py`: the owner's own disarm in the first automatic night: it does not pass and is no fault,
-  nor does a night whose end nobody saw
+  nor does a night whose end nobody saw; the night's record keeps it, and the journal gets no `disarm` row
 - `test_auto_arm_suspended.py`: the marker told to the api (first poll, every change, every 60 s, one send at a time on
   a thread of its own; a failed one changes nothing)
 - `test_auto_arm_flat_view.py`: the flat view for the host's nightly decision (counts under the time of the broker read,
