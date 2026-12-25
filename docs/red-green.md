@@ -532,7 +532,7 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | Mutation | `test_evidence_journals_a_status_change_no_other_record_explains` | `was_unresolved = leg.state in UNRESOLVED or leg.state is S.ABSENT` -> `was_unresolved = leg.state in UNRES...` (`outbox/store.py`) | yes | yes |
 | Mutation | `test_evidence_resolves_an_unknown_leg_naming_its_source` | `self._write(leg, "resolved", order=o, reason_code=("LATE_" if leg.reopened else "FOUND_") + source[:20])` ...` (`outbox/store.py`) | yes | yes |
 | Mutation | `test_evidence_after_absent_reopens_the_leg_as_a_late_find` | `self._write(leg, "resolved", order=o, reason_code=("LATE_" if leg.reopened else "FOUND_") + source[:20])` ...` (`outbox/store.py`) | yes | yes |
-| Mutation | `test_for_intent_and_next_seq_count_only_the_intents_own_legs` | `return sum(1 for x in self.legs.values() if x.intent_id == intent_id and x.kind == kind)` -> `return sum(2...` (`outbox/store.py`) | yes | yes |
+| Mutation | `test_for_intent_and_next_seq_count_only_the_intents_own_legs` | `default=-1) + 1` -> `default=-1) + 2` (`outbox/store.py`) | yes | yes |
 | Mutation | `test_replay_rebuilds_every_leg_from_the_journal` | `leg.pending_since = parse_ts(r["ts"])` -> `leg.pending_since = None` (`outbox/store.py`) | yes | yes |
 | Mutation | `test_replayed_maps_each_record_to_its_state` | `return merge(cur, target)` -> `return merge(cur, None)` (`outbox/store.py`) | yes | yes |
 | Mutation | `test_replayed_evidence_after_absent_reopens_the_leg` | `if cur is S.ABSENT and target is not S.ABSENT:` -> `if cur is S.ABSENT and target is S.ABSENT:` (`outbox/store.py`) | yes | yes |
@@ -1514,3 +1514,61 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | F4 | `test_f4_a_restart_with_the_unsaved_sell_still_working_keeps_it_the_trade_s_one_sell` | a restart does not give a sell the trade's file does not name back to its trade (`oms/manager.py`) | yes | yes |
 | F4 | `test_f4_a_stop_that_went_back_unsaved_is_the_trade_s_one_stop_after_a_restart` | a restart does not take the stop the trade's file does not name for the trade's stop (`oms/manager.py`) | yes | yes |
 | F4 | `test_f4_a_restart_after_a_disk_that_took_neither_the_file_nor_the_journal_sends_no_second_sell` | a sell is sized by the trade's own count, not by what the account shows available (`oms/manager.py`) | yes | yes |
+| FF-1 | `test_ff1_a_sell_the_disk_never_took_that_filled_is_not_sold_again_from_other_lots` | the broker's order list is never read at a start (`oms/manager.py`) | yes | yes |
+| FF-1 | `test_ff1_an_unfilled_sell_the_disk_never_took_is_followed_to_its_end_and_the_stop_rests_again` | the broker's order list is never read at a start (`oms/manager.py`) | yes | yes |
+| FF-1 | `test_ff1_a_stop_that_went_back_while_the_disk_was_full_is_the_trade_s_one_stop` | the broker's order list is never read at a start (`oms/manager.py`) | yes | yes |
+| FF-1 | `test_ff1_after_a_partial_exit_the_disk_never_took_kill_3_sells_the_rest_and_no_more` | the broker's order list is never read at a start (`oms/manager.py`) | yes | yes |
+| FF-1 | `test_ff1_an_option_s_lost_sell_is_found_the_same_way` | the broker's order list is never read at a start (`oms/manager.py`) | yes | yes |
+| FF-6 | `test_ff6_lots_whose_stop_went_back_while_the_disk_was_full_can_still_be_sold_once` | the broker's order list is never read at a start (`oms/manager.py`) | yes | yes |
+| FF-1 | `test_ff1_an_exit_asked_before_the_first_poll_finds_the_sell_first` | the broker's order list is never read at a start (`oms/manager.py`) | yes | yes |
+| FF-1 | `test_ff1_the_time_an_adopted_sell_has_worked_runs_from_when_the_broker_took_it` | a sell found at the broker counts as sent now (`outbox/store.py`) | yes | yes |
+| FF-1 | `test_ff1_an_exit_asked_before_the_first_poll_finds_the_sell_first` | what a found sell filled is not booked before the next sell is sized (`oms/manager.py`) | yes | yes |
+| FF-1 | `test_ff1_what_an_adopted_sell_filled_in_part_is_booked_and_only_the_rest_is_sold` | the broker's order list is never read at a start (`oms/manager.py`) | yes | yes |
+| FF-1 | `test_ff1_a_stop_sent_on_an_earlier_day_is_found_too` | only today's orders are read (`oms/manager.py`) | yes | yes |
+| FF-1 | `test_ff1_the_next_sell_never_takes_an_id_the_broker_has` | the next leg's number is a count of the legs known (`outbox/store.py`) | yes | yes |
+| FF-1 | `test_ff1_an_order_that_is_not_the_trade_s_own_by_id_contract_and_side_is_never_booked[contract]` | an order for another contract is taken for the trade's (`outbox/adopt.py`) | yes | yes |
+| FF-1 | `test_ff1_an_order_that_is_not_the_trade_s_own_by_id_contract_and_side_is_never_booked[side]` | a buy is taken for the trade's sell (`outbox/adopt.py`) | yes | yes |
+| FF-1 | `test_ff1_while_the_list_cannot_be_read_nothing_is_sold_or_cancelled_and_it_is_asked_again` | a list that cannot be read is taken for an empty one (`oms/manager.py`) | yes | yes |
+| FF-1 | `test_ff1_while_the_list_cannot_be_read_a_resting_stop_stays_as_it_is` | nothing is held while the list has not been read (`oms/manager.py`) | yes | yes |
+| FF-1 | `test_ff1_while_the_list_cannot_be_read_a_known_sell_is_neither_cancelled_nor_doubled` | kill 2 cancels an exit while no stop may go back for it (`kill/controller.py`) | yes | yes |
+| FF-1 | `test_ff1_a_trade_opened_by_this_process_is_not_held_for_the_list` | every open trade is held, not only the ones of the process before (`oms/manager.py`) | yes | yes |
+| FF-1 | `test_ff1_a_healthy_restart_reads_the_list_once_and_sends_nothing` | the list is read again at every poll (`oms/manager.py`) | yes | yes |
+| FF-1 | `test_ff1_a_start_with_no_trade_open_reads_no_list` | the list is read with no trade open (`oms/manager.py`) | yes | yes |
+| FF-1 | `test_ff1_what_was_found_is_in_the_journal_for_the_process_after` | an order found at the broker is not journalled (`outbox/store.py`) | yes | yes |
+| FF-1 | `test_ff1_an_order_found_while_the_journal_still_takes_nothing_is_the_trade_s_all_the_same` | an order found is dropped when the journal cannot take it (`outbox/store.py`) | yes | yes |
+| FF-1 | `test_ff1_a_failed_lookup_that_pauses_the_order_list_holds_the_exits_until_the_list_answers` | a list that cannot be read is taken for an empty one (`oms/manager.py`) | yes | yes |
+| FF-5 | `test_ff5_a_move_under_the_raised_stop_is_refused_after_a_restart_from_an_older_file` | the stop's level is the older file's (`oms/manager.py`) | yes | yes |
+| FF-5 | `test_ff5_an_exit_that_does_not_fill_puts_the_stop_back_at_the_raised_level` | the stop's level is the older file's (`oms/manager.py`) | yes | yes |
+| FF-5 | `test_ff5_a_refused_raise_is_not_the_level_when_the_old_stop_could_not_go_back_either` | a refused stop counts for the level (`oms/manager.py`) | yes | yes |
+| FF-5 | `test_ff5_a_level_between_two_ticks_stays_as_it_was_asked` | the order's tick replaces the level that was asked (`oms/manager.py`) | yes | yes |
+| FF-5 | `test_ff5_a_remembered_raise_that_was_made_is_not_still_waiting_after_the_restart` | a remembered raise that was made waits on (`oms/manager.py`) | yes | yes |
+| FF-2 | `test_ff2_a_withdrawal_is_not_a_loss_after_a_restart` | the day's flows are not read again after a restart (`gateway.py`) | yes | yes |
+| FF-2 | `test_ff2_a_deposit_hides_no_loss_after_a_restart` | the day's flows are not read again after a restart (`gateway.py`) | yes | yes |
+| FF-2 | `test_ff2_a_restart_reads_the_flows_once` | the day's flows are not read again after a restart (`gateway.py`) | yes | yes |
+| FF-2 | `test_ff2_an_arming_restored_with_nothing_held_has_the_flows_too` | a restored arming is judged without the day's flows (`gateway.py`) | yes | yes |
+| FF-2 | `test_ff2_a_deposit_hides_no_loss_after_a_restart[gone]` | the journalled arming is judged without the day's flows (`gateway.py`) | yes | yes |
+| FF-2 | `test_ff2_while_the_flows_cannot_be_read_nothing_is_judged_the_state_says_so_and_they_are_asked_again` | flows that cannot be read count as none (`gateway.py`) | yes | yes |
+| FF-2 | `test_ff2_while_the_flows_cannot_be_read_nothing_is_judged_the_state_says_so_and_they_are_asked_again` | the state does not say that no limit is judged (`gateway.py`) | yes | yes |
+| FF-2 | `test_ff2_an_arming_waits_for_the_flows_and_is_then_restored` | flows that could not be read are never asked for again (`gateway.py`) | yes | yes |
+| FF-2 | `test_ff2_flows_read_on_one_day_are_not_the_next_day_s` | flows read on an earlier day count for this one (`gateway.py`) | yes | yes |
+| FF-3 | `test_ff3_lots_that_are_no_trade_of_ours_are_not_judged_by_an_arming_that_is_not_held` | lots that are no trade of ours are judged by an arming nobody holds (`gateway.py`) | yes | yes |
+| FF-3 | `test_ff3_a_trade_of_ours_held_past_the_arming_s_end_is_judged_on` | the journalled arming is judged only until its own end (`gateway.py`) | yes | yes |
+| FF-4 | `test_ff4_a_true_skew_behind_late_answers_takes_no_entry_once_the_last_proof_is_old` | every answer of the broker clock is a good reading, however late (`gateway.py`) | yes | yes |
+| FF-4 | `test_ff4_a_new_process_that_only_ever_had_late_answers_takes_no_entry_at_all` | every answer of the broker clock is a good reading, however late (`gateway.py`) | yes | yes |
+| FF-4 | `test_ff4_a_late_answer_does_not_count_a_failed_read_as_mended` | every answer of the broker clock is a good reading, however late (`gateway.py`) | yes | yes |
+| FF-4 | `test_ff4_one_late_answer_between_agreeing_clocks_neither_disarms_nor_holds_an_entry` | one late answer counts as a failed read (`gateway.py`) | yes | yes |
+| FF-4 | `test_ff4_a_prompt_answer_at_the_bound_is_a_fresh_reading` | a reading at the bound is not a good one (`gateway.py`) | yes | yes |
+| FF-4 | `test_ff4_a_host_clock_stepped_during_a_read_is_not_taken_for_a_good_reading` | only the end of the read nearer the stamp counts (`gateway.py`) | yes | yes |
+| FF-4 | `test_ff4_a_late_answer_whose_time_a_clock_set_back_hides_is_not_a_good_reading` | the time an answer took is told by the wall clock alone (`gateway.py`) | yes | yes |
+| FF-7 | `test_ff7_both_files_are_written_again_by_one_poll_with_room` | only the first unsaved trade is written again (`oms/manager.py`) | yes | yes |
+| FF-7 | `test_ff7_one_trade_saved_does_not_forget_the_other` | one trade saved forgets every other unsaved one (`oms/manager.py`) | yes | yes |
+| FF-9 | `test_ff9_two_trades_unsaved_in_one_episode_are_one_page_under_its_own_name` | the page's name is another (`oms/manager.py`) | yes | yes |
+| FF-9 | `test_ff9_two_trades_unsaved_in_one_episode_are_one_page_under_its_own_name` | each trade of the episode is paged (`oms/manager.py`) | yes | yes |
+| FF-9 | `test_ff9_a_value_error_of_a_save_is_raised_and_not_taken_for_a_full_disk` | a trade that cannot be written as JSON is taken for a full disk (`oms/manager.py`) | yes | yes |
+| FF-9 | `test_ff9_a_latch_disarm_only_one_of_its_two_records_has_is_not_made_again_by_a_restart` | the recorded LATCH disarm is read from the file only (`gateway.py`) | yes | yes |
+| FF-9 | `test_ff9_a_latch_disarm_only_one_of_its_two_records_has_is_not_made_again_by_a_restart` | the recorded LATCH disarm is read from the journal only (`gateway.py`) | yes | yes |
+| FF-9 | `test_ff9_the_time_of_a_latch_disarm_is_the_file_s_when_both_have_one_as_a_restore_reads_it` | the journal's time of the LATCH disarm goes before the file's (`gateway.py`) | yes | yes |
+| FF-9 | `test_ff9_an_arming_stamped_in_another_zone_is_of_its_new_york_day` | the arming's day is read in the zone it was stamped in (`gateway.py`) | yes | yes |
+| FF-9 | `test_ff9_the_evening_is_still_the_arming_s_day_when_the_utc_day_is_over` | today is the UTC day (`gateway.py`) | yes | yes |
+| FF-9 | `test_ff9_an_arming_held_but_disarmed_is_still_the_one_judged` | a disarmed arming counts as none held (`gateway.py`) | yes | yes |
+| FF-9 | `test_ff9_a_trade_of_ours_is_judged_when_the_view_does_not_show_its_lots` | only the broker's positions say that something is held (`gateway.py`) | yes | yes |

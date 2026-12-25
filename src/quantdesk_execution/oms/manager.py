@@ -311,14 +311,16 @@ class OMS:
         journal before it is sent (oms/sender.py), a new process gives those legs back to their trade (`_relink`),
         a trade with a working sell sends no other (`_exit`, `_working_sell`), fills are booked from the legs again
         (`_book_sell_legs`), and a sell is never larger than what the trade and the account's fresh position still
-        hold.
+        hold. An order the journal could not take either is found again at the broker (`find_lost`).
 
         The page is an event: fired at the first failed save of an episode, not again while that episode lasts
-        (however long, and across a midnight), and never resolved. A later episode is paged again.
+        (however long, and across a midnight), and never resolved. A later episode is fired again; core's pager sends
+        it unless it sent the same page in the same half hour.
 
         `strict`: the error is raised after it is noted and paged. For the two saves where going on would be the
         unsafe choice: the save before an entry is sent (`open_trade`: no file, no entry) and the gateway's
-        slippage count (`_count_slips`: a count that cannot be kept is a latch fault, as before).
+        slippage count (`_count_slips`: a count that cannot be kept is a latch fault, as before; with no arming held it
+        is paged and there is nothing to disarm).
 
         Anything but an OSError (a trade that cannot be written as JSON is a defect) is raised as before."""
         try:

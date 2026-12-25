@@ -85,7 +85,7 @@ the entry is refused (`BROKER_REJECTED_<http status>` or `NOT_PLACED`); not know
   the gateway's config turns it on); options as a limit, with a single-leg stop rested after the fill. When `ttl_s`
   runs out unfilled the gateway cancels the entry.
 - `protect`: raise the trade's stop to `protection.stop_price`. Never lowered (`STOP_NOT_RAISED`). At the level the
-  trade already has: 200 `already_protected`, nothing sent.
+  trade already has: 200 `already_protected`, nothing sent. A restart never lowers it either.
 - `exit`: sell up to `qty` of the trade's own lots at `order.limit_price`, or a collared marketable limit when it is
   null. A partial exit rests the remainder's stop first.
 - `flatten`: close everything the trade holds: one collared limit per poll (wider each time); a market order only as
@@ -97,6 +97,10 @@ more than the trade's own lots. When the account holds fewer shares than the tra
 left in place, nothing is sold, and `EXIT_POSITION_SHORTFALL` is paged. A resting stop is cancelled only once the
 cancel, the fresh read, the sell and a re-rest are held in the protective budget (`broker/budget.py`), and the sell goes
 out only once the cancel is confirmed.
+
+**After a restart**, no exit, flatten or stop is sent for a trade that was open until the broker's own order list has been
+read once (`ORDER_LIST_UNREADABLE` is paged while it cannot be). An `exit` or `flatten` asked meanwhile is answered 202
+with `"flat": false` and nothing is sent; a `protect` is `STOP_MOVE_DEFERRED` (docs/state-machine.md, FF-1).
 
 **Repeated sell refusals.** When the broker refuses a trade's sell three times, that trade's sells stop (`SELL_BLOCKED`
 in its notes), the stop is rested again, and `SELL_REFUSED_REPEATEDLY` is paged once. Later exits for the trade are
@@ -138,7 +142,7 @@ journalled as `cancel_refused`:
 | Family | Codes |
 |---|---|
 | arming | `NOT_ARMED`, `ARM_NOT_STARTED`, `ARM_EXPIRED`, `ENV_MISMATCH`, `ACCOUNT_*` (`ACCOUNT_FACTS_MISMATCH`: the account is not `multiplier` "1", `shorting_enabled` false, options trading level exactly 2 and options approved level 2 or more; refused at arming too, F5), `DISARMED_<reason>` (`LATCH`, `JOURNAL_FAILURE`, `RECONCILE_MISMATCH`, `CLOCK_SKEW`, `CONTRACT_MISMATCH`, `ARM_SOURCE_UNREACHABLE`) |
-| entries off (end by themselves, not a disarm) | `ENTITLEMENT_LOST` (three failed entitlement reads over at least 90 s; the next good read turns entries back on), `PAGE_LOST` (a priority-5 page could be neither sent nor spooled; held in `/data/page-lost.json` until the New York date changes, or until a passing pager check taken after the loss (A9), across restarts (the file stays after that; a clock put right holds it again); an unreadable file holds it until the owner removes it), `PAGER_UNAVAILABLE` (the gateway has no pager; for the life of the process) |
+| entries off (end by themselves, not a disarm) | `ENTITLEMENT_LOST` (three failed entitlement reads over at least 90 s; the next good read turns entries back on), `PAGE_LOST` (a priority-5 page could be neither sent nor spooled; held in `/data/page-lost.json` until the New York date changes, or until a passing pager check taken after the loss (A9), across restarts (the file stays after that; a clock put right holds it again); an unreadable file holds it until the owner removes it), `PAGER_UNAVAILABLE` (the gateway has no pager; for the life of the process), `BROKER_CLOCK_STALE` (no reading of the broker clock in the last 90 s proves, with the time the answer took counted, that the clocks differ by at most 2 s, or a read has failed since the last that did), `CASH_FLOWS_UNREADABLE` (after a restart, until the day's deposits and withdrawals have been read) |
 | kill | `KILL_1`, `KILL_2`, `KILL_3`, `KILL_UNREADABLE`, `MARKET_WIDE_HALT`, `ENGINE_HEARTBEAT_LOST` |
 | state | `LATCH_DAY`, `LATCH_WEEK`, `LATCH_CORRELATED`, `LATCH_ENGINE`, `LATCH_UNREADABLE` (a latch file or the latch folder could not be read: a fault, still refused; after the disarm it causes it stands beside `DISARMED_LATCH` until the next arming), `LEASE_NOT_HELD`, `RECONCILE_UNCLEAN`, `BROKER_VIEW_STALE`, `BROKER_CLOCK_STALE` (the broker clock is not being read: the last read failed or the last good reading is over 90 s old), `ACCOUNT_UNREADABLE`, `OUTCOME_UNKNOWN` (one of this engine's entries is still being resolved), `JOURNAL_FAILURE` |
 | time | `CALENDAR_NOT_COVERED`, `MARKET_CLOSED`, `OUTSIDE_ENTRY_WINDOW` (open to close minus 10 min), `EXPIRY_NO_OPENINGS` |

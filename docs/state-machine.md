@@ -80,16 +80,20 @@ back, or as a refusal to the engine. Now it stops nothing that protects or close
   read once, when a process starts;
 - the owner is paged `TRADE_FILE_UNWRITABLE`, once for the episode (the first failed save while no trade is
   unsaved), urgent like every page that is not a named warning. It is an event page: not fired again while the
-  same episode lasts, however long, and never resolved; a later episode is paged again;
+  same episode lasts, however long, and never resolved. A later episode is fired again, and core's pager sends it
+  unless it sent the same page in the same half hour of the clock: a second episode inside that half hour is not
+  sent again;
 - the whole file is written again by the trade's next save and by every poll (`OMS.save_again`), so it catches up
   at the first poll with room, also for a trade that closed meanwhile.
 
 Two saves still raise, after the page: the one before an entry is sent (no file, no entry: the intent is refused and
 nothing reaches the broker) and the slippage count of a trade that closed (a count that cannot be kept is a latch
-fault: `LATCH_UNREADABLE` and a disarm, as before).
+fault: `LATCH_UNREADABLE` and a disarm, as before; with no arming held there is nothing to disarm, and it is paged
+only).
 
 **What a restart loses** while a file is behind is everything the trade became since its last good save. The next
-process starts from the file and from the journal:
+process starts from the file, from the journal and, for an order neither of them has, from the broker's own list
+(below):
 
 | in the file, stale | what the next process does |
 |---|---|
@@ -100,7 +104,7 @@ process starts from the file and from the journal:
 | the exit tied to the trade (`exit_intents`), its held record (`held_exits`) | an exit posted again is answered `duplicate` when its sell is in the journal; otherwise it is matched by engine and symbol, never to a trade opened after it was created |
 | the flatten's tries, the starts of a deferral or of an unknown halt | the collars start from the narrowest again (a market order comes later, never sooner) and the 5-minute bound starts again; the last call before the close does not depend on it |
 | the refusal count and the block, the give-up and its minute, the re-rest count, an exit's hold | each starts again from the file's value: more tries before a block or a give-up, each of them still one sell at a time |
-| a raised stop price | the stop that rests keeps its price at the broker; a stop rested anew would be at the file's price |
+| a raised stop price | the level is that of the trade's newest stop that was not refused, from the journal or from the broker's own order, when it is above the file's (`OMS._raised`, FF-5): a restart never lowers it |
 | the trade's page number, when it was first paged while unsaved | counted again at its next page. With other trades paged that day it can come out as another trade's number, and the pager's day key can then silence one page of the same code |
 | notes | evidence only; a once-a-trade page that was noted only in memory can be paged once more |
 
@@ -112,8 +116,29 @@ broker, and the delivery is taken up again from the account's position.
 **Why a second sell cannot follow.** Four rules, all older than this one: a sell is in the journal before it is
 sent (oms/sender.py); a trade with a working sell sends no other (`_exit`, `_working_sell`); its fills reduce what
 the trade holds; and a sell is never for more than the account's fresh position shows available (`qty_available`:
-lots under a working order are not available). When the same full disk took the journal's rows too, only the last
-one is left, and it is enough: the next process sends nothing while the unknown sell works (paged
-`UNPROTECTED_NO_ROOM`: it cannot rest a stop either) and nothing once the lots are gone (`EXIT_POSITION_SHORTFALL`);
-its books then say lots the account does not hold, which reconciliation pages and the owner settles.
-Tests: `unit/test_exits_under_faults.py`, `unit/test_exit_saves_unwritten.py`.
+lots under a working order are not available). When the same full disk took the journal's rows too, the first two
+know nothing of the sell, and the last one does not see it when the account holds other lots of the contract. So the
+order itself is looked for first.
+
+### An order no record has (FF-1)
+
+At the start, before any exit, flatten or stop is sent, `OMS.find_lost` reads the broker's own order list once, from
+the start of the New York day the oldest open trade is from. With no trade open nothing is read.
+
+- **What counts.** An order that carries our own client order id for a trade that is open, for that trade's contract
+  and on the side its kind has (`outbox/adopt.py`), and that the outbox lacks. Never a position.
+- **What is done.** The order becomes a leg of its trade again (journalled, source `ORDER_LIST`), is tied to it as a
+  journalled leg is, and what it filled is booked at once, before anything is sized by the trade's lots. The trade
+  notes `ORDER_FOUND_AT_BROKER`. A sell is then followed to its end; a stop is the trade's stop, which an exit or
+  kill 3 can cancel; the lots a partial exit left can be sold.
+- **While the list cannot be read** nothing is known, and a failed read is never "nothing there". For the trades the
+  process started with, no exit and no flatten is sent, no stop is sent, moved or cancelled, and a sell we know of is
+  not cancelled (kill 2, the excess-sell rule). `ORDER_LIST_UNREADABLE` is paged as a condition, and the list is
+  asked for again at every poll. What the orders that are out fill is booked meanwhile. A trade opened since the start
+  is not held. A raise asked meanwhile is remembered (`STOP_MOVE_DEFERRED`). Lots that had no stop when the process
+  started have none until the list is read: a sell of them may be working, and a stop beside it could sell them twice.
+- **Not covered.** An order the broker's list does not show yet when it is read, and a delivery whose trade file was
+  never written.
+
+Tests: `unit/test_exits_under_faults.py`, `unit/test_exit_saves_unwritten.py`, `unit/test_orders_given_back.py`,
+`unit/test_stop_level_after_restart.py`.
