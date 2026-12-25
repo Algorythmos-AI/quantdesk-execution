@@ -6,7 +6,7 @@ and a source that cannot be read gives "not clean":
     stop before exit   the day's journal rows: a `protected` row before the first exit or flatten `sent`, per trade
     no disarm          the day's journal rows (control `disarm`)
     no kill, no stop   the suspended marker (a kill is not a journal row; every stop writes the marker)
-    no lost page       NOT SETTLED: the caller says; "not known" is not clean
+    no lost page       this service's own page files (`own_pages_lost`): none known lost; "not known" is not clean
 """
 
 from __future__ import annotations
@@ -220,7 +220,7 @@ def test_clean_a_disarm_late_in_the_new_york_day_is_todays() -> None:
     assert "DISARMED" in judge(records=[disarm(late)]).reasons
 
 
-# ---- the proposal for "no lost page": what the order service itself can see -----------------------------------------
+# ---- "no lost page": what the order service itself can see ------------------------------------------------------
 def ledger(data: Path, *lines: dict[str, Any]) -> None:
     (data / "pages.jsonl").write_text("".join(json.dumps(x) + "\n" for x in lines))
 
@@ -317,7 +317,7 @@ def test_clean_settle_a_night_that_is_not_clean_writes_the_marker_and_stays_pend
     assert first_night.pending(tmp_path)
 
 
-def test_clean_settle_the_unsettled_lost_page_source_is_not_clean(tmp_path: Path) -> None:
+def test_clean_settle_a_lost_page_answer_that_is_not_known_is_not_clean(tmp_path: Path) -> None:
     out = settle(tmp_path, lost_page=None)
     assert out.verdict is not None and out.verdict.reasons == ("PAGE_LOSS_NOT_KNOWN",)
     assert marker.read(tmp_path).present and first_night.pending(tmp_path)

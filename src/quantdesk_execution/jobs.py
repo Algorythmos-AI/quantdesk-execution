@@ -279,10 +279,9 @@ def _eod_run(gw: Gateway, broker: Broker, data_dir: Path) -> int:
 
 
 def _lost_page(data_dir: Path, day: dt.date) -> bool | None:
-    """Was a page lost on `day`: True, False, or None for "not known". NOT SETTLED (the owner's decision): this
-    answers None, and "not known" is not clean, so no automatic night is judged clean until a source is chosen.
-    The proposal, with what it can and cannot see, is `auto_arm.clean.own_pages_lost(data_dir, day)`."""
-    return None
+    """Was a page of this service lost on `day`: True, False ("none known lost") or None ("not known", which is
+    not clean). The source, with what it can and cannot see, is `auto_arm.clean.own_pages_lost`."""
+    return clean.own_pages_lost(data_dir, day)
 
 
 def _suspend(gw: Gateway, data_dir: Path, code: str) -> None:

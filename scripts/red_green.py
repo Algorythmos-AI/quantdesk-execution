@@ -12777,13 +12777,64 @@ BREAKS += [
     ),
     b(
         "AUTOARM",
-        f"{AE}::test_eod_as_built_no_automatic_night_is_judged_clean_while_the_lost_page_source_is_not_settled",
+        f"{AE}::test_eod_a_first_night_with_a_page_lost_today_is_not_clean",
         "jobs.py",
-        "the unsettled lost-page source answers that none was lost",
+        "the end-of-day job asks nobody whether a page was lost",
+        ("    return clean.own_pages_lost(data_dir, day)", "    return False"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AE}::test_eod_a_first_night_whose_page_files_cannot_be_read_is_not_clean",
+        "auto_arm/clean.py",
+        "page files that cannot be read count as none lost",
         (
-            '    The proposal, with what it can and cannot see, is `auto_arm.clean.own_pages_lost(data_dir, day)`."""\n    return None',
-            '    The proposal, with what it can and cannot see, is `auto_arm.clean.own_pages_lost(data_dir, day)`."""\n    return False',
+            "    except (OSError, ValueError, KeyError, TypeError, RecursionError, _Unreadable):\n        return None\n    return False",
+            "    except (OSError, ValueError, KeyError, TypeError, RecursionError, _Unreadable):\n        return False\n    return False",
         ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AJ}::test_clean_own_pages_that_cannot_be_read_are_not_known",
+        "auto_arm/clean.py",
+        "a held loss whose date cannot be read is another day's",
+        (
+            '            if dt.date.fromisoformat(doc["ny_date"]) == day:',
+            '            if doc["ny_date"] == day.isoformat():',
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AJ}::test_clean_own_pages_a_folder_that_cannot_be_searched_is_not_known",
+        "auto_arm/clean.py",
+        "a spool that cannot be searched holds no page",
+        (
+            '    return any(n.endswith(".json") for n in _names(root / "spool" / ".p5"))',
+            '    return next(iter((root / "spool" / ".p5").glob("*.json")), None) is not None',
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AJ}::test_clean_own_pages_no_data_folder_at_all_is_not_known",
+        "auto_arm/clean.py",
+        "no data folder is no lost page",
+        (
+            "        names = _names(data_dir)  # no folder, or one that cannot be listed, proves nothing",
+            "        names = _names(data_dir) if data_dir.exists() else set()",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AJ}::test_clean_own_pages_a_priority_five_page_still_spooled",
+        "auto_arm/clean.py",
+        "a page still spooled is not a lost page",
+        ("            if root in names and _spooled(data_dir / root):\n                return True\n", ""),
+    ),
+    b(
+        "AUTOARM",
+        f"{AJ}::test_clean_own_pages_a_lost_line_of_today",
+        "auto_arm/clean.py",
+        "the ledger's lost line is not read",
+        ('            if row["event"] == "lost" and _ny_day(row["ts"]) == day:\n                return True\n', ""),
     ),
     b(
         "AUTOARM",

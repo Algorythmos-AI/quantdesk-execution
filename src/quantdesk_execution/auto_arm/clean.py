@@ -13,8 +13,9 @@ Each clause has ONE durable source, and a source that cannot be read gives "not 
                        counts as today
     no kill, no stop   the suspended marker. A kill is not a journal row in this service; the serving process
                        writes the marker when the kill folder shows a kill or changed, and at every other stop
-    no lost page       NOT SETTLED. The caller passes what it knows; None ("not known") is not clean.
-                       `own_pages_lost` is the proposal: what this service's own files can say
+    no lost page       no page of THIS service known lost today: its page ledger, the gateway's held loss and
+                       the priority-5 markers in its two spools (`own_pages_lost`, which says what it cannot
+                       see). True is a loss, None ("not known": a file or folder could not be read) is not clean
 
 A trade, for "clean with a trade": an engine's entry dated today with a fill of at least one.
 
@@ -162,36 +163,48 @@ def judge(
 
 
 def own_pages_lost(data_dir: Path, day: dt.date) -> bool | None:
-    """PROPOSAL for "no lost page" (not wired: the source is the owner's to settle). What this service's own files
-    say about `day`: True when a priority-5 page was lost or is still spooled, False when none was, None when a
-    file could not be read.
+    """ "No lost page", as far as this service can know it: what its own files say about `day`. True when a
+    priority-5 page was lost or is still spooled, False when none is known lost, None when a file or a folder could
+    not be read (which is not clean).
 
     It reads the page ledger (`pages.jsonl`: a `lost` line dated `day`), the held loss (`page-lost.json` for `day`)
-    and the priority-5 markers still in either spool (`alerts` and `alerts-jobs`).
+    and the priority-5 markers still in either spool (`alerts` and `alerts-jobs`). A file that is not there, in a
+    folder that could be listed, is no loss.
 
     It CANNOT see: a page of the api or of the host (their own records, in their own services); whether a page the
-    pager took was delivered to a phone (the ledger says queued, not read); and the loss of a page the end-of-day
-    job itself sends after this is read (the job learns of it only when it closes its pager, at its exit)."""
+    pager took was delivered to a phone (the ledger says queued, not read); a loss whose ledger line could not be
+    written; and the loss of a page the end-of-day job itself sends after this is read (the job learns of it only
+    when it closes its pager, at its exit). So the answer False is "none known lost", never "none lost"."""
     try:
-        held = data_dir / "page-lost.json"
-        if held.exists():
-            doc = json.loads(held.read_text(encoding="utf-8"))
-            if doc["ny_date"] == day.isoformat():
+        names = _names(data_dir)  # no folder, or one that cannot be listed, proves nothing
+        if "page-lost.json" in names:
+            doc = json.loads((data_dir / "page-lost.json").read_text(encoding="utf-8"))
+            if dt.date.fromisoformat(doc["ny_date"]) == day:
                 return True
         for root in ("alerts", "alerts-jobs"):
-            spool = data_dir / root / "spool" / ".p5"
-            if spool.exists() and next(iter(spool.glob("*.json")), None) is not None:
+            if root in names and _spooled(data_dir / root):
                 return True
-        ledger = data_dir / "pages.jsonl"
-        if not ledger.exists():
+        if "pages.jsonl" not in names:
             return False
-        for line in ledger.read_text(encoding="utf-8").splitlines():
+        for line in (data_dir / "pages.jsonl").read_text(encoding="utf-8").splitlines():
             row = json.loads(line)
             if row["event"] == "lost" and _ny_day(row["ts"]) == day:
                 return True
-    except (OSError, ValueError, KeyError, TypeError, _Unreadable):
+    except (OSError, ValueError, KeyError, TypeError, RecursionError, _Unreadable):
         return None
     return False
+
+
+def _spooled(root: Path) -> bool:
+    """A priority-5 page still waits in this alerts root's spool. Raises OSError when a folder cannot be listed."""
+    if "spool" not in _names(root) or ".p5" not in _names(root / "spool"):
+        return False
+    return any(n.endswith(".json") for n in _names(root / "spool" / ".p5"))
+
+
+def _names(folder: Path) -> set[str]:
+    """What the folder holds. Raises OSError when it is not there or cannot be listed."""
+    return {f.name for f in folder.iterdir()}
 
 
 def due(data_dir: Path, day: dt.date) -> bool:
