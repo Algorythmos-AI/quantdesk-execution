@@ -623,6 +623,8 @@ class OMS:
         confirms nothing. Each is read before any is cancelled, one after the other is ended, and none is cancelled
         without the calls held that end them all and rest the lots again."""
         going: list[str] = []
+        if self._stop_waits(t, ids):
+            return False
         for i in ids:
             leg = self.s.ob.legs.get(self.s.ob.by_broker_id.get(i, ""))
             if leg is not None and leg.terminal:  # its own answer is on record already
@@ -1173,6 +1175,7 @@ class OMS:
                 # cancelled again on a guess; an exit or a remembered stop move that still wants it gone asks
                 # anew, with its calls held.
                 self.s.cancel_asked.discard(cur.id)
+                self.s.cancel_taken.pop(cur.id, None)
                 self._asked_at.pop(cur.id, None)
                 self._lost_cancels.add(cur.id)
                 self.note(t, "STOP_CANCEL_NOT_LANDED", cur.id)
@@ -1424,14 +1427,21 @@ class OMS:
         its stop again until the cancel is taken as lost (`_cancel_overdue`)."""
         return broker_id in self.s.cancel_asked
 
-    def sell_cancel_waits(self, t: Trade, broker_id: str) -> bool:
-        """The cancel of this sell of `t` has been waited for in full and the broker still shows the sell working.
+    def cancel_waits(self, t: Trade, broker_id: str) -> bool:
+        """The cancel of this sell or stop of `t` has been waited for in full and the broker still shows it working.
         While another trade is open it is not waited for again, nor asked again until it is overdue: that takes the
-        calls and the time the other needs. Each poll's own list, or one lookup, shows whether it still works. Not with the lease
-        store lost and no time left, whose rule reads for itself."""
+        calls and the time the other needs. Each poll's own list, or one lookup, shows whether it still works. Not
+        with the lease store lost and no time left, whose rule reads for itself."""
         if not any(x is not t and x.held > 0 for x in self.active()) or self.s.outage.late():
             return False
         return self.s.cancel_stuck(broker_id) and not self._cancel_overdue(broker_id)
+
+    def _stop_waits(self, t: Trade, ids: list[str]) -> bool:
+        """One of these stops of `t` still works after its cancel was waited for in full (`cancel_waits`)."""
+        for i in ids:
+            if self.cancel_waits(t, i):
+                self.s.look_once(i)
+        return any(self.cancel_waits(t, i) for i in ids)
 
     def _still_asks(self, t: Trade) -> None:
         """An exit asked again was held from its stop's cancel only by the rate budget (its position read found
@@ -1664,6 +1674,9 @@ class OMS:
                 self.note_once(t, "EXIT_NO_BID", note_every=True)  # no bid: nothing to collar off, nothing is sent
                 return False
             px = collared_sell_price(q, self._collar(t), t.asset_class)
+        stop_id = t.stop_broker_id or next((x.cid for x in self._stop_legs(t)), "")
+        if self._stop_waits(t, [t.stop_broker_id, *(x.broker_id or "" for x in self._stop_legs(t))]):
+            return self._stop_unconfirmed(t, stop_id)  # before the position reads: the others need those calls
         # An early, advisory check, so that nothing is read for an exit that plainly cannot go on: the two position
         # reads, the stop's read-back, its cancel and the confirmation, the sell and a stop rested again should fit
         # (EXIT_CALLS). It holds nothing and promises nothing: other traffic may take that room before the next line.
@@ -1719,14 +1732,7 @@ class OMS:
             self.note(t, "EXIT_DEFERRED_BUDGET")
             return False
         if not self._cancel_stop(t):
-            if t.exit_hold_stop != stop_id:  # the hold starts once per stop and is never extended (DEC-0071)
-                t.exit_hold_stop = stop_id
-                t.exit_hold_until = to_utc_iso(self.now() + dt.timedelta(seconds=self.cfg.exit_hold_s))
-            elif not t.exit_wait_paged and self.now() >= dt.datetime.fromisoformat(t.exit_hold_until):
-                t.exit_wait_paged = True  # the exit waits, and says so once a trade (LO-1)
-                self._tpage(t, "EXIT_STOP_UNCONFIRMED")
-            self.note(t, "EXIT_DEFERRED_STOP_UNCONFIRMED", stop_id)
-            return False
+            return self._stop_unconfirmed(t, stop_id)
         t.exit_hold_until, t.exit_hold_stop = "", ""
         if t.held <= 0:
             self._closed(t, "stop")
@@ -1806,6 +1812,17 @@ class OMS:
         self._judge_sells(t)
         return self._resume_exit(t, positions, open_orders)
 
+    def _stop_unconfirmed(self, t: Trade, stop_id: str) -> bool:
+        """The exit waits for the end of the stop `stop_id`, and never sells before it."""
+        if t.exit_hold_stop != stop_id:  # the hold starts once per stop and is never extended (DEC-0071)
+            t.exit_hold_stop = stop_id
+            t.exit_hold_until = to_utc_iso(self.now() + dt.timedelta(seconds=self.cfg.exit_hold_s))
+        elif not t.exit_wait_paged and self.now() >= dt.datetime.fromisoformat(t.exit_hold_until):
+            t.exit_wait_paged = True  # the exit waits, and says so once a trade (LO-1)
+            self._tpage(t, "EXIT_STOP_UNCONFIRMED")
+        self.note(t, "EXIT_DEFERRED_STOP_UNCONFIRMED", stop_id)
+        return False
+
     def _sell_refused(self, t: Trade) -> None:
         """The third refusal in a row is a fault of the trade from here on (risk/standing.py), however the trade ends
         before the next poll: no entry is taken until that poll has tripped the latch. Saved with the note."""
@@ -1863,7 +1880,7 @@ class OMS:
         leg = self._working_sell(t)
         if leg is None:
             return t.held <= 0
-        if leg.broker_id and self.sell_cancel_waits(t, leg.broker_id):
+        if leg.broker_id and self.cancel_waits(t, leg.broker_id):
             self.s.look_once(leg.broker_id)
             if not leg.terminal:
                 self.note(t, "EXIT_CANCEL_UNCONFIRMED")

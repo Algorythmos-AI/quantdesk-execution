@@ -76,7 +76,7 @@ class KillController:
             if leg.kind == "exit" and leg.intent_id in self.oms.unread:
                 continue  # no stop may go back for it yet (`OMS.find_lost`): the lots would have no order at all
             t = self.oms.trades.get(leg.intent_id)
-            if t is not None and leg.kind == "exit" and self.oms.sell_cancel_waits(t, o.id):
+            if t is not None and leg.kind == "exit" and self.oms.cancel_waits(t, o.id):
                 continue  # the broker has it
             if self.oms.s.cancel(o.id):
                 n += 1

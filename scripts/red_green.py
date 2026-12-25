@@ -5591,7 +5591,7 @@ BREAKS += [
         f"{MT_OMS_EXIT}::test_an_unconfirmed_stop_cancel_defers_the_exit_and_holds_the_stop_back_once",
         "oms/manager.py",
         "`t.exit_hold_stop = stop_id` -> `t.exit_hold_stop = None`",
-        ("                t.exit_hold_stop = stop_id\n", "                t.exit_hold_stop = None\n"),
+        ("            t.exit_hold_stop = stop_id\n", "            t.exit_hold_stop = None\n"),
     ),
     b(
         "Mutation",
@@ -20738,7 +20738,7 @@ BREAKS += [
         "unit/test_two_stops.py::test_lo1_no_stop_is_cancelled_while_one_of_them_cannot_be_read[exit-extra unread]",
         "oms/manager.py",
         "an exit that waits for a stop says nothing",
-        ('                self._tpage(t, "EXIT_STOP_UNCONFIRMED")\n', "                pass\n"),
+        ('            self._tpage(t, "EXIT_STOP_UNCONFIRMED")\n', "                pass\n"),
     ),
     b(
         "LO-1",
@@ -20968,7 +20968,7 @@ BREAKS += [
 # STUCK: a sell whose cancel stays unconfirmed takes neither the time nor the calls of the other trades
 SK = "unit/test_stuck_sell_cancel.py"
 ALONE_OR_LOST = "        if not any(x is not t and x.held > 0 for x in self.active()) or self.s.outage.late():\n"
-WAITS_NO_MORE = "        if leg.broker_id and self.sell_cancel_waits(t, leg.broker_id):\n"
+WAITS_NO_MORE = "        if leg.broker_id and self.cancel_waits(t, leg.broker_id):\n"
 STILL_WORKS = "        return self.s.cancel_stuck(broker_id) and not self._cancel_overdue(broker_id)\n"
 
 BREAKS += [
@@ -20991,7 +20991,7 @@ BREAKS += [
         f"{SK}::test_stuck_kill_3_does_not_ask_a_cancel_again_that_the_broker_has",
         "kill/controller.py",
         "kill 3 asks a cancel that is on its way again at every poll, and the wait begins again with it",
-        ("self.oms.sell_cancel_waits(t, o.id):", "False:"),
+        ("self.oms.cancel_waits(t, o.id):", "False:"),
     ),
     b(
         "STUCK",
@@ -21044,6 +21044,88 @@ BREAKS += [
             "            self._asked(broker_id)  # the answer was lost: the cancel may still land\n",
             "            self._asked(broker_id)\n            self.cancel_taken.setdefault(broker_id, self.clock())\n",
         ),
+    ),
+]
+
+
+# STUCKSTOP: a stop whose cancel the broker never carries out takes neither the time nor the calls of the other trades
+SS = "unit/test_stuck_stop_cancel.py"
+CLOSE_WAITS = '        if self._stop_waits(t, [t.stop_broker_id, *(x.broker_id or "" for x in self._stop_legs(t))]):\n'
+NOT_AGAIN = f"{SS}::test_stuckstop_the_cancel_is_not_asked_again_before_it_is_overdue_nor_the_position_read"
+
+BREAKS += [
+    b(
+        "STUCKSTOP",
+        f"{SS}::test_stuckstop_the_other_trade_is_closed_beside_a_stop_that_never_ends[kill_3]",
+        "oms/manager.py",
+        "a close reads the position twice at every poll before it finds that its stop still waits",
+        (CLOSE_WAITS, "        if False:\n"),
+    ),
+    b(
+        "STUCKSTOP",
+        f"{NOT_AGAIN}[expiry-False]",
+        "oms/manager.py",
+        "a close reads the position twice at every poll before it finds that its stop still waits",
+        (CLOSE_WAITS, "        if False:\n"),
+    ),
+    b(
+        "STUCKSTOP",
+        f"{SS}::test_stuckstop_whoever_ends_the_stops_waits_for_a_stuck_one_only_when_the_trade_is_alone[2]",
+        "oms/manager.py",
+        "who ends a stop other than for a close waits for a stuck one at every poll",
+        ("        if self._stop_waits(t, ids):\n", "        if False:\n"),
+    ),
+    b(
+        "STUCKSTOP",
+        f"{SS}::test_stuckstop_whoever_ends_the_stops_waits_for_a_stuck_one_only_when_the_trade_is_alone[1]",
+        "oms/manager.py",
+        "a trade that is alone does not wait for its stop either",
+        (ALONE_OR_LOST, "        if self.s.outage.late():\n"),
+    ),
+    b(
+        "STUCKSTOP",
+        f"{SS}::test_stuckstop_a_close_waits_for_a_stop_that_is_no_longer_the_trade_s_own",
+        "oms/manager.py",
+        "the wait for a stop that is not the trade's own any more is known by no name",
+        (
+            "            return self._stop_unconfirmed(t, stop_id)  # before",
+            "            return self._stop_unconfirmed(t, t.stop_broker_id)  # before",
+        ),
+    ),
+    b(
+        "STUCKSTOP",
+        f"{SS}::test_stuckstop_a_poll_without_a_list_of_its_own_looks_the_stop_up",
+        "oms/manager.py",
+        "a poll that has no list of its own does not look the stop up",
+        ("                self.s.look_once(i)\n", "                pass\n"),
+    ),
+    b(
+        "STUCKSTOP",
+        f"{SS}::test_guard_stuckstop_a_stop_that_rests_after_all_is_the_trade_s_stop_again[2]",
+        "oms/manager.py",
+        "the next cancel of a stop that rested after all counts as waited for already",
+        ("                self.s.cancel_taken.pop(cur.id, None)\n", ""),
+    ),
+    b(
+        "STUCKSTOP",
+        f"{SS}::test_stuckstop_after_a_restart_a_cancel_that_is_on_its_way_is_not_asked_at_every_poll",
+        "oms/sender.py",
+        "a cancel the broker refuses because one is on its way is asked again at every poll",
+        ("(broker_id in self.cancel_asked or self._pending(broker_id))", "broker_id in self.cancel_asked"),
+    ),
+    b(
+        "STUCKSTOP",
+        f"{SS}::test_stuckstop_after_a_restart_a_cancel_that_is_on_its_way_is_not_asked_at_every_poll",
+        "oms/sender.py",
+        "a cancel that is on its way when a new process starts is never counted as taken",
+        ("        if self._pending(broker_id):\n", "        if False:\n"),
+    ),
+    b(
+        "STUCKSTOP",
+        f"{SK}::test_stuck_after_a_restart_a_sell_whose_cancel_is_on_its_way_is_not_waited_for_at_every_poll",
+        "oms/sender.py",
+        "a sell's cancel that is on its way when a new process starts is never counted as taken",
+        ("        if self._pending(broker_id):\n", "        if False:\n"),
     ),
 ]
 

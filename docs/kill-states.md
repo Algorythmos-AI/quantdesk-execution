@@ -63,6 +63,14 @@ most and asks the cancel again when it is overdue (three minutes). The other tra
 trade itself has no stop and no second sell until the end is shown, as before. A trade that is alone, a sell that has left
 the list, and any trade once the lease store is lost with no time left (DB-3) are waited for at every poll.
 
+**A stop whose cancel does not land.** A close waits for the end of the trade's stop before it sells, in full once. When
+the list of open orders still shows the stop working after that and another trade is open, a later poll looks at the stop
+once at the most, reads no position for that close, and asks the cancel again when it is overdue (three minutes). A cancel
+the broker shows on its way (`pending_cancel`) counts the same when this process did not ask it (a restart); it is asked
+again once the broker shows the stop working as before. Nothing is sold before the stop's end is known, and
+`EXIT_STOP_UNCONFIRMED` is paged as before. The one full wait takes most of its minute's calls: the trades behind it in the
+order are closed when those are free again. A trade that is alone waits at every poll.
+
 **Other sources of state 1:**
 - an unreadable kill file or folder (core: state 1 with `unreadable`, paged; never escalated to 2 or 3);
 - an engine heartbeat older than 30 s (`POST /v1/heartbeat`): that engine's working entries are cancelled;

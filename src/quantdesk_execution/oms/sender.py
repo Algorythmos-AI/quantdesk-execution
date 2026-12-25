@@ -331,6 +331,8 @@ class Sender:
             return False
         if cid is not None:
             self.ob.cancel_requested(self.ob.legs[cid])
+        if self._pending(broker_id):
+            self.cancel_taken.setdefault(broker_id, self.clock())  # one is on its way: the broker refuses this one
         try:
             if protective:
                 self.outage.timed(lambda: self.b.cancel(broker_id))
@@ -351,7 +353,12 @@ class Sender:
         taken = self.cancel_taken.get(broker_id)
         if taken is None or self._listed[1] - taken < self.confirm_polls * self.poll_s:
             return False
-        return broker_id in self.cancel_asked and broker_id in self._open
+        return (broker_id in self.cancel_asked or self._pending(broker_id)) and broker_id in self._open
+
+    def _pending(self, broker_id: str) -> bool:
+        """The broker shows a cancel of this order on its way, whoever asked it (this gateway before a restart)."""
+        o = self._open.get(broker_id)
+        return o is not None and o.status == "pending_cancel"
 
     def look_once(self, broker_id: str) -> None:
         """What this poll's own list says of the order is known. In a poll that has none: one routine lookup."""
