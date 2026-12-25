@@ -13369,6 +13369,13 @@ BREAKS += [
             "return rows is not None and self.s.from_list(leg, rows)",
         ),
     ),
+    b(
+        "V3-9",
+        "unit/test_silent_gap.py::test_v3_9_a_sell_that_cannot_fill_today_is_paged_when_no_stop_rests[done_for_day-False-False]",
+        "oms/manager.py",
+        "a sell that cannot fill today counts as one that works",
+        ("sell is not None and sell.status in statuses.DORMANT", "False"),
+    ),
 ]
 
 

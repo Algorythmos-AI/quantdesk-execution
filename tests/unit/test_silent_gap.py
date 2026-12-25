@@ -12,7 +12,7 @@ from quantdesk_core.kill import KillState
 from doubles.real_reads import RealReads
 from doubles.rig import OCC, Rig
 from quantdesk_execution.oms.trades import Trade
-from unit.test_t1_t2_exit_and_restart import ENGINE, exit_intent, opened, polls
+from unit.test_t1_t2_exit_and_restart import ENGINE, exit_intent, next_process, opened, polls
 from unit.test_two_stops import _after_cancel
 
 PAGE = "NO_STOP_ORDER_UNKNOWN_T1"
@@ -67,6 +67,41 @@ def test_lo6_an_ordinary_cancel_pages_nothing(tmp_path: Path, how: str) -> None:
     _ask(r, how)
     polls(r, 60, every=2.0)
     assert PAGE not in r.pages
+
+
+def _sell_cannot_fill(r: Rig, t: Trade, status: str) -> None:
+    """The exit's sell is not cancelled in its own wait and then reads `status`: nothing of it fills any more today."""
+    plain = r.b.cancel
+
+    def cancel(oid: str, **kw: Any) -> None:
+        if r.b.orders[oid].type == "limit":
+            r.b.orders[oid].status = status
+            return
+        plain(oid, **kw)
+
+    r.b.cancel = cancel  # type: ignore[method-assign,assignment]
+    r.submit(exit_intent(r))
+
+
+@pytest.mark.parametrize("dead", [False, True])
+@pytest.mark.parametrize("restart", [False, True])
+@pytest.mark.parametrize("status", ["done_for_day", "calculated"])
+def test_v3_9_a_sell_that_cannot_fill_today_is_paged_when_no_stop_rests(
+    tmp_path: Path, status: str, restart: bool, dead: bool
+) -> None:
+    r, t = opened(tmp_path)
+    net = RealReads(r)
+    r.pages.clear()
+    _sell_cannot_fill(r, t, status)
+    if restart:
+        r.clock.sleep(121)
+        next_process(r)
+    if dead:
+        net.dead = lambda kind, key: kind in ("id", "cid")
+    sent = len(r.b.orders)
+    assert _paged_after(r, 60) <= 32 and PAGE in r.pages
+    polls(r, 60, every=2.0)
+    assert r.pages.count(PAGE) == 1 and len(r.b.orders) == sent
 
 
 def _part_filled(tmp_path: Path) -> tuple[Rig, Trade, RealReads]:

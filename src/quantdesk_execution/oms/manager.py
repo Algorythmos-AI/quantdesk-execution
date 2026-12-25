@@ -252,18 +252,21 @@ class OMS:
     def watch_gaps(self, open_orders: list[BrokerOrder]) -> None:
         """LO-6: a trade that holds lots is paged once when, for longer than PROTECT_WINDOW, one of these lasts and no
         sell of ours works on it: the cancel of its own stop is out and unconfirmed; its purchase filled in part and
-        nothing tells whether the rest has ended, so no stop may rest yet. Only a page, on what the last view showed: no order is sent or cancelled from here. Called at
+        nothing tells whether the rest has ended, so no stop may rest yet; its only sell cannot fill any more in this
+        session (V3-9). Only a page, on what the last view showed: no order is sent or cancelled from here. Called at
         the end of every poll, with or without a view, under a kill and a flatten too."""
         now, seen = self.s.resolver.steady(), set()
         for t in self.active():
             if t.held <= 0:
                 continue
+            sell = self._working_sell(t)
+            asleep = sell is not None and sell.status in statuses.DORMANT
             entry = self.s.ob.legs.get(t.entry_cid)
             part = entry is not None and not entry.terminal  # a sell is on offer for seconds at a time then
-            if self._working_sell(t) is not None and not part:
+            if sell is not None and not asleep and not part:
                 continue
             asked = bool(t.stop_broker_id) and self._cancel_asked(t.stop_broker_id)
-            if not asked and (not part or self.stops_resting(t, open_orders)):
+            if not asked and ((not asleep and not part) or self.stops_resting(t, open_orders)):
                 continue
             seen.add(t.trade_id)
             if now - self._gap_since.setdefault(t.trade_id, now) >= PROTECT_WINDOW:
