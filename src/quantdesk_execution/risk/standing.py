@@ -106,6 +106,11 @@ BLIND: Final = re.compile(r"EXIT_BLIND(_R\d+)?")  # the engine's code for a blin
 FIRST_STOPS: Final = "first_stops"
 CLOSER: Final = "closer"  # in the log; kept as `closer:<trade>`, for each trade its closer fails on
 FAILED: Final = "STANDING_CHECK_FAILED"  # the page while a check goes on failing
+OWED: Final = "owed_latches"  # the check that writes a latch that could not be written
+CLOSERS_AHEAD: Final = "closers_ahead"  # the closers' trades worked before any other
+UNHEARD_QUIET_S: Final = 120.0  # so long after the start an arming waits unpaged for an engine's first heartbeat
+CLOSE_CALLS: Final = 5  # two position reads, the stop's read, the cancel and the sell, each taken to last as a read
+CANCEL_GUESS_S: Final = 1.0  # a cancel's landing, until this process has waited for one
 LATE: Final = "STOP_NOT_CONFIRMED_IN_TIME"  # the note on a trade whose first stop the broker did not show in time
 
 
@@ -123,10 +128,15 @@ class StandingStops:
         # the latches whose condition held when it was last judged (`_trip` was asked for it), file or no file
         self._holding: set[str] = set()
         self._stop_in_time: set[str] = set()  # trades whose first stop was judged in time (F7), in this process
-        # trades given up that `unprotected` was tripped for; one closed before this start is not counted again
-        self._given_up = {
-            t.trade_id for t in gw.oms.trades.values() if (t.protect_given_up or _late(t)) and not t.active
-        }
+        # latches that could not be written, tried again at every poll (`waits`); in this process only: what was found
+        # on a trade is on the trade's file too (`Trade.latched`)
+        self._owed: dict[str, None] = {}
+        # the closers' trades: when each was last gone on with, those left under their stop for want of time (and why
+        # they are closed), those gone on with at this poll (`_close`)
+        self._tried: dict[str, float] = {}
+        self._waiting: dict[str, str] = {}
+        self._gone_on: set[str] = set()
+        gw.oms.unprotected = self.given_up
 
     # ---- plumbing --------------------------------------------------------------------------------------------
     def _trip(self, kind: str, *, holds: bool = True) -> None:
@@ -137,9 +147,41 @@ class StandingStops:
             self._holding.add(kind)
         day = gw.ny_date()
         if kind in gw.latches.active(day):
+            self._owed.pop(kind, None)
             return
+        self._owed[kind] = None
         gw.latches.trip(kind, day.isoformat(), kind.upper(), gw.now())
+        del self._owed[kind]
         gw._page_once(f"LATCH_{kind.upper()}")
+
+    def _found(self, t: Trade, kind: str) -> None:
+        """A fault of the trade `t` that `kind` latches for: on the trade's file first, then the latch, then that it
+        stood. Raises what the latch raised: it is then owed, and the trade's file says so to a later start."""
+        if kind not in t.latched:
+            t.latched[kind] = False
+            with contextlib.suppress(Exception):  # the latch is what counts, and it is tried whatever this does
+                self.gw.oms.save(t)
+        self._trip(kind, holds=False)
+        if not t.latched[kind]:
+            t.latched[kind] = True
+            with contextlib.suppress(Exception):  # not written: a later start counts the trade once more
+                self.gw.oms.save(t)
+
+    def unprotected(self) -> None:
+        """The gateway's own count of polls with no stop has come to its end (`Gateway._count_unprotected`)."""
+        self._trip(UNPROTECTED, holds=False)
+
+    def given_up(self, t: Trade) -> None:
+        """A trade the gateway could not protect, before it is sold for it (`OMS.unprotected`, and a late first stop
+        here). Never raises: the sell goes out whatever becomes of the latch."""
+        try:
+            try:
+                self._found(t, UNPROTECTED)
+            except (OSError, ValueError, TypeError):
+                self._unwritable()
+        except Exception:  # noqa: BLE001 — as in `asked`
+            with contextlib.suppress(Exception):
+                self.gw._page_once("LATCH_UNREADABLE")
 
     def _unwritable(self) -> None:
         """A latch that could not be read or written: told and disarmed on as an unreadable latch."""
@@ -183,8 +225,38 @@ class StandingStops:
         """The condition of a standing latch held when it was last judged. An arming is then refused (LATCHED,
         `Gateway.pre_arm_codes`) with its file or without: a poll reads the arming before it judges, and a file removed
         while its condition holds is back only at that poll's end. Reads only; never raises."""
+        return self._faulty() or self._unheard()
+
+    def _faulty(self) -> bool:
         bare = any(n >= self.gw.lim.unprotected_polls_latch for n in self.gw._unprotected.values())
-        return bool(self._holding) or bare
+        return bool(self._holding) or self._not_stood() or bare
+
+    def _not_stood(self) -> bool:
+        """A latch is owed: it could not be written, or a fault found on a trade waits for the poll that trips it."""
+        return bool(self._owed) or any(False in list(t.latched.values()) for t in list(self.gw.oms.trades.values()))
+
+    def _unheard(self) -> bool:
+        """An engine that holds an open trade has sent this process no heartbeat."""
+        gw = self.gw
+        return any(gw.hb.age_s(e) is None and any(t.held > 0 for t in gw.oms.active(e)) for e in gw.engines)
+
+    def entry_codes(self) -> list[str]:
+        """What refuses every entry beside the latches in force: a latch that is owed, or an engine that holds a trade
+        and has not been heard since this process started. Reads only; never raises."""
+        return ["LATCHED"] if self._not_stood() or self._unheard() else []
+
+    def starting(self, codes: list[str]) -> bool:
+        """An arming refused with `codes` waits unpaged: all that refuses it is an engine not heard yet, and this
+        process started less than UNHEARD_QUIET_S ago."""
+        gw = self.gw
+        if codes != ["LATCHED"] or self._faulty() or not self._unheard():
+            return False
+        if gw.hb.monotonic() - self._started >= UNHEARD_QUIET_S:
+            return False
+        try:
+            return not gw.latches.active(gw.ny_date())
+        except (OSError, ValueError):
+            return False
 
     # ---- each engine intent matched to a trade ----------------------------------------------------------------
     def asked(self, intent: Mapping[str, Any], t: Trade) -> None:
@@ -227,9 +299,70 @@ class StandingStops:
                 continue
         return False
 
+    # ---- the closers' time ------------------------------------------------------------------------------------
+    def _unfinished(self, t: Trade) -> bool:
+        """The cancel of the trade's stop was asked, for a sell that has not gone out, and the stop is held back for
+        it: the closer goes on with the trade at every poll."""
+        return bool(t.stop_broker_id) and t.exit_hold_stop == t.stop_broker_id and self.gw.oms._hold_active(t)
+
+    def _fits(self) -> bool:
+        """What is left of this poll holds a trade's position and stop read, its stop's cancel asked and seen to land,
+        the position read again and the sell, at the times the broker has just taken: the slowest read of this poll's
+        view, and the longest of the last waits for a cancel."""
+        gw = self.gw
+        if gw.oms.deadline is None:
+            return True
+        read = max((s for _, s in gw._view_reads), default=0.0)
+        cancel = max(gw.oms.s.cancel_took, default=CANCEL_GUESS_S)
+        return (gw.oms.deadline - gw.now()).total_seconds() >= CLOSE_CALLS * read + cancel
+
+    def _close(self, t: Trade, why: str, *, ahead: bool = False) -> None:
+        """Go on with closing the trade `t`, or leave it under its stop for the next poll, where it is worked before
+        any other (`ahead`). Its stop is never cancelled with too little of the poll left to follow with the sell; a
+        trade that has waited its turn is gone on with whatever is left, or a slow broker would never see a sell."""
+        gw = self.gw
+        if t.trade_id in self._gone_on or gw.oms._working_sell(t) is not None:
+            return  # a sell of it works: the manager follows it
+        if not (ahead or not t.stop_broker_id or self._unfinished(t) or self._fits()):
+            self._waiting.setdefault(t.trade_id, why)
+            return
+        self._waiting.pop(t.trade_id, None)
+        self._gone_on.add(t.trade_id)
+        self._tried[t.trade_id] = gw.hb.monotonic()
+        if why == ENGINE_SILENT:
+            gw.oms.flatten_isolated(t, "ENGINE_SILENT", gw.positions, gw.open_orders)
+        else:
+            t.give_up_at = ""  # its minute is over, or its last try is not: the manager's own closer goes now
+            gw.oms._give_up(t, gw.positions, gw.open_orders)
+
+    def _in_turn(self, trades: list[Trade]) -> list[Trade]:
+        """The oldest try first, so no trade without a buyer keeps another from its sell."""
+        return sorted(trades, key=lambda t: self._tried.get(t.trade_id, float("-inf")))
+
+    def ahead(self) -> None:
+        """Before the poll works any trade: the closers' trades whose stop is being cancelled, and the first of those
+        that waited for time at the last poll. Never raises."""
+        self._gone_on = set()
+        self._checked(CLOSERS_AHEAD, self._ahead)
+
+    def _ahead(self) -> None:
+        waiting, self._waiting = self._waiting, {}
+        trades = self._in_turn([t for t in self.gw.oms.active() if self._to_close(t)])
+        going = [t for t in trades if self._unfinished(t)]
+        going += [t for t in trades if t.trade_id in waiting and t not in going][:1]
+        for t in going:
+            self._close_late(t, ahead=True) if _late(t) else self._close(t, ENGINE_SILENT, ahead=True)
+
+    def _to_close(self, t: Trade) -> bool:
+        """The trade is still one a closer here goes on with."""
+        if t.held <= 0 or t.state not in ("open", "exiting") or self.gw.oms._working_sell(t) is not None:
+            return False
+        return self._due(t) if _late(t) else (t.engine in self.gw.engines and self._silent(t.engine))
+
     # ---- each poll -------------------------------------------------------------------------------------------
     def poll(self, *, fresh: bool) -> None:
         """`fresh`: the account was read at this poll (otherwise the last usable view stands)."""
+        self._checked(OWED, self._still_owed)
         self._checked(FIRST_STOPS, lambda: self._first_stops(fresh=fresh))
         self._checked(ENGINE_SILENT, self._silent_engines)
         self._checked(SELL_REFUSED, self._sells_refused)
@@ -238,6 +371,7 @@ class StandingStops:
             self._checked(UNPROTECTED, self._closed_unprotected)
             self._checked(EXIT_NOT_FLAT, self._exits_not_flat)
             self._checked(HELD_PAST_CLOSE, self._held_past_close)
+        self._tried = {k: v for k, v in self._tried.items() if k in self.gw.oms.trades and self.gw.oms.trades[k].active}
         if any(paged for _, paged in self._failing.values()):
             self.gw._condition(FAILED)  # one not asked at this poll is still failing
 
@@ -246,7 +380,7 @@ class StandingStops:
         active = {f"{CLOSER}:{t.trade_id}" for t in self.gw.oms.active()}
         for name in [n for n in self._failing if n.startswith(f"{CLOSER}:") and n not in active]:
             del self._failing[name]  # closed, by whichever closer
-        for t in list(self.gw.oms.active()):
+        for t in self._in_turn(self.gw.oms.active()):
             try:
                 self._first_stop(t, fresh=fresh)
             except Exception as e:  # noqa: BLE001 — one trade's failure never keeps another from its closer
@@ -269,52 +403,90 @@ class StandingStops:
             if verdict:
                 self._stop_in_time.add(t.trade_id)
             elif verdict is False:
+                t.latched.setdefault(UNPROTECTED, False)  # saved with the note: neither is ever there alone
                 gw.oms.note(t, LATE)  # on the trade's file: a restart goes on closing it
                 late = True
+        if late:
+            self.given_up(t)  # before the sell, and never in its way
+            if self._due(t):
+                self._close_late(t)
+
+    def _due(self, t: Trade) -> bool:
+        """A late trade's next try: a minute after the last one, or at once while that one is not finished."""
         last = dt.datetime.fromisoformat(t.give_up_at) if t.give_up_at else None
-        if late and (last is None or now - last >= GIVE_UP_EVERY):
-            # the manager's own closer, one try each GIVE_UP_EVERY until the trade is flat. Between the tries
-            # the manager keeps a stop under the trade as for any other (the trade is not marked given up)
+        return last is None or self.gw.now() - last >= GIVE_UP_EVERY or self._unfinished(t)
+
+    def _close_late(self, t: Trade, *, ahead: bool = False) -> None:
+        # the manager's own closer, one try each GIVE_UP_EVERY until the trade is flat. Between the tries the manager
+        # keeps a stop under the trade as for any other (the trade is not marked given up)
+        try:
+            self._close(t, LATE, ahead=ahead)
+        except Exception as e:  # noqa: BLE001 — one trade's failure (a lost lease) never stops the poll
+            # one with a page of its own (LEASE_NOT_HELD) is paged as that; it disarms nothing by itself: the trade it
+            # could not close trips `unprotected`
+            code = getattr(e, "code", None)
+            self._still_failing(f"{CLOSER}:{t.trade_id}", e, paged=code is None)
+            if code is not None:
+                self.gw._page_once(code)
+        else:
+            self._failing.pop(f"{CLOSER}:{t.trade_id}", None)
+
+    def _still_owed(self) -> None:
+        """The latches that could not be written, and those a trade's file says were not when a process ended."""
+        fault: Exception | None = None
+        for kind in list(self._owed):
             try:
-                gw.oms._give_up(t, gw.positions, gw.open_orders)
-            except Exception as e:  # noqa: BLE001 — one trade's failure (a lost lease) never stops the poll
-                # one with a page of its own (LEASE_NOT_HELD) is paged as that; it disarms nothing by itself: the
-                # trade it could not close trips `unprotected`
-                code = getattr(e, "code", None)
-                self._still_failing(f"{CLOSER}:{t.trade_id}", e, paged=code is None)
-                if code is not None:
-                    gw._page_once(code)
-            else:
-                self._failing.pop(f"{CLOSER}:{t.trade_id}", None)
+                self._trip(kind, holds=False)
+            except Exception as e:  # noqa: BLE001 — one latch's fault never keeps another from being tried
+                fault = e
+        for t in list(self.gw.oms.trades.values()):
+            for kind in [k for k, stood in t.latched.items() if not stood]:
+                try:
+                    self._found(t, kind)
+                except Exception as e:  # noqa: BLE001 — as above
+                    fault = e
+        if fault is not None:
+            raise fault
 
     def _closed_unprotected(self) -> None:
+        today = self.gw.ny_date().isoformat()
         for t in list(self.gw.oms.trades.values()):
             if not (t.protect_given_up or _late(t)):
                 continue
             still = t.active and t.held > 0  # still open: the condition holds, and a file removed meanwhile is back
-            if still or t.trade_id not in self._given_up:
-                self._trip(UNPROTECTED, holds=still)
-                self._given_up.add(t.trade_id)  # only once the latch stands: a failed write is tried again
+            if still:
+                self._holding.add(UNPROTECTED)
+            if still or (t.date == today and not t.latched.get(UNPROTECTED)):
+                self._found(t, UNPROTECTED)
+
+    def _silent(self, engine: str) -> bool:
+        """The engine has sent nothing for `engine_silent_s` of the open session."""
+        gw = self.gw
+        if self._session_since is None or not gw._in_session():
+            return False
+        mono, age = gw.hb.monotonic(), gw.hb.age_s(engine)
+        silent = min(mono - self._started if age is None else age, mono - self._session_since)
+        return silent >= gw.lim.engine_silent_s
 
     def _silent_engines(self) -> None:
         gw = self.gw
-        mono = gw.hb.monotonic()
         if not gw._in_session():
             self._session_since = None
             return
         if self._session_since is None:
-            self._session_since = mono
-        for engine in gw.engines:
-            held = [t for t in gw.oms.active(engine) if t.held > 0]
-            if not held:
-                continue
-            age = gw.hb.age_s(engine)
-            silent = min(mono - self._started if age is None else age, mono - self._session_since)
-            if silent < gw.lim.engine_silent_s:
-                continue
-            for t in held:  # the close first: it never waits on the latch file
-                gw.oms.flatten_isolated(t, "ENGINE_SILENT", gw.positions, gw.open_orders)
-            self._trip(ENGINE_SILENT)
+            self._session_since = gw.hb.monotonic()
+        fault: Exception | None = None
+        held = [t for e in gw.engines if self._silent(e) for t in gw.oms.active(e) if t.held > 0]
+        for t in held:  # the latch first, for every trade; one that cannot be written never holds a close back
+            self._holding.add(ENGINE_SILENT)
+            try:
+                self._found(t, ENGINE_SILENT)
+            except Exception as e:  # noqa: BLE001 — told once the trades are closed
+                fault = e
+        for t in self._in_turn(held):
+            self._close(t, ENGINE_SILENT)
+        if fault is not None:
+            raise fault
 
     def _exits_not_flat(self) -> None:
         gw = self.gw
@@ -327,8 +499,12 @@ class StandingStops:
                 return
 
     def _sells_refused(self) -> None:
-        if any(t.broker_sell_refusals >= MAX_SELL_REFUSALS for t in self.gw.oms.active()):
-            self._trip(SELL_REFUSED)
+        # the third refusal itself is on the trade's file (`OMS._sell_refused`) and tripped by `_still_owed`; this is
+        # the condition, for as long as it lasts, its file removed or not
+        for t in self.gw.oms.active():
+            if t.broker_sell_refusals >= MAX_SELL_REFUSALS and self.gw.oms._working_sell(t) is None:
+                self._holding.add(SELL_REFUSED)
+                self._found(t, SELL_REFUSED)
 
     def _held_past_close(self) -> None:
         gw = self.gw

@@ -15,6 +15,7 @@ A confirmation of a cancel is a terminal status read back from the broker, never
 from __future__ import annotations
 
 import time
+from collections import deque
 from collections.abc import Callable
 from contextlib import AbstractContextManager, nullcontext
 from typing import Protocol, cast
@@ -76,6 +77,8 @@ class Sender:
         self._open: dict[str, BrokerOrder] = {}
         self.past_deadline: Callable[[], bool] = lambda: False  # set by the OMS: the poll's 5 s lock budget
         self._done: dict[str, BrokerOrder] = {}
+        self.clock: Callable[[], float] = time.monotonic  # set by the OMS: the clock the poll's budget runs on
+        self.cancel_took: deque[float] = deque(maxlen=5)  # seconds each of the last waits for a cancel lasted
         self.reject_classes: dict[str, str] = {}  # F4: entry cid -> the class of the broker's refusal (memory only)
 
     def send(
@@ -288,8 +291,12 @@ class Sender:
         `read_id`."""
         budget = getattr(self.b, "budget", None)
         # the polls use the budget's windows only, never a call the trade holds for what comes after the cancel
-        with nullcontext() if budget is None else cast("AbstractContextManager[None]", budget.polling()):
-            return self._confirm(broker_id, priority)
+        start = self.clock()
+        try:
+            with nullcontext() if budget is None else cast("AbstractContextManager[None]", budget.polling()):
+                return self._confirm(broker_id, priority)
+        finally:
+            self.cancel_took.append(self.clock() - start)  # one not seen to land took at least that long
 
     def _confirm(self, broker_id: str, priority: bool) -> tuple[bool, BrokerOrder | None]:
         last: BrokerOrder | None = None

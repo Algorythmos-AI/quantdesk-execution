@@ -85,6 +85,10 @@ class Trade:
     sell_refusals: int = 0
     # those of them the broker itself made, not this gateway's call budget (risk/standing.py, the sell_refused stop)
     broker_sell_refusals: int = 0
+    sell_judged: str = ""  # the last sell of `exit_cids` whose end was counted there (once each, `OMS._judge_sells`)
+    # each standing latch this trade is a reason for (risk/standing.py): False once the fault is found, True once the
+    # latch stood for it. Kept here, so a restart neither loses one nor counts again one the owner has cleared
+    latched: dict[str, bool] = field(default_factory=dict)
     # refused 3 times: paged once, no more exits; a flatten still tries a collared sell every BLOCKED_SELL_EVERY, and a
     # sell the broker takes ends the block (review B b)
     sell_blocked: bool = False

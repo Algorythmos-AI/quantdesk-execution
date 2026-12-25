@@ -301,7 +301,9 @@ def test_st4_no_entry_is_accepted_between_the_third_refusal_and_the_poll(tmp_pat
         _exit(r)
     assert t.sell_blocked and len(r.b.resting_stops(OCC)) == 1
     res = _entry(r)
-    assert res.status == "refused" and "LATCH_SELL_REFUSED" in res.codes
+    assert res.status == "refused" and "LATCHED" in res.codes  # its file is the poll's to write
+    r.gw.poll()
+    assert latched(r, "sell_refused") and "LATCH_SELL_REFUSED" in _entry(r, "XYZ").codes
 
 
 @pytest.mark.parametrize("latch_written", [True, False])

@@ -986,6 +986,8 @@ class Gateway:
                 # a poll reads the arming before it reconciles: until the first reconcile since the start has
                 # run, a restore with nothing else against it waits unpaged. Still refused after it, it is paged.
                 waits = codes == ["RECONCILE_UNCLEAN"] and not self._reconciled
+                # and so does one that waits for the first heartbeat of an engine with a trade open
+                waits |= self.standing.starting([c for c in codes if c != "RECONCILE_UNCLEAN" or self._reconciled])
                 if (codes != self.arm_refused or self._arm_unpaged) and not waits:
                     self.page("ARM_REFUSED")
                 self.arm_refused, self._arm_unpaged = codes, waits
@@ -999,9 +1001,10 @@ class Gateway:
             return
         codes = self.pre_arm_codes(rec, account)
         if codes:
-            if codes != self.arm_refused:
+            quiet = self.standing.starting(codes)  # unpaged for now, and paged if it is still refused after
+            if (codes != self.arm_refused or self._arm_unpaged) and not quiet:
                 self.page("ARM_REFUSED")
-            self.arm_refused = codes
+            self.arm_refused, self._arm_unpaged = codes, quiet
             return
         try:
             self.j.append(dict(doc))
@@ -1456,6 +1459,7 @@ class Gateway:
             # the protective paths run on this poll's view, or on the last one when it is under 30 s old (a 429 or a
             # timeout never skips a stop, a kill or the session-end flatten, E3); reconcile and latches need a fresh one
             if account is not None or self._snapshot_usable():
+                self.standing.ahead()  # a stop being cancelled, or left for want of time, before the poll's time goes
                 for t in list(self.oms.active()):
                     try:
                         self.oms.sync(t, self.positions, self.open_orders)
@@ -1755,9 +1759,8 @@ class Gateway:
                 continue
             n = self._unprotected.get(t.trade_id, 0) + 1
             self._unprotected[t.trade_id] = n
-            if n >= self.lim.unprotected_polls_latch and "unprotected" not in self.latches.active(self.ny_date()):
-                self.latches.trip("unprotected", self.ny_date().isoformat(), "UNPROTECTED", self.now())
-                self._page_once("LATCH_UNPROTECTED")
+            if n >= self.lim.unprotected_polls_latch:
+                self.standing.unprotected()
         for k in set(self._unprotected) - seen:
             del self._unprotected[k]
 
@@ -2301,6 +2304,7 @@ class Gateway:
         off = sorted(self.entries_off)
         if not self._clock_fresh():
             off.append("BROKER_CLOCK_STALE")  # P-CAL 12: no entry on a broker clock that is not being read
+        off += self.standing.entry_codes()
         if off:  # pauses that end by themselves: their own codes, never DISARMED_* (re-review C E8)
             return Result("refused", list(dict.fromkeys([*off, *d.codes])))
         if not d.ok or d.size is None:
