@@ -920,6 +920,13 @@ BREAKS: list[Break] = [
             "",
         ),
     ),
+    b(
+        "LO-15",
+        "unit/test_gone_by_the_views.py::test_lo15_a_cancel_whose_answer_was_lost_is_no_cancel_for_the_views[False]",
+        "oms/manager.py",
+        "a cancel whose answer was lost counts as one the broker took",
+        ("taken = leg.broker_id in self.s.cancel_answered", "taken = self._cancel_asked(leg.broker_id)"),
+    ),
 ]
 
 
@@ -3381,7 +3388,7 @@ BREAKS += [
         "unit/test_budget_floor.py::test_pbud_a_cancel_is_remembered_as_asked_unless_it_was_not_sent_or_the_broker_refused_it",
         "oms/sender.py",
         "a cancel the broker took is not remembered",
-        ("        self._asked(broker_id)\n        return True", "        return True"),
+        ("        self._asked(broker_id)\n        self.cancel_answered", "        self.cancel_answered"),
     ),
     b(
         "P-BUD",
@@ -25015,7 +25022,7 @@ BREAKS += [
         "oms/manager.py",
         "a cancelled stop waits as one nobody cancelled",
         (
-            "return self._cancel_asked(leg.broker_id) or leg.cid in self._said_gone",
+            "return taken or leg.cid in self._said_gone",
             "return leg.cid in self._said_gone",
         ),
     ),

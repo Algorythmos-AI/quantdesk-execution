@@ -805,14 +805,15 @@ class OMS:
     def _lots_free(self, leg: Leg) -> bool:
         """Two fresh views in a row show the stop gone and its lots free. Asked only when no lookup of it is answered
         with its own state. One whose send was not answered may still be on its way: not before its window is over.
-        One the broker took was there. With no cancel of ours, and with no answer to its own lookup, not even a 404,
-        nothing but the views speaks for its end, and views of a while ago look just the same: they agree for
-        GONE_VIEWS_S first."""
+        One the broker took was there. With no cancel of ours that the broker answered (one whose answer was lost may
+        never have arrived, LO-15), and with no answer to its own lookup, not even a 404, nothing but the views speaks
+        for its end, and views of a while ago look just the same: they agree for GONE_VIEWS_S first."""
         if leg.cid not in self._gone_views or self._gone_views[leg.cid][0] < 2:
             return False
         if leg.broker_id:
             agreed = (self.s.resolver.steady() - self._gone_views[leg.cid][1]).total_seconds()
-            return self._cancel_asked(leg.broker_id) or leg.cid in self._said_gone or agreed >= GONE_VIEWS_S
+            taken = leg.broker_id in self.s.cancel_answered
+            return taken or leg.cid in self._said_gone or agreed >= GONE_VIEWS_S
         return self.now() - leg.sent_at >= PROTECT_WINDOW
 
     def _unseen(self, t: Trade, open_orders: list[BrokerOrder]) -> int:
@@ -1450,6 +1451,7 @@ class OMS:
                 # cancelled again on a guess; an exit or a remembered stop move that still wants it gone asks
                 # anew, with its calls held.
                 self.s.cancel_asked.discard(cur.id)
+                self.s.cancel_answered.discard(cur.id)
                 self._asked_at.pop(cur.id, None)
                 self._followed.pop(cur.id, None)
                 self._lost_cancels.add(cur.id)

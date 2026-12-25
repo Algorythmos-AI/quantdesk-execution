@@ -146,7 +146,8 @@ def test_lo12_a_buy_told_filled_without_its_price_has_its_stop_once_the_order_li
     polls(r, 10, every=2.0)
     t = r.oms.trades[t.trade_id]
     assert resting(r) == [1] and t.held == 1
-    assert [c[1] for c in net.calls].count("list") == 1  # it was asked: the fill on record had no price
+    # it was asked, once after the start's own search (FX-4): the fill on record had no price
+    assert [c[1] for c in net.calls].count("list") == 2
 
 
 def test_lo12_a_buy_that_waits_unfilled_is_no_lot_without_a_stop(tmp_path: Path) -> None:
@@ -170,3 +171,46 @@ def test_lo12_a_read_after_a_cancel_that_raises_is_one_trades_failure(tmp_path: 
     r.oms.follow_cancel = breaks  # type: ignore[method-assign]
     polls(r, 4, every=2.0)
     assert "TRADE_SYNC_FAILED" in r.pages
+
+
+def _cancel_lost(r: Rig, own: str, lands: bool) -> list[str]:
+    """The answer to every cancel of the stop is lost: on the way there, or on the way back."""
+    plain, asked = r.b.cancel, list[str]()
+
+    def cancel(oid: str, **kw: Any) -> None:
+        if oid != own:
+            return plain(oid, **kw)
+        asked.append(oid)
+        if lands:
+            r.b._cancel_now(r.b.orders[oid])
+        raise TransportError("ReadTimeout")
+
+    r.b.cancel = cancel  # type: ignore[method-assign,assignment]
+    return asked
+
+
+@pytest.mark.parametrize("lands", [False, True])
+def test_lo15_a_cancel_whose_answer_was_lost_is_no_cancel_for_the_views(tmp_path: Path, lands: bool) -> None:
+    """A stop move asks for the cancel and hears nothing. From then on no lookup answers, and for 20 s the views leave the stop out and
+    call its lot free. When the cancel never arrived the stop rests on: no second one beside it. When it did, the lot
+    has its stop back within 40 s."""
+    r, t = opened(tmp_path)
+    polls(r, 4, every=2.0)
+    net, w, own, plain = RealReads(r), Watched(r, lax=True), t.stop_broker_id, r.b.positions
+    asked = _cancel_lost(r, own, lands)
+    net.dead = lambda kind, key: bool(asked) and kind in ("id", "cid", "list")
+    r.quotes.set(OCC, "1.98", "2.00")
+    r.submit(r.intent("protect", engine=ENGINE, option=True, stop=1.7, reason="TRAIL"))
+    assert asked
+    short = [True]
+    net.change = lambda kind, key, body: [x for x in body if x["id"] != own] if short[0] and kind == "open" else body
+    r.b.positions = lambda: [replace(p, qty_available=p.qty) if short[0] else p for p in plain()]  # type: ignore[method-assign]
+    polls(r, 20, every=2.0)
+    assert w.tries == []
+    if lands:
+        assert polls(r, 20, every=2.0, until=lambda: resting(r) == [1]) <= 20 and resting(r) == [1]
+    else:
+        short[0] = False
+        polls(r, 20, every=2.0)
+        assert resting(r) == [1] and t.stop_broker_id == own
+    assert w.tries == [] and w.over == 0

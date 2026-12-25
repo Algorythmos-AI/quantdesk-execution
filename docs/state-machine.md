@@ -242,7 +242,8 @@ lists, and before any sell (an exit, a flatten, a kill, a stop move) each one is
 answer or by its row in the order history. A 404 or a missing row confirms nothing (but for
 a stock buy's own stop: it has no order here, so a 404 with the stop not listed is paged `PROTECT_MISSING`). When no answer tells a stop's end,
 it is taken as ended by the views alone: two fresh ones in a row that show every lot held and free, if this gateway
-asked for its cancel or its own last lookup answered 404; else views that agree for 30 s. Until then nothing is sold.
+asked for its cancel and the broker answered that, or its own last lookup answered 404; else views that agree for 30 s
+(so also when the answer to the cancel was lost: it may never have arrived, LO-15). Until then nothing is sold.
 
 A stop that filled looks the same in the views when the account also holds a lot no trade owns: that lot stands in for
 the one sold. So the lots no trade owns are counted while the stop is still listed, and once there are fewer of them the
@@ -277,7 +278,8 @@ Measured with the broker double and the real adapter's reads, every other answer
 |---|---|---|
 | a stop ended or an entry filled, its lookups dead or refused | 2 to 4 s (the order history tells) | none, or `PROTECT_MISSING` |
 | an entry filled, its lookup by the broker's id answers 404 (V3-1) | up to 46 s | `UNKNOWN_POSITION`, `DISARMED_RECONCILE_MISMATCH` |
-| a stop's cancel for an exit is out, then its lookups die | up to 16 s | none, or `EXIT_STOP_UNCONFIRMED` |
+| a stop's cancel for an exit is out and answered, then its lookups die | up to 16 s | none, or `EXIT_STOP_UNCONFIRMED` |
+| the same, the cancel landed but its answer was lost (LO-15) | up to 40 s | `NO_STOP_ORDER_UNKNOWN` |
 | the same, and the open orders unread too, or the broker leaves the cancel pending | while it lasts | `NO_STOP_ORDER_UNKNOWN` after 22 to 30 s |
 | a stop's send was lost and never arrived, lookups dead | 20 s; 30 s when they answer 404 | `ORDER_OUTCOME_UNKNOWN`, `PROTECT_MISSING` |
 | a sell's send was lost and never arrived | about 120 s, up to 129 s after a crash (the window above) | `ORDER_OUTCOME_UNKNOWN` |
