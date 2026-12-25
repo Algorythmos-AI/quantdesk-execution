@@ -20847,7 +20847,7 @@ BREAKS += [
     ),
     b(
         "JOIN",
-        f"{JX}::test_joined_a_second_exit_under_a_new_id_sells_each_lot_once[working-exit-exit-nobody_buys-disk_ok]",
+        f"{JX}::test_joined_a_second_exit_under_a_new_id_sells_each_lot_once[in_doubt_arrived-exit-exit-bought-disk_ok]",
         "oms/manager.py",
         "a second exit does not see the first one's sell",
         (

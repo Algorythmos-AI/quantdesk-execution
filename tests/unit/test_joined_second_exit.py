@@ -17,7 +17,7 @@ from quantdesk_execution.broker.base import TransportError
 from quantdesk_execution.oms.manager import OmsConfig
 from quantdesk_execution.oms.trades import Trade
 from unit.test_database_lost import Store
-from unit.test_exit_saves_unwritten import Disk, always
+from unit.test_exits_under_faults import Disk, always
 
 ENGINE = "options_clone"
 UNKNOWN_FOR_S = 120  # after the first lookup that answers, an order it does not show is taken as never arrived
@@ -123,7 +123,7 @@ class First:
         def dark(*_a: Any, **_k: Any) -> Any:
             raise TransportError("ReadTimeout")
 
-        b.get = dark  # type: ignore[method-assign,assignment]
+        b.get = dark  # type: ignore[method-assign]
         self.r.submit(doc)
         assert not sells(self.r, OCC)
         self._undo.append(lambda: setattr(b, "get", real))
