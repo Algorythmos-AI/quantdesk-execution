@@ -1,0 +1,11 @@
+f61dea6d000c6e870905d46096db3a7565095b33|-m pytest -q -p no:cacheprovider -s tests/probe_s4c.py::test_q1[exit-False]|-
+f61dea6d000c6e870905d46096db3a7565095b33|-m pytest -q -p no:cacheprovider -s tests/probe_s4c.py::test_q1[exit-True]|-
+f61dea6d000c6e870905d46096db3a7565095b33|-m pytest -q -p no:cacheprovider -s tests/probe_s4c.py::test_q1[kill3-False]|-
+f61dea6d000c6e870905d46096db3a7565095b33|-m pytest -q -p no:cacheprovider -s tests/probe_s4c.py::test_q1[kill3-True]|-
+f61dea6d000c6e870905d46096db3a7565095b33|-m pytest -q -p no:cacheprovider -s tests/probe_s4c.py::test_q1[none-False]|-
+f61dea6d000c6e870905d46096db3a7565095b33|-m pytest -q -p no:cacheprovider -s tests/probe_s4c.py::test_q1[none-True]|-
+f61dea6d000c6e870905d46096db3a7565095b33|-m pytest -q -p no:cacheprovider -s tests/probe_s4c.py -k test_q2|-
+f61dea6d000c6e870905d46096db3a7565095b33|-m pytest -q -p no:cacheprovider -s tests/probe_s4c.py -k test_q3|-
+f61dea6d000c6e870905d46096db3a7565095b33|-m pytest -q -p no:cacheprovider -s tests/probe_s4d.py|-
+f61dea6d000c6e870905d46096db3a7565095b33|S4_FREE=0 S4_LAX=0 -m pytest -q -p no:cacheprovider -s tests/probe_s4c.py -k test_q2|-
+f61dea6d000c6e870905d46096db3a7565095b33|S4_FREE=0 S4_LAX=1 -m pytest -q -p no:cacheprovider -s tests/probe_s4c.py -k test_q2|-
