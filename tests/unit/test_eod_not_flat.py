@@ -27,7 +27,7 @@ from typing import Any
 import httpx
 import pytest
 from pydantic import SecretStr
-from quantdesk_core.clock import ET
+from quantdesk_core.clock import ET, Calendar
 from quantdesk_core.config import Environment
 
 from doubles.adapter import verified_adapter
@@ -634,6 +634,83 @@ def test_eodflat_the_result_file_says_nothing_of_a_block_that_was_written_or_not
     assert run(r) == jobs.OK and "block_unwritten" not in result(r)
     hold_a_contract(r)
     assert run(r) == jobs.REFUSED and "block_unwritten" not in result(r) and UNWRITTEN not in r.pages
+
+
+# ---- before the session's close ---------------------------------------------------------------------------------
+HALF_DAY = dt.datetime(2026, 12, 24, 10, 30, tzinfo=ET)  # closes at 13:00
+HOLIDAY = dt.datetime(2026, 12, 25, 10, 30, tzinfo=ET)
+
+
+def run_at(r: Rig, hour: int, minute: int) -> tuple[int, str]:
+    r.clock.t = r.clock.t.replace(hour=hour, minute=minute, second=0)
+    r.build(job=True)
+    exit_code = jobs.eod_reconcile(r.gw, r.b, r.data)
+    path = r.data / eod.RESULT_DIR / f"{r.clock.t.date().isoformat()}.json"
+    return exit_code, json.loads(path.read_text())["code"]
+
+
+@pytest.mark.parametrize(("start", "at"), [(SESSION, (11, 0)), (SESSION, (15, 59)), (HALF_DAY, (12, 59))])
+def test_eodflat_nothing_is_judged_before_the_close_and_it_is_never_ok(tmp_path: Path, start: Any, at: Any) -> None:
+    """A run by hand, or by a timer that is wrong, with a healthy trade open: no page and no block for it. Nor is the
+    night OK: it is not over."""
+    r = Rig(tmp_path, now=start)
+    r.arm()
+    option_entered(r)
+    before = list(r.pages)
+    assert run_at(r, *at) == (jobs.REFUSED, "EOD_RECONCILE_FAILED")
+    assert r.pages == before and block(r) is None
+
+
+def test_eodflat_a_flat_view_before_the_close_is_not_ok_either(tmp_path: Path) -> None:
+    r = armed(tmp_path)
+    round_trip(r)
+    before = list(r.pages)
+    assert run_at(r, 11, 0) == (jobs.REFUSED, "EOD_RECONCILE_FAILED")  # a trade can still be entered today
+    assert r.pages == before and block(r) is None
+    assert run_at(r, 16, 45) == (jobs.OK, "OK")  # the run after the close writes the night's result over it
+
+
+@pytest.mark.parametrize(("start", "at"), [(SESSION, (16, 0)), (HALF_DAY, (13, 0)), (HOLIDAY, (11, 0))])
+def test_eodflat_from_the_close_on_a_night_not_flat_is_judged(tmp_path: Path, start: Any, at: Any) -> None:
+    r = Rig(tmp_path, now=start)
+    hold_a_contract(r)
+    assert run_at(r, *at) == (jobs.REFUSED, NOT_FLAT)
+    assert r.pages.count(NOT_FLAT) == 1 and block(r) is not None
+
+
+@pytest.mark.parametrize("cal", ["none", "raises", "not-covered"])
+def test_eodflat_with_no_calendar_to_say_the_session_is_open_the_night_is_judged(tmp_path: Path, cal: str) -> None:
+    r = armed(tmp_path)
+    hold_a_contract(r)
+    far = dt.date(2027, 3, 1)
+    r.market.calendar = {  # type: ignore[method-assign]
+        "none": lambda: None,
+        "raises": boom(RuntimeError("calendar")),
+        "not-covered": lambda: Calendar([], far, far),
+    }[cal]
+    assert run_at(r, 11, 0) == (jobs.REFUSED, NOT_FLAT) and block(r) is not None
+
+
+def test_eodflat_the_1645_run_does_not_wait_on_a_calendar(tmp_path: Path) -> None:
+    r = armed(tmp_path)
+    hold_a_contract(r)
+    r.clock.t = r.clock.t.replace(hour=16, minute=45)
+    r.build(job=True)
+    asked: list[int] = []
+    r.market.calendar = lambda: asked.append(1)  # type: ignore[method-assign]
+    assert jobs.eod_reconcile(r.gw, r.b, r.data) == jobs.REFUSED
+    assert asked == [] and block(r) is not None  # no session closes later than 16:00
+
+
+def test_eodflat_a_mismatch_and_a_broker_not_read_are_told_before_the_close_as_ever(tmp_path: Path) -> None:
+    r = armed(tmp_path)
+    round_trip(r)
+    r.b.fill_log.append(r.b.fill_log[-1].__class__("b-99999", "ABC", "buy", 1, D(20), r.clock(), "x"))
+    assert run_at(r, 11, 0) == (jobs.REFUSED, "RECONCILE_MISMATCH")
+    assert r.pages.count("RECONCILE_MISMATCH") == 1 and block(r) is not None
+    r.b.fills = boom(DOWN)  # type: ignore[method-assign]
+    assert run_at(r, 11, 1) == (jobs.FAILED, "EOD_RECONCILE_BROKER_UNREADABLE")
+    assert r.pages.count("EOD_RECONCILE_BROKER_UNREADABLE") == 1
 
 
 # ---- the block ---------------------------------------------------------------------------------------------------
