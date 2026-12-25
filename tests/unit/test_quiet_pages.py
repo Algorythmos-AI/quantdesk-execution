@@ -24,6 +24,7 @@ from quantdesk_execution import jobs, runtime
 from quantdesk_execution.broker.base import TransportError
 from quantdesk_execution.config import Settings
 from quantdesk_execution.quiet import MARK, RINGS, QuietHours, QuietPages
+from quantdesk_execution.risk.latches import STANDING
 from quantdesk_execution.types import AssetClass
 
 SRC = Path(__file__).resolve().parents[2] / "src" / "quantdesk_execution"
@@ -43,9 +44,21 @@ LISTED = (
     "EOD_NOT_FLAT",
     "SHORT_POSITION",
     "UNKNOWN_POSITION",
+    "PROTECT_FAILED_CLOSING",
+    "STOP_LIMIT_UNFILLED",
+    "PROTECTED_SHORTFALL",
+    "SHORT_DELIVERY",
+    "LATCH_EXIT_NOT_FLAT",
+    "LATCH_HELD_PAST_CLOSE",
 )
 CANNOT_TELL = ("EOD_POSITIONS_UNREADABLE", "DNE_SWEEP_FAILED")  # a job that does not know whether a trade is open
-COMING = {"DATABASE_LOST_NO_STOP", "EOD_NOT_FLAT", "EOD_POSITIONS_UNREADABLE"}  # raised by branches not merged yet
+COMING = {  # raised by branches not merged yet
+    "DATABASE_LOST_NO_STOP",
+    "EOD_NOT_FLAT",
+    "EOD_POSITIONS_UNREADABLE",
+    "LATCH_EXIT_NOT_FLAT",
+    "LATCH_HELD_PAST_CLOSE",
+}
 
 
 def utc(text: str) -> dt.datetime:
@@ -191,7 +204,9 @@ def test_qp_the_ringing_codes_are_the_owner_s_list_and_the_two_of_a_job_that_can
 def test_qp_every_ringing_code_is_one_this_tree_raises(code: str) -> None:
     """A code renamed where it is raised, and not here, would go quiet."""
     texts = "\n".join(p.read_text(encoding="utf-8") for p in SRC.rglob("*.py") if p.name != "quiet.py")
-    assert re.search(rf'(page|_page_once|_tpage|note_once)\((t, )?"{code}"|rep\.codes\.append\("{code}"\)', texts)
+    assert re.search(
+        rf'(page|_page_once|_condition|_tpage|note_once)\((t, )?"{code}"|rep\.codes\.append\("{code}"\)', texts
+    )
 
 
 @pytest.mark.parametrize("numbered", [False, True])
@@ -479,3 +494,39 @@ def test_qp_the_expiry_job_that_cannot_read_the_positions_rings(tmp_path: Path) 
     r.b.positions = unreadable  # type: ignore[method-assign]
     assert jobs.expiry_sweep(r.gw, sleep=r.clock.sleep) == jobs.FAILED
     assert _keys(f, "DNE_SWEEP_FAILED") == {runtime.page_key("DNE_SWEEP_FAILED", IN)}
+
+
+def test_qp_a_close_that_is_put_off_makes_no_sound(tmp_path: Path) -> None:
+    """FLATTEN_DEFERRED: no quote or a halt. The stop rests, and the close is tried at every poll."""
+    held, f = pages_of(quiet(lambda: True))
+    held.page("FLATTEN_DEFERRED_T1")
+    assert "FLATTEN_DEFERRED" not in RINGS and f.keys == [runtime.page_key("FLATTEN_DEFERRED_T1", IN)]
+
+
+@pytest.mark.skipif("exit_not_flat" not in STANDING, reason="the exit_not_flat latch is on a branch not merged yet")
+def test_qp_joined_an_option_an_engine_cannot_flatten_rings_five_minutes_on_though_its_price_steps_ran_out(
+    tmp_path: Path,
+) -> None:
+    """The price steps of an option's flatten run out without a page of their own (`OMS.flatten`: the page is for a
+    stock). When the engine asked for it, LATCH_EXIT_NOT_FLAT is the page. It must RUN once both branches are joined."""
+    r = Rig(tmp_path)
+    r.arm()
+    r.quotes.set(OCC, "1.95", "2.05")
+    doc = r.intent(engine="options_clone", option=True, qty=1, limit=2.0, stop=1.5, max_loss=300)
+    assert r.submit(doc).status == "accepted"
+    t = r.trade(doc)
+    r.b.fill(t.entry_cid, "2.00")
+    r.beat()
+    r.gw.poll()
+    f = _real(r)
+    ask = r.intent(
+        "flatten", engine="options_clone", option=True, qty=1, limit=None, stop=None, otype="market", reason="FLAT"
+    )
+    assert r.submit(ask).status == "accepted"
+    for _ in range(64):  # five minutes and a little: nobody takes a sell
+        r.clock.sleep(5)
+        r.beat()
+        r.quotes.set(OCC, "1.95", "2.05")
+        r.gw.poll()
+    assert t.held == 1 and "FLATTEN_LADDER_EXHAUSTED" not in r.pages
+    assert _keys(f, "LATCH_EXIT_NOT_FLAT") == {runtime.page_key("LATCH_EXIT_NOT_FLAT", IN)}
