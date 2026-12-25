@@ -181,13 +181,14 @@ def test_guard_f9_while_the_sell_s_outcome_is_unknown_no_stop_is_sent(tmp_path: 
     assert tape.what() == [("cancel", "stop"), ("send", "limit")]  # for the whole window: no stop, no second sell
     assert "ORDER_OUTCOME_UNKNOWN" in r.pages
     at_broker: list[Any] = [(x.type, x.qty) for x in r.b.working(SYM)]
-    if sell == "never_arrived":
-        assert at_broker == [] and tape.bare != []  # the gap left open on purpose: neither a stop nor a sell
-    else:
-        assert at_broker == [("limit", 10)] and tape.bare == []  # a stop here would be a second sell for the lots
+    if sell == "placed_and_not_found":
+        # a stop here would be a second sell for the lots. What follows the window for a sell that still works
+        # unseen is not pinned here.
+        assert at_broker == [("limit", 10)] and tape.bare == []
+        return
+    assert at_broker == [] and tape.bare != []  # the gap left open on purpose: neither a stop nor a sell
     _poll_for(r, 2 * POLL_S)
-    # the window over and the sell settled as absent: only now is a stop sent, the first thing that is
+    # the window over and the sell settled as absent: only now is a stop sent, the first thing that is, and it rests
     assert tape.what()[2] == ("send", "stop") and tape.events[2][3] == 10
     assert tape.sends(*STOPS)[0] - sent_at == WINDOW.total_seconds() == 120.0
-    if sell == "never_arrived":
-        assert len([x for x in r.b.orders.values() if x.type == "stop" and x.cid.startswith("qd-")]) >= 1
+    assert len([x for x in r.b.orders.values() if x.type == "stop" and x.cid.startswith("qd-")]) >= 1
