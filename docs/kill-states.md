@@ -255,8 +255,8 @@ A trade that is held back pages these and not `FLATTEN_FAILED`: the cut-off is a
 - **A trade the broker refuses every stop for**, given up before the outage or not, has none: nothing can be sold after the
   cut-off. Paged `DATABASE_LOST_NO_STOP`.
 - The host or its network is down, or the broker cannot be reached.
-- **The reads by id fail as well as one of the three reads of the view**: then nobody can tell that a cancelled stop has
-  ended, and none is put beside it. Paged `DATABASE_LOST_NO_STOP`.
+- **The reads by id fail**, also when they are the only ones: the order list shows that a cancelled stop is gone, not whether
+  it filled. None is put beside it, and its lots have neither until such a read answers. Paged `DATABASE_LOST_NO_STOP`.
 - **A sell whose cancel lands more than about 10 s late, with every window used up to the end:** its lots have neither until a
   window has a call again. Paged the same.
 - **Lots sold by hand at the broker after the stop's cancel**: the trade's own books still have them, so the way back sends
