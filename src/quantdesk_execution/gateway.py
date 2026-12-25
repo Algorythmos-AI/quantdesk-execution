@@ -2197,8 +2197,10 @@ class Gateway:
     def _count_slips(self) -> None:
         today = self.ny_date().isoformat()
         for t in self.oms.trades.values():
-            if t.state != "closed" or t.slip_checked or t.avg_entry is None or t.date != today:
-                continue  # each trade once, judged the day it closes (history before this rule is not judged)
+            if t.unpriced or t.state != "closed" or t.slip_checked or t.avg_entry is None or t.date != today:
+                # each trade once, judged the day it closes (history before this rule is not judged), and not before its
+                # stop's price is there: judged without it, a bad fill counts as none for good (FP-1)
+                continue
             fills = self._stop_fills(t)
             qty = sum(q for q, _, _ in fills)
             if qty:

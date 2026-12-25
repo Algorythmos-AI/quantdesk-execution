@@ -388,6 +388,32 @@ def test_fp1_the_stop_the_broker_made_with_a_stocks_entry(
     assert sum(x.filled for i, x in s.r.b.orders.items() if i not in s.before) == 10 - n
 
 
+@pytest.mark.parametrize("restart", [False, True], ids=["", "restart"])
+@pytest.mark.parametrize("price_s", [5.0, 10.0, 30.0])
+def test_fp1_a_bad_fill_whose_price_comes_later_is_counted_once_as_a_slip(
+    tmp_path: Path, price_s: float, restart: bool
+) -> None:
+    """The trade closes before its price is there: its stop is judged when it is, not passed over for good."""
+    s = Scene(tmp_path)
+    s.unpriced(s.stop(), price_s, 0.0, price="0.90")
+    run(s.r, 4, every=2)
+    assert s.r.oms.trades[s.id].state == "closed" and s.r.gw.latches.stop_slips() == []
+    if restart:
+        s.r.restart()
+    run(s.r, 80, every=2)
+    assert s.r.oms.trades[s.id].slip_checked and s.r.gw.latches.stop_slips() == [s.id]
+    s.r.restart()
+    run(s.r, 10, every=2)
+    assert s.r.gw.latches.stop_slips() == [s.id]
+
+
+def test_fp1_a_stop_whose_price_never_comes_is_not_judged(tmp_path: Path) -> None:
+    s = Scene(tmp_path)
+    s.unpriced(s.stop(), None, 0.0, price="0.90")
+    run(s.r, 90, every=2)
+    assert s.t.state == "closed" and not s.t.slip_checked and s.r.gw.latches.stop_slips() == []
+
+
 def test_fp1_the_lots_of_an_order_are_counted_once_priced_or_not(tmp_path: Path) -> None:
     t = Scene(tmp_path, qty=2).t
     assert t.book_sell("b", 1, None) == 0

@@ -1978,3 +1978,4 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | FP-1 | `test_fp1_a_fill_the_stream_told_before_a_crash_is_known_to_the_next_process[sell]` | a new process passes over a fill the journal has without its price (`oms/manager.py`) | yes | yes |
 | FP-1 | `test_fp1_a_stop_shown_late_beside_one_that_filled_in_part_stays_for_its_own_lot` | the lot sold without a price is missing in the count of the stops beside (`oms/manager.py`) | yes | yes |
 | FP-1 | `test_fp1_no_entry_while_a_result_is_unknown_and_a_close_still_goes` | an unknown result counts as no loss for the next entry (`gateway.py`) | yes | yes |
+| FP-1 | `test_fp1_a_bad_fill_whose_price_comes_later_is_counted_once_as_a_slip[10.0-]` | a stop without its price is judged as one that did not slip (`gateway.py`) | yes | yes |

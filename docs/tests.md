@@ -2978,4 +2978,6 @@ unit/test_told_lots.py: its lots are sold at once, for every stop and every sell
 - `test_fp1_a_stop_shown_late_beside_one_that_filled_in_part_stays_for_its_own_lot`
 - `test_fp1_no_entry_while_a_result_is_unknown_and_a_close_still_goes`
 - `test_fp1_the_stop_the_broker_made_with_a_stocks_entry`
+- `test_fp1_a_bad_fill_whose_price_comes_later_is_counted_once_as_a_slip`
+- `test_fp1_a_stop_whose_price_never_comes_is_not_judged`
 - `test_fp1_the_lots_of_an_order_are_counted_once_priced_or_not`
