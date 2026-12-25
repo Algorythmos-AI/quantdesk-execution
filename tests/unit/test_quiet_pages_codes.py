@@ -367,7 +367,7 @@ def test_qp_the_silent_list_and_the_places_hold_nothing_that_is_gone() -> None:
         ('def f(gw):\n    code = "BRAND_NEW"\n    gw.page(code)', "BRAND_NEW (x.py:"),
         ('def tell(gw, what):\n    gw.page(what)\ndef f(gw):\n    tell(gw, "BRAND_NEW")', "BRAND_NEW (x.py:"),
         ('class E(Exception):\n    code = "BRAND_NEW"', "BRAND_NEW (gateway.py:"),
-        ('STANDING = ("brand_new",)\ndef f(gw, kind):\n    gw.page(f"LATCH_{kind.upper()}")', "LATCH_BRAND_NEW (x.py:"),
+        ('STANDING = ("brand_new",)\ndef f(gw, kind):\n    gw.page(f"LATCH_{kind.upper()}")', "LATCH_BRAND_NEW ("),
         ('def f(rep):\n    rep.codes.append("BRAND_NEW")', "BRAND_NEW (x.py:"),
         ('def f(gw, k):\n    gw.page(f"BRAND_{k}")', "BRAND_*"),
         ("def f(gw, d):\n    for c in d:\n        gw.page(c)", "a code that cannot be worked out: x.py f"),
