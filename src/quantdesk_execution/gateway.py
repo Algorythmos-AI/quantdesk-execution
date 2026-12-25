@@ -1369,7 +1369,12 @@ class Gateway:
                 try:
                     self._poll()
                 finally:
-                    self.trade_watch.check()  # QP: pages only; after a poll that raised too. It never raises
+                    # QP: pages only, after a poll that raised too; none of these raises. First what may ring, then
+                    # all that is written: a disk that hangs holds back no page of this poll, and nothing it sends
+                    self.trade_watch.check()
+                    self.own_flatten.check()
+                    self.trade_watch.finish()
+                    self.own_flatten.finish()
                 self._keep_states()  # not after a raise: a kept answer never shows a poll half-way
             except BaseException:
                 self._drop_kept()  # G-2: nor is an earlier answer given after a poll that raised
@@ -1498,7 +1503,6 @@ class Gateway:
             elif not lease_ok and "LEASE_LOST" in self._episode:
                 # still not renewed, with no arming and nothing open: it did not clear, it stopped mattering
                 self._end_episode("LEASE_LOST", lapsed=True)
-            self.own_flatten.check()
             self._dne_rules()  # F3: its own read, so a stale view never skips the do-not-exercise sweep
             if lease_ok:  # W1: after the protective work (a failed append disarms, as any journal failure does)
                 self._journal_lease()

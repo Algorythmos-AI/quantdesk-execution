@@ -10,8 +10,9 @@ cancel of ours asked for it since. So:
 
   * the broker lost while the stop was seen resting: known, and silent, also when the broker ends the stop in the dark.
     The first read that comes back decides;
-  * a stop that is not on the last list of open orders does not rest, though the positions read after that list failed
-    and the gateway has no view to use (`orders`). A lookup by id later than the list is believed;
+  * what the last list of open orders says of an order counts, though the positions read after that list failed and the
+    gateway has no view to use (`orders`): one that is not on it, or no longer rests there, covers nothing, and one that
+    is there for fewer lots covers those. A lookup by id later than the list is believed;
   * a cancel that does not land: known at every read, later than the ask, that shows the stop resting. When the reads
     end it is not known, because the cancel may have landed;
   * a stop or a sell whose send was not answered, was refused, or was taken and not seen yet; a stop whose cancel was
@@ -33,11 +34,15 @@ that. One known to have ended, known absent (`Resolver.WINDOW`) or refused by th
 The minute runs from the last look that knew every lot covered (monotonic), or from the first look at the trade.
 
 It looks twice in a poll: when the broker has just been read, which shows what the last poll left there, and at the end.
-So a stop that is put back between two sells of a close is seen. Pages go out at the end only: a page waits for the disk
-(its line in the ledger, the trade's number), and the poll owes the broker its stops and sells first. The minute is kept
-in memory; no save, latch or note is asked, and a poll that raises does not skip it (`Gateway.poll`). A trade rings
-once, and again only when its entry was known and stops for every lot were known in between; the end of a page is told,
-so that core takes the next one at once.
+So a stop that is put back between two sells of a close is seen. Pages go out at the end only, and what is written goes
+last (`finish`): a page has its line in the ledger, a new number of a trade has its save, and the poll owes the broker
+its stops and sells first. No save, latch or note is asked before a page, and a poll that raises does not skip it
+(`Gateway.poll`). A trade rings once, and again only when its entry was known and stops for every lot were known in
+between; the end of a page is told, so that core takes the next one at once. A process tells it once for a trade at its
+first look that knows a stop for every lot: the page may be one of the process before it.
+
+The minute is kept in memory, and since when a trade is bare in a small file as well (`bare_times`), for a gateway that
+starts again faster than a minute. Delivered stock that is in no trade is counted too (`loose_stock`).
 
 CLOSE_NOT_KNOWN: for `NO_CLOSE_AFTER_S` of this process a trade was held while neither the calendar nor the broker's
 clock said when today's session ends, so the gateway cannot close it then. A day the calendar has no session for is
@@ -45,13 +50,15 @@ known. CALENDAR_MISSING_TRADE_OPEN tells at once, without sound, that the calend
 
 A latch whose page rings (`quiet.listed`) and that stood when this process started is paged once more by it while a trade
 is held: the page of the process that tripped it may have died in its memory, and the file says nothing of that. A file
-that cannot be read is a latch in force.
+that cannot be read is a latch in force. LATCH_UNPROTECTED is about a trade without a stop: a start that knows a stop
+for every lot does not page it, and from there the minute of NO_KNOWN_STOP tells what comes.
 
 No order, price, step or time of the gateway depends on anything here, it makes no call to the broker, and a fault in it
 never stops a poll."""
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Final
 
@@ -59,15 +66,15 @@ from quantdesk_execution.broker.statuses import RESTING, is_resting_protection
 from quantdesk_execution.oms.trades import Trade
 from quantdesk_execution.outbox.store import Leg
 from quantdesk_execution.quiet import listed
-from quantdesk_execution.risk.own_flatten import end_trade_page, page_trade
+from quantdesk_execution.risk.bare_times import BARE_AFTER_S, NO_KNOWN_STOP, BareTimes
+from quantdesk_execution.risk.loose_stock import LooseStock
+from quantdesk_execution.risk.own_flatten import end_trade_page, fault, page_trade
 from quantdesk_execution.types import BrokerOrder
 
 if TYPE_CHECKING:
     from quantdesk_execution.gateway import Gateway
 
-BARE_AFTER_S: Final = 60.0
 SELL_OVER_S: Final = 60.0
-NO_KNOWN_STOP: Final = "NO_KNOWN_STOP"
 NO_CLOSE_AFTER_S: Final = 300.0
 CLOSE_NOT_KNOWN: Final = "CLOSE_NOT_KNOWN"
 
@@ -82,10 +89,18 @@ class TradeWatch:
         self._told: dict[str, Trade] = {}  # paged, and no stop known for every lot since
         self._ended: list[Trade] = []  # their page is over, and that is not told yet
         self._sells: dict[str, float] = {}  # a working sell -> when this process first saw it (monotonic)
-        self._off: dict[str, BrokerOrder] = {}  # what was known of an order the last list of open orders does not have
+        # an order known before the last list of open orders, and what that list says of it (None: it is not there)
+        self._older: dict[str, tuple[BrokerOrder, BrokerOrder | None]] = {}
+        self._settled: set[str] = set()  # this process has seen them covered, or gone: an older page is over
+        self._unsaved: list[Trade] = []  # their new number is not saved yet
         self._held = False  # the last look found lots
+        self._stops_only = True  # and a known stop for every one of them, with nothing on its way
+        self._stopped: dict[str, int] = {}  # how many lots of a symbol have a known stop
+        self._now_bare: dict[str, float] = {}  # what it found bare, and since when
         self._no_close: float | None = None  # since when today's close is not known with a trade held (monotonic)
         self._stood: set[str] | None = None  # the ringing latches in force at the start, until they are paged
+        self.times = BareTimes(gw)
+        self.loose = LooseStock(gw, self.times, self.lots)
 
     def orders(self, open_orders: list[BrokerOrder]) -> None:
         """The list of open orders has just been read; the reads after it may still fail, and with them the view."""
@@ -97,44 +112,60 @@ class TradeWatch:
         self._try(lambda: self._look(read=read))
 
     def check(self) -> None:
-        """At the end of every poll, one that raised too."""
+        """At the end of every poll, one that raised too: the pages. First those that ask no file."""
         self._try(lambda: self._look(read=False))
-        self._try(self._ends)
         self._try(self._stops)
         self._try(self._close)
         self._try(self._latches)
+        self._try(self.loose.check)
+
+    def finish(self) -> None:
+        """Last in the poll: what is told as over, and what is written."""
+        self._try(self._ends)
+        self._try(self._stops)  # a trade whose last page had to end first
+        self._try(self.loose.finish)
+        self._try(self._saves)
+        self._try(lambda: self.times.keep({**self._now_bare, **self.loose.since}))
 
     def _try(self, step: Callable[[], None]) -> None:
         try:
             step()
         except Exception as e:  # noqa: BLE001 — a page never stands in front of a poll; tried again at the next
-            self.gw.log("trade_watch_failed", error=e.__class__.__name__)
+            fault(self.gw, "trade_watch_failed", e)
 
     # ---- NO_KNOWN_STOP -----------------------------------------------------------------------------------------------
     def _listed(self, open_orders: list[BrokerOrder]) -> None:
-        on = {o.id for o in open_orders}
-        self._off = {i: o for i, o in self.gw.oms.s._open.items() if i not in on}
+        on = {o.id: o for o in open_orders}
+        self._older = {i: (o, on.get(i)) for i, o in self.gw.oms.s._open.items()}
         self._rows = {o.client_order_id: o for o in open_orders}
 
     def _look(self, *, read: bool) -> None:
         now, held, self._held = self.gw.monotonic(), set(), False
+        self._stops_only, self._stopped, self._now_bare = True, {}, {}
         for t in self.gw.oms.active():
             try:
                 on_its_way, unsaid = self._unsaid(t, now)
                 lots, stop, sell = self.lots(t), self._known(t, read, stop=True), self._known(t, read, stop=False)
             except Exception as e:  # noqa: BLE001 — not known, which counts; the other trades are looked at
-                self.gw.log("trade_watch_failed", error=e.__class__.__name__)
+                fault(self.gw, "trade_watch_failed", e)
                 on_its_way, unsaid, lots, stop, sell = False, True, 1, 0, 0
             if lots <= 0 and not on_its_way:
                 continue
             held.add(t.trade_id)
             self._held = self._held or lots > 0
+            self._stopped[t.symbol] = self._stopped.get(t.symbol, 0) + stop
             if stop >= lots and not unsaid:
                 self._over(t.trade_id)
+            else:
+                self._stops_only = False
             if stop + sell >= lots:
                 self._bare[t.trade_id] = now
             else:
-                self._bare.setdefault(t.trade_id, now)
+                self._bare.setdefault(t.trade_id, self.times.start(t.trade_id, now))
+            since = [self._bare[t.trade_id]] if stop + sell < lots else []
+            since += [self._entries[t.trade_id]] if unsaid and t.trade_id in self._entries else []
+            if since:
+                self._now_bare[t.trade_id] = min(since)
         self._sells = {i: at for i, at in self._sells.items() if i in self.gw.oms.s._open}
         for k in (self._bare.keys() | self._entries.keys() | self._told.keys()) - held:
             self._bare.pop(k, None)
@@ -154,8 +185,10 @@ class TradeWatch:
         self._proof[t.trade_id] = proof
         found = was is not None and was[0] and not proof[0]  # a lookup by our own id, or the stream, found it
         said = found or any(o is not None and (was is None or o is not was[n]) for n, o in enumerate(proof[1:], 1))
-        if said or was is None:
+        if said:
             self._entries[t.trade_id] = now
+        elif was is None:
+            self._entries[t.trade_id] = self.times.start(t.trade_id, now)
         return True, not said
 
     def _entry_over(self, trade_id: str) -> None:
@@ -167,23 +200,37 @@ class TradeWatch:
         return o if o is not None and leg.request.same_terms(o) else None
 
     def _over(self, trade_id: str) -> None:
-        t = self._told.pop(trade_id, None)
-        if t is not None:
-            self._ended.append(t)
+        told, t = self._told.pop(trade_id, None), self.gw.oms.trades.get(trade_id)
+        if told is not None or (trade_id not in self._settled and t is not None and t.page_no):
+            self._ended.append(told or t)  # type: ignore[arg-type]  # this process told it, or one before it may have
+        self._settled.add(trade_id)
 
     def _ends(self) -> None:
         while self._ended:
             end_trade_page(self.gw, self._ended.pop(0), NO_KNOWN_STOP)
 
+    def _saves(self) -> None:
+        while self._unsaved:
+            t = self._unsaved.pop(0)
+            with contextlib.suppress(Exception):  # the trade's next save writes it too
+                self.gw.oms.save(t)
+
     def _stops(self) -> None:
+        ending = {t.trade_id for t in self._ended}  # core takes their next page only when the last one is over
         for k in list(dict.fromkeys([*self._bare, *self._entries])):
+            if k in ending:
+                continue
             since = [x[k] for x in (self._bare, self._entries) if k in x]
             # a time since then that reads as negative is not "too soon"
             if k in self._told or all(0 <= self.gw.monotonic() - x < BARE_AFTER_S for x in since):
                 continue
             t = self.gw.oms.trades[k]
-            self._told[k] = t
-            page_trade(self.gw, t, NO_KNOWN_STOP)
+            try:
+                if page_trade(self.gw, t, NO_KNOWN_STOP):
+                    self._unsaved.append(t)
+                self._told[k] = t  # it went out
+            except Exception as e:  # noqa: BLE001 — tried again at the next poll; the other trades have theirs
+                fault(self.gw, "trade_watch_failed", e)
 
     def _known(self, t: Trade, read: bool, *, stop: bool) -> int:
         """For how many lots is a stop of the trade known to rest (`stop`), or a sell of it known to work? `read`: what
@@ -191,11 +238,22 @@ class TradeWatch:
         s, lots = self.gw.oms.s, 0
         for i in self._ids(t, stop=stop):
             o = s._open.get(i)
-            if o is None or i in s.gone or self._off.get(i) is o or (i in s.cancel_asked and not read):
+            if o is None or i in s.gone or (i in s.cancel_asked and not read) or (not stop and self._stuck(i)):
                 continue
-            if is_resting_protection(o) if stop else (o.side == "sell" and o.status in RESTING and not self._stuck(i)):
-                lots += o.remaining
+            lots += min(self._covers(x, stop=stop) for x in (o, self._listed_as(i, o)))
         return lots
+
+    def _listed_as(self, broker_id: str, o: BrokerOrder) -> BrokerOrder | None:
+        """What the last list of open orders says of an order, while what is kept of it (`o`) is older than that list."""
+        was, row = self._older.get(broker_id, (None, None))
+        return row if was is o else o
+
+    @staticmethod
+    def _covers(o: BrokerOrder | None, *, stop: bool) -> int:
+        if o is None:
+            return 0
+        works = is_resting_protection(o) if stop else o.side == "sell" and o.status in RESTING
+        return o.remaining if works else 0
 
     def _stuck(self, broker_id: str) -> bool:
         """A sell that should have been taken back `SELL_OVER_S` ago and is still there."""
@@ -219,9 +277,10 @@ class TradeWatch:
         s = self.gw.oms.s
         sold = {i: int(q) for i, (q, _) in t.sells.items()}
         for i in self._ids(t, stop=True) | self._ids(t, stop=False):
-            o = s._done.get(i) or s._open.get(i)
             cid = s.ob.by_broker_id.get(i)
-            sold[i] = max(sold.get(i, 0), o.filled_qty if o is not None else 0, s.ob.legs[cid].filled_qty if cid else 0)
+            seen = (s._done.get(i) or s._open.get(i), self._older.get(i, (None, None))[1])
+            fills = [o.filled_qty for o in seen if o is not None]
+            sold[i] = max(sold.get(i, 0), *fills, s.ob.legs[cid].filled_qty if cid else 0)
         return max(self._bought(t) - sum(sold.values()), 0)
 
     def _bought(self, t: Trade) -> int:
@@ -248,9 +307,18 @@ class TradeWatch:
             self._stood = self._ringing()
         if not self._stood or not (self._held or self.gw._holding()):
             return
-        for kind in sorted(self._stood & self._ringing()):
+        stood = self._stood & self._ringing()
+        if self._every_lot_stopped():
+            stood.discard("unprotected")
+        for kind in sorted(stood):
             self.gw._page_once(f"LATCH_{kind.upper()}")  # one this process tripped itself is paged already
         self._stood = set()
+
+    def _every_lot_stopped(self) -> bool:
+        """A known stop for every lot of every trade, and for every position the broker showed."""
+        return self._stops_only and all(
+            0 <= p.qty <= self._stopped.get(symbol, 0) for symbol, p in self.gw.positions.items()
+        )
 
     def _ringing(self) -> set[str]:
         """The latches in force whose page rings, one whose file cannot be read among them."""

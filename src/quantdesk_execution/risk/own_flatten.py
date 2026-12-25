@@ -16,7 +16,12 @@ close of today that is not known, and the count goes on.
 
 What was paged is remembered by this process only, never in the trade's file: a page can die in the memory of the
 process that raised it. A process that finds the trade held and the start old enough pages it, whatever an earlier one
-did; core holds back the copy of a page that did get out in the same half hour."""
+did; core holds back the copy of a page that did get out in the same half hour. The other way round, a process that finds
+no close due for a trade tells once that a page of an earlier process is over: else core would hold back the page of a
+second close in the same half hour.
+
+Nothing is written, and nothing is told as over, before the poll has sent what it owes and every page of it has gone
+out (`finish`)."""
 
 from __future__ import annotations
 
@@ -40,32 +45,55 @@ class OwnFlatten:
     def __init__(self, gw: Gateway) -> None:
         self.gw = gw
         self._paged: dict[str, str] = {}  # trade id -> the start this process has paged
+        self._settled: set[str] = set()  # trades this process has seen with no close due: an older page is over
+        # what is written when the poll has done its work: ends to tell, pages to note, trades to save
+        self._ended: list[Trade] = []
+        self._noted: list[Trade] = []
+        self._unsaved: list[Trade] = []
 
     def begin(self) -> None:
-        """Before the rules of this poll: which trades they apply to, and since when."""
+        """Before the rules of this poll: which trades they apply to, and since when. Memory only: neither the disk nor
+        a pager stands in front of the close."""
         for t in self.gw.oms.active():
             try:
                 due = self._due(t)
                 if due and self._since(t) is None:
                     self._start(t, to_utc_iso(self.gw.now()))
-                elif due is False and t.own_flatten_at:
-                    if self._paged.pop(t.trade_id, None) is not None:
-                        end_trade_page(self.gw, t, FLATTEN_NOT_FLAT)
-                    self._start(t, "")
+                elif due is False:
+                    told = self._paged.pop(t.trade_id, None) is not None
+                    if told or (t.trade_id not in self._settled and t.page_no):
+                        self._ended.append(t)  # this process told it, or one before it may have
+                    self._settled.add(t.trade_id)
+                    if t.own_flatten_at:
+                        self._start(t, "")
             except Exception as e:  # noqa: BLE001 — a page's clock never stands in front of the close itself
-                self.gw.log("own_flatten_failed", error=e.__class__.__name__)
+                fault(self.gw, "own_flatten_failed", e)
 
     def check(self) -> None:
-        """After them: what is still held `NOT_FLAT_AFTER` later is paged, once for each start."""
+        """At the end of every poll: what is still held `NOT_FLAT_AFTER` later is paged, once for each start."""
         for t in self.gw.oms.active():
             try:
                 since = self._since(t)
                 if since is None or t.held <= 0 or self.gw.now() - since < NOT_FLAT_AFTER:
                     continue
                 if self._paged.get(t.trade_id) != t.own_flatten_at:
-                    self._page(t)
+                    page_trade(self.gw, t, FLATTEN_NOT_FLAT)
+                    self._paged[t.trade_id] = t.own_flatten_at
+                    self._noted.append(t)
             except Exception as e:  # noqa: BLE001 — tried again at the next poll
-                self.gw.log("own_flatten_failed", error=e.__class__.__name__)
+                fault(self.gw, "own_flatten_failed", e)
+
+    def finish(self) -> None:
+        """Last in the poll: what is told as over, and what is written. A save that fails is the trade's next one's."""
+        while self._ended:
+            with contextlib.suppress(Exception):
+                end_trade_page(self.gw, self._ended.pop(0), FLATTEN_NOT_FLAT)
+        while self._noted:  # for who reads the trade later; nothing here reads it
+            with contextlib.suppress(Exception):
+                self.gw.oms.note(self._noted.pop(0), FLATTEN_NOT_FLAT)
+        while self._unsaved:
+            with contextlib.suppress(Exception):
+                self.gw.oms.save(self._unsaved.pop(0))
 
     def _due(self, t: Trade) -> bool | None:
         """Does the gateway close this trade by itself now? None: not known (its kill file cannot be read, or neither
@@ -93,24 +121,22 @@ class OwnFlatten:
             return None
 
     def _start(self, t: Trade, at: str) -> None:
-        t.own_flatten_at = at  # kept in memory whatever the disk does; the trade's next save writes it too
-        with contextlib.suppress(OSError):
-            self.gw.oms.save(t)
-
-    def _page(self, t: Trade) -> None:
-        page_trade(self.gw, t, FLATTEN_NOT_FLAT)
-        self._paged[t.trade_id] = t.own_flatten_at
-        with contextlib.suppress(OSError):  # for who reads the trade later; nothing here reads it
-            self.gw.oms.note(t, FLATTEN_NOT_FLAT)
+        t.own_flatten_at = at  # kept in memory whatever the disk does
+        self._unsaved.append(t)
 
 
-def page_trade(gw: Gateway, t: Trade, code: str) -> None:
-    """A page about one trade that waits for no disk: its number may have to be saved first (`_tpage`), and when that
-    fails the trade has the number all the same, and the page goes out at the second try."""
-    try:
-        gw.oms._tpage(t, code)
-    except Exception:  # noqa: BLE001
-        gw.oms._tpage(t, code)
+def fault(gw: Gateway, event: str, e: Exception) -> None:
+    """A fault in what only pages is logged, and a log that breaks as well ends no poll."""
+    with contextlib.suppress(Exception):
+        gw.log(event, error=e.__class__.__name__)
+
+
+def page_trade(gw: Gateway, t: Trade, code: str) -> bool:
+    """A page about one trade that waits for no disk (`OMS._tpage` saves a new number itself). True: the trade has a
+    number that is not saved yet. It raises when the page did not go out."""
+    new = t.number(gw.oms.trades.values())
+    gw.oms.page(f"{code}_T{t.page_no}")
+    return new
 
 
 def end_trade_page(gw: Gateway, t: Trade, code: str) -> None:

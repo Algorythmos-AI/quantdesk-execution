@@ -28,7 +28,7 @@ PLACES = {
     ("gateway.py", "_reconcile", "c"): "reconcile's findings: each is taken where `rep.codes` gets it",
 }
 # takes a page function by position, and keeps it under the name `page`
-TAKES_PAGE = {"KillController"}
+TAKES_PAGE = {"KillController", "DisarmReports"}
 
 
 class Pages:
@@ -248,6 +248,14 @@ COMING = {  # raised by branches not merged yet
     "LATCH_EXIT_NOT_FLAT",
     "LATCH_HELD_PAST_CLOSE",
 }
+
+
+def test_qp_a_code_is_no_longer_coming_once_its_source_is_here() -> None:
+    p = Pages(SRC)
+    here = p.codes.keys() | {f"LATCH_{k.upper()}" for k in p.kinds}
+    assert not COMING & here, (
+        "take it out of COMING: its branch is merged, and the lists are checked for it from now on"
+    )
 
 
 @pytest.mark.parametrize("code", sorted(RINGS - COMING))

@@ -447,6 +447,33 @@ def test_qp_a_trade_number_that_cannot_be_saved_does_not_hold_the_page_back(tmp_
     assert t.page_no and r.pages.count(f"{CODE}_T{t.page_no}") == 1
 
 
+def test_qp_a_page_that_did_not_go_out_is_tried_again_at_the_next_poll_and_a_note_that_fails_is_not(
+    tmp_path: Path,
+) -> None:
+    r = armed(tmp_path)
+    t = stock(r)
+    r.quotes.q.clear()
+    r.kill(3)
+    polls(r, after(r, 290))
+    real, broken = r.oms.page, [True]
+
+    def page(code: str) -> None:
+        if code.startswith(CODE) and broken[0]:
+            raise OSError(32, "Broken pipe")
+        real(code)
+
+    def note(*_a: object, **_k: object) -> None:
+        raise OSError("no space left on device")
+
+    vars(r.oms).update(page=page, note=note)
+    polls(r, after(r, 30))
+    assert CODE not in r.pages and any(e == "own_flatten_failed" for e, _ in r.logs)
+    broken[0], n = False, len(r.logs)
+    polls(r, after(r, 60))
+    assert t.held == 10 and r.pages.count(CODE) == 1
+    assert not [e for e, _ in r.logs[n:] if e == "own_flatten_failed"]
+
+
 @pytest.mark.parametrize("bad", ["nonsense", "2026-12-01T10:00:00", "2026-12-02T10:00:00+00:00"])
 def test_qp_a_kept_start_that_cannot_be_used_counts_from_now(tmp_path: Path, bad: str) -> None:
     """Not a time, a time without a zone, a time to come."""

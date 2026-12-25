@@ -66,6 +66,7 @@ NOT_CLOSED: Final = frozenset(
         "SHORT_POSITION",
         "UNKNOWN_POSITION",
         "SHORT_DELIVERY",
+        "OPTION_DELIVERY",  # stock is held, and nothing can protect it before the open
         "PROTECT_FAILED_CLOSING",  # bare while it is closed
         "LATCH_EXIT_NOT_FLAT",
         "LATCH_HELD_PAST_CLOSE",
@@ -129,7 +130,6 @@ SILENT: Final = {
     "DUPLICATE_TERMS_DIFFER": "told",
     "EXCESS_SELLS_CANCELLED": "told",
     "LATE_FILL_AFTER_ABSENT": "told",
-    "OPTION_DELIVERY": "told",
     "OVERNIGHT_HOLD": "told",
     "POSITION_SHORTFALL": "told",
     "RECONCILE_MISMATCH": "told",

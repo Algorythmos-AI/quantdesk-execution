@@ -27,7 +27,7 @@ from quantdesk_execution.outbox.machine import S
 from quantdesk_execution.quiet import SILENT, QuietHours, QuietPages, listed
 from quantdesk_execution.risk import latches as latch_files
 from quantdesk_execution.risk.trade_watch import TradeWatch
-from quantdesk_execution.types import OrderRequest
+from quantdesk_execution.types import AssetClass, BrokerOrder, OrderRequest
 from unit.test_quiet_pages_core import Desk, _until
 from unit.test_quiet_pages_flatten import after, armed, option, stock
 
@@ -148,10 +148,12 @@ def _stop_cancel_in_doubt(r: Rig, _mp: pytest.MonkeyPatch) -> Trade:
 
 
 def _disk_full(r: Rig, mp: pytest.MonkeyPatch) -> Trade:
+    """And no send left: a full disk alone need not keep a stop from going back."""
     t = stock(r)
     r.beat()
     r.gw.poll()
     full_disk(r, mp)
+    r.b.local_budget_refusals = 10**9
     for o in r.b.resting_stops("ABC"):
         o.status = "canceled"
     return t
@@ -242,6 +244,75 @@ def test_qp_two_stops_that_hold_every_lot_between_them_are_silent(tmp_path: Path
     assert serve(r, HALF_AN_HOUR) == [] and t.held == 10
 
 
+def _of_the_sell(r: Rig, t: Trade, **kw: Any) -> BrokerOrder:
+    return replace(r.oms.s._open[_sell_id(r, t)], filled_avg_price=Decimal(30), **kw)
+
+
+def _sell_id(r: Rig, t: Trade) -> str:
+    return r.oms.s.ob.legs[t.exit_cids[0]].broker_id or ""
+
+
+def _in_the_list(r: Rig, t: Trade) -> None:
+    r.oms.s._open[_sell_id(r, t)] = _of_the_sell(r, t, filled_qty=2, status="partially_filled")
+
+
+def _in_the_outbox(r: Rig, t: Trade) -> None:
+    r.oms.s.ob.evidence(t.exit_cids[0], _of_the_sell(r, t, filled_qty=2, status="partially_filled"))
+
+
+def _in_the_book(r: Rig, t: Trade) -> None:
+    t.book_sell(_sell_id(r, t), 2, Decimal(30))
+
+
+def _by_the_stream(r: Rig, t: Trade) -> None:
+    r.oms.s.stream(_of_the_sell(r, t, filled_qty=2, status="partially_filled"))
+
+
+def _everywhere(r: Rig, t: Trade) -> None:
+    _by_the_stream(r, t)
+    _in_the_book(r, t)
+
+
+def _being_cancelled(r: Rig, t: Trade) -> None:
+    r.oms.s._open[_sell_id(r, t)] = _of_the_sell(r, t, status="pending_cancel")
+
+
+def _no_entry_leg(r: Rig, t: Trade) -> None:
+    del r.oms.s.ob.legs[t.entry_cid]
+
+
+def _clock_set_back(r: Rig, t: Trade) -> None:
+    r.gw.trade_watch._sells[_sell_id(r, t)] = r.gw.monotonic() + 1
+
+
+@pytest.mark.parametrize("stop", [5, 6])
+@pytest.mark.parametrize(
+    ("told", "lots", "sell"),
+    [
+        (lambda _r, _t: None, 10, 4),
+        (_in_the_list, 8, 2),
+        (_in_the_outbox, 8, 4),
+        (_in_the_book, 8, 4),
+        (_by_the_stream, 8, 2),
+        (_everywhere, 8, 2),
+        (_being_cancelled, 10, 0),
+        (_no_entry_leg, 10, 4),
+        (_clock_set_back, 10, 0),
+    ],
+    ids=["nothing", "list", "outbox", "book", "stream", "stream_and_book", "pending_cancel", "no_entry_leg", "clock"],
+)
+def test_qp_what_a_trade_holds_and_what_covers_it(
+    tmp_path: Path, told: Callable[[Rig, Trade], None], lots: int, sell: int, stop: int
+) -> None:
+    """Ten bought, a stop for `stop` of them, and a sell of four with two filled, as each of them alone knows it: what
+    is held is the least any of them knows, never a sum, and a sell covers what it has still to sell."""
+    r = armed(tmp_path)
+    t = _split(r, (stop,), 4)
+    told(r, t)
+    w = r.gw.trade_watch
+    assert (w.lots(t), w._known(t, True, stop=True), w._known(t, True, stop=False)) == (lots, stop, sell)
+
+
 def test_qp_a_sell_covers_its_lots_until_a_minute_after_its_time_limit(tmp_path: Path) -> None:
     for stops, sell in (((6,), 4), ((6,), 3)):
         (tmp_path / str(sell)).mkdir()
@@ -308,16 +379,13 @@ def test_qp_a_page_that_hangs_holds_back_no_stop_and_no_sell_of_its_poll(tmp_pat
     if hangs == "the page":
         vars(r.oms).update(page=lambda code: hang() if code.startswith(CODE) else None)
     if hangs == "the trade's number":
-        t.page_no, real, save = 0, r.oms._tpage, r.oms.save
+        t.page_no = 0  # saved after the page
 
-        def number(x: Trade, code: str) -> None:
-            vars(r.oms).update(save=lambda _t: hang())
-            try:
-                real(x, code)
-            finally:
-                vars(r.oms).update(save=save)
+        def page(code: str) -> None:
+            if code.startswith(CODE):
+                vars(r.oms).update(save=lambda _t: hang())
 
-        vars(r.oms).update(_tpage=number)
+        vars(r.oms).update(page=page)
     before = len(r.b.orders)
     r.clock.t += dt.timedelta(seconds=3)
     r.beat()
@@ -687,6 +755,74 @@ def test_qp_a_lookup_later_than_the_list_of_orders_is_believed(tmp_path: Path) -
 
     vars(r.gw).update(_watch_conditions=later)
     assert at + serve(r, 600) == [] and r.b.resting_stops("ABC")
+
+
+def _the_list_says(r: Rig, t: Trade, **kw: Any) -> None:
+    """Of the stop, from now on, and no read of the positions comes back, so what is kept of it is the older read."""
+    rec = r.b.rec(t.stop_broker_id)
+    for name, v in kw.items():
+        setattr(rec, name, v)
+    r.b.local_budget_refusals = 10**9
+    vars(r.b).update(positions=no_route)
+
+
+@pytest.mark.parametrize("said", [{"status": "pending_cancel"}, {"status": "suspended"}, {"qty": 5}], ids=str)
+def test_qp_a_stop_the_list_of_orders_shows_changed_is_what_the_list_says(tmp_path: Path, said: dict[str, Any]) -> None:
+    r = armed(tmp_path)
+    t = stock(r)
+    r.beat()
+    r.gw.poll()
+    _the_list_says(r, t, **said)
+    at = serve(r, 600)
+    assert len(at) == 1 and 60 <= at[0] < 70 and r.oms.s._open[t.stop_broker_id].remaining == t.held == 10
+    assert r.gw.trade_watch._known(t, True, stop=True) == said.get("qty", 0)
+
+
+def test_qp_a_sell_the_list_of_orders_shows_changed_is_what_the_list_says(tmp_path: Path) -> None:
+    r = armed(tmp_path)
+    t = _split(r, (6,), 4)
+    w = r.gw.trade_watch
+    rows = [r.oms.s._open[t.stop_broker_id], _of_the_sell(r, t, status="pending_cancel")]
+    w.orders(rows)
+    assert w._known(t, True, stop=True) == 6 and w._known(t, True, stop=False) == 0
+
+
+def test_qp_a_stop_the_list_shows_half_filled_covers_the_other_half(tmp_path: Path) -> None:
+    """What the list says was sold is sold, though the positions after it are not read: nothing is bare."""
+    r = armed(tmp_path)
+    t = stock(r)
+    r.beat()
+    r.gw.poll()
+    _the_list_says(r, t, filled=5, avg=Decimal(19), status="partially_filled")
+    assert serve(r, 600) == []
+
+
+def test_qp_a_lookup_later_than_a_changed_row_of_the_list_is_believed(tmp_path: Path) -> None:
+    r = armed(tmp_path)
+    t = stock(r)
+    r.beat()
+    r.gw.poll()
+    w, i = r.gw.trade_watch, t.stop_broker_id
+    w.orders([replace(r.oms.s._open[i], status="pending_cancel")])
+    assert w._known(t, True, stop=True) == 0
+    assert r.oms.s.read_id(i) is not None and w._known(t, True, stop=True) == 10
+
+
+@pytest.mark.parametrize("how", ["slow", "no answer"])
+def test_qp_an_exit_whose_cancel_does_not_land_is_silent_while_the_reads_are_good(tmp_path: Path, how: str) -> None:
+    r = Rig(tmp_path, cfg=OmsConfig())
+    r.arm()
+    t = stock(r)
+    if how == "slow":
+        r.b.slow_cancel = True
+    else:
+        vars(r.b).update(cancel=no_route)
+
+    def ask() -> None:
+        r.quotes.set("ABC", "19.99", "20.01")
+        r.submit(r.intent("exit", engine=t.engine, qty=10, limit=21, stop=None, reason="STOP"))
+
+    assert serve(r, 600, ask) == [] and t.held == 10
 
 
 def test_qp_a_sell_grows_old_though_the_wall_clock_goes_back(tmp_path: Path) -> None:
@@ -1236,6 +1372,7 @@ def test_qp_a_ringing_latch_that_stands_at_a_start_is_paged_once_by_each_process
     r = armed(tmp_path)
     stock(r)
     _trip(r, "unprotected", "stop_slippage", "day")
+    away(r)  # nobody can say that its stop rests
     for n in (1, 2):
         r.restart()
         r.beat()
@@ -1251,18 +1388,44 @@ def test_qp_a_ringing_latch_that_stands_at_a_start_is_paged_once_by_each_process
 def test_qp_a_latch_of_another_branch_is_covered_by_the_lists_alone(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    kinds = ("unprotected", "exit_not_flat", "held_past_close", "engine_silent", "blind_exits")
+    kinds = ("unprotected", "exit_not_flat", "held_past_close", "of_the_silent_list", "of_neither_list")
     monkeypatch.setattr(latch_files, "STANDING", kinds)
-    monkeypatch.setitem(SILENT, "LATCH_ENGINE_SILENT", "latch")  # and LATCH_BLIND_EXITS is on neither
+    monkeypatch.setitem(SILENT, "LATCH_OF_THE_SILENT_LIST", "latch")
     r = armed(tmp_path)
     stock(r)
     _trip(r, *kinds)
+    away(r)
     r.restart()
     r.beat()
     r.gw.poll()
     told = {p for p in r.pages if p.startswith("LATCH_")}
-    assert told == {"LATCH_UNPROTECTED", "LATCH_EXIT_NOT_FLAT", "LATCH_HELD_PAST_CLOSE", "LATCH_BLIND_EXITS"}
+    assert told == {"LATCH_UNPROTECTED", "LATCH_EXIT_NOT_FLAT", "LATCH_HELD_PAST_CLOSE", "LATCH_OF_NEITHER_LIST"}
     assert all(listed(c) for c in told)
+
+
+@pytest.mark.parametrize("held", ["lots only the stream told of", "a position of no trade"])
+def test_qp_a_latch_at_a_start_is_paged_for_what_either_the_watch_or_the_broker_s_view_knows(
+    tmp_path: Path, held: str
+) -> None:
+    r = armed(tmp_path)
+    if held == "a position of no trade":
+        r.b.pos["XYZ"] = [5, Decimal(20), AssetClass.STOCK]
+        _trip(r, "unprotected")
+        r.restart()
+        r.beat()
+        r.gw.poll()
+        assert r.gw._holding() and not r.gw.trade_watch._held
+    else:
+        t = posted(r)
+        _trip(r, "unprotected")
+        away(r)
+        r.restart()
+        r.b.fill(t.entry_cid, "2.00")
+        r.gw.on_trade_update(TradeUpdate("fill", r.b.view(r.b.rec(t.entry_cid)), None, 1, 1, "x1", ""))
+        r.beat()
+        r.gw.poll()
+        assert r.gw.trade_watch._held and not r.gw._holding()
+    assert r.pages.count("LATCH_UNPROTECTED") == 1
 
 
 def test_qp_a_ringing_latch_that_cannot_be_read_stands(tmp_path: Path) -> None:
@@ -1270,6 +1433,7 @@ def test_qp_a_ringing_latch_that_cannot_be_read_stands(tmp_path: Path) -> None:
     stock(r)
     _trip(r, "unprotected")
     (r.data / "latches" / "unprotected").write_text("{", encoding="utf-8")
+    away(r)
     r.restart()
     r.beat()
     r.gw.poll()
@@ -1280,16 +1444,17 @@ def test_qp_a_latch_at_a_start_waits_for_a_trade_that_is_held_and_ends_with_the_
     for name, gone in (("stands", False), ("removed", True)):
         (tmp_path / name).mkdir()
         r = armed(tmp_path / name)
-        _, t = r.entered(fill=False)
+        t = posted(r)
         _trip(r, "unprotected")
         r.restart()
         serve(r, 20)
         assert "LATCH_UNPROTECTED" not in r.pages, name
         if gone:
             (r.data / "latches" / "unprotected").unlink()
-        r.b.fill(t.entry_cid, "20.00")  # the entry was on its way when the last process ended
+        r.b.fill(t.entry_cid, "2.00")  # the entry was on its way when the last process ended
+        r.b.local_budget_refusals = 10**9  # and no stop can be sent
         serve(r, 20)
-        assert r.oms.trades[t.trade_id].held == 10 and r.pages.count("LATCH_UNPROTECTED") == (0 if gone else 1), name
+        assert r.oms.trades[t.trade_id].held == 1 and r.pages.count("LATCH_UNPROTECTED") == (0 if gone else 1), name
 
 
 def test_qp_a_latch_this_process_tripped_itself_is_paged_once(tmp_path: Path) -> None:
@@ -1372,6 +1537,7 @@ def test_qp_the_orders_are_the_same_with_the_other_two_pages_and_without_them(
 ) -> None:
     def play(r: Rig) -> Trade:
         t = stock(r)
+        r.b.pos["XYZ"] = [5, Decimal(20), AssetClass.STOCK]  # nobody's, so not every lot has its stop
         _trip(r, "unprotected")
         _no_close(r)
         r.restart()

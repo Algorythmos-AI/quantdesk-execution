@@ -788,11 +788,12 @@ class OMS:
 
     def _tpage(self, t: Trade, code: str) -> None:
         """A page about one trade: the code plus the trade's number that day, so one trade's page never silences
-        another's under the pager's day key (E2)."""
-        if not t.page_no:
-            t.page_no = 1 + sum(1 for x in self.trades.values() if x.date == t.date and x.page_no)
-            self.save(t)
+        another's under the pager's day key (E2). QP: the page does not wait for the disk: a new number is saved after
+        it, and a save that fails raises as it always did."""
+        new = t.number(self.trades.values())
         self.page(f"{code}_T{t.page_no}")
+        if new:
+            self.save(t)
 
     def note_once(self, t: Trade, code: str, *, note_every: bool = False) -> None:
         """Journal `code` on the trade and page it the first time only (a page a trade, not a poll). With
