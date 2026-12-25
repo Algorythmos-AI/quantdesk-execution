@@ -1823,6 +1823,12 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | AUTOARM | `test_owner_stop_an_arming_of_his_that_is_refused_ends_the_night_at_that_poll` | the automatic night goes on under his refused arming (`gateway.py`) | yes | yes |
 | AUTOARM | `test_b1_no_answer_says_armed_after_a_poll_has_read_a_newer_arming_that_is_refused` | the kept answer says armed after a poll has read a newer arming (`gateway.py`) | yes | yes |
 | AUTOARM | `test_disarm_report_of_the_poll_that_first_reads_his_arming_never_shows_the_armed_marker` | an arming that is taken as disarmed writes the armed marker (`gateway.py`) | yes | yes |
+| AUTOARM | `test_disarm_file_of_another_shape_stands_in_front_of_no_stop` | a disarm file that is JSON of another shape stops every poll in front of the stop (`gateway.py`) | yes | yes |
+| AUTOARM | `test_disarm_file_of_another_shape_stands_in_front_of_no_stop` | a disarm file nested too deep stops every poll in front of the stop (`gateway.py`) | yes | yes |
+| AUTOARM | `test_disarm_file_of_another_shape_stands_in_front_of_no_stop` | a disarm file nested too deep stops the start (`gateway.py`) | yes | yes |
+| AUTOARM | `test_disarm_file_of_another_shape_stands_in_front_of_no_stop` | a code nobody knows in the disarm file goes on as it is (`gateway.py`) | yes | yes |
+| AUTOARM | `test_disarm_file_of_another_shape_stands_in_front_of_no_stop` | a code nobody knows over an arming goes on as it is (`gateway.py`) | yes | yes |
+| AUTOARM | `test_a_disarm_whose_fault_mark_cannot_be_read_back_counts_as_a_fault[too_deep]` | a disarm file nested too deep stops the restore of a latch disarm (`gateway.py`) | yes | yes |
 | BVA | `test_bva_the_answer_carries_the_time_of_the_last_positions_read_not_its_own[options_clone]` | the positions are stamped with the time of the answer (`gateway.py`) | yes | yes |
 | BVA | `test_bva_the_answer_carries_the_time_of_the_last_positions_read_not_its_own[gap_hunter]` | an engine that holds nothing is not told when the positions were read (`gateway.py`) | yes | yes |
 | BVA | `test_bva_while_the_broker_cannot_be_read_the_time_stays_that_of_the_last_good_read[account]` | a read that failed is taken for a read (`gateway.py`) | yes | yes |

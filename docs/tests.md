@@ -1695,7 +1695,8 @@ The chain is `quantdesk_execution.auto_arm`; each module has its own tests and e
   a restart, one call a poll and never beside a take report, not past its day, not over a later arming; every 60 s when
   the api refuses the sender; only in a poll that has read the arming, never over an arming of the owner's that this
   service did not take, whatever the clocks say; in front of no sell; a fault found by the poll that first reads an
-  arming of his is told for that arming, which never trades, over a restart too)
+  arming of his is told for that arming, which never trades, over a restart too;
+  a `disarms.json` of another shape stands in front of no stop)
 - `test_auto_arm_edges.py`: single lines of the chain and of the requester, each with the one input that shows it; a
   kill set and cleared while the service was down
 - `test_auto_arm_figures.py`: the take against the standing yes itself (`granted`, `grant_figures`)

@@ -15244,8 +15244,8 @@ BREAKS += [
         "gateway.py",
         "what is over an arming is only in the file",
         (
-            "        except (OSError, ValueError):\n            return over\n",
-            "        except (OSError, ValueError):\n            return {}\n",
+            "        except (OSError, ValueError, TypeError, AttributeError, RecursionError):\n            return over\n",
+            "        except (OSError, ValueError, TypeError, AttributeError, RecursionError):\n            return {}\n",
         ),
     ),
     b(
@@ -15376,6 +15376,60 @@ BREAKS += [
         (
             "            self._persist_disarms()\n        self._marker(self.armed())",
             "            self._persist_disarms()\n        self._marker(True)",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{ADR}::test_disarm_file_of_another_shape_stands_in_front_of_no_stop",
+        "gateway.py",
+        "a disarm file that is JSON of another shape stops every poll in front of the stop",
+        (
+            "        except (OSError, ValueError, TypeError, AttributeError, RecursionError):\n            return over\n",
+            "        except (OSError, ValueError, RecursionError):\n            return over\n",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{ADR}::test_disarm_file_of_another_shape_stands_in_front_of_no_stop",
+        "gateway.py",
+        "a disarm file nested too deep stops every poll in front of the stop",
+        (
+            "        except (OSError, ValueError, TypeError, AttributeError, RecursionError):\n            return over\n",
+            "        except (OSError, ValueError, TypeError, AttributeError):\n            return over\n",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{ADR}::test_disarm_file_of_another_shape_stands_in_front_of_no_stop",
+        "gateway.py",
+        "a disarm file nested too deep stops the start",
+        (
+            "        except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):\n            return None, {}\n",
+            "        except (OSError, ValueError, KeyError, TypeError, AttributeError):\n            return None, {}\n",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{ADR}::test_disarm_file_of_another_shape_stands_in_front_of_no_stop",
+        "gateway.py",
+        "a code nobody knows in the disarm file goes on as it is",
+        ("**{fault_code(k): str(v) for k, v in codes.items()}", "**{str(k): str(v) for k, v in codes.items()}"),
+    ),
+    b(
+        "AUTOARM",
+        f"{ADR}::test_disarm_file_of_another_shape_stands_in_front_of_no_stop",
+        "gateway.py",
+        "a code nobody knows over an arming goes on as it is",
+        ('{fault_code(k): str(v) for k, v in d["codes"].items()}', '{str(k): str(v) for k, v in d["codes"].items()}'),
+    ),
+    b(
+        "AUTOARM",
+        f"{LU}::test_a_disarm_whose_fault_mark_cannot_be_read_back_counts_as_a_fault[too_deep]",
+        "gateway.py",
+        "a disarm file nested too deep stops the restore of a latch disarm",
+        (
+            "        except (OSError, ValueError, AttributeError, RecursionError):\n            pass\n",
+            "        except (OSError, ValueError, AttributeError):\n            pass\n",
         ),
     ),
 ]

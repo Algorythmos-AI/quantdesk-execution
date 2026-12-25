@@ -11,6 +11,7 @@ from typing import Any
 
 import httpx
 import pytest
+from quantdesk_core.ids import canonical_json
 from quantdesk_core.safety import DisarmReason
 
 from quantdesk_execution import disarm_report
@@ -20,7 +21,7 @@ from quantdesk_execution.risk.latches import durable_write
 from unit import auto_arm_rig as proto
 from unit.auto_arm_rig import T
 from unit.test_auto_arm_api import client
-from unit.test_auto_arm_holes import take, taken_and_confirmed
+from unit.test_auto_arm_holes import enter, take, taken_and_confirmed
 from unit.test_auto_arm_order import _noted
 
 LOST: Any = (None, ())
@@ -853,3 +854,39 @@ def test_disarm_report_of_a_poll_that_reads_no_arming_is_of_none_that_comes_late
     _again(r)
     _polls(r, 100)
     assert r.gw.armed() and api.got == []
+
+
+NO_SHAPE = [
+    "null", "[]", '"x"', "7", "{", '{"arm": RAW, "codes": [1]}', '{"arm": RAW, "codes": "x"}', '{"arm": RAW, "codes": 7}',
+    '{"over": null}', '{"over": {"arm": RAW, "codes": [1]}}', '{"over": {"arm": 5, "codes": {}}}', "[" * 200_000,
+]  # fmt: skip
+UNKNOWN_CODE = ['{"arm": RAW, "codes": {"no such": 1}}', '{"over": {"arm": RAW, "codes": {"no such": null}}}']
+
+
+@pytest.mark.parametrize("restart", [False, True])
+@pytest.mark.parametrize("text", [*NO_SHAPE, *UNKNOWN_CODE], ids=lambda t: t[:44])
+def test_disarm_file_of_another_shape_stands_in_front_of_no_stop(tmp_path: Path, text: str, restart: bool) -> None:
+    """He arms while a trade is open and its stop is gone. `disarms.json` is read when his arming is taken, in front of
+    the protective work: one of another shape is one that cannot be read, and a code nobody knows is still a disarm."""
+    r = _armed(tmp_path)
+    doc, got = enter(r, "ABC", qty=1)
+    assert got.status == "accepted"
+    r.b.fill(r.trade(doc).entry_cid, "20.00")
+    _polls(r, 3)
+    for o in r.b.resting_stops("ABC"):
+        o.status = "canceled"
+    _again(r)
+    (r.data / "disarms.json").write_text(text.replace("RAW", json.dumps(canonical_json(r.arm_record))))
+    if restart:
+        r.restart()
+    _polls(r, 10)
+    assert len(r.b.resting_stops("ABC")) == 1
+    held = text in UNKNOWN_CODE and (restart or "over" not in text)  # `over` is read at a start
+    assert r.gw.arming is not None and r.gw.armed() is not held and list(r.gw.disarmed) == ["CONTRACT_MISMATCH"] * held
+    if held:
+        rows = [x["reason_code"] for x in r.journal.records() if x.get("type") == "disarm"]
+        assert rows[-1] == "CONTRACT_MISMATCH"  # the journal's contract has no such code: a fault, as at a replay
+        assert "DISARMED_CONTRACT_MISMATCH" in enter(r, "XYZ", qty=1)[1].codes  # refused, and nothing raises
+        r.restart()
+        _polls(r, 5)
+        assert not r.gw.armed()
