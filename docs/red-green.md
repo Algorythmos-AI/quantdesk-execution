@@ -1475,6 +1475,7 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | BVA | `test_bva_the_snapshot_does_not_carry_it_and_still_passes_its_schema` | the field is published in the snapshot, whose contract refuses it (`gateway.py`) | yes | yes |
 | BVA | `test_bva_it_is_the_only_key_added_to_the_answer` | a key of the answer is dropped (`gateway.py`) | yes | yes |
 | T1 | `test_guard_t1_a_held_back_exit_that_is_no_longer_wanted_sends_nothing` | a held exit runs again after the close (`gateway.py`) | yes | yes |
+| T1 | `test_t1_a_held_record_that_cannot_be_saved_never_stops_the_exit` | only a trade's first failed save is passed over: the record that could not be saved stops its later saves (`oms/manager.py`) | yes | yes |
 | CLOCK | `test_guard_a_late_clock_answer_that_does_not_disarm_today_does_not_disarm` | the stamp is compared with the host's time before the request alone (`gateway.py`) | yes | yes |
 | CLOCK | `test_guard_a_true_skew_over_two_seconds_disarms_at_a_prompt_read` | the first sample over the bound is let go (`gateway.py`) | yes | yes |
 | CLOCK | `test_guard_a_true_skew_of_two_seconds_or_less_does_not_disarm` | the sample is 1.5 s more than the skew (`gateway.py`) | yes | yes |
@@ -1498,3 +1499,18 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | F8 | `test_f8_a_latch_disarm_that_is_journalled_is_not_written_paged_or_reported_again_by_a_restart` | with no arming held, the LATCH disarm already recorded for the arming is made again (`gateway.py`) | yes | yes |
 | F8 | `test_f8_a_latch_disarm_made_with_no_arming_held_is_not_made_again_by_a_restart` | with no arming held, the LATCH disarm already recorded for the arming is made again (`gateway.py`) | yes | yes |
 | F8 | `test_f8_a_latch_fault_marked_before_a_restart_is_still_a_fault_after_it` | the recorded LATCH disarm is taken back without its fault mark (`gateway.py`) | yes | yes |
+| F4 | `test_f4_one_failed_save_never_stops_the_exit_or_leaves_the_lots_bare` | a trade save the disk refuses is raised into the exit, as before the fix (`oms/manager.py`) | yes | yes |
+| F4 | `test_f4_one_failed_save_never_stops_the_exit_or_leaves_the_lots_bare` | the failed save is not paged (`oms/manager.py`) | yes | yes |
+| F4 | `test_f4_a_disk_full_for_the_whole_exit_never_stops_it_or_leaves_the_lots_bare` | only the first failed save is passed over; the next one raises (`oms/manager.py`) | yes | yes |
+| F4 | `test_f4_a_trade_file_that_cannot_be_written_is_paged_once_and_written_at_the_first_poll_with_room` | no poll writes an unsaved trade's file again (`gateway.py`) | yes | yes |
+| F4 | `test_f4_a_later_episode_is_paged_again` | a trade whose file was written again is still counted unsaved (`oms/manager.py`) | yes | yes |
+| F4 | `test_f4_an_error_that_is_not_the_disk_s_is_raised_as_before` | every error of a save is passed over, not only the disk's (`oms/manager.py`) | yes | yes |
+| F4 | `test_f4_no_entry_is_sent_while_its_trade_file_cannot_be_written` | an entry is sent although its trade file could not be written (`oms/manager.py`) | yes | yes |
+| F4 | `test_f4_a_slippage_count_that_cannot_be_saved_is_still_a_latch_fault` | a slippage count that could not be saved is passed over: no latch fault, no disarm (`gateway.py`) | yes | yes |
+| F4 | `test_f4_a_trade_kept_only_in_memory_is_managed_from_memory_until_it_is_flat` | every failed save is paged, not the first of the episode (`oms/manager.py`) | yes | yes |
+| F4 | `test_f4_a_trade_kept_only_in_memory_is_managed_from_memory_until_it_is_flat` | only the first failed save is passed over; the next one raises (`oms/manager.py`) | yes | yes |
+| F4 | `test_f4_a_restart_after_a_sell_that_filled_unsaved_sends_no_second_sell` | a restart does not give a sell the trade's file does not name back to its trade (`oms/manager.py`) | yes | yes |
+| F4 | `test_f4_a_restart_with_the_unsaved_sell_filled_meanwhile_sends_no_second_sell` | a restart does not give a sell the trade's file does not name back to its trade (`oms/manager.py`) | yes | yes |
+| F4 | `test_f4_a_restart_with_the_unsaved_sell_still_working_keeps_it_the_trade_s_one_sell` | a restart does not give a sell the trade's file does not name back to its trade (`oms/manager.py`) | yes | yes |
+| F4 | `test_f4_a_stop_that_went_back_unsaved_is_the_trade_s_one_stop_after_a_restart` | a restart does not take the stop the trade's file does not name for the trade's stop (`oms/manager.py`) | yes | yes |
+| F4 | `test_f4_a_restart_after_a_disk_that_took_neither_the_file_nor_the_journal_sends_no_second_sell` | a sell is sized by the trade's own count, not by what the account shows available (`oms/manager.py`) | yes | yes |

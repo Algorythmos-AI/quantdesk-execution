@@ -1736,3 +1736,25 @@ judged, as before.
   page, one journal row, one report, however many restarts follow)
 - `test_f8_a_latch_disarm_made_with_no_arming_held_is_not_made_again_by_a_restart`
 - `test_f8_a_latch_fault_marked_before_a_restart_is_still_a_fault_after_it`
+
+## F4: a full disk never stops an exit (unit/test_exits_under_faults.py, unit/test_exit_saves_unwritten.py)
+
+A trade-file save that fails no longer raises into an exit, a flatten or a stop that goes back (`OMS.save`): the
+trade goes on from memory, the owner is paged `TRADE_FILE_UNWRITABLE`, and the file is written again by the next save
+and by every poll. docs/state-machine.md says what a restart loses meanwhile and why no second sell can follow.
+
+- `test_f4_one_failed_save_never_stops_the_exit_or_leaves_the_lots_bare` (twelve cases: each of eleven saves alone)
+- `test_f4_a_disk_full_for_the_whole_exit_never_stops_it_or_leaves_the_lots_bare` (nine scenarios, every save)
+- `test_guard_f4_on_a_healthy_disk_each_scenario_does_what_it_says_and_meets_the_oracle` (guard)
+- `test_guard_f4_the_fault_is_a_full_disk_s_error_out_of_the_real_save` (guard)
+- `test_f4_a_trade_file_that_cannot_be_written_is_paged_once_and_written_at_the_first_poll_with_room`
+- `test_f4_a_later_episode_is_paged_again`
+- `test_f4_an_error_that_is_not_the_disk_s_is_raised_as_before`
+- `test_f4_no_entry_is_sent_while_its_trade_file_cannot_be_written` (the save that still raises)
+- `test_f4_a_slippage_count_that_cannot_be_saved_is_still_a_latch_fault` (the other one)
+- `test_f4_a_trade_kept_only_in_memory_is_managed_from_memory_until_it_is_flat`
+- `test_f4_a_restart_after_a_sell_that_filled_unsaved_sends_no_second_sell`
+- `test_f4_a_restart_with_the_unsaved_sell_filled_meanwhile_sends_no_second_sell`
+- `test_f4_a_restart_with_the_unsaved_sell_still_working_keeps_it_the_trade_s_one_sell`
+- `test_f4_a_stop_that_went_back_unsaved_is_the_trade_s_one_stop_after_a_restart`
+- `test_f4_a_restart_after_a_disk_that_took_neither_the_file_nor_the_journal_sends_no_second_sell`

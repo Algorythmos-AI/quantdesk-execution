@@ -11985,9 +11985,12 @@ BREAKS += [
     b(
         "T1",
         f"{TX}::test_t1_a_held_record_that_cannot_be_saved_never_stops_the_exit",
-        "gateway.py",
-        "a record that could not be saved stays on the trade and stops its later saves",
-        ("                del t.held_exits[intent_id]\n", "                pass\n"),
+        "oms/manager.py",
+        "only a trade's first failed save is passed over: the record that could not be saved stops its later saves",
+        (
+            "            if strict:\n                raise\n",
+            "            if strict or not first:\n                raise\n",
+        ),
     ),
     b(
         "T1",
@@ -12552,6 +12555,19 @@ CKS = "unit/test_clock_sample_span.py"
 _SAMPLE = "self.skew.observe(clock.timestamp, _host_time_at(clock.timestamp, asked, answered))"
 _NEAREST = "        return min(max(stamp, asked), answered)  # `answered` whenever it is before `asked`\n"
 LD = "unit/test_loss_latch_day_arming.py"
+XU = "unit/test_exit_saves_unwritten.py"
+# the F4 fix (`OMS.save`): a trade file the disk refuses is kept in memory, paged, and written again later
+_RAISES = "            if strict:\n                raise\n"
+_ALWAYS_RAISES = (_RAISES, "            raise\n")
+_FIRST_ONLY = (_RAISES, "            if strict or not first:\n                raise\n")
+_NOT_PAGED = (
+    "            if first:\n                self.page(TRADE_FILE_UNWRITABLE)\n",
+    "            if False:\n                self.page(TRADE_FILE_UNWRITABLE)\n",
+)
+_SELL_NOT_GIVEN_BACK = (
+    "                    t.exit_cids.append(leg.cid)\n                    t.exit_sent_at",
+    "                    t.exit_sent_at",
+)
 # the F8 fix: with no arming held, the loss latches are judged by the day's journalled arming (`_day_arming`)
 _DAY_ARMING = "        arm = self.arming if self.arming is not None else self._day_arming()\n"
 _HELD_ONLY = ("        if raw is None or not self._holding():\n", "        if raw is None:\n")
@@ -12615,6 +12631,123 @@ BREAKS += [
         "gateway.py",
         "a latch in force does not disarm",
         ("        if active:\n            self._disarm_for_latch(active)", "        if False:\n            pass"),
+    ),
+    b(
+        "F4",
+        f"{XF}::test_f4_one_failed_save_never_stops_the_exit_or_leaves_the_lots_bare",
+        "oms/manager.py",
+        "a trade save the disk refuses is raised into the exit, as before the fix",
+        _ALWAYS_RAISES,
+    ),
+    b(
+        "F4",
+        f"{XF}::test_f4_one_failed_save_never_stops_the_exit_or_leaves_the_lots_bare",
+        "oms/manager.py",
+        "the failed save is not paged",
+        _NOT_PAGED,
+    ),
+    b(
+        "F4",
+        f"{XF}::test_f4_a_disk_full_for_the_whole_exit_never_stops_it_or_leaves_the_lots_bare",
+        "oms/manager.py",
+        "only the first failed save is passed over; the next one raises",
+        _FIRST_ONLY,
+    ),
+    b(
+        "F4",
+        f"{XU}::test_f4_a_trade_file_that_cannot_be_written_is_paged_once_and_written_at_the_first_poll_with_room",
+        "gateway.py",
+        "no poll writes an unsaved trade's file again",
+        ("        self.oms.save_again()\n", "        pass\n"),
+    ),
+    b(
+        "F4",
+        f"{XU}::test_f4_a_later_episode_is_paged_again",
+        "oms/manager.py",
+        "a trade whose file was written again is still counted unsaved",
+        ("        self._unsaved.discard(t.trade_id)\n", "        pass\n"),
+    ),
+    b(
+        "F4",
+        f"{XU}::test_f4_an_error_that_is_not_the_disk_s_is_raised_as_before",
+        "oms/manager.py",
+        "every error of a save is passed over, not only the disk's",
+        (
+            "        except OSError:\n            first = not self._unsaved\n",
+            "        except Exception:\n            first = not self._unsaved\n",
+        ),
+    ),
+    b(
+        "F4",
+        f"{XU}::test_f4_no_entry_is_sent_while_its_trade_file_cannot_be_written",
+        "oms/manager.py",
+        "an entry is sent although its trade file could not be written",
+        (
+            "        self.trades[t.trade_id] = t\n        self.save(t, strict=True)\n",
+            "        self.trades[t.trade_id] = t\n        self.save(t)\n",
+        ),
+    ),
+    b(
+        "F4",
+        f"{XU}::test_f4_a_slippage_count_that_cannot_be_saved_is_still_a_latch_fault",
+        "gateway.py",
+        "a slippage count that could not be saved is passed over: no latch fault, no disarm",
+        ("            self.oms.save(t, strict=True)\n", "            self.oms.save(t)\n"),
+    ),
+    b(
+        "F4",
+        f"{XU}::test_f4_a_trade_kept_only_in_memory_is_managed_from_memory_until_it_is_flat",
+        "oms/manager.py",
+        "every failed save is paged, not the first of the episode",
+        (
+            "            if first:\n                self.page(TRADE_FILE_UNWRITABLE)\n",
+            "            if True:\n                self.page(TRADE_FILE_UNWRITABLE)\n",
+        ),
+    ),
+    b(
+        "F4",
+        f"{XU}::test_f4_a_trade_kept_only_in_memory_is_managed_from_memory_until_it_is_flat",
+        "oms/manager.py",
+        "only the first failed save is passed over; the next one raises",
+        _FIRST_ONLY,
+    ),
+    b(
+        "F4",
+        f"{XU}::test_f4_a_restart_after_a_sell_that_filled_unsaved_sends_no_second_sell",
+        "oms/manager.py",
+        "a restart does not give a sell the trade's file does not name back to its trade",
+        _SELL_NOT_GIVEN_BACK,
+    ),
+    b(
+        "F4",
+        f"{XU}::test_f4_a_restart_with_the_unsaved_sell_filled_meanwhile_sends_no_second_sell",
+        "oms/manager.py",
+        "a restart does not give a sell the trade's file does not name back to its trade",
+        _SELL_NOT_GIVEN_BACK,
+    ),
+    b(
+        "F4",
+        f"{XU}::test_f4_a_restart_with_the_unsaved_sell_still_working_keeps_it_the_trade_s_one_sell",
+        "oms/manager.py",
+        "a restart does not give a sell the trade's file does not name back to its trade",
+        _SELL_NOT_GIVEN_BACK,
+    ),
+    b(
+        "F4",
+        f"{XU}::test_f4_a_stop_that_went_back_unsaved_is_the_trade_s_one_stop_after_a_restart",
+        "oms/manager.py",
+        "a restart does not take the stop the trade's file does not name for the trade's stop",
+        (
+            '                        t.stop_cid, t.stop_broker_id, t.stop_is_leg = leg.cid, leg.broker_id or "", False\n',
+            "                        pass\n",
+        ),
+    ),
+    b(
+        "F4",
+        f"{XU}::test_f4_a_restart_after_a_disk_that_took_neither_the_file_nor_the_journal_sends_no_second_sell",
+        "oms/manager.py",
+        "a sell is sized by the trade's own count, not by what the account shows available",
+        ("        qty = min(qty, t.held, fresh.qty_available)", "        qty = min(qty, t.held)"),
     ),
     b(
         "F8",
