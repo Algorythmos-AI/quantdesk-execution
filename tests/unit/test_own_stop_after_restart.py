@@ -19,6 +19,7 @@ holds the lots of a working sell back and one that does not, with and without ot
 
 from __future__ import annotations
 
+import datetime as dt
 import itertools
 import json
 import os
@@ -30,15 +31,17 @@ from typing import Any
 
 import pytest
 from quantdesk_core import ledger
+from quantdesk_core.clock import ET
 
 from doubles.fake_broker import FakeBroker, Rec
 from doubles.rig import OCC, Rig
+from quantdesk_execution import jobs
 from quantdesk_execution.broker import statuses
 from quantdesk_execution.broker.base import BrokerRejected, TransportError
 from quantdesk_execution.broker.budget import protective_floor
 from quantdesk_execution.oms.trades import Trade, TradeStore
 from quantdesk_execution.outbox.machine import S
-from quantdesk_execution.types import OrderRequest
+from quantdesk_execution.types import AssetClass, OrderRequest
 from unit.test_budget_floor import _metered
 from unit.test_exit_saves_unwritten import LOTS, SYM, ProcessDied, polls
 
@@ -804,11 +807,12 @@ def test_fx1_a_refused_read_of_the_trade_s_stop_rests_no_second_one_and_leaves_t
     assert t.state == "closed" and t.sold_qty == w.sold() == LOTS and w.wrong == []
 
 
-@pytest.mark.parametrize("says", ["still_working", "no_price"])
+@pytest.mark.parametrize("says", ["still_working", "no_price", "no_leg"])
 def test_fx1_an_answer_that_does_not_say_what_it_sold_ends_no_hold_and_takes_no_stop(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, says: str
 ) -> None:
-    """A read of the entry that lags: its own stop still works, or it filled and the price is not there yet."""
+    """A read of the entry that lags: its own stop still works, or it filled and the price is not there yet, or the
+    entry is shown without it."""
     w = World(tmp_path, monkeypatch, others=LOTS)
     part_sold(w)
     _rest_goes(w, "raise")
@@ -821,6 +825,8 @@ def test_fx1_an_answer_that_does_not_say_what_it_sold_ends_no_hold_and_takes_no_
         o = real(broker_id, priority=priority)
         if o is None or broker_id != own.parent:
             return o
+        if says == "no_leg":
+            return replace(o, legs=())
         return replace(o, legs=tuple(replace(x, **{**lags, "filled_avg_price": None}) for x in o.legs))
 
     w.r.b.get = get  # type: ignore[method-assign,assignment]
@@ -927,6 +933,47 @@ def test_fx1_a_healthy_restart_books_the_fills_of_the_stop_it_follows_as_before(
     w.polls(3)
     assert t.held == LOTS - FILLED and t.stop_broker_id == own.id
     assert [n[1] for n in t.notes] == ["ENTRY_FILLED"]
+
+
+def test_fx1_a_delivery_has_no_entry_of_ours_and_is_not_held_after_a_restart(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The stock of an exercised option was bought by no order of ours, so there is no stop made with one to ask for: a
+    hold for it would never end, with no stop and no owner's close. (Kill 3 does not sell a delivery, restart or not:
+    only the owner does.)"""
+    monkeypatch.setattr(os, "fsync", lambda fd: None)
+    r = Rig(tmp_path, now=dt.datetime(2026, 12, 4, 16, 45, tzinfo=ET))
+    r.b.nta = [{"type": "OPEXC", "symbol": OCC, "qty": "-1"}, {"type": "OPTRD", "symbol": SYM, "qty": "100"}]
+    r.b.pos[SYM] = [100, Decimal(20), AssetClass.STOCK]
+    jobs.eod_reconcile(r.gw, r.b, r.data)
+    (did,) = json.loads((r.data / "deliveries.json").read_text())
+    r.clock.t = dt.datetime(2026, 12, 7, 10, 0, tzinfo=ET)
+    r.arm()
+    r.quotes.set(SYM, "19.00", "19.02")
+    polls(r, 1)
+    (stop,) = r.b.resting_stops(SYM)
+    r.clock.sleep(LEASE_RUNS_OUT_S)
+    r.holder = "execution.serve.2"
+    r.restart()
+    reads: list[str] = []
+    by_client_id = r.b.get_by_client_id
+
+    def reads_of(cid: str, *, priority: bool = False) -> Any:
+        reads.append(cid)
+        return by_client_id(cid, priority=priority)
+
+    r.b.get_by_client_id = reads_of  # type: ignore[method-assign]
+    polls(r, 1)
+    t = _by(r, SYM)
+    assert t.entry_cid == "" and t.held == 100 and not r.oms.unread and UNREAD not in r.pages
+    assert r.b.resting_stops(SYM) == [stop]
+    r.b._cancel_now(stop)
+    polls(r, 2)
+    assert [x.qty for x in r.b.resting_stops(SYM)] == [100] and r.b.resting_stops(SYM) != [stop]
+    r.fill_sells_when_sleeping(SYM)
+    r.close_requests = [{"seq": 41, "hash": "h", "engine": "execution", "symbol_ref": did, "qty": 100, "ts": "x"}]
+    polls(r, 15)
+    assert r.b.held_qty(SYM) == 0 and t.state == "closed" and "" not in reads
 
 
 def test_fx1_an_option_trade_has_no_such_stop_and_nothing_is_asked(

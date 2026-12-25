@@ -14274,6 +14274,43 @@ BREAKS += [
         ),
     ),
     b(
+        "FX-1",
+        f"{OS}::test_fx1_a_delivery_has_no_entry_of_ours_and_is_not_held_after_a_restart",
+        "oms/manager.py",
+        "a delivery is held for the stop of an entry it never had",
+        ("if not t.option and t.entry_cid}", "if not t.option}"),
+    ),
+    b(
+        "FF-1",
+        f"{GB}::test_ff1_a_filled_buy_the_list_gives_back_is_never_settled_as_a_late_sell",
+        "oms/manager.py",
+        "a buy given back by the list is settled as a late sell",
+        (
+            '                if kind != "entry":  # a stop of the trade',
+            "                if True:  # a stop of the trade",
+        ),
+    ),
+    b(
+        "FX-8",
+        f"{SH}::test_fx8_a_cancel_the_broker_refused_for_longer_than_30_s_is_still_asked_and_ends_the_late_stop",
+        "oms/manager.py",
+        "a cancel refused for over 30 s is never asked again",
+        (
+            "now - refused[0] < LATE_REFUSED_S or now - refused[1] >= LATE_REFUSED_S",
+            "now - refused[0] < LATE_REFUSED_S",
+        ),
+    ),
+    b(
+        "FX-1",
+        f"{OS}::test_fx1_an_answer_that_does_not_say_what_it_sold_ends_no_hold_and_takes_no_stop",
+        "oms/manager.py",
+        "an entry shown without its stop ends the hold",
+        (
+            "        if sl is None or (sl.filled_qty and sl.filled_avg_price is None):\n            return\n",
+            "        if sl is None:\n            self._no_own_stop.discard(t.trade_id)\n            return\n        if sl.filled_qty and sl.filled_avg_price is None:\n            return\n",
+        ),
+    ),
+    b(
         "FX-10",
         f"{OS}::test_fx10_what_a_buy_filled_while_the_service_was_down_is_booked_and_covered",
         "oms/manager.py",

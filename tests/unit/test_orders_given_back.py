@@ -622,6 +622,29 @@ def test_ff1_an_option_s_lost_sell_is_found_the_same_way(tmp_path: Path, monkeyp
     assert t.state == "closed" and sum(f.qty for f in r.b.fill_log if f.side == "sell") == held
 
 
+def test_ff1_a_filled_buy_the_list_gives_back_is_never_settled_as_a_late_sell(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The journal's file is gone, so the list gives back the buy, too. Its fill is what the trade holds: booked as a
+    sale it would close the trade and end its stop, with every lot unsold."""
+    r = Rig(tmp_path)
+    r.arm()
+    r.quotes.set(OCC, "1.99", "2.01")
+    doc = r.intent(engine="options_clone", option=True, qty=2, limit=2.0, stop=1.5)
+    assert r.submit(doc).status == "accepted"
+    r.b.fill(r.trade(doc).entry_cid, "2.00")
+    polls(r, 2)
+    held, (stop,) = r.trade(doc).held, r.b.resting_stops(OCC)
+    assert held == stop.qty > 0
+    r.clock.sleep(LEASE_RUNS_OUT_S)
+    (r.data / "journal" / "execution.jsonl").unlink()
+    t = next_process(r)
+    assert t.entry_cid not in r.outbox.legs
+    polls(r, 3)
+    assert t.entry_cid in r.outbox.legs and t.state == "open" and t.held == held and t.sells == {}
+    assert r.b.resting_stops(OCC) == [stop] and r.b.held_qty(OCC) == held
+
+
 # ---- the read through the real adapter --------------------------------------------------------------------------------------
 class Wired:
     """The broker double, with the reads named in `real` made by the real adapter over a mock transport that serves
