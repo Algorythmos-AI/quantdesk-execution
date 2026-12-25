@@ -1,0 +1,12 @@
+8ca87fb|ONE=1 CLEAN=1 tests/probe_db7_nights.py 0 1200 out out.txt|out.txt
+8ca87fb|ONE=1 CLEAN=1 VIEW=1 tests/probe_db7_nights.py 0 1200 out out.txt|out.txt
+8ca87fb|VIEW=1 tests/probe_db7_nights.py 0 1200 out out.txt|out.txt
+9fe1a24|ONE=1 CLEAN=1 tests/probe_db7_nights.py 0 1200 out out.txt|out.txt
+9fe1a24|ONE=1 CLEAN=1 VIEW=1 tests/probe_db7_nights.py 0 1200 out out.txt|out.txt
+9fe1a24|VIEW=1 tests/probe_db7_nights.py 0 1200 out out.txt|out.txt
+8ca87fb|ONE=1 CLEAN=1 tests/probe_db7_trace.py out 321,559,329,152,373,686,681 25|-
+8ca87fb|ONE=1 CLEAN=1 VIEW=1 tests/probe_db7_trace.py out 725,1075,321,176 25|-
+8ca87fb|VIEW=1 tests/probe_db7_trace.py out 768,519,468,763,391,817 60|-
+724862b|ONE=1 CLEAN=1 tests/probe_db7_nights.py 0 1200 out out.txt|out.txt
+724862b|ONE=1 CLEAN=1 VIEW=1 tests/probe_db7_nights.py 0 1200 out out.txt|out.txt
+724862b|VIEW=1 tests/probe_db7_nights.py 0 1200 out out.txt|out.txt
