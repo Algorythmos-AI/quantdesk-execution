@@ -382,6 +382,51 @@ def test_db3_a_trade_left_bare_for_60_s_after_the_return_is_paged_once(tmp_path:
     assert s.r.pages.count("DATABASE_LOST_NO_STOP_T1") == 1
 
 
+def _no_stop(s: Unread) -> list[str]:
+    return [p for p in s.r.pages if "NO_STOP" in p]
+
+
+def test_db3_a_sell_whose_cancel_is_out_and_cannot_be_read_does_not_silence_the_page(tmp_path: Path) -> None:
+    """The lots may have neither a stop nor a sell: only a sell nobody asked away counts as one that works."""
+    s = Unread(tmp_path, land_s=5.0)
+    s.lose()
+    s.poll_until(lambda: bool(s.sent("cancel", "limit")))
+    s.store.down, s.fail = False, (("account", "get"), s.age, 200.0)
+    s.r.pages.clear()  # the outage may have paged it: nobody knows whether that is still so
+    s.run_for(50)
+    assert not _no_stop(s)
+    s.run_for(40)
+    assert s.longest() > 60 and s.r.pages.count("DATABASE_LOST_NO_STOP_T1") == 1
+
+
+def test_db3_the_page_counts_from_the_last_time_the_trade_became_bare(tmp_path: Path) -> None:
+    """Bare for 40 s, then a second outage in which its stop came back: the count begins again."""
+    s = _back_unseen(tmp_path, "account")
+    s.fail = (("account", "get"), s.age, 40.0)
+    s.run_for(40)
+    assert s.longest() > 30 and not _no_stop(s)
+    s.store.down = True
+    s.poll_until(s.under_stops)
+    cancels = len(s.sent("cancel", "stop"))
+    s.poll_until(lambda: len(s.sent("cancel", "stop")) > cancels)
+    s.store.down, s.fail = False, (("account", "get"), s.age, 200.0)
+    s.run_for(45)
+    assert not _no_stop(s)
+    s.run_for(40)
+    assert len(_no_stop(s)) >= 1
+
+
+def test_db3_a_store_that_comes_and_goes_does_not_start_the_count_again(tmp_path: Path) -> None:
+    s = _back_unseen(tmp_path, "account")
+    s.fail = (("account", "get"), s.age, 200.0)
+    for _ in range(6):
+        s.run_for(12)
+        s.store.down = True
+        s.poll()
+        s.store.down = False
+    assert s.longest() > 60 and "DATABASE_LOST_NO_STOP_T1" in s.r.pages
+
+
 # ---- a restart ---------------------------------------------------------------------------------------------------
 @pytest.mark.parametrize("read", VIEW)
 def test_db3_a_restart_between_the_cancel_and_its_landing_puts_the_stop_back_once_the_lease_is_there(
