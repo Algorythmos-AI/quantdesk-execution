@@ -1676,7 +1676,7 @@ class Gateway:
             self.disarm(DisarmReason.RECONCILE_MISMATCH)
 
     def _deliveries(self) -> None:
-        """Deliveries (re-review B a): protect a long one with a plain stop; close only on the owner's control. One
+        """Deliveries (re-review B a): protect a long one with a plain stop; close it on the owner's control. One
         that its own trade has sold is closed, whatever this poll's positions still show: they were read before the
         sale, or lag it, and a trade opened from them rests a stop for lots that are gone, a short sale at a broker
         that lends the stock. Lots that do remain are UNKNOWN_POSITION, paged and disarmed."""
@@ -1735,7 +1735,7 @@ class Gateway:
             )
             t.notes.append([to_utc_iso(self.now()), "DELIVERY", *ours])
             self.oms.trades[t.trade_id] = t
-            self.oms.save(t)  # protect() rests its plain stop this poll; nothing sells it but the owner
+            self.oms.save(t)  # protect() rests its plain stop; the owner or the session's end sells it
             self._page_once("DELIVERY_PROTECTED")
         if changed:
             deliveries.save(self.data_dir, known)

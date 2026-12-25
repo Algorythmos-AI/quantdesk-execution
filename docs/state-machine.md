@@ -106,7 +106,7 @@ process starts from the file, from the journal and, for an order neither of them
 | the refusal count and the block, the give-up and its minute, the re-rest count, an exit's hold | each starts again from the file's value: more tries before a block or a give-up, each of them still one sell at a time |
 | a raised stop price | the level is that of the trade's newest stop that was not refused, from the journal or from the broker's own order, when it is above the file's (`OMS._raised`, FF-5): a restart never lowers it |
 | the trade's page number, when it was first paged while unsaved | counted again at its next page. With other trades paged that day it can come out as another trade's number, and the pager's day key can then silence one page of the same code |
-| notes | evidence only; a once-a-trade page that was noted only in memory can be paged once more |
+| notes | evidence only, with one exception: a delivery's trade names the deliveries it holds in its `DELIVERY` note, and its `CLOSED` note says on which New York day it was sold; `_deliveries` reads both. A once-a-trade page that was noted only in memory can be paged once more |
 
 A scheduled job builds its own manager from the files, so it reads the stale file until it is written. A trade
 that never had a file (a delivery first seen while the disk was full: its first save is not the save before an
@@ -206,8 +206,8 @@ not show, and every send of this one is refused by the lease.
   two trades, 3 of 7 start moments), until close-in-turn. The trade whose own stop it is, late or not, is not closed for
   as long as this lasts, by an exit, by kill 3 or at the end of the session: no sell is sent beside a stop that rests.
   The stop covers the lots meanwhile (an option's stop is a day order: until the close), the gateway's own close (kill 3,
-  the session's end) is paged after five minutes by `FLATTEN_NOT_FLAT`, an engine's exit that waits is not, and the trade
-  is sold within seconds once the cancel lands.
+  the session's end) is paged after five minutes by `FLATTEN_NOT_FLAT` once the alarms are joined, an engine's exit that
+  waits is not, and the trade is sold within seconds once the cancel lands.
 - **A named limit: a read of a stock trade's entry that the broker refuses.** After a restart it holds that trade without
   a time limit (FX-1), as does an answer that shows no such order: no exit, no kill 3, no new stop, while a stop that
   rests stays. A read that is refused (a `401`, `403` or `422`, not one without an answer) is asked at every poll for
@@ -217,8 +217,12 @@ not show, and every send of this one is refused by the lease.
   alarms are joined. The 10 s at every poll still cost something: with two or three trades held, a stop another trade
   loses 52 to 56 s after the restart is seen late, up to 6 s with two and 10 s with three; kill 3 closes that other trade
   in 2.5 s at every moment tried (measured at 18 moments, each with one, two and three held). The same rule goes for the
-  reads of a trade's stops and sells; a refused read of a buy is asked at every poll, for it takes none of the
-  protective calls. A refusal is paged by its code (`BROKER_REJECTED`) and ends no trade's turn.
+  reads of a trade's stops and sells while the trade is being kept (`_book_sell_legs`, `protect`), not while it is being
+  closed: the stop read before its cancel, the cancel confirmed and the working sell followed (`_cancel_stop`,
+  `confirm_terminal`, `_resume_exit`) are asked each time. So is a refused read of a buy (`_sync_entry`), for it takes
+  none of the protective calls. A refusal is paged by its code (`BROKER_REJECTED`) and ends no trade's turn.
+  **What the wait costs after the answers return:** kill 3 on a trade that is held closes it up to 28.5 s later (4.5 s
+  before this rule), and a stop that ended meanwhile rests again after 10 to 26 s (2 s before) (measured).
 - **A named limit: a restart forgets a late stop whose cancel has not landed.** Only the running process knows that the
   stop is one too many, so after a restart nobody asks for its cancel again: it rests on beside the trade's own stop,
   also once the trade has closed, and among other lots of the contract it can sell those. What is seen is two stops for
@@ -227,6 +231,21 @@ not show, and every send of this one is refused by the lease.
   stop made with it fills completely before the next poll, that sale is never booked: the trade stays open with lots the
   account no longer holds, and among other lots of the symbol they can be sold a second time. An option entry has no such
   stop. To be cured before any engine buys stock.
+- **A named limit: a stock buy that completes while the service is down.** The buy is filled in part, some of those lots
+  are sold, and the cancel of that sell still hangs. The rest of the buy fills while no process runs, and with it the
+  broker's own stop, for all the lots of the buy, begins to rest beside that sell. Both can fill: 14 sold of 10 in one
+  random night (seed 2012), and the same on every version tried. It is not possible with one option contract. To be cured
+  before any engine buys stock, together with this one: a trade closes once everything bought so far is sold, although
+  its buy still works (`_book_sell_legs`), and nothing follows what that buy still fills.
+- **A named limit: a delivery is marked closed on one positions read without it.** The read can be wrong or early. A stop
+  that rests stays, but the owner's `close_delivery` for it is then dropped (`NO_SUCH_DELIVERY` in the journal, no page).
+  One marked before its trade was opened gets no stop; its shares are `UNKNOWN_POSITION`, paged.
+- **A named limit: a trade file from before the `DELIVERY` note named every delivery.** Its trade can hold two deliveries
+  of one stock and name one. When it has sold both, a positions read that lags opens the other one again, with a stop for
+  shares that are gone: a short sale if a broker that lends stock takes it and it fills. Look at `deliveries.json` before
+  the update: with two open deliveries of one stock, wait until they are closed.
+- **A named limit: a later delivery of a stock whose earlier one is still held.** It has no stop until the trade that
+  holds the earlier one has ended. It counts as a known position meanwhile, and no page says so.
 - **A named limit: no stop while the open orders cannot be read (FX-9).** An exit cancels the stop, its sell never
   reaches the broker, and from then on the list of open orders stays unread. After 120 s the sell can be known not to
   exist, and still nothing is sent for the trade: every sell and every stop needs a view under 30 s old, and that list is
