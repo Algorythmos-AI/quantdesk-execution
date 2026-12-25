@@ -394,5 +394,6 @@ def test_qp_a_new_code_is_found_however_it_is_raised(tmp_path: Path, body: str, 
         to.parent.mkdir(parents=True, exist_ok=True)
         to.write_text(p.read_text("utf-8"), "utf-8")
     (tmp_path / "x.py").write_text(body + "\n", "utf-8")
-    found = undecided(Pages(tmp_path))
+    before = {x.split(" (")[0] for x in undecided(Pages(SRC))}  # told by the test above, once
+    found = [x for x in undecided(Pages(tmp_path)) if x.split(" (")[0] not in before]
     assert len(found) == 1 and told in found[0], found
