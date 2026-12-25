@@ -1,0 +1,233 @@
+"""Was the automatic night clean? Judged once, by the end-of-day reconcile job, while the first night is pending.
+
+Each clause has ONE durable source, and a source that cannot be read gives "not clean":
+
+    flat               the job's own read of the broker's positions (every quantity zero)
+    reconcile clean    the job's own result (exactly True)
+    stop before exit   the journal's order rows: for every trade with an exit or flatten sent today, a `protected`
+                       (or `rerested`) row of that trade earlier in the journal, with a time not after the send.
+                       The gateway writes `protected` when it has SEEN the stop resting at the broker, which is
+                       never before the broker accepted it: so the row is later than the broker's own
+                       acknowledgement, and "row before the send" is the stricter test
+    no disarm          the journal's control rows: no `disarm` dated today (New York); a time that cannot be read
+                       counts as today
+    no kill, no stop   the suspended marker. A kill is not a journal row in this service; the serving process
+                       writes the marker when the kill folder shows a kill or changed, and at every other stop
+    no lost page       NOT SETTLED. The caller passes what it knows; None ("not known") is not clean.
+                       `own_pages_lost` is the proposal: what this service's own files can say
+
+A trade, for "clean with a trade": an engine's entry dated today with a fill of at least one.
+
+`settle_night` is what the job calls. It judges only when tonight's record shows an automatic arming that was in
+force today (or cannot be read) and the first night is still pending. Clean with a trade: `passed`. Clean with no
+trade: nothing changes. Not clean: the suspended marker. A write that fails is told to the caller.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Final
+
+from quantdesk_core.clock import ET, ClockError, parse_ts
+from quantdesk_core.ids import CLIENT_ORDER_ID_RE, IdError, parse_intent_id
+
+from quantdesk_execution.auto_arm import first_night, marker, night
+
+NOT_CLEAN: Final = "AUTO_NIGHT_NOT_CLEAN"
+ORDER: Final = "quantdesk/order_event@1"
+CONTROL: Final = "quantdesk/control@1"
+OWN_ENGINE: Final = "execution"  # the gateway's own trades (a delivery it protects): never an engine's entry
+RESTING: Final = ("protected", "rerested")
+FILLS: Final = ("fill", "partial_fill")
+EXITS: Final = ("x", "f")  # the client order id's leg letter: exit, flatten
+
+
+@dataclass(frozen=True)
+class Verdict:
+    clean: bool
+    traded: bool
+    reasons: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Outcome:
+    """`judged`: tonight was an automatic night under the first-night rule. `written`: every file the verdict
+    called for was written (True when it called for none)."""
+
+    judged: bool
+    verdict: Verdict | None
+    written: bool
+
+
+class _Unreadable(Exception):
+    pass
+
+
+def _ny_day(value: object) -> dt.date:
+    try:
+        return parse_ts(value).astimezone(ET).date()  # type: ignore[arg-type]
+    except (ClockError, TypeError, ValueError) as e:
+        raise _Unreadable from e
+
+
+def _orders(records: Sequence[object], day: dt.date) -> tuple[bool, bool]:
+    """(a stop was seen resting before every exit sent today, an engine's entry of today filled)."""
+    resting: dict[str, dt.datetime] = {}  # trade -> the time of its first `protected` row so far
+    ok, traded = True, False
+    for r in records:
+        if not isinstance(r, Mapping):
+            raise _Unreadable
+        if r.get("schema") != ORDER:
+            continue
+        tid, event, cid = r.get("intent_id"), r.get("event"), r.get("client_order_id")
+        if not isinstance(tid, str) or not isinstance(event, str):
+            raise _Unreadable
+        try:
+            engine, dated, _ = parse_intent_id(tid)
+            at = parse_ts(r.get("ts"))  # type: ignore[arg-type]
+        except (IdError, ClockError, TypeError, ValueError) as e:
+            raise _Unreadable from e
+        leg = None
+        if cid is not None:
+            m = CLIENT_ORDER_ID_RE.fullmatch(cid) if isinstance(cid, str) else None
+            if m is None:
+                raise _Unreadable
+            leg = m.group(2)
+        if event in RESTING:
+            resting.setdefault(tid, at)
+        elif event == "sent" and leg in EXITS and at.astimezone(ET).date() == day:
+            seen = resting.get(tid)
+            ok = ok and seen is not None and seen <= at
+        elif event in FILLS and leg == "e" and dated == day and engine != OWN_ENGINE:
+            qty = r.get("qty_filled")
+            traded = traded or (isinstance(qty, int) and not isinstance(qty, bool) and qty >= 1)
+    return ok, traded
+
+
+def _disarmed(records: Sequence[object], day: dt.date) -> bool:
+    for r in records:
+        if isinstance(r, Mapping) and r.get("schema") == CONTROL and r.get("type") == "disarm":
+            try:
+                if _ny_day(r.get("ts")) == day:
+                    return True
+            except _Unreadable:
+                return True
+    return False
+
+
+def judge(
+    day: dt.date,
+    *,
+    positions: Sequence[Any] | None,
+    reconcile_ok: object,
+    journal_ok: object,
+    records: Sequence[object] | None,
+    suspended: object,
+    lost_page: object,
+) -> Verdict:
+    """The verdict for `day`. `positions` None: the broker could not be read. `records`: the journal's rows, None
+    when they could not be read. `suspended`: the marker is there or cannot be read. `lost_page`: True, False, or
+    None for "not known". Only exactly True and exactly False are answers."""
+    why: list[str] = []
+    if positions is None:
+        why.append("POSITIONS_UNREADABLE")
+    elif any(getattr(p, "qty", None) != 0 for p in positions):
+        why.append("NOT_FLAT")
+    if reconcile_ok is not True:
+        why.append("RECONCILE_NOT_CLEAN")
+    traded = False
+    if journal_ok is not True or records is None:
+        why.append("JOURNAL_UNREADABLE")
+    else:
+        try:
+            stops_ok, traded = _orders(records, day)
+        except _Unreadable:
+            why.append("JOURNAL_UNREADABLE")
+        else:
+            if not stops_ok:
+                why.append("STOP_NOT_BEFORE_EXIT")
+        if _disarmed(records, day):
+            why.append("DISARMED")
+    if suspended is not False:
+        why.append("SUSPENDED")
+    if lost_page is True:
+        why.append("PAGE_LOST")
+    elif lost_page is not False:
+        why.append("PAGE_LOSS_NOT_KNOWN")
+    return Verdict(not why, traded, tuple(why))
+
+
+def own_pages_lost(data_dir: Path, day: dt.date) -> bool | None:
+    """PROPOSAL for "no lost page" (not wired: the source is the owner's to settle). What this service's own files
+    say about `day`: True when a priority-5 page was lost or is still spooled, False when none was, None when a
+    file could not be read.
+
+    It reads the page ledger (`pages.jsonl`: a `lost` line dated `day`), the held loss (`page-lost.json` for `day`)
+    and the priority-5 markers still in either spool (`alerts` and `alerts-jobs`).
+
+    It CANNOT see: a page of the api or of the host (their own records, in their own services); whether a page the
+    pager took was delivered to a phone (the ledger says queued, not read); and the loss of a page the end-of-day
+    job itself sends after this is read (the job learns of it only when it closes its pager, at its exit)."""
+    try:
+        held = data_dir / "page-lost.json"
+        if held.exists():
+            doc = json.loads(held.read_text(encoding="utf-8"))
+            if doc["ny_date"] == day.isoformat():
+                return True
+        for root in ("alerts", "alerts-jobs"):
+            spool = data_dir / root / "spool" / ".p5"
+            if spool.exists() and next(iter(spool.glob("*.json")), None) is not None:
+                return True
+        ledger = data_dir / "pages.jsonl"
+        if not ledger.exists():
+            return False
+        for line in ledger.read_text(encoding="utf-8").splitlines():
+            row = json.loads(line)
+            if row["event"] == "lost" and _ny_day(row["ts"]) == day:
+                return True
+    except (OSError, ValueError, KeyError, TypeError, _Unreadable):
+        return None
+    return False
+
+
+def settle_night(
+    data_dir: Path,
+    day: dt.date,
+    now: dt.datetime,
+    *,
+    positions: Sequence[Any] | None,
+    reconcile_ok: object,
+    journal_ok: object,
+    records: Sequence[object] | None,
+    lost_page: object,
+) -> Outcome:
+    """Judge tonight and write what the verdict calls for. Never raises."""
+    n = night.read(data_dir)
+    unreadable = n.status == night.UNREADABLE
+    in_force = n.ny_date == day.isoformat() and n.status in (night.JUDGING, night.TAKEN, night.ENDED)
+    if not (unreadable or in_force) or not first_night.pending(data_dir):
+        return Outcome(False, None, True)
+    v = judge(
+        day,
+        positions=positions,
+        reconcile_ok=reconcile_ok,
+        journal_ok=journal_ok,
+        records=records,
+        suspended=marker.read(data_dir).present,
+        lost_page=lost_page,
+    )
+    if unreadable:
+        v = Verdict(False, v.traded, (*v.reasons, "NIGHT_UNREADABLE"))
+    try:
+        if not v.clean:
+            marker.write(data_dir, NOT_CLEAN, now)
+            return Outcome(True, v, marker.read(data_dir).present)
+        if v.traded:
+            first_night.write(data_dir, first_night.PASSED, now)
+    except (OSError, ValueError):
+        return Outcome(True, v, False)
+    return Outcome(True, v, True)
