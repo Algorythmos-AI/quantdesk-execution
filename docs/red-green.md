@@ -1485,12 +1485,12 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | QP | `test_qp_the_setting_is_read_from_its_variable_and_has_no_default` | the hours have a default (`config.py`) | yes | yes |
 | QP | `test_qp_the_ringing_codes_are_the_owner_s_list_and_the_two_of_a_job_that_cannot_tell` | a code is gone from the list (`quiet.py`) | yes | yes |
 | QP | `test_qp_every_ringing_code_is_one_this_tree_raises` | a listed code is renamed where it is raised (`oms/manager.py`) | yes | yes |
-| QP | `test_qp_a_listed_code_is_marked_silent_only_when_nothing_is_held` | a page about one trade is not found on the list (`quiet.py`) | yes | yes |
+| QP | `test_qp_a_code_of_the_silent_list_keeps_its_key_and_the_trades_are_not_even_asked` | a page about one trade is not found on the list (`quiet.py`) | yes | yes |
 | QP | `test_qp_a_listed_code_is_marked_silent_only_when_nothing_is_held` | a listed code rings with nothing held too (`quiet.py`) | yes | yes |
 | QP | `test_qp_a_trade_state_that_cannot_be_read_rings` | a gateway not attached yet holds nothing (`quiet.py`) | yes | yes |
 | QP | `test_qp_a_trade_state_that_cannot_be_read_rings` | an answer that is no answer means nothing is held (`quiet.py`) | yes | yes |
 | QP | `test_qp_a_trade_state_that_cannot_be_read_rings` | trades that cannot be read are no trades (`quiet.py`) | yes | yes |
-| QP | `test_qp_a_code_off_the_list_keeps_its_key_and_the_trades_are_not_even_asked` | every silent page is marked, and the host's evening command passes over them all (`quiet.py`) | yes | yes |
+| QP | `test_qp_a_code_of_the_silent_list_keeps_its_key_and_the_trades_are_not_even_asked` | every silent page is marked, and the host's evening command passes over them all (`quiet.py`) | yes | yes |
 | QP | `test_qp_until_the_channels_carry_the_rule_no_key_is_marked` | a key is marked though no channel knows the mark (`quiet.py`) | yes | yes |
 | QP | `test_qp_a_gateway_that_has_not_read_the_broker_yet_may_hold` | a broker never read holds nothing (`gateway.py`) | yes | yes |
 | QP | `test_qp_an_old_view_of_the_broker_says_nothing_about_now` | a view of any age says that nothing is held (`gateway.py`) | yes | yes |
@@ -1522,7 +1522,7 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | QP | `test_qp_core_the_silent_request_to_pushover_is_core_s_own_but_for_its_priority` | a silent page to Pushover loses its word (`quiet.py`) | yes | yes |
 | QP | `test_qp_a_do_not_exercise_sweep_that_never_read_the_positions_rings` | a flat view from before the reads failed says that nothing is held (`gateway.py`) | yes | yes |
 | QP | `test_qp_a_listed_page_rings_whatever_numbers_follow_its_code` | the pages of a second outage make no sound (`quiet.py`) | yes | yes |
-| QP | `test_qp_a_poll_that_finds_a_trade_with_no_stop_rings` | a trade with no stop is off the list (`quiet.py`) | yes | yes |
+| QP | `test_qp_a_poll_that_finds_a_trade_with_no_stop_rings` | a trade with no stop is on the silent list (`quiet.py`) | yes | yes |
 | QP | `test_qp_a_close_that_is_put_off_makes_no_sound` | a close that waits for a quote rings (`quiet.py`) | yes | yes |
 | QP | `test_qp_every_page_code_is_on_the_ringing_list_or_is_written_down_as_silent` | a page nobody decided about comes in (`gateway.py`) | yes | yes |
 | QP | `test_qp_every_page_code_is_on_the_ringing_list_or_is_written_down_as_silent` | a page whose code cannot be told from the text comes in (`oms/manager.py`) | yes | yes |
@@ -1553,5 +1553,60 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | QP | `test_qp_it_rings_in_the_quiet_hours` | the page is off the list (`quiet.py`) | yes | yes |
 | QP | `test_qp_the_orders_are_the_same_with_the_page_and_without_it` | the page takes a step of the close (`risk/own_flatten.py`) | yes | yes |
 | QP | `test_qp_every_close_the_gateway_begins_itself_is_one_that_is_counted` | a close for another reason comes in (`gateway.py`) | yes | yes |
-| QP | `test_qp_the_start_and_the_page_are_kept_over_a_restart` | the count begins again at every poll (`risk/own_flatten.py`) | yes | yes |
+| QP | `test_qp_the_start_is_kept_over_a_restart_and_each_process_pages_it` | the count begins again at every poll (`risk/own_flatten.py`) | yes | yes |
 | QP | `test_qp_a_kill_3_does_not_count_for_a_trade_it_does_not_close` | a kill counts for a trade it does not close (`risk/own_flatten.py`) | yes | yes |
+| QP | `test_qp_a_code_on_neither_list_is_taken_for_a_danger` | a code on neither list is silent (`quiet.py`) | yes | yes |
+| QP | `test_qp_core_a_code_on_neither_list_rings_with_a_trade_held` | a channel asks for the ringing list only (`quiet.py`) | yes | yes |
+| QP | `test_qp_only_what_is_on_the_silent_list_is_silent` | the codes with a reason after them ring (`quiet.py`) | yes | yes |
+| QP | `test_qp_no_code_is_on_both_lists_and_every_silent_one_says_why_in_a_word` | a code is on both lists (`quiet.py`) | yes | yes |
+| QP | `test_qp_the_silent_list_and_the_places_hold_nothing_that_is_gone` | a code nobody raises is on the silent list (`quiet.py`) | yes | yes |
+| QP | `test_qp_a_clock_that_fails_never_keeps_a_page_that_became_a_danger_from_ringing` | a page marked while the clock fails is taken for one that rang (`quiet.py`) | yes | yes |
+| QP | `test_qp_a_clock_that_fails_never_keeps_a_page_that_became_a_danger_from_ringing` | a page that became a danger waits for a clock (`quiet.py`) | yes | yes |
+| QP | `test_qp_the_setting_is_read_as_it_was_written_and_never_tidied` | the setting is stripped before it is read (`config.py`) | yes | yes |
+| QP | `test_qp_with_no_usable_setting_no_key_is_marked` | a key is marked with no quiet hours (`quiet.py`) | yes | yes |
+| QP | `test_qp_core_with_no_usable_setting_core_s_channels_are_not_touched` | the channels are changed with no quiet hours (`quiet.py`) | yes | yes |
+| QP | `test_qp_core_the_start_goes_on_as_usual_without_a_usable_setting` | a setting that cannot be read is logged as none (`quiet.py`) | yes | yes |
+| QP | `test_qp_core_a_job_never_knows_that_nothing_is_held_so_its_listed_pages_ring` | a gateway that has not read the broker says that nothing is held (`gateway.py`) | yes | yes |
+| QP | `test_qp_a_close_is_due_at_its_very_second` | the session's end counts a poll late (`risk/own_flatten.py`) | yes | yes |
+| QP | `test_qp_a_close_is_due_at_its_very_second` | the expiry flatten counts a poll late (`risk/own_flatten.py`) | yes | yes |
+| QP | `test_qp_an_option_that_does_not_expire_today_counts_from_the_session_end_only` | every option counts from the expiry time (`risk/own_flatten.py`) | yes | yes |
+| QP | `test_qp_a_kill_below_3_closes_nothing_and_does_not_count` | kill 2 starts the count (`risk/own_flatten.py`) | yes | yes |
+| QP | `test_qp_each_engine_s_own_kill_file_counts_for_its_own_trades` | the first engine's kill file counts for every engine (`risk/own_flatten.py`) | yes | yes |
+| QP | `test_qp_a_fault_where_the_count_begins_is_logged` | a fault where the count begins is not logged (`risk/own_flatten.py`) | yes | yes |
+| QP | `test_qp_the_start_is_kept_over_a_restart_and_each_process_pages_it` | what was paged is read from the trade's file (`risk/own_flatten.py`) | yes | yes |
+| QP | `test_qp_a_second_close_of_the_same_trade_that_does_not_work_is_paged_too` | one page a trade, not one a close (`risk/own_flatten.py`) | yes | yes |
+| QP | `test_qp_a_close_that_is_not_known_does_not_end_the_count` | a close that is not known ends the count (`risk/own_flatten.py`) | yes | yes |
+| QP | `test_qp_a_trade_with_no_known_stop_rings_after_a_minute_and_once` | a trade without a known stop is not paged (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_a_trade_with_no_known_stop_rings_after_a_minute_and_once` | a stop counts though its cancel was asked (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_it_rings_in_the_quiet_hours` | the page is on the silent list (`quiet.py`) | yes | yes |
+| QP | `test_qp_sixty_seconds_on_the_monotonic_clock_and_not_before` | a poll too late (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_a_clock_that_cannot_be_is_not_too_soon` | a time that reads as negative holds the page back (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_it_must_be_a_minute_in_a_row` | the bare times are added up (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_once_until_a_stop_was_known_again` | it rings at every poll (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_a_sell_alone_does_not_make_it_ring_again` | a sell ends the page (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_a_trade_that_is_flat_ends_the_page` | the page of a closed trade is never ended (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_a_poll_that_raises_every_time_does_not_hide_it` | only a poll that came to its end is checked (`gateway.py`) | yes | yes |
+| QP | `test_qp_neither_a_latch_nor_a_note_nor_a_file_keeps_it_silent` | a trade once noted as protected is left out (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_a_trade_number_that_cannot_be_saved_does_not_hold_it_back` | the page waits for the disk (`risk/own_flatten.py`) | yes | yes |
+| QP | `test_qp_each_bare_trade_has_its_own_page_and_a_fault_in_one_does_not_stop_the_other` | a fault in one trade hides the others (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_the_broker_lost_while_the_stop_rests_is_silent` | a stop is known only in the poll that read it (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_a_stop_whose_cancel_does_not_land_is_known_by_each_read_that_shows_it_and_by_nothing_else` | a read after the cancel proves nothing (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_a_stop_that_the_broker_is_taking_off_is_no_stop` | any order that is a sell is a stop (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_a_stop_that_filled_as_the_stream_told_is_silent_though_no_read_comes_back` | a sale only the stream told is not taken off (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_a_fill_that_only_the_stream_told_counts_as_held` | only what is booked counts as held (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_a_flatten_between_its_price_steps_is_silent` | a sell that works does not count (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_nothing_held_is_silent` | an entry with nothing filled counts (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_a_close_nobody_knows_rings_after_five_minutes_and_once` | a close nobody knows is not paged (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_the_five_minutes_are_this_process_s_own_on_the_monotonic_clock` | a poll too late (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_the_five_minutes_without_a_close_are_in_a_row` | the count goes on from before (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_a_day_without_a_session_is_known` | a day without a session is not known (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_a_close_nobody_knows_is_silent_with_nothing_held` | it is paged with nothing held (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_a_ringing_latch_that_stands_at_a_start_is_paged_once_by_each_process` | a latch at the start is not looked at (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_a_latch_of_another_branch_is_covered_by_the_lists_alone` | only the latch known today is covered (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_a_latch_at_a_start_waits_for_a_trade_that_is_held_and_ends_with_the_file` | it is paged with nothing held (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_a_latch_at_a_start_waits_for_a_trade_that_is_held_and_ends_with_the_file` | a latch that was lifted is paged (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_a_latch_tripped_and_paged_in_the_first_poll_is_not_paged_again` | a latch this process tripped is paged again (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_the_orders_are_the_same_with_the_watch_and_without_it` | the page gives the trade up (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_a_fault_in_the_watch_never_stops_a_poll` | a fault in the watch stops the poll (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_core_two_bare_periods_in_the_same_half_hour_both_ring` | the end of a page is not told (`risk/own_flatten.py`) | yes | yes |
+| QP | `test_qp_core_a_page_that_died_with_its_process_rings_from_the_next_one` | what was paged is read from the trade's file (`risk/own_flatten.py`) | yes | yes |
