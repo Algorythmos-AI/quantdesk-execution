@@ -1704,8 +1704,41 @@ class Gateway:
             self.cash_flows = Decimal(0)
             self._page_once("CASH_FLOWS_UNREADABLE")
 
+    def _day_arming(self) -> ArmingRecord | None:
+        """F8: the arming whose limits the loss latches are judged by while no arming is held, or None.
+
+        `_latches` used to return at once with no arming in memory. A restart that does not get its arming back (the
+        source answers without it, cannot be reached, or the restore is refused), an arming the owner withdrew and
+        one that ran out all leave that state, and a position open in it had no day, week or engine loss latch for
+        the rest of the session.
+
+        The limits are the owner's and are read from one place only: the last `quantdesk/control@1` `arm` record in
+        this gateway's own journal (`_journal_arm`: written there by `_read_arm` when it accepted the arming, read
+        back by `_replay` at a start). Never the arm source, never a file, never a figure made up here. It counts
+        only when both hold:
+
+          * a position is open (`_holding`: a trade of ours holds lots, or this poll's broker view shows a position
+            of any size). With nothing held there is no loss left to stop, and nothing is judged, as before;
+          * the record is today's: it was issued on this New York day. An arming ends on the day it was issued
+            (core refuses any other) and is accepted only between its issue and its end, so that is the day it was
+            journalled. A position carried into a later day has no limit of that day to be judged by: as before.
+
+        A journalled record that no longer reads as an arming (a contract that changed under it) gives no limit
+        either: an unreadable arming is no arming (AGENTS rule 14), and nothing is invented in its place."""
+        raw = self._journal_arm
+        if raw is None or not self._holding():
+            return None
+        try:
+            rec = ArmingRecord.from_dict(json.loads(raw))
+        except (ArmingError, ValueError):
+            return None
+        return rec if rec.issued_at.astimezone(ET).date() == self.ny_date() else None
+
     def _latches(self, account: Account) -> None:
-        arm = self.arming
+        """The loss latches, judged on a fresh account read: with the limits of the arming held, or, with none held
+        and a position open, with those of the day's journalled arming (`_day_arming`, F8). A latch in force disarms
+        (page, journal row, report) whether or not an arming is held: `disarm` needs none."""
+        arm = self.arming if self.arming is not None else self._day_arming()
         if arm is None:
             return
         realised: dict[str, Decimal] = {}
