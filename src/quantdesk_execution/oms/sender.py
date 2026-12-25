@@ -58,6 +58,11 @@ class EntryJournalRefused(RuntimeError):
     code = "JOURNAL_FAILURE"
 
 
+# a cancel's confirmation refused this often for want of a call uses the one held for it (LO-4): the cancel has had
+# a moment to land by then
+HELD_READ_AFTER = 2
+
+
 class Sender:
     def __init__(
         self,
@@ -163,10 +168,10 @@ class Sender:
         budget = getattr(self.b, "budget", None)
         return 0 if budget is None else int(budget.held(key))
 
-    def release(self, key: str) -> None:
+    def release(self, key: str, keep: int = 0) -> None:
         budget = getattr(self.b, "budget", None)
         if budget is not None:
-            budget.release(key)
+            budget.release(key, keep)
 
     def spending(self, key: str, reads_keep: int) -> AbstractContextManager[None]:
         """The protective calls made inside are the trade `key`'s and use the calls it holds; its read-backs leave
@@ -323,12 +328,23 @@ class Sender:
 
     def _confirm(self, broker_id: str, priority: bool) -> tuple[bool, BrokerOrder | None]:
         last: BrokerOrder | None = None
+        budget, refused = getattr(self.b, "budget", None), 0
+        if self.cancel_asks.get(broker_id, 0) > 1:
+            budget = None  # asked again: `OMS.follow_cancel` reads for it, not every post of the exit
         for i in range(self.confirm_polls):
             try:
-                o = self.read_id(broker_id, priority=priority)
+                if budget is not None and (
+                    refused == HELD_READ_AFTER or (0 < refused < HELD_READ_AFTER and i == self.confirm_polls - 1)
+                ):
+                    refused = HELD_READ_AFTER + 1  # no window has a call: the held one, once, at the last look latest
+                    with budget.held_read():
+                        o = self.read_id(broker_id, priority=priority)
+                else:
+                    o = self.read_id(broker_id, priority=priority)
             except TransportError as e:
                 if self.turns.spent or e.args[:1] == (WAITS,):
                     break  # it is not looked up again in this round: the next one goes on, nobody waits here for it
+                refused += e.args[:1] == ("RATE_BUDGET",) and refused < HELD_READ_AFTER
                 o = None
             if o is not None:
                 last = o

@@ -654,8 +654,8 @@ BREAKS: list[Break] = [
         "gateway.py",
         "nothing managed after the close",
         (
-            "            if account is not None or self._snapshot_usable():\n                for t in",
-            "            s0 = self._session()\n            if (account is not None or self._snapshot_usable()) and s0 is not None and self.now() < s0.close:\n                for t in",
+            "            if account is not None or self._may_close():\n                for t in",
+            "            s0 = self._session()\n            if (account is not None or self._may_close()) and s0 is not None and self.now() < s0.close:\n                for t in",
         ),
     ),
     b(
@@ -763,7 +763,7 @@ BREAKS += [
         f"{R}::test_e3_a_poll_whose_view_fails_still_runs_the_kill_and_protective_paths",
         "gateway.py",
         "a failed view skips the kill",
-        ("            if account is not None or self._snapshot_usable():", "            if account is not None:"),
+        ("            if account is not None or self._may_close():", "            if account is not None:"),
     ),
     b(
         "E4",
@@ -1410,8 +1410,8 @@ BREAKS += [
         "oms/manager.py",
         "sells sized on the stale view",
         (
-            "            pre = self.s.b.position(t.symbol)  # review B d: the account still holds the lots before the stop goes",
-            "            pre = positions.get(t.symbol)  # review B d: the account still holds the lots before the stop goes",
+            "            pre = positions.get(t.symbol) if landed else self.s.b.position(t.symbol)",
+            "            pre = positions.get(t.symbol)",
         ),
     ),
     b(
@@ -2981,8 +2981,8 @@ BREAKS += [
         "broker/budget.py",
         "what is given back still takes room",
         (
-            "            for name in self._holds.pop(key, ()):\n                self._w[name].held -= 1",
-            "            for name in self._holds.pop(key, ()):\n                self._w[name].held -= 0",
+            "            for name in held[keep:]:\n                self._w[name].held -= 1",
+            "            for name in held[keep:]:\n                self._w[name].held -= 0",
         ),
     ),
     b(
@@ -3250,8 +3250,8 @@ BREAKS += [
         "oms/manager.py",
         "a partial holds no more than a whole close",
         (
-            "        need = n + (1 if t.stop_broker_id else 0) + TAIL_CALLS + (PARTIAL_CALLS if partial else 0)",
-            "        need = n + (1 if t.stop_broker_id else 0) + TAIL_CALLS",
+            "        tail = TAIL_CALLS + (PARTIAL_CALLS if partial else 0)",
+            "        tail = TAIL_CALLS",
         ),
     ),
     b(
@@ -8669,8 +8669,8 @@ BREAKS += [
         "gateway.py",
         "a poll with no view of the broker ends the rate-limit page",
         (
-            '                self._condition("BROKER_VIEW_STALE")\n            self.oms.stop_rate_limited &=',
-            '                self._condition("BROKER_VIEW_STALE")\n                self.oms.stop_rate_limited.clear()\n            self.oms.stop_rate_limited &=',
+            '                self._condition("BROKER_VIEW_STALE")\n            if account is not None or self._may_close',
+            '                self._condition("BROKER_VIEW_STALE")\n                self.oms.stop_rate_limited.clear()\n            if account is not None or self._may_close',
         ),
     ),
     b(
@@ -11271,7 +11271,7 @@ BREAKS += [
         "gateway.py",
         "the protective work of a poll is not done",
         (
-            "            if account is not None or self._snapshot_usable():",
+            "            if account is not None or self._may_close():",
             "            if False:",
         ),
     ),
@@ -11370,8 +11370,8 @@ BREAKS += [
         "gateway.py",
         "a 401 on the account read fails the poll",
         (
-            "        except BrokerError:  # unreachable, or refused",
-            "        except TransportError:  # unreachable, or refused",
+            "        except BrokerError as e:  # unreachable, or refused",
+            "        except TransportError as e:  # unreachable, or refused",
         ),
     ),
     b(
@@ -11721,8 +11721,8 @@ BREAKS += [
         "gateway.py",
         "a poll with no view is counted",
         (
-            "        except BrokerError:  # unreachable, or refused (a 401/403 key): no view, and the poll goes on (QD-DEC-0005)\n            return None",
-            "        except BrokerError:  # unreachable, or refused (a 401/403 key): no view, and the poll goes on (QD-DEC-0005)\n            self._finding_views += 1\n            return None",
+            "                self._closing_view()\n            return None",
+            "                self._closing_view()\n            self._finding_views += 1\n            return None",
         ),
     ),
     b(
@@ -11731,8 +11731,8 @@ BREAKS += [
         "gateway.py",
         "a poll with no view starts the count again",
         (
-            "        except BrokerError:  # unreachable, or refused (a 401/403 key): no view, and the poll goes on (QD-DEC-0005)\n            return None",
-            "        except BrokerError:  # unreachable, or refused (a 401/403 key): no view, and the poll goes on (QD-DEC-0005)\n            self._finding_views = 0\n            return None",
+            "                self._closing_view()\n            return None",
+            "                self._closing_view()\n            self._finding_views = 0\n            return None",
         ),
     ),
     b(
@@ -12486,14 +12486,14 @@ BREAKS += [
         f"{OL}::test_c3p2_a_stop_s_lookup_waits_two_seconds_at_most_and_an_entry_s_doubles_to_sixty[True-2]",
         "broker/alpaca.py",
         "a stop's own lookup waits as long as any other read",
-        ('        if pool == "priority" and ep.startswith(ONE_ORDER):', "        if False:"),
+        ('        if pool == "priority" and ep.startswith((ONE_ORDER, BY_OUR_ID)):', "        if False:"),
     ),
     b(
         "C3-P2",
         f"{OL}::test_c3p2_a_landed_cancel_is_read_back_in_the_first_poll_after_the_lookups_return[200]",
         "broker/alpaca.py",
         "a stop's landed cancel is read back up to 60 s late",
-        ('        if pool == "priority" and ep.startswith(ONE_ORDER):', "        if False:"),
+        ('        if pool == "priority" and ep.startswith((ONE_ORDER, BY_OUR_ID)):', "        if False:"),
     ),
     b(
         "C3-P3",
@@ -12501,7 +12501,7 @@ BREAKS += [
         "broker/alpaca.py",
         "one order that cannot be read is an outage",
         (
-            "        if not ep.startswith(ONE_ORDER):\n            self._down_since.setdefault(ep, now)",
+            "        if not ep.startswith((ONE_ORDER, BY_OUR_ID)):\n            self._down_since.setdefault(ep, now)",
             "        self._down_since.setdefault(ep, now)\n        if not ep.startswith(ONE_ORDER):\n            pass",
         ),
     ),
@@ -13129,8 +13129,8 @@ BREAKS += [
         "broker/alpaca.py",
         "a stop's own lookup by our id backs off as an entry's",
         (
-            "ep.startswith((ONE_ORDER, BY_OUR_ID)):\n            return min",
-            "ep.startswith(ONE_ORDER):\n            return min",
+            "ep.startswith((ONE_ORDER, BY_OUR_ID)):\n            wait",
+            "ep.startswith(ONE_ORDER):\n            wait",
         ),
     ),
     b(
@@ -13153,6 +13153,92 @@ BREAKS += [
         "outbox/resolver.py",
         "every order that cannot be read is asked about in one sweep",
         ("                if spent and failed:", "                if False:"),
+    ),
+]
+
+BREAKS += [
+    b(
+        "LO-4",
+        "unit/test_closes_under_load.py::test_lo4_an_exit_and_a_kill_go_out_with_every_routine_call_used[False-exit]",
+        "gateway.py",
+        "with no routine call left an exit waits for the minute",
+        ("                self._closing_view()", "                pass"),
+    ),
+    b(
+        "LO-4",
+        "unit/test_closes_under_load.py::test_lo4_an_exit_and_a_kill_go_out_with_every_routine_call_used[False-kill3]",
+        "gateway.py",
+        "what is read for the closes is not used for the kills",
+        (
+            "            if account is not None or self._may_close():",
+            "            if account is not None or self._snapshot_usable():",
+        ),
+    ),
+    b(
+        "LO-4",
+        "unit/test_closes_under_load.py::test_lo4_an_exit_and_a_kill_go_out_with_every_routine_call_used[False-exit]",
+        "gateway.py",
+        "what is read for the closes hides the stale view",
+        (
+            "            if account is None and not self._snapshot_usable():",
+            "            if account is None and not self._may_close():",
+        ),
+    ),
+    b(
+        "LO-4",
+        "unit/test_closes_under_load.py::test_lo4_what_is_read_for_the_closes_takes_no_entry_and_leaves_the_calls_of_a_close",
+        "gateway.py",
+        "the reads for the closes are made at every poll",
+        ("        if self._may_close() or not self.oms.active():", "        if not self.oms.active():"),
+    ),
+    b(
+        "LO-4",
+        "unit/test_closes_under_load.py::test_lo4_an_exit_and_a_kill_go_out_with_every_routine_call_used[True-exit]",
+        "broker/alpaca.py",
+        "one stuck order uses up the calls of a close",
+        ("PRESSED_RETRY_S if self.budget.pressed() else PROTECTIVE_RETRY_S", "PROTECTIVE_RETRY_S"),
+    ),
+    b(
+        "LO-4",
+        "unit/test_closes_under_load.py::test_lo4_a_stop_is_cancelled_only_with_the_call_that_reads_its_cancel_back[7-exit]",
+        "broker/budget.py",
+        "the reads around a stop's cancel are not held",
+        ("STOP_CALLS: Final = 3", "STOP_CALLS: Final = 1"),
+    ),
+    b(
+        "LO-4",
+        "unit/test_budget_floor.py::test_pbud_a_close_holds_its_tail_before_the_cancel_and_gives_back_what_it_did_not_use",
+        "oms/sender.py",
+        "a cancel's confirmation never uses the call held for it",
+        ("                    with budget.held_read():", "                    with nullcontext():"),
+    ),
+    b(
+        "LO-4",
+        "unit/test_closes_under_load.py::test_lo4_a_cancel_that_lands_late_with_every_call_used_is_followed_with_the_calls_the_trade_holds[1.0-exit]",
+        "gateway.py",
+        "a cancel that lands while there is no view is not followed",
+        ("                    self.oms.follow_cancel(t)", "                    pass"),
+    ),
+    b(
+        "LO-4",
+        "unit/test_closes_under_load.py::test_lo4_a_cancel_that_lands_late_with_every_call_used_is_followed_with_the_calls_the_trade_holds[1.0-exit]",
+        "oms/manager.py",
+        "a landed cancel waits for a position read that no call is left for",
+        ("                if not landed:\n", "                if True:\n"),
+    ),
+    b(
+        "LO-4",
+        "unit/test_budget_floor.py::test_pbud_with_the_routine_window_full_the_sells_of_one_two_and_four_positions_go_out[2-exit]",
+        "oms/manager.py",
+        "what a landed cancel no longer needs stays held",
+        ("        self.s.release(t.trade_id, keep=tail if gone else tail + 1)", "        pass"),
+    ),
+    b(
+        "LO-4",
+        "unit/test_budget_floor.py::test_pbud_an_exit_that_cannot_go_on_does_not_keep_a_lost_cancel_waiting_or_its_calls_held[shortfall]",
+        "oms/manager.py",
+        "an exit its lots would stop keeps a lost cancel waiting",
+        ("                    if seen is not None and seen.qty >= t.held:", "                    if True:"),
     ),
 ]
 

@@ -30,7 +30,14 @@ from quantdesk_core.ids import CLIENT_ORDER_ID_RE, client_order_id
 
 from quantdesk_execution.broker import statuses
 from quantdesk_execution.broker.base import TransportError
-from quantdesk_execution.broker.budget import EXIT_CALLS, PARTIAL_CALLS, RESIZE_CALLS, TAIL_CALLS
+from quantdesk_execution.broker.budget import (
+    EXIT_CALLS,
+    NO_HELD_READS,
+    PARTIAL_CALLS,
+    RESIZE_CALLS,
+    STOP_CALLS,
+    TAIL_CALLS,
+)
 from quantdesk_execution.oms.sender import NOT_SENT, Sender
 from quantdesk_execution.oms.trades import Trade, TradeStore
 from quantdesk_execution.outbox.machine import S
@@ -54,6 +61,7 @@ STOP_LIMIT_GRACE = dt.timedelta(seconds=10)
 # resting. Past it the cancel is taken as lost (one fresh read first): held calls are room no other traffic can use,
 # and a cancel that never lands must not keep them until the trade closes.
 CANCEL_OVERDUE_S = 180.0
+FOLLOW_AFTER_S = 2.0  # a cancel not seen landed at once is read back with a held call this long after it was asked
 # A remembered stop move whose cancel was not taken (refused, a 429, the read before it failing) waits before the
 # next try: 5 s, doubled each time, 60 s at most. It is upkeep; it never crowds a flatten out of the budget.
 MOVE_BACKOFF_S = 5.0
@@ -101,6 +109,7 @@ class OMS:
         self.s, self.store, self.quotes, self.now, self.page, self.cfg = sender, store, quotes, now, page, cfg
         self.sleep, self.opening_minute, self.session_close = sleep, opening_minute, session_close
         self.trades: dict[str, Trade] = {t.trade_id: t for t in store.load_all()}
+        self._followed: dict[str, tuple[dt.datetime, int]] = {}  # a stop's cancel: when first followed, held reads
         self._asked_at: dict[str, tuple[int, dt.datetime]] = {}  # a stop's cancel: its asks, and when first seen
         self._closing: set[str] = set()  # trades inside flatten(): protect() must not start another one
         self.stop_rate_limited: set[str] = set()  # trades whose stop's last send was refused for the rate limit
@@ -800,6 +809,7 @@ class OMS:
                 # anew, with its calls held.
                 self.s.cancel_asked.discard(cur.id)
                 self._asked_at.pop(cur.id, None)
+                self._followed.pop(cur.id, None)
                 self._lost_cancels.add(cur.id)
                 self.note(t, "STOP_CANCEL_NOT_LANDED", cur.id)
             elif cur is not None:
@@ -1043,6 +1053,22 @@ class OMS:
         its stop again until the cancel is taken as lost (`_cancel_overdue`)."""
         return broker_id in self.s.cancel_asked
 
+    def follow_cancel(self, t: Trade) -> None:
+        """LO-4: a stop's cancel is out and this poll has no view, so nobody else would learn that it landed. The stop
+        is read by its id FOLLOW_AFTER_S after the first such poll, when the exit's hold ends, and as often again after
+        that. The first two may use a call the trade holds for it, never the stop's own. What follows (the stop again, or the sell) is `sync`'s and the exit's, as ever."""
+        sid = t.stop_broker_id
+        if t.state not in ("open", "exiting") or not sid or not self._cancel_asked(sid):
+            return
+        if self._working_sell(t) is not None:
+            return
+        at, reads = self._followed.setdefault(sid, (self.now(), 0))
+        if (self.now() - at).total_seconds() < (FOLLOW_AFTER_S if not reads else reads * self.cfg.exit_hold_s):
+            return
+        self._followed[sid] = (at, reads + 1)
+        with self.s.spending(t.trade_id, 1 if reads < 2 else NO_HELD_READS), contextlib.suppress(TransportError):
+            self.s.read_id(sid, priority=True)
+
     def _still_asks(self, t: Trade) -> None:
         """An exit asked again was held from its stop's cancel only by the rate budget (its position read found
         no call): the wait of a cancel already out starts again (`_cancel_overdue`). An exit that reaches the
@@ -1266,6 +1292,7 @@ class OMS:
         # (EXIT_CALLS). It holds nothing and promises nothing: other traffic may take that room before the next line.
         # What guarantees the stop is the `reserve` before its cancel, below. A trade that already holds its calls
         # (its stop's cancel was asked in an earlier poll) goes on with those.
+        landed = False
         if self.s.holding(t.trade_id):
             # with room: this poll's two reads before the tail, too. Without it, and with a stop that still rests
             # and was never asked to go (a partial's remainder after its sell was refused), what the trade holds is
@@ -1274,11 +1301,24 @@ class OMS:
             if not topped and t.stop_broker_id and not self._cancel_asked(t.stop_broker_id):
                 self.note(t, "EXIT_DEFERRED_BUDGET")
                 return False
+            if not topped and t.stop_broker_id and not self.s.budget_room(1):
+                # its cancel is out and only the calls the trade holds are left: they are for the read that shows it
+                # landed and for what follows, never for asking all over again at every post (LO-4)
+                own = self.s.ob.legs.get(self.s.ob.by_broker_id.get(t.stop_broker_id, ""))
+                landed = own is not None and own.terminal and self.s.holding(t.trade_id) >= TAIL_CALLS
+                if not landed:
+                    seen = positions.get(t.symbol)
+                    if seen is not None and seen.qty >= t.held:  # else its lots, not the budget, would stop it
+                        self._still_asks(t)
+                    self.note(t, "EXIT_DEFERRED_BUDGET")
+                    return False
         elif not self.s.budget_room(EXIT_CALLS):
             self.note(t, "EXIT_DEFERRED_BUDGET")
             return False
         try:
-            pre = self.s.b.position(t.symbol)  # review B d: the account still holds the lots before the stop goes
+            # review B d: the account still holds the lots before the stop goes. A cancel known to have landed is past
+            # that, and may have no call for it: the fresh read below sizes the sell
+            pre = positions.get(t.symbol) if landed else self.s.b.position(t.symbol)
         except TransportError as e:
             if e.args[:1] == ("RATE_BUDGET",):
                 self._still_asks(t)  # the budget's own refusal: the exit would have gone on to its stop's cancel
@@ -1307,15 +1347,20 @@ class OMS:
         n = sum(1 for x in self._stop_legs(t) if x.broker_id and x.broker_id != t.stop_broker_id)
         stop_id = t.stop_broker_id or next((x.cid for x in self._stop_legs(t)), "")
         # P-BUD: a stop is never cancelled unless the calls to sell or to rest it again are already held. They are
-        # held here, before the cancel is asked, all or none and counted as made: the cancel, the fresh position
-        # read, the sell, the stop rested again, and a partial's two more. What is not used goes back.
+        # held here, before the cancel is asked, all or none and counted as made: for each stop its read, its cancel
+        # and the read that shows it landed (LO-4), then the fresh position read, the sell, the stop rested again,
+        # and a partial's three more. What is not used goes back.
         partial = qty < t.held
-        need = n + (1 if t.stop_broker_id else 0) + TAIL_CALLS + (PARTIAL_CALLS if partial else 0)
+        tail = TAIL_CALLS + (PARTIAL_CALLS if partial else 0)
+        need = STOP_CALLS * (n + (1 if t.stop_broker_id else 0)) + tail
         asked_before = bool(stop_id) and t.exit_hold_stop == stop_id
         if not self.s.reserve(t.trade_id, need) and not (asked_before and self.s.holding(t.trade_id) >= 2):
             self.note(t, "EXIT_DEFERRED_BUDGET")
             return False
-        if not self._cancel_stop(t):
+        gone = self._cancel_stop(t)
+        # what follows stays held, with one more read for a cancel that has not landed yet. The rest is free again
+        self.s.release(t.trade_id, keep=tail if gone else tail + 1)
+        if not gone:
             if t.exit_hold_stop != stop_id:  # the hold starts once per stop and is never extended (DEC-0071)
                 t.exit_hold_stop = stop_id
                 t.exit_hold_until = to_utc_iso(self.now() + dt.timedelta(seconds=self.cfg.exit_hold_s))

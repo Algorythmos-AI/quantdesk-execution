@@ -117,6 +117,7 @@ def _retry_after(r: httpx.Response) -> float:
 ONE_ORDER: Final = "/v2/orders/"  # one order by its broker id
 BY_OUR_ID: Final = "/v2/orders:by_client_order_id"  # one order by our own id
 PROTECTIVE_RETRY_S: Final = 2.0
+PRESSED_RETRY_S: Final = 8.0  # the same with no routine call left: one stuck order never uses up the calls of a close
 ORDER_PAUSE_KEPT_S: Final = 600.0  # an order's own pause is forgotten this long after its last failure
 
 
@@ -265,10 +266,12 @@ class AlpacaBroker:
 
     def _paused_until(self, ep: str, pool: Pool) -> float:
         """A stop's or a sell's own lookup never waits longer than PROTECTIVE_RETRY_S after it failed (C3-P2): it is
-        what confirms a cancel, and until then its lots have neither a stop nor a sell."""
+        what confirms a cancel, and until then its lots have neither a stop nor a sell. With no routine call left and
+        no cancel of its own to confirm, PRESSED_RETRY_S (LO-4)."""
         until = self._next_try.get(ep, 0.0)
         if pool == "priority" and ep.startswith((ONE_ORDER, BY_OUR_ID)):
-            return min(until, self._order_failed.get(ep, 0.0) + PROTECTIVE_RETRY_S)
+            wait = PRESSED_RETRY_S if self.budget.pressed() else PROTECTIVE_RETRY_S
+            return min(until, self._order_failed.get(ep, 0.0) + wait)
         return until
 
     def outage_s(self) -> float:
@@ -403,8 +406,8 @@ class AlpacaBroker:
             raise TransportError("BAD_CLOCK")
         return BrokerClock(timestamp=ts, is_open=bool(c.get("is_open")), next_open=no, next_close=nc)
 
-    def positions(self) -> list[Position]:
-        raw = self._read("/v2/positions")
+    def positions(self, pool: Pool = "routine") -> list[Position]:
+        raw = self._read("/v2/positions", pool=pool)
         if not isinstance(raw, list):
             raise TransportError("BAD_POSITIONS")
         return [parse_position(p) for p in raw if isinstance(p, Mapping)]
@@ -426,6 +429,9 @@ class AlpacaBroker:
 
     def open_orders(self) -> list[BrokerOrder]:
         return self._paged_orders({"status": "open"})
+
+    def closing_reads(self) -> tuple[list[BrokerOrder], list[Position]]:
+        return self._paged_orders({"status": "open"}, "priority"), self.positions("priority")
 
     def orders_since(self, after: dt.datetime, *, priority: bool = False) -> list[BrokerOrder]:
         q = {"status": "all", "after": after.astimezone(dt.UTC).isoformat()}
