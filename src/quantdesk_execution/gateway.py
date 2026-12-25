@@ -1327,6 +1327,7 @@ class Gateway:
             if not self.contracts_ok():
                 self.disarm(DisarmReason.CONTRACT_MISMATCH)
             self.oms.s.resolver.sweep()
+            self.oms.settle_lost(account is not None, self.positions, self.open_orders)
             self._watch_conditions()
             # the protective paths run on this poll's view, or on the last one when it is under 30 s old (a 429 or a
             # timeout never skips a stop, a kill or the session-end flatten, E3); reconcile and latches need a fresh one

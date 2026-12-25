@@ -111,6 +111,8 @@ class OMS:
         self.in_session: Callable[[], bool] = lambda: False
         self._flatten_at: dt.datetime | None = None  # the last time a flatten was asked, of any trade
         self._flatten_asked: set[str] = set()  # the engines' flatten intents this process has run at least once
+        self._views_agree: dict[str, int] = {}  # trade -> fresh views in a row that show its lost order never arrived
+        self._no_stop_paged: set[str] = set()  # trades paged NO_STOP_ORDER_UNKNOWN by this process
         sender.past_deadline = self.past_deadline
         sender.stop_owner = self.stop_owner
         sender.ob.on_replayed = self._relink
@@ -124,6 +126,8 @@ class OMS:
             for leg in self.s.ob.for_intent(t.trade_id):
                 if leg.cid in named:
                     continue
+                if leg.kind in ("protect", "exit", "flatten"):
+                    t.relinked.append(leg.cid)
                 if (
                     leg.kind != "entry"
                     and leg.unresolved
@@ -135,13 +139,53 @@ class OMS:
                     leg.pending_since = leg.sent_at
                 if leg.kind == "protect":
                     t.protect_cids.append(leg.cid)
-                    t.relinked.append(leg.cid)
                     if not leg.terminal and leg.state is not S.ABSENT:
                         # the old stop had ended before this one was sent: this is the trade's stop now
                         t.stop_cid, t.stop_broker_id, t.stop_is_leg = leg.cid, leg.broker_id or "", False
                 elif leg.kind in ("exit", "flatten"):
                     t.exit_cids.append(leg.cid)
                     t.exit_sent_at = to_utc_iso(leg.sent_at)
+
+    def settle_lost(self, fresh: bool, positions: Mapping[str, Position], open_orders: list[BrokerOrder]) -> None:
+        """An order a crash left untied keeps every other stop and sell of its trade back while its outcome is unknown,
+        and the position has no stop. When its lookups get no answer the wait is bounded all the same: once its own
+        window has passed since the send, two fresh views in a row that show every lot still held and free, and no sell
+        working on it, settle it as never arrived (after a look in the order history) and the stop rests again. One that
+        shows up later is reopened and booked, as any other. With no such view nothing is sent, and the owner is paged
+        once a trade. Called every poll, after the lookups and before the trades are worked."""
+        for t in self.active():
+            legs = [
+                x
+                for c in (*t.exit_cids, *t.protect_cids)
+                if c in t.relinked and (x := self.s.ob.legs.get(c)) is not None and self.s.resolver.overdue(x)
+            ]
+            if not legs or t.held <= 0:
+                self._views_agree.pop(t.trade_id, None)
+                continue
+            p = positions.get(t.symbol) if fresh else None
+            if fresh and (p is None or p.qty <= 0):
+                self._views_agree.pop(t.trade_id, None)
+                continue  # nothing is held at the broker: the order may have sold, and there is nothing to protect
+            lots = sum(x.held for x in self.active() if x.symbol == t.symbol)
+            others = {x.stop_broker_id for x in self.active() if x is not t}
+            if (
+                p is None
+                or p.qty < lots
+                or p.qty_available < t.held  # a sell the open-orders list does not show would hold them
+                # its own stop for fewer lots counts too: raising it starts with a cancel, and while lookups get no
+                # answer that cancel may never be confirmed, which would leave every lot without a stop, not some
+                or self._resting_sells(t.symbol, [o for o in open_orders if o.id not in others])
+            ):
+                self._views_agree.pop(t.trade_id, None)
+                if t.trade_id not in self._no_stop_paged:
+                    self._no_stop_paged.add(t.trade_id)
+                    self._tpage(t, "NO_STOP_ORDER_UNKNOWN")
+                continue
+            self._views_agree[t.trade_id] = self._views_agree.get(t.trade_id, 0) + 1
+            if self._views_agree[t.trade_id] >= 2:
+                for leg in legs:
+                    self.s.resolver.never_arrived(leg)
+                self.note(t, "LOST_ORDER_SETTLED")
 
     # ---- plumbing ----------------------------------------------------------------------------------------------
     def save(self, t: Trade) -> None:
@@ -584,7 +628,7 @@ class OMS:
         """The trade's stop was given back to it after a crash (`_relink`) and the broker never had it: no stop was
         lost, so it uses up none of the trade's tries. A crash at every start would otherwise end in a give-up."""
         leg = self.s.ob.legs.get(t.stop_cid)
-        return leg is not None and leg.cid in t.relinked and leg.state is S.ABSENT and not leg.broker_id
+        return leg is not None and leg.cid in t.relinked and leg.state is S.ABSENT
 
     def _resize_waits(self, t: Trade, tries: int, *, short: bool) -> None:
         """The cancel of a wrong-size stop was not taken: the resize is tried again after 5 s, then twice as long
@@ -1117,7 +1161,8 @@ class OMS:
         finally:
             self._closing.discard(t.trade_id)
             if requester is not None:
-                if requester in self._flatten_asked and len(t.exit_cids) == sent:
+                again = requester in self._flatten_asked or requester in t.held_exits  # also before a restart
+                if again and len(t.exit_cids) == sent:
                     # posted again while held, and nothing sent: other trades' stop moves wait on its first ask only
                     self._flatten_at = asked_at
                 self._flatten_asked.add(requester)

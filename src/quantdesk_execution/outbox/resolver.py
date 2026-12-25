@@ -70,6 +70,22 @@ class Resolver:
             self.ob.absent(leg)
         return leg.state
 
+    def overdue(self, leg: Leg) -> bool:
+        """Its lookups get no answer, though it has had its tries, and its window has passed since the send."""
+        window = PROTECT_WINDOW if leg.kind == "protect" else WINDOW
+        failed = self._failed.get(leg.cid, 0)
+        tried = failed > 0 and leg.lookups + failed >= MIN_LOOKUPS
+        return leg.unresolved and not leg.broker_id and tried and self.ob.now() - leg.sent_at >= window
+
+    def never_arrived(self, leg: Leg) -> None:
+        """The caller's own views show that the broker never had it: ABSENT, unless the order history has it."""
+        if self._search_history(leg):
+            return
+        if leg.state is S.SENT:
+            self.ob.unknown(leg)
+        self.ob.pending(leg)
+        self.ob.absent(leg)
+
     def _search_history(self, leg: Leg) -> bool:
         try:
             found = self.b.orders_since(leg.sent_at - HISTORY_MARGIN)

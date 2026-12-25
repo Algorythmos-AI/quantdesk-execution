@@ -1347,7 +1347,10 @@ BREAKS += [
         "unit/test_rereview.py::test_a4_an_exit_with_reason_dne_expiry_sends_do_not_exercise",
         "gateway.py",
         "DNE_EXPIRY ignored",
-        ('            if intent["reason_code"] == "DNE_EXPIRY" and t.option:', "            if False:"),
+        (
+            '            if intent["reason_code"] == "DNE_EXPIRY" and t.option and not t.dne_asked:',
+            "            if False:",
+        ),
     ),
     b(
         "A5",
@@ -6413,8 +6416,8 @@ BREAKS += [
         "Mutation",
         f"{MT_OMS_ENTRY_FLATTEN}::test_a_flatten_without_a_trading_quote_is_deferred_and_paged",
         "oms/manager.py",
-        "`if not t.flatten_deferred_since:` -> `if t.flatten_deferred_since:`",
-        ("            if not t.flatten_deferred_since:\n", "            if t.flatten_deferred_since:\n"),
+        "`first = not t.flatten_deferred_since` -> `first = bool(t.flatten_deferred_since)`",
+        ("            first = not t.flatten_deferred_since\n", "            first = bool(t.flatten_deferred_since)\n"),
     ),
     b(
         "Mutation",
@@ -7750,8 +7753,8 @@ BREAKS += [
         "gateway.py",
         "an exit with no lease held is answered accepted with the lots still held",
         (
-            '            self.lease.assert_may_reduce()\n            if intent["kind"] == "flatten":\n',
-            '            if intent["kind"] == "flatten":\n',
+            '            self.lease.assert_may_reduce()\n            if intent["reason_code"] == "DNE_EXPIRY"',
+            '            if intent["reason_code"] == "DNE_EXPIRY"',
         ),
     ),
     b(
@@ -11296,6 +11299,90 @@ BREAKS += [
         "oms/manager.py",
         "a stop a crash kept from the broker counts as a lost one",
         ("            and not self._never_arrived(t)\n", ""),
+    ),
+    b(
+        "T2",
+        f"{TX}::test_t2_a_lost_order_whose_lookups_get_no_answer_leaves_no_trade_without_a_stop",
+        "gateway.py",
+        "a lost order whose lookups get no answer keeps the stop away for as long as they fail",
+        ("            self.oms.settle_lost(account is not None, self.positions, self.open_orders)\n", ""),
+    ),
+    b(
+        "T2",
+        f"{TX}::test_t2_a_lost_order_is_settled_only_by_two_views_in_a_row",
+        "oms/manager.py",
+        "one view settles a lost order",
+        ("            if self._views_agree[t.trade_id] >= 2:", "            if self._views_agree[t.trade_id] >= 1:"),
+    ),
+    b(
+        "T2",
+        f"{TX}::test_guard_t2_an_order_the_broker_has_but_does_not_list_is_never_doubled",
+        "oms/manager.py",
+        "lots a hidden order holds are taken as free",
+        ("                or p.qty_available < t.held  #", "                or False  #"),
+    ),
+    b(
+        "T2",
+        f"{TX}::test_guard_t2_a_lost_order_of_one_trade_is_judged_with_the_lots_of_every_trade",
+        "oms/manager.py",
+        "the position is held against one trade's lots only",
+        (
+            "            lots = sum(x.held for x in self.active() if x.symbol == t.symbol)\n",
+            "            lots = t.held\n",
+        ),
+    ),
+    b(
+        "T2",
+        f"{TX}::test_t2_a_lost_sell_of_a_part_keeps_the_stop_of_the_rest_and_is_paged",
+        "oms/manager.py",
+        "a lost sell is settled beside the trade's own smaller stop, which is then cancelled",
+        ("[o for o in open_orders if o.id not in others]", "[o for o in open_orders if False]"),
+    ),
+    b(
+        "T2",
+        f"{TX}::test_t2_a_lost_order_with_no_view_of_the_account_sends_nothing_and_says_there_is_no_stop",
+        "oms/manager.py",
+        "the owner is not told that a position has no stop",
+        ('                    self._tpage(t, "NO_STOP_ORDER_UNKNOWN")\n', ""),
+    ),
+    b(
+        "T2",
+        f"{TX}::test_guard_t2_a_lost_sell_is_not_settled_before_its_window_has_passed_since_the_send",
+        "outbox/resolver.py",
+        "a lost sell is settled before its window has passed",
+        (" and tried and self.ob.now() - leg.sent_at >= window", " and tried"),
+    ),
+    b(
+        "T2",
+        f"{TX}::test_t2_a_lost_order_the_history_shows_is_booked_and_not_settled_as_lost",
+        "outbox/resolver.py",
+        "an order the history shows is settled as never arrived",
+        ("        if self._search_history(leg):\n            return\n", ""),
+    ),
+    b(
+        "T1",
+        f"{TX}::test_t1_a_flatten_held_before_a_restart_never_holds_up_another_trades_stop_move_after_it",
+        "oms/manager.py",
+        "the first re-post after a restart holds up the stop moves of other trades",
+        (" or requester in t.held_exits  #", "  #"),
+    ),
+    b(
+        "T1",
+        f"{TX}::test_guard_t1_an_exit_with_only_a_remainders_stop_that_ended_reads_as_done",
+        "gateway.py",
+        "an exit whose legs have ended reads as accepted",
+        ('else ("done" if legs else', 'else ("done" if asked else'),
+    ),
+    b(
+        "T1",
+        f"{TX}::test_guard_t1_a_held_exit_does_not_wait_for_the_close_of_a_trade_given_up",
+        "gateway.py",
+        "a held exit waits for the close of a trade given up",
+        (
+            "        if state is not None and state >= KillState.FLATTEN:\n            return True\n        close = self._close_at()\n",
+            "        if t.protect_given_up or (state is not None and state >= KillState.FLATTEN):\n            return True\n"
+            "        close = self._close_at()\n",
+        ),
     ),
 ]
 

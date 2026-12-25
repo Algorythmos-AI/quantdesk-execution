@@ -84,7 +84,7 @@ class Trade:
     # sell the broker takes ends the block (review B b)
     sell_blocked: bool = False
     blocked_try_at: str = ""  # the last try of a flatten while blocked: the next waits BLOCKED_SELL_EVERY from it
-    relinked: list[str] = field(default_factory=list)  # stops a crash left untied, given back at a later start
+    relinked: list[str] = field(default_factory=list)  # orders a crash left untied, given back at a later start
     dne_asked: bool = False  # an exit with reason DNE_EXPIRY sent its do-not-exercise instruction (once a trade)
     page_no: int = 0  # the trade's number that day: pages about one trade never silence another's (E2)
     slip_checked: bool = False  # its stop fill was judged for the stop-slippage latch (once a trade)

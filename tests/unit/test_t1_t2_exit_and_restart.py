@@ -24,7 +24,7 @@ from quantdesk_core import ledger
 from quantdesk_core.clock import ET, to_utc_iso
 
 from doubles.rig import OCC, Rig
-from quantdesk_execution.broker.base import TransportError
+from quantdesk_execution.broker.base import BrokerError, TransportError
 from quantdesk_execution.oms.trades import Trade
 from quantdesk_execution.outbox.machine import S
 from quantdesk_execution.protect.orders import collared_sell_price
@@ -1207,19 +1207,19 @@ def bid_fills(r: Rig, bid: str) -> None:
     r.clock.on_sleep.append(take)
 
 
-@pytest.mark.parametrize("what", ["sell", "stop"])
-def test_guard_t2_a_trade_left_without_a_stop_by_a_crash_is_paged_at_the_first_poll(tmp_path: Path, what: str) -> None:
-    """The broker never got the order and its lookups fail: no stop is sent while the order may still hold the lots.
-    Both pages go out at priority 5, the one that wakes by the page rule (a warning about one trade is 3)."""
+def _lost_order(tmp_path: Path, what: str, gone_s: float = 121) -> tuple[Rig, Trade]:
+    """The process dies as it sends its sell or its stop, and the broker never gets the order. The next process starts
+    `gone_s` later; the lookups by client id get no answer."""
     if what == "sell":
-        r, _ = opened(tmp_path)
+        r, t = opened(tmp_path)
     else:
         r = Rig(tmp_path)
         r.arm(per_trade_max_loss_usd=500)
         r.quotes.set(OCC, "1.98", "2.00")
         doc = r.intent(engine=ENGINE, option=True, qty=1, limit=2.0, stop=1.5, max_loss=300)
         r.submit(doc)
-        r.b.fill(r.trade(doc).entry_cid, "2.00")
+        t = r.trade(doc)
+        r.b.fill(t.entry_cid, "2.00")
 
     def dies(req: OrderRequest) -> None:
         if req.side == "sell":
@@ -1231,18 +1231,234 @@ def test_guard_t2_a_trade_left_without_a_stop_by_a_crash_is_paged_at_the_first_p
         if what == "sell":
             r.submit(exit_intent(r))
         r.gw.poll()
-    r.clock.sleep(121)
+    r.clock.sleep(gone_s)
     next_process(r)
     r.pages.clear()
     r.b.fail_gets = 10**6
+    return r, r.oms.trades[t.trade_id]
+
+
+@pytest.mark.parametrize("what", ["sell", "stop"])
+def test_t2_a_lost_order_whose_lookups_get_no_answer_leaves_no_trade_without_a_stop(tmp_path: Path, what: str) -> None:
+    """Both pages go out at the first poll, at priority 5, the one that wakes by the page rule (a warning about one
+    trade is 3). The stop rests again on two fresh views, while the lookups still fail. (Until 25 December this test
+    pinned the opposite: no stop for as long as the lookups failed.)"""
+    r, _ = _lost_order(tmp_path, what)
     r.beat()
     r.gw.poll()
     assert {"ORDER_OUTCOME_UNKNOWN", "RESTARTED_WITH_OPEN_TRADES"} <= set(r.pages)
     assert page_priority("ORDER_OUTCOME_UNKNOWN") == page_priority("RESTARTED_WITH_OPEN_TRADES") == 5
-    polls(r, 60)
     assert r.b.working(OCC) == []
+    waited = polls(r, 60, until=lambda: bool(r.b.resting_stops(OCC)))
+    assert waited <= 30 and len(r.b.working(OCC)) == 1
+    assert r.b.fail_gets > 0 and not [x for x in r.pages if x.startswith("NO_STOP")]
+    polls(r, 60)
     r.b.fail_gets = 0
-    assert polls(r, 60, until=lambda: bool(r.b.resting_stops(OCC))) < 60
+    polls(r, 60)
+    assert len(r.b.working(OCC)) == 1
+
+
+def test_guard_t2_a_lost_sell_is_not_settled_before_its_window_has_passed_since_the_send(tmp_path: Path) -> None:
+    r, _ = _lost_order(tmp_path, "sell", gone_s=1)
+    (leg,) = [x for x in r.outbox.legs.values() if x.kind == "exit"]
+    polls(r, 118)
+    assert leg.unresolved and r.b.working(OCC) == []
+    polls(r, 60, until=lambda: bool(r.b.resting_stops(OCC)))
+    assert (r.clock() - leg.sent_at).total_seconds() <= 150 and len(r.b.resting_stops(OCC)) == 1
+
+
+def test_t2_a_lost_order_with_no_view_of_the_account_sends_nothing_and_says_there_is_no_stop(tmp_path: Path) -> None:
+    r, _ = _lost_order(tmp_path, "sell")
+    r.b.fail_reads = 10**6
+    polls(r, 120)
+    assert r.b.working(OCC) == [] and r.pages.count("NO_STOP_ORDER_UNKNOWN_T1") == 1
+    assert page_priority("NO_STOP_ORDER_UNKNOWN_T1") == 5
+    r.b.fail_reads = 0
+    assert polls(r, 60, until=lambda: bool(r.b.resting_stops(OCC))) <= 15
+
+
+def test_t2_a_lost_order_is_settled_only_by_two_views_in_a_row(tmp_path: Path) -> None:
+    r, _ = _lost_order(tmp_path, "sell")
+    (leg,) = [x for x in r.outbox.legs.values() if x.kind == "exit"]
+    polls(r, 60, until=lambda: r.oms.s.resolver.overdue(leg))
+    seen = r.oms._views_agree
+    for _ in range(4):
+        seen.clear()
+        polls(r, POLL_S)
+        assert seen and leg.unresolved
+        r.b.fail_reads = 1
+        polls(r, POLL_S)
+        assert not seen and leg.unresolved
+    polls(r, 2 * POLL_S)
+    assert leg.state is S.ABSENT
+
+
+@pytest.mark.parametrize("what", ["sell", "stop"])
+def test_guard_t2_an_order_the_broker_has_but_does_not_list_is_never_doubled(tmp_path: Path, what: str) -> None:
+    """It holds the lots, and that shows in what the position has free. Nothing is sent, and the owner is paged."""
+    r, _ = died_in_exit(tmp_path, "unanswered") if what == "sell" else died_in_protect(tmp_path, "unanswered")
+    (rec,) = r.b.working(OCC)
+    rec.hidden = True
+    r.b.fail_gets = 10**6
+    r.pages.clear()
+    polls(r, 300)
+    assert [x.id for x in r.b.working(OCC)] == [rec.id] and r.pages.count("NO_STOP_ORDER_UNKNOWN_T1") == 1
+    rec.hidden, r.b.fail_gets = False, 0
+    polls(r, 60)
+    (leg,) = [x for x in r.outbox.legs.values() if x.cid == rec.cid]
+    assert not leg.unresolved
+
+
+def _lost_part_sell(tmp_path: Path, arrives: bool) -> tuple[Rig, Trade]:
+    """Two contracts, one being sold: the other's stop went out, then the process died as it sent the sell."""
+    r, t = opened(tmp_path, qty=2)
+    if arrives:
+        die_after_accept(r, is_sell, "unanswered")
+    else:
+
+        def dies(req: OrderRequest) -> None:
+            if is_sell(req):
+                r.b.on_place.clear()
+                raise ProcessDied
+
+        r.b.on_place.append(dies)
+    with pytest.raises(ProcessDied):
+        r.submit(exit_intent(r, qty=1))
+    r.clock.sleep(121)
+    next_process(r)
+    r.pages.clear()
+    r.b.fail_gets = 10**6
+    return r, r.oms.trades[t.trade_id]
+
+
+def test_t2_a_lost_sell_of_a_part_keeps_the_stop_of_the_rest_and_is_paged(tmp_path: Path) -> None:
+    """A named limit: the lot being sold has no stop until a lookup is answered. Raising the other lot's stop would
+    start with its cancel, which nothing can confirm while the lookups fail: then neither lot would have one."""
+    r, t = _lost_part_sell(tmp_path, arrives=False)
+    polls(r, 300)
+    assert [(x.type, x.qty) for x in r.b.working(OCC)] == [("stop", 1)] and t.held == 2
+    assert r.pages.count("NO_STOP_ORDER_UNKNOWN_T1") == 1
+    r.b.fail_gets = 0
+    waited = polls(r, 120, until=lambda: [x.qty for x in r.b.resting_stops(OCC)] == [2])
+    assert waited <= 90
+
+
+def test_guard_t2_a_sell_of_a_part_the_broker_has_but_does_not_list_is_never_doubled(tmp_path: Path) -> None:
+    r, _ = _lost_part_sell(tmp_path, arrives=True)
+    (rec,) = [x for x in r.b.working(OCC) if x.type == "limit"]
+    rec.hidden = True
+    polls(r, 300)
+    assert sorted((x.type, x.qty) for x in r.b.working(OCC)) == [("limit", 1), ("stop", 1)]
+    assert r.pages.count("NO_STOP_ORDER_UNKNOWN_T1") == 1
+
+
+def test_guard_t2_a_sell_that_filled_while_nobody_could_look_is_not_settled_as_lost(tmp_path: Path) -> None:
+    r, trade_id = died_in_exit(tmp_path, "unanswered")
+    (rec,) = r.b.working(OCC)
+    r.b.fill(rec.id, "1.98")
+    r.b.fail_gets = 10**6
+    r.pages.clear()
+    polls(r, 300)
+    assert r.b.working(OCC) == [] and not [x for x in r.pages if x.startswith("NO_STOP")]
+    r.b.fail_gets = 0
+    polls(r, 90)
+    assert r.oms.trades[trade_id].state == "closed" and sold(r) == 1
+
+
+def test_t2_a_lost_order_the_history_shows_is_booked_and_not_settled_as_lost(tmp_path: Path) -> None:
+    """Ended with nothing sold: neither in the open orders nor in the position, and the lookup by id gets no answer."""
+    r, _ = died_in_exit(tmp_path, "unanswered")
+    (rec,) = r.b.working(OCC)
+    rec.status = "canceled"
+    r.b.fail_gets = 10**6
+    polls(r, 200, until=lambda: bool(r.b.resting_stops(OCC)))
+    (leg,) = [x for x in r.outbox.legs.values() if x.cid == rec.cid]
+    assert leg.state is S.CANCELED and len(r.b.resting_stops(OCC)) == 1
+
+
+def test_guard_t2_an_order_that_reaches_the_broker_after_it_was_settled_never_sells_twice(tmp_path: Path) -> None:
+    """The stop holds the lots by then: the broker's own quantity check is what is left against it."""
+    r, t = _lost_order(tmp_path, "sell")
+    polls(r, 60, until=lambda: bool(r.b.resting_stops(OCC)))
+    (leg,) = [x for x in r.outbox.legs.values() if x.kind == "exit"]
+    assert leg.state is S.ABSENT
+    with pytest.raises(BrokerError):
+        r.b.place(leg.request)
+    r.b.fail_gets = 0
+    r.fill_sells_when_sleeping(OCC)
+    r.submit(exit_intent(r, "flatten"))
+    polls(r, 30)
+    assert r.oms.trades[t.trade_id].state == "closed" and sold(r) == 1 and r.b.held_qty(OCC) == 0
+
+
+def test_guard_t2_a_lost_order_of_one_trade_is_judged_with_the_lots_of_every_trade(tmp_path: Path) -> None:
+    """Two trades in one contract. The position is one lot short of what both hold: one of them may have sold."""
+    r, t = _lost_order(tmp_path, "sell")
+    other = dataclasses.replace(t, trade_id=t.trade_id[:-1] + "x", stop_broker_id="other", relinked=[], exit_cids=[])
+    r.oms.trades[other.trade_id] = other
+    (leg,) = [x for x in r.outbox.legs.values() if x.kind == "exit"]
+    polls(r, 60, until=lambda: r.oms.s.resolver.overdue(leg))
+    for _ in range(4):
+        r.oms.settle_lost(True, r.gw.positions, [])
+    assert leg.unresolved
+    row = r.gw.positions[OCC]
+    for _ in range(2):
+        r.oms.settle_lost(True, {OCC: dataclasses.replace(row, qty=2, qty_available=1)}, [])
+    assert leg.state is S.ABSENT
+
+
+def test_t1_a_flatten_held_before_a_restart_never_holds_up_another_trades_stop_move_after_it(tmp_path: Path) -> None:
+    r, _ = opened(tmp_path)
+    _, other = r.entered(symbol="ABC")
+    _halt(r)
+    doc = exit_intent(r, "flatten")
+    r.submit(doc)
+    next_process(r)
+    r.clock.sleep(121)
+    r.gw.poll()
+    r.submit(dict(doc))  # the new process's first post of it
+    assert sells_sent(r) == []
+    other = r.oms.trades[other.trade_id]
+    other.stop_deferred = Decimal("19.50")
+    r.quotes.set("ABC", "19.99", "20.01")
+    waited = polls(r, 60, until=lambda: other.stop_price == Decimal("19.50"))
+    assert waited <= 2 * POLL_S
+
+
+def test_guard_t1_a_held_exit_does_not_wait_for_the_close_of_a_trade_given_up(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """That close is tried once a minute. The exit goes out at its first post after the halt."""
+    r, t = opened(tmp_path)
+    over = _halt(r)
+    doc = exit_intent(r)
+    r.submit(doc)
+    _given_up(r, monkeypatch)
+    over()
+    r.fill_sells_when_sleeping(OCC)
+    r.submit(dict(doc))
+    assert sold(r) == 1 and t.state == "closed"
+
+
+def test_guard_t1_an_exit_with_only_a_remainders_stop_that_ended_reads_as_done(tmp_path: Path) -> None:
+    r, _ = opened(tmp_path, qty=2)
+    send = r.sender.send
+
+    def dies(kind: str, *a: Any, **k: Any) -> Any:
+        if kind == "exit":
+            raise ProcessDied
+        return send(kind, *a, **k)
+
+    r.sender.send = dies  # type: ignore[method-assign]
+    doc = exit_intent(r)
+    with pytest.raises(ProcessDied):
+        r.submit(doc)
+    assert _record(r, doc)["state"] == "working"
+    (stop,) = r.b.resting_stops(OCC)
+    r.b.cancel(stop.id)
+    next_process(r)
+    r.gw.poll()
+    assert _record(r, doc)["state"] == "done"
 
 
 def test_t2_restarts_that_each_lose_a_stop_never_use_up_the_trades_tries(tmp_path: Path) -> None:
