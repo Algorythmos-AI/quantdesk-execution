@@ -1000,6 +1000,24 @@ def test_db3_an_entry_that_fills_while_it_is_cancelled_past_the_cut_off_gets_its
     assert s.sent("place", "stop")[-1] <= WINDOW_S - 20 and s.sent("place", "limit") == []
 
 
+@pytest.mark.parametrize("fails", ["cancel", "get", "position"])
+def test_db3_a_fault_while_an_entry_is_ended_never_stops_the_poll(tmp_path: Path, fails: str) -> None:
+    s = entering(tmp_path, call_s=0.2)
+    polls: list[float] = []
+    real, wrong = getattr(s.r.b, fails), [True]
+
+    def call(*a: Any, **k: Any) -> Any:
+        if wrong[0] and 45 <= s.age < 80:
+            raise RuntimeError("not an answer")
+        return real(*a, **k)
+
+    setattr(s.r.b, fails, call)
+    s.r.gw._reconcile, reconcile = lambda: (polls.append(s.age), reconcile())[1], s.r.gw._reconcile
+    s.run(WINDOW_S + 20)
+    assert len([a for a in polls if 45 <= a < 80]) > 5  # the poll went on to its end every time
+    assert s.r.b.held_qty(OCC) == 0 and not s.r.b.working(OCC) and s.latched
+
+
 def test_db3_an_entrys_cancel_that_was_not_taken_is_asked_again_at_every_poll_of_the_window(tmp_path: Path) -> None:
     s = entering(tmp_path, call_s=0.2)
     real, asked = s.r.b.cancel, []

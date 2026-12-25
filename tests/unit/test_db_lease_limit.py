@@ -126,10 +126,10 @@ def ended(store: Any) -> None:
     assert store._call is None
 
 
-def bounded(store: Any, limit_s: float = LIMIT_S) -> Any:
+def bounded(store: Any, limit_s: float = LIMIT_S, link_s: float = 10.0) -> Any:
     from quantdesk_execution.lease.bounded import BoundedStore
 
-    return BoundedStore(store, limit_s=limit_s)
+    return BoundedStore(store, limit_s=limit_s, link_s=link_s)
 
 
 @pytest.fixture
@@ -365,6 +365,211 @@ def test_db0_a_connect_that_timed_out_leaves_no_socket_for_the_garbage_collector
         assert len(alive) == 0
     finally:
         gc.enable()
+
+
+# ---- DB-0: a store that is slow and not away ----------------------------------------------------------------------
+
+
+class Slow:
+    """A healthy server a round trip of `d` s away: every statement, and the connect, takes that long."""
+
+    def __init__(self, d: float = 0.0) -> None:
+        self.d, self.connect_s = d, d
+        self.row: list[Any] | None = None  # holder, token
+        self.conns: list[Any] = []
+        self.asked: list[str] = []
+        self.inside = self.most = 0
+
+    def connect(self) -> Any:
+        me = self
+        time.sleep(self.connect_s)
+
+        class Conn:
+            closed = False
+
+            def execute(self, sql: str, params: Any = None) -> Any:
+                me.inside += 1
+                me.most = max(me.most, me.inside)
+                time.sleep(me.d)
+                me.inside -= 1
+                if self.closed:
+                    raise ConnectionError("server closed the connection unexpectedly")
+                me.asked.append(sql)
+                out: Any = None
+                if "advisory" in sql:
+                    out = (True,)
+                elif "INSERT" in sql:
+                    if me.row is None or me.row[0] == params["holder"]:
+                        me.row = me.row or [params["holder"], 1]
+                        out = (me.row[1], dt.datetime(2026, 1, 1, tzinfo=dt.UTC))
+                elif "SELECT holder" in sql:
+                    out = None if me.row is None else (*me.row, True)
+                return type("R", (), {"fetchone": lambda _: out})()
+
+            def close(self) -> None:
+                self.closed = True
+
+        self.conns.append(Conn())
+        return self.conns[-1]
+
+
+def polls_until_held(lease: Lease, gap_s: float = 0.1, limit_s: float = 5.0) -> int:
+    until, n = time.monotonic() + limit_s, 1
+    while not lease.acquire():
+        assert time.monotonic() < until, "a healthy store stayed lost"
+        time.sleep(gap_s)
+        n += 1
+    return n
+
+
+def test_db0_a_connect_and_its_setup_that_take_longer_than_the_limit_still_end_in_a_renewal() -> None:
+    slow = Slow(0.05)  # six steps of 0.05 s before the first grant, and a limit of 0.15 s
+    lease = Lease(bounded(PostgresLeaseStore(slow.connect)), REF, "gw")
+    t0 = time.monotonic()
+    assert lease.acquire() is False and time.monotonic() - t0 < LIMIT_S + SLACK_S
+    polls_until_held(lease)
+    assert len(slow.conns) == 1 and slow.most == 1  # one connection, and never two calls at once
+    slow.conns[0].closed = True  # the server ended the session once
+    polls_until_held(lease)
+    assert len(slow.conns) == 2 and slow.most == 1 and lease.token == 1
+
+
+def test_db0_a_name_lookup_longer_than_the_limit_still_ends_in_a_renewal() -> None:
+    slow = Slow()
+    slow.connect_s = 0.3
+    lease = Lease(bounded(PostgresLeaseStore(slow.connect)), REF, "gw")
+    assert lease.acquire() is False
+    polls_until_held(lease)
+    assert len(slow.conns) == 1
+
+
+def test_db0_a_renewal_on_a_good_connection_is_one_statement() -> None:
+    slow = Slow()
+    lease = Lease(bounded(PostgresLeaseStore(slow.connect)), REF, "gw")
+    assert lease.acquire()
+    slow.asked.clear()
+    assert lease.acquire() and len(slow.asked) == 1 and "INSERT" in slow.asked[0]
+    slow.conns[0].closed = True
+    assert lease.acquire() is False and lease.acquire()  # a new session holds no lock before it has asked for it
+    assert sum("advisory" in q for q in slow.asked) == 1
+
+
+def test_db0_the_window_of_a_renewal_picked_up_later_runs_from_the_start_of_its_call() -> None:
+    slow = Slow()
+    slow.connect_s = 0.4
+    lease = Lease(bounded(PostgresLeaseStore(slow.connect)), REF, "gw")
+    before = time.monotonic()
+    assert lease.acquire() is False
+    time.sleep(0.6)
+    assert lease.acquire()
+    assert lease._good_at is not None and lease._good_at <= before + 0.05
+    assert lease._held_until <= before + 0.05 + lease.window_s
+    assert lease.acquire()  # and one answered in its own turn from its own
+    assert lease._good_at > before + 0.5
+
+
+class Kept:
+    """A store whose next answer comes from a call that began `late_s` before it is asked for."""
+
+    def __init__(self) -> None:
+        self.late_s = 0.0
+        self.row: tuple[str, int, bool] = ("gw", 1, True)
+
+    def acquire(self, account_ref: str, holder: str, ttl: dt.timedelta) -> Held | None:
+        return Held(1, dt.datetime(2026, 1, 1, tzinfo=dt.UTC))
+
+    def current(self, account_ref: str) -> tuple[str, int, bool] | None:
+        return self.row
+
+
+def test_db0_a_renewal_picked_up_after_its_own_window_grants_nothing() -> None:
+    mono, store = Mono(), Kept()
+    lease = Lease(store, REF, "gw", monotonic=mono)
+    store.late_s = 109.0
+    assert lease.acquire() and lease.held()
+    mono.t += 1.0
+    assert not lease.held()
+    store.late_s = 110.0
+    assert lease.acquire() is False and lease.token is None and not lease.held()
+
+
+def test_db0_a_renewal_that_began_before_another_writer_was_seen_is_not_used() -> None:
+    mono, store = Mono(), Kept()
+    lease = Lease(store, REF, "gw", monotonic=mono)
+    assert lease.acquire()
+    mono.t += 10
+    store.row = ("other", 2, True)
+    with pytest.raises(LeaseError):
+        lease.assert_may_reduce()
+    mono.t += 2
+    store.late_s = 5.0  # this renewal was granted before the row was read
+    assert lease.acquire() is False and lease.token is None
+    store.late_s = 1.0
+    assert lease.acquire()
+
+
+def test_db0_a_row_read_that_comes_late_is_never_the_answer_to_a_later_check() -> None:
+    slow = Slow()
+    slow.row = ["gw", 1]
+    store = bounded(PostgresLeaseStore(slow.connect))
+    assert store.current(REF) == ("gw", 1, True)
+    slow.d = 0.25
+    with pytest.raises(ConnectionError):
+        store.current(REF)
+    time.sleep(0.3)
+    slow.d, slow.row = 0.0, ["other", 2]
+    assert store.current(REF) == ("other", 2, True)
+    assert len(slow.conns) == 1  # its connection is good, and kept
+
+
+def test_db0_a_refusal_that_comes_late_is_a_refusal_and_not_an_outage() -> None:
+    slow = Slow()
+    slow.row, slow.connect_s = ["other", 5], 0.3
+    lease = Lease(bounded(PostgresLeaseStore(slow.connect)), REF, "gw")
+    assert lease.acquire() is False and lease.outage_s() is not None
+    time.sleep(0.4)
+    assert lease.acquire() is False and lease.outage_s() is None
+
+
+def test_db0_a_late_error_is_not_the_answer_of_the_next_call() -> None:
+    slow = Slow()
+    inner = PostgresLeaseStore(slow.connect)
+    bad = [True]
+
+    class Once:
+        def acquire(self, *a: Any) -> Any:
+            if bad.pop() if bad else False:
+                time.sleep(0.25)
+                raise ConnectionError("connection timeout expired")
+            return inner.acquire(*a)
+
+    lease = Lease(bounded(Once()), REF, "gw")
+    assert lease.acquire() is False
+    time.sleep(0.3)
+    assert lease.acquire()  # asked again at once, not told of the old failure
+
+
+def test_db0_the_shipped_limit_of_a_call_is_ten_seconds() -> None:
+    from quantdesk_execution.lease import bounded as mod
+
+    assert mod.LINK_S == 10.0
+
+
+def test_db0_with_a_slow_healthy_store_the_lease_is_held_nothing_latches_and_nothing_is_sent(tmp_path: Path) -> None:
+    r, _ = rig(tmp_path)
+    bought(r)
+    slow = Slow(0.11)  # of a limit of 0.15 s, as 1.5 s of 2 s
+    slow.row = ["gw", r.lease.token]
+    r.lease.holder = "gw"
+    r.lease.store = bounded(PostgresLeaseStore(slow.connect))
+    sent, held = len(r.b.placed), []
+    for _ in range(40):
+        assert poll(r) < LIMIT_S + SLACK_S
+        held.append(r.lease.held())
+        time.sleep(0.15)
+        r.clock.t += dt.timedelta(seconds=4)
+    assert all(held[8:]) and not r.gw.latches.active(r.gw.ny_date()) and r.gw.armed()
+    assert len(r.b.placed) == sent and len(slow.conns) == 1 and slow.most == 1
 
 
 # ---- DB-0: the gateway --------------------------------------------------------------------------------------------
