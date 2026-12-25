@@ -1567,3 +1567,28 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | S-4 | `test_s4_a_sell_the_budget_turned_away_between_the_brokers_refusals_neither_counts_nor_ends_the_count[False]` | a sell the local budget turned away ends the count (`oms/manager.py`) | yes | yes |
 | S-4 | `test_s4_a_sell_the_budget_turned_away_between_the_brokers_refusals_neither_counts_nor_ends_the_count[True]` | the broker's refusals are not read back from the trade's file (`oms/trades.py`) | yes | yes |
 | S-4 | `test_guard_s4_a_sell_the_broker_takes_ends_the_count` | a sell the broker takes leaves its refusals counted (`oms/manager.py`) | yes | yes |
+| ST-1 | `test_st1_every_trade_gets_its_sell_and_no_lot_is_left_bare[late-0.1-0.3-4]` | a trade left for want of time is not the first at the next poll (`risk/standing.py`) | yes | yes |
+| ST-1 | `test_st1_every_trade_gets_its_sell_and_no_lot_is_left_bare[silent-0.1-0.3-2]` | a silent engine's trade left for want of time is not the first at the next poll (`risk/standing.py`) | yes | yes |
+| ST-1 | `test_st1_a_stop_is_not_cancelled_with_too_little_of_the_poll_left_and_goes_first_at_the_next` | a stop is cancelled however little of the poll is left (`risk/standing.py`) | yes | yes |
+| ST-1 | `test_st1_once_its_cancel_is_out_a_trade_is_closed_on_at_every_poll` | a trade whose stop is being cancelled waits its minute out (`risk/standing.py`) | yes | yes |
+| ST-1 | `test_st1_the_minute_between_two_finished_tries_of_a_late_trade_stands` | a late trade is tried at every poll (`risk/standing.py`) | yes | yes |
+| ST-2 | `test_st2_the_latch_stands_before_the_sell_goes_out[given_up]` | a trade given up is sold before its latch is tripped (`oms/manager.py`) | yes | yes |
+| ST-2 | `test_st2_the_latch_stands_before_the_sell_goes_out[silent]` | a silent engine's trades are sold before the latch is tripped (`risk/standing.py`) | yes | yes |
+| ST-2 | `test_st2_wherever_the_process_dies_no_trade_is_closed_for_a_fault_with_the_gateway_armed[late-write]` | a closed trade whose fault never latched is not counted after a start, and its sell went first (`risk/standing.py`) | yes | yes |
+| ST-2 | `test_st2_a_latch_that_cannot_be_written_never_holds_the_sell_back_and_is_owed_over_a_restart[silent]` | what a trade's file says never latched is not read after a start (`risk/standing.py`) | yes | yes |
+| ST-2 | `test_st2_a_latch_that_cannot_be_written_never_holds_the_sell_back_and_is_owed_over_a_restart[late]` | a latch that cannot be written holds the sell back (`risk/standing.py`) | yes | yes |
+| ST-2 | `test_st2_a_latch_the_owner_cleared_is_not_counted_again_for_a_trade_closed_before_the_restart` | that the latch stood for the trade is not kept (`risk/standing.py`) | yes | yes |
+| ST-3 | `test_st3_while_an_engine_that_holds_a_trade_is_not_heard_since_the_start_nothing_is_armed[restored]` | an engine not heard since the start is taken as heard (`risk/standing.py`) | yes | yes |
+| ST-3 | `test_st3_while_an_engine_that_holds_a_trade_is_not_heard_since_the_start_nothing_is_armed[restored]` | the wait for the first heartbeat is paged at once (`risk/standing.py`) | yes | yes |
+| ST-3 | `test_st3_while_an_engine_that_holds_a_trade_is_not_heard_since_the_start_nothing_is_armed[new]` | the wait for the first heartbeat is never paged (`risk/standing.py`) | yes | yes |
+| ST-3 | `test_st3_a_cleared_latch_and_a_restart_arm_nothing_while_the_engine_is_still_silent` | a new arming is taken though the engine has not been heard (`risk/standing.py`) | yes | yes |
+| ST-3 | `test_guard_st3_meanwhile_exits_stops_and_closers_run` | an exit waits for the engine's first heartbeat too (`gateway.py`) | yes | yes |
+| ST-3 | `test_guard_st3_an_engine_that_holds_nothing_need_not_be_heard` | every engine must be heard, whatever it holds (`risk/standing.py`) | yes | yes |
+| ST-4 | `test_st4_no_entry_is_accepted_between_the_third_refusal_and_the_poll` | an entry is refused for a latch's file only (`gateway.py`) | yes | yes |
+| ST-4 | `test_st4_three_refusals_latch_although_the_stop_fills_before_the_poll[True]` | the third refusal is not kept on the trade (`oms/manager.py`) | yes | yes |
+| ST-6 | `test_st6_a_latch_that_could_not_be_written_is_owed_and_nothing_is_armed_or_entered_until_it_stands` | a latch that could not be written is forgotten (`risk/standing.py`) | yes | yes |
+| ST-6 | `test_st6_the_count_of_polls_with_no_stop_is_owed_too` | a latch that could not be written is not tried again (`risk/standing.py`) | yes | yes |
+| ST-7 | `test_st7_a_404_on_a_replaced_first_stop_after_a_restart_never_sells_a_trade_whose_own_stop_rests[1]` | a stop the broker no longer knows is taken as proof that it was late (`protect/first_stop.py`) | yes | yes |
+| ST-7 | `test_guard_st7_a_first_stop_the_broker_shows_as_late_is_still_closed_for` | a trade with a stop resting now is never judged late (`protect/first_stop.py`) | yes | yes |
+| ST-8 | `test_st8_a_sell_the_broker_takes_and_then_rejects_counts_for_the_latch_and_not_for_the_block` | a sell rejected after it was taken counts as one that was taken (`oms/manager.py`) | yes | yes |
+| ST-8 | `test_guard_st8_a_sell_that_worked_and_ended_unfilled_ends_the_count` | a sell the broker took does not end the count (`oms/manager.py`) | yes | yes |

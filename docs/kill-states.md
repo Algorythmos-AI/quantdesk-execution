@@ -250,9 +250,33 @@ The first-fill closers (F7) add no latch. A trade the gateway closes because it 
 A fill with no stop the broker has shown within 60 seconds, on the broker's own times (the entry's `filled_at`, the
 stop's `submitted_at`, never the times of the polls that saw them), is treated the same way: noted
 `STOP_NOT_CONFIRMED_IN_TIME`, closed by the same closer (`PROTECT_FAILED_CLOSING`, collared limit sells, one try a
-minute until flat) and `unprotected` trips. A stock's stop that is the broker's own leg of the entry is live with the
+minute until flat) and `unprotected` trips. A stop the broker once gave an id and no longer knows (a 404) proves nothing:
+a trade with a stop of its own resting now is not closed for it. A stock's stop that is the broker's own leg of the entry is live with the
 fill and is in time. The closer goes on with a trade left `exiting` after its sell ended, and adds nothing while a sell
 of the trade still works.
+
+**The closers' time.** Closing a late trade, or a silent engine's, starts by cancelling its stop. That is asked only
+when what is left of the poll's 5 s holds the cancel, its landing and the sell, at the times the broker has just taken;
+otherwise the stop rests on and the trade is worked before any other at the next poll, the oldest try first. A trade
+that has waited its turn is gone on with whatever is left. Once a cancel is out the closer goes on with the trade at
+every poll, until a sell is out or the stop rests again. With a read of 1.8 s and a cancel that lands after 2.5 s no poll
+holds the whole of it: the lots of one, two and four such trades were without a working order for up to 13, 18 and 27 s
+at a time in the tests; at ordinary speeds under 6 s.
+
+**The latch comes first.** For a trade given up, a late first stop and a silent engine the latch is tripped before the
+sell, and never holds it back. Which latch a trade was a reason for, and whether it stood, is on the trade's own file
+(`latched`): a start counts a fault that never latched, the trade closed or not, and never one the owner has cleared. A
+sell the broker takes and then ends as `rejected` counts toward `sell_refused` like a refusal; the block after three
+refusals is unchanged. A latch that could not be written is owed: it is tried at every poll, and until it stands no
+arming is taken and every entry is refused `LATCHED`. So is every entry between a third refusal and the next poll.
+
+**After a start,** while an engine that holds an open trade has not sent this process one heartbeat, no arming is
+restored or taken and every entry is refused, both `LATCHED`: a restart cannot buy a silent engine ten more minutes of
+entries. The refused arming is not paged for the first 120 s. Exits, stops and closers run as ever.
+
+**Limit.** A trade file written by a release without `latched`, `exit_asked_at` and `broker_sell_refusals` reads as a
+trade with none of them: an exit asked or a sell refused before the change of release is not counted. A release with
+the standing stops goes in only with the account flat.
 
 The standing stops are checked once a poll, after everything the poll does by itself to protect or close a position (the
 kill states, the session-end and expiry flattens, the do-not-exercise sweep) and before the poll disarms on the latches

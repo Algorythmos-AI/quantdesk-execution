@@ -1839,3 +1839,32 @@ In force again at the next poll, and an arming waiting for that poll is refused 
 - `test_s4_sells_the_gateways_own_budget_turned_away_do_not_trip_sell_refused`
 - `test_s4_a_sell_the_budget_turned_away_between_the_brokers_refusals_neither_counts_nor_ends_the_count`
 - `test_guard_s4_a_sell_the_broker_takes_ends_the_count`
+
+## ST-1: the closers' time (unit/test_standing_stops_closer_time.py)
+
+A closer never takes a stop away that it cannot follow with a sell. One, two and four contracts, a broker that takes
+0.1 or 1.8 s a read and lands a cancel after 0.3 or 2.5 s, and no buyer.
+
+- `test_st1_every_trade_gets_its_sell_and_no_lot_is_left_bare`
+- `test_st1_a_stop_is_not_cancelled_with_too_little_of_the_poll_left_and_goes_first_at_the_next`
+- `test_st1_once_its_cancel_is_out_a_trade_is_closed_on_at_every_poll`
+- `test_st1_the_minute_between_two_finished_tries_of_a_late_trade_stands`
+
+## ST-2 to ST-8: the latch first, and what a restart remembers (unit/test_standing_stops_latch_first.py)
+
+- `test_st2_wherever_the_process_dies_no_trade_is_closed_for_a_fault_with_the_gateway_armed`
+- `test_st2_the_latch_stands_before_the_sell_goes_out`
+- `test_st2_a_latch_that_cannot_be_written_never_holds_the_sell_back_and_is_owed_over_a_restart`
+- `test_st2_a_latch_the_owner_cleared_is_not_counted_again_for_a_trade_closed_before_the_restart`
+- `test_st3_while_an_engine_that_holds_a_trade_is_not_heard_since_the_start_nothing_is_armed`
+- `test_st3_a_cleared_latch_and_a_restart_arm_nothing_while_the_engine_is_still_silent`
+- `test_guard_st3_meanwhile_exits_stops_and_closers_run`
+- `test_guard_st3_an_engine_that_holds_nothing_need_not_be_heard`
+- `test_st4_no_entry_is_accepted_between_the_third_refusal_and_the_poll`
+- `test_st4_three_refusals_latch_although_the_stop_fills_before_the_poll`
+- `test_st6_a_latch_that_could_not_be_written_is_owed_and_nothing_is_armed_or_entered_until_it_stands`
+- `test_st6_the_count_of_polls_with_no_stop_is_owed_too`
+- `test_st8_a_sell_the_broker_takes_and_then_rejects_counts_for_the_latch_and_not_for_the_block`
+- `test_guard_st8_a_sell_that_worked_and_ended_unfilled_ends_the_count`
+- `test_st7_a_404_on_a_replaced_first_stop_after_a_restart_never_sells_a_trade_whose_own_stop_rests`
+- `test_guard_st7_a_first_stop_the_broker_shows_as_late_is_still_closed_for`
