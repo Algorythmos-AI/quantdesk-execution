@@ -262,7 +262,8 @@ Everything an engine needs to trade without quantdesk-api. `/v1/reconcile/{engin
   "budget_usd": 5000.0, "used_usd": 200.0, "left_usd": 4800.0,
   "positions": [
     {"intent_id": "qd-gap_hunter-20261201-0123456789abcdef", "asset_class": "stock", "symbol": "ABC", "occ": null,
-     "qty": 10, "avg_price": 20.0, "stop_price": 19.0, "protected_at_broker": true, "stop_order_ids": ["b-00002"]}
+     "qty": 10, "avg_price": 20.0, "stop_price": 19.0, "protected_at_broker": true, "stop_order_ids": ["b-00002"],
+     "broker_mark": 20.4, "broker_mark_at": "2026-12-01T15:30:58+00:00"}
   ],
   "working_orders": [
     {"client_order_id": null, "broker_order_id": "b-00002", "kind": "protect", "side": "sell", "type": "stop",
@@ -284,6 +285,18 @@ Everything an engine needs to trade without quantdesk-api. `/v1/reconcile/{engin
 - `protected_at_broker` is true only when a resting stop for at least the whole quantity was in the broker's
   open-orders list on the last poll (an OTO leg in `held` never counts).
 - `client_order_id` is null for an OTO stop leg.
+- `broker_mark`, `broker_mark_at`: the broker's own mark for the position (its positions row's `current_price`),
+  exactly as the gateway's latest good positions read gave it, and the time that read came back (UTC; the gateway's
+  clock, taken as the positions read returns, so it can be a little earlier than `reconcile.as_of`, which is taken
+  when the whole view is in). A second price for an engine whose own quote read failed, never a quote: the snapshot's
+  `mark_price` and `mark_at` are another price (the middle of the last market-data quote the gateway used, clamped
+  at zero) and are not in this answer. `broker_mark_at` is never the time of the answer: `as_of` less
+  `broker_mark_at` is how long ago the gateway was given the price (the read itself took some of the time before
+  that), and a poll whose read failed leaves both as the last good read gave them. `broker_mark` is a number, zero
+  or more; a zero the broker gave is passed on as zero. Both are null, and only together, when that read did not
+  show the position (a positions read lagging a fill), when the broker's row carried no price, or when its price was
+  negative, not a number, or too large to be carried as a JSON number (never `Infinity`): never a clamp, a stand-in
+  zero or a quote. The gateway makes no order decision on either.
 
 ## Read-only relays for market-data (no caller credential)
 

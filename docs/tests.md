@@ -1543,3 +1543,35 @@ the page, the close and the start), so DNE_SWEEP_FAILED always goes out before i
 
 - `test_expiry_sweep_budgets_against_the_timeout_jobs_yaml_gives_it`
 - `test_expiry_sweep_pages_before_its_timeout_however_many_contracts_expire` (12 and 60 contracts, the broker hung)
+
+## T3x: the engine state carries the broker's mark (unit/test_engine_state_carries_mark.py)
+
+Each position of `GET /v1/state/{engine}` carries `broker_mark` (the broker's own `current_price` for the position,
+as the latest good broker read gave it) and `broker_mark_at` (the time of that read, never of the answer). Both are
+null, and only together, when that read did not show the position or gave no usable price. The snapshot's
+`mark_price` stays the quote's.
+
+- `test_t3x_each_position_of_the_engine_state_carries_the_brokers_mark_and_the_time_of_its_read`
+- `test_t3x_after_a_read_that_failed_the_mark_is_still_the_last_read_one_with_that_reads_time`
+- `test_t3x_a_position_the_broker_gave_no_mark_for_carries_both_keys_as_null`
+- `test_t3x_a_position_the_latest_broker_read_did_not_show_carries_both_keys_as_null`
+- `test_t3x_a_mark_is_never_negative_and_its_time_is_null_only_with_a_null_price`
+- `test_t3x_everything_the_engine_state_carries_today_is_still_there_with_the_same_value` (guard: no key dropped or changed)
+- `test_t3x_the_published_snapshot_keeps_its_own_mark_the_quotes` (guard: the snapshot still passes its schema)
+- `test_t3x_an_engine_is_given_only_its_own_positions` (guard: `gap_hunter`, `options_clone`)
+
+Where the mark comes from (unit/test_engine_state_broker_mark_source.py): the broker's own price, exactly as its
+positions read gave it. Never the quote's middle (`Gateway._mark`), never a clamp, never a zero standing in for no
+price; a real zero is passed on.
+
+- `test_t3x_a_price_the_broker_did_not_give_is_null_with_a_null_time_never_a_stand_in` (absent, not a number, infinite, negative)
+- `test_t3x_a_real_price_is_given_as_the_broker_gave_it_with_the_time_of_that_read` (2.35, 0.01, 1234.5)
+- `test_t3x_a_price_too_large_for_a_number_of_the_answer_is_no_mark_never_infinity` (G-3: 1E+400, 9.9E+308, 1E+309)
+- `test_t3x_the_largest_price_a_number_can_carry_is_still_given`
+- `test_t3x_a_real_zero_from_the_broker_is_passed_on_as_zero`
+- `test_t3x_the_time_is_when_the_positions_read_came_back_not_the_end_of_a_view_with_a_slow_clock_read`
+- `test_t3x_the_quotes_mark_never_appears_in_the_engine_state_answer`
+- `test_t3x_the_brokers_mark_is_given_when_the_gateway_holds_no_quote_mark_at_all`
+- `test_t3x_a_positions_row_with_no_usable_current_price_is_read_as_no_price` (the adapter: no key, null, empty, not a price)
+- `test_t3x_a_current_price_that_is_not_a_number_is_read_as_no_price` (the adapter: NaN, Infinity, -Infinity)
+- `test_t3x_a_current_price_the_broker_gave_is_read_exactly` (the adapter: 2.35, 0, 0.00)

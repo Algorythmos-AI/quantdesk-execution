@@ -11416,6 +11416,202 @@ BREAKS += [
 ]
 
 
+# T3x: each position of the engine-state answer carries the broker's mark and the time of the read it came from
+T3X = "unit/test_engine_state_carries_mark.py"
+BREAKS += [
+    b(
+        "T3x",
+        f"{T3X}::test_t3x_each_position_of_the_engine_state_carries_the_brokers_mark_and_the_time_of_its_read",
+        "gateway.py",
+        "the mark is stamped with the time of the answer",
+        (
+            '        return {"broker_mark": float(px), "broker_mark_at": to_utc_iso(at)}',
+            '        return {"broker_mark": float(px), "broker_mark_at": to_utc_iso(self.now())}',
+        ),
+    ),
+    b(
+        "T3x",
+        f"{T3X}::test_t3x_after_a_read_that_failed_the_mark_is_still_the_last_read_one_with_that_reads_time",
+        "gateway.py",
+        "the mark is stamped with the time of the answer (after a failed read)",
+        (
+            '        return {"broker_mark": float(px), "broker_mark_at": to_utc_iso(at)}',
+            '        return {"broker_mark": float(px), "broker_mark_at": to_utc_iso(self.now())}',
+        ),
+    ),
+    b(
+        "T3x",
+        f"{T3X}::test_t3x_a_mark_is_never_negative_and_its_time_is_null_only_with_a_null_price",
+        "gateway.py",
+        "a negative price is handed on",
+        (
+            "        if px is None or at is None or not px.is_finite() or px < 0:",
+            "        if px is None or at is None:",
+        ),
+    ),
+    b(
+        "T3x",
+        f"{T3X}::test_t3x_a_position_the_broker_gave_no_mark_for_carries_both_keys_as_null",
+        "gateway.py",
+        "a missing price is given with a time",
+        (
+            "        if px is None or at is None or not px.is_finite() or px < 0:\n"
+            '            return {"broker_mark": None, "broker_mark_at": None}',
+            "        if px is None:\n"
+            '            return {"broker_mark": None, "broker_mark_at": to_utc_iso(self.now())}',
+        ),
+    ),
+    b(
+        "T3x",
+        f"{T3X}::test_t3x_a_position_the_latest_broker_read_did_not_show_carries_both_keys_as_null",
+        "gateway.py",
+        "a position the read did not show is given a price",
+        (
+            "        px = p.current_price if p is not None else None",
+            "        px = p.current_price if p is not None else Decimal(1)",
+        ),
+    ),
+    b(
+        "T3x",
+        f"{T3X}::test_t3x_the_published_snapshot_keeps_its_own_mark_the_quotes",
+        "gateway.py",
+        "the snapshot's mark is the broker's",
+        (
+            '                            **self._mark(p["intent_id"]),',
+            '                            "mark_price": p["broker_mark"],\n'
+            '                            "mark_at": p["broker_mark_at"],',
+        ),
+    ),
+]
+
+# T3x, where the mark comes from: the broker's own price as its positions read gave it; never the quote's middle
+# (`_mark`), never a clamp, never a zero standing in for no price
+T3S = "unit/test_engine_state_broker_mark_source.py"
+BREAKS += [
+    b(
+        "T3x",
+        f"{T3S}::test_t3x_the_quotes_mark_never_appears_in_the_engine_state_answer",
+        "gateway.py",
+        "the engine state is given the quote's mark under the broker's names",
+        (
+            "                        **self._broker_mark(t.symbol),",
+            '                        "broker_mark": self._mark(t.trade_id)["mark_price"],\n'
+            '                        "broker_mark_at": self._mark(t.trade_id)["mark_at"],',
+        ),
+    ),
+    b(
+        "T3x",
+        f"{T3S}::test_t3x_the_brokers_mark_is_given_when_the_gateway_holds_no_quote_mark_at_all",
+        "gateway.py",
+        "the engine state is given the quote's mark under the broker's names (no quote used)",
+        (
+            "                        **self._broker_mark(t.symbol),",
+            '                        "broker_mark": self._mark(t.trade_id)["mark_price"],\n'
+            '                        "broker_mark_at": self._mark(t.trade_id)["mark_at"],',
+        ),
+    ),
+    b(
+        "T3x",
+        f"{T3S}::test_t3x_a_price_the_broker_did_not_give_is_null_with_a_null_time_never_a_stand_in[absent]",
+        "gateway.py",
+        "a missing price is given as zero",
+        (
+            "        px = p.current_price if p is not None else None",
+            "        px = (p.current_price or Decimal(0)) if p is not None else None",
+        ),
+    ),
+    b(
+        "T3x",
+        f"{T3S}::test_t3x_a_price_the_broker_did_not_give_is_null_with_a_null_time_never_a_stand_in[negative]",
+        "gateway.py",
+        "a negative price is clamped to zero, as the quote's mark is",
+        (
+            "        if px is None or at is None or not px.is_finite() or px < 0:",
+            "        px = None if px is None or not px.is_finite() else max(px, Decimal(0))\n"
+            "        if px is None or at is None:",
+        ),
+    ),
+    b(
+        "T3x",
+        f"{T3S}::test_t3x_a_price_the_broker_did_not_give_is_null_with_a_null_time_never_a_stand_in[not_a_number]",
+        "gateway.py",
+        "a price that is not a number is not turned away as a decimal (the read then raises)",
+        (
+            "        if px is None or at is None or not px.is_finite() or px < 0:",
+            "        if px is None or at is None or px < 0:",
+        ),
+    ),
+    b(
+        "T3x",
+        f"{T3S}::test_t3x_a_price_too_large_for_a_number_of_the_answer_is_no_mark_never_infinity[1E+400]",
+        "gateway.py",
+        "a price too large for a float is handed on as Infinity",
+        ("        if not math.isfinite(float(px)):  # G-3", "        if False:  # G-3"),
+    ),
+    b(
+        "T3x",
+        f"{T3S}::test_t3x_the_largest_price_a_number_can_carry_is_still_given",
+        "gateway.py",
+        "a large price a float can carry is taken for no price",
+        ("        if not math.isfinite(float(px)):  # G-3", "        if float(px) > 1e300:  # G-3"),
+    ),
+    b(
+        "T3x",
+        f"{T3S}::test_t3x_a_real_zero_from_the_broker_is_passed_on_as_zero",
+        "gateway.py",
+        "a real zero is taken for no price",
+        (
+            "        if px is None or at is None or not px.is_finite() or px < 0:",
+            "        if not px or at is None or not px.is_finite() or px < 0:",
+        ),
+    ),
+    b(
+        "T3x",
+        f"{T3S}::test_t3x_a_real_price_is_given_as_the_broker_gave_it_with_the_time_of_that_read[2.35]",
+        "gateway.py",
+        "the mark is stamped with the time of the answer",
+        (
+            '        return {"broker_mark": float(px), "broker_mark_at": to_utc_iso(at)}',
+            '        return {"broker_mark": float(px), "broker_mark_at": to_utc_iso(self.now())}',
+        ),
+    ),
+    b(
+        "T3x",
+        f"{T3S}::test_t3x_the_time_is_when_the_positions_read_came_back_not_the_end_of_a_view_with_a_slow_clock_read",
+        "gateway.py",
+        "the mark is dated at the end of the view, after the clock read",
+        ("        self._positions_at = positions_at  # with", "        self._positions_at = self.now()  # with"),
+    ),
+    b(
+        "T3x",
+        f"{T3X}::test_t3x_after_a_read_that_failed_the_mark_is_still_the_last_read_one_with_that_reads_time",
+        "gateway.py",
+        "the time of a read that failed is kept for the mark",
+        (
+            "            return None\n        positions_at = self.now()",
+            "            self._positions_at = self.now()\n            return None\n        positions_at = self.now()",
+        ),
+    ),
+    b(
+        "T3x",
+        f"{T3S}::test_t3x_a_positions_row_with_no_usable_current_price_is_read_as_no_price[row0]",
+        "broker/alpaca.py",
+        "a positions row without a current price is read as zero",
+        (
+            '        current_price=_dec(p.get("current_price")),',
+            '        current_price=_dec(p.get("current_price")) or Decimal(0),',
+        ),
+    ),
+    b(
+        "T3x",
+        f"{T3S}::test_t3x_a_current_price_that_is_not_a_number_is_read_as_no_price[NaN]",
+        "broker/alpaca.py",
+        "a price that is not finite is read as a price",
+        ("    return d if d.is_finite() else None", "    return d"),
+    ),
+]
+
+
 def run(test: str) -> bool:
     r = subprocess.run(
         [PY, "-m", "pytest", "-q", "-x", "-o", "addopts=", f"tests/{test}"],
