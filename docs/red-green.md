@@ -1592,3 +1592,25 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | ST-7 | `test_guard_st7_a_first_stop_the_broker_shows_as_late_is_still_closed_for` | a trade with a stop resting now is never judged late (`protect/first_stop.py`) | yes | yes |
 | ST-8 | `test_st8_a_sell_the_broker_takes_and_then_rejects_counts_for_the_latch_and_not_for_the_block` | a sell rejected after it was taken counts as one that was taken (`oms/manager.py`) | yes | yes |
 | ST-8 | `test_guard_st8_a_sell_that_worked_and_ended_unfilled_ends_the_count` | a sell the broker took does not end the count (`oms/manager.py`) | yes | yes |
+| GS-1 | `test_gs1_every_trade_of_every_silent_engine_is_closed_on_though_no_buyer_takes_the_first[False]` | a latch that cannot be written ends the silent engines' closes (`risk/standing.py`) | yes | yes |
+| GS-1 | `test_gs1_every_trade_of_every_silent_engine_is_closed_on_though_no_buyer_takes_the_first[True]` | only the first of the silent engines' trades is closed (`risk/standing.py`) | yes | yes |
+| GS-4 | `test_gs4_a_latch_not_written_is_owed_though_its_condition_is_over` | a latch that could not be written is forgotten when its condition ends (`risk/standing.py`) | yes | yes |
+| GS-6 | `test_gs6_a_second_episode_of_the_day_is_paged_again` | a latch is paged once a day (`risk/standing.py`) | yes | yes |
+| GS-6 | `test_guard_gs6_a_file_removed_while_its_condition_holds_is_back_and_not_paged_again` | a latch still in force is taken as cleared (`risk/standing.py`) | yes | yes |
+| GS-6 | `test_gs6_an_unexpected_error_in_the_exit_hook_is_logged_with_its_class_and_the_exit_goes_out` | a fault of the exit hook is not logged (`risk/standing.py`) | yes | yes |
+| GS-6 | `test_gs6_a_check_that_still_fails_is_not_paged_as_over_while_the_view_is_gone` | a poll with no view says that a failing check is well (`gateway.py`) | yes | yes |
+| GS | `test_a_latch_the_hook_cannot_write_disarms_at_once_as_an_unreadable_latch` | a latch the exit hook cannot write is paged and disarms only at the next poll (`risk/standing.py`) | yes | yes |
+| GS | `test_a_stop_move_starts_no_five_minutes_and_is_no_blind_exit` | a stop move is taken as an exit (`risk/standing.py`) | yes | yes |
+| GS | `test_a_blind_exit_posted_again_after_the_owner_cleared_the_latch_trips_nothing` | an exit posted again is a new one (`risk/standing.py`) | yes | yes |
+| GS | `test_a_first_stop_is_late_at_sixty_seconds_and_not_at_fifty_nine` | a first stop is late after fifty-nine seconds (`risk/limits.py`) | yes | yes |
+| GS | `test_a_first_stop_is_late_at_sixty_seconds_and_not_at_fifty_nine` | a first stop is late only after its sixtieth second (`protect/first_stop.py`) | yes | yes |
+| GS | `test_a_first_stop_is_not_judged_on_a_view_that_was_not_read` | a first stop is judged on a view that was not read (`risk/standing.py`) | yes | yes |
+| GS | `test_a_trade_the_manager_gave_up_is_not_judged_late_too` | a trade given up is judged late too (`risk/standing.py`) | yes | yes |
+| GS | `test_a_stop_the_broker_took_sixty_seconds_after_the_fill_is_in_time[60-True]` | a stop taken at the sixtieth second is late (`protect/first_stop.py`) | yes | yes |
+| GS | `test_a_late_trades_next_try_is_due_a_minute_after_the_last[60-True]` | a late trade's next try waits past the minute (`risk/standing.py`) | yes | yes |
+| GS | `test_an_engine_is_silent_at_six_hundred_seconds_and_not_at_five_ninety_nine` | an engine is silent after 601 seconds (`risk/limits.py`) | yes | yes |
+| GS | `test_an_engine_is_silent_at_six_hundred_seconds_and_not_at_five_ninety_nine` | an engine is silent only after its six hundredth second (`risk/standing.py`) | yes | yes |
+| GS | `test_an_exit_is_not_flat_at_three_hundred_seconds_and_not_at_two_ninety_nine` | an exit has 301 seconds (`risk/limits.py`) | yes | yes |
+| GS | `test_an_exit_is_not_flat_at_three_hundred_seconds_and_not_at_two_ninety_nine` | an exit is late only after its three hundredth second (`risk/standing.py`) | yes | yes |
+| GS | `test_a_position_is_held_past_the_close_from_the_very_second_of_the_close[0-True]` | the close itself is not past the close (`risk/standing.py`) | yes | yes |
+| GS | `test_the_wait_for_a_first_heartbeat_is_paged_at_a_hundred_and_twenty_seconds_and_not_before` | the wait for a first heartbeat is paged only after its hundred and twentieth second (`risk/standing.py`) | yes | yes |

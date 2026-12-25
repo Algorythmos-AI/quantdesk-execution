@@ -8763,8 +8763,8 @@ BREAKS += [
         "gateway.py",
         "a lost lease is not one of the damped conditions",
         (
-            'DAMPED: Final = frozenset({"LEASE_LOST", "BROKER_RATE_LIMITED"})',
-            'DAMPED: Final = frozenset({"BROKER_RATE_LIMITED"})',
+            'DAMPED: Final = frozenset({"LEASE_LOST", "BROKER_RATE_LIMITED", "STANDING',
+            'DAMPED: Final = frozenset({"BROKER_RATE_LIMITED", "STANDING',
         ),
     ),
     b(
@@ -8773,8 +8773,8 @@ BREAKS += [
         "gateway.py",
         "rate-limited stops are not one of the damped conditions",
         (
-            'DAMPED: Final = frozenset({"LEASE_LOST", "BROKER_RATE_LIMITED"})',
-            'DAMPED: Final = frozenset({"LEASE_LOST"})',
+            'DAMPED: Final = frozenset({"LEASE_LOST", "BROKER_RATE_LIMITED", "STANDING',
+            'DAMPED: Final = frozenset({"LEASE_LOST", "STANDING',
         ),
     ),
     b(
@@ -8933,8 +8933,8 @@ BREAKS += [
         "gateway.py",
         "rate-limited stops that are back are held for thirty seconds only",
         (
-            '"BROKER_RATE_LIMITED": 60.0}',
-            '"BROKER_RATE_LIMITED": 30.0}',
+            '"BROKER_RATE_LIMITED": 60.0,',
+            '"BROKER_RATE_LIMITED": 30.0,',
         ),
     ),
     b(
@@ -12937,7 +12937,7 @@ BREAKS += [
             '            self._trip(BLIND_EXITS, holds=False)\n            raise KeyError("blind")\n',
         ),
         (
-            "        except Exception:  # noqa: BLE001 — no exit waits on a stop; told as a latch that could not be kept\n",
+            "        except Exception as e:  # noqa: BLE001 — no exit waits on a stop; told as a latch that could not be kept\n",
             "        except OSError:\n",
         ),
     ),
@@ -13132,7 +13132,7 @@ BREAKS += [
         ST,
         "only a latch's own fault is kept from the exit",
         (
-            "        except Exception:  # noqa: BLE001 — no exit waits on a stop; told as a latch that could not be kept\n",
+            "        except Exception as e:  # noqa: BLE001 — no exit waits on a stop; told as a latch that could not be kept\n",
             "        except OSError:\n",
         ),
     ),
@@ -13162,6 +13162,7 @@ SR = "unit/test_standing_stops_removed.py"
 SJ = "unit/test_standing_stops_judged.py"
 CT = "unit/test_standing_stops_closer_time.py"
 LF = "unit/test_standing_stops_latch_first.py"
+ED = "unit/test_standing_stops_edges.py"
 _LATCH_FAULTS_ONLY = (
     "        except Exception as e:  # noqa: BLE001 — see the module's text: told, and never in the way of the poll\n",
     "        except (OSError, ValueError, TypeError) as e:\n",
@@ -13580,6 +13581,180 @@ BREAKS += [
         "oms/manager.py",
         "a sell the broker took does not end the count",
         ("            t.broker_sell_refusals = 0\n", ""),
+    ),
+    # ---- GS-1 to GS-6 (the general review), and each threshold at its exact second ------------------------------
+    b(
+        "GS-1",
+        f"{ED}::test_gs1_every_trade_of_every_silent_engine_is_closed_on_though_no_buyer_takes_the_first[False]",
+        ST,
+        "a latch that cannot be written ends the silent engines' closes",
+        (
+            "                fault = e\n        for t in self._in_turn(held):",
+            "                raise\n        for t in self._in_turn(held):",
+        ),
+    ),
+    b(
+        "GS-1",
+        f"{ED}::test_gs1_every_trade_of_every_silent_engine_is_closed_on_though_no_buyer_takes_the_first[True]",
+        ST,
+        "only the first of the silent engines' trades is closed",
+        ("for t in self._in_turn(held):", "for t in held[:1]:"),
+    ),
+    b(
+        "GS-4",
+        f"{ED}::test_gs4_a_latch_not_written_is_owed_though_its_condition_is_over",
+        ST,
+        "a latch that could not be written is forgotten when its condition ends",
+        ("        self._owed[kind] = None\n", ""),
+        ("        del self._owed[kind]\n", ""),
+    ),
+    b(
+        "GS-6",
+        f"{ED}::test_gs6_a_second_episode_of_the_day_is_paged_again",
+        ST,
+        "a latch is paged once a day",
+        ("                gw._paged.discard(code)\n", ""),
+    ),
+    b(
+        "GS-6",
+        f"{ED}::test_guard_gs6_a_file_removed_while_its_condition_holds_is_back_and_not_paged_again",
+        ST,
+        "a latch still in force is taken as cleared",
+        (
+            'if code in gw._paged and not {kind, f"{kind}:unreadable"} & {*standing, *self._holding, *self._owed}:',
+            "if code in gw._paged and standing != []:",
+        ),
+    ),
+    b(
+        "GS-6",
+        f"{ED}::test_gs6_an_unexpected_error_in_the_exit_hook_is_logged_with_its_class_and_the_exit_goes_out",
+        ST,
+        "a fault of the exit hook is not logged",
+        (
+            '                self.gw.log("standing_check_failed", check="asked", error=type(e).__name__)\n',
+            "                pass\n",
+        ),
+    ),
+    b(
+        "GS-6",
+        f"{ED}::test_gs6_a_check_that_still_fails_is_not_paged_as_over_while_the_view_is_gone",
+        "gateway.py",
+        "a poll with no view says that a failing check is well",
+        ("                self.standing.unjudged()\n", "                pass\n"),
+    ),
+    b(
+        "GS",
+        f"{ED}::test_a_latch_the_hook_cannot_write_disarms_at_once_as_an_unreadable_latch",
+        ST,
+        "a latch the exit hook cannot write is paged and disarms only at the next poll",
+        (
+            "                self._asked(intent, t)\n            except (OSError, ValueError, TypeError):\n",
+            "                self._asked(intent, t)\n            except (ValueError, TypeError):\n",
+        ),
+    ),
+    b(
+        "GS",
+        f"{ED}::test_a_stop_move_starts_no_five_minutes_and_is_no_blind_exit",
+        ST,
+        "a stop move is taken as an exit",
+        (
+            'if kind not in CLOSING or intent["intent_id"] in t.exit_intents:',
+            'if intent["intent_id"] in t.exit_intents:',
+        ),
+    ),
+    b(
+        "GS",
+        f"{ED}::test_a_blind_exit_posted_again_after_the_owner_cleared_the_latch_trips_nothing",
+        ST,
+        "an exit posted again is a new one",
+        ('if kind not in CLOSING or intent["intent_id"] in t.exit_intents:', "if kind not in CLOSING:"),
+    ),
+    b(
+        "GS",
+        f"{ED}::test_a_first_stop_is_late_at_sixty_seconds_and_not_at_fifty_nine",
+        "risk/limits.py",
+        "a first stop is late after fifty-nine seconds",
+        ("first_stop_s: float = 60.0", "first_stop_s: float = 59.0"),
+    ),
+    b(
+        "GS",
+        f"{ED}::test_a_first_stop_is_late_at_sixty_seconds_and_not_at_fifty_nine",
+        "protect/first_stop.py",
+        "a first stop is late only after its sixtieth second",
+        (".total_seconds() >= limit_s", ".total_seconds() > limit_s"),
+    ),
+    b(
+        "GS",
+        f"{ED}::test_a_first_stop_is_not_judged_on_a_view_that_was_not_read",
+        ST,
+        "a first stop is judged on a view that was not read",
+        ("if fresh and not late and", "if not late and"),
+    ),
+    b(
+        "GS",
+        f"{ED}::test_a_trade_the_manager_gave_up_is_not_judged_late_too",
+        ST,
+        "a trade given up is judged late too",
+        (
+            "and not t.protect_given_up and t.trade_id not in self._stop_in_time",
+            "and t.trade_id not in self._stop_in_time",
+        ),
+    ),
+    b(
+        "GS",
+        f"{ED}::test_a_stop_the_broker_took_sixty_seconds_after_the_fill_is_in_time[60-True]",
+        "protect/first_stop.py",
+        "a stop taken at the sixtieth second is late",
+        (".total_seconds() <= limit_s", ".total_seconds() < limit_s"),
+    ),
+    b(
+        "GS",
+        f"{ED}::test_a_late_trades_next_try_is_due_a_minute_after_the_last[60-True]",
+        ST,
+        "a late trade's next try waits past the minute",
+        (" >= GIVE_UP_EVERY or", " > GIVE_UP_EVERY or"),
+    ),
+    b(
+        "GS",
+        f"{ED}::test_an_engine_is_silent_at_six_hundred_seconds_and_not_at_five_ninety_nine",
+        "risk/limits.py",
+        "an engine is silent after 601 seconds",
+        ("engine_silent_s: float = 600.0", "engine_silent_s: float = 601.0"),
+    ),
+    b(
+        "GS",
+        f"{ED}::test_an_engine_is_silent_at_six_hundred_seconds_and_not_at_five_ninety_nine",
+        ST,
+        "an engine is silent only after its six hundredth second",
+        ("return silent >= gw.lim", "return silent > gw.lim"),
+    ),
+    b(
+        "GS",
+        f"{ED}::test_an_exit_is_not_flat_at_three_hundred_seconds_and_not_at_two_ninety_nine",
+        "risk/limits.py",
+        "an exit has 301 seconds",
+        ("exit_not_flat_s: float = 300.0", "exit_not_flat_s: float = 301.0"),
+    ),
+    b(
+        "GS",
+        f"{ED}::test_an_exit_is_not_flat_at_three_hundred_seconds_and_not_at_two_ninety_nine",
+        ST,
+        "an exit is late only after its three hundredth second",
+        ("fromisoformat(t.exit_asked_at) >= limit", "fromisoformat(t.exit_asked_at) > limit"),
+    ),
+    b(
+        "GS",
+        f"{ED}::test_a_position_is_held_past_the_close_from_the_very_second_of_the_close[0-True]",
+        ST,
+        "the close itself is not past the close",
+        ("gw.now() >= close\n", "gw.now() > close\n"),
+    ),
+    b(
+        "GS",
+        f"{ED}::test_the_wait_for_a_first_heartbeat_is_paged_at_a_hundred_and_twenty_seconds_and_not_before",
+        ST,
+        "the wait for a first heartbeat is paged only after its hundred and twentieth second",
+        ("- self._started >= UNHEARD_QUIET_S", "- self._started > UNHEARD_QUIET_S"),
     ),
 ]
 
