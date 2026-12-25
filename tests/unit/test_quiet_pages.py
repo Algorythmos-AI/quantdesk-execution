@@ -23,7 +23,7 @@ from doubles.rig import OCC, Rig
 from quantdesk_execution import jobs, runtime
 from quantdesk_execution.broker.base import TransportError
 from quantdesk_execution.config import Settings
-from quantdesk_execution.quiet import MARK, RINGS, QuietHours, QuietPages
+from quantdesk_execution.quiet import MARK, RINGS, QuietHours, QuietPages, listed
 from quantdesk_execution.risk.latches import STANDING
 from quantdesk_execution.types import AssetClass
 
@@ -530,3 +530,11 @@ def test_qp_joined_an_option_an_engine_cannot_flatten_rings_five_minutes_on_thou
         r.gw.poll()
     assert t.held == 1 and "FLATTEN_LADDER_EXHAUSTED" not in r.pages
     assert _keys(f, "LATCH_EXIT_NOT_FLAT") == {runtime.page_key("LATCH_EXIT_NOT_FLAT", IN)}
+
+
+@pytest.mark.parametrize("tail", ["", "_T1", "_2", "_2_T1", "_12_T34"])
+def test_qp_a_listed_page_rings_whatever_numbers_follow_its_code(tail: str) -> None:
+    """A trade's number, and the number of an outage (the second loss of the database pages as `<CODE>_2`)."""
+    q = quiet(lambda: False)
+    assert listed("DATABASE_LOST_NO_STOP" + tail) and q.suffix("DATABASE_LOST_NO_STOP" + tail) == MARK
+    assert not listed("LEASE_LOST" + tail) and not listed("DATABASE_LOST_NO_STOP_KEPT" + tail)

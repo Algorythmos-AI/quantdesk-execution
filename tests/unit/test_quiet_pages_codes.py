@@ -41,8 +41,11 @@ SILENT = {
     "LEASE_LOST": "connection",
     "TRADE_STREAM_DOWN": "connection",
     # a latch alone
+    "LATCH_CORRELATED": "latch",
+    "LATCH_DAY": "latch",
     "LATCH_STOP_SLIPPAGE": "latch",
     "LATCH_UNREADABLE": "latch",
+    "LATCH_WEEK": "latch",
     # tried again at the next poll; one of the ringing pages follows when it goes on
     "BROKER_DUPLICATE": "retried",
     "BROKER_ERROR": "retried",
@@ -106,8 +109,8 @@ SILENT = {
 FAMILIES = {"DISARMED_": "disarm", "BROKER_REJECTED_ENTRY_": "entries"}
 # where a code cannot be worked out from the text, and why that is right
 PLACES = {
-    ("__main__.py", "account_refused"): "the policy's reasons: the process refuses to start, and sends nothing",
-    ("gateway.py", "_reconcile"): "reconcile's findings: each is taken where `rep.codes` gets it",
+    ("__main__.py", "account_refused", "code"): "the policy's reasons: the process refuses to start, and sends nothing",
+    ("gateway.py", "_reconcile", "c"): "reconcile's findings: each is taken where `rep.codes` gets it",
 }
 # takes a page function by position, and keeps it under the name `page`
 TAKES_PAGE = {"KillController"}
@@ -125,9 +128,15 @@ class Pages:
             self._names(tree)
         self.calls = [(f, fn, c) for f, tree in self.trees.items() for fn, c in _calls(tree, None)]
         self.sinks = {"page": 0}  # the function's name -> which of its arguments is the code
+        self.numbers = {  # a function that only puts a number after the code it is given: `return f"{code}_{n}"`
+            fn.name: [p.arg for p in fn.args.args if p.arg != "self"].index(names[0])
+            for tree in self.trees.values()
+            for fn in ast.walk(tree)
+            if isinstance(fn, ast.FunctionDef) and (names := _returned(fn))
+        }
         self.codes: dict[str, set[str]] = {}
         self.families: set[str] = set()
-        self.unknown: set[tuple[str, str]] = set()
+        self.unknown: set[tuple[str, str, str]] = set()
         while self._more_sinks():
             pass
         self.handed_on = sorted(self._handed_on())
@@ -153,12 +162,18 @@ class Pages:
 
     def _more_sinks(self) -> bool:
         found = False
+        for tree in self.trees.values():  # kept under another name: `self._page = page`
+            for n in ast.walk(tree):
+                for to, v in _pairs(n) if isinstance(n, ast.Assign) else ():
+                    kept = isinstance(to, ast.Attribute) and isinstance(v, ast.Name) and v.id == "page"
+                    if kept and isinstance(to, ast.Attribute) and to.attr not in self.sinks:
+                        self.sinks[to.attr], found = 0, True
         for _, fn, c in self.calls:
             name = _called(c)
             if fn is None or name not in self.sinks or (a := _arg(c, self.sinks[name])) is None:
                 continue
             params = [p.arg for p in fn.args.args if p.arg not in ("self", "cls")]
-            given = [n for n in _given(a) if n in params]
+            given = [n for n in _given(a, self.numbers) if n in params]
             if given and fn.name not in self.sinks:
                 self.sinks[fn.name], found = params.index(given[0]), True
         return found
@@ -171,7 +186,7 @@ class Pages:
             fine |= {id(k.value) for k in ast.walk(tree) if isinstance(k, ast.keyword) and k.arg == "page"}
             for n in ast.walk(tree):
                 if isinstance(n, ast.Assign):
-                    fine |= {id(v) for to, v in _pairs(n) if isinstance(to, ast.Attribute) and to.attr == "page"}
+                    fine |= {id(v) for to, v in _pairs(n) if isinstance(to, ast.Attribute) and to.attr in self.sinks}
             fine |= {
                 id(x) for c in ast.walk(tree) if isinstance(c, ast.Call) and _called(c) in TAKES_PAGE for x in c.args
             }
@@ -190,11 +205,11 @@ class Pages:
 
     def _take(self, f: str, fn: ast.FunctionDef | None, a: ast.expr) -> None:
         where = fn.name if fn is not None else ""
-        if fn is not None and where in self.sinks and set(_given(a)) & {p.arg for p in fn.args.args}:
+        if fn is not None and where in self.sinks and set(_given(a, self.numbers)) & {p.arg for p in fn.args.args}:
             return  # its callers' codes: each is taken at its own call
         got = self._values(fn, a, 0)
         if got is None:
-            self.unknown.add((f, where))
+            self.unknown.add((f, where, ast.unparse(a)))
             return
         for code in got:
             if code.endswith("*"):
@@ -214,6 +229,9 @@ class Pages:
             return self._all(fn, a.values, depth)
         if isinstance(a, ast.Subscript):
             return self._values(fn, a.value, depth + 1)
+        if isinstance(a, ast.Call) and _called(a) in self.numbers:
+            x = _arg(a, self.numbers[_called(a)])
+            return None if x is None else self._values(fn, x, depth + 1)
         if isinstance(a, ast.Call) and _called(a) == "getattr" and ast.unparse(a.args[1]) == "'code'":
             rest = self._all(fn, a.args[2:], depth)
             return None if rest is None else self.errors | rest
@@ -239,17 +257,28 @@ class Pages:
         return out
 
 
-def _given(a: ast.expr) -> list[str]:
-    """The names whose value is the code itself (or its beginning), not one that only chooses between two codes."""
+def _given(a: ast.expr, numbers: dict[str, int]) -> list[str]:
+    """The names whose value is the code itself, not one that only chooses between two codes. A number may follow the
+    code (`_T3`, `_2`: `quiet.listed` takes both off); anything else after it makes another code, and is not told."""
     if isinstance(a, ast.Name):
         return [a.id]
     if isinstance(a, ast.IfExp):
-        return _given(a.body) + _given(a.orelse)
-    if isinstance(a, ast.Subscript):
-        return _given(a.value)
-    if isinstance(a, ast.JoinedStr) and isinstance(a.values[0], ast.FormattedValue):
-        return _given(a.values[0].value)
+        return _given(a.body, numbers) + _given(a.orelse, numbers)
+    if isinstance(a, ast.Call) and _called(a) in numbers and (x := _arg(a, numbers[_called(a)])) is not None:
+        return _given(x, numbers)
+    if isinstance(a, ast.JoinedStr) and isinstance(a.values[0], ast.FormattedValue) and len(a.values) == 3:
+        mid = a.values[1]
+        if isinstance(mid, ast.Constant) and mid.value in ("_T", "_"):
+            return _given(a.values[0].value, numbers)
     return []
+
+
+def _returned(fn: ast.FunctionDef) -> list[str]:
+    """The parameter `fn` gives back as it is or with a number after it, when that is all it does."""
+    params = [p.arg for p in fn.args.args if p.arg != "self"]
+    given = [_given(n.value, {}) for n in ast.walk(fn) if isinstance(n, ast.Return) and n.value is not None]
+    names = {x for g in given for x in g}
+    return sorted(names) if given and all(given) and len(names) == 1 and names <= set(params) else []
 
 
 def _calls(node: ast.AST, fn: ast.FunctionDef | None) -> Iterator[tuple[ast.FunctionDef | None, ast.Call]]:
@@ -288,7 +317,7 @@ def undecided(p: Pages) -> list[str]:
     """What is on neither list, and every page whose code cannot be told: one line each, with its place."""
     out = [f"{c} ({', '.join(sorted(at))})" for c, at in p.codes.items() if c not in RINGS and c not in SILENT]
     out += [f"{f}*" for f in p.families if f not in FAMILIES]
-    out += [f"a code that cannot be worked out: {f} {fn}" for f, fn in p.unknown if (f, fn) not in PLACES]
+    out += [f"a code that cannot be worked out: {' '.join(x)}" for x in p.unknown if x not in PLACES]
     return sorted(out + [f"pages from a place that is not followed: {x}" for x in p.handed_on])
 
 
@@ -303,7 +332,12 @@ def test_qp_no_code_is_on_both_lists_and_every_silent_one_says_why_in_a_word() -
 
 def test_qp_the_silent_list_and_the_places_hold_nothing_that_is_gone() -> None:
     p = Pages(SRC)
-    assert SILENT.keys() - p.codes.keys() == set() and FAMILIES.keys() == p.families and PLACES.keys() == p.unknown
+    latches = {f"LATCH_{k.upper()}" for k in p.kinds}  # decided for each, paged or not
+    assert (
+        SILENT.keys() - p.codes.keys() - latches == set()
+        and FAMILIES.keys() == p.families
+        and PLACES.keys() == p.unknown
+    )
 
 
 @pytest.mark.parametrize(
@@ -324,7 +358,15 @@ def test_qp_the_silent_list_and_the_places_hold_nothing_that_is_gone() -> None:
         ("def f(gw, d):\n    for c in d:\n        gw.page(c)", "a code that cannot be worked out: x.py f"),
         ("def f(gw):\n    Watch(gw, tell=gw.page)", "not followed: x.py gw.page"),
         ("def f(page):\n    Watch(page)", "not followed: x.py page"),
-        ("class W:\n    def __init__(self, page):\n        self.tell = page", "not followed: x.py page"),
+        (
+            'class W:\n    def __init__(self, page):\n        self._alarm = page\n    def f(self):\n        self._alarm("BRAND_NEW")',
+            "BRAND_NEW (x.py:",
+        ),
+        (
+            'def nth(code, n):\n    return code if n < 2 else f"{code}_{n}"\ndef f(gw, n):\n    gw.page(nth("BRAND_NEW", n))',
+            "BRAND_NEW (x.py:",
+        ),
+        ('def say(gw, code, k):\n    gw.page(f"{code}_{k}_MORE")', "a code that cannot be worked out: x.py say"),
         ("def f(gw):\n    tell = gw._page_once", "not followed: x.py gw._page_once"),
         ('def f(pager):\n    pager.fire("k", "t", "m", 5)', "not followed: x.py pager.fire"),
         ("def f(gw, d):\n    gw.page(d.pop())", "a code that cannot be worked out: x.py f"),
