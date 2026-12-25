@@ -193,7 +193,7 @@ class StandingStops:
     def _save(self, t: Trade) -> None:
         """The latch is what counts, and it is tried whatever becomes of this: never raises."""
         with contextlib.suppress(Exception):
-            self.gw.oms.save(t, strict=True)  # a disk that refuses it raises: not on the file then
+            self.gw.oms.save(t)  # one the disk refuses is the manager's to write again (`OMS.save_again`, every poll)
             self._on_file[t.trade_id] = dict(t.latched)
 
     def _save_marks(self) -> None:
@@ -426,7 +426,7 @@ class StandingStops:
         """The trade is still one a closer here goes on with."""
         if t.held <= 0 or t.state not in ("open", "exiting") or self.gw.oms._working_sell(t) is not None:
             return False
-        return self._due(t) if _late(t) else (t.engine in self.gw.engines and self._silent(t.engine))
+        return self._due(t) if _late(t) else self.closes(t)
 
     # ---- each poll -------------------------------------------------------------------------------------------
     def poll(self, *, fresh: bool) -> None:
@@ -559,6 +559,11 @@ class StandingStops:
         mono, age = gw.hb.monotonic(), gw.hb.age_s(engine)
         silent = min(mono - self._started if age is None else age, mono - self._session_since)
         return silent >= gw.lim.engine_silent_s
+
+    def closes(self, t: Trade) -> bool:
+        """The gateway closes the trade `t` by itself because its engine is silent. Also what `OwnFlatten` counts and
+        `Gateway._own_close_due` leaves to it: a trade of no engine (a delivery) is closed by no silence."""
+        return t.engine in self.gw.engines and self._silent(t.engine)
 
     def _silent_engines(self) -> None:
         gw = self.gw

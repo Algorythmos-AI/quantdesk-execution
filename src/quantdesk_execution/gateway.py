@@ -2726,12 +2726,12 @@ class Gateway:
         return None
 
     def _own_close_due(self, t: Trade) -> bool:
-        """Execution's own close of the trade has begun or is due: kill 3, the session's end or the expiry flatten, each
-        run at every poll until the trade is flat. An exit posted again then would take the stop away and wait at its
+        """Execution's own close of the trade has begun or is due: kill 3, a silent engine, the session's end or the
+        expiry flatten, each run at every poll until the trade is flat. An exit posted again then would take the stop away and wait at its
         old limit in front of it. Not a trade given up: its close is tried once a minute, and a held exit may be
         sooner."""
         state = self.kill.reading(t.engine, self.market_halt).state
-        if state is not None and state >= KillState.FLATTEN:
+        if (state is not None and state >= KillState.FLATTEN) or self.standing.closes(t):
             return True
         close = self._close_at()
         if close is None:

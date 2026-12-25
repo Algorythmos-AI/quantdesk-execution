@@ -14129,7 +14129,7 @@ BREAKS += [
         f"{QPF}::test_qp_joined_the_close_for_a_silent_engine_is_paged_once_after_five_minutes",
         "risk/own_flatten.py",
         "the close for a silent engine does not count",
-        ("        if gw.standing._silent(t.engine):", "        if False:"),
+        ("        if gw.standing.closes(t):", "        if False:"),
     ),
     b(
         "QP",
@@ -14147,6 +14147,33 @@ BREAKS += [
             "        t.own_flatten_at = at  #",
             "        t.flatten_attempts += 1\n        t.own_flatten_at = at  #",
         ),
+    ),
+]
+
+
+# what only the joined branches have: two of them answer for the same trade
+JSO = "unit/test_joined_silent_outage.py"
+BREAKS += [
+    b(
+        "JOIN",
+        f"{JSO}::test_joined_an_exit_held_over_an_outage_does_not_go_out_in_front_of_a_silent_engine_s_close",
+        "gateway.py",
+        "a held exit does not know the close for a silent engine",
+        (" or self.standing.closes(t):", ":"),
+    ),
+    b(
+        "JOIN",
+        f"{JSO}::test_joined_a_silent_engine_s_trade_in_an_outage_ends_closed_or_under_its_stop",
+        "risk/standing.py",
+        "the trade the database rule leaves to the silent engine's closer is left by that one too",
+        ("            self._close(t, ENGINE_SILENT)\n", "            pass\n"),
+    ),
+    b(
+        "JOIN",
+        f"{JSO}::test_joined_a_delivery_is_no_silent_engine_s_trade",
+        "risk/standing.py",
+        "a delivery is said to be closed by its engine's silence",
+        ("return t.engine in self.gw.engines and self._silent(t.engine)", "return self._silent(t.engine)"),
     ),
 ]
 

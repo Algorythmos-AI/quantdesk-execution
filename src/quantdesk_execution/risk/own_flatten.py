@@ -75,7 +75,7 @@ class OwnFlatten:
                 return True
         if t.engine not in gw.engines:
             return False  # a delivery is of no engine: a kill does not close it (`KillController.apply`)
-        if gw.standing._silent(t.engine):  # its closer's own question, not a copy of it
+        if gw.standing.closes(t):  # its closer's own question, not a copy of it
             return True
         kill = gw.kill.reading(t.engine, gw.market_halt)
         if kill.state is not None and kill.state >= KillState.FLATTEN:
