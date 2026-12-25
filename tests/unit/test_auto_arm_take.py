@@ -410,6 +410,11 @@ def test_take_report_document_is_the_apis_arm_taken_schema_and_nothing_else() ->
     ("answer", "want"),
     [
         ((200, ()), "noted"),
+        ((200, []), "noted"),
+        ((200, ("TAKE_REFUSED",)), "not_known"),  # a 200 that carries a code is not the api taking note
+        ((200, ("NOT_TAKEN_BY_DEADLINE",)), "not_known"),
+        ((200, None), "not_known"),
+        ((200, "stored"), "not_known"),
         ((409, ("NO_SUCH_ARMING",)), "refused"),
         ((409, ("TAKE_REFUSED",)), "refused"),
         ((409, ("NOT_TAKEN_BY_DEADLINE",)), "refused"),
@@ -512,3 +517,43 @@ def test_take_the_api_refusing_the_report_of_a_refused_take_ends_the_sending(tmp
         w.later(10)
         assert w.chain.step(None) is None
     assert len(w.reports) == 1 and w.night().status == night.REFUSED
+
+
+def test_take_a_200_that_comes_back_at_or_after_the_deadline_is_not_the_api_taking_note(tmp_path: Path) -> None:
+    """The api answers 200 to a take it hears of too late, and has withdrawn the night by then: an answer that
+    comes back at 09:59 or later, by this clock, notes nothing."""
+    w = World(tmp_path)
+    w.report_answers = [(None, ())]
+    rec = w.take()
+    w.confirm()
+    w.at(9, 58, 59)
+
+    def slow(doc: Any) -> Any:
+        w.reports.append(dict(doc))
+        w.at(9, 59, 0)  # the answer took until the deadline
+        return 200, ()
+
+    w.chain._report_take = slow
+    w.chain.step(rec)
+    assert w.chain.entry_codes(rec) == ["AUTO_TAKE_UNREPORTED"]
+    assert w.chain.step(rec) == auto_arm.DROP
+    assert w.chain.entry_codes(rec) != [] and w.night().status == night.DROPPED and len(w.reports) == 2
+
+
+def test_take_report_pages_are_paged_again_on_a_later_night(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    w.report_answers = [(409, ("NO_SUCH_ARMING",))]
+    rec = w.take()
+    assert w.chain.step(rec) == auto_arm.DROP
+    w.t = w.t + dt.timedelta(days=1)
+    w.touch(w.t - dt.timedelta(hours=1))
+    w.chain.step(None)
+    w.report_answers = [(409, ("NO_SUCH_ARMING",))]
+    rec = w.take()
+    assert w.chain.step(rec) == auto_arm.DROP
+    w.t = w.t + dt.timedelta(days=1)
+    w.touch(w.t - dt.timedelta(hours=1))
+    w.chain.step(None)
+    w.report_answers = [(None, ())] * 3
+    w.take()
+    assert w.pages.count("ARM_TAKE_REPORT_REFUSED") == 2 and w.pages.count("ARM_TAKE_REPORT_FAILED") == 1

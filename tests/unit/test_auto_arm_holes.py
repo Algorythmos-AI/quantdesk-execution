@@ -53,7 +53,7 @@ def take(r: Rig) -> None:
     r.gw.poll()
 
 
-def confirm(r: Rig) -> None:
+def confirm(r: Rig, figures_sha256: str = proto.SHA) -> None:
     """Root's confirmation of tonight's arming, written now into its dated file in the decisions folder (schema,
     today's date, the time, the figures hash of the standing yes), then one poll."""
     assert isinstance(r, proto.AutoRig)
@@ -62,7 +62,7 @@ def confirm(r: Rig) -> None:
         "schema": "quantdesk-infra/arm-confirm@1",
         "ny_date": day,
         "ts": r.clock().isoformat(),
-        "figures_sha256": proto.SHA,
+        "figures_sha256": figures_sha256,
     }
     (r.decisions / f"{day}.confirm.json").write_text(json.dumps(doc), encoding="utf-8")
     r.gw.poll()
