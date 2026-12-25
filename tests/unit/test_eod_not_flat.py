@@ -1654,8 +1654,12 @@ NO_ANSWER = [
     httpx.ReadTimeout("x"),
     httpx.ConnectTimeout("x"),
     httpx.ConnectError("x"),
+    httpx.ReadError("x"),
+    httpx.ProxyError("503 Service Unavailable"),
+    httpx.RemoteProtocolError("Server disconnected without sending a response."),
 ]
 NO_ANSWER_IDS = ["503", "500", "429", "429-for-a-minute", "read-timeout", "connect-timeout", "no-connection"]
+NO_ANSWER_IDS += ["read-error", "proxy", "disconnected"]
 
 
 @pytest.mark.parametrize("fault", NO_ANSWER, ids=NO_ANSWER_IDS)
@@ -1674,7 +1678,7 @@ def test_eodflat_a_read_with_no_answer_is_asked_once_more_after_two_seconds(
     assert len(rest) == int(path == ACCOUNT)  # the account is read again for the day's figures, as ever
 
 
-@pytest.mark.parametrize("fault", NO_ANSWER[:6], ids=NO_ANSWER_IDS[:6])
+@pytest.mark.parametrize("fault", NO_ANSWER, ids=NO_ANSWER_IDS)
 def test_eodflat_no_read_is_asked_a_third_time_and_none_is_refused_for_another_s_fault(
     tmp_path: Path, fault: Any
 ) -> None:
@@ -1713,18 +1717,97 @@ def test_eodflat_an_answer_that_refuses_or_is_malformed_is_never_asked_again(
     assert r.clock.t == start  # nothing was waited for
 
 
-def test_eodflat_the_run_is_under_a_minute_with_every_read_hanging_twice(tmp_path: Path) -> None:
-    """Its slowest night: each call ends only at its own limits."""
-    r = armed(tmp_path)
-    w = Wire(r, {p: [HANGS] * 99 for p in FOUR})
+CALL = 3.05 + 10.0  # one call at its limits: a connection only just made, then an answer only just in time, or none
+
+
+class Slow(Wire):
+    """Every call takes all the time it has. `hung`: the paths whose first call is never answered; `dead`: those
+    never answered at all."""
+
+    def __init__(self, r: Rig, *, hung: list[str], dead: list[str]) -> None:
+        super().__init__(r, {**{p: [HANGS] for p in hung}, **{p: [HANGS] * 99 for p in dead}})
+
+    def answer(self, req: httpx.Request) -> httpx.Response:
+        before = self.r.clock.t
+        got = super().answer(req)
+        limits = req.extensions["timeout"]
+        self.r.clock.t = before + dt.timedelta(seconds=limits["connect"] + limits["read"])
+        return got
+
+
+def took(r: Rig) -> float:
     start = r.clock.t.replace(hour=16, minute=45)
-    assert run(r) == jobs.FAILED
-    assert (r.clock.t - start).total_seconds() < 60
-    assert {p for p, _ in w.asked} == set(FOUR) and result(r)["code"] == BROKER_UNREADABLE
+    run(r)
+    return (r.clock.t - start).total_seconds()
+
+
+def each_of_the_first_four_hangs_once(tmp_path: Path, *, dead: list[str]) -> tuple[Rig, Slow]:
+    """An absent entry's night: the account, the positions, the open orders and the positions again, each answered
+    only at its second try."""
+    r, _ = answered(tmp_path, NO_FUNDS)
+    w = Slow(r, hung=[ACCOUNT, POSITIONS, ORDERS], dead=dead)
+    second_look: list[Any] = [HANGS]
+    w.on_ask = lambda path: w.faults[POSITIONS].append(second_look.pop()) if path == ORDERS and second_look else None
+    return r, w
+
+
+FIRST_FOUR = [ACCOUNT, ACCOUNT, POSITIONS, POSITIONS, ORDERS, ORDERS, POSITIONS, POSITIONS]
+
+
+def test_eodflat_the_slowest_run_is_under_three_minutes(tmp_path: Path) -> None:
+    """The longest way through: the first four reads answered at their second try and the others at their first, every
+    call at its limits, the cash flows and the option events included. docs/reconcile.md section 2 has the figure."""
+    r, w = each_of_the_first_four_hangs_once(tmp_path, dead=[])
+    seconds = took(r)
+    activities = "/v2/account/activities"
+    assert [p for p, _ in w.asked] == [*FIRST_FOUR, FILLS, ACCOUNT, activities, activities]
+    assert result(r)["code"] == "OK"
+    assert seconds == pytest.approx(4 * (2 * CALL + 2) + 4 * CALL) and round(seconds, 1) == 164.6 and seconds < 180
+    doc = (Path(__file__).resolve().parents[2] / "docs" / "reconcile.md").read_text(encoding="utf-8")
+    assert "164.6 s" in doc
+
+
+def test_eodflat_no_second_try_begins_so_late_that_the_run_could_pass_three_minutes(tmp_path: Path) -> None:
+    """From the last moment a second try may begin, five calls at their limits still end in time. After it a read is
+    asked once: here the fills, which are then not read."""
+    assert jobs.EOD_AGAIN_BY_S + 5 * CALL < 180
+    r, w = each_of_the_first_four_hangs_once(tmp_path, dead=[FILLS])
+    assert took(r) < 180 and result(r)["code"] == BROKER_UNREADABLE
+    assert [p for p, _ in w.asked][:9] == [*FIRST_FOUR, FILLS] and len(w.times(FILLS)) == 1
+
+
+@pytest.mark.parametrize("absent", [False, True], ids=["flat", "absent-entry"])
+def test_eodflat_every_read_hanging_twice_is_told_in_time(tmp_path: Path, absent: bool) -> None:
+    r = answered(tmp_path, NO_FUNDS)[0] if absent else armed(tmp_path)
+    w = Slow(r, hung=[], dead=[*FOUR, "/v2/account/activities"])
+    assert took(r) < 180
+    assert [len(w.times(p)) for p in FOUR] == [2, 2, 2, 2]
+    assert result(r)["code"] == (NOT_FLAT if absent else BROKER_UNREADABLE) and BROKER_UNREADABLE in r.pages
+
+
+@pytest.mark.parametrize("seconds", [4.9, 6.0, 9.0])
+@pytest.mark.parametrize("path", [*FOUR, "all"])
+def test_eodflat_a_flat_night_whose_answers_are_slow_is_ok(tmp_path: Path, path: str, seconds: float) -> None:
+    r = armed(tmp_path)
+    w = Wire(r, {})
+    plain = w.answer
+
+    def answer(req: httpx.Request) -> httpx.Response:
+        if path in (req.url.path, "all"):
+            limit = req.extensions["timeout"]["read"]
+            r.clock.t += dt.timedelta(seconds=min(seconds, limit))
+            if seconds > limit:
+                raise httpx.ReadTimeout("slow")
+        return plain(req)
+
+    w.b._c = httpx.Client(base_url=w.b.base, transport=httpx.MockTransport(answer), timeout=w.b._c.timeout)
+    assert run(r) == jobs.OK and result(r)["code"] == "OK"
+    assert len(w.asked) == 7  # each once, the account twice as ever, the cash flows and the option events
 
 
 def test_eodflat_every_read_that_times_out_twice_is_asked_twice_and_in_time(tmp_path: Path) -> None:
-    """The host answers the connection at once and then says nothing: every second try is made, within the minute."""
+    """The host answers the connection at once and then says nothing: every second try is made, and the run is over
+    well within three minutes."""
     r = armed(tmp_path)
     w = Wire(r, {p: [httpx.ReadTimeout("x")] * 99 for p in FOUR})
     limits: list[float] = []
@@ -1743,7 +1826,7 @@ def test_eodflat_every_read_that_times_out_twice_is_asked_twice_and_in_time(tmp_
     start = r.clock.t.replace(hour=16, minute=45)
     assert run(r) == jobs.FAILED
     assert [len(w.times(p)) for p in FOUR] == [2, 2, 2, 2]
-    assert (r.clock.t - start).total_seconds() < 60
+    assert (r.clock.t - start).total_seconds() == 4 * (2 * 10 + 2)
 
 
 def test_eodflat_what_the_second_try_shows_is_blocked_and_told_before_the_fills_are_asked(tmp_path: Path) -> None:
@@ -1766,9 +1849,8 @@ def test_eodflat_open_orders_that_fail_twice_leave_a_refused_entry_open_before_t
     assert seen == [True] and len(w.times(ORDERS)) == 2
 
 
-def test_eodflat_only_the_reads_that_are_asked_twice_have_less_time_to_answer(tmp_path: Path) -> None:
-    """The cash flows and the option events have one try, and the day's figure is made without the flows when it
-    fails: they keep the time every other read of the adapter has. Nor does a 429 before them keep them unsent."""
+def test_eodflat_every_read_of_the_run_has_the_usual_time_to_answer(tmp_path: Path) -> None:
+    """And a 429 before them does not keep the cash flows and the option events, which have one try, unsent."""
     r = armed(tmp_path)
     w = Wire(r, {POSITIONS: [httpx.Response(429, headers={"retry-after": "60"})]})
     limits: dict[str, set[float]] = {}
@@ -1776,7 +1858,7 @@ def test_eodflat_only_the_reads_that_are_asked_twice_have_less_time_to_answer(tm
         "request": [lambda q: limits.setdefault(q.url.path, set()).add(q.extensions["timeout"]["read"])]
     }
     assert run(r) == jobs.OK
-    assert limits == {**{p: {5.0} for p in FOUR}, "/v2/account/activities": {10.0}}
+    assert limits == {p: {10.0} for p in [*FOUR, "/v2/account/activities"]}
     assert len(w.times("/v2/account/activities")) == 2 and "EOD_CASH_FLOWS_UNREADABLE" not in r.pages
 
 
