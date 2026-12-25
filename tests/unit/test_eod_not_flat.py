@@ -745,9 +745,9 @@ def run_at(r: Rig, hour: int, minute: int) -> tuple[int, str]:
 
 
 @pytest.mark.parametrize(("start", "at"), [(SESSION, (11, 0)), (SESSION, (15, 59)), (HALF_DAY, (12, 59))])
-def test_eodflat_nothing_is_judged_before_the_close_and_it_is_never_ok(tmp_path: Path, start: Any, at: Any) -> None:
-    """A run by hand, or by a timer that is wrong, with a healthy trade open: no page and no block for it. Nor is the
-    night OK: it is not over."""
+def test_eodflat_a_trade_open_before_the_close_is_not_judged_and_never_ok(tmp_path: Path, start: Any, at: Any) -> None:
+    """A run by hand, or by a timer that is wrong, with a healthy trade open: no page and no block for it. Nor is it
+    OK."""
     r = Rig(tmp_path, now=start)
     r.arm()
     option_entered(r)
@@ -756,13 +756,22 @@ def test_eodflat_nothing_is_judged_before_the_close_and_it_is_never_ok(tmp_path:
     assert r.pages == before and block(r) is None
 
 
-def test_eodflat_a_flat_view_before_the_close_is_not_ok_either(tmp_path: Path) -> None:
+def test_eodflat_a_flat_account_before_the_close_ends_clean_and_the_night_is_judged_after_it(tmp_path: Path) -> None:
+    """The first-contract runbook runs the job by hand once the contract is sold, and takes exit 0 for clean."""
     r = armed(tmp_path)
     round_trip(r)
     before = list(r.pages)
-    assert run_at(r, 11, 0) == (jobs.REFUSED, "EOD_RECONCILE_FAILED")  # a trade can still be entered today
+    assert run_at(r, 11, 0) == (jobs.OK, "OK")
     assert r.pages == before and block(r) is None
-    assert run_at(r, 16, 45) == (jobs.OK, "OK")  # the run after the close writes the night's result over it
+    hold_a_contract(r)
+    assert run_at(r, 16, 45) == (jobs.REFUSED, NOT_FLAT)  # the run after the close writes over it
+
+
+def test_eodflat_positions_not_read_before_the_close_are_told_as_at_any_hour(tmp_path: Path) -> None:
+    r = armed(tmp_path)
+    round_trip(r)
+    no_positions_read(r, DOWN)
+    assert run_at(r, 11, 0) == (jobs.FAILED, UNREADABLE) and r.pages.count(UNREADABLE) == 1
 
 
 @pytest.mark.parametrize(("start", "at"), [(SESSION, (16, 0)), (HALF_DAY, (13, 0)), (HOLIDAY, (11, 0))])
