@@ -21361,6 +21361,71 @@ BREAKS += [
         "a stock's new stop rests before kill 3 looks again",
         ("if self._unfinished(t) or t.trade_id in ended]", "if self._unfinished(t)]"),
     ),
+    b(
+        "KR-1",
+        f"{KR}::test_kr1_a_stop_that_filled_before_its_cancel_landed_is_not_sold_again[1-False]",
+        "oms/trades.py",
+        "a stop's fill is not booked to its trade",
+        ("        self.sells[broker_id] = [str(filled_qty), str(avg)]\n", "        pass\n"),
+    ),
+    b(
+        "KR-1",
+        f"{KR}::test_kr1_the_lease_lost_after_the_early_try_sends_nothing_more_in_that_poll[True]",
+        ST,
+        "no early sell, so none before the lease is lost",
+        ("own = {i: why_own[i] for i in ended}", "own = dict[str, str]()"),
+    ),
+    b(
+        "KR-1",
+        f"{KR}::test_kr1_asking_whether_the_stop_has_ended_uses_no_call_the_trade_holds",
+        "oms/manager.py",
+        "the question about the stop gives back the calls held for the sell",
+        (
+            "            cur = self.s.view(stop, priority=True)\n        except TransportError:\n            return False\n",
+            "            self.s.release(t.trade_id)\n            cur = self.s.view(stop, priority=True)\n        except TransportError:\n            return False\n",
+        ),
+    ),
+    b(
+        "KR-1",
+        f"{KR}::test_kr1_a_restart_between_the_cancel_and_the_sell_sells_once",
+        ST,
+        "after a restart the new stop goes first again",
+        ("if self._unfinished(t) or t.trade_id in ended]", "if self._unfinished(t)]"),
+    ),
+    b(
+        "KR-1",
+        f"{KR}::test_kr1_the_lease_store_lost_and_back_within_one_close",
+        ST,
+        "with the lease store back the new stop goes first again",
+        ("if self._unfinished(t) or t.trade_id in ended]", "if self._unfinished(t)]"),
+    ),
+    b(
+        "KR-1",
+        f"{KR}::test_kr1_what_can_never_be_sold_stays_under_a_stop_with_a_page[no quote-FLATTEN_DEFERRED-240]",
+        "oms/manager.py",
+        "a close without a quote does not wait",
+        (
+            "            if not late:\n                self.note(\n",
+            "            if False:\n                self.note(\n",
+        ),
+    ),
+    b(
+        "KR-1",
+        f"{KR}::test_kr1_a_try_that_sends_nothing_ends_in_a_stop_that_stays_for_the_poll",
+        ST,
+        "a try is remembered beyond its poll",
+        ("self._gone_on, self._own_tried = set(), set()", "self._gone_on = set()"),
+    ),
+    b(
+        "KR-1",
+        f"{KR}::test_kr1_with_one_trade_the_rule_for_first_stops_changes_nothing[1.0-True]",
+        ST,
+        "the rule for first stops gives a trade whose stop has ended a new one",
+        (
+            "            if t.stop_broker_id or t.stop_cid or t.protect_cids or t.exit_cids or pos is None or pos.qty <= 0:\n",
+            "            if pos is None or pos.qty <= 0:\n",
+        ),
+    ),
     # ---- ST-1 to ST-8 (the second safety review) ---------------------------------------------------------------
     b(
         "ST-1",

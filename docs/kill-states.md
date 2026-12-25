@@ -536,6 +536,37 @@ position reads that a new stop does not. All of them together are shorter:
 | 9 s | 12 s | 53 s | 71 s | 268 s | 71 s |
 | 9 s | 20 s | 45 s | 63 s | 225 s | 63 s |
 
+*Known limits, accepted, all at 9 s a call:* the longest stretch without a working order is 71 s for one trade, 81 s for a
+silent engine and 107 s at the session's end or the expiry rule, the last two with an unfilled entry beside the trade.
+
+*Known limit of the rule for first stops, with two trades that both close:* a trade just filled and never stopped gets
+its stop first even when it is due to close itself. That costs one more broker call, which both sells wait for. Seconds
+from its fill, seen 14 s later, under kill 3:
+
+| A call | Its first stop, with the rule | without | Its own sell, with | without | The other trade's sell, with | without |
+|---|---|---|---|---|---|---|
+| 1 s | 21 s | 26 s | 50 s | 49 s | 25 s | 24 s |
+| 2 s | 26 s | 36 s | 64 s | 62 s | 34 s | 32 s |
+| 3 s | 31 s | 46 s | 87 s | 84 s | 43 s | 40 s |
+| 5 s | 41 s | 66 s | 133 s | 111 s | 61 s | 56 s |
+| 9 s | 61 s | 106 s | 196 s | 187 s | 97 s | 88 s |
+
+At 5 s its time without a working order is 30 s and not 10 s; at the other speeds it is the same. This limit holds only
+while one trade at a time is a condition of the first nights: with one trade the rule changes nothing. The rule must
+skip a trade that is due to close itself before anybody raises the number of trades above one.
+
+**What closes a trade, and what does not**
+
+| Path | Closes the trade? | Its sell before a new stop |
+|---|---|---|
+| kill 3, the session's end, the expiry rule | yes, tried at every poll | yes, as above |
+| a first stop that comes too late, a silent engine | yes, tried at every poll | yes, as above |
+| an engine's exit or flatten | yes, when the engine posts it again | no: with no new ask the stop is rested after the 15 s |
+| the database rule (`DATABASE_LOST`) | yes, up to its cut-off | no: its own rule, unchanged |
+| a trade that cannot be protected (`PROTECT_FAILED`) | yes, once a minute | not needed: it gets no new stop between its tries |
+| **the daily loss, the weekly loss, an engine's loss** | **no: it closes nothing, it only disarms**; the trade stays under its stop | - |
+| `held_past_close` | no: it closes nothing, it only disarms | - |
+
 **The latch comes first.** For a trade given up, a late first stop and a silent engine the latch is tripped before the
 sell, and never holds it back; a give-up inside an engine's own flatten latches at once too. Which latch a trade was a
 reason for, and whether it stood, is on the trade's own file (`latched`), for every standing stop and every trade that

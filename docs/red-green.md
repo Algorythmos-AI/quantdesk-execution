@@ -1991,3 +1991,11 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | KR-1 | `test_kr1_nothing_goes_beside_an_early_sell_whose_answer_was_lost[True]` | a stop is rested beside a sell whose answer was lost (`oms/manager.py`) | yes | yes |
 | KR-1 | `test_kr1_an_engines_exit_costs_no_more_lookups` | the stop of an engine's own exit is looked up twice a poll (`risk/standing.py`) | yes | yes |
 | KR-1 | `test_kr1_a_stock_under_its_entrys_own_stop_is_sold_before_a_new_one` | a stock's new stop rests before kill 3 looks again (`risk/standing.py`) | yes | yes |
+| KR-1 | `test_kr1_a_stop_that_filled_before_its_cancel_landed_is_not_sold_again[1-False]` | a stop's fill is not booked to its trade (`oms/trades.py`) | yes | yes |
+| KR-1 | `test_kr1_the_lease_lost_after_the_early_try_sends_nothing_more_in_that_poll[True]` | no early sell, so none before the lease is lost (`risk/standing.py`) | yes | yes |
+| KR-1 | `test_kr1_asking_whether_the_stop_has_ended_uses_no_call_the_trade_holds` | the question about the stop gives back the calls held for the sell (`oms/manager.py`) | yes | yes |
+| KR-1 | `test_kr1_a_restart_between_the_cancel_and_the_sell_sells_once` | after a restart the new stop goes first again (`risk/standing.py`) | yes | yes |
+| KR-1 | `test_kr1_the_lease_store_lost_and_back_within_one_close` | with the lease store back the new stop goes first again (`risk/standing.py`) | yes | yes |
+| KR-1 | `test_kr1_what_can_never_be_sold_stays_under_a_stop_with_a_page[no quote-FLATTEN_DEFERRED-240]` | a close without a quote does not wait (`oms/manager.py`) | yes | yes |
+| KR-1 | `test_kr1_a_try_that_sends_nothing_ends_in_a_stop_that_stays_for_the_poll` | a try is remembered beyond its poll (`risk/standing.py`) | yes | yes |
+| KR-1 | `test_kr1_with_one_trade_the_rule_for_first_stops_changes_nothing[1.0-True]` | the rule for first stops gives a trade whose stop has ended a new one (`risk/standing.py`) | yes | yes |

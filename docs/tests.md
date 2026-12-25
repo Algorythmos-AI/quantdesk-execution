@@ -2225,6 +2225,7 @@ the hold of the exit.
 - `test_kr1_an_engines_exit_costs_no_more_lookups`
 - `test_kr1_a_stock_under_its_entrys_own_stop_is_sold_before_a_new_one`
 - `test_kr1_what_can_never_be_sold_stays_under_a_stop_with_a_page`
+- `test_kr1_with_one_trade_the_rule_for_first_stops_changes_nothing`
 
 ## ST-2 to ST-8: the latch first, and what a restart remembers (unit/test_standing_stops_latch_first.py)
 

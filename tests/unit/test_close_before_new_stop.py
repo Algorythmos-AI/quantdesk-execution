@@ -393,7 +393,7 @@ def test_kr1_a_restart_between_the_cancel_and_the_sell_sells_once(
 def test_kr1_the_lease_store_lost_and_back_within_one_close(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     r, t = _held(tmp_path)
     _start(r, "kill", monkeypatch)
-    slow_broker(r, read=1.0, cancel=12.0)
+    slow_broker(r, read=1.0, cancel=20.0)
     r.fill_sells_when_sleeping(OCC)
     lots = Lots(r)
     _until(r, lambda: bool(t.exit_hold_stop))
@@ -509,3 +509,33 @@ def test_kr1_what_can_never_be_sold_stays_under_a_stop_with_a_page(
     run(r, seconds, every=2)  # without a quote a flatten may go by the broker's own mark after 5 minutes
     assert t.held == 1 and not sells(r, OCC) and len(r.b.resting_stops(OCC)) == 1 and not lots.oversold
     assert any(p.startswith(page) for p in r.pages)
+
+
+@pytest.mark.parametrize("stopped", [True, False])
+@pytest.mark.parametrize("read", [1.0, 3.0, 5.0])
+def test_kr1_with_one_trade_the_rule_for_first_stops_changes_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, read: float, stopped: bool
+) -> None:
+    """Kill 3 with one trade: held under its stop, or just filled and never stopped. Its orders go out at the same
+    seconds without the rule, so its own missing stop does not hold back its own sell."""
+
+    def night(folder: Path, rule: bool) -> list[tuple[str, str, float]]:
+        r = PatientRig(folder, now=dt.datetime(2026, 12, 22, 10, 30, tzinfo=ET))
+        r.arm()
+        t = _entry(r, OCC, fill=stopped)
+        if not rule:
+            monkeypatch.setattr(r.gw.standing, "_first_stops_go_first", lambda: None)
+        slow_broker(r, read=read, cancel=12.0)
+        r.kill(3, ENGINE)
+        r.fill_sells_when_sleeping(OCC)
+        if not stopped:
+            r.b.fill(t.entry_cid, "2.00")
+        start = r.clock()
+        run(r, 150, every=2)
+        assert t.held == 0 and len(sells(r, OCC)) == 1
+        sent = [x for x in r.b.orders.values() if x.side == "sell" and x.submitted_at is not None]
+        return [(x.type, x.status, (x.submitted_at - start).total_seconds()) for x in sent if x.submitted_at]
+
+    (tmp_path / "with").mkdir()
+    (tmp_path / "without").mkdir()
+    assert night(tmp_path / "with", True) == night(tmp_path / "without", False)
