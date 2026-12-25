@@ -291,8 +291,10 @@ def _eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path, day: dt.date, ou
     something_open = bool(held) or bool(still_open)
     not_flat = something_open and not _before_close(gw)
     if not_flat:  # the block first: nothing read or written after this can take it away
-        out["code"] = eod.NOT_FLAT
-        _write_block(out, lambda: eod.write_not_flat_block(data_dir, day))
+        out["code"], out["not_flat"] = eod.NOT_FLAT, True
+        _block_and_page(gw, out, eod.NOT_FLAT, lambda: eod.write_not_flat_block(data_dir, day))
+    if not read and not refused:
+        gw.page("EOD_POSITIONS_UNREADABLE")
     out["orphans"] = None if refused else _orphans(gw, broker)
     unreadable, errors = (True, []) if refused else _eod_records(gw, broker, data_dir, day, out)
     for code in getattr(broker, "account_refused", ()):  # the policy's codes, as the service pages them at its start
@@ -300,11 +302,9 @@ def _eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path, day: dt.date, ou
     res: eod.EodResult | None = out["res"]
     if res is not None and not res.ok:
         out["code"] = "RECONCILE_MISMATCH"
-        _write_block(out, lambda: eod.write_block(data_dir, res))
-        gw.page("RECONCILE_MISMATCH")
+        _block_and_page(gw, out, "RECONCILE_MISMATCH", lambda: eod.write_block(data_dir, res))
         exit_code = REFUSED
     elif not_flat:
-        gw.page(eod.NOT_FLAT)
         exit_code = REFUSED
     elif unreadable:
         out["code"] = "EOD_RECONCILE_BROKER_UNREADABLE"
@@ -315,15 +315,12 @@ def _eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path, day: dt.date, ou
         exit_code = REFUSED
     elif not read:  # not known to be flat: never OK
         out["code"] = "EOD_POSITIONS_UNREADABLE"
-        gw.page("EOD_POSITIONS_UNREADABLE")
         exit_code = FAILED
     elif errors:  # a flat night whose record could not be made: raised, as any fault of a job is
         raise errors[0]
     else:
         out["code"] = "OK"
         exit_code = OK
-    if out.get("block_unwritten"):  # nothing refuses the next arming but the owner, who must know it
-        gw.page("EOD_BLOCK_UNWRITTEN")
     if unreadable:
         gw.page("EOD_RECONCILE_BROKER_UNREADABLE")
     if errors:  # the outcome above stands; a part of the day's record is missing, and the owner is told that too
@@ -361,14 +358,20 @@ def _before_close(gw: Gateway) -> bool:
     return session is not None and now < session.close
 
 
-def _write_block(out: dict[str, Any], write: Callable[[], None]) -> None:
-    """A block that cannot be written never takes the page with it: it is noted for the page and the result file."""
+def _block_and_page(gw: Gateway, out: dict[str, Any], code: str, write: Callable[[], None]) -> None:
+    """The block, then at once its page: a run ended at any later step has done both. A block that cannot be written
+    never takes the page with it; it is paged too (once a run) and noted for the result file, because then nothing
+    refuses the next arming but the owner, who must know it."""
+    told = out.get("block_unwritten", False)
     try:
         write()
         out["block_unwritten"] = False
     except Exception as e:  # noqa: BLE001 — told by EOD_BLOCK_UNWRITTEN, never raised over the outcome
         _log_eod_errors([e])
         out["block_unwritten"] = True
+    gw.page(code)
+    if out["block_unwritten"] and not told:
+        gw.page("EOD_BLOCK_UNWRITTEN")
 
 
 def _eod_records(
@@ -449,6 +452,7 @@ def _eod_result(gw: Gateway, data_dir: Path, day: dt.date, out: dict[str, Any]) 
             res=out["res"],
             orphan_count=out.get("orphans"),
             block_unwritten=out.get("block_unwritten", False),
+            not_flat=out.get("not_flat", False),
         )
     except Exception:  # noqa: BLE001 — evidence: its loss is paged, never raised over the reconcile's own outcome
         with contextlib.suppress(Exception):
