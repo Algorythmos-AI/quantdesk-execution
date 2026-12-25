@@ -1391,6 +1391,136 @@ in the `lease-db` CI job against Postgres 16 set up by quantdesk-infra's `compos
 - `test_h4_an_unknown_disarm_reason_is_journaled_and_read_back_as_a_fault`
 - `test_h4_a_journaled_disarm_reason_core_does_not_know_replays_as_a_fault`
 
+## EODF: a session that does not end flat is not OK (unit/test_eod_not_flat.py; red/green item EODF)
+
+The 16:45 reconcile compared fills only: a night that ended holding a contract, or with a trade of the gateway's still
+open, was written `OK` whenever the fills agreed. Now, from the session's close on, it is `EOD_NOT_FLAT` (paged once,
+the next arming refused by the reconcile block, exit 3) unless the fills were read and disagree, which is still
+`RECONCILE_MISMATCH` (both are paged). Only the account and the positions are read before the block and its page, and
+nothing that fails later takes them away. An open order whose client id the journal holds is not flat either, whatever
+its leg or its trade says. An entry the broker refused is not an open trade once it was looked for and not found, and
+the open orders of the run do not hold it, nor the positions read once more after them. Each read is asked once more
+when no answer came. With nothing known to be held or open, fills or an account that cannot be read, or another account, are
+`EOD_RECONCILE_BROKER_UNREADABLE`, and positions that cannot be read, or not whole, are `EOD_POSITIONS_UNREADABLE`
+(both paged, exit 1, no block). A block that cannot be written is paged too (`EOD_BLOCK_UNWRITTEN`). The run judges its
+own read of the broker (`jobs._positions`: `broker.positions()`), never the positions a gateway kept in memory from its
+last good view. docs/reconcile.md section 2 has the table.
+
+- `test_eodflat_a_contract_still_held_is_not_ok_though_the_fills_agree`
+- `test_eodflat_a_trade_still_active_is_not_ok_though_the_broker_is_flat`
+- `test_eodflat_a_contract_held_and_its_trade_active_is_not_ok_and_paged_once`
+- `test_eodflat_the_page_is_urgent_like_a_mismatch_s`
+- `test_eodflat_holding_a_sell_the_broker_took_before_a_restart_and_never_filled` (the faulted night HOLDING)
+- `test_eodflat_unbooked_a_sell_that_filled_and_was_never_booked_to_its_trade` (the faulted night UNBOOKED)
+- `test_eodflat_a_trade_of_an_earlier_day_still_active_is_not_flat` (entering, open, exiting)
+- `test_eodflat_a_trade_still_active_counts_whichever_engine_it_is_of`
+- `test_eodflat_whatever_the_broker_holds_is_not_flat`
+- `test_eodflat_a_flat_night_stays_ok_and_blocks_nothing`
+- `test_eodflat_a_positions_read_that_fails_is_a_failed_run_never_ok` (unreachable, refused, a row that does not parse, anything else)
+- `test_eodflat_a_trade_still_active_is_not_flat_whether_or_not_the_positions_read`
+- `test_eodflat_a_row_of_quantity_zero_is_not_a_holding`
+- `test_eodflat_any_other_quantity_is_a_holding`
+- `test_eodflat_a_malformed_positions_row_is_unreadable_never_flat`
+- `test_eodflat_a_row_that_reads_beside_one_that_does_not_is_still_held`
+- `test_eodflat_a_malformed_row_is_said_and_the_rows_themselves_read_as_before`
+- `test_eodflat_a_fills_row_without_a_whole_quantity_is_unreadable_never_dropped` (missing, no number, not whole, zero, negative, no object)
+- `test_eodflat_our_own_fills_are_never_cut_to_a_whole_number`
+- `test_eodflat_a_bad_fills_row_never_hides_a_night_not_flat`
+- `test_eodflat_a_bad_fills_row_is_counted_and_the_rows_themselves_read_as_before`
+- `test_eodflat_a_flat_view_held_in_memory_is_never_a_flat_night` (nothing reads; positions and orders do not read)
+- `test_eodflat_a_contract_held_in_memory_never_stands_in_for_a_read_that_failed`
+- `test_eodflat_a_contract_held_in_memory_and_gone_at_the_broker_is_a_flat_night`
+- `test_eodflat_the_run_reads_the_broker_itself_and_judges_that_read`
+- `test_eodflat_a_fill_mismatch_with_a_position_held_is_still_a_mismatch`
+- `test_eodflat_fills_that_cannot_be_read_stay_their_own_failure` (on a flat night: unreachable, refused)
+- `test_eodflat_known_not_flat_is_never_lost_to_a_later_fault` (the fills, the account, the cash flows, the option events, the day's record, the deliveries; held and active)
+- `test_eodflat_the_block_is_there_before_anything_else_is_read`
+- `test_eodflat_a_run_ended_in_the_middle_leaves_the_block_and_the_night_s_code`
+- `test_eodflat_the_owner_is_told_before_anything_else_is_read`
+- `test_eodflat_the_page_follows_its_block`
+- `test_eodflat_each_thing_that_is_true_is_paged_once` (the positions flat, held, unreadable; the fills agree, a mismatch, unreadable)
+- `test_eodflat_positions_not_read_are_told_with_a_trade_open_before_the_close`
+- `test_eodflat_the_owner_is_also_told_what_a_not_flat_run_could_not_do`
+- `test_eodflat_a_part_that_fails_does_not_stop_the_next_one`
+- `test_eodflat_a_mismatch_outranks_all_and_is_never_lost_to_a_later_fault`
+- `test_eodflat_positions_not_read_are_still_paged_when_a_later_part_fails`
+- `test_eodflat_the_page_goes_out_when_the_block_cannot_be_written_and_says_so`
+- `test_eodflat_a_data_folder_that_cannot_be_read_is_not_taken_for_a_block_already_there`
+- `test_eodflat_a_mismatch_s_page_goes_out_too_when_its_block_cannot_be_written`
+- `test_eodflat_a_block_not_written_and_a_later_fault_are_all_told`
+- `test_eodflat_a_run_ended_after_a_block_it_could_not_write_has_said_so`
+- `test_eodflat_two_blocks_not_written_are_told_once`
+- `test_eodflat_the_result_file_says_nothing_of_a_block_that_was_written_or_not_owed`
+- `test_eodflat_a_trade_open_before_the_close_is_not_judged_and_never_ok`
+- `test_eodflat_a_flat_account_before_the_close_ends_clean_and_the_night_is_judged_after_it`
+- `test_eodflat_positions_not_read_before_the_close_are_told_as_at_any_hour`
+- `test_eodflat_from_the_close_on_a_night_not_flat_is_judged`
+- `test_eodflat_with_no_calendar_to_say_the_session_is_open_the_night_is_judged`
+- `test_eodflat_the_1645_run_does_not_wait_on_a_calendar`
+- `test_eodflat_a_mismatch_and_a_broker_not_read_are_told_before_the_close_as_ever`
+- `test_eodflat_midnight_during_a_read_changes_nothing` (each read of the run)
+- `test_eodflat_a_run_begun_before_the_close_is_one_whenever_it_ends`
+- `test_eodflat_an_entry_that_never_reached_the_broker_does_not_block_every_night`
+- `test_eodflat_an_absent_entry_is_open_until_its_late_watch_is_over`
+- `test_eodflat_everything_else_about_an_open_trade_stays_strict` (nine cases)
+- `test_eodflat_an_entry_the_broker_refused_does_not_cost_the_next_night` (400, 401, 403, 422)
+- `test_eodflat_any_answer_that_is_no_refusal_stays_open_for_the_late_watch` (a timeout, 5xx, no status, and every 4xx but those four)
+- `test_eodflat_a_row_kept_under_a_wider_rule_reads_as_not_refused`
+- `test_eodflat_a_refused_entry_that_is_working_after_all_is_not_flat`
+- `test_eodflat_an_entry_working_after_its_late_watch_is_not_flat`
+- `test_eodflat_only_an_order_that_is_over_lets_its_entry_go`
+- `test_eodflat_an_absent_entry_is_open_when_the_open_orders_cannot_be_read` (refused, and past its late watch)
+- `test_eodflat_a_flat_night_is_judged_as_ever_when_the_open_orders_cannot_be_read`
+- `test_eodflat_an_open_order_that_names_no_client_id_is_not_a_read_to_let_an_entry_go_by`
+- `test_eodflat_a_bad_open_orders_row_is_counted_and_the_rows_themselves_read_as_before`
+- `test_eodflat_the_open_orders_are_read_once_for_the_decision_and_the_orphans`
+- `test_eodflat_a_night_not_flat_by_its_open_orders_is_told_before_the_rest_is_read`
+- `test_eodflat_a_refused_entry_working_before_the_close_is_not_judged_and_not_ok`
+- `test_eodflat_a_refused_entry_is_let_go_on_nothing_less_than_all_the_conditions`
+- `test_eodflat_an_entry_refused_as_a_duplicate_and_working_is_not_flat`
+- `test_eodflat_a_working_order_of_the_journal_s_is_not_flat_with_its_trade_file_gone` (refused, a duplicate)
+- `test_eodflat_any_open_order_the_journal_knows_is_not_flat`
+- `test_eodflat_an_order_of_ours_filled_completely_and_still_listed_changes_nothing` (every status that is not over)
+- `test_eodflat_an_order_of_ours_not_known_to_be_filled_completely_is_not_flat` (in part, not at all, a quantity missing, zero, not whole)
+- `test_eodflat_an_entry_filled_completely_does_not_hide_what_is_open` (its trade open, its shares held, given up as absent)
+- `test_eodflat_the_journal_knows_every_fill_of_an_ordinary_night` (a round trip, our own sell, a part filled, an option's exit and stop)
+- `test_eodflat_a_fill_after_the_gateway_s_last_poll_was_never_an_ok_night`
+- `test_eodflat_a_full_fill_our_own_leg_does_not_know_is_not_flat` (a duplicate, refused, unknown, filled in part)
+- `test_eodflat_with_the_trade_file_gone_the_leg_says_whether_the_fill_is_known`
+- `test_eodflat_an_aborted_entry_filled_between_the_two_reads_and_still_listed_is_not_flat` (its trade file there, gone)
+- `test_eodflat_an_open_order_that_is_over_or_not_of_the_journal_s_changes_nothing`
+- `test_eodflat_an_open_order_of_ours_before_the_close_is_not_judged_and_not_ok`
+- `test_eodflat_an_open_order_of_ours_is_told_before_the_rest_is_read`
+- `test_eodflat_an_absent_entry_filled_between_the_two_reads_is_not_flat` (refused, past its late watch)
+- `test_eodflat_an_absent_entry_is_open_when_the_second_look_at_the_positions_cannot_be_read`
+- `test_eodflat_whatever_the_second_look_shows_held_is_not_flat`
+- `test_eodflat_the_positions_are_read_twice_only_to_let_an_absent_entry_go`
+- `test_eodflat_a_fill_of_a_refused_entry_that_shows_up_is_a_mismatch`
+- `test_eodflat_the_refusal_is_all_a_restart_learns_from_its_new_journal_field`
+- `test_eodflat_a_job_that_reads_its_own_account_and_finds_it_flat_is_ok`
+- `test_eodflat_the_key_opens_another_account_is_never_ok`
+- `test_eodflat_the_other_account_is_found_out_by_a_later_read_of_the_run`
+- `test_eodflat_an_account_that_cannot_be_read_is_never_ok`
+- `test_eodflat_an_account_that_cannot_be_read_does_not_hide_what_its_key_holds`
+- `test_eodflat_an_account_read_at_the_second_try_is_verified_for_the_whole_run`
+- `test_eodflat_an_empty_account_that_is_not_known_to_be_ours_closes_no_trade`
+- `test_eodflat_a_read_with_no_answer_is_asked_once_more_after_two_seconds` (the account, the positions, the open orders, the fills; 5xx, 429, timeouts, no connection or a dropped one, a proxy)
+- `test_eodflat_no_read_is_asked_a_third_time_and_none_is_refused_for_another_s_fault`
+- `test_eodflat_an_answer_that_refuses_or_is_malformed_is_never_asked_again` (401, 403, 404, 422, a redirect, no JSON, the wrong shape)
+- `test_eodflat_the_slowest_run_is_under_three_minutes`
+- `test_eodflat_no_second_try_begins_so_late_that_the_run_could_pass_three_minutes`
+- `test_eodflat_every_read_hanging_twice_is_told_in_time` (flat, an absent entry)
+- `test_eodflat_a_flat_night_whose_answers_are_slow_is_ok` (4.9, 6 and 9 s; each read, all of them)
+- `test_eodflat_every_read_that_times_out_twice_is_asked_twice_and_in_time`
+- `test_eodflat_what_the_second_try_shows_is_blocked_and_told_before_the_fills_are_asked`
+- `test_eodflat_open_orders_that_fail_twice_leave_a_refused_entry_open_before_the_fills`
+- `test_eodflat_every_read_of_the_run_has_the_usual_time_to_answer`
+- `test_eodflat_the_serving_gateway_s_reads_keep_their_back_off_and_their_limits`
+- `test_eodflat_the_not_flat_block_names_the_date_and_its_own_code_and_no_mismatch`
+- `test_eodflat_a_block_already_there_is_left_as_the_owner_will_find_it`
+- `test_eodflat_a_delivery_is_protected_and_closed_for_the_owner_while_the_block_stands`
+- `test_eodflat_the_rest_of_the_run_is_still_done` (held, active, unreadable)
+
 ## D032: the account is verified before any send (QD-DEC-0005, D-032; unit/test_d032_account_gate.py)
 
 - `test_b1_send_refused_until_verified`

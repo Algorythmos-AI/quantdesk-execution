@@ -1474,3 +1474,165 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | BVA | `test_bva_a_kept_answer_carries_the_time_of_the_read_it_was_built_on` | a kept answer's positions are given as just read (`gateway.py`) | yes | yes |
 | BVA | `test_bva_the_snapshot_does_not_carry_it_and_still_passes_its_schema` | the field is published in the snapshot, whose contract refuses it (`gateway.py`) | yes | yes |
 | BVA | `test_bva_it_is_the_only_key_added_to_the_answer` | a key of the answer is dropped (`gateway.py`) | yes | yes |
+| EODF | `test_eodflat_a_contract_still_held_is_not_ok_though_the_fills_agree` | a position still held is OK when the fills agree (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_contract_still_held_is_not_ok_though_the_fills_agree` | a night not flat writes no block: the next arming is allowed (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_contract_still_held_is_not_ok_though_the_fills_agree` | a night not flat exits 0 (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_trade_still_active_is_not_ok_though_the_broker_is_flat` | a trade still active is OK when the broker is flat (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_contract_held_and_its_trade_active_is_not_ok_and_paged_once` | a night not flat is not paged (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_holding_a_sell_the_broker_took_before_a_restart_and_never_filled` | fills that agree are a clean night (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_unbooked_a_sell_that_filled_and_was_never_booked_to_its_trade` | only the broker's positions are read: a fill never booked to its trade is OK (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_flat_view_held_in_memory_is_never_a_flat_night[positions]` | positions the run could not read itself are a flat night (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_flat_view_held_in_memory_is_never_a_flat_night[nothing]` | a broker that cannot be read at all exits 0 (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_the_run_reads_the_broker_itself_and_judges_that_read` | the night is judged by the positions the gateway holds in memory (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_the_page_is_urgent_like_a_mismatch_s` | the not-flat page is a notice: a lost one is let go (`runtime.py`) | yes | yes |
+| EODF | `test_eodflat_a_flat_night_stays_ok_and_blocks_nothing` | every night is not flat (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_positions_read_that_fails_is_a_failed_run_never_ok[err0]` | positions that cannot be read are OK (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_positions_read_that_fails_is_a_failed_run_never_ok[err0]` | positions that cannot be read count as none held (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_positions_read_that_fails_is_a_failed_run_never_ok[err2]` | a positions read that fails any other way raises out of the reconcile (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_trade_still_active_is_not_flat_whether_or_not_the_positions_read` | positions that cannot be read hide a trade known to be active (no block) (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_fill_mismatch_with_a_position_held_is_still_a_mismatch` | a night not flat takes a fill mismatch's place (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_fills_that_cannot_be_read_stay_their_own_failure[err0]` | fills that cannot be read on a flat night are OK (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_the_not_flat_block_names_the_date_and_its_own_code_and_no_mismatch` | the not-flat block calls itself a mismatch (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_a_block_already_there_is_left_as_the_owner_will_find_it` | a night not flat replaces an earlier mismatch's block (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_the_rest_of_the_run_is_still_done[unreadable]` | positions that cannot be read end the run before the day is recorded (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_the_rest_of_the_run_is_still_done[held]` | a night not flat ends the run before the day is recorded (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_known_not_flat_is_never_lost_to_a_later_fault[fills-TransportError-held]` | fills that cannot be read take a night not flat's place (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_known_not_flat_is_never_lost_to_a_later_fault[fills-ValueError-held]` | fills that do not parse are raised over a night not flat (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_known_not_flat_is_never_lost_to_a_later_fault[cash_flows-BrokerError-held]` | a refused cash-flows read is raised over a night not flat (no page) (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_known_not_flat_is_never_lost_to_a_later_fault[record_day-OSError-active]` | a day that cannot be recorded is raised over a night not flat (no page) (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_the_block_is_there_before_anything_else_is_read` | the block is written after the fills, the account and the day's figures are read (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_the_owner_is_also_told_what_a_not_flat_run_could_not_do[fills-err0-EOD_RECONCILE_BROKER_UNREADABLE]` | fills not compared on a night not flat are not said (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_the_owner_is_also_told_what_a_not_flat_run_could_not_do[record_day-err3-EOD_RECONCILE_FAILED]` | a day not recorded on a night not flat is not said (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_part_that_fails_does_not_stop_the_next_one` | a day that cannot be recorded ends the run before the deliveries are (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_mismatch_outranks_all_and_is_never_lost_to_a_later_fault[flat-account-err0]` | an account that cannot be read takes a known mismatch's place (no block) (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_mismatch_outranks_all_and_is_never_lost_to_a_later_fault[flat-deliveries-err4]` | deliveries that cannot be written are raised over a known mismatch (no block) (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_positions_not_read_are_still_paged_when_a_later_part_fails[record_day-err1]` | a day that cannot be recorded is raised over positions not read (no page) (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_the_page_goes_out_when_the_block_cannot_be_written_and_says_so[held]` | a not-flat block that cannot be written is raised before the page (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_the_page_goes_out_when_the_block_cannot_be_written_and_says_so[active]` | a block that could not be written is not said by a page (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_the_page_goes_out_when_the_block_cannot_be_written_and_says_so[held]` | a block that could not be written is not said in the result file (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_a_mismatch_s_page_goes_out_too_when_its_block_cannot_be_written` | a mismatch's block that cannot be written is raised before the page (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_the_result_file_says_nothing_of_a_block_that_was_written_or_not_owed` | every result file says that a block could not be written (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_a_data_folder_that_cannot_be_read_is_not_taken_for_a_block_already_there` | a data folder that cannot be read holds a block already (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_a_row_of_quantity_zero_is_not_a_holding` | every row of the positions is a holding, one of quantity zero too (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_any_other_quantity_is_a_holding[a-fraction]` | a fraction of a share is not a holding (`types.py`) | yes | yes |
+| EODF | `test_eodflat_any_other_quantity_is_a_holding[a-short]` | a short is not a holding (`types.py`) | yes | yes |
+| EODF | `test_eodflat_a_malformed_positions_row_is_unreadable_never_flat[null]` | a row that is not an object is dropped in silence (`broker/alpaca.py`) | yes | yes |
+| EODF | `test_eodflat_a_malformed_positions_row_is_unreadable_never_flat[quantity-text]` | a quantity that does not read is a quantity of zero (`broker/alpaca.py`) | yes | yes |
+| EODF | `test_eodflat_a_malformed_positions_row_is_unreadable_never_flat[empty]` | the run does not look at whether a row was malformed (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_row_that_reads_beside_one_that_does_not_is_still_held[body0]` | a malformed row hides a position that did read (no block) (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_malformed_row_is_said_and_the_rows_themselves_read_as_before` | a row whose quantity does not read is taken from the gateway's view (`broker/alpaca.py`) | yes | yes |
+| EODF | `test_eodflat_a_trade_open_before_the_close_is_not_judged_and_never_ok[start0-at0]` | a healthy trade open during the session is paged and blocks the next arming (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_trade_open_before_the_close_is_not_judged_and_never_ok[start2-at2]` | a half day's close is not looked at (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_trade_open_before_the_close_is_not_judged_and_never_ok[start1-at1]` | a run before the close writes the night OK with a trade open (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_flat_account_before_the_close_ends_clean_and_the_night_is_judged_after_it` | every run before the close is refused, a flat account's too (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_from_the_close_on_a_night_not_flat_is_judged[start1-at1]` | after a half day's close nothing is judged until 16:00 (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_from_the_close_on_a_night_not_flat_is_judged[start2-at2]` | on a day with no session nothing is judged (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_with_no_calendar_to_say_the_session_is_open_the_night_is_judged[raises]` | with no calendar nothing is judged (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_the_1645_run_does_not_wait_on_a_calendar` | the 16:45 run asks for a calendar before it writes the block (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_an_entry_that_never_reached_the_broker_does_not_block_every_night` | an entry that never reached the broker is an open trade for ever (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_an_absent_entry_is_open_until_its_late_watch_is_over[1-EOD_NOT_FLAT]` | an absent entry is let go while its order is still looked for (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_everything_else_about_an_open_trade_stays_strict[_positions_not_read]` | an absent entry is let go though the positions were not read (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_everything_else_about_an_open_trade_stays_strict[_something_filled]` | an absent entry with a fill is let go (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_everything_else_about_an_open_trade_stays_strict[_something_sold]` | an absent entry with a sell is let go (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_everything_else_about_an_open_trade_stays_strict[_still_entering]` | a trade still entering is let go by its leg alone (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_everything_else_about_an_open_trade_stays_strict[_positions_not_read_whole]` | an absent entry is let go though a row of the positions was malformed (`jobs.py`) | yes | yes |
+| EODF | `test_e14_a_delivery_is_protected_and_closed_only_on_the_owners_request` | a night that ends holding a delivery blocks nothing: the next arming is allowed (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_an_absent_entry_is_open_until_its_late_watch_is_over[1-EOD_NOT_FLAT]` | an absent trade is never an open one (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_a_trade_of_an_earlier_day_still_active_is_not_flat[open]` | only the trades of the day are looked at (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_trade_still_active_counts_whichever_engine_it_is_of[execution]` | the gateway's own trades (a delivery's close) are not looked at (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_contract_held_in_memory_never_stands_in_for_a_read_that_failed` | positions that cannot be read are the ones the gateway holds in memory (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_the_block_is_there_before_anything_else_is_read` | the positions are read after the fills (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_the_block_is_there_before_anything_else_is_read` | the positions are read last (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_the_page_follows_its_block` | the not-flat page goes out before its block (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_run_ended_in_the_middle_leaves_the_block_and_the_night_s_code` | the night's code is set at the end of the run (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_whatever_the_broker_holds_is_not_flat[100-stock]` | only options are holdings (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_whatever_the_broker_holds_is_not_flat[-1-option]` | only a long position is a holding (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_positions_read_that_fails_is_a_failed_run_never_ok[err3]` | only the broker's errors and a bad value are a positions read that failed (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_the_page_goes_out_when_the_block_cannot_be_written_and_says_so[held]` | the block is written plainly: not atomic, not fsynced (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_the_page_goes_out_when_the_block_cannot_be_written_and_says_so[held]` | a block that cannot be written is swallowed in silence (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_fills_row_without_a_whole_quantity_is_unreadable_never_dropped[text]` | the run does not look at whether a fills row was malformed (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_fills_row_without_a_whole_quantity_is_unreadable_never_dropped[missing]` | a fills row without a quantity is a fill of zero (`broker/alpaca.py`) | yes | yes |
+| EODF | `test_eodflat_a_fills_row_without_a_whole_quantity_is_unreadable_never_dropped[negative]` | a fill of less than nothing is read as one (`broker/alpaca.py`) | yes | yes |
+| EODF | `test_eodflat_our_own_fills_are_never_cut_to_a_whole_number` | a fill that is not whole is cut to one that is (`broker/alpaca.py`) | yes | yes |
+| EODF | `test_eodflat_a_fills_row_without_a_whole_quantity_is_unreadable_never_dropped[no-object]` | a fills row that is no object is passed over (`broker/alpaca.py`) | yes | yes |
+| EODF | `test_eodflat_a_bad_fills_row_is_counted_and_the_rows_themselves_read_as_before` | a fills row without a whole quantity is taken from every reader (`broker/alpaca.py`) | yes | yes |
+| EODF | `test_eodflat_an_entry_the_broker_refused_does_not_cost_the_next_night[403]` | a refused entry is open for the 8 hours, as one whose answer was lost (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_an_entry_the_broker_refused_does_not_cost_the_next_night[422]` | the refusal is not journalled: the job, another process, never learns of it (`outbox/store.py`) | yes | yes |
+| EODF | `test_eodflat_any_answer_that_is_no_refusal_stays_open_for_the_late_watch[408]` | a 408 is a refusal (`outbox/store.py`) | yes | yes |
+| EODF | `test_eodflat_any_answer_that_is_no_refusal_stays_open_for_the_late_watch[429]` | a 429 is a refusal (`outbox/store.py`) | yes | yes |
+| EODF | `test_eodflat_any_answer_that_is_no_refusal_stays_open_for_the_late_watch[500]` | a 5xx is a refusal (`outbox/store.py`) | yes | yes |
+| EODF | `test_eodflat_a_refused_entry_is_let_go_on_nothing_less_than_all_the_conditions[_positions_not_read]` | a refused entry is let go though the positions were not read (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_a_refused_entry_is_let_go_on_nothing_less_than_all_the_conditions[_still_entering]` | a refused entry is let go before its trade is given up as absent (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_a_fill_of_a_refused_entry_that_shows_up_is_a_mismatch` | a fill of an order the journal does not know is passed over (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_the_refusal_is_all_a_restart_learns_from_its_new_journal_field` | a restart brings the refusal back as the leg's reason, and answers a re-post anew (`outbox/store.py`) | yes | yes |
+| EODF | `test_eodflat_the_owner_is_told_before_anything_else_is_read[open_orders]` | the not-flat page waits for the rest of the run (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_each_thing_that_is_true_is_paged_once[unreadable-mismatch]` | positions not read are told only when nothing else is wrong (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_each_thing_that_is_true_is_paged_once[held-mismatch]` | the file of a mismatch does not say that the night was not flat (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_each_thing_that_is_true_is_paged_once[held-agree]` | the file says not flat twice (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_two_blocks_not_written_are_told_once` | each block not written is paged (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_the_key_opens_another_account_is_never_ok[flat]` | the run does not ask whose account it reads (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_the_key_opens_another_account_is_never_ok[holding]` | the positions of another account are judged (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_the_key_opens_another_account_is_never_ok[flat]` | the owner is not told which rule refused the account (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_the_other_account_is_found_out_by_a_later_read_of_the_run` | what was read before another account was found out is judged (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_an_account_that_cannot_be_read_does_not_hide_what_its_key_holds` | an account that cannot be read is another one (no block) (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_an_empty_account_that_is_not_known_to_be_ours_closes_no_trade[codes1-accounts1]` | positions of an account not verified show that a contract is gone (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_midnight_during_a_read_changes_nothing[positions]` | the hour is taken after the positions are read: past midnight nothing is judged (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_midnight_during_a_read_changes_nothing[fills]` | the file is the day's in which the run ended (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_run_begun_before_the_close_is_one_whenever_it_ends` | the file is stamped with the run's end (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_refused_entry_that_is_working_after_all_is_not_flat[403]` | the open orders are not asked whether the entry is among them (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_an_entry_working_after_its_late_watch_is_not_flat` | only a refused entry is looked for among the open orders (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_a_refused_entry_that_is_working_after_all_is_not_flat[422]` | the trades given up as absent are not judged by the open orders (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_an_absent_entry_is_open_when_the_open_orders_cannot_be_read[err0-refused]` | open orders that cannot be read are none (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_a_flat_night_is_judged_as_ever_when_the_open_orders_cannot_be_read[err0]` | open orders that cannot be read fail a flat night (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_only_an_order_that_is_over_lets_its_entry_go[done_for_day-EOD_NOT_FLAT]` | an order that is done for today only is over (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_only_an_order_that_is_over_lets_its_entry_go[canceled-OK]` | an order that is over holds its entry open (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_an_open_order_that_names_no_client_id_is_not_a_read_to_let_an_entry_go_by[None]` | the run does not look at whether a row of the open orders was malformed (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_an_open_order_that_names_no_client_id_is_not_a_read_to_let_an_entry_go_by[row3]` | an open order without a client id is a row like the others (`broker/alpaca.py`) | yes | yes |
+| EODF | `test_eodflat_a_bad_open_orders_row_is_counted_and_the_rows_themselves_read_as_before` | an open order without a client id is taken from every reader (`broker/alpaca.py`) | yes | yes |
+| EODF | `test_eodflat_the_open_orders_are_read_once_for_the_decision_and_the_orphans` | the orphans are counted on another read (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_refused_entry_working_before_the_close_is_not_judged_and_not_ok` | an absent entry found working is judged before the close (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_any_answer_that_is_no_refusal_stays_open_for_the_late_watch[409]` | a 409 is a refusal (`outbox/store.py`) | yes | yes |
+| EODF | `test_eodflat_any_answer_that_is_no_refusal_stays_open_for_the_late_watch[404]` | every 4xx but a 408 and a 429 is a refusal (`outbox/store.py`) | yes | yes |
+| EODF | `test_eodflat_an_entry_the_broker_refused_does_not_cost_the_next_night[401]` | a 401 is no refusal (`outbox/store.py`) | yes | yes |
+| EODF | `test_eodflat_a_row_kept_under_a_wider_rule_reads_as_not_refused` | a row of the journal is a refusal whatever answer it names (`outbox/store.py`) | yes | yes |
+| EODF | `test_eodflat_a_read_with_no_answer_is_asked_once_more_after_two_seconds[/v2/positions-503]` | no read is asked a second time (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_read_with_no_answer_is_asked_once_more_after_two_seconds[/v2/orders-read-timeout]` | the second try is made at once (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_read_with_no_answer_is_asked_once_more_after_two_seconds[/v2/account-503]` | the account is asked once (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_read_with_no_answer_is_asked_once_more_after_two_seconds[/v2/positions-503]` | the positions are asked once (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_read_with_no_answer_is_asked_once_more_after_two_seconds[/v2/orders-503]` | the open orders are asked once (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_read_with_no_answer_is_asked_once_more_after_two_seconds[/v2/account/activities/FILL-503]` | the fills are asked once (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_read_with_no_answer_is_asked_once_more_after_two_seconds[/v2/positions-500]` | a 5xx is not asked again (`broker/alpaca.py`) | yes | yes |
+| EODF | `test_eodflat_a_read_with_no_answer_is_asked_once_more_after_two_seconds[/v2/positions-429]` | a 429 is not asked again (`broker/alpaca.py`) | yes | yes |
+| EODF | `test_eodflat_a_read_with_no_answer_is_asked_once_more_after_two_seconds[/v2/positions-no-connection]` | no connection is not asked again (`broker/alpaca.py`) | yes | yes |
+| EODF | `test_eodflat_a_read_with_no_answer_is_asked_once_more_after_two_seconds[/v2/positions-read-timeout]` | a timeout is not asked again (`broker/alpaca.py`) | yes | yes |
+| EODF | `test_eodflat_a_read_with_no_answer_is_asked_once_more_after_two_seconds[/v2/positions-proxy]` | a proxy's refusal is not asked again (`broker/alpaca.py`) | yes | yes |
+| EODF | `test_eodflat_a_read_with_no_answer_is_asked_once_more_after_two_seconds[/v2/positions-disconnected]` | a dropped connection is not asked again (`broker/alpaca.py`) | yes | yes |
+| EODF | `test_eodflat_an_answer_that_refuses_or_is_malformed_is_never_asked_again[/v2/positions-no-json]` | an answer that cannot be used is asked for again (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_an_answer_that_refuses_or_is_malformed_is_never_asked_again[/v2/orders-403]` | a refused read is asked again (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_no_read_is_asked_a_third_time_and_none_is_refused_for_another_s_fault[503]` | a read is asked until it answers (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_no_read_is_asked_a_third_time_and_none_is_refused_for_another_s_fault[500]` | an earlier read's back-off refuses a later one unsent (`broker/alpaca.py`) | yes | yes |
+| EODF | `test_eodflat_no_read_is_asked_a_third_time_and_none_is_refused_for_another_s_fault[429-for-a-minute]` | a 429's cool-down refuses every later read unsent (`broker/alpaca.py`) | yes | yes |
+| EODF | `test_eodflat_no_second_try_begins_so_late_that_the_run_could_pass_three_minutes` | a second try is made however old the run is (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_flat_night_whose_answers_are_slow_is_ok[all-6.0]` | a read of the run has less time to answer than the gateway's do (`broker/alpaca.py`) | yes | yes |
+| EODF | `test_eodflat_the_slowest_run_is_under_three_minutes` | no second try once the run is a minute old (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_an_entry_refused_as_a_duplicate_and_working_is_not_flat` | an open order of ours counts only through its trade (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_a_working_order_of_the_journal_s_is_not_flat_with_its_trade_file_gone[refused]` | an open order of ours counts only while its trade is there (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_any_open_order_the_journal_knows_is_not_flat[ours-and-a-bad-row]` | a bad row beside it hides an open order of ours (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_an_open_order_that_is_over_or_not_of_the_journal_s_changes_nothing` | any open order at all is not flat (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_an_order_of_ours_filled_completely_and_still_listed_changes_nothing[calculated]` | an order of ours filled completely and still listed is not flat (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_an_order_of_ours_not_known_to_be_filled_completely_is_not_flat[new-q=10,f=9]` | an order of ours filled in part has nothing left to fill (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_an_order_of_ours_not_known_to_be_filled_completely_is_not_flat[new-q=0,f=10]` | an order of ours of quantity zero is filled completely (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_an_order_of_ours_not_known_to_be_filled_completely_is_not_flat[new-q=10.5,f=10]` | a quantity is cut to a whole number before it is compared (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_an_entry_filled_completely_does_not_hide_what_is_open[absent]` | an absent entry is let go when the list says it is filled (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_the_journal_knows_every_fill_of_an_ordinary_night[sold_by_our_own_sell]` | an ordinary night whose orders are still listed is not flat (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_a_full_fill_our_own_leg_does_not_know_is_not_flat[duplicate-new]` | the broker's word alone says that a full fill is known (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_a_full_fill_our_own_leg_does_not_know_is_not_flat[unknown-calculated]` | the broker's word alone says that a full fill is known, with a leg never answered (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_with_the_trade_file_gone_the_leg_says_whether_the_fill_is_known[False]` | the broker's word alone says that a full fill is known, with the trade file gone (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_an_aborted_entry_filled_between_the_two_reads_and_still_listed_is_not_flat[there]` | the broker's word alone says that a full fill is known, between the two reads (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_a_full_fill_our_own_leg_does_not_know_is_not_flat[in-part-new]` | a leg that knows a part of a full fill knows it (`reconcile/eod.py`) | yes | yes |
+| EODF | `test_eodflat_an_absent_entry_filled_between_the_two_reads_is_not_flat[refused]` | an absent entry is let go without a second look at the positions (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_an_absent_entry_is_open_when_the_second_look_at_the_positions_cannot_be_read[_bad_row]` | a second look that was not whole lets the entry go (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_whatever_the_second_look_shows_held_is_not_flat` | the second look counts only the entry's own contract (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_the_positions_are_read_twice_only_to_let_an_absent_entry_go[flat-1]` | the positions are read twice on every flat night (`jobs.py`) | yes | yes |
+| EODF | `test_eodflat_the_serving_gateway_s_reads_keep_their_back_off_and_their_limits` | the adapter goes on asking as the end-of-day run does (`broker/alpaca.py`) | yes | yes |
+| EODF | `test_eodflat_open_orders_that_fail_twice_leave_a_refused_entry_open_before_the_fills` | the fills are read before the open orders decide (`jobs.py`) | yes | yes |

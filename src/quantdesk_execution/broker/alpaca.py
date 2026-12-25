@@ -21,7 +21,8 @@ from __future__ import annotations
 
 import datetime as dt
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from decimal import Decimal, InvalidOperation
 from typing import Any, Final
 from urllib.parse import quote
@@ -40,6 +41,9 @@ from quantdesk_execution.broker.base import (
     BrokerError,
     BrokerRejected,
     DuplicateOrder,
+    FillRows,
+    OrderRows,
+    PositionRows,
     RateLimited,
     TransportError,
 )
@@ -154,6 +158,7 @@ def parse_position(p: Mapping[str, Any]) -> Position:
         avg_entry_price=_dec(p.get("avg_entry_price")) or Decimal(0),
         current_price=_dec(p.get("current_price")),
         asset_class=_asset(p.get("asset_class")),
+        broker_qty=_dec(p.get("qty")),
     )
 
 
@@ -230,6 +235,7 @@ class AlpacaBroker:
         self._backoff: dict[str, float] = {}
         self._next_try: dict[str, float] = {}
         self._down_since: dict[str, float] = {}
+        self._one_run = False
         self._c = httpx.Client(
             base_url=self.base,
             timeout=TIMEOUT,
@@ -252,6 +258,17 @@ class AlpacaBroker:
         parts = path.split("/")
         return "/".join(parts[:3]) if len(parts) > 2 else path  # /v2/orders/<id> and /v2/orders share a back-off
 
+    @contextmanager
+    def one_run(self) -> Iterator[None]:
+        """Inside, the reads are those of the end-of-day run, which asks each thing at most twice and does its own
+        waiting: neither the back-off nor a 429's cool-down of an earlier read refuses one unsent. They have the
+        usual time to answer and are counted by the budget as ever. The serving gateway never asks this way."""
+        self._one_run = True
+        try:
+            yield
+        finally:
+            self._one_run = False
+
     def outage_s(self) -> float:
         """How long the broker has been unreachable (or answering 5xx) on any endpoint; 0 when it is not."""
         now = self._mono()
@@ -271,7 +288,9 @@ class AlpacaBroker:
         failed or not, is counted by the budget."""
         ep = self._endpoint(path)
         now = self._mono()
-        if now < self._next_try.get(ep, 0.0):
+        if self._one_run:
+            pool = "priority"  # no cool-down holds it
+        elif now < self._next_try.get(ep, 0.0):
             raise TransportError("BACKING_OFF")
         try:
             self.budget.take(pool)
@@ -281,18 +300,19 @@ class AlpacaBroker:
             r = self._c.get(path, params=dict(params or {}), timeout=timeout)
         except httpx.HTTPError as e:
             self._failed(ep)
-            raise TransportError(e.__class__.__name__) from e
+            none_came = isinstance(e, httpx.TransportError)
+            raise TransportError(e.__class__.__name__, no_answer=none_came) from e
         if r.is_redirect:
             raise TransportError("REDIRECT_REFUSED")
         if r.status_code >= 500:
             self._failed(ep)
-            raise TransportError(f"HTTP {r.status_code}")
+            raise TransportError(f"HTTP {r.status_code}", no_answer=True)
         self._ok(ep)
         if r.status_code == 404 and none_on_404:
             return None
         if r.status_code == 429:  # never retried at once: the budget cools down, the next poll asks again
             self.budget.cool_down(_retry_after(r))
-            raise TransportError("HTTP 429")
+            raise TransportError("HTTP 429", no_answer=True)
         if r.status_code >= 300:
             raise BrokerRejected(r.status_code, "read refused")
         try:
@@ -382,16 +402,20 @@ class AlpacaBroker:
         raw = self._read("/v2/positions")
         if not isinstance(raw, list):
             raise TransportError("BAD_POSITIONS")
-        return [parse_position(p) for p in raw if isinstance(p, Mapping)]
+        rows = PositionRows(parse_position(p) for p in raw if isinstance(p, Mapping))
+        rows.malformed = len(raw) - sum(1 for p in rows if p.broker_qty is not None)
+        return rows
 
     def _paged_orders(self, params: dict[str, Any]) -> list[BrokerOrder]:
-        out: list[BrokerOrder] = []
+        out = OrderRows()
         q = {**params, "limit": PAGE, "direction": "asc", "nested": "false"}
         for _ in range(MAX_PAGES):
             raw = self._read("/v2/orders", q)
             if not isinstance(raw, list):
                 raise TransportError("BAD_ORDERS")
             page = [parse_order(o) for o in raw if isinstance(o, Mapping)]
+            named = [o.get("client_order_id") for o in raw if isinstance(o, Mapping)]
+            out.malformed += len(raw) - sum(1 for cid in named if cid and isinstance(cid, str))
             out += page
             if len(raw) < PAGE:
                 return out
@@ -424,16 +448,21 @@ class AlpacaBroker:
         return None if o is None else parse_order(o)
 
     def fills(self, date: dt.date) -> list[Fill]:
-        out: list[Fill] = []
+        out = FillRows()
         q: dict[str, Any] = {"date": date.isoformat(), "direction": "asc", "page_size": ACTIVITY_PAGE}
         for _ in range(MAX_PAGES):
             raw = self._read("/v2/account/activities/FILL", q)
             if not isinstance(raw, list):
                 raise TransportError("BAD_ACTIVITIES")
             for a in raw:
+                if not isinstance(a, Mapping):
+                    raise TransportError("BAD_ACTIVITY")
                 at, px = _ts(a.get("transaction_time")), _dec(a.get("price"))
                 if at is None or px is None:
                     raise TransportError("BAD_ACTIVITY")
+                n = _dec(a.get("qty"))
+                if n is None or n <= 0 or n != n.to_integral_value():
+                    out.malformed += 1
                 out.append(
                     Fill(
                         order_id=str(a.get("order_id", "")),

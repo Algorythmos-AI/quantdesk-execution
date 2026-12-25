@@ -3,7 +3,8 @@
 Order of records for one leg (each fsynced before the next step happens):
 
     sent              written BEFORE the HTTP request: a crash after it leaves a leg the restart must resolve
-    broker_response   the broker's answer (or `TRANSPORT_UNKNOWN` when there was none)
+    broker_response   the broker's answer (or `TRANSPORT_UNKNOWN` when there was none, or it refused an entry: then
+                      raw keeps the refusal)
     fill / partial_fill / cancel_requested / cancel_confirmed / rejected
     pending_unresolved   a lookup after an unknown outcome answered 404 (never "absent" on one 404, C1)
     resolved          settled: by broker evidence, or `ABSENT_AFTER_WINDOW` when the bounded window ran out
@@ -107,6 +108,9 @@ class Leg:
     lookups: int = 0
     reopened: bool = False
     reason: str = ""
+    # the broker answered the send with a refusal (one of `REFUSED_BY_BROKER`). Journalled, unlike `reason`,
+    # and read only by the end-of-day reconcile, which is another process: nothing the gateway sends depends on it
+    broker_refused: bool = False
     requested_by: str | None = (
         None  # the intent that asked for this leg (an exit, flatten, protect); None: the trade's own
     )
@@ -131,6 +135,10 @@ def _cid_parts(cid: str) -> tuple[str, str]:
         raise ValueError("not a QuantDesk client order id")
     return m.group(1), LEG_KINDS[m.group(2)]
 
+
+# the answers that say "not placed": a request that is wrong, a key or an order that is not allowed. No other 4xx
+# does (a 409 or a 425 can speak of an order that is there), nor a timeout, a 429 or a 5xx
+REFUSED_BY_BROKER = frozenset(f"BROKER_REJECTED_{status}" for status in (400, 401, 403, 422))
 
 PROTECTION_EVENTS = frozenset({"protected", "protect_missing", "rerested"})
 
@@ -230,7 +238,9 @@ class Outbox:
 
     def unknown(self, leg: Leg) -> None:
         leg.state = step(leg.state, S.UNKNOWN)
-        self._write(leg, "broker_response", reason_code="TRANSPORT_UNKNOWN")
+        leg.broker_refused = leg.reason in REFUSED_BY_BROKER
+        raw = json.dumps({"refused": leg.reason}) if leg.broker_refused else None
+        self._write(leg, "broker_response", reason_code="TRANSPORT_UNKNOWN", raw=raw)
 
     def refused(self, leg: Leg, code: str) -> None:
         if leg.state is S.SENT:
@@ -324,6 +334,8 @@ class Outbox:
             if leg is None:
                 continue
             leg.history.append(ev)
+            if ev == "broker_response" and r.get("reason_code") == "TRANSPORT_UNKNOWN":
+                leg.broker_refused = _refusal(r.get("raw"))
             if (
                 leg.state is S.SENT
                 and leg.acked_at is None
@@ -348,6 +360,16 @@ class Outbox:
             if leg.state is S.SENT and leg.acked_at is None:
                 leg.ack_unmeasured = True  # sent before the restart, answered (if ever) after it
         self.on_replayed()
+
+
+def _refusal(raw: object) -> bool:
+    """Whether the row of a send with no order in its answer says that the broker refused it (`Outbox.unknown`). The
+    list is asked again here: a row written when it was longer, with another answer, says no refusal."""
+    try:
+        doc = json.loads(str(raw))
+    except ValueError:
+        return False
+    return isinstance(doc, dict) and str(doc.get("refused")) in REFUSED_BY_BROKER
 
 
 def _replayed(cur: S, ev: str, reason: str | None, status: str | None, leg: Leg) -> S:
