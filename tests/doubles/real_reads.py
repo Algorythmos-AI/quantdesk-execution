@@ -50,8 +50,15 @@ class RealReads:
         b: Any = r.b
         for name in ("open_orders", "orders_since", "get", "get_by_client_id", "outage_s"):
             setattr(b, name, getattr(self.real, name))
+        held = b.positions
+
+        def position(symbol: str) -> Any:  # one position: a protective call, as in the adapter
+            return next((p for p in held() if p.symbol == symbol), None)
+
+        b.position = position
         for name, pool in (("account", "routine"), ("positions", "routine"), ("clock", "routine")):
             self._charge(name, lambda *a, _p=pool, **kw: _p, TransportError("RATE_BUDGET"))
+        self._charge("position", lambda *a, **kw: "protect", TransportError("RATE_BUDGET"))
         self._charge("cancel", lambda *a, protective=True, **kw: "cancel" if protective else "entry_cancel")
         self._charge("place", place_pool)
         b.budget = self.budget

@@ -61,6 +61,7 @@ class Trade:
     protect_given_up: bool = False
     h1_started_at: str = ""  # a partial entry fill started the H1 sequence at this time
     exit_hold_stop: str = ""
+    exit_wait_paged: bool = False  # paged that an exit waits for a stop nobody confirms to have ended
     exit_hold_until: str = ""  # DEC-0071: a stop an exit asked to cancel is not replaced before this
     stop_deferred: Decimal | None = None  # DEC-0075: a raised stop waiting for the old one's cancel
     stop_move_cancel: str = ""  # the stop whose cancel a move asked: when it ends, it is not a missing stop

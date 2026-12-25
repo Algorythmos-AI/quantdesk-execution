@@ -206,7 +206,8 @@ def test_c3p2_a_landed_cancel_is_read_back_in_the_first_poll_after_the_lookups_r
 
     def lands_and_the_lookups_go(order: str, **kw: Any) -> None:
         cancel(order, **kw)
-        net.dead = lambda kind, key: kind == "id"
+        net.dead = lambda kind, key: kind in ("id", "list")  # its row in the order list would tell too (LO-1)
+        r.oms._lots_free = lambda leg: False  # type: ignore[method-assign]  # and so would two fresh views
 
     r.b.cancel = lands_and_the_lookups_go  # type: ignore[method-assign,assignment]
     r.submit(exit_intent(r))

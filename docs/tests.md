@@ -1289,7 +1289,7 @@ each asserting the exact boundary, code, field or count the mutants changed. Eac
 - `test_a_lost_stop_is_paged_missing_and_re_rested_for_the_held_lots` (unit/test_mutants_oms_protect.py)
 - `test_the_re_rested_stop_carries_the_trades_price_and_kind` (unit/test_mutants_oms_protect.py)
 - `test_a_stop_known_by_client_id_only_is_found_and_left_resting` (unit/test_mutants_oms_protect.py)
-- `test_a_stale_broker_id_is_not_replaced_by_the_client_ids_leg` (unit/test_mutants_oms_protect.py)
+- `test_beside_a_stale_broker_id_the_stop_that_rests_is_the_trades_stop_again` (unit/test_mutants_oms_protect.py)
 - `test_a_stop_sized_to_the_smaller_of_held_and_the_row_counts_as_protection` (unit/test_mutants_oms_protect.py)
 - `test_a_stop_being_cancelled_is_waited_for` (unit/test_mutants_oms_protect.py)
 - `test_a_wrong_sized_stop_is_cancelled_confirmed_and_rested_for_every_lot` (unit/test_mutants_oms_protect.py)

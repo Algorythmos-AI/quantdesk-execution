@@ -1819,7 +1819,7 @@ BREAKS += [
         "unit/test_rereview.py::test_g_e20_qty_available_bounds_a_sell",
         "oms/manager.py",
         "qty_available ignored",
-        ("        qty = min(qty, t.held, fresh.qty_available)", "        qty = min(qty, t.held)"),
+        ("        qty = min(qty, t.held, free)", "        qty = min(qty, t.held)"),
     ),
     b(
         "G-E21",
@@ -3250,8 +3250,8 @@ BREAKS += [
         "oms/manager.py",
         "a partial holds no more than a whole close",
         (
-            "        need = (1 if stop_id else 0) + TAIL_CALLS + (PARTIAL_CALLS if partial else 0)",
-            "        need = (1 if stop_id else 0) + TAIL_CALLS",
+            "        need = n + (1 if t.stop_broker_id else 0) + TAIL_CALLS + (PARTIAL_CALLS if partial else 0)",
+            "        need = n + (1 if t.stop_broker_id else 0) + TAIL_CALLS",
         ),
     ),
     b(
@@ -3310,8 +3310,8 @@ BREAKS += [
         "oms/manager.py",
         "a sell leg that left the list is read as a routine lookup",
         (
-            "                    self.s.view(leg.broker_id, priority=True)",
-            "                    self.s.view(leg.broker_id)",
+            "                    answered = self.s.view(leg.broker_id, priority=True)",
+            "                    answered = self.s.view(leg.broker_id)",
         ),
     ),
     b(
@@ -5370,8 +5370,8 @@ BREAKS += [
         "oms/manager.py",
         "the confirmation of a stop's cancel is a routine lookup",
         (
-            "        ok, o = self.s.confirm_terminal(t.stop_broker_id, priority=True)\n",
-            "        ok, o = self.s.confirm_terminal(t.stop_broker_id)\n",
+            "            ok, o = self.s.confirm_terminal(i, priority=True)\n",
+            "            ok, o = self.s.confirm_terminal(i)\n",
         ),
     ),
     b(
@@ -5380,8 +5380,8 @@ BREAKS += [
         "oms/manager.py",
         "the confirmation of a stop's cancel is a routine lookup",
         (
-            "        ok, o = self.s.confirm_terminal(t.stop_broker_id, priority=True)\n",
-            "        ok, o = self.s.confirm_terminal(t.stop_broker_id)\n",
+            "            ok, o = self.s.confirm_terminal(i, priority=True)\n",
+            "            ok, o = self.s.confirm_terminal(i)\n",
         ),
     ),
     b(
@@ -5390,8 +5390,8 @@ BREAKS += [
         "oms/manager.py",
         "the confirmation of a stop's cancel is a routine lookup",
         (
-            "        ok, o = self.s.confirm_terminal(t.stop_broker_id, priority=True)\n",
-            "        ok, o = self.s.confirm_terminal(t.stop_broker_id)\n",
+            "            ok, o = self.s.confirm_terminal(i, priority=True)\n",
+            "            ok, o = self.s.confirm_terminal(i)\n",
         ),
     ),
     b(
@@ -5547,8 +5547,8 @@ BREAKS += [
         "Mutation",
         f"{MT_OMS_EXIT}::test_an_exit_never_sells_more_than_the_trades_own_lots",
         "oms/manager.py",
-        "`qty = min(qty, t.held, fresh.qty_available)` -> `qty = min(qty, fresh.qty_available)`",
-        ("        qty = min(qty, t.held, fresh.qty_available)\n", "        qty = min(qty, fresh.qty_available)\n"),
+        "`qty = min(qty, t.held, free)` -> `qty = min(qty, free)`",
+        ("        qty = min(qty, t.held, free)\n", "        qty = min(qty, free)\n"),
     ),
     b(
         "Mutation",
@@ -5760,35 +5760,29 @@ BREAKS += [
         "Mutation",
         f"{MT_OMS_EXIT}::test_cancel_stop_with_no_stop_is_done_at_once",
         "oms/manager.py",
-        "`if not t.stop_broker_id:` -> `if t.stop_broker_id:`",
-        ("        if not t.stop_broker_id:\n", "        if t.stop_broker_id:\n"),
+        "a trade without a stop is asked for one with no id",
+        ("[t.stop_broker_id] if t.stop_broker_id else []", "[t.stop_broker_id]"),
     ),
     b(
         "Mutation",
         f"{MT_OMS_EXIT}::test_cancel_stop_on_a_live_stop_cancels_confirms_and_forgets_it",
         "oms/manager.py",
-        '`t.stop_broker_id, t.stop_cid, t.stop_is_leg = "", "", False` -> `t.stop_broker_id, t.stop_cid, t.stop_is_l...`',
-        (
-            '        if ok:\n            t.stop_broker_id, t.stop_cid, t.stop_is_leg = "", "", False\n',
-            '        if ok:\n            t.stop_broker_id, t.stop_cid, t.stop_is_leg = "", "", True\n',
-        ),
+        "a stop cancelled and confirmed stays a leg of its entry",
+        ("                t.stop_is_leg = False\n", "                t.stop_is_leg = True\n"),
     ),
     b(
         "Mutation",
         f"{MT_OMS_EXIT}::test_cancel_stop_on_a_stop_already_ended_sends_no_cancel",
         "oms/manager.py",
-        "`if cur is not None:` -> `if cur is None:`",
-        (
-            "            return False\n        if cur is not None:\n",
-            "            return False\n        if cur is None:\n",
-        ),
+        "a stop its own lookup shows ended is cancelled all the same",
+        ("(o is not None and statuses.is_terminal(o.status)):", "False:"),
     ),
     b(
         "Mutation",
         f"{MT_OMS_EXIT}::test_cancel_stop_unconfirmed_keeps_the_stop",
         "oms/manager.py",
         "`ok, o = self.s.confirm_terminal(t.stop_broker_id)` -> `ok, o = None`",
-        ("        ok, o = self.s.confirm_terminal(t.stop_broker_id, priority=True)\n", "        ok, o = None\n"),
+        ("            ok, o = self.s.confirm_terminal(i, priority=True)\n", "            ok, o = None\n"),
     ),
     b(
         "Mutation",
@@ -5796,8 +5790,8 @@ BREAKS += [
         "oms/manager.py",
         "`if o is not None:` -> `if o is None:`",
         (
-            "        ok, o = self.s.confirm_terminal(t.stop_broker_id, priority=True)\n        if o is not None:\n",
-            "        ok, o = self.s.confirm_terminal(t.stop_broker_id, priority=True)\n        if o is None:\n",
+            "            ok, o = self.s.confirm_terminal(i, priority=True)\n            if o is not None:\n",
+            "            ok, o = self.s.confirm_terminal(i, priority=True)\n            if o is None:\n",
         ),
     ),
     b(
@@ -5888,10 +5882,13 @@ BREAKS += [
     ),
     b(
         "Mutation",
-        f"{MT_OMS_PROTECT}::test_a_stale_broker_id_is_not_replaced_by_the_client_ids_leg",
+        f"{MT_OMS_PROTECT}::test_beside_a_stale_broker_id_the_stop_that_rests_is_the_trades_stop_again",
         "oms/manager.py",
-        "`if t.stop_cid and not t.stop_broker_id:` -> `if t.stop_cid or not t.stop_broker_id:`",
-        ("        if t.stop_cid and not t.stop_broker_id:\n", "        if t.stop_cid or not t.stop_broker_id:\n"),
+        "a stop that rests is taken for the trade's own only after a lost sell of a part",
+        (
+            "        if cur is None or statuses.is_terminal(cur.status):\n            left",
+            "        if (cur is None or statuses.is_terminal(cur.status)) and self._lost_part(t):\n            left",
+        ),
     ),
     b(
         "Mutation",
@@ -7615,7 +7612,7 @@ BREAKS += [
         "unit/test_budget_floor.py::test_pbud_no_stop_of_a_trade_is_cancelled_unless_the_trade_holds_the_calls_that_rest_it_again[0-False]",
         "oms/manager.py",
         "a closed trade still counts as the owner of its old stop",
-        ("if t.active and t.stop_broker_id == broker_id), None)", "if t.stop_broker_id == broker_id), None)"),
+        ("                if t.active and (t.stop_broker_id ==", "                if (t.stop_broker_id =="),
     ),
     b(
         "P-BUD",
@@ -7667,8 +7664,8 @@ BREAKS += [
         "oms/manager.py",
         "an exit for lots the account does not show starts the wait of a lost cancel again",
         (
-            '            self._tpage(t, "EXIT_POSITION_SHORTFALL")\n            self.note(t, "EXIT_POSITION_SHORTFALL")\n            return False\n        stop_id = t.stop_broker_id\n',
-            '            self._still_asks(t)\n            self._tpage(t, "EXIT_POSITION_SHORTFALL")\n            self.note(t, "EXIT_POSITION_SHORTFALL")\n            return False\n        stop_id = t.stop_broker_id\n',
+            '            self._tpage(t, "EXIT_POSITION_SHORTFALL")\n            self.note(t, "EXIT_POSITION_SHORTFALL")\n            return False\n        n = sum(',
+            '            self._still_asks(t)\n            self._tpage(t, "EXIT_POSITION_SHORTFALL")\n            self.note(t, "EXIT_POSITION_SHORTFALL")\n            return False\n        n = sum(',
         ),
     ),
     b(
@@ -8012,8 +8009,8 @@ BREAKS += [
         "oms/manager.py",
         "a cancel the broker did not take is followed by its confirmation reads",
         (
-            "        if not self.s.cancel(t.stop_broker_id) and not self._cancel_asked(t.stop_broker_id):\n            return False",
-            "        self.s.cancel(t.stop_broker_id)\n        if False:\n            return False",
+            "            if not self.s.cancel(i) and not self._cancel_asked(i):\n                return False",
+            "            self.s.cancel(i)\n            if False:\n                return False",
         ),
     ),
     b(
@@ -8049,8 +8046,8 @@ BREAKS += [
         "oms/manager.py",
         "refused stop cancels and their reads leave a kill flatten no room",
         (
-            "        if not self.s.cancel(t.stop_broker_id) and not self._cancel_asked(t.stop_broker_id):\n            return False",
-            "        self.s.cancel(t.stop_broker_id)\n        if False:\n            return False",
+            "            if not self.s.cancel(i) and not self._cancel_asked(i):\n                return False",
+            "            self.s.cancel(i)\n            if False:\n                return False",
         ),
         (
             "        if t.stop_move_retry_at and now < dt.datetime.fromisoformat(t.stop_move_retry_at):\n",
@@ -12205,7 +12202,7 @@ BREAKS += [
         f"{TX}::test_t2_an_exit_with_two_stops_resting_waits_for_lookups_and_then_sells_every_lot_once[exit]",
         "oms/manager.py",
         "an exit cancels the trade's own stop alone",
-        ("        if not self._drop_extra(t, others):\n            return False\n", ""),
+        ("self._end_stops(t, [*others, *(", "self._end_stops(t, [*("),
     ),
     b(
         "T2",
@@ -12223,7 +12220,7 @@ BREAKS += [
     ),
     b(
         "T2",
-        f"{TX}::test_t2_a_second_stop_the_broker_ends_while_nobody_can_look_is_paged",
+        f"{TX}::test_guard_t2_a_stop_that_filled_before_the_second_one_rested_is_not_guessed_at",
         "oms/manager.py",
         "a second stop sent and gone is waited for in silence",
         ("        if out and not due:\n", "        if out:\n"),
@@ -12282,7 +12279,7 @@ BREAKS += [
         f"{TX}::test_t2_an_exit_with_two_stops_resting_waits_for_lookups_and_then_sells_every_lot_once[flatten]",
         "oms/manager.py",
         "a flatten cancels the trade's own stop alone",
-        ("        if not self._drop_extra(t, others):\n            return False\n", ""),
+        ("self._end_stops(t, [*others, *(", "self._end_stops(t, [*("),
     ),
     b(
         "T2",
@@ -12573,8 +12570,8 @@ BREAKS += [
         "oms/manager.py",
         "a list the broker refuses raises",
         (
-            "        except (TransportError, BrokerRejected) as e:\n            self._list_unread",
-            "        except TransportError as e:\n            self._list_unread",
+            "        except Exception as e:  # noqa: BLE001 — a list not read",
+            "        except TransportError as e:  # a list not read",
         ),
     ),
     b(
@@ -12728,8 +12725,8 @@ BREAKS += [
         "oms/manager.py",
         "a sell is not looked for in the order list",
         (
-            'if leg.kind == "protect" or not self._sell_from_list(t, leg):',
-            "if True:",
+            "elif not self._sell_from_list(t, leg):",
+            "elif True:",
         ),
     ),
     b(
@@ -13012,6 +13009,102 @@ BREAKS += [
             "        except BrokerRejected as e:  # a read the broker refuses",
             "        except ZeroDivisionError as e:  # a read the broker refuses",
         ),
+    ),
+]
+
+BREAKS += [
+    b(
+        "LO-1",
+        "unit/test_two_stops.py::test_lo1_a_full_close_of_two_stops_sells_every_lot_once[extra not listed-exit-False]",
+        "oms/manager.py",
+        "an exit knows of the stops the open orders show and no others",
+        (
+            "others = [x.broker_id for x in self._stop_legs(t) if x.broker_id and",
+            "others = [x.broker_id for x in self._stop_legs(t) if x.broker_id in self.s._open and",
+        ),
+    ),
+    b(
+        "LO-1",
+        "unit/test_two_stops.py::test_lo1_a_full_close_of_two_stops_sells_every_lot_once[extra 404-exit-True]",
+        "oms/manager.py",
+        "a 404 is taken for a stop that ended",
+        ("if (o is None and free) or (", "if (o is None) or ("),
+    ),
+    b(
+        "LO-1",
+        "unit/test_two_stops.py::test_lo1_a_full_close_of_two_stops_sells_every_lot_once[extra 404-kill3-False]",
+        "oms/manager.py",
+        "a 404 is taken for a stop that ended, under kill 3",
+        ("if (o is None and free) or (", "if (o is None) or ("),
+    ),
+    b(
+        "LO-1",
+        "unit/test_two_stops.py::test_lo1_no_stop_is_cancelled_while_one_of_them_cannot_be_read[exit-own unread]",
+        "oms/manager.py",
+        "a stop that cannot be read is cancelled after the others",
+        (
+            "                if not free:\n                    return False\n                o = None\n",
+            "                o = None\n",
+        ),
+    ),
+    b(
+        "LO-1",
+        "unit/test_two_stops.py::test_lo1_no_stop_is_cancelled_while_one_of_them_cannot_be_read[exit-extra unread]",
+        "oms/manager.py",
+        "an exit that waits for a stop says nothing",
+        ('                self._tpage(t, "EXIT_STOP_UNCONFIRMED")\n', "                pass\n"),
+    ),
+    b(
+        "LO-1",
+        "unit/test_two_stops.py::test_lo1_a_hidden_stop_that_still_holds_its_lot_is_never_taken_for_ended",
+        "oms/manager.py",
+        "a stop in no list is taken for ended though its lots are held",
+        ("+ 1 if free and x.cid not in listed else 0", "+ 1 if x.cid not in listed else 0"),
+    ),
+    b(
+        "LO-1",
+        "unit/test_two_stops.py::test_lo1_a_stop_whose_cancel_no_lookup_confirms_is_ended_by_its_row_in_the_order_list_or_by_two_fresh_views[dead1-exit]",
+        "oms/manager.py",
+        "two fresh views that show the lots free do not end a stop",
+        ("        if self._gone_views.get(leg.cid, 0) < 2:", "        if True:"),
+    ),
+    b(
+        "LO-1",
+        "unit/test_two_stops.py::test_lo1_the_own_stop_ends_while_the_other_is_not_listed[True]",
+        "oms/manager.py",
+        "a stop rests again over the lots of one the open orders do not show",
+        (") + self._unseen(t, open_orders)", ")"),
+    ),
+    b(
+        "LO-1",
+        "unit/test_two_stops.py::test_lo1_a_404_for_the_trades_own_stop_does_not_rest_another_one_over_it[True]",
+        "oms/manager.py",
+        "a 404 for the trade's own stop is taken for a missing stop",
+        ("            elif not (own.terminal or self._lots_free(own)):", "            elif not answered:"),
+    ),
+    b(
+        "LO-1",
+        "unit/test_two_stops.py::test_lo1_an_extra_stop_is_not_cancelled_without_the_calls_held_that_rest_its_lots_again",
+        "oms/manager.py",
+        "an extra stop alone is asked for no held calls",
+        ("        if any(i != t.stop_broker_id for i in going):", "        if len(going) > 1:"),
+    ),
+    b(
+        "LO-1",
+        "unit/test_two_stops.py::test_lo1_a_second_stop_whose_send_nobody_answered_holds_the_sell_until_it_is_known[exit-True]",
+        "oms/manager.py",
+        "a stop with no broker id is passed over",
+        (
+            "                if leg.unresolved and not leg.broker_id and not self._lots_free(leg):\n                    return False\n",
+            "",
+        ),
+    ),
+    b(
+        "LO-1",
+        "unit/test_two_stops.py::test_lo1_a_part_is_sold_with_a_stop_for_no_more_than_the_broker_counts_as_free",
+        "oms/manager.py",
+        "the stop beside a part is for every other lot of the trade",
+        ("        rem = min(t.held, free) - qty\n", "        rem = t.held - qty\n"),
     ),
 ]
 

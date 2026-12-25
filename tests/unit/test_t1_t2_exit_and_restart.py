@@ -1491,12 +1491,12 @@ def test_t2_a_second_stop_the_broker_refuses_leaves_the_first_and_is_paged(tmp_p
     assert _never_over(r, 60, until=lambda: _stops(r) == [1, 1]) <= 30
 
 
-def test_t2_a_second_stop_the_broker_ends_while_nobody_can_look_is_paged(tmp_path: Path) -> None:
+def test_t2_a_second_stop_the_broker_ends_while_nobody_can_look_rests_again_by_its_row_in_the_order_list(
+    tmp_path: Path,
+) -> None:
     r, _ = _lost_part_sell(tmp_path, arrives=False)
     _never_over(r, 60, until=lambda: _stops(r) == [1, 1])
     r.b.resting_stops(OCC)[1].status = "canceled"
-    assert _never_over(r, 60, until=lambda: "NO_STOP_ORDER_UNKNOWN_T1" in r.pages) <= 30
-    r.b.fail_gets = 0
     assert _never_over(r, 60, until=lambda: _stops(r) == [1, 1]) <= 30
 
 
@@ -1596,10 +1596,18 @@ def test_t2_an_exit_while_the_second_stops_send_is_unanswered_never_oversells(
     assert r.b.working(OCC) == [] and t.held == 0 and sold(r) == 2
 
 
-def test_guard_t2_a_stop_that_filled_before_the_second_one_rested_is_not_guessed_at(tmp_path: Path) -> None:
-    """The named limit: the other lot's stop fills while the next process waits for its lease, and nobody can look.
-    One lot is gone, and nothing tells whether that stop or the lost sell took it: nothing is sent, and it is paged."""
+def test_guard_t2_a_stop_that_filled_before_the_second_one_rested_is_not_guessed_at(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The named limit: the other lot's stop fills while the next process waits for its lease, and nobody can look, in
+    the order list neither. One lot is gone, and nothing tells whether that stop or the lost sell took it: nothing is
+    sent, and it is paged."""
     r, t = _lost_part_sell(tmp_path, arrives=False)
+
+    def unread(*a: Any, **kw: Any) -> Any:
+        raise TransportError("list")
+
+    monkeypatch.setattr(r.b, "orders_since", unread)
     r.b.fill(r.b.resting_stops(OCC)[0].id, str(t.stop_price))
     _never_over(r, 120)
     assert r.b.working(OCC) == [] and r.pages.count("NO_STOP_ORDER_UNKNOWN_T1") == 1
@@ -1843,7 +1851,8 @@ def test_t1_a_flatten_held_through_many_posts_pages_each_cause_once(tmp_path: Pa
     r.oms.page = told.append
     reposts(r, doc, 200)
     of_the_trade = [c for c in told if c.endswith("_T1")]
-    assert of_the_trade == (["FLATTEN_DEFERRED_T1"] if cause.startswith("halt") else [])
+    once = {"stop-cancel-not-confirmed": ["EXIT_STOP_UNCONFIRMED_T1"]}
+    assert of_the_trade == (["FLATTEN_DEFERRED_T1"] if cause.startswith("halt") else once.get(cause, []))
 
 
 # ---- each rule of the fix on its own ---------------------------------------------------------------------------------
