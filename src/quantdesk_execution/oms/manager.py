@@ -234,7 +234,14 @@ class OMS:
         due = last is None or (now - last).total_seconds() >= PART_STOPS_TRY_S
         if covered == target:
             self._resized(t)
+            if t.trade_id in self._no_stop_paged:  # every lot is under a stop again: a later loss is paged anew
+                self._no_stop_paged.discard(t.trade_id)
+                if self.resolve is not None:
+                    self.resolve(f"NO_STOP_ORDER_UNKNOWN_T{t.page_no}")
+            if not any(self._cancel_asked(o.id) for o in extra):
+                self.s.release(t.trade_id)  # as for one stop: what the trade still holds goes back
             self._protection_seen(t, cur)
+            self._stop_limit_watch(t, cur, positions, open_orders)
             return True
         if covered > target:  # lots were sold beside them (the lost sell showed up and filled): the second one goes
             if due:

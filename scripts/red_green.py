@@ -11382,7 +11382,7 @@ BREAKS += [
     ),
     b(
         "T2",
-        f"{TX}::test_t2_an_exit_with_two_stops_resting_waits_for_lookups_and_then_sells_every_lot_once",
+        f"{TX}::test_t2_an_exit_with_two_stops_resting_waits_for_lookups_and_then_sells_every_lot_once[exit]",
         "oms/manager.py",
         "an exit cancels the trade's own stop alone",
         ("        if not self._drop_extra(t, others):\n            return False\n", ""),
@@ -11415,6 +11415,54 @@ BREAKS += [
         "lots a hidden sell holds are taken as free",
         ("t.held - own  #", "0  #"),
         ("min(p.qty_available, p.qty - self._resting_sells(t.symbol, open_orders))", "p.qty"),
+    ),
+    b(
+        "T2",
+        f"{TX}::test_t2_a_lost_sell_of_a_part_leaves_no_lot_without_a_stop",
+        "gateway.py",
+        "only one of a trade's two stops is reported",
+        ("ids += [o.id for o in stops if o.id != t.stop_broker_id][:7]  #", "ids += []  #"),
+    ),
+    b(
+        "T2",
+        f"{TX}::test_t2_a_lost_sell_of_a_part_leaves_no_lot_without_a_stop",
+        "gateway.py",
+        "a position under two stops counts as unprotected",
+        (
+            "            if sum(o.remaining for o in self.oms.stops_resting(t, self.open_orders)) >= t.held:\n",
+            "            if any(o.id == t.stop_broker_id and o.remaining >= t.held for o in self.open_orders):\n",
+        ),
+    ),
+    b(
+        "T2",
+        f"{TX}::test_t2_a_second_stop_lost_after_an_earlier_page_is_paged_again",
+        "oms/manager.py",
+        "a stop lost after an earlier page is not paged",
+        ("                self._no_stop_paged.discard(t.trade_id)\n", "                pass\n"),
+    ),
+    b(
+        "T2",
+        f"{TX}::test_guard_t2_no_second_stop_for_a_lot_a_hidden_order_holds",
+        "oms/manager.py",
+        "a second stop is sent for a lot a hidden order holds",
+        ("p.qty >= lots and free >= need and not out", "p.qty >= lots and not out"),
+    ),
+    b(
+        "T2",
+        f"{TX}::test_t2_a_stop_limit_beside_a_second_stop_is_still_watched",
+        "oms/manager.py",
+        "a stop-limit is not watched beside a second stop",
+        (
+            "            self._stop_limit_watch(t, cur, positions, open_orders)\n            return True\n",
+            "            return True\n",
+        ),
+    ),
+    b(
+        "T2",
+        f"{TX}::test_t2_an_exit_with_two_stops_resting_waits_for_lookups_and_then_sells_every_lot_once[flatten]",
+        "oms/manager.py",
+        "a flatten cancels the trade's own stop alone",
+        ("        if not self._drop_extra(t, others):\n            return False\n", ""),
     ),
     b(
         "T2",

@@ -2517,6 +2517,8 @@ class Gateway:
                     continue
                 stops = self.oms.stops_resting(t, self.open_orders)
                 protected = sum(o.remaining for o in stops) >= t.held
+                ids = [t.stop_broker_id] if t.stop_broker_id else []  # its own stop first, listed or not
+                ids += [o.id for o in stops if o.id != t.stop_broker_id][:7]  # the snapshot's contract: 8 at most
                 positions.append(
                     {
                         "intent_id": t.trade_id,
@@ -2527,7 +2529,7 @@ class Gateway:
                         "avg_price": None if t.avg_entry is None else float(t.avg_entry),
                         "stop_price": float(t.stop_price),
                         "protected_at_broker": protected,
-                        "stop_order_ids": [t.stop_broker_id] if t.stop_broker_id else [],
+                        "stop_order_ids": ids,
                     }
                 )
             working = []
