@@ -1,0 +1,9 @@
+6d49d7a94d87fddda1f9476d7b95d89738d85535|tests/pc.py /tmp x|-
+6d49d7a94d87fddda1f9476d7b95d89738d85535|tests/kv.py /tmp trigger|-
+6d49d7a94d87fddda1f9476d7b95d89738d85535|tests/ku.py /tmp must|-
+6d49d7a94d87fddda1f9476d7b95d89738d85535|tests/ku.py /tmp restart|-
+6d49d7a94d87fddda1f9476d7b95d89738d85535|tests/ku.py /tmp never|-
+6d49d7a94d87fddda1f9476d7b95d89738d85535|tests/pa.py /tmp stop2,ends,sell,sell2,other|-
+6d49d7a94d87fddda1f9476d7b95d89738d85535|tests/pas.py /tmp stop2,ends|-
+6d49d7a94d87fddda1f9476d7b95d89738d85535|tests/rd.py /tmp x|-
+6d49d7a94d87fddda1f9476d7b95d89738d85535|-m pytest -q -s -p no:cacheprovider tests/test_join_review.py|-
