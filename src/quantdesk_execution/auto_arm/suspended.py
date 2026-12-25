@@ -5,8 +5,8 @@ A REPORT, NEVER A CONTROL. The marker file is the control and nothing here can c
 entry. A send that fails is one log line when the failing starts and one when it ends.
 
 It is sent at the first poll of a process, at the poll that finds the marker says something else than was last sent,
-and `EVERY_S` after the last send. A marker that cannot be read is told as suspended, with the code `UNREADABLE`; a
-stop whose marker is still owed to the disk is told as suspended with that stop's code and time.
+and `EVERY_S` after the last send. A marker that cannot be read is told as suspended, with the code
+`AUTO_MARK_UNREADABLE`; a stop whose marker is still owed to the disk is told as suspended with that stop's code and time.
 
 THE BOUND. The send runs on a daemon thread of its own, one at a time, and `Reporter.step` never waits for it: what a
 poll spends here is one small file read and the start of a thread, never the network. A send that has not come back

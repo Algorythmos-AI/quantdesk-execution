@@ -1,6 +1,7 @@
 """The requester: asks the api for tonight's automatic arming, once, and prints the api's view of the night.
 
-    python -m quantdesk_execution.auto_arm request     one signed request; one JSON line; exit 0 only when taken
+    python -m quantdesk_execution.auto_arm request     one signed request; one JSON line; exit 0 only when the api
+                                                       answered 200 with its document
     python -m quantdesk_execution.auto_arm state       the state document, or nothing when it cannot be read
 
 It runs in its own container with ONE key of its own (`qd_auto_arm_key`, key id `QD_AUTO_ARM_KEY_ID`), which the api
@@ -111,7 +112,7 @@ def _marked(state_dir: Path, day: str) -> bool | None:
 
 
 def request(api: ApiClient, account_ref: str, decisions_dir: Path, state_dir: Path, now: dt.datetime) -> Result:
-    """Send tonight's one request, or say why nothing was sent. Never sends twice for one New York day."""
+    """Send tonight's one request, or say why nothing was sent. Never twice for one New York day while its mark stands."""
     ny = now.astimezone(ET)
     day = ny.date().isoformat()
     if not FROM_ET <= ny.time() < UNTIL_ET:

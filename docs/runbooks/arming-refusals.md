@@ -75,38 +75,49 @@ record is the data folder's `auto-arm-night`; execution reports each take and ea
 |---|---|
 | 200 | the take is noted; entries open once the confirmation is valid too |
 | any other 4xx, whatever its codes: 422 `NO_SUCH_ARMING` (the api serves no such arming), 422 `ARMING_WITHDRAWN` (the api withdrew it before it heard of the take), 422 `NOT_TAKEN_BY_DEADLINE` (the api heard of the take at or after 09:59 by its own clock), an invalid document, a key not accepted | drops the arming in the poll that picks the answer up: no disarm row, no disarm report, no `auto-arm-suspended`. Pages `ARM_TAKE_REPORT_REFUSED`; the status and codes are in the log line `auto_arm_take_report_refused`. The take is never reported again; that it was let go is (below). Never taken again that day |
-| a 5xx, a 408, 425 or 429, no answer (unreachable, a timeout after 3 s), anything that cannot be read | pages `ARM_TAKE_REPORT_FAILED` once and sends again after 5, 10 and 30 s, then every 60 s, until 09:59. Meanwhile every entry is refused with `AUTO_TAKE_UNREPORTED`, confirmed or not; at 09:59 the arming is dropped as an unconfirmed one is |
+| a 5xx, a 408, 425 or 429, no answer (unreachable, a timeout after 3 s), anything that cannot be read | sends again after 5, 10 and 30 s, then every 60 s, until 09:59; 60 s after the take with still no answer it pages `ARM_TAKE_REPORT_FAILED`, once. Meanwhile every entry is refused with `AUTO_TAKE_UNREPORTED`, confirmed or not; at 09:59 the arming is dropped as an unconfirmed one is. So it is when the api stops serving the arming with no answer given: nothing was ever open, and that night is not judged |
 
-Whatever is refused or let go is told as well: `taken: false` with the reason, again after 5, 10 and 30 s and then every 60 s until the api answers 200 or
-a 4xx, up to the session's close, and by the next process when none came before a restart. The reasons of an arming
+Whatever is refused or let go is told as well: `taken: false` with the reasons (16 at most), again after 5, 10 and 30 s
+and then every 60 s until the api answers 200 or a 4xx, up to the session's close, and by the next process when none came
+before a restart. No answer to that is paged. The reasons of an arming
 that had been taken: `AUTO_UNCONFIRMED` (no valid confirmation by 09:59), `AUTO_TAKE_UNREPORTED` (confirmed, but the
 api never took note of the take), `ARM_TAKE_REPORT_REFUSED` (the api's 4xx), `AUTO_RESTART`. Nothing is armed then,
 whatever the answer.
 
 A report leaves on a thread of its own and no poll, exit or sell waits for it. Its answer counts from the next poll; one
-that is not back after 10 s is no answer. A 200 picked up at 09:59 or later notes nothing.
+that is not back after 10 s is no answer. A 200 picked up at 09:59 or later notes nothing. When the api refuses the take,
+the arming is therefore let go one poll (about 2 s) after the answer came, not in the same instant; no entry is possible
+in between, because the take was never noted.
+
+**Known limit: an api that needs 6 s for each answer never arms the night.** The service waits 3 s for an answer, so it
+never sees the arming. Nothing is taken, nothing is open, `ARM_SOURCE_UNREACHABLE` is paged. Arm by hand once the api
+answers quickly again.
 
 A start is not a refusal. While the only thing against the arming is that this process has not reconciled yet
 (`RECONCILE_UNCLEAN`), that the lease is not its own yet (`LEASE_NOT_HELD`, up to 150 s after the start), or that the
 arming was issued up to 5 s ahead of this clock, it is not judged: nothing is written, paged or told, and the next poll
-looks again. Anything else against it is judged at once. The wait ends at 09:59 New York.
+looks again. The same holds for a broker account that could not be read (`ACCOUNT_UNREADABLE`) until 09:57 New York; from
+then on it is a refusal. Anything else against it is judged at once. The wait ends at 09:59 New York.
+
+`ARM_REFUSED` is paged once for a refusal that stays the same, and again when the same refusal meets another night's
+arming.
 
 | Code | Meaning | Owner step |
 |---|---|---|
 | `AUTO_SUSPENDED` | the data folder holds `auto-arm-suspended`: a disarm, a kill, a latch, a reconcile mismatch or a restart under an automatic arming happened since the owner last switched automatic arming on. The file names the first one (`code`) and the time of the last one (`ts`): every stop counts from its own time, so a yes given between two stops ends nothing | read the file, deal with the cause, then give the standing yes again, while the service runs and can reach the api (see "A yes given before a stop" below): execution removes the file when the api shows a yes later than the file's `ts`. A kill cleared, a new day or a restart never removes it |
-| `AUTO_MARK_UNREADABLE` | `auto-arm-suspended` or `auto-arm-night` could not be read (damaged, empty, no permission, not a file). Unreadable is suspended | a new standing yes does NOT clear a file with no readable time. Find the cause (disk, permissions, owner of the data folder); the file stays until the owner removes it on the host |
+| `AUTO_MARK_UNREADABLE` | `auto-arm-night` could not be read (damaged, empty, no permission, not a file). An `auto-arm-suspended` that cannot be read is suspended: it refuses with `AUTO_SUSPENDED`, and only the report to the api and the console names it `AUTO_MARK_UNREADABLE` | a new standing yes does NOT clear a file with no readable time. Find the cause (disk, permissions, owner of the data folder); the file stays until the owner removes it on the host |
 | `AUTO_MARK_UNWRITABLE` | the data folder could not be written, so the night could not be recorded before it was judged | disk space and permissions of the data folder |
 | `AUTO_SECOND_TODAY` | an automatic arming was already judged today (taken, refused or dropped), or `auto-arm-night` is dated later than today: it was written while the clock was ahead | none: one a day. Arm by hand if wanted. A record dated ahead refuses every night up to its date: put the clock right, then remove `auto-arm-night` on the host |
 | `AUTO_ISSUED_BEFORE_YES` | the arming was issued before the newest standing yes | none tonight. If the yes was not renewed after the request, look at the api's clock and at `granted_at` in `auto-arm-yes` |
 | `AUTO_ISSUED_BEFORE_STOP` | the arming was issued before the last stop (`stop` in `auto-arm-yes`), also when `auto-arm-suspended` is gone by now | none tonight: the arming is from before the stop. A `stop` dated far ahead: put the clock right, then remove `auto-arm-yes` on the host |
-| `AUTO_RESTART` | the service started while today's automatic arming was in force. Also the `code` of the suspended file it writes | as `AUTO_SUSPENDED` |
+| `AUTO_RESTART` | the service started again after today's arming had been judged. When that arming was in force, a suspended file with this `code` is written too (an earlier file keeps its own `code`); after a mere refusal there is no such file | with a suspended file, as `AUTO_SUSPENDED`; without one, none: tomorrow is not affected |
 | `AUTO_ENV_NOT_ALLOWED` | the account's environment, or the record's, is not the one automatic arming exists for | none: arm by hand |
 | `AUTO_PAST_DEADLINE` | read or judged at or after 09:59 New York, by this clock: nothing is taken any more | none: arm by hand |
-| `AUTO_NOT_TODAY` | the record was issued on another New York date | look at the api's clock and the record it serves |
+| `AUTO_NOT_TODAY` | the record was issued on another New York date, or more than 60 s ahead of this clock | look at the api's clock and the record it serves |
 | `AUTO_STATE_UNREADABLE` | the api's `auto` state gave no figures hash to hold the confirmation against | look at the api (`GET /control/state`) |
 | `AUTO_NOT_GRANTED` | the api's `auto` state does not say `granted: true`, exactly | look at the api: it served an arming with no standing yes. Give the yes again if it is wanted |
 | `AUTO_FIGURES_DIFFER` | a figure of the arming is larger than the one the standing yes was given for (`auto.grant_figures`), or that figure is missing or cannot be read | do not arm on it; find out why the api's arming and the yes differ, then give the yes again |
-| `KILL_IN_FORCE`, `KILL_SINCE_ISSUE` | a kill is set, the kill folder cannot be read, or it changed after the record was issued | the kill is the owner's: clear it, then give the standing yes again |
+| `KILL_IN_FORCE`, `KILL_SINCE_ISSUE` | a kill is set, the kill folder cannot be read, or it changed after the record was issued or since the last poll looked at it (a kill set and cleared in between is a kill) | the kill is the owner's: clear it, then give the standing yes again |
 | `ALREADY_ARMED` | an arming (the owner's) is already held | none |
 | `AUTO_NOT_WIRED`, `AUTO_NOT_SERVING` | this process does not take automatic armings (a scheduled job, or a gateway built without the chain) | none for a job; for the service, a deploy fault |
 
@@ -114,8 +125,9 @@ Entries under an automatic arming are refused with `AUTO_UNCONFIRMED` until the 
 (`<date>.confirm.json` in the folder `QD_AUTO_ARM_DECISIONS` names; unset, nothing is ever confirmed) is valid. One
 written before the arming was issued is not. Removed after it was found valid, entries are refused while it is gone and
 open again when it is put back (only root writes there). An entry also looks at the kill folder itself: a kill, or a
-change no poll has seen yet, refuses it with `KILL_SINCE_LAST_POLL`, and the next poll disarms. With no confirmation seen by 09:59 New York, by this clock and whatever time the file carries, the arming is dropped: no disarm row, no disarm report, no `auto-arm-suspended`, and the next
-night is not affected.
+change no poll has seen yet, refuses it with `KILL_SINCE_LAST_POLL`, and the next poll disarms. With no
+confirmation seen by 09:59 New York, by this clock and whatever time the file carries, the arming is dropped: no disarm
+row, no disarm report, no `auto-arm-suspended`, and the next night is not affected.
 
 A kill under an automatic arming disarms it with `OWNER` and the suspended file says `KILL`: a kill is set, or was set
 and cleared between two polls. A kill folder that cannot be read, or holds a file that does not belong there, stops it
@@ -130,6 +142,11 @@ not: clearing the kill changes the kill folder, and that is a stop of its own ti
 yes. A restart counts whatever is in force at its first poll from that poll, and a fault found again after polls
 without it (a clock that is off is checked every 30 s) counts again: the yes comes after the cause is gone.
 
+**If you switched automatic arming on while the service was down, or while it could not reach the api, switch it on once
+more when all is up again.** The service cannot tell such a yes from one given before the stop, so it does not count it.
+The console goes on saying suspended; that is the sign. The same holds when you clear a kill and give the new yes within
+the same two seconds: the yes is not counted (the safe side), give it again.
+
 **A yes given before a stop never ends it, whatever any clock says.** `auto-arm-yes` in the data folder remembers the
 newest yes ever read (`granted_at`), the last stop (`stop`) and whether the api was read since (`seen`). A stop is never
 dated before that yes, and the yes that the first read after a stop shows is taken as older than the stop: the file's `ts`
@@ -139,7 +156,28 @@ happens. If a yes ever carries a time far ahead (the api's clock was wrong), a s
 yes with the right time does not clear it: remove `auto-arm-suspended` and `auto-arm-yes` on the host once the cause is
 dealt with.
 
-`auto-arm.lock` is the lock for both files: empty, and never to be removed while the service or a job runs. Whoever cannot
+### What your own stop does tonight
+
+- **You switch automatic arming off after tonight's arming was taken and noted:** tonight goes on to its end; only the
+  later nights are off. To stop tonight as well, disarm or set a kill.
+- **You disarm while the service cannot read the api:** it takes effect at the next good read. Until then the service
+  takes no entry (`DISARMED_ARM_SOURCE_UNREACHABLE`), and stops and exits go on.
+
+### A disarm of the service's own is told until the api answers
+
+When the service disarms by itself it tells the api (`POST /ingest/disarm`). The api shows the desk armed until it has
+heard, and refuses a new arming with `ALREADY_ARMED`. With no answer the same report goes again after 5, 10 and 30 s and
+then every 60 s, one api call a poll, after the protective work; no poll, exit or sell waits for it. What is still owed is
+in the data folder's `disarm-reports.json`, and the next process goes on with it.
+
+- `DISARM_REPORT_FAILED`: a report had no answer yet, or that file cannot be read. The desk IS disarmed. While the console
+  still says armed, disarm there too; then you can arm again.
+- `DISARM_REPORT_REFUSED`: the api refused the report (a 4xx) and it is not sent again. Disarm at the console. A refusal
+  only because the api's clock is behind (`AHEAD_OF_CLOCK`) is sent again and not paged as one.
+- It is not told any more once its New York day is over, or once the api serves another arming than the one that was
+  ended: the api ends whatever it holds at a disarm it hears for the first time, and that would be your new arming.
+
+`auto-arm.lock` is the lock for these files and for the night's record: empty, and never to be removed while the service or a job runs. Whoever cannot
 get it in half a second clears nothing; a stop is written without it and then written again.
 
 ### Two limits, known and left
@@ -156,6 +194,12 @@ the console first, then free the disk, then restart if needed, and give the yes 
 
 A start judges the night's record only once it holds the process lock: a second start beside a running gateway is
 refused (`GATEWAY_ALREADY_RUNNING`) and touches neither `auto-arm-suspended` nor `auto-arm-night`.
+
+Assembly with the end-of-day branch (`fix/eod-not-flat-2`), which reads the positions twice itself: in
+`jobs._eod_reconcile` set `out["held"]` to those positions when both reads worked and to `None` when one did not, after
+its block for what is still open, and remove `jobs._held` and its one call; `eod_reconcile` hands `out` in, as here. The
+judgement of the night then makes no read of its own. The quiet-hours change must class `AUTO_NIGHT_NOT_CLEAN` with the
+notices that stay silent at night.
 
 Release: the chain (`feat/auto-arm-execution`) and the gateway's calls into it (`feat/auto-arm-hooks`) are released
 together only, never one without the other.
@@ -183,4 +227,14 @@ The 16:45 job judges the first automatic night (`auto_night` in its log), and on
 about the night (`judged: false`, `SESSION_NOT_OVER`). A record still in force after the close was not seen to its end by
 the service: not clean (`NIGHT_NOT_ENDED`). After a clean first night its limits (one entry, one contract) still hold to
 the end of that New York day. A night that is not clean writes
-`auto-arm-suspended` with `AUTO_NIGHT_NOT_CLEAN`; its `reasons` are in that log line.
+`auto-arm-suspended` with `AUTO_NIGHT_NOT_CLEAN` (a file already there keeps its own `code`) and pages
+`AUTO_NIGHT_NOT_CLEAN` once that day, as a notice: nothing is armed or open because of it. Its `reasons` are in that log
+line. Among them:
+
+- `SUSPENDED`: something stopped automatic arming between the take and the judgement. A new yes switches it on again for
+  the next night, but this night stays not clean, so the first night's limits stay too.
+- `PROTECT_MISSING`: a stop was found missing at the broker that day, even if it was placed again.
+- `POSITIONS_UNREADABLE`: the end-of-day run could not read the positions.
+- `PAGE_LOST`, `PAGE_LOSS_NOT_KNOWN`: an urgent page of that day was lost or still waits, or it cannot be told. A damaged
+  line in `pages.jsonl` counts only until a line of an earlier day follows it, and a waiting page only on its own day; one
+  with no readable time counts every night until it is sent or removed.
