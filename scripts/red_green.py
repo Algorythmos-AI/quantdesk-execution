@@ -12609,7 +12609,7 @@ BREAKS += [
         f"{LD}::test_db3_kill_3_and_the_engines_exit_in_the_same_seconds_obey_the_cut_off",
         "risk/database_lost.py",
         "the last guard and the cut-off are gone: an exit goes at any time of the outage",
-        ("        return age is not None and age + wait_s", "        return False and age + wait_s"),
+        ("        return age + wait_s + ahead", "        return False and age + wait_s + ahead"),
     ),
     b(
         "DB-3",
@@ -12664,7 +12664,10 @@ BREAKS += [
         f"{LD}::test_db3_a_healthy_database_changes_nothing_for_a_slow_broker",
         "risk/database_lost.py",
         "a slow broker alone holds the exits back",
-        ("        return age is not None and age + wait_s", "        return (age or 0.0) + wait_s"),
+        (
+            "        if age is None or (not at_once",
+            "        age = age or 0.0\n        if age < 0 or (False and not at_once",
+        ),
     ),
     b(
         "DB-3",
@@ -12876,7 +12879,10 @@ BREAKS += [
         f"{LD}::test_db3_a_partial_exit_with_no_time_for_its_resize_leaves_the_full_stop_untouched",
         "oms/manager.py",
         "a part goes out with no time left to make its stop whole again",
-        ("        calls, wait_s = PART_BACK if part else (0, 0.0)\n", "        calls, wait_s = 0, 0.0\n"),
+        (
+            "        calls, wait_s, at_once = PART_BACK if part else (0, 0.0, False)\n",
+            "        calls, wait_s, at_once = 0, 0.0, False\n",
+        ),
     ),
     b(
         "DB-5",
@@ -13030,6 +13036,43 @@ BREAKS += [
         "lease/lease.py",
         "a session that did not confirm the unlock is kept",
         ("            self.discard()\n", "            pass\n"),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_one_missed_renewal_beside_one_slow_broker_call_holds_no_exit",
+        "risk/database_lost.py",
+        "the cut-off counts from the first missed renewal",
+        (
+            "        if age is None or (not at_once and self._failed < FAILED_RENEWALS and age < START_S):",
+            "        if age is None:",
+        ),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_one_missed_renewal_beside_one_slow_broker_call_takes_no_sell_back",
+        "risk/database_lost.py",
+        "a sell is taken back at the first missed renewal",
+        (
+            "        if age is None or (not at_once and self._failed < FAILED_RENEWALS and age < START_S):",
+            "        if age is None:",
+        ),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_polls_that_a_slow_broker_makes_long_do_not_put_the_cut_off_off[5.0-kill]",
+        "risk/database_lost.py",
+        "the cut-off waits for the third missed renewal however late",
+        (
+            "        if age is None or (not at_once and self._failed < FAILED_RENEWALS and age < START_S):",
+            "        if age is None or self._failed < FAILED_RENEWALS:",
+        ),
+    ),
+    b(
+        "DB-3",
+        f"{LD}::test_db3_a_partial_exit_with_no_time_for_its_resize_leaves_the_full_stop_untouched",
+        "oms/manager.py",
+        "a part's way back counts only from the third missed renewal",
+        ("PART_BACK = (16, 18.0, True)", "PART_BACK = (16, 18.0, False)"),
     ),
 ]
 

@@ -1040,6 +1040,51 @@ def test_db3_an_entrys_cancel_that_was_not_taken_is_asked_again_at_every_poll_of
     assert s.t.state == "aborted" and s.r.b.held_qty(OCC) == 0
 
 
+def one_slow_call(s: Sim, call_s: float) -> None:
+    """A single broker call of `call_s` in the last two minutes: the cut-off computed from it is 35 s and less."""
+    s.r.gw.database_lost.took(call_s)
+
+
+def test_db3_one_missed_renewal_beside_one_slow_broker_call_holds_no_exit(tmp_path: Path) -> None:
+    s = Sim(tmp_path, lots=2)
+    s.lose()
+    s.poll()
+    one_slow_call(s, 18.0)  # so slow that no time at all is left by it
+    assert s.r.gw.database_lost.cut_off_s() < s.age
+    s.sells_fill = True
+    asked = s.r.intent("exit", engine="options_clone", option=True, qty=2, limit=1.9, stop=None, reason="TARGET")
+    res = s.r.submit(asked)
+    assert res.status == "accepted" and "held" not in res.detail
+    assert s.t.state == "closed" and s.t.exit_reason == "TARGET"
+
+
+def test_db3_one_missed_renewal_beside_one_slow_broker_call_takes_no_sell_back(tmp_path: Path) -> None:
+    s = Sim(tmp_path)
+    s.lose()
+    s.store.down = False
+    s.r.submit(s.r.intent("flatten", engine="options_clone", option=True, qty=1, limit=1.9, stop=None, reason="TARGET"))
+    assert s.working("limit") and not s.working("stop")
+    s.store.down = True
+    one_slow_call(s, 18.0)
+    s.poll()  # the renewal that is missed
+    assert s.sent("cancel", "limit") == [] and s.working("limit")  # it keeps its own time, as without the outage
+
+
+@pytest.mark.parametrize("what", ["kill", "flatten"])
+@pytest.mark.parametrize("call_s", [5.0, 7.0])
+def test_db3_polls_that_a_slow_broker_makes_long_do_not_put_the_cut_off_off(
+    tmp_path: Path, call_s: float, what: str
+) -> None:
+    """Three renewals can take 80 s to fail then: the cut-off counts from 45 s at the latest."""
+    for at in (0, 12, 24, 36, 48, 54):
+        s = Sim(tmp_path / f"{at}", call_s=call_s)
+        s.lose()
+        doc = s.r.intent("flatten", engine="options_clone", option=True, qty=1, limit=1.9, stop=None, reason="TARGET")
+        s.at = [(at, (lambda s=s: s.r.kill(3)) if what == "kill" else (lambda s=s, doc=doc: s.r.submit(doc)))]  # type: ignore[misc]
+        s.run(WINDOW_S)
+        assert s.stop_rests(), at
+
+
 def test_db3_a_broker_that_cannot_be_reached_after_the_sell_went_out_is_paged(tmp_path: Path) -> None:
     s = Sim(tmp_path)
     s.lose()

@@ -13,7 +13,8 @@ last good renewal (lease/lease.py). After that it sends nothing, and another gat
 The cut-off is the earlier of CUT_OFF_S and what the broker allows: the window's end, less SPARE_S, less BETWEEN_S
 (what a poll does besides calling the broker), less TAKE_BACK_CALLS calls for each trade held, each as long as the
 SLOWEST broker call of the last RECENT_S. A cancel or a sell needs its own calls before the cut-off too. With a broker
-too slow for that the stop is never touched. The cut-off is in force in every outage, also before START_S.
+too slow for that the stop is never touched. The cut-off is in force from FAILED_RENEWALS missed renewals, or
+START_S, whichever comes first: also before the close starts.
 
 An engine's exit or flatten that the cut-off held back sent nothing: it is accepted, not flat, and says so (`held`). It
 is remembered with its trade (`held_exits`, also after a restart), and once the lease is renewed it is run again as
@@ -83,9 +84,14 @@ class DatabaseLost(Outage):
         finally:
             self.took(self.gw.monotonic() - start)
 
-    def late(self, ahead: int = 0, wait_s: float = 0.0) -> bool:
+    def late(self, ahead: int = 0, wait_s: float = 0.0, at_once: bool = False) -> bool:
+        """Counted from FAILED_RENEWALS missed renewals on, or from START_S: one missed renewal beside one slow broker
+        call holds no exit. Not from the third alone, which polls of a slow broker can put off to 80 s and more. With
+        `at_once` (a part of a trade, whose way back is the longest) from the first one."""
         age = self.gw.lease.unrenewed_s()
-        return age is not None and age + wait_s + ahead * self._call_s() >= self.cut_off_s()
+        if age is None or (not at_once and self._failed < FAILED_RENEWALS and age < START_S):
+            return False
+        return age + wait_s + ahead * self._call_s() >= self.cut_off_s()
 
     def keeps_trying(self, trade_id: str) -> bool:
         return self.late() and trade_id not in self._given_up

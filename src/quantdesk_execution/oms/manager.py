@@ -63,8 +63,9 @@ DATABASE_LOST = "DATABASE_LOST"  # DB-6: the reason of a close made because the 
 HELD_DATABASE_LOST = "EXIT_DEFERRED_DATABASE_LOST"  # DB-3: no sell sent, there was no time left to undo it
 # DB-3: from a part's last check to its trade back under one stop for every lot, all before the cut-off: the rest's stop,
 # the sell, a poll's own reads (4) twice, the sell's cancel, that confirmed, the short stop read, its cancel, that
-# confirmed, the full stop. And the sell's own time (10 s) with two waits between polls (4 s each)
-PART_BACK = (16, 18.0)
+# confirmed, the full stop. And the sell's own time (10 s) with two waits between polls (4 s each).
+# Counted from the first missed renewal
+PART_BACK = (16, 18.0, True)
 RESIZE_SHORT_MAX_S = 15.0  # a stop for fewer lots than held is resized again within this, whatever the tries
 
 
@@ -1112,8 +1113,8 @@ class OMS:
     def _too_late(self, t: Trade, part: bool = False) -> bool:
         """DB-3: the lease store is lost and an exit begun now could not be undone in time. A part's way back is
         longer: its stop is for the rest only, and is made whole by one more cancel and one more stop."""
-        calls, wait_s = PART_BACK if part else (0, 0.0)
-        return self.s.outage.late(calls + (SELL_CALLS if t.stop_broker_id else 0), wait_s)
+        calls, wait_s, at_once = PART_BACK if part else (0, 0.0, False)
+        return self.s.outage.late(calls + (SELL_CALLS if t.stop_broker_id else 0), wait_s, at_once)
 
     def _note_late(self, t: Trade, requester: str | None) -> None:
         """Every time for an engine's exit (it is why that one is held, `Gateway._hold`), else once in a row."""
