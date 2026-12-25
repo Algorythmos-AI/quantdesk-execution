@@ -12548,7 +12548,8 @@ AT, AH, AW = "unit/test_auto_arm_take.py", "unit/test_auto_arm_chain.py", "unit/
 AUS, AFV = "unit/test_auto_arm_suspended.py", "unit/test_auto_arm_flat_view.py"
 AG, AO, AN = "unit/test_auto_arm_gateway.py", "unit/test_auto_arm_holes.py", "unit/test_auto_arm_wiring.py"
 ATO, AWA = "unit/test_auto_arm_told.py", "unit/test_auto_arm_wait.py"
-AST = "unit/test_auto_arm_stops.py"
+AST, AOR = "unit/test_auto_arm_stops.py", "unit/test_auto_arm_order.py"
+AFI, AP = "unit/test_auto_arm_figures.py", "unit/test_auto_arm_api.py"
 AJ, AE, AR = "unit/test_auto_arm_clean.py", "unit/test_auto_arm_eod.py", "unit/test_auto_arm_requester.py"
 BREAKS += [
     b(
@@ -12566,7 +12567,7 @@ BREAKS += [
         f"{AM}::test_marker_not_cleared_without_a_later_standing_yes",
         "auto_arm/marker.py",
         "a standing yes of the marker's own instant clears it",
-        ('parse_ts(auto.get("granted_at")) > than', 'parse_ts(auto.get("granted_at")) >= than'),
+        ("at is not None and at > than", "at is not None and at >= than"),
     ),
     b(
         "AUTOARM",
@@ -12946,12 +12947,177 @@ BREAKS += [
     ),
     b(
         "AUTOARM",
+        f"{AOR}::test_order_after_a_restart_a_sell_leaves_as_early_as_under_the_owners_arming",
+        "auto_arm/chain.py",
+        "a settled arming is told to the api before the poll's protective work",
+        (
+            "        self._owe(p.ny_date, p.issued_at, why, p.until, now)\n",
+            "        self._owe(p.ny_date, p.issued_at, why, p.until, now)\n        self._send_report()\n",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AOR}::test_order_one_report_a_poll_and_the_state_is_not_asked_in_the_same_poll",
+        "auto_arm/chain.py",
+        "a report and the state are asked in one poll",
+        (
+            "            if not self._send_report():\n                self._maybe_clear(self.now())",
+            "            self._maybe_clear(self.now())\n            if not self._send_report():\n                pass",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AOR}::test_order_one_report_a_poll_and_the_state_is_not_asked_in_the_same_poll",
+        "auto_arm/chain.py",
+        "every report owed is sent in one poll",
+        (
+            "        self._tell_report(r, now)\n        return True",
+            "        self._tell_report(r, now)\n        self._send_report()\n        return True",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AOR}::test_order_a_report_the_api_refuses_lets_the_arming_go_in_the_same_poll",
+        "auto_arm/chain.py",
+        "an arming the api refused to note stays armed for a poll",
+        ("            elif self._api_refused and act is None", "            elif False and act is None"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AOR}::test_order_the_state_of_the_judgement_is_the_one_the_arming_was_read_with",
+        "api_client.py",
+        "the state of an older read stands after one that failed",
+        ("        self._auto = None  # a read that fails", "        # a read that fails"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AN}::test_wiring_build_gives_the_serving_gateway_its_chain",
+        "runtime.py",
+        "the chain reads the api's state itself, before the protective work",
+        ("        auto_state=api.last_auto,", "        auto_state=api.auto_state,"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AST}::test_stops_a_night_is_not_ended_on_the_disk_while_its_marker_is_owed",
+        "auto_arm/chain.py",
+        "the night is ended on the disk while its marker is owed",
+        ("        if self._owed is not None and not n.in_force:", "        if False:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AST}::test_stops_the_nights_end_is_written_as_soon_as_the_marker_is",
+        "auto_arm/chain.py",
+        "the night's end is not written after the marker's repair",
+        ("        if self._late_night is not None:", "        if False:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AST}::test_stops_a_latch_tripped_under_an_automatic_arming_names_itself_in_the_marker_and_lets_the_arming_go",
+        "auto_arm/chain.py",
+        "a latch's disarm hides which latch it was",
+        ("        if code == LATCH:  # the gateway", "        if False:  # the gateway"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AST}::test_stops_the_old_yes_never_clears_a_newer_stop_when_the_clock_was_set_back_between_them",
+        "auto_arm/chain.py",
+        "a stop on a clock set back is older than the yes before it",
+        ("        if self._yes is not None:", "        if False:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AST}::test_stops_a_yes_from_an_api_clock_that_is_ahead_does_not_clear_a_later_stop",
+        "auto_arm/chain.py",
+        "a yes at hand is not seen until it is asked for",
+        ("        if self._at_hand is not None:", "        if False:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AFI}::test_figures_no_take_unless_granted_is_exactly_true",
+        "auto_arm/take.py",
+        "anything but false counts as granted",
+        ('    if auto.get("granted") is not True:', '    if auto.get("granted") is False:'),
+    ),
+    b(
+        "AUTOARM",
+        f"{AFI}::test_figures_an_amount_larger_than_the_yes_or_not_readable_is_refused",
+        "auto_arm/take.py",
+        "the arming's amounts are not held against the yes",
+        ("    pairs += [", "    _ = ["),
+    ),
+    b(
+        "AUTOARM",
+        f"{AFI}::test_figures_a_budget_larger_than_the_yes_or_not_in_it_is_refused",
+        "auto_arm/take.py",
+        "the arming's budgets are not held against the yes",
+        (
+            "    pairs = [(usd, budgets.get(engine)) for engine, usd in rec.budgets_usd.items()]",
+            "    pairs: list[tuple[Decimal, Decimal | None]] = []",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AFI}::test_figures_that_would_refuse_end_a_wait_at_once",
+        "auto_arm/chain.py",
+        "an arming the yes does not cover waits",
+        ("        if take.yes_codes(rec, auto):\n            return False\n", ""),
+    ),
+    b(
+        "AUTOARM",
+        f"{AC}::test_confirm_one_written_before_the_arming_was_issued_does_not_count",
+        "auto_arm/confirm.py",
+        "a confirmation from before the arming counts",
+        ("        if ts < parse_ts(issued_at):", "        if ts < parse_ts(issued_at) and False:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AO}::test_hole_b_an_entry_looks_at_the_kill_folder_itself_and_not_only_the_last_poll",
+        "auto_arm/chain.py",
+        "an entry goes by the last poll's look at the kill folder",
+        (
+            "        if kill.in_force or kill.unreadable or kill.changed is None or kill.changed != self._kill_seen:",
+            "        if False:",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AJ}::test_clean_only_a_trade_sent_under_the_nights_own_automatic_arming_counts",
+        "auto_arm/clean.py",
+        "a trade under the owner's arming passes the first night",
+        ("(under[tid] and isinstance", "(isinstance"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AJ}::test_clean_settle_a_night_the_chain_never_took_does_not_pass_the_first_night",
+        "auto_arm/clean.py",
+        "a night never taken passes the first night",
+        ("issued_at=n.issued_at if n.status in (night.TAKEN, night.ENDED) else None", "issued_at=n.issued_at"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AP}::test_api_a_call_ends_at_its_total_limit_and_counts_as_no_answer",
+        "api_client.py",
+        "an answer that drips holds the call open",
+        ("got.get(timeout=self.total_s)", "got.get()"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AP}::test_api_calls_that_never_end_do_not_pile_up",
+        "api_client.py",
+        "calls left behind pile up without end",
+        (
+            "        if not self._open.acquire(blocking=False):",
+            "        if not self._open.acquire(blocking=False) and False:",
+        ),
+    ),
+    b(
+        "AUTOARM",
         f"{AH}::test_chain_the_marker_is_not_cleared_while_a_kill_or_a_latch_is_in_force",
         "auto_arm/chain.py",
         "the marker is cleared while a kill is in force",
         (
-            "        if not (killed or latched or blocked):\n            self._maybe_clear(now)",
-            "        self._maybe_clear(now)",
+            "        self._may_clear = not (killed or latched or blocked)",
+            "        self._may_clear = True",
         ),
     ),
     b(
@@ -13515,7 +13681,7 @@ BREAKS += [
         "auto_arm/chain.py",
         "a refusal is given up at 09:59 like a take",
         (
-            '        if doc["taken"] is True:\n            return confirm',
+            '        if r.doc["taken"] is True:\n            return confirm',
             "        if True:\n            return confirm",
         ),
     ),
@@ -13525,7 +13691,7 @@ BREAKS += [
         "auto_arm/chain.py",
         "a take is told after 09:59",
         (
-            '        if doc["taken"] is True:\n            return confirm',
+            '        if r.doc["taken"] is True:\n            return confirm',
             "        if False:\n            return confirm",
         ),
     ),
@@ -13534,7 +13700,7 @@ BREAKS += [
         f"{ATO}::test_told_it_is_sent_up_to_the_sessions_close_and_not_after",
         "auto_arm/chain.py",
         "a refusal is told for ever",
-        ("        return take.closed(until, now)", "        return False"),
+        ("        return take.closed(r.until, now)", "        return False"),
     ),
     b(
         "AUTOARM",
@@ -13563,7 +13729,7 @@ BREAKS += [
         "auto_arm/chain.py",
         "the restart's code takes the place of the reason it was let go for",
         (
-            '        if any(d["issued_at"] == issued_at and d["taken"] is False for d, _ in self._reports):',
+            '        if any(r.doc["issued_at"] == issued_at and r.doc["taken"] is False for r in self._reports):',
             "        if False:",
         ),
     ),

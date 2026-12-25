@@ -99,13 +99,17 @@ looks again. Anything else against it is judged at once. The wait ends at 09:59 
 | `AUTO_PAST_DEADLINE` | read or judged at or after 09:59 New York, by this clock: nothing is taken any more | none: arm by hand |
 | `AUTO_NOT_TODAY` | the record was issued on another New York date | look at the api's clock and the record it serves |
 | `AUTO_STATE_UNREADABLE` | the api's `auto` state gave no figures hash to hold the confirmation against | look at the api (`GET /control/state`) |
+| `AUTO_NOT_GRANTED` | the api's `auto` state does not say `granted: true`, exactly | look at the api: it served an arming with no standing yes. Give the yes again if it is wanted |
+| `AUTO_FIGURES_DIFFER` | a figure of the arming is larger than the one the standing yes was given for (`auto.grant_figures`), or that figure is missing or cannot be read | do not arm on it; find out why the api's arming and the yes differ, then give the yes again |
 | `KILL_IN_FORCE`, `KILL_SINCE_ISSUE` | a kill is set, the kill folder cannot be read, or it changed after the record was issued | the kill is the owner's: clear it, then give the standing yes again |
 | `ALREADY_ARMED` | an arming (the owner's) is already held | none |
 | `AUTO_NOT_WIRED`, `AUTO_NOT_SERVING` | this process does not take automatic armings (a scheduled job, or a gateway built without the chain) | none for a job; for the service, a deploy fault |
 
 Entries under an automatic arming are refused with `AUTO_UNCONFIRMED` until the confirmation file of the day
-(`<date>.confirm.json` in the folder `QD_AUTO_ARM_DECISIONS` names; unset, nothing is ever confirmed) is valid. With
-none by 09:59 New York the arming is dropped: no disarm row, no disarm report, no `auto-arm-suspended`, and the next
+(`<date>.confirm.json` in the folder `QD_AUTO_ARM_DECISIONS` names; unset, nothing is ever confirmed) is valid. One
+written before the arming was issued is not. Removed after it was found valid, entries are refused while it is gone and
+open again when it is put back (only root writes there). An entry also looks at the kill folder itself: a kill, or a
+change no poll has seen yet, refuses it with `KILL_SINCE_LAST_POLL`, and the next poll disarms. With no confirmation by 09:59 New York the arming is dropped: no disarm row, no disarm report, no `auto-arm-suspended`, and the next
 night is not affected.
 
 A kill under an automatic arming disarms it with `OWNER` and the suspended file says `KILL`: a kill is set, or was set
@@ -120,6 +124,22 @@ or a reconcile block is still in force therefore counts, once the cause is gone.
 not: clearing the kill changes the kill folder, and that is a stop of its own time. Clear the kill first, then give the
 yes. A restart counts whatever is in force at its first poll from that poll, and a fault found again after polls
 without it (a clock that is off is checked every 30 s) counts again: the yes comes after the cause is gone.
+
+A stop's time is never earlier than the newest yes the running process has seen, whatever the clocks say. If a yes ever
+carries a time far ahead (the api's clock was wrong), a stop after it takes that time too, and a yes with the right time
+does not clear it: remove the file on the host once the cause is dealt with.
+
+### Two limits, known and left
+
+- **The data folder is read-only when the arming is judged, then becomes writable and the service restarts the same
+  morning.** The refusal (`AUTO_MARK_UNWRITABLE`) could not be recorded, so the next process judges the same arming
+  afresh, with every check. If they all pass before 09:59 it is taken, though it was refused once that day.
+- **The disk is full, or the file cannot be written, at the moment of a stop, and the service restarts before it could be
+  written.** The stop was kept in memory only and is forgotten: with no automatic night on record as in force, nothing
+  suspends the next one, and the old yes still stands. The page `AUTO_SUSPEND_UNWRITTEN` is the one sign.
+
+After either (`AUTO_NIGHT_UNWRITABLE`, `AUTO_MARK_UNWRITABLE` or `AUTO_SUSPEND_UNWRITTEN`): withdraw the standing yes at
+the console first, then free the disk, then restart if needed, and give the yes again when all is well.
 
 A start judges the night's record only once it holds the process lock: a second start beside a running gateway is
 refused (`GATEWAY_ALREADY_RUNNING`) and touches neither `auto-arm-suspended` nor `auto-arm-night`.
