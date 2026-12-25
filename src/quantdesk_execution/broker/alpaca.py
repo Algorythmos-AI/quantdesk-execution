@@ -40,6 +40,7 @@ from quantdesk_execution.broker.base import (
     BrokerError,
     BrokerRejected,
     DuplicateOrder,
+    FillRows,
     PositionRows,
     RateLimited,
     TransportError,
@@ -428,16 +429,21 @@ class AlpacaBroker:
         return None if o is None else parse_order(o)
 
     def fills(self, date: dt.date) -> list[Fill]:
-        out: list[Fill] = []
+        out = FillRows()
         q: dict[str, Any] = {"date": date.isoformat(), "direction": "asc", "page_size": ACTIVITY_PAGE}
         for _ in range(MAX_PAGES):
             raw = self._read("/v2/account/activities/FILL", q)
             if not isinstance(raw, list):
                 raise TransportError("BAD_ACTIVITIES")
             for a in raw:
+                if not isinstance(a, Mapping):
+                    raise TransportError("BAD_ACTIVITY")
                 at, px = _ts(a.get("transaction_time")), _dec(a.get("price"))
                 if at is None or px is None:
                     raise TransportError("BAD_ACTIVITY")
+                n = _dec(a.get("qty"))
+                if n is None or n <= 0 or n != n.to_integral_value():
+                    out.malformed += 1
                 out.append(
                     Fill(
                         order_id=str(a.get("order_id", "")),

@@ -361,9 +361,10 @@ def _eod_records(
     the fills or the account could not be read (then nothing after them is done), and every other error. It raises
     nothing: what the run already knows must reach the owner whatever fails here."""
     try:
-        out["res"] = eod.compare(
-            eod.journal_fills(gw.oms.s.ob, list(gw.oms.trades.values()), day), broker.fills(day), day
-        )
+        fills = broker.fills(day)
+        if getattr(fills, "malformed", 0):  # a row that says no whole quantity: not a comparison to believe
+            return True, []
+        out["res"] = eod.compare(eod.journal_fills(gw.oms.s.ob, list(gw.oms.trades.values()), day), fills, day)
         acct = broker.account()
     except BrokerError:  # unreachable, or refused (401/403)
         return True, []

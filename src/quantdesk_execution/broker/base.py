@@ -88,6 +88,14 @@ class PositionRows(list[Position]):
     malformed: int = 0
 
 
+class FillRows(list[Fill]):
+    """The fills the broker answered. `malformed`: how many rows have no quantity, or one that is not a whole number
+    above zero. The rows are what they always were (such a quantity reads as zero, or is cut): this only lets the
+    end-of-day reconcile, which must neither drop nor round a fill, see that there was one."""
+
+    malformed: int = 0
+
+
 class Broker(Protocol):
     """The live broker. One implementation ships (`broker.alpaca.AlpacaBroker`); tests use a double under tests/."""
 
