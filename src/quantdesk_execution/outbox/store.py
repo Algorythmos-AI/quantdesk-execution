@@ -236,7 +236,10 @@ class Outbox:
     def adopt(self, kind: str, intent_id: str, engine: str, req: OrderRequest, o: BrokerOrder) -> Leg:
         """FF-1: a leg this gateway sent and no record has, from the broker's own order. It is journalled as any other
         (a journal that still takes nothing does not stop it), it was sent when the broker took it, and the time
-        between that and now is no answer time of the broker's."""
+        between that and now is no answer time of the broker's. A leg of ours that was refused gives its id up to it:
+        the broker had this order under that id, and refused ours for it."""
+        if (old := self.legs.get(req.client_order_id)) is not None and old.state is S.REFUSED:
+            del self.legs[old.cid]
         leg = self.sent(kind, intent_id, engine, req, must_journal=False)
         leg.sent_at, leg.ack_unmeasured = o.submitted_at or leg.sent_at, True
         self.evidence(leg.cid, o, "ORDER_LIST")

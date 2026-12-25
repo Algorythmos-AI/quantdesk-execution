@@ -1523,6 +1523,11 @@ class Gateway:
             if not self.contracts_ok():
                 self.disarm(DisarmReason.CONTRACT_MISMATCH)
             self._find_lost()
+            if account is not None:
+                try:
+                    self.oms.adopt_shown(self.open_orders)
+                except Exception as e:  # noqa: BLE001 — an order that cannot be given back never stops the poll
+                    self._page_once(getattr(e, "code", "TRADE_SYNC_FAILED"))
             self.oms.s.resolver.sweep()
             for t in list(self.oms.active()):
                 try:

@@ -22,7 +22,7 @@ from __future__ import annotations
 import contextlib
 import datetime as dt
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
 from decimal import Decimal
 from typing import Any, Protocol
@@ -39,7 +39,7 @@ from quantdesk_execution.oms.sender import Sender
 from quantdesk_execution.oms.trades import Trade, TradeStore
 from quantdesk_execution.outbox.adopt import lost_orders, request_of
 from quantdesk_execution.outbox.machine import S
-from quantdesk_execution.outbox.store import leg_seq
+from quantdesk_execution.outbox.store import Leg, leg_seq
 from quantdesk_execution.protect.orders import collared_sell_price, sell_request, stop_request
 from quantdesk_execution.protect.stocks import stop_leg
 from quantdesk_execution.risk.guard import exit_codes
@@ -133,16 +133,17 @@ class OMS:
         self._list_asked = False  # it has been asked for since the start, whatever came of it
         # FX-1: the stock trades it started with, until what the entry's own stop filled is booked (`_read_own_stop`)
         self._no_own_stop: set[str] = set()
+        self._shown_late: set[str] = set()  # FX-3: orders given back after the start, not settled yet (`adopt_shown`)
         self._own_asked: set[str] = set()  # asked for since the last `find_lost`: not again before the next one
         sender.past_deadline = self.past_deadline
         sender.stop_owner = self.stop_owner
         sender.ob.on_replayed = self._replayed
 
-    def _relink(self) -> None:
+    def _relink(self, trades: Iterable[Trade] | None = None) -> None:
         """T2: a sell or a stop is in the outbox before it is sent, and in its trade's file only after the answer. A
         process that died in between left an order no trade names: give it back to its trade. Memory only: nothing is
         written, sent or looked up here (a job builds this too), and a later start finds the same legs again."""
-        for t in self.active():
+        for t in self.active() if trades is None else trades:
             named = {*t.exit_cids, *t.protect_cids}
             for leg in self.s.ob.for_intent(t.trade_id):
                 if leg.cid in named:
@@ -160,13 +161,26 @@ class OMS:
                     leg.pending_since = leg.sent_at
                 if leg.kind == "protect":
                     t.protect_cids.append(leg.cid)
-                    if not leg.terminal and leg.state is not S.ABSENT:
+                    if not leg.terminal and leg.state is not S.ABSENT and not self._stays(t, leg):
                         # the old stop had ended before this one was sent: this is the trade's stop now
                         t.stop_cid, t.stop_broker_id, t.stop_is_leg = leg.cid, leg.broker_id or "", False
                 elif leg.kind in ("exit", "flatten"):
                     t.exit_cids.append(leg.cid)
                     t.exit_sent_at = to_utc_iso(leg.sent_at)
             self._raised(t)
+
+    def _stays(self, t: Trade, found: Leg) -> bool:
+        """FX-3: does the trade keep the stop it has, though `found`, another stop of it, has just been given back? Yes
+        when that one is newer than `found` and has not ended, and when it is the entry's own and rests in this poll's
+        open orders. Put over it, an older one would leave the stop that rests to nobody."""
+        if t.stop_cid:
+            return self._stop_tied(t) and leg_seq(t.stop_cid) > leg_seq(found.cid)
+        return self._rests(t.stop_broker_id)
+
+    def _rests(self, broker_id: str) -> bool:
+        """Is this order a stop that rests, by this poll's open orders or a later read?"""
+        o = self.s._open.get(broker_id) if broker_id else None
+        return o is not None and statuses.is_resting_protection(o)
 
     def _raised(self, t: Trade) -> None:
         """FF-5: a stop is never lowered, by a restart either. The file can be older than the last raise, so the
@@ -245,10 +259,9 @@ class OMS:
             day = min(dt.date.fromisoformat(t.date) for t in mine.values())
             try:
                 orders = self.s.b.orders_since(dt.datetime.combine(day, dt.time(), ET))
-                lost = lost_orders(orders, {i: t.symbol for i, t in mine.items()}, self.s.ob.legs)
+                lost = lost_orders(orders, {i: t.symbol for i, t in mine.items()}, self._known())
                 for trade_id, kind, o in lost:
-                    t = mine[trade_id]
-                    self.s.ob.adopt(kind, trade_id, t.engine, request_of(o, t.asset_class), o)
+                    self._give_back(mine[trade_id], kind, o)
             except Exception:  # noqa: BLE001 — not read, or not understood: nothing is known, and it is asked again
                 return False
             self._relink()
@@ -258,6 +271,65 @@ class OMS:
                 self._book_known(t)
         self._no_list, self._list_due = set(), False
         return True
+
+    def adopt_shown(self, open_orders: list[BrokerOrder]) -> None:
+        """FX-3: called every poll with its fresh open orders. A sell or a stop there that is an active trade's own
+        (`outbox/adopt.py`: our client order id, the trade's contract, the side) and that the outbox lacks is one the
+        order list did not show yet when it was read (`find_lost`): it is given back to its trade in the same way. An
+        order of this process is never one of them, however late its answer is: its leg is in the outbox before it is
+        sent (`Outbox.sent`), also when the journal takes nothing. A buy is not adopted here: an entry nobody knows is
+        cancelled (`reconcile`). Nothing is taken without the lease, as at the start. Then `_settle_shown`."""
+        mine = {t.trade_id: t for t in self.active()}
+        lost = lost_orders(open_orders, {i: t.symbol for i, t in mine.items()}, self._known())
+        lost = [x for x in lost if x[1] != "entry"]
+        if lost and self._may_send():
+            for trade_id, kind, o in lost:
+                t = mine[trade_id]
+                self._give_back(t, kind, o)
+                self._shown_late.add(o.client_order_id)
+                self._relink([t])
+                self.note(t, "ORDER_FOUND_AT_BROKER", kind, o.client_order_id)
+        for cid in sorted(self._shown_late):
+            self._settle_shown(self.s.ob.legs[cid])
+
+    def _settle_shown(self, leg: Leg) -> None:
+        """An order given back after the start can work beside a stop this process has rested for the same lots. The
+        stop stays and the order found late is cancelled, confirmed and booked: a lot is never left under two orders,
+        nor under none. A sell with no stop beside it is followed as any sell of the trade (`_working_sell`). When its
+        fills closed the trade, the stop beside it goes. Tried again at every poll until it is so."""
+        t = self.trades[leg.intent_id]
+        if t.trade_id in self.unread:
+            return  # nothing is cancelled for a trade that is held
+        alone = not (t.stop_cid or t.stop_broker_id) and leg.kind != "protect"  # a stop alone: `_protect` takes it
+        if t.active and (t.stop_cid == leg.cid or alone):
+            self._shown_late.discard(leg.cid)
+            return
+        beside = t.stop_broker_id if t.stop_broker_id != leg.broker_id and self._rests(t.stop_broker_id) else ""
+        if not leg.terminal and leg.broker_id and (beside or not t.active):
+            if not self._cancel_asked(leg.broker_id):
+                self.s.cancel(leg.broker_id)
+            self.s.confirm_terminal(leg.broker_id, priority=True)
+        if t.active and leg.broker_id:
+            self._book_leg(t, leg.broker_id)
+            if t.held <= 0:
+                self._closed(t, t.exit_reason or "exit")
+        if beside and not t.active:
+            if not self._cancel_asked(beside):
+                self.s.cancel(beside)
+            return  # looked at again by the next poll
+        if leg.terminal:
+            self._shown_late.discard(leg.cid)
+
+    def _known(self) -> set[str]:
+        """The client order ids the outbox has an order for. Not those of a sell or a stop the broker refused: what its
+        list shows under such an id is another order of ours, one no record has, and it is why the id was refused."""
+        return {x.cid for x in self.s.ob.legs.values() if x.kind == "entry" or x.state is not S.REFUSED}
+
+    def _give_back(self, t: Trade, kind: str, o: BrokerOrder) -> None:
+        self.s.ob.adopt(kind, t.trade_id, t.engine, request_of(o, t.asset_class), o)
+        for cids in (t.exit_cids, t.protect_cids):
+            if o.client_order_id in cids:  # the refused one's: `_relink` ties the order there is
+                cids.remove(o.client_order_id)
 
     def _read_own_stop(self, t: Trade) -> None:
         """FX-1: book what the stop the broker made with this stock trade's entry (its OTO leg) has filled, by value,
@@ -703,7 +775,11 @@ class OMS:
             # A2: a stop of this trade settled ABSENT that the broker reports later (its lookups lagged) rests at the
             # broker and holds the lots: it is the trade's stop again, never left beside a second one no exit cancels
             late = next(
-                (x for c in reversed(t.protect_cids) if (x := self.s.ob.legs.get(c)) and x.reopened and x.live),
+                (
+                    x
+                    for c in reversed(t.protect_cids)
+                    if (x := self.s.ob.legs.get(c)) and x.live and (x.reopened or x.cid in self._shown_late)
+                ),
                 None,
             )
             if late is not None and late.broker_id:
