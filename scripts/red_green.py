@@ -12220,7 +12220,7 @@ BREAKS += [
     ),
     b(
         "T2",
-        f"{TX}::test_guard_t2_a_stop_that_filled_before_the_second_one_rested_is_not_guessed_at",
+        "unit/test_two_stops.py::test_lo1_a_second_stop_the_open_orders_never_show_is_paged",
         "oms/manager.py",
         "a second stop sent and gone is waited for in silence",
         ("        if out and not due:\n", "        if out:\n"),
@@ -13105,6 +13105,54 @@ BREAKS += [
         "oms/manager.py",
         "the stop beside a part is for every other lot of the trade",
         ("        rem = min(t.held, free) - qty\n", "        rem = t.held - qty\n"),
+    ),
+]
+
+BREAKS += [
+    b(
+        "LO-3",
+        "unit/test_own_id_pauses.py::test_lo3_an_order_unread_by_our_id_holds_back_no_other_and_is_no_outage",
+        "broker/alpaca.py",
+        "every lookup by our own id shares one pause",
+        ("        if path == BY_OUR_ID:", "        if False:"),
+    ),
+    b(
+        "LO-3",
+        "unit/test_own_id_pauses.py::test_lo3_an_order_unread_by_our_id_holds_back_no_other_and_is_no_outage",
+        "broker/alpaca.py",
+        "one order unread by our id counts as an outage",
+        ("        if not ep.startswith((ONE_ORDER, BY_OUR_ID)):", "        if not ep.startswith(ONE_ORDER):"),
+    ),
+    b(
+        "LO-3",
+        "unit/test_own_id_pauses.py::test_lo3_a_stop_s_lookup_by_our_id_waits_two_seconds_at_most[True-2]",
+        "broker/alpaca.py",
+        "a stop's own lookup by our id backs off as an entry's",
+        (
+            "ep.startswith((ONE_ORDER, BY_OUR_ID)):\n            return min",
+            "ep.startswith(ONE_ORDER):\n            return min",
+        ),
+    ),
+    b(
+        "LO-3",
+        "unit/test_own_id_pauses.py::test_lo3_an_own_id_nobody_asks_about_any_more_leaves_nothing_behind",
+        "broker/alpaca.py",
+        "the pauses of finished orders are kept for ever",
+        ("if now - at > ORDER_PAUSE_KEPT_S]:", "if False]:"),
+    ),
+    b(
+        "LO-3",
+        "unit/test_own_id_pauses.py::test_lo3_a_stop_that_never_arrived_rests_again_though_no_lookup_by_our_id_answers[False]",
+        "oms/manager.py",
+        "a stop that never arrived waits for a lookup for ever",
+        ("                if self.s.resolver.overdue(sleg) and self._lots_free(sleg):", "                if False:"),
+    ),
+    b(
+        "LO-3",
+        "unit/test_own_id_pauses.py::test_lo3_in_one_sweep_the_orders_that_failed_before_wait_after_the_first_that_gets_no_answer",
+        "outbox/resolver.py",
+        "every order that cannot be read is asked about in one sweep",
+        ("                if spent and failed:", "                if False:"),
     ),
 ]
 

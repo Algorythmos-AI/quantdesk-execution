@@ -199,12 +199,19 @@ class Resolver:
         self._next[leg.cid] = now + dt.timedelta(seconds=step)
 
     def sweep(self) -> list[Leg]:
-        """Resolve the unresolved legs that are due, and look again for ABSENT legs still inside LATE_WATCH."""
+        """Resolve the unresolved legs that are due, and look again for ABSENT legs still inside LATE_WATCH. A lookup
+        that gets no answer can take its whole timeout, inside the poll: after the first in a sweep, a leg whose own
+        last lookup got none waits for a later one (LO-3). Its back-off puts it behind the others then."""
         now = self.ob.now()
         out = []
+        spent = False
         for leg in sorted(self.ob.legs.values(), key=self._rank):
             if (leg.unresolved or (leg.state is S.ABSENT and now - leg.sent_at < LATE_WATCH)) and self.due(leg):
+                failed = self._failed.get(leg.cid, 0)
+                if spent and failed:
+                    continue
                 self.resolve(leg)
+                spent = spent or self._failed.get(leg.cid, 0) > failed
                 self._booked(leg)
                 out.append(leg)
         return out

@@ -745,7 +745,12 @@ class OMS:
             if sleg is not None and sleg.broker_id:
                 t.stop_broker_id = sleg.broker_id
             elif sleg is not None and sleg.unresolved:
-                return  # its outcome is not known yet: never a second stop on top
+                if self.s.resolver.overdue(sleg) and self._lots_free(sleg):
+                    # no lookup by our id is answered, and the views show its lots free: settled as a lost sell is
+                    # (`settle_lost`), unless the order history has it or cannot be read (LO-3)
+                    self.s.resolver.never_arrived(sleg)
+                if sleg.state is not S.ABSENT:
+                    return  # its outcome is not known yet: never a second stop on top
         cur: BrokerOrder | None = None
         if t.stop_broker_id:
             own, answered = self.s.ob.legs.get(self.s.ob.by_broker_id.get(t.stop_broker_id, "")), True

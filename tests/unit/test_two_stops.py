@@ -359,3 +359,18 @@ def test_lo1_a_404_for_a_stop_that_did_end_is_followed_by_its_row_in_the_list_or
     r.b._cancel_now(r.b.orders[own])
     polls(r, 10, until=lambda: resting(r) == [2], every=2.0)
     assert resting(r) == [2] and w.tries == [] and t.stop_broker_id != own
+
+
+def test_lo1_a_second_stop_that_nothing_shows_while_its_lot_is_held_is_paged(tmp_path: Path) -> None:
+    r, t, net, w, extra = two_stops(tmp_path)
+    _fault(net, "extra 404 and in no list", extra, t.stop_broker_id)
+    polls(r, 30)
+    assert "NO_STOP_ORDER_UNKNOWN_T1" in r.pages and w.tries == [] and resting(r) == [1, 2]
+
+
+def test_lo1_a_second_stop_the_open_orders_never_show_is_paged(tmp_path: Path) -> None:
+    """Its own lookup says it rests; the two answers do not agree, and nothing is sent on either."""
+    r, t, net, w, extra = two_stops(tmp_path)
+    _fault(net, "extra not listed", extra, t.stop_broker_id)
+    polls(r, 30)
+    assert "NO_STOP_ORDER_UNKNOWN_T1" in r.pages and w.tries == [] and resting(r) == [1, 2]
