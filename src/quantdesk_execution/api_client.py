@@ -53,6 +53,7 @@ class ApiClient:
         )
         self.key_id, self._key, self._clock = key_id, key, clock
         self._last_ts = 0
+        self._auto: object = None  # the `auto` object of the last arming read
 
     def _headers(self, signed: bytes) -> dict[str, str]:
         ts = max(int(self._clock()), self._last_ts + 1)
@@ -74,7 +75,10 @@ class ApiClient:
 
     def arm_record(self, account_ref: str) -> Mapping[str, Any] | None:
         """The arm record for `account_ref` when the api says it is armed; None when it is not. Raises ApiError."""
-        for a in self.control_state().get("arms", []):
+        self._auto = None  # a read that fails leaves no older answer standing
+        state = self.control_state()
+        self._auto = state.get("auto")
+        for a in state.get("arms", []):
             if isinstance(a, dict) and a.get("account_ref") == account_ref:
                 rec = a.get("record")
                 return rec if a.get("armed") is True and isinstance(rec, dict) else None
@@ -116,6 +120,11 @@ class ApiClient:
         """The owner's close_delivery requests of the last 24 h, oldest first (quantdesk-api README)."""
         reqs = self.control_state().get("close_deliveries") or []
         return [r for r in reqs if isinstance(r, dict)]
+
+    def last_auto(self) -> object:
+        """The `auto` object that came with the last `arm_record`, with no call of its own: the poll's judgement of an
+        automatic arming and the arming itself are of one state. None when that read failed or had none."""
+        return self._auto
 
     def auto_state(self) -> object:
         """The `auto` object of the api's state (the owner's standing yes and tonight's automatic arming), or None

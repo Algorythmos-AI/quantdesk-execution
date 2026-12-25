@@ -3,7 +3,7 @@
     started()                      once, when the serving process holds its lock, before the first poll
     judge(raw, rec, env, pre_arm)  an automatic record was read: the codes that refuse it ([] takes it), or None
                                    when this record was judged before, or is not judged yet: the next poll asks again
-    settle(codes)                  what became of the take ([]: in force); tells the api
+    settle(codes)                  what became of the take ([]: in force); the api is told at the poll's end
     step(arming)                   every poll: stops seen from outside the gateway (a kill, a latch), the marker's
                                    repair and its clearing, the confirmation and its deadline. Returns KILL,
                                    KILL_UNREADABLE or DROP when the gateway must act on the arming it holds. Last, the api is told what
@@ -31,6 +31,8 @@ The rules, in one place:
   never while a kill or a latch is in force.
 - Until root's confirmation for tonight is valid, every entry is refused. With none by 09:59 New York the arming is
   dropped for the night: no marker, no disarm.
+- No api call of this chain stands in front of a poll's protective work, or is made by a judgement: `step` makes one at
+  most, the last thing in the poll, a report or else a look at the state, never both.
 - Every arming refused or let go is told to the api with the reason (`arm_taken`, `taken: false`), every 5 s until it
   answers 200 or a 4xx, up to the session's close, and by the next process too. A take is told until 09:59 only.
 - The owner's own arming is exempt from all of it. A stop under the owner's arming still writes the marker.
@@ -90,6 +92,18 @@ class _Pending:
     mine: bool  # this judgement wrote the night's record (else an earlier one stands and is not written over)
     until: str  # the session's close: a refusal is told up to then
     figures_sha256: str | None = None
+
+
+@dataclass
+class _Report:
+    """An arming the api has not answered for yet."""
+
+    doc: dict[str, Any]
+    until: str  # its last moment
+    at: dt.datetime | None = None  # when it was last sent
+
+    def due(self, now: dt.datetime) -> bool:
+        return self.at is None or not 0 <= (now - self.at).total_seconds() < REPORT_RETRY_S
 
 
 def _latch_code(kind: str) -> str:
@@ -160,9 +174,9 @@ class Chain:
         self._started_at: dt.datetime | None = None
         self._waited: str | None = None  # the record that was read and not judged yet
         # what the api has not answered yet, each with its last moment: at most one report an arming
-        self._reports: list[tuple[dict[str, Any], str]] = []
-        self._report_at: dt.datetime | None = None
+        self._reports: list[_Report] = []
         self._clear_at: dt.datetime | None = None
+        self._may_clear = False  # this poll found no kill, latch or reconcile block
         self._paged: set[str] = set()
 
     @classmethod
@@ -394,7 +408,8 @@ class Chain:
 
     def settle(self, codes: Iterable[str]) -> None:
         """What became of the judgement: [] when the arming is in the journal and in force, else why not. Writes
-        the night's record and tells the api. Nothing to do when no judgement is waiting."""
+        the night's record; the api is told at the end of this poll (`step`), after its protective work. Nothing to do
+        when no judgement is waiting."""
         p, self._pending = self._pending, None
         if p is None:
             return
@@ -409,23 +424,30 @@ class Chain:
             self._paged -= {"ARM_TAKE_REPORT_FAILED", "ARM_TAKE_REPORT_REFUSED"}  # a new night pages again
             self._write_night(self._night, now)  # not written: `judging` stays, and a restart suspends
         self._owe(p.ny_date, p.issued_at, why, p.until, now)
-        self._send_reports(now)
 
     def _owe(self, ny_date: str, issued_at: str, why: tuple[str, ...], until: str, now: dt.datetime) -> None:
         """The api is to be told of this arming: taken, or with `why` refused or let go. That takes the place of the
         report of its take; a refusal not answered yet keeps its first reason."""
-        if any(d["issued_at"] == issued_at and d["taken"] is False for d, _ in self._reports):
+        if any(r.doc["issued_at"] == issued_at and r.doc["taken"] is False for r in self._reports):
             return
         doc = take.report_doc(self.account_ref, ny_date, issued_at, not why, why, now)
-        self._reports = [r for r in self._reports if r[0]["issued_at"] != issued_at] + [(doc, until)]
+        self._reports = [r for r in self._reports if r.doc["issued_at"] != issued_at] + [_Report(doc, until)]
 
-    def _send_reports(self, now: dt.datetime) -> None:
-        self._report_at = now
-        for r in tuple(self._reports):
-            self._send_report(r, now)
+    def _send_report(self) -> bool:
+        """The one api call of a poll: the first report that is due. True when one was sent."""
+        now = self.now()
+        # not told: a take too late to matter (nothing is confirmed after the deadline), a refusal after the close
+        self._reports = [r for r in self._reports if not self._too_late(r, now)]
+        r = next((r for r in self._reports if r.due(now)), None)
+        if r is None:
+            return False
+        r.at = now
+        self._reports.sort(key=lambda x: x is r)  # the others first, next time
+        self._tell_report(r, now)
+        return True
 
-    def _send_report(self, r: tuple[dict[str, Any], str], now: dt.datetime) -> None:
-        doc, taken = r[0], r[0]["taken"] is True
+    def _tell_report(self, r: _Report, now: dt.datetime) -> None:
+        doc, taken = r.doc, r.doc["taken"] is True
         try:
             got = self._report_take(doc)
         except Exception:  # noqa: BLE001 — an api that cannot be reached is told again at a later poll
@@ -467,12 +489,10 @@ class Chain:
         self._write_night(self._night, now)
 
     def _let_go(self, why: str, now: dt.datetime) -> str:
-        """No marker and no disarm. The api is told in this same poll, which still holds the gateway's lock: no
-        entry is taken while the call lasts."""
+        """No marker and no disarm. The api is told at the end of this poll, or of the next one."""
         n = self._night = self._night.to(night.DROPPED, codes=(why,), untold=True)
         self._write_night(n, now)
         self._owe(str(n.ny_date), str(n.issued_at), n.codes, n.until or "", now)
-        self._send_reports(now)
         return DROP
 
     def step(self, arming: ArmingRecord | None) -> str | None:
@@ -482,7 +502,13 @@ class Chain:
             return None
         try:
             self._polls += 1
-            return self._step(arming)
+            act = self._step(arming)
+            # the poll's one api call, the last thing in it: a report that is due, else the state (`_maybe_clear`)
+            if not self._send_report():
+                self._maybe_clear(self.now())
+            elif self._api_refused and act is None and self._held(arming):
+                act = self._let_go(NOT_NOTED, self.now())
+            return act
         finally:
             self._tell()  # last, on every way out of the poll: what the marker says now
 
@@ -494,10 +520,6 @@ class Chain:
     def _step(self, arming: ArmingRecord | None) -> str | None:
         now = self.now()
         self._repair()
-        # a take too late to matter (nothing is confirmed after the deadline), and a refusal after the close
-        self._reports = [r for r in self._reports if not self._too_late(r, now)]
-        if self._reports and (self._report_at is None or (now - self._report_at).total_seconds() >= REPORT_RETRY_S):
-            self._send_reports(now)
         killed = self._killed()
         if killed:
             same = killed == self._kill_was and not self._kill_moved
@@ -513,8 +535,7 @@ class Chain:
         if blocked:
             self.suspend("RECONCILE_MISMATCH", lasts=self._block_was)
         self._block_was = blocked
-        if not (killed or latched or blocked):
-            self._maybe_clear(now)
+        self._may_clear = not (killed or latched or blocked)
         if not take.is_auto(arming):
             if self._night.status == night.TAKEN:
                 self._end(night.ENDED, now)  # its window ended, or the owner withdrew it through the api
@@ -532,11 +553,10 @@ class Chain:
             return self._let_go(UNREPORTED if confirmed else UNCONFIRMED, now)
         return None
 
-    def _too_late(self, r: tuple[dict[str, Any], str], now: dt.datetime) -> bool:
-        doc, until = r
-        if doc["taken"] is True:
-            return confirm.past_deadline(now, dt.date.fromisoformat(doc["ny_date"]))
-        return take.closed(until, now)
+    def _too_late(self, r: _Report, now: dt.datetime) -> bool:
+        if r.doc["taken"] is True:
+            return confirm.past_deadline(now, dt.date.fromisoformat(r.doc["ny_date"]))
+        return take.closed(r.until, now)
 
     def _killed(self) -> str | None:
         """KILL: the owner's kill, in force or set and cleared since the last look (only the folder's time shows it).
@@ -561,7 +581,10 @@ class Chain:
             return ["unreadable"]
 
     def _maybe_clear(self, now: dt.datetime) -> None:
-        """Ask the api for the grant only while a marker with a readable time is there, and not at every poll."""
+        """Ask the api for the grant only while a marker with a readable time is there, no stop is in force, and not
+        at every poll."""
+        if not self._may_clear:
+            return
         if self._clear_at is not None and (now - self._clear_at).total_seconds() < CLEAR_EVERY_S:
             return
         m = marker.read(self.data_dir)

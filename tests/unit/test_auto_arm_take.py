@@ -25,7 +25,7 @@ def test_take_green_is_taken_and_recorded(tmp_path: Path) -> None:
     raw, rec = w.record()
     assert w.judge(raw, rec) == []
     assert w.night().status == night.JUDGING  # on the disk before anything was judged
-    w.chain.settle([])
+    w.settle([])
     n = w.night()
     assert n.status == night.TAKEN and n.ny_date == "2026-12-01" and n.figures_sha256 == SHA and not n.confirmed
     assert not w.marker().present and w.pages == []
@@ -41,7 +41,7 @@ def test_take_is_judged_once_in_a_process(tmp_path: Path) -> None:
         return []
 
     assert w.chain.judge(raw, rec, AUTO_ENV, pre, armed=False) == []
-    w.chain.settle([])
+    w.settle([])
     for _ in range(3):
         w.later(2)
         assert w.chain.judge(raw, rec, AUTO_ENV, pre, armed=False) is None  # nothing more to do: it stands
@@ -132,7 +132,7 @@ def test_take_refused_while_the_marker_is_there_or_cannot_be_read(tmp_path: Path
         if how == "no_permission":
             p.chmod(0o644)
     assert codes == ["AUTO_SUSPENDED"]
-    w.chain.settle(codes)
+    w.settle(codes)
     assert w.night().status == night.REFUSED and w.marker().present
 
 
@@ -178,7 +178,7 @@ def test_take_a_refusal_is_final_also_after_one_failed_read(tmp_path: Path) -> N
     w.pre_arm = ["ACCOUNT_UNREADABLE"]  # one read that failed at the poll that judged it
     codes = w.judge(raw, rec)
     assert codes == ["ACCOUNT_UNREADABLE"]
-    w.chain.settle(codes)
+    w.settle(codes)
     w.pre_arm = []
     for _ in range(4):
         w.later(2)
@@ -245,7 +245,7 @@ def test_take_a_restart_under_an_automatic_arming_writes_the_marker_and_never_re
     w = World(tmp_path)
     raw, rec = w.record()
     assert w.judge(raw, rec) == []
-    w.chain.settle([])
+    w.settle([])
     w.later(5)
     w.start()
     m = w.marker()
@@ -304,7 +304,7 @@ def test_take_report_on_the_take(tmp_path: Path) -> None:
     w = World(tmp_path)
     raw, rec = w.record()
     assert w.judge(raw, rec) == [] and w.reports == []  # nothing is told before the arming is in the journal
-    w.chain.settle([])
+    w.settle([])
     assert w.reports == [
         {"schema": "quantdesk/arm_taken@1", "account_ref": "live-main", "ny_date": "2026-12-01",
          "issued_at": T.isoformat(), "taken": True, "codes": [], "ts": T.astimezone(dt.UTC).isoformat()}
@@ -316,7 +316,7 @@ def test_take_report_on_a_refused_take_with_its_codes(tmp_path: Path) -> None:
     w.pre_arm = ["PAGER_UNVERIFIED", "LATCHED"]
     raw, rec = w.record()
     codes = w.judge(raw, rec)
-    w.chain.settle(codes)
+    w.settle(codes)
     assert len(w.reports) == 1
     assert w.reports[0]["taken"] is False and w.reports[0]["codes"] == ["PAGER_UNVERIFIED", "LATCHED"]
 
@@ -325,7 +325,7 @@ def test_take_report_when_the_journal_refused_the_arming_after_a_green_judgement
     w = World(tmp_path)
     raw, rec = w.record()
     assert w.judge(raw, rec) == []
-    w.chain.settle(["JOURNAL_FAILURE"])
+    w.settle(["JOURNAL_FAILURE"])
     assert w.night().status == night.REFUSED and w.reports[0]["taken"] is False
     assert w.chain.entry_codes(None) == []
 
@@ -334,11 +334,11 @@ def test_take_report_a_refusal_by_a_restart_is_reported_too(tmp_path: Path) -> N
     w = World(tmp_path)
     raw, rec = w.record()
     assert w.judge(raw, rec) == []
-    w.chain.settle([])
+    w.settle([])
     w.start()
     w.reports.clear()
     codes = w.judge(raw, rec)
-    w.chain.settle(codes)
+    w.settle(codes)
     assert [(r["taken"], r["codes"]) for r in w.reports] == [(False, ["AUTO_RESTART"])]
     assert w.night().status == night.ENDED  # the record of the night that was taken is not written over
 
@@ -573,7 +573,7 @@ def test_take_the_api_refusing_the_report_of_a_refused_take_ends_the_sending(tmp
     w.pre_arm = ["LATCHED"]
     w.report_answers = [(409, ("NO_SUCH_ARMING",))]
     raw, rec = w.record()
-    w.chain.settle(w.judge(raw, rec))
+    w.settle(w.judge(raw, rec))
     for _ in range(3):
         w.later(10)
         assert w.chain.step(None) is None

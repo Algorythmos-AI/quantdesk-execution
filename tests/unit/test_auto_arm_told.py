@@ -113,7 +113,7 @@ def test_told_a_refused_take_with_no_answer_goes_on_past_0959(tmp_path: Path) ->
     w.pre_arm = ["LATCHED"]
     w.report_answers = [(None, ())] * 2
     raw, rec = w.record()
-    w.chain.settle(w.judge(raw, rec))
+    w.settle(w.judge(raw, rec))
     for at in ((10, 30), (11, 0), (11, 1)):
         w.at(*at)
         w.chain.step(None)
@@ -149,7 +149,7 @@ def test_told_an_unanswered_drop_keeps_its_reason_when_the_api_still_serves_the_
     assert raw2 == raw
     codes = w.judge(raw2, rec2)
     assert codes == ["AUTO_RESTART"]
-    w.chain.settle(codes)
+    w.settle(codes)
     assert said(w) == [(False, ["AUTO_UNCONFIRMED"])]
 
 

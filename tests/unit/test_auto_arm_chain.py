@@ -645,8 +645,8 @@ def test_chain_no_call_from_the_gateway_raises_whatever_is_down_and_every_answer
         raw, rec = w.record()
         codes = w.judge(raw, rec, armed=arming is not None)
         assert codes and w.judge(raw, rec) is None  # refused, and final
-        w.chain.settle(codes)
-        w.chain.settle([])
+        w.settle(codes)
+        w.settle([])
         assert w.chain.step(None) is None
         w.chain.started()
     finally:

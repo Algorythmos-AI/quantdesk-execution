@@ -39,7 +39,7 @@ def test_wait_a_start_alone_is_not_judged_and_the_arming_is_taken_when_it_is_ove
     assert _files(w) == before and w.reports == [] and w.pages == []
     w.pre_arm = []
     assert w.judge(raw, rec) == []
-    w.chain.settle([])
+    w.settle([])
     assert w.night().status == night.TAKEN and [r["taken"] for r in w.reports] == [True]
 
 
@@ -90,7 +90,7 @@ def test_wait_not_for_an_arming_this_night_already_had(tmp_path: Path) -> None:
     w = World(tmp_path)
     raw, rec = w.record()
     assert w.judge(raw, rec) == []
-    w.chain.settle([])
+    w.settle([])
     w.start()
     w.pre_arm = [UNCLEAN]
     assert w.judge(raw, rec, reconciled=False) == ["AUTO_RESTART"]
@@ -176,7 +176,7 @@ def test_wait_ends_at_0959(tmp_path: Path, why: str) -> None:
     w.later(3)
     codes = w.judge(raw, rec, reconciled=False)
     assert codes is not None and "AUTO_PAST_DEADLINE" in codes
-    w.chain.settle(codes)
+    w.settle(codes)
     assert w.night().status == night.REFUSED and w.reports[-1]["taken"] is False
 
 

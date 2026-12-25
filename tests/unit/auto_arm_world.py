@@ -145,8 +145,13 @@ class World:
         raw, rec = self.record(**over)
         codes = self.judge(raw, rec)
         assert codes == [], codes
-        self.chain.settle([])
+        self.settle([])
         return rec
+
+    def settle(self, codes: list[str]) -> None:
+        """The judgement is settled, and the poll it was in ends: its one api call, the last thing in it."""
+        self.chain.settle(codes)
+        self.chain._send_report()
 
     def confirm(self, **over: Any) -> None:
         """Root's confirmation of tonight's arming, written now."""
