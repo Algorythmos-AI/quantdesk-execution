@@ -27,8 +27,13 @@ OTHER_ENV = Environment("live")
 
 
 class World:
-    def __init__(self, tmp: Path, now: dt.datetime = T) -> None:
+    def __init__(self, tmp: Path, now: dt.datetime = T, *, switch: bool = False) -> None:
         self.tmp, self.t = tmp, now
+        # `switch`: the chain also tells the api what the suspended marker says (kept in `switch_docs`, answered
+        # with `switch_answers`, then 200); the send runs inside the step here, where the service uses a thread
+        self.switch_on = switch
+        self.switch_docs: list[dict[str, Any]] = []
+        self.switch_answers: list[Any] = []
         self.data, self.control, self.decisions = tmp / "data", tmp / "control", tmp / "decisions"
         for d in (self.data, self.control, self.decisions):
             d.mkdir(parents=True, exist_ok=True)
@@ -68,11 +73,16 @@ class World:
         self.reports.append(dict(doc))
         return self.report_answers.pop(0) if self.report_answers else (200, ())
 
+    def _switch(self, doc: Any) -> Any:
+        self.switch_docs.append(dict(doc))
+        return self.switch_answers.pop(0) if self.switch_answers else (200, ())
+
     def _log(self, event: str, **fields: Any) -> None:
         self.logs.append((event, fields))
 
     def start(self, *, serving: bool = True) -> auto_arm.Chain:
         """A new process on the same disk."""
+        told: dict[str, Any] = {"report_suspended": self._switch} if self.switch_on else {}
         self.chain = auto_arm.Chain(
             data_dir=self.data,
             trades_dir=self.trades,
@@ -87,7 +97,11 @@ class World:
             page=self.pages.append,
             log=self._log,
             serving=serving,
+            **told,
         )
+        if self.switch_on:
+            assert self.chain.switch is not None
+            self.chain.switch.spawn = lambda send: send()
         self.chain.started()
         return self.chain
 

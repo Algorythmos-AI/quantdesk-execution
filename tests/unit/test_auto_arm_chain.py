@@ -573,3 +573,213 @@ def test_chain_a_log_that_raises_never_stops_a_poll_and_the_marker_is_still_clea
     w.later(1)
     assert w.chain.step(None) is None
     assert not w.chain.suspended()
+
+
+# ---- what the marker says is told to the api: a report, never a control ------------------------------------------
+def told(w: World) -> list[tuple[Any, Any, Any]]:
+    return [(d["suspended"], d["reason_code"], d["since"]) for d in w.switch_docs]
+
+
+def test_chain_the_first_poll_tells_the_api_what_the_marker_says(tmp_path: Path) -> None:
+    w = World(tmp_path, switch=True)
+    assert w.switch_docs == []  # not from the start itself: the first poll's own work comes first
+    w.chain.step(None)
+    assert w.switch_docs == [
+        {
+            "schema": "quantdesk/auto_suspended@1",
+            "account_ref": "live-main",
+            "suspended": False,
+            "reason_code": None,
+            "since": None,
+            "ts": "2026-12-01T14:48:00+00:00",
+        }
+    ]
+
+
+def test_chain_a_start_under_a_marker_tells_the_api_it_is_suspended(tmp_path: Path) -> None:
+    (tmp_path / "data").mkdir()
+    marker.write(tmp_path / "data", "OWNER", T)
+    w = World(tmp_path, switch=True)
+    w.chain.step(None)
+    assert told(w) == [(True, "OWNER", "2026-12-01T14:48:00+00:00")]
+
+
+def test_chain_a_marker_written_at_a_poll_is_told_in_that_poll(tmp_path: Path) -> None:
+    w = World(tmp_path, switch=True)
+    w.chain.step(None)
+    w.later(3)
+    w.kill()
+    stop = w.t
+    w.chain.step(None)
+    assert told(w)[1:] == [(True, "KILL", stop.astimezone(dt.UTC).isoformat())]
+    w.later(3)
+    w.chain.step(None)
+    assert len(w.switch_docs) == 2  # told once; the next is the 60 s one
+
+
+def test_chain_a_marker_written_by_a_disarm_is_told_at_the_next_poll(tmp_path: Path) -> None:
+    w = World(tmp_path, switch=True)
+    w.chain.step(None)
+    w.later(1)
+    w.chain.suspend("JOURNAL_FAILURE")  # inside the gateway's disarm: nothing is sent from there
+    assert len(w.switch_docs) == 1
+    w.later(1)
+    w.chain.step(None)
+    assert told(w)[-1][:2] == (True, "JOURNAL_FAILURE")
+
+
+def test_chain_a_marker_written_by_another_process_is_told_at_the_next_poll(tmp_path: Path) -> None:
+    w = World(tmp_path, switch=True)
+    w.chain.step(None)
+    w.later(5)
+    marker.write(w.data, "AUTO_NIGHT_NOT_CLEAN", w.t)  # the end-of-day job
+    w.later(1)
+    w.chain.step(None)
+    assert told(w)[-1][:2] == (True, "AUTO_NIGHT_NOT_CLEAN") and len(w.switch_docs) == 2
+
+
+def test_chain_a_marker_cleared_by_a_later_standing_yes_is_told_in_that_poll(tmp_path: Path) -> None:
+    w = World(tmp_path, switch=True)
+    w.chain.suspend("OWNER")
+    w.chain.step(None)
+    w.later(60)
+    w.auto = {**w.auto, "granted_at": w.t.isoformat()}
+    w.later(1)
+    w.chain.step(None)
+    assert not w.marker().present
+    assert told(w) == [(True, "OWNER", "2026-12-01T14:48:00+00:00"), (False, None, None)]
+
+
+def test_chain_told_every_60_s_with_no_change(tmp_path: Path) -> None:
+    w = World(tmp_path, switch=True)
+    for _ in range(301):
+        w.chain.step(None)
+        w.later(1)
+    assert len(w.switch_docs) == 6 and {d["suspended"] for d in w.switch_docs} == {False}
+    assert [d["ts"][14:19] for d in w.switch_docs] == ["48:00", "49:00", "50:00", "51:00", "52:00", "53:00"]
+
+
+@pytest.mark.parametrize("how", ["not_json", "empty", "a_folder", "no_time", "no_permission"])
+def test_chain_a_marker_that_cannot_be_read_is_told_as_suspended_and_unreadable(tmp_path: Path, how: str) -> None:
+    assert os.geteuid() != 0
+    w = World(tmp_path, switch=True)
+    f = w.data / marker.FILE
+    if how == "a_folder":
+        f.mkdir()
+    else:
+        f.write_text({"not_json": "{", "empty": "", "no_time": '{"code": "KILL"}'}.get(how, '{"code": "KILL"}'))
+    if how == "no_permission":
+        f.chmod(0)
+    try:
+        w.chain.step(None)
+    finally:
+        if how == "no_permission":
+            f.chmod(0o644)
+    assert told(w) == [(True, "AUTO_MARK_UNREADABLE", None)]
+
+
+def test_chain_a_stop_still_owed_to_the_disk_is_told_as_suspended(tmp_path: Path) -> None:
+    assert os.geteuid() != 0
+    w = World(tmp_path, switch=True)
+    w.chain.step(None)
+    w.later(2)
+    stop = w.t
+    w.data.chmod(0o555)
+    try:
+        w.chain.suspend("LATCH")
+        w.later(2)
+        w.chain.step(None)
+        assert not w.marker().present
+        assert told(w)[-1] == (True, "LATCH", stop.astimezone(dt.UTC).isoformat())
+    finally:
+        w.data.chmod(0o755)
+    w.later(2)
+    w.chain.step(None)
+    assert w.marker().present and len(w.switch_docs) == 2  # written now, and it says the same: nothing new to tell
+
+
+def test_chain_the_api_is_told_on_every_way_out_of_a_poll(tmp_path: Path) -> None:
+    """A poll that ends in the kill's disarm, and one that drops an unconfirmed arming, tell the api as any other."""
+    w = World(tmp_path, switch=True)
+    rec = w.take()
+    w.chain.step(rec)
+    w.later(2)
+    w.kill()
+    assert w.chain.step(rec) == auto_arm.KILL
+    assert told(w)[-1][:2] == (True, "KILL") and len(w.switch_docs) == 2
+    w2 = World(tmp_path / "two", switch=True)
+    rec = w2.take()
+    w2.at(9, 59, 0)
+    assert w2.chain.step(rec) == auto_arm.DROP
+    assert told(w2) == [(False, None, None)]
+
+
+@pytest.mark.parametrize("answer", [(None, ()), (503, ()), (403, ("SCOPE",)), (422, ("INVALID",)), None, "boom"])
+def test_chain_a_report_the_api_does_not_take_changes_nothing_here(tmp_path: Path, answer: Any) -> None:
+    """Armed and confirmed, with the api refusing or missing every report for ten minutes: the arming is held,
+    entries stay open, no marker is written, nothing is paged; one log line says the reports are failing."""
+    w = World(tmp_path, switch=True)
+    w.switch_answers = [answer] * 50
+    if answer == "boom":
+
+        def boom(_doc: Any) -> Any:
+            raise RuntimeError("no route to the api")
+
+        assert w.chain.switch is not None
+        w.chain.switch.send = boom
+    rec = w.taken_and_confirmed()
+    pages, taken = list(w.pages), len(w.reports)
+    for _ in range(600):
+        w.later(1)
+        assert w.chain.step(rec) is None
+    assert w.chain.entry_codes(rec) == [] and w.chain.cap_qty(rec, 5) == 1
+    assert not w.marker().present and not w.chain.suspended() and w.night().status == night.TAKEN
+    assert w.pages == pages and len(w.reports) == taken
+    assert [e for e, _ in w.logs if e.startswith("auto_suspended")] == ["auto_suspended_report_failed"]
+
+
+def test_chain_a_suspended_marker_is_still_the_control_while_no_report_gets_through(tmp_path: Path) -> None:
+    w = World(tmp_path, switch=True)
+    w.switch_answers = [(None, ())] * 50
+    w.chain.step(None)
+    w.chain.suspend("OWNER")
+    w.later(5)
+    w.chain.step(None)
+    raw, rec = w.record()
+    assert w.judge(raw, rec) == ["AUTO_SUSPENDED"]
+    assert w.marker().code == "OWNER" and w.pages == []
+
+
+@pytest.mark.parametrize("who", ["a_job", "no_report_wired", "not_wired"])
+def test_chain_only_the_serving_process_with_a_report_wired_tells_the_api(tmp_path: Path, who: str) -> None:
+    if who == "a_job":
+        w = World(tmp_path, switch=True)
+        chain = w.start(serving=False)
+    elif who == "no_report_wired":
+        w = World(tmp_path)
+        chain = w.chain
+        assert chain.switch is None
+    else:
+        w = World(tmp_path, switch=True)
+        chain = auto_arm.Chain.unwired(w.data, w.now)
+        assert chain.switch is None
+    for _ in range(3):
+        chain.step(None)
+        w.later(60)
+    assert w.switch_docs == []
+
+
+def test_chain_a_report_that_cannot_even_be_asked_for_never_stops_a_poll(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    w = World(tmp_path, switch=True)
+    rec = w.take()
+
+    def bad(*_a: Any, **_k: Any) -> Any:
+        raise RuntimeError("anything")
+
+    assert w.chain.switch is not None
+    monkeypatch.setattr(w.chain.switch, "step", bad)
+    assert w.chain.step(rec) is None
+    w.kill()
+    assert w.chain.step(rec) == auto_arm.KILL and w.marker().code == "KILL"
