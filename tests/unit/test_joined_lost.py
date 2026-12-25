@@ -8,17 +8,20 @@ from typing import Any
 
 import pytest
 
+from doubles.fake_broker import Rec
 from doubles.night import NightRig, option_trade, run
 from doubles.rig import OCC, Rig
 from quantdesk_execution.broker.base import BrokerRejected, TransportError
 from quantdesk_execution.broker.budget import protective_floor
 from quantdesk_execution.oms.sender import SELL_CALLS
 from quantdesk_execution.oms.turns import LookupTurns
+from quantdesk_execution.protect.orders import stop_request
 from quantdesk_execution.types import AssetClass, BrokerOrder, OrderRequest
 from unit.test_budget_floor import _metered
 from unit.test_database_lost import Sim, Store
 from unit.test_exit_saves_unwritten import SYM, polls
-from unit.test_orders_shown_late import _hidden_stop, _loses_cancels, _shown
+from unit.test_orders_shown_late import _hidden_stop, _loses_a_cancel, _loses_cancels, _shown
+from unit.test_t1_t2_exit_and_restart import next_process
 from unit.test_two_stops import resting, two_stops
 
 
@@ -212,3 +215,36 @@ def test_joined_the_cancel_of_a_stop_shown_late_takes_none_of_the_calls_the_trad
     assert old.status == "canceled"
     assert [x.id for x in r.b.resting_stops(SYM)] == [t.stop_broker_id]
     assert bud.held(t.trade_id) == held
+
+
+@pytest.mark.parametrize("cancel", ["lands", "is_lost"])
+def test_joined_a_stop_shown_late_beside_the_two_stops_of_a_trade_ends_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cancel: str
+) -> None:
+    """Both stops of the trade are its own (a sell of a part was lost); a third one, which no list showed, turns up.
+    Only that one goes: the lots of the second stop are never without one."""
+    late: list[Rec] = []
+    starts = next_process
+
+    def hides_one_first(r: Rig) -> Any:
+        (t,) = r.oms.active()
+        r.b.pos[OCC][0] += 5  # other lots of the account, so the broker takes all three
+        n = len(t.protect_cids)  # the next start's second stop finds this id taken, and uses the one after it
+        o = r.b.place(stop_request(f"{t.trade_id}-p{n}", OCC, 2, AssetClass.OPTION, t.stop_price, None))
+        late.append(r.b.orders[o.id])
+        late[0].hidden, late[0].lag = True, 10**6
+        rests = r.b.resting_stops
+        monkeypatch.setattr(r.b, "resting_stops", lambda s: [x for x in rests(s) if not x.hidden])
+        return starts(r)
+
+    monkeypatch.setattr("unit.test_two_stops.next_process", hides_one_first)
+    r, t, _, _, extra = two_stops(tmp_path)
+    mine = {t.stop_broker_id, extra}
+    if cancel == "is_lost":
+        _loses_a_cancel(r, late[0])
+    _shown(late[0])
+    for _ in range(12):
+        polls(r, 1)
+        assert mine <= {x.id for x in r.b.resting_stops(OCC)}
+    if cancel == "lands":
+        assert late[0].status == "canceled" and resting(r) == [1, 2]

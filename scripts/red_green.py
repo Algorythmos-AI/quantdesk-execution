@@ -14745,6 +14745,20 @@ JX = "unit/test_joined_second_exit.py"
 BREAKS += [
     b(
         "JOIN",
+        "unit/test_joined_lost.py::test_joined_a_stop_shown_late_beside_the_two_stops_of_a_trade_ends_alone[lands]",
+        "oms/manager.py",
+        "an older stop shown late takes the place of the trade's stop while its second, newer one rests",
+        ("(second or leg_seq(", "(leg_seq("),
+    ),
+    b(
+        "JOIN",
+        "unit/test_joined_lost.py::test_joined_a_stop_shown_late_beside_the_two_stops_of_a_trade_ends_alone[is_lost]",
+        "oms/manager.py",
+        "every stop but the first goes when a stop is given back late, the second stop of the lots too",
+        ("if self._settling(t, extra):", "if False:"),
+    ),
+    b(
+        "JOIN",
         "unit/test_orders_shown_late.py::test_fx8_a_stuck_cancel_of_a_stop_shown_late_is_confirmed_once_and_then_followed_by_the_open_orders",
         "oms/manager.py",
         "a stop given back late is ended a second time by the rule for a stop too many",
