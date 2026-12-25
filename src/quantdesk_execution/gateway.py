@@ -405,6 +405,7 @@ class Gateway:
         self.hb = heartbeats or Heartbeats(self.lim.heartbeat_max_s)
         self.kill = KillController(kill_root, oms, page, self.hb, engines)
         self.standing = StandingStops(self)  # risk/standing.py: the standing stops, checked each poll
+        self.kill.close = self.standing.own_close
         self.database_lost = DatabaseLost(self)  # risk/database_lost.py: DB-2 to DB-6, called three times a poll
         self.skew = skew or SkewMonitor()
         self.contracts_ok = contracts_ok or _contracts_ok
@@ -2224,7 +2225,7 @@ class Gateway:
             return
         if self.now() >= close - self.lim.flat_before_close:
             for t in list(self.oms.active()):
-                self.oms.flatten_isolated(t, "SESSION_END", self.positions, self.open_orders)
+                self.standing.own_close(t, "SESSION_END", self.positions, self.open_orders)
 
     def _dne_rules(self) -> None:
         """E9: the gateway sends DNE itself at 14:55 (half days: close - 65 min). F3: a failed positions read is
@@ -2266,7 +2267,7 @@ class Gateway:
             return
         for t in list(self.oms.active()):
             if t.option and self._is_expiry(t.symbol):
-                self.oms.flatten_isolated(t, "EXPIRY_FLAT", self.positions, self.open_orders)
+                self.standing.own_close(t, "EXPIRY_FLAT", self.positions, self.open_orders)
 
     def _is_expiry(self, contract: str) -> bool:
         """One answer for the entry guard, the expiry flatten and the sweep on a calendar. With no calendar whose
@@ -2896,15 +2897,20 @@ class Gateway:
         expiry flatten, each run at every poll until the trade is flat. An exit posted again then would take the stop away and wait at its
         old limit in front of it. Not a trade given up: its close is tried once a minute, and a held exit may be
         sooner. A delivery is of no engine: a kill does not close it (`KillController.apply`)."""
+        return bool(self.own_close(t)) or self.standing.closes(t)
+
+    def own_close(self, t: Trade) -> str:
+        """The rule of this module or the kill that closes the trade now, the first of a poll's order; "": none."""
         state = self.kill.reading(t.engine, self.market_halt).state if t.engine in self.engines else None
-        if (state is not None and state >= KillState.FLATTEN) or self.standing.closes(t):
-            return True
+        if state is not None and state >= KillState.FLATTEN:
+            return "KILL_3"
         close = self._close_at()
         if close is None:
-            return False
+            return ""
         if self.now() >= close - self.lim.flat_before_close:
-            return True
-        return t.option and self.now() >= close - self.lim.option_flat_before_close and self._is_expiry(t.symbol)
+            return "SESSION_END"
+        due = t.option and self.now() >= close - self.lim.option_flat_before_close and self._is_expiry(t.symbol)
+        return "EXPIRY_FLAT" if due else ""
 
     def _manage(self, intent: dict[str, Any]) -> Result:
         symbol = self._symbol(intent)

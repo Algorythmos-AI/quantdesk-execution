@@ -388,7 +388,7 @@ BREAKS: list[Break] = [
         "gateway.py",
         "no 14:45 flatten",
         (
-            '                self.oms.flatten_isolated(t, "EXPIRY_FLAT", self.positions, self.open_orders)',
+            '                self.standing.own_close(t, "EXPIRY_FLAT", self.positions, self.open_orders)',
             "                pass",
         ),
     ),
@@ -1614,7 +1614,7 @@ BREAKS += [
         "gateway.py",
         "no session-end flatten",
         (
-            '                self.oms.flatten_isolated(t, "SESSION_END", self.positions, self.open_orders)',
+            '                self.standing.own_close(t, "SESSION_END", self.positions, self.open_orders)',
             "                pass",
         ),
     ),
@@ -4100,7 +4100,7 @@ BREAKS += [
         f"{L}::test_f2_one_trades_flatten_failure_never_stops_the_poll",
         "kill/controller.py",
         "one trade's failure aborts the poll",
-        ('self.oms.flatten_isolated(t, "KILL_3"', 'self.oms.flatten(t, "KILL_3"'),
+        ('self.close(t, "KILL_3"', 'self.oms.flatten(t, "KILL_3"'),
     ),
     b(
         "F3",
@@ -4933,10 +4933,10 @@ BREAKS += [
         "Mutation",
         f"{MT_RECONCILE_KILL}::test_state_three_flattens_every_trade_of_the_engine_with_the_kill_reason",
         "kill/controller.py",
-        '`self.oms.flatten_isolated(t, "KILL_3", positions, open_orders)` -> `self.oms.flatten_isolated(t, "XXKILL_3...`',
+        '`self.close(t, "KILL_3", positions, open_orders)` -> `self.close(t, "XXKILL_3...`',
         (
-            '                    self.oms.flatten_isolated(t, "KILL_3", positions, open_orders)\n',
-            '                    self.oms.flatten_isolated(t, "XXKILL_3XX", positions, open_orders)\n',
+            '                    self.close(t, "KILL_3", positions, open_orders)\n',
+            '                    self.close(t, "XXKILL_3XX", positions, open_orders)\n',
         ),
     ),
     b(
@@ -4953,10 +4953,10 @@ BREAKS += [
         "Mutation",
         f"{MT_RECONCILE_KILL}::test_a_state_three_sell_that_never_fills_is_cancelled_and_the_stop_goes_back_without_a_page",
         "kill/controller.py",
-        '`self.oms.flatten_isolated(t, "KILL_3", positions, open_orders)` -> `self.oms.flatten_isolated(t, "KILL_3",...`',
+        '`self.close(t, "KILL_3", positions, open_orders)` -> `self.close(t, "KILL_3",...`',
         (
-            '                    self.oms.flatten_isolated(t, "KILL_3", positions, open_orders)\n',
-            '                    self.oms.flatten_isolated(t, "KILL_3", None, open_orders)\n',
+            '                    self.close(t, "KILL_3", positions, open_orders)\n',
+            '                    self.close(t, "KILL_3", None, open_orders)\n',
         ),
     ),
 ]
@@ -12922,10 +12922,8 @@ BREAKS += [
         "gateway.py",
         "a held exit waits for the close of a trade given up",
         (
-            "        if (state is not None and state >= KillState.FLATTEN) or self.standing.closes(t):\n            return True\n"
-            "        close = self._close_at()\n",
-            "        if t.protect_given_up or (state is not None and state >= KillState.FLATTEN) or self.standing.closes(t):\n            return True\n"
-            "        close = self._close_at()\n",
+            "        return bool(self.own_close(t)) or self.standing.closes(t)\n",
+            "        return t.protect_given_up or bool(self.own_close(t)) or self.standing.closes(t)\n",
         ),
     ),
 ]
@@ -18177,7 +18175,7 @@ BREAKS += [
         f"{JSO}::test_joined_an_exit_held_over_an_outage_does_not_go_out_in_front_of_a_silent_engine_s_close",
         "gateway.py",
         "a held exit does not know the close for a silent engine",
-        (" or self.standing.closes(t):", ":"),
+        (" or self.standing.closes(t)\n", "\n"),
     ),
     b(
         "JOIN",
@@ -21893,6 +21891,7 @@ SF = "unit/test_standing_stops_faults.py"
 SR = "unit/test_standing_stops_removed.py"
 SJ = "unit/test_standing_stops_judged.py"
 CT = "unit/test_standing_stops_closer_time.py"
+KR = "unit/test_close_before_new_stop.py"
 LF = "unit/test_standing_stops_latch_first.py"
 ED = "unit/test_standing_stops_edges.py"
 RS = "unit/test_standing_stops_restart.py"
@@ -22127,6 +22126,320 @@ BREAKS += [
         "a sell the broker takes leaves its refusals counted",
         ("            t.broker_sell_refusals = 0\n", ""),
     ),
+    # ---- KR-1 (the sell before a new stop) ------------------------------------------------------------------------
+    b(
+        "KR-1",
+        f"{KR}::test_kr1_the_sell_goes_before_a_new_stop_whenever_the_cancel_lands[kill-5.0-12.0-False]",
+        ST,
+        "a new stop rests before kill 3 looks again once the hold is over",
+        ("if self._unfinished(t) or t.trade_id in ended]", "if self._unfinished(t)]"),
+    ),
+    b(
+        "KR-1",
+        f"{KR}::test_kr1_the_sell_goes_before_a_new_stop_whenever_the_cancel_lands[session-1.0-12.0-True]",
+        ST,
+        "the session's end does not go on with its own trade before the poll's pass",
+        ("own = {i: why_own[i] for i in ended}", "own = dict[str, str]()"),
+    ),
+    b(
+        "KR-1",
+        f"{KR}::test_kr1_the_sell_goes_before_a_new_stop_whenever_the_cancel_lands[expiry-1.0-12.0-False]",
+        "gateway.py",
+        "the expiry rule is not one of the gateway's own closes",
+        ('return "EXPIRY_FLAT" if due else ""', 'return ""'),
+    ),
+    b(
+        "KR-1",
+        f"{KR}::test_kr1_the_sell_goes_before_a_new_stop_whenever_the_cancel_lands[silent-5.0-12.0-False]",
+        ST,
+        "a new stop rests before a silent engine's closer looks again",
+        ("if self._unfinished(t) or t.trade_id in ended]", "if self._unfinished(t)]"),
+    ),
+    b(
+        "KR-1",
+        f"{KR}::test_kr1_a_late_trade_is_not_left_to_its_next_minute[1.0-20.0]",
+        ST,
+        "a late trade whose stop has ended waits its minute out",
+        ("(ended or self._due(t) if _late(t)", "(self._due(t) if _late(t)"),
+    ),
+    b(
+        "KR-1",
+        f"{KR}::test_kr1_an_entry_that_never_filled_does_not_bring_the_round_back",
+        ST,
+        "with an unfilled entry beside it the round starts again",
+        ("if self._unfinished(t) or t.trade_id in ended]", "if self._unfinished(t)]"),
+    ),
+    b(
+        "KR-1",
+        f"{KR}::test_kr1_a_stop_missing_from_the_list_is_not_sold_beside[dead-True]",
+        "oms/manager.py",
+        "a lookup that is not answered counts as the stop's end",
+        (
+            "            cur = self.s.view(stop, priority=True)\n        except TransportError:\n            return False\n",
+            "            cur = self.s.view(stop, priority=True)\n        except TransportError:\n            return True\n",
+        ),
+    ),
+    b(
+        "KR-1",
+        f"{KR}::test_kr1_a_stop_missing_from_the_list_is_not_sold_beside[404-True]",
+        "oms/manager.py",
+        "a 404 counts as the stop's end",
+        (
+            "        return cur is not None and statuses.is_terminal(cur.status)\n\n    def _lots_free",
+            "        return cur is None or statuses.is_terminal(cur.status)\n\n    def _lots_free",
+        ),
+    ),
+    b(
+        "KR-1",
+        f"{KR}::test_kr1_a_try_that_sends_nothing_ends_in_a_stop_that_stays_for_the_poll[kill]",
+        ST,
+        "the stop just rested is cancelled again in the same poll",
+        ("if t.trade_id in self._own_tried and", "if False and"),
+    ),
+    b(
+        "KR-1",
+        f"{KR}::test_kr1_with_the_lease_store_lost_its_own_rule_decides[silent]",
+        "oms/manager.py",
+        "a stop that ended counts for a closer while the lease store is lost",
+        ("exit_hold_stop != stop or self.s.outage.lost():", "exit_hold_stop != stop:"),
+    ),
+    b(
+        "KR-1",
+        f"{KR}::test_kr1_a_kill_set_inside_a_poll_is_acted_on_in_that_poll[silent]",
+        ST,
+        "a try for a silent engine counts as kill 3's own",
+        ("if t.trade_id in self._own_tried and", "if t.trade_id in self._gone_on and"),
+    ),
+    b(
+        "KR-1",
+        f"{KR}::test_kr1_a_kill_controller_without_a_gateway_closes_at_kill_3",
+        "kill/controller.py",
+        "kill 3 closes nothing until a gateway says how",
+        (" = oms.flatten_isolated\n", " = lambda *a: None\n"),
+    ),
+    b(
+        "KR-1",
+        f"{KR}::test_kr1_a_kill_taken_back_brings_the_stop_back",
+        ST,
+        "a trade that nothing closes any more is sold",
+        ("why_own = {t.trade_id: self.gw.own_close(t) for", 'why_own = {t.trade_id: "KILL_3" for'),
+    ),
+    b(
+        "KR-1",
+        f"{KR}::test_kr1_another_trades_first_stop_does_not_wait_for_the_early_sell",
+        ST,
+        "a trade just filled waits for its first stop until another's early sell is over",
+        ("            self._first_stops_go_first()\n", "            pass\n"),
+    ),
+    b(
+        "KR-1",
+        f"{KR}::test_kr1_an_early_step_that_fails_leaves_the_close_to_the_same_poll",
+        ST,
+        "a fault of the early step ends the poll",
+        ("self._checked(CLOSERS_AHEAD, self._ahead)", "self._ahead()"),
+    ),
+    b(
+        "KR-1",
+        f"{KR}::test_kr1_a_stop_whose_read_the_broker_refuses_is_not_known_to_have_ended[True]",
+        "oms/manager.py",
+        "a read the broker refuses counts as the stop's end",
+        (
+            "            cur = self.s.view(stop, priority=True)\n        except TransportError:\n            return False\n",
+            "            cur = self.s.view(stop, priority=True)\n        except TransportError:\n            return True\n",
+        ),
+    ),
+    b(
+        "KR-1",
+        f"{KR}::test_kr1_nothing_goes_beside_an_early_sell_whose_answer_was_lost[True]",
+        "oms/manager.py",
+        "a stop is rested beside a sell whose answer was lost",
+        (
+            "        if self._working_sell(t) is not None:\n            return\n        if not t.stop_cid and not t.stop_broker_id:\n",
+            "        if not t.stop_cid and not t.stop_broker_id:\n",
+        ),
+    ),
+    b(
+        "KR-1",
+        f"{KR}::test_kr1_the_early_step_does_not_ask_for_the_stop_of_an_engines_exit",
+        ST,
+        "the stop of an engine's own exit is looked up twice a poll",
+        ("if why_own[t.trade_id] or _late(t) or self.closes(t)]", "]"),
+    ),
+    b(
+        "KR-1",
+        f"{KR}::test_kr1_a_stock_under_its_entrys_own_stop_is_sold_before_a_new_one",
+        ST,
+        "a stock's new stop rests before kill 3 looks again",
+        ("if self._unfinished(t) or t.trade_id in ended]", "if self._unfinished(t)]"),
+    ),
+    b(
+        "KR-1",
+        f"{KR}::test_kr1_a_stop_that_filled_before_its_cancel_landed_is_not_sold_again[1-False]",
+        "oms/trades.py",
+        "a stop's fill is not booked to its trade",
+        ("        self.sells[broker_id] = [str(filled_qty), str(avg)]\n", "        pass\n"),
+    ),
+    b(
+        "KR-1",
+        f"{KR}::test_kr1_the_lease_lost_after_the_early_try_sends_nothing_more_in_that_poll[True]",
+        ST,
+        "no early sell, so none before the lease is lost",
+        ("own = {i: why_own[i] for i in ended}", "own = dict[str, str]()"),
+    ),
+    b(
+        "KR-1",
+        f"{KR}::test_kr1_asking_whether_the_stop_has_ended_uses_no_call_the_trade_holds",
+        "oms/manager.py",
+        "the question about the stop gives back the calls held for the sell",
+        (
+            "            cur = self.s.view(stop, priority=True)\n        except TransportError:\n            return False\n",
+            "            self.s.release(t.trade_id)\n            cur = self.s.view(stop, priority=True)\n        except TransportError:\n            return False\n",
+        ),
+    ),
+    b(
+        "KR-1",
+        f"{KR}::test_kr1_a_restart_between_the_cancel_and_the_sell_sells_once",
+        ST,
+        "after a restart the new stop goes first again",
+        ("if self._unfinished(t) or t.trade_id in ended]", "if self._unfinished(t)]"),
+    ),
+    b(
+        "KR-1",
+        f"{KR}::test_kr1_the_lease_store_lost_and_back_within_one_close",
+        ST,
+        "with the lease store back the new stop goes first again",
+        ("if self._unfinished(t) or t.trade_id in ended]", "if self._unfinished(t)]"),
+    ),
+    b(
+        "KR-1",
+        f"{KR}::test_kr1_what_can_never_be_sold_stays_under_a_stop_with_a_page[no quote-FLATTEN_DEFERRED-240]",
+        "oms/manager.py",
+        "a close without a quote does not wait",
+        (
+            "            if not late:\n                self.note(\n",
+            "            if False:\n                self.note(\n",
+        ),
+    ),
+    b(
+        "KR-1",
+        f"{KR}::test_kr1_a_try_that_sends_nothing_ends_in_a_stop_that_stays_for_the_poll[kill]",
+        ST,
+        "a try is remembered beyond its poll",
+        ("self._gone_on, self._own_tried = set(), set()", "self._gone_on = set()"),
+    ),
+    b(
+        "KR-1",
+        f"{KR}::test_kr1_with_one_trade_the_rule_for_first_stops_changes_nothing[1.0-True]",
+        ST,
+        "the rule for first stops gives a trade whose stop has ended a new one",
+        (
+            "            if t.stop_broker_id or t.stop_cid or t.protect_cids or t.exit_cids or pos is None or pos.qty <= 0:\n",
+            "            if pos is None or pos.qty <= 0:\n",
+        ),
+    ),
+    b(
+        "KR-1",
+        f"{KR}::test_kr1_a_stop_that_filled_without_a_price_is_not_sold_beside[6.0-True]",
+        "oms/trades.py",
+        "a fill without a price is not told to the trade",
+        (
+            "        if avg is None and filled_qty > self.told(broker_id):\n            self.unpriced[broker_id] = filled_qty\n",
+            "",
+        ),
+    ),
+    b(
+        "KR-1",
+        f"{KR}::test_kr1_a_stop_that_filled_without_a_price_is_not_sold_beside[15.0-True]",
+        "oms/trades.py",
+        "lots sold without a price still count as held",
+        ("sum(self.told(i) for i in {*self.sells, *self.unpriced})", "self.sold_qty"),
+    ),
+    b(
+        "KR-1",
+        f"{KR}::test_kr1_a_stop_that_filled_without_a_price_is_not_sold_beside[13.0-False]",
+        "oms/trades.py",
+        "only a priced fill counts as told",
+        (", self.unpriced.get(broker_id, 0))", ", 0)"),
+    ),
+    b(
+        "KR-1",
+        f"{KR}::test_kr1_a_stop_that_filled_without_a_price_is_not_sold_beside[8.3-True]",
+        "oms/manager.py",
+        "a stop seen to end filled without a price, and the sell goes",
+        (
+            "        n = t.book_sell(o.id, o.filled_qty, o.filled_avg_price)\n",
+            "        n = t.book_sell(o.id, o.filled_qty, o.filled_avg_price) if o.filled_avg_price is not None else 0\n",
+        ),
+    ),
+    b(
+        "KR-1",
+        f"{KR}::test_kr1_a_sell_that_filled_without_a_price_is_not_sold_again[True]",
+        "oms/trades.py",
+        "only the stops' lots count as sold without a price",
+        (
+            "            self.unpriced[broker_id] = filled_qty\n",
+            "            self.unpriced.update({broker_id: filled_qty} if broker_id == self.stop_broker_id else {})\n",
+        ),
+    ),
+    b(
+        "KR-1",
+        f"{KR}::test_kr1_a_price_that_never_comes_stops_new_entries_and_nothing_is_sold",
+        "gateway.py",
+        "an entry is taken though the result of a trade is not known",
+        ("        if any(t.result_unknown and t.date ==", "        if any(False and t.date =="),
+    ),
+    b(
+        "KR-1",
+        f"{KR}::test_kr1_the_early_step_sells_no_lot_the_journal_knows_as_sold",
+        "risk/standing.py",
+        "the early step sells a lot the journal knows as sold",
+        ("            oms._book_known(t)  # `sync` comes later", "            # `sync` comes later"),
+    ),
+    b(
+        "KR-1",
+        f"{KR}::test_kr1_a_try_that_sends_nothing_ends_in_a_stop_that_stays_for_the_poll[silent kill]",
+        ST,
+        "kill 3 takes away the stop rested after a silent engine's try",
+        ("                if why_own.get(t.trade_id):  # kill 3 too", "                if False:  # kill 3 too"),
+    ),
+    b(
+        "KR-1",
+        f"{KR}::test_kr1_a_try_that_sends_nothing_ends_in_a_stop_that_stays_for_the_poll[session]",
+        "gateway.py",
+        "the session's end takes away the stop rested after its own try",
+        ('self.standing.own_close(t, "SESSION_END", self', 'self.oms.flatten_isolated(t, "SESSION_END", self'),
+    ),
+    b(
+        "KR-1",
+        f"{KR}::test_kr1_a_try_that_sends_nothing_ends_in_a_stop_that_stays_for_the_poll[expiry]",
+        "gateway.py",
+        "the expiry rule takes away the stop rested after its own try",
+        ('self.standing.own_close(t, "EXPIRY_FLAT", self', 'self.oms.flatten_isolated(t, "EXPIRY_FLAT", self'),
+    ),
+    b(
+        "KR-1",
+        f"{KR}::test_kr1_a_stop_whose_lookup_says_404_once_it_has_ended_is_sold_before_a_new_one",
+        "oms/manager.py",
+        "views that show the stop's lots free are not asked",
+        ("if leg is not None and (leg.terminal or self._lots_free(leg)):", "if leg is not None and leg.terminal:"),
+    ),
+    b(
+        "KR-1",
+        f"{KR}::test_kr1_a_trade_left_without_a_stop_after_its_try_is_closed_in_the_same_poll",
+        ST,
+        "a trade without a stop waits for the next poll after its try",
+        ("if t.trade_id in self._own_tried and t.stop_broker_id and", "if t.trade_id in self._own_tried and"),
+    ),
+    b(
+        "KR-1",
+        f"{KR}::test_kr1_a_first_stop_that_fails_does_not_keep_the_other_trade_from_its_sell",
+        ST,
+        "a first stop that fails ends the early step",
+        (
+            "            with contextlib.suppress(Exception):  # the poll's own pass over the trades tries it again, and tells\n",
+            "            if True:\n",
+        ),
+    ),
     # ---- ST-1 to ST-8 (the second safety review) ---------------------------------------------------------------
     b(
         "ST-1",
@@ -22155,6 +22468,7 @@ BREAKS += [
         ST,
         "a trade whose stop is being cancelled waits its minute out",
         (" >= GIVE_UP_EVERY or self._unfinished(t)\n", " >= GIVE_UP_EVERY\n"),
+        ("own or (ended or self._due(t) if _late(t)", "own or (self._due(t) if _late(t)"),
     ),
     b(
         "ST-1",

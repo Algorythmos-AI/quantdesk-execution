@@ -8,7 +8,8 @@ Rules kept from production, whatever is asked:
   * One resting protective sell per trade, two only after a lost sell of a part. Every exit runs: cancel each stop -> CONFIRM the cancel (an error
     or a 404 is not a confirmation) -> sell only the trade's own lots -> if the sell does not fill in time, cancel,
     confirm, and re-protect. An exit whose stop cancel cannot be confirmed holds the stop back for `exit_hold_s`
-    (DEC-0071) so the next ask sells instead of cancelling a fresh stop.
+    (DEC-0071) so the next ask sells instead of cancelling a fresh stop. After the hold a close of the gateway's own
+    that is still due tries its sell once before a new stop is rested (`StandingStops.ahead`).
   * A raised stop is cancel, confirm, then a new stop (an OTO leg cannot be replaced); a stop is never lowered.
   * The stop goes in before any bookkeeping (#713), and a flat position read while the trade's own fills say it holds
     shares, with no sell of the trade's filled, is a lagging read: the trade is not closed on it (#713, #717).
@@ -898,6 +899,22 @@ class OMS:
     def _just_refused(self, leg: Leg) -> bool:
         at = self._holds_lots.get(leg.cid)
         return at is not None and (self.s.resolver.steady() - at).total_seconds() < GONE_VIEWS_S
+
+    def awaited_stop_ended(self, t: Trade) -> bool:
+        """The stop that an exit asked away, for a sell that has not gone out, is known to have ended, by what
+        `_end_stops` asks before a sell: its own order's answer, or views that show its lots free. A 404 or a missing
+        row says nothing. Never while the lease store is lost: its own rule decides then."""
+        stop = t.stop_broker_id
+        if not stop or t.exit_hold_stop != stop or self.s.outage.lost():
+            return False
+        leg = self.s.ob.legs.get(self.s.ob.by_broker_id.get(stop, ""))
+        if leg is not None and (leg.terminal or self._lots_free(leg)):
+            return True
+        try:
+            cur = self.s.view(stop, priority=True)
+        except TransportError:
+            return False
+        return cur is not None and statuses.is_terminal(cur.status)
 
     def _lots_free(self, leg: Leg) -> bool:
         """Two fresh views in a row show the stop gone and its lots free. Asked only when no lookup of it is answered
@@ -2115,6 +2132,9 @@ class OMS:
         if self._stop_going(t):
             self.note(t, "EXIT_DEFERRED_STOP_UNCONFIRMED", t.stop_broker_id)
             return False
+        if t.held <= 0:
+            self._closed(t, "stop")
+            return True
         if t.sell_blocked:
             at = t.blocked_try_at or t.exit_sent_at  # the last try, or the last refused sell before any
             last = dt.datetime.fromisoformat(at) if at else None
