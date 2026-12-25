@@ -62,3 +62,37 @@ Steps:
    Treat the day as latched unless you know that file's content from before the fault.
 4. **Arm again only once every latch file reads**, and once you would arm on that day's losses. An arming while
    a file is still unreadable is disarmed again at the next poll.
+
+## Automatic arming: `AUTO_*` (in `arm_refused`, with the page `ARM_REFUSED`)
+
+An arming whose `actor` is `auto.standing` was issued by the api on the owner's standing yes. Execution judges it
+once, in one poll, and never again that New York day: a refusal is final for the night, and a restart never takes
+or restores one. The owner's own arming is judged as before and none of these codes applies to it. The night's
+record is the data folder's `auto-arm-night`; execution reports each take and each refused take to the api
+(`POST /ingest/arm_taken`; `ARM_TAKE_REPORT_FAILED` is paged once if no report got through by 09:59).
+
+| Code | Meaning | Owner step |
+|---|---|---|
+| `AUTO_SUSPENDED` | the data folder holds `auto-arm-suspended`: a disarm, a kill, a latch, a reconcile mismatch or a restart under an automatic arming happened since the owner last switched automatic arming on. The file names the first one (`code`, `ts`) | read the file, deal with the cause, then give the standing yes again: execution removes the file when the api shows a yes later than the file's `ts`. A kill cleared, a new day or a restart never removes it |
+| `AUTO_MARK_UNREADABLE` | `auto-arm-suspended` or `auto-arm-night` could not be read (damaged, empty, no permission, not a file). Unreadable is suspended | a new standing yes does NOT clear a file with no readable time. Find the cause (disk, permissions, owner of the data folder); the file stays until the owner removes it on the host |
+| `AUTO_MARK_UNWRITABLE` | the data folder could not be written, so the night could not be recorded before it was judged | disk space and permissions of the data folder |
+| `AUTO_SECOND_TODAY` | an automatic arming was already judged today (taken, refused or dropped) | none: one a day. Arm by hand if wanted |
+| `AUTO_RESTART` | the service started while today's automatic arming was in force. Also the `code` of the suspended file it writes | as `AUTO_SUSPENDED` |
+| `AUTO_ENV_NOT_ALLOWED` | the account's environment, or the record's, is not the one automatic arming exists for | none: arm by hand |
+| `AUTO_NOT_TODAY` | the record was issued on another New York date | look at the api's clock and the record it serves |
+| `AUTO_STATE_UNREADABLE` | the api's `auto` state gave no figures hash to hold the confirmation against | look at the api (`GET /control/state`) |
+| `KILL_IN_FORCE`, `KILL_SINCE_ISSUE` | a kill is set, or the kill folder changed after the record was issued | the kill is the owner's: clear it, then give the standing yes again |
+| `ALREADY_ARMED` | an arming (the owner's) is already held | none |
+| `AUTO_NOT_WIRED`, `AUTO_NOT_SERVING` | this process does not take automatic armings (a scheduled job, or a gateway built without the chain) | none for a job; for the service, a deploy fault |
+
+Entries under an automatic arming are refused with `AUTO_UNCONFIRMED` until the confirmation file of the day
+(`<date>.confirm.json` in the folder `QD_AUTO_ARM_DECISIONS` names; unset, nothing is ever confirmed) is valid. With
+none by 09:59 New York the arming is dropped: no disarm row, no disarm report, no `auto-arm-suspended`, and the next
+night is not affected.
+
+Pages of this chain: `AUTO_SUSPEND_UNWRITTEN` (a stop happened and `auto-arm-suspended` could not be written: the
+service keeps trying at every poll, but a restart before it succeeds loses it, so check the disk now),
+`AUTO_NIGHT_UNWRITABLE` / `AUTO_NIGHT_UNWRITTEN` (the night's record or its end-of-day verdict could not be written).
+
+The 16:45 job judges the first automatic night (`auto_night` in its log). A night that is not clean writes
+`auto-arm-suspended` with `AUTO_NIGHT_NOT_CLEAN`; its `reasons` are in that log line.

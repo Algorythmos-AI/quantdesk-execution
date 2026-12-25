@@ -93,6 +93,13 @@ def test_confirm_a_time_one_second_before_the_deadline_is_in_time_even_when_read
     assert confirm.valid(tmp_path, T.replace(hour=9, minute=59, second=2), SHA) is True
 
 
+def test_confirm_a_time_at_or_after_the_deadline_is_too_late_whenever_it_is_read(tmp_path: Path) -> None:
+    for late in (T.replace(minute=59, second=0), T.replace(minute=59, second=30), T.replace(hour=10, minute=0)):
+        put(tmp_path, doc(ts=late.isoformat()))
+        assert confirm.valid(tmp_path, late, SHA) is False  # read in the very second it was written
+        assert confirm.valid(tmp_path, T.replace(hour=10, minute=5), SHA) is False
+
+
 def test_confirm_todays_file_read_tomorrow_is_not_valid(tmp_path: Path) -> None:
     put(tmp_path, doc())
     put(tmp_path, doc(), name="2026-12-02.confirm.json")  # a copy under tomorrow's name still says 1 December inside

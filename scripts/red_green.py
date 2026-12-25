@@ -12430,6 +12430,432 @@ BREAKS += [
 ]
 
 
+# Automatic arming, the order service's side (`quantdesk_execution.auto_arm`): each guard of the chain, broken in its
+# own module and shown red by a module test (none of these needs the gateway's hooks)
+AM, AC, AF = "unit/test_auto_arm_marker.py", "unit/test_auto_arm_confirm.py", "unit/test_auto_arm_first_night.py"
+AT, AH, AW = "unit/test_auto_arm_take.py", "unit/test_auto_arm_chain.py", "unit/test_auto_arm_word.py"
+AJ, AE, AR = "unit/test_auto_arm_clean.py", "unit/test_auto_arm_eod.py", "unit/test_auto_arm_requester.py"
+BREAKS += [
+    b(
+        "AUTOARM",
+        f"{AM}::test_marker_unreadable_is_suspended_and_has_no_time",
+        "auto_arm/marker.py",
+        "a marker that cannot be read is not there",
+        (
+            "    except (OSError, ValueError, KeyError, TypeError, ClockError, RecursionError):\n        return UNREADABLE",
+            "    except (OSError, ValueError, KeyError, TypeError, ClockError, RecursionError):\n        return ABSENT",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AM}::test_marker_not_cleared_without_a_later_standing_yes",
+        "auto_arm/marker.py",
+        "a standing yes of the marker's own instant clears it",
+        ('parse_ts(auto.get("granted_at")) > than', 'parse_ts(auto.get("granted_at")) >= than'),
+    ),
+    b(
+        "AUTOARM",
+        f"{AM}::test_marker_empty_or_unreadable_is_never_cleared_by_a_grant",
+        "auto_arm/marker.py",
+        "a marker with no readable time is cleared by any standing yes",
+        (
+            "    if not m.present or m.ts is None or not _later_grant(auto, m.ts):",
+            "    if not m.present or (m.ts is not None and not _later_grant(auto, m.ts)):",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AM}::test_marker_the_first_stop_stands_a_later_one_does_not_move_its_time",
+        "auto_arm/marker.py",
+        "a later stop writes over the first one's time",
+        ("    if read(data_dir).present and _exists(data_dir / FILE):", "    if False:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AC}::test_confirm_a_time_at_or_after_the_deadline_is_too_late_whenever_it_is_read",
+        "auto_arm/confirm.py",
+        "a confirmation written at or after 09:59 is valid",
+        ("    if ny.date() != today or ny.time() >= DEADLINE or ts > now:", "    if ny.date() != today or ts > now:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AC}::test_confirm_anything_else_is_no_confirmation",
+        "auto_arm/confirm.py",
+        "a confirmation for other figures is valid",
+        (
+            "    return is_hash(given) and hmac.compare_digest(str(given), str(figures_sha256))",
+            "    return is_hash(given)",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AC}::test_confirm_deadline_is_0959_new_york",
+        "auto_arm/confirm.py",
+        "the deadline passes only after 09:59:00",
+        ("(ny.date() == day and ny.time() >= DEADLINE)", "(ny.date() == day and ny.time() > DEADLINE)"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AF}::test_first_night_an_unreadable_or_odd_file_is_pending",
+        "auto_arm/first_night.py",
+        "a first-night file that cannot be read is passed",
+        (
+            "    except (OSError, ValueError, RecursionError):\n        return PENDING",
+            "    except (OSError, ValueError, RecursionError):\n        return PASSED",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AF}::test_first_night_a_trades_folder_that_cannot_be_listed_is_the_limit_reached",
+        "auto_arm/first_night.py",
+        "trades that cannot be listed are no entry",
+        ("    return n is None or n >= 1", "    return n is not None and n >= 1"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AH}::test_chain_first_night_one_contract",
+        "auto_arm/first_night.py",
+        "the first night's quantity is not capped",
+        ("    return min(qty, MAX_QTY)", "    return qty"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AT}::test_take_only_in_the_one_environment_it_exists_in",
+        "auto_arm/take.py",
+        "an automatic arming is taken in any environment",
+        ("    if not env_allowed(env, rec.env):", "    if False:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AT}::test_take_a_record_for_the_other_environment_is_refused",
+        "auto_arm/take.py",
+        "only the gateway's own environment is asked, not the record's",
+        ("    if not env_allowed(env, rec.env):", "    if not env_allowed(env):"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AT}::test_take_a_kill_set_and_cleared_since_the_issue_refuses",
+        "auto_arm/take.py",
+        "a kill set and cleared since the issue is not seen",
+        ('    return ["KILL_SINCE_ISSUE"] if view[1] >= rec.issued_at.timestamp() else []', "    return []"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AT}::test_take_a_kill_in_force_refuses",
+        "auto_arm/take.py",
+        "a kill in force does not refuse the take",
+        ('    if view[0]:\n        return ["KILL_IN_FORCE"]', "    if False:\n        return []"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AT}::test_take_a_second_automatic_record_the_same_day_is_refused",
+        "auto_arm/chain.py",
+        "a night's record of today does not stop a second judgement",
+        ("        if n.ny_date == today:\n            return [", "        if False:\n            return ["),
+    ),
+    b(
+        "AUTOARM",
+        f"{AT}::test_take_a_crash_between_the_mark_and_the_journal_does_not_arm_and_suspends",
+        "auto_arm/chain.py",
+        "a start that finds the night in force does not suspend",
+        ("        elif n.in_force:", "        elif False:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AT}::test_take_refused_while_the_marker_is_there_or_cannot_be_read",
+        "auto_arm/chain.py",
+        "a suspended marker does not refuse the take",
+        (
+            "        if self.suspended():\n            codes.append(SUSPENDED)",
+            "        if False:\n            codes.append(SUSPENDED)",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AT}::test_take_refused_when_the_apis_state_gives_no_figures_hash",
+        "auto_arm/chain.py",
+        "an arming is taken with no figures hash to confirm against",
+        ('            codes.append("AUTO_STATE_UNREADABLE")', "            pass"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AT}::test_take_is_judged_once_in_a_process",
+        "auto_arm/chain.py",
+        "a record is judged again at every poll",
+        ("        if raw == self._seen:\n            return None", "        if False:\n            return None"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AT}::test_take_a_gateway_with_no_chain_wired_refuses_every_automatic_arming",
+        "auto_arm/chain.py",
+        "a gateway with no chain wired judges an automatic arming",
+        (
+            '        if not self.wired:\n            return ["AUTO_NOT_WIRED"]',
+            '        if False:\n            return ["AUTO_NOT_WIRED"]',
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AT}::test_take_a_scheduled_job_beside_the_gateway_never_suspends_at_its_start",
+        "auto_arm/chain.py",
+        "a scheduled job's start counts as a restart of the gateway",
+        (
+            "        if not (self.wired and self.serving):\n            return\n        self._kill_seen",
+            "        self._kill_seen",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AH}::test_chain_every_entry_is_refused_until_the_confirmation_is_valid",
+        "auto_arm/chain.py",
+        "entries pass before the confirmation",
+        (
+            "        if not self._confirm_now(now):\n            return [UNCONFIRMED]",
+            "        if False:\n            return [UNCONFIRMED]",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AH}::test_chain_no_confirmation_by_0959_drops_the_arming_with_no_marker",
+        "auto_arm/chain.py",
+        "an unconfirmed arming is kept past the deadline",
+        (
+            "        if confirm.past_deadline(now, dt.date.fromisoformat(str(self._night.ny_date))):",
+            "        if False:",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AH}::test_chain_first_night_one_entry_then_the_code_and_never_a_stop",
+        "auto_arm/chain.py",
+        "the first night takes a second entry",
+        (
+            "            return [ONE_ENTRY]\n        return []\n\n    def _spent_codes",
+            "            return []\n        return []\n\n    def _spent_codes",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AH}::test_chain_first_night_the_one_entry_is_remembered_with_no_arming_held_after_a_restart",
+        "auto_arm/chain.py",
+        "with no arming held the used entry is forgotten",
+        (
+            "        if arming is None:\n            return self._spent_codes()",
+            "        if arming is None:\n            return []",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AH}::test_chain_a_kill_writes_the_marker_with_no_arming_at_all",
+        "auto_arm/chain.py",
+        "a kill writes no marker",
+        ('        if killed:\n            self.suspend("KILL")', '        if False:\n            self.suspend("KILL")'),
+    ),
+    b(
+        "AUTOARM",
+        f"{AH}::test_chain_a_kill_set_and_cleared_between_two_polls_still_writes_the_marker",
+        "auto_arm/chain.py",
+        "a kill set and cleared between two polls is not seen",
+        (
+            "        killed = in_force or (self._kill_seen is not None and changed != self._kill_seen)",
+            "        killed = in_force",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AH}::test_chain_a_kill_under_the_automatic_arming_asks_the_gateway_to_disarm",
+        "auto_arm/chain.py",
+        "a kill under the automatic arming does not disarm it",
+        ("        if killed:\n            return KILL", "        if False:\n            return KILL"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AH}::test_chain_every_latch_writes_the_marker_armed_or_not",
+        "auto_arm/chain.py",
+        "a latch writes no marker",
+        (
+            "        if latched:\n            self.suspend(latched)",
+            "        if False:\n            self.suspend(latched)",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AH}::test_chain_a_reconcile_block_on_the_disk_writes_the_marker",
+        "auto_arm/chain.py",
+        "a reconcile block seen at a poll writes no marker",
+        (
+            '        if blocked:\n            self.suspend("RECONCILE_MISMATCH")',
+            '        if False:\n            self.suspend("RECONCILE_MISMATCH")',
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AH}::test_chain_a_marker_that_cannot_be_written_is_owed_paged_and_written_at_a_later_poll",
+        "auto_arm/chain.py",
+        "a stop whose marker could not be written is forgotten",
+        (
+            "            if self._owed is None:\n                self._owed = (code, self.now())",
+            "            if False:\n                self._owed = (code, self.now())",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AH}::test_chain_the_marker_is_not_cleared_while_a_kill_or_a_latch_is_in_force",
+        "auto_arm/chain.py",
+        "the marker is cleared while a kill is in force",
+        (
+            "        if not (killed or latched or blocked):\n            self._maybe_clear(now)",
+            "        self._maybe_clear(now)",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AH}::test_chain_the_end_of_the_window_ends_the_night_with_no_marker",
+        "auto_arm/chain.py",
+        "the end of the window leaves the night in force (the next start would suspend)",
+        (
+            "            if self._night.status == night.TAKEN:\n                self._end(night.ENDED, now)",
+            "            if False:\n                self._end(night.ENDED, now)",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AJ}::test_clean_each_clause_alone_makes_the_night_not_clean",
+        "auto_arm/clean.py",
+        "a lost-page answer that is not known counts as none lost",
+        (
+            '    elif lost_page is not False:\n        why.append("PAGE_LOSS_NOT_KNOWN")',
+            '    elif False:\n        why.append("PAGE_LOSS_NOT_KNOWN")',
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AJ}::test_clean_an_exit_sent_with_no_stop_seen_before_it_is_not_clean",
+        "auto_arm/clean.py",
+        "an exit with no stop seen before it is clean",
+        (
+            "            ok = ok and seen is not None and seen <= at",
+            "            ok = ok and (seen is None or seen <= at)",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AJ}::test_clean_an_order_row_that_cannot_be_read_is_not_clean",
+        "auto_arm/clean.py",
+        "journal rows that cannot be read are passed over",
+        (
+            '        except _Unreadable:\n            why.append("JOURNAL_UNREADABLE")',
+            "        except _Unreadable:\n            pass",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AJ}::test_clean_settle_a_night_record_that_cannot_be_read_is_not_clean",
+        "auto_arm/clean.py",
+        "a night record that cannot be read is not judged",
+        (
+            "    return (n.status == night.UNREADABLE or in_force) and first_night.pending(data_dir)",
+            "    return in_force and first_night.pending(data_dir)",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AJ}::test_clean_settle_a_clean_night_with_no_trade_stays_pending",
+        "auto_arm/clean.py",
+        "a clean night with no trade passes the first night",
+        ("        if v.traded:\n            first_night.write", "        if True:\n            first_night.write"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AE}::test_eod_a_mismatch_writes_the_suspended_marker_with_no_arming_at_all",
+        "jobs.py",
+        "a reconcile mismatch at 16:45 writes no marker",
+        (
+            '        _suspend(gw, data_dir, "RECONCILE_MISMATCH")  # also with no arming: the next automatic night stays off\n',
+            "",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AE}::test_eod_as_built_no_automatic_night_is_judged_clean_while_the_lost_page_source_is_not_settled",
+        "jobs.py",
+        "the unsettled lost-page source answers that none was lost",
+        (
+            '    The proposal, with what it can and cannot see, is `auto_arm.clean.own_pages_lost(data_dir, day)`."""\n    return None',
+            '    The proposal, with what it can and cannot see, is `auto_arm.clean.own_pages_lost(data_dir, day)`."""\n    return False',
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AE}::test_eod_a_verdict_that_cannot_be_written_fails_the_run_and_pages",
+        "jobs.py",
+        "a verdict that could not be written leaves the run OK",
+        ("        return FAILED if code == OK else code\n    return code\n", "        return code\n    return code\n"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AR}::test_requester_never_sends_twice_in_a_night",
+        "auto_arm/requester.py",
+        "the requester sends again in the same night",
+        (
+            '    if marked:\n        return Result("already_sent", day)',
+            '    if False:\n        return Result("already_sent", day)',
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AR}::test_requester_mark_is_on_the_disk_before_the_request_leaves",
+        "auto_arm/requester.py",
+        "the request leaves before its mark is written",
+        (
+            '        durable_write(state_dir / MARK_FILE, json.dumps({"day": day, "ts": to_utc_iso(now)}))',
+            "        pass",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AR}::test_requester_state_granted_is_true_only_for_exactly_true",
+        "auto_arm/requester.py",
+        "anything truthy is a standing yes in the state document",
+        ('        "granted": auto.get("granted") is True,', '        "granted": bool(auto.get("granted")),'),
+    ),
+    b(
+        "AUTOARM",
+        f"{AW}::test_word_the_same_line_twice_fails",
+        "../../scripts/check_no_paper_host.py",
+        "the allowed line passes any number of times",
+        ("if len(exact) == 1 else lines", "if exact else lines"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AW}::test_word_the_same_text_in_any_other_file_fails",
+        "../../scripts/check_no_paper_host.py",
+        "the allowed line passes in any file",
+        ("    if f.parts[-len(ALLOWED_FILE) :] != ALLOWED_FILE:\n        return lines\n", ""),
+    ),
+    b(
+        "AUTOARM",
+        f"{AW}::test_word_a_second_line_in_the_same_file_still_fails",
+        "../../scripts/check_no_paper_host.py",
+        "every line of the allowed file passes",
+        (
+            "    return [n for n in lines if n not in exact] if len(exact) == 1 else lines",
+            "    return [] if len(exact) == 1 else lines",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AW}::test_word_the_line_changed_in_any_way_fails",
+        "../../scripts/check_no_paper_host.py",
+        "a line that only contains the allowed text passes",
+        (
+            "    exact = [n for n in lines if rows[n - 1] == ALLOWED_LINE]",
+            "    exact = [n for n in lines if ALLOWED_LINE.lower() in rows[n - 1].lower()]",
+        ),
+    ),
+]
+
+
 def run(test: str) -> bool:
     r = subprocess.run(
         [PY, "-m", "pytest", "-q", "-x", "-o", "addopts=", f"tests/{test}"],

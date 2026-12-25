@@ -1464,3 +1464,51 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | T3x | `test_t3x_after_a_read_that_failed_the_mark_is_still_the_last_read_one_with_that_reads_time` | the time of a read that failed is kept for the mark (`gateway.py`) | yes | yes |
 | T3x | `test_t3x_a_positions_row_with_no_usable_current_price_is_read_as_no_price[row0]` | a positions row without a current price is read as zero (`broker/alpaca.py`) | yes | yes |
 | T3x | `test_t3x_a_current_price_that_is_not_a_number_is_read_as_no_price[NaN]` | a price that is not finite is read as a price (`broker/alpaca.py`) | yes | yes |
+| AUTOARM | `test_marker_unreadable_is_suspended_and_has_no_time` | a marker that cannot be read is not there (`auto_arm/marker.py`) | yes | yes |
+| AUTOARM | `test_marker_not_cleared_without_a_later_standing_yes` | a standing yes of the marker's own instant clears it (`auto_arm/marker.py`) | yes | yes |
+| AUTOARM | `test_marker_empty_or_unreadable_is_never_cleared_by_a_grant` | a marker with no readable time is cleared by any standing yes (`auto_arm/marker.py`) | yes | yes |
+| AUTOARM | `test_marker_the_first_stop_stands_a_later_one_does_not_move_its_time` | a later stop writes over the first one's time (`auto_arm/marker.py`) | yes | yes |
+| AUTOARM | `test_confirm_a_time_at_or_after_the_deadline_is_too_late_whenever_it_is_read` | a confirmation written at or after 09:59 is valid (`auto_arm/confirm.py`) | yes | yes |
+| AUTOARM | `test_confirm_anything_else_is_no_confirmation` | a confirmation for other figures is valid (`auto_arm/confirm.py`) | yes | yes |
+| AUTOARM | `test_confirm_deadline_is_0959_new_york` | the deadline passes only after 09:59:00 (`auto_arm/confirm.py`) | yes | yes |
+| AUTOARM | `test_first_night_an_unreadable_or_odd_file_is_pending` | a first-night file that cannot be read is passed (`auto_arm/first_night.py`) | yes | yes |
+| AUTOARM | `test_first_night_a_trades_folder_that_cannot_be_listed_is_the_limit_reached` | trades that cannot be listed are no entry (`auto_arm/first_night.py`) | yes | yes |
+| AUTOARM | `test_chain_first_night_one_contract` | the first night's quantity is not capped (`auto_arm/first_night.py`) | yes | yes |
+| AUTOARM | `test_take_only_in_the_one_environment_it_exists_in` | an automatic arming is taken in any environment (`auto_arm/take.py`) | yes | yes |
+| AUTOARM | `test_take_a_record_for_the_other_environment_is_refused` | only the gateway's own environment is asked, not the record's (`auto_arm/take.py`) | yes | yes |
+| AUTOARM | `test_take_a_kill_set_and_cleared_since_the_issue_refuses` | a kill set and cleared since the issue is not seen (`auto_arm/take.py`) | yes | yes |
+| AUTOARM | `test_take_a_kill_in_force_refuses` | a kill in force does not refuse the take (`auto_arm/take.py`) | yes | yes |
+| AUTOARM | `test_take_a_second_automatic_record_the_same_day_is_refused` | a night's record of today does not stop a second judgement (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_take_a_crash_between_the_mark_and_the_journal_does_not_arm_and_suspends` | a start that finds the night in force does not suspend (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_take_refused_while_the_marker_is_there_or_cannot_be_read` | a suspended marker does not refuse the take (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_take_refused_when_the_apis_state_gives_no_figures_hash` | an arming is taken with no figures hash to confirm against (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_take_is_judged_once_in_a_process` | a record is judged again at every poll (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_take_a_gateway_with_no_chain_wired_refuses_every_automatic_arming` | a gateway with no chain wired judges an automatic arming (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_take_a_scheduled_job_beside_the_gateway_never_suspends_at_its_start` | a scheduled job's start counts as a restart of the gateway (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_chain_every_entry_is_refused_until_the_confirmation_is_valid` | entries pass before the confirmation (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_chain_no_confirmation_by_0959_drops_the_arming_with_no_marker` | an unconfirmed arming is kept past the deadline (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_chain_first_night_one_entry_then_the_code_and_never_a_stop` | the first night takes a second entry (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_chain_first_night_the_one_entry_is_remembered_with_no_arming_held_after_a_restart` | with no arming held the used entry is forgotten (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_chain_a_kill_writes_the_marker_with_no_arming_at_all` | a kill writes no marker (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_chain_a_kill_set_and_cleared_between_two_polls_still_writes_the_marker` | a kill set and cleared between two polls is not seen (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_chain_a_kill_under_the_automatic_arming_asks_the_gateway_to_disarm` | a kill under the automatic arming does not disarm it (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_chain_every_latch_writes_the_marker_armed_or_not` | a latch writes no marker (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_chain_a_reconcile_block_on_the_disk_writes_the_marker` | a reconcile block seen at a poll writes no marker (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_chain_a_marker_that_cannot_be_written_is_owed_paged_and_written_at_a_later_poll` | a stop whose marker could not be written is forgotten (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_chain_the_marker_is_not_cleared_while_a_kill_or_a_latch_is_in_force` | the marker is cleared while a kill is in force (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_chain_the_end_of_the_window_ends_the_night_with_no_marker` | the end of the window leaves the night in force (the next start would suspend) (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_clean_each_clause_alone_makes_the_night_not_clean` | a lost-page answer that is not known counts as none lost (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_clean_an_exit_sent_with_no_stop_seen_before_it_is_not_clean` | an exit with no stop seen before it is clean (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_clean_an_order_row_that_cannot_be_read_is_not_clean` | journal rows that cannot be read are passed over (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_clean_settle_a_night_record_that_cannot_be_read_is_not_clean` | a night record that cannot be read is not judged (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_clean_settle_a_clean_night_with_no_trade_stays_pending` | a clean night with no trade passes the first night (`auto_arm/clean.py`) | yes | yes |
+| AUTOARM | `test_eod_a_mismatch_writes_the_suspended_marker_with_no_arming_at_all` | a reconcile mismatch at 16:45 writes no marker (`jobs.py`) | yes | yes |
+| AUTOARM | `test_eod_as_built_no_automatic_night_is_judged_clean_while_the_lost_page_source_is_not_settled` | the unsettled lost-page source answers that none was lost (`jobs.py`) | yes | yes |
+| AUTOARM | `test_eod_a_verdict_that_cannot_be_written_fails_the_run_and_pages` | a verdict that could not be written leaves the run OK (`jobs.py`) | yes | yes |
+| AUTOARM | `test_requester_never_sends_twice_in_a_night` | the requester sends again in the same night (`auto_arm/requester.py`) | yes | yes |
+| AUTOARM | `test_requester_mark_is_on_the_disk_before_the_request_leaves` | the request leaves before its mark is written (`auto_arm/requester.py`) | yes | yes |
+| AUTOARM | `test_requester_state_granted_is_true_only_for_exactly_true` | anything truthy is a standing yes in the state document (`auto_arm/requester.py`) | yes | yes |
+| AUTOARM | `test_word_the_same_line_twice_fails` | the allowed line passes any number of times (`../../scripts/check_no_paper_host.py`) | yes | yes |
+| AUTOARM | `test_word_the_same_text_in_any_other_file_fails` | the allowed line passes in any file (`../../scripts/check_no_paper_host.py`) | yes | yes |
+| AUTOARM | `test_word_a_second_line_in_the_same_file_still_fails` | every line of the allowed file passes (`../../scripts/check_no_paper_host.py`) | yes | yes |
+| AUTOARM | `test_word_the_line_changed_in_any_way_fails` | a line that only contains the allowed text passes (`../../scripts/check_no_paper_host.py`) | yes | yes |
