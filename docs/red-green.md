@@ -1474,3 +1474,48 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | BVA | `test_bva_a_kept_answer_carries_the_time_of_the_read_it_was_built_on` | a kept answer's positions are given as just read (`gateway.py`) | yes | yes |
 | BVA | `test_bva_the_snapshot_does_not_carry_it_and_still_passes_its_schema` | the field is published in the snapshot, whose contract refuses it (`gateway.py`) | yes | yes |
 | BVA | `test_bva_it_is_the_only_key_added_to_the_answer` | a key of the answer is dropped (`gateway.py`) | yes | yes |
+| QP | `test_qp_the_hours_begin_at_their_start_and_are_over_at_their_end_across_midnight` | the first minute of the hours still rings (`quiet.py`) | yes | yes |
+| QP | `test_qp_the_hours_begin_at_their_start_and_are_over_at_their_end_across_midnight` | the minute the hours end is still silent (`quiet.py`) | yes | yes |
+| QP | `test_qp_hours_inside_one_day_have_the_same_edges` | hours inside one day are read as the rest of the day (`quiet.py`) | yes | yes |
+| QP | `test_qp_the_hours_follow_the_wall_clock_through_both_daylight_saving_changes` | the winter offset is used all year (`quiet.py`) | yes | yes |
+| QP | `test_qp_a_time_with_no_zone_is_never_taken_for_a_quiet_one` | a time without a zone is taken for the host's (`quiet.py`) | yes | yes |
+| QP | `test_qp_a_setting_that_is_missing_malformed_or_names_no_time_zone_gives_no_quiet_hours` | a setting that cannot be read falls back to hours of the code's own (`quiet.py`) | yes | yes |
+| QP | `test_qp_a_setting_that_is_missing_malformed_or_names_no_time_zone_gives_no_quiet_hours` | a time zone that does not exist is taken for UTC (`quiet.py`) | yes | yes |
+| QP | `test_qp_a_setting_that_is_missing_malformed_or_names_no_time_zone_gives_no_quiet_hours` | a start equal to the end is a silent whole day (`quiet.py`) | yes | yes |
+| QP | `test_qp_the_setting_is_read_from_its_variable_and_has_no_default` | the hours have a default (`config.py`) | yes | yes |
+| QP | `test_qp_the_ringing_codes_are_the_owner_s_list_and_the_two_of_a_job_that_cannot_tell` | a code is gone from the list (`quiet.py`) | yes | yes |
+| QP | `test_qp_every_ringing_code_is_one_this_tree_raises` | a listed code is renamed where it is raised (`oms/manager.py`) | yes | yes |
+| QP | `test_qp_a_listed_code_is_marked_silent_only_when_nothing_is_held` | a page about one trade is not found on the list (`quiet.py`) | yes | yes |
+| QP | `test_qp_a_listed_code_is_marked_silent_only_when_nothing_is_held` | a listed code rings with nothing held too (`quiet.py`) | yes | yes |
+| QP | `test_qp_a_trade_state_that_cannot_be_read_rings` | a gateway not attached yet holds nothing (`quiet.py`) | yes | yes |
+| QP | `test_qp_a_trade_state_that_cannot_be_read_rings` | an answer that is no answer means nothing is held (`quiet.py`) | yes | yes |
+| QP | `test_qp_a_trade_state_that_cannot_be_read_rings` | trades that cannot be read are no trades (`quiet.py`) | yes | yes |
+| QP | `test_qp_a_code_off_the_list_keeps_its_key_and_the_trades_are_not_even_asked` | every silent page is marked, and the host's evening command passes over them all (`quiet.py`) | yes | yes |
+| QP | `test_qp_until_the_channels_carry_the_rule_no_key_is_marked` | a key is marked though no channel knows the mark (`quiet.py`) | yes | yes |
+| QP | `test_qp_a_gateway_that_has_not_read_the_broker_yet_may_hold` | a broker never read holds nothing (`gateway.py`) | yes | yes |
+| QP | `test_qp_an_old_view_of_the_broker_says_nothing_about_now` | a view of any age says that nothing is held (`gateway.py`) | yes | yes |
+| QP | `test_qp_a_trade_that_holds_and_an_entry_that_may_have_filled_both_count` | an entry that may have filled is not counted (`gateway.py`) | yes | yes |
+| QP | `test_qp_a_position_of_nobody_s_counts` | only our own trades are counted (`gateway.py`) | yes | yes |
+| QP | `test_qp_the_question_waits_for_no_lock_and_asks_no_broker` | a page waits for the poll's lock (`gateway.py`) | yes | yes |
+| QP | `test_qp_a_page_sent_silently_that_becomes_danger_the_same_night_is_sent_again_to_ring_once` | the once-a-day key swallows the page that must ring (`gateway.py`) | yes | yes |
+| QP | `test_qp_a_page_sent_silently_that_becomes_danger_the_same_night_is_sent_again_to_ring_once` | the page that rings is sent again at every poll (`quiet.py`) | yes | yes |
+| QP | `test_qp_a_page_that_rang_by_day_is_not_repeated_by_day_and_rings_at_night` | outside the hours a page is sent twice (`quiet.py`) | yes | yes |
+| QP | `test_qp_a_page_sent_silently_at_night_that_becomes_danger_in_the_morning_rings` | a danger found after the hours is not told (`quiet.py`) | yes | yes |
+| QP | `test_qp_core_any_other_page_makes_no_sound_whatever_is_held` | a silent page is an emergency on Pushover (`quiet.py`) | yes | yes |
+| QP | `test_qp_core_any_other_page_makes_no_sound_whatever_is_held` | a silent page rings on Telegram (`quiet.py`) | yes | yes |
+| QP | `test_qp_core_a_listed_page_rings_on_both_channels_with_a_trade_held` | a danger makes no sound (`quiet.py`) | yes | yes |
+| QP | `test_qp_core_the_words_of_a_silent_page_still_say_urgent_on_both` | a silent page on Telegram no longer says that it is urgent (`quiet.py`) | yes | yes |
+| QP | `test_qp_core_the_spooled_copy_of_a_silent_page_is_the_page_core_made` | core's own message is changed, and spooled at priority 1 (`quiet.py`) | yes | yes |
+| QP | `test_qp_core_outside_the_hours_and_with_no_usable_setting_each_request_is_core_s_own_byte_for_byte` | a page makes no sound at any hour (`quiet.py`) | yes | yes |
+| QP | `test_qp_core_a_silent_page_that_becomes_danger_rings_in_the_same_half_hour_and_one_resolve_ends_both` | a resolve does not end the marked page (`quiet.py`) | yes | yes |
+| QP | `test_qp_core_a_silent_page_that_gets_no_answer_is_tried_later_and_never_sent_a_second_time_with_sound` | a silent page with no answer is sent again at once, ringing (`quiet.py`) | yes | yes |
+| QP | `test_qp_core_a_silent_page_both_channels_refuse_is_lost_once_and_stops_entries` | a silent page Pushover refuses counts as sent (`quiet.py`) | yes | yes |
+| QP | `test_qp_core_a_channel_that_refuses_our_key_is_held_after_a_silent_page_too` | a wrong key is an ordinary refusal (`quiet.py`) | yes | yes |
+| QP | `test_qp_core_the_notice_that_a_channel_did_not_take_a_page_makes_no_sound` | core's own notice rings (`quiet.py`) | yes | yes |
+| QP | `test_qp_core_a_key_that_is_not_one_of_ours_rings` | a key nobody knows makes no sound (`quiet.py`) | yes | yes |
+| QP | `test_qp_core_a_clock_that_fails_rings_and_the_page_goes_out_once` | a clock that fails takes the sound away (`quiet.py`) | yes | yes |
+| QP | `test_qp_core_a_core_the_rule_does_not_fit_starts_as_usual_and_rings` | another quiet form of core's is used as it comes (`quiet.py`) | yes | yes |
+| QP | `test_qp_core_a_core_the_rule_does_not_fit_starts_as_usual_and_rings` | one channel keeps the rule when the other could not take it (`quiet.py`) | yes | yes |
+| QP | `test_qp_core_the_service_and_the_jobs_are_built_with_the_rule_and_the_gateway_s_own_answer` | the pager is built without the rule (`runtime.py`) | yes | yes |
+| QP | `test_qp_core_the_service_and_the_jobs_are_built_with_the_rule_and_the_gateway_s_own_answer` | the gateway is never asked what it holds (`runtime.py`) | yes | yes |
+| QP | `test_qp_core_the_service_and_the_jobs_are_built_with_the_rule_and_the_gateway_s_own_answer` | the gateway is not given the question that lets a page ring again (`runtime.py`) | yes | yes |
