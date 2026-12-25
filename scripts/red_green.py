@@ -1156,6 +1156,8 @@ BREAKS += [
         "oms/manager.py",
         "a second stop on an unresolved one",
         ("            elif sleg is not None and sleg.unresolved:", "            elif False:"),
+        # joined: a stop the lists do not show takes its lots too
+        (") + self._unseen(t, open_orders)", ")"),
     ),
     b(
         "G4",
