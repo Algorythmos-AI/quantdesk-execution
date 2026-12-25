@@ -142,12 +142,19 @@ class Resolver:
         """How many looks in the order history failed in a row since it was asked about this leg (`never_arrived`)."""
         return self._unread.get(leg.cid, (0, None))[0]
 
+    def unanswered(self, leg: Leg) -> int:
+        """How many lookups of it by our own id in a row got no answer."""
+        return self._failed.get(leg.cid, 0)
+
+    def history_from(self, leg: Leg) -> dt.datetime:
+        """Where in the broker's order list to look for it from. A send recorded ahead of the clock was really made
+        earlier, nobody knows when: then the whole session's orders."""
+        return self.ob.now() - LATE_WATCH if leg.cid in self._ahead else leg.sent_at - HISTORY_MARGIN
+
     def _search_history(self, leg: Leg) -> bool | None:
         """True: it is there, and applied. False: it is not. None: the history could not be read."""
         try:
-            # a send recorded ahead of the clock was really made earlier, nobody knows when: the whole session's orders
-            since = self.ob.now() - LATE_WATCH if leg.cid in self._ahead else leg.sent_at - HISTORY_MARGIN
-            found = self.b.orders_since(since)
+            found = self.b.orders_since(self.history_from(leg))
         except (TransportError, BrokerRejected):
             return None
         for o in found:

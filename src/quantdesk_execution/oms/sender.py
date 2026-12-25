@@ -241,6 +241,15 @@ class Sender:
             self._seen(o, self.ob.by_broker_id.get(o.id), "POLL")
         return o
 
+    def from_list(self, leg: Leg, orders: list[BrokerOrder]) -> bool:
+        """The broker's own row for this leg in its order list, applied as the answer to a lookup would be. Ours only
+        by our own order id with the same terms."""
+        for o in orders:
+            if o.id and o.client_order_id == leg.cid and leg.request.same_terms(o):
+                self._seen(o, leg.cid, "HISTORY")
+                return True
+        return False
+
     def _seen(self, o: BrokerOrder, cid: str | None, source: str) -> None:
         if statuses.is_terminal(o.status):
             self._done[o.id] = o
