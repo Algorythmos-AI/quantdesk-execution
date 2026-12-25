@@ -65,7 +65,7 @@ All measured back from the session's close, so a half day moves them too (a 16:0
 **14:55** the gateway itself sends do-not-exercise for anything still held, and the `expiry-sweep` job (14:55, and
 11:55 for half days) is the backstop. Alpaca asks for DNE before 15:00 ET.
 
-## 4. Option deliveries (E14): protected, never sold on their own
+## 4. Option deliveries (E14): protected, and sold at the session's end at the latest
 
 Exercises and assignments are non-trade activities (OPEXC, OPASN, OPEXP and the paired stock OPTRD), never stream
 events, and Alpaca may post them the next morning. Two jobs read them: **16:45** (`eod-reconcile`, the session's own)
@@ -75,7 +75,10 @@ in `/data/deliveries.json` under its own id, `dlv-YYYYMMDD-nnnn` (`{id: {symbol,
 trade (engine `execution`). The page rings in the quiet hours, and lots of a delivery that no known stop covers for a
 minute of a session ring too (`NO_KNOWN_STOP`, [quiet-hours.md](quiet-hours.md)).
 
-The gateway **never sells a delivery by itself**. It rests a plain protective stop on it and waits for the owner:
+The gateway rests a plain protective stop on a delivery. It sells one itself in two cases: **at the session's end**,
+with every other trade that is still open then (`SESSION_END`, `flat_before_close` ahead of the close), and when its
+stop cannot be put to rest (`PROTECT_FAILED_CLOSING`). Kill 3 closes only the engines' trades. Otherwise it waits for
+the owner:
 
 - the owner's `close_delivery` control appears in `GET /control/state` as `close_deliveries`:
   `[{"seq", "hash", "engine": "execution", "symbol_ref": "<delivery id>", "qty", "ts"}]`;

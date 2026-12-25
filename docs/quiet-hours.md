@@ -103,8 +103,8 @@ which it raises `BROKER_VIEW_STALE`), or it ended before it knew. One reason may
 sell, or nothing held, ends the count and the page. The stop may rest all the while. `LEASE_LOST` and
 `BROKER_VIEW_STALE` tell the same at once and stay silent, because most losses are short. It is paged once a day while
 it lasts. Since when is kept in `/data/bare_since.json` too, so a gateway that starts again and again without the lease
-rings; a start that can sell tells the end of a page of the process before it. It asks no lease, database or file to go
-out.
+rings; a process that finds the file of one before it tells the end once, when it could sell, whatever that file says,
+because the one before may have paged and died. It asks no lease, database or file to go out.
 
 **A latch at a start** (`risk/trade_watch.py`). A latch whose page rings and that stood when the process started is
 paged once by that process while a trade is held, for the same reason: its file says nothing about whether its page got
@@ -153,17 +153,24 @@ core sends it, and one spooled before them and sent in them makes no sound.
   from outside can tell. The same holds for what comes after a page whose ledger line hangs (a second page, or a sell
   of the same poll that follows the page): that page has rung. A page raised in the middle of a poll, as a latch's is,
   can hold back the stop or the sell after it in this way; the journal of the orders lies on the same disk, so a disk
-  that hangs stops those anyway.
+  that hangs stops those anyway. A process that is killed inside its first poll, every time, never rings either,
+  because these pages go out at the end of a poll: again only the outside check can tell.
 - **`CANNOT_CLOSE` asks whether a sale could be sent, not whether one would arrive.** With the lease and good reads,
   sends that the broker refuses or never answers do not count: `SELL_REFUSED_REPEATEDLY` and `FLATTEN_NOT_FLAT` tell of
-  those, once something is being sold. One good poll in five minutes keeps it silent. It asks for no session either: a
-  trade held over the night rings five minutes after the lease or the broker is lost, though the market is closed. A
-  lease that cannot be renewed because its store is away still allows sales for up to 110 s, and the count begins at
-  the first renewal that failed.
+  those, once something is being sold. One good poll in five minutes keeps it silent, and a poll that raises after it
+  knew that it could sell counts as good: when a close of the gateway's own is due, `FLATTEN_NOT_FLAT` rings. It asks
+  for no session either: a trade held over the night rings five minutes after the lease or the broker is lost, though
+  the market is closed. A lease that cannot be renewed because its store is away still allows sales for up to 110 s,
+  and the count begins at the first renewal that failed.
 - **An expiry sweep that cannot verify the account makes no sound.** The job's own page, `ACCOUNT_UNVERIFIED`, is
-  silent, also on a day on which an option expires; the trade is watched by the gateway's pages.
+  silent, also on a day on which an option expires; the trade is watched by the gateway's pages, and if the gateway is
+  down as well nothing here rings and only the outside check can tell.
 - **Delivered stock without a stop is told, not protected.** With no calendar, or for a second delivery of the same
   stock, the gateway sends no stop. That is older than these pages; the owner closes or protects the stock.
+- **A delivery sold at the session's end can ring falsely.** When the sale fills within one poll, the gateway opens the
+  delivery again in that poll, from the positions it read before the sale, as a trade nobody holds.
+  `LATCH_UNPROTECTED`, `NO_KNOWN_STOP` and `FLATTEN_NOT_FLAT` then ring though nothing is open. That is older than
+  these pages and not cured here; the engines' trades are not touched by it.
 - **A stop-limit order that the price jumped over rests and is counted as a stop.** `NO_KNOWN_STOP` is silent for it;
   `STOP_LIMIT_UNFILLED` rings when a last price says that the stop was reached, and not while there is no such price or
   the symbol is halted. The engines send plain stops today; one that sends a stop-limit has to look at this first.

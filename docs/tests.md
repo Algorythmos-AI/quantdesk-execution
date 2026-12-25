@@ -1878,6 +1878,7 @@ last `CANNOT_CLOSE` (no sale could have been sent for five minutes).
 - `test_qp_a_ringing_latch_that_cannot_be_read_stands`
 - `test_qp_a_latch_at_a_start_waits_for_a_trade_that_is_held_and_ends_with_the_file`
 - `test_qp_a_latch_this_process_tripped_itself_is_paged_once`
+- `test_qp_an_entry_that_works_beside_a_covered_trade_leaves_a_latch_at_a_start_silent`
 - `test_qp_a_latch_tripped_and_paged_in_the_first_poll_is_not_paged_again`
 - `test_qp_the_orders_are_the_same_with_the_watch_and_without_it`
 - `test_qp_a_fault_in_the_watch_never_stops_a_poll`
@@ -1890,6 +1891,7 @@ last `CANNOT_CLOSE` (no sale could have been sent for five minutes).
 - `test_qp_no_page_of_a_close_stands_behind_the_record_of_the_deliveries`
 - `test_qp_the_pages_of_every_trade_go_out_before_the_watch_writes_anything`
 - `test_qp_a_log_line_that_fails_keeps_neither_a_page_nor_its_ledger_line_nor_a_loss`
+- `test_qp_an_earlier_loss_is_told_while_the_ledger_hangs_and_only_once`
 - `test_qp_a_page_that_did_not_go_out_is_tried_again_at_the_next_poll`
 - `test_qp_a_page_that_never_goes_out_does_not_keep_the_other_trades_from_theirs`
 - `test_qp_a_broken_stdout_ends_no_poll_and_kill_3_sells`
@@ -1908,6 +1910,7 @@ last `CANNOT_CLOSE` (no sale could have been sent for five minutes).
 - `test_qp_delivered_stock_rings_again_in_the_next_session_and_is_not_said_to_be_over`
 - `test_qp_core_a_gateway_that_starts_again_faster_than_a_minute_rings`
 - `test_qp_the_time_is_written_when_it_turns_bare_or_covered_and_after_the_page`
+- `test_qp_an_entry_that_works_writes_nothing_and_one_nothing_speaks_of_is_written_once`
 - `test_qp_a_page_goes_out_before_the_file_is_written`
 - `test_qp_a_kept_time_that_cannot_be_used_counts_as_none`
 - `test_qp_a_kept_time_a_minute_old_rings_at_the_end_of_the_first_poll`
@@ -1928,6 +1931,8 @@ last `CANNOT_CLOSE` (no sale could have been sent for five minutes).
 - `test_qp_a_second_gateway_that_never_gets_the_lease_rings`
 - `test_qp_a_gateway_that_starts_again_and_again_without_a_sale_rings`
 - `test_qp_core_no_sale_again_after_a_restart_in_the_same_half_hour_rings_again`
+- `test_qp_core_no_sale_again_after_a_process_that_died_before_it_told_the_end_rings_again`
+- `test_qp_a_process_tells_the_end_of_no_sale_once_at_its_first_poll_that_can_sell`
 - `test_qp_core_no_sale_rings_in_the_quiet_hours_and_the_page_before_it_does_not`
 - `test_qp_no_sale_rings_with_no_lease_no_broker_and_a_full_disk`
 - `test_qp_a_new_day_tells_again_that_nothing_can_be_sold`

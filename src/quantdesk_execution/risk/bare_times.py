@@ -27,6 +27,7 @@ class BareTimes:
     def __init__(self, gw: Gateway) -> None:
         self.gw = gw
         self.path = gw.data_dir / FILE
+        self.first = False  # no process before this one left a file here
         self._kept = self._read()
         self._last: dict[str, float] | None = None if self._kept else {}  # what the file says, on this process's clock
 
@@ -35,7 +36,8 @@ class BareTimes:
             doc = json.loads(self.path.read_text(encoding="utf-8"))
             since = doc["since"] if doc["day"] == self.gw.ny_date().isoformat() else {}
             return dict(since) if isinstance(since, dict) else {}
-        except Exception:  # noqa: BLE001 — nothing kept
+        except Exception as e:  # noqa: BLE001 — nothing kept
+            self.first = isinstance(e, FileNotFoundError)
             return {}
 
     def start(self, key: str, now: float) -> float:
@@ -45,10 +47,6 @@ class BareTimes:
         except (KeyError, TypeError, ValueError):
             return now
         return now - age if age > 0 else now
-
-    def kept(self, key: str) -> bool:
-        """Did a process before this one leave a time for `key`? Asked in the first poll."""
-        return key in self._kept
 
     def keep(self, since: dict[str, float]) -> None:
         """At the end of a poll: what is bare now, and since when (monotonic)."""

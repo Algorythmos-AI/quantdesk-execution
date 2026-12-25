@@ -222,16 +222,17 @@ class Pages:
 
     def _hand(self, call: Callable[[Pager], None], code: str, event: str, line: str, priority: int) -> None:
         """To the pager, and then what is written of it: the log's `event`, the ledger's `line`, and a loss."""
-        lost: Exception | None = None
+        lost = False
         if self.pager is not None:
             try:
                 call(self.pager)
             except Exception as e:  # noqa: BLE001 — PageLostError, of an earlier page
-                lost = e
+                self._lost, lost = e, True  # before the lines: the gate asks on another thread, and the disk may hang
         self._log_line(event, code=code)
         self._ledger(line, code, priority)
-        if lost is not None:
-            self._keep(lost, code)
+        if lost:
+            self._log_line("page_lost", code=code)
+            self._ledger("lost", None, 5)  # core names no page: `code` is the page that heard of an earlier loss
 
     def page(self, code: str) -> None:
         def call(pager: Pager) -> None:
@@ -258,11 +259,6 @@ class Pages:
     def held(self, code: str) -> None:
         """A DAMPED condition held back (`Gateway._repage`): logged only."""
         self.log("page_held", code=code)
-
-    def _keep(self, e: Exception, code: str) -> None:
-        self._lost = e
-        self._log_line("page_lost", code=code)
-        self._ledger("lost", None, 5)  # core names no page: `code` is the page that heard of an earlier loss
 
     def close(self, timeout_s: float) -> bool:
         """A scheduled job's last call: deliver what its pager still holds (core's `Pager.close`, at most `timeout_s`)

@@ -1724,3 +1724,15 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | QP | `test_qp_a_new_day_tells_again_that_nothing_can_be_sold` | a page of yesterday counts for today (`gateway.py`) | yes | yes |
 | QP | `test_qp_the_orders_are_the_same_with_the_page_for_no_sale_and_without_it` | the page takes the stop back (`risk/trade_watch.py`) | yes | yes |
 | QP | `test_qp_a_short_loss_with_the_stop_last_seen_resting_is_silent` | the five minutes are shorter (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_core_no_sale_again_after_a_process_that_died_before_it_told_the_end_rings_again` | the end is told only when the file has a time (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_a_process_tells_the_end_of_no_sale_once_at_its_first_poll_that_can_sell` | it is told before this process could sell (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_a_process_tells_the_end_of_no_sale_once_at_its_first_poll_that_can_sell` | it is told at every poll (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_an_entry_that_works_writes_nothing_and_one_nothing_speaks_of_is_written_once` | the second look of a poll forgets what the first one heard (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_an_entry_that_works_beside_a_covered_trade_leaves_a_latch_at_a_start_silent` | the second look of a poll forgets what the first one heard (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_an_entry_that_works_beside_a_covered_trade_leaves_a_latch_at_a_start_silent` | an entry nothing speaks of counts as known (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_an_entry_that_works_writes_nothing_and_one_nothing_speaks_of_is_written_once` | what an earlier poll heard counts (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_a_process_tells_the_end_of_no_sale_once_at_its_first_poll_that_can_sell` | it is told with no process before this one (`risk/trade_watch.py`) | yes | yes |
+| QP | `test_qp_a_process_tells_the_end_of_no_sale_once_at_its_first_poll_that_can_sell` | a file that cannot be used counts as none (`risk/bare_times.py`) | yes | yes |
+| QP | `test_qp_an_earlier_loss_is_told_while_the_ledger_hangs_and_only_once` | the loss is kept after the lines (`runtime.py`) | yes | yes |
+| QP | `test_qp_core_a_key_that_is_not_one_of_ours_rings` | every key of core's counts as its notice (`quiet.py`) | yes | yes |
+| QP | `test_qp_core_a_core_the_rule_does_not_fit_starts_as_usual_and_rings` | the client of a channel is not looked at (`quiet.py`) | yes | yes |

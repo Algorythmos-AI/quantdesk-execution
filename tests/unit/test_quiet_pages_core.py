@@ -13,7 +13,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
-from types import MappingProxyType
+from types import MappingProxyType, SimpleNamespace
 from typing import Any
 from urllib.parse import parse_qsl
 
@@ -510,7 +510,16 @@ def test_qp_core_the_notice_that_a_channel_did_not_take_a_page_makes_no_sound(de
 
 
 @pytest.mark.parametrize(
-    "key", ["k", "lease_lost", "lease_lost:2026-13-45", "md:lease_lost:2026-12-01", "Lease_Lost:2026-12-01", "x@quiet"]
+    "key",
+    [
+        "k",
+        "lease_lost",
+        "lease_lost:2026-13-45",
+        "md:lease_lost:2026-12-01",
+        "qd:other:2026-12-01",
+        "Lease_Lost:2026-12-01",
+        "x@quiet",
+    ],
 )
 def test_qp_core_a_key_that_is_not_one_of_ours_rings(desk: Desk, key: str) -> None:
     desk.pager.fire(key, "QD execution", "execution: something", 5)
@@ -636,7 +645,7 @@ def test_qp_core_the_start_goes_on_as_usual_without_a_usable_setting(
     pages.close(1.0)
 
 
-@pytest.mark.parametrize("change", ["quiet form", "channels", "post", "a channel we do not know"])
+@pytest.mark.parametrize("change", ["quiet form", "channels", "post", "the client", "a channel we do not know"])
 def test_qp_core_a_core_the_rule_does_not_fit_starts_as_usual_and_rings(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], change: str
 ) -> None:
@@ -653,6 +662,10 @@ def test_qp_core_a_core_the_rule_does_not_fit_starts_as_usual_and_rings(
         monkeypatch.setattr(Alerts, "channels_configured", property(lambda _s: ("pushover", "telegram")))
     elif change == "post":
         monkeypatch.setattr(core_alerts.TelegramChannel, "post", None)
+    elif change == "the client":
+        monkeypatch.setattr(
+            core_alerts, "http_client", lambda *_a, **_k: SimpleNamespace(post=None, close=lambda: None)
+        )
     else:
         monkeypatch.setattr(core_alerts.TelegramChannel, "name", "carrier")
     _gw, pages = _build(tmp_path, monkeypatch, NIGHT, job=False)

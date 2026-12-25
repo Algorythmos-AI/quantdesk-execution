@@ -91,6 +91,7 @@ class TradeWatch:
     def __init__(self, gw: Gateway) -> None:
         self.gw = gw
         self._bare: dict[str, float] = {}  # trade id -> the last look that knew every lot covered, else the first look
+        self._heard: set[str] = set()  # the entries something spoke of in this poll
         self._entries: dict[str, float] = {}  # trade id -> the last look at which something said what its entry is
         self._proof: dict[str, tuple[bool, BrokerOrder | None, BrokerOrder | None]] = {}  # and what said it
         self._rows: dict[str, BrokerOrder] = {}  # the last list of open orders, by our own order id
@@ -108,7 +109,8 @@ class TradeWatch:
         self._no_close: float | None = None  # since when today's close is not known with a trade held (monotonic)
         self._can_sell = False  # this poll found the lease ours and a view it may act on
         self._no_sale: float | None = None  # since when no poll did, with a trade held (monotonic)
-        self._sale_over = False  # a process before this one could not sell, this one can, and that is not told yet
+        self._could_sell = False  # some poll of this process did
+        self._sale_told = False  # and what a process before it paged is told as over
         self._stood: set[str] | None = None  # the ringing latches in force at the start, until they are paged
         self.times = BareTimes(gw)
         self.loose = LooseStock(gw, self.times, self.lots)
@@ -127,8 +129,9 @@ class TradeWatch:
         self._can_sell = yes
 
     def check(self) -> None:
-        """At the end of every poll, one that raised too: the pages. First those that ask no file."""
+        """At the end of every poll, one that raised too: the pages. The one that reads a file is the last."""
         self._try(lambda: self._look(read=False))
+        self._heard = set()
         self._try(self._stops)
         self._try(self._close)
         self._try(self._sale)
@@ -191,7 +194,7 @@ class TradeWatch:
             self._over(k)
 
     def _unsaid(self, t: Trade, now: float) -> tuple[bool, bool]:
-        """Is the trade's entry on its way with something still to buy, and did nothing since the last look say so?"""
+        """Is the trade's entry on its way with something still to buy, and did nothing in this poll say so?"""
         s = self.gw.oms.s
         leg = s.ob.legs.get(t.entry_cid)
         # refused by the broker: looked up for a while like a lost one (E5), and nothing all the same
@@ -205,9 +208,10 @@ class TradeWatch:
         said = found or any(o is not None and (was is None or o is not was[n]) for n, o in enumerate(proof[1:], 1))
         if said:
             self._entries[t.trade_id] = now
+            self._heard.add(t.trade_id)  # by the first look: the second one of the poll hears nothing new
         elif was is None:
             self._entries[t.trade_id] = self.times.start(t.trade_id, now)
-        return True, not said
+        return True, t.trade_id not in self._heard
 
     def _entry_over(self, trade_id: str) -> None:
         self._entries.pop(trade_id, None)
@@ -322,9 +326,9 @@ class TradeWatch:
     # ---- CANNOT_CLOSE ------------------------------------------------------------------------------------------------
     def _sale(self) -> None:
         can, self._can_sell = self._can_sell, False
+        self._could_sell = self._could_sell or can
         if can or not self._held:
             self._no_sale = None
-            self._sale_over = self._sale_over or self.times.kept(CANNOT_CLOSE)
             return
         now = self.gw.monotonic()
         if self._no_sale is None:
@@ -333,11 +337,13 @@ class TradeWatch:
             self.gw._condition(CANNOT_CLOSE)  # as CLOSE_NOT_KNOWN
 
     def _sale_ends(self) -> None:
-        """What this process paged ends as any condition does. A page of the one before it would hold back the next
-        one for the rest of its half hour."""
-        if self._sale_over and self.gw.resolve is not None:
-            self.gw.resolve(CANNOT_CLOSE)
-        self._sale_over = False
+        """What this process paged ends as any condition does. A page of one before it would hold back the next one for
+        the rest of its half hour: told once, with a trade held, whatever is kept (one that died may have taken its time
+        out of the file and not told the end)."""
+        if self._held and self._could_sell and not self._sale_told and not self.times.first:
+            self._sale_told = True
+            if self.gw.resolve is not None:
+                self.gw.resolve(CANNOT_CLOSE)
 
     # ---- the latches at the start ------------------------------------------------------------------------------------
     def _latches(self) -> None:
