@@ -7,6 +7,7 @@ our own call budget may have nothing left. The clock is simulated; the real budg
 from __future__ import annotations
 
 import datetime as dt
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -359,6 +360,17 @@ def test_db3_a_restart_right_after_the_return_puts_the_stop_back_with_the_first_
     s.r.sender.confirm_polls = 20
     s.run_for(160)  # the new process has the lease once the old one's row has run out
     assert s.under_stops() and not s.sells(0)
+
+
+def test_db3_the_follow_up_moves_no_stop_on_an_old_view(tmp_path: Path) -> None:
+    """A stop move that waited for the budget needs a view, as on any day: the stop that rests is not cancelled."""
+    s = _back_unseen(tmp_path, "account", 90.0)
+    s.run_for(40)
+    assert s.under_stops() and not s.r.gw._snapshot_usable()
+    t = s.trades[0]
+    t.stop_deferred, asked = t.stop_price + Decimal("0.10"), len(s.sent("cancel", "stop"))
+    s.run_for(30)
+    assert not s.r.gw._snapshot_usable() and len(s.sent("cancel", "stop")) == asked
 
 
 def test_db3_a_trade_left_bare_for_60_s_after_the_return_is_paged_once(tmp_path: Path) -> None:
