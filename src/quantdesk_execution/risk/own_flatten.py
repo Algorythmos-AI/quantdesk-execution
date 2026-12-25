@@ -68,6 +68,8 @@ class OwnFlatten:
                 return True
             if t.option and left <= gw.lim.option_flat_before_close and gw._is_expiry(t.symbol):
                 return True
+        if t.engine not in gw.engines:
+            return False  # a delivery is of no engine: a kill does not close it (`KillController.apply`)
         kill = gw.kill.reading(t.engine, gw.market_halt)
         if kill.state is not None and kill.state >= KillState.FLATTEN:
             return True

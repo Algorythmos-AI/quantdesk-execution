@@ -13238,6 +13238,13 @@ BREAKS += [
         "the count begins again at every poll",
         ("                if due and self._since(t) is None:", "                if due:"),
     ),
+    b(
+        "QP",
+        f"{QPF}::test_qp_a_kill_3_does_not_count_for_a_trade_it_does_not_close",
+        "risk/own_flatten.py",
+        "a kill counts for a trade it does not close",
+        ("        if t.engine not in gw.engines:", "        if False:"),
+    ),
 ]
 
 

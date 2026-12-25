@@ -1779,6 +1779,7 @@ the fourth `FLATTEN_NOT_FLAT` (a close of the gateway's own that has not worked 
 - `test_qp_a_close_that_fills_in_time_is_not_paged`
 - `test_qp_an_entry_with_nothing_filled_is_not_a_trade_that_cannot_be_closed`
 - `test_qp_a_close_an_engine_asked_for_is_not_the_gateway_s_own`
+- `test_qp_a_kill_3_does_not_count_for_a_trade_it_does_not_close`
 - `test_qp_a_kill_that_is_lowered_ends_the_count_and_a_new_one_starts_again`
 - `test_qp_a_kill_file_that_cannot_be_read_does_not_end_the_count`
 - `test_qp_a_broker_that_does_not_answer_does_not_stop_the_count`

@@ -191,6 +191,21 @@ def test_qp_a_close_an_engine_asked_for_is_not_the_gateway_s_own(tmp_path: Path)
     assert t.held == 1 and t.own_flatten_at == "" and CODE not in r.pages
 
 
+def test_qp_a_kill_3_does_not_count_for_a_trade_it_does_not_close(tmp_path: Path) -> None:
+    """A delivery is the gateway's own trade, of no engine: kill 3 closes the engines' trades only. The session's end
+    closes it as any other."""
+    r = armed(tmp_path, dt.datetime(2026, 12, 1, 15, 30, tzinfo=ET))
+    t = stock(r)
+    t.engine = "execution"
+    r.quotes.q.clear()
+    r.kill(3)
+    polls(r, after(r, 400))
+    assert t.held == 10 and t.flatten_deferred_since == "" and t.own_flatten_at == "" and CODE not in r.pages
+    assert not [e for e, _ in r.logs if e == "own_flatten_failed"]
+    polls(r, dt.datetime(2026, 12, 1, 15, 56, tzinfo=ET))
+    assert t.held == 10 and r.pages.count(CODE) == 1
+
+
 def test_qp_a_kill_that_is_lowered_ends_the_count_and_a_new_one_starts_again(tmp_path: Path) -> None:
     """Below 3 nothing is being closed: the trade goes on under its stop, and that is no danger."""
     r = armed(tmp_path)
