@@ -1626,8 +1626,11 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | FX-3 | `test_fx3_a_partial_sell_shown_when_the_stop_has_just_filled_does_not_work_on_beside_it` | what is left of the two orders is held against lots not booked as sold yet (`oms/manager.py`) | yes | yes |
 | FX-3 | `test_fx3_stops_found_for_a_trade_still_at_entering_never_close_it_before_its_entry_is_booked` | orders given back are settled before the entry is booked (`oms/manager.py`) | yes | yes |
 | FX-7 | `test_fx7_lots_whose_buy_waits_for_its_cancel_are_sold_after_a_restart_as_without_one` | a stop held behind the rest of the buy is taken as the trade's (`oms/manager.py`) | yes | yes |
+| FX-10 | `test_fx10_what_a_buy_filled_while_the_service_was_down_is_booked_and_covered` | the read that sees the buy ended does not book its late lots (`oms/manager.py`) | yes | yes |
+| FX-10 | `test_fx10_the_stop_of_a_filled_buy_is_the_trade_s_though_still_shown_held` | a stop still shown held is passed over though its buy is filled (`oms/manager.py`) | yes | yes |
 | FX-7 | `test_fx7_a_buy_that_completes_after_the_restart_still_has_its_own_stop` | the entry's own stop is never taken once the buy completes (`oms/manager.py`) | yes | yes |
 | FX-8 | `test_fx8_a_stuck_cancel_of_a_stop_shown_late_is_confirmed_once_and_then_followed_by_the_open_orders` | a late order's stuck cancel is waited for in every poll (`oms/manager.py`) | yes | yes |
+| FX-8 | `test_fx8_a_late_stop_that_left_the_open_orders_is_read_with_a_protective_call` | a late stop that left the list is read as a routine lookup (`oms/manager.py`) | yes | yes |
 | FX-8 | `test_fx8_a_sell_shown_late_whose_cancel_is_stuck_is_waited_for_once_a_poll_and_its_fills_are_booked` | a late sell's stuck cancel is waited for twice in every poll (`oms/manager.py`) | yes | yes |
 | FX-8 | `test_fx8_a_stuck_cancel_of_a_late_stop_leaves_the_calls_another_trade_needs` | a late order's stuck cancel uses up the reads another trade needs (`oms/manager.py`) | yes | yes |
 | FX-8 | `test_fx8_a_late_order_whose_cancel_the_broker_refuses_is_not_read_over_and_over` | a refused cancel is waited for (`oms/manager.py`) | yes | yes |

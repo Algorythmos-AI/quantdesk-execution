@@ -192,6 +192,10 @@ not show, and every send of this one is refused by the lease.
   order of its own still works. A third: a late stop or sell whose cancel stays `pending_cancel` for ever is followed and
   its fills are booked, but it can still fill beside the trade's own stop, and only other lots of the contract let both
   rest.
+- **A named limit: a late stock buy whose own stop fills at once.** When a stock buy completes after its H1 timer and the
+  stop made with it fills completely before the next poll, that sale is never booked: the trade stays open with lots the
+  account no longer holds, and among other lots of the symbol they can be sold a second time. An option entry has no such
+  stop. To be cured before any engine buys stock.
 - **A named limit: no stop while the open orders cannot be read (FX-9).** An exit cancels the stop, its sell never
   reaches the broker, and from then on the list of open orders stays unread. After 120 s the sell can be known not to
   exist, and still nothing is sent for the trade: every sell and every stop needs a view under 30 s old, and that list is

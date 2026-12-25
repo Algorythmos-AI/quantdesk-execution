@@ -3320,8 +3320,8 @@ BREAKS += [
         "oms/manager.py",
         "a sell leg that left the list is read as a routine lookup",
         (
-            "                    self.s.view(leg.broker_id, priority=True)",
-            "                    self.s.view(leg.broker_id)",
+            "                    self.s.view(leg.broker_id, priority=True)\n                except TransportError:\n",
+            "                    self.s.view(leg.broker_id)\n                except TransportError:\n",
         ),
     ),
     b(
@@ -14162,6 +14162,16 @@ BREAKS += [
         (
             "            if asks and self.s.cancel(leg.broker_id):\n",
             "            if (asks and self.s.cancel(leg.broker_id)) or True:\n",
+        ),
+    ),
+    b(
+        "FX-8",
+        f"{SH}::test_fx8_a_late_stop_that_left_the_open_orders_is_read_with_a_protective_call",
+        "oms/manager.py",
+        "a late stop that left the list is read as a routine lookup",
+        (
+            "TransportError):\n                    self.s.view(leg.broker_id, priority=True)\n",
+            "TransportError):\n                    self.s.view(leg.broker_id)\n",
         ),
     ),
     b(
