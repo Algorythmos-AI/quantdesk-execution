@@ -34,7 +34,7 @@ class Delivered(Many):
         r.quotes.set(SHARES, "19.99", "20.01")
         r.gw.poll()
         r.gw.poll()
-        self.d = r.gw.oms.find("execution", SHARES)
+        self.d: Any = r.gw.oms.find("execution", SHARES)
         assert self.d is not None and self.shares_stop() == 100 and r.gw.reconcile_clean
         rest = [t for t in r.gw.oms.active() if t is not self.d]
         order = [*rest[:place], self.d, *rest[place:]]

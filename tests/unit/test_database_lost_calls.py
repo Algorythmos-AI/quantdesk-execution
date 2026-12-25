@@ -373,7 +373,7 @@ def test_db3_a_second_stop_of_a_trade_counts_three_calls_more_wherever_its_way_b
     assert dl.cut_off_s() == before - 3 * slow
     assert (oms.sell_calls(other), oms._calls_after(other)) == (5, whole)
     asked: list[int] = []
-    dl.late = lambda ahead=0, *_a, **_k: asked.append(ahead) or True  # type: ignore[assignment,func-returns-value,misc,method-assign]
+    dl.late = lambda ahead=0, *_a, **_k: asked.append(ahead) or True  # type: ignore[func-returns-value,method-assign]
     assert not s.r.sender._may_cancel(t.stop_broker_id) and not s.r.sender._may_cancel(other.stop_broker_id)
     assert asked == [6, 3]  # the first of two: the second one's end comes before the sell as well
     s.r.sender.ob.legs[second.removeprefix("b-")].state = S.CANCELED
