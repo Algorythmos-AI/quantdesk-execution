@@ -1,0 +1,650 @@
+"""DB-2 to DB-6: the lease store (the database) is lost while the gateway is armed or holds a trade.
+
+The gateway may reduce risk for 110 s after the start of its last good renewal, and not a second longer. So a trade is
+closed from 45 s on, no stop is cancelled and no sell sent once there is no longer time to undo it, and by the end of
+the window the stop rests again, read back at the broker. The clock here is simulated: every broker call and every
+failed renewal takes the time the test gives it, and the gateway's loop waits 2 s between polls, as `serve` does."""
+
+from __future__ import annotations
+
+import contextlib
+import datetime as dt
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from doubles.rig import OCC, Clock, MemoryLeaseStore, Rig
+from quantdesk_execution.broker import statuses
+from quantdesk_execution.broker.base import TransportError
+from quantdesk_execution.lease.lease import Held, Lease
+from quantdesk_execution.oms.manager import OmsConfig
+
+WINDOW_S = 110.0
+CODE = "DATABASE_LOST"
+LATCH = "database_lost"
+
+
+class Store(MemoryLeaseStore):
+    """A frozen database: the first call of a poll that fails takes `fail_s`, the rest of that poll's fail at once
+    (lease/bounded.py)."""
+
+    def __init__(self, clock: Clock) -> None:
+        super().__init__(clock)
+        self.fail_s = 2.0
+        self.spent = False
+        self.good_at = clock().timestamp()
+
+    @contextlib.contextmanager
+    def turn(self) -> Iterator[None]:
+        self.spent = False
+        yield
+
+    def _fail(self) -> None:
+        if self.down and not self.spent:
+            self.spent = True
+            self.clock.t += dt.timedelta(seconds=self.fail_s)
+
+    def acquire(self, account_ref: str, holder: str, ttl: dt.timedelta) -> Held | None:
+        at = self.clock().timestamp()
+        self._fail()
+        got = super().acquire(account_ref, holder, ttl)
+        self.good_at = at
+        return got
+
+    def current(self, account_ref: str) -> tuple[str, int, bool] | None:
+        self._fail()
+        return super().current(account_ref)
+
+
+CALLS = (
+    "account",
+    "open_orders",
+    "positions",
+    "position",
+    "clock",
+    "get",
+    "get_by_client_id",
+    "orders_since",
+    "place",
+    "cancel",
+)
+
+
+class Sim:
+    """One option trade of `lots`, bought and under its stop, with production's waits. `call_s(age, name)` is how long
+    a broker call started at that age of the outage takes; the broker acts on it at its end."""
+
+    def __init__(self, tmp: Path, *, lots: int = 1, trade: bool = True, call_s: float = 0.2, now: Any = None) -> None:
+        kw = {} if now is None else {"now": now}
+        self.r = r = Rig(tmp, cfg=OmsConfig(), **kw)
+        self.store = Store(r.clock)
+        r.lease_store = self.store
+        r.build()
+        r.sender.confirm_polls = 20
+        self.log: list[tuple[float, str, str]] = []  # (age, what, how): what reached the broker, at its arrival
+        self.lost_at: float | None = None
+        self.call_s: Callable[[float, str], float] = lambda _age, _name: call_s
+        self.sells_fill = False
+        self.land_s = 0.0  # how long a cancel takes to land after the broker took it
+        self._landing: list[tuple[float, str]] = []
+        self.at: list[tuple[float, Callable[[], None]]] = []
+        r.arm()
+        self.t: Any = None
+        self.doc: Any = None
+        if trade:
+            r.quotes.set(OCC, "1.95", "2.05")
+            self.doc = r.intent(engine="options_clone", option=True, qty=lots, limit=2.0, stop=1.5, max_loss=300)
+            res = r.submit(self.doc)
+            assert res.status == "accepted", res.codes
+            self.t = r.trade(self.doc)
+            r.b.fill(self.t.entry_cid, "2.00")
+            r.gw.poll()
+            assert self.stop_rests(lots)
+        for name in CALLS:
+            self._wrap(name)
+
+    def _wrap(self, name: str) -> None:
+        real = getattr(self.r.b, name)
+
+        def call(*a: Any, **k: Any) -> Any:
+            self.r.clock.t += dt.timedelta(seconds=self.call_s(self.age, name))
+            self.land()
+            if name == "place":
+                self.log.append((self.age, "place", f"{a[0].type} {a[0].qty}"))
+            elif name == "cancel":
+                rec = self.r.b.orders.get(a[0])
+                self.log.append((self.age, "cancel", rec.type if rec is not None else "?"))
+                if self.land_s and rec is not None and statuses.can_fill(rec.status):
+                    self._landing.append((self.age + self.land_s, a[0]))
+                    return None
+            out = real(*a, **k)
+            if name == "place" and self.sells_fill and a[0].type == "limit" and a[0].side == "sell":
+                self.r.b.fill(a[0].client_order_id, str(a[0].limit_price))
+            return out
+
+        setattr(self.r.b, name, call)
+
+    def land(self) -> None:
+        due = [x for x in self._landing if x[0] <= self.age]
+        self._landing = [x for x in self._landing if x[0] > self.age]
+        for _, oid in due:
+            self.r.b._cancel_now(self.r.b.orders[oid])
+
+    @property
+    def age(self) -> float:
+        """Seconds since the start of the last good renewal."""
+        return self.r.clock().timestamp() - self.store.good_at
+
+    def lose(self) -> None:
+        """One good poll, then the database is gone."""
+        self.r.beat()
+        self.r.gw.poll()
+        self.log.clear()
+        self.store.down = True
+
+    def poll(self) -> None:
+        while self.at and self.at[0][0] <= self.age:
+            self.at.pop(0)[1]()
+        self.r.beat()
+        self.r.gw.poll()
+        self.r.clock.t += dt.timedelta(seconds=2)
+        self.land()
+
+    def run(self, until: float) -> None:
+        end = self.r.clock().timestamp() + until - self.age
+        while self.r.clock().timestamp() < end:
+            self.poll()
+
+    def poll_until(self, seen: Callable[[], bool]) -> None:
+        for _ in range(40):
+            if seen():
+                return
+            self.poll()
+        raise AssertionError("not seen in 40 polls")
+
+    # ---- what the broker shows
+    def working(self, kind: str) -> list[Any]:
+        return [x for x in self.r.b.working(OCC) if x.type == kind and x.side == "sell"]
+
+    def stop_rests(self, lots: int = 1) -> bool:
+        return sum(x.qty - x.filled for x in self.working("stop")) == lots and not self.working("limit")
+
+    def sent(self, what: str, how: str = "") -> list[float]:
+        return [a for a, w, h in self.log if w == what and h.startswith(how)]
+
+    @property
+    def latched(self) -> bool:
+        return LATCH in self.r.gw.latches.active(self.r.gw.ny_date())
+
+    def paged(self, code: str) -> int:
+        return self.r.pages.count(code)
+
+
+# ---- DB-2: the start -------------------------------------------------------------------------------------------
+def test_db2_a_trade_is_closed_from_45_s_after_the_last_good_renewal_began(tmp_path: Path) -> None:
+    s = Sim(tmp_path)
+    s.sells_fill = True
+    s.lose()
+    s.run(44)
+    assert s.log == [] and s.stop_rests()
+    s.run(60)
+    assert s.t.state == "closed" and s.working("stop") == []
+    assert 45 <= s.sent("cancel", "stop")[0] <= 52
+
+
+def test_db2_a_good_renewal_before_the_stops_cancel_closes_nothing(tmp_path: Path) -> None:
+    s = Sim(tmp_path)
+    s.lose()
+    s.run(44)
+    s.store.down = False
+    s.run(20)  # of the new renewals: `age` starts again
+    assert s.log == [] and s.stop_rests() and not s.latched and s.r.gw.armed()
+
+
+def test_db2_two_failed_renewals_are_not_enough_however_long_ago_the_last_good_one(tmp_path: Path) -> None:
+    s = Sim(tmp_path)
+    s.lose()
+    s.r.clock.t += dt.timedelta(seconds=46)  # a poll that was held up elsewhere
+    s.poll()
+    s.poll()
+    assert s.log == [] and not s.latched
+    s.poll()
+    assert s.latched and s.sent("cancel", "stop")
+
+
+def test_db2_a_renewal_that_another_holder_took_starts_no_close(tmp_path: Path) -> None:
+    s = Sim(tmp_path)
+    s.lose()
+    s.run(30)
+    s.store.down = False
+    s.store.rows["live-main"] = ["execution.other", 9, s.r.clock() + dt.timedelta(hours=1)]
+    s.run(150)
+    assert s.log == [] and s.stop_rests()
+
+
+@pytest.mark.parametrize("back", [44.0, 46.0])
+def test_db2_the_database_back_a_second_either_side_of_the_start(tmp_path: Path, back: float) -> None:
+    s = Sim(tmp_path)
+    s.store.fail_s = 0.0  # a database that refuses at once: polls land close to the second
+    s.lose()
+    while s.age < back - 1.2:
+        s.poll()
+    if back > 45:
+        s.poll_until(lambda: s.latched)
+    s.store.down = False
+    s.run(40)
+    assert s.stop_rests() and s.latched is (back > 45)
+
+
+def test_db2_a_database_up_and_down_every_few_seconds_closes_nothing_and_latches_nothing(tmp_path: Path) -> None:
+    s = Sim(tmp_path)
+    s.lose()
+    for i in range(60):
+        s.store.down = i % 4 != 0
+        s.poll()
+    assert s.log == [] and s.stop_rests() and not s.latched and s.r.gw.armed()
+
+
+# ---- DB-3: the cut-off and the way back ------------------------------------------------------------------------
+@pytest.mark.parametrize("call_s", [0.2, 2.0, 5.0, 10.0])
+@pytest.mark.parametrize("lots", [1, 2])
+def test_db3_an_unsold_trade_is_back_under_its_stop_with_20_s_to_spare(
+    tmp_path: Path, call_s: float, lots: int
+) -> None:
+    s = Sim(tmp_path, lots=lots, call_s=call_s)
+    s.lose()
+    s.run(WINDOW_S + 60)
+    assert s.stop_rests(lots)
+    if s.sent("cancel", "stop"):
+        assert call_s < 5 and s.sent("place", "stop")[-1] + call_s <= WINDOW_S - 20  # accepted, then read back
+    else:
+        assert call_s >= 5  # no time to undo a close: the stop was never touched
+    assert all(a < 70 for a in s.sent("cancel", "stop") + s.sent("place", "limit"))
+    assert all(a < WINDOW_S for a, _, _ in s.log)
+    assert s.paged("DATABASE_LOST_STOP_KEPT") == 1 and s.paged("DATABASE_LOST_NO_STOP") == 0
+
+
+@pytest.mark.parametrize("slow_from", [46, 47, 48, 50, 52, 55, 58, 60, 62, 64, 66, 68, 69, 70])
+@pytest.mark.parametrize("slow_s", [2.0, 5.0, 10.0])
+def test_db3_a_broker_that_turns_slow_during_the_close_ends_with_the_stop_or_with_a_page(
+    tmp_path: Path, slow_from: int, slow_s: float
+) -> None:
+    s = Sim(tmp_path)
+    s.call_s = lambda age, _name: slow_s if age >= slow_from else 0.2
+    s.lose()
+    s.run(WINDOW_S + 60)
+    assert s.latched
+    assert all(a <= WINDOW_S + slow_s for a, _, _ in s.log)  # started inside the window; it lands when it lands
+    assert not (s.working("stop") and s.working("limit"))
+    assert s.stop_rests() or s.paged("DATABASE_LOST_NO_STOP") == 1
+    if slow_s <= 5:
+        assert s.stop_rests()
+
+
+def test_db3_a_sell_that_fills_while_it_is_taken_back_closes_the_trade_and_no_stop_is_sent(tmp_path: Path) -> None:
+    s = Sim(tmp_path)
+    s.lose()
+    real = s.r.b.cancel
+
+    def cancel(oid: str, *, protective: bool = True) -> None:
+        rec = s.r.b.orders[oid]
+        if rec.type == "limit" and s.age >= 69:
+            s.r.b.fill(oid, str(rec.limit))  # the fill is there before the cancel
+        real(oid, protective=protective)
+
+    s.r.b.cancel = cancel  # type: ignore[method-assign]
+    s.run(68)
+    stops = len(s.sent("place", "stop"))
+    s.run(WINDOW_S + 20)
+    assert s.t.state == "closed" and s.t.exit_reason == CODE
+    assert s.working("stop") == [] and len(s.sent("place", "stop")) == stops
+    assert s.paged("DATABASE_LOST_NO_STOP") == 0
+
+
+def test_db3_a_part_fill_leaves_the_rest_under_a_stop_of_its_size(tmp_path: Path) -> None:
+    s = Sim(tmp_path, lots=2)
+    s.lose()
+    s.run(46)
+    s.poll_until(lambda: bool(s.working("limit")))
+    x = s.working("limit")[0]
+    s.r.b.fill(x.id, str(x.limit), 1)
+    s.run(WINDOW_S + 20)
+    assert s.t.held == 1 and s.stop_rests(1)
+
+
+def test_db3_a_sell_whose_cancel_is_never_confirmed_has_no_stop_beside_it_and_is_paged(tmp_path: Path) -> None:
+    s = Sim(tmp_path)
+    s.lose()
+    s.run(46)
+    s.poll_until(lambda: bool(s.working("limit")))
+    s.land_s = 1000.0  # the broker takes the cancel and never carries it out
+    stops = len(s.sent("place", "stop"))
+    sells = len(s.sent("place", "limit"))
+    s.run(WINDOW_S + 40)
+    assert len(s.sent("place", "stop")) == stops and len(s.sent("place", "limit")) == sells
+    assert s.working("limit") and not s.working("stop")
+    assert s.paged("DATABASE_LOST_NO_STOP") == 1
+    assert max(a for a, _, _ in s.log) < WINDOW_S
+
+
+def test_db3_a_stop_whose_cancel_lands_late_is_put_back_and_nothing_is_sold(tmp_path: Path) -> None:
+    s = Sim(tmp_path)
+    s.lose()
+    s.land_s = 12.0  # longer than one poll waits for it
+    s.at = [(62.0, lambda: setattr(s, "land_s", 0.3))]
+    s.run(WINDOW_S + 20)
+    assert s.latched and s.stop_rests()
+    assert max(s.sent("place", "limit"), default=0.0) < 70
+
+
+@pytest.mark.parametrize("what", ["kill 3", "the engine's exit", "the engine's flatten"])
+@pytest.mark.parametrize("at", [44, 50, 64, 69, 71, 80, 100, 115])
+def test_db3_kill_3_and_the_engines_exit_in_the_same_seconds_obey_the_cut_off(
+    tmp_path: Path, what: str, at: int
+) -> None:
+    s = Sim(tmp_path)
+    s.lose()
+
+    def act() -> None:
+        if what == "kill 3":
+            s.r.kill(3, "options_clone")
+            return
+        kind = "exit" if what.endswith("exit") else "flatten"
+        limit = 1.9 if kind == "exit" else None
+        s.r.submit(
+            s.r.intent(kind, engine="options_clone", option=True, qty=1, limit=limit, stop=None, reason="TARGET")
+        )
+
+    s.at = [(float(at), act)]
+    s.run(WINDOW_S + 40)
+    assert s.stop_rests()
+    assert all(a < 70 for a in s.sent("cancel", "stop") + s.sent("place", "limit"))
+    assert s.sent("place", "stop")[-1] <= WINDOW_S - 20
+    assert not any(p.startswith("FLATTEN_FAILED") for p in s.r.pages)
+
+
+def test_db3_kill_3_sells_during_the_outage_before_the_cut_off(tmp_path: Path) -> None:
+    s = Sim(tmp_path)
+    s.sells_fill = True
+    s.lose()
+    s.r.kill(3, "options_clone")
+    s.run(20)
+    assert s.t.state == "closed" and s.t.exit_reason == "KILL_3"
+
+
+@pytest.mark.parametrize("back", [69.0, 71.0])
+def test_db3_the_database_back_a_second_either_side_of_the_cut_off(tmp_path: Path, back: float) -> None:
+    s = Sim(tmp_path)
+    s.store.fail_s = 0.0
+    s.lose()
+    s.run(back)
+    s.store.down = False
+    s.run(60)
+    assert s.stop_rests() and s.latched and not s.r.gw.armed()
+    s.r.b.fill(s.t.stop_broker_id, "1.50")
+    s.poll()
+    assert s.t.state == "closed" and s.t.exit_reason == "stop"  # not the close that did not happen
+
+
+def test_db3_after_the_database_is_back_kill_3_sells_again(tmp_path: Path) -> None:
+    s = Sim(tmp_path)
+    s.lose()
+    s.run(90)
+    s.store.down = False
+    s.poll()
+    s.sells_fill = True
+    s.r.kill(3, "options_clone")
+    s.run(20)
+    assert s.t.state == "closed" and s.t.exit_reason == "KILL_3"
+
+
+def test_db3_a_second_gateway_gets_the_lease_only_after_our_last_send_and_we_send_nothing_after(
+    tmp_path: Path,
+) -> None:
+    s = Sim(tmp_path)
+    other_store = MemoryLeaseStore(s.r.clock)
+    other_store.rows = s.store.rows  # the same table; only our own way to it is gone
+    other = Lease(other_store, "live-main", "execution.other", monotonic=lambda: s.r.clock().timestamp())
+    s.lose()
+    s.r.kill(3, "options_clone")
+    taken: float | None = None
+    while s.age < 200:
+        s.poll()
+        if taken is None and other.acquire():
+            taken = s.age
+    assert taken is not None and taken >= 119 and s.log
+    assert max(a for a, _, _ in s.log) < WINDOW_S
+    s.store.down = False  # we can read the table again: it names the other
+    before = len(s.log)
+    s.run(300)
+    assert len(s.log) == before and other.token == 2
+
+
+def test_db3_a_partial_exit_is_not_started_once_the_whole_trade_is_being_closed(tmp_path: Path) -> None:
+    s = Sim(tmp_path, lots=2)
+    s.lose()
+    part = s.r.intent("exit", engine="options_clone", option=True, qty=1, limit=1.9, stop=None, reason="TARGET")
+    s.at = [(62.0, lambda: s.r.submit(part))]
+    s.run(WINDOW_S + 20)
+    assert s.sent("place", "limit 1") == [] and s.stop_rests(2)
+
+
+# ---- DB-4: no price, no cancel ---------------------------------------------------------------------------------
+@pytest.mark.parametrize("quote", ["none", "old", "no bid", "halted", "halt unknown"])
+def test_db4_without_a_fresh_quote_the_stop_is_left_alone(tmp_path: Path, quote: str) -> None:
+    s = Sim(tmp_path)
+    q = s.r.quotes
+    if quote == "none":
+        q.q.pop(OCC)
+    else:
+        age, bid = (6.0 if quote == "old" else 0.1), ("0" if quote == "no bid" else "1.95")
+        state = {"halted": "halted", "halt unknown": "unknown"}.get(quote)
+        q.set(OCC, bid, "2.05", age_s=age, halt_state=state)
+    s.lose()
+    s.run(WINDOW_S + 20)
+    assert s.log == [] and s.stop_rests()
+    assert s.latched and s.paged("DATABASE_LOST_STOP_KEPT") == 1
+
+
+def test_db4_a_quote_that_comes_back_before_the_cut_off_is_used(tmp_path: Path) -> None:
+    s = Sim(tmp_path)
+    s.sells_fill = True
+    s.r.quotes.q.pop(OCC)
+    s.lose()
+    s.at = [(55.0, lambda: s.r.quotes.set(OCC, "1.95", "2.05"))]
+    s.run(75)
+    assert s.t.state == "closed" and s.sent("cancel", "stop")[0] >= 55
+
+
+def test_db4_an_old_unknown_halt_never_sells_on_the_brokers_mark_without_a_quote(tmp_path: Path) -> None:
+    s = Sim(tmp_path)
+    s.r.quotes.q.pop(OCC)
+    s.t.halt_unknown_since = (s.r.clock() - dt.timedelta(minutes=30)).isoformat()
+    s.lose()
+    s.run(WINDOW_S + 20)
+    assert s.latched and s.log == [] and s.stop_rests()
+
+
+# ---- DB-5: the latch -------------------------------------------------------------------------------------------
+def test_db5_an_outage_of_45_s_latches_until_the_owner_clears_it_and_no_entry_is_taken(tmp_path: Path) -> None:
+    s = Sim(tmp_path)
+    s.sells_fill = True
+    s.lose()
+    s.run(60)
+    s.store.down = False
+    s.run(20)
+    assert s.latched and not s.r.gw.armed() and "LATCH" in s.r.gw.disarmed
+    assert s.paged("LATCH_DATABASE_LOST") == 1
+    s.r.clock.t += dt.timedelta(minutes=1)
+    s.r.arm()  # a new arming is refused while the file stands
+    assert not s.r.gw.armed() and "LATCHED" in s.r.gw.arm_refused
+    res = s.r.submit(s.r.intent(symbol="XYZ"))
+    assert res.status == "refused" and "LATCH_DATABASE_LOST" in res.codes
+    s.r.restart()
+    assert s.latched
+
+
+def test_db5_with_no_trade_open_an_armed_gateway_latches_too_and_a_shorter_outage_does_not(tmp_path: Path) -> None:
+    s = Sim(tmp_path, trade=False)
+    s.lose()
+    s.run(44)
+    assert not s.latched and s.r.gw.armed()
+    s.run(52)
+    assert s.latched and not s.r.gw.armed() and s.log == []
+
+
+def test_db5_neither_armed_nor_holding_nothing_is_latched(tmp_path: Path) -> None:
+    s = Sim(tmp_path, trade=False)
+    s.r.arm_record = None
+    s.r.gw.poll()
+    assert not s.r.gw.armed()
+    s.lose()
+    s.run(130)
+    assert not s.latched
+
+
+def test_db5_a_trade_open_with_nothing_armed_is_closed_and_latched(tmp_path: Path) -> None:
+    s = Sim(tmp_path)
+    s.sells_fill = True
+    s.r.arm_record = None
+    s.r.gw.poll()
+    s.lose()
+    s.run(60)
+    assert s.t.state == "closed" and s.latched
+
+
+def test_db5_a_latch_removed_during_the_outage_is_back_at_the_next_poll(tmp_path: Path) -> None:
+    s = Sim(tmp_path, trade=False)
+    s.lose()
+    s.run(52)
+    (s.r.data / "latches" / LATCH).unlink()
+    s.poll()
+    assert s.latched
+
+
+def test_db5_a_restart_in_the_middle_keeps_the_latch_and_sends_nothing(tmp_path: Path) -> None:
+    s = Sim(tmp_path)
+    s.lose()
+    s.run(46)
+    s.poll_until(lambda: bool(s.working("limit")))
+    s.r.holder = "execution.serve2"  # a new process has a new holder id
+    s.r.restart()
+    before = len(s.log)
+    s.r.beat()
+    for _ in range(10):
+        s.poll()
+    assert s.latched and len(s.log) == before  # it holds no lease: it may send nothing (a named limit)
+    s.store.down = False
+    s.run(130)  # the old row runs out, the new process takes the lease and puts the trade in order
+    s.run(20)
+    assert s.latched and s.stop_rests() and not s.r.gw.armed()
+
+
+def test_db5_a_full_disk_at_the_same_time_leaves_a_stop_and_no_arming(tmp_path: Path, monkeypatch: Any) -> None:
+    from quantdesk_execution.oms.trades import TradeStore
+    from quantdesk_execution.risk.latches import Latches
+
+    s = Sim(tmp_path)
+    s.lose()
+    full = {"on": False}
+    save, trip = TradeStore.save, Latches.trip
+
+    def no_space(real: Any) -> Any:
+        def f(*a: Any, **k: Any) -> Any:
+            if full["on"]:
+                raise OSError(28, "No space left on device")
+            return real(*a, **k)
+
+        return f
+
+    monkeypatch.setattr(TradeStore, "save", no_space(save))
+    monkeypatch.setattr(Latches, "trip", no_space(trip))
+    s.at = [(40.0, lambda: full.update(on=True))]
+    s.run(WINDOW_S + 20)
+    assert s.stop_rests() and not s.r.gw.armed()
+    assert s.paged("LATCH_DATABASE_LOST") == 1 and s.paged("LATCH_UNREADABLE") == 1
+    s.store.down = False
+    s.r.clock.t += dt.timedelta(minutes=1)
+    s.r.arm()  # the latch could not be written: the arming is refused all the same
+    assert not s.r.gw.armed() and "LATCHED" in s.r.gw.arm_refused
+    full["on"] = False
+    s.poll()
+    assert s.latched
+
+
+@pytest.mark.parametrize("full_from", [46.0, 48.0, 50.0, 55.0, 60.0, 68.0, 70.0])
+def test_db5_a_disk_that_fills_during_the_close_never_leaves_the_trade_without_its_stop(
+    tmp_path: Path, monkeypatch: Any, full_from: float
+) -> None:
+    from quantdesk_execution.oms.trades import TradeStore
+
+    s = Sim(tmp_path)
+    s.lose()
+    save = TradeStore.save
+
+    def f(*a: Any, **k: Any) -> Any:
+        if s.age >= full_from:
+            raise OSError(28, "No space left on device")
+        return save(*a, **k)
+
+    monkeypatch.setattr(TradeStore, "save", f)
+    s.run(WINDOW_S)
+    assert s.latched and s.stop_rests()
+
+
+# ---- DB-6: what the owner and the record see -------------------------------------------------------------------
+def test_db6_the_close_carries_its_own_reason_and_no_other_page_speaks_for_it(tmp_path: Path) -> None:
+    s = Sim(tmp_path)
+    s.sells_fill = True
+    s.lose()
+    before = len(s.r.pages)
+    s.run(WINDOW_S + 20)
+    assert s.t.exit_reason == CODE and [n[1:3] for n in s.t.notes if n[1] == "CLOSED"] == [["CLOSED", CODE]]
+    assert set(s.r.pages[before:]) == {"LEASE_LOST", "LATCH_DATABASE_LOST", "DISARMED_LATCH"}
+
+
+def test_db6_an_unsold_trade_is_paged_once_and_never_as_a_failed_flatten(tmp_path: Path) -> None:
+    s = Sim(tmp_path)
+    s.lose()
+    before = len(s.r.pages)
+    s.run(WINDOW_S + 60)
+    new = [p for p in s.r.pages[before:] if not p.endswith("_T1")]
+    assert sorted(new) == ["DATABASE_LOST_STOP_KEPT", "DISARMED_LATCH", "LATCH_DATABASE_LOST", "LEASE_LOST"]
+
+
+# ---- the broker's part ------------------------------------------------------------------------------------------
+def test_db3_a_rate_limited_broker_in_the_same_minute_never_leaves_the_trade_bare_in_silence(tmp_path: Path) -> None:
+    s = Sim(tmp_path)
+    s.lose()
+    s.run(46)
+    s.poll_until(lambda: bool(s.working("limit")))
+    s.r.b.rate_limit_places = 2  # the stop's own send is refused twice
+    s.run(WINDOW_S + 20)
+    assert s.stop_rests()
+
+
+def test_db3_a_broker_that_cannot_be_reached_after_the_sell_went_out_is_paged(tmp_path: Path) -> None:
+    s = Sim(tmp_path)
+    s.lose()
+    s.run(46)
+    s.poll_until(lambda: bool(s.working("limit")))
+
+    def dead(*a: Any, **k: Any) -> Any:
+        raise TransportError("ConnectError")
+
+    for name in CALLS:
+        setattr(s.r.b, name, dead)
+    s.run(WINDOW_S + 20)
+    assert s.paged("DATABASE_LOST_NO_STOP") == 1
+
+
+def test_db3_a_healthy_database_changes_nothing_for_a_slow_broker(tmp_path: Path) -> None:
+    """The cut-off is for an outage: with the lease renewed, kill 3 sells however slow the broker is."""
+    s = Sim(tmp_path, call_s=8.0)
+    s.sells_fill = True
+    s.r.kill(3, "options_clone")
+    for _ in range(4):
+        s.poll()
+    assert s.t.state == "closed" and s.t.exit_reason == "KILL_3" and not s.latched
