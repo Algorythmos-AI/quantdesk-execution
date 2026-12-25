@@ -2771,6 +2771,9 @@ class Gateway:
                 "used_usd": float(used),
                 "left_usd": float(budget - used),
                 "positions": positions,
+                # when the broker's positions were last really read; a read that fails leaves it, as it leaves them.
+                # None until this process has a good read. Not in the snapshot: its contract refuses an unknown key
+                "positions_read_at": to_utc_iso(self._positions_at) if self._positions_at is not None else None,
                 "working_orders": working,
                 "last_fills": fills,
                 "ledger_ok": self.j.healthy,
