@@ -1491,6 +1491,10 @@ class Gateway:
                 self._execution_stops(fresh=account is not None)
                 self._session_rules()
                 self._expiry_rules()
+            try:
+                self.oms.end_left(account is not None, self.positions, self.open_orders)
+            except Exception as e:  # noqa: BLE001 — what a closed trade left never stops the poll
+                self._page_once(getattr(e, "code", "TRADE_SYNC_FAILED"))
             self.oms.stop_rate_limited &= {t.trade_id for t in self.oms.active()}
             if self.oms.stop_rate_limited:
                 # one page while the last send of any open trade's stop was refused for the rate limit, whatever

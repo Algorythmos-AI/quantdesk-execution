@@ -72,6 +72,8 @@ MOVE_PAGE_AFTER_S = 600.0  # and paged once (a warning) when it has waited longe
 # after an order-list read for entries, the next one not before (the last repeats)
 ENTRY_LIST_S = (5.0, 10.0, 20.0, 30.0)
 ENTRY_LIST_FRESH_S = 60.0  # and from the start again when none was read for this long
+# an order a closed trade left at the broker is cancelled and looked at again after these (the last repeats)
+LEFT_S = (4.0, 4.0, 10.0, 15.0)
 GONE_VIEWS_S = 30.0  # a stop the broker took is gone by the views alone: longer than any view is used for
 PART_STOPS_TRY_S = 10.0  # a second stop of a trade (a lost sell of a part) is tried this often
 RESIZE_SHORT_MAX_S = 15.0  # a stop for fewer lots than held is resized again within this, whatever the tries
@@ -141,6 +143,10 @@ class OMS:
         self._no_end: dict[str, int] = {}  # reads of the list in a row that showed a sell without its end
         # a stop's order id -> the fresh views in a row that show it gone, and when the first of them was read
         self._gone_views: dict[str, tuple[int, dt.datetime]] = {}
+        # LO-7: a closed trade with an order left -> since when, how many tries, and the last of them
+        self._left: dict[str, tuple[dt.datetime, int, dt.datetime]] = {}
+        self._left_paged: set[str] = set()
+        self._ended: set[str] = set()  # orders of closed trades that ended as far as `_end_stops` can tell
         self._said_gone: set[str] = set()  # stops whose own lookup answered 404: an answer, if not one that decides
         self._part_tried: dict[str, dt.datetime] = {}  # trade -> the last try of `_part_stops`
         sender.past_deadline = self.past_deadline
@@ -316,12 +322,15 @@ class OMS:
         self, t: Trade, fresh: bool, positions: Mapping[str, Position], open_orders: list[BrokerOrder]
     ) -> None:
         """Counts, for each such stop, the fresh views in a row that show it gone: it is not in the open orders, the
-        account holds every lot of its trades, and it counts as held for orders only what the listed sells hold."""
+        account holds every lot of its trades, and it counts as held for orders only what the listed sells hold. So
+        for each order a closed trade left; the account may hold none of its lots any more."""
         p = positions.get(t.symbol) if fresh else None
         lots = sum(x.held for x in self.active() if x.symbol == t.symbol)
         free = p is not None and p.qty >= lots and p.qty_available >= p.qty - self._resting_sells(t.symbol, open_orders)
+        if not t.active:
+            free = free or (fresh and p is None and not lots)
         listed = {o.client_order_id for o in open_orders}
-        for x in self._stop_legs(t):
+        for x in self._stop_legs(t) if t.active else self._left_legs(t):
             if free and x.cid not in listed:
                 n, since = self._gone_views.get(x.cid, (0, self.s.resolver.steady()))
                 self._gone_views[x.cid] = n + 1, since
@@ -379,7 +388,8 @@ class OMS:
                 self._forget_stop(t, i)
             else:
                 going.append(i)
-        if any(i != t.stop_broker_id for i in going):  # its own alone: whoever asks holds the calls already
+        # its own alone: whoever asks holds the calls already; a closed trade has no lots to rest again
+        if t.active and any(i != t.stop_broker_id for i in going):
             asked = self._cancel_asked(going[0]) and self.s.holding(t.trade_id) >= 2  # the read-back and a stop again
             if not self.s.reserve(t.trade_id, len(going) + RESIZE_CALLS - 1) and not asked:
                 return False
@@ -395,6 +405,45 @@ class OMS:
                 t.stop_is_leg = False
                 self.save(t)
         return True
+
+    def _left_legs(self, t: Trade) -> list[Leg]:
+        """Every sell and stop of a closed trade whose end is not known."""
+        legs = (self.s.ob.legs.get(c) for c in (*t.protect_cids, *t.exit_cids) if c not in self._ended)
+        return [x for x in legs if x is not None and not x.terminal and x.state is not S.ABSENT]
+
+    def end_left(self, fresh: bool, positions: Mapping[str, Position], open_orders: list[BrokerOrder]) -> None:
+        """LO-7: a closed trade holds nothing, so an order of it that still works would sell lots nobody holds: a sell
+        settled as lost arrived after all and filled beside the stop that rests again, or beside a later sell. Each is
+        cancelled and confirmed ended as any stop is (`_end_stops`), again until it is, and paged once a trade while it
+        lasts longer than PROTECT_WINDOW. Called every poll, after the open trades are worked."""
+        listed = {o.id for o in open_orders if statuses.can_fill(o.status)}
+        self._ended -= {o.client_order_id for o in open_orders}  # one that is listed after all has not ended
+        for t in self.trades.values():
+            if t.active or t.state != "closed":
+                continue
+            legs = self._left_legs(t)
+            own = [t.stop_broker_id] if t.stop_is_leg and t.stop_broker_id in listed else []
+            if not legs and not own:
+                self._left.pop(t.trade_id, None)
+                if t.trade_id in self._left_paged and self.resolve is not None:
+                    self._left_paged.discard(t.trade_id)
+                    self.resolve(f"ORDER_LEFT_BY_CLOSED_TRADE_T{t.page_no}")
+                continue
+            self._watch_stops(t, fresh, positions, open_orders)
+            now = self.s.resolver.steady()
+            since, tries, last = self._left.get(t.trade_id, (now, 0, now))
+            if tries and (now - last).total_seconds() < LEFT_S[min(tries, len(LEFT_S)) - 1]:
+                continue
+            self._left[t.trade_id] = (since, tries + 1, now)
+            left = [i for i in own if not self._end_stops(t, [i])]
+            for x in legs:  # one without an id yet is the resolver's to find
+                if x.broker_id and self._end_stops(t, [x.broker_id]):
+                    self._ended.add(x.cid)
+                else:
+                    left.append(x.cid)
+            if left and now - since >= PROTECT_WINDOW and t.trade_id not in self._left_paged:
+                self._left_paged.add(t.trade_id)
+                self._tpage(t, "ORDER_LEFT_BY_CLOSED_TRADE")
 
     def _forget_stop(self, t: Trade, broker_id: str) -> bool:
         """The stop has ended: when it was the trade's own, the trade has none now."""

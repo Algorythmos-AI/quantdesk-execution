@@ -13087,7 +13087,7 @@ BREAKS += [
         "unit/test_two_stops.py::test_lo1_an_extra_stop_is_not_cancelled_without_the_calls_held_that_rest_its_lots_again",
         "oms/manager.py",
         "an extra stop alone is asked for no held calls",
-        ("        if any(i != t.stop_broker_id for i in going):", "        if len(going) > 1:"),
+        ("        if t.active and any(i != t.stop_broker_id for i in going):", "        if len(going) > 1:"),
     ),
     b(
         "LO-1",
@@ -13286,6 +13286,47 @@ BREAKS += [
         "oms/manager.py",
         "an order list that shows the stop working does not count against the views",
         ("            self._gone_views.pop(leg.cid, None)  # it says", "            pass  # it says"),
+    ),
+    b(
+        "LO-7",
+        "unit/test_closed_trade_leaves_nothing.py::test_lo7_a_late_fill_that_closes_the_trade_leaves_no_stop_at_the_broker[1-False]",
+        "gateway.py",
+        "what a closed trade left is never ended",
+        (
+            "                self.oms.end_left(account is not None, self.positions, self.open_orders)\n",
+            "                pass\n",
+        ),
+    ),
+    b(
+        "LO-7",
+        "unit/test_closed_trade_leaves_nothing.py::test_lo7_a_late_fill_that_closes_the_trade_leaves_no_second_sell_at_the_broker",
+        "oms/manager.py",
+        "only the stops of a closed trade are ended",
+        (
+            "for c in (*t.protect_cids, *t.exit_cids) if c not in self._ended",
+            "for c in t.protect_cids if c not in self._ended",
+        ),
+    ),
+    b(
+        "LO-7",
+        "unit/test_closed_trade_leaves_nothing.py::test_lo7_its_cancel_is_tried_again_until_it_is_confirmed_and_paged_meanwhile[cancel refused]",
+        "oms/manager.py",
+        "an order that cannot be ended is not paged",
+        ('                self._tpage(t, "ORDER_LEFT_BY_CLOSED_TRADE")\n', "                pass\n"),
+    ),
+    b(
+        "LO-7",
+        "unit/test_closed_trade_leaves_nothing.py::test_lo7_its_cancel_is_tried_again_until_it_is_confirmed_and_paged_meanwhile[cancel unanswered]",
+        "oms/manager.py",
+        "the cancel of what a closed trade left goes out at every poll",
+        ("if tries and (now - last).total_seconds() < LEFT_S[min(tries, len(LEFT_S)) - 1]:", "if False:"),
+    ),
+    b(
+        "LO-7",
+        "unit/test_closed_trade_leaves_nothing.py::test_lo7_its_cancel_is_tried_again_until_it_is_confirmed_and_paged_meanwhile[lookups dead]",
+        "oms/manager.py",
+        "a closed trade's order is never ended by the views",
+        ("            free = free or (fresh and p is None and not lots)\n", "            free = False\n"),
     ),
 ]
 
