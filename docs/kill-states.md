@@ -237,7 +237,10 @@ A trade that is held back pages these and not `FLATTEN_FAILED`: the cut-off is a
 *What this does not cover.*
 - The gateway restarts while the store is away: it holds no lease and sends nothing. The stops at the broker stay, but a
   trade whose stop was just cancelled stays without one as long as the store stays away, and up to about two minutes more:
-  the new process waits until 120 s after the last renewal that reached the row.
+  the new process waits until 120 s after the last renewal that reached the row. The two minutes hold only while the
+  minute's windows have calls left; with other traffic in them the longest seen was 258.5 s. This is the price of the rule:
+  in the simulated nights with a restart in the outage, more were without a stop and a sell for over 60 s than with no rule
+  at all (94 and 61 against 32 and 22, in two sets), since without it no stop is cancelled in an outage.
 - **After a freeze the next gateway can wait one more TTL** (above): about 120 s from the store's return, when the old
   gateway is gone. There are never two holders, and the stops rest meanwhile.
 - **A gateway that hangs after a freeze, its connection alive, keeps the next one out for as long as it lives,** also when
