@@ -14694,6 +14694,7 @@ BREAKS += [
 JSO = "unit/test_joined_silent_outage.py"
 JP = "unit/test_joined_parts.py"
 JN = "unit/test_joined_night.py"
+JL = "unit/test_joined_lost.py"
 BREAKS += [
     b(
         "JOIN",
@@ -20778,6 +20779,46 @@ def run(test: str) -> bool:
         check=False,
     )
     return r.returncode == 0
+
+
+BREAKS += [
+    b(
+        "JOIN",
+        f"{JL}::test_joined_a_poll_goes_on_under_its_one_lookup_after_an_exit_it_carried_out_itself",
+        "oms/turns.py",
+        "an exit carried out in a poll ends the poll's round",
+        ("self.spent, self._in = bool(outer) and (spent or self.spent), outer", 'self.spent, self._in = False, ""'),
+    ),
+    b(
+        "JOIN",
+        f"{JL}::test_joined_a_wait_for_a_cancel_that_was_broken_off_says_nothing_of_how_long_one_takes",
+        "oms/sender.py",
+        "a wait that was broken off counts as the time a cancel takes",
+        ("if ok or not self._broke_off:", "if True:"),
+    ),
+    b(
+        "JOIN",
+        f"{JL}::test_joined_a_trade_under_two_stops_is_kept_under_them_in_an_outage_and_not_paged_as_bare",
+        "risk/database_lost.py",
+        "only the trade's own stop is asked for, so two smaller ones count as none",
+        ("for i in [stop, *others]:", "for i in [stop]:"),
+    ),
+    b(
+        "JOIN",
+        f"{JL}::test_joined_the_time_an_exit_needs_in_an_outage_counts_every_stop_it_cancels",
+        "oms/manager.py",
+        "the second stop's cancel is not counted before the cut-off",
+        ("+ 3 * others", "+ 0 * others"),
+    ),
+    b(
+        "JOIN",
+        f"{JL}::test_joined_a_trade_s_own_stop_does_not_end_the_hold_for_an_order_nobody_knows",
+        "oms/manager.py",
+        "the trade's own resting stop counts as free lots while an order nobody knows may be out",
+        ("own = 0 if unlisted else sum(", "own = sum("),
+        ("if not (unlisted and x is t)", "if True"),
+    ),
+]
 
 
 def main(argv: list[str]) -> int:
