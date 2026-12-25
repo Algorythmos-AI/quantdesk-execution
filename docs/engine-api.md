@@ -242,9 +242,9 @@ entry's.
 Everything an engine needs to trade without quantdesk-api. `/v1/reconcile/{engine}` returns the `reconcile` object.
 
 The answer does not wait for the broker for ever (B1). A poll holds the gateway's lock while its broker reads are
-under way (up to the adapter's read limit each). A state read waits 2 s for that lock, as long as a hold lasts before
-it is logged as slow: behind a healthy poll it has the lock and the answer is built fresh. When it cannot have it, it
-is given the **kept** answer: this engine's state as it was last built under the lock (at the end of the last poll
+under way (up to the adapter's read limit each). A state read waits 1 s for that lock (`STATE_LOCK_S`: the wait
+and the answer together stay inside the shortest engine read timeout; a hold is logged as slow from 2 s): behind a
+healthy poll it has the lock and the answer is built fresh. When it cannot have it, it is given the **kept** answer: this engine's state as it was last built under the lock (at the end of the last poll
 that came to its end, or at this engine's own last read, whichever is later), whole. A poll keeps nothing half-way,
 and a poll that raised keeps nothing at all: the earlier answer stays. (An engine's own read that has the lock after
 a poll that raised is built from the gateway's state as that poll left it, as it always was, and is kept like any

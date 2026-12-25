@@ -1516,7 +1516,7 @@ it is answered from the kept state: the last answer built under the lock, at mos
 one a poll that raised left, with `as_of` the time of the answer and `reconcile.as_of` the time of the view behind
 it. Older, or with none kept, the read waits for the lock. A poll that held the lock for more than 2 s logs
 `gateway_lock_held` with its slowest view read. Red/green item B1R. The tests of test_b1_kept_state.py shorten the
-wait through a seam in the test process (the module's value is set for the test); the shipped 2 s are waited for
+wait through a seam in the test process (the module's value is set for the test); the shipped 1 s is waited for
 real by test_b1_slow_broker_read.py.
 
 - `test_b1_the_bounds_of_these_tests_are_the_codes_own`
