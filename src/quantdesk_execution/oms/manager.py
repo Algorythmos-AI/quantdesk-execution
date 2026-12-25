@@ -443,7 +443,7 @@ class OMS:
         # the wrong size (a partial's remainder after its sell was refused): cancel, confirm and rest follow, and
         # the read never eats into those three.
         gone = not t.stop_broker_id or self._cancel_asked(t.stop_broker_id)
-        with self.s.spending(t.trade_id, 1 if gone else RESIZE_CALLS):
+        with self.s.spending(t.trade_id, self.s.outage.stop_calls() if gone else RESIZE_CALLS):
             self._protect(t, positions, open_orders)
 
     def _protect(self, t: Trade, positions: Mapping[str, Position], open_orders: list[BrokerOrder]) -> None:
@@ -515,7 +515,7 @@ class OMS:
             if not self._cancel_asked(cur.id):
                 # every lot is under its stop and this gateway never asked for its cancel: what the trade still
                 # holds (a partial that sold, an exit that stopped before its cancel) goes back to the windows
-                self.s.release(t.trade_id)
+                self._stop_is_back(t)
             self._protection_seen(t, cur)
             self._stop_limit_watch(t, cur, positions, open_orders)
             return  # protected at the broker
@@ -542,7 +542,9 @@ class OMS:
                 if not had:
                     self.s.release(t.trade_id)
                 return
-            ok, o = self.s.confirm_terminal(cur.id, priority=True)
+            keep = RESIZE_CALLS if not self.s.outage.way_back() else self.s.outage.stop_calls()
+            with self.s.spending(t.trade_id, keep):
+                ok, o = self.s.confirm_terminal(cur.id, priority=True)
             if o is not None:
                 self._book_sell(t, o)
             if not ok:
@@ -639,8 +641,12 @@ class OMS:
         t.stop_move_cancel = ""
         t.stop_move_tries, t.stop_move_retry_at = 0, ""
         t.stop_cid, t.stop_broker_id = leg.cid, leg.broker_id or ""
-        self.s.release(t.trade_id)  # the stop rests again: what the trade still held goes back to the window
+        self._stop_is_back(t)  # the stop rests again: what the trade still held goes back to the window
         self.note(t, "PROTECTED", t.held)
+
+    def _stop_is_back(self, t: Trade) -> None:
+        """What the trade held goes back; past the cut-off (DB-3) all but the read of that stop at the broker."""
+        self.s.release(t.trade_id, keep=self.s.outage.stop_calls() - 1 if self.s.outage.late() else 0)
 
     def _never_arrived(self, t: Trade) -> bool:
         """The trade's stop was given back to it after a crash (`_relink`) and the broker never had it: no stop was
@@ -905,7 +911,7 @@ class OMS:
         halt_unknown_ok: bool = False,
     ) -> bool:
         """`_exit`, with the trade's protective calls using the calls it holds (broker/budget.py)."""
-        with self.s.spending(t.trade_id, TAIL_CALLS):
+        with self.s.spending(t.trade_id, self._calls_after()):
             return self._exit(
                 t,
                 qty,
@@ -918,6 +924,11 @@ class OMS:
                 requester=requester,
                 halt_unknown_ok=halt_unknown_ok,
             )
+
+    def _calls_after(self, part: bool = False) -> int:
+        """What a trade holds once its stop's cancel is asked: for a fresh position, the sell and the stop rested
+        again, for a part's stop made whole, and with the lease store lost for taking the sell back (DB-3)."""
+        return TAIL_CALLS + (PARTIAL_CALLS if part else 0) + self.s.outage.way_back()
 
     def _exit(
         self,
@@ -988,11 +999,11 @@ class OMS:
             # with room: this poll's two reads before the tail, too. Without it, and with a stop that still rests
             # and was never asked to go (a partial's remainder after its sell was refused), what the trade holds is
             # for putting every lot back under one stop: this exit's reads never eat into it, and it waits.
-            topped = self.s.reserve(t.trade_id, TAIL_CALLS + 2)
+            topped = self.s.reserve(t.trade_id, self._calls_after() + 2)
             if not topped and t.stop_broker_id and not self._cancel_asked(t.stop_broker_id):
                 self.note(t, "EXIT_DEFERRED_BUDGET")
                 return False
-        elif not self.s.budget_room(EXIT_CALLS):
+        elif not self.s.budget_room(EXIT_CALLS + self.s.outage.way_back()):
             self.note(t, "EXIT_DEFERRED_BUDGET")
             return False
         try:
@@ -1027,7 +1038,7 @@ class OMS:
         # held here, before the cancel is asked, all or none and counted as made: the cancel, the fresh position
         # read, the sell, the stop rested again, and a partial's two more. What is not used goes back.
         partial = qty < t.held
-        need = (1 if stop_id else 0) + TAIL_CALLS + (PARTIAL_CALLS if partial else 0)
+        need = (1 if stop_id else 0) + self._calls_after(partial)
         asked_before = bool(stop_id) and t.exit_hold_stop == stop_id
         if not self.s.reserve(t.trade_id, need) and not (asked_before and self.s.holding(t.trade_id) >= 2):
             self.note(t, "EXIT_DEFERRED_BUDGET")
@@ -1063,11 +1074,13 @@ class OMS:
             self._note_late(t, requester)  # DB-3: the stop's cancel took too long: no sell, the stop goes back
             self.protect(t, positions, open_orders)
             return False
-        if qty < t.held and not self.s.reserve(t.trade_id, TAIL_CALLS - 1 + PARTIAL_CALLS):
+        partial = qty < t.held
+        if (partial or self.s.outage.way_back()) and not self.s.reserve(t.trade_id, self._calls_after(partial) - 1):
             # a partial goes on only while the trade holds all that follows: the remainder's stop, the sell, and the
             # three calls that put every lot back under one stop when the sell is refused. Earlier polls' reads may
             # have used some of what it held, or the broker makes it a partial only now (fewer lots available than
-            # held): without them the whole stop goes back and the sell waits.
+            # held): without them the whole stop goes back and the sell waits. With the lease store lost the same for a
+            # whole close: no sell without the calls that take it back.
             self.note(t, "EXIT_DEFERRED_BUDGET")
             self.protect(t, positions, open_orders)
             return False
@@ -1150,14 +1163,10 @@ class OMS:
             if leg.terminal or leg.state is S.ABSENT:
                 break
             if self.now() - sent >= dt.timedelta(seconds=self.cfg.sell_timeout_s):
-                if leg.broker_id:
-                    self.s.cancel(leg.broker_id)
-                    ok, _ = self.s.confirm_terminal(leg.broker_id, priority=True)
-                    if not ok:
-                        self.note(t, "EXIT_CANCEL_UNCONFIRMED")
-                        if leg.broker_id:
-                            self._book_leg(t, leg.broker_id)
-                        return False  # the next poll follows it again
+                if leg.broker_id and not self._take_back(t, leg.broker_id):
+                    self.note(t, "EXIT_CANCEL_UNCONFIRMED")
+                    self._book_leg(t, leg.broker_id)
+                    return False  # the next poll follows it again
                 break
             if self.past_deadline():
                 self.note(t, "EXIT_WORKING")
@@ -1174,6 +1183,18 @@ class OMS:
         self.save(t)
         self.protect(t, positions, open_orders)
         return False
+
+    def _take_back(self, t: Trade, sell_id: str) -> bool:
+        """Cancel the working sell and confirm. A cancel that our own budget refused is not on its way: one read (it
+        may have filled), and on. With the lease store lost the calls held for this are used: the first cancel, and one
+        read that leaves what the stop needs; asked again, the cancel uses a free call only."""
+        asked, lost = self._cancel_asked(sell_id), self.s.outage.way_back() > 0
+        after = self.s.outage.stop_calls() + (2 if t.stop_broker_id else 0)  # a part's stop goes first: two more
+        with self.s.spending(t.trade_id, after) if lost else contextlib.nullcontext():
+            with self.s.spending("", 0) if lost and asked else contextlib.nullcontext():
+                self.s.cancel(sell_id)
+            once = self.s.no_call and not (lost and asked)
+            return self.s.confirm_terminal(sell_id, priority=True, polls=1 if once else None)[0]
 
     def _book_leg(self, t: Trade, broker_id: str) -> None:
         cid = self.s.ob.by_broker_id.get(broker_id)

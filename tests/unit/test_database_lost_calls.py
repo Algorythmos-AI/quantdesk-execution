@@ -160,7 +160,7 @@ def test_db3_parts_asked_for_in_an_outage_end_whole_under_their_stops(tmp_path: 
 def test_db3_a_stop_stays_when_the_calls_of_its_way_back_cannot_be_held(tmp_path: Path, who: str) -> None:
     s = Many(tmp_path, (1, 1))
     s.lose()
-    s.run(40 if who != "rule" else 46)
+    s.run(40)
     s.r.gw.oms.deadline = None
     # a close's own seven, and not the three of its way back (an engine's post reads the account first: three more)
     s.use_up(leave=12 if who == "engine" else 9)
@@ -170,6 +170,7 @@ def test_db3_a_stop_stays_when_the_calls_of_its_way_back_cannot_be_held(tmp_path
         t = s.trades[0]
         s.r.oms.flatten_isolated(t, "KILL", s.r.gw.positions, s.r.gw.open_orders)
     else:
+        s.r.clock.t += dt.timedelta(seconds=46 - s.age)
         s.r.gw.database_lost._failed, s.r.gw.database_lost._started = 3, True
         s.r.gw.database_lost._poll()
     assert s.seen("cancel stop") == [] and s.under_stops()
@@ -291,4 +292,5 @@ def test_db3_on_the_way_back_the_trades_without_any_stop_come_first(tmp_path: Pa
     s.calls.clear()
     s.poll()
     assert s.seen("place stop", 1)[0] < s.seen("cancel limit", 0)[0]
-    assert s.under_stops()
+    # past the cut-off no stop is cancelled, a part's short one neither: those lots stay under it
+    assert (s.stop_of(0), s.stop_of(1)) == (1, 1) and not s.sells(0) and not s.sells(1)

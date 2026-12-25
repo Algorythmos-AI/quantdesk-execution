@@ -27,7 +27,8 @@ An entry's own traffic is routine: its lookups, the confirmation of its cancel, 
 Held calls (`reserve`). A stop is never cancelled unless the calls to sell or to rest it again are already held.
 Before a stop's cancel is asked the trade holds what follows it, all or none: the cancel, the fresh position read,
 the sell and the stop rested again (a partial three more, a stop cancelled only to be rested at another size three
-in all). A held call is room taken out of its window for as long as it is held (the budget itself sets no time limit; oms `CANCEL_OVERDUE_S` bounds a cancel that never lands): no other
+in all; while the lease store is lost WAY_BACK_CALLS more, for taking the sell back).
+A held call is room taken out of its window for as long as it is held (the budget itself sets no time limit; oms `CANCEL_OVERDUE_S` bounds a cancel that never lands): no other
 traffic can use it, however long the broker takes to confirm the cancel. Only that trade's own calls use them
 (`spending`), in the order they are needed: a read or a cancel never takes the call the sell or the stop needs
 and a sell never takes the stop's (HELD_KEEP); a read-back uses the windows first, and the reads of a cancel's
@@ -66,6 +67,9 @@ SEND_RESERVE: Final = 2  # protective calls no read-back ever takes: a sell and 
 # stop's cancel and read-back when the sell is refused and the whole trade goes back under one stop.
 TAIL_CALLS: Final = 3
 PARTIAL_CALLS: Final = 3
+# DB-3: added to those while the lease store cannot renew: from the cut-off a sell still working is taken back, so the
+# sell's cancel, the read that shows it landed, and the read that shows the stop resting again are held from the start
+WAY_BACK_CALLS: Final = 3
 # a stop cancelled to be rested at another size, or as another type: its cancel, the one read that shows the cancel
 # has landed (in whichever poll that is), and the stop
 RESIZE_CALLS: Final = 3
@@ -200,11 +204,15 @@ class RateBudget:
         with self._lock:
             return len(self._holds.get(key, ()))
 
-    def release(self, key: str) -> None:
-        """Give back what `key` still holds: those calls were never made, so their room is free again at once."""
+    def release(self, key: str, keep: int = 0) -> None:
+        """Give back what `key` still holds, all but `keep`: those calls were never made, so their room is free again
+        at once."""
         with self._lock:
-            for name in self._holds.pop(key, ()):
+            held = self._holds.pop(key, [])
+            for name in held[keep:]:
                 self._w[name].held -= 1
+            if held[:keep]:
+                self._holds[key] = held[:keep]
 
     @contextmanager
     def spending(self, key: str, reads_keep: int = TAIL_CALLS) -> Iterator[None]:
@@ -223,11 +231,21 @@ class RateBudget:
         """Inside, this thread's read-backs use the windows only, never a held call: a cancel's confirmation is
         read up to twenty times, and what a trade holds is for what comes after it."""
         before = getattr(self._spender, "reads_keep", TAIL_CALLS)
-        self._spender.reads_keep = NO_HELD_READS
+        self._spender.reads_keep, self._spender.outside = NO_HELD_READS, before
         try:
             yield
         finally:
             self._spender.reads_keep = before
+
+    @contextmanager
+    def held_read(self) -> Iterator[None]:
+        """Inside `polling`: one read-back that may use a held call after all, down to what the trade keeps. For a
+        cancel that was sent while the windows are used up: until it is read back its lots have nothing."""
+        self._spender.reads_keep = getattr(self._spender, "outside", TAIL_CALLS)
+        try:
+            yield
+        finally:
+            self._spender.reads_keep = NO_HELD_READS
 
     def set_floor(self, n: int) -> None:
         """How many protective calls routine lookups never take (at most the window)."""

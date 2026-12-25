@@ -35,6 +35,7 @@ from quantdesk_core.errors import FailClosedError
 from quantdesk_execution.broker.base import (
     CALL_CONNECT_S,
     CALL_READ_S,
+    LOCAL_BUDGET,
     RELAY_PATHS,
     AccountUnverified,
     BrokerError,
@@ -514,7 +515,7 @@ class AlpacaBroker:
         try:
             self.budget.take(pool)
         except BudgetExhausted as e:
-            raise RateLimited("local budget") from e  # not sent at all: nothing to resolve
+            raise RateLimited(LOCAL_BUDGET) from e  # not sent at all: nothing to resolve
         try:
             r = self._c.request(method, path, json=dict(body) if body is not None else None)
         except httpx.HTTPError as e:

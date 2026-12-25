@@ -42,6 +42,7 @@ from typing import TYPE_CHECKING, Final
 
 from quantdesk_execution.broker import statuses
 from quantdesk_execution.broker.base import CALL_READ_S
+from quantdesk_execution.broker.budget import WAY_BACK_CALLS
 from quantdesk_execution.oms.manager import DATABASE_LOST, HELD_DATABASE_LOST
 from quantdesk_execution.oms.sender import SELL_CALLS, Outage
 from quantdesk_execution.oms.trades import Trade
@@ -104,6 +105,9 @@ class DatabaseLost(Outage):
     def keeps_trying(self, trade_id: str) -> bool:
         return self.late() and trade_id not in self._given_up
 
+    def way_back(self) -> int:
+        return WAY_BACK_CALLS if self.gw.lease.outage_s() is not None else 0
+
     def closing(self) -> bool:
         age = self.gw.lease.unrenewed_s()
         return age is not None and age >= START_S and self._failed >= FAILED_RENEWALS
@@ -146,6 +150,7 @@ class DatabaseLost(Outage):
         self._failed += 1
         if self._failed == 1:
             self._given_up = {t.trade_id for t in self.gw.oms.active() if t.protect_given_up}
+        self._hold_calls()
         self.put_back()
         if (self.gw.lease.unrenewed_s() or 0.0) >= START_S:  # with a slow broker the third miss can come too late
             self._end_entries()
@@ -154,14 +159,36 @@ class DatabaseLost(Outage):
         """Past the cut-off: the working sells are taken back, and every held trade's stop rests and is read back."""
         if not self.late():
             return
-        for t in self.gw.oms.active():
-            if t.state not in ("open", "exiting") or t.trade_id in self._tried:
+        for t in self._barest_first():
+            if t.trade_id in self._tried:
                 continue
             try:
+                self.gw.oms.s.no_call = False
                 self._put_back(t)
+                if self.gw.oms.s.no_call and self.gw.oms._working_sell(t) is not None:
+                    self._tried.discard(t.trade_id)  # it wanted a call only: tried again after the next read
             except Exception as e:  # noqa: BLE001 — a full disk, a lost read: tried again at the next poll
                 self._bare.add(t.trade_id)
                 self.gw.log("database_lost_put_back_failed", error=e.__class__.__name__)
+
+    def _barest_first(self) -> list[Trade]:
+        """The trades of the way back in its order: those with no stop at all, then the parts, whose rest has one."""
+        oms = self.gw.oms
+        held = [t for t in oms.active() if t.state in ("open", "exiting") and t.held > 0]
+        return sorted(held, key=lambda t: bool(t.stop_broker_id) and not oms._cancel_asked(t.stop_broker_id))
+
+    def _hold_calls(self) -> None:
+        """At the start of every poll that could not renew, before anything else takes a call: a trade whose stop is off
+        holds the calls of its way back, also when its sell began before the outage or its calls were used up."""
+        oms = self.gw.oms
+        for t in self._barest_first():
+            sell, rests = oms._working_sell(t), bool(t.stop_broker_id)
+            if sell is None and rests:
+                continue  # under its stop, or its cancel is out and the exit holds what follows
+            n = self.stop_calls() + (2 if rests else 0)
+            if sell is not None:
+                n += 1 if oms._cancel_asked(sell.broker_id or "") else 2
+            oms.s.reserve(t.trade_id, n)
 
     def _put_back(self, t: Trade) -> None:
         gw, oms = self.gw, self.gw.oms
@@ -178,10 +205,12 @@ class DatabaseLost(Outage):
                 return
             stop = t.stop_broker_id
             if oms._working_sell(t) is None and stop and not oms._cancel_asked(stop):
-                o = oms.s.read_id(stop, priority=True)
+                with oms.s.spending(t.trade_id, 0):
+                    o = oms.s.read_id(stop, priority=True)
                 if o is not None and statuses.is_resting_protection(o) and o.remaining >= t.held:
                     self._kept[t.trade_id] = stop
                     self._bare.discard(t.trade_id)
+                    oms.s.release(t.trade_id)
 
     def poll(self) -> None:
         """After everything the poll does by itself to protect or close a position."""
