@@ -13698,7 +13698,7 @@ BREAKS += [
     ),
     b(
         "AUTOARM",
-        f"{AT}::test_take_report_of_a_take_is_given_up_at_the_deadline_also_when_the_arming_is_gone",
+        f"{AED}::test_edge_a_take_still_owed_at_the_deadline_is_not_told",
         "auto_arm/chain.py",
         "a take is told after 09:59",
         (

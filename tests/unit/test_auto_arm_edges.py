@@ -137,6 +137,15 @@ def test_edge_the_api_refusing_to_hear_of_a_refusal_drops_nothing_later(tmp_path
     assert w.night().status == night.TAKEN
 
 
+@pytest.mark.parametrize(("at", "told"), [((9, 58, 59), 1), ((9, 59, 0), 0)])
+def test_edge_a_take_still_owed_at_the_deadline_is_not_told(tmp_path: Path, at: Any, told: int) -> None:
+    w = World(tmp_path)
+    w.at(*at)
+    w.chain._owe("2026-12-01", "2026-12-01T09:47:00-05:00", (), "2026-12-01T16:00:00-05:00", w.t)
+    w.chain.step(None)
+    assert [r["taken"] for r in w.reports] == [True] * told
+
+
 def test_edge_a_long_list_of_codes_is_logged_short(tmp_path: Path) -> None:
     w = World(tmp_path)
     w.report_answers = [(422, tuple(f"C{i}" for i in range(40)))]
