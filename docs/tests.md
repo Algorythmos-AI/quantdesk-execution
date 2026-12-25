@@ -629,6 +629,10 @@ in the order list). `doubles/real_reads.py` puts the real adapter's reads, pause
 unit/test_sell_unread.py (a sell no lookup answers for, V3-6; an order every lookup answers "not there" for, V3-1) and
 unit/test_lost_order_edges.py (each edge of the rule that settles a lost order, V3-7).
 
+unit/test_two_stops.py (a trade with two stops, on a broker that refuses a sell beyond the free lots and on one that
+takes it, LO-1), unit/test_own_id_pauses.py (one pause per order for lookups by our own id, LO-3) and
+unit/test_closes_under_load.py (closes with every routine call used, LO-4). LO-2 and LO-5: see `scripts/red_green.py`.
+
 ## Re-review (A, B, C, D5)
 
 The re-review's items, its reviewer-GREEN guards (`G-E*`) and the core re-pin's Pager.check. Tests in

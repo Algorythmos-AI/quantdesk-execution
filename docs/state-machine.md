@@ -69,3 +69,28 @@ Rules the table enforces:
 
 `entering` → `open` (filled; for a partial, after the H1 sequence) → `exiting` → `closed`; `entering` → `aborted`
 (nothing filled); `entering` → `absent` (the entry's outcome could not be found) → `entering` again on late evidence.
+
+### A trade may have more than one stop
+
+After a lost sell of a part two stops rest. Every stop is known from the trade's own protect legs and from the broker's
+lists, and before any sell (an exit, a flatten, a kill, a stop move) each one is confirmed ended by its own order's
+answer or by its row in the order history. A 404 or a missing row confirms nothing. When no answer tells a stop's end,
+it is taken as ended by the views alone: two fresh ones in a row that show every lot held and free, if this gateway
+asked for its cancel or its own lookup answered 404; else views that agree for 30 s. Until then nothing is sold.
+
+### How long lots can be without a stop or a sell
+
+Measured with the broker double and the real adapter's reads, every other answer good. A longer fault lasts longer.
+
+| What fails | Without a stop or a sell | Page |
+|---|---|---|
+| a stop ended or an entry filled, its lookups dead or refused | 2 to 4 s (the order history tells) | none, or `PROTECT_MISSING` |
+| an entry filled, its lookup by the broker's id answers 404 (V3-1) | up to 46 s | `UNKNOWN_POSITION`, `DISARMED_RECONCILE_MISMATCH` |
+| a stop's cancel for an exit is out, then its lookups die | up to 16 s | none |
+| a stop's send was lost and never arrived, lookups dead | 20 s; 30 s when they answer 404 | `ORDER_OUTCOME_UNKNOWN`, `PROTECT_MISSING` |
+| a sell's send was lost and never arrived | about 120 s, up to 129 s after a crash (the window above) | `ORDER_OUTCOME_UNKNOWN` |
+| an entry filled in part, past its time limit, its lookups 404 or 429 | up to 55 s at a time: a sell is on offer for 5 s in about every 60 s, until it fills | `PROTECT_FAILED_CLOSING` |
+| no call left in any window when a stop's cancel lands late | up to 12 s | `BROKER_VIEW_STALE` |
+| the order lookups and the open orders both unread | while it lasts | `BROKER_VIEW_STALE` |
+| a stop ended, and its lookups and the order history both unread | 32 s, if the views agree | `NO_STOP_ORDER_UNKNOWN` |
+| the broker refuses every stop, then every sell | while it lasts | `PROTECT_FAILED_CLOSING`, `LATCH_UNPROTECTED` |
