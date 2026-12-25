@@ -12,6 +12,7 @@ Order lookups (`get`, by client id) come in two kinds, and both use the routine 
 
     priority   the read-backs of the protective paths themselves (the stop read before its cancel, the confirmation
                of a cancel, the working sell followed to its end, a stop or sell leg whose send was not answered),
+               the open orders and the positions read for the closes when no routine call is left (`closing_reads`),
                and the order list read for an entry no lookup answers for, whose lots may have no stop (four a
                minute at most, oms `ENTRY_LIST_S`: the poll's own reads leave the routine window next to nothing).
                They may take any free protective call but the last SEND_RESERVE: however often a cancel's
@@ -33,7 +34,7 @@ in all). A held call is room taken out of its window for as long as it is held (
 traffic can use it, however long the broker takes to confirm the cancel. Only that trade's own calls use them
 (`spending`), in the order they are needed: a read or a cancel never takes the call the sell or the stop needs
 and a sell never takes the stop's (HELD_KEEP); a read-back uses the windows first, and the reads of a cancel's
-confirmation use the windows only (`polling`). A held call that is used is counted in its window as a call made
+confirmation use the windows only (`polling`), but for the one held for it (`held_read`). A held call that is used is counted in its window as a call made
 at that moment. The calls stay held across polls until the stop rests again or the trade is closed (`release`:
 what was not used goes back to its window at once). `reserve` holds under the budget's own lock, so it is atomic
 whatever thread asks; `room` followed by `take` is not, and nothing that cancels a stop relies on that pair.

@@ -1474,10 +1474,10 @@ class Gateway:
             for t in list(self.oms.active()):
                 try:
                     self.oms.settle_lost(t, account is not None, self.positions, self.open_orders)
+                    if account is None:
+                        self.oms.follow_cancel(t)
                 except Exception as e:  # noqa: BLE001 — one trade's failure (a full disk) never stops the poll
                     self._page_once(getattr(e, "code", "TRADE_SYNC_FAILED"))
-                if account is None:
-                    self.oms.follow_cancel(t)
             self._watch_conditions()
             # the protective paths run on this poll's view, or on the last one when it is under 30 s old (a 429 or a
             # timeout never skips a stop, a kill or the session-end flatten, E3); reconcile and latches need a fresh one
@@ -2818,7 +2818,8 @@ class Gateway:
         read gave it, with the time that read came back. It is not the snapshot's `mark_price` (`_mark`: the middle
         of a market-data quote, missing exactly when quotes are) and takes nothing from it.
 
-        `_view` alone writes `positions` and `_positions_at`, together and only for a view that came back whole, so
+        `_view` and `_closing_view` alone write `positions` and `_positions_at`, together and only when every read came
+        back, so
         the price is never stamped with the time of a later, failed read or of this answer. The time is taken when
         the positions read returns, not at the end of the view (`last_view`): the broker clock is read in between
         and may take as long as a read is allowed. Both are null when that read did not show the position, when the

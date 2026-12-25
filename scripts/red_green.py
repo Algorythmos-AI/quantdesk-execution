@@ -809,6 +809,78 @@ BREAKS: list[Break] = [
         "what a closed trade left is looked up until another trade has no calls",
         (", looks=None if t.active else 1)", ")"),
     ),
+    b(
+        "LO-12",
+        "unit/test_gone_by_the_views.py::test_lo12_views_that_show_the_stop_gone_every_other_time_do_not_end_it[True-listed]",
+        "oms/manager.py",
+        "one view that shows a stop gone is enough",
+        ("self._gone_views[leg.cid][0] < 2:", "self._gone_views[leg.cid][0] < 1:"),
+    ),
+    b(
+        "LO-12",
+        "unit/test_gone_by_the_views.py::test_lo12_views_that_show_the_stop_gone_every_other_time_do_not_end_it[False-lot held]",
+        "oms/manager.py",
+        "the views that show a stop gone need not come in a row",
+        ("                self._gone_views.pop(x.cid, None)\n", "                pass\n"),
+    ),
+    b(
+        "LO-12",
+        "unit/test_gone_by_the_views.py::test_lo12_an_old_404_of_a_stop_that_was_read_resting_since_counts_no_longer",
+        "oms/manager.py",
+        "an old 404 of a stop counts for good",
+        ("            self._said_gone.discard(cid)\n", "            pass\n"),
+    ),
+    b(
+        "LO-12",
+        "unit/test_gone_by_the_views.py::test_lo12_an_old_404_of_a_stop_that_was_read_resting_since_counts_no_longer",
+        "oms/manager.py",
+        "only one of the lookups of a stop clears its old 404",
+        ("        sender.answered = lambda cid: self._heard(cid, True)\n", ""),
+    ),
+    b(
+        "LO-12",
+        "unit/test_gone_by_the_views.py::test_lo12_a_stop_whose_send_got_no_answer_may_still_arrive_for_20_s",
+        "oms/manager.py",
+        "a stop whose send got no answer is gone after two views",
+        ("return self.now() - leg.sent_at >= PROTECT_WINDOW\n\n    def _unseen", "return True\n\n    def _unseen"),
+    ),
+    b(
+        "LO-12",
+        "unit/test_gone_by_the_views.py::test_lo12_a_buy_told_filled_without_its_price_has_its_stop_once_the_order_list_shows_it",
+        "oms/manager.py",
+        "a filled buy without its price is opened without asking the order list",
+        (
+            "known = t.option and leg.terminal and (not leg.filled_qty or leg.avg_price is not None)",
+            "known = t.option and leg.terminal",
+        ),
+    ),
+    b(
+        "LO-12",
+        "unit/test_gone_by_the_views.py::test_lo12_a_buy_told_filled_without_its_price_has_its_stop_once_the_order_list_shows_it",
+        "oms/manager.py",
+        "the order list is read without the order it is asked for",
+        ("        legs.append(asked)  # its own end may be known already: then neither line above has it (LO-2)\n", ""),
+    ),
+    b(
+        "LO-12",
+        "unit/test_gone_by_the_views.py::test_lo12_a_buy_that_waits_unfilled_is_no_lot_without_a_stop",
+        "oms/manager.py",
+        "a buy that waits unfilled is paged as a lot without a stop",
+        (
+            "            if t.held <= 0:\n                continue\n            sell = self._working_sell(t)",
+            "            sell = self._working_sell(t)",
+        ),
+    ),
+    b(
+        "LO-12",
+        "unit/test_gone_by_the_views.py::test_lo12_a_read_after_a_cancel_that_raises_is_one_trades_failure",
+        "gateway.py",
+        "an error of the read after a cancel ends the poll",
+        (
+            '                    if account is None:\n                        self.oms.follow_cancel(t)\n                except Exception as e:  # noqa: BLE001 — one trade\'s failure (a full disk) never stops the poll\n                    self._page_once(getattr(e, "code", "TRADE_SYNC_FAILED"))\n',
+            '                except Exception as e:  # noqa: BLE001 — one trade\'s failure (a full disk) never stops the poll\n                    self._page_once(getattr(e, "code", "TRADE_SYNC_FAILED"))\n                if account is None:\n                    self.oms.follow_cancel(t)\n',
+        ),
+    ),
 ]
 
 
