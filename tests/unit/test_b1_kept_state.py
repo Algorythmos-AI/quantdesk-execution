@@ -473,6 +473,20 @@ def test_b1_no_answer_says_armed_after_a_poll_has_read_the_owners_withdrawal(tmp
     r.gw.lock = real
 
 
+def test_b1_no_answer_says_armed_after_a_poll_has_read_a_newer_arming_that_is_refused(tmp_path: Path) -> None:
+    """The same when the source serves a newer arming that this service refuses: the older one is over."""
+    r = _protected(tmp_path)
+    assert r.gw.engine_state(ENGINE)["armed"] is True  # kept: armed
+    r.clock.sleep(5)
+    r.arm_record = json.loads(json.dumps(r.arm_doc(env="paper")))
+    real = r.gw.lock
+    with poll_stopped_in(r, r.gw, "_mirror_marker"):  # the step after the arming is read
+        assert r.gw.arming is None and "ENV_MISMATCH" in r.gw.arm_refused
+        read = _waits(r)
+    assert read.answer["armed"] is False and read.answer["arm_expires_at"] is None
+    r.gw.lock = real
+
+
 def test_b1_no_answer_from_before_an_arming_was_taken_is_given_after_it(tmp_path: Path) -> None:
     """The arming changes the other way: a kept answer says there is none, and a poll has taken a new one."""
     r = Rig(tmp_path)

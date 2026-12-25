@@ -290,18 +290,37 @@ def test_owner_stop_his_own_arming_after_it_is_not_touched_by_it(tmp_path: Path)
     assert _his(r) and _rows(r) == []
 
 
-def test_owner_stop_an_arming_of_his_that_is_refused_is_on_the_disk_at_once_and_written_once(tmp_path: Path) -> None:
-    """The automatic arming stays in force here until its end: the disarm does not wait for that."""
+def test_owner_stop_an_answer_that_is_no_arming_is_on_the_disk_at_once_and_written_once(tmp_path: Path) -> None:
+    """The api serves something else, which cannot be read as an arming: the automatic one stays in force here until its
+    end, and the disarm does not wait for that."""
+    r = _first_night(tmp_path)
+    taken_and_confirmed(r)
+    r.arm_record = {
+        **r.arm_doc(env="paper", issued_at=(r.clock() + dt.timedelta(seconds=1)).isoformat()),
+        "actor": None,
+    }
+    _polls(r, 1)
+    seen = (r.data / night.FILE).read_bytes()
+    assert r.gw.arm_refused == ["ARM_INVALID"] and night.read(r.data).status == night.TAKEN and _his(r)
+    _polls(r, 5)
+    assert (r.data / night.FILE).read_bytes() == seen
+    r.restart()  # a restart under an automatic arming is a fault as ever
+    assert _his(r) and marker.read(r.data).code == "AUTO_RESTART" and _rows(r) == []
+
+
+def test_owner_stop_an_arming_of_his_that_is_refused_ends_the_night_at_that_poll(tmp_path: Path) -> None:
+    """The api serves his new arming, so the automatic one is over, whatever this service has against his."""
     r = _first_night(tmp_path)
     taken_and_confirmed(r)
     r.arm_record = r.arm_doc(env="live", issued_at=(r.clock() + dt.timedelta(seconds=1)).isoformat())
     _polls(r, 1)
     seen = (r.data / night.FILE).read_bytes()
-    assert r.gw.arm_refused and night.read(r.data).status == night.TAKEN and _his(r)
+    assert "ENV_MISMATCH" in r.gw.arm_refused and night.read(r.data).status == night.ENDED and _his(r)
     _polls(r, 5)
     assert (r.data / night.FILE).read_bytes() == seen
-    r.restart()  # a restart under an automatic arming is a fault as ever
-    assert _his(r) and marker.read(r.data).code == "AUTO_RESTART" and _rows(r) == []
+    r.restart()  # no automatic arming is in force any more: no fault
+    _polls(r, 2)
+    assert _his(r) and not marker.read(r.data).present and _rows(r) == []
 
 
 @pytest.mark.parametrize("what", ["fault", "kill"])

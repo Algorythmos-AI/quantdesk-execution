@@ -12559,6 +12559,7 @@ ATO, AWA = "unit/test_auto_arm_told.py", "unit/test_auto_arm_wait.py"
 AST, AOR = "unit/test_auto_arm_stops.py", "unit/test_auto_arm_order.py"
 ASE = "unit/test_auto_arm_send.py"
 ADR = "unit/test_disarm_report.py"
+ANW = "unit/test_auto_arm_newer.py"
 AED = "unit/test_auto_arm_edges.py"
 AOS = "unit/test_auto_arm_owner_stop.py"
 AFI, AP = "unit/test_auto_arm_figures.py", "unit/test_auto_arm_api.py"
@@ -15087,14 +15088,14 @@ BREAKS += [
     ),
     b(
         "AUTOARM",
-        f"{AOS}::test_owner_stop_an_arming_of_his_that_is_refused_is_on_the_disk_at_once_and_written_once",
+        f"{AOS}::test_owner_stop_an_answer_that_is_no_arming_is_on_the_disk_at_once_and_written_once",
         "auto_arm/chain.py",
         "his disarm is written at every poll",
         ("not self._noted or self._night.owner_disarmed:", "not self._noted:"),
     ),
     b(
         "AUTOARM",
-        f"{AOS}::test_owner_stop_an_arming_of_his_that_is_refused_is_on_the_disk_at_once_and_written_once",
+        f"{AOS}::test_owner_stop_an_answer_that_is_no_arming_is_on_the_disk_at_once_and_written_once",
         "auto_arm/chain.py",
         "his disarm waits for the night's end to reach the disk",
         (
@@ -15239,16 +15240,6 @@ BREAKS += [
     ),
     b(
         "AUTOARM",
-        f"{ADR}::test_disarm_report_of_the_poll_that_first_reads_his_arming_holds_it_over_a_restart",
-        "gateway.py",
-        "an arming that is not armed writes the armed marker",
-        (
-            "            self._persist_disarms()\n        self._marker(self.armed())",
-            "            self._persist_disarms()\n        self._marker(True)",
-        ),
-    ),
-    b(
-        "AUTOARM",
         f"{ADR}::test_disarm_report_of_the_poll_that_first_reads_his_arming_holds_it_with_no_file",
         "gateway.py",
         "what is over an arming is only in the file",
@@ -15318,6 +15309,67 @@ BREAKS += [
             "            if o.early and raw is not None:\n                o.arm, moved = now_served, True",
             "            if o.early and raw is None:\n                continue\n            if o.early:\n                o.arm, moved = now_served, True",
         ),
+    ),
+    b(
+        "AUTOARM",
+        f"{ANW}::test_newer_arming_that_is_refused_ends_the_older_one",
+        "gateway.py",
+        "the older arming stays in force when the newer one is refused",
+        (
+            "            self._drop_kept()  # G-2: no kept answer says armed once the newer one is read\n            self.arming = None\n",
+            "",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{ANW}::test_newer_automatic_arming_never_takes_the_place_of_one_in_force",
+        "gateway.py",
+        "an automatic arming takes the place of one in force",
+        ("armed=held,", "armed=self.arming is not None,"),
+    ),
+    b(
+        "AUTOARM",
+        f"{ANW}::test_newer_arming_only_a_readable_and_newer_one_ends_the_older",
+        "gateway.py",
+        "an older arming ends the one in force",
+        ("            if rec.issued_at <= self.arming.issued_at:", "            if False:"),
+    ),
+    b(
+        "AUTOARM",
+        f"{ANW}::test_newer_arming_only_a_readable_and_newer_one_ends_the_older",
+        "gateway.py",
+        "an answer that cannot be read ends the arming in force",
+        (
+            '            self.arm_refused = ["ARM_INVALID"]\n',
+            '            self.arm_refused, self.arming = ["ARM_INVALID"], None\n',
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{ANW}::test_newer_arming_only_a_readable_and_newer_one_ends_the_older",
+        "gateway.py",
+        "a read that failed ends the arming in force",
+        (
+            "            self.arm_source_ok = False\n            self._heard",
+            "            self.arm_source_ok, self.arming = False, None\n            self._heard",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{AOS}::test_owner_stop_an_arming_of_his_that_is_refused_ends_the_night_at_that_poll",
+        "gateway.py",
+        "the automatic night goes on under his refused arming",
+        (
+            "            self._drop_kept()  # G-2: no kept answer says armed once the newer one is read\n            self.arming = None\n",
+            "",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{B1K}::test_b1_no_answer_says_armed_after_a_poll_has_read_a_newer_arming_that_is_refused",
+        "gateway.py",
+        "the kept answer says armed after a poll has read a newer arming",
+        ("            self._drop_kept()  # G-2: no kept answer says armed once the newer one is read\n", ""),
     ),
 ]
 

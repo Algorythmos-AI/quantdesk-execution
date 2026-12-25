@@ -1706,6 +1706,8 @@ The chain is `quantdesk_execution.auto_arm`; each module has its own tests and e
 - `test_auto_arm_chain.py`: between the take and the close (confirm lock, the 09:59 drop, kill, latch and reconcile
   block watches, the owed marker, one entry of one contract)
 - `test_auto_arm_clean.py`, `test_auto_arm_eod.py`: the end-of-day judgement, clause by clause, and the 16:45 job
+- `test_auto_arm_newer.py`: once the api serves a newer arming that can be read, the older one is over, his own or the
+  automatic one, also when the newer one is refused; open trades stay protected, nothing is suspended or disarmed
 - `test_auto_arm_owner_stop.py`: the owner's own disarm in the first automatic night: it does not pass and is no fault,
   nor does a night whose end nobody saw; the night's record keeps it, and the journal gets no `disarm` row
 - `test_auto_arm_suspended.py`: the marker told to the api (first poll, every change, every 60 s, one send at a time on

@@ -1051,15 +1051,22 @@ class Gateway:
             self.arm_refused = ["ARM_INVALID"]
             self._page_once("ARM_REFUSED")
             return
-        if self.arming is not None and rec.issued_at <= self.arming.issued_at:
-            return
+        held = self.arming is not None
+        if self.arming is not None:
+            if rec.issued_at <= self.arming.issued_at:
+                return
+            # the api serves a newer one: the older is over, whether or not the new one passes. He made it with the
+            # figures he wants now, and the api holds one arming. What is open stays managed, as at every end of one;
+            # `_mirror_marker` takes the armed marker off after this read
+            self._drop_kept()  # G-2: no kept answer says armed once the newer one is read
+            self.arming = None
         self._hold_over(raw, early)
         issued = rec.issued_at.astimezone(et(dt.date(2000, 1, 1), "00:00").tzinfo).date()
         auto = auto_arm.is_auto(rec)  # judged once by the chain, never restored: it comes before the restore
         judged = None
         if auto:
             judged = self.auto.judge(
-                raw, rec, self.env, lambda: self.pre_arm_codes(rec, account), armed=self.arming is not None,
+                raw, rec, self.env, lambda: self.pre_arm_codes(rec, account), armed=held,
                 starting=lambda: self._starting_codes(account),
             )  # fmt: skip
             if judged is None:

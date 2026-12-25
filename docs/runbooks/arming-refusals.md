@@ -162,6 +162,10 @@ dealt with.
   later nights are off. To stop tonight as well, disarm or set a kill.
 - **You disarm while the service cannot read the api:** it takes effect at the next good read. Until then the service
   takes no entry (`DISARMED_ARM_SOURCE_UNREACHABLE`), and stops and exits go on.
+- **You disarm at the console and arm again by hand, and the service refuses the new arming (`ARM_REFUSED`):** nothing is
+  armed. The earlier arming, automatic or yours, ended when the api served the new one, also when the new one does not
+  pass. No entry goes in; what is open keeps its stop and is closed as ever. The new arming is asked again at every poll
+  and counts from the moment it passes, so put the cause right or arm once more.
 - **You disarm at the console on the first automatic night:** that night does not pass, also when its trade was perfect,
   and it is no fault: no page, no `auto-arm-suspended`. The next automatic night is the one-contract test again. See
   `held` at the 16:45 job below.
