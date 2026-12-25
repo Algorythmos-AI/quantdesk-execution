@@ -107,6 +107,8 @@ class Trade:
     # journalled once), and a stop found missing that has not rested again yet (`rerested` is journalled when it does)
     protected_at: str = ""
     rerest_due: bool = False
+    # FP-1: what a stop or a sell has sold by the broker's word (its cumulative quantity), told without a price so far
+    unpriced: dict[str, int] = field(default_factory=dict)
     notes: list[list[Any]] = field(default_factory=list)
 
     @property
@@ -130,19 +132,32 @@ class Trade:
 
     def book_sell(self, broker_id: str, filled_qty: int, avg: Decimal | None) -> int:
         """Record a sell order's cumulative fill (idempotent: the same report twice books nothing). Returns the new
-        quantity booked."""
-        if not broker_id or filled_qty <= 0 or avg is None:
+        quantity booked. A fill told without its price books nothing yet, but its lots are sold (`told`, `held`)."""
+        if not broker_id or filled_qty <= 0:
             return 0
         before = int(self.sells.get(broker_id, ["0", "0"])[0])
-        if filled_qty <= before:
+        if avg is None and filled_qty > self.told(broker_id):
+            self.unpriced[broker_id] = filled_qty
+        if avg is None or filled_qty <= before:
             return 0
+        if filled_qty >= self.told(broker_id):
+            self.unpriced.pop(broker_id, None)
         self.sells[broker_id] = [str(filled_qty), str(avg)]
         return filled_qty - before
+
+    def told(self, broker_id: str) -> int:
+        """The lots this order has sold by the broker's word, whether or not it has given their price."""
+        return max(int(self.sells.get(broker_id, ["0"])[0]), self.unpriced.get(broker_id, 0))
 
     @property
     def held(self) -> int:
         """Shares or contracts this trade holds, from its own fills (never the account's row)."""
-        return max(self.filled_qty - self.sold_qty, 0)
+        return max(self.filled_qty - sum(self.told(i) for i in {*self.sells, *self.unpriced}), 0)
+
+    @property
+    def result_unknown(self) -> bool:
+        """It sold lots and `realised` cannot say for how much: a fill is told without its price."""
+        return bool(self.unpriced) or (self.avg_entry is None and self.sold_qty > 0)
 
     @property
     def option(self) -> bool:

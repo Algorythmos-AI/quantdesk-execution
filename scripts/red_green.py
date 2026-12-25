@@ -6293,11 +6293,8 @@ BREAKS += [
         "Mutation",
         f"{MT_OMS_EXIT}::test_booking_a_sell_unknown_to_the_outbox_books_nothing",
         "oms/manager.py",
-        "`if leg is not None and leg.filled_qty and leg.avg_price is not None:` -> `if leg is not None or leg.filled...`",
-        (
-            "        if leg is not None and leg.filled_qty and leg.avg_price is not None:\n",
-            "        if leg is not None or leg.filled_qty and leg.avg_price is not None:\n",
-        ),
+        "`if leg is not None and leg.filled_qty:` -> `if leg is not None or leg.filled_qty:`",
+        ("        if leg is not None and leg.filled_qty:\n", "        if leg is not None or leg.filled_qty:\n"),
     ),
     b(
         "Mutation",
@@ -6854,8 +6851,8 @@ BREAKS += [
         "oms/manager.py",
         '`self.note(t, "SELL_FILL_BOOKED", leg.kind, leg.filled_qty)` -> `self.note(t, "XXSELL_FILL_BOOKEDXX", leg.k...`',
         (
-            '                and t.book_sell(leg.broker_id, leg.filled_qty, leg.avg_price)\n            ):\n                self.note(t, "SELL_FILL_BOOKED", leg.kind, leg.filled_qty)\n',
-            '                and t.book_sell(leg.broker_id, leg.filled_qty, leg.avg_price)\n            ):\n                self.note(t, "XXSELL_FILL_BOOKEDXX", leg.kind, leg.filled_qty)\n',
+            '                self._read_once_more(leg)\n            if t.book_sell(leg.broker_id, leg.filled_qty, leg.avg_price):\n                self.note(t, "SELL_FILL_BOOKED", leg.kind, leg.filled_qty)\n',
+            '                self._read_once_more(leg)\n            if t.book_sell(leg.broker_id, leg.filled_qty, leg.avg_price):\n                self.note(t, "XXSELL_FILL_BOOKEDXX", leg.kind, leg.filled_qty)\n',
         ),
     ),
     b(
@@ -18530,6 +18527,66 @@ BREAKS += [
         "jobs.py",
         ((NOT_FLAT_WRITE, ""),),
         "a night that ends holding a delivery blocks nothing: the next arming is allowed",
+    ),
+    b(
+        "FP-1",
+        "unit/test_told_lots.py::test_fp1_with_the_market_below_the_stop_no_second_stop_sells_the_lot_again[1-10.0-lax]",
+        "oms/trades.py",
+        "a lot told as filled without its price is still held",
+        (
+            "sum(self.told(i) for i in {*self.sells, *self.unpriced})",
+            "self.sold_qty",
+        ),
+    ),
+    b(
+        "FP-1",
+        "unit/test_told_lots.py::test_fp1_the_lots_of_an_order_are_counted_once_priced_or_not",
+        "oms/trades.py",
+        "a price that comes leaves its lots open",
+        (
+            "            self.unpriced.pop(broker_id, None)\n",
+            "            pass\n",
+        ),
+    ),
+    b(
+        "FP-1",
+        "unit/test_told_lots.py::test_fp1_a_sell_that_fills_without_its_price_is_followed_by_no_sell_and_no_stop[10.0-lax]",
+        "oms/manager.py",
+        "a sell's fill without a price is passed over at the poll",
+        (
+            '            if t.book_sell(leg.broker_id, leg.filled_qty, leg.avg_price):\n                self.note(t, "SELL_FILL_BOOKED", leg.kind, leg.filled_qty)\n        if t.held <= 0:\n            self._closed(t, t.exit_reason or "exit")\n\n    def _read_once_more',
+            '            if leg.avg_price is not None and t.book_sell(leg.broker_id, leg.filled_qty, leg.avg_price):\n                self.note(t, "SELL_FILL_BOOKED", leg.kind, leg.filled_qty)\n        if t.held <= 0:\n            self._closed(t, t.exit_reason or "exit")\n\n    def _read_once_more',
+        ),
+    ),
+    b(
+        "FP-1",
+        "unit/test_told_lots.py::test_fp1_a_fill_the_stream_told_before_a_crash_is_known_to_the_next_process[sell]",
+        "oms/manager.py",
+        "a new process passes over a fill the journal has without its price",
+        (
+            "            if leg is None or not leg.broker_id or not leg.filled_qty:\n",
+            "            if leg is None or not leg.broker_id or not leg.filled_qty or leg.avg_price is None:\n",
+        ),
+    ),
+    b(
+        "FP-1",
+        "unit/test_told_lots.py::test_fp1_a_stop_shown_late_beside_one_that_filled_in_part_stays_for_its_own_lot",
+        "oms/manager.py",
+        "the lot sold without a price is missing in the count of the stops beside",
+        (
+            "sum(t.told(x) for x in out)",
+            'sum(int(t.sells.get(x, ["0"])[0]) for x in out)',
+        ),
+    ),
+    b(
+        "FP-1",
+        "unit/test_told_lots.py::test_fp1_no_entry_while_a_result_is_unknown_and_a_close_still_goes",
+        "gateway.py",
+        "an unknown result counts as no loss for the next entry",
+        (
+            "        if any(t.result_unknown and t.date ==",
+            "        if any(t.result_unknown is None and t.date ==",
+        ),
     ),
     # edits a reader might make in good faith, each of which the rest of the suite let through
     ef(

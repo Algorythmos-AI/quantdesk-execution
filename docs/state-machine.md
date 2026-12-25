@@ -330,8 +330,14 @@ wait for as long as that lasts: the stop rests on, and `EXIT_STOP_UNCONFIRMED` i
 
 A fill the broker tells without its price (LO-19) is a fill: an option's stop rests at once, for its level comes from the
 intent. The price is asked for in two polls, then every 30 s, by the order's id and in the order list, until it is known, also
-for a trade that closed that day. Until then the trade's loss counts as nothing in the loss limits, and a sale without a
-price is not booked.
+for a trade that closed that day.
+
+A filled quantity is a fact about lots, the price is only for the books (FP-1). The lots a stop or a sell is told to have sold
+leave the trade at once (`Trade.held`), also when the order is the stop the broker made with a stock's entry, and whatever the
+positions still show: those are late, and no proof that the lots are held. No stop is rested and no sell is sent for them;
+the lots not told as sold are stopped and sold as ever. The sale itself is booked once, with its price. Until then the
+trade's loss counts as nothing in the loss limits, so its result is unknown and no entry is taken (`RESULT_UNKNOWN`), also
+after a restart, for the rest of that day if the price never comes. Closing orders are never held back by it.
 
 A named limit: the process ends before that fill has its stop, the next one starts, and the broker answers neither the
 order list nor any lookup. The fill is known, but a stop or a sell of the process before may be out unseen, so for the
