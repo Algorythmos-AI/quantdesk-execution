@@ -1332,8 +1332,9 @@ def _lost_part_sell(tmp_path: Path, arrives: bool) -> tuple[Rig, Trade]:
 
 
 def test_t2_a_lost_sell_of_a_part_keeps_the_stop_of_the_rest_and_is_paged(tmp_path: Path) -> None:
-    """A named limit: the lot being sold has no stop until a lookup is answered. Raising the other lot's stop would
-    start with its cancel, which nothing can confirm while the lookups fail: then neither lot would have one."""
+    """The wait is NOT bounded here (pending a ruling): the lot being sold has no stop until a lookup is answered.
+    Raising the other lot's stop would start with its cancel, which nothing can confirm while the lookups fail: then
+    neither lot would have one."""
     r, t = _lost_part_sell(tmp_path, arrives=False)
     polls(r, 300)
     assert [(x.type, x.qty) for x in r.b.working(OCC)] == [("stop", 1)] and t.held == 2
@@ -1367,13 +1368,14 @@ def test_guard_t2_a_sell_that_filled_while_nobody_could_look_is_not_settled_as_l
 
 def test_t2_a_lost_order_the_history_shows_is_booked_and_not_settled_as_lost(tmp_path: Path) -> None:
     """Ended with nothing sold: neither in the open orders nor in the position, and the lookup by id gets no answer."""
-    r, _ = died_in_exit(tmp_path, "unanswered")
+    r, tid = died_in_exit(tmp_path, "unanswered")
     (rec,) = r.b.working(OCC)
     rec.status = "canceled"
     r.b.fail_gets = 10**6
     polls(r, 200, until=lambda: bool(r.b.resting_stops(OCC)))
     (leg,) = [x for x in r.outbox.legs.values() if x.cid == rec.cid]
     assert leg.state is S.CANCELED and len(r.b.resting_stops(OCC)) == 1
+    assert not [n for n in r.oms.trades[tid].notes if n[1] == "LOST_ORDER_SETTLED"]
 
 
 def test_guard_t2_an_order_that_reaches_the_broker_after_it_was_settled_never_sells_twice(tmp_path: Path) -> None:
@@ -1399,12 +1401,52 @@ def test_guard_t2_a_lost_order_of_one_trade_is_judged_with_the_lots_of_every_tra
     (leg,) = [x for x in r.outbox.legs.values() if x.kind == "exit"]
     polls(r, 60, until=lambda: r.oms.s.resolver.overdue(leg))
     for _ in range(4):
-        r.oms.settle_lost(True, r.gw.positions, [])
+        r.oms.settle_lost(t, True, r.gw.positions, [])
     assert leg.unresolved
     row = r.gw.positions[OCC]
     for _ in range(2):
-        r.oms.settle_lost(True, {OCC: dataclasses.replace(row, qty=2, qty_available=1)}, [])
+        r.oms.settle_lost(t, True, {OCC: dataclasses.replace(row, qty=2, qty_available=1)}, [])
     assert leg.state is S.ABSENT
+
+
+@pytest.mark.parametrize("read", ["account", "open_orders", "positions"])
+def test_guard_t2_a_view_with_one_failed_read_is_no_view_of_a_lost_order(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, read: str
+) -> None:
+    r, _ = _lost_order(tmp_path, "sell")
+
+    def down() -> Any:
+        raise TransportError("read timeout")
+
+    with monkeypatch.context() as m:
+        m.setattr(r.b, read, down)
+        polls(r, 120)
+        assert r.b.working(OCC) == [] and r.pages.count("NO_STOP_ORDER_UNKNOWN_T1") == 1
+    assert polls(r, 60, until=lambda: bool(r.b.resting_stops(OCC))) <= 15
+
+
+def test_guard_t2_a_failure_while_a_lost_order_is_settled_never_stops_the_poll(tmp_path: Path) -> None:
+    r, t = _lost_order(tmp_path, "sell")
+    r.oms.settle_lost = lambda *_a: _dies_of_a_full_disk()  # type: ignore[method-assign]
+    beat = r.gw.last_view
+    polls(r, 30)
+    assert r.gw.last_view is not None and beat != r.gw.last_view
+    assert r.pages.count("TRADE_SYNC_FAILED") == 1 and t.active
+
+
+def _dies_of_a_full_disk() -> None:
+    raise OSError(28, "No space left on device")
+
+
+def test_guard_t2_a_stop_the_broker_gave_an_id_was_never_one_that_did_not_arrive(tmp_path: Path) -> None:
+    """The states cannot reach this by themselves (only an order the broker never showed is settled as absent); a
+    journal whose rows were written late could. Such a stop was lost, and counts as one."""
+    r, t = _lost_order(tmp_path, "stop")
+    (leg,) = [x for x in r.outbox.legs.values() if x.kind == "protect"]
+    leg.state = S.ABSENT
+    assert r.oms._never_arrived(t)
+    leg.broker_id = "b-1"
+    assert not r.oms._never_arrived(t)
 
 
 def test_guard_t2_a_lost_order_is_not_settled_while_any_sell_works_on_its_contract(tmp_path: Path) -> None:
@@ -1415,7 +1457,7 @@ def test_guard_t2_a_lost_order_is_not_settled_while_any_sell_works_on_its_contra
     cid = r.b.place(dataclasses.replace(leg.request, client_order_id="somebody-elses")).client_order_id
     (sell,) = [x for x in r.b.open_orders() if x.client_order_id == cid]
     for _ in range(4):
-        r.oms.settle_lost(True, r.gw.positions, [sell])
+        r.oms.settle_lost(t, True, r.gw.positions, [sell])
     assert r.gw.positions[OCC].qty_available == 1 and leg.unresolved and t.held == 1
 
 

@@ -1650,6 +1650,7 @@ BREAKS += [
         "unit/test_rereview.py::test_a_an_exit_refused_for_a_passing_reason_goes_out_when_re_posted",
         "gateway.py",
         "a passing refusal blocks the exit all day",
+        ("            retry = closing or (\n", "            retry = (\n"),  # T1: every closing intent is run again
         ("                and bool(RETRY_ON_REPOST & set(done.codes))", "                and False"),
     ),
     b(
@@ -11305,7 +11306,27 @@ BREAKS += [
         f"{TX}::test_t2_a_lost_order_whose_lookups_get_no_answer_leaves_no_trade_without_a_stop",
         "gateway.py",
         "a lost order whose lookups get no answer keeps the stop away for as long as they fail",
-        ("            self.oms.settle_lost(account is not None, self.positions, self.open_orders)\n", ""),
+        (
+            "                    self.oms.settle_lost(t, account is not None, self.positions, self.open_orders)\n",
+            "                    pass\n",
+        ),
+    ),
+    b(
+        "T2",
+        f"{TX}::test_guard_t2_a_failure_while_a_lost_order_is_settled_never_stops_the_poll",
+        "gateway.py",
+        "a fault while a lost order is settled ends the poll before any stop is worked",
+        (
+            "                except Exception as e:  # noqa: BLE001 — one trade's failure (a full disk) never stops the poll\n",
+            "                except KeyError as e:\n",
+        ),
+    ),
+    b(
+        "T2",
+        f"{TX}::test_guard_t2_a_stop_the_broker_gave_an_id_was_never_one_that_did_not_arrive",
+        "oms/manager.py",
+        "a stop the broker gave an id counts as one that never arrived",
+        ("leg.state is S.ABSENT and not leg.broker_id\n", "leg.state is S.ABSENT\n"),
     ),
     b(
         "T2",
