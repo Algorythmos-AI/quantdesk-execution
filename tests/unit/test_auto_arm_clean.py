@@ -255,9 +255,25 @@ def test_clean_own_pages_a_priority_five_page_still_spooled(tmp_path: Path, root
     assert clean.own_pages_lost(tmp_path, DAY) is True
 
 
-@pytest.mark.parametrize("how", ["ledger_line", "ledger_folder", "loss_file", "ts"])
+@pytest.mark.parametrize(
+    "how",
+    ["ledger_line", "ledger_folder", "loss_file", "ts", "loss_date", "loss_not_object", "row_not_object", "deep",
+     "not_text", "no_event"],
+)  # fmt: skip
 def test_clean_own_pages_that_cannot_be_read_are_not_known(tmp_path: Path, how: str) -> None:
-    if how == "ledger_line":
+    if how == "loss_date":
+        (tmp_path / "page-lost.json").write_text(json.dumps({"code": "PAGE_LOST", "ny_date": 20261201}))
+    elif how == "loss_not_object":
+        (tmp_path / "page-lost.json").write_text("[]")
+    elif how == "row_not_object":
+        (tmp_path / "pages.jsonl").write_text(json.dumps(page()) + "\n[]\n")
+    elif how == "deep":
+        (tmp_path / "pages.jsonl").write_text("[" * 100_000 + "]" * 100_000 + "\n")
+    elif how == "not_text":
+        (tmp_path / "pages.jsonl").write_bytes(b"\xff\xfe\x00\n")
+    elif how == "no_event":
+        (tmp_path / "pages.jsonl").write_text(json.dumps({"ts": T.isoformat()}) + "\n")
+    elif how == "ledger_line":
         (tmp_path / "pages.jsonl").write_text(json.dumps(page()) + "\n{torn")
     elif how == "ledger_folder":
         (tmp_path / "pages.jsonl").mkdir()
@@ -362,3 +378,25 @@ def test_clean_settle_a_passed_state_that_cannot_be_written_is_told_and_stays_pe
     finally:
         tmp_path.chmod(0o755)
     assert out.judged and not out.written and first_night.pending(tmp_path)
+
+
+@pytest.mark.parametrize("what", ["data", "alerts/spool/.p5", "alerts-jobs/spool/.p5", "alerts", "alerts-jobs/spool"])
+def test_clean_own_pages_a_folder_that_cannot_be_searched_is_not_known(tmp_path: Path, what: str) -> None:
+    """No file found in a folder that cannot be looked into proves nothing."""
+    data = tmp_path / "data"
+    target = data if what == "data" else data / what
+    target.mkdir(parents=True)
+    target.chmod(0o000)
+    try:
+        assert clean.own_pages_lost(data, DAY) is None
+    finally:
+        target.chmod(0o755)
+
+
+def test_clean_own_pages_no_data_folder_at_all_is_not_known(tmp_path: Path) -> None:
+    assert clean.own_pages_lost(tmp_path / "gone", DAY) is None
+
+
+def test_clean_own_pages_an_empty_ledger_line_is_not_a_page(tmp_path: Path) -> None:
+    (tmp_path / "pages.jsonl").write_text(json.dumps(page()) + "\n\n" + json.dumps(page("lost")) + "\n")
+    assert clean.own_pages_lost(tmp_path, DAY) is None  # a blank line is not one the writer makes: not read around

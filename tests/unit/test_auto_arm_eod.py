@@ -1,7 +1,7 @@
 """The end-of-day reconcile job and automatic arming (`jobs.eod_reconcile`): a mismatch at 16:45 writes the
 suspended marker, with or without an arming; and the job judges the first automatic night from its own broker read,
-its own result and the journal. The source for "no lost page" is not settled: as built the job passes "not known",
-which is not clean, so these tests set it where they test the rest."""
+its own result and the journal. "No lost page" is read from this service's own files (`clean.own_pages_lost`): none
+known lost is clean, one lost today is not, and files that cannot be read are not either."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from quantdesk_core.clock import ET
 from quantdesk_core.ids import canonical_json, client_order_id, intent_id
 
 from doubles.rig import Rig
-from quantdesk_execution import jobs
+from quantdesk_execution import jobs, runtime
 from quantdesk_execution.auto_arm import clean, first_night, marker, night
 from quantdesk_execution.broker.base import TransportError
 from quantdesk_execution.outbox.journal import order_event
@@ -60,12 +60,6 @@ def a_mismatch(r: Rig) -> None:
     r.b.fill_log.append(Fill("b-99999", "ABC", "buy", 1, Decimal(20), r.clock(), "x"))
 
 
-@pytest.fixture
-def settled(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The lost-page source, set to "none lost" for the tests of everything else."""
-    monkeypatch.setattr(jobs, "_lost_page", lambda _data, _day: False)
-
-
 # ---- a reconcile mismatch at 16:45 ---------------------------------------------------------------------------------
 def test_eod_a_mismatch_writes_the_suspended_marker_with_no_arming_at_all(tmp_path: Path) -> None:
     r = rig(tmp_path)
@@ -97,12 +91,51 @@ def test_eod_a_marker_that_cannot_be_written_on_a_mismatch_is_paged(
 
 
 # ---- the first automatic night -------------------------------------------------------------------------------------
-def test_eod_as_built_no_automatic_night_is_judged_clean_while_the_lost_page_source_is_not_settled(
-    tmp_path: Path,
-) -> None:
+def test_eod_a_clean_first_night_with_no_page_known_lost_is_clean(tmp_path: Path) -> None:
     r = rig(tmp_path)
     automatic_night(r)
     journal_a_trade(r)
+    assert jobs._lost_page(r.data, DAY) is False  # this service's own files, read for real: none known lost
+    assert jobs.eod_reconcile(r.gw, r.b, r.data) == jobs.OK
+    assert first_night.state(r.data) == "passed" and not marker.read(r.data).present
+    assert ("auto_night", {"judged": True, "clean": True, "traded": True, "reasons": []}) in r.logs
+
+
+@pytest.mark.parametrize("how", ["the_gateways_held_loss", "a_ledger_line", "a_page_still_spooled"])
+def test_eod_a_first_night_with_a_page_lost_today_is_not_clean(tmp_path: Path, how: str) -> None:
+    """Each trace is left by its real writer: the gateway's `page-lost.json`, the pager's ledger line, the spool."""
+    r = rig(tmp_path)
+    automatic_night(r)
+    journal_a_trade(r)
+    if how == "the_gateways_held_loss":
+        r.gw._page_lost()
+    elif how == "a_ledger_line":
+        pages = runtime.Pages(
+            None, str, lambda *_a, **_k: None, r.gw.env, ledger=r.data / runtime.PAGE_LEDGER, now=r.clock
+        )
+        pages._keep(RuntimeError("the pager lost a priority-5 page"), "ANY")
+    else:
+        spool = runtime.alerts_root(r.data, job=True) / "spool" / ".p5"
+        spool.mkdir(parents=True)
+        (spool / "0001.json").write_text("{}")
+    assert jobs._lost_page(r.data, DAY) is True
+    assert jobs.eod_reconcile(r.gw, r.b, r.data) == jobs.OK
+    m = marker.read(r.data)
+    assert m.present and m.code == clean.NOT_CLEAN and first_night.pending(r.data)
+    assert ("auto_night", {"judged": True, "clean": False, "traded": True, "reasons": ["PAGE_LOST"]}) in r.logs
+
+
+@pytest.mark.parametrize("how", ["a_torn_ledger", "a_ledger_that_is_a_folder", "a_loss_file_that_is_not_json"])
+def test_eod_a_first_night_whose_page_files_cannot_be_read_is_not_clean(tmp_path: Path, how: str) -> None:
+    r = rig(tmp_path)
+    automatic_night(r)
+    journal_a_trade(r)
+    if how == "a_torn_ledger":
+        (r.data / runtime.PAGE_LEDGER).write_text('{"event": "page", "ts": "2026-12-01T10:00:00-05:00"}\n{"event": "lo')
+    elif how == "a_ledger_that_is_a_folder":
+        (r.data / runtime.PAGE_LEDGER).mkdir()
+    else:
+        (r.data / "page-lost.json").write_text("{")
     assert jobs._lost_page(r.data, DAY) is None
     assert jobs.eod_reconcile(r.gw, r.b, r.data) == jobs.OK
     m = marker.read(r.data)
@@ -113,7 +146,6 @@ def test_eod_as_built_no_automatic_night_is_judged_clean_while_the_lost_page_sou
     ) in r.logs
 
 
-@pytest.mark.usefixtures("settled")
 def test_eod_a_clean_automatic_night_with_a_trade_passes_the_first_night(tmp_path: Path) -> None:
     r = rig(tmp_path)
     automatic_night(r)
@@ -122,7 +154,6 @@ def test_eod_a_clean_automatic_night_with_a_trade_passes_the_first_night(tmp_pat
     assert first_night.state(r.data) == "passed" and not marker.read(r.data).present
 
 
-@pytest.mark.usefixtures("settled")
 def test_eod_a_clean_automatic_night_with_no_trade_stays_pending(tmp_path: Path) -> None:
     r = rig(tmp_path)
     automatic_night(r)
@@ -130,7 +161,6 @@ def test_eod_a_clean_automatic_night_with_no_trade_stays_pending(tmp_path: Path)
     assert first_night.pending(r.data) and not marker.read(r.data).present
 
 
-@pytest.mark.usefixtures("settled")
 def test_eod_an_exit_with_no_stop_seen_before_it_is_not_clean(tmp_path: Path) -> None:
     r = rig(tmp_path)
     automatic_night(r)
@@ -139,7 +169,6 @@ def test_eod_an_exit_with_no_stop_seen_before_it_is_not_clean(tmp_path: Path) ->
     assert marker.read(r.data).code == clean.NOT_CLEAN and first_night.pending(r.data)
 
 
-@pytest.mark.usefixtures("settled")
 def test_eod_a_position_still_held_is_not_clean(tmp_path: Path) -> None:
     r = rig(tmp_path)
     automatic_night(r)
@@ -148,7 +177,6 @@ def test_eod_a_position_still_held_is_not_clean(tmp_path: Path) -> None:
     assert marker.read(r.data).code == clean.NOT_CLEAN
 
 
-@pytest.mark.usefixtures("settled")
 def test_eod_positions_that_cannot_be_read_are_not_clean(tmp_path: Path) -> None:
     r = rig(tmp_path)
     automatic_night(r)
@@ -161,7 +189,6 @@ def test_eod_positions_that_cannot_be_read_are_not_clean(tmp_path: Path) -> None
     assert marker.read(r.data).code == clean.NOT_CLEAN and first_night.pending(r.data)
 
 
-@pytest.mark.usefixtures("settled")
 def test_eod_a_mismatch_on_an_automatic_night_keeps_the_mismatch_as_the_markers_code(tmp_path: Path) -> None:
     r = rig(tmp_path)
     automatic_night(r)
@@ -170,7 +197,6 @@ def test_eod_a_mismatch_on_an_automatic_night_keeps_the_mismatch_as_the_markers_
     assert marker.read(r.data).code == "RECONCILE_MISMATCH" and first_night.pending(r.data)
 
 
-@pytest.mark.usefixtures("settled")
 def test_eod_a_broker_that_cannot_be_read_is_not_clean(tmp_path: Path) -> None:
     r = rig(tmp_path)
     automatic_night(r)
@@ -183,7 +209,6 @@ def test_eod_a_broker_that_cannot_be_read_is_not_clean(tmp_path: Path) -> None:
     assert marker.read(r.data).code == clean.NOT_CLEAN
 
 
-@pytest.mark.usefixtures("settled")
 def test_eod_a_disarm_today_is_not_clean(tmp_path: Path) -> None:
     from quantdesk_core.safety import DisarmReason
 
@@ -195,7 +220,6 @@ def test_eod_a_disarm_today_is_not_clean(tmp_path: Path) -> None:
     assert marker.read(r.data).present and first_night.pending(r.data)
 
 
-@pytest.mark.usefixtures("settled")
 def test_eod_a_journal_started_today_is_not_a_clean_night(tmp_path: Path) -> None:
     """A journal begins with a disarm row of its own day: the night of the day it was made is never clean."""
     r = Rig(tmp_path, now=EOD_AT)
@@ -204,7 +228,6 @@ def test_eod_a_journal_started_today_is_not_a_clean_night(tmp_path: Path) -> Non
     assert marker.read(r.data).code == clean.NOT_CLEAN
 
 
-@pytest.mark.usefixtures("settled")
 def test_eod_the_owners_night_is_not_judged(tmp_path: Path) -> None:
     r = rig(tmp_path)
     journal_a_trade(r, stop=False)
@@ -212,7 +235,6 @@ def test_eod_the_owners_night_is_not_judged(tmp_path: Path) -> None:
     assert not marker.read(r.data).present and not (r.data / first_night.FILE).exists()
 
 
-@pytest.mark.usefixtures("settled")
 def test_eod_a_verdict_that_cannot_be_written_fails_the_run_and_pages(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
