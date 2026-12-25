@@ -14,8 +14,9 @@ import pytest
 
 from quantdesk_execution.broker.alpaca import place_pool
 from quantdesk_execution.broker.base import RateLimited, TransportError
-from quantdesk_execution.broker.budget import BudgetExhausted, RateBudget
+from quantdesk_execution.broker.budget import BudgetExhausted, RateBudget, protective_floor
 from quantdesk_execution.outbox.machine import S
+from quantdesk_execution.risk.database_lost import CUT_OFF_S, START_S
 from unit.test_database_lost import CALLS, WINDOW_S, Sim
 from unit.test_database_lost_age import _lock_held
 
@@ -390,3 +391,66 @@ def test_db3_the_way_back_of_a_trade_with_a_second_stop_is_held_whole(tmp_path: 
     t.stop_broker_id, t.stop_cid = "", ""  # its own has ended, the second one has not
     s.r.gw.database_lost._hold_calls()
     assert s.bud.held(t.trade_id) == 2 + 3
+
+
+# ---- one trade, and other traffic uses every call it may --------------------------------------------------------------
+def _full(s: Many) -> None:
+    """What a night with one position allowed leaves at the worst: the routine window is used up, and of the protective
+    one what routine lookups never take (`protective_floor`)."""
+    now, protect = s.bud._t(), s.bud._w["protect"]
+    s.bud._w["routine"].calls = [now] * s.bud._w["routine"].limit
+    protect.calls = [now] * (protect.limit - protective_floor(1))
+
+
+def _bare_s(s: Many, until: float) -> float:
+    """The longest time the first trade had neither a stop nor a sell, polled until `until`."""
+    worst, since = 0.0, None
+
+    def look() -> None:
+        nonlocal worst, since
+        now = s.r.clock().timestamp()
+        ok = s.r.b.held_qty(OCCS[0]) == 0 or s.stop_of(0) or s.sells(0)
+        since = None if ok else (now if since is None else since)
+        worst = max(worst, 0.0 if since is None else now - since)
+
+    s.r.clock.on_sleep.append(look)
+    while s.age < until:
+        s.poll()
+        look()
+    return worst
+
+
+@pytest.mark.parametrize("fills", [True, False], ids=["sells fill", "sells rest"])
+@pytest.mark.parametrize("call_s", [0.05, 0.3, 1.0])
+def test_db3_one_trade_with_every_window_used_up_is_not_left_without_a_stop_or_a_sell(
+    tmp_path: Path, call_s: float, fills: bool
+) -> None:
+    """Between the cancel of its stop and the sell stands the read that confirms the cancel: it is held too."""
+    s = Many(tmp_path, (1,), call_s=call_s)
+    s.sells_fill, s.store.fail_s = fills, 0.0
+    s.lose()
+    s.at = [(START_S - 2, lambda: _full(s))]
+    assert _bare_s(s, WINDOW_S - 5) < 10
+    assert s.seen("cancel stop") and (s.r.b.held_qty(OCCS[0]) == 0 or s.under_stops())
+
+
+@pytest.mark.parametrize("taken", [1, 2, 3])
+def test_db3_room_taken_between_the_first_check_and_the_hold_leaves_the_stop_untouched(
+    tmp_path: Path, taken: int
+) -> None:
+    s = Many(tmp_path, (1,))
+    s.store.fail_s = 0.0
+    s.lose()
+    s.at = [(START_S - 2, lambda: _full(s))]
+    real = s.r.b.position
+
+    def position(symbol: str) -> Any:
+        out = real(symbol)
+        s.bud._w["protect"].calls += [s.bud._t()] * taken  # other protective traffic, right after the early check
+        s.r.b.position = real  # type: ignore[method-assign]
+        return out
+
+    s.r.b.position = position  # type: ignore[method-assign]
+    s.run(CUT_OFF_S - 5)
+    assert s.r.b.position is real  # the exit had passed its first check
+    assert s.seen("cancel stop") == [] and s.under_stops() and s.bud.held(s.trades[0].trade_id) == 0
