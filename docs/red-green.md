@@ -1555,3 +1555,13 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | AUTOARM | `test_wiring_a_serve_that_starts_under_an_automatic_arming_suspends` | a start under an automatic arming is not looked for (`runtime.py`) | yes | yes |
 | AUTOARM | `test_wiring_a_job_beside_the_gateway_suspends_nothing_and_tells_nothing` | a scheduled job counts as the serving gateway (`runtime.py`) | yes | yes |
 | AUTOARM | `test_wiring_serve_writes_the_flat_view_after_each_poll` | serve writes no flat view (`__main__.py`) | yes | yes |
+| BVA | `test_bva_the_answer_carries_the_time_of_the_last_positions_read_not_its_own[options_clone]` | the positions are stamped with the time of the answer (`gateway.py`) | yes | yes |
+| BVA | `test_bva_the_answer_carries_the_time_of_the_last_positions_read_not_its_own[gap_hunter]` | an engine that holds nothing is not told when the positions were read (`gateway.py`) | yes | yes |
+| BVA | `test_bva_while_the_broker_cannot_be_read_the_time_stays_that_of_the_last_good_read[account]` | a read that failed is taken for a read (`gateway.py`) | yes | yes |
+| BVA | `test_bva_while_the_broker_cannot_be_read_the_time_stays_that_of_the_last_good_read[positions]` | the time is taken before the positions read, also when that read then fails (`gateway.py`) | yes | yes |
+| BVA | `test_bva_it_is_null_until_the_first_good_read` | with no good read yet the time of the answer stands in (`gateway.py`) | yes | yes |
+| BVA | `test_bva_after_a_restart_with_no_broker_the_position_is_listed_and_the_time_is_null` | after a restart a position from the disk is given as just read (`gateway.py`) | yes | yes |
+| BVA | `test_bva_a_slow_clock_read_does_not_make_the_positions_look_younger` | the end of the whole view is given for the positions read (`gateway.py`) | yes | yes |
+| BVA | `test_bva_a_kept_answer_carries_the_time_of_the_read_it_was_built_on` | a kept answer's positions are given as just read (`gateway.py`) | yes | yes |
+| BVA | `test_bva_the_snapshot_does_not_carry_it_and_still_passes_its_schema` | the field is published in the snapshot, whose contract refuses it (`gateway.py`) | yes | yes |
+| BVA | `test_bva_it_is_the_only_key_added_to_the_answer` | a key of the answer is dropped (`gateway.py`) | yes | yes |

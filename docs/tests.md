@@ -1701,3 +1701,18 @@ The chain is `quantdesk_execution.auto_arm`; each module has its own tests and e
   setting, the word check's one allowed line
 - `test_auto_arm_gateway.py`, `test_auto_arm_holes.py`: the chain through the real gateway (every hook);
   `test_auto_arm_wiring.py`: `build` gives the gateway its chain, `serve` writes the flat view after each poll
+
+## BVA: the age of the broker view (unit/test_engine_state_positions_read_at.py)
+
+`GET /v1/state/{engine}` carries `positions_read_at`, the time the broker's positions were last really read (the last
+good read), never the time of the answer; null when this process has had none. No other field changes, and the
+published snapshot does not carry it.
+
+- `test_bva_the_answer_carries_the_time_of_the_last_positions_read_not_its_own` (an engine holding a position, one holding none)
+- `test_bva_while_the_broker_cannot_be_read_the_time_stays_that_of_the_last_good_read` (the account, orders or positions read fails)
+- `test_bva_it_is_null_until_the_first_good_read`
+- `test_bva_after_a_restart_with_no_broker_the_position_is_listed_and_the_time_is_null`
+- `test_bva_a_slow_clock_read_does_not_make_the_positions_look_younger`
+- `test_bva_a_kept_answer_carries_the_time_of_the_read_it_was_built_on`
+- `test_bva_the_snapshot_does_not_carry_it_and_still_passes_its_schema` (guard)
+- `test_bva_it_is_the_only_key_added_to_the_answer` (guard: no key dropped)
