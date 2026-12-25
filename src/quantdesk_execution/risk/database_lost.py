@@ -211,6 +211,7 @@ class DatabaseLost(Outage):
                 self._undo.clear()  # and nobody here may undo a sell
             elif self._failed or self._lost:
                 self._undo, self._back_at = self._sells_out(), self.gw.monotonic()
+                self._each(self._active(self._closing), self._no_hold)
             self._failed, self._started = 0, False
             self._lost = False
             self._kept.clear()
@@ -258,6 +259,12 @@ class DatabaseLost(Outage):
         """At the start of every poll that could not renew, before anything else takes a call: a trade whose stop is off
         holds the calls of its way back, also when its sell began before the outage or its calls were used up."""
         self._each(self._barest_first(), self._hold)
+
+    def _no_hold(self, t: Trade) -> None:
+        """This rule's own close ends with the outage, so no sell follows that its stop would be kept away for."""
+        if t.exit_hold_until:
+            t.exit_hold_until = ""
+            self.gw.oms.save(t)
 
     def _hold(self, t: Trade) -> None:
         oms = self.gw.oms
