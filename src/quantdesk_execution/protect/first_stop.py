@@ -17,6 +17,7 @@ import datetime as dt
 
 from quantdesk_core.clock import ClockError, parse_ts
 
+from quantdesk_execution.broker import statuses
 from quantdesk_execution.broker.base import TransportError
 from quantdesk_execution.oms.manager import OMS
 from quantdesk_execution.oms.trades import Trade
@@ -39,7 +40,11 @@ def stop_in_time(oms: OMS, t: Trade, now: dt.datetime, limit_s: float) -> bool |
     """True: a stop of the trade was at the broker within `limit_s` of the fill. False: `limit_s` have passed since
     the fill and none was. None: it cannot be told yet (the time has not passed, a read failed, the trade has no
     entry of ours or no fill time): asked again at the next poll. Before the time has passed only orders this
-    process already holds are read; once it has, each stop of the trade the broker gave an id is looked up."""
+    process already holds are read; once it has, each stop of the trade the broker gave an id is looked up.
+
+    A stop the broker once gave an id and now does not know (a 404) may have been the one in time, so it proves
+    nothing: with a stop of the trade's own resting now the trade is not judged late for it (True, so the lookup is
+    not repeated at every poll). With none resting, no stop was shown in time."""
     entry = oms.s.ob.legs.get(t.entry_cid)
     if entry is None or not entry.broker_id:
         return None  # a delivery: no entry of ours
@@ -52,14 +57,19 @@ def stop_in_time(oms: OMS, t: Trade, now: dt.datetime, limit_s: float) -> bool |
         due = (now - filled).total_seconds() >= limit_s
         legs = (oms.s.ob.legs.get(c) for c in t.protect_cids)
         ids = dict.fromkeys([*(x.broker_id for x in legs if x is not None and x.broker_id), t.stop_broker_id])
+        lost = False
         for broker_id in ids:
             if not broker_id:
                 continue
             o = oms.s._done.get(broker_id) or oms.s._open.get(broker_id) or (oms.s.view(broker_id) if due else None)
+            lost = lost or (due and o is None)
             if o is None or o.submitted_at is None or o.status in NOT_A_STOP:
                 continue
             if (o.submitted_at - filled).total_seconds() <= limit_s:
                 return True
+        cur = oms.s._open.get(t.stop_broker_id) if lost else None
+        if cur is not None and statuses.is_resting_protection(cur):
+            return True
     except TransportError:
         return None
     return False if due else None
