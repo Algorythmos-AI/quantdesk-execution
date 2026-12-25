@@ -6,9 +6,11 @@ sent; a flatten (kill 3, session end, expiry, a protection given up) keeps tryin
 limit sell each 30 s, never a market order. All of that is pinned here by the `test_guard_...` tests, which pass
 today and must still pass.
 
-Required, new: it also disarms, with a reason code that names the cause.
-
-The reason code asserted here, SELL_REFUSED, is a proposal: it is in no contract yet.
+Required, new: the third refusal also trips a standing latch of the gateway's own, `sell_refused`, exactly as the
+`unprotected` latch is tripped (risk/latches.py): a file, in force until the owner removes it, read through
+`Latches.active`; it pages LATCH_SELL_REFUSED once at the priority that wakes the owner; and the gateway is disarmed
+for it as for any latch, by a journalled disarm whose reason is LATCH. No new disarm reason, and nothing new in the
+control contract.
 """
 
 from __future__ import annotations
@@ -19,7 +21,17 @@ from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
-from doubles.night import NightRig, disarm_codes, option_trade, run, wakes
+from doubles.night import (
+    NightRig,
+    disarm_codes,
+    holds_into_the_next_day,
+    latch_page,
+    latched,
+    nothing_latched,
+    option_trade,
+    run,
+    wakes,
+)
 from doubles.rig import OCC
 from quantdesk_execution.broker.base import BrokerRejected
 from quantdesk_execution.oms.manager import BLOCKED_SELL_EVERY, MAX_SELL_REFUSALS
@@ -27,8 +39,8 @@ from quantdesk_execution.oms.trades import Trade
 from quantdesk_execution.types import OrderRequest
 
 ENGINE = "options_clone"
-REASON = "SELL_REFUSED"  # proposed
-PAGE = f"DISARMED_{REASON}"
+KIND = "sell_refused"  # the standing latch
+PAGE = latch_page(KIND)  # LATCH_SELL_REFUSED
 BLOCK_PAGE = "SELL_REFUSED_REPEATEDLY"
 Asked = list[tuple[dt.datetime, OrderRequest]]
 
@@ -69,33 +81,36 @@ def _blocked(tmp_path: Path) -> tuple[NightRig, Trade, Asked]:
 
 
 # ---- required: red today ---------------------------------------------------------------------------------------
-def test_three_broker_refusals_of_a_sell_disarm_with_a_reason_code_that_names_the_cause(tmp_path: Path) -> None:
+def test_three_broker_refusals_of_a_sell_trip_the_standing_latch_and_disarm(tmp_path: Path) -> None:
     r, t, asked = _held(tmp_path)
     before = disarm_codes(r)
     for n in range(2):
         _exit(r, n)
     r.gw.poll()
-    assert len(asked) == 2 and disarm_codes(r) == before and r.gw.armed()  # two refusals: nothing yet
+    assert len(asked) == 2 and nothing_latched(r) and disarm_codes(r) == before and r.gw.armed()  # two: nothing yet
     _exit(r, 2)
     r.gw.poll()
     assert len(asked) == 3 and t.sell_blocked
-    assert disarm_codes(r) == [*before, REASON]  # the journal's disarm row names the cause
-    assert [d["reason_code"] for d in r.disarm_reports] == [REASON]  # and the api is told
+    assert latched(r, KIND), "three refusals of a trade's sell: no sell_refused latch"
+    assert disarm_codes(r) == [*before, "LATCH"]  # the journal's disarm row: a latch
+    assert [d["reason_code"] for d in r.disarm_reports] == ["LATCH"]  # and the api is told
     assert not r.gw.armed()
     run(r, 300)
     assert r.pages.count(PAGE) == 1 and wakes(PAGE)  # once, at the priority that wakes
     r.quotes.set("QRS", "19.99", "20.01")
     refused = r.submit(r.intent(engine="gap_hunter", symbol="QRS"))
     assert refused.status == "refused" and PAGE in refused.codes
+    assert holds_into_the_next_day(r, KIND)  # standing: tomorrow's arming is refused for it
 
 
-def test_three_refusals_of_the_gateways_own_flatten_sells_disarm_too(tmp_path: Path) -> None:
+def test_three_refusals_of_the_gateways_own_flatten_sells_trip_it_too(tmp_path: Path) -> None:
     r, t, asked = _held(tmp_path)
     before = disarm_codes(r)
     r.kill(3)  # the owner's flatten: every collared sell of it is refused
     run(r, 60, every=2)
     assert t.sell_blocked and len(asked) >= 3 and r.pages.count(BLOCK_PAGE) == 1
-    assert disarm_codes(r) == [*before, REASON]
+    assert latched(r, KIND) and disarm_codes(r) == [*before, "LATCH"]
+    assert r.pages.count(PAGE) == 1 and wakes(PAGE)
 
 
 # ---- guards: green today, and still green with the rule ---------------------------------------------------------
