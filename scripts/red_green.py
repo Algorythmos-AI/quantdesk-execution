@@ -12665,7 +12665,7 @@ BREAKS += [
     ef(
         "a_block_already_there_is_left_as_the_owner_will_find_it",
         "a night not flat replaces an earlier mismatch's block",
-        ("    if blocked(data_dir):\n        return\n", ""),
+        ("    if (data_dir / BLOCK_FILE).exists():\n        return\n", ""),
         file="reconcile/eod.py",
     ),
     ef(
@@ -12764,6 +12764,12 @@ BREAKS += [
         "the_result_file_says_nothing_of_a_block_that_was_written_or_not_owed",
         "every result file says that a block could not be written",
         ("    if block_unwritten:\n", "    if True:\n"),
+        file="reconcile/eod.py",
+    ),
+    ef(
+        "a_data_folder_that_cannot_be_read_is_not_taken_for_a_block_already_there",
+        "a data folder that cannot be read holds a block already",
+        ("    if (data_dir / BLOCK_FILE).exists():\n", "    if blocked(data_dir):\n"),
         file="reconcile/eod.py",
     ),
     # the broker's own rows

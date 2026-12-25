@@ -95,8 +95,9 @@ def write_not_flat_block(data_dir: Path, date: dt.date) -> None:
     """EODF: a night that did not end flat refuses the next arming as a mismatch does, by the same file. Everything
     that reads it reads only whether it is there (`blocked`), so it carries this case with its own code and no
     mismatch. A block already there is left as the owner will find it: it refuses the arming already, and its
-    reason (an earlier mismatch) is never replaced by this one."""
-    if blocked(data_dir):
+    reason (an earlier mismatch) is never replaced by this one. A folder that cannot be read raises: it is not known
+    to hold one (`blocked` says it does, which is right for an arming only)."""
+    if (data_dir / BLOCK_FILE).exists():
         return
     durable_write(data_dir / BLOCK_FILE, json.dumps({"date": date.isoformat(), "mismatches": 0, "code": NOT_FLAT}))
 
