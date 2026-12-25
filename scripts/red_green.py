@@ -723,6 +723,40 @@ BREAKS: list[Break] = [
             '        for c in codes:\n            self._condition(c + " " + ",".join(self.positions))',
         ),
     ),
+    b(
+        "LO-9",
+        "unit/test_h_items.py::test_h1_lots_the_stream_shows_filled_after_the_timer_are_the_trades_and_are_sold_with_the_rest",
+        "oms/manager.py",
+        "the last fills of a buy whose end is known are not booked to its open trade",
+        ("        if leg.terminal and leg.filled_qty <= t.filled_qty:\n", "        if leg.terminal:\n"),
+    ),
+    b(
+        "LO-9",
+        "unit/test_mutants_oms_entry_flatten.py::test_an_open_trade_books_the_fills_of_an_entry_whose_end_is_known_already[True]",
+        "oms/manager.py",
+        "a buy that has ended is looked up all the same",
+        (
+            "        if not leg.terminal:\n            try:\n                self.s.read_id(leg.broker_id)\n",
+            "        if True:\n            try:\n                self.s.read_id(leg.broker_id)\n",
+        ),
+    ),
+    b(
+        "LO-9",
+        "unit/test_mutants_oms_entry_flatten.py::test_an_open_trade_books_the_fills_of_an_entry_whose_end_is_known_already[False]",
+        "oms/manager.py",
+        "a stock's buy that has ended is read at every poll while the trade has no stop",
+        ("        if leg.terminal and leg.filled_qty <= t.filled_qty:\n", "        if False:\n"),
+    ),
+    b(
+        "LO-9",
+        "unit/test_h_items.py::test_h1_a_stock_whose_last_shares_the_stream_shows_filled_after_the_timer_has_its_entrys_own_stop_alone[3]",
+        "oms/manager.py",
+        "the fills of a stock's buy are booked though the read that finds its own stop failed",
+        (
+            "        parent = self.s.read_id(leg.broker_id) if done else None\n",
+            "        self._book_entry(t)\n        parent = self.s.read_id(leg.broker_id) if done else None\n",
+        ),
+    ),
 ]
 
 
@@ -1113,7 +1147,7 @@ BREAKS += [
         f"{R}::test_e16_a_parent_that_fills_after_the_h1_timer_has_its_oto_leg_adopted",
         "oms/manager.py",
         "a late OTO leg orphaned",
-        ("        if leg.state is S.FILLED and not t.option and not t.stop_broker_id:", "        if False:"),
+        ("        done = leg.state is S.FILLED and not t.option and not t.stop_broker_id\n", "        done = False\n"),
     ),
     b(
         "E17",
@@ -6277,8 +6311,8 @@ BREAKS += [
         "oms/manager.py",
         '`self.note(t, "ENTRY_FILL_AFTER_OPEN", t.filled_qty)` -> `self.note(t, "XXENTRY_FILL_AFTER_OPENXX", t.fille...`',
         (
-            '            self.note(t, "ENTRY_FILL_AFTER_OPEN", t.filled_qty)\n',
-            '            self.note(t, "XXENTRY_FILL_AFTER_OPENXX", t.filled_qty)\n',
+            '        parent = self.s.read_id(leg.broker_id) if done else None\n        if self._book_entry(t):\n            self.note(t, "ENTRY_FILL_AFTER_OPEN", t.filled_qty)\n',
+            '        parent = self.s.read_id(leg.broker_id) if done else None\n        if self._book_entry(t):\n            self.note(t, "XXENTRY_FILL_AFTER_OPENXX", t.filled_qty)\n',
         ),
     ),
     b(
@@ -6292,10 +6326,10 @@ BREAKS += [
         "Mutation",
         f"{MT_OMS_ENTRY_FLATTEN}::test_a_completed_parent_that_cannot_be_read_again_adopts_nothing",
         "oms/manager.py",
-        "`sl = stop_leg(parent) if parent is not None else None` -> `sl = stop_leg(parent) if (parent is not None) o...`",
+        "`if parent is not None:` -> `if True:`",
         (
-            "            sl = stop_leg(parent) if parent is not None else None\n",
-            "            sl = stop_leg(parent) if (parent is not None) or True else None\n",
+            "        if parent is not None:\n            sl = stop_leg(parent)\n",
+            "        if True:\n            sl = stop_leg(parent)\n",
         ),
     ),
     b(
