@@ -98,6 +98,10 @@ LOCK_BUDGET_S = 5.0  # a poll or an intent never holds the gateway lock across b
 # jobs.PUBLISH_LOCK_S (0.5 s), the wait the publish already gives the same lock, so the answer is out within that
 STATE_LOCK_S = 0.2
 LOCK_HOLD_LOG_S = 2.0  # B1: a poll that held the gateway lock for longer is logged, with its slowest broker read
+# B1: a kept engine-state answer is given only while it was built at most this long ago (monotonic clock). It is the
+# patience of the engine's client (three tries of 5 s): past it the read waits for the lock as it did before there
+# was a kept state, so a gateway stuck holding its lock stops answering and the engine's own alarm for it fires
+KEPT_MAX_AGE_S = 15.0
 ENTITLEMENT_FAILS = 3
 ENTITLEMENT_WINDOW_S = 90.0
 # W6: listed after the serving process's own refusals in `pre_arm_codes`, as they always were (a refused arming is
@@ -326,9 +330,10 @@ class Gateway:
         self.skew = skew or SkewMonitor()
         self.contracts_ok = contracts_ok or _contracts_ok
         self.lock = threading.RLock()
-        # B1: per engine, the last engine-state answer built under the lock (`_keep_states`, `engine_state`). Written
-        # only by a thread that holds the lock; read without it, one whole answer at a time (a dict lookup)
-        self._kept: dict[str, dict[str, Any]] = {}
+        # B1: per engine, the last engine-state answer built under the lock and when it was built, on the monotonic
+        # clock (`_keep_states`, `engine_state`). Written only by a thread that holds the lock; read without it, one
+        # whole (time, answer) pair at a time (a dict lookup), so an answer is never judged by another one's age
+        self._kept: dict[str, tuple[float, dict[str, Any]]] = {}
         self._view_reads: list[tuple[str, float]] = []  # B1: this poll's broker reads and how long each took
         self.arming: ArmingRecord | None = None
         self.arm_seen: str | None = None
@@ -1350,7 +1355,7 @@ class Gateway:
         answer that cannot be built is not kept: that engine's read then waits for the lock, as it always did."""
         for e in self.engines:
             try:
-                self._kept[e] = self._engine_state(e)
+                self._kept[e] = (self.monotonic(), self._engine_state(e))
             except Exception:  # noqa: BLE001 — never a reason for a poll to fail; the read itself will raise it
                 self._kept.pop(e, None)
 
@@ -2446,15 +2451,18 @@ class Gateway:
         `kill_state`, `entries_off_codes`, the budget, `protected_at_broker`, the working orders and the fills (an
         intent taken or a fill streamed since is not in it). That is safe only because nothing is decided on it here.
         Every intent is checked again under the lock, on the gateway's own state, when it is submitted. With no kept
-        answer (none built yet, or a disarm since) the read waits for the lock, as it always did."""
+        answer (none built yet, or a disarm since), or with one built more than KEPT_MAX_AGE_S ago, the read waits
+        for the lock, as it always did: a gateway that is stuck holding its lock stops answering after that long,
+        and the engine's own alarm for a gateway it cannot reach fires."""
         if not self.lock.acquire(timeout=STATE_LOCK_S):
             kept = self._kept.get(engine)
-            if kept is not None:
-                return {**copy.deepcopy(kept), "as_of": to_utc_iso(self.now())}
-            self.lock.acquire()
+            if kept is not None and 0 <= self.monotonic() - kept[0] <= KEPT_MAX_AGE_S:
+                return {**copy.deepcopy(kept[1]), "as_of": to_utc_iso(self.now())}
+            self.lock.acquire()  # nothing kept, or too old to give: wait, as before there was a kept state
         try:
             doc = self._engine_state(engine)
-            self._kept[engine] = copy.deepcopy(doc)  # the caller owns `doc`; the kept one is never handed out
+            # the caller owns `doc`; the kept one is never handed out
+            self._kept[engine] = (self.monotonic(), copy.deepcopy(doc))
             return doc
         finally:
             self.lock.release()
