@@ -2522,3 +2522,9 @@ the fourth `FLATTEN_NOT_FLAT` (a close of the gateway's own that has not worked 
 - `test_joined_a_first_sell_nobody_can_find_rings_after_a_minute`
 - `test_joined_with_the_list_never_read_since_the_start_a_working_sell_is_left_alone_until_it_is`
 - `test_joined_a_closer_s_sell_nobody_can_find_rings_after_a_minute`
+- `test_joined_his_disarm_ends_no_close_of_the_gateway_s_own`
+- `test_joined_a_night_he_disarmed_while_the_gateway_worked_is_held_with_no_marker_and_no_row`
+- `test_joined_a_stop_given_up_in_an_engine_s_flatten_is_told_by_the_next_poll`
+- `test_joined_an_exit_whose_row_cannot_be_written_is_sold_before_the_api_hears`
+- `test_joined_only_a_job_tells_the_api_at_once`
+- `test_joined_the_end_of_day_job_leaves_the_gateway_s_reports_alone`

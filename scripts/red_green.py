@@ -14712,6 +14712,7 @@ BREAKS += [
 JSO = "unit/test_joined_silent_outage.py"
 JP = "unit/test_joined_parts.py"
 JN = "unit/test_joined_night.py"
+JD = "unit/test_joined_owner_stop.py"
 JL = "unit/test_joined_lost.py"
 JX = "unit/test_joined_second_exit.py"
 BREAKS += [
@@ -21209,6 +21210,53 @@ BREAKS += [
             "            if self._list_unread(t):\n                if failed is not None:\n",
             "            if False:\n                if failed is not None:\n",
         ),
+    ),
+    b(
+        "JOIN",
+        f"{JD}::test_joined_his_disarm_ends_no_close_of_the_gateway_s_own[database_lost-40-True]",
+        "risk/database_lost.py",
+        "the outage's close asks for an arming: the owner's disarm ends it",
+        (
+            "                if t.active and not gw._own_close_due(t) and not self.late(",
+            "                if gw.arming is not None and t.active and not gw._own_close_due(t) and not self.late(",
+        ),
+    ),
+    b(
+        "JOIN",
+        f"{JD}::test_joined_his_disarm_ends_no_close_of_the_gateway_s_own[engine_silent-590-True]",
+        "risk/standing.py",
+        "a silent engine's trade is closed only while an arming is held",
+        (
+            "    def _silent_engines(self) -> None:\n",
+            "    def _silent_engines(self) -> None:\n        if self.gw.arming is None:\n            return\n",
+        ),
+    ),
+    b(
+        "JOIN",
+        f"{JD}::test_joined_a_stop_given_up_in_an_engine_s_flatten_is_told_by_the_next_poll",
+        "gateway.py",
+        "a disarm inside an engine's request is sent at once, and waits for the api",
+        (
+            "                if not self.disarm_told.polls:\n",
+            "                if True:\n",
+        ),
+    ),
+    b(
+        "JOIN",
+        f"{JD}::test_joined_an_exit_whose_row_cannot_be_written_is_sold_before_the_api_hears[60-exit]",
+        "gateway.py",
+        "in an outage too: the api is asked before the exit's sell",
+        (
+            "                if not self.disarm_told.polls:\n",
+            "                if True:\n",
+        ),
+    ),
+    b(
+        "JOIN",
+        f"{JD}::test_joined_only_a_job_tells_the_api_at_once[LATCH]",
+        "disarm_report.py",
+        "a job beside the gateway takes over the file of what the gateway owes",
+        ("        if self._keeps or not self.polls:\n", "        if self._keeps:\n"),
     ),
 ]
 
