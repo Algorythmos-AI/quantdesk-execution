@@ -309,6 +309,7 @@ gateway's own record, under the lock. A poll that held the lock for more than 2 
      "qty": 10, "avg_price": 20.0, "stop_price": 19.0, "protected_at_broker": true, "stop_order_ids": ["b-00002"],
      "broker_mark": 20.4, "broker_mark_at": "2026-12-01T15:30:58+00:00"}
   ],
+  "positions_read_at": "2026-12-01T15:30:58+00:00",
   "working_orders": [
     {"client_order_id": null, "broker_order_id": "b-00002", "kind": "protect", "side": "sell", "type": "stop",
      "qty": 10, "filled_qty": 0, "limit_price": null, "stop_price": 19.0, "broker_status": "new"}
@@ -328,6 +329,12 @@ gateway's own record, under the lock. A poll that held the lock for more than 2 
   refused while it is not empty, and it empties without the owner.
 - `protected_at_broker` is true only when a resting stop for at least the whole quantity was in the broker's
   open-orders list on the last poll (an OTO leg in `held` never counts).
+- `positions_read_at`: when the broker's positions were last really read (UTC; the gateway's clock, as the last good
+  positions read returned); null until this process has had a good read. While the broker cannot be read the gateway
+  keeps the positions of that last read and still answers, and `as_of` is always the time of the answer: `as_of` less
+  `positions_read_at` is how old the gateway's view of the broker's positions is. It is given with no position held
+  too. It dates that read, not each entry of `positions`, which are the gateway's own trades: a fill the stream
+  brought since is in `qty` and does not move it. The snapshot does not carry it.
 - `client_order_id` is null for an OTO stop leg.
 - `broker_mark`, `broker_mark_at`: the broker's own mark for the position (its positions row's `current_price`),
   exactly as the gateway's latest good positions read gave it, and the time that read came back (UTC; the gateway's
