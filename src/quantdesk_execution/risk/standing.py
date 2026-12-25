@@ -42,6 +42,13 @@ is paged once, `LATCH_<KIND>`, at the priority that wakes the owner. Exits and p
 The first-fill closers (F7) are here too. They add no latch of their own: a trade the gateway closes because it could
 not keep it protected trips `unprotected`, the latch that already means that.
 
+  * The latch comes first, then the sell; a latch that cannot be written never holds the sell back. Each trade's file
+    says which latch it was a reason for and whether that latch stood (`Trade.latched`), so a start counts a fault
+    that never latched, the trade closed or not, and never one the owner has cleared.
+  * A stop is cancelled for a close only when what is left of the poll holds the cancel, its landing and the sell
+    (`_fits`); else the trade waits under its stop and is worked first at the next poll (`ahead`), the oldest try
+    first. Once a cancel is out the closer goes on with the trade at every poll. A silent engine's trades are closed
+    under the same two rules.
   * A fill with no stop the broker has shown within `first_stop_s` of it, on the broker's own times
     (protect/first_stop.py), is treated as unprotected: the trade is noted STOP_NOT_CONFIRMED_IN_TIME and closed by
     the closer the manager already has for a stop that cannot be kept resting (`OMS._give_up`:
@@ -50,9 +57,9 @@ not keep it protected trips `unprotected`, the latch that already means that.
     Judged on a fresh view only, once a trade in this process; a trade judged in time is not asked again, and one
     the manager has itself given up is the manager's to close.
   * A trade the manager gave up (more than `max_rerest` tries to rest its stop again, the H1 timer) or that the
-    rule above closes trips `unprotected` at the next poll with a fresh view: the gateway does not stay armed after
-    closing a trade it could not protect. While the trade is open the condition holds; once it is closed it has
-    tripped the latch once, and does not again. One already closed before this process started is not counted again.
+    rule above closes trips `unprotected`: the gateway does not stay armed after closing a trade it could not
+    protect. While the trade is open the condition holds; once it is closed it has tripped the latch once, and does
+    not again.
 
 A latch whose condition still holds is in force again at the next poll after its file was removed, and no arming is
 taken before that (`holds`). Only a condition that is over ends with the file; `blind_exits` is an event, not a
@@ -61,14 +68,19 @@ condition.
 The gateway calls `poll` once a poll, on this poll's view of the broker or the last usable one, after everything the
 poll does by itself to protect or close a position (the trades synced, the kill states, the session-end and expiry
 flattens, the do-not-exercise sweep) and before it disarms on the latches in force. It calls `asked` for each engine
-intent it has matched to a trade, before that intent runs.
+intent it has matched to a trade, before that intent runs. Before the poll works any trade it calls `ahead`.
+
+After a start, while an engine that holds an open trade has sent this process no heartbeat, no arming is restored or
+taken and no entry goes out (LATCHED, unpaged for UNHEARD_QUIET_S): `engine_silent` counts from the start, and a
+restart would otherwise buy a silent engine ten more minutes.
 
 Neither call raises: no exit waits on a stop. Each check of `poll` stands alone. One that fails is logged
 (`standing_check_failed`, the check and the class of the error), the others run at that poll, and it is asked again at
 the next. Within the first-fill rule each trade stands alone too, and so does its closer: a close that fails is logged
 and paged the same way and tried again. What a failure of a check does:
   * a latch file that cannot be written (OSError, ValueError, TypeError) is paged LATCH_UNREADABLE and, while armed,
-    disarms as an unreadable latch does: a stop that cannot be recorded is never taken as not tripped.
+    disarms as an unreadable latch does: a stop that cannot be recorded is never taken as not tripped. It is owed:
+    tried at every poll, and until it stands no arming is taken and no entry goes out (LATCHED).
   * any other failure is paged STANDING_CHECK_FAILED, once while any check goes on failing (a condition, DAMPED).
     When it is the broker's own answer that kept the check from judging (a refused read), nothing else is done. Any
     other is a stop that is not being checked, and disarms as a fault does.
@@ -90,6 +102,7 @@ from quantdesk_execution.broker.base import BrokerError
 from quantdesk_execution.oms.manager import GIVE_UP_EVERY, MAX_SELL_REFUSALS
 from quantdesk_execution.oms.trades import Trade
 from quantdesk_execution.protect.first_stop import stop_in_time
+from quantdesk_execution.risk.latches import STANDING
 
 if TYPE_CHECKING:
     from quantdesk_execution.gateway import Gateway
@@ -268,7 +281,9 @@ class StandingStops:
                 self._asked(intent, t)
             except (OSError, ValueError, TypeError):
                 self._unwritable()
-        except Exception:  # noqa: BLE001 — no exit waits on a stop; told as a latch that could not be kept
+        except Exception as e:  # noqa: BLE001 — no exit waits on a stop; told as a latch that could not be kept
+            with contextlib.suppress(Exception):
+                self.gw.log("standing_check_failed", check="asked", error=type(e).__name__)
             with contextlib.suppress(Exception):
                 self.gw._page_once("LATCH_UNREADABLE")
 
@@ -372,8 +387,29 @@ class StandingStops:
             self._checked(EXIT_NOT_FLAT, self._exits_not_flat)
             self._checked(HELD_PAST_CLOSE, self._held_past_close)
         self._tried = {k: v for k, v in self._tried.items() if k in self.gw.oms.trades and self.gw.oms.trades[k].active}
+        self._cleared()
+        self.unjudged()
+
+    def unjudged(self) -> None:
+        """The page of the checks that go on failing, asked at every poll: one that was not asked at this poll, or a
+        poll that could judge nothing (no usable view), does not say that a check is well again."""
         if any(paged for _, paged in self._failing.values()):
-            self.gw._condition(FAILED)  # one not asked at this poll is still failing
+            self.gw._condition(FAILED)
+
+    def _cleared(self) -> None:
+        """A latch the owner cleared, its condition over: its page is resolved, and a second episode the same day is
+        paged again. One whose condition still holds was tripped again just now, and is not."""
+        gw = self.gw
+        try:
+            standing = gw.latches.active(gw.ny_date())
+        except (OSError, ValueError):
+            return
+        for kind in STANDING:
+            code = f"LATCH_{kind.upper()}"
+            if code in gw._paged and not {kind, f"{kind}:unreadable"} & {*standing, *self._holding, *self._owed}:
+                gw._paged.discard(code)
+                if gw.resolve is not None:
+                    gw.resolve(code)
 
     def _first_stops(self, *, fresh: bool) -> None:
         fault: Exception | None = None

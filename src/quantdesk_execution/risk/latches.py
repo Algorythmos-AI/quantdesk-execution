@@ -23,7 +23,8 @@ the cause. They are execution faults, not losses:
                   (risk/standing.py, which also closes that engine's trades)
   exit_not_flat   an engine's exit or flatten of a whole trade was first asked `exit_not_flat_s` ago and the trade
                   still holds
-  sell_refused    the broker refused a trade's sell `MAX_SELL_REFUSALS` times in a row (the trade is blocked)
+  sell_refused    the broker refused a trade's sell `MAX_SELL_REFUSALS` times with none taken in between (a sell this
+                  gateway's own call budget turned away does not count: that blocks the trade, and trips nothing)
   held_past_close a trade still held a position after its session's close (tripped also when nothing is armed)
   blind_exits     an engine posted its first blind exit (EXIT_BLIND, EXIT_BLIND_R<n>) of a second trade on one day
 """

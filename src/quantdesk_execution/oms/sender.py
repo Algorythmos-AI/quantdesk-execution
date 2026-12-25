@@ -291,14 +291,17 @@ class Sender:
         `read_id`."""
         budget = getattr(self.b, "budget", None)
         # the polls use the budget's windows only, never a call the trade holds for what comes after the cancel
+        with nullcontext() if budget is None else cast("AbstractContextManager[None]", budget.polling()):
+            return self._confirm(broker_id, priority)
+
+    def _confirm(self, broker_id: str, priority: bool) -> tuple[bool, BrokerOrder | None]:
         start = self.clock()
         try:
-            with nullcontext() if budget is None else cast("AbstractContextManager[None]", budget.polling()):
-                return self._confirm(broker_id, priority)
+            return self._ended(broker_id, priority)
         finally:
             self.cancel_took.append(self.clock() - start)  # one not seen to land took at least that long
 
-    def _confirm(self, broker_id: str, priority: bool) -> tuple[bool, BrokerOrder | None]:
+    def _ended(self, broker_id: str, priority: bool) -> tuple[bool, BrokerOrder | None]:
         last: BrokerOrder | None = None
         for i in range(self.confirm_polls):
             try:

@@ -1731,7 +1731,8 @@ the latch trips, `LATCH_EXIT_NOT_FLAT` pages once, nothing is sent for it.
 
 ## SRD: a trade whose sells the broker refuses (standing latch `sell_refused`; unit/test_sell_refusals_disarm.py)
 
-The third refusal in a row blocks the trade as before and now trips the latch too; `LATCH_SELL_REFUSED` pages once.
+The broker's third refusal with no sell taken in between trips the latch; `LATCH_SELL_REFUSED` pages once an episode.
+The block after three refusals of any kind, the gateway's own call budget's too, is as before.
 
 - `test_three_broker_refusals_of_a_sell_trip_the_standing_latch_and_disarm`
 - `test_three_refusals_of_the_gateways_own_flatten_sells_trip_it_too`
@@ -1868,3 +1869,24 @@ A closer never takes a stop away that it cannot follow with a sell. One, two and
 - `test_guard_st8_a_sell_that_worked_and_ended_unfilled_ends_the_count`
 - `test_st7_a_404_on_a_replaced_first_stop_after_a_restart_never_sells_a_trade_whose_own_stop_rests`
 - `test_guard_st7_a_first_stop_the_broker_shows_as_late_is_still_closed_for`
+
+## GS-1 to GS-6: the general review, and the thresholds (unit/test_standing_stops_edges.py)
+
+- `test_gs1_every_trade_of_every_silent_engine_is_closed_on_though_no_buyer_takes_the_first`
+- `test_gs4_a_latch_not_written_is_owed_though_its_condition_is_over`
+- `test_gs6_a_second_episode_of_the_day_is_paged_again`
+- `test_guard_gs6_a_file_removed_while_its_condition_holds_is_back_and_not_paged_again`
+- `test_gs6_an_unexpected_error_in_the_exit_hook_is_logged_with_its_class_and_the_exit_goes_out`
+- `test_gs6_a_check_that_still_fails_is_not_paged_as_over_while_the_view_is_gone`
+- `test_a_latch_the_hook_cannot_write_disarms_at_once_as_an_unreadable_latch`
+- `test_a_stop_move_starts_no_five_minutes_and_is_no_blind_exit`
+- `test_a_blind_exit_posted_again_after_the_owner_cleared_the_latch_trips_nothing`
+- `test_a_first_stop_is_late_at_sixty_seconds_and_not_at_fifty_nine`
+- `test_a_first_stop_is_not_judged_on_a_view_that_was_not_read`
+- `test_a_trade_the_manager_gave_up_is_not_judged_late_too`
+- `test_a_stop_the_broker_took_sixty_seconds_after_the_fill_is_in_time`
+- `test_a_late_trades_next_try_is_due_a_minute_after_the_last`
+- `test_an_engine_is_silent_at_six_hundred_seconds_and_not_at_five_ninety_nine`
+- `test_an_exit_is_not_flat_at_three_hundred_seconds_and_not_at_two_ninety_nine`
+- `test_a_position_is_held_past_the_close_from_the_very_second_of_the_close`
+- `test_the_wait_for_a_first_heartbeat_is_paged_at_a_hundred_and_twenty_seconds_and_not_before`

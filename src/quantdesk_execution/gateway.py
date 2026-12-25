@@ -1460,6 +1460,7 @@ class Gateway:
             # timeout never skips a stop, a kill or the session-end flatten, E3); reconcile and latches need a fresh one
             if account is not None or self._snapshot_usable():
                 self.standing.ahead()  # a stop being cancelled, or left for want of time, before the poll's time goes
+            if account is not None or self._snapshot_usable():
                 for t in list(self.oms.active()):
                     try:
                         self.oms.sync(t, self.positions, self.open_orders)
@@ -1491,6 +1492,8 @@ class Gateway:
             if account is not None or self._snapshot_usable():
                 # after every rule above that closes a position by itself, and before `_latches` disarms on what trips
                 self.standing.poll(fresh=account is not None)
+            else:
+                self.standing.unjudged()
             if lease_ok:  # W1: after the protective work (a failed append disarms, as any journal failure does)
                 self._journal_lease()
             if late_fetch:
