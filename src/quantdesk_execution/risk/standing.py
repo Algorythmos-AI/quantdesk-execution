@@ -58,6 +58,7 @@ does: a stop that cannot be recorded is never taken as not tripped. Neither call
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import re
 from collections.abc import Callable, Mapping
@@ -122,8 +123,13 @@ class StandingStops:
     # ---- each engine intent matched to a trade ----------------------------------------------------------------
     def asked(self, intent: Mapping[str, Any], t: Trade) -> None:
         """An engine's intent for the trade `t`, before it runs and before an exit or flatten is tied to the trade
-        (`Trade.exit_intents`): an intent already tied was seen when it was first posted."""
-        self._checked(lambda: self._asked(intent, t))
+        (`Trade.exit_intents`): an intent already tied was seen when it was first posted. Never raises: whatever
+        goes wrong here, the engine's exit runs."""
+        try:
+            self._checked(lambda: self._asked(intent, t))
+        except Exception:  # noqa: BLE001 — no exit waits on a stop; told as a latch that could not be kept
+            with contextlib.suppress(Exception):
+                self.gw._page_once("LATCH_UNREADABLE")
 
     def _asked(self, intent: Mapping[str, Any], t: Trade) -> None:
         kind = intent["kind"]
