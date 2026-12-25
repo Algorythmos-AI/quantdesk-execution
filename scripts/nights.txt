@@ -1,0 +1,28 @@
+8b9385f2a054cf1cc30c74a97cde1fc39e90299e|-m pytest -q -p no:cacheprovider -s tests/probe_s4c.py::test_q1[exit-False]|-
+8b9385f2a054cf1cc30c74a97cde1fc39e90299e|-m pytest -q -p no:cacheprovider -s tests/probe_s4c.py::test_q1[exit-True]|-
+8b9385f2a054cf1cc30c74a97cde1fc39e90299e|-m pytest -q -p no:cacheprovider -s tests/probe_s4c.py::test_q1[kill3-False]|-
+8b9385f2a054cf1cc30c74a97cde1fc39e90299e|-m pytest -q -p no:cacheprovider -s tests/probe_s4c.py::test_q1[kill3-True]|-
+8b9385f2a054cf1cc30c74a97cde1fc39e90299e|-m pytest -q -p no:cacheprovider -s tests/probe_s4c.py::test_q1[none-False]|-
+8b9385f2a054cf1cc30c74a97cde1fc39e90299e|-m pytest -q -p no:cacheprovider -s tests/probe_s4c.py::test_q1[none-True]|-
+8b9385f2a054cf1cc30c74a97cde1fc39e90299e|-m pytest -q -p no:cacheprovider -s tests/probe_s4c.py -k test_q2|-
+8b9385f2a054cf1cc30c74a97cde1fc39e90299e|-m pytest -q -p no:cacheprovider -s tests/probe_s4c.py -k test_q3|-
+8b9385f2a054cf1cc30c74a97cde1fc39e90299e|PYTHONHASHSEED=0 tests/random_nights.py 0 150 strict nights-strict-0.json|nights-strict-0.json
+8b9385f2a054cf1cc30c74a97cde1fc39e90299e|PYTHONHASHSEED=0 tests/random_nights.py 1071 1 strict nights-strict-1071.json|nights-strict-1071.json
+8b9385f2a054cf1cc30c74a97cde1fc39e90299e|PYTHONHASHSEED=0 tests/random_nights.py 10000 150 strict nights-strict-10000.json|nights-strict-10000.json
+8b9385f2a054cf1cc30c74a97cde1fc39e90299e|PYTHONHASHSEED=0 tests/random_nights.py 5000 150 lax nights-lax-5000.json|nights-lax-5000.json
+8b9385f2a054cf1cc30c74a97cde1fc39e90299e|PYTHONHASHSEED=0 tests/random_nights.py 20000 400 lax nights-lax-20000.json|nights-lax-20000.json
+8b9385f2a054cf1cc30c74a97cde1fc39e90299e|PYTHONHASHSEED=0 tests/random_nights.py 30000 400 strict nights-strict-30000.json|nights-strict-30000.json
+8b9385f2a054cf1cc30c74a97cde1fc39e90299e|PYTHONHASHSEED=0 tests/random_nights.py 30400 400 strict nights-strict-30400.json|nights-strict-30400.json
+8b9385f2a054cf1cc30c74a97cde1fc39e90299e|PYTHONHASHSEED=0 tests/random_nights.py 30800 400 strict nights-strict-30800.json|nights-strict-30800.json
+8b9385f2a054cf1cc30c74a97cde1fc39e90299e|PYTHONHASHSEED=0 tests/random_nights.py 40000 400 lax nights-lax-40000.json|nights-lax-40000.json
+8b9385f2a054cf1cc30c74a97cde1fc39e90299e|PYTHONHASHSEED=0 tests/random_nights.py 40400 400 lax nights-lax-40400.json|nights-lax-40400.json
+8b9385f2a054cf1cc30c74a97cde1fc39e90299e|PYTHONHASHSEED=0 tests/random_nights.py 40800 400 lax nights-lax-40800.json|nights-lax-40800.json
+8b9385f2a054cf1cc30c74a97cde1fc39e90299e|-m pytest -q -p no:cacheprovider -s tests/probe_s4d.py|-
+8b9385f2a054cf1cc30c74a97cde1fc39e90299e|S4_FREE=0 S4_LAX=0 -m pytest -q -p no:cacheprovider -s tests/probe_s4c.py -k test_q2|-
+8b9385f2a054cf1cc30c74a97cde1fc39e90299e|S4_FREE=0 S4_LAX=1 -m pytest -q -p no:cacheprovider -s tests/probe_s4c.py -k test_q2|-
+8b9385f2a054cf1cc30c74a97cde1fc39e90299e|-m pytest -q -p no:cacheprovider -s tests/probe_s4e.py|-
+8b9385f2a054cf1cc30c74a97cde1fc39e90299e|-m pytest -q -p no:cacheprovider -s tests/probe_s4f.py|-
+8b9385f2a054cf1cc30c74a97cde1fc39e90299e|PYTHONHASHSEED=0 tests/probe_s4g.py 40612 lax 8 115|-
+8b9385f2a054cf1cc30c74a97cde1fc39e90299e|PYTHONHASHSEED=0 tests/probe_s4g.py 40261 lax 20 330|-
+8b9385f2a054cf1cc30c74a97cde1fc39e90299e|PYTHONHASHSEED=0 tests/probe_s4g.py 41058 lax 14 250|-
+8b9385f2a054cf1cc30c74a97cde1fc39e90299e|PYTHONHASHSEED=0 tests/probe_s4g.py 30122 strict 14 90|-
