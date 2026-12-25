@@ -22356,7 +22356,7 @@ BREAKS += [
     ),
     b(
         "KR-1",
-        f"{KR}::test_kr1_a_stop_that_filled_without_a_price_is_not_sold_beside[13.0-False]",
+        f"{KR}::test_kr1_a_stop_that_filled_without_a_price_is_not_sold_beside[13.0-True]",
         "oms/trades.py",
         "only a priced fill counts as told",
         (", self.unpriced.get(broker_id, 0))", ", 0)"),
