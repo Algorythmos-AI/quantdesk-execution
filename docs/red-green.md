@@ -1538,6 +1538,7 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | S-1 | `test_s1_the_other_checks_run_at_the_poll_one_of_them_fails_at` | only a latch's own fault is kept from the other checks (`risk/standing.py`) | yes | yes |
 | S-1 | `test_s1_one_trades_refused_read_never_keeps_another_late_trade_from_its_closer` | one trade's fault ends the first-fill check for every trade (`risk/standing.py`) | yes | yes |
 | S-1 | `test_s1_a_check_that_keeps_failing_is_paged_and_logged_once_and_resolved_when_it_ends` | a failing check is paged at every poll (`risk/standing.py`) | yes | yes |
+| S-1 | `test_s1_a_closer_that_keeps_failing_is_paged_and_logged_once_and_resolved_when_it_ends` | a closer that fails is not told (`risk/standing.py`) | yes | yes |
 | S-1 | `test_s1_a_refused_read_is_told_and_leaves_the_gateway_armed_and_a_fault_of_the_checks_own_disarms` | a read the broker refused disarms (`risk/standing.py`) | yes | yes |
 | S-1 | `test_s1_a_refused_read_is_told_and_leaves_the_gateway_armed_and_a_fault_of_the_checks_own_disarms` | a stop whose check is broken leaves the gateway armed (`risk/standing.py`) | yes | yes |
 | S-2 | `test_s2_a_file_removed_while_its_condition_holds_is_back_at_the_next_poll_and_no_arming_is_taken_first` | an arming is refused for a latch's file only (`gateway.py`) | yes | yes |

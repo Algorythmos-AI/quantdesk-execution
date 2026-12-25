@@ -261,6 +261,8 @@ asked again at the next poll:
 
 - a latch file that cannot be written when a stop trips is paged `LATCH_UNREADABLE` and, while armed, disarms as an
   unreadable latch does;
+- a close by the closer that fails is logged and paged the same way and tried again (one with a page of its own, a lost
+  lease, is paged as that); the trade trips `unprotected`;
 - any other failure is paged `STANDING_CHECK_FAILED` at priority 5, once while it lasts, and resolved after it has
   ended. A read the broker refused disarms nothing (that stop could not be judged at that poll). Any other failure means
   a stop that is not being checked, and disarms with the reason `LATCH`, marked a fault.

@@ -1801,6 +1801,7 @@ while it lasts. Each parametrized test runs for every check and for the session'
 - `test_s1_the_other_checks_run_at_the_poll_one_of_them_fails_at`
 - `test_s1_one_trades_refused_read_never_keeps_another_late_trade_from_its_closer`
 - `test_s1_a_check_that_keeps_failing_is_paged_and_logged_once_and_resolved_when_it_ends`
+- `test_s1_a_closer_that_keeps_failing_is_paged_and_logged_once_and_resolved_when_it_ends`
 - `test_s1_a_refused_read_is_told_and_leaves_the_gateway_armed_and_a_fault_of_the_checks_own_disarms`
 
 ## S-2: a latch file removed while its condition holds (unit/test_standing_stops_removed.py)

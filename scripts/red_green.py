@@ -13077,7 +13077,7 @@ BREAKS += [
         ST,
         "a fault of the closer is let through, and only a latch's own fault is kept from the poll",
         _LATCH_FAULTS_ONLY,
-        ('                gw._page_once(getattr(e, "code", "TRADE_SYNC_FAILED"))\n', "                raise\n"),
+        ('                code = getattr(e, "code", None)\n', "                raise\n"),
     ),
     b(
         "S-1",
@@ -13124,6 +13124,13 @@ BREAKS += [
         ST,
         "a failing check is paged at every poll",
         ("            self.gw._condition(FAILED)", "            self.gw.page(FAILED)"),
+    ),
+    b(
+        "S-1",
+        f"{SF}::test_s1_a_closer_that_keeps_failing_is_paged_and_logged_once_and_resolved_when_it_ends",
+        ST,
+        "a closer that fails is not told",
+        ('                self._still_failing(f"{CLOSER}:{t.trade_id}", e, paged=code is None)\n', ""),
     ),
     b(
         "S-1",

@@ -29,7 +29,14 @@ from quantdesk_execution.oms.trades import Trade
 ENGINE = "options_clone"
 OCC_2 = "ABC261204C00021000"
 PAGE = "STANDING_CHECK_FAILED"
-CHECKS = ("_first_stops", "_silent_engines", "_exits_not_flat", "_sells_refused", "_held_past_close")
+CHECKS = (
+    "_first_stops",
+    "_silent_engines",
+    "_exits_not_flat",
+    "_sells_refused",
+    "_held_past_close",
+    "_closed_unprotected",
+)
 FAULTS = (RuntimeError("a fault of the check's own"), KeyError("x"), BrokerRejected(403, "read refused"))
 
 
@@ -204,6 +211,26 @@ def test_s1_a_check_that_keeps_failing_is_paged_and_logged_once_and_resolved_whe
     r.gw.standing._exits_not_flat = real  # type: ignore[method-assign]
     run(r, 30)
     assert r.pages.count(PAGE) == 1 and resolved.count(PAGE) == 1
+
+
+def test_s1_a_closer_that_keeps_failing_is_paged_and_logged_once_and_resolved_when_it_ends(tmp_path: Path) -> None:
+    r, t = _held(tmp_path, "session_end")
+    r.gw.oms.note(t, "STOP_NOT_CONFIRMED_IN_TIME")
+    resolved: list[str] = []
+    r.gw.resolve = resolved.append
+    real = r.gw.oms._give_up
+
+    def broken(*_: object, **__: object) -> None:
+        raise FAULTS[0]
+
+    r.gw.oms._give_up = broken  # type: ignore[method-assign]
+    run(r, 60)
+    assert r.pages.count(PAGE) == 1 and PAGE not in resolved
+    assert [f for e, f in r.logs if e == "standing_check_failed"] == [{"check": "closer", "error": "RuntimeError"}]
+    r.gw.oms._give_up = real  # type: ignore[method-assign]
+    r.fill_sells_when_sleeping(OCC)
+    run(r, 60)
+    assert t.state == "closed" and r.pages.count(PAGE) == 1 and resolved.count(PAGE) == 1
 
 
 def test_s1_a_refused_read_is_told_and_leaves_the_gateway_armed_and_a_fault_of_the_checks_own_disarms(

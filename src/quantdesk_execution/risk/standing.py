@@ -65,7 +65,8 @@ intent it has matched to a trade, before that intent runs.
 
 Neither call raises: no exit waits on a stop. Each check of `poll` stands alone. One that fails is logged
 (`standing_check_failed`, the check and the class of the error), the others run at that poll, and it is asked again at
-the next. Within the first-fill rule each trade stands alone too. What a failure does:
+the next. Within the first-fill rule each trade stands alone too, and so does its closer: a close that fails is logged
+and paged the same way and tried again. What a failure of a check does:
   * a latch file that cannot be written (OSError, ValueError, TypeError) is paged LATCH_UNREADABLE and, while armed,
     disarms as an unreadable latch does: a stop that cannot be recorded is never taken as not tripped.
   * any other failure is paged STANDING_CHECK_FAILED, once while any check goes on failing (a condition, DAMPED).
@@ -103,6 +104,7 @@ CLOSING: Final = ("exit", "flatten")
 BLIND: Final = re.compile(r"EXIT_BLIND(_R\d+)?")  # the engine's code for a blind exit, and for its later attempts
 # the name of the first-fill rule's check, its closer included; the other checks bear their latch's name
 FIRST_STOPS: Final = "first_stops"
+CLOSER: Final = "closer"  # in the log; kept as `closer:<trade>`, for each trade its closer fails on
 FAILED: Final = "STANDING_CHECK_FAILED"  # the page while a check goes on failing
 LATE: Final = "STOP_NOT_CONFIRMED_IN_TIME"  # the note on a trade whose first stop the broker did not show in time
 
@@ -162,16 +164,20 @@ class StandingStops:
 
     def _failed(self, name: str, e: Exception) -> None:
         gw, unwritable = self.gw, isinstance(e, (OSError, ValueError, TypeError))
-        now = (type(e).__name__, not unwritable)
-        if self._failing.get(name) != now:
-            self._failing[name] = now
-            gw.log("standing_check_failed", check=name, error=now[0])
+        self._still_failing(name, e, paged=not unwritable)
         if unwritable:
             self._unwritable()
         elif not isinstance(e, BrokerError) and gw.arming is not None:
             if str(DisarmReason.LATCH) not in gw.disarmed:
                 gw.latch_fault = True  # a fault, not a loss: said so beside every refusal until the next arming
             gw.disarm(DisarmReason.LATCH)
+
+    def _still_failing(self, name: str, e: Exception, *, paged: bool) -> None:
+        """Logged once while it lasts, and again when the error is of another class."""
+        now = (type(e).__name__, paged)
+        if self._failing.get(name) != now:
+            self._failing[name] = now
+            self.gw.log("standing_check_failed", check=name.partition(":")[0], error=now[0])
 
     def holds(self) -> bool:
         """The condition of a standing latch held when it was last judged. An arming is then refused (LATCHED,
@@ -237,6 +243,9 @@ class StandingStops:
 
     def _first_stops(self, *, fresh: bool) -> None:
         fault: Exception | None = None
+        active = {f"{CLOSER}:{t.trade_id}" for t in self.gw.oms.active()}
+        for name in [n for n in self._failing if n.startswith(f"{CLOSER}:") and n not in active]:
+            del self._failing[name]  # closed, by whichever closer
         for t in list(self.gw.oms.active()):
             try:
                 self._first_stop(t, fresh=fresh)
@@ -269,7 +278,14 @@ class StandingStops:
             try:
                 gw.oms._give_up(t, gw.positions, gw.open_orders)
             except Exception as e:  # noqa: BLE001 — one trade's failure (a lost lease) never stops the poll
-                gw._page_once(getattr(e, "code", "TRADE_SYNC_FAILED"))
+                # one with a page of its own (LEASE_NOT_HELD) is paged as that; it disarms nothing by itself: the
+                # trade it could not close trips `unprotected`
+                code = getattr(e, "code", None)
+                self._still_failing(f"{CLOSER}:{t.trade_id}", e, paged=code is None)
+                if code is not None:
+                    gw._page_once(code)
+            else:
+                self._failing.pop(f"{CLOSER}:{t.trade_id}", None)
 
     def _closed_unprotected(self) -> None:
         for t in list(self.gw.oms.trades.values()):
