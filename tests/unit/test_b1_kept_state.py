@@ -35,7 +35,7 @@ import pytest
 from quantdesk_core.clock import to_utc_iso
 from quantdesk_core.safety import DisarmReason
 
-from doubles.rig import OCC, Rig
+from doubles.rig import OCC, T0, Rig
 from quantdesk_execution import gateway
 from quantdesk_execution.broker.base import TransportError
 from quantdesk_execution.gateway import LOCK_HOLD_LOG_S, STATE_LOCK_S  # the shipped values, read before any seam
@@ -197,12 +197,12 @@ def _kept_answer(r: Rig) -> dict[str, Any]:
     return read.answers[0]
 
 
-def _protected(tmp_path: Path, mono: Mono | None = None) -> Rig:
+def _protected(tmp_path: Path, mono: Mono | None = None, **arming: str) -> Rig:
     """Armed, with an option position of the engine whose stop has been seen resting."""
     r = Rig(tmp_path)
     if mono is not None:
         r.gw.monotonic = mono
-    r.arm()
+    r.arm(**arming)
     r.quotes.set(OCC, "1.95", "2.05")
     doc = r.intent(engine=ENGINE, option=True, qty=1, limit=2.0, stop=1.5, max_loss=300)
     assert r.submit(doc).status == "accepted"
@@ -677,7 +677,8 @@ def test_b1_no_answer_says_armed_after_the_armings_time_is_over(tmp_path: Path) 
     """The reviewers' sequence. The kept answer is built five seconds before the arming's end. Ten seconds later the
     poll that would end the arming is slow in its first read: the gateway still holds the arming (it is ended at the
     END of a poll), and the kept answer says `armed: true` under a time later than `arm_expires_at`."""
-    r = _protected(tmp_path)
+    # the arming ends before the session's close: after it a trade still held disarms (`held_past_close`)
+    r = _protected(tmp_path, expires_at=(T0 + dt.timedelta(hours=2)).isoformat())
     assert r.gw.arming is not None
     end = r.gw.arming.expires_at
     r.clock.t = end - dt.timedelta(seconds=5)
