@@ -13153,7 +13153,7 @@ BREAKS += [
     ),
     b(
         "QP",
-        f"{QPF}::test_qp_the_start_and_the_page_are_kept_over_a_restart",
+        f"{QPF}::test_qp_the_start_is_on_disk_at_the_poll_that_began_it_whatever_the_close_writes",
         "risk/own_flatten.py",
         "the start is not saved",
         (
@@ -13230,6 +13230,13 @@ BREAKS += [
             "            if t.option and self._is_expiry(t.symbol):\n",
             '            if t.held < 0:\n                self.oms.flatten_isolated(t, "ANOTHER_REASON", self.positions, self.open_orders)\n            if t.option and self._is_expiry(t.symbol):\n',
         ),
+    ),
+    b(
+        "QP",
+        f"{QPF}::test_qp_the_start_and_the_page_are_kept_over_a_restart",
+        "risk/own_flatten.py",
+        "the count begins again at every poll",
+        ("                if due and self._since(t) is None:", "                if due:"),
     ),
 ]
 

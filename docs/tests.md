@@ -1783,6 +1783,7 @@ the fourth `FLATTEN_NOT_FLAT` (a close of the gateway's own that has not worked 
 - `test_qp_a_kill_file_that_cannot_be_read_does_not_end_the_count`
 - `test_qp_a_broker_that_does_not_answer_does_not_stop_the_count`
 - `test_qp_the_start_and_the_page_are_kept_over_a_restart`
+- `test_qp_the_start_is_on_disk_at_the_poll_that_began_it_whatever_the_close_writes`
 - `test_qp_a_start_that_cannot_be_saved_counts_from_the_restart_and_the_page_still_goes_out`
 - `test_qp_a_trade_number_that_cannot_be_saved_does_not_hold_the_page_back`
 - `test_qp_a_kept_start_that_cannot_be_used_counts_from_now`

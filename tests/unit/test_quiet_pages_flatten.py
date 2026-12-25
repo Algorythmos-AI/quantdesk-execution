@@ -137,16 +137,15 @@ def test_qp_the_session_end_and_the_expiry_flatten_count_from_when_they_are_due(
 
 def test_qp_the_page_goes_out_at_300_seconds_and_not_before(tmp_path: Path) -> None:
     r = armed(tmp_path)
-    stock(r)
+    t = stock(r)
     r.quotes.q.clear()
     r.kill(3)
-    start = r.clock()
     r.beat()
     r.gw.poll()
-    for s, want in ((299.9, 0), (300, 1)):
-        r.clock.t = start + dt.timedelta(seconds=s)
-        r.beat()
-        r.gw.poll()
+    since = dt.datetime.fromisoformat(t.own_flatten_at)
+    for s, want in ((299.999, 0), (300, 1)):  # the check alone: a poll's own calls take time
+        r.clock.t = since + dt.timedelta(seconds=s)
+        r.gw.own_flatten.check()
         assert r.pages.count(CODE) == want
 
 
@@ -261,6 +260,18 @@ def test_qp_the_start_and_the_page_are_kept_over_a_restart(tmp_path: Path) -> No
     assert r.pages.count(CODE) == 1
 
 
+def test_qp_the_start_is_on_disk_at_the_poll_that_began_it_whatever_the_close_writes(tmp_path: Path) -> None:
+    r = armed(tmp_path)
+    t = stock(r)
+    vars(r.oms).update(_flatten=lambda *_a, **_k: False)  # it notes nothing on the trade
+    r.kill(3)
+    r.beat()
+    r.gw.poll()
+    since = t.own_flatten_at
+    r.restart()
+    assert r.oms.trades[t.trade_id].own_flatten_at == since != ""
+
+
 def test_qp_a_start_that_cannot_be_saved_counts_from_the_restart_and_the_page_still_goes_out(tmp_path: Path) -> None:
     r = armed(tmp_path)
     t = stock(r)
@@ -294,8 +305,10 @@ def test_qp_a_trade_number_that_cannot_be_saved_does_not_hold_the_page_back(tmp_
         raise OSError("no space left on device")
 
     vars(r.oms.store).update(save=full)
-    r.oms._flatten = lambda *_a, **_k: False  # type: ignore[method-assign]  # nothing else numbers the trade first
-    polls(r, after(r, 60))
+    vars(r.oms).update(_flatten=lambda *_a, **_k: False)  # nothing else numbers the trade first
+    r.clock.sleep(20)
+    r.beat()
+    r.gw.poll()  # at the one poll that finds it, not at the next
     assert t.page_no and r.pages.count(f"{CODE}_T{t.page_no}") == 1
 
 

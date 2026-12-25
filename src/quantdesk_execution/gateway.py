@@ -341,7 +341,6 @@ class Gateway:
         self.lim: Limits = limits or Limits()
         self.hb = heartbeats or Heartbeats(self.lim.heartbeat_max_s)
         self.kill = KillController(kill_root, oms, page, self.hb, engines)
-        self.own_flatten = OwnFlatten(self)  # FLATTEN_NOT_FLAT
         self.skew = skew or SkewMonitor()
         self.contracts_ok = contracts_ok or _contracts_ok
         self.lock = threading.RLock()
@@ -460,6 +459,7 @@ class Gateway:
         self.resolve = resolve
         self.lapsed, self.held = lapsed, held  # a page that no longer applies; a page held back (DAMPED)
         self.rings_now = rings_now  # QP: a page sent without sound that is a danger now
+        self.own_flatten = OwnFlatten(self)  # QP: FLATTEN_NOT_FLAT
         oms.opening_minute = self.in_opening_minute  # E7: wired here, so every gateway (and every test) has it
         oms.session_close = self._close_at
         oms.in_session = self._in_session
