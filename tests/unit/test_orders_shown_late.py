@@ -27,6 +27,7 @@ from quantdesk_core import ledger
 from doubles.fake_broker import Rec
 from doubles.rig import OCC, Rig
 from quantdesk_execution.broker.base import BrokerRejected, TransportError
+from quantdesk_execution.oms.manager import OMS
 from quantdesk_execution.oms.trades import Trade
 from quantdesk_execution.outbox.machine import S
 from quantdesk_execution.types import BrokerOrder, OrderRequest
@@ -205,6 +206,20 @@ def test_fx3_a_sell_whose_id_the_next_exit_was_refused_for_is_found_all_the_same
     assert t.state == "closed" and _trade_sold(r) == LOTS and _on_sale(r) == []
 
 
+def _settles(r: Rig, mp: pytest.MonkeyPatch, old: Rec) -> list[tuple[list[str], bool]]:
+    """Right after each `adopt_shown`: which stops rest, and whether the end of `old` is on record. A later step of the
+    same poll ends a stop too many as well (`_part_stops`): it is not what these tests rest on."""
+    settle = OMS.adopt_shown
+    seen: list[tuple[list[str], bool]] = []
+
+    def settles(self: OMS, open_orders: list[BrokerOrder]) -> None:
+        settle(self, open_orders)
+        seen.append(([x.id for x in r.b.resting_stops(SYM)], self.s.ob.legs[old.cid].terminal))
+
+    mp.setattr(OMS, "adopt_shown", settles)
+    return seen
+
+
 def _hidden_stop(tmp: Path, mp: pytest.MonkeyPatch) -> tuple[Rig, Trade, Rec, Rec]:
     """The exit's sell was refused and the stop went back, all on a full disk; no list shows that stop, and with other
     lots free the next process rests one of its own."""
@@ -226,7 +241,9 @@ def test_fx3_an_older_stop_shown_later_never_takes_the_place_of_the_one_that_res
 ) -> None:
     r, t, old, new = _hidden_stop(tmp_path, monkeypatch)
     _shown(old)
+    seen = _settles(r, monkeypatch, old)
     polls(r, 1)
+    assert seen == [([new.id], True)]
     assert t.stop_broker_id == new.id and [x.id for x in r.b.resting_stops(SYM)] == [new.id]
     assert "PROTECT_MISSING_T1" not in r.pages[-3:]
     assert r.outbox.legs[old.cid].terminal  # confirmed in the same poll, and what it had filled is booked
@@ -245,8 +262,10 @@ def test_fx3_an_older_stop_the_next_start_finds_never_rests_on_beside_the_trade_
     if newer == "ended":
         new.status = "canceled"  # not by us, while no process ran
     _shown(old)
+    seen = _settles(r, monkeypatch, old)
     t = _restarted_again(r)
     polls(r, 3)
+    assert seen[0] == (([new.id], True) if newer == "rests" else ([old.id], False))
     (stop,) = r.b.resting_stops(SYM)
     assert t.stop_broker_id == stop.id and stop.qty == t.held == LOTS and _on_sale(r) == [stop]
 

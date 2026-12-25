@@ -200,6 +200,7 @@ def test_fx2_a_raised_stop_stays_the_trade_s_when_the_file_is_still_at_entering(
     w.polls(5)
     assert [x.id for x in w.resting()] == [raised.id] and t.stop_broker_id == raised.id and t.held == LOTS
     assert not t.stop_is_leg and "PROTECT_MISSING" not in w.r.pages
+    assert "PART_STOP_IS_THE_STOP" not in [n[1] for n in t.notes]  # nor was it lost and found again (LO-1's repair)
     w.market_takes_every_sell()
     w.r.kill(3)
     w.polls(10)
@@ -292,6 +293,7 @@ def test_fx2_a_part_filled_entry_keeps_the_stop_that_rests_for_it(
     assert (
         t.state == "open" and t.held == 4 and t.stop_broker_id == stop.id and [x.id for x in w.resting()] == [stop.id]
     )
+    assert "PART_STOP_IS_THE_STOP" not in [n[1] for n in t.notes]  # nor was it lost and found again (LO-1's repair)
     assert w.wrong == []
 
 

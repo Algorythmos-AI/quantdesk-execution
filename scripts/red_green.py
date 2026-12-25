@@ -16949,6 +16949,8 @@ BREAKS += [
             "        if self._stop_tied(t) or (not statuses.can_fill(sl.status) and (t.protect_cids or t.exit_cids)):\n",
             "        if False:\n",
         ),
+        # LO-1's repair (`_protect`) finds the stop again in the same poll and hides the loss: taken out with it
+        ("            if left and (cid :=", "            if False and (cid :="),
     ),
     b(
         "FX-2",
@@ -17247,6 +17249,8 @@ BREAKS += [
             " or x.cid in self._shown_late)",
             ")",
         ),
+        # `_protect` takes a stop of the trade that rests in place of one that ended as well: taken out with it
+        ("            if left and (cid :=", "            if False and (cid :="),
     ),
     b(
         "FX-3",
@@ -21803,8 +21807,8 @@ BREAKS += [
         "oms/manager.py",
         "a sell shown late that closed the trade ends the trade's own stop only",
         (
-            "        if stops and not t.active:\n            for o in stops:\n",
-            "        if stops and not t.active:\n            for o in stops[:1]:\n",
+            "        if stops and not t.active:\n",
+            "        if (stops := [o for o in stops if o.id == beside]) and not t.active:\n",
         ),
     ),
     b(
