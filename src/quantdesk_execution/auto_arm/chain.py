@@ -44,6 +44,7 @@ from quantdesk_core.clock import ET
 from quantdesk_core.safety import ArmingRecord
 
 from quantdesk_execution.auto_arm import confirm, first_night, marker, night, take
+from quantdesk_execution.reconcile import eod
 
 KILL: Final = "kill"  # a kill while an automatic arming is in force: the gateway disarms
 DROP: Final = "drop"  # no valid confirmation by the deadline: the gateway lets the arming go, with no disarm
@@ -310,7 +311,12 @@ class Chain:
         latched = self._latched(now)
         if latched:
             self.suspend(latched)
-        if not (killed or latched):
+        blocked = eod.blocked(
+            self.data_dir
+        )  # the end-of-day job writes the marker itself; this is the second pair of eyes
+        if blocked:
+            self.suspend("RECONCILE_MISMATCH")
+        if not (killed or latched or blocked):
             self._maybe_clear(now)
         if not take.is_auto(arming):
             if self._night.status == night.TAKEN:
@@ -353,6 +359,8 @@ class Chain:
     # ---- every entry -------------------------------------------------------------------------------------------
     def entry_codes(self, arming: ArmingRecord | None) -> list[str]:
         """Why an entry is refused under the automatic arming ([]: it is not). The owner's arming: never."""
+        if arming is None:
+            return self._spent_codes()
         if not take.is_auto(arming):
             return []
         if not self._held(arming):
@@ -363,6 +371,20 @@ class Chain:
         if first_night.pending(self.data_dir) and first_night.one_entry_used(
             self.trades_dir, self._today(now), self.engines
         ):
+            return [ONE_ENTRY]
+        return []
+
+    def _spent_codes(self) -> list[str]:
+        """With no arming held: the first night's one entry is still the night's one, read from the disk. After a
+        restart the automatic arming is gone for good, and an engine that asks again is told why by this code
+        beside the gateway's own. Nothing when today was not an automatic night, or its entry was not used."""
+        if not self.wired:
+            return []
+        today = self._today(self.now())
+        n = night.read(self.data_dir)
+        if n.ny_date != today.isoformat() or n.status not in (night.JUDGING, night.TAKEN, night.ENDED):
+            return []
+        if first_night.pending(self.data_dir) and first_night.one_entry_used(self.trades_dir, today, self.engines):
             return [ONE_ENTRY]
         return []
 
