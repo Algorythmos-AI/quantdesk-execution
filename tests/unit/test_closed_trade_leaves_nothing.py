@@ -18,6 +18,7 @@ from quantdesk_execution.types import OrderRequest
 from unit.test_t1_t2_exit_and_restart import exit_intent, is_sell, next_process, opened, polls
 
 LEFT = "ORDER_LEFT_BY_CLOSED_TRADE"
+OTHER = "DEF261204C00020000"
 
 
 def _lost(tmp_path: Path) -> tuple[Rig, Trade, RealReads, OrderRequest]:
@@ -148,3 +149,68 @@ def test_lo7_an_ordinary_close_asks_nothing_more(tmp_path: Path) -> None:
     n = len([c for c in net.calls if c[1] in ("id", "cid")])
     polls(r, 60, every=2.0)
     assert len([c for c in net.calls if c[1] in ("id", "cid")]) == n
+
+
+def test_lo10_a_leftover_whose_cancel_does_not_land_is_looked_up_twice_a_try(tmp_path: Path) -> None:
+    """The cancel gets no answer and never lands. Each try looks before it and once after it, not until the poll has no
+    time left: the calls and the poll belong to the open trades."""
+    r, t, net, req = _lost(tmp_path)
+    r.b.pos[OCC][0] += 1  # a lot no trade owns: the reconcile cancels nothing then
+
+    def cancel(oid: str, **kw: Any) -> None:
+        raise TransportError("timeout")
+
+    r.b.cancel = cancel  # type: ignore[method-assign,assignment]
+    _arrives_and_fills(r, req)
+    polls(r, 100, every=2.0, until=lambda: t.state == "closed")
+    net.calls.clear()
+    start = r.clock()
+    polls(r, 60, every=2.0)
+    minutes = (r.clock() - start).total_seconds() / 60
+    assert len(_left(r)) == 1
+    assert 2 <= len([c for c in net.calls if c[1] == "id"]) <= 12 * minutes
+
+
+@pytest.mark.parametrize("what", ["stop", "exit"])
+def test_lo10_a_leftover_whose_cancel_does_not_land_holds_up_no_other_trade(tmp_path: Path, what: str) -> None:
+    """Beside it the broker ends the stop of another trade, or that trade is closed: as quick as with no leftover."""
+    r, t, _, req = _lost(tmp_path)
+    r.arm(per_trade_max_loss_usd=1000, per_day_max_loss_usd=5000, per_week_max_loss_usd=9000)
+    polls(r, 64, every=4.0)  # the calls of the minute before are free again
+    r.quotes.set(OTHER, "1.98", "2.00")
+    doc = r.intent(engine="gap_hunter", symbol="DEF", option=True, occ=OTHER, qty=1, limit=2.0, stop=1.5, max_loss=300)
+    res = r.submit(doc)
+    assert res.status == "accepted", res.codes
+    r.b.fill(r.trade(doc).entry_cid, "2.00")
+    polls(r, 4, every=2.0)
+    assert len(r.b.resting_stops(OTHER)) == 1
+    r.b.pos[OCC][0] += 1  # a lot no trade owns: the reconcile cancels nothing then
+    plain = r.b.cancel
+
+    def cancel(oid: str, **kw: Any) -> None:
+        if r.b.orders[oid].symbol == OCC:
+            raise TransportError("timeout")
+        plain(oid, **kw)
+
+    r.b.cancel = cancel  # type: ignore[method-assign,assignment]
+    _arrives_and_fills(r, req)
+    polls(r, 100, every=2.0, until=lambda: t.state == "closed")
+    polls(r, 44, every=2.0)  # long enough for the tries of the leftover to have used up a minute of calls
+    assert t.state == "closed" and len(_left(r)) == 1
+    start, own = r.clock(), r.b.resting_stops(OTHER)[0]
+    if what == "stop":
+        r.b._cancel_now(own)
+        polls(r, 60, every=2.0, until=lambda: bool(r.b.resting_stops(OTHER)))
+        assert len(r.b.resting_stops(OTHER)) == 1
+    else:
+        out = r.intent("exit", engine="gap_hunter", symbol="DEF", option=True, occ=OTHER, qty=1, limit=1.9, stop=None)
+
+        def sells() -> list[Rec]:
+            return [x for x in r.b.orders.values() if x.symbol == OTHER and x.type == "limit" and x.side == "sell"]
+
+        while not sells() and (r.clock() - start).total_seconds() < 60:
+            r.quotes.set(OTHER, "1.98", "2.00")
+            r.submit(out)
+            polls(r, 2, every=2.0)
+        assert sells()
+    assert (r.clock() - start).total_seconds() <= 8
