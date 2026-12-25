@@ -80,6 +80,14 @@ class AccountUnverified(BrokerError):
     code = "ACCOUNT_UNVERIFIED"
 
 
+class PositionRows(list[Position]):
+    """The positions the broker answered. `malformed`: how many rows of the answer say nothing of what is held (not
+    an object, or no quantity that reads as a number). The rows are what they always were: this only lets a reader
+    that must not take such a row for "nothing held" (the end-of-day reconcile) see that there was one."""
+
+    malformed: int = 0
+
+
 class Broker(Protocol):
     """The live broker. One implementation ships (`broker.alpaca.AlpacaBroker`); tests use a double under tests/."""
 

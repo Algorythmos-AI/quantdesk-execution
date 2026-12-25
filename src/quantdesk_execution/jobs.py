@@ -276,7 +276,7 @@ def eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path) -> int:
 
 
 def _eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path, day: dt.date, out: dict[str, Any]) -> int:
-    held = _positions(broker)
+    held, read = _positions(broker)
     not_flat = bool(held) or bool(gw.oms.active())  # what is known decides, also when the positions were not read
     if not_flat:  # the block first: nothing read or written after this can take it away
         out["code"] = eod.NOT_FLAT
@@ -295,7 +295,7 @@ def _eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path, day: dt.date, ou
     elif unreadable:
         out["code"] = "EOD_RECONCILE_BROKER_UNREADABLE"
         exit_code = FAILED
-    elif held is None:  # not known to be flat: never OK
+    elif not read:  # not known to be flat: never OK
         out["code"] = "EOD_POSITIONS_UNREADABLE"
         gw.page("EOD_POSITIONS_UNREADABLE")
         exit_code = FAILED
@@ -376,13 +376,15 @@ def _orphans(gw: Gateway, broker: Broker) -> int | None:
         return None
 
 
-def _positions(broker: Broker) -> list[Position] | None:
-    """EODF: the positions the broker holds at the end of the day, by this run's own read (a row of
-    quantity zero is not one); None when they cannot be read."""
+def _positions(broker: Broker) -> tuple[list[Position], bool]:
+    """EODF: the positions the broker holds at the end of the day, by this run's own read (a row of quantity zero is
+    not one), and whether they were read whole: False when the read failed or a row of it was malformed. What did
+    read is still held."""
     try:
-        return [p for p in broker.positions() if p.is_held]
+        rows = broker.positions()
+        return [p for p in rows if p.is_held], not getattr(rows, "malformed", 0)
     except Exception:  # noqa: BLE001 — not known to be flat: never "none held"; the run fails for it
-        return None
+        return [], False
 
 
 def _eod_result(gw: Gateway, data_dir: Path, day: dt.date, out: dict[str, Any]) -> bool:

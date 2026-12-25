@@ -12545,7 +12545,7 @@ BREAKS += [
 EF = "unit/test_eod_not_flat.py"
 NOT_FLAT_IS = "    not_flat = bool(held) or bool(gw.oms.active())"
 NOT_FLAT_WRITE = "        _write_block(out, lambda: eod.write_not_flat_block(data_dir, day))\n"
-EOD_HELD = "    held = _positions(broker)\n"
+EOD_HELD = "    held, read = _positions(broker)\n"
 EOD_ORPHANS = '    out["orphans"] = _orphans(gw, broker)\n'
 EOD_RECORDS = "    unreadable, errors = _eod_records(gw, broker, data_dir, day, out)\n"
 EOD_ERRORS_RAISED = (EOD_RECORDS, EOD_RECORDS + "    if errors:\n        raise errors[0]\n")
@@ -12601,7 +12601,7 @@ BREAKS += [
     ef(
         "a_flat_view_held_in_memory_is_never_a_flat_night[positions]",
         "positions the run could not read itself are a flat night",
-        ("    elif held is None:", "    elif False:"),
+        ("    elif not read:", "    elif False:"),
     ),
     ef(
         "a_flat_view_held_in_memory_is_never_a_flat_night[nothing]",
@@ -12614,7 +12614,7 @@ BREAKS += [
     ef(
         "the_run_reads_the_broker_itself_and_judges_that_read",
         "the night is judged by the positions the gateway holds in memory",
-        (EOD_HELD, "    held = list(gw.positions.values())\n"),
+        (EOD_HELD, "    held, read = list(gw.positions.values()), True\n"),
     ),
     ef(
         "the_page_is_urgent_like_a_mismatch_s",
@@ -12629,12 +12629,12 @@ BREAKS += [
     ef(
         "a_positions_read_that_fails_is_a_failed_run_never_ok[err0]",
         "positions that cannot be read are OK",
-        ("    elif held is None:", "    elif False:"),
+        ("    elif not read:", "    elif False:"),
     ),
     ef(
         "a_positions_read_that_fails_is_a_failed_run_never_ok[err0]",
         "positions that cannot be read count as none held",
-        (POSITIONS_EXCEPT + "\n        return None", POSITIONS_EXCEPT + "\n        return []"),
+        (POSITIONS_EXCEPT + "\n        return [], False", POSITIONS_EXCEPT + "\n        return [], True"),
     ),
     ef(
         "a_positions_read_that_fails_is_a_failed_run_never_ok[err2]",
@@ -12644,7 +12644,7 @@ BREAKS += [
     ef(
         "a_trade_still_active_is_not_flat_whether_or_not_the_positions_read",
         "positions that cannot be read hide a trade known to be active (no block)",
-        (NOT_FLAT_IS, "    not_flat = held is not None and (bool(held) or bool(gw.oms.active()))"),
+        (NOT_FLAT_IS, "    not_flat = read and (bool(held) or bool(gw.oms.active()))"),
     ),
     ef(
         "a_fill_mismatch_with_a_position_held_is_still_a_mismatch",
@@ -12671,7 +12671,7 @@ BREAKS += [
     ef(
         "the_rest_of_the_run_is_still_done[unreadable]",
         "positions that cannot be read end the run before the day is recorded",
-        (EOD_HELD, EOD_HELD + "    if held is None:\n        return FAILED\n"),
+        (EOD_HELD, EOD_HELD + "    if not read:\n        return FAILED\n"),
     ),
     ef(
         "the_rest_of_the_run_is_still_done[held]",
@@ -12733,7 +12733,7 @@ BREAKS += [
     ef(
         "positions_not_read_are_still_paged_when_a_later_part_fails[record_day-err1]",
         "a day that cannot be recorded is raised over positions not read (no page)",
-        ("    elif held is None:", "    elif held is None and not errors:"),
+        ("    elif not read:", "    elif not read and not errors:"),
     ),
     # a block that cannot be written
     ef(
@@ -12770,7 +12770,7 @@ BREAKS += [
     ef(
         "a_row_of_quantity_zero_is_not_a_holding",
         "every row of the positions is a holding, one of quantity zero too",
-        ("[p for p in broker.positions() if p.is_held]", "list(broker.positions())"),
+        ("[p for p in rows if p.is_held]", "list(rows)"),
     ),
     ef(
         "any_other_quantity_is_a_holding[a-fraction]",
@@ -12783,6 +12783,37 @@ BREAKS += [
         "a short is not a holding",
         ("        return self.qty != 0 or bool(self.broker_qty)", "        return self.qty > 0"),
         file="types.py",
+    ),
+    ef(
+        "a_malformed_positions_row_is_unreadable_never_flat[null]",
+        "a row that is not an object is dropped in silence",
+        ("        rows.malformed = len(raw) - sum(", "        rows.malformed = len(rows) - sum("),
+        file="broker/alpaca.py",
+    ),
+    ef(
+        "a_malformed_positions_row_is_unreadable_never_flat[quantity-text]",
+        "a quantity that does not read is a quantity of zero",
+        ("sum(1 for p in rows if p.broker_qty is not None)", "len(rows)"),
+        file="broker/alpaca.py",
+    ),
+    ef(
+        "a_malformed_positions_row_is_unreadable_never_flat[empty]",
+        "the run does not look at whether a row was malformed",
+        (', not getattr(rows, "malformed", 0)', ", True"),
+    ),
+    ef(
+        "a_row_that_reads_beside_one_that_does_not_is_still_held[body0]",
+        "a malformed row hides a position that did read (no block)",
+        (NOT_FLAT_IS, "    not_flat = read and (bool(held) or bool(gw.oms.active()))"),
+    ),
+    ef(
+        "a_malformed_row_is_said_and_the_rows_themselves_read_as_before",
+        "a row whose quantity does not read is taken from the gateway's view",
+        (
+            "for p in raw if isinstance(p, Mapping))",
+            'for p in raw if isinstance(p, Mapping) and _dec(p.get("qty")) is not None)',
+        ),
+        file="broker/alpaca.py",
     ),
 ]
 
