@@ -45,6 +45,7 @@ LD = "unit/test_database_lost.py"
 LC = "unit/test_database_lost_calls.py"
 L_UNREAD = "unit/test_database_lost_unread_stop.py"
 RB = "unit/test_read_backoff.py"
+LN = "unit/test_database_lost_lines.py"
 LA = "unit/test_database_lost_age.py"
 LG = "unit/test_database_lost_given_up.py"
 LV = "unit/test_database_lost_delivery.py"
@@ -13762,6 +13763,111 @@ BREAKS += [
             "                self._after.update({t.trade_id: until for t in self._active(self._closing)})\n",
             "                self._after.update({t.trade_id: until for t in self._active(self._closing)})\n                self._alone.clear()\n",
         ),
+    ),
+    b(
+        "DB-3",
+        f"{LN}::test_db3_a_followed_stop_that_the_broker_does_not_find_gets_no_second_one_beside_it",
+        "risk/database_lost.py",
+        "a followed stop that the broker does not find counts as ended",
+        (
+            "if t.stop_broker_id and (cur is None or not statuses.is_terminal(cur.status)):",
+            "if t.stop_broker_id and cur is not None and not statuses.is_terminal(cur.status):",
+        ),
+    ),
+    b(
+        "DB-3",
+        f"{LN}::test_db3_an_order_list_that_answers_again_ends_the_outage_and_the_next_failure_waits_2_s",
+        "broker/alpaca.py",
+        "an order list that answers again leaves the outage and its doubled wait",
+        (
+            "    def _ok(self, ep: str, wait: str) -> None:\n        self._backoff.pop(wait, None)\n",
+            "    def _ok(self, ep: str, wait: str) -> None:\n",
+        ),
+    ),
+    b(
+        "DB-3",
+        f"{LN}::test_db3_with_the_polls_time_over_and_no_free_call_the_held_read_is_still_made",
+        "oms/sender.py",
+        "the poll's time over, the held read is not made",
+        ("if self.past_deadline() and not (lost and refused):", "if self.past_deadline():"),
+    ),
+    b(
+        "DB-3",
+        f"{LN}::test_db3_a_sells_cancel_that_lands_after_12_s_is_seen_with_the_trades_own_calls",
+        "oms/manager.py",
+        "the second asking of a sell's cancel keeps a call too many",
+        ("sell_id, after - asked)", "sell_id, after)"),
+    ),
+    b(
+        "DB-3",
+        f"{LN}::test_db3_the_reads_of_a_parts_sell_leave_the_calls_that_make_its_stop_whole",
+        "oms/manager.py",
+        "the reads of a part's sell spend the calls that make its stop whole",
+        (" + (2 if t.stop_broker_id else 0)  # a part's", "  # a part's"),
+    ),
+    b(
+        "DB-3",
+        f"{LN}::test_db3_the_held_reads_of_one_order_come_after_2_4_8_and_16_s",
+        "risk/database_lost.py",
+        "every held read of one order waits 2 s only",
+        ("now + ASK_AGAIN_S[min(n, len(ASK_AGAIN_S) - 1)]", "now + ASK_AGAIN_S[0]"),
+    ),
+    b(
+        "DB-3",
+        f"{LN}::test_db3_a_store_that_refuses_inside_a_slow_poll_ends_the_rule_without_an_order_or_a_page",
+        "risk/database_lost.py",
+        "a store that refused is taken for one that is lost",
+        ("if not self.late() or self.gw.lease.outage_s() is None:", "if not self.late():"),
+    ),
+    b(
+        "DB-3",
+        f"{LN}::test_db3_a_trade_given_up_whose_stop_rests_after_all_is_not_sold[its own stop]",
+        "oms/manager.py",
+        "any stop of a trade given up is taken away again",
+        ('t.given_up_stop == t.stop_cid != ""', 't.stop_cid != ""'),
+    ),
+    b(
+        "DB-3",
+        f"{LN}::test_db3_a_trade_given_up_whose_stop_rests_after_all_is_not_sold[a stop the broker made]",
+        "oms/manager.py",
+        "a stop the broker made is taken for the one a given-up trade got",
+        ('t.given_up_stop == t.stop_cid != ""', "t.given_up_stop == t.stop_cid"),
+    ),
+    b(
+        "DB-3",
+        f"{LN}::test_db3_an_outage_between_two_polls_leaves_a_sell_its_way_back",
+        "risk/database_lost.py",
+        "an outage that only an exit met is not remembered",
+        ("            self._lost = True\n            return WAY_BACK_CALLS", "            return WAY_BACK_CALLS"),
+    ),
+    b(
+        "DB-3",
+        f"{LN}::test_db3_an_outage_between_two_polls_leaves_a_sell_its_way_back",
+        "risk/database_lost.py",
+        "an outage between two polls ends no way back",
+        ("elif self._failed or self._lost:", "elif self._failed:"),
+    ),
+    b(
+        "DB-3",
+        f"{LN}::test_db3_a_refused_lease_ends_the_follow_up",
+        "risk/database_lost.py",
+        "a refused lease leaves the follow-up open",
+        ("                self._after.clear()\n", ""),
+    ),
+    b(
+        "DB-3",
+        f"{LN}::test_db3_the_follow_up_ends_after_one_window",
+        "risk/database_lost.py",
+        "the follow-up of a stop has no end",
+        ("for i, until in self._after.items() if now < until}", "for i, until in self._after.items()}"),
+    ),
+    b(
+        "DB-0",
+        f"{DL}::test_db0_a_row_read_that_came_late_is_never_a_renewal",
+        "lease/bounded.py",
+        "a row read that came late is the answer of the next renewal",
+        ("                        and call.renewal is not None\n", ""),
+        ("if call is None or call.renewal != renewal:", "if call is None:"),
     ),
     b(
         "DB-3",

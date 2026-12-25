@@ -1714,6 +1714,7 @@ unit/test_db_lease_limit.py. No test there can hang: what may block runs in a he
 - `test_db1_the_store_itself_still_answers_none_for_another_holder`
 - `test_db1_every_connection_asks_the_server_to_end_it_soon_after_its_link_dies`
 - `test_db0_a_grant_that_came_late_is_still_there_after_the_row_was_read`
+- `test_db0_a_row_read_that_came_late_is_never_a_renewal`
 - `test_db0_how_late_an_answer_is_is_told_anew_for_every_renewal`
 - `test_db0_a_call_left_early_is_waited_for_until_it_has_had_a_turn_s_limit_and_no_longer_than_it_takes`
 - `test_db0_waiting_for_the_last_call_never_takes_more_than_the_turn_has_left`
@@ -1913,6 +1914,20 @@ unit/test_database_lost_unread_stop.py, a cancelled stop whose end the gateway d
 - `test_db3_the_page_counts_from_the_last_time_the_trade_became_bare`
 - `test_db3_a_store_that_comes_and_goes_does_not_start_the_count_again`
 - `test_db3_a_restart_between_the_cancel_and_its_landing_puts_the_stop_back_once_the_lease_is_there`
+
+unit/test_database_lost_lines.py, single conditions of the rule for a lost store:
+
+- `test_db3_a_followed_stop_that_the_broker_does_not_find_gets_no_second_one_beside_it`
+- `test_db3_an_order_list_that_answers_again_ends_the_outage_and_the_next_failure_waits_2_s`
+- `test_db3_with_the_polls_time_over_and_no_free_call_the_held_read_is_still_made`
+- `test_db3_a_sells_cancel_that_lands_after_12_s_is_seen_with_the_trades_own_calls`
+- `test_db3_the_reads_of_a_parts_sell_leave_the_calls_that_make_its_stop_whole`
+- `test_db3_the_held_reads_of_one_order_come_after_2_4_8_and_16_s`
+- `test_db3_a_store_that_refuses_inside_a_slow_poll_ends_the_rule_without_an_order_or_a_page`
+- `test_db3_a_trade_given_up_whose_stop_rests_after_all_is_not_sold`
+- `test_db3_an_outage_between_two_polls_leaves_a_sell_its_way_back`
+- `test_db3_a_refused_lease_ends_the_follow_up`
+- `test_db3_the_follow_up_ends_after_one_window`
 
 unit/test_read_backoff.py, how long the adapter waits after a read that failed:
 

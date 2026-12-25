@@ -36,6 +36,7 @@ class Unread(Many):
         self.full_from = float("inf")
         self.bare: dict[int, list[list[float]]] = {i: [] for i in range(len(lots))}
         self._open: set[int] = set()
+        self.beside: list[tuple[float, str]] = []  # a sell order sent for lots that another could still sell: never
         for name in ("account", "open_orders", "positions", "position", "get", "place", "cancel"):
             self._watch(name)
 
@@ -75,10 +76,12 @@ class Unread(Many):
         setattr(self.r.b, name, call)
 
     def one_order_a_lot(self, symbol: str, qty: int) -> None:
-        """Never a sell or a stop for lots that another order can still sell, whatever the broker would say to it."""
+        """Never a sell or a stop for lots that another order can still sell, whatever the broker would say to it. Kept,
+        and looked at after every poll: raised from inside a call it would be one more error that the poll survives."""
         out = sum(x.qty - x.filled for x in self.r.b.orders.values() if x.symbol == symbol and x.side == "sell"
                   and statuses.can_fill(x.status))  # fmt: skip
-        assert out + qty <= self.r.b.held_qty(symbol)
+        if out + qty > self.r.b.held_qty(symbol):
+            self.beside.append((self.age, symbol))
 
     def land(self) -> None:
         if self.fills_stop:
@@ -104,6 +107,7 @@ class Unread(Many):
     def poll(self) -> None:
         super().poll()
         self.look()
+        assert self.beside == []
 
     def longest(self, i: int = 0) -> float:
         return max((b - a for a, b in self.bare[i]), default=0.0)
