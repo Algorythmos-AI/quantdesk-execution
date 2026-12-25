@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -17,7 +18,7 @@ from quantdesk_core.config import Environment
 from quantdesk_core.safety import AccountPolicy, ArmingRecord
 
 from doubles.rig import Rig, calendar
-from quantdesk_execution.auto_arm import marker, night
+from quantdesk_execution.auto_arm import marker, night, suspended
 from quantdesk_execution.broker.base import TransportError
 from unit import auto_arm_rig as proto
 from unit.test_auto_arm_holes import _to, confirm, enter, take, taken_and_confirmed
@@ -247,3 +248,48 @@ def test_hook_a_take_report_with_no_readable_answer_gives_no_entry_and_no_arming
     assert r.gw.arming is None and not r.gw.armed()
     assert disarm_rows(r) == [] and not marker.read(r.data).present
     assert night.read(r.data).status == night.DROPPED
+
+
+# ---- what the joined gateway added since the hooks were written ------------------------------------------------------
+def test_hook_a_dropped_arming_leaves_no_kept_answer_that_says_armed(tmp_path: Path) -> None:
+    """The gateway keeps each engine's last state answer for a read that cannot have the lock, and drops it BEFORE
+    the arming ends (G-2). The end of an unconfirmed arming is such an end."""
+    r = proto.rig(tmp_path)
+    take(r)
+    r.gw.poll()
+    assert [doc["armed"] for _at, doc, _end in r.gw._kept.values()] == [True, True]
+    kept: list[int] = []
+    inner = r.gw._marker
+
+    def marker_off(on: bool) -> None:
+        kept.append(len(r.gw._kept))
+        inner(on)
+
+    r.gw._marker = marker_off  # type: ignore[method-assign]
+    r.clock.t = r.clock.t.astimezone(ET).replace(hour=9, minute=59, second=1)
+    r.gw.poll()
+    assert r.gw.arming is None and kept == [0]
+    assert not any(doc["armed"] for _at, doc, _end in r.gw._kept.values())  # what this poll kept instead
+
+
+def test_hook_an_api_that_hangs_on_the_markers_report_holds_no_poll_and_no_stop(tmp_path: Path) -> None:
+    """The report leaves on a thread of its own: while the api holds it, polls end, an entry fills and its stop
+    rests at the broker."""
+    r = proto.rig(tmp_path)
+    entered, release = threading.Event(), threading.Event()
+
+    def hung(_doc: Any) -> Any:
+        entered.set()
+        release.wait(30)
+        return 200, ()
+
+    r.chain.switch = suspended.Reporter("live-main", hung, r.clock, r._log)
+    try:
+        taken_and_confirmed(r)
+        assert entered.wait(5)
+        doc, t = r.entered(qty=10)
+        assert r.trade(doc).held == 1 and r.gw._stop_working(t)
+        assert not release.is_set() and r.gw.armed()
+        assert not marker.read(r.data).present and "auto_suspended_report_failed" not in [e for e, _ in r.logs]
+    finally:
+        release.set()
