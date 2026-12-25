@@ -72,6 +72,7 @@ MOVE_PAGE_AFTER_S = 600.0  # and paged once (a warning) when it has waited longe
 # after an order-list read for entries, the next one not before (the last repeats)
 ENTRY_LIST_S = (5.0, 10.0, 20.0, 30.0)
 ENTRY_LIST_FRESH_S = 60.0  # and from the start again when none was read for this long
+READ_AGAIN = dt.timedelta(seconds=30)  # a sell whose end only the order list told is asked for by its id this often
 # an order a closed trade left at the broker is cancelled and looked at again after these (the last repeats)
 LEFT_S = (4.0, 4.0, 10.0, 15.0)
 GONE_VIEWS_S = 30.0  # a stop the broker took is gone by the views alone: longer than any view is used for
@@ -140,6 +141,7 @@ class OMS:
         self._positions: Mapping[str, Position] = {}  # this poll's
         self._orders: list[BrokerOrder] = []  # and its open orders
         self._told: set[str] = set()  # sells whose end only the order list told
+        self._read_again: dict[str, dt.datetime] = {}  # and those not read by their id since -> not before (LO-8)
         self._no_end: dict[str, int] = {}  # reads of the list in a row that showed a sell without its end
         # a stop's order id -> the fresh views in a row that show it gone, and when the first of them was read
         self._gone_views: dict[str, tuple[int, dt.datetime]] = {}
@@ -674,6 +676,7 @@ class OMS:
         shown = rows is not None and self.s.from_list(leg, rows)
         if leg.terminal:
             self._told.add(leg.cid)
+            self._read_again[leg.cid] = self.s.resolver.steady() + READ_AGAIN
             return True
         if shown:  # one such read may only be behind the open orders
             self._no_end[leg.cid] = self._no_end.get(leg.cid, 0) + 1
@@ -729,6 +732,8 @@ class OMS:
                     self._unanswered.pop(cid, None)
                 elif not self._sell_from_list(t, leg):  # a 404 for an order the broker took is no answer either
                     continue
+            elif cid in self._read_again:
+                self._read_once_more(leg)
             if (
                 leg.filled_qty
                 and leg.avg_price is not None
@@ -737,6 +742,17 @@ class OMS:
                 self.note(t, "SELL_FILL_BOOKED", leg.kind, leg.filled_qty)
         if t.held <= 0:
             self._closed(t, t.exit_reason or "exit")
+
+    def _read_once_more(self, leg: Leg) -> None:
+        """LO-8: only the order list told this end, and its row may lack a fill. The order is read by its id until one
+        answer comes, READ_AGAIN apart, as routine traffic; what it says is applied, and the caller books it."""
+        now, due = self.s.resolver.steady(), self._read_again[leg.cid]
+        if leg.broker_id is None or now < due:
+            return
+        self._read_again[leg.cid] = now + READ_AGAIN
+        with contextlib.suppress(TransportError):
+            if self.s.read_id(leg.broker_id) is not None:
+                del self._read_again[leg.cid]
 
     def _late_entry_fills(self, t: Trade) -> None:
         """An open trade whose entry is not known terminal (the H1 timer ran out before the cancel was confirmed):

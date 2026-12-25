@@ -13376,6 +13376,20 @@ BREAKS += [
         "a sell that cannot fill today counts as one that works",
         ("sell is not None and sell.status in statuses.DORMANT", "False"),
     ),
+    b(
+        "LO-8",
+        "unit/test_told_by_the_list.py::test_lo8_a_fill_the_list_did_not_show_is_booked_when_the_sell_can_be_read_again",
+        "oms/manager.py",
+        "a sell the list said ended is never read by its id again",
+        ("                self._read_once_more(leg)\n", "                pass\n"),
+    ),
+    b(
+        "LO-8",
+        "unit/test_told_by_the_list.py::test_lo8_a_sell_that_ended_as_the_list_said_is_read_once_more_and_no_more[True]",
+        "oms/manager.py",
+        "it is asked for again after its answer",
+        ("                del self._read_again[leg.cid]\n", "                pass\n"),
+    ),
 ]
 
 
