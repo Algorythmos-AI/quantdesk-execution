@@ -1,0 +1,11 @@
+c6ae8a1|PYTHONHASHSEED=0 tests/random_nights.py 0 150 strict nights-strict-0.json|nights-strict-0.json
+c6ae8a1|PYTHONHASHSEED=0 tests/random_nights.py 1071 1 strict nights-strict-1071.json|nights-strict-1071.json
+c6ae8a1|PYTHONHASHSEED=0 tests/random_nights.py 10000 150 strict nights-strict-10000.json|nights-strict-10000.json
+c6ae8a1|PYTHONHASHSEED=0 tests/random_nights.py 5000 150 lax nights-lax-5000.json|nights-lax-5000.json
+c6ae8a1|PYTHONHASHSEED=0 tests/random_nights.py 20000 400 lax nights-lax-20000.json|nights-lax-20000.json
+c6ae8a1|PYTHONHASHSEED=0 tests/random_nights.py 30000 400 strict nights-strict-30000.json|nights-strict-30000.json
+c6ae8a1|PYTHONHASHSEED=0 tests/random_nights.py 30400 400 strict nights-strict-30400.json|nights-strict-30400.json
+c6ae8a1|PYTHONHASHSEED=0 tests/random_nights.py 30800 400 strict nights-strict-30800.json|nights-strict-30800.json
+c6ae8a1|PYTHONHASHSEED=0 tests/random_nights.py 40000 400 lax nights-lax-40000.json|nights-lax-40000.json
+c6ae8a1|PYTHONHASHSEED=0 tests/random_nights.py 40400 400 lax nights-lax-40400.json|nights-lax-40400.json
+c6ae8a1|PYTHONHASHSEED=0 tests/random_nights.py 40800 400 lax nights-lax-40800.json|nights-lax-40800.json
