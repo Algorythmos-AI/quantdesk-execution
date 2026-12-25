@@ -1,0 +1,9 @@
+2283b80|-m pytest -q -p no:cacheprovider -s tests/probe_s4d.py|-
+2283b80|S4_FREE=0 S4_LAX=0 -m pytest -q -p no:cacheprovider -s tests/probe_s4c.py -k test_q2|-
+2283b80|S4_FREE=0 S4_LAX=1 -m pytest -q -p no:cacheprovider -s tests/probe_s4c.py -k test_q2|-
+2de11f141b|-m pytest -q -p no:cacheprovider -s tests/probe_s4d.py|-
+2de11f141b|S4_FREE=0 S4_LAX=0 -m pytest -q -p no:cacheprovider -s tests/probe_s4c.py -k test_q2|-
+2de11f141b|S4_FREE=0 S4_LAX=1 -m pytest -q -p no:cacheprovider -s tests/probe_s4c.py -k test_q2|-
+c6ae8a1|-m pytest -q -p no:cacheprovider -s tests/probe_s4d.py|-
+c6ae8a1|S4_FREE=0 S4_LAX=0 -m pytest -q -p no:cacheprovider -s tests/probe_s4c.py -k test_q2|-
+c6ae8a1|S4_FREE=0 S4_LAX=1 -m pytest -q -p no:cacheprovider -s tests/probe_s4c.py -k test_q2|-
