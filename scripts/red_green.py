@@ -13700,6 +13700,37 @@ BREAKS += [
     ),
     b(
         "DB-3",
+        f"{L_UNREAD}::test_db3_a_stop_that_ends_after_the_return_is_followed_although_no_view_comes[account-5.0]",
+        "risk/database_lost.py",
+        "the store back, nobody follows a stop whose cancel is still out",
+        ("                self._after.update({t.trade_id: until for t in self._active(self._closing)})\n", ""),
+    ),
+    b(
+        "DB-3",
+        f"{L_UNREAD}::test_db3_a_stop_that_ends_after_the_return_is_followed_although_no_view_comes[positions-10.0]",
+        "risk/database_lost.py",
+        "the store back, a stop is seen to have ended and none is rested",
+        ("for step in (self._go_on, self._rest_bare, self._say_alone):", "for step in (self._say_alone,):"),
+    ),
+    b(
+        "DB-3",
+        f"{L_UNREAD}::test_db3_a_close_by_another_hand_right_after_the_return_leaves_no_lot_alone[account-kill 3-6.0]",
+        "risk/database_lost.py",
+        "the store back, a sell's cancel that lands with no view is not followed",
+        (
+            "for step in (self._go_on, self._rest_bare, self._say_alone):",
+            "for step in (self._rest_bare, self._say_alone):",
+        ),
+    ),
+    b(
+        "DB-3",
+        f"{L_UNREAD}::test_db3_a_trade_left_bare_for_60_s_after_the_return_is_paged_once",
+        "risk/database_lost.py",
+        "the store back, a trade with neither a stop nor a sell is not paged",
+        ("for step in (self._go_on, self._rest_bare, self._say_alone):", "for step in (self._go_on, self._rest_bare):"),
+    ),
+    b(
+        "DB-3",
         f"{RB}::test_db3_an_order_is_read_by_its_id_while_the_order_list_fails",
         "broker/alpaca.py",
         "a failing order list holds up the reads by id",

@@ -71,6 +71,7 @@ TAKE_BACK_CALLS: Final = 5  # the call under way at the cut-off, the sell's canc
 RECENT_S: Final = 120.0
 # between two reads of a cancelled order that take a call its trade holds
 ASK_AGAIN_S: Final = (2.0, 4.0, 8.0, 16.0)
+ALONE_S: Final = 60.0  # the store back, a trade with neither a stop nor a sell for this long is paged
 STOP_KEPT: Final = "DATABASE_LOST_STOP_KEPT"
 NO_STOP: Final = "DATABASE_LOST_NO_STOP"
 SOLD: Final = "DATABASE_LOST_SOLD"
@@ -96,6 +97,8 @@ class DatabaseLost(Outage):
         self._lost = False  # an exit has been told of a lost store since the last good renewal
         self._undo: set[str] = set()  # the sells still out when the store came back, with the calls they hold
         self._back_at = 0.0  # when it came back
+        self._after: dict[str, float] = {}  # a trade this rule was closing then -> until when its stop is followed
+        self._alone: dict[str, float] = {}  # of those, with neither a stop nor a sell: since when; paged: for ever
         self._asks: dict[str, tuple[int, float]] = {}  # an order -> its reads with a held call, and the next not before
         self._late_by: dict[str, int] = {}  # trade -> the held reads it took to see its last stop's cancel land
         self._tries: dict[str, int] = {}  # trade -> the stops sent for it when this poll began
@@ -209,16 +212,23 @@ class DatabaseLost(Outage):
                 for t in self._active(self._bare):  # refused: nothing may be sent for it any more
                     self._say(t, NO_STOP)
                 self._undo.clear()  # and nobody here may undo a sell
+                self._after.clear()
             elif self._failed or self._lost:
                 self._undo, self._back_at = self._sells_out(), self.gw.monotonic()
                 self._each(self._active(self._closing), self._no_hold)
+                until = self.gw.monotonic() + self.gw.lease.window_s
+                self._after.update({t.trade_id: until for t in self._active(self._closing)})
             self._failed, self._started = 0, False
             self._lost = False
             self._kept.clear()
-            self._asks.clear()
             self._late_by.clear()
             self._bare.clear()
             self._said.clear()
+            followed = self._followed()
+            if not followed:
+                self._asks.clear()
+                self._alone.clear()
+            self._each(followed, self._ask_stop)
             return
         self._failed += 1
         if self._failed == 1:
@@ -254,6 +264,13 @@ class DatabaseLost(Outage):
             held,
             key=lambda t: (t.protect_given_up, bool(t.stop_broker_id) and not oms._cancel_asked(t.stop_broker_id)),
         )
+
+    def _followed(self) -> list[Trade]:
+        """The store back, for one window: the trades whose stop this rule had begun to take away. Its cancel may land
+        after the return, with no complete view to show it, and nobody else reads it by its id."""
+        now = self.gw.monotonic()
+        self._after = {i: until for i, until in self._after.items() if now < until}
+        return self._active(set(self._after))
 
     def _hold_calls(self) -> None:
         """At the start of every poll that could not renew, before anything else takes a call: a trade whose stop is off
@@ -380,6 +397,22 @@ class DatabaseLost(Outage):
         age = self.gw.lease.unrenewed_s()
         if age is not None and age < self.gw.lease.window_s:
             self._each(self._barest_first(), self._rest_bare)
+        elif age is None and self.gw.lease.token is not None:
+            for step in (self._go_on, self._rest_bare, self._say_alone):
+                self._each(self._followed(), step)
+
+    def _go_on(self, t: Trade) -> None:
+        """With no view the poll leaves a working sell alone, and its cancel lands unseen too: as on the way back."""
+        if not self.gw._snapshot_usable():
+            self.gw.oms.sync(t, self.gw.positions, self.gw.open_orders)
+
+    def _say_alone(self, t: Trade) -> None:
+        oms, now = self.gw.oms, self.gw.monotonic()
+        if oms._working_sell(t) is not None or (t.stop_broker_id and not oms._cancel_asked(t.stop_broker_id)):
+            self._alone.pop(t.trade_id, None)
+        elif now - self._alone.setdefault(t.trade_id, now) >= ALONE_S:
+            self._alone[t.trade_id] = float("inf")
+            self._say(t, NO_STOP)
 
     def _each(self, trades: list[Trade], step: Callable[[Trade], None]) -> None:
         """`step` for each trade by itself: an error in one keeps no other from it, nor what the poll does next."""

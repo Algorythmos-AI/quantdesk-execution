@@ -152,9 +152,15 @@ A trade still open by then has only its stop at the broker. So:
   The sell's own cancel is followed the same way. A sell goes out only while the trade holds as many further reads as its
   stop's cancel took; without them the stop goes back instead.
 - **The reads by id wait by themselves after a failure** (`broker/alpaca.py`): a failing order list does not hold them up. All
-  of them share one wait, so a dark broker costs a poll one time-out more at the most, and not one for each trade.
+  of them share one wait, so a dark broker costs a poll one time-out more at the most, and not one for each trade: with the
+  orders endpoint hanging to its 10 s, the longest poll was 22.4 s (12.4 s with one wait for both), and 24.6 s with the
+  store lost (14.6 s).
 - **The store back between a stop's cancel and its landing**: this rule's close ends there, and the stop goes back in the next
-  poll that sees the cancel landed, not after the 15 s for which an ordinary exit keeps it away for its sell.
+  poll that sees the cancel landed, not after the 15 s for which an ordinary exit keeps it away for its sell. From the
+  first renewal that is granted, each trade this rule was closing is followed for one window more (110 s): its cancelled stop
+  is read by its id at the start of every poll, and one rests at the end if that stop has ended and nothing was sent. So a
+  view that fails just then hides nothing. While a stop rests or a sell works the follow-up does nothing, and it decides
+  about no exit. A trade with neither for 60 s is paged `DATABASE_LOST_NO_STOP`.
 - **The store back while a sell still works**: those calls stay the sell's own (`DatabaseLost.way_back`), whoever sent it,
   until it has filled, was taken back or is known absent; for one window (110 s) at the most, since a sell's end may never
   be known, and not at all once the lease is refused. The sell has its ordinary time again, then the ordinary way back.
@@ -218,7 +224,9 @@ Once each in an outage. From the second outage of a process on, the codes carry 
 A trade that is held back pages these and not `FLATTEN_FAILED`: the cut-off is a deferral, nothing failed.
 
 *What this does not cover.*
-- The gateway restarts while the store is away: it holds no lease and sends nothing. The stops at the broker stay.
+- The gateway restarts while the store is away: it holds no lease and sends nothing. The stops at the broker stay, but a
+  trade whose stop was just cancelled stays without one as long as the store stays away, and up to about two minutes more:
+  the new process waits until 120 s after the last renewal that reached the row.
 - **After a freeze the next gateway can wait one more TTL** (above): about 120 s from the store's return, when the old
   gateway is gone. There are never two holders, and the stops rest meanwhile.
 - **A gateway that hangs after a freeze, its connection alive, keeps the next one out for as long as it lives,** also when

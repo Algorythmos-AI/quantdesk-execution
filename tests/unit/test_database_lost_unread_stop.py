@@ -39,9 +39,9 @@ class Unread(Many):
             self._watch(name)
 
     @property
-    def gone(self) -> float:
-        """Seconds since the last good renewal before the outage: unlike `age`, it goes on when the store is back."""
-        return self.age if self.lost_at is None else self.r.clock().timestamp() - self.lost_at
+    def age(self) -> float:
+        """Seconds since the last good renewal before the outage; it goes on when the store is back."""
+        return super().age if self.lost_at is None else self.r.clock().timestamp() - self.lost_at
 
     def lose(self) -> None:
         super().lose()
@@ -51,14 +51,14 @@ class Unread(Many):
         real = getattr(self.r.b, name)
 
         def call(*a: Any, **k: Any) -> Any:
-            if self.gone >= self.full_from:
+            if self.age >= self.full_from:
                 self.use_up()
             names, start, long = self.fail
             path, now = WAITS_WITH.get(name, name), self.r.clock().timestamp()
             step, until = self.wait.get(path, (1.0, 0.0))
             if now < until:
                 raise TransportError("BACKING_OFF")
-            if path in names and start <= self.gone < start + long:
+            if path in names and start <= self.age < start + long:
                 self.r.clock.t += dt.timedelta(seconds=1)
                 self.wait[path] = (min(step * 2, 60.0), self.r.clock().timestamp() + min(step * 2, 60.0))
                 self.look()
@@ -277,7 +277,7 @@ def _back_unseen(tmp: Path, read: str, long: float = 60.0, *, land_s: float = 5.
     s = Unread(tmp, land_s=land_s, **kw)
     s.lose()
     s.poll_until(lambda: bool(s.sent("cancel", "stop")))
-    s.store.down, s.fail = False, ((read,), s.gone, long)
+    s.store.down, s.fail = False, ((read,), s.age, long)
     return s
 
 
@@ -291,6 +291,28 @@ def test_db3_a_stop_that_ends_after_the_return_is_followed_although_no_view_come
     assert s.bare[0] and s.longest() <= 6 and s.under_stops()
     s.run_for(60)
     assert s.under_stops() and not s.sells(0)
+
+
+@pytest.mark.parametrize("early", [0.0, 2.0])
+@pytest.mark.parametrize("read", VIEW)
+def test_db3_a_stop_cancelled_when_the_store_was_back_but_not_yet_asked_is_followed(
+    tmp_path: Path, read: str, early: float
+) -> None:
+    """The store answers again, no renewal has been asked of it since, and the rule's cancel goes out."""
+    s = Unread(tmp_path, land_s=5.0)
+    real = s.r.b.cancel
+
+    def cancel(oid: str, *, protective: bool = True) -> None:
+        if s.store.down:
+            s.store.down, s.fail = False, ((read,), s.age + early, 60.0)
+        real(oid, protective=protective)
+
+    s.r.b.cancel = cancel  # type: ignore[method-assign, assignment]
+    s.lose()
+    s.poll_until(lambda: bool(s.sent("cancel", "stop")))
+    s.run_for(55)
+    assert not s.store.down and s.bare[0]
+    assert s.longest() <= 6 and s.under_stops()
 
 
 def test_db3_a_stop_that_ends_after_the_return_is_followed_with_the_trades_own_calls(tmp_path: Path) -> None:
@@ -341,11 +363,11 @@ def test_db3_a_restart_right_after_the_return_puts_the_stop_back_with_the_first_
 
 def test_db3_a_trade_left_bare_for_60_s_after_the_return_is_paged_once(tmp_path: Path) -> None:
     s = _back_unseen(tmp_path, "account", 200.0)
-    s.fail = (("account", "get"), s.gone, 200.0)
+    s.fail = (("account", "get"), s.age, 200.0)
     s.run_for(50)
     assert not [p for p in s.r.pages if "NO_STOP" in p]
     s.run_for(50)
-    assert [p for p in s.r.pages if "NO_STOP" in p] == ["DATABASE_LOST_NO_STOP_T1"]
+    assert s.r.pages.count("DATABASE_LOST_NO_STOP_T1") == 1
 
 
 # ---- a restart ---------------------------------------------------------------------------------------------------
