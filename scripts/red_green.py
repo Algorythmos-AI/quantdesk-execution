@@ -220,7 +220,7 @@ BREAKS: list[Break] = [
         "oms/manager.py",
         "a stop goes out before the cancel is confirmed",
         (
-            "            if not ok:\n                self._h1_timer(t)\n                return\n            if parent",
+            "            if not ok and not self._rest_ended(t, leg):\n                self._h1_timer(t)\n                return\n            if parent",
             "            if parent",
         ),
         (
@@ -13327,6 +13327,47 @@ BREAKS += [
         "oms/manager.py",
         "a closed trade's order is never ended by the views",
         ("            free = free or (fresh and p is None and not lots)\n", "            free = False\n"),
+    ),
+    b(
+        "LO-6",
+        "unit/test_silent_gap.py::test_lo6_a_stop_whose_cancel_nobody_confirms_is_paged_within_the_window[flatten]",
+        "gateway.py",
+        "a silent gap is never looked for",
+        ("                self.oms.watch_gaps(self.open_orders)\n", ""),
+    ),
+    b(
+        "LO-6",
+        "unit/test_silent_gap.py::test_lo6_a_cancel_the_broker_leaves_pending_is_paged_within_the_window[exit]",
+        "oms/manager.py",
+        "a cancel that is out counts as a stop that rests",
+        (
+            "            asked = bool(t.stop_broker_id) and self._cancel_asked(t.stop_broker_id)\n",
+            "            asked = False\n",
+        ),
+    ),
+    b(
+        "LO-6",
+        "unit/test_silent_gap.py::test_lo6_a_part_filled_purchase_nobody_shows_ended_gets_no_guess_but_a_page[404-without it]",
+        "oms/manager.py",
+        "a part-filled purchase nobody shows ended is not paged",
+        ("            part = entry is not None and not entry.terminal  #", "            part = False  #"),
+    ),
+    b(
+        "LO-6",
+        "unit/test_silent_gap.py::test_lo6_a_part_filled_purchase_the_order_list_shows_ended_has_its_stop_soon[404]",
+        "oms/manager.py",
+        "the order list is not asked for the end of a part-filled purchase",
+        ("if not ok and not self._rest_ended(t, leg):", "if not ok:"),
+    ),
+    b(
+        "LO-6",
+        "unit/test_silent_gap.py::test_lo6_a_part_filled_purchase_nobody_shows_ended_gets_no_guess_but_a_page[404-still working]",
+        "oms/manager.py",
+        "a row without an end counts as the end of the purchase",
+        (
+            "return rows is not None and self.s.from_list(leg, rows) and leg.terminal",
+            "return rows is not None and self.s.from_list(leg, rows)",
+        ),
     ),
 ]
 
