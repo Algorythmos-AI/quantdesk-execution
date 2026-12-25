@@ -15,6 +15,7 @@ from __future__ import annotations
 import copy
 import dataclasses
 import datetime as dt
+import itertools
 from collections.abc import Callable
 from decimal import Decimal
 from pathlib import Path
@@ -2101,7 +2102,10 @@ def test_v3_1_a_history_that_cannot_be_read_never_settles_a_lost_order(tmp_path:
     r, t = _lost_sell(tmp_path)
     real = r.b.orders_since
 
+    looks: list[dt.datetime] = []
+
     def unread(_after: dt.datetime) -> Any:
+        looks.append(r.clock())
         raise error
 
     r.b.orders_since = unread  # type: ignore[method-assign]
@@ -2109,6 +2113,7 @@ def test_v3_1_a_history_that_cannot_be_read_never_settles_a_lost_order(tmp_path:
     polls(r, 120)
     leg = r.outbox.legs[t.exit_cids[-1]]
     assert leg.unresolved and r.b.working(OCC) == [] and r.pages.count("NO_STOP_ORDER_UNKNOWN_T1") == 1
+    assert all((b - a).total_seconds() >= 10 for a, b in itertools.pairwise(looks))  # a page of calls, not each poll
     r.b.orders_since = real  # type: ignore[method-assign]
     assert polls(r, 60, until=lambda: len(r.b.resting_stops(OCC)) == 1) <= 20  # asked again
 

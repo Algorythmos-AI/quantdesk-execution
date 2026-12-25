@@ -1565,7 +1565,7 @@ BREAKS += [
         "unit/test_rereview.py::test_g_e3_the_resolver_looks_up_at_most_5_legs_a_minute",
         "outbox/resolver.py",
         "resolver cap removed",
-        ("        return len(self._recent) < MAX_PER_MIN", "        return True"),
+        ("        return len(self._recent) < cap", "        return True"),
     ),
     b(
         "G-E8",
@@ -4188,10 +4188,10 @@ BREAKS += [
         "Mutation",
         f"{MT_RECONCILE_KILL}::test_each_404_counts_one_lookup_and_absent_needs_the_window_and_exactly_three",
         "outbox/resolver.py",
-        "`if leg.state is S.PENDING_UNRESOLVED and self.ob.now() - since >= window and leg.lookups >= MIN_LOOKUPS:` ...`",
+        "`if leg.state is S.PENDING_UNRESOLVED and waited and leg.lookups >= MIN_LOOKUPS:` -> `... > ...`",
         (
-            "        if leg.state is S.PENDING_UNRESOLVED and self.ob.now() - since >= window and leg.lookups >= MIN_LOOKUPS:\n",
-            "        if leg.state is S.PENDING_UNRESOLVED and self.ob.now() - since >= window and leg.lookups > MIN_LOOKUPS:\n",
+            ">= window and leg.lookups >= MIN_LOOKUPS:\n",
+            ">= window and leg.lookups > MIN_LOOKUPS:\n",
         ),
     ),
     b(
@@ -4205,11 +4205,8 @@ BREAKS += [
         "Mutation",
         f"{MT_RECONCILE_KILL}::test_a_history_search_that_fails_does_not_stop_the_absent_decision",
         "outbox/resolver.py",
-        "`return False` -> `return True`",
-        (
-            "        except TransportError:\n            return False\n",
-            "        except TransportError:\n            return True\n",
-        ),
+        "a history that could not be read counts as one that shows the order",
+        ("            return None\n", "            return True\n"),
     ),
     b(
         "Mutation",
@@ -4232,10 +4229,10 @@ BREAKS += [
         "Mutation",
         f"{MT_RECONCILE_KILL}::test_the_back_off_doubles_per_lookup_capped_at_a_minute_and_absent_legs_wait_a_minute",
         "outbox/resolver.py",
-        "`step = 60.0 if leg.state is S.ABSENT else min(2.0 ** max(tries, 1), 60.0)` -> `step = 61.0 if leg.st...`",
+        "an ABSENT leg waits 61 s",
         (
-            "        step = 60.0 if leg.state is S.ABSENT else min(2.0 ** max(tries, 1), 60.0)\n",
-            "        step = 61.0 if leg.state is S.ABSENT else min(2.0 ** max(tries, 1), 60.0)\n",
+            "        step = 60.0 if leg.state is S.ABSENT else min(2.0 ** min(max(tries, 1), 6), 60.0)\n",
+            "        step = 61.0 if leg.state is S.ABSENT else min(2.0 ** min(max(tries, 1), 6), 60.0)\n",
         ),
     ),
     b(
@@ -5963,8 +5960,8 @@ BREAKS += [
         "oms/manager.py",
         '`self.note(t, "STOP_REFUSED_BY_BROKER", leg.reason)` -> `self.note(t, "XXSTOP_REFUSED_BY_BROKERXX", leg.rea...`',
         (
-            '            self.note(t, "STOP_REFUSED_BY_BROKER", leg.reason)\n',
-            '            self.note(t, "XXSTOP_REFUSED_BY_BROKERXX", leg.reason)\n',
+            '            t.rerests += 1\n            self.note(t, "STOP_REFUSED_BY_BROKER", leg.reason)\n',
+            '            t.rerests += 1\n            self.note(t, "XXSTOP_REFUSED_BY_BROKERXX", leg.reason)\n',
         ),
     ),
     b(
@@ -9162,8 +9159,8 @@ BREAKS += [
         "gateway.py",
         "an undersized resting stop counts as protection",
         (
-            "            if stop is not None and statuses.is_resting_protection(stop) and stop.remaining >= t.held:\n",
-            "            if stop is not None and statuses.is_resting_protection(stop) and stop.remaining > 0:\n",
+            "            if sum(o.remaining for o in self.oms.stops_resting(t, self.open_orders)) >= t.held:\n",
+            "            if sum(o.remaining for o in self.oms.stops_resting(t, self.open_orders)) > 0:\n",
         ),
     ),
     b(
@@ -10373,7 +10370,10 @@ BREAKS += [
         f"{H4}::test_h4_protected_events_written",
         "oms/manager.py",
         "a resting stop is not journalled",
-        ("            self._protection_seen(t, cur)\n", ""),
+        (
+            "            self._protection_seen(t, cur)\n            self._stop_limit_watch(t, cur, positions, open_orders)\n            return  #",
+            "            self._stop_limit_watch(t, cur, positions, open_orders)\n            return  #",
+        ),
     ),
     b(
         "H4R",
@@ -11493,14 +11493,14 @@ BREAKS += [
         f"{TX}::test_guard_t2_a_lost_sell_is_not_settled_before_its_window_has_passed_since_the_send",
         "outbox/resolver.py",
         "a lost sell is settled before its window has passed",
-        (" and tried and self.ob.now() - leg.sent_at >= window", " and tried"),
+        (" and tried and self._waited(leg.sent_at, self._asked.get(leg.cid)) >= window", " and tried"),
     ),
     b(
         "T2",
         f"{TX}::test_t2_a_lost_order_the_history_shows_is_booked_and_not_settled_as_lost",
         "outbox/resolver.py",
         "an order the history shows is settled as never arrived",
-        ("        if self._search_history(leg):\n            return\n", ""),
+        ("        if found:\n            return\n", ""),
     ),
     b(
         "T1",
@@ -11526,6 +11526,120 @@ BREAKS += [
             "        if t.protect_given_up or (state is not None and state >= KillState.FLATTEN):\n            return True\n"
             "        close = self._close_at()\n",
         ),
+    ),
+]
+
+BREAKS += [
+    b(
+        "V3-1",
+        f"{TX}::test_v3_1_a_history_that_cannot_be_read_never_settles_a_lost_order",
+        "outbox/resolver.py",
+        "a history that could not be read counts as one without the order",
+        ("            return None\n", "            return False\n"),
+    ),
+    b(
+        "V3-1",
+        f"{TX}::test_v3_1_a_history_that_cannot_be_read_never_settles_a_lost_order[error1]",
+        "outbox/resolver.py",
+        "a history read the broker refuses raises",
+        (
+            "        except (TransportError, BrokerRejected):\n            return None",
+            "        except TransportError:\n            return None",
+        ),
+    ),
+    b(
+        "V3-1",
+        f"{TX}::test_v3_1_a_history_that_cannot_be_read_never_settles_a_lost_order[error0]",
+        "oms/manager.py",
+        "a history that stays unread is not paged",
+        ("            if any(self.s.resolver.unread(x) >= 2 for x in legs):", "            if False:"),
+    ),
+    b(
+        "V3-1",
+        f"{TX}::test_v3_1_one_failed_look_in_the_history_is_asked_again_and_not_paged",
+        "oms/manager.py",
+        "one failed look in the history is paged",
+        ("self.s.resolver.unread(x) >= 2", "self.s.resolver.unread(x) >= 1"),
+    ),
+    b(
+        "V3-1",
+        f"{TX}::test_v3_1_a_history_that_cannot_be_read_never_settles_a_lost_order[error0]",
+        "outbox/resolver.py",
+        "an unread history is asked for again at every poll",
+        ("self.steady() + HISTORY_RETRY", "self.steady()"),
+    ),
+    b(
+        "V3-1",
+        f"{TX}::test_v3_1_a_lookup_the_broker_refuses_is_a_lookup_without_an_answer",
+        "outbox/resolver.py",
+        "a lookup the broker refuses raises",
+        ("        except (TransportError, BrokerRejected):  #", "        except TransportError:  #"),
+    ),
+    b(
+        "V3-2",
+        f"{TX}::test_v3_2_lookups_that_fail_for_hours_never_stop_the_poll",
+        "outbox/resolver.py",
+        "the power overflows after 1024 failures",
+        ("min(max(tries, 1), 6)", "max(tries, 1)"),
+    ),
+    b(
+        "V3-3",
+        f"{TX}::test_v3_3_absent_legs_that_are_only_watched_never_starve_a_lost_stop",
+        "outbox/resolver.py",
+        "ABSENT legs may fill the cap",
+        ("        cap = MAX_PER_MIN - LOST_FIRST if", "        cap = MAX_PER_MIN if"),
+    ),
+    b(
+        "V3-3",
+        f"{TX}::test_guard_v3_3_absent_legs_take_turns_while_a_lost_stop_is_looked_up",
+        "outbox/resolver.py",
+        "the same ABSENT legs are always looked up first",
+        ("        return 2, self._next.get(leg.cid, _EPOCH)", "        return 2, _EPOCH"),
+    ),
+    b(
+        "V3-4",
+        f"{TX}::test_v3_4_a_clock_set_back_an_hour_holds_a_lost_order_no_longer_than_its_window",
+        "outbox/resolver.py",
+        "the resolver's own time goes back with the clock",
+        ("            self._back = self._last - now\n", "            pass\n"),
+    ),
+    b(
+        "V3-4",
+        f"{TX}::test_v3_4_a_clock_set_back_an_hour_holds_a_lost_order_no_longer_than_its_window[after the start]",
+        "outbox/resolver.py",
+        "a window is measured by the record alone",
+        ("max(by_record, self.steady() - seen)", "by_record"),
+    ),
+    b(
+        "V3-4",
+        f"{TX}::test_v3_4_an_order_recorded_ahead_of_the_clock_is_looked_for_in_the_whole_session",
+        "outbox/resolver.py",
+        "an order recorded ahead of the clock is searched from its record",
+        ("if leg.cid in self._ahead else", "if False else"),
+    ),
+    b(
+        "V3-4",
+        f"{TX}::test_v3_4_a_second_stop_waits_no_longer_for_a_clock_set_back",
+        "oms/manager.py",
+        "the second stop's next try is by the clock that went back",
+        ("self._part_tried.get(t.trade_id), self.s.resolver.steady()", "self._part_tried.get(t.trade_id), self.now()"),
+    ),
+    b(
+        "V3-5",
+        f"{TX}::test_v3_5_a_page_goes_out_once_when_the_trades_file_cannot_be_saved",
+        "oms/manager.py",
+        "a page whose number cannot be saved is lost",
+        (
+            "            with contextlib.suppress(Exception):  # the page goes out though its number could not be saved\n                self.save(t)",
+            "            self.save(t)",
+        ),
+    ),
+    b(
+        "T2",
+        f"{TX}::test_a_lost_sell_never_keeps_a_closer_from_selling_every_lot",
+        "oms/manager.py",
+        "a lost sell of a part is never settled beside the rest's stop",
+        ("            or p.qty_available < t.held - own  #", "            or p.qty_available < t.held  #"),
     ),
 ]
 
