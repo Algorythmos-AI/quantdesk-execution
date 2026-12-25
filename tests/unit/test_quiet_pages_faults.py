@@ -27,7 +27,17 @@ from quantdesk_execution.risk import latches as latch_files
 from quantdesk_execution.types import AssetClass
 from unit.test_quiet_pages_core import Desk, _until
 from unit.test_quiet_pages_flatten import after, armed, option, polls, stock
-from unit.test_quiet_pages_trade_watch import CODE, _trip, _wired, away, entry, no_route, posted, serve
+from unit.test_quiet_pages_trade_watch import (
+    CODE,
+    _bare_between_two_polls,
+    _trip,
+    _wired,
+    away,
+    entry,
+    no_route,
+    posted,
+    serve,
+)
 
 FLAT = "FLATTEN_NOT_FLAT"
 FILE = "bare_since.json"
@@ -94,8 +104,8 @@ def test_qp_core_a_disk_that_hangs_holds_back_neither_the_order_nor_the_page_of_
     r = armed(tmp_path / "rig")
     d = Desk(tmp_path, monkeypatch)
     try:
-        entry(r)
-        r.b.local_budget_refusals = 10**9
+        _bare_between_two_polls(r)  # its stop rested once, so no other page of this poll comes before what it sends
+        r.b.rate_limit_places, r.b.local_budget_refusals = 0, 10**9
         serve(r, 56)
         _wired(r, d)
         r.b.local_budget_refusals = 0
