@@ -151,13 +151,17 @@ core sends it, and one spooled before them and sent in them makes no sound.
 - **A poll that is already stuck cannot ring.** When the disk hangs in a save that the poll itself needs (the journal,
   a trade's file, the read of a file), or a call never returns, nothing after it runs, no page either. Only a check
   from outside can tell. The same holds for what comes after a page whose ledger line hangs (a second page, or a sell
-  of the same poll that follows the page): that page has rung.
+  of the same poll that follows the page): that page has rung. A page raised in the middle of a poll, as a latch's is,
+  can hold back the stop or the sell after it in this way; the journal of the orders lies on the same disk, so a disk
+  that hangs stops those anyway.
 - **`CANNOT_CLOSE` asks whether a sale could be sent, not whether one would arrive.** With the lease and good reads,
   sends that the broker refuses or never answers do not count: `SELL_REFUSED_REPEATEDLY` and `FLATTEN_NOT_FLAT` tell of
   those, once something is being sold. One good poll in five minutes keeps it silent. It asks for no session either: a
   trade held over the night rings five minutes after the lease or the broker is lost, though the market is closed. A
   lease that cannot be renewed because its store is away still allows sales for up to 110 s, and the count begins at
   the first renewal that failed.
+- **An expiry sweep that cannot verify the account makes no sound.** The job's own page, `ACCOUNT_UNVERIFIED`, is
+  silent, also on a day on which an option expires; the trade is watched by the gateway's pages.
 - **Delivered stock without a stop is told, not protected.** With no calendar, or for a second delivery of the same
   stock, the gateway sends no stop. That is older than these pages; the owner closes or protects the stock.
 - **A stop-limit order that the price jumped over rests and is counted as a stop.** `NO_KNOWN_STOP` is silent for it;

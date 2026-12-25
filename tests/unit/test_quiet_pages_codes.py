@@ -18,9 +18,22 @@ from pathlib import Path
 
 import pytest
 
+import quantdesk_execution
 from quantdesk_execution.quiet import RINGS, SILENT, SILENT_FAMILIES, listed
 
 SRC = Path(__file__).resolve().parents[2] / "src" / "quantdesk_execution"
+
+
+def mutmut_s_copy(package: Path) -> bool:
+    """The mutation job runs the tests on `mutants/src`, where each function stands many times, once for each edit, and
+    is given away as a value: no source anyone wrote, so what reads the text says nothing there."""
+    return package.parts[-3:-1] == ("mutants", "src")
+
+
+reads_the_source = pytest.mark.skipif(
+    mutmut_s_copy(Path(quantdesk_execution.__file__).resolve().parent),
+    reason="mutmut's copy of the source: the normal suite reads the real one",
+)
 
 # where a code cannot be worked out from the text, and why that is right
 PLACES = {
@@ -236,6 +249,21 @@ def undecided(p: Pages) -> list[str]:
     return sorted(out + [f"pages from a place that is not followed: {x}" for x in p.handed_on])
 
 
+def test_qp_the_source_is_read_everywhere_but_in_mutmut_s_own_copy() -> None:
+    """Skipped only where the tree really holds mutmut's functions: a checkout whose folder is called `mutants` is read,
+    or this fails."""
+    assert mutmut_s_copy(Path("/x/mutants/src/quantdesk_execution"))
+    for other in (
+        "/x/src/quantdesk_execution",
+        "/x/mutants/repo/src/quantdesk_execution",
+        "/x/mutants/quantdesk_execution",
+    ):
+        assert not mutmut_s_copy(Path(other))
+    copies = any("__mutmut_" in p.read_text("utf-8") for p in SRC.rglob("*.py"))
+    assert reads_the_source.args == (copies,)
+
+
+@reads_the_source
 def test_qp_every_page_code_is_on_the_ringing_list_or_is_written_down_as_silent() -> None:
     assert undecided(Pages(SRC)) == [], "decide each: quiet.RINGS, or quiet.SILENT with one word why"
 
@@ -250,6 +278,7 @@ COMING = {  # raised by branches not merged yet
 }
 
 
+@reads_the_source
 def test_qp_a_code_is_no_longer_coming_once_its_source_is_here() -> None:
     p = Pages(SRC)
     here = p.codes.keys() | {f"LATCH_{k.upper()}" for k in p.kinds}
@@ -258,6 +287,7 @@ def test_qp_a_code_is_no_longer_coming_once_its_source_is_here() -> None:
     )
 
 
+@reads_the_source
 @pytest.mark.parametrize("code", sorted(RINGS - COMING))
 def test_qp_every_ringing_code_is_one_this_tree_raises(code: str) -> None:
     """A code renamed where it is raised, and not on the list, would ring as one nobody decided."""
@@ -274,6 +304,7 @@ def test_qp_only_what_is_on_the_silent_list_is_silent() -> None:
     assert all(listed(c) for c in RINGS)
 
 
+@reads_the_source
 def test_qp_the_silent_list_and_the_places_hold_nothing_that_is_gone() -> None:
     p = Pages(SRC)
     latches = {f"LATCH_{k.upper()}" for k in p.kinds}  # decided for each, paged or not
@@ -284,6 +315,7 @@ def test_qp_the_silent_list_and_the_places_hold_nothing_that_is_gone() -> None:
     )
 
 
+@reads_the_source
 @pytest.mark.parametrize(
     ("body", "told"),
     [

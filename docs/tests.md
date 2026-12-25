@@ -1772,6 +1772,7 @@ last `CANNOT_CLOSE` (no sale could have been sent for five minutes).
 - `test_qp_core_the_start_goes_on_as_usual_without_a_usable_setting`
 - `test_qp_core_a_core_the_rule_does_not_fit_starts_as_usual_and_rings`
 - `test_qp_core_what_core_calls_quiet_is_pinned`
+- `test_qp_the_source_is_read_everywhere_but_in_mutmut_s_own_copy` (the tests that read the source skip there only)
 - `test_qp_every_page_code_is_on_the_ringing_list_or_is_written_down_as_silent`
 - `test_qp_a_code_is_no_longer_coming_once_its_source_is_here`
 - `test_qp_every_ringing_code_is_one_this_tree_raises`

@@ -20,6 +20,7 @@ from quantdesk_execution import runtime
 from quantdesk_execution.broker.base import TransportError
 from quantdesk_execution.oms.trades import Trade
 from quantdesk_execution.quiet import QuietHours, QuietPages, listed
+from unit.test_quiet_pages_codes import reads_the_source
 
 SRC = Path(__file__).resolve().parents[2] / "src" / "quantdesk_execution"
 CODE = "FLATTEN_NOT_FLAT"
@@ -567,6 +568,7 @@ def test_qp_it_rings_in_the_quiet_hours(tmp_path: Path) -> None:
 COUNTED = {"KILL_3", "SESSION_END", "EXPIRY_FLAT"}
 
 
+@reads_the_source
 def test_qp_every_close_the_gateway_begins_itself_is_one_that_is_counted() -> None:
     """`flatten_isolated` is how the gateway closes a trade by itself. A new reason is one `OwnFlatten` does not count:
     decide there, or write here what rings instead."""
