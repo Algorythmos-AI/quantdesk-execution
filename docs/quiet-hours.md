@@ -40,7 +40,8 @@ no quote, no bid, a halt, an error, or price steps that ran out. It is a page on
 it. It counts from the first poll at which the rule applied to the trade, also when that poll had no usable view of the
 broker. The start is kept with the trade over a restart; one that could not be saved is counted from the restart. When
 the rule no longer applies (a kill lowered below 3) nothing is being closed: the start is dropped, and a later close
-has its own. A kill file that cannot be read does not end the count.
+has its own, though not a second page. A kill file that cannot be read does not end the count, and kill state 3 counts
+only for the engines' trades, as it closes no others (a delivery is closed at the session's end).
 
 **May a trade be open?** (`Gateway.may_hold`) Yes, unless a view of the broker at most 30 s old shows no position and
 no trade of ours is active; an entry not settled yet may have filled, so it counts. It is read from memory, without the
@@ -91,7 +92,10 @@ core sends it, and one spooled before them and sent in them makes no sound.
 ## Decided for the branches not merged yet
 
 To copy at assembly. `quiet.RINGS` takes the first row; the others go to `SILENT` and `PLACES` in
-`tests/unit/test_quiet_pages_codes.py`.
+`tests/unit/test_quiet_pages_codes.py`. A code added to `RINGS` also goes into `LISTED` (`tests/unit/test_quiet_pages.py`),
+and one that is raised by then comes out of `COMING` (`tests/unit/test_quiet_pages_codes.py`). A code of this table that
+no merged branch raises fails `test_qp_the_silent_list_and_the_places_hold_nothing_that_is_gone`: leave it out until
+one does.
 
 | Where | Codes | Word |
 |---|---|---|
