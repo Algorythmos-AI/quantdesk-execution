@@ -23,9 +23,10 @@ that could not be read when it was written over counts as suspended.
 `seen_out` true: the api was seen to serve the arming up to its own end (`chain.heard`). False, or not there: nobody knows
 whether the owner disarmed before it.
 
-`owner_disarmed` true: the api ended the arming before its time, which is the owner's disarm at the console. Written at the
-poll that saw it and never taken back: every later write of the same night leaves it, as with `suspended`. It is kept here
-and not in the journal, whose `disarm` rows are this service's own. Every write is under the lock of `lock`.
+`owner_disarmed` true: the api ended the arming before its time: the owner's disarm or his kill. After a kill the marker
+says `KILL`; he set it himself, so there is no disarm page and no `disarm` row for it. Written at the poll that saw it and
+never taken back: every later write of the same night leaves it, as with `suspended`. It is kept here and not in the
+journal, whose `disarm` rows are this service's own. Every write is under the lock of `lock`.
 """
 
 from __future__ import annotations
@@ -69,7 +70,7 @@ class Night:
     untold: bool = False
     suspended: bool = False  # a stop came while this was the night's record, whatever ended it later
     seen_out: bool = False  # the api served the arming up to its own end
-    owner_disarmed: bool = False  # the api ended it before that: the owner's disarm at the console
+    owner_disarmed: bool = False  # the api ended it before that: the owner's disarm or his kill
 
     @property
     def in_force(self) -> bool:

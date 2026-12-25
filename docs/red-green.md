@@ -1786,8 +1786,8 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | AUTOARM | `test_owner_stop_a_service_that_stood_still_over_the_close_knows_only_by_the_yes` | an old read says the arming was served to its end (`auto_arm/chain.py`) | yes | yes |
 | AUTOARM | `test_owner_stop_a_service_that_stood_still_over_the_close_knows_only_by_the_yes` | the yes that still stands says nothing (`auto_arm/chain.py`) | yes | yes |
 | AUTOARM | `test_owner_stop_a_revoke_after_the_noted_take_is_not_a_disarm` | a night with the yes revoked never passes (`auto_arm/chain.py`) | yes | yes |
-| AUTOARM | `test_owner_stop_an_arming_of_his_that_is_refused_is_on_the_disk_at_once_and_written_once` | his disarm is written at every poll (`auto_arm/chain.py`) | yes | yes |
-| AUTOARM | `test_owner_stop_an_arming_of_his_that_is_refused_is_on_the_disk_at_once_and_written_once` | his disarm waits for the night's end to reach the disk (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_owner_stop_an_answer_that_is_no_arming_is_on_the_disk_at_once_and_written_once` | his disarm is written at every poll (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_owner_stop_an_answer_that_is_no_arming_is_on_the_disk_at_once_and_written_once` | his disarm waits for the night's end to reach the disk (`auto_arm/chain.py`) | yes | yes |
 | AUTOARM | `test_owner_stop_his_own_arming_after_it_is_not_touched_by_it` | a night cut short reads as served to its end (`auto_arm/chain.py`) | yes | yes |
 | AUTOARM | `test_owner_stop_a_take_the_api_never_noted_is_not_disarmed_by_him` | an arming the api never held as taken counts as disarmed by him (`auto_arm/chain.py`) | yes | yes |
 | AUTOARM | `test_owner_stop_a_stop_of_the_services_own_is_still_a_fault` | the service's own disarm is kept as his (`gateway.py`) | yes | yes |
@@ -1800,6 +1800,29 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | AUTOARM | `test_clean_every_disarm_row_of_the_day_is_a_fault` | a disarm row with the owner's reason is no fault (`auto_arm/clean.py`) | yes | yes |
 | AUTOARM | `test_clean_an_end_that_was_not_seen_holds_the_night_and_is_no_fault` | an end that was not seen passes (`auto_arm/clean.py`) | yes | yes |
 | AUTOARM | `test_clean_settle_a_night_record_that_does_not_say_it_was_seen_out_does_not_pass` | a damaged seen_out reads as seen (`auto_arm/night.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_of_the_poll_that_first_reads_his_arming_is_told_and_holds_it` | a fault found before the poll's own read is of the arming journalled before (`disarm_report.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_of_the_poll_that_first_reads_his_arming_is_told_and_holds_it` | his arming is taken over the fault of the poll that first read it (`gateway.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_of_the_poll_that_first_reads_his_arming_is_told_and_holds_it` | an arming that is taken is armed whatever is over it (`gateway.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_of_the_poll_that_first_reads_his_arming_is_told_and_holds_it` | the fault is over his next arming too (`gateway.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_of_the_poll_that_first_reads_his_arming_holds_it_over_a_restart` | what is over an arming is not on the disk (`gateway.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_of_the_poll_that_first_reads_his_arming_holds_it_over_a_restart` | the next process forgets what is over an arming (`gateway.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_of_the_poll_that_first_reads_his_arming_holds_it_with_no_file` | what is over an arming is only in the file (`gateway.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_of_the_poll_that_first_reads_his_arming_holds_it_with_no_file` | the journal takes his arming with no disarm after it (`gateway.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_of_the_poll_that_first_reads_his_arming_is_on_the_disk_as_that_ones` | the next process does not know which arming the fault is of (`disarm_report.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_a_fault_found_again_in_the_poll_that_reads_his_new_arming_is_told_again` | a fault that stood already is not of his new arming (`gateway.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_a_fault_found_at_every_clock_read_is_told_once_for_a_refused_arming` | the same fault is a new disarm at every clock read (`gateway.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_with_a_torn_journal_is_told_for_the_arming_the_api_serves` | with a torn journal the arming the api shows is not told of the fault (`disarm_report.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_of_a_poll_whose_own_read_failed_keeps_the_rule_of_one_outside_a_poll` | a fault of a poll that did not read is of a later poll's arming (`disarm_report.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_after_a_poll_that_raised_is_one_outside_a_poll` | after a poll that raised every disarm is of the next read (`gateway.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_of_a_poll_that_reads_no_arming_is_of_none_that_comes_later` | a fault of a poll that read no arming is told as one of an arming (`disarm_report.py`) | yes | yes |
+| AUTOARM | `test_newer_arming_that_is_refused_ends_the_older_one` | the older arming stays in force when the newer one is refused (`gateway.py`) | yes | yes |
+| AUTOARM | `test_newer_automatic_arming_never_takes_the_place_of_one_in_force` | an automatic arming takes the place of one in force (`gateway.py`) | yes | yes |
+| AUTOARM | `test_newer_arming_only_a_readable_and_newer_one_ends_the_older` | an older arming ends the one in force (`gateway.py`) | yes | yes |
+| AUTOARM | `test_newer_arming_only_a_readable_and_newer_one_ends_the_older` | an answer that cannot be read ends the arming in force (`gateway.py`) | yes | yes |
+| AUTOARM | `test_newer_arming_only_a_readable_and_newer_one_ends_the_older` | a read that failed ends the arming in force (`gateway.py`) | yes | yes |
+| AUTOARM | `test_owner_stop_an_arming_of_his_that_is_refused_ends_the_night_at_that_poll` | the automatic night goes on under his refused arming (`gateway.py`) | yes | yes |
+| AUTOARM | `test_b1_no_answer_says_armed_after_a_poll_has_read_a_newer_arming_that_is_refused` | the kept answer says armed after a poll has read a newer arming (`gateway.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_of_the_poll_that_first_reads_his_arming_never_shows_the_armed_marker` | an arming that is taken as disarmed writes the armed marker (`gateway.py`) | yes | yes |
 | BVA | `test_bva_the_answer_carries_the_time_of_the_last_positions_read_not_its_own[options_clone]` | the positions are stamped with the time of the answer (`gateway.py`) | yes | yes |
 | BVA | `test_bva_the_answer_carries_the_time_of_the_last_positions_read_not_its_own[gap_hunter]` | an engine that holds nothing is not told when the positions were read (`gateway.py`) | yes | yes |
 | BVA | `test_bva_while_the_broker_cannot_be_read_the_time_stays_that_of_the_last_good_read[account]` | a read that failed is taken for a read (`gateway.py`) | yes | yes |

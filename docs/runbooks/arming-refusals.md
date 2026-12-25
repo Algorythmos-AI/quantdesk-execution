@@ -212,7 +212,7 @@ has read since.
 `auto-arm.lock` is the lock for these files and for the night's record: empty, and never to be removed while the service or a job runs. Whoever cannot
 get it in half a second clears nothing; a stop is written without it and then written again.
 
-### Two limits, known and left
+### Three limits, known and left
 
 - **The data folder is read-only when the arming is judged, then becomes writable and the service restarts the same
   morning.** The refusal (`AUTO_MARK_UNWRITABLE`) could not be recorded, so the next process judges the same arming
@@ -220,9 +220,13 @@ get it in half a second clears nothing; a stop is written without it and then wr
 - **The disk is full, or the file cannot be written, at the moment of a stop, and the service restarts before it could be
   written.** The stop was kept in memory only and is forgotten: with no automatic night on record as in force, nothing
   suspends the next one, and the old yes still stands. The page `AUTO_SUSPEND_UNWRITTEN` is the one sign.
+- **On the first automatic night, someone removes a trade file or the `trades` folder while the service runs.** The one
+  entry of that night is counted from those files, so a second one would pass. The service itself never removes either.
+  Without `auto-arm-first-night` nothing is let through: a missing file counts as `pending`, and the one entry holds.
 
-After either (`AUTO_NIGHT_UNWRITABLE`, `AUTO_MARK_UNWRITABLE` or `AUTO_SUSPEND_UNWRITTEN`): withdraw the standing yes at
-the console first, then free the disk, then restart if needed, and give the yes again when all is well.
+After either of the first two (`AUTO_NIGHT_UNWRITABLE`, `AUTO_MARK_UNWRITABLE` or `AUTO_SUSPEND_UNWRITTEN`): withdraw
+the standing yes at the console first, then free the disk, then restart if needed, and give the yes again when all is
+well.
 
 A start judges the night's record only once it holds the process lock: a second start beside a running gateway is
 refused (`GATEWAY_ALREADY_RUNNING`) and touches neither `auto-arm-suspended` nor `auto-arm-night`.
@@ -266,9 +270,10 @@ line, listed below.
 A clean night with a trade can still be `held` (in the same log line): it does not pass, the first night's limits stay,
 and nothing is paged or suspended, because it is no fault.
 
-- `OWNER_DISARMED`: you disarmed at the console between the take and the session's end. The night's
-  record says `owner_disarmed`, from the poll at which the api stopped serving the arming before its time, and it stays for
-  that night, also when you arm by hand after it. The journal has no row of it: its `disarm` rows are the service's own
+- `OWNER_DISARMED`: the api ended the arming before its time: your disarm or your kill, between the take and the
+  session's end. The night's record says `owner_disarmed`, from the poll at which the api stopped serving the arming, and
+  it stays for that night, also when you arm by hand after it. A night with a kill is not clean either: the marker says
+  `KILL`. The journal has no row of it: its `disarm` rows are the service's own
   stops, and each of today's is a fault. Switching automatic arming off after the noted take is no disarm: that night can
   pass.
 - `NOT_SEEN_TO_ITS_END`: the service did not see the api serve the arming up to its end, so you may have disarmed. The

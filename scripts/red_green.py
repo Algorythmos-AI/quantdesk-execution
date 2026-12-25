@@ -15304,11 +15304,8 @@ BREAKS += [
         "AUTOARM",
         f"{ADR}::test_disarm_report_of_a_poll_that_reads_no_arming_is_of_none_that_comes_later",
         "disarm_report.py",
-        "a fault of a poll that read no arming is of the next one",
-        (
-            "            if o.early and raw is not None:\n                o.arm, moved = now_served, True",
-            "            if o.early and raw is None:\n                continue\n            if o.early:\n                o.arm, moved = now_served, True",
-        ),
+        "a fault of a poll that read no arming is told as one of an arming",
+        ("            if o.early and raw is not None:", "            if o.early:"),
     ),
     b(
         "AUTOARM",
@@ -15370,6 +15367,16 @@ BREAKS += [
         "gateway.py",
         "the kept answer says armed after a poll has read a newer arming",
         ("            self._drop_kept()  # G-2: no kept answer says armed once the newer one is read\n", ""),
+    ),
+    b(
+        "AUTOARM",
+        f"{ADR}::test_disarm_report_of_the_poll_that_first_reads_his_arming_never_shows_the_armed_marker",
+        "gateway.py",
+        "an arming that is taken as disarmed writes the armed marker",
+        (
+            "            self._persist_disarms()\n        self._marker(self.armed())",
+            "            self._persist_disarms()\n        self._marker(True)",
+        ),
     ),
 ]
 

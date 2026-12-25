@@ -706,6 +706,26 @@ def test_disarm_report_of_the_poll_that_first_reads_his_arming_holds_it_with_no_
     _never_armed(r, 5)
 
 
+def test_disarm_report_of_the_poll_that_first_reads_his_arming_never_shows_the_armed_marker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Not even until the look at the marker that follows in the same poll."""
+    r: Any = proto.rig(tmp_path)
+    _his(r, older=False)
+    Api(r)
+    shown: list[bool] = []
+    real = r.gw._mirror_marker
+
+    def look() -> None:
+        shown.append((r.data / "armed").exists())
+        real()
+
+    monkeypatch.setattr(r.gw, "_mirror_marker", look)
+    _clock_off(r)
+    _polls(r, 1)
+    assert r.gw.arming is not None and list(r.gw.disarmed) == ["CLOCK_SKEW"] and shown == [False]
+
+
 def test_disarm_report_of_the_poll_that_first_reads_his_arming_is_on_the_disk_as_that_ones(tmp_path: Path) -> None:
     r: Any = proto.rig(tmp_path)
     _his(r, older=True)
