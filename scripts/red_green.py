@@ -13240,6 +13240,46 @@ BREAKS += [
         "an exit its lots would stop keeps a lost cancel waiting",
         ("                    if seen is not None and seen.qty >= t.held:", "                    if True:"),
     ),
+    b(
+        "LO-1",
+        "unit/test_two_stops.py::test_lo1_views_that_are_wrong_for_a_while_rest_no_second_stop_over_one_that_works[20-False]",
+        "oms/manager.py",
+        "two views end a stop nothing else speaks for",
+        (
+            "or agreed >= GONE_VIEWS_S",
+            "or agreed >= 0",
+        ),
+    ),
+    b(
+        "LO-1",
+        "unit/test_two_stops.py::test_lo1_a_full_close_of_two_stops_sells_every_lot_once[extra 404 and in no list-exit-False]",
+        "oms/manager.py",
+        "a 404 for a stop in no list is as good as no answer",
+        (
+            "            self._said_gone.add(cid)\n",
+            "            pass\n",
+        ),
+    ),
+    b(
+        "LO-1",
+        "unit/test_two_stops.py::test_lo1_a_stop_whose_cancel_no_lookup_confirms_is_ended_by_its_row_in_the_order_list_or_by_two_fresh_views[dead1-exit]",
+        "oms/manager.py",
+        "a cancelled stop waits as one nobody cancelled",
+        (
+            "return self._cancel_asked(leg.broker_id) or leg.cid in self._said_gone",
+            "return leg.cid in self._said_gone",
+        ),
+    ),
+    b(
+        "LO-1",
+        "unit/test_two_stops.py::test_lo1_a_lost_sell_of_a_part_is_settled_beside_its_own_smaller_stop_on_no_false_view[nothing-ended-unlisted, not in the history-False]",
+        "oms/manager.py",
+        "a lost sell of a part is settled though one lot more is missing",
+        (
+            "p.qty_available < t.held - own ",
+            "p.qty_available < t.held - own - 1 ",
+        ),
+    ),
 ]
 
 

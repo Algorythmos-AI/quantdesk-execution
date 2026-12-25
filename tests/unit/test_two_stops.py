@@ -4,6 +4,7 @@ lots it counts as free (strict) and with one that takes it (lax)."""
 
 from __future__ import annotations
 
+import datetime as dt
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -374,3 +375,80 @@ def test_lo1_a_second_stop_the_open_orders_never_show_is_paged(tmp_path: Path) -
     _fault(net, "extra not listed", extra, t.stop_broker_id)
     polls(r, 30)
     assert "NO_STOP_ORDER_UNKNOWN_T1" in r.pages and w.tries == [] and resting(r) == [1, 2]
+
+
+@pytest.mark.parametrize("lax", [False, True])
+@pytest.mark.parametrize("arrived", ["no", "unlisted", "unlisted, not in the history"])
+@pytest.mark.parametrize("own", ["rests", "ended", "ended, still listed"])
+@pytest.mark.parametrize("then", ["nothing", "exit", "kill3"])
+def test_lo1_a_lost_sell_of_a_part_is_settled_beside_its_own_smaller_stop_on_no_false_view(
+    tmp_path: Path, lax: bool, arrived: str, own: str, then: str
+) -> None:
+    """Three held, a stop for two, and a sell of one whose send was cut short; no lookup answers. Its own stop's lots are
+    the only ones the views may count as held for an order: with the sell at the broker one lot more is missing, and
+    it is not settled as never arrived. Never more on sale than held, whatever is hidden and whatever is asked next."""
+    r = Rig(tmp_path)
+    r.arm(per_trade_max_loss_usd=1000, per_day_max_loss_usd=5000, per_week_max_loss_usd=9000)
+    t = option_entry(r, 3)
+    plain, sent = r.b.place, list[str]()
+
+    def dies(req: OrderRequest) -> Any:
+        if is_sell(req):
+            sent.append(req.client_order_id)
+            r.b.place = plain  # type: ignore[method-assign]
+            if arrived != "no":
+                plain(req)
+            raise ProcessDied
+        return plain(req)
+
+    r.b.place = dies  # type: ignore[method-assign]
+    with pytest.raises(ProcessDied):
+        r.submit(exit_intent(r, qty=1))
+    r.clock.sleep(121)
+    next_process(r)
+    net, w, listed = RealReads(r), Watched(r, lax), r.b.resting_stops(OCC)[0]
+    row = r.b.wire(listed)
+    net.dead = lambda kind, key: kind in ("id", "cid")
+
+    def change(kind: str, key: str, body: Any) -> Any:
+        if kind == "open" or (kind == "list" and arrived.endswith("history")):
+            body = [x for x in body if x["client_order_id"] not in sent]
+        if kind == "open" and own.endswith("listed") and all(x["id"] != row["id"] for x in body):
+            body = [*body, row]
+        return body
+
+    net.change = change
+    if own != "rests":
+        r.b._cancel_now(listed)
+    polls(r, 60, every=2.0)
+    if then != "nothing":
+        go(r, then, 90)
+    assert w.over <= 0 and w.tries == [], (w.over, w.tries, [x[1:] for x in r.oms.trades[t.trade_id].notes])
+
+
+@pytest.mark.parametrize("lax", [False, True])
+@pytest.mark.parametrize("stale", [4, 20, 26])
+def test_lo1_views_that_are_wrong_for_a_while_rest_no_second_stop_over_one_that_works(
+    tmp_path: Path, stale: float, lax: bool
+) -> None:
+    """The stop rests. For a while the open orders leave it out, the positions are from before it, and neither its own
+    lookup nor the order list answers: nothing says it ended, and no second stop goes over it."""
+    r = Rig(tmp_path)
+    r.arm(per_trade_max_loss_usd=1000, per_day_max_loss_usd=5000, per_week_max_loss_usd=9000)
+    t = option_entry(r, 1)
+    polls(r, 4)
+    net, w, own = RealReads(r), Watched(r, lax), t.stop_broker_id
+    plain, until = r.b.positions, r.clock() + dt.timedelta(seconds=stale)
+
+    def wrong() -> bool:
+        return r.clock() < until
+
+    def before_the_stop() -> Any:
+        return [replace(p, qty_available=p.qty) if wrong() else p for p in plain()]
+
+    r.b.positions = before_the_stop  # type: ignore[method-assign]
+    net.dead = lambda kind, key: wrong() and kind in ("id", "cid", "list")
+    net.change = lambda kind, key, body: [x for x in body if x["id"] != own] if kind == "open" and wrong() else body
+    polls(r, 90, every=2.0)
+    assert w.tries == [] and w.over <= 0
+    assert [x.id for x in r.b.resting_stops(OCC)] == [own] and t.stop_broker_id == own

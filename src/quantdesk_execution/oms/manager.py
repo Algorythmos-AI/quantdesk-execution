@@ -72,6 +72,7 @@ MOVE_PAGE_AFTER_S = 600.0  # and paged once (a warning) when it has waited longe
 # after an order-list read for entries, the next one not before (the last repeats)
 ENTRY_LIST_S = (5.0, 10.0, 20.0, 30.0)
 ENTRY_LIST_FRESH_S = 60.0  # and from the start again when none was read for this long
+GONE_VIEWS_S = 30.0  # a stop the broker took is gone by the views alone: longer than any view is used for
 PART_STOPS_TRY_S = 10.0  # a second stop of a trade (a lost sell of a part) is tried this often
 RESIZE_SHORT_MAX_S = 15.0  # a stop for fewer lots than held is resized again within this, whatever the tries
 
@@ -138,7 +139,9 @@ class OMS:
         self._orders: list[BrokerOrder] = []  # and its open orders
         self._told: set[str] = set()  # sells whose end only the order list told
         self._no_end: dict[str, int] = {}  # reads of the list in a row that showed a sell without its end
-        self._gone_views: dict[str, int] = {}  # a stop's order id -> fresh views in a row that show it gone
+        # a stop's order id -> the fresh views in a row that show it gone, and when the first of them was read
+        self._gone_views: dict[str, tuple[int, dt.datetime]] = {}
+        self._said_gone: set[str] = set()  # stops whose own lookup answered 404: an answer, if not one that decides
         self._part_tried: dict[str, dt.datetime] = {}  # trade -> the last try of `_part_stops`
         sender.past_deadline = self.past_deadline
         sender.stop_owner = self.stop_owner
@@ -319,14 +322,31 @@ class OMS:
         free = p is not None and p.qty >= lots and p.qty_available >= p.qty - self._resting_sells(t.symbol, open_orders)
         listed = {o.client_order_id for o in open_orders}
         for x in self._stop_legs(t):
-            self._gone_views[x.cid] = self._gone_views.get(x.cid, 0) + 1 if free and x.cid not in listed else 0
+            if free and x.cid not in listed:
+                n, since = self._gone_views.get(x.cid, (0, self.s.resolver.steady()))
+                self._gone_views[x.cid] = n + 1, since
+            else:
+                self._gone_views.pop(x.cid, None)
+
+    def _heard(self, cid: str, there: bool) -> None:
+        """Its own lookup answered: the order, or a 404."""
+        if there:
+            self._said_gone.discard(cid)
+        else:
+            self._said_gone.add(cid)
 
     def _lots_free(self, leg: Leg) -> bool:
         """Two fresh views in a row show the stop gone and its lots free. Asked only when no lookup of it is answered
-        with its own state. One whose send was not answered may still be on its way: not before its window is over."""
-        if self._gone_views.get(leg.cid, 0) < 2:
+        with its own state. One whose send was not answered may still be on its way: not before its window is over.
+        One the broker took was there. With no cancel of ours, and with no answer to its own lookup, not even a 404,
+        nothing but the views speaks for its end, and views of a while ago look just the same: they agree for
+        GONE_VIEWS_S first."""
+        if leg.cid not in self._gone_views or self._gone_views[leg.cid][0] < 2:
             return False
-        return bool(leg.broker_id) or self.now() - leg.sent_at >= PROTECT_WINDOW
+        if leg.broker_id:
+            agreed = (self.s.resolver.steady() - self._gone_views[leg.cid][1]).total_seconds()
+            return self._cancel_asked(leg.broker_id) or leg.cid in self._said_gone or agreed >= GONE_VIEWS_S
+        return self.now() - leg.sent_at >= PROTECT_WINDOW
 
     def _unseen(self, t: Trade, open_orders: list[BrokerOrder]) -> int:
         """Lots that stops of the trade may still hold though `open_orders` does not show them."""
@@ -582,6 +602,7 @@ class OMS:
             return True
         if shown:  # one such read may only be behind the open orders
             self._no_end[leg.cid] = self._no_end.get(leg.cid, 0) + 1
+            self._gone_views.pop(leg.cid, None)  # it says the order works: the views that show it gone count anew
         covered = sum(o.remaining for o in self.stops_resting(t, self._orders))
         if covered < t.held and (
             (rows is not None and not shown) or self._list_unread >= 2 or self._no_end.get(leg.cid, 0) >= 2
@@ -626,6 +647,7 @@ class OMS:
             if not leg.terminal:
                 try:
                     answered = self.s.view(leg.broker_id, priority=True) is not None
+                    self._heard(cid, answered)
                 except TransportError:
                     answered = False
                 if answered:
