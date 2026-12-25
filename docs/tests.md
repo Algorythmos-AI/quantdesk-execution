@@ -1693,6 +1693,7 @@ The chain is `quantdesk_execution.auto_arm`; each module has its own tests and e
 - `test_auto_arm_send.py`: the take report on its thread (no poll or sell waits, one at a time, the back-off, late answers)
 - `test_disarm_report.py`: a disarm of the service's own is told until the api answers (the same bytes, the back-off, over
   a restart, one call a poll and never beside a take report, not past its day, not over a later arming)
+- `test_auto_arm_edges.py`: single lines of the chain and of the requester, each with the one input that shows it
 - `test_auto_arm_figures.py`: the take against the standing yes itself (`granted`, `grant_figures`)
 - `test_auto_arm_confirm.py`: the dated confirmation (schema, date, before 09:59 New York, the figures hash)
 - `test_auto_arm_first_night.py`: the first-night state and the count of the day's entries from the trade files

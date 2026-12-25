@@ -155,6 +155,18 @@ def test_edge_the_same_disarm_found_again_after_quiet_polls_is_a_new_stop(tmp_pa
     assert w.marker().ts > first
 
 
+def test_edge_a_disarm_said_again_at_every_poll_is_one_stop(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    w.chain.step(None)
+    w.chain.suspend("CLOCK_SKEW")
+    first = w.marker().ts
+    for _ in range(5):
+        w.later(1)
+        w.chain.step(None)
+        w.chain.suspend("CLOCK_SKEW")
+    assert w.marker().ts == first
+
+
 def test_edge_a_latch_that_lasts_is_one_stop(tmp_path: Path) -> None:
     w = World(tmp_path)
     w.latches.trip("day", TODAY.isoformat(), "DAY_LOSS", w.t)
