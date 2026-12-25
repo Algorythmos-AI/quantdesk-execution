@@ -21,14 +21,21 @@ is remembered with its trade (`held_exits`, also after a restart), and once the 
 if the engine had posted it again, at each poll until it has sent a sell or its trade is closed; one a later exit took
 the place of is not. A post of the engine's own meanwhile changes nothing: the same record answers both.
 
+While the lease does not renew, a trade's stop goes only with the calls of its way back held (`way_back`, `_hold_calls`):
+the sell's cancel, the read that shows it landed, the stop, its read. From the cut-off on the trades with no stop come
+first, and those given up before the outage last: they get a stop again, for no sell may go, and their close goes on once
+the store is back (`Trade.given_up_stop`).
+
 A stop is cancelled for this rule only with a fresh quote in hand (DB-4). Never a stop beside a sell whose cancel is
 not confirmed: a double sell is worse than a missing stop. That case, and any other trade whose stop could not be read
 back, is paged DATABASE_LOST_NO_STOP; a trade kept, or put back, under its stop is paged DATABASE_LOST_STOP_KEPT; one
 this rule sold is paged DATABASE_LOST_SOLD. Once each for a trade in each outage.
 
 The outage trips the standing latch `database_lost` (risk/latches.py), paged LATCH_DATABASE_LOST, also with no trade
-open while armed (DATABASE_LOST_NO_TRADE): it disarms, and nothing is armed again until the owner has removed the file. A file removed during
-the outage is back at the next poll. A file that cannot be written refuses every arming from memory until it is (DATABASE_LOST_NOT_LATCHED).
+open while armed (DATABASE_LOST_NO_TRADE): it disarms, and nothing is armed again until the owner has removed the file. A file
+removed during the outage is put back by the next poll that cannot renew either, so not one removed just before the store
+is back. A file that cannot be written refuses every arming from memory until it is (DATABASE_LOST_NOT_LATCHED), and a
+restart before that loses it.
 From the second outage of a process on, these codes carry its number: LATCH_DATABASE_LOST_2."""
 
 from __future__ import annotations

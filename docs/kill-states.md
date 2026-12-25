@@ -53,7 +53,8 @@ never holds the gateway's lock for more than 5 s across broker calls (the rest c
 - a market-wide circuit breaker (market-data's `market_wide.halted`, or an unreadable answer): every engine (H6).
 
 **Close-only mode (E11).** When the lease store cannot be read, a gateway whose own lease has not run out keeps
-reducing risk: entries stop, but stops, exits, flattens and cancels still go out. Its own lease counts as run out
+reducing risk: entries stop, but stops, exits, flattens and cancels still go out. Entries stop too when the store can be
+read but the last good renewal began 45 s ago or longer, whatever its row says, also inside one very slow poll. Its own lease counts as run out
 10 s before its recorded expiry (a safety margin against clock drift and a slow renewal), so a standby can never act
 while this one still might. From the cut-off of a lost store on (DB-3, below) no new sell goes out and no trade's stop is
 cancelled. Only another writer (a different holder or a higher fencing token) stops everything. The
@@ -116,6 +117,19 @@ A trade still open by then has only its stop at the broker. So:
   cut-off counts from three missed renewals, or from 45 s after the last good one, whichever is first: one missed renewal
   beside one slow broker call holds nothing back. Not from the third miss alone: with broker calls of 5 to 7 s it can come
   too late, and in 7 to 10 of 19 simulated cases no stop rested when the window ended; counted this way, in none of 1188.
+- **The calls of the way back are held before a stop goes** (`WAY_BACK_CALLS`, `broker/budget.py`): while the lease does
+  not renew, whoever closes a trade holds three calls more than on an ordinary day, for the sell's cancel, the read that
+  shows it landed and the read of the stop put back. Without them the stop stays and the trade waits for the next poll
+  (`EXIT_DEFERRED_BUDGET`). A trade whose sell began before the outage holds them from the first poll that has them free.
+  A cancel this gateway's own budget refused is not waited for: one read, and the next trade. Trades without any stop go
+  first, parts next, trades given up last.
+- **A stop goes only on a renewal younger than 45 s.** Renewals are asked at the start of a poll, and a slow broker can make
+  one last a minute. With the last good one 45 s old or older, one more is asked before a stop is cancelled or a sell
+  sent: granted, the exit goes on; failed, the outage's clock decides; refused, nothing goes.
+- **A trade whose protection was given up before the outage** gets its stop back from the cut-off on, since no sell may go
+  any more: tried once a poll, never beside a sell that works or whose cancel is not confirmed, and only while two calls
+  can be held for it. Once the lease renews, its close goes on as before, one sell a minute, and takes that stop away first
+  like any exit, also after a restart. Between those sells it has no stop, as before the outage.
 - **A partial exit** leaves a stop for the rest only until it is over, so it is held back unless all of its way back fits
   before the cut-off: 16 calls and 18 s, counted from the first missed renewal. Then the full stop is not touched.
 - **An entry that still works is cancelled** from 45 s on, even after one missed renewal, at every poll while one more call
@@ -178,9 +192,13 @@ A trade that is held back pages these and not `FLATTEN_FAILED`: the cut-off is a
 - `DATABASE_LOST_NO_STOP` can be paged now and then for a stop that does rest, when it could not be read back.
 - A do-not-exercise instruction is still sent after the window has ended, as before this rule.
 - A latch folder that cannot be written, and then a restart: the latch is lost with the memory that held it.
-- **A trade whose protection was already given up BEFORE the outage** gets no new stop, as without an outage: it tries a
-  sell once a minute, and has no stop meanwhile. After the cut-off no sell goes out either, so it has neither until the
-  store is back, also when the broker would take a stop again. Paged `DATABASE_LOST_NO_STOP`.
+- **The latch file removed in the last seconds before the store is back** stays removed: it is put back only by a poll that
+  could not renew. The gateway is disarmed all the same, and takes a new arming then.
+- **A store that can be read but does not renew, past 110 s.** While its row still names this gateway, a poll that began
+  before can still put a stop back until it asks for its next renewal: nobody else has taken the row at that moment. A
+  stop's cancel and a sell are held back by the cut-off long before.
+- **A trade the broker refuses every stop for**, given up before the outage or not, has none: nothing can be sold after the
+  cut-off. Paged `DATABASE_LOST_NO_STOP`.
 - The host or its network is down, or the broker cannot be reached.
 - **A sell whose cancel is not confirmed, or whose send had no clear answer, has no stop put beside it**: both could fill,
   and that sells the lots twice. An unknown sell is settled only after 120 s, past the window. Paged
@@ -191,7 +209,8 @@ A trade that is held back pages these and not `FLATTEN_FAILED`: the cut-off is a
   back in time, and paged. Two trades: at 6 s a call a stop sent inside the window arrived at 112 s; at 10 s, turning
   slow at 54 s, one trade had no stop, and paged. A call begun inside the window can arrive one call's time after it: the
   lease's 10 s margin is for that.
-- A stop left smaller than the lots after a part fill is not resized after the cut-off.
+- A stop left smaller than the lots after a part fill, or by a part whose sell was taken back only after the cut-off, is not
+  resized then.
 - The start needs three failed polls, so polls that a slow broker makes long start it later than 45 s.
 
 **Entries off, not a disarm.** Three failed market-data entitlement reads over at least 90 s (`ENTITLEMENT_LOST`), a

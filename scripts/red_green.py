@@ -42,6 +42,9 @@ JT = "unit/test_job_timeouts.py"
 LU = "unit/test_latch_unreadable.py"
 DL = "unit/test_db_lease_limit.py"
 LD = "unit/test_database_lost.py"
+LC = "unit/test_database_lost_calls.py"
+LA = "unit/test_database_lost_age.py"
+LG = "unit/test_database_lost_given_up.py"
 BREAKS: list[Break] = [
     b(
         "C1",
@@ -639,8 +642,8 @@ BREAKS: list[Break] = [
         "oms/manager.py",
         "no re-rest",
         (
-            '        t.stop_broker_id, t.stop_cid, t.stop_is_leg = "", "", False\n        if t.protect_given_up:',
-            "        return\n        if t.protect_given_up:",
+            '        t.stop_broker_id, t.stop_cid, t.stop_is_leg = "", "", False\n        if t.protect_given_up and not keep:',
+            "        return\n        if t.protect_given_up and not keep:",
         ),
     ),
     b(
@@ -697,8 +700,8 @@ BREAKS: list[Break] = [
         "oms/manager.py",
         "a given-up trade is abandoned",
         (
-            "        if t.protect_given_up:\n            self._give_up(t, positions, open_orders)\n            return",
-            "        if t.protect_given_up:\n            return",
+            "        if t.protect_given_up and not keep:\n            self._give_up(t, positions, open_orders)\n            return",
+            "        if t.protect_given_up and not keep:\n            return",
         ),
     ),
     b(
@@ -2944,7 +2947,7 @@ BREAKS += [
         "oms/manager.py",
         "an exit's calls are not the trade's own: what it holds is never used",
         (
-            "        with self.s.spending(t.trade_id, TAIL_CALLS):\n            return self._exit(",
+            "        with self.s.spending(t.trade_id, self._calls_after()):\n            return self._exit(",
             "        with contextlib.nullcontext():\n            return self._exit(",
         ),
     ),
@@ -2982,8 +2985,8 @@ BREAKS += [
         "broker/budget.py",
         "what is given back still takes room",
         (
-            "            for name in self._holds.pop(key, ()):\n                self._w[name].held -= 1",
-            "            for name in self._holds.pop(key, ()):\n                self._w[name].held -= 0",
+            "            for name in held[keep:]:\n                self._w[name].held -= 1",
+            "            for name in held[keep:]:\n                self._w[name].held -= 0",
         ),
     ),
     b(
@@ -3033,8 +3036,8 @@ BREAKS += [
         "oms/manager.py",
         "a partial goes on without the calls that put every lot back under one stop",
         (
-            "        if qty < t.held and not self.s.reserve(t.trade_id, TAIL_CALLS - 1 + PARTIAL_CALLS):",
-            "        if qty < t.held and not partial and not self.s.reserve(t.trade_id, TAIL_CALLS - 1 + PARTIAL_CALLS):",
+            "        if (partial or self.s.outage.way_back()) and not self.s.reserve(t.trade_id, self._calls_after(partial) - 1):",
+            "        if self.s.outage.way_back() and not self.s.reserve(t.trade_id, self._calls_after(partial) - 1):",
         ),
     ),
     b(
@@ -3043,8 +3046,8 @@ BREAKS += [
         "oms/manager.py",
         "a partial goes on without the calls that put every lot back under one stop",
         (
-            "        if qty < t.held and not self.s.reserve(t.trade_id, TAIL_CALLS - 1 + PARTIAL_CALLS):",
-            "        if qty < t.held and not partial and not self.s.reserve(t.trade_id, TAIL_CALLS - 1 + PARTIAL_CALLS):",
+            "        if (partial or self.s.outage.way_back()) and not self.s.reserve(t.trade_id, self._calls_after(partial) - 1):",
+            "        if self.s.outage.way_back() and not self.s.reserve(t.trade_id, self._calls_after(partial) - 1):",
         ),
     ),
     b(
@@ -3073,7 +3076,7 @@ BREAKS += [
         "oms/manager.py",
         "the read-back of a stop that still rests eats into the three calls a resize needs",
         (
-            "        with self.s.spending(t.trade_id, 1 if gone else RESIZE_CALLS):",
+            "        with self.s.spending(t.trade_id, self.s.outage.stop_calls() if gone else RESIZE_CALLS):",
             "        with self.s.spending(t.trade_id, 1):",
         ),
     ),
@@ -3191,8 +3194,8 @@ BREAKS += [
         "oms/sender.py",
         "a cancel the broker refused is remembered as asked",
         (
-            "        except BrokerRejected:\n            return False  #",
-            "        except BrokerRejected:\n            self.cancel_asked.add(broker_id)\n            return False  #",
+            "        except BrokerRejected as e:\n            self.no_call = isinstance(e, RateLimited) and e.ours\n            return False  #",
+            "        except BrokerRejected as e:\n            self.no_call = isinstance(e, RateLimited) and e.ours\n            self.cancel_asked.add(broker_id)\n            return False  #",
         ),
     ),
     b(
@@ -3211,8 +3214,8 @@ BREAKS += [
         "oms/sender.py",
         "a cancel's confirmation is read out of the calls the trade holds",
         (
-            '        with nullcontext() if budget is None else cast("AbstractContextManager[None]", budget.polling()):\n            return self._confirm(broker_id, priority)',
-            "        return self._confirm(broker_id, priority)",
+            '        with nullcontext() if budget is None else cast("AbstractContextManager[None]", budget.polling()):\n            return self._confirm(broker_id, priority, self.confirm_polls if polls is None else polls)',
+            "        return self._confirm(broker_id, priority, self.confirm_polls if polls is None else polls)",
         ),
     ),
     b(
@@ -3221,7 +3224,7 @@ BREAKS += [
         "oms/manager.py",
         "the stop's own upkeep cannot read its stop out of a held call",
         (
-            "        with self.s.spending(t.trade_id, 1 if gone else RESIZE_CALLS):",
+            "        with self.s.spending(t.trade_id, self.s.outage.stop_calls() if gone else RESIZE_CALLS):",
             "        with self.s.spending(t.trade_id, 99):",
         ),
     ),
@@ -3231,7 +3234,7 @@ BREAKS += [
         "oms/manager.py",
         "a stop rested again leaves the trade's unused calls held",
         (
-            "        self.s.release(t.trade_id)  # the stop rests again: what the trade still held goes back to the window\n",
+            "        self._stop_is_back(t)  # the stop rests again: what the trade still held goes back to the window\n",
             "",
         ),
     ),
@@ -3251,7 +3254,7 @@ BREAKS += [
         "oms/manager.py",
         "a partial holds no more than a whole close",
         (
-            "        need = (1 if stop_id else 0) + TAIL_CALLS + (PARTIAL_CALLS if partial else 0)",
+            "        need = (1 if stop_id else 0) + self._calls_after(partial)",
             "        need = (1 if stop_id else 0) + TAIL_CALLS",
         ),
     ),
@@ -4847,7 +4850,7 @@ BREAKS += [
         f"{MT_OMS_SENDER}::test_confirm_terminal_reads_every_poll_and_sleeps_only_between_reads",
         "oms/sender.py",
         "`if i < self.confirm_polls - 1:` -> `if i <= self.confirm_polls - 1:`",
-        ("            if i < self.confirm_polls - 1:\n", "            if i <= self.confirm_polls - 1:\n"),
+        ("            if i < polls - 1:\n", "            if i <= polls - 1:\n"),
     ),
     b(
         "Mutation",
@@ -5366,7 +5369,10 @@ BREAKS += [
         "unit/test_budget_floor.py::test_pbud_one_close_is_five_protective_calls_and_its_read_backs_and_the_exit_asks_for_room_first",
         "oms/manager.py",
         "an exit asks for room for three calls only",
-        ("        elif not self.s.budget_room(EXIT_CALLS):", "        elif not self.s.budget_room(0):"),
+        (
+            "        elif not self.s.budget_room(EXIT_CALLS + self.s.outage.way_back()):",
+            "        elif not self.s.budget_room(0):",
+        ),
     ),
     b(
         "P-BUD",
@@ -5477,7 +5483,10 @@ BREAKS += [
         "unit/test_mutants_oms_exit.py::test_an_exit_with_no_limit_sells_the_trades_lots_off_the_collared_bid",
         "oms/manager.py",
         "an exit asks for room for three calls only",
-        ("        elif not self.s.budget_room(EXIT_CALLS):", "        elif not self.s.budget_room(0):"),
+        (
+            "        elif not self.s.budget_room(EXIT_CALLS + self.s.outage.way_back()):",
+            "        elif not self.s.budget_room(0):",
+        ),
     ),
     b(
         "P-BUD",
@@ -5732,8 +5741,8 @@ BREAKS += [
         "oms/manager.py",
         '`self.note(t, "EXIT_CANCEL_UNCONFIRMED")` -> `self.note(t, "XXEXIT_CANCEL_UNCONFIRMEDXX")`',
         (
-            '                        self.note(t, "EXIT_CANCEL_UNCONFIRMED")\n',
-            '                        self.note(t, "XXEXIT_CANCEL_UNCONFIRMEDXX")\n',
+            '                    self.note(t, "EXIT_CANCEL_UNCONFIRMED")\n',
+            '                    self.note(t, "XXEXIT_CANCEL_UNCONFIRMEDXX")\n',
         ),
     ),
     b(
@@ -8176,8 +8185,8 @@ BREAKS += [
         "oms/manager.py",
         "a resize whose cancel was not taken keeps its calls held",
         (
-            "                if not had:\n                    self.s.release(t.trade_id)\n                return\n            ok, o = self.s.confirm_terminal(cur.id",
-            "                return\n            ok, o = self.s.confirm_terminal(cur.id",
+            "                if not had:\n                    self.s.release(t.trade_id)\n                return\n            keep = RESIZE_CALLS",
+            "                return\n            keep = RESIZE_CALLS",
         ),
     ),
     b(
@@ -12870,7 +12879,7 @@ BREAKS += [
         "oms/manager.py",
         "a trade given up during the outage stays without a stop",
         (
-            "        if keep:\n            t.protect_given_up = False",
+            "        if keep and not self.s.outage.was_given_up(t.trade_id):\n            t.protect_given_up = False",
             "        if False:\n            t.protect_given_up = False",
         ),
     ),
@@ -13195,7 +13204,7 @@ BREAKS += [
         f"{LD}::test_db2_the_shipped_start_is_45_s_and_three_missed_renewals",
         "risk/database_lost.py",
         "the close starts two seconds late",
-        ("START_S: Final = 45.0", "START_S: Final = 47.0"),
+        ("START_S: Final = LOST_S", "START_S: Final = 47.0"),
     ),
     b(
         "DB-3",
@@ -13493,6 +13502,215 @@ BREAKS += [
         (
             "min(max(ENDING_S, last.started + self._limit_s - now), until - now)",
             "max(ENDING_S, last.started + self._limit_s - now)",
+        ),
+    ),
+    b(
+        "DB-3",
+        f"{LC}::test_db3_every_trade_is_back_under_its_stop_with_the_calls_of_one_minute[4-0.1-0.0]",
+        "risk/database_lost.py",
+        "a stop is taken away without the calls of its way back held",
+        ("        return WAY_BACK_CALLS if self.gw.lease.outage_s() is not None else 0", "        return 0"),
+    ),
+    b(
+        "DB-3",
+        f"{LC}::test_db3_parts_asked_for_in_an_outage_end_whole_under_their_stops",
+        "oms/manager.py",
+        "a part does not hold the calls that take its sell back",
+        ("+ (PARTIAL_CALLS if part else 0) + self.s.outage.way_back()", "+ (PARTIAL_CALLS if part else 0)"),
+    ),
+    b(
+        "DB-3",
+        f"{LC}::test_db3_a_stop_stays_when_the_calls_of_its_way_back_cannot_be_held[rule]",
+        "oms/manager.py",
+        "the calls of the way back are not asked for before the stop goes",
+        (
+            "        elif not self.s.budget_room(EXIT_CALLS + self.s.outage.way_back()):",
+            "        elif not self.s.budget_room(EXIT_CALLS):",
+        ),
+        (
+            "        need = (1 if stop_id else 0) + self._calls_after(partial)",
+            "        need = (1 if stop_id else 0) + TAIL_CALLS",
+        ),
+    ),
+    b(
+        "DB-3",
+        f"{LC}::test_db3_with_the_store_there_a_close_needs_no_more_calls_than_before",
+        "risk/database_lost.py",
+        "an ordinary day holds the calls of the way back too",
+        (
+            "        return WAY_BACK_CALLS if self.gw.lease.outage_s() is not None else 0",
+            "        return WAY_BACK_CALLS",
+        ),
+    ),
+    b(
+        "DB-3",
+        f"{LC}::test_db3_the_way_back_goes_out_with_every_other_call_of_the_minute_used",
+        "oms/sender.py",
+        "the read held for the sell's cancel is never used",
+        ("                    with budget.held_read():\n", "                    with nullcontext():\n"),
+    ),
+    b(
+        "DB-3",
+        f"{LC}::test_db3_the_way_back_goes_out_with_every_other_call_of_the_minute_used",
+        "oms/manager.py",
+        "the read held for the stop goes back before it is made",
+        ("keep=self.s.outage.stop_calls() - 1 if self.s.outage.late() else 0)", "keep=0)"),
+    ),
+    b(
+        "DB-3",
+        f"{LC}::test_db3_a_cancel_our_own_budget_refused_is_read_once_and_the_next_trade_follows",
+        "oms/manager.py",
+        "a cancel our own budget refused is waited for",
+        ("polls=1 if once else None)", "polls=None)"),
+    ),
+    b(
+        "DB-3",
+        f"{LC}::test_db3_a_cancel_the_broker_itself_refused_is_followed_as_before",
+        "oms/sender.py",
+        "a broker's own refusal is taken for our budget's",
+        ("            self.no_call = isinstance(e, RateLimited) and e.ours\n", "            self.no_call = True\n"),
+    ),
+    b(
+        "DB-3",
+        f"{LC}::test_db3_a_fill_is_seen_although_our_own_budget_refused_the_cancel",
+        "oms/manager.py",
+        "a sell whose cancel was refused is not read at all",
+        ("polls=1 if once else None)", "polls=0 if once else None)"),
+    ),
+    b(
+        "DB-3",
+        f"{LC}::test_db3_past_the_cut_off_a_refused_cancel_is_asked_again_in_the_same_poll_once_calls_are_free",
+        "risk/database_lost.py",
+        "a cancel with no call waits for the next poll",
+        ("                    self._tried.discard(t.trade_id)  # it wanted", "                    pass  # it wanted"),
+    ),
+    b(
+        "DB-3",
+        f"{LC}::test_db3_on_the_way_back_the_trades_without_any_stop_come_first",
+        "risk/database_lost.py",
+        "the way back goes in the order the trades were opened",
+        (
+            "            key=lambda t: (t.protect_given_up, bool(t.stop_broker_id) and not oms._cancel_asked(t.stop_broker_id)),",
+            "            key=lambda t: t.protect_given_up,",
+        ),
+    ),
+    b(
+        "DB-2",
+        f"{LA}::test_db2_an_entry_is_refused_from_45_s_after_the_last_good_renewal_whatever_the_row_says[45.0-True]",
+        "lease/lease.py",
+        "the row alone lets an entry through",
+        ("        if (self.renewal_age_s() or 0.0) >= LOST_S:", "        if (self.renewal_age_s() or 0.0) > LOST_S:"),
+    ),
+    b(
+        "DB-2",
+        f"{LA}::test_db2_no_entry_goes_out_late_beside_a_store_that_can_be_read",
+        "lease/lease.py",
+        "the row alone lets an entry through",
+        ("        if (self.renewal_age_s() or 0.0) >= LOST_S:", "        if False:"),
+    ),
+    b(
+        "DB-3",
+        f"{LA}::test_db3_no_stop_goes_after_the_cut_off_when_the_renewal_was_not_asked_for_a_while[exit-7.0]",
+        "risk/database_lost.py",
+        "nobody asks for a renewal before a stop goes",
+        ("        if old and not lease.acquire() and lease.unrenewed_s() is None:", "        if False:"),
+    ),
+    b(
+        "DB-3",
+        f"{LA}::test_db3_a_renewal_granted_right_then_lets_the_exit_go_on[exit]",
+        "risk/database_lost.py",
+        "an old renewal holds the exit without asking for a new one",
+        ("        if old and not lease.acquire() and lease.unrenewed_s() is None:", "        if old:"),
+    ),
+    b(
+        "DB-3",
+        f"{LA}::test_db3_a_renewal_refused_right_then_takes_no_stop_away[cancel]",
+        "risk/database_lost.py",
+        "a renewal refused right then lets the cancel go",
+        (
+            "lease.unrenewed_s() is None:\n            return True",
+            "lease.unrenewed_s() is None:\n            return False",
+        ),
+    ),
+    b(
+        "DB-3",
+        f"{LA}::test_db3_an_ordinary_day_asks_for_no_renewal_more",
+        "risk/database_lost.py",
+        "a renewal is asked before every stop",
+        (
+            "        old = lease.unrenewed_s() is None and (lease.renewal_age_s() or 0.0) >= START_S",
+            "        old = lease.unrenewed_s() is None",
+        ),
+    ),
+    b(
+        "DB-3",
+        f"{LG}::test_db3_a_trade_given_up_before_the_outage_gets_a_stop_from_the_cut_off_on[0.2]",
+        "risk/database_lost.py",
+        "a trade given up before the outage gets no stop",
+        (
+            "        return self.late()\n\n    def was_given_up",
+            "        return self.late() and trade_id not in self._given_up\n\n    def was_given_up",
+        ),
+    ),
+    b(
+        "DB-3",
+        f"{LG}::test_db3_a_trade_given_up_gets_no_stop_beside_a_sell_whose_cancel_is_not_confirmed",
+        "oms/manager.py",
+        "the stop goes back beside a sell whose cancel is not confirmed",
+        (
+            "        if self._working_sell(t) is not None:\n            return\n        if not t.stop_cid and not t.stop_broker_id:",
+            "        if not t.stop_cid and not t.stop_broker_id:",
+        ),
+        (
+            "                if leg.broker_id and not self._take_back(t, leg.broker_id):",
+            "                if leg.broker_id and not self._take_back(t, leg.broker_id) and not self.s.outage.late():",
+        ),
+    ),
+    b(
+        "DB-3",
+        f"{LG}::test_db3_once_the_store_is_back_the_close_of_a_trade_given_up_goes_on[False-False]",
+        "oms/manager.py",
+        "the close does not go on once the store is back",
+        (
+            "                self._give_up(t, positions, open_orders)  # the lease store is back: the close goes on\n",
+            "                pass\n",
+        ),
+    ),
+    b(
+        "DB-3",
+        f"{LG}::test_db3_once_the_store_is_back_the_close_of_a_trade_given_up_goes_on[True-False]",
+        "oms/trades.py",
+        "the stop of a given-up trade is forgotten over a restart",
+        (
+            "    known = {f.name for f in dataclasses.fields(Trade)}",
+            '    known = {f.name for f in dataclasses.fields(Trade)} - {"given_up_stop"}',
+        ),
+    ),
+    b(
+        "DB-3",
+        f"{LG}::test_db3_a_trade_given_up_during_the_outage_keeps_the_stop_it_got",
+        "risk/database_lost.py",
+        "a trade given up in the outage is closed after it too",
+        ("        return trade_id in self._given_up", "        return True"),
+    ),
+    b(
+        "DB-3",
+        f"{LG}::test_db3_a_trade_given_up_comes_last_on_the_way_back",
+        "risk/database_lost.py",
+        "a trade given up comes in its turn",
+        (
+            "            key=lambda t: (t.protect_given_up, bool(t.stop_broker_id)",
+            "            key=lambda t: (False, bool(t.stop_broker_id)",
+        ),
+    ),
+    b(
+        "DB-3",
+        f"{LG}::test_db3_a_trade_given_up_tries_its_stop_only_with_the_calls_for_it_held",
+        "oms/manager.py",
+        "a trade given up tries with the last call",
+        (
+            "        if keep and t.protect_given_up and not self.s.reserve(t.trade_id, self.s.outage.stop_calls()):",
+            "        if False:",
         ),
     ),
 ]

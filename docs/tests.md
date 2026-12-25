@@ -1849,6 +1849,40 @@ unit/test_database_lost.py, on a clock of its own, with production's waits and a
 - `test_db3_a_page_goes_out_without_its_trades_number_when_that_cannot_be_saved`
 - `test_db5_a_fault_in_the_rule_itself_is_paged_and_the_poll_goes_on`
 
+unit/test_database_lost_calls.py, two to four trades behind the real call budget (`broker/budget.py`):
+
+- `test_db3_every_trade_is_back_under_its_stop_with_the_calls_of_one_minute`
+- `test_db3_parts_asked_for_in_an_outage_end_whole_under_their_stops`
+- `test_db3_a_stop_stays_when_the_calls_of_its_way_back_cannot_be_held`
+- `test_db3_with_the_store_there_a_close_needs_no_more_calls_than_before`
+- `test_db3_the_way_back_goes_out_with_every_other_call_of_the_minute_used`
+- `test_db3_a_cancel_our_own_budget_refused_is_read_once_and_the_next_trade_follows`
+- `test_db3_a_fill_is_seen_although_our_own_budget_refused_the_cancel`
+- `test_db3_a_cancel_the_broker_itself_refused_is_followed_as_before`
+- `test_db3_past_the_cut_off_a_refused_cancel_is_asked_again_in_the_same_poll_once_calls_are_free`
+- `test_db3_on_the_way_back_the_trades_without_any_stop_come_first`
+
+unit/test_database_lost_age.py, when nobody has asked the store for a while:
+
+- `test_db2_an_entry_is_refused_from_45_s_after_the_last_good_renewal_whatever_the_row_says`
+- `test_db2_no_entry_goes_out_late_beside_a_store_that_can_be_read`
+- `test_db3_no_stop_goes_after_the_cut_off_when_the_renewal_was_not_asked_for_a_while`
+- `test_db3_the_renewal_asked_right_then_fails_at_once_in_a_turn_that_has_used_its_time`
+- `test_db3_a_renewal_granted_right_then_lets_the_exit_go_on`
+- `test_db3_a_renewal_refused_right_then_takes_no_stop_away`
+- `test_db3_an_ordinary_day_asks_for_no_renewal_more`
+
+unit/test_database_lost_given_up.py, a trade given up before the outage:
+
+- `test_db3_a_trade_given_up_before_the_outage_gets_a_stop_from_the_cut_off_on`
+- `test_db3_a_trade_given_up_whose_stop_stays_refused_is_paged_without_one`
+- `test_db3_a_trade_given_up_gets_no_stop_beside_a_sell_whose_cancel_is_not_confirmed`
+- `test_db3_once_the_store_is_back_the_close_of_a_trade_given_up_goes_on`
+- `test_db3_a_trade_given_up_during_the_outage_keeps_the_stop_it_got`
+- `test_db3_a_trade_given_up_comes_last_on_the_way_back`
+- `test_db3_a_stop_that_stays_refused_takes_no_call_of_the_other_trades`
+- `test_db3_a_trade_given_up_tries_its_stop_only_with_the_calls_for_it_held`
+
 outage/test_database_lost_outage.py, in real time against a real Postgres, about two minutes each (as above):
 
 - `test_db3_a_real_outage_ends_with_the_stop_back_in_time_and_the_next_gateway_alone`
