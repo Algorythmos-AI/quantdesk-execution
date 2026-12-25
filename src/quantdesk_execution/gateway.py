@@ -77,6 +77,7 @@ from quantdesk_execution.reconcile.poll import BLOCKING, reconcile
 from quantdesk_execution.risk import guard
 from quantdesk_execution.risk.latches import Latches, durable_write
 from quantdesk_execution.risk.limits import Limits
+from quantdesk_execution.risk.standing import StandingStops
 from quantdesk_execution.types import Account, AssetClass, BrokerClock, BrokerOrder, OrderRequest, Position, StopLoss
 
 STALE_VIEW_S = 10.0
@@ -339,6 +340,7 @@ class Gateway:
         self.lim: Limits = limits or Limits()
         self.hb = heartbeats or Heartbeats(self.lim.heartbeat_max_s)
         self.kill = KillController(kill_root, oms, page, self.hb, engines)
+        self.standing = StandingStops(self)  # risk/standing.py: the standing stops, checked each poll
         self.skew = skew or SkewMonitor()
         self.contracts_ok = contracts_ok or _contracts_ok
         self.lock = threading.RLock()
@@ -1461,6 +1463,7 @@ class Gateway:
                 self._drop_kept_on_kill()
                 self.kill.apply(list(self.engines), self.positions, self.open_orders, self.market_halt)
                 self._execution_stops(fresh=account is not None)
+                self.standing.poll(fresh=account is not None)
                 self._session_rules()
                 self._expiry_rules()
             else:

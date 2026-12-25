@@ -1,0 +1,82 @@
+"""The standing stops: conditions of an unattended session that end it until the owner has looked.
+
+Each one trips a standing latch of its own (risk/latches.py STANDING), exactly as `unprotected` is tripped: a file,
+in force across days until the owner removes it, read through `Latches.active`. From there on nothing here is new:
+every entry is refused for the latch (`LATCH_<KIND>`), the poll's latch check disarms the session with the reason
+LATCH (a journalled disarm, reported to the api), and an arming is refused (LATCHED) while the file stands. The latch
+is paged once, `LATCH_<KIND>`, at the priority that wakes the owner. Exits and protection carry on.
+
+  engine_silent   an engine in `engines` sent no heartbeat for `engine_silent_s` while a trade of its own held shares
+                  or contracts. The time runs from its last heartbeat, or from this process's start when it has seen
+                  none, and only while the session is open (it starts again at the first poll that finds the session
+                  open). It is read on the heartbeats' own monotonic clock (`Heartbeats.monotonic`), never on the
+                  wall clock: a wall clock that jumps is not silence. That engine's trades are closed with the
+                  collared flatten (`OMS.flatten`, a poll at a time) for as long as the silence lasts. A delivery is
+                  the gateway's own trade (engine `execution`): no engine beats for it and it is never sold here.
+
+The gateway calls `poll` once a poll, after the trades are synced and the kill states applied, on this poll's view of
+the broker or the last usable one. A latch file that cannot be written is paged LATCH_UNREADABLE and, while armed,
+disarms as an unreadable latch does: a stop that cannot be recorded is never taken as not tripped.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Final
+
+if TYPE_CHECKING:
+    from quantdesk_execution.gateway import Gateway
+
+ENGINE_SILENT: Final = "engine_silent"
+
+
+class StandingStops:
+    def __init__(self, gw: Gateway) -> None:
+        self.gw = gw
+        self._started = gw.hb.monotonic()  # this process's start, on the heartbeats' clock
+        self._session_since: float | None = None  # the first poll that found the session open, on the same clock
+
+    # ---- plumbing --------------------------------------------------------------------------------------------
+    def _trip(self, kind: str) -> None:
+        """Trip the standing latch `kind` and page it, once: a latch already in force is left as it stands."""
+        gw = self.gw
+        day = gw.ny_date()
+        if kind in gw.latches.active(day):
+            return
+        gw.latches.trip(kind, day.isoformat(), kind.upper(), gw.now())
+        gw._page_once(f"LATCH_{kind.upper()}")
+
+    def _checked(self, check: Callable[[], None]) -> None:
+        """Run one stop's check. One that cannot read or write its latch never stops the others or the poll."""
+        gw = self.gw
+        try:
+            check()
+        except (OSError, ValueError, TypeError):
+            gw._page_once("LATCH_UNREADABLE")
+            if gw.arming is not None:
+                gw._disarm_for_latch(["latch:unreadable"])
+
+    # ---- each poll -------------------------------------------------------------------------------------------
+    def poll(self, *, fresh: bool) -> None:
+        """`fresh`: the account was read at this poll (otherwise the last usable view stands)."""
+        self._checked(self._silent_engines)
+
+    def _silent_engines(self) -> None:
+        gw = self.gw
+        mono = gw.hb.monotonic()
+        if not gw._in_session():
+            self._session_since = None
+            return
+        if self._session_since is None:
+            self._session_since = mono
+        for engine in gw.engines:
+            held = [t for t in gw.oms.active(engine) if t.held > 0]
+            if not held:
+                continue
+            age = gw.hb.age_s(engine)
+            silent = min(mono - self._started if age is None else age, mono - self._session_since)
+            if silent < gw.lim.engine_silent_s:
+                continue
+            for t in held:  # the close first: it never waits on the latch file
+                gw.oms.flatten_isolated(t, "ENGINE_SILENT", gw.positions, gw.open_orders)
+            self._trip(ENGINE_SILENT)
