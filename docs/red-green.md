@@ -1525,6 +1525,7 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | FF-1 | `test_ff1_an_exit_asked_before_the_first_poll_finds_the_sell_first` | what a found sell filled is not booked before the next sell is sized (`oms/manager.py`) | yes | yes |
 | FF-1 | `test_ff1_what_an_adopted_sell_filled_in_part_is_booked_and_only_the_rest_is_sold` | the broker's order list is never read at a start (`oms/manager.py`) | yes | yes |
 | FF-1 | `test_ff1_a_stop_sent_on_an_earlier_day_is_found_too` | only today's orders are read, and the open orders are not looked at (`oms/manager.py`) | yes | yes |
+| FF-1 | `test_ff1_a_sell_of_an_earlier_day_that_filled_is_booked_and_its_lots_are_not_sold_again` | only today's orders are read (`oms/manager.py`) | yes | yes |
 | FF-1 | `test_ff1_the_next_sell_never_takes_an_id_the_broker_has` | the next leg's number is a count of the legs known (`outbox/store.py`) | yes | yes |
 | FF-1 | `test_ff1_an_order_that_is_not_the_trade_s_own_by_id_contract_and_side_is_never_booked[contract]` | an order for another contract is taken for the trade's (`outbox/adopt.py`) | yes | yes |
 | FF-1 | `test_ff1_an_order_that_is_not_the_trade_s_own_by_id_contract_and_side_is_never_booked[side]` | a buy is taken for the trade's sell (`outbox/adopt.py`) | yes | yes |
@@ -1578,6 +1579,7 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | FX-1 | `test_fx1_lots_the_entry_s_own_stop_sold_are_not_sold_again_after_a_restart` | what the entry's own stop filled is never asked for after a start (`oms/manager.py`) | yes | yes |
 | FX-1 | `test_fx1_an_exit_asked_before_the_first_poll_sells_what_is_left` | what the entry's own stop filled is never asked for after a start (`oms/manager.py`) | yes | yes |
 | FX-1 | `test_fx1_while_the_broker_does_not_answer_for_it_the_trade_is_held_and_its_stop_stays` | a trade whose entry's own stop is not answered for is not held (`oms/manager.py`) | yes | yes |
+| FX-1 | `test_fx1_a_refused_read_of_the_entry_holds_its_own_trade_and_ends_no_poll` | a refused read of the entry leaves the poll (`oms/manager.py`) | yes | yes |
 | FX-1 | `test_fx1_it_is_booked_by_value_and_once` | what the entry's own stop filled is never asked for after a start (`oms/manager.py`) | yes | yes |
 | FX-1 | `test_fx1_a_healthy_restart_asks_for_it_only_when_a_later_stop_took_its_place` | the entry is read also while its own stop is followed (`oms/manager.py`) | yes | yes |
 | FX-1 | `test_fx1_a_healthy_restart_around_a_partial_fill_pages_no_missing_stop` | the entry's own stop is made the trade's stop after it ended (`oms/manager.py`) | yes | yes |
