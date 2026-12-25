@@ -1,0 +1,32 @@
+65b9e0b|SF_STEP=1 tests/probe_sf_run.py tests/probe_sf_fx10.py tests/probe_sf_fx7_down.py tests/probe_sf_fx8_pend.py|-
+5b085b1|tests/probe_sf_run.py tests/probe_sf_fx10.py::test_raised_beside tests/probe_sf_fx10.py::test_at_once|-
+470286c|tests/probe_sf_run.py tests/probe_sf_fx10.py::test_raised_beside tests/probe_sf_fx10.py::test_at_once|-
+b9d4699|tests/probe_sf_run.py tests/probe_sf_fx10.py::test_raised_beside tests/probe_sf_fx10.py::test_at_once|-
+65b9e0b|tests/probe_sf_run.py tests/probe_sf_fx_h1.py tests/probe_sf_fx_h1b.py tests/probe_sf_fx_own.py tests/probe_sf_fx_misc.py tests/probe_sf_fx_triage.py tests/probe_sf_fx_enter.py tests/probe_sf_fx_giveup.py tests/probe_sf_fx_sum.py tests/probe_sf_fx_sum2.py|-
+65b9e0b|tests/probe_sf_run.py tests/probe_sf_fx_budget.py tests/probe_sf_fx_budget2.py tests/probe_sf_fx_budget3.py tests/probe_sf_fx_budget4.py|-
+65b9e0b|tests/probe_sf_run.py tests/probe_sf_oto.py tests/probe_sf_entering.py tests/probe_sf_lost.py tests/probe_sf_more.py tests/probe_sf_race.py tests/probe_sf_arming.py tests/probe_sf_clock.py tests/probe_sf_two.py|-
+65b9e0b|PYTHONHASHSEED=0 SF_SEEDS=0-1000 SF_ONE=65,83 tests/probe_sf_run.py tests/probe_sf_fx_branch.py|-
+65b9e0b|PYTHONHASHSEED=0 SF_LAX=0 SF_LISTS=0 SF_SEEDS=0-1500 tests/probe_sf_run.py tests/probe_sf_random2.py::test_random|-
+65b9e0b|PYTHONHASHSEED=0 SF_LAX=0 SF_LISTS=1 SF_SEEDS=0-1500 tests/probe_sf_run.py tests/probe_sf_random2.py::test_random|-
+65b9e0b|PYTHONHASHSEED=0 SF_LAX=1 SF_LISTS=0 SF_SEEDS=0-1500 tests/probe_sf_run.py tests/probe_sf_random2.py::test_random|-
+65b9e0b|PYTHONHASHSEED=0 SF_LAX=1 SF_LISTS=1 SF_SEEDS=0-1500 tests/probe_sf_run.py tests/probe_sf_random2.py::test_random|-
+5b085b1|PYTHONHASHSEED=0 SF_LAX=0 SF_LISTS=0 SF_SEEDS=0-1500 tests/probe_sf_run.py tests/probe_sf_random2.py::test_random|-
+5b085b1|PYTHONHASHSEED=0 SF_LAX=0 SF_LISTS=1 SF_SEEDS=0-1500 tests/probe_sf_run.py tests/probe_sf_random2.py::test_random|-
+5b085b1|PYTHONHASHSEED=0 SF_LAX=1 SF_LISTS=0 SF_SEEDS=0-1500 tests/probe_sf_run.py tests/probe_sf_random2.py::test_random|-
+5b085b1|PYTHONHASHSEED=0 SF_LAX=1 SF_LISTS=1 SF_SEEDS=0-1500 tests/probe_sf_run.py tests/probe_sf_random2.py::test_random|-
+b9d4699|PYTHONHASHSEED=0 SF_LAX=0 SF_LISTS=0 SF_SEEDS=0-1500 tests/probe_sf_run.py tests/probe_sf_random2.py::test_random|-
+b9d4699|PYTHONHASHSEED=0 SF_LAX=0 SF_LISTS=1 SF_SEEDS=0-1500 tests/probe_sf_run.py tests/probe_sf_random2.py::test_random|-
+b9d4699|PYTHONHASHSEED=0 SF_LAX=1 SF_LISTS=0 SF_SEEDS=0-1500 tests/probe_sf_run.py tests/probe_sf_random2.py::test_random|-
+b9d4699|PYTHONHASHSEED=0 SF_LAX=1 SF_LISTS=1 SF_SEEDS=0-1500 tests/probe_sf_run.py tests/probe_sf_random2.py::test_random|-
+65b9e0b|PYTHONHASHSEED=0 SF_LAX=0 SF_LISTS=0 SF_SEEDS=0-1500 tests/probe_sf_run.py tests/probe_sf_random.py::test_random|-
+65b9e0b|PYTHONHASHSEED=0 SF_LAX=0 SF_LISTS=1 SF_SEEDS=0-1500 tests/probe_sf_run.py tests/probe_sf_random.py::test_random|-
+65b9e0b|PYTHONHASHSEED=0 SF_LAX=1 SF_LISTS=0 SF_SEEDS=0-1500 tests/probe_sf_run.py tests/probe_sf_random.py::test_random|-
+65b9e0b|PYTHONHASHSEED=0 SF_LAX=1 SF_LISTS=1 SF_SEEDS=0-1500 tests/probe_sf_run.py tests/probe_sf_random.py::test_random|-
+b9d4699|PYTHONHASHSEED=0 SF_LAX=0 SF_LISTS=1 SF_SEEDS=0-1500 tests/probe_sf_run.py tests/probe_sf_random.py::test_random|-
+b9d4699|PYTHONHASHSEED=0 SF_LAX=1 SF_LISTS=1 SF_SEEDS=0-1500 tests/probe_sf_run.py tests/probe_sf_random.py::test_random|-
+65b9e0b|SF_LAX=0 SF_OTHERS=0 SF_STEP=1 tests/probe_sf_run.py tests/probe_sf_sweep.py|-
+65b9e0b|SF_LAX=0 SF_OTHERS=10 SF_STEP=1 tests/probe_sf_run.py tests/probe_sf_sweep.py|-
+65b9e0b|SF_LAX=1 SF_OTHERS=0 SF_STEP=1 tests/probe_sf_run.py tests/probe_sf_sweep.py|-
+65b9e0b|SF_LAX=1 SF_OTHERS=10 SF_STEP=1 tests/probe_sf_run.py tests/probe_sf_sweep.py|-
+b9d4699|SF_LAX=0 SF_OTHERS=10 SF_STEP=1 tests/probe_sf_run.py tests/probe_sf_sweep.py|-
+b9d4699|SF_LAX=1 SF_OTHERS=10 SF_STEP=1 tests/probe_sf_run.py tests/probe_sf_sweep.py|-
