@@ -94,9 +94,10 @@ RETRY_ON_REPOST: Final = frozenset(
 )
 
 LOCK_BUDGET_S = 5.0  # a poll or an intent never holds the gateway lock across broker calls for longer (re-review B f)
-# B1: how long an engine's state read waits for the gateway lock before it is answered from the kept state. Well under
-# jobs.PUBLISH_LOCK_S (0.5 s), the wait the publish already gives the same lock, so the answer is out within that
-STATE_LOCK_S = 0.2
+# B1: how long an engine's state read waits for the gateway lock before it is answered from the kept state. The same
+# number as LOCK_HOLD_LOG_S below, on purpose: behind a healthy poll (three quick broker reads) the read has the lock
+# inside its wait and is built fresh; only a hold that is also logged as slow is answered from the kept state
+STATE_LOCK_S = 2.0
 LOCK_HOLD_LOG_S = 2.0  # B1: a poll that held the gateway lock for longer is logged, with its slowest broker read
 # B1: a kept engine-state answer is given only while it was built at most this long ago (monotonic clock). It is the
 # patience of the engine's client (three tries of 5 s): past it the read waits for the lock as it did before there
@@ -2444,7 +2445,8 @@ class Gateway:
         broker protection, working orders, last fills, journal and reconcile status. Numbers and codes only.
 
         B1: a poll holds the gateway lock for as long as its broker reads take, and an engine's client gives up on a
-        read long before that. The read waits STATE_LOCK_S for the lock. With it, the answer is built as before.
+        read long before that. The read waits STATE_LOCK_S for the lock (as long as a hold lasts before it is logged
+        as slow, so behind a healthy poll it has the lock). With it, the answer is built as before.
         Without it, the answer is the kept one: this engine's state as it was last built under the lock (the end of
         the last poll, or this engine's last read, whichever is later), whole, with nothing read from the state the
         lock holder is changing. Only `as_of` is new (the time of this answer); `reconcile.as_of` is still the time
