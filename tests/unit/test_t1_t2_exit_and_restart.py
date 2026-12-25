@@ -1851,7 +1851,8 @@ def test_t1_a_flatten_held_through_many_posts_pages_each_cause_once(tmp_path: Pa
     r.oms.page = told.append
     reposts(r, doc, 200)
     of_the_trade = [c for c in told if c.endswith("_T1")]
-    once = {"stop-cancel-not-confirmed": ["EXIT_STOP_UNCONFIRMED_T1"]}
+    # the lot has no stop all that time: that page (LO-6) comes from each process that finds it so
+    once = {"stop-cancel-not-confirmed": ["EXIT_STOP_UNCONFIRMED_T1", *["NO_STOP_ORDER_UNKNOWN_T1"] * 2]}
     assert of_the_trade == (["FLATTEN_DEFERRED_T1"] if cause.startswith("halt") else once.get(cause, []))
 
 
