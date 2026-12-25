@@ -31,8 +31,8 @@ from quantdesk_execution.gateway import PAGER_CHECK_FILE
 
 SYM = "ABC"
 POLL_S = 2.0
-# the owner's day limit in the arming journalled that day; not the rig's usual figure, so a limit taken from anywhere
-# but that record shows
+# the day limit of the rig's arming in these tests (a test figure); not the rig's usual one, so a limit taken from
+# anywhere but the journalled record shows
 PER_DAY = Decimal(300)
 CENT = Decimal("0.01")
 LOST = ("gone", "unreachable", "refused")  # the ways a restart ends with no arming held
