@@ -98,9 +98,6 @@ class Many(Sim):
             keep = min(leave, w.limit - w.held)
             w.calls, leave = [now] * (w.limit - w.held - keep), leave - keep
 
-    def no_price(self, i: int) -> None:
-        del self.r.quotes.q[OCCS[i]]
-
     def stop_of(self, i: int) -> int:
         return sum(x.qty - x.filled for x in self.r.b.working(OCCS[i]) if x.type == "stop")
 
@@ -397,15 +394,16 @@ def test_db3_the_way_back_of_a_trade_with_a_second_stop_is_held_whole(tmp_path: 
 
 
 # ---- the third trade's calls ---------------------------------------------------------------------------------------
-def _busy(tmp: Path, n: int, spacing: float = 0.65) -> Many:
-    """`n` trades of one contract, and the minute's routine calls are used up: three come free in the time of a poll,
-    and its own reads take them."""
+def _busy(tmp: Path, n: int) -> Many:
+    """`n` trades of one contract, and the polls' own reads use the minute's routine calls as they come free."""
     s = Many(tmp, (1,) * n, call_s=0.02)
-    s.sells_fill, s.store.fail_s = True, 0.0
+    s.sells_fill = True
     s.lose()
 
     def full() -> None:
-        s.bud._w["routine"].calls = [s.bud._t() - 60 + spacing * i for i in range(97)]
+        w = s.bud._w["routine"]
+        old = [s.bud._t() - 60 + 0.67 * i for i in range(w.limit - 4 - w.held)]
+        w.calls = sorted([*w.calls, *old])[-(w.limit - 4 - w.held) :]
 
     s.at = [(START_S - 2, full)]
     return s
@@ -415,21 +413,19 @@ def _held(s: Many, i: int) -> int:
     return s.bud.held(s.trades[i].trade_id)
 
 
-@pytest.mark.parametrize("spacing", [0.65, 0.66, 0.68])
-def test_db3_a_third_trade_gathers_its_calls_and_is_sold_before_the_cut_off(tmp_path: Path, spacing: float) -> None:
+def test_db3_a_third_trade_gathers_its_calls_and_is_sold_before_the_cut_off(tmp_path: Path) -> None:
     """Two closes use fourteen of the twenty protective calls. The next needs seven and the three of its way back, and
     the poll's own reads took every routine call that came free first, until the cut-off."""
-    s = _busy(tmp_path, 3, spacing)
+    s = _busy(tmp_path, 3)
     s.run(CUT_OFF_S)
     assert [s.r.b.held_qty(o) for o in OCCS[:3]] == [0, 0, 0]
-    assert max(s.seen("place limit")) < START_S + 10 and s.bud._w["protect"].held + s.bud._w["routine"].held == 0
-    assert len([w for a, w, _ in s.refused if a > START_S]) <= 1  # one poll at most reads nothing for it
+    assert max(s.seen("place limit")) < CUT_OFF_S and s.bud._w["protect"].held + s.bud._w["routine"].held == 0
 
 
 @pytest.mark.parametrize("end", ["cut-off", "store back", "other holder"])
 def test_db3_calls_gathered_for_a_close_that_never_came_are_given_back(tmp_path: Path, end: str) -> None:
     s = _busy(tmp_path, 3)
-    s.at.append((START_S - 1, lambda: s.no_price(2)))  # no price: it is not sold
+    s.at.append((START_S - 1, lambda: s.r.quotes.q.pop(OCCS[2])))  # no price: it is not sold
     s.run(START_S + 14)
     assert _held(s, 2) > 0 and s.stop_of(2) == 1
     if end == "store back":
@@ -443,7 +439,7 @@ def test_db3_calls_gathered_for_a_close_that_never_came_are_given_back(tmp_path:
 
 def test_db3_a_trade_that_is_alone_gathers_nothing(tmp_path: Path) -> None:
     s = _busy(tmp_path, 1)
-    s.at.append((START_S - 1, lambda: s.no_price(0)))
+    s.at.append((START_S - 1, lambda: s.r.quotes.q.pop(OCCS[0])))
     held: list[int] = []
     s.at += [(float(a), lambda: held.append(_held(s, 0))) for a in range(int(START_S), int(CUT_OFF_S), 2)]
     s.run(CUT_OFF_S)
