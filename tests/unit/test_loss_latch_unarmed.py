@@ -112,6 +112,8 @@ def test_f8_a_day_loss_at_the_journalled_limit_latches_after_a_restart_that_lost
     r = _session(tmp_path / "lost", arming)
     (rec,) = _arm_records_of(r, r.gw.ny_date())  # the day's arming is in the journal, with the owner's limit
     assert Decimal(str(rec["per_day_max_loss_usd"])) == PER_DAY
+    if arming == "unreachable":  # and one page of its own: the disarm cannot be told to an api that is not read
+        armed["pages"] = sorted([*armed["pages"], "DISARM_REPORT_FAILED"])
     assert _lose(r, loss) == armed  # the same latch, the same close, the same page
 
 
