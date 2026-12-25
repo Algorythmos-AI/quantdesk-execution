@@ -1696,6 +1696,11 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | AUTOARM | `test_disarm_report_is_sent_again_until_the_api_answers_and_never_changes` | a disarm is told once (`disarm_report.py`) | yes | yes |
 | AUTOARM | `test_disarm_report_is_sent_again_until_the_api_answers_and_never_changes` | a lost disarm report is sent at every poll (`disarm_report.py`) | yes | yes |
 | AUTOARM | `test_disarm_report_the_api_refuses_is_paged_once_and_not_sent_again` | the api's refusal of a disarm report is silent (`disarm_report.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_whose_sender_is_refused_is_kept_paged_once_and_sent_every_60_s` | a 401 or a 403 ends the disarm report (`disarm_report.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_whose_sender_is_refused_is_kept_paged_once_and_sent_every_60_s` | a 403 ends the disarm report (`disarm_report.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_whose_sender_is_refused_is_kept_paged_once_and_sent_every_60_s` | a refused sender tries again after 5 s (`disarm_report.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_the_api_refuses_is_paged_once_and_not_sent_again` | any 4xx is sent again as if the sender were refused (`disarm_report.py`) | yes | yes |
+| AUTOARM | `test_disarm_report_rule_for_the_sender_is_not_the_take_reports` | a take refused with a 401 or a 403 stays armed (`auto_arm/take.py`) | yes | yes |
 | AUTOARM | `test_disarm_report_from_a_clock_ahead_of_the_apis_is_sent_again` | a disarm for a clock ahead is told once and refused (`disarm_report.py`) | yes | yes |
 | AUTOARM | `test_disarm_report_is_kept_over_a_restart` | a restart forgets a disarm the api has not heard of (`disarm_report.py`) | yes | yes |
 | AUTOARM | `test_disarm_report_is_on_the_disk_before_it_leaves` | a disarm is sent before it is kept (`disarm_report.py`) | yes | yes |

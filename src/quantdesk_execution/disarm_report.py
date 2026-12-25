@@ -5,7 +5,8 @@ no answer is sent again after 5, 10 and 30 s and then every 60 s, always the sam
 takes a second identical one as the same report and writes nothing. It ends when
 
 - the api answers: a 200, or a 4xx (paged once, `DISARM_REPORT_REFUSED`; not a 408, 425 or 429, and not
-  `AHEAD_OF_CLOCK`, which passes with time);
+  `AHEAD_OF_CLOCK`, which passes with time). A 401 or a 403 is paged the same but ends nothing: it speaks about the
+  sender (signature, clock, key, scope), not about the report, which goes again every 60 s;
 - the disarm's New York day is over;
 - the api serves another arming than the one it served at the disarm. The api ends whatever arming it holds at any
   disarm it hears for the first time, so a late report would end that later one.
@@ -40,6 +41,7 @@ THREAD: Final = "disarm-report"
 WAITS_S: Final = (5.0, 10.0, 30.0, 60.0)
 LEFT_S: Final = 10.0
 AHEAD: Final = "AHEAD_OF_CLOCK"
+SENDER: Final = frozenset({401, 403})  # the api does not accept who sends: nothing is said of the report
 UNKNOWN: Final = "?"  # the arming the api served at the disarm: this process had not read it yet
 
 
@@ -204,4 +206,7 @@ class DisarmReports:
         if how == take.REFUSED_BY_API:
             with contextlib.suppress(Exception):
                 self.page_once("DISARM_REPORT_REFUSED")
+            if isinstance(got, tuple) and got[0] in SENDER:
+                o.sent = len(WAITS_S)  # kept, at the longest wait from now on
+                return
         self._replace([x for x in self._owed if x is not o])

@@ -81,13 +81,74 @@ def test_disarm_report_that_is_answered_is_sent_once(tmp_path: Path) -> None:
     assert len(api.got) == 1 and "DISARM_REPORT_FAILED" not in r.pages
 
 
-@pytest.mark.parametrize("status", [400, 401, 403, 404, 422])
+@pytest.mark.parametrize("status", [400, 402, 404, 409, 422])
 def test_disarm_report_the_api_refuses_is_paged_once_and_not_sent_again(tmp_path: Path, status: int) -> None:
     r = _armed(tmp_path)
     api = Api(r, *[(status, ("INVALID",))] * 9)
     r.gw.disarm(DisarmReason.CLOCK_SKEW)
     _polls(r, 200)
     assert len(api.got) == 1 and r.pages.count("DISARM_REPORT_REFUSED") == 1
+
+
+@pytest.mark.parametrize("sender", [(401, ("UNAUTHORIZED",)), (403, ("KEY_SCOPE",)), (401, ()), (403, ())])
+def test_disarm_report_whose_sender_is_refused_is_kept_paged_once_and_sent_every_60_s(
+    tmp_path: Path, sender: Any
+) -> None:
+    """The signature, the clock, the key or its scope: that says nothing of the report, and it can be put right."""
+    r = _armed(tmp_path)
+    api = Api(r, *[sender] * 4)
+    start = r.clock()
+    r.gw.disarm(DisarmReason.CLOCK_SKEW)
+    _polls(r, 400)
+    assert [(t - start).total_seconds() for t in api.at] == [0, 60, 120, 180, 240]  # the fifth is the 200
+    assert all(x == api.got[0] for x in api.got)
+    assert r.pages.count("DISARM_REPORT_REFUSED") == 1 and "DISARM_REPORT_FAILED" not in r.pages
+
+
+def test_disarm_report_whose_sender_is_refused_goes_on_after_a_restart(tmp_path: Path) -> None:
+    r = _armed(tmp_path)
+    api = Api(r, *[(401, ())] * 99)
+    r.gw.disarm(DisarmReason.CLOCK_SKEW)
+    _polls(r, 3)
+    assert len(api.got) == 1
+    r.restart()
+    again = Api(r)
+    _polls(r, 100)
+    assert again.got == api.got
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_disarm_report_whose_sender_is_refused_ends_with_the_day(tmp_path: Path, status: int) -> None:
+    r = _armed(tmp_path)
+    api = Api(r, *[(status, ())] * 999)
+    r.gw.disarm(DisarmReason.CLOCK_SKEW)
+    r.clock.t = T.replace(hour=23, minute=59, second=58)
+    r.beat()
+    r.gw.poll()
+    assert len(api.got) == 2
+    _polls(r, 200)
+    assert len(api.got) == 2
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_disarm_report_whose_sender_is_refused_never_ends_a_later_arming(tmp_path: Path, status: int) -> None:
+    r = _armed(tmp_path)
+    api = Api(r, *[(status, ())] * 99)
+    r.gw.disarm(DisarmReason.CLOCK_SKEW)
+    _polls(r, 2)
+    r.arm_record = r.arm_doc(env="paper", issued_at=r.clock().isoformat())
+    _polls(r, 200)
+    assert r.gw.armed() and len(api.got) == 1
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_disarm_report_rule_for_the_sender_is_not_the_take_reports(tmp_path: Path, status: int) -> None:
+    """A refused take still drops the arming, whatever the refusal speaks about."""
+    r: Any = proto.rig(tmp_path)
+    r.take_answer = (status, ())
+    take(r)
+    _polls(r, 5)
+    assert not r.gw.armed() and night.read(r.data).status == night.DROPPED
 
 
 def test_disarm_report_from_a_clock_ahead_of_the_apis_is_sent_again(tmp_path: Path) -> None:
