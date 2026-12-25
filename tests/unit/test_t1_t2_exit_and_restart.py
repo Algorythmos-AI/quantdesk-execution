@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from quantdesk_core import ledger
 from quantdesk_core.clock import ET, to_utc_iso
 
 from doubles.rig import OCC, Rig
@@ -830,6 +831,75 @@ def _expiry(r: Rig, m: pytest.MonkeyPatch) -> None:
     m.setattr(r.gw, "_is_expiry", lambda _contract: True)
 
 
+def _given_up(r: Rig, _m: pytest.MonkeyPatch) -> None:
+    """The broker keeps ending the trade's stops: execution stops resting them and closes the trade once a minute."""
+    (t,) = r.oms.active()
+    for stop in r.b.resting_stops(OCC):
+        r.b.cancel(stop.id)
+    t.rerests = r.oms.cfg.max_rerest
+    r.quotes.set(OCC, "1.98", "2.00", halt_state="halted")
+    polls(r, POLL_S)
+    assert t.protect_given_up and t.give_up_at and r.b.working(OCC) == []
+
+
+@pytest.mark.parametrize("bid", ["1.98", "1.50"])
+@pytest.mark.parametrize("post_first", [True, False])
+@pytest.mark.parametrize("kind", ["exit", "flatten"])
+def test_guard_t1_a_held_exit_and_the_close_of_a_trade_given_up_sell_it_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str, post_first: bool, bid: str
+) -> None:
+    """Both are alive together for minutes, the post just before or just after every poll. One sell works at a time and
+    one lot is sold, also with the market under the exit's limit."""
+    r, t = opened(tmp_path)
+    over = _halt(r)
+    doc = exit_intent(r, kind)
+    r.submit(doc)
+    _given_up(r, monkeypatch)
+    over()
+    r.quotes.set(OCC, bid, "2.00")
+    bid_fills(r, bid)
+    most: list[int] = []
+    r.b.on_place.append(lambda _q: most.append(len(r.b.working(OCC)) + 1))  # this one, and any beside it
+    r.clock.on_sleep.append(lambda: most.append(len(r.b.working(OCC))))
+    waited = 0
+    while t.active and waited < 600:
+        if post_first:
+            r.submit(dict(doc))
+        polls(r, 5.0, every=5.0)
+        if not post_first and t.active:
+            r.submit(dict(doc))
+        waited += 5
+    assert t.state == "closed" and max(most) == 1
+    assert sold(r) == 1 and r.b.held_qty(OCC) == 0 and r.b.working(OCC) == []
+
+
+def test_guard_t1_after_an_exit_the_journal_could_not_take_no_new_trade_opens(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Which trade an exit belongs to is judged by the journal's order. An exit missing from it can meet no newer trade
+    in this process: the failure disarms it, and it stays disarmed once the journal writes again."""
+    r, t = opened(tmp_path)
+    _halt(r)
+
+    def fails(_path: Path, _doc: Any) -> Any:
+        raise ledger.LedgerWriteError("no space")
+
+    doc = exit_intent(r)
+    with monkeypatch.context() as m:
+        m.setattr(ledger, "append", fails)
+        r.submit(doc)
+    assert t.exit_intents == [doc["intent_id"]]  # the exit is run all the same
+    assert "JOURNAL_FAILURE" in r.gw.disarmed
+    placed = len(r.b.placed)
+    polls(r, 60)
+    assert r.journal.healthy and "JOURNAL_FAILURE" in r.gw.disarmed
+    late = r.submit(r.intent(engine=ENGINE, option=True, qty=1, limit=2.0, stop=1.5, max_loss=300))
+    assert late.status == "refused" and any("JOURNAL_FAILURE" in c for c in late.codes), late.codes
+    assert len(r.b.placed) == placed
+    order = [x["intent_id"] for x in r.journal.records() if x.get("kind") in ("entry", "exit")]
+    assert order[:2] == [t.trade_id, doc["intent_id"]]  # and it has its place in the journal, before anything newer
+
+
 @pytest.mark.parametrize("kind", ["exit", "flatten"])
 @pytest.mark.parametrize("closer", [_kill_3, _session_end, _expiry])
 def test_t1_a_held_exit_sends_nothing_once_executions_own_close_is_due(
@@ -857,7 +927,7 @@ def test_t1_a_held_exit_sends_nothing_once_executions_own_close_is_due(
     assert r.submit(dict(doc)).codes == ["NO_TRADE"] and sold(r) == 1
 
 
-@pytest.mark.parametrize("closer", [_kill_3, _session_end])
+@pytest.mark.parametrize("closer", [_kill_3, _session_end, _expiry, _given_up])
 def test_guard_t1_a_first_exit_still_goes_out_while_executions_own_close_is_due(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, closer: Callable[[Rig, pytest.MonkeyPatch], None]
 ) -> None:
@@ -1139,7 +1209,8 @@ def bid_fills(r: Rig, bid: str) -> None:
 
 @pytest.mark.parametrize("what", ["sell", "stop"])
 def test_guard_t2_a_trade_left_without_a_stop_by_a_crash_is_paged_at_the_first_poll(tmp_path: Path, what: str) -> None:
-    """The broker never got the order and its lookups fail: no stop is sent while the order may still hold the lots."""
+    """The broker never got the order and its lookups fail: no stop is sent while the order may still hold the lots.
+    Both pages go out at priority 5, the one that wakes by the page rule (a warning about one trade is 3)."""
     if what == "sell":
         r, _ = opened(tmp_path)
     else:
