@@ -773,6 +773,10 @@ by the first polls (a clock difference, a position nobody knows, lots without a 
 or by the day's equity. One that has gone is not. After these two pages: do not start the process again under the same
 arming before the reason is known.
 
+A `disarms.json` that is there and cannot be read (FV-2) is not such a case: what it held is not known, so the arming comes
+back disarmed (`DISARMED_JOURNAL_FAILURE`, paged, in the journal and told to the api), and the file is written anew. No file
+is the usual state and disarms nothing.
+
 **A clock difference late answers hide.** The host clock is compared with the broker's by a read that takes time, and
 only what the answer proves counts (FF-4). A host clock 3 s off, over the 2 s bound, behind answers that take 2 to 5 s
 could as well be inside the bound: it does not disarm (`CLOCK_SKEW`). It is no good reading either, so entries stop

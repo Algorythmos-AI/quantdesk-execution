@@ -1270,7 +1270,7 @@ BREAKS += [
         "gateway.py",
         "an arming that was disarmed keeps the marker while the source cannot be read",
         (
-            "        if self._journal_disarms or self._saved_disarms(raw):\n            return False\n",
+            "        if self._journal_disarms or self._saved_disarms(raw) or self._disarms_damaged():\n            return False\n",
             "",
         ),
     ),
@@ -27968,6 +27968,190 @@ BREAKS += [
         "gateway.py",
         "any answer is replaced once the outcome is known",
         ('res.status == "unknown" and self._entry_known(t)', "self._entry_known(t)"),
+    ),
+]
+
+
+AG = "unit/test_account_unreadable.py"
+DD = "unit/test_disarm_file_damaged.py"
+BREAKS += [
+    b(
+        "FV-1",
+        f"{AG}::test_fv1_a_full_stop_sells_while_only_the_account_cannot_be_read[503]",
+        "gateway.py",
+        "an account that cannot be read throws the orders and the positions away",
+        ('if e.args[:1] == ("RATE_BUDGET",) or not (self.b.account_verified and self.oms.active()):', "if True:"),
+    ),
+    b(
+        "FV-1",
+        f"{AG}::test_fv1_an_exit_goes_out",
+        "gateway.py",
+        "an account that cannot be read throws the orders and the positions away",
+        ('if e.args[:1] == ("RATE_BUDGET",) or not (self.b.account_verified and self.oms.active()):', "if True:"),
+    ),
+    b(
+        "FV-1",
+        f"{AG}::test_fv1_a_stop_that_is_gone_rests_again",
+        "gateway.py",
+        "an account that cannot be read throws the orders and the positions away",
+        ('if e.args[:1] == ("RATE_BUDGET",) or not (self.b.account_verified and self.oms.active()):', "if True:"),
+    ),
+    b(
+        "FV-1",
+        f"{AG}::test_fv1_a_purchase_that_fills_has_its_stop",
+        "gateway.py",
+        "an account that cannot be read throws the orders and the positions away",
+        ('if e.args[:1] == ("RATE_BUDGET",) or not (self.b.account_verified and self.oms.active()):', "if True:"),
+    ),
+    b(
+        "FV-1",
+        f"{AG}::test_fv1_a_stop_that_filled_is_booked_and_nothing_is_sold_again",
+        "gateway.py",
+        "an account that cannot be read throws the orders and the positions away",
+        ('if e.args[:1] == ("RATE_BUDGET",) or not (self.b.account_verified and self.oms.active()):', "if True:"),
+    ),
+    b(
+        "FV-1",
+        f"{AG}::test_fv1_the_service_s_own_close_at_the_end_of_the_day",
+        "gateway.py",
+        "an account that cannot be read throws the orders and the positions away",
+        ('if e.args[:1] == ("RATE_BUDGET",) or not (self.b.account_verified and self.oms.active()):', "if True:"),
+    ),
+    b(
+        "FV-1",
+        f"{AG}::test_fv1_an_account_read_that_hangs_leaves_time_for_the_closes",
+        "gateway.py",
+        "an account that cannot be read throws the orders and the positions away",
+        ('if e.args[:1] == ("RATE_BUDGET",) or not (self.b.account_verified and self.oms.active()):', "if True:"),
+    ),
+    b(
+        "FV-1",
+        f"{AG}::test_fv1_through_the_real_adapter_and_its_call_budget[503]",
+        "gateway.py",
+        "an account that cannot be read throws the orders and the positions away",
+        ('if e.args[:1] == ("RATE_BUDGET",) or not (self.b.account_verified and self.oms.active()):', "if True:"),
+    ),
+    b(
+        "FV-1",
+        f"{AG}::test_fv1_a_full_stop_sells_while_only_the_account_cannot_be_read[403]",
+        "gateway.py",
+        "only an account that gives no answer counts as unread",
+        (
+            "except BrokerError as e:\n                # not on a full",
+            "except TransportError as e:\n                # not on a full",
+        ),
+    ),
+    b(
+        "FV-1",
+        f"{AG}::test_fv1_on_a_full_call_budget_the_closing_reads_are_the_ones_made",
+        "gateway.py",
+        "a full call budget no longer goes to the closing reads",
+        (
+            'if e.args[:1] == ("RATE_BUDGET",) or not (self.b.account_verified and self.oms.active()):',
+            "if not (self.b.account_verified and self.oms.active()):",
+        ),
+    ),
+    b(
+        "FV-1",
+        f"{AG}::test_fv1_an_account_not_yet_found_to_be_ours_gives_no_positions",
+        "gateway.py",
+        "what an unchecked account holds is taken for ours",
+        (
+            'if e.args[:1] == ("RATE_BUDGET",) or not (self.b.account_verified and self.oms.active()):',
+            'if e.args[:1] == ("RATE_BUDGET",) or not self.oms.active():',
+        ),
+    ),
+    b(
+        "FV-1",
+        f"{AG}::test_fv1_with_no_trade_open_nothing_more_is_read",
+        "gateway.py",
+        "the orders are read with no trade open",
+        (
+            'if e.args[:1] == ("RATE_BUDGET",) or not (self.b.account_verified and self.oms.active()):',
+            'if e.args[:1] == ("RATE_BUDGET",) or not self.b.account_verified:',
+        ),
+    ),
+    b(
+        "FV-1",
+        f"{AG}::test_fv1_a_full_stop_sells_while_only_the_account_cannot_be_read[503]",
+        "gateway.py",
+        "what was read for the closes is not marked as such",
+        (
+            "self.oms.s.snapshot(open_orders)\n        self._closing_at = self.monotonic()",
+            "self.oms.s.snapshot(open_orders)",
+        ),
+    ),
+    b(
+        "FV-1",
+        f"{AG}::test_fv1_it_is_no_view_for_anything_else",
+        "gateway.py",
+        "what was read without the account counts as a whole view",
+        (
+            "self._for_closes(open_orders, positions)\n            return None",
+            "self._for_closes(open_orders, positions)\n            self.last_view, self._view_at = self.now(), self.monotonic()\n            return None",
+        ),
+    ),
+    b(
+        "FV-2",
+        f"{DD}::test_fv2_a_damaged_file_never_brings_the_arming_back_armed[torn]",
+        "gateway.py",
+        "a damaged file brings the arming back armed",
+        ("if self._disarms_damaged():  # FV-2: it may have held a disarm that the journal could not take", "if False:"),
+    ),
+    b(
+        "FV-2",
+        f"{DD}::test_fv2_a_file_that_may_not_be_read",
+        "gateway.py",
+        "a damaged file brings the arming back armed",
+        ("if self._disarms_damaged():  # FV-2: it may have held a disarm that the journal could not take", "if False:"),
+    ),
+    b(
+        "FV-2",
+        f"{DD}::test_fv2_a_disarm_the_journal_has_too_is_kept_beside_it",
+        "gateway.py",
+        "a damaged file brings the arming back armed",
+        ("if self._disarms_damaged():  # FV-2: it may have held a disarm that the journal could not take", "if False:"),
+    ),
+    b(
+        "FV-2",
+        f"{DD}::test_fv2_the_armed_marker_goes_while_the_restore_still_waits",
+        "gateway.py",
+        "a restore that will come back disarmed still counts as one that waits",
+        (" or self._disarms_damaged():\n            return False", ":\n            return False"),
+    ),
+    b(
+        "FV-2",
+        f"{DD}::test_fv2_no_file_or_another_arming_s_file_is_the_usual_state[None]",
+        "gateway.py",
+        "no file counts as a damaged one",
+        (
+            "except FileNotFoundError:\n            return False\n        except (OSError, ValueError, KeyError, TypeError, RecursionError):\n            return True",
+            "except (OSError, ValueError, KeyError, TypeError, RecursionError):\n            return True",
+        ),
+    ),
+    b(
+        "FV-2",
+        f"{DD}::test_fv2_a_file_that_may_not_be_read",
+        "gateway.py",
+        "a file that may not be read counts as none",
+        (
+            "except (OSError, ValueError, KeyError, TypeError, RecursionError):\n            return True",
+            "except (ValueError, KeyError, TypeError, RecursionError):\n            return True\n        except OSError:\n            return False",
+        ),
+    ),
+    b(
+        "FV-2",
+        f"{DD}::test_fv2_a_damaged_file_never_brings_the_arming_back_armed[codes a list]",
+        "gateway.py",
+        "a file whose disarms are no table reads as whole",
+        ('isinstance(d["codes"], dict)', '"codes" in d'),
+    ),
+    b(
+        "FV-2",
+        f"{DD}::test_fv2_a_damaged_file_never_brings_the_arming_back_armed[arming a number]",
+        "gateway.py",
+        "a file whose arming is no text reads as whole",
+        ('isinstance(d["arm"], str | None)', '"arm" in d'),
     ),
 ]
 

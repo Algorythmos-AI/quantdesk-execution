@@ -316,6 +316,13 @@ Entries are refused meanwhile (`BROKER_VIEW_STALE`); exits are accepted while th
 and positions read for the closes, are under 30 s old, and refused `BROKER_UNREADABLE` otherwise (a re-post of that exit is run again, docs/engine-api.md); stops already
 resting at the broker protect meanwhile.
 
+**Only the account cannot be read (FV-1).** With a trade open the open orders and the positions are read all the same, at
+every poll, and kept for the stops, the exits, the kills and the session's end: these go on for as long as the account stays
+unreadable. It is no view: no entry is taken, no arming, and neither reconcile nor a loss latch runs on it, so a loss limit is
+not judged until the account answers. `BROKER_VIEW_STALE` and `BROKER_UNREACHABLE` are paged as before. Not after a restart
+in the middle of it: a process that has not yet read its account sends nothing (QD-DEC-0005), and the stop at the broker is
+what protects until the account answers.
+
 An answer that is JSON of the wrong shape (LO-22) says nothing, like no answer. That holds for an order's send, for the read
 of one order, by the broker's id and by our own, and for a list of orders: one row that is no order and the whole list
 counts as not read. An answer about one order without its id, its status or its filled quantity counts as not known, too,

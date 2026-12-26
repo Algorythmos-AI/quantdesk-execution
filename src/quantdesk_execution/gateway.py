@@ -904,6 +904,17 @@ class Gateway:
         except (OSError, ValueError, TypeError, AttributeError, RecursionError):
             return over
 
+    def _disarms_damaged(self) -> bool:
+        """FV-2: `disarms.json` is there and cannot be read as one, so what it held is not known. No file is the usual
+        state: nothing was ever disarmed."""
+        try:
+            d = json.loads((self.data_dir / "disarms.json").read_text(encoding="utf-8"))
+            return not (isinstance(d["arm"], str | None) and isinstance(d["codes"], dict))
+        except FileNotFoundError:
+            return False
+        except (OSError, ValueError, KeyError, TypeError, RecursionError):
+            return True
+
     def _saved_over(self) -> tuple[str | None, dict[str, str]]:
         """What the last process kept with an arming it may not have taken (`_hold_over`)."""
         try:
@@ -1007,7 +1018,7 @@ class Gateway:
         raw = self._journal_arm
         if self.arming is not None or raw is None or self._journal_arm_gone or auto_arm.raw_is_auto(raw):
             return False  # (an automatic arming is never restored, so its restore is never "late")
-        if self._journal_disarms or self._saved_disarms(raw):
+        if self._journal_disarms or self._saved_disarms(raw) or self._disarms_damaged():
             return False
         try:
             if ArmingRecord.from_dict(json.loads(raw)).expires_at <= self.now():
@@ -1192,6 +1203,8 @@ class Gateway:
             self._size_floor(rec)
             self.disarmed = {**self._journal_disarms, **self._saved_disarms(raw)}
             self.latch_fault = str(DisarmReason.LATCH) in self.disarmed and self._saved_latch_fault(raw)
+            if self._disarms_damaged():  # FV-2: it may have held a disarm that the journal could not take
+                self.disarm(DisarmReason.JOURNAL_FAILURE)
             self._marker(self.armed())
             return
         codes = judged if judged is not None else self.pre_arm_codes(rec, account)
@@ -1482,9 +1495,18 @@ class Gateway:
     # ---- the broker view -----------------------------------------------------------------------------------------
     def _view(self) -> Account | None:
         """One account, one open-orders and one positions read (orders first, so a fill landing in between shows as
-        a position the next read confirms, never as an excess sell, E4), and the broker clock every 30 s (E3)."""
+        a position the next read confirms, never as an excess sell, E4), and the broker clock every 30 s (E3).
+        FV-1: with only the account unread and a trade open, the other two are read all the same and kept for the
+        stops, the exits and the kills (`_for_closes`); it is still no view."""
+        account: Account | None = None
         try:
-            account = self._timed("account", self.b.account)
+            try:
+                account = self._timed("account", self.b.account)
+            except BrokerError as e:
+                # not on a full budget (`_closing_view` reads as priority), and never for an account that this process
+                # has not found to be ours: what it holds is not this trade's
+                if e.args[:1] == ("RATE_BUDGET",) or not (self.b.account_verified and self.oms.active()):
+                    raise
             open_orders = self._timed("open_orders", self.b.open_orders)
             self.trade_watch.orders(open_orders)  # QP: known though the next read fails. A page only; it never raises
             positions = {p.symbol: p for p in self._timed("positions", self.b.positions)}
@@ -1493,6 +1515,9 @@ class Gateway:
                 self._closing_view()
             return None
         positions_at = self.now()  # T3x: the positions read has just come back; the clock read below may take long
+        if account is None:
+            self._for_closes(open_orders, positions)
+            return None
         clock = None
         if self._clock_at is None or not 0 <= self.monotonic() - self._clock_at < CLOCK_EVERY_S:
             # the clock has a try of its own: a clock that cannot be read never throws away a good view of the
@@ -1548,9 +1573,14 @@ class Gateway:
                 self._closing_asked, self._closing_failed = before
             return
         self._closing_failed = False
-        self.open_orders, self.positions = open_orders, {p.symbol: p for p in held}
-        self._positions_at = self.now()
         self.trade_watch.orders(open_orders)  # QP: as in `_view`
+        self._for_closes(open_orders, {p.symbol: p for p in held})
+
+    def _for_closes(self, open_orders: list[BrokerOrder], positions: dict[str, Position]) -> None:
+        """The broker's orders and positions, read just now without its account: good for the stops, the exits and the
+        kills (`_may_close`) and for nothing else."""
+        self.open_orders, self.positions = open_orders, positions
+        self._positions_at = self.now()
         self.oms.s.snapshot(open_orders)
         self._closing_at = self.monotonic()
 
@@ -3256,7 +3286,7 @@ class Gateway:
         read gave it, with the time that read came back. It is not the snapshot's `mark_price` (`_mark`: the middle
         of a market-data quote, missing exactly when quotes are) and takes nothing from it.
 
-        `_view` and `_closing_view` alone write `positions` and `_positions_at`, together and only when every read came
+        `_view` and `_for_closes` alone write `positions` and `_positions_at`, together and only when every read came
         back, so
         the price is never stamped with the time of a later, failed read or of this answer. The time is taken when
         the positions read returns, not at the end of the view (`last_view`): the broker clock is read in between
