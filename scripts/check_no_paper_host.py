@@ -2,6 +2,11 @@
 source anywhere but a file's first line (D-032: the environment is the owner's account policy's, never a word in the
 code; the first line is a ported file's provenance). The hosts live in quantdesk-core.
 
+ONE exception to the word rule, and only one: ALLOWED_LINE, in the file whose path ends ALLOWED_FILE. Automatic
+arming is refused unless it is for that one environment, and this is the line that says so. It passes only as that
+exact text (no indent, no change, no addition), in that one file, exactly once. Any other line with the word, in that
+file or elsewhere, the same text in another file, and the same line a second time all fail as before.
+
 python scripts/check_no_paper_host.py PATH [PATH ...]
 """
 
@@ -13,11 +18,25 @@ from pathlib import Path
 
 PAPER = re.compile(r"paper-api\." + r"alpaca|paper\." + r"alpaca", re.IGNORECASE)
 WORD = re.compile(r"paper", re.IGNORECASE)
+ALLOWED_FILE = ("src", "quantdesk_execution", "auto_arm", "take.py")
+ALLOWED_LINE = (
+    'ALLOWED_ENV: Final = {"paper": True}'
+    "  # the one line of shipped source that names it: scripts/check_no_paper_host.py"
+)
 
 
 def _source(f: Path) -> bool:
     """Shipped source: a file under a `src` folder. docs/ and README.md keep only the host ban."""
     return "src" in f.parts
+
+
+def _but_the_one(f: Path, text: str, lines: list[int]) -> list[int]:
+    """`lines` without the one allowed line, when `f` is the one file and holds that exact line exactly once."""
+    if f.parts[-len(ALLOWED_FILE) :] != ALLOWED_FILE:
+        return lines
+    rows = text.splitlines()
+    exact = [n for n in lines if rows[n - 1] == ALLOWED_LINE]
+    return [n for n in lines if n not in exact] if len(exact) == 1 else lines
 
 
 def offenders(paths: list[Path]) -> list[str]:
@@ -35,6 +54,7 @@ def offenders(paths: list[Path]) -> list[str]:
                 out.append(f"paper host in shipped code or docs: {f}")
             elif _source(f):
                 lines = [n for n, line in enumerate(text.splitlines(), 1) if n > 1 and WORD.search(line)]
+                lines = _but_the_one(f, text, lines)
                 if lines:
                     out.append(f"the word paper in shipped source past its first line: {f}:{lines[0]}")
     return out

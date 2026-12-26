@@ -25,6 +25,7 @@ from quantdesk_core.kill import KillFiles, KillReading, KillState
 
 from quantdesk_execution.broker import statuses
 from quantdesk_execution.oms.manager import OMS
+from quantdesk_execution.oms.trades import Trade
 from quantdesk_execution.types import BrokerOrder, Position
 
 
@@ -55,6 +56,8 @@ class KillController:
         self, root: Path, oms: OMS, page: Callable[[str], None], heartbeats: Heartbeats, engines: tuple[str, ...]
     ) -> None:
         self.root, self.oms, self.page, self.hb, self.engines = root, oms, page, heartbeats, engines
+        # how kill 3 closes a trade; the gateway puts `StandingStops.own_close` here
+        self.close: Callable[[Trade, str, Mapping[str, Position], list[BrokerOrder]], object] = oms.flatten_isolated
 
     def reading(self, engine: str, market_halt: bool = False) -> KillReading:
         r = KillFiles(self.root, engine, engines=self.engines).read()
@@ -73,6 +76,8 @@ class KillController:
             leg = ob.legs.get(cid) if cid else None
             if leg is None or leg.engine != engine or leg.kind not in kinds:
                 continue
+            if leg.kind == "exit" and leg.intent_id in self.oms.unread:
+                continue  # no stop may go back for it yet (`OMS.find_lost`): the lots would have no order at all
             if self.oms.s.cancel(o.id):
                 n += 1
         return n
@@ -99,5 +104,5 @@ class KillController:
                 self._cancel(e, open_orders, {"exit"})
             if r.state >= KillState.FLATTEN:
                 for t in self.oms.active(e):
-                    self.oms.flatten_isolated(t, "KILL_3", positions, open_orders)
+                    self.close(t, "KILL_3", positions, open_orders)
         return out

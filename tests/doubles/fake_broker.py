@@ -101,6 +101,7 @@ class FakeBroker:
         self.pending_cancel: set[str] = set()
         self.refuse_stop_types: set[str] = set()
         self.refuse_all_sells = False
+        self.holds_lots_back = True  # False: a sell for more than the free lots is taken too
         self.wash_trade = True
         self.dne: list[str] = []
         self.relayed: list[tuple[str, dict[str, str]]] = []
@@ -271,7 +272,10 @@ class FakeBroker:
             if (statuses.can_fill(r.status) or r.status in statuses.DORMANT) and not r.hidden
         ]
 
-    def orders_since(self, after: dt.datetime) -> list[BrokerOrder]:
+    def closing_reads(self) -> tuple[list[BrokerOrder], list[Position]]:
+        return self.open_orders(), self.positions()
+
+    def orders_since(self, after: dt.datetime, *, priority: bool = False) -> list[BrokerOrder]:
         self._reads()
         return [
             self.view(r) for r in self.orders.values() if r.submitted_at and r.submitted_at > after and not r.hidden
@@ -333,7 +337,7 @@ class FakeBroker:
                 for r in self.orders.values()
                 if r.symbol == req.symbol and r.side == "sell" and statuses.can_fill(r.status) and r.status != "held"
             )
-            if req.qty > q - committed:
+            if self.holds_lots_back and req.qty > q - committed:
                 raise BrokerRejected(403, "insufficient qty available")
         r = Rec(
             self._id(),

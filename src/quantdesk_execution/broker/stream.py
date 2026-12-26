@@ -8,7 +8,8 @@ Frames may be text or binary; both are JSON here.
 The stream is an accelerator, never the only source of truth. When it is down, `healthy` is False and the gateway
 polls every order it is waiting on (the poll fallback); after a reconnect the gateway re-reads every unresolved order
 by id, because events sent while disconnected are not replayed. Events are de-duplicated by execution id, and an
-event never moves an order backwards (the outbox enforces that).
+event never moves an order backwards (the outbox enforces that). An update whose order does not say its status, its lots
+or how many of them filled is dropped as if it never came, and the next poll reads the truth (LO-22).
 """
 
 from __future__ import annotations
@@ -61,9 +62,21 @@ def parse_message(raw: str | bytes) -> list[Mapping[str, Any]]:
     return [d for d in docs if isinstance(d, Mapping)]
 
 
+def unsaid(order: Mapping[str, Any]) -> list[str]:
+    """The names of the fields without which an update is not taken, of those its order does not say. Taken as it is, a
+    fill without `filled_qty` ended the entry as filled with nothing, and its lot had no stop."""
+    status, qty, filled = order.get("status"), _dec(order.get("qty")), _dec(order.get("filled_qty"))
+    said = {
+        "status": isinstance(status, str) and status != "",
+        "qty": qty is not None and qty > 0,
+        "filled_qty": filled is not None and filled >= 0,
+    }
+    return [name for name, ok in said.items() if not ok]
+
+
 def parse_update(data: Mapping[str, Any]) -> TradeUpdate | None:
     order = data.get("order")
-    if not isinstance(order, Mapping) or not isinstance(data.get("event"), str):
+    if not isinstance(order, Mapping) or not isinstance(data.get("event"), str) or unsaid(order):
         return None
     ts = data.get("timestamp") or data.get("at") or ""
     return TradeUpdate(
@@ -103,14 +116,15 @@ class TradeUpdatesStream:
         connect: Callable[[str], Conn] = _ws_connect,
         sleep: Callable[[float], None] = time.sleep,
         on_state: Callable[[bool], None] | None = None,
+        log: Callable[..., None] | None = None,
     ) -> None:
         self.url = base_url_for(env, Host.TRADING_STREAM)
         self._key, self._secret = key_id, secret
         self._on_update, self._connect, self._sleep = on_update, connect, sleep
-        self._on_state = on_state
+        self._on_state, self._log = on_state, log
         self._seen: dict[str, None] = {}
         self.connected = False
-        self.reconnects = 0
+        self.reconnects = self.dropped = 0
 
     @property
     def healthy(self) -> bool:
@@ -121,6 +135,12 @@ class TradeUpdatesStream:
             self.connected = up
             if self._on_state is not None:
                 self._on_state(up)
+
+    def _drop(self, order: object) -> None:
+        if isinstance(order, Mapping) and (names := unsaid(order)):
+            self.dropped += 1
+            if self._log is not None:  # the names alone, never what the broker sent
+                self._log("stream_update_dropped", unsaid=names)
 
     def _expect(self, conn: Conn, stream: str) -> Mapping[str, Any]:
         for msg in parse_message(conn.recv(timeout=RECV_TIMEOUT_S)):
@@ -157,7 +177,8 @@ class TradeUpdatesStream:
                     if msg.get("stream") != "trade_updates" or not isinstance(msg.get("data"), Mapping):
                         continue
                     u = parse_update(msg["data"])
-                    if u is None:
+                    if u is None:  # as if it never came: not even seen, so a whole one with its id is taken
+                        self._drop(msg["data"].get("order"))
                         continue
                     key = u.execution_id or f"{u.order.id}:{u.event}:{u.order.filled_qty}:{u.order.status}"
                     if key in self._seen:
