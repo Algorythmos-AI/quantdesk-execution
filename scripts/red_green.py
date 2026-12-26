@@ -28241,6 +28241,52 @@ BREAKS += [
 ]
 
 
+BREAKS += [
+    b(
+        "FW-1",
+        "unit/test_flat_view_whole.py::test_fw1_a_position_row_that_says_nothing_is_not_a_flat_account[null]",
+        "auto_arm/flat_view.py",
+        "the mark is not looked at",
+        (" or not gw._view_whole", ""),
+    ),
+    b(
+        "FW-1",
+        "unit/test_flat_view_whole.py::test_fw1_a_position_row_that_says_nothing_is_not_a_flat_account[quantity-text]",
+        "gateway.py",
+        "a bad positions row is not counted",
+        (' and not getattr(positions, "malformed", 0)', ""),
+    ),
+    b(
+        "FW-1",
+        "unit/test_flat_view_whole.py::test_fw1_an_order_row_that_says_nothing_is_not_no_working_order[null-alone]",
+        "gateway.py",
+        "a bad order row is not counted",
+        ('not getattr(orders, "malformed", 0) and ', ""),
+    ),
+    b(
+        "FW-1",
+        "unit/test_flat_view_whole.py::test_fw1_two_rows_of_one_symbol_are_not_a_whole_read[0]",
+        "gateway.py",
+        "a second row of a symbol hides the first",
+        ("return read and len({p.symbol for p in positions}) == len(positions)", "return read"),
+    ),
+    b(
+        "FW-1",
+        "unit/test_flat_view_whole.py::test_fw1_a_part_of_a_share_is_a_position[0.5]",
+        "auto_arm/flat_view.py",
+        "a part of a share is nothing held",
+        ("if p.is_held)", "if p.qty != 0)"),
+    ),
+    b(
+        "FW-1",
+        "unit/test_flat_view_whole.py::test_fw1_the_reads_for_the_closes_are_judged_the_same[positions]",
+        "gateway.py",
+        "the reads for the closes keep the mark of the view before",
+        ("        self._view_whole = _read_whole(open_orders, held)\n", ""),
+    ),
+]
+
+
 def main(argv: list[str]) -> int:
     out_path = None
     if argv[:1] == ["--write"]:

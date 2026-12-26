@@ -316,6 +316,13 @@ def _host_time_at(stamp: dt.datetime, asked: dt.datetime, answered: dt.datetime)
         return answered
 
 
+def _read_whole(orders: list[BrokerOrder], positions: list[Position]) -> bool:
+    """FW-1: no row of the two answers says nothing (`malformed`, broker/base.py), and no symbol comes twice: the
+    gateway keeps one row a symbol, so a held one could be lost behind another."""
+    read = not getattr(orders, "malformed", 0) and not getattr(positions, "malformed", 0)
+    return read and len({p.symbol for p in positions}) == len(positions)
+
+
 def _skew_within(stamp: dt.datetime, asked: dt.datetime, answered: dt.datetime, took_s: float, max_s: float) -> bool:
     """FF-4: does one read of the broker clock PROVE that the two clocks differ by no more than `max_s`?
 
@@ -475,6 +482,7 @@ class Gateway:
         self.positions: dict[str, Position] = {}
         self._positions_at: dt.datetime | None = None  # T3x: when the read that gave `positions` came back
         self.open_orders: list[BrokerOrder] = []
+        self._view_whole = False  # FW-1: whether every row of those two answers was read; for the flat view alone
         self.market_halt = True
         self.stream_healthy = False
         self._stream_down_since: float | None = None  # the first poll that found the stream not up (monotonic)
@@ -1505,7 +1513,8 @@ class Gateway:
             account = self._timed("account", self.b.account)
             open_orders = self._timed("open_orders", self.b.open_orders)
             self.trade_watch.orders(open_orders)  # QP: known though the next read fails. A page only; it never raises
-            positions = {p.symbol: p for p in self._timed("positions", self.b.positions)}
+            rows = self._timed("positions", self.b.positions)
+            positions = {p.symbol: p for p in rows}
         except BrokerError as e:  # unreachable, or refused (a 401/403 key): no view, the poll goes on (QD-DEC-0005)
             if e.args[:1] == ("RATE_BUDGET",):
                 self._closing_view()
@@ -1529,6 +1538,7 @@ class Gateway:
                 self._clock_failed, self._clock_good_at = False, self._clock_at + took
         self.open_orders, self.positions = open_orders, positions
         self._positions_at = positions_at  # with the positions it dates, and only for a view that came back whole
+        self._view_whole = _read_whole(open_orders, rows)
         self.oms.s.snapshot(open_orders)
         if clock is not None:
             self._clock = clock
@@ -1572,6 +1582,7 @@ class Gateway:
         self._closing_failed = False
         self.open_orders, self.positions = open_orders, {p.symbol: p for p in held}
         self._positions_at = self.now()
+        self._view_whole = _read_whole(open_orders, held)
         self.trade_watch.orders(open_orders)  # QP: as in `_view`
         self.oms.s.snapshot(open_orders)
         self._closing_at = self.monotonic()

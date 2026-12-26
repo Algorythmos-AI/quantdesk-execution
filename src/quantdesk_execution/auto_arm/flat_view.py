@@ -8,9 +8,11 @@
 view and goes on working from it while the broker cannot be read; this file does not follow it: with no new good view
 nothing is written, the file's `as_of` grows old, and the reader finds it stale. So it is after a restart: a process
 that has read nothing yet writes nothing (its empty memory is not a flat account). Nor is anything written until the
-account behind the key is the one the owner's policy names.
+account behind the key is the one the owner's policy names, nor (FW-1) from a view with a row that says nothing (no
+object, no quantity that reads as a number, no client order id): such a row is not "nothing held".
 
-    positions        the symbols the broker shows with a quantity other than zero, whoever opened them
+    positions        the symbols the broker shows with a quantity other than zero, a part of a share too, whoever
+                     opened them
     working_orders   the orders in the broker's open list that it does not say are over (an unknown status, or one
                      done for the day that may wake again, is working), and every order this service sent whose fate
                      is not known and which that list does not show
@@ -42,15 +44,16 @@ SCHEMA: Final = "quantdesk-execution/flat-view@1"
 
 def counts(gw: Gateway) -> tuple[dt.datetime, int, int] | None:
     """(when the positions were read, positions, working orders) of the gateway's last good view, or None when this
-    process has none of the owner's account. One moment's state: read under the gateway's lock."""
+    process has none of the owner's account or that view was not read whole. One moment's state:
+    read under the gateway's lock."""
     with gw.lock:
         read_at = gw._positions_at
-        if read_at is None or gw.b.account_verified is not True:
+        if read_at is None or gw.b.account_verified is not True or not gw._view_whole:
             return None
         listed = [o for o in gw.open_orders if o.status not in statuses.TERMINAL]
         shown = {o.client_order_id for o in gw.open_orders}
         unseen = [x for x in gw.oms.s.ob.unresolved() if x.cid not in shown]
-        return read_at, sum(1 for p in gw.positions.values() if p.qty != 0), len(listed) + len(unseen)
+        return read_at, sum(1 for p in gw.positions.values() if p.is_held), len(listed) + len(unseen)
 
 
 class Writer:
