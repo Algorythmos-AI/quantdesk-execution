@@ -17,9 +17,17 @@ class J(Scene):
     def land(self): return self._l * self.rnd.uniform(0.7, 1.3) if self.rnd and self._l else self._l
     @land.setter
     def land(self, v): self._l = v
+    @property
+    def late(self):  # how late the lot shows free: drawn anew for every stop that has gone
+        if not self.rnd or not self._v: return self._v
+        n = sum(x.status == "canceled" for x in self.r.b.orders.values())
+        while len(self._draws) <= n: self._draws.append(self._v * self.vary.uniform(0.7, 1.3))
+        return self._draws[n]
+    @late.setter
+    def late(self, v): self._v, self._draws, self.vary = v, [], random.Random(7)
 def go(who, call, land, late, warm, seed, hang=0.0, extra=0):
     d = tempfile.mkdtemp(); first = who.split("+")[0]; top = who.split("+")[-1]
-    s = J(Path(d), late=late, land=land, who=first, call_s=call); pick = random.Random(seed); s.rnd = pick if seed >= 0 else None; r, b = s.r, s.r.b; hits = [0]
+    s = J(Path(d), late=late, land=land, who=first, call_s=call); pick = random.Random(seed); s.rnd = pick if seed >= 0 else None; s.vary = random.Random(1000 + seed); r, b = s.r, s.r.b; hits = [0]
     if hang:
         def down(): hits[0] += 1; r.clock.sleep(hang); raise ConnectionError("hangs")
         r.gw.arm_source = down
@@ -60,22 +68,11 @@ def go(who, call, land, late, warm, seed, hang=0.0, extra=0):
     mine = [c for c in s.calls[n0:] if c[1] == "cancel" and c[3]]
     return dict(room=[room["routine"], room["protect"]], sold=round(s.at, 1) if h == 0 else None, held=h, bare=round(m[1], 1), tot=round(m[2], 1), cancels=len(mine), local_refused=sum(not c[3] for c in s.calls[n0:]), rings=pages)
 def jobs():
-    for who in ("kill", "exit+kill", "session"):  # (1) and (2)
-        for call in (0.1, 0.5):
-            for land in (1.0, 3.0, 5.0, 8.0):
-                for late in (0.0, 1.0, 2.0, 5.0):
-                    for seed in (-1, *range(1, 9)): yield ("edge", who, call, land, late, True, seed, 0.0, 10)
-                    for seed in (1, 2): yield ("edge", who, call, land, late, True, seed, 0.0, 19)
-    for who in ("kill", "session"):  # (3) the slow broker, a lot that is free at once: the same runs begun with a used and an unused budget
-        for call in (0.2, 0.4, 0.6, 0.8, 1.0, 1.5, 2.0, 3.0, 5.0):
-            for land in (0.0, 3.0, 5.0, 8.0, 11.0):
-                for hang in (0.0, 3.0):
-                    for seed in (-1, 1, 2):
-                        for warm in (False, True): yield ("again", who, call, land, 0.0, warm, seed, hang, 10)
-    for who in ("kill", "session"):  # my 30 runs of late AND slow, both ways
-        for call in (0.1, 0.5, 1.0):
-            for warm in (False, True):
-                for seed in (-1, -2, 1, 2, 3, 4, 5, 6): yield ("thirty", who, call, 8.0, 5.0, warm, seed, 0.0, 10)
+    for who in ("kill", "exit+kill", "session"):
+        for call in (0.1, 0.2, 0.3):
+            for land in (1.0, 2.0, 3.0, 5.0, 8.0):
+                for late in (2.0, 3.0, 4.0, 5.0, 7.0):
+                    for seed in range(11, 31): yield ("corner", who, call, land, late, True, seed, 0.0, 10)
 if __name__ == "__main__":
     k, n, out = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3]; todo = [j for j in jobs()]
     if len(sys.argv) > 4: todo = [j for j in todo if sys.argv[4] in json.dumps(j)]
