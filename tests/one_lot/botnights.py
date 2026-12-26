@@ -47,6 +47,10 @@ def night(seed, lax, tmp):
     kill = g.uniform(5, 460) if g.random() < 0.35 else None
     dies = (g.uniform(1, 460), g.choice([1, 10, 40])) if g.random() < 0.35 else None
     shape, turn = g.choice(["flat", "fall", "crash", "rise", "saw"]), g.uniform(5, 500)
+    if RESTART:
+        dies = (RESTART, 10)
+    if CLEAN:
+        prof, slow, delay, latency = "quiet", 0.0, 6, 0.0
     n = faulted.FaultedNight(tmp)
     r = n.rig
     r.lax = lax
@@ -165,7 +169,7 @@ def night(seed, lax, tmp):
             return poll()
 
         n.gateway_poll = gateway_poll
-    n.run(until="10:46", arm_at=faulted.ARMED_AT)
+    n.run(until=UNTIL, arm_at=faulted.ARMED_AT)
     look()
     held = int(n.b.pos.get(sym[0], [0])[0]) if sym[0] else 0
     buys = sum(o.filled for o in n.b.orders.values() if o.side == "buy")
@@ -188,10 +192,18 @@ def night(seed, lax, tmp):
         "bot": [[x.active, x.fill, x.exit_reason] for x in n.r.plans] if n.r else None, "pages": first_page, "bot_pages": len(n.pages.keys()),
         "refused": r.budget.refused, "errors": n.seen.poll_failures[:2] + n.seen.loop_errors[:2], "gw_err": len(n.seen.poll_failures),
         "armed": n.rig.gw.arming is not None,
+        "sales": [[o.type, o.status, o.filled, round((o.submitted_at - t0[0]).total_seconds()), str(o.submitted_at)[11:19], o.avg] for o in n.b.orders.values() if o.side == "sell"] if t0[0] else [],
+        "plan": [[x.state, x.fill, x.exit_reason, x.notes[-2:]] for x in n.r.plans] if n.r else None,
+        "answer": [(lambda v: v and [v.get("state"), v.get("status"), v.get("codes"), v.get("filled_qty"), v.get("held")])(r.gw.intent_view(x.entry_id, "options_clone")) for x in n.r.plans] if n.r else None,
+        "texts": [[t[0], t[2][:160], t[3]] for t in getattr(n.pages, "texts", [])],
+        "day": [{k: x.get(k) for k in ("event", "ts", "day", "trades", "open", "flat", "flat_at_check", "exit_reason", "pnl")} for x in n.bot_rows() if x.get("event") in ("session_end", "verify_flat", "trade_closed")],
     }
 
 
 print("CODE", Path(quantdesk_execution.__file__).resolve().parents[2].name, Path(quantdesk_options_clone.__file__).resolve().parents[2].name, flush=True)
+UNTIL = sys.argv[4] if len(sys.argv) > 4 else "10:46"
+RESTART = float(sys.argv[5]) if len(sys.argv) > 5 else 0
+CLEAN = len(sys.argv) > 6
 a, count, lax = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3] == "lax"
 w = time.time()
 sink = sys.stdout

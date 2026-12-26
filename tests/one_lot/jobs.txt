@@ -1,7 +1,12 @@
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/twoday.py late keep
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/twoday.py clean keep
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/twoday.py late restart
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/twoday.py clean restart
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/twoday.py late keep 10:40
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/twoday.py clean keep 10:40
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/twoday.py late restart 10:40
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 1150 1 strict 16:06
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 1150 1 strict 16:06 600
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 1150 1 strict 16:06 0 clean
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 1286 1 strict 16:06
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 1286 1 strict 16:06 600
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 1286 1 strict 16:06 0 clean
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 1344 1 strict 16:06
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 1344 1 strict 16:06 600
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 1344 1 strict 16:06 0 clean
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 1480 1 strict 16:06
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 1480 1 strict 16:06 600
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 1480 1 strict 16:06 0 clean
