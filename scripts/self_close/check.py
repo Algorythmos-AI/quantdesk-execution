@@ -51,4 +51,14 @@ for k, rs in sorted(by.items()):
     print(f"{' '.join(k):34}{len(rs):7}{ok:9}{sum(bool(wrong(r)) for r in rs):6}{r2:7}{len(rs) - r3['PASS']:7}  {c(lambda r: '+'.join(r['closed_by']) or 'nothing')} | {c(lambda r: str(r['state']) + '/' + str(r['reason']))}")
     for m, n in collections.Counter(w).most_common(4): print("      WRONG", n, m[:230])
     for m, n in collections.Counter(str(x)[25:180] for r in rs for x in r["poll_failures"][:1] + r["loop_errors"][:1]).most_common(2): print("      logged", n, m)
+print("\nBOOKS, COVER AND PAGES"); worst = lambda r, k: max([x[1] for x in r[k]] or [0]); name = lambda r: f"{r['why']} {r['bad']} {'back' if r['back'] else 'gone'} #{r['seed']}"
+shut = lambda r: bool(r["books"]) and all(st == "closed" and h == 0 for st, h in r["books"]) and bool(r["bot_book"]) and all(st == "closed" for st, _ in r["bot_book"])
+print("closed in both books:", sum(map(shut, R)), "of", len(R)); print("sold a night:", dict(collections.Counter(r["sold"] for r in R)), "| held at the end:", dict(collections.Counter(r["held"] for r in R)))
+for r in R:
+    if not shut(r): print("  NOT CLOSED IN BOTH", name(r), "order service", r["books"], "bot", r["bot_book"])
+for k in ("bare", "sell_alone"):
+    v = sorted((worst(r, k) for r in R), reverse=True); print(f"{k}: longest {v[0]} s, median {v[len(v)//2]} s, nights over 20/60/120 s: {sum(x > 20 for x in v)}/{sum(x > 60 for x in v)}/{sum(x > 120 for x in v)}")
+    for r in sorted(R, key=lambda r: -worst(r, k))[:10]: print("   ", worst(r, k), name(r), r[k][:6], "|", "; ".join(r["said"])[:260])
+print("the rig's own longest bare:", max(r["rig_bare"] for r in R)); print("rang, nights:", dict(collections.Counter(p for r in R for p in {c for _, c in r["rang"]}).most_common()))
+for k, rs in sorted(by.items()): print(f"  {' '.join(k):34} bare {max(worst(r, 'bare') for r in rs):6} sell alone {max(worst(r, 'sell_alone') for r in rs):6} rang {dict(collections.Counter(p for r in rs for p in {c for _, c in r['rang']}))}")
 print("ALL READ AS OURS" if not bad and R else f"{bad} WRONG"); sys.exit(1 if bad or not R else 0)

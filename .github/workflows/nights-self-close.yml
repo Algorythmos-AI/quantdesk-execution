@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [0, 1, 2, 3, 4, 5]
+        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -34,7 +34,7 @@ jobs:
           uv pip install --python .venv/bin/python --require-hashes -r "$RUNNER_TEMP/run/oms/requirements-dev.txt"
           uv pip install --python .venv/bin/python --no-deps "quantdesk-core @ git+https://github.com/Algorythmos-AI/quantdesk-core@$(cat "$RUNNER_TEMP/run/oms/core.pin")"
       - name: One part of the nights
-        run: .venv/bin/python -B scripts/self_close/nights.py "$RUNNER_TEMP/run" "$RUNNER_TEMP/out" ${{ matrix.part }} 6 "$NIGHTS"
+        run: .venv/bin/python -B scripts/self_close/nights.py "$RUNNER_TEMP/run" "$RUNNER_TEMP/out" ${{ matrix.part }} 12 "$NIGHTS"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: nights-${{ matrix.part }}

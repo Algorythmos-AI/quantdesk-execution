@@ -41,7 +41,7 @@ ENDS = {"expiry": "15:20", "session": "16:05"}
 
 class Case(joined.Night):
     def __init__(s, tmp, why, bad, back, rnd):
-        super().__init__(tmp, start="10:20"); s.why, s.bad, s.back, s.rnd = why.split("-")[0], bad, back, rnd; s.mute = s.why in ("expiry", "session") or why.endswith("-mute")
+        super().__init__(tmp, start="10:20"); s.cover = [(s.clock(), "flat")]; s.rang = []; s.why, s.bad, s.back, s.rnd = why.split("-")[0], bad, back, rnd; s.mute = s.why in ("expiry", "session") or why.endswith("-mute")
         s.open_at = s.went = s.returns = s.hit = s.restart_at = s.boot_at = None; s.said = []; s.full = False; s.fills_from = None; s.deaths = 0
         s.wait0 = rnd.uniform(60, 1500)                                         # from the stop at rest to the fault
         s.gone_s = {"silent": rnd.uniform(700, 1500), "database": rnd.choice((rnd.uniform(46, 70), rnd.uniform(70, 125), rnd.uniform(125, 400)))}.get(s.why, 0)
@@ -95,6 +95,15 @@ class Case(joined.Night):
             return cancel(i, **k)
         b.cancel = cancels
     def armed_to_sell(s): return s.open_at is not None
+    def look(s):
+        """What covers the lot at the broker, at every look (once a second at least): a stop, a sell alone, or nothing; and when a page went out."""
+        super().look(); now = s.clock(); held = {o: int(v[0]) for o, v in s.b.pos.items() if int(v[0]) > 0}; how = "flat"
+        for o, q in held.items():
+            up = [r for r in s.b.working(o) if r.side == "sell" and r.status != "held"]; left = lambda rs: sum(r.qty - r.filled for r in rs)
+            stop = left([r for r in up if r.type in ("stop", "stop_limit")]); how = "stop" if stop >= q else "sell alone" if left(up) >= q else "nothing"
+        if s.cover[-1][1] != how: s.cover.append((now, how))
+        for code in s.rig.pages[len(s.rang):]: s.rang.append((now.time().isoformat("seconds"), code))
+    def spans(s, how): return [(a[0].time().isoformat("seconds"), round((b[0] - a[0]).total_seconds(), 1)) for a, b in zip(s.cover, s.cover[1:] + [(s.clock(), "end")]) if a[1] == how]
     def match(s):
         if s.fills_from and s.clock() < s.fills_from:
             quote, s.script.quote = s.script.quote, lambda occ: None if any(r.symbol == occ and r.side == "sell" for r in s.b.orders.values()) else type(s.script).quote(s.script, occ)
@@ -164,7 +173,8 @@ def one(why, bad, back, seed):
         foreign=[r.cid for r in at_broker if not ids.is_ours(r.cid, "options_clone")], option=next((r.symbol for r in at_broker), None), closes=[(str(t.closed_at if hasattr(t, "closed_at") else ""), str(t.exit_reason)) for t in n.rig.oms.trades.values()], not_journaled=[r.cid[-3:] for r in at_broker if r.cid not in ours],
         other_trade=[r.cid for r in at_broker if plan and not r.cid.startswith(plan.entry_id + "-")],
         found=sum("ORDER_FOUND_AT_BROKER" in str(t.history if hasattr(t, "history") else vars(t)) for t in n.rig.oms.trades.values()),
-        pages=sorted({p for p in n.rig.pages}), violations=n.seen.violations[:3], poll_failures=n.seen.poll_failures[:3], loop_errors=n.seen.loop_errors[:3])
+        books=[(t.state, t.held) for t in n.rig.oms.trades.values()], bot_book=[(p.state, p.exit_reason) for p in (n.r.plans if n.r else [])],
+        bare=n.spans("nothing"), sell_alone=n.spans("sell alone"), rang=n.rang, rig_bare=n.seen.unprotected_s, pages=sorted({p for p in n.rig.pages}), violations=n.seen.violations[:3], poll_failures=n.seen.poll_failures[:3], loop_errors=n.seen.loop_errors[:3])
     return n, T, xs, r
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True); jobs = [(c, i) for c in CASES for i in range(N)][PART::PARTS]; t0 = time.time(); seen = {}
