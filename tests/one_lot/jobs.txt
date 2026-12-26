@@ -1,172 +1,24 @@
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 OWNROW=15240/600/list tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 OWNROW=15240/1500/list tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 OWNROW=15240/20000/list tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 OWNROW=15240/600/both tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 OWNROW=15240/1500/both tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 OWNROW=15240/20000/both tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 OWNROW=15240/600/single tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 OWNROW=15240/1500/single tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 OWNROW=15240/20000/single tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 OWNROW=15240/600/fail tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 OWNROW=15240/1500/fail tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 OWNROW=15240/20000/fail tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 BADROW=23:00:00/1 tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 BADROW=14:40:00/600 tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 BADROW=14:40:00/1500 tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 BADROW=14:40:00/20000 tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 BOTOFF=14:30 OWNROW=15240/600/list tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 BOTOFF=14:30 OWNROW=15240/1500/list tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 BOTOFF=14:30 OWNROW=15240/20000/list tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 BOTOFF=14:30 OWNROW=15240/600/both tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 BOTOFF=14:30 OWNROW=15240/1500/both tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 BOTOFF=14:30 OWNROW=15240/20000/both tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 BOTOFF=14:30 OWNROW=15240/600/single tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 BOTOFF=14:30 OWNROW=15240/1500/single tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 BOTOFF=14:30 OWNROW=15240/20000/single tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 BOTOFF=14:30 OWNROW=15240/600/fail tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 BOTOFF=14:30 OWNROW=15240/1500/fail tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 BOTOFF=14:30 OWNROW=15240/20000/fail tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 BOTOFF=14:30 BADROW=23:00:00/1 tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 BOTOFF=14:30 BADROW=14:40:00/600 tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 BOTOFF=14:30 BADROW=14:40:00/1500 tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 BOTOFF=14:30 BADROW=14:40:00/20000 tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 NOBUY=15530/99999 tests/botnights.py 0 1 strict 15:15
-b972df270b2f50613c30fd7a3c62487d64e3f20c|CL=1 NOEXIT=1 NOBUY=15530/99999 tests/botnights.py 0 1 strict 15:15
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 SLOWSELL=20 tests/botnights.py 0 1 strict 15:15
-b972df270b2f50613c30fd7a3c62487d64e3f20c|CL=1 NOEXIT=1 SLOWSELL=20 tests/botnights.py 0 1 strict 15:15
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 NOBUY=15530/99999 DNEREF=1 tests/botnights.py 0 1 strict 15:15
-b972df270b2f50613c30fd7a3c62487d64e3f20c|CL=1 NOEXIT=1 NOBUY=15530/99999 DNEREF=1 tests/botnights.py 0 1 strict 15:15
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 NOBUY=15530/690 tests/botnights.py 0 1 strict 15:15
-b972df270b2f50613c30fd7a3c62487d64e3f20c|CL=1 NOEXIT=1 NOBUY=15530/690 tests/botnights.py 0 1 strict 15:15
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 NOBUY=15530/690 DNEREF=1 tests/botnights.py 0 1 strict 15:15
-b972df270b2f50613c30fd7a3c62487d64e3f20c|CL=1 NOEXIT=1 NOBUY=15530/690 DNEREF=1 tests/botnights.py 0 1 strict 15:15
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 OWNROW=15240/20000/list DNEREF=1 tests/botnights.py 0 1 strict 15:15
-b972df270b2f50613c30fd7a3c62487d64e3f20c|CL=1 NOEXIT=1 OWNROW=15240/20000/list DNEREF=1 tests/botnights.py 0 1 strict 15:15
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 OWNROW=15240/20000/fail DNEREF=1 tests/botnights.py 0 1 strict 15:15
-b972df270b2f50613c30fd7a3c62487d64e3f20c|CL=1 NOEXIT=1 OWNROW=15240/20000/fail DNEREF=1 tests/botnights.py 0 1 strict 15:15
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 OWNROW=15240/20000/single DNEREF=1 tests/botnights.py 0 1 strict 15:15
-b972df270b2f50613c30fd7a3c62487d64e3f20c|CL=1 NOEXIT=1 OWNROW=15240/20000/single DNEREF=1 tests/botnights.py 0 1 strict 15:15
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 OWNROW=15240/1500/list DNEREF=1 tests/botnights.py 0 1 strict 15:15
-b972df270b2f50613c30fd7a3c62487d64e3f20c|CL=1 NOEXIT=1 OWNROW=15240/1500/list DNEREF=1 tests/botnights.py 0 1 strict 15:15
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 OWNROW=15240/20000/list RS=16320:10 tests/botnights.py 0 1 strict 15:15
-b972df270b2f50613c30fd7a3c62487d64e3f20c|CL=1 NOEXIT=1 OWNROW=15240/20000/list RS=16320:10 tests/botnights.py 0 1 strict 15:15
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 OWNROW=15240/20000/fail RS=16320:10 tests/botnights.py 0 1 strict 15:15
-b972df270b2f50613c30fd7a3c62487d64e3f20c|CL=1 NOEXIT=1 OWNROW=15240/20000/fail RS=16320:10 tests/botnights.py 0 1 strict 15:15
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 NOBUY=15530/99999 RS=16320:10 tests/botnights.py 0 1 strict 15:15
-b972df270b2f50613c30fd7a3c62487d64e3f20c|CL=1 NOEXIT=1 NOBUY=15530/99999 RS=16320:10 tests/botnights.py 0 1 strict 15:15
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 NOBUY=15530/99999 DNEREF=1 RS=16320:10 tests/botnights.py 0 1 strict 15:15
-b972df270b2f50613c30fd7a3c62487d64e3f20c|CL=1 NOEXIT=1 NOBUY=15530/99999 DNEREF=1 RS=16320:10 tests/botnights.py 0 1 strict 15:15
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 OWNROW=15240/20000/list RS=16135:10 tests/botnights.py 0 1 strict 15:15
-b972df270b2f50613c30fd7a3c62487d64e3f20c|CL=1 NOEXIT=1 OWNROW=15240/20000/list RS=16135:10 tests/botnights.py 0 1 strict 15:15
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 OWNROW=15240/20000/list RS=16200:40 tests/botnights.py 0 1 strict 15:15
-b972df270b2f50613c30fd7a3c62487d64e3f20c|CL=1 NOEXIT=1 OWNROW=15240/20000/list RS=16200:40 tests/botnights.py 0 1 strict 15:15
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 RS=15400:10 tests/botnights.py 0 1 strict 15:12
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 EXP=2026-12-04 RS=19300:10 tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 RS=15400:40 tests/botnights.py 0 1 strict 15:12
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 EXP=2026-12-04 RS=19300:40 tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 RS=15460:10 tests/botnights.py 0 1 strict 15:12
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 EXP=2026-12-04 RS=19360:10 tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 RS=15460:40 tests/botnights.py 0 1 strict 15:12
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 EXP=2026-12-04 RS=19360:40 tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 RS=15500:10 tests/botnights.py 0 1 strict 15:12
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 EXP=2026-12-04 RS=19400:10 tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 RS=15500:40 tests/botnights.py 0 1 strict 15:12
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 EXP=2026-12-04 RS=19400:40 tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 RS=15525:10 tests/botnights.py 0 1 strict 15:12
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 EXP=2026-12-04 RS=19425:10 tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 RS=15525:40 tests/botnights.py 0 1 strict 15:12
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 EXP=2026-12-04 RS=19425:40 tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 RS=15535:10 tests/botnights.py 0 1 strict 15:12
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 EXP=2026-12-04 RS=19435:10 tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 RS=15535:40 tests/botnights.py 0 1 strict 15:12
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 EXP=2026-12-04 RS=19435:40 tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 RS=15541:10 tests/botnights.py 0 1 strict 15:12
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 EXP=2026-12-04 RS=19441:10 tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 RS=15541:40 tests/botnights.py 0 1 strict 15:12
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 EXP=2026-12-04 RS=19441:40 tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 RS=15545:10 tests/botnights.py 0 1 strict 15:12
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 EXP=2026-12-04 RS=19445:10 tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 RS=15545:40 tests/botnights.py 0 1 strict 15:12
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 EXP=2026-12-04 RS=19445:40 tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 RS=15560:10 tests/botnights.py 0 1 strict 15:12
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 EXP=2026-12-04 RS=19460:10 tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 RS=15560:40 tests/botnights.py 0 1 strict 15:12
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 EXP=2026-12-04 RS=19460:40 tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 CANCEL=2 tests/botnights.py 0 1 strict 15:12
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 EXP=2026-12-04 CANCEL=2 tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 CANCEL=8 tests/botnights.py 0 1 strict 15:12
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 EXP=2026-12-04 CANCEL=8 tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 CANCEL=30 tests/botnights.py 0 1 strict 15:12
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 EXP=2026-12-04 CANCEL=30 tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 CANCEL=90 tests/botnights.py 0 1 strict 15:12
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 EXP=2026-12-04 CANCEL=90 tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 RELEASE=5 tests/botnights.py 0 1 strict 15:12
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 EXP=2026-12-04 RELEASE=5 tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 RELEASE=30 tests/botnights.py 0 1 strict 15:12
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 EXP=2026-12-04 RELEASE=30 tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 RELEASE=90 tests/botnights.py 0 1 strict 15:12
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 EXP=2026-12-04 RELEASE=90 tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 NOBUY=15530/70 tests/botnights.py 0 1 strict 15:12
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 EXP=2026-12-04 NOBUY=19430/70 tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 NOBUY=15530/310 tests/botnights.py 0 1 strict 15:12
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 EXP=2026-12-04 NOBUY=19430/310 tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 NOBUY=15530/100009 tests/botnights.py 0 1 strict 15:12
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 EXP=2026-12-04 NOBUY=19430/100009 tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 SHAPE=fall TURN=15540 tests/botnights.py 0 1 strict 15:12
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 EXP=2026-12-04 SHAPE=fall TURN=19440 tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 SHAPE=fall TURN=15540 SLOWSELL=20 tests/botnights.py 0 1 strict 15:12
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 EXP=2026-12-04 SHAPE=fall TURN=19440 SLOWSELL=20 tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 SHAPE=crash TURN=15541 SLOWSELL=10 tests/botnights.py 0 1 strict 15:12
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 EXP=2026-12-04 SHAPE=crash TURN=19441 SLOWSELL=10 tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 FLT=open,list:15510:60:504 tests/botnights.py 0 1 strict 15:12
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 EXP=2026-12-04 FLT=open,list:19410:60:504 tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 FLT=open,list:15510:300:504 tests/botnights.py 0 1 strict 15:12
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 EXP=2026-12-04 FLT=open,list:19410:300:504 tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 FLT=open,list:15510:1200:504 tests/botnights.py 0 1 strict 15:12
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 EXP=2026-12-04 FLT=open,list:19410:1200:504 tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 FLT=id,cid:15510:60:504 tests/botnights.py 0 1 strict 15:12
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 EXP=2026-12-04 FLT=id,cid:19410:60:504 tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 FLT=id,cid:15510:300:504 tests/botnights.py 0 1 strict 15:12
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 EXP=2026-12-04 FLT=id,cid:19410:300:504 tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 FLT=id,cid:15510:60:before tests/botnights.py 0 1 strict 15:12
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 EXP=2026-12-04 FLT=id,cid:19410:60:before tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 LIVE=0 SLOWSELL=10 tests/botnights.py 0 1 strict 15:12
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 EXP=2026-12-04 LIVE=0 SLOWSELL=10 tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 LIVE=1 SLOWSELL=10 tests/botnights.py 0 1 strict 15:12
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 EXP=2026-12-04 LIVE=1 SLOWSELL=10 tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 FLT=cancel:15538:20:after tests/botnights.py 0 1 strict 15:12
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 EXP=2026-12-04 FLT=cancel:19438:20:after tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 FLT=cancel:15538:20:before tests/botnights.py 0 1 strict 15:12
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 EXP=2026-12-04 FLT=cancel:19438:20:before tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 FLT=place:15538:20:after tests/botnights.py 0 1 strict 15:12
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 EXP=2026-12-04 FLT=place:19438:20:after tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 FLT=place:15538:20:before tests/botnights.py 0 1 strict 15:12
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 EXP=2026-12-04 FLT=place:19438:20:before tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 FLT=place:15538:20:late_arrival tests/botnights.py 0 1 strict 15:12
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 EXP=2026-12-04 FLT=place:19438:20:late_arrival tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 FLT=account:15510:60:503 tests/botnights.py 0 1 strict 15:12
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 EXP=2026-12-04 FLT=account:19410:60:503 tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 FLT=account:15510:300:503 tests/botnights.py 0 1 strict 15:12
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 EXP=2026-12-04 FLT=account:19410:300:503 tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 FLT=account:15510:1200:503 tests/botnights.py 0 1 strict 15:12
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 EXP=2026-12-04 FLT=account:19410:1200:503 tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 FLT=positions,open,account:15510:60:503 tests/botnights.py 0 1 strict 15:12
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 EXP=2026-12-04 FLT=positions,open,account:19410:60:503 tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 FLT=positions,open,account:15510:300:503 tests/botnights.py 0 1 strict 15:12
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 EXP=2026-12-04 FLT=positions,open,account:19410:300:503 tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 DBW=15510/60 tests/botnights.py 0 1 strict 15:12
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 EXP=2026-12-04 DBW=19410/60 tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 DBW=15510/300 tests/botnights.py 0 1 strict 15:12
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 EXP=2026-12-04 DBW=19410/300 tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 DBW=15510/1200 tests/botnights.py 0 1 strict 15:12
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 EXP=2026-12-04 DBW=19410/1200 tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 DBW=15541/300 tests/botnights.py 0 1 strict 15:12
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 EXP=2026-12-04 DBW=19441/300 tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 RS=15542:10 CANCEL=8 tests/botnights.py 0 1 strict 15:12
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 EXP=2026-12-04 RS=19442:10 CANCEL=8 tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 RS=15542:10 NOBUY=15530/70 tests/botnights.py 0 1 strict 15:12
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 EXP=2026-12-04 RS=19442:10 NOBUY=19430/70 tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 RS=15542:10 LIVE=0 SLOWSELL=5 tests/botnights.py 0 1 strict 15:12
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 EXP=2026-12-04 RS=19442:10 LIVE=0 SLOWSELL=5 tests/botnights.py 0 1 strict 16:05
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 LIVE=1 tests/botnights.py 0 1 strict 15:12
-ad2a31e7cb4afa09be3cc0ff56ec925eaa8f18da|CL=1 NOEXIT=1 EXP=2026-12-04 LIVE=1 tests/botnights.py 0 1 strict 16:05
+1cde1383e6cc3c38560aaccd0173b7e7ad059b95|CL=1 NOEXIT=1 NOBUY=15530/99999 tests/botnights.py 0 1 strict 14:59
+b972df270b2f50613c30fd7a3c62487d64e3f20c|CL=1 NOEXIT=1 NOBUY=15530/99999 tests/botnights.py 0 1 strict 14:59
+1cde1383e6cc3c38560aaccd0173b7e7ad059b95|CL=1 NOEXIT=1 SLOWSELL=20 tests/botnights.py 0 1 strict 14:59
+b972df270b2f50613c30fd7a3c62487d64e3f20c|CL=1 NOEXIT=1 SLOWSELL=20 tests/botnights.py 0 1 strict 14:59
+1cde1383e6cc3c38560aaccd0173b7e7ad059b95|CL=1 NOEXIT=1 NOBUY=15530/99999 OWNROW=15500/50/fail tests/botnights.py 0 1 strict 14:59
+b972df270b2f50613c30fd7a3c62487d64e3f20c|CL=1 NOEXIT=1 NOBUY=15530/99999 OWNROW=15500/50/fail tests/botnights.py 0 1 strict 14:59
+1cde1383e6cc3c38560aaccd0173b7e7ad059b95|CL=1 NOEXIT=1 NOBUY=15530/99999 OWNROW=15500/70/fail tests/botnights.py 0 1 strict 14:59
+b972df270b2f50613c30fd7a3c62487d64e3f20c|CL=1 NOEXIT=1 NOBUY=15530/99999 OWNROW=15500/70/fail tests/botnights.py 0 1 strict 14:59
+1cde1383e6cc3c38560aaccd0173b7e7ad059b95|CL=1 NOEXIT=1 NOBUY=15530/99999 OWNROW=15500/80/fail tests/botnights.py 0 1 strict 14:59
+b972df270b2f50613c30fd7a3c62487d64e3f20c|CL=1 NOEXIT=1 NOBUY=15530/99999 OWNROW=15500/80/fail tests/botnights.py 0 1 strict 14:59
+1cde1383e6cc3c38560aaccd0173b7e7ad059b95|CL=1 NOEXIT=1 NOBUY=15530/99999 OWNROW=15500/90/fail tests/botnights.py 0 1 strict 14:59
+b972df270b2f50613c30fd7a3c62487d64e3f20c|CL=1 NOEXIT=1 NOBUY=15530/99999 OWNROW=15500/90/fail tests/botnights.py 0 1 strict 14:59
+1cde1383e6cc3c38560aaccd0173b7e7ad059b95|CL=1 NOEXIT=1 NOBUY=15530/690 tests/botnights.py 0 1 strict 14:59
+b972df270b2f50613c30fd7a3c62487d64e3f20c|CL=1 NOEXIT=1 NOBUY=15530/690 tests/botnights.py 0 1 strict 14:59
+1cde1383e6cc3c38560aaccd0173b7e7ad059b95|CL=1 NOEXIT=1 NOBUY=15530/690 OWNROW=15500/50/fail tests/botnights.py 0 1 strict 14:59
+b972df270b2f50613c30fd7a3c62487d64e3f20c|CL=1 NOEXIT=1 NOBUY=15530/690 OWNROW=15500/50/fail tests/botnights.py 0 1 strict 14:59
+1cde1383e6cc3c38560aaccd0173b7e7ad059b95|CL=1 NOEXIT=1 NOBUY=15530/690 OWNROW=15500/80/fail tests/botnights.py 0 1 strict 14:59
+b972df270b2f50613c30fd7a3c62487d64e3f20c|CL=1 NOEXIT=1 NOBUY=15530/690 OWNROW=15500/80/fail tests/botnights.py 0 1 strict 14:59
+1cde1383e6cc3c38560aaccd0173b7e7ad059b95|CL=1 NOEXIT=1 NOBUY=15530/690 DNEREF=1 tests/botnights.py 0 1 strict 14:59
+b972df270b2f50613c30fd7a3c62487d64e3f20c|CL=1 NOEXIT=1 NOBUY=15530/690 DNEREF=1 tests/botnights.py 0 1 strict 14:59
+1cde1383e6cc3c38560aaccd0173b7e7ad059b95|CL=1 NOEXIT=1 NOBUY=15530/690 DNEREF=1 OWNROW=15500/50/fail tests/botnights.py 0 1 strict 14:59
+b972df270b2f50613c30fd7a3c62487d64e3f20c|CL=1 NOEXIT=1 NOBUY=15530/690 DNEREF=1 OWNROW=15500/50/fail tests/botnights.py 0 1 strict 14:59
+1cde1383e6cc3c38560aaccd0173b7e7ad059b95|CL=1 NOEXIT=1 NOBUY=15530/690 DNEREF=1 OWNROW=15500/80/fail tests/botnights.py 0 1 strict 14:59
+b972df270b2f50613c30fd7a3c62487d64e3f20c|CL=1 NOEXIT=1 NOBUY=15530/690 DNEREF=1 OWNROW=15500/80/fail tests/botnights.py 0 1 strict 14:59

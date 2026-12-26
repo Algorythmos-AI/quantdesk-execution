@@ -243,7 +243,7 @@ def night(seed, lax, tmp):
         # OWNROW=<s after the purchase>/<s for which>/<list|single|both|gone|zero|fail>: our own row names no quantity (gone: in the list it is no
         # object; zero: plainly not held: no row, a 404)
         # Changed ON THE WIRE, in the broker's JSON answer; `got` is what the service's own adapter then made of it.
-        from quantdesk_execution.broker.alpaca import AlpacaBroker
+        from quantdesk_execution.broker.alpaca import AlpacaBroker  # noqa: F811
 
         n.own_rows, n.bad_rows, n.got = {"list": [], "single": []}, [], {"list": [], "single": []}
         kind = next(c for c in type(r).__mro__ if "_pos" in vars(c))
@@ -446,7 +446,7 @@ def night(seed, lax, tmp):
             return take_(self, pool)
         except Exception:
             if pool in ("protect", "stop", "sell", "cancel", "priority"):
-                nos.append([round(at(), 1), pool])
+                nos.append([round(at(), 1), "instruction" if asking[0] else pool])
             raise
 
     def reserve(self, key, k):
@@ -455,6 +455,27 @@ def night(seed, lax, tmp):
             nos.append([round(at(), 1), "reserve"])
         return ok
 
+    left = []  # each instruction asked: when, the calls free then (protective, routine), and how it ended
+    asking = [False]
+    from quantdesk_execution.broker.alpaca import AlpacaBroker
+
+    real_dne = getattr(AlpacaBroker, "_one_lot_dne", AlpacaBroker.do_not_exercise)
+    AlpacaBroker._one_lot_dne = real_dne
+
+    def dne(self, contract):
+        w = self.budget._w
+        now, asking[0] = self.budget._t(), True
+        row = [str(r.clock())[11:21], w["protect"].free(now), w["routine"].free(now), "ok"]
+        left.append(row)
+        try:
+            return real_dne(self, contract)
+        except Exception as e:
+            row[3] = str(e)[:30] or type(e).__name__
+            raise
+        finally:
+            asking[0] = False
+
+    AlpacaBroker.do_not_exercise = dne
     bud.take, bud.reserve = take, reserve
     real_match = n.match
 
@@ -575,7 +596,7 @@ def night(seed, lax, tmp):
         "buy_orders": [[str(o.submitted_at)[11:19], o.symbol, o.status, o.filled] for o in n.b.orders.values() if o.side == "buy"],
         "actor": arming_actor[0], "signals": signals,
         "seed": seed, "prof": prof, "lax": lax, "bucket": bucket, "p": p, "begin": begin, "len": length, "slow": slow, "delay": delay, "latency": latency,
-        "live": live, "fill_after": fill_after, "kill": kill and round(kill), "dies": dies and [round(dies[0] or 0), dies[1]], "skewed": os.environ.get("SKEW"), "hits": hits | {"kept": getattr(r, "kept_refused", 0)}, "dne": getattr(r, "dne_got", []), "sold_at": [str(o.submitted_at.astimezone(n.day_tz) if hasattr(n, "day_tz") else o.submitted_at)[11:19] for o in n.b.orders.values() if o.side == "sell" and o.filled], "got": getattr(n, "got", None) and {k: [len(v), max(v, default=0)] for k, v in n.got.items()}, "own_rows": {k: v and [len(v), v[0], v[-1]] for k, v in getattr(n, "own_rows", {}).items()}, "bad_rows": (lambda z: z and [len(z), z[0], z[-1]])(getattr(n, "bad_rows", None)), "shape": shape, "turn": round(turn),
+        "live": live, "fill_after": fill_after, "kill": kill and round(kill), "dies": dies and [round(dies[0] or 0), dies[1]], "skewed": os.environ.get("SKEW"), "hits": hits | {"kept": getattr(r, "kept_refused", 0)}, "left": left, "dne": getattr(r, "dne_got", []), "sold_at": [str(o.submitted_at.astimezone(n.day_tz) if hasattr(n, "day_tz") else o.submitted_at)[11:19] for o in n.b.orders.values() if o.side == "sell" and o.filled], "got": getattr(n, "got", None) and {k: [len(v), max(v, default=0)] for k, v in n.got.items()}, "own_rows": {k: v and [len(v), v[0], v[-1]] for k, v in getattr(n, "own_rows", {}).items()}, "bad_rows": (lambda z: z and [len(z), z[0], z[-1]])(getattr(n, "bad_rows", None)), "shape": shape, "turn": round(turn),
         "asked": t0[0] is not None, "buys": buys, "sells": sells, "low": m["low"], "end": [held, out], "bare": round(m["bare"]), "eps": eps, "over": round(m["over"]),
         "left_end": round(m["left"]), "secs": round(at()), "trades": [[t.state, t.held, t.exit_reason] for t in r.oms.trades.values()],
         "bot": [[x.active, x.fill, x.exit_reason] for x in n.r.plans] if n.r else None, "pages": first_page, "bot_pages": len(n.pages.keys()),
