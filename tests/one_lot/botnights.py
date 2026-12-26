@@ -84,7 +84,17 @@ def night(seed, lax, tmp):
 
     r.first_buy = first
 
+    late_one = [False]
+    if os.environ.get("LATE"):  # only the first purchase is late: its answer is lost, it reaches the broker LATE s after it was sent
+        prof, slow, latency, kill, dies, shape = "late", 0.0, 0.0, None, None, "flat"
+        delay, live, fill_after = float(os.environ["LATE"]), seed % 2 == 0, (0, 10)[seed // 2 % 2]
+
     def fault(kind, key):
+        if os.environ.get("LATE"):
+            if kind == "place" and not late_one[0]:
+                late_one[0] = True
+                return "late_arrival"
+            return None
         a = at()
         if t0[0] is None or kind not in KINDS or not begin <= a <= begin + length or prof == "quiet":
             return None
