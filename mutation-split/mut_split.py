@@ -6,6 +6,9 @@ mutmut itself makes the mutants, runs the tests and gives the verdicts, and scri
     mut_split.py sum   <plan dir> <parts dir> <parts> [<base>]   add up; red unless every mutant has exactly one verdict;
                                                      and what the survivors in lines that are not in <base> change
 
+    mut_split.py rest  <plan dir> <earlier dir> <dir>  the plan again, with only the mutants that no earlier part has a verdict of
+
+EARLIER=<dir> for `sum`: the part files of the runs before, <dir>/<run>/part-*.json. Their verdicts count, each mutant once.
 Run from the root of a clean checkout of the commit under test.
 """
 from __future__ import annotations
@@ -32,7 +35,8 @@ def commit() -> str:
 
 def assign(plan: dict, parts: int) -> list[list[str]]:
     """Every name in exactly one part: the names, the slowest first, are dealt out in turn."""
-    names = [m["name"] for m in sorted(plan["mutants"], key=lambda m: (-m["worst_s"], m["name"]))]
+    only = set(plan["only"]) if "only" in plan else None
+    names = [m["name"] for m in sorted(plan["mutants"], key=lambda m: (-m["worst_s"], m["name"])) if only is None or m["name"] in only]
     return [names[i::parts] for i in range(parts)]
 
 
@@ -67,6 +71,48 @@ def plan(out: Path) -> int:
     (out / "mutmut-stats.json").write_bytes((get_mutants_dir() / "mutmut-stats.json").read_bytes())
     print(f"\nPLAN {commit()}: {len(rows)} mutants in {len(by_path)} files, made in {t1 - t0:.0f} s; the whole suite once {t2 - t1:.0f} s; "
           f"{sum(1 for r in rows if not r['worst_s'])} without a timed test; if all survived {sum(r['worst_s'] for r in rows) / 3600:.0f} h of one core")
+    return 0
+
+
+def earlier(p: dict, where: Path) -> tuple[dict[str, str], dict[str, list[str]], list[str]]:
+    """The verdicts of the runs before, cut parts too; what does not fit is named, and nothing of that file is taken."""
+    made = {m["name"] for m in p["mutants"]}
+    verdict: dict[str, str] = {}
+    change: dict[str, list[str]] = {}
+    wrong: list[str] = []
+    files = sorted(where.rglob("part-*.json"))
+    if not files:
+        wrong.append(f"no earlier part in {where}")
+    for f in files:
+        d = json.loads(f.read_text(encoding="utf-8"))
+        here = {n: v for n, v in d["verdicts"].items() if v != "not checked"}
+        if d["commit"] != p["commit"] or not d["same_names"] or d["made"] != len(made) or not d["verdicts"].keys() <= made:
+            wrong.append(f"earlier {f.parent.name}/{f.name}: another commit or other mutants")
+        elif verdict.keys() & here.keys():
+            wrong.append(f"earlier {f.parent.name}/{f.name}: mutants that already had a verdict")
+        else:
+            verdict.update(here)
+            change.update(d.get("change", {}))
+        print(f"earlier {f.parent.name}/{f.name}: {len(here)} verdicts, {len(d['verdicts']) - len(here)} without, cut {d['cut']}, exit {d['exit']}")
+    return verdict, change, wrong
+
+
+def rest(plan_dir: Path, where: Path, out: Path) -> int:
+    p = json.loads((plan_dir / "plan.json").read_text(encoding="utf-8"))
+    p.pop("only", None)
+    if p["commit"] != commit():
+        raise SystemExit(f"the plan is of {p['commit']}, this is {commit()}")
+    done, _, wrong = earlier(p, where)
+    if wrong:
+        raise SystemExit("\n".join(wrong))
+    p["only"] = sorted({m["name"] for m in p["mutants"]} - done.keys())
+    if not p["only"]:
+        raise SystemExit("nothing is left: every mutant has a verdict")
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "plan.json").write_text(json.dumps(p), encoding="utf-8")
+    (out / "mutmut-stats.json").write_bytes((plan_dir / "mutmut-stats.json").read_bytes())
+    left = [m["worst_s"] for m in p["mutants"] if m["name"] in set(p["only"])] if len(p["only"]) < 50 else None
+    print(f"REST: {len(done)} have a verdict, {len(p['only'])} have none" + (f", worst {max(left):.0f} s" if left else ""))
     return 0
 
 
@@ -166,6 +212,12 @@ def add_up(plan_dir: Path, parts_dir: Path, parts: int, base: str) -> int:
     verdict: dict[str, str] = {}
     change: dict[str, list[str]] = {}
     tested = 0
+    if os.environ.get("EARLIER"):
+        verdict, change, wrong = earlier(p, Path(os.environ["EARLIER"]))
+        red += wrong
+        tested = len(verdict)
+        if "only" not in p or verdict.keys() & set(p["only"]) or len(verdict) + len(p["only"]) != len(file_of):
+            red.append("the earlier verdicts and this run's mutants do not make the whole, each once")
     for i, want in enumerate(assign(p, parts)):
         f = parts_dir / f"part-{i}.json"
         if not f.exists():
@@ -234,6 +286,8 @@ if __name__ == "__main__":
     what, *a = sys.argv[1:]
     if what == "plan":
         raise SystemExit(plan(Path(a[0]).resolve()))
+    if what == "rest":
+        raise SystemExit(rest(Path(a[0]).resolve(), Path(a[1]).resolve(), Path(a[2]).resolve()))
     if what == "part":
         raise SystemExit(part(Path(a[0]).resolve(), int(a[1]), int(a[2]), Path(a[3]).resolve()))
     raise SystemExit(add_up(Path(a[0]).resolve(), Path(a[1]).resolve(), int(a[2]), a[3] if len(a) > 3 else ""))
