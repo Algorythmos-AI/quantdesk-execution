@@ -221,6 +221,8 @@ def test_a_foreign_buy_in_our_group_is_neither_unknown_nor_cancelled(tmp_path: P
         ({"ABC": 10, "XYZ": 5}, {"XYZ": 5}, []),
         ({"ABC": 10, "XYZ": 6}, {"XYZ": 5}, ["UNKNOWN_POSITION"]),
         ({"ABC": 11, "XYZ": -2}, None, ["UNKNOWN_POSITION", "SHORT_POSITION"]),
+        ({"ABC": 110}, {"ABC": 100}, []),  # the engine's ten, and a delivery no trade holds yet
+        ({"ABC": 111}, {"ABC": 100}, ["UNKNOWN_POSITION"]),
     ],
 )
 def test_position_findings_at_their_boundaries(

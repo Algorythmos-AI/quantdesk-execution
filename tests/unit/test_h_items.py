@@ -11,9 +11,11 @@ from quantdesk_core import ledger
 from quantdesk_core.clock import ET
 
 from doubles.rig import OCC, Rig
+from quantdesk_execution.broker.stream import TradeUpdate
 from quantdesk_execution.lease.lease import Lease
 from quantdesk_execution.outbox.machine import S
 from quantdesk_execution.types import AssetClass, OrderRequest
+from unit.test_t1_t2_exit_and_restart import polls
 
 
 # ---- H1: a partial fill against the wash-trade 403 -------------------------------------------------------------
@@ -67,6 +69,57 @@ def test_h1_when_the_timer_runs_out_it_pages_and_closes_the_filled_shares_with_a
     r.beat()
     r.gw.poll()
     assert sells and t.held == 0 and t.state == "closed"
+
+
+def test_h1_lots_the_stream_shows_filled_after_the_timer_are_the_trades_and_are_sold_with_the_rest(
+    tmp_path: Path,
+) -> None:
+    """Three contracts, one filled, the cancel of the rest lost, no lookup answered: the timer runs out. The other two
+    fill, and only the stream says so."""
+    r = Rig(tmp_path)
+    r.arm(per_trade_max_loss_usd=500)
+    r.quotes.set(OCC, "0.98", "1.00")
+    doc = r.intent(engine="options_clone", option=True, qty=3, limit=1.0, stop=0.5, max_loss=400)
+    assert r.submit(doc).status == "accepted"
+    t = r.trade(doc)
+    r.b.fill(t.entry_cid, "1.00", qty=1)
+    r.b.slow_cancel, r.b.fail_gets = True, 10**6
+    polls(r, 14)
+    assert "H1_PROTECTION_TIMEOUT" in r.pages and t.held == 1
+    r.b.fill(t.entry_cid, "1.00", qty=2)
+    r.gw.on_trade_update(TradeUpdate("fill", r.b.view(r.b.rec(t.entry_cid)), None, 2, 3, "x2", ""))
+    polls(r, 2)
+    assert t.held == 3
+    r.b.slow_cancel, r.b.fail_gets = False, 0
+    r.fill_sells_when_sleeping(OCC)
+    polls(r, 200, until=lambda: not t.active)
+    assert t.state == "closed" and r.b.held_qty(OCC) == 0
+
+
+@pytest.mark.parametrize("unread", [0, 3])
+def test_h1_a_stock_whose_last_shares_the_stream_shows_filled_after_the_timer_has_its_entrys_own_stop_alone(
+    tmp_path: Path, unread: int
+) -> None:
+    """Ten bought, four at the timer, the rest over the stream: the stop of ten the broker made is the trade's, also when
+    the buy cannot be read for `unread` polls, and no second one is sent beside it."""
+    r = Rig(tmp_path)
+    r.arm()
+    _, t = r.entered(fill=False)
+    r.b.fill(t.entry_cid, "20.00", qty=4)
+    r.b.slow_cancel, r.b.fail_gets = True, 10**6
+    r.b.refuse_stop_types.add("limit")  # what the timer sells is not taken: the four are still held
+    polls(r, 14)
+    assert "H1_PROTECTION_TIMEOUT" in r.pages and t.held == 4
+    r.b.fill(t.entry_cid, "20.00", qty=6)
+    own = r.b.stop_leg(t.entry_cid)
+    r.gw.on_trade_update(TradeUpdate("fill", r.b.view(r.b.rec(t.entry_cid)), None, 6, 10, "x2", ""))
+    if unread:
+        polls(r, 2 * unread)
+        assert t.protect_cids == []
+    r.b.slow_cancel, r.b.fail_gets = False, 0
+    polls(r, 6)
+    assert t.held == 10 and (t.stop_broker_id, t.stop_is_leg) == (own.id, True)
+    assert [(s.id, s.qty) for s in r.b.resting_stops("ABC")] == [(own.id, 10)] and t.protect_cids == []
 
 
 # ---- H2: one writer per account --------------------------------------------------------------------------------

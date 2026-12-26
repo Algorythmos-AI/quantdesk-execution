@@ -60,6 +60,12 @@ class Position:
     avg_entry_price: Decimal
     asset_class: AssetClass
     current_price: Decimal | None = None  # the broker's mark: the price of last resort for a collared close (E6)
+    broker_qty: Decimal | None = None  # the broker's own figure, with its fraction (`qty` is whole)
+
+    @property
+    def is_held(self) -> bool:
+        """Something is held: any quantity but zero, a short and a fraction of a share included."""
+        return self.qty != 0 or bool(self.broker_qty)
 
 
 @dataclass(frozen=True)

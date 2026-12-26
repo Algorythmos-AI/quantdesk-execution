@@ -372,6 +372,29 @@ def test_a_completed_parent_that_cannot_be_read_again_adopts_nothing(
     assert _codes(t) == [["ENTRY_FILL_AFTER_OPEN", "10"]]
 
 
+@pytest.mark.parametrize("option", [True, False])
+def test_an_open_trade_books_the_fills_of_an_entry_whose_end_is_known_already(tmp_path: Path, option: bool) -> None:
+    """The last fill came over the stream: the outbox knows it and that the buy has ended, so nothing is looked up."""
+    r = Rig(tmp_path)
+    t = _option(r, qty=2, fill=False, limit=1.0) if option else _entering(r)
+    t.state = "open"
+    r.b.fill(t.entry_cid, "1.00" if option else "20.00")
+    r.outbox.evidence(t.entry_cid, r.b.view(r.b.rec(t.entry_cid)), "STREAM")
+    assert r.outbox.legs[t.entry_cid].terminal and t.held == 0
+    asked = dict(r.b.calls)
+    r.oms._late_entry_fills(t)
+    assert t.held == t.qty and t.avg_entry == Decimal("1.00" if option else "20.00")
+    late = [["ENTRY_FILL_AFTER_OPEN", str(t.qty)]]
+    if option:
+        assert _codes(t) == late and r.b.calls == asked
+    else:  # its stop is the leg that went live with the last fill, never a second one beside it
+        assert _codes(t) == [*late, ["OTO_LEG_ADOPTED"]] and t.stop_broker_id == r.b.stop_leg(t.entry_cid).id
+    t.stop_broker_id = ""  # and with no stop of its own nothing is read for it again at every poll
+    asked, n = dict(r.b.calls), len(t.notes)
+    r.oms._late_entry_fills(t)
+    assert r.b.calls == asked and len(t.notes) == n  # once
+
+
 # ---- sync and _book_sell_legs ----------------------------------------------------------------------------------
 def _working_exit(r: Rig) -> Trade:
     """An open stock trade with a far exit sell left working (its stop cancelled), past the sell timeout."""

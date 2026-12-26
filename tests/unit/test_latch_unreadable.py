@@ -103,7 +103,7 @@ def test_a_loss_latch_and_an_unreadable_one_at_once_disarm_as_a_loss_and_page_th
     assert "DISARMED_LATCH" in codes and "LATCH_DAY" in codes and "LATCH_UNREADABLE" not in codes
 
 
-@pytest.mark.parametrize("damage", ["corrupt", "missing", "another_arming"])
+@pytest.mark.parametrize("damage", ["corrupt", "missing", "another_arming", "another_shape", "too_deep"])
 def test_a_disarm_whose_fault_mark_cannot_be_read_back_counts_as_a_fault(tmp_path: Path, damage: str) -> None:
     """A restart restores the LATCH disarm (journal) but cannot read whether it was a fault: unknown is a fault."""
     r = Rig(tmp_path)
@@ -116,6 +116,8 @@ def test_a_disarm_whose_fault_mark_cannot_be_read_back_counts_as_a_fault(tmp_pat
         f.write_text("{not json", encoding="utf-8")
     elif damage == "missing":
         f.unlink()
+    elif damage != "another_arming":
+        f.write_text("[]" if damage == "another_shape" else "[" * 200_000, encoding="utf-8")
     else:
         f.write_text(json.dumps({"arm": "another", "codes": {}, "latch_fault": False}), encoding="utf-8")
     (r.gw.latches.root / "day").unlink()  # no latch in force: the arming is restored, with its LATCH disarm

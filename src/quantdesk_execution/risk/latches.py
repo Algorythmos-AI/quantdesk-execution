@@ -11,7 +11,7 @@ force: a latch is never assumed away. The day and week latches end with their ke
 nothing in code clears one early. The owner removes a file by hand, which the journal records at the next arming.
 Latched means: entries off and the session disarmed (reason LATCH); exits and protection carry on.
 
-Two latches are standing: they have no date and hold across sessions until the owner removes the file, after finding
+Some latches are standing: they have no date and hold across sessions until the owner removes the file, after finding
 the cause. They are execution faults, not losses:
 
   unprotected     an open trade, with no exit under way, had no resting stop at `unprotected_polls_latch` fresh
@@ -19,6 +19,16 @@ the cause. They are execution faults, not losses:
   stop_slippage   `stop_slips_latch` stop exits since the latch was last cleared each filled past its stop by more
                   than the larger of `stop_slip_r` R and `stop_slip_min_usd` a share: the stops do not hold the
                   planned loss, so sizing on the stop distance is not safe
+  engine_silent   an engine sent no heartbeat for `engine_silent_s` of the session while a trade of its own held
+                  (risk/standing.py, which also closes that engine's trades)
+  exit_not_flat   an engine's exit or flatten of a whole trade was first asked `exit_not_flat_s` ago and the trade
+                  still holds
+  sell_refused    the broker refused a trade's sell `MAX_SELL_REFUSALS` times with none taken in between (a sell this
+                  gateway's own call budget turned away does not count: that blocks the trade, and trips nothing)
+  held_past_close a trade still held a position after its session's close (tripped also when nothing is armed)
+  blind_exits     an engine posted its first blind exit (EXIT_BLIND, EXIT_BLIND_R<n>) of a second trade on one day
+  database_lost   the lease store could not be reached for 45 s while the gateway was armed or held a trade
+                  (risk/database_lost.py, which also closes the trades)
 """
 
 from __future__ import annotations
@@ -32,7 +42,17 @@ from pathlib import Path
 from typing import Final
 
 KINDS: Final = ("week", "day", "correlated")
-STANDING: Final = ("unprotected", "stop_slippage")  # no date: in force until the owner removes the file
+# no date: in force until the owner removes the file
+STANDING: Final = (
+    "unprotected",
+    "stop_slippage",
+    "engine_silent",
+    "exit_not_flat",
+    "sell_refused",
+    "held_past_close",
+    "blind_exits",
+    "database_lost",
+)
 
 
 def week_key(d: dt.date) -> str:

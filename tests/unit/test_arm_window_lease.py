@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import time
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +16,8 @@ from quantdesk_core import ledger
 from doubles.rig import Rig
 from quantdesk_execution import jobs
 from quantdesk_execution.gateway import Gateway
+from quantdesk_execution.lease import bounded
+from quantdesk_execution.lease.bounded import BoundedStore
 from quantdesk_execution.reconcile import eod
 from quantdesk_execution.risk.latches import Latches
 
@@ -217,3 +220,61 @@ def test_one_refusal_list_for_09_20_and_arming(tmp_path: Path, monkeypatch: pyte
     monkeypatch.setattr(Gateway, "common_arm_codes", lambda self, account, *, calendar_covered: ["SHARED_ONLY"])
     assert "SHARED_ONLY" in serve.pre_arm_codes(rec, r.b.account())
     assert "SHARED_ONLY" in jobs.readiness_codes(job)
+
+
+# ---- a lease store whose first answer is slow, or fails once ------------------------------------------------------
+class First:
+    """The lease store as a job finds it: its first `fails` reads fail, and the first takes `first_s`."""
+
+    def __init__(self, store: Any, *, fails: int = 0, first_s: float = 0.0) -> None:
+        self.store, self.fails, self.first_s, self.reads = store, fails, first_s, 0
+
+    def acquire(self, *a: Any) -> Any:
+        return self.store.acquire(*a)
+
+    def current(self, ref: str) -> Any:
+        self.reads += 1
+        if self.reads == 1:
+            time.sleep(self.first_s)
+        if self.reads <= self.fails:
+            raise ConnectionError("no answer")
+        return self.store.current(ref)
+
+
+def test_arm_window_check_reads_the_lease_a_second_time_when_the_first_read_fails(tmp_path: Path) -> None:
+    r, _ = _serve_and_job(tmp_path)
+    r.gw.lease.store = store = First(r.lease_store, fails=1)
+    waits: list[float] = []
+    assert jobs.arm_window_check(r.gw, sleep=waits.append) == jobs.OK
+    assert "ARM_WINDOW_NOT_READY" not in r.pages and store.reads == 2 and waits == [jobs.LEASE_RETRY_S]
+
+
+def test_arm_window_check_passes_when_the_store_s_first_answer_is_later_than_its_limit(tmp_path: Path) -> None:
+    """In small: the store's 2 s limit is 0.15 s here, and a first answer (connect and setup) takes 0.3 s."""
+    r, _ = _serve_and_job(tmp_path)
+    r.gw.lease.store = BoundedStore(First(r.lease_store, first_s=0.3), limit_s=0.15)
+    assert jobs.arm_window_check(r.gw, sleep=lambda _: time.sleep(0.6)) == jobs.OK
+    assert "ARM_WINDOW_NOT_READY" not in r.pages
+
+
+def test_arm_window_check_pages_after_two_reads_of_a_store_that_is_down(tmp_path: Path) -> None:
+    r, _ = _serve_and_job(tmp_path)
+    r.gw.lease.store = store = First(r.lease_store, fails=99)
+    waits: list[float] = []
+    assert jobs.arm_window_check(r.gw, sleep=waits.append) == jobs.REFUSED
+    assert r.pages.count("ARM_WINDOW_NOT_READY") == 1 and store.reads == 2 and len(waits) == 1
+
+
+def test_arm_window_check_does_not_ask_again_about_a_row_it_has_read(tmp_path: Path) -> None:
+    r, serve = _serve_and_job(tmp_path)
+    r.clock.sleep(150)  # the lease has run out: an answer, not a failed read
+    jobs.write_health(serve, r.data / "health.json", "1.0.0")
+    r.gw.lease.store = store = First(r.lease_store)
+    waits: list[float] = []
+    assert jobs.arm_window_check(r.gw, sleep=waits.append) == jobs.REFUSED
+    assert "ARM_WINDOW_NOT_READY" in r.pages and store.reads == 1 and waits == []
+
+
+def test_the_second_read_comes_after_a_slow_setup_and_before_the_store_ends_its_first_call() -> None:
+    """Connect, three statements of setup and the read, at 1.5 s each; the store ends a call at an ask after LINK_S."""
+    assert 5 * 1.5 < bounded.LIMIT_S + jobs.LEASE_RETRY_S < bounded.LINK_S

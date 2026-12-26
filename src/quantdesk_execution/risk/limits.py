@@ -37,6 +37,10 @@ class Limits:
     stop_slip_r: Decimal = Decimal("0.5")  # a stop fill this far past its stop, in R (entry less stop) ...
     stop_slip_min_usd: Decimal = Decimal("0.10")  # ... or this much a share (options: a share of the contract), if more
     stop_slips_latch: int = 2  # ... this many times since the owner last cleared the latch
+    # The standing stops of risk/standing.py: each trips a standing latch of its own.
+    engine_silent_s: float = 600.0  # an engine with a trade held sent no heartbeat for this long, in session
+    exit_not_flat_s: float = 300.0  # an engine's exit of a whole trade, first asked this long ago, has not made it flat
+    first_stop_s: float = 60.0  # F7: a fill with no stop the broker has shown within this long is closed (broker times)
     exit_order_backstop_per_minute: int = 120  # exits are never capped by the entry rate, only by this backstop
     opening_minute: dt.timedelta = dt.timedelta(minutes=1)
     flat_before_close: dt.timedelta = dt.timedelta(minutes=10)

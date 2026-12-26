@@ -132,16 +132,16 @@ def test_a_stop_known_by_client_id_only_is_found_and_left_resting(tmp_path: Path
     assert [s.id for s in r.b.resting_stops("ABC")] == [bid]
 
 
-def test_a_stale_broker_id_is_not_replaced_by_the_client_ids_leg(tmp_path: Path) -> None:
+def test_beside_a_stale_broker_id_the_stop_that_rests_is_the_trades_stop_again(tmp_path: Path) -> None:
     r, t = opened(tmp_path)
     old = t.stop_broker_id
     lose_stop(r, t)
     r.oms.protect(t, *book(r))
-    t.stop_broker_id = old  # a stale id beside a known client id: the id read is the one judged
-    n = len(t.notes)
+    rests, t.stop_broker_id = t.stop_broker_id, old  # a stale id: that stop has ended, and another one rests
+    n, pages = len(t.notes), list(r.pages)
     r.oms.protect(t, *book(r))
-    assert since(t, n) == [["PROTECT_MISSING", "2"], ["STOP_NO_ROOM", "10", "10"]]
-    assert r.pages[-2:] == ["UNPROTECTED_NO_ROOM_T1", "UNPROTECTED_NO_ROOM"]
+    assert since(t, n) == [["PART_STOP_IS_THE_STOP"]] and t.stop_broker_id == rests
+    assert r.pages == pages  # its lots are under a stop: no page says otherwise
 
 
 # ---- protect: a stop that filled closes the trade -------------------------------------------------------------

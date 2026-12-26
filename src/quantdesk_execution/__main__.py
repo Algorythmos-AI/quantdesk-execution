@@ -197,8 +197,10 @@ def main(argv: list[str]) -> int:
         if not got:
             log("refused_to_start", codes=["GATEWAY_ALREADY_RUNNING"])
             return REFUSED
+        gw.auto.started()  # only under the lock: a start that finds an automatic arming still in force suspends
         from quantdesk_core.config import read_broker_keys
 
+        from quantdesk_execution.auto_arm import flat_view
         from quantdesk_execution.broker.stream import TradeUpdatesStream, ws_connector
         from quantdesk_execution.http_api import EngineKeys, Server
 
@@ -217,6 +219,7 @@ def main(argv: list[str]) -> int:
             gw.on_trade_update,
             on_state=gw.on_stream_state,
             connect=ws_connector(settings.proxy_url),
+            log=log,
         )
         threading.Thread(target=stream.run, args=(stop,), name="trade-updates", daemon=True).start()
         srv = Server(gw, EngineKeys.parse(secrets.qd_engine_keys), __version__, settings.internal_port)
@@ -225,10 +228,12 @@ def main(argv: list[str]) -> int:
         from quantdesk_execution.api_client import ApiClient
 
         api = ApiClient(settings.api_url, settings.api_key_id, secrets.qd_publish_key)
+        flat = flat_view.Writer(gw, settings.paths.data, log)
 
         def poll() -> None:
             gw.poll()
             jobs.write_health(gw, settings.paths.health, __version__)
+            flat.write()  # only for a new good view of the broker, under that read's own time; never raises
             if not refused and account_refused(broker, pages, log):  # a poll's first read found another account
                 refused.append(REFUSED)
                 stop.set()

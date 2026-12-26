@@ -14,10 +14,11 @@ from pathlib import Path
 from typing import Any, Final, NamedTuple, Protocol
 
 from quantdesk_core.alerts import PROBE_VERDICTS
-from quantdesk_core.clock import ET, to_utc_iso
+from quantdesk_core.clock import ET, REGULAR_CLOSE, to_utc_iso
 from quantdesk_core.errors import FailClosedError
 from quantdesk_core.hc import HealthChecks
 
+from quantdesk_execution.auto_arm import clean, marker
 from quantdesk_execution.broker.base import Broker, BrokerError, TransportError
 from quantdesk_execution.gateway import (
     DNE_RETRY_S,
@@ -28,6 +29,7 @@ from quantdesk_execution.gateway import (
 )
 from quantdesk_execution.reconcile import deliveries, eod
 from quantdesk_execution.risk.latches import durable_remove, durable_write
+from quantdesk_execution.types import BrokerOrder, Position
 
 OK, FAILED, REFUSED = 0, 1, 3
 HC_SLUG = "qd-execution"
@@ -61,7 +63,13 @@ def write_health(gw: Gateway, path: Path, version: str) -> None:
     durable_write(path, json.dumps(doc))
 
 
-def readiness_codes(gw: Gateway) -> list[str]:
+# The 09:20 check's second read of the lease row comes this long after a first one that failed. The job starts cold: its
+# first read connects and sets the connection up, which can take longer than the store waits (LIMIT_S, 2 s) and goes on
+# meanwhile. The second read has to come before the store would end that call (LINK_S, 10 s after it began).
+LEASE_RETRY_S: Final = 7.0
+
+
+def readiness_codes(gw: Gateway, sleep: Callable[[float], None] = time.sleep) -> list[str]:
     """Why an arming would be refused now, computed from reads only: no poll, no sync, no send, no cancel.
 
     The refusals an arming applies too come from `Gateway.common_arm_codes` (W6), with today's coverage read from a
@@ -83,7 +91,7 @@ def readiness_codes(gw: Gateway) -> list[str]:
     codes = gw.common_arm_codes(acct, calendar_covered=covered)
     if cal is None or (covered and not session):
         codes.append("NO_SESSION_TODAY")
-    codes += serve_codes(gw)
+    codes += serve_codes(gw, sleep)
     return list(dict.fromkeys(codes))
 
 
@@ -104,7 +112,17 @@ def _last_lease(records: list[dict[str, Any]]) -> dict[str, Any] | None:
     return None
 
 
-def serve_codes(gw: Gateway) -> list[str]:
+def _lease_row(gw: Gateway, sleep: Callable[[float], None]) -> tuple[str, int, bool] | None:
+    """The row as the store has it. A read that fails is tried once more: a slow first answer is no reason to page. A
+    row that was read, whatever it says, is not asked for again."""
+    try:
+        return gw.lease.store.current(gw.account_ref)
+    except Exception:  # noqa: BLE001 — the second one speaks for the store
+        sleep(LEASE_RETRY_S)
+        return gw.lease.store.current(gw.account_ref)
+
+
+def serve_codes(gw: Gateway, sleep: Callable[[float], None] = time.sleep) -> list[str]:
     """W1: is the serving gateway running? A job's own holder id is its own (unique per process, E11), so it is never
     compared with the lease's. Running means both:
 
@@ -116,14 +134,14 @@ def serve_codes(gw: Gateway) -> list[str]:
       process writing the health holds the lease (a second serve that started inside the lease's life and could
       not take it writes its own holder and no token).
 
-    Any read that fails, or a document that makes no sense, is GATEWAY_NOT_RUNNING (fail closed). When serve is
-    running, its reconcile and calendar checks (SERVE_CHECKS) are reported as their arming codes."""
+    Any read that fails (the lease row's twice, `_lease_row`), or a document that makes no sense, is
+    GATEWAY_NOT_RUNNING (fail closed). When serve is running, its reconcile and calendar checks (SERVE_CHECKS) are reported as their arming codes."""
     from quantdesk_execution.__main__ import OK as HEALTH_OK
     from quantdesk_execution.__main__ import _health
 
     path = gw.data_dir / "health.json"
     try:
-        cur = gw.lease.store.current(gw.account_ref)
+        cur = _lease_row(gw, sleep)
         last = _last_lease(gw.j.records())
         if cur is None or last is None or not cur[2]:
             return ["GATEWAY_NOT_RUNNING"]
@@ -166,11 +184,11 @@ def account_fields(broker: Broker, out: Callable[[str], object]) -> int:
     return OK
 
 
-def arm_window_check(gw: Gateway) -> int:
+def arm_window_check(gw: Gateway, sleep: Callable[[float], None] = time.sleep) -> int:
     """09:20 NY: would an arming be accepted? Read-only. 0 ready, 3 not ready (each reason logged and paged)."""
     from quantdesk_execution.runtime import log
 
-    codes = readiness_codes(gw)
+    codes = readiness_codes(gw, sleep)
     log("arm_window_check", ready=not codes, codes=codes)
     if codes:
         gw.page("ARM_WINDOW_NOT_READY")
@@ -254,67 +272,343 @@ def pager_check(
     return OK if passed else REFUSED
 
 
+# a read of the end-of-day run that got no answer is asked once more, this much later
+EOD_AGAIN_S: Final = 2.0
+# and not when the run is older than this: from a second try begun by then on, at most five calls are left (the
+# positions again, the fills, the account, the cash flows and the option events), and the run is under 3 minutes
+EOD_AGAIN_BY_S: Final = 110.0
+
+
+class _Asks:
+    """How the end-of-day run reads the broker: once, and once more when no answer came (`TransportError.no_answer`:
+    a timeout, no connection or a dropped one, a proxy's refusal, a 5xx, a 429). Never after a refusal, nor for an
+    answer that cannot be used."""
+
+    def __init__(self, gw: Gateway) -> None:
+        self.sleep, self.monotonic = gw.oms.sleep, gw.monotonic
+        self.began = self.monotonic()
+
+    def __call__[T](self, read: Callable[[], T]) -> T:
+        try:
+            return read()
+        except TransportError as e:
+            if not e.no_answer or self.monotonic() - self.began + EOD_AGAIN_S > EOD_AGAIN_BY_S:
+                raise
+        self.sleep(EOD_AGAIN_S)
+        return read()
+
+
 def eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path) -> int:
+    """16:45 NY: the reconcile and its result file (`_eod_run`), then the first automatic night is judged."""
+    started = gw.ny_now()  # the day and the hour, here and once: midnight or the close during a read changes neither
+    out: dict[str, Any] = {"started": started}
+    code = _eod_run(gw, broker, data_dir, out)
+    return _auto_night(gw, data_dir, started.date(), code, out.get("held"))
+
+
+def _eod_run(gw: Gateway, broker: Broker, data_dir: Path, out: dict[str, Any]) -> int:
     """16:45 NY: journal fills vs the broker's FILL activities. A mismatch pages and blocks the next arming.
+
+    EODF: fills that agree are not enough. From the session's close on, a position the broker still holds, or a trade
+    of ours still open (`eod.open_trades`), is EOD_NOT_FLAT: paged, the next arming blocked and the exit code as for a
+    mismatch. So is an open order at the broker whose client id is in our journal, whatever its leg or its trade says
+    (`eod.open_of_ours`). Only the account and the positions are read before the block and the page, and the open
+    orders too when those show nothing open. An entry given up as absent is over only when they were read and do not
+    hold it, and the positions, read once more after them, still show nothing. No read or write that fails after
+    these takes the outcome away. When several things are true each is paged, and the first of these is the outcome: a
+    mismatch, not flat, the fills or the account not read or another account's (EOD_RECONCILE_BROKER_UNREADABLE), the
+    positions not read (EOD_POSITIONS_UNREADABLE). The last two are failed runs: never OK, and no block. Before the close something still open is not judged: no page and no block for it,
+    and not OK either (refused, EOD_RECONCILE_FAILED). The day and the hour are those of the run's start.
+
+    The account, the positions, the open orders and the fills are each asked once more, 2 s later, when no answer
+    came (`_Asks`); the slowest run is under 3 minutes (docs/reconcile.md section 2).
+
+    A block that cannot be written is paged (EOD_BLOCK_UNWRITTEN) after its own page. A part of the day's
+    record that fails on a night with an outcome above is paged (EOD_RECONCILE_FAILED); on a flat one it is raised.
 
     H4: every run writes `eod/<date>.json`, whatever its outcome, an exception included (written, then re-raised).
     A figure it could not read is null there, never 0. A result file that cannot be written pages; it fails a run
-    that was otherwise OK."""
-    day = gw.ny_date()
-    out: dict[str, Any] = {"code": "EOD_RECONCILE_FAILED", "res": None}
+    that was otherwise OK. `out["held"]` is for the judgement of the night: the positions this run read, None when it
+    could not."""
+    started: dt.datetime = out["started"]
+    out.update(code="EOD_RECONCILE_FAILED", res=None, held=None)
     try:
-        exit_code = _eod_reconcile(gw, broker, data_dir, day, out)
+        with getattr(broker, "one_run", contextlib.nullcontext)():
+            exit_code = _eod_reconcile(gw, broker, _Asks(gw), data_dir, started, out)
     except BaseException:
-        _eod_result(gw, data_dir, day, out)
+        _eod_result(gw, data_dir, started, out)
         raise
-    return exit_code if _eod_result(gw, data_dir, day, out) or exit_code != OK else FAILED
+    return exit_code if _eod_result(gw, data_dir, started, out) or exit_code != OK else FAILED
 
 
-def _eod_reconcile(gw: Gateway, broker: Broker, data_dir: Path, day: dt.date, out: dict[str, Any]) -> int:
-    out["orphans"] = _orphans(gw, broker)
+def _lost_page(data_dir: Path, day: dt.date) -> bool | None:
+    """Was a page of this service lost on `day`: True, False ("none known lost") or None ("not known", which is
+    not clean). The source, with what it can and cannot see, is `auto_arm.clean.own_pages_lost`."""
+    return clean.own_pages_lost(data_dir, day)
+
+
+def _suspend(gw: Gateway, data_dir: Path, code: str) -> None:
+    """Write the suspended marker for a stop this job found. A marker that cannot be written is paged."""
     try:
-        got = broker.fills(day)
-        acct = broker.account()
-    except BrokerError:  # unreachable, or refused (401/403)
-        gw.page("EOD_RECONCILE_BROKER_UNREADABLE")
-        out["code"] = "EOD_RECONCILE_BROKER_UNREADABLE"
-        return FAILED
-    res = eod.compare(eod.journal_fills(gw.oms.s.ob, list(gw.oms.trades.values()), day), got, day)
-    out["res"] = res
+        marker.write(data_dir, code, gw.now())
+    except Exception:  # noqa: BLE001 — told by its page, never raised over the run's outcome
+        gw.log("auto_suspend_unwritten", code=code)
+        gw.page("AUTO_SUSPEND_UNWRITTEN")
+
+
+def _auto_night(gw: Gateway, data_dir: Path, day: dt.date, code: int, held: list[Position] | None) -> int:
+    """The first automatic night's judgement (`auto_arm.clean`), after the reconcile and its result file. Nothing
+    is read or written on a night with no automatic arming, once the first night has passed, or before that day's
+    close (the job run by hand in the session). `held`: the positions the run has read, None when it could not; nothing
+    is asked of the broker here. A night that is not clean is paged (a notice; its reasons are logged). One that the owner
+    ended himself, or whose end is not known, is only logged (`held`). A verdict that
+    could not be written pages and fails a run that was otherwise OK."""
+    if not clean.due(data_dir, day):
+        return code
+    gw.calendar = gw.market.calendar() or gw.calendar
+    close = gw.close_at()
+    if not clean.over(day, gw.now(), close):
+        gw.log("auto_night", judged=False, reasons=["SESSION_NOT_OVER"])
+        return code
     try:
-        flows = broker.cash_flows(day)  # E24: deposits and withdrawals are not P&L
-    except TransportError:
-        flows = Decimal(0)
-        gw.page("EOD_CASH_FLOWS_UNREADABLE")
-    gw.latches.record_day(day, acct.equity - acct.last_equity - flows)
-    try:
-        events = broker.option_events(day)
-    except TransportError:
-        gw.page("EOD_OPTION_EVENTS_UNREADABLE")
-        events = []
-    if deliveries.record(data_dir, day, deliveries.from_events(events), deliveries.kinds(events)):
-        gw.page("OPTION_DELIVERY")  # E14: protected by a plain stop next session; closed only by the owner
-    if not res.ok:
+        records, journal_ok = gw.j.records(), not gw.j.problems
+    except Exception:  # noqa: BLE001 — a journal that cannot be read is not a clean night
+        records, journal_ok = None, False
+    out = clean.settle_night(
+        data_dir,
+        day,
+        gw.now(),
+        positions=held,
+        reconcile_ok=code == OK,
+        journal_ok=journal_ok,
+        records=records,
+        lost_page=_lost_page(data_dir, day),
+        close=close,
+        result_unknown=any(t.result_unknown and t.date == day.isoformat() for t in gw.oms.trades.values()),
+    )
+    if out.verdict is not None:
+        v = out.verdict
+        why_held = {"held": list(v.held)} if v.held else {}
+        gw.log("auto_night", judged=True, clean=v.clean, traded=v.traded, reasons=list(v.reasons), **why_held)
+        if not v.clean:
+            gw.page(clean.NOT_CLEAN)
+    if not out.written:
+        gw.page("AUTO_NIGHT_UNWRITTEN")
+        return FAILED if code == OK else code
+    return code
+
+
+def _eod_reconcile(
+    gw: Gateway, broker: Broker, ask: _Asks, data_dir: Path, started: dt.datetime, out: dict[str, Any]
+) -> int:
+    day = started.date()
+    refused = _another_account(broker, ask)
+    held, read = ([], False) if refused else _positions(broker, ask)
+    # what is known decides, also when the positions were not read. Only our own account's say that a contract is gone
+    symbols = {p.symbol for p in held} if read and broker.account_verified else None
+    trades, outbox = list(gw.oms.trades.values()), gw.oms.s.ob
+    # first what is open whatever the open orders say: it does not wait for their read
+    something_open = bool(held) or bool(eod.open_trades(trades, outbox, symbols, set(), started))
+    not_flat = something_open and _not_flat(gw, data_dir, started, out)
+    if not read and not refused:
+        gw.page("EOD_POSITIONS_UNREADABLE")
+    # one read of the open orders, for the decision below and for the orphans
+    orders, working = (None, None) if refused else _open_orders(broker, ask)
+    out["orphans"] = _orphans(gw, orders)
+    read_again = True
+    if not something_open:  # then an order of ours among them, or an entry given up as absent
+        ours = eod.open_of_ours(outbox, orders or [])
+        something_open = bool(ours) or bool(eod.open_trades(trades, outbox, symbols, working, started))
+        if not something_open and any(t.active for t in trades):
+            # an absent entry would be let go: it can have been filled between the two reads, so the positions again
+            held, read_again = _positions(broker, ask)
+            symbols = {p.symbol for p in held} if read_again else None
+            something_open = bool(held) or bool(eod.open_trades(trades, outbox, symbols, working, started))
+        not_flat = something_open and _not_flat(gw, data_dir, started, out)
+        if not read_again:
+            gw.page("EOD_POSITIONS_UNREADABLE")
+    out["held"] = held if read and read_again else None  # what the night is judged by: these reads, no other
+    unreadable, errors = (True, []) if refused else _eod_records(gw, broker, ask, data_dir, day, out)
+    for code in getattr(broker, "account_refused", ()):  # the policy's codes, as the service pages them at its start
+        gw.page(code)
+    res: eod.EodResult | None = out["res"]
+    if res is not None and not res.ok:
         out["code"] = "RECONCILE_MISMATCH"
-        eod.write_block(data_dir, res)
-        gw.page("RECONCILE_MISMATCH")
-        return REFUSED
-    out["code"] = "OK"
-    return OK
+        _block_and_page(gw, out, "RECONCILE_MISMATCH", lambda: eod.write_block(data_dir, res))
+        _suspend(gw, data_dir, "RECONCILE_MISMATCH")  # also with no arming: the next automatic night stays off
+        exit_code = REFUSED
+    elif not_flat:
+        exit_code = REFUSED
+    elif unreadable:
+        out["code"] = "EOD_RECONCILE_BROKER_UNREADABLE"
+        exit_code = FAILED
+    elif something_open:  # before the close: no fault, and not OK. No page, no block, the code of a run not done
+        if errors:
+            raise errors[0]
+        exit_code = REFUSED
+    elif not read:  # not known to be flat: never OK
+        out["code"] = "EOD_POSITIONS_UNREADABLE"
+        exit_code = FAILED
+    elif errors:  # a flat night whose record could not be made: raised, as any fault of a job is
+        raise errors[0]
+    else:
+        out["code"] = "OK"
+        exit_code = OK
+    if unreadable:
+        gw.page("EOD_RECONCILE_BROKER_UNREADABLE")
+    if errors:  # the outcome above stands; a part of the day's record is missing, and the owner is told that too
+        _log_eod_errors(errors)
+        gw.page("EOD_RECONCILE_FAILED")
+    return exit_code
 
 
-def _orphans(gw: Gateway, broker: Broker) -> int | None:
-    """H4: the open broker orders the journal does not hold, for the end-of-day file; None when unreadable."""
+def _another_account(broker: Broker, ask: _Asks) -> bool:
+    """QD-DEC-0005: a job starts unverified, so this run's own read of the account is put to the owner's policy, as
+    the service's is at its start. True: the key opened another account, and nothing of it is read or judged. An
+    account that cannot be read is not refused: what its key shows as held still counts, `_eod_records` reads it once
+    more, and until a read passes the run is never OK."""
+    if broker.account_verified:
+        return False
     try:
-        return eod.orphans(gw.oms.s.ob, list(gw.oms.trades.values()), broker.open_orders())
-    except Exception:  # noqa: BLE001 — unknown, never 0, and never a reason the reconcile does not run
+        ask(broker.account)
+    except Exception:  # noqa: BLE001 — not read, so nothing is known of it
+        return bool(getattr(broker, "account_refused", ()))
+    return not broker.account_verified
+
+
+def _not_flat(gw: Gateway, data_dir: Path, started: dt.datetime, out: dict[str, Any]) -> bool:
+    """Something is still held or open. Before the close that is not judged (False). From then on the night is not
+    flat, and its block and page go out here, at once: nothing read or written after this can take them away."""
+    if _before_close(gw, started):
+        return False
+    out["code"], out["not_flat"] = eod.NOT_FLAT, True
+    _block_and_page(gw, out, eod.NOT_FLAT, lambda: eod.write_not_flat_block(data_dir, started.date()))
+    return True
+
+
+def _before_close(gw: Gateway, now: dt.datetime) -> bool:
+    """True only when the calendar says that at `now`, the run's start, the day's session had yet to close (13:00 on
+    a half day). No session closes after 16:00, so the 16:45 run asks nobody. With no session that day, or no calendar
+    that answers for it, the night is judged: the stricter way."""
+    if now.time() >= REGULAR_CLOSE:
+        return False
+    try:
+        cal = gw.market.calendar()
+        session = None if cal is None else cal.session_for(now.date())
+    except Exception:  # noqa: BLE001 — nothing says that the session is still open
+        return False
+    return session is not None and now < session.close
+
+
+def _block_and_page(gw: Gateway, out: dict[str, Any], code: str, write: Callable[[], None]) -> None:
+    """The block, then at once its page: a run ended at any later step has done both. A block that cannot be written
+    never takes the page with it; it is paged too (once a run) and noted for the result file, because then nothing
+    refuses the next arming but the owner, who must know it."""
+    told = out.get("block_unwritten", False)
+    try:
+        write()
+        out["block_unwritten"] = False
+    except Exception as e:  # noqa: BLE001 — told by EOD_BLOCK_UNWRITTEN, never raised over the outcome
+        _log_eod_errors([e])
+        out["block_unwritten"] = True
+    gw.page(code)
+    if out["block_unwritten"] and not told:
+        gw.page("EOD_BLOCK_UNWRITTEN")
+
+
+def _eod_records(
+    gw: Gateway, broker: Broker, ask: _Asks, data_dir: Path, day: dt.date, out: dict[str, Any]
+) -> tuple[bool, list[Exception]]:
+    """The fills compared (`out["res"]`), the day's result for the week latch, and the deliveries. Returns whether
+    the fills or the account could not be read (then nothing after them is done), and every other error. It raises
+    nothing: what the run already knows must reach the owner whatever fails here."""
+    try:
+        fills = ask(lambda: broker.fills(day))
+        if getattr(fills, "malformed", 0):  # a row that says no whole quantity: not a comparison to believe
+            return True, []
+        out["res"] = eod.compare(eod.journal_fills(gw.oms.s.ob, list(gw.oms.trades.values()), day), fills, day)
+        acct = ask(broker.account)
+    except BrokerError:  # unreachable, or refused (401/403)
+        return True, []
+    except Exception as e:  # noqa: BLE001 — kept for the caller, which decides what the run ends as
+        return False, [e]
+    if not broker.account_verified:  # read at last, and another account's: neither its fills nor its day are ours
+        out["res"] = None
+        return True, []
+    errors: list[Exception] = []
+    try:
+        try:
+            flows = broker.cash_flows(day)  # E24: deposits and withdrawals are not P&L
+        except TransportError:
+            flows = Decimal(0)
+            gw.page("EOD_CASH_FLOWS_UNREADABLE")
+        gw.latches.record_day(day, acct.equity - acct.last_equity - flows)
+    except Exception as e:  # noqa: BLE001 — as above
+        errors.append(e)
+    try:
+        try:
+            events = broker.option_events(day)
+        except TransportError:
+            gw.page("EOD_OPTION_EVENTS_UNREADABLE")
+            events = []
+        if deliveries.record(data_dir, day, deliveries.from_events(events), deliveries.kinds(events)):
+            gw.page("OPTION_DELIVERY")  # E14: protected by a plain stop next session; closed only by the owner
+    except Exception as e:  # noqa: BLE001 — as above
+        errors.append(e)
+    return False, errors
+
+
+def _log_eod_errors(errors: list[Exception]) -> None:
+    from quantdesk_execution.runtime import log
+
+    log("eod_reconcile_incomplete", errors=[e.__class__.__name__ for e in errors])
+
+
+def _open_orders(broker: Broker, ask: _Asks) -> tuple[list[BrokerOrder] | None, set[str] | None]:
+    """The broker's open orders, None when unreadable; and the client ids an entry given up as absent is looked for
+    in, None also when a row of the answer names none: the entry's own order could be that row."""
+    try:
+        orders = ask(broker.open_orders)
+        return orders, None if getattr(orders, "malformed", 0) else eod.working_ids(orders)
+    except Exception:  # noqa: BLE001 — unknown, never "none", and never a reason the reconcile does not run
+        return None, None
+
+
+def _orphans(gw: Gateway, orders: list[BrokerOrder] | None) -> int | None:
+    """H4: the open broker orders the journal does not hold, for the end-of-day file; None when unreadable."""
+    if orders is None:
+        return None
+    try:
+        return eod.orphans(gw.oms.s.ob, list(gw.oms.trades.values()), orders)
+    except Exception:  # noqa: BLE001 — as above: unknown, never 0
         return None
 
 
-def _eod_result(gw: Gateway, data_dir: Path, day: dt.date, out: dict[str, Any]) -> bool:
-    """Write `eod/<date>.json`; on failure page EOD_RESULT_UNWRITTEN (a notice) and return False. Never raises."""
+def _positions(broker: Broker, ask: _Asks) -> tuple[list[Position], bool]:
+    """EODF: the positions the broker holds at the end of the day, by this run's own read (a row of quantity zero is
+    not one), and whether they were read whole: False when the read failed or a row of it was malformed. What did
+    read is still held."""
     try:
-        eod.write_result(data_dir, day, gw.now(), out["code"], res=out["res"], orphan_count=out.get("orphans"))
+        rows = ask(broker.positions)
+        return [p for p in rows if p.is_held], not getattr(rows, "malformed", 0)
+    except Exception:  # noqa: BLE001 — not known to be flat: never "none held"; the run fails for it
+        return [], False
+
+
+def _eod_result(gw: Gateway, data_dir: Path, started: dt.datetime, out: dict[str, Any]) -> bool:
+    """Write `eod/<date>.json`, for the day of the run's start and stamped with it; on failure page
+    EOD_RESULT_UNWRITTEN (a notice) and return False. Never raises."""
+    try:
+        eod.write_result(
+            data_dir,
+            started.date(),
+            started,
+            out["code"],
+            res=out["res"],
+            orphan_count=out.get("orphans"),
+            block_unwritten=out.get("block_unwritten", False),
+            not_flat=out.get("not_flat", False),
+        )
     except Exception:  # noqa: BLE001 — evidence: its loss is paged, never raised over the reconcile's own outcome
         with contextlib.suppress(Exception):
             gw.page("EOD_RESULT_UNWRITTEN")
