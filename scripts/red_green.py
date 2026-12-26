@@ -14001,6 +14001,7 @@ BREAKS += [
         "a trade that a kill closes is set open",
         ("t.held <= 0 or gw._own_close_due(t):", "t.held <= 0:"),
     ),
+    # covered twice, harmless: `_rest_bare` (risk/database_lost.py) books it too, before `protect` does
     b(
         "DB-7",
         f"{LF}::test_db7_a_sale_the_stream_told_while_no_view_can_be_read_is_booked_before_a_stop_goes_out[1-True-True]",
@@ -14021,6 +14022,7 @@ BREAKS += [
             "            if leg is None or not leg.broker_id or not leg.filled_qty or leg.avg_price is None:",
         ),
     ),
+    # covered twice, harmless: `_rest_bare` (risk/database_lost.py) books it too, before `protect` does
     b(
         "DB-7",
         f"{LF}::test_db7_a_sale_the_stream_told_while_no_view_can_be_read_is_booked_before_a_stop_goes_out[2-True-True]",
@@ -14069,6 +14071,56 @@ BREAKS += [
         (
             "            if leg is None or not leg.broker_id or not leg.filled_qty:",
             "            if leg is None or not leg.broker_id or not leg.filled_qty or len(self.active()) > 1:",
+        ),
+    ),
+    b(
+        "DB-7",
+        f"{LF}::test_db7_the_answer_to_an_exit_that_sold_every_lot_at_once_says_flat_and_closed[1-True-True-True]",
+        "oms/manager.py",
+        "the answer to an exit that sold every lot says it is exiting",
+        (
+            "            if t.exit_cids:  # DB-7",
+            "            if False:  # DB-7",
+        ),
+    ),
+    b(
+        "DB-7",
+        f"{LF}::test_db7_the_answer_to_an_exit_that_sold_every_lot_at_once_says_flat_and_closed[1-False-True-True]",
+        "oms/manager.py",
+        "the answer to an exit whose fill has no price yet says it is exiting",
+        (
+            "            if t.exit_cids:  # DB-7",
+            "            if all(x.avg_price for c in t.exit_cids if (x := self.s.ob.legs.get(c))):  # DB-7",
+        ),
+    ),
+    b(
+        "DB-7",
+        f"{LF}::test_db7_the_answer_to_an_exit_that_sold_every_lot_at_once_says_flat_and_closed[1-True-False-True]",
+        "oms/manager.py",
+        "the answer to an exit says what was sold only with the store lost",
+        (
+            "            if t.exit_cids:  # DB-7",
+            "            if self.s.outage.lost():  # DB-7",
+        ),
+    ),
+    b(
+        "DB-7",
+        f"{LF}::test_db7_the_answer_to_an_exit_that_sold_every_lot_at_once_says_flat_and_closed[2-True-True-True]",
+        "oms/manager.py",
+        "the answer to an exit that sold two lots at once says it is exiting",
+        (
+            "            if t.exit_cids:  # DB-7",
+            "            if t.qty == 1:  # DB-7",
+        ),
+    ),
+    b(
+        "DB-7",
+        f"{LF}::test_db7_the_answer_to_an_exit_that_sold_every_lot_at_once_says_flat_and_closed[1 beside another-True-True-True]",
+        "oms/manager.py",
+        "the answer to an exit beside another trade on the contract says it is exiting",
+        (
+            "            if t.exit_cids:  # DB-7",
+            "            if len(self.active()) == 1:  # DB-7",
         ),
     ),
     b(
@@ -18876,6 +18928,7 @@ BREAKS += [
             "            pass\n",
         ),
     ),
+    # covered twice, harmless: the poll's own loop books it too, before the next sell or stop does
     b(
         "FP-1",
         "unit/test_told_lots.py::test_fp1_a_sell_that_fills_without_its_price_is_followed_by_no_sell_and_no_stop[10.0-lax]",
@@ -19051,6 +19104,13 @@ BREAKS += [
             '            or t.state == "entering"\n            or ((e := legs.get(t.entry_cid)) is not None and e.filled_qty > t.filled_qty)\n',
             "",
         ),
+    ),
+    b(
+        "FP-2",
+        "unit/test_entry_price_shown.py::test_fp2_an_entry_settled_as_never_arrived_and_then_told_as_filled_is_held_too",
+        "oms/manager.py",
+        "an entry settled as never arrived and then told as filled is no lot held",
+        ("            or ((e := legs.get(t.entry_cid)) is not None and e.filled_qty > t.filled_qty)\n", ""),
     ),
     b(
         "FP-2",
@@ -20260,6 +20320,7 @@ BREAKS += [
             "leg.sent_at, leg.ack_unmeasured = leg.sent_at, True",
         ),
     ),
+    # covered twice, harmless: the search at a start books it too, before the next sell does
     b(
         "FF-1",
         f"{GB}::test_ff1_an_exit_asked_before_the_first_poll_finds_the_sell_first",
@@ -22859,6 +22920,13 @@ BREAKS += [
         "oms/manager.py",
         "a price that does not come is not paged",
         ('                self.note_once(t, "FILL_PRICE_MISSING")\n', "                pass\n"),
+    ),
+    b(
+        "KR-1",
+        f"{KR}::test_kr1_the_early_step_pages_nothing_for_a_lot_the_journal_knows_as_sold",
+        ST,
+        "the early step pages a close put off for a lot the journal knows as sold",
+        ("            oms._book_known(t)  # `sync` comes later", "            # `sync` comes later"),
     ),
     b(
         "KR-1",

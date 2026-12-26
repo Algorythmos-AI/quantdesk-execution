@@ -2256,6 +2256,7 @@ the hold of the exit.
 - `test_kr1_a_sell_that_filled_without_a_price_is_not_sold_again`
 - `test_kr1_a_price_that_never_comes_is_paged_and_nothing_is_sold`
 - `test_kr1_the_early_step_sells_no_lot_the_journal_knows_as_sold`
+- `test_kr1_the_early_step_pages_nothing_for_a_lot_the_journal_knows_as_sold`
 - `test_kr1_a_stop_whose_lookup_says_404_once_it_has_ended_is_sold_before_a_new_one`
 - `test_kr1_a_trade_left_without_a_stop_after_its_try_is_closed_in_the_same_poll`
 - `test_kr1_a_first_stop_that_fails_does_not_keep_the_other_trade_from_its_sell`
@@ -2516,6 +2517,7 @@ unit/test_filled_answer.py, the broker's answer to a sell already says what it f
 - `test_db7_a_second_closer_leaves_another_trade_on_the_contract_its_lot_and_its_stop`
 - `test_db7_a_second_closer_never_sells_the_lot_of_another_trade_as_its_own`
 - `test_db7_an_engines_exit_posted_again_after_a_filled_answer_is_a_duplicate_and_sells_nothing`
+- `test_db7_the_answer_to_an_exit_that_sold_every_lot_at_once_says_flat_and_closed`
 
 unit/test_told_between_polls.py, what the outbox knows as sold is booked before a sell or a stop is decided (DB-8):
 
@@ -3131,6 +3133,7 @@ unit/test_entry_price_shown.py. The tests of LO-19 (unit/test_fill_without_price
 - `test_fp2_the_price_of_an_earlier_sale_waits_until_nothing_is_held_and_is_then_booked`
 - `test_fp2_the_price_of_the_stop_the_broker_made_waits_like_the_others`
 - `test_fp2_a_lot_told_and_not_booked_yet_is_held_too`
+- `test_fp2_an_entry_settled_as_never_arrived_and_then_told_as_filled_is_held_too`
 - `test_fp2_no_price_is_read_while_an_entry_can_fill_and_it_is_once_the_entry_has_ended`
 - `test_fp2_a_price_the_stream_tells_while_a_lot_is_held_is_booked`
 - `test_fp2_the_engine_has_its_entry_price_at_the_poll_that_books_the_fill`

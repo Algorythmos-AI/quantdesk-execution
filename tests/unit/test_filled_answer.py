@@ -339,6 +339,26 @@ def test_db7_an_engines_exit_posted_again_after_a_filled_answer_is_a_duplicate_a
     assert s.t.state == "closed" and s.t.exit_reason == "TARGET" and not s.t.held_exits
 
 
+@LAX
+@LOST
+@pytest.mark.parametrize("priced", [True, False])
+@pytest.mark.parametrize("held, another", [(1, False), (2, False), (1, True)], ids=["1", "2", "1 beside another"])
+def test_db7_the_answer_to_an_exit_that_sold_every_lot_at_once_says_flat_and_closed(
+    tmp_path: Path, held: int, another: bool, priced: bool, lost: bool, lax: bool
+) -> None:
+    """The engine is told in the answer itself (docs/engine-api.md), not after the next poll."""
+    s = Answers(tmp_path, lax=lax, held=held, priced=priced)
+    other = with_another(s) if another else None
+    s.store.down = lost
+    s.run_for(10)
+    doc = s.r.intent("exit", engine="options_clone", option=True, qty=held, limit=1.9, stop=None, reason="TARGET")
+    res = s.r.submit(doc)
+    assert (res.status, res.codes) == ("accepted", [])
+    assert (res.detail["flat"], res.detail["state"]) == (True, "closed") and s.t.state == "closed"
+    assert s.sent("place", "limit") and s.r.b.held_qty(OCC) == (1 if other else 0)
+    assert other is None or (other.state, other.held) == ("open", 1)
+
+
 def ends_in_part(s: Answers) -> None:
     """The broker takes what the market has and ends the order, and its answer says both."""
     view = s.r.b.view

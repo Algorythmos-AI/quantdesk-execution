@@ -678,6 +678,27 @@ def test_kr1_the_early_step_sells_no_lot_the_journal_knows_as_sold(
     assert t.held == 0 and not sells(r, OCC)
 
 
+def test_kr1_the_early_step_pages_nothing_for_a_lot_the_journal_knows_as_sold(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The same with no quote: a close put off for want of one is paged, and this trade has nothing left to close."""
+    r, t = _held(tmp_path, lax=True)
+    _start(r, "kill", monkeypatch)
+    slow_broker(r, read=1.0, cancel=20.0)
+    _until(r, lambda: bool(t.exit_hold_stop))
+    r.b._cancel_now(r.b.orders[t.stop_broker_id])
+    leg = r.gw.oms.s.ob.legs[t.protect_cids[0]]
+    earlier = dataclasses.replace(leg, cid=t.trade_id + "-x9", kind="exit", broker_id="b-earlier", state=S.FILLED)
+    earlier.filled_qty, earlier.avg_price = 1, None
+    r.gw.oms.s.ob.legs[earlier.cid] = earlier
+    t.exit_cids.append(earlier.cid)
+    r.quotes.q.pop(OCC, None)
+    r.pages.clear()
+    r.gw.poll()
+    assert t.held == 0 and not sells(r, OCC)
+    assert not [p for p in r.pages if "DEFERRED" in p], r.pages
+
+
 def test_kr1_a_stop_whose_lookup_says_404_once_it_has_ended_is_sold_before_a_new_one(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

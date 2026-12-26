@@ -196,6 +196,39 @@ def test_fp2_a_lot_told_and_not_booked_yet_is_held_too(tmp_path: Path) -> None:
     assert second.held == 0 and r.b.held_qty(OTHER) == 1 and seen == []
 
 
+def test_fp2_an_entry_settled_as_never_arrived_and_then_told_as_filled_is_held_too(tmp_path: Path) -> None:
+    """No lookup finds it for three minutes, and then the stream tells its fill while there is no view to book it by."""
+    r, net = _rig(tmp_path)
+    first = _buy(r)
+    r.b.fill(first.entry_cid, "2.00")
+    polls(r, 4, every=2.0)
+    r.b.fail_next_place = "lost_response"
+
+    def hidden(kind: str, _key: str, body: Any) -> Any:
+        return [x for x in body if x["symbol"] != OTHER] if isinstance(body, list) else None if kind == "cid" else body
+
+    net.change = hidden
+    r.quotes.set(OTHER, "1.98", "2.00")
+    doc = r.intent(engine=ENGINE, symbol="DEF", option=True, occ=OTHER, qty=1, limit=2.0, stop=1.5, max_loss=600)
+    r.submit(doc)
+    second = r.trade(doc)
+    polls(r, 240, every=2.0, until=lambda: second.state == "absent")
+    assert second.state == "absent" and second.held == 0
+    _filled(r, first.stop_broker_id, "1.45")
+    r.gw.poll()
+    assert first.state == "closed" and first.result_unknown
+
+    def dead() -> Any:
+        raise TransportError("timeout")
+
+    r.b.account = dead  # type: ignore[method-assign]
+    r.gw._may_close = lambda: False  # type: ignore[method-assign]
+    _filled(r, second.entry_cid)
+    seen = _price_reads(r, net)
+    polls(r, 40, every=2.0)
+    assert second.state == "absent" and second.held == 0 and r.b.held_qty(OTHER) == 1 and seen == []
+
+
 @pytest.mark.parametrize("ends", ["its time", "refused", "canceled", "never arrived", "filled"])
 def test_fp2_no_price_is_read_while_an_entry_can_fill_and_it_is_once_the_entry_has_ended(
     tmp_path: Path, ends: str
