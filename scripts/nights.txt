@@ -1,0 +1,30 @@
+33334f89a4476f5e1fd23700261624f18f32776a|tests/db_slow.py end10 0,2,5,8,10,11,12,13,14,15,16,18,20,25,30,45,60|-
+33334f89a4476f5e1fd23700261624f18f32776a|tests/db_slow.py end60 0,2,5,8,10,11,12,13,14,15,16,18,20,25,30,45,60|-
+33334f89a4476f5e1fd23700261624f18f32776a|tests/db_slow.py kill10 0,2,5,8,10,11,12,13,14,15,16,18,20,25,30,45,60|-
+33334f89a4476f5e1fd23700261624f18f32776a|tests/db_slow.py kill60 0,2,5,8,10,11,12,13,14,15,16,18,20,25,30,45,60|-
+33334f89a4476f5e1fd23700261624f18f32776a|tests/db_slow.py none 0,2,5,8,10,11,12,13,14,15,16,18,20,25,30,45,60|-
+33334f89a4476f5e1fd23700261624f18f32776a|tests/db_back.py end 0,2,10,12,16,20,30,60|-
+33334f89a4476f5e1fd23700261624f18f32776a|tests/db_back.py kill 0,2,10,12,16,20,30,60|-
+33334f89a4476f5e1fd23700261624f18f32776a|tests/db_facts.py back 45,47,50,52,54,55,56,58,60,65 200|-
+33334f89a4476f5e1fd23700261624f18f32776a|tests/db_facts.py back 50,55,60,80,100,120,150 115,300,900|-
+33334f89a4476f5e1fd23700261624f18f32776a|tests/db_facts.py slow 3,5,7,8 5,30,60,80,100,120|-
+33334f89a4476f5e1fd23700261624f18f32776a|tests/db_facts.py slow 9,10,13 5,30,60,80,100,120|-
+33334f89a4476f5e1fd23700261624f18f32776a|PYTHONHASHSEED=0 tests/killdead.py hidden,strict,kill3,60,94,0,660 hidden,strict,kill3,150,94,0,750 hidden,strict,end,60,94,0,640 hidden,lax,kill3,60,94,0,660|-
+33334f89a4476f5e1fd23700261624f18f32776a|PYTHONHASHSEED=0 tests/killdead.py idonly,strict,kill3,60,0,0,660 idonly,lax,kill3,60,0,0,660 idonly,strict,end,60,0,0,640 idonly,lax,end,60,0,0,640 listonly,strict,kill3,60,0,0,660|-
+33334f89a4476f5e1fd23700261624f18f32776a|PYTHONHASHSEED=0 tests/killdead.py shown,strict,kill3,60,0,0,660 shown,lax,kill3,60,0,0,660 shown,strict,end,60,0,0,640 shown,lax,end,60,0,0,640|-
+33334f89a4476f5e1fd23700261624f18f32776a|PYTHONHASHSEED=0 tests/killdead.py shown,strict,kill3,60,0,300,660 shown,lax,kill3,60,0,300,660 idonly,strict,end,60,0,300,640 hidden,strict,kill3,150,94,300,750|-
+33334f89a4476f5e1fd23700261624f18f32776a|tests/look_price_turn.py --brief --scene a-busy --broker lax|-
+33334f89a4476f5e1fd23700261624f18f32776a|tests/look_price_turn.py --brief --scene a-busy --broker strict|-
+33334f89a4476f5e1fd23700261624f18f32776a|tests/look_price_turn.py --brief --scene a-lost --broker lax|-
+33334f89a4476f5e1fd23700261624f18f32776a|tests/look_price_turn.py --brief --scene a-lost --broker strict|-
+33334f89a4476f5e1fd23700261624f18f32776a|tests/look_price_turn.py --brief --scene a-refused --broker lax|-
+33334f89a4476f5e1fd23700261624f18f32776a|tests/look_price_turn.py --brief --scene a-refused --broker strict|-
+33334f89a4476f5e1fd23700261624f18f32776a|tests/look_price_turn.py --brief --scene b --broker lax|-
+33334f89a4476f5e1fd23700261624f18f32776a|tests/look_price_turn.py --brief --scene b --broker strict|-
+33334f89a4476f5e1fd23700261624f18f32776a|tests/look_price_turn.py --brief --scene c --broker lax|-
+33334f89a4476f5e1fd23700261624f18f32776a|tests/look_price_turn.py --brief --scene c --broker strict|-
+33334f89a4476f5e1fd23700261624f18f32776a|tests/look_price_turn.py --brief --scene d --broker lax|-
+33334f89a4476f5e1fd23700261624f18f32776a|tests/look_price_turn.py --brief --scene d --broker strict|-
+33334f89a4476f5e1fd23700261624f18f32776a|tests/filled_two.py|-
+33334f89a4476f5e1fd23700261624f18f32776a|tests/late_view.py|-
+33334f89a4476f5e1fd23700261624f18f32776a|tests/filled_answer.py|-
