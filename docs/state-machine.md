@@ -142,9 +142,16 @@ again, so no close ever sold. Now such a close looks again before the stop goes 
   for 10 s without a buyer, then the stop goes back and the next try takes a new price; that try may have to wait for
   the lot again. A halt that begins during the looks: the sell is sent, cancelled after 10 s, and the stop goes back. In
   both the lot has no stop from the first cancel on: 16 s with a lot called free 5 s late.
+- **A bid that falls fast.** The old price can cost more than the wait gains. Kill 3, a lot called free 5 s late: with a
+  bid that falls 1 % a second the stop filled about 5 % under its level, with 2 % a second about 27 % under it, where
+  the version without LF-1 filled at the level both times. At 0.5 % a second the two were about the same, and at 0.2 %
+  the lot is sold well above the stop.
+- **What is still not sold.** A lot that is called free later than about 8 s is mostly never sold. A try that our own
+  call budget cuts short counts as a try. With a lot 5 s late, a cancel of 8 s and kill 3 on top of the options engine's
+  exit nothing was sold in 420 s, nor without LF-1.
 - **With the open orders unreadable too.** Before, the stop mostly stayed and the lot was never sold. Now kill 3 or the
-  session's end sells, and that sell can lie alone, with no stop, for 206 to 230 s when the list is gone for 240 s and
-  nobody buys ([reconcile.md](reconcile.md), when the broker cannot be read).
+  session's end sells, and with no buyer that sell can lie alone, with no stop, for up to 188 s when the list is gone
+  for 200 s and the lot is 3 or 5 s late ([reconcile.md](reconcile.md), when the broker cannot be read).
 - **What it does not touch.** The sell still waits for the broker to call the lot free. Every look is checked like the
   first read: fewer lots than the trade holds is `EXIT_POSITION_SHORTFALL`, no answer is `SELL_NO_FRESH_POSITION`. A look
   takes only a call that nobody holds, and leaves two. With the lease store lost it ends when a sell could no longer be
@@ -167,8 +174,8 @@ again, so no close ever sold. Now such a close looks again before the stop goes 
 The price: a lot that is never called free is without its stop for longer. In 150 s, with a cancel that lands at once and
 0.1 s a call, 54 s in all at kill 3, 52 s at the session's end and 36 s with an engine's exit every 10 s, where it was
 10 s, 9 s and 4 s. The looks add at most 8 s to one stretch without a stop; after a cancel that landed late, in the 15 s
-in which an exit holds its place, the two can follow each other (16 s in all, with a cancel of 8 s). A poll, or the answer
-to an exit, can take 8 s longer.
+in which an exit holds its place, the two can follow each other: 16 s in all with a cancel of 8 s, up to 22 s with one of
+5 to 6.5 s, and 24.5 s when each call takes 3 s. A poll, or the answer to an exit, can take 8 s longer.
 
 ### An order no record has (FF-1)
 
