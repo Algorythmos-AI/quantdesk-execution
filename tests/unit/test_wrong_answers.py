@@ -37,7 +37,7 @@ def test_lo5_a_lookup_answered_with_another_order_is_unread(body: Any) -> None:
 
 
 def test_lo5_the_order_that_was_asked_for_is_read() -> None:
-    body = {"id": "b1", "client_order_id": "ours-1", "status": "filled"}
+    body = {"id": "b1", "client_order_id": "ours-1", "status": "filled", "qty": "1", "filled_qty": "1"}
     b = verified_adapter(
         SecretStr("k"),
         SecretStr("s"),

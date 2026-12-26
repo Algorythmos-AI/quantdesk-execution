@@ -151,6 +151,19 @@ def parse_order(o: Mapping[str, Any]) -> BrokerOrder:
     )
 
 
+def parse_one(o: Mapping[str, Any], *, lots: bool = True) -> BrokerOrder:
+    """The one order that was sent or asked for. One that does not say its id, its status, its lots or how many of them
+    filled is no order (ValueError): read as it is, it could not be asked for again, would be neither working nor over, for
+    nothing, or filled with nothing. A missing price is no reason (FP-2), and a status nobody knows is one that may still
+    fill. `lots` False: `qty` is not asked for."""
+    if not all(isinstance(o.get(k), str) and o[k] for k in ("id", "status")):
+        raise ValueError("no order")
+    qty, filled = _dec(o.get("qty")), _dec(o.get("filled_qty"))
+    if filled is None or filled < 0 or (lots and (qty is None or qty <= 0)):
+        raise ValueError("no order")
+    return parse_order(o)
+
+
 def _asset(x: object) -> AssetClass:
     return AssetClass.OPTION if x == "us_option" else AssetClass.STOCK
 
@@ -492,13 +505,14 @@ class AlpacaBroker:
     @staticmethod
     def _asked_for(o: Any, key: str, asked: str) -> BrokerOrder | None:
         """The order a lookup asked for. An answer that is another order, or none, says nothing about the one that was
-        asked for (LO-5): it is an unread answer, never a stop that ended or a fill."""
+        asked for (LO-5): it is an unread answer, never a stop that ended or a fill. The read by the broker's id is good
+        without `qty`: a close needs from it only how the stop ended, and must not wait for more."""
         if o is None:
             return None
         if not isinstance(o, Mapping) or str(o.get(key, "")) != asked:
             raise TransportError("ANOTHER_ORDER")
         try:
-            return parse_order(o)
+            return parse_one(o, lots=key != "id")
         except (ValueError, AttributeError, TypeError) as e:  # its id is right and the rest is no order
             raise TransportError("BAD_ORDER") from e
 
@@ -611,7 +625,7 @@ class AlpacaBroker:
         r = self._send("POST", "/v2/orders", order_body(req), place_pool(req))
         if r.status_code < 300:
             try:
-                return parse_order(r.json())
+                return parse_one(r.json())
             except (ValueError, AttributeError, TypeError) as e:  # not JSON, or JSON that is no order
                 raise TransportError("BAD_JSON") from e
         msg = r.text[:200]

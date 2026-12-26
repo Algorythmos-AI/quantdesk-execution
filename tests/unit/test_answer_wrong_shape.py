@@ -6,6 +6,7 @@ from __future__ import annotations
 import dataclasses
 import datetime as dt
 import json
+from collections.abc import Callable
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -45,7 +46,10 @@ class Answers(RealReads):
     def __init__(self, r: Rig) -> None:
         plain, self.rows = r.b.place, r.b.positions  # the double's own: the adapter counts the calls
         super().__init__(r)
-        self.kind, self.shape, self.spoilt = "", "", 0
+        self.kind, self.spoilt = "", 0
+        self.shape: str | Callable[[dict[str, Any]], Any] = (
+            ""  # one of SHAPES, or what makes the answer of the right one
+        )
 
         def place(req: OrderRequest) -> Any:
             self._taken = plain(req)
@@ -59,8 +63,9 @@ class Answers(RealReads):
         rec = self.r.b.orders[self._taken.id]
         body: Any = self.r.b.wire(rec)
         if f"{rec.side} {rec.type}" == self.kind:
-            bad = SHAPES[self.shape]
-            body, self.kind = body | bad if isinstance(bad, dict) else bad, ""
+            bad = SHAPES[self.shape] if isinstance(self.shape, str) else self.shape(body)
+            merged = isinstance(self.shape, str) and isinstance(bad, dict)
+            body, self.kind = body | bad if merged else bad, ""
             self.spoilt += 1
         return httpx.Response(200, content=json.dumps(body, default=str))
 
@@ -295,10 +300,10 @@ def test_lo22_no_poll_dies_of_the_lookup_of_an_order_that_is_not_settled(tmp_pat
 
 
 # ---- the read by the broker's id -------------------------------------------------------------------------------------
-def _held(tmp: Path, *, lax: bool, end: bool = False) -> tuple[Rig, Answers, Trade]:
-    """One lot under its stop; with `end`, some seconds before this service closes everything for the day."""
+def _held(tmp: Path, *, lax: bool, end: bool = False, qty: int = 1) -> tuple[Rig, Answers, Trade]:
+    """One lot (or `qty`) under its stop; with `end`, some seconds before this service closes everything for the day."""
     r, net = _start(tmp, lax=lax)
-    t = _enter(r)
+    t = _enter(r, qty)
     r.b.fill(t.entry_cid, "2.00")
     polls(r, 6, every=2.0)
     if end:
@@ -386,20 +391,22 @@ def test_lo22_a_close_goes_on_when_the_read_of_its_stop_turns_into_no_order_afte
     assert gap.longest <= 10.0 and took <= 40 and r.b.working(OCC) == []
 
 
-@LANDS
-@pytest.mark.parametrize("bad_s", [10.0, 60.0, 3600.0], ids=["10 s", "60 s", "to the end"])
+@pytest.mark.parametrize("lands", [1.0, 3.0, 8.0])
+@pytest.mark.parametrize("bad_s", [5.0, 10.0, 60.0, 3600.0], ids=["5 s", "10 s", "60 s", "to the end"])
 @WHO
 def test_lo22_a_sell_that_finds_no_buyer_meanwhile_never_leaves_the_lot_bare_for_long(
     tmp_path: Path, who: str, bad_s: float, lands: float
 ) -> None:
     """The limit of it. With no buyer every round of cancel, sell and stop has its short gap, and an engine's exit can go
-    round more often under a short fault than without one: over many scenes at most 19.4 s more in 200 s, and no gap
-    longer than 12.4 s. Under a fault that stays, the stop is left resting. Never more is on offer than is held."""
+    round more often under a short fault than without one: over many scenes at most 19.4 s more in 200 s, and one gap is
+    up to 16 s, as with a lookup that gets no answer (docs/state-machine.md). Under a fault that stays, the stop is left
+    resting. Never more is on offer than is held. The cells with a fault of 10 s or less guard the bound only: they hold
+    without the cure too."""
     r, net, t = _held(tmp_path, lax=True, end=who == "end")
     gap = Gap(r, net, lands=lands, bad_s=bad_s, buyer=False)
     _close(r, t, who, 200)
     assert gap.asked and t.held == r.b.held_qty(OCC) == 1 and gap.over == 0 and _sells(r)
-    assert gap.longest <= 15.0 and gap.total <= 50.0
+    assert gap.longest <= 17.0 and gap.total <= 50.0
 
 
 CLOSERS = ["exit", "flatten", "exit again and again", "kill", "end"]

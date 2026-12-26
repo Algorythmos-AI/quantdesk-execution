@@ -244,6 +244,50 @@ its lots get a second stop: the other lots' stop is not cancelled, since no look
 send timed out is settled by the same rule as one lost in a crash.
 A stock's entry is not looked for: its stop is a leg of it and rests at the broker without this gateway.
 
+## An answer about an order with a field missing
+
+The answer to a send, and a read of one order, must say an `id` and a status (texts), and `filled_qty` (a number, 0 or
+more); the answer to a send and the read by our own id also `qty` (a number above 0). One that does not is no order: the
+send's outcome is unknown and the order is looked up by our own id; a read says nothing, like one that never came. The read
+by the broker's id does not ask for `qty`: a close needs from it only how the stop ended. Each line below comes from a run
+of an entry, a stop and an exit with the field missing, then null, for as long as the run lasted, and of a stock's entry,
+whose stop is a leg of it, with a kill after it. "Same" is the same end as with the whole answer.
+
+| Field | The answer to a send | The read by our own id, the send's answer lost | The read by the broker's id |
+| --- | --- | --- | --- |
+| `id` | no order: looked up, same | no order: says nothing | says nothing |
+| `client_order_id` | `BROKER_ACK_TERMS_DIFFER`; the order is followed as usual | says nothing | same |
+| `symbol`, `type`, `limit_price` | `BROKER_ACK_TERMS_DIFFER`; followed as usual | other terms: says nothing | same |
+| `stop_price` | of a stop: `BROKER_ACK_TERMS_DIFFER`; it is the trade's stop all the same | same | same |
+| `side` | read as a sell: same for an exit or a stop, `BROKER_ACK_TERMS_DIFFER` for an entry | read as a sell: says nothing of an entry, same for an exit | same |
+| `qty` | no order: looked up, same | no order: says nothing | same; `NO_KNOWN_STOP` is paged too when the open orders leave the resting stop out as well |
+| `filled_qty` | no order: looked up, same | no order: says nothing | no order: says nothing |
+| `status` | no order: looked up, same. A text nobody knows is an order that may still fill | no order: says nothing | no order: says nothing |
+| `filled_avg_price` | empty in every answer of the runs: nothing had filled yet | as in the answer to a send | booked without a price, a true state (FP-2): `FILL_PRICE_MISSING` for a stock, same for an option |
+| `order_class`, `submitted_at` | same | same | same |
+| `group_id`, `group_role` | same (a stock's entry; an option's has none) | same | same |
+| `legs` | empty in the runs | empty in the runs | of a stock's entry: its stop rests but is not known as the trade's (`UNPROTECTED_NO_ROOM`, `LATCH_UNPROTECTED`, disarmed), and a kill does not sell the shares |
+
+"Says nothing" by our own id: an exit has sold once, and the trade stays open in the books until a lookup is good or the
+stream tells the fill (`ORDER_OUTCOME_UNKNOWN`, `POSITION_SHORTFALL`, disarmed); an entry is answered `unknown` and gets its
+stop. By the broker's id: before the stop's cancel, the exit is answered not flat, a kill does not sell
+(`EXIT_STOP_UNCONFIRMED`), and the stop stays resting until the read is good; after it, the close goes on.
+
+An order for an amount of money has `notional` and no `qty`. This service sends none; asked for by our own id, it is no order.
+
+The open orders and the trade stream do not ask for these fields. An entry that fills, one such row for as long as it lasts:
+
+- the open orders, `status` missing: the stop rests, and `NO_KNOWN_STOP` is paged though it does. `qty` missing: that
+  page, `UNKNOWN_LEG_EVIDENCE` and disarmed. `filled_qty` missing: same. `side` missing: an entry still working is
+  taken for a sell too many and cancelled (`EXCESS_SELLS_CANCELLED`, disarmed). `submitted_at` missing: the stop
+  rests, and it is paged as one that came too late (`LATCH_UNPROTECTED`, `PROTECT_FAILED_CLOSING`, disarmed). A
+  stock's stop without `group_id`: `UNKNOWN_ORDER`, disarmed; without `symbol`: `EXCESS_SELLS_CANCELLED`, disarmed,
+  the stop rests, and a kill does not sell the shares.
+- the stream's fill, `status` null: the fill is booked and the stop rests, then the update raises and the stream
+  connects again; missing: same. `qty`, `symbol`, `side` or our own id missing: other terms, so the fill is not booked
+  until the entry's time is over (114 s without a stop in the run, disarmed). `filled_qty` missing: the entry ends as
+  filled with nothing, and the lot has no stop to the end of the run (`UNKNOWN_POSITION`, disarmed).
+
 ## When the broker cannot be read (D5, E8)
 
 Every read to an unreachable or 5xx broker backs off per endpoint, 2 s doubling to 60 s, and each failed attempt

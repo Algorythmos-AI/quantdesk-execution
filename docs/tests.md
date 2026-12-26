@@ -2551,6 +2551,16 @@ unit/test_answer_wrong_shape.py, the broker answers with JSON that is no order (
 - `test_lo22_while_the_read_of_the_resting_stop_is_no_order_the_stop_rests_and_the_lot_is_sold_once_after`
 - `test_lo22_each_answer_to_a_lookup_keeps_its_own_meaning`
 
+unit/test_order_half_told.py, an answer about one order does not say its id, its status, its lots or what filled (LO-22):
+
+- `test_lo22_a_close_goes_on_when_an_answer_does_not_say_how_its_order_stands`
+- `test_lo22_an_entry_and_a_stop_are_worked_when_an_answer_does_not_say_how_they_stand`
+- `test_lo22_the_stop_rests_while_its_read_does_not_say_how_it_stands_and_the_lot_is_sold_once_after`
+- `test_lo22_a_read_of_the_resting_stop_that_does_not_say_its_lots_holds_no_close_back`
+- `test_lo22_a_good_answer_is_read_as_it_was`
+- `test_lo22_one_order_that_does_not_say_how_it_stands_and_its_lots_is_no_order`
+- `test_lo22_the_order_list_and_the_stream_take_such_a_row_as_they_did`
+
 unit/test_ordinary_nights.py, seeded nights on which the store answers, compared with what they did before the rule:
 
 - `test_db3_a_cancel_our_own_budget_refuses_on_an_ordinary_day_goes_on_as_before_the_rule`

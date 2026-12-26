@@ -53,6 +53,7 @@ LO = "unit/test_database_lost_reopened.py"
 LF = "unit/test_filled_answer.py"
 TP = "unit/test_told_between_polls.py"
 WS = "unit/test_answer_wrong_shape.py"
+HT = "unit/test_order_half_told.py"
 BREAKS: list[Break] = [
     b(
         "C1",
@@ -14284,7 +14285,7 @@ BREAKS += [
         ),
     ),
     # The limit of this one: a sell that finds no buyer can go round the loop more often under the fault (measured: at most
-    # 19.4 s more in 200 s with neither stop nor sell, no single gap longer than 12.4 s).
+    # 19.4 s more in 200 s with neither stop nor sell, one gap is up to 16 s).
     b(
         "LO-22",
         f"{WS}::test_lo22_a_close_goes_on_when_the_read_of_its_stop_turns_into_no_order_after_the_cancel[exit-lax late-60 s-3.0]",
@@ -14333,6 +14334,76 @@ BREAKS += [
         (
             '            raise TransportError("BAD_ORDER") from e\n\n    def fills',
             '            if key == "id":\n                raise\n            raise TransportError("BAD_ORDER") from e\n\n    def fills',
+        ),
+    ),
+    b(
+        "LO-22",
+        f"{HT}::test_lo22_a_close_goes_on_when_an_answer_does_not_say_how_its_order_stands[exit-status null-its id to the end]",
+        "broker/alpaca.py",
+        "an exit waits for a stop whose read says no status, with neither stop nor sell",
+        (
+            'for k in ("id", "status")):',
+            'for k in ("id",)):',
+        ),
+    ),
+    b(
+        "LO-22",
+        f"{HT}::test_lo22_a_close_goes_on_when_an_answer_does_not_say_how_its_order_stands[exit-id missing-answer]",
+        "broker/alpaca.py",
+        "a sell whose answer has no id is never seen filled",
+        (
+            'for k in ("id", "status")):',
+            'for k in ("status",)):',
+        ),
+    ),
+    b(
+        "LO-22",
+        f"{HT}::test_lo22_a_close_goes_on_when_an_answer_does_not_say_how_its_order_stands[exit-filled missing-its id to the end]",
+        "broker/alpaca.py",
+        "a trade that is sold stays open after a read that does not say what filled",
+        (
+            "if filled is None or filled < 0 or (lots and (qty is None or qty <= 0)):",
+            "if lots and (qty is None or qty <= 0):",
+        ),
+    ),
+    b(
+        "LO-22",
+        f"{HT}::test_lo22_a_close_goes_on_when_an_answer_does_not_say_how_its_order_stands[exit-qty null-answer]",
+        "broker/alpaca.py",
+        "a sell whose answer says no lots is taken for an order of other terms",
+        (
+            "if filled is None or filled < 0 or (lots and (qty is None or qty <= 0)):",
+            "if filled is None or filled < 0:",
+        ),
+    ),
+    b(
+        "LO-22",
+        f"{HT}::test_lo22_a_read_of_the_resting_stop_that_does_not_say_its_lots_holds_no_close_back[kill-qty null-1]",
+        "broker/alpaca.py",
+        "a kill does not sell while the read of the stop does not say its lots",
+        (
+            'return parse_one(o, lots=key != "id")',
+            "return parse_one(o)",
+        ),
+    ),
+    b(
+        "LO-22",
+        f"{HT}::test_lo22_a_close_goes_on_when_an_answer_does_not_say_how_its_order_stands[kill-status missing-its id to the end]",
+        "broker/alpaca.py",
+        "a read of one order without a status is taken for an order",
+        (
+            'return parse_one(o, lots=key != "id")',
+            "return parse_order(o)",
+        ),
+    ),
+    b(
+        "LO-22",
+        f"{HT}::test_lo22_a_close_goes_on_when_an_answer_does_not_say_how_its_order_stands[exit-status null-answer]",
+        "broker/alpaca.py",
+        "the answer to a send without a status is taken for an order",
+        (
+            "return parse_one(r.json())",
+            "return parse_order(r.json())",
         ),
     ),
     b(
