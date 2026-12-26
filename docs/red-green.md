@@ -3277,3 +3277,27 @@ This table comes from one run of all of them on the source of commit `0bf113d`, 
 | KO-1 | `test_ko1_a_late_fill_after_absent_is_told` | the first answer is told for ever (`gateway.py`) | yes | yes |
 | KO-1 | `test_ko1_it_is_a_read_and_nothing_else` | the read changes the kept answer (`gateway.py`) | yes | yes |
 | KO-1 | `test_ko1_an_answer_that_was_given_is_told_as_it_was[accepted]` | any answer is replaced once the outcome is known (`gateway.py`) | yes | yes |
+| KO-1 | `test_ko1_a_refusal_kept_from_a_re_post_is_told_as_it_was` | any answer is replaced once the outcome is known (`gateway.py`) | yes | yes |
+| KO-1 | `test_ko1_with_a_part_bought_and_the_rest_still_working_it_stays_unknown` | a part bought counts as known while the rest still works (`gateway.py`) | yes | yes |
+| FV-1 | `test_fv1_a_full_stop_sells_while_only_the_account_cannot_be_read[503]` | a view that failed is not read again for the closes (`gateway.py`) | yes | yes |
+| FV-1 | `test_fv1_a_full_stop_sells_while_only_the_account_cannot_be_read[403]` | a view that failed is not read again for the closes (`gateway.py`) | yes | yes |
+| FV-1 | `test_fv1_an_exit_goes_out` | a view that failed is not read again for the closes (`gateway.py`) | yes | yes |
+| FV-1 | `test_fv1_a_stop_that_is_gone_rests_again` | a view that failed is not read again for the closes (`gateway.py`) | yes | yes |
+| FV-1 | `test_fv1_a_purchase_that_fills_has_its_stop` | a view that failed is not read again for the closes (`gateway.py`) | yes | yes |
+| FV-1 | `test_fv1_a_stop_that_filled_is_booked_and_nothing_is_sold_again` | a view that failed is not read again for the closes (`gateway.py`) | yes | yes |
+| FV-1 | `test_fv1_the_service_s_own_close_at_the_end_of_the_day` | a view that failed is not read again for the closes (`gateway.py`) | yes | yes |
+| FV-1 | `test_fv1_an_account_read_that_hangs_leaves_time_for_the_closes` | a view that failed is not read again for the closes (`gateway.py`) | yes | yes |
+| FV-1 | `test_fv1_through_the_real_adapter_and_its_call_budget[503]` | a view that failed is not read again for the closes (`gateway.py`) | yes | yes |
+| FV-1 | `test_fv1_an_account_not_yet_found_to_be_ours_gives_no_positions` | what an unchecked account holds is taken for ours (`gateway.py`) | yes | yes |
+| FV-1 | `test_fv1_a_broker_that_answers_nothing_costs_one_more_time_out_in_half_a_minute` | a broker that answers nothing is asked a second time every few seconds (`gateway.py`) | yes | yes |
+| FV-1 | `test_fv1_with_no_trade_open_nothing_more_is_read` | the orders are read with no trade open (`gateway.py`) | yes | yes |
+| FV-2 | `test_fv2_a_damaged_file_never_brings_the_arming_back_armed[torn]` | a damaged file brings the arming back armed (`gateway.py`) | yes | yes |
+| FV-2 | `test_fv2_a_file_that_may_not_be_read` | a damaged file brings the arming back armed (`gateway.py`) | yes | yes |
+| FV-2 | `test_fv2_a_disarm_the_journal_has_too_is_kept_beside_it` | a damaged file brings the arming back armed (`gateway.py`) | yes | yes |
+| FV-2 | `test_fv2_the_armed_marker_goes_while_the_restore_still_waits` | a restore that will come back disarmed still counts as one that waits (`gateway.py`) | yes | yes |
+| FV-2 | `test_fv2_no_file_or_another_arming_s_file_is_the_usual_state[None]` | no file counts as a damaged one (`gateway.py`) | yes | yes |
+| FV-2 | `test_fv2_a_file_that_may_not_be_read` | a file that may not be read counts as none (`gateway.py`) | yes | yes |
+| FV-2 | `test_fv2_a_damaged_file_never_brings_the_arming_back_armed[codes a list]` | a file whose disarms are no table reads as whole (`gateway.py`) | yes | yes |
+| FV-2 | `test_fv2_a_damaged_file_never_brings_the_arming_back_armed[arming a number]` | a file whose arming is no text reads as whole (`gateway.py`) | yes | yes |
+| FV-2 | `test_fv2_a_file_damaged_before_an_arming_was_taken_does_not_disarm_it_at_the_next_start` | a damaged file stays under a new arming (`gateway.py`) | yes | yes |
+| FV-2 | `test_fv2_the_file_is_whole_again_also_when_the_journal_had_the_same_disarm` | a damaged file stays when the journal had the same disarm (`gateway.py`) | yes | yes |
