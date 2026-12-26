@@ -90,7 +90,54 @@ def night(seed, lax, tmp):
         prof, slow, latency, kill, dies, shape = "late", 0.0, 0.0, None, None, "flat"
         delay, live, fill_after = float(os.environ["LATE"]), seed % 2 == 0, (0, 10)[seed // 2 % 2]
 
+    acc, acc_from, acc_asked = os.environ.get("ACC", "").split(":"), [None], [0, 0]  # ACC=<where>:<seconds>:<503|429|403|none|slow>
+    if acc[0]:  # ONLY the account read fails; the orders, the positions and the sends all answer
+        k, j = seed // 2 % 4, seed // 8 % 2
+        prof, latency, kill, dies, fill_after = "acc-" + acc[0], 8.0 * j, None, None, 10 * j  # j: slow cancels and slow fills
+        slow, live = 5.0 if acc[2] == "slow" else 0.0, seed % 2 == 0
+        shape = ("flat", "fall", "crash", "flat")[(k + j) % 4] if acc[0] != "close" else "flat"
+        off = (-20, -3, 0, 4)[k]
+        turn = {"held": 140, "exit": 315, "kill": 205, "restart": 170}.get(acc[0], 30)
+        if acc[0] == "arm":
+            acc_from[0] = n.at("09:47", 30) + dt.timedelta(seconds=off)
+        if acc[0] == "before":  # the purchase of a healthy night is asked at 10:26:00
+            acc_from[0] = n.at("10:26") + dt.timedelta(seconds=(-50, -10, -1, 1)[k])
+        if acc[0] == "close":
+            acc_from[0] = n.at("15:50") + dt.timedelta(seconds=(-600, -45, -3, 1)[k])
+        if acc[0] == "kill":
+            kill = 200.0
+        if acc[0] == "restart":  # the next process starts while the account cannot be read
+            dies = (150.0, 10)
+    if os.environ.get("NOEXIT"):  # the bot's requests to sell are lost, so the lot is held until the service closes
+        through = n._through
+
+        def no_exit(request):
+            if request.method == "POST" and request.url.path == "/v1/intents" and t0[0] is not None and at() > 5:
+                raise __import__("httpx").ConnectError("lost", request=request)
+            return through(request)
+
+        n._through = no_exit
+
+    def acc_fault(kind):
+        if kind == "account":
+            acc_asked[1] += 1
+        if t0[0] is not None and acc_from[0] is None:
+            if acc[0] in ("held", "restart"):
+                acc_from[0] = t0[0] + dt.timedelta(seconds=120)
+            if acc[0] == "kill":
+                acc_from[0] = t0[0] + dt.timedelta(seconds=200 + off)
+            if acc[0] == "exit" and at() >= 310 + off:
+                acc_from[0] = r.clock()
+        if kind != "account" or acc_from[0] is None:
+            return None
+        if not 0 <= (r.clock() - acc_from[0]).total_seconds() < float(acc[1]):
+            return None
+        acc_asked[0] += 1
+        return int(acc[2]) if acc[2].isdigit() else "before"
+
     def fault(kind, key):
+        if acc[0]:
+            return acc_fault(kind)
         if os.environ.get("LATE"):
             if kind == "place" and not late_one[0]:
                 late_one[0] = True
@@ -212,6 +259,8 @@ def night(seed, lax, tmp):
         "answer": [(lambda v: v and [v.get("state"), v.get("status"), v.get("codes"), v.get("filled_qty"), v.get("held")])(r.gw.intent_view(x.entry_id, "options_clone")) for x in n.r.plans] if n.r else None,
         "texts": [[t[0], t[2][:700], t[3]] for t in getattr(n.pages, "texts", [])],
         "day": [{k: x.get(k) for k in ("event", "ts", "day", "trades", "open", "flat", "flat_at_check", "exit_reason", "pnl")} for x in n.bot_rows() if x.get("event") in ("session_end", "verify_flat", "trade_closed")],
+        "acc": acc, "acc_from": acc_from[0] and str(acc_from[0])[11:19], "acc_asked": acc_asked, "bought_at": t0[0] and str(t0[0])[11:19],
+        "arming": [[str(x[0])[11:19], x[1], list(x[2])] for x in n.arming],
         "symbol": sym[0], "page_rows": [[str(x.get("ts"))[11:19], x.get("key") or x.get("page") or str(x)[:200]] for x in n.bot_rows() if x.get("event") == "page"],
         "no_stop": [[str(z[0])[11:19], z[1]] for z in n.without_a_stop()], "all_pages": sorted(set(r.pages)),
     }

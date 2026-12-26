@@ -1,96 +1,174 @@
-f146c40d35e3fca9aa12d6bd508dcfc633cda83b|tests/botnights.py 1150 1 strict 16:06
-f146c40d35e3fca9aa12d6bd508dcfc633cda83b|EXP=2026-12-04 tests/botnights.py 1150 1 strict 16:06
-f146c40d35e3fca9aa12d6bd508dcfc633cda83b|tests/botnights.py 1286 1 strict 16:06
-f146c40d35e3fca9aa12d6bd508dcfc633cda83b|EXP=2026-12-04 tests/botnights.py 1286 1 strict 16:06
-f146c40d35e3fca9aa12d6bd508dcfc633cda83b|tests/botnights.py 1344 1 strict 16:06
-f146c40d35e3fca9aa12d6bd508dcfc633cda83b|EXP=2026-12-04 tests/botnights.py 1344 1 strict 16:06
-f146c40d35e3fca9aa12d6bd508dcfc633cda83b|tests/botnights.py 1480 1 strict 16:06
-f146c40d35e3fca9aa12d6bd508dcfc633cda83b|EXP=2026-12-04 tests/botnights.py 1480 1 strict 16:06
-38818739e43d8fb472c3e55f8fac82f90d2c29e9|tests/botnights.py 1150 1 strict 16:06
-38818739e43d8fb472c3e55f8fac82f90d2c29e9|EXP=2026-12-04 tests/botnights.py 1150 1 strict 16:06
-38818739e43d8fb472c3e55f8fac82f90d2c29e9|tests/botnights.py 1286 1 strict 16:06
-38818739e43d8fb472c3e55f8fac82f90d2c29e9|EXP=2026-12-04 tests/botnights.py 1286 1 strict 16:06
-38818739e43d8fb472c3e55f8fac82f90d2c29e9|tests/botnights.py 1344 1 strict 16:06
-38818739e43d8fb472c3e55f8fac82f90d2c29e9|EXP=2026-12-04 tests/botnights.py 1344 1 strict 16:06
-38818739e43d8fb472c3e55f8fac82f90d2c29e9|tests/botnights.py 1480 1 strict 16:06
-38818739e43d8fb472c3e55f8fac82f90d2c29e9|EXP=2026-12-04 tests/botnights.py 1480 1 strict 16:06
-f146c40d35e3fca9aa12d6bd508dcfc633cda83b|tests/botnights.py 1000 25 strict
-38818739e43d8fb472c3e55f8fac82f90d2c29e9|tests/botnights.py 1000 25 strict
-f146c40d35e3fca9aa12d6bd508dcfc633cda83b|tests/botnights.py 1025 25 strict
-38818739e43d8fb472c3e55f8fac82f90d2c29e9|tests/botnights.py 1025 25 strict
-f146c40d35e3fca9aa12d6bd508dcfc633cda83b|tests/botnights.py 1050 25 strict
-38818739e43d8fb472c3e55f8fac82f90d2c29e9|tests/botnights.py 1050 25 strict
-f146c40d35e3fca9aa12d6bd508dcfc633cda83b|tests/botnights.py 1075 25 strict
-38818739e43d8fb472c3e55f8fac82f90d2c29e9|tests/botnights.py 1075 25 strict
-f146c40d35e3fca9aa12d6bd508dcfc633cda83b|tests/botnights.py 1100 25 strict
-38818739e43d8fb472c3e55f8fac82f90d2c29e9|tests/botnights.py 1100 25 strict
-f146c40d35e3fca9aa12d6bd508dcfc633cda83b|tests/botnights.py 1125 25 strict
-38818739e43d8fb472c3e55f8fac82f90d2c29e9|tests/botnights.py 1125 25 strict
-f146c40d35e3fca9aa12d6bd508dcfc633cda83b|tests/botnights.py 1150 25 strict
-38818739e43d8fb472c3e55f8fac82f90d2c29e9|tests/botnights.py 1150 25 strict
-f146c40d35e3fca9aa12d6bd508dcfc633cda83b|tests/botnights.py 1175 25 strict
-38818739e43d8fb472c3e55f8fac82f90d2c29e9|tests/botnights.py 1175 25 strict
-f146c40d35e3fca9aa12d6bd508dcfc633cda83b|tests/botnights.py 1200 25 strict
-38818739e43d8fb472c3e55f8fac82f90d2c29e9|tests/botnights.py 1200 25 strict
-f146c40d35e3fca9aa12d6bd508dcfc633cda83b|tests/botnights.py 1225 25 strict
-38818739e43d8fb472c3e55f8fac82f90d2c29e9|tests/botnights.py 1225 25 strict
-f146c40d35e3fca9aa12d6bd508dcfc633cda83b|tests/botnights.py 1250 25 strict
-38818739e43d8fb472c3e55f8fac82f90d2c29e9|tests/botnights.py 1250 25 strict
-f146c40d35e3fca9aa12d6bd508dcfc633cda83b|tests/botnights.py 1275 25 strict
-38818739e43d8fb472c3e55f8fac82f90d2c29e9|tests/botnights.py 1275 25 strict
-f146c40d35e3fca9aa12d6bd508dcfc633cda83b|tests/botnights.py 1300 25 strict
-38818739e43d8fb472c3e55f8fac82f90d2c29e9|tests/botnights.py 1300 25 strict
-f146c40d35e3fca9aa12d6bd508dcfc633cda83b|tests/botnights.py 1325 25 strict
-38818739e43d8fb472c3e55f8fac82f90d2c29e9|tests/botnights.py 1325 25 strict
-f146c40d35e3fca9aa12d6bd508dcfc633cda83b|tests/botnights.py 1350 25 strict
-38818739e43d8fb472c3e55f8fac82f90d2c29e9|tests/botnights.py 1350 25 strict
-f146c40d35e3fca9aa12d6bd508dcfc633cda83b|tests/botnights.py 1375 25 strict
-38818739e43d8fb472c3e55f8fac82f90d2c29e9|tests/botnights.py 1375 25 strict
-f146c40d35e3fca9aa12d6bd508dcfc633cda83b|tests/botnights.py 1400 25 strict
-38818739e43d8fb472c3e55f8fac82f90d2c29e9|tests/botnights.py 1400 25 strict
-f146c40d35e3fca9aa12d6bd508dcfc633cda83b|tests/botnights.py 1425 25 strict
-38818739e43d8fb472c3e55f8fac82f90d2c29e9|tests/botnights.py 1425 25 strict
-f146c40d35e3fca9aa12d6bd508dcfc633cda83b|tests/botnights.py 1450 25 strict
-38818739e43d8fb472c3e55f8fac82f90d2c29e9|tests/botnights.py 1450 25 strict
-f146c40d35e3fca9aa12d6bd508dcfc633cda83b|tests/botnights.py 1475 25 strict
-38818739e43d8fb472c3e55f8fac82f90d2c29e9|tests/botnights.py 1475 25 strict
-f146c40d35e3fca9aa12d6bd508dcfc633cda83b|tests/botnights.py 1000 25 lax
-38818739e43d8fb472c3e55f8fac82f90d2c29e9|tests/botnights.py 1000 25 lax
-f146c40d35e3fca9aa12d6bd508dcfc633cda83b|tests/botnights.py 1025 25 lax
-38818739e43d8fb472c3e55f8fac82f90d2c29e9|tests/botnights.py 1025 25 lax
-f146c40d35e3fca9aa12d6bd508dcfc633cda83b|tests/botnights.py 1050 25 lax
-38818739e43d8fb472c3e55f8fac82f90d2c29e9|tests/botnights.py 1050 25 lax
-f146c40d35e3fca9aa12d6bd508dcfc633cda83b|tests/botnights.py 1075 25 lax
-38818739e43d8fb472c3e55f8fac82f90d2c29e9|tests/botnights.py 1075 25 lax
-f146c40d35e3fca9aa12d6bd508dcfc633cda83b|tests/botnights.py 1100 25 lax
-38818739e43d8fb472c3e55f8fac82f90d2c29e9|tests/botnights.py 1100 25 lax
-f146c40d35e3fca9aa12d6bd508dcfc633cda83b|tests/botnights.py 1125 25 lax
-38818739e43d8fb472c3e55f8fac82f90d2c29e9|tests/botnights.py 1125 25 lax
-f146c40d35e3fca9aa12d6bd508dcfc633cda83b|tests/botnights.py 1150 25 lax
-38818739e43d8fb472c3e55f8fac82f90d2c29e9|tests/botnights.py 1150 25 lax
-f146c40d35e3fca9aa12d6bd508dcfc633cda83b|tests/botnights.py 1175 25 lax
-38818739e43d8fb472c3e55f8fac82f90d2c29e9|tests/botnights.py 1175 25 lax
-f146c40d35e3fca9aa12d6bd508dcfc633cda83b|tests/botnights.py 1200 25 lax
-38818739e43d8fb472c3e55f8fac82f90d2c29e9|tests/botnights.py 1200 25 lax
-f146c40d35e3fca9aa12d6bd508dcfc633cda83b|tests/botnights.py 1225 25 lax
-38818739e43d8fb472c3e55f8fac82f90d2c29e9|tests/botnights.py 1225 25 lax
-f146c40d35e3fca9aa12d6bd508dcfc633cda83b|tests/botnights.py 1250 25 lax
-38818739e43d8fb472c3e55f8fac82f90d2c29e9|tests/botnights.py 1250 25 lax
-f146c40d35e3fca9aa12d6bd508dcfc633cda83b|tests/botnights.py 1275 25 lax
-38818739e43d8fb472c3e55f8fac82f90d2c29e9|tests/botnights.py 1275 25 lax
-f146c40d35e3fca9aa12d6bd508dcfc633cda83b|LATE=0 tests/botnights.py 0 4 strict 11:00
-f146c40d35e3fca9aa12d6bd508dcfc633cda83b|LATE=1 tests/botnights.py 0 4 strict 11:00
-f146c40d35e3fca9aa12d6bd508dcfc633cda83b|LATE=2 tests/botnights.py 0 4 strict 11:00
-f146c40d35e3fca9aa12d6bd508dcfc633cda83b|LATE=3 tests/botnights.py 0 4 strict 11:00
-f146c40d35e3fca9aa12d6bd508dcfc633cda83b|LATE=10 tests/botnights.py 0 4 strict 11:00
-f146c40d35e3fca9aa12d6bd508dcfc633cda83b|LATE=30 tests/botnights.py 0 4 strict 11:00
-f146c40d35e3fca9aa12d6bd508dcfc633cda83b|LATE=50 tests/botnights.py 0 4 strict 11:00
-f146c40d35e3fca9aa12d6bd508dcfc633cda83b|LATE=70 tests/botnights.py 0 4 strict 11:00
-f146c40d35e3fca9aa12d6bd508dcfc633cda83b|LATE=90 tests/botnights.py 0 4 strict 11:00
-f146c40d35e3fca9aa12d6bd508dcfc633cda83b|LATE=110 tests/botnights.py 0 4 strict 11:00
-f146c40d35e3fca9aa12d6bd508dcfc633cda83b|LATE=140 tests/botnights.py 0 4 strict 11:00
-f146c40d35e3fca9aa12d6bd508dcfc633cda83b|LATE=200 tests/botnights.py 0 4 strict 11:00
-f146c40d35e3fca9aa12d6bd508dcfc633cda83b|LATE=260 tests/botnights.py 0 4 strict 11:00
-38818739e43d8fb472c3e55f8fac82f90d2c29e9|LATE=0 tests/botnights.py 0 4 strict 11:00
-38818739e43d8fb472c3e55f8fac82f90d2c29e9|LATE=1 tests/botnights.py 0 4 strict 11:00
-38818739e43d8fb472c3e55f8fac82f90d2c29e9|LATE=2 tests/botnights.py 0 4 strict 11:00
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=arm:60:503 tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=arm:60:503 tests/botnights.py 8 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=arm:60:none tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=arm:60:none tests/botnights.py 8 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=arm:60:slow tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=arm:60:slow tests/botnights.py 8 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=arm:60:429 tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=arm:60:403 tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=arm:300:503 tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=arm:300:503 tests/botnights.py 8 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=arm:300:none tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=arm:300:none tests/botnights.py 8 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=arm:300:slow tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=arm:300:slow tests/botnights.py 8 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=arm:300:429 tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=arm:300:403 tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=arm:1800:503 tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=arm:1800:503 tests/botnights.py 8 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=arm:1800:none tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=arm:1800:none tests/botnights.py 8 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=arm:1800:slow tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=arm:1800:slow tests/botnights.py 8 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=arm:1800:429 tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=arm:1800:403 tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=before:60:503 tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=before:60:503 tests/botnights.py 8 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=before:60:none tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=before:60:none tests/botnights.py 8 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=before:60:slow tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=before:60:slow tests/botnights.py 8 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=before:60:429 tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=before:60:403 tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=before:300:503 tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=before:300:503 tests/botnights.py 8 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=before:300:none tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=before:300:none tests/botnights.py 8 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=before:300:slow tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=before:300:slow tests/botnights.py 8 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=before:300:429 tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=before:300:403 tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=before:1800:503 tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=before:1800:503 tests/botnights.py 8 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=before:1800:none tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=before:1800:none tests/botnights.py 8 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=before:1800:slow tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=before:1800:slow tests/botnights.py 8 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=before:1800:429 tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=before:1800:403 tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=held:60:503 tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=held:60:503 tests/botnights.py 8 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=held:60:none tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=held:60:none tests/botnights.py 8 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=held:60:slow tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=held:60:slow tests/botnights.py 8 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=held:60:429 tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=held:60:403 tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=held:300:503 tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=held:300:503 tests/botnights.py 8 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=held:300:none tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=held:300:none tests/botnights.py 8 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=held:300:slow tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=held:300:slow tests/botnights.py 8 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=held:300:429 tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=held:300:403 tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=held:1800:503 tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=held:1800:503 tests/botnights.py 8 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=held:1800:none tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=held:1800:none tests/botnights.py 8 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=held:1800:slow tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=held:1800:slow tests/botnights.py 8 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=held:1800:429 tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=held:1800:403 tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=exit:60:503 tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=exit:60:503 tests/botnights.py 8 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=exit:60:none tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=exit:60:none tests/botnights.py 8 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=exit:60:slow tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=exit:60:slow tests/botnights.py 8 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=exit:60:429 tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=exit:60:403 tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=exit:300:503 tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=exit:300:503 tests/botnights.py 8 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=exit:300:none tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=exit:300:none tests/botnights.py 8 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=exit:300:slow tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=exit:300:slow tests/botnights.py 8 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=exit:300:429 tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=exit:300:403 tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=exit:1800:503 tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=exit:1800:503 tests/botnights.py 8 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=exit:1800:none tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=exit:1800:none tests/botnights.py 8 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=exit:1800:slow tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=exit:1800:slow tests/botnights.py 8 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=exit:1800:429 tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=exit:1800:403 tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=kill:60:503 tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=kill:60:503 tests/botnights.py 8 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=kill:60:none tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=kill:60:none tests/botnights.py 8 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=kill:60:slow tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=kill:60:slow tests/botnights.py 8 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=kill:60:429 tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=kill:60:403 tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=kill:300:503 tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=kill:300:503 tests/botnights.py 8 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=kill:300:none tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=kill:300:none tests/botnights.py 8 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=kill:300:slow tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=kill:300:slow tests/botnights.py 8 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=kill:300:429 tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=kill:300:403 tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=kill:1800:503 tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=kill:1800:503 tests/botnights.py 8 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=kill:1800:none tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=kill:1800:none tests/botnights.py 8 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=kill:1800:slow tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=kill:1800:slow tests/botnights.py 8 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=kill:1800:429 tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=kill:1800:403 tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=restart:60:503 tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=restart:60:slow tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=exit:60:503 tests/botnights.py 0 8 lax 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=exit:60:503 tests/botnights.py 8 8 lax 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=kill:60:503 tests/botnights.py 0 8 lax 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=kill:60:503 tests/botnights.py 8 8 lax 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|EXP=2026-12-04 NOEXIT=1 ACC=close:60:503 tests/botnights.py 0 4 strict 16:06
+5433543fec2e97d0d54053bebcd3feef0b639467|EXP=2026-12-04 NOEXIT=1 ACC=close:60:503 tests/botnights.py 4 4 strict 16:06
+5433543fec2e97d0d54053bebcd3feef0b639467|EXP=2026-12-04 NOEXIT=1 ACC=close:60:503 tests/botnights.py 8 4 strict 16:06
+5433543fec2e97d0d54053bebcd3feef0b639467|EXP=2026-12-04 NOEXIT=1 ACC=close:60:slow tests/botnights.py 0 4 strict 16:06
+5433543fec2e97d0d54053bebcd3feef0b639467|EXP=2026-12-04 NOEXIT=1 ACC=close:60:slow tests/botnights.py 4 4 strict 16:06
+5433543fec2e97d0d54053bebcd3feef0b639467|EXP=2026-12-04 NOEXIT=1 ACC=close:60:slow tests/botnights.py 8 4 strict 16:06
+5433543fec2e97d0d54053bebcd3feef0b639467|EXP=2026-12-04 NOEXIT=1 ACC=close:60:none tests/botnights.py 0 4 strict 16:06
+5433543fec2e97d0d54053bebcd3feef0b639467|EXP=2026-12-04 NOEXIT=1 ACC=close:60:none tests/botnights.py 4 4 strict 16:06
+5433543fec2e97d0d54053bebcd3feef0b639467|EXP=2026-12-04 NOEXIT=1 ACC=close:60:none tests/botnights.py 8 4 strict 16:06
+5433543fec2e97d0d54053bebcd3feef0b639467|EXP=2026-12-04 NOEXIT=1 ACC=close:60:503 tests/botnights.py 0 4 lax 16:06
+5433543fec2e97d0d54053bebcd3feef0b639467|EXP=2026-12-04 NOEXIT=1 ACC=close:60:503 tests/botnights.py 4 4 lax 16:06
+5433543fec2e97d0d54053bebcd3feef0b639467|EXP=2026-12-04 NOEXIT=1 ACC=close:60:503 tests/botnights.py 8 4 lax 16:06
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=restart:300:503 tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=restart:300:slow tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=exit:300:503 tests/botnights.py 0 8 lax 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=exit:300:503 tests/botnights.py 8 8 lax 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=kill:300:503 tests/botnights.py 0 8 lax 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=kill:300:503 tests/botnights.py 8 8 lax 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|EXP=2026-12-04 NOEXIT=1 ACC=close:300:503 tests/botnights.py 0 4 strict 16:06
+5433543fec2e97d0d54053bebcd3feef0b639467|EXP=2026-12-04 NOEXIT=1 ACC=close:300:503 tests/botnights.py 4 4 strict 16:06
+5433543fec2e97d0d54053bebcd3feef0b639467|EXP=2026-12-04 NOEXIT=1 ACC=close:300:503 tests/botnights.py 8 4 strict 16:06
+5433543fec2e97d0d54053bebcd3feef0b639467|EXP=2026-12-04 NOEXIT=1 ACC=close:300:slow tests/botnights.py 0 4 strict 16:06
+5433543fec2e97d0d54053bebcd3feef0b639467|EXP=2026-12-04 NOEXIT=1 ACC=close:300:slow tests/botnights.py 4 4 strict 16:06
+5433543fec2e97d0d54053bebcd3feef0b639467|EXP=2026-12-04 NOEXIT=1 ACC=close:300:slow tests/botnights.py 8 4 strict 16:06
+5433543fec2e97d0d54053bebcd3feef0b639467|EXP=2026-12-04 NOEXIT=1 ACC=close:300:none tests/botnights.py 0 4 strict 16:06
+5433543fec2e97d0d54053bebcd3feef0b639467|EXP=2026-12-04 NOEXIT=1 ACC=close:300:none tests/botnights.py 4 4 strict 16:06
+5433543fec2e97d0d54053bebcd3feef0b639467|EXP=2026-12-04 NOEXIT=1 ACC=close:300:none tests/botnights.py 8 4 strict 16:06
+5433543fec2e97d0d54053bebcd3feef0b639467|EXP=2026-12-04 NOEXIT=1 ACC=close:300:503 tests/botnights.py 0 4 lax 16:06
+5433543fec2e97d0d54053bebcd3feef0b639467|EXP=2026-12-04 NOEXIT=1 ACC=close:300:503 tests/botnights.py 4 4 lax 16:06
+5433543fec2e97d0d54053bebcd3feef0b639467|EXP=2026-12-04 NOEXIT=1 ACC=close:300:503 tests/botnights.py 8 4 lax 16:06
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=restart:1800:503 tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=restart:1800:slow tests/botnights.py 0 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=exit:1800:503 tests/botnights.py 0 8 lax 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=exit:1800:503 tests/botnights.py 8 8 lax 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=kill:1800:503 tests/botnights.py 0 8 lax 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|ACC=kill:1800:503 tests/botnights.py 8 8 lax 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|EXP=2026-12-04 NOEXIT=1 ACC=close:1800:503 tests/botnights.py 0 4 strict 16:06
+5433543fec2e97d0d54053bebcd3feef0b639467|EXP=2026-12-04 NOEXIT=1 ACC=close:1800:503 tests/botnights.py 4 4 strict 16:06
+5433543fec2e97d0d54053bebcd3feef0b639467|EXP=2026-12-04 NOEXIT=1 ACC=close:1800:503 tests/botnights.py 8 4 strict 16:06
+5433543fec2e97d0d54053bebcd3feef0b639467|EXP=2026-12-04 NOEXIT=1 ACC=close:1800:slow tests/botnights.py 0 4 strict 16:06
+5433543fec2e97d0d54053bebcd3feef0b639467|EXP=2026-12-04 NOEXIT=1 ACC=close:1800:slow tests/botnights.py 4 4 strict 16:06
+5433543fec2e97d0d54053bebcd3feef0b639467|EXP=2026-12-04 NOEXIT=1 ACC=close:1800:slow tests/botnights.py 8 4 strict 16:06
+5433543fec2e97d0d54053bebcd3feef0b639467|EXP=2026-12-04 NOEXIT=1 ACC=close:1800:none tests/botnights.py 0 4 strict 16:06
+5433543fec2e97d0d54053bebcd3feef0b639467|EXP=2026-12-04 NOEXIT=1 ACC=close:1800:none tests/botnights.py 4 4 strict 16:06
+5433543fec2e97d0d54053bebcd3feef0b639467|EXP=2026-12-04 NOEXIT=1 ACC=close:1800:none tests/botnights.py 8 4 strict 16:06
+5433543fec2e97d0d54053bebcd3feef0b639467|EXP=2026-12-04 NOEXIT=1 ACC=close:1800:503 tests/botnights.py 0 4 lax 16:06
+5433543fec2e97d0d54053bebcd3feef0b639467|EXP=2026-12-04 NOEXIT=1 ACC=close:1800:503 tests/botnights.py 4 4 lax 16:06
+5433543fec2e97d0d54053bebcd3feef0b639467|EXP=2026-12-04 NOEXIT=1 ACC=close:1800:503 tests/botnights.py 8 4 lax 16:06
