@@ -1,3 +1,11 @@
+ID|SAME=1010 tests/botnights.py 3000 25 strict
+5433543fec2e97d0d54053bebcd3feef0b639467|SAME=1010 tests/botnights.py 3000 25 strict
+ID|SAME=1010 tests/botnights.py 3025 25 strict
+5433543fec2e97d0d54053bebcd3feef0b639467|SAME=1010 tests/botnights.py 3025 25 strict
+ID|SAME=1010 tests/botnights.py 3050 25 strict
+5433543fec2e97d0d54053bebcd3feef0b639467|SAME=1010 tests/botnights.py 3050 25 strict
+ID|SAME=1010 tests/botnights.py 3075 25 strict
+5433543fec2e97d0d54053bebcd3feef0b639467|SAME=1010 tests/botnights.py 3075 25 strict
 ID|ACC=exit:300:429 tests/botnights.py 8 8 strict 11:15
 ID|ACC=exit:1800:429 tests/botnights.py 8 8 strict 11:15
 ID|ACC=arm:60:none tests/botnights.py 0 8 strict 11:15
