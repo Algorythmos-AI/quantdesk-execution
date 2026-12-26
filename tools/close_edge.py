@@ -72,10 +72,10 @@ def go(who, call, land, late, warm, seed, hang=0.0, extra=0, variant="base"):
 def jobs():
     for variant in ("base", "short", "third", "always"):
         for who in ("kill", "exit+kill", "session"):
-            for call in (0.1, 0.2, 0.3):
+            for call in (0.1, 0.5, 1.0):
                 for land in (1.0, 5.0, 8.0):
-                    for late in (0.0, 3.0, 5.0, 7.0):
-                        for seed in range(31, 51): yield ("cure", who, call, land, late, True, seed, 0.0, 10, variant)
+                    for late in (10.0, 15.0, 30.0, 99999.0):
+                        for seed in range(51, 61): yield ("cost", who, call, land, late, True, seed, 0.0, 10, variant)
 if __name__ == "__main__":
     k, n, out = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3]; todo = [j for j in jobs()]
     if len(sys.argv) > 4: todo = [j for j in todo if sys.argv[4] in json.dumps(j)]
