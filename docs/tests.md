@@ -2534,6 +2534,14 @@ unit/test_told_between_polls.py, what the outbox knows as sold is booked before 
 - `test_db8_a_sale_told_before_the_database_was_lost_is_booked_long_before_its_rule_comes`
 - `test_db8_the_rule_for_a_lost_database_sells_no_lot_told_as_sold_after_the_poll_booked`
 
+unit/test_answer_wrong_shape.py, the broker answers with JSON that is no order (LO-22):
+
+- `test_lo22_a_sell_whose_answer_is_no_order_is_the_only_one`
+- `test_lo22_a_sell_whose_answer_is_no_order_and_that_never_fills_is_followed`
+- `test_lo22_a_stop_whose_answer_is_no_order_is_the_trades_stop`
+- `test_lo22_an_entry_whose_answer_is_no_order_is_worked_like_any_other`
+- `test_lo22_no_poll_dies_of_a_row_whose_legs_are_a_number`
+
 unit/test_ordinary_nights.py, seeded nights on which the store answers, compared with what they did before the rule:
 
 - `test_db3_a_cancel_our_own_budget_refuses_on_an_ordinary_day_goes_on_as_before_the_rule`

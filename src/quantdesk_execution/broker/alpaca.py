@@ -442,7 +442,10 @@ class AlpacaBroker:
             raw = self._read("/v2/orders", q, pool=pool)
             if not isinstance(raw, list):
                 raise TransportError("BAD_ORDERS")
-            page = [parse_order(o) for o in raw if isinstance(o, Mapping)]
+            try:
+                page = [parse_order(o) for o in raw if isinstance(o, Mapping)]
+            except (ValueError, AttributeError, TypeError) as e:  # a row that is no order: the list is not read
+                raise TransportError("BAD_ORDERS") from e
             named = [o.get("client_order_id") for o in raw if isinstance(o, Mapping)]
             out.malformed += len(raw) - sum(1 for cid in named if cid and isinstance(cid, str))
             out += page
@@ -606,7 +609,7 @@ class AlpacaBroker:
         if r.status_code < 300:
             try:
                 return parse_order(r.json())
-            except ValueError as e:
+            except (ValueError, AttributeError, TypeError) as e:  # not JSON, or JSON that is no order
                 raise TransportError("BAD_JSON") from e
         msg = r.text[:200]
         if r.status_code == 429:

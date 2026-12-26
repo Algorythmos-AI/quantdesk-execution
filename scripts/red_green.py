@@ -52,6 +52,7 @@ LV = "unit/test_database_lost_delivery.py"
 LO = "unit/test_database_lost_reopened.py"
 LF = "unit/test_filled_answer.py"
 TP = "unit/test_told_between_polls.py"
+WS = "unit/test_answer_wrong_shape.py"
 BREAKS: list[Break] = [
     b(
         "C1",
@@ -14168,6 +14169,36 @@ BREAKS += [
         (
             "        if self.sold_out(t):\n            return True\n",
             "",
+        ),
+    ),
+    b(
+        "LO-22",
+        f"{WS}::test_lo22_a_sell_whose_answer_is_no_order_is_the_only_one[exit-number-late-lax]",
+        "broker/alpaca.py",
+        "an answer that is no order breaks the send of a sell",
+        (
+            "            except (ValueError, AttributeError, TypeError) as e:  # not JSON",
+            "            except ValueError as e:  # not JSON",
+        ),
+    ),
+    b(
+        "LO-22",
+        f"{WS}::test_lo22_an_entry_whose_answer_is_no_order_is_worked_like_any_other[legs a number]",
+        "broker/alpaca.py",
+        "an answer whose legs are no list gives up an entry the broker took",
+        (
+            "            except (ValueError, AttributeError, TypeError) as e:  # not JSON",
+            "            except (ValueError, AttributeError) as e:  # not JSON",
+        ),
+    ),
+    b(
+        "LO-22",
+        f"{WS}::test_lo22_no_poll_dies_of_a_row_whose_legs_are_a_number[open]",
+        "broker/alpaca.py",
+        "every poll dies of a row that is no order",
+        (
+            "            except (ValueError, AttributeError, TypeError) as e:  # a row",
+            "            except ValueError as e:  # a row",
         ),
     ),
     b(
