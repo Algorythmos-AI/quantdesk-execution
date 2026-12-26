@@ -211,10 +211,9 @@ not show, and every send of this one is refused by the lease.
 - **A named limit: no view at all.** While the open orders or the positions cannot be read nothing is closed and nothing
   is disarmed for a stop that was never confirmed (F7): no sell goes out on a view that is not there. `NO_KNOWN_STOP`
   rings about 62 s after the fill.
-- **A named limit: a restart while the entry's own stop has sold a part without a price.** `find_lost` takes the end of that
-  stop only with its price (FX-1), so after a restart the stock trade is held until the price comes: neither kill 3 nor the
-  session's end sells the rest, and no new stop is sent for it. Nothing is sold twice. Without a restart the rest is stopped
-  and sold as ever (FP-1).
+- **A restart while the entry's own stop has sold lots without a price (FX-11).** The stock trade is held until the broker
+  tells how many that stop sold (FX-1), not for how much. Those lots are sold from then on (FP-1); the rest is closed, or
+  gets its stop, at once. While the count itself is not known the trade stays held: nothing is sold and no stop is sent.
 - **A named limit: a restart with the order list and the lookups by id both dead.** The trade is held for the list
   first (FX-4) and only then do the views count that show its stop gone: a stop rests again after about 272 s.
   `NO_STOP_ORDER_UNKNOWN` is paged after 8 s and `NO_KNOWN_STOP` after 58 s.

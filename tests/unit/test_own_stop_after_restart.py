@@ -818,19 +818,18 @@ def test_fx1_a_refused_read_of_the_trade_s_stop_rests_no_second_one_and_leaves_t
     assert t.state == "closed" and t.sold_qty == w.sold() == LOTS and w.wrong == []
 
 
-@pytest.mark.parametrize("says", ["still_working", "no_price", "no_leg"])
+@pytest.mark.parametrize("says", ["still_working", "no_leg"])
 def test_fx1_an_answer_that_does_not_say_what_it_sold_ends_no_hold_and_takes_no_stop(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, says: str
 ) -> None:
-    """A read of the entry that lags: its own stop still works, or it filled and the price is not there yet, or the
-    entry is shown without it."""
+    """A read of the entry that lags: its own stop still works, or the entry is shown without it."""
     w = World(tmp_path, monkeypatch, others=LOTS)
     part_sold(w)
     _rest_goes(w, "raise")
     (raised,) = w.resting()
     t = w.restart()
     real, own = w.r.b.get, _own(w)
-    lags: dict[str, Any] = {"status": "pending_cancel", "filled_qty": 0} if says == "still_working" else {}
+    lags: dict[str, Any] = {"status": "pending_cancel", "filled_qty": 0, "filled_avg_price": None}
 
     def get(broker_id: str, *, priority: bool = False) -> Any:
         o = real(broker_id, priority=priority)
@@ -838,7 +837,7 @@ def test_fx1_an_answer_that_does_not_say_what_it_sold_ends_no_hold_and_takes_no_
             return o
         if says == "no_leg":
             return replace(o, legs=())
-        return replace(o, legs=tuple(replace(x, **{**lags, "filled_avg_price": None}) for x in o.legs))
+        return replace(o, legs=tuple(replace(x, **lags) for x in o.legs))
 
     w.r.b.get = get  # type: ignore[method-assign,assignment]
     placed = len(w.r.b.placed)
@@ -847,6 +846,29 @@ def test_fx1_an_answer_that_does_not_say_what_it_sold_ends_no_hold_and_takes_no_
     assert t.trade_id in w.r.oms.unread and t.stop_broker_id == raised.id and not t.stop_is_leg
     assert len(w.r.b.placed) == placed and [x.id for x in w.resting()] == [raised.id]
     w.r.b.get = real  # type: ignore[method-assign]
+    w.market_takes_every_sell()
+    w.polls(10)
+    assert t.state == "closed" and w.sold() == LOTS and w.wrong == []
+
+
+def test_fx11_a_part_its_own_stop_sold_without_a_price_does_not_keep_the_rest_from_its_close(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The lots are told as sold, and that is all the hold after a restart waits for: its price may never come."""
+    w = World(tmp_path, monkeypatch, others=LOTS)
+    part_sold(w)
+    _rest_goes(w, "raise")
+    t = w.restart()
+    real, own = w.r.b.get, _own(w)
+
+    def get(broker_id: str, *, priority: bool = False) -> Any:
+        o = real(broker_id, priority=priority)
+        if o is None or broker_id != own.parent:
+            return o
+        return replace(o, legs=tuple(replace(x, filled_avg_price=None) for x in o.legs))
+
+    w.r.b.get = get  # type: ignore[method-assign,assignment]
+    w.r.kill(3)
     w.market_takes_every_sell()
     w.polls(10)
     assert t.state == "closed" and w.sold() == LOTS and w.wrong == []

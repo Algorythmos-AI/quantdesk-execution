@@ -3067,3 +3067,13 @@ unit/test_told_lots.py: its lots are sold at once, for every stop and every sell
 - `test_fp1_a_price_told_on_the_next_day_is_booked_too`
 - `test_fp1_lots_once_told_as_sold_stay_sold_whatever_is_told_later`
 - `test_fp1_a_sale_with_its_price_and_an_entry_without_is_a_result_unknown_too`
+
+## FX-11: a restart after the entry's own stop sold without a price
+
+unit/test_own_stop_without_a_price.py: how many it sold ends the hold on the trade, not for how much.
+
+- `test_fx11_after_a_restart_the_rest_is_closed_or_stopped_without_the_price`
+- `test_fx11_the_price_that_comes_later_is_booked_once_and_its_slip_is_judged`
+- `test_fx11_a_count_that_grows_without_a_price_is_never_sold_twice`
+- `test_fx11_while_the_count_itself_is_not_known_the_trade_is_held`
+- `test_fx11_a_part_its_own_stop_sold_without_a_price_does_not_keep_the_rest_from_its_close` (unit/test_own_stop_after_restart.py)

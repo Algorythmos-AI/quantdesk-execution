@@ -20810,13 +20810,23 @@ BREAKS += [
         ),
     ),
     b(
-        "FX-1",
-        f"{OS}::test_fx1_an_answer_that_does_not_say_what_it_sold_ends_no_hold_and_takes_no_stop[no_price]",
+        "FX-11",
+        "unit/test_own_stop_without_a_price.py::test_fx11_after_a_restart_the_rest_is_closed_or_stopped_without_the_price[4-kill 3-price never-lax]",
         "oms/manager.py",
-        "a fill without its price ends the hold",
+        "the rest of the lots waits for the price of those the entry's own stop sold",
         (
-            "        if sl is None or (sl.filled_qty and sl.filled_avg_price is None):\n",
-            "        if sl is None:\n",
+            "        if sl is None:  # the lots it sold",
+            "        if sl is None or (sl.filled_qty and sl.filled_avg_price is None):  # the lots it sold",
+        ),
+    ),
+    b(
+        "FX-11",
+        "unit/test_own_stop_without_a_price.py::test_fx11_a_count_that_grows_without_a_price_is_never_sold_twice[lax]",
+        "oms/trades.py",
+        "lots told as sold without a price are still held",
+        (
+            '        return max(int(self.sells.get(broker_id, ["0"])[0]), self.unpriced.get(broker_id, 0))\n',
+            '        return int(self.sells.get(broker_id, ["0"])[0])\n',
         ),
     ),
     b(
@@ -21173,8 +21183,8 @@ BREAKS += [
         "oms/manager.py",
         "an entry shown without its stop ends the hold",
         (
-            "        if sl is None or (sl.filled_qty and sl.filled_avg_price is None):\n            return\n",
-            "        if sl is None:\n            self._no_own_stop.discard(t.trade_id)\n            return\n        if sl.filled_qty and sl.filled_avg_price is None:\n            return\n",
+            "        if sl is None:  # the lots it sold count without their price, which may never come (FX-11)\n",
+            "        if sl is None:\n            self._no_own_stop.discard(t.trade_id)\n",
         ),
     ),
     b(

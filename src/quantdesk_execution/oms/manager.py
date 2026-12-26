@@ -585,7 +585,7 @@ class OMS:
             return
         if self._book_entry(t):  # FX-10: that read ended the buy's leg, so `_late_entry_fills` never asks for it again
             self.note(t, "ENTRY_FILL_AFTER_OPEN", t.filled_qty)
-        if sl is None or (sl.filled_qty and sl.filled_avg_price is None):
+        if sl is None:  # the lots it sold count without their price, which may never come (FX-11)
             return
         if sl.id != t.stop_broker_id:
             t.group_id = t.group_id or sl.group_id or ""
