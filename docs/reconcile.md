@@ -299,8 +299,10 @@ The open orders do not ask for these fields, and the trade stream asks for three
   the next poll reads the truth. It is not remembered, so a whole message with its execution id is still taken; one
   log line (`stream_update_dropped`) has the names of the fields and nothing else, and nothing is paged. A night in
   which no message is whole, with the stream counted as up, is the night of a stream that says nothing: the same
-  sells, pages and seconds without a stop. `symbol`, `side` or our own id missing: not dropped, other terms, so the
-  fill is not booked until the entry's time is over (114 s without a stop in the run, disarmed; then the stop).
+  sells, pages and seconds without a stop. `symbol`, `side`, `type` or our own id missing, or `limit_price` null: not
+  dropped, other terms, so the fill is not booked until the entry's time is over, and the lot has no stop for all of it
+  (58 s with an entry of 60 s, 114 to 117 s with one of 120 s; disarmed). After that the lot got its stop; in one run
+  with 120 s the trade was closed instead.
 
 ## When the broker cannot be read (D5, E8)
 
@@ -328,16 +330,17 @@ again. The same holds for a list that gets no answer.
 A named limit, a close already running when the list fails: while the last view is under 30 s old a close still runs, its
 stop is taken away and its sell works. When the view turns 30 s old while that sell works, nobody follows it any more: its
 price is not lowered, it is not cancelled, and no stop comes back, for as long as the list stays unreadable. Measured with a
-list that got no answer for 240 s, one trade and no buyer: the sell stood alone for up to 219 s with an engine's exit, 230 s
-with kill 3 and 227 s with the session's end. `NO_KNOWN_STOP` rings. The release before (20116bf), with a fault of 200 s:
-when the list failed as the close began it sent nothing and its stop rested; when it failed 5 s later the sell of kill 3
-stood alone for 184 s, or 201 s with a row of the wrong shape, without that page.
+list that got no answer for 200 s, one lot and no buyer: the sell stood alone for up to 186 s with the options engine's
+exit, 187 s with kill 3 and 191 s with the session's end, the same as in the release before (06194b5). `NO_KNOWN_STOP`
+rings.
 
 A named limit, the same with neither a stop nor a sell: the sell's cancel has been sent, and before the view turns 30 s old
 nobody has read that it landed, for want of a call or because it landed late. Without a view only a stop's cancel is
 followed, not a sell's, so the lots have neither until the list is read again, which can be up to a minute after it answers.
-Measured as above: up to 216 s with an engine's exit, 207 s with kill 3 and 210 s with the session's end. `NO_KNOWN_STOP`
-rings about a minute into it.
+A kill 3 given meanwhile does not end it. Measured as above, the release before and now: 173 and 173 s with kill 3 and the
+session's end, already with cancels that take 1 s; 202 and 180 s with the options engine's exit, only when its stop's cancel
+takes 5 s or more (2 s with up to 4 s). An engine that posts a new exit every 10 s or faster meets it with cancels that land
+at once, too (172 to 190 s). `BROKER_VIEW_STALE` is paged after 31 to 49 s and `NO_KNOWN_STOP` after 77 to 95 s.
 
 A named limit, the read of one order by the broker's id. Wrong from before the exit: the exit is accepted with
 `"flat": false`, the stop rests, and there is one sell after the read is right again. Kill 3 and the session's end send it
