@@ -1234,7 +1234,10 @@ class Gateway:
         if over:  # after its own row in the journal, where a restart looks for them
             for code in sorted(over):
                 self._disarm_row(code)
-        if over or self._disarms_damaged():  # a damaged one is of an earlier arming: it must not disarm this one later
+        damaged = self._disarms_damaged()  # of an earlier arming: told, and not to disarm this one at a later start
+        if damaged:
+            self._page_once("DISARM_FILE_UNREADABLE")
+        if over or damaged:
             self._persist_disarms()
         self._marker(self.armed())
         self.auto.settle([])

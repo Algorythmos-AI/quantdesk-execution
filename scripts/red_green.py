@@ -28101,6 +28101,13 @@ DD = "unit/test_disarm_file_damaged.py"
 BREAKS += [
     b(
         "FV-2",
+        f"{DD}::test_fv2_a_file_damaged_before_an_arming_was_taken_does_not_disarm_it_at_the_next_start",
+        "gateway.py",
+        "a damaged file under a new arming is not told",
+        ('            self._page_once("DISARM_FILE_UNREADABLE")\n', "            pass\n"),
+    ),
+    b(
+        "FV-2",
         f"{DD}::test_fv2_a_damaged_file_never_brings_the_arming_back_armed[torn]",
         "gateway.py",
         "a damaged file brings the arming back armed",
@@ -28166,7 +28173,7 @@ BREAKS += [
         f"{DD}::test_fv2_a_file_damaged_before_an_arming_was_taken_does_not_disarm_it_at_the_next_start",
         "gateway.py",
         "a damaged file stays under a new arming",
-        ("if over or self._disarms_damaged():", "if over:"),
+        ("if over or damaged:", "if over:"),
     ),
     b(
         "FV-2",

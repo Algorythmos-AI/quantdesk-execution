@@ -3314,4 +3314,5 @@ The journal could not take the disarm and the file that did is damaged. A restar
 - `test_fv2_the_armed_marker_goes_while_the_restore_still_waits`
 - `test_fv2_his_next_arming_is_taken`
 - `test_fv2_a_file_damaged_before_an_arming_was_taken_does_not_disarm_it_at_the_next_start`
+- `test_fv2_after_a_disarm_a_damaged_disarm_file_and_a_restart_the_next_automatic_arming_is_refused` (unit/test_auto_arm_holes.py)
 - `test_fv2_the_file_is_whole_again_also_when_the_journal_had_the_same_disarm`

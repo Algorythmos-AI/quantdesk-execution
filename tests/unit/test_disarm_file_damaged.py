@@ -147,6 +147,7 @@ def test_fv2_a_file_damaged_before_an_arming_was_taken_does_not_disarm_it_at_the
     r.arm()
     _polls(r, 2)
     assert r.gw.armed() and json.loads((r.data / "disarms.json").read_text())["codes"] == {}
+    assert r.pages.count("DISARM_FILE_UNREADABLE") == 1
     r.restart()
     _polls(r, 5)
     assert r.gw.armed() and r.gw.disarmed == {}

@@ -236,7 +236,8 @@ the arming you made by hand. It looks at the clock itself, in its first poll.
 
 A disarm file (`disarms.json`) that cannot be read, or that holds something else than it should, may have held a disarm: a
 restart brings your arming back disarmed (`DISARMED_JOURNAL_FAILURE`), and you arm again. A new arming is taken over such a
-file, and the file is written anew. No poll stops at it.
+file, paged as `DISARM_FILE_UNREADABLE`, and the file is written anew. An automatic arming stays refused after a disarm all
+the same: `auto-arm-suspended` keeps it off (`AUTO_SUSPENDED`), not this file. No poll stops at it.
 
 **Another limit, known and left: arm once more.** A report that was already on its way when you armed again, or whose poll
 had read the api a moment before, can reach the api after your new arming, and the api ends whatever it holds. The
