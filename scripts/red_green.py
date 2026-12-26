@@ -12309,8 +12309,8 @@ BREAKS += [
         "gateway.py",
         "a poll with no view is counted",
         (
-            "                self._closing_view()\n            return None",
-            "                self._closing_view()\n            self._finding_views += 1\n            return None",
+            "                self._closing_view(quick=False)\n            return None",
+            "                self._closing_view(quick=False)\n            self._finding_views += 1\n            return None",
         ),
     ),
     b(
@@ -12319,8 +12319,8 @@ BREAKS += [
         "gateway.py",
         "a poll with no view starts the count again",
         (
-            "                self._closing_view()\n            return None",
-            "                self._closing_view()\n            self._finding_views = 0\n            return None",
+            "                self._closing_view(quick=False)\n            return None",
+            "                self._closing_view(quick=False)\n            self._finding_views = 0\n            return None",
         ),
     ),
     b(
@@ -27968,6 +27968,97 @@ BREAKS += [
         "gateway.py",
         "any answer is replaced once the outcome is known",
         ('res.status == "unknown" and self._entry_known(t)', "self._entry_known(t)"),
+    ),
+]
+
+AG = "unit/test_account_unreadable.py"
+BREAKS += [
+    b(
+        "FV-1",
+        f"{AG}::test_fv1_a_full_stop_sells_while_only_the_account_cannot_be_read[503]",
+        "gateway.py",
+        "a view that failed is not read again for the closes",
+        ("elif self.b.account_verified:  # FV-1", "elif False:  # FV-1"),
+    ),
+    b(
+        "FV-1",
+        f"{AG}::test_fv1_a_full_stop_sells_while_only_the_account_cannot_be_read[403]",
+        "gateway.py",
+        "a view that failed is not read again for the closes",
+        ("elif self.b.account_verified:  # FV-1", "elif False:  # FV-1"),
+    ),
+    b(
+        "FV-1",
+        f"{AG}::test_fv1_an_exit_goes_out",
+        "gateway.py",
+        "a view that failed is not read again for the closes",
+        ("elif self.b.account_verified:  # FV-1", "elif False:  # FV-1"),
+    ),
+    b(
+        "FV-1",
+        f"{AG}::test_fv1_a_stop_that_is_gone_rests_again",
+        "gateway.py",
+        "a view that failed is not read again for the closes",
+        ("elif self.b.account_verified:  # FV-1", "elif False:  # FV-1"),
+    ),
+    b(
+        "FV-1",
+        f"{AG}::test_fv1_a_purchase_that_fills_has_its_stop",
+        "gateway.py",
+        "a view that failed is not read again for the closes",
+        ("elif self.b.account_verified:  # FV-1", "elif False:  # FV-1"),
+    ),
+    b(
+        "FV-1",
+        f"{AG}::test_fv1_a_stop_that_filled_is_booked_and_nothing_is_sold_again",
+        "gateway.py",
+        "a view that failed is not read again for the closes",
+        ("elif self.b.account_verified:  # FV-1", "elif False:  # FV-1"),
+    ),
+    b(
+        "FV-1",
+        f"{AG}::test_fv1_the_service_s_own_close_at_the_end_of_the_day",
+        "gateway.py",
+        "a view that failed is not read again for the closes",
+        ("elif self.b.account_verified:  # FV-1", "elif False:  # FV-1"),
+    ),
+    b(
+        "FV-1",
+        f"{AG}::test_fv1_an_account_read_that_hangs_leaves_time_for_the_closes",
+        "gateway.py",
+        "a view that failed is not read again for the closes",
+        ("elif self.b.account_verified:  # FV-1", "elif False:  # FV-1"),
+    ),
+    b(
+        "FV-1",
+        f"{AG}::test_fv1_through_the_real_adapter_and_its_call_budget[503]",
+        "gateway.py",
+        "a view that failed is not read again for the closes",
+        ("elif self.b.account_verified:  # FV-1", "elif False:  # FV-1"),
+    ),
+    b(
+        "FV-1",
+        f"{AG}::test_fv1_an_account_not_yet_found_to_be_ours_gives_no_positions",
+        "gateway.py",
+        "what an unchecked account holds is taken for ours",
+        ("elif self.b.account_verified:  # FV-1", "elif True:  # FV-1"),
+    ),
+    b(
+        "FV-1",
+        f"{AG}::test_fv1_a_broker_that_answers_nothing_costs_one_more_time_out_in_half_a_minute",
+        "gateway.py",
+        "a broker that answers nothing is asked a second time every few seconds",
+        ("soon = quick and self", "soon = self"),
+    ),
+    b(
+        "FV-1",
+        f"{AG}::test_fv1_with_no_trade_open_nothing_more_is_read",
+        "gateway.py",
+        "the orders are read with no trade open",
+        (
+            "if asked or self._may_close() or not self.oms.active():\n            return",
+            "if asked or self._may_close():\n            return",
+        ),
     ),
 ]
 

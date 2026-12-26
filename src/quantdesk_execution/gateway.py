@@ -1491,6 +1491,8 @@ class Gateway:
         except BrokerError as e:  # unreachable, or refused (a 401/403 key): no view, the poll goes on (QD-DEC-0005)
             if e.args[:1] == ("RATE_BUDGET",):
                 self._closing_view()
+            elif self.b.account_verified:  # FV-1: the stop, an exit and a kill wait for no read they do not need
+                self._closing_view(quick=False)
             return None
         positions_at = self.now()  # T3x: the positions read has just come back; the clock read below may take long
         clock = None
@@ -1522,12 +1524,14 @@ class Gateway:
         self.last_account = account
         return account
 
-    def _closing_view(self) -> None:
-        """LO-4: no routine call is left for a view, and the last one is too old to act on. With a trade open its
+    def _closing_view(self, quick: bool = True) -> None:
+        """LO-4: no routine call is left for a view, or one of its reads failed (FV-1), and the last one is too old to
+        act on. With a trade open its
         stop, an exit or a kill must not wait for the minute to pass: the open orders and the positions, and nothing
         else, are read as priority calls. At most once in SNAPSHOT_MAX_AGE_S, so four of the protective calls a minute.
         One that failed is tried again after CLOSING_RETRY_S while the budget has room for a close, this try and the
         next, or, with more trades open, a close of each and this try (LO-20); one that was not sent is no try (LO-13).
+        Not so `quick` after a read that failed: a broker that answers nothing would cost most polls a second time-out.
         It is no view: the account is not read, no entry is taken on it, reconcile and the latches do not run on it,
         and `view_fresh`, the fitness and BROKER_VIEW_STALE say what they say without it."""
         calls = getattr(self.b, "budget", None)
@@ -1535,7 +1539,7 @@ class Gateway:
             budget.CLOSE_CALLS + 2 * budget.CLOSING_CALLS,
             budget.CLOSE_CALLS * len(self.oms.active()) + budget.CLOSING_CALLS,
         )
-        soon = self._closing_failed and calls is not None and calls.room(need)
+        soon = quick and self._closing_failed and calls is not None and calls.room(need)
         asked = self._within(self._closing_asked, CLOSING_RETRY_S if soon else SNAPSHOT_MAX_AGE_S)
         if asked or self._may_close() or not self.oms.active():
             return
