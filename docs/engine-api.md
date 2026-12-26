@@ -98,7 +98,10 @@ the entry is refused (`BROKER_REJECTED_<http status>` or `NOT_PLACED`); not know
 - `cancel` with `target_intent_id`: withdraw the target entry's working order (below).
 
 **Before any sell** the gateway reads the position fresh from the broker, sells at most its `qty_available`, and never
-more than the trade's own lots. When the account holds fewer shares than the trade (a lot closed by hand), the stop is
+more than the trade's own lots. When the broker calls none of them free just after the stop has ended, the gateway looks
+again for 3 s, and for 8 s at the second and third try, before the stop goes back (state-machine.md, LF-1): the answer to
+such an exit can take that much longer, and an engine that gave up waiting for it asks for the intent's status, as after any
+lost answer. When the account holds fewer shares than the trade (a lot closed by hand), the stop is
 left in place, nothing is sold, and `EXIT_POSITION_SHORTFALL` is paged. A resting stop is cancelled only once the
 cancel, the read that confirms it, the fresh read, the sell and a re-rest are held in the protective budget
 (`broker/budget.py`), with the lease store lost also three more for taking the sell back (docs/kill-states.md,

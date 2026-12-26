@@ -23,7 +23,7 @@ with its 60 s marker, its spool and its ledger line, and when it is lost entries
 | The trade | Codes |
 |---|---|
 | has no stop, or it is not known | `NO_KNOWN_STOP` (for a minute, whatever the reason), `NO_STOP_ORDER_UNKNOWN`, `DATABASE_LOST_NO_STOP`, `DATABASE_LOST_CHECK_FAILED` (the rule that protects a trade in an outage has itself failed), `PROTECT_MISSING`, `UNPROTECTED_NO_ROOM`, `H1_PROTECTION_TIMEOUT`, `LATCH_UNPROTECTED`, `PROTECTED_SHORTFALL` and `STOP_UNDERSIZED` (some lots without a stop), `STOP_LIMIT_UNFILLED` (reached, not filled) |
-| cannot be closed, or is not one the system manages | `SELL_REFUSED_REPEATEDLY`, `LATCH_SELL_REFUSED`, `FLATTEN_LADDER_EXHAUSTED`, `FLATTEN_NOT_FLAT`, `CLOSE_NOT_KNOWN`, `CANNOT_CLOSE` (no sale could be sent for five minutes), `EOD_NOT_FLAT`, `SHORT_POSITION`, `UNKNOWN_POSITION`, `SHORT_DELIVERY`, `OPTION_DELIVERY` (stock is held, and nothing can protect it before the open), `PROTECT_FAILED_CLOSING` (bare while it is closed), `LATCH_EXIT_NOT_FLAT`, `LATCH_HELD_PAST_CLOSE` |
+| cannot be closed, or is not one the system manages | `SELL_REFUSED_REPEATEDLY`, `LATCH_SELL_REFUSED`, `FLATTEN_LADDER_EXHAUSTED`, `EXIT_LOTS_NOT_FREE` (two tries of a close found no lot free to sell), `FLATTEN_NOT_FLAT`, `CLOSE_NOT_KNOWN`, `CANNOT_CLOSE` (no sale could be sent for five minutes), `EOD_NOT_FLAT`, `SHORT_POSITION`, `UNKNOWN_POSITION`, `SHORT_DELIVERY`, `OPTION_DELIVERY` (stock is held, and nothing can protect it before the open), `PROTECT_FAILED_CLOSING` (bare while it is closed), `LATCH_EXIT_NOT_FLAT`, `LATCH_HELD_PAST_CLOSE` |
 | is not known to a job | `EOD_POSITIONS_UNREADABLE`, `DNE_SWEEP_FAILED` |
 
 Numbers may follow a code: a trade's (`_T3`), a second outage's (`_2`).

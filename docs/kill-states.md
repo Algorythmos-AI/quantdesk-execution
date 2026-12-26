@@ -12,7 +12,8 @@ engine. The effective state is the higher of the two. The gateway applies it eve
 | 3 FLATTEN | refused `KILL_3` | cancelled | replaced by the flatten | cancelled one at a time, confirmed, then sold | closed |
 
 **Flatten (state 3)**, per trade (`OMS.flatten`), **one cancel and one collared sell per position per poll**; a poll
-never holds the gateway's lock for more than 5 s across broker calls (the rest carries on at the next poll):
+never holds the gateway's lock for more than 5 s across broker calls (the rest carries on at the next poll; one exception,
+in step 4):
 1. a working entry is cancelled and confirmed (a fill meanwhile is honoured);
 2. one fresh position read: when the account holds fewer shares than the trade's own lots the stop stays, nothing is
    sold and `EXIT_POSITION_SHORTFALL` is paged;
@@ -25,7 +26,10 @@ never holds the gateway's lock for more than 5 s across broker calls (the rest c
    again and the held calls go back). A stop is never cancelled unless the calls to
    sell or to rest it again are already held, and a partial sends its sell only while it holds what puts every lot
    back under one stop;
-4. a second fresh read sizes the sell to `qty_available` and never more than the trade's own lots; an option sell (this one, the stop, every exit) goes out `position_intent` `sell_to_close`, so one beyond what is held is never sent as a short opening (R37);
+4. a second fresh read sizes the sell to `qty_available` and never more than the trade's own lots; an option sell (this one, the stop, every exit) goes out `position_intent` `sell_to_close`, so one beyond what is held is never sent as a short opening (R37). When all the lots are held and the broker calls none
+   of them free yet, though the stop's own answer says it has ended, the position is read again every 0.5 s before the stop goes back: for 3 s, and for
+   8 s at the second and third try. Those two may go past the 5 s, one trade a poll. Nothing free at the second try pages
+   `EXIT_LOTS_NOT_FREE`, once a trade (state-machine.md, LF-1);
 5. a collared marketable limit sell: bid less 0.5 %, then 1 %, then 2 %, one per poll; between attempts the stop is
    rested again, so the position is never bare;
 6. a market order only as the last resort, only while the symbol's halt state is positively `trading` (halted or

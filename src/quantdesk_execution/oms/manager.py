@@ -38,6 +38,7 @@ from quantdesk_execution.broker.budget import (
     NO_HELD_READS,
     PARTIAL_CALLS,
     RESIZE_CALLS,
+    SEND_RESERVE,
     STOP_CALLS,
     TAIL_CALLS,
 )
@@ -97,6 +98,18 @@ LEFT_S = (4.0, 4.0, 10.0, 15.0)
 GONE_VIEWS_S = 30.0  # a stop the broker took is gone by the views alone: longer than any view is used for
 PART_STOPS_TRY_S = 10.0  # a second stop of a trade (a lost sell of a part) is tried this often
 RESIZE_SHORT_MAX_S = 15.0  # a stop for fewer lots than held is resized again within this, whatever the tries
+# LF-1: a stop's cancel is confirmed, and the broker calls its lots free only some seconds later. The position is read
+# again this often, for at most so many looks a try and never for longer than they take with no read counted: 3 s, and
+# 8 s at the LONG_TRIES tries after a trade's first. The lots have no stop meanwhile, so a lot that is never called free
+# costs the long time twice and not at every try. The long ones may go past the poll's own 5 s.
+LOOK_EVERY_S = 0.5
+LOOKS, LOOKS_LONG = 6, 16
+LONG_TRIES = 2
+LOOK_TURN = dt.timedelta(
+    seconds=30
+)  # a trade that waits for its turn to look past the poll's time, and does not ask again
+LOTS_NOT_FREE = "EXIT_LOTS_NOT_FREE"
+LOT_WAITS_KEPT = 20  # how many of its exits a trade's file remembers (`Trade.lot_waits`)
 # F4: the page for a trade file the disk would not take (no space, a read-only volume, an I/O error). A code of its
 # own because no other says it: a failed save used to surface, if at all, as the work it stopped (TRADE_SYNC_FAILED,
 # FLATTEN_FAILED, a refused exit), and that work no longer stops. A bare code, with no trade number: it is about the
@@ -224,6 +237,8 @@ class OMS:
         self._unknown_since: dict[str, dt.datetime] = {}
         self._said_gone: set[str] = set()  # stops whose own lookup answered 404: an answer, if not one that decides
         self._part_tried: dict[str, dt.datetime] = {}  # trade -> the last try of `_part_stops`
+        self._long_look: dt.datetime | None = None  # the deadline of the poll whose time a trade last looked past
+        self._look_turns: dict[str, dt.datetime] = {}  # LF-1: trades that wait to do so, first come first, last asked
         sender.past_deadline = self.past_deadline
         sender.clock = lambda: self.now().timestamp()
         sender.answered = lambda cid: self._heard(cid, True)
@@ -2330,7 +2345,7 @@ class OMS:
         # second stop itself then, once).
         after = self._calls_after(t, partial)
         need = STOP_CALLS * (n + (1 if t.stop_broker_id else 0)) + after - self._second_held(t)
-        asked_before = bool(stop_id) and t.exit_hold_stop == stop_id
+        asked_before, had = bool(stop_id) and t.exit_hold_stop == stop_id, t.stop_broker_id
         if not self.s.reserve(t.trade_id, need) and not (asked_before and self.s.holding(t.trade_id) >= 2):
             self.note(t, "EXIT_DEFERRED_BUDGET")
             return False
@@ -2352,22 +2367,18 @@ class OMS:
         if t.held <= 0:
             self._closed(t, "stop")
             return True
-        try:
-            fresh = self.s.b.position(t.symbol)  # review B d: one fresh read before any sell
-        except TransportError:
-            self._tpage(t, "SELL_NO_FRESH_POSITION")
-            self.protect(t, positions, open_orders)
-            return False
-        if fresh is None or fresh.qty < t.held:
-            # the account holds less than the trade's own lots: never sell what is not ours (lot taken by hand)
-            self._tpage(t, "EXIT_POSITION_SHORTFALL")
-            self.note(t, "EXIT_POSITION_SHORTFALL")
-            self.protect(t, {**positions, **({t.symbol: fresh} if fresh else {})}, open_orders)
+        start = self.now()
+        fresh = self._fresh_lots(t, positions, open_orders)  # review B d: a fresh read before any sell
+        if fresh is not None:
+            fresh = self._lots_waited_for(t, fresh, start, had, positions, open_orders)
+        if fresh is None:
             return False
         free = fresh.qty_available
         qty = min(qty, t.held, free)
         if qty <= 0:
             self.note(t, "EXIT_NOTHING_AVAILABLE")
+            if t.lot_tries >= 2:
+                self.note_once(t, LOTS_NOT_FREE)
             self.protect(t, positions, open_orders)
             return False
         if self.s.outage.late() or (qty < t.held and (self.s.outage.closing() or self.s.outage.late(*PART_BACK))):
@@ -2406,6 +2417,8 @@ class OMS:
             req = sell_request(self._cid(t, kind), t.symbol, qty, t.asset_class, px)
         leg = self.s.send(kind, t.trade_id, t.engine, req, entry=False, requested_by=requester)
         t.exit_cids.append(leg.cid)
+        if leg.broker_id:
+            t.lot_tries = 0  # LF-1: the broker took a sell
         t.exit_sent_at = to_utc_iso(self.now())
         self.save(t)
         # not for a part of the trade: the stop that rests for the remainder holds the other lots, not these
@@ -2433,6 +2446,102 @@ class OMS:
             self.save(t)
         self._judge_sells(t)
         return self._resume_exit(t, positions, open_orders)
+
+    def _fresh_lots(
+        self, t: Trade, positions: Mapping[str, Position], open_orders: list[BrokerOrder], *, again: bool = False
+    ) -> Position | None:
+        """The position as the broker has it now, to size a sell. None: it could not be read, or it has fewer lots than
+        the trade holds: paged, nothing is sold, and the stop goes back. Read `again` it takes none of the calls that
+        the trade holds for its sell and its stop."""
+        try:
+            with self.s.spending("", 0) if again else contextlib.nullcontext():
+                fresh = self.s.b.position(t.symbol)
+        except TransportError:
+            self._tpage(t, "SELL_NO_FRESH_POSITION")
+            self.protect(t, positions, open_orders)
+            return None
+        if fresh is None or fresh.qty < t.held:
+            # the account holds less than the trade's own lots: never sell what is not ours (lot taken by hand)
+            self._tpage(t, "EXIT_POSITION_SHORTFALL")
+            self.note(t, "EXIT_POSITION_SHORTFALL")
+            self.protect(t, {**positions, **({t.symbol: fresh} if fresh else {})}, open_orders)
+            return None
+        return fresh
+
+    def _lots_waited_for(
+        self,
+        t: Trade,
+        fresh: Position,
+        start: dt.datetime,
+        stop: str,
+        positions: Mapping[str, Position],
+        open_orders: list[BrokerOrder],
+    ) -> Position | None:
+        """LF-1: the stop of the trade is gone and the broker calls none of its lots free (`fresh`, asked for at
+        `start`). While nothing we know of holds them the position is read again, until a lot is free or the time for it
+        is up (LOOKS). The sell still waits for the broker to call it free. Each look passes the checks of the first
+        read, and takes a call that nobody holds and that leaves the last ones for a sell and a stop (SEND_RESERVE).
+        None: a look failed those checks. What it took is kept on the trade (`lot_waits`) with the save that follows."""
+
+        def since() -> float:
+            return (self.now() - start).total_seconds()
+
+        looks, slowest, missed = 0, since(), False
+        if fresh.qty_available <= 0 and self._nothing_holds(t, stop, open_orders):
+            due = 0 < t.lot_tries <= LONG_TRIES
+            again = due and self._looks_past_the_poll(t)
+            missed = due and not again
+            most = LOOKS_LONG if again else LOOKS
+            while (
+                fresh.qty_available <= 0
+                and looks < most
+                and since() + LOOK_EVERY_S + slowest <= most * LOOK_EVERY_S
+                and (again or not self.past_deadline())
+                and self.s.budget_room(1 + SEND_RESERVE)
+                and not self.s.outage.late(1, LOOK_EVERY_S)  # DB-3: the sell would be too late after this look
+            ):
+                self.sleep(LOOK_EVERY_S)
+                at = since()
+                seen = self._fresh_lots(t, positions, open_orders, again=True)
+                if seen is None:
+                    return None
+                fresh, looks, slowest = seen, looks + 1, max(slowest, since() - at)
+        free = fresh.qty_available > 0
+        if not free:  # the count ends with a sell that the broker took (`_exit`), not with the stop that goes back
+            # one that only waited for its turn does not use up the last long try
+            t.lot_tries = min(t.lot_tries + 1, LONG_TRIES) if missed else t.lot_tries + 1
+        took: float | str = round(since(), 2) if free else "not free"
+        t.lot_waits = [*t.lot_waits, [to_utc_iso(self.now()), took, looks]][-LOT_WAITS_KEPT:]
+        with contextlib.suppress(Exception):  # evidence only: the sell goes on
+            self.log("exit_lots_free", trade_id=t.trade_id, seconds=took, looks=looks)
+        return fresh
+
+    def _nothing_holds(self, t: Trade, stop: str, open_orders: list[BrokerOrder]) -> bool:
+        """This try took the trade's `stop` away, every stop of the trade has ended by its own order's answer, not by the
+        views (`_lots_free`), and no other order that we know of works on its symbol: its lots will be called free. With
+        no stop taken away nothing is waited for: the next poll reads the position anyway, and no stop took them again."""
+        leg = self.s.ob.legs.get(self.s.ob.by_broker_id.get(stop, ""))
+        ended = stop in self.s.gone or (leg is not None and leg.terminal)
+        if not stop or not ended or self._open_end(t) is not None:
+            return False
+        ours = (x for x in self.s.ob.legs.values() if x.request.symbol == t.symbol)
+        return not any(x.live or x.unresolved for x in ours) and not any(
+            o.symbol == t.symbol and statuses.can_fill(o.status) and o.id not in self.s.gone for o in open_orders
+        )
+
+    def _looks_past_the_poll(self, t: Trade) -> bool:
+        """One trade a poll may look for longer than the poll's own 5 s, or four of them would hold it up for half a
+        minute. The others look within it, and have their turn at the next polls, first come first."""
+        now, turns = self.now(), self._look_turns
+        for i in [i for i, at in turns.items() if now - at > LOOK_TURN]:
+            del turns[i]  # it did not ask again
+        taken = self.deadline is not None and self._long_look == self.deadline
+        if taken or next(iter(turns), t.trade_id) != t.trade_id:
+            turns[t.trade_id] = now  # one that waits already keeps its place
+            return False
+        turns.pop(t.trade_id, None)
+        self._long_look = self.deadline
+        return True
 
     def _sell_refused(self, t: Trade) -> None:
         """The third refusal in a row is a fault of the trade from here on (risk/standing.py), however the trade ends

@@ -1972,3 +1972,36 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | EODF | `test_eodflat_the_positions_are_read_twice_only_to_let_an_absent_entry_go[flat-1]` | the positions are read twice on every flat night (`jobs.py`) | yes | yes |
 | EODF | `test_eodflat_the_serving_gateway_s_reads_keep_their_back_off_and_their_limits` | the adapter goes on asking as the end-of-day run does (`broker/alpaca.py`) | yes | yes |
 | EODF | `test_eodflat_open_orders_that_fail_twice_leave_a_refused_entry_open_before_the_fills` | the fills are read before the open orders decide (`jobs.py`) | yes | yes |
+| LF-1 | `test_lf1_a_lot_shown_free_up_to_5_s_late_is_sold_at_the_second_try_at_the_latest[2.0-0.0-exit-strict]` | the position is read once (`oms/manager.py`) | yes | yes |
+| LF-1 | `test_lf1_a_lot_shown_free_up_to_5_s_late_is_sold_at_the_second_try_at_the_latest[5.0-0.0-exit-strict]` | the second try looks no longer than the first (`oms/manager.py`) | yes | yes |
+| LF-1 | `test_lf1_a_lot_that_stays_held_is_paged_once_and_covered_as_before[1000000000.0-0.0-kill-strict]` | every later try looks for the long time (`oms/manager.py`) | yes | yes |
+| LF-1 | `test_lf1_a_clock_set_back_does_not_make_it_look_for_ever` | one look more than its count (`oms/manager.py`) | yes | yes |
+| LF-1 | `test_lf1_no_try_looks_for_more_than_8_s_however_slow_the_broker[kill-0.0-1.0]` | only the count ends the looking (`oms/manager.py`) | yes | yes |
+| LF-1 | `test_lf1_no_try_looks_for_more_than_8_s_however_slow_the_broker[kill-0.0-3.0]` | the time of the read is not counted (`oms/manager.py`) | yes | yes |
+| LF-1 | `test_lf1_the_first_try_ends_with_the_polls_time` | the first try looks past the poll's time (`oms/manager.py`) | yes | yes |
+| LF-1 | `test_lf1_a_look_takes_no_call_that_is_held_and_leaves_two[0-0]` | a look needs no free call (`oms/manager.py`) | yes | yes |
+| LF-1 | `test_lf1_a_look_takes_no_call_that_is_held_and_leaves_two[2-0]` | a look takes the last free calls (`oms/manager.py`) | yes | yes |
+| LF-1 | `test_lf1_with_the_database_lost_it_looks_only_while_a_sell_could_be_undone[1000000000.0-64.0]` | it looks on when a sell could not be undone any more (`oms/manager.py`) | yes | yes |
+| LF-1 | `test_lf1_a_lot_taken_by_hand_while_it_looks_is_the_shortfall_as_before` | a look does not ask whether the lots are still there (`oms/manager.py`) | yes | yes |
+| LF-1 | `test_lf1_a_look_that_gets_no_answer_ends_it_as_the_first_read_does` | a look without an answer is a fault of the close (`oms/manager.py`) | yes | yes |
+| LF-1 | `test_lf1_one_trade_a_poll_looks_past_its_time_and_the_others_have_their_turn[kill]` | every trade looks past the poll's time (`oms/manager.py`) | yes | yes |
+| LF-1 | `test_lf1_one_trade_a_poll_looks_past_its_time_and_the_others_have_their_turn[kill]` | a try that only waited for its turn uses up a long one (`oms/manager.py`) | yes | yes |
+| LF-1 | `test_lf1_a_long_try_that_only_waited_for_its_turn_is_not_used_up` | a try that only waited for its turn uses up a long one (`oms/manager.py`) | yes | yes |
+| LF-1 | `test_lf1_one_that_waits_for_its_turn_and_does_not_come_again_is_passed_over` | a trade that does not come again keeps its turn (`oms/manager.py`) | yes | yes |
+| LF-1 | `test_lf1_a_stop_gone_by_the_views_alone_is_not_waited_for` | a stop that only the views call gone is waited for (`oms/manager.py`) | yes | yes |
+| LF-1 | `test_lf1_an_order_known_to_work_on_the_symbol_is_not_waited_for` | another order in the broker's list is waited for (`oms/manager.py`) | yes | yes |
+| LF-1 | `test_lf1_of_two_lots_one_free_nothing_is_waited_for` | it waits for the second of two lots (`oms/manager.py`) | yes | yes |
+| LF-1 | `test_lf1_the_stop_that_goes_back_and_a_restart_keep_the_count[False]` | the page comes at every try (`oms/manager.py`) | yes | yes |
+| LF-1 | `test_lf1_the_stop_that_goes_back_and_a_restart_keep_the_count[True]` | a restart forgets the tries (`oms/trades.py`) | yes | yes |
+| LF-1 | `test_lf1_a_sell_the_broker_took_ends_the_count_and_a_refused_one_does_not` | a sell the broker took leaves the count (`oms/manager.py`) | yes | yes |
+| LF-1 | `test_lf1_a_sell_the_broker_took_ends_the_count_and_a_refused_one_does_not` | a refused sell ends the count (`oms/manager.py`) | yes | yes |
+| LF-1 | `test_lf1_a_broker_that_gets_quicker_after_three_tries_is_still_sold_to` | after the long tries it does not look at all (`oms/manager.py`) | yes | yes |
+| LF-1 | `test_lf1_another_order_really_holds_the_lot[kill-True]` | nobody is told (`oms/manager.py`) | yes | yes |
+| LF-1 | `test_lf1_the_page_rings_in_the_quiet_hours` | the page is silent in the quiet hours (`quiet.py`) | yes | yes |
+| LF-1 | `test_lf1_every_exit_leaves_its_figure_on_the_trades_file_and_in_the_log` | the figure is not kept (`oms/manager.py`) | yes | yes |
+| LF-1 | `test_lf1_the_figure_is_no_write_of_its_own_and_no_log_or_full_disk_stops_the_sell` | a log that fails stops the sell (`oms/manager.py`) | yes | yes |
+| LF-1 | `test_lf1_the_figure_is_no_write_of_its_own_and_no_log_or_full_disk_stops_the_sell` | the figure is saved by itself (`oms/manager.py`) | yes | yes |
+| LF-1 | `test_lf1_a_trades_file_keeps_the_last_twenty` | a trade's file keeps every figure (`oms/manager.py`) | yes | yes |
+| LF-1 | `test_lf1_a_trade_file_without_the_figure_or_with_a_damaged_one_loads_and_closes[x]` | a damaged count is loaded (`oms/trades.py`) | yes | yes |
+| LF-1 | `test_lf1_a_trade_file_without_the_figure_or_with_a_damaged_one_loads_and_closes[3]` | a damaged list is loaded (`oms/trades.py`) | yes | yes |
+| LF-1 | `test_lf1_a_flattens_looks_leave_it_every_call_it_holds` | the looks use the calls held for the sell and the stop (`oms/manager.py`) | yes | yes |

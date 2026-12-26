@@ -120,6 +120,45 @@ lots under a working order are not available). When the same full disk took the 
 know nothing of the sell, and the last one does not see it when the account holds other lots of the contract. So the
 order itself is looked for first.
 
+### A lot that is called free late (LF-1)
+
+An exit takes the stop away, reads the position and sells what the broker calls free (`qty_available`). The broker may
+confirm the stop's cancel and call its lot free only some seconds later. The stop then went back at once and took the lot
+again, so no close ever sold. Now such a close looks again before the stop goes back.
+
+- **When.** It took a stop away; that stop, and every earlier one of the trade, has ended by its own order's answer (the
+  views alone do not count); all the trade's lots are held, and none is free; and no other order we know of works on the
+  symbol. With one of two lots free, or in any other case, all is as before.
+- **How long.** Every 0.5 s: 6 looks (3 s) at the first try, 16 (8 s) at the second and the third, 6 again from the fourth
+  on. The time of the reads is counted in, so a slow broker gets fewer looks and not more time. The lot has no stop
+  meanwhile. The first try, and those from the fourth on, also end with the poll's 5 s. The two long ones may go past
+  them, one trade a poll; another trade that is due for a long one has it at a later poll, and until then its last long
+  try is not used up.
+- **What it does not touch.** The sell still waits for the broker to call the lot free. Every look is checked like the
+  first read: fewer lots than the trade holds is `EXIT_POSITION_SHORTFALL`, no answer is `SELL_NO_FRESH_POSITION`. A look
+  takes only a call that nobody holds, and leaves two. With the lease store lost it ends when a sell could no longer be
+  taken back in time; the cut-off does not move.
+- **Nothing free at the end.** The stop goes back at once (`EXIT_NOTHING_AVAILABLE`). At the second such try, and at any
+  later one, `EXIT_LOTS_NOT_FREE` is paged, once a trade; it rings in the quiet hours. `LATCH_EXIT_NOT_FLAT` and
+  `FLATTEN_NOT_FLAT` come after five minutes as before.
+- **The count of tries** (`lot_tries`) is the trade's own and survives a restart. The stop that goes back does not end it,
+  nor does a sell the broker refuses; a sell the broker takes does.
+- **The figure.** Each of a trade's last 20 exits leaves `[when, seconds, looks]` in `lot_waits` of the trade's file: the
+  seconds from the end of the stop until a lot was seen free, or `"not free"`, and how often it looked again. 0 looks is the
+  ordinary exit, and its seconds are the first read's own time. It goes with a save that is made anyway. The service's log
+  has the same as `exit_lots_free` (`trade_id`, `seconds`, `looks`). To read it, in the data directory:
+
+      python3 -c "import json,sys; [print(f, json.load(open(f)).get('lot_waits')) for f in sys.argv[1:]]" trades/qd-*.json
+
+  A file without the fields, or with a damaged value in them, loads as a trade that has none. An older version of the
+  service loads a file that has them, and leaves them out when it next saves it.
+
+The price: a lot that is never called free is without its stop for longer. In 150 s, with a cancel that lands at once and
+0.1 s a call, 54 s in all at kill 3, 52 s at the session's end and 36 s with an engine's exit every 10 s, where it was
+10 s, 9 s and 4 s. The looks add at most 8 s to one stretch without a stop; after a cancel that landed late, in the 15 s
+in which an exit holds its place, the two can follow each other (16 s in all, with a cancel of 8 s). A poll, or the answer
+to an exit, can take 8 s longer.
+
 ### An order no record has (FF-1)
 
 At the start, before any exit, flatten or stop is sent, `OMS.find_lost` reads the broker's own order list once, from
