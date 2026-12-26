@@ -147,7 +147,11 @@ def _until(cond: Callable[[], bool], s: float = 3.0) -> bool:
 
 
 def _markers(root: Path) -> list[dict[str, Any]]:
-    return [json.loads(p.read_text(encoding="utf-8")) for p in sorted((root / "spool" / ".p5").glob("*.json"))]
+    out = []
+    for p in sorted((root / "spool" / ".p5").glob("*.json")):
+        with contextlib.suppress(FileNotFoundError):  # delivered, and so gone, since the listing
+            out.append(json.loads(p.read_text(encoding="utf-8")))
+    return out
 
 
 @pytest.fixture
