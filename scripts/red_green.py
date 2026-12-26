@@ -54,6 +54,7 @@ LF = "unit/test_filled_answer.py"
 TP = "unit/test_told_between_polls.py"
 WS = "unit/test_answer_wrong_shape.py"
 HT = "unit/test_order_half_told.py"
+SH = "unit/test_stream_half_told.py"
 BREAKS: list[Break] = [
     b(
         "C1",
@@ -14404,6 +14405,66 @@ BREAKS += [
         (
             "return parse_one(r.json())",
             "return parse_order(r.json())",
+        ),
+    ),
+    b(
+        "LO-22",
+        f"{SH}::test_lo22_a_night_in_which_no_message_is_whole_is_the_night_of_a_silent_stream[filled missing-end-1 lot]",
+        "broker/stream.py",
+        "an entry whose fill is told without its lots ends as filled with nothing, and the lot has no stop",
+        (
+            " or unsaid(order):",
+            ":",
+        ),
+    ),
+    b(
+        "LO-22",
+        f"{SH}::test_lo22_a_message_that_does_not_say_how_its_order_stands_is_dropped_and_leaves_the_names_of_the_fields[status null]",
+        "broker/stream.py",
+        "a message without a status is taken",
+        (
+            'isinstance(status, str) and status != ""',
+            "True",
+        ),
+    ),
+    b(
+        "LO-22",
+        f"{SH}::test_lo22_a_message_that_does_not_say_how_its_order_stands_is_dropped_and_leaves_the_names_of_the_fields[filled missing]",
+        "broker/stream.py",
+        "a message that does not say what filled is taken",
+        (
+            "filled is not None and filled >= 0",
+            "True",
+        ),
+    ),
+    b(
+        "LO-22",
+        f"{SH}::test_lo22_a_message_that_does_not_say_how_its_order_stands_is_dropped_and_leaves_the_names_of_the_fields[qty missing]",
+        "broker/stream.py",
+        "a message that does not say the lots is taken",
+        (
+            "qty is not None and qty > 0",
+            "True",
+        ),
+    ),
+    b(
+        "LO-22",
+        f"{SH}::test_lo22_a_message_that_does_not_say_how_its_order_stands_is_dropped_and_leaves_the_names_of_the_fields[qty null]",
+        "broker/stream.py",
+        "what is dropped leaves no trace",
+        (
+            "            if self._log is not None:  # the names alone",
+            "            if False:  # the names alone",
+        ),
+    ),
+    b(
+        "LO-22",
+        f"{SH}::test_lo22_a_whole_message_with_the_execution_id_of_a_dropped_one_is_taken_once",
+        "broker/stream.py",
+        "a dropped message is remembered, and the whole one with its id is thrown away",
+        (
+            '                        self._drop(msg["data"].get("order"))\n',
+            '                        self._drop(msg["data"].get("order"))\n                        self._seen[str(msg["data"].get("execution_id"))] = None\n',
         ),
     ),
     b(

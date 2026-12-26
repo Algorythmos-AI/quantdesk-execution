@@ -219,6 +219,7 @@ def main(argv: list[str]) -> int:
             gw.on_trade_update,
             on_state=gw.on_stream_state,
             connect=ws_connector(settings.proxy_url),
+            log=log,
         )
         threading.Thread(target=stream.run, args=(stop,), name="trade-updates", daemon=True).start()
         srv = Server(gw, EngineKeys.parse(secrets.qd_engine_keys), __version__, settings.internal_port)

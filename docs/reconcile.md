@@ -275,18 +275,21 @@ stop. By the broker's id: before the stop's cancel, the exit is answered not fla
 
 An order for an amount of money has `notional` and no `qty`. This service sends none; asked for by our own id, it is no order.
 
-The open orders and the trade stream do not ask for these fields. An entry that fills, one such row for as long as it lasts:
+The open orders do not ask for these fields, and the trade stream asks for three of them. An entry that fills:
 
 - the open orders, `status` missing: the stop rests, and `NO_KNOWN_STOP` is paged though it does. `qty` missing: that
   page, `UNKNOWN_LEG_EVIDENCE` and disarmed. `filled_qty` missing: same. `side` missing: an entry still working is
-  taken for a sell too many and cancelled (`EXCESS_SELLS_CANCELLED`, disarmed). `submitted_at` missing: the stop
-  rests, and it is paged as one that came too late (`LATCH_UNPROTECTED`, `PROTECT_FAILED_CLOSING`, disarmed). A
-  stock's stop without `group_id`: `UNKNOWN_ORDER`, disarmed; without `symbol`: `EXCESS_SELLS_CANCELLED`, disarmed,
-  the stop rests, and a kill does not sell the shares.
-- the stream's fill, `status` null: the fill is booked and the stop rests, then the update raises and the stream
-  connects again; missing: same. `qty`, `symbol`, `side` or our own id missing: other terms, so the fill is not booked
-  until the entry's time is over (114 s without a stop in the run, disarmed). `filled_qty` missing: the entry ends as
-  filled with nothing, and the lot has no stop to the end of the run (`UNKNOWN_POSITION`, disarmed).
+  taken for a sell too many and cancelled (`EXCESS_SELLS_CANCELLED`, disarmed). `submitted_at` missing from the first
+  row of an option's stop on: the stop counts as one that came too late, and the trade is closed (`LATCH_UNPROTECTED`,
+  `PROTECT_FAILED_CLOSING`, disarmed): sold once, or without a buyer stop and sell in turn. A stock's stop without
+  `group_id`: `UNKNOWN_ORDER`, disarmed; without `symbol`: `EXCESS_SELLS_CANCELLED`, disarmed, the stop rests, and a
+  kill does not sell the shares.
+- a message of the stream whose order does not say `status`, `qty` or `filled_qty`: dropped as if it never came, and
+  the next poll reads the truth. It is not remembered, so a whole message with its execution id is still taken; one
+  log line (`stream_update_dropped`) has the names of the fields and nothing else, and nothing is paged. A night in
+  which no message is whole, with the stream counted as up, is the night of a stream that says nothing: the same
+  sells, pages and seconds without a stop. `symbol`, `side` or our own id missing: not dropped, other terms, so the
+  fill is not booked until the entry's time is over (114 s without a stop in the run, disarmed; then the stop).
 
 ## When the broker cannot be read (D5, E8)
 

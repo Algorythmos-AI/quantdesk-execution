@@ -1,7 +1,7 @@
 """LO-22, one step further: an answer about one order with the right id that does not say its id, its status, its lots or
 what of them it filled. Read as it was, an order without a status was neither working nor over, and one without `filled_qty` had
 filled nothing: a close waited for a stop that was gone, and a trade that was sold stayed open. Such an answer is no order:
-it says nothing, like one that never came. The order lists and the stream take a row as they did (docs/reconcile.md, "An
+it says nothing, like one that never came. The order lists take a row as they did (docs/reconcile.md, "An
 answer about an order with a field missing")."""
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from doubles.fake_broker import Rec
 from doubles.rig import OCC, Rig
 from quantdesk_execution.broker.alpaca import parse_order
 from quantdesk_execution.broker.base import TransportError
-from quantdesk_execution.broker.stream import TradeUpdate, parse_update
+from quantdesk_execution.broker.stream import TradeUpdate
 from quantdesk_execution.types import AssetClass, OrderRequest
 from unit.test_answer_wrong_shape import WHO, Answers, Gap, _ask, _close, _held, _sells, _start
 from unit.test_t1_t2_exit_and_restart import ENGINE, polls
@@ -307,15 +307,10 @@ def test_lo22_one_order_that_does_not_say_how_it_stands_and_its_lots_is_no_order
     assert str(e.value) == ("BAD_JSON" if way == "place" else "ANOTHER_ORDER" if another else "BAD_ORDER")
 
 
-@pytest.mark.parametrize("by", ["the list", "the stream"])
 @pytest.mark.parametrize("half", list(HALF))
-def test_lo22_the_order_list_and_the_stream_take_such_a_row_as_they_did(half: str, by: str) -> None:
+def test_lo22_the_order_list_takes_such_a_row_as_it_did(half: str) -> None:
     """The check is for one order alone: a row of a list is kept, and so are the rows beside it."""
     odd = HALF[half]({**LIMIT_BUY, "status": "new"})
-    if by == "the stream":
-        u = parse_update({"event": "fill", "order": odd, "price": "2", "qty": "1"})
-        assert u is not None and u.order == parse_order(odd)
-        return
     good = {**LIMIT_BUY, "id": "y", "client_order_id": "ours-2", "status": "new"}
     real = verified_adapter(
         SecretStr("k"),

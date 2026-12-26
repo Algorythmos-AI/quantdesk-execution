@@ -2559,7 +2559,15 @@ unit/test_order_half_told.py, an answer about one order does not say its id, its
 - `test_lo22_a_read_of_the_resting_stop_that_does_not_say_its_lots_holds_no_close_back`
 - `test_lo22_a_good_answer_is_read_as_it_was`
 - `test_lo22_one_order_that_does_not_say_how_it_stands_and_its_lots_is_no_order`
-- `test_lo22_the_order_list_and_the_stream_take_such_a_row_as_they_did`
+- `test_lo22_the_order_list_takes_such_a_row_as_it_did`
+
+unit/test_stream_half_told.py, a message of the trade stream does not say its order's status, its lots or what filled (LO-22):
+
+- `test_lo22_a_night_in_which_no_message_is_whole_is_the_night_of_a_silent_stream`
+- `test_lo22_a_message_that_does_not_say_how_its_order_stands_is_dropped_and_leaves_the_names_of_the_fields`
+- `test_lo22_a_whole_message_with_the_execution_id_of_a_dropped_one_is_taken_once`
+- `test_lo22_a_whole_message_of_every_event_is_taken`
+- `test_lo22_a_message_without_another_field_is_taken_as_it_was`
 
 unit/test_ordinary_nights.py, seeded nights on which the store answers, compared with what they did before the rule:
 
