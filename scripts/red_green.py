@@ -51,6 +51,7 @@ LG = "unit/test_database_lost_given_up.py"
 LV = "unit/test_database_lost_delivery.py"
 LO = "unit/test_database_lost_reopened.py"
 LF = "unit/test_filled_answer.py"
+TP = "unit/test_told_between_polls.py"
 BREAKS: list[Break] = [
     b(
         "C1",
@@ -1162,6 +1163,10 @@ BREAKS += [
         (
             "            t.book_sell(broker_id, leg.filled_qty, leg.avg_price)\n            self.save(t)",
             "            pass",
+        ),
+        (
+            "            if leg is None or not leg.broker_id or not leg.filled_qty:",
+            "            if leg is None or not leg.broker_id or not leg.filled_qty or True:",
         ),
     ),
     b(
@@ -13998,11 +14003,11 @@ BREAKS += [
     b(
         "DB-7",
         f"{LF}::test_db7_a_sale_the_stream_told_while_no_view_can_be_read_is_booked_before_a_stop_goes_out[1-True-True]",
-        "risk/database_lost.py",
+        "oms/manager.py",
         "what the stream told of a sale waits for a view before it is booked",
         (
-            "        oms._book_known(t)\n        if t.state not in",
-            "        if t.state not in",
+            "            if leg is None or not leg.broker_id or not leg.filled_qty:",
+            "            if leg is None or not leg.broker_id or not leg.filled_qty or True:",
         ),
     ),
     b(
@@ -14011,18 +14016,18 @@ BREAKS += [
         "oms/manager.py",
         "a sale whose answer had no price is booked by the next poll only",
         (
-            "            if t.exit_cids:  # DB-7",
-            "            if all(x.avg_price for c in t.exit_cids if (x := self.s.ob.legs.get(c))):  # DB-7",
+            "            if leg is None or not leg.broker_id or not leg.filled_qty:",
+            "            if leg is None or not leg.broker_id or not leg.filled_qty or leg.avg_price is None:",
         ),
     ),
     b(
         "DB-7",
         f"{LF}::test_db7_a_sale_the_stream_told_while_no_view_can_be_read_is_booked_before_a_stop_goes_out[2-True-True]",
-        "risk/database_lost.py",
+        "oms/manager.py",
         "the stop after a part the stream told is for every lot",
         (
-            "        oms._book_known(t)\n        if t.state not in",
-            "        if t.qty == 1:\n            oms._book_known(t)\n        if t.state not in",
+            "            if leg is None or not leg.broker_id or not leg.filled_qty:",
+            "            if leg is None or not leg.broker_id or not leg.filled_qty or t.qty > 1:",
         ),
     ),
     b(
@@ -14031,8 +14036,8 @@ BREAKS += [
         "oms/manager.py",
         "the next closer of the poll does not know of a sale its answer told",
         (
-            "            if t.exit_cids:  # DB-7",
-            "            if False:  # DB-7",
+            "            if leg is None or not leg.broker_id or not leg.filled_qty:",
+            "            if leg is None or not leg.broker_id or not leg.filled_qty or cid in t.exit_cids:",
         ),
     ),
     b(
@@ -14041,8 +14046,8 @@ BREAKS += [
         "oms/manager.py",
         "a sale its answer told is booked at once only with the store lost",
         (
-            "            if t.exit_cids:  # DB-7",
-            "            if self.s.outage.lost():  # DB-7",
+            "            if leg is None or not leg.broker_id or not leg.filled_qty:",
+            "            if leg is None or not leg.broker_id or not leg.filled_qty or not self.s.outage.lost():",
         ),
     ),
     b(
@@ -14051,8 +14056,8 @@ BREAKS += [
         "oms/manager.py",
         "the next closer asks for every lot after a sell that ended in part",
         (
-            "            if t.exit_cids:  # DB-7",
-            "            if t.qty == 1:  # DB-7",
+            "            if leg is None or not leg.broker_id or not leg.filled_qty:",
+            "            if leg is None or not leg.broker_id or not leg.filled_qty or t.qty > 1:",
         ),
     ),
     b(
@@ -14061,8 +14066,98 @@ BREAKS += [
         "oms/manager.py",
         "a sold trade takes the lot of another one on the contract for its own",
         (
-            "            if t.exit_cids:  # DB-7",
-            "            if len(self.active()) == 1:  # DB-7",
+            "            if leg is None or not leg.broker_id or not leg.filled_qty:",
+            "            if leg is None or not leg.broker_id or not leg.filled_qty or len(self.active()) > 1:",
+        ),
+    ),
+    b(
+        "DB-8",
+        f"{TP}::test_db8_an_intent_after_a_sale_the_stream_told_sends_nothing[exit-flatten-True-30-True]",
+        "oms/manager.py",
+        "an engine's flatten sells what its own exit sold since the last poll",
+        (
+            "            if leg is None or not leg.broker_id or not leg.filled_qty:",
+            "            if leg is None or not leg.broker_id or not leg.filled_qty or cid in t.exit_cids:",
+        ),
+    ),
+    b(
+        "DB-8",
+        f"{TP}::test_db8_an_intent_after_a_sale_the_stream_told_sends_nothing[exit-exit-False-2-True]",
+        "oms/manager.py",
+        "a sale told without its price is sold again by the next intent",
+        (
+            "            if leg is None or not leg.broker_id or not leg.filled_qty:",
+            "            if leg is None or not leg.broker_id or not leg.filled_qty or leg.avg_price is None:",
+        ),
+    ),
+    b(
+        "DB-8",
+        f"{TP}::test_db8_an_intent_after_a_sale_the_stream_told_sends_nothing[exit-raise-True-30-True]",
+        "gateway.py",
+        "a raise of the stop of a trade already sold is not refused as one that is not open",
+        (
+            "            if self.oms.sold_out(t):  # DB-8",
+            "            if False:  # DB-8",
+        ),
+    ),
+    b(
+        "DB-8",
+        f"{TP}::test_db8_an_intent_after_a_part_the_stream_told_works_on_the_rest_alone[exit-flatten-True-30-True]",
+        "oms/manager.py",
+        "an engine's flatten sells again the part its own exit sold",
+        (
+            "            if leg is None or not leg.broker_id or not leg.filled_qty:",
+            "            if leg is None or not leg.broker_id or not leg.filled_qty or t.qty > 1:",
+        ),
+    ),
+    b(
+        "DB-8",
+        f"{TP}::test_db8_an_intent_whose_booking_fails_sends_nothing_and_is_answered[exit]",
+        "gateway.py",
+        "a sale that cannot be booked breaks the engine's request",
+        (
+            "        except Exception as e:  # noqa: BLE001 — not booked",
+            "        except KeyError as e:  # not booked",
+        ),
+    ),
+    b(
+        "DB-8",
+        f"{TP}::test_db8_a_closer_or_a_new_stop_of_this_service_knows_what_was_told[exit-kill-0-True]",
+        "oms/manager.py",
+        "an exit pages lots as missing that were told as sold",
+        (
+            "        if self.sold_out(t):\n            return True\n",
+            "",
+        ),
+    ),
+    b(
+        "DB-8",
+        f"{TP}::test_db8_a_closer_or_a_new_stop_of_this_service_knows_what_was_told[exit-stop-30-True]",
+        "oms/manager.py",
+        "a stop is rested for lots told as sold",
+        (
+            "        self._book_told(t)\n        if self._working_sell(t) is not None:\n            return\n",
+            "        if self._working_sell(t) is not None:\n            return\n",
+        ),
+    ),
+    b(
+        "DB-8",
+        f"{TP}::test_db8_a_stop_the_exit_itself_finds_filled_is_booked_before_the_sell_is_sized[exit-True-30-True]",
+        "oms/manager.py",
+        "what a stop is found to have sold while it is cancelled is sold again",
+        (
+            "        self._book_told(t)  # a stop whose send had no answer may be found filled here\n",
+            "",
+        ),
+    ),
+    b(
+        "DB-8",
+        f"{TP}::test_db8_every_function_that_sends_a_sell_or_a_stop_books_first",
+        "oms/manager.py",
+        "a function sends a sell without booking what is told first",
+        (
+            "        if self.sold_out(t):\n            return True\n",
+            "",
         ),
     ),
     b(
@@ -14117,6 +14212,10 @@ BREAKS += [
         (
             "        if leg.broker_id:\n            self._book_leg(t, leg.broker_id)\n        self._judge_sells(t)\n        if t.held <= 0:\n",
             "        self._judge_sells(t)\n        if t.held <= 0:\n",
+        ),
+        (
+            "            if leg is None or not leg.broker_id or not leg.filled_qty:",
+            "            if leg is None or not leg.broker_id or not leg.filled_qty or cid in t.exit_cids:",
         ),
     ),
     b(
@@ -18745,6 +18844,10 @@ BREAKS += [
             '            if t.book_sell(leg.broker_id, leg.filled_qty, leg.avg_price):\n                self.note(t, "SELL_FILL_BOOKED", leg.kind, leg.filled_qty)\n        if t.held <= 0:\n            self._closed(t, t.exit_reason or "exit")\n\n    def _read_once_more',
             '            if leg.avg_price is not None and t.book_sell(leg.broker_id, leg.filled_qty, leg.avg_price):\n                self.note(t, "SELL_FILL_BOOKED", leg.kind, leg.filled_qty)\n        if t.held <= 0:\n            self._closed(t, t.exit_reason or "exit")\n\n    def _read_once_more',
         ),
+        (
+            "            if leg is None or not leg.broker_id or not leg.filled_qty:",
+            "            if leg is None or not leg.broker_id or not leg.filled_qty or leg.avg_price is None:",
+        ),
     ),
     b(
         "FP-1",
@@ -20110,6 +20213,10 @@ BREAKS += [
         (
             "                self._book_known(t)\n        ",
             "        ",
+        ),
+        (
+            "            if leg is None or not leg.broker_id or not leg.filled_qty:",
+            "            if leg is None or not leg.broker_id or not leg.filled_qty or True:",
         ),
     ),
     b(
@@ -22666,6 +22773,10 @@ BREAKS += [
             "        n = t.book_sell(o.id, o.filled_qty, o.filled_avg_price)\n",
             "        n = t.book_sell(o.id, o.filled_qty, o.filled_avg_price) if o.filled_avg_price is not None else 0\n",
         ),
+        (
+            "            if leg is None or not leg.broker_id or not leg.filled_qty:",
+            "            if leg is None or not leg.broker_id or not leg.filled_qty or leg.avg_price is None:",
+        ),
     ),
     b(
         "KR-1",
@@ -22697,9 +22808,12 @@ BREAKS += [
     b(
         "KR-1",
         f"{KR}::test_kr1_the_early_step_sells_no_lot_the_journal_knows_as_sold",
-        "risk/standing.py",
+        "oms/manager.py",
         "the early step sells a lot the journal knows as sold",
-        ("            oms._book_known(t)  # `sync` comes later", "            # `sync` comes later"),
+        (
+            "            if leg is None or not leg.broker_id or not leg.filled_qty:",
+            "            if leg is None or not leg.broker_id or not leg.filled_qty or cid in t.exit_cids:",
+        ),
     ),
     b(
         "KR-1",

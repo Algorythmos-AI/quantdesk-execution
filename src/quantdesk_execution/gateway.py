@@ -2932,6 +2932,13 @@ class Gateway:
                 t.exit_intents.remove(intent["intent_id"])
                 return Result("refused", ["EXIT_FAILED"])
         self._notes_before = len(t.notes)  # what this run notes on the trade is why it was held (`_hold`)
+        try:
+            if self.oms.sold_out(t):  # DB-8: sold since the last poll: the engine has what it asks for
+                if intent["kind"] in CLOSING_KINDS:
+                    return Result("accepted", [], {"flat": True, "state": t.state})
+                return Result("refused", ["NOT_OPEN"])
+        except Exception as e:  # noqa: BLE001 — not booked: nothing is sent on it, the engine asks again; never a crash
+            return Result("refused", [getattr(e, "code", "EXIT_FAILED")])
         if self._view() is None and not self._may_close():
             return Result("refused", ["BROKER_UNREADABLE"])
         self._find_lost()  # an intent can come before the first poll

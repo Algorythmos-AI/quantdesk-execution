@@ -363,7 +363,12 @@ entry a night; the first can. Measured before this change was joined with the re
 A filled quantity is a fact about lots, the price is only for the books (FP-1). The lots a stop or a sell is told to have sold
 leave the trade at once (`Trade.held`), also when the order is the stop the broker made with a stock's entry, and whatever the
 positions still show: those are late, and no proof that the lots are held. No stop is rested and no sell is sent for them;
-the lots not told as sold are stopped and sold as ever. The sale itself is booked once, with its price. Until then the
+the lots not told as sold are stopped and sold as ever. The stream, a lookup or the answer to a send tells the outbox first,
+and the trade at the next poll. So before a sell or a stop of a trade is decided, by whomever, what the outbox knows is booked
+(DB-8): the two functions that send one begin with it, and the step that ends a stop finishes with it, because it can learn
+that the stop had filled. A named limit: when the send of a stop had no answer, the stop has filled and the positions show it,
+an exit stops at the positions first, sends nothing and pages `EXIT_POSITION_SHORTFALL`; the next polls find the stop and close
+the trade. The sale itself is booked once, with its price. Until then the
 trade's loss counts as nothing in an engine's two limits, so its result is unknown and no entry is taken (`RESULT_UNKNOWN`), also
 after a restart, for the rest of that day if the price never comes. Closing orders are never held back by it.
 

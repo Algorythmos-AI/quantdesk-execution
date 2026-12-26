@@ -629,14 +629,31 @@ class OMS:
         broker: `_book_sell_legs` follows the ones that still work, at every poll."""
         if t.state not in ("open", "exiting"):
             return
+        self._book_told(t)
+        if t.held <= 0:
+            self._closed(t, t.exit_reason or "exit")
+
+    def _book_told(self, t: Trade) -> None:
+        """DB-8, the rule: before a sell or a stop of a trade is decided, what the outbox knows its orders sold is booked.
+        The stream, a lookup or a send's own answer reaches the outbox at once, the trade only when it is booked. The
+        functions that send one (`_exit`, `_protect`) begin with this, and `_cancel_stop`, the step between them that can
+        learn more, ends with it. It closes nothing: whoever works on the trade does that, and is not left with a trade
+        that was closed under it."""
+        if t.state not in ("open", "exiting"):
+            return
         for cid in (*t.exit_cids, *t.protect_cids):
             leg = self.s.ob.legs.get(cid)
             if leg is None or not leg.broker_id or not leg.filled_qty:
                 continue
             if t.book_sell(leg.broker_id, leg.filled_qty, leg.avg_price):
                 self.note(t, "SELL_FILL_BOOKED", leg.kind, leg.filled_qty)
-        if t.held <= 0:
-            self._closed(t, t.exit_reason or "exit")
+
+    def sold_out(self, t: Trade) -> bool:
+        """`_book_told`, and an open trade that then holds nothing is closed: True, there is nothing left to sell."""
+        self._book_told(t)
+        if t.state in ("open", "exiting") and t.held <= 0:
+            self._closed(t, "stop")  # a sell of ours that filled has left its own reason on the trade
+        return t.state == "closed"
 
     def _may_send(self) -> bool:
         """Does this process hold the lease, by the store, now?"""
@@ -1592,6 +1609,7 @@ class OMS:
             self._protect(t, positions, open_orders)
 
     def _protect(self, t: Trade, positions: Mapping[str, Position], open_orders: list[BrokerOrder]) -> None:
+        self._book_told(t)
         if self._working_sell(t) is not None:
             return
         if not t.stop_cid and not t.stop_broker_id:
@@ -2092,6 +2110,7 @@ class OMS:
         ok = self._end_stops(t, [*others, *([t.stop_broker_id] if t.stop_broker_id else [])])
         if ok:
             t.stop_cid = ""
+        self._book_told(t)  # a stop whose send had no answer may be found filled here
         return ok
 
     def exit(
@@ -2195,6 +2214,8 @@ class OMS:
         if self._working_sell(t) is not None:
             return self._resume_exit(t, positions, open_orders)
         self._judge_sells(t)
+        if self.sold_out(t):
+            return True
         if self.sell_waits(t, qty):
             self._note_late(t, requester)
             return False
